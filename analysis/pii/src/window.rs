@@ -38,7 +38,7 @@ use crate::text::{before, letter_or_digit, on_word_start, whitespace};
 pub const DEFAULT_WINDOW_WORDS: usize = 4;
 
 const SIN_STRICT_LABELS: [&[u8]; 3] = [b"social insurance number", b"social insurance no", b"sin"];
-const IMEI_STRICT_LABELS: [&[u8]; 1] = [b"imei"];
+const IMEI_STRICT_LABELS: [&[u8]; 4] = [b"imei", b"imei number", b"imei no", b"imei code"];
 const BIC_STRICT_LABELS: [&[u8]; 6] = [b"bic/swift", b"swift/bic", b"bic code", b"swift code", b"swift", b"bic"];
 
 /// How a [`PiiKind`] uses context labels within its word window.
@@ -76,7 +76,7 @@ pub use labels::default_labels;
 pub const fn default_window(kind: PiiKind) -> usize {
     match kind {
         PiiKind::CaSin | PiiKind::Imei | PiiKind::Bic => 1,
-        PiiKind::UsPassport | PiiKind::UsDriversLicence => 2,
+        PiiKind::UsPassport | PiiKind::PassportNumber | PiiKind::UsDriversLicence => 2,
         _ => DEFAULT_WINDOW_WORDS,
     }
 }
@@ -85,13 +85,13 @@ pub const fn default_window(kind: PiiKind) -> usize {
 /// [`PiiKind::CaSin`], [`PiiKind::Imei`], and [`PiiKind::Bic`],
 /// [`LabelPolicy::Boosts`] for [`PiiKind::Vin`],
 /// [`PiiKind::TrackingNumber`], [`PiiKind::UsEin`] and [`PiiKind::UsZip`],
-/// [`LabelPolicy::Required`] also for [`PiiKind::UsPassport`] and
-/// [`PiiKind::UsDriversLicence`], and [`LabelPolicy::None`] for all other
+/// [`LabelPolicy::Required`] also for [`PiiKind::UsPassport`],
+/// [`PiiKind::PassportNumber`] and [`PiiKind::UsDriversLicence`], and [`LabelPolicy::None`] for all other
 /// kinds.
 pub const fn default_policy(kind: PiiKind) -> LabelPolicy {
     match kind {
         PiiKind::CaSin | PiiKind::Imei | PiiKind::Bic => LabelPolicy::Required,
-        PiiKind::UsPassport | PiiKind::UsDriversLicence => LabelPolicy::Required,
+        PiiKind::UsPassport | PiiKind::PassportNumber | PiiKind::UsDriversLicence => LabelPolicy::Required,
         PiiKind::Vin | PiiKind::TrackingNumber | PiiKind::UsEin | PiiKind::UsZip => LabelPolicy::Boosts,
         _ => LabelPolicy::None,
     }
@@ -439,7 +439,7 @@ fn is_boundary(slice: &str, at: usize) -> bool {
     !no_break // WB999
 }
 
-fn words_before(before: &str, limit: usize) -> Vec<&str> {
+pub(crate) fn words_before(before: &str, limit: usize) -> Vec<&str> {
     if limit == 0 || before.is_empty() {
         return Vec::new();
     }
@@ -463,7 +463,7 @@ fn words_before(before: &str, limit: usize) -> Vec<&str> {
     words
 }
 
-fn words_after(after: &str, limit: usize) -> Vec<&str> {
+pub(crate) fn words_after(after: &str, limit: usize) -> Vec<&str> {
     if limit == 0 || after.is_empty() {
         return Vec::new();
     }

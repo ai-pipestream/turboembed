@@ -251,8 +251,7 @@ fn synthetic(seed: u64, per_kind: usize) -> Vec<Labelled> {
         out.push(Labelled { text: format!("SSN 666-{}", &ssn[4..]), labels: vec![] });
 
         let n = nhs(r);
-        // Ten digits in groups are also a phone number.
-        out.push(placed(r, "NHS ", &grouped3_3_4(&n), &["uk-nhs", "phone"]));
+        out.push(placed(r, "NHS ", &grouped3_3_4(&n), &["uk-nhs"]));
         out.push(Labelled { text: format!("NHS {}", grouped3_3_4(&bump_last_digit(&n))), labels: vec![] });
 
         let sin = with_luhn(&format!("0{}", r.digits(7)));
@@ -381,10 +380,10 @@ fn precision_and_recall_on_the_synthetic_set() {
     assert!(recall >= RECALL_FLOOR, "recall {recall:.4}");
 }
 
-/// The measured totals are precision 0.9490 and recall 1.0. The false mentions are a phone in each near miss
-/// NHS number (ten grouped digits are a phone shape); phones and cards nested inside grouped IBANs and NHS
-/// numbers nested inside US phones are dropped by default. docs/pii.md has the table.
-const PRECISION_FLOOR: f64 = 0.94;
+/// The measured totals are precision 0.9973 and recall 1.0. The three false mentions are web addresses in
+/// the corpus of true positives. Cards nested inside grouped IBANs and NHS numbers nested inside US phones
+/// are dropped by default. docs/pii.md has the table.
+const PRECISION_FLOOR: f64 = 0.99;
 const RECALL_FLOOR: f64 = 1.0;
 
 fn human_written_set() -> Vec<Labelled> {
@@ -437,7 +436,7 @@ fn precision_and_recall_on_human_written_text() {
         ("email", 3, 2, 0),
         ("iban", 4, 0, 0),
         ("imei", 3, 0, 2),
-        ("card", 4, 2, 0),
+        ("card", 4, 0, 0),
         ("btc-address", 8, 0, 0),
         ("eth-address", 10, 0, 0),
         ("mac", 3, 0, 0),
@@ -449,12 +448,12 @@ fn precision_and_recall_on_human_written_text() {
         ("de-steuer-id", 3, 0, 0),
         ("ca-sin", 3, 0, 1),
         ("aba-routing", 3, 0, 0),
-        ("phone", 15, 6, 2),
+        ("phone", 15, 0, 2),
         ("vin", 4, 0, 0),
         ("tracking-number", 9, 0, 0),
         ("us-ein", 3, 0, 0),
         ("url", 10, 0, 0),
-        ("us-passport", 2, 0, 0),
+        ("passport-number", 2, 0, 0),
         ("us-drivers-licence", 2, 0, 0),
         ("us-zip", 10, 0, 0),
         ("phone-extension", 2, 0, 0),
@@ -465,5 +464,5 @@ fn precision_and_recall_on_human_written_text() {
         let c = by_kind.get(kind).unwrap();
         assert_eq!((c.tp, c.fp, c.fn_), (tp, fp, fn_), "{kind}");
     }
-    assert_eq!((total.tp, total.fp, total.fn_), (141, 10, 6));
+    assert_eq!((total.tp, total.fp, total.fn_), (141, 2, 6));
 }

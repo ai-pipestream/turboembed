@@ -151,22 +151,22 @@ fn precision_and_recall_on_external_prose() {
         ("aws-access-key", 4, 0, 0),
         ("btc-address", 8, 0, 3),
         ("ca-sin", 0, 0, 2),
-        // Seven false cards are digit runs inside web addresses, dropped
-        // since the url mention holds them.
-        ("card", 314, 4, 41),
+        // Missed since the scanner knows the networks' lengths: an American
+        // Express test number of 14 digits, one short of a real one.
+        ("card", 313, 0, 42),
         ("de-steuer-id", 2, 0, 0),
         ("email", 22, 2, 1),
         ("eth-address", 14, 0, 0),
         ("github-token", 5, 0, 0),
         ("iban", 4, 0, 0),
-        ("imei", 0, 0, 2),
+        ("imei", 2, 0, 0),
         ("ipv4", 10, 3, 0),
         ("ipv6", 3, 0, 0),
         ("jwt", 0, 0, 2),
         ("mac", 29, 0, 0),
-        // One false phone and one false NHS number are digit runs inside
-        // web addresses, dropped since the url mention holds them.
-        ("phone", 5, 15, 0),
+        // The three false phones are NHS numbers of the NHS article, in the
+        // groups of a phone and with no label next to them.
+        ("phone", 5, 3, 0),
         ("uk-nhs", 1, 1, 3),
         ("url-credential", 1, 0, 0),
         ("us-itin", 2, 0, 2),
@@ -196,7 +196,7 @@ fn precision_and_recall_on_external_prose() {
         let c = by_kind.get(kind).unwrap();
         assert_eq!((c.tp, c.fp, c.fn_), (tp, fp, fn_), "{kind}");
     }
-    assert_eq!((total.tp, total.fp, total.fn_), (431, 26, 60));
+    assert_eq!((total.tp, total.fp, total.fn_), (432, 10, 59));
 }
 
 #[test]

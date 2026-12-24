@@ -25,6 +25,7 @@ mod money;
 mod national;
 mod network;
 mod phone;
+mod phone_layout;
 mod secrets;
 mod state;
 mod url;
@@ -55,7 +56,8 @@ pub enum Extractor {
     /// `CryptoPiiExtractor`: Bitcoin and Ethereum addresses.
     Crypto,
     /// `UsIdentityPiiExtractor`: SSNs, ITINs and EINs, and labelled
-    /// passport, driver's licence and ZIP codes.
+    /// passport (with or without its country), driver's licence and ZIP
+    /// codes.
     UsIdentity,
     /// `EuIdentityPiiExtractor`: European national and business identifiers.
     EuIdentity,
@@ -102,7 +104,9 @@ impl Extractor {
             Extractor::Network => PiiKinds::of(&[Ipv4, Ipv6, Mac]),
             Extractor::Secrets => PiiKinds::of(&[AwsAccessKey, GithubToken, Jwt, UrlCredential]),
             Extractor::Crypto => PiiKinds::of(&[BtcAddress, EthAddress]),
-            Extractor::UsIdentity => PiiKinds::of(&[UsSsn, UsItin, UsEin, UsPassport, UsDriversLicence, UsZip]),
+            Extractor::UsIdentity => {
+                PiiKinds::of(&[UsSsn, UsItin, UsEin, UsPassport, UsDriversLicence, UsZip, PassportNumber])
+            }
             Extractor::EuIdentity => {
                 PiiKinds::of(&[UkNhs, DeSteuerId, EsDni, EsNie, EsCif, DePersonalausweis, FrNir, FrSiren, FrSiret, Bic])
             }

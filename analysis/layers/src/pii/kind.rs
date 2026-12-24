@@ -149,7 +149,8 @@ pii_kinds! {
     /// A web address: an `http`, `https`, `ftp` or `ftps` URL, or a host
     /// starting `www.`.
     Url = 34, "url", 340;
-    /// A United States passport book or card number after a passport label.
+    /// A United States passport book or card number: a passport label that
+    /// names the country (`US passport no.`) is next to it.
     UsPassport = 35, "us-passport", 350;
     /// A United States driver's licence number after a licence label.
     UsDriversLicence = 36, "us-drivers-licence", 360;
@@ -179,6 +180,8 @@ pii_kinds! {
     /// A city or town of the bundled gazetteer, named before its state
     /// (`Springfield, IL`) or after a city label (`City: Phoenix`).
     City = 45, "city", 450;
+    /// A passport number next to a passport label that names no country.
+    PassportNumber = 46, "passport-number", 460;
 }
 
 /// The first codec kind code of a custom kind: code `CUSTOM_CODE_BASE + i`
@@ -187,7 +190,7 @@ pub const CUSTOM_CODE_BASE: u32 = 1 << 16;
 
 impl PiiKind {
     /// The largest built-in id; a [`PiiKinds`] bit set holds ids up to 127.
-    pub const MAX_BUILTIN_ID: u16 = 45;
+    pub const MAX_BUILTIN_ID: u16 = 46;
 
     /// Every built-in kind, in id order.
     pub fn builtins() -> impl Iterator<Item = PiiKind> {

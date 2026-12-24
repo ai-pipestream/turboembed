@@ -61,7 +61,7 @@ impl PiiSeverity {
         use PiiKind::*;
         match kind {
             Jwt | AwsAccessKey | GithubToken | UrlCredential | Card | UsSsn | UsItin | UkNhs | DeSteuerId | EsDni
-            | EsNie | DePersonalausweis | FrNir | BrCpf | CaSin | UsPassport | UsDriversLicence => {
+            | EsNie | DePersonalausweis | FrNir | BrCpf | CaSin | UsPassport | UsDriversLicence | PassportNumber => {
                 PiiSeverity::Critical
             }
             Iban => PiiSeverity::High,
@@ -120,7 +120,9 @@ impl PiiSuggestedRewrite {
             Card | Iban => PiiSuggestedRewrite::KeepLastFour,
             Imei | UsSsn | UsItin | UkNhs | DeSteuerId | EsDni | EsNie | EsCif | DePersonalausweis | FrNir
             | FrSiren | FrSiret | BrCpf | BrCnpj | Bic | CaSin | AbaRouting | Vin | TrackingNumber | UsEin
-            | UsPassport | UsDriversLicence | UsZip | PhoneExtension => PiiSuggestedRewrite::MaskKeepFormat,
+            | UsPassport | UsDriversLicence | UsZip | PhoneExtension | PassportNumber => {
+                PiiSuggestedRewrite::MaskKeepFormat
+            }
         }
     }
 }

@@ -3,8 +3,11 @@
 //!
 //! - Passports (`us-passport`): nine digits (older books), or one capital
 //!   letter and eight digits (next-generation books and cards), with no
-//!   separator. The kind
-//!   needs a `passport` label in its word window by default.
+//!   separator. The kind needs a `passport` label in its word window by
+//!   default, and the label has to name the country (`US passport no.`,
+//!   `passport (U.S.)`): the United Kingdom's numbers also have nine
+//!   digits, and China's a letter and eight digits. Without the country the
+//!   number is a `passport-number`.
 //! - Driver's licences (`us-drivers-licence`): the shapes the states issue,
 //!   taken together: seven to thirteen digits, one or two capital letters
 //!   and four to fourteen digits, or two digits, three capitals and five
@@ -14,12 +17,13 @@
 //!   all zeros, read only right after a state or territory code
 //!   (`Springfield, IL 62704`) or a ZIP label (`ZIP: 62704`).
 
+use turbo_analysis::Span;
 use turbo_analysis_layers::{PiiEvidence, PiiKind, PiiKinds};
 
 use super::national::on_number_end;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start, on_word_start};
-use crate::window::find_any_label;
+use crate::window::{default_labels, default_window, find_any_label, find_label, words_after, words_before};
 
 /// The USPS codes of the states, the District of Columbia, the
 /// territories and the armed forces.
@@ -33,10 +37,11 @@ pub(super) const STATES: [&[u8; 2]; 63] = [
 const ZIP_LABELS: [&[u8]; 4] = [b"zip code", b"postal code", b"zipcode", b"zip"];
 
 pub(crate) fn scan(text: &str, kinds: PiiKinds, hits: &mut Hits) {
-    let want_passport = kinds.contains(PiiKind::UsPassport);
+    let want_us_passport = kinds.contains(PiiKind::UsPassport);
+    let want_passport = kinds.contains(PiiKind::PassportNumber);
     let want_licence = kinds.contains(PiiKind::UsDriversLicence);
     let want_zip = kinds.contains(PiiKind::UsZip);
-    if !(want_passport || want_licence || want_zip) {
+    if !(want_us_passport || want_passport || want_licence || want_zip) {
         return;
     }
     let b = text.as_bytes();
@@ -59,8 +64,12 @@ pub(crate) fn scan(text: &str, kinds: PiiKinds, hits: &mut Hits) {
             i = token_end(b, i);
             continue;
         };
-        if want_passport && end - i == value.len() && passport_shape(&value, letters) {
-            hits.add(i, end, PiiKind::UsPassport, PiiEvidence::Shape, |s| s.push_str(&value));
+        if (want_us_passport || want_passport) && end - i == value.len() && passport_shape(&value, letters) {
+            if want_us_passport && passport_of_the_us(text, i, end) {
+                hits.add(i, end, PiiKind::UsPassport, PiiEvidence::Shape, |s| s.push_str(&value));
+            } else if want_passport {
+                hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
+            }
         }
         if want_licence && licence_shape(&value, letters, digits) {
             hits.add(i, end, PiiKind::UsDriversLicence, PiiEvidence::Shape, |s| s.push_str(&value));
@@ -120,6 +129,27 @@ fn passport_shape(v: &str, letters: usize) -> bool {
         1 => b.len() == 9 && b[0].is_ascii_uppercase(),
         _ => false,
     }
+}
+
+/// Whether the passport label near `start..end` names the United States:
+/// the word or the two words before the label or after it do. `US` counts
+/// in capitals only (`give us passport 538194027`).
+fn passport_of_the_us(text: &str, start: usize, end: usize) -> bool {
+    let span = Span::new(start as u32, end as u32);
+    let (labels, window) = (default_labels(PiiKind::PassportNumber), default_window(PiiKind::PassportNumber));
+    let Some(label) = find_label(text, span, labels, window) else { return false };
+    let named = |words: &[&str]| match words {
+        ["US" | "USA" | "U.S" | "U.S.A"] => true,
+        [one] => one.eq_ignore_ascii_case("american"),
+        [a, b] => a.eq_ignore_ascii_case("united") && b.eq_ignore_ascii_case("states"),
+        _ => false,
+    };
+    let before = words_before(&text[..label.span.start as usize], 2);
+    let after = words_after(&text[label.span.end as usize..], 2);
+    named(&before)
+        || named(&before[before.len().saturating_sub(1)..])
+        || named(&after)
+        || named(&after[..after.len().min(1)])
 }
 
 fn licence_shape(v: &str, letters: usize, digits: usize) -> bool {

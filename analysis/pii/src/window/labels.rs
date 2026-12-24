@@ -17,7 +17,7 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
         PiiKind::Iban => &["iban"],
         PiiKind::AbaRouting => &["aba", "routing", "routing number", "rtn"],
         PiiKind::Card => &["card", "credit card", "debit card", "pan", "cc"],
-        PiiKind::Imei => &["imei"],
+        PiiKind::Imei => &["imei", "imei number", "imei no", "imei code"],
         PiiKind::Ipv4 | PiiKind::Ipv6 => &["ip", "ip address", "ipv4", "ipv6"],
         PiiKind::Mac => &["mac", "mac address", "bssid", "hwaddr"],
         PiiKind::BtcAddress => &["btc", "bitcoin", "bitcoin address"],
@@ -42,7 +42,9 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
         }
         PiiKind::UsEin => &["ein", "fein", "employer identification number", "employer id", "tax id"],
         PiiKind::Url => &["url", "link", "website", "web site", "site"],
-        PiiKind::UsPassport => &["passport number", "passport no", "passport card", "passport"],
+        PiiKind::UsPassport | PiiKind::PassportNumber => {
+            &["passport number", "passport no", "passport card", "passport"]
+        }
         PiiKind::UsDriversLicence => &[
             "driver's license",
             "driver\u{2019}s license",
@@ -92,7 +94,7 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
         PiiKind::Iban => &[&["iban"]],
         PiiKind::AbaRouting => &[&["aba"], &["routing"], &["routing", "number"], &["rtn"]],
         PiiKind::Card => &[&["card"], &["credit", "card"], &["debit", "card"], &["pan"], &["cc"]],
-        PiiKind::Imei => &[&["imei"]],
+        PiiKind::Imei => &[&["imei"], &["imei", "number"], &["imei", "no"], &["imei", "code"]],
         PiiKind::Ipv4 | PiiKind::Ipv6 => &[&["ip"], &["ip", "address"], &["ipv4"], &["ipv6"]],
         PiiKind::Mac => &[&["mac"], &["mac", "address"], &["bssid"], &["hwaddr"]],
         PiiKind::BtcAddress => &[&["btc"], &["bitcoin"], &["bitcoin", "address"]],
@@ -130,7 +132,9 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
             &[&["ein"], &["fein"], &["employer", "identification", "number"], &["employer", "id"], &["tax", "id"]]
         }
         PiiKind::Url => &[&["url"], &["link"], &["website"], &["web", "site"], &["site"]],
-        PiiKind::UsPassport => &[&["passport", "number"], &["passport", "no"], &["passport", "card"], &["passport"]],
+        PiiKind::UsPassport | PiiKind::PassportNumber => {
+            &[&["passport", "number"], &["passport", "no"], &["passport", "card"], &["passport"]]
+        }
         PiiKind::UsDriversLicence => &[
             &["driver's", "license"],
             &["driver\u{2019}s", "license"],

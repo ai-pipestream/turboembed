@@ -1235,6 +1235,22 @@ In what a release holds:
 
 ### Fixed
 
+- PII: digits of the same length are told apart by layout, length and
+  label (docs/pii.md). A `phone` without `+` has to be grouped as a
+  numbering plan writes it or stand near a phone label, so the end of an
+  IBAN, a mistyped NHS number, an ISBN and a hardware address are no
+  phones; a `card` has to have a length its network issues, so an IMEI is
+  no card; and `IMEI code` and `IMEI number` label an `imei`. On the
+  external documents false phones go from 15 to 3 and false cards from 4
+  to 0, both `imei` are found, and one 14-digit American Express test
+  number is lost.
+- PII: `us-passport` is reported only when the text next to the passport
+  label names the United States. Other labelled passport numbers get the
+  new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and
+  Java `TurboPiiKind`), with the same severity and masking. A policy,
+  allow list or label rule kept for `us-passport` has to name
+  `passport-number` as well, and a caller's own kind called
+  `passport-number` has to be renamed.
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over

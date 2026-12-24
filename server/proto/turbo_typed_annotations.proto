@@ -1081,6 +1081,7 @@ enum PiiKindId
   PII_KIND_ID_STATE = 43;
   PII_KIND_ID_COUNTY = 44;
   PII_KIND_ID_CITY = 45;
+  PII_KIND_ID_PASSPORT_NUMBER = 46;
 }
 
 // How much the text supports a mention's kind: the same numbers as the C

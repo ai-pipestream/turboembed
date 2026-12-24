@@ -146,7 +146,7 @@ fn url_pair(r: &mut Rng) -> (String, String) {
 /// value after a word that is no label.
 fn labelled_pair(r: &mut Rng, kind: &'static str) -> (Labelled, Labelled) {
     let (label, value) = match kind {
-        "us-passport" => (r.pick(&["Passport No. ", "passport ", "US passport card "]), {
+        "us-passport" => (r.pick(&["U.S. Passport No. ", "American passport ", "US passport card "]), {
             let lead = r.pick(&["", "A", "C", "X"]);
             format!("{lead}{}", r.digits(9 - lead.len()))
         }),
@@ -219,6 +219,6 @@ fn precision_and_recall_on_the_synthetic_us_identifier_set() {
     // CIF with its control digit, and one French NIR.
     let others: Vec<(&str, usize, usize)> =
         by_kind.iter().filter(|(_, c)| c.tp == 0).map(|(k, c)| (*k, c.fp, c.fn_)).collect();
-    assert_eq!(others, [("aba-routing", 4, 0), ("card", 5, 0), ("es-cif", 22, 0), ("fr-nir", 1, 0)]);
-    assert_eq!((total.tp, total.fp, total.fn_), (1800, 32, 0));
+    assert_eq!(others, [("aba-routing", 4, 0), ("card", 3, 0), ("es-cif", 22, 0), ("fr-nir", 1, 0)]);
+    assert_eq!((total.tp, total.fp, total.fn_), (1800, 30, 0));
 }

@@ -5,8 +5,8 @@ a text view and writes them as the `turbo:pii` layer: e-mail addresses,
 phone numbers, payment cards, IBANs, ABA routing numbers, network
 addresses, credentials, Bitcoin and Ethereum addresses, national
 identifiers, device identifiers, vehicle identification numbers, parcel
-tracking numbers, web addresses, US passport, driver's licence and ZIP
-codes, and phone extensions. Each kind with a check digit or
+tracking numbers, web addresses, passport numbers, US driver's licence
+and ZIP codes, and phone extensions. Each kind with a check digit or
 checksum is validated with it:
 
 | Type | Role |
@@ -70,7 +70,7 @@ not find (`ScannerError`).
 | `Network` | `network()` | network | `ipv4`, `ipv6`, `mac` |
 | `Secrets` | `secrets()` | secrets | `aws-access-key`, `github-token`, `jwt`, `url-credential` |
 | `Crypto` | `crypto()` | crypto | `btc-address`, `eth-address` |
-| `UsIdentity` | `usIdentity()` | US identity | `us-ssn`, `us-itin`, `us-ein`, `us-passport`, `us-drivers-licence`, `us-zip` |
+| `UsIdentity` | `usIdentity()` | US identity | `us-ssn`, `us-itin`, `us-ein`, `us-passport`, `passport-number`, `us-drivers-licence`, `us-zip` |
 | `EuIdentity` | `euIdentity()` | EU identity | `uk-nhs`, `de-steuer-id`, `es-dni`, `es-nie`, `es-cif`, `de-personalausweis`, `fr-nir`, `fr-siren`, `fr-siret`, `bic` |
 | `BrIdentity` | `brIdentity()` | BR identity | `br-cpf`, `br-cnpj` |
 | `CaIdentity` | `caIdentity()` | CA identity | `ca-sin` |
@@ -107,13 +107,13 @@ a mention strictly nested inside a longer mention (such as a phone or
 card inside a grouped IBAN, or an NHS number inside an international
 phone number) is dropped; `PiiDetector::keeping_nested` retains strictly
 nested mentions when requested. Mentions of different kinds may still share an exact
-span or cross each other: an IMEI after its label is also a Luhn-valid
-card number, and `https://user:pass@example.com` has a URL credential
+span or cross each other: `943 476 5919` with no label is both a valid NHS
+number and laid out like a phone, and `https://user:pass@example.com` has a URL credential
 crossing an e-mail address. `Pii::check` holds a layer to this order.
 
 The kinds, in id order (`PiiKind::TABLE`, `PiiKind::builtin_id`), with the
 normalized form and the confidence each gets. Each row of the table has a
-stable id (1 to 38), its name and a priority; the ids are the numbers of
+stable id (1 to 46), its name and a priority; the ids are the numbers of
 the proto `PiiKindId` enum, the C `TURBO_PII_KIND_*` defines, the Java
 `TurboPiiKind` enum and the binary codec, and never change. Priority
 alone decides ordering and cluster winners; `PiiKind` has no `Ord`.
@@ -163,6 +163,7 @@ labelled 4 everywhere; 0 is unspecified and refused.
 | `us-ein` | `dd-ddddddd` | format (assigned IRS prefix); labelled near an `EIN` label |
 | `url` | scheme and host in lower case, the rest as written | format |
 | `us-passport` | 9 characters | labelled |
+| `passport-number` | 9 characters | labelled |
 | `us-drivers-licence` | upper case, no separators | labelled |
 | `us-zip` | `ddddd` or `ddddd-dddd` | format after a state code, labelled after a ZIP label |
 | `phone-extension` | the digits | format |
@@ -205,14 +206,15 @@ tokens (`turbo_unicode::word_break`) before `span.start` or after
 `N` words of the candidate span:
 
 - **Per-kind defaults**: `window::default_labels(kind)` returns the built-in
-  label list for each of the 38 built-in kinds (`&[]` for
+  label list for each of the 46 built-in kinds (`&[]` for
   `PiiKind::Custom`). `window::default_window(kind)` is `1` for `ca-sin`,
-  `imei`, and `bic`, `2` for `us-passport` and `us-drivers-licence`, and `window::DEFAULT_WINDOW_WORDS` (`4`) for every
+  `imei`, and `bic`, `2` for `us-passport`, `passport-number` and
+  `us-drivers-licence`, and `window::DEFAULT_WINDOW_WORDS` (`4`) for every
   other kind. `window::default_policy(kind)` is `LabelPolicy::Required` for
-  `ca-sin`, `imei`, `bic`, `us-passport` and `us-drivers-licence` (the
-  last two with a window of `2` words), `LabelPolicy::Boosts` for `vin`,
+  `ca-sin`, `imei`, `bic`, `us-passport`, `passport-number` and
+  `us-drivers-licence` (the last three with a window of `2` words), `LabelPolicy::Boosts` for `vin`,
   `tracking-number`, `us-ein` and `us-zip` (a label raises the tier and
-  never drops a candidate), and `LabelPolicy::None` for the other 29
+  never drops a candidate), and `LabelPolicy::None` for the other 36
   built-in kinds and custom kinds, so existing detector outputs stay unchanged
   unless a caller opts in. When no caller override is configured
   on `ca-sin`, `imei`, or `bic`, `PiiDetector` uses
@@ -325,7 +327,7 @@ Each kind has a severity, and each severity a weight:
 
 | Severity | Weight | Built-in kinds |
 | --- | --- | --- |
-| critical | 10 | jwt, aws-access-key, github-token, url-credential, card, us-ssn, us-itin, uk-nhs, de-steuer-id, es-dni, es-nie, de-personalausweis, fr-nir, br-cpf, ca-sin, us-passport, us-drivers-licence |
+| critical | 10 | jwt, aws-access-key, github-token, url-credential, card, us-ssn, us-itin, uk-nhs, de-steuer-id, es-dni, es-nie, de-personalausweis, fr-nir, br-cpf, ca-sin, us-passport, passport-number, us-drivers-licence |
 | high | 5 | iban |
 | medium | 2 | email, phone, street-address, imei, mac, ipv4, ipv6, btc-address, eth-address, vin, every custom kind |
 | low | 0.5 | es-cif, fr-siren, fr-siret, br-cnpj, bic, aba-routing, us-ein, tracking-number, url, us-zip, phone-extension, age |
@@ -911,21 +913,70 @@ true, 0 missed; the 3 false mentions are near-miss digit runs that pass
 Luhn as cards). In the mixed set the project-authored
 `us-identifiers-memos.txt` adds 20 gold spans for these kinds, and the six real web
 addresses already in the set are `url` gold: `vin` 4/0/0, `tracking-number`
-9/0/0, `us-ein` 3/0/0, `url` 10/0/0 (true, false, missed), plus one
-false `phone` on the grouped USPS near miss. The external partition was
+9/0/0, `us-ein` 3/0/0, `url` 10/0/0 (true, false, missed). The external partition was
 annotated before `url` existed: its 496 web addresses are counted and
 pinned but not scored, and it has one false `tracking-number` (a 12-digit
 test card that fails Luhn and passes the FedEx check).
 
+### Phones, cards and IMEIs of the same length
+
+Ten or eleven digits can be a phone, an NHS number, the end of an IBAN or
+a piece of a serial number, and fifteen digits that pass Luhn can be a
+card or a device. The scanners tell them apart by how the digits are laid
+out, how many there are, and the label right before them.
+
+- `phone` without a `+` (`analysis/pii/src/scan/phone_layout.rs`): the
+  separators have to stand where a numbering plan puts them. North
+  America: after a leading `1`, the area code and the exchange, with an
+  area code the plan can assign (not starting with 0 or 1, no 9 in the
+  middle, not ending in `11`). Plans with a trunk `0`: groups of two
+  digits or more after it. Mexico, Brazil, India, China, Russia and
+  Turkey: the groups in the module's table. With a phone label in the
+  word window (`tel`, `phone`, `mobile`, `cell`, `fax`) any groups of two
+  digits or more are taken.
+- No phone is read from digits joined by a hyphen to another token with a
+  digit in it (`02-00-5E-10-00-00-00-FF`), from single digits in a row,
+  from groups of four that follow more digits, or from a number whose own
+  label says NHS number or Steuer-ID, when it has that identifier's
+  groups. `NHS 943 476 5918` is a mistyped NHS number;
+  `NHS 0300 123 4567` is a phone. Without a label `943 476 5919` stays
+  both `uk-nhs` and `phone`.
+- What this no longer finds: unlabelled numbers in other groups
+  (`4155 550 123`), and unlabelled made-up numbers whose area code
+  cannot exist (`123-456-7890`). A phone label brings both back.
+- `card`: the number of digits has to be one the network behind the first
+  digits issues: Visa 13, 16 or 19 (18 in the former Switch ranges),
+  American Express 15, Mastercard 16, JCB and Mir 16 to 19, Diners Club 14
+  to 19. Maestro, Discover and UnionPay keep 13 to 19. So the IMEI
+  `490154203237518` is no Visa number, with or without a label. Fifteen
+  digits after an `IMEI` label are no card even when they start like an
+  American Express number.
+- `imei`: `IMEI`, `IMEI number`, `IMEI no` or `IMEI code`, then the fifteen
+  digits, compact or grouped (`IMEI code 49-015420-323751-8`).
+
+`analysis/pii/tests/number_layouts.rs` has the development examples these
+rules were written against.
+
 ### Passports, driver's licences, ZIP codes and phone extensions
 
 The label-dependent kinds take ids 35 to 38: `us-passport`,
-`us-drivers-licence`, `us-zip` and `phone-extension`.
+`us-drivers-licence`, `us-zip` and `phone-extension`. `passport-number`
+has id 46.
 
 - `us-passport` (`UsIdentity`, `analysis/pii/src/scan/us_labelled.rs`):
   nine digits, or one capital letter and eight digits, with no separator.
   `LabelPolicy::Required` with a two-word window (`passport`, `passport
-  number`, `passport no`, `passport card`).
+  number`, `passport no`, `passport card`), and the country has to stand
+  right before or after that label: `US`, `USA`, `U.S.`, `U.S.A.` (in
+  capitals), `United States` or `American`.
+- `passport-number` (`UsIdentity`): the same digits and label with no such
+  country. British passports have nine digits and Chinese ones a letter
+  and eight digits, so the digits do not say whose passport it is. A
+  scanner limited to `passport-number` reports passports of the United
+  States under it too. Passports of other shapes (two letters and seven
+  digits, for example) are not found. Before this kind existed, all of
+  these were `us-passport`: a caller who kept a policy, an allow list or a
+  label rule for `us-passport` needs the same for `passport-number`.
 - `us-drivers-licence` (`UsIdentity`): the union of the shapes the states
   issue: seven to thirteen digits, one or two capitals and four to
   fourteen digits, or two digits, three capitals and five digits; a
@@ -952,7 +1003,7 @@ in `turbo:pii-candidates` as `RejectedByRule { LabelRequired }`, as for
 `with_extra_label` change the rules. Masking keeps separators. In the
 mixed evaluation set the memo document gains a travel and badging
 section, and the seven real ZIP codes in the MASC letters are gold:
-`us-passport` 2/0/0, `us-drivers-licence` 2/0/0, `us-zip` 10/0/0,
+`passport-number` 2/0/0, `us-drivers-licence` 2/0/0, `us-zip` 10/0/0,
 `phone-extension` 2/0/0. The seeded synthetic set has 200 labelled
 values and 200 unlabelled ones per kind: all labelled ones found, no
 unlabelled one read as one of these kinds; the false mentions are other
@@ -1594,7 +1645,7 @@ synthetic specimens:
 The snapshots are reviewed outputs of this crate, checked in next to its
 tests. No other implementation produces or checks them.
 
-- Inputs: `analysis/pii/tests/inputs/`, 74 texts written for the packs
+- Inputs: `analysis/pii/tests/inputs/`, 80 texts written for the packs
   with only documented test values, example ranges and made up values.
 - Detection snapshots: `analysis/pii/tests/snapshots/<pack>/<id>.tsv`,
   one directory per pack (`payment`, `contact`, `network`, `secrets`,
@@ -1674,8 +1725,8 @@ remaining 17 kinds are evaluated on project-authored operational memos
 (`operational-memos.txt`):
 
 - Five third-party documents from MASC 3.0.0 (`34,969` bytes, CC BY 3.0
-  US, `21` gold spans: `12` `phone` with `10` true, `1` false, `2` missed,
-  precision `0.909`, recall `0.833`, `7` `us-zip`, all found, and `2`
+  US, `21` gold spans: `12` `phone` with `10` true, `0` false, `2` missed,
+  precision `1.000`, recall `0.833`, `7` `us-zip`, all found, and `2`
   `street-address`, one found): three corporate and non-profit
   solicitation letters (`masc-att2.escaped`, `masc-hsus4.escaped`,
   `masc-united1.escaped`), one New York Times News Service travel
@@ -1703,7 +1754,7 @@ remaining 17 kinds are evaluated on project-authored operational memos
 - Project-authored fleet, shipping and vendor memos
   (`analysis/pii/tests/data/human-eval/us-identifiers-memos.txt`, `2,635`
   bytes, Apache-2.0, `31` gold spans: `vin`, `tracking-number`, `us-ein`,
-  `url`, `us-passport`, `us-drivers-licence`, `us-zip`, `phone` and
+  `url`, `passport-number`, `us-drivers-licence`, `us-zip`, `phone` and
   `phone-extension`) with check-digit-valid VINs, the UPS sample number,
   checksum-valid parcel numbers and documentation domains, next to
   near misses; the six web addresses already in the other documents
@@ -1725,7 +1776,7 @@ remaining 17 kinds are evaluated on project-authored operational memos
 | `email` | project-authored (`operational-memos.txt`) | 3 | 2 | 0 | 0.600 | 1.000 |
 | `iban` | project-authored (`operational-memos.txt`) | 4 | 0 | 0 | 1.000 | 1.000 |
 | `imei` | project-authored (`operational-memos.txt`) | 3 | 0 | 2 | 1.000 | 0.600 |
-| `card` | project-authored (`operational-memos.txt`) | 4 | 2 | 0 | 0.667 | 1.000 |
+| `card` | project-authored (`operational-memos.txt`) | 4 | 0 | 0 | 1.000 | 1.000 |
 | `btc-address` | adapted spec (`bip-173-350.txt`, BSD-2-Clause vectors) | 8 | 0 | 0 | 1.000 | 1.000 |
 | `eth-address` | adapted spec (`eip-55.txt`, CC0-1.0 vectors) | 10 | 0 | 0 | 1.000 | 1.000 |
 | `mac` | project-authored (`operational-memos.txt`) | 3 | 0 | 0 | 1.000 | 1.000 |
@@ -1737,19 +1788,19 @@ remaining 17 kinds are evaluated on project-authored operational memos
 | `de-steuer-id` | project-authored (`operational-memos.txt`) | 3 | 0 | 0 | 1.000 | 1.000 |
 | `ca-sin` | project-authored (`operational-memos.txt`) | 3 | 0 | 1 | 1.000 | 0.750 |
 | `aba-routing` | project-authored (`operational-memos.txt`) | 3 | 0 | 0 | 1.000 | 1.000 |
-| `phone` (MASC only) | third-party human-written (`masc-*.escaped`, CC BY 3.0 US) | 10 | 1 | 2 | 0.909 | 0.833 |
+| `phone` (MASC only) | third-party human-written (`masc-*.escaped`, CC BY 3.0 US) | 10 | 0 | 2 | 1.000 | 0.833 |
 | `vin` | project-authored (`us-identifiers-memos.txt`) | 4 | 0 | 0 | 1.000 | 1.000 |
 | `tracking-number` | project-authored (`us-identifiers-memos.txt`) | 9 | 0 | 0 | 1.000 | 1.000 |
 | `us-ein` | project-authored (`us-identifiers-memos.txt`) | 3 | 0 | 0 | 1.000 | 1.000 |
 | `url` | project-authored (`us-identifiers-memos.txt`, `4`) + existing documents (`6`) | 10 | 0 | 0 | 1.000 | 1.000 |
-| `us-passport` | project-authored (`us-identifiers-memos.txt`) | 2 | 0 | 0 | 1.000 | 1.000 |
+| `passport-number` | project-authored (`us-identifiers-memos.txt`) | 2 | 0 | 0 | 1.000 | 1.000 |
 | `us-drivers-licence` | project-authored (`us-identifiers-memos.txt`) | 2 | 0 | 0 | 1.000 | 1.000 |
 | `us-zip` | third-party MASC (`7`) + project-authored (`3`) | 10 | 0 | 0 | 1.000 | 1.000 |
 | `phone-extension` | project-authored (`us-identifiers-memos.txt`) | 2 | 0 | 0 | 1.000 | 1.000 |
 | `age` | project-authored (`intake-memos.txt`) | 7 | 0 | 0 | 1.000 | 1.000 |
 | `street-address` | third-party MASC (`2`) + project-authored (`7`) | 8 | 0 | 1 | 1.000 | 0.889 |
-| `phone` (all) | third-party MASC (`12`) + project-authored (`3` + `2`) | 15 | 6 | 2 | 0.714 | 0.882 |
-| **all kinds** | **mixed (`21` MASC + `18` adapted spec + `57` operational memos + `31` US identifier memos + `14` intake memos + `6` url in existing documents)** | **141** | **10** | **6** | **0.934** | **0.959** |
+| `phone` (all) | third-party MASC (`12`) + project-authored (`3` + `2`) | 15 | 0 | 2 | 1.000 | 0.882 |
+| **all kinds** | **mixed (`21` MASC + `18` adapted spec + `57` operational memos + `31` US identifier memos + `14` intake memos + `6` url in existing documents)** | **141** | **2** | **6** | **0.986** | **0.959** |
 
 ### External prose partition (whole third-party documents)
 
@@ -1784,24 +1835,24 @@ These rows never pool with the mixed set above.
 | `aws-access-key` | external (AWS EKS and Rekognition documentation chapters) | 4 | 0 | 0 | 1.000 | 1.000 |
 | `btc-address` | external (BIP-173, BIP-350 mediawiki) | 8 | 0 | 3 | 1.000 | 0.727 |
 | `ca-sin` | external (Wikipedia SIN wikitext) | 0 | 0 | 2 | N/A | 0.000 |
-| `card` | external (Test Payment Cards gateway list) | 314 | 4 | 41 | 0.987 | 0.885 |
+| `card` | external (Test Payment Cards gateway list) | 313 | 0 | 42 | 1.000 | 0.882 |
 | `de-steuer-id` | external (Kontist validate-steuerid README) | 2 | 0 | 0 | 1.000 | 1.000 |
 | `email` | external (RFC 7519, RFC 5737, RFC 3849, RFC 7042, BIP-173, BIP-350, ERC-55) | 22 | 2 | 1 | 0.917 | 0.957 |
 | `eth-address` | external (ERC-55 markdown) | 14 | 0 | 0 | 1.000 | 1.000 |
 | `github-token` | external (GitHub Docs REST credentials data) | 5 | 0 | 0 | 1.000 | 1.000 |
 | `iban` | external (Wikipedia IBAN wikitext) | 4 | 0 | 0 | 1.000 | 1.000 |
-| `imei` | external (Wikipedia IMEI wikitext) | 0 | 0 | 2 | N/A | 0.000 |
+| `imei` | external (Wikipedia IMEI wikitext) | 2 | 0 | 0 | 1.000 | 1.000 |
 | `ipv4` | external (RFC 5737, AWS Rekognition CloudTrail chapter) | 10 | 3 | 0 | 0.769 | 1.000 |
 | `ipv6` | external (RFC 3849) | 3 | 0 | 0 | 1.000 | 1.000 |
 | `jwt` | external (RFC 7519) | 0 | 0 | 2 | N/A | 0.000 |
 | `mac` | external (RFC 7042) | 29 | 0 | 0 | 1.000 | 1.000 |
-| `phone` | external (RFC 5737, RFC 7042) | 5 | 15 | 0 | 0.250 | 1.000 |
+| `phone` | external (RFC 5737, RFC 7042) | 5 | 3 | 0 | 0.625 | 1.000 |
 | `url-credential` | external (Everything curl URL authentication chapter) | 1 | 0 | 0 | 1.000 | 1.000 |
 | `uk-nhs` | external (Wikipedia NHS wikitext) | 1 | 1 | 3 | 0.500 | 0.250 |
 | `tracking-number` | external (Test Payment Cards gateway list) | 0 | 1 | 0 | 0.000 | n/a |
 | `us-itin` | external (Uphold itin-validator README) | 2 | 0 | 2 | 1.000 | 0.500 |
 | `us-ssn` | external (Wikipedia SSN wikitext) | 3 | 0 | 0 | 1.000 | 1.000 |
-| **all kinds** | **external (`491` gold; false mentions of kinds without gold included, `url` not annotated and not scored)** | **431** | **26** | **60** | **0.943** | **0.878** |
+| **all kinds** | **external (`491` gold; false mentions of kinds without gold included, `url` not annotated and not scored)** | **432** | **10** | **59** | **0.977** | **0.880** |
 
 Zero prediction or gold support makes the corresponding precision or
 recall **N/A**, including the card recall when no card is gold-labelled.
@@ -1819,26 +1870,17 @@ What the external false positives and misses are:
   `url-credential` gold; the tail is not an address occurrence and
   is not labelled.
 
-- **`phone` false positives (15)**: six five-group prefixes of EUI-64
-  identifiers and SNAP header patterns in RFC 7042; the three NHS-shaped
-  values in the NHS article the `uk-nhs` scanner rejects (below) plus
-  the checksum example `943 476 5919` on the same span as its `uk-nhs`
-  mention, and the Scottish CHI range endpoints `010 100 0000` and
-  `311 299 9999`; the multiplier row `0 8 6 8 5 8 2 16 6` of the SIN
-  checksum walkthrough; `5698 7654 32` inside the markup-split
-  British IBAN example; and the digit run of an inline SVG icon path in the GitHub Docs
-  credentials data.
-- **`card` false positives (4) and misses (41)**: the false
-  positives are the 15-digit grouped IMEI examples and a contiguous
-  14-digit walkthrough prefix in the IMEI article (only complete
-  IMEIs carry `imei` gold); the 14-digit archive timestamps in
-  Wikipedia citation templates that were Luhn-valid by coincidence
-  sit inside archive URLs, and the `url` mention now holds them; the Test Payment Cards list itself draws no
-  false card mention. The misses are all in that list: 34 Pay360
+- **`phone` false positives (3)**: `987 654 4321`, `010 100 0000` and
+  `943 476 5919` in the NHS article, which are NHS numbers in the groups
+  of a phone, with no label next to them. The first and the last have an
+  area code North America can assign, and the second is laid out like a
+  number with a trunk `0`. The last one is also found as `uk-nhs`.
+- **`card` misses (42)**: all in the Test Payment Cards list: 34 Pay360
   test numbers in the 9905 and 9900 ranges and two 1-series UATP
   numbers, whose first digit is outside the scanner's 2-to-6 or 81
-  rule, and five numbers the gateways publish as test cards whose
-  check digit fails Luhn.
+  rule, five numbers the gateways publish as test cards whose check digit
+  fails Luhn, and `34343434343434`, a test number with 14 digits where
+  American Express has 15.
 - **`ipv4` false positives (3)**: the Simple Web Token version `0.9.5.1`
   in RFC 7519's references and the section number `2.3.2.1` twice in
   RFC 7042.
@@ -1865,11 +1907,8 @@ What the external false positives and misses are:
   `2260-7352-3`, which the scanner does not take, and the historical
   check-image MICR example `129131673` (twice), whose check digit does
   not satisfy the modern ABA checksum.
-- **`ca-sin` misses (2)** and **`imei` misses (2)**: the labelled
-  scanners need their keyword in the accepted forms; the SIN examples
-  carry no adjacent `SIN` label and both IMEI examples use the
-  2-6-6-1 grouped presentation after the words "IMEI code", which the
-  scanner does not take (it reads them as `card` instead).
+- **`ca-sin` misses (2)**: the scanner needs its label right before the
+  number, and the SIN examples carry none.
 - **`uk-nhs` misses (3)**: the article's given example `987 654 4321`
   fails the modulus-11 check digit, as does the reserved test-range
   start `999 000 0000`; `999 999 9999` passes the checksum but is
@@ -1913,25 +1952,6 @@ metrics remain separate from measurements on external prose.
 
 What the false positives and misses are:
 
-- **`phone` false positives (5)**: `2002-07-31 13` in the NYT wire
-  timestamp `2002-07-31 13:47` (`masc-nyt6.escaped`), where the date and
-  two-digit hour before `:47` form ten digits separated by hyphens and a
-  space; `0532 0130 00` inside the rejected near-miss IBAN
-  `DE88 3704 0044 0532 0130 00` (`operational-memos.txt`), because when
-  the outer IBAN fails mod 97 no `iban` mention is emitted to suppress
-  its trailing ten grouped digits; `12 134 567 895`
-  (`operational-memos.txt`), where an 11-digit grouped German Steuer-ID
-  shares the exact span of an 11-digit domestic phone candidate (default
-  nesting suppression drops strictly nested spans, not identical spans);
-  `943 476 5919` (`operational-memos.txt`), where the space-grouped UK
-  NHS number also matches the ten-digit phone rule on the same span; and
-  `943 476 5918` in `NHS 943 476 5918` (`operational-memos.txt`), where
-  the mistyped NHS check digit is rejected by `uk-nhs`, leaving ten
-  grouped digits.
-- **`card` false positives (2)**: both occurrences of the 15-digit GSMA
-  test IMEI `490154203237518` (`operational-memos.txt`) begin with `49`
-  and pass Luhn, matching the 13-to-19-digit Visa card rule on the same
-  span as `imei` (and once without an `IMEI` label in a prose back-reference).
 - **`email` false positives (2)**: in the `https://` and `ftp://`
   credential URLs of `operational-memos.txt`, the `password@host` tails
   (`stage-pass99@artifacts.example.com` and `mirror-key42@ftp.example.org`)

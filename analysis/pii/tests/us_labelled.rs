@@ -23,10 +23,14 @@ fn passports_need_a_passport_label() {
     for (text, want) in [
         ("Passport No. X38194027", "X38194027"),
         ("passport: 538194027.", "538194027"),
-        ("US passport card C03005988", "C03005988"),
+        ("passport card C03005988", "C03005988"),
         ("538194027 (passport)", "538194027"),
     ] {
-        assert_eq!(of_kind(&d, text, "us-passport"), [want], "{text}");
+        assert_eq!(of_kind(&d, text, "passport-number"), [want], "{text}");
+        assert_eq!(
+            of_kind(&d, &format!("US {text}").replace("US 538194027 (", "538194027 (US "), "us-passport"),
+            [want]
+        );
     }
     for not in [
         "booking 538194027",                          // no label
@@ -36,7 +40,10 @@ fn passports_need_a_passport_label() {
         "passport 538-194-027",                       // a passport is not hyphenated
         "passport on file, see the ledger 538194027", // label too far
     ] {
-        assert!(of_kind(&d, not, "us-passport").is_empty(), "{not}");
+        for text in [not.to_owned(), format!("US {not}")] {
+            assert!(of_kind(&d, &text, "us-passport").is_empty(), "{text}");
+            assert!(of_kind(&d, &text, "passport-number").is_empty(), "{text}");
+        }
     }
     let pii = layer(&d, "Passport No. X38194027");
     assert_eq!(pii.mentions().next().unwrap().confidence(), PiiConfidence::Labelled);
@@ -134,14 +141,14 @@ fn phone_extensions_follow_a_phone() {
 #[test]
 fn a_caller_can_widen_or_drop_the_label_rules() {
     // Passports without a label, when the caller turns the rule off.
-    let open = us().with_label_policy(PiiKind::UsPassport, turbo_pii::LabelPolicy::Boosts);
-    assert_eq!(of_kind(&open, "booking 538194027", "us-passport"), ["538194027"]);
+    let open = us().with_label_policy(PiiKind::PassportNumber, turbo_pii::LabelPolicy::Boosts);
+    assert_eq!(of_kind(&open, "booking 538194027", "passport-number"), ["538194027"]);
     // A caller's own label.
     let extra = us().with_extra_label(PiiKind::UsDriversLicence, "permit");
     assert_eq!(of_kind(&extra, "permit D7302146", "us-drivers-licence"), ["D7302146"]);
     // A wider window reaches a label further off.
-    let wide_window = us().with_label_window(PiiKind::UsPassport, 6);
-    assert_eq!(of_kind(&wide_window, "passport on file, see the ledger 538194027", "us-passport"), ["538194027"]);
+    let wide_window = us().with_label_window(PiiKind::PassportNumber, 6);
+    assert_eq!(of_kind(&wide_window, "passport on file, see the ledger 538194027", "passport-number"), ["538194027"]);
 }
 
 #[test]
@@ -177,14 +184,14 @@ fn values_joined_by_hyphens_or_underscores_are_refused() {
     let d = us();
     for (not, kind) in [
         ("DL 1234-5678-9012-3456-7", "us-drivers-licence"), // no suffix of a longer run
-        ("passport X-538194027", "us-passport"),
-        ("passport REF-538194027", "us-passport"),
+        ("passport X-538194027", "passport-number"),
+        ("passport REF-538194027", "passport-number"),
         ("DL AB-1234567", "us-drivers-licence"),
         ("DL D-7302146", "us-drivers-licence"),
-        ("passport 538194027-A", "us-passport"),
+        ("passport 538194027-A", "passport-number"),
         ("DL D7302146-A", "us-drivers-licence"),
         ("DL D7302146_x", "us-drivers-licence"),
-        ("passport ref_538194027", "us-passport"),
+        ("passport ref_538194027", "passport-number"),
         ("Springfield, IL 62704-A", "us-zip"),
         ("ZIP: 62704-A", "us-zip"),
         ("ZIP: 62704_A", "us-zip"),

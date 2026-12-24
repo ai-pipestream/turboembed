@@ -1,10 +1,15 @@
-MASKED	Bitte überweisen Sie an **** **** **** **** **** ** und schreiben Sie an büro@example.de oder ****@*******.**.
+MASKED	Bitte überweisen Sie an **** **** **** **** **30 00 und schreiben Sie an büro@example.de oder ****@*******.**.
 
 MASK_ALL	Bitte überweisen Sie an ########################### und schreiben Sie an büro@example.de oder ###############.
 
-REWRITE	pseudonymize	OVERLAP	
-REWRITE	hmac	OVERLAP	
+REWRITE	pseudonymize	OK	Bitte überweisen Sie an IBAN-1 und schreiben Sie an büro@example.de oder EMAIL-1.
+
+LABEL	pseudonymize	25	52	25	31	IBAN-1
+LABEL	pseudonymize	96	111	75	82	EMAIL-1
+REWRITE	hmac	OK	Bitte überweisen Sie an IBAN-12d2a2b8c32b1193 und schreiben Sie an büro@example.de oder EMAIL-d0d506bf4ae9f414.
+
+LABEL	hmac	25	52	25	46	IBAN-12d2a2b8c32b1193
+LABEL	hmac	96	111	90	112	EMAIL-d0d506bf4ae9f414
 AUDIT	email	1	1	EMAIL-d0d506bf4ae9f414
 AUDIT	iban	1	1	IBAN-12d2a2b8c32b1193
-AUDIT	phone	1	1	PHONE-d93b376c99f48a80
-AUDIT_REPORT	email: 1 mentions, 1 distinct [EMAIL-d0d506bf4ae9f414]\niban: 1 mentions, 1 distinct [IBAN-12d2a2b8c32b1193]\nphone: 1 mentions, 1 distinct [PHONE-d93b376c99f48a80]
+AUDIT_REPORT	email: 1 mentions, 1 distinct [EMAIL-d0d506bf4ae9f414]\niban: 1 mentions, 1 distinct [IBAN-12d2a2b8c32b1193]
