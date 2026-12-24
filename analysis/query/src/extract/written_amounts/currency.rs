@@ -1,4 +1,6 @@
 use turbo_analysis::Span;
+use turbo_analysis_layers::Currency;
+use turbo_numeric::money::{is_iso_currency, is_test_currency};
 
 use super::is_whole;
 use crate::model::QueryFilter;
@@ -79,6 +81,77 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))
+}
+
+/// Whether the minutes at `span` are the count of a price and the
+/// `min` of what follows it: `€ 1200 min 60 m2` and `EUR 1200 MIN 60
+/// M2` are a price and a minimum. The sign or the code stands apart
+/// from the number it opens. After a count of its own it closes that
+/// price instead (`20 € 30 min`, `twintig EUR 30 min`), but a count in
+/// the paragraph before it is no amount of its own. Capitals also
+/// spell words, so a code needs an amount after the `min`: `ALL 30
+/// MIN WORKOUTS` keeps its minutes. A code that is not in capitals
+/// opens a price only where the money reader itself reads one
+/// (`reads_money` at the code's offset): three small letters that
+/// merely fold to some code (`top 10 min`) or that open no price
+/// here (`eur 45 min 2 personen`) leave the minutes standing. No
+/// list of words could make that call, so none is kept.
+pub(crate) fn min_after_price(src: &str, span: Span, reads_money: impl Fn(usize) -> bool) -> bool {
+    let (head, count) = (&src[..span.start as usize], &src[span.range()]);
+    let mark = head.trim_end();
+    if !super::is_space(&head[mark.len()..])
+        || !crate::lang_model::with_lowercase(count, |c| ["min", "mín", "mi\u{301}n"].iter().any(|m| c.ends_with(m)))
+    {
+        return false;
+    }
+    let before = match mark.strip_suffix(is_price_sign) {
+        // The letters of `US$` belong to the sign.
+        Some(h) => h.trim_end_matches(|c: char| c.is_ascii_uppercase()),
+        None => match strip_code(mark) {
+            Some((h, capitals)) if amount_follows(&src[span.end as usize..]) && (capitals || reads_money(h.len())) => h,
+            _ => return false,
+        },
+    };
+    let own = before.trim_end();
+    !(super::joins_words(&before[own.len()..])
+        && own
+            .rsplit(char::is_whitespace)
+            .next()
+            .is_some_and(|w| w.ends_with(|c: char| c.is_ascii_digit()) || counts(w)))
+}
+
+/// `text` without the currency code that ends it: three letters in
+/// any case that stand as a word and name a currency the money
+/// reader reads (`EUR`, `eur` and `Eur` alike, as the unit grammars
+/// fold a code to capitals), with whether the three letters are all
+/// capitals. Whether a code that is not in capitals really opens a
+/// price is the money reader's call, not this fold's.
+fn strip_code(text: &str) -> Option<(&str, bool)> {
+    let (rest, written) = text.split_at_checked(text.len().checked_sub(3)?)?;
+    let b: &[u8; 3] = written.as_bytes().try_into().ok()?;
+    let code = Currency::new(b.map(|x| x.to_ascii_uppercase()))?;
+    let capitals = b.iter().all(u8::is_ascii_uppercase);
+    (!rest.ends_with(char::is_alphanumeric) && is_iso_currency(code) && !is_test_currency(code))
+        .then_some((rest, capitals))
+}
+
+/// Whether an amount follows a `min`, with the dot of its short form
+/// or without: digits, a number word, a price sign or a code.
+fn amount_follows(rest: &str) -> bool {
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    let next = rest.trim_start();
+    let word = next.split(char::is_whitespace).next().unwrap_or_default();
+    super::is_space(&rest[..rest.len() - next.len()])
+        && (word.starts_with(|c: char| c.is_ascii_digit() || is_price_sign(c))
+            || strip_code(word).is_some_and(|(rest, _)| rest.is_empty())
+            || counts(word))
+}
+
+/// Whether `word` is a written cardinal and no article.
+fn counts(word: &str) -> bool {
+    crate::lang_model::with_lowercase(word, |w| {
+        !matches!(w, "a" | "an" | "un" | "una" | "een") && super::is_number_word(w)
+    })
 }
 
 struct PricedFraction {

@@ -52,12 +52,11 @@ fn at_the_minute_end(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool
     k >= 2 && at(k, "minute") && at(k - 1, "the") && at(k - 2, "at")
 }
 
-/// Whether a non-Spanish window ending in a guarded suffix (`or
-/// earlier`, `or later`, a glued bound), in `of` or in a present
-/// phrase (`at present value` is no present, nor is `at the minute
-/// when it starts`) is parsed one token past its end, so the grammar
-/// can check what follows.
-pub(super) fn peeks_after_guarded_suffix(
+/// Whether a non-Spanish window ending in `of` or in a present phrase
+/// (`at present value` is no present, nor is `at the minute when it
+/// starts`) is parsed one token past its end, so the grammar can check
+/// what follows.
+pub(super) fn peeks_after_present(
     text: &str,
     starts: &[u32],
     ends: &[u32],
@@ -65,22 +64,14 @@ pub(super) fn peeks_after_guarded_suffix(
     tok_hi: usize,
     n: usize,
 ) -> bool {
-    let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default();
-    tok_hi < n
-        && tok_hi >= tok_lo + 2
-        && (with_lowercase(token(tok_hi - 2), |connector| {
-            with_lowercase(token(tok_hi - 1), |suffix| {
-                connector == "or" && (matches!(suffix, "earlier" | "later") || glued_bound_suffix(suffix))
-            })
-        }) || with_lowercase(token(tok_hi - 1), |word| word == "of")
-            || present_phrase_end(text, starts, ends, tok_hi - 1)
-            || at_the_minute_end(text, starts, ends, tok_hi - 1))
+    tok_hi < n && tok_hi >= tok_lo + 2 && word_at(text, starts, ends, tok_hi - 1, "of")
+        || cache_must_peek(text, starts, ends, tok_lo, tok_hi, n)
 }
 
 /// Whether a window ending in a present phrase has a token after it the
 /// grammar must check, so the common-phrase cache (which stores the bare
 /// phrase) cannot serve it: `at present value` is no present. Mirrors the
-/// present-phrase part of `peeks_after_guarded_suffix`.
+/// present-phrase part of `peeks_after_present`.
 pub(super) fn cache_must_peek(
     text: &str,
     starts: &[u32],
@@ -152,6 +143,22 @@ pub(super) fn build_common_phrases(
 }
 
 impl QueryTimeAnnotator {
+    pub fn english(reference: Option<DateTime>) -> Self {
+        Self::build(TimeAnnotator::english_for_queries(), reference, COMMON_EN_TIME_PHRASES, false)
+    }
+
+    pub fn spanish(reference: Option<DateTime>) -> Self {
+        Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
+    }
+
+    pub fn with_und_as_english(mut self) -> Self {
+        if !self.und_as_english {
+            self.config_hash ^= 0x0075_6e64_5f65_6e67;
+        }
+        self.und_as_english = true;
+        self
+    }
+
     pub(super) fn build(
         mut inner: TimeAnnotator,
         reference: Option<DateTime>,
@@ -174,7 +181,18 @@ impl QueryTimeAnnotator {
             common_phrases,
             is_spanish,
             und_as_english: false,
+            spanish_default: false,
             config_hash,
         }
+    }
+
+    /// Read a bare `T3` as a quarter, as a Spanish-default query does.
+    /// Under any other default it is free text unless a year sits beside it.
+    pub fn with_spanish_default(mut self) -> Self {
+        if !self.spanish_default {
+            self.config_hash ^= 0x0073_7061_5f64_6566;
+        }
+        self.spanish_default = true;
+        self
     }
 }

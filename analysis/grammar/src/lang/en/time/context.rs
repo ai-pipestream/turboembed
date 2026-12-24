@@ -1,8 +1,8 @@
 //! Context for ambiguous English time expressions.
 
 use super::{
-    CLOCK, Ctx, DATE, DT, DTP, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MODED, MONTHD, PARTD, PERIOD, RANGE, SET,
-    TRANGE, Value,
+    CLOCK, Ctx, DATE, DT, DTP, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MODED, MONTHD, Node, PARTD, PERIOD, RANGE,
+    Rule, SET, TRANGE, Value,
 };
 
 // Verbs licensing a to-infinitive, rather than a retrospective adjunct.
@@ -283,13 +283,16 @@ fn time_at(c: &Ctx<'_>, at: usize, end: Option<usize>) -> bool {
     })
 }
 
-/// Whether a time mention closes right before the present phrase, so
+/// Whether `node` is a present phrase right after a time mention, so
 /// the phrase names that mention's time as it does in the other order:
 /// "tomorrow at this time", "last year at this time". The chart holds
 /// the earlier nodes only once it is whole, so the selection asks this
 /// where [`unqualified_present`] asks about the words after.
-pub(super) fn present_follows_a_time(c: &Ctx<'_>) -> bool {
-    c.joins_previous(c.start) && (0..c.start).any(|start| time_at(c, start, Some(c.start)))
+pub(super) fn names_another_time(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
+    node.dim == DT
+        && is_present_phrase(super::rule_name(rules, node))
+        && c.joins_previous(c.start)
+        && (0..c.start).any(|start| time_at(c, start, Some(c.start)))
 }
 
 /// In a query, a present phrase with a time mention joining it names

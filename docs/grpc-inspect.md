@@ -240,9 +240,18 @@ text is the caller's own and is not returned.
 ## ListOutputFormats and FormatDocument
 
 `ListOutputFormats({})` returns descriptors sorted by `format_id` for
-`brat`, `conllu`, `csv`, `jsonld`, `markdown`, `tsv` and `warc`.
+`brat`, `concepts-csv`, `concepts-jsonl`, `conllu`, `csv`, `jsonld`,
+`markdown`, `tsv` and `warc`.
 Use each descriptor's media type, extension, required layers, `binary`
 and `lossless` fields instead of guessing from the ID.
+
+`jsonld` includes `"turbo:concepts"` under `"layers"` whenever the graph
+carries `turbo:concepts`, setting `"@id"` on each `turbo:ConceptTag` entry to
+the canonical concept IRI alongside projected `start`, `end`, `fragments`,
+`text`, `schemeId`, `prefLabel`, `score`, `providerId`, `candidatePath`, and
+`inputSource` in the requested `offsets` mode. `concepts-jsonl` and
+`concepts-csv` require `turbo:concepts` on the graph and export one LF-delimited
+JSON object or one RFC 4180 CRLF CSV row per linked concept occurrence.
 
 `FormatDocument` takes the graph, `format_id`, `offsets`, and an optional
 `doc_id`. IDs are trimmed; an empty document ID becomes `doc`. Empty or

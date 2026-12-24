@@ -1,7 +1,8 @@
 //! Reloads that swap in GLiNER, GLiNER2 and GLiREL packages: a new package runs
 //! its pass (the encoder once on each session, the heads over its states)
 //! before the swap, and one that loads but cannot run refuses the reload
-//! while the old registration keeps serving.
+//! while the old registration keeps serving. The new package counts on in
+//! the series of the one it replaces (#4751).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -136,5 +137,61 @@ fn a_package_pass_takes_every_encoder_session() {
             let pass = finished.recv_timeout(Duration::from_secs(120)).expect("the pass finishes once released");
             pass.unwrap_or_else(|e| panic!("{name}: {e:?}"));
         });
+    }
+}
+
+/// One encoder run on the registration's model, asked for and given back
+/// as a call's is.
+fn encoder_run(m: &Served) {
+    match (m.gliner.get(), m.relations.get()) {
+        (Some(model), None) => model.with_encoder_run_for_test(|| {}),
+        (None, Some(model)) => model.with_encoder_run_for_test(|| {}),
+        _ => panic!("{}: not one loaded package", m.name),
+    }
+}
+
+/// A package loaded again under its name counts on from where the load
+/// it replaces stood: the scrape's per-model counts are not reset by the
+/// swap, a run on the new load adds to them, and so does a run still
+/// made on the replaced load. The new load has lanes of its own.
+#[test]
+fn a_replaced_package_counts_on_in_the_series_of_the_one_it_replaces() {
+    for (name, bundle, _, _) in kinds() {
+        let file = File::new(&format!("package-series-{name}"));
+        let bundle = bundle.to_str().unwrap();
+        file.write(&[(name, bundle, 1, "")]);
+        let state = file.start(&[]);
+        let counts = || {
+            let rendered = state.metrics.render(&state, crate::metrics::Format::Text);
+            let sample = |series: String| {
+                let line = rendered.lines().find_map(|line| line.strip_prefix(&series)?.strip_prefix(' '));
+                line.unwrap_or_else(|| panic!("{name}: no {series} in {rendered}")).parse::<f64>().unwrap()
+            };
+            let lane = |family: &str, more: &str| {
+                format!("turbo_kserve_model_{family}{{model=\"{name}\",priority=\"interactive\"{more}}}")
+            };
+            (
+                sample(lane("session_requests_total", ",outcome=\"granted\"")),
+                sample(format!("turbo_kserve_model_session_hold_seconds_count{{model=\"{name}\"}}")),
+                sample(lane("queue_depth", "")),
+            )
+        };
+        let before = state.peek(name).unwrap().0;
+        encoder_run(&before);
+        assert_eq!(counts(), (1.0, 1.0, 0.0), "{name}: one run before the swap");
+
+        file.write(&[(name, bundle, 2, "")]);
+        let r = state.reloader.as_ref().unwrap().reload(&state).unwrap();
+        assert_eq!(r.replaced, [name]);
+        let after = state.peek(name).unwrap().0;
+        assert!(Arc::ptr_eq(&before.series().unwrap(), &after.series().unwrap()), "{name}: one series");
+        let lanes = |m: &Served| Arc::clone(m.package_lanes.get().expect("a package's lanes"));
+        assert!(!Arc::ptr_eq(&lanes(&before), &lanes(&after)), "{name}: the new sessions have their own lanes");
+        assert_eq!(counts(), (1.0, 1.0, 0.0), "{name}: the swap reset nothing");
+
+        encoder_run(&after);
+        assert_eq!(counts(), (2.0, 2.0, 0.0), "{name}: a run on the new load counts on");
+        encoder_run(&before);
+        assert_eq!(counts(), (3.0, 3.0, 0.0), "{name}: a run still on the replaced load counts there too");
     }
 }

@@ -24,9 +24,12 @@ use super::{
 };
 
 mod counted;
+mod opening;
+mod signed;
 
-pub(super) use counted::RULES as COUNTED_RULES;
 pub(crate) use counted::until_counted_query;
+use opening::{b_from_hour, b_opening_hours};
+pub(super) use {counted::RULES as COUNTED_RULES, signed::RULES as SIGNED_RULES};
 
 /// Two bounds; a day of an open year does not run to a bare year:
 /// `18 nov-2014` is no range.
@@ -38,56 +41,6 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_range(v, c)
-}
-
-/// A bare hour after `vanaf` can end a clause or open an hour range.
-/// A following noun makes the number a count (`vanaf 5 kinderen`).
-fn opening_hours_context(c: &Ctx<'_>) -> bool {
-    // The lexer can skip an address or a line break between words.
-    for pair in c.lexed.lexemes[c.start..c.end].windows(2) {
-        let gap = &c.text[pair[0].end as usize..pair[1].start as usize];
-        if !gap.chars().all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32)) {
-            return false;
-        }
-    }
-    c.after().is_none_or(|i| {
-        matches!(c.punct(i), Some('.' | ',' | ';' | '!' | '?' | ')'))
-            && (i + 1 == c.lexed.len() || !c.lexeme(i + 1).glued)
-    })
-}
-
-/// Words that say a bare hour after `vanaf` is an opening time: `open
-/// vanaf 10`, `geopend vanaf 9`. Without one, `kinderen vanaf 6.` and
-/// `kost vanaf 10.` are an age and a price.
-const OPENING_CUES: &[&str] = &["open", "geopend", "opent", "bereikbaar", "beschikbaar"];
-
-/// Whether an opening word stands right before `vanaf` on the same line.
-fn opening_cue(c: &Ctx<'_>) -> bool {
-    c.before().is_some_and(|i| {
-        OPENING_CUES.contains(&c.word(i))
-            && c.text[c.lexeme(i).end as usize..c.lexeme(c.start).start as usize]
-                .chars()
-                .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
-    })
-}
-
-fn b_from_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (opening_cue(c) && opening_hours_context(c)).then(|| en::b_since(v, c))?
-}
-
-/// `vanaf 10 tot 12`. With two bare hours the range needs an opening word
-/// or no word before it in its clause: `kinderen vanaf 6 tot 12.` is ages.
-fn b_opening_hours(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if !opening_hours_context(c) {
-        return None;
-    }
-    let last = c.word(c.end - 1);
-    let bare_end = last != "uur" && !last.contains([':', '.']);
-    let clause_start = c.before().is_none_or(|i| c.punct(i).is_some());
-    if bare_end && !clause_start && !opening_cue(c) {
-        return None;
-    }
-    en::clock_range(c, DateSpec::None, clock_of(c, &v[0])?, clock_of(c, v.last()?)?)
 }
 
 /// Two hours, the second in `uur`, read as they are said: `tussen 3 en 5
@@ -243,6 +196,14 @@ fn article_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (relative || numbered).then(|| en::b_point(v, c))?
 }
 
+/// A season with its written year after its article: `na de zomer van
+/// 2025`. A relative one is a bound only where [`article_bound`] or
+/// [`after_article`] takes it: `voor de volgende zomer` is "for the next
+/// summer".
+fn b_the_season(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!article_point(c, c.start + 1).0).then(|| en::b_the_season(v, c))?
+}
+
 /// `tot de volgende week` as the query grammar reads it: the whole period,
 /// as `tot volgende week`.
 pub(super) fn b_until_after_article(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -250,8 +211,12 @@ pub(super) fn b_until_after_article(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `tot en met volgende week` as the query grammar reads it: the bound of
-/// English `through`, with Dutch weekdays and parts of the day.
+/// English `through`, with Dutch weekdays and parts of the day. A numbered
+/// period after its article (`tot en met de week 31`) reads with no cue.
 pub(super) fn b_until_including(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if matches!(c.word(c.start + 3), "de" | "het") && article_point(c, c.start + 4).1 {
+        return None;
+    }
     let joiners = en::Joiners {
         lexicon: super::DUTCH_TIMES.lexicon(),
         weekday: super::WEEKDAY,
@@ -305,6 +270,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dpoint_date", DPOINT, &[node(DATE)], en::b_point),
     rr("dpoint_month", DPOINT, &[node(MONTHD)], en::b_point),
     rr("dpoint_period", DPOINT, &[node(PERIOD)], en::b_point),
+    rr("dpoint_de_season", DPOINT, &[word("de"), node(PERIOD)], b_the_season),
+    rr("dpoint_het_season", DPOINT, &[word("het"), node(PERIOD)], b_the_season),
     rr("dpoint_hol", DPOINT, &[node(HOL)], en::b_point),
     rr("dpoint_dt", DPOINT, &[node(DT)], en::b_point),
     rr("dpoint_dtp", DPOINT, &[node(DTP)], en::b_point),
@@ -424,17 +391,19 @@ pub(super) static RULES: &[Rule] = &[
     rr("range_in_future", RANGE, &[node(DUR), word("in"), word("de"), word("toekomst")], b_in_future),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("voor"), node(DPOINT)], b_before),
+    rr("moded_niet_voor", MODED, &[word("niet"), word("voor"), node(DPOINT)], en::b_negated_before),
     rr("moded_before_de", MODED, &[word("voor"), word("de"), node(DPOINT)], before_numbered),
     rr("moded_before_het", MODED, &[word("voor"), word("het"), node(DPOINT)], before_numbered),
-    rr("moded_by", MODED, &[word("tegen"), node(DPOINT)], en::b_before),
+    rr("moded_by", MODED, &[word("tegen"), node(ADPOINT)], en::b_before),
     rr("moded_until", MODED, &[word("tot"), node(DPOINT)], en::b_before),
     // A query reads this as `tot` before a period named from the
     // reference; the document grammar has no bound for it.
-    rr("moded_until_including", MODED, &[word("tot"), word("en"), word("met"), node(DPOINT)], en::b_query_only),
-    rr("moded_no_later_than", MODED, &[word("niet"), word("later"), word("dan"), node(DPOINT)], en::b_until),
-    rr("moded_at_the_latest", MODED, &[word("uiterlijk"), node(DPOINT)], en::b_before),
+    rr("moded_until_including", MODED, &[word("tot"), word("en"), word("met"), node(ADPOINT)], en::b_query_only),
+    rr("moded_no_later_than", MODED, &[word("niet"), word("later"), word("dan"), node(ADPOINT)], en::b_until),
+    rr("moded_at_the_latest", MODED, &[word("uiterlijk"), node(ADPOINT)], en::b_before),
     rr("moded_after", MODED, &[word("na"), node(DPOINT)], en::b_after),
-    rr("moded_later_than", MODED, &[word("later"), word("dan"), node(DPOINT)], en::b_after),
+    rr("moded_niet_na", MODED, &[word("niet"), word("na"), node(DPOINT)], en::b_negated_after),
+    rr("moded_later_than", MODED, &[word("later"), word("dan"), node(ADPOINT)], en::b_after),
     rr(
         "moded_year_higher_than",
         MODED,
@@ -452,18 +421,23 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_until_het", MODED, &[word("tot"), word("het"), node(DPOINT)], |v, c| after_article(v, c, en::b_before)),
     rr("moded_from_hour", MODED, &[word("vanaf"), node(BARE)], b_from_hour),
     rr("moded_from", MODED, &[word("vanaf"), node(DPOINT)], en::b_since),
-    rr("moded_as_early_as", MODED, &[word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
-    rr("moded_as_early_as_al", MODED, &[word("al"), word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
-    rr("moded_as_late_as", MODED, &[word("zo"), word("laat"), word("als"), node(DPOINT)], en::b_until),
-    rr("moded_as_late_as_al", MODED, &[word("al"), word("zo"), word("laat"), word("als"), node(DPOINT)], en::b_until),
+    rr("moded_as_early_as", MODED, &[word("zo"), word("vroeg"), word("als"), node(ADPOINT)], en::b_since),
+    rr(
+        "moded_as_early_as_al",
+        MODED,
+        &[word("al"), word("zo"), word("vroeg"), word("als"), node(ADPOINT)],
+        en::b_since,
+    ),
+    rr("moded_as_late_as", MODED, &[word("zo"), word("laat"), word("als"), node(ADPOINT)], en::b_until),
+    rr("moded_as_late_as_al", MODED, &[word("al"), word("zo"), word("laat"), word("als"), node(ADPOINT)], en::b_until),
     rr("moded_or_later", MODED, &[node(DPOINT), word("of"), word("later")], en::b_since_after),
     rr("moded_and_later", MODED, &[node(DPOINT), word("en"), word("later")], en::b_since_after),
     rr("moded_and_after", MODED, &[node(DPOINT), word("en"), word("daarna")], en::b_since_after),
     rr("moded_and_higher", MODED, &[node(DPOINT), word("en"), word("hoger")], en::b_since_after),
-    rr("moded_around", MODED, &[word("rond"), node(DPOINT)], en::b_approx),
-    rr("moded_about", MODED, &[word("omstreeks"), node(DPOINT)], en::b_approx),
-    rr("moded_before_around", MODED, &[word("voor"), word("rond"), node(DPOINT)], en::b_before_around),
-    rr("moded_after_around", MODED, &[word("na"), word("rond"), node(DPOINT)], en::b_after_around),
+    rr("moded_around", MODED, &[word("rond"), node(ADPOINT)], en::b_approx),
+    rr("moded_about", MODED, &[word("omstreeks"), node(ADPOINT)], en::b_approx),
+    rr("moded_before_around", MODED, &[word("voor"), word("rond"), node(ADPOINT)], en::b_before_around),
+    rr("moded_after_around", MODED, &[word("na"), word("rond"), node(ADPOINT)], en::b_after_around),
     rr("moded_date", MODED, &[node(DATE), node(MODED)], en::b_date_moded),
     rr("moded_on_date", MODED, &[node(MODED), word("op"), node(DATE)], b_moded_date),
     rr(

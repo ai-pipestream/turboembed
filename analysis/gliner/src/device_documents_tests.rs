@@ -433,3 +433,48 @@ fn a_multi_run_batch_across_documents_matches_single_document_annotation() {
     }
     assert_eq!(batch.batch_run_telemetry(), crate::BatchRunTelemetry::default());
 }
+
+/// A gate that refuses its first asks with `code` and gives leave to
+/// every ask after them.
+struct Refusing {
+    left: std::sync::Mutex<usize>,
+    code: i32,
+}
+
+struct Leave;
+
+impl turbo_analysis_embed::encoder::Admitted for Leave {}
+
+impl turbo_analysis_embed::encoder::RunGate for Refusing {
+    fn admit(&self) -> Result<Box<dyn turbo_analysis_embed::encoder::Admitted + '_>, turbo::status::Error> {
+        let mut left = self.left.lock().unwrap();
+        if *left == 0 {
+            return Ok(Box::new(Leave));
+        }
+        *left -= 1;
+        Err(turbo::status::Error::new(self.code, "the bulk queue is full"))
+    }
+}
+
+/// A run the gate refuses with `BUSY` fails its document as refused for
+/// now, a kind a server may pass on, and the document whose run is then
+/// given leave is served. Any other refusal is the annotator's failure.
+#[test]
+fn a_run_refused_for_now_fails_its_document_as_busy() {
+    let docs = [words("Alice visited Paris in May ."), words("Bob met Carol near Lake Geneva .")];
+    let inputs: Vec<_> = docs.iter().map(|(d, t)| (d.require(&Key::<View>::DEFAULT).unwrap(), t, None)).collect();
+    let gated = |refusals: usize, code: i32| {
+        let gate = Refusing { left: refusals.into(), code };
+        GlinerAnnotator::new(Arc::new(model(4, 1).with_run_gate(Arc::new(gate))), schema())
+    };
+
+    // The run of both documents is refused, then the first document's
+    // own; the second document's own is given leave.
+    let got = gated(2, turbo::status::BUSY).annotate_batch(inputs.clone());
+    assert_eq!(got[0].as_ref().err(), Some(&turbo_analysis::Error::Busy { annotator: GlinerAnnotator::ID }));
+    assert!(got[1].is_ok(), "the document after the refused one is served");
+
+    let ended = gated(1, turbo::status::INVALID_STATE).annotate(inputs[0]).err().expect("a refused run");
+    let detail = "gliner encoder bundle: no session for the run: the bulk queue is full".to_owned();
+    assert_eq!(ended, turbo_analysis::Error::Annotator { annotator: GlinerAnnotator::ID, detail });
+}
