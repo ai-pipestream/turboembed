@@ -327,11 +327,15 @@ if [ "$report" != 'no open hourly CI issue' ]; then
   printf 'a green develop run touched main'"'"'s issue:\n%s\n' "$report" >&2
   exit 1
 fi
-# Any other branch has no tracked issue.
-if FIXTURE=mixed bash "$here/report-main-hourly.sh" failure feature >/dev/null 2>&1; then
-  echo "expected the reporter to refuse a branch other than main and develop" >&2
-  exit 1
-fi
+# Any other branch has no tracked issue, and neither has an empty one: a
+# job that lost its branch must not report into main's issue.
+for branch in feature ''; do
+  if FIXTURE=mixed bash "$here/report-main-hourly.sh" failure "$branch" >/dev/null 2>&1 ||
+    OPEN_ISSUE=3248 bash "$here/report-main-hourly.sh" success "$branch" >/dev/null 2>&1; then
+    echo "expected the reporter to refuse the branch '${branch}'" >&2
+    exit 1
+  fi
+done
 
 # The job runs on both aggregate results and hands the result and the
 # branch over.

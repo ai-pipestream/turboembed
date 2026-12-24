@@ -7,7 +7,7 @@
 set -euo pipefail
 
 result="${1:?expected the check result: failure or success}"
-branch="${2:-main}"
+branch="${2-main}"
 
 repo="${GITHUB_REPOSITORY:?}"
 sha="${GITHUB_SHA:?}"
