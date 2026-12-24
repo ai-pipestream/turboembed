@@ -10,10 +10,13 @@ use std::sync::Mutex;
 
 use common::{TempDir, doc_with_names, spans_of, token_spans};
 use turbo_analysis::export::{DocumentGraph, export, import};
-use turbo_analysis::{Document, Execution, Ix, IxRange, Key, Provenance, Span, TagSet, ViewId};
+use turbo_analysis::{
+    Document, Execution, Ix, IxRange, Key, Provenance, Span, Spans, TagSet, View, ViewBuilder, ViewId,
+};
 use turbo_analysis_embed::{Device, EncoderOptions, Precision};
 use turbo_analysis_layers::{
-    ConceptCandidatePath, ConceptInputSource, Concepts, Language, PhraseChunks, PosTags, Sentences, Strs, Tokens,
+    ConceptCandidatePath, ConceptInputSource, Concepts, Entities, Language, PhraseChunks, PosTags, Sentences, Strs,
+    Tokens,
 };
 use turbo_entity_linker::{
     ConceptEncoder, ConceptInputSelection, ConceptProviderEntry, ConceptProviderOptions, ConceptTagger,
@@ -308,4 +311,131 @@ fn records_alias_dense_and_both_candidate_paths_on_cpu_and_device() {
     assert_eq!(strict_concepts.spans.len(), 1);
     assert_eq!(strict_concepts.get(Ix::new(0)).concept_iri, "https://purl.org/open-energy/skos#PvModule");
     assert_eq!(strict_concepts.get(Ix::new(0)).candidate_path, ConceptCandidatePath::Alias);
+}
+
+#[test]
+fn projects_discontinuous_child_view_occurrences_and_matches_native_view_text() {
+    let scheme = read_scheme(ENERGY_SCHEME_TTL.as_bytes(), SchemeFormat::Turtle, &SchemeReadOptions::new()).unwrap();
+    let entry = ConceptProviderEntry::alias_only(scheme, ConceptProviderOptions::default())
+        .unwrap()
+        .with_provider_id("provider:energy-skos")
+        .unwrap();
+
+    // Source text has no space ("Solarpanel"), while derived child view "expanded"
+    // inserts " --- " ("Solar --- panel") so native fragments [0..5, 10..15] join to "Solar panel".
+    let mut doc = Document::new("Solarpanel");
+    let mut vb = ViewBuilder::new("Solarpanel");
+    vb.keep(5);
+    vb.replace(5, " --- ");
+    let (child_text, alignment) = vb.finish();
+    assert_eq!(child_text, "Solar --- panel");
+
+    let src_view = doc.get::<View>().unwrap().clone();
+    let child_key = Key::<View>::named("expanded");
+    doc.add(&child_key, View::derived(&src_view, child_text, alignment), Provenance::by("test:expanded")).unwrap();
+    let child_view = doc.get_key(&child_key).unwrap().id();
+
+    // Child-view tokens for valid Entities token ranges.
+    let mut tok_spans = Spans::<Tokens>::new(child_view);
+    tok_spans.push(Span::new(0, 5));
+    tok_spans.push(Span::new(6, 9));
+    tok_spans.push(Span::new(10, 15));
+    doc.add(&Key::<Tokens>::DEFAULT, Tokens { spans: tok_spans, sentence: None }, Provenance::by("test:tokens"))
+        .unwrap();
+
+    let mut ent_spans = Spans::<Entities>::new(child_view);
+    // Entity 0: discontinuous fragments straddling the insertion -> coalesce to 0..10 on ViewId::SOURCE.
+    ent_spans.try_push_fragments(&[Span::new(0, 5), Span::new(10, 15)]).unwrap();
+    // Entity 1: discontinuous fragments wholly inside the child-only insertion -> collapse to empty and are skipped.
+    ent_spans.try_push_fragments(&[Span::new(6, 7), Span::new(8, 9)]).unwrap();
+    let kinds = TagSet::new("ner", &["CONCEPT"]);
+    let ctag = kinds.tag("CONCEPT").unwrap();
+    doc.add(
+        &Key::<Entities>::DEFAULT,
+        Entities {
+            spans: ent_spans,
+            tokens: vec![IxRange::new(0, 3), IxRange::new(1, 2)],
+            kind: vec![ctag, ctag],
+            kinds,
+            score: vec![0.95, 0.90],
+        },
+        Provenance::by("test:entities"),
+    )
+    .unwrap();
+
+    let mut chunk_spans = Spans::<PhraseChunks>::new(child_view);
+    chunk_spans.try_push_fragments(&[Span::new(0, 5), Span::new(10, 15)]).unwrap();
+    let chunk_kinds = TagSet::new("phrase-chunks", &["NP"]);
+    let np_tag = chunk_kinds.tag("NP").unwrap();
+    doc.add(
+        &Key::<PhraseChunks>::DEFAULT,
+        PhraseChunks { spans: chunk_spans, tokens: vec![IxRange::new(0, 3)], kind: vec![np_tag], kinds: chunk_kinds },
+        Provenance::by("test:phrase-chunks"),
+    )
+    .unwrap();
+
+    for (inputs, expected_src) in [
+        (ConceptInputSelection::entities_only(), ConceptInputSource::Entity),
+        (ConceptInputSelection::noun_chunks_only(), ConceptInputSource::NounChunk),
+    ] {
+        let tagger = ConceptTagger::new(ConceptTaggerConfig { inputs, ..Default::default() }).add_entry(entry.clone());
+        let concepts = tagger.tag(&doc, None).unwrap();
+        assert_eq!(concepts.spans.view(), ViewId::SOURCE);
+        assert_eq!(concepts.spans.len(), 1);
+        let row = concepts.get(Ix::new(0));
+        assert_eq!(row.span, Span::new(0, 10));
+        assert_eq!(concepts.spans.fragments(Ix::new(0)).collect::<Vec<_>>(), vec![Span::new(0, 10)]);
+        assert_eq!(row.concept_iri, "https://purl.org/open-energy/skos#PvModule");
+        assert_eq!(row.pref_label, "Photovoltaic module");
+        assert_eq!(row.input_source, expected_src);
+    }
+}
+
+#[test]
+fn links_concepts_from_multiple_schemes_sharing_provider_id() {
+    const GRID_SCHEME_TTL: &str = r#"
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix grid: <https://vocab.example.org/grid#> .
+
+grid:Scheme a skos:ConceptScheme ; skos:prefLabel "Grid Operations Scheme"@en .
+
+grid:Microgrid a skos:Concept ;
+    skos:prefLabel "Islanded microgrid"@en ;
+    skos:altLabel "Microgrid"@en ;
+    skos:definition "Localized electrical distribution network capable of islanded operation."@en .
+"#;
+
+    let energy = read_scheme(ENERGY_SCHEME_TTL.as_bytes(), SchemeFormat::Turtle, &SchemeReadOptions::new()).unwrap();
+    let grid = read_scheme(GRID_SCHEME_TTL.as_bytes(), SchemeFormat::Turtle, &SchemeReadOptions::new()).unwrap();
+
+    let energy_entry = ConceptProviderEntry::alias_only(energy, ConceptProviderOptions::default())
+        .unwrap()
+        .with_provider_id("corporate-skos")
+        .unwrap();
+    let grid_entry = ConceptProviderEntry::alias_only(grid, ConceptProviderOptions::default())
+        .unwrap()
+        .with_provider_id("corporate-skos")
+        .unwrap();
+
+    let tagger = ConceptTagger::new(ConceptTaggerConfig {
+        inputs: ConceptInputSelection::entities_only(),
+        ..Default::default()
+    })
+    .add_entry(energy_entry)
+    .add_entry(grid_entry);
+
+    let doc =
+        doc_with_names("The Solar panel feeds the Microgrid.", &[("Solar panel", "CONCEPT"), ("Microgrid", "CONCEPT")]);
+    let concepts = tagger.tag(&doc, None).unwrap();
+    assert_eq!(concepts.spans.len(), 2, "both schemes sharing provider_id must link their matched concepts");
+
+    let r0 = concepts.get(Ix::new(0));
+    assert_eq!(r0.scheme_id, "https://purl.org/open-energy/skos#Scheme");
+    assert_eq!(r0.concept_iri, "https://purl.org/open-energy/skos#PvModule");
+    assert_eq!(r0.provider_id, "corporate-skos");
+
+    let r1 = concepts.get(Ix::new(1));
+    assert_eq!(r1.scheme_id, "https://vocab.example.org/grid#Scheme");
+    assert_eq!(r1.concept_iri, "https://vocab.example.org/grid#Microgrid");
+    assert_eq!(r1.provider_id, "corporate-skos");
 }

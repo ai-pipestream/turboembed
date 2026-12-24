@@ -163,21 +163,30 @@ pub(super) fn add_concepts_step(
         push_read(Key::<Keywords>::DEFAULT.id(), true);
     }
     if inputs.noun_chunks {
+        let runs_head = |target: super::heads::HeadStep| {
+            step_names.iter().any(|&s| {
+                super::heads::HeadStep::parse(s) == Some(target)
+                    || (s == super::heads::ALL_STEP
+                        && embed_cx.is_some_and(|cx| cx.loaded.head_steps.iter().any(|h| h == target.name())))
+            })
+        };
+        let runs_words = runs_head(super::heads::HeadStep::Words);
         let has_pc = initial_doc.present(Key::<PhraseChunks>::DEFAULT.id())
             || step_names.iter().copied().any(is_phrase_chunks_step);
         let has_phrases = initial_doc.present(Key::<Phrases>::DEFAULT.id());
-        let has_word_ud = initial_doc.present(Key::<Words>::DEFAULT.id())
-            && initial_doc.present(Key::<WordPosTags>::DEFAULT.id())
-            && initial_doc.present(Key::<WordDependencies>::DEFAULT.id());
+        let has_words = initial_doc.present(Key::<Words>::DEFAULT.id()) || runs_words;
+        let has_word_pos = has_words
+            && (initial_doc.present(Key::<WordPosTags>::DEFAULT.id())
+                || (runs_words && runs_head(super::heads::HeadStep::Pos)));
         if has_pc {
             push_read(Key::<PhraseChunks>::DEFAULT.id(), true);
         } else if has_phrases {
             push_read(Key::<Phrases>::DEFAULT.id(), true);
-        } else if has_word_ud {
+        } else if has_word_pos {
             push_read(Key::<Tokens>::DEFAULT.id(), true);
             push_read(Key::<Words>::DEFAULT.id(), true);
             push_read(Key::<WordPosTags>::DEFAULT.id(), true);
-            push_read(Key::<WordDependencies>::DEFAULT.id(), true);
+            push_read(Key::<WordDependencies>::DEFAULT.id(), false);
         } else {
             push_read(Key::<Tokens>::DEFAULT.id(), true);
             push_read(Key::<PosTags>::DEFAULT.id(), true);

@@ -1,10 +1,11 @@
 //! JSON-LD section builder, JSONL (`concepts-jsonl`), and RFC 4180 CSV
 //! (`concepts-csv`) exporters for the [`Concepts`] (`turbo:concepts`) layer.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::io::Write;
 
-use turbo_analysis::Document;
+use turbo_analysis::{Document, ViewId};
 use turbo_analysis_layers::Concepts;
 
 use super::jsonld_export::{format_json_f64, json_string};
@@ -43,25 +44,36 @@ struct ExportedConceptRow<'a> {
     input_source: &'static str,
 }
 
+fn source_concepts<'a>(doc: &Document, concepts: &'a Concepts) -> Result<Cow<'a, Concepts>, FormatExportError> {
+    if concepts.spans.view() == ViewId::SOURCE {
+        Ok(Cow::Borrowed(concepts))
+    } else {
+        doc.project_layer(concepts, ViewId::SOURCE).map(Cow::Owned).map_err(|e| {
+            FormatExportError::InvalidData(format!("failed to project turbo:concepts to source view: {e}"))
+        })
+    }
+}
+
 fn collect_concept_rows<'a>(
-    doc: &'a Document,
+    doc: &Document,
     concepts: &'a Concepts,
     offsets: ExportOffsetMode,
 ) -> Result<Vec<ExportedConceptRow<'a>>, FormatExportError> {
-    let view = concepts.spans.view();
+    debug_assert_eq!(concepts.spans.view(), ViewId::SOURCE);
     let source_text = doc.source();
     let mut rows = Vec::with_capacity(concepts.spans.len());
 
     for (ix, occ) in concepts.iter() {
-        let src_env = doc.to_source(view, occ.span);
-        let (start, end) = offsets.convert_source_span(doc, src_env)?;
+        let (start, end) = offsets.convert_source_span(doc, occ.span)?;
         let mut fragments = Vec::new();
         let mut parts = Vec::new();
-        for frag in concepts.spans.fragments(ix) {
-            let src_frag = doc.to_source(view, frag);
+        for src_frag in concepts.spans.fragments(ix) {
             let converted = offsets.convert_source_span(doc, src_frag)?;
             fragments.push(converted);
-            parts.push(&source_text[src_frag.range()]);
+            let part = &source_text[src_frag.range()];
+            if !part.is_empty() {
+                parts.push(part);
+            }
         }
         rows.push(ExportedConceptRow {
             index: ix.get(),
@@ -98,10 +110,11 @@ pub(super) fn append_jsonld_concepts(
     offsets: ExportOffsetMode,
     sections: &mut Vec<String>,
 ) -> Result<(), FormatExportError> {
-    let Some(concepts) = doc.get::<Concepts>() else {
+    let Some(raw_concepts) = doc.get::<Concepts>() else {
         return Ok(());
     };
-    let rows = collect_concept_rows(doc, concepts, offsets)?;
+    let concepts = source_concepts(doc, raw_concepts)?;
+    let rows = collect_concept_rows(doc, &concepts, offsets)?;
     let mut s = String::from("    \"turbo:concepts\": [");
     for (pos, r) in rows.iter().enumerate() {
         if pos > 0 {
@@ -165,8 +178,9 @@ pub fn format_concepts_jsonl(
     offsets: ExportOffsetMode,
     out: &mut dyn Write,
 ) -> Result<(), FormatExportError> {
-    let concepts = doc.get::<Concepts>().ok_or(FormatExportError::MissingLayer("turbo:concepts"))?;
-    let rows = collect_concept_rows(doc, concepts, offsets)?;
+    let raw_concepts = doc.get::<Concepts>().ok_or(FormatExportError::MissingLayer("turbo:concepts"))?;
+    let concepts = source_concepts(doc, raw_concepts)?;
+    let rows = collect_concept_rows(doc, &concepts, offsets)?;
     let mut buf = String::new();
     let mode_json = json_string(offsets.as_str());
     let doc_json = json_string(doc_id);
@@ -228,8 +242,9 @@ pub fn format_concepts_csv(
     offsets: ExportOffsetMode,
     out: &mut dyn Write,
 ) -> Result<(), FormatExportError> {
-    let concepts = doc.get::<Concepts>().ok_or(FormatExportError::MissingLayer("turbo:concepts"))?;
-    let rows = collect_concept_rows(doc, concepts, offsets)?;
+    let raw_concepts = doc.get::<Concepts>().ok_or(FormatExportError::MissingLayer("turbo:concepts"))?;
+    let concepts = source_concepts(doc, raw_concepts)?;
+    let rows = collect_concept_rows(doc, &concepts, offsets)?;
     let mut buf = String::new();
     buf.push_str(&CSV_HEADERS.join(","));
     buf.push_str("\r\n");

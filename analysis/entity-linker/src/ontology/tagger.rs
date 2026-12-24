@@ -257,10 +257,16 @@ impl ConceptTagger {
             tokens,
             self.config.linker.context_window_tokens,
         );
-        let kb_refs: Vec<&dyn KbProvider> = self.providers.iter().map(|p| p as &dyn KbProvider).collect();
+        let slotted: Vec<SlottedProvider<'_>> = self
+            .providers
+            .iter()
+            .enumerate()
+            .map(|(slot, entry)| SlottedProvider { slot_key: slot.to_string(), entry })
+            .collect();
+        let kb_refs: Vec<&dyn KbProvider> = slotted.iter().map(|p| p as &dyn KbProvider).collect();
         let mut raw_per_occ: Vec<Vec<RawCandidate>> = Vec::with_capacity(occurrences.len());
         let mut type_scores: Vec<Vec<f64>> = Vec::with_capacity(occurrences.len());
-        let mut path_maps: Vec<HashMap<(String, String), ConceptCandidatePath>> = Vec::with_capacity(occurrences.len());
+        let mut path_maps: Vec<HashMap<(usize, String), ConceptCandidatePath>> = Vec::with_capacity(occurrences.len());
 
         for (i, occ) in occurrences.iter().enumerate() {
             let qvec: Option<(&Space, &[f32])> = if let (Some(ei), Some(vecs), Some(sp)) =
@@ -279,15 +285,16 @@ impl ConceptTagger {
 
             let mut cands = Vec::new();
             let mut paths = HashMap::new();
-            for p in &self.providers {
-                for (cand, path) in p.generate_concept_candidates(
+            for (slot, sp) in slotted.iter().enumerate() {
+                for (mut cand, path) in sp.entry.generate_concept_candidates(
                     &occ.surface,
                     qvec,
                     self.config.linker.max_candidates_per_provider,
                     self.config.linker.fuzzy_threshold,
                     self.config.linker.fuzzy_policy,
                 ) {
-                    paths.insert((cand.provider_id.clone(), cand.kb_id.clone()), path);
+                    cand.provider_id.clone_from(&sp.slot_key);
+                    paths.insert((slot, cand.kb_id.clone()), path);
                     cands.push(cand);
                 }
             }
@@ -318,7 +325,7 @@ impl ConceptTagger {
         view: &View,
         occurrences: &[ExtractedOccurrence<'_>],
         all_scored: &[Vec<crate::layer::CandidateLink>],
-        path_maps: &[HashMap<(String, String), ConceptCandidatePath>],
+        path_maps: &[HashMap<(usize, String), ConceptCandidatePath>],
         effective_langs: &[String],
     ) -> Result<Concepts, Error> {
         struct PendingRow<'a> {
@@ -340,16 +347,16 @@ impl ConceptTagger {
             }) else {
                 continue;
             };
-            let Some(provider) = self.providers.iter().find(|p| p.provider_id() == best.provider_id) else {
+            let Some(slot) = best.provider_id.parse::<usize>().ok() else {
+                continue;
+            };
+            let Some(provider) = self.providers.get(slot) else {
                 continue;
             };
             let Some(concept) = provider.scheme().concept_by_iri(&best.kb_id) else {
                 continue;
             };
-            let path = path_maps[i]
-                .get(&(best.provider_id.clone(), best.kb_id.clone()))
-                .copied()
-                .unwrap_or(ConceptCandidatePath::Alias);
+            let path = path_maps[i].get(&(slot, best.kb_id.clone())).copied().unwrap_or(ConceptCandidatePath::Alias);
             rows.push(PendingRow {
                 fragments: &occ.fragments,
                 envelope: occ.envelope,
@@ -432,5 +439,38 @@ fn iso639_to_bcp47(code: &str) -> &str {
         "kor" => "ko",
         "ara" => "ar",
         other => other,
+    }
+}
+
+struct SlottedProvider<'a> {
+    slot_key: String,
+    entry: &'a ConceptProviderEntry,
+}
+
+impl KbProvider for SlottedProvider<'_> {
+    fn provider_id(&self) -> &str {
+        &self.slot_key
+    }
+
+    fn generate_candidates(
+        &self,
+        mention: &str,
+        qvec: Option<(&Space, &[f32])>,
+        cap: usize,
+        thresh: f64,
+    ) -> Vec<RawCandidate> {
+        self.entry.generate_candidates(mention, qvec, cap, thresh)
+    }
+
+    fn lookup_by_id(&self, kb_id: &str) -> Option<RawCandidate> {
+        self.entry.lookup_by_id(kb_id)
+    }
+
+    fn term_idf(&self, term: &str) -> f64 {
+        self.entry.term_idf(term)
+    }
+
+    fn fingerprint(&self) -> u64 {
+        self.entry.fingerprint()
     }
 }

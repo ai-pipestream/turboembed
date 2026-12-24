@@ -10,16 +10,21 @@
 mod common;
 #[path = "concepts_served/fixture.rs"]
 mod fixture;
+#[path = "progressive_heads/bundle.rs"]
+mod head_bundle;
 
 use common::refusal;
 use fixture::{
     ENERGY_SCHEME_TTL, NET_OSSIE_YAML, build_seeded_graph, requested_device_name, required_backend, run_complete,
     start_server, test_embed_bundle,
 };
+use serde_json::json;
 use tonic::Code;
 use turbo_analysis::export::{DocumentGraph, import};
-use turbo_analysis::{Ix, Key};
-use turbo_analysis_layers::{ConceptCandidatePath, ConceptInputSource, Concepts};
+use turbo_analysis::{Ix, Key, Layer as _};
+use turbo_analysis_layers::{
+    ConceptCandidatePath, ConceptInputSource, Concepts, PosTags, Tokens, WordDependencies, WordPosTags, Words,
+};
 use turbo_formats::doc_export::parse_jsonld_concepts;
 use turbo_kserve::api::{TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT, TURBO_E_UNSUPPORTED};
 use turbo_kserve::proto::result::typed_annotation::Value;
@@ -313,6 +318,126 @@ async fn refuses_unknown_scheme_invalid_options_non_admin_and_withholds_on_pii()
     let unload_err =
         client.unload_concept_scheme(UnloadConceptSchemeRequest { name: "energy".into() }).await.unwrap_err();
     assert_eq!(refusal(&unload_err), (Code::NotFound, TURBO_E_BUNDLE_NOT_FOUND));
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn progressive_word_splitting_heads_and_shared_provider_id_link_noun_chunks() {
+    let dir = head_bundle::bundle("concepts-word-split", |m| {
+        let mut pos = head_bundle::heads()[0].clone();
+        pos["labels"] = json!(["NOUN"]);
+        let mut deps = head_bundle::heads()[2].clone();
+        deps["labels"] = json!(["root", "nsubj", "obj"]);
+        m["heads"] = json!([pos, deps, head_bundle::contraction_head()]);
+    });
+
+    let (server, mut client) = start_server(true, PiiOutputPolicy::ALL).await;
+    let loaded = client
+        .load_bundle(LoadBundleRequest {
+            name: "word-split".into(),
+            bundle: dir.to_string_lossy().into_owned(),
+            sessions: 1,
+            device_name: requested_device_name(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let exec = loaded.capabilities.unwrap().execution.expect("bundle execution info");
+    if let Some(req) = required_backend() {
+        assert_eq!(exec.backend, req as i32, "word-split bundle must run on required backend {req:?}");
+    }
+
+    // Two distinct schemes sharing the same provider_id override ("corporate-skos").
+    client
+        .load_concept_scheme(LoadConceptSchemeRequest {
+            name: "energy".into(),
+            content: ENERGY_SCHEME_TTL.as_bytes().to_vec(),
+            format: "turtle".into(),
+            provider_id: "corporate-skos".into(),
+            min_dense_similarity: Some(1.0),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    client
+        .load_concept_scheme(LoadConceptSchemeRequest {
+            name: "net".into(),
+            content: NET_OSSIE_YAML.as_bytes().to_vec(),
+            provider_id: "corporate-skos".into(),
+            min_dense_similarity: Some(1.0),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    for steps in [
+        vec![
+            "turbo-sentdetect:rules".to_owned(),
+            "turbo-tokenize:uax29-untyped".to_owned(),
+            "turbo-tagger:heads".to_owned(),
+            "turbo:concepts".to_owned(),
+        ],
+        vec![
+            "turbo-sentdetect:rules".to_owned(),
+            "turbo-tokenize:uax29-untyped".to_owned(),
+            "turbo-tagger:words".to_owned(),
+            "turbo-tagger:pos".to_owned(),
+            "turbo-tagger:dependencies".to_owned(),
+            "turbo:concepts".to_owned(),
+        ],
+    ] {
+        let complete = run_complete(
+            &mut client,
+            AnalyzePipelineRequest {
+                doc_id: "word-split-concepts".into(),
+                model: "word-split".into(),
+                text: "BESS and TLS didn't fail.".into(),
+                steps: steps.clone(),
+                concepts: Some(ConceptLinkingOptions {
+                    scheme_ids: vec!["energy".into(), "net".into()],
+                    entities: false,
+                    keywords: false,
+                    noun_chunks: true,
+                    min_score: Some(0.15),
+                    fuzzy_threshold: Some(0.95),
+                    languages: vec!["en".into()],
+                }),
+                ..Default::default()
+            },
+        )
+        .await;
+
+        let out_doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+        assert!(out_doc.get::<PosTags>().is_none(), "word-splitting pipeline writes WordPosTags, not PosTags");
+        let tokens = out_doc.require(&Key::<Tokens>::DEFAULT).unwrap();
+        let words = out_doc.require(&Key::<Words>::DEFAULT).unwrap();
+        let _ = out_doc.require(&Key::<WordPosTags>::DEFAULT).unwrap();
+        let _ = out_doc.require(&Key::<WordDependencies>::DEFAULT).unwrap();
+        assert!(words.len() > tokens.len(), "didn't must split into syntactic words ({steps:?})");
+
+        let concepts = out_doc.require(&Key::<Concepts>::DEFAULT).unwrap();
+        let rows: Vec<_> = concepts.iter().map(|(_, r)| r).collect();
+        assert!(
+            rows.iter().any(|r| {
+                r.scheme_id == "https://purl.org/open-energy/skos#Scheme"
+                    && r.concept_iri == "https://purl.org/open-energy/skos#BatteryStorage"
+                    && r.provider_id == "corporate-skos"
+                    && r.input_source == ConceptInputSource::NounChunk
+            }),
+            "expected BatteryStorage from energy scheme ({steps:?}): {rows:?}"
+        );
+        assert!(
+            rows.iter().any(|r| {
+                r.scheme_id == "https://vocab.example.org/net#Scheme"
+                    && r.concept_iri == "https://vocab.example.org/net#Tls"
+                    && r.provider_id == "corporate-skos"
+                    && r.input_source == ConceptInputSource::NounChunk
+            }),
+            "expected Tls from net scheme sharing corporate-skos ({steps:?}): {rows:?}"
+        );
+    }
 
     server.stop().await;
 }

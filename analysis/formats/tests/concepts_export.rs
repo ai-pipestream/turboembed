@@ -225,3 +225,114 @@ fn parse_jsonld_concepts_rejects_invalid_iri_and_mid_surrogate_utf16_offsets() {
     }"#;
     assert!(matches!(parse_jsonld_concepts(&doc, bad_iri), Err(FormatExportError::InvalidData(_))));
 }
+
+#[test]
+fn cross_view_discontinuous_insertion_coalesces_and_round_trips_jsonld() {
+    let mut doc = Document::new("Solarpanel");
+    let mut vb = ViewBuilder::new("Solarpanel");
+    vb.keep(5);
+    vb.replace(5, " --- ");
+    let (child_text, alignment) = vb.finish();
+    assert_eq!(child_text, "Solar --- panel");
+
+    let src_view = doc.get::<View>().unwrap().clone();
+    let child_key = Key::<View>::named("expanded");
+    doc.add(&child_key, View::derived(&src_view, child_text, alignment), Provenance::by("test:expanded")).unwrap();
+    let child_view = doc.get_key(&child_key).unwrap().id();
+
+    let mut concepts = Concepts::new(child_view);
+    // 1. Discontinuous child fragments straddling an insertion coalesce to contiguous 0..10 on source.
+    concepts
+        .try_push_fragments(
+            &[Span::new(0, 5), Span::new(10, 15)],
+            ConceptOccurrence {
+                span: Span::new(0, 15),
+                scheme_id: "https://purl.org/open-energy/skos#Scheme",
+                concept_iri: "https://purl.org/open-energy/skos#PvModule",
+                pref_label: "Photovoltaic module",
+                score: 0.91,
+                provider_id: "provider:energy-skos",
+                candidate_path: ConceptCandidatePath::Alias,
+                input_source: ConceptInputSource::Entity,
+            },
+        )
+        .unwrap();
+    // 2. Discontinuous child fragments where the second lies inside the child-only insertion drop the empty fragment.
+    concepts
+        .try_push_fragments(
+            &[Span::new(0, 5), Span::new(6, 9)],
+            ConceptOccurrence {
+                span: Span::new(0, 9),
+                scheme_id: "https://purl.org/open-energy/skos#Scheme",
+                concept_iri: "https://purl.org/open-energy/skos#SolarPrefix",
+                pref_label: "Solar prefix",
+                score: 0.77,
+                provider_id: "provider:energy-skos",
+                candidate_path: ConceptCandidatePath::Alias,
+                input_source: ConceptInputSource::Keyword,
+            },
+        )
+        .unwrap();
+    // 3. Discontinuous child-only fragments collapse to a single empty source span at the insertion offset (5..5).
+    concepts
+        .try_push_fragments(
+            &[Span::new(5, 6), Span::new(8, 9)],
+            ConceptOccurrence {
+                span: Span::new(5, 9),
+                scheme_id: "https://purl.org/open-energy/skos#Scheme",
+                concept_iri: "https://purl.org/open-energy/skos#InsertedMarker",
+                pref_label: "Inserted marker",
+                score: 0.55,
+                provider_id: "provider:energy-skos",
+                candidate_path: ConceptCandidatePath::Alias,
+                input_source: ConceptInputSource::NounChunk,
+            },
+        )
+        .unwrap();
+    doc.add(&Key::<Concepts>::DEFAULT, concepts, Provenance::by("test:concepts")).unwrap();
+
+    let expected = doc.project_layer(doc.get::<Concepts>().unwrap(), ViewId::SOURCE).unwrap();
+    assert_eq!(expected.spans.get(Ix::new(0)), Span::new(0, 10));
+    assert_eq!(expected.spans.fragments(Ix::new(0)).collect::<Vec<_>>(), vec![Span::new(0, 10)]);
+    assert_eq!(expected.spans.get(Ix::new(1)), Span::new(0, 5));
+    assert_eq!(expected.spans.fragments(Ix::new(1)).collect::<Vec<_>>(), vec![Span::new(0, 5)]);
+    assert_eq!(expected.spans.get(Ix::new(2)), Span::new(5, 5));
+    assert_eq!(expected.spans.fragments(Ix::new(2)).collect::<Vec<_>>(), vec![Span::new(5, 5)]);
+
+    for mode in [ExportOffsetMode::Utf8, ExportOffsetMode::Utf16, ExportOffsetMode::CodePoint] {
+        let jsonld = JsonLdFormatter.format_to_vec("doc-expanded", &doc, mode).unwrap();
+        let parsed = parse_jsonld_concepts(&doc, &jsonld).unwrap();
+        assert_eq!(parsed.spans.len(), expected.spans.len());
+        for i in 0..expected.spans.len() as u32 {
+            let ix = Ix::new(i);
+            let got = parsed.get(ix);
+            let want = expected.get(ix);
+            assert_eq!(got.span, want.span, "mode={mode:?} row={i}");
+            assert_eq!(got.scheme_id, want.scheme_id);
+            assert_eq!(got.concept_iri, want.concept_iri);
+            assert_eq!(got.pref_label, want.pref_label);
+            assert!((got.score - want.score).abs() < 1e-6);
+            assert_eq!(got.provider_id, want.provider_id);
+            assert_eq!(got.candidate_path, want.candidate_path);
+            assert_eq!(got.input_source, want.input_source);
+            assert_eq!(
+                parsed.spans.fragments(ix).collect::<Vec<_>>(),
+                expected.spans.fragments(ix).collect::<Vec<_>>(),
+                "mode={mode:?} row={i} fragments"
+            );
+        }
+    }
+
+    let jsonl = ConceptsJsonlFormatter.format_to_string("doc-expanded", &doc, ExportOffsetMode::Utf8).unwrap();
+    assert!(
+        jsonl.contains(
+            "\"start\": 0, \"end\": 10, \"fragments\": [{\"start\": 0, \"end\": 10}], \"text\": \"Solarpanel\""
+        )
+    );
+    assert!(
+        jsonl.contains("\"start\": 0, \"end\": 5, \"fragments\": [{\"start\": 0, \"end\": 5}], \"text\": \"Solar\"")
+    );
+    assert!(jsonl.contains("\"start\": 5, \"end\": 5, \"fragments\": [{\"start\": 5, \"end\": 5}], \"text\": \"\""));
+    let csv = ConceptsCsvFormatter.format_to_string("doc-expanded", &doc, ExportOffsetMode::Utf8).unwrap();
+    assert!(csv.contains("doc-expanded,utf8,0,0,10,Solarpanel,"));
+}
