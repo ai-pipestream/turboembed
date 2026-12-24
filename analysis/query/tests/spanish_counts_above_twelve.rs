@@ -82,12 +82,27 @@ fn a_count_after_a_clock_cue_is_no_clock_on_any_path() {
             Some(&[("antes de las veinte semanas", "P20W")]),
             "",
         ),
+        ("hasta las veinte mil personas", &[], None, "veinte mil personas"),
+        ("entre las doce y las veinte semanas", &[("veinte semanas", "P20W")], None, "doce"),
+        ("de las ocho a las catorce semanas", &[("catorce semanas", "P14W")], None, "ocho"),
+        ("hasta las trece y catorce semanas", &[("hasta las trece", "T13"), ("catorce semanas", "P14W")], None, ""),
         // Any other word after the hour leaves it a clock.
         ("hasta las quince sin parar", &[("hasta las quince", "T15")], None, "parar"),
         ("cerrado desde las catorce por obras", &[("desde las catorce", "T14")], None, "cerrado obras"),
         ("hasta las quince del viernes", &[("hasta las quince del viernes", "XXXX-WXX-5T15")], None, ""),
         ("antes de las quince de hoy", &[("antes de las quince de hoy", "2026-07-14T15")], None, ""),
     ]);
+}
+
+/// A measure after the number makes it an amount and no hour.
+#[test]
+fn a_measure_after_a_clock_cue_is_an_amount() {
+    let analyzer = OnePassQueryAnalyzer::builder().with_default_language("es").build().unwrap();
+    for text in ["hasta las veinte toneladas", "desde las quince libras"] {
+        let plan = analyzer.analyze(text).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{text:?}: {:?}", plan.filters) };
+        assert!(matches!(filter.payload, StructuredFilterPayload::Quantity { .. }), "{text:?}: {filter:?}");
+    }
 }
 
 /// A number above twelve after `y` or `menos` is the minutes of the hour

@@ -7,7 +7,8 @@ use crate::lang::en::time::clock as en;
 use crate::time::spec::Shown;
 use crate::value::Value;
 
-use super::super::{ORD_WORD, REL_WORD};
+use super::super::unit::is_amount_unit_word;
+use super::super::{ORD_WORD, REL_WORD, SCALE, TEEN};
 use super::clock::half_past_cue;
 use super::{SPANISH_TIMES, UNIT, after_article};
 
@@ -97,13 +98,26 @@ fn counts_what_follows(c: &Ctx<'_>) -> bool {
             && counted_word(c, bound + 1))
 }
 
+/// Whether lexeme `i` is a number above twelve in words that counts the
+/// word after it, and so makes a count of the number before it in a range
+/// too: `entre las doce y las veinte semanas`.
+pub(super) fn counts_above_twelve(c: &Ctx<'_>, i: usize) -> bool {
+    let above = |word| SPANISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == TEEN && e.value > 12);
+    above(c.word(i)) && counted_word(c, i + 1)
+}
+
 /// Whether lexeme `i` is a word a number counts or one that stands before
 /// such a word: a unit of time other than the hour (`semanas`, `días`),
-/// an ordinal (`primeras`), `últimas`, `siguientes` and `próximas`, a
-/// plural part of the day (`tardes`), or one of the adjectives that come
-/// between a number and its noun (`las veinte mejores universidades`).
-/// `a las quince horas` is a clock, as `a las 15 horas` is.
-fn counted_word(c: &Ctx<'_>, i: usize) -> bool {
+/// `primeras`, `últimas`, `siguientes` or `próximas` (in the singular they
+/// count nothing: `hasta las quince próximo lunes`), a plural part of the
+/// day (`tardes`), or one of the adjectives that come between a number and
+/// its noun (`las veinte mejores universidades`). `mil` and `millones`
+/// make the number a larger one (`hasta las veinte mil personas`), and a
+/// measure that agrees with `las` makes it an amount (`hasta las veinte
+/// toneladas`). `a las quince horas` is a clock, as `a las 15 horas` is,
+/// unless the words after `horas` count them (`antes de las veinticuatro
+/// horas de vida`).
+pub(super) fn counted_word(c: &Ctx<'_>, i: usize) -> bool {
     let word = word_at(c, i);
     let hour = matches!(word, "hora" | "horas" | "hra" | "hras" | "hr" | "hrs" | "hs");
     let before_a_noun = matches!(
@@ -112,11 +126,14 @@ fn counted_word(c: &Ctx<'_>, i: usize) -> bool {
     );
     before_a_noun
         || matches!(word, "mañanas" | "mananas" | "tardes" | "madrugadas")
-        || SPANISH_TIMES
-            .lexicon()
-            .lookup(word)
-            .iter()
-            .any(|e| (e.dim == UNIT && !hour) || matches!(e.dim, ORD_WORD | REL_WORD))
+        || (word.ends_with("as") && is_amount_unit_word(word))
+        || (hour && super::counted_after(c, i))
+        || SPANISH_TIMES.lexicon().lookup(word).iter().any(|e| match e.dim {
+            UNIT => !hour,
+            SCALE => true,
+            ORD_WORD | REL_WORD => word.ends_with('s'),
+            _ => false,
+        })
 }
 
 /// Whether the word at `cue`, before the article of the spelled hour at

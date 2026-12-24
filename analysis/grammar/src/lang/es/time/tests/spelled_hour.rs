@@ -122,6 +122,22 @@ fn a_unit_or_an_ordinal_after_the_hour_counts() {
         ("hasta las quince del viernes", &["hasta las quince del viernes|datetimerange|XXXX-WXX-5T15|before"]),
         ("antes de las quince de hoy", &["antes de las quince de hoy|datetimerange|2024-05-15T15|before"]),
         ("hasta las veinte horas", &["hasta las veinte|timerange|T20|before"]),
+        // Words after `horas` that count them make a length again.
+        ("antes de las veinticuatro horas de vida", &["veinticuatro horas|duration|PT24H|"]),
+        ("hasta las veinticuatro horas posteriores al parto", &["veinticuatro horas|duration|PT24H|"]),
+        // The count takes the first number of its range with it.
+        ("entre las doce y las veinte semanas", &["veinte semanas|duration|P20W|"]),
+        ("de las ocho a las catorce semanas", &["catorce semanas|duration|P14W|"]),
+        // In the singular `próximo` starts a date and counts nothing.
+        (
+            "hasta las quince próximo lunes",
+            &["hasta las quince|timerange|T15|before", "próximo lunes|date|2024-05-20|"],
+        ),
+        // A counted word after the minutes takes them from the hour.
+        (
+            "hasta las trece y catorce semanas",
+            &["hasta las trece|timerange|T13|before", "catorce semanas|duration|P14W|"],
+        ),
     ]);
     for text in [
         "antes de las quince primeras jornadas",
@@ -132,6 +148,10 @@ fn a_unit_or_an_ordinal_after_the_hour_counts() {
         "a las veinte mejores universidades",
         "hasta las quince principales empresas",
         "después de las veinte tardes",
+        "hasta las veinte mil personas",
+        "desde las quince millones de copias",
+        "hasta las veinte toneladas",
+        "antes de las veinte vueltas",
     ] {
         none(text);
     }
