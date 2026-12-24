@@ -88,6 +88,30 @@ trains once for each seed from 1 to N and names the best mean cosine,
 the first seed that reaches it and how many do. Fewer texts than
 clusters is refused before any call is made.
 
+[`manual/examples/cuts.rs`](../../manual/examples/cuts.rs) is
+`run cuts`: the `--text` paragraphs, joined by blank lines, go to
+`AnalyzeDocumentProgressive` with the profile `default-v1` and a budget
+of `--max-tokens` tokens a chunk (64 when left out). The answer's graph
+then goes to `ProjectChunks`, which also gives the chunks that greedy
+chunking makes at the same budget. It prints both, chunk by chunk: the
+sentences, the tokens, the cost of the boundary the chunk ends at, its
+size penalty and the two together, and the total of each. A chunk over
+the budget is marked `over`. For a text with several top-level sections
+it prints only the server's chunks.
+
+[`manual/examples/solve.rs`](../../manual/examples/solve.rs) is
+`run solve`: the same call, then the table the optimizer fills, one
+entry for each sentence, from the last one back. Each entry is the
+lowest cost of splitting the text from that sentence on, worked out by
+the library's own optimizer, `segment` from `turbo-chunker`, with the
+boundary costs and token counts of the answer. It prints how many
+candidate chunks start at the sentence, where the best of them ends,
+and what that chunk and the rest cost. Then it prints where the text is
+split, which must be the server's chunks, and how many candidate chunks
+the table needed against how many ways there are to split the text. A
+text with several top-level sections has no single table, and the
+program says so instead.
+
 [`manual/examples/views.rs`](../../manual/examples/views.rs) is
 `run views`: the `--text` lines, joined by line breaks, go to
 `AnalyzeDocumentProgressive` with the normalization steps named by

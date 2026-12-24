@@ -1050,6 +1050,31 @@ In what a release holds:
   (`manual/examples/nearest.rs`, `manual/examples/cosine.rs`), and the
   browser run holds every number the lesson states to potion-base-8M
   and potion-multilingual-128M (#4422).
+- The manual's lesson on chunking as an exact optimization
+  (`manual/chunking/exact-cuts.md`). `run cuts` sends a text to
+  `AnalyzeDocumentProgressive` and draws each sentence as a block as
+  wide as its tokens, the cost of every boundary between two sentences,
+  and two ways to split the text with what each costs: greedy chunking
+  and the server's own chunks. A slider moves the budget and the page
+  works both out again; a button asks the server for its chunks at that
+  budget. `run solve` plays how the chunks with the lowest total are
+  found by dynamic programming: a table of the lowest cost of splitting
+  the text from each sentence on, filled from the last sentence back and
+  read from the front. The page's calculation
+  (`demo/web/src/viz/cuts.ts`) and the library's optimizer are held to
+  one table of texts and costs
+  (`analysis/chunker/tests/cuts_golden.rs`). Each block is a Rust
+  program (`manual/examples/cuts.rs`, `manual/examples/solve.rs`), and
+  the browser run holds every number the lesson states to
+  potion-base-8M. A run block may now call a method that streams its
+  answer: it reads the stream to its end and draws the final message
+  (docs/manual.md, A run recipe). A block whose box shows more than
+  six rows of text has Run above it, and a long line counts as the
+  rows it wraps to, and on a narrow page a box grows to the text it
+  holds, up to twelve rows. A table under a figure is one Tab stop,
+  and the arrow keys on it walk its rows. The row walked to stays lit
+  when that scrolls the page under a mouse nobody moved
+  (`demo/web/src/learn/rowwalk.ts`) (#4424).
 - The manual's lesson on views and offsets
   (`manual/start/views-and-offsets.md`). `run views` sends a text with
   soft hyphens, no-break spaces, a ligature and full-width digits to

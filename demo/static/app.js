@@ -595,10 +595,10 @@ function unescapeBytesDefaultValue(str2) {
       this.tail = this.tail.substring(1);
       return true;
     },
-    take(n2) {
-      if (this.tail.length >= n2) {
-        const r = this.tail.substring(0, n2);
-        this.tail = this.tail.substring(n2);
+    take(n3) {
+      if (this.tail.length >= n3) {
+        const r = this.tail.substring(0, n3);
+        this.tail = this.tail.substring(n3);
         return r;
       }
       return false;
@@ -643,11 +643,11 @@ function unescapeBytesDefaultValue(str2) {
               if (t === false) {
                 return false;
               }
-              const n2 = parseInt(s2 + t, 8);
-              if (Number.isNaN(n2)) {
+              const n3 = parseInt(s2 + t, 8);
+              if (Number.isNaN(n3)) {
                 return false;
               }
-              b.push(n2);
+              b.push(n3);
               break;
             }
             case "x": {
@@ -656,11 +656,11 @@ function unescapeBytesDefaultValue(str2) {
               if (t === false) {
                 return false;
               }
-              const n2 = parseInt(s2 + t, 16);
-              if (Number.isNaN(n2)) {
+              const n3 = parseInt(s2 + t, 16);
+              if (Number.isNaN(n3)) {
                 return false;
               }
-              b.push(n2);
+              b.push(n3);
               break;
             }
             case "u": {
@@ -669,13 +669,13 @@ function unescapeBytesDefaultValue(str2) {
               if (t === false) {
                 return false;
               }
-              const n2 = parseInt(s2 + t, 16);
-              if (Number.isNaN(n2)) {
+              const n3 = parseInt(s2 + t, 16);
+              if (Number.isNaN(n3)) {
                 return false;
               }
               const chunk = new Uint8Array(4);
               const view = new DataView(chunk.buffer);
-              view.setInt32(0, n2, true);
+              view.setInt32(0, n3, true);
               b.push(chunk[0], chunk[1], chunk[2], chunk[3]);
               break;
             }
@@ -3109,8 +3109,8 @@ function compileMapKeyConverter(type) {
       };
     default:
       return (key4) => {
-        const n2 = Number.parseInt(key4);
-        return Number.isFinite(n2) ? n2 : key4;
+        const n3 = Number.parseInt(key4);
+        return Number.isFinite(n3) ? n3 : key4;
       };
   }
 }
@@ -3522,9 +3522,9 @@ function mapKeyToReflect(key4, type) {
     case ScalarType.UINT32:
     case ScalarType.SFIXED32:
     case ScalarType.SINT32: {
-      const n2 = Number.parseInt(key4);
-      if (Number.isFinite(n2)) {
-        return n2;
+      const n3 = Number.parseInt(key4);
+      if (Number.isFinite(n3)) {
+        return n3;
       }
       break;
     }
@@ -3649,15 +3649,15 @@ var init_reflect = __esm({
         const value = unsafeGet(this.message, field3);
         switch (field3.fieldKind) {
           case "list":
-            let list6 = this.lists.get(field3);
-            if (!list6 || list6[unsafeLocal] !== value) {
+            let list7 = this.lists.get(field3);
+            if (!list7 || list7[unsafeLocal] !== value) {
               this.lists.set(
                 field3,
                 // biome-ignore lint/suspicious/noAssignInExpressions: no
-                list6 = new ReflectListImpl(field3, value, this.check)
+                list7 = new ReflectListImpl(field3, value, this.check)
               );
             }
-            return list6;
+            return list7;
           case "map":
             let map2 = this.maps.get(field3);
             if (!map2 || map2[unsafeLocal] !== value) {
@@ -4787,11 +4787,11 @@ function reveal(box6) {
     if (!moved) show4();
   };
 }
-function count(n2, noun, many2 = `${noun}s`) {
-  return `${n2} ${n2 === 1 ? noun : many2}`;
+function count(n3, noun, many2 = `${noun}s`) {
+  return `${n3} ${n3 === 1 ? noun : many2}`;
 }
-function size(n2) {
-  const v = Number(n2);
+function size(n3) {
+  const v = Number(n3);
   if (v < 1024) return `${v} B`;
   if (v < 1 << 20) return `${(v / 1024).toFixed(1)} KiB`;
   if (v < 1 << 30) return `${(v / (1 << 20)).toFixed(1)} MiB`;
@@ -6956,14 +6956,14 @@ var init_async_iterable = __esm({
       return m ? m.call(o) : (o = typeof __values === "function" ? __values(o) : o[Symbol.iterator](), i = {}, verb("next"), verb("throw"), verb("return"), i[Symbol.asyncIterator] = function() {
         return this;
       }, i);
-      function verb(n2) {
-        i[n2] = o[n2] && function(v) {
+      function verb(n3) {
+        i[n3] = o[n3] && function(v) {
           return new Promise(function(resolve, reject) {
-            v = o[n2](v), settle3(resolve, reject, v.done, v.value);
+            v = o[n3](v), settle4(resolve, reject, v.done, v.value);
           });
         };
       }
-      function settle3(resolve, reject, d, v) {
+      function settle4(resolve, reject, d, v) {
         Promise.resolve(v).then(function(v2) {
           resolve({ value: v2, done: d });
         }, reject);
@@ -6983,25 +6983,25 @@ var init_async_iterable = __esm({
           return Promise.resolve(v).then(f, reject);
         };
       }
-      function verb(n2, f) {
-        if (g[n2]) {
-          i[n2] = function(v) {
+      function verb(n3, f) {
+        if (g[n3]) {
+          i[n3] = function(v) {
             return new Promise(function(a, b) {
-              q2.push([n2, v, a, b]) > 1 || resume(n2, v);
+              q2.push([n3, v, a, b]) > 1 || resume(n3, v);
             });
           };
-          if (f) i[n2] = f(i[n2]);
+          if (f) i[n3] = f(i[n3]);
         }
       }
-      function resume(n2, v) {
+      function resume(n3, v) {
         try {
-          step(g[n2](v));
+          step(g[n3](v));
         } catch (e) {
-          settle3(q2[0][3], e);
+          settle4(q2[0][3], e);
         }
       }
       function step(r) {
-        r.value instanceof __await ? Promise.resolve(r.value.v).then(fulfill, reject) : settle3(q2[0][2], r);
+        r.value instanceof __await ? Promise.resolve(r.value.v).then(fulfill, reject) : settle4(q2[0][2], r);
       }
       function fulfill(value) {
         resume("next", value);
@@ -7009,7 +7009,7 @@ var init_async_iterable = __esm({
       function reject(value) {
         resume("throw", value);
       }
-      function settle3(f, v) {
+      function settle4(f, v) {
         if (f(v), q2.shift(), q2.length) resume(q2[0][0], q2[0][1]);
       }
     };
@@ -7020,9 +7020,9 @@ var init_async_iterable = __esm({
       }), verb("return"), i[Symbol.iterator] = function() {
         return this;
       }, i;
-      function verb(n2, f) {
-        i[n2] = o[n2] ? function(v) {
-          return (p = !p) ? { value: __await(o[n2](v)), done: false } : f ? f(v) : v;
+      function verb(n3, f) {
+        i[n3] = o[n3] ? function(v) {
+          return (p = !p) ? { value: __await(o[n3](v)), done: false } : f ? f(v) : v;
         } : f;
       }
     };
@@ -7125,14 +7125,14 @@ var init_promise_client = __esm({
       return m ? m.call(o) : (o = typeof __values === "function" ? __values(o) : o[Symbol.iterator](), i = {}, verb("next"), verb("throw"), verb("return"), i[Symbol.asyncIterator] = function() {
         return this;
       }, i);
-      function verb(n2) {
-        i[n2] = o[n2] && function(v) {
+      function verb(n3) {
+        i[n3] = o[n3] && function(v) {
           return new Promise(function(resolve, reject) {
-            v = o[n2](v), settle3(resolve, reject, v.done, v.value);
+            v = o[n3](v), settle4(resolve, reject, v.done, v.value);
           });
         };
       }
-      function settle3(resolve, reject, d, v) {
+      function settle4(resolve, reject, d, v) {
         Promise.resolve(v).then(function(v2) {
           resolve({ value: v2, done: d });
         }, reject);
@@ -7148,9 +7148,9 @@ var init_promise_client = __esm({
       }), verb("return"), i[Symbol.iterator] = function() {
         return this;
       }, i;
-      function verb(n2, f) {
-        i[n2] = o[n2] ? function(v) {
-          return (p = !p) ? { value: __await2(o[n2](v)), done: false } : f ? f(v) : v;
+      function verb(n3, f) {
+        i[n3] = o[n3] ? function(v) {
+          return (p = !p) ? { value: __await2(o[n3](v)), done: false } : f ? f(v) : v;
         } : f;
       }
     };
@@ -7165,25 +7165,25 @@ var init_promise_client = __esm({
           return Promise.resolve(v).then(f, reject);
         };
       }
-      function verb(n2, f) {
-        if (g[n2]) {
-          i[n2] = function(v) {
+      function verb(n3, f) {
+        if (g[n3]) {
+          i[n3] = function(v) {
             return new Promise(function(a, b) {
-              q2.push([n2, v, a, b]) > 1 || resume(n2, v);
+              q2.push([n3, v, a, b]) > 1 || resume(n3, v);
             });
           };
-          if (f) i[n2] = f(i[n2]);
+          if (f) i[n3] = f(i[n3]);
         }
       }
-      function resume(n2, v) {
+      function resume(n3, v) {
         try {
-          step(g[n2](v));
+          step(g[n3](v));
         } catch (e) {
-          settle3(q2[0][3], e);
+          settle4(q2[0][3], e);
         }
       }
       function step(r) {
-        r.value instanceof __await2 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle3(q2[0][2], r);
+        r.value instanceof __await2 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle4(q2[0][2], r);
       }
       function fulfill(value) {
         resume("next", value);
@@ -7191,7 +7191,7 @@ var init_promise_client = __esm({
       function reject(value) {
         resume("throw", value);
       }
-      function settle3(f, v) {
+      function settle4(f, v) {
         if (f(v), q2.shift(), q2.length) resume(q2[0][0], q2[0][1]);
       }
     };
@@ -7949,25 +7949,25 @@ var init_connect_transport = __esm({
           return Promise.resolve(v).then(f, reject);
         };
       }
-      function verb(n2, f) {
-        if (g[n2]) {
-          i[n2] = function(v) {
+      function verb(n3, f) {
+        if (g[n3]) {
+          i[n3] = function(v) {
             return new Promise(function(a, b) {
-              q2.push([n2, v, a, b]) > 1 || resume(n2, v);
+              q2.push([n3, v, a, b]) > 1 || resume(n3, v);
             });
           };
-          if (f) i[n2] = f(i[n2]);
+          if (f) i[n3] = f(i[n3]);
         }
       }
-      function resume(n2, v) {
+      function resume(n3, v) {
         try {
-          step(g[n2](v));
+          step(g[n3](v));
         } catch (e) {
-          settle3(q2[0][3], e);
+          settle4(q2[0][3], e);
         }
       }
       function step(r) {
-        r.value instanceof __await3 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle3(q2[0][2], r);
+        r.value instanceof __await3 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle4(q2[0][2], r);
       }
       function fulfill(value) {
         resume("next", value);
@@ -7975,7 +7975,7 @@ var init_connect_transport = __esm({
       function reject(value) {
         resume("throw", value);
       }
-      function settle3(f, v) {
+      function settle4(f, v) {
         if (f(v), q2.shift(), q2.length) resume(q2[0][0], q2[0][1]);
       }
     };
@@ -8011,8 +8011,8 @@ function declined(e) {
   if (!(e instanceof ConnectError)) return false;
   return ASKED_TOO_MUCH.includes(e.code);
 }
-function declinedOver(e, part3) {
-  return declined(e) && unprefixed(e.rawMessage).startsWith(part3);
+function declinedOver(e, part4) {
+  return declined(e) && unprefixed(e.rawMessage).startsWith(part4);
 }
 function unprefixed(message) {
   const at3 = message.indexOf(": ");
@@ -8086,12 +8086,12 @@ function explain(e) {
     return { text: m, details: "" };
   }
   const message = unprefixed(e.rawMessage);
-  const parts = [codeName(e.code)];
+  const parts2 = [codeName(e.code)];
   const tc = e.metadata.get("turbo-code");
   const tf = e.metadata.get("turbo-field");
-  if (tc) parts.push(`turbo-code ${tc}`);
-  if (tf && tf !== "0") parts.push(`field ${tf}`);
-  return { text: plain(e.code, message), details: `${parts.join(", ")}: ${e.rawMessage}` };
+  if (tc) parts2.push(`turbo-code ${tc}`);
+  if (tf && tf !== "0") parts2.push(`field ${tf}`);
+  return { text: plain(e.code, message), details: `${parts2.join(", ")}: ${e.rawMessage}` };
 }
 var ASKED_TOO_MUCH, EMPTY, EMPTY_ENDS;
 var init_errors = __esm({
@@ -8292,9 +8292,9 @@ function setDisabled(button, off2) {
   button.disabled = off2 || running.has(button);
 }
 function hold(stop6, by) {
-  const n2 = Math.max(0, (stoppable.get(stop6) ?? 0) + by);
-  stoppable.set(stop6, n2);
-  stop6.disabled = n2 === 0;
+  const n3 = Math.max(0, (stoppable.get(stop6) ?? 0) + by);
+  stoppable.set(stop6, n3);
+  stop6.disabled = n3 === 0;
 }
 async function busy(button, job, stop6) {
   if (running.has(button)) return;
@@ -8725,10 +8725,10 @@ init_turbo_analysis_pb();
 init_dom();
 init_turbo_typed_annotations_pb();
 var checked = () => Array.from($("ensemble-members").querySelectorAll("input:checked"), (e) => e.value);
-function checkpoints(models9) {
+function checkpoints(models10) {
   const unique = /* @__PURE__ */ new Map();
   const accelerated = (m) => Number((m.execution?.parts?.encoder?.backend ?? m.execution?.backend ?? 0 /* UNSPECIFIED */) > 1 /* CPU */);
-  for (const model4 of models9.filter((m) => m.task === "TASK_OPEN_SPAN")) {
+  for (const model4 of models10.filter((m) => m.task === "TASK_OPEN_SPAN")) {
     const hash = model4.checkpointSha256;
     if (!hash) continue;
     const previous = unique.get(hash);
@@ -8736,11 +8736,11 @@ function checkpoints(models9) {
   }
   return [...unique.values()];
 }
-function members(primary, models9) {
+function members(primary, models10) {
   const previous = new Set(checked());
   const toggle = input("ensemble-enable");
-  const choices = checkpoints(models9);
-  const hash = models9.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
+  const choices = checkpoints(models10);
+  const hash = models10.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
   $("ensemble-picker").hidden = !choices.length;
   toggle.disabled = choices.length < 2;
   $("ensemble-hint").hidden = choices.length !== 1;
@@ -8805,7 +8805,7 @@ function comparison(r) {
       r.rawText.slice(e.start, e.end),
       `${e.start}\u2013${e.end}`,
       e.kind,
-      [...e.names].map((n2) => names2.get(n2) ?? n2).join(", "),
+      [...e.names].map((n3) => names2.get(n3) ?? n3).join(", "),
       e.kept ? "Yes" : "No"
     ]), "", voters.some((l) => l.status !== 1 /* OK */) ? "A voter did not finish." : "All voters proposed the same spans and labels.")
   );
@@ -8844,12 +8844,12 @@ function layerName(layer3, instance) {
 var NAMING = ["entities", "pii", "numbers", "language"];
 function names(layer3) {
   const l = layer3.toLowerCase();
-  return NAMING.some((n2) => l.includes(n2));
+  return NAMING.some((n3) => l.includes(n3));
 }
 var ORDER = ["subwords", "tokens", "sentences", "chunks", "structure"];
 function rank(a) {
   if (names(a.layer) && a.label) return 0;
-  const at3 = ORDER.findIndex((n2) => a.layer.toLowerCase().includes(n2));
+  const at3 = ORDER.findIndex((n3) => a.layer.toLowerCase().includes(n3));
   return at3 < 0 ? ORDER.length + 1 : at3 + 1;
 }
 function colourOf(a) {
@@ -8906,9 +8906,9 @@ function found(segs) {
   const groups3 = /* @__PURE__ */ new Map();
   for (const it of items.values()) {
     const text = it.text.trim();
-    const list6 = groups3.get(it.label) ?? [];
-    if (text && !list6.includes(text)) list6.push(text);
-    groups3.set(it.label, list6);
+    const list7 = groups3.get(it.label) ?? [];
+    if (text && !list7.includes(text)) list7.push(text);
+    groups3.set(it.label, list7);
   }
   return [...groups3].map(([label, texts2]) => ({ label, texts: texts2 }));
 }
@@ -8975,10 +8975,10 @@ init_rpc();
 
 // demo/web/src/latest.ts
 function latest() {
-  let n2 = 0;
+  let n3 = 0;
   return () => {
-    const mine = ++n2;
-    return () => mine === n2;
+    const mine = ++n3;
+    return () => mine === n3;
   };
 }
 
@@ -9201,17 +9201,17 @@ async function run() {
 }
 function lanesView(w) {
   const box6 = el("div", { class: "lanes" });
-  for (const lane of w.heatmapLanes) {
-    const top = Math.max(1, ...lane.buckets.map((b) => Math.abs(b.score) || b.count));
+  for (const lane2 of w.heatmapLanes) {
+    const top = Math.max(1, ...lane2.buckets.map((b) => Math.abs(b.score) || b.count));
     box6.append(
       el(
         "div",
         { class: "lane" },
-        el("span", { class: "lane-name", text: `${lane.id} (${lane.kind})` }),
+        el("span", { class: "lane-name", text: `${lane2.id} (${lane2.kind})` }),
         el(
           "span",
           { class: "cells" },
-          lane.buckets.map((b) => {
+          lane2.buckets.map((b) => {
             const v = (Math.abs(b.score) || b.count) / top;
             return el("span", { class: "hcell", title: `${b.start}..${b.end}: ${b.count} items, score ${b.score.toFixed(3)}`, style: `opacity: ${(0.1 + 0.9 * v).toFixed(2)}` });
           })
@@ -9248,8 +9248,8 @@ async function showWindow() {
       });
       return b;
     });
-    const list6 = foundList(w.segments);
-    $("analyze-found").replaceChildren(...list6 ? [list6] : []);
+    const list7 = foundList(w.segments);
+    $("analyze-found").replaceChildren(...list7 ? [list7] : []);
     const nav = el("div", { class: "nav" });
     const prev = el("button", { type: "button", text: "\u2190 page" });
     const next = el("button", { type: "button", text: "page \u2192" });
@@ -9320,8 +9320,8 @@ function groups() {
 }
 function modelOptions() {
   const required = profiles.get(select("analyze-profile").value) ?? [];
-  const models9 = analyzeModels(served, required);
-  options(select("analyze-model"), ["", ...models9], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models9]);
+  const models10 = analyzeModels(served, required);
+  options(select("analyze-model"), ["", ...models10], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models10]);
 }
 function init2() {
   const go2 = $("analyze-run");
@@ -9502,9 +9502,9 @@ function scalar(v) {
 function unset(v) {
   return v === void 0 || v === 0 || v === "" || v === false || v === 0n || v instanceof Uint8Array && v.length === 0;
 }
-function enumName(e, n2) {
-  const v = e.value[n2];
-  if (!v) return String(n2);
+function enumName(e, n3) {
+  const v = e.value[n3];
+  if (!v) return String(n3);
   const pre = e.sharedPrefix ?? "";
   return v.name.toLowerCase().startsWith(pre) ? v.name.slice(pre.length) : v.name;
 }
@@ -9528,8 +9528,8 @@ function field(f, v, depth) {
     case "list":
       return v.length ? list2(f, v, depth) : "";
     case "map": {
-      const n2 = Object.keys(v).length;
-      return n2 ? `{${n2} entries}` : "";
+      const n3 = Object.keys(v).length;
+      return n3 ? `{${n3} entries}` : "";
     }
   }
 }
@@ -9651,7 +9651,7 @@ function kindOf(name) {
   return TypedAnnotationSchema.fields.find((f) => f.localName === name)?.message;
 }
 function rows(r, l) {
-  const list6 = l.annotations.slice(0, shown).map((a, i) => {
+  const list7 = l.annotations.slice(0, shown).map((a, i) => {
     const spans = a.spans.map((s2) => `${s2.start}..${s2.end}`).join(" ");
     const text = a.spans.map((s2) => r.rawText.slice(s2.start, s2.end)).join(" \u2026 ");
     const kind = kindOf(a.value.case);
@@ -9664,7 +9664,7 @@ function rows(r, l) {
     "div",
     {},
     el("p", { class: "muted", text: `${l.annotations.length} annotations on ${l.scope === 0 ? "text" : l.scope === 1 ? "an aligned layer" : "the document"}${l.anchorLayer ? `, anchored to ${l.anchorLayer}` : ""}${l.modelRefs.length ? `, models ${l.modelRefs.join(", ")}` : ""}.` }),
-    table(["#", "span", "text", "kind", "p", "fields"], list6, "drawer"),
+    table(["#", "span", "text", "kind", "p", "fields"], list7, "drawer"),
     l.annotations.length > shown ? more : ""
   );
 }
@@ -9740,8 +9740,8 @@ init_dom();
 function inert(v) {
   const lead = v.trimStart().charAt(0);
   if (lead !== "=" && lead !== "+" && lead !== "-" && lead !== "@") return v;
-  const n2 = v.trim();
-  return n2 !== "" && Number.isFinite(Number(n2)) ? v : `'${v}`;
+  const n3 = v.trim();
+  return n3 !== "" && Number.isFinite(Number(n3)) ? v : `'${v}`;
 }
 function field2(raw) {
   const v = inert(raw);
@@ -9865,9 +9865,9 @@ function simTable(labels, sim, name = "Cosine similarity") {
 }
 
 // demo/web/src/short.ts
-function short(t, n2 = 28) {
+function short(t, n3 = 28) {
   const chars2 = typeof Intl !== "undefined" && Intl.Segmenter ? Array.from(new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(t), (g) => g.segment) : Array.from(t);
-  return chars2.length > n2 ? chars2.slice(0, n2 - 1).join("") + "\u2026" : t;
+  return chars2.length > n3 ? chars2.slice(0, n3 - 1).join("") + "\u2026" : t;
 }
 
 // demo/web/src/vectors.ts
@@ -9966,7 +9966,7 @@ function renderModels() {
     cb.disabled = !m.meta;
     cb.addEventListener("change", () => {
       m.checked = cb.checked;
-      remember(PICKED, [...models].filter(([, x]) => x.checked).map(([n2]) => n2).join("\n"));
+      remember(PICKED, [...models].filter(([, x]) => x.checked).map(([n3]) => n3).join("\n"));
     });
     box6.append(
       el(
@@ -9980,9 +9980,9 @@ function renderModels() {
   }
 }
 async function addModels(names2) {
-  const fresh2 = names2.filter((n2) => !models.get(n2)?.meta);
+  const fresh2 = names2.filter((n3) => !models.get(n3)?.meta);
   const kept3 = recallList(PICKED);
-  for (const n2 of fresh2) models.set(n2, { meta: null, error: "", checked: kept3 ? kept3.includes(n2) : true });
+  for (const n3 of fresh2) models.set(n3, { meta: null, error: "", checked: kept3 ? kept3.includes(n3) : true });
   await Promise.all(fresh2.map(loadMeta));
   renderModels();
 }
@@ -10005,7 +10005,7 @@ function parameters() {
 }
 async function run2() {
   const texts2 = document.getElementById("embed-texts").value.split("\n").map((t) => t.trim()).filter((t) => t.length);
-  const chosen = [...models].filter(([, m]) => m.checked && m.meta).map(([n2]) => n2);
+  const chosen = [...models].filter(([, m]) => m.checked && m.meta).map(([n3]) => n3);
   const err = $("embed-error");
   say(err, "");
   if (!texts2.length || !chosen.length) {
@@ -10164,7 +10164,7 @@ function init6() {
   onCapabilities((c) => {
     say($("embed-error"), "");
     const served2 = bundles(c, "TASK_EMBED");
-    for (const n2 of listed) if (!served2.includes(n2)) models.delete(n2);
+    for (const n3 of listed) if (!served2.includes(n3)) models.delete(n3);
     listed = served2;
     void addModels(served2);
   });
@@ -10281,18 +10281,18 @@ function link(relations, of) {
   }
   return [...edges.values()];
 }
-function layout(n2, edges, w, h, pad2 = 40) {
-  if (n2 === 0) return [];
-  if (n2 === 1) return [[w / 2, h / 2]];
+function layout(n3, edges, w, h, pad2 = 40) {
+  if (n3 === 0) return [];
+  if (n3 === 1) return [[w / 2, h / 2]];
   const rx = w / 2 - pad2;
   const ry = h / 2 - pad2;
-  const at3 = Array.from({ length: n2 }, (_, i) => [w / 2 + rx * Math.cos(2 * Math.PI * i / n2 - Math.PI / 2), h / 2 + ry * Math.sin(2 * Math.PI * i / n2 - Math.PI / 2)]);
-  const ideal = 0.8 * Math.sqrt(rx * ry * 4 / n2);
+  const at3 = Array.from({ length: n3 }, (_, i) => [w / 2 + rx * Math.cos(2 * Math.PI * i / n3 - Math.PI / 2), h / 2 + ry * Math.sin(2 * Math.PI * i / n3 - Math.PI / 2)]);
+  const ideal = 0.8 * Math.sqrt(rx * ry * 4 / n3);
   for (let step = 0; step < 200; step++) {
     const heat = (1 - step / 200) * ideal * 0.5;
     const move2 = at3.map(() => [0, 0]);
-    for (let i = 0; i < n2; i++) {
-      for (let j = i + 1; j < n2; j++) {
+    for (let i = 0; i < n3; i++) {
+      for (let j = i + 1; j < n3; j++) {
         const dx = at3[i][0] - at3[j][0];
         const dy = at3[i][1] - at3[j][1];
         const d = Math.max(1, Math.hypot(dx, dy));
@@ -10313,7 +10313,7 @@ function layout(n2, edges, w, h, pad2 = 40) {
       move2[e.to][0] += dx / d * pull;
       move2[e.to][1] += dy / d * pull;
     }
-    for (let i = 0; i < n2; i++) {
+    for (let i = 0; i < n3; i++) {
       const cx = w / 2 - at3[i][0];
       const cy = (h / 2 - at3[i][1]) * (rx / ry);
       const far = Math.hypot(cx, cy);
@@ -10327,8 +10327,8 @@ function layout(n2, edges, w, h, pad2 = 40) {
   }
   const gap = Math.min(64, ideal);
   for (let step = 0; step < 40; step++) {
-    for (let i = 0; i < n2; i++) {
-      for (let j = i + 1; j < n2; j++) {
+    for (let i = 0; i < n3; i++) {
+      for (let j = i + 1; j < n3; j++) {
         const dx = at3[i][0] - at3[j][0] || 0.5 - (i * 7 + j) % 2;
         const dy = at3[i][1] - at3[j][1] || 0.5 - (i + j * 3) % 2;
         const d = Math.hypot(dx, dy);
@@ -10435,23 +10435,23 @@ function telling(here, there, listedIn, count6) {
   const rare = count6 > 1 ? Math.log(count6 / Math.max(1, listedIn)) : 1;
   return here * Math.log(here / there) * rare;
 }
-function distinctive(chunk, chunkTotal, doc2, docTotal, k, listed8 = /* @__PURE__ */ new Map(), count6 = 1) {
+function distinctive(chunk, chunkTotal, doc2, docTotal, k, listed9 = /* @__PURE__ */ new Map(), count6 = 1) {
   if (!chunk.length || chunkTotal <= 0 || docTotal <= 0) return [];
   const shares = new Map(doc2.map((t) => [t.term, t.weight / docTotal]));
   const floor = doc2.length ? Math.min(...doc2.map((t) => t.weight / docTotal)) : 1;
-  return chunk.map((t) => ({ term: t.term, score: telling(t.weight / chunkTotal, shares.get(t.term) ?? floor, listed8.get(t.term) ?? 1, count6) })).filter((t) => t.score > 0).sort((a, b) => b.score - a.score || (a.term < b.term ? -1 : 1)).slice(0, k).map((t) => t.term);
+  return chunk.map((t) => ({ term: t.term, score: telling(t.weight / chunkTotal, shares.get(t.term) ?? floor, listed9.get(t.term) ?? 1, count6) })).filter((t) => t.score > 0).sort((a, b) => b.score - a.score || (a.term < b.term ? -1 : 1)).slice(0, k).map((t) => t.term);
 }
 function riverTerms(doc2, docTotal, chunks, k, uneven) {
   let picked2;
   if (uneven) {
     const shares = new Map(doc2.map((t) => [t.term, t.weight / docTotal]));
-    const listed8 = spread(chunks.map((c) => c.terms));
+    const listed9 = spread(chunks.map((c) => c.terms));
     const best2 = /* @__PURE__ */ new Map();
     for (const c of chunks) {
       for (const t of c.terms) {
         const there = shares.get(t.term);
         if (there === void 0 || c.total <= 0) continue;
-        best2.set(t.term, Math.max(best2.get(t.term) ?? 0, telling(t.weight / c.total, there, listed8.get(t.term) ?? 1, chunks.length)));
+        best2.set(t.term, Math.max(best2.get(t.term) ?? 0, telling(t.weight / c.total, there, listed9.get(t.term) ?? 1, chunks.length)));
       }
     }
     picked2 = [...best2].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, k).map(([t]) => t);
@@ -10478,14 +10478,14 @@ function streams(weights) {
   return out;
 }
 function pieces(text, chunks, marks2) {
-  const clamp2 = (v) => Math.max(0, Math.min(text.length, v));
+  const clamp3 = (v) => Math.max(0, Math.min(text.length, v));
   const edges = /* @__PURE__ */ new Set([0, text.length]);
-  for (const c of chunks) edges.add(clamp2(c.start)).add(clamp2(c.end));
-  for (const [s2, e] of marks2) edges.add(clamp2(s2)).add(clamp2(e));
-  const cuts = [...edges].sort((a, b) => a - b);
+  for (const c of chunks) edges.add(clamp3(c.start)).add(clamp3(c.end));
+  for (const [s2, e] of marks2) edges.add(clamp3(s2)).add(clamp3(e));
+  const cuts2 = [...edges].sort((a, b) => a - b);
   const out = [];
-  for (let i = 0; i + 1 < cuts.length; i++) {
-    const [s2, e] = [cuts[i], cuts[i + 1]];
+  for (let i = 0; i + 1 < cuts2.length; i++) {
+    const [s2, e] = [cuts2[i], cuts2[i + 1]];
     if (e <= s2) continue;
     const chunk = chunks.findIndex((c) => s2 >= c.start && e <= c.end);
     out.push({ text: text.slice(s2, e), start: s2, chunk: chunk < 0 ? null : chunk, marked: marks2.some(([a, b]) => s2 >= a && e <= b) });
@@ -10553,9 +10553,9 @@ function constellation(v, info, light, onLight) {
     const [bx, by] = at3[e.to];
     const d = Math.max(1, Math.hypot(bx - ax, by - ay));
     const [ra, rb] = [size2(v.entities[e.from]) + 2, size2(v.entities[e.to]) + 4];
-    const key4 = pairKey(e), lane = used.get(key4) ?? 0;
-    used.set(key4, lane + 1);
-    const bend = (lane - ((totals.get(key4) ?? 1) - 1) / 2) * 46 * (e.from < e.to ? 1 : -1);
+    const key4 = pairKey(e), lane2 = used.get(key4) ?? 0;
+    used.set(key4, lane2 + 1);
+    const bend = (lane2 - ((totals.get(key4) ?? 1) - 1) / 2) * 46 * (e.from < e.to ? 1 : -1);
     const cx = (ax + bx) / 2 - (by - ay) / d * bend, cy = (ay + by) / 2 + (bx - ax) / d * bend;
     const da = Math.max(1, Math.hypot(cx - ax, cy - ay)), db = Math.max(1, Math.hypot(cx - bx, cy - by));
     const x1 = ax + (cx - ax) * ra / da, y1 = ay + (cy - ay) * ra / da;
@@ -10701,7 +10701,7 @@ function show(r) {
   const light = (e) => listeners3.forEach((l) => l(e));
   const onLight = (l) => void listeners3.push(l);
   const info = el("p", { class: "info", role: "status", text: "Point at an entity to see its relations, or at a mark to read its sentence." });
-  const shownKinds = [...slots].filter(([, slot], i, list6) => list6.findIndex(([, x]) => x === slot) === i);
+  const shownKinds = [...slots].filter(([, slot], i, list7) => list7.findIndex(([, x]) => x === slot) === i);
   const legend2 = el(
     "div",
     { class: "legend" },
@@ -10904,20 +10904,20 @@ function mismatch(f, got, sha256) {
 
 // demo/web/src/tabs/download.ts
 async function download2(e, f, status3, signal) {
-  const parts = [];
+  const parts2 = [];
   const hash = new Sha256();
   let got = 0;
   for await (const m of catalog.readModelFile({ artifactId: e.id, path: f.path, sha256: f.sha256 }, { signal })) {
     if (m.frame.case !== "data") continue;
     const bytes4 = new Uint8Array(m.frame.value);
-    parts.push(bytes4);
+    parts2.push(bytes4);
     hash.update(bytes4);
     got += bytes4.length;
     status3.textContent = `${e.id}/${f.path}: ${size(got)} of ${size(f.size)}`;
   }
   const wrong = mismatch(f, got, hash.hex());
   if (wrong) throw new Error(wrong);
-  const url = URL.createObjectURL(new Blob(parts, { type: "application/octet-stream" }));
+  const url = URL.createObjectURL(new Blob(parts2, { type: "application/octet-stream" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = f.path.split("/").pop() ?? f.path;
@@ -11133,13 +11133,13 @@ function entryRow(e, w) {
 function catalogTable(entries, w) {
   if (!entries.length) return el("p", { class: "muted", text: "The catalog lists nothing." });
   const rows4 = entries.map((e) => entryRow(e, w));
-  const list6 = el("div", { class: "catalog" }, rows4);
+  const list7 = el("div", { class: "catalog" }, rows4);
   const count6 = el("span", { class: "muted", id: "models-count", role: "status" });
   const box6 = el("input", { id: "models-filter", type: "search", placeholder: "filter by name, purpose, kind, language or licence", autocomplete: "off", "aria-label": "Filter the catalog" });
   box6.value = filterText;
   if (filterKind && !entries.some((e) => e.kind === filterKind)) filterKind = "";
-  const chips3 = [["", "all", entries.length], ...kinds(entries).map(([k, n2]) => [k, kindName(k), n2])].map(([k, name, n2]) => {
-    const chip = el("button", { type: "button", class: "chip", "data-kind": k, text: `${name} ${n2}` });
+  const chips3 = [["", "all", entries.length], ...kinds(entries).map(([k, n3]) => [k, kindName(k), n3])].map(([k, name, n3]) => {
+    const chip = el("button", { type: "button", class: "chip", "data-kind": k, text: `${name} ${n3}` });
     chip.addEventListener("click", () => {
       filterKind = k;
       apply2();
@@ -11159,7 +11159,7 @@ function catalogTable(entries, w) {
       chip.setAttribute("aria-pressed", String(k === filterKind));
     }
     count6.textContent = shown4 === entries.length ? `${entries.length} entries` : `${shown4} of ${entries.length} entries`;
-    list6.hidden = shown4 === 0;
+    list7.hidden = shown4 === 0;
     none.hidden = shown4 !== 0;
   }
   box6.addEventListener("input", () => {
@@ -11167,7 +11167,7 @@ function catalogTable(entries, w) {
     apply2();
   });
   apply2();
-  return el("div", {}, el("div", { class: "row filter" }, box6, count6), el("div", { class: "chips" }, chips3.map(([, c]) => c)), list6, none);
+  return el("div", {}, el("div", { class: "row filter" }, box6, count6), el("div", { class: "chips" }, chips3.map(([, c]) => c)), list7, none);
 }
 function saveButtons(e, w) {
   if (!w.user || e.missingTerms.length > 0) return null;
@@ -11264,11 +11264,11 @@ async function loadTraining() {
     const t = await training.listTeachers({});
     if (!mine()) return;
     options($("train-teacher"), t.teachers.map((x) => x.name), t.teachers.map((x) => `${x.name} (hidden ${x.hidden}, ${x.vocabSize} words)`), "no teacher is served");
-    let made2;
+    let made3;
     try {
       const s2 = await training.listStaticModels({});
       if (!mine()) return;
-      made2 = table(
+      made3 = table(
         ["name", "dims", "words", "learned", "dtype", "teacher", "quality", "served", ""],
         s2.models.map((m) => [
           m.name,
@@ -11284,9 +11284,9 @@ async function loadTraining() {
       );
     } catch (e) {
       if (!mine()) return;
-      made2 = reachable() === false ? el("p", { class: "error", text: "The server is not reachable, so its static models cannot be listed." }) : failed(explain(e));
+      made3 = reachable() === false ? el("p", { class: "error", text: "The server is not reachable, so its static models cannot be listed." }) : failed(explain(e));
     }
-    box6.replaceChildren(el("h3", { text: "Teachers" }), table(["name", "model", "hidden", "words"], t.teachers.map((x) => [x.name, `${x.modelId}@${x.revision}`, String(x.hidden), String(x.vocabSize)])), el("h3", { text: "Static models" }), made2);
+    box6.replaceChildren(el("h3", { text: "Teachers" }), table(["name", "model", "hidden", "words"], t.teachers.map((x) => [x.name, `${x.modelId}@${x.revision}`, String(x.hidden), String(x.vocabSize)])), el("h3", { text: "Static models" }), made3);
   } catch (e) {
     if (!mine()) return;
     const down2 = reachable() === false;
@@ -11425,10 +11425,10 @@ function linker() {
 }
 
 // demo/web/src/viz/matrix.ts
-function cosineAt(upper, n2, a, b) {
+function cosineAt(upper, n3, a, b) {
   if (a === b) return 1;
   const [i, j] = a < b ? [a, b] : [b, a];
-  return upper[i * (2 * n2 - i - 1) / 2 + (j - i - 1)];
+  return upper[i * (2 * n3 - i - 1) / 2 + (j - i - 1)];
 }
 function extent(values2) {
   if (!values2.length) return [0, 1];
@@ -11456,10 +11456,10 @@ function nearest(cosines, k) {
   const all = cosines.flatMap((c, at3) => c === void 0 ? [] : [{ at: at3, cosine: c }]);
   return all.sort((a, b) => b.cosine - a.cosine || a.at - b.at).slice(0, Math.max(0, k));
 }
-function labelled(n2) {
-  const every2 = n2 <= 24 ? 1 : n2 <= 60 ? 5 : n2 <= 140 ? 10 : n2 <= 300 ? 25 : 50;
+function labelled(n3) {
+  const every2 = n3 <= 24 ? 1 : n3 <= 60 ? 5 : n3 <= 140 ? 10 : n3 <= 300 ? 25 : 50;
   const out = [];
-  for (let i = 0; i < n2; i++) if (i === 0 || (i + 1) % every2 === 0) out.push(i);
+  for (let i = 0; i < n3; i++) if (i === 0 || (i + 1) % every2 === 0) out.push(i);
   return out;
 }
 function channel(hex2, at3) {
@@ -11527,24 +11527,24 @@ function follow(box6, link2) {
 init_dom();
 var SIDE = 520;
 function similarityMatrix(m, link2) {
-  const n2 = m.rows.length;
+  const n3 = m.rows.length;
   const [lo, hi] = extent(m.upper);
-  const cell = Math.max(1, Math.min(44, Math.floor(SIDE / n2)));
-  const side = n2 * cell;
-  const canvas = el("canvas", { role: "img", "aria-label": `Similarity matrix of ${n2} chunks: cosines from ${lo.toFixed(3)} to ${hi.toFixed(3)}` });
+  const cell = Math.max(1, Math.min(44, Math.floor(SIDE / n3)));
+  const side = n3 * cell;
+  const canvas = el("canvas", { role: "img", "aria-label": `Similarity matrix of ${n3} chunks: cosines from ${lo.toFixed(3)} to ${hi.toFixed(3)}` });
   const draw2 = () => {
     const ratio = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
     const px = Math.max(1, Math.round(cell * ratio));
-    canvas.width = n2 * px;
-    canvas.height = n2 * px;
+    canvas.width = n3 * px;
+    canvas.height = n3 * px;
     const g = canvas.getContext("2d");
     if (!g) return;
     const css = getComputedStyle(document.documentElement);
     const [from2, to2] = [css.getPropertyValue("--seq-from"), css.getPropertyValue("--seq-to")];
     const steps2 = Array.from({ length: 64 }, (_, i) => mix(from2, to2, i / 63));
-    for (let a = 0; a < n2; a++) {
-      for (let b = 0; b < n2; b++) {
-        g.fillStyle = steps2[a === b ? 63 : Math.round(63 * share(cosineAt(m.upper, n2, a, b), lo, hi))];
+    for (let a = 0; a < n3; a++) {
+      for (let b = 0; b < n3; b++) {
+        g.fillStyle = steps2[a === b ? 63 : Math.round(63 * share(cosineAt(m.upper, n3, a, b), lo, hi))];
         g.fillRect(b * px, a * px, px, px);
       }
     }
@@ -11556,11 +11556,11 @@ function similarityMatrix(m, link2) {
     else scheme.removeEventListener("change", recolour);
   };
   scheme.addEventListener("change", recolour);
-  const over = s("svg", { viewBox: `0 0 ${n2} ${n2}`, preserveAspectRatio: "none", class: "viz over", "aria-hidden": "true" });
+  const over = s("svg", { viewBox: `0 0 ${n3} ${n3}`, preserveAspectRatio: "none", class: "viz over", "aria-hidden": "true" });
   const rowOf2 = new Map(m.rows.map((leaf, row) => [leaf, row]));
   for (const b of blocks(m.groups, rowOf2)) over.append(s("rect", { x: b.from, y: b.from, width: b.to - b.from + 1, height: b.to - b.from + 1, class: "block" }));
-  const across = s("rect", { x: 0, width: n2, height: 1, class: "cross-band" });
-  const down2 = s("rect", { y: 0, width: 1, height: n2, class: "cross-band" });
+  const across = s("rect", { x: 0, width: n3, height: 1, class: "cross-band" });
+  const down2 = s("rect", { y: 0, width: 1, height: n3, class: "cross-band" });
   const pick = s("rect", { width: 1, height: 1, class: "cross-cell" });
   const cross2 = s("g", { class: "cross-on", visibility: "hidden" }, across, down2, pick);
   over.append(cross2);
@@ -11579,7 +11579,7 @@ function similarityMatrix(m, link2) {
     pick.setAttribute("x", String(col));
     pick.setAttribute("y", String(row));
     cross2.setAttribute("visibility", "visible");
-    info.textContent = row === col ? `${name(row)} with itself: ${said4(row)}` : `${name(row)} and ${name(col)}: cosine ${cosineAt(m.upper, n2, row, col).toFixed(3)}. ${name(row)}: ${said4(row)} / ${name(col)}: ${said4(col)}`;
+    info.textContent = row === col ? `${name(row)} with itself: ${said4(row)}` : `${name(row)} and ${name(col)}: cosine ${cosineAt(m.upper, n3, row, col).toFixed(3)}. ${name(row)}: ${said4(row)} / ${name(col)}: ${said4(col)}`;
     link2.chunk(m.rows[row]);
   };
   const leave = () => {
@@ -11592,7 +11592,7 @@ function similarityMatrix(m, link2) {
   plot.append(over);
   plot.addEventListener("mousemove", (e) => {
     const box6 = plot.getBoundingClientRect();
-    const to2 = (v, size2) => Math.min(n2 - 1, Math.max(0, Math.floor(v / size2 * n2)));
+    const to2 = (v, size2) => Math.min(n3 - 1, Math.max(0, Math.floor(v / size2 * n3)));
     show4(to2(e.clientY - box6.top, box6.height), to2(e.clientX - box6.left, box6.width));
   });
   plot.addEventListener("mouseleave", leave);
@@ -11603,7 +11603,7 @@ function similarityMatrix(m, link2) {
     if (!d) return;
     e.preventDefault();
     const [row, col] = at3 ?? [0, 0];
-    show4(at3 ? Math.min(n2 - 1, Math.max(0, row + d[0])) : 0, at3 ? Math.min(n2 - 1, Math.max(0, col + d[1])) : Math.min(1, n2 - 1));
+    show4(at3 ? Math.min(n3 - 1, Math.max(0, row + d[0])) : 0, at3 ? Math.min(n3 - 1, Math.max(0, col + d[1])) : Math.min(1, n3 - 1));
   });
   link2.on((f) => {
     if (at3) return;
@@ -11615,11 +11615,11 @@ function similarityMatrix(m, link2) {
     pick.setAttribute("x", String(row));
     pick.setAttribute("y", String(row));
   });
-  const marks2 = labelled(n2);
-  const top = el("div", { class: "ticks top", "aria-hidden": "true", style: `width: ${side}px` }, ...marks2.map((i) => el("span", { style: `left: ${(i + 0.5) / n2 * 100}%`, text: String(m.rows[i] + 1) })));
-  const left = el("div", { class: "ticks left", "aria-hidden": "true" }, ...marks2.map((i) => el("span", { style: `top: ${(i + 0.5) / n2 * 100}%`, text: String(m.rows[i] + 1) })));
+  const marks2 = labelled(n3);
+  const top = el("div", { class: "ticks top", "aria-hidden": "true", style: `width: ${side}px` }, ...marks2.map((i) => el("span", { style: `left: ${(i + 0.5) / n3 * 100}%`, text: String(m.rows[i] + 1) })));
+  const left = el("div", { class: "ticks left", "aria-hidden": "true" }, ...marks2.map((i) => el("span", { style: `top: ${(i + 0.5) / n3 * 100}%`, text: String(m.rows[i] + 1) })));
   const outlined = over.querySelector(".block") !== null;
-  const without2 = m.chunks.length - n2;
+  const without2 = m.chunks.length - n3;
   const legend2 = el(
     "div",
     { class: "legend" },
@@ -11629,7 +11629,7 @@ function similarityMatrix(m, link2) {
   );
   const rows4 = () => {
     const out = [["chunk", "other chunk", "cosine"]];
-    for (let a = 0; a < n2; a++) for (let b = a + 1; b < n2; b++) out.push([String(m.rows[a] + 1), String(m.rows[b] + 1), String(cosineAt(m.upper, n2, a, b))]);
+    for (let a = 0; a < n3; a++) for (let b = a + 1; b < n3; b++) out.push([String(m.rows[a] + 1), String(m.rows[b] + 1), String(cosineAt(m.upper, n3, a, b))]);
     return out;
   };
   return el("div", { class: "figure matrix" }, el("div", { class: "scroll" }, el("div", { class: "grid" }, el("div", {}), top, left, plot)), legend2, info, take("Similarity matrix", rows4));
@@ -11751,9 +11751,9 @@ function river(m, link2) {
   const reach2 = Math.max(1e-9, ...edges.flatMap((e) => e.hi), ...edges.flatMap((e) => e.lo.map((v) => -v)));
   const y = scale(-reach2, reach2, H2 - PAD2.b, PAD2.t);
   const svg = figure(W3, H2, `Term river: ${m.terms.join(", ")}`);
-  const stops2 = m.chunks.flatMap((c) => [x(c.start + (c.end - c.start) * 0.25), x(c.start + (c.end - c.start) * 0.75)]);
+  const stops3 = m.chunks.flatMap((c) => [x(c.start + (c.end - c.start) * 0.25), x(c.start + (c.end - c.start) * 0.75)]);
   const along = (v) => {
-    const pts = v.flatMap((w, c) => [[stops2[2 * c], y(w)], [stops2[2 * c + 1], y(w)]]);
+    const pts = v.flatMap((w, c) => [[stops3[2 * c], y(w)], [stops3[2 * c + 1], y(w)]]);
     return pts.length ? [[x(m.chunks[0].start), pts[0][1]], ...pts, [x(m.chunks[m.chunks.length - 1].end), pts[pts.length - 1][1]]] : pts;
   };
   const curve = (pts, first) => pts.map(([px, py], i) => {
@@ -11782,8 +11782,8 @@ function river(m, link2) {
     }
     return p;
   });
-  const IDLE6 = "Point at a stream or a name to mark that term in the text.";
-  const info = el("p", { class: "info", role: "status", text: IDLE6 });
+  const IDLE7 = "Point at a stream or a name to mark that term in the text.";
+  const info = el("p", { class: "info", role: "status", text: IDLE7 });
   const keys = m.terms.map((term, t) => {
     const b = el("button", { type: "button", class: "swatch key", style: `--mark: var(--m${t})` }, el("i", {}), ` ${term} `, el("span", { class: "muted", text: String(m.occurrences(term)) }));
     b.addEventListener("mouseenter", () => link2.term(term));
@@ -11801,7 +11801,7 @@ function river(m, link2) {
     if (at3 >= 0) {
       const where2 = m.weights[at3].flatMap((w, c) => w > 0 ? [c + 1] : []);
       info.textContent = `"${m.terms[at3]}" occurs ${m.occurrences(m.terms[at3])} times; it is among the listed terms of ${where2.length === 1 ? "chunk" : "chunks"} ${where2.join(", ")}. Its occurrences are marked in the text.`;
-    } else info.textContent = IDLE6;
+    } else info.textContent = IDLE7;
   });
   return el("div", { class: "figure" }, el("div", { class: "scroll" }, svg), el("div", { class: "legend" }, keys, clear), info);
 }
@@ -11918,11 +11918,11 @@ function seismograph(m, link2) {
     pick(Math.max(0, Math.min(m.gaps.length - 1, picked2 + step)));
   });
   pad2.addEventListener("mouseleave", () => link2.chunk(null));
-  const cuts = m.gaps.filter((g) => g.cut).length;
+  const cuts2 = m.gaps.filter((g) => g.cut).length;
   const legend2 = el(
     "div",
     { class: "legend" },
-    el("span", { class: "swatch cut-key" }, el("i", {}), ` a gap the chunker cut at (${cuts})`),
+    el("span", { class: "swatch cut-key" }, el("i", {}), ` a gap the chunker cut at (${cuts2})`),
     m.strategies.length ? el("span", { class: "swatch shared-key" }, el("i", {}), " a cut this profile also makes") : null,
     m.strategies.length ? el("span", { class: "swatch apart-key" }, el("i", {}), " a cut only that budget makes") : null
   );
@@ -11958,13 +11958,13 @@ function show2(r, text) {
   const stacks = new Map(r.chunkTermStacks.map((k) => [k.unit, k]));
   const docTerms = r.documentTermStack?.segments ?? [];
   const docTotal = r.documentTermStack?.totalWeight ?? 0;
-  const listed8 = spread(chunks.map((c) => stacks.get(c.item)?.segments ?? []));
+  const listed9 = spread(chunks.map((c) => stacks.get(c.item)?.segments ?? []));
   const named7 = chunks.map((c) => {
     const k = stacks.get(c.item);
-    return k ? distinctive(k.segments, k.totalWeight, docTerms, docTotal, 3, listed8, chunks.length) : [];
+    return k ? distinctive(k.segments, k.totalWeight, docTerms, docTotal, 3, listed9, chunks.length) : [];
   });
   const cosines = new Map((r.projection?.points ?? []).map((q2) => [q2.item, q2.adjacentCosine]));
-  const parts = [];
+  const parts2 = [];
   if (chunks.some((c) => !c.empty)) {
     const model4 = r.projection?.model;
     const toQuery = spot ? chunks.map((c) => c.empty ? void 0 : spot.byItem.get(c.item)) : [];
@@ -11980,13 +11980,13 @@ function show2(r, text) {
       new Map(close.map((h, rank3) => [h.at, `Closest to the query: number ${rank3 + 1}, cosine ${h.cosine.toFixed(3)}`]))
     );
     follow(reader, link2);
-    parts.push(
+    parts2.push(
       el("h3", { text: "Meaning map" }),
       el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model4 ? `${model4.id}@${model4.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
       el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named7[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
     );
     if (spot && close.length) {
-      const list6 = el("ol", { class: "closest", id: "projection-closest" });
+      const list7 = el("ol", { class: "closest", id: "projection-closest" });
       for (const h of close) {
         const c = chunks[h.at];
         const row = el("li", { tabindex: "0", "data-chunk": String(h.at) }, el("b", { text: `chunk ${h.at + 1}` }), ` ${h.cosine.toFixed(3)} `, el("span", { class: "muted", text: short(text.slice(c.start, c.end), 110) }));
@@ -11994,27 +11994,27 @@ function show2(r, text) {
         row.addEventListener("focus", () => link2.chunk(h.at));
         row.addEventListener("mouseleave", () => link2.chunk(null));
         row.addEventListener("blur", () => link2.chunk(null));
-        list6.append(row);
+        list7.append(row);
       }
-      parts.push(el("h4", { text: `Closest to "${short(spot.text, 60)}" by cosine` }), list6, el("p", { class: "muted", text: "The glow and this list are the true cosines between the query's vector and each chunk's. Where the query sits is its shadow in the map's two directions, so the closest chunk is not always the nearest dot." }));
+      parts2.push(el("h4", { text: `Closest to "${short(spot.text, 60)}" by cosine` }), list7, el("p", { class: "muted", text: "The glow and this list are the true cosines between the query's vector and each chunk's. Where the query sits is its shadow in the map's two directions, so the closest chunk is not always the nearest dot." }));
     }
     const place6 = new Map(chunks.map((c, i) => [c.item, i]));
     const rows5 = pairs ? pairs.items.flatMap((item) => place6.has(item) ? [place6.get(item)] : []) : [];
     if (pairs && rows5.length === pairs.items.length && rows5.length > 1) {
-      parts.push(
+      parts2.push(
         el("h3", { text: "Similarity matrix" }),
         el("p", { class: "muted", text: "Every chunk against every other: a cell is the cosine between two chunks' vectors, shaded within this document's own range, so the picture has contrast even when every pair is close. A square in the diagonal's own colour around it is a run of chunks that say similar things; a cell of that colour far from the diagonal is the text coming back to something it said before." }),
         similarityMatrix({ chunks, rows: rows5, upper: pairs.upper, groups: regions(units, chunks).map((g) => g.members), text }, link2)
       );
     } else if (unpaired !== null) {
-      parts.push(el("h3", { text: "Similarity matrix" }), el("p", { class: "muted", id: "matrix-none", text: `Not drawn: ${unpaired}` }));
+      parts2.push(el("h3", { text: "Similarity matrix" }), el("p", { class: "muted", id: "matrix-none", text: `Not drawn: ${unpaired}` }));
     }
   } else {
-    parts.push(el("h3", { text: "Meaning map" }), el("p", { class: "muted", text: "No vectors in this graph: analyze with a profile that embeds, such as default-v1, and an embedding model." }));
+    parts2.push(el("h3", { text: "Meaning map" }), el("p", { class: "muted", text: "No vectors in this graph: analyze with a profile that embeds, such as default-v1, and an embedding model." }));
   }
   if (r.driftCurve?.gaps.length) {
     const d = r.driftCurve;
-    parts.push(
+    parts2.push(
       el("h3", { text: "Topic seismograph" }),
       seismograph(
         {
@@ -12035,7 +12035,7 @@ function show2(r, text) {
     const terms = riverTerms(docTerms, docTotal, withStack.map((c) => ({ terms: stacks.get(c.item).segments, total: stacks.get(c.item).totalWeight })), 8, uneven);
     const weights = terms.map((t) => withStack.map((c) => stacks.get(c.item).segments.find((x) => x.term === t)?.weight ?? 0));
     if (terms.length) {
-      parts.push(
+      parts2.push(
         el("h3", { text: "Term river" }),
         el("p", { class: "muted", text: uneven ? "The terms whose weight is least evenly spread over the chunks, so words every chunk uses alike are left out. A stream is as thick over a chunk as the term's weight there." : "The document's heaviest terms. A stream is as thick over a chunk as the term's weight there." }),
         river({ terms, weights, chunks: withStack, occurrences: (t) => docTerms.find((d) => d.term === t)?.occStart?.length ?? 0, length: text.length }, link2)
@@ -12044,7 +12044,7 @@ function show2(r, text) {
   }
   const m = r.strategyMatrix;
   const rows4 = chunks.map((c, i) => [String(i + 1), `${c.start}..${c.end}`, named7[i].join(", "), (stacks.get(c.item)?.segments ?? []).slice(0, 6).map((t) => `${t.term} ${t.weight.toFixed(1)}`).join(", "), short(text.slice(c.start, c.end), 60)]);
-  parts.push(
+  parts2.push(
     el(
       "details",
       { class: "tables" },
@@ -12058,7 +12058,7 @@ function show2(r, text) {
       ) : ""
     )
   );
-  box4().replaceChildren(...parts);
+  box4().replaceChildren(...parts2);
 }
 var dims = () => $("projection-dims").value === "3" ? 3 : 2;
 function placed(r, text) {
@@ -12192,10 +12192,10 @@ var MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 function bytes(b) {
   return b;
 }
-function prefix(n2) {
-  if (n2 > MAX_FRAME_BYTES) throw new RangeError(`a frame of ${n2} bytes is over the ${MAX_FRAME_BYTES} byte limit`);
+function prefix(n3) {
+  if (n3 > MAX_FRAME_BYTES) throw new RangeError(`a frame of ${n3} bytes is over the ${MAX_FRAME_BYTES} byte limit`);
   const p = new Uint8Array(5);
-  new DataView(p.buffer).setUint32(1, n2, false);
+  new DataView(p.buffer).setUint32(1, n3, false);
   return p;
 }
 function envelope(message) {
@@ -12204,9 +12204,9 @@ function envelope(message) {
   out.set(message, 5);
   return out;
 }
-function varint(n2) {
+function varint(n3) {
   const out = [];
-  let v = n2;
+  let v = n3;
   while (v >= 128) {
     out.push(v % 128 | 128);
     v = Math.floor(v / 128);
@@ -12214,9 +12214,9 @@ function varint(n2) {
   out.push(v);
   return Uint8Array.from(out);
 }
-function fieldHead(field3, n2) {
+function fieldHead(field3, n3) {
   const tag = varint(field3 * 8 + 2);
-  const len = varint(n2);
+  const len = varint(n3);
   const out = new Uint8Array(tag.length + len.length);
   out.set(tag);
   out.set(len, tag.length);
@@ -12226,8 +12226,8 @@ function textFrame(head2, field3, text) {
   const fh = fieldHead(field3, text.size);
   return [prefix(head2.length + fh.length + text.size), head2, fh, text];
 }
-function body(parts) {
-  const b = new Blob(parts, { type: "application/octet-stream" });
+function body(parts2) {
+  const b = new Blob(parts2, { type: "application/octet-stream" });
   if (b.size > MAX_UPLOAD_BYTES) throw new RangeError(`the upload is ${b.size} bytes, over the 2 GiB cap`);
   return b;
 }
@@ -12235,28 +12235,28 @@ function importBody(header, file) {
   return body([envelope(toBinary(ImportDictionaryHeaderSchema, create(ImportDictionaryHeaderSchema, header))), file]);
 }
 function learnBody(header, docs) {
-  const parts = [envelope(toBinary(LearnVocabularyHeaderSchema, create(LearnVocabularyHeaderSchema, header)))];
+  const parts2 = [envelope(toBinary(LearnVocabularyHeaderSchema, create(LearnVocabularyHeaderSchema, header)))];
   for (const d of docs) {
     if (typeof d === "string") {
-      parts.push(envelope(toBinary(LearnVocabularyDocumentSchema, create(LearnVocabularyDocumentSchema, { text: d }))));
+      parts2.push(envelope(toBinary(LearnVocabularyDocumentSchema, create(LearnVocabularyDocumentSchema, { text: d }))));
     } else {
-      parts.push(...textFrame(new Uint8Array(0), 1, d));
+      parts2.push(...textFrame(new Uint8Array(0), 1, d));
     }
   }
-  return body(parts);
+  return body(parts2);
 }
 function indexBody(index, docs) {
-  const parts = [];
+  const parts2 = [];
   for (const d of docs) {
     if (typeof d.text === "string") {
       const m = create(IndexDocumentRequestSchema, { indexName: index, docId: d.id, text: d.text });
-      parts.push(envelope(toBinary(IndexDocumentRequestSchema, m)));
+      parts2.push(envelope(toBinary(IndexDocumentRequestSchema, m)));
     } else {
       const head2 = bytes(toBinary(IndexDocumentRequestSchema, create(IndexDocumentRequestSchema, { indexName: index, docId: d.id })));
-      parts.push(...textFrame(head2, 3, d.text));
+      parts2.push(...textFrame(head2, 3, d.text));
     }
   }
-  return body(parts);
+  return body(parts2);
 }
 
 // demo/web/src/highlight.ts
@@ -12268,16 +12268,16 @@ function boundary(bytes4, at3) {
 function pieces2(text, chunkStart, matches2) {
   const bytes4 = new TextEncoder().encode(text);
   const inside3 = matches2.map((m) => ({ ...m, start: boundary(bytes4, m.start - chunkStart), end: boundary(bytes4, m.end - chunkStart) })).filter((m, i) => matches2[i].start >= chunkStart && matches2[i].end - chunkStart <= bytes4.length && m.end > m.start && !(m.start === 0 && m.end === bytes4.length));
-  const cuts = [.../* @__PURE__ */ new Set([0, bytes4.length, ...inside3.flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b);
+  const cuts2 = [.../* @__PURE__ */ new Set([0, bytes4.length, ...inside3.flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b);
   const dec9 = new TextDecoder();
   const out = [];
-  for (let i = 0; i + 1 < cuts.length; i++) {
-    const [a, b] = [cuts[i], cuts[i + 1]];
+  for (let i = 0; i + 1 < cuts2.length; i++) {
+    const [a, b] = [cuts2[i], cuts2[i + 1]];
     const on = inside3.filter((m) => m.start <= a && m.end >= b);
-    const piece = { text: dec9.decode(bytes4.subarray(a, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
+    const piece2 = { text: dec9.decode(bytes4.subarray(a, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
     const last4 = out[out.length - 1];
-    if (last4 && !last4.sources.length && !piece.sources.length) last4.text += piece.text;
-    else out.push(piece);
+    if (last4 && !last4.sources.length && !piece2.sources.length) last4.text += piece2.text;
+    else out.push(piece2);
   }
   return out;
 }
@@ -12591,22 +12591,22 @@ async function embed(model4, query, passages) {
   const near = pv.map((v, i) => ({ i, s: cosine(qv, v) })).sort((a, b) => b.s - a.s);
   out.replaceChildren(
     el("h3", { text: `Nearest neighbours (${model4})` }),
-    table(["rank", "passage", "cosine"], near.slice(0, k).map((n2, r) => [String(r + 1), el("span", { class: "quote", title: passages[n2.i], text: `#${n2.i + 1} ${short(passages[n2.i], 60)}` }), n2.s.toFixed(4)])),
-    take(`Nearest neighbours ${model4}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n2, r) => [String(r + 1), String(n2.i + 1), passages[n2.i], n2.s.toFixed(6)])]),
+    table(["rank", "passage", "cosine"], near.slice(0, k).map((n3, r) => [String(r + 1), el("span", { class: "quote", title: passages[n3.i], text: `#${n3.i + 1} ${short(passages[n3.i], 60)}` }), n3.s.toFixed(4)])),
+    take(`Nearest neighbours ${model4}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n3, r) => [String(r + 1), String(n3.i + 1), passages[n3.i], n3.s.toFixed(6)])]),
     el("h3", { text: "Passage similarity" }),
     simTable(passages.map((t) => ({ short: short(t, 22), full: t })), sim, `Passage similarity ${model4}`)
   );
 }
 async function rerank(model4, query, passages) {
   const meta = await inference.modelMetadata({ name: model4 });
-  const limits = ["model_info.max_batch", "session_info.max_batch"].map((k) => parseInt(meta.properties[k] ?? "", 10)).filter((n2) => n2 > 0);
+  const limits = ["model_info.max_batch", "session_info.max_batch"].map((k) => parseInt(meta.properties[k] ?? "", 10)).filter((n3) => n3 > 0);
   const batch = limits.length ? Math.min(...limits) : passages.length;
   const logits = [];
   for (let at3 = 0; at3 < passages.length; at3 += batch) {
-    const part3 = passages.slice(at3, at3 + batch);
-    const r = await inference.modelInfer({ modelName: model4, inputs: [texts("query", [query]), texts("passages", part3)] });
+    const part4 = passages.slice(at3, at3 + batch);
+    const r = await inference.modelInfer({ modelName: model4, inputs: [texts("query", [query]), texts("passages", part4)] });
     const { dv } = output(r, "scores");
-    part3.forEach((_, i) => logits.push(dv.getFloat32(i * 4, true)));
+    part4.forEach((_, i) => logits.push(dv.getFloat32(i * 4, true)));
   }
   const scored2 = logits.map((s2, i) => ({ i, s: s2 })).sort((a, b) => b.s - a.s);
   $("sem-rerank-out").replaceChildren(
@@ -13031,7 +13031,7 @@ async function learn(ev) {
 }
 async function fetchArtifact(id, signal) {
   const note5 = $("vocab-note");
-  const parts = [];
+  const parts2 = [];
   let name = id;
   let got = 0;
   try {
@@ -13040,12 +13040,12 @@ async function fetchArtifact(id, signal) {
       if (f.case === "dictionary") name = `${f.value.name || id}.dictionary`;
       else if (f.case === "vocabulary") name = `${id}.vocabulary`;
       else if (f.case === "data") {
-        parts.push(f.value);
+        parts2.push(f.value);
         got += f.value.length;
         say(note5, `Downloading ${name}: ${size(got)}\u2026`, "busy");
       }
     }
-    download(name, parts, "application/octet-stream");
+    download(name, parts2, "application/octet-stream");
     say(note5, `Downloaded ${name}, ${size(got)}.`);
   } catch (e) {
     say(note5, explain(e));
@@ -13087,10 +13087,10 @@ var Cursor = class {
   at = 0;
   dv;
   utf8 = new TextDecoder("utf-8", { fatal: true });
-  take(n2) {
-    if (this.at + n2 > this.buf.length) throw new WireError("truncated", this.at);
-    const out = this.buf.subarray(this.at, this.at + n2);
-    this.at += n2;
+  take(n3) {
+    if (this.at + n3 > this.buf.length) throw new WireError("truncated", this.at);
+    const out = this.buf.subarray(this.at, this.at + n3);
+    this.at += n3;
     return out;
   }
   u8() {
@@ -13139,20 +13139,20 @@ function layerRef(c, name) {
 }
 function edits(c, name) {
   return part(c, name, (c2) => {
-    const n2 = c2.u32();
-    const parts = [];
-    for (let i = 0; i < n2; i++) {
+    const n3 = c2.u32();
+    const parts2 = [];
+    for (let i = 0; i < n3; i++) {
       const at3 = c2.at;
       const [ps, pe, cs, ce] = [c2.u32(), c2.u32(), c2.u32(), c2.u32()];
-      if (i < LISTED2) parts.push({ name: `edit ${i}`, at: at3, len: 16, value: `${ps}..${pe} \u2192 ${cs}..${ce}` });
+      if (i < LISTED2) parts2.push({ name: `edit ${i}`, at: at3, len: 16, value: `${ps}..${pe} \u2192 ${cs}..${ce}` });
     }
-    return { value: `${n2} edits${n2 > LISTED2 ? `, first ${LISTED2} listed` : ""}`, parts };
+    return { value: `${n3} edits${n3 > LISTED2 ? `, first ${LISTED2} listed` : ""}`, parts: parts2 };
   });
 }
 function error(c) {
   return part(c, "error", (c2) => {
     const tag = c2.u8();
-    const one2 = (kind, parts) => ({ value: kind, parts });
+    const one2 = (kind, parts2) => ({ value: kind, parts: parts2 });
     switch (tag) {
       case 0:
         return one2("missing", [layerRef(c2, "layer")]);
@@ -13227,10 +13227,10 @@ function option(c, name, what, read) {
 }
 function refs(c, name) {
   return part(c, name, (c2) => {
-    const n2 = c2.u32();
-    const parts = [];
-    for (let i = 0; i < n2; i++) parts.push(layerRef(c2, `${name} ${i}`));
-    return { value: parts.map((p) => p.value).join(", ") || "none", parts };
+    const n3 = c2.u32();
+    const parts2 = [];
+    for (let i = 0; i < n3; i++) parts2.push(layerRef(c2, `${name} ${i}`));
+    return { value: parts2.map((p) => p.value).join(", ") || "none", parts: parts2 };
   });
 }
 function digest(c, name) {
@@ -13244,7 +13244,7 @@ function digest(c, name) {
 function provenance(c) {
   return part(c, "provenance", (c2) => {
     let hasDigests = false;
-    const parts = [
+    const parts2 = [
       str(c2, "annotator"),
       str(c2, "version"),
       part(c2, "config", (c3) => ({ value: c3.u64().toString(16).padStart(16, "0") })),
@@ -13261,43 +13261,43 @@ function provenance(c) {
       refs(c2, "on")
     ];
     if (hasDigests) {
-      parts.push(digest(c2, "provenance digest"), digest(c2, "input snapshot"));
+      parts2.push(digest(c2, "provenance digest"), digest(c2, "input snapshot"));
     }
-    return { value: `${parts[0].value} ${parts[1].value}`, parts };
+    return { value: `${parts2[0].value} ${parts2[1].value}`, parts: parts2 };
   });
 }
 function sized(c, name) {
   return part(c, name, (c2) => {
-    const n2 = c2.u32();
-    c2.take(n2);
-    return { value: `${n2} bytes` };
+    const n3 = c2.u32();
+    c2.take(n3);
+    return { value: `${n3} bytes` };
   });
 }
 function walkGraph(bytes4) {
   const c = new Cursor(bytes4);
-  const parts = [];
-  parts.push(
+  const parts2 = [];
+  parts2.push(
     part(c, "magic", (c2) => {
       const m = String.fromCharCode(...c2.take(4));
       if (m !== MAGIC) throw new WireError("not a document graph (bad magic)", 0);
       return { value: m };
     })
   );
-  parts.push(
+  parts2.push(
     part(c, "format version", (c2) => {
       const v = c2.u16();
       if (v !== FORMAT_VERSION) throw new WireError(`format version ${v}, not ${FORMAT_VERSION}`, 4);
       return { value: String(v) };
     })
   );
-  parts.push(sized(c, "source bytes"));
-  parts.push(part(c, "source text", (c2) => ({ value: `${c2.str().length} UTF-16 units` })));
-  parts.push(option(c, "source alignment", "an alignment", (c2) => ({ parts: [edits(c2, "edits")] })));
-  parts.push(
+  parts2.push(sized(c, "source bytes"));
+  parts2.push(part(c, "source text", (c2) => ({ value: `${c2.str().length} UTF-16 units` })));
+  parts2.push(option(c, "source alignment", "an alignment", (c2) => ({ parts: [edits(c2, "edits")] })));
+  parts2.push(
     part(c, "views", (c2) => {
-      const n2 = c2.u32();
+      const n3 = c2.u32();
       const views2 = [];
-      for (let i = 0; i < n2; i++) {
+      for (let i = 0; i < n3; i++) {
         views2.push(
           part(c2, `view ${i}`, (c3) => {
             const p = [
@@ -13312,14 +13312,14 @@ function walkGraph(bytes4) {
           })
         );
       }
-      return { value: `${n2} views`, parts: views2 };
+      return { value: `${n3} views`, parts: views2 };
     })
   );
-  parts.push(
+  parts2.push(
     part(c, "layers", (c2) => {
-      const n2 = c2.u32();
+      const n3 = c2.u32();
       const layers = [];
-      for (let i = 0; i < n2; i++) {
+      for (let i = 0; i < n3; i++) {
         layers.push(
           part(c2, `layer ${i}`, (c3) => {
             const p = [
@@ -13330,26 +13330,26 @@ function walkGraph(bytes4) {
               status2(c3),
               provenance(c3),
               option(c3, "body", "a body", (c4) => {
-                const n3 = c4.u32();
-                c4.take(n3);
-                return { value: `${n3} bytes` };
+                const n4 = c4.u32();
+                c4.take(n4);
+                return { value: `${n4} bytes` };
               })
             ];
             return { value: `${p[0].value}#${p[1].value}`, parts: p };
           })
         );
       }
-      return { value: `${n2} layers`, parts: layers };
+      return { value: `${n3} layers`, parts: layers };
     })
   );
   if (c.at !== bytes4.length) throw new WireError(`${bytes4.length - c.at} trailing bytes`, c.at);
-  return { name: "document graph", at: 0, len: bytes4.length, value: `format ${FORMAT_VERSION}`, parts };
+  return { name: "document graph", at: 0, len: bytes4.length, value: `format ${FORMAT_VERSION}`, parts: parts2 };
 }
-function hex(bytes4, p, n2 = 32) {
-  const b = bytes4.subarray(p.at, p.at + Math.min(p.len, n2));
+function hex(bytes4, p, n3 = 32) {
+  const b = bytes4.subarray(p.at, p.at + Math.min(p.len, n3));
   let s2 = "";
   for (const x of b) s2 += (s2 ? " " : "") + x.toString(16).padStart(2, "0");
-  return p.len > n2 ? `${s2} \u2026` : s2;
+  return p.len > n3 ? `${s2} \u2026` : s2;
 }
 
 // demo/web/src/learn/figures/wire.ts
@@ -13373,7 +13373,7 @@ function tree(bytes4, p, total) {
 function wireTree(graph) {
   const g = walkGraph(graph);
   const layers = g.parts?.find((p) => p.name === "layers")?.parts ?? [];
-  const bodies = layers.reduce((n2, l) => n2 + (l.parts?.find((p) => p.name === "body")?.len ?? 0), 0);
+  const bodies = layers.reduce((n3, l) => n3 + (l.parts?.find((p) => p.name === "body")?.len ?? 0), 0);
   return [
     el("p", { class: "muted", text: `${size(graph.length)} in all, ${size(bodies)} of it layer bodies. Open a part for its fields; hover for its offsets and first bytes.` }),
     el("div", { class: "kids top" }, (g.parts ?? []).map((p) => tree(graph, p, g.len)))
@@ -13399,8 +13399,8 @@ async function roundTrip() {
   if (!d) return say(note4(), "Analyze a document or open a graph file.", "error");
   try {
     const r = await analysis.roundTripDocumentGraph({ graph: d.graph });
-    const same = r.graph.length === d.graph.length && r.graph.every((b, i) => b === d.graph[i]);
-    say(note4(), `The server re-exported ${size(r.graph.length)}, ${r.layers.length} layers and ${r.views.length} views: ${same ? "byte for byte the same" : "different bytes"}.`, same ? "" : "error");
+    const same3 = r.graph.length === d.graph.length && r.graph.every((b, i) => b === d.graph[i]);
+    say(note4(), `The server re-exported ${size(r.graph.length)}, ${r.layers.length} layers and ${r.views.length} views: ${same3 ? "byte for byte the same" : "different bytes"}.`, same3 ? "" : "error");
   } catch (e) {
     say(note4(), explain(e));
   }
@@ -13515,11 +13515,11 @@ function backendName(backend) {
 }
 function deviceLines(served2) {
   return served2.devices.map((d) => {
-    const parts = [d.deviceName || `device ${d.ordinal}`];
-    if (KIND[d.kind] && KIND[d.kind] !== backendName(d.backend)) parts.push(KIND[d.kind]);
-    if (d.arch) parts.push(d.arch);
-    if (d.memoryTotal > 0n) parts.push(`${size(d.memoryTotal)} of memory`);
-    return `${backendName(d.backend)}: ${parts.join(", ")}`;
+    const parts2 = [d.deviceName || `device ${d.ordinal}`];
+    if (KIND[d.kind] && KIND[d.kind] !== backendName(d.backend)) parts2.push(KIND[d.kind]);
+    if (d.arch) parts2.push(d.arch);
+    if (d.memoryTotal > 0n) parts2.push(`${size(d.memoryTotal)} of memory`);
+    return `${backendName(d.backend)}: ${parts2.join(", ")}`;
   });
 }
 function absentLines(served2) {
@@ -13643,28 +13643,28 @@ function average(degrees) {
 }
 function pairCosine(degrees) {
   if (degrees.length < 2) return null;
-  let [sum2, pairs3] = [0, 0];
+  let [sum3, pairs3] = [0, 0];
   for (let i = 0; i < degrees.length; i++) {
     for (let j = i + 1; j < degrees.length; j++) {
-      sum2 += Math.cos(radians(degrees[i] - degrees[j]));
+      sum3 += Math.cos(radians(degrees[i] - degrees[j]));
       pairs3 += 1;
     }
   }
-  return sum2 / pairs3;
+  return sum3 / pairs3;
 }
 function angleAt(x, y) {
   return wrap(Math.atan2(y, x) * 180 / Math.PI);
 }
-function together2(n2) {
-  const count6 = Math.max(1, n2);
+function together2(n3) {
+  const count6 = Math.max(1, n3);
   return Array.from({ length: count6 }, (_, i) => 70 + 40 * (i + 0.5) / count6);
 }
-function around(n2) {
-  return Array.from({ length: Math.max(1, n2) }, (_, i) => wrap(90 + 360 * i / Math.max(1, n2)));
+function around(n3) {
+  return Array.from({ length: Math.max(1, n3) }, (_, i) => wrap(90 + 360 * i / Math.max(1, n3)));
 }
-function opposite(n2) {
-  const at0 = Math.ceil(Math.max(1, n2) / 2);
-  return Array.from({ length: Math.max(1, n2) }, (_, i) => i < at0 ? 0 : 180);
+function opposite(n3) {
+  const at0 = Math.ceil(Math.max(1, n3) / 2);
+  return Array.from({ length: Math.max(1, n3) }, (_, i) => i < at0 ? 0 : 180);
 }
 function shortWay(from2, to2) {
   return wrap(to2 - from2 + 180) - 180;
@@ -13684,8 +13684,8 @@ function add3(a, b) {
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 }
 function unit3(a, or = [0, 0, 1]) {
-  const n2 = Math.hypot(a[0], a[1], a[2]);
-  return n2 > 1e-12 && Number.isFinite(n2) ? [a[0] / n2, a[1] / n2, a[2] / n2] : or;
+  const n3 = Math.hypot(a[0], a[1], a[2]);
+  return n3 > 1e-12 && Number.isFinite(n3) ? [a[0] / n3, a[1] / n3, a[2] / n3] : or;
 }
 function dot(a, b) {
   let s2 = 0;
@@ -13693,31 +13693,31 @@ function dot(a, b) {
   return s2;
 }
 function eigen(m) {
-  const n2 = m.length;
+  const n3 = m.length;
   const a = m.map((row) => row.slice());
   const v = a.map((_, i) => a.map((_2, j) => i === j ? 1 : 0));
   for (let sweep = 0; sweep < 64; sweep++) {
     let off2 = 0;
-    for (let p = 0; p < n2; p++) for (let q2 = p + 1; q2 < n2; q2++) off2 += a[p][q2] * a[p][q2];
+    for (let p = 0; p < n3; p++) for (let q2 = p + 1; q2 < n3; q2++) off2 += a[p][q2] * a[p][q2];
     if (off2 < 1e-22) break;
-    for (let p = 0; p < n2; p++) {
-      for (let q2 = p + 1; q2 < n2; q2++) {
+    for (let p = 0; p < n3; p++) {
+      for (let q2 = p + 1; q2 < n3; q2++) {
         if (Math.abs(a[p][q2]) < 1e-300) continue;
         const theta = (a[q2][q2] - a[p][p]) / (2 * a[p][q2]);
         const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
         const c = 1 / Math.sqrt(t * t + 1);
         const s2 = t * c;
-        for (let k = 0; k < n2; k++) {
+        for (let k = 0; k < n3; k++) {
           const [akp, akq] = [a[k][p], a[k][q2]];
           a[k][p] = c * akp - s2 * akq;
           a[k][q2] = s2 * akp + c * akq;
         }
-        for (let k = 0; k < n2; k++) {
+        for (let k = 0; k < n3; k++) {
           const [apk, aqk] = [a[p][k], a[q2][k]];
           a[p][k] = c * apk - s2 * aqk;
           a[q2][k] = s2 * apk + c * aqk;
         }
-        for (let k = 0; k < n2; k++) {
+        for (let k = 0; k < n3; k++) {
           const [vkp, vkq] = [v[k][p], v[k][q2]];
           v[k][p] = c * vkp - s2 * vkq;
           v[k][q2] = s2 * vkp + c * vkq;
@@ -13731,7 +13731,7 @@ function eigen(m) {
     vectors: order.map((i) => {
       const col = v.map((row) => row[i]);
       let big2 = 0;
-      for (let k = 1; k < n2; k++) if (Math.abs(col[k]) > Math.abs(col[big2]) + 1e-12) big2 = k;
+      for (let k = 1; k < n3; k++) if (Math.abs(col[k]) > Math.abs(col[big2]) + 1e-12) big2 = k;
       return col[big2] < 0 ? col.map((x) => -x) : col;
     })
   };
@@ -13784,8 +13784,8 @@ function qmul(a, b) {
   ];
 }
 function qunit(q2) {
-  const n2 = Math.hypot(q2[0], q2[1], q2[2], q2[3]) || 1;
-  return [q2[0] / n2, q2[1] / n2, q2[2] / n2, q2[3] / n2];
+  const n3 = Math.hypot(q2[0], q2[1], q2[2], q2[3]) || 1;
+  return [q2[0] / n3, q2[1] / n3, q2[2] / n3, q2[3] / n3];
 }
 function turn(axis, angle2) {
   const a = unit3(axis);
@@ -13954,17 +13954,17 @@ function mixWash(a, b, t) {
     ...a.pool !== void 0 && b.pool !== void 0 ? { pool: lerp(a.pool, b.pool, e) } : {}
   };
 }
-function byId(a, b, each2) {
+function byId(a, b, each3) {
   const out = [];
   const before = new Map(a.map((x) => [x.id, x]));
   const after2 = new Set(b.map((x) => x.id));
   for (const x of a) {
     if (after2.has(x.id)) continue;
-    const m = each2(x, void 0);
+    const m = each3(x, void 0);
     if (m) out.push(m);
   }
   for (const x of b) {
-    const m = each2(before.get(x.id), x);
+    const m = each3(before.get(x.id), x);
     if (m) out.push(m);
   }
   return out;
@@ -13989,8 +13989,8 @@ function mix2(from2, to2, t) {
 }
 function inTurn(count6, from2 = 0, to2 = 1) {
   if (count6 < 1) return [];
-  const each2 = (to2 - from2) / (1 + (count6 - 1) * 0.5);
-  return Array.from({ length: count6 }, (_, i) => [from2 + i * each2 * 0.5, from2 + i * each2 * 0.5 + each2]);
+  const each3 = (to2 - from2) / (1 + (count6 - 1) * 0.5);
+  return Array.from({ length: count6 }, (_, i) => [from2 + i * each3 * 0.5, from2 + i * each3 * 0.5 + each3]);
 }
 
 // demo/web/src/learn/tween.ts
@@ -14365,17 +14365,17 @@ function length(v) {
 function mean(vectors) {
   if (!vectors.length) throw new Error("the mean of no vectors is not defined");
   const width = vectors[0].length;
-  const sum2 = new Array(width).fill(0);
+  const sum3 = new Array(width).fill(0);
   for (const v of vectors) {
     if (v.length !== width) throw new Error(`vectors of different lengths: ${width} and ${v.length}`);
-    for (let d = 0; d < width; d++) sum2[d] += v[d];
+    for (let d = 0; d < width; d++) sum3[d] += v[d];
   }
-  return sum2.map((s2) => s2 / vectors.length);
+  return sum3.map((s2) => s2 / vectors.length);
 }
 function unit2(v) {
-  const n2 = length(v);
-  if (n2 === 0 || !Number.isFinite(n2)) throw new Error(`a vector of length ${n2} cannot be scaled to length 1`);
-  return v.map((x) => x / n2);
+  const n3 = length(v);
+  if (n3 === 0 || !Number.isFinite(n3)) throw new Error(`a vector of length ${n3} cannot be scaled to length 1`);
+  return v.map((x) => x / n3);
 }
 function centroids(labels, vectors) {
   if (labels.length !== vectors.length) throw new Error(`${labels.length} labels for ${vectors.length} vectors`);
@@ -14383,8 +14383,8 @@ function centroids(labels, vectors) {
   const order = [];
   const members2 = /* @__PURE__ */ new Map();
   labels.forEach((label, i) => {
-    const list6 = members2.get(label);
-    if (list6) list6.push(i);
+    const list7 = members2.get(label);
+    if (list7) list7.push(i);
     else {
       order.push(label);
       members2.set(label, [i]);
@@ -14402,9 +14402,9 @@ function softmax(cosines, temperature) {
   let top = cosines[0];
   for (const c of cosines) if (c > top) top = c;
   const e = cosines.map((c) => Math.exp((c - top) / temperature));
-  let sum2 = 0;
-  for (const x of e) sum2 += x;
-  return e.map((x) => x / sum2);
+  let sum3 = 0;
+  for (const x of e) sum3 += x;
+  return e.map((x) => x / sum3);
 }
 function classify(v, cents, temperature, threshold) {
   const cosines = cents.map((c) => dot2(v, c.unit));
@@ -14438,7 +14438,7 @@ function verdicts(p, temperature, threshold) {
   return p.vectors.map((v) => classify(v, p.cents, temperature, threshold));
 }
 var f3 = (x) => x.toFixed(3);
-var count2 = (n2, one2, many2 = `${one2}s`) => `${n2} ${n2 === 1 ? one2 : many2}`;
+var count2 = (n3, one2, many2 = `${one2}s`) => `${n3} ${n3 === 1 ? one2 : many2}`;
 function quoted(text) {
   return `"${text.length > 90 ? `${text.slice(0, 87)}...` : text}"`;
 }
@@ -14595,8 +14595,8 @@ function scenes(p, temperature, threshold) {
 // demo/web/src/learn/clock.ts
 init_dom();
 function rest(frames, reduced, autoplay = false) {
-  const n2 = Math.max(1, Math.floor(frames));
-  return { frame: reduced ? n2 - 1 : 0, frames: n2, playing: autoplay && !reduced && n2 > 1 };
+  const n3 = Math.max(1, Math.floor(frames));
+  return { frame: reduced ? n3 - 1 : 0, frames: n3, playing: autoplay && !reduced && n3 > 1 };
 }
 function press(c, p) {
   const last4 = c.frames - 1;
@@ -14746,11 +14746,11 @@ var byFinger = () => latest2 === "touch";
 var stray = (e) => e.pointerType === "touch" || latest2 === "touch" && rests(e);
 var taps = 0;
 var tapsRead = () => taps;
-function onTap(part3, read) {
+function onTap(part4, read) {
   let press2 = null;
-  part3.addEventListener("pointerdown", (e) => void (press2 = e.pointerType === "mouse" ? null : e));
-  part3.addEventListener("pointercancel", () => void (press2 = null));
-  part3.addEventListener("click", () => {
+  part4.addEventListener("pointerdown", (e) => void (press2 = e.pointerType === "mouse" ? null : e));
+  part4.addEventListener("pointercancel", () => void (press2 = null));
+  part4.addEventListener("click", () => {
     const tap = press2;
     press2 = null;
     if (!tap) return;
@@ -14758,13 +14758,13 @@ function onTap(part3, read) {
     read(tap);
   });
 }
-function listen(part3, over, read, leave, tap) {
-  part3.addEventListener(over, (e) => stray(e) || read(e));
-  part3.addEventListener("pointerleave", (e) => stray(e) || leave());
-  if (tap) onTap(part3, tap);
+function listen(part4, over, read, leave, tap) {
+  part4.addEventListener(over, (e) => stray(e) || read(e));
+  part4.addEventListener("pointerleave", (e) => stray(e) || leave());
+  if (tap) onTap(part4, tap);
 }
-function pointAt(part3, read, leave, tap = read) {
-  listen(part3, "pointerenter", read, leave, tap);
+function pointAt(part4, read, leave, tap = read) {
+  listen(part4, "pointerenter", read, leave, tap);
 }
 function pointIn(area, read, leave, tap = read) {
   listen(area, "pointermove", read, leave, tap);
@@ -14865,7 +14865,7 @@ function globe(label, reduced) {
     const css = getComputedStyle(root);
     const read = (name) => rgbOf(css.getPropertyValue(name));
     const page2 = read("--page");
-    const made2 = {
+    const made3 = {
       hues: Array.from({ length: HUES }, (_, i) => read(`--hue-${i}`)),
       none: read("--hue-none"),
       ink: read("--ink"),
@@ -14873,8 +14873,8 @@ function globe(label, reduced) {
       line: read("--line"),
       dark: page2[0] + page2[1] + page2[2] < 384
     };
-    if (root.isConnected) palette = made2;
-    return made2;
+    if (root.isConnected) palette = made3;
+    return made3;
   };
   const project = (p) => {
     const v = rotate(view, p);
@@ -14920,7 +14920,7 @@ function globe(label, reduced) {
     const shine = s("circle", { class: "shine" });
     const tag = s("text", { class: "tag", "text-anchor": "middle" });
     const lead = s("line", { class: "tag-lead" });
-    for (const part3 of [halo, mark, shine, lead, tag]) part3.setAttribute("pointer-events", "none");
+    for (const part4 of [halo, mark, shine, lead, tag]) part4.setAttribute("pointer-events", "none");
     const g = s("g", { class: "dot", tabindex: 0, role: "img" }, s("circle", { class: "hit", r: HIT }), halo, mark, shine, lead, tag);
     listen2(g, d.id, () => stage.dots.find((x) => x.id === d.id)?.at);
     node = { g, x: NaN, y: NaN, halo, mark, shine, tag, lead };
@@ -14966,11 +14966,11 @@ function globe(label, reduced) {
     return node;
   };
   const circles = (crowd) => {
-    const list6 = stage.rings ?? [];
+    const list7 = stage.rings ?? [];
     const reader = rotate([-view[0], -view[1], -view[2], view[3]], [0, 0, 1]);
     const steps2 = 96;
     const turns = Array.from({ length: steps2 + 1 }, (_, i) => i / steps2 * Math.PI * 2);
-    for (const r of list6) {
+    for (const r of list7) {
       const node = ringNode(r);
       node.g.style.opacity = n(r.opacity);
       node.g.classList.toggle("zero", Math.abs(r.cosine) < 1e-9);
@@ -14992,7 +14992,7 @@ function globe(label, reduced) {
       set3(node.label, "y", n(spot2.y));
       node.label.style.opacity = r.label && spot2.z >= 0 ? "" : "0";
     }
-    sweep(ringNodes, list6, (node) => node.g.remove());
+    sweep(ringNodes, list7, (node) => node.g.remove());
   };
   const sweep = (nodes, kept3, drop) => {
     if (nodes.size === kept3.length) return;
@@ -15160,10 +15160,10 @@ function globe(label, reduced) {
           if (v > top) [top, second] = [v, top];
           else if (v > second) second = v;
         }
-        let [r, g, b, sum2] = [0, 0, 0, 0];
+        let [r, g, b, sum3] = [0, 0, 0, 0];
         for (let k = 0; k < sites.length; k++) {
           const share3 = Math.exp(w.sharp * (cos[k] - top));
-          sum2 += share3;
+          sum3 += share3;
           r += share3 * sites[k].rgb[0];
           g += share3 * sites[k].rgb[1];
           b += share3 * sites[k].rgb[2];
@@ -15171,9 +15171,9 @@ function globe(label, reduced) {
         const seam = sites.length > 1 && !pool ? Math.max(0, 1 - (top - second) / 0.014) : 0;
         const pale = c.dark ? 30 : 255;
         const at3 = (j * WASH + i) * 4;
-        image.data[at3] = r / sum2 * (1 - seam * 0.6) + pale * seam * 0.6;
-        image.data[at3 + 1] = g / sum2 * (1 - seam * 0.6) + pale * seam * 0.6;
-        image.data[at3 + 2] = b / sum2 * (1 - seam * 0.6) + pale * seam * 0.6;
+        image.data[at3] = r / sum3 * (1 - seam * 0.6) + pale * seam * 0.6;
+        image.data[at3 + 1] = g / sum3 * (1 - seam * 0.6) + pale * seam * 0.6;
+        image.data[at3 + 2] = b / sum3 * (1 - seam * 0.6) + pale * seam * 0.6;
         const far = Math.acos(Math.min(1, top));
         const lit = pool ? Math.exp(-(far * far) / (pool * pool)) : 1;
         image.data[at3 + 3] = lit * (w.spread >= 1 ? alpha : alpha * Math.min(1, Math.max(0, (reach2 - far) / front)));
@@ -15469,11 +15469,11 @@ function later() {
   });
 }
 function make() {
-  const made2 = document.createElement("div");
-  made2.className = "turbo-readbar";
-  made2.setAttribute("aria-hidden", "true");
-  document.body.append(made2);
-  return made2;
+  const made3 = document.createElement("div");
+  made3.className = "turbo-readbar";
+  made3.setAttribute("aria-hidden", "true");
+  document.body.append(made3);
+  return made3;
 }
 function place5() {
   const area = reading3?.closest(".turbo-answer");
@@ -15577,8 +15577,8 @@ function temperatureAt(place6) {
   return Number((10 ** ((place6 - 100) / 50)).toPrecision(2));
 }
 var f32 = (x) => x.toFixed(3);
-function between(n2, length2) {
-  return (n2 * length2 * length2 - 1) / (n2 - 1);
+function between(n3, length2) {
+  return (n3 * length2 * length2 - 1) / (n3 - 1);
 }
 var centroids2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
@@ -15609,9 +15609,9 @@ var centroids2 = recipe({
   },
   call: (request, ctx) => ctx.clients.inference.modelInfer(request, { signal: ctx.signal }),
   draw(box6, answer3, request, ctx) {
-    const parts = sent.get(request);
-    if (!parts) throw new Error("the request's sentences are not known");
-    const { examples, texts: texts2 } = parts;
+    const parts2 = sent.get(request);
+    if (!parts2) throw new Error("the request's sentences are not known");
+    const { examples, texts: texts2 } = parts2;
     const raw = vectorsOf(answer3, examples.length + texts2.length);
     const scaled2 = raw.some((v) => Math.abs(length(v) - 1) > 1e-3);
     const vectors = raw.map(unit2);
@@ -15648,7 +15648,7 @@ function figure2(p) {
   let aim = () => {
   };
   const k = p.cents.length;
-  const swatch = (hue2) => el("i", { class: "turbo-swatch", style: `background: ${hueName(hue2)}` });
+  const swatch2 = (hue2) => el("i", { class: "turbo-swatch", style: `background: ${hueName(hue2)}` });
   const rows4 = p.texts.map((text, i) => {
     const cells = p.cents.map(() => el("td", { class: "cell" }));
     const label = el("td", { class: "verdict" });
@@ -15656,14 +15656,14 @@ function figure2(p) {
     const row = el("tr", {}, el("th", { scope: "row", title: text }, el("span", { class: "turbo-clamp", text: `${i + 1}. ${text}` })), cells, label, probability);
     return { row, cells, label, probability };
   });
-  const fill = () => {
+  const fill2 = () => {
     verdicts(p, temperature, threshold).forEach((v, i) => {
       const r = rows4[i];
       v.cosines.forEach((c, j) => {
         r.cells[j].textContent = f32(c);
         r.cells[j].className = j === v.best ? "cell best" : "cell";
       });
-      r.label.replaceChildren(v.under ? el("span", { class: "turbo-under", text: "no label" }) : el("span", {}, swatch(v.best), p.cents[v.best].label));
+      r.label.replaceChildren(v.under ? el("span", { class: "turbo-under", text: "no label" }) : el("span", {}, swatch2(v.best), p.cents[v.best].label));
       r.probability.textContent = f32(v.probabilities[v.best]);
     });
   };
@@ -15674,19 +15674,19 @@ function figure2(p) {
     "table",
     { class: "turbo-matrix turbo-verdicts" },
     el("caption", { text: "Each new sentence: its cosine to every centroid, its label, and that label's softmax probability." }),
-    el("tr", {}, el("th", { scope: "col", text: "new sentence" }), p.cents.map((c, j) => el("th", { scope: "col" }, swatch(j), c.label)), el("th", { scope: "col", text: "label" }), probabilityHead),
+    el("tr", {}, el("th", { scope: "col", text: "new sentence" }), p.cents.map((c, j) => el("th", { scope: "col" }, swatch2(j), c.label)), el("th", { scope: "col", text: "label" }), probabilityHead),
     rows4.map((r) => r.row)
   );
   const cents = el(
     "table",
     { class: "turbo-matrix" },
     el("caption", { text: "Each centroid: how many examples it averages, the mean cosine between pairs of them, the length of their average before it is normalized, and the centroid's cosine to every centroid." }),
-    el("tr", {}, el("th", { scope: "col", text: "centroid" }), el("th", { scope: "col", text: "examples" }), el("th", { scope: "col", text: "pairwise cosine" }), el("th", { scope: "col", text: "length" }), p.cents.map((c, j) => el("th", { scope: "col" }, swatch(j), c.label))),
+    el("tr", {}, el("th", { scope: "col", text: "centroid" }), el("th", { scope: "col", text: "examples" }), el("th", { scope: "col", text: "pairwise cosine" }), el("th", { scope: "col", text: "length" }), p.cents.map((c, j) => el("th", { scope: "col" }, swatch2(j), c.label))),
     p.cents.map(
       (c, i) => el(
         "tr",
         {},
-        el("th", { scope: "row" }, swatch(i), c.label),
+        el("th", { scope: "row" }, swatch2(i), c.label),
         el("td", { class: "cell", text: String(c.members.length) }),
         el("td", { class: "cell", text: c.members.length > 1 ? f32(between(c.members.length, c.length)) : "" }),
         el("td", { class: "cell", text: f32(c.length) }),
@@ -15699,7 +15699,7 @@ function figure2(p) {
     { class: "turbo-matrix" },
     el("caption", { text: "Each example and its cosine to its own centroid." }),
     el("tr", {}, el("th", { scope: "col", text: "example" }), el("th", { scope: "col", text: "label" }), el("th", { scope: "col", text: "cosine to its centroid" })),
-    p.examples.map((e, i) => el("tr", {}, el("th", { scope: "row", title: e.text, text: short(e.text, 52) }), el("td", {}, swatch(p.owner[i]), e.label), el("td", { class: "cell", text: f32(p.own[i]) })))
+    p.examples.map((e, i) => el("tr", {}, el("th", { scope: "row", title: e.text, text: short(e.text, 52) }), el("td", {}, swatch2(p.owner[i]), e.label), el("td", { class: "cell", text: f32(p.own[i]) })))
   );
   const heat = el("input", { type: "range", min: "0", max: "100", step: String(DIAL_STEP), value: String(dial(temperature)) });
   const heatSays = el("output", { text: String(temperature) });
@@ -15708,7 +15708,7 @@ function figure2(p) {
   const reset2 = () => {
     frames = scenes(p, temperature, threshold);
     show4(260);
-    fill();
+    fill2();
     heads();
   };
   heat.addEventListener("input", () => {
@@ -15744,18 +15744,18 @@ function figure2(p) {
     ball.point(id);
     point(id);
   };
-  fill();
+  fill2();
   heads();
   const legend2 = el(
     "p",
     { class: "turbo-legend" },
-    p.cents.map((c, j) => el("span", {}, swatch(j), c.label)),
+    p.cents.map((c, j) => el("span", {}, swatch2(j), c.label)),
     el("span", {}, el("i", { class: "turbo-swatch pin" }), "a centroid"),
     el("span", {}, el("i", { class: "turbo-swatch big" }), "a new sentence"),
     el("span", {}, el("i", { class: "turbo-swatch hollow" }), "below the threshold")
   );
-  const scroll = (label, table2) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table2);
-  const textsBox = scroll("The new sentences and their labels", texts2);
+  const scroll2 = (label, table2) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table2);
+  const textsBox = scroll2("The new sentences and their labels", texts2);
   rowWalk(
     textsBox,
     rows4.map((r) => r.row),
@@ -15767,8 +15767,8 @@ function figure2(p) {
     el("div", { class: "turbo-stage" }, says2, ball.root, legend2, ticker, pointed),
     dials,
     textsBox,
-    scroll(`The ${k === 1 ? "centroid" : `${k} centroids`}`, cents),
-    el("details", { class: "turbo-more" }, el("summary", { text: "The examples and their cosines" }), scroll("The examples", own4))
+    scroll2(`The ${k === 1 ? "centroid" : `${k} centroids`}`, cents),
+    el("details", { class: "turbo-more" }, el("summary", { text: "The examples and their cosines" }), scroll2("The examples", own4))
   );
 }
 
@@ -15786,8 +15786,8 @@ function dot4(a, b) {
   return s2;
 }
 function unitOrZero(v) {
-  const n2 = Math.sqrt(dot4(v, v));
-  return n2 > 0 && Number.isFinite(n2) ? v.map((x) => x / n2) : v.map(() => 0);
+  const n3 = Math.sqrt(dot4(v, v));
+  return n3 > 0 && Number.isFinite(n3) ? v.map((x) => x / n3) : v.map(() => 0);
 }
 function angle(c) {
   return Math.acos(Math.min(1, Math.max(-1, c))) * 180 / Math.PI;
@@ -15809,9 +15809,9 @@ function placement(query, texts2, ranking = rank2(query, texts2)) {
   const [u1, u2] = directions(rest2, 2);
   const along = (u) => rest2.map((r) => u ? dot4(r, u) : 0);
   let [a, b] = [along(u1), along(u2)];
-  const sign2 = (parts, from2) => {
-    const first = ranking.order.slice(from2).find((i) => Math.abs(parts[i]) > NONE2);
-    return first !== void 0 && parts[first] < 0 ? -1 : 1;
+  const sign2 = (parts2, from2) => {
+    const first = ranking.order.slice(from2).find((i) => Math.abs(parts2[i]) > NONE2);
+    return first !== void 0 && parts2[first] < 0 ? -1 : 1;
   };
   const [s1, s2] = [sign2(a, 0), sign2(b, 1)];
   a = a.map((x) => x * s1);
@@ -15856,13 +15856,13 @@ function sum(a, b, groups3 = 8) {
 }
 function grouped(products, count6) {
   const d = products.length;
-  const n2 = Math.max(1, Math.min(Math.floor(count6), d));
-  const size2 = Math.floor(d / n2);
+  const n3 = Math.max(1, Math.min(Math.floor(count6), d));
+  const size2 = Math.floor(d / n3);
   const out = [];
   let total = 0;
-  for (let g = 0; g < n2 && d > 0; g++) {
+  for (let g = 0; g < n3 && d > 0; g++) {
     const from2 = g * size2;
-    const to2 = g === n2 - 1 ? d : from2 + size2;
+    const to2 = g === n3 - 1 ? d : from2 + size2;
     let s2 = 0;
     for (let i = from2; i < to2; i++) s2 += products[i];
     total += s2;
@@ -16031,7 +16031,7 @@ function strip(s2) {
     rowGroups[2].append(tick);
   });
   root.append(...rowGroups);
-  const fill = s("path", { class: "area" });
+  const fill2 = s("path", { class: "area" });
   const path3 = s("path", { class: "total" });
   const cosineLine = s("line", { class: "cosine", x1: LEFT, x2: RIGHT2, y1: row.cosine, y2: row.cosine });
   const cosineName = s("text", { class: "cosine-name", x: LEFT + 4, y: row.name }, `cosine ${f33(s2.cosine)}`);
@@ -16039,7 +16039,7 @@ function strip(s2) {
   const endSays = s("text", { class: "end-says" });
   const cursor = s("line", { class: "cursor", y1: 0, y2: H3 });
   const cursorDot = s("circle", { class: "cursor-dot", r: 3.2 });
-  root.append(cosineLine, cosineName, fill, path3, end, endSays, cursor, cursorDot, ...labels);
+  root.append(cosineLine, cosineName, fill2, path3, end, endSays, cursor, cursorDot, ...labels);
   const box6 = el("div", { class: "turbo-scroll turbo-sum-box" });
   box6.append(root);
   const wrap2 = el("div", { class: "turbo-sum-wrap" }, box6);
@@ -16081,9 +16081,9 @@ function strip(s2) {
       line2 += `L${r2(endX)} ${r2(yTotal(last4))}`;
     }
     path3.setAttribute("d", line2);
-    fill.setAttribute("d", `${line2}L${r2(endX)} ${r2(yTotal(0))}Z`);
+    fill2.setAttribute("d", `${line2}L${r2(endX)} ${r2(yTotal(0))}Z`);
     const shown4 = r2(Math.min(1, v.upto * 4));
-    for (const e of [path3, fill, end, endSays]) e.style.opacity = shown4;
+    for (const e of [path3, fill2, end, endSays]) e.style.opacity = shown4;
     end.setAttribute("cx", r2(endX));
     end.setAttribute("cy", r2(yTotal(last4)));
     endSays.setAttribute("x", r2(endX + 8));
@@ -16176,11 +16176,11 @@ function strip(s2) {
     for (const label of labels) label.setAttribute("x", r2(LEFT + 1 + shift));
     cosineName.setAttribute("x", r2(LEFT + 4 + shift));
   };
-  const follow2 = (smooth2) => {
+  const follow2 = (smooth3) => {
     if (held || room() <= 1) return edges();
     const width = root.getBoundingClientRect().width;
     const left = aim === "start" ? 0 : aim === "end" ? room() : Math.min(room(), Math.max(0, aim / W5 * width - box6.clientWidth / 2));
-    if (Math.abs(left - box6.scrollLeft) > 0.5) box6.scrollTo({ left, behavior: smooth2 ? "smooth" : "auto" });
+    if (Math.abs(left - box6.scrollLeft) > 0.5) box6.scrollTo({ left, behavior: smooth3 ? "smooth" : "auto" });
     edges();
   };
   const hold2 = () => {
@@ -16290,7 +16290,7 @@ function figure3(s2) {
   const pointed = el("p", { class: "turbo-pointed" });
   const sums = strip(s2);
   const groupRows = s2.groups.map((g) => el("tr", {}, el("th", { scope: "row", text: placesOf(g) }), el("td", { class: "cell", text: f33(g.sum) }), el("td", { class: "cell", text: f33(g.total) })));
-  const parts = el(
+  const parts2 = el(
     "table",
     { class: "turbo-matrix turbo-sum-parts" },
     el("caption", { text: `The sum in ${s2.groups.length === 8 ? "eight" : s2.groups.length} parts.` }),
@@ -16354,8 +16354,8 @@ function figure3(s2) {
     el("span", {}, el("i", { class: "turbo-swatch", style: "background: var(--hue-3); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%)" }), "marks where a product is negative"),
     el("span", {}, el("i", { class: "turbo-swatch line" }), "the total so far")
   );
-  const scroll = (label, table2) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table2);
-  const topsBox = scroll("The largest and the most negative products", tops);
+  const scroll2 = (label, table2) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table2);
+  const topsBox = scroll2("The largest and the most negative products", tops);
   const places = [...largest, ...lowest];
   rowWalk(
     topsBox,
@@ -16366,8 +16366,1189 @@ function figure3(s2) {
     "div",
     { class: "turbo-cosine" },
     el("div", { class: "turbo-stage" }, says2, sums.root, legend2, ticker, pointed),
-    el("div", { class: "turbo-sum-tables" }, scroll("The sum in parts", parts), topsBox)
+    el("div", { class: "turbo-sum-tables" }, scroll2("The sum in parts", parts2), topsBox)
   );
+}
+
+// demo/web/src/learn/runs/cuts.ts
+init_esm2();
+init_dom();
+init_turbo_analysis_pb();
+
+// demo/web/src/viz/cuts.ts
+var WEIGHT = 1e3;
+function budgetOf(max, overhead = 0) {
+  return { max, target: Math.max(Math.floor(max / 2), 1), weight: WEIGHT, overhead };
+}
+function run4(u, i, j) {
+  return Math.max(u.end[j - 1] - u.start[i], 0);
+}
+function penalty(size2, b) {
+  const t = Math.max(b.target, 1);
+  const d = size2 - t;
+  const top = b.weight * d * d;
+  if (!Number.isSafeInteger(top)) throw new Error(`a chunk of ${size2} tokens is too far from the target of ${t} for this page's calculation`);
+  return Math.floor(top / (t * t));
+}
+function piece(u, b, start3, end) {
+  const tokens2 = run4(u, start3, end) + b.overhead;
+  const closing = end < u.cut.length ? u.cut[end - 1] : 0;
+  const size2 = penalty(tokens2, b);
+  return { start: start3, end, tokens: tokens2, closing, size: size2, cost: closing + size2, over: tokens2 > b.max };
+}
+function fits(u, b, i, j) {
+  return j - i === 1 || run4(u, i, j) + b.overhead <= b.max;
+}
+function fill(u, b) {
+  const n3 = u.cut.length;
+  const pieces4 = [];
+  for (let i = 0; i < n3; ) {
+    let j = i + 1;
+    while (j < n3 && fits(u, b, i, j + 1)) j++;
+    pieces4.push(piece(u, b, i, j));
+    i = j;
+  }
+  return { pieces: pieces4, total: pieces4.reduce((s2, p) => s2 + p.cost, 0) };
+}
+function solve(u, b) {
+  const n3 = u.cut.length;
+  const best2 = new Array(n3 + 1).fill(0);
+  const rows4 = new Array(n3);
+  let priced = 0;
+  for (let i = n3 - 1; i >= 0; i--) {
+    const tries = [];
+    let kept3 = 0;
+    for (let j = i + 1; j <= n3; j++) {
+      if (!fits(u, b, i, j)) break;
+      const p = piece(u, b, i, j);
+      const total = p.cost + best2[j];
+      if (!Number.isSafeInteger(total)) throw new Error("the costs are too large for this page's calculation");
+      tries.push({ end: j, piece: p, rest: best2[j], total });
+      if (total < tries[kept3].total) kept3 = tries.length - 1;
+    }
+    priced += tries.length;
+    best2[i] = tries[kept3].total;
+    rows4[i] = { start: i, tries, kept: kept3, best: best2[i] };
+  }
+  const pieces4 = [];
+  for (let i = 0; i < n3; ) {
+    const row = rows4[i];
+    pieces4.push(row.tries[row.kept].piece);
+    i = row.tries[row.kept].end;
+  }
+  return { pieces: pieces4, total: n3 ? best2[0] : 0, rows: rows4, priced };
+}
+function plans(u, b) {
+  const n3 = u.cut.length;
+  const ways = new Array(n3 + 1).fill(0n);
+  ways[n3] = 1n;
+  for (let i = n3 - 1; i >= 0; i--) {
+    for (let j = i + 1; j <= n3 && fits(u, b, i, j); j++) ways[i] += ways[j];
+  }
+  return ways[0];
+}
+function cutsOf(plan2) {
+  return plan2.pieces.slice(0, -1).map((p) => p.end);
+}
+
+// demo/web/src/viz/cutstory.ts
+function list5(xs) {
+  const s2 = xs.map(String);
+  if (s2.length < 2) return s2.join("");
+  return `${s2.slice(0, -1).join(", ")} and ${s2[s2.length - 1]}`;
+}
+function each2(xs) {
+  return xs.length > 1 && xs.every((x) => x === xs[0]) ? `${xs[0]} each` : list5(xs);
+}
+var MANY = 6;
+function splitsAt(cuts2) {
+  if (cuts2.length > MANY) return `in ${cuts2.length} places`;
+  return `after ${cuts2.length === 1 ? "sentence" : "sentences"} ${list5(cuts2)}`;
+}
+function tokensOf(doc2) {
+  const n3 = doc2.units.cut.length;
+  return n3 ? run4(doc2.units, 0, n3) : 0;
+}
+function hasBreaks(doc2) {
+  for (let i = 0; i < doc2.reasons.length - 1; i++) if (doc2.reasons[i] !== "sentence" || doc2.heading[i]) return true;
+  return false;
+}
+function costWords(doc2, i) {
+  const cost = doc2.units.cut[i];
+  if (doc2.heading[i]) return `${cost} after a heading`;
+  switch (doc2.reasons[i] ?? "") {
+    case "paragraph":
+      return `${cost} where a paragraph ends`;
+    case "sentence":
+      return `${cost} between two sentences${hasBreaks(doc2) ? " of one paragraph" : ""}`;
+    case "section":
+      return `${cost} where a section ends`;
+    case "heading":
+      return `${cost} before a heading`;
+    case "item":
+      return `${cost} where a list item or a table row ends`;
+    default:
+      return `${cost} where the server's reason is "${doc2.reasons[i]}"`;
+  }
+}
+function becauseOf(doc2, i) {
+  if (doc2.heading[i]) return "it is a heading, and a heading stays with its text";
+  switch (doc2.reasons[i] ?? "") {
+    case "paragraph":
+      return "a paragraph ends there";
+    case "sentence":
+      return "no paragraph ends there";
+    case "section":
+      return "a section ends there";
+    case "heading":
+      return "a heading follows";
+    case "item":
+      return "a list item or a table row ends there";
+    default:
+      return `the server's reason is "${doc2.reasons[i]}"`;
+  }
+}
+function boundariesSay(doc2) {
+  const n3 = doc2.units.cut.length;
+  if (n3 < 2) return "The text is one sentence, so there is no boundary to split it at.";
+  const seen2 = /* @__PURE__ */ new Map();
+  for (let i = 0; i < n3 - 1; i++) {
+    const words2 = costWords(doc2, i);
+    if (!seen2.has(words2)) seen2.set(words2, i);
+  }
+  const head2 = "Every boundary between two sentences has a cost";
+  if (seen2.size > 1) {
+    const all = [...seen2.entries()].sort((a, b) => doc2.units.cut[a[1]] - doc2.units.cut[b[1]]).map(([words2]) => words2);
+    return `${head2}: ${list5(all)}.`;
+  }
+  const cost = doc2.units.cut[0];
+  const reason = doc2.heading[0] ? "" : doc2.reasons[0];
+  const why = reason === "sentence" ? ", because the text is one paragraph" : reason === "paragraph" ? `, because a paragraph ends ${n3 === 2 ? "there" : "at each"}` : "";
+  return `${head2}. ${n3 === 2 ? "This text has one, and it costs" : "In this text each one costs"} ${cost}${why}.`;
+}
+function sentenceReads(doc2, i) {
+  const n3 = doc2.units.cut.length;
+  const t = doc2.tokens[i];
+  const head2 = `Sentence ${i + 1}: "${doc2.sentences[i]?.text ?? ""}" ${t} ${t === 1 ? "token" : "tokens"}.`;
+  if (i >= n3 - 1) return `${head2} The text ends after it.`;
+  return `${head2} The boundary after it costs ${doc2.units.cut[i]}: ${becauseOf(doc2, i)}.`;
+}
+function spanWords(start3, end) {
+  return end - start3 === 1 ? `sentence ${start3 + 1}` : `sentences ${start3 + 1} to ${end}`;
+}
+function chunkTokens(tokens2, overhead) {
+  const words2 = `${tokens2} ${tokens2 === 1 ? "token" : "tokens"}`;
+  if (!(overhead > 0)) return words2;
+  return `${words2} (${tokens2 - overhead} of its sentences and ${overhead} the model adds to every chunk)`;
+}
+function chunkReads(row, k, p, last4, budget) {
+  const over = p.over ? `, over the budget of ${budget.max}: a sentence is never split` : "";
+  const head2 = `${row}, chunk ${k + 1}: ${spanWords(p.start, p.end)}, ${chunkTokens(p.tokens, budget.overhead)}${over}.`;
+  if (last4) return `${head2} It ends with the text, so its cost is the size penalty: ${p.cost}.`;
+  return `${head2} Boundary cost ${p.closing} + size penalty ${p.size} = ${p.cost}.`;
+}
+function serverReads(k, c, budget) {
+  const over = c.over ? `, over the budget of ${budget.max}: a sentence is never split` : "";
+  return `The server's chunks, chunk ${k + 1}: ${spanWords(c.start, c.end)}, ${chunkTokens(c.tokens, budget.overhead)}${over}. Its cost is ${c.cost}.`;
+}
+function serverCuts(chunks) {
+  return chunks.slice(0, -1).map((c) => c.end);
+}
+function same(a, b) {
+  const [x, y] = [cutsOf(a), cutsOf(b)];
+  return x.length === y.length && x.every((c, i) => c === y[i]);
+}
+var closings = (p) => p.pieces.slice(0, -1).map((c) => c.closing);
+function sum2(xs) {
+  return xs.reduce((s2, x) => s2 + x, 0);
+}
+function opening(doc2, b) {
+  const n3 = doc2.units.cut.length;
+  const all = tokensOf(doc2);
+  const tokens2 = `${all} ${all === 1 ? "token" : "tokens"}`;
+  const text = n3 === 1 ? `The text is one sentence with ${tokens2}. The block's width is its number of tokens.` : `The text has ${n3} sentences and ${tokens2}. Each block is one sentence, and its width is its number of tokens.`;
+  const length2 = b.max > all ? "The bar above the text ends in an arrow, because the budget is longer than the whole text." : "The bar above the text is that long.";
+  const own4 = b.overhead > 0 ? ` The model adds ${b.overhead} ${b.overhead === 1 ? "token" : "tokens"} of its own to every chunk, so the sentences of a chunk may have ${Math.max(0, b.max - b.overhead)}.` : "";
+  const bar5 = `A chunk may have at most ${b.max} tokens: that is the budget. ${length2} The mark on it is the target, ${b.target} ${b.target === 1 ? "token" : "tokens"}, the size that costs nothing.${own4}`;
+  return [text, bar5, boundariesSay(doc2)];
+}
+function story2(doc2, b, fill2, best2) {
+  const [text, bar5, boundaries] = opening(doc2, b);
+  const base2 = { bar: false, posts: false, fill: false, costs: false, best: false, server: false };
+  return [
+    { ...base2, says: text },
+    { ...base2, bar: true, says: bar5 },
+    { ...base2, bar: true, posts: true, says: boundaries },
+    { ...base2, bar: true, posts: true, fill: true, says: greedySays(fill2) },
+    { ...base2, bar: true, posts: true, fill: true, costs: true, says: penaltySays(fill2, b) },
+    { ...base2, bar: true, posts: true, fill: true, costs: true, best: true, says: bestSays(fill2, best2) }
+  ];
+}
+function greedySays(fill2) {
+  const cuts2 = cutsOf(fill2);
+  const how = "Greedy chunking adds sentences to a chunk until the next one would not fit";
+  if (!cuts2.length) return `${how}. This whole text fits in one chunk, so greedy chunking does not split it.`;
+  const costs = closings(fill2);
+  const cost = cuts2.length > MANY ? `Together those boundaries cost ${sum2(costs)}.` : cuts2.length === 1 ? `That boundary costs ${costs[0]}.` : `Those boundaries cost ${each2(costs)}.`;
+  return `${how}, then starts a new chunk. It splits the text ${splitsAt(cuts2)}. ${cost}`;
+}
+function penaltySays(fill2, b) {
+  const head2 = `A chunk also has a size penalty. It is 0 at the target, ${b.target} ${b.target === 1 ? "token" : "tokens"}, and grows with the distance from it.`;
+  const p = fill2.pieces;
+  if (p.length === 1) return `${head2} This chunk has ${p[0].tokens} ${p[0].tokens === 1 ? "token" : "tokens"}, so its penalty is ${p[0].size}, and that is the total.`;
+  const penalties = p.length > MANY ? `The penalties of these ${p.length} chunks add up to ${sum2(p.map((c) => c.size))}.` : `These chunks have ${list5(p.map((c) => c.tokens))} tokens, so their penalties are ${list5(p.map((c) => c.size))}.`;
+  return `${head2} ${penalties} With the boundary costs, the total is ${fill2.total}.`;
+}
+function bestSays(fill2, best2) {
+  if (same(fill2, best2)) return `The server makes the same chunks as greedy chunking here. No other way to split this text within the budget costs less than ${best2.total}.`;
+  const cuts2 = cutsOf(best2);
+  const costs = closings(best2);
+  const sizes = best2.pieces.map((p) => p.size);
+  const end = "No other way to split this text within the budget costs less.";
+  if (cuts2.length > MANY) return `The server splits the text ${splitsAt(cuts2)}. The boundaries cost ${sum2(costs)}, the size penalties add up to ${sum2(sizes)}, and the total is ${best2.total}. ${end}`;
+  return `The server splits the text ${splitsAt(cuts2)}. ${cuts2.length === 1 ? "The boundary costs" : "The boundaries cost"} ${each2(costs)}, the size penalties are ${list5(sizes)}, and the total is ${best2.total}. ${end}`;
+}
+var SECTIONS_ONLY = "This text has more than one section. The server splits each section separately, so this figure shows only the server's chunks.";
+var UNMATCHED_ONLY = "The page's own calculation does not give the server's chunks for this text, so this figure shows only the server's.";
+function serverOnlySays(doc2) {
+  return doc2.parents > 1 ? SECTIONS_ONLY : UNMATCHED_ONLY;
+}
+function structureSays(doc2) {
+  const cuts2 = serverCuts(doc2.chunks);
+  const total = sum2(doc2.chunks.map((c) => c.cost));
+  const where2 = cuts2.length ? `The text is split ${splitsAt(cuts2)}, for a total cost of ${total}.` : `The whole text is one chunk, with a cost of ${total}.`;
+  return `${serverOnlySays(doc2)} ${where2}`;
+}
+function serverStory(doc2, b) {
+  const [text, bar5, boundaries] = opening(doc2, b);
+  const base2 = { bar: false, posts: false, fill: false, costs: false, best: false, server: false };
+  return [
+    { ...base2, says: text },
+    { ...base2, bar: true, says: bar5 },
+    { ...base2, bar: true, posts: true, says: boundaries },
+    { ...base2, bar: true, posts: true, server: true, says: structureSays(doc2) }
+  ];
+}
+function sliderSays(max, fill2, best2) {
+  const [bc, fc] = [cutsOf(best2), cutsOf(fill2)];
+  if (!bc.length) return `At a budget of ${max} the whole text fits in one chunk, with a size penalty of ${best2.total}.`;
+  const greedy = same(fill2, best2) ? "gives the same chunks" : fc.length ? `splits ${splitsAt(fc)}, for ${fill2.total}` : `keeps the whole text in one chunk, for ${fill2.total}`;
+  return `At a budget of ${max}, optimal chunking splits ${splitsAt(bc)}, for a total of ${best2.total}. Greedy chunking ${greedy}.`;
+}
+
+// demo/web/src/learn/analysis.ts
+init_esm2();
+async function analyzed(request, ctx, seen2) {
+  let done;
+  for await (const event2 of ctx.clients.analysis.analyzeDocumentProgressive(request, { signal: ctx.signal })) {
+    seen2?.(event2);
+    if (event2.event.case === "complete") done = event2;
+  }
+  if (!done) throw new ConnectError("the stream ended without its final answer", Code.DataLoss);
+  return done;
+}
+function finalOf(event2) {
+  if (event2.event.case !== "complete") throw new Error("the answer is not the stream's final event");
+  return event2.event.value;
+}
+function typedOf(event2) {
+  const typed2 = finalOf(event2).typed;
+  if (!typed2) throw new Error("the answer has no typed projection");
+  return typed2;
+}
+function layerOf(typed2, id) {
+  const all = typed2.layers.filter((l) => l.id === id);
+  return all.find((l) => l.instance === "") ?? all[0];
+}
+function annotationsOf(typed2, id) {
+  const layer3 = layerOf(typed2, id);
+  if (!layer3) throw new Error(`the answer has no ${id} layer`);
+  return layer3.annotations;
+}
+function spanOf(a) {
+  if (!a.spans.length) throw new Error("an annotation has no span");
+  return { start: a.spans[0].start, end: a.spans[a.spans.length - 1].end };
+}
+
+// demo/web/src/learn/cutdoc.ts
+init_esm();
+init_turbo_analysis_pb();
+var PROFILE = "default-v1";
+var MAX_TOKENS = 64;
+function models4(served2) {
+  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
+}
+function cutOff(settings, ctx) {
+  const [want, served2] = [settings.one("model"), models4(ctx.served)];
+  if (!ctx.served) return "";
+  if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
+  return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+}
+function cutPicks(settings, ctx) {
+  const text = { kind: "lines", key: "text", label: "The text, one paragraph per line", values: settings.all("text") };
+  if (settings.one("model")) return [text];
+  const options2 = models4(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
+  return [text, { kind: "choice", key: "model", label: "Model", options: options2 }];
+}
+function maxTokens(settings) {
+  const given = settings.one("max-tokens");
+  if (given === void 0) return MAX_TOKENS;
+  const n3 = Number(given);
+  if (!Number.isInteger(n3) || n3 < 1) throw new Error(`max-tokens is ${given}, and it must be a whole number of at least 1`);
+  return n3;
+}
+function cutRequest(settings, ctx, max = maxTokens(settings)) {
+  const paragraphs = settings.all("text");
+  if (!paragraphs.length) throw new Error("there is no text to split: write one or more paragraphs in the box, one on each line");
+  return create(AnalyzePipelineRequestSchema, {
+    docId: "lesson",
+    text: paragraphs.join("\n\n"),
+    profile: PROFILE,
+    model: settings.one("model") ?? models4(ctx.served)[0] ?? "",
+    typedResult: {},
+    chunkBudget: { maxTokens: max }
+  });
+}
+function overheadOf(units, chunks) {
+  const c = chunks[0];
+  if (!c || !(c.end > c.start)) return 0;
+  return Math.max(0, c.tokens - run4(units, c.start, c.end));
+}
+function cutDoc(typed2) {
+  const sentences2 = annotationsOf(typed2, "turbo:sentences").map((a) => {
+    const { start: start4, end: end2 } = spanOf(a);
+    return { text: a.value.case === "sentence" ? a.value.value.text : "", start: start4, end: end2 };
+  });
+  const subwords = annotationsOf(typed2, "turbo:subwords").map(spanOf);
+  const bounds = annotationsOf(typed2, "turbo:boundaries").map((a) => {
+    if (a.value.case !== "boundary") throw new Error("an annotation of turbo:boundaries is not a boundary");
+    return a.value.value;
+  });
+  if (bounds.length !== sentences2.length) throw new Error(`${sentences2.length} sentences and ${bounds.length} boundary costs`);
+  const start3 = [];
+  const end = [];
+  let ended = 0;
+  let begun = 0;
+  for (const s2 of sentences2) {
+    while (ended < subwords.length && subwords[ended].end <= s2.start) ended++;
+    while (begun < subwords.length && subwords[begun].start < s2.end) begun++;
+    start3.push(ended);
+    end.push(begun);
+  }
+  const units = { cut: bounds.map((b) => b.cost), start: start3, end };
+  const headings = (layerOf(typed2, "turbo:structure")?.annotations ?? []).filter((a) => a.value.case === "structure" && a.value.value.kind === "heading").map(spanOf);
+  const heading = sentences2.map((s2) => headings.some((h) => h.start <= s2.start && s2.end <= h.end));
+  const chunks = [];
+  let parents = 0;
+  for (const a of annotationsOf(typed2, "turbo:chunks")) {
+    if (a.value.case !== "chunk") throw new Error("an annotation of turbo:chunks is not a chunk");
+    const c = a.value.value;
+    if (c.level > 0) {
+      parents++;
+      continue;
+    }
+    chunks.push({ start: c.sentenceStart, end: c.sentenceEnd, tokens: c.modelTokens, cost: Number(c.cost), reason: c.cutReason, over: c.overBudget });
+  }
+  return {
+    sentences: sentences2,
+    units,
+    tokens: sentences2.map((_, i) => run4(units, i, i + 1)),
+    reasons: bounds.map((b) => b.reason),
+    heading,
+    chunks,
+    parents,
+    total: chunks.reduce((s2, c) => s2 + c.cost, 0),
+    overhead: overheadOf(units, chunks)
+  };
+}
+
+// demo/web/src/learn/cutstrip.ts
+init_dom();
+
+// demo/web/src/viz/cutlane.ts
+var MIN_BLOCK = 4;
+var GAP2 = 3;
+var WIDE_GAP = 9;
+function lane(tokens2, wide, width) {
+  const n3 = tokens2.length;
+  const x = [];
+  const w = [];
+  const gap = [];
+  if (n3 === 0) return { x, w, gap, scale: 0 };
+  let gaps = 0;
+  for (let i = 0; i < n3 - 1; i++) gaps += wide[i] ? WIDE_GAP : GAP2;
+  const room = Math.max(width - n3 * MIN_BLOCK, 0);
+  const squeeze = gaps > room / 2 && gaps > 0 ? room / 2 / gaps : 1;
+  const sizes = [];
+  for (let i = 0; i < n3 - 1; i++) sizes.push((wide[i] ? WIDE_GAP : GAP2) * squeeze);
+  const free = width - gaps * squeeze;
+  const pinned = tokens2.map(() => false);
+  let scale2 = 0;
+  for (let round = 0; round <= n3; round++) {
+    let left = free;
+    let sum3 = 0;
+    for (let i = 0; i < n3; i++) {
+      if (pinned[i]) left -= MIN_BLOCK;
+      else sum3 += Math.max(tokens2[i], 0);
+    }
+    scale2 = sum3 > 0 ? left / sum3 : 0;
+    let changed2 = false;
+    for (let i = 0; i < n3; i++) {
+      if (!pinned[i] && Math.max(tokens2[i], 0) * scale2 < MIN_BLOCK) {
+        pinned[i] = true;
+        changed2 = true;
+      }
+    }
+    if (!changed2) break;
+  }
+  let at3 = 0;
+  for (let i = 0; i < n3; i++) {
+    const width_i = pinned[i] ? MIN_BLOCK : Math.max(tokens2[i], 0) * scale2;
+    x.push(at3);
+    w.push(width_i);
+    at3 += width_i;
+    if (i < n3 - 1) {
+      gap.push(at3 + sizes[i] / 2);
+      at3 += sizes[i];
+    } else {
+      gap.push(at3);
+    }
+  }
+  const last4 = n3 - 1;
+  w[last4] = Math.max(width - x[last4], 0);
+  gap[last4] = width;
+  return { x, w, gap, scale: scale2 };
+}
+function tokensToX(lane2, tokens2) {
+  const n3 = lane2.x.length;
+  if (n3 === 0 || tokens2 <= 0) return 0;
+  let left = tokens2;
+  for (let i = 0; i < n3; i++) {
+    const own4 = lane2.scale > 0 ? lane2.w[i] / lane2.scale : 0;
+    if (left <= own4) return lane2.x[i] + left * lane2.scale;
+    left -= own4;
+  }
+  return lane2.x[n3 - 1] + lane2.w[n3 - 1] + left * lane2.scale;
+}
+
+// demo/web/src/learn/cutstrip.ts
+function reasonClass(reason, afterHeading) {
+  if (afterHeading) return "reason-other";
+  if (reason === "paragraph") return "reason-paragraph";
+  if (reason === "sentence") return "reason-sentence";
+  return "reason-other";
+}
+function drawSentences(g, lane2, tokens2, heading, row) {
+  return tokens2.map((t, i) => {
+    const one2 = s("g", { class: heading[i] ? "turbo-cut-sentence heading" : "turbo-cut-sentence", "data-i": i });
+    const w = lane2.w[i];
+    one2.append(s("rect", { x: n(lane2.x[i]), y: row.y, width: n(w), height: row.h, rx: Math.min(4, w / 2) }));
+    const label = String(i + 1);
+    if (w >= label.length * 6.6 + 4) one2.append(s("text", { x: n(lane2.x[i] + w / 2), y: n(row.y + row.h / 2 + 4), "text-anchor": "middle" }, label));
+    one2.append(s("title", {}, `Sentence ${i + 1}, ${t} tokens`));
+    g.append(one2);
+    return one2;
+  });
+}
+var STEM = 2.5;
+function postsFull(prices, heading) {
+  let full = 0;
+  let any = 0;
+  for (let i = 0; i < prices.length - 1; i++) {
+    any = Math.max(any, prices[i]);
+    if (!heading[i]) full = Math.max(full, prices[i]);
+  }
+  return full > 0 ? full : any;
+}
+function postHeight(price, full, height) {
+  if (!(full > 0)) return 3;
+  return Math.max(3, Math.min(height, price / full * height));
+}
+function drawPosts(g, lane2, prices, reasons, heading, base2, height) {
+  const full = postsFull(prices, heading);
+  const posts = [];
+  for (let i = 0; i < prices.length - 1; i++) {
+    const cls = reasonClass(reasons[i] ?? "", heading[i]);
+    const towers = heading[i] && prices[i] > full;
+    const h = postHeight(prices[i], full, height);
+    const x = lane2.gap[i];
+    const top = base2 - h;
+    const post = s("g", { class: `turbo-cut-post ${cls}${towers ? " towers" : ""}`, "data-i": i });
+    post.append(s("rect", { class: "stem", x: n(x - STEM / 2), y: n(top), width: STEM, height: n(h), rx: STEM / 2 }));
+    if (cls === "reason-paragraph") post.append(s("circle", { class: "cap", cx: n(x), cy: n(top), r: 4 }));
+    else if (cls === "reason-sentence") post.append(s("rect", { class: "cap", x: n(x - 4.5), y: n(top - 1.75), width: 9, height: 3.5, rx: 1 }));
+    else post.append(s("path", { class: "cap", d: `M${n(x)} ${n(top - 5)}L${n(x + 5)} ${n(top)}L${n(x)} ${n(top + 5)}L${n(x - 5)} ${n(top)}Z` }));
+    if (towers) {
+      const mid = base2 - h / 2;
+      post.append(s("path", { class: "break", d: `M${n(x - 4)} ${n(mid + 1)}L${n(x + 4)} ${n(mid - 3)}M${n(x - 4)} ${n(mid + 5)}L${n(x + 4)} ${n(mid + 1)}` }));
+      post.append(s("text", { class: "tower-price", x: n(x), y: n(top - 8), "text-anchor": "middle" }, String(prices[i])));
+    }
+    posts.push(post);
+    g.append(post);
+  }
+  return posts;
+}
+function postKeys(reasons, heading) {
+  const other = reasons.some((r, i) => i < reasons.length - 1 && (heading[i] || r !== "paragraph" && r !== "sentence"));
+  const key4 = (cls, words2) => el("span", {}, el("i", { class: `turbo-cut-key ${cls}` }), words2);
+  return [key4("paragraph", "end of a paragraph"), key4("sentence", "between two sentences"), ...other ? [key4("other", "another kind of boundary")] : []];
+}
+function drawBand(g, cls) {
+  const band = s("rect", { class: `turbo-cut-band ${cls}`.trim(), rx: 5 });
+  g.append(band);
+  return band;
+}
+function placeBand(band, x, w, y, h) {
+  band.setAttribute("x", n(x));
+  band.setAttribute("width", n(Math.max(0, w)));
+  band.setAttribute("y", n(y));
+  band.setAttribute("height", n(h));
+}
+function drawMark(g, cls) {
+  const mark = s("path", { class: `turbo-cut-mark ${cls}`.trim() });
+  g.append(mark);
+  return mark;
+}
+function placeMark(mark, x, spans) {
+  mark.setAttribute("d", spans.map(([a, b]) => `M${n(x)} ${n(a)}V${n(b)}`).join(""));
+}
+var BAR_Y = 22;
+var BAR_H = 9;
+var TEXT_Y = 152;
+var TEXT_H = 24;
+var POST_H = 74;
+var ROW_GAP = 30;
+var BAND_H = 26;
+var COST_GAP = 16;
+var FLOOR = 1.2;
+var FITS = 256;
+var figures = 0;
+var lerp3 = (a, b, t) => a + (b - a) * t;
+function ease2(t) {
+  const u = Math.min(1, Math.max(0, t));
+  return u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
+}
+function laneFloor(tokens2, wide) {
+  const all = tokens2.reduce((s2, t) => s2 + Math.max(t, 0), 0);
+  if (all <= FITS) return 0;
+  let gaps = 0;
+  for (let i = 0; i < tokens2.length - 1; i++) gaps += wide[i] ? WIDE_GAP : GAP2;
+  return all * FLOOR + gaps;
+}
+function sentenceAt2(L, x) {
+  const n3 = L.x.length;
+  for (let i = 0; i < n3 - 1; i++) if (x <= L.gap[i] + STEM / 2) return i;
+  return Math.max(0, n3 - 1);
+}
+function stops(sentences2, fill2, best2) {
+  const out = [];
+  for (let i = 0; i < sentences2; i++) out.push({ kind: "sentence", i });
+  for (let k = 0; k < fill2; k++) out.push({ kind: "chunk", row: "fill", k });
+  for (let k = 0; k < best2; k++) out.push({ kind: "chunk", row: "best", k });
+  return out;
+}
+var same2 = (a, b) => a.kind === "sentence" ? b.kind === "sentence" && a.i === b.i : b.kind === "chunk" && a.row === b.row && a.k === b.k;
+function stepStop(all, at3, key4) {
+  if (all.length === 0) return void 0;
+  const sentences2 = all.filter((p) => p.kind === "sentence").length;
+  let now = at3 === null ? -1 : all.findIndex((p) => same2(p, at3));
+  if (at3 !== null && now < 0) now = all.length - 1;
+  const back = at3 === null ? 0 : now - 1;
+  const to2 = { ArrowRight: now + 1, ArrowUp: now + 1, ArrowLeft: back, ArrowDown: back, Home: 0, End: Math.max(0, sentences2 - 1) };
+  if (!(key4 in to2)) return void 0;
+  return all[Math.min(all.length - 1, Math.max(0, to2[key4]))];
+}
+function strip2(text, labels) {
+  const id = `turbo-cut-${++figures}`;
+  const n3 = text.tokens.length;
+  const wide = text.reasons.map((r, i) => i < n3 - 1 && (r !== "sentence" || text.heading[i]));
+  const rowY = { fill: 0, best: 0 };
+  const one2 = labels.fill === null;
+  rowY.fill = TEXT_Y + TEXT_H + ROW_GAP;
+  rowY.best = one2 ? rowY.fill : rowY.fill + BAND_H + COST_GAP + ROW_GAP;
+  const H4 = rowY.best + BAND_H + COST_GAP + 8;
+  const full = postsFull(text.prices, text.heading);
+  const root = s("svg", { class: "turbo-cut-strip", tabindex: "0", role: "slider", "aria-label": "The sentences of the text, then the chunks under them", "aria-valuemin": 1, "aria-valuemax": n3, "aria-orientation": "horizontal" });
+  const box6 = el("div", { class: "turbo-scroll turbo-cut-box" }, root);
+  const wrap2 = el("div", { class: "turbo-cut-wrap" }, box6);
+  let width = 0;
+  let L = lane(text.tokens, wide, 100);
+  let left = 0;
+  let shown4 = { bar: false, posts: false, fill: false, costs: false, best: false, server: false };
+  let max = 0;
+  let target = 0;
+  const plansOf = { fill: null, best: null };
+  const at3 = { fill: { bands: [], marks: [] }, best: { bands: [], marks: [] } };
+  const moving = { fill: null, best: null };
+  let cursor = null;
+  let lit = null;
+  let fromTable = false;
+  let tell = () => {
+  };
+  let parts2 = null;
+  const postTop = (i) => TEXT_Y - postHeight(text.prices[i] ?? 0, full, POST_H);
+  const build = () => {
+    const avail = Math.max(240, Math.floor(box6.clientWidth || 640));
+    const labelW = Math.max(18, ...distinct().map((p) => String(p).length * 6.4)) + 10;
+    const floor = laneFloor(text.tokens, wide);
+    const laneW = Math.max(avail - labelW - 8, floor);
+    width = laneW + labelW + 8;
+    left = labelW;
+    L = lane(text.tokens, wide, laneW);
+    root.setAttribute("viewBox", `0 0 ${n2(width)} ${H4}`);
+    root.setAttribute("width", n2(width));
+    root.setAttribute("height", String(H4));
+    root.replaceChildren();
+    const defs = s("defs", {});
+    const grad = s("linearGradient", { id: `${id}-bar`, x1: 0, x2: 1, y1: 0, y2: 0 }, s("stop", { offset: "0", class: "bar-from" }), s("stop", { offset: "1", class: "bar-to" }));
+    const hatch = s("pattern", { id: `${id}-hatch`, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, s("rect", { width: 6, height: 6, class: "hatch-ground" }), s("line", { x1: 0, y1: 0, x2: 0, y2: 6, class: "hatch-line" }));
+    defs.append(grad, hatch);
+    root.append(defs);
+    const scale2 = s("g", { class: "turbo-cut-scale" });
+    for (const p of distinct().filter((p2) => p2 > 0)) {
+      const y = TEXT_Y - postHeight(p, full, POST_H);
+      scale2.append(s("line", { class: "hair", x1: left - 4, x2: n2(width - 4), y1: n2(y), y2: n2(y) }), s("text", { class: "scale-num", x: left - 7, y: n2(y + 4), "text-anchor": "end" }, String(p)));
+    }
+    const g = s("g", { transform: `translate(${n2(left)} 0)` });
+    const bar5 = s("g", { class: "turbo-cut-budget" });
+    const barRect = s("rect", { class: "bar", y: BAR_Y, height: BAR_H, rx: BAR_H / 2, fill: `url(#${id}-bar)` });
+    const barHead = s("path", { class: "bar-head" });
+    const barLabel = s("text", { class: "bar-label", x: 0, y: BAR_Y - 7 });
+    const tick = s("line", { class: "tick", y1: BAR_Y - 4, y2: BAR_Y + BAR_H + 5 });
+    const tickLabel = s("text", { class: "tick-label", y: BAR_Y + BAR_H + 18, "text-anchor": "middle" });
+    bar5.append(barRect, barHead, tick, barLabel, tickLabel);
+    const posts = s("g", { class: "turbo-cut-posts" });
+    const postEls = drawPosts(posts, L, text.prices, text.reasons, text.heading, TEXT_Y, POST_H);
+    postEls.forEach((p, i) => p.style.transitionDelay = `${Math.round(i * 900 / Math.max(1, postEls.length))}ms`);
+    const textG = s("g", { class: "turbo-cut-text" });
+    const sentences2 = drawSentences(textG, L, text.tokens, text.heading, { y: TEXT_Y, h: TEXT_H });
+    const rows4 = {};
+    for (const name of ["fill", "best"]) {
+      const label = name === "fill" ? labels.fill : labels.best;
+      const rg = s("g", { class: `turbo-cut-row row-${name}` });
+      if (label === null) {
+        rg.style.display = "none";
+      }
+      const y = rowY[name];
+      const marksG = s("g", { class: "marks" });
+      const bandsG = s("g", { class: "bands" });
+      const inG = s("g", { class: "inside" });
+      const costs = s("g", { class: "costs" });
+      const total = s("text", { class: "row-total", x: n2(L.gap[n3 - 1] ?? 0), y: y - 8, "text-anchor": "end" });
+      costs.append(total);
+      rg.append(s("text", { class: "row-name", x: 0, y: y - 8 }, label ?? ""), bandsG, inG, costs);
+      rows4[name] = { g: rg, costs, bands: [], hatch: [], inside: [], under: [], marks: [], total, marksG, bandsG, textG: inG };
+    }
+    g.append(bar5, posts, textG, rows4.fill.g, rows4.best.g, rows4.fill.marksG, rows4.best.marksG);
+    root.append(scale2, g);
+    parts2 = { bar: bar5, barRect, barHead, barLabel, tick, tickLabel, posts, postEls, sentences: sentences2, rows: rows4 };
+    for (const name of ["fill", "best"]) {
+      at3[name] = { bands: [], marks: [] };
+      if (plansOf[name]) place6(name, plansOf[name], 0);
+    }
+    drawBar();
+    apply2(true);
+    drawCursor();
+    edges();
+  };
+  function distinct() {
+    const out = /* @__PURE__ */ new Set();
+    for (let i = 0; i < n3 - 1; i++) if (!(text.heading[i] && text.prices[i] > full)) out.add(text.prices[i]);
+    return [...out].sort((a, b) => a - b);
+  }
+  function drawBar() {
+    if (!parts2 || !max) return;
+    const end = L.gap[n3 - 1] ?? 0;
+    const x = tokensToX(L, max);
+    const cut2 = x > end;
+    const len = Math.min(x, end) - (cut2 ? 7 : 0);
+    parts2.barRect.setAttribute("x", "0");
+    parts2.barRect.setAttribute("width", n2(Math.max(len, 2)));
+    parts2.barHead.setAttribute("d", cut2 ? `M${n2(len - 1)} ${BAR_Y - 3}L${n2(end)} ${BAR_Y + BAR_H / 2}L${n2(len - 1)} ${BAR_Y + BAR_H + 3}` : "");
+    parts2.barLabel.textContent = `budget ${max} tokens`;
+    const tx = Math.min(tokensToX(L, target), end);
+    parts2.tick.setAttribute("x1", n2(tx));
+    parts2.tick.setAttribute("x2", n2(tx));
+    parts2.tickLabel.textContent = `target ${target}`;
+    const half2 = parts2.tickLabel.textContent.length * 3.2;
+    parts2.tickLabel.setAttribute("x", n2(Math.max(half2 - left + 2, Math.min(end + 6 - half2, tx))));
+  }
+  function geometry(name, c) {
+    const pad2 = 1.5;
+    const bands = c.chunks.map((k) => {
+      const x0 = L.x[k.start] - pad2;
+      const x1 = L.x[k.end - 1] + L.w[k.end - 1] + pad2;
+      return { x: x0, w: x1 - x0, o: 1 };
+    });
+    const marks2 = c.chunks.slice(0, -1).map((k) => ({ x: L.gap[k.end - 1], top: postTop(k.end - 1), o: 1 }));
+    void name;
+    return { bands, marks: marks2 };
+  }
+  function place6(name, c, ms) {
+    if (!parts2) return;
+    const row = parts2.rows[name];
+    const to2 = geometry(name, c);
+    const from2 = at3[name];
+    const nb = Math.max(to2.bands.length, from2.bands.length);
+    const nm = Math.max(to2.marks.length, from2.marks.length);
+    const pad2 = (xs, k, fallback) => {
+      const out = [...xs];
+      const last4 = xs.length ? xs[xs.length - 1] : fallback;
+      while (out.length < k) out.push({ ...last4, o: 0 });
+      return out;
+    };
+    const endX = L.gap[n3 - 1] ?? 0;
+    const fb = { x: endX, w: 0, o: 0 };
+    const fm = { x: endX, top: TEXT_Y, o: 0 };
+    const A = { bands: pad2(from2.bands, nb, fb), marks: pad2(from2.marks, nm, fm) };
+    const B = { bands: pad2(to2.bands, nb, fb), marks: pad2(to2.marks, nm, fm) };
+    while (row.bands.length < nb) {
+      const k = row.bands.length;
+      const band = drawBand(row.bandsG, k % 2 ? "odd" : "even");
+      const hatch = s("rect", { class: "hatch", rx: 5, fill: `url(#${id}-hatch)` });
+      row.bandsG.append(hatch);
+      pointAt(band, () => setPoint({ kind: "chunk", row: name, k }), leave);
+      row.bands.push(band);
+      row.hatch.push(hatch);
+      row.inside.push(s("text", { class: "band-tokens", "text-anchor": "middle" }));
+      row.under.push(s("text", { class: "band-cost", "text-anchor": "middle" }));
+      row.textG.append(row.inside[k]);
+      row.costs.append(row.under[k]);
+    }
+    while (row.marks.length < nm) row.marks.push(drawMark(row.marksG, name));
+    for (let k = 0; k < nb; k++) {
+      const chunk = c.chunks[k];
+      row.inside[k].textContent = chunk ? String(chunk.tokens) : "";
+      row.under[k].textContent = chunk ? String(chunk.cost) : "";
+      row.hatch[k].style.display = chunk?.over ? "" : "none";
+      row.bands[k].classList.toggle("over", !!chunk?.over);
+    }
+    row.total.textContent = `total ${c.total}`;
+    const y = rowY[name];
+    const drawAt = (t) => {
+      const cur = { bands: A.bands.map((a, k) => mixBand(a, B.bands[k], t)), marks: A.marks.map((a, k) => mixMark(a, B.marks[k], t)) };
+      at3[name] = cur;
+      cur.bands.forEach((b, k) => {
+        placeBand(row.bands[k], b.x, b.w, y, BAND_H);
+        placeBand(row.hatch[k], b.x, b.w, y, BAND_H);
+        row.bands[k].style.opacity = n2(b.o);
+        row.hatch[k].style.opacity = n2(b.o);
+        const fits2 = b.w >= row.inside[k].textContent.length * 7 + 4;
+        row.inside[k].setAttribute("x", n2(b.x + b.w / 2));
+        row.inside[k].setAttribute("y", n2(y + BAND_H / 2 + 4.5));
+        row.inside[k].style.opacity = fits2 ? n2(b.o) : "0";
+        row.under[k].setAttribute("x", n2(b.x + b.w / 2));
+        row.under[k].setAttribute("y", n2(y + BAND_H + 14));
+        row.under[k].style.opacity = b.w >= row.under[k].textContent.length * 6.2 ? n2(b.o) : "0";
+      });
+      cur.marks.forEach((m, k) => {
+        const spans = [
+          [m.top - 2, TEXT_Y + TEXT_H + 4],
+          [y - 4, y + BAND_H + 4]
+        ];
+        placeMark(row.marks[k], m.x, spans);
+        row.marks[k].style.opacity = n2(m.o);
+      });
+    };
+    moving[name]?.stop();
+    moving[name] = move(
+      ms,
+      (t) => drawAt(ease2(t)),
+      () => root.isConnected,
+      () => {
+        const keepB = c.chunks.length;
+        const keepM = Math.max(0, c.chunks.length - 1);
+        row.bands.splice(keepB).forEach((e) => e.remove());
+        row.hatch.splice(keepB).forEach((e) => e.remove());
+        row.inside.splice(keepB).forEach((e) => e.remove());
+        row.under.splice(keepB).forEach((e) => e.remove());
+        row.marks.splice(keepM).forEach((e) => e.remove());
+        at3[name] = geometry(name, c);
+        drawLit();
+      }
+    );
+  }
+  const mixBand = (a, b, t) => ({ x: lerp3(a.x, b.x, t), w: lerp3(a.w, b.w, t), o: lerp3(a.o, b.o, t) });
+  const mixMark = (a, b, t) => ({ x: lerp3(a.x, b.x, t), top: lerp3(a.top, b.top, t), o: lerp3(a.o, b.o, t) });
+  function apply2(still) {
+    if (!parts2) return;
+    root.classList.toggle("still", still);
+    parts2.bar.classList.toggle("off", !shown4.bar);
+    parts2.posts.classList.toggle("off", !shown4.posts);
+    const fillOn = shown4.fill && labels.fill !== null;
+    const bestOn = labels.fill === null ? shown4.server : shown4.best;
+    parts2.rows.fill.g.classList.toggle("off", !fillOn);
+    parts2.rows.fill.marksG.classList.toggle("off", !fillOn);
+    parts2.rows.fill.costs.classList.toggle("off", !(fillOn && shown4.costs));
+    parts2.rows.best.g.classList.toggle("off", !bestOn);
+    parts2.rows.best.marksG.classList.toggle("off", !bestOn);
+    parts2.rows.best.costs.classList.toggle("off", !bestOn);
+    const [f, b] = [plansOf.fill?.total, plansOf.best?.total];
+    const both2 = fillOn && shown4.costs && bestOn && f !== void 0 && b !== void 0;
+    parts2.rows.fill.total.classList.toggle("lower", both2 && f < b);
+    parts2.rows.best.total.classList.toggle("lower", both2 && b < f);
+    if (still) {
+      void root.getBoundingClientRect();
+      requestAnimationFrame(() => root.classList.remove("still"));
+    }
+  }
+  function drawCursor() {
+    if (!parts2) return;
+    const at4 = cursor?.kind === "sentence" ? cursor.i : null;
+    parts2.sentences.forEach((s2, i) => s2.classList.toggle("on", i === at4 || lit?.kind === "sentence" && lit.i === i));
+    root.setAttribute("aria-valuenow", String(cursor === null ? 1 : at4 === null ? n3 : at4 + 1));
+  }
+  function drawLit() {
+    if (!parts2) return;
+    for (const name of ["fill", "best"]) parts2.rows[name].bands.forEach((b, k) => b.classList.toggle("lit", lit?.kind === "chunk" && lit.row === name && lit.k === k));
+    drawCursor();
+  }
+  const readingLine = () => root.closest(".turbo-stage")?.querySelector(":scope > p.turbo-pointed")?.textContent ?? null;
+  function setPoint(p) {
+    lit = p;
+    fromTable = false;
+    drawLit();
+    tell(p);
+    const line2 = cursor === null ? null : readingLine();
+    if (line2 === null) root.removeAttribute("aria-valuetext");
+    else root.setAttribute("aria-valuetext", line2);
+  }
+  const rowOn = (name) => name === "fill" ? shown4.fill && labels.fill !== null : labels.fill === null ? shown4.server : shown4.best;
+  const bandsOf = (name) => rowOn(name) ? plansOf[name]?.chunks.length ?? 0 : 0;
+  const setCursor = (p) => {
+    cursor = p;
+    setPoint(p);
+    if (p === null) return;
+    const [x0, w] = p.kind === "sentence" ? [L.x[p.i], L.w[p.i]] : [at3[p.row].bands[p.k]?.x ?? 0, at3[p.row].bands[p.k]?.w ?? 0];
+    const x = left + x0;
+    if (x < box6.scrollLeft + 24 || x + w > box6.scrollLeft + box6.clientWidth - 24) box6.scrollLeft = x - box6.clientWidth / 2;
+  };
+  const over = (e) => {
+    const r = root.getBoundingClientRect();
+    if (!(r.width > 0)) return;
+    const y = (e.clientY - r.top) / r.height * H4;
+    if (y > TEXT_Y + TEXT_H + 6) return;
+    const x = (e.clientX - r.left) / r.width * width - left;
+    const i = sentenceAt2(L, x);
+    if (!(lit?.kind === "sentence" && lit.i === i)) setPoint({ kind: "sentence", i });
+  };
+  function leave() {
+    setPoint(cursor);
+  }
+  pointIn(root, over, leave);
+  root.addEventListener("blur", () => {
+    cursor = null;
+    if (fromTable) drawCursor();
+    else setPoint(null);
+  });
+  root.addEventListener("keydown", (e) => {
+    const next = stepStop(stops(n3, bandsOf("fill"), bandsOf("best")), cursor, e.key);
+    if (next === void 0) return;
+    e.preventDefault();
+    setCursor(next);
+  });
+  const edges = () => {
+    const room = box6.scrollWidth - box6.clientWidth;
+    box6.classList.toggle("more-left", room > 1 && box6.scrollLeft > 1);
+    box6.classList.toggle("more-right", room > 1 && box6.scrollLeft < room - 1);
+  };
+  box6.addEventListener("scroll", edges, { passive: true });
+  let seen2 = 0;
+  new ResizeObserver(() => {
+    const w = Math.floor(box6.clientWidth);
+    if (w > 0 && Math.abs(w - seen2) >= 1) {
+      seen2 = w;
+      moving.fill?.stop();
+      moving.best?.stop();
+      build();
+    }
+  }).observe(box6);
+  build();
+  return {
+    root: wrap2,
+    show(next, ms) {
+      shown4 = next;
+      apply2(!(ms > 0));
+    },
+    plans(m, t, fill2, best2, ms) {
+      max = m;
+      target = t;
+      plansOf.fill = fill2;
+      plansOf.best = best2;
+      drawBar();
+      if (fill2) place6("fill", fill2, ms);
+      place6("best", best2, ms);
+      apply2(!(ms > 0));
+    },
+    light(p) {
+      lit = p;
+      fromTable = p !== null;
+      drawLit();
+    },
+    onPoint(f) {
+      tell = f;
+    }
+  };
+}
+var n2 = n;
+
+// demo/web/src/learn/runs/cuts.ts
+var FRAME_MS3 = 3200;
+var MOVE_MS3 = 900;
+var LOW = 16;
+var HIGH = 256;
+var made2 = /* @__PURE__ */ new WeakMap();
+function agrees(plan2, chunks) {
+  return plan2.pieces.length === chunks.length && plan2.pieces.every((p, k) => p.start === chunks[k].start && p.end === chunks[k].end && p.cost === chunks[k].cost);
+}
+function highest(served2, model4) {
+  const limit = served2?.bundles.find((b) => b.name === model4)?.contextLimit ?? 0;
+  return limit > 0 ? Math.max(LOW, Math.min(HIGH, limit)) : HIGH;
+}
+function askedSays(max, server, page2) {
+  const total = server.reduce((s2, c) => s2 + c.cost, 0);
+  const cuts2 = serverCuts(server);
+  const same3 = agrees(page2, server);
+  const where2 = !cuts2.length ? "keeps the whole text in one chunk" : `splits the text ${same3 ? splitsAt(cuts2) : `after ${list5(cuts2)}`}`;
+  const head2 = `At a budget of ${max} the server ${where2}, for a total of ${total}`;
+  if (same3) return `${head2}: the same as the page.`;
+  const mine = cutsOf(page2);
+  return `${head2}. The page's calculation ${mine.length ? `splits it after ${list5(mine)}` : "keeps it in one chunk"}, for ${page2.total}. The figure now shows the server's chunks.`;
+}
+function failedSays(e) {
+  if (e instanceof ConnectError) {
+    const refused3 = [Code.InvalidArgument, Code.FailedPrecondition, Code.OutOfRange, Code.ResourceExhausted, Code.PermissionDenied].includes(e.code);
+    return refused3 ? `The server refused the request: ${e.rawMessage}` : `The call failed: ${e.rawMessage}`;
+  }
+  return `The call failed: ${e instanceof Error ? e.message : String(e)}`;
+}
+var asChunks = (p) => ({ chunks: p.pieces, total: p.total });
+var serverChunks = (cs) => ({ chunks: cs, total: cs.reduce((s2, c) => s2 + c.cost, 0) });
+var cuts = recipe({
+  method: AnalysisService.method.analyzeDocumentProgressive,
+  off: cutOff,
+  picks: cutPicks,
+  request(settings, ctx) {
+    const request = cutRequest(settings, ctx);
+    made2.set(request, settings);
+    return request;
+  },
+  call: (request, ctx) => analyzed(request, ctx),
+  draw(box6, answer3, request, ctx) {
+    const doc2 = cutDoc(typedOf(answer3));
+    if (!doc2.sentences.length) throw new Error("The server found no sentence in the text.");
+    const max = request.chunkBudget?.maxTokens ?? 0;
+    if (!(max > 0)) throw new Error("the request has no chunk budget");
+    const budget = budgetOf(max, doc2.overhead);
+    const best2 = solve(doc2.units, budget);
+    const covered2 = doc2.parents <= 1 && agrees(best2, doc2.chunks);
+    const on = where(ctx.served, request.model);
+    const count6 = (k, one2, many2) => `${k} ${k === 1 ? one2 : many2}`;
+    const note5 = el("p", {
+      class: "turbo-note turbo-where",
+      text: `${request.model} answered${on ? ` on ${on}` : ""}: ${count6(doc2.sentences.length, "sentence", "sentences")}, ${count6(tokensOf(doc2), "token", "tokens")}, ${count6(doc2.chunks.length, "chunk", "chunks")} at a budget of ${max}.`
+    });
+    box6.replaceChildren(note5, figure4(box6, doc2, budget, covered2, request, ctx));
+  }
+});
+function figure4(box6, doc2, start3, covered2, request, ctx) {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const ms = (t) => reduced ? 0 : t;
+  const settings = made2.get(request);
+  let budget = start3;
+  let fillPlan = fill(doc2.units, budget);
+  let bestPlan = solve(doc2.units, budget);
+  let shownBest = covered2 ? asChunks(bestPlan) : serverChunks(doc2.chunks);
+  const frames = covered2 ? story2(doc2, budget, fillPlan, bestPlan) : serverStory(doc2, budget);
+  let at3 = 0;
+  let moved = false;
+  const says2 = el("p", { class: "turbo-says turbo-cut-says", role: "status" });
+  const idle = "Point at a sentence or a chunk, or focus the text and use the arrow keys, to read about it.";
+  const pointed = el("p", { class: "turbo-pointed", text: idle });
+  const text = { tokens: doc2.tokens, prices: doc2.units.cut, reasons: doc2.reasons, heading: doc2.heading };
+  const labels = covered2 ? { fill: "greedy chunking", best: "optimal chunking" } : { fill: null, best: "the server's chunks" };
+  const lane2 = strip2(text, labels);
+  const tableOf = (row) => {
+    const caption = el("caption");
+    const head2 = el("thead");
+    const body2 = el("tbody");
+    const foot = el("tfoot");
+    const table2 = el("table", { class: "turbo-matrix turbo-cut-table" }, caption, head2, body2, foot);
+    let rows4 = [];
+    const root2 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": `${row === "fill" ? "Greedy chunking" : covered2 ? "Optimal chunking" : "The server's chunks"}, chunk by chunk` }, table2);
+    const walk2 = rowWalk(root2, [], (k) => aim(k === null ? null : { kind: "chunk", row, k }));
+    return {
+      root: root2,
+      fillRows(c, words2, split) {
+        const own4 = budget.overhead > 0 ? ` The tokens of a chunk include the ${budget.overhead} the model adds to it.` : "";
+        caption.textContent = words2 + own4;
+        const heads = split ? ["#", "sentences", "tokens", "boundary", "penalty", "cost"] : ["#", "sentences", "tokens", "cost"];
+        head2.replaceChildren(el("tr", {}, heads.map((h) => el("th", { scope: "col", text: h }))));
+        rows4 = c.chunks.map((chunk, k) => {
+          const p = chunk;
+          const last4 = k === c.chunks.length - 1;
+          const cells = split ? [String(chunk.tokens) + (chunk.over ? " (over)" : ""), last4 ? "0" : String(p.closing ?? ""), String(p.size ?? ""), String(chunk.cost)] : [String(chunk.tokens) + (chunk.over ? " (over)" : ""), String(chunk.cost)];
+          return el("tr", {}, el("th", { scope: "row", text: String(k + 1) }), el("td", { text: spanWords(chunk.start, chunk.end).replace(/^sentences? /, "") }), cells.map((v) => el("td", { class: "cell", text: v })));
+        });
+        body2.replaceChildren(...rows4);
+        walk2.rows(rows4);
+        const sum3 = (f) => String(c.chunks.reduce((t, x) => t + f(x), 0));
+        const totals = split ? [sum3((x) => x.tokens), sum3((x) => x.closing ?? 0), sum3((x) => x.size ?? 0), sum3((x) => x.cost)] : [sum3((x) => x.tokens), sum3((x) => x.cost)];
+        foot.replaceChildren(el("tr", {}, el("th", { scope: "row", colspan: "2", text: "total" }), totals.map((v) => el("td", { class: "cell", text: v }))));
+      },
+      light(k) {
+        rows4.forEach((r, i) => r.classList.toggle("lit", i === k));
+      }
+    };
+  };
+  const fillTable = covered2 ? tableOf("fill") : null;
+  const bestTable = tableOf("best");
+  function differs() {
+    return covered2 && shownBest.chunks.length > 0 && !("size" in shownBest.chunks[0]);
+  }
+  const readOf = (p) => {
+    if (!p) return idle;
+    if (p.kind === "sentence") return sentenceReads(doc2, p.i);
+    if (p.row === "fill") {
+      const piece2 = fillPlan.pieces[p.k];
+      return piece2 ? chunkReads("Greedy chunking", p.k, piece2, p.k === fillPlan.pieces.length - 1, budget) : idle;
+    }
+    const chunk = shownBest.chunks[p.k];
+    if (!chunk) return idle;
+    if ("size" in chunk) return chunkReads("Optimal chunking", p.k, chunk, p.k === shownBest.chunks.length - 1, budget);
+    return serverReads(p.k, chunk, budget);
+  };
+  const point = (p) => {
+    readIn(pointed, readOf(p), idle);
+    fillTable?.light(p?.kind === "chunk" && p.row === "fill" ? p.k : null);
+    bestTable.light(p?.kind === "chunk" && p.row === "best" ? p.k : null);
+  };
+  lane2.onPoint(point);
+  function aim(p) {
+    lane2.light(p);
+    point(p);
+  }
+  const fillTables = () => {
+    if (fillTable) fillTable.fillRows(asChunks(fillPlan), `Greedy chunking at a budget of ${budget.max}: total cost ${fillPlan.total}.`, true);
+    const own4 = covered2 && !differs();
+    bestTable.fillRows(shownBest, `${own4 ? "Optimal chunking" : "The server's chunks"} at a budget of ${budget.max}: total cost ${shownBest.total}.`, own4);
+  };
+  const drawPlans = (t) => {
+    lane2.plans(budget.max, budget.target, covered2 ? asChunks(fillPlan) : null, shownBest, ms(t));
+    fillTables();
+  };
+  drawPlans(0);
+  const show4 = (t) => {
+    says2.textContent = moved ? says2.textContent : frames[at3].says;
+    lane2.show(frames[at3], ms(t));
+  };
+  let first = true;
+  const ticker = clock(
+    frames.length,
+    (frame2) => {
+      at3 = frame2;
+      moved = false;
+      show4(first ? 600 : MOVE_MS3);
+      first = false;
+    },
+    { ms: FRAME_MS3, times: readingTimes(frames.map((f) => f.says), FRAME_MS3, MOVE_MS3), label: "Chunking the text", reduced, autoplay: true }
+  );
+  const legend2 = el(
+    "p",
+    { class: "turbo-legend turbo-cut-legend" },
+    postKeys(doc2.reasons, doc2.heading),
+    el("span", {}, el("i", { class: "turbo-cut-key mark" }), "the text is split here")
+  );
+  const stage = el("div", { class: "turbo-stage turbo-cut-stage" }, says2, lane2.root, legend2, ticker, pointed);
+  const tables = el("div", { class: "turbo-cut-tables" }, fillTable?.root ?? null, bestTable.root);
+  if (!covered2 || !settings) return el("div", { class: "turbo-cuts" }, stage, tables);
+  const top = highest(ctx.served, request.model);
+  const startAt = String(Math.min(top, Math.max(LOW, start3.max)));
+  const slider = el("input", { type: "range", min: String(LOW), max: String(top), step: "1", value: startAt, "aria-label": "Budget, in tokens" });
+  const value = el("input", { type: "number", class: "turbo-cut-number", min: String(LOW), max: String(top), step: "1", value: startAt, inputmode: "numeric", "aria-label": "Budget, in tokens" });
+  const ask3 = el("button", { type: "button", class: "turbo-cut-ask" });
+  const asked4 = el("p", { class: "turbo-cut-asked", role: "status" });
+  const known = /* @__PURE__ */ new Map([[start3.max, { chunks: doc2.chunks, says: askedSays(start3.max, doc2.chunks, bestPlan) }]]);
+  let asking = null;
+  const setBudget = (max) => {
+    budget = budgetOf(max, doc2.overhead);
+    fillPlan = fill(doc2.units, budget);
+    bestPlan = solve(doc2.units, budget);
+    const k = known.get(max);
+    shownBest = k && !agrees(bestPlan, k.chunks) ? serverChunks(k.chunks) : asChunks(bestPlan);
+    if (value.value !== String(max)) value.value = String(max);
+    if (slider.value !== String(max)) slider.value = String(max);
+    ask3.textContent = `Ask the server at ${max}`;
+    ask3.disabled = !!k || asking !== null;
+    asked4.textContent = k ? k.says : "";
+  };
+  setBudget(Number(slider.value));
+  const typed2 = () => {
+    const v = Number(value.value);
+    return value.value !== "" && Number.isInteger(v) && v >= LOW && v <= top ? v : null;
+  };
+  const moveTo = (max) => {
+    asking?.abort();
+    asking = null;
+    setBudget(max);
+    moved = true;
+    says2.textContent = sliderSays(budget.max, fillPlan, bestPlan);
+    const last4 = ticker.querySelector("input[type=range]");
+    if (last4 && Number(last4.value) !== frames.length - 1) {
+      last4.value = String(frames.length - 1);
+      last4.dispatchEvent(new Event("input"));
+      moved = true;
+      says2.textContent = sliderSays(budget.max, fillPlan, bestPlan);
+    }
+    drawPlans(MOVE_MS3);
+    point(null);
+  };
+  slider.addEventListener("input", () => moveTo(Number(slider.value)));
+  value.addEventListener("input", () => {
+    const v = typed2();
+    if (v !== null && v !== budget.max) moveTo(v);
+  });
+  value.addEventListener("change", () => {
+    if (typed2() === null) value.value = String(budget.max);
+  });
+  const gone = () => asking?.abort();
+  new MutationObserver((_, watch3) => {
+    if (!root.isConnected || !box6.contains(root)) {
+      gone();
+      watch3.disconnect();
+    }
+  }).observe(box6, { childList: true });
+  addEventListener("pagehide", gone, { once: true });
+  ctx.signal.addEventListener("abort", gone, { once: true });
+  ask3.addEventListener("click", async () => {
+    const max = Number(slider.value);
+    const mine = new AbortController();
+    asking = mine;
+    ask3.disabled = true;
+    asked4.textContent = `Asking the server for its chunks at a budget of ${max}.`;
+    try {
+      const answer3 = await analyzed(cutRequest(settings, ctx, max), { ...ctx, signal: mine.signal });
+      if (mine.signal.aborted) return;
+      const d = cutDoc(typedOf(answer3));
+      const page2 = solve(doc2.units, budgetOf(max, doc2.overhead));
+      known.set(max, { chunks: d.chunks, says: askedSays(max, d.chunks, page2) });
+      asking = null;
+      if (Number(slider.value) === max) {
+        setBudget(max);
+        drawPlans(MOVE_MS3);
+      }
+    } catch (e) {
+      if (mine.signal.aborted) return;
+      asking = null;
+      if (Number(slider.value) === max) {
+        asked4.textContent = failedSays(e);
+        ask3.disabled = false;
+      }
+    }
+  });
+  const dials = el("div", { class: "turbo-dials turbo-cut-dials" }, el("span", { class: "turbo-cut-label", text: "Budget" }), slider, value, ask3);
+  const root = el("div", { class: "turbo-cuts" }, stage, dials, asked4, tables);
+  return root;
 }
 
 // demo/web/src/learn/runs/embed.ts
@@ -16411,20 +17592,20 @@ function similarity(box6, texts2, vectors) {
 }
 
 // demo/web/src/learn/runs/embed.ts
-function models4(served2) {
+function models5(served2) {
   return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
 }
 function model3(settings, ctx) {
-  return settings.one("model") ?? models4(ctx.served)[0] ?? "";
+  return settings.one("model") ?? models5(ctx.served)[0] ?? "";
 }
 function matched(texts2, vectors) {
-  const count6 = (n2, what) => `${n2} ${what}${n2 === 1 ? "" : "s"}`;
+  const count6 = (n3, what) => `${n3} ${what}${n3 === 1 ? "" : "s"}`;
   if (vectors.length !== texts2.length) throw new Error(`the answer holds ${count6(vectors.length, "vector")} for ${count6(texts2.length, "text")}`);
 }
 var embed2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models4(ctx.served)];
+    const [want, served2] = [settings.one("model"), models5(ctx.served)];
     if (!ctx.served) return "";
     if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
     return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
@@ -16432,7 +17613,7 @@ var embed2 = recipe({
   picks(settings, ctx) {
     const texts2 = { kind: "lines", key: "text", label: "Texts, one per line", values: settings.all("text") };
     if (settings.one("model")) return [texts2];
-    const options2 = models4(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
+    const options2 = models5(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
     return [{ kind: "choice", key: "model", label: "Model", options: options2 }, texts2];
   },
   request(settings, ctx) {
@@ -16449,12 +17630,12 @@ var embed2 = recipe({
   draw(box6, answer3, request, ctx) {
     const decoder = new TextDecoder();
     const texts2 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder.decode(b));
-    const figure13 = el("div", {});
+    const figure15 = el("div", {});
     const vectors = vectorsOf(answer3);
     matched(texts2, vectors);
-    similarity(figure13, texts2, vectors);
+    similarity(figure15, texts2, vectors);
     const on = where(ctx.served, request.modelName);
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure13);
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure15);
   }
 });
 
@@ -16519,12 +17700,12 @@ function clockOf(seconds) {
   const [h, m, s2] = [floorDiv(seconds, 3600), floorDiv(mod(seconds, 3600), 60), mod(seconds, 60)];
   return `${pad(h, 2)}:${pad(m, 2)}${s2 ? `:${pad(s2, 2)}` : ""}`;
 }
-function ordinal(n2) {
-  const tens = n2 % 100;
-  if (tens >= 11 && tens <= 13) return `${n2}th`;
-  return `${n2}${["th", "st", "nd", "rd"][n2 % 10] ?? "th"}`;
+function ordinal(n3) {
+  const tens = n3 % 100;
+  if (tens >= 11 && tens <= 13) return `${n3}th`;
+  return `${n3}${["th", "st", "nd", "rd"][n3 % 10] ?? "th"}`;
 }
-var days = (n2) => `${n2} ${n2 === 1 ? "day" : "days"}`;
+var days = (n3) => `${n3} ${n3 === 1 ? "day" : "days"}`;
 var TABLE_HEAD = ["#", "bytes", "as written", "comparison", "kind", "value", "from", "until"];
 function charAt(text, byte2) {
   let bytes4 = 0;
@@ -16672,20 +17853,20 @@ function countOf(rows4, today, first) {
     const [a, b] = rowDays(r);
     const [from2, to2] = [Math.max(a, today + 1), Math.min(b, first)];
     if (from2 > to2) return;
-    const n2 = to2 - from2 + 1;
-    total += n2;
+    const n3 = to2 - from2 + 1;
+    total += n3;
     let says2;
-    if (r.kind === "gap") says2 = `The ${r.months} months left out have ${n2} days: ${total} so far.`;
+    if (r.kind === "gap") says2 = `The ${r.months} months left out have ${n3} days: ${total} so far.`;
     else {
       const name = MONTHS[r.month - 1];
       const hasToday = today >= a && today <= b;
       const hasFirst = first >= a && first <= b;
-      if (hasToday && hasFirst) says2 = `${days(n2)} on in ${name} is the ${ordinal(dateOf(first).day)}: the filter starts on ${iso}.`;
-      else if (hasToday) says2 = `${days(n2)} ${n2 === 1 ? "is" : "are"} left in ${name} after the ${ordinal(dateOf(today).day)}.`;
-      else if (hasFirst) says2 = `${days(n2)} of ${name} ${n2 === 1 ? "makes" : "make"} ${total}: the filter starts on ${iso}.`;
-      else says2 = `${name} has ${n2} days: ${total} so far.`;
+      if (hasToday && hasFirst) says2 = `${days(n3)} on in ${name} is the ${ordinal(dateOf(first).day)}: the filter starts on ${iso}.`;
+      else if (hasToday) says2 = `${days(n3)} ${n3 === 1 ? "is" : "are"} left in ${name} after the ${ordinal(dateOf(today).day)}.`;
+      else if (hasFirst) says2 = `${days(n3)} of ${name} ${n3 === 1 ? "makes" : "make"} ${total}: the filter starts on ${iso}.`;
+      else says2 = `${name} has ${n3} days: ${total} so far.`;
     }
-    out.push({ row, from: from2, to: to2, days: n2, total, says: says2 });
+    out.push({ row, from: from2, to: to2, days: n3, total, says: says2 });
   });
   return out;
 }
@@ -16716,7 +17897,7 @@ function dayReads(c, z) {
   const rel = c.today === null ? "" : z === c.today ? ", today" : z > c.today ? `, ${days(z - c.today)} after today` : `, ${days(c.today - z)} before today`;
   return `${WEEKDAYS[weekdayOf(z)]} ${isoOf(z)}${rel}, ${inside2(c, z) ? "inside" : "outside"} the filter.`;
 }
-function story2(answer3, today) {
+function story3(answer3, today) {
   const query = answer3.query;
   const filters2 = answer3.filters.map((f, k) => shownOf(f, k, query));
   const covered2 = (a, b) => filters2.some((f) => a < f.chars[1] && b > f.chars[0]);
@@ -16763,13 +17944,13 @@ var CAL = {
   between: 9
 };
 var CHIP_GAP = 8;
-var STEM = 11;
+var STEM2 = 11;
 var KIND_CLASS = { money: "k-money", quantity: "k-quantity", time: "k-time", place: "k-place", other: "k-other" };
 function piecesOf(s2, a, b) {
-  const cuts = /* @__PURE__ */ new Set([a, b]);
-  for (const f of s2.filters) for (const c of [f.chars[0], f.chars[1], ...f.words ?? []]) if (c > a && c < b) cuts.add(c);
-  for (const [x, y] of s2.free) for (const c of [x, y]) if (c > a && c < b) cuts.add(c);
-  const at3 = [...cuts].sort((x, y) => x - y);
+  const cuts2 = /* @__PURE__ */ new Set([a, b]);
+  for (const f of s2.filters) for (const c of [f.chars[0], f.chars[1], ...f.words ?? []]) if (c > a && c < b) cuts2.add(c);
+  for (const [x, y] of s2.free) for (const c of [x, y]) if (c > a && c < b) cuts2.add(c);
+  const at3 = [...cuts2].sort((x, y) => x - y);
   const out = [];
   for (let i = 0; i + 1 < at3.length; i++) {
     const [from2, to2] = [at3[i], at3[i + 1]];
@@ -16847,11 +18028,11 @@ function calendarStage(s2, reduced) {
         const chars2 = s2.query.slice(p.from, p.to);
         if (p.filter !== null) {
           const f = s2.filters[p.filter];
-          const part3 = el("span", { class: `vc-surface ${KIND_CLASS[f.kind]}` }, p.words ? el("em", { class: "vc-words", text: chars2 }) : chars2);
+          const part4 = el("span", { class: `vc-surface ${KIND_CLASS[f.kind]}` }, p.words ? el("em", { class: "vc-words", text: chars2 }) : chars2);
           const k = p.filter;
-          pointAt(part3, () => point(k), () => point(null));
-          surfaceEls[k].push(part3);
-          text.append(part3);
+          pointAt(part4, () => point(k), () => point(null));
+          surfaceEls[k].push(part4);
+          text.append(part4);
         } else if (p.free !== null) {
           const word = el("span", { class: "vc-free", text: chars2 });
           freeEls.push(word);
@@ -16897,8 +18078,8 @@ function calendarStage(s2, reduced) {
       }
       const rows4 = Math.max(...placed2.map((p) => p.row)) + 1;
       const heights = Array.from({ length: rows4 }, (_, r) => Math.max(...placed2.filter((p) => p.row === r).map((p) => chipEls[p.k].offsetHeight)));
-      const tops = heights.map((_, r) => STEM + heights.slice(0, r).reduce((a, h) => a + h + CHIP_GAP, 0));
-      band.style.height = `${STEM + heights.reduce((a, h) => a + h + CHIP_GAP, 0)}px`;
+      const tops = heights.map((_, r) => STEM2 + heights.slice(0, r).reduce((a, h) => a + h + CHIP_GAP, 0));
+      band.style.height = `${STEM2 + heights.reduce((a, h) => a + h + CHIP_GAP, 0)}px`;
       for (const p of placed2) {
         const top = tops[p.row];
         chipEls[p.k].style.left = `${n(p.x)}px`;
@@ -16923,7 +18104,7 @@ function calendarStage(s2, reduced) {
     root.classList.toggle("vc-still", !animate);
     s2.filters.forEach((_, i) => {
       const on = i < next.marks;
-      for (const part3 of surfaceEls[i]) part3.classList.toggle("on", on);
+      for (const part4 of surfaceEls[i]) part4.classList.toggle("on", on);
       chipEls[i]?.classList.toggle("on", on);
       stemEls[i]?.classList.toggle("on", on);
     });
@@ -16941,7 +18122,7 @@ function calendarStage(s2, reduced) {
   const point = (k) => {
     lit = k;
     s2.filters.forEach((_, i) => {
-      for (const part3 of surfaceEls[i]) part3.classList.toggle("lit", i === k);
+      for (const part4 of surfaceEls[i]) part4.classList.toggle("lit", i === k);
       chipEls[i]?.classList.toggle("lit", i === k);
     });
     cal?.lit(k !== null && s2.calendar?.filter === k);
@@ -16968,7 +18149,7 @@ function calendarStage(s2, reduced) {
     point(next);
   });
   queryBox.addEventListener("blur", () => lit !== null && point(null));
-  const layout2 = () => {
+  const layout3 = () => {
     const width = root.clientWidth;
     if (!width || Math.abs(width - drawnWidth) < 1) return;
     drawnWidth = width;
@@ -16979,7 +18160,7 @@ function calendarStage(s2, reduced) {
     paint(s2.frames.indexOf(frame2), false);
     if (lit !== null) point(lit);
   };
-  new ResizeObserver(layout2).observe(root);
+  new ResizeObserver(layout3).observe(root);
   return {
     root,
     legend: legend2,
@@ -17206,8 +18387,8 @@ function legendOf(s2) {
 }
 
 // demo/web/src/learn/runs/filters.ts
-var FRAME_MS3 = 3e3;
-var MOVE_MS3 = 1100;
+var FRAME_MS4 = 3e3;
+var MOVE_MS4 = 1100;
 function filterPicks(settings) {
   return [
     { kind: "line", key: "query", label: "Query", value: settings.one("query") ?? "" },
@@ -17238,11 +18419,11 @@ var filters = recipe({
   request: filterRequest,
   call: (request, ctx) => ctx.clients.analysis.analyzeQuery(request, { signal: ctx.signal }),
   draw(box6, answer3, request) {
-    const s2 = story2({ ...answer3, query: answer3.query || request.query }, parseIso(request.referenceDateIso));
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: s2.summary }), figure4(s2));
+    const s2 = story3({ ...answer3, query: answer3.query || request.query }, parseIso(request.referenceDateIso));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: s2.summary }), figure5(s2));
   }
 });
-function figure4(s2) {
+function figure5(s2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const frames = s2.frames;
   const says2 = el("p", { class: "turbo-says vc-says-now", role: "status" });
@@ -17264,7 +18445,7 @@ function figure4(s2) {
       says2.textContent = frames[at3].says;
       stage.show(at3, forward && !reduced);
     },
-    { ms: FRAME_MS3, times: readingTimes(frames.map((f) => f.says), FRAME_MS3, MOVE_MS3), label: "Filters on a calendar", reduced, autoplay: true }
+    { ms: FRAME_MS4, times: readingTimes(frames.map((f) => f.says), FRAME_MS4, MOVE_MS4), label: "Filters on a calendar", reduced, autoplay: true }
   );
   const table2 = el(
     "table",
@@ -17293,9 +18474,9 @@ function seed64(seed) {
   if (s2 < 0n || s2 > MASK) throw new Error(`the seed ${s2} is not between 0 and 2^64 - 1`);
   return s2;
 }
-function seedState(seed, n2, k) {
+function seedState(seed, n3, k) {
   let h = FNV_OFFSET;
-  for (const v of [seed64(seed), BigInt(n2), BigInt(k)]) {
+  for (const v of [seed64(seed), BigInt(n3), BigInt(k)]) {
     for (let b = 0n; b < 8n; b++) {
       h ^= v >> 8n * b & 0xffn;
       h = h * FNV_PRIME & MASK;
@@ -17317,8 +18498,8 @@ var Rng = class {
     return x;
   }
   /** A row index below `n`, as `(next_u64() as usize) % n`. */
-  below(n2) {
-    return Number(this.next() % BigInt(n2));
+  below(n3) {
+    return Number(this.next() % BigInt(n3));
   }
   unit() {
     return Number(this.next() >> 11n) * (1 / 2 ** 53);
@@ -17335,14 +18516,14 @@ function scaled(row, index) {
     if (!Number.isFinite(row[d])) throw new Error(`row ${index} holds ${row[d]} at position ${d}, which is not a finite number`);
     sq += row[d] * row[d];
   }
-  const n2 = Math.sqrt(sq);
-  if (n2 <= 1e-12 || !Number.isFinite(n2)) throw new Error(`row ${index} has length 0, so it has no direction to scale to length 1`);
-  return row.map((x) => x / n2);
+  const n3 = Math.sqrt(sq);
+  if (n3 <= 1e-12 || !Number.isFinite(n3)) throw new Error(`row ${index} has length 0, so it has no direction to scale to length 1`);
+  return row.map((x) => x / n3);
 }
 function kmeans(rows4, k, seed, maxIters = 25) {
   if (!Number.isInteger(k) || k < 1) throw new Error(`k-means needs at least one centroid, not ${k}`);
-  const n2 = rows4.length;
-  if (n2 < k) throw new Error(`k-means needs at least ${k} rows to train ${k} centroids, and has ${n2}`);
+  const n3 = rows4.length;
+  if (n3 < k) throw new Error(`k-means needs at least ${k} rows to train ${k} centroids, and has ${n3}`);
   const dim = rows4[0].length;
   if (dim === 0) throw new Error("k-means needs rows with at least one number");
   rows4.forEach((r, i) => {
@@ -17351,24 +18532,24 @@ function kmeans(rows4, k, seed, maxIters = 25) {
   const iters = maxIters === 0 ? 25 : maxIters;
   const s2 = seed64(seed);
   const unitRows = rows4.map(scaled);
-  const rng = new Rng(seedState(s2, n2, k));
-  const picks = [rng.below(n2)];
-  const minDist = new Array(n2).fill(2);
+  const rng = new Rng(seedState(s2, n3, k));
+  const picks = [rng.below(n3)];
+  const minDist = new Array(n3).fill(2);
   for (let c = 1; c < k; c++) {
     const last4 = unitRows[picks[picks.length - 1]];
     let total = 0;
-    for (let i = 0; i < n2; i++) {
+    for (let i = 0; i < n3; i++) {
       const cos = Math.min(1, Math.max(-1, dot5(unitRows[i], last4)));
       const d = Math.max(0, 1 - cos);
       if (d < minDist[i]) minDist[i] = d;
       total += minDist[i];
     }
-    let chosen = n2 - 1;
-    if (total <= 1e-12) chosen = rng.below(n2);
+    let chosen = n3 - 1;
+    if (total <= 1e-12) chosen = rng.below(n3);
     else {
       const target = rng.unit() * total;
       let acc = 0;
-      for (let i = 0; i < n2; i++) {
+      for (let i = 0; i < n3; i++) {
         acc += minDist[i];
         if (acc >= target) {
           chosen = i;
@@ -17380,14 +18561,14 @@ function kmeans(rows4, k, seed, maxIters = 25) {
   }
   const start3 = picks.map((p) => unitRows[p].slice());
   const centers = start3.map((c) => c.slice());
-  const assign = new Array(n2).fill(0);
+  const assign = new Array(n3).fill(0);
   const passes = [];
   let converged = false;
   for (let it = 0; it < iters; it++) {
     const moved = [];
     const counts3 = new Array(k).fill(0);
     const sums = Array.from({ length: k }, () => new Array(dim).fill(0));
-    for (let i = 0; i < n2; i++) {
+    for (let i = 0; i < n3; i++) {
       const row = unitRows[i];
       let best2 = 0;
       let bestCos = -Infinity;
@@ -17403,11 +18584,11 @@ function kmeans(rows4, k, seed, maxIters = 25) {
         moved.push(i);
       }
       counts3[best2]++;
-      const sum2 = sums[best2];
-      for (let d = 0; d < dim; d++) sum2[d] += row[d];
+      const sum3 = sums[best2];
+      for (let d = 0; d < dim; d++) sum3[d] += row[d];
     }
     for (let c = 0; c < k; c++) {
-      if (counts3[c] === 0) centers[c] = unitRows[rng.below(n2)].slice();
+      if (counts3[c] === 0) centers[c] = unitRows[rng.below(n3)].slice();
       else {
         const norm2 = Math.sqrt(dot5(sums[c], sums[c]));
         if (norm2 > 1e-12) centers[c] = sums[c].map((x) => x / norm2);
@@ -17421,7 +18602,7 @@ function kmeans(rows4, k, seed, maxIters = 25) {
   }
   const counts2 = new Array(k).fill(0);
   let cosSum = 0;
-  for (let i = 0; i < n2; i++) {
+  for (let i = 0; i < n3; i++) {
     counts2[assign[i]]++;
     cosSum += dot5(unitRows[i], centers[assign[i]]);
   }
@@ -17434,7 +18615,7 @@ function kmeans(rows4, k, seed, maxIters = 25) {
     assign: assign.slice(),
     centers: centers.map((c) => c.slice()),
     counts: counts2,
-    meanCosine: cosSum / n2,
+    meanCosine: cosSum / n3,
     converged
   };
 }
@@ -17452,7 +18633,7 @@ function cellTag(j) {
   return `cell_${j}`;
 }
 var f34 = (x) => x.toFixed(3);
-var count3 = (n2, one2, many2 = `${one2}s`) => `${n2} ${n2 === 1 ? one2 : many2}`;
+var count3 = (n3, one2, many2 = `${one2}s`) => `${n3} ${n3 === 1 ? one2 : many2}`;
 function quoted2(text, most) {
   return `"${text.length > most ? `${text.slice(0, most - 3)}...` : text}"`;
 }
@@ -17466,8 +18647,8 @@ function dot6(a, b) {
 }
 var NAMED = 2;
 var POOL = 0.7;
-function kscenes(p, run4) {
-  const n2 = p.rows.length;
+function kscenes(p, run5) {
+  const n3 = p.rows.length;
   const up = [0, 1, 0];
   const pools = (pins2, when2) => pins2.length ? { sites: pins2.map((x) => ({ at: x.at, hue: x.hue })), sharp: 9, opacity: 0.72, spread: 1, pool: POOL, ...when2 ? { when: when2 } : {} } : { sites: [], sharp: 1, opacity: 0, spread: 0 };
   const scene = (dots, pins2, links, says2, travel) => ({ face: p.face, up, dots, pins: pins2, links, flash: [], wash: pools(pins2, travel), says: says2 });
@@ -17482,37 +18663,37 @@ function kscenes(p, run4) {
   const link2 = (i, cluster) => ({ id: `l${i}-${cluster}`, dot: `d${i}`, pin: `k${cluster}`, hue: cellHue(cluster), opacity: 0.55, drawn: 1, kind: "arc" });
   const sizes = (counts2) => counts2.length === 1 ? `one cluster of ${counts2[0]}` : `clusters of ${listed3(counts2.map(String))}`;
   const out = [];
-  const turns = inTurn(n2);
+  const turns = inTurn(n3);
   out.push(
     scene(
       p.texts.map((_, i) => ({ ...grey(i), when: turns[i] })),
       [],
       [],
-      `${count3(n2, "sentence")} with no labels, each a dot where its vector puts it. k-means will group them into ${count3(run4.k, "cluster")} without being told what any of them is about.`
+      `${count3(n3, "sentence")} with no labels, each a dot where its vector puts it. k-means will group them into ${count3(run5.k, "cluster")} without being told what any of them is about.`
     )
   );
-  const picked2 = new Map(run4.picks.map((row, j) => [row, j]));
-  const pickTurns = inTurn(run4.k);
+  const picked2 = new Map(run5.picks.map((row, j) => [row, j]));
+  const pickTurns = inTurn(run5.k);
   out.push(
     scene(
       p.texts.map((_, i) => picked2.has(i) ? { ...inCluster(i, picked2.get(i), p.rows[i], 0.9), reads: `${quoted2(p.texts[i], 120)} Picked as the first centroid of ${cellTag(picked2.get(i))}.` } : grey(i)),
-      run4.picks.map((row, j) => ({ ...pin(j, p.at[row].at, `The centroid of ${cellTag(j)} starts at ${quoted2(p.texts[row], 120)}`), when: pickTurns[j] })),
+      run5.picks.map((row, j) => ({ ...pin(j, p.at[row].at, `The centroid of ${cellTag(j)} starts at ${quoted2(p.texts[row], 120)}`), when: pickTurns[j] })),
       [],
-      `Seed ${run4.seed} picks ${run4.k === 1 ? "one sentence as the first centroid" : `${run4.k} of the sentences as the first centroids. The first is drawn at random, and each next one is likelier the farther it lies from those already picked (k-means++)`}. Point at a centroid to read its sentence.`
+      `Seed ${run5.seed} picks ${run5.k === 1 ? "one sentence as the first centroid" : `${run5.k} of the sentences as the first centroids. The first is drawn at random, and each next one is likelier the farther it lies from those already picked (k-means++)`}. Point at a centroid to read its sentence.`
     )
   );
   const centroidsAt = (centroids3) => centroids3.map((c) => place3(c, p.axes).at);
-  let pins = run4.picks.map((row, j) => pin(j, p.at[row].at, `The centroid of ${cellTag(j)}, at ${quoted2(p.texts[row], 120)}`));
-  run4.passes.forEach((pass, at3) => {
+  let pins = run5.picks.map((row, j) => pin(j, p.at[row].at, `The centroid of ${cellTag(j)}, at ${quoted2(p.texts[row], 120)}`));
+  run5.passes.forEach((pass, at3) => {
     const number = at3 + 1;
-    const before = at3 === 0 ? run4.start : run4.passes[at3 - 1].centers;
+    const before = at3 === 0 ? run5.start : run5.passes[at3 - 1].centers;
     const moved = new Set(pass.moved);
     const placed2 = centroidsAt(pass.centers);
     const after2 = pass.centers.map((_, j) => pin(j, placed2[j], `The centroid of ${cellTag(j)}: the average of ${count3(pass.counts[j], "sentence")}, normalized.`));
     const lost = pass.counts.map((c, j) => c === 0 ? cellTag(j) : "").filter(Boolean);
     const restart = lost.length ? ` ${listed3(lost)} took no sentence, so ${lost.length === 1 ? "its centroid starts" : "their centroids start"} again at a sentence the seed picks.` : "";
     if (at3 === 0) {
-      const draws = inTurn(n2);
+      const draws = inTurn(n3);
       out.push(
         scene(
           p.texts.map((_, i) => inCluster(i, pass.assign[i], before[pass.assign[i]], 0)),
@@ -17544,26 +18725,26 @@ function kscenes(p, run4) {
     }
     pins = after2;
   });
-  const ending = run4.converged ? run4.passes.length > 1 ? `Iteration ${run4.passes.length} changes nothing, so the run stops.` : "With one centroid nothing can change, so the run stops." : `The run stops after ${run4.passes.length} iterations, the most the trainer makes, with sentences still changing cluster.`;
+  const ending2 = run5.converged ? run5.passes.length > 1 ? `Iteration ${run5.passes.length} changes nothing, so the run stops.` : "With one centroid nothing can change, so the run stops." : `The run stops after ${run5.passes.length} iterations, the most the trainer makes, with sentences still changing cluster.`;
   out.push(
     scene(
-      p.texts.map((_, i) => inCluster(i, run4.assign[i], run4.centers[run4.assign[i]], 0)),
-      centroidsAt(run4.centers).map((at3, j) => pin(j, at3, `The centroid of ${cellTag(j)}: the average of ${count3(run4.counts[j], "sentence")}, normalized.`)),
-      p.texts.map((_, i) => link2(i, run4.assign[i])),
-      `${ending} ${sizes(run4.counts)[0].toUpperCase()}${sizes(run4.counts).slice(1)}; mean cosine ${f34(run4.meanCosine)}: each sentence's cosine to its own centroid, averaged.`
+      p.texts.map((_, i) => inCluster(i, run5.assign[i], run5.centers[run5.assign[i]], 0)),
+      centroidsAt(run5.centers).map((at3, j) => pin(j, at3, `The centroid of ${cellTag(j)}: the average of ${count3(run5.counts[j], "sentence")}, normalized.`)),
+      p.texts.map((_, i) => link2(i, run5.assign[i])),
+      `${ending2} ${sizes(run5.counts)[0].toUpperCase()}${sizes(run5.counts).slice(1)}; mean cosine ${f34(run5.meanCosine)}: each sentence's cosine to its own centroid, averaged.`
     )
   );
   return out;
 }
 
 // demo/web/src/learn/runs/kmeans.ts
-var FRAME_MS4 = 3e3;
-var MOVE_MS4 = 1300;
+var FRAME_MS5 = 3e3;
+var MOVE_MS5 = 1300;
 var K2 = 3;
 var SEED = 1;
 var RESTARTS = 50;
 var MOST_RESTARTS = 500;
-function models5(served2) {
+function models6(served2) {
   return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
 }
 function whole2(settings, key4, otherwise, least) {
@@ -17578,8 +18759,8 @@ var f35 = (x) => x.toFixed(3);
 function compare(rows4, k, restarts) {
   const outcomes = [];
   for (let seed = 1; seed <= restarts; seed++) {
-    const run4 = kmeans(rows4, k, seed);
-    outcomes.push({ seed, meanCosine: run4.meanCosine, counts: run4.counts, iterations: run4.passes.length });
+    const run5 = kmeans(rows4, k, seed);
+    outcomes.push({ seed, meanCosine: run5.meanCosine, counts: run5.counts, iterations: run5.passes.length });
   }
   const best2 = Math.max(...outcomes.map((o) => o.meanCosine));
   return { outcomes, best: best2, reach: outcomes.filter((o) => best2 - o.meanCosine < 1e-9).map((o) => o.seed) };
@@ -17587,7 +18768,7 @@ function compare(rows4, k, restarts) {
 var kmeansRun = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models5(ctx.served)];
+    const [want, served2] = [settings.one("model"), models6(ctx.served)];
     if (!ctx.served) return "";
     if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
     return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
@@ -17595,7 +18776,7 @@ var kmeansRun = recipe({
   picks(settings, ctx) {
     const texts2 = { kind: "lines", key: "text", label: "Sentences to group, one per line", values: settings.all("text") };
     if (settings.one("model")) return [texts2];
-    const options2 = models5(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
+    const options2 = models6(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
     return [{ kind: "choice", key: "model", label: "Model", options: options2 }, texts2];
   },
   request(settings, ctx) {
@@ -17606,7 +18787,7 @@ var kmeansRun = recipe({
     const restarts = Math.min(MOST_RESTARTS, whole2(settings, "restarts", RESTARTS, 0));
     if (texts2.length < k) throw new Error(`k-means needs at least ${k} sentences to make ${k} clusters, and has ${texts2.length}`);
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? models5(ctx.served)[0] ?? "",
+      modelName: settings.one("model") ?? models6(ctx.served)[0] ?? "",
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts2.length)], contents: { bytesContents: texts2.map((t) => encoder.encode(t)) } }]
     });
     sent2.set(request, { texts: texts2, k, seed, restarts });
@@ -17614,29 +18795,29 @@ var kmeansRun = recipe({
   },
   call: (request, ctx) => ctx.clients.inference.modelInfer(request, { signal: ctx.signal }),
   draw(box6, answer3, request, ctx) {
-    const parts = sent2.get(request);
-    if (!parts) throw new Error("the request's sentences are not known");
-    const raw = vectorsOf(answer3, parts.texts.length);
+    const parts2 = sent2.get(request);
+    if (!parts2) throw new Error("the request's sentences are not known");
+    const raw = vectorsOf(answer3, parts2.texts.length);
     const scaled2 = raw.some((v) => Math.abs(length(v) - 1) > 1e-3);
-    const p = kplan(parts.texts, raw.map(unit2));
+    const p = kplan(parts2.texts, raw.map(unit2));
     const on = where(ctx.served, request.modelName);
     box6.replaceChildren(
       el("p", { class: "turbo-note turbo-where", text: `${request.modelName} answered${on ? ` on ${on}` : ""}: ${raw.length} vectors of ${raw[0].length} numbers each${scaled2 ? ", scaled here to length 1" : ""}. The clustering is done in this page.` }),
-      figure5(p, parts.k, parts.seed, parts.restarts)
+      figure6(p, parts2.k, parts2.seed, parts2.restarts)
     );
   }
 });
-function figure5(p, k0, first, restarts) {
+function figure6(p, k0, first, restarts) {
   let k = k0;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const says2 = el("p", { class: "turbo-says", role: "status" });
   const idle = "Point at a dot, a centroid or a row of the table to read it.";
   const pointed = el("p", { class: "turbo-pointed", text: idle });
   const ball = globe("Sentences grouped into clusters on a globe", reduced);
-  const swatch = (hue2) => el("i", { class: "turbo-swatch", style: `background: ${hueName(hue2)}` });
+  const swatch2 = (hue2) => el("i", { class: "turbo-swatch", style: `background: ${hueName(hue2)}` });
   const legend2 = el("p", { class: "turbo-legend" });
   const key4 = () => legend2.replaceChildren(
-    ...Array.from({ length: k }, (_, j) => el("span", {}, swatch(cellHue(j)), cellTag(j))),
+    ...Array.from({ length: k }, (_, j) => el("span", {}, swatch2(cellHue(j)), cellTag(j))),
     el("span", {}, el("i", { class: "turbo-swatch pin" }), "a centroid"),
     el("span", {}, el("i", { class: "turbo-swatch" }), "in no cluster yet")
   );
@@ -17656,16 +18837,16 @@ function figure5(p, k0, first, restarts) {
     ball.point(id);
     point(id);
   };
-  const table2 = (run4) => {
+  const table2 = (run5) => {
     rows4 = new Array(p.texts.length);
     const body2 = [];
     const order = [];
     for (let j = 0; j < k; j++) {
       p.texts.forEach((text, i) => {
-        if (run4.assign[i] !== j) return;
+        if (run5.assign[i] !== j) return;
         let cosine3 = 0;
-        for (let d = 0; d < p.rows[i].length; d++) cosine3 += p.rows[i][d] * run4.centers[j][d];
-        const row = el("tr", {}, el("td", {}, swatch(cellHue(j)), cellTag(j)), el("td", { class: "cell", text: f35(cosine3) }), el("th", { scope: "row", text }));
+        for (let d = 0; d < p.rows[i].length; d++) cosine3 += p.rows[i][d] * run5.centers[j][d];
+        const row = el("tr", {}, el("td", {}, swatch2(cellHue(j)), cellTag(j)), el("td", { class: "cell", text: f35(cosine3) }), el("th", { scope: "row", text }));
         rows4[i] = row;
         body2.push(row);
         order.push(i);
@@ -17673,11 +18854,11 @@ function figure5(p, k0, first, restarts) {
     }
     const box6 = el(
       "div",
-      { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": `The clusters of seed ${run4.seed}` },
+      { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": `The clusters of seed ${run5.seed}` },
       el(
         "table",
         { class: "turbo-matrix turbo-verdicts turbo-cells" },
-        el("caption", { text: `Seed ${run4.seed}: ${run4.k === 1 ? `one cluster of ${run4.counts[0]}` : `clusters of ${listed3(run4.counts.map(String))}`}, mean cosine ${f35(run4.meanCosine)}, after ${run4.passes.length} ${run4.passes.length === 1 ? "iteration" : "iterations"}. Each sentence with its cluster and its cosine to that cluster's centroid.` }),
+        el("caption", { text: `Seed ${run5.seed}: ${run5.k === 1 ? `one cluster of ${run5.counts[0]}` : `clusters of ${listed3(run5.counts.map(String))}`}, mean cosine ${f35(run5.meanCosine)}, after ${run5.passes.length} ${run5.passes.length === 1 ? "iteration" : "iterations"}. Each sentence with its cluster and its cosine to that cluster's centroid.` }),
         el("tr", {}, el("th", { scope: "col", text: "cluster" }), el("th", { scope: "col", text: "cosine" }), el("th", { scope: "col", text: "sentence" })),
         body2
       )
@@ -17688,21 +18869,21 @@ function figure5(p, k0, first, restarts) {
   let current3 = first;
   const play = (seed, moving) => {
     current3 = seed;
-    const run4 = kmeans(p.rows, k, seed);
-    frames = kscenes(p, run4);
-    let opening = true;
+    const run5 = kmeans(p.rows, k, seed);
+    frames = kscenes(p, run5);
+    let opening2 = true;
     const next = clock(
       frames.length,
       (frame2) => {
         at3 = frame2;
         says2.textContent = frames[at3].says;
-        ball.show(frames[at3], opening ? moving ? 1500 : 500 : MOVE_MS4);
-        opening = false;
+        ball.show(frames[at3], opening2 ? moving ? 1500 : 500 : MOVE_MS5);
+        opening2 = false;
       },
-      { ms: FRAME_MS4, times: readingTimes(frames.map((f) => f.says), FRAME_MS4, MOVE_MS4), label: "k-means on a globe", reduced, autoplay: true }
+      { ms: FRAME_MS5, times: readingTimes(frames.map((f) => f.says), FRAME_MS5, MOVE_MS5), label: "k-means on a globe", reduced, autoplay: true }
     );
     ticker.replaceChildren(next);
-    clusters.replaceChildren(table2(run4));
+    clusters.replaceChildren(table2(run5));
     mark();
   };
   let bars = [];
@@ -17715,17 +18896,17 @@ function figure5(p, k0, first, restarts) {
     const value = Number(box6.value);
     return /^\d+$/.test(box6.value.trim()) && Number.isSafeInteger(value) ? value : null;
   };
-  const strip2 = el("div", { class: "turbo-seeds" });
+  const strip3 = el("div", { class: "turbo-seeds" });
   const replay = () => {
     const [seed, want] = [numberIn(seedBox), numberIn(clusterBox)];
-    const fits = want !== null && want >= 1 && want <= most;
-    bad.textContent = seed === null ? " A seed is a whole number, 0 or more." : fits ? "" : ` Clusters is a whole number from 1 to ${most}.`;
-    if (seed === null || !fits) return;
+    const fits2 = want !== null && want >= 1 && want <= most;
+    bad.textContent = seed === null ? " A seed is a whole number, 0 or more." : fits2 ? "" : ` Clusters is a whole number from 1 to ${most}.`;
+    if (seed === null || !fits2) return;
     if (want !== k) {
       k = want;
       key4();
-      strip2.replaceChildren();
-      strip2.classList.remove("risen");
+      strip3.replaceChildren();
+      strip3.classList.remove("risen");
       bars = [];
     }
     play(seed, false);
@@ -17767,10 +18948,10 @@ function figure5(p, k0, first, restarts) {
         )
       )
     );
-    strip2.classList.remove("risen");
-    strip2.replaceChildren(el("div", { class: "turbo-seed-bars", role: "group", "aria-label": `Seeds 1 to ${restarts} by mean cosine` }, bars.map((b) => b.bar)), summary2, numbers);
+    strip3.classList.remove("risen");
+    strip3.replaceChildren(el("div", { class: "turbo-seed-bars", role: "group", "aria-label": `Seeds 1 to ${restarts} by mean cosine` }, bars.map((b) => b.bar)), summary2, numbers);
     mark();
-    requestAnimationFrame(() => strip2.classList.add("risen"));
+    requestAnimationFrame(() => strip3.classList.add("risen"));
   });
   play(first, true);
   return el(
@@ -17778,7 +18959,7 @@ function figure5(p, k0, first, restarts) {
     { class: "turbo-kmeans" },
     el("div", { class: "turbo-stage" }, says2, ball.root, legend2, ticker, pointed),
     el("div", { class: "turbo-controls turbo-seed-row" }, el("label", { class: "turbo-pick" }, "Seed ", seedBox), el("label", { class: "turbo-pick" }, "Clusters ", clusterBox), again, restarts > 0 ? many2 : null, bad),
-    strip2,
+    strip3,
     clusters
   );
 }
@@ -17882,13 +19063,13 @@ var RELATIONS = {
 };
 
 // demo/web/src/viz/streamstory.ts
-function group(n2) {
-  const [whole4, part3] = String(Math.abs(n2)).split(".");
-  const grouped3 = whole4.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${n2 < 0 ? "-" : ""}${grouped3}${part3 === void 0 ? "" : `.${part3}`}`;
+function group(n3) {
+  const [whole4, part4] = String(Math.abs(n3)).split(".");
+  const grouped4 = whole4.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${n3 < 0 ? "-" : ""}${grouped4}${part4 === void 0 ? "" : `.${part4}`}`;
 }
-function counted2(n2, one2, many2 = `${one2}s`) {
-  return `${group(n2)} ${n2 === 1 ? one2 : many2}`;
+function counted2(n3, one2, many2 = `${one2}s`) {
+  return `${group(n3)} ${n3 === 1 ? one2 : many2}`;
 }
 function listed4(items) {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -18033,8 +19214,8 @@ function mentionRow(m) {
 }
 function ledgerValue(m) {
   const typed2 = m.annotations.filter((r) => r.value.case !== "number");
-  const parts = typed2.length ? [...typed2.filter((r) => kindOfValue(r.value) === m.kind), ...KINDS2.filter((k) => k !== m.kind).flatMap((k) => typed2.filter((r) => kindOfValue(r.value) === k))] : m.annotations;
-  return [...new Set(parts.map((r) => valueText(r.value)))].join(" and ");
+  const parts2 = typed2.length ? [...typed2.filter((r) => kindOfValue(r.value) === m.kind), ...KINDS2.filter((k) => k !== m.kind).flatMap((k) => typed2.filter((r) => kindOfValue(r.value) === k))] : m.annotations;
+  return [...new Set(parts2.map((r) => valueText(r.value)))].join(" and ");
 }
 function fieldsOf(v) {
   const out = [];
@@ -18114,8 +19295,8 @@ var bytesOf = (text) => enc.encode(text).length;
 var dateSays = (doc2) => doc2.date ? `The document date is ${doc2.date.iso}.` : "The text has no date.";
 function summaryLine(doc2, mentions) {
   const c = countsOf(doc2);
-  const parts = [plural(c.numbers, "number", "numbers"), plural(c.money, "amount of money", "amounts of money"), plural(c.quantities, "quantity", "quantities"), plural(c.dates, "date", "dates"), plural(c.times, "time", "times")];
-  return `${plural(mentions.length, "mention", "mentions")} in ${plural(bytesOf(doc2.text), "byte", "bytes")}: ${listed5(parts)}. ${dateSays(doc2)}`;
+  const parts2 = [plural(c.numbers, "number", "numbers"), plural(c.money, "amount of money", "amounts of money"), plural(c.quantities, "quantity", "quantities"), plural(c.dates, "date", "dates"), plural(c.times, "time", "times")];
+  return `${plural(mentions.length, "mention", "mentions")} in ${plural(bytesOf(doc2.text), "byte", "bytes")}: ${listed5(parts2)}. ${dateSays(doc2)}`;
 }
 function mentionsCaption(doc2, mentions) {
   return `${plural(mentions.length, "mention", "mentions")} in ${plural(bytesOf(doc2.text), "byte", "bytes")}.`;
@@ -18129,8 +19310,8 @@ function mentionReads(m) {
   const of = (c) => m.annotations.filter((r) => r.value.case === c).map((r) => valueText(r.value));
   const group2 = (values2, one2, many2) => values2.length ? [`${values2.length === 1 ? one2 : many2} ${listed5(values2)}`] : [];
   const times = m.annotations.flatMap((r) => r.value.case === "time" ? [`${r.value.timex ? `the time ${r.value.timex}` : "a time with no value"}${r.value.ambiguous ? ", marked ambiguous" : ""}`] : []);
-  const parts = [...group2(of("number"), "the number", "the numbers"), ...group2(of("money"), "the amount", "the amounts"), ...group2(of("quantity"), "the quantity", "the quantities"), ...group2(of("temporal"), "the date", "the dates"), ...times];
-  return `"${m.written}" at bytes ${m.start} to ${m.end}: ${listed5(parts)}.`;
+  const parts2 = [...group2(of("number"), "the number", "the numbers"), ...group2(of("money"), "the amount", "the amounts"), ...group2(of("quantity"), "the quantity", "the quantities"), ...group2(of("temporal"), "the date", "the dates"), ...times];
+  return `"${m.written}" at bytes ${m.start} to ${m.end}: ${listed5(parts2)}.`;
 }
 function movesForward(before, next) {
   if (!before || STEP_ORDER.indexOf(next.step) <= STEP_ORDER.indexOf(before.step)) return false;
@@ -18143,7 +19324,7 @@ function timeNoun(kind) {
   if (kind === "duration") return "the length of time";
   return "the value";
 }
-function story3(doc2) {
+function story4(doc2) {
   const mentions = mentionsOf(doc2);
   if (!mentions.length) return [{ step: "none", says: "The server found no number, amount, quantity, date or time in this text.", numbers: false, arrived: [], entering: null, lit: [], stamp: false }];
   const of = (c) => sorted2(doc2.annotations.filter((r) => r.value.case === c));
@@ -18232,7 +19413,7 @@ function grouped2(plain5) {
   if (whole4 === void 0) return plain5;
   return `${sign2}${whole4.replace(/\B(?=(?:\d{3})+$)/g, ",")}${rest2}`;
 }
-var once = (parts) => [...new Set(parts)].join(" and ");
+var once = (parts2) => [...new Set(parts2)].join(" and ");
 function amountOf(values2) {
   return `(${once(values2.flatMap((v) => v.case === "money" ? [`${grouped2(v.plainAmount)} ${v.currency}`] : []))})`;
 }
@@ -18272,9 +19453,9 @@ var FOUND_NAME = "What the server finds with no model. The arrow keys move from 
 var NONE3 = "none in this sample";
 function rowsOf(found2) {
   const of = (kind) => found2.marks.flatMap((m, i) => m.kind === kind ? [{ text: m.item, mark: i }] : []);
-  const n2 = found2.sentences.length;
+  const n3 = found2.sentences.length;
   return [
-    { kind: "sentence", label: "Sentences", items: n2 ? [{ text: group(n2), mark: null }] : [] },
+    { kind: "sentence", label: "Sentences", items: n3 ? [{ text: group(n3), mark: null }] : [] },
     { kind: "place", label: "Places", items: of("place") },
     { kind: "date", label: "Dates", items: of("date") },
     { kind: "money", label: "Money", items: of("money") }
@@ -18299,10 +19480,10 @@ function markReads(found2, mark) {
 }
 function piecesOf2(found2) {
   const bytes4 = enc2.encode(found2.text);
-  const cuts = /* @__PURE__ */ new Set([0, bytes4.length]);
-  for (const s2 of found2.sentences) cuts.add(s2.start).add(s2.end);
-  for (const m of found2.marks) cuts.add(m.start).add(m.end);
-  const at3 = [...cuts].sort((a, b) => a - b);
+  const cuts2 = /* @__PURE__ */ new Set([0, bytes4.length]);
+  for (const s2 of found2.sentences) cuts2.add(s2.start).add(s2.end);
+  for (const m of found2.marks) cuts2.add(m.start).add(m.end);
+  const at3 = [...cuts2].sort((a, b) => a - b);
   return at3.slice(0, -1).map((start3, i) => {
     const end = at3[i + 1];
     const over = found2.marks.flatMap((m, k) => m.start <= start3 && end <= m.end ? [k] : []);
@@ -18432,8 +19613,8 @@ function lemmaWords(typed2) {
   const { sentences: sentences2, words: words2, said: said4 } = readWords(typed2, "turbo:lemmas", (a) => a.value.case === "lemma" ? [a.value.value.targetIndex, a.value.value.lemma] : null);
   const lemma = (w) => said4.get(w.n - 1) ?? "";
   const rows4 = words2.filter((w) => lemma(w) && lemma(w).toLowerCase() !== w.text.toLowerCase()).map((w) => ({ word: w.text, lemma: lemma(w) }));
-  const [n2, m] = [group(rows4.length), counted2(words2.length, "word")];
-  const line2 = !rows4.length ? `None of the ${m} differs from its dictionary form.` : `${n2} of ${m} ${rows4.length === 1 ? "is not in its" : "are not in their"} dictionary form.`;
+  const [n3, m] = [group(rows4.length), counted2(words2.length, "word")];
+  const line2 = !rows4.length ? `None of the ${m} differs from its dictionary form.` : `${n3} of ${m} ${rows4.length === 1 ? "is not in its" : "are not in their"} dictionary form.`;
   return { kind: "lemmas", line: line2, says: line2, rows: rows4, every: { head: ["#", "Word", "Lemma"], groups: grouping(words2, sentences2, (w) => [lemma(w)]) } };
 }
 
@@ -18492,13 +19673,13 @@ function becauseLines(entry, asked4) {
   return [...new Set(asked4.map((t) => t.licence))].map((l) => becauseLine(entry, l));
 }
 function creditOf(attribution) {
-  const parts = [...new Set(attribution.split(" | "))];
-  if (parts.length === 1) return parts[0];
-  let same = 0;
-  while (parts.every((p) => same < p.length && p[same] === parts[0][same])) same++;
-  const end = parts[0].lastIndexOf(". ", same - 1);
-  if (end < 0) return parts.join(" | ");
-  return `${parts[0].slice(0, end + 2)}${parts.map((p) => p.slice(end + 2)).join("; ")}`;
+  const parts2 = [...new Set(attribution.split(" | "))];
+  if (parts2.length === 1) return parts2[0];
+  let same3 = 0;
+  while (parts2.every((p) => same3 < p.length && p[same3] === parts2[0][same3])) same3++;
+  const end = parts2[0].lastIndexOf(". ", same3 - 1);
+  if (end < 0) return parts2.join(" | ");
+  return `${parts2[0].slice(0, end + 2)}${parts2.map((p) => p.slice(end + 2)).join("; ")}`;
 }
 function secure(address3) {
   try {
@@ -18568,14 +19749,14 @@ function readModel(value, line2) {
 }
 function readModels(values2) {
   if (!values2.length) throw new Error("This block has no model line. It needs one for each card.");
-  const models9 = [];
+  const models10 = [];
   values2.forEach((v, i) => {
     const model4 = readModel(v, i + 1);
-    const before = models9.findIndex((m) => m.id === model4.id);
+    const before = models10.findIndex((m) => m.id === model4.id);
     if (before >= 0) throw new Error(`Model line ${i + 1} names ${model4.id} again. Model line ${before + 1} has it already: name each model once.`);
-    models9.push(model4);
+    models10.push(model4);
   });
-  return models9;
+  return models10;
 }
 function sampleOf(lines2) {
   const said4 = lines2.map((l) => l.trim()).filter(Boolean);
@@ -18595,8 +19776,8 @@ function missingOf(entry, agreed) {
   return (entry?.terms ?? []).filter((t) => !agreed.some((a) => sameTerms(a.terms, t)));
 }
 function timeOf(seconds, zone) {
-  const parts = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).formatToParts(new Date(Number(seconds) * 1e3));
-  const of = (type) => parts.find((p) => p.type === type)?.value ?? "";
+  const parts2 = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).formatToParts(new Date(Number(seconds) * 1e3));
+  const of = (type) => parts2.find((p) => p.type === type)?.value ?? "";
   return `${of("day")} ${of("month")} ${of("year")} at ${of("hour")}:${of("minute")}`;
 }
 var STATE_WORDS = {
@@ -18773,16 +19954,16 @@ function offCalls(forwarded, paths) {
   return WRITES.filter((m) => paths[m] && !forwarded.includes(paths[m]));
 }
 var answers = {
-  catalog: (n2) => counted2(n2, "entry", "entries"),
+  catalog: (n3) => counted2(n3, "entry", "entries"),
   agreements: (r) => {
     if (!r.user) return "no user named";
     const licences = [...new Set(agreementsOf(r).map((a) => licenceName(a.terms.licence)))];
     return licences.length ? `${r.user} has agreed to ${listed4(licences)}` : `${r.user} has agreed to nothing yet`;
   },
-  capabilities: (n2) => n2 === 0 ? "serving no model" : `serving ${counted2(n2, "model")}`,
+  capabilities: (n3) => n3 === 0 ? "serving no model" : `serving ${counted2(n3, "model")}`,
   sample: (found2) => {
-    const n2 = (kind) => found2.marks.filter((m) => m.kind === kind).length;
-    return [counted2(found2.sentences.length, "sentence"), counted2(n2("place"), "place"), counted2(n2("date"), "date"), counted2(n2("money"), "amount of money", "amounts of money")].join(", ");
+    const n3 = (kind) => found2.marks.filter((m) => m.kind === kind).length;
+    return [counted2(found2.sentences.length, "sentence"), counted2(n3("place"), "place"), counted2(n3("date"), "date"), counted2(n3("money"), "amount of money", "amounts of money")].join(", ");
   },
   recorded: (user2) => `recorded for ${user2}`,
   installed: (messages, bytes4) => `${counted2(messages, "message")}, ${counted2(Number(bytes4), "byte")} verified`,
@@ -18791,10 +19972,10 @@ var answers = {
     if (device?.cpu) return `serves as ${name} on the CPU`;
     return device?.name ? `serves as ${name} on ${device.name}` : `serves as ${name}`;
   },
-  vectors: (n2, width) => `${n2} vectors of ${width} numbers`,
-  words: (n2, kind) => {
+  vectors: (n3, width) => `${n3} vectors of ${width} numbers`,
+  words: (n3, kind) => {
     const with_ = { pos: "a tag", dependencies: "the word it depends on", lemmas: "a lemma" }[kind];
-    return `${counted2(n2, "word")}, each with ${with_}`;
+    return `${counted2(n3, "word")}, each with ${with_}`;
   }
 };
 var RUNNING = "still running";
@@ -18803,7 +19984,7 @@ var FOR_RUN = "Run";
 var FAILED_CALL = "Failed: ";
 var LOG_HEAD = ["#", "Call", "For", "Answer", "Took"];
 var LOG_TITLE = "What the page sent";
-var logSummary = (n2) => `${LOG_TITLE}: ${counted2(n2, "call")}`;
+var logSummary = (n3) => `${LOG_TITLE}: ${counted2(n3, "call")}`;
 function took(ms) {
   if (ms === null) return "";
   const whole4 = Math.max(1, Math.round(ms));
@@ -18814,40 +19995,6 @@ function deviceAsk(devices) {
 }
 function retryOnCpu(message) {
   return message.includes("TURBO_E_DEVICE_NOT_FOUND");
-}
-
-// demo/web/src/learn/analysis.ts
-init_esm2();
-async function analyzed(request, ctx, seen2) {
-  let done;
-  for await (const event2 of ctx.clients.analysis.analyzeDocumentProgressive(request, { signal: ctx.signal })) {
-    seen2?.(event2);
-    if (event2.event.case === "complete") done = event2;
-  }
-  if (!done) throw new ConnectError("the stream ended without its final answer", Code.DataLoss);
-  return done;
-}
-function finalOf(event2) {
-  if (event2.event.case !== "complete") throw new Error("the answer is not the stream's final event");
-  return event2.event.value;
-}
-function typedOf(event2) {
-  const typed2 = finalOf(event2).typed;
-  if (!typed2) throw new Error("the answer has no typed projection");
-  return typed2;
-}
-function layerOf(typed2, id) {
-  const all = typed2.layers.filter((l) => l.id === id);
-  return all.find((l) => l.instance === "") ?? all[0];
-}
-function annotationsOf(typed2, id) {
-  const layer3 = layerOf(typed2, id);
-  if (!layer3) throw new Error(`the answer has no ${id} layer`);
-  return layer3.annotations;
-}
-function spanOf(a) {
-  if (!a.spans.length) throw new Error("an annotation has no span");
-  return { start: a.spans[0].start, end: a.spans[a.spans.length - 1].end };
 }
 
 // demo/web/src/learn/modelcards.ts
@@ -18919,9 +20066,9 @@ function checkFault(message, about) {
   return `The server checked ${file} and did not keep it: ${CHECKS[found2[2]]} not what the catalog lists.`;
 }
 function roomFault(message) {
-  const n2 = /needs (\d+) bytes and a margin of (\d+) bytes; .* has (\d+) free/.exec(message);
-  if (!n2) return "The server's disk has no room for this model.";
-  return `The server's disk has no room for this model: it needs ${sized2(BigInt(n2[1]))} with ${sized2(BigInt(n2[2]))} to spare, and ${sized2(BigInt(n2[3]))} are free.`;
+  const n3 = /needs (\d+) bytes and a margin of (\d+) bytes; .* has (\d+) free/.exec(message);
+  if (!n3) return "The server's disk has no room for this model.";
+  return `The server's disk has no room for this model: it needs ${sized2(BigInt(n3[1]))} with ${sized2(BigInt(n3[2]))} to spare, and ${sized2(BigInt(n3[3]))} are free.`;
 }
 var unagreed = (about, before) => {
   const licences = about.licences.length ? listed4(about.licences.map(licenceName)) : "this model's terms";
@@ -19456,14 +20603,14 @@ function named(e) {
 var hidden = (text) => el("span", { class: "ms-sr", text });
 var glyph = (text) => el("span", { class: "ms-glyph", "aria-hidden": "true", text });
 function breaking(path3) {
-  return pathParts(path3).flatMap((part3, i) => i ? [el("wbr"), part3] : [part3]);
+  return pathParts(path3).flatMap((part4, i) => i ? [el("wbr"), part4] : [part4]);
 }
 function address2(text) {
   if (!secure(text)) return el("code", { class: "ms-addr" }, breaking(text));
   return el("a", { class: "ms-addr", href: text, target: "_blank", rel: "noopener noreferrer" }, breaking(text));
 }
 function whole3(text) {
-  return wholeParts(text).map((part3, i) => i % 2 ? el("span", { class: "ms-whole", text: part3 }) : part3);
+  return wholeParts(text).map((part4, i) => i % 2 ? el("span", { class: "ms-whole", text: part4 }) : part4);
 }
 function chipParts(state) {
   const g = stateGlyph(state);
@@ -19491,7 +20638,7 @@ function creditPart(text) {
   return el("div", { class: "ms-credit" }, head2, el("p", { class: "ms-credit-text" }, breaking(text)));
 }
 function fromParts(entry, asks) {
-  const parts = [
+  const parts2 = [
     asks ? null : knowPart(entry),
     el(
       "ul",
@@ -19503,7 +20650,7 @@ function fromParts(entry, asks) {
     entry.attribution ? creditPart(creditOf(entry.attribution)) : null,
     el("div", { class: "ms-files" }, el("h4", { text: FILES }), el("ul", {}, entry.files.map((f) => el("li", {}, el("code", { class: "ms-path" }, breaking(f.path)), `, ${fileFact(f.size)}`))))
   ];
-  return parts.filter((p) => p !== null);
+  return parts2.filter((p) => p !== null);
 }
 function legalPart(t) {
   const text = TEXTS[t.licence];
@@ -19678,9 +20825,9 @@ function drawn(draw2) {
     return `The server answered, but this block could not draw it: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
-function shown2(fill) {
+function shown2(fill2) {
   try {
-    fill();
+    fill2();
     return "";
   } catch (e) {
     return `This block cannot show the call for these settings: ${e instanceof Error ? e.message : String(e)}`;
@@ -19698,7 +20845,7 @@ var LEAD_LINES = 6;
 var WRAP = 90;
 var MOST_ROWS2 = 12;
 function rows2(lines2) {
-  return lines2.reduce((n2, line2) => n2 + Math.max(1, Math.ceil(line2.length / WRAP)), 0);
+  return lines2.reduce((n3, line2) => n3 + Math.max(1, Math.ceil(line2.length / WRAP)), 0);
 }
 var HEADROOM = 16;
 function reach(top, bottom, height) {
@@ -19733,8 +20880,8 @@ function mount(block, recipe2, page2) {
   const why = [...page2.unmet];
   const own4 = recipe2.off(settings(), context(never));
   if (own4 && !why.length) why.push(own4);
-  const run4 = el("button", { type: "button", class: "turbo-run", text: "Run" });
-  run4.disabled = why.length > 0;
+  const run5 = el("button", { type: "button", class: "turbo-run", text: "Run" });
+  run5.disabled = why.length > 0;
   const stop6 = el("button", { type: "button", class: "turbo-stop", text: "Stop" });
   stop6.hidden = true;
   const status3 = el("span", { class: "turbo-status", role: "status" });
@@ -19744,15 +20891,15 @@ function mount(block, recipe2, page2) {
   call.append(body2);
   let looks = 0;
   const showCall = () => {
-    const fill = () => {
+    const fill2 = () => {
       const why2 = shown2(() => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context(never)))));
       if (why2) body2.replaceChildren(el("p", { text: why2 }));
     };
-    if (!recipe2.ready) return fill();
+    if (!recipe2.ready) return fill2();
     const look = ++looks;
     const cannot = (e) => body2.replaceChildren(el("p", { text: `This block cannot show the call for these settings: ${e instanceof Error ? e.message : String(e)}` }));
     recipe2.ready(settings(), context(never)).then(
-      () => void (look === looks && fill()),
+      () => void (look === looks && fill2()),
       (e) => void (look === looks && cannot(e))
     );
   };
@@ -19760,8 +20907,8 @@ function mount(block, recipe2, page2) {
   const example = block.querySelector(":scope > details.turbo-example");
   let rust = block.querySelector(":scope > .turbo-live .turbo-rust");
   if (example) {
-    const parts = [...example.children].filter((part3) => part3.tagName !== "SUMMARY");
-    rust = el("div", { class: "turbo-rust" }, el("p", { class: "turbo-rust-title", text: example.querySelector("summary")?.textContent ?? "" }), parts);
+    const parts2 = [...example.children].filter((part4) => part4.tagName !== "SUMMARY");
+    rust = el("div", { class: "turbo-rust" }, el("p", { class: "turbo-rust-title", text: example.querySelector("summary")?.textContent ?? "" }), parts2);
     example.remove();
   }
   if (rust) call.append(rust);
@@ -19778,13 +20925,13 @@ function mount(block, recipe2, page2) {
     revision++;
     running4?.abort();
     answer3.replaceChildren();
-    run4.disabled = running4 !== null || empty();
+    run5.disabled = running4 !== null || empty();
     status3.className = "turbo-status";
     status3.textContent = empty() ? "Write at least one line to run." : "Changed. Press Run.";
   };
   const picks = [];
   const boxes = [];
-  const fits = [];
+  const fits2 = [];
   let lessonLines = 0;
   for (const p of why.length ? [] : recipe2.picks(settings(), context(never))) {
     if (p.kind === "choice") {
@@ -19805,7 +20952,7 @@ function mount(block, recipe2, page2) {
         changed2(p.key, box6.value.trim() ? [box6.value] : []);
       };
       box6.addEventListener("input", read);
-      box6.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && run4.click());
+      box6.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && run5.click());
       reset2.addEventListener("click", () => {
         box6.value = p.value;
         read();
@@ -19821,7 +20968,7 @@ function mount(block, recipe2, page2) {
         while (box6.rows < MOST_ROWS2 && box6.scrollHeight > box6.clientHeight) box6.rows += 1;
       };
       fit();
-      fits.push(fit);
+      fits2.push(fit);
       const reset2 = el("button", { type: "button", class: "turbo-reset", text: "The lesson's own" });
       reset2.hidden = true;
       const read = () => {
@@ -19830,7 +20977,7 @@ function mount(block, recipe2, page2) {
         changed2(p.key, p.whole ? textLines(box6.value) : linesOf(box6.value));
       };
       box6.addEventListener("input", read);
-      box6.addEventListener("keydown", (e) => (e.ctrlKey || e.metaKey) && e.key === "Enter" && run4.click());
+      box6.addEventListener("keydown", (e) => (e.ctrlKey || e.metaKey) && e.key === "Enter" && run5.click());
       reset2.addEventListener("click", () => {
         box6.value = p.values.join("\n");
         read();
@@ -19840,14 +20987,14 @@ function mount(block, recipe2, page2) {
   }
   showCommand();
   stop6.addEventListener("click", () => running4?.abort());
-  run4.addEventListener("click", async () => {
-    if (running4 || run4.disabled) return;
+  run5.addEventListener("click", async () => {
+    if (running4 || run5.disabled) return;
     const submitted = revision;
     const mine = new AbortController();
     running4 = mine;
     open2.add(mine);
     const ctx = context(mine.signal);
-    run4.disabled = true;
+    run5.disabled = true;
     stop6.hidden = false;
     block.setAttribute("aria-busy", "true");
     const t0 = performance.now();
@@ -19862,7 +21009,7 @@ function mount(block, recipe2, page2) {
       if (submitted !== revision) return;
       if (recipe2.watch && ctx.source.kind === "live") {
         const watching2 = recipe2.watch(answer3, recipe2.request(settings(), ctx), settings(), ctx);
-        reveal2(answer3, run4);
+        reveal2(answer3, run5);
         const line2 = await watching2;
         if (submitted !== revision) return void answer3.replaceChildren();
         status3.textContent = line2;
@@ -19899,7 +21046,7 @@ function mount(block, recipe2, page2) {
       clearInterval(tick);
       open2.delete(mine);
       running4 = null;
-      run4.disabled = empty();
+      run5.disabled = empty();
       stop6.hidden = true;
       block.removeAttribute("aria-busy");
       if (drew && call.open) showCall();
@@ -19931,7 +21078,7 @@ function mount(block, recipe2, page2) {
     });
     onward2 = el("p", { class: "turbo-open" }, link2, warning);
   }
-  const controls = el("div", { class: "turbo-controls" }, picks, run4, stop6, status3);
+  const controls = el("div", { class: "turbo-controls" }, picks, run5, stop6, status3);
   const lead = lessonLines > LEAD_LINES;
   const live = el("div", { class: lead ? "turbo-live turbo-lead" : "turbo-live" }, lead ? [controls, ...boxes] : [...boxes, controls], off2, answer3, call, onward2);
   block.querySelector(".turbo-live")?.remove();
@@ -19939,7 +21086,7 @@ function mount(block, recipe2, page2) {
   if (fallback) fallback.after(live);
   else block.prepend(live);
   block.dataset.turboLive = why.length ? "off" : "on";
-  for (const fit of fits) fit();
+  for (const fit of fits2) fit();
 }
 
 // demo/web/src/learn/modellog.ts
@@ -19968,7 +21115,7 @@ function callLog(rows4) {
   const root = el("details", { class: "ms-log" }, summary2, box6);
   const drawn2 = [];
   const walk2 = rowWalk(box6, [], (k) => drawn2.forEach((r, i) => r.classList.toggle("lit", i === k)));
-  const cell = (cls, ...parts) => el("td", { class: cls, role: "cell" }, ...parts);
+  const cell = (cls, ...parts2) => el("td", { class: cls, role: "cell" }, ...parts2);
   const newest = () => {
     if (root.open) box6.scrollTop = box6.scrollHeight;
   };
@@ -19976,7 +21123,7 @@ function callLog(rows4) {
     const answer3 = cell("ms-answer");
     const time = cell("ms-took");
     const row = el("tr", { role: "row" }, cell("ms-n", String(drawn2.length + 1)), cell("ms-call", el("code", { text: r.call })), cell("ms-for", r.for), answer3, time);
-    const fill = () => {
+    const fill2 = () => {
       row.classList.toggle("ms-running", r.ms === null);
       row.classList.toggle("ms-failed", r.failed);
       answer3.replaceChildren(...r.failed ? [el("span", { "aria-hidden": "true", text: "\u2715 " }), hidden(FAILED_CALL)] : [], ...breaking(r.answer));
@@ -19987,8 +21134,8 @@ function callLog(rows4) {
     body2.append(row);
     walk2.rows(drawn2);
     summary2.textContent = logSummary(drawn2.length);
-    fill();
-    return fill;
+    fill2();
+    return fill2;
   };
   box6.append(el("table", { class: "ms-table", role: "table" }, el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, LOG_HEAD.map((h) => el("th", { scope: "col", role: "columnheader", text: h })))), body2));
   summary2.textContent = logSummary(0);
@@ -20000,8 +21147,8 @@ function callLog(rows4) {
 init_dom();
 var IN_MS = 800;
 var APART_MS = 90;
-function delay(i, n2) {
-  return `--wait: ${Math.round(i * Math.min(APART_MS, IN_MS / Math.max(1, n2)))}ms`;
+function delay(i, n3) {
+  return `--wait: ${Math.round(i * Math.min(APART_MS, IN_MS / Math.max(1, n3)))}ms`;
 }
 var head = (names2) => el("thead", {}, el("tr", {}, names2.map((h) => el("th", { scope: "col", text: h }))));
 function rows3(cls, names2, cells, from2 = 0, of = cells.length) {
@@ -20035,9 +21182,9 @@ function every(e) {
   return el("details", { class: "ms-every" }, el("summary", { text: EVERY_WORD }), box6);
 }
 function drawResult(r) {
-  const parts = [];
+  const parts2 = [];
   if (r.kind === "embeddings") {
-    parts.push(
+    parts2.push(
       rows3(
         "ms-scores",
         SCORE_HEAD,
@@ -20055,16 +21202,16 @@ function drawResult(r) {
     );
   }
   if (r.kind === "pos") {
-    const n2 = r.pairs.length + r.key.length;
-    parts.push(
-      el("ol", { class: "ms-pairs", "aria-label": PAIRS_NAME }, r.pairs.map((p, i) => el("li", { class: "ms-pair" }, el("span", { class: "ms-word", text: p.word }), el("code", { class: "ms-tag", style: delay(i, n2), text: p.tag })))),
+    const n3 = r.pairs.length + r.key.length;
+    parts2.push(
+      el("ol", { class: "ms-pairs", "aria-label": PAIRS_NAME }, r.pairs.map((p, i) => el("li", { class: "ms-pair" }, el("span", { class: "ms-word", text: p.word }), el("code", { class: "ms-tag", style: delay(i, n3), text: p.tag })))),
       key3(TAG_HEAD, r.key, r.pairs.length),
       every(r.every)
     );
   }
-  if (r.kind === "dependencies") parts.push(r.tree ? [tree2(r.tree), key3(LABEL_HEAD, r.key, 0)] : null, every(r.every));
-  if (r.kind === "lemmas") parts.push(r.rows.length ? rows3("ms-lemmas", LEMMA_HEAD, r.rows.map((w) => [w.word, w.lemma])) : null, every(r.every));
-  return el("section", { class: "ms-result", "data-kind": r.kind }, el("p", { class: "ms-line", text: r.line }), parts);
+  if (r.kind === "dependencies") parts2.push(r.tree ? [tree2(r.tree), key3(LABEL_HEAD, r.key, 0)] : null, every(r.every));
+  if (r.kind === "lemmas") parts2.push(r.rows.length ? rows3("ms-lemmas", LEMMA_HEAD, r.rows.map((w) => [w.word, w.lemma])) : null, every(r.every));
+  return el("section", { class: "ms-result", "data-kind": r.kind }, el("p", { class: "ms-line", text: r.line }), parts2);
 }
 
 // demo/web/src/learn/modelsample.ts
@@ -20081,15 +21228,15 @@ function drawSample(found2) {
     return e;
   };
   const text = el("p", { class: "ms-text", tabindex: "0", role: "group", "aria-label": SAMPLE_NAME });
-  for (const piece of piecesOf2(found2)) {
-    if (piece.sentence !== null) text.append(spot2(el("span", { class: "ms-no", "data-in": "sentence", text: String(piece.sentence) }), null));
-    let inner = [piece.text];
-    if (piece.starts.length) {
-      const cut2 = (piece.text + " ").indexOf(" ");
-      const kinds2 = [...new Set(piece.starts.map((k) => found2.marks[k].kind))].join(" and ");
-      inner = [el("span", { class: "ms-first" }, piece.text.slice(0, cut2), el("span", { class: "ms-kind", text: kinds2 })), piece.text.slice(cut2)];
+  for (const piece2 of piecesOf2(found2)) {
+    if (piece2.sentence !== null) text.append(spot2(el("span", { class: "ms-no", "data-in": "sentence", text: String(piece2.sentence) }), null));
+    let inner = [piece2.text];
+    if (piece2.starts.length) {
+      const cut2 = (piece2.text + " ").indexOf(" ");
+      const kinds2 = [...new Set(piece2.starts.map((k) => found2.marks[k].kind))].join(" and ");
+      inner = [el("span", { class: "ms-first" }, piece2.text.slice(0, cut2), el("span", { class: "ms-kind", text: kinds2 })), piece2.text.slice(cut2)];
     }
-    for (const k of [...piece.marks].reverse()) inner = [spot2(el("span", { class: "ms-spot", "data-in": found2.marks[k].kind }, inner), k)];
+    for (const k of [...piece2.marks].reverse()) inner = [spot2(el("span", { class: "ms-spot", "data-in": found2.marks[k].kind }, inner), k)];
     text.append(...inner);
   }
   const rows4 = rowsOf(found2);
@@ -20222,7 +21369,7 @@ function drawModels(box6, read, ctx) {
   const user2 = read.acceptances?.user ?? "";
   const allowed = { user: user2, admin: read.acceptances?.admin ?? false, off: read.off, live: live && read.acceptances !== null };
   const notes = (read.catalog ? read.acceptances ? noticesOf(read.acceptances, read.off) : [] : [NO_CATALOG]).map((text) => named(el("p", { class: "ms-note", text })));
-  const because = notes.map((n2) => n2.id).join(" ");
+  const because = notes.map((n3) => n3.id).join(" ");
   const bundles2 = read.capabilities?.bundles ?? [];
   const served2 = bundles2.map((b) => b.name);
   const serving = el("p", { class: "ms-serving" });
@@ -20261,11 +21408,11 @@ function drawModels(box6, read, ctx) {
     const block = box6.closest(".turbo-block");
     if (!block || locked2 === (reason !== "")) return;
     locked2 = reason !== "";
-    const run4 = block.querySelector(".turbo-run");
-    if (run4) {
-      run4.disabled = locked2;
-      if (locked2) run4.setAttribute("aria-describedby", why.id);
-      else run4.removeAttribute("aria-describedby");
+    const run5 = block.querySelector(".turbo-run");
+    if (run5) {
+      run5.disabled = locked2;
+      if (locked2) run5.setAttribute("aria-describedby", why.id);
+      else run5.removeAttribute("aria-describedby");
     }
     for (const b of block.querySelectorAll(".turbo-lines textarea, .turbo-lines input")) b.readOnly = locked2;
     for (const b of block.querySelectorAll(".turbo-reset")) b.disabled = locked2;
@@ -20640,16 +21787,16 @@ function rowsFor(clients) {
   return rows4;
 }
 function modelsRequest(settings) {
-  const models9 = readModels(settings.all("model"));
+  const models10 = readModels(settings.all("model"));
   const sample2 = sampleOf(settings.all("text"));
   const request = create(ListModelCatalogRequestSchema);
-  settled.set(request, { models: models9, sample: sample2, question: (settings.one("question") ?? "").trim() });
+  settled.set(request, { models: models10, sample: sample2, question: (settings.one("question") ?? "").trim() });
   return request;
 }
 function noCatalog(e) {
   return e instanceof ConnectError && e.code === Code.Unimplemented;
 }
-var models6 = recipe({
+var models7 = recipe({
   method: TurboCatalogService.method.listModelCatalog,
   // Never off: the block says itself what is missing.
   off: () => "",
@@ -20779,9 +21926,9 @@ function nearScenes(p) {
 }
 
 // demo/web/src/learn/runs/nearest.ts
-var FRAME_MS5 = 3200;
-var MOVE_MS5 = 1400;
-function models7(served2) {
+var FRAME_MS6 = 3200;
+var MOVE_MS6 = 1400;
+function models8(served2) {
   return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
 }
 var ONE_LINE = "Write the description on one line.";
@@ -20797,7 +21944,7 @@ var sent4 = /* @__PURE__ */ new WeakMap();
 var nearest2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models7(ctx.served)];
+    const [want, served2] = [settings.one("model"), models8(ctx.served)];
     if (!ctx.served) return "";
     if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
     return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
@@ -20806,7 +21953,7 @@ var nearest2 = recipe({
     const query = { kind: "lines", key: "query", label: "The sentence to match", values: settings.all("query") };
     const texts2 = { kind: "lines", key: "text", label: "Sentences to rank, one per line", values: settings.all("text") };
     if (settings.one("model")) return [query, texts2];
-    const options2 = models7(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
+    const options2 = models8(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
     return [{ kind: "choice", key: "model", label: "Model", options: options2 }, query, texts2];
   },
   request(settings, ctx) {
@@ -20814,7 +21961,7 @@ var nearest2 = recipe({
     const { query, texts: texts2 } = sentences(settings);
     const all = [query, ...texts2];
     const request = create(ModelInferRequestSchema, {
-      modelName: settings.one("model") ?? models7(ctx.served)[0] ?? "",
+      modelName: settings.one("model") ?? models8(ctx.served)[0] ?? "",
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(all.length)], contents: { bytesContents: all.map((t) => encoder.encode(t)) } }]
     });
     sent4.set(request, { query, texts: texts2 });
@@ -20827,27 +21974,27 @@ var nearest2 = recipe({
     return { tab: "embed", label: "Embed", fields: { "embed-texts": [...query ? [query] : [], ...settings.all("text")].join("\n") } };
   },
   draw(box6, answer3, request, ctx) {
-    const parts = sent4.get(request);
-    if (!parts) throw new Error("the request's sentences are not known");
-    const raw = vectorsOf(answer3, parts.texts.length + 1);
+    const parts2 = sent4.get(request);
+    if (!parts2) throw new Error("the request's sentences are not known");
+    const raw = vectorsOf(answer3, parts2.texts.length + 1);
     const vectors = raw.map(unitOrZero);
-    const p = nearPlan(parts.query, vectors[0], parts.texts, vectors.slice(1));
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: answered2(request.modelName, where(ctx.served, request.modelName), parts, raw) }), figure6(p));
+    const p = nearPlan(parts2.query, vectors[0], parts2.texts, vectors.slice(1));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: answered2(request.modelName, where(ctx.served, request.modelName), parts2, raw) }), figure7(p));
   }
 });
-function answered2(model4, on, parts, raw) {
+function answered2(model4, on, parts2, raw) {
   const length2 = (v) => Math.sqrt(v.reduce((s2, x) => s2 + x * x, 0));
   const zeros = raw.flatMap((v, i) => length2(v) === 0 ? [i] : []);
   const rest2 = raw.filter((v) => length2(v) > 0);
   const scaled2 = rest2.some((v) => Math.abs(length2(v) - 1) > 1e-3);
   const head2 = `${model4} answered${on ? ` on ${on}` : ""}: ${raw.length} vectors of ${raw[0]?.length ?? 0} numbers each`;
   if (!zeros.length) return `${head2}${scaled2 ? ", scaled here to length 1" : ", each of length 1"}.`;
-  const which = (i) => i === 0 ? "The query" : `The sentence ${quoted4(parts.texts[i - 1])}`;
+  const which = (i) => i === 0 ? "The query" : `The sentence ${quoted4(parts2.texts[i - 1])}`;
   const said4 = zeros.length === 1 ? `${which(zeros[0])} came back as all zeros: the model found nothing in it to read, so its cosine to ${zeros[0] === 0 ? "every sentence" : "the query"} is 0.000.` : `${zeros.length} sentences came back as all zeros: the model found nothing in them to read, so their cosines are 0.000.`;
   const others = rest2.length ? scaled2 ? " The others are scaled here to length 1." : " The others are of length 1." : "";
   return `${head2}. ${said4}${others}`;
 }
-function figure6(p) {
+function figure7(p) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const frames = nearScenes(p);
   let at3 = 0;
@@ -20861,11 +22008,11 @@ function figure6(p) {
     (frame2) => {
       at3 = frame2;
       says2.textContent = frames[at3].says;
-      ball.show(frames[at3], first ? 1500 : MOVE_MS5);
+      ball.show(frames[at3], first ? 1500 : MOVE_MS6);
       first = false;
     },
     // A frame with more words than the fixed time stays long enough to read them.
-    { ms: FRAME_MS5, times: readingTimes(frames.map((f) => f.says), FRAME_MS5, MOVE_MS5), label: "Sentences round the query", reduced, autoplay: true }
+    { ms: FRAME_MS6, times: readingTimes(frames.map((f) => f.says), FRAME_MS6, MOVE_MS6), label: "Sentences round the query", reduced, autoplay: true }
   );
   let aim = () => {
   };
@@ -20905,13 +22052,13 @@ function figure6(p) {
     ball.point(id);
     point(id);
   };
-  const swatch = (hue2, kind = "") => el("i", { class: `turbo-swatch ${kind}`.trim(), style: `background: ${hueName(hue2)}` });
+  const swatch2 = (hue2, kind = "") => el("i", { class: `turbo-swatch ${kind}`.trim(), style: `background: ${hueName(hue2)}` });
   const legend2 = el(
     "p",
     { class: "turbo-legend" },
-    el("span", {}, swatch(QUERY_HUE, "pin"), "the query"),
-    el("span", {}, swatch(TEXT_HUE), "a sentence"),
-    el("span", {}, swatch(NEAREST_HUE, "big"), "the nearest"),
+    el("span", {}, swatch2(QUERY_HUE, "pin"), "the query"),
+    el("span", {}, swatch2(TEXT_HUE), "a sentence"),
+    el("span", {}, swatch2(NEAREST_HUE, "big"), "the nearest"),
     el("span", {}, el("i", { class: "turbo-swatch ring" }), "a circle of equal cosine")
   );
   const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The sentences, nearest first" }, table2);
@@ -21011,20 +22158,20 @@ function hueOf(kind) {
 var chars = (s2) => [...s2];
 function kindOf3(sent5, view, folded) {
   if (view === "" && sent5 !== "" && chars(sent5).every(invisible)) return "invisible";
-  const both = sent5 + view;
-  if (both !== "" && chars(both).every(white)) return "space";
+  const both2 = sent5 + view;
+  if (both2 !== "" && chars(both2).every(white)) return "space";
   if (sent5.normalize("NFC") === view) return "composed";
   if (sent5.normalize("NFKC") === view) return "compatible";
   if (folded && sent5.toLowerCase() === view.toLowerCase()) return "case";
   return "other";
 }
-function list5(items) {
+function list6(items) {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 function some(items, others) {
-  if (items.length <= 3) return list5(items);
-  return list5([...items.slice(0, 2), others(items.length - 2)]);
+  if (items.length <= 3) return list6(items);
+  return list6([...items.slice(0, 2), others(items.length - 2)]);
 }
 function groups2(xs, key4) {
   const out = /* @__PURE__ */ new Map();
@@ -21036,7 +22183,7 @@ function groups2(xs, key4) {
   }
   return [...out.values()];
 }
-var plural2 = (n2, one2, many2) => `${n2} ${n2 === 1 ? one2 : many2}`;
+var plural2 = (n3, one2, many2) => `${n3} ${n3 === 1 ? one2 : many2}`;
 var quoted5 = (s2) => `"${escaped(s2)}"`;
 function whiteName(sent5, many2) {
   const cs = chars(sent5);
@@ -21053,18 +22200,18 @@ function kindSays(kind, changes) {
     const were = all.length === 1 ? "was" : "were";
     if (gs2.length > 3) {
       const others = gs2.length - 2;
-      return `${all.length} characters a reader never sees were deleted: ${list5([named3(gs2[0].key, true), named3(gs2[1].key, true), plural2(others, "other kind", "other kinds")])}.`;
+      return `${all.length} characters a reader never sees were deleted: ${list6([named3(gs2[0].key, true), named3(gs2[1].key, true), plural2(others, "other kind", "other kinds")])}.`;
     }
-    return `${list5(gs2.map((g) => `${g.n} ${named3(g.key, g.n > 1)}`))}, which a reader never sees, ${were} deleted.`;
+    return `${list6(gs2.map((g) => `${g.n} ${named3(g.key, g.n > 1)}`))}, which a reader never sees, ${were} deleted.`;
   }
   if (kind === "space") {
     const gs2 = groups2(changes, (c) => c.sent);
     const views2 = new Set(changes.map((c) => c.view));
     const verb = views2.size === 1 && views2.has(" ") ? total === 1 ? "became an ordinary space" : "became ordinary spaces" : views2.size === 1 && views2.has("") ? total === 1 ? "was deleted" : "were deleted" : "became plain white space";
     if (gs2.length > 3) {
-      return `${plural2(total, "stretch", "stretches")} of white space ${verb}: ${list5([whiteName(gs2[0].key, true), whiteName(gs2[1].key, true), plural2(gs2.length - 2, "other kind", "other kinds")])}.`;
+      return `${plural2(total, "stretch", "stretches")} of white space ${verb}: ${list6([whiteName(gs2[0].key, true), whiteName(gs2[1].key, true), plural2(gs2.length - 2, "other kind", "other kinds")])}.`;
     }
-    return `${list5(gs2.map((g) => `${g.n} ${whiteName(g.key, g.n > 1)}`))} ${verb}.`;
+    return `${list6(gs2.map((g) => `${g.n} ${whiteName(g.key, g.n > 1)}`))} ${verb}.`;
   }
   if (kind === "composed") {
     const two = changes.every((c) => chars(c.sent).length === 2);
@@ -21086,15 +22233,15 @@ function kindSays(kind, changes) {
   return `${plural2(total, "other change", "other changes")}: ${some(gs, (k) => plural2(k, "other", "others"))}.`;
 }
 function happened(kind, sent5, view) {
-  const [n2, m] = [chars(sent5).length, chars(view).length];
+  const [n3, m] = [chars(sent5).length, chars(view).length];
   if (view === "") return "deleted";
   if (sent5 === "") return `${quoted5(view)} was added`;
   if (kind === "space") {
-    if (chars(sent5).every((c) => c === " ") && view === " ") return `${n2} spaces became 1`;
-    if (view === " ") return n2 === 1 ? "became a space" : `${n2} characters became a space`;
+    if (chars(sent5).every((c) => c === " ") && view === " ") return `${n3} spaces became 1`;
+    if (view === " ") return n3 === 1 ? "became a space" : `${n3} characters became a space`;
     return `became ${quoted5(view)}`;
   }
-  if (kind === "composed") return `${n2} characters became ${m}`;
+  if (kind === "composed") return `${n3} characters became ${m}`;
   if (kind === "compatible" || kind === "case") return `became ${view}`;
   return `became ${quoted5(view)}`;
 }
@@ -21179,11 +22326,11 @@ function cellsOf(text, at3, edit) {
     return { text: ch, start: start3, end: at3, edit };
   });
 }
-function splitAt(rows4, k, cuts) {
+function splitAt(rows4, k, cuts2) {
   const out = [];
   for (const row of rows4) {
     const cell = row[k];
-    const inside3 = cell ? cuts.filter((x) => cell.start < x && x < cell.end) : [];
+    const inside3 = cell ? cuts2.filter((x) => cell.start < x && x < cell.end) : [];
     if (!cell || !inside3.length) {
       out.push(row);
       continue;
@@ -21191,9 +22338,9 @@ function splitAt(rows4, k, cuts) {
     const bytes4 = enc3.encode(cell.text);
     const ends = [...new Set(inside3), cell.end].sort((a, b) => a - b);
     let from2 = cell.start;
-    ends.forEach((to2, n2) => {
-      const part3 = { text: dec3.decode(bytes4.subarray(from2 - cell.start, to2 - cell.start)), start: from2, end: to2, edit: cell.edit };
-      out.push(n2 === 0 ? [...row.slice(0, k), part3] : [...row.slice(0, k).map(() => null), part3]);
+    ends.forEach((to2, n3) => {
+      const part4 = { text: dec3.decode(bytes4.subarray(from2 - cell.start, to2 - cell.start)), start: from2, end: to2, edit: cell.edit };
+      out.push(n3 === 0 ? [...row.slice(0, k), part4] : [...row.slice(0, k).map(() => null), part4]);
       from2 = to2;
     });
   }
@@ -21219,9 +22366,9 @@ function rowsOf2(views2) {
         out.push([...before[i], c && { text: c.text, start: c.start + shift, end: c.end + shift, edit: null }]);
       }
     };
-    edits2.forEach((e, n2) => {
+    edits2.forEach((e, n3) => {
       copy2(e.parent.start);
-      const now = cellsOf(dec3.decode(bytes4.subarray(e.child.start, e.child.end)), e.child.start, n2);
+      const now = cellsOf(dec3.decode(bytes4.subarray(e.child.start, e.child.end)), e.child.start, n3);
       for (; i < before.length; i++) {
         const c = before[i][k - 1];
         if (c && c.start >= e.parent.end) break;
@@ -21315,20 +22462,20 @@ function stripsOf(rows4, k, places, widths, span5) {
 
 // demo/web/src/viz/sentence.ts
 var code = (name) => ({ code: name });
-function say2(words2, ...parts) {
+function say2(words2, ...parts2) {
   const out = [];
-  const add2 = (part3) => {
+  const add2 = (part4) => {
     const last4 = out[out.length - 1];
-    if (typeof part3 === "string" && typeof last4 === "string") out[out.length - 1] = last4 + part3;
-    else if (part3 !== "") out.push(part3);
+    if (typeof part4 === "string" && typeof last4 === "string") out[out.length - 1] = last4 + part4;
+    else if (part4 !== "") out.push(part4);
   };
   words2.forEach((text, i) => {
     add2(text);
-    if (i >= parts.length) return;
-    const part3 = parts[i];
-    if (typeof part3 === "number") add2(String(part3));
-    else if (typeof part3 === "string" || "code" in part3) add2(part3);
-    else part3.forEach(add2);
+    if (i >= parts2.length) return;
+    const part4 = parts2[i];
+    if (typeof part4 === "number") add2(String(part4));
+    else if (typeof part4 === "string" || "code" in part4) add2(part4);
+    else part4.forEach(add2);
   });
   return out;
 }
@@ -21341,17 +22488,17 @@ function bytesOf2(codePoint2) {
 }
 function counts(text) {
   const out = { chars: [], utf8: [0], utf16: [0], codePoint: [0] };
-  let [b, w, n2] = [0, 0, 0];
+  let [b, w, n3] = [0, 0, 0];
   for (const ch of text) {
     const cp = ch.codePointAt(0);
     const lone = ch.length === 1 && cp >= 55296 && cp <= 57343;
     b += lone ? 3 : bytesOf2(cp);
     w += ch.length;
-    n2 += 1;
+    n3 += 1;
     out.chars.push(ch);
     out.utf8.push(b);
     out.utf16.push(w);
-    out.codePoint.push(n2);
+    out.codePoint.push(n3);
   }
   return out;
 }
@@ -21403,10 +22550,10 @@ var overlap = (a, b) => a.start < b.end && b.start < a.end;
 function lanesOf(spans) {
   const ends = [];
   return spans.map(([from2, to2]) => {
-    let lane = ends.findIndex((e) => e <= from2);
-    if (lane < 0) lane = ends.length;
-    ends[lane] = to2;
-    return lane;
+    let lane2 = ends.findIndex((e) => e <= from2);
+    if (lane2 < 0) lane2 = ends.length;
+    ends[lane2] = to2;
+    return lane2;
   });
 }
 function factsOf2(doc2) {
@@ -21443,8 +22590,8 @@ function marksOf(doc2, f) {
     });
     let from2 = i;
     while (from2 > 0 && !space2(chars2[from2 - 1]) && !MARKS.has(chars2[from2 - 1])) from2--;
-    const run4 = chars2.slice(from2, i).join("");
-    out.push({ cell: i, ends: closes, name: run4 && i - from2 <= 12 ? run4 : null });
+    const run5 = chars2.slice(from2, i).join("");
+    out.push({ cell: i, ends: closes, name: run5 && i - from2 <= 12 ? run5 : null });
   });
   return out;
 }
@@ -21455,12 +22602,12 @@ function covered(f) {
 }
 var isPunct = (ch) => /[\p{P}\p{S}]/u.test(ch);
 function wordsSays(doc2, f) {
-  const n2 = doc2.words.length;
+  const n3 = doc2.words.length;
   const total = f.c.chars.length;
   const on = covered(f);
   const k = on.filter(Boolean).length;
-  const head2 = `Words: ${n2}.`;
-  if (k === total) return `${head2} ${n2 === 1 ? "It covers" : "Together they cover"} every character of the text.`;
+  const head2 = `Words: ${n3}.`;
+  if (k === total) return `${head2} ${n3 === 1 ? "It covers" : "Together they cover"} every character of the text.`;
   const left = f.c.chars.filter((_, i) => !on[i]);
   const spaces = left.some(space2);
   const punctLeft = left.filter(isPunct).length;
@@ -21471,11 +22618,11 @@ function wordsSays(doc2, f) {
   if (!others && spaces && punctLeft) tail = `: spaces and ${share3}punctuation are left out`;
   else if (!others && spaces) tail = ": the spaces are left out";
   else if (!others && punctLeft) tail = `: ${share3}punctuation is left out`;
-  return `${head2} ${n2 === 1 ? "It covers" : "They cover"} ${k} of the ${total} characters${tail}.`;
+  return `${head2} ${n3 === 1 ? "It covers" : "They cover"} ${k} of the ${total} characters${tail}.`;
 }
 function joinsOf(doc2, f) {
   const chars2 = f.c.chars;
-  const parts = [];
+  const parts2 = [];
   let focus = null;
   let i = 0;
   while (i < chars2.length) {
@@ -21488,9 +22635,9 @@ function joinsOf(doc2, f) {
     const inside3 = f.wordCells.flatMap(([a, b], k) => a >= i && b <= j ? [k] : []);
     if (inside3.length >= 2) {
       const whole4 = chars2.slice(0, i).every(space2) && chars2.slice(j).every(space2);
-      if (inside3.length <= 4) parts.push(`${q(chars2.slice(i, j).join(""))} has no space in it and is ${inside3.length} words.`);
-      else if (whole4) parts.push(`The text puts no space between its words, and the server still finds ${inside3.length}.`);
-      else parts.push(`${q(chars2.slice(i, j).join(""))} has no space in it, and the server still finds ${inside3.length} words in it.`);
+      if (inside3.length <= 4) parts2.push(`${q(chars2.slice(i, j).join(""))} has no space in it and is ${inside3.length} words.`);
+      else if (whole4) parts2.push(`The text puts no space between its words, and the server still finds ${inside3.length}.`);
+      else parts2.push(`${q(chars2.slice(i, j).join(""))} has no space in it, and the server still finds ${inside3.length} words in it.`);
       focus = inside3[0];
       break;
     }
@@ -21501,11 +22648,11 @@ function joinsOf(doc2, f) {
     const odd = chars2.slice(a, b).find((ch) => !/[\p{L}\p{N}\p{M}]/u.test(ch));
     if (odd === void 0) continue;
     const what = odd === "," ? "a comma" : odd === "." ? "a full stop" : odd === "'" || odd === "\u2019" ? "an apostrophe" : `the character ${q(odd)}`;
-    parts.push(`${q(chars2.slice(a, b).join(""))} has ${what} in it and is 1 word.`);
+    parts2.push(`${q(chars2.slice(a, b).join(""))} has ${what} in it and is 1 word.`);
     focus ??= k;
     break;
   }
-  return parts.length && focus !== null ? { says: parts.join(" "), focus } : null;
+  return parts2.length && focus !== null ? { says: parts2.join(" "), focus } : null;
 }
 function overhang(doc2, f, w, p) {
   const ws = doc2.words[w].span;
@@ -21541,10 +22688,10 @@ function wordReads(doc2, k, pieces4, f = factsOf2(doc2)) {
     if (exact) out.push(`It is 1 subword, ${named4(doc2, f, ps[0])}.`);
     else if (ps.length === 1 && cover) out.push(`The subword ${named4(doc2, f, ps[0])} covers it, and ${how(hangs[0])}.`);
     else {
-      const list6 = joined(ps.map((p) => named4(doc2, f, p)));
-      if (!cover) out.push(`${ps.length === 1 ? "A subword covers" : "Subwords cover"} only part of it: ${list6}.`);
-      else if (hangs.length) out.push(`${ps.length} subwords cover it: ${list6}.`);
-      else out.push(`It is ${ps.length} subwords: ${list6}.`);
+      const list7 = joined(ps.map((p) => named4(doc2, f, p)));
+      if (!cover) out.push(`${ps.length === 1 ? "A subword covers" : "Subwords cover"} only part of it: ${list7}.`);
+      else if (hangs.length) out.push(`${ps.length} subwords cover it: ${list7}.`);
+      else out.push(`It is ${ps.length} subwords: ${list7}.`);
       for (const h of hangs) out.push(`${q(f.textOf(doc2.pieces[h.p].span))} ${how(h)}.`);
     }
   }
@@ -21582,7 +22729,7 @@ function noteOf(doc2) {
   const b = enc4.encode(doc2.text).length;
   return `The server answered: ${plural3(doc2.sentences.length, "sentence", "sentences")}, ${plural3(doc2.words.length, "word", "words")} and ${plural3(doc2.pieces.length, "subword", "subwords")} in ${plural3(b, "byte", "bytes")}. The subwords are those of ${doc2.model}.`;
 }
-function story4(doc2, f = factsOf2(doc2)) {
+function story5(doc2, f = factsOf2(doc2)) {
   const out = [];
   const nW = doc2.words.length;
   const nP = doc2.pieces.length;
@@ -21596,13 +22743,13 @@ function story4(doc2, f = factsOf2(doc2)) {
   };
   push("text", `This is the text you sent: ${plural3(total, "character", "characters")}. The server split it three ways.`);
   const marks2 = marksOf(doc2, f);
-  const ending = marks2.filter((m) => m.ends).length;
+  const ending2 = marks2.filter((m) => m.ends).length;
   const head2 = `Sentences: ${doc2.sentences.length}.`;
   let said4;
   if (!marks2.length) said4 = `${head2} The text has no full stop, question mark or exclamation mark.`;
-  else if (marks2.length === 1) said4 = `${head2} The text has 1 punctuation mark that can end a sentence, and it ${ending ? "does" : "does not"}.`;
+  else if (marks2.length === 1) said4 = `${head2} The text has 1 punctuation mark that can end a sentence, and it ${ending2 ? "does" : "does not"}.`;
   else {
-    const tail = ending === marks2.length ? "and each of them does" : ending === 0 ? "and none of them does" : ending === 1 ? "and 1 of them does" : `and ${ending} of them do`;
+    const tail = ending2 === marks2.length ? "and each of them does" : ending2 === 0 ? "and none of them does" : ending2 === 1 ? "and 1 of them does" : `and ${ending2} of them do`;
     said4 = `${head2} The text has ${marks2.length} punctuation marks that can end a sentence, ${tail}.`;
   }
   push("sentences", said4, { cutting: "sentences" });
@@ -21632,9 +22779,9 @@ function story4(doc2, f = factsOf2(doc2)) {
     if (most !== null && f.piecesOfWord[most].length > 1) {
       spelled = most;
       const ps = f.piecesOfWord[most].map((p) => q(f.textOf(doc2.pieces[p].span)));
-      const list6 = ps.length <= 6 ? joined(ps) : `${ps.slice(0, 5).join(", ")} and ${ps.length - 5} more`;
+      const list7 = ps.length <= 6 ? joined(ps) : `${ps.slice(0, 5).join(", ")} and ${ps.length - 5} more`;
       const rest2 = ofAll ?? (nW === 1 ? "" : "No word is exactly 1 subword.");
-      push("spelled", `${q(f.textOf(doc2.words[most].span))} is 1 word and ${ps.length} subwords: ${list6}.${rest2 ? ` ${rest2}` : ""}`, { focus: most });
+      push("spelled", `${q(f.textOf(doc2.words[most].span))} is 1 word and ${ps.length} subwords: ${list7}.${rest2 ? ` ${rest2}` : ""}`, { focus: most });
     } else {
       spelled = most;
       const tail = nW === 1 ? single ? "the one word is 1 subword." : "the one word is not exactly 1 subword." : single === 0 ? `none of the ${nW} words is exactly 1 subword.` : single === nW ? `each of the ${nW} words is 1 subword.` : single === 1 ? `1 of the ${nW} words is 1 subword.` : `${single} of the ${nW} words are 1 subword each.`;
@@ -21643,14 +22790,14 @@ function story4(doc2, f = factsOf2(doc2)) {
   }
   if (nW && f.loose.length) {
     const p = f.loose[0];
-    const piece = doc2.pieces[p];
-    const text = q(f.textOf(piece.span));
-    const w = piece.word;
+    const piece2 = doc2.pieces[p];
+    const text = q(f.textOf(piece2.span));
+    const w = piece2.word;
     let which;
     if (w !== void 0 && w < nW) {
-      const side = piece.span.start >= doc2.words[w].span.end ? "after" : "before";
+      const side = piece2.span.start >= doc2.words[w].span.end ? "after" : "before";
       which = `the ${text} ${side} ${q(f.textOf(doc2.words[w].span))}`;
-    } else which = piece.span.start === 0 ? `${text} at the start of the text` : `${text} at bytes ${piece.span.start} to ${piece.span.end}`;
+    } else which = piece2.span.start === 0 ? `${text} at the start of the text` : `${text} at bytes ${piece2.span.start} to ${piece2.span.end}`;
     const says2 = f.loose.length === 1 ? `1 subword is in no word, ${which}.` : `${f.loose.length} subwords are in no word, the first of them ${which}.`;
     push("between", `${says2} The model reads punctuation too.`, { focus: w !== void 0 && w < nW ? w : null, marked: f.loose });
   }
@@ -21679,8 +22826,8 @@ function wordTable(doc2, f = factsOf2(doc2)) {
 }
 function subwordsOf(doc2, k, f = factsOf2(doc2)) {
   const into = f.piecesOfWord[k].filter((p) => doc2.pieces[p].word !== k).map((p) => `(${own3(f.textOf(doc2.pieces[p].span))} ${doc2.pieces[p].id})`);
-  const listed8 = doc2.pieces.flatMap((p) => p.word === k ? [`${own3(f.textOf(p.span))} ${p.id}`] : []);
-  return [...into, ...listed8];
+  const listed9 = doc2.pieces.flatMap((p) => p.word === k ? [`${own3(f.textOf(p.span))} ${p.id}`] : []);
+  return [...into, ...listed9];
 }
 function wrapReads(doc2, f, word, wrapped) {
   const ps = f.piecesOfWord[word].filter((p) => wrapped.has(p));
@@ -21708,20 +22855,20 @@ function columnsOf(chars2) {
   return out;
 }
 function linesByCells(cols, breaks, perLine) {
-  const n2 = cols.length - 1;
+  const n3 = cols.length - 1;
   const per = Math.max(2, Math.floor(perLine));
   const out = [];
   let from2 = 0;
-  while (from2 < n2) {
+  while (from2 < n3) {
     let to2 = -1;
     let full = from2 + 1;
-    for (let i = from2 + 1; i <= n2 && cols[i] - cols[from2] <= per; i++) {
+    for (let i = from2 + 1; i <= n3 && cols[i] - cols[from2] <= per; i++) {
       full = i;
       if (breaks[i] === "must") {
         to2 = i;
         break;
       }
-      if (i === n2 || breaks[i] === "may") to2 = i;
+      if (i === n3 || breaks[i] === "may") to2 = i;
     }
     if (to2 < 0) to2 = full;
     out.push([from2, to2]);
@@ -21813,8 +22960,8 @@ function marks(views2, upper, lower) {
   const merged = [];
   for (const m of changed2) {
     const last4 = merged[merged.length - 1];
-    const same = last4 && last4.upper.start === m.upper.start && last4.upper.end === m.upper.end && last4.lower.start === m.lower.start && last4.lower.end === m.lower.end;
-    if (last4 && (same || m.upper.start < last4.upper.end || m.lower.start < last4.lower.end)) {
+    const same3 = last4 && last4.upper.start === m.upper.start && last4.upper.end === m.upper.end && last4.lower.start === m.lower.start && last4.lower.end === m.lower.end;
+    if (last4 && (same3 || m.upper.start < last4.upper.end || m.lower.start < last4.lower.end)) {
       last4.upper = { start: Math.min(last4.upper.start, m.upper.start), end: Math.max(last4.upper.end, m.upper.end) };
       last4.lower = { start: Math.min(last4.lower.start, m.lower.start), end: Math.max(last4.lower.end, m.lower.end) };
       for (const view of m.by) if (!last4.by.includes(view)) last4.by.push(view);
@@ -21842,7 +22989,7 @@ function marks(views2, upper, lower) {
 var enc5 = new TextEncoder();
 var dec5 = new TextDecoder();
 var bytesOf3 = (text) => enc5.encode(text).length;
-var plural4 = (n2, one2, many2) => `${n2} ${n2 === 1 ? one2 : many2}`;
+var plural4 = (n3, one2, many2) => `${n3} ${n3 === 1 ? one2 : many2}`;
 function hitsOf(text, query) {
   const out = [];
   if (!query) return out;
@@ -21902,15 +23049,15 @@ function foundSays(doc2, k) {
   if (!came.length) return `But ${names2(gone)} ${are(gone)} no longer found. That leaves ${total}.`;
   return `Now ${names2(came)} ${are(came)} found, but ${names2(gone)} ${are(gone)} no longer found. That makes ${total}.`;
 }
-function foundOf(found2, n2) {
-  if (n2 === 1) return found2 ? "The query is" : "The query isn't";
-  if (found2 === 0) return n2 === 2 ? "Neither query is" : `None of the ${n2} queries is`;
-  return found2 === n2 ? n2 === 2 ? "Both queries are" : `All ${n2} queries are` : `${found2} of the ${n2} queries ${found2 === 1 ? "is" : "are"}`;
+function foundOf(found2, n3) {
+  if (n3 === 1) return found2 ? "The query is" : "The query isn't";
+  if (found2 === 0) return n3 === 2 ? "Neither query is" : `None of the ${n3} queries is`;
+  return found2 === n3 ? n3 === 2 ? "Both queries are" : `All ${n3} queries are` : `${found2} of the ${n3} queries ${found2 === 1 ? "is" : "are"}`;
 }
-function story5(doc2) {
-  const [source, n2] = [doc2.views[0], doc2.queries.length];
+function story6(doc2) {
+  const [source, n3] = [doc2.views[0], doc2.queries.length];
   const at0 = foundIn2(doc2, 0).length;
-  const count6 = `${foundOf(at0, n2)} found in it.`;
+  const count6 = `${foundOf(at0, n3)} found in it.`;
   const how = BACKWARD.test(source.text) ? "one character after another in the order of its bytes" : "as a screen shows it";
   const frames = [{ view: 0, labels: false, back: false, says: [`This is the text you sent, ${how}. ${count6}`] }];
   if (hides(source.text)) {
@@ -21924,7 +23071,7 @@ function story5(doc2) {
     frames.push({ view: k + 1, labels: true, back: false, says: say2`The step ${stepCode(v)} ${did}. ${foundSays(doc2, k + 1)}` });
   });
   const back = doc2.queries.filter((q2) => q2.sent.length).length;
-  const which = back === n2 ? n2 === 1 ? "the query" : n2 === 2 ? "both queries" : `all ${n2} queries` : back === 1 ? "the query that was found" : `the ${back} queries that were found`;
+  const which = back === n3 ? n3 === 1 ? "the query" : n3 === 2 ? "both queries" : `all ${n3} queries` : back === 1 ? "the query that was found" : `the ${back} queries that were found`;
   if (back && doc2.views.length > 1) frames.push({ view: 0, labels: true, back: true, says: [`This is the text as you sent it, with ${which} mapped back to ${back === 1 ? "its place" : "their places"} in it.`] });
   return frames;
 }
@@ -21970,7 +23117,7 @@ function byName(chars2) {
     if (ch === " ") return "a space";
     return name ? `${article(name)} ${named3(ch)}` : `the character ${codePoint(ch)}`;
   };
-  return groups3.map(({ ch, n: n2 }) => n2 === 1 ? one2(ch) : ch === " " ? `${n2} spaces` : `${n2} ${named3(ch, true)}`);
+  return groups3.map(({ ch, n: n3 }) => n3 === 1 ? one2(ch) : ch === " " ? `${n3} spaces` : `${n3} ${named3(ch, true)}`);
 }
 var shown3 = (ch) => ch !== " " && !labelled3(ch) && !combining(ch);
 function things(text) {
@@ -21980,7 +23127,7 @@ function things(text) {
   if (accents > 0 && chars2.slice(0, accents).every(shown3) && chars2.slice(accents).every(combining)) return [sentName(chars2.slice(0, accents).join("")), ...byName(chars2.slice(accents))];
   return [sentName(text)];
 }
-var said2 = (text) => list5(things(text));
+var said2 = (text) => list6(things(text));
 var bytesSaid = (s2) => s2.end > s2.start ? `bytes ${s2.start} to ${s2.end}` : `byte ${s2.start}`;
 var many = (text) => things(text).length > 1 || /^[0-9]/.test(said2(text));
 function editReads(doc2, e, now) {
@@ -22010,14 +23157,14 @@ function queryReads(doc2, i, frame2, hit) {
     const when2 = next > 0 ? say2` It is found after ${stepCode(doc2.views[next])}.` : lost > 0 ? say2` It was lost after ${stepCode(doc2.views[lost])}.` : "";
     return say2`${name} isn't found in ${frame2.back ? "the last view" : k === 0 ? "the text you sent" : "this view"}.${when2}`;
   }
-  const n2 = hits.length;
+  const n3 = hits.length;
   const one2 = hit !== void 0 && hits[hit] !== void 0;
   const at3 = one2 ? hit : 0;
-  const more = n2 === 1 ? "" : one2 ? `, place ${at3 + 1} of ${n2}` : `, and in ${n2 - 1} more ${n2 === 2 ? "place" : "places"}`;
+  const more = n3 === 1 ? "" : one2 ? `, place ${at3 + 1} of ${n3}` : `, and in ${n3 - 1} more ${n3 === 2 ? "place" : "places"}`;
   if (k === 0) return say2`${name} is found at ${bytesSaid(hits[at3])} of the text you sent${more}.`;
   const sent5 = frame2.back ? q2.sent[at3] : mapSpan(chainOf(doc2.views), k, 0, hits[at3]);
   if (frame2.back) return say2`${name} is ${bytesSaid(hits[at3])} of the last view, and ${bytesSaid(sent5)} of the text you sent${more}.`;
-  return say2`${name} is found at ${bytesSaid(hits[at3])} of this view${more}. In the text you sent, ${n2 > 1 && !one2 ? "the first one is at" : "that is"} ${bytesSaid(sent5)}.`;
+  return say2`${name} is found at ${bytesSaid(hits[at3])} of this view${more}. In the text you sent, ${n3 > 1 && !one2 ? "the first one is at" : "that is"} ${bytesSaid(sent5)}.`;
 }
 function hitCell(hits) {
   if (!hits.length) return "";
@@ -22025,7 +23172,7 @@ function hitCell(hits) {
 }
 function summaryLine2(doc2) {
   const last4 = doc2.views.length - 1;
-  const edits2 = doc2.views.reduce((n2, v) => n2 + v.edits.length, 0);
+  const edits2 = doc2.views.reduce((n3, v) => n3 + v.edits.length, 0);
   const found2 = foundIn2(doc2, last4).length;
   return `The server answered: ${plural4(doc2.views[0].bytes, "byte", "bytes")} sent, ${plural4(last4, "view", "views")} made with ${plural4(edits2, "edit", "edits")}. ${foundOf(found2, doc2.queries.length)} found in the last view.`;
 }
@@ -22036,11 +23183,11 @@ function queriesCaption(doc2) {
   return `Where each query is in each view, in bytes. ${how}${means}`;
 }
 function editsCaption(doc2) {
-  const made2 = doc2.views.slice(1);
-  const total = made2.reduce((n2, v) => n2 + v.edits.length, 0);
-  if (!total) return made2.length === 1 ? "The step made no edit." : "None of the steps made an edit.";
-  if (made2.length === 1) return `${plural4(total, "edit", "edits")} by ${shortName(made2[0].step)}. The places are in bytes.`;
-  return `${plural4(total, "edit", "edits")}: ${list5(made2.map((v) => `${v.edits.length} by ${shortName(v.step)}`))}. The places are in bytes.`;
+  const made3 = doc2.views.slice(1);
+  const total = made3.reduce((n3, v) => n3 + v.edits.length, 0);
+  if (!total) return made3.length === 1 ? "The step made no edit." : "None of the steps made an edit.";
+  if (made3.length === 1) return `${plural4(total, "edit", "edits")} by ${shortName(made3[0].step)}. The places are in bytes.`;
+  return `${plural4(total, "edit", "edits")}: ${list6(made3.map((v) => `${v.edits.length} by ${shortName(v.step)}`))}. The places are in bytes.`;
 }
 
 // demo/web/src/viz/normplaces.ts
@@ -22109,7 +23256,7 @@ init_dom();
 
 // demo/web/src/learn/worded.ts
 init_dom();
-var worded = (sentence4) => sentence4.map((part3) => typeof part3 === "string" ? part3 : el("code", { text: part3.code }));
+var worded = (sentence4) => sentence4.map((part4) => typeof part4 === "string" ? part4 : el("code", { text: part4.code }));
 
 // demo/web/src/learn/narrated.ts
 var howOf = (by) => by === "tap" ? "pick" : "hover";
@@ -22197,17 +23344,17 @@ function tabKeys(row, tabs, choose) {
 }
 
 // demo/web/src/learn/steprail.ts
-var MANY = 7;
+var MANY2 = 7;
 var rails = 0;
-function stepRail(stops2, panel, back) {
+function stepRail(stops3, panel, back) {
   const id = `nz-rail-${++rails}`;
   const tab = (cls, key4, title, ...inside3) => el("button", { type: "button", role: "tab", class: cls, id: `${id}-${key4}`, "aria-controls": panel.id, title }, ...inside3);
-  const stopEls = stops2.map((s2, k) => tab("nz-stop", String(k), s2.title, el("i", { class: "nz-node" }), el("span", { class: "nz-name", text: s2.name }), el("span", { class: "nz-size", text: s2.note })));
+  const stopEls = stops3.map((s2, k) => tab("nz-stop", String(k), s2.title, el("i", { class: "nz-node" }), el("span", { class: "nz-name", text: s2.name }), el("span", { class: "nz-size", text: s2.note })));
   const backEl = back ? tab("nz-home", "back", back.title, el("span", { class: "nz-name", text: back.name })) : null;
   const tabs = [...stopEls.map((e, k) => ({ el: e, stop: k })), ...backEl ? [{ el: backEl, stop: "back" }] : []];
   const root = el(
     "div",
-    { class: `nz-rail${backEl ? " nz-round" : ""}${stops2.length >= MANY ? " nz-many" : ""}`, role: "tablist", "aria-label": "The views, in the order the steps made them", style: `--stops: ${stops2.length}` },
+    { class: `nz-rail${backEl ? " nz-round" : ""}${stops3.length >= MANY2 ? " nz-many" : ""}`, role: "tablist", "aria-label": "The views, in the order the steps made them", style: `--stops: ${stops3.length}` },
     el("i", { class: "nz-track", "aria-hidden": "true" }, el("i", { class: "nz-done" })),
     backEl ? el("i", { class: "nz-loop", "aria-hidden": "true" }) : null,
     stopEls,
@@ -22220,7 +23367,7 @@ function stepRail(stops2, panel, back) {
   return {
     root,
     show(at3) {
-      const last4 = stops2.length - 1;
+      const last4 = stops3.length - 1;
       for (const t of tabs) {
         const own4 = t.stop === at3;
         t.el.setAttribute("aria-selected", own4 ? "true" : "false");
@@ -22272,8 +23419,8 @@ function stepText(doc2, frames, motion) {
     return { row, since };
   });
   const count6 = el("b", { class: "nz-count" });
-  const list6 = el("ul", { class: "nz-queries", "aria-label": "The queries" }, queryEls.map((q2) => q2.row));
-  const finds = el("div", { class: "nz-finds" }, el("p", { class: "nz-tally" }, "Queries found: ", count6), list6);
+  const list7 = el("ul", { class: "nz-queries", "aria-label": "The queries" }, queryEls.map((q2) => q2.row));
+  const finds = el("div", { class: "nz-finds" }, el("p", { class: "nz-tally" }, "Queries found: ", count6), list7);
   const root = el("div", { class: "nz-stage still" }, rail.root, sheet, finds);
   const widths = /* @__PURE__ */ new Map();
   let line2 = 30;
@@ -22354,18 +23501,18 @@ function stepText(doc2, frames, motion) {
   let guests = [];
   const stripsFor = (span5) => {
     const l = layouts[at3];
-    let run4 = 0;
+    let run5 = 0;
     return stripsOf(rows4, frames[at3].view, l.places, l.widths, span5).map((s2) => {
-      const strip2 = { x: s2.x, y: s2.line * line2, width: s2.width, run: run4 };
-      run4 += s2.width;
-      return strip2;
+      const strip3 = { x: s2.x, y: s2.line * line2, width: s2.width, run: run5 };
+      run5 += s2.width;
+      return strip3;
     });
   };
-  const bandEl = (key4, cls, strip2, nth, old) => {
+  const bandEl = (key4, cls, strip3, nth, old) => {
     const e = old ?? el("i", { "data-m": key4, "data-nth": String(nth) });
-    e.className = `nz-band ${cls}${strip2.width > 0 ? "" : " nz-cut"}`;
-    e.style.setProperty("--run", String(Math.round(strip2.run)));
-    put3(e, strip2.x, strip2.y, strip2.width);
+    e.className = `nz-band ${cls}${strip3.width > 0 ? "" : " nz-cut"}`;
+    e.style.setProperty("--run", String(Math.round(strip3.run)));
+    put3(e, strip3.x, strip3.y, strip3.width);
     return e;
   };
   const drawBands = (still) => {
@@ -22377,11 +23524,11 @@ function stepText(doc2, frames, motion) {
       const count7 = nth.get(key4) ?? 0;
       nth.set(key4, count7 + 1);
       const cls = "query" in m.focus ? "nz-hit" : view === 0 ? "nz-edit nz-will" : "nz-edit";
-      stripsFor(m.span).forEach((strip2, k) => {
+      stripsFor(m.span).forEach((strip3, k) => {
         const id = `${key4}.${count7}/${k}`;
         wanted.add(id);
         const old = bandEls.get(id);
-        const e = bandEl(key4, cls, strip2, count7, old);
+        const e = bandEl(key4, cls, strip3, count7, old);
         if (old) return;
         if (!still) e.classList.add("new");
         bandEls.set(id, e);
@@ -22406,7 +23553,7 @@ function stepText(doc2, frames, motion) {
     for (const e of bandEls.values()) e.classList.toggle("lit", e.dataset.m === key4 && (only === null || e.dataset.nth === only));
     if (!focus || marked.some((m) => bandKey(m.focus) === key4)) return;
     const spans = "query" in focus ? places : [editIn(doc2, edits2[focus.edit], frames[at3].view)];
-    guests = spans.flatMap((s2, k) => stripsFor(s2).map((strip2) => bandEl(key4, "nz-edit nz-other lit", strip2, k)));
+    guests = spans.flatMap((s2, k) => stripsFor(s2).map((strip3) => bandEl(key4, "nz-edit nz-other lit", strip3, k)));
     bands.append(...guests);
   };
   const bring = () => {
@@ -22485,7 +23632,7 @@ function stepText(doc2, frames, motion) {
     const c = cell ? rows4[Number(cell.dataset.i)][frames[at3].view] : null;
     return c ? smallestAt(marked, c) : null;
   };
-  for (const area of [text, list6]) {
+  for (const area of [text, list7]) {
     let hovered = null;
     const hover = (f) => {
       if (sameFocus(f, hovered)) return;
@@ -22610,10 +23757,10 @@ function viewDoc(event2) {
     return v;
   };
   if (find2(0).len !== sourceBytes.length || find2(last4).len !== textBytes.length) throw new Error("the answer's mapping does not fit its texts");
-  const made2 = typed2.views;
+  const made3 = typed2.views;
   const steps2 = [];
   for (let v = find2(last4); v.parent !== void 0; v = find2(v.parent)) {
-    steps2.unshift({ view: v.view, instance: v.instance, annotator: made2[v.view]?.annotator ?? "", edits: v.edits.length, bytes: v.len });
+    steps2.unshift({ view: v.view, instance: v.instance, annotator: made3[v.view]?.annotator ?? "", edits: v.edits.length, bytes: v.len });
     if (steps2.length > views2.length) throw new Error("the views of the answer do not form a tree");
   }
   const words2 = annotationsOf(typed2, "turbo:tokens").map((a) => {
@@ -22625,8 +23772,8 @@ function viewDoc(event2) {
 }
 
 // demo/web/src/learn/runs/normalize.ts
-var FRAME_MS6 = 3900;
-var MOVE_MS6 = 1800;
+var FRAME_MS7 = 3900;
+var MOVE_MS7 = 1800;
 var MOST_CHARS = 2e3;
 var MOST_QUERIES = 20;
 var IDLE3 = "Point at a marked place or at a query to see which bytes it is.";
@@ -22639,9 +23786,9 @@ function queriesOf(settings) {
   return queries;
 }
 function sameSteps(settings) {
-  const same = settings.one("normalize-query") ?? "yes";
-  if (same !== "yes" && same !== "no") throw new Error(`normalize-query is ${same}, and it must be yes or no`);
-  return same === "yes";
+  const same3 = settings.one("normalize-query") ?? "yes";
+  if (same3 !== "yes" && same3 !== "no") throw new Error(`normalize-query is ${same3}, and it must be yes or no`);
+  return same3 === "yes";
 }
 function queryPick(settings) {
   const options2 = [
@@ -22677,18 +23824,18 @@ var normalize2 = recipe({
   ],
   request: (settings) => normalizeRequest(settings),
   async call(request, ctx) {
-    const { queries, same } = asked3.get(request) ?? { queries: [], same: false };
-    const [answer3, ...answers2] = await Promise.all([analyzed(request, ctx), ...same ? queries.map((q2) => analyzed(normRequest(q2, request.steps), ctx)) : []]);
+    const { queries, same: same3 } = asked3.get(request) ?? { queries: [], same: false };
+    const [answer3, ...answers2] = await Promise.all([analyzed(request, ctx), ...same3 ? queries.map((q2) => analyzed(normRequest(q2, request.steps), ctx)) : []]);
     alongside2.set(answer3, answers2);
     return answer3;
   },
   draw(box6, answer3, request) {
     const doc2 = docOf(request, answer3, asked3.get(request)?.queries ?? [], alongside2.get(answer3) ?? []);
     const note5 = el("p", { class: "turbo-note turbo-where", text: summaryLine2(doc2) });
-    box6.replaceChildren(note5, figure7(doc2));
+    box6.replaceChildren(note5, figure8(doc2));
   }
 });
-var figures = 0;
+var figures2 = 0;
 var span3 = (s2) => `${s2.start}..${s2.end}`;
 function chips(text) {
   if (text === "") return el("span", { class: "vt-nothing", text: "nothing" });
@@ -22698,9 +23845,9 @@ function chips(text) {
     [...text].map((ch) => el("span", { class: "vt-chip" }, el("span", { class: labelled3(ch) ? "g lab" : "g", text: glyphOf(ch) }), el("span", { class: "cp", text: codePoint(ch) })))
   );
 }
-function figure7(doc2) {
+function figure8(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const frames = story5(doc2);
+  const frames = story6(doc2);
   const edits2 = editRows(doc2);
   const stage = stepText(doc2, frames, !reduced);
   const last4 = doc2.views.length - 1;
@@ -22708,7 +23855,7 @@ function figure7(doc2) {
     ...edits2.flatMap((e) => [0, e.view - 1, e.view, last4].map((view) => editReads(doc2, e, view))),
     ...frames.flatMap((f) => doc2.queries.flatMap((_, i) => [queryReads(doc2, i, f), queryReads(doc2, i, f, queryIn(doc2, i, f).length - 1)]))
   ];
-  const id = `nz-t-${++figures}`;
+  const id = `nz-t-${++figures2}`;
   const queryEls = doc2.queries.map(
     (q2) => el("tr", {}, el("th", { scope: "row", text: legible(q2.typed) }), q2.hits.map((h) => el("td", { class: "num", text: hitCell(h) })), el("td", { class: "num", text: hitCell(q2.sent) }))
   );
@@ -22738,8 +23885,8 @@ function figure7(doc2) {
   const told = narrated(
     {
       frames,
-      frameMs: FRAME_MS6,
-      moveMs: MOVE_MS6,
+      frameMs: FRAME_MS7,
+      moveMs: MOVE_MS7,
       label: "Normalizing the text",
       idle: IDLE3,
       readings: readings2,
@@ -22826,9 +23973,9 @@ function charsOf2(text) {
   let b = 0;
   for (const ch of text) {
     const cp = ch.codePointAt(0);
-    const n2 = ch.length === 1 && cp >= 55296 && cp <= 57343 ? 3 : bytesOf2(cp);
-    out.push({ ch, start: b, end: b + n2 });
-    b += n2;
+    const n3 = ch.length === 1 && cp >= 55296 && cp <= 57343 ? 3 : bytesOf2(cp);
+    out.push({ ch, start: b, end: b + n3 });
+    b += n3;
   }
   return out;
 }
@@ -22873,7 +24020,7 @@ function cardLayout(source, text, marks2, upper, lower, width, folds = /* @__PUR
   const gap = width < CARD.narrow ? 3 : CARD.gap;
   const room = width - left - CARD.right;
   const size2 = Math.max(CARD.small, Math.min(CARD.big, Math.floor(room / most - gap)));
-  const span5 = (n2) => n2 * (size2 + gap) - gap;
+  const span5 = (n3) => n3 * (size2 + gap) - gap;
   const W6 = Math.max(width, left + span5(most) + CARD.right);
   const longest = Math.max(4, ...raw.flat().map((c) => c.code.length));
   const codeLines = longest * 5.7 + 6 <= size2 + gap ? 1 : 2;
@@ -22982,20 +24129,20 @@ function breaksOf2(cells, words2) {
   return out;
 }
 function lines(cells, breaks, perLine) {
-  const n2 = cells.length;
+  const n3 = cells.length;
   const per = Math.max(1, Math.floor(perLine));
   const out = [];
   let from2 = 0;
-  while (from2 < n2) {
+  while (from2 < n3) {
     let to2 = -1;
-    for (let i = from2 + 1; i <= Math.min(n2, from2 + per); i++) {
+    for (let i = from2 + 1; i <= Math.min(n3, from2 + per); i++) {
       if (breaks[i] === "must") {
         to2 = i;
         break;
       }
-      if (i === n2 || breaks[i] === "may") to2 = i;
+      if (i === n3 || breaks[i] === "may") to2 = i;
     }
-    if (to2 < 0) to2 = Math.min(n2, from2 + per);
+    if (to2 < 0) to2 = Math.min(n3, from2 + per);
     out.push([from2, to2]);
     from2 = to2;
   }
@@ -23024,9 +24171,9 @@ function bandRow(key4, name, hue2, runs2) {
 }
 function marksOf2(row) {
   const out = [];
-  let n2 = 0;
+  let n3 = 0;
   row.items.forEach((it, item) => {
-    for (let k = 0; k < it.count; k++) out.push({ item, from: it.from, to: it.to, k, of: it.count, n: n2++ });
+    for (let k = 0; k < it.count; k++) out.push({ item, from: it.from, to: it.to, k, of: it.count, n: n3++ });
   });
   return out;
 }
@@ -23054,19 +24201,19 @@ function wordsOf3(c, unit4, spans) {
   }
   return out;
 }
-function count4(n2, unit4) {
-  return `${n2} ${n2 === 1 ? UNIT_NAME[unit4].one : UNIT_NAME[unit4].many}`;
+function count4(n3, unit4) {
+  return `${n3} ${n3 === 1 ? UNIT_NAME[unit4].one : UNIT_NAME[unit4].many}`;
 }
 var quoted7 = (ch) => `"${written2(ch)}"`;
 function placesAt(c, i) {
   return { utf8: c.utf8[i], utf16: c.utf16[i], codePoint: c.codePoint[i] };
 }
-function story6(c, words2, asked4) {
-  const n2 = c.chars.length;
+function story7(c, words2, asked4) {
+  const n3 = c.chars.length;
   const width = (i, u) => c[u][i + 1] - c[u][i];
   const firsts = [];
   const seen2 = /* @__PURE__ */ new Set();
-  for (let i = 0; i < n2; i++) {
+  for (let i = 0; i < n3; i++) {
     if (width(i, "utf8") === 1) continue;
     const kind = `${width(i, "utf8")} ${width(i, "utf16")}`;
     if (seen2.has(kind)) continue;
@@ -23090,7 +24237,7 @@ function story6(c, words2, asked4) {
     });
   }
   if (words2.length) {
-    const last4 = firsts.length ? firsts[firsts.length - 1] + 1 : n2;
+    const last4 = firsts.length ? firsts[firsts.length - 1] + 1 : n3;
     let w = words2.findIndex((x) => x.from >= last4);
     if (w < 0) w = words2.length - 1;
     const word = words2[w];
@@ -23163,8 +24310,8 @@ function ladder(cells, rows4, breaks, counters, label, reads2) {
   let lineH = 0;
   let bandEls = [];
   let cellEls = [];
-  let figure13 = null;
-  const layout2 = () => {
+  let figure15 = null;
+  const layout3 = () => {
     const width = Math.max(280, Math.floor(box6.clientWidth || 640));
     drawn2 = width;
     const narrow = width < LADDER.narrow;
@@ -23191,7 +24338,7 @@ function ladder(cells, rows4, breaks, counters, label, reads2) {
       return a + Math.max(0, Math.min(b - a, Math.floor((x - left) / size2)));
     };
     const fig = s("svg", { class: "turbo-ladder", viewBox: `0 0 ${width} ${H4}`, width, height: H4, tabindex: "0", role: "slider", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": count6 });
-    figure13 = fig;
+    figure15 = fig;
     valueAt(place6);
     cellEls = [];
     bandEls = rows4.map(() => []);
@@ -23216,16 +24363,16 @@ function ladder(cells, rows4, breaks, counters, label, reads2) {
         const rg = s("g", { class: `row shape-${row.shape} hue-${row.hue}` });
         if (row.shape === "band") {
           row.items.forEach((it, k) => {
-            const part3 = onLine(it.from, it.to, line2);
-            if (!part3) return;
-            const band = s("rect", { class: "band", x: n(xOf(part3[0], li) + 2), y: n(y + 3), width: n((part3[1] - part3[0]) * size2 - 4), height: 9, rx: 4.5 });
+            const part4 = onLine(it.from, it.to, line2);
+            if (!part4) return;
+            const band = s("rect", { class: "band", x: n(xOf(part4[0], li) + 2), y: n(y + 3), width: n((part4[1] - part4[0]) * size2 - 4), height: 9, rx: 4.5 });
             rg.append(band);
             bandEls[r][k] = band;
           });
         } else {
           for (const m of marksOf2(row)) {
-            const part3 = onLine(m.from, m.to, line2);
-            if (!part3) continue;
+            const part4 = onLine(m.from, m.to, line2);
+            if (!part4) continue;
             const x0 = xOf(m.from, li) + 3;
             const span5 = (m.to - m.from) * size2 - 6;
             const slot = span5 / m.of;
@@ -23283,8 +24430,8 @@ function ladder(cells, rows4, breaks, counters, label, reads2) {
     }, () => root.isConnected);
   };
   function valueAt(at3) {
-    figure13?.setAttribute("aria-valuenow", String(at3));
-    if (reads2) figure13?.setAttribute("aria-valuetext", reads2(at3));
+    figure15?.setAttribute("aria-valuenow", String(at3));
+    if (reads2) figure15?.setAttribute("aria-valuetext", reads2(at3));
   }
   const go2 = (at3, ms, byReader) => {
     const next = Math.max(0, Math.min(count6, at3));
@@ -23345,9 +24492,9 @@ function ladder(cells, rows4, breaks, counters, label, reads2) {
     });
   };
   new ResizeObserver(() => {
-    if (Math.abs((box6.clientWidth || 640) - drawn2) > 1) layout2();
+    if (Math.abs((box6.clientWidth || 640) - drawn2) > 1) layout3();
   }).observe(box6);
-  layout2();
+  layout3();
   return {
     root,
     show(at3, focus, ms) {
@@ -23383,8 +24530,8 @@ function unitPick(settings) {
   const order = keys.includes(own4) ? [own4, ...keys.filter((k) => k !== own4)] : keys;
   return { kind: "choice", key: "offsets", label: "Count in", options: order.map((k) => ({ value: k, label: MODES[k].label })) };
 }
-var FRAME_MS7 = 3400;
-var MOVE_MS7 = 1100;
+var FRAME_MS8 = 3400;
+var MOVE_MS8 = 1100;
 var offsets = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   // Finding words needs no model.
@@ -23411,7 +24558,7 @@ var offsets = recipe({
       );
       return;
     }
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: noteOf2(c, unit4, words2.length) }), figure8(c, words2, unit4));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: noteOf2(c, unit4, words2.length) }), figure9(c, words2, unit4));
   }
 });
 function noteOf2(c, unit4, found2) {
@@ -23429,9 +24576,9 @@ function rawTable(spans, unit4) {
     spans.map((s2, i) => el("tr", {}, el("th", { scope: "row", text: String(i + 1) }), el("td", { class: "cell", text: `${s2.start}..${s2.end}` })))
   );
 }
-function figure8(c, words2, unit4) {
+function figure9(c, words2, unit4) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const frames = story6(c, words2, unit4);
+  const frames = story7(c, words2, unit4);
   const cells = ladderCells(c);
   const rows4 = [...UNITS2.map((u) => unitRow(cells, u, u === unit4)), bandRow("words", "words", 3, words2.map((w) => ({ from: w.from, to: w.to, label: w.text })))];
   const counters = UNITS2.map((u) => ({ key: u, name: UNIT_NAME[u].one, hue: rows4[UNITS2.indexOf(u)].hue, shape: rows4[UNITS2.indexOf(u)].shape, values: c[u], note: u === unit4 ? "the server counted in these" : void 0 }));
@@ -23476,12 +24623,12 @@ function figure8(c, words2, unit4) {
       at3 = frame2;
       const f = frames[at3];
       says2.textContent = f.says;
-      pic.show(f.cursor, f.focus, reduced ? 0 : MOVE_MS7);
+      pic.show(f.cursor, f.focus, reduced ? 0 : MOVE_MS8);
       light(f.focus);
       pointed.textContent = readsAt(c, words2, f.cursor);
       keepInSight(pointed, false);
     },
-    { ms: FRAME_MS7, times: readingTimes(frames.map((f) => f.says), FRAME_MS7, MOVE_MS7), label: "Three counts of one text", reduced, autoplay: true }
+    { ms: FRAME_MS8, times: readingTimes(frames.map((f) => f.says), FRAME_MS8, MOVE_MS8), label: "Three counts of one text", reduced, autoplay: true }
   );
   pointed.textContent = readsAt(c, words2, frames[at3].cursor);
   const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Every word in the three units" }, table2);
@@ -23527,12 +24674,12 @@ function bothSaid(pairs3) {
   return said4.length === 1 ? said4[0] : `${said4.slice(0, -1).join(", ")}, then ${said4[said4.length - 1]}`;
 }
 function pairStory(doc2) {
-  const n2 = doc2.pairs.length;
+  const n3 = doc2.pairs.length;
   const twins = doc2.pairs.find((p) => p.equalAt !== 0 && p.a.texts[0].normalize("NFC") === p.b.texts[0].normalize("NFC"));
   const typed2 = equalIn(doc2, 0).length;
   const sizes = (p) => p.a.bytes[0] === p.b.bytes[0] ? `its ${p.a.bytes[0]} bytes are not the same on both sides` : `it is ${p.a.bytes[0]} bytes on the left and ${p.b.bytes[0]} on the right`;
   const look = twins ? ` "${aside(twins.a.texts[0])}" looks the same twice, but ${sizes(twins)}.` : "";
-  const first = n2 === 1 ? typed2 ? "This is the pair as you sent it. Both sides have the same bytes." : "This is the pair as you sent it. The two sides have different bytes." : `These are the ${n2} pairs as you sent them. ${typed2 ? `${typed2} of them ${typed2 === 1 ? "has" : "have"}` : "No pair has"} the same bytes on both sides.`;
+  const first = n3 === 1 ? typed2 ? "This is the pair as you sent it. Both sides have the same bytes." : "This is the pair as you sent it. The two sides have different bytes." : `These are the ${n3} pairs as you sent them. ${typed2 ? `${typed2} of them ${typed2 === 1 ? "has" : "have"}` : "No pair has"} the same bytes on both sides.`;
   const frames = [{ view: 0, says: [`${first}${look}`] }];
   for (let k = 1; k < doc2.names.length; k++) {
     const now = equalIn(doc2, k);
@@ -23540,10 +24687,10 @@ function pairStory(doc2) {
     const before = now.length - came.length;
     const step = code(doc2.names[k]);
     const last4 = k === doc2.names.length - 1;
-    const rest2 = n2 - now.length;
+    const rest2 = n3 - now.length;
     const others = !last4 || !rest2 ? "" : now.length ? rest2 === 1 ? " The other pair stays different." : ` The other ${rest2} pairs stay different.` : "";
-    if (!came.length) frames.push({ view: k, says: say2`The step ${step} makes no ${before ? "other " : ""}pair equal. It is still ${now.length} of ${n2}.${others}` });
-    else frames.push({ view: k, says: say2`The step ${step} makes ${came.length}${before ? " more" : ""} ${came.length === 1 ? "pair" : "pairs"} equal: ${bothSaid(came.map((i) => doc2.pairs[i]))}. That makes ${now.length} of ${n2}.${others}` });
+    if (!came.length) frames.push({ view: k, says: say2`The step ${step} makes no ${before ? "other " : ""}pair equal. It is still ${now.length} of ${n3}.${others}` });
+    else frames.push({ view: k, says: say2`The step ${step} makes ${came.length}${before ? " more" : ""} ${came.length === 1 ? "pair" : "pairs"} equal: ${bothSaid(came.map((i) => doc2.pairs[i]))}. That makes ${now.length} of ${n3}.${others}` });
   }
   return frames;
 }
@@ -23574,8 +24721,8 @@ function pairReads(doc2, i, k) {
   const { a, b, equalAt } = doc2.pairs[i];
   const long = (w) => plural4(w.bytes[k], "byte", "bytes");
   if (equalAt >= 0 && equalAt <= k) {
-    const both = a.texts[k] === "" ? "Nothing is left of either word." : `Both are "${aside(a.texts[k])}" in this view, ${long(a)} long.`;
-    return equalAt === 0 ? [`${both} You sent them equal.`] : say2`${both} ${code(doc2.names[equalAt])} made them equal.`;
+    const both2 = a.texts[k] === "" ? "Nothing is left of either word." : `Both are "${aside(a.texts[k])}" in this view, ${long(a)} long.`;
+    return equalAt === 0 ? [`${both2} You sent them equal.`] : say2`${both2} ${code(doc2.names[equalAt])} made them equal.`;
   }
   const size2 = a.bytes[k] === b.bytes[k] ? `${long(a)} on both sides, but not the same ${a.bytes[k] === 1 ? "one" : "ones"}.` : `${long(a)} on the left, ${b.bytes[k]} on the right.`;
   return [`${size2} ${difference(a.texts[k], b.texts[k])}`];
@@ -23590,10 +24737,10 @@ function pairCell(p, k) {
   return p.equalAt >= 0 && p.equalAt <= k ? `both ${p.a.bytes[k]}` : `${p.a.bytes[k]} and ${p.b.bytes[k]}`;
 }
 function pairsLine(doc2) {
-  const n2 = doc2.pairs.length;
+  const n3 = doc2.pairs.length;
   const equal = equalIn(doc2, doc2.names.length - 1).length;
-  if (n2 === 1) return `The server answered: the pair is ${equal ? "equal" : "not equal"} after the last step.`;
-  return `The server answered: ${equal} of the ${n2} pairs ${equal === 1 ? "is" : "are"} equal after the last step.`;
+  if (n3 === 1) return `The server answered: the pair is ${equal ? "equal" : "not equal"} after the last step.`;
+  return `The server answered: ${equal} of the ${n3} pairs ${equal === 1 ? "is" : "are"} equal after the last step.`;
 }
 var PAIRS_CAPTION = `The length of each word in bytes, in every view. "both" means that the two words have the same bytes.`;
 
@@ -23603,7 +24750,7 @@ var JOIN_AT = 850;
 var sign = () => s("svg", { viewBox: "0 0 24 24", class: "np-sign", "aria-hidden": "true" }, s("circle", { cx: 12, cy: 12, r: 11 }), s("path", { d: "M7 9.5H17M7 14.5H17" }), s("path", { d: "M15.5 5.5L8.5 18.5", class: "np-not" }));
 var stages2 = 0;
 function pairRows(doc2, frames) {
-  const n2 = doc2.pairs.length;
+  const n3 = doc2.pairs.length;
   const box6 = (cls) => {
     const face = el("span", { class: "np-face" });
     const faces = el("span", { class: "np-faces" }, face);
@@ -23615,10 +24762,10 @@ function pairRows(doc2, frames) {
     const when2 = el("span", { class: "np-when" });
     return { pair: p, a, b, when: when2, root: el("li", { class: "np-pair", "data-p": String(i) }, a.root, sign(), b.root, when2) };
   });
-  const list6 = el("ul", { class: "np-pairs", "aria-label": "The pairs" }, rows4.map((r) => r.root));
-  const panel = el("div", { class: "np-panel", role: "tabpanel", tabindex: "0", id: `np-panel-${++stages2}` }, list6);
+  const list7 = el("ul", { class: "np-pairs", "aria-label": "The pairs" }, rows4.map((r) => r.root));
+  const panel = el("div", { class: "np-panel", role: "tabpanel", tabindex: "0", id: `np-panel-${++stages2}` }, list7);
   const rail = stepRail(
-    doc2.names.map((name, k) => ({ name, note: `${equalIn(doc2, k).length} of ${n2} equal`, title: k === 0 ? "The words as you sent them" : `After the step ${name}` })),
+    doc2.names.map((name, k) => ({ name, note: `${equalIn(doc2, k).length} of ${n3} equal`, title: k === 0 ? "The words as you sent them" : `After the step ${name}` })),
     panel
   );
   const root = el("div", { class: "nz-stage np-stage still" }, rail.root, panel);
@@ -23666,8 +24813,8 @@ function pairRows(doc2, frames) {
     hovering.now = pair2;
     tell(pair2, "hover");
   };
-  pointIn(list6, (e) => hover(pairAt(e.target)), () => hover(null), null);
-  list6.addEventListener("click", (e) => {
+  pointIn(list7, (e) => hover(pairAt(e.target)), () => hover(null), null);
+  list7.addEventListener("click", (e) => {
     const pair2 = pairAt(e.target);
     if (pair2 !== null) tell(pair2, "pick");
   });
@@ -23678,10 +24825,10 @@ function pairRows(doc2, frames) {
     }
     const back = lit === null ? 0 : lit - 1;
     const on = lit === null ? 0 : lit + 1;
-    const keys = { ArrowDown: on, ArrowRight: on, ArrowUp: back, ArrowLeft: back, Home: 0, End: n2 - 1 };
+    const keys = { ArrowDown: on, ArrowRight: on, ArrowUp: back, ArrowLeft: back, Home: 0, End: n3 - 1 };
     if (!(e.key in keys)) return;
     e.preventDefault();
-    tell(Math.min(n2 - 1, Math.max(0, keys[e.key])), "pick");
+    tell(Math.min(n3 - 1, Math.max(0, keys[e.key])), "pick");
   });
   return {
     root,
@@ -23717,8 +24864,8 @@ function pairRows(doc2, frames) {
 }
 
 // demo/web/src/learn/runs/pairs.ts
-var FRAME_MS8 = 3600;
-var MOVE_MS8 = 1500;
+var FRAME_MS9 = 3600;
+var MOVE_MS9 = 1500;
 var MOST_PAIRS = 20;
 var MOST_CHARS2 = 40;
 var IDLE4 = "Point at a pair to read where its two words differ.";
@@ -23749,16 +24896,16 @@ var pairs2 = recipe({
   call: (request, ctx) => analyzed(request, ctx),
   draw(box6, answer3, request) {
     const doc2 = pairDoc(normalizedOf(answer3, request.steps));
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: pairsLine(doc2) }), figure9(doc2));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: pairsLine(doc2) }), figure10(doc2));
   }
 });
-var figures2 = 0;
-function figure9(doc2) {
+var figures3 = 0;
+function figure10(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const frames = pairStory(doc2);
   const rows4 = pairRows(doc2, frames);
   const last4 = doc2.names.length - 1;
-  const id = `np-t-${++figures2}`;
+  const id = `np-t-${++figures3}`;
   const rowEls = doc2.pairs.map(
     (p) => el(
       "tr",
@@ -23780,8 +24927,8 @@ function figure9(doc2) {
   const told = narrated(
     {
       frames,
-      frameMs: FRAME_MS8,
-      moveMs: MOVE_MS8,
+      frameMs: FRAME_MS9,
+      moveMs: MOVE_MS9,
       label: "Normalizing the pairs",
       idle: IDLE4,
       readings: frames.flatMap((f) => doc2.pairs.map((_, i) => pairReads(doc2, i, f.view))),
@@ -23806,6 +24953,711 @@ function figure9(doc2) {
     { class: "nz-figure" },
     el("div", { class: "turbo-stage nz-box" }, told.says, rows4.root, told.clock, told.line),
     el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id, text: PAIRS_CAPTION }), tableBox)
+  );
+}
+
+// demo/web/src/learn/runs/solve.ts
+init_dom();
+init_turbo_analysis_pb();
+
+// demo/web/src/viz/solvestory.ts
+function grouped3(n3) {
+  const digits = n3.toString();
+  let out = "";
+  for (let i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 === 0) out += ",";
+    out += digits[i];
+  }
+  return out;
+}
+function both(items) {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+function either(items) {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+function endsOf(row, n3) {
+  const ends = row.tries.map((t) => t.end);
+  const last4 = ends[ends.length - 1] === n3;
+  if (ends.length > 6) {
+    const to2 = last4 ? "the end of the text" : `after sentence ${ends[ends.length - 1]}`;
+    return `in ${ends.length} places, from after sentence ${ends[0]} to ${to2}`;
+  }
+  const inside3 = (last4 ? ends.slice(0, -1) : ends).map(String);
+  if (!last4) return `after sentence ${either(inside3)}`;
+  if (!inside3.length) return "at the end of the text";
+  if (inside3.length === 1) return `after sentence ${inside3[0]} or at the end of the text`;
+  return `after sentence ${either(inside3)}, or at the end of the text`;
+}
+var parts = (t) => `${t.piece.closing} for the boundary, ${t.piece.size} for the size and ${t.rest} for the rest, which is already in the table`;
+var ending = (t, n3) => t.end === n3 ? "running to the end" : `ending after ${t.end}`;
+var capital = (s2) => s2.charAt(0).toUpperCase() + s2.slice(1);
+function startSays(s2, i, n3, max) {
+  const row = s2.rows[i];
+  const kept3 = row.tries[row.kept];
+  const p = kept3.piece;
+  let out;
+  if (row.tries.length > 1) {
+    const why = kept3.end === n3 ? `a size penalty of ${p.size}, and no boundary cost` : parts(kept3);
+    out = `A chunk that starts at sentence ${i + 1} can end ${endsOf(row, n3)}. ${capital(ending(kept3, n3))} costs the least: ${why}.`;
+    const tied = row.tries.filter((t, k) => k !== row.kept && t.total === kept3.total);
+    if (tied.length) out += ` ${capital(either(tied.map((t) => ending(t, n3))))} costs the same, and the ${tied.length > 1 ? "earliest" : "earlier"} end is kept.`;
+  } else {
+    const alone = p.over ? `Sentence ${i + 1} is a chunk by itself. It has ${p.tokens} tokens, over the budget of ${max}, and a sentence is never split.` : kept3.end === n3 ? `Only one chunk can start at the last sentence: sentence ${i + 1} by itself.` : `Sentence ${i + 1} can only be a chunk by itself: with sentence ${i + 2} it would not fit.`;
+    out = `${alone} ${kept3.end === n3 ? `Its size penalty is ${p.size}, and the text ends there` : `It costs ${parts(kept3)}`}.`;
+  }
+  return `${out} The entry for sentence ${i + 1} is ${row.best}.`;
+}
+function walkSays(s2, n3) {
+  const head2 = "Now read the table from the front.";
+  if (s2.pieces.length === 1) return `${head2} The best chunk from sentence 1 runs to the end of the text, so the text is not split, as on the server. ${s2.total} is the lowest total cost there is.`;
+  const steps2 = s2.pieces.slice(0, 6).map((p, k) => {
+    const to2 = p.end === n3 ? "at the end of the text" : `after ${p.end}`;
+    return k === 0 ? `The best chunk from sentence ${p.start + 1} ends ${to2}` : `from ${p.start + 1} ${to2}`;
+  });
+  const list7 = s2.pieces.length > 6 ? `${steps2.join(", ")}, and so on to the end of the text` : `${steps2.slice(0, -1).join(", ")}, and ${steps2[steps2.length - 1]}`;
+  return `${head2} ${list7}. Those are the server's chunks, and ${s2.total} is the lowest total cost there is.`;
+}
+function overLong(s2) {
+  return s2.rows.flatMap((r, i) => r.tries[0]?.piece.over ? [i] : []);
+}
+function withinWords(s2) {
+  const over = overLong(s2).map((i) => i + 1);
+  if (!over.length) return "within the budget";
+  const which = over.length === 1 ? `sentence ${over[0]}, which is over it by itself` : `sentences ${both(over.map(String))}, which are over it by themselves`;
+  return `with no chunk over the budget except ${which}`;
+}
+function countSays(s2, n3, plans2) {
+  const filled = s2.priced === 1 ? "One candidate chunk was enough to fill the table." : `${s2.priced} candidate chunks were enough to fill the table.`;
+  if (n3 === 1) return `${filled} A text of one sentence is always one chunk.`;
+  const within3 = withinWords(s2);
+  if (plans2 === 1n) return `${filled} There is one way to split these ${n3} sentences ${within3}, and it costs ${s2.total}.`;
+  const ways = plans2 > 1000000000000n ? "more than a million million" : grouped3(plans2);
+  return `${filled} There are ${ways} ways to split these ${n3} sentences ${within3}, and none of them costs less than ${s2.total}.`;
+}
+var EMPTY_SAYS = "The table has one entry for each sentence: the lowest cost of splitting the text from that sentence on. It is filled from the last sentence back.";
+function story8(s2, n3, plans2, max) {
+  const frames = [{ kind: "empty", start: -1, filled: n3, says: EMPTY_SAYS }];
+  if (!n3) return frames;
+  for (let i = n3 - 1; i >= 0; i--) frames.push({ kind: "start", start: i, filled: i, says: startSays(s2, i, n3, max) });
+  frames.push({ kind: "walk", start: -1, filled: 0, says: walkSays(s2, n3) });
+  frames.push({ kind: "count", start: -1, filled: 0, says: countSays(s2, n3, plans2) });
+  return frames;
+}
+function sumOf(t) {
+  return `${t.piece.closing} + ${t.piece.size} + ${t.rest} = ${t.total}`;
+}
+function trySays(i, t, n3, kept3) {
+  const which = t.end === i + 1 ? `Sentence ${i + 1}` : `Sentences ${i + 1} to ${t.end}`;
+  const over = t.piece.over ? `, over the budget at ${t.piece.tokens} tokens` : "";
+  const to2 = t.end === n3 ? ", to the end of the text" : "";
+  const sum3 = `${t.piece.closing} for the boundary + ${t.piece.size} for the size + ${t.rest} for the rest = ${t.total}`;
+  return `${which} as a chunk${over}${to2}: ${sum3}.${kept3 ? ` This is the lowest total from sentence ${i + 1}.` : ""}`;
+}
+function endWord(t, n3) {
+  return t.end === n3 ? "the end" : `after ${t.end}`;
+}
+function cellSays(s2, i, n3, filled) {
+  if (i < filled) return `The entry for sentence ${i + 1} is not filled in yet.`;
+  const row = s2.rows[i];
+  const kept3 = row.tries[row.kept];
+  const count6 = `${row.tries.length} candidate ${row.tries.length === 1 ? "chunk" : "chunks"}`;
+  const where2 = kept3.end === n3 ? "runs to the end of the text" : `ends after sentence ${kept3.end}`;
+  return `From sentence ${i + 1}: ${count6}. The best ${where2}: ${sumOf(kept3)}.`;
+}
+function agrees2(s2, chunks) {
+  return s2.pieces.length === chunks.length && s2.pieces.every((p, k) => p.start === chunks[k].start && p.end === chunks[k].end && p.cost === chunks[k].cost);
+}
+
+// demo/web/src/learn/solvetable.ts
+init_dom();
+var PAD4 = 8;
+var POST_TOP = 24;
+var POST_H2 = 40;
+var TEXT_Y2 = POST_TOP + POST_H2 + 6;
+var TEXT_H2 = 22;
+var TRY_TOP = TEXT_Y2 + TEXT_H2 + 30;
+var CELL_H = 40;
+var HOP = 22;
+var MIN_CELL = 14;
+var MOST_A_SENTENCE = 60;
+var textWidth = (text, size2) => text.length * size2 * 0.62;
+var clamp2 = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+var settle3 = (t) => 1 - (1 - clamp2(t)) ** 3;
+var smooth2 = (t) => {
+  const c = clamp2(t);
+  return c < 0.5 ? 4 * c * c * c : 1 - (-2 * c + 2) ** 3 / 2;
+};
+var part2 = (t, a, b) => b > a ? clamp2((t - a) / (b - a)) : t >= b ? 1 : 0;
+function wideGaps(doc2) {
+  return doc2.reasons.map((r, i) => r !== "sentence" || doc2.heading[i]);
+}
+function solveWidth(tokens2, wide, width) {
+  let w = Math.max(300, Math.round(width), Math.ceil(laneFloor(tokens2, wide)) + 2 * PAD4);
+  const cap = Math.max(w, MOST_A_SENTENCE * tokens2.length);
+  const narrowest = (at3) => Math.min(...lane(tokens2, wide, at3 - 2 * PAD4).w);
+  while (w < cap && narrowest(w) < MIN_CELL) w = Math.min(cap, Math.ceil(w * 1.1));
+  return w;
+}
+function layout2(doc2, width, most) {
+  const wide = wideGaps(doc2);
+  const w = solveWidth(doc2.tokens, wide, width);
+  const lane2 = lane(doc2.tokens, wide, w - 2 * PAD4);
+  const rowH = most <= 6 ? 26 : clamp2(Math.floor(210 / most), 9, 26);
+  const bandH = Math.max(5, Math.min(16, rowH - 8));
+  const zone = Math.max(most * rowH, 46);
+  const cellY = TRY_TOP + zone + 26;
+  return { w, lane: lane2, rowH, bandH, cellY, h: cellY + CELL_H + HOP + 6 };
+}
+var rightOf = (lane2, end) => lane2.x[end - 1] + lane2.w[end - 1];
+function drawText(g, doc2, lane2) {
+  const posts = s("g", { class: "posts" });
+  drawPosts(posts, lane2, doc2.units.cut, doc2.reasons, doc2.heading, TEXT_Y2 - 2, POST_H2);
+  const text = s("g", { class: "text" });
+  const blocks2 = drawSentences(text, lane2, doc2.tokens, doc2.heading, { y: TEXT_Y2, h: TEXT_H2 });
+  for (const b of blocks2) if (!b.parentNode) text.append(b);
+  g.append(posts, text);
+  return blocks2;
+}
+function drawChunks(g, lane2, chunks, y, bottom = y + 22) {
+  const n3 = lane2.x.length;
+  const bands = chunks.map((c, k) => {
+    const one2 = s("g", { class: `solve-chunk${k % 2 ? " alt" : ""}${c.over ? " over" : ""}` });
+    const x = lane2.x[c.start];
+    const w = rightOf(lane2, c.end) - x;
+    const band = drawBand(one2, `solve-chunk-band${k % 2 ? " alt" : ""}${c.over ? " over" : ""}`);
+    placeBand(band, x, w, y, 20);
+    const tokens2 = String(c.tokens);
+    if (w >= textWidth(tokens2, 11) + 6) one2.append(s("text", { class: "chunk-tokens", x: n(x + w / 2), y: n(y + 14), "text-anchor": "middle" }, tokens2));
+    const cost = String(c.cost);
+    if (w >= textWidth(cost, 11) + 4) one2.append(s("text", { class: "chunk-cost", x: n(x + w / 2), y: n(y + 34), "text-anchor": "middle" }, cost));
+    one2.append(s("title", {}, `Sentences ${c.start + 1} to ${c.end}, ${c.tokens} tokens${c.over ? ", over the budget" : ""}: ${c.cost}`));
+    g.append(one2);
+    return one2;
+  });
+  const marks2 = chunks.filter((c) => c.end < n3).map((c) => {
+    const mark = drawMark(g, "solve-cut");
+    placeMark(mark, lane2.gap[c.end - 1], [[POST_TOP - 4, bottom]]);
+    return mark;
+  });
+  return { bands, marks: marks2 };
+}
+var IDLE5 = "Point at an entry of the table or a candidate chunk, or focus the table and use the arrow keys, to read about it.";
+var sameAim = (a, b) => a === null || b === null ? a === b : a.kind === "cell" ? b.kind === "cell" && a.i === b.i : b.kind === "try" && a.k === b.k;
+function solveKey(n3, tried, at3, key4) {
+  const all = n3 + tried;
+  if (all === 0) return void 0;
+  const now = at3 === null ? -1 : at3.kind === "cell" ? at3.i : n3 + Math.min(at3.k, tried - 1);
+  const back = at3 === null ? 0 : now - 1;
+  const to2 = { ArrowRight: now + 1, ArrowUp: now + 1, ArrowLeft: back, ArrowDown: back, Home: 0, End: n3 - 1 };
+  if (!(key4 in to2)) return void 0;
+  const j = clamp2(to2[key4], 0, all - 1);
+  return j < n3 ? { kind: "cell", i: j } : { kind: "try", k: j - n3 };
+}
+function solveFigure(doc2, s2) {
+  const n3 = doc2.tokens.length;
+  const most = Math.max(1, ...s2.rows.map((r) => r.tries.length));
+  const box6 = el("div", { class: "turbo-solve-box" });
+  const wrap2 = el("div", { class: "turbo-solve-wrap" }, box6);
+  const chosen = s2.pieces.map((p) => ({ start: p.start, end: p.end, tokens: p.tokens, cost: p.cost, over: p.over }));
+  let lay = null;
+  let root = null;
+  let frame2 = null;
+  let cursor = null;
+  let fromTable = false;
+  let moving = null;
+  let tell = () => {
+  };
+  let cells = [];
+  let blocks2 = [];
+  let tries;
+  let final;
+  let ring;
+  let column;
+  let rowName;
+  let row;
+  const tried = () => frame2?.kind === "start" ? s2.rows[frame2.start].tries.length : 0;
+  const reading5 = () => {
+    if (cursor === null) return IDLE5;
+    if (cursor.kind === "try" && frame2?.kind === "start") {
+      const r = s2.rows[frame2.start];
+      const t = r.tries[cursor.k];
+      if (t) return trySays(frame2.start, t, n3, cursor.k === r.kept);
+    }
+    return cellSays(s2, cursor.kind === "cell" ? cursor.i : 0, n3, frame2 ? frame2.filled : n3);
+  };
+  const read = () => {
+    const line2 = reading5();
+    row?.setAttribute("aria-valuetext", line2);
+    row?.setAttribute("aria-valuenow", String(cursor === null ? 1 : cursor.kind === "cell" ? cursor.i + 1 : n3));
+    tell(line2, cursor?.kind === "cell" ? cursor.i : null);
+  };
+  function build(width2) {
+    lay = layout2(doc2, width2, most);
+    const { lane: lane2, cellY, h, w } = lay;
+    const svgRoot = s("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, class: "turbo-solve-svg", role: "group", "aria-label": "The table of lowest costs, filled from the last sentence back" });
+    const g = s("g", { transform: `translate(${PAD4} 0)` });
+    column = s("rect", { class: "column", y: TEXT_Y2 - 3, height: n(cellY + CELL_H - TEXT_Y2 + 6), rx: 6 });
+    g.append(column);
+    blocks2 = drawText(g, doc2, lane2);
+    rowName = s("text", { class: "row-name", x: 0, y: TRY_TOP - 12 }, "");
+    tries = s("g", { class: "tries" });
+    final = s("g", { class: "final" });
+    g.append(tries, final, rowName);
+    g.append(s("text", { class: "row-name", x: 0, y: cellY - 9 }, "lowest cost from here"));
+    row = s("g", { class: "cells", tabindex: 0, role: "slider", "aria-label": "The table: the lowest cost of splitting the text from each sentence on", "aria-valuemin": 1, "aria-valuemax": n3, "aria-orientation": "horizontal" });
+    ring = s("rect", { class: "ring", x: -4, y: cellY - 4, width: n(lane2.gap[n3 - 1] + 8), height: CELL_H + 8, rx: 8 });
+    row.append(ring);
+    cells = doc2.tokens.map((_, i) => {
+      const cg = s("g", { class: "cell", "data-i": i });
+      const x = lane2.x[i];
+      const cw = lane2.w[i];
+      const rect = s("rect", { x: n(x), y: cellY, width: n(cw), height: CELL_H, rx: Math.min(5, cw / 2) });
+      cg.append(rect);
+      const best2 = String(s2.rows[i].best);
+      const kept3 = s2.rows[i].tries[s2.rows[i].kept];
+      const toWord = kept3.end === n3 ? "end" : `to ${kept3.end}`;
+      let value = null;
+      let to2 = null;
+      const cx = x + cw / 2;
+      if (cw >= textWidth(best2, 12) + 6) {
+        value = s("text", { class: "value", x: n(cx), y: cellY + 18, "text-anchor": "middle" }, best2);
+        if (cw >= textWidth(toWord, 9.5) + 4) to2 = s("text", { class: "to", x: n(cx), y: cellY + 32, "text-anchor": "middle" }, toWord);
+      } else if (cw >= 11) {
+        const cy = cellY + CELL_H / 2;
+        value = s("text", { class: "value turned", x: n(cx), y: n(cy), "text-anchor": "middle", "dominant-baseline": "central", transform: `rotate(-90 ${n(cx)} ${n(cy)})` }, best2);
+      }
+      const lift = s("g", { class: "lift" });
+      if (value) lift.append(value);
+      if (to2) lift.append(to2);
+      cg.append(lift);
+      row.append(cg);
+      return { g: cg, rect, lift, value, to: to2 };
+    });
+    g.append(row);
+    svgRoot.append(g);
+    root = svgRoot;
+    box6.replaceChildren(svgRoot);
+    wire(svgRoot);
+  }
+  function wire(svgRoot) {
+    const at3 = (clientX) => {
+      if (!lay) return null;
+      const r = svgRoot.getBoundingClientRect();
+      if (!(r.width > 0)) return null;
+      const x = (clientX - r.left) / r.width * lay.w - PAD4;
+      let best2 = 0;
+      for (let i = 0; i < n3; i++) if (Math.abs(lay.lane.x[i] + lay.lane.w[i] / 2 - x) < Math.abs(lay.lane.x[best2] + lay.lane.w[best2] / 2 - x)) best2 = i;
+      return best2;
+    };
+    const over = (e) => {
+      const hit = e.target?.closest?.("g.try");
+      const k = hit ? Number(hit.getAttribute("data-k")) : NaN;
+      if (Number.isInteger(k) && k < tried()) setCursor({ kind: "try", k });
+      else {
+        const i = at3(e.clientX);
+        setCursor(i === null ? null : { kind: "cell", i });
+      }
+    };
+    pointIn(svgRoot, over, () => document.activeElement !== row && setCursor(null));
+    svgRoot.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      row.focus({ preventScroll: true });
+    });
+    row.addEventListener("blur", () => fromTable || setCursor(null));
+    row.addEventListener("keydown", (e) => {
+      const next = solveKey(n3, tried(), cursor, e.key);
+      if (next === void 0) return;
+      e.preventDefault();
+      setCursor(next);
+      keepInSight2();
+    });
+  }
+  function setCursor(next, byTable = false) {
+    fromTable = byTable;
+    if (sameAim(next, cursor)) return;
+    cursor = next;
+    drawCursor();
+    read();
+  }
+  function keepInSight2() {
+    if (!lay || cursor === null) return;
+    if (cursor.kind === "cell") show4(lay.lane.x[cursor.i], lay.lane.w[cursor.i]);
+    else if (frame2?.kind === "start") {
+      const t = s2.rows[frame2.start].tries[cursor.k];
+      if (t) show4(lay.lane.x[frame2.start], rightOf(lay.lane, t.end) - lay.lane.x[frame2.start]);
+    }
+  }
+  function show4(x, w) {
+    const left = PAD4 + x;
+    if (left < box6.scrollLeft + 16 || left + w > box6.scrollLeft + box6.clientWidth - 16) box6.scrollLeft = Math.max(0, left + w / 2 - box6.clientWidth / 2);
+  }
+  function drawCursor() {
+    if (!lay) return;
+    const i = cursor?.kind === "cell" ? cursor.i : null;
+    cells.forEach((c, j) => c.g.classList.toggle("cursor", j === i));
+    blocks2.forEach((b, j) => b.classList.toggle("lit", j === i));
+    tries.querySelectorAll("g.try").forEach((g, k) => g.classList.toggle("aimed", cursor?.kind === "try" && cursor.k === k));
+    if (i === null) column.style.opacity = "0";
+    else {
+      column.setAttribute("x", n(lay.lane.x[i] - 3));
+      column.setAttribute("width", n(lay.lane.w[i] + 6));
+      column.style.opacity = "1";
+    }
+  }
+  function fillCells(f, grow, walk2) {
+    const starts = new Set(f.kind === "walk" || f.kind === "count" ? s2.pieces.map((p) => p.start) : []);
+    cells.forEach((c, i) => {
+      const filled = i >= f.filled;
+      const fresh2 = f.kind === "start" && i === f.start;
+      const shown4 = filled ? fresh2 ? grow : 1 : 0;
+      c.g.classList.toggle("filled", filled);
+      c.g.classList.toggle("now", fresh2);
+      c.g.classList.toggle("walk", starts.has(i) && walk2 > 0);
+      for (const t of [c.value, c.to]) if (t) t.style.opacity = n(shown4);
+      c.lift.setAttribute("transform", fresh2 ? `translate(0 ${n(-(1 - settle3(grow)) * 8)})` : "");
+    });
+  }
+  function drawTries(i) {
+    if (!lay) return [];
+    const { lane: lane2, rowH, bandH, cellY, w } = lay;
+    const r = s2.rows[i];
+    const count6 = r.tries.length;
+    const steps2 = [];
+    const lines2 = s("g", { class: "lines" });
+    const bands = s("g", { class: "bands" });
+    tries.replaceChildren(lines2, bands);
+    const x0 = lane2.x[i];
+    const room = w - 2 * PAD4;
+    const each3 = Math.min(0.13, 0.42 / count6);
+    const lit = /* @__PURE__ */ new Map();
+    r.tries.forEach((t, k) => {
+      const kept3 = k === r.kept;
+      const y = TRY_TOP + k * rowH + (rowH - bandH) / 2;
+      const x1 = rightOf(lane2, t.end);
+      const g = s("g", { class: kept3 ? "try kept" : "try", "data-k": k });
+      const band = s("rect", { class: "bracket", x: n(x0), y: n(y), height: bandH, rx: Math.min(5, bandH / 2) });
+      const tick = s("path", { class: "tick", d: `M${n(x1)} ${n(y - 2)}V${n(y + bandH + 2)}` });
+      g.append(band, tick);
+      const full = sumOf(t);
+      const size2 = bandH >= 12 ? 11.5 : 10;
+      let label = null;
+      const fits2 = (text) => x1 + 9 + textWidth(text, size2) <= room ? "right" : x0 - 9 - textWidth(text, size2) >= 0 ? "left" : null;
+      if (kept3 || rowH >= 14) {
+        let text = full;
+        let side = fits2(full);
+        if (!side) {
+          text = String(t.total);
+          side = fits2(text) ?? "right";
+        }
+        label = s("text", { class: "sum", x: n(side === "right" ? x1 + 9 : x0 - 9), y: n(y + bandH / 2), "dominant-baseline": "central", "text-anchor": side === "right" ? "start" : "end" }, text);
+        g.append(label);
+      }
+      bands.append(g);
+      let line2 = null;
+      if (t.end < n3) {
+        const cx = lane2.x[t.end] + Math.min(6, lane2.w[t.end] / 2);
+        line2 = s("path", { class: kept3 ? "rest kept" : "rest", d: `M${n(x1)} ${n(y + bandH / 2)}H${n(cx)}V${n(cellY)}`, pathLength: 1 });
+        lines2.append(line2);
+        lit.set(t.end, (lit.get(t.end) ?? false) || kept3);
+      }
+      const a = 0.08 + k * each3;
+      steps2.push((tt) => {
+        const u = part2(tt, a, a + 0.3);
+        band.setAttribute("width", n(Math.max(0, (x1 - x0) * settle3(u))));
+        g.style.opacity = n(settle3(u * 2));
+        tick.style.opacity = n(part2(u, 0.8, 1));
+        if (label) label.style.opacity = n(part2(tt, a + 0.22, a + 0.36));
+        if (line2) {
+          const d = part2(tt, a + 0.25, a + 0.45);
+          line2.style.strokeDashoffset = n(1 - smooth2(d));
+          line2.style.opacity = d > 0 ? "1" : "0";
+        }
+        g.classList.toggle("chosen", kept3 && tt >= 0.72);
+        g.classList.toggle("passed", !kept3 && tt >= 0.72);
+      });
+    });
+    cells.forEach((c, j) => {
+      c.g.classList.remove("source", "source-kept");
+      if (lit.has(j)) c.g.classList.add(lit.get(j) ? "source-kept" : "source");
+    });
+    rowName.textContent = `candidate chunks from sentence ${i + 1}`;
+    return steps2;
+  }
+  function drawFinal() {
+    if (!lay) return [];
+    const { lane: lane2, cellY } = lay;
+    final.replaceChildren();
+    const { bands, marks: marks2 } = drawChunks(final, lane2, chosen, TRY_TOP, cellY - 3);
+    const steps2 = [];
+    const each3 = Math.min(0.16, 0.6 / chosen.length);
+    bands.forEach((b, k) => {
+      const a = 0.05 + k * each3;
+      steps2.push((t) => {
+        const u = part2(t, a, a + 0.3);
+        b.style.opacity = n(settle3(u));
+        b.style.transform = `translateY(${n((1 - settle3(u)) * -10)}px)`;
+      });
+    });
+    marks2.forEach((m, k) => {
+      m.setAttribute("pathLength", "1");
+      const a = 0.05 + (k + 1) * each3;
+      steps2.push((t) => {
+        const u = part2(t, a, a + 0.25);
+        m.style.strokeDashoffset = n(1 - smooth2(u));
+        m.style.opacity = u > 0 ? "1" : "0";
+      });
+    });
+    const hops = s("g", { class: "hops" });
+    final.append(hops);
+    const base2 = cellY + CELL_H + 2;
+    chosen.forEach((c, k) => {
+      const a = lane2.x[c.start] + lane2.w[c.start] / 2;
+      const end = c.end < n3 ? lane2.x[c.end] + lane2.w[c.end] / 2 : lane2.gap[n3 - 1];
+      const d = `M${n(a)} ${n(base2)}Q${n((a + end) / 2)} ${n(base2 + HOP * 1.4)} ${n(end)} ${n(base2)}`;
+      const hop = s("path", { class: c.end < n3 ? "hop" : "hop last", d, pathLength: 1 });
+      hops.append(hop);
+      const at3 = 0.05 + k * each3;
+      steps2.push((t) => {
+        const u = part2(t, at3 + 0.1, at3 + 0.35);
+        hop.style.strokeDashoffset = n(1 - smooth2(u));
+        hop.style.opacity = u > 0 ? "1" : "0";
+      });
+    });
+    rowName.textContent = "the chosen chunks";
+    return steps2;
+  }
+  function draw2(f, ms, from2) {
+    moving?.stop();
+    if (!root) build(box6.clientWidth || 660);
+    const steps2 = [];
+    const ended = f.kind === "walk" || f.kind === "count";
+    const wasEnded = from2 !== null && (from2.kind === "walk" || from2.kind === "count");
+    if (cursor?.kind === "try" && (from2 === null || from2 !== f)) cursor = null;
+    if (f.kind === "start") {
+      final.replaceChildren();
+      steps2.push(...drawTries(f.start));
+      if (lay) show4(lay.lane.x[f.start], lay.lane.w[f.start]);
+    } else {
+      tries.replaceChildren();
+      cells.forEach((c) => c.g.classList.remove("source", "source-kept"));
+      if (ended) {
+        const fresh2 = drawFinal();
+        if (!wasEnded) steps2.push(...fresh2);
+        else fresh2.forEach((step) => step(1));
+      } else {
+        final.replaceChildren();
+        rowName.textContent = "";
+      }
+    }
+    const grow = (t) => fillCells(f, part2(t, 0.72, 1), ended ? part2(t, 0.3, 0.6) : 0);
+    steps2.push(grow);
+    moving = move(ms, (t) => steps2.forEach((step) => step(t)), () => box6.isConnected);
+    drawCursor();
+    read();
+  }
+  let width = 0;
+  new ResizeObserver(() => {
+    const now = box6.clientWidth;
+    if (!now || Math.abs(now - width) < 2) return;
+    width = now;
+    build(now);
+    if (frame2) draw2(frame2, 0, null);
+  }).observe(box6);
+  return {
+    root: wrap2,
+    show(next, ms) {
+      const from2 = frame2;
+      frame2 = next;
+      draw2(next, ms, from2);
+    },
+    point(i) {
+      setCursor(i === null ? null : { kind: "cell", i }, i !== null);
+    },
+    onRead(f) {
+      tell = f;
+    }
+  };
+}
+function serverFigure(doc2) {
+  const box6 = el("div", { class: "turbo-solve-box" });
+  const draw2 = (width2) => {
+    const w = Math.max(300, Math.round(width2));
+    const lane2 = lane(doc2.tokens, wideGaps(doc2), w - 2 * PAD4);
+    const h = TRY_TOP + 44;
+    const root = s("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, class: "turbo-solve-svg", role: "img", "aria-label": "The server's chunks across the text" });
+    const g = s("g", { transform: `translate(${PAD4} 0)` });
+    drawText(g, doc2, lane2);
+    drawChunks(g, lane2, doc2.chunks, TRY_TOP);
+    g.append(s("text", { class: "row-name", x: 0, y: TRY_TOP - 12 }, "the server's chunks"));
+    root.append(g);
+    box6.replaceChildren(root);
+  };
+  let width = 0;
+  new ResizeObserver(() => {
+    const now = box6.clientWidth;
+    if (!now || Math.abs(now - width) < 2) return;
+    width = now;
+    draw2(now);
+  }).observe(box6);
+  draw2(660);
+  return el("div", { class: "turbo-solve-wrap" }, box6);
+}
+
+// demo/web/src/learn/runs/solve.ts
+var FRAME_MS10 = 3400;
+var MOVE_MS10 = 1500;
+function playable(doc2, s2) {
+  return doc2.parents <= 1 && agrees2(s2, doc2.chunks);
+}
+function listed7(items) {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+function cutsLine(s2) {
+  const cuts2 = s2.pieces.slice(0, -1).map((p) => p.end);
+  if (!cuts2.length) return `One chunk for the whole text: total cost ${s2.total}.`;
+  return `Split after ${cuts2.length === 1 ? "sentence" : "sentences"} ${listed7(cuts2)}: total cost ${s2.total}.`;
+}
+function countLine(s2, ways) {
+  const compared = `${s2.priced} candidate ${s2.priced === 1 ? "chunk" : "chunks"} compared.`;
+  const within3 = withinWords(s2);
+  if (ways === 1n) return `${compared} One way to split the text ${within3}.`;
+  const count6 = ways > 1000000000000n ? "More than a million million" : grouped3(ways);
+  return `${compared} ${count6} ways to split the text ${within3}.`;
+}
+var solveRun = recipe({
+  method: AnalysisService.method.analyzeDocumentProgressive,
+  off: cutOff,
+  picks: cutPicks,
+  request: (settings, ctx) => cutRequest(settings, ctx),
+  call: (request, ctx) => analyzed(request, ctx),
+  draw(box6, answer3, request, ctx) {
+    const doc2 = cutDoc(typedOf(answer3));
+    const n3 = doc2.tokens.length;
+    if (!n3) throw new Error("The server found no sentence in the text, so there is nothing to split.");
+    const max = request.chunkBudget?.maxTokens || MAX_TOKENS;
+    const budget = budgetOf(max, doc2.overhead);
+    const s2 = solve(doc2.units, budget);
+    const on = where(ctx.served, request.model);
+    const tokens2 = run4(doc2.units, 0, n3);
+    const note5 = el("p", {
+      class: "turbo-note turbo-where",
+      text: `${request.model} answered${on ? ` on ${on}` : ""}: ${n3} ${n3 === 1 ? "sentence" : "sentences"}, ${tokens2} tokens, a budget of ${max}.`
+    });
+    box6.replaceChildren(note5, playable(doc2, s2) ? figure11(doc2, s2, plans(doc2.units, budget), max) : serverOnly(doc2, max));
+  }
+});
+var swatch = (cls) => el("i", { class: `turbo-swatch ${cls}` });
+var scroll = (label, table2) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table2);
+function figure11(doc2, s2, ways, max) {
+  const n3 = doc2.tokens.length;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const frames = story8(s2, n3, ways, max);
+  const says2 = el("p", { class: "turbo-says turbo-solve-says", role: "status" });
+  const pointed = el("p", { class: "turbo-pointed" });
+  const pic = solveFigure(doc2, s2);
+  const rows4 = /* @__PURE__ */ new Map();
+  const body2 = el("tbody", {});
+  for (let i = n3 - 1; i >= 0; i--) {
+    const r = s2.rows[i];
+    const kept3 = r.tries[r.kept];
+    const tr = el(
+      "tr",
+      {},
+      el("th", { scope: "row", text: String(i + 1) }),
+      el("td", { class: "cell", text: String(r.tries.length) }),
+      el("td", { class: "cell", text: endWord(kept3, n3) }),
+      el("td", { class: "cell", text: String(kept3.piece.closing) }),
+      el("td", { class: "cell", text: String(kept3.piece.size) }),
+      el("td", { class: "cell", text: String(kept3.rest) }),
+      el("td", { class: "cell total", text: String(r.best) })
+    );
+    rows4.set(i, tr);
+    body2.append(tr);
+  }
+  const head2 = ["from sentence", "candidates", "best end", "boundary", "penalty", "rest", "total"];
+  const table2 = el(
+    "table",
+    { class: "turbo-matrix turbo-solve-table" },
+    el("caption", { text: `The table at a budget of ${max}, in the order it was filled: last sentence first.` }),
+    el("thead", {}, el("tr", {}, head2.map((h) => el("th", { scope: "col", text: h })))),
+    body2
+  );
+  const filling = el("p", { class: "turbo-legend turbo-solve-legend" });
+  const reading5 = el("p", { class: "turbo-legend turbo-solve-legend" });
+  let at3 = 0;
+  pic.onRead((line2, cell) => {
+    readIn(pointed, line2, IDLE5);
+    rows4.forEach((r, i) => r.classList.toggle("pointed", i === cell));
+  });
+  const show4 = (ms) => {
+    const f = frames[at3];
+    says2.textContent = f.says;
+    rows4.forEach((r, i) => r.classList.toggle("lit", f.kind === "start" && i === f.start));
+    const read = f.kind === "walk" || f.kind === "count";
+    filling.hidden = read;
+    reading5.hidden = !read;
+    pic.show(f, reduced ? 0 : ms);
+  };
+  const ticker = clock(
+    frames.length,
+    (frame2) => {
+      at3 = frame2;
+      show4(MOVE_MS10);
+    },
+    { ms: FRAME_MS10, times: readingTimes(frames.map((f) => f.says), FRAME_MS10, MOVE_MS10), label: "Filling the table", reduced, autoplay: true }
+  );
+  filling.append(
+    el("span", {}, swatch("solve-try"), "a candidate chunk"),
+    el("span", {}, swatch("solve-kept"), "the one with the lowest total"),
+    el("span", {}, swatch("solve-rest"), "the rest, read from the table"),
+    el("span", {}, swatch("solve-cell"), "an entry of the table")
+  );
+  reading5.append(
+    el("span", {}, swatch("solve-piece"), "a chosen chunk"),
+    el("span", {}, swatch("solve-cut"), "the text is split here"),
+    el("span", {}, swatch("solve-hop"), "the next entry to read")
+  );
+  const legend2 = el("div", { class: "turbo-solve-legends" }, filling, reading5);
+  const posts = el("p", { class: "turbo-legend turbo-cut-legend" }, postKeys(doc2.reasons, doc2.heading));
+  const tableBox = scroll("The table of lowest costs", table2);
+  const order = [...rows4.keys()];
+  rowWalk(tableBox, order.map((i) => rows4.get(i)), (k) => pic.point(k === null ? null : order[k]));
+  return el(
+    "div",
+    { class: "turbo-solve" },
+    el("div", { class: "turbo-stage" }, says2, pic.root, posts, legend2, ticker, pointed),
+    tableBox,
+    el("p", { class: "turbo-solve-sum", text: cutsLine(s2) }),
+    el("p", { class: "turbo-solve-sum", text: countLine(s2, ways) })
+  );
+}
+function serverOnly(doc2, max) {
+  const rows4 = doc2.chunks.map(
+    (c, k) => el(
+      "tr",
+      {},
+      el("th", { scope: "row", text: String(k + 1) }),
+      el("td", { class: "cell", text: c.end - c.start === 1 ? String(c.start + 1) : `${c.start + 1} to ${c.end}` }),
+      el("td", { class: "cell", text: `${c.tokens}${c.over ? " (over)" : ""}` }),
+      el("td", { class: "cell", text: String(c.cost) })
+    )
+  );
+  const table2 = el(
+    "table",
+    { class: "turbo-matrix turbo-solve-table" },
+    el("caption", { text: `The server's chunks at a budget of ${max}: total cost ${doc2.total}.` }),
+    el("thead", {}, el("tr", {}, ["#", "sentences", "tokens", "cost"].map((h) => el("th", { scope: "col", text: h })))),
+    el("tbody", {}, rows4)
+  );
+  return el(
+    "div",
+    { class: "turbo-solve" },
+    el("div", { class: "turbo-stage" }, el("p", { class: "turbo-says turbo-solve-says", role: "status", text: serverOnlySays(doc2) }), serverFigure(doc2), el("p", { class: "turbo-legend turbo-cut-legend" }, postKeys(doc2.reasons, doc2.heading), el("span", {}, swatch("solve-cut"), "the text is split here"))),
+    scroll("The server's chunks", table2)
   );
 }
 
@@ -23895,12 +25747,12 @@ function tokenRows(doc2, f, label) {
   };
   let wrapped = /* @__PURE__ */ new Set();
   let drawn2 = 0;
-  let figure13 = null;
+  let figure15 = null;
   let cellAt = () => null;
   let rowEls = { sentences: [], words: [], pieces: [] };
   let nameEls = { sentences: [], words: [], pieces: [] };
   let markEls = { sentences: [], words: [], pieces: [] };
-  let cuts = [];
+  let cuts2 = [];
   let ringLayer = null;
   let litLayer = null;
   let spotsOf = () => [];
@@ -23908,7 +25760,7 @@ function tokenRows(doc2, f, label) {
   let glyphH = 0;
   let baseline = 0;
   let ringY = 0;
-  const layout2 = () => {
+  const layout3 = () => {
     const width = Math.max(260, Math.floor(box6.clientWidth || 640));
     drawn2 = width;
     const narrow = width < ROWS_LOOK.narrow;
@@ -23939,8 +25791,8 @@ function tokenRows(doc2, f, label) {
       return b;
     };
     spotsOf = (from2, to2) => ls.flatMap((line2, li) => {
-      const part3 = onLine(from2, to2, line2);
-      return part3 ? [{ x0: xOf(part3[0], li), x1: xOf(part3[1], li), top: tops[li] }] : [];
+      const part4 = onLine(from2, to2, line2);
+      return part4 ? [{ x0: xOf(part4[0], li), x1: xOf(part4[1], li), top: tops[li] }] : [];
     });
     cellAt = (x, yy) => {
       const li = tops.findIndex((t, k) => yy >= t - ROWS_LOOK.between / 2 && yy < t + heights[k] + ROWS_LOOK.between / 2);
@@ -23955,7 +25807,7 @@ function tokenRows(doc2, f, label) {
       return { cell, row };
     };
     const fig = s("svg", { class: "tk-rows", viewBox: `0 0 ${width} ${H4}`, width, height: H4, tabindex: "0", role: "group", "aria-label": label });
-    figure13 = fig;
+    figure15 = fig;
     const defs = s("defs", {});
     const hatch = s("pattern", { id: `${id}-hatch`, width: 4, height: 4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, s("line", { class: "tk-hatch", x1: 0, y1: 0, x2: 0, y2: 4 }));
     defs.append(hatch);
@@ -23965,7 +25817,7 @@ function tokenRows(doc2, f, label) {
     rowEls = { sentences: [], words: [], pieces: [] };
     nameEls = { sentences: [], words: [], pieces: [] };
     markEls = { sentences: f.sentenceCells.map(() => []), words: f.wordCells.map(() => []), pieces: f.pieceCells.map(() => []) };
-    cuts = [];
+    cuts2 = [];
     wrapped = /* @__PURE__ */ new Set();
     ls.forEach((line2, li) => {
       const top = tops[li];
@@ -24005,18 +25857,18 @@ function tokenRows(doc2, f, label) {
         defs.append(s("clipPath", { id: keepId, clipPathUnits: "userSpaceOnUse" }, keep), s("clipPath", { id: restId, clipPathUnits: "userSpaceOnUse" }, rest2));
         const marks2 = s("g", { class: "tk-marks", "clip-path": `url(#${keepId})` });
         marksOf3[key4].forEach(([from2, to2], k) => {
-          const part3 = onLine(from2, to2, line2);
-          if (!part3) return;
-          const [p0, p1] = [xOf(part3[0], li), xOf(part3[1], li)];
+          const part4 = onLine(from2, to2, line2);
+          if (!part4) return;
+          const [p0, p1] = [xOf(part4[0], li), xOf(part4[1], li)];
           let m;
           if (key4 === "sentences") {
-            const ends = part3[1] === to2;
-            m = sentenceMark(p0, ends ? p1 : Math.min(p1, x1), y0, part3[0] === from2, ends, k + 1);
+            const ends = part4[1] === to2;
+            m = sentenceMark(p0, ends ? p1 : Math.min(p1, x1), y0, part4[0] === from2, ends, k + 1);
           } else if (key4 === "words") {
             m = unread.has(k) ? s("rect", { class: "tk-band tk-none", x: n(p0 + 1.25), y: n(y0 + 3.5), width: n(Math.max(2, p1 - p0 - 2.5)), height: 8, rx: 4, style: `fill: url(#${id}-hatch)` }) : s("rect", { class: "tk-band", x: n(p0 + 1.25), y: n(y0 + 3.5), width: n(Math.max(2, p1 - p0 - 2.5)), height: 8, rx: 4 });
           } else {
             const ly = y0 + 3.5 + f.lanes[k] * ROWS_LOOK.lane;
-            const [opens2, closes] = [part3[0] > from2, part3[1] < to2];
+            const [opens2, closes] = [part4[0] > from2, part4[1] < to2];
             if (opens2 || closes) wrapped.add(k);
             const x = opens2 ? p0 : p0 + 0.6;
             const w = Math.max(1.5, p1 - x - (closes ? 0 : 0.6));
@@ -24032,7 +25884,7 @@ function tokenRows(doc2, f, label) {
         rg.append(marks2, whole4, blade);
         g.append(rg);
         rowEls[key4].push(rg);
-        cuts.push({ row: key4, from: a, to: b, x0, x1, keep, rest: rest2, whole: whole4, blade });
+        cuts2.push({ row: key4, from: a, to: b, x0, x1, keep, rest: rest2, whole: whole4, blade });
       }
       fig.append(g);
     });
@@ -24061,7 +25913,7 @@ function tokenRows(doc2, f, label) {
   };
   const placeCuts = () => {
     const width = cols[drawnCells];
-    for (const c of cuts) {
+    for (const c of cuts2) {
       const [from2, to2] = [cols[c.from], cols[c.to]];
       const at3 = cutting && cutting.row === c.row ? cutting.at : width + 1;
       const local2 = Math.min(to2, Math.max(from2, at3));
@@ -24202,10 +26054,10 @@ function tokenRows(doc2, f, label) {
   new ResizeObserver(() => {
     if (Math.abs((box6.clientWidth || 640) - drawn2) > 1) {
       finishCut();
-      layout2();
+      layout3();
     }
   }).observe(box6);
-  layout2();
+  layout3();
   return {
     root,
     show: show4,
@@ -24227,14 +26079,14 @@ function tokenRows(doc2, f, label) {
 // demo/web/src/learn/runs/tokens.ts
 var SENTENCES = "turbo-sentdetect:rules";
 var PIECES = "turbo:subwords";
-function models8(served2) {
+function models9(served2) {
   return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
 }
 function modelOf(settings, ctx) {
-  return settings.one("model") ?? models8(ctx.served)[0] ?? "";
+  return settings.one("model") ?? models9(ctx.served)[0] ?? "";
 }
 function modelPick(settings, ctx) {
-  const served2 = models8(ctx.served);
+  const served2 = models9(ctx.served);
   const own4 = settings.one("model");
   const order = own4 && served2.includes(own4) ? [own4, ...served2.filter((m) => m !== own4)] : served2;
   return { kind: "choice", key: "model", label: "Model", options: order.map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) };
@@ -24242,7 +26094,7 @@ function modelPick(settings, ctx) {
 var tokens = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models8(ctx.served)];
+    const [want, served2] = [settings.one("model"), models9(ctx.served)];
     if (!ctx.served) return "";
     if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
     return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
@@ -24258,10 +26110,10 @@ var tokens = recipe({
   call: (request, ctx) => analyzed(request, ctx),
   draw(box6, answer3, request) {
     const doc2 = tokenDoc(answer3, request.model);
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: noteOf(doc2) }), figure10(doc2));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: noteOf(doc2) }), figure12(doc2));
   }
 });
-var FRAME_MS9 = 3400;
+var FRAME_MS11 = 3400;
 var CUT_MS = 900;
 function modelName(typed2, asked4) {
   const refs2 = typed2.layers.find((l) => l.id === PIECES)?.modelRefs ?? [];
@@ -24299,7 +26151,7 @@ function said3(text) {
   if (rest2) out.push(plain4(rest2));
   return out;
 }
-function listed7(subwords) {
+function listed8(subwords) {
   if (!subwords.length) return el("td", { class: "vt-nothing", text: "none" });
   return el("td", { class: "tk-list" }, subwords.flatMap((s2, i) => i < subwords.length - 1 ? [el("span", {}, ...said3(s2), ","), " "] : [el("span", {}, ...said3(s2))]));
 }
@@ -24319,10 +26171,10 @@ function closeUpOf(doc2, f, word) {
     )
   );
 }
-function figure10(doc2) {
+function figure12(doc2) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const f = factsOf2(doc2);
-  const frames = story4(doc2, f);
+  const frames = story5(doc2, f);
   const pic = tokenRows(doc2, f, "The text, one character to a cell, with its sentences, words and subwords in three rows under it. Point at a word to read it, or press the left and right arrow keys to walk the words, Home and End for the first and the last, and Escape to let go.");
   const says2 = el("p", { class: "turbo-says tk-says", role: "status" });
   const line2 = el("p", { class: "tk-reads", "aria-live": "polite" });
@@ -24344,7 +26196,7 @@ function figure10(doc2) {
       "tbody",
       {},
       wordTable(doc2, f).map((r, k) => {
-        const tr = el("tr", {}, el("th", { scope: "row", class: "num", text: r[0] }), el("td", { class: "num", text: r[1] }), el("td", { class: "num", text: r[2] }), el("td", { class: "tk-text" }, ...said3(r[3])), listed7(subwordsOf(doc2, k, f)));
+        const tr = el("tr", {}, el("th", { scope: "row", class: "num", text: r[0] }), el("td", { class: "num", text: r[1] }), el("td", { class: "num", text: r[2] }), el("td", { class: "tk-text" }, ...said3(r[3])), listed8(subwordsOf(doc2, k, f)));
         wordRows.set(k, tr);
         return tr;
       })
@@ -24386,7 +26238,7 @@ function figure10(doc2) {
       first = false;
       render7();
     },
-    { ms: FRAME_MS9, times: readingTimes(frames.map((f2) => plain4(f2.says)), FRAME_MS9, CUT_MS), label: "One text split three ways", reduced, autoplay: true }
+    { ms: FRAME_MS11, times: readingTimes(frames.map((f2) => plain4(f2.says)), FRAME_MS11, CUT_MS), label: "One text split three ways", reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {
@@ -24426,7 +26278,7 @@ var TRAVEL_MS = 600;
 var STAGGER_MS = 60;
 var enc7 = new TextEncoder();
 var dec6 = new TextDecoder();
-var ease2 = (t) => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+var ease3 = (t) => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 function strokes(kind, x0, x1, y) {
   if (!(x1 > x0)) return [];
   const line2 = (at3) => `M${n(x0)} ${n(at3)}H${n(x1)}`;
@@ -24466,9 +26318,9 @@ function stamp(iso, id) {
     s("text", { class: "vl-stamp-star", x: 50, y: 80, "text-anchor": "middle" }, "\u2605")
   );
 }
-var figures3 = 0;
+var figures4 = 0;
 function ledger(doc2, mentions) {
-  const id = `vl-${++figures3}`;
+  const id = `vl-${++figures4}`;
   const bytes4 = enc7.encode(doc2.text);
   const cut2 = (a, b) => dec6.decode(bytes4.subarray(a, b));
   const pieces4 = /* @__PURE__ */ new Map();
@@ -24490,23 +26342,23 @@ function ledger(doc2, mentions) {
       if (m.end <= a || m.start >= b) continue;
       const [s2, e] = [Math.max(a, m.start), Math.min(b, m.end)];
       if (s2 > at3) p.append(cut2(at3, s2));
-      const piece = el("span", { class: `vl-m vl-k-${m.kind}`, "data-m": String(k) });
+      const piece2 = el("span", { class: `vl-m vl-k-${m.kind}`, "data-m": String(k) });
       let inner2 = s2;
       if (m.kind !== "number") {
         for (const r of m.annotations) {
           if (r.value.case !== "number" || r.end <= s2 || r.start >= e) continue;
           const [ns2, ne] = [Math.max(s2, r.start), Math.min(e, r.end)];
           if (ns2 < inner2) continue;
-          if (ns2 > inner2) piece.append(cut2(inner2, ns2));
+          if (ns2 > inner2) piece2.append(cut2(inner2, ns2));
           const num2 = el("span", { class: "vl-num" }, cut2(ns2, ne));
           numberEls.push({ el: num2, mention: k, order: numberEls.length });
-          piece.append(num2);
+          piece2.append(num2);
           inner2 = ne;
         }
       }
-      if (e > inner2) piece.append(cut2(inner2, e));
-      pieces4.set(k, [...pieces4.get(k) ?? [], piece]);
-      p.append(piece);
+      if (e > inner2) piece2.append(cut2(inner2, e));
+      pieces4.set(k, [...pieces4.get(k) ?? [], piece2]);
+      p.append(piece2);
       at3 = e;
     }
     if (b > at3) p.append(cut2(at3, b));
@@ -24537,8 +26389,8 @@ function ledger(doc2, mentions) {
     const row = el("li", { class: `vl-row vl-k-${m.kind}`, "data-m": String(k) }, tag, el("span", { class: "vl-body" }, wrote, value));
     return { row, tag, wrote, value, kind: m.kind };
   });
-  const list6 = el("ol", { class: "vl-ledger", "aria-label": "Each mention beside its value" }, rows4.map((r) => r.row));
-  const root = el("div", { class: "vl-stage" }, notice, list6);
+  const list7 = el("ol", { class: "vl-ledger", "aria-label": "Each mention beside its value" }, rows4.map((r) => r.row));
+  const root = el("div", { class: "vl-stage" }, notice, list7);
   const makeMark = (els, kind, mention, order, own5) => {
     const g = s("g", { class: `vl-mark vl-k-${kind}${own5 ? "" : " vl-inner"}` });
     overlay.append(g);
@@ -24649,14 +26501,14 @@ function ledger(doc2, mentions) {
     const step = (share3) => {
       const t = share3 * total;
       for (const f of flights) {
-        const e = ease2(Math.min(1, Math.max(0, (t - f.delay) / TRAVEL_MS)));
+        const e = ease3(Math.min(1, Math.max(0, (t - f.delay) / TRAVEL_MS)));
         const s2 = f.scale + (1 - f.scale) * e;
         f.r.row.style.transform = `translate(${n(f.dx * (1 - e))}px, ${n(f.dy * (1 - e))}px) scale(${n(s2)})`;
         const fade = String(Math.min(1, Math.max(0, (e - 0.35) / 0.65)));
         f.r.tag.style.opacity = fade;
         f.r.value.style.opacity = fade;
       }
-      for (const m of fresh2) draw2(m, ease2(Math.min(1, Math.max(0, (t - (markDelay.get(m) ?? 0)) / TRAVEL_MS))));
+      for (const m of fresh2) draw2(m, ease3(Math.min(1, Math.max(0, (t - (markDelay.get(m) ?? 0)) / TRAVEL_MS))));
     };
     finish2 = () => {
       for (const f of flights) place6(f.r, true);
@@ -24680,7 +26532,7 @@ function ledger(doc2, mentions) {
     const t = target instanceof Element ? target.closest("[data-m]") : null;
     return t ? Number(t.dataset.m) : null;
   };
-  for (const area of [notice, list6]) {
+  for (const area of [notice, list7]) {
     let hovered = null;
     const hover = (k) => {
       if (k === hovered) return;
@@ -24734,8 +26586,8 @@ function ledger(doc2, mentions) {
 
 // demo/web/src/learn/runs/values.ts
 var STEPS3 = ["turbo-numeric:numbers", "turbo-numeric:money", "turbo-numeric:quantities", "turbo-numeric:temporal", "turbo-numeric:document-date", "turbo-grammar:times"];
-var FRAME_MS10 = 3200;
-var MOVE_MS9 = TRAVEL_MS + 6 * STAGGER_MS;
+var FRAME_MS12 = 3200;
+var MOVE_MS11 = TRAVEL_MS + 6 * STAGGER_MS;
 var ORDER3 = ["vt-says-box", "vl-stage", "turbo-clock", "vl-legend", "vt-reads-box"];
 function valuesPick(settings) {
   return { kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true };
@@ -24748,7 +26600,7 @@ function valuesRequest(settings) {
     typedResult: { view: 0, offsets: 0 /* UTF8 */ }
   });
 }
-var figures4 = 0;
+var figures5 = 0;
 var values = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   // The value steps need no model.
@@ -24760,12 +26612,12 @@ var values = recipe({
     const doc2 = valueDoc(typedOf(answer3));
     const mentions = mentionsOf(doc2);
     const note5 = el("p", { class: "turbo-note turbo-where", text: summaryLine(doc2, mentions) });
-    box6.replaceChildren(note5, figure11(doc2, mentions));
+    box6.replaceChildren(note5, figure13(doc2, mentions));
   }
 });
-function figure11(doc2, mentions) {
+function figure13(doc2, mentions) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const frames = story3(doc2);
+  const frames = story4(doc2);
   const stage = ledger(doc2, mentions);
   const says2 = el("p", { class: "turbo-says vt-says", role: "status" });
   const saysBox = el("div", { class: "vt-says-box vl-says-box" }, says2, el("div", { class: "vt-room", "aria-hidden": "true" }, frames.map((f) => el("p", { class: "turbo-says", text: f.says }))));
@@ -24774,7 +26626,7 @@ function figure11(doc2, mentions) {
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
   const kinds2 = KINDS2.filter((k) => kindsOf(mentions).includes(k) || k === "number" && doc2.annotations.some((r) => r.value.case === "number"));
   const legend2 = kinds2.length ? el("p", { class: "turbo-legend vl-legend" }, kinds2.map((k) => el("span", { class: "vl-key" }, sample(k), KIND_NAMES[k]))) : null;
-  const id = `vl-t-${++figures4}`;
+  const id = `vl-t-${++figures5}`;
   const mentionRows = [];
   const mentionTable = el(
     "table",
@@ -24854,11 +26706,11 @@ function figure11(doc2, mentions) {
       const forward = frame2 === at3 + 1;
       at3 = frame2;
       picked2 = null;
-      stage.show(frames[frame2], first || reduced || !forward ? 0 : MOVE_MS9);
+      stage.show(frames[frame2], first || reduced || !forward ? 0 : MOVE_MS11);
       first = false;
       render7();
     },
-    { ms: FRAME_MS10, times: readingTimes(frames.map((f) => f.says), FRAME_MS10, MOVE_MS9), label: "Finding the values", reduced, autoplay: true }
+    { ms: FRAME_MS12, times: readingTimes(frames.map((f) => f.says), FRAME_MS12, MOVE_MS11), label: "Finding the values", reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {
@@ -24881,8 +26733,8 @@ function figure11(doc2, mentions) {
     cursor = i;
     point(i === null || annotations[i].mention < 0 ? null : annotations[i].mention, how2);
   }
-  const parts = { "vt-says-box": saysBox, "vl-stage": stage.root, "turbo-clock": ticker, "vl-legend": legend2, "vt-reads-box": lineBox };
-  return el("div", { class: "vl-figure" }, el("div", { class: "turbo-stage vl-box" }, ORDER3.map((part3) => parts[part3])), tables);
+  const parts2 = { "vt-says-box": saysBox, "vl-stage": stage.root, "turbo-clock": ticker, "vl-legend": legend2, "vt-reads-box": lineBox };
+  return el("div", { class: "vl-figure" }, el("div", { class: "turbo-stage vl-box" }, ORDER3.map((part4) => parts2[part4])), tables);
 }
 
 // demo/web/src/learn/runs/views.ts
@@ -24894,7 +26746,7 @@ var enc8 = new TextEncoder();
 var dec7 = new TextDecoder();
 var slice = (bytes4, s2) => dec7.decode(bytes4.subarray(s2.start, s2.end));
 var bytesOf4 = (text) => enc8.encode(text).length;
-var plural5 = (n2, one2, many2) => `${n2} ${n2 === 1 ? one2 : many2}`;
+var plural5 = (n3, one2, many2) => `${n3} ${n3 === 1 ? one2 : many2}`;
 function changesOf(doc2) {
   const [up, low] = [enc8.encode(doc2.source), enc8.encode(doc2.text)];
   const folds = new Set(doc2.steps.filter((s2) => s2.annotator === FOLD).map((s2) => s2.view));
@@ -24932,7 +26784,7 @@ function pair(doc2) {
   const other = doc2.words.findIndex((w, k) => k !== first && w.text === f.text && w.sent !== f.sent);
   return { first, other };
 }
-function story7(doc2) {
+function story9(doc2) {
   const changes = changesOf(doc2);
   const kinds2 = kindsOf2(changes);
   const [sent5, view] = [bytesOf4(doc2.source), bytesOf4(doc2.text)];
@@ -25023,14 +26875,14 @@ var enc9 = new TextEncoder();
 var dec8 = new TextDecoder();
 function labelledNodes(text, dots) {
   const out = [];
-  let run4 = "";
+  let run5 = "";
   const flush = () => {
-    if (run4) out.push(document.createTextNode(run4));
-    run4 = "";
+    if (run5) out.push(document.createTextNode(run5));
+    run5 = "";
   };
   for (const ch of text) {
     if (ch === "\n" && !dots) {
-      run4 += " ";
+      run5 += " ";
     } else if (labelled3(ch)) {
       flush();
       out.push(el("span", { class: "vt-label", title: `${nameOf2(ch) ?? "character"} ${codePoint(ch)}`, text: labelOf(ch) }));
@@ -25040,7 +26892,7 @@ function labelledNodes(text, dots) {
     } else if (ch === " " && dots) {
       flush();
       out.push(el("span", { class: "vt-dot", text: " " }));
-    } else run4 += ch;
+    } else run5 += ch;
   }
   flush();
   return out;
@@ -25115,7 +26967,7 @@ function viewText(doc2, changes) {
   lowerText.setAttribute("aria-label", "The view the server read. The left and right arrow keys move over its words.");
   const upper = el("section", { class: "vt-panel vt-upper" }, head2("The text you sent", doc2.source), upperText);
   const lower = el("section", { class: "vt-panel vt-lower" }, lowerHead, lowerText);
-  const figures6 = ++count5;
+  const figures7 = ++count5;
   const ribbon = s("svg", { class: "vt-ribbon", "aria-hidden": "true" });
   const root = el("div", { class: "vt-pair still" }, upper, lower);
   root.append(ribbon);
@@ -25155,9 +27007,9 @@ function viewText(doc2, changes) {
     const rects = e.getClientRects();
     return rects.length ? rects[0] : e.getBoundingClientRect();
   };
-  const gradId = `vt-grad-${figures6}`;
-  const stops2 = ["end", "middle", "end"].map((c, k) => s("stop", { offset: String(k / 2), class: c }));
-  const grad = s("linearGradient", { id: gradId, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: 1 }, ...stops2);
+  const gradId = `vt-grad-${figures7}`;
+  const stops3 = ["end", "middle", "end"].map((c, k) => s("stop", { offset: String(k / 2), class: c }));
+  const grad = s("linearGradient", { id: gradId, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: 1 }, ...stops3);
   const band = s("path", { class: "band", fill: `url(#${gradId})` });
   const edge2 = s("path", { class: "edge" });
   const joined2 = s("g", { class: "joined" }, band, edge2);
@@ -25199,9 +27051,9 @@ function viewText(doc2, changes) {
     };
     follow2 = requestAnimationFrame(tick);
   };
-  const setDelays = (list6, ms) => {
-    const step = list6.length > 1 ? Math.min(STEP_MS, STAGGER_MS2 / (list6.length - 1)) : 0;
-    list6.forEach((m, k) => m.el.style.setProperty("--delay", `${Math.round(ms > 0 ? k * step : 0)}ms`));
+  const setDelays = (list7, ms) => {
+    const step = list7.length > 1 ? Math.min(STEP_MS, STAGGER_MS2 / (list7.length - 1)) : 0;
+    list7.forEach((m, k) => m.el.style.setProperty("--delay", `${Math.round(ms > 0 ? k * step : 0)}ms`));
   };
   const show4 = (next, ms) => {
     const before = frame2;
@@ -25258,14 +27110,14 @@ function viewText(doc2, changes) {
     return null;
   };
   const steps2 = walk(doc2);
-  const same = (a, b) => a === null || b === null ? a === b : "word" in a ? "word" in b && a.word === b.word : "mark" in b && a.mark === b.mark;
+  const same3 = (a, b) => a === null || b === null ? a === b : "word" in a ? "word" in b && a.word === b.word : "mark" in b && a.mark === b.mark;
   for (const [side, body2] of [
     ["upper", upperText],
     ["lower", lowerText]
   ]) {
     let hovered = null;
     const hover = (f) => {
-      if (same(f, hovered)) return;
+      if (same3(f, hovered)) return;
       hovered = f;
       tell(f, "hover");
     };
@@ -25284,7 +27136,7 @@ function viewText(doc2, changes) {
         return;
       }
       if (!total) return;
-      const now = steps2.findIndex((f) => same(f, lit));
+      const now = steps2.findIndex((f) => same3(f, lit));
       const keys = { ArrowRight: now + 1, ArrowLeft: now < 0 ? 0 : now - 1, Home: 0, End: total - 1 };
       if (!(e.key in keys)) return;
       e.preventDefault();
@@ -25319,7 +27171,7 @@ var count5 = 0;
 
 // demo/web/src/learn/wordcard.ts
 init_dom();
-var MOVE_MS10 = 600;
+var MOVE_MS12 = 600;
 var bytesWord = (s2) => s2.start === s2.end ? `byte ${s2.start}` : `bytes ${s2.start} to ${s2.end}`;
 var sentAs = sentName;
 function cardReads(doc2, focus) {
@@ -25334,11 +27186,11 @@ function cardReads(doc2, focus) {
     const changes = doc2.marks.filter((m2) => m2.kind !== "equal" && m2.upper.start < w.upper.end && m2.upper.end > w.upper.start);
     const said4 = `"${written2(w.text)}": ${bytesWord(w.upper)} in the text you sent, ${bytesWord(w.lower)} in the view.`;
     if (!changes.length) return `${said4} It is byte for byte the same in both.`;
-    const each2 = changes.map((m2) => {
+    const each3 = changes.map((m2) => {
       const [a2, b2] = [cutOf(src, m2.upper), cutOf(view, m2.lower)];
       return b2 === "" ? `${sentAs(a2)} deleted` : `${sentAs(a2)} became ${viewName2(b2)}`;
     });
-    return `${said4} ${changes.length === 1 ? "Its change" : `Its ${changes.length} changes`}: ${each2.join(", ")}.`;
+    return `${said4} ${changes.length === 1 ? "Its change" : `Its ${changes.length} changes`}: ${each3.join(", ")}.`;
   }
   const m = doc2.marks[focus.mark];
   if (!m) return "";
@@ -25372,15 +27224,15 @@ function cellOf(c, cell, withParts, hue2 = "") {
   else if (cell.look === "invisible") g.append(s("text", { class: "label", x: mid, y: mid + 3.5, "font-size": cell.label.length > 4 ? 8 : 9.5 }, cell.label));
   else g.append(s("text", { class: "glyph", x: mid, y: mid + s2 * 0.19, "font-size": n(s2 * 0.54) }, cell.label));
   if (!withParts || cell.context) return g;
-  const parts = rowParts(c);
-  const code2 = s("text", { class: "code", x: mid, y: parts.code });
+  const parts2 = rowParts(c);
+  const code2 = s("text", { class: "code", x: mid, y: parts2.code });
   if (c.codeLines === 2) {
     code2.append(s("tspan", { x: mid, dy: 0 }, "U+"), s("tspan", { x: mid, dy: 10 }, cell.code.slice(2)));
   } else code2.textContent = cell.code;
   g.append(code2);
   const count6 = cell.end - cell.start;
   const w = count6 * PIP + (count6 - 1) * 2;
-  for (let k = 0; k < count6; k++) g.append(s("rect", { class: "pip", x: n(mid - w / 2 + k * (PIP + 2)), y: parts.pips, width: PIP, height: PIP, rx: 0.8 }));
+  for (let k = 0; k < count6; k++) g.append(s("rect", { class: "pip", x: n(mid - w / 2 + k * (PIP + 2)), y: parts2.pips, width: PIP, height: PIP, rx: 0.8 }));
   return g;
 }
 function rulerOf(c, row, y) {
@@ -25397,7 +27249,7 @@ function wedgePath(w, y0, y1) {
   return `M${n(a)} ${n(y0)}L${n(b)} ${n(y0)}C${n(b)} ${n(m)} ${n(d)} ${n(m)} ${n(d)} ${n(y1)}L${n(c)} ${n(y1)}C${n(c)} ${n(m)} ${n(a)} ${n(m)} ${n(a)} ${n(y0)}Z`;
 }
 var clamp01 = (t) => Math.min(1, Math.max(0, t));
-var part2 = (t, a, b) => ease(clamp01((t - a) / (b - a)));
+var part3 = (t, a, b) => ease(clamp01((t - a) / (b - a)));
 function wordCard(host, options2 = {}) {
   const box6 = el("div", { class: "turbo-scroll turbo-card-box" });
   const reads2 = el("p", { class: "turbo-card-reads" });
@@ -25422,7 +27274,7 @@ function wordCard(host, options2 = {}) {
       root2.append(s("text", { class: "empty", x: n(width / 2), y: n(c.height / 2) }, "Point at a word or a change in the text above."));
       return;
     }
-    const parts = rowParts(c);
+    const parts2 = rowParts(c);
     const rowNames = ["sent", "view"];
     const hues = c.rows.map((row) => row.cells.map(() => ""));
     for (const w of whole4.wedges) {
@@ -25442,7 +27294,7 @@ function wordCard(host, options2 = {}) {
         cg.setAttribute("transform", `translate(${n(cell.x)} ${c.top[r]})`);
         g.append(cg);
       });
-      g.append(rulerOf(c, row, c.top[r] + parts.ruler));
+      g.append(rulerOf(c, row, c.top[r] + parts2.ruler));
       return g;
     });
     const [y0, y1] = c.bridge;
@@ -25483,7 +27335,7 @@ function wordCard(host, options2 = {}) {
     if (only) {
       root2.append(rowGroups[1], rowGroups[0]);
       const reducedNow = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      moving = move(animate && !reducedNow ? MOVE_MS10 / 2 : 0, (t) => {
+      moving = move(animate && !reducedNow ? MOVE_MS12 / 2 : 0, (t) => {
         const a = ease(clamp01(t));
         rowGroups[0].style.opacity = n(a);
         rowGroups[0].setAttribute("transform", `translate(0 ${n((1 - a) * -8)})`);
@@ -25494,10 +27346,10 @@ function wordCard(host, options2 = {}) {
     root2.append(links, rowGroups[1], rowGroups[0], ghosts);
     const lengths = joinLines.map((l) => Math.hypot(Number(l.getAttribute("x2")) - Number(l.getAttribute("x1")), y1 - y0));
     const step = (t) => {
-      const arrive = kept3 ? 1 : part2(t, 0, 0.32);
+      const arrive = kept3 ? 1 : part3(t, 0, 0.32);
       rowGroups[0].style.opacity = n(arrive);
       rowGroups[0].setAttribute("transform", `translate(0 ${n((1 - arrive) * -8)})`);
-      const grow = part2(t, 0.18, 0.55);
+      const grow = part3(t, 0.18, 0.55);
       joinLines.forEach((l, i) => {
         l.style.strokeDasharray = `${n(lengths[i])}`;
         l.style.strokeDashoffset = n(lengths[i] * (1 - grow));
@@ -25506,15 +27358,15 @@ function wordCard(host, options2 = {}) {
         g.style.opacity = n(grow);
         g.setAttribute("transform", `translate(0 ${n(y0)}) scale(1 ${n(Math.max(1e-3, grow))}) translate(0 ${n(-y0)})`);
       }
-      const fall = part2(t, 0.4, 0.92);
+      const fall = part3(t, 0.4, 0.92);
       for (const f of falls) {
         const x = f.from[0] + (f.to[0] - f.from[0]) * fall;
         const y = f.from[1] + (f.to[1] - f.from[1]) * fall;
         const k = 1 + (f.scale - 1) * fall;
         f.g.setAttribute("transform", `translate(${n(x)} ${n(y)}) scale(${n(k)})`);
-        f.g.style.opacity = n(t >= 1 ? 0 : fall < 1e-3 ? 0 : 0.92 - 0.5 * part2(t, 0.86, 1));
+        f.g.style.opacity = n(t >= 1 ? 0 : fall < 1e-3 ? 0 : 0.92 - 0.5 * part3(t, 0.86, 1));
       }
-      rowGroups[1].style.opacity = n(part2(t, 0.7, 1));
+      rowGroups[1].style.opacity = n(part3(t, 0.7, 1));
       if (t >= 1) {
         ghosts.remove();
         joinLines.forEach((l) => {
@@ -25526,19 +27378,19 @@ function wordCard(host, options2 = {}) {
       }
     };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    moving = move(animate && !reduced ? MOVE_MS10 : 0, step, () => root2.isConnected);
+    moving = move(animate && !reduced ? MOVE_MS12 : 0, step, () => root2.isConnected);
   };
   new ResizeObserver(() => {
     if (Math.abs(widthNow() - drawnWidth) > 1) draw2(shown4?.doc ?? null, shown4?.focus ?? null, shown4?.part ?? "both", false);
   }).observe(host);
   draw2(null, null, "both", false);
   return {
-    show(doc2, focus, part3 = "both") {
+    show(doc2, focus, part4 = "both") {
       const sameFocusNow = !!shown4 && shown4.doc === doc2 && sameFocus2(shown4.focus, focus);
-      if (sameFocusNow && shown4.part === part3) return;
-      const kept3 = sameFocusNow && shown4.part === "sent" && part3 === "both";
-      shown4 = { doc: doc2, focus, part: part3 };
-      draw2(doc2, focus, part3, focus !== null, kept3);
+      if (sameFocusNow && shown4.part === part4) return;
+      const kept3 = sameFocusNow && shown4.part === "sent" && part4 === "both";
+      shown4 = { doc: doc2, focus, part: part4 };
+      draw2(doc2, focus, part4, focus !== null, kept3);
     }
   };
 }
@@ -25550,10 +27402,10 @@ function sameFocus2(a, b) {
 }
 
 // demo/web/src/learn/runs/views.ts
-var figures5 = 0;
-var FRAME_MS11 = 3400;
-var MOVE_MS11 = 1100;
-var IDLE5 = "Point at a word in either text to see where it is in the other.";
+var figures6 = 0;
+var FRAME_MS13 = 3400;
+var MOVE_MS13 = 1100;
+var IDLE6 = "Point at a word in either text to see where it is in the other.";
 var ORDER4 = ["vt-says-box", "vt-pair", "turbo-clock", "vt-legend", "vt-reads-box", "vt-card"];
 var WORD_ROWS = 60;
 var CHANGE_ROWS = 60;
@@ -25576,13 +27428,13 @@ function madeBy(doc2) {
 }
 function noteSays(doc2, changes) {
   const by = madeBy(doc2);
-  const made2 = by.length ? ` made by ${by.length === 1 ? by[0] : `${by.slice(0, -1).join(", ")} and ${by[by.length - 1]}`}` : "";
-  return `The server answered: ${plural6(bytes3(doc2.source), "byte", "bytes")} sent, a view of ${plural6(bytes3(doc2.text), "byte", "bytes")}${made2}, ${plural6(changes, "change", "changes")}, ${plural6(doc2.words.length, "word", "words")}.`;
+  const made3 = by.length ? ` made by ${by.length === 1 ? by[0] : `${by.slice(0, -1).join(", ")} and ${by[by.length - 1]}`}` : "";
+  return `The server answered: ${plural6(bytes3(doc2.source), "byte", "bytes")} sent, a view of ${plural6(bytes3(doc2.text), "byte", "bytes")}${made3}, ${plural6(changes, "change", "changes")}, ${plural6(doc2.words.length, "word", "words")}.`;
 }
 function changesCaption(doc2, changes) {
   const by = madeBy(doc2);
-  const made2 = by.length ? `, made by ${by.length === 1 ? by[0] : `${by.slice(0, -1).join(", ")} and ${by[by.length - 1]}`}` : "";
-  return `${plural6(changes, "change", "changes")} between the text you sent (${plural6(bytes3(doc2.source), "byte", "bytes")}) and the view (${plural6(bytes3(doc2.text), "byte", "bytes")})${made2}.`;
+  const made3 = by.length ? `, made by ${by.length === 1 ? by[0] : `${by.slice(0, -1).join(", ")} and ${by[by.length - 1]}`}` : "";
+  return `${plural6(changes, "change", "changes")} between the text you sent (${plural6(bytes3(doc2.source), "byte", "bytes")}) and the view (${plural6(bytes3(doc2.text), "byte", "bytes")})${made3}.`;
 }
 function wordsCaption(doc2) {
   const k = doc2.words.filter((w) => w.sent !== w.text).length;
@@ -25606,7 +27458,7 @@ var views = recipe({
     const doc2 = viewDoc(answer3);
     const changes = changesOf(doc2);
     const note5 = el("p", { class: "turbo-note turbo-where", text: noteSays(doc2, changes.length) });
-    box6.replaceChildren(note5, figure12(doc2, changes));
+    box6.replaceChildren(note5, figure14(doc2, changes));
   }
 });
 function chips2(text) {
@@ -25619,9 +27471,9 @@ function chips2(text) {
 }
 var span4 = (s2) => `${s2.start}..${s2.end}`;
 var moreRow = (says2, cols) => says2 ? el("tr", { class: "vt-more" }, el("td", { colspan: String(cols), text: says2 })) : null;
-function figure12(doc2, changes) {
+function figure14(doc2, changes) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const frames = story7(doc2);
+  const frames = story9(doc2);
   const text = viewText(doc2, changes);
   const kinds2 = kindsOf2(changes);
   const key4 = kinds2.length ? el(
@@ -25633,9 +27485,9 @@ function figure12(doc2, changes) {
   const says2 = el("p", { class: "turbo-says vt-says", role: "status" });
   const saysBox = el("div", { class: "vt-says-box" }, says2, el("div", { class: "vt-room", "aria-hidden": "true" }, frames.map((f) => el("p", { class: "turbo-says", text: f.says }))));
   const line2 = el("p", { class: "turbo-pointed vt-reads", "aria-live": "off" });
-  const longest = [IDLE5, ...doc2.words.map((_, word) => cardReads(doc2, { word })), ...changes.map((c) => cardReads(doc2, { mark: c.at }))].reduce((a, b) => b.length > a.length ? b : a);
+  const longest = [IDLE6, ...doc2.words.map((_, word) => cardReads(doc2, { word })), ...changes.map((c) => cardReads(doc2, { mark: c.at }))].reduce((a, b) => b.length > a.length ? b : a);
   const lineBox = el("div", { class: "vt-reads-box" }, line2, el("p", { class: "turbo-pointed vt-room", "aria-hidden": "true", text: longest }));
-  const id = `vt-${++figures5}`;
+  const id = `vt-${++figures6}`;
   const changeRows = /* @__PURE__ */ new Map();
   const wordRows = /* @__PURE__ */ new Map();
   const changeTable = el(
@@ -25708,7 +27560,7 @@ function figure12(doc2, changes) {
     const shown4 = reader ? { focus: reader, part: "both" } : frames[at3].card;
     zoom.show(doc2, shown4.focus, shown4.part);
     says2.textContent = frames[at3].says;
-    line2.textContent = reader ? cardReads(doc2, reader) : IDLE5;
+    line2.textContent = reader ? cardReads(doc2, reader) : IDLE6;
     keepInSight(line2, reader !== null);
     line2.setAttribute("aria-live", hovered === null && picked2 !== null ? "polite" : "off");
     for (const [k, tr] of changeRows) tr.classList.toggle("lit", !!focus && "mark" in focus && focus.mark === k);
@@ -25720,11 +27572,11 @@ function figure12(doc2, changes) {
     (frame2) => {
       at3 = frame2;
       picked2 = null;
-      text.show(frames[frame2], first || reduced ? 0 : MOVE_MS11);
+      text.show(frames[frame2], first || reduced ? 0 : MOVE_MS13);
       first = false;
       render7();
     },
-    { ms: FRAME_MS11, times: readingTimes(frames.map((f) => f.says), FRAME_MS11, MOVE_MS11), label: "Normalizing the text", reduced, autoplay: true }
+    { ms: FRAME_MS13, times: readingTimes(frames.map((f) => f.says), FRAME_MS13, MOVE_MS13), label: "Normalizing the text", reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {
@@ -25743,12 +27595,12 @@ function figure12(doc2, changes) {
     render7();
   }
   text.onPoint(point);
-  const parts = { "vt-says-box": saysBox, "vt-pair": text.root, "turbo-clock": ticker, "vt-legend": key4, "vt-reads-box": lineBox, "vt-card": card2 };
-  return el("div", { class: "vt-figure" }, el("div", { class: "turbo-stage vt-stage" }, ORDER4.map((part3) => parts[part3])), tables);
+  const parts2 = { "vt-says-box": saysBox, "vt-pair": text.root, "turbo-clock": ticker, "vt-legend": key4, "vt-reads-box": lineBox, "vt-card": card2 };
+  return el("div", { class: "vt-figure" }, el("div", { class: "turbo-stage vt-stage" }, ORDER4.map((part4) => parts2[part4])), tables);
 }
 
 // demo/web/src/learn/registry.ts
-var RUNS = { centroids: centroids2, cosine: cosine2, embed: embed2, filters, kmeans: kmeansRun, models: models6, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, tokens, values, views };
+var RUNS = { centroids: centroids2, cosine: cosine2, cuts, embed: embed2, filters, kmeans: kmeansRun, models: models7, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, solve: solveRun, tokens, values, views };
 var FIGURES = { "centroid-circle": circle };
 
 // demo/web/src/learn/boot.ts
@@ -25827,16 +27679,16 @@ async function start(asks = 0) {
   const bring = async (block) => {
     const [kind, name] = [block.dataset.turboKind ?? "", block.dataset.turboName ?? ""];
     const recipe2 = kind === "run" ? RUNS[name] : void 0;
-    const figure13 = kind === "figure" ? FIGURES[name] : void 0;
+    const figure15 = kind === "figure" ? FIGURES[name] : void 0;
     if (recipe2) {
       if (!unmet2.length) await recipe2.ready?.(settingsOf(block.attributes), { ...context, signal: new AbortController().signal }).catch(() => void 0);
       mount(block, recipe2, page2);
-    } else if (figure13 && !silent) {
+    } else if (figure15 && !silent) {
       block.querySelector(":scope > .turbo-live")?.remove();
       const box6 = el("div", { class: "turbo-live" });
       block.prepend(box6);
       block.dataset.turboLive = "on";
-      await figure13(box6, settingsOf(block.attributes), { ...context, signal: new AbortController().signal });
+      await figure15(box6, settingsOf(block.attributes), { ...context, signal: new AbortController().signal });
     }
   };
   await each(blocks2, bring, broken);
@@ -25844,7 +27696,7 @@ async function start(asks = 0) {
 }
 
 // demo/web/src/main.ts
-var stops = {
+var stops2 = {
   analyze: stop,
   search: () => (stop4(), stop2()),
   vocabulary: stop5,
@@ -25852,7 +27704,7 @@ var stops = {
 };
 function show3(name) {
   place2(name === "relationships");
-  for (const [tab, stop6] of Object.entries(stops)) if (tab !== name) stop6();
+  for (const [tab, stop6] of Object.entries(stops2)) if (tab !== name) stop6();
   for (const b of document.querySelectorAll("nav.tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const p of document.querySelectorAll("section.panel")) p.hidden = p.id !== `tab-${name}`;
 }

@@ -1605,6 +1605,865 @@ body.manual {
     pointer-events: none;
 }
 
+/* The `run solve` figure: the candidate chunks from one sentence as
+   brackets under the text, a thin line from each down to the entry of
+   the table it reads its rest from, and the table as a row of cells, one
+   under each sentence. A candidate is grey; the best one from a sentence,
+   the chosen chunks and the hops along the table are the blue of optimal
+   chunking in `run cuts`, and a split is the same dark line there and
+   here. The picture is drawn at its box's width, one unit a pixel, or
+   wider where a cell would have no room for its number, and then
+   scrolls. */
+.turbo-solve-wrap {
+    margin: 0.3rem 0 0.4rem;
+    border-radius: 10px;
+}
+
+.turbo-solve-box {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+.turbo-solve-svg {
+    display: block;
+    max-width: none;
+    height: auto;
+    overflow: visible;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.turbo-solve-svg .row-name {
+    fill: var(--soft);
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.turbo-solve-svg .column {
+    fill: color-mix(in srgb, var(--ink) 6%, transparent);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.turbo-solve-svg .try .bracket {
+    fill: color-mix(in srgb, var(--ink) 10%, transparent);
+    stroke: color-mix(in srgb, var(--ink) 40%, transparent);
+    stroke-width: 1;
+}
+
+.turbo-solve-svg .try.aimed .bracket {
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.turbo-solve-svg .try .tick {
+    stroke: color-mix(in srgb, var(--ink) 55%, transparent);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+}
+
+.turbo-solve-svg .try .sum {
+    fill: var(--soft);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+}
+
+/* A candidate that is not the best fades, but not its total: the text stays --soft at full strength, over 4.5:1 in both schemes. */
+.turbo-solve-svg .try.passed .bracket,
+.turbo-solve-svg .try.passed .tick {
+    fill-opacity: 0.5;
+    stroke-opacity: 0.5;
+}
+
+.turbo-solve-svg .try.kept.chosen .bracket {
+    fill: color-mix(in srgb, var(--hue-0) 45%, var(--page));
+    stroke: var(--hue-0);
+    filter: drop-shadow(0 1px 2.5px color-mix(in srgb, var(--hue-0) 45%, transparent));
+}
+
+.turbo-solve-svg .try.kept.chosen .tick {
+    stroke: var(--hue-0);
+}
+
+.turbo-solve-svg .try.kept.chosen .sum {
+    fill: var(--ink);
+    font-weight: 700;
+}
+
+.turbo-solve-svg .rest {
+    fill: none;
+    stroke: var(--soft);
+    stroke-opacity: 0.55;
+    stroke-width: 1;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+}
+
+.turbo-solve-svg .rest.kept {
+    stroke: var(--hue-0);
+    stroke-opacity: 1;
+    stroke-width: 1.6;
+}
+
+.turbo-solve-svg .cell rect {
+    fill: var(--panel);
+    stroke: var(--line);
+    stroke-width: 1;
+}
+
+.turbo-solve-svg .cell.filled rect {
+    fill: var(--page);
+    stroke: color-mix(in srgb, var(--soft) 55%, transparent);
+    filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--ink) 16%, transparent));
+}
+
+.turbo-solve-svg .cell.source rect {
+    stroke: var(--soft);
+    stroke-width: 1.4;
+}
+
+.turbo-solve-svg .cell.source-kept rect {
+    fill: color-mix(in srgb, var(--hue-0) 12%, var(--page));
+    stroke: var(--hue-0);
+    stroke-width: 1.8;
+}
+
+.turbo-solve-svg .cell.now rect {
+    fill: color-mix(in srgb, var(--hue-0) 24%, var(--page));
+    stroke: var(--hue-0);
+    stroke-width: 2;
+}
+
+.turbo-solve-svg .cell.walk rect {
+    fill: color-mix(in srgb, var(--hue-0) 22%, var(--page));
+    stroke: var(--hue-0);
+    stroke-width: 1.8;
+}
+
+.turbo-solve-svg .cell.cursor rect {
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.turbo-solve-svg .cell .value {
+    fill: var(--ink);
+    font-size: 12px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.turbo-solve-svg .lift,
+.turbo-solve-svg .try .sum,
+.turbo-solve-svg .rest,
+.turbo-solve-svg .hop {
+    pointer-events: none;
+}
+
+.turbo-solve-svg .cell .value.turned {
+    font-size: 10px;
+}
+
+.turbo-solve-svg .cell .to {
+    fill: var(--soft);
+    font-size: 9.5px;
+}
+
+.turbo-solve-svg .cells:focus {
+    outline: none;
+}
+
+.turbo-solve-svg .cells .ring {
+    fill: none;
+    stroke: var(--link);
+    stroke-width: 2;
+    opacity: 0;
+}
+
+.turbo-solve-svg .cells:focus-visible .ring {
+    opacity: 1;
+}
+
+/* The chosen chunks: the two tints of the row of optimal chunking in `run cuts`, alternating so neighbours part. */
+.turbo-solve-svg .turbo-cut-band.solve-chunk-band {
+    fill: color-mix(in srgb, var(--hue-0) 20%, var(--page));
+    stroke: color-mix(in srgb, var(--hue-0) 55%, transparent);
+    stroke-width: 1;
+    filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--ink) 18%, transparent));
+}
+
+.turbo-solve-svg .turbo-cut-band.solve-chunk-band.alt {
+    fill: color-mix(in srgb, var(--hue-0) 36%, var(--page));
+    stroke: color-mix(in srgb, var(--hue-0) 72%, transparent);
+}
+
+.turbo-solve-svg .turbo-cut-band.solve-chunk-band.over {
+    fill: color-mix(in srgb, var(--hue-5) 22%, var(--page));
+    stroke: var(--hue-5);
+    stroke-dasharray: 4 2;
+}
+
+.turbo-solve-svg .chunk-tokens {
+    fill: var(--ink);
+    font-size: 11px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.turbo-solve-svg .chunk-cost {
+    fill: var(--soft);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.turbo-solve-svg .turbo-cut-mark.solve-cut {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+    stroke-linecap: round;
+}
+
+.turbo-solve-svg .turbo-cut-mark.solve-cut[pathLength] {
+    stroke-dasharray: 1;
+}
+
+.turbo-solve-svg .hop {
+    fill: none;
+    stroke: var(--hue-0);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-dasharray: 1;
+}
+
+.turbo-solve-svg .hop.last {
+    stroke-opacity: 0.6;
+}
+
+.turbo-swatch.solve-try,
+.turbo-swatch.solve-kept {
+    width: 1.3em;
+    height: 0.6em;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 40%, transparent);
+}
+
+.turbo-swatch.solve-kept {
+    background: color-mix(in srgb, var(--hue-0) 45%, var(--page));
+    box-shadow: inset 0 0 0 1px var(--hue-0);
+}
+
+.turbo-swatch.solve-rest {
+    width: 1.1em;
+    height: 2px;
+    vertical-align: 0.25em;
+    border-radius: 1px;
+    background: var(--hue-0);
+}
+
+.turbo-swatch.solve-cell {
+    border-radius: 3px;
+    background: var(--page);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--soft) 55%, transparent);
+}
+
+.turbo-swatch.solve-piece {
+    width: 1.3em;
+    height: 0.6em;
+    border-radius: 3px;
+    background: linear-gradient(to right, color-mix(in srgb, var(--hue-0) 20%, var(--page)) 50%, color-mix(in srgb, var(--hue-0) 36%, var(--page)) 50%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue-0) 65%, transparent);
+}
+
+.turbo-swatch.solve-cut {
+    width: 2px;
+    height: 0.9em;
+    border-radius: 1px;
+    background: var(--ink);
+}
+
+.turbo-swatch.solve-hop {
+    width: 1.3em;
+    height: 0.5em;
+    border-radius: 0 0 1em 1em / 0 0 0.5em 0.5em;
+    background: none;
+    box-shadow: inset 0 -1.6px 0 0 var(--hue-0);
+    vertical-align: 0.1em;
+}
+
+/* One key while the table fills and one while it is read: both keep their line, so the clock does not jump. */
+.turbo-solve-legends {
+    display: grid;
+}
+
+.turbo-solve-legends > .turbo-solve-legend {
+    grid-area: 1 / 1;
+}
+
+.turbo-solve-legends > .turbo-solve-legend[hidden] {
+    display: flex;
+    visibility: hidden;
+}
+
+.turbo-solve-table tr.lit {
+    background: color-mix(in srgb, var(--hue-0) 14%, transparent);
+}
+
+.turbo-solve-table tr.pointed,
+.turbo-solve-table tr:focus-visible {
+    background: color-mix(in srgb, var(--link) 14%, transparent);
+}
+
+.turbo-matrix.turbo-solve-table {
+    width: auto;
+}
+
+.turbo-solve-table td {
+    white-space: nowrap;
+}
+
+.turbo-solve-table td.total {
+    font-weight: 600;
+}
+
+/* A column of numbers is set to the right, and so is its head. */
+.turbo-solve-table thead th:not(:first-child),
+.turbo-cut-table thead th:nth-child(n + 3) {
+    text-align: right;
+}
+
+/* On a phone the table scrolls sideways in its box: its caption stays in view and wraps to the box. */
+.turbo-solve > .turbo-scroll {
+    container-type: inline-size;
+}
+
+.turbo-solve-table caption {
+    position: sticky;
+    left: 0;
+    max-width: 100cqi;
+}
+
+.turbo-solve-sum {
+    margin: 0.3rem 0 0;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The longest sentences of this figure run to six lines on a phone. */
+.turbo-says.turbo-solve-says {
+    min-height: 12em;
+}
+
+@media (min-width: 40rem) {
+    .turbo-says.turbo-solve-says {
+        min-height: 5.2em;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .turbo-solve-svg .cell rect,
+    .turbo-solve-svg .try .bracket,
+    .turbo-solve-svg .try .sum,
+    .turbo-solve-svg .column {
+        transition: fill 0.35s ease, stroke 0.35s ease, opacity 0.35s ease;
+    }
+}
+
+/* The strip of `run cuts`: a budget bar, the cost of every boundary, the
+   sentences as blocks and two rows of chunks. The strip is laid out at
+   the box's own width in pixels, so its type stays one size; a long text
+   keeps a readable scale and scrolls in its box. */
+.turbo-cut-wrap {
+    margin: 0.2rem 0 0.3rem;
+    border-radius: 10px;
+}
+
+.turbo-cut-wrap:has(.turbo-cut-strip:focus-visible) {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
+.turbo-cut-box {
+    margin: 0;
+    border-radius: 10px;
+}
+
+.turbo-cut-box.more-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+}
+
+.turbo-cut-box.more-left {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 2.5rem);
+    mask-image: linear-gradient(to right, transparent, #000 2.5rem);
+}
+
+.turbo-cut-box.more-left.more-right {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
+}
+
+.turbo-cut-strip {
+    display: block;
+    max-width: none;
+    overflow: visible;
+    font-family: inherit;
+    cursor: crosshair;
+    touch-action: pan-x pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.turbo-cut-strip:focus,
+.turbo-cut-strip:focus-visible {
+    outline: none;
+}
+
+/* Parts come and go by fading; the posts rise one after another. */
+.turbo-cut-strip .turbo-cut-budget,
+.turbo-cut-strip .turbo-cut-row,
+.turbo-cut-strip .marks,
+.turbo-cut-strip .costs {
+    transition: opacity 0.7s ease, transform 0.7s ease;
+}
+
+.turbo-cut-strip .off {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.turbo-cut-strip .turbo-cut-row.off {
+    transform: translateY(6px);
+}
+
+.turbo-cut-strip .turbo-cut-post {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    transition: transform 0.65s cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity 0.4s ease;
+}
+
+.turbo-cut-strip .turbo-cut-posts.off {
+    opacity: 1;
+}
+
+.turbo-cut-strip .turbo-cut-posts.off .turbo-cut-post {
+    transform: scaleY(0);
+    opacity: 0;
+    transition-delay: 0s !important;
+}
+
+.turbo-cut-strip .marks .turbo-cut-mark {
+    stroke-dasharray: 400;
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 1.1s ease 0.25s;
+}
+
+.turbo-cut-strip .marks.off .turbo-cut-mark {
+    stroke-dashoffset: 400;
+    transition: none;
+}
+
+.turbo-cut-strip.still *,
+.turbo-cut-strip.still .turbo-cut-post {
+    transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .turbo-cut-strip *,
+    .turbo-cut-strip .turbo-cut-post {
+        transition: none !important;
+    }
+}
+
+/* The budget bar. */
+.turbo-cut-strip .bar-from {
+    stop-color: color-mix(in srgb, var(--link) 35%, var(--page));
+}
+
+.turbo-cut-strip .bar-to {
+    stop-color: var(--link);
+}
+
+.turbo-cut-strip .bar-head {
+    fill: none;
+    stroke: var(--link);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.turbo-cut-strip .tick {
+    stroke: var(--ink);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+}
+
+.turbo-cut-strip .bar-label,
+.turbo-cut-strip .row-name {
+    fill: var(--soft);
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+}
+
+.turbo-cut-strip .tick-label,
+.turbo-cut-strip .scale-num,
+.turbo-cut-strip .tower-price,
+.turbo-solve-svg .tower-price {
+    fill: var(--soft);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+}
+
+.turbo-cut-strip .tower-price,
+.turbo-solve-svg .tower-price {
+    fill: var(--ink);
+    font-weight: 600;
+}
+
+.turbo-cut-strip .hair {
+    stroke: var(--line);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+}
+
+/* The posts: one hue and one top shape for each kind of boundary. */
+.turbo-cut-post .stem,
+.turbo-cut-post .cap {
+    fill: var(--hue-3);
+}
+
+.turbo-cut-post.reason-paragraph .stem,
+.turbo-cut-post.reason-paragraph .cap {
+    fill: var(--hue-2);
+}
+
+.turbo-cut-post.reason-sentence .stem,
+.turbo-cut-post.reason-sentence .cap {
+    fill: var(--hue-1);
+}
+
+.turbo-cut-post .cap {
+    stroke: var(--page);
+    stroke-width: 1.2;
+}
+
+.turbo-cut-post .break {
+    fill: none;
+    stroke: var(--page);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+}
+
+/* The sentences: soft blocks, a heading with a stronger edge. */
+.turbo-cut-sentence rect {
+    fill: color-mix(in srgb, var(--ink) 9%, var(--page));
+    stroke: color-mix(in srgb, var(--ink) 22%, transparent);
+    stroke-width: 1;
+    transition: fill 0.2s ease;
+}
+
+.turbo-cut-sentence.heading rect {
+    fill: color-mix(in srgb, var(--hue-3) 16%, var(--page));
+    stroke: var(--hue-3);
+    stroke-width: 2;
+}
+
+.turbo-cut-sentence.on rect {
+    fill: color-mix(in srgb, var(--link) 30%, var(--page));
+    stroke: var(--link);
+    stroke-width: 1.6;
+}
+
+.turbo-cut-sentence text {
+    fill: var(--soft);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
+.turbo-cut-sentence.on text {
+    fill: var(--ink);
+    font-weight: 700;
+}
+
+/* The chunks: bands in alternating tints, a soft shadow under each. */
+.turbo-cut-band {
+    stroke-width: 1;
+    filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.14));
+    cursor: pointer;
+    transition: stroke-width 0.15s ease;
+}
+
+.row-fill .turbo-cut-band.even {
+    fill: color-mix(in srgb, var(--hue-1) 22%, var(--page));
+    stroke: color-mix(in srgb, var(--hue-1) 60%, transparent);
+}
+
+.row-fill .turbo-cut-band.odd {
+    fill: color-mix(in srgb, var(--hue-1) 38%, var(--page));
+    stroke: color-mix(in srgb, var(--hue-1) 75%, transparent);
+}
+
+.row-best .turbo-cut-band.even {
+    fill: color-mix(in srgb, var(--hue-0) 20%, var(--page));
+    stroke: color-mix(in srgb, var(--hue-0) 55%, transparent);
+}
+
+.row-best .turbo-cut-band.odd {
+    fill: color-mix(in srgb, var(--hue-0) 36%, var(--page));
+    stroke: color-mix(in srgb, var(--hue-0) 72%, transparent);
+}
+
+.turbo-cut-band.lit {
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.turbo-cut-strip .hatch {
+    pointer-events: none;
+}
+
+.turbo-cut-strip .hatch-ground {
+    fill: transparent;
+}
+
+.turbo-cut-strip .hatch-line {
+    stroke: var(--hue-5);
+    stroke-width: 2;
+    stroke-opacity: 0.7;
+}
+
+.turbo-cut-strip .band-tokens {
+    fill: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
+.turbo-cut-strip .band-cost {
+    fill: var(--soft);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
+.turbo-cut-strip .row-total {
+    fill: var(--soft);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+}
+
+.turbo-cut-strip .row-total.lower {
+    fill: var(--ink);
+    font-weight: 700;
+}
+
+/* A split: a line from the post down through the text and its own row. */
+.turbo-cut-mark {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+
+.turbo-cut-mark.fill {
+    stroke: color-mix(in srgb, var(--hue-5) 85%, var(--ink));
+}
+
+.turbo-cut-mark.best {
+    stroke: var(--ink);
+}
+
+/* The key under the strip. */
+.turbo-cut-key {
+    display: inline-block;
+    width: 0.7em;
+    height: 0.7em;
+    margin-right: 0.35em;
+    vertical-align: -0.02em;
+}
+
+.turbo-cut-key.paragraph {
+    border-radius: 50%;
+    background: var(--hue-2);
+}
+
+.turbo-cut-key.sentence {
+    height: 0.3em;
+    vertical-align: 0.15em;
+    border-radius: 1px;
+    background: var(--hue-1);
+}
+
+.turbo-cut-key.other {
+    width: 0.55em;
+    height: 0.55em;
+    transform: rotate(45deg);
+    background: var(--hue-3);
+}
+
+.turbo-cut-key.mark {
+    width: 2px;
+    height: 0.95em;
+    vertical-align: -0.15em;
+    background: var(--ink);
+}
+
+/* The budget: its name, a slider as wide as the row allows, a box for the number itself, and the button that asks the server. */
+.turbo-dials.turbo-cut-dials {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.7rem;
+}
+
+.turbo-cut-dials .turbo-cut-label {
+    font-weight: 600;
+}
+
+.turbo-dials.turbo-cut-dials input[type="range"] {
+    flex: 1 1 10rem;
+    min-width: 8rem;
+}
+
+.turbo-cut-number {
+    width: 5.2em;
+    padding: 0.25rem 0.35rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--page);
+    color: var(--ink);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+.turbo-cut-number:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+}
+
+/* The longest sentences of this figure run to seven lines on a phone, so the picture under them keeps its place. */
+.turbo-says.turbo-cut-says {
+    min-height: 11.2em;
+}
+
+@media (min-width: 40rem) {
+    .turbo-says.turbo-cut-says {
+        min-height: 4.9em;
+    }
+}
+
+.turbo-cut-asked {
+    min-height: 1.6em;
+    margin: 0.2rem 0 0;
+    font-size: 0.9rem;
+}
+
+.turbo-cut-tables {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0 0.8rem;
+    margin-top: 0.6rem;
+}
+
+.turbo-cut-tables .turbo-scroll {
+    flex: 0 1 auto;
+}
+
+.turbo-cut-ask {
+    justify-self: start;
+    padding: 0.3rem 0.8rem;
+    border: 1px solid var(--link);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--link);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 120ms ease-out;
+}
+
+.turbo-cut-ask:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--link) 12%, var(--panel));
+}
+
+.turbo-cut-ask:disabled {
+    border-color: var(--line);
+    color: var(--soft);
+    cursor: default;
+}
+
+.turbo-matrix.turbo-cut-table {
+    font-size: 0.85rem;
+}
+
+/* Narrow enough that the two tables stand side by side on a desktop, and that neither scrolls on a phone. */
+.turbo-matrix.turbo-cut-table th,
+.turbo-matrix.turbo-cut-table td {
+    padding: 0.2rem 0.26rem;
+}
+
+.turbo-matrix.turbo-cut-table thead th {
+    font-size: 0.8rem;
+}
+
+@media (min-width: 40rem) {
+    .turbo-matrix.turbo-cut-table th,
+    .turbo-matrix.turbo-cut-table td {
+        padding-inline: 0.3rem;
+    }
+}
+
+.turbo-matrix.turbo-cut-table td.cell {
+    min-width: 0;
+}
+
+.turbo-cut-table caption {
+    max-width: 19rem;
+}
+
+.turbo-cut-table tr.lit,
+.turbo-cut-table tr:focus-visible {
+    background: color-mix(in srgb, var(--link) 14%, transparent);
+}
+
+.turbo-cut-table th[scope="row"],
+.turbo-cut-table td {
+    font-variant-numeric: tabular-nums;
+}
+
+/* The sums of the columns, under the rows. */
+.turbo-cut-table tfoot th,
+.turbo-cut-table tfoot td {
+    border-top: 2px solid var(--line);
+    font-weight: 600;
+}
+
 /* The zoom card of `run views` and the ladder of `run offsets`: one word
    as two rows of character cells, and a text as cells with a row per
    unit it is counted in. Bytes are blue squares, UTF-16 units amber

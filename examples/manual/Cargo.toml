@@ -32,6 +32,14 @@ name = "kmeans"
 path = "../../manual/examples/kmeans.rs"
 
 [[example]]
+name = "cuts"
+path = "../../manual/examples/cuts.rs"
+
+[[example]]
+name = "solve"
+path = "../../manual/examples/solve.rs"
+
+[[example]]
 name = "views"
 path = "../../manual/examples/views.rs"
 

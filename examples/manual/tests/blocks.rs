@@ -30,6 +30,14 @@ mod nearest;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/cosine.rs"]
 mod cosine;
+// Run against a server in `tests/cuts.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/cuts.rs"]
+mod cuts;
+// Run against a server in `tests/solve.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/solve.rs"]
+mod solve;
 // Run against a server in `tests/views.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/views.rs"]
@@ -64,9 +72,10 @@ mod filters;
 mod models;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 13] = [
+const RUN: [&str; 15] = [
     "centroids",
     "cosine",
+    "cuts",
     "embed",
     "filters",
     "kmeans",
@@ -75,6 +84,7 @@ const RUN: [&str; 13] = [
     "normalize",
     "offsets",
     "pairs",
+    "solve",
     "tokens",
     "values",
     "views",
@@ -290,6 +300,8 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(kmeans::SETTINGS.map(str::to_owned).to_vec(), listed("kmeans"), "`run kmeans` in manual/blocks.md");
     assert_eq!(nearest::SETTINGS.map(str::to_owned).to_vec(), listed("nearest"), "`run nearest` in manual/blocks.md");
     assert_eq!(cosine::SETTINGS.map(str::to_owned).to_vec(), listed("cosine"), "`run cosine` in manual/blocks.md");
+    assert_eq!(cuts::SETTINGS.map(str::to_owned).to_vec(), listed("cuts"), "`run cuts` in manual/blocks.md");
+    assert_eq!(solve::SETTINGS.map(str::to_owned).to_vec(), listed("solve"), "`run solve` in manual/blocks.md");
     assert_eq!(views::SETTINGS.map(str::to_owned).to_vec(), listed("views"), "`run views` in manual/blocks.md");
     assert_eq!(
         normalize::SETTINGS.map(str::to_owned).to_vec(),
