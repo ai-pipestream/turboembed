@@ -551,10 +551,16 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
         // The rule's builder refuses most counted clocks already.
-        "clock_hour_word" | "clock_hours_word" | "clock_spaced_h" => clock::keep_hour_word(node, ctx),
-        "clock_hour_y_media" | "clock_hours_y_media" | "clock_spaced_h_y_media" | "clock_glued_h_y_media" => {
-            !counts_hours(ctx)
+        "clock_hour_word" | "clock_hours_word" | "clock_spaced_h" | "clock_hrs_word" | "clock_hs_word"
+        | "clock_dot_hora" | "clock_dot_horas" | "clock_dot_h" | "clock_dot_hrs" | "clock_dot_hs" => {
+            clock::keep_hour_word(node, ctx)
         }
+        "clock_hour_y_media"
+        | "clock_hours_y_media"
+        | "clock_hrs_y_media"
+        | "clock_hs_y_media"
+        | "clock_spaced_h_y_media"
+        | "clock_glued_h_y_media" => !counts_hours(ctx),
         "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => {
             clock::keep_hour_word(node, ctx)
         }

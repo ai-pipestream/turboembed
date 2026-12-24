@@ -80,7 +80,7 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if matches!(c.raw(c.start), "0" | "00")
         && after_article(c)
         && let Some(unit) = c.after()
-        && matches!(c.word(unit), "hora" | "horas" | "h")
+        && is_hour_unit(c.word(unit))
     {
         let hours = Ctx { end: unit + 1, ..*c };
         if crate::time::comparison::horizontal_gaps(&hours, c.start) && super::counts_hours(&hours) {
@@ -110,10 +110,16 @@ fn end_of_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_clock(c, Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day)?)
 }
 
+/// The hour unit after a clock's digits: `h`, `hora`, `horas`, or the
+/// abbreviations `hrs` and `hs` of `horas`.
+pub(super) fn is_hour_unit(word: &str) -> bool {
+    matches!(word, "h" | "hora" | "horas" | "hrs" | "hs")
+}
+
 /// The hour unit (`h`, `hora`, `horas`) right after the digit at `c.start`,
 /// glued or spaced: end-of-day hour 24 is the reading of the unit forms.
 fn unit_follows_digit(c: &Ctx<'_>) -> bool {
-    c.start + 1 < c.lexed.len() && matches!(c.word(c.start + 1), "h" | "hora" | "horas")
+    c.start + 1 < c.lexed.len() && is_hour_unit(c.word(c.start + 1))
 }
 
 /// Hour 24 written with minutes or seconds: `24:00`, `24:01`, `24h01`,
@@ -124,7 +130,7 @@ fn hour_24_with_minutes(c: &Ctx<'_>) -> bool {
         return true;
     }
     let mut i = c.start + 1;
-    if i < c.lexed.len() && matches!(c.word(i), "h" | "hora" | "horas") {
+    if i < c.lexed.len() && is_hour_unit(c.word(i)) {
         i += 1;
     }
     if i >= c.lexed.len() || c.lexeme(i).kind != Kind::Numeral {
@@ -256,6 +262,23 @@ fn b_hour_word(v: &[Value], c: &Ctx<'_>, signed_spaced_h: bool) -> Option<Value>
         return end_of_day(v, c);
     }
     en::b_bare_dig(v, c)
+}
+
+/// A dotted clock said with its hour unit after `a la` or `a las`: `a las
+/// 15.30 horas` and `a las 15.30 hrs` are 15:30, where the number alone
+/// would amount 15.3 hours. With no such cue, or where the hours are
+/// counted (`a las 15.30 horas de viaje`), the length keeps the phrase.
+fn b_dot_hour_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let i = c.start;
+    if i < 2
+        || !matches!(c.word(i - 2), "a" | "y")
+        || !matches!(c.word(i - 1), "la" | "las")
+        || !crate::time::comparison::horizontal_gaps(c, i - 2)
+        || counted_clock(c)
+    {
+        return None;
+    }
+    en::b_bare_dot(v, c)
 }
 
 /// A half-past clock with an hour unit after a clock cue and article, as in
@@ -444,6 +467,14 @@ pub(super) static RULES: &[Rule] = &[
     // In an explicit clock context, prefer the clock over an equal-span duration.
     r("clock_hour_word", CLOCK, 3, &[node(DIG), word("hora")], |v, c| b_hour_word(v, c, false)),
     r("clock_hours_word", CLOCK, 3, &[node(DIG), word("horas")], |v, c| b_hour_word(v, c, false)),
+    r("clock_hrs_word", CLOCK, 3, &[node(DIG), word("hrs")], |v, c| b_hour_word(v, c, false)),
+    r("clock_hs_word", CLOCK, 3, &[node(DIG), word("hs")], |v, c| b_hour_word(v, c, false)),
+    // `a las 15.30 horas` is 15:30, never 15.3 hours.
+    r("clock_dot_hora", CLOCK, 3, &[node(NUMERAL), word("hora")], b_dot_hour_word),
+    r("clock_dot_horas", CLOCK, 3, &[node(NUMERAL), word("horas")], b_dot_hour_word),
+    r("clock_dot_h", CLOCK, 3, &[node(NUMERAL), word("h")], b_dot_hour_word),
+    r("clock_dot_hrs", CLOCK, 3, &[node(NUMERAL), word("hrs")], b_dot_hour_word),
+    r("clock_dot_hs", CLOCK, 3, &[node(NUMERAL), word("hs")], b_dot_hour_word),
     r("clock_spaced_h", CLOCK, 3, &[node(DIG), word("h")], |v, c| {
         if c.lexeme(c.end - 1).glued || !crate::time::comparison::horizontal_gaps(c, c.start.checked_sub(2)?) {
             return None;
@@ -454,6 +485,12 @@ pub(super) static RULES: &[Rule] = &[
         b_hour_unit_half(v, c, false)
     }),
     r("clock_hours_y_media", CLOCK, 3, &[node(DIG), word("horas"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, false)
+    }),
+    r("clock_hrs_y_media", CLOCK, 3, &[node(DIG), word("hrs"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, false)
+    }),
+    r("clock_hs_y_media", CLOCK, 3, &[node(DIG), word("hs"), word("y"), word("media")], |v, c| {
         b_hour_unit_half(v, c, false)
     }),
     r("clock_spaced_h_y_media", CLOCK, 3, &[node(DIG), word("h"), word("y"), word("media")], |v, c| {

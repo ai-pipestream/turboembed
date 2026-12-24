@@ -323,7 +323,15 @@ where they choose a reading:
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
 - In Spanish, `a las 14 horas`, `a las 14 h` and `a las 14h` give the time of day
-  `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
+  `T14`, for hours 0 to 23 after `a la` or `a las`. The abbreviations
+  `hrs` and `hs` read as `horas` does: `a las 15 hrs` and `a las 15 hs`
+  are `T15`, in a range too (`desde las 9 hrs hasta las 15 hrs`), and a
+  count of hours stays a count with them wherever it does with `horas`
+  (`a las 15 hrs de la cirugía`, `dura 15 hs`). An hour and its minutes
+  joined by a period before one of these words is a clock, never a
+  decimal count of hours: `a las 15.30 horas`, `a las 15.30 hrs` and
+  `a las 15.30 h` are `T15:30`, while `dura 15.30 horas` and `a las 7.5
+  horas` stay lengths. A Spanish query
   keeps the abbreviation with the clock in `el martes a las 14 h` and
   `a las 14 h del martes`. Without a clock cue, `14h` is a duration in a
   query, as is `2h` in `a las 2h de la cirugía`. A line break or address separates the hour
