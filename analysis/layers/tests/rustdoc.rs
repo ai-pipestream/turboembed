@@ -182,6 +182,105 @@ fn assert_target_fragments(doc_root: &Path, mode: &str) {
     }
 }
 
+/// With private items documented, Rust 1.101's rustdoc links and documents
+/// a re-exported item at the private module that defines it, where older
+/// releases use the re-export. The private pass therefore finds a page at
+/// its public path or, failing that, as the one generated page of that name
+/// under the same crate.
+fn relocated_page(doc_root: &Path, rel_path: &str, mode: &str) -> PathBuf {
+    let direct = doc_root.join(rel_path);
+    if direct.is_file() {
+        return direct;
+    }
+    let rel = Path::new(rel_path);
+    let name = rel.file_name().expect("page path names a file");
+    let crate_dir =
+        rel.components().next().map(|c| doc_root.join(c)).filter(|d| d.is_dir() && rel.components().count() > 1);
+    let mut found = Vec::new();
+    let mut pending = vec![crate_dir.unwrap_or_else(|| doc_root.to_path_buf())];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("({mode}) {}: {e}", dir.display())) {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.file_name() == Some(name) {
+                found.push(path);
+            }
+        }
+    }
+    assert_eq!(found.len(), 1, "({mode}) {rel_path}: expected one generated page of that name, found {found:?}");
+    found.pop().unwrap()
+}
+
+/// Whether `href`, as written on `page`, names a generated file and, with a
+/// fragment, an element of that id in it.
+fn href_resolves(page: &Path, href: &str) -> bool {
+    let (file, fragment) = href.split_once('#').map_or((href, None), |(f, frag)| (f, Some(frag)));
+    let Some(target) = page.parent().map(|dir| if file.is_empty() { page.to_path_buf() } else { dir.join(file) })
+    else {
+        return false;
+    };
+    let Ok(html) = fs::read_to_string(&target) else { return false };
+    fragment.is_none_or(|frag| html.contains(&format!("id=\"{frag}\"")))
+}
+
+/// Whether `scope` holds `needle` with each of its `<a ...>` opening tags
+/// allowed to name another target, so long as that target resolves from
+/// `page`. Every other character, link texts included, must match exactly.
+fn contains_relocated(scope: &str, page: &Path, needle: &str) -> bool {
+    if scope.contains(needle) {
+        return true;
+    }
+    let mut pieces = Vec::new();
+    let mut rest = needle;
+    while let Some(tag) = rest.find("<a ") {
+        pieces.push(&rest[..tag]);
+        let Some(end) = rest[tag..].find('>') else { return scope.contains(needle) };
+        rest = &rest[tag + end + 1..];
+    }
+    pieces.push(rest);
+    if pieces.len() == 1 {
+        return false;
+    }
+    let first = pieces[0];
+    'start: for (at, _) in scope.match_indices(if first.is_empty() { "<a " } else { first }) {
+        let mut cur = at + first.len();
+        for piece in &pieces[1..] {
+            let Some(tag) = scope[cur..].strip_prefix("<a ") else { continue 'start };
+            let Some(end) = tag.find('>') else { continue 'start };
+            let Some(href) = tag[..end].split_once("href=\"").and_then(|(_, h)| h.split_once('"')).map(|(h, _)| h)
+            else {
+                continue 'start;
+            };
+            if !href_resolves(page, href) {
+                continue 'start;
+            }
+            cur += "<a ".len() + end + 1;
+            if !scope[cur..].starts_with(piece) {
+                continue 'start;
+            }
+            cur += piece.len();
+        }
+        return true;
+    }
+    false
+}
+
+fn assert_top_doc_anchors_relocated(doc_root: &Path, expected: &[(&str, &[&str])], mode: &str) {
+    for &(rel_path, anchors) in expected {
+        let page = relocated_page(doc_root, rel_path, mode);
+        let html = fs::read_to_string(&page).unwrap();
+        let doc = top_docblock(&html, rel_path);
+        for &anchor in anchors {
+            assert!(contains_relocated(doc, &page, anchor), "({mode}) {rel_path} top-doc missing {anchor}");
+        }
+        assert!(
+            !doc.contains("[<code>convert</code>]"),
+            "({mode}) {rel_path} top-doc contains unresolved [convert] bracket"
+        );
+    }
+}
+
 #[test]
 fn public_rustdoc_builds_cleanly_and_resolves_intra_doc_links() {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("workspace root");
@@ -207,6 +306,6 @@ fn public_rustdoc_builds_cleanly_and_resolves_intra_doc_links() {
 
     let private_out = cfg.run(&["--all-features", "--document-private-items"]);
     assert_clean_doc(&private_out, "document-private-items");
-    assert_top_doc_anchors(&doc_root, PUBLIC_TOP_DOC_ANCHORS, "document-private-items");
-    assert_top_doc_anchors(&doc_root, PRIVATE_TOP_DOC_ANCHORS, "document-private-items");
+    assert_top_doc_anchors_relocated(&doc_root, PUBLIC_TOP_DOC_ANCHORS, "document-private-items");
+    assert_top_doc_anchors_relocated(&doc_root, PRIVATE_TOP_DOC_ANCHORS, "document-private-items");
 }
