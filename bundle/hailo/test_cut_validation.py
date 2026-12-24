@@ -273,6 +273,7 @@ class WhatTheCompilerGets(unittest.TestCase):
     compiler's modules that keep what they are given."""
 
     def test_the_compiler_gets_every_frame_twice_and_the_report_says_so(self):
+        self.addCleanup(Path("/tmp/cut.onnx").unlink, missing_ok=True)  # the script's own, left for its container
         given = {}
 
         class Runner:

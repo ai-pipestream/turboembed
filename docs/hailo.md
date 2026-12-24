@@ -227,9 +227,9 @@ The MiniLM recipes are `bundle/recipes/all-minilm-l6-v2.json` and
 `bundle/recipes/bge-small-en-v1.5-hailo.json` and
 `bundle/recipes/bge-base-en-v1.5-hailo.json` add HEFs and calibration
 texts to the catalogued BGE recipes, so a BGE bundle made by name still
-needs no compiler image. Both BGE recipes use the same 218 texts for
-their Hailo-10H HEFs. BGE-small's first Hailo-10H HEF was 8-bit
-throughout, compiled by 5.4.0. On a Hailo-10H every pooled reference case
+needs no compiler image. Both quantize the HEFs of all three chips on the
+same 218 texts. BGE-small's first Hailo-10H HEF was 8-bit throughout,
+compiled by 5.4.0. On a Hailo-10H every pooled reference case
 reaches a cosine of 0.953 or more against the F32 reference, 65 held-out
 texts (empty and one-word texts, sentences, BGE queries and 128-token
 passages) reach 0.958 or more against the CPU, and `hailortcli run2` runs
@@ -658,8 +658,8 @@ there. BGE-base with one row runs at the same 57 frames/s and gives the
 same vectors as with the full bias. On a Hailo-8, MiniLM compiled by 3.34.0
 with one row (`ba0a4878`) gave the same vectors too, at 70.1 frames/s
 against 66.3 and 382 against 366 in batches of 32, so `hef_compile.py` now
-compiles 128-token Hailo-8 and Hailo-8L HEFs with one row. The HEFs their
-recipes name so far take the full bias.
+compiles 128-token Hailo-8 and Hailo-8L HEFs with one row. BGE-base's have
+it. MiniLM's and BGE-small's were compiled before and take the full bias.
 
 ### MiniLM throughput measurements
 
