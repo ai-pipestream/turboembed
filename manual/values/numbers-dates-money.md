@@ -19,7 +19,7 @@ text: London, 2 October 1872. Mr. Phileas Fogg has bet £20,000 that he will go 
 text: He left tonight at 8.45 p.m. with one bag and 20,000 pounds in bank notes.
 text: The steamer Mongolia, of 2,800 tons, has 138 hr for the 1,310 mi from Suez to Aden and is due at Bombay on 22 October.
 text: A reward of £2,000 and 5% of the sum is offered for the thief who took £55,000 from the Bank of England.
-caption: A notice of four lines. Every number, amount of money, quantity, date and time in it is marked, and its value stands beside it.
+caption: A notice of four lines, with every number, amount of money, quantity, date and time marked and its value beside it.
 image: figures/values-ledger.webp
 ```
 
@@ -52,8 +52,8 @@ Everything a step finds becomes an **annotation**: where it is in the
 text, and its value. That makes 27 annotations and one document date.
 Several steps can annotate the same words: `in 80 days` has a number, a
 date and a time. The table under the picture puts annotations that
-overlap on one row. Each row is a **mention**, which is the word NLP
-uses for a stretch of text that names something. This notice has 12:
+overlap on one row. Each row is a **mention**, a stretch of text that
+names something. This notice has 12:
 
 | # | bytes | as written | number | money | quantity | date | time |
 |---|---|---|---|---|---|---|---|
@@ -192,10 +192,10 @@ found two:
 
 So where does the server start? Not today: it never looks at the clock,
 so the same text gives you the same answer next year. It counts from the
-**document date**, the day the text was written. NLP papers call it the
-document creation time. The step `turbo-numeric:document-date` takes the
-first full date it finds, here the one in `London, 2 October 1872.`, and
-the picture stamps it on the notice.
+**document date**, the day the text was written. The step
+`turbo-numeric:document-date` takes the first full date it finds, here
+the one in `London, 2 October 1872.`, and the picture stamps it on the
+notice.
 
 You can check the result by hand. October has 31 days, so 29 are left
 after the 2nd. November has 30, which makes 59. The other 21 are in
@@ -226,8 +226,9 @@ five:
 | 22 October | date | day | XXXX-10-22 |
 
 The `grain` is the smallest unit the text mentions. The `timex` is the
-value in **TIMEX3**, a notation that many NLP tools share. It builds on
-the ISO 8601 standard, where `PT138H` is a duration of 138 hours.
+value in **TIMEX3**, a notation for dates and times that many tools
+share. It builds on the ISO 8601 standard, where `PT138H` is a duration
+of 138 hours.
 
 To compare two dates, take their `start`. It's the first second of the
 day, or of the minute, counted from the beginning of 1970 like a Unix
