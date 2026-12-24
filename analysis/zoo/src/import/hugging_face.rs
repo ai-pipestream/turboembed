@@ -10,7 +10,7 @@ use super::{Described, described, manifest_record};
 use crate::digest::{GitBlob, Sha256, Sha512};
 use crate::error::{Check, ZooError};
 use crate::fetch::{Kept, Transport};
-use crate::index::{Artifact, ArtifactId, File, Format, Kind, MANIFEST, ModelType, RelPath, Url};
+use crate::index::{Artifact, ArtifactId, File, Format, Kind, MANIFEST, ModelType, RelPath, Revisions, Url};
 use crate::licence::Licence;
 
 /// Hugging Face's own address.
@@ -266,7 +266,10 @@ pub fn hugging_face(transport: &dyn Transport, endpoint: &str, spec: RepoImport)
         component: spec.described.component.or_else(|| task.and_then(super::component_of)),
         language: spec.described.language,
         format,
+        device_tier: None,
         version,
+        title: None,
+        description: None,
         license: spec.license,
         license_terms: spec.described.license_terms,
         trained_on: spec.described.trained_on,
@@ -275,6 +278,7 @@ pub fn hugging_face(transport: &dyn Transport, endpoint: &str, spec: RepoImport)
         origin: spec.described.origin,
         bundle: record,
         files,
+        revisions: Revisions::default(),
     };
     let artifact = described(artifact, manifest.as_deref())?;
     // Only an accepted entry's files go into the cache.

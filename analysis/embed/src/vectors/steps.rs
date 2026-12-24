@@ -251,7 +251,8 @@ impl Annotator for SubwordVectors {
 ///
 /// - `layers`: `sentences`, `chunks`, `both` (the default), `levels`
 ///   for the local and contextual vectors of `Levels` (`LevelVectors`),
-///   or `subwords` for per-token contextual vectors (`SubwordVectors`);
+///   `subwords` for per-token contextual vectors (`SubwordVectors`),
+///   or `entities` for mention vectors (`EntityVectors`);
 /// - `device`: `cpu` (the default), `select`, a device index, or a backend
 ///   name such as `cuda`;
 /// - `precision`: `model` (the default), `fastest` or `exact`;
@@ -307,9 +308,9 @@ impl Provider<dyn Step> for VectorsProvider {
         let dir = spec.location.as_deref().ok_or_else(|| Error::Pipeline("vectors: no bundle location".into()))?;
         let o = parse_options(spec).map_err(|e| Error::Pipeline(format!("vectors: {e}")))?;
         let layers = spec.option("layers", "both");
-        if !matches!(layers, "sentences" | "chunks" | "both" | "levels" | "subwords") {
+        if !matches!(layers, "sentences" | "chunks" | "both" | "levels" | "subwords" | "entities") {
             return Err(Error::Pipeline(format!(
-                "vectors: layers {layers:?}: sentences, chunks, both, levels or subwords"
+                "vectors: layers {layers:?}: sentences, chunks, both, levels, subwords or entities"
             )));
         }
         let a =
@@ -320,6 +321,7 @@ impl Provider<dyn Step> for VectorsProvider {
             "chunks" => Box::new(Bound::new(ChunkVectors(a))),
             "levels" => Box::new(crate::levels::LevelVectors(a).bound()),
             "subwords" => Box::new(Bound::new(SubwordVectors(a))),
+            "entities" => Box::new(Bound::new(super::EntityVectors(a))),
             _ => Box::new(Bound::new(SentenceChunkVectors(a))),
         })
     }

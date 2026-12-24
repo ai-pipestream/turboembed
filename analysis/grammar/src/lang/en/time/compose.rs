@@ -212,16 +212,15 @@ pub(crate) fn moved_from_now(length: Duration, past: bool) -> Point {
     }
 }
 
-/// A comparison on elapsed time reverses direction for a past shift.
-/// A clock measures from now, a calendar duration from today. The day or
-/// instant the move lands on is never in a strict head's bound: `more
-/// than 3 days ago` is before it and `less than 3 days ago` after it.
-/// `less than` is the window between that bound and now, clipped at the
-/// reference: up to the end of today for a past calendar move, from
-/// today or from now for a future one.
+/// A comparison on elapsed time reverses direction for a past shift. A clock measures from now,
+/// a calendar duration from today. The day or instant the move lands on is never in a strict
+/// head's bound: `more than 3 days ago` is before it, `less than 3 days ago` after it. `less than`
+/// is the window between that bound and now, clipped at the reference: up to the end of today for
+/// a past calendar move, from today or now for a future one; a fraction of a second makes none,
+/// nor a move from now right after `for`, where a whole length reads a window.
 fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
     let TimeValue::Duration { length, modifier } = tval(c, value)? else { return None };
-    let point = moved_from_now(length, past);
+    let point = (!super::range::fraction_opens_a_for_window(c, &length)).then(|| moved_from_now(length, past))?;
     if modifier.is_none() {
         return emit_point(c, point);
     }
@@ -232,6 +231,7 @@ fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
         _ => return None,
     };
     let clip = modifier.relation == Relation::Less;
+    (!clip || length.subsecond().is_some_and(|(_, rest)| rest == 0)).then_some(())?;
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip })
 }
 
@@ -260,6 +260,15 @@ pub(in crate::lang::en::time) fn head_words<'a>(c: &Ctx<'a>) -> Vec<&'a str> {
                 continue;
             }
             break;
+        }
+        if i > 0
+            && i + 1 < c.lexed.len()
+            && c.lexeme(i).glued
+            && c.lexeme(i + 1).glued
+            && c.punct(i).is_some_and(crate::engine::lexer::comparison_dash)
+            && crate::time::negated_less(c.word(i - 1), c.word(i + 1))
+        {
+            continue;
         }
         // A hyphen or an invisible separator can join the words of a
         // head. Any other punctuation ends the head.
@@ -298,11 +307,10 @@ pub(crate) fn compared_duration(c: &Ctx<'_>) -> bool {
     ) {
         return true;
     }
-    // An unrecognized negated comparative (`no fewer`, `not higher`,
-    // spaced or joined) heads the duration without a comparison the
-    // table knows. It stays two readings, like the spaced forms the
-    // query layer keeps apart, and its words are not dropped into a
-    // moved end.
+    // An unrecognized negated comparative (`no fewer`, `no lower`, `not
+    // higher`, spaced or joined) heads the duration without a comparison
+    // the table knows. It stays two readings, like the spaced forms the
+    // query layer keeps apart, and its words are not dropped into a moved end.
     unrecognized_negated_comparative(&words)
 }
 
@@ -344,6 +352,7 @@ fn unrecognized_negated_comparative(words: &[&str]) -> bool {
                 | "later"
                 | "less"
                 | "longer"
+                | "lower"
                 | "more"
                 | "over"
                 | "shorter"
@@ -405,9 +414,8 @@ pub(crate) fn part_of_day(c: &Ctx<'_>, v: &Value) -> bool {
 /// day back, and its following day starts one full calendar period ahead.
 fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
-    let point = plain(c, base)?;
-    let date = point.date;
-    if date == DateSpec::None || !matches!(point.time, TimeOfDay::None | TimeOfDay::Clock(_)) {
+    let Point { date, time, .. } = plain(c, base)?;
+    if date == DateSpec::None || !matches!(time, TimeOfDay::None | TimeOfDay::Clock(_)) {
         return None;
     }
     let (unit, count) = match date {
@@ -420,13 +428,14 @@ fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
         | DateSpec::Cal { .. }
         | DateSpec::Week { .. }
         | DateSpec::Quarter { .. }
+        | DateSpec::Season { .. }
         | DateSpec::Half { .. }
         | DateSpec::Decade { .. }
         | DateSpec::Century { .. } => match date.grain()? {
             TimeGrain::Week => (Unit::Week, 1),
             TimeGrain::Weekend => (Unit::Day, 2),
             TimeGrain::Month => (Unit::Month, 1),
-            TimeGrain::Quarter => (Unit::Month, 3),
+            TimeGrain::Quarter | TimeGrain::Season => (Unit::Month, 3),
             TimeGrain::Half => (Unit::Month, 6),
             TimeGrain::Year => (Unit::Year, 1),
             TimeGrain::Decade => (Unit::Year, 10),
@@ -447,11 +456,11 @@ pub(crate) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// (`half an hour`, `1 day and 3 hours`) moves nothing: the whole length
 /// keeps its own reading.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!super::range::moves_only_a_tail(v, c)).then(|| super::range::moved_after(v, c, super::range::TO_WORDS))?
+    (!super::range::moves_only_a_tail(v, c, true)).then(|| super::range::moved_after(v, c, super::range::TO_WORDS))?
 }
 
 fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!super::range::moves_only_a_tail(v, c)).then(|| super::range::moved_before(v, c, super::range::TO_WORDS))?
+    (!super::range::moves_only_a_tail(v, c, false)).then(|| super::range::moved_before(v, c, super::range::TO_WORDS))?
 }
 
 fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value> {
@@ -494,8 +503,8 @@ pub(super) fn query_rule(rule: &Rule) -> Rule {
     let build: crate::engine::Build = match rule.name {
         "dt_date_around_clock" | "dt_date_around_bare" => b_date_around,
         "dt_dtp_around_clock" | "dt_dtp_around_bare" => b_dtp_around,
-        "moded_until" | "moded_till" => super::range::b_until_period,
-        "moded_by" => super::range::b_by_day,
+        "moded_until" | "moded_till" => |v, c| super::range::noun_bound(v, c, super::range::b_until_period),
+        "moded_by" => |v, c| super::range::noun_bound(v, c, super::range::b_by_day),
         "moded_through" | "moded_thru" | "moded_up_to" => super::range::b_through_period,
         _ => return *rule,
     };

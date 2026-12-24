@@ -40,7 +40,7 @@ use std::sync::{Mutex, PoisonError};
 pub use subwords::GlinerSubwords;
 use turbo::{deberta::Encoder, sentencepiece::SentencePiece};
 use turbo_analysis::ModelRef;
-use turbo_analysis_embed::EncoderOptions;
+use turbo_analysis_embed::{EncoderOptions, RunFailure};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candidate {
@@ -166,6 +166,17 @@ impl Model {
             table.open_sessions(sessions)?;
         }
         Ok(self)
+    }
+    /// The same model with `gate` in front of its core encoder sessions:
+    /// each call's encoder run asks it for leave first, so the host
+    /// bounds how long a call waits for a session, and a refused run is
+    /// that call's error. The warming pass asks no gate. The CPU encoder
+    /// itself holds no session, so it is returned as it is.
+    pub fn with_run_gate(mut self, gate: std::sync::Arc<dyn turbo_analysis_embed::encoder::RunGate>) -> Self {
+        if let Backend::Table(table, _) = &mut self.encoder {
+            table.set_run_gate(gate);
+        }
+        self
     }
     pub fn config(&self) -> &Config {
         &self.config
@@ -294,7 +305,7 @@ impl Model {
                     out.extend_from_slice(&h.data()[at * h.width()..(at + 1) * h.width()]);
                 }
             }
-            Backend::Table(t, _) => t.states(&[p], &mut out)?,
+            Backend::Table(t, _) => t.states(&[p], &mut out).map_err(|failure| failure.detail)?,
         }
         Ok(out)
     }
@@ -339,7 +350,7 @@ impl Model {
                 self.heads.score_for(h.data(), h.width(), &p.prompts, &p.words, self.config.max_width, threshold, work)
             }
             Backend::Table(..) => {
-                let mut scored = self.score_batch_for(&[p], schema, threshold, work)?;
+                let mut scored = self.score_batch_for(&[p], schema, threshold, work).map_err(|f| f.detail)?;
                 Ok(scored.pop().unwrap_or_default())
             }
         }
@@ -362,18 +373,22 @@ impl Model {
         schema: &ExtractionSchema,
         work: &mut heads::Work,
     ) -> Result<Vec<Vec<Candidate>>, String> {
-        self.score_batch_for(packed, schema, None, work)
+        self.score_batch_for(packed, schema, None, work).map_err(|failure| failure.detail)
     }
+    /// A failure says whether it was only a run gate's refusal for now.
     pub(crate) fn score_batch_for(
         &self,
         packed: &[&PackedInput],
         schema: &ExtractionSchema,
         threshold: Option<f32>,
         work: &mut heads::Work,
-    ) -> Result<Vec<Vec<Candidate>>, String> {
+    ) -> Result<Vec<Vec<Candidate>>, RunFailure> {
         let table = match &self.encoder {
             Backend::Table(t, _) if self.lora.is_none() => t,
-            _ => return packed.iter().map(|p| self.score_packed_for(p, schema, threshold, work)).collect(),
+            _ => {
+                let each = packed.iter().map(|p| self.score_packed_for(p, schema, threshold, work));
+                return Ok(each.collect::<Result<_, String>>()?);
+            }
         };
         for p in packed {
             p.check(&self.config, self.encoder.config(), schema.labels().len())?;

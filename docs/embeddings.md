@@ -28,7 +28,10 @@ linear projection head (`core/src/projection.rs`), and a CPU DeBERTa-v3
 encoder (`core/src/deberta/`, [deberta.md](deberta.md)) used by the
 GLiNER, GLiNER2 and GLiREL extractors. Classification heads carried in a
 bundle (`core/src/head.rs`) serve the analysis crates' token tagging and
-document classification.
+document classification, while `turbo-analysis-embed` pools sentence,
+chunk, subword, and entity-mention vectors (`EntityVectors`) on the device
+for downstream indexing and ontology concept linking
+([entity-graph.md](entity-graph.md)).
 
 ## Supported hardware
 
@@ -40,7 +43,7 @@ document classification.
 | Intel Core Ultra NPU (AI Boost) | `npu` | `npu` | OpenVINO IR | [intel-npu.md](setup/intel-npu.md) |
 | Apple silicon Mac (M1 and later) | `metal` | `metal` | safetensors | [apple-metal.md](setup/apple-metal.md) |
 | Raspberry Pi 5 with Hailo-10H | `hailo` | `hailo` | HEF | [hailo-10h.md](setup/hailo-10h.md) |
-| Hailo-8 / Hailo-8L board (Hailo-8L HEFs are not built) | `hailo` | `hailo` | HEF | [hailo-8.md](setup/hailo-8.md) |
+| Hailo-8 / Hailo-8L board | `hailo` | `hailo` | HEF | [hailo-8.md](setup/hailo-8.md) |
 
 Backends combine in one build (`--features cuda,levelzero`), and the
 library lists every device it finds, accelerators first, then the CPU.
@@ -226,10 +229,10 @@ produced it. See [benchmarks.md](benchmarks.md).
 # Build the library with the backend for your hardware
 cargo build --release -p turbo --features cuda    # or levelzero, npu, metal, hailo; omit for CPU only
 
-# Build and run the C example against the bundled test model
+# Run the bundled test model on the CPU. Use a listed device index to select an accelerator.
 cc -std=c11 -I include docs/setup/embed.c -L target/release -lturbo \
     -Wl,-rpath,$PWD/target/release -o embed
-./embed testdata/tiny-bert-bundle 0 model
+./embed testdata/tiny-bert-bundle cpu model
 ```
 
 Each setup page has a check script under `scripts/setup/` that reports

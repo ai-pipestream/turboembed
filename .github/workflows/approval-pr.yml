@@ -1,0 +1,11 @@
+name: Approval PR update
+# The PR can change this workflow. Signal only, with no checkout or token access.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+permissions: {}
+jobs:
+  signal:
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
+    steps:
+      - run: ':'

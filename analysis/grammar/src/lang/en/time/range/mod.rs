@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Modifier, Portion, Relation, TimeGrain};
 use crate::engine::{Ctx, Item, Kind, Rule, node, opt_word, word};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, MILLI};
-use crate::time::spec::{Clock, DateSpec, Edge, Meridiem, MonthRef, Point, Range, Shown, TimeOfDay, YearRef};
+use crate::time::spec::{Clock, DateSpec, Edge, Meridiem, MonthRef, Point, Range, Season, Shown, TimeOfDay, YearRef};
 use crate::value::Value;
 
 use crate::lang::en::time::date::{month_of, unit_grain};
@@ -20,12 +20,16 @@ use crate::lang::en::time::{
     year_ref,
 };
 
+mod article;
+pub(in crate::lang) use article::{article_bound, article_declines, b_any_time_from, noun_bound};
+
 mod bounds;
-use bounds::past_cue_hyphen;
+mod fractional;
+pub(super) use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     NL_MONTHS, b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days,
-    b_period_word_to_date, b_point, b_range, b_the_decade, b_tpoint, bare_to_date_start, bare_unit_goes_on,
-    counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
+    b_period_word_to_date, b_point, b_range, b_range_moded, b_the_decade, b_the_season, b_tpoint, bare_to_date_start,
+    bare_unit_goes_on, counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
 };
 
 mod clocks;
@@ -50,16 +54,52 @@ use modifiers::{b_later_than, b_no_later_than, moved_point};
 
 mod moved_day;
 pub(in crate::lang) use moved_day::{
-    TO_WORDS, after_within, b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after,
-    b_no_less_before, b_no_less_before_day, has_span, moved_after, moved_before,
+    TO_WORDS, after_within, b_less_after, b_less_before, b_more_after, b_more_before, b_niet_ago, b_no_less_after,
+    b_no_less_before, b_no_less_before_day, b_no_more_after, b_no_more_before_day, fraction_opens_a_for_window,
+    has_span, moved_after, moved_before,
 };
 
+mod counted;
+mod counted_bound;
+mod negated;
+pub(in crate::lang) use negated::{b_negated_after, b_negated_before};
+use rules::rr;
 mod rules;
-pub(super) use rules::RULES;
+pub(super) use rules::rules;
 
 mod starting;
 pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
 use starting::{b_less_starting, b_more_starting};
 
 mod through;
-pub(in crate::lang) use through::{Joiners, NUMBERED, b_query_only, b_through_period, through_period};
+pub(in crate::lang) use through::{
+    FROM as MOVED_FROM, Joiners, NUMBERED, b_query_only, b_through_period, through_period,
+};
+
+/// Whether the last child of `v` is a bare absolute year that the next
+/// lexeme continues into a quantity (`> 2016 km`): the number amounts a
+/// distance or another measure of the language's unit grammar, as the
+/// query's quantity layer reads it, so the sign compares nothing and
+/// the plain year stays. A counted move or a shifted point is no bare
+/// year, and a genuine year sign (`> 2016`) has no unit after it.
+pub(in crate::lang) fn year_amounts_a_quantity(v: &[Value], c: &Ctx<'_>, is_unit_word: fn(&str) -> bool) -> bool {
+    let Some(TimeValue::Point { point, .. }) = v.last().and_then(|value| tval(c, value)) else { return false };
+    let bare_year = matches!(point.date, DateSpec::Cal { year: YearRef::Abs(_), month: 0, day: 0, .. });
+    bare_year
+        && point.shift.is_zero()
+        && point.time == TimeOfDay::None
+        && c.after().is_some_and(|next| c.joins_previous(next) && is_unit_word(c.word(next)))
+}
+
+/// A `>` or `<` bound of a bare year that a measure or currency word
+/// follows declines (`> 2016 km`), as the query's quantity layer reads
+/// the phrase; `>=` and `<=` keep their bound, as the query keeps them,
+/// and [`signed_bound`] holds the sign's own guards.
+pub(in crate::lang) fn signed_gt_lt(
+    v: &[Value],
+    c: &Ctx<'_>,
+    is_unit_word: fn(&str) -> bool,
+    bound: crate::engine::Build,
+) -> Option<Value> {
+    (!year_amounts_a_quantity(v, c, is_unit_word)).then(|| signed_bound(v, c, bound))?
+}

@@ -38,6 +38,8 @@ pub enum Item {
     /// U+2060 or U+FEFF), which reads like the whitespace it replaces:
     /// `no<U+2060>less` is `no less`. See [`super::lexer::invisible_separator`].
     Separator,
+    /// An optional dash punctuation or minus sign touching both neighbours.
+    GluedDash,
 }
 
 pub const fn node(dim: Dim) -> Item {
@@ -94,7 +96,7 @@ impl Item {
         match self {
             Item::Word { text, optional, .. } => *optional || !text.chars().any(char::is_alphanumeric),
             Item::Node { .. } => false,
-            Item::Separator => true,
+            Item::Separator | Item::GluedDash => true,
         }
     }
 }
@@ -109,6 +111,15 @@ pub struct Rule {
     /// readings of the same text.
     pub weight: i16,
     pub build: Build,
+}
+
+/// Calendar categories used to identify month words and the day children of a range.
+pub struct CalendarCategories {
+    pub month: Dim,
+    pub day: Dim,
+    pub unit: Dim,
+    pub join: Dim,
+    pub range: Dim,
 }
 
 /// A word of a grammar's lexicon and the node it seeds.
@@ -339,6 +350,11 @@ pub trait Grammar: Send + Sync + 'static {
 
     fn lexicon(&self) -> &Lexicon;
 
+    /// The categories a time grammar uses for calendar day ranges.
+    fn calendar_categories(&self) -> Option<CalendarCategories> {
+        None
+    }
+
     fn rules(&self) -> &'static [Rule];
 
     /// How many categories the grammar has: every `Dim` it uses is below.
@@ -381,6 +397,24 @@ pub trait Grammar: Send + Sync + 'static {
     /// Recognizes extended ISO calendar timestamps as atomic time mentions.
     fn iso_datetimes(&self) -> bool {
         false
+    }
+
+    /// Relation-word cues that bound an extended timestamp read outside
+    /// the chart: each phrase with the relation it states, longest
+    /// first. A language whose relation words never reach a timestamp
+    /// (Dutch `voor`) keeps the default empty table.
+    fn iso_relations(&self) -> &'static [(&'static [&'static str], turbo_analysis_layers::Relation)] {
+        &[]
+    }
+
+    /// Unit words of a counted length that moves an extended timestamp
+    /// read outside the chart, each with the seconds one unit counts
+    /// (#4759). Day, week and clock units move an instant; calendar
+    /// units, fractional counts and a length under a comparison or
+    /// negation head keep the relation's bound instead. A language with
+    /// no such moves keeps the default empty table.
+    fn iso_move_units(&self) -> &'static [(&'static str, i64)] {
+        &[]
     }
 
     /// A latent clock category that becomes output only with a recognized

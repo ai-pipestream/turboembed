@@ -92,5 +92,17 @@ async fn check_package(name: &str, bundle: PathBuf) {
         run.join().unwrap();
     });
     scrape(0, 1, 1);
+    // Each run asked the package's lanes for its session and gave it
+    // back, the one that unwound too (#3697).
+    let rendered = server.metrics();
+    for line in [
+        format!(
+            "turbo_kserve_model_session_requests_total{{model=\"{name}\",priority=\"interactive\",outcome=\"granted\"}} 2"
+        ),
+        format!("turbo_kserve_model_session_hold_seconds_count{{model=\"{name}\"}} 2"),
+        format!("turbo_kserve_model_queue_depth{{model=\"{name}\",priority=\"interactive\"}} 0"),
+    ] {
+        assert!(rendered.lines().any(|l| l == line), "{name}: missing {line} in {rendered}");
+    }
     server.stop().await;
 }

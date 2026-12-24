@@ -4,7 +4,12 @@
 //! reference's own weekend. A weekend named by a day the grammar does not
 //! know as a holiday is refused. Reference date Tuesday 2026-07-14.
 
-use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{
+    Date, DateTime, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
+
+#[path = "holiday_weekends/spanish_relative.rs"]
+mod spanish_relative;
 
 fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -374,37 +379,75 @@ fn spanish_holiday_weekends_with_an_article_resolve_to_the_holidays_weekend() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// A relative word heading the weekend keeps it the relative weekend, and
-/// the holiday reads apart, as main reads these and as `el próximo fin de
-/// semana de navidad` reads without the article: the article opens no way
-/// to leave the relative word over. Past a paragraph break the word heads
-/// nothing, and the holiday's weekend stays one filter.
+/// `el fin de semana de la <name or period>` (#4300): a name the grammar
+/// reads no holiday from leaves no mention, never the reference's own
+/// weekend, and `semana santa` reads as Holy Week alone. A relative week
+/// after `de la` names its weekend in one mention (`el fin de semana de
+/// la semana que viene`, `el fin de semana de la próxima semana`), and
+/// so does a past week; a dated week keeps its own reading. Both
+/// analyzers agree, as the grammar the query falls back to is the same.
 #[test]
-fn a_relative_word_heading_the_weekend_keeps_it_before_de_la() {
-    let (next, past, this) = (("2026-07-25", "2026-07-27"), ("2026-07-11", "2026-07-13"), ("2026-07-18", "2026-07-20"));
-    let navidad = ("navidad", "2026-12-25", "2026-12-26");
-    type Filters<'a> = &'a [(&'a str, &'a str, &'a str)];
-    let rows: &[(&str, Filters)] = &[
-        ("el próximo fin de semana de la navidad", &[("el próximo fin de semana", next.0, next.1), navidad]),
-        ("próximo fin de semana de la navidad", &[("próximo fin de semana", next.0, next.1), navidad]),
-        ("el próximo finde de la navidad", &[("el próximo finde", next.0, next.1), navidad]),
-        ("el siguiente fin de semana de la navidad", &[("el siguiente fin de semana", next.0, next.1), navidad]),
-        ("el pasado fin de semana de la navidad", &[("el pasado fin de semana", past.0, past.1), navidad]),
-        ("este fin de semana de la navidad", &[("este fin de semana", this.0, this.1), navidad]),
+fn a_spanish_weekend_before_de_la_refuses_the_reference_weekend() {
+    let row = |surface: &str, start: &str, end: &str| {
+        vec![(surface.to_owned(), QueryComparisonOp::Range, day(start), day(end))]
+    };
+    let rows: &[(&str, Vec<Row>)] = &[
+        ("el fin de semana de la madre", vec![]),
+        ("fin de semana de la independencia", vec![]),
+        ("fin de semana del día de la madre", vec![]),
+        ("fin de semana de la semana santa", row("semana santa", "2027-03-21", "2027-03-29")),
         (
-            "el próximo fin de semana de la pascua",
-            &[("el próximo fin de semana", next.0, next.1), ("pascua", "2027-03-28", "2027-03-29")],
+            "el fin de semana de la semana que viene",
+            row("el fin de semana de la semana que viene", "2026-07-25", "2026-07-27"),
         ),
-        ("el próximo\n\nfin de semana de la navidad", &[("fin de semana de la navidad", "2026-12-25", "2026-12-28")]),
+        (
+            "el fin de semana de la próxima semana",
+            row("el fin de semana de la próxima semana", "2026-07-25", "2026-07-27"),
+        ),
+        (
+            "fin de semana de la semana que viene",
+            row("fin de semana de la semana que viene", "2026-07-25", "2026-07-27"),
+        ),
+        ("fin de semana de la próxima semana", row("fin de semana de la próxima semana", "2026-07-25", "2026-07-27")),
+        ("el finde de la semana que viene", row("finde de la semana que viene", "2026-07-25", "2026-07-27")),
+        ("fin de semana de la semana pasada", row("fin de semana de la semana pasada", "2026-07-11", "2026-07-13")),
+        ("el fin de semana de la semana del 20 de julio", row("la semana del 20 de julio", "2026-07-20", "2026-07-27")),
+        // What follows places the week, or the next word names it: the
+        // weekend is not the reference's.
+        (
+            "el fin de semana de la última semana de agosto",
+            row("la última semana de agosto", "2026-08-24", "2026-08-31"),
+        ),
+        ("el fin de semana de la semana anterior a la boda", row("semana", "2026-07-13", "2026-07-20")),
+        ("el fin de semana de la semana siguiente al evento", row("semana", "2026-07-13", "2026-07-20")),
+        ("el fin de semana de la semana grande de la patrona", row("semana", "2026-07-13", "2026-07-20")),
+        (
+            "este fin de semana de la semana que viene",
+            vec![
+                ("este fin de semana".to_owned(), QueryComparisonOp::Range, day("2026-07-18"), day("2026-07-20")),
+                ("la semana que viene".to_owned(), QueryComparisonOp::Range, day("2026-07-20"), day("2026-07-27")),
+            ],
+        ),
+        (
+            "el próximo fin de semana de la próxima semana",
+            vec![
+                ("el próximo fin de semana".to_owned(), QueryComparisonOp::Range, day("2026-07-25"), day("2026-07-27")),
+                ("la próxima semana".to_owned(), QueryComparisonOp::Range, day("2026-07-20"), day("2026-07-27")),
+            ],
+        ),
+        // Valid complements keep their readings.
+        ("el fin de semana de la navidad", row("el fin de semana de la navidad", "2026-12-25", "2026-12-28")),
+        (
+            "el próximo fin de semana de la navidad",
+            row("el próximo fin de semana de la navidad", "2026-12-25", "2026-12-28"),
+        ),
     ];
     let mut misses = Vec::new();
     for lang in ["en", "es"] {
         let analyzer = analyzer(lang);
-        for &(query, filters) in rows {
-            let want: Vec<Row> =
-                filters.iter().map(|&(s, a, b)| (s.to_owned(), QueryComparisonOp::Range, day(a), day(b))).collect();
+        for (query, want) in rows {
             let got = temporal(&analyzer, query);
-            if got != want {
+            if got != *want {
                 misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
             }
         }

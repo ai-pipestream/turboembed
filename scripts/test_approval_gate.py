@@ -92,7 +92,7 @@ def make_commit(sha: str = HEAD, login: str = "dev", name: str = "Dev", email: s
     }
 
 
-def mock_api(pr, comments=None, reviews=None, commits=None, main=BASE, permissions=None, asked=None):
+def mock_api(pr, comments=None, reviews=None, commits=None, main=BASE, permissions=None, asked=None, open_prs=None):
     """`permissions` maps a login to its repository permission, or to the HTTP
     error code its permission read fails with; a login not in it is unknown
     (404). `asked` collects each login whose permission is read."""
@@ -118,6 +118,8 @@ def mock_api(pr, comments=None, reviews=None, commits=None, main=BASE, permissio
         raise AssertionError(f"unexpected GET {path}")
 
     def fake_get_all(path: str):
+        if path == f"repos/{gate.REPO}/pulls?state=open&head=dev%3Afeat%2Fx" and open_prs is not None:
+            return open_prs
         if path.endswith(f"/issues/{n}/comments"):
             return comments
         if path.endswith(f"/pulls/{n}/reviews"):
@@ -519,6 +521,12 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(check(make_pr(draft=True), comments)["approved"])
         self.assertFalse(check(make_pr(base="claude/1-some-stack"), comments)["approved"])
 
+    def test_argon_and_carbon_are_one_reviewer(self):
+        names = ["argon", "carbon", "Carbon", "carbon-2", "claude-carbon", "argon-4069"]
+        self.assertEqual({gate.reviewer_key(name) for name in names}, {"argon"})
+        # Only the name that wrote a BLOCK withdraws it.
+        self.assertNotEqual(gate.instance_key("carbon"), gate.instance_key("argon"))
+
 
 class OwnCommitTests(unittest.TestCase):
     def passes_with(self, sentence: str) -> dict:
@@ -872,6 +880,75 @@ class RunTests(unittest.TestCase):
     COMMENT_EVENT = {"issue": {"number": 100, "pull_request": {"url": "https://api.github.com/repos/o/r/pulls/100"}}}
     PR_EVENT = {"pull_request": {"number": 100, "head": {"sha": HEAD}}}
 
+    def signal(self, **changes):
+        run = {
+            "event": "pull_request", "conclusion": "success",
+            "path": ".github/workflows/approval-pr.yml",
+            "head_repository": {"id": 12, "owner": {"login": "dev"}},
+            "head_branch": "feat/x", "head_sha": HEAD,
+            "pull_requests": [{"number": 100, "head": {"sha": HEAD, "ref": "feat/x", "repo": {"id": 12}}}],
+            "display_title": "PR #999",  # The PR controls the run title.
+        }
+        run.update(changes)
+        return {"action": "completed", "repository": {"full_name": gate.REPO}, "workflow_run": run}
+
+    def test_pr_signal_checks_live_draft_base_and_verdicts(self):
+        passes = [verdict("muse"), verdict("antigravity", cid=2)]
+        for changes, comments, approved in [
+            ({}, passes, True), ({"draft": True}, passes, False), ({"base": "stack"}, passes, False),
+            ({}, passes[:1], False), ({}, passes + [verdict("kimi", "BLOCK", cid=3)], False),
+        ]:
+            pr = make_pr(**changes)
+            pr["head"]["repo"] = {"id": 12}
+            with self.subTest(changes=changes, comments=len(comments)), mock_api(pr, comments, open_prs=[pr]):
+                rc, posted = self.run_event(self.signal(), ["--event", "--status"], merge_queue_head_sha=lambda n: None)
+                self.assertEqual((rc, posted), (0, [(HEAD, approved)]))
+
+    def test_lookup_error_fails_only_an_attested_pr_head(self):
+        for signal, expected in [
+            (self.signal(), [(HEAD, False)]),
+            (self.signal(pull_requests=[]), []),
+            (self.signal(head_sha=OLD), []),
+            (self.signal(head_branch="other"), []),
+            (self.signal(head_repository={"id": 13, "owner": {"login": "dev"}}), []),
+        ]:
+            with self.subTest(signal=signal):
+                broken = mock.Mock(side_effect=TimeoutError("lookup failed"))
+                self.assertEqual(self.run_event(signal, ["--event", "--status"], get_all=broken), (2, expected))
+
+    def test_fork_signal_without_links_requires_one_exact_source(self):
+        pr = make_pr()
+        pr["head"]["repo"] = {"id": 12}
+        event = self.signal(pull_requests=[], path=None)
+        event["workflow"] = {"path": ".github/workflows/approval-pr.yml"}
+        for candidates, expected in [
+            ([pr], [(HEAD, True)]),
+            ([pr, dict(pr, number=101)], []),
+            ([], []),
+            ([dict(pr, head=dict(pr["head"], repo={"id": 13}))], []),
+            ([dict(pr, head=dict(pr["head"], ref="unrelated"))], []),
+            ([dict(pr, head=dict(pr["head"], sha=OTHER))], []),
+        ]:
+            with self.subTest(candidates=candidates), mock_api(
+                pr, [verdict("muse"), verdict("antigravity", cid=2)], open_prs=candidates
+            ):
+                self.assertEqual(self.run_event(event, ["--event", "--status"]), (0, expected))
+
+    def test_wrong_workflow_stale_or_unrelated_pr_does_not_post(self):
+        pr = make_pr()
+        pr["head"]["repo"] = {"id": 12}
+        for event in [
+            self.signal(path=".github/workflows/ci.yml"), self.signal(event="push"),
+            self.signal(conclusion="failure"), self.signal(head_sha=OLD), self.signal(path=None),
+            dict(self.signal(), workflow={"path": ".github/workflows/ci.yml"}),
+            self.signal(pull_requests=[{"number": 101, "head": {"sha": HEAD}}]),
+            self.signal(pull_requests=[{"number": 100, "head": {"sha": OLD}}]),
+            dict(self.signal(), repository={"full_name": "other/repo"}),
+            dict(self.signal(), action="requested"),
+        ]:
+            with self.subTest(event=event), mock_api(pr, open_prs=[pr]):
+                self.assertEqual(self.run_event(event, ["--event", "--status"]), (0, []))
+
     def test_merge_group_prs_walks_first_parent_chain(self):
         c2 = {
             "sha": MG_HEAD,
@@ -986,8 +1063,52 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(len(uses), 1)
         for action in uses:
             self.assertRegex(action, r"@[0-9a-f]{40}$")
-        self.assertIn("pull_request_target:", text)
+        self.assertNotIn("pull_request_target:", text)
+        self.assertIn("workflow_run:", text)
+        self.assertIn("workflows: [Approval PR update]", text)
+        self.assertIn("types: [completed]", text)
+        self.assertIn("issue_comment:", text)
+        self.assertIn("pull_request_review:", text)
+        self.assertIn("merge_group:", text)
         self.assertNotIn("\n  pull_request:", text)
+
+    def test_pr_signal_serializes_writers_for_the_same_pr_or_fork_head(self):
+        text = (self.ROOT / ".github/workflows/approval-gate.yml").read_text()
+        concurrency = text.split("    concurrency:\n", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("      queue: max\n", concurrency)
+        self.assertNotIn("cancel-in-progress: true", concurrency)
+        group = " ".join(concurrency.split("group: >-", 1)[-1].split("queue:", 1)[0].split())
+        self.assertIn("github.event.pull_request.number || github.event.issue.number", group)
+        self.assertIn("github.event.workflow_run.pull_requests[0].number ||", group)
+        self.assertIn("github.event.workflow_run.head_repository.id, github.event.workflow_run.head_sha", group)
+        self.assertNotIn("workflow_run.id", group)
+
+    def test_only_same_repository_approval_events_use_the_short_job_pool(self):
+        workflows = self.ROOT / ".github/workflows"
+        head = "github.event.pull_request.head.repo.full_name == github.repository"
+        source = "github.event.workflow_run.head_repository.full_name == github.repository"
+        pool = "vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04'"
+        conditions = {
+            "approval-pr.yml": head,
+            "approval-gate.yml": (
+                f"((github.event_name == 'pull_request_review' && {head}) || "
+                f"(github.event_name == 'workflow_run' && {source}))"
+            ),
+        }
+        for name, condition in conditions.items():
+            with self.subTest(workflow=name):
+                workflow = (workflows / name).read_text()
+                runners = [line.strip() for line in workflow.splitlines() if line.strip().startswith("runs-on:")]
+                self.assertEqual(runners, ["runs-on: ${{ " + condition + " && " + pool + " }}"])
+
+    def test_pr_signal_has_no_access_or_checkout(self):
+        text = (self.ROOT / ".github/workflows/approval-pr.yml").read_text()
+        self.assertIn("name: Approval PR update", text)
+        self.assertIn("pull_request:", text)
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]", text)
+        self.assertIn("permissions: {}", text)
+        self.assertNotIn("uses:", text)
+        self.assertEqual([line.strip() for line in text.splitlines() if "run:" in line], ["- run: ':'"])
 
     def test_ci_runs_these_tests(self):
         text = (self.ROOT / ".github/workflows/ci.yml").read_text()

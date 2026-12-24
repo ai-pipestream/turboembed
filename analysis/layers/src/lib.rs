@@ -20,13 +20,14 @@ use turbo_analysis::Ix;
 pub use turbo_analysis::{
     Alternative, Alternatives, ConditionalAnnotator, ConditionalStep, Edge, Edges, FilterAnnotator, FilterRule,
     FilterableLayer, FragmentError, Fragments, Groups, LayerStatus, ModeSet, NBest, Overlap, ProjectView,
-    ProjectableLayer, SpanFilter, SplitMode, Tag, TagSet, TextSpans, filter_spans, retain_aligned_anchor,
+    ProjectableLayer, SpanFilter, SplitMode, Tag, TagConcept, TagSet, TextSpans, filter_spans, retain_aligned_anchor,
 };
 
 pub use abbreviations::{AbbreviationForm, Abbreviations, DEFINITION, MENTION, abbreviation_links};
 pub use boilerplate::{Boilerplate, BoilerplateKind, Covered};
 pub use calibrated::{Calibrated, CalibratedRow};
 pub use categories::{Categories, CategoryRow, CategoryScope};
+pub use concepts::{ConceptCandidatePath, ConceptInputSource, ConceptOccurrence, Concepts};
 pub use containment::{Containment, ContainmentChain, ContainmentError, PlaceAncestor, PlaceAncestorRef};
 pub use date::{DAY_SECONDS, Date, DateTime, write_year};
 pub use dec::Dec;
@@ -162,6 +163,9 @@ mod categories;
 #[cfg(test)]
 mod categories_tests;
 mod columns;
+mod concepts;
+#[cfg(test)]
+mod concepts_tests;
 mod containment;
 #[cfg(test)]
 mod core_tests;

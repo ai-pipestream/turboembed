@@ -113,7 +113,10 @@ pub fn zoo_artifact(assembled: &AssembledBundle, opts: &ZooEntryOptions) -> Resu
         component: opts.component,
         language,
         format: Format::Safetensors,
+        device_tier: None,
         version: opts.version.clone(),
+        title: None,
+        description: None,
         license,
         license_terms,
         trained_on,
@@ -123,6 +126,7 @@ pub fn zoo_artifact(assembled: &AssembledBundle, opts: &ZooEntryOptions) -> Resu
         model_type: Default::default(),
         bundle: None,
         files,
+        revisions: Default::default(),
     };
     artifact.class = artifact.computed_class();
     if artifact.class == LicenceClass::LocalOnly {

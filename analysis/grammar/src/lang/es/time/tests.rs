@@ -43,6 +43,11 @@ fn none(text: &str) {
     assert!(f.is_empty(), "{text}: {f:?}");
 }
 
+fn none_at(text: &str, at: &str) {
+    let f = found(text, at);
+    assert!(f.is_empty(), "{text}: {f:?}");
+}
+
 #[test]
 fn clock_times() {
     assert_eq!(one("Me voy a las cinco"), "cinco|time|T05|");
@@ -75,10 +80,22 @@ fn dates() {
 #[test]
 fn relative_weekdays() {
     // 2024-05-15 is a Wednesday.
+    assert_eq!(one("el día lunes"), "el día lunes|date|XXXX-WXX-1|");
+    assert_eq!(one("desde el día lunes"), "desde el día lunes|daterange|XXXX-WXX-1|since");
+    assert_eq!(one("a partir del día lunes"), "a partir del día lunes|daterange|XXXX-WXX-1|since");
+    assert_eq!(one("el día viernes pasado"), "el día viernes pasado|date|2024-05-10|");
     assert_eq!(one("el lunes que viene"), "lunes que viene|date|2024-05-20|");
     assert_eq!(one("el viernes pasado"), "viernes pasado|date|2024-05-10|");
     assert_eq!(one("este pasado lunes"), "este pasado lunes|date|2024-05-13|");
     assert_eq!(one("el jueves de la próxima semana"), "jueves de la próxima semana|date|2024-05-23|");
+}
+
+#[test]
+fn del_only_anchors_dia_in_the_same_phrase() {
+    assert_eq!(one("a partir del\ndía lunes"), "a partir del\ndía lunes|daterange|XXXX-WXX-1|since");
+    for gap in ["\n\n", "\u{2029}", " https://x.example/a "] {
+        assert_eq!(found(&format!("del{gap}día lunes"), AT), found("día lunes", AT), "{gap:?}");
+    }
 }
 
 #[test]
@@ -144,6 +161,62 @@ fn durations_shifts_and_sets() {
     assert_eq!(one("Abrimos todos los días"), "todos los días|set|P1D|");
     // `diario` is also a newspaper.
     none("Lo leí en el diario");
+}
+
+#[test]
+fn multiword_counts_form_one_duration() {
+    for (words, hours) in [
+        ("dos mil", 2000),
+        ("ciento veinte y cinco", 125),
+        ("veinte y una", 21),
+        ("doscientas treinta y dos", 232),
+        ("dos mil ciento veinte y nueve", 2129),
+    ] {
+        let text = format!("{words} horas");
+        assert_eq!(one(&text), format!("{text}|duration|PT{hours}H|"));
+    }
+    // Whole-day units take the same multiword counts: weeks, months and
+    // qualified business days, singular as well as plural.
+    for (count, unit, shown) in [
+        ("dos mil", "semanas", "P2000W"),
+        ("una", "semana", "P1W"),
+        ("ciento veinte y cinco", "meses", "P125M"),
+        ("dos mil", "días hábiles", "P2000BD"),
+        ("un", "día hábil", "P1BD"),
+        ("tres mil", "días laborables", "P3000BD"),
+        ("doscientas treinta y dos", "semanas", "P232W"),
+    ] {
+        let text = format!("{count} {unit}");
+        assert_eq!(one(&text), format!("{text}|duration|{shown}|"));
+    }
+    assert_eq!(one("a las dos y cinco"), "dos y cinco|time|T02:05|");
+    assert_eq!(one("a las veinte y cinco minutos"), "cinco minutos|duration|PT5M|");
+    assert_eq!(one("entre veinte y cinco horas"), "cinco horas|duration|PT5H|");
+    for text in ["diecinueve y cinco horas", "veinte y diez horas", "veinte y cero horas", "veinte, y cinco horas"] {
+        assert!(found(text, AT).iter().all(|m| !m.starts_with(text)), "{text}");
+    }
+}
+
+/// A multiword count before a whole-day unit keeps its day range and cue
+/// in one mention, like the digits and one-word counts do.
+#[test]
+fn multiword_counts_keep_their_moved_day_range() {
+    assert_eq!(
+        one("de hoy a dos mil días a partir de hoy"),
+        "de hoy a dos mil días a partir de hoy|daterange|(2024-05-15,2029-11-05,P2000D)|"
+    );
+    assert_eq!(
+        one("de hoy a doscientas treinta y dos semanas a partir de hoy"),
+        "de hoy a doscientas treinta y dos semanas a partir de hoy|daterange|(2024-05-15,2028-10-25,P1624D)|"
+    );
+    assert_eq!(
+        one("de hoy a tres días hábiles a partir de hoy"),
+        "de hoy a tres días hábiles a partir de hoy|daterange|(2024-05-15,2024-05-20,P5D)|"
+    );
+    assert_eq!(
+        one("de hoy a dos mil días hábiles a partir de hoy"),
+        "de hoy a dos mil días hábiles a partir de hoy|daterange|(2024-05-15,2032-01-14,P2800D)|"
+    );
 }
 
 /// `fin de semana` is the weekend, never the end of this week; `fin de
@@ -314,6 +387,41 @@ fn a_clock_before_por_la_keeps_the_clock_in_the_part() {
     }
 }
 
+/// A bare clock before `por la <parte>` stands alone when a skipped
+/// address chunk or a paragraph break between them refuses the #4019
+/// composite: the clock keeps its own mention beside the part, as the
+/// `de la` sibling and the day-plus-part rows already do (#4041). A
+/// visible word or one line break in the gap changes nothing, no-gap
+/// text still composes one clock, and the `por ciento` and `por favor`
+/// controls are unchanged.
+#[test]
+fn a_gap_before_por_la_keeps_the_bare_clock() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("a las 3 https://x.example/a por la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3 https://x.example/a por la mañana", &["3|time|T03|", "por la mañana|timerange|TMO|"][..]),
+        ("a las 15 https://x.example/a por la tarde", &["15|time|T15|", "por la tarde|timerange|TEV|"][..]),
+        ("a las tres https://x.example/a por la tarde", &["tres|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\n\npor la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\r\n\r\npor la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\u{2029}por la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3 https://x.example/a de la tarde", &["3|time|T03|"][..]),
+        ("a las 3 https://x.example/a mañana", &["3|time|T03|", "mañana|date|2026-07-15|"][..]),
+        ("a las 3 gap por la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\npor la tarde", &["3\npor la tarde|time|T15|"][..]),
+        ("a las 3 por la tarde", &["3 por la tarde|time|T15|"][..]),
+        ("a las 3 por favor", &["3|time|T03|"][..]),
+        ("a las 3 por ciento", &[][..]),
+        ("a las 3 mas tarde por la noche", &["3|time|T03|", "mas tarde por la noche|timerange|TNI|end"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text}");
+    }
+    // `por la` with no part of the day after it is no composite either;
+    // the bare hour stays suppressed as before.
+    none_at("a las 3 https://x.example/a por la mesa", at);
+}
+
 #[test]
 fn centuries() {
     let c21 = "|daterange|(2000-01-01,2100-01-01,P100Y)|";
@@ -384,4 +492,37 @@ fn roman_numerals_spell_their_values() {
     for (i, numeral) in lexicon::ROMAN_NUMERALS.iter().enumerate() {
         assert_eq!(*numeral, spell(i + 1));
     }
+}
+
+/// `entre` before a spelled `treinta y uno` with no article after its
+/// `y`: one day, the 31st, not the 30th and the 1st.
+#[test]
+fn entre_and_a_spelled_thirty_one_is_one_day() {
+    assert_eq!(one("entre el treinta y uno de julio"), "treinta y uno de julio|date|XXXX-07-31|");
+    assert_eq!(one("entre treinta y uno de julio"), "treinta y uno de julio|date|XXXX-07-31|");
+    assert_eq!(one("entre el treinta y un de julio"), "treinta y un de julio|date|XXXX-07-31|");
+    assert_eq!(one("entre el treinta y una de julio"), "treinta y una de julio|date|XXXX-07-31|");
+    assert_eq!(one("entre el treinta y uno de julio de 2025"), "treinta y uno de julio de 2025|date|2025-07-31|");
+    // `treinta y dos` is no day: the reading is the one with no `entre`.
+    for garbage in ["treinta y dos de julio", "treinta y nueve de julio"] {
+        assert_eq!(found(&format!("entre el {garbage}"), AT), found(garbage, AT), "{garbage}");
+        assert_eq!(found(&format!("entre {garbage}"), AT), found(garbage, AT), "{garbage}");
+    }
+    // The 30th and the 31st are two days, and so are two 31sts.
+    assert_eq!(
+        one("entre el treinta y el treinta y uno de julio"),
+        "entre el treinta y el treinta y uno de julio|daterange|(XXXX-07-30,XXXX-07-31,P1D)|"
+    );
+    assert_eq!(
+        one("entre treinta y treinta y uno de julio"),
+        "entre treinta y treinta y uno de julio|daterange|(XXXX-07-30,XXXX-07-31,P1D)|"
+    );
+    assert_eq!(
+        one("entre treinta y uno y treinta y uno de julio"),
+        "entre treinta y uno y treinta y uno de julio|daterange|(XXXX-07-31,XXXX-07-31,P0D)|"
+    );
+    // A digit 30 before `y uno` is no spelled number: the two days that
+    // `el 30 y el 1` are.
+    let reading = |text: &str| one(text).split_once('|').map(|(_, r)| r.to_owned());
+    assert_eq!(reading("entre el 30 y uno de julio"), reading("entre el 30 y el 1 de julio"));
 }

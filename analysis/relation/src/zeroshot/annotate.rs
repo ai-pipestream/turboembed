@@ -16,7 +16,9 @@
 
 use std::sync::Arc;
 
-use turbo_analysis::{Annotator, Edge, Edges, Error, Ix, Layer, ModelRef, Refs, Span, Spans, Tag, TagSet, View};
+use turbo_analysis::{
+    Annotator, Edge, Edges, Error, Ix, Layer, ModelRef, Refs, Span, Spans, Tag, TagConcept, TagSet, View,
+};
 use turbo_analysis_layers::{Entities, Sentences};
 
 use super::{Mention, RelationError, RelationLabel, RelationScorer, ZeroShotRelationConfig, check};
@@ -36,7 +38,10 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
     pub fn new(config: ZeroShotRelationConfig, scorer: S) -> Result<Self, RelationError> {
         check(&config, &scorer)?;
         let names: Vec<&str> = config.labels.iter().map(|l| l.name.as_str()).collect();
-        let kinds = TagSet::new("relation", &names);
+        let concepts: Vec<TagConcept> =
+            config.labels.iter().map(|l| TagConcept::new(l.iri.as_deref(), l.scheme.as_deref())).collect();
+        let kinds = TagSet::try_with_concepts("relation", &names, concepts)
+            .expect("check() validated relation label concept IRIs and scheme ids");
         let hash = config_hash(&config, scorer.model_ref(), scorer.confirm_sentence_scores());
         Ok(ZeroShotRelationAnnotator { config, scorer, kinds, hash })
     }
@@ -70,7 +75,6 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
         let labels = &self.config.labels;
         let words = labels.len().div_ceil(64);
         let kinds = Kinds::new(entities, labels, words)?;
-        let ok = |l: usize, h: usize, t: usize| kinds.admits(l, h, t);
         // Entities in text order put each sentence's mentions in one run;
         // otherwise every mention is scanned against every other.
         let mut run = vec![(0usize, n); n];
@@ -127,12 +131,23 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
         if let Some(s) = out.iter().find(|s| !(0.0..=1.0).contains(*s)) {
             return Err(RelationError::BadScorerOutput(format!("a score outside [0, 1]: {s}")));
         }
-        // Pairs are in (head, tail) order: the reverse of a pair by binary
-        // search.
+        Ok(self.build_relations(entities.spans.view(), &mentions, &pairs, &kinds, &out))
+    }
+
+    fn build_relations(
+        &self,
+        view: turbo_analysis::ViewId,
+        mentions: &[Mention<'_>],
+        pairs: &[(u32, u32)],
+        kinds: &Kinds,
+        out: &[f32],
+    ) -> (Relations, Edges<Entities, Entities>) {
+        let labels = &self.config.labels;
+        let ok = |l: usize, h: usize, t: usize| kinds.admits(l, h, t);
         let rev = |h: u32, t: u32| pairs.binary_search(&(t, h)).ok();
-        let score = |p: usize, l: usize| f64::from(out[p * names.len() + l]);
+        let score = |p: usize, l: usize| f64::from(out[p * labels.len() + l]);
         let mut rel = Relations {
-            spans: Spans::new(entities.spans.view()),
+            spans: Spans::new(view),
             subject: Vec::new(),
             object: Vec::new(),
             kind: Vec::new(),
@@ -143,7 +158,6 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
             let r = rev(h, t);
             for (l, label) in labels.iter().enumerate() {
                 let best = if label.symmetric {
-                    // Each unordered pair once, from its first order.
                     if h > t && r.is_some() {
                         continue;
                     }
@@ -158,8 +172,6 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
                 } else {
                     continue;
                 };
-                // Compared at the scorer's precision: a score of 0.7 meets a
-                // threshold of 0.7, though 0.7f32 is below 0.7f64.
                 if (best as f32) < label.threshold.unwrap_or(self.config.threshold) as f32 {
                     continue;
                 }
@@ -174,7 +186,7 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
         }
         let edges = (0..rel.subject.len()).map(|i| Edge::new(rel.subject[i], rel.object[i], rel.kind[i], rel.score[i]));
         let edges = Edges::new(Arc::clone(&self.kinds), edges.collect::<Vec<_>>());
-        Ok((rel, edges))
+        (rel, edges)
     }
 }
 
@@ -203,18 +215,22 @@ impl Kinds {
             .ok_or_else(|| RelationError::InvalidInput(format!("{} kinds by {words} label words", present.len())))?;
         let (mut head, mut tail) = (vec![0u64; size], vec![0u64; size]);
         let mut symmetric = vec![0u64; words];
-        let fits = |allowed: &Option<Vec<String>>, k: &str| allowed.as_ref().is_none_or(|a| a.iter().any(|x| x == k));
+        let fits = |allowed: &Option<Vec<String>>, tag: Tag| {
+            let name = entities.kinds.label(tag);
+            let iri = entities.kinds.iri(tag);
+            allowed.as_ref().is_none_or(|a| a.iter().any(|x| x == name || iri == Some(x.as_str())))
+        };
         for (l, label) in labels.iter().enumerate() {
             let (w, bit) = (l / 64, 1u64 << (l % 64));
             if label.symmetric {
                 symmetric[w] |= bit;
             }
             for (u, &k) in present.iter().enumerate() {
-                let name = entities.kinds.label(Tag(k));
-                if fits(&label.domain, name) {
+                let tag = Tag(k);
+                if fits(&label.domain, tag) {
                     head[u * words + w] |= bit;
                 }
-                if fits(&label.range, name) {
+                if fits(&label.range, tag) {
                     tail[u * words + w] |= bit;
                 }
             }
@@ -338,6 +354,21 @@ fn config_hash(c: &ZeroShotRelationConfig, model: Option<ModelRef>, confirm: boo
     if confirm {
         h.str("sentence-context-v2");
     }
+    if c.labels.iter().any(|l| l.iri.is_some() || l.scheme.is_some()) {
+        h.str("concepts-v1");
+        for l in &c.labels {
+            for opt in [&l.iri, &l.scheme] {
+                match opt {
+                    None => {
+                        h.u8(0);
+                    }
+                    Some(v) => {
+                        h.u8(1).str(v);
+                    }
+                }
+            }
+        }
+    }
     h.finish()
 }
 
@@ -351,11 +382,7 @@ impl<S: RelationScorer + 'static> Annotator for ZeroShotRelationAnnotator<S> {
         if entities.spans.view() != view.id() || sentences.is_some_and(|s| s.spans.view() != view.id()) {
             return Err(fail("the entities and sentences are not in the view read".into()));
         }
-        let (relations, edges) = self.extract(view, entities, sentences).map_err(|e| match e {
-            // Counts and a static name only: a server may pass these on.
-            RelationError::OverLimit { limit, max, got } => Error::over_limit(Self::ID, limit, max, got),
-            e => fail(e.to_string()),
-        })?;
+        let (relations, edges) = self.extract(view, entities, sentences).map_err(|e| e.into_error(Self::ID))?;
         relations.check().map_err(fail)?;
         Ok((relations, edges))
     }

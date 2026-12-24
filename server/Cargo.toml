@@ -51,6 +51,7 @@ turbo-keywords = { path = "../analysis/keywords", optional = true }
 turbo-matcher = { path = "../analysis/matcher" }
 turbo-normalize = { path = "../analysis/normalize" }
 turbo-normalize-layers = { path = "../analysis/normalize-layers" }
+turbo-phrase-chunker = { path = "../analysis/phrase-chunker", optional = true }
 turbo-relation = { path = "../analysis/relation", optional = true }
 # The structured records of a schema extraction and the limits its
 # schemas are held to.
@@ -147,6 +148,8 @@ tokio = { version = "1", features = ["io-util", "test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # The TrainComponent tests tag with the POS model a call trains.
 turbo-postag = { path = "../analysis/postag" }
+# The punctuation test fits a parser head on a treebank's reading of its sentences.
+turbo-trainer = { path = "../trainer" }
 
 [features]
 default = ["full", "catalog-http", "tls", "workbench"]
@@ -162,6 +165,7 @@ full = [
     "dep:turbo-group",
     "dep:turbo-keywords",
     "dep:turbo-namefind",
+    "dep:turbo-phrase-chunker",
     "dep:turbo-query",
     "dep:turbo-relation",
     "dep:turbo-sat",

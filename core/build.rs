@@ -275,9 +275,11 @@ fn metal() {
     println!("cargo:rustc-link-lib=dylib=c++");
 }
 
-const HAILO_SOURCES: [&str; 2] = ["hailo/backend.cpp", "hailo/embed.cpp"];
-const HAILO_DEPENDS: [&str; 5] = [
+const HAILO_SOURCES: [&str; 4] = ["hailo/backend.cpp", "hailo/devices.cpp", "hailo/embed.cpp", "hailo/frames.cpp"];
+const HAILO_DEPENDS: [&str; 7] = [
+    "hailo/devices.h",
     "hailo/embed.h",
+    "hailo/quantize.h",
     "hailo/callback_image.h",
     "hailo/frame_reservations.h",
     "../include/turbo/turbo.h",

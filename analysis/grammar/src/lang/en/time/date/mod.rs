@@ -9,6 +9,7 @@ use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, Holiday, MonthRef, Point, Season, YearKind, YearRef};
 use crate::value::Value;
 
+use crate::lang::en::time::ENGLISH_TIMES;
 use crate::lang::en::time::bare_day;
 use crate::lang::en::time::clock::{dig_len, dig_zero};
 use crate::lang::en::time::lexicon::{self, rel};
@@ -21,12 +22,40 @@ use crate::lang::en::{INT, NUMERAL, ORD, ORD_SUFFIX};
 
 mod calendar;
 pub(in crate::lang) use calendar::{
-    b_d_mon_y, b_d_y_mon, b_dmy, b_md_day_month, b_md_dot, b_md_month_day, b_md_month_digits, b_md_slash, b_md_year,
-    b_mday_digits, b_mday_ordinal, b_mday_spelled, b_mday_suffix, b_mdy, b_mon_d_y, b_mon_y_d, b_same, b_weekday_date,
-    b_weekday_dot, b_y_d_mon, b_y_mon_d, b_year_digits, b_year_pairs, b_year_short, b_year_spelled, b_ymd,
-    b_ymd_spaced, b_yyyymmdd, cal, full_year, heads_en_period, heads_period, md, numeric_year, small, spelled,
-    year_digits,
+    a_2nd, a_second, b_d_mon_y, b_d_y_mon, b_dmy, b_md_day_month, b_md_dot, b_md_month_day, b_md_month_digits,
+    b_md_slash, b_md_year, b_mday_digits, b_mday_ordinal, b_mday_spelled, b_mday_suffix, b_mdy, b_mon_d_y, b_mon_y_d,
+    b_same, b_weekday_date, b_weekday_dot, b_y_d_mon, b_y_mon_d, b_year_digits, b_year_pairs, b_year_short,
+    b_year_spelled, b_ymd, b_ymd_spaced, b_yyyymmdd, cal, ends_dotted_range, full_year, heads_en_period, heads_period,
+    md, numeric_year, opens_day_range, small, spelled, year_digits,
 };
+/// Whether the lexeme at `at`, past a joined `of`, names a month other
+/// than `unless` that cannot hold `day`.
+fn month_cannot_hold(c: &Ctx<'_>, at: usize, day: u8, unless: u8) -> bool {
+    let mut at = at;
+    if c.lexed.lexemes.get(at).is_some() && c.word(at) == "of" && c.joins_previous(at) {
+        at += 1;
+    }
+    c.lexed.lexemes.get(at).is_some()
+        && c.joins_previous(at)
+        && ENGLISH_TIMES.lexicon().lookup(c.word(at)).iter().any(|e| {
+            e.dim == MONTH
+                && e.value as u8 != unless
+                && turbo_analysis_layers::Date::new(2000, e.value as u8, day).is_none()
+        })
+}
+
+/// A bare day (`the 31st`, `31st June`) that an adjacent month cannot
+/// hold never resolves against the user's month, so nothing may stand.
+pub(in crate::lang::en::time) fn impossible_bare_day(c: &Ctx<'_>, value: &Value) -> bool {
+    let Some(DateSpec::Cal { month: 0, day: d @ 30..=31, .. }) = date_of(c, value) else { return false };
+    c.after().is_some_and(|next| month_cannot_hold(c, next, d, 0))
+}
+
+mod impossible;
+pub(super) use impossible::{clipped_range, impossible_md, impossible_named_day_with_join};
+
+mod spelled;
+pub(super) use spelled::cuts_impossible_spelled_day;
 
 mod weekdays;
 use weekdays::b_next_business_day;
@@ -51,7 +80,7 @@ mod named;
 pub(in crate::lang) use named::{
     b_calendar_year_glued, b_holiday, b_holiday_near, b_holiday_near_en, b_holiday_of_year, b_holiday_weekend,
     b_holiday_weekend_year, b_holiday_year, b_other_year, b_other_year_glued, b_other_year_n, b_rel_calendar_year,
-    b_rel_other_year, b_rel_season, b_season, b_season_year, b_sep, b_week_of, hol,
+    b_rel_other_year, b_rel_season, b_season, b_season_year, b_sep, b_week_of, b_winter_years, hol,
 };
 
 mod rules;

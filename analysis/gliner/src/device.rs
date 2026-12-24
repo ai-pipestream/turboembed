@@ -7,14 +7,15 @@
 //!
 //! The bundle is loaded once and may carry several sessions, a run each
 //! (`sessions`): calls at the same time take a session each, and a call
-//! waits only when every session is taken. A session takes up to
-//! `max_batch` rows a run, so the windows of a long document go through
-//! the encoder together.
+//! waits only when every session is taken. That wait has no limit unless
+//! the host sets a run gate, which then decides how long a call waits and
+//! when it is refused. A session takes up to `max_batch` rows a run, so
+//! the windows of a long document go through the encoder together.
 
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
-use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
+use turbo_analysis_embed::encoder::{RunFailure, RunGate, SessionRunStatus, SessionRuns};
 use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
 
 use crate::{
@@ -57,7 +58,12 @@ struct Run {
 impl Table {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
-        self.runs.with_run(|_| execute());
+        self.runs.with_admitted_run(|_| execute()).expect("leave to take a run");
+    }
+
+    /// `gate` in front of every call's run from now on (`RunGate`).
+    pub(crate) fn set_run_gate(&mut self, gate: std::sync::Arc<dyn RunGate>) {
+        self.runs.set_gate(gate);
     }
 
     pub(crate) fn session_status(&self) -> SessionRunStatus {
@@ -164,19 +170,22 @@ impl Table {
     /// one input after another, [prompts + words, hidden] each, from one
     /// run of a row an input. At most `max_batch` inputs. A row longer
     /// than the session stride is an error before this call changes the
-    /// run or `out`.
-    pub(crate) fn states(&self, packed: &[&PackedInput], out: &mut Vec<f32>) -> Result<(), String> {
+    /// run or `out`, and so is a run gate's refusal, which says whether
+    /// it was only for now.
+    pub(crate) fn states(&self, packed: &[&PackedInput], out: &mut Vec<f32>) -> Result<(), RunFailure> {
         if packed.len() > self.max_batch {
-            return Err(format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch));
+            let over = format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch);
+            return Err(over.into());
         }
-        self.runs.with_run(|run| {
+        let ran = self.runs.with_admitted_run(|run| {
             fill(run, packed)?;
             self.encode(run, out).map_err(|e| e.message)?;
             if out.len() != run.ranges.len() * self.width {
-                return Err("gliner encoder bundle: the run returned the wrong number of states".into());
+                return Err(String::from("gliner encoder bundle: the run returned the wrong number of states"));
             }
             Ok(())
-        })
+        });
+        Ok(ran.map_err(|refused| RunFailure::refused("gliner encoder bundle", &refused))??)
     }
 
     /// The states of `p`'s prompts then its words, as [`states`](Self::states)

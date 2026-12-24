@@ -3,6 +3,10 @@ use super::*;
 use crate::engine::{Dim, Grammar, Lexicon};
 use crate::lang::en::time::ENGLISH_TIMES;
 
+mod dotted;
+use dotted::counts_unit;
+pub(in crate::lang) use dotted::ends_dotted_range;
+
 // Years.
 
 /// Whether an ISO week tail (`-W29`, two digits) is glued to the match:
@@ -61,7 +65,7 @@ pub(in crate::lang) fn b_mday_digits(v: &[Value], _: &Ctx<'_>) -> Option<Value> 
 }
 
 pub(in crate::lang) fn b_mday_ordinal(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
-    let d = v[0].ordinal()?.value;
+    let d = i64::from(nth(&v[0])?);
     (1..=31).contains(&d).then(|| term_value(d, ORDINAL))?
 }
 
@@ -84,6 +88,72 @@ pub(in crate::lang) fn heads_period(c: &Ctx<'_>, words: &Lexicon, unit: Dim, nou
 /// Whether an English ordinal heads a period: `the first quarter`.
 pub(in crate::lang) fn heads_en_period(c: &Ctx<'_>) -> bool {
     heads_period(c, ENGLISH_TIMES.lexicon(), UNIT, &["century", "centuries", "half"])
+}
+
+/// Whether the match is `a second`, a length and never the 2nd: the lone
+/// word `second` after an indefinite article in the same paragraph. A
+/// longer ordinal keeps its day (`a twenty-second of august`), and so
+/// does any other ordinal after an article (`a fourth of july`). The
+/// word `day` after it in the same paragraph names the day (`a second
+/// day of august`).
+pub(in crate::lang) fn a_second(c: &Ctx<'_>) -> bool {
+    let day_after = c.after().is_some_and(|n| c.word(n) == "day" && c.joins_previous(n));
+    c.end == c.start + 1 && c.word(c.start) == "second" && !day_after && indefinite_before(c)
+}
+
+/// Whether the match is `a 2nd`, the numeric spelling of `a second`: the
+/// digits `2` after an indefinite article in the same paragraph. The
+/// word `day` after it names the day, as it does after `second`, and
+/// so does a range it opens.
+pub(in crate::lang) fn a_2nd(c: &Ctx<'_>) -> bool {
+    let day_after = c.after().is_some_and(|n| c.word(n) == "day" && c.joins_previous(n));
+    matches!(c.raw(c.start), "2" | "02") && !day_after && !opens_day_range(c) && indefinite_before(c)
+}
+
+/// Whether the ordinal opens a range of days (`a 2nd-5th of august`,
+/// `a 2nd to the 5th of august`, `un segundo a quinto de agosto`): a
+/// joiner and a second day follow it in the same paragraph, so it
+/// names a day and no length. Its own month and year may stand before
+/// the joiner (`a 2nd august to 5th september`), and a weekday and an
+/// article before the second day (`a 2nd to friday the 7th of august`).
+/// The second day is an ordinal, or a number beside its month (`a 2nd
+/// to 5 august`, `a 2nd to august 5`), spelled as the number rules
+/// spell it (`a 2nd to five august`).
+pub(in crate::lang) fn opens_day_range(c: &Ctx<'_>) -> bool {
+    let joins = |i: usize| c.joins_previous(i);
+    let word_at = |i: usize, words: &[&str]| joins(i) && words.contains(&c.word(i));
+    let numeral = |i: usize| joins(i) && c.lexeme(i).kind == Kind::Numeral;
+    let past = |i: usize, dim: Dim| c.nodes_at(i, dim).map(|n| n.end as usize).max().filter(|_| joins(i));
+    // The lexeme past a month at `i` or past `of` or `de` and a month.
+    let month = |i: usize| past(i + usize::from(word_at(i, &["of", "de"])), MONTH);
+    let ordinal = |i: usize| {
+        let endings = ["st", "nd", "rd", "th", "o", "\u{ba}", "do", "to", "er", "ro", "mo", "vo", "no"];
+        past(i, ORD).is_some() || numeral(i) && word_at(i + 1, &endings) && c.lexeme(i + 1).glued
+    };
+    let number = |i: usize| if numeral(i) { (c.raw(i).len() <= 2).then_some(i + 1) } else { past(i, INT) };
+    let Some(after) = c.after() else { return false };
+    let own = month(after).map_or(after, |m| m + usize::from(numeral(m) && c.raw(m).len() == 4));
+    if !word_at(own, &["-", "\u{2013}", "~", "to", "through", "thru", "till", "til", "until", "a", "al", "hasta"]) {
+        return false;
+    }
+    let day = past(own + 1, WEEKDAY).unwrap_or(own + 1);
+    let day = day + usize::from(word_at(day, &["the", "el"]));
+    ordinal(day)
+        || number(day).is_some_and(|n| month(n).is_some())
+        || past(day, MONTH).is_some_and(|m| ordinal(m) || number(m).is_some())
+}
+
+/// Whether an indefinite article stands before the match in its own
+/// paragraph: directly (`a second`), glued to it by a dash (`a-second`),
+/// or across one adjective that sizes a length (`a full second`).
+fn indefinite_before(c: &Ctx<'_>) -> bool {
+    let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
+    let article = |i: usize| matches!(c.word(i), "a" | "an");
+    let Some(p) = c.before().filter(|_| c.joins_previous(c.start)) else { return false };
+    article(p)
+        || (c.is_punct(p, '-') && glued(p) && p.checked_sub(1).is_some_and(|a| article(a) && glued(a)))
+        || (crate::lang::sizes_a_second(c.word(p))
+            && p.checked_sub(1).is_some_and(|a| article(a) && c.joins_previous(p)))
 }
 
 /// `2th`, `21th`: digits and any ordinal ending.
@@ -169,38 +239,11 @@ pub(super) fn dot_md(raw: &str) -> Option<(i64, i64)> {
     ((1..=12).contains(&m) && day_fits(m, d)).then_some((m, d))
 }
 
-/// Whether lexeme `i` is a duration unit word: `days`, `weeks`.
-fn unit_at(c: &Ctx<'_>, i: usize) -> bool {
-    use crate::engine::Grammar;
-    i < c.lexed.len() && super::super::ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == UNIT)
-}
-
-/// Whether lexeme `i` is a number, in digits or in words.
-fn number_at(c: &Ctx<'_>, i: usize) -> bool {
-    use crate::engine::Grammar;
-    i < c.lexed.len()
-        && (c.lexeme(i).kind == Kind::Numeral || !crate::lang::en::ENGLISH.lexicon().lookup(c.word(i)).is_empty())
-}
-
-/// Whether the decimal that ends at `end` counts a unit: `1.5 days`, or
-/// the lower end of a counted range, `1.5 to 3 days`, `1.5 - 3 days`,
-/// `between 1.5 and 3 days`.
-fn counts_unit(c: &Ctx<'_>, end: usize) -> bool {
-    let connector = |i: usize| {
-        i < c.lexed.len()
-            && matches!(
-                c.word(i),
-                "to" | "-" | "\u{2013}" | "~" | "through" | "thru" | "till" | "til" | "until" | "and"
-            )
-    };
-    unit_at(c, end) || (connector(end) && number_at(c, end + 1) && unit_at(c, end + 2))
-}
-
 pub(in crate::lang) fn b_md_dot(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if counts_unit(c, c.end) {
+    let (m, d) = dot_md(c.raw(c.start))?;
+    if counts_unit(c) {
         return None;
     }
-    let (m, d) = dot_md(c.raw(c.start))?;
     md(c, m, d)
 }
 

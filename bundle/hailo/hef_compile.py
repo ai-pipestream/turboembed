@@ -5,8 +5,12 @@ file; it loads the HEF this writes.
 
 The HEF takes what the hailo backend gives it (docs/bundle.md, "Graph
 inputs"): the word-embedding rows the ids select, [seq, hidden], and an
-additive attention bias per head, [heads, seq, seq] as the graph has it,
-0 for a key the mask keeps and MASKED for one it drops. It gives the last
+additive attention bias per head, 0 for a key the mask keeps and MASKED
+for one it drops: [heads, seq, seq] as the graph has it, or for the
+targets in ROW_BIAS_TARGETS one row of keys, [heads, 1, seq], which the
+device repeats over the queries. Every query sees the same keys, so the
+output is the same, and a bias the size of the scores costs MiniLM at 128
+tokens on a Hailo-10H 5 ms a frame (docs/hailo.md). It gives the last
 layer's hidden states, [seq, hidden]. Everything between the gather and
 the output is in the HEF: the position and token type add, the
 embeddings LayerNorm and every layer.
@@ -66,8 +70,14 @@ from onnxsim import simplify
 from tokenizers import Tokenizer
 
 # The bias for a dropped key: exp(-100) underflows to 0 in the softmax.
-# The hailo backend writes the same value (core/hailo/embed.cpp).
+# The hailo backend writes the same value (core/hailo/frames.cpp).
 MASKED = -100.0
+
+# The targets whose HEF takes one row of bias a head, [heads, 1, seq],
+# instead of the scores' [heads, seq, seq]. Measured on the Hailo-10H with
+# Dataflow Compiler 5.4.0 only: the Hailo-8's compiler is another major
+# version.
+ROW_BIAS_TARGETS = ("hailo10h",)
 
 # The model script. equalization and matmul correction as Hailo's own
 # MiniLM compile uses them, at optimization level 0 with no compression:
@@ -153,24 +163,42 @@ def attention_bias(graph):
 def classifier_input(graph, hidden):
     """For a token-classification export, the tensor its classifier reads:
     the graph's one output is Add(MatMul(x, W), b) with W a [hidden, labels]
-    initializer and labels != hidden. None for an encoder export."""
+    initializer, labels != hidden, and b an initializer. None for an
+    encoder export. A classifier in another shape (a Gemm, the table as the
+    MatMul's first operand, a bias that is not an initializer) is refused:
+    read as an encoder export it would be compiled with its classifier and
+    its logits packaged as hidden states."""
     if len(graph.output) != 1:
         sys.exit(f"hef_compile: the export has {len(graph.output)} outputs; a BERT export has one")
     made = producers(graph)
     weights = {t.name: t for t in graph.initializer}
-    add = made.get(graph.output[0].name)
-    if add is None or add.op_type != "Add":
+
+    def table(name):
+        """A 2-D initializer with one side the hidden width and the other not."""
+        shape = tuple(weights[name].dims) if name in weights else ()
+        return len(shape) == 2 and (shape[0] == hidden) != (shape[1] == hidden)
+
+    last = made.get(graph.output[0].name)
+    if last is not None and last.op_type == "Gemm":
+        sys.exit(f"hef_compile: the export ends in Gemm {last.name}; a classifier is cut only as Add(MatMul(x, W), b)")
+    if last is None or last.op_type != "Add":
         return None
-    matmuls = [made[i] for i in add.input if i in made and made[i].op_type == "MatMul"]
-    biases = [i for i in add.input if i in weights]
-    if len(matmuls) != 1 or len(biases) != 1:
+    matmuls = [made[i] for i in last.input if i in made and made[i].op_type == "MatMul"]
+    if len(matmuls) != 1:
         return None
     x, w = matmuls[0].input
-    if w not in weights:
+    if table(x):
+        sys.exit(
+            f"hef_compile: MatMul {matmuls[0].name} has the classifier table {x} as its first operand; "
+            "a classifier is cut only as Add(MatMul(x, W), b)"
+        )
+    if not table(w) or tuple(weights[w].dims)[0] != hidden:
         return None
-    shape = tuple(weights[w].dims)
-    if len(shape) != 2 or shape[0] != hidden or shape[1] == hidden:
-        return None
+    if len([i for i in last.input if i in weights]) != 1:
+        sys.exit(
+            f"hef_compile: the classifier bias of Add {last.name} is not an initializer; "
+            "a classifier is cut only as Add(MatMul(x, W), b) with W and b initializers"
+        )
     return x
 
 
@@ -192,8 +220,9 @@ def hidden_output(model, name, hidden):
     return model
 
 
-def cut(model, seq, hidden, heads):
-    """The export with word_rows and attn_bias as its inputs, fixed at [1, seq]."""
+def cut(model, seq, hidden, heads, queries):
+    """The export with word_rows and attn_bias as its inputs, fixed at [1, seq].
+    queries is the bias's query axis: seq, or 1 for one row of keys."""
     g = model.graph
     word = word_gather(g)
     table = next(t for t in g.initializer if t.name == word.input[0])
@@ -208,7 +237,7 @@ def cut(model, seq, hidden, heads):
         value = np.ones((1, seq), np.int64) if name == "attention_mask" else np.zeros((1, seq), np.int64)
         g.initializer.append(numpy_helper.from_array(value, name))
     g.input.append(helper.make_tensor_value_info("word_rows", TensorProto.FLOAT, [1, seq, hidden]))
-    g.input.append(helper.make_tensor_value_info("attn_bias", TensorProto.FLOAT, [1, heads, seq, seq]))
+    g.input.append(helper.make_tensor_value_info("attn_bias", TensorProto.FLOAT, [1, heads, queries, seq]))
     for n in g.node:
         for k, i in enumerate(n.input):
             if i == word.output[0]:
@@ -222,7 +251,7 @@ def cut(model, seq, hidden, heads):
     return simplified, numpy_helper.to_array(table)
 
 
-def frames(tok, table, texts, seq, heads):
+def frames(tok, table, texts, seq, heads, queries):
     """Each text's word rows, per-head bias and mask, as the backend makes them."""
     rows, bias, masks = [], [], []
     for t in texts:
@@ -231,7 +260,7 @@ def frames(tok, table, texts, seq, heads):
         m = np.array(e.attention_mask)
         rows.append(table[ids][None].astype(np.float32))
         keys = np.where(m == 1, 0.0, MASKED).astype(np.float32)
-        bias.append(np.broadcast_to(keys, (heads, seq, seq)).astype(np.float32))
+        bias.append(np.broadcast_to(keys, (heads, queries, seq)).astype(np.float32))
         masks.append(m)
     return np.stack(rows), np.stack(bias), np.stack(masks)
 
@@ -327,20 +356,21 @@ def main():
         source = "/tmp/hidden.onnx"
         onnx.save(export, source)
         export = onnx.load(source)
-    cut_model, table = cut(export, a.seq, hidden, a.heads)
+    queries = 1 if a.target in ROW_BIAS_TARGETS else a.seq
+    cut_model, table = cut(export, a.seq, hidden, a.heads, queries)
     cut_path = "/tmp/cut.onnx"
     onnx.save(cut_model, cut_path)
 
-    rows, bias, masks = frames(tok, table, texts, a.seq, a.heads)
+    rows, bias, masks = frames(tok, table, texts, a.seq, a.heads, queries)
     worst = check_cut(source, cut_path, tok, texts, rows, bias, masks)
 
     fmt = {
         "word_rows": [Dims.BATCH, Dims.WIDTH, Dims.CHANNELS],
         "attn_bias": [Dims.BATCH, Dims.GROUPS, Dims.WIDTH, Dims.CHANNELS],
     }
-    # The compiler's layout of the bias: [seq, heads * seq], each query's
-    # keys once per head.
-    hailo_bias = bias.transpose(0, 2, 1, 3).reshape(len(texts), 1, a.seq, a.heads * a.seq)
+    # The compiler's layout of the bias: [queries, heads * seq], each
+    # query's keys once per head.
+    hailo_bias = bias.transpose(0, 2, 1, 3).reshape(len(texts), 1, queries, a.heads * a.seq)
 
     def build(script):
         runner = ClientRunner(hw_arch=a.target)
@@ -381,6 +411,7 @@ def main():
             f"seq={a.seq}",
             f"heads={a.heads}",
             f"masked={MASKED!r}",
+            f"bias_queries={queries}",
             f"seed={SEED}",
             f"calibration_sha256={hashlib.sha256(calibration).hexdigest()}",
             f"compiler_optimization={a.compiler_optimization}",

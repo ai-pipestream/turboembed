@@ -63,7 +63,8 @@ pub enum Resolution {
     Duration {
         millis: i64,
     },
-    /// Recognizers-Text's `not resolved`: a set, a season, `Feb 30`.
+    /// Recognizers-Text's `not resolved`: a set, a season without its
+    /// year, `Feb 30`.
     NotResolved,
 }
 
@@ -183,6 +184,9 @@ fn pattern(p: &Point) -> Option<TimexPoint> {
 /// Resolves `value` against the reference `now`, or gives none when the
 /// value names nothing a reading can hold.
 pub fn resolve(value: &TimeValue, now: DateTime) -> Option<Resolved> {
+    if matches!(super::day_pair::backwards_days(*value), Some(super::day_pair::BackwardsDays::Inverted(_))) {
+        return None;
+    }
     match *value {
         TimeValue::Point { point, modifier, clip } => points::resolve(&point, modifier, clip, now),
         TimeValue::Range { range, modifier } => ranges::resolve(&range, modifier, now),
@@ -246,7 +250,12 @@ pub fn depends_on_reference(value: &TimeValue) -> bool {
         TimeValue::Point { point, .. } => point_depends(point),
         TimeValue::Range { range, .. } => match range {
             Range::Between { start, end, .. } => point_depends(start) || point_depends(end),
-            Range::For { start, .. } | Range::Toward { point: start, .. } => point_depends(start),
+            Range::For { start, length } => {
+                point_depends(start)
+                    || matches!((start.date, start.time), (super::spec::DateSpec::None, TimeOfDay::Clock(_)))
+                        && ranges::anchors_undated_length(length)
+            }
+            Range::Toward { point: start, .. } => point_depends(start),
             Range::Next { .. } | Range::Within { .. } => true,
         },
         TimeValue::Duration { .. } | TimeValue::Set(_) => false,

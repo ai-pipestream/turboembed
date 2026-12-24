@@ -32,6 +32,27 @@ impl Search {
     }
 }
 
+/// A trial point of the constrained line search into `next`: the step
+/// from the search's point along `direction`, with every coordinate that
+/// leaves the orthant `search.sign` set to zero. Returns the trial
+/// point's L1 norm and the product of its move with the pseudo gradient,
+/// each summed in index order, from the one pass that writes the point.
+pub(super) fn constrained_trial(search: &Search, direction: &[f64], step: f64, next: &mut [f64]) -> (f64, f64) {
+    let mut norm = 0.0;
+    let mut dir_gradient = 0.0;
+    let known = search.next_point.iter().zip(direction).zip(&search.sign);
+    for ((n, ((&x, &d), &sign)), &pg) in next.iter_mut().zip(known).zip(&search.pseudo_grad) {
+        let mut moved = x + d * step;
+        if moved * sign <= 0.0 {
+            moved = 0.0;
+        }
+        *n = moved;
+        norm += moved.abs();
+        dir_gradient += (moved - x) * pg;
+    }
+    (norm, dir_gradient)
+}
+
 /// `QNMinimizer.UpdateInfo`: the last `m` corrections `S` (points) and `Y`
 /// (gradients) with `rho = 1 / (s . y)`. The JVM shifts the array
 /// references when it discards the oldest, which aliases slots (see the
@@ -84,26 +105,49 @@ impl UpdateInfo {
     }
 
     /// `computeDirection`: the two loop recursion over the gradient in
-    /// `direction`, negated at the end.
-    fn direction(&mut self, direction: &mut [f64]) {
-        for i in (0..self.k).rev() {
-            let s = &self.s[self.slot[i]];
+    /// `direction`, negated at the end. Each update of the direction is
+    /// made in the same pass as the inner product that follows it, which
+    /// reads the updated elements in index order as a pass of its own
+    /// would.
+    pub(super) fn direction(&mut self, direction: &mut [f64]) {
+        let k = self.k;
+        if k == 0 {
+            for d in direction.iter_mut() {
+                *d = -*d;
+            }
+            return;
+        }
+        let mut product = inner_product(&self.s[self.slot[k - 1]], direction);
+        for i in (0..k).rev() {
+            let alpha = self.rho[i] * product;
+            self.alpha[i] = alpha;
             let y = &self.y[self.slot[i]];
-            self.alpha[i] = self.rho[i] * inner_product(s, direction);
-            for (d, &yj) in direction.iter_mut().zip(y) {
-                *d -= self.alpha[i] * yj;
+            // The next inner product: with the correction before this
+            // one, or after the oldest with its own gradient difference,
+            // which the second loop starts with.
+            let with = if i > 0 { &self.s[self.slot[i - 1]] } else { y };
+            product = 0.0;
+            for ((d, &yj), &w) in direction.iter_mut().zip(y).zip(with) {
+                *d -= alpha * yj;
+                product += w * *d;
             }
         }
-        for i in 0..self.k {
+        for i in 0..k {
+            let beta = self.rho[i] * product;
             let s = &self.s[self.slot[i]];
-            let y = &self.y[self.slot[i]];
-            let beta = self.rho[i] * inner_product(y, direction);
-            for (d, &sj) in direction.iter_mut().zip(s) {
-                *d += sj * (self.alpha[i] - beta);
+            let scale = self.alpha[i] - beta;
+            if i + 1 < k {
+                let with = &self.y[self.slot[i + 1]];
+                product = 0.0;
+                for ((d, &sj), &w) in direction.iter_mut().zip(s).zip(with) {
+                    *d += sj * scale;
+                    product += w * *d;
+                }
+            } else {
+                for (d, &sj) in direction.iter_mut().zip(s) {
+                    *d = -(*d + sj * scale);
+                }
             }
-        }
-        for d in direction.iter_mut() {
-            *d = -*d;
         }
     }
 }
@@ -115,17 +159,13 @@ pub(super) struct Minimizer<'f> {
     pub(super) search: Search,
     updates: UpdateInfo,
     direction: Vec<f64>,
-    /// Scratch for the function: one sum per outcome, the gradient, and
-    /// with several threads one chunk's gradient.
-    sums: Vec<f64>,
-    gradient: Vec<f64>,
-    chunk_grad: Vec<f64>,
+    /// Scratch for the function.
+    scratch: Vec<f64>,
 }
 
 impl<'f> Minimizer<'f> {
     pub(super) fn new(function: &'f dyn Objective, params: &QnParams) -> Minimizer<'f> {
         let dimension = function.dimension();
-        let threads = function.chunks();
         Minimizer {
             function,
             params: *params,
@@ -143,20 +183,18 @@ impl<'f> Minimizer<'f> {
             },
             updates: UpdateInfo::new(params.updates as usize, dimension),
             direction: vec![0.0; dimension],
-            sums: vec![0.0; function.scratch()],
-            gradient: vec![0.0; dimension],
-            chunk_grad: if threads > 1 { vec![0.0; dimension] } else { Vec::new() },
+            scratch: vec![0.0; function.scratch()],
         }
     }
 
-    fn value_at(&mut self, x: &[f64]) -> f64 {
-        self.function.value_at(x, &mut self.sums)
+    fn value_at(&mut self, x: &[f64]) -> Result<f64> {
+        self.function.value_at(x, &mut self.scratch)
     }
 
-    /// The gradient at `x` into `out`.
-    fn gradient_at(&mut self, x: &[f64], out: &mut [f64]) {
-        self.function.gradient_at(x, &mut self.sums, &mut self.gradient, &mut self.chunk_grad);
-        out.copy_from_slice(&self.gradient);
+    /// The gradient at `x` into `out`; `x` is the point of the last
+    /// `value_at` call.
+    fn gradient_at(&mut self, x: &[f64], out: &mut [f64]) -> Result<()> {
+        self.function.gradient_at(x, &mut self.scratch, out)
     }
 
     /// `computePseudoGrad`: the pseudo gradient of the L1 penalized
@@ -181,8 +219,8 @@ impl<'f> Minimizer<'f> {
         // the search's own buffers.
         let origin = std::mem::take(&mut self.search.next_point);
         let mut grad = std::mem::take(&mut self.search.grad_at_next);
-        let mut value = self.value_at(&origin);
-        self.gradient_at(&origin, &mut grad);
+        let mut value = self.value_at(&origin)?;
+        self.gradient_at(&origin, &mut grad)?;
         if l1 {
             value += self.params.l1_cost * l1_norm(&origin);
             let mut pseudo = std::mem::take(&mut self.search.pseudo_grad);
@@ -253,7 +291,7 @@ impl<'f> Minimizer<'f> {
             for ((n, &x), &d) in next.iter_mut().zip(&self.search.next_point).zip(&self.direction) {
                 *n = x + d * step;
             }
-            let value = self.value_at(&next);
+            let value = self.value_at(&next)?;
             count += 1;
             if value <= self.search.value_at_next + cached * step {
                 value_at_next = value;
@@ -265,7 +303,7 @@ impl<'f> Minimizer<'f> {
             step *= SHRINK;
         }
         let mut grad = std::mem::take(&mut self.search.grad_at_curr);
-        self.gradient_at(&next, &mut grad);
+        self.gradient_at(&next, &mut grad)?;
         self.set_all(step, value_at_next, grad, next, count);
         Ok(())
     }
@@ -284,20 +322,9 @@ impl<'f> Minimizer<'f> {
         let mut next = std::mem::take(&mut self.search.curr_point);
         let value_at_next;
         loop {
-            for ((n, &x), &d) in next.iter_mut().zip(&self.search.next_point).zip(&self.direction) {
-                *n = x + d * step;
-            }
-            for (n, &sign) in next.iter_mut().zip(&self.search.sign) {
-                if *n * sign <= 0.0 {
-                    *n = 0.0;
-                }
-            }
-            let value = self.value_at(&next) + self.params.l1_cost * l1_norm(&next);
+            let (norm, dir_gradient) = constrained_trial(&self.search, &self.direction, step, &mut next);
+            let value = self.value_at(&next)? + self.params.l1_cost * norm;
             count += 1;
-            let mut dir_gradient = 0.0;
-            for ((&n, &x), &pg) in next.iter().zip(&self.search.next_point).zip(&self.search.pseudo_grad) {
-                dir_gradient += (n - x) * pg;
-            }
             if value <= self.search.value_at_next + ARMIJO * dir_gradient {
                 value_at_next = value;
                 break;
@@ -308,7 +335,7 @@ impl<'f> Minimizer<'f> {
             step *= SHRINK;
         }
         let mut grad = std::mem::take(&mut self.search.grad_at_curr);
-        self.gradient_at(&next, &mut grad);
+        self.gradient_at(&next, &mut grad)?;
         self.set_all(step, value_at_next, grad, next, count);
         Ok(())
     }

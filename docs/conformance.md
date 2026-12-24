@@ -29,6 +29,13 @@ TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=<device> \
   (docs/metal.md), `--features hailo` for `hailo` (docs/hailo.md),
   `--features npu` for `npu` (docs/npu.md), whose bundle must carry an
   OpenVINO IR artifact listing `npu` in its `backends`.
+- `TURBO_TEST_REQUIRE_<BACKEND>`: a nonempty value other than `0`
+  requires an explicit `TURBO_TEST_DEVICE` on that backend. A runtime
+  index must resolve to that backend too. With `TURBO_TEST_REQUIRE_NPU=1`,
+  set `TURBO_TEST_DEVICE=npu` and name a BERT bundle with an NPU IR
+  and `FORMAT_SAFETENSORS` weights for the reference encoder. Clear the
+  requirement before a CPU comparison. Naming an unavailable device
+  fails even with the requirement unset.
 - `TURBO_TEST_PRECISION`: the session's precision, `model`, `fastest`
   or `exact`. Unset, `model`. The tolerance is the one for the compute
   dtype the session reports, so `fastest` on a backend that computes it
@@ -82,6 +89,22 @@ tolerance.
 the small bundle with its artifact fixed at 32 tokens, so the capacity
 path is exercised on every build.
 
+For MiniLM S128 on Hailo-10H, set `TURBO_TEST_BUNDLE` to the sealed
+bundle with manifest SHA-256
+`db765c26659e79ee95e603cddc6b932172cc07a9d0803725a441d7ff21da34f1`.
+It includes the raw BERT weights for the reference encoder and a HEF
+calibrated on 218 texts with 16-bit residual adds and normalization,
+which takes one row of attention bias and was compiled with Dataflow
+Compiler 5.5.0 (`docs/hailo.md`). The bundle before it, manifest
+`95b891c032d691559e724d25ac71b75bf7c90434bb3286931bef7ff63857e6cb`,
+was compiled with 5.4.0 and gives the same output bytes. An earlier one,
+manifest
+`3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9`,
+takes a row for every query, still loads, and gives the same cosines.
+On the benchmark bundle with manifest prefix `e57c4f36`, 28 of 181
+tokens score below the 0.93 cosine minimum. A benchmark pin identifies
+the input used for timing. It does not certify token accuracy.
+
 ## Other outputs
 
 The same run checks the outputs besides pooled vectors, on the same
@@ -90,11 +113,29 @@ Token vectors and sparse weights are held, row by row, to the table
 above for the compute dtype the session reports. Rerank scores and QA
 logits are held to the score bounds below instead.
 
+The `hailo` and `npu` backends cannot load the small raw-weight fixtures.
+Hailo does not offer extractive QA. For token vectors and sparse
+weights, the device loads the compiled artifact in `TURBO_TEST_BUNDLE`
+and the f64 BERT encoder reads the same bundle's `FORMAT_SAFETENSORS`
+weights. The NPU requires this bundle and range writes. On Hailo, when
+there is no bundle the reference encoder can read, the checks print the
+reason and skip. A failure to load a selected bundle fails the check.
+
+Backends that load raw weights run the small fixtures and, when given a
+BERT bundle with raw weights, the named bundle too. The additional QA
+check uses a seeded head over the f64 encoder's states for each window
+and checks the resulting logits against the compute dtype table and the
+individual score bounds below. The NPU runs this QA check at MODEL and
+FASTEST with a token-ID IR from the named bundle and the span head on
+the host. The check requires an IR that returns hidden states and accepts
+BERT token types. See [extractive-qa.md](extractive-qa.md) for the recipe
+and command.
+
 | Check | Through | Against |
 |---|---|---|
 | `rerank_scores_match_upstream` | `turbo_rerank_write_pairs`, one pair a write and `max_batch` pairs a write | the transformers scores in `testdata/tiny-rerank-reference` |
-| `extractive_qa_logits_match_upstream` | `turbo::qa::ExtractiveQa` on the backend's first device, one window a run and `max_batch` windows a run | the transformers start and end logits in `testdata/tiny-qa-reference` |
-| `token_vectors_match_the_reference_encoder_and_pool_to_upstream` | `turbo_embed_write_ranges` with one range a token, `TURBO_NORMALIZE_NONE`, one row a write and full batches | each token: the f64 encoder over the bundle's weights (`PlainBert` in `core/tests/common`); their mean, normalized: the sentence-transformers vector of `testdata/tiny-bert-bundle` |
+| `extractive_qa_logits_match_upstream` | `turbo::qa::ExtractiveQa` on the selected backend and ordinal, one window a run and `max_batch` windows a run | the transformers start and end logits in `testdata/tiny-qa-reference` for the tiny model, or the seeded span head over f64 token states for a named encoder |
+| `token_vectors_match_the_reference_encoder_and_pool_to_upstream` | `turbo_embed_write_ranges` with one range a token, `TURBO_NORMALIZE_NONE`, one row a write and full batches | the f64 encoder (`PlainBert` in `core/tests/common`) for each token and the bundle's upstream sentence vector after the model's pooling (mean, CLS or last) and normalization (none or L2) |
 | `sparse_weights_match_the_reference_encoder` | the token vectors above, through an MLM head and the max-log pool on the host, as `turbo-embed`'s sparse encoder reads them | the same head and pool over the f64 encoder's states |
 
 The small bundle has no trained MLM head, so the sparse check builds one

@@ -1,11 +1,8 @@
-//! The written amount of a length just before its unit, read on the
-//! source words and the text between them: `3`, `1.5`, `0,001`, a
-//! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
-//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half a`,
-//! `a half`, bare `half`, `medio`, `media` or `een halve`/`een half`. The word spans skip the
-//! slash and the vulgar fraction, so they are read from the text between
-//! two words. A half can also follow the unit: `a month and a half`, `un
-//! mes y medio`, `een maand en een half`.
+//! The written amount before a length's unit: digits, leading decimals,
+//! slash or vulgar fractions, written counts, `anderhalve`, and halves
+//! before or after the unit. Word spans skip slash and vulgar symbols,
+//! so those are read from the text between words. A half can follow the
+//! unit: `a month and a half`, `un mes y medio`, `een maand en een half`.
 //!
 //! A quantity whose unit has a half after it is refused: `3 meter` is not
 //! the amount of `3 meter en een half`. Money reads the half as half of
@@ -13,16 +10,26 @@
 //!
 //! A time or quantity filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
-//! days after today` in `1 3/2 days after today`. It is dropped, so the
-//! phrase stays free text.
+//! days after today` in `1 3/2 days after today`. One that lies inside
+//! the amount reads it as something else: the slash date `1/2` in `1/2
+//! días después de hoy`. Both are dropped, so the phrase stays free text.
 
-use turbo_analysis::{Document, Span};
+mod currency;
+mod filters;
+
+use turbo_analysis::Span;
 use turbo_grammar::engine::paragraph_break_in;
 
-use super::halved_money::{hundred, scale_goes_on, scale_power};
+pub(super) use self::currency::drop_cut_priced_ranges;
+pub(crate) use self::currency::{
+    ends_in_priced_fraction, follows_bare_priced_fraction, follows_priced_amount, is_currency_adjacent, is_price_sign,
+    min_after_price,
+};
+use self::filters::is_unit_start;
+pub(super) use self::filters::{
+    drop_cut_amounts, drop_halved_quantities, drop_hundred_halves, priced_partial_temporal,
+};
 use crate::lang_model::with_lowercase;
-use crate::model::QueryFilter;
-use crate::one_pass_filters::source_word_spans;
 
 /// An amount before a unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +77,13 @@ fn has_half(word: &str) -> bool {
     has_decimal(word) && word.rsplit(['.', ',']).next().is_some_and(|part| part.trim_end_matches('0') == "5")
 }
 
+/// Whether `numerator/denominator` is a valid whole integer (`4/2`, `2/2`,
+/// `0/2`). A zero denominator gives no number.
+fn is_whole_slash(numerator: &str, denominator: &str) -> bool {
+    let (Ok(n), Ok(d)) = (numerator.parse::<u64>(), denominator.parse::<u64>()) else { return false };
+    d != 0 && n % d == 0
+}
+
 /// Whether twice `numerator/denominator` is a whole number: `1/2`, `3/2`,
 /// `2/4`. A zero denominator gives no amount.
 fn is_halves(numerator: &str, denominator: &str) -> bool {
@@ -79,18 +93,17 @@ fn is_halves(numerator: &str, denominator: &str) -> bool {
 
 #[test]
 fn halves_of_a_slash_fraction() {
-    for (numerator, denominator, halves) in [
-        ("1", "2", true),
-        ("3", "2", true),
-        ("2", "4", true),
-        ("0", "2", true),
-        ("1", "3", false),
-        ("3", "4", false),
-        ("1", "0", false),
-        ("18446744073709551615", "2", false),
-    ] {
+    #[rustfmt::skip]
+    let cases = [
+        ("1", "2", true), ("3", "2", true), ("2", "4", true), ("0", "2", true),
+        ("1", "3", false), ("3", "4", false), ("1", "0", false), ("18446744073709551615", "2", false),
+    ];
+    for (numerator, denominator, halves) in cases {
         assert_eq!(is_halves(numerator, denominator), halves, "{numerator}/{denominator}");
     }
+    assert!(
+        is_whole_slash("4", "2") && is_whole_slash("2", "2") && !is_whole_slash("3", "2") && !is_whole_slash("1", "0")
+    );
 }
 
 /// `¼`, `½`, `¾` and `⅐` to `⅞`.
@@ -106,9 +119,22 @@ pub(super) fn joins_words(gap: &str) -> bool {
 }
 
 /// The tokenizer skips the fraction in `½ hours`. Include it when the
-/// time window opens on the unit so the grammar sees the entire length.
+/// time window opens on the unit or a connector in `½ to 3 days`.
 pub(crate) fn include_fraction(src: &str, start: usize, word: &str) -> usize {
-    vulgar_before(&src[..start]).filter(|_| with_lowercase(word, is_unit_start)).unwrap_or(start)
+    let Some(at) = vulgar_before(&src[..start])
+        .filter(|_| with_lowercase(word, |w| is_unit_start(w) || super::refused_counts::is_connector(w)))
+    else {
+        return start;
+    };
+    // A glyph glued to a run of digits is part of their number: take the
+    // digits too, priced or not, so the grammar reads the mixed number
+    // whole (`$5½ hour ago` as `5½ hour ago` reads). A spaced glyph
+    // (`$5 ½`) stays the separate fraction it is.
+    let mut whole = at;
+    while src.as_bytes().get(whole.wrapping_sub(1)).is_some_and(u8::is_ascii_digit) {
+        whole -= 1;
+    }
+    if whole < at && !src[..whole].ends_with(['.', ',']) { whole } else { at }
 }
 
 fn vulgar_before(text: &str) -> Option<usize> {
@@ -133,20 +159,30 @@ pub(super) fn is_space(gap: &str) -> bool {
 /// The amount that ends just before word `unit`, with only whitespace and
 /// no paragraph break after it.
 pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amount> {
+    amount_ending_at(src, toks, unit, toks[unit].start as usize)
+}
+
+/// As above, but the boundary may be a dash between counts rather
+/// than the start of the next token.
+pub(super) fn amount_ending_at(src: &str, toks: &[Span], unit: usize, end: usize) -> Option<Amount> {
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
-    // A number right after `$` is a price, which the time window never
-    // takes: it is no whole part of the fraction after it (`$5 1/2 hour
-    // ago`, `$5 ½ hour ago`).
-    let priced = |k: usize| src[..toks[k].start as usize].ends_with('$');
+    // A number beside a price sign is a price, which the time window
+    // never takes: it is no whole part of the fraction after it (`$5 1/2
+    // hour ago`, `€5 ½ hour ago`, `5€ 1/2 hour ago`). A glyph glued to
+    // the whole (`$5½ hour ago`) is part of its number instead: the
+    // `turbo_numeric` money scan reads no vulgar fraction, and although
+    // the grammar money reader can read `$5½` as 5.5 where a window
+    // covers it, before a length the glued number stays with the length.
+    let priced = |k: usize| is_currency_adjacent(src, toks[k].start as usize, toks[k].end as usize);
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
-    let tail = &src[tail_start..toks[unit].start as usize];
+    let tail = &src[tail_start..end];
     if let Some(at) = vulgar_before(tail) {
         // A vulgar fraction may start a paragraph: the whole number
         // before it then belongs to the paragraph before.
-        let whole = prev.filter(|&p| is_whole(word(p)) && !priced(p) && joins_words(&tail[..at]));
+        let whole = prev.filter(|&p| is_whole(word(p)) && (!priced(p) || at == 0) && joins_words(&tail[..at]));
         let halves = tail[at..].starts_with('½');
         return Some(match whole {
             Some(p) => Amount { start: toks[p].start, first: p, fraction: true, halves },
@@ -159,13 +195,34 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let p = prev?;
     let plain = Amount { start: toks[p].start, first: p, fraction: has_decimal(word(p)), halves: has_half(word(p)) };
     let whole_before = |k: usize| k.checked_sub(1).filter(|&w| is_whole(word(w)) && is_space(gap(w, k)));
+    // A decimal with no whole part: `.5 months`, `,5 meses`, its mark in
+    // the word or just before it. After a digit it is the decimal part of
+    // a number the words split (`3000000.5`), which is no such amount.
+    let lead = &src[..toks[p].start as usize];
+    let bare = |before: &str| !before.ends_with(|c: char| c.is_alphanumeric());
+    let bare_halves = |digits: &str| digits.trim_end_matches('0') == "5";
+    if let Some(digits) = word(p).strip_prefix(['.', ',']).filter(|d| is_whole(d))
+        && bare(lead)
+    {
+        return Some(Amount { fraction: true, halves: bare_halves(digits), ..plain });
+    }
     if is_whole(word(p)) {
+        if let Some(mark) = lead.strip_suffix(['.', ',']).filter(|before| bare(before)) {
+            return Some(Amount {
+                start: u32::try_from(mark.len()).ok()?,
+                first: p,
+                fraction: true,
+                halves: bare_halves(word(p)),
+            });
+        }
         let Some(numerator) = p.checked_sub(1).filter(|&n| is_whole(word(n)) && gap(n, p) == "/") else {
             return Some(plain);
         };
-        let first = whole_before(numerator).filter(|&w| !priced(w)).unwrap_or(numerator);
-        let halves = is_halves(word(numerator), word(p));
-        return Some(Amount { start: toks[first].start, first, fraction: true, halves });
+        let whole = whole_before(numerator).filter(|&w| !priced(w));
+        let first = whole.unwrap_or(numerator);
+        let fraction = whole.is_some() || !is_whole_slash(word(numerator), word(p));
+        let halves = fraction && is_halves(word(numerator), word(p));
+        return Some(Amount { start: toks[first].start, first, fraction, halves });
     }
     let counted_before =
         |k: usize| k.checked_sub(1).filter(|&w| (is_whole(word(w)) || is(w, is_number_word)) && is_space(gap(w, k)));
@@ -207,6 +264,10 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     if is_number(word(p)) {
         return Some(plain);
     }
+    // Dutch `anderhalf` is one and a half: `anderhalve maand`.
+    if is(p, |w| matches!(w, "anderhalf" | "anderhalve")) {
+        return Some(Amount { fraction: true, halves: true, ..plain });
+    }
     // A written count is a whole amount, so a sum that opens with one is
     // walked like its digits: `two months` in `two months and half a day
     // ago`.
@@ -225,17 +286,14 @@ pub(super) fn is_number_word(lower: &str) -> bool {
     crate::lang_model::is_es_number_word(base)
         || matches!(
             base,
-            "zero" | "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine"
-                | "ten" | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen"
-                | "eighteen" | "nineteen" | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy"
-                | "eighty" | "ninety" | "hundred" | "thousand" | "million" | "billion"
-                | "un" | "una" | "doscientos" | "doscientas" | "trescientos" | "trescientas" | "cuatrocientos"
-                | "cuatrocientas" | "quinientos" | "quinientas" | "seiscientos" | "seiscientas" | "setecientos"
-                | "setecientas" | "ochocientos" | "ochocientas" | "novecientos" | "novecientas"
-                | "nul" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
-                | "negen" | "tien" | "elf" | "twaalf" | "dertien" | "veertien" | "vijftien" | "zestien"
-                | "zeventien" | "achttien" | "negentien" | "twintig" | "dertig" | "veertig" | "vijftig"
-                | "zestig" | "zeventig" | "tachtig" | "negentig" | "honderd"
+            "zero" | "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
+                | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen" | "eighteen" | "nineteen"
+                | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy" | "eighty" | "ninety" | "hundred" | "thousand" | "million" | "billion"
+                | "un" | "una" | "doscientos" | "doscientas" | "trescientos" | "trescientas" | "cuatrocientos" | "cuatrocientas"
+                | "quinientos" | "quinientas" | "seiscientos" | "seiscientas" | "setecientos" | "setecientas" | "ochocientos" | "ochocientas" | "novecientos" | "novecientas"
+                | "nul" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht" | "negen" | "tien" | "elf" | "twaalf"
+                | "dertien" | "veertien" | "vijftien" | "zestien" | "zeventien" | "achttien" | "negentien" | "twintig" | "dertig" | "veertig"
+                | "vijftig" | "zestig" | "zeventig" | "tachtig" | "negentig" | "honderd"
         )
         || is_nl_compound_cardinal(base)
 }
@@ -244,9 +302,7 @@ pub(super) fn is_number_word(lower: &str) -> bool {
 /// `tweehonderd`), excluding scale compounds like `duizend` or `miljoen`.
 #[rustfmt::skip]
 fn is_nl_compound_cardinal(lower: &str) -> bool {
-    const SUFFIXES: &[&str] = &[
-        "twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig", "honderd",
-    ];
+    const SUFFIXES: &[&str] = &["twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig", "honderd"];
     SUFFIXES.iter().any(|s| lower.len() > s.len() && lower.ends_with(s))
 }
 
@@ -303,12 +359,12 @@ pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<
 pub(super) fn halved_amount(src: &str, toks: &[Span], unit: usize) -> Amount {
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
-    let priced = |k: usize| src[..toks[k].start as usize].ends_with('$');
+    let priced = |k: usize| is_currency_adjacent(src, toks[k].start as usize, toks[k].end as usize);
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];
     if let Some(at) = vulgar_before(tail) {
-        let whole = prev.filter(|&p| is_whole(word(p)) && !priced(p) && joins_words(&tail[..at]));
+        let whole = prev.filter(|&p| is_whole(word(p)) && (!priced(p) || at == 0) && joins_words(&tail[..at]));
         let halves = tail[at..].starts_with('½');
         return match whole {
             Some(p) => Amount { start: toks[p].start, first: p, fraction: true, halves },
@@ -396,200 +452,31 @@ fn percent_in_two_words(src: &str, toks: &[Span], link: usize, first: usize) -> 
     })
 }
 
-/// Drops the quantities with a half after them and no paragraph break
-/// between (`3 meter en een half`, `2 miles and a half`, `3 km y medio`,
-/// `50% and a half`, `een maand en een half na vandaag`): such a quantity
-/// reads only its whole unit, so it is refused and stays free text. The
-/// half closes the quantity only when it is no other unit's: the grammar
-/// read it in a quantity of its own (`3 meters and a half square meter`),
-/// or its unit follows it (`3 meter and a half liter`, `3 km y medio
-/// litro`). Then the quantity before it stays.
-///
-/// A quantity with a half right after a hundred or a thousand in its
-/// amount (`a hundred and a half kilometers`) is refused the same way:
-/// [`half_after_hundred`].
-pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryFilter>) {
-    if quantities.is_empty() {
-        return;
-    }
-    let src = doc.source();
-    let toks = source_word_spans(doc);
-    let read_apart =
-        |half: usize| quantities.iter().any(|q| q.span.start <= toks[half].start && toks[half].end <= q.span.end);
-    let halved: Vec<Span> = quantities
-        .iter()
-        .filter(|q| {
-            let link = toks.partition_point(|t| t.start < q.span.end);
-            half_after_span(src, &toks, q.span.end, link)
-                .is_some_and(|half| !read_apart(half) && !unit_follows_half(src, &toks, link, half))
-                || half_after_hundred(src, &toks, q.span)
-        })
-        .map(|q| q.span)
-        .collect();
-    quantities.retain(|q| !halved.contains(&q.span));
-}
-
-/// A half word in the English, Spanish or Dutch number grammars: `half`,
-/// `halve`, `medio`, `media`.
-fn is_half_word(lower: &str) -> bool {
-    matches!(lower, "half" | "halve" | "medio" | "media")
-}
-
-/// Whether the words in `span` hold a half right after a hundred or a
-/// thousand: `a hundred and a half`, `a thousand and one half`, `honderd
-/// en een half`, `honderd en een halve`, `tweehonderd en een half`,
-/// `ciento y medio`. The half may be half of the hundred (`ciento y
-/// medio` is 150), so the amount has no reading.
-fn half_after_hundred(src: &str, toks: &[Span], span: Span) -> bool {
-    let first = toks.partition_point(|t| t.end <= span.start);
-    let end = toks.partition_point(|t| t.start < span.end);
-    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
-    (first..end).any(|k| {
-        if !is(k, is_half_word) {
-            return false;
-        }
-        let counted = k.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "one" | "een" | "één")));
-        let link = counted.unwrap_or(k).checked_sub(1).filter(|&l| is(l, |w| matches!(w, "and" | "en" | "y")));
-        link.and_then(|l| l.checked_sub(1)).is_some_and(|w| w >= first && hundred(src, toks, w))
-    })
-}
-
-/// Whether the words in `span`, a time reading, hold a unit with a half
-/// after it and a hundred or a scale in the count before it: `a hundred
-/// days and a half`, `cien días y medio`, `tweehonderd dagen en een half`.
-/// As in money (`three hundred dollars and a half`), the half may be half
-/// of the hundred, so the length has no reading. So does a count that a
-/// hundred or a scale goes on into before the reading (`a hundred - 5
-/// days and a half`, `cien y 5 días y medio`), as in money:
-/// [`scale_goes_on`]. After digits or a count with no hundred it is half
-/// of one unit (`100 days and a half`, `three days and a half`). When the
-/// reading goes on with a unit of time, the half opens that unit and is
-/// its own (`a hundred days and a half hour`).
-fn half_after_scaled_unit(src: &str, toks: &[Span], span: Span) -> bool {
-    let first = toks.partition_point(|t| t.end <= span.start);
-    let end = toks.partition_point(|t| t.start < span.end);
-    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
-    let led = scale_goes_on(src, toks, first) == Some(true);
-    (first..end).any(|unit| {
-        (led || (first..unit).any(|k| is(k, |w| scale_power(w).is_some())))
-            && (unit + 1..end.min(unit + 4)).any(|half| {
-                unit_before_half(src, toks, half) == Some(unit)
-                    && !(half + 1 < end && is(half + 1, super::refused_shifts::is_unit))
-            })
-    })
-}
-
-/// Drops the lengths with a half right after a hundred or a thousand
-/// (`a hundred and a half days`) or after the unit of one (`a hundred
-/// days and a half`), which have no reading: [`half_after_hundred`],
-/// [`half_after_scaled_unit`].
-pub(super) fn drop_hundred_halves(doc: &Document, filters: &mut Vec<QueryFilter>) {
-    let src = doc.source();
-    if !filters.iter().any(|f| {
-        f.surface.split(|c: char| !c.is_alphabetic()).any(|w| !w.is_empty() && with_lowercase(w, is_half_word))
-    }) {
-        return;
-    }
-    let toks = source_word_spans(doc);
-    filters.retain(|f| !half_after_hundred(src, &toks, f.span) && !half_after_scaled_unit(src, &toks, f.span));
-}
-
-/// A word that ends a written amount and starts the length's unit:
-/// `days`, `business days`.
-fn is_unit_start(lower: &str) -> bool {
-    super::refused_shifts::is_unit(lower) || matches!(lower, "business" | "working")
-}
-
-/// A denominator, the fraction of a mixed number, or the unit alone. The
-/// amount reader then refuses a paragraph break before it.
-fn may_start_inside(src: &str, filter: &QueryFilter) -> bool {
-    let before = src[..filter.span.start as usize].trim_end();
-    before.ends_with(|c: char| c == '/' || c.is_ascii_digit() || is_vulgar(c))
-}
-
-/// Check for a joining word before collecting the source spans.
-fn may_end_inside(src: &str, filter: &QueryFilter) -> bool {
-    let after = src[filter.span.end as usize..].trim_start();
-    let link = after.split(char::is_whitespace).next().unwrap_or_default();
-    ["and", "y", "en"].iter().any(|w| link.eq_ignore_ascii_case(w))
-}
-
-/// A shorter reading can end at the unit, as in `in 1 month` when the
-/// query says `in 1 month and a half`. The filter must count the unit.
-/// In `last week and half a dozen refunds`, the half starts a new phrase.
-fn ends_before_half(src: &str, toks: &[Span], span: Span) -> bool {
-    let unit = toks.partition_point(|t| t.end < span.end);
-    if !toks
-        .get(unit)
-        .is_some_and(|t| t.end == span.end && with_lowercase(&src[t.range()], super::refused_shifts::is_unit))
-    {
-        return false;
-    }
-    let amount = halved_amount(src, toks, unit);
-    amount.first < unit
-        && amount.start >= span.start
-        && (unit + 2..toks.len().min(unit + 4)).any(|last| unit_before_half(src, toks, last) == Some(unit))
-}
-
-/// Drop a time or quantity filter that reads only part of a fraction.
-pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
-    let src = doc.source();
-    if !filters.iter().any(|f| may_start_inside(src, f) || may_end_inside(src, f)) {
-        return;
-    }
-    let toks = source_word_spans(doc);
-    // Selected filters are ordered and disjoint. The last digits of a
-    // date or clock cannot count toward a later length (`12:30 1/2 hour`).
-    let mut previous_end = 0;
-    filters.retain(|f| {
-        if may_end_inside(src, f) && ends_before_half(src, &toks, f.span) {
-            return false;
-        }
-        let boundary = std::mem::replace(&mut previous_end, f.span.end);
-        if !may_start_inside(src, f) {
-            return true;
-        }
-        let toks = &toks[toks.partition_point(|t| t.end <= boundary)..];
-        // The filter starts on a word, or on a fraction symbol, which
-        // has no word span: `½ hours ago` in `3000000 ½ hours ago`.
-        let at = toks.partition_point(|t| t.start < f.span.start);
-        let on_symbol = src[f.span.start as usize..].starts_with(is_vulgar);
-        if toks.get(at).is_none_or(|t| t.start != f.span.start && !on_symbol) {
-            return true;
-        }
-        let unit = (at..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));
-        !unit.and_then(|u| amount_before(src, toks, u)).is_some_and(|a| a.fraction && a.start < f.span.start)
-    });
-}
-
 #[test]
 fn a_half_or_a_written_count_before_its_unit() {
     // The amount before the last word, as its first word and whether it
     // holds a fraction.
-    for (src, want) in [
-        ("medio año", Some(("medio", true))),
-        ("día y media semana", Some(("media", true))),
-        ("2 y media semanas", Some(("2", true))),
-        ("day and a half week", Some(("a", true))),
-        ("two and a half weeks", Some(("two", true))),
-        ("half a day", Some(("half", true))),
-        ("een halve maand", Some(("een", true))),
-        ("een half jaar", Some(("een", true))),
-        ("2 en een half jaar", Some(("2", true))),
-        ("eerste halve maand", None),
-        ("eerste half jaar", None),
-        ("half week", Some(("half", true))),
-        ("than half week", Some(("half", true))),
-        ("first half week", None),
-        ("two months", Some(("two", false))),
-        ("twenty one days", Some(("twenty", false))),
-        ("a day", Some(("a", false))),
-        ("the day", None),
-    ] {
+    #[rustfmt::skip]
+    let cases = [
+        ("medio año", Some(("medio", true))), ("día y media semana", Some(("media", true))),
+        ("2 y media semanas", Some(("2", true))), ("day and a half week", Some(("a", true))),
+        ("two and a half weeks", Some(("two", true))), ("half a day", Some(("half", true))),
+        ("een halve maand", Some(("een", true))), ("een half jaar", Some(("een", true))),
+        ("2 en een half jaar", Some(("2", true))), ("eerste halve maand", None), ("eerste half jaar", None),
+        ("half week", Some(("half", true))), ("than half week", Some(("half", true))), ("first half week", None),
+        ("two months", Some(("two", false))), ("twenty one days", Some(("twenty", false))),
+        ("a day", Some(("a", false))), ("the day", None),
+        ("4/2 quarters", Some(("4", false))), ("3/2 quarters", Some(("3", true))), ("1 4/2 quarters", Some(("1", true))),
+    ];
+    for (src, want) in cases {
         let mut toks = Vec::new();
-        for word in src.split(' ') {
-            let start = toks.last().map_or(0, |t: &Span| t.end + 1);
-            toks.push(Span::new(start, start + word.len() as u32));
+        for (at, word) in src.match_indices(|c: char| c.is_alphanumeric()) {
+            let start = at as u32;
+            if toks.last().is_some_and(|t: &Span| t.end == start) {
+                toks.last_mut().unwrap().end = start + word.len() as u32;
+            } else {
+                toks.push(Span::new(start, start + word.len() as u32));
+            }
         }
         let got = amount_before(src, &toks, toks.len() - 1);
         let first = got.map(|a| (&src[toks[a.first].range()], a.fraction));

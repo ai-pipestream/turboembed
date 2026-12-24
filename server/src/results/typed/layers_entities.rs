@@ -79,12 +79,22 @@ pub(crate) fn project_entity_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Opt
                             kind: l.kinds.label(l.kind[i]).to_owned(),
                             subject_entity: l.subject[i].get() as u32,
                             object_entity: l.object[i].get() as u32,
+                            iri: l.iri(ix).map(ToOwned::to_owned),
+                            scheme: l.scheme(ix).map(ToOwned::to_owned),
                         })),
                     }
                 })
                 .collect()
         }));
     }
+    if ty == TypeId::of::<Mentions>() || ty == TypeId::of::<Groups<Mentions>>() || ty == TypeId::of::<Speakers>() {
+        return project_coref_layer(cx, key);
+    }
+    project_lexical_layer(cx, key)
+}
+
+fn project_coref_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Option<TypedLayer> {
+    let ty = key.ty;
     if ty == TypeId::of::<Mentions>() {
         return Some(build_layer::<Mentions>(cx, key, |cx, l, mref| {
             let mref = mref.map(ToOwned::to_owned);
@@ -166,6 +176,11 @@ pub(crate) fn project_entity_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Opt
                 .collect()
         }));
     }
+    None
+}
+
+fn project_lexical_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Option<TypedLayer> {
+    let ty = key.ty;
     if ty == TypeId::of::<GlossaryTerms>() {
         return Some(build_layer::<GlossaryTerms>(cx, key, |cx, l, mref| {
             let mref = mref.map(ToOwned::to_owned);
@@ -230,6 +245,18 @@ pub(crate) fn project_entity_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Opt
                 .collect()
         }));
     }
+    if ty == TypeId::of::<WordTypes>()
+        || ty == TypeId::of::<Readings>()
+        || ty == TypeId::of::<Abbreviations>()
+        || ty == TypeId::of::<Matches>()
+    {
+        return project_word_and_match_layer(cx, key);
+    }
+    None
+}
+
+fn project_word_and_match_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Option<TypedLayer> {
+    let ty = key.ty;
     if ty == TypeId::of::<WordTypes>() {
         return Some(build_layer::<WordTypes>(cx, key, |cx, l, mref| {
             let mref = mref.map(ToOwned::to_owned);
@@ -352,6 +379,8 @@ fn project_entities(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
                         probability: raw,
                         calibrated_probability: cal,
                         abstention: ev.abstention_of(i).map(ToOwned::to_owned),
+                        iri: ev.iri_of(i).map(ToOwned::to_owned),
+                        scheme: ev.scheme_of(i).map(ToOwned::to_owned),
                     });
                 }
 
@@ -380,6 +409,8 @@ fn project_entities(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
                         canonical,
                         kb_id,
                         votes,
+                        iri: l.iri(ix).map(ToOwned::to_owned),
+                        scheme: l.scheme(ix).map(ToOwned::to_owned),
                     })),
                 }
             })

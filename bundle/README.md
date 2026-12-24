@@ -41,10 +41,20 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      built before `onnx_f16.py` was added to it cannot; build it again and
      pin the new id.
    - raw weights as safetensors (`produced_by` names `upstream`, a
-     PyTorch checkpoint among the upstream files, fetched and not carried,
-     and may name `dtype` and `container`), in `container` or the
-     reference container, by `bin_to_safetensors.py`: every tensor as
-     stored, for a model whose repository ships no safetensors file.
+     PyTorch checkpoint or a sharded checkpoint's index among the upstream
+     files, fetched and not carried, its shards among them too, and may
+     name `dtype`, `container` and `tied_left_out`), in
+     `container` or the reference container, by `bin_to_safetensors.py`:
+     every tensor as stored, for a model whose repository ships no
+     safetensors file. Tied keys are each written with their own bytes;
+     a key `tied_left_out` lists, an alias the tensor names never read,
+     is left out once the script finds it tied to a key it writes. An
+     image whose script predates this refuses a tied checkpoint and an
+     index; build it again and pin the new id. `test_bin_to_safetensors.py`
+     runs in the reference image, and in CI under its pinned torch,
+     safetensors and numpy whenever the bundle tool's tests run, with
+     `test_import_round_trip.py`, which makes the weights of a tied
+     checkpoint's import again from the recipe it derives.
    - a static-shape OpenVINO IR for the npu backend (`produced_by` names
      `from`), two files, the xml then its weights, in the reference
      container, by `onnx_to_openvino_ir.py`: the export's inputs reshaped
@@ -56,16 +66,20 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      conversion after the Hailo cut: `word_rows` and `attn_bias`,
      checked against the export on CPU before it is saved. If the recipe
      stages several local JSONL files, set `produced_by.calibration`
-     to the staged path of the one used for this check. An image
+     to the staged path of the one used for this check. The texts are
+     staged for the check only: the sealed bundle carries them when a
+     HEF names them as its `inputs`, and not otherwise. An image
      built before that script was added to it cannot; build it again and
      pin the new id (docs/npu.md).
    - a HEF for a Hailo device (`produced_by` names `from`, `container` and
-     `inputs`, and may name `compiler_optimization`), in the Dataflow
+     `inputs`, and may name `compiler_optimization` and `a16`), in the Dataflow
      Compiler container that `container` pins, by
      `bundle/hailo/hef_compile.py`: the export is cut at the
      word-embedding gather and the attention mask, quantized to 8 bits on
      the calibration texts `inputs` names, and compiled for `target` at a
-     frame of `fixed_seq` tokens. `compiler_optimization` `"max"` has the
+     frame of `fixed_seq` tokens. Layer kinds in `a16` use 16-bit activations
+     and weights. The MiniLM Hailo-10H recipe names `ew_add` and
+     `normalization`. `compiler_optimization` `"max"` has the
      compiler search for the fastest allocation of the graph on the
      device instead of the first that fits: the same weights and
      quantization, a HEF that runs faster, and a compile many times
@@ -84,8 +98,9 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
    whether the two runs gave the same bytes), and the manifest goes through the core's parser before
    it is written. For staged sealing, save the compiler diagnostic beside the HEF
    as `<file>.report.json`. Keep its reported calibration SHA-256, target,
-   sequence length, head count and compiler optimization. Add `container`
-   with the image name and digest actually used, which must match the recipe.
+   sequence length, head count, compiler optimization and `a16` settings.
+   Add `container` with the image name and digest actually used, which must
+   match the recipe.
    Add `reproducible` from two builds with the same image, inputs and settings:
    use `true` if their HEF bytes match and `false` if they differ. If either
    the image identity or the comparison is unavailable, obtain that evidence

@@ -22,6 +22,18 @@ impl Parser {
     }
 
     pub(crate) fn parse_lexed(&mut self, text: &str) {
+        self.parse_lexed_covered(text, &[]);
+    }
+
+    /// Parses with the chart left unseeded and rule-free inside `covered`
+    /// byte spans: no terminal and no rule-built node starts there. The
+    /// extended ISO timestamp reader calls this with the clock parts of the
+    /// literals it reads and prefers, whose chart readings selection would
+    /// drop as overlapping a reserved span anyway. A lexeme inside a
+    /// covered span stays matchable as a word for rules starting before
+    /// it, so `starts` keeps its word bit; only its node categories are
+    /// gone, and `starts` records exactly that.
+    pub(crate) fn parse_lexed_covered(&mut self, text: &str, covered: &[[u32; 2]]) {
         let n = self.lexed.len();
         self.chart.text_len = text.len();
         self.chart.nodes.clear();
@@ -29,15 +41,39 @@ impl Parser {
         self.chart.head.clear();
         self.chart.head.resize(n, NONE);
         self.times.clear();
+        self.starts.resize(n + 1, 0);
+        self.starts[n] = 0;
+        let mut covered_lex: Vec<(usize, usize)> = covered
+            .iter()
+            .map(|&[start, end]| {
+                let lex = &self.lexed.lexemes;
+                (lex.partition_point(|l| l.end <= start), lex.partition_point(|l| l.start < end))
+            })
+            .collect();
+        covered_lex.sort_unstable();
+        // The covered spans do not overlap and `s` only falls, so the last
+        // span that starts at or before `s` only moves back: one step per
+        // lexeme, however many literals the text holds.
+        let mut cover = covered_lex.len();
         let rules = self.grammar.rules();
         for s in (0..n).rev() {
+            while cover > 0 && covered_lex[cover - 1].0 > s {
+                cover -= 1;
+            }
+            if cover > 0 && s < covered_lex[cover - 1].1 {
+                self.starts[s] = word_bit(self.lexed.word(s));
+                continue;
+            }
             let first = self.chart.nodes.len();
             self.seed(s);
             let w = self.lexed.word(s);
-            let lo = self.by_word.partition_point(|(k, _)| k.as_str() < w);
-            let hi = lo + self.by_word[lo..].partition_point(|(k, _)| k.as_str() == w);
-            for k in lo..hi {
-                self.complete(text, rules, self.by_word[k].1, s, None);
+            let mut starts = word_bit(w);
+            let next = self.starts[s + 1];
+            for k in self.word_rules(w) {
+                let r = self.by_word[k].1;
+                if self.can_follow(r, next) {
+                    self.complete(text, rules, r, s, None);
+                }
             }
             let mut cursor = first;
             while cursor < self.chart.nodes.len() {
@@ -47,11 +83,18 @@ impl Parser {
                 if dim == Dim::DEAD {
                     continue;
                 }
+                starts |= category_bit(dim);
+                // Nonempty children always end at a position already
+                // completed by this right-to-left pass.
+                let next = self.starts[self.chart.nodes[id as usize].end as usize];
                 for k in 0..self.by_dim[usize::from(dim.0)].len() {
                     let r = self.by_dim[usize::from(dim.0)][k];
-                    self.complete(text, rules, r, s, Some(id));
+                    if self.can_follow(r, next) {
+                        self.complete(text, rules, r, s, Some(id));
+                    }
                 }
             }
+            self.starts[s] = starts;
         }
     }
 

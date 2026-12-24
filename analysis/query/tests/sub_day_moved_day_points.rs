@@ -194,11 +194,13 @@ fn a_negated_head_with_a_loose_hyphen_degrades_instead_of_bounding() {
     use QueryComparisonOp::{Eq, Gte, Range};
     let day_start = Some(local("2026-07-14T00:00"));
     let day_end = Some(local("2026-07-15T00:00"));
+    // The loose hyphen keeps the negation out of the head, and the stray
+    // negation word stays in the free text (`#4238`).
     let en_cases: &[(&str, &str, &str)] = &[
-        ("no less- than 3 hours after today", "less", "less than"),
-        ("not less- than 3 hours after today", "less", "not less than"),
+        ("no less- than 3 hours after today", "no less", "no less than"),
+        ("not less- than 3 hours after today", "not less", "not less than"),
     ];
-    let es_cases: &[(&str, &str)] = &[("no menos- de 3 horas después de hoy", "menos")];
+    let es_cases: &[(&str, &str)] = &[("no menos- de 3 horas después de hoy", "no menos")];
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
         for &(query, en_free, es_free) in en_cases {
@@ -212,7 +214,7 @@ fn a_negated_head_with_a_loose_hyphen_degrades_instead_of_bounding() {
                 "{language} {query:?}"
             );
         }
-        let free = if language == "en" { "menos de de" } else { "menos" };
+        let free = if language == "en" { "no menos de de" } else { "no menos" };
         for &(query, _) in es_cases {
             assert_eq!(
                 rows(&analyzer, query),
@@ -320,66 +322,53 @@ fn negated_less_than_includes_the_shifted_instant_and_later_times() {
     ]);
 }
 
-/// The Dutch negated form reads as a lower bound, but it takes no
-/// separator or hyphen joinings: a joined negation degrades to the
-/// duration and the plain day move, with the cue words as free text.
+/// Joined Dutch negation keeps the same lower bound as the spaced head.
 #[test]
 fn dutch_negated_less_than_keeps_its_lower_bound() {
-    use QueryComparisonOp::{Eq, Gte};
     let analyzer = analyzer("nl");
-    assert_eq!(
-        rows(&analyzer, "niet minder dan 3 uur na vandaag"),
-        (
-            vec![("niet minder dan 3 uur na vandaag".to_owned(), Gte, Some(local("2026-07-14T03:00")), None)],
-            String::new()
-        )
-    );
-    assert_eq!(
-        rows(&analyzer, "niet-minder-dan 3 uur na vandaag"),
-        (
-            vec![
-                ("3 uur".to_owned(), Eq, None, None),
-                ("na vandaag".to_owned(), Gte, Some(local("2026-07-15T00:00")), None),
-            ],
-            "niet minder dan".to_owned()
-        )
-    );
+    for query in ["niet minder dan 3 uur na vandaag", "niet-minder-dan 3 uur na vandaag"] {
+        assert_eq!(
+            rows(&analyzer, query),
+            (vec![(query.to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-14T03:00")), None)], String::new())
+        );
+    }
 }
 
-/// Bare three-part durations joined by separators keep their cue as
-/// free text and read the duration alone.
+/// Bare three-part durations joined by separators: `no mas de` is one
+/// head with its duration, as it is spaced, and `not menos de`, which is
+/// no head, keeps its words as free text and the duration alone.
 #[test]
-fn joined_bare_durations_read_the_duration_alone() {
-    use QueryComparisonOp::Eq;
+fn joined_bare_durations_read_a_whole_head_or_the_duration_alone() {
+    use QueryComparisonOp::{Eq, Lte};
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
-        for (query, free) in [
-            ("no\u{2060}mas\u{2060}de 3 dias", "no\u{2060}mas\u{2060}de"),
-            ("not\u{2060}menos\u{2060}de 3 dias", "not\u{2060}menos\u{2060}de"),
+        for (query, surface, op, free) in [
+            ("no\u{2060}mas\u{2060}de 3 dias", "no\u{2060}mas\u{2060}de 3 dias", Lte, ""),
+            ("not\u{2060}menos\u{2060}de 3 dias", "3 dias", Eq, "not\u{2060}menos\u{2060}de"),
         ] {
             assert_eq!(
                 rows(&analyzer, query),
-                (vec![("3 dias".to_owned(), Eq, None, None)], free.to_owned()),
+                (vec![(surface.to_owned(), op, None, None)], free.to_owned()),
                 "{language} {query:?}"
             );
         }
     }
 }
 
-/// A no-less shift the clock cannot show whole is no lower bound: the
-/// rule refuses it instead of truncating the inclusive bound, so no
-/// filter spans the whole query.
+/// A no-less shift the clock cannot show whole bounds the second the
+/// moved instant lands in from below, as a whole shift bounds its own
+/// second: one filter spans the whole query.
 #[test]
-fn a_subsecond_no_less_shift_is_no_lower_bound() {
-    for (language, query) in [
-        ("en", "no less than 1.5 seconds after today"),
-        ("en", "not less than 1.5 seconds after today"),
-        ("en", "no less than 1 day and 1.5 seconds after today"),
-        ("nl", "niet minder dan 1,5 seconde na vandaag"),
+fn a_subsecond_no_less_shift_bounds_the_second_it_lands_in() {
+    use QueryComparisonOp::Gte;
+    for (language, query, start) in [
+        ("en", "no less than 1.5 seconds after today", "2026-07-14T00:00:01"),
+        ("en", "not less than 1.5 seconds after today", "2026-07-14T00:00:01"),
+        ("en", "no less than 1 day and 1.5 seconds after today", "2026-07-15T00:00:01"),
+        ("nl", "niet minder dan 1,5 seconde na vandaag", "2026-07-14T00:00:01"),
     ] {
-        let analyzer = analyzer(language);
-        let (got, _) = rows(&analyzer, query);
-        assert!(got.iter().all(|(surface, ..)| surface != query), "{language} {query:?}: {got:?}");
+        let row = (query.to_owned(), Gte, Some(local(start)), None);
+        assert_eq!(rows(&analyzer(language), query), (vec![row], String::new()), "{language} {query:?}");
     }
 }
 

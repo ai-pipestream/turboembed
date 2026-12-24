@@ -21,6 +21,10 @@ fn the_backend_is_linked_before_the_cpu_and_names_itself() {
 fn listing_turns_the_runtime_s_page_faults_off() {
     let Some(_) = gpu_device("listing_turns_the_runtime_s_page_faults_off") else { return };
     let faults = turbo::ze::page_faults_off();
+    if cfg!(windows) {
+        assert_eq!(*faults, turbo::ze::Faults::NotHere, "Windows uses the registry");
+        return;
+    }
     if *faults != turbo::ze::Faults::Off {
         println!("listing_turns_the_runtime_s_page_faults_off: skipped: {}", faults.describe());
         return;
@@ -33,6 +37,7 @@ fn listing_turns_the_runtime_s_page_faults_off() {
 
 /// The PCI device ids of the Intel GPUs the kernel has bound a compute
 /// driver to, one per render node.
+#[cfg(target_os = "linux")]
 fn intel_gpus() -> Vec<u32> {
     let mut ids = Vec::new();
     let Ok(dir) = std::fs::read_dir("/sys/class/drm") else { return ids };
@@ -56,6 +61,7 @@ fn intel_gpus() -> Vec<u32> {
 /// The version in an installed library's file name: libze_loader.so.1
 /// links to libze_loader.so.1.28.2, which is "1.28.2". None where the
 /// library is not in one of the usual directories.
+#[cfg(target_os = "linux")]
 fn installed_version(soname: &str) -> Option<String> {
     let lib = ["/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib"]
         .iter()
@@ -64,13 +70,37 @@ fn installed_version(soname: &str) -> Option<String> {
     Some(name.strip_prefix(soname.trim_end_matches(".1"))?.trim_start_matches('.').to_owned())
 }
 
-/// Every Intel GPU the kernel drives is listed, and each reads as the
-/// hardware and software it is.
+/// Ask the loader directly for the GPU PCI IDs. This works on Windows,
+/// where there are no DRM render nodes to inspect.
+fn driver_gpus(api: &turbo::ze::Api) -> Vec<u32> {
+    use turbo::ze::{
+        DeviceProperties, InitDriverTypeDesc, STRUCTURE_TYPE_DEVICE_PROPERTIES, STRUCTURE_TYPE_INIT_DRIVER_TYPE_DESC,
+        list,
+    };
+    const GPU_DRIVERS: u32 = 1; // ZE_INIT_DRIVER_TYPE_FLAG_GPU
+    const GPU: u32 = 1; // ZE_DEVICE_TYPE_GPU
+    let mut desc =
+        InitDriverTypeDesc { stype: STRUCTURE_TYPE_INIT_DRIVER_TYPE_DESC, p_next: ptr::null(), flags: GPU_DRIVERS };
+    let drivers = list("test", "zeInitDrivers", |n, out| unsafe { (api.init_drivers)(n, out, &mut desc) }).unwrap();
+    let mut ids = Vec::new();
+    for driver in drivers {
+        let devices = list("test", "zeDeviceGet", |n, out| unsafe { (api.device_get)(driver, n, out) }).unwrap();
+        for device in devices {
+            let mut p = DeviceProperties { stype: STRUCTURE_TYPE_DEVICE_PROPERTIES, ..Default::default() };
+            assert_eq!(unsafe { (api.device_get_properties)(device, &mut p) }, 0);
+            if p.kind == GPU && p.vendor_id == 0x8086 {
+                ids.push(p.device_id);
+            }
+        }
+    }
+    ids.sort();
+    ids
+}
+
 #[test]
-fn the_devices_listed_are_the_kernels() {
+fn listed_devices_match_the_driver() {
     let _t = turn();
     let rt = Rt::new();
-    let want = intel_gpus();
     let listed = rt.listed();
     if listed.is_empty() {
         // No GPU, or one without the compute runtime: the listing says
@@ -79,16 +109,22 @@ fn the_devices_listed_are_the_kernels() {
             turbo_pins::device_skip_allowed("levelzero"),
             "the levelzero backend lists no device; TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip"
         );
-        println!("the_devices_listed_are_the_kernels: skipped: the levelzero backend lists no device");
+        println!("listed_devices_match_the_driver: skipped: the levelzero backend lists no device");
         return;
     }
-    assert_eq!(listed.len(), want.len(), "the kernel drives {want:x?}");
+    let api = &ze().api;
+    let want = driver_gpus(api);
+    #[cfg(target_os = "linux")]
+    assert_eq!(want, intel_gpus(), "the driver and DRM disagree");
+    assert_eq!(listed.len(), want.len(), "the driver lists {want:x?}");
     let mut archs: Vec<String> = listed.iter().map(|&i| field(&rt.info(i).arch)).collect();
     archs.sort();
     let mut expect: Vec<String> =
         want.iter().map(|&id| if id == 0xe223 { "b70".to_owned() } else { format!("intel-{id:04x}") }).collect();
     expect.sort();
     assert_eq!(archs, expect);
+    let version = api.loader_version();
+    #[cfg(target_os = "linux")]
     let (loader, driver) = (installed_version("libze_loader.so.1"), installed_version("libze_intel_gpu.so.1"));
     for (ordinal, &i) in listed.iter().enumerate() {
         let d = rt.info(i);
@@ -97,14 +133,21 @@ fn the_devices_listed_are_the_kernels() {
         assert_eq!(d.unified_memory, u32::from(d.kind == TURBO_DEVICE_IGPU));
         assert_eq!(field(&d.vendor), "Intel");
         assert!(!field(&d.name).is_empty(), "the driver names it");
+        assert_eq!(field(&d.runtime_version), version);
+        assert!(!field(&d.driver_version).is_empty());
+        #[cfg(target_os = "linux")]
         if let Some(loader) = &loader {
             assert_eq!(&field(&d.runtime_version), loader, "the loader's version");
         }
+        #[cfg(target_os = "linux")]
         if let Some(build) = driver.as_ref().and_then(|v| v.rsplit('.').next()) {
             assert!(field(&d.driver_version).ends_with(&format!(".{build}")), "the installed driver's build {build}");
         }
         assert!(d.memory_total > 0);
-        assert!(d.memory_free > 0 && d.memory_free <= d.memory_total, "sysman reads free memory");
+        assert!(d.memory_free <= d.memory_total);
+        // Linux reads DRM. Without Sysman, Windows reports zero (unknown).
+        #[cfg(target_os = "linux")]
+        assert!(d.memory_free > 0, "DRM reads free memory");
         println!(
             "levelzero device {ordinal}: {}, arch {}, loader {}, driver {}, {} of {} bytes free",
             field(&d.name),
@@ -117,7 +160,10 @@ fn the_devices_listed_are_the_kernels() {
     }
     let first = listed[0];
     assert_eq!(listed, (first..first + listed.len() as u32).collect::<Vec<_>>(), "a backend's devices are contiguous");
-    assert!((first + listed.len() as u32..rt.count()).all(|i| field(&rt.info(i).backend) == "cpu"), "then the cpu");
+    // Other accelerators, including an NPU, can come between the GPU and CPU.
+    let cpu = first_of(rt.0, "cpu").expect("CPU backend");
+    assert!(cpu >= first + listed.len() as u32);
+    assert!((cpu..rt.count()).all(|i| field(&rt.info(i).backend) == "cpu"), "CPU devices are last");
 }
 
 #[test]
@@ -148,7 +194,7 @@ fn runtimes_on_many_threads_list_the_same_devices() {
 #[test]
 fn embed_is_offered_in_f32_and_f16_as_sessions_run_it() {
     let _t = turn();
-    let Some(_) = gpu_device("embed_is_offered_in_f32_and_f16_as_sessions_run_it") else { return };
+    let Some(_) = encoder_gpu("embed_is_offered_in_f32_and_f16_as_sessions_run_it") else { return };
     let l = on_gpu(&tiny_bundle());
     for p in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST, TURBO_PRECISION_EXACT] {
         let mut cap: turbo_capability = unsafe { std::mem::zeroed() };
@@ -183,12 +229,27 @@ fn arch_of(l: &Loaded) -> [c_char; 32] {
 #[test]
 fn selection_picks_the_gpu() {
     let _t = turn();
-    let Some(dev) = gpu_device("selection_picks_the_gpu") else { return };
+    let Some(dev) = encoder_gpu("selection_picks_the_gpu") else { return };
     let rt = Rt::new();
     let mut pick = 99u32;
-    let mut reason = [0 as c_char; 256];
-    let rc = unsafe { turbo_runtime_select(rt.0, TURBO_TASK_EMBED, &mut pick, reason.as_mut_ptr(), 256, null_err()) };
+    let mut reason = [0 as c_char; TURBO_ERROR_MESSAGE_LEN];
+    let rc = unsafe {
+        turbo_runtime_select(rt.0, TURBO_TASK_EMBED, &mut pick, reason.as_mut_ptr(), reason.len() as u32, null_err())
+    };
     assert_eq!(rc, 0, "{}", field(&reason));
     assert_eq!(pick, dev, "{}", field(&reason));
     assert!(field(&reason).contains("(levelzero "), "{}", field(&reason));
+}
+
+/// Only Level Zero's refusal of a GPU without 2D block reads lets a device
+/// test skip a listed device: an UNSUPPORTED cell for any other reason, or
+/// the same words from another backend, does not, so the test runs and
+/// fails with the real error.
+#[test]
+fn only_the_block_reads_refusal_lets_a_listed_device_be_skipped() {
+    let refusal =
+        format!("the encoder's kernels read with {}; this GPU's IP is 12.70", turbo::levelzero::NO_BLOCK_READS);
+    assert!(lacks_block_reads("levelzero", &refusal));
+    assert!(!lacks_block_reads("levelzero", "the device's driver gives no f16 support"));
+    assert!(!lacks_block_reads("cuda", &refusal));
 }

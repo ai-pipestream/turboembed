@@ -36,7 +36,8 @@ pub use lexical::LexicalRelationScorer;
 use std::fmt;
 use std::sync::Arc;
 
-use turbo_analysis::{ModelRef, Span};
+use turbo_analysis::{Error, ModelRef, Span};
+use turbo_analysis_embed::RunFailure;
 
 /// One relation label and how it applies.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,16 +51,36 @@ pub struct RelationLabel {
     /// written once, its head the mention that comes first. Its domain and
     /// range must then be the same.
     pub symmetric: bool,
-    /// The entity kinds the head may have; `None` allows any.
+    /// The entity kinds or concept IRIs the head may have; `None` allows any.
     pub domain: Option<Vec<String>>,
-    /// The entity kinds the tail may have; `None` allows any.
+    /// The entity kinds or concept IRIs the tail may have; `None` allows any.
     pub range: Option<Vec<String>>,
+    /// Optional absolute concept IRI (RFC 3987) copied onto every relation and
+    /// evidence row this label produces.
+    pub iri: Option<String>,
+    /// Optional concept-scheme identifier copied alongside `iri`.
+    pub scheme: Option<String>,
 }
 
 impl RelationLabel {
     /// A directed label with no constraints and the default threshold.
     pub fn new(name: impl Into<String>) -> RelationLabel {
-        RelationLabel { name: name.into(), threshold: None, symmetric: false, domain: None, range: None }
+        RelationLabel {
+            name: name.into(),
+            threshold: None,
+            symmetric: false,
+            domain: None,
+            range: None,
+            iri: None,
+            scheme: None,
+        }
+    }
+
+    /// Attaches an optional concept IRI and scheme identifier to `self`.
+    pub fn with_concept(mut self, iri: Option<impl Into<String>>, scheme: Option<impl Into<String>>) -> Self {
+        self.iri = iri.map(Into::into);
+        self.scheme = scheme.map(Into::into);
+        self
     }
 }
 
@@ -186,6 +207,16 @@ pub enum RelationError {
         label: Option<String>,
         threshold: f64,
     },
+    /// A label's concept IRI is not a valid RFC 3987 absolute IRI.
+    InvalidIri {
+        label: String,
+        detail: String,
+    },
+    /// A label's concept-scheme identifier is blank or contains control characters.
+    InvalidScheme {
+        label: String,
+        detail: String,
+    },
     /// A named limit exceeded: `limit` is the field (`max_labels`,
     /// `max_mentions`, `max_pairs`), `max` its value, `got` what the
     /// request held (for pairs, the count when the limit was passed).
@@ -201,6 +232,31 @@ pub enum RelationError {
     BadScorerOutput(String),
     /// The scorer itself failed.
     Scorer(String),
+    /// The scorer's model had no session free and no room left to wait
+    /// for one: refused for now, so the same call may be made again.
+    Busy(String),
+}
+
+impl RelationError {
+    /// A scorer's encoder run that gave nothing: [`Busy`](Self::Busy)
+    /// when it was only refused for now, else [`Scorer`](Self::Scorer).
+    pub fn of_run(failure: RunFailure) -> Self {
+        match failure.busy {
+            true => RelationError::Busy(failure.detail),
+            false => RelationError::Scorer(failure.detail),
+        }
+    }
+
+    /// `annotator`'s error for this: a limit and a refusal for now keep
+    /// their kinds, which a server may pass on; any other is its failure
+    /// with this as the text.
+    pub fn into_error(self, annotator: &'static str) -> Error {
+        match self {
+            RelationError::OverLimit { limit, max, got } => Error::over_limit(annotator, limit, max, got),
+            RelationError::Busy(_) => Error::Busy { annotator },
+            e => Error::Annotator { annotator, detail: e.to_string() },
+        }
+    }
 }
 
 impl fmt::Display for RelationError {
@@ -215,10 +271,13 @@ impl fmt::Display for RelationError {
                 write!(f, "label {l:?}: threshold {threshold} outside [0, 1]")
             }
             BadThreshold { label: None, threshold } => write!(f, "threshold {threshold} outside [0, 1]"),
+            InvalidIri { label, detail } => write!(f, "label {label:?}: {detail}"),
+            InvalidScheme { label, detail } => write!(f, "label {label:?}: {detail}"),
             OverLimit { limit, max, got } => write!(f, "{got} exceeds {limit} of {max}"),
             InvalidInput(d) => write!(f, "invalid input: {d}"),
             BadScorerOutput(d) => write!(f, "the scorer returned {d}"),
             Scorer(d) => write!(f, "the scorer failed: {d}"),
+            Busy(d) => write!(f, "the scorer is busy: {d}"),
         }
     }
 }
@@ -248,7 +307,15 @@ pub(crate) fn check(config: &ZeroShotRelationConfig, scorer: &dyn RelationScorer
         if l.name.trim().is_empty() {
             return Err(RelationError::BlankLabel(i));
         }
-        if labels[..i].iter().any(|o| o.name == l.name) {
+        if let Some(iri) = &l.iri {
+            turbo_analysis::iri::check_absolute_iri(iri)
+                .map_err(|detail| RelationError::InvalidIri { label: l.name.clone(), detail })?;
+        }
+        if let Some(scheme) = &l.scheme {
+            turbo_analysis::iri::check_scheme_id(scheme)
+                .map_err(|detail| RelationError::InvalidScheme { label: l.name.clone(), detail })?;
+        }
+        if labels[..i].iter().any(|o| (&o.name, &o.iri, &o.scheme) == (&l.name, &l.iri, &l.scheme)) {
             return Err(RelationError::DuplicateLabel(l.name.clone()));
         }
         if l.symmetric && l.domain != l.range {

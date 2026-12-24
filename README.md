@@ -375,7 +375,7 @@ test bundle in `testdata/`:
 cargo build --release -p turbo                    # add --features cuda, levelzero, npu, metal or hailo
 cc -std=c11 -I include docs/setup/embed.c -L target/release -lturbo \
     -Wl,-rpath,$PWD/target/release -o embed
-./embed testdata/tiny-bert-bundle 0 model
+./embed testdata/tiny-bert-bundle cpu model
 ```
 
 Build a bundle and serve it over gRPC. A potion static model needs no
@@ -387,6 +387,12 @@ Docker and need the reference image built first
 cargo run --release -p turbo-bundle -- make \
     minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M
 cargo build --release -p turbo-kserve             # add --features cuda for CUDA
+```
+
+Start the server. It prints `turbo-kserve: ready` once the bundle is
+loaded:
+
+```sh
 target/release/turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```
@@ -430,14 +436,19 @@ CARGO_TARGET_DIR=target/core cargo test -p turbo
 A `v<version>` tag on main builds five binary archives, a proto archive
 and generated client stubs, and publishes them as one GitHub release,
 each with its SHA-256 sum ([release.md](docs/release.md),
-[setup/release-archive.md](docs/setup/release-archive.md)):
+[setup/release-archive.md](docs/setup/release-archive.md)). The release
+also carries `SHA256SUMS` over every asset, their signed build
+provenance, and `install.sh` and `install.ps1`, which check an archive
+against the manifest and, where the GitHub CLI is installed, its
+provenance before they unpack it
+([setup/verify-downloads.md](docs/setup/verify-downloads.md)):
 
 | Archive | Backends | Contents |
 |---|---|---|
 | `linux-x86_64.tar.gz` | CPU, CUDA and NPU | `lib/libturbo.so`, `bin/turbo-kserve`, the C headers |
 | `macos-arm64.tar.gz` | Metal and CPU | `lib/libturbo.dylib`, `bin/turbo-kserve`, the C headers |
 | `linux-aarch64.tar.gz` | CPU | `lib/libturbo.so`, `bin/turbo-kserve`, the C headers |
-| `windows-x86_64.zip` | CPU and NPU, built with MSVC | `bin/turbo.dll`, `lib/turbo.lib`, `bin/turbo-kserve.exe`, the C headers |
+| `windows-x86_64.zip` | CPU, CUDA and NPU, built with MSVC | `bin/turbo.dll`, `lib/turbo.lib`, `bin/turbo-kserve.exe`, the C headers |
 | `android.tar.gz` | CPU | `jniLibs/arm64-v8a/libturbo.so` and `jniLibs/x86_64/libturbo.so` for the JNI binding |
 | `turboembed-proto-v<version>.tar.gz` | none | the `server/proto/*.proto` definitions and `buf.yaml` |
 
@@ -450,11 +461,13 @@ group); `docs/setup/intel-npu.md` has both. Without them the archive
 still runs on CPU.
 
 The release also carries the generated Java gRPC stubs
-(`ai.pipestream:turboembed-grpc`, a jar, sources jar and pom) and the
-Python stub wheel (`turboembed-proto`). The same tag pushes two server
-images to GHCR, `ghcr.io/ai-pipestream/turbo-kserve:<version>` (CPU,
-amd64 and arm64) and `:<version>-cuda` (CPU and CUDA, amd64)
-([release.md](docs/release.md), Images).
+(`ai.pipestream:turboembed-grpc`, a jar, sources jar and pom), the
+Python stub wheel (`turboembed-proto`) and the Python client library
+(`turboembed`); the two wheels are on PyPI as well. The same tag
+pushes two server images to GHCR,
+`ghcr.io/ai-pipestream/turbo-kserve:<version>` (CPU, amd64 and arm64)
+and `:<version>-cuda` (CPU and CUDA, amd64) ([release.md](docs/release.md),
+Images).
 
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md), and
 what a release may change is under Versions and compatibility in
@@ -542,7 +555,7 @@ pages below are the reference.
 | Library and backends | [embeddings.md](docs/embeddings.md), [cpu.md](docs/cpu.md), [cuda.md](docs/cuda.md), [levelzero.md](docs/levelzero.md), [npu.md](docs/npu.md), [metal.md](docs/metal.md), [hailo.md](docs/hailo.md), [autotune.md](docs/autotune.md), [conformance.md](docs/conformance.md) |
 | Tasks and models | [reranking.md](docs/reranking.md), [extractive-qa.md](docs/extractive-qa.md), [static.md](docs/static.md), [deberta.md](docs/deberta.md), [tokenizer.md](docs/tokenizer.md) |
 | Bundles, zoo and benchmarks | [bundle.md](docs/bundle.md), [zoo.md](docs/zoo.md), [zoo-container.md](docs/zoo-container.md), [licences.md](docs/licences.md), [benchmarks.md](docs/benchmarks.md), [reference-inventory.md](docs/reference-inventory.md) |
-| Setup | [setup/README.md](docs/setup/README.md), [setup/cpu.md](docs/setup/cpu.md), [setup/cuda.md](docs/setup/cuda.md), [setup/intel-gpu.md](docs/setup/intel-gpu.md), [setup/intel-npu.md](docs/setup/intel-npu.md), [setup/apple-metal.md](docs/setup/apple-metal.md), [setup/hailo-8.md](docs/setup/hailo-8.md), [setup/hailo-10h.md](docs/setup/hailo-10h.md), [setup/bundles.md](docs/setup/bundles.md), [setup/release-archive.md](docs/setup/release-archive.md) |
+| Setup | [setup/README.md](docs/setup/README.md), [setup/cpu.md](docs/setup/cpu.md), [setup/cuda.md](docs/setup/cuda.md), [setup/intel-gpu.md](docs/setup/intel-gpu.md), [setup/intel-npu.md](docs/setup/intel-npu.md), [setup/apple-metal.md](docs/setup/apple-metal.md), [setup/hailo-8.md](docs/setup/hailo-8.md), [setup/hailo-10h.md](docs/setup/hailo-10h.md), [setup/bundles.md](docs/setup/bundles.md), [setup/release-archive.md](docs/setup/release-archive.md), [setup/verify-downloads.md](docs/setup/verify-downloads.md) |
 | Analysis model and text | [analysis.md](docs/analysis.md), [normalizers.md](docs/normalizers.md), [normalization-xray.md](docs/normalization-xray.md), [text-quality.md](docs/text-quality.md), [whitespace.md](docs/whitespace.md), [codepoint-lowercase.md](docs/codepoint-lowercase.md) |
 | Structure and segmentation | [tables.md](docs/tables.md), [structure-projection.md](docs/structure-projection.md), [structure-conformance.md](docs/structure-conformance.md), [segmentation.md](docs/segmentation.md), [lattice-prebuilt.md](docs/lattice-prebuilt.md), [unigram-chinese.md](docs/unigram-chinese.md), [langdetect.md](docs/langdetect.md) |
 | Syntax, entities and categorization | [liblinear.md](docs/liblinear.md), [crf-namefinder.md](docs/crf-namefinder.md), [dependency-parser.md](docs/dependency-parser.md), [feedforward-dependency-parser.md](docs/feedforward-dependency-parser.md), [doccat.md](docs/doccat.md), [sentiment.md](docs/sentiment.md), [coref.md](docs/coref.md) |

@@ -23,6 +23,9 @@ use super::{
     SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
 
+mod decades;
+use decades::*;
+
 /// `'18`, `'90`: two digits after an apostrophe.
 fn b_year_apos(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (dig_len(&v[0]) == 2).then(|| term_value(term(&v[0]).0, SHORT))?
@@ -116,7 +119,7 @@ fn b_het_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if other_period(c, c.end) {
         return None;
     }
-    en::b_period_the(v, c)
+    b_period_the(v, c)
 }
 
 /// A year qualifier applies to both numbered and relative periods.
@@ -202,18 +205,6 @@ fn b_rel_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         .then(|| en::day_rel(c, term(&v[0]).0 as i16))?
 }
 
-/// `jaren negentig`: a decade in words.
-fn b_decade_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let y = en::spelled(&v[0])?;
-    (y % 10 == 0 && (10..100).contains(&y)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(y as u8) }))?
-}
-
-/// `jaren 1990`, `de jaren '90`, `de jaren 00`: `en::b_decade` refuses a
-/// zero before four digits and reads the written `00` as `the 00s`.
-fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::b_decade(&v[v.len() - 1..], c)
-}
-
 /// `de week van morgen` contains tomorrow. Before
 /// `tot` or `t/m` the `van` opens a range (`de week van vandaag tot vrijdag`).
 fn b_unit_van_dag(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -221,31 +212,6 @@ fn b_unit_van_dag(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_period_of_day(v, c)
-}
-
-/// `het decennium 90`, `decennium van 1990`: the decade those digits
-/// name. Two digits other than `00` that a time unit follows count it
-/// instead: `een decennium van 10 jaar`.
-fn b_decennium_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let year = v.last()?;
-    let counts = dig_len(year) == 2 && term(year).0 != 0 && counts_unit(c);
-    (!counts).then(|| en::b_decade(&[*year], c))?
-}
-
-/// Whether a time unit (`jaar`, `jaren`, `dagen`) directly follows the span.
-fn counts_unit(c: &Ctx<'_>) -> bool {
-    c.after().is_some_and(|a| {
-        c.joins_previous(a) && super::DUTCH_TIMES.lexicon().lookup(c.word(a)).iter().any(|e| e.dim == UNIT)
-    })
-}
-
-/// `het decennium van de jaren 90`: the noun before a decade named
-/// another way; any other period after it is refused.
-fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    match date_of(c, v.last()?)? {
-        d @ DateSpec::Decade { .. } => emit_date(c, d),
-        _ => None,
-    }
 }
 
 fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
@@ -456,7 +422,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_year_word_jr", PERIOD, &[word("jr"), node(YEAR)], en::b_year_word),
     rr("period_eq_year", PERIOD, &[word("="), node(YEAR)], en::b_year_word),
     rr("period_rel", PERIOD, &[node(RELW), node(UNIT)], b_period_rel),
-    rr("period_the_unit", PERIOD, &[word("de"), node(UNIT)], en::b_period_the),
+    rr("period_the_unit", PERIOD, &[word("de"), node(UNIT)], b_het_period),
     rr("period_the_unit_het", PERIOD, &[word("het"), node(UNIT)], b_het_period),
     rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
     rr("period_weekend_of_hol", PERIOD, &[word("weekend"), word("van"), node(HOL)], en::b_holiday_weekend),
@@ -542,7 +508,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("qtr_k", QTR, &[word("k"), glued(DIG)], en::b_qtr),
     rr("period_quarter", PERIOD, &[node(QTR)], en::b_quarter),
     rr("period_year_quarter", PERIOD, &[node(YEAR), node(QTR)], en::b_year_quarter),
+    rr("period_year_sep_quarter", PERIOD, &[node(YEAR), glued_word("-"), glued(QTR)], en::b_year_quarter),
     rr("period_quarter_year", PERIOD, &[node(QTR), node(YEAR)], en::b_quarter_year),
+    rr("period_quarter_sep_year", PERIOD, &[node(QTR), glued_word("-"), glued(YEAR)], en::b_quarter_year),
     rr("period_nth_quarter", PERIOD, &[node(ORD), node(UNIT), word("van"), node(PERIOD)], b_nth_quarter_of),
     rr(
         "period_nth_quarter_het",
@@ -567,6 +535,18 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_season", PERIOD, &[node(SEASON)], en::b_season),
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], en::b_rel_season),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("van"), node(YEAR)], en::b_season_year),
+    rr(
+        "period_winter_years",
+        PERIOD,
+        &[node(SEASON), opt_word("van"), node(YEAR), node(SEP), node(YEAR)],
+        en::b_winter_years,
+    ),
+    rr(
+        "period_winter_years_en_dash",
+        PERIOD,
+        &[node(SEASON), opt_word("van"), node(YEAR), word("\u{2013}"), node(YEAR)],
+        en::b_winter_years,
+    ),
     rr("period_year_to_date", PERIOD, &[word("jaar"), word("tot"), word("op"), word("heden")], |_, c| {
         (!other_year_before(c)).then(|| emit_date(c, DateSpec::YearToDate))?
     }),

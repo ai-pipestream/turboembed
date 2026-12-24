@@ -8,7 +8,7 @@ use crate::npu::ze;
 use crate::status::{INVALID_ARGUMENT, RUNTIME, UNSUPPORTED_OPTION};
 
 /// The bias a dropped key gets. exp(-100) underflows to 0 in the softmax,
-/// the value the Hailo cut is checked with (core/hailo/embed.cpp).
+/// the value the Hailo cut is checked with (core/hailo/frames.cpp).
 pub(super) const MASKED: f32 = -100.0;
 
 /// Why a non-zero token type is refused, or None when the graph takes the

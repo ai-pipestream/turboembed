@@ -232,6 +232,15 @@ impl GlirelRelations {
         Ok(self)
     }
 
+    /// The same model with `gate` in front of its core encoder sessions
+    /// ([`DebertaEncoder::set_run_gate`]): each call's encoder run asks it
+    /// for leave first, so the host bounds how long a call waits for a
+    /// session.
+    pub fn with_run_gate(mut self, gate: std::sync::Arc<dyn turbo_analysis_embed::encoder::RunGate>) -> Self {
+        self.encoder.set_run_gate(gate);
+        self
+    }
+
     /// Full runtime and session placement read back after opening the encoder.
     pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
         self.encoder.session_placement()
@@ -426,7 +435,7 @@ fn encode_prompt_rows(encoder: &impl EncoderStates, prompt: &Prompt<'_>) -> Resu
     let at: Vec<usize> =
         prompt.word_first.iter().flatten().copied().chain(prompt.labels.iter().flatten().copied()).collect();
     let mut data = Vec::new();
-    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::Scorer)?;
+    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::of_run)?;
     let e = c.hidden;
     let mut next = data.chunks_exact(e);
     let zero = vec![0.0; e];

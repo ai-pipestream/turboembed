@@ -17,8 +17,9 @@
 use turbo_analysis::Evidence;
 use turbo_analysis::export::{
     Codecs, ExportCx, ExportError, ImportCx, LayerCodec, LayerRef, NodeRef, Reader, SliceCx, SlicedBody, Writer,
-    get_f64s, get_spans, get_spans_raw, get_tagset, get_u32s, get_variant, get_variants, put_f64s, put_spans,
-    put_spans_raw, put_tagset, put_u32s, put_variant, put_variants, slice_spans_payload,
+    get_f64s, get_spans, get_spans_raw, get_tagset, get_tagset_concepts, get_u32s, get_variant, get_variants, put_f64s,
+    put_spans, put_spans_raw, put_tagset, put_tagset_concepts, put_u32s, put_variant, put_variants,
+    slice_spans_payload,
 };
 use turbo_analysis::{
     Alternatives, Document, Edges, Groups, Ix, IxRange, Key, Layer, ModelRef, NBest, Tag, TagSet, View,
@@ -43,6 +44,7 @@ use crate::{CustomKinds, KindError, LexicalExpansions, WordNetSenses};
 
 mod boilerplate;
 mod calibrated;
+mod concepts;
 mod core_layers;
 mod discourse;
 mod emotion;
@@ -101,6 +103,7 @@ pub fn register_codecs(codecs: &mut Codecs) {
         .register::<Dependencies<Tokens>>()
         .register::<Dependencies<Words>>()
         .register::<Entities>()
+        .register::<crate::Concepts>()
         .register::<crate::Quotations>()
         .register::<crate::DocumentEntities>()
         .register::<crate::EntitySalience>()
@@ -136,7 +139,12 @@ pub fn register_codecs(codecs: &mut Codecs) {
         .register::<Evidence<Categories<Chunks>>>()
         .register::<Phrases>()
         .register::<Opinions>()
-        .register::<Aspects>()
+        .register::<Aspects>();
+    register_secondary_codecs(codecs);
+}
+
+fn register_secondary_codecs(codecs: &mut Codecs) {
+    codecs
         .register::<Incivility>()
         .register::<crate::EmotionLayer>()
         .register::<Pragmatics>()

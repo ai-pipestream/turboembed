@@ -4,9 +4,10 @@
 
 use turbo_analysis::export::{ExportError, Writer};
 use turbo_analysis::{
-    Annotator, Document, Ix, IxRange, Key, Layer, Provenance, Span, Spans, TagSet, View, ViewId, export, import,
+    Annotator, Document, Ix, IxRange, Key, Layer, ModelRef, Provenance, Span, Spans, TagSet, View, ViewId, export,
+    import,
 };
-use turbo_analysis_layers::{Entities, Sentences, Tokens};
+use turbo_analysis_layers::{Entities, Sentences, Tokens, Vectors};
 use turbo_entity_linker::{
     CatalogProvider, EntityLinker, KbEntity, KnowledgeBase, LinkedEntities, LinkerConfig, LinkerWeights, codecs,
 };
@@ -175,4 +176,112 @@ fn import_rejects_linked_rows_that_do_not_match_entities() {
         }
         other => panic!("expected InvalidLayer, got {:?}", other.map(|_| ())),
     }
+}
+
+#[test]
+fn annotate_handles_discontinuous_entity_fragments_without_gap_pollution_and_validates_fragments() {
+    let kb = KnowledgeBase::from_entities(
+        "energy",
+        vec![
+            KbEntity::new("E_ROOF", "Rooftop solar panel")
+                .with_alias("Solar panel", 2.0)
+                .with_types(["CONCEPT"])
+                .with_description("photovoltaic electricity rooftop generation")
+                .with_prior(0.5),
+            KbEntity::new("E_WALL", "Acoustic wall panel")
+                .with_alias("Solar panel", 2.0)
+                .with_types(["CONCEPT"])
+                .with_description("studio soundproofing foam interior")
+                .with_prior(0.5),
+        ],
+    )
+    .unwrap();
+    let linker = EntityLinker::new().add_provider(CatalogProvider::new(kb));
+
+    // Discontinuous mention "Solar" (4..9) + "panel" (35..40) with context terms
+    // "photovoltaic electricity" (10..34) inside the gap!
+    let text = "The Solar photovoltaic electricity panel operates.";
+    let doc = Document::new(text);
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let kinds = TagSet::new("ner", &["CONCEPT"]);
+    let tag = kinds.tag("CONCEPT").unwrap();
+    let mut disc_spans = Spans::<Entities>::new(ViewId::SOURCE);
+    disc_spans.try_push_fragments(&[Span::new(4, 9), Span::new(35, 40)]).unwrap();
+    let disc_ents = Entities {
+        spans: disc_spans,
+        tokens: vec![IxRange::new(0, 1)],
+        kind: vec![tag],
+        kinds: kinds.clone(),
+        score: vec![1.0],
+    };
+
+    let linked = run(&linker, view, &disc_ents, None, None).expect("valid discontinuous entity links via fragments");
+    assert_eq!(
+        linked.get(Ix::new(0)).kb_id,
+        Some("E_ROOF"),
+        "fragments join to 'Solar panel' and gap context disambiguates"
+    );
+
+    // Inner fragment cutting a multi-byte UTF-8 character ('ë' is bytes 2..4 in "Zoë met Ada.")
+    // even though outer envelope 0..8 has valid UTF-8 boundaries!
+    let utf8_doc = Document::new("Zoë met Ada.");
+    let utf8_view = utf8_doc.require(&Key::<View>::DEFAULT).unwrap();
+    let mut mid_frag_spans = Spans::<Entities>::new(ViewId::SOURCE);
+    mid_frag_spans.try_push_fragments(&[Span::new(0, 3), Span::new(5, 8)]).unwrap();
+    let mid_frag_ents =
+        Entities { spans: mid_frag_spans, tokens: vec![IxRange::new(0, 1)], kind: vec![tag], kinds, score: vec![1.0] };
+    assert!(
+        run(&linker, utf8_view, &mid_frag_ents, None, None).is_err(),
+        "fragment cutting multi-byte UTF-8 codepoint must be refused"
+    );
+
+    // Misaligned Vectors<Entities> row count must be refused cleanly
+    let ok = ok_entity();
+    let bad_vecs = Vectors::<Entities>::new(
+        2,
+        vec![1.0, 0.0, 0.0, 1.0],
+        Vec::new(),
+        ModelRef { id: "m".into(), revision: "1".into(), sha256: "00".into() },
+    );
+    assert!(
+        linker.annotate((utf8_view, &ok, None, None, None, None, None, Some(&bad_vecs))).is_err(),
+        "Vectors<Entities> with 2 rows for 1 entity must be refused"
+    );
+}
+
+/// An entity over no token, outside every sentence, has the words of its
+/// token window around it and none at a window of 0. The whole document is
+/// not its local context.
+#[test]
+fn an_entity_over_no_token_has_no_local_context_at_a_window_of_zero() {
+    let kb = KnowledgeBase::from_entities(
+        "energy",
+        vec![
+            KbEntity::new("E_ROOF", "Rooftop solar panel")
+                .with_alias("panel", 2.0)
+                .with_description("photovoltaic electricity rooftop")
+                .with_prior(0.5),
+            KbEntity::new("E_WALL", "Acoustic wall panel")
+                .with_alias("panel", 2.0)
+                .with_description("studio foam interior")
+                .with_prior(0.5),
+        ],
+    )
+    .unwrap();
+    let doc = Document::new("photovoltaic electricity panel");
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let toks = tokens(&[(0, 12), (13, 24), (25, 30)]);
+    let context = |window: usize, range: IxRange<Tokens>| {
+        let config = LinkerConfig { context_window_tokens: window, ..LinkerConfig::default() };
+        let linker = EntityLinker::new().with_config(config).add_provider(CatalogProvider::new(kb.clone()));
+        let linked = run(&linker, view, &entities(&[(25, 30)], range), None, Some(&toks)).unwrap();
+        let mut scores: Vec<_> = linked.candidates[0].iter().map(|c| (c.kb_id.clone(), c.context_score)).collect();
+        scores.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(scores.len(), 2);
+        scores
+    };
+    // Over its own token alone the entity has no word around it.
+    let none = context(0, IxRange::new(2, 3));
+    assert_eq!(context(0, IxRange::new(2, 2)), none);
+    assert_ne!(context(1, IxRange::new(2, 2)), none, "a window of 1 holds `electricity`");
 }

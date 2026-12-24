@@ -8,9 +8,9 @@ use std::path::Path;
 use std::sync::Arc;
 use turbo_analysis::{
     Anchor, Annotator, Document, Error, Evidence, EvidenceStep, Execution, Fnv1a, IxRange, Key, Layer, ModelRef, Refs,
-    Span, Spans, Support, Tag, TagSet, View,
+    Span, Spans, Support, Tag, TagConcept, TagSet, View,
 };
-use turbo_analysis_embed::EncoderOptions;
+use turbo_analysis_embed::{EncoderOptions, RunFailure};
 use turbo_analysis_layers::{Entities, Sentences, Tokens};
 use turbo_zoo::{Acceptances, UserId, Zoo};
 
@@ -59,8 +59,7 @@ pub struct GlinerAnnotator {
 }
 impl GlinerAnnotator {
     pub fn new(model: Arc<Model>, schema: ExtractionSchema) -> Self {
-        let labels: Vec<_> = schema.labels().iter().map(String::as_str).collect();
-        let kinds = TagSet::new("turbo:gliner-types", &labels);
+        let kinds = schema_kinds(&schema);
         Self { engine: Engine::Deberta(model), schema, kinds }
     }
 
@@ -68,8 +67,7 @@ impl GlinerAnnotator {
     /// pre-encoding and normalizing the label embeddings in `schema`.
     pub fn from_open_span(model: Arc<OpenSpanModel>, schema: ExtractionSchema) -> Result<Self, String> {
         let label_states = model.embed_labels(schema.prompts())?;
-        let labels: Vec<_> = schema.labels().iter().map(String::as_str).collect();
-        let kinds = TagSet::new("turbo:gliner-types", &labels);
+        let kinds = schema_kinds(&schema);
         Ok(Self { engine: Engine::OpenSpan { model, label_states }, schema, kinds })
     }
 
@@ -184,7 +182,7 @@ impl Annotator for GlinerAnnotator {
             Engine::Deberta(m) => (serde_json::to_vec(m.config()).expect("finite validated config"), m.identity()),
             Engine::OpenSpan { model, .. } => (model.config_bytes().to_vec(), model.identity()),
         };
-        let schema_hash = config_hash(
+        let base_hash = config_hash(
             &config,
             self.schema.labels(),
             self.schema.prompts(),
@@ -192,6 +190,7 @@ impl Annotator for GlinerAnnotator {
             self.schema.mode() as u8 | (u8::from(self.schema.token_windows) << 1),
             identity,
         );
+        let schema_hash = fold_concepts_hash(base_hash, self.schema.concepts());
         let Engine::Deberta(model) = &self.engine else { return schema_hash };
         let crate::Backend::Table(table, ec) = &model.encoder else { return schema_hash };
         // The same checkpoint can produce different scores on different
@@ -274,7 +273,7 @@ impl BatchDriver for DebertaBatch<'_, '_> {
         acc
     }
 
-    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
+    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, RunFailure> {
         self.model.score_batch_for(
             packed,
             &self.annotator.schema,
@@ -283,8 +282,8 @@ impl BatchDriver for DebertaBatch<'_, '_> {
         )
     }
 
-    fn score_error(&mut self, detail: String) -> Error {
-        Error::Annotator { annotator: GlinerAnnotator::ID, detail }
+    fn score_error(&mut self, failure: RunFailure) -> Error {
+        failure.into_error(GlinerAnnotator::ID)
     }
 
     fn is_poisoned(&self) -> bool {
@@ -375,6 +374,33 @@ fn config_hash(
     field(&[mode]);
     for part in [&model.id, &model.revision, &model.sha256] {
         field(part.as_bytes());
+    }
+    h.finish()
+}
+
+fn schema_kinds(schema: &ExtractionSchema) -> Arc<TagSet> {
+    let labels: Vec<_> = schema.labels().iter().map(String::as_str).collect();
+    TagSet::try_with_concepts("turbo:gliner-types", &labels, schema.concepts().to_vec())
+        .expect("ExtractionSchema validates concept IRIs and scheme ids")
+}
+
+fn fold_concepts_hash(base: u64, concepts: &[TagConcept]) -> u64 {
+    if concepts.is_empty() {
+        return base;
+    }
+    let mut h = Fnv1a::new();
+    h.u64(base).usize(concepts.len());
+    for c in concepts {
+        for opt in [&c.iri, &c.scheme] {
+            match opt {
+                None => {
+                    h.u8(0);
+                }
+                Some(v) => {
+                    h.u8(1).str(v);
+                }
+            }
+        }
     }
     h.finish()
 }

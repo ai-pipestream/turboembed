@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::lexer::Lexeme;
-use crate::time::range_tail::{RangeTail, range_tail};
+use crate::time::range_tail::{RangeHead, RangeTail, is_day_range, range_head, range_tail};
 use turbo_analysis::Span;
 
 impl Parser {
@@ -135,6 +135,7 @@ impl Parser {
             });
         }
         if output == Output::Time {
+            yield_to_endpoint_readings(&self.chart, &self.times, &mut self.cands);
             cut_range_tails(&self.chart.nodes, lex, &self.times, &mut self.cands);
         }
         let nodes = &self.chart.nodes;
@@ -156,6 +157,9 @@ impl Parser {
             let start = lex.partition_point(|l| l.end <= span.start);
             let end = lex.partition_point(|l| l.start < span.end);
             self.taken[start..end].fill(true);
+        }
+        if output == Output::Time {
+            yield_range_heads(nodes, lex, &self.times, &self.taken, &mut self.cands);
         }
         let from = out.len();
         for cand in &self.cands {
@@ -195,6 +199,23 @@ impl Parser {
 /// own end bound ([`range_tail`]). A range the grammar reserved
 /// ([`Grammar::reserve_time`]) settles the time after it itself.
 fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut Vec<Cand>) {
+    // Only a day range cuts a reading, and it holds the reading's start,
+    // so each reading looks only at the day ranges that start at most
+    // `longest` lexemes before it. A long document holds many candidates
+    // and few day ranges.
+    let mut ranges: Vec<(u32, u32, usize)> = (0..cands.len())
+        .filter(|&j| !cands[j].reserved && cands[j].id != NONE)
+        .filter_map(|j| {
+            let range = &nodes[cands[j].id as usize];
+            times.get(&range.value).is_some_and(is_day_range).then_some((range.start, range.end, j))
+        })
+        .collect();
+    if ranges.is_empty() {
+        return;
+    }
+    ranges.sort_unstable();
+    let longest = ranges.iter().map(|&(start, end, _)| end - start).max().unwrap_or(0);
+    let mut found = Vec::new();
     let mut dropped = false;
     for i in 0..cands.len() {
         if cands[i].id == NONE {
@@ -202,14 +223,23 @@ fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut
         }
         let reading = &nodes[cands[i].id as usize];
         let Some(value) = times.get(&reading.value) else { continue };
-        for j in 0..cands.len() {
-            if cands[j].reserved {
+        let before = ranges.partition_point(|&(start, _, _)| start < reading.start);
+        let near = ranges[..before].iter().rev().take_while(|&&(start, _, _)| start + longest > reading.start);
+        found.clear();
+        for &(_, end, j) in near {
+            #[cfg(test)]
+            tests::LOOKS.set(tests::LOOKS.get() + 1);
+            if reading.start < end && end < reading.end {
+                found.push(j);
+            }
+        }
+        // The first range in candidate order settles the reading.
+        found.sort_unstable();
+        for &j in &found {
+            if cands[j].id == NONE {
                 continue;
             }
-            let Some(range) = nodes.get(cands[j].id as usize) else { continue };
-            if !(range.start < reading.start && reading.start < range.end && range.end < reading.end) {
-                continue;
-            }
+            let range = &nodes[cands[j].id as usize];
             let Some(days) = times.get(&range.value) else { continue };
             match range_tail(days, value) {
                 RangeTail::Keep => continue,
@@ -232,5 +262,207 @@ fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut
     }
     if dropped {
         cands.retain(|c| c.id != NONE);
+    }
+}
+
+/// Gives the first day of a candidate day range back to the range when
+/// a bound candidate starts before the range and reads that day with a
+/// time of day joined to it by punctuation (`after 3pm, july 1` in
+/// `after 3pm, july 1 to july 5`). The bound is dropped, with each
+/// candidate inside it that reaches into the range (`3pm, july 1`), so
+/// the bound's cue and time alone (`after 3pm`, [`range_head`]) and the
+/// whole range are selected instead.
+///
+/// The bound keeps the day unless both can stand without it. Its time
+/// must be a candidate of its own that starts with the bound and has
+/// only punctuation between it and the range: a word (`after 3pm on
+/// july 1`) or nothing (`after 3pm tomorrow`) ties the time to the day.
+/// The range must be free of the reserved spans and ranked before every
+/// other candidate that overlaps it. `cands` is in selection order. A
+/// bound or a range the grammar reserved ([`Grammar::reserve_time`]) is
+/// left as it is.
+fn yield_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, taken: &[bool], cands: &mut Vec<Cand>) {
+    // Only a day range takes its first day back, and it starts inside the
+    // bound's reading, so each bound looks only at the day ranges that
+    // start there. A long document holds many candidates and few day
+    // ranges.
+    let mut ranges: Vec<(u32, usize)> = (0..cands.len())
+        .filter(|&j| !cands[j].reserved && cands[j].id != NONE)
+        .filter(|&j| times.get(&cands[j].value).is_some_and(is_day_range))
+        .map(|j| (nodes[cands[j].id as usize].start, j))
+        .collect();
+    if ranges.is_empty() {
+        return;
+    }
+    ranges.sort_unstable();
+    let extent = |c: &Cand| c.first as usize..lex.partition_point(|l| l.start < c.end);
+    // The checks after a range qualifies read only the candidates that
+    // start near it, by first lexeme: no candidate reaches back further
+    // than the longest one.
+    let mut by_first: Vec<(u32, usize)> = cands.iter().enumerate().map(|(k, c)| (c.first, k)).collect();
+    by_first.sort_unstable();
+    let longest = cands.iter().map(|c| extent(c).len()).max().unwrap_or(0);
+    let starting = |lo: usize, hi: usize| {
+        let from = by_first.partition_point(|&(first, _)| (first as usize) < lo);
+        let to = by_first.partition_point(|&(first, _)| (first as usize) < hi).max(from);
+        by_first[from..to].iter().map(|&(_, k)| {
+            #[cfg(test)]
+            tests::HEAD_LOOKS.set(tests::HEAD_LOOKS.get() + 1);
+            k
+        })
+    };
+    let mut found = Vec::new();
+    let mut dropped = false;
+    for i in 0..cands.len() {
+        let bound = cands[i];
+        if bound.id == NONE || bound.reserved {
+            continue;
+        }
+        let Some(value) = times.get(&bound.value) else { continue };
+        let reading = &nodes[bound.id as usize];
+        let inside = extent(&bound);
+        let from = ranges.partition_point(|&(start, _)| start <= bound.first);
+        let to = ranges.partition_point(|&(start, _)| start < reading.end).max(from);
+        found.clear();
+        found.extend(ranges[from..to].iter().map(|&(_, j)| j));
+        // The first range in candidate order settles the bound.
+        found.sort_unstable();
+        for &j in &found {
+            #[cfg(test)]
+            tests::HEAD_LOOKS.set(tests::HEAD_LOOKS.get() + 1);
+            let whole = cands[j];
+            if whole.reserved {
+                continue;
+            }
+            let Some(range) = nodes.get(whole.id as usize) else { continue };
+            if !(bound.first < range.start && range.start < reading.end && reading.end < range.end) {
+                continue;
+            }
+            let Some(days) = times.get(&whole.value) else { continue };
+            let RangeHead::Rest(rest) = range_head(days, value) else { continue };
+            let start = range.start as usize;
+            let alone = |c: &Cand| {
+                let end = extent(c).end;
+                c.id != NONE
+                    && c.first == bound.first
+                    && end < start
+                    && lex[end..start].iter().all(|l| l.kind == Kind::Punct)
+                    && times.get(&c.value) == Some(rest)
+            };
+            let span = extent(&whole);
+            // A candidate inside the bound goes with it.
+            let within = |c: &Cand| !c.reserved && inside.start <= c.first as usize && extent(c).end <= inside.end;
+            let beaten = starting(span.start.saturating_sub(longest), span.end).any(|k| {
+                let (c, other) = (&cands[k], extent(&cands[k]));
+                k < j && c.id != NONE && other.start < span.end && span.start < other.end && !within(c)
+            });
+            let first = bound.first as usize;
+            if beaten || taken[span].iter().any(|&t| t) || !starting(first, first + 1).any(|k| alone(&cands[k])) {
+                continue;
+            }
+            for k in starting(inside.start, start) {
+                let c = &mut cands[k];
+                if c.id != NONE && within(c) && (c.first as usize) < start && start < extent(c).end {
+                    c.id = NONE;
+                }
+            }
+            dropped = true;
+            break;
+        }
+    }
+    if dropped {
+        cands.retain(|c| c.id != NONE);
+    }
+}
+
+/// A day-sized number can instead start a clock, duration or shifted date.
+/// Let the owning grammar's kept candidate consume that endpoint when it
+/// continues beyond the putative last day. A later, separate clock has
+/// no shared lexeme and cannot displace a refusal.
+fn yield_to_endpoint_readings(chart: &Chart, times: &Interned, candidates: &mut Vec<Cand>) {
+    use crate::time::day_pair::{BackwardsDays, backwards_days};
+    use crate::time::spec::{DateSpec, TimeOfDay, TimeValue};
+    for i in 0..candidates.len() {
+        let range = candidates[i];
+        let Some(order) = times.get(&range.value).and_then(backwards_days) else { continue };
+        if range.id == NONE {
+            continue;
+        }
+        if let Some(other) = candidates.iter().find(|other| {
+            other.id != NONE
+                && range.start < other.start
+                && other.start < range.end
+                && range.end < other.end
+                && match times.get(&other.value) {
+                    Some(TimeValue::Point { point, .. }) => {
+                        point.date == DateSpec::None && point.time != TimeOfDay::None || !point.shift.is_zero()
+                    }
+                    Some(TimeValue::Duration { .. }) => matches!(order, BackwardsDays::Inverted(_)),
+                    _ => false,
+                }
+        }) {
+            // The competitor takes the second day. Neither its month on
+            // its own nor a shorter range ending on that month survives
+            // (`july 31 to july 2 pm`). The first date remains eligible.
+            let right = chart
+                .children(range.id)
+                .iter()
+                .map(|&id| &chart.nodes[id as usize])
+                .find(|n| n.start <= other.first && other.first < n.end)
+                .map_or(other.first, |n| n.start);
+            for fragment in candidates.iter_mut() {
+                if fragment.id != NONE
+                    && range.start <= fragment.start
+                    && fragment.end <= range.end
+                    && chart.nodes[fragment.id as usize].end > right
+                {
+                    fragment.id = NONE;
+                }
+            }
+            candidates[i].id = NONE;
+        }
+    }
+    candidates.retain(|c| c.id != NONE);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use crate::TimeAnnotator;
+    use turbo_analysis::ViewId;
+
+    thread_local! {
+        /// Day ranges that `cut_range_tails` looked at on this thread.
+        pub(super) static LOOKS: Cell<usize> = const { Cell::new(0) };
+        /// Day ranges and candidates that `yield_range_heads` read on this
+        /// thread.
+        pub(super) static HEAD_LOOKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The mentions in `lines` copies of one line, the day ranges the
+    /// tail step looked at for them, and the day ranges and candidates the
+    /// head step read.
+    fn looks(lines: usize) -> (usize, usize, usize) {
+        let line = "monday to friday at 5pm, > 2016 and 14 july. after 3pm, july 1 to july 5.\n";
+        LOOKS.set(0);
+        HEAD_LOOKS.set(0);
+        let times = TimeAnnotator::english().find(&line.repeat(lines), ViewId::SOURCE, None);
+        (times.spans.len(), LOOKS.get(), HEAD_LOOKS.get())
+    }
+
+    /// A reading looks only at the day ranges that can hold its start, and
+    /// a bound only at those that start inside it and at the candidates
+    /// near them, so the work grows with the document, not with its
+    /// square.
+    #[test]
+    fn a_reading_looks_only_at_the_day_ranges_near_it() {
+        let (one, _, _) = looks(1);
+        let (short, short_looks, short_heads) = looks(100);
+        let (long, long_looks, long_heads) = looks(400);
+        assert_eq!((short, long), (100 * one, 400 * one));
+        assert!(short_looks > 0 && short_heads > 0, "{short_looks} tail looks, {short_heads} head looks");
+        assert!(long_looks <= 4 * short_looks, "{short_looks} looks for 100 lines, {long_looks} for 400");
+        assert!(long_heads <= 4 * short_heads, "{short_heads} head looks for 100 lines, {long_heads} for 400");
     }
 }

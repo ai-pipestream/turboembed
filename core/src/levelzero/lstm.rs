@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use super::gpu::{self, Arg, Context, Fail, Kernel};
-use crate::status::{DEVICE_NOT_FOUND, DEVICE_UNAVAILABLE, Error, INVALID_ARGUMENT, Result};
+use crate::status::{DEVICE_NOT_FOUND, DEVICE_UNAVAILABLE, Error, INVALID_ARGUMENT, Result, UNSUPPORTED};
 
 const TILE: u32 = 16;
 
@@ -67,6 +67,9 @@ fn context(ordinal: u32) -> Result<Arc<Ctx>> {
         let message = format!("lstm: levelzero device {ordinal}: {} are listed", d.devices.len());
         return Err(Error::new(DEVICE_NOT_FOUND, message));
     };
+    if let Err(why) = &dev.block_io {
+        return Err(Error::new(UNSUPPORTED, why.clone()));
+    }
     let mut raw = std::ptr::null_mut();
     unsafe { gpu::create(d, dev, ordinal, None, std::ptr::null_mut(), &mut raw) }.map_err(error)?;
     let c = ManuallyDrop::new(unsafe { Box::from_raw(raw as *mut Context) });

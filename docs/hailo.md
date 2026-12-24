@@ -76,7 +76,8 @@ device.
   `VDevice::create_infer_model` reads the HEF from the bytes the core
   hashed, and the model is configured once. Its two inputs, the word
   rows `[fixed_seq, hidden]` and the attention bias
-  `[fixed_seq, heads * fixed_seq]`, and its output, the hidden states
+  `[fixed_seq, heads * fixed_seq]` or, when the HEF takes one row for
+  every query, `[heads * fixed_seq]`, and its output, the hidden states
   `[fixed_seq, hidden]`, are read from the HEF by size, each with its
   quantization; a HEF whose streams are not these is
   `TURBO_E_BUNDLE_INVALID`, naming the stream. A HEF compiled for
@@ -208,22 +209,109 @@ are compiled from the upstream ONNX export by Hailo's Dataflow Compiler,
 in a container built locally, on the calibration texts the recipe
 carries. MiniLM on Hailo-8 uses `all-minilm-l6-v2.hailo8-calibration.jsonl`
 under `bundle/recipes/`. It includes the original 180 short texts and 23
-longer concatenations of those texts for the 128-token encoder. The other
-targets use `all-minilm-l6-v2.calibration.jsonl`. Three recipes
-carry them: `bundle/recipes/all-minilm-l6-v2.json`, and
+longer concatenations of those texts for the 128-token encoder, and its
+recipe lists `"a16": ["normalization"]` with `compiler_optimization`
+`"max"` (see
+[MiniLM on Hailo-8](#minilm-on-hailo-8)). Hailo-8L
+takes the same texts and the same `a16`, at the default optimization.
+Both MiniLM recipes use the
+218 texts in `bge-base-en-v1.5.hailo10h-calibration.jsonl` for Hailo-10H.
+They keep the S128 frame and use 16-bit residual adds and normalizations
+with `compiler_optimization` set to `"max"`.
+
+The MiniLM recipes are `bundle/recipes/all-minilm-l6-v2.json` and
+`bundle/recipes/all-minilm-l6-v2-npu-s256.json`. The BGE recipes
 `bundle/recipes/bge-small-en-v1.5-hailo.json` and
-`bundle/recipes/bge-base-en-v1.5-hailo.json`, each a second build of the
-catalogued BGE recipe with the HEFs and the calibration texts added, so
-that a BGE bundle made by name still needs no compiler image. Both also
-carry a Hailo-10H HEF, `hef-hailo10h-s128`, quantized on
-`bundle/recipes/bge-base-en-v1.5.hailo10h-calibration.jsonl`. BGE-small's
-is 8-bit throughout. On a Hailo-10H every reference case reaches a cosine
-of 0.953 or more against the F32 reference, the 65 held-out texts
-described below reach 0.958 or more against the CPU, and
+`bundle/recipes/bge-base-en-v1.5-hailo.json` add HEFs and calibration
+texts to the catalogued BGE recipes, so a BGE bundle made by name still
+needs no compiler image. Both BGE recipes use the same 218 texts for
+their Hailo-10H HEFs. BGE-small's first Hailo-10H HEF was 8-bit
+throughout, compiled by 5.4.0. On a Hailo-10H every pooled reference case
+reaches a cosine of 0.953 or more against the F32 reference, the 65
+held-out texts described below reach 0.958 or more against the CPU, and
 `hailortcli run2` runs it at 113 frames/s, the same on HailoRT 5.1.1 and
 5.5.0. Quantized on the short MiniLM texts alone, the compiler's emulator
 gave 0.68 on a 128-token passage. With BGE-base's 16-bit layers the
-held-out texts reach 0.975, at 91 frames/s. BGE-base's recipe lists
+held-out texts reach 0.975, at 91 frames/s.
+
+That 8-bit HEF fails the token check: reference case 5, token 1, is at
+0.8906. The recipe's HEF is now compiled as MiniLM's is: Dataflow
+Compiler 5.5.0 with one row of attention bias, 16-bit residual adds and
+normalizations, and `compiler_optimization` `"max"`. On two Raspberry
+Pi 5 boards with a Hailo-10H (HailoRT and firmware 5.5.0, 2026-12-23;
+frames a second from `hailortcli run2`, one frame at a time and with
+`--batch-size 32`; the first four rows on one board, the last on both):
+
+| Hailo-10H HEF | Token vectors (189 tokens) | Minimum pooled cosine | Conformance | `run2` | batch 32 |
+|---|---|---|---|---|---|
+| 5.4.0, 8-bit (`898f8851`) | fail, 0.8906 on case 5 | 0.9535 | 15 of 16 | 113.1 | 450 |
+| 5.5.0, one row, 8-bit (`c2d093fe`) | fail, 0.8906 on case 5 | 0.9535 | 15 of 16 | 117.4 | not measured |
+| 5.5.0, one row, 8-bit, `"max"` (`7f186237`) | fail, 0.8906 on case 5 | 0.9535 | 15 of 16 | 138.5 | 679 |
+| 5.5.0, one row, 16-bit adds and normalizations (`c8426514`) | minimum 0.9664 | 0.9823 | 16 of 16 | 91.2 | not measured |
+| the same, `"max"` (`6adad7d8`, manifest `9b04452f`) | minimum 0.9664 | 0.9823 | 16 of 16 | 119.1 | 555 |
+
+The compiler version and the one-row bias change the frame time and not
+the vectors; the 16-bit layers change the vectors. The `"max"` search
+took about six hours on a build machine busy with other work.
+
+BGE-small's Hailo-8 HEF is quantized on the same 218 texts with 16-bit
+normalizations (`"a16": ["normalization"]`, default optimization,
+Dataflow Compiler 3.34.0). On a Raspberry Pi 5 and a Compute Module 5
+with a Hailo-8 (HailoRT and firmware 4.23.0, 2026-12-23), against the F32
+reference cases (a failing check reports its first case under the
+floor), frames a second from `hailortcli run2` and
+`hailortcli run --batch-size 32`:
+
+| Hailo-8 HEF | Pooled vectors | Token vectors (189 tokens) | Conformance | `run2` | `run --batch-size 32` |
+|---|---|---|---|---|---|
+| 8-bit, `"max"`, the 180 short MiniLM texts (`527d93e0`) | fail, 0.448 on case 7 | fail, 0.921 on case 3 | 12 of 16 | 33.8 | 183 |
+| 8-bit, `"max"`, the 218 texts (`75ff564c`) | minimum 0.954 | fail, 0.9297 on case 3 | 15 of 16 | 33.9 | 171 |
+| 16-bit residual adds and normalizations (`d9888b8d`) | minimum 0.971 | minimum 0.946 | 16 of 16 | 29.5 | 95 |
+| 16-bit normalizations (`b5f892ac`, manifest `680fe34d`) | minimum 0.969 | minimum 0.950 | 16 of 16 | 33.4 | 158 |
+
+The first row is the build the recipe named before: a 118-token case
+falls to 0.448 because no calibration text was that long. The last row is
+the recipe's.
+
+The Hailo-8L HEFs of MiniLM and BGE-small are quantized as their Hailo-8
+HEFs are, at the default optimization. No Hailo-8L board was at hand.
+HailoRT runs a Hailo-8L HEF on a Hailo-8, more slowly than one compiled
+for it, so the vectors were checked there: on the Compute Module 5 of the
+table above, 2026-12-23, with test bundles that offer the HEF as `hailo8`
+(the library loads a HEF only on its own architecture). What a Hailo-8L
+does in a second is not measured.
+
+| Hailo-8L HEF, on a Hailo-8 | Pooled vectors | Token vectors | Conformance |
+|---|---|---|---|
+| BGE-small, 8-bit, `"max"`, the 180 short MiniLM texts (`0d5aeeb3`) | fail, 0.448 on case 7 | fail | 12 of 16 |
+| BGE-small, 16-bit normalizations, the 218 texts (`cab05fba`, manifest `d9f2d4dc`) | minimum 0.969 | minimum 0.950 | 16 of 16 |
+| MiniLM, 16-bit normalizations, the 203 texts (`f2065fcb`, manifest `71f9b578`) | minimum 0.964 | minimum 0.939 | 16 of 16 |
+
+The first row is the build BGE-small's recipe named before, with the
+fault of its first Hailo-8 build. BGE-base's HEFs for both chips are
+unchanged and fail the same check on case 0, the empty text: the Hailo-8L
+HEF (`f64ab0d9`) at 0.9224, 13 of 16, and the Hailo-8 HEF (`8f9da0c6`) at
+0.922.
+
+`bundle/recipes/bge-small-en-v1.5-hailo-s256.json` is BGE-small for longer
+texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens and is 8-bit
+throughout. It is a recipe of its own because the loader takes the first
+artifact for the device's `target`, so a bundle runs one frame length. Its
+calibration texts
+(`bundle/recipes/bge-small-en-v1.5.hailo10h-s256-calibration.jsonl`) are
+the 128-token HEF's and 30 passages of 36 MiniLM texts joined, so that
+every position is calibrated. On a Hailo-10H with HailoRT 5.1.1 (nDCG@10
+by `turbo-eval`, 1,406 queries, the CPU held to the same token limit):
+
+| HEF | worst reference case | `run2` frames/s | ArguAna, Hailo-10H | ArguAna, CPU F32 | embedding ArguAna |
+|---|---|---|---|---|---|
+| `hef-hailo10h-s128` | 0.953 | 113 | 0.519 | 0.538 | 100 s |
+| `hef-hailo10h-s256` | 0.965 | 59 | 0.593 | 0.609 | 168 s |
+
+The 128-token row is the 8-bit HEF of 5.4.0. The chunks were at most 126 and 254 tokens. The 256-token HEF costs about
+twice as much per frame, so short texts run faster on the 128-token one.
+
+BGE-base's recipe lists
 `"a16": ["ew_add", "normalization"]`: `hef_compile.py --a16` keeps the
 residual adds and the normalizations at 16-bit activations and weights,
 and the report says `a16=ew_add,normalization`. The calibration texts are the
@@ -245,7 +333,11 @@ way. Its upstream ONNX export ends in the token classifier (the recipe's `onnx-f
 `hef_compile.py` cuts the export at the classifier's input, the last
 layer's hidden states, and the report says `output=classifier_input`. The
 classifier runs on the host from `weights-f32`, as it does for every
-other backend. Its calibration texts are 180 sentences with names from
+other backend. The cut takes a classifier written as
+`Add(MatMul(x, W), b)` with `W` and `b` initializers. A classifier in
+another shape (a `Gemm`, the table as the `MatMul`'s first operand, a
+bias from a `Constant` node) is refused, so it cannot be compiled into
+the HEF as if the export were an encoder's. Its calibration texts are 180 sentences with names from
 the public-domain workbench samples
 (`bundle/recipes/dslim-bert-base-ner.hailo-calibration.jsonl`). The compiler is not the
 same for every chip: the Hailo-10H's is the 5.x line
@@ -261,14 +353,133 @@ A HEF is compiled for one architecture (`target`) and a fixed frame:
 with `TURBO_E_CAPACITY`. The backend loads the HEF whose `target` is the
 device's `arch`.
 
-On the Hailo-10H (Raspberry Pi 5, HailoRT 5.1.1, firmware 5.1.1),
-all-MiniLM-L6-v2 is compiled in I8 from the upstream ONNX cut at the
-word-embedding gather and the attention mask (128 tokens) by the
-Dataflow Compiler 5.4.0 with
-`compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
-F32 reference vectors, over the tier's floor of 0.93. The table below
+### MiniLM token accuracy on Hailo-10H
+
+The eight reference cases that fit S128 gave 181 live tokens. The table
+compares the HailoRT InferModel output for each token with the f64 BERT
+encoder at `c58652726352e000a60adfcb275408f411f236aa`. All three builds
+used the same word embeddings and attention biases prepared from MiniLM
+manifest `e57c4f36` by `bench/reference/hailort_reference.py`. This is
+a conformance check. The 218 calibration texts include reference cases
+0 and 1 (the empty string and the quick brown fox sentence). The
+118-token case is absent from calibration.
+
+| Calibration texts | Explicit `a16` settings | HEF SHA-256 prefix | Minimum token cosine | Tokens below 0.93 |
+|---:|---|---|---:|---:|
+| 180 | None | `4032905b` | 0.83537848 | 28 |
+| 203 | None | `cb1b6b2d` | 0.86729947 | 19 |
+| 218 | `ew_add`, `normalization` | `ba9ace8e` | 0.96720147 | 0 |
+
+The 180-text HEF gave identical live states through InferModel, single-row
+range writes and full batches. All 28 misses occurred in the 118-token
+case, whose mean-pooled cosine was 0.97491109. The error was already
+present in the HEF output before pooling. The 218-text build changed the
+compiler image, calibration and precision together, so these runs do not
+isolate their individual effects. These accuracy results establish no
+throughput or capability rating for that build.
+
+The sealed S128 bundle with manifest
+`c577e36f5221b467f3806e553ee59f5be3b440031fdd416d04f96c45a8c75fca`
+contains the 218-text HEF above. A second compile gave a different HEF
+digest, so the manifest records the conversion as non-reproducible.
+On Hailo-10H with firmware 5.1.1, single-row and full-batch writes gave
+the same minimum cosines to four decimal places for token vectors
+(0.9672), pooled vectors (0.9737) and sparse weights (0.9925). The
+ninth case exceeds 128 tokens and returned the expected capacity error.
+
+### MiniLM single-frame latency on Hailo-10H
+
+Both MiniLM recipes use `compiler_optimization` set to `"max"` for the
+218-text Hailo-10H conversion. The compiler spends more time placing
+the graph on the device. The resulting HEF `f2dcbcd5` returned the
+same FP32 output bytes as the default allocation (`ba9ace8e`) for all
+eight S128 inputs.
+
+On a Raspberry Pi 5 with HailoRT and firmware 5.1.1, each pass warmed
+up with 8 frames and timed 240 synchronous InferModel calls. The second
+pass reversed the order of the HEFs. Times exclude configuration and
+input preparation. These are single-frame measurements, separate from
+the burst throughput measurements below.
+
+| HEF | Calibration texts | p50, ms (two passes) | p95, ms (two passes) |
+|---|---:|---:|---:|
+| `4032905b` | 180 | 12.52, 12.54 | 12.86, 12.88 |
+| `ba9ace8e` | 218 | 14.97, 14.93 | 15.30, 15.15 |
+| `f2dcbcd5` | 218 | 13.63, 13.76 | 14.27, 14.29 |
+
+The 180-text HEF is faster but misses the token accuracy floor on 28
+tokens. The optimized 218-text bundle has manifest
+`3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9`.
+
+The same board was then moved to HailoRT, driver and firmware 5.5.0 and
+measured again the same day, with the same script, inputs and HEFs. For
+each HEF the eight output arrays were byte for byte the same on both
+releases. 5.5.0 is 0.1 to 0.2 ms a frame faster at p50, which is within
+the difference between two passes.
+
+| HEF | 5.1.1 p50, ms (two passes) | 5.5.0 p50, ms (two passes) | 5.5.0 p95, ms (two passes) |
+|---|---:|---:|---:|
+| `4032905b` | 12.52, 12.58 | 12.36, 12.55 | 12.66, 12.87 |
+| `ba9ace8e` | 14.99, 14.93 | 14.81, 14.68 | 15.03, 15.27 |
+| `f2dcbcd5` | 13.56, 13.66 | 13.38, 13.59 | 13.76, 14.14 |
+
+Those three HEFs take the attention bias as `[128, 12 * 128]`: one row
+of 1536 values for each of the 128 query positions, 196,608 values a
+frame, although every query's row is the same (the bias depends on the
+key alone). For the Hailo-10H, `hef_compile.py` now cuts the bias as
+`[1, 12 * 128]`, one row that the compiled graph adds to every query,
+and reports `bias_queries=1`. The backend reads which of the two a HEF
+takes from the size of its bias stream, so bundles sealed before this
+still load. Nothing else about the conversion changed: same export,
+calibration texts, 16-bit layers and `max` optimization. The HEF
+`4836f1a0` returned the same FP32 output bytes as `f2dcbcd5` for all
+eight S128 inputs, so its token cosines are the same. On the same board
+with 5.5.0 and the same script:
+
+| HEF | Bias input | p50, ms (two passes) | p95, ms (two passes) |
+|---|---|---:|---:|
+| `f2dcbcd5` | 128 x 1536 | 13.38, 13.59 | 13.76, 14.14 |
+| `4836f1a0` | 1 x 1536 | 7.38, 7.40 | 7.54, 7.94 |
+
+The bundle with `4836f1a0` has manifest
+`95b891c032d691559e724d25ac71b75bf7c90434bb3286931bef7ff63857e6cb`.
+
+Both MiniLM recipes now pin a compiler image built with Dataflow
+Compiler 5.5.0 (Python 3.12, which is what the wheel's own pins need).
+Its HEF at `max` optimization, `2fe9d17a`, returned the same FP32
+output bytes as `4836f1a0` for all eight inputs, and so did its HEF at
+default optimization. In the same session on the same board:
+
+| HEF | Compiler | Optimization | p50, ms (two passes) | p95, ms (two passes) |
+|---|---|---|---:|---:|
+| `4836f1a0` | 5.4.0 | max | 7.37, 7.49 | 7.55, 7.61 |
+| `2fe9d17a` | 5.5.0 | max | 7.45, 7.38 | 7.61, 7.55 |
+| `2116c651` | 5.5.0 | default | 8.77, 8.77 | 9.33, 9.42 |
+
+5.5.0 is neither faster nor more accurate here; the pin moves so the
+conversion is on the release the boards run. The bundle with `2fe9d17a`
+has manifest
+`db765c26659e79ee95e603cddc6b932172cc07a9d0803725a441d7ff21da34f1`.
+
+5.5.0 also compiles a bias shared by the heads, `[1, 128]`, which 5.4.0
+refused. That HEF is not usable: its minimum token cosine was 0.2063,
+110 of 181 tokens were under 0.93, and it was no faster (8.65 and
+8.71 ms at default optimization).
+BGE-small's 128-token Hailo-10H HEF is compiled with one row too. The
+Hailo-8 targets, BGE-base and BGE-small's 256-token recipe still compile
+the full bias. BGE-base with one row runs at the same 57 frames/s and
+gives the same vectors as with the full bias.
+
+### MiniLM throughput measurements
+
+The Hailo-10H measurements below use the 180-text HEF (Raspberry Pi 5,
+HailoRT 5.1.1, firmware 5.1.1). Dataflow Compiler 5.4.0 compiled
+all-MiniLM-L6-v2 in I8 from the upstream ONNX cut at the word-embedding
+gather and the attention mask (128 tokens). With `compiler_optimization`
+set to `"max"`, the minimum cosine against the pooled F32 reference
+vectors was 0.937, over the tier's floor of 0.93. The table below
 predates frame verification. See the [verified MiniLM measurements](benchmarks.md#verified-minilm-on-hailo-10h-2026-12-07)
-for current batch-32 performance. Only the verified
+for batch-32 performance of the 180-text build. Only the verified
 burst-32 records back the Hailo-10H Model and Fastest capabilities.
 Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;
@@ -283,16 +494,53 @@ a74f0b5a, 2026-10-23):
 The two give the same cosines to the reference cases and to 60
 held-out texts (minimum 0.937, mean 0.972).
 
-The current MiniLM Hailo-8 build passed all 11 Chapter I windows and
-all 24 reserved windows on a Pi 5 and a CM5. The hardware
+### MiniLM on Hailo-8
+
+The 8-bit Hailo-8 build with the long-passage calibration (manifest
+`4f56e01e`, `compiler_optimization` `"max"`) passed all 11 Chapter I
+windows and all 24 reserved windows on a Pi 5 and a CM5. The hardware
 [receipt](receipts/hailo8-minilm-3236.md) gives the encoder comparison,
-HEF digest and workbench results. The measurements below used the
-original short-text calibration.
+HEF digest and workbench results. Its pooled vectors clear the floor, but
+one token vector of the reference cases does not: case 7, token 7, at a
+cosine of 0.9037 on both boards.
+
+The current build keeps the normalizations at 16 bits
+(`"a16": ["normalization"]`, `compiler_optimization` `"max"`, the same
+calibration texts). On a Raspberry Pi 5 and a Compute Module 5 with a Hailo-8
+(HailoRT and firmware 4.23.0, 2026-12-23), the same numbers on both
+boards, frames a second from `hailortcli run2` (one frame at a time) and
+`hailortcli run --batch-size 32`:
+
+| Hailo-8 HEF | Token vectors (181 tokens) | Minimum pooled cosine | Conformance | `run2` | `run --batch-size 32` |
+|---|---|---|---|---|---|
+| 8-bit, `"max"` (`b734c3b4`, manifest `4f56e01e`) | fail, 0.9037 on case 7 | 0.9348 | 15 of 16 | 70.8 | 417 |
+| 16-bit residual adds (`bfa765aa`) | fail, 0.9124 on case 7 | 0.9412 | 15 of 16 | 54.2 | 183 |
+| 16-bit normalizations (`2086c81e`, manifest `141768e2`) | minimum 0.9392 | 0.9642 | 16 of 16 | 66.4 | 360 |
+| 16-bit normalizations, `"max"` (`b754e285`, manifest `1af86e54`) | minimum 0.9392 | 0.9642 | 16 of 16 | 70.7 | 384 |
+| 16-bit residual adds and normalizations (`6339fb5f`) | minimum 0.9472 | 0.9684 | 16 of 16 | 57.1 | 200 |
+
+The 16-bit residual adds that the Hailo-10H build needs cost the Hailo-8
+half its batch throughput and are not what moves the low token, so the
+recipe names the normalizations alone. `"max"` gives the same vectors
+and the frame time of the 8-bit build; its search took about three hours
+on a build machine busy with other work. Through the library on the
+Compute Module 5 (`turbo-bench record`, 32 rows of mixed length, the
+default-optimization build): 103.6 ms on the Hailo-8 against 225.1 ms on
+the CPU at exact precision. The recipe's build also passes
+`hailo8_minilm`, the four long Chapter I passages against CPU Exact. The
+browser windows of the receipt were not run again on it. The Hailo-8
+compiler takes `--a16` from the image
+`turbo-hailo-dfc3@sha256:e8452af1...`, which is the 3.34.0 image of the
+8-bit builds with the current `hef_compile.py`. `conv` and `softmax` are
+not usable `a16` kinds: tried on BGE-base with both compilers, `softmax`
+matches no layer and the model script is refused, and 16-bit `conv`
+layers are refused as unsupported on the target. The measurements below
+are of the 8-bit builds on the original short-text calibration.
 
 On the Hailo-8 (26 TOPS, on a Raspberry Pi 5 and on a Compute Module 5,
-HailoRT 4.23.0), the same model is compiled by 3.34.0 with
-`compiler_optimization` `"max"`, with a minimum cosine of 0.936 to the
-F32 reference vectors, over the tier's floor of 0.93. The Hailo-8 has no
+HailoRT 4.23.0), that model compiled by 3.34.0 with
+`compiler_optimization` `"max"` had a minimum cosine of 0.936 to the
+pooled F32 reference vectors, over the tier's floor of 0.93. The Hailo-8 has no
 memory of its own, so a HEF's contexts are loaded in turn from the host
 for every burst of frames: a run of one row pays for all of them, and
 rows a second climb with the batch. Through the library (one session,
@@ -328,17 +576,25 @@ spans at the same threshold and window length. The workbench control
 **Allow NER windows to split long sentences** sends
 `OpenSpanSchema.token_windows` and preserves document offsets across windows.
 
-On a Hailo machine, capture each packed frame twice before fitting a head.
-Pass float32 word rows with shape `[frames, seq, hidden]` and a binary
-`[frames, seq]` mask in the same order as the CPU reference. The capture
-activates the device, checks each HailoRT completion, and publishes the file
-only after the repeated frames match. Keep the generated `chip.npy.json`
-receipt beside `chip.npy`. It records the HEF and states digests and is
-required by both fitting commands.
+Run only the capture step on the Pi. Copy the encoder HEF and two
+C-order NumPy arrays from the reference machine in the same frame order. Use
+little-endian float32 word rows `[frames, seq, hidden]` and a binary mask
+`[frames, seq]` (for example, uint8). Use the native HailoRT library and
+headers for the board. The Rust tool uses a C++17 adapter for HailoRT's
+InferModel API. It needs no Python interpreter, NumPy or Python bindings.
+
+With the board free, run these commands from the workspace root on the Pi.
 
 ```sh
-python bundle/hailo/capture_deberta.py model.hef rows.npy mask.npy chip.npy
+cargo build --locked --release -p turbo-hailo-capture --features hailo
+target/release/turbo-hailo-capture model.hef rows.npy mask.npy chip.npy
 ```
+
+The tool checks each completion and requires two identical, finite
+outputs per frame. It refuses to overwrite either output file. Copy
+`chip.npy` and `chip.npy.json` back to the reference machine together.
+The receipt records the SHA-256 digests of the HEF and states file.
+Run the following fitting and packaging commands on that machine.
 
 The optional head calibration changes only the existing GLiNER token projection.
 Use CPU and physical Hailo encoder states captured from identical packed windows,
@@ -687,10 +943,11 @@ backend that finds no device has run nothing on one.
 was skipped, for a host that has no Hailo device.
 
 ```
-export TURBO_TEST_REQUIRE_HAILO=1
+# The full suite includes CPU conformance on the bundled fixtures.
+env -u TURBO_TEST_REQUIRE_HAILO -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
+    cargo test -p turbo --features hailo
 
-# Everything, with the Hailo-only tests in core/tests/hailo.rs:
-cargo test -p turbo --features hailo
+export TURBO_TEST_REQUIRE_HAILO=1
 
 # The Hailo-only tests, with a bundle that has a HEF for the device, and
 # conformance on it (docs/conformance.md):

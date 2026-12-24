@@ -152,7 +152,10 @@ pub fn dataset(release: Release) -> Result<Artifact> {
         component: None,
         language: Some("en".parse().map_err(parse("language", "en"))?),
         format: r.format,
+        device_tier: None,
         version: VERSION.to_owned(),
+        title: None,
+        description: None,
         license: LICENCE,
         license_terms: TERMS.parse().map_err(parse("terms", TERMS))?,
         trained_on: Vec::new(),
@@ -170,6 +173,7 @@ pub fn dataset(release: Release) -> Result<Artifact> {
             also: Vec::new(),
             download: None,
         }],
+        revisions: Default::default(),
     })
 }
 

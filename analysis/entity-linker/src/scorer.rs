@@ -225,7 +225,20 @@ pub fn context_overlap_score(
     doc_terms: &HashSet<String>,
     providers: &[&dyn KbProvider],
 ) -> f64 {
-    let has_lexical_context = !local_terms.is_empty() || !doc_terms.is_empty();
+    let any = !local_terms.is_empty() || !doc_terms.is_empty();
+    context_overlap(cand, any, |t| local_terms.contains(t), |t| doc_terms.contains(t), providers)
+}
+
+/// [`context_overlap_score`] over any two sets of words: `near` and
+/// `anywhere` say whether a word is in the local context or the document's,
+/// and `has_lexical_context` whether either holds a word at all.
+pub(crate) fn context_overlap(
+    cand: &RawCandidate,
+    has_lexical_context: bool,
+    near: impl Fn(&str) -> bool,
+    anywhere: impl Fn(&str) -> bool,
+    providers: &[&dyn KbProvider],
+) -> f64 {
     let lexical = if !has_lexical_context || cand.context_terms.is_empty() {
         0.45
     } else {
@@ -236,9 +249,9 @@ pub fn context_overlap_score(
                 .find(|p| p.provider_id() == cand.provider_id)
                 .map_or(1.0, |p| p.term_idf(term))
                 .max(0.2);
-            if local_terms.contains(term) {
+            if near(term) {
                 weighted_hits += 2.2 * idf;
-            } else if doc_terms.contains(term) {
+            } else if anywhere(term) {
                 weighted_hits += 1.0 * idf;
             }
         }
@@ -259,9 +272,9 @@ pub fn context_overlap_score(
 /// Propagates high-confidence candidate entities across coreference clusters so
 /// shorter co-referring mentions (such as `"Lincoln"` co-referring with
 /// `"Abraham Lincoln"`) inherit the cluster anchor's candidate and type evidence.
-pub(crate) fn propagate_coref_candidates(
+pub(crate) fn propagate_coref_candidates<S: std::ops::Deref<Target = str>>(
     clusters: &[Vec<usize>],
-    mention_texts: &[String],
+    mention_texts: &[S],
     raw_per_mention: &mut [Vec<RawCandidate>],
     type_scores: &mut [Vec<f64>],
     coref_boost: &mut [HashMap<(String, String), f64>],
@@ -321,7 +334,7 @@ pub(crate) fn propagate_coref_candidates(
                     raw_per_mention[m_idx][pos].alias_prior.max(anchor_cand.alias_prior);
             } else {
                 let mut inherited = anchor_cand.clone();
-                inherited.matched_alias = mention_texts[m_idx].clone();
+                inherited.matched_alias = (*mention_texts[m_idx]).to_owned();
                 raw_per_mention[m_idx].push(inherited);
                 type_scores[m_idx].push(anchor_ts);
             }
@@ -329,9 +342,48 @@ pub(crate) fn propagate_coref_candidates(
     }
 }
 
+fn coherence_score_for(
+    mention_idx: usize,
+    cand: &RawCandidate,
+    anchors: &[Option<(&RawCandidate, f64)>],
+    boost_map: &HashMap<(String, String), f64>,
+) -> f64 {
+    let n_mentions = anchors.len();
+    let mut coh: f64 = if n_mentions <= 1 { 0.50 } else { 0.15 };
+    if let Some(&boost) = boost_map.get(&(cand.provider_id.clone(), cand.kb_id.clone())) {
+        coh = coh.max(boost);
+    }
+    if n_mentions > 1 {
+        let mut support = 0.0;
+        for (other_i, other_anchor) in anchors.iter().enumerate() {
+            if other_i == mention_idx {
+                continue;
+            }
+            let Some((other_cand, other_prelim)) = other_anchor else {
+                continue;
+            };
+            if *other_prelim < 0.30 {
+                continue;
+            }
+            if cand.kb_id == other_cand.kb_id && cand.provider_id == other_cand.provider_id {
+                support += 0.85 * *other_prelim;
+            } else if cand.related_ids.contains(&other_cand.kb_id) || other_cand.related_ids.contains(&cand.kb_id) {
+                support += 1.0 * *other_prelim;
+            } else if !cand.related_ids.is_empty()
+                && cand.related_ids.iter().any(|r| other_cand.related_ids.contains(r))
+            {
+                support += 0.65 * *other_prelim;
+            }
+        }
+        if support > 0.0 {
+            coh = coh.max((0.20 + 0.80 * (support / (support + 0.8))).clamp(0.0, 1.0));
+        }
+    }
+    coh
+}
+
 /// Scores all candidates for all mentions in a document, incorporating
 /// document-level coherence across mentions.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn score_all_mentions(
     config: &LinkerConfig,
     raw_per_mention: &[Vec<RawCandidate>],
@@ -370,39 +422,7 @@ pub(crate) fn score_all_mentions(
             let ts = type_scores[i][j];
             let ps = prior_score(cand);
             let xs = context_scores[i][j];
-
-            let mut coh: f64 = if n_mentions <= 1 { 0.50 } else { 0.15 };
-            if let Some(&boost) = coref_boost[i].get(&(cand.provider_id.clone(), cand.kb_id.clone())) {
-                coh = coh.max(boost);
-            }
-            if n_mentions > 1 {
-                let mut support = 0.0;
-                for (other_i, other_anchor) in anchors.iter().enumerate() {
-                    if other_i == i {
-                        continue;
-                    }
-                    let Some((other_cand, other_prelim)) = other_anchor else {
-                        continue;
-                    };
-                    if *other_prelim < 0.30 {
-                        continue;
-                    }
-                    if cand.kb_id == other_cand.kb_id && cand.provider_id == other_cand.provider_id {
-                        support += 0.85 * *other_prelim;
-                    } else if cand.related_ids.contains(&other_cand.kb_id)
-                        || other_cand.related_ids.contains(&cand.kb_id)
-                    {
-                        support += 1.0 * *other_prelim;
-                    } else if !cand.related_ids.is_empty()
-                        && cand.related_ids.iter().any(|r| other_cand.related_ids.contains(r))
-                    {
-                        support += 0.65 * *other_prelim;
-                    }
-                }
-                if support > 0.0 {
-                    coh = coh.max((0.20 + 0.80 * (support / (support + 0.8))).clamp(0.0, 1.0));
-                }
-            }
+            let coh = coherence_score_for(i, cand, &anchors, &coref_boost[i]);
 
             let combined = if ts < config.min_type_compatibility {
                 (0.10 * ps * ts).clamp(0.0, 1.0)

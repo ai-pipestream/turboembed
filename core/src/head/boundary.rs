@@ -48,7 +48,7 @@ impl SentenceBoundary {
     /// A head for `spec` over an encoder `hidden` wide, from `get`, which
     /// gives each tensor [`tensors`] lists by its suffix, row-major.
     pub fn from_tensors(spec: &HeadSpec, hidden: usize, get: &dyn Fn(&str) -> Option<Vec<f32>>) -> Result<Self> {
-        if spec.kind != HeadKind::SentenceBoundary {
+        if !spec.kind.is_sentence_boundary() {
             return Err(invalid(format!("head {:?} is not a sentence boundary head", spec.name)));
         }
         Ok(SentenceBoundary { scorer: TokenTagger::scoring_words(spec, hidden, get)? })

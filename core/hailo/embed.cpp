@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0
  *
- * embed.h's model and session. The attention bias is the HEF's own
- * convention and never leaves this file: 0 for a key the mask keeps and
- * MASKED for one it drops, the same value for every head and every query,
- * laid out [query, head * key] as the HEF takes it.
+ * embed.h's model and session: the HEF configured and checked, and the
+ * session's window of frames, its writes and its run. The host's work on
+ * each frame, the fill and the pooling, is frames.cpp.
  */
 
 #include "embed.h"
@@ -21,11 +20,6 @@
 namespace turbo_hailo {
 
 namespace {
-
-/* The bias for a dropped key: the value the HEF was calibrated with.
- * exp(-100) underflows to 0 in the softmax, as the upstream model's
- * dtype minimum does. */
-constexpr float MASKED = -100.f;
 
 /* The batch the model is configured with: on a HEF of several contexts the
  * device runs up to this many frames through each context before it loads
@@ -116,33 +110,6 @@ template <typename S> Failure describe(S &stream, const std::string &name, size_
     return {};
 }
 
-/* x in the stream's integer type, rounded to nearest and held to its range. */
-inline uint16_t quantize(const Stream &s, float x) {
-    const float hi = s.element_bytes == 2 ? 65535.f : 255.f;
-    return static_cast<uint16_t>(std::fmin(hi, std::fmax(0.f, std::nearbyint(x / s.scale + s.zero_point))));
-}
-
-inline void put(const Stream &s, uint8_t *frame, size_t i, float x) {
-    const uint16_t v = quantize(s, x);
-    if (s.element_bytes == 2) {
-        std::memcpy(frame + 2 * i, &v, 2);
-    } else {
-        frame[i] = (uint8_t)v;
-    }
-}
-
-inline float get(const Stream &s, const uint8_t *frame, size_t i) {
-    float q;
-    if (s.element_bytes == 2) {
-        uint16_t u;
-        std::memcpy(&u, frame + 2 * i, 2);
-        q = u;
-    } else {
-        q = frame[i];
-    }
-    return (q - s.zero_point) * s.scale;
-}
-
 } // namespace
 
 std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst) {
@@ -187,7 +154,7 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
     const size_t rows = (size_t)desc.seq * desc.hidden, bias = (size_t)desc.seq * desc.heads * desc.seq;
     // The inputs are told apart by the names the compiler gives them in the
     // order the graph declares them (bundle/hailo/hef_compile.py): the rows
-    // [seq, hidden] first, then the bias [seq, heads * seq]. Their sizes
+    // [seq, hidden] first, then the bias [seq, heads * seq] or one row of it. Their sizes
     // alone do not tell them apart when heads * seq is hidden (MiniLM at 32
     // tokens), so each is checked against the size its name implies.
     for (const auto &name : inputs) {
@@ -202,7 +169,15 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
         if (!in) return hailort_failed(in.status(), "input " + name);
         // One live flag per token, repeated across the lanes used by the
         // embedding mask and the [heads, query, key] relative attention mask.
-        const size_t elements = is_live ? std::max(rows, bias) : (is_rows ? rows : bias);
+        size_t elements = is_live ? std::max(rows, bias) : (is_rows ? rows : bias);
+        // A BERT HEF takes the bias for every query, or one row of keys the
+        // device repeats over the queries (bundle/hailo/hef_compile.py).
+        // The frame's size says which, at 8 or 16 bits an element.
+        const size_t row_bias = (size_t)desc.heads * desc.seq;
+        if (is_bias && !desc.token_live && desc.seq > 2) {
+            const size_t frame = in->get_frame_size();
+            if (frame == row_bias || frame == 2 * row_bias) elements = row_bias;
+        }
         Failure e = describe(*in, name, elements, is_live ? m->live_ : (is_rows ? m->rows_ : m->bias_),
                              desc.token_live ? desc.seq : 0);
         if (e) return e;
@@ -228,15 +203,6 @@ Model::~Model() {
     std::lock_guard<std::recursive_mutex> g(runs_);
     configured_.reset();
     infer_.reset();
-}
-
-bool Frame::resize(size_t bytes, size_t allocation) {
-    p.reset(static_cast<uint8_t *>(std::aligned_alloc(FRAME_ALIGN, allocation)));
-    if (!p) return false;
-    std::memset(p.get(), 0, allocation);
-    allocated = allocation;
-    n = bytes;
-    return true;
 }
 
 Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint32_t max_ranges,
@@ -369,108 +335,6 @@ Failure Session::write_ranges(const Rows &r, const turbo_token_range *ranges, ui
     by_ranges_ = true;
     written_ = true;
     return {};
-}
-
-/* Row row's frame: each token's word row, quantized as it is written, the
- * pad id's row past the written length, and the bias from the mask. */
-void Session::fill(Slot &slot, uint32_t row) {
-    auto &frames = *slot.buffers;
-    const ModelDesc &d = model_->desc();
-    const Stream &rs = model_->rows(), &bs = model_->bias();
-    const int32_t *ids = &ids_[(size_t)row * max_seq_];
-    const int32_t *mask = &mask_[(size_t)row * max_seq_];
-    for (uint32_t t = 0; t < rows_.seq; t++) {
-        const float *w = d.word_table + (size_t)ids[t] * d.hidden;
-        for (uint32_t h = 0; h < d.hidden; h++) put(rs, frames.rows.data(), (size_t)t * d.hidden + h, w[h]);
-    }
-    // Padding repeats the first word row. Copy its quantized bytes, as a
-    // short request can leave most of a fixed window unused.
-    const size_t row_bytes = (size_t)d.hidden * rs.element_bytes;
-    for (uint32_t t = rows_.seq; t < d.seq; ++t)
-        std::memcpy(frames.rows.data() + t * row_bytes, frames.rows.data(), row_bytes);
-    if (d.token_live) {
-        const Stream &ls = model_->live();
-        const size_t lanes = std::max<size_t>(d.hidden, (size_t)d.heads * d.seq);
-        const uint16_t flag[] = {quantize(ls, 0.f), quantize(ls, 1.f)};
-        for (uint32_t t = 0; t < d.seq; ++t) {
-            const auto value = flag[t < rows_.seq && mask[t]];
-            uint8_t *dst = frames.live.data() + t * lanes * ls.element_bytes;
-            if (ls.element_bytes == 1) std::memset(dst, static_cast<uint8_t>(value), lanes);
-            else std::fill_n(reinterpret_cast<uint16_t *>(dst), lanes, value);
-        }
-    }
-    const size_t keys = (size_t)d.heads * d.seq;
-    for (uint32_t k = 0; k < d.seq; k++) {
-        const float v = (k < rows_.seq && mask[k]) ? 0.f : MASKED;
-        put(bs, frames.bias.data(), k, v);
-    }
-    const size_t head_bytes = (size_t)d.seq * bs.element_bytes;
-    for (uint32_t head = 1; head < d.heads; ++head)
-        std::memcpy(frames.bias.data() + head * head_bytes, frames.bias.data(), head_bytes);
-    // Every query sees the same keys: the first query's bias, copied.
-    const size_t line = keys * bs.element_bytes;
-    for (uint32_t q = 1; q < d.seq; q++) std::memcpy(frames.bias.data() + q * line, frames.bias.data(), line);
-    slot.row = row;
-}
-
-/* The vectors the slot's frame holds, pooled from its hidden states, cut to
- * output_dim, and normalized, into out. After write, the frame's row's
- * vector at the row's index. After write_ranges, the vector of every range
- * of the frame's row at the range's index: frames come back in any order,
- * so a range's place in the output is its place in the list, never its
- * row. */
-void Session::pool(const Slot &slot, float *out) {
-    const ModelDesc &d = model_->desc();
-    const Stream &hs = model_->hidden();
-    const int32_t *mask = &mask_[(size_t)slot.row * max_seq_];
-    const uint32_t dim = rows_.output_dim;
-    if (by_ranges_) {
-        for (size_t i = 0; i < ranges_.size(); i++) {
-            const turbo_token_range &g = ranges_[i];
-            if (g.row != slot.row) continue;
-            mean(slot, mask, g.start, g.end);
-            put_vector(out + i * dim);
-        }
-        return;
-    }
-    if (rows_.pooling == TURBO_POOLING_MEAN) {
-        mean(slot, mask, 0, rows_.seq);
-    } else {
-        uint32_t t = 0;
-        if (rows_.pooling == TURBO_POOLING_LAST)
-            for (uint32_t i = 0; i < rows_.seq; i++)
-                if (mask[i]) t = i;
-        for (uint32_t h = 0; h < d.hidden; h++) sum_[h] = get(hs, slot.buffers->hidden.data(), (size_t)t * d.hidden + h);
-    }
-    put_vector(out + (size_t)slot.row * dim);
-}
-
-/* The mean of the frame's hidden states over the columns [start, end) whose
- * mask is 1, into sum_. The tokens are summed in column order, so a row and
- * a range over the same columns give the same bits. */
-void Session::mean(const Slot &slot, const int32_t *mask, uint32_t start, uint32_t end) {
-    const ModelDesc &d = model_->desc();
-    const Stream &hs = model_->hidden();
-    std::fill(sum_.begin(), sum_.end(), 0.0);
-    uint32_t live = 0;
-    for (uint32_t t = start; t < end; t++) {
-        if (!mask[t]) continue;
-        live++;
-        for (uint32_t h = 0; h < d.hidden; h++) sum_[h] += get(hs, slot.buffers->hidden.data(), (size_t)t * d.hidden + h);
-    }
-    for (double &v : sum_) v /= live;
-}
-
-/* sum_ cut to output_dim and normalized as the rows say, into dst as F32. */
-void Session::put_vector(float *dst) {
-    const uint32_t dim = rows_.output_dim;
-    double scale = 1.0;
-    if (rows_.normalize == TURBO_NORMALIZE_L2) {
-        double n = 0;
-        for (uint32_t h = 0; h < dim; h++) n += sum_[h] * sum_[h];
-        scale = 1.0 / std::fmax(std::sqrt(n), 1e-12);
-    }
-    for (uint32_t h = 0; h < dim; h++) dst[h] = (float)(sum_[h] * scale);
 }
 
 Session::~Session() {

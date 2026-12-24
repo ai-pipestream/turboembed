@@ -15,6 +15,7 @@ mod clock;
 mod compose;
 mod date;
 mod duration;
+mod impossible;
 mod lexicon;
 mod range;
 mod set;
@@ -79,7 +80,8 @@ pub(crate) const APOS: Dim = Dim(NUMBER_DIMS + 38);
 pub(crate) const END_DAY: Dim = Dim(NUMBER_DIMS + 39);
 /// A bound of an interval, perhaps after an article: `de vorige week`.
 pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 40);
-const DIMS: u16 = NUMBER_DIMS + 41;
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 41);
+const DIMS: u16 = NUMBER_DIMS + 42;
 
 /// The `-s` form of a part of the day, said after `'s`: `'s avonds`.
 pub(crate) const GENITIVE: u8 = 1 << 6;
@@ -136,6 +138,10 @@ impl Grammar for DutchTimes {
         if self.query { "nl-query-times" } else { "nl-times" }
     }
 
+    fn calendar_categories(&self) -> Option<crate::engine::rule::CalendarCategories> {
+        Some(crate::engine::rule::CalendarCategories { month: MONTH, day: MDAY, unit: UNIT, join: TO, range: RANGE })
+    }
+
     fn lexicon(&self) -> &Lexicon {
         crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
     }
@@ -148,9 +154,12 @@ impl Grammar for DutchTimes {
                 clock::RULES,
                 date::RULES,
                 compose::RULES,
+                compose::COMPARISONS,
+                compose::LENGTHS,
                 duration::RULES,
                 set::RULES,
                 range::RULES,
+                range::SIGNED_RULES,
                 range::COUNTED_RULES,
             ],
         );
@@ -160,11 +169,15 @@ impl Grammar for DutchTimes {
         let until: crate::engine::Build = crate::lang::en::time::range::b_until_period;
         let through: crate::engine::Build = range::b_until_including;
         let article = range::b_until_after_article;
+        let until_counted: crate::engine::Build = range::until_counted_query;
         let builds = [
             ("moded_until", until),
             ("moded_until_including", through),
             ("moded_until_de", article),
             ("moded_until_het", article),
+            ("moded_until_counted", until_counted),
+            ("moded_until_counted_de", until_counted),
+            ("moded_until_counted_het", until_counted),
         ];
         crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
@@ -202,7 +215,15 @@ impl Grammar for DutchTimes {
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
-        output == Output::Time && keep(self.rules(), node, ctx)
+        output == Output::Time
+            && keep(self.rules(), node, ctx, self.query)
+            && !(self.query && node.dim == RANGE && impossible::clipped_range(ctx, &node.value))
+            && !(self.query && node.dim == MODED && impossible::until_after_impossible_month(ctx))
+    }
+
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        let node = &parser.chart().nodes[id as usize];
+        (self.query && node.dim == DATE).then(|| impossible::impossible_named_day(ctx, &node.value))?
     }
 }
 
@@ -270,6 +291,18 @@ fn is_currency(c: char) -> bool {
     turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
 }
 
+/// A number following `decennium` can count a time unit (`5 jaar`,
+/// `90 jaar`, `100 jaar`). A full decade year and `00` keep their
+/// decade reading even before a unit.
+fn counts_after_decennium(ctx: &Ctx<'_>, a: usize) -> bool {
+    let word = ctx.word(a);
+    let full_decade = word.len() == 4 && !word.starts_with('0') && word.ends_with('0');
+    !full_decade
+        && word != "00"
+        && ctx.joins_previous(a + 1)
+        && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 1)).iter().any(|e| e.dim == UNIT)
+}
+
 /// Whether the numeral at `a` goes on naming the unit the match ends
 /// in. A unit a rule numbers can judge its number, as the English
 /// `numbers_the_unit` does: a week number a year has (`week 31`,
@@ -286,12 +319,7 @@ fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
         "week" => word.len() <= 2 && word.parse::<u8>().is_ok_and(|n| (1..=53).contains(&n)),
         "jaar" | "jr" => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),
         "decennium" => {
-            let counts = word.len() == 2
-                && word != "00"
-                && a + 1 < ctx.lexed.len()
-                && ctx.joins_previous(a + 1)
-                && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 1)).iter().any(|e| e.dim == UNIT);
-            !counts
+            !counts_after_decennium(ctx, a)
                 && (word.len() == 2 || word.len() == 4 && !word.starts_with('0'))
                 && word.parse::<i64>().is_ok_and(|n| n % 10 == 0)
         }
@@ -299,8 +327,12 @@ fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
     }
 }
 
+/// Where a length under a comparison head may stand.
+const HEADED: crate::lang::en::time::compared::length::Dims =
+    crate::lang::en::time::compared::length::Dims { length: DUR, moved: DT, bound: MODED, range: RANGE };
+
 /// Whether a candidate stands as a mention in its context.
-fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
+fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
     // Two times on either side of a paragraph break are no single
     // mention, as in the English and Spanish keeps.
     if ctx.has_paragraph_break() {
@@ -344,9 +376,26 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     }
     // Not money: `$12 december`.
     let start = ctx.lexeme(ctx.start);
-    if (start.glued || start.kind == Kind::Numeral) && ctx.before().and_then(|p| ctx.punct(p)).is_some_and(is_currency)
+    if (start.glued || start.kind == Kind::Numeral)
+        && let Some(p) = ctx.before()
+        && ctx.punct(p).is_some_and(is_currency)
     {
-        return false;
+        // In a query like `5,50€ 1/2/2026` the sign closes the price.
+        // A separate full date keeps its Dutch day and month order,
+        // including when the date opens a longer match with a clock.
+        // A duration can also open a shift: 5€ 1/2 uur geleden.
+        let after_price = query
+            && !start.glued
+            && ctx.lexeme(p).glued
+            && p > 0
+            && ctx.lexeme(p - 1).kind == Kind::Numeral
+            && (ctx.nodes_at(ctx.start, DATE).any(|date| {
+                date.end <= node.end
+                    && matches!(rule_name(rules, date), "date_dmy_slash" | "date_dmy_dash" | "date_dmy_dot")
+            }) || (node.dim == DT && ctx.nodes_at(ctx.start, DUR).any(|duration| duration.end < node.end)));
+        if !after_price {
+            return false;
+        }
     }
     let not_amount = !matches!(after, Some("%" | "procent" | "per" | "euro" | "dollar" | "cent" | "€" | "$"));
     match rule_name(rules, node) {
@@ -430,7 +479,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
-        _ => true,
+        name => crate::lang::en::time::compared::length::stands(name, ctx, &HEADED),
     }
 }
 

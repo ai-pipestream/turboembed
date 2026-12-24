@@ -51,8 +51,8 @@ pub use aspect::{BIO_ASPECT_OPINION_LABELS, LabeledAbsaDoc, LearnedAspectSentime
 pub use calibrate::{Calibration, CalibrationOptions, Dispatch, Side};
 pub use centroids::{CentroidNorm, LabelCentroids, add_categories, category_sentence_centroids, centroid};
 pub use encoder::{
-    Device, Encoder, EncoderInfo, EncoderOptions, PooledSession, Precision, Rows, SessionPlacement, SessionSource,
-    forwarded_rows, normalize,
+    Device, Encoder, EncoderInfo, EncoderOptions, PooledSession, Precision, Rows, RunFailure, SessionPlacement,
+    SessionSource, forwarded_rows, normalize, run_error,
 };
 pub use heads::{
     AspectSpanHead, ChunkSpanHead, ClassifierHead, DenseLayer, HeadMode, HiddenActivation, IncivilityHeadAnnotator,
@@ -66,8 +66,8 @@ pub use sparse_impact::{
 };
 pub use subwords::{SubwordAnnotator, SubwordsProvider, align};
 pub use vectors::{
-    ChunkVectors, ContextualTokens, Embedder, Input, Output, SentenceChunkVectors, SentenceVectors, SubwordVectors,
-    VectorAnnotator, VectorCodesProvider, VectorCodesStep, VectorOptions, VectorsProvider,
+    ChunkVectors, ContextualTokens, Embedder, EntityVectors, Input, Output, SentenceChunkVectors, SentenceVectors,
+    SubwordVectors, VectorAnnotator, VectorCodesProvider, VectorCodesStep, VectorOptions, VectorsProvider,
 };
 pub use voronoi::{VoronoiCentroids, VoronoiOptions, train_voronoi_centroids};
 

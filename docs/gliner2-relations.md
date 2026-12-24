@@ -52,6 +52,12 @@ prompt (text, labels, and special tokens) against the encoder's
 `RelationError::OverLimit` (`encoder max_sequence`) if it is too long.
 
 `ZeroShotRelationAnnotator` skips scoring when no candidate pairs qualify.
+Each `RelationLabel` (and gRPC `OpenRelationLabel`) may carry an optional RFC
+3987 absolute concept `iri` and `scheme` identifier, which are validated before
+scoring, copied onto every produced `Relations` row, `Edges<Entities, Entities>`
+tag set, `Evidence<Relations>` record, and typed `RelationAnnotation`, and keep
+identically named relation labels from different schemes distinct. Domain and
+range constraints match either an entity's kind name or its concept `iri`.
 When `within_sentence` is true and a `Sentences` layer is present, an
 overflow triggers retries only for sentences with candidate pairs. If a
 sentence prompt is still too long, the annotator recursively halves its

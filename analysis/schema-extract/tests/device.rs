@@ -9,10 +9,13 @@ mod common;
 mod device_support;
 
 use device_support::*;
-use turbo_schema_extract::model::Scores;
+use turbo_analysis::{Annotator as _, Document, Error, Key, Span, Spans, View, ViewId};
+use turbo_analysis_layers::Tokens;
+use turbo_relation::encoder::{Admitted, RunGate};
+use turbo_schema_extract::model::{ExtractError, Scores};
 use turbo_schema_extract::schema::Limits;
 use turbo_schema_extract::{
-    Cardinality, ClassificationTask, EntityType, ExtractionSchema, FieldSpec, Label, StructureSpec,
+    Cardinality, ClassificationTask, EntityType, ExtractionSchema, FieldSpec, Label, SchemaAnnotator, StructureSpec,
 };
 
 fn schema() -> ExtractionSchema {
@@ -106,4 +109,53 @@ fn schema_extraction_scores_as_on_the_cpu_encoder() {
         reps(),
         held.len()
     );
+}
+
+/// A run gate that gives no run leave, as a host whose queue is full.
+struct Shut(i32);
+
+impl RunGate for Shut {
+    fn admit(&self) -> Result<Box<dyn Admitted + '_>, turbo::status::Error> {
+        Err(turbo::status::Error::new(self.0, "the bulk queue is full"))
+    }
+}
+
+/// An encoder run the gate refuses with `BUSY` is refused for now, in
+/// the model's error and in the annotator's, for a text read in one pass
+/// and for one read in windows. Any other refusal is a failure.
+#[test]
+fn a_pass_the_gate_refuses_for_now_is_busy_up_to_the_annotator() {
+    let text = TEXTS[3];
+    let doc = Document::new(text);
+    let mut spans = Spans::new(ViewId::SOURCE);
+    let mut at = 0;
+    for word in text.split_whitespace() {
+        let start = text[at..].find(word).unwrap() + at;
+        spans.push(Span::new(start as u32, (start + word.len()) as u32));
+        at = start + word.len();
+    }
+    let tokens = Tokens { spans, sentence: None };
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let refused = |code: i32, max_words: usize| {
+        let mut encoder = device();
+        encoder.set_run_gate(std::sync::Arc::new(Shut(code)));
+        let extractor = common::on(encoder, Limits { max_words, ..Limits::default() });
+        let of_model = extractor.pass(TEXTS[0], &schema()).err().expect("a refused run");
+        let annotator = SchemaAnnotator::new(extractor, schema(), 0.0).unwrap();
+        let of_annotator = annotator.annotate((view, &tokens, None, None, None, None, None)).err().expect("a refusal");
+        (of_model, of_annotator)
+    };
+    let said = "DeBERTa encoder bundle: no session for the run: the bulk queue is full";
+
+    // 64 words read the text in one pass, 8 in windows.
+    for max_words in [64, 8] {
+        let (of_model, of_annotator) = refused(turbo::status::BUSY, max_words);
+        assert!(matches!(&of_model, ExtractError::Busy(detail) if detail == said), "{of_model}");
+        assert_eq!(of_annotator, Error::Busy { annotator: SchemaAnnotator::ID }, "max_words {max_words}");
+
+        let (of_model, of_annotator) = refused(turbo::status::INVALID_STATE, max_words);
+        assert!(matches!(&of_model, ExtractError::Model(detail) if detail == said), "{of_model}");
+        let detail = format!("model: {said}");
+        assert_eq!(of_annotator, Error::Annotator { annotator: SchemaAnnotator::ID, detail }, "max_words {max_words}");
+    }
 }

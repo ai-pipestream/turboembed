@@ -267,7 +267,9 @@ impl OnePassQueryAnalyzer {
     /// `ViewId::SOURCE`, any `Invisible`-normalized child view, and all layers)
     /// and the [`OnePassQueryPlan`].
     pub fn analyze_document(&self, query: &str) -> Result<(Document, OnePassQueryPlan), Error> {
-        let (mut doc, base) = self.profile.analyze_document(query)?;
+        let mut doc = self.profile.annotate_query(query)?;
+        let language = crate::extract::extract_language(&doc);
+        let base_filters = crate::extract::extract_filters(&doc);
         let need_inv = self.fields.iter().any(|f| f.spec.strip_invisible)
             && query.chars().any(turbo_normalize::tables::is_invisible);
         if need_inv {
@@ -292,8 +294,9 @@ impl OnePassQueryAnalyzer {
             ecb: self.ecb.as_ref().map(|(r, c, d)| (r.as_ref(), *c, *d)),
             entity_linker: self.entity_linker.as_ref(),
         };
-        let filters = build_structured_filters(&doc, &base, &cfg)?;
-        let stranded = stranded_heads(doc.source(), &source_word_spans(&doc), &filters);
+        let src_tokens = source_word_spans(&doc);
+        let filters = build_structured_filters(&doc, &base_filters, &src_tokens, &cfg)?;
+        let stranded = stranded_heads(doc.source(), &src_tokens, &filters);
 
         let src_view = doc.require(&Key::<View>::DEFAULT)?;
         let sents = doc.get::<Sentences>();
@@ -302,10 +305,14 @@ impl OnePassQueryAnalyzer {
 
         let need_word = self.fields.iter().any(|f| f.spec.tokenizer == FieldTokenizerKind::Word);
         let need_ws = self.fields.iter().any(|f| f.spec.tokenizer == FieldTokenizerKind::Whitespace);
+        let fallback;
         let word_tokens = if need_word {
             match doc.get::<Tokens>() {
-                Some(t) if t.spans.view() == ViewId::SOURCE => Some(Tokens { spans: t.spans.clone(), sentence: None }),
-                _ => Some(self.word_tok.annotate((src_view, sents))?.0),
+                Some(t) if t.spans.view() == ViewId::SOURCE => Some(t),
+                _ => {
+                    fallback = self.word_tok.annotate((src_view, sents))?.0;
+                    Some(&fallback)
+                }
             }
         } else {
             None
@@ -315,7 +322,7 @@ impl OnePassQueryAnalyzer {
         let mut field_plans = Vec::with_capacity(self.fields.len());
         for f in &self.fields {
             let raw_toks = match f.spec.tokenizer {
-                FieldTokenizerKind::Word => word_tokens.as_ref().expect("word tokens computed"),
+                FieldTokenizerKind::Word => word_tokens.expect("word tokens computed"),
                 FieldTokenizerKind::Whitespace => ws_tokens.as_ref().expect("whitespace tokens computed"),
             };
             let target_clean = if f.spec.strip_invisible { clean_view } else { None };
@@ -327,7 +334,7 @@ impl OnePassQueryAnalyzer {
 
         let plan = OnePassQueryPlan {
             query: query.to_owned(),
-            language: base.language,
+            language,
             fields: field_plans,
             filters,
             residual_terms,
@@ -371,15 +378,43 @@ impl OnePassQueryAnalyzer {
 
         let clean_tokens = Tokens { spans: clean_spans, sentence: None };
         let field_lang = if cf.spec.language.is_some() { None } else { lang };
-        let (ling_terms,) = cf.term_annotator.annotate((active_view, &clean_tokens, field_lang, None, None))?;
+        let (ling_terms,) =
+            cf.term_annotator.annotate((active_view, &clean_tokens, field_lang, None, None, None, None, None))?;
         let form = crate::effective_term_form(cf.spec.term_form, &ling_terms);
         let (vocab, indexed) = NormalizedTermIndexer { form }.annotate((&ling_terms, &clean_tokens))?;
         let (stopwords,) = cf.stopwords.annotate((active_view, &clean_tokens, field_lang))?;
 
         let mut bm25_terms = Vec::with_capacity(clean_to_orig.len());
         let mut residual_terms = Vec::with_capacity(clean_to_orig.len());
+        // The words a filter leaves over inside a token, normalized as the
+        // field's tokens are (`crate::glued_words`).
+        let covered: Vec<Span> = filters.iter().map(|f| f.span).collect();
+        let tokens = clean_to_orig.iter().map(|&(ord, span)| (ord as usize, span));
+        let mut glued = crate::glued_words::glued_words(src, active_view, tokens, &covered, |words| {
+            let read = (active_view, words, field_lang, None, None, None, None, None);
+            let terms = cf.term_annotator.annotate(read)?.0;
+            let (vocab, indexed) = NormalizedTermIndexer { form }.annotate((&terms, words))?;
+            Ok((vocab, indexed, cf.stopwords.annotate((active_view, words, field_lang))?.0))
+        })?
+        .into_iter()
+        .peekable();
 
-        for (j, &(ord, src_span)) in clean_to_orig.iter().enumerate() {
+        for ((ix, field_span), &(ord, src_span)) in clean_tokens.spans.iter().zip(&clean_to_orig) {
+            let j = ix.get();
+            while let Some(word) = glued.next_if(|word| word.token == ord as usize) {
+                let surface = &src[word.span.range()];
+                if !cf.spec.filter_stopwords || !word.is_stopword || crate::lang_model::is_negation_word(surface) {
+                    residual_terms.push(OrdinalQueryTerm {
+                        term: word.term,
+                        ordinal: ord,
+                        pos_len: 1,
+                        span: word.span,
+                        surface: surface.to_owned(),
+                        is_stopword: word.is_stopword,
+                        covered_by_filter: false,
+                    });
+                }
+            }
             let Some(v_ix) = indexed.term.get(j).copied().flatten() else {
                 empty_normalized_ordinals.push(ord);
                 continue;
@@ -396,9 +431,18 @@ impl OnePassQueryAnalyzer {
                 is_stopword,
                 covered_by_filter,
             };
-            // A comparison head no filter took stays, stopword or not.
+            // A comparison head no filter took stays, stopword or not, and
+            // so does a stray negation cue no negated comparison read
+            // (`no meetings`, `#4238`).
             let stranded_head = stranded.iter().any(|head| head.overlaps(src_span));
-            if !covered_by_filter && (!cf.spec.filter_stopwords || !is_stopword || stranded_head) {
+            // Test the same field text as the stopword lookup. A WORD
+            // JOINER can be absent there but still belong to the source span.
+            if !covered_by_filter
+                && (!cf.spec.filter_stopwords
+                    || !is_stopword
+                    || stranded_head
+                    || crate::lang_model::is_negation_word(&active_view.text()[field_span.range()]))
+            {
                 residual_terms.push(oterm.clone());
             }
             bm25_terms.push(oterm);
@@ -484,7 +528,7 @@ impl OnePassQueryAnalyzer {
             FieldTokenizerKind::Word => self.word_tok.annotate((syn_view, None))?.0,
             FieldTokenizerKind::Whitespace => self.ws_tok.annotate((syn_view, None))?.0,
         };
-        let (ling,) = cf.term_annotator.annotate((syn_view, &syn_tokens, field_lang, None, None))?;
+        let (ling,) = cf.term_annotator.annotate((syn_view, &syn_tokens, field_lang, None, None, None, None, None))?;
         let form = crate::effective_term_form(cf.spec.term_form, &ling);
         let (vocab, indexed) = NormalizedTermIndexer { form }.annotate((&ling, &syn_tokens))?;
         Ok(indexed.term.iter().filter_map(|slot| slot.map(|ix| vocab.get(ix).to_owned())).collect())

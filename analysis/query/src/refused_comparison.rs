@@ -1,13 +1,15 @@
 //! A comparison or move of a length of time that the grammar refuses to
-//! shift by: `more than 1.5 seconds ago`, `hace menos de 1,5 segundos`,
-//! `meer dan 1,5 seconde geleden`, `in 1 day and 1.5 seconds`. Bounds are
-//! whole seconds, so the grammar refuses a length that comes to no whole
-//! second, and a fraction of a unit with no fixed length (`1.5 months`),
-//! and reads no bound from the phrase. Its parts can still read alone:
-//! the comparison and the start of the length as a duration (`no más de
-//! 1,5 segundos` after `hace`, `more than 1.01 minutes` before `and 1.5
-//! seconds ago`), or the calendar prefix of a mixed move (`in 1 day`
-//! before `and 1.5 seconds`). The phrase is refused as a whole instead:
+//! shift by: `less than 1.5 seconds ago`, `hace menos de 1,5 segundos`,
+//! `minder dan 1,5 seconde geleden`, `in 1 day and 1.5 months`. Bounds
+//! are whole seconds, so the grammar moves a point by a length that comes
+//! to no whole second only to the second it lands in, and refuses a
+//! window of such a length, which has no end inside a second, and a
+//! fraction of a unit with no fixed length (`1.5 months`); it reads no
+//! bound from the phrase. Its parts can still read alone: the comparison
+//! and the start of the length as a duration (`menos de 1,5 segundos`
+//! after `hace`, `less than 1.01 minutes` before `and 1.5 seconds ago`),
+//! or the calendar prefix of a mixed move (`in 1 day` before `and 1.5
+//! months`). The phrase is refused as a whole instead:
 //! those partial readings are dropped, and [`crate::stranded_head`]
 //! keeps the comparison head in the free text with the length, though
 //! its words are stopwords.
@@ -16,11 +18,9 @@ mod length;
 
 use turbo_analysis::{Document, Span};
 
-use self::length::{
-    LangMask, has_fraction, is_es_day_qualifier, is_length_word, is_refused_length, is_unit, is_vulgar_fraction,
-    unit_info,
-};
-use crate::model::QueryFilter;
+use self::length::{LangMask, is_es_day_qualifier, is_refused_length, is_unit, is_vulgar_fraction, unit_info};
+pub(crate) use self::length::{has_fraction, inexact_fraction, is_length_word};
+use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::{same_line_gap_char, source_word_spans};
 use crate::stranded_head::head_len;
 
@@ -51,9 +51,10 @@ fn head_lang(words: &[&str]) -> u8 {
     match words.last().copied() {
         Some("than" | "least" | "most" | "over" | "under" | "above" | "below" | "to") => LangMask::EN,
         Some("de" | "menos" | "máximo" | "maximo" | "mínimo" | "minimo" | "sumo" | "más" | "mas") => LangMask::ES,
-        Some("dan" | "minstens" | "minste" | "hoogstens" | "hoogste" | "maximaal" | "minimaal" | "boven" | "onder") => {
-            LangMask::NL
-        }
+        Some(
+            "dan" | "minstens" | "minste" | "hoogstens" | "hoogste" | "hooguit" | "maximaal" | "minimaal" | "boven"
+            | "onder",
+        ) => LangMask::NL,
         _ => 0,
     }
 }
@@ -131,7 +132,7 @@ fn refused_lengths(src: &str, toks: &[Span], lower: &[String]) -> Vec<RefusedLen
 }
 
 fn lowercase(src: &str, toks: &[Span]) -> Vec<String> {
-    toks.iter().map(|t| src[t.range()].to_lowercase()).collect()
+    toks.iter().map(|t| crate::lang_model::compose_es_accents(&src[t.range()]).to_lowercase()).collect()
 }
 
 /// The last word of the longest length of time that starts at word
@@ -210,5 +211,13 @@ pub(crate) fn drop_refused_moves(doc: &Document, filters: &mut Vec<QueryFilter>)
             (!filters.iter().any(|f| f.span.contains(span))).then_some(span)
         })
         .collect();
-    filters.retain(|f| !refused.iter().any(|span| span.contains(f.span)));
+    // A numeral in a full date cannot supply the integer part of
+    // `½ months ago`. Both the hyphens in `2026-07-01` and the dots in
+    // `01.07.2026` can occur inside the length scan.
+    let date_before_fraction = |f: &QueryFilter| {
+        matches!(&f.kind, FilterKind::Temporal(t) if t.grain == turbo_analysis_layers::TimeGrain::Day)
+            && f.surface.matches(['-', '.', '/']).count() == 2
+            && src[f.span.end as usize..].trim_start().starts_with(is_vulgar_fraction)
+    };
+    filters.retain(|f| !refused.iter().any(|span| span.contains(f.span)) || date_before_fraction(f));
 }

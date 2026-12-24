@@ -87,7 +87,7 @@ fn grammar_token(token: &str) -> bool {
             .flat_map(|r| r.items)
             .filter_map(|item| match item {
                 Item::Word { text, .. } => Some(*text),
-                Item::Node { .. } | Item::Separator => None,
+                Item::Node { .. } | Item::Separator | Item::GluedDash => None,
             })
             .collect()
     });

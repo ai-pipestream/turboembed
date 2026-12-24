@@ -398,6 +398,15 @@ fn stretches_from_the_reference() {
         length: Duration::units(Unit::Hour, 2).unwrap(),
     });
     assert_eq!(show(&resolve(&cross_midnight, n).unwrap()), ["(T23,T01:00:00,PT2H) 23:00:00..01:00:00"]);
+    assert!(!depends_on_reference(&cross_midnight));
+    let window = |minutes| {
+        TimeValue::range(Range::For {
+            start: Point::time(clock(5, 0, Shown::Hour, Meridiem::Pm)),
+            length: Duration::units(Unit::Minute, minutes).unwrap(),
+        })
+    };
+    assert!(!depends_on_reference(&window(1439)));
+    assert!(depends_on_reference(&window(1440)));
     assert!(depends_on_reference(&next));
 }
 
@@ -447,6 +456,39 @@ fn an_iso_weekday_outside_its_week_does_not_resolve() {
     }
 }
 
+/// A season with an explicit or reference-resolved year takes the
+/// documented meteorological bounds; with no year it stays unresolved.
+#[test]
+fn seasons_read_with_documented_bounds() {
+    use crate::time::spec::Season;
+    let n = now("2026-07-14T00:00:00");
+    let at = |year, season| show_choice(&dates(DateSpec::Season { year, season }, n).unwrap());
+    assert_eq!(at(YearRef::Abs(2026), Season::Summer), ["2026-SU 2026-06-01 2026-09-01"]);
+    assert_eq!(at(YearRef::Rel(0), Season::Summer), ["2026-SU 2026-06-01 2026-09-01"]);
+    assert_eq!(at(YearRef::Rel(1), Season::Spring), ["2027-SP 2027-03-01 2027-06-01"]);
+    assert_eq!(at(YearRef::Abs(2025), Season::Fall), ["2025-FA 2025-09-01 2025-12-01"]);
+    assert_eq!(at(YearRef::Abs(2026), Season::Winter), ["2026-WI 2026-12-01 2027-03-01"]);
+    assert_eq!(at(YearRef::Any, Season::Summer), ["SU -"]);
+    assert_eq!(at(YearRef::Short(30), Season::Summer), ["SU -"]);
+    // A range between two bounded seasons is one bounded range; with both
+    // edges at each period's start it ends where the last season starts.
+    let summer = Point::date(DateSpec::Season { year: YearRef::Abs(2025), season: Season::Summer });
+    let fall = Point::date(DateSpec::Season { year: YearRef::Abs(2025), season: Season::Fall });
+    let between =
+        TimeValue::range(Range::Between { start: summer, start_edge: Edge::Start, end: fall, end_edge: Edge::Start });
+    let r = resolve(&between, n).unwrap();
+    assert_eq!(show(&r), ["(2025-06-01,2025-09-01,P92D) 2025-06-01..2025-09-01"]);
+    // A part of a season has no documented dates and stays unresolved, as
+    // either end of a range too.
+    for (start_edge, end_edge) in [(Edge::End, Edge::ExplicitStart), (Edge::Start, Edge::Mid), (Edge::End, Edge::Start)]
+    {
+        let part = TimeValue::range(Range::Between { start: summer, start_edge, end: fall, end_edge });
+        assert_eq!(show(&resolve(&part, n).unwrap()), ["(2025-SU,2025-FA,PXD) -"], "{start_edge:?} {end_edge:?}");
+    }
+    let early = TimeValue::Point { point: summer, modifier: Modifier::portion(Portion::Start), clip: false };
+    assert_eq!(show(&resolve(&early, n).unwrap()), ["2025-SU -"]);
+}
+
 #[test]
 fn a_fraction_of_days_counts_from_midnight_of_the_day() {
     let n = now("2016-11-07T09:30:00");
@@ -484,15 +526,24 @@ fn a_fraction_of_days_counts_from_midnight_of_the_day() {
 }
 
 #[test]
-fn a_shift_to_no_whole_second_is_refused() {
+fn a_shift_to_no_whole_second_reads_the_second_it_lands_in() {
     let n = now("2016-11-07T00:00:00");
     let from_now = |length| TimeValue::Point {
         point: Point { time: TimeOfDay::Now, shift: length, ..Point::default() },
         modifier: Modifier::NONE,
         clip: false,
     };
-    assert!(resolve(&from_now(Duration::of(Unit::Second, -1500)), n).is_none());
-    assert!(resolve(&from_now(Duration::of(Unit::Minute, 1001)), n).is_none());
+    // Bounds are whole seconds: the point is the second that holds the
+    // instant, never the one after it, and the TIMEX keeps the fraction.
+    assert_eq!(
+        show(&resolve(&from_now(Duration::of(Unit::Second, -1500)), n).unwrap()),
+        ["2016-11-06T23:59:58.5 2016-11-06 23:59:58"]
+    );
+    assert_eq!(
+        show(&resolve(&from_now(Duration::of(Unit::Minute, 1001)), n).unwrap()),
+        ["2016-11-07T00:01:00.06 2016-11-07 00:01:00"]
+    );
+    // A window has no end inside a second.
     assert!(resolve(&TimeValue::range(Range::Within { length: Duration::of(Unit::Second, 1500) }), n).is_none());
     // A fraction of a minute that comes to whole seconds still moves exactly.
     assert_eq!(
@@ -504,5 +555,8 @@ fn a_shift_to_no_whole_second_is_refused() {
     let minutes = Duration::of(Unit::Minute, -1010);
     let whole = minutes.plus(&Duration::of(Unit::Second, -1400)).unwrap();
     assert_eq!(show(&resolve(&from_now(whole), n).unwrap()), ["2016-11-06T23:58:58 2016-11-06 23:58:58"]);
-    assert!(resolve(&from_now(minutes.plus(&Duration::of(Unit::Second, -1500)).unwrap()), n).is_none());
+    assert_eq!(
+        show(&resolve(&from_now(minutes.plus(&Duration::of(Unit::Second, -1500)).unwrap()), n).unwrap()),
+        ["2016-11-06T23:58:57.9 2016-11-06 23:58:57"]
+    );
 }

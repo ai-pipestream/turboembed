@@ -12,7 +12,13 @@ pub(super) const fn rr(
     r(name, dim, 0, items, build)
 }
 
-pub(in crate::lang::en::time) static RULES: &[Rule] = &[
+/// All English range rules in chart order, with counted-move rules in place.
+pub(in crate::lang::en::time) fn rules() -> &'static [Rule] {
+    static ALL: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
+    crate::lang::concat_rules(&ALL, &[BEFORE_COUNTED, counted::RULES, AFTER_COUNTED, counted_bound::RULES])
+}
+
+static BEFORE_COUNTED: &[Rule] = &[
     rr("to", TO, &[word("to")], b_empty),
     rr("to_dash", TO, &[word("-")], b_empty),
     rr("to_en_dash", TO, &[word("\u{2013}")], b_empty),
@@ -27,6 +33,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("dpoint_month", DPOINT, &[node(MONTHD)], b_point),
     rr("dpoint_period", DPOINT, &[node(PERIOD)], b_point),
     rr("dpoint_the_decade", DPOINT, &[word("the"), node(PERIOD)], b_the_decade),
+    rr("dpoint_the_season", DPOINT, &[word("the"), node(PERIOD)], b_the_season),
     rr("dpoint_hol", DPOINT, &[node(HOL)], b_point),
     rr("dpoint_dt", DPOINT, &[node(DT)], b_point),
     rr("dpoint_dtp", DPOINT, &[node(DTP)], b_point),
@@ -86,7 +93,16 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr(
         "range_from_days_of",
         RANGE,
-        &[word("from"), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("of"), node(DPOINT)],
+        &[
+            word("from"),
+            opt_word("the"),
+            node(MDAY),
+            node(TO),
+            opt_word("the"),
+            node(MDAY),
+            opt_word("of"),
+            node(DPOINT),
+        ],
         b_days_of,
     ),
     rr(
@@ -105,71 +121,28 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
             word("and"),
             opt_word("the"),
             node(MDAY),
-            word("of"),
+            opt_word("of"),
             node(DPOINT),
         ],
         b_days_of,
     ),
-    rr("range_month_days", RANGE, &[node(MONTH), node(MDAY), node(TO), opt_word("the"), node(MDAY)], b_month_days),
-    rr(
-        "range_month_days_year",
-        RANGE,
-        &[node(MONTH), node(MDAY), node(TO), node(MDAY), opt_word(","), node(YEAR)],
-        b_month_days,
-    ),
+    rr("range_month_days", RANGE, bounds::RANGE_MONTH_DAYS, b_month_days),
+    rr("range_month_days_year", RANGE, bounds::RANGE_MONTH_DAYS_YEAR, b_month_days),
     rr(
         "range_from_month_days",
         RANGE,
         &[word("from"), node(MONTH), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY)],
         b_month_days,
     ),
-    // A counted move: `3 to 5 days from today`.
     rr(
-        "range_counts_after",
+        "range_date_day_in_month",
         RANGE,
-        &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("after"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?, false),
+        &[node(DPOINT), node(TO), node(MDAY), word("in"), node(DPOINT)],
+        bounds::day_in_month,
     ),
-    rr(
-        "range_counts_from",
-        RANGE,
-        &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("from"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?, false),
-    ),
-    rr(
-        "range_between_counts_after",
-        RANGE,
-        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("after"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[1], &v[2], v.last()?, false),
-    ),
-    rr(
-        "range_between_counts_from",
-        RANGE,
-        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("from"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[1], &v[2], v.last()?, false),
-    ),
-    // A counted move back: `3 to 5 days before today`, `3 to 5 days ago`.
-    rr(
-        "range_counts_before",
-        RANGE,
-        &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("before"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?, true),
-    ),
-    rr(
-        "range_between_counts_before",
-        RANGE,
-        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("before"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[1], &v[2], v.last()?, true),
-    ),
-    rr("range_counts_ago", RANGE, &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("ago")], |v, c| {
-        counted_ago(c, &v[0], &v[2], &v[3])
-    }),
-    rr(
-        "range_between_counts_ago",
-        RANGE,
-        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("ago")],
-        |v, c| counted_ago(c, &v[0], &v[1], &v[2]),
-    ),
+];
+
+static AFTER_COUNTED: &[Rule] = &[
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(TPOINT)], b_trange),
     rr("trange_from", TRANGE, &[word("from"), node(TPOINT), node(TO), node(TPOINT)], b_trange),
@@ -352,7 +325,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[
             word("no"),
             opt_separator(),
-            opt_glued_word("-"),
+            Item::GluedDash,
             word("less"),
             opt_separator(),
             opt_glued_word("-"),
@@ -369,7 +342,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[
             word("not"),
             opt_separator(),
-            opt_glued_word("-"),
+            Item::GluedDash,
             word("less"),
             opt_separator(),
             opt_glued_word("-"),
@@ -386,7 +359,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[
             word("no"),
             opt_separator(),
-            opt_glued_word("-"),
+            Item::GluedDash,
             word("less"),
             opt_separator(),
             opt_glued_word("-"),
@@ -403,7 +376,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[
             word("not"),
             opt_separator(),
-            opt_glued_word("-"),
+            Item::GluedDash,
             word("less"),
             opt_separator(),
             opt_glued_word("-"),
@@ -414,52 +387,84 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         ],
         b_no_less_before,
     ),
-    // Bounded and modified points.
-    rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
-    rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),
+    // Bounded and modified points. A relation word takes `the` before the
+    // point too (`before the next week`, `since the 2016 release`,
+    // `starting from the 3pm`), as the signs below do and as a query reads
+    // it.
+    rr("moded_before", MODED, &[word("before"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
+    rr("moded_not_before", MODED, negated::NOT_BEFORE, negated::b_negated_before),
+    rr("moded_prior_to", MODED, &[word("prior"), word("to"), opt_word("the"), node(DPOINT)], |v, c| {
+        article_bound(v, c, b_before)
+    }),
     rr(
         "moded_earlier_than",
         MODED,
-        &[word("earlier"), opt_glued_word("-"), word("than"), node(DPOINT)],
-        super::modifiers::b_earlier_than,
+        &[word("earlier"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)],
+        |v, c| article_bound(v, c, super::modifiers::b_earlier_than),
     ),
-    rr("moded_by", MODED, &[word("by"), node(DPOINT)], b_before),
+    rr("moded_no_earlier_than", MODED, negated::NO_EARLIER_THAN, negated::b_negated_before),
+    rr("moded_not_earlier_than", MODED, negated::NOT_EARLIER_THAN, negated::b_negated_before),
+    rr("moded_by", MODED, &[word("by"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
     // `no later than`, and with a hyphen in either gap: `no-later-than`.
-    rr(
-        "moded_no_later_than",
-        MODED,
-        &[word("no"), opt_glued_word("-"), word("later"), opt_glued_word("-"), word("than"), node(DPOINT)],
-        b_no_later_than,
-    ),
-    rr("moded_until", MODED, &[word("until"), node(DPOINT)], b_before),
-    rr("moded_till", MODED, &[word("till"), node(DPOINT)], b_before),
+    rr("moded_no_later_than", MODED, negated::NO_LATER_THAN, |v, c| article_bound(v, c, b_no_later_than)),
+    rr("moded_until", MODED, &[word("until"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
+    rr("moded_till", MODED, &[word("till"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
     // A query reads these as `until` before a period named from the
     // reference; the document grammar has no bound for them.
     rr("moded_through", MODED, &[word("through"), node(DPOINT)], b_query_only),
     rr("moded_thru", MODED, &[word("thru"), node(DPOINT)], b_query_only),
     rr("moded_up_to", MODED, &[word("up"), word("to"), node(DPOINT)], b_query_only),
-    rr("moded_after", MODED, &[word("after"), node(DPOINT)], b_after),
-    rr("moded_later_than", MODED, &[word("later"), opt_glued_word("-"), word("than"), node(DPOINT)], b_later_than),
+    rr("moded_after", MODED, &[word("after"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_after)),
+    rr("moded_not_after", MODED, negated::NOT_AFTER, negated::b_negated_after),
+    rr(
+        "moded_later_than",
+        MODED,
+        &[word("later"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)],
+        |v, c| article_bound(v, c, b_later_than),
+    ),
+    rr("moded_not_later_than", MODED, negated::NOT_LATER_THAN, negated::b_negated_after),
     rr(
         "moded_greater_than",
         MODED,
         &[word("greater"), word("than"), node(DPOINT)],
         crate::lang::en::time::compared::b_greater_than,
     ),
-    rr("moded_since", MODED, &[word("since"), node(DPOINT)], b_since),
-    rr("moded_starting", MODED, &[word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)], b_since),
-    rr("moded_beginning", MODED, &[word("beginning"), opt_word("on"), node(DPOINT)], b_since),
-    rr("moded_as_early_as", MODED, &[word("as"), word("early"), word("as"), node(DPOINT)], b_since),
-    rr("moded_any_time_from", MODED, &[word("any"), word("time"), word("from"), node(DPOINT)], b_since),
-    rr("moded_as_late_as", MODED, &[word("as"), word("late"), word("as"), node(DPOINT)], b_until),
-    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], |v, c| signed_bound(v, c, b_since)),
-    rr("moded_ge_sym", MODED, &[word("\u{2265}"), node(DPOINT)], |v, c| signed_bound(v, c, b_since)),
-    rr("moded_ge_slant", MODED, &[word("\u{2a7e}"), node(DPOINT)], |v, c| signed_bound(v, c, b_since)),
-    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], |v, c| signed_bound(v, c, b_until)),
-    rr("moded_le_sym", MODED, &[word("\u{2264}"), node(DPOINT)], |v, c| signed_bound(v, c, b_until)),
-    rr("moded_le_slant", MODED, &[word("\u{2a7d}"), node(DPOINT)], |v, c| signed_bound(v, c, b_until)),
-    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], |v, c| signed_bound(v, c, b_after)),
-    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], |v, c| signed_bound(v, c, b_before)),
+    rr("moded_since", MODED, &[word("since"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_since)),
+    rr(
+        "moded_starting",
+        MODED,
+        &[word("starting"), opt_word("from"), opt_word("on"), opt_word("the"), node(DPOINT)],
+        |v, c| article_bound(v, c, b_since),
+    ),
+    rr("moded_beginning", MODED, &[word("beginning"), opt_word("on"), opt_word("the"), node(DPOINT)], |v, c| {
+        article_bound(v, c, b_since)
+    }),
+    rr("moded_as_early_as", MODED, &[word("as"), word("early"), word("as"), opt_word("the"), node(DPOINT)], |v, c| {
+        article_bound(v, c, b_since)
+    }),
+    rr(
+        "moded_any_time_from",
+        MODED,
+        &[word("any"), word("time"), word("from"), opt_word("the"), node(DPOINT)],
+        b_any_time_from,
+    ),
+    rr("moded_as_late_as", MODED, &[word("as"), word("late"), word("as"), opt_word("the"), node(DPOINT)], |v, c| {
+        article_bound(v, c, b_until)
+    }),
+    // A sign may take `the` before its point (`> the 3pm`, `>= the next
+    // week`); `is_time_comparison` holds the article to the sign's line.
+    rr("moded_ge", MODED, &[word(">"), word("="), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_since)),
+    rr("moded_ge_sym", MODED, &[word("\u{2265}"), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_since)),
+    rr("moded_ge_slant", MODED, &[word("\u{2a7e}"), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_since)),
+    rr("moded_le", MODED, &[word("<"), word("="), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_until)),
+    rr("moded_le_sym", MODED, &[word("\u{2264}"), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_until)),
+    rr("moded_le_slant", MODED, &[word("\u{2a7d}"), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_until)),
+    rr("moded_gt", MODED, &[word(">"), opt_word("the"), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::en::unit::measure_unit_word, b_after)
+    }),
+    rr("moded_lt", MODED, &[word("<"), opt_word("the"), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::en::unit::measure_unit_word, b_before)
+    }),
     rr("moded_or_later", MODED, &[node(DPOINT), word("or"), word("later")], b_since_after),
     rr("moded_clock_or_earlier", MODED, &[node(CLOCK), word("or"), word("earlier")], super::modifiers::b_or_earlier),
     rr(

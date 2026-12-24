@@ -14,6 +14,8 @@ own file; generate a client from it in any language with gRPC.
 | `Capabilities` | One entry per loaded bundle, the result-message limits, and the devices found on the machine. |
 | `LoadBundle` | Serves a bundle under a name; answers with its new entry. |
 | `UnloadBundle` | Stops serving a name. |
+| `LoadConceptScheme` | Loads an ontology or SKOS concept scheme (Turtle, RDF/XML, or Ossie YAML) for `turbo:concepts` linking; answers with `ConceptSchemeCapabilities`. |
+| `UnloadConceptScheme` | Stops serving a registered concept scheme by name or scheme ID. |
 | `ReloadConfig` | Reads the `--config` file again and serves what it lists; answers the models it added, replaced, removed and kept, and the configured profiles served. |
 | `RoundTripSparseTerms` | The message, validated, unchanged. |
 | `RoundTripTokenVectors` | The message, validated, unchanged. |
@@ -84,13 +86,13 @@ asks for it with `return_text`.
 A request may set `chunk_budget` (`ChunkBudget`, field 19) to size the
 chunks `turbo:chunker` cuts, under listed steps or a profile:
 `max_tokens` is the most tokens of the model's one chunk may hold (0 is
-the model's window) and `target_tokens` the size the chunker aims for
-(0 is half of `max_tokens`). Unset, the chunker's budget is the model's
-own, as before. The pipeline's size weight, what a chunk pays for being
-a whole target off, is 1,000 at every target, the cost of one sentence
-boundary, and is not a field of the request;
+the model's window), `target_tokens` is the size the chunker aims for
+(0 is half of `max_tokens`), and `ChunkBudget.size_weight` (field 3) is
+what a chunk pays for being a whole target off, in boundary cost units
+(0 is 1,000, the cost of one sentence boundary, at every target;
 [chunker-size-weight.md](chunker-size-weight.md) has the measurement
-behind it. A `max_tokens` over the model's window, one no larger
+behind that default). Unset, the chunker's budget is the model's
+own, as before. A `max_tokens` over the model's window, one no larger
 than the special and prompt tokens every row carries, and a
 `target_tokens` over `max_tokens` are `TURBO_E_INVALID_ARGUMENT` naming
 field 19 before anything runs, and so is a budget on a pipeline whose
@@ -124,9 +126,10 @@ field names a language for the step, so text in another language is
 split by the same rules and both lists.
 
 A profile's output set never changes within a version. When a profile or
-explicit step requires a bundle capability (`TASK_EMBED`, `embed.sparse` or
-a `head.*` entry) that is not loaded on the server (or does not match
-`req.model` when named), the call refuses before streaming with
+explicit step requires a bundle capability (`TASK_EMBED`, `TASK_RERANK`,
+`TASK_EXTRACTIVE_QA`, `embed.sparse` or a `head.*` entry) that is not
+loaded on the server (or does not match the model the request names for
+it), the call refuses before streaming with
 `TURBO_E_BUNDLE_NOT_FOUND` (`NOT_FOUND`) naming the missing bundle
 requirement.
 
@@ -137,7 +140,10 @@ An operator defines more profiles in the `profiles` array of the
 names a built-in one, and `Capabilities` lists each after the built-in
 ones. A profile is a `name`, a `version`, its ordered `steps` and the
 `required_bundles` it needs loaded (`TASK_EMBED`, `embed.sparse`,
-`head.any` or a `head.*` requirement). A step is its id, as an explicit
+`head.any`, a `head.*` requirement, or a query step's task,
+`TASK_RERANK` or `TASK_EXTRACTIVE_QA`). The model a query step runs on
+meets its task; with no such step in the profile, any served model of
+the task does. A step is its id, as an explicit
 `steps` entry names it, or an object with that id under `step` and the
 settings the operator fixes for it:
 
@@ -216,7 +222,8 @@ it reads, and scores each chunk's text against the query as
 `RerankAndHighlight` scores a candidate at its default `query_tokens`,
 `max_tokens` and `stride`: the layer holds the chunks highest score
 first (ties in text order) with the raw scores `RerankAndHighlight`
-reports as `raw_logit`, with no calibration and no highlights. Chunk
+reports as `raw_logit`, with no calibration and no highlights; a score
+of `-0.0` reads `0.0`, so it ties a `0.0`. Chunk
 spans stay on the source view after a normalizer, so the passage is
 the source slice. A span converts to the normalized child view and
 back, and among UTF-8 bytes, UTF-16 code units and code points, through
@@ -254,7 +261,7 @@ for the layer it writes, and `Capabilities` lists a bundle's steps under
 | `turbo-tagger:lemmas` | `HEAD_EDIT_TREE_LEMMATIZER`, layer `lemmas` | `Lemmas` | `head.lemmas` |
 | `turbo-tagger:spans` | `HEAD_SPAN_CLASSIFIER`, layer `entities` | `Entities` | `head.spans` |
 | `turbo-tagger:relations` | `HEAD_RELATION_CLASSIFIER`, layer `relations` | `Relations` and `Edges<Entities, Entities>` | `head.relations` |
-| `turbo-tagger:sentences` | `HEAD_SENTENCE_BOUNDARY`, layer `sentences` | `Sentences` | `head.sentences` |
+| `turbo-tagger:sentences` | `HEAD_SENTENCE_BOUNDARY` or `HEAD_SOURCE_SENTENCE_BOUNDARY_V1`, layer `sentences` | `Sentences` | `head.sentences` |
 | `turbo-tagger:words` | `HEAD_TOKEN_SPLIT`, layer `words` | `Words` (`turbo:words`) | `head.words` |
 | `turbo-tagger:coref` | `HEAD_COREF_RANKER`, layer `coref` | `Groups<Entities>` and `Edges<Entities, Entities>` instance `coref` | `head.coref` |
 | `turbo-tagger:xpos` | `HEAD_TOKEN_TAGGER`, `SCHEME_TAGS`, layer `xpos` | `PosTags` instance `xpos` | `head.xpos` |
@@ -267,13 +274,20 @@ UTF-8 bytes, UTF-16 code units and code points through the view's
 offset table; a split word is a byte subspan of its token when the
 pieces tile it, or an explicit form over the token otherwise.
 
+The source-boundary V1 sentence head privately reads punctuation-preserving
+source units with its own encoder rows when they differ from the lexical
+tokens; it does not write or alter the public token layer. Legacy sentence
+heads still use the caller's tokens. See
+[Sentence head input coverage](neural-annotators.md#sentence-head-input-coverage).
+
 #### What a Universal Dependencies head reads
 
 A head trained on a Universal Dependencies treebank learned from the
 treebank's words: `did` and `n't` are two words there, and so are `de`
-and `el`. The search tokens (`turbo-tokenize:uax29-untyped`) keep
-`didn't` and `del` whole. Which of the two a tagging head reads follows
-from the request, by one rule:
+and `el`, and so is the full stop that ends the sentence. The search
+tokens (`turbo-tokenize:uax29-untyped`) keep `didn't` and `del` whole
+and have no token for a punctuation mark. Which of the two a tagging
+head reads follows from the request, by one rule:
 
 - **The request runs `turbo-tagger:words`** (always the case under
   `turbo-tagger:heads` and `annotate-v1` on a bundle with a
@@ -296,40 +310,97 @@ from the request, by one rule:
   bytes, or the whole token's span otherwise. The token-anchored layer of
   the same step is not written, so a caller never holds two readings of
   one sentence.
+
+  The words include the punctuation the search tokens leave out. The
+  split step writes a **mark** for each punctuation mark and symbol
+  outside the tokens: a word in no token, in text order among the other
+  words, so `She didn't answer the second question.` is read as the
+  eight words `She did n't answer the second question .` and the full
+  stop gets a tag, a lemma and a `punct` arc as in the treebank. A mark's
+  `WordAnnotation` has an empty token range (`token_start == token_end`,
+  the index of the token it comes before, or the token count after the
+  last token), its own bytes as its span and `subspan`, and those bytes
+  as its form; its offsets convert among UTF-8, UTF-16 and code points
+  as any span's do. A mark is placed by its token range and read by its
+  bytes, so the two must name the same gap: a graph or a typed document
+  whose mark has its bytes in a token or in another gap is refused. What counts as a mark, and which sentence a mark
+  between two sentences belongs to, is below.
 - **The request does not run `turbo-tagger:words`** (the bundle has no
   split head, or the steps are named one by one without it). The same
   steps read the search tokens and write `PosTags` (and its `xpos`
   instance), `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`.
 
 The entity, span, relation, coreference and sentence steps read the
-tokens in both cases. A sentence whose words split no token gives the
-same rows either way, value for value, and costs no second encoder read;
-only a sentence with a split word is read again by its words.
+tokens in both cases, and so does the split head itself. A sentence
+whose words are its tokens (no split word and no mark) gives the same
+rows either way, value for value, and costs no second encoder read; a
+sentence with a split word or a mark is read again by its words, which
+for running text is nearly every sentence. A request that runs the
+tagging steps beside the split step therefore reads such a sentence
+twice, once by its tokens and once by its words.
 
-Two limits hold in both cases. A word always lies inside a search token,
-and the search tokenizer writes no token for a punctuation mark, so the
-heads see no punctuation words: a treebank-trained parser reads
-`She did n't answer` where its treebank had `She did n't answer .`, and
-its scores on gold treebank words (the scores a model's catalog entry
-quotes) are an upper bound on what the server gives. And three readers
-take the token-anchored layers only, so on a request that ran the split
-head they find none of the heads' answers:
+The marks follow three rules:
 
-- `turbo-stem:terms` reads `PosTags` and `Lemmas` when they are there.
-  Its terms layer then carries no lemma column, also for
-  `turbo-keywords:yake`, which reads those terms.
-- The search projection (`SearchDocumentProjection`) reads `Lemmas` and
-  `Dependencies<Tokens>`, so its terms are the tokens' surface text.
-- `InspectDocumentWindow` labels a token with its `PosTags` tag, so its
-  tokens are labelled `token`.
+- **What a mark is.** In each gap between two tokens (and before the
+  first and after the last), every grapheme cluster that begins with a
+  punctuation or symbol character (Unicode general category `P*` or
+  `S*`) is a mark, and a run of one repeated cluster is one mark: `...`,
+  `--` and `!!` are a word each, and `."` is two. White space, controls,
+  format characters and a combining mark on its own are no word. A text
+  with no token has no word. Search is unchanged: `turbo:tokens` holds
+  the same tokens as before, and a reader of a token's words never meets
+  a mark.
+- **Whose a mark is.** A mark between the tokens of one sentence is that
+  sentence's. A mark between two sentences is the earlier one's, with
+  two exceptions that open the later one: a mark after a line break,
+  and the marks that touch the later sentence's first word when
+  something parts them from the earlier sentence (the quotation mark of
+  `He left. "Why?"`). The marks before the first sentence and after the
+  last are theirs. The heads and `FormatDocument` place a mark by this
+  one rule, from the text and the tokens alone.
+- **What the split head reads.** The split head reads the search tokens,
+  so a mark is never split and the head sees no mark among its input. A
+  token the search tokenizer cuts where a treebank does not (`U.S` and
+  a full stop, where the treebank has `U.S.`) stays cut, and its
+  trailing mark is a word of its own.
 
-A pipeline that needs the heads' lemmas in its terms on such a bundle
-names the head steps one by one without `turbo-tagger:words`.
+Readers that index or display search tokens project the word-anchored
+layers onto `Tokens` when no token-anchored layer of the same kind is
+present:
+
+- **Lemmas (`SearchDocumentProjection` and `turbo-stem:terms`)**: a
+  mark is no token's word, so no token takes a mark's lemma or tag. A
+  search token covered by one word takes that word's `WordLemmas` lemma;
+  a split token covered by two or more words joins its words' non-empty
+  lemmas in word order with a single ASCII space (`didn't` becomes
+  `do not`, `del` becomes `de el`). When `turbo-stem:terms` feeds a
+  part-of-speech tag from `WordPosTags` to an analyzer lemmatizer, a
+  one-word token takes its word's tag and a split token takes its first
+  word's tag.
+- **Dependencies (`SearchDocumentProjection`)**: `WordDependencies` arcs
+  map from words to their owning search tokens, dropping arcs whose
+  dependent and head lie inside the same token. When multiple words of a
+  split token have arcs leaving the token, the word nearest the
+  word-tree root (ties broken by the first word of the token) supplies
+  the token's external or root governor, keeping the projected graph an
+  acyclic forest for modality and negation scoping. A mark is no token
+  and has no arc in the projection; a word whose head is a mark takes
+  the token of the nearest word above the mark that lies in one, and is
+  a root when there is none.
+- **Document window (`InspectDocumentWindow`)**: a one-word
+  `turbo:tokens` item takes its word's `WordPosTags` tag and probability,
+  a split token lists its words in order (`form/tag` joined by spaces, or
+  forms joined by spaces without tags), and `turbo:words` items mark each
+  syntactic word over its byte subspan or token span, a mark over its
+  own bytes.
 
 `server/tests/progressive_heads_words.rs` holds the word-anchored layers
-to the trainer's read of the same word forms, field for field, and
+to the trainer's read of the same word forms, field for field,
 `server/tests/progressive_heads_conllu.rs` holds the CoNLL-U export of
-`She didn't answer the second question.` to one row a word.
+`She didn't answer the second question.` to one row a word, and
+`server/tests/progressive_heads_word_readers.rs` holds the served search
+projection, document window and `turbo-stem:terms` output over a split
+head.
 
 #### Language-specific tags
 
@@ -436,16 +507,30 @@ value lies between zero and one. Read the entity score from
 `TypedAnnotation.probability` and any separately calibrated value from
 `EntityVote.calibrated_probability`. The binary graph keeps the raw logit.
 
-`open_span` carries caller labels, optional parallel aliases or guideline
-prompts, threshold, and flat or nested decoding.
+`open_span` carries caller labels (`OpenSpanSchema.labels` with optional
+parallel aliases or guideline prompts in `OpenSpanSchema.prompts`, or structured
+`OpenSpanLabel` entries in `OpenSpanSchema.label_specs`), threshold, and flat or
+nested decoding. Setting `OpenSpanSchema.label_specs` alongside
+`OpenSpanSchema.labels` or `OpenSpanSchema.prompts` is refused with
+`TURBO_E_INVALID_ARGUMENT`. Each `OpenSpanLabel` carries `OpenSpanLabel.name`,
+optional `OpenSpanLabel.prompt`, and optional `OpenSpanLabel.iri` and
+`OpenSpanLabel.scheme` so two ontology schemes that share a label name stay
+distinct without a text join. A non-absolute `OpenSpanLabel.iri` (RFC 3987) or a
+blank or control-character `OpenSpanLabel.scheme` is refused with
+`TURBO_E_INVALID_ARGUMENT` naming `open_span`. Present `iri` and `scheme` values
+are copied onto every produced `Entities` and `Evidence<Entities>` row (and in
+typed inspection onto `EntityAnnotation.iri`, `EntityAnnotation.scheme`,
+`EntityVote.iri`, and `EntityVote.scheme`).
 Its optional `OpenSpanSchema.ensemble` (`EntityEnsemble`) names one to seven
 more loaded GLiNER packages in `additional_models` and a quorum in
 `min_votes`, with `model` casting the first vote. Each voter writes
 `Entities`, `Decisions` and `Evidence<Entities>` under its own instance,
 `ner-voter-1` to `ner-voter-8` in that order, and `turbo-namefind:consensus`
 writes the default `Entities` and `Evidence<Entities>`. The highest-scoring
-unassigned mention groups with unassigned mentions of the same label whose
-token ranges directly overlap its own. Each voter counts once per group.
+unassigned mention groups with unassigned mentions of the same label and concept
+identity whose token ranges directly overlap its own, propagating `iri` and
+`scheme` onto the consensus `Entities` and `Evidence<Entities>` rows. Each voter
+counts once per group.
 A group needs `min_votes` voters to keep its representative. The merger
 then filters overlapping representatives by score.
 
@@ -457,8 +542,15 @@ for a blank voter name, for a voter without verified checkpoint weights
 (see [Capabilities](#capabilities)), so an alias or another runtime build of
 one checkpoint counts once. An unloaded, unknown, or non-GLiNER voter name
 is refused with `TURBO_E_BUNDLE_NOT_FOUND`.
-`relations` carries labels with optional thresholds, symmetry, domain/range
-entity kinds, and sentence scoping. In gRPC, `relations.within_sentence`
+`relations` carries `OpenRelationLabel` entries with optional thresholds,
+symmetry, `OpenRelationLabel.domain` and `OpenRelationLabel.range` entity kinds
+(matching either entity kind names or entity concept IRIs), sentence scoping,
+and optional `OpenRelationLabel.iri` and `OpenRelationLabel.scheme`. A
+non-absolute `OpenRelationLabel.iri` (RFC 3987) or a blank or control-character
+`OpenRelationLabel.scheme` is refused with `TURBO_E_INVALID_ARGUMENT` naming
+`relations`. Present `iri` and `scheme` values are copied onto every produced
+`Relations` and `Evidence<Relations>` row (and onto `RelationAnnotation.iri`
+and `RelationAnnotation.scheme`). In gRPC, `relations.within_sentence`
 defaults to false, allowing pairs across sentences. Separate model fields
 let one request run GLiNER entities and GLiNER2 or GLiREL relations.
 `turbo:zero-shot-relations` scores the document's default `Entities` layer
@@ -473,6 +565,57 @@ for a checkpoint trained with the GLiNER whitespace splitter
 ([gliner.md](gliner.md#raw-input-for-the-gliner-whitespace-splitter)). It
 writes the default `Tokens` from the source view, also after a normalizer step,
 and needs no loaded package.
+
+### Ontology concept tagging (`turbo:concepts`)
+
+`LoadConceptScheme` (`LoadConceptSchemeRequest` -> `LoadConceptSchemeResponse`)
+registers an ontology or SKOS concept scheme from `LoadConceptSchemeRequest.path`
+or inline UTF-8 `LoadConceptSchemeRequest.content` in Turtle (`"turtle"`),
+RDF/XML (`"rdfxml"`), or Ossie YAML (`"ossie"`), and `UnloadConceptScheme`
+(`UnloadConceptSchemeRequest` -> `UnloadConceptSchemeResponse`) removes it. Both
+RPCs require `--admin` (and an admin bearer token when bearer auth is enabled).
+`Capabilities` advertises every loaded scheme in
+`CapabilitiesResponse.concept_schemes` (`ConceptSchemeCapabilities`: `name`,
+`scheme_id`, `provider_id`, `concept_count`, `min_dense_similarity`).
+
+In `AnalyzeDocumentProgressive`, the `turbo:concepts` step (also accepted as
+`turbo-entity-linker:concepts`) links caller-selected document occurrences to
+concepts in one or more loaded schemes configured by
+`AnalyzePipelineRequest.concepts` (`ConceptLinkingOptions`, field 22):
+
+- `ConceptLinkingOptions.scheme_ids`: one or more loaded concept scheme names
+  or `scheme_id` values. An unknown scheme refuses the call before streaming
+  with `TURBO_E_BUNDLE_NOT_FOUND` (`NOT_FOUND`) naming field 22 and the missing
+  scheme.
+- `ConceptLinkingOptions.entities`, `ConceptLinkingOptions.keywords`, and
+  `ConceptLinkingOptions.noun_chunks`: select which document occurrence
+  families to link (`turbo:entities`, `turbo:keywords`, and `NP` spans from
+  `turbo:phrase-chunks` or derived from `PosTags` / `Dependencies<Tokens>`). At least
+  one input family must be selected, and its upstream producer must be present
+  on `initial_graph` or in `steps` (including `turbo:phrase-chunks` /
+  `turbo-phrase-chunker:pattern` / `turbo-phrase-chunker:dependencies` for
+  explicit shallow phrase chunking).
+- `ConceptLinkingOptions.min_score`, `ConceptLinkingOptions.fuzzy_threshold`,
+  and `ConceptLinkingOptions.languages`: optional disambiguation threshold,
+  fuzzy lexical threshold, and BCP 47 preferred-label language priority order.
+
+When a `TASK_EMBED` bundle is selected (`AnalyzePipelineRequest.model`, or a
+served `TASK_EMBED` bundle when `model` is omitted), `turbo:concepts` embeds
+each scheme's concepts once per bundle on the bundle's CPU or GPU session pool,
+caches the resulting vector index on the scheme registration, and runs hybrid
+lexical-alias plus dense vector retrieval and document-coherence scoring. When
+no `TASK_EMBED` bundle is loaded and `model` is empty, `turbo:concepts` runs in
+alias-only mode.
+
+Each linked occurrence is written to `turbo:concepts` and projected in
+`TypedDocumentResult` (`InspectDocumentGraph`, `RoundTripTypedDocument`, and
+streamed `AnalyzePipelineRequest.typed_result`) as `TypedAnnotation.concept_tag`
+(`ConceptTagAnnotation`): `ConceptTagAnnotation.scheme_id`,
+`ConceptTagAnnotation.concept_iri`, `ConceptTagAnnotation.pref_label`,
+`ConceptTagAnnotation.score`, `ConceptTagAnnotation.provider_id`,
+`ConceptTagAnnotation.candidate_path` (`"alias"`, `"dense"`, or `"both"`), and
+`ConceptTagAnnotation.input_source` (`"entity"`, `"keyword"`, or
+`"noun_chunk"`).
 
 ### Deterministic rule entities and multi-producer consensus merging
 
@@ -613,6 +756,15 @@ release packages is recorded in
 The step's layer error, in the step failure, the complete graph and
 the receipt, has kind `LAYER_ERROR_KIND_LIMIT` and the same code.
 
+A model step whose ask for a session finds the model's queue full
+([grpc.md](grpc.md), Flags) fails with `TURBO_E_BUSY`, and its layer
+error has kind `LAYER_ERROR_KIND_BUSY`: the vector steps
+(`turbo:sentence-vectors`, `turbo:chunk-vectors` and the others that
+write vectors), `turbo:sparse`, `turbo:sat`, the `turbo-tagger:` head
+steps of a bundle, `turbo:rerank`, `turbo:extractive-qa`, `turbo:gliner`
+and `turbo:zero-shot-relations`. The input and the model are sound, and
+the same call may be made again.
+
 When normalization view steps (`turbo:normalize`, `turbo:normalize:unicode-form`,
 `turbo:normalize:case-fold`, `turbo:normalize:whitespace`, `turbo:normalize:clean-text`, and
 `turbo-structure:project`) precede tokenization, subword segmentation, chunking,
@@ -738,8 +890,10 @@ rpcs from the same messages.
 `RerankAndHighlight` scores each of a request's `candidates` against its
 `query` with the `TASK_RERANK` model `rerank_model` and answers them
 best first: by `calibrated_probability`, then `raw_logit`, then input
-order. The probability is the model's score through the request's
-`calibration`, else through the bundle's `calibration.tcal`, else
+order; a score of `-0.0` is answered as `0.0`, so it ties a `0.0`.
+`RoundTripRerankAndHighlight` refuses results out of that order. The
+probability is the model's score through the request's `calibration`,
+else through the bundle's `calibration.tcal`, else
 through the plain logistic function. For the best `highlight_top_k`
 results (10 when 0) it answers up to `max_snippets_per_candidate`
 (2 when 0) `highlights`: spans of the candidate's text in the request's

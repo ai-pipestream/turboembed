@@ -19,6 +19,14 @@ three sentence segmenters plus classified abbreviation inventories:
 | `NewlineDetector` (`newline_spans`) | `analysis/sentdetect/src/newline.rs` | Line-oriented sentence splitter writing one sentence per non-blank line into `Sentences` (`turbo:sentences`) |
 | `SentenceDetector` (`SentenceModel`) | `analysis/sentdetect/src/me/mod.rs` | Maximum-entropy end-of-sentence classifier over candidate punctuation positions (`EndOfSentence`) and abbreviation dictionaries, writing `Sentences` (`turbo:sentences`) and `Confidence<Sentences>` |
 
+The maxent detector preserves explicit model punctuation. Without it, the
+trainer and loader share language-aware defaults, including Arabic `؟` and
+Japanese `。！？`. The default detector scores strong Unicode terminators even
+without a following space; if accepted, the split stays after the terminator
+and any immediately following closing punctuation. The model still decides
+whether to split. Changing defaults does not add learned weights to an
+existing archive.
+
 ### Rule and abbreviation-inventory sentence detection
 
 `RuleSentenceDetector` and `RuleSplitter` start from Unicode Standard Annex #29
@@ -47,6 +55,57 @@ scores each token's sentence-boundary probability on the core's encoder over
 wtpsplit's overlapping windows, moves each cut to a grapheme cluster boundary,
 and writes `Sentences` (`turbo:sentences`) (with `Scored` also writing
 `Confidence<Sentences>`).
+
+### Opt-in contextual quote checks for Japanese and Chinese
+
+For the native analysis library, use
+`turbo_sat::QuoteContextDetector::open(tag, bundle, &options)` with an explicit
+SaT bundle and a Japanese or Chinese language tag, then add the detector to
+an `Analyzer`. Configured native pipelines can register
+`SatQuoteContextProvider` and use the step name `sat-quote-context`, with the
+bundle directory as its location and a required `language` option. Device
+and precision use the same options as `sat` (CPU by default). This is not a
+server preset. If the bundle cannot be opened or scoring fails, the selected
+step returns an error rather than running another detector.
+
+The step starts with the regular rule spans. It considers a cut only where a
+matched quote containing final question or exclamation punctuation is
+immediately followed by Han, Hiragana or Katakana text. The quotes it reads
+are the corner brackets `「」` and `『』` and the curly quotes `“”` and `‘’`,
+for either language, and the text inside the quote may be in any script.
+Other closers, such as the title marks `《》` and `〈〉` or fullwidth straight
+quotes, are not read, so the rules alone decide there. It gives the document
+to the selected model, with its normal window and threshold, rather than
+feeding it already separated spans. A cut can be removed when the exact
+quote endpoint was scored and the model places the punctuation, closer, and
+following text in one sentence. The step neither adds model cuts nor changes
+plain rules, ordinary SaT, non-CJK policies, whitespace-separated cuts, or
+paragraph boundaries. The seam between adjacent quotes is outside this mode:
+a closing mark followed by an opening mark can be two separate turns or two
+quotes governed by one clause. Keep these authored contrasts for future work:
+
+| Text | Expected source UTF-8 spans | Current source UTF-8 spans |
+| --- | --- | --- |
+| `「行く？」「行きます。」彼女は笑った。` | `[0, 15), [15, 36), [36, 57)` | `[0, 36), [36, 57)` |
+| `「行く？」「行きます。」を続けて読み上げた。` | `[0, 66)` | `[0, 36), [36, 66)` |
+
+For a future turn scorer, evaluate both cut positions with the whole clause,
+not just the pair of marks. Require native-reviewed positive and negative
+examples of speaker changes, coordinated quotations, and following
+attribution before choosing a decision rule.
+
+The focused integration test uses the explicit native entry point on CPU:
+
+```sh
+TURBO_TEST_SAT_BUNDLE=/path/to/sealed/sat-3l \
+TURBO_TEST_QUOTE_DOCUMENTS=/path/to/document-boundaries.tsv \
+cargo test --locked -p turbo-sat --test quote_context -- --include-ignored --nocapture
+```
+
+Use the sealed SaT-3L artifact with the manifest recorded by the test and the
+frozen `document-boundaries.tsv` from the authored document evaluation. This
+test records standalone, embedded, and nested quote witnesses; it is not a
+trained-model result on natural documents or a default-rules fix.
 
 ## Tokenization (`turbo-tokenize` and `turbo-tokenize-layers`)
 
@@ -122,3 +181,42 @@ and morphological reading columns into `WordTypes` (`turbo:word-types`) and
     grapheme-cluster invariants.
   - `analysis/tokenize/tests/detok.rs` verifies `Detokenizer` and
     `DetokenizerDictionary` span and text reconstruction.
+
+### Multilingual document regression baseline
+
+`analysis/sentdetect/tests/fixtures/document-boundaries.tsv` contains short
+authored regression documents, not natural text or training data. Each row
+records the case ID, language tag, half-open UTF-8 byte, UTF-16 unit, and
+Unicode scalar spans, and the exact source text. Each span list uses
+comma-separated `start:end` pairs. Retain the sentence's punctuation and
+adjacent closing quotation marks, but exclude leading, trailing, and
+inter-sentence whitespace. Do not normalize the source before calculating
+offsets. The offset test checks all three coordinate sets independently
+against the original text.
+
+Run the baseline through the native `Analyzer` and `RuleSentenceDetector`
+with explicit language tags on CPU:
+
+```sh
+cargo test --locked -p turbo-sentdetect --test document_boundaries -- --nocapture --test-threads=1
+```
+
+The authored set checks eight languages. The baseline was measured on the
+unchanged detector at `9d613d6ddf5602d6caada63c635a1fc7d1ae8805`. Exact matches
+compare complete source byte spans. Boundary precision, recall, and F1 count
+the starts of all sentences except the first, so a one-sentence output does
+not receive credit for an interior boundary. The separate
+`document-rules-baseline.tsv` records measured outputs, not gold annotations.
+On this set, 13 of 15 documents match exactly. Japanese and Chinese each
+have one extra split at an embedded quoted question. Preserve both failures
+in the receipt without rewriting their gold spans. When a detector changes,
+inspect the printed report and update the receipt only to reflect measured,
+reviewed changes. A passing replay means behavior matches the recorded
+baseline; it does not mean every gold document passes.
+
+This run uses no model. Native maxent and SaT were not evaluated; no bundled
+per-language model availability or quality is inferred. Use a separate
+natural-document corpus with pinned sources, license metadata, and fluent
+reader review before drawing conclusions about accuracy. Do not import
+third-party text into the portable authored fixture set, train on the
+evaluation, or combine authored and natural-document scores.

@@ -133,7 +133,8 @@ fn a_sign_that_a_hundred_continues_leaves_no_unsigned_tail() {
     // A sign after a number word below a hundred, after a numeral before a
     // joining word, or past a comma or a paragraph break signs the money.
     assert_eq!(read(&ENGLISH_UNITS, "twenty minus 5 dollars and a half"), one("minus 5 dollars and a half", -5.5));
-    assert_eq!(read(&ENGLISH_UNITS, "5 and - 3 dollars and a half"), one("- 3 dollars and a half", -3.5));
+    assert_eq!(read(&ENGLISH_UNITS, "5 and -3 dollars and a half"), one("-3 dollars and a half", -3.5));
+    assert_eq!(read(&ENGLISH_UNITS, "5 and - 3 dollars and a half"), one("3 dollars and a half", 3.5));
     assert_eq!(read(&ENGLISH_UNITS, "twenty and -5 dollars and a half"), one("-5 dollars and a half", -5.5));
     assert_eq!(read(&ENGLISH_UNITS, "minus 5 dollars and a half"), one("minus 5 dollars and a half", -5.5));
     let text = "hundred\n\nminus 5 dollars and a half";
@@ -166,7 +167,7 @@ fn a_hundred_or_a_scale_has_its_power_of_ten() {
 
 #[test]
 fn the_unit_dims_follow_the_number_dims_without_a_gap() {
-    let dims = [RAW, UNIT, QTY, CODE, SCALE_WORD, TIME, COUNTRY].map(|d| d.0);
+    let dims = [RAW, UNIT, QTY, CODE, SCALE_WORD, TIME, COUNTRY, PLAIN_NEG].map(|d| d.0);
     assert_eq!(dims, std::array::from_fn(|i| NUMBER_DIMS + i as u16));
     assert_eq!(UNIT_DIMS, NUMBER_DIMS + dims.len() as u16);
     assert_eq!(code_unit("usd"), Some(Unit::Currency(CurrencyUnit::Code(code("usd").unwrap()))));

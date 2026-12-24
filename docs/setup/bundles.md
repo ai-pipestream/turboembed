@@ -89,9 +89,12 @@ cp bundle/recipes/bge-small-en-v1.5.json models/recipes/
 #   "container": "turbo-reference@sha256:<the id printed above>"
 ```
 
-The builder reads each `local` file beside the recipe. With the MiniLM
-recipe, copy both `all-minilm-l6-v2.calibration.jsonl` and
-`all-minilm-l6-v2.hailo8-calibration.jsonl` from `bundle/recipes/`.
+The builder reads each `local` file beside the recipe. With either MiniLM
+recipe, copy these files from `bundle/recipes/` into the same directory.
+
+- `all-minilm-l6-v2.calibration.jsonl` for the OpenVINO cut
+- `all-minilm-l6-v2.hailo8-calibration.jsonl` for Hailo-8 and Hailo-8L
+- `bge-base-en-v1.5.hailo10h-calibration.jsonl` for Hailo-10H
 
 ### Make
 
@@ -114,7 +117,8 @@ also list the Hailo HEFs, whose containers are
 built from the Dataflow Compiler. Without that image `make` stops when
 it reaches the HEF, after the other conversions. To make the MiniLM
 bundle without a HEF, delete the `hef-*` artifacts from your copy of
-the recipe.
+the recipe. Its `local` list can stay as it is: a file that no artifact
+reads is left out of the bundle.
 
 ### Other commands
 
@@ -127,7 +131,12 @@ the recipe.
 | `turbo-bundle verify <bundle-dir>` | Check a bundle as the library loads it. |
 | `turbo-bundle import <checkpoint-dir> <bundle-dir>` | Make a bundle from a fine-tuned checkpoint directory with no recipe and no container (below). |
 
-`fetch` and `make` are the only commands that use the network.
+`fetch` and `make` are the only commands that use the network. A file
+the host answers with 429 Too Many Requests or 503 Service Unavailable,
+as Hugging Face does while a client is over its request rate, is asked
+for again, up to four tries in all, after the wait the answer's
+`Retry-After` gives (at most two minutes) or else after 5, 10 and 20
+seconds. Any other error stops the fetch at once.
 
 ### Importing a checkpoint
 
@@ -194,7 +203,12 @@ states and no flag gives is an error naming it:
   `deberta.`). Tied weights, two keys of a `pytorch_model.bin` over one
   storage (a masked-LM decoder tied to the word embeddings), are
   written once: an alias no tensor name reads is left out, and
-  `produced_by` names it and the key kept. A tie none of whose keys is
+  `produced_by` names it and the key kept. The derived recipe's
+  `produced_by.tied_left_out` lists the same aliases, so `make` leaves
+  them out too, from a sharded checkpoint's index as from one file. An
+  index's `metadata.total_size` must count each storage once (as
+  `huggingface_hub` writes it) or every tensor's own bytes (as older
+  writers did). A tie none of whose keys is
   read keeps every key, each with its own bytes, as safetensors cannot
   share them. `turbo-bundle torch-convert` and the sharded merge keep
   every key, since they cannot know which one a bundle reads.
@@ -227,7 +241,7 @@ its place, it imports with `deberta-convert`'s tokenizer block
 
 | Recipe | Model | `max_seq` | Artifacts besides `weights-f32` and `onnx-f32` |
 |---|---|---|---|
-| `all-minilm-l6-v2.json` | sentence-transformers/all-MiniLM-L6-v2 | 256 | `onnx-f16`, `openvino-f16`, `openvino-embeddings-f16` (NPU), `hef-hailo10h-s128` (Hailo-10H) |
+| `all-minilm-l6-v2.json` | sentence-transformers/all-MiniLM-L6-v2 | 256 | `onnx-f16`, `openvino-f16`, `openvino-embeddings-f16` (NPU), `hef-hailo10h-s128`, `hef-hailo8-s128` and `hef-hailo8l-s128` (Hailo-10H, Hailo-8 and Hailo-8L) |
 | `bge-small-en-v1.5.json` | BAAI/bge-small-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU) |
 | `bge-base-en-v1.5.json` | BAAI/bge-base-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU) |
 | `bge-large-en-v1.5.json` | BAAI/bge-large-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU) |

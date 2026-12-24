@@ -199,11 +199,15 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc@sha256:771fb6b949b03ccab346d625e3e294bed943c8c4814a7dde776e63cbd9bac871",
+          "container": "turbo-hailo-dfc@sha256:967e37e49674b31cdeb946d7da43ae415a2fe28849b2ca257e4dce237e5715d1",
           "inputs": [
-            "calibration/texts.jsonl"
+            "calibration/hailo10h-texts.jsonl"
           ],
-          "compiler_optimization": "max"
+          "compiler_optimization": "max",
+          "a16": [
+            "ew_add",
+            "normalization"
+          ]
         }
       },
       {
@@ -224,11 +228,14 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc3@sha256:ebcc9605725a3c9229900aba8d78ecc53b34e2e71db34f403e82c50d6cb0256b",
+          "container": "turbo-hailo-dfc3@sha256:e8452af1b01f91d4d255b7bc98f1b5e87ece1a027c1788d14dc96facb054f43f",
           "inputs": [
             "calibration/hailo8-texts.jsonl"
           ],
-          "compiler_optimization": "max"
+          "compiler_optimization": "max",
+          "a16": [
+            "normalization"
+          ]
         }
       }
     ],
@@ -336,6 +343,11 @@
       "path": "all-minilm-l6-v2.hailo8-calibration.jsonl",
       "to": "calibration/hailo8-texts.jsonl",
       "sha256": "1ad8e591e31c32b248b5180cc3d7b7938e859707551f3f272f2641c74eb176af"
+    },
+    {
+      "path": "bge-base-en-v1.5.hailo10h-calibration.jsonl",
+      "to": "calibration/hailo10h-texts.jsonl",
+      "sha256": "8ca5c0c80ee533af891ddeddca4f5db0c715a96318177f5cbf6a9b299dd1359f"
     }
   ]
 }

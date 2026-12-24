@@ -1,14 +1,17 @@
 //! A GLiNER or GLiNER2 package's `sessions`, `max_batch` and `max_seq` in
 //! the server (#2915): the package is loaded once with that many encoder
 //! sessions, a call takes one of them, and the limits the sessions were
-//! made with are the limits Capabilities reports.
+//! made with are the limits Capabilities reports. A step that finds every
+//! session taken waits in its call's priority lane, inside its call's
+//! deadline, and the wait is in the package's own series (#3697).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio_stream::StreamExt as _;
+use tonic::{Code, Request, Status};
 
 use crate::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use crate::metrics::package_tests::{gliner, gliner2, glirel};
@@ -62,7 +65,11 @@ async fn gliner_step(server: SocketAddr, text: &str) -> bool {
 
 /// One `turbo:gliner` call over `text` on `model`: whether the step completed.
 async fn gliner_step_named(server: SocketAddr, model: &str, text: &str) -> bool {
-    let request = AnalyzePipelineRequest {
+    gliner_call(server, Request::new(gliner_request(model, text))).await.unwrap()
+}
+
+fn gliner_request(model: &str, text: &str) -> AnalyzePipelineRequest {
+    AnalyzePipelineRequest {
         doc_id: "sessions".into(),
         text: text.into(),
         model: model.into(),
@@ -75,23 +82,42 @@ async fn gliner_step_named(server: SocketAddr, model: &str, text: &str) -> bool 
         open_span: Some(OpenSpanSchema {
             labels: vec!["person".into(), "location".into()],
             threshold: Some(0.0),
-            nested: false,
-            prompts: Vec::new(),
-            token_windows: false,
-            ensemble: None,
+            ..Default::default()
         }),
         ..Default::default()
-    };
-    let mut stream = client(server).await.analyze_document_progressive(request).await.unwrap().into_inner();
+    }
+}
+
+/// One progressive call: whether it completed, or the status its stream
+/// ended with. A failed step is a test failure.
+async fn gliner_call(server: SocketAddr, request: Request<AnalyzePipelineRequest>) -> Result<bool, Status> {
+    let mut stream = client(server).await.analyze_document_progressive(request).await?.into_inner();
     let mut completed = false;
     while let Some(event) = stream.next().await {
-        match event.unwrap().event {
+        match event?.event {
             Some(Event::StepFailed(failure)) => panic!("{failure:?}"),
             Some(Event::Complete(_)) => completed = true,
             _ => {}
         }
     }
-    completed
+    Ok(completed)
+}
+
+/// The value of the scrape's sample `series` (its name and labels), 0
+/// when the scrape has no such sample yet.
+fn sample(server: &Server, series: &str) -> f64 {
+    let rendered = server.metrics();
+    let line = rendered.lines().find_map(|line| line.strip_prefix(series)?.strip_prefix(' '));
+    line.map_or(0.0, |value| value.parse().unwrap())
+}
+
+/// Returns once the scrape's sample `series` reads `value`.
+async fn wait_for_sample(server: &Server, series: &str, value: f64) {
+    let until = Instant::now() + Duration::from_secs(120);
+    while sample(server, series) != value {
+        assert!(Instant::now() < until, "{series} never read {value}:\n{}", server.metrics());
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
 
 fn sessions_line(server: &Server, metric: &str) -> String {
@@ -133,6 +159,68 @@ async fn a_call_is_served_while_another_session_of_the_package_is_held() {
         }
         server.stop().await;
     }
+}
+
+/// With every session of a package held, one more step waits for a
+/// session in its call's lane, where the scrape counts it. A step whose
+/// call has a deadline ends with DEADLINE_EXCEEDED when the deadline
+/// passes, and takes no session. A step with no deadline is served once
+/// a session is given back, and its wait is in the package's series.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_beyond_the_sessions_waits_in_its_lane_and_inside_its_deadline() {
+    const TEXT: &str = "Ann met Bob in Paris.";
+    let server = serve(gliner::package_with_core(), Limits { sessions: 1, max_batch: 0, max_seq: 0 }).await.unwrap();
+    let of = |family: &str, labels: &str| format!("turbo_kserve_model_{family}{{model=\"package\"{labels}}}");
+    let asks = |lane: &str, outcome: &str| {
+        of("session_requests_total", &format!(",priority=\"{lane}\",outcome=\"{outcome}\""))
+    };
+    let depth = |lane: &str| of("queue_depth", &format!(",priority=\"{lane}\""));
+    assert_eq!((sample(&server, &depth("interactive")), sample(&server, &depth("bulk"))), (0.0, 0.0));
+
+    let model = server.state.listing().remove(0);
+    let (entered, is_held) = channel();
+    let (release, released) = channel::<()>();
+    let holder = std::thread::spawn(move || {
+        model.gliner.get().unwrap().with_encoder_run_for_test(|| {
+            entered.send(()).unwrap();
+            let _ = released.recv_timeout(Duration::from_secs(300));
+        });
+    });
+    is_held.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert_eq!(sample(&server, &asks("interactive", "granted")), 1.0, "the held session was asked for in the lanes");
+
+    // A deadline that passes while the step waits ends the call.
+    let mut request = Request::new(gliner_request("package", TEXT));
+    request.set_timeout(Duration::from_secs(2));
+    let call = tokio::spawn(gliner_call(server.local_addr(), request));
+    wait_for_sample(&server, &depth("interactive"), 1.0).await;
+    let ended = tokio::time::timeout(Duration::from_secs(60), call).await.expect("the deadline ends the wait");
+    assert_eq!(ended.unwrap().unwrap_err().code(), Code::DeadlineExceeded);
+    wait_for_sample(&server, &depth("interactive"), 0.0).await;
+    assert_eq!(sample(&server, &asks("interactive", "cancelled")), 1.0);
+    assert_eq!(sample(&server, &asks("interactive", "granted")), 1.0, "the expired step took no session");
+    assert!(sessions_line(&server, "active_sessions").ends_with(" 1"), "the one session is still its holder's");
+
+    // A step with no deadline waits in the lane its call names.
+    let mut request = Request::new(gliner_request("package", TEXT));
+    request.metadata_mut().insert("x-turbo-priority", "bulk".parse().unwrap());
+    let call = tokio::spawn(gliner_call(server.local_addr(), request));
+    wait_for_sample(&server, &depth("bulk"), 1.0).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!call.is_finished(), "the step waits while the session is held");
+    assert_eq!(sample(&server, &asks("bulk", "granted")), 0.0);
+    release.send(()).unwrap();
+    holder.join().unwrap();
+    assert!(call.await.unwrap().unwrap(), "the step is served once the session is given back");
+
+    assert_eq!((sample(&server, &depth("interactive")), sample(&server, &depth("bulk"))), (0.0, 0.0));
+    assert_eq!(sample(&server, &asks("bulk", "granted")), 1.0);
+    assert_eq!(sample(&server, &asks("bulk", "cancelled")), 0.0);
+    assert_eq!(sample(&server, &of("queue_wait_seconds_count", ",priority=\"bulk\"")), 1.0);
+    let waited = sample(&server, &of("queue_wait_seconds_sum", ",priority=\"bulk\""));
+    assert!(waited >= 0.3, "the step's wait for the held session is counted: {waited}");
+    assert_eq!(sample(&server, &of("session_hold_seconds_count", "")), 2.0, "the holder's run and the step's");
+    server.stop().await;
 }
 
 /// The package's rows a run and tokens a row, as Capabilities lists them

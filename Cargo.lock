@@ -2413,17 +2413,22 @@ dependencies = [
 name = "turbo-entity-linker"
 version = "0.1.0"
 dependencies = [
+ "turbo",
  "turbo-analysis",
  "turbo-analysis-embed",
  "turbo-analysis-layers",
  "turbo-chunker",
  "turbo-coref",
  "turbo-geo",
+ "turbo-glossary",
  "turbo-glossary-layers",
+ "turbo-keywords",
  "turbo-matcher",
  "turbo-maxent",
  "turbo-namefind",
  "turbo-normalize",
+ "turbo-phrase-chunker",
+ "turbo-pins",
  "turbo-sentdetect",
  "turbo-tokenize",
  "turbo-unicode",
@@ -2675,6 +2680,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "turbo-hailo-capture"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "tempfile",
+ "turbo-sha256",
+]
+
+[[package]]
 name = "turbo-hunspell"
 version = "0.1.0"
 dependencies = [
@@ -2747,6 +2761,7 @@ dependencies = [
  "turbo-normalize",
  "turbo-normalize-layers",
  "turbo-numeric",
+ "turbo-phrase-chunker",
  "turbo-pii",
  "turbo-pins",
  "turbo-postag",
@@ -2768,6 +2783,7 @@ dependencies = [
  "turbo-tokenize-layers",
  "turbo-train",
  "turbo-train-components",
+ "turbo-trainer",
  "turbo-unicode",
  "turbo-vector-index",
  "turbo-web",
@@ -3252,6 +3268,7 @@ name = "turbo-train"
 version = "0.1.0"
 dependencies = [
  "turbo-calibration",
+ "turbo-goldens",
  "turbo-maxent",
  "turbo-random",
  "turbo-sequence",

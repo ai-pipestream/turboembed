@@ -213,3 +213,126 @@ fn a_spelled_number_holds_ago_as_a_spanish_date() {
     assert_eq!(temporal_values(&en, "15 de ago"), ["XXXX-08-15"]);
     assert_eq!(temporal_surfaces(&en, "within one hour ago"), ["within one hour"]);
 }
+
+#[test]
+fn a_priced_fraction_cannot_supply_the_day_of_august() {
+    use turbo_query::{FilterKind, QueryAnalysisProfile};
+
+    let reference = Date::new(2026, 7, 14).unwrap();
+    for lang in ["en", "es", "nl"] {
+        let analyzer =
+            OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(reference).build().unwrap();
+        let profile =
+            QueryAnalysisProfile::builder().with_default_language(lang).with_reference_date(reference).build().unwrap();
+        let august = if lang == "en" { &[][..] } else { &["XXXX-08"][..] };
+        for (query, expected) in [
+            ("ago", august),
+            ("€5 1/2 ago", august),
+            ("$5 1/2 Ago", august),
+            ("5€ 1/3 ago", august),
+            ("€12.5 1/4 ago", august),
+            ("15 ago", &["XXXX-08-15"][..]),
+            ("ago 15", &["XXXX-08-15"][..]),
+            ("€5 1/2 ago 15", &["XXXX-08-15"][..]),
+            ("€5 1/2 hour ago", &["2026-07-13T23:30:00"][..]),
+        ] {
+            let plan = analyzer.analyze(query).unwrap();
+            let analysis = profile.analyze(query).unwrap();
+            let values: Vec<_> = plan
+                .filters
+                .iter()
+                .filter_map(|f| {
+                    assert_eq!(&query[f.span.range()], f.surface);
+                    let StructuredFilterPayload::Temporal(t) = &f.payload else { return None };
+                    Some(t.value_text.as_str())
+                })
+                .collect();
+            let profile_values: Vec<_> = analysis
+                .filters
+                .iter()
+                .filter_map(|f| {
+                    assert_eq!(&query[f.span.range()], f.surface);
+                    let FilterKind::Temporal(t) = &f.kind else { return None };
+                    Some(t.value_text.as_str())
+                })
+                .collect();
+            assert_eq!(values, expected, "plan {lang} {query}");
+            assert_eq!(profile_values, expected, "profile {lang} {query}");
+            if lang == "en" && query == "€5 1/2 ago" {
+                assert_eq!(plan.free_text, "1 2 ago");
+                assert!(analysis.free_text.ends_with("ago"), "{}", analysis.free_text);
+                assert_eq!(plan.filters.len(), 1);
+                assert_eq!(analysis.filters.len(), 1);
+                assert!(matches!(plan.filters[0].payload, StructuredFilterPayload::Money { amount_f64: 5.0, .. }));
+                assert!(matches!(analysis.filters[0].kind, FilterKind::Money(_)));
+            }
+        }
+    }
+}
+
+/// After an English duration unit the word is the English `ago` in every
+/// profile, even where its amount went to a price: it reads no August in
+/// the Spanish or Dutch profile either. A day number or a year beside it
+/// still holds the Spanish date, and a bare `ago` in a Spanish profile
+/// still reads as August.
+#[test]
+fn ago_after_an_english_unit_reads_no_august_after_a_price() {
+    let reference = Date::new(2026, 7, 14).unwrap();
+    for lang in ["es", "nl"] {
+        let analyzer =
+            OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(reference).build().unwrap();
+        for (query, price) in [
+            ("½ $5 hour ago", Some("$5")),
+            ("½ €5 hour ago", Some("€5")),
+            ("½ £5 hour ago", Some("£5")),
+            ("$5 hour ago", Some("$5")),
+            ("hour ago", None),
+            ("hours ago", None),
+        ] {
+            assert_eq!(temporal_surfaces(&analyzer, query), Vec::<String>::new(), "{lang} {query}");
+            let plan = analyzer.analyze(query).unwrap();
+            match price {
+                Some(price) => {
+                    let [filter] = plan.filters.as_slice() else { panic!("{lang} {query}: {:?}", plan.filters) };
+                    assert_eq!(filter.surface, price, "{lang} {query}");
+                    assert!(
+                        matches!(filter.payload, StructuredFilterPayload::Money { amount_f64: 5.0, .. }),
+                        "{lang} {query}: {filter:?}"
+                    );
+                    assert_eq!(plan.free_text, "hour ago", "{lang} {query}");
+                }
+                None => {
+                    assert!(plan.filters.is_empty(), "{lang} {query}: {:?}", plan.filters);
+                    assert_eq!(plan.free_text, query, "{lang} {query}");
+                }
+            }
+        }
+        assert_eq!(temporal_values(&analyzer, "15 ago"), ["XXXX-08-15"], "{lang}");
+        assert_eq!(temporal_values(&analyzer, "ago 2025"), ["2025-08"], "{lang}");
+    }
+    let es = es_analyzer();
+    assert_eq!(temporal_surfaces(&es, "ago"), ["ago"]);
+    assert_eq!(temporal_surfaces(&es, "notas de ago"), ["ago"]);
+}
+
+/// Abbreviated English units (`wk`, `mo`, `yr` and their plurals) hold
+/// the English reading of `ago` as the spelled units do, while sentence
+/// punctuation between the unit and `ago` breaks that link and the
+/// Spanish month reading stands in the es and nl profiles.
+#[test]
+fn ago_after_an_abbreviated_unit_or_punctuated_unit() {
+    let reference = Date::new(2026, 7, 14).unwrap();
+    for lang in ["es", "nl"] {
+        let analyzer =
+            OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(reference).build().unwrap();
+        for query in ["½ $5 wk ago", "½ $5 wks ago", "½ $5 mo ago", "½ $5 mos ago", "½ $5 yr ago", "½ $5 yrs ago"]
+        {
+            assert_eq!(temporal_surfaces(&analyzer, query), Vec::<String>::new(), "{lang} {query}");
+        }
+        for query in ["½ $5 hour. ago", "½ $5 hour, ago", "½ $5 hour; ago", "½ $5 hour: ago", "½ $5 hour - ago"] {
+            assert_eq!(temporal_values(&analyzer, query), ["XXXX-08"], "{lang} {query}");
+        }
+        assert_eq!(temporal_values(&analyzer, "15 ago"), ["XXXX-08-15"], "{lang}");
+        assert_eq!(temporal_values(&analyzer, "ago 2025"), ["2025-08"], "{lang}");
+    }
+}

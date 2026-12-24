@@ -2,8 +2,9 @@
 //! [`crate::OnePassQueryAnalyzer`].
 
 mod bounds;
+mod duration_value;
 
-use bounds::{BoundaryKind, anchors_nothing, apply_boundary, names_bare_unit};
+use bounds::{BoundaryKind, anchors_nothing, apply_boundary, duration_suffix, names_bare_unit};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
 use turbo_analysis::Span;
 use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeGrain, TimeKind};
@@ -35,12 +36,11 @@ pub(crate) fn enrich_temporal(
     dutch: bool,
 ) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
-    if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
-        let first = toks.partition_point(|token| token.end <= val_span.start);
-        // A modified duration mention starts with the grammar's two-word comparison cue.
-        if let Some(value_start) = toks.get(first + 2).filter(|token| token.start < val_span.end) {
-            value_span.start = value_start.start;
-        }
+    if t.kind == TimeKind::Duration
+        && t.modifier.relation != Relation::None
+        && let Some(i) = duration_value::duration_value_start(src, toks, val_span, t.modifier.relation)
+    {
+        value_span.start = toks[i].start;
     }
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
         || existing_temporal_op(&t) == Some(QueryComparisonOp::Range);
@@ -68,7 +68,8 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let first = toks.partition_point(|t| t.end <= span.start);
     let end = toks.partition_point(|t| t.end <= span.end);
     let words = toks.get(first..end)?;
-    let word = |token: &Span| &src[token.range()];
+    // A negation can share a token with the relation (U+058A).
+    let word = |token: &Span| &src[token.start.max(span.start) as usize..token.end as usize];
     let (comparison, tail) = match words {
         [head, rest @ ..] if with_lowercase(word(head), crate::move_head::is_move_word) => (rest, 0),
         [.., last] => (
@@ -141,8 +142,8 @@ fn after_negation_cue(src: &str, span: Span, dutch: bool) -> u32 {
     }
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
     let joined = rest.trim_start_matches(['\u{2060}', '\u{feff}']);
-    let (gap, phrase) = match joined.strip_prefix('-') {
-        Some(phrase) => ("-", phrase),
+    let (gap, phrase) = match joined.strip_prefix(turbo_grammar::engine::lexer::comparison_dash) {
+        Some(phrase) => (&joined[..joined.len() - phrase.len()], phrase),
         None => {
             let phrase = rest
                 .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'));
@@ -164,12 +165,14 @@ fn is_negation_cue(cue: &str, dutch: bool) -> bool {
     cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") || (dutch && cue.eq_ignore_ascii_case("niet"))
 }
 
-/// A hyphen attaches `no` or `not` only to a leading relation word, a
-/// date relation (`not-before`) or a duration one (`no-more than`).
-/// Dutch `niet` takes no hyphen. A date or time can also start a phrase
-/// with a trailing relation. A separator between the cue and the hyphen
-/// reads as a space, so the hyphen is loose (`no<U+2060>-less` is
-/// `no -less`) and does not join.
+/// Exactly one dash, glued to both words.
+pub(crate) fn comparison_dash_gap(gap: &str) -> bool {
+    gap.strip_prefix(turbo_grammar::engine::lexer::comparison_dash) == Some("")
+}
+
+/// A hyphen attaches `no` or `not` only to a leading relation word
+/// (`not-before`, `no-more than`), Dutch `niet` to `minder` or `meer`.
+/// A separator before the hyphen leaves it loose (`no<U+2060>-less`).
 pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch: bool) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
     let trimmed = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
@@ -178,8 +181,11 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
     if !is_negation_cue(cue, dutch) {
         return false;
     }
+    if cue.eq_ignore_ascii_case("niet") {
+        return crate::temporal_negation::dutch_gap(gap, phrase, separator_before_gap);
+    }
     if gap == "-" {
-        if separator_before_gap || cue.eq_ignore_ascii_case("niet") {
+        if separator_before_gap {
             return false;
         }
         // A decomposed accent belongs to the relation word.
@@ -189,34 +195,11 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
             .unwrap_or_default();
         return is_negatable_relation(word);
     }
-    gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
-}
-
-/// `or more` includes the stated duration. In `or more than 5 days`
-/// the comparison belongs to the next value instead.
-fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryComparisonOp)> {
-    let next = toks.partition_point(|t| t.end <= span.end);
-    let [link, cue, rest @ ..] = &toks[next..] else { return None };
-    let adjacent =
-        |a: Span, b: Span| a.end < b.start && same_line_whitespace_gap(&src[a.end as usize..b.start as usize]);
-    if turbo_grammar::engine::lexer::in_address(src, link.start as usize, link.end as usize)
-        || turbo_grammar::engine::lexer::in_address(src, cue.start as usize, cue.end as usize)
-        || !adjacent(span, *link)
-        || !adjacent(*link, *cue)
-        || rest
-            .first()
-            .is_some_and(|t| adjacent(*cue, *t) && with_lowercase(&src[t.range()], |w| matches!(w, "than" | "de")))
-    {
-        return None;
+    if comparison_dash_gap(gap) {
+        let head = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        return !separator_before_gap && turbo_grammar::time::negated_less(cue, head);
     }
-    let op = with_lowercase(&src[link.range()], |link| {
-        with_lowercase(&src[cue.range()], |cue| match (link, cue) {
-            ("or", "more") | ("o", "más" | "mas") => Some(QueryComparisonOp::Gte),
-            ("or", "less") | ("o", "menos") => Some(QueryComparisonOp::Lte),
-            _ => None,
-        })
-    })?;
-    Some((Span::new(span.start, cue.end), op))
+    gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }
 
 /// The comparative heads the duration rules accept before a length, as
@@ -290,7 +273,8 @@ fn relate_temporal(
         {
             return Some((span, op, t));
         }
-        let (span, op) = widen_numeric_cue(src, toks, val_span, unit);
+        let (span, op) = crate::one_pass_filters::comma_duration_cue(src, toks, val_span)
+            .unwrap_or_else(|| widen_numeric_cue(src, toks, val_span, unit));
         if op != QueryComparisonOp::Eq {
             // A sign (`< 3 hours`) also names the relation; a cue word leaves it.
             if let Some((at, relation)) =
@@ -314,7 +298,17 @@ fn relate_temporal(
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound; an operand that anchors nothing stands down.
-    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, &t) {
+    // Look past the price sign the time window left outside a numeric
+    // date or clock. Keep the original value span and source offsets.
+    let mut operand = val_span;
+    if matches!(t.kind, TimeKind::Date | TimeKind::DateRange | TimeKind::Time | TimeKind::DateTime)
+        && src.as_bytes().get(operand.start as usize).is_some_and(u8::is_ascii_digit)
+        && let Some(sign) =
+            src[..operand.start as usize].chars().next_back().filter(|&c| crate::extract::is_price_sign(c))
+    {
+        operand.start -= sign.len_utf8() as u32;
+    }
+    if let Some((cue_start, kind)) = find_directional_cue(src, toks, operand, &t) {
         if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
             return Some((val_span, QueryComparisonOp::Eq, t));
         }
@@ -334,7 +328,7 @@ fn relate_temporal(
         return Some((Span::new(val_span.start, cue_end), op, t));
     }
     let mut span = val_span;
-    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
+    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, operand.start)
         && matches!(w1.to_ascii_lowercase().as_str(), "in" | "during" | "on")
     {
         // An ISO timestamp is a self-contained literal in the document grammar.
@@ -356,17 +350,22 @@ fn relate_temporal(
 
 fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter) -> Option<(u32, BoundaryKind)> {
     let value = t.kind;
-    // A whole day or longer period, as the grammar left it without its
-    // cue (`hasta Q3 2024`): `until`, `till` and `hasta` take it in,
-    // and `by` takes in one day only.
-    let whole = matches!(value, TimeKind::Date | TimeKind::DateRange) && t.modifier.portion == Portion::Whole;
-    let one_day = whole
+    // A whole day or longer period, or its end part (`til the end of the
+    // month`), as the grammar left it without its cue (`hasta Q3 2024`):
+    // `until`, `till`, `til` and `hasta` take it in, `by` one day only.
+    let period = matches!(value, TimeKind::Date | TimeKind::DateRange);
+    let whole = period && matches!(t.modifier.portion, Portion::Whole | Portion::End);
+    let one_day = period
+        && t.modifier.portion == Portion::Whole
         && matches!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), Some(end)) if end - start == DAY_SECONDS);
     let val_start = val.start;
     let idx = toks.partition_point(|s| s.end <= val_start);
     let prefix = &toks[..idx];
+    let cue_on_its_paragraph = |(at, _): (u32, BoundaryKind)| {
+        value == TimeKind::DateTime || !turbo_grammar::engine::paragraph_break_in(&src[at as usize..val_start as usize])
+    };
     if let Some(found) = match_directional_cue(src, prefix, val_start, val.end, whole, one_day) {
-        return Some(found);
+        return cue_on_its_paragraph(found).then_some(found);
     }
     let det = prefix.last()?;
     if turbo_grammar::engine::lexer::in_address(src, det.start as usize, det.end as usize) {
@@ -395,12 +394,11 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter)
     {
         return None;
     }
-    Some((at, kind))
+    cue_on_its_paragraph((at, kind)).then_some((at, kind))
 }
 
-/// `whole` says the value is a whole day or longer period, which
-/// `until`, `till` and `hasta` take in; `one_day` says it is one day,
-/// which `by` takes in too.
+/// `whole` is a day or longer period, which `until`, `till`, `til` and
+/// `hasta` take in; `one_day` is one day, which `by` takes in too.
 fn match_directional_cue(
     src: &str,
     prefix: &[Span],
@@ -438,7 +436,7 @@ fn match_directional_cue(
             (sp.start + offset as u32, word[offset..].to_lowercase())
         })
     };
-    let (s1, w1) = idx_checked(n, 1).and_then(|i| tok_ws(i, anchor))?;
+    let (s1, w1) = n.checked_sub(1).and_then(|i| tok_ws(i, anchor))?;
     // The trailing word of `the day after` or `the day before` belongs
     // to that date when a line break separates it from the next date.
     if matches!(w1.as_str(), "after" | "before")
@@ -451,11 +449,12 @@ fn match_directional_cue(
     {
         return None;
     }
-    if let Some((s2, w2)) = idx_checked(n, 2).and_then(|i| tok_ws(i, s1)) {
-        if let Some((s3, w3)) = idx_checked(n, 3).and_then(|i| tok_ws(i, s2)) {
+    if let Some((s2, w2)) = n.checked_sub(2).and_then(|i| tok_ws(i, s1)) {
+        if let Some((s3, w3)) = n.checked_sub(3).and_then(|i| tok_ws(i, s2)) {
             let three = match (w3.as_str(), w2.as_str(), w1.as_str()) {
                 ("as", "late", "as") | ("tan", "tarde", "como") => Some(BoundaryKind::Until),
                 ("as", "early", "as")
+                | ("any", "time", "from")
                 | ("a", "partir", "de")
                 | ("a", "partir", "del")
                 | ("tan", "temprano", "como")
@@ -490,9 +489,9 @@ fn match_directional_cue(
         }
     }
     let one = match w1.as_str() {
-        "until" | "till" | "hasta" if whole => Some(BoundaryKind::Until),
+        "until" | "till" | "til" | "hasta" if whole => Some(BoundaryKind::Until),
         "by" if one_day => Some(BoundaryKind::Until),
-        "before" | "until" | "till" | "by" | "hasta" => Some(BoundaryKind::Before),
+        "before" | "until" | "till" | "til" | "by" | "hasta" => Some(BoundaryKind::Before),
         "after" => Some(BoundaryKind::After),
         "since" | "from" | "desde" => Some(BoundaryKind::Since),
         _ => None,
@@ -550,10 +549,6 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
     // `or earlier and 2026-07-15` still ends the clause; a following word,
     // `de` or `del` included (`y después de 2016`), does not.
     clause_end(w1.end, tail.first().copied(), kind == BoundaryKind::Until).then_some((w1.end, kind))
-}
-
-fn idx_checked(len: usize, back: usize) -> Option<usize> {
-    len.checked_sub(back)
 }
 
 /// Whether a numbered week ends in the number `keer` counts: `week 2

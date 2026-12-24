@@ -156,7 +156,27 @@ impl Loaded {
     }
 
     /// The bundle loaded on the device `device` picks from the runtime.
-    pub fn load_on(dir: &Path, device: impl Fn(*mut turbo_runtime) -> u32) -> Result<Loaded, Failure> {
+    pub fn load_on(dir: &Path, device: impl FnOnce(*mut turbo_runtime) -> u32) -> Result<Loaded, Failure> {
+        Loaded::load_with(device, |ctx, m, err| unsafe { turbo_model_load(ctx, text(dir.to_str().unwrap()), m, err) })
+    }
+
+    /// The artifact whose graph starts at `graph_input` (TURBO_GRAPH_INPUT_*),
+    /// loaded on the device `device` picks.
+    pub fn load_input(
+        dir: &Path,
+        device: impl FnOnce(*mut turbo_runtime) -> u32,
+        graph_input: u32,
+    ) -> Result<Loaded, Failure> {
+        let desc = turbo_model_desc { struct_size: size_of::<turbo_model_desc>() as u32, graph_input };
+        Loaded::load_with(device, |ctx, m, err| unsafe {
+            turbo_model_load_desc(ctx, text(dir.to_str().unwrap()), &desc, m, err)
+        })
+    }
+
+    fn load_with(
+        device: impl FnOnce(*mut turbo_runtime) -> u32,
+        load: impl FnOnce(*mut turbo_context, *mut *mut turbo_model, *mut turbo_error) -> i32,
+    ) -> Result<Loaded, Failure> {
         let mut err = new_error();
         let mut rt = ptr::null_mut();
         assert_eq!(unsafe { turbo_runtime_create(ptr::null(), &mut rt, &mut err) }, 0);
@@ -164,8 +184,7 @@ impl Loaded {
         let rc = unsafe { turbo_context_create(rt, device(rt), &mut ctx, &mut err) };
         assert_eq!(rc, 0, "{:?}", failure(rc, &err));
         let mut m = ptr::null_mut();
-        let path = dir.to_str().unwrap();
-        let rc = unsafe { turbo_model_load(ctx, text(path), &mut m, &mut err) };
+        let rc = load(ctx, &mut m, &mut err);
         let loaded = Loaded { rt, ctx, m };
         if rc != 0 {
             assert!(m.is_null(), "a failed load wrote out");
@@ -229,6 +248,50 @@ pub fn first_of(rt: *mut turbo_runtime, backend: &str) -> Option<u32> {
         assert_eq!(unsafe { turbo_runtime_device_info(rt, i, &mut info, ptr::null_mut()) }, 0);
         field(&info.backend) == backend
     })
+}
+
+/// The first device `backend` lists, which the device tests run on, where
+/// it can run the encoder: else why not, either because the backend lists
+/// none or because that device is a Level Zero GPU without 2D block reads,
+/// whose embed cell at MODEL is UNSUPPORTED for that, with the cell's
+/// reason. A cell UNSUPPORTED for any other reason is no reason to skip:
+/// the device is returned, and the test fails on it with the real error.
+pub fn first_runnable(rt: *mut turbo_runtime, backend: &str) -> Result<u32, String> {
+    let d = first_of(rt, backend).ok_or_else(|| format!("the {backend} backend lists no device"))?;
+    let mut cap: turbo_capability = unsafe { std::mem::zeroed() };
+    cap.struct_size = size_of::<turbo_capability>() as u32;
+    let rc =
+        unsafe { turbo_runtime_capability(rt, d, TURBO_TASK_EMBED, TURBO_PRECISION_MODEL, &mut cap, ptr::null_mut()) };
+    assert_eq!(rc, 0, "{backend} device {d}: its embed cell");
+    let why = field(&cap.reason);
+    if cap.status == backend::TURBO_CAP_UNSUPPORTED && lacks_block_reads(backend, &why) {
+        return Err(format!("{backend} device {d} cannot run the encoder: {why}"));
+    }
+    Ok(d)
+}
+
+/// Whether `why`, a refusal by `backend`, is Level Zero's refusal of a GPU
+/// without 2D block reads.
+#[cfg(feature = "levelzero")]
+pub fn lacks_block_reads(backend: &str, why: &str) -> bool {
+    backend == "levelzero" && why.contains(turbo::levelzero::NO_BLOCK_READS)
+}
+
+/// Whether `why`, a refusal by `backend`, is Level Zero's refusal of a GPU
+/// without 2D block reads: never, where Level Zero is not in this build.
+#[cfg(not(feature = "levelzero"))]
+pub fn lacks_block_reads(_backend: &str, _why: &str) -> bool {
+    false
+}
+
+/// What a test of `backend` does where `why` says no device of it can run
+/// it: it fails with `why`, unless TURBO_TEST_REQUIRE_<BACKEND>=0 lets it
+/// skip, which it says with `why`. Nothing runs on another device in its
+/// place.
+pub fn skip_or_fail(test: &str, backend: &str, why: &str) {
+    let var = turbo_pins::variable(backend);
+    assert!(turbo_pins::device_skip_allowed(backend), "{test}: {why}; {var}=0 lets the test skip");
+    println!("{test}: skipped: {why}");
 }
 
 /// Whether the backend named is in this build, as turbo_version() lists

@@ -7,6 +7,7 @@ use turbo_relation::ZeroShotRelationConfig;
 
 mod block5;
 mod builtin;
+mod concepts;
 pub mod heads;
 mod norm;
 mod query;
@@ -18,7 +19,7 @@ pub(super) use norm::is_normalizer_step;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::Redaction;
-use crate::proto::result::{ChunkBudget, PipelineQuery, VocabularyBinding};
+use crate::proto::result::{ChunkBudget, ConceptLinkingOptions, PipelineQuery, VocabularyBinding};
 use crate::state::State;
 use crate::vocabulary::ResolvedVocabulary;
 
@@ -55,6 +56,17 @@ fn bad(msg: impl Into<String>) -> Failure {
 /// fixes a `--pii-policy` for.
 pub(crate) fn takes_policy(name: &str) -> bool {
     block5::is_redact_step(&turbo_analysis::ids::canonical_layer_name(name))
+}
+
+/// Whether `r` names a query task (`TASK_RERANK`, `TASK_EXTRACTIVE_QA`)
+/// a profile's `required_bundles` may list.
+pub(crate) fn is_query_requirement(r: &str) -> bool {
+    query::REQUIREMENTS.iter().any(|&(bundle, _)| bundle == r)
+}
+
+/// The name a refusal gives a call: the profile it runs, or `pipeline`.
+fn who(profile_name: &str) -> String {
+    if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") }
 }
 
 pub(super) fn step_needs_sparse(name: &str) -> bool {
@@ -108,6 +120,7 @@ pub(crate) struct StepOptions<'a> {
     pub(crate) chunk_budget: Option<&'a ChunkBudget>,
     /// The query, and the models, of the query steps (#3523).
     pub(crate) query: Option<&'a PipelineQuery>,
+    pub(crate) concepts: Option<&'a ConceptLinkingOptions>,
     pub(crate) scope: super::cache::CallScope,
 }
 
@@ -148,6 +161,7 @@ pub(crate) fn compile_analyzer_with_state(
         vocabulary,
         chunk_budget,
         query,
+        concepts,
         scope,
     } = options;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
@@ -160,11 +174,13 @@ pub(crate) fn compile_analyzer_with_state(
     if chunk_budget.is_some() && !step_vec.iter().any(|&s| embed::is_chunker_step(s)) {
         return Err(embed::bad_budget("chunk_budget is set but the steps do not include turbo:chunker"));
     }
-    let query = query::resolve(state, &step_vec, query, scope.clone())?;
+    let query = query::resolve(state, &step_vec, query, scope.clone(), profile_name)?;
+    query::check_required(state, required_bundles, query.as_ref(), profile_name)?;
+    let concepts_plan = concepts::resolve_plan(state, &step_vec, concepts)?;
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
         let schema = open_span.ok_or_else(|| bad("turbo:gliner requires open_span labels"))?;
-        Some((gliner::open(state, model_name)?, schema))
+        Some((gliner::open(state, model_name, scope.clone())?, schema))
     } else {
         if open_span.is_some() {
             return Err(bad("open_span is set but the steps do not include turbo:gliner"));
@@ -175,7 +191,7 @@ pub(crate) fn compile_analyzer_with_state(
     let wants_relations = step_vec.contains(&"turbo:zero-shot-relations");
     let relation = if wants_relations {
         let config = relations.ok_or_else(|| bad("turbo:zero-shot-relations requires relation labels"))?;
-        Some((relations::open(state, relation_model)?, config))
+        Some((relations::open(state, relation_model, scope.clone())?, config))
     } else {
         if relations.is_some() || !relation_model.trim().is_empty() {
             return Err(bad("relations are set but the steps do not include turbo:zero-shot-relations"));
@@ -190,7 +206,7 @@ pub(crate) fn compile_analyzer_with_state(
         step_names: &step_vec,
         other_model: gliner.is_some(),
     };
-    let embed_cx = resolve_embed_context(request, scope)?;
+    let embed_cx = resolve_embed_context(request, scope.clone())?;
     let vocab = block5::resolve_vocabulary(
         state,
         model_name,
@@ -198,7 +214,7 @@ pub(crate) fn compile_analyzer_with_state(
         embed_cx.as_ref().map(|cx| &*cx.loaded),
         vocabulary,
     )?;
-    let models = Steps { embed_cx, gliner, voters, relation, query };
+    let models = Steps { embed_cx, gliner, voters, relation, query, concepts: concepts_plan, scope };
     compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, chunk_budget), &vocab)
 }
 
@@ -210,6 +226,8 @@ pub(super) struct Steps {
     voters: Option<ensemble::Voters>,
     relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
     query: Option<query::QueryPlan>,
+    concepts: Option<concepts::ResolvedConceptsPlan>,
+    scope: super::cache::CallScope,
 }
 
 pub(crate) fn compile_pipeline(
@@ -231,7 +249,7 @@ fn compile_pipeline_with(
     (profile_name, redaction, chunk_budget): (&str, Option<&Redaction>, Option<&ChunkBudget>),
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    let Steps { embed_cx, gliner, voters, relation, query } = models;
+    let Steps { embed_cx, gliner, voters, relation, query, concepts, scope } = models;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -242,7 +260,7 @@ fn compile_pipeline_with(
     query::with_question(&mut step_vec, query.as_ref());
     let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
     let step_names = expanded.as_slice();
-    let who = if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") };
+    let who = who(profile_name);
     let head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
     let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
     // The cased branch is built only for a step that reads cased text.
@@ -251,7 +269,7 @@ fn compile_pipeline_with(
     let mut norm = norm::NormState::new(step_names, has_cased_reader)?;
     let learned_sentences = head_plan.as_ref().is_some_and(|p| p.learned_sentences);
 
-    let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc);
+    let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc, step_names);
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
@@ -279,7 +297,31 @@ fn compile_pipeline_with(
             builder = plan.add_step(builder, norm.cased_norm_view);
             continue;
         }
-        let (builder_q, handled_q) = query::add_step(builder, name, query.as_ref());
+        let (builder_pc, handled_pc) = concepts::add_phrase_chunks_step(builder, name);
+        if handled_pc {
+            builder = builder_pc;
+            continue;
+        }
+        if concepts::is_concepts_step(name) {
+            let plan = concepts.as_ref().ok_or_else(|| {
+                Failure::new(
+                    TURBO_E_INVALID_ARGUMENT,
+                    concepts::CONCEPTS_FIELD,
+                    "turbo:concepts requires concepts options naming scheme_ids and inputs",
+                )
+            })?;
+            builder = concepts::add_concepts_step(
+                builder_pc,
+                initial_doc,
+                step_names,
+                plan,
+                embed_cx.as_ref(),
+                norm.active_norm_view,
+                scope.clone(),
+            );
+            continue;
+        }
+        let (builder_q, handled_q) = query::add_step(builder_pc, name, query.as_ref());
         if handled_q {
             builder = builder_q;
             continue;

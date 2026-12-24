@@ -1,8 +1,10 @@
 //! Extracts a [`QueryAnalysis`] with source-byte spans and [`FilterEvidence`]
 //! from an analyzed [`Document`].
 
-use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
-use turbo_analysis_layers::{Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens};
+use turbo_analysis::{Annotator as _, Document, Error, Ix, Key, Layer, Span, View, ViewId};
+use turbo_analysis_layers::{
+    Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens, unit::Unit,
+};
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
 use turbo_glossary_layers::GlossaryTerms;
@@ -15,13 +17,20 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod day_pairs;
 mod halved_money;
+mod impossible_months;
+mod refused_counts;
 mod refused_shifts;
 mod temporals;
 mod written_amounts;
 
+pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
-pub(crate) use written_amounts::include_fraction;
+pub(crate) use written_amounts::{
+    follows_bare_priced_fraction, follows_priced_amount, include_fraction, is_currency_adjacent, is_price_sign,
+    min_after_price,
+};
 
 #[cfg(test)]
 use temporals::filter_bounds;
@@ -44,14 +53,16 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
     (src_span, surface)
 }
 
-pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
-    let language = extract_language(doc);
+/// Return the accepted filters in source order for both query planners.
+pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     let mut filters = Vec::new();
-    let mut temporal_filters = temporals::extract_temporals(doc);
+    let pairs = day_pairs::from_document(doc);
+    let mut temporal_filters = temporals::extract_temporals(doc, &pairs);
     let money_filters = extract_money(doc, &temporal_filters);
     let mut quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    quantity_filters.retain(|f| !pairs.iter().any(|p| p.span.contains(f.span)));
     // A quantity can read the same length when no time filter covers it.
-    refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
+    let refused = refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
     // Empty windows also exclude quantities such as "0 hours" inside
     // "less than 0 hours ago". The full phrase stays in free text.
     temporal_filters
@@ -62,6 +73,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     filters.extend(temporal_filters);
     filters.extend(money_filters);
     filters.extend(quantity_filters);
+    written_amounts::drop_cut_priced_ranges(doc.source(), &mut filters);
     filters.extend(place_filters);
     filters.extend(glossary_filters);
 
@@ -69,8 +81,22 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     filters.extend(entity_filters);
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
     crate::refused_comparison::drop_refused_moves(doc, &mut filters);
+    refused_counts::drop_refused_counted_moves(doc, &mut filters, &refused);
+    crate::one_pass_filters::restore_heads(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
+    impossible_months::drop_impossible_months(doc, &mut filters);
+    filters
+}
+
+/// Reads the analysis out of an annotated query. `terms_of` is the
+/// annotator that wrote the lexical layers.
+pub(crate) fn extract_query_analysis(
+    doc: &Document,
+    terms_of: &crate::QueryTermAnnotator,
+) -> Result<QueryAnalysis, Error> {
+    let language = extract_language(doc);
+    let filters = extract_filters(doc);
 
     let tokens = doc.get::<Tokens>();
     let ling_terms = doc.get::<LinguisticTerms>();
@@ -88,6 +114,16 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     if let Some(tokens) = tokens {
         let view = tokens.spans.view();
         let src = doc.source();
+        let spans = tokens.spans.iter().map(|(ix, raw)| (ix.get(), doc.to_source(view, raw)));
+        let covered: Vec<Span> = filters.iter().map(|f| f.span).collect();
+        let source_view = doc.require(&Key::<View>::DEFAULT)?;
+        let mut glued = crate::glued_words::glued_words(src, source_view, spans, &covered, |words| {
+            let (_, vocab, indexed, stopwords) =
+                terms_of.annotate((source_view, words, doc.require(&Key::<Language>::DEFAULT)?))?;
+            Ok((vocab, indexed, stopwords))
+        })?
+        .into_iter()
+        .peekable();
         for (tok_ix, raw_span) in tokens.spans.iter() {
             let i = tok_ix.get();
             let span = doc.to_source(view, raw_span);
@@ -101,16 +137,26 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
                 .and_then(|v_ix| vocab.map(|v| v.get(v_ix).to_owned()));
             let is_stopword = stopwords.and_then(|sw| sw.stop.get(i).copied()).unwrap_or(false);
             let covered_by_filter = filters.iter().any(|f| f.span.overlaps(span));
+            // A stray negation cue no filter read stays, like any word a
+            // stopword list does not know (`#4238`).
+            let negation_kept = crate::lang_model::is_negation_word(&surface);
 
             if let Some(ref term_str) = indexed_term {
                 bm25_terms.push(term_str.clone());
-                if !covered_by_filter && !is_stopword {
+                if !covered_by_filter && (!is_stopword || negation_kept) {
                     residual_terms.push(term_str.clone());
                 }
             }
-            if !covered_by_filter && !is_stopword && indexed_term.is_some() {
+            if !covered_by_filter && (!is_stopword || negation_kept) && indexed_term.is_some() {
                 free_text_spans.push(span);
                 free_text_parts.push(src_slice);
+            }
+            while let Some(word) = glued.next_if(|word| word.token == i) {
+                if !word.is_stopword || crate::lang_model::is_negation_word(&src[word.span.range()]) {
+                    residual_terms.push(word.term);
+                    free_text_spans.push(word.span);
+                    free_text_parts.push(&src[word.span.range()]);
+                }
             }
 
             terms.push(QueryTerm {
@@ -138,7 +184,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     })
 }
 
-fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
+pub(crate) fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
     let lang_key = Key::<Language>::DEFAULT;
     let lang = doc.get_key(&lang_key)?;
     let (best_code, best_score) = lang.best()?;
@@ -176,7 +222,9 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             let view = money.spans.view();
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
-                if existing.iter().any(|f| f.span.overlaps(span)) {
+                if (key.name == GRAMMAR_MONEY.name && written_amounts::ends_in_priced_fraction(doc.source(), span))
+                    || existing.iter().any(|f| f.span.overlaps(span))
+                {
                     continue;
                 }
                 let m = money.get(ix);
@@ -255,9 +303,74 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
         }
     }
     let mut filters = select_non_overlapping(candidates);
+    let mut previous_end = 0;
+    filters.retain(|filter| {
+        let FilterKind::Quantity(q) = &filter.kind else { return true };
+        if let Some(full) = cut_physical_amount(doc.source(), filter.span, &q.unit)
+            // A slash can separate independent values: `$5 / 2 meters`,
+            // `1/2 / 3 mm` (a date), or `2 m2 / 3 mm`.
+            && full.start >= previous_end
+            && !temporals.iter().chain(money).any(|f| f.span.overlaps(full))
+        {
+            return false;
+        }
+        previous_end = filter.span.end;
+        true
+    });
     written_amounts::drop_cut_amounts(doc, &mut filters);
     written_amounts::drop_halved_quantities(doc, &mut filters);
     filters
+}
+
+/// The unit grammar already reads `1/2 mm` and `1 1/2 meters` with the
+/// full amount and its SI conversion. When it refuses the fraction, e.g.
+/// `1/0 mm`, it can still start a new quantity at the denominator. Return
+/// the span including the missing numerator, without re-parsing the unit
+/// words or mistaking the slash in a speed symbol for an amount separator.
+fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
+    use crate::one_pass_filters::same_line_gap_char as gap;
+    use turbo_unicode::java::is_digit;
+
+    let slash = |c| matches!(c, '/' | '⁄' | '∕' | '／');
+    let before = src[..span.start as usize].trim_end_matches(gap);
+    let before = before.strip_suffix(['+', '-', '−']).unwrap_or(before).trim_end_matches(gap);
+    let left = before.strip_suffix(slash)?.trim_end_matches(|c| slash(c) || gap(c));
+    if !left.ends_with(is_digit) {
+        return None;
+    }
+    let prefix = left.trim_end_matches(is_digit);
+    let amount = src[span.range()].trim_start_matches(['+', '-', '−']).trim_start_matches(gap);
+    let rest = amount.trim_start_matches(is_digit);
+    if rest.len() == amount.len() || rest.starts_with('/') {
+        return None;
+    }
+    // With a spaced separator, a label (`x2 / 3 mm`) and a complete
+    // mixed number (`20 / 1 1/2 kg`) are independent. With no space,
+    // `2 1/2 kg` in `1/2 1/2 kg` still opens at a denominator.
+    if src[left.len()..span.start as usize].contains(gap)
+        && (prefix.ends_with(char::is_alphabetic)
+            || rest.trim_start_matches(gap).trim_start_matches(is_digit).starts_with('/'))
+    {
+        return None;
+    }
+    let unit = Unit::from_symbol(unit)?;
+    match unit {
+        Unit::Length(_)
+        | Unit::Area(_)
+        | Unit::Volume(_)
+        | Unit::Weight(_)
+        | Unit::Speed(_)
+        | Unit::Information(_)
+        | Unit::Duration(_)
+        | Unit::Angle(_)
+        | Unit::Frequency(_)
+        | Unit::Power(_)
+        | Unit::Energy(_)
+        | Unit::Temperature(_)
+        | Unit::Age(_) => Some(Span::new(prefix.len() as u32, span.end)),
+        Unit::Rate(_) if unit.currency().is_none() => Some(Span::new(prefix.len() as u32, span.end)),
+        _ => None,
+    }
 }
 
 /// The text after a `t/m` gap: leading whitespace with no paragraph

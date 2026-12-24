@@ -42,7 +42,9 @@ enum LayerWireStatus
 // debug formatting (issue #1908). DECLINED is an annotator declining
 // the document; UPSTREAM is a skip because a layer it reads is not
 // complete; LIMIT is an annotator refusing an input over one of its
-// limits (TURBO_E_CAPACITY); the rest are the analysis error kinds.
+// limits (TURBO_E_CAPACITY); BUSY is an annotator's model with no
+// session free and no room left to wait for one (TURBO_E_BUSY): the
+// same call may be made again; the rest are the analysis error kinds.
 enum LayerErrorKind
 {
   LAYER_ERROR_KIND_UNSPECIFIED = 0;
@@ -61,6 +63,7 @@ enum LayerErrorKind
   LAYER_ERROR_KIND_OFFSET = 13;
   LAYER_ERROR_KIND_SOURCE = 14;
   LAYER_ERROR_KIND_LIMIT = 15;
+  LAYER_ERROR_KIND_BUSY = 16;
 }
 
 // A sanitized layer error: the kind, the turbo status a client routes
@@ -74,7 +77,8 @@ message LayerError
   int32 turbo_code = 2;
   // The layer instance the error names, when it names one.
   optional LayerInstanceRef layer = 3;
-  // The annotator's registered name, for ANNOTATOR and PANIC.
+  // The annotator's registered name, for ANNOTATOR, PANIC, LIMIT and
+  // BUSY.
   string annotator = 4;
 }
 
@@ -641,6 +645,8 @@ message EntityVote
   optional double probability = 4;
   optional double calibrated_probability = 5;
   optional string abstention = 6;
+  optional string iri = 7;
+  optional string scheme = 8;
 }
 
 message SentenceAnnotation
@@ -746,6 +752,8 @@ message EntityAnnotation
   string canonical = 5;
   optional string kb_id = 6;
   repeated EntityVote votes = 7;
+  optional string iri = 8;
+  optional string scheme = 9;
 }
 
 message RelationAnnotation
@@ -754,6 +762,8 @@ message RelationAnnotation
   string kind = 2;
   uint32 subject_entity = 3;
   uint32 object_entity = 4;
+  optional string iri = 5;
+  optional string scheme = 6;
 }
 
 message CorefMentionAnnotation
@@ -2092,6 +2102,8 @@ message EvidenceAnnotation
   optional double calibrated_probability = 3;
   optional string abstention = 4;
   repeated EvidenceSupport support = 5;
+  optional string iri = 6;
+  optional string scheme = 7;
 }
 
 // One strongly-typed annotation in a TypedLayer.
@@ -2142,6 +2154,25 @@ message ChunkCitationAnnotation
   optional uint32 page_start = 2;
   optional uint32 page_end = 3;
   repeated PageBoundingBoxProto page_boxes = 4;
+}
+
+// One linked ontology concept occurrence in turbo:concepts.
+message ConceptTagAnnotation
+{
+  // Identifier of the concept scheme owning concept_iri.
+  string scheme_id = 1;
+  // Canonical RFC 3987 absolute IRI of the linked concept.
+  string concept_iri = 2;
+  // Preferred display label of the linked concept.
+  string pref_label = 3;
+  // Disambiguation score in [0.0, 1.0].
+  double score = 4;
+  // Identifier of the concept provider that produced this link.
+  string provider_id = 5;
+  // Retrieval path ("alias", "dense", or "both") that matched the concept.
+  string candidate_path = 6;
+  // Document occurrence family ("entity", "keyword", or "noun_chunk").
+  string input_source = 7;
 }
 
 message TypedAnnotation
@@ -2247,5 +2278,7 @@ message TypedAnnotation
     PiiRiskAnnotation pii_risk = 100;
     // turbo:token-graph (#2340).
     TokenArcAnnotation token_arc = 101;
+    // turbo:concepts (#4578).
+    ConceptTagAnnotation concept_tag = 102;
   }
 }

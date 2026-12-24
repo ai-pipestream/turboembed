@@ -17,7 +17,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-pub use device::{check_test_device, device_required, device_skip_allowed};
+pub use device::{
+    GRAPH_ONLY_BACKENDS, OpDevice, check_test_device, device_required, device_skip_allowed, op_test_device, variable,
+};
 
 /// The pin list beside this crate.
 pub const MODELS: &str = include_str!("../models.txt");

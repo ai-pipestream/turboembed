@@ -164,6 +164,18 @@ What the rules read, by kind:
   before a digit number when the sign starts the text, follows whitespace
   or an opening bracket or quote, and does not follow a number (`5 - 10`
   is a range, `SCP-173` and `+1-222` hold no negative number).
+  Before an amount in a unit or a currency only a dash that touches it
+  is a minus in English, Spanish and Dutch, in documents and in queries,
+  for digits, words and currency signs and with a rate or a half after
+  it: `-5 dollars`, `-$5`, `-five dollars per hour` and `-cinco euros y
+  medio` are negative. A dash set off by a space separates or lists, so
+  `laptop - 500 dollars`, `- 5 dollars and a half` and `- 2 pounds of
+  flour` are positive, and a dash glued to the word or number before it
+  joins (`under-50 dollars`, `5-10 euros`). Digits keep the spaced
+  minus in a temperature (`- 20 °C`), right after a comparison (`below -
+  5%`, `< - 5 kg`, `up to - 5 kg`, `ten minste - 5 kg`) and at both bounds
+  of a range that a word opens (`between - 100 m and - 50 m`). An age
+  takes no sign.
 - Fractions in words: a spelled numerator and an ordinal denominator,
   with one taking the singular and anything else the plural (`one
   fifth`, `three fifths`, `twenty twenty-fifths`); `a` or `an` and a
@@ -291,6 +303,11 @@ where they choose a reading:
   (`to date him`, `to date night`) suppresses both the standalone node
   and its use inside a larger time expression. These lexical checks are
   conservative; they do not perform general syntactic tagging.
+- Two descending days of the same month, such as `July 31 to 2`,
+  `del 31 al 2 de julio` and `van 31 tot 2 juli`, produce no date
+  filter. The selected range owns its endpoints and any attached year
+  across query languages. An independent time still produces a filter,
+  as does a clock that uses the second number (`July 31 to 2 pm`).
 - A yearless range with February 29 at either endpoint pairs both dates
   around the same leap-day occurrence. A range crossing December takes
   the neighboring year for its other endpoint; inclusive edges apply
@@ -370,9 +387,11 @@ where they choose a reading:
   the time or its slash field opens a comparison instead of closing a
   bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
-  English reads `=2016` as the year 2016, so a second `=` after a whole
-  sign is the year's own: `>= =2016` is from 2016 on, in a document and
-  in a query whichever word starts its time window (`a >= =2016`).
+  English, Spanish and Dutch read `=2016` as the year 2016, so a second
+  `=` after a whole sign is the year's own: `>= =2016` is from 2016 on,
+  in a document and in a query whichever word starts its time window
+  (`a >= =2016`). A dash glued after that year leaves the `=` out, so
+  `=2026-07-14` is the date alone and `=2026-Q3` the quarter alone.
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
   prose between two signs (`limit <2016 and count> 2017`) keeps both
@@ -380,12 +399,52 @@ where they choose a reading:
   query reads each of these as a document does, also when its time
   window starts inside the bracket or the tag.
   A standalone query such as `> 2016` still compares the year.
-- In English and Spanish, `<` and `>` exclude the named time. For
+- Spanish writes a quarter `T3` (trimestre) or `Q3`, with its year before
+  or after it: `2026-T3`, `T3 2026`, `T3 de 2026` and `Q3-2026` are the
+  third quarter of 2026, as `2026-07` and `2026/07` are July 2026. Dutch
+  reads `2026-Q3`, `Q3-2026` and `2026-K3` as the quarter. A query reads
+  each of these as its document does.
+- In English, Spanish and Dutch, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time. A sign
+  start of 2017. Use `<=` or `>=` to include the named time. Dutch has
+  the English sign rules, without an article after the sign (`>= 2016`,
+  `<= maandag`, `≤ morgen`), so a Dutch document and a Dutch query bound
+  the same times. In English a sign and the relation words `before`,
+  `prior to`, `earlier than`, `by`, `no later than`, `until`, `till`,
+  `after`, `later than`, `since`, `starting` (also `starting from` and
+  `starting on`), `beginning` (also `beginning on`), `as early as`,
+  `any time from` and `as late as` take `the` before the time, as the
+  Spanish sign rules take `el`, `la`, `los` and `las`: `> the 3pm`,
+  `>= the next week` and `before the next week` are bounds in a document
+  as in a query. `any time from` is one lower bound in a query as in a
+  document (`any time from 3pm`), and `any time from 3pm to 5pm` reads as
+  the range `from 3pm to 5pm`, as in a query. A bare `from` before a time is no
+  bound in a document, as Recognizers-Text reads it (`the range is from
+  2014` is 2014), while a query reads it as `since`. A sign before a timestamp
+  reaches across one such article on the same line (`> the
+  2026-07-14T15:00`, `> el 2026-07-14T15:00`). A line break after the
+  article leaves the time unsigned, as it does after the sign. A sign
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
   nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 41
   marks this reading.
+  A `>` or `<` before a year that a measure or currency word follows
+  compares nothing: `> 2016 km` is the plain year 2016 in a document, as a
+  query reads the distance and no time. `>=` and `<=` keep their bound, as
+  the query keeps them, and a time word after the year (`> 2016 min`) is
+  no quantity. A relation word stays on its paragraph: a blank line
+  between the word and the time leaves the time plain in a document and a
+  query (`before\n\nnext week` is `next week`), as it does after the
+  article (`before the\n\n1990s` is `1990s`), while one line break keeps
+  the bound; a timestamp still takes its relation word from the line
+  above in a query, as it does on one line. A counted stretch from the
+  reference keeps a bound the same way a point does, in English, Spanish
+  and Dutch: `>= next 3 days` is from the stretch's start, `> the next
+  3 days` and `after the last 2 weeks` from its end, `before the next 3
+  days` up to its start and `<= next 2 hours` up to its end, and Spanish
+  `> los próximos 3 días` and `después de los próximos 3 días` after it.
+  A bare duration after a sign compares the length: `> 3 days` is more,
+  `<= the 3 days` and Dutch `<= 3 dagen` at most, as a query compares
+  them. `TimeAnnotator` version 43 marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
   `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up
@@ -404,6 +463,14 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+  A counted length before the relation word moves the instant, as the
+  same length before a date moves the day: `3 days before
+  2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after
+  2026-07-14T15:00` is 2026-07-14T17:00 and Spanish `3 días antes de
+  2026-07-14T15:00` is 2026-07-11T15:00, one mention in a document and
+  one filter in a query. A comparison head (`more than 3 days`), a
+  fraction (`1.5 days`) or a calendar unit (`1 month`) keeps the
+  length and the bound apart, and Dutch keeps its timestamp unsigned.
 - In queries, a WORD JOINER (U+2060), BOM (U+FEFF) or ZERO WIDTH SPACE
   (U+200B) between `no` or `not` and a relation word has the same effect
   as a space. English `earlier-than 3pm` excludes 15:00, while
@@ -439,6 +506,12 @@ where they choose a reading:
   navidad` is before December 22. `menos de 3 días después de hoy` is
   the span from today to three days on, as `less than 3 days after
   christmas` is.
+- An undated clock followed or preceded by a duration of at least 24
+  hours anchors on the reference date, so its end retains the day offset.
+  With today 2026-07-14, `for 1.5 days from 5pm` runs from 2026-07-14
+  17:00 to 2026-07-16 05:00. Months and years count as they do with
+  an explicit date. With today 2026-01-31, `for 1 month from 5pm` ends
+  on 2026-02-28 at 17:00. Durations under 24 hours remain clock-only windows.
 - `N <hours, minutes or seconds> starting <day>`, `beginning <day>` and
   `for N hours from <day>` also run from that day's 00:00: with today
   2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to
@@ -448,7 +521,9 @@ where they choose a reading:
   length that an upper head or a sign compares (`at most 3 hours starting
   tomorrow` compares the length), for the tail of a longer length (`at
   most 2h, and 30 minutes starting tomorrow`), or for a length that is
-  no whole number of seconds (`0.5 seconds starting tomorrow`). A
+  no whole number of seconds (`0.5 seconds starting tomorrow`), though a
+  lower head on such a length bounds the second the moved 00:00 lands
+  in (`more than 1.5 seconds starting tomorrow` is 00:00:01 on). A
   calendar period before a length (`this week, 2 hours starting
   tomorrow`) is no part of it.
 - `less than N <hours, minutes or seconds> after <day>` runs from the
@@ -471,7 +546,10 @@ where they choose a reading:
   00:00 to 03:00. A move from a clock starts at the clock and stays a
   time of day: `3 hours after 5pm` is 20:00, `3 hours after 10pm` is
   01:00, and `3 horas después de las 5` is 08:00, as `después de las 5`
-  is after 05:00. Days from a clock with no date name no day, so `3 days
+  is after 05:00. In `desde hoy hasta 3 horas después de las 3`,
+  `desde hoy` starts the range at midnight and the move ends it at
+  06:00. Without `desde`, `hoy hasta las 6` gives only an upper bound.
+  Days from a clock with no date name no day, so `3 days
   after 5pm` stays a length and a bound, and Spanish `más de 3 días
   después de las 5` keeps `más de 3 días después` counted from today,
   with the hour as a filter of its own. A point that starts a range is
@@ -658,6 +736,16 @@ where they choose a reading:
   is 2026-08-14, as `1 month from now` is. `til` reads as `till`, and
   Spanish `menos de` before a refused fraction from a day already moved
   joins the refused phrase, as `less than` does.
+- Two lengths of one unit joined by `and`, `y` or `en` are one length
+  only under one comparison head of the same language: `less than 2 days
+  and 3 days` is under 5 days, and `2 days and 3 days` stays two lengths.
+  A day or a clock after them moves the sum as it moves one length
+  (`over 2 hours and 3 hours after 5pm` is after 22:00). An event takes
+  the last length alone, so `over 2 hours and 3 hours after the
+  operation` and `más de 2 días y 3 días después del parto` stay two
+  lengths, as `over 2 weeks and 1 week later` and `over 5 minutes and 10
+  minutes or less` do. A negation that does not join the head (`no - less
+  2 days and 3 days`) sums nothing.
 - A length starting from a week, weekend, month, quarter, half or year
   starts on that period's first day, and a length in hours, minutes or
   seconds at that day's 00:00. With today 2026-07-14, `2 weeks starting
@@ -666,22 +754,92 @@ where they choose a reading:
   day written out does: `2 weeks starting march` is 2026-03-01 to 03-15,
   in the reference's year, as `2 weeks starting march 1` is, and `30
   minutes starting march` is 2027-03-01 00:00 to 00:30, the next March
-  1, as `30 minutes starting march 1` is. A season or fiscal year has no dates to start on,
-  so the rule is refused and `2 weeks starting FY2027` reads as `2 weeks`
-  and `starting FY2027`.
-- A fraction of a day or a week in `less than`, `no less than` or `more
-  than N after` or `before <day>` is that many hours: `less than 1.5
+  1, as `30 minutes starting march 1` is. A length never starts on a
+  season or a fiscal year, so the rule is refused and each part reads on
+  its own: in a query `2 weeks starting FY2027` filters on `2 weeks` and
+  leaves `starting FY2027` in the free text, and `2 weeks starting summer
+  2027` filters on `2 weeks` and on `starting summer 2027`, from
+  2027-06-01. `more than`, `at least` and `less than` before the length
+  bound the length there.
+- A season with an explicit or reference-resolved year is a bounded
+  filter with the documented convention: meteorological
+  Northern-hemisphere seasons, spring March 1 to June 1, summer June 1
+  to September 1, fall September 1 to December 1, and winter December 1
+  to March 1 of the next year. With today 2026-07-14, `summer 2026`,
+  `this summer` and Spanish `verano de 2026` filter on 2026-06-01 to
+  2026-09-01 and `fall 2025` on 2025-09-01 to 2025-12-01, each as one
+  range over the whole phrase; `from summer 2025 to fall 2025` is one
+  range, 2025-06-01 to 2025-12-01: a query takes in the last season a
+  range names, as `from 2015 to 2018` takes in 2018, and the document
+  grammar ends at its first day, 2025-09-01, as it does for every
+  period. `winter 2025-2026`, `winter 2025/26` and Spanish `invierno de
+  2025-2026` are one winter, 2025-12-01 to 2026-03-01; `winter 2025 to
+  2026` stays a range. `this winter` in January or February is the winter
+  that began the December before, and `last winter` and `next winter`
+  count from it. `coming`, `upcoming` and `past` (Dutch `komende`,
+  `aankomende`, `afgelopen`) name the nearest season, which the grammar
+  does not date, so they stay free text. A relation takes the season after
+  its article: Dutch `na de zomer van 2025` starts on 2025-09-01, and
+  `through the next summer` and Dutch `tot en met de volgende zomer` end
+  before 2027-09-01. `the day after summer 2025` is 2025-09-01. A part of
+  a season, such as `early summer 2026`, has no documented dates and stays
+  unresolved, and so does a range that starts or ends on one: `from late
+  summer 2025 to early fall 2025` stays free text. A season filters on its
+  own months, never on all of its year: `summer 2020`, `verano de 2020`
+  and `zomer van 2020` do not filter on all of 2020, regardless of the
+  default language, and the season's own year adds no year filter: `zomer
+  2019, reports 2020` binds the `zomer 2019` season under a Dutch default
+  and 2020, never 2019. A bare `summer` with no year stays unresolved and its
+  words stay in the free text, and so does a fiscal or school year such
+  as `FY2026`: the grammar bounds no fiscal year and pins none.
+- A fraction of a day or a week in `less than`, `no less than`, `more
+  than` or a cue head (`under`, `below`, `fewer than`, `at most`, `at
+  least`, `over` and their kin) `N after` or `before <day>` is that
+  many hours, and the same span written in clock units bounds the same
+  moved instant under a cue head: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
   1,5 días después de hoy` is after 12:00 on 2026-07-15, and `no-less
-  than 1.5 days after today` is from 12:00 on 2026-07-15. A query reads a
+  than 1.5 days after today` is from 12:00 on 2026-07-15. `under 1.5
+  days after christmas` and `under 36 hours after christmas` are both
+  before 12:00 on 2026-12-26, and `at most 36 hours after christmas`
+  is that instant or earlier, as `at most 1.5 days after christmas`
+  is. This parity covers comparison-cue heads only; distributive
+  heads (`cada`, `every`) are not cue heads and are untouched. From a
+  named day, and into the future, a whole number of days or weeks
+  keeps the day grain under every head instead: the day the move
+  lands on belongs to the inclusive heads whole, and never to the
+  strict ones ("Comparator heads on a moved point" below). So `at
+  least 2 days before friday` runs through 2026-07-15, where `at least
+  48 hours before friday` stops at 00:00 on that day; `at most 2 days
+  after christmas` ends with 2026-12-27 and `over 2 days after
+  christmas` starts the day after it. A whole number of days or weeks
+  into the past from now is bounded at the instant the move lands on,
+  as its span in hours is: `at least 3 days ago` and `at least 72
+  hours ago` both stop at 00:00 on 2026-07-11, and `under 3 days ago`
+  and `under 72 hours ago` are both after that instant up to now.
+  `analysis/query/tests/cue_whole_day_shifts.rs` checks both under
+  every cue head. From
+  today, an anchor that lands on today included, the whole-day
+  spelling keeps that same day grain, while a written clock
+  length still counts from now: most cue heads there keep the
+  length and the day bound apart (`under 48 hours after today`,
+  `at most 48 hours after today`), the heads that bound the moved
+  instant from a named day keep that single bound (`no more than
+  48 hours after today`, `at least 48 hours after today`, `over 48
+  hours after today`), and a strict upper head on a fraction from
+  today still reads nothing. A query reads a
   digit and a half the same way (`less than 1 and a half days after
   today`, `more than 2 and a half weeks before today`), as it reads `one
   and a half`. A fraction of a
-  month, a year or a working day has no exact length, and the rule
-  refuses it. A query refuses the whole phrase with it: `less than 1.5
-  months after today` and `minder dan 1,5 maand na vandaag` stay free
-  text, with no bound read from the day or duration read from the
-  length alone.
+  month, a quarter, a year, a working day or a weekday has no exact
+  length, and the rule refuses it. A query refuses the whole phrase
+  with it: `less than 1.5 months after today` and `minder dan 1,5
+  maand na vandaag` stay free text, with no bound read from the day or
+  duration read from the length alone. Words that are no length of
+  time, and a whole length the day cannot take, keep their own
+  filters: `less than 5 reports on weekends after today` still reads
+  the weekends and `after today`, and `more than 3 days after the end
+  of the day` reads the duration and the day end.
 - A query refuses a written fraction of a day unit that moves a day with
   no comparison before it the same way, when the grammar does not read
   the phrase: `1.5 months after today`, `0.001 days before today`, `1.5
@@ -707,11 +865,23 @@ where they choose a reading:
   moves no day (`36 hours after today` reads one filter over the whole
   phrase). A weekday next to a fraction stays its own mention
   (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
-  it does next to `36 hours`. Such a fraction bounds no range of days
-  either: `between Monday and 1.5 days after today` and `entre el lunes
-  y 1,5 días después de hoy` read Monday and 12:00 on 2026-07-15 on
-  their own, where `between Monday and 2 days after today` is the days
-  from 2026-07-13 to 2026-07-16. A strict upper head (`under`, `below`,
+  it does next to `36 hours`. Such a fraction bounds a range of days
+  at the instant it lands on: `between Monday and 1.5 days after today`
+  and `entre el lunes y 1,5 días después de hoy` run from 2026-07-13
+  to the end of that hour, 2026-07-15 13:00, where `between Monday and
+  2 days after today` is the days from 2026-07-13 to 2026-07-16. A
+  second bound named at the start of a day ends at that midnight:
+  `between 1.5 days after today and the start of Friday` ends
+  2026-07-17 00:00, while `Friday` alone includes its whole day. An
+  inverted candidate (`between tomorrow and 0.5 days after today`)
+  reads as its two mentions on their own instead, and `now` never
+  bounds such a range. Nor does the range form where its second bound
+  only opens a longer time: a clock or a part of the day in any of the
+  languages (`... después de hoy por la mañana`, `... en vandaag 's
+  ochtends`, `between 1.5 days ago and today at noon`), a comparison
+  after it (`... or later`) or a range of its own (`... and Friday to
+  Sunday`). That longer reading stands whole and the first bound reads
+  on its own. A strict upper head (`under`, `below`,
   `fewer than`) on such a fraction reads the window `less than` reads
   from now: `in under 1.5 days` and `under 1.5 days from now` run from
   now to 12:00 on 2026-07-15, and `under 1.5 days ago` from 12:00 on
@@ -739,15 +909,25 @@ where they choose a reading:
   may start a sum instead, so it lists nothing: `in 2 days and 1.5 days
   from now` reads only the first phrase.
 - Bounds are whole seconds, so a move by a length that comes to no whole
-  number of seconds is refused, never truncated: `1.5 seconds ago`, `in
-  2.5 seconds` and `within 1.5 seconds` read no time. A fraction of a
-  minute or an hour that comes to whole seconds still reads: `1.5 minutes
-  ago` is 23:58:30 when the reference is midnight. The length is checked
-  as a whole, so `1.01 minutes and 1.4 seconds ago` (62 seconds) is
-  23:58:58. In a query, a comparison of a refused length is refused as a
-  whole: `more than 1.5 seconds ago`, `hace menos de 1,5 segundos` and
-  `meer dan 1,5 seconde geleden` read no filter, not even a duration from
-  their first part, and keep the comparison in the free text.
+  number of seconds reads the second that holds the moved instant, as
+  `2026-07-14T00:00:01.5` does. When the reference is midnight, `1.5
+  seconds ago` is 23:59:58, `0.5 seconds ago` the second before now and
+  `in 2.5 seconds` 00:00:02, never the second after the instant; `1.5
+  secs after 5pm` is 17:00:01 and `1.5 seconds before 5pm` 16:59:58. The
+  TIMEX keeps the fraction (`T17:00:01.5`). A fraction of a minute or an
+  hour that comes to whole seconds reads exactly: `1.5 minutes ago` is
+  23:58:30. The length is checked as a whole, so `1.01 minutes and 1.4
+  seconds ago` (62 seconds) is 23:58:58. An open bound on such a move
+  bounds that second as it bounds a whole move: `more than 1.5 seconds
+  ago` is before 23:59:58, as `more than 2 seconds ago` is. A window of
+  such a length has no end inside a second, so it is refused, never
+  truncated: `within 1.5 seconds`, `next 1.5 seconds` and `for 1.5
+  seconds from 5pm` read no time, and `0.5 seconds starting tomorrow`
+  reads its length and its day apart. In a query, a comparison that
+  reads such a window is refused as a whole: `less than 1.5 seconds ago`,
+  `hace menos de 1,5 segundos` and `minder dan 1,5 seconde geleden` read
+  no filter, not even a duration from their first part, and keep the
+  comparison in the free text.
 - The query also leaves fractional lengths with a shared unit in free
   text when the day has no filter of its own. For example, `week` is
   both English and Dutch, so `1,5 week na vandaag` behaves like
@@ -778,7 +958,31 @@ where they choose a reading:
   A time or quantity ending before the half, such as `in 1 month`
   in `in 1 month and a half`, cannot stand on its own. The full
   phrase `a second and a half` gives a duration of 1.5 seconds, and
-  `a fortnight and a half` is three weeks.
+  `a fortnight and a half` is three weeks. Before `ago` or `geleden`
+  such a length reads as its decimal twin does (`1 week and a half
+  ago` and `1 week en een half geleden` against `1.5 weeks ago` and
+  `1,5 weken geleden`): an exact length moves the
+  reference time, an inexact one stays free text whole, and no part
+  of it reads alone, neither the length before the half nor a bare
+  `ago` as a month. Every part of a longer length reads or is refused
+  with it (`1 maand en 1 week en een half geleden`), a spelled amount
+  reads as its digits do (`two weeks and a half ago`). For a day-unit
+  length, a comma or dash before the joining word refuses the whole
+  phrase before `ago` or `geleden` (`1 month, and a half ago`,
+  `1 week, and a half ago`, `1 week - and a half ago`,
+  `1 maand, en een half geleden`, `1 maand - en een half geleden`).
+  For a clock unit, a comma or dash before the joining word does not
+  attach the half: when the length reads as a temporal duration it
+  stays alone (`1 hour, and a half ago` in English keeps `1 hour` and
+  leaves `half ago` free, and Dutch `1 uur, en een half geleden` keeps
+  `1 uur`), and when it reads as a quantity it is dropped whole
+  (`1 hour, and a half ago` in `es` and `nl`). A tail that mixes `een`
+  with `and` or `a` with `en` is no half of the length, so the length
+  before it still reads; a sentence break inside the tail likewise
+  keeps the length before `geleden` or in English before `ago`, while
+  in `es` and `nl` a trailing half within the same paragraph before
+  `ago` still refuses the whole phrase rather than reading bare `ago`
+  as a month.
   The query keeps a leading fraction with its unit, so `½ hours ago`
   reads as `0.5 hours ago`. When the grammar cannot move the day or
   the reference time by that amount, the phrase stays free text.
@@ -787,6 +991,43 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A digit fraction right before a length unit is that length's amount
+  and never a date, in every language profile: `1/2 días después de
+  hoy`, `hace 1/2 días` and `1/2 dag na vandaag` read as `0,5 días` and
+  `0,5 dag` do, while `reunión el 1/2` is still February 1 or January 2.
+  A number immediately after a price sign (`$`, `€`, `£`, `¥`, or another
+  sign the query's money reader reads: `₹`, `₩`, `₽`, `₺`, `₪`, `฿`, `₫`)
+  is a price rather than the whole part of a following fraction, so `$5 ½
+  hour ago`, `€5 ½ hour ago`, `£5 1/2 hour ago`, and suffix forms such as
+  `5$ ½ hour ago` or `5€ ½ hour ago` keep the price and the half-hour move
+  separate. In `$10-12 ½ hour ago`, the dollar price `$10` stays separate
+  from `12 ½ hour ago`. With `€` or `£` in the same position, the time
+  range covers all of `10-12 ½ hour ago`.
+  A currency sign the money reader does not read (`¢`, `₦`)
+  prices nothing, so `¢5 ½ hour ago` is five and a half hours ago. A sign
+  right after a year, a date or a clock (`2024€`, `1/2€`, `10:30€`,
+  `3pm€`) is no price sign of it: the year, date or clock keeps its
+  reading.
+  After a price, a slash pair can be a date or a fraction. A bare
+  `1/n` favors a fraction when both fields could be a month, as in
+  `$20 1/2` and `$20 1/12`. In `$20 1/2 at 3pm`, `1/2` stays free
+  text and the clock stands alone. In `$5 1/2 business meeting`, the
+  word `business` stands alone as a qualifier, so `1/2` keeps its date
+  reading. In `$5 1/2 business days`, it belongs to the length.
+  A proper fraction before a unit cannot become a date. The query
+  reads the duration in `$5 3/4 second` and the rate in `$5 3/4 per hour`.
+  It extracts 0.0625 kg from `€12.5 1/16 kg` but leaves `1/16 kg` in
+  free text after the whole price in `$20 1/16 kg`.
+  Two fractions can share the unit, as in
+  `1/2-3/4 hours`. If the query cannot read the whole range, it leaves
+  the range in free text. For example, `$20 1/2-3/4 kg` gives only $20.
+  The calendar rules can read a day above 12 (`$20 1/16`), a padded
+  date (`$20 01/02`), a date with its year (`$20 1/2 2026`, `$20 1/2, 2026`,
+  `$20 1/2/2026`) or a date range (`$20 1/2-1/5`, `$20 1/2~3/4`). Other valid dates such as `$20 3/4`,
+  `$20 12/25` and `$20 12/5` also keep their reading. A clock can join
+  the date in `$20 3/4 at 3pm`.
+  In `before $2.1.2026 ½ hour ago`, `before` applies to the full date
+  and the half-hour move starts after the year.
   A half written before its unit (`half a month`, `a half month`, `medio
   año`, `media semana`, `een halve maand`) is read the same way: `half a
   month ago` and `medio año después de hoy` stay free text, as `0.5
@@ -847,7 +1088,7 @@ where they choose a reading:
   (`hundred and`, a blank line and `5 dollars and a half per hour` is
   5.5 dollars per hour), and a sign or a negation word after a number word that is
   no hundred or scale signs the money (`twenty -5 dollars and a half`
-  is -5.5 dollars). A numeral
+  is -5.5 dollars; with a space after the dash it is 5.5). A numeral
   grouped in threes, or with commas the Indian way, is a whole count as
   its digits are
   where the profile reads its mark as grouping: `1,200 dollars and a
@@ -967,7 +1208,14 @@ where they choose a reading:
   the following midnight as the exclusive end and measure the duration
   between the numeric bounds. The TIMEX names the endpoints. For example,
   `monday to friday` includes Friday, `from may to july` ends on August 1
-  and `from Q1 2020 to Q2 2020` ends on 2020-07-01.
+  and `from Q1 2020 to Q2 2020` ends on 2020-07-01. Spanish `del T1
+  2020 al T2 2020` has the same bounds. `del 2019 al 2020`, `de 2019
+  a 2020` and `entre 2019 y 2020` include both years in one range. The
+  pair frame opens no window when a price sign or a currency or unit
+  word claims the second number (`pisos de 1500 a 2000 euros`, `de
+  1000 a 2000 metros`), and only when both endpoints lie within a
+  century of the reference date, so page and street numbers (`páginas
+  de 1200 a 1300`, `calle de 1500 a 1600`) name no year range either.
   Explicit boundaries (`to the start of july`) and ranges stated as a
   duration keep their resolved bounds.
 - A relative period that is the upper bound of a query range takes in the
@@ -1072,6 +1320,15 @@ where they choose a reading:
   de 3 a 5 días` and `hace entre 3 y 5 días` are 2026-07-09 to the end
   of 2026-07-11. A reversed pair (`5 to 3 days from today`) reads as the
   ordered one.
+- A counted move opened by `from` or `desde` is the same window, as `from
+  monday to friday` is `monday to friday`: `from 3 to 5 days from today`
+  and `desde 3 a 5 días después de hoy` are 2026-07-17 to the end of
+  2026-07-19, and `from 3 to 5 days ago` is the window back. `from 3 days
+  from today` names one day and stays a lower bound. Before a window
+  that opens with `between` or `entre`, `from` and `desde` keep the
+  reading they have before any such range, a lower bound at its start:
+  `from between 3 and 5 days from today` is 2026-07-17 and later, as
+  `from between monday and friday` is Monday and later.
 - Dutch reads counted moves the same way: `3 tot 5 dagen na vandaag`,
   `tussen 3 en 5 dagen vanaf vandaag` and `3 tot 5 dagen gerekend vanaf
   vandaag` are 2026-07-17 to the end of 2026-07-19, `3 tot 5 dagen voor
@@ -1081,6 +1338,111 @@ where they choose a reading:
   `t/m` or a dash. Opened by `van` or `tussen`, counts in `uur` before a
   moved bound are the clock range (`tussen 15 en 17 uur na maandag` is
   15:00 to 17:00 and the bound), not a move.
+- In English document text, `1.5 to 3 business days from today` leaves
+  the single move `3 business days from today`. It does not start on
+  January 5. A dotted date can also introduce a calendar interval. In
+  `from 5.12 until seven business days ago`, the interval starts on May
+  12. For compound units, a bare ascending pair such as `1.2 to 3`
+  suggests counts. An explicit range such as `from … to` or `between … and`,
+  a deadline or an `until` bound favors a date. With a relative anchor
+  such as `from today` or `later`, a written half or quarter can still
+  indicate a count when the upper amount is larger. A zero shift keeps
+  the reference day. A `since` or `starting` bound keeps the date. With a named
+  holiday or calendar date as the anchor, the dotted start keeps its
+  date reading. For example,
+  `between 1.5 and 3 business days later` keeps only the move, while
+  `from 5.05 to 3 business days from today` starts on May 5. With `ago`,
+  `from 1.5 to 3 business days ago` starts on January 5, while
+  `1.5 to 3 business days ago` keeps only the move.
+- A spaced dash can introduce a comment after a deadline, as in
+  `before 2.15 - three business days required`. The parser reads
+  `after 1.5 - 3 business days of processing` as elapsed time. A bare
+  pair such as `by 5.25 - ten business days` is ambiguous and can lose
+  the deadline. Write `by May 25` when you mean a date.
+- A counted move by a length with no exact span names no window, and a
+  query refuses the whole phrase: `1.5 to 3 months from today`, `between
+  1.5 and 3 years before today`, `1.5 to 3 working days from today`,
+  `0.001 to 3 days from today`, `de 1,5 a 3 meses después de hoy`,
+  `hace de 1,5 a 3 meses` and `1,5 tot 3 maanden geleden` stay free
+  text, with no filter on the upper count alone. Such a length is a
+  fraction of a month, a year, a weekend or a working day, or a length
+  that comes to no whole second (`0.001 to 3 hours from today`,
+  `1.5 to 3 seconds from today`). Either count can be in words or
+  figures. The same rule covers `two and a half to four months from
+  today`, `½ to 3 months from today`, `1/2 to 3 months from today`,
+  `de uno y medio a tres meses después de hoy` and `anderhalf tot 3
+  maanden vanaf vandaag`. A count with a zero fraction is whole
+  (`1.0 to 3 months from today` is a window), and a fraction of a day or
+  a week with an exact length keeps its window (`1.5 to 3 weeks from
+  today` is 2026-07-24 12:00 to the end of 2026-08-04). Each count must
+  fit in thousandths of its unit before the grammar converts it to
+  seconds. A third of an hour has 1200 seconds, but `1/3 to 3 hours ago`
+  still has no reading. The same refusal covers a weekend anchor
+  (`1.5 to 3 months after the weekend`) and a length with more than
+  one part (`1.5 to 3 months and 2 days from today`).
+  A count that fits in thousandths is checked in its base unit.
+  `1.5 to 3 decades ago` means 15 to 30 years ago and `hace de 1,5 a
+  3 semestres` means 9 to 18 months ago. Grouping follows the language
+  of the time phrase. `1,200 months` and `1.200 meses` both count 1200
+  months. For a shared abbreviation like `min`, the connector, opener
+  or relation identifies the language. In `hace de 1.001 a 2.000 min`,
+  the counts are 1001 and 2000. The hyphen in `twenty-one` belongs to
+  the number.
+  A slash count takes precedence when both counts give an exact
+  window. In `between 7/14 and 3 days from today`, `7/14` means
+  `1/2`. The window starts at noon on July 14. With weeks it starts
+  at noon on July 17, and with decades it starts five years from
+  today. To start at midnight on July 14, write `July 14 to 3 days
+  from today` or `7/14/2026 to 3 days from today`.
+  When the fraction does not fit in thousandths and the unit is days,
+  a complete calendar range can still stand. `2/3 to 3 days from today`
+  runs from February 3 through July 17. A clock unit does not supply
+  this date cue. `1/3 to 3 hours from today` stays free text.
+  Half a month has no exact length. Here the grammar can still
+  read a calendar range when only one slash field can be the month.
+  `7/14 to 3 months from today`, `7/14-3 months from today`
+  and `between 7/14 and 3 months from today` all run from July 14
+  through October 14. The same rule applies to `15/06 a 3 meses
+  después de hoy`.
+  With two possible months, `1/2 to 3 months from today` stays free
+  text. A leading zero or a date cue can distinguish a calendar
+  reading. `01/02 to 3 months from today` and `reports dated 1/2 to
+  3 months from today` both keep the January 2 to October 14 range.
+  A comparison can have just one bound. In `before 01/02 to 3.5
+  months from today`, the date still means before January 2.
+  A plain `from` also opens a counted move, so `from 1/2 to 3 months
+  from today` stays free text.
+  The grammar can also read an unambiguous slash date on its own.
+  In `between 7/14 and 3.5 months after July 15`, July 14 keeps its
+  day filter and the inexact move stays free text. In `1/16 to 3 hours
+  from today`, January 16 and the three-hour shift keep their separate
+  readings. A date must have its own filter to stand alone. A full
+  date with its year, such as `1/2/2026`, stays a date. The day in
+  `July 14 to 3.5 months from today` belongs to July, so the filter
+  for July 14 also stays. A calendar range that opens with `between`
+  takes a moved day as its other end only when the move reads a
+  date alone. In `between 7/14 and 3 months after January 3 at 4pm`,
+  January 3 keeps its clock. In `between 7/14 and 3 months from
+  today until next Friday`, the last range runs from today through
+  next Friday. July 14 and the three months stand separately.
+  In `7/14 to 3 months after tomorrow until Friday`, the second
+  range starts three months after tomorrow and runs through the
+  following Friday. In `entre 15/06 y 3 meses después de hoy a las
+  16:00`, the calendar range and the clock stand separately.
+  The clock gives no clue about the date at the other end.
+  Spanish `9 días después` means nine days later. In
+  `de hoy a 9 días después de 3 en punto`, the day, the nine-day
+  duration and the strict clock bound (`después de 3 en punto`)
+  stay separate; the duration does not take the clock’s `después`.
+  In `entre 1/2 y 3 meses después de hoy a las 16:00`, only the
+  clock produces a filter. The fractional move stays free text.
+  A clock alone can anchor a move in clock units. In `1.5 to 3 months
+  and 30 minutes before 5pm`, the separate length and clock bound
+  stand because the length includes months.
+  A separate range keeps both bounds. In `1.5 to 3 months from today
+  until next year` and `1,5 tot 3 maanden vanaf nu tot en met vrijdag`,
+  only the counted length stays free text. The range starts on the
+  reference day.
 - A counted move in hours, minutes or seconds follows the rule for one
   such move: from a day it counts from that day's 00:00, from today
   from now, from a clock from the clock, and `ago` / `hace` from now.
@@ -1121,7 +1483,9 @@ where they choose a reading:
 - Spanish `al final del día de mañana` and Dutch `aan het einde van de
   dag morgen` name the last second of tomorrow. Spanish `el día de
   mañana` and `del día de mañana` refer to tomorrow, while `de la
-  mañana` names the morning.
+  mañana` names the morning. With a weekday, `el día lunes` and
+  `del día lunes` name Monday. `desde el día lunes` and `a partir del
+  día lunes` start on that Monday, not on the reference day.
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
@@ -1138,9 +1502,9 @@ where they choose a reading:
   bounds the distance moved, as `more than 3 days ago` does. Into the
   past a longer move is earlier: `over 3 days ago` is before the day
   three days back, `at most 3 days ago` and `up to 3 days ago` are that
-  day or later, `at least 3 days ago` is that day or earlier. The
-  grammar reads `no fewer than` and `not under` as complete heads so
-  the query includes that day just as `at least` does. Into the
+  day or later, `at least 3 days ago` is 00:00 of that day or earlier.
+  The grammar reads `no fewer than` and `not under` as complete heads
+  so the query bounds them just as it bounds `at least`. Into the
   future a longer move is later: `over 3 days after christmas` is after
   the day it lands on, `at least 3 days after christmas` and `al menos
   3 días después de hoy` are that day or later, `at most 2 weeks from
@@ -1154,7 +1518,21 @@ where they choose a reading:
   `greater than` compares the point (`greater than 2016` is from 2017
   on), as `later than` and the `>` sign do before any point. `min`
   alone is not read as a head here. A line break or a comma between
-  the head and the point keeps them apart.
+  the head and the point keeps them apart. An upper head (`under`, `at
+  most`, `up to`) before a length in hours, minutes or seconds then
+  keeps the length, and the day keeps its bound: `at most 36 hours`
+  above `after christmas` is a length of at most 36 hours and a bound
+  after December 25. The same holds where the date goes on below the
+  line (`at most 36 hours after december 25,` above `2027`) or the day
+  goes on with its time or as a longer name, on either line (`como
+  máximo 48 horas después del viernes por la mañana`, `maximaal 36 uur
+  na vrijdag om 10 uur`, `at most 36 hours after friday from 9 to 5`,
+  `at most 36 hours after labor day weekend`), where the words of the
+  head are joined (`no-above 36 hours after christmas`),
+  where an English head stands before a Dutch or Spanish length
+  (`under 36 uur na kerstmis`), and before a tail that bounds the day
+  first (`at most 36 hours after christmas and greater`, `maximaal 36
+  uur na kerstmis en hoger`).
   The same head after the move word bounds the move
   the same way: `in at most 3 days` is on or before the day three days
   on, `hace al menos 3 días` on or before the day three days back, and
@@ -1216,11 +1594,30 @@ where they choose a reading:
   `fin de semana de navidad`, `het weekend van pasen`) resolves to the
   weekend joined to that holiday (Saturday through a Monday holiday, or
   the Saturday and Sunday of the holiday's week widened to include it),
-  never the reference date's own weekend. A Dutch compound such as
-  `paasweekend` is not read. In a query with the English or Spanish
+  never the reference date's own weekend. A Spanish relative word
+  before the weekend names that holiday's weekend in its direction:
+  `el próximo fin de semana de navidad` is the coming Christmas
+  weekend, `el pasado fin de semana de navidad` the last one, and
+  `este fin de semana de pascua` the Easter weekend of the reference
+  year. An explicit holiday year wins. The relative word must agree
+  with `fin`. Except for `este`, it cannot be taken from a period or
+  holiday before it. A Dutch compound such as `paasweekend` is not
+  read. In a query with the English or Spanish
   profile, a weekend named with `day` or `día` that the grammar does
   not know as a holiday (`presidents day weekend`, `fin de semana del
-  día de la madre`) leaves no weekend filter.
+  día de la madre`) leaves no weekend filter. Neither does a Spanish
+  weekend before `de la` and a name the grammar reads no holiday from
+  (`el fin de semana de la madre`, `fin de semana de la
+  independencia`), while `fin de semana de la semana santa` reads Holy
+  Week alone. A relative week after `de la` names its weekend in one
+  mention: `el fin de semana de la semana que viene` and `el fin de
+  semana de la próxima semana` are that week's Saturday through Monday
+  (2026-07-25 to 2026-07-27 for a 2026-07-14 reference), never the
+  reference's own weekend beside the week. A week that what follows
+  places or names (`la última semana de agosto`, `la semana anterior a
+  la boda`, `la semana grande`) names no weekend, and a relative word
+  before the weekend of a week keeps its own reading (`este fin de
+  semana de la semana que viene` is this weekend, and next week).
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
@@ -1250,12 +1647,13 @@ language and direction:
 - The moved day belongs to the inclusive heads (`at least`, `at most`,
   `no less than`, `no more than`) and never to the strict heads (`less
   than`, `more than`, `fewer than`, `under`, `over`). With today
-  2026-07-14, `more than 3 days ago` is before 2026-07-11, `no more
-  than 3 days ago` is from 2026-07-11 on, `less than 3 days ago` starts
-  on 2026-07-12 and `no less than 3 days ago` ends with 2026-07-11. A
-  clock move is strict at the instant: `less than 3 hours ago` is after
-  21:00 the day before, and `no less than 3 hours ago` is at or before
-  it.
+  2026-07-14, `more than 3 days ago` is before 2026-07-11 and `no more
+  than 3 days ago` is from 2026-07-11 on. A move into the past from
+  now is bounded at the instant it lands on, as a fractional or clock
+  move is: `less than 3 days ago` is after 2026-07-11 at 00:00 up to
+  now, `no less than 3 days ago` is at or before that instant, and
+  `less than 3 hours ago` is after 21:00 the day before, with `no less
+  than 3 hours ago` at or before it.
 - `less than` and the other strict upper heads (`fewer than`, `under`,
   `below`, `lower than`) before a move from a named point are the window between the point and the moved day, with
   neither of them in it: `less than 3 days after christmas` is
@@ -1290,25 +1688,79 @@ language and direction:
   point that is no day it keeps its strict bound on the moved point,
   which its negation (`not under`) meets on the other side.
 - With no named point (`ago`, `later`, `from now`, `in`, `hace`, `en`,
-  `geleden`, `over`) the window runs between the moved day and now: a
-  past calendar move up to the end of today (`less than 3 days ago` is
-  July 12 to 14), a future one from today (`in less than 3 days` is
-  July 14 to 16), and a clock move up to or from the instant (`less
-  than 3 hours ago` is after 21:00 up to and at midnight, `in less than
-  3 hours` from midnight to before 03:00). A query reads the window as
-  a range that keeps its relation, so a `no` or `not` before it flips it
-  to the one-sided bound on the other side of the moved day.
+  `geleden`, `over`) the window runs between the moved point and now:
+  a past move from the instant it lands on up to and at now (`less
+  than 3 days ago` is after July 11 at 00:00 up to July 14 at 00:00,
+  as `less than 1.5 days ago` is after July 12 at 12:00), a future one
+  from today (`in less than 3 days` is July 14 to 16), and a clock
+  move up to or from the instant (`less than 3 hours ago` is after
+  21:00 up to and at midnight, `in less than 3 hours` from midnight
+  to before 03:00). A query reads the window as a range that keeps
+  its relation, so a `no` or `not` before it flips it to the
+  one-sided bound on the other side of the moved point.
 - `more than` and the inclusive heads stay one-sided, away from the
   point for `more than` and `at least`, and toward it for `at most` and
   `no more than`. So a head and its negation split the days on their
   side of the point between them, with no day in both and none in
   neither: `analysis/query/tests/comparator_partition.rs` checks every
   pair the grammar reads.
-- In a query, Dutch `niet` negates the head after it as `no` and `not`
-  do, with whitespace between them and no hyphen: `niet meer dan 3
-  dagen geleden` is from 2026-07-11 on, as `not more than 3 days ago`
-  is, and `niet minder dan 3 dagen vanaf nu` from 2026-07-17 on.
-  `analysis/query/tests/dutch_negated_heads.rs` checks each Dutch pair.
+- Dutch `ten minste`, `minstens` and `minimaal` read as `at least`;
+  `ten hoogste`, `hoogstens`, `hooguit` and `maximaal` read as `at most`.
+  `ten minste 3 uur na vandaag` is 03:00 or later on the reference
+  timeline, and `hooguit 3 dagen geleden` includes that day and later
+  dates. As in English, `hooguit 3 uur vanaf vandaag` keeps the upper
+  limit on the duration and the lower bound on the day. The upper limit
+  takes the whole length under every join the length rule reads: `en`,
+  a comma, both, or nothing (`hooguit 2 uur 30 minuten na vandaag`,
+  `hooguit 1 dag, 2 uur en 30 minuten na vandaag`), so no tail of the
+  length moves the day on its own. `niet` before one of these heads on
+  the same line negates a bare length as `not` does: `niet hooguit 3
+  uur` is longer than three hours and `niet minstens 3 uur` is shorter.
+  `niet meer dan` and `niet langer dan` before a bare length read as `at
+  most`, `niet minder dan` and `niet korter dan` as `at least`.
+- In Dutch, `niet meer dan 3 dagen geleden` is from 2026-07-11 on, as
+  `not more than 3 days ago` is, and `niet minder dan 3 dagen vanaf nu`
+  is from 2026-07-17 on. Inside either head before a move from a day
+  with `na`, `vanaf` or `voor`, or a move with `geleden`, a glued hyphen
+  or invisible separator (U+200B, U+2060 or U+FEFF) can join the words
+  on one line. After `dan` the move may cross one line break, as
+  other moves may. `niet-minder-dan 3 uur na vandaag` includes 03:00
+  and later times. `analysis/query/tests/dutch_negated_heads.rs` checks the
+  bounds and `analysis/query/tests/comparison_joins.rs` checks the joins.
+- A head before a length that nothing moves is one mention with the
+  length, in documents and in queries: `no more than 3 days`, `not
+  over 3 days`, `at most 3 days`, `up to 3 days` and `a maximum of 3
+  days` are `Until` (at most, as `<= 3 days`), `no less than 3 days`,
+  `not under 3 days` and `at least 3 days` are `Since` (at least), and
+  `fewer than 3 days` is `Less`. Spanish `no más de`, `no menos de`, `al
+  menos`, `por lo menos`, `como mínimo`, `como máximo` and `un máximo
+  de`, and the Dutch heads above, read the same way. The words of a
+  negated head can be joined as before a moved point, and the head
+  stays on the line of its length. A length that goes on over the next
+  line (`no more than 2 days`, then `and 3 hours`) is one plain length in
+  a document, and the query plan applies the head to all of it. A window
+  before a headed length (`last 1.5 days and at least 3 hours`) and a
+  bound or range after it keep their own readings. A document still reads
+  the plain
+  length after one word (`over`, `under`, `max`), after `no more` or `no
+  less` with no `than`, after `longer than`, `shorter than`, `greater
+  than`, `higher than` and `lower than` with no negation, and after a
+  negation of an inclusive head (`not at most 3 days`, `niet hooguit 3
+  uur`), which the one-pass query plan reads.
+  `analysis/grammar/tests/headed_lengths.rs` and
+  `analysis/query/tests/headed_lengths.rs` check both sides.
+- On a bare duration, the one-pass query plan accepts a single comma
+  after a complete comparison on the same line. `como mínimo, 3 días`
+  and `at least, 3 days` keep the three-day lower bound. The query
+  profile returns the bare duration in these examples, since its head
+  stops at the comma. A comma still separates two durations (`3 min, 3
+  days`) or ends a clause (`the show is not over, 3 days`). To cross
+  the comma, the comparison must start a clause or follow a conjunction,
+  duration preposition, `not` or request, as in `book 2 rooms for
+  at least, 3 days`. In `an adult maximum, 3 days notice` and `3 days
+  notice minimum, 2 hours setup` the next duration stays bare. With
+  commas on both sides (`2 hours, at least, 3 days`), the comparison
+  starts a clause and belongs to the three days.
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and
@@ -1383,14 +1835,21 @@ readings of their own are Dutch:
   na pasen`), sets (`elke dinsdag om half tien`, `dinsdagen`, `om de twee
   weken`, `wekelijks`), ranges (`van 1 tot en met 5 juli`, `tussen 3 en 5
   uur`, `de komende drie dagen`) and modifiers (`voor`, `na`, `rond`,
-  `sinds`, `begin`, `medio`, `eind van de maand`). In a Dutch query,
+  `sinds`, `begin`, `medio`, `eind van de maand`, and the English signs
+  `>=`, `<=`, `>`, `<`, `≥`, `≤`, `⩾` and `⩽`). In a Dutch query,
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.
   Each bound of `.. tot ..`, `van .. tot ..` and `tussen .. en ..` may
   take `de` or `het` before a relative period: `van de vorige week tot de
   volgende week` and `de vorige week tot de volgende week` are one range
-  each, as without the articles.
+  each, as without the articles. A relation takes the same period after
+  its article: `tegen de volgende week`, `uiterlijk de volgende week`,
+  `later dan de vorige week` and `rond de vorige maand` read as `tegen
+  volgende week` and the others do without it, and a query reads `tot en
+  met de volgende week` as `tot en met volgende week`. `voor` takes only a
+  numbered one (`voor de week 31`): `voor de komende week` is "for the
+  coming week".
 
 Like the English and Spanish keeps, the Dutch context checks drop a
 candidate that spans a web-address chunk the lexer skipped, so

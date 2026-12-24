@@ -15,7 +15,7 @@ starts at events.
 | `params` | `TrainingParameters`, `Parameters`, `AlgorithmType`, `TrainerFactory.TrainerType`, `getTrainerType`, `isValid` |
 | `monitor` | `TrainingProgressMonitor`, `DefaultTrainingProgressMonitor`, `TrainingMeasure`, `StopCriteria`, `LogLikelihoodThresholdBreached`, `IterDeltaAccuracyUnderTolerance`, `TrainingConfiguration` |
 | `gis` | `GISTrainer`, `GISModel`'s data structures, `UniformPrior`, `AbstractEventTrainer.train` |
-| `qn` | `QNTrainer`, `QNMinimizer`, `LineSearch`, `NegLogLikelihood`, `ParallelNegLogLikelihood`, `QNModel`'s data structures |
+| `qn` | `QNTrainer`, `QNMinimizer`, `LineSearch`, `NegLogLikelihood`, `QNModel`'s data structures |
 | `perceptron` | `PerceptronTrainer`, `SimplePerceptronSequenceTrainer`, `SequenceStream.updateContext`, `PerceptronModel`'s data structures and `eval` |
 | `naive_bayes` | `NaiveBayesTrainer`, `NaiveBayesModel`'s data structures and Lidstone-smoothed log-probability evaluation |
 | `liblinear` | the OpenNLP addons' `LiblinearTrainer`, `LiblinearModel` and `LiblinearModelSerializer`, with liblinear-java 2.44's `Linear.train` for `L2R_LR`, `L2R_LR_DUAL` and `L1R_LR`, `saveModel` and `loadModel` |
@@ -62,8 +62,8 @@ each indexer produced with each cutoff and sorting, the event checksum,
 and the GIS trainer's log likelihood and parameters after every iteration,
 with one or two threads, without smoothing and with each smoothing
 (docs/analysis.md, "Training goldens"; `analysis/goldens-tool`,
-`TrainGolden.java`). `tests/goldens.rs` reads
-the events back and compares the indexers with them; the run
+`TrainGolden.java`). `tests/goldens.rs` reads the events and the training
+parameters back from these files and trains on them (see below); the run
 `sentdetect-twopass-cutoff1/train/sentences` is the training of the
 fixture model `en-plain.bin`, whose manifest's `Training-Eventhash` is
 that run's checksum.
@@ -75,32 +75,37 @@ checksum, index, train; `gis::train` takes an index; `gis::train_model`
 also takes an observer called with the parameters after every iteration.
 The trainer keeps Java's arithmetic: `float` counts and correction
 constant, `f64::ln` and `f64::exp`, the uniform prior, one event at a
-time in the JVM's order, and with `Threads` above one the JVM's chunking of
-the events and order of merging the chunks' sums. `writer::write_gis`
+time in the JVM's order. `Threads` above one computes each iteration's
+expectations on that many threads with every sum in the single-threaded
+order, so every thread count trains the same model: the events'
+probabilities are computed over ranges of events, then each thread adds
+them into its own predicates' expectations from a list of the events each
+predicate occurs in, and the parameter update runs on the threads too.
+`tests/gis_plain.rs` holds every parameter after every iteration to loops
+that take one event, one predicate and one outcome at a time, bit for
+bit, for one to four threads and each smoothing. `writer::write_gis`
 produces the `.model` bytes, `package::ModelPackage` the `.bin` around
 them, and `package::sentence_model_package` the sentence detector's
 manifest entries.
 
-Parity: `tests/goldens.rs` trains every training golden's index with the
-run's `Threads` and smoothing settings and compares the log likelihood,
-the correct and total counts, and the SHA-256 of every parameter after
-every iteration, every parameter after the first and the last iteration
-bit for bit, the end of training message, and the SHA-256 and length of
-the written model with the JVM's. `tests/roundtrip.rs` trains the two
-fixture models again from their events and parameters:
-`analysis/maxent/tests/fixtures/models/gis.model` is reproduced byte for
-byte, and so are the `sent.model` entry and the manifest of
-`analysis/goldens/data/fixtures/en-plain.bin`; the `.bin` written around
-them is the checked in fixture `analysis/goldens/data/fixtures/en-plain-rust.bin`,
-byte for byte, and it opens with `turbo-maxent` and `turbo-sentdetect` and
-splits the training text as the fixture does, probabilities included. The
-golden generator loads that fixture in the JVM (`SentenceModel`,
-`SentenceDetectorME`) and runs it beside `en-plain.bin` on the sentence
-fixture inputs (`analysis/goldens/data/sentdetect/en-plain-rust`);
-`analysis/sentdetect/tests/golden.rs` checks that the Rust detector gives
-the spans and probabilities the JVM recorded with it, and that those are
-the ones recorded with `en-plain.bin`. The archive around the entries is
-not the JVM's bytes:
+Checks: `tests/goldens.rs` trains every GIS run under
+`analysis/goldens/data/train/` on the run's events, with its indexer,
+cutoff, sorting, `Threads` and smoothing, and compares the result with
+this crate's own pinned result in `tests/goldens/training.tsv`: whether
+the run trains or is refused, how many iterations it runs, the sum of the
+parameters after the first iteration, and a digest of every parameter
+after every iteration. `f64::exp` and `f64::ln` are the platform's, so the
+digest is compared on x86-64 Linux with glibc, where the pins were made,
+and elsewhere the first iteration's sum to nine digits.
+`cargo test -p turbo-train --test goldens -- --ignored` writes the pins
+again after a change that is meant to change the results.
+
+The trainers do not reproduce the JVM's parameters bit for bit. The
+JVM computes with `StrictMath`; the files' own iteration layers agree
+with this crate on which runs are refused and on every run's number of
+iterations, and differ from it in the bits of the values. Those layers
+are not compared, and neither are the indexer layers or the written
+model's digest.
 
 The `.bin` written here stores its entries uncompressed, the manifest
 first, with the time of the manifest's `Timestamp` in UTC; the JVM
@@ -121,37 +126,31 @@ JVM's `ModelEvaluator` computes. The port keeps the L-BFGS two loop
 recursion with its `NumOfUpdates` corrections, the backtracking line search
 and the constrained one of `L1Cost`, the L2 penalty of `L2Cost`, the four
 stop tests (`QnStop`), the rescaling by `sqrt(1 + L2Cost)` when both costs
-are on, `f64::exp` and `f64::ln` in the log sum of exponentials, and with `Threads`
-above one the JVM's chunks of events and their order of summation.
+are on, and `f64::exp` and `f64::ln` in the log sum of exponentials.
+`Threads` above one computes the objective and its gradient on that many
+threads without changing the order of any sum, so the trained model is the
+same, bit for bit, for every thread count. The objective reads a copy of
+the point laid out feature by feature, where the parameters an event's
+feature needs for every outcome are neighbours, and collects the gradient
+in that layout; the minimizer makes each update of the L-BFGS direction in
+the pass of the inner product that follows it, and a trial point of the
+constrained line search in the pass of its two sums. No sum changes its
+order by any of this: `src/qn/order_tests.rs` holds the value, the
+gradient, the direction and the trial point to the plain loops, bit for
+bit.
 `writer::write_qn` produces the `.model` bytes (`QNModelWriter.persist`:
 the type `QN`, then what a GIS model has without its correction fields).
 
-Parity: `QNTrainer` reports nothing to a progress monitor, so the goldens
-of the QN runs (`QnTrainGolden`, directories ending in `-qn`, `-qn-l1`,
-`-qn-l2` or `-qn-plain`) record what `QNMinimizer` logs at debug level,
-captured by the generator's own SLF4J provider: per iteration the objective
-value, its change rate and the training accuracy, and the test that stopped
-it; the parameters after each iteration come from a run of that many
-iterations, as for GIS. `tests/goldens.rs` trains every QN golden's index
-and compares all of it, every parameter bit for bit after the first and the
-last iteration and by digest in between, and the written model's bytes.
-The runs stop by the change rate or the evaluation limit; none reaches the
-gradient norm or the minimum step first, so those two tests are checked
-against the Java code only. The runs cover L1 only, L2 only, both costs
-and neither, two and three threads, discarded corrections, and the
-part-of-speech shaped source with many outcomes.
-`tests/roundtrip.rs` reproduces `analysis/maxent/tests/fixtures/models/qn.model`
-byte for byte and trains the QN sentence model of `en-plain.bin`'s events
-(`MAXENT_QN`, cutoff 1, the defaults): its `sent.model` bytes are the
-ones the JVM's `QNTrainer` wrote for the same events and parameters (the
-golden `sentdetect-twopass-cutoff1-qn/train/sentences` records their
-SHA-256), the `.bin` written around them is the checked in fixture
-`analysis/goldens/data/fixtures/en-plain-qn-rust.bin` byte for byte, and
-it splits the training text into 210 sentences. The golden generator
-loads that fixture in the JVM with `SentenceModel` and runs it on the
-sentence fixture inputs (`analysis/goldens/data/sentdetect/en-plain-qn-rust`);
-`analysis/sentdetect/tests/golden.rs` checks that the Rust detector gives
-the spans and probabilities the JVM recorded with it.
+Checks: `tests/goldens.rs` trains every QN run under
+`analysis/goldens/data/train/` (directories ending in `-qn`, `-qn-l1`,
+`-qn-l2` or `-qn-plain`) as it does the GIS runs, with the objective's
+value after every iteration in the digest beside the point. The runs stop
+by the change rate or the evaluation limit; none reaches the gradient norm
+or the minimum step first. They cover L1 only, L2 only, both costs and
+neither, discarded corrections, and the part-of-speech shaped source with
+many outcomes. The files' own iteration layers (`QnTrainGolden`: what
+`QNMinimizer` logs at debug level per iteration) are not compared, for the
+reason given for GIS.
 
 ## Perceptron trainers
 
@@ -180,31 +179,16 @@ unless the configuration has one. The sequence trainer takes a
 then the body of a QN model without the zero parameters and without the
 predicates that have none left).
 
-Parity: the goldens of the perceptron runs (`PerceptronTrainGolden`,
-directories ending in `-perceptron`, `-perceptron-raw-decrease`,
-`-perceptron-skipped`, `-perceptron-sequence` and
-`-perceptron-sequence-raw`) record what the monitor heard (iterations 1 to
-9 and every tenth, then the end of training), the parameter digest after
-every iteration from a run of that many iterations, every parameter after
-the first and the last, and the written model or the writer's failure.
-The sequence runs cut the source's events into sequences of five and tag
-each event by its own context; the test implements the same stream.
-`tests/goldens.rs` compares all of it, as for GIS and QN.
-The runs cover averaging, none and skipped averaging, a step decrease,
-the tolerance stop, real valued events, and the part-of-speech shaped
-source with many outcomes for both trainers.
-`tests/roundtrip.rs` reproduces `analysis/maxent/tests/fixtures/models/perceptron.model`
-byte for byte and trains the perceptron sentence model of `en-plain.bin`'s
-events (`PERCEPTRON`, cutoff 1, the defaults): its `sent.model` bytes are
-the ones the JVM's `PerceptronTrainer` wrote for the same events and
-parameters (the golden `sentdetect-twopass-cutoff1-unsorted-perceptron/train/sentences`
-records their SHA-256), the `.bin` written around them is the checked in
-fixture `analysis/goldens/data/fixtures/en-plain-perceptron-rust.bin` byte
-for byte, and it splits the training text into 212 sentences. The golden
-generator loads that fixture in the JVM with `SentenceModel` and runs it
-on the sentence fixture inputs (`analysis/goldens/data/sentdetect/en-plain-perceptron-rust`);
-`analysis/sentdetect/tests/golden.rs` checks that the Rust detector gives
-the spans and probabilities the JVM recorded with it.
+Goldens: the perceptron runs under `analysis/goldens/data/train/`
+(`PerceptronTrainGolden`, directories ending in `-perceptron`,
+`-perceptron-raw-decrease`, `-perceptron-skipped`, `-perceptron-sequence`
+and `-perceptron-sequence-raw`) record what the JVM's monitor heard, the
+parameter digest after every iteration, every parameter after the first
+and the last, and the written model or the writer's failure. The runs
+cover averaging, none and skipped averaging, a step decrease, the
+tolerance stop, real valued events, and the part-of-speech shaped source
+with many outcomes for both trainers. No test of this crate reads them;
+`tests/perceptron.rs` checks the trainers on events of its own.
 
 ## liblinear trainer
 
@@ -247,15 +231,9 @@ model or use JVM output as expected results.
   keys with characters outside the BMP.
 - `GISTrainer` refuses `Smoothing` with `GaussianSmoothing`
   (`Error::BothSmoothings`) and `Threads` under one (`Error::Threads`).
-- With `Threads` above one `GISTrainer` sums the log likelihood and the
-  expectations per chunk and then across chunks, so a model trained with
-  two threads differs in the last bits from one trained with one. The
-  chunking (`n / threads` events per chunk, the first `n % threads`
-  chunks one longer) and the merge order are ported. The JVM adds the
-  chunks' log likelihoods in the order its threads finish; with two
-  chunks the sum is the same either way, so the two thread goldens are
-  reproducible, and with more it may differ in the last bits from run to
-  run in the JVM itself.
+- `Threads` does not change a GIS model: the expectations are computed
+  on that many threads with every sum in the single-threaded order, so
+  any thread count trains the one-thread model bit for bit.
 - `GISTrainer` stops when the log likelihood falls ("Model Diverging")
   without telling the monitor, so `finishedTraining` then reports the
   requested iteration count with no stop criterion.
@@ -280,11 +258,9 @@ model or use JVM output as expected results.
   the two loop recursion runs on copies of the latest correction. The
   aliasing is reproduced (`qn::UpdateInfo` keeps slot indices), since the
   parameters depend on it from iteration `NumOfUpdates + 1` on.
-- `ParallelNegLogLikelihood` sums each thread's share of the value and of
-  the gradient and then adds the shares in thread order, so a run with
-  several threads differs from one thread's in the last bits but is
-  reproducible, unlike `GISTrainer`'s. The last chunk takes the remainder
-  of the events (`GISTrainer` spreads it over the first chunks).
+- `Threads` does not change a QN model: the passes over the events run on
+  that many threads with every sum in the single-threaded order, so any
+  thread count trains the one-thread model bit for bit.
 - `QNModel.eval(String[], double[])` adds into the array it is given
   without clearing it, so a caller that reuses an output array gets sums
   accumulated across calls; `GISModel` and `PerceptronModel` clear theirs.

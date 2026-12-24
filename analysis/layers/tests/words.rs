@@ -229,7 +229,7 @@ fn word_anchored_and_token_anchored_layers_coexist_on_one_document() {
 fn words_check_rejects_broken_invariants() {
     let mut w = Words::new();
     w.tokens.push(IxRange::new(1, 1));
-    assert!(w.check().unwrap_err().contains("empty or backwards token range"));
+    assert!(w.check().unwrap_err().contains("empty token range"));
 
     let mut w = Words::new();
     w.tokens.push(IxRange::new(1, 2));
@@ -265,4 +265,109 @@ fn words_check_rejects_broken_invariants() {
     let mut w = Words::from_tokens(&tokens);
     w.push_token(Ix::new(5));
     assert!(w.check_against(text, &tokens).unwrap_err().contains("points at token 5 of 2"));
+}
+
+#[test]
+fn linear_token_projection_matches_binary_search_and_joins_split_lemmas() {
+    let text = "Zoë didn't visit del río.";
+    let tokens = make_tokens(text);
+    // Tokens: 0="Zoë", 1="didn't", 2="visit", 3="del", 4="río", 5="."
+    let mut words = Words::new();
+    words.push_token(Ix::new(0));
+    words.push_word(IxRange::new(1, 2), None, Some(Span::new(5, 8)));
+    words.push_word(IxRange::new(1, 2), None, Some(Span::new(8, 11)));
+    words.push_token(Ix::new(2));
+    words.push_word(IxRange::new(3, 4), Some("de"), None);
+    words.push_word(IxRange::new(3, 4), Some("el"), None);
+    words.push_token(Ix::new(4));
+    words.push_token(Ix::new(5));
+    assert_eq!(words.check_against(text, &tokens), Ok(()));
+
+    let by_token = words.by_token(tokens.len());
+    for (t, &range) in by_token.iter().enumerate() {
+        assert_eq!(range, words.of_token(Ix::new(t as u32)));
+    }
+
+    let mut lemma = Strs::default();
+    for s in ["Zoë", "do", "not", "visit", "de", "el", "río", "."] {
+        lemma.push(s);
+    }
+    let word_lemmas = WordLemmas { lemma };
+    let projected: Vec<String> =
+        by_token.iter().map(|&r| words.token_lemma(r, &word_lemmas).unwrap().into_owned()).collect();
+    assert_eq!(projected, ["Zoë", "do not", "visit", "de el", "río", "."]);
+
+    let upos = TagSet::new("upos", &["PROPN", "AUX", "PART", "VERB", "ADP", "DET", "NOUN", "PUNCT"]);
+    let word_pos = WordPosTags {
+        tagset: upos,
+        tags: (0..8).map(Tag).collect(),
+        prob: Some(vec![0.9, 0.8, 0.7, 0.95, 0.85, 0.75, 0.92, 0.99]),
+    };
+    let tags: Vec<&str> = by_token.iter().map(|&r| words.token_pos_label(r, &word_pos).unwrap()).collect();
+    assert_eq!(tags, ["PROPN", "AUX", "VERB", "ADP", "NOUN", "PUNCT"]);
+}
+
+#[test]
+fn by_token_preserves_word_insertion_points_across_gaps_and_clipped_runs() {
+    let mut words = Words::new();
+    assert!(words.by_token(0).is_empty());
+    assert_eq!(words.by_token(3), [IxRange::new(0, 0); 3]);
+
+    // Token 1 splits into two words. A single word spans tokens 4 and 5.
+    words.push_word(IxRange::new(1, 2), Some("de"), None);
+    words.push_word(IxRange::new(1, 2), Some("el"), None);
+    words.push_word(IxRange::new(4, 6), None, None);
+    words.check().unwrap();
+    let expected = [
+        IxRange::new(0, 0),
+        IxRange::new(0, 2),
+        IxRange::new(2, 2),
+        IxRange::new(2, 2),
+        IxRange::new(2, 3),
+        IxRange::new(2, 3),
+        IxRange::new(3, 3),
+        IxRange::new(3, 3),
+    ];
+    for count in 0..=expected.len() {
+        let ranges = words.by_token(count);
+        assert_eq!(ranges, expected[..count], "token count {count}");
+        for (i, range) in ranges.into_iter().enumerate() {
+            assert_eq!(range, words.of_token(Ix::new(i as u32)));
+        }
+    }
+}
+
+#[test]
+fn project_dependencies_drops_intra_token_arcs_and_prevents_contraction_cycles() {
+    let rels = TagSet::new("ud", &["root", "nsubj", "aux", "advmod", "obj"]);
+    // Tokens: 0="Acme", 1="didn't" (words 1="did", 2="n't"), 2="acquire", 3="Beta"
+    let mut words = Words::new();
+    words.push_token(Ix::new(0));
+    words.push_word(IxRange::new(1, 2), Some("did"), None);
+    words.push_word(IxRange::new(1, 2), Some("n't"), None);
+    words.push_token(Ix::new(2));
+    words.push_token(Ix::new(3));
+
+    // Case 1: n't (w=2) attaches inside token 1 to did (w=1), while did attaches to acquire (w=3 -> t=2).
+    let intra = Dependencies::<Words> {
+        head: vec![Some(Ix::new(3)), Some(Ix::new(3)), Some(Ix::new(1)), None, Some(Ix::new(3))],
+        relation: vec![Tag(1), Tag(2), Tag(3), Tag(0), Tag(4)],
+        relations: rels.clone(),
+    };
+    let tok_deps = words.project_dependencies(4, &intra).unwrap();
+    assert_eq!(tok_deps.check_forest(), Ok(()));
+    assert_eq!(tok_deps.head, [Some(Ix::new(2)), Some(Ix::new(2)), None, Some(Ix::new(2))]);
+    assert_eq!(tok_deps.relation, [Tag(1), Tag(2), Tag(0), Tag(4)]);
+
+    // Case 2: Adversarial word tree w=2 (in t=1) -> w=3 (t=2) -> w=1 (in t=1) -> ROOT.
+    // Picking w=2 would create a 2-cycle t=1 <-> t=2; depth contraction picks w=1 (root) and stays acyclic.
+    let adversarial = Dependencies::<Words> {
+        head: vec![Some(Ix::new(3)), None, Some(Ix::new(3)), Some(Ix::new(1)), Some(Ix::new(3))],
+        relation: vec![Tag(1), Tag(0), Tag(3), Tag(2), Tag(4)],
+        relations: rels,
+    };
+    assert_eq!(adversarial.check_forest(), Ok(()));
+    let contracted = words.project_dependencies(4, &adversarial).unwrap();
+    assert_eq!(contracted.check_forest(), Ok(()));
+    assert_eq!(contracted.head, [Some(Ix::new(2)), None, Some(Ix::new(1)), Some(Ix::new(2))]);
 }

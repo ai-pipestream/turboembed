@@ -6,6 +6,17 @@
 use super::{hour_before, is_clock_qualifier_ctx, token_at, token_has_digit, token_is, token_is_spelled_hour};
 use crate::lang_model::with_lowercase;
 
+/// Cross both the conjunction and the signed article in a pair of
+/// Spanish clock bounds, as in `lunes > las 3 en punto y < las 5`.
+pub(crate) fn joined_bound(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let conjunction = |i| token_is(text, starts, ends, i, "y") || token_is(text, starts, ends, i, "o");
+    let signed_article = |i: usize| {
+        i < starts.len()
+            && crate::spanish_clock::clock_article_sign(text, starts[i] as usize, ends[i] as usize).is_some()
+    };
+    (conjunction(k) && signed_article(k + 1)) || (k > 0 && conjunction(k - 1) && signed_article(k))
+}
+
 /// Extends a window that stopped at its right reach through the tail of a
 /// clock whose hour is inside it, but only when the tail carries a
 /// meridiem or `en punto`: the grammar then sees the qualifier that sets
@@ -200,6 +211,38 @@ pub(crate) fn slash_day_trigger(text: &str, starts: &[u32], ends: &[u32], i: usi
     true
 }
 
+/// A price sign inside a window hides a date or clock from its cue
+/// (`before $2.1.2026` leaves only `2026`). Start a window on the
+/// numeric token just as at the beginning of a query. The comparison
+/// reader can then apply the cue to the complete date or clock.
+///
+/// A dotted date is one query token. The grammar sees its year as a
+/// separate numeral and can turn `2.1.2026 ½ hour ago` into a move of
+/// 2026.5 hours. Cut before the fraction so each gets its own reading.
+pub(super) fn date_boundary(text: &str, starts: &[u32], ends: &[u32], k: usize, hi: usize) -> bool {
+    let token = |i| token_at(text, starts, ends, i);
+    let start = starts[k] as usize;
+    if token(k).as_bytes().first().is_some_and(u8::is_ascii_digit)
+        && text[..start].ends_with(crate::extract::is_price_sign)
+        && !crate::extract::is_currency_adjacent(text, start, ends[k] as usize)
+    {
+        return true;
+    }
+    let date = token(k - 1);
+    let Some((day_month, year)) = date.rsplit_once('.') else { return false };
+    let Some((day, month)) = day_month.split_once('.') else { return false };
+    let digits = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
+    if !matches!(year.len(), 2 | 4) || !digits(year) || ![day, month].iter().all(|w| w.len() <= 2 && digits(w)) {
+        return false;
+    }
+    crate::extract::include_fraction(text, start, token(k)) < start
+        || k + 2 < hi
+            && digits(token(k))
+            && &text[ends[k] as usize..starts[k + 1] as usize] == "/"
+            && digits(token(k + 1))
+            && with_lowercase(token(k + 2), crate::extract::is_unit)
+}
+
 /// Whether token `k` is a dotted day and month in one token (`15.06`).
 fn dotted_day_at(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let w = &text[starts[k] as usize..ends[k] as usize];
@@ -209,17 +252,23 @@ fn dotted_day_at(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 
 /// The start of the word before a window that opens on a date in
 /// figures, so the grammar sees what stands before the figures (`ratio`
-/// in `ratio 16/9 al 31 de julio`, which is no range). A negation stays
-/// out: the filter flips the negated bound itself. Anything else leaves
-/// the window as it was.
+/// in `ratio 16/9 al 31 de julio`, which is no range), or on a day the
+/// month before it cannot hold (`April` in `April 31 May 2`). A negation
+/// stays out: the filter flips the negated bound itself. Anything else
+/// leaves the window as it was.
 pub(crate) fn include_word_before_day_range(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let start = starts[lo] as usize;
     let figure = slash_day_at(text, starts, ends, lo) || dotted_day_at(text, starts, ends, lo);
     let after_de = lo + 1 < starts.len()
         && (token_is(text, starts, ends, lo, "de") || token_is(text, starts, ends, lo, "del"))
         && dotted_day_at(text, starts, ends, lo + 1);
+    let other_month = || {
+        with_lowercase(token_at(text, starts, ends, lo - 1), |month| {
+            turbo_grammar::lang::impossible_month_day(month, token_at(text, starts, ends, lo))
+        })
+    };
     if lo == 0
-        || !(figure || after_de)
+        || !(figure || after_de || other_month())
         || turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
     {
         return start;

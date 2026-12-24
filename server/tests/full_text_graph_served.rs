@@ -94,14 +94,7 @@ fn packages() -> (PathBuf, PathBuf) {
 }
 
 fn open_span() -> OpenSpanSchema {
-    OpenSpanSchema {
-        labels: LABELS.map(str::to_owned).to_vec(),
-        threshold: Some(THRESHOLD),
-        nested: false,
-        token_windows: false,
-        prompts: Vec::new(),
-        ensemble: None,
-    }
+    OpenSpanSchema { labels: LABELS.map(str::to_owned).to_vec(), threshold: Some(THRESHOLD), ..Default::default() }
 }
 
 fn relation_schema() -> OpenRelationSchema {
@@ -109,10 +102,9 @@ fn relation_schema() -> OpenRelationSchema {
         labels: RELATIONS
             .map(|(name, domain, range)| OpenRelationLabel {
                 name: name.into(),
-                threshold: None,
-                symmetric: false,
                 domain: vec![domain.into()],
                 range: vec![range.into()],
+                ..Default::default()
             })
             .to_vec(),
         threshold: Some(THRESHOLD),
@@ -137,11 +129,9 @@ fn models(gliner: &Path, gliner2: &Path) -> Models {
             .unwrap();
     let labels = RELATIONS
         .map(|(name, domain, range)| RelationLabel {
-            name: name.into(),
-            threshold: None,
-            symmetric: false,
             domain: Some(vec![domain.into()]),
             range: Some(vec![range.into()]),
+            ..RelationLabel::new(name)
         })
         .to_vec();
     let config = ZeroShotRelationConfig {

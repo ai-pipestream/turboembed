@@ -1,5 +1,5 @@
 //! The levelzero backend through the C interface: its devices, checked
-//! against what the kernel says is plugged in; its buffers in every
+//! against the loader and, on Linux, DRM; its buffers in every
 //! placement; import and export of USM pointers; a run's vectors left on
 //! the device; the bytes a run moves; and a run's allocations, counted by
 //! this binary's allocator and by the backend. The encoder's vectors are
@@ -9,9 +9,13 @@
 //! backend's range write for every other range.
 //!
 //! Built with the `levelzero` feature only. A test that needs a device
-//! fails when the backend lists none; nothing is run on anything else in
-//! its place. TURBO_TEST_REQUIRE_LEVELZERO=0 lets it say it was skipped,
-//! and pass. docs/levelzero.md says how to run them.
+//! fails when the backend lists none, and a test that runs the encoder
+//! fails too when the first device listed is a GPU without 2D block reads
+//! (its embed cell is UNSUPPORTED for that reason), naming the reason;
+//! nothing is run on anything else in its place. A cell UNSUPPORTED for
+//! any other reason is no reason to skip: the test fails on the device.
+//! TURBO_TEST_REQUIRE_LEVELZERO=0 lets either say it was skipped, and
+//! pass. docs/levelzero.md says how to run them.
 
 #![cfg(feature = "levelzero")]
 
@@ -67,7 +71,7 @@ static ALLOCATOR: Counting = Counting;
 /// The loader calls a caller makes on memory it was handed: what an
 /// address is, and copies to and from it on the same context.
 struct Ze {
-    _lib: libloading::Library,
+    api: turbo::ze::Api,
     get_alloc_properties: unsafe extern "C" fn(*mut c_void, *const c_void, *mut AllocProps, *mut *mut c_void) -> i32,
     list_create: unsafe extern "C" fn(*mut c_void, *mut c_void, *const QueueDesc, *mut *mut c_void) -> i32,
     list_destroy: unsafe extern "C" fn(*mut c_void) -> i32,
@@ -101,15 +105,15 @@ const MEMORY_TYPE_SHARED: u32 = 3;
 
 fn ze() -> &'static Ze {
     static ZE: OnceLock<Ze> = OnceLock::new();
-    ZE.get_or_init(|| unsafe {
-        let lib = libloading::Library::new("libze_loader.so.1").expect("the Level Zero loader");
+    ZE.get_or_init(|| {
+        let api = turbo::ze::Api::load("levelzero test", |e| Some(e.to_string())).unwrap().expect("Level Zero loader");
         Ze {
-            get_alloc_properties: *lib.get(b"zeMemGetAllocProperties\0").unwrap(),
-            list_create: *lib.get(b"zeCommandListCreateImmediate\0").unwrap(),
-            list_destroy: *lib.get(b"zeCommandListDestroy\0").unwrap(),
-            copy: *lib.get(b"zeCommandListAppendMemoryCopy\0").unwrap(),
-            sync: *lib.get(b"zeCommandListHostSynchronize\0").unwrap(),
-            _lib: lib,
+            get_alloc_properties: api.symbol("levelzero test", "zeMemGetAllocProperties").unwrap(),
+            list_create: api.symbol("levelzero test", "zeCommandListCreateImmediate").unwrap(),
+            list_destroy: api.command_list_destroy,
+            copy: api.symbol("levelzero test", "zeCommandListAppendMemoryCopy").unwrap(),
+            sync: api.command_list_host_synchronize,
+            api,
         }
     })
 }
@@ -212,6 +216,16 @@ fn gpu_device(test: &str) -> Option<u32> {
         println!("{test}: skipped: the levelzero feature is on and the levelzero backend lists no device");
     }
     d
+}
+
+/// The first levelzero device, where it can run the encoder, or None
+/// after saying why the test is skipped: the backend lists no device, or
+/// the first it lists has no 2D block reads (its embed cell is UNSUPPORTED
+/// for that reason, which the line gives). Either fails the test unless
+/// TURBO_TEST_REQUIRE_LEVELZERO=0; any other refusal fails it regardless.
+fn encoder_gpu(test: &str) -> Option<u32> {
+    let rt = Rt::new();
+    first_runnable(rt.0, "levelzero").map_err(|why| skip_or_fail(test, "levelzero", &why)).ok()
 }
 
 fn gpu(rt: *mut turbo_runtime) -> u32 {

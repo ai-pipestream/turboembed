@@ -115,17 +115,30 @@ acceptance while `head_provenance` names no licence for it that needs a
 yes is refused by name (`TURBO_E_INVALID_STATE`): there are no terms a
 person could accept, so no yes admits it.
 
+If a detected GLiNER, GLiNER2 or GLiREL package passes the metadata
+checks but names no licence, the gate asks about `LicenseRef-NoLicence`
+before the loader checks the package. Accepting it does not make a
+malformed package loadable.
+
 | Licence | What counts as a yes |
 |---|---|
 | Accept-first: LGPL, CC BY-SA, ODbL, GPL, CC BY-NC, CC BY-NC-SA, `LicenseRef-RestrictedPublic` | The start user's acceptance in the acceptance file (at start), or the request `user`'s (`LoadBundle`): the catalog's, else the zoo home's `acceptances.json`, the file `--model id=` reads without a catalog. `turbo-zoo accept`, `RecordLicenceAcceptance` and `turbo-bundle --accept-terms` record one. |
 | Restricted: the zoo's refused class (CC BY-ND, CC BY-NC-ND, `LicenseRef-ResearchOnly`, `-PlatformTerms`, `-NoLicence`, `-Proprietary`, `-Unconfirmed`) and any licence string the zoo does not know | No text the acceptance file can hold, so a yes is given on each start or each load. The zoo still never lists or fetches such a model. |
+
+The server accepts `--catalog-user USER` (or `TURBO_KSERVE_CATALOG_USER`)
+with a catalog or with just a zoo home. Without `--catalog-dir`, it looks
+for `acceptances.json` under `$TURBO_ZOO_HOME`, else
+`$XDG_DATA_HOME/turbo-zoo`, else `$HOME/.local/share/turbo-zoo`, skipping
+empty variables. The flag takes precedence over the variable, then the
+server falls back to `$USER` or `$USERNAME`. Choosing a user does not
+accept terms or enable the catalog service.
 
 Nothing says yes by default, and no variable does: an inherited
 environment never accepts terms for anyone.
 
 - `--accept-terms` is the operator's yes for the models the start loads.
   It records each missing accept-first acceptance for the start user
-  (`--catalog-user`, else `$USER`) where there is an acceptance file, and
+  where there is an acceptance file, and
   admits the rest for this start only. Each admission and record is
   named on stderr. A config reload after the start is checked with it
   off: it records nothing and admits nothing.
@@ -150,14 +163,18 @@ bundle path, as does `id` in a `--config` file's model or in
 before it starts (`server/src/catalog/by_id.rs`). The device and
 sessions are still required. The id is, in this order:
 
-1. A zoo artifact id of an encoder bundle entry (`TYPE_ENCODER_BUNDLE`,
-   docs/zoo.md). An artifact of the id that is not an encoder bundle is
-   served when the id names no model as below and the artifact is a
-   bundle of heads that `turbo-train-head assemble` wrote (a `KIND_HEAD`
-   or `KIND_MODEL` entry in `FORMAT_SAFETENSORS` whose files include
-   `manifest.json`, such as the MASC POS and UD English EWT models), and
-   refused otherwise. Such a bundle is named by its zoo id only. An id
-   the index refuses is refused naming its licences.
+1. A zoo artifact id or `@`-pinned reference (`<id>`, `<id>@<version>`,
+   `<id>@<version>-revision-<YYYY-MM-DD>`, or `<id>@<version>-no-revision`,
+   docs/zoo.md) of an encoder bundle entry (`TYPE_ENCODER_BUNDLE`).
+   `<id>` and `<id>@<version>` resolve to the latest revision, while
+   `-revision-<date>` and `-no-revision` pin that exact release. An
+   artifact that is not an encoder bundle is served when the id names no
+   model as below and the artifact is a bundle of heads that
+   `turbo-train-head assemble` wrote (a `KIND_HEAD` or `KIND_MODEL` entry
+   in `FORMAT_SAFETENSORS` whose files include `manifest.json`, such as
+   the MASC POS and UD English EWT models), and refused otherwise. Such a
+   bundle is named by its zoo id or zoo reference only. An id the index
+   refuses is refused naming its licences.
 2. A model id, such as `BAAI/bge-small-en-v1.5`, or its last component,
    `bge-small-en-v1.5`: the zoo's encoder bundle of that model when the
    index has one, else the bundle tool's catalogue recipe of it
@@ -166,7 +183,8 @@ sessions are still required. The id is, in this order:
    naming each; give the whole id or the zoo id. An id that names
    nothing is refused without being repeated, as any refused value is.
 
-The model's name, unless `name` is given, is the id's last component.
+The model's name, unless `name` is given, is the id's last component
+(with any `@...` version or revision pin stripped).
 
 The zoo index is the catalog's (`--catalog-dir`, `--catalog-index`),
 else the built-in index under the zoo home (`$TURBO_ZOO_HOME`, else
@@ -174,16 +192,21 @@ else the built-in index under the zoo home (`$TURBO_ZOO_HOME`, else
 bundle's files are fetched as `InstallModel` fetches them, through the
 catalog's store or data directory when it has one, each checked by
 size, SHA-256 and SHA-512 before it is written, into the zoo cache at
-`artifacts/<id>/`, which is the bundle directory.
+`artifacts/<id>/` for an original release or
+`artifacts/<id>@revision-<date>/` for a dated revision, which is the
+bundle directory.
 
 The server seals a catalogue recipe itself only for a static model (the
 potion models), whose reference the bundle tool computes in Rust with no
-container. When `--catalog-store` is set and the recipe's licence class
-allows redistribution, each pinned upstream file is read from
-`blobs/sha256/<hex>` in that store first and held to the SHA-256 the
-recipe pins; only a store miss or a blob that fails the check goes over
-HTTPS to the recipe's own address at the commit it pins, and a verified
-download is then kept in the store under `blobs/sha256/<hex>`. A blob
+container. When `--catalog-store` is set and the recipe allows
+redistribution, the server looks for each pinned upstream file in
+`blobs/sha256/<hex>` in that store first.
+With `--catalog-data` instead, it uses that layout under `public/` for
+permissive recipes and `private/` for other redistributable recipes
+(docs/grpc-catalog.md, The data directory). On a miss or a blob that
+fails the recipe's SHA-256 check, the server fetches over HTTPS from
+the recipe's own address at the commit it pins and keeps the verified
+download in the same store. A blob
 that fails the check, or an entry the store cannot read as one (a
 symlink, a directory, an unreadable file, an S3 error other than 404),
 is named in a warning on stderr with the download's address when the
@@ -191,7 +214,8 @@ download replaces it, so a corrupt or tampered store does not go
 unnoticed; a plain miss warns of nothing. A
 `CLASS_LOCAL_ONLY` recipe (non-commercial terms or a restricted-terms
 notice) never reads or writes the store and fetches from its upstream
-address directly. Once every upstream file is verified, the bundle is
+address directly. With a read-only data directory, any recipe that
+needs a download is refused. Once every upstream file is verified, the bundle is
 staged, referenced, sealed and verified as `turbo-bundle make` does, in
 a working directory of its own beside the cache (`.partial.<pid>.<n>`,
 removed after), and renamed whole to `bundles/<model>-<sha256>` under the

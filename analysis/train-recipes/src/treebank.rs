@@ -313,7 +313,10 @@ impl Treebank {
             component: None,
             language: Some(self.language.parse().map_err(bad("language", self.language.to_owned()))?),
             format: Format::Conllu,
+            device_tier: None,
             version: RELEASE.to_owned(),
+            title: None,
+            description: None,
             license: LICENCE,
             license_terms: terms.parse().map_err(bad("terms", terms.clone()))?,
             trained_on: Vec::new(),
@@ -323,6 +326,7 @@ impl Treebank {
             model_type: Default::default(),
             bundle: None,
             files,
+            revisions: Default::default(),
         })
     }
 

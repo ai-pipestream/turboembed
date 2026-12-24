@@ -6,6 +6,11 @@ use crate::lang::es::{
 
 use crate::engine::Grammar;
 
+mod day_after_cue;
+mod decades;
+pub(super) use day_after_cue::b_dom_after_cue;
+pub(super) use decades::*;
+
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
 /// `este pasado`: the most recent.
@@ -99,6 +104,25 @@ pub(super) fn month_year(c: &Ctx<'_>, month: &Value, year: &Value, said: bool) -
         return None;
     }
     emit_date(c, en::cal(year_ref(year), term(month).0, 0, 0)?)
+}
+
+/// `2 de julio de 2010`, `2 de julio 2010`, `28 de febrero en 2032`:
+/// the day-month-year path takes a bare short year no more than
+/// `month_year` does, so `2 de julio 10 kg` leaves `10` to its own
+/// quantity. A short year said with a word still reads, as in
+/// `2 de julio de 10`.
+pub(super) fn md_year(c: &Ctx<'_>, v: &[Value], said: bool) -> Option<Value> {
+    if term(v.last()?).1 & SHORT != 0 && !said {
+        return None;
+    }
+    en::b_md_year(v, c)
+}
+
+/// `28 de febrero-2032`: a glued year after a day and month, a full
+/// year only, as `b_month_sep_year` takes after the month alone.
+pub(super) fn md_sep_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::full_year(v.last()?)?;
+    en::b_md_year(v, c)
 }
 
 /// `el lunes pasado`: the relative word after the weekday.
@@ -292,17 +316,6 @@ pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef, ne
     }
 }
 
-/// `década de 1990`, `década del 90`: four digits, or two after `del`.
-/// Two after `de` stay apart, as in `una década de 10 años`.
-pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let year = v.last()?;
-    match dig_len(year) {
-        4 => en::b_decade(&[*year], c),
-        2 if c.word(c.end - 2) == "del" => en::b_decade(&[*year], c),
-        _ => None,
-    }
-}
-
 /// The `n`th century, as `siglo` counts them from the first.
 fn century(c: &Ctx<'_>, n: i64) -> Option<Value> {
     (1..=30).contains(&n).then(|| emit_date(c, DateSpec::Century { n: n as u8 }))?
@@ -336,6 +349,31 @@ pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_period_rel(v, c)
+}
+
+/// `el fin de semana de la semana que viene`: the weekend of the week
+/// the period names, one mention. Only a relative week qualifies: a dated
+/// week, Holy Week or a holiday's week names no weekend here, and the
+/// bare-weekend guard refuses the fallback. Neither does a bare `la
+/// semana`, which the next word may name (`la semana grande`), nor a week
+/// that what follows places: `la semana anterior a la boda`, `la última
+/// semana de julio`. A relative word that heads the weekend keeps it.
+pub(super) fn b_weekend_of_week(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let DateSpec::Rel { grain: TimeGrain::Week, n } = crate::lang::en::time::date_of(c, v.last()?)? else {
+        return None;
+    };
+    let week = [c.word(c.end - 2), c.word(c.end - 1)];
+    let next = c.after().filter(|&a| c.joins_previous(a)).map(|a| c.word(a));
+    let has = |w: &str| week.contains(&w);
+    let placed = match next {
+        Some("de" | "del") => has("anterior") || has("siguiente") || has("ultima"),
+        Some("a" | "al") => has("anterior") || has("siguiente"),
+        _ => false,
+    };
+    if week == ["la", "semana"] || placed || relative_heads(c) {
+        return None;
+    }
+    emit_date(c, DateSpec::Rel { grain: TimeGrain::Weekend, n })
 }
 
 /// Whether `raw` is written as a Roman numeral, all in one case and as
@@ -401,65 +439,6 @@ pub(super) fn b_century_ord(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// before it may be the tail of a longer ordinal (`vigésimo primer siglo`).
 pub(super) fn b_ord_century(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_century(v, c))?
-}
-
-/// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
-/// two written digits read as `the 90s` and `the 00s` are. The teens that
-/// are round tens are words too, `los años veinte`, `los años diez`; any
-/// other teen names no decade.
-pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let tens = v.last()?;
-    let n = term(tens).0;
-    match dig_len(tens) {
-        0 => (n % 10 == 0 && (10..100).contains(&n))
-            .then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?,
-        2 => en::b_decade(&[*tens], c),
-        _ => None,
-    }
-}
-
-/// `los noventa`, `los 90`, `los veinte`: a round ten from twenty with
-/// only its article reads as the decade where the text ends or
-/// punctuation follows it. Anything else after it may be what it counts
-/// (`los noventa días`, `los 90 minutos`, `los noventa libros`) or the
-/// rest of a larger number (`los noventa y dos`, `los noventa mil`), and
-/// `los diez` is far more often a count than the 2010s. The start of a
-/// range whose end is such a decade reads the same: `desde los ochenta
-/// hasta los noventa`, `entre los 80 y los 90`.
-pub(super) fn b_bare_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let ends = phrase_ends(c, c.end) || bare_range_start(c);
-    let digits = c.lexeme(c.end - 1).kind != Kind::Numeral || dig_len(v.last()?) == 2;
-    (ends && digits && term(v.last()?).0 >= 20).then(|| b_years_tens(v, c))?
-}
-
-/// Whether the text ends at lexeme `i` or punctuation that closes a
-/// phrase stands there.
-fn phrase_ends(c: &Ctx<'_>, i: usize) -> bool {
-    i >= c.lexed.len()
-        || c.lexeme(i).kind == Kind::Punct && matches!(c.raw(i), "." | "," | ";" | ":" | "?" | "!" | ")" | "]")
-}
-
-/// Whether the match opens a range to a decade: `desde` or `de` before
-/// it and `hasta` or `a` after it, or `entre` and `y`, then `los años`
-/// and a round ten, or `los` and a round ten from twenty that ends the
-/// phrase.
-fn bare_range_start(c: &Ctx<'_>) -> bool {
-    let (Some(b), Some(a)) = (c.before(), c.after()) else { return false };
-    let joined = matches!((c.word(b), c.word(a)), ("desde" | "de", "hasta" | "a") | ("entre", "y"));
-    let ten = |i: usize| i < c.lexed.len() && round_ten(c, i);
-    let decade = |i: usize| ten(i) && phrase_ends(c, i + 1) || matches!(c.word(i), "anos" | "años") && ten(i + 1);
-    joined && a + 2 < c.lexed.len() && c.word(a + 1) == "los" && decade(a + 2)
-}
-
-/// Whether lexeme `i` is a round ten from twenty, in words or two digits.
-fn round_ten(c: &Ctx<'_>, i: usize) -> bool {
-    match c.lexeme(i).kind {
-        Kind::Numeral => matches!(c.raw(i).as_bytes(), [b'2'..=b'9', b'0']),
-        _ => matches!(
-            c.word(i),
-            "veinte" | "treinta" | "cuarenta" | "cincuenta" | "sesenta" | "setenta" | "ochenta" | "noventa"
-        ),
-    }
 }
 
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is
@@ -531,7 +510,41 @@ pub(super) fn b_dom_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// word, folded: feminine ends in `a` (`primera`, `1ª`), masculine in `o`,
 /// `os` or `er` (`primero`, `primer`, `1º`).
 pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a')).then(|| en::b_mday_ordinal(v, c))?
+    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a') && !un_segundo(v, c)).then(|| en::b_mday_ordinal(v, c))?
+}
+
+/// Whether the match is `un segundo` or `un 2º`, the unit word after the
+/// indefinite article: a length, never the 2nd, as `a second` is in
+/// English. The article may stand directly before the word, be glued to
+/// it by a dash (`un-segundo`, `un-2º`), or stand across one adjective
+/// that sizes a length, spaced (`un solo segundo`) or dash-glued
+/// (`un-solo-segundo`). The word `dia` after it in the same paragraph
+/// names the day, and so does any other ordinal after `un` (`un primero
+/// de agosto`).
+fn un_segundo(v: &[Value], c: &Ctx<'_>) -> bool {
+    let day_after = c.after().is_some_and(|n| c.word(n) == "dia" && c.joins_previous(n));
+    if day_after || en::opens_day_range(c) || !v.first().is_some_and(|f| en::nth(f) == Some(2)) {
+        return false;
+    }
+    let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
+    let article = |i: usize| c.word(i) == "un";
+    let Some(p) = c.before().filter(|_| c.joins_previous(c.start)) else { return false };
+    if article(p) {
+        return true;
+    }
+    // A dash may glue the article to the word, also across one sizing
+    // adjective, as `indefinite_before` reads `a-2nd` and `an-second`.
+    if c.is_punct(p, '-') && glued(p) {
+        let before_dash = p.checked_sub(1).filter(|&a| glued(a));
+        return before_dash.is_some_and(|a| {
+            article(a)
+                || crate::lang::sizes_a_second(c.word(a))
+                    && a.checked_sub(1).is_some_and(|b| {
+                        c.is_punct(b, '-') && glued(b) && b.checked_sub(1).is_some_and(|d| article(d) && glued(d))
+                    })
+        });
+    }
+    crate::lang::sizes_a_second(c.word(p)) && p.checked_sub(1).is_some_and(|a| c.word(a) == "un" && c.joins_previous(p))
 }
 
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {

@@ -2,16 +2,9 @@ use super::*;
 
 // ---- A bundle with an OpenVINO IR ------------------------------------------------
 
-/// TURBO_TEST_BUNDLE: a bundle with an OpenVINO IR whose artifacts[]
-/// backends lists "npu".
-fn ir_bundle() -> std::path::PathBuf {
-    turbo_pins::require(std::path::PathBuf::from(
-        std::env::var_os("TURBO_TEST_BUNDLE").expect("TURBO_TEST_BUNDLE is not set"),
-    ))
-}
-
 fn on_npu() -> Loaded {
-    Loaded::load_on(&ir_bundle(), |rt| first_of(rt, "npu").expect("an npu device")).unwrap_or_else(|e| panic!("{e:?}"))
+    Loaded::load_on(&required_bundle(), |rt| first_of(rt, "npu").expect("an npu device"))
+        .unwrap_or_else(|e| panic!("{e:?}"))
 }
 
 /// LOOKUP for the artifact this load reported. The hash is the one
@@ -35,6 +28,7 @@ fn lookup_stage_for(bundle: &std::path::Path, artifact_sha: &str) -> u32 {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn a_session_computes_in_the_compiled_dtype_and_exact_is_refused() {
+    let _turn = device_turn();
     let l = on_npu();
     let want = l.info().dtype;
     for p in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST] {
@@ -53,8 +47,9 @@ fn a_session_computes_in_the_compiled_dtype_and_exact_is_refused() {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn a_run_reports_its_frames_and_where_each_stage_ran() {
+    let _turn = device_turn();
     let l = on_npu();
-    let lookup = lookup_stage_for(&ir_bundle(), &field(&l.info().artifact_sha256));
+    let lookup = lookup_stage_for(&required_bundle(), &field(&l.info().artifact_sha256));
     let s = Session::create(l.m, Some(&session_desc(4, 0, TURBO_PRECISION_MODEL))).unwrap();
     let seq = s.info().max_seq as u64;
     let dim = l.info().dim as u64;
@@ -93,13 +88,14 @@ fn a_run_reports_its_frames_and_where_each_stage_ran() {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn two_models_on_one_context_run_at_once() {
+    let _turn = device_turn();
     struct SendModel(*mut turbo_model);
     unsafe impl Send for SendModel {}
 
     let rt = Rt::new();
     let d = rt.npu().first().copied().expect("an npu device");
     let ctx = Ctx::create(&rt, d);
-    let path = ir_bundle();
+    let path = required_bundle();
     let load = || {
         let mut m = ptr::null_mut();
         let mut err = new_error();
@@ -147,6 +143,7 @@ fn two_models_on_one_context_run_at_once() {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn pooling_and_normalize_follow_the_options() {
+    let _turn = device_turn();
     let l = on_npu();
     let s = Session::create(l.m, Some(&session_desc(1, 0, TURBO_PRECISION_MODEL))).unwrap();
     let text = ["Embedding models turn text into vectors."];
@@ -176,6 +173,7 @@ fn pooling_and_normalize_follow_the_options() {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn ranges_match_rows_pooled_on_the_host() {
+    let _turn = device_turn();
     let l = on_npu();
     let mut d = session_desc(3, 0, TURBO_PRECISION_MODEL);
     d.cpu_threads = 2;
@@ -185,7 +183,7 @@ fn ranges_match_rows_pooled_on_the_host() {
     d.max_ranges = 8;
     let s = Session::create(l.m, Some(&d)).unwrap();
 
-    let tok = Tok::create(&ir_bundle()).unwrap_or_else(|e| panic!("{e:?}"));
+    let tok = Tok::create(&required_bundle()).unwrap_or_else(|e| panic!("{e:?}"));
     let texts = [
         "Late pooling encodes a document once and pools each chunk from it.",
         "a short row",
@@ -230,4 +228,40 @@ fn ranges_match_rows_pooled_on_the_host() {
         assert!((norm - 1.0).abs() < 1e-5, "range {i} is unit length: {norm}");
     }
     assert_ne!(bits(&by_range[1]), bits(&by_row[0]), "a sub-range is not its row's mean");
+}
+
+/// layers 0 and 1 are the final layer, which is all a compiled graph
+/// gives, and pool the same bits. A larger count the model has is
+/// refused as this device's, and one past the model's as the caller's,
+/// both naming field 9. The session still runs after each refusal.
+#[test]
+#[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
+fn layers_reads_the_final_layer_and_refuses_the_rest() {
+    let l = on_npu();
+    let s = Session::create(l.m, Some(&session_desc(1, 0, TURBO_PRECISION_MODEL))).unwrap();
+    let tok = Tok::create(&required_bundle()).unwrap_or_else(|e| panic!("{e:?}"));
+    let row = tok.row("Each range is the mean of its own tokens' final hidden states.", None).unwrap();
+    let whole = [range(0, 0, row.len() as u32)];
+    let t = Tokens::new(&[row], 0);
+    let write = |layers| {
+        let mut o = embed_options();
+        o.layers = layers;
+        s.write_ranges(&t.batch(), &whole, Some(&o))
+    };
+    let run = |layers| {
+        write(layers).unwrap_or_else(|e| panic!("layers {layers}: {e:?}"));
+        s.run().unwrap().rows()
+    };
+    let last = run(0);
+    assert_eq!(run(1), last);
+
+    let opened = turbo::bundle::Bundle::open(&required_bundle()).unwrap_or_else(|e| panic!("{e}"));
+    let model = opened.manifest.architecture.as_ref().expect("an encoder's architecture").layers;
+    for layers in [2, model] {
+        let f = write(layers).err().unwrap_or_else(|| panic!("layers {layers} was taken"));
+        assert!(f.is(UNSUPPORTED_OPTION, "the npu backend reads only the final layer") && f.field == 9, "{f:?}");
+    }
+    let f = write(model + 1).expect_err("refused");
+    assert!(f.is(turbo::status::INVALID_ARGUMENT, "the model has 1 to") && f.field == 9, "{f:?}");
+    assert_eq!(run(1), last, "a refused write leaves the session usable");
 }

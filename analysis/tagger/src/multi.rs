@@ -319,6 +319,12 @@ impl<W: Outputs> MultiTask<W> {
         let bundle = Bundle::open(dir)?;
         let mut heads = W::open(&bundle, names)?;
         for (i, h) in heads.iter().enumerate() {
+            if h.spec().kind == turbo::manifest::HeadKind::SourceSentenceBoundaryV1 {
+                return Err(refuse(
+                    "source boundary V1 needs its own input rows; use SentenceTagger or the progressive sentence step"
+                        .into(),
+                ));
+            }
             if heads[..i].iter().any(|o| o.spec().name == h.spec().name) {
                 return Err(refuse(format!("head {:?} is named for two outputs", h.spec().name)));
             }
@@ -409,8 +415,8 @@ impl<W: Outputs> MultiTask<W> {
         let Some(boundary) = boundary else {
             let seqs = HeadRunner::sequences(view, tokens, sentences)?;
             let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
-            let (taps, features) =
-                (words.taps(), words.token_features_pooled(view, tokens, &seqs, subwords, &self.poolings)?);
+            let read = words.token_features_pooled(view, tokens, &seqs, subwords, &self.poolings);
+            let (taps, features) = (words.taps(), read.map_err(|failure| failure.detail)?);
             drop(words);
             let input = Input {
                 language: self.language.as_deref(),
@@ -422,7 +428,9 @@ impl<W: Outputs> MultiTask<W> {
         let whole_seqs = HeadRunner::sequences(view, &all, None)?;
         let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
         let (hidden, taps) = (words.hidden(), words.taps());
-        let whole_features = words.token_features_pooled(view, &all, &whole_seqs, subwords, &self.poolings)?;
+        let whole_features = words
+            .token_features_pooled(view, &all, &whole_seqs, subwords, &self.poolings)
+            .map_err(|failure| failure.detail)?;
         drop(words);
         let whole_forms = forms_of(view, &all, &whole_seqs);
         let p = pooling_of(&self.poolings, boundary.spec().word_pooling)?;

@@ -10,6 +10,17 @@ Both hold the headers and the licences.
 
 ## Using it
 
+`install.sh` from the same release does what the commands below do and
+also checks the archive's build provenance when the GitHub CLI is
+installed; [verify-downloads.md](verify-downloads.md) has it, and how
+to check a download by hand:
+
+```
+curl -fLO https://github.com/ai-pipestream/turboembed/releases/download/v<version>/install.sh
+sh install.sh --version v<version>
+cd turboembed-v<version>-linux-x86_64     # or turboembed-v<version>-macos-arm64
+```
+
 On Linux, fetch the archive and its SHA-256, replacing `<version>` with
 the release version. The archive is extracted only if both downloads and
 the checksum check succeed. `BUILD` names the commit, the compilers, the
@@ -57,7 +68,8 @@ through `@executable_path/lib`, and the Linux form fails to load with
 The server and the library are signed ad hoc and not notarized: no
 Apple Developer ID vouches for them. The `.sha256` comes from the same
 release page as the archive, so it shows that the download is intact,
-not who built it. A browser marks what it downloads as quarantined,
+not who built it; the build provenance shows which workflow and commit
+built it ([verify-downloads.md](verify-downloads.md)). A browser marks what it downloads as quarantined,
 `tar` carries the mark to every file it extracts, and Gatekeeper then
 refuses to run the server or load the library. Removing the mark from a
 browser download (`xattr -d com.apple.quarantine` on the tarball before
@@ -97,31 +109,27 @@ On Linux:
 ```
 cd turboembed-v<version>-linux-x86_64
 cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o embed
-./embed "$src/testdata/tiny-bert-bundle" 0 model
+./embed "$src/testdata/tiny-bert-bundle" cpu model
 ```
 
-On a Mac, build the example and list the devices:
+On a Mac:
 
 ```
 cd turboembed-v<version>-macos-arm64
 cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
-./embed "$src/testdata/tiny-bert-bundle" 4294967295 model
+./embed "$src/testdata/tiny-bert-bundle" cpu model
 ```
-
-The last command prints the device list and then reports an invalid
-device index. Use the number on the line ending in `(aarch64)` to run
-on the CPU. For example, if that line starts with `device 1:`:
-
-```
-./embed "$src/testdata/tiny-bert-bundle" 1 model
-```
-
-On macOS 14 or later, you can also run the test bundle on the GPU.
-Use the index on the GPU line, such as `device 0: Apple M2 (m2)`.
 
 The example prints the library's version and backends, one line per
-device, the session's limits, and `2 vectors of 32 values` with their
-dot product. On a machine with no accelerator, device 0 is the CPU.
+device, the CPU device it selected, the session's limits, and
+`2 vectors of 32 values` with their dot product. `cpu` selects the
+device the runtime reports as a CPU on the cpu backend, wherever it is
+in the list, where a GPU or an NPU can come before it.
+To run on another device, pass the number on its line in place of
+`cpu`. On macOS 14 or later, the GPU line, such as
+`device 0: Apple M2 (m2)`, runs the test bundle on the GPU. The test
+bundle carries no NPU artifact, so an NPU's number fails with
+`TURBO_E_BUNDLE_NO_ARTIFACT`.
 
 The server runs from the same directory, on the same bundle:
 
@@ -193,8 +201,8 @@ toolkit checks matter only for building.
 ## When to build instead
 
 The archives are Linux x86_64 with cpu, cuda and npu, macOS arm64 with
-metal and cpu, and Linux aarch64 with cpu. A Windows x86_64 archive
-carries cpu and npu the same way ([../release.md](../release.md)).
+metal and cpu, and Linux aarch64 with cpu. The Windows x86_64 archive
+carries cpu, cuda and npu ([../release.md](../release.md)).
 Every other setup (Jetson, Intel GPU, Hailo, an Intel Mac) builds from
 the tree, as its page says, and so does a CUDA build with `cuda-cublas`
 or for a single architecture.

@@ -1,20 +1,23 @@
 name: release
 
 # A tag v<version> publishes Linux x86_64 (cpu, cuda and npu), macOS
-# arm64 Metal, Linux aarch64 CPU, Windows x86_64 (cpu and npu) and
+# arm64 Metal, Linux aarch64 CPU, Windows x86_64 (cpu, cuda and npu) and
 # Android CPU archives with headers (the Android one holds the JNI
-# binding's libraries alone), plus turbo-kserve images on GHCR
-# (docs/release.md). workflow_dispatch builds and checks archives and
-# images without publishing. The runners execute CPU smoke checks only;
-# GPU and NPU execution and timing belong to the records in
-# benchmarks/records.
+# binding's libraries alone), the proto archive and the generated Java and
+# Python stubs, plus turbo-kserve images on GHCR, and then uploads the two
+# Python wheels to PyPI (docs/release.md). workflow_dispatch builds and
+# checks archives, stubs and images without publishing. The runners
+# execute CPU smoke checks only; GPU and NPU execution and timing belong
+# to the records in benchmarks/records.
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
   # Once a day the builds run on main and keep the archives as artifacts;
-  # nothing is published. Pull request CI builds and tests the workspace.
+  # nothing is published, and a failure opens or comments on a tracked
+  # issue (report-release-dry-run, below). Pull request CI builds and
+  # tests the workspace.
   schedule:
     - cron: "41 9 * * *"
 
@@ -40,6 +43,8 @@ env:
 jobs:
   linux-x86_64:
     runs-on: ubuntu-24.04
+    outputs:
+      archive: ${{ steps.package.outputs.name }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.98
@@ -123,6 +128,15 @@ jobs:
           docker run --rm --runtime=runc --network=none --mount "type=bind,src=$pkg,dst=/archive,readonly" \
             ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b \
             /archive/bin/release-devices "cuda npu cpu"
+      - name: serve a model from the extracted archive and check its build info
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          sha256sum -c "$ARCHIVE.tar.gz.sha256"
+          smoke=$(mktemp -d "$RUNNER_TEMP/turbo-linux-smoke.XXXXXX")
+          tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
+          bash scripts/check-release-server.sh "$smoke/$ARCHIVE/bin/turbo-kserve" \
+            "$PWD/testdata/tiny-bert-bundle" "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
@@ -131,141 +145,110 @@ jobs:
             ${{ steps.package.outputs.name }}.tar.gz.sha256
             ${{ steps.package.outputs.name }}.BUILD
           if-no-files-found: error
+      - name: prepare the quick start model for the clean runner
+        run: |
+          work="$RUNNER_TEMP/potion-smoke"
+          cargo run --locked --release -p turbo-bundle -- make minishlab/potion-base-8M "$work/upstream" "$work/potion-base-8M"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-potion-fixture
+          path: ${{ runner.temp }}/potion-smoke/potion-base-8M/
+          retention-days: 1
+          if-no-files-found: error
 
-  macos-arm64:
-    runs-on: macos-15
-    steps: &macos-arm64-steps
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.98
-      - name: the Xcode command line tools and the macOS SDK
-        run: |
-          xcode-select -p
-          xcrun --sdk macosx --show-sdk-version
-          xcrun --sdk macosx --find clang++
-      - name: build
-        run: cargo build --locked --release -p turbo -p turbo-kserve --features metal
-      - name: the library links only what every macOS has, and loads through @rpath
-        run: |
-          lib=target/release/libturbo.dylib
-          lipo -archs "$lib"
-          otool -D "$lib"
-          otool -L "$lib"
-          if [ "$(lipo -archs "$lib")" != "arm64" ]; then
-            echo "libturbo.dylib is not arm64 alone"; exit 1
-          fi
-          if [ "$(otool -D "$lib" | tail -1)" != "@rpath/libturbo.dylib" ]; then
-            echo "libturbo.dylib's install name is not @rpath/libturbo.dylib"; exit 1
-          fi
-          if otool -L "$lib" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/|@rpath/libturbo\.dylib)'; then
-            echo "libturbo.dylib links a library outside /usr/lib and /System/Library"; exit 1
-          fi
-      - name: the server is arm64 and links only macOS system libraries
-        run: |
-          server=target/release/turbo-kserve
-          test "$(lipo -archs "$server")" = arm64
-          otool -L "$server"
-          if otool -L "$server" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
-            echo "$server links a library outside /usr/lib and /System/Library"; exit 1
-          fi
-      - name: the header compiles as C11 and C++17
-        run: |
-          printf '#include <turbo/turbo.h>\n#include <turbo/turbo_backend.h>\n' > "$RUNNER_TEMP/h.c"
-          cc  -std=c11   -Wall -Wextra -Werror -pedantic -fsyntax-only -Iinclude "$RUNNER_TEMP/h.c"
-          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsyntax-only -x c++ -Iinclude "$RUNNER_TEMP/h.c"
-      - name: a C program links the library and it lists the metal backend
-        run: |
-          printf '#include <stdio.h>\n#include <turbo/turbo.h>\nint main(void) { puts(turbo_version()); return 0; }\n' > "$RUNNER_TEMP/v.c"
-          cc -std=c11 -Wall -Wextra -Werror -Iinclude "$RUNNER_TEMP/v.c" -Ltarget/release -lturbo \
-            -Wl,-rpath,"$PWD/target/release" -o "$RUNNER_TEMP/v"
-          v="$("$RUNNER_TEMP/v")"
-          echo "$v"
-          case "$v" in *" metal cpu"*) ;; *) echo "turbo_version() does not list metal and cpu"; exit 1 ;; esac
-      - name: package
-        id: package
-        run: |
-          # A pull request's ref is <number>/merge; an artifact's name has no /.
-          tag="${GITHUB_REF_NAME//\//-}"
-          name="turboembed-${tag}-macos-arm64"
-          mkdir -p "$name/lib" "$name/bin" "$name/include/turbo" "$name/licenses"
-          cp target/release/libturbo.dylib "$name/lib/"
-          cp target/release/turbo-kserve "$name/bin/"
-          cp include/turbo/turbo.h include/turbo/turbo_backend.h "$name/include/turbo/"
-          cp LICENSE "$name/licenses/LICENSE"
-          cp NOTICE "$name/licenses/NOTICE"
-          cmp NOTICE "$name/licenses/NOTICE"
-          cp docs/release.md "$name/README.md"
-          {
-            echo "turboembed ${tag}, commit ${GITHUB_SHA}"
-            echo "macos arm64, metal and cpu backends; bin/turbo-kserve, the gRPC server, with the same"
-            echo "built with rustc $(rustc --version | cut -d' ' -f2) against the macOS SDK $(xcrun --sdk macosx --show-sdk-version) ($(xcrun --sdk macosx clang --version | head -1))"
-            echo "runs on Apple silicon with macOS 14 or later; the Metal kernels compile when a context is made"
-          } > "$name/BUILD"
-          tar czf "$name.tar.gz" "$name"
-          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
-          cp "$name/BUILD" "$name.BUILD"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-      - name: serve a model from the extracted archive
+  # A fresh runner, with no target directory or build products carried
+  # over from the packaging job, follows docs/setup/release-archive.md, "A
+  # first run", with the archive alone: the checksum, the C example built
+  # against the extracted header and library and run on the cpu, and the
+  # extracted server serving the quick start's Potion bundle for one
+  # ModelInfer and one chunking call.
+  linux-x86_64-check:
+    needs: linux-x86_64
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            clients/python
+            docs/setup
+            server/proto
+            testdata/tiny-bert-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.linux-x86_64.outputs.archive }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-potion-fixture
+          path: ${{ runner.temp }}/potion-smoke/potion-base-8M
+      - name: build the C example in the extracted archive and embed two texts on the cpu
         env:
-          ARCHIVE: ${{ steps.package.outputs.name }}
+          ARCHIVE: ${{ needs.linux-x86_64.outputs.archive }}
         run: |
-          shasum -a 256 -c "$ARCHIVE.tar.gz.sha256"
-          smoke=$(mktemp -d "$RUNNER_TEMP/turbo-macos-smoke.XXXXXX")
-          tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
-          model="$PWD/testdata/tiny-bert-bundle"
-          check_build_info="$PWD/scripts/check-kserve-build-info.sh"
-          source_sha=$(git rev-parse HEAD)
-          cd "$smoke"
-          server="./$ARCHIVE/bin/turbo-kserve"
-          "$server" --listen 127.0.0.1:0 --metrics-listen 127.0.0.1:0 --model "bundle=$model,device=cpu,sessions=1" >server.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-          for _ in {1..60}; do
-            kill -0 "$pid" 2>/dev/null || break
-            # Probe the loopback port assigned to this process.
-            addr=$(sed -nE 's/^turbo-kserve: listening on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
-            metrics_addr=$(sed -nE 's/^turbo-kserve: metrics on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
-            if [ -n "$addr" ] && [ -n "$metrics_addr" ] && "$server" health --addr "$addr" --service tiny-bert-bundle; then
-              kill -0 "$pid" 2>/dev/null || break
-              bash "$check_build_info" "http://$metrics_addr/metrics" "$source_sha"
-              exit 0
-            fi
-            sleep 1
-          done
-          cat server.log >&2
-          exit 1
-      - name: build the C example in the extracted archive and embed on the cpu
-        env:
-          ARCHIVE: ${{ steps.package.outputs.name }}
-        run: |
-          src="$PWD"
-          model="$src/testdata/tiny-bert-bundle"
-          work=$(mktemp -d "$RUNNER_TEMP/turbo-macos-embed.XXXXXX")
-          tar xzf "$ARCHIVE.tar.gz" -C "$work"
-          cd "$work/$ARCHIVE"
-          # Resolve the dylib relative to the executable in the extracted archive.
-          cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
-          # An index past the last device lists every device, then fails to make a context.
-          set +e; devices=$(./embed "$model" 4294967295 model); rc=$?; set -e
-          echo "$devices"
-          [ "$rc" = 1 ]
-          # The cpu device's arch is the host's; the GPU's is its name ("m2", say).
-          cpu=$(printf '%s\n' "$devices" | sed -nE 's/^device ([0-9]+): .* \(aarch64\)$/\1/p')
-          if [ -z "$cpu" ] || [ "$(printf '%s\n' "$cpu" | wc -l)" -ne 1 ]; then
-            echo "expected one aarch64 cpu device"; exit 1
-          fi
-          out=$(./embed "$model" "$cpu" model)
+          sha256sum -c "$ARCHIVE.tar.gz.sha256"
+          src=$PWD
+          tar xzf "$ARCHIVE.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/$ARCHIVE"
+          cat BUILD
+          # The guide's own commands (bench/tests/tree/first_run.rs).
+          cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o embed
+          out=$(./embed "$src/testdata/tiny-bert-bundle" cpu model)
           echo "$out"
           line=$(printf '%s\n' "$out" | grep -E '^2 vectors of 32 values;')
           # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
           case "$line" in *nan*|*inf*) echo "non-finite tiny BERT output: $line"; exit 1 ;; esac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-python@v5
         with:
-          name: ${{ steps.package.outputs.name }}
-          path: |
-            ${{ steps.package.outputs.name }}.tar.gz
-            ${{ steps.package.outputs.name }}.tar.gz.sha256
-            ${{ steps.package.outputs.name }}.BUILD
-          if-no-files-found: error
+          python-version: "3.12"
+      - name: serve the pinned Potion bundle from the extracted archive and check its build info
+        timeout-minutes: 15
+        env:
+          ARCHIVE: ${{ needs.linux-x86_64.outputs.archive }}
+        run: |
+          work="$RUNNER_TEMP/potion-smoke"
+          python -m pip install grpcio==1.85.0 grpcio-tools==1.85.0 protobuf==7.36.2
+          wheel=$(python clients/python/build_wheel.py --proto-dir server/proto --out-dir "$work/wheel")
+          python -m pip install --no-deps "$wheel"
+          python clients/python/archive_smoke.py "$RUNNER_TEMP/$ARCHIVE" "$work/potion-base-8M" "$(git rev-parse HEAD)"
+
+  # The README's quick start as a reader runs it, in a fresh clone of the
+  # tree on the current stable Rust: the C example, the potion bundle, the
+  # server and the two grpcurl calls (bench/tests/tree/readme_quickstart.rs).
+  readme-quickstart:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: run the README's quick start in a fresh clone with the real grpcurl
+        timeout-minutes: 60
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.3
+          PATH="$RUNNER_TEMP/bin:$PATH" TURBO_TEST_README_QUICKSTART=1 \
+            cargo test --locked -p turbo-bench --test tree readme_quickstart:: -- --nocapture
+
+  # GitHub's hosted Apple silicon runners run short at times: a job then
+  # waits for a runner that never comes and is cancelled with no runner
+  # and no step, 15 to 50 minutes later ("The job was not acquired by
+  # Runner of type hosted even after multiple attempts"). Nothing was
+  # built or checked, so the build is asked for again, up to four
+  # attempts in all, each after a probe found the one before it abandoned
+  # (scripts/ci-runner-abandoned.sh). Such a shortage has lasted two to
+  # three hours, and an attempt made right after an abandoned one seldom
+  # gets a runner, so the probe waits 40 minutes before the next attempt.
+  # A build that got a runner keeps its result, whatever it is
+  # (scripts/check-release-macos.sh).
+  macos-arm64:
+    runs-on: macos-15
+    steps: &macos-arm64-steps
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/release-macos-arm64
 
   macos-arm64-abandoned:
     needs: macos-arm64
@@ -285,6 +268,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci-runner-abandoned.sh macos-arm64 >> "$GITHUB_OUTPUT"
+      - name: give the hosted macOS runners time to come back
+        if: steps.probe.outputs.abandoned == 'true'
+        run: sleep 2400
 
   macos-arm64-retry:
     needs: macos-arm64-abandoned
@@ -292,8 +278,62 @@ jobs:
     runs-on: macos-15
     steps: *macos-arm64-steps
 
+  macos-arm64-retry-abandoned:
+    needs: macos-arm64-retry
+    if: >-
+      !cancelled() && (needs.macos-arm64-retry.result == 'cancelled' || needs.macos-arm64-retry.result == 'abandoned')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      abandoned: ${{ steps.probe.outputs.abandoned }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: check macOS runner assignment
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-runner-abandoned.sh macos-arm64-retry >> "$GITHUB_OUTPUT"
+      - name: give the hosted macOS runners time to come back
+        if: steps.probe.outputs.abandoned == 'true'
+        run: sleep 2400
+
+  macos-arm64-retry-2:
+    needs: macos-arm64-retry-abandoned
+    if: "${{ !cancelled() && needs.macos-arm64-retry-abandoned.result == 'success' && needs.macos-arm64-retry-abandoned.outputs.abandoned == 'true' }}"
+    runs-on: macos-15
+    steps: *macos-arm64-steps
+
+  macos-arm64-retry-2-abandoned:
+    needs: macos-arm64-retry-2
+    if: >-
+      !cancelled() && (needs.macos-arm64-retry-2.result == 'cancelled' || needs.macos-arm64-retry-2.result == 'abandoned')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      abandoned: ${{ steps.probe.outputs.abandoned }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: check macOS runner assignment
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-runner-abandoned.sh macos-arm64-retry-2 >> "$GITHUB_OUTPUT"
+      - name: give the hosted macOS runners time to come back
+        if: steps.probe.outputs.abandoned == 'true'
+        run: sleep 2400
+
+  macos-arm64-retry-3:
+    needs: macos-arm64-retry-2-abandoned
+    if: "${{ !cancelled() && needs.macos-arm64-retry-2-abandoned.result == 'success' && needs.macos-arm64-retry-2-abandoned.outputs.abandoned == 'true' }}"
+    runs-on: macos-15
+    steps: *macos-arm64-steps
+
   macos-arm64-check:
-    needs: [macos-arm64, macos-arm64-abandoned, macos-arm64-retry]
+    needs: [macos-arm64, macos-arm64-abandoned, macos-arm64-retry, macos-arm64-retry-abandoned, macos-arm64-retry-2, macos-arm64-retry-2-abandoned, macos-arm64-retry-3]
     if: "${{ !cancelled() }}"
     runs-on: ubuntu-24.04
     steps:
@@ -356,6 +396,15 @@ jobs:
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: serve a model from the extracted archive and check its build info
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          sha256sum -c "$ARCHIVE.tar.gz.sha256"
+          smoke=$(mktemp -d "$RUNNER_TEMP/turbo-linux-smoke.XXXXXX")
+          tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
+          bash scripts/check-release-server.sh "$smoke/$ARCHIVE/bin/turbo-kserve" \
+            "$PWD/testdata/tiny-bert-bundle" "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
@@ -365,14 +414,15 @@ jobs:
             ${{ steps.package.outputs.name }}.BUILD
           if-no-files-found: error
 
-  # The cpu and npu backends, with the MSVC toolchain: turbo.dll, its import
-  # library, and the server, in a zip. The npu backend opens ze_loader.dll at
-  # run time, so a runner without Intel's NPU driver still loads.
+  # CUDA 12.8 supports the MSVC in Visual Studio 2022. The static CUDA
+  # runtime and dynamically opened NPU loader allow CPU-only installs.
   windows-x86_64:
-    runs-on: windows-latest
+    runs-on: windows-2022
     defaults:
       run:
         shell: bash
+    outputs:
+      archive: ${{ steps.package.outputs.name }}
     steps:
       # The records core/build.rs embeds are read byte for byte; a checkout
       # with core.autocrlf would rewrite their line endings.
@@ -380,8 +430,15 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98
-      - name: build
-        run: cargo build --locked --release -p turbo -p turbo-kserve --features npu
+      - uses: ./.github/actions/windows-cuda
+      - name: build the library and server
+        shell: pwsh
+        run: |
+          $log = cargo build --locked --release -p turbo -p turbo-kserve --features cuda,npu 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $log
+          if ($code) { exit $code }
+          if ($log -match 'LNK4098') { throw "Conflicting C runtimes in the Windows build" }
       - name: the server starts
         run: |
           set +e; target/release/turbo-kserve.exe --listen 127.0.0.1:0 2> "$RUNNER_TEMP/usage"; rc=$?; set -e
@@ -400,20 +457,69 @@ jobs:
           cp LICENSE "$name/licenses/LICENSE"
           cp NOTICE "$name/licenses/NOTICE"
           cmp NOTICE "$name/licenses/NOTICE"
+          cp core/cuda/cutlass/LICENSE.txt "$name/licenses/CUTLASS-LICENSE.txt"
           cp docs/release.md "$name/README.md"
           {
             echo "turboembed ${tag}, commit ${GITHUB_SHA}"
-            echo "windows x86_64 (MSVC), cpu and npu backends; bin/turbo-kserve.exe, the gRPC server, with the same"
+            echo "windows x86_64 (MSVC), cpu, cuda and npu backends; bin/turbo-kserve.exe, the gRPC server, with the same"
             echo "built with rustc $(rustc --version | cut -d' ' -f2) for $(rustc -vV | sed -n 's/^host: //p')"
+            echo "CUDA ${CUDA_VERSION}, machine code for sm ${TURBO_CUDA_ARCH}, and PTX for the last"
+            echo "driver: any that supports CUDA ${CUDA_VERSION%%.*}.x"
           } > "$name/BUILD"
           7z a -tzip "$name.zip" "$name" > /dev/null
           sha256sum "$name.zip" > "$name.zip.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ steps.package.outputs.name }}.zip
+            ${{ steps.package.outputs.name }}.zip.sha256
+            ${{ steps.package.outputs.name }}.BUILD
+          if-no-files-found: error
+      - name: prepare the quick start model for the clean runner
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP "potion-smoke"
+          cargo run --locked --release -p turbo-bundle -- make minishlab/potion-base-8M "$work/upstream" "$work/potion-base-8M"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-potion-fixture
+          path: ${{ runner.temp }}/potion-smoke/potion-base-8M/
+          retention-days: 1
+          if-no-files-found: error
+
+  # Use a fresh machine with no target directory, build products or
+  # compiler environment carried over from the packaging job.
+  windows-x86_64-check:
+    needs: windows-x86_64
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            clients/python
+            docs/setup
+            scripts
+            server/proto
+            testdata/tiny-bert-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.windows-x86_64.outputs.archive }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-potion-fixture
+          path: ${{ runner.temp }}/potion-smoke/potion-base-8M
+      - uses: ilammy/msvc-dev-cmd@v1
       - name: enumerate devices and embed two texts from the archive on the driverless Windows runner
         shell: pwsh
         env:
-          ARCHIVE: ${{ steps.package.outputs.name }}
+          ARCHIVE: ${{ needs.windows-x86_64.outputs.archive }}
         run: |
           $ErrorActionPreference = 'Stop'
           $expected = (Get-Content -Raw "$env:ARCHIVE.zip.sha256").Split(' ')[0]
@@ -421,20 +527,31 @@ jobs:
           Expand-Archive "$env:ARCHIVE.zip" -DestinationPath $env:RUNNER_TEMP
           $pkg = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
           if (!(Test-Path -LiteralPath "$pkg/bin/turbo.dll" -PathType Leaf)) { throw "archive is missing bin/turbo.dll" }
-          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (!$vs) { throw "vswhere found no Visual Studio installation with the VC x64 tools" }
-          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           cl.exe /nologo /std:c11 /W4 /WX "/I$pkg/include" scripts/release-devices.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/release-devices.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath "$pkg/bin/release-devices.exe" -PathType Leaf)) { throw "the device probe did not build" }
-          & "$pkg/bin/release-devices.exe" "npu cpu"
+          $build = Get-Content -LiteralPath "$pkg/BUILD"
+          if ($build -cnotcontains "CUDA $env:CUDA_VERSION, machine code for sm $env:TURBO_CUDA_ARCH, and PTX for the last") {
+            throw "The Windows BUILD file is missing the CUDA version or architectures"
+          }
+          # A sparse checkout of the examples omits the CUDA sources.
+          $expectedLicense = git rev-parse --verify HEAD:core/cuda/cutlass/LICENSE.txt
+          if ($LASTEXITCODE) { throw "Cannot find the CUTLASS license in the release commit" }
+          $license = git hash-object --no-filters -- "$pkg/licenses/CUTLASS-LICENSE.txt"
+          if ($LASTEXITCODE -or $license -cne $expectedLicense) { throw "CUTLASS license mismatch" }
+          foreach ($file in "turbo.dll", "turbo-kserve.exe") {
+            $deps = dumpbin /dependents "$pkg/bin/$file" | Out-String
+            if ($LASTEXITCODE) { throw "dumpbin failed for $file" }
+            $deps
+            if ($deps -match 'cudart|cublas|ze_loader') { throw "Unexpected accelerator DLL dependency in $file" }
+          }
+          & "$pkg/bin/release-devices.exe" "cuda npu cpu"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          # The probe above requires device 0 to be the sole CPU device.
+          # Run the same CPU command as the Windows quick start.
           cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $output = & "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 0 model
+          $output = & "$pkg/bin/embed.exe" testdata/tiny-bert-bundle cpu model
           $rc = $LASTEXITCODE
           $output
           if ($rc -ne 0) { exit $rc }
@@ -452,32 +569,47 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $stderr.FullName
           }
+      # Windows PowerShell 5.1, which every Windows has. The provenance is
+      # attested after every build, in the checksums job; here install.ps1
+      # checks the archive against its SHA-256 alone.
+      - name: install.ps1 installs the archive in Windows PowerShell, checked against its SHA-256
+        shell: powershell
+        env:
+          ARCHIVE: ${{ needs.windows-x86_64.outputs.archive }}
+        run: |
+          $from = Join-Path $env:RUNNER_TEMP 'install-from'
+          $out = Join-Path $env:RUNNER_TEMP 'install-out'
+          New-Item -ItemType Directory -Path $from | Out-Null
+          Copy-Item -LiteralPath "$env:ARCHIVE.zip" -Destination $from
+          Copy-Item -LiteralPath "$env:ARCHIVE.zip.sha256" -Destination (Join-Path $from 'SHA256SUMS')
+          # The installer reports on stderr, which this shell turns into errors under 'Stop'.
+          $ErrorActionPreference = 'Continue'
+          $tag = $env:GITHUB_REF_NAME.Replace('/', '-')
+          $dest = & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -Version $tag -From $from -Dir $out
+          $rc = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          if ($rc -ne 0) { throw "install.ps1 failed ($rc)" }
+          if ($dest -cne (Join-Path $out $env:ARCHIVE)) { throw "install.ps1 printed '$dest'" }
+          if (!(Test-Path -LiteralPath (Join-Path $dest 'bin/turbo.dll') -PathType Leaf)) { throw "install.ps1 did not install bin/turbo.dll" }
+          Remove-Item -LiteralPath $from, $out -Recurse -Force
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: serve the pinned Potion bundle from the extracted Windows archive
+      - name: serve the pinned Potion bundle from the extracted Windows archive and check its build info
         shell: pwsh
         timeout-minutes: 15
         env:
-          ARCHIVE: ${{ steps.package.outputs.name }}
+          ARCHIVE: ${{ needs.windows-x86_64.outputs.archive }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $work = Join-Path $env:RUNNER_TEMP "potion-smoke"
           $model = Join-Path $work "potion-base-8M"
-          cargo run --locked --release -p turbo-bundle -- make minishlab/potion-base-8M "$work/upstream" $model
           python -m pip install grpcio==1.85.0 grpcio-tools==1.85.0 protobuf==7.36.2
           $wheel = python clients/python/build_wheel.py --proto-dir server/proto --out-dir "$work/wheel"
           python -m pip install --no-deps $wheel
-          python clients/python/archive_smoke.py "$env:RUNNER_TEMP/$env:ARCHIVE" $model
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.package.outputs.name }}
-          path: |
-            ${{ steps.package.outputs.name }}.zip
-            ${{ steps.package.outputs.name }}.zip.sha256
-            ${{ steps.package.outputs.name }}.BUILD
-          if-no-files-found: error
+          $commit = git rev-parse HEAD
+          python clients/python/archive_smoke.py "$env:RUNNER_TEMP/$env:ARCHIVE" $model $commit
 
   # The cpu backend for Android, through the NDK the runner carries: the
   # JNI binding's libturbo.so for the arm64-v8a and x86_64 ABIs at API
@@ -728,17 +860,100 @@ jobs:
           path: proto-stubs-dist/*
           if-no-files-found: error
 
+  # SHA256SUMS over every asset the release publishes, and their build
+  # provenance (docs/setup/verify-downloads.md): one SLSA provenance
+  # attestation, signed with this run's identity by actions/attest, whose
+  # subjects are SHA256SUMS and every asset it lists. GitHub keeps it with
+  # the repository's attestations, and its bundle goes beside the assets
+  # as turboembed-<tag>-provenance.jsonl, so gh checks it with no login.
+  # Both installers must then install from these files with both checks
+  # required and refuse a changed archive. Every run attests, the daily
+  # and manual dry runs too; only a tag publishes.
+  checksums:
+    if: >-
+      ${{ !cancelled() &&
+        needs.linux-x86_64.result == 'success' &&
+        needs.macos-arm64-check.result == 'success' &&
+        needs.linux-aarch64.result == 'success' &&
+        needs.windows-x86_64-check.result == 'success' &&
+        needs.android.result == 'success' &&
+        needs.proto-and-stubs.result == 'success' }}
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs]
+    # GitHub-hosted: install.sh refuses provenance from a self-hosted runner.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: turboembed-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: proto-and-stubs
+          path: dist
+      - name: SHA256SUMS over every asset
+        id: sums
+        run: |
+          cp scripts/install.sh scripts/install.ps1 dist/
+          scripts/release-checksums.sh dist
+          cat dist/SHA256SUMS
+          {
+            echo "subjects<<EOF"
+            echo dist/SHA256SUMS
+            awk '{ print "dist/" $2 }' dist/SHA256SUMS
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+      - name: attest the build provenance of SHA256SUMS and every asset
+        id: attest
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.sums.outputs.subjects }}
+      - name: keep the provenance bundle beside the assets
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          ATTESTATION_URL: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          tag="${GITHUB_REF_NAME//\//-}"
+          cp "$BUNDLE" "dist/turboembed-$tag-provenance.jsonl"
+          {
+            echo "SHA256SUMS gives the SHA-256 of every asset; turboembed-$tag-provenance.jsonl is their build provenance, signed for .github/workflows/release.yml at commit ${GITHUB_SHA} (${ATTESTATION_URL})."
+            echo "gh attestation verify <asset> --repo ${GITHUB_REPOSITORY} --bundle turboembed-$tag-provenance.jsonl --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml --source-ref ${GITHUB_REF} --deny-self-hosted-runners"
+          } > dist/provenance.BUILD
+          cat dist/provenance.BUILD
+      - name: the installers install the attested archives and refuse changed ones
+        run: scripts/check-release-installers.sh dist "${GITHUB_REF_NAME//\//-}" "$GITHUB_REF" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-checksums
+          path: |
+            dist/SHA256SUMS
+            dist/turboembed-*-provenance.jsonl
+            dist/install.sh
+            dist/install.ps1
+            dist/provenance.BUILD
+          if-no-files-found: error
+
   publish:
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
         needs.linux-x86_64.result == 'success' &&
+        needs.linux-x86_64-check.result == 'success' &&
+        needs.readme-quickstart.result == 'success' &&
         needs.macos-arm64-check.result == 'success' &&
         needs.linux-aarch64.result == 'success' &&
-        needs.windows-x86_64.result == 'success' &&
+        needs.windows-x86_64-check.result == 'success' &&
         needs.android.result == 'success' &&
         needs.proto-and-stubs.result == 'success' &&
-        needs.image-manifest.result == 'success' }}
-    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64, android, proto-and-stubs, image-manifest]
+        needs.image-manifest.result == 'success' &&
+        needs.checksums.result == 'success' }}
+    needs: [linux-x86_64, linux-x86_64-check, readme-quickstart, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs, image-manifest, checksums]
     runs-on: ubuntu-24.04
     steps:
       # The script that publishes.
@@ -748,6 +963,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: '!*-potion-fixture'
           merge-multiple: true
       # A tag with a pre-release suffix is published as a pre-release. A
       # full release is published without Latest, and Latest is then put
@@ -760,10 +976,107 @@ jobs:
         run: |
           cd dist
           ls -l
-          macos="turboembed-${GITHUB_REF_NAME//\//-}-macos-arm64"
+          tag="${GITHUB_REF_NAME//\//-}"
+          macos="turboembed-$tag-macos-arm64"
           test -s "$macos.tar.gz"
           test -s "$macos.tar.gz.sha256"
           test -s "$macos.BUILD"
+          # What is published is what the checksums job summed and
+          # attested: the assets SHA256SUMS lists, each as it was summed.
+          sha256sum --check --strict SHA256SUMS
+          provenance="turboembed-$tag-provenance.jsonl"
+          test -s "$provenance"
+          mapfile -t assets < <(awk '{ print $2 }' SHA256SUMS)
           for b in *.BUILD; do cat "$b"; echo; done > notes
           ../scripts/publish-release.sh "$GITHUB_REF_NAME" notes \
-            *.tar.gz *.tar.gz.sha256 *.zip *.zip.sha256 *.jar *.jar.sha256 *.pom *.pom.sha256 *.whl *.whl.sha256
+            "${assets[@]}" *.sha256 SHA256SUMS "$provenance"
+
+  # Uploads the two Python wheels to PyPI once the GitHub release is out:
+  # turboembed-proto first, then the turboembed client library that
+  # requires it. PyPI's trusted publishing authorizes this job by its
+  # workflow and the `pypi` environment, so no token is stored
+  # (docs/release.md, PyPI). Each wheel must be the one SHA256SUMS lists
+  # and attests, and PyPI must not already hold its name with other
+  # bytes. A file PyPI already holds is then skipped, so a re-run
+  # finishes an upload that stopped half way, and check-pypi-sums.sh
+  # requires PyPI's copy of each wheel to be the bytes this release built.
+  pypi:
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && needs.publish.result == 'success' }}
+    needs: publish
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/turboembed/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: proto-and-stubs
+          path: stubs
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-checksums
+          path: sums
+      - name: one wheel of each, as SHA256SUMS lists it, in a directory of its own
+        run: |
+          shopt -s nullglob
+          proto=(stubs/turboembed_proto-[0-9]*-py3-none-any.whl)
+          client=(stubs/turboembed-[0-9]*-py3-none-any.whl)
+          if ((${#proto[@]} != 1 || ${#client[@]} != 1)); then
+            echo "error: expected one turboembed_proto and one turboembed wheel, found: $(ls stubs/*.whl)" >&2
+            exit 1
+          fi
+          mkdir -p pypi/proto pypi/client
+          mv "${proto[0]}" pypi/proto/
+          mv "${client[0]}" pypi/client/
+          proto_name="$(basename "${proto[0]}")" client_name="$(basename "${client[0]}")"
+          awk -v p="$proto_name" -v c="$client_name" '$2 == p || $2 == c' sums/SHA256SUMS > wheels.sha256
+          [[ "$(wc -l < wheels.sha256)" == 2 ]] || { echo "error: SHA256SUMS does not list both wheels" >&2; exit 1; }
+          (cd pypi/proto && sha256sum --check --strict --ignore-missing ../../wheels.sha256)
+          (cd pypi/client && sha256sum --check --strict --ignore-missing ../../wheels.sha256)
+      - name: PyPI holds neither wheel's name with other bytes
+        run: scripts/check-pypi-sums.sh --if-listed pypi/proto/*.whl pypi/client/*.whl
+      - name: upload turboembed-proto
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: pypi/proto/
+          skip-existing: true
+      - name: upload turboembed
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: pypi/client/
+          skip-existing: true
+      - name: PyPI holds the wheels this release built
+        run: scripts/check-pypi-sums.sh pypi/proto/*.whl pypi/client/*.whl
+
+  # On a failed dry run on main (the daily run, or one started by hand),
+  # open or comment on a tracked issue that names each lane that did not
+  # pass: failures are treated as real breaks, never as flakes. A green
+  # run closes the tracked issue with that run as its evidence. The lanes
+  # are every job that a tag's publish step waits on and that a dry run
+  # runs: macos-arm64-check stands for the macOS build and its retry, and
+  # image-manifest, publish and pypi run on a tag only. A run cancelled as a
+  # whole, such as a daily run that the next one replaced, reports nothing.
+  report-release-dry-run:
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+        github.ref == 'refs/heads/main' }}
+    needs: [linux-x86_64, linux-x86_64-check, readme-quickstart, macos-arm64-check, linux-aarch64, windows-x86_64, windows-x86_64-check, android, image, proto-and-stubs, checksums]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - name: file, comment on or close the tracked issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: bash scripts/report-release-dry-run.sh "$RESULTS"

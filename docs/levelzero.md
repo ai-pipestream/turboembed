@@ -19,7 +19,7 @@ then says `0.1.0 levelzero cpu`. Its devices come before the CPU's.
   `-fintegrated-objemitter` (Ubuntu 24.04's `clang-20` builds it, and
   clang 21). Nothing of Level Zero is needed at build
   time without `levelzero-onednn`.
-- To run: the Level Zero loader (`libze_loader.so.1`, 1.10 or newer) and
+- To run on Linux: the Level Zero loader (`libze_loader.so.1`, 1.10 or newer) and
   Intel's GPU driver for it (`libze_intel_gpu.so.1`, the compute runtime,
   at Level Zero 1.9 or newer for in-order immediate lists), with the
   kernel's `xe` or `i915` driver bound to the GPU and
@@ -54,6 +54,46 @@ cargo build -p turbo --release --features levelzero
 The driver builds the SPIR-V for the device the first time a context
 needs a kernel, when a model or session is made; that build is not part
 of any run.
+
+### Windows
+
+Install the Intel graphics driver for the GPU. The backend opens
+`ze_loader.dll` and asks for GPU drivers. An Intel NPU on the same
+machine uses the [npu backend](npu.md#windows-notes). Finding the loader
+or listing the NPU alone does not confirm that an Arc GPU can run the
+encoder. Check the GPU requirements above.
+
+Some Windows builds of clang 20 and newer omit SPIR-V.
+Check for `spirv64` in `clang.exe --print-targets`. Without it, the
+kernel build can fail with `Unknown command line argument
+'--spirv-ext=+SPV_INTEL_subgroups'`.
+
+For a compiler with that target, install [MSYS2](https://www.msys2.org/)
+and install clang in its CLANG64 shell.
+
+```sh
+pacman -S --needed mingw-w64-clang-x86_64-clang
+```
+
+In PowerShell, set `TURBO_CLANG` to that compiler, adjusting the path
+to the MSYS2 installation. The build uses this compiler for the OpenCL kernels.
+Keep the MSVC Rust toolchain for the library and server.
+
+```powershell
+$env:TURBO_CLANG = Join-Path $env:SystemDrive "msys64\clang64\bin\clang.exe"
+& $env:TURBO_CLANG --print-targets | Select-String spirv64
+$env:TURBO_TEST_DEVICE = "levelzero"
+$env:TURBO_TEST_REQUIRE_LEVELZERO = "1"
+cargo build --locked -p turbo --release --features levelzero
+cargo test --locked -p turbo --features levelzero --test levelzero devices::listed_devices_match_the_driver -- --nocapture
+cargo test --locked -p turbo --features levelzero
+```
+
+The device test compares the PCI IDs from the loader with the backend
+listing. It prints each GPU name, architecture, loader and driver
+versions. The free memory field is zero when Sysman cannot report it.
+The Windows driver reads its debug settings from the registry. The
+backend leaves those settings alone.
 
 ### oneDNN for the linear layers
 
@@ -164,13 +204,13 @@ first layer once untimed, which builds its kernels, then five times timed
 from the host, each run waited for. The least time ranks, and the
 challenger replaces the incumbent (the cached choice, else the default)
 only when 5% faster. A variant whose median is more than 25% above its
-least is timed again, up to three times in all; still apart, the device
-is shared or throttling, and the session keeps the incumbent, reports
-`default`, is not cached, and an INFO line says so. The budget
-(docs/autotune.md) counts the timed runs alone; past it, what is left is
-not timed. A measured session reports `measured` and logs at INFO
-`levelzero device <n>: linear layers chosen in <ms> ms: <choice> (<bin>,
-a layer: own <ms> ms, onednn <ms> ms)`.
+least is timed again while the budget lasts, up to three times in all;
+still apart, the device is shared or throttling, and the session keeps
+the incumbent, reports `default`, is not cached, and an INFO line says
+so. The budget (docs/autotune.md) counts the timed runs alone; past it,
+what is left is not timed. A measured session reports `measured` and logs
+at INFO `levelzero device <n>: linear layers chosen in <ms> ms: <choice>
+(<bin>, a layer: own <ms> ms, onednn <ms> ms)`.
 
 ## What it does
 
@@ -180,8 +220,8 @@ a layer: own <ms> ms, onednn <ms> ms)`.
   `runtime_version`, and the driver's as `driver_version` (Intel's
   packing of it, `1.3.37020`, else the number the driver reports).
   `memory_total` is the device memory a context may allocate;
-  `memory_free` is read on each call through sysman, and is 0 (unknown)
-  where sysman is not available. `arch`, the label benchmark records are
+  `memory_free` is read on each call through DRM on Linux and Sysman
+  elsewhere. A value of 0 can mean the reading is unavailable. `arch`, the label benchmark records are
   filed under, is from the PCI device id: `b70` for 0xe223, and
   `intel-<id>` for a device not named yet.
 - **Capability.** Embed is EXPERIMENTAL at every precision, honoring
@@ -638,7 +678,20 @@ From the workspace root. Every test in `core/tests/levelzero*.rs` that
 needs a device fails when the backend lists none: a build with the
 levelzero backend that finds no GPU has run nothing on one.
 `TURBO_TEST_REQUIRE_LEVELZERO=0` lets such a test pass with a line
-saying it was skipped, for a host that has no Intel GPU.
+saying it was skipped, for a host that has no Intel GPU, or whose first
+listed GPU has no 2D block reads (an Arc A-series card or an integrated
+Xe-LPG GPU, say). That skip line gives the reason, and it is the only
+refusal that skips a listed device: a GPU refused for any other reason
+fails the test with or without the variable. So a green run with the
+variable at 0 on a machine with such a GPU has run no encoder on it.
+Naming the device with
+`TURBO_TEST_DEVICE=levelzero` does not turn the opt-out off: the encoder
+tests that pick the first listed device themselves (in `levelzero.rs`,
+`levelzero_boundaries.rs`, `levelzero_lstm.rs`, `levelzero_qa.rs`,
+`levelzero_rerank.rs`, `lookahead.rs` and `ranges`) still skip on such a
+GPU, while the tests that take their device from `TURBO_TEST_DEVICE`
+(DeBERTa, rotary, quantize) fail on it with the reason. Tests that only
+list the device or move buffers on it run on such a GPU either way.
 Some tests run only under `TURBO_TEST_DEVICE=levelzero` and say they
 were skipped without it, so a green run with neither variable set is not
 a full device run. `TURBO_TEST_REQUIRE_LEVELZERO=1` fails those tests

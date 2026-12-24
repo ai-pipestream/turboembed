@@ -103,9 +103,6 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
 /// by clock units: `3 days after 5pm` names no day.
 pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
     if super::moved_day::moves_from_now(point, d) {
-        if d.millis() % i64::from(MILLI) != 0 {
-            return None;
-        }
         return Some(Point { shift: *d, ..Point::time(TimeOfDay::Now) });
     }
     let point = super::moved_day::landed(point);
@@ -139,7 +136,18 @@ pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
 // Modifiers.
 
 pub(super) fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
-    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+    let value = tval(c, v)?;
+    if let TimeValue::Range { range, modifier } = value {
+        // A counted stretch from the reference (`next 3 days`, `within 2
+        // hours`) takes the bound, as a point does; a range with a bound
+        // or any other range keeps its own reading.
+        let counted = matches!(range, Range::Next { .. } | Range::Within { .. });
+        if !(counted && modifier.is_none()) {
+            return None;
+        }
+        return emit(c, TimeValue::Range { range, modifier: Modifier::relation(relation) });
+    }
+    let TimeValue::Point { point, modifier, clip } = value else { return None };
     if bare_unit_goes_on(point.date, c) {
         return None;
     }
@@ -188,9 +196,10 @@ pub(super) fn b_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// A bound after a comparison sign (`> 3pm`, `>= las 15:00`), built only
 /// when [`crate::time::comparison::is_time_comparison`] accepts the sign, so
 /// a parent rule (`moded_date`: `monday >\n3pm`, `lunes\n> las 15:00`)
-/// cannot wrap a sign that compares nothing.
+/// cannot wrap a sign that compares nothing, and not before a point
+/// that [`article_declines`].
 pub(in crate::lang) fn signed_bound(v: &[Value], c: &Ctx<'_>, bound: crate::engine::Build) -> Option<Value> {
-    crate::time::comparison::is_time_comparison(c).then(|| bound(v, c))?
+    (crate::time::comparison::is_time_comparison(c) && !article_declines(v, c)).then(|| bound(v, c))?
 }
 
 pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

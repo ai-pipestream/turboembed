@@ -25,8 +25,8 @@ const MODEL_FIELD: u32 = 7;
 /// `AnalyzePipelineRequest.chunk_budget`, the field a refusal of it names.
 const CHUNK_BUDGET_FIELD: u32 = 19;
 
-/// The pipeline chunker's size weight: a chunk a whole target away from
-/// the target pays what one plain sentence boundary costs
+/// The pipeline chunker's default size weight: a chunk a whole target
+/// away from the target pays what one plain sentence boundary costs
 /// (`Boundaries::UNIT`), as the chunker's other callers price it
 /// (docs/chunker-size-weight.md has the measurement behind it).
 const SIZE_WEIGHT: u32 = 1000;
@@ -42,11 +42,12 @@ pub(super) fn bad_budget(message: impl Into<String>) -> Failure {
 /// The chunker's budget: what the request asks for, over the defaults of
 /// the embedding model whose tokens it counts. `model` is the most
 /// tokens one window of that model holds and the tokens every row
-/// carries besides its text; none without an embedding model. The size
-/// weight is `SIZE_WEIGHT` at every target.
+/// carries besides its text; none without an embedding model. A zero
+/// `size_weight` keeps `SIZE_WEIGHT`.
 pub(super) fn chunk_budget(model: Option<(u32, u32)>, asked: Option<&ChunkBudget>) -> Result<Budget, Failure> {
     let (window, overhead) = model.unwrap_or((256, 0));
-    let (max_tokens, target_tokens) = asked.map_or((0, 0), |b| (b.max_tokens, b.target_tokens));
+    let (max_tokens, target_tokens, asked_weight) =
+        asked.map_or((0, 0, 0), |b| (b.max_tokens, b.target_tokens, b.size_weight));
     let max = if max_tokens == 0 { window } else { max_tokens };
     if model.is_some() && max > window {
         return Err(bad_budget(format!(
@@ -62,7 +63,8 @@ pub(super) fn chunk_budget(model: Option<(u32, u32)>, asked: Option<&ChunkBudget
         return Err(bad_budget(format!("chunk_budget.target_tokens {target_tokens} is over max_tokens {max}")));
     }
     let target = if target_tokens == 0 { (max / 2).max(1) } else { target_tokens };
-    Ok(Budget { max, target, size_weight: SIZE_WEIGHT, overhead })
+    let size_weight = if asked_weight == 0 { SIZE_WEIGHT } else { asked_weight };
+    Ok(Budget { max, target, size_weight, overhead })
 }
 
 /// The encoder options a progressive call over `loaded` opens its
@@ -85,6 +87,7 @@ pub(crate) fn served_encoder_options(loaded: &Loaded) -> EncoderOptions {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct EmbedContext {
     pub(super) served: Arc<Served>,
     pub(super) loaded: Arc<Loaded>,
@@ -114,6 +117,10 @@ impl EmbedContext {
 
     pub(super) fn sat_annotator(&self) -> Result<Arc<SatAnnotator>, Failure> {
         self.served.progressive.sat_annotator(&self.loaded, &self.encoder_options())
+    }
+
+    pub(super) fn concept_encoder(&self) -> Result<turbo_entity_linker::ConceptEncoder, Failure> {
+        self.served.progressive.concept_encoder(&self.loaded, &self.encoder_options())
     }
 
     pub(super) fn head_group(&self, steps: &[(HeadStep, Option<&str>)], who: &str) -> Result<Arc<HeadGroup>, Failure> {
@@ -225,12 +232,28 @@ pub(super) fn resolve_embed_context(
             .filter(|name| !other_model || *name != "turbo:subwords")
             .any(super::step_needs_embed);
 
-    let (who, kind) = match profile_name {
-        "" => ("pipeline".to_string(), "pipeline"),
-        name => (format!("profile '{name}'"), "profile"),
-    };
+    let who = super::who(profile_name);
+    let kind = if profile_name.is_empty() { "pipeline" } else { "profile" };
     let model = model_name.trim();
+    let optional_embed = step_names.iter().copied().any(super::concepts::is_concepts_step);
     if !needs_embed {
+        if optional_embed {
+            let needs = Needs { who, sparse: false, heads: Vec::new(), any_head: false };
+            if !model.is_empty() && !other_model {
+                let Some(st) = state else {
+                    return Err(crate::state::not_found(model));
+                };
+                let (served, loaded) = named_model(st, model, &needs)?;
+                return Ok(Some(EmbedContext { served, loaded, scope }));
+            }
+            if let Some(st) = state
+                && st.listing().iter().any(|m| m.loaded.get().is_some_and(|l| l.task == TURBO_TASK_EMBED))
+            {
+                let (served, loaded) = select_served(st, &needs)?;
+                return Ok(Some(EmbedContext { served, loaded, scope }));
+            }
+            return Ok(None);
+        }
         if !model.is_empty() && !other_model {
             refuse_unused_model(state, model, &who, kind)?;
         }
@@ -371,15 +394,18 @@ mod tests {
     }
 
     /// The budget is the model's defaults until the request asks: one
-    /// window at most, half of it aimed at, and what is asked is held to
-    /// the window and to the room a row has for text.
+    /// window at most, half of it aimed at, 1000 for the size weight, and
+    /// what is asked is held to the window and to the room a row has for
+    /// text.
     #[test]
     fn the_chunk_budget_is_the_requests_over_the_models_defaults() {
-        let ask = |max_tokens, target_tokens| ChunkBudget { max_tokens, target_tokens };
+        let ask = |max_tokens, target_tokens| ChunkBudget { max_tokens, target_tokens, size_weight: 0 };
+        let weighted = |max_tokens, target_tokens, size_weight| ChunkBudget { max_tokens, target_tokens, size_weight };
         let of =
             |model, asked: Option<ChunkBudget>| chunk_budget(model, asked.as_ref()).map_err(|f| (f.field, f.message));
-        // The size weight is 1000 at every target: one sentence boundary.
+        // A zero size_weight keeps 1000 at every target: one sentence boundary.
         let budget = |max, target, overhead| Ok(Budget { max, target, size_weight: 1000, overhead });
+        let with_weight = |max, target, size_weight, overhead| Ok(Budget { max, target, size_weight, overhead });
         // Unasked, and asked with every field 0: as before the field was there.
         assert_eq!(of(Some((510, 2)), None), budget(510, 255, 2));
         assert_eq!(of(Some((510, 2)), Some(ask(0, 0))), budget(510, 255, 2));
@@ -391,15 +417,24 @@ mod tests {
         assert_eq!(of(Some((510, 2)), Some(ask(0, 100))), budget(510, 100, 2));
         assert_eq!(of(Some((510, 2)), Some(ask(510, 510))), budget(510, 510, 2));
         assert_eq!(of(Some((510, 2)), Some(ask(3, 0))), budget(3, 1, 2));
+        // A non-zero size_weight sets the chunker's size weight, with or
+        // without max_tokens and target_tokens.
+        assert_eq!(of(Some((510, 2)), Some(weighted(0, 0, 1))), with_weight(510, 255, 1, 2));
+        assert_eq!(of(Some((510, 2)), Some(weighted(64, 32, 64))), with_weight(64, 32, 64, 2));
+        assert_eq!(of(Some((510, 2)), Some(weighted(64, 32, 1000))), budget(64, 32, 2));
+        assert_eq!(of(Some((510, 2)), Some(weighted(64, 32, 8000))), with_weight(64, 32, 8000, 2));
+        assert_eq!(of(None, Some(weighted(0, 0, u32::MAX))), with_weight(256, 128, u32::MAX, 0));
         // No embedding model has no window to hold the budget to.
         assert_eq!(of(None, Some(ask(1000, 0))), budget(1000, 500, 0));
         assert_eq!(of(None, Some(ask(1, 0))), budget(1, 1, 0));
         // Refused, naming the field.
         for (asked, says) in [
             (ask(511, 0), "max_tokens 511 is over the 510 tokens one window"),
+            (weighted(511, 0, 64), "max_tokens 511 is over the 510 tokens one window"),
             (ask(2, 0), "max_tokens 2 leaves no room for text: every row carries 2 tokens"),
             (ask(1, 0), "max_tokens 1 leaves no room for text"),
             (ask(64, 65), "target_tokens 65 is over max_tokens 64"),
+            (weighted(64, 65, 8000), "target_tokens 65 is over max_tokens 64"),
             (ask(0, 511), "target_tokens 511 is over max_tokens 510"),
         ] {
             let (field, message) = of(Some((510, 2)), Some(asked)).unwrap_err();

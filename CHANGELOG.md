@@ -269,6 +269,17 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-bundle make` builds the BGE v1.5 bundles (small, base, large)
+  with a second NPU graph, `openvino-embeddings-f16`, which starts at
+  word embeddings gathered on the host. A load still takes the token-id
+  graph unless it names the other (#4918, docs/npu.md).
+- `turbo_model_load_desc` loads a bundle with a `turbo_model_desc`,
+  whose `graph_input` chooses among the bundle's artifacts for the
+  device by where their graph starts (`TURBO_GRAPH_INPUT_TOKEN_IDS` or
+  `TURBO_GRAPH_INPUT_EMBEDDINGS`). On an npu device the
+  `TURBO_NPU_GRAPH_INPUT` variable makes the same choice for a load that
+  names none, so the MiniLM bundle's host-gather IR runs without
+  resealing it (#942, docs/npu.md).
 - The zoo index lists `minishlab-potion-base-8m`, the potion-base-8M
   static model as a sealed encoder bundle (`TYPE_ENCODER_BUNDLE`,
   `CLASS_PERMISSIVE`), its files published in this repository's
@@ -851,6 +862,14 @@ In what a release holds:
   the Java Maven stub artifact and the Python wheel, generated with
   pinned `protoc`, gRPC and protobuf versions (docs/release.md); this is
   the first tag to carry them (#1345, #1366).
+- `SHA256SUMS` over every asset of the release; their build provenance,
+  one SLSA attestation signed by the release workflow, as
+  `turboembed-v<version>-provenance.jsonl` and in the repository's
+  attestations; and `install.sh` (Linux, macOS) and `install.ps1`
+  (Windows), which check an archive against the manifest and, where the
+  GitHub CLI is installed, its provenance before unpacking it, with
+  `TURBO_INSTALL_REQUIRE_CHECKSUM` and `TURBO_INSTALL_REQUIRE_ATTESTATION`
+  to make either check mandatory (docs/setup/verify-downloads.md) (#4724).
 - `turboembed-<version>-py3-none-any.whl`, the Python client library
   over the gRPC API (`clients/python/turboembed`): typed embeddings
   (`ModelInfer`, split at the model's `max_batch`), reranking with
@@ -859,6 +878,12 @@ In what a release holds:
   tokens, TLS and mutual TLS, priority lanes and deadlines on every call.
   It requires `turboembed-proto` of the same version and runs no model in
   the Python process (#3733).
+- The release uploads both Python wheels to PyPI once the GitHub
+  release is published, `turboembed-proto` and then `turboembed`, through
+  trusted publishing, and checks that PyPI holds the bytes it built. The
+  wheels carry core metadata 2.4 (`License-Expression`, `License-File`
+  under `.dist-info/licenses/`), which PyPI requires for licence files,
+  and every build checks them as PyPI checks an upload (#4722).
 - The model zoo image, `server/Dockerfile.zoo`, with its docker compose
   file and RustFS, built from the tree; the release does not publish it
   (docs/zoo-container.md) (#1685, #1692).
@@ -906,6 +931,10 @@ In what a release holds:
   margin between them. `Chunker::fill_and_cut` is the library call. The
   comment on `SearchChunkRow.cut_margin` now says it holds the chunk's
   cost, not a margin (docs/grpc-inspect.md) (#4492).
+- `ChunkBudget.size_weight` (field 3) on `AnalyzePipelineRequest`: sets
+  the `turbo:chunker` size weight in boundary cost units; 0 keeps the
+  1,000 default (docs/grpc-analysis.md, docs/chunker-size-weight.md)
+  (#4520).
 - The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
   trained on UD English EWT r2.18, share-alike and fetched from this
   repository's releases only after the user accepts CC BY-SA 4.0:
@@ -1033,6 +1062,22 @@ In what a release holds:
   finds the word-anchored layer of the same id
   (docs/grpc-analysis.md, What a Universal Dependencies head reads)
   (#4476).
+- A bundle's token split head (`turbo-tagger:words`) also writes the
+  punctuation the search tokens leave out, so the Universal Dependencies
+  heads that read `turbo:words` tag and parse it:
+  `She didn't answer the second question.` is read as eight words, the
+  last a full stop with its own tag, lemma and `punct` arc. Each
+  punctuation mark or symbol outside the tokens is a mark, a word in no
+  token: its `WordAnnotation` has `token_start == token_end` (the token
+  it comes before) and its own bytes as span, `subspan` and form, and a
+  C API word row has the same empty token range. `turbo:tokens` and what
+  search indexes are unchanged, a token takes no lemma, tag or arc from
+  a mark, and `FormatDocument` `conllu` writes a row for each mark. A
+  caller that counted `turbo:words` rows, or the rows of the layers
+  anchored to them, now counts the marks too, and a sentence with
+  punctuation is read a second time by its words when a tagging step
+  runs beside the split step (docs/grpc-analysis.md, What a Universal
+  Dependencies head reads) (#4495).
 - `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
   its target with a size weight of 1,000, one sentence boundary, at
   every target; it was twice the target, which left the target with
@@ -1151,8 +1196,57 @@ In what a release holds:
   session's limit, and the device session gauges count each session
   (#3684).
 
+- `turbo-kserve`: a `turbo:gliner` or `turbo:zero-shot-relations` step
+  that finds every encoder session of its GLiNER, GLiNER2 or GLiREL
+  package taken waits in its call's `x-turbo-priority` lane, as an
+  embedding step waits for its model, where it used to wait with no
+  limit. The wait ends with `DEADLINE_EXCEEDED` when the call's
+  deadline passes and stops when the client goes away, and a step that
+  asks while 128 asks already wait fails at once. Such a package now
+  has the `turbo_kserve_model_session_requests_total`,
+  `turbo_kserve_model_queue_wait_seconds` and
+  `turbo_kserve_model_session_hold_seconds` series, and `/metrics` adds
+  `turbo_kserve_model_queue_depth`, the asks waiting in each lane of
+  every model (docs/gliner.md, Sessions and limits in the server;
+  docs/metrics.md) (#4725).
+- `turbo-kserve` refuses to start with `--max-message-bytes`
+  (`TURBO_KSERVE_MAX_MESSAGE_BYTES`) over 2 GiB, the most one protobuf
+  message may be. `--max-stream-bytes` counts the frames of a whole
+  call, each a message of its own, and may still be set past 2 GiB
+  (docs/grpc.md, #4787).
+
+- `turbo-kserve`: an `AnalyzeDocumentProgressive` step whose ask for a
+  session is refused because the model's queue is full now fails with
+  `TURBO_E_BUSY`, the code a unary call refused by the same queue gets,
+  where it reported `TURBO_E_INTERNAL`: the embedding steps,
+  `turbo:sat`, the `turbo-tagger:` head steps, `turbo:rerank`,
+  `turbo:extractive-qa`, `turbo:gliner` and `turbo:zero-shot-relations`.
+  The step's `AnalysisStepFailure` and each layer it could not write
+  carry the new error kind `LAYER_ERROR_KIND_BUSY` (16), and
+  `turbo_kserve_steps_total` counts the step under `TURBO_E_BUSY`. A
+  client generated before this reads the kind as an unknown number. A
+  document graph records such a failure as a new error record, which an
+  older reader refuses (docs/grpc.md, Flags; docs/gliner.md, Sessions
+  and limits in the server). In the library the same holds for an
+  annotator whose encoder run a run gate or session source refuses with
+  `BUSY`: it fails with `Error::Busy`, and `SchemaAnnotator` does too,
+  through the new `ExtractError::Busy` (docs/schema-extract.md, Layers)
+  (#4776).
+
 ### Fixed
 
+- `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
+  now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
+  `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over
+  `turbo:words` when a request runs a bundle's token split head and no
+  token-anchored layer of the same kind is present: one-word tokens take
+  their word's lemma and tag, split tokens join their words' non-empty
+  lemmas in order with a single space, word dependency arcs contract onto
+  their owning tokens with intra-token arcs dropped for entity modality
+  and negation scoping, and `InspectDocumentWindow` labels one-word
+  tokens from `WordPosTags` while showing split tokens' words on
+  `turbo:tokens` and `turbo:words` (docs/grpc-analysis.md,
+  docs/grpc-inspect.md, #4496).
 - `FormatDocument` `conllu` no longer writes empty LEMMA, UPOS, FEATS,
   HEAD and DEPREL columns for a graph that has a `turbo:words` layer
   beside token-anchored tags, lemmas or dependencies (a bundle with a

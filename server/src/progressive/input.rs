@@ -157,6 +157,7 @@ pub(super) fn build_pipeline(
         None => (req.model.as_str(), req.relation_model.as_str()),
     };
     let open_span = config::open_span(req.open_span.as_ref()).map_err(plain)?;
+    let relations = config::relations(req.relations.as_ref()).map_err(plain)?;
     compile_analyzer_with_state(
         initial_doc,
         &step_names,
@@ -168,11 +169,12 @@ pub(super) fn build_pipeline(
             redaction: redaction.as_ref(),
             open_span,
             ensemble: req.open_span.as_ref().and_then(|s| s.ensemble.as_ref()),
-            relations: config::relations(req.relations.as_ref()),
+            relations,
             relation_model,
             vocabulary: req.vocabulary.as_ref(),
             chunk_budget: req.chunk_budget.as_ref(),
             query: pinned.as_ref().and_then(|p| p.query.as_ref()).or(req.query.as_ref()),
+            concepts: req.concepts.as_ref(),
             scope,
         },
     )

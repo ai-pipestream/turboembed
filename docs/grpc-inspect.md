@@ -51,6 +51,20 @@ When both filter fields are supplied, a layer must match both constraints.
 Unknown pairs produce no annotations. Text, offsets, summary metadata,
 document chips and heatmaps retain the same behavior as `filter_layers`.
 
+`turbo:tokens` annotations take their label and score from a bound
+`PosTags` layer, or from bound `Words` and `WordPosTags` layers when
+`PosTags` is absent: a one-word token carries its word's tag and
+probability (or `token` when untagged), and a split token lists its words
+in order (`form/tag` joined by spaces with the minimum word probability
+when tagged, or forms joined by spaces otherwise). `turbo:words`
+annotations cover each syntactic word's byte subspan when present or its
+surface token span otherwise, carrying the word's `WordPosTags` tag when
+its form equals the span slice (`form/tag` when an expanded form differs
+from the slice, such as `de/ADP` and `el/DET` over `del`) and `word` (or
+the expanded form) when untagged. A mark, a word outside every token
+(the full stop a split head's layer holds, docs/grpc-analysis.md), is
+an annotation over its own bytes and adds nothing to a token's label.
+
 ### Heatmaps
 
 Heatmaps come from `turbo_analysis_layers::DocumentHeatmap::build_instances`.
@@ -226,9 +240,18 @@ text is the caller's own and is not returned.
 ## ListOutputFormats and FormatDocument
 
 `ListOutputFormats({})` returns descriptors sorted by `format_id` for
-`brat`, `conllu`, `csv`, `jsonld`, `markdown`, `tsv` and `warc`.
+`brat`, `concepts-csv`, `concepts-jsonl`, `conllu`, `csv`, `jsonld`,
+`markdown`, `tsv` and `warc`.
 Use each descriptor's media type, extension, required layers, `binary`
 and `lossless` fields instead of guessing from the ID.
+
+`jsonld` includes `"turbo:concepts"` under `"layers"` whenever the graph
+carries `turbo:concepts`, setting `"@id"` on each `turbo:ConceptTag` entry to
+the canonical concept IRI alongside projected `start`, `end`, `fragments`,
+`text`, `schemeId`, `prefLabel`, `score`, `providerId`, `candidatePath`, and
+`inputSource` in the requested `offsets` mode. `concepts-jsonl` and
+`concepts-csv` require `turbo:concepts` on the graph and export one LF-delimited
+JSON object or one RFC 4180 CRLF CSV row per linked concept occurrence.
 
 `FormatDocument` takes the graph, `format_id`, `offsets`, and an optional
 `doc_id`. IDs are trimmed; an empty document ID becomes `doc`. Empty or
@@ -252,6 +275,14 @@ naming the layer and the first word that is not its token: one of the
 words of a split token, a word over several tokens, or the word of
 another token. A column is never `_` because its layer sits on the other
 units.
+
+A mark, a word outside every token, is a row of its own among its
+sentence's words: its form and the range in its last column are those
+of its own bytes, the word before it carries `SpaceAfter=No` when
+nothing parts the two, and it is never under a range line. So a
+graph from a bundle with a split head and a parser gives
+`She didn't answer the second question.` eight rows, the last the full
+stop with its `punct` arc.
 
 A pipeline that anchors one column to the words and another to the tokens
 therefore formats every document until the first one with a split token,

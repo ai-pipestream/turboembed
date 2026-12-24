@@ -384,11 +384,18 @@ cargo +1.99 test --release --locked -p turbo-gliner --test precision_eval -- --n
 `TASK_OPEN_SPAN`. `AnalyzeDocumentProgressive` runs `turbo:gliner` when
 `model` names that package and `open_span` supplies 1 to 32 labels, a threshold,
 and flat or nested decoding. Optional parallel `prompts` carry aliases,
-descriptions, or annotation guidelines without changing output labels. Empty
-prompts use the labels. Schema digests cover labels, prompts, threshold, and
-mode. The complete prompt prefix must fit the encoder context; an oversized
-request is refused rather than truncated. The step writes `Entities`, `Decisions`, and
-`Evidence<Entities>` in one step. `turbo:subwords` uses the same checkpoint's
+descriptions, or annotation guidelines without changing output labels; empty
+prompts use the labels. Alternatively, `OpenSpanSchema.label_specs` supplies
+structured `OpenSpanLabel` entries (`name`, optional `prompt`, optional RFC 3987
+absolute concept `iri`, and optional concept `scheme`), allowing labels from
+different ontology schemes to share a surface name while copying each label's
+`iri` and `scheme` onto every produced `Entities` row, `Evidence<Entities>` row,
+typed `EntityAnnotation` and `EntityVote`, and ensemble consensus winner. A
+non-absolute `iri` or blank/control-character `scheme` is refused with
+`TURBO_E_INVALID_ARGUMENT`. Schema digests cover labels, prompts, concept
+bindings, threshold, and mode. The complete prompt prefix must fit the encoder
+context; an oversized request is refused rather than truncated. The step writes
+`Entities`, `Decisions`, and `Evidence<Entities>` in one step. `turbo:subwords` uses the same checkpoint's
 SentencePiece tokenizer, including fused byte fallback and source-safe piece
 offsets, so `turbo:chunker` needs no second embedding bundle. Case folding is
 available as `turbo:normalize:case-fold` with source-projected layers.
@@ -410,9 +417,10 @@ a single `--model` `bundle=` path
 across CPU, CUDA, Level Zero, Metal and Hailo when the package carries its
 sealed `encoder-bundle/` subdirectory
 ([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)).
-Accept-first GLiREL packages (`CC-BY-NC-SA-4.0`) require `--catalog-dir` and a
-user with recorded licence acceptance (`--catalog-user` at startup or
-`LoadBundleRequest.user` on `LoadBundle`). Name a
+For accept-first GLiREL packages (`CC-BY-NC-SA-4.0`), the server checks the
+user's acceptance in the catalog or zoo home unless the operator accepts
+at startup or the caller accepts for that load
+([Licences at load](kserve.md#licences-at-load)). Name a
 package with `--model`, for example
 `--model bundle=/models/gliner,device=cuda:0,sessions=1`,
 `--model bundle=/models/gliner,device=select,sessions=1`, or load it with
@@ -581,9 +589,32 @@ a run, not the model's limit:
   `turbo:zero-shot-relations` step takes an idle session for its encoder
   run and gives it back, so that many steps encode at the same time when
   the backend runs those sessions together. A backend that locks the
-  model for a run still runs one of them at a time. A step that finds
-  every session taken waits for one; it is not refused. Each session
+  model for a run still runs one of them at a time. Each session
   holds its own device memory for `max_batch` rows of `max_seq` tokens.
+- A step that finds every session taken waits for one in its call's
+  priority lane (`x-turbo-priority`, `interactive` when the call names
+  none), behind the asks already waiting there, as an embedding step
+  waits for a session of its model ([grpc.md](grpc.md), Flags). The
+  wait is inside the call: once the call's deadline (`grpc-timeout`)
+  passes, the stream ends with `DEADLINE_EXCEEDED`, and once the client
+  goes away the step stops waiting; neither takes a session, and a step
+  with more encoder runs to make stops before the next one. The wait
+  itself is bounded too: a step that asks while 128 asks already wait
+  in the package's two lanes (`MAX_QUEUE_DEPTH`) is not queued. It
+  fails at once with `TURBO_E_BUSY`, the code of a unary call refused
+  by a full queue: its `AnalysisStepFailure` carries that code, the
+  layers it could not write have the error kind
+  `LAYER_ERROR_KIND_BUSY`, and the call goes on with the steps that do
+  not need it. Nothing is wrong
+  with the text or the package, so the same call may be made again.
+  Each ask, how
+  long it waited and how long the session was held are in the
+  package's `turbo_kserve_model_*` series, and the asks waiting now in
+  `turbo_kserve_model_queue_depth` ([metrics.md](metrics.md)). A
+  library caller has no lanes: `Model::with_run_gate`,
+  `Gliner2Relations::with_run_gate` and `GlirelRelations::with_run_gate`
+  put a host's own gate in front of the sessions, and without one a
+  call waits for a session as long as it takes.
 - `max_batch` is the rows a GLiNER session takes in one run. The windows
   of a long document go through the encoder that many at a time, and the
   heads read each window's rows apart, so a window's entities do not
@@ -840,6 +871,24 @@ evaluates contiguous partitions on independent model sessions and restores
 their original order. Per-sentence prompt batches fit the encoder context and
 decode together when guidelines are long. `train-gliner` uses the same batches
 and remaps gold label indexes for each batch.
+Before training, `train-gliner` removes from each corpus's train split the
+sentences that match, ignoring case, spacing and punctuation (letters and
+digits only, HTML character references and PTB bracket tokens dropped), a
+dev or test sentence of any corpus in the mix, its own included, and records
+the count in that corpus's `skipped` and `split`. Dev and test are left as
+published. On `wnut17,multiconer2-en` it removes 450 MultiCoNER train
+sentences: in the published train, 15 repeat a dev sentence and 449 a test
+sentence (14 repeat both).
+`eval-gliner --leave-out-train-matches --trained-on <ids> --trained-on-dir
+<dirs>` instead leaves out of scoring the dev and test sentences that match
+a train sentence, as published, of the corpora named there: the ones the
+scored model was trained on, whichever corpora the evaluation reads. The
+receipt's `split` names them. So a model trained before this removal can be
+scored on the sentences it never saw (on `wnut17,multiconer2-en`, 11 dev and
+1,751 test sentences are left out). Only equal keys are caught. A sentence
+that differs by a typo (the MultiCoNER test adds keyboard noise), or that
+another corpus splits at different sentence boundaries, still matches
+nothing.
 A type is held out from this recipe, not proven absent from the pretrained
 checkpoint's own training data.
 This is an evaluation path, not evidence that the checkpoint passes a corpus's

@@ -29,7 +29,10 @@ fn layers(view: &View) -> (Sentences, Tokens, Terms) {
         at += line.len();
     }
     let tokens = Tokens { spans: tokens, sentence: Some(sentence) };
-    let (terms,) = TermAnnotator::for_language("en").unwrap().annotate((view, &tokens, None, None, None)).unwrap();
+    let (terms,) = TermAnnotator::for_language("en")
+        .unwrap()
+        .annotate((view, &tokens, None, None, None, None, None, None))
+        .unwrap();
     (Sentences { spans: sentences }, tokens, terms)
 }
 

@@ -4,6 +4,7 @@ use turbo_relation::{
     Mention, RelationError, RelationScorer, Relations, ZeroShotRelationAnnotator, ZeroShotRelationConfig,
 };
 
+use super::super::cache::CallScope;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::metrics::DeviceQueue;
 use crate::state::{RelationPackage, State};
@@ -12,11 +13,14 @@ use crate::state::{RelationPackage, State};
 pub(super) struct RelationTarget {
     model: RelationPackage,
     queue: Option<DeviceQueue>,
+    /// The call's lane and cancellation flag: the package's encoder runs
+    /// ask for their sessions under them (`PackageLanes`).
+    scope: CallScope,
 }
 
 impl RelationTarget {
     pub(super) fn untracked(model: RelationPackage) -> Self {
-        Self { model, queue: None }
+        Self { model, queue: None, scope: CallScope::default() }
     }
 }
 
@@ -50,11 +54,13 @@ impl RelationScorer for RelationTarget {
         out: &mut Vec<f32>,
     ) -> Result<(), RelationError> {
         let _queue = self.queue.as_ref().map(|queue| queue.enter(1));
+        // The encoder run below asks for its session on this thread.
+        let _scope = self.scope.enter();
         self.model.score(text, mentions, pairs, labels, out)
     }
 }
 
-pub(super) fn open(state: Option<&State>, name: &str) -> Result<RelationTarget, Failure> {
+pub(super) fn open(state: Option<&State>, name: &str, scope: CallScope) -> Result<RelationTarget, Failure> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Failure::new(
@@ -74,11 +80,11 @@ pub(super) fn open(state: Option<&State>, name: &str) -> Result<RelationTarget, 
     let model = served.relations.get().cloned().ok_or_else(|| {
         Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("model {name} is not a GLiNER2 or GLiREL relation package"))
     })?;
-    Ok(RelationTarget { model, queue: DeviceQueue::for_package(state, &served) })
+    Ok(RelationTarget { model, queue: DeviceQueue::for_package(state, &served), scope })
 }
 
 pub(super) fn add(builder: Builder, model: RelationTarget, config: ZeroShotRelationConfig) -> Result<Builder, Failure> {
     let annotator = ZeroShotRelationAnnotator::new(config, model)
-        .map_err(|error| Failure::new(TURBO_E_INVALID_ARGUMENT, 0, error.to_string()))?;
+        .map_err(|error| Failure::new(TURBO_E_INVALID_ARGUMENT, 15, error.to_string()))?;
     Ok(builder.add(annotator).step(EvidenceStep::new(Key::<Relations>::DEFAULT)))
 }

@@ -8,9 +8,14 @@
 use crate::engine::{Ctx, Item, Rule, node, word};
 use crate::lang::en::time::r;
 use crate::lang::en::time::range as en;
+use crate::lang::en::time::{emit, tval};
+use crate::time::TimeValue;
+use crate::time::spec::Range;
 use crate::value::Value;
 
-use super::super::{AMOUNT, DPOINT, RANGE, TO, UNIT};
+use turbo_analysis_layers::{Modifier, Relation};
+
+use super::super::{AMOUNT, DPOINT, MODED, RANGE, TO, UNIT};
 
 const fn counts(cue: &'static str) -> [Item; 6] {
     [node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word(cue), node(DPOINT)]
@@ -37,6 +42,8 @@ const TUSSEN_GEREKEND: &[Item] = &[
     word("vanaf"),
     node(DPOINT),
 ];
+const NIET_NA_DE: &[Item] = &[word("niet"), word("na"), word("de"), node(RANGE)];
+const NIET_NA_HET: &[Item] = &[word("niet"), word("na"), word("het"), node(RANGE)];
 const COUNTS_GELEDEN: &[Item] = &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("geleden")];
 const TUSSEN_GELEDEN: &[Item] = &[word("tussen"), node(AMOUNT), word("en"), node(AMOUNT), node(UNIT), word("geleden")];
 
@@ -91,6 +98,43 @@ fn tussen_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::counted_ago(c, &v[0], &v[1], &v[2])
 }
 
+/// A relation before a counted stretch from the reference (`tot volgende
+/// 3 dagen`, `voor afgelopen 2 weken`, `na komende 3 dagen`) opens the
+/// stretch at its near or far edge, as the same relation on a named
+/// period point does. A counted move or a range of two bounds is no
+/// stretch and stays unbound.
+fn stretch_relation(v: &[Value], c: &Ctx<'_>, relation: Relation) -> Option<Value> {
+    let Some(TimeValue::Range { range: stretch @ (Range::Next { .. } | Range::Within { .. }), modifier }) =
+        tval(c, v.last()?)
+    else {
+        return None;
+    };
+    (modifier.relation == Relation::None)
+        .then(|| emit(c, TimeValue::Range { range: stretch, modifier: Modifier::relation(relation) }))?
+}
+
+/// `tot` before a counted stretch, as the document grammar bounds a named
+/// period: before the stretch.
+fn until_counted(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    stretch_relation(v, c, Relation::Before)
+}
+
+/// `tot` before a counted stretch, as the query grammar takes a named
+/// period in: the stretch itself, up to its end.
+pub(crate) fn until_counted_query(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    stretch_relation(v, c, Relation::Until)
+}
+
+/// `voor` before a counted stretch: before the stretch.
+fn before_counted(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    stretch_relation(v, c, Relation::Before)
+}
+
+/// `na` before a counted stretch: from the stretch's end.
+fn after_counted(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    stretch_relation(v, c, Relation::After)
+}
+
 pub(in super::super) const RULES: &[Rule] = &[
     r("range_counts_na", RANGE, 0, COUNTS_NA, after),
     r("range_counts_vanaf", RANGE, 0, COUNTS_VANAF, after),
@@ -102,4 +146,22 @@ pub(in super::super) const RULES: &[Rule] = &[
     r("range_tussen_counts_voor", RANGE, 0, TUSSEN_VOOR, tussen_before),
     r("range_counts_geleden", RANGE, 0, COUNTS_GELEDEN, ago),
     r("range_tussen_counts_geleden", RANGE, 0, TUSSEN_GELEDEN, tussen_ago),
+    // A relation word before a counted stretch binds it, as before a
+    // named period; the query grammar rebuilds the `tot` rules to take
+    // the stretch in, as `tot` before a named period. `tot` and `na`
+    // take an article as they do there; `voor de` before a period is no
+    // bound (`voor de komende week`), so it stays none here.
+    r("moded_until_counted", MODED, 0, &[word("tot"), node(RANGE)], until_counted),
+    r("moded_before_counted", MODED, 0, &[word("voor"), node(RANGE)], before_counted),
+    r("moded_after_counted", MODED, 0, &[word("na"), node(RANGE)], after_counted),
+    r("moded_until_counted_de", MODED, 0, &[word("tot"), word("de"), node(RANGE)], until_counted),
+    r("moded_until_counted_het", MODED, 0, &[word("tot"), word("het"), node(RANGE)], until_counted),
+    r("moded_after_counted_de", MODED, 0, &[word("na"), word("de"), node(RANGE)], after_counted),
+    r("moded_after_counted_het", MODED, 0, &[word("na"), word("het"), node(RANGE)], after_counted),
+    // A negated relation word bounds the stretch as the query negates the
+    // word: `niet na de afgelopen 3 dagen` runs until the stretch's end.
+    r("moded_not_before_counted", MODED, 0, &[word("niet"), word("voor"), node(RANGE)], en::b_negated_before),
+    r("moded_not_after_counted", MODED, 0, &[word("niet"), word("na"), node(RANGE)], en::b_negated_after),
+    r("moded_not_after_counted_de", MODED, 0, NIET_NA_DE, en::b_negated_after),
+    r("moded_not_after_counted_het", MODED, 0, NIET_NA_HET, en::b_negated_after),
 ];

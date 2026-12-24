@@ -236,7 +236,10 @@ is in that form and a test keeps it there.
 | `.component` | enum | no | The component a model serves: `COMPONENT_LEMMATIZER`, `COMPONENT_TOKENIZER`, `COMPONENT_SENTENCE_DETECTOR`, `COMPONENT_POS`, `COMPONENT_NAME_FINDER`, `COMPONENT_CHUNKER`, `COMPONENT_PARSER`, `COMPONENT_LANGUAGE_DETECTOR`, `COMPONENT_DOCUMENT_CATEGORIZER`, `COMPONENT_ENTITY_EXTRACTOR` (GLiNER), `COMPONENT_SCHEMA_EXTRACTOR` (GLiNER2), `COMPONENT_RELATION_EXTRACTOR` (GLiREL), `COMPONENT_EXTRACTIVE_QA`, `COMPONENT_ZERO_SHOT_CATEGORIZER` (an NLI cross-encoder), `COMPONENT_DEPENDENCY_PARSER`, `COMPONENT_COREFERENCE_RESOLVER` (mentions grouped into chains by an antecedent-ranking head), `COMPONENT_DENSE_ENCODER` (one pooled vector per text, the BGE v1.5 encoders), `COMPONENT_SPARSE_ENCODER` (SPLADE term weights), `COMPONENT_LATE_INTERACTION_ENCODER` (ColBERT token vectors), `COMPONENT_RERANKER` (one relevance score per query and passage pair, from a cross-encoder), `COMPONENT_PII_DETECTOR` (personally identifiable information spans, `turbo:pii`) and `COMPONENT_ASPECT_SENTIMENT` (aspect spans with a polarity each). Every listed model names one, except a tokenizer fetched beside a model by id. |
 | `.language` | string | no | A language tag: two or three lowercase letters, then optional `-` subtags of one to eight letters or digits. Absent for a multilingual artifact. |
 | `.format` | enum | yes | `FORMAT_SAFETENSORS`, `FORMAT_CONLLU`, `FORMAT_TEXT`, `FORMAT_TSV`, `FORMAT_CSV`, `FORMAT_PARQUET`, `FORMAT_ZIP`, `FORMAT_TAR_BZ2`, `FORMAT_PYTORCH` (a `torch.save` checkpoint in its zip form, read without running its pickle), `FORMAT_SENTENCEPIECE` (an `spm.model` with the model's `config.json`), `FORMAT_HEAD` (a binary classifier head over an encoder, `TEVH`, `TIVH` or `THEAD001`), `FORMAT_BUNDLE` (a sealed bundle directory, docs/bundle.md, whatever format each of its files has), or a packaged `.bin` archive. |
-| `.version` | string | yes | The publisher's version. Not empty. |
+| `.device_tier` | enum | no | Target hardware tier: `TIER_EDGE`, `TIER_CPU`, `TIER_GPU`, `TIER_NPU` or `TIER_HAILO`. Derived from compiled device files or total byte size when left out ("Searching the index", below). |
+| `.version` | string | yes | The publisher's version. Not empty, no leading or trailing whitespace, no `@` or control character, and no `-no-revision` or `-revision-` revision selector. |
+| `.title` | string | no | Short display title. Not empty, no leading or trailing whitespace, no control character. Derived from `.bundle.model`, `.attribution`, `.component` or `.id` when left out. |
+| `.description` | string | no | Plain one-line summary of what the artifact computes or holds, under the same rule as `.title`. Derived from the component or kind purpose, `.trained_on` and `.attribution` when left out. |
 | `.license` | SPDX string | yes | The artifact's own licence. |
 | `.license_terms` | https URL | yes | Where the artifact's publisher states that licence. |
 | `.trained_on[]` | message | yes | What the artifact was trained or derived from; empty for an artifact made from no data (a dataset, a hand-written lexicon). |
@@ -261,6 +264,11 @@ is in that form and a test keeps it there.
 | `.files[].download.compression` | `gzip` or `zstd` | yes | `gzip` is one RFC 1952 member, whose trailer CRC-32 and length must match; `zstd` is one or more RFC 8878 frames. |
 | `.files[].download.download_bytes` | uint64 | yes | The compressed bytes' size. |
 | `.files[].download.download_sha256` | 64 lowercase hex | yes | The compressed bytes' SHA-256. |
+| `.revisions[]` | message | no | Chronological corrections of this `(id, version)` ("Immutable artifacts and revisions", below), in strictly ascending `.date` order; omitted when empty. `.files[]` (and `.bundle`, when present) on the entry itself always keep the original release (`<id>@<version>-no-revision`). |
+| `.revisions[].date` | `YYYY-MM-DD` | yes | Calendar date of the revision (validated year, month, and day, leap years included), unique within the artifact and strictly after any earlier revision's `.date`. |
+| `.revisions[].reason` | string | yes | Plain-text reason the revision was published. Not empty, no leading or trailing whitespace, no control character. |
+| `.revisions[].bundle` | message | no | Updated `.bundle` manifest summary for a re-sealed `TYPE_ENCODER_BUNDLE` entry; inherits the entry's `.bundle` when omitted, and rejected on `TYPE_ANALYSIS_ARTIFACT`. |
+| `.revisions[].files[]` | message | yes | At least one file, held to every rule of `.files[]` (including `.origin` containment for `CLASS_LOCAL_ONLY` and `manifest.json` presence for `TYPE_ENCODER_BUNDLE`). |
 
 Every field of type https URL (`.license_terms`,
 `.trained_on[].license_terms`, `.origin`, `.files[].url` and
@@ -275,6 +283,225 @@ is read: it is not listed, and asking for it is an error naming the
 refused licences. The built-in index holds none; a test keeps it so.
 Refused artifacts are listed in docs/licences.md instead, with the
 reason.
+
+## Immutable artifacts and revisions
+
+Published zoo files never change in place. Once an artifact is published
+at `<id>` and `<version>`, its original `.files[]` (and `.bundle`) stay
+pinned at those exact digests forever. When a corrected artifact of the
+same version is published (a re-sealed bundle, a fixed card, or a
+re-trained head of the same version), it is appended to `.revisions[]`
+with a strictly ascending `YYYY-MM-DD` calendar `.date`, a non-empty
+plain-text `.reason`, and the revision's `.files[]` (plus an updated
+`.bundle` when a re-sealed encoder bundle changes its manifest summary):
+
+```json
+"revisions": [
+  {
+    "date": "2026-05-01",
+    "reason": "Re-seal bundle with corrected manifest metadata.",
+    "files": [
+      {
+        "path": "manifest.json",
+        "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-potion-2026-05-01/manifest.json",
+        "size": 4128,
+        "sha256": "...",
+        "sha512": "..."
+      }
+    ]
+  }
+]
+```
+
+### Reference forms and resolution
+
+`turbo-zoo` (`Index::resolve`, `Index::get`, `Zoo::fetch`, `turbo-zoo
+show`, `turbo-zoo fetch`), `TurboCatalogService` (`DescribeModel`,
+`InstallModel`, `ResolveModel`, `ReadModelFile`), and `turbo-kserve
+--model id=<ref>` accept four reference forms (`ArtifactRef`):
+
+| Reference | Resolves to | Cache directory |
+|---|---|---|
+| `<id>` | The latest revision of `<id>` (or the original release when `.revisions` is empty). | `artifacts/<id>@revision-<latest-date>/` when revised, `artifacts/<id>/` when unrevised. |
+| `<id>@<version>` | The latest revision of `<id>` at `<version>` (or the original release when `.revisions` is empty). `NotFound` when `<id>` has another version. | `artifacts/<id>@revision-<latest-date>/` when revised, `artifacts/<id>/` when unrevised. |
+| `<id>@<version>-revision-<YYYY-MM-DD>` | That exact dated revision of `<id>` at `<version>`. `NotFound` when `<version>` or `<date>` is absent. | `artifacts/<id>@revision-<YYYY-MM-DD>/` |
+| `<id>@<version>-no-revision` | Strictly the original unrevised release of `<id>` at `<version>`, even when newer revisions exist. | `artifacts/<id>/` |
+
+Because `ArtifactId` never contains `@`, `artifacts/<id>/` and
+`artifacts/<id>@revision-<date>/` never collide on disk: a deployment or
+lockfile that pins `<id>@<version>-no-revision` and another that pins
+`<id>@<version>-revision-<date>` share one cache without overwriting each
+other's verified files. A refused artifact returns `ZooError::Refused`
+under every reference form, and malformed `@` syntax returns
+`ZooError::InvalidReference`.
+
+### Refusal of in-place digest changes
+
+`Index::check_immutable_update(&published, &candidate)` and
+`Index::check_immutable_bytes(published_bytes, candidate_bytes)` reject
+any candidate index that mutates an already-published release in place:
+
+- Changing a published file's `sha256`, `sha512`, `size`, or `download`
+  metadata on `<id>@<version>-no-revision` or on any existing
+  `<id>@<version>-revision-<date>`.
+- Adding or removing files, or changing `.version` or `.bundle`, in
+  place on an already-published release.
+- Removing an already-published revision or inserting a revision whose
+  date is not after the latest published revision date.
+
+Adding a new artifact, adding further mirror locations (`.files[].also[]`)
+that serve the identical pinned digests, or appending a new chronological
+revision with its `.reason` is permitted. `turbo-zoo import-bundle`,
+`import-hf`, and `import-oci` enforce this check whenever `--into
+<zoo.json>` updates an existing index file: replacing an entry's file
+digests in place without `--revision <YYYY-MM-DD> --reason <text>` is
+refused.
+
+## Project manifest and lockfile
+
+A deployment, container image build, or CI job pins the exact set of
+artifacts and companion files it needs with two committed files
+(`analysis/zoo/src/project/mod.rs`):
+
+- `turbo-zoo.yaml` (`Project`, `analysis/zoo/src/project/yaml.rs`): the
+  desired artifact references.
+- `turbo-zoo.lock.json` (`Lockfile`, `analysis/zoo/src/project/lock.rs`):
+  every resolved artifact and every companion artifact it needs at
+  runtime (such as a DeBERTa checkpoint's standalone `*-tokenizer` entry
+  or an unbundled `KIND_HEAD` entry's base encoder and tokenizer), with
+  the exact URL, mirror URLs, byte size, SHA-256, SHA-512, and optional
+  compressed wire metadata of every file.
+
+### `turbo-zoo.yaml` format
+
+`turbo-zoo.yaml` is read and written by a zero-dependency YAML parser
+and canonical writer. Tabs, UTF-8 byte-order marks, control characters,
+unknown fields, and duplicate artifact IDs are rejected. `#` starts a
+comment at the start of a line or after spaces outside quotes.
+
+```yaml
+zoo_project_version: 1
+artifacts:
+  - minishlab-potion-base-8m@1
+  - symspell-frequency-dictionary-en-82-765
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `zoo_project_version` | uint32 | yes | `1`. Any other format version is rejected. |
+| `artifacts` | list | yes | `[]` when empty, or a block list of `- <ref>` (or `- ref: <ref>`) entries at a consistent space indentation. Each `<ref>` is an `ArtifactRef` (`<id>`, `<id>@<version>`, `<id>@<version>-revision-<YYYY-MM-DD>`, or `<id>@<version>-no-revision`), unquoted or single/double quoted, with at most one entry per artifact `id`. |
+
+### `turbo-zoo.lock.json` format
+
+`turbo-zoo.lock.json` is strict JSON in canonical two-space indented
+form ending with a newline (`serde_json` with unknown fields rejected),
+sorted deterministically by `artifacts[].id`:
+
+```json
+{
+  "zoo_lock_version": 1,
+  "artifacts": [
+    {
+      "id": "symspell-frequency-dictionary-en-82-765",
+      "version": "c239062ae02961df18ab7da1671d01b4388204e0",
+      "requested": true,
+      "kind": "KIND_LEXICON",
+      "language": "en",
+      "format": "FORMAT_TEXT",
+      "license": "MIT",
+      "license_terms": "https://github.com/wolfgarbe/SymSpell/blob/c239062ae02961df18ab7da1671d01b4388204e0/LICENSE",
+      "trained_on": [
+        {
+          "name": "Google Books Ngram data",
+          "license": "CC-BY-3.0",
+          "license_terms": "https://storage.googleapis.com/books/ngrams/books/datasetsv2.html"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "SymSpell frequency lists by Wolf Garbe at c239062ae02961df18ab7da1671d01b4388204e0 (MIT, https://github.com/wolfgarbe/SymSpell/blob/c239062ae02961df18ab7da1671d01b4388204e0/LICENSE), compiled as the intersection of Google Books Ngram data (CC-BY-3.0, https://storage.googleapis.com/books/ngrams/books/datasetsv2.html) with SCOWL (http://wordlist.aspell.net/).",
+      "files": [
+        {
+          "path": "frequency_dictionary_en_82_765.txt",
+          "url": "https://raw.githubusercontent.com/wolfgarbe/SymSpell/c239062ae02961df18ab7da1671d01b4388204e0/SymSpell/frequency_dictionary_en_82_765.txt",
+          "size": 1332881,
+          "sha256": "c604e1121e398ae7c7fbf777f11e0a0f2fa66eda932cb9fba1321466cf3acd7b",
+          "sha512": "c89ad6785ba97e6179049e7033dc2b9c1f7d000982b24c12bfb66841c7b5344a96b7b2d6bbfa8c679bf081ffdb1da9a41fa50c2a9bf7d7aef6a02181d48c04e7"
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `zoo_lock_version` | uint32 | yes | `1`. Any other format version is rejected. |
+| `artifacts[].id` | string | yes | Unique `ArtifactId`, sorted in ascending ASCII order. |
+| `.version` | string | yes | Pinned base version of the artifact. |
+| `.revision` | object | when pinned to a dated revision | `{ "date": "YYYY-MM-DD", "reason": "..." }`. Omitted for an unrevised release or `-no-revision`; when present, files restore into `artifacts/<id>@revision-<date>/`. |
+| `.requested` | bool | yes | `true` when requested directly in `turbo-zoo.yaml`; `false` when pulled in solely as a companion of another locked entry. |
+| `.dependency_of[]` | string | when pulled in as a companion | Sorted `ArtifactId` list of locked artifacts that depend on this companion. Every locked entry must be `requested: true` or transitively reachable from a requested entry. |
+| `.type`, `.kind`, `.component`, `.language`, `.format`, `.device_tier`, `.license`, `.license_terms`, `.trained_on[]`, `.class`, `.attribution`, `.origin`, `.bundle`, `.files[]` | index schema | as in `zoo.json` | Validated by the same schema, licence-class, `origin` containment, and bundle-manifest checks as `Index::parse`. Refused licences are rejected. |
+
+### Companion resolution
+
+When resolving `turbo-zoo.yaml` against an `Index` (`Index::companions`,
+`analysis/zoo/src/project/resolve.rs`), companion artifacts in the index
+are locked transitively beside the requested entry:
+
+- **Base encoders for unbundled heads**: a `KIND_HEAD` entry without its
+  own assembled `manifest.json` (for example a `FORMAT_HEAD` linear head
+  such as `turbo-en-goemotions-bge-small-en-v1.5-head-1`) pulls in any
+  `KIND_MODEL` entry in the index matching `trained_on[].name` by
+  `bundle.model` or canonical id slug (such as `baai-bge-small-en-v1.5`,
+  including its weights, config, and `tokenizer.json`). Assembled head
+  bundles that already carry `manifest.json`, `tokenizer.json`, and
+  `weights/model.safetensors` need no external encoder entry.
+- **Standalone tokenizers**: a `KIND_MODEL` or `KIND_HEAD` entry without
+  an embedded complete tokenizer (`tokenizer.json`, `vocab.json`, or
+  `spm.model` paired with `config.json`) pulls in any matching
+  `<encoder>-tokenizer` entry in the index (for example
+  `urchade-gliner-small-v2.1` locks
+  `microsoft-deberta-v3-small-tokenizer`, and `jackboyla-glirel-large-v0`
+  locks `microsoft-deberta-v3-large-tokenizer`).
+
+### Commands: `init`, `add`, `lock`, and `sync`
+
+All four commands default to `turbo-zoo.yaml` and
+`turbo-zoo.lock.json` in the current directory, and accept `--dir <dir>`,
+`--project <file>`, and `--lock <file>` to point elsewhere:
+
+- `turbo-zoo init`: creates `turbo-zoo.yaml` and an empty
+  `turbo-zoo.lock.json`, refusing when either file already exists.
+- `turbo-zoo [--index <zoo.json>] add <ref>... [--accept-terms] [--no-fetch] [--from <dir>]`:
+  parses each `<ref>`, resolves it and its companions against the index,
+  checks licence acceptances in `$TURBO_ZOO_HOME/acceptances.json` for
+  `$USER` (recording missing acceptances first when `--accept-terms` is
+  passed), fetches and verifies every locked file into
+  `$TURBO_ZOO_HOME/artifacts/` (unless `--no-fetch` is passed), and
+  writes `turbo-zoo.yaml` and `turbo-zoo.lock.json` atomically.
+- `turbo-zoo [--index <zoo.json>] lock [--upgrade]`: resolves
+  `turbo-zoo.yaml` into `turbo-zoo.lock.json` without fetching. Without
+  `--upgrade`, already-locked entries that still satisfy their selector
+  in `turbo-zoo.yaml` keep their pinned release. With `--upgrade`, bare
+  `<id>` and `<id>@<version>` entries (and their companions) move to the
+  newest revision the index lists, while explicit
+  `<id>@<version>-revision-<date>` and `<id>@<version>-no-revision`
+  selectors stay pinned.
+- `turbo-zoo sync [--lock <turbo-zoo.lock.json>] [--offline] [--frozen] [--shippable-only] [--accept-terms] [--from <dir>]`:
+  restores every locked file into `$TURBO_ZOO_HOME/artifacts/` **from
+  the lockfile alone**, without reading `zoo.json`. When `turbo-zoo.yaml`
+  is present beside the lockfile (or when `--frozen` or `--project` is
+  passed), `sync` first checks that the lockfile covers every requested
+  entry in `turbo-zoo.yaml` with no stale entries. Every file already in
+  the cache and every newly downloaded file is verified by exact byte
+  size, SHA-256, SHA-512, and encoder-bundle `manifest.json`; any
+  tampered cached or downloaded file fails immediately with
+  `ZooError::Integrity` and leaves no corrupt file in the cache.
+  `--from <dir>` reads from a local artifact directory or `blobs/sha256`
+  store; `--offline` verifies from the existing cache alone; and
+  `--shippable-only` refuses any entry whose class is not
+  `CLASS_PERMISSIVE` (used when baking models into a container image).
 
 ## Model types
 
@@ -342,7 +569,8 @@ does not say of itself:
 | `--origin <https url>` | `origin`, for a class of `CLASS_LOCAL_ONLY`; `--base` must lie under it. |
 | `--component <COMPONENT_*>` | `component`. Without it an embedding bundle is `COMPONENT_DENSE_ENCODER`, an extractive QA bundle `COMPONENT_EXTRACTIVE_QA`, and a reranker `COMPONENT_RERANKER`. |
 | `--language <tag>` | `language`. |
-| `--into <zoo.json>` | Adds the entry to that index file, last or in the place of the entry of the same id, and writes the file in the canonical form through a temporary name. Every other entry of the file is kept, one the zoo refuses and does not list among them, and a file that does not load as an index is left as it is. A file that is absent is made holding the one entry. Without the flag the entry is printed as an index of its own. |
+| `--into <zoo.json>` | Adds a new entry to that index file (or updates an existing entry only when no published file digest or bundle summary changes in place), and writes the file in the canonical form through a temporary name. Every other entry of the file is kept, one the zoo refuses and does not list among them, and a file that does not load as an index or violates immutability is left as it is. A file that is absent is made holding the one entry. Without the flag the entry is printed as an index of its own. |
+| `--revision <YYYY-MM-DD> --reason <text>` | With `--into <zoo.json>`, appends the imported files as a new dated revision on the existing entry of `--id`, leaving the original release and earlier revisions untouched. |
 
 A file that is absent, a symlink, under a directory of the bundle that
 is a symlink, or not the bytes its manifest pins refuses the import (no
@@ -913,6 +1141,71 @@ the model from the registry alone
 the directory `TURBO_TEST_ZOO_CACHE` names when that is set: a later run
 takes the weights from there, verified against the index, and downloads
 only the small files again, so each run still reads the registry.
+
+## Searching the index
+
+`turbo-zoo search [<query>...] [options]` queries the local index (`Index::builtin()`,
+or `--index <zoo.json>`) without calling a service. External Rust clients run the
+same query engine through `Index::search(&SearchQuery) -> SearchResults`
+(`analysis/zoo/src/search.rs`).
+
+### Text matching and ranking
+
+A free-text `<query>` is split on Unicode whitespace and case-folded in pure
+Rust (ASCII fast path, plus full Unicode lower-upper-lower folding so `ß`/`ẞ`/`SS`,
+dotted `İ` and Greek final sigma `ς`/`σ` compare equal). Every query term must
+appear in at least one of the entry's `id`, effective `title`
+(`Artifact::effective_title`), or effective `description`
+(`Artifact::effective_description`). An empty or omitted `<query>` matches every
+listed entry that passes the active filters.
+
+Matches are ranked deterministically:
+
+1. Exact `id` match, then `id` prefix match, then all terms matched in `id`.
+2. Exact `title` match, then `title` prefix match, then all terms matched in `title`.
+3. Summed per-term field weights (`id` above `title` above `description`) and
+   token-boundary alignment scores.
+4. Lexicographical `id` tie-breaking.
+
+### Filters and facet dimensions
+
+Every filter narrows the matched set before facet aggregation and paging. On the
+command line, enum filters accept either the canonical index constant or the
+lowercase shorthand without its prefix:
+
+| Flag | Rust field | Values |
+|---|---|---|
+| `--component <value>` | `SearchQuery::component` | Any `Component` (`COMPONENT_POS` or `pos`, `COMPONENT_DENSE_ENCODER` or `dense-encoder`, and the rest of `.component`). |
+| `--language <tag>`, `--lang <tag>` | `SearchQuery::language` | Any valid `Language` tag (`en`, `es`, `ca`, `fi`, `it`, `mul`). |
+| `--class <value>`, `--licence <value>`, `--license <value>` | `SearchQuery::licence_class` | Any `LicenceClass` (`CLASS_PERMISSIVE` or `permissive`, `CLASS_LGPL` or `lgpl`, `CLASS_SHARE_ALIKE` or `share-alike`, `CLASS_GPL` or `gpl`, `CLASS_LOCAL_ONLY` or `local-only`, `CLASS_REFUSED` or `refused`). |
+| `--task <value>` | `SearchQuery::task` | `ZooTask` (`Artifact::zoo_task`): `TASK_EMBED` (`embed`), `TASK_RERANK` (`rerank`), `TASK_EXTRACTIVE_QA` (`extractive-qa`), `TASK_CLASSIFICATION` (`classification`), `TASK_EXTRACTION` (`extraction`), `TASK_SYNTAX` (`syntax`), `TASK_SEGMENTATION` (`segmentation`), `TASK_LEXICON` (`lexicon`), `TASK_DATASET` (`dataset`). Derived from `.bundle.task` when present, else from `.component`, `.kind` and `.format`. |
+| `--device <value>`, `--device-tier <value>` | `SearchQuery::device_tier` | `DeviceTier` (`Artifact::effective_device_tier`): explicit `.device_tier` when recorded; otherwise `None` for `KIND_DATASET`, `TIER_HAILO` (`hailo`) when any file ends in `.hef`, `TIER_NPU` (`npu`) when any file is OpenVINO IR (`openvino/...` or `.xml`), `TIER_EDGE` (`edge`) up to 64 MiB (`EDGE_TIER_MAX_BYTES`), `TIER_CPU` (`cpu`) above 64 MiB up to 768 MiB (`CPU_TIER_MAX_BYTES`), and `TIER_GPU` (`gpu`) above 768 MiB. |
+| `--all-revisions` | `SearchQuery::all_revisions` | Boolean (`false` by default). By default, superseded revisions in the same series (older `bundle.revision` builds of the same model, task and device tier, older numeric `<stem>-<n>` versions, or entries superseded by a `<id>-revision-<date>` revision) are hidden from both results and facet counts. Passing `--all-revisions` includes every revision. |
+
+`SearchResults::facets` (`SearchFacets`) reports counts across all five
+dimensions (`component`, `language`, `licence_class`, `task`, `device_tier`)
+over the full unpaged matched set, ordered by descending count and tie-broken
+by canonical constant or tag order. Values with zero matches are omitted.
+
+### Paging and output formats
+
+- `--limit <n>` (`SearchQuery::limit`, default `20`, `DEFAULT_SEARCH_LIMIT`):
+  maximum number of entries returned on the page. The CLI requires `n >= 1`; in
+  the Rust API, `limit == 0` performs a count-and-facets-only query returning
+  an empty `items` slice alongside `total` and `facets`.
+- `--offset <n>` (`SearchQuery::offset`, default `0`): zero-based index of the
+  first returned item. An offset at or past `total` returns an empty `items`
+  slice while keeping `total` and `facets` for the full matched set.
+- Human output prints the page header (`showing 1..20 of 52 results`,
+  `0 results`, or `showing 0 of N results (offset M)`), two lines per matched
+  entry (`id`, class, language, component or kind, task, device tier, version,
+  followed by indented title and summary), and the `facets:` block.
+- `--json` serializes `SearchResults` as pretty JSON (`total`, `offset`,
+  `limit`, canonical `items` entries, and `facets` lists of `{"value", "count"}`
+  objects).
+- Unknown flags, duplicate flags, missing values, invalid enum or language
+  values, and invalid `--limit` or `--offset` integers exit non-zero with a
+  diagnostic on standard error.
 
 ## Reading the index from external clients
 

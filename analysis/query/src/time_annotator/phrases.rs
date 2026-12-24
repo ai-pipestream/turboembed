@@ -1,0 +1,113 @@
+use super::*;
+
+/// English tails the window keeps with the word before them: the
+/// `time` of `night-time`, which is one part of the day as the document
+/// grammar reads it, and the possessive quarter a possessive year heads.
+pub(super) fn english_tail(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
+    // Only a hyphen that touches `night` or `time` joins them, the
+    // same test the grammar's night-time rule uses: a free-standing
+    // dash (`night - time`) keeps `time` out of the window, so a
+    // length moved from the night is not split in two.
+    let joins = |night: usize| {
+        let between = &text[ends[night] as usize..starts[k] as usize];
+        between.split_once('-').is_some_and(|(before, after)| {
+            (before.is_empty() || after.is_empty())
+                && before.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+                && after.chars().all(char::is_whitespace)
+        })
+    };
+    let night_time = word(k, "time")
+        && ((k > 0 && word(k - 1, "night") && joins(k - 1)) || (k > 1 && word(k - 2, "night") && joins(k - 2)));
+    night_time || crate::possessive::ends_counted_quarter(text, starts, ends, k)
+}
+
+/// Whether token `k` beside a cached phrase changes its reading: a
+/// modifier or a holiday name, or the `time` of `night-time`, which is
+/// one part of the day and not the cached `tomorrow night`.
+pub(super) fn changes_cached(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    k: usize,
+    trig_hi: usize,
+    spanish: bool,
+) -> bool {
+    let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
+    crate::holiday_window::changes_cached(text, starts, ends, k, spanish)
+        || (!spanish && trig_hi > 0 && word(k, "time") && word(trig_hi - 1, "night"))
+}
+
+pub(super) fn build_common_phrases(
+    inner: &TimeAnnotator,
+    phrases: &'static [&'static str],
+    reference: Option<DateTime>,
+) -> (Box<[(u32, u32)]>, Times) {
+    let mut ranges = Vec::with_capacity(phrases.len());
+    let mut out = Times::new(turbo_analysis::ViewId::SOURCE);
+    for &p in phrases {
+        let start = out.spans.len() as u32;
+        let times = inner.find(p, turbo_analysis::ViewId::SOURCE, reference);
+        for (ix, _) in times.spans.iter() {
+            out.push(times.get(ix));
+        }
+        let end = out.spans.len() as u32;
+        ranges.push((start, end));
+    }
+    (ranges.into_boxed_slice(), out)
+}
+
+impl QueryTimeAnnotator {
+    pub fn english(reference: Option<DateTime>) -> Self {
+        Self::build(TimeAnnotator::english_for_queries(), reference, COMMON_EN_TIME_PHRASES, false)
+    }
+
+    pub fn spanish(reference: Option<DateTime>) -> Self {
+        Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
+    }
+
+    pub fn with_und_as_english(mut self) -> Self {
+        if !self.und_as_english {
+            self.config_hash ^= 0x0075_6e64_5f65_6e67;
+        }
+        self.und_as_english = true;
+        self
+    }
+
+    pub(super) fn build(
+        mut inner: TimeAnnotator,
+        reference: Option<DateTime>,
+        phrases: &'static [&'static str],
+        is_spanish: bool,
+    ) -> Self {
+        inner = inner.with_inclusive_end_day();
+        if let Some(r) = reference {
+            inner = inner.with_reference(r);
+        }
+        let (phrase_ranges, common_phrases) = build_common_phrases(&inner, phrases, reference);
+        let salt = (phrases.len() as u64) | if is_spanish { 0x8000 } else { 0 };
+        let config_hash = inner.config_hash() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        Self {
+            triggers: inner.day_range_triggers(),
+            inner,
+            reference,
+            phrases,
+            phrase_ranges,
+            common_phrases,
+            is_spanish,
+            und_as_english: false,
+            spanish_default: false,
+            config_hash,
+        }
+    }
+
+    /// Read a bare `T3` as a quarter, as a Spanish-default query does.
+    /// Under any other default it is free text unless a year sits beside it.
+    pub fn with_spanish_default(mut self) -> Self {
+        if !self.spanish_default {
+            self.config_hash ^= 0x0073_7061_5f64_6566;
+        }
+        self.spanish_default = true;
+        self
+    }
+}

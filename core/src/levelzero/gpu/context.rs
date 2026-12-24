@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use super::*;
 use crate::levelzero::ze::{self, Handle};
-use crate::status::RUNTIME;
+use crate::status::{RUNTIME, UNSUPPORTED};
 
 impl Context {
     /// oneDNN for the linear layers, opened on this context the first
@@ -37,8 +37,14 @@ impl Context {
         crate::ze::say(self.log, self.log_user_data, level, message);
     }
 
-    /// The encoder's module, built for this device the first time.
+    /// The encoder's module, built for this device the first time. A
+    /// device without 2D block reads is refused as UNSUPPORTED with that
+    /// reason, as its capability cells say, without asking the driver to
+    /// build a module it would refuse.
     pub fn module(&self) -> Res<Handle> {
+        if let Err(why) = self.block_io {
+            return Err(fail(UNSUPPORTED, why.clone()));
+        }
         let mut m = self.module.lock().unwrap_or_else(|p| p.into_inner());
         let built = m.get_or_insert_with(|| self.build().map(Shared));
         built.as_ref().map(|s| s.0).map_err(|e| fail(RUNTIME, e.clone()))
@@ -76,7 +82,7 @@ impl Context {
         let rc = unsafe { (self.api.module_create)(self.handle, self.device, &desc, &mut handle, &mut log) };
         let text = self.build_log(log);
         if rc != 0 {
-            return Err(format!("levelzero: building the {label}'s kernels failed with 0x{rc:08x}: {text}"));
+            return Err(format_build_failure(label, rc, &text));
         }
         self.say(LOG_DEBUG, &format!("levelzero device {}: the {label}'s kernels are built", self.ordinal));
         Ok(handle)
@@ -348,3 +354,30 @@ pub(super) fn profiling() -> bool {
 }
 
 unsafe impl Send for Queue {}
+
+fn format_build_failure(label: &str, rc: ze::Status, log: &str) -> String {
+    let trimmed = log.trim();
+    let text = if trimmed.is_empty() { "the driver gave no build log" } else { trimmed };
+    format!("levelzero: building the {label}'s kernels failed with 0x{rc:08x}: {text}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_build_failure;
+
+    #[test]
+    fn build_failure_names_empty_and_present_logs() {
+        assert_eq!(
+            format_build_failure("encoder", 0x7000_0004, ""),
+            "levelzero: building the encoder's kernels failed with 0x70000004: the driver gave no build log"
+        );
+        assert_eq!(
+            format_build_failure("encoder", 0x7000_0004, "  \n\t  "),
+            "levelzero: building the encoder's kernels failed with 0x70000004: the driver gave no build log"
+        );
+        assert_eq!(
+            format_build_failure("head", 0x7000_0004, "error: unsupported extension\n"),
+            "levelzero: building the head's kernels failed with 0x70000004: error: unsupported extension"
+        );
+    }
+}

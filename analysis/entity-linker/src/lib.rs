@@ -7,6 +7,8 @@
 //!   lists, BM25/IDF context term statistics, and optional [`turbo_vector_index::VectorIndex`]
 //!   dense nearest-neighbor retrieval.
 //! - [`KbProvider`]: candidate-generation trait implemented by [`CatalogProvider`],
+//!   [`OntologyProvider`] (SKOS Turtle and RDF/XML, OWL classes, and Apache Ossie
+//!   YAML concept schemes indexed on the device into [`turbo_vector_index::VectorIndex`]),
 //!   [`GazetteerProvider`] (`turbo-geo` gazetteers), [`WordNetProvider`]
 //!   (`turbo-wordnet` synsets and [`turbo_wordnet::HypernymTyper`]), and
 //!   [`GlossaryProvider`] (`turbo-glossary-layers` glossaries).
@@ -32,11 +34,13 @@
 )]
 
 pub mod consolidate;
+mod context;
 mod fuzzy_index;
 pub use fuzzy_index::FuzzyLookupWork;
 pub mod kb;
 pub mod layer;
 pub mod linker;
+pub mod ontology;
 mod policy;
 pub mod providers;
 pub mod salience;
@@ -49,6 +53,11 @@ pub use consolidate::{ConsolidatorConfig, EntityConsolidator};
 pub use kb::{CatalogError, KbEntity, KnowledgeBase};
 pub use layer::{CandidateLink, LinkedEntities, LinkedEntityView, NilReason, codecs, register_codecs};
 pub use linker::EntityLinker;
+pub use ontology::{
+    Concept, ConceptEncoder, ConceptInputSelection, ConceptProviderEntry, ConceptProviderOptions, ConceptScheme,
+    ConceptTagger, ConceptTaggerConfig, EmbeddedSlices, LocalizedText, OntologyProvider, SchemeError, SchemeFormat,
+    SchemeReadOptions, read_scheme, read_scheme_path,
+};
 pub use providers::{CatalogProvider, GazetteerProvider, GlossaryProvider, KbProvider, RawCandidate, WordNetProvider};
 pub use salience::{EntitySalienceAnnotator, SalienceConfig};
 pub use scorer::{LinkerConfig, LinkerWeights, context_overlap_score, prior_score, type_compatibility};

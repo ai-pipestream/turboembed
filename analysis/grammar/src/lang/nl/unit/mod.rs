@@ -2,7 +2,7 @@
 mod lexicon;
 mod rules;
 
-use super::{DIMS, DUTCH, NUMERAL};
+use super::{DIMS, DUTCH, NUMERAL, SignedKind};
 use crate::engine::{Ctx, Dim, Grammar, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 use crate::lang::unit_pack::{self, *};
 use crate::unit::{Angle, Temperature, Unit};
@@ -18,6 +18,12 @@ pub struct DutchUnits {
 pub static DUTCH_UNITS: DutchUnits = DutchUnits { lexicon: OnceLock::new() };
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
+/// Whether `word`, in the lexer's lookup form, names a Dutch measure or
+/// currency unit: the guard the signed-year bound reads (`> 2016 km`).
+pub(crate) fn measure_unit_word(word: &str) -> bool {
+    crate::unit::is_measure_word(lexicon::WORDS, word)
+}
+
 impl Grammar for DutchUnits {
     fn name(&self) -> &'static str {
         "nl-units"
@@ -26,7 +32,7 @@ impl Grammar for DutchUnits {
         crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, unit_pack::entries::<lexicon::Words>)
     }
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::concat_rules(&RULES, &[DUTCH.rules(), rules::RULES])
+        crate::lang::signed_amount::unit_rules(&RULES, DUTCH.rules(), rules::RULES, PLAIN_NEG)
     }
     fn dims(&self) -> u16 {
         UNIT_DIMS
@@ -47,7 +53,11 @@ impl Grammar for DutchUnits {
         DUTCH.notation()
     }
     fn output(&self, dim: Dim) -> Option<Output> {
-        if matches!(dim, UNIT | QTY) { Some(Output::Quantity) } else { DUTCH.output(dim) }
+        match dim {
+            UNIT | QTY => Some(Output::Quantity),
+            PLAIN_NEG => Some(Output::Number),
+            _ => DUTCH.output(dim),
+        }
     }
     fn shadows(&self, ordinal: &Node) -> bool {
         DUTCH.shadows(ordinal)
@@ -110,7 +120,7 @@ impl Grammar for DutchUnits {
 }
 
 /// A currency prefix lexeme, without constructing a second normalized string.
-fn money_token(ctx: &Ctx<'_>, at: usize) -> bool {
+pub(super) fn money_token(ctx: &Ctx<'_>, at: usize) -> bool {
     DUTCH_UNITS.lexicon().lookup(ctx.word(at)).iter().any(|e| {
         e.dim == CODE
             || matches!(ctx.word(at), "$" | "€" | "£" | "元")
@@ -118,4 +128,24 @@ fn money_token(ctx: &Ctx<'_>, at: usize) -> bool {
                 && matches!(word::<lexicon::Words>(e.value).expect("a unit word entry").unit, Unit::Currency(_))
                 && e.flags & PREFIX != 0
     })
+}
+
+/// Whether the word at lexeme `at` names money or a temperature, by
+/// its entries in the unit lexicon.
+pub(super) fn signed_kind(ctx: &Ctx<'_>, at: usize) -> Option<SignedKind> {
+    DUTCH_UNITS.lexicon().lookup(ctx.word(at)).iter().find_map(|e| match e.dim {
+        CODE => Some(SignedKind::Money),
+        RAW => match word::<lexicon::Words>(e.value).expect("a unit word entry").unit {
+            Unit::Currency(_) => Some(SignedKind::Money),
+            Unit::Temperature(_) => Some(SignedKind::Degrees),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// Whether the word at lexeme `at` tells whose dollar follows it
+/// (`canadese`).
+pub(super) fn country(ctx: &Ctx<'_>, at: usize) -> bool {
+    DUTCH_UNITS.lexicon().lookup(ctx.word(at)).iter().any(|e| e.dim == COUNTRY)
 }

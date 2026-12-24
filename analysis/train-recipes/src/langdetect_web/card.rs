@@ -376,7 +376,10 @@ impl WebLanguageCard {
             component: Some(self.component),
             language: Some(self.language.parse().map_err(|e| bad("language", e))?),
             format: Format::OpennlpModel,
+            device_tier: None,
             version: MODEL_VERSION.to_owned(),
+            title: None,
+            description: None,
             license: self.license,
             license_terms: self.license_terms.parse().map_err(|e| bad("licence terms", e))?,
             trained_on: self.trained_on.clone(),
@@ -390,6 +393,7 @@ impl WebLanguageCard {
                 file(&s.name, sentences_url, s.size, &s.sha256, &s.sha512)?,
                 file(&d.name, documents_url, d.size, &d.sha256, &d.sha512)?,
             ],
+            revisions: Default::default(),
         })
     }
 
