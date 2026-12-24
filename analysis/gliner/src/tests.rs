@@ -40,7 +40,7 @@ fn real_checkpoint_heads_match_upstream_python() {
     let expected: Vec<f32> = serde_json::from_value(reference["logits"].clone()).unwrap();
     assert_eq!(scores.len(), expected.len());
     for (a, b) in scores.iter().zip(expected) {
-        assert!((a - b).abs() < 1e-5, "{a} != {b}");
+        assert!((a - b).abs() < 1e-7, "{a} != {b}");
     }
 }
 #[test]
