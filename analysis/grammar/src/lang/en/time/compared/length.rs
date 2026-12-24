@@ -15,14 +15,15 @@
 use turbo_analysis_layers::Relation;
 
 use crate::engine::lexer::{comparison_dash, fold};
-use crate::engine::{Ctx, Dim, Rule};
+use crate::engine::{Ctx, Dim, Node, Rule};
 use crate::lang::en::time::compose::head_words;
 use crate::lang::en::time::duration::{duration_of, modified};
 use crate::lang::en::time::range::past_cue_hyphen;
 use crate::time::ComparisonCue;
+use crate::time::comparison::horizontal_gaps;
 use crate::value::Value;
 
-use super::super::{DT, DUR, MODED, RANGE};
+use super::super::{DUR, MODED};
 use super::head_cue;
 
 /// Whether a negation stands right before the match, spaced or joined by a
@@ -60,6 +61,19 @@ pub(crate) fn headed_length<const N: usize>(v: &[Value], c: &Ctx<'_>) -> Option<
     modified(c, v.last()?, relation)
 }
 
+/// The categories of a time grammar [`stands`] looks at. Each language
+/// numbers its own.
+pub(crate) struct Dims {
+    /// A length.
+    pub length: Dim,
+    /// A day or an instant, moved or not.
+    pub moved: Dim,
+    /// A time under a relation (`after friday`).
+    pub bound: Dim,
+    /// A range of days or instants.
+    pub range: Dim,
+}
+
 /// Whether a match of the rule `name` stands: any match of another rule,
 /// and a match of the rules here whose length no longer reading takes.
 /// That is a span the length opens (`2 hours starting 5pm`), a point moved
@@ -71,8 +85,15 @@ pub(crate) fn headed_length<const N: usize>(v: &[Value], c: &Ctx<'_>) -> Option<
 /// na vandaag`) reads nothing, and no part of it reads alone, so neither
 /// the head nor the comparison after its negation stands there. Where a
 /// range takes that day (`niet meer dan 1,5 maand vanaf 1 juli tot 15
-/// augustus`) nothing moves, and the head stands.
-pub(crate) fn stands(name: &str, c: &Ctx<'_>) -> bool {
+/// augustus`), or it goes on with its time of day (`na vrijdag om 10 uur`),
+/// nothing moves, and the head stands. A reading across a paragraph break or
+/// a skipped address is none, and neither is one that ends inside a word
+/// (`3 uur vanaf morgen` in `3 uur vanaf morgenochtend`).
+///
+/// A head reads on one line, so where the length goes on below it (`no more
+/// than 2 days`, then `and 3 hours`) the head would cut the length, and the
+/// whole length stands without it.
+pub(crate) fn stands(name: &str, c: &Ctx<'_>, dims: &Dims) -> bool {
     let inner = matches!(name, "dur_more" | "dur_less" | "dur_longer" | "dur_shorter");
     // The words of a head are those of its name: `headed_at_most_length`.
     let head = match name.strip_prefix("headed_").and_then(|n| n.strip_suffix("_length")) {
@@ -80,21 +101,45 @@ pub(crate) fn stands(name: &str, c: &Ctx<'_>) -> bool {
         None if inner && negation_before(c) => 2,
         None => return true,
     };
-    let past = |at: usize, dims: &[Dim]| dims.iter().any(|&d| c.nodes_at(at, d).any(|n| n.end as usize > c.end));
-    let of = |at: usize| c.nodes_at(at, DUR).find(|n| n.end as usize == c.end);
+    let reads = |at: usize, n: &Node| {
+        let end = n.end as usize;
+        let span = Ctx { start: at, end, ..*c };
+        let cut = c.lexeme(end - 1).is_alnum() && c.lexed.lexemes.get(end).is_some_and(|l| l.glued && l.is_alnum());
+        !cut && !span.has_paragraph_break() && !span.has_skipped_address()
+    };
+    let past = |at: usize, dim: Dim, end: usize| c.nodes_at(at, dim).any(|n| n.end as usize > end && reads(at, n));
+    // A range or a bound that starts after the length and runs past a
+    // moved point takes its anchor (`1,5 maand vanaf maandag tot vrijdag`,
+    // `1,5 maand na vrijdag om 10 uur`), so nothing moves there and the
+    // length keeps its head.
+    let anchored = |end: usize| [dims.range, dims.bound, dims.moved].iter().any(|&dim| past(c.end, dim, end));
+    // A match from `at` that takes the length with it. A range that ends
+    // where one after the length does leaves the length to its head
+    // (`al menos 3 días a partir del lunes hasta el viernes`).
+    let takes = |at: usize, dim: Dim| {
+        c.nodes_at(at, dim).any(|n| {
+            let end = n.end as usize;
+            end > c.end && reads(at, n) && !anchored(end) && !past(c.end, dims.range, end - 1)
+        })
+    };
+    let of = |at: usize| c.nodes_at(at, dims.length).find(|n| n.end as usize == c.end);
     let Some((length, node)) = (c.start + head..c.end).find_map(|at| Some((at, of(at)?))) else { return true };
-    let moved_end = c.nodes_at(length, DT).map(|n| n.end as usize).filter(|&end| end > c.end).max();
+    let goes_on = |n: &Node| n.end as usize > c.end && reads(length, n);
+    let below = |n: &Node| !horizontal_gaps(&Ctx { end: n.end as usize, ..*c }, length);
+    if c.nodes_at(length, dims.length).any(|n| goes_on(n) && below(n)) {
+        return false;
+    }
+    let moved_end = c.nodes_at(length, dims.moved).filter(|n| goes_on(n)).map(|n| n.end as usize).max();
     let moved = moved_end.is_some();
-    // A range that starts after the length and runs past the moved point
-    // takes its anchor (`1,5 maand vanaf maandag tot vrijdag`), so nothing
-    // moves there and the length keeps its head.
-    let ranged = moved_end.is_some_and(|end| c.nodes_at(c.end, RANGE).any(|n| n.end as usize > end));
-    let refused = moved && !ranged && duration_of(c, &node.value).is_some_and(|d| d.exact_move().is_none());
+    let refused = moved_end.is_some_and(|end| !anchored(end))
+        && duration_of(c, &node.value).is_some_and(|d| d.exact_move().is_none());
     if inner || refused {
         return !refused;
     }
     let unmoved = length > c.start + head || name.contains("longer") || name.contains("shorter");
-    !past(length, &[RANGE]) && !(unmoved && moved) && !(c.start + 1..length).any(|at| past(at, &[DT, MODED, RANGE]))
+    !takes(length, dims.range)
+        && !(unmoved && moved)
+        && !(c.start + 1..length).any(|at| [dims.moved, dims.bound, dims.range].iter().any(|&dim| takes(at, dim)))
 }
 
 /// The head that opens `phrase`, a length mention these rules read: the

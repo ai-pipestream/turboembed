@@ -399,11 +399,12 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
             ),
         ],
     );
-    // The profile names the first length without its head or its
-    // `or less` tail, as on main; the surfaces and free text agree.
+    // The profile names the first length with a head the grammar reads
+    // (`at least`), and without a one-word head (`over`) or an `or less`
+    // tail; the surfaces and free text agree.
     for (language, query, want, free) in [
         ("en", "videos over 5 minutes and 10 minutes or less", vec!["5 minutes", "10 minutes"], "videos less"),
-        ("en", "at least 2 years and 5 years or less", vec!["2 years", "5 years"], "least less"),
+        ("en", "at least 2 years and 5 years or less", vec!["at least 2 years", "5 years"], "less"),
         ("en", "less than 5 days and 2 days or more", vec!["less than 5 days", "2 days"], ""),
         ("es", "más de 3 días y 5 días o menos", vec!["más de 3 días", "5 días"], "menos"),
         (

@@ -135,8 +135,8 @@ fn max_in_dutch_and_spanish_keeps_its_cap() {
             "maximaal 36 uur na kerstmis en daarna",
             vec![row("maximaal 36 uur", Lte, None, None), row("kerstmis en daarna", Gte, at("2026-12-25T00:00"), None)],
             "",
-            vec!["36 uur", "kerstmis en daarna"],
-            "maximaal",
+            vec!["maximaal 36 uur", "kerstmis en daarna"],
+            "",
         ),
     ]);
 }

@@ -442,7 +442,7 @@ fn a_head_that_cannot_take_the_move_keeps_its_length() {
             "at most 36 hours after christmas or later",
             vec![row("at most 36 hours", Lte, None, None), xmas_later.clone()],
             "",
-            vec!["36 hours", "christmas or later"],
+            vec!["at most 36 hours", "christmas or later"],
             "",
         ),
         (
@@ -546,8 +546,8 @@ fn a_head_that_cannot_take_the_move_keeps_its_length() {
             "maximaal 36 uur na kerstmis of later",
             vec![row("maximaal 36 uur", Lte, None, None), row("kerstmis of later", Gte, at("2026-12-25T00:00"), None)],
             "",
-            vec!["36 uur", "kerstmis of later"],
-            "maximaal",
+            vec!["maximaal 36 uur", "kerstmis of later"],
+            "",
         ),
     ];
     let mut failures = Vec::new();

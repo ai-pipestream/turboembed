@@ -216,3 +216,66 @@ fn the_profile_reads_the_head_with_its_length() {
         assert_eq!(rows, [(surface, relation, Some(3 * DAY), relation == Until)], "{language} {query}");
     }
 }
+
+/// Neither the window before a headed length, nor the bound after it, nor
+/// the part of the length on the next line is lost or left in free text.
+#[test]
+fn a_headed_length_loses_nothing_around_it() {
+    use QueryComparisonOp::{Gte, Lte};
+    let hour = DAY / 24;
+    check(
+        "en",
+        &[
+            (
+                "last 1.5 days and at least 3 hours",
+                &["last 1.5 days|Range".to_owned(), length("at least 3 hours", "3 hours", Gte, 3 * hour)],
+                "",
+            ),
+            (
+                "no more than 2 days\nand 3 hours",
+                &[length("no more than 2 days\nand 3 hours", "2 days\nand 3 hours", Lte, 51 * hour)],
+                "",
+            ),
+            ("at most 2 days\n1 hour", &[length("at most 2 days\n1 hour", "2 days\n1 hour", Lte, 49 * hour)], ""),
+        ],
+    );
+    check(
+        "es",
+        &[
+            (
+                "dentro de 1,5 días y no más de 3 horas",
+                &["dentro de 1,5 días|Range".to_owned(), length("no más de 3 horas", "3 horas", Lte, 3 * hour)],
+                "",
+            ),
+            (
+                "no más de 2 días\ny 3 horas",
+                &[length("no más de 2 días\ny 3 horas", "2 días\ny 3 horas", Lte, 51 * hour)],
+                "",
+            ),
+            ("un mínimo de 2 horas siguientes", &["2 horas siguientes|Range".to_owned()], "un mínimo de"),
+        ],
+    );
+    check(
+        "nl",
+        &[
+            (
+                "binnen 1,5 dag en minstens 3 uur",
+                &["binnen 1,5 dag|Range".to_owned(), length("minstens 3 uur", "3 uur", Gte, 3 * hour)],
+                "",
+            ),
+            (
+                "niet meer dan anderhalve maand na vrijdag om 10 uur",
+                &[
+                    length("niet meer dan anderhalve maand", "anderhalve maand", Lte, 45 * DAY),
+                    "na vrijdag om 10 uur|Gt".to_owned(),
+                ],
+                "",
+            ),
+            (
+                "niet meer dan 3 uur vanaf morgenochtend",
+                &[length("niet meer dan 3 uur", "3 uur", Lte, 3 * hour), "vanaf morgenochtend|Gte".to_owned()],
+                "",
+            ),
+        ],
+    );
+}

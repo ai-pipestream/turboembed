@@ -62,9 +62,33 @@ fn from_december_26(surface: &str) -> Row {
     row(surface, Gte, at("2026-12-26T00:00"), None)
 }
 
+/// The heads the time grammar of a language reads as one mention with
+/// their length. The profile keeps these on the length, and reads the
+/// length alone after any other head.
+fn read_with_the_length(language: &str, head: &str) -> bool {
+    let heads: &[&str] = match language {
+        "en" => &[
+            "at most",
+            "up to",
+            "fewer than",
+            "not-exceeding",
+            "no-more-than",
+            "not-more-than",
+            "no more-than",
+            "no-greater-than",
+            "no-fewer-than",
+        ],
+        "es" => &["como máximo"],
+        "nl" => &["maximaal", "hoogstens"],
+        _ => &[],
+    };
+    heads.contains(&head)
+}
+
 /// Each query reads two filters, the length under its head and the bound
 /// on the day, and leaves nothing of the head in the free text. The
-/// profile reads the same two mentions, the length without its head.
+/// profile reads the same two mentions, the length with its head where
+/// the grammar reads the two as one ([`read_with_the_length`]).
 fn check_split(language: &str, cases: &[Case<'_>]) {
     let mut failures = Vec::new();
     for (query, (headed, op), bound, free) in cases {
@@ -73,7 +97,8 @@ fn check_split(language: &str, cases: &[Case<'_>]) {
         if got != want {
             failures.push(format!("{language} {query:?} one pass:\n   got {got:?}\n  want {want:?}"));
         }
-        let length = &headed[headed.find(|ch: char| ch.is_ascii_digit()).unwrap()..];
+        let (head, length) = headed.split_at(headed.find(|ch: char| ch.is_ascii_digit()).unwrap());
+        let length = if read_with_the_length(language, head.trim_end()) { *headed } else { length };
         let want = [length, bound.0.as_str()];
         let got = profiled(language, query);
         if got != want {
@@ -417,7 +442,8 @@ fn a_day_that_goes_on_with_a_clock_range_is_not_cut() {
     ] {
         let want = (vec![row(headed, op, None, None), bound], String::new());
         assert_eq!(one_pass(language, query), want, "{language} {query:?}");
-        let length = &headed[headed.find("36").unwrap()..];
+        let (head, length) = headed.split_at(headed.find("36").unwrap());
+        let length = if read_with_the_length(language, head.trim_end()) { headed } else { length };
         assert_eq!(profiled(language, query), [length, range], "{language} {query:?}");
     }
 }

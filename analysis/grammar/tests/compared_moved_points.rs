@@ -382,7 +382,7 @@ fn a_head_that_cannot_take_the_move_builds_no_point() {
 /// point in the document grammar either: only the English rules
 /// bound a move with it, so the length and the bound on the day
 /// stay two mentions, as on main. Dutch `en daarna` bounds the day
-/// itself, so it keeps them apart too.
+/// itself, so it keeps them apart too, and `maximaal` caps the length.
 #[test]
 fn max_in_dutch_and_spanish_builds_no_moved_point() {
     let split = |length: &str, bound: &str, modifier: &str, start: Option<i64>, end: Option<i64>| {
@@ -398,7 +398,10 @@ fn max_in_dutch_and_spanish_builds_no_moved_point() {
         ),
         (
             "maximaal 36 uur na kerstmis en daarna",
-            split("36 uur", "kerstmis en daarna", "since", Some(local("2026-12-25T00:00")), None),
+            vec![
+                ("maximaal 36 uur".to_string(), "until".to_string(), None, None),
+                ("kerstmis en daarna".to_string(), "since".to_string(), Some(local("2026-12-25T00:00")), None),
+            ],
         ),
     ] {
         assert_eq!(rows(&dutch, text), want, "{text}");
@@ -430,60 +433,69 @@ fn max_in_dutch_and_spanish_builds_no_moved_point() {
 /// A head bounds the move only in plain words on the line of the whole
 /// phrase. Broken over two lines, joined by a hyphen or an invisible
 /// separator, or before a tail that bounds the day first (`and
-/// greater`, `en hoger`), the length and the day stay two mentions.
+/// greater`, `en hoger`), the length and the day stay two mentions. A
+/// head the grammar reads with a bare length stays on its length there,
+/// a negated one also when it is joined.
 #[test]
 fn a_head_off_the_line_or_joined_builds_no_moved_point() {
     let xmas = Some(local("2026-12-25T00:00"));
-    let split = |length: &str, bound: &str, modifier: &str| {
-        vec![(length.to_string(), String::new(), None, None), (bound.to_string(), modifier.to_string(), xmas, None)]
+    let split = |length: &str, head: &str, bound: &str, modifier: &str| {
+        let length = (length.to_string(), head.to_string(), None, None);
+        vec![length, (bound.to_string(), modifier.to_string(), xmas, None)]
     };
     let english = TimeAnnotator::english();
     for (text, want) in [
-        ("under 36 hours\nafter christmas", split("36 hours", "after christmas", "after")),
-        ("at most 36 hours\r\nafter christmas", split("36 hours", "after christmas", "after")),
-        ("under 36 hours after\nchristmas", split("36 hours", "after\nchristmas", "after")),
-        ("not-exceeding 36 hours after christmas", split("36 hours", "after christmas", "after")),
-        ("no-more-than 36 hours after christmas", split("36 hours", "after christmas", "after")),
-        ("at\u{2060}most 36 hours after christmas", split("36 hours", "after christmas", "after")),
-        ("not\u{ad}under 36 hours after christmas", split("36 hours", "after christmas", "after")),
-        ("at most 36 hours after christmas and greater", split("36 hours", "christmas and greater", "since")),
+        ("under 36 hours\nafter christmas", split("36 hours", "", "after christmas", "after")),
+        ("at most 36 hours\r\nafter christmas", split("at most 36 hours", "until", "after christmas", "after")),
+        ("under 36 hours after\nchristmas", split("36 hours", "", "after\nchristmas", "after")),
+        (
+            "not-exceeding 36 hours after christmas",
+            split("not-exceeding 36 hours", "until", "after christmas", "after"),
+        ),
+        ("no-more-than 36 hours after christmas", split("no-more-than 36 hours", "until", "after christmas", "after")),
+        ("at\u{2060}most 36 hours after christmas", split("36 hours", "", "after christmas", "after")),
+        ("not\u{ad}under 36 hours after christmas", split("36 hours", "", "after christmas", "after")),
+        (
+            "at most 36 hours after christmas and greater",
+            split("at most 36 hours", "until", "christmas and greater", "since"),
+        ),
     ] {
         assert_eq!(rows(&english, text), want, "{text:?}");
     }
     assert_eq!(
         rows(&TimeAnnotator::spanish(), "como máximo 36 horas\ndespués de navidad"),
-        split("36 horas", "después de navidad", "after")
+        split("como máximo 36 horas", "until", "después de navidad", "after")
     );
     let dutch = TimeAnnotator::dutch();
     for (text, want) in [
-        ("hoogstens 36 uur\nna kerstmis", split("36 uur", "na kerstmis", "after")),
-        ("hoogstens 36 uur na kerstmis en hoger", split("36 uur", "kerstmis en hoger", "since")),
+        ("hoogstens 36 uur\nna kerstmis", split("hoogstens 36 uur", "until", "na kerstmis", "after")),
+        ("hoogstens 36 uur na kerstmis en hoger", split("hoogstens 36 uur", "until", "kerstmis en hoger", "since")),
     ] {
         assert_eq!(rows(&dutch, text), want, "{text:?}");
     }
 }
 
 /// A day that goes on with a part of it, a clock or a range of the clock
-/// is no plain day: the length and that time stay two mentions. A new
-/// paragraph goes on with nothing.
+/// is no plain day: the length with its head and that time stay two
+/// mentions. A new paragraph goes on with nothing.
 #[test]
 fn a_day_with_its_time_builds_no_moved_point() {
     let split = |length: &str, time: &str, modifier: &str, start: &str, end: Option<&str>| {
         let time = (time.to_string(), modifier.to_string(), Some(local(start)), end.map(local));
-        vec![(length.to_string(), String::new(), None, None), time]
+        vec![(length.to_string(), "until".to_string(), None, None), time]
     };
     assert_eq!(
         rows(&TimeAnnotator::spanish(), "como máximo 48 horas después del viernes por la mañana"),
-        split("48 horas", "después del viernes por la mañana", "after", "2026-07-17T12:00", None)
+        split("como máximo 48 horas", "después del viernes por la mañana", "after", "2026-07-17T12:00", None)
     );
     assert_eq!(
         rows(&TimeAnnotator::dutch(), "maximaal 36 uur na vrijdag om 10 uur"),
-        split("36 uur", "na vrijdag om 10 uur", "after", "2026-07-17T10:00", None)
+        split("maximaal 36 uur", "na vrijdag om 10 uur", "after", "2026-07-17T10:00", None)
     );
     let english = TimeAnnotator::english();
     assert_eq!(
         rows(&english, "at most 36 hours after friday from 9am to 5pm"),
-        split("36 hours", "friday from 9am to 5pm", "", "2026-07-17T09:00", Some("2026-07-17T17:00"))
+        split("at most 36 hours", "friday from 9am to 5pm", "", "2026-07-17T09:00", Some("2026-07-17T17:00"))
     );
     assert_eq!(
         rows(&english, "at most 36 hours after christmas\n\nday shift"),
@@ -492,22 +504,22 @@ fn a_day_with_its_time_builds_no_moved_point() {
 }
 
 /// A fraction of a month or a year has no exact move from a day, so no
-/// head bounds it: the length and the point stay two mentions, as they
-/// do after `less than`.
+/// head bounds it: the length with its head and the point stay two
+/// mentions, as they do after `less than`.
 #[test]
 fn a_move_with_no_exact_span_leaves_the_length_and_the_point() {
     let english = TimeAnnotator::english();
-    for (length, text) in [
-        ("less than 1.5 months", "less than 1.5 months before 2 days ago"),
-        ("less than 1.5 months", "no less than 1.5 months before 2 days ago"),
-        ("less than half a month", "no less than half a month before 2 days ago"),
-        ("less than half a year", "no less than half a year before 2 days ago"),
-        ("half a month", "no fewer than half a month before 2 days ago"),
-        ("less than two months and half a day", "no less than two months and half a day before 2 days ago"),
+    for (length, modifier) in [
+        ("less than 1.5 months", "less"),
+        ("no less than 1.5 months", "since"),
+        ("no less than half a month", "since"),
+        ("no less than half a year", "since"),
+        ("no fewer than half a month", "since"),
+        ("no less than two months and half a day", "since"),
     ] {
-        let got = rows(&english, text);
+        let text = format!("{length} before 2 days ago");
+        let got = rows(&english, &text);
         let read: Vec<_> = got.iter().map(|(s, m, start, end)| (s.as_str(), m.as_str(), *start, *end)).collect();
-        let modifier = if length.starts_with("less") { "less" } else { "" };
         assert_eq!(
             read,
             [(length, modifier, None, None), ("before 2 days ago", "before", None, Some(local("2026-07-12T00:00")))],

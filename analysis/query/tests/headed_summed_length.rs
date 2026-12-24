@@ -554,7 +554,7 @@ fn scoped_heads_sum_and_unscoped_heads_stay_apart() {
     two(TimeAnnotator::english_for_queries(), "rather than 2 days and 3 days", "2 days", "3 days");
     two(TimeAnnotator::english_for_queries(), "langer dan 2 days and 3 days", "2 days", "3 days");
     two(TimeAnnotator::spanish_for_queries(), "como mucho 2 días y 3 días", "2 días", "3 días");
-    two(TimeAnnotator::dutch_for_queries(), "minstens 2 dagen en 3 dagen", "2 dagen", "3 dagen");
+    two(TimeAnnotator::dutch_for_queries(), "minstens 2 dagen en 3 dagen", "minstens 2 dagen", "3 dagen");
     two(TimeAnnotator::dutch_for_queries(), "langer dan\n\n2 dagen en 3 dagen", "2 dagen", "3 dagen");
     two(TimeAnnotator::dutch_for_queries(), "langer dan 2 dagen en 3 nachten", "langer dan 2 dagen", "3 nachten");
     // Round 3: a Dutch inclusive head is a head of another language in

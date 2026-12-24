@@ -296,3 +296,128 @@ fn a_range_after_an_inexact_length_leaves_the_head_on_it() {
         ],
     );
 }
+
+/// A bound after the length that goes past the day it could move from,
+/// with its time of day or in one written word, takes that day too, and
+/// so does a day in another paragraph.
+#[test]
+fn a_bound_past_the_moved_day_leaves_the_head_on_the_length() {
+    use Relation::{After, Before, Since, Until};
+    let ten = ("na vrijdag om 10 uur", After, "*XXXX-WXX-5T10");
+    check(
+        dutch(),
+        &[
+            ("niet meer dan 1,5 maand na vrijdag om 10 uur", &[("niet meer dan 1,5 maand", Until, "P1.5M"), ten]),
+            (
+                "niet minder dan anderhalve maand na vrijdag om 10 uur",
+                &[("niet minder dan anderhalve maand", Since, "P1.5M"), ten],
+            ),
+            (
+                "niet meer dan 3 uur na morgenochtend",
+                &[("niet meer dan 3 uur", Until, "PT3H"), ("na morgenochtend", After, "*2026-07-15TMO")],
+            ),
+            (
+                "1,5 tot niet meer dan 3 maanden\n\nVanaf vandaag",
+                &[("niet meer dan 3 maanden", Until, "P3M"), ("Vanaf vandaag", Since, "*2026-07-14")],
+            ),
+        ],
+    );
+    let instant = ("before 2026-12-25T15:00", Before, "*2026-12-25T15:00");
+    check(
+        english(),
+        &[
+            ("no more than 3 days before 2026-12-25T15:00", &[("no more than 3 days", Until, "P3D"), instant]),
+            ("not under 1.5 days before 2026-12-25T15:00", &[("not under 1.5 days", Since, "P1.5D"), instant]),
+            (
+                "at most 1.5 months\n\nafter today",
+                &[("at most 1.5 months", Until, "P1.5M"), ("after today", After, "*2026-07-14")],
+            ),
+        ],
+    );
+}
+
+/// A head stays on one line, so a length that goes on below it is read
+/// whole and plain, never cut after its first part.
+#[test]
+fn a_head_does_not_cut_a_length_over_two_lines() {
+    use Relation::None as Plain;
+    check(
+        english(),
+        &[
+            ("no more than 2 days\nand 3 hours", &[("2 days\nand 3 hours", Plain, "P2DT3H")]),
+            ("at most 2 days\n1 hour", &[("2 days\n1 hour", Plain, "P2DT1H")]),
+            ("no-less-than 1 month\nand a half", &[("1 month\nand a half", Plain, "P1.5M")]),
+        ],
+    );
+    check(dutch(), &[("niet meer dan 2 dagen\nen 3 uur", &[("2 dagen\nen 3 uur", Plain, "P2DT3H")])]);
+    check(spanish(), &[("no más de 2 días\ny 3 horas", &[("2 días\ny 3 horas", Plain, "P2DT3H")])]);
+}
+
+/// A window of a day and a half before a length under its own head reads
+/// beside it. With no head the two are one sum.
+#[test]
+fn a_headed_length_after_a_window_leaves_the_window() {
+    use Relation::{None as Plain, Since, Until};
+    let last = "*(2026-07-12T12:00:00,2026-07-14T00:00:00,P1.5D)";
+    let within = "*(2026-07-14T00:00:00,2026-07-15T12:00:00,P1.5D)";
+    check(
+        english(),
+        &[
+            (
+                "last 1.5 days and at least 3 hours",
+                &[("last 1.5 days", Plain, last), ("at least 3 hours", Since, "PT3H")],
+            ),
+            (
+                "within 1.5 days and no more than 3 hours",
+                &[("within 1.5 days", Plain, within), ("no more than 3 hours", Until, "PT3H")],
+            ),
+            (
+                "last 1.5 days and 3 hours",
+                &[("last 1.5 days and 3 hours", Plain, "*(2026-07-12T09:00:00,2026-07-14T00:00:00,P1.5DT3H)")],
+            ),
+        ],
+    );
+    check(
+        spanish(),
+        &[(
+            "últimos 1,5 días y como máximo 3 horas",
+            &[("últimos 1,5 días", Plain, last), ("como máximo 3 horas", Until, "PT3H")],
+        )],
+    );
+    check(
+        dutch(),
+        &[("laatste 1,5 dag en hooguit 3 uur", &[("laatste 1,5 dag", Plain, last), ("hooguit 3 uur", Until, "PT3H")])],
+    );
+}
+
+/// Spanish: a point moved past the length, a day part after the bound and
+/// a range that opens after the length leave it its head, and a window
+/// that takes the length keeps it.
+#[test]
+fn a_spanish_length_keeps_its_head_beside_what_follows() {
+    use Relation::{After, None as Plain, Since, Until};
+    let morning = ("después del viernes por la mañana", After, "*XXXX-WXX-5TMO");
+    let week = ("a partir del lunes hasta el viernes", Plain, "*(2026-07-13,2026-07-17,P4D)");
+    check(
+        spanish(),
+        &[
+            (
+                "no más de 1,5 meses después del viernes por la mañana",
+                &[("no más de 1,5 meses", Until, "P1.5M"), morning],
+            ),
+            ("no más de 3h después del viernes por la mañana", &[("no más de 3h", Until, "PT3H"), morning]),
+            (
+                "no más de 2 h 30 min después del viernes por la mañana",
+                &[
+                    ("no más de 2 h", Until, "PT2H"),
+                    ("30 min después del viernes por la mañana", Plain, "*2026-07-17T08:30:00"),
+                ],
+            ),
+            ("al menos 3 días a partir del lunes hasta el viernes", &[("al menos 3 días", Since, "P3D"), week]),
+            (
+                "un mínimo de 2 horas siguientes",
+                &[("2 horas siguientes", Plain, "*(2026-07-14T00:00:00,2026-07-14T02:00:00,PT2H)")],
+            ),
+        ],
+    );
+}
