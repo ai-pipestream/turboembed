@@ -12,6 +12,7 @@ use crate::engine::Parser;
 
 mod clock;
 pub(crate) mod counted;
+mod prefix;
 #[cfg(test)]
 mod span_tests;
 
@@ -38,7 +39,7 @@ pub(crate) struct Literal<'a> {
 /// `DateTime::parse` reads one, and a fraction of a minute reads as
 /// its whole seconds.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Fraction {
+pub(super) enum Fraction {
     None,
     Second,
     Minute,
@@ -58,7 +59,7 @@ fn minute_fraction_seconds(digits: &[u8]) -> i64 {
 /// The instant a written clock names, at whole-second grain, and the
 /// field its fraction belongs to when it has one. `local` is the whole
 /// `yyyy-MM-ddTHH:mm[:ss]` text the clock ends.
-fn clock_value(local: &str, clock: &[u8]) -> Option<(DateTime, Fraction)> {
+pub(super) fn clock_value(local: &str, clock: &[u8]) -> Option<(DateTime, Fraction)> {
     if clock.len() == 5 {
         return DateTime::parse(local).map(|v| (v, Fraction::None));
     }
@@ -371,12 +372,12 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         let local = &text[start..at + 1 + clock_end];
         let mut end = at + 1 + len;
         let standalone = !text[..start].chars().next_back().is_some_and(|c| identifier(c) || matches!(c, '+' | '-'));
-        let (mut value, fraction) =
+        let (mut value, mut fraction) =
             match standalone.then(|| clock_value(local, &tail.as_bytes()[..clock_end])).flatten() {
                 Some((value, fraction)) => (Some(value), fraction),
                 None => (None, Fraction::None),
             };
-        let zone = match &tail[clock_end..] {
+        let mut zone = match &tail[clock_end..] {
             "" => region.filter(|_| value.is_some()).and_then(|r| zone::on_line(text, end, r)).map(|z| {
                 end = z.end;
                 z.zone
@@ -397,13 +398,25 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
                 }
             },
         };
+        if standalone
+            && value.is_none()
+            && let Some((resolved, cut)) = prefix::prefix_clock(&text[start..at + 1 + len], tail)
+        {
+            // The tail past the cut is malformed; it stays free text.
+            value = Some(resolved);
+            fraction = Fraction::None;
+            zone = None;
+            end = at + 1 + cut;
+        }
         consumed = end;
         dated.push((start, end));
         let mut moved = false;
         let (start, relation) = if let Some((signed, sign_relation)) = super::comparison::literal_sign(text, start, end)
         {
             (signed, sign_relation)
-        } else if let Some((at, word_relation)) = relation_prefix(text, start, parser.grammar().iso_relations()) {
+        } else if let Some((at, word_relation)) = relation_prefix(text, start, parser.grammar().iso_relations())
+            .filter(|&(at, _)| parser.grammar().iso_relation_holds(text, at))
+        {
             // A counted length before the phrase moves the instant, as
             // the chart's counted-move rules move a day (`3 days before
             // 2026-07-14` is 2026-07-11): the whole phrase is one

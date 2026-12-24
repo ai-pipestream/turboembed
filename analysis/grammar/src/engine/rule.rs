@@ -417,6 +417,14 @@ pub trait Grammar: Send + Sync + 'static {
         &[]
     }
 
+    /// Whether a relation phrase from [`Grammar::iso_relations`] binds a
+    /// timestamp in its context. Dutch `vanaf` binds only beside a
+    /// signed length (`> 5 uur vanaf 2026-07-14T15:00`); a bare `vanaf`
+    /// leaves the stamp plain, as it did before the relation table.
+    fn iso_relation_holds(&self, _text: &str, _phrase_start: usize) -> bool {
+        true
+    }
+
     /// A latent clock category that becomes output only with a recognized
     /// zone suffix. Normal selection still excludes this category.
     fn time_zone_context(&self, _dim: Dim) -> bool {

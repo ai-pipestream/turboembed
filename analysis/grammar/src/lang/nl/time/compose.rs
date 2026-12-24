@@ -175,7 +175,22 @@ fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
 /// `30 minuten na 17:00 tot 19:00` keeps its length and its range.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (!opens_inside_a_length(c) || crate::lang::en::time::range::has_no_exact_length(v, c))
-        .then(|| crate::lang::en::time::range::moved_after(v, c, TO))?
+        .then(|| crate::lang::en::time::range::moved_after(v, c, TO))
+        .filter(|_| !sign_before_a_range(c))?
+}
+
+/// Whether a comparison sign stands right before the match and a range
+/// end right after the moved point (`< 3 dagen vanaf 1 juli tot 1
+/// september`): the sign compares the length, not the moved day, so the
+/// move reads nothing and the length stays beside the range, as it does
+/// for clock units (`< 2 uur vanaf 1 juli tot 1 september`).
+fn sign_before_a_range(c: &Ctx<'_>) -> bool {
+    if !super::opens_range_end(c, c.end) {
+        return false;
+    }
+    let Some(sign) = c.start.checked_sub(1) else { return false };
+    matches!(c.word(sign), ">" | "<" | "\u{2265}" | "\u{2264}" | "\u{2a7e}" | "\u{2a7d}")
+        || sign >= 1 && c.word(sign) == "=" && matches!(c.word(sign - 1), ">" | "<")
 }
 
 /// `N vanaf <feestdag>` moves as `N na <feestdag>` does. It is new beside
@@ -191,5 +206,6 @@ fn b_moved_from_holiday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `N voor <punt>`.
 fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (!opens_inside_a_length(c) || crate::lang::en::time::range::has_no_exact_length(v, c))
-        .then(|| crate::lang::en::time::range::moved_before(v, c, TO))?
+        .then(|| crate::lang::en::time::range::moved_before(v, c, TO))
+        .filter(|_| !sign_before_a_range(c))?
 }

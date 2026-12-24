@@ -89,6 +89,13 @@ pub(crate) const GENITIVE: u8 = 1 << 6;
 const TIME_OUTPUT: [Dim; 17] =
     [BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];
 
+/// Relation words that bound an extended timestamp, read outside the
+/// chart: `vanaf` bounds it as the since bound it reads before a month
+/// or a year (`> 5 uur vanaf juli`), and the signed length beside it
+/// keeps its own reading.
+static ISO_RELATIONS: &[(&[&str], turbo_analysis_layers::Relation)] =
+    &[(&["vanaf"], turbo_analysis_layers::Relation::Since)];
+
 /// The Dutch time grammar.
 pub struct DutchTimes {
     lexicon: OnceLock<Lexicon>,
@@ -206,6 +213,32 @@ impl Grammar for DutchTimes {
 
     fn iso_datetimes(&self) -> bool {
         true
+    }
+
+    fn iso_relations(&self) -> &'static [(&'static [&'static str], turbo_analysis_layers::Relation)] {
+        ISO_RELATIONS
+    }
+
+    fn iso_relation_holds(&self, text: &str, phrase_start: usize) -> bool {
+        // `vanaf` binds a timestamp only beside a signed length: the
+        // sign compares the length, and the bound reads beside it
+        // (`> 5 uur vanaf 2026-07-14T15:00`, as `> 5 uur vanaf juli`).
+        // A bare `vanaf` leaves the stamp plain, as it always did.
+        let Some(head) = text.get(phrase_start..) else { return false };
+        if !(head.get(..5).is_some_and(|word| word.eq_ignore_ascii_case("vanaf"))
+            && !head.as_bytes().get(5).is_some_and(u8::is_ascii_alphanumeric))
+        {
+            return true;
+        }
+        let space = crate::time::comparison::horizontal_space;
+        let signed = |at: usize| {
+            let before = text[..at].trim_end_matches(space);
+            before.ends_with(['>', '<', '\u{2265}', '\u{2264}', '\u{2a7e}', '\u{2a7d}'])
+                || before.ends_with('=') && before[..before.len() - 1].trim_end_matches(space).ends_with(['>', '<'])
+        };
+        crate::time::iso::counted::words_before(text, phrase_start)
+            .get(1)
+            .is_some_and(|&(at, w)| w.bytes().all(|b| b.is_ascii_digit()) && signed(at))
     }
 
     fn time_zone_context(&self, dim: Dim) -> bool {
@@ -410,7 +443,22 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
                 || matches!(ctx.word(ctx.start + 1), "dec" | "volgende")
         }
         "moded_from" | "moded_from_de" | "moded_from_het" | "moded_from_hour" | "opening_hours" => {
-            not_amount && !matches!(before, Some("minuut" | "minuten" | "min" | "seconde" | "seconden" | "sec"))
+            // A count of minutes under a sign is a length, not a clock:
+            // `pauze > 30 minuten vanaf juli` reads its `vanaf` bound, as
+            // `> 5 uur vanaf juli` does. The guard keeps serving minutes
+            // of a clock (`10:15 minuten vanaf ...` moves, and binds
+            // nothing on its own).
+            let signed_count = ctx.start >= 2 && {
+                let p = ctx.start - 1;
+                let sign = matches!(
+                    ctx.word(p.saturating_sub(2)),
+                    ">" | "<" | "\u{2265}" | "\u{2264}" | "\u{2a7e}" | "\u{2a7d}"
+                ) || p >= 3 && ctx.word(p - 2) == "=" && matches!(ctx.word(p - 3), ">" | "<");
+                sign && ctx.lexeme(p - 1).kind == Kind::Numeral
+            };
+            not_amount
+                && (signed_count
+                    || !matches!(before, Some("minuut" | "minuten" | "min" | "seconde" | "seconden" | "sec")))
         }
         "moded_until" | "moded_until_including" | "moded_until_de" | "moded_until_het" => before != Some("terug"),
         "moded_the_start" => before != Some("aan"),
