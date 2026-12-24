@@ -269,3 +269,98 @@ fn a_glued_hour_under_a_sign_keeps_its_clock_before_a_day() {
         ],
     );
 }
+
+/// A day after a dotted figure makes it a clock after a word of prose too,
+/// and without one a sign reads the figure as a word cue does: an amount
+/// of what stands before it, on all three paths.
+#[test]
+fn a_dotted_figure_after_prose_is_a_clock_only_before_a_day() {
+    check(
+        "es",
+        &[
+            (
+                "reunión desde 15.30 hoy",
+                (&["desde 15.30|Gte|T15:30", "hoy|Range|2026-07-14"], "reunión"),
+                (&["desde 15.30|T15:30", "hoy|2026-07-14"], "reunión"),
+                &["desde 15.30|Since|T15:30", "hoy|None|2026-07-14"],
+            ),
+            (
+                "abierto hasta 15.30 el viernes",
+                (&["hasta 15.30|Lt|T15:30", "viernes|Range|XXXX-WXX-5"], "abierto"),
+                (&["hasta 15.30|T15:30", "viernes|XXXX-WXX-5"], "abierto"),
+                &["hasta 15.30|Before|T15:30", "viernes|None|XXXX-WXX-5"],
+            ),
+            (
+                "reunión > 15.30 hoy",
+                (&["> 15.30|Gt|T15:30", "hoy|Range|2026-07-14"], "reunión"),
+                (&["> 15.30|T15:30", "hoy|2026-07-14"], "reunión"),
+                &["> 15.30|After|T15:30", "hoy|None|2026-07-14"],
+            ),
+            ("reunión > 15.30", (&[], "reunión 15.30"), (&[], "reunión 15.30"), &[]),
+            ("precio > 15.30", (&[], "precio 15.30"), (&[], "precio 15.30"), &[]),
+            (
+                "precio desde 3.30 este mes",
+                (&["este mes|Range|2026-07"], "precio 3.30"),
+                (&["este mes|2026-07"], "precio 3.30"),
+                &["este mes|None|2026-07"],
+            ),
+            ("> 15.30", (&["> 15.30|Gt|T15:30"], ""), (&["> 15.30|T15:30"], ""), &["> 15.30|After|T15:30"]),
+        ],
+    );
+}
+
+/// An hour of 8 or later with glued minutes is a clock after `a` and after
+/// something with an hour in a timetable. An earlier one, or one after a
+/// trip or a working day, stays a length.
+#[test]
+fn a_glued_hour_after_an_event_is_its_clock() {
+    check(
+        "es",
+        &[
+            ("tren 15h30", (&["15h30|Range|T15:30"], "tren"), (&["15h30|T15:30"], "tren"), &["15h30|None|T15:30"]),
+            (
+                "reunión a 15h30",
+                (&["15h30|Range|T15:30"], "reunión"),
+                (&["15h30|T15:30"], "reunión"),
+                &["15h30|None|T15:30"],
+            ),
+            ("cita 8h15", (&["8h15|Range|T08:15"], "cita"), (&["8h15|T08:15"], "cita"), &["8h15|None|T08:15"]),
+            ("clase 1h30", (&[], "clase 1h30"), (&[], "clase 1h30"), &[]),
+            ("vuelo 11h45", (&[], "vuelo 11h45"), (&[], "vuelo 11h45"), &[]),
+            ("reducir la jornada a 7h30", (&[], "reducir jornada 7h30"), (&[], "reducir jornada 7h30"), &[]),
+        ],
+    );
+}
+
+/// `cent` after a Spanish amount is its cents, as `céntimos` is. A
+/// capital keeps the name (`50 Cent`).
+#[test]
+fn spanish_cent_joins_the_amount_before_it() {
+    check(
+        "es",
+        &[
+            ("10 $ 30 cent", (&["10 $ 30 cent|Eq|10.3 USD"], ""), (&["10 $ 30 cent|10.3 USD"], ""), &[]),
+            ("10 € 30 cents", (&["10 € 30 cents|Eq|10.3 EUR"], ""), (&["10 € 30 cents|10.3 EUR"], ""), &[]),
+            ("discos de 50 Cent", (&[], "discos 50 Cent"), (&[], "discos 50 Cent"), &[]),
+        ],
+    );
+}
+
+/// The query profile carries the relation of a length after `the`, with
+/// the bound in or out as the relation says.
+#[test]
+fn the_profile_carries_the_relation_of_a_length_after_the() {
+    use turbo_analysis_layers::Relation::{Less, More, Since};
+    let paths = Paths::new("en");
+    for (text, relation, start_inclusive) in [
+        ("after the 2000 mins", More, false),
+        ("since the 1500 secs", Since, true),
+        ("before the 2000 mins mark", Less, true),
+    ] {
+        let analysis = paths.profile.analyze(text).unwrap();
+        let [filter] = &analysis.filters[..] else { panic!("{text}: {:?}", analysis.filters) };
+        let FilterKind::Temporal(t) = &filter.kind else { panic!("{text}: {:?}", filter.kind) };
+        assert_eq!((t.modifier.relation, t.start_inclusive), (relation, start_inclusive), "{text}");
+        assert!(!t.end_inclusive, "{text}");
+    }
+}

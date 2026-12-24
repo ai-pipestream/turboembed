@@ -369,6 +369,8 @@ impl QueryTimeAnnotator {
                 if self.is_spanish {
                     byte_lo = peeks::spanish_start(text, starts, ends, tok_lo, tok_hi);
                 }
+            } else if self.is_spanish {
+                byte_lo = peeks::signed_figure_start(text, starts, ends, tok_lo, byte_lo);
             }
             // English reads an equals sign as part of a year. An equals
             // sign belonging to a refused comparison stays outside.

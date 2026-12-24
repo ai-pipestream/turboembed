@@ -45,6 +45,10 @@ fn second_bound_at(c: &Ctx<'_>, at: usize) -> bool {
 /// A part of the day or a date.
 const CALENDAR: [Dim; 10] = [PARTD, OF_PART, AMPM, DATE, MONTHD, HOL, PERIOD, DT, DTP, WD];
 
+/// A part of the day or a day. A month or a year after a figure dates an
+/// amount as often as a clock (`precio desde 3.30 este mes`).
+const DAYS: [Dim; 8] = [PARTD, OF_PART, AMPM, DATE, HOL, DT, DTP, WD];
+
 /// Whether a dotted figure after a cue is a clock (`desde 3.30`, `hasta
 /// 3.30.`): only where it ends its phrase, joins a second bound (`a
 /// 16h45`, `a las 5`) or stands before a part of the day or a date (`del
@@ -64,13 +68,18 @@ pub(super) fn dotted_point_stands(c: &Ctx<'_>) -> bool {
     if c.word(next) == "en" && next + 1 < c.lexed.len() && matches!(c.word(next + 1), "punto" | "adelante") {
         return true;
     }
-    let mut at = next;
-    if matches!(c.word(at), "de" | "del") {
-        at += 1;
-    }
-    reads_at(c, next, &CALENDAR)
-        || reads_at(c, at, &CALENDAR)
-        || (at < c.lexed.len() && matches!(c.word(at), "el" | "la" | "los" | "las") && reads_at(c, at + 1, &CALENDAR))
+    calendar_at(c, next, &CALENDAR)
+}
+
+/// Whether a reading of one of `dims` starts at lexeme `next`, with or
+/// without its particle and its article (`hoy`, `del lunes`, `el viernes`,
+/// `de la tarde`).
+fn calendar_at(c: &Ctx<'_>, next: usize, dims: &[Dim]) -> bool {
+    let word = |i: usize| if i < c.lexed.len() { c.word(i) } else { "" };
+    let at = next + usize::from(matches!(word(next), "de" | "del"));
+    reads_at(c, next, dims)
+        || reads_at(c, at, dims)
+        || matches!(word(at), "el" | "la" | "los" | "las") && reads_at(c, at + 1, dims)
 }
 
 /// Whether the word at `i` says the minutes of a spoken clock after `y`
@@ -179,20 +188,58 @@ fn after_prose(c: &Ctx<'_>) -> bool {
     })
 }
 
+/// The first hour that `15h30` reads as a clock from the word before it
+/// alone. Under it the figure is as often a length (`reducir la jornada a
+/// 7h30`, `clase 1h30`).
+const SCHEDULE_HOUR: u32 = 8;
+
+/// Whether `word` names something that has an hour in a timetable, so
+/// that an hour right after it is when it takes place (`tren 15h30`,
+/// `cita 9h15`). A trip or a working day is left out, since a figure
+/// after it says how long it takes (`vuelo 11h45`, `jornada 8h30`).
+fn scheduled(word: &str) -> bool {
+    matches!(
+        word,
+        "tren" | "trenes" | "bus" | "autobus" | "autocar" | "ferry" | "salida" | "salidas" | "llegada" | "llegadas"
+    ) || matches!(
+        word,
+        "reunion" | "reuniones" | "cita" | "citas" | "clase" | "clases" | "conferencia" | "charla" | "examen"
+    ) || matches!(
+        word,
+        "concierto" | "partido" | "funcion" | "misa" | "boda" | "evento" | "apertura" | "cierre" | "cena" | "comida"
+    )
+}
+
+/// Whether the hour with glued minutes at lexeme `at` is a clock from the
+/// word before it: `a` (`reunión a 15h30`) or something with an hour in a
+/// timetable, on the same line.
+fn hour_of_a_schedule(c: &Ctx<'_>, at: usize) -> bool {
+    let Some(p) = at.checked_sub(1) else { return false };
+    let gap = &c.text[c.lexeme(p).end as usize..c.lexeme(at).start as usize];
+    (c.word(p) == "a" || scheduled(c.word(p)))
+        && gap.chars().all(horizontal_space)
+        && crate::lang::en::time::clock::digits(c, at)
+            .and_then(|hour| hour.parse().ok())
+            .is_some_and(|hour: u32| hour >= SCHEDULE_HOUR)
+}
+
 /// Whether a mention rests on a figure that is no time where it stands.
 ///
-/// A dotted figure after a cue follows the thing it measures or versions
-/// when a word of prose comes before the cue: `python desde 3.10`,
-/// `kernel hasta 6.12`.
+/// A dotted figure after a cue or a sign follows the thing it measures or
+/// versions when a word of prose comes before the cue: `python desde
+/// 3.10`, `kernel hasta 6.12`, `precio > 15.30`. A part of the day or a
+/// day after the figure makes it a clock there too (`reunión desde 15.30
+/// hoy`, `abierto hasta 15.30 el viernes`).
 ///
 /// An hour with glued minutes is a clock after `la` or `las` (`a las
-/// 15h30`, `sobre las 15h30`), after `a eso de`, and inside a longer
+/// 15h30`, `sobre las 15h30`), after `a eso de`, after `a` or an event
+/// ([`hour_of_a_schedule`]: `reunión a 15h30`, `tren 15h30`), and inside a longer
 /// reading that a word cue, a day or a part of the day makes (`después
 /// de 15h30`, `hoy 15h30`, `15h30 de la tarde`, `de 15h30 a 16h45`).
 /// Alone or after a sign it is a length: `película de 1h45`, `durante
 /// 2h30`, `maratón en 2h30`, `> 2h30`.
 pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
-    if after_prose(c) && in_tree(c, rules, node, "dpoint_dot", &|_| true) {
+    if after_prose(c) && in_tree(c, rules, node, "dpoint_dot", &|dot| !calendar_at(c, dot.end as usize, &DAYS)) {
         return true;
     }
     in_tree(c, rules, node, "clock_glued_hm", &|glued| {
@@ -206,6 +253,8 @@ pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
         // A day or a part of the day after it makes a clock under a sign
         // too (`> 15h30 hoy`), as it does under a word cue.
         sign && glued.end == node.end
-            || alone && !(before(1) == Some("de") && before(2) == Some("eso") && before(3) == Some("a"))
+            || alone
+                && !(before(1) == Some("de") && before(2) == Some("eso") && before(3) == Some("a"))
+                && !hour_of_a_schedule(c, at)
     })
 }

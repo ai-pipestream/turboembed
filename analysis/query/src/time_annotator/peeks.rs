@@ -61,7 +61,8 @@ pub(super) fn after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: usize
 /// ([`crate::clock_window::include_word_before_day_range`], which
 /// decides every other window). A window that opens on `de` and an hour
 /// with glued minutes takes in the `a eso` that makes it a clock (`a eso
-/// de 15h30`).
+/// de 15h30`), and one that opens on such an hour takes in the word
+/// before it, which can make it a clock (`tren 15h30`, `reunión a 15h30`).
 pub(super) fn spanish_start(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
     let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
     if lo >= 2
@@ -72,6 +73,13 @@ pub(super) fn spanish_start(text: &str, starts: &[u32], ends: &[u32], lo: usize,
         && token(lo - 2).eq_ignore_ascii_case("a")
     {
         return starts[lo - 2] as usize;
+    }
+    if lo > 0
+        && glued_hm_hour(token(lo))
+        && token(lo - 1).chars().all(char::is_alphabetic)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+    {
+        return starts[lo - 1] as usize;
     }
     let cue = |k: usize| {
         ["desde", "hasta", "antes", "despues", "de", "del", "a", "partir"].iter().any(|w| folded_word_eq(token(k), w))
@@ -89,6 +97,21 @@ pub(super) fn spanish_start(text: &str, starts: &[u32], ends: &[u32], lo: usize,
         return crate::clock_window::include_word_before_day_range(text, starts, ends, lo);
     }
     starts[lo - 1] as usize
+}
+
+/// The start of a Spanish window that opens at `sign`, the sign before the
+/// dotted figure at token `lo`. It takes in a word of prose on the same
+/// line, since after one the figure is what that word measures (`precio >
+/// 15.30`), as it is after a word cue ([`spanish_start`]).
+pub(super) fn signed_figure_start(text: &str, starts: &[u32], ends: &[u32], lo: usize, sign: usize) -> usize {
+    let Some(before) = lo.checked_sub(1) else { return sign };
+    let (start, end) = (starts[before] as usize, ends[before] as usize);
+    let measured = crate::clock_window::dotted_hour(&text[starts[lo] as usize..ends[lo] as usize])
+        && end <= sign
+        && text[start..end].chars().all(char::is_alphabetic)
+        && text[end..sign].chars().all(crate::one_pass_filters::same_line_gap_char)
+        && !turbo_grammar::engine::lexer::in_address(text, start, end);
+    if measured { start } else { sign }
 }
 
 /// Whether a Spanish window ends in an hour with glued minutes, or in
