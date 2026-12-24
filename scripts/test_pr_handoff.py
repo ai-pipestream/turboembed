@@ -42,8 +42,9 @@ def record(name: str, kind: str = "PASS", sha: str = HEAD, at: str = "2026-12-14
     return {"kind": kind, "raw": name, "sha": sha, "when": at, "body": body, "url": f"https://x/{name}"}
 
 
-def pr(branch: str = "kimi/1-x", body: str = "", draft: bool = False, base: str = "main") -> dict:
-    return {"number": 7, "draft": draft, "body": body, "created_at": "2026-12-14T08:00:00Z",
+def pr(branch: str = "kimi/1-x", body: str = "", draft: bool = False, base: str = "main",
+       mergeable: bool | None = True) -> dict:
+    return {"number": 7, "draft": draft, "body": body, "created_at": "2026-12-14T08:00:00Z", "mergeable": mergeable,
             "base": {"ref": base}, "head": {"ref": branch, "sha": HEAD}}
 
 
@@ -160,6 +161,28 @@ class VerdictStateTests(unittest.TestCase):
         self.assertEqual({k: v["kind"] for k, v in standing.items()}, {"opus": "PASS"})
         self.assertEqual(sorted(voided), ["muse"])
 
+    def test_the_latest_verdict_of_an_instance_wins_whatever_the_order_read(self):
+        events = [verdict("opus", "PASS", created="2026-12-14T11:00:00Z", cid=2),
+                  verdict("opus", "BLOCK", created="2026-12-14T10:00:00Z", cid=1, text=FINDING)]
+        standing, _ = handoff.verdict_state(events, [HEAD], HEAD, lambda sha: False, 7)
+        self.assertEqual(standing["opus"]["kind"], "PASS")
+        events = [verdict("opus", "BLOCK", created="2026-12-14T12:00:00Z", cid=3, text=FINDING)] + events
+        standing, _ = handoff.verdict_state(events, [HEAD], HEAD, lambda sha: False, 7)
+        self.assertEqual(standing["opus"]["kind"], "BLOCK")
+
+    def test_a_block_is_as_late_as_its_last_edit_and_a_pass_as_its_writing(self):
+        block = verdict("opus", "BLOCK", created="2026-12-14T10:00:00Z", cid=1, text=FINDING)
+        block["edited"] = "2026-12-14T13:00:00Z"
+        passed = verdict("muse", "PASS", created="2026-12-14T10:30:00Z", cid=2)
+        passed["edited"] = "2026-12-14T14:00:00Z"
+        standing, _ = handoff.verdict_state([block, passed], [HEAD], HEAD, lambda sha: False, 7)
+        self.assertEqual((standing["opus"]["when"], standing["muse"]["when"]),
+                         ("2026-12-14T13:00:00Z", "2026-12-14T10:30:00Z"))
+        # An edit that comes after a later PASS keeps the BLOCK standing.
+        withdrawn = verdict("opus", "PASS", created="2026-12-14T12:00:00Z", cid=3)
+        standing, _ = handoff.verdict_state([block, withdrawn], [HEAD], HEAD, lambda sha: False, 7)
+        self.assertEqual(standing["opus"]["kind"], "BLOCK")
+
     def test_a_verdict_on_a_commit_outside_the_pull_request_is_ignored(self):
         standing, voided = handoff.verdict_state([verdict("muse", sha=OTHER)], [HEAD], HEAD, lambda sha: False, 7)
         self.assertEqual((standing, voided), ({}, {}))
@@ -197,6 +220,10 @@ class WritersTests(unittest.TestCase):
 
     def test_no_writer_is_found_in_a_plain_branch(self):
         self.assertEqual(handoff.writers(pr("fix/x")), [])
+
+
+SUCCESS = ("success", "2026-12-14T12:00:00Z")
+FAILED = ("failure", "2026-12-14T12:30:00Z")
 
 
 def party(standing=None, voided=None, approved=False, queued=None, check=None, **kw):
@@ -240,13 +267,34 @@ class NextPartyTests(unittest.TestCase):
     def test_an_approved_head_waits_on_ci_the_queue_or_the_author(self):
         standing = {"muse": record("muse", at="2026-12-14T15:00:00Z"),
                     "opus": record("opus", at="2026-12-14T16:00:00Z")}
-        self.assertEqual(party(standing, approved=True, queued=True)["kind"], "merging")
-        self.assertEqual(party(standing, approved=True, check="pending")["kind"], "ci")
+        self.assertEqual(party(standing, approved=True, queued=True, check=SUCCESS)["kind"], "merging")
+        self.assertEqual(party(standing, approved=True, check=("pending", ""))["kind"], "ci")
         self.assertEqual(party(standing, approved=True, check=None)["kind"], "ci")
-        failed = party(standing, approved=True, check="failure")
+        failed = party(standing, approved=True, check=FAILED)
         self.assertEqual((failed["kind"], failed["names"]), ("author", ["kimi"]))
-        ready = party(standing, approved=True, check="success")
+        ready = party(standing, approved=True, check=SUCCESS)
         self.assertEqual((ready["kind"], ready["since"]), ("queue", "2026-12-14T16:00:00Z"))
+
+    def test_a_conflict_with_main_is_the_authors_turn_whatever_the_verdicts(self):
+        standing = {"muse": record("muse"), "opus": record("opus")}
+        for state in (party(standing, approved=True, check=SUCCESS, mergeable=False),
+                      party(mergeable=False),
+                      party({"grok": record("grok", "BLOCK", body="Checks pending.")}, mergeable=False)):
+            self.assertEqual((state["kind"], state["names"], state["why"]), ("author", ["kimi"], "conflict with main"))
+            self.assertEqual(state["blocks"], [])
+
+    def test_a_mergeable_state_github_has_not_worked_out_says_nothing(self):
+        self.assertEqual(party(mergeable=None)["kind"], "review")
+
+    def test_a_failed_check_before_approval_is_the_authors_turn_since_it_failed(self):
+        state = party(check=FAILED)
+        self.assertEqual((state["kind"], state["since"]), ("author", "2026-12-14T12:30:00Z"))
+        self.assertEqual(party(voided={"opus": record("opus", "BLOCK", OLD)}, check=FAILED)["kind"], "author")
+        self.assertEqual(party(check=("pending", ""))["kind"], "review")
+
+    def test_a_block_with_a_finding_comes_before_a_conflict_or_a_red_check(self):
+        state = party({"opus": record("opus", "BLOCK", body=FINDING)}, mergeable=False, check=FAILED)
+        self.assertEqual([r["raw"] for r in state["blocks"]], ["opus"])
 
 
 def handoff_comment(kind: str, created: str, head: str = HEAD, cid: int = 50) -> dict:
@@ -320,6 +368,119 @@ class RenderCommentTests(unittest.TestCase):
             self.assertNotIn("@", text)
             self.assertNotIn("\u2014", text)
             self.assertIn("opus", text)
+
+
+def api_comment(body: str, login: str = "maintainer", assoc: str = "MEMBER", user_type: str = "User", cid: int = 1,
+                created: str = "2026-12-14T10:00:00Z", updated: str | None = None) -> dict:
+    return {"id": cid, "body": body, "created_at": created, "updated_at": updated or created,
+            "author_association": assoc, "user": {"login": login, "type": user_type}, "html_url": f"https://x/c{cid}"}
+
+
+def api_review(body: str, state: str = "COMMENTED", rid: int = 100, submitted: str = "2026-12-14T11:00:00Z") -> dict:
+    return {"id": rid, "body": body, "state": state, "submitted_at": submitted, "author_association": "MEMBER",
+            "user": {"login": "maintainer", "type": "User"}, "html_url": f"https://x/r{rid}"}
+
+
+# Write permission as the collaborators API answers it, for authors whose
+# association does not say.
+PUSHES = {"writer": True, "outsider": False}.get
+
+
+class SplitCommentsTests(unittest.TestCase):
+    def test_only_trusted_authors_give_verdicts(self):
+        body = f"ROLE: REVIEWER (opus)\nCOMMIT: {HEAD}\nVERDICT: BLOCK\n\n{FINDING}"
+        comments = [
+            api_comment(body, cid=1),
+            api_comment(body, login="outsider", assoc="CONTRIBUTOR", cid=2),
+            api_comment(body, login="dependabot[bot]", assoc="NONE", user_type="Bot", cid=3),
+            api_comment(body, login="writer", assoc="CONTRIBUTOR", cid=4),
+            api_comment("   ", cid=5),
+        ]
+        events, handoffs = handoff.split_comments(comments, [], PUSHES)
+        self.assertEqual([e["id"] for e in events], [1, 4])
+        self.assertEqual(handoffs, [])
+
+    def test_its_own_comments_are_handoffs_and_a_copied_marker_is_not(self):
+        marker = handoff.MARKER.format(kind="review", head=HEAD)
+        comments = [
+            api_comment(marker + "\nasked", login=handoff.BOT, assoc="NONE", user_type="Bot", cid=1),
+            api_comment(marker + "\ncopied", cid=2),
+            api_comment("no marker", login=handoff.BOT, assoc="NONE", user_type="Bot", cid=3),
+        ]
+        events, handoffs = handoff.split_comments(comments, [], PUSHES)
+        self.assertEqual([(h["id"], h["kind"], h["head"]) for h in handoffs], [(1, "review", HEAD)])
+        self.assertEqual([e["id"] for e in events], [2])
+
+    def test_reviews_count_once_submitted_and_events_come_oldest_first(self):
+        body = f"ROLE: REVIEWER (muse)\nCOMMIT: {HEAD}\nVERDICT: PASS"
+        reviews = [api_review(body, rid=101, submitted="2026-12-14T09:00:00Z"),
+                   api_review(body, state="DISMISSED", rid=102), api_review(body, state="PENDING", rid=103)]
+        comment = api_comment(body, cid=1, created="2026-12-14T10:00:00Z", updated="2026-12-14T12:00:00Z")
+        events, _ = handoff.split_comments([comment], reviews, PUSHES)
+        self.assertEqual([e["id"] for e in events], [101, 1])
+        self.assertEqual((events[1]["created"], events[1]["edited"]), ("2026-12-14T10:00:00Z", "2026-12-14T12:00:00Z"))
+        self.assertEqual(events[0]["url"], "https://x/r101")
+
+
+class LabelChangesTests(unittest.TestCase):
+    def test_the_label_follows_the_state_and_the_other_comes_off(self):
+        author = {"kind": "author"}
+        self.assertEqual(handoff.label_changes({"bug", "waiting:review"}, author),
+                         (["waiting:author"], ["waiting:review"]))
+        self.assertEqual(handoff.label_changes({"waiting:author"}, author), ([], []))
+        self.assertEqual(handoff.label_changes(set(), {"kind": "blocker"}), (["waiting:review"], []))
+
+    def test_a_wait_on_nobody_takes_both_labels_off(self):
+        both = {"waiting:author", "waiting:review", "bug"}
+        for state in (None, {"kind": "queue"}, {"kind": "ci"}, {"kind": "merging"}, {"kind": "base"}):
+            self.assertEqual(handoff.label_changes(both, state), ([], ["waiting:author", "waiting:review"]))
+
+
+class CheckStateTests(unittest.TestCase):
+    def run_of(self, conclusion, status="completed", started="2026-12-14T10:00:00Z", done="2026-12-14T10:20:00Z"):
+        return {"status": status, "conclusion": conclusion, "started_at": started, "completed_at": done}
+
+    def test_skipped_passes_and_anything_else_completed_fails(self):
+        self.assertEqual(handoff.check_state([self.run_of("success")]), ("success", "2026-12-14T10:20:00Z"))
+        self.assertEqual(handoff.check_state([self.run_of("skipped")])[0], "success")
+        for conclusion in ("failure", "cancelled", "timed_out"):
+            self.assertEqual(handoff.check_state([self.run_of(conclusion)])[0], "failure", conclusion)
+
+    def test_the_latest_run_counts_and_a_running_one_is_pending(self):
+        old = self.run_of("failure", started="2026-12-14T09:00:00Z")
+        self.assertEqual(handoff.check_state([self.run_of("success"), old])[0], "success")
+        self.assertEqual(handoff.check_state([old, self.run_of(None, "in_progress", done=None)]), ("pending", ""))
+        self.assertIsNone(handoff.check_state([]))
+
+
+class DailyWritesTests(unittest.TestCase):
+    def issue(self, number: int, signed: bool = True, is_pr: bool = False) -> dict:
+        item = {"number": number, "body": "list\n\n" + (handoff.DAILY_SIGNATURE if signed else "someone else's")}
+        if is_pr:
+            item["pull_request"] = {}
+        return item
+
+    def test_nothing_to_list_closes_every_issue_of_its_own(self):
+        writes = handoff.daily_writes([self.issue(1), self.issue(2), self.issue(3, signed=False)], "none", 0, 6)
+        issues = f"repos/{gate.REPO}/issues"
+        self.assertEqual([(m, p, b["state"]) for m, p, b, _ in writes],
+                         [("PATCH", f"{issues}/1", "closed"), ("PATCH", f"{issues}/2", "closed")])
+
+    def test_a_list_rewrites_its_issue_or_opens_one(self):
+        listed = [self.issue(3, signed=False), self.issue(4, is_pr=True), self.issue(5)]
+        writes = handoff.daily_writes(listed, "rows", 2, 6)
+        self.assertEqual([(m, p, b["body"]) for m, p, b, _ in writes],
+                         [("PATCH", f"repos/{gate.REPO}/issues/5", "rows")])
+        self.assertEqual(writes[0][2]["title"], "Pull requests waiting more than 6 hours on one party")
+        writes = handoff.daily_writes([self.issue(3, signed=False)], "rows", 2, 6)
+        self.assertEqual([(m, p) for m, p, _, _ in writes], [("POST", f"repos/{gate.REPO}/issues")])
+
+    def test_only_a_wait_longer_than_the_limit_is_listed(self):
+        now = datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)
+        self.assertEqual(handoff.hours_since("2026-12-14T12:00:00Z", now), 6.0)
+        self.assertFalse(handoff.overdue(handoff.hours_since("2026-12-14T12:00:00Z", now), 6))
+        self.assertTrue(handoff.overdue(handoff.hours_since("2026-12-14T11:59:00Z", now), 6))
+        self.assertFalse(handoff.overdue(0.5, 6))
 
 
 class RenderDailyTests(unittest.TestCase):

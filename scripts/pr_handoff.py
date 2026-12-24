@@ -7,9 +7,10 @@ verdicts, read as scripts/approval_gate.py reads them, and says so on the pull
 request with a label and, at a hand-off, a comment from the workflow's own bot
 account (which neither the gate nor the queued-review guard trusts):
 
-  waiting:author  A BLOCK that names a code problem holds at the head, or an
-                  approved head failed the check gate. On a BLOCK the comment
-                  names the author and each BLOCK.
+  waiting:author  A BLOCK that names a code problem holds at the head, the
+                  head failed the check gate, or the pull request conflicts
+                  with main. On a BLOCK the comment names the author and each
+                  BLOCK.
   waiting:review  The head needs verdicts. When a code commit has voided
                   verdicts given on an earlier head, the comment names each
                   reviewer whose verdict it voided and asks them to look again.
@@ -52,7 +53,7 @@ import approval_gate as gate  # noqa: E402
 AUTHOR_LABEL = "waiting:author"
 REVIEW_LABEL = "waiting:review"
 LABELS = {
-    AUTHOR_LABEL: ("d93f0b", "The author's turn: a BLOCK holds at the head or the check gate failed"),
+    AUTHOR_LABEL: ("d93f0b", "The author's turn: a BLOCK holds, the check gate failed or main conflicts"),
     REVIEW_LABEL: ("0e8a16", "The reviewers' turn: the head needs verdicts"),
 }
 LABEL_OF = {"author": AUTHOR_LABEL, "review": REVIEW_LABEL, "blocker": REVIEW_LABEL}
@@ -102,11 +103,7 @@ def when(stamp: str) -> datetime:
 
 
 def read_comments(n: int) -> tuple[list[dict], list[dict]]:
-    """(events, handoffs). Events are the comments and submitted reviews a
-    trusted author wrote, oldest first, read as approval_gate.trusted_events
-    reads them, each with its link. Handoffs are this script's own comments,
-    oldest first."""
-    events, handoffs = [], []
+    """(events, handoffs) of one pull request, as `split_comments` reads them."""
     asked: dict[str, bool] = {}
 
     def pushes(login: str) -> bool:
@@ -114,7 +111,19 @@ def read_comments(n: int) -> tuple[list[dict], list[dict]]:
             asked[login] = gate.can_push(login)
         return asked[login]
 
-    for c in gate.get_all(f"repos/{gate.REPO}/issues/{n}/comments"):
+    comments = gate.get_all(f"repos/{gate.REPO}/issues/{n}/comments")
+    reviews = gate.get_all(f"repos/{gate.REPO}/pulls/{n}/reviews")
+    return split_comments(comments, reviews, pushes)
+
+
+def split_comments(comments: list[dict], reviews: list[dict], pushes) -> tuple[list[dict], list[dict]]:
+    """(events, handoffs). Events are the comments and submitted reviews a
+    trusted author wrote, oldest first, read as approval_gate.trusted_events
+    reads them, each with its link. Handoffs are this script's own comments,
+    oldest first. `pushes(login)` says whether a login can push, as for
+    approval_gate.is_trusted_author."""
+    events, handoffs = [], []
+    for c in comments:
         body = c.get("body") or ""
         marker = MARKER_RE.search(body)
         if (c.get("user") or {}).get("login") == BOT and marker:
@@ -123,7 +132,7 @@ def read_comments(n: int) -> tuple[list[dict], list[dict]]:
             created = c["created_at"]
             events.append({"created": created, "edited": c.get("updated_at") or created, "id": c.get("id", 0),
                            "body": body, "url": c.get("html_url", "")})
-    for r in gate.get_all(f"repos/{gate.REPO}/pulls/{n}/reviews"):
+    for r in reviews:
         submitted = r.get("state") in gate.VALID_REVIEW_STATES
         if gate.is_trusted_author(r, pushes) and submitted and (r.get("body") or "").strip():
             at = r.get("submitted_at") or ""
@@ -181,13 +190,17 @@ def writers(pr: dict) -> list[str]:
     return unique
 
 
-def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: bool | None, check: str | None,
-               last_code_at: str) -> dict | None:
+def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: bool | None,
+               check: tuple[str, str] | None, last_code_at: str) -> dict | None:
     """Whom the pull request waits on, and since when: {"kind", "names",
     "since", "why", "blocks"}. None for a draft, which waits on its author by
     choice. `approved` is the approval gate's answer at the head, `check` the
-    check gate's (success, failure, pending or None), `last_code_at` when the
-    newest commit that changes code reached the branch."""
+    check gate's (state, completed at) as `check_state` gives it, and
+    `last_code_at` when the newest commit that changes code reached the
+    branch. A conflict with main (`mergeable` false; null means GitHub has not
+    worked it out) and a failed check are the author's turn whatever the
+    verdicts say, since any fix is a new head. Their wait is counted from the
+    newest code commit and the check's end."""
     if pr.get("draft"):
         return None
     base = (pr.get("base") or {}).get("ref")
@@ -200,6 +213,13 @@ def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: b
         why = "BLOCK from " + ", ".join(f"{r['raw']} at {r['sha'][:12]}" for r in findings)
         return {"kind": "author", "names": writers(pr) or ["author"], "since": findings[0]["when"], "why": why,
                 "blocks": findings}
+    if pr.get("mergeable") is False:
+        since = max(pr["created_at"], last_code_at, key=when)
+        return {"kind": "author", "names": writers(pr) or ["author"], "since": since, "why": "conflict with main",
+                "blocks": []}
+    if check and check[0] == "failure":
+        return {"kind": "author", "names": writers(pr) or ["author"], "since": check[1] or last_code_at,
+                "why": "the check gate failed at the head", "blocks": []}
     if blocks:
         why = "BLOCK with no code problem named, which only its reviewer withdraws"
         return {"kind": "blocker", "names": [r["raw"] for r in blocks], "since": blocks[0]["when"], "why": why,
@@ -215,10 +235,7 @@ def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: b
     passed = max((r["when"] for r in standing.values() if r["kind"] == "PASS"), key=when, default=last_code_at)
     if queued:
         return {"kind": "merging", "names": ["merge queue"], "since": passed, "why": "in the merge queue", "blocks": []}
-    if check == "failure":
-        return {"kind": "author", "names": writers(pr) or ["author"], "since": passed,
-                "why": "approved, but the check gate failed", "blocks": []}
-    if check != "success":
+    if not check or check[0] != "success":
         return {"kind": "ci", "names": ["CI"], "since": passed, "why": "approved, the check gate has not passed yet",
                 "blocks": []}
     return {"kind": "queue", "names": ["the queue"], "since": passed, "why": "approved and green, not queued",
@@ -300,16 +317,23 @@ def last_code_commit_at(git: gate.Git, head: str, main: str, commits: list[dict]
     return fallback
 
 
-def check_gate(head: str) -> str | None:
-    """The `check` gate's state at the head: success, failure, pending or None."""
+def check_gate(head: str) -> tuple[str, str] | None:
     runs = (gate.get(f"repos/{gate.REPO}/commits/{head}/check-runs?check_name=check&per_page=100") or {}).get(
         "check_runs") or []
+    return check_state(runs)
+
+
+def check_state(runs: list[dict]) -> tuple[str, str] | None:
+    """The `check` gate's latest run as (success, failure or pending, when it
+    completed), or None with no run. A skipped check is a pass: the gate
+    skips itself where the event needs no check."""
     if not runs:
         return None
     latest = max(runs, key=lambda r: r.get("started_at") or "")
     if latest.get("status") != "completed":
-        return "pending"
-    return "success" if latest.get("conclusion") in ("success", "skipped") else "failure"
+        return "pending", ""
+    state = "success" if latest.get("conclusion") in ("success", "skipped") else "failure"
+    return state, latest.get("completed_at") or ""
 
 
 def evaluate(n: int, git: gate.Git) -> tuple[dict, dict | None, list[dict], list[dict]]:
@@ -326,17 +350,27 @@ def evaluate(n: int, git: gate.Git) -> tuple[dict, dict | None, list[dict], list
 
     standing, voided = verdict_state(events, shas, head, holds, n)
     approved = gate.analyze(n, head, git)["approved"] if not pr.get("draft") else False
-    queued, check = None, None
+    queued = None
+    check = check_gate(head) if not pr.get("draft") else None
     if approved:
         try:
             queued = gate.merge_queue_head_sha(n) is not None
         except (RuntimeError, urllib.error.HTTPError) as e:
             print(f"pr-handoff: #{n}: could not read the merge queue: {e}", file=sys.stderr)
-        check = check_gate(head)
-    state = next_party(pr, standing, voided, approved, queued, check, last_code_commit_at(git, head, main, commits))
+    last_code_at = last_code_commit_at(git, head, main, commits) or pr["created_at"]
+    state = next_party(pr, standing, voided, approved, queued, check, last_code_at)
     if state and state["kind"] == "review":
         state["voided"] = sorted(voided.values(), key=lambda r: when(r["when"]))
     return pr, state, events, handoffs
+
+
+def label_changes(have: set[str], state: dict | None) -> tuple[list[str], list[str]]:
+    """(labels to add, labels to take off) so that the pull request carries
+    the one label of its state, or neither. Other labels are left alone."""
+    want = LABEL_OF.get(state["kind"]) if state else None
+    add = [name for name in LABELS if name == want and name not in have]
+    remove = [name for name in LABELS if name != want and name in have]
+    return add, remove
 
 
 class Writer:
@@ -365,20 +399,18 @@ class Writer:
         self.made_labels = True
 
     def labels(self, pr: dict, state: dict | None):
-        want = LABEL_OF.get(state["kind"]) if state else None
-        have = {label["name"] for label in pr.get("labels") or []}
+        add, remove = label_changes({label["name"] for label in pr.get("labels") or []}, state)
         n = pr["number"]
-        for name in LABELS:
-            if name == want and name not in have:
-                self.ensure_labels()
-                self.call("POST", f"repos/{gate.REPO}/issues/{n}/labels", {"labels": [name]}, f"label #{n} {name}")
-            elif name != want and name in have:
-                quoted = urllib.parse.quote(name, safe="")
-                try:
-                    self.call("DELETE", f"repos/{gate.REPO}/issues/{n}/labels/{quoted}", what=f"unlabel #{n} {name}")
-                except urllib.error.HTTPError as e:
-                    if e.code != 404:
-                        raise
+        for name in add:
+            self.ensure_labels()
+            self.call("POST", f"repos/{gate.REPO}/issues/{n}/labels", {"labels": [name]}, f"label #{n} {name}")
+        for name in remove:
+            quoted = urllib.parse.quote(name, safe="")
+            try:
+                self.call("DELETE", f"repos/{gate.REPO}/issues/{n}/labels/{quoted}", what=f"unlabel #{n} {name}")
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise
 
     def comment(self, pr: dict, state: dict, events: list[dict], handoffs: list[dict]):
         head = pr["head"]["sha"].lower()
@@ -409,6 +441,15 @@ def hand_off(n: int, git: gate.Git, writer: Writer, as_json: bool) -> dict | Non
     return state
 
 
+def hours_since(stamp: str, now: datetime) -> float:
+    return (now - when(stamp)).total_seconds() / 3600
+
+
+def overdue(waited: float, hours: int) -> bool:
+    """Whether a wait goes on the daily list: longer than `hours`."""
+    return waited > hours
+
+
 def render_daily(rows: list[tuple[int, dict, float]], hours: int, now: datetime) -> str:
     """The daily list: (number, state, hours waited) for each pull request
     that waited longer than `hours`, by party and then one row each."""
@@ -435,18 +476,25 @@ def render_daily(rows: list[tuple[int, dict, float]], hours: int, now: datetime)
 
 def publish_daily(body: str, rows: int, hours: int, writer: Writer):
     issues = gate.get_all(f"repos/{gate.REPO}/issues?state=open&creator={urllib.parse.quote(BOT)}")
-    tracked = [i for i in issues if "pull_request" not in i and DAILY_SIGNATURE in (i.get("body") or "")]
-    title = DAILY_TITLE.format(hours=hours)
+    for method, path, payload, what in daily_writes(issues, body, rows, hours):
+        writer.call(method, path, payload, what)
+
+
+def daily_writes(open_issues: list[dict], body: str, rows: int, hours: int) -> list[tuple[str, str, dict, str]]:
+    """The writes that publish the daily list: (method, path, payload, what).
+    The issue is this job's own, found by its signature; with nothing to list
+    every such issue is closed, else the first is rewritten or one opened."""
+    tracked = [i for i in open_issues if "pull_request" not in i and DAILY_SIGNATURE in (i.get("body") or "")]
     if not rows:
-        for issue in tracked:
-            writer.call("PATCH", f"repos/{gate.REPO}/issues/{issue['number']}",
-                        {"body": body, "state": "closed", "state_reason": "completed"}, f"close #{issue['number']}")
-        return
+        return [("PATCH", f"repos/{gate.REPO}/issues/{i['number']}",
+                 {"body": body, "state": "closed", "state_reason": "completed"}, f"close #{i['number']}")
+                for i in tracked]
+    title = DAILY_TITLE.format(hours=hours)
     if tracked:
-        writer.call("PATCH", f"repos/{gate.REPO}/issues/{tracked[0]['number']}", {"title": title, "body": body},
-                    f"rewrite #{tracked[0]['number']}:\n{body}")
-    else:
-        writer.call("POST", f"repos/{gate.REPO}/issues", {"title": title, "body": body}, f"open an issue:\n{body}")
+        number = tracked[0]["number"]
+        return [("PATCH", f"repos/{gate.REPO}/issues/{number}", {"title": title, "body": body},
+                 f"rewrite #{number}:\n{body}")]
+    return [("POST", f"repos/{gate.REPO}/issues", {"title": title, "body": body}, f"open an issue:\n{body}")]
 
 
 def daily(hours: int, git: gate.Git, writer: Writer, as_json: bool):
@@ -458,9 +506,9 @@ def daily(hours: int, git: gate.Git, writer: Writer, as_json: bool):
         writer.labels(pr, state)
         if not state:
             continue
-        waited = (now - when(state["since"])).total_seconds() / 3600
+        waited = hours_since(state["since"], now)
         print(f"#{n}: waiting on {', '.join(state['names'])} ({state['kind']}) for {waited:.1f} h: {state['why']}")
-        if waited > hours:
+        if overdue(waited, hours):
             rows.append((n, state, waited))
     body = render_daily(rows, hours, now)
     if as_json:
