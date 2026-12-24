@@ -171,8 +171,10 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
         let Some(offset) = offsets.iter().find(|o| o.span == span) else { continue };
         // A day, a part of a day or a clock; a month or a year beside
         // the offset is a filter of its own (`3 months ago in 2025`).
+        // A length or a frequency is never the time the offset is read
+        // at (`calls over 30 minutes 3 weeks ago`, `every day 3 weeks ago`).
         let within_a_day = |f: &QueryFilter| {
-            matches!(&f.kind, FilterKind::Temporal(t) if matches!(
+            matches!(&f.kind, FilterKind::Temporal(t) if !matches!(t.kind, TimeKind::Duration | TimeKind::Set) && matches!(
                 t.grain,
                 TimeGrain::Day | TimeGrain::PartOfDay | TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second
             ))
@@ -204,12 +206,33 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
         if !matches!(t.kind, TimeKind::Date | TimeKind::DateRange) || t.modifier.relation != Relation::None {
             continue;
         }
-        // `this day a year ago`, `the same date a year ago`: the word
-        // before the offset says that one day is meant.
-        let named = src[..span.start as usize].split_whitespace().next_back().is_some_and(|w| {
+        // `this day a year ago`, `the same date a year ago`: the words
+        // before the offset point at one day. A day word alone is a
+        // noun of the search (`release date 2 years ago`).
+        let mut back = src[..span.start as usize].split_whitespace().rev().map(|w| w.to_lowercase());
+        let named = back.next().is_some_and(|w| {
             matches!(
-                compose_es_accents(&w.to_lowercase()).as_ref(),
+                compose_es_accents(w.trim_end_matches(',')).as_ref(),
                 "day" | "date" | "time" | "día" | "dia" | "fecha" | "dag" | "datum"
+            )
+        }) && back.next().is_some_and(|w| {
+            matches!(
+                w.as_str(),
+                "this"
+                    | "that"
+                    | "same"
+                    | "este"
+                    | "esta"
+                    | "ese"
+                    | "esa"
+                    | "mismo"
+                    | "misma"
+                    | "deze"
+                    | "die"
+                    | "dit"
+                    | "dat"
+                    | "dezelfde"
+                    | "hetzelfde"
             )
         });
         let keeps_day = before || after || named;

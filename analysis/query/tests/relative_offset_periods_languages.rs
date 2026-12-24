@@ -545,3 +545,56 @@ fn the_document_grammars_mark_the_day() {
         assert_eq!(found, [(text, TimeGrain::Day, Some(local(&format!("{day}T00:00"))), day)], "{text}");
     }
 }
+
+/// A noun of the search that ends in a day word (`release date`, `per day`)
+/// and a length beside the offset leave it its period: only `this`, `that`
+/// or `same` before the day word, or a time of day, name one day.
+#[test]
+fn a_field_noun_or_a_length_beside_the_offset_leaves_its_period() {
+    let day = |s: &str| Some(local(&format!("{s}T00:00")));
+    let rows = [
+        ("en", "release date 2 years ago", "2 years ago", "2024-01-01", "2025-01-01"),
+        ("en", "start date 2 weeks ago", "2 weeks ago", "2026-06-29", "2026-07-06"),
+        ("en", "due date 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("en", "publish date 3 months ago", "3 months ago", "2026-04-01", "2026-05-01"),
+        ("en", "response time 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("en", "screen time three weeks ago", "three weeks ago", "2026-06-22", "2026-06-29"),
+        ("en", "sales per day 3 months ago", "3 months ago", "2026-04-01", "2026-05-01"),
+        ("en", "orders per day 2 weeks ago", "2 weeks ago", "2026-06-29", "2026-07-06"),
+        ("en", "last time 3 months ago", "3 months ago", "2026-04-01", "2026-05-01"),
+        ("en", "any time 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("en", "every day 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("es", "fecha de entrega hace 3 semanas", "hace 3 semanas", "2026-06-22", "2026-06-29"),
+        ("nl", "leverdatum 3 weken geleden", "3 weken geleden", "2026-06-22", "2026-06-29"),
+        ("en", "calls over 30 minutes 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("en", "calls longer than 30 minutes 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("en", "calls over 30 minutes a week ago", "a week ago", "2026-07-06", "2026-07-13"),
+        ("en", "downtime of 2 hours 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("en", "meetings 2 hours 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("en", "3 hours 1 week ago", "1 week ago", "2026-07-06", "2026-07-13"),
+        ("en", "1 week ago 2 hours", "1 week ago", "2026-07-06", "2026-07-13"),
+        ("en", "3 weeks ago, 2 hours", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("es", "llamadas de más de 30 minutos hace 3 semanas", "hace 3 semanas", "2026-06-22", "2026-06-29"),
+    ];
+    for (language, query, offset, start, end) in rows {
+        let (found, _) = one_pass(language, query);
+        let row = found.iter().find(|r| r.0 == offset).unwrap_or_else(|| panic!("{language} {query}: {found:?}"));
+        assert_eq!((row.1, row.3, row.4), (TimeKind::DateRange, day(start), day(end)), "{language} {query}");
+        if language == "en" {
+            let listed = profile(query);
+            let row = listed.iter().find(|r| r.0 == offset).unwrap_or_else(|| panic!("{query}: {listed:?}"));
+            assert_eq!((row.1, row.2), (day(start), day(end)), "profile {query}");
+        }
+    }
+    // The pointing word still names the day, with a comma after it too.
+    for (language, query, offset, start) in [
+        ("en", "that day a year ago", "a year ago", "2025-07-14"),
+        ("en", "this day, a year ago", "a year ago", "2025-07-14"),
+        ("es", "el mismo día hace un año", "hace un año", "2025-07-14"),
+        ("nl", "dezelfde dag een jaar geleden", "een jaar geleden", "2025-07-14"),
+    ] {
+        let (found, _) = one_pass(language, query);
+        let row = found.iter().find(|r| r.0 == offset).unwrap_or_else(|| panic!("{language} {query}: {found:?}"));
+        assert_eq!((row.1, row.3, row.5), (TimeKind::Date, day(start), TimeGrain::Day), "{language} {query}");
+    }
+}
