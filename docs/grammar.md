@@ -1182,6 +1182,20 @@ where they choose a reading:
   filter with `comparison = "lte"` and no start. For `3pm or earlier`,
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
+- A point followed by `or later`, `and later`, `or after`, `and after`
+  or `and greater` sets an inclusive lower bound, also before a
+  following word: `3pm or later appointments`, `2018 and after reports`
+  and `monday or later; notes` bound as `3pm or later` does alone, in a
+  document and in a query, where the filter has `comparison = "gte"` and
+  no end. The bound yields only where its last word starts a temporal
+  expression of its own: `later today`, `later` with `this`, `next` or
+  `last` and a unit or weekday (`later this week`), `later in the week`,
+  `later than` with a point, `after` with a point (`3pm or after 5pm`,
+  `after lunch`, `after the weekend`) and `greater than` with one. A
+  head word alone keeps the bound (`3pm or later than expected`, `3pm or
+  after the meeting`), and any other following day stays its own date
+  (`3pm or later tomorrow`, `3pm or later Wednesday`), as after `or
+  earlier`. `at 6 or later appointments` bounds as `at 6 or later` does.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts

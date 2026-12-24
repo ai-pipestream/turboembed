@@ -1,8 +1,9 @@
-//! An English clock followed by `or later` is an inclusive lower bound only
-//! when that suffix ends the clause. A following word, including one after a
-//! newline, tab, or extra spaces, leaves the plain clock. Punctuation and the
-//! end of the input keep the bound. The token passed to the grammar for that
-//! check stays outside the filter span.
+//! An English point followed by `or later`, `and later`, `or after`, `and
+//! after` or `and greater` is an inclusive lower bound, also before a
+//! following word (`3pm or later appointments`), as `or earlier` is an upper
+//! one. The bound yields only where its last word starts a time phrase of its
+//! own (`later today`, `later this week`, `after 5pm`). The token passed to
+//! the grammar for that check stays outside the filter span.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::Relation;
@@ -72,58 +73,172 @@ fn check(
 }
 
 #[test]
-fn a_following_word_leaves_the_plain_clock() {
+fn a_following_word_keeps_the_bound() {
     let analyzer =
         OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
     let grammar = TimeAnnotator::english();
     let hour = 54_000;
-    let next_hour = 57_600;
-    for (query, surface, start, end) in [
-        ("3pm or later appointments", "3pm", hour, next_hour),
-        ("3 pm or later appointments", "3 pm", hour, next_hour),
-        ("3 p.m. or later appointments", "3 p.m.", hour, next_hour),
-        ("3p.m. or later appointments", "3p.m.", hour, next_hour),
-        ("3:00pm or later appointments", "3:00pm", hour, 54_060),
-        ("3:00 pm or later appointments", "3:00 pm", hour, 54_060),
-        ("15:00 or later appointments", "15:00", hour, 54_060),
-        ("noon or later appointments", "noon", 43_200, 46_800),
-        ("midnight or later appointments", "midnight", 0, 3_600),
-        ("at 6.30 or later appointments", "at 6.30", 23_400, 23_460),
-        ("at 6 or later appointments", "6", 21_600, 25_200),
-        ("at six thirty or later appointments", "six thirty", 23_400, 23_460),
-        ("3PM OR LATER appointments", "3PM", hour, next_hour),
-        ("3pm  or   later   appointments", "3pm", hour, next_hour),
-        ("3pm or\tlater\tappointments", "3pm", hour, next_hour),
-        ("3pm or later\nappointments", "3pm", hour, next_hour),
-        ("3pm or later and appointments", "3pm", hour, next_hour),
-        ("3pm or later or notes", "3pm", hour, next_hour),
-        ("meetings at 3pm or later please", "3pm", hour, next_hour),
+    for (query, surface, start) in [
+        ("3pm or later appointments", "3pm or later", hour),
+        ("3 pm or later appointments", "3 pm or later", hour),
+        ("3 p.m. or later appointments", "3 p.m. or later", hour),
+        ("3p.m. or later appointments", "3p.m. or later", hour),
+        ("3:00pm or later appointments", "3:00pm or later", hour),
+        ("3:00 pm or later appointments", "3:00 pm or later", hour),
+        ("15:00 or later appointments", "15:00 or later", hour),
+        ("noon or later appointments", "noon or later", 43_200),
+        ("midnight or later appointments", "midnight or later", 0),
+        ("at 6.30 or later appointments", "at 6.30 or later", 23_400),
+        ("at 6 or later appointments", "at 6 or later", 21_600),
+        ("at six thirty or later appointments", "at six thirty or later", 23_400),
+        ("3PM OR LATER appointments", "3PM OR LATER", hour),
+        ("3pm  or   later   appointments", "3pm  or   later", hour),
+        ("3pm or\tlater\tappointments", "3pm or\tlater", hour),
+        ("3pm or later\nappointments", "3pm or later", hour),
+        ("3pm or later and appointments", "3pm or later", hour),
+        ("3pm or later or notes", "3pm or later", hour),
+        ("meetings at 3pm or later please", "3pm or later", hour),
+        ("3pm or later than expected", "3pm or later", hour),
+        ("3pm or later next time", "3pm or later", hour),
+        ("3pm or later in the notes", "3pm or later", hour),
+        ("3pm or later for urgent notes", "3pm or later", hour),
     ] {
         let outside = if query.contains("notes") {
             "notes"
         } else if query.contains("please") {
             "please"
+        } else if query.contains("expected") {
+            "expected"
+        } else if query.contains("time") {
+            "time"
         } else {
             "appointments"
         };
-        check(&analyzer, &grammar, query, &[plain(surface, start, end)], Some(outside));
+        check(&analyzer, &grammar, query, &[bound(surface, start)], Some(outside));
     }
 
-    let six = local("2026-07-14T06:00");
     check(
         &analyzer,
         &grammar,
         "today at 6 or later appointments",
-        &[plain("today at 6", six, local("2026-07-14T07:00"))],
+        &[bound("today at 6 or later", local("2026-07-14T06:00"))],
         Some("appointments"),
     );
-    check(
-        &analyzer,
-        &grammar,
-        "2018 or later appointments",
-        &[plain("2018", local("2018-01-01T00:00"), local("2019-01-01T00:00"))],
-        Some("appointments"),
-    );
+    for (query, surface, start, outside) in [
+        ("2018 or later appointments", "2018 or later", "2018-01-01T00:00", "appointments"),
+        ("January 5 or later notes", "January 5 or later", "2027-01-05T00:00", "notes"),
+        ("July or later invoices", "July or later", "2026-07-01T00:00", "invoices"),
+        ("next week or later deliveries", "next week or later", "2026-07-20T00:00", "deliveries"),
+        ("tomorrow or later flights", "tomorrow or later", "2026-07-15T00:00", "flights"),
+        ("christmas or later orders", "christmas or later", "2026-12-25T00:00", "orders"),
+    ] {
+        check(&analyzer, &grammar, query, &[bound(surface, local(start))], Some(outside));
+    }
+}
+
+/// `and later`, `or after`, `and after` and `and greater` bound as `or
+/// later` does, in a document and in a query.
+#[test]
+fn every_suffix_keeps_its_bound_before_a_word() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let grammar = TimeAnnotator::english();
+    let year = local("2018-01-01T00:00");
+    let monday = local("2026-07-20T00:00");
+    for (query, surface, start, outside) in [
+        ("3pm and later appointments", "3pm and later", 54_000, "appointments"),
+        ("3pm or after appointments", "3pm or after", 54_000, "appointments"),
+        ("3pm and after appointments", "3pm and after", 54_000, "appointments"),
+        ("3pm and greater appointments", "3pm and greater", 54_000, "appointments"),
+        ("2018 and later reports", "2018 and later", year, "reports"),
+        ("2018 or after reports", "2018 or after", year, "reports"),
+        ("2018 and after reports", "2018 and after", year, "reports"),
+        ("2018 and greater reports", "2018 and greater", year, "reports"),
+        ("monday and later appointments", "monday and later", monday, "appointments"),
+        ("monday or after appointments", "monday or after", monday, "appointments"),
+        ("3pm or after the meeting", "3pm or after", 54_000, "meeting"),
+        ("3pm and greater than expected", "3pm and greater", 54_000, "expected"),
+        ("3pm and later; appointments", "3pm and later", 54_000, "appointments"),
+        ("3pm or after, appointments", "3pm or after", 54_000, "appointments"),
+    ] {
+        check(&analyzer, &grammar, query, &[bound(surface, start)], Some(outside));
+    }
+    for query in ["3pm and later", "3pm or after", "3pm and after", "3pm and greater"] {
+        check(&analyzer, &grammar, query, &[bound(query, 54_000)], None);
+    }
+}
+
+/// The last word of the suffix starts a time phrase of its own, so the
+/// point stays plain and the phrase reads as it does alone.
+#[test]
+fn a_phrase_the_suffix_word_starts_takes_it() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let grammar = TimeAnnotator::english();
+    let three = plain("3pm", 54_000, 57_600);
+    let after = |surface: &'static str, start: i64| Filter {
+        surface,
+        op: QueryComparisonOp::Gt,
+        start,
+        end: None,
+        relation: Relation::After,
+    };
+    for (query, phrase, start, end) in [
+        ("3pm or later today", "later today", "2026-07-14T12:00", "2026-07-15T00:00"),
+        ("3pm and later today", "later today", "2026-07-14T12:00", "2026-07-15T00:00"),
+        ("3pm or later this week", "later this week", "2026-07-16T00:00", "2026-07-20T00:00"),
+        ("3pm or later in the week", "later in the week", "2026-07-16T00:00", "2026-07-20T00:00"),
+        ("3pm or later next Friday", "later next Friday", "2026-07-24T12:00", "2026-07-25T00:00"),
+        ("3pm or later last Friday", "later last Friday", "2026-07-10T12:00", "2026-07-11T00:00"),
+    ] {
+        check(&analyzer, &grammar, query, &[three, plain(phrase, local(start), local(end))], None);
+    }
+    let monday = plain("monday", local("2026-07-20T00:00"), local("2026-07-21T00:00"));
+    let later_this_week = plain("later this week", local("2026-07-16T00:00"), local("2026-07-20T00:00"));
+    check(&analyzer, &grammar, "monday or later this week", &[monday, later_this_week], None);
+
+    // `after` and `greater than` before a point bound that point, strictly.
+    for (query, phrase) in [
+        ("3pm or after 5pm", "after 5pm"),
+        ("3pm and after 5pm", "after 5pm"),
+        ("3pm or later than 5pm", "later than 5pm"),
+        ("3pm and greater than 5pm", "greater than 5pm"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [first, second] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!((first.surface.as_str(), first.comparison), ("3pm", QueryComparisonOp::Range), "{query}");
+        let StructuredFilterPayload::Temporal(time) = &second.payload else { panic!("{query}: {second:?}") };
+        assert_eq!(
+            (second.surface.as_str(), second.comparison, time.start_epoch_seconds, time.end_epoch_seconds),
+            (phrase, QueryComparisonOp::Gt, Some(61_200), None),
+            "{query}",
+        );
+        let times = grammar.find(query, ViewId::SOURCE, None);
+        let mentions: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&query[span.range()], times.get(ix).modifier.relation)).collect();
+        assert_eq!(mentions, [("3pm", Relation::None), (after(phrase, 61_200).surface, Relation::After)], "{query}");
+    }
+
+    // A day after the bound stays a day of its own, as after `or earlier`.
+    for (query, day, start, end) in [
+        ("3pm or later tomorrow", "tomorrow", "2026-07-15T00:00", "2026-07-16T00:00"),
+        ("3pm or later Wednesday", "Wednesday", "2026-07-15T00:00", "2026-07-16T00:00"),
+        ("3pm or later yesterday", "yesterday", "2026-07-13T00:00", "2026-07-14T00:00"),
+    ] {
+        check(&analyzer, &grammar, query, &[bound("3pm or later", 54_000), plain(day, local(start), local(end))], None);
+    }
+    // With no point before `or`, `later Wednesday` is the second half of
+    // that day, as it is alone.
+    for query in ["later Wednesday", "notes or later Wednesday"] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{query}: {filter:?}") };
+        assert_eq!(
+            (filter.surface.as_str(), time.start_epoch_seconds, time.end_epoch_seconds),
+            ("later Wednesday", Some(local("2026-07-15T12:00")), Some(local("2026-07-16T00:00"))),
+            "{query}",
+        );
+    }
 }
 
 #[test]
@@ -193,10 +308,11 @@ fn a_following_time_stays_its_own_filter() {
     let five = plain("5pm", 61_200, 64_800);
     check(&analyzer, &grammar, "3pm or later; 4pm", &[bound("3pm or later", 54_000), four], None);
     check(&analyzer, &grammar, "3pm or later, 4pm", &[bound("3pm or later", 54_000), four], None);
-    check(&analyzer, &grammar, "3pm or later 4pm", &[three, four], None);
-    check(&analyzer, &grammar, "3pm or later at 4pm", &[three, four], None);
-    check(&analyzer, &grammar, "3pm or later and 5pm", &[three, five], None);
-    check(&analyzer, &grammar, "3pm or later or 5pm or later", &[three, bound("5pm or later", 61_200)], None);
+    let later = bound("3pm or later", 54_000);
+    check(&analyzer, &grammar, "3pm or later 4pm", &[later, four], None);
+    check(&analyzer, &grammar, "3pm or later at 4pm", &[later, four], None);
+    check(&analyzer, &grammar, "3pm or later and 5pm", &[later, five], None);
+    check(&analyzer, &grammar, "3pm or later or 5pm or later", &[later, bound("5pm or later", 61_200)], None);
     check(
         &analyzer,
         &grammar,
@@ -236,7 +352,7 @@ fn an_apostrophe_on_later_stays_outside_the_filter() {
         &[plain("3pm", hour, 57_600)],
         Some("appointments"),
     );
-    check(&analyzer, &grammar, "3pm or\nlater appointments", &[plain("3pm", hour, 57_600)], Some("appointments"));
+    check(&analyzer, &grammar, "3pm or\nlater appointments", &[bound("3pm or\nlater", hour)], Some("appointments"));
     check(&analyzer, &grammar, "3pm or\nlater", &[bound("3pm or\nlater", hour)], None);
 
     let plan = analyzer.analyze("not 3pm or later's appointments").unwrap();
@@ -273,7 +389,7 @@ fn weekdays_and_negated_bounds_follow_the_same_boundary() {
         &analyzer,
         &grammar,
         "monday or later appointments",
-        &[plain("monday", monday, local("2026-07-21T00:00"))],
+        &[bound("monday or later", monday)],
         Some("appointments"),
     );
     check(
@@ -284,11 +400,11 @@ fn weekdays_and_negated_bounds_follow_the_same_boundary() {
         Some("appointments"),
     );
 
-    // `not` negates the bound. With the plain clock there is no bound left
-    // to negate, as `not 3pm appointments` reads a plain 3pm.
+    // `not` negates the bound, before a word as before punctuation.
     for (query, surface, op, start, end) in [
-        ("not 3pm or later appointments", "3pm", QueryComparisonOp::Range, Some(54_000), Some(57_600)),
+        ("not 3pm or later appointments", "not 3pm or later", QueryComparisonOp::Lt, None, Some(54_000)),
         ("not 3pm or later; appointments", "not 3pm or later", QueryComparisonOp::Lt, None, Some(54_000)),
+        ("not 3pm and later appointments", "not 3pm and later", QueryComparisonOp::Lt, None, Some(54_000)),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
