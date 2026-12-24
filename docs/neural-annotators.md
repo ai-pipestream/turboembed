@@ -462,6 +462,20 @@ span with a nonrepresentable edge instead of rounding the gold.
 Record corpus counts still describe the original corpus; training
 feature counts describe the source units.
 
+For example, `end.Next` is a single V1 unit. A gold sentence ending
+after the period cannot be represented. The same problem occurs in
+`follows:Next` and `2019.2020`. A space in `end. Next` or an exclamation
+mark in `end!Next` gives V1 an edge. The legacy head on default search
+tokens also cannot split inside a token. The rule splitter works from
+text and has no such token constraint, though its rules can still choose
+a different boundary.
+
+Use [`turbo-train-head check-sentences`](../trainer/recipes/README.md)
+to list all unsupported edges before training. Both commands preserve
+the original gold and refuse the whole corpus on any mismatch. A clean
+projection establishes only that the head can express the gold spans.
+It says nothing about prediction accuracy or encoder length limits.
+
 The `SentenceTagger` and progressive `turbo-tagger:sentences` use these
 private source units for the versioned head, not the search tokenizer's
 public tokens or its subword cache. Other heads still receive their

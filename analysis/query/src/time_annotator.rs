@@ -374,7 +374,7 @@ impl QueryTimeAnnotator {
             if byte_lo == start {
                 byte_lo = crate::clock_window::include_iso_year(text, byte_lo);
                 if self.is_spanish {
-                    byte_lo = crate::clock_window::include_word_before_day_range(text, starts, ends, tok_lo);
+                    byte_lo = peeks::spanish_start(text, starts, ends, tok_lo, tok_hi);
                 }
             }
             // English reads an equals sign as part of a year. An equals
@@ -469,26 +469,13 @@ impl QueryTimeAnnotator {
                 None if find_lo == tok_lo => byte_lo as u32,
                 None => starts[find_lo],
             };
-            // `Siguientes` already opens a time window. Its event can
-            // start just outside the window in `siguientes a la cirugía`.
-            let event_anchor = self.is_spanish
-                && (tok_lo..tok_hi).rev().take(3).any(|i| {
-                    i > tok_lo
-                        && (word(i, "siguiente") || word(i, "siguientes"))
-                        && (word(i - 1, "h") || word(i - 1, "hora") || word(i - 1, "horas"))
-                });
+            let event_anchor = self.is_spanish && peeks::ends_in_following_hours(text, starts, ends, tok_lo, tok_hi);
             // A signed Spanish window, a guarded `or earlier` / `or later`
             // suffix, or a window-ending `of` lets the grammar check the next token.
-            let ends_in_h = word(tok_hi - 1, "h") || crate::spanish_clock::joined_hour(token(tok_hi - 1));
-            let half_tail = if tok_hi > tok_lo + 1 && (word(tok_hi - 1, "de") || word(tok_hi - 1, "del")) {
-                tok_hi - 1
-            } else {
-                tok_hi
-            };
-            let ends_in_hour_half = half_tail >= tok_lo + 3
-                && crate::spanish_clock::folded_word_eq(token(half_tail - 1), "media")
-                && word(half_tail - 2, "y")
-                && crate::spanish_clock::hour_unit(token(half_tail - 3));
+            let ends_in_h = word(tok_hi - 1, "h")
+                || crate::spanish_clock::joined_hour(token(tok_hi - 1))
+                || peeks::ends_in_glued_clock(text, starts, ends, tok_lo, tok_hi);
+            let ends_in_hour_half = peeks::ends_in_hour_half(text, starts, ends, tok_lo, tok_hi);
             let half_noun = if self.is_spanish {
                 crate::spanish_clock::hour_half_noun_end(text, starts, ends, tok_lo, tok_hi)
             } else {
@@ -502,6 +489,7 @@ impl QueryTimeAnnotator {
                     && (phrases::peeks_after_present(text, starts, ends, tok_lo, tok_hi, n)
                         || peeks::after_workdays(text, starts, ends, tok_lo, tok_hi)
                         || peeks::after_article_amount(text, starts, ends, tok_lo, tok_hi)));
+            let mut figure_peek = false;
             let parse_end = if peek_only {
                 ends.get(tok_hi).map_or(text.len(), |&end| end as usize)
             } else if half_noun > tok_hi {
@@ -516,7 +504,7 @@ impl QueryTimeAnnotator {
                 && let Some(end) = signed_window_end(text, sub_text, starts, ends, tok_lo, tok_hi)
             {
                 end
-            } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
+            } else if event_anchor || self.is_spanish && peeks::hour_word(token(tok_hi - 1)) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish
                 && byte_hi < text.len()
@@ -528,6 +516,11 @@ impl QueryTimeAnnotator {
                 && let Some(end) = crate::clock_window::half_or_bare_end(text, starts, ends, tok_hi)
             {
                 end // The grammar decides the half and `a las 2 personas` from the next word.
+            } else if self.is_spanish
+                && let Some(end) = peeks::after_spanish_figure(text, starts, ends, tok_lo, tok_hi)
+            {
+                figure_peek = true; // `desde 3.30 euros`: the next word is context only.
+                end
             } else {
                 byte_hi
             };
@@ -536,7 +529,8 @@ impl QueryTimeAnnotator {
             let keep = |m: &mut TimeMention<'_>, from: u32| {
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
-                if (if self.is_spanish && !peek_only { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                let whole = self.is_spanish && !peek_only && !figure_peek;
+                if (if whole { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || (m.grain == TimeGrain::Week && crate::clock_window::splits_dutch_week(text, starts, ends, end))
                     || crate::holiday_window::dropped_by_weekend(m, text, starts, ends, start, end)
                     || (self.is_spanish && !self.spanish_default && lone_t_quarter(&text[start as usize..end as usize]))

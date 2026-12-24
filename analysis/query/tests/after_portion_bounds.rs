@@ -48,6 +48,7 @@ fn after_the_start_of_a_period_is_strict() {
         ("after the start of the year", "2026-01-01T00:00", TimeGrain::Year),
         ("after the start of 2026", "2026-01-01T00:00", TimeGrain::Year),
         ("after the beginning of 2026", "2026-01-01T00:00", TimeGrain::Year),
+        ("> the start of 2026", "2026-01-01T00:00", TimeGrain::Year),
     ] {
         assert_eq!(row(query), (QueryComparisonOp::Gt, Some(local(start)), None, grain), "{query}");
     }
@@ -228,6 +229,194 @@ fn a_portion_in_a_document_matches_analyze_query() {
         let text = format!("notes {phrase} please");
         assert_after(&h, &text, phrase, cmp, start, grain, portion);
     }
+}
+
+/// The upper-bound mirror of `after` at a portion (#3759). The start of a
+/// period is the instant it begins at: `until`, `before` and `<` end
+/// before it (`lt`), and an inclusive `<=` or `as late as` ends at it and
+/// takes it in (`lte`), as `after` leaves it out (`gt`). The middle and
+/// the end of a period are stretches: `<=` keeps their exclusive end, so
+/// `<= mid july` ends where `> mid july` starts.
+#[test]
+fn lte_before_the_start_takes_the_start_in() {
+    use QueryComparisonOp::{Lt, Lte};
+    use turbo_analysis_layers::Modifier;
+    use turbo_analysis_layers::Portion::{End, Mid, Start};
+    use turbo_analysis_layers::Relation::{Before, Until};
+
+    let h = harness();
+    let rows = [
+        (
+            "until the start of tomorrow",
+            Lt,
+            "2026-07-15T00:00",
+            TimeGrain::Day,
+            Modifier { relation: Before, portion: Start },
+        ),
+        (
+            "before the start of tomorrow",
+            Lt,
+            "2026-07-15T00:00",
+            TimeGrain::Day,
+            Modifier { relation: Before, portion: Start },
+        ),
+        (
+            "< the start of tomorrow",
+            Lt,
+            "2026-07-15T00:00",
+            TimeGrain::Day,
+            Modifier { relation: Before, portion: Start },
+        ),
+        (
+            "<= the start of tomorrow",
+            Lte,
+            "2026-07-15T00:00",
+            TimeGrain::Day,
+            Modifier { relation: Until, portion: Start },
+        ),
+        (
+            "\u{2264} the start of tomorrow",
+            Lte,
+            "2026-07-15T00:00",
+            TimeGrain::Day,
+            Modifier { relation: Until, portion: Start },
+        ),
+        (
+            "until the start of the week",
+            Lt,
+            "2026-07-13T00:00",
+            TimeGrain::Week,
+            Modifier { relation: Before, portion: Start },
+        ),
+        (
+            "<= the start of the week",
+            Lte,
+            "2026-07-13T00:00",
+            TimeGrain::Week,
+            Modifier { relation: Until, portion: Start },
+        ),
+        (
+            "until the start of july",
+            Lt,
+            "2026-07-01T00:00",
+            TimeGrain::Month,
+            Modifier { relation: Before, portion: Start },
+        ),
+        (
+            "<= the start of july",
+            Lte,
+            "2026-07-01T00:00",
+            TimeGrain::Month,
+            Modifier { relation: Until, portion: Start },
+        ),
+        (
+            "until the start of 2026",
+            Lt,
+            "2026-01-01T00:00",
+            TimeGrain::Year,
+            Modifier { relation: Before, portion: Start },
+        ),
+        (
+            "<= the start of 2026",
+            Lte,
+            "2026-01-01T00:00",
+            TimeGrain::Year,
+            Modifier { relation: Until, portion: Start },
+        ),
+        (
+            "<= the beginning of 2026",
+            Lte,
+            "2026-01-01T00:00",
+            TimeGrain::Year,
+            Modifier { relation: Until, portion: Start },
+        ),
+        (
+            "until the middle of tomorrow",
+            Lt,
+            "2026-07-15T10:00",
+            TimeGrain::Day,
+            Modifier { relation: Before, portion: Mid },
+        ),
+        (
+            "<= the middle of tomorrow",
+            Lt,
+            "2026-07-15T14:00",
+            TimeGrain::Day,
+            Modifier { relation: Until, portion: Mid },
+        ),
+        ("<= mid july", Lt, "2026-07-21T00:00", TimeGrain::Month, Modifier { relation: Until, portion: Mid }),
+        ("as late as mid july", Lt, "2026-07-21T00:00", TimeGrain::Month, Modifier { relation: Until, portion: Mid }),
+        ("<= early july", Lte, "2026-07-01T00:00", TimeGrain::Month, Modifier { relation: Until, portion: Start }),
+        (
+            "as late as early july",
+            Lte,
+            "2026-07-01T00:00",
+            TimeGrain::Month,
+            Modifier { relation: Until, portion: Start },
+        ),
+        (
+            "until the end of july",
+            Lt,
+            "2026-08-01T00:00",
+            TimeGrain::Month,
+            Modifier { relation: Before, portion: End },
+        ),
+        ("<= the end of july", Lt, "2026-08-01T00:00", TimeGrain::Month, Modifier { relation: Until, portion: End }),
+    ];
+    for (phrase, cmp, end, grain, modifier) in rows {
+        assert_upper(&h, phrase, phrase, cmp, end, grain, modifier);
+        let text = format!("notes {phrase} please");
+        assert_upper(&h, &text, phrase, cmp, end, grain, modifier);
+    }
+}
+
+/// The comparison, bounds, relation and portion of the query's one
+/// temporal filter, on both public query APIs and the document time row.
+fn assert_upper(
+    h: &Harness,
+    text: &str,
+    phrase: &str,
+    cmp: QueryComparisonOp,
+    end: &str,
+    grain: TimeGrain,
+    modifier: turbo_analysis_layers::Modifier,
+) {
+    use turbo_analysis::{Document, Key, ViewId};
+    use turbo_analysis_layers::Times;
+
+    let bound = Some(local(end));
+    let plan = h.one.analyze(text).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{text}: {:?}", plan.filters) };
+    assert_eq!(&text[filter.span.range()], filter.surface, "{text}");
+    assert_eq!(filter.surface, phrase, "{text}");
+    assert_eq!(filter.comparison, cmp, "{text}");
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{text}: {filter:?}") };
+    assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds, t.grain), (None, bound, grain), "{text}");
+    assert_eq!(t.end_inclusive, cmp == QueryComparisonOp::Lte, "{text}");
+    assert_eq!(t.modifier, modifier, "{text}");
+
+    let analysis = h.profile.analyze(text).unwrap();
+    let got: Vec<_> = analysis.temporal_filters().collect();
+    let [(pf, pt)] = got.as_slice() else { panic!("{text}: {got:?}") };
+    assert_eq!(&text[pf.span.range()], pf.surface, "{text}");
+    assert_eq!(pf.surface, phrase, "{text}");
+    assert_eq!((pt.start_epoch_seconds, pt.end_epoch_seconds, pt.grain), (None, bound, grain), "{text}");
+    assert_eq!(pt.end_inclusive, cmp == QueryComparisonOp::Lte, "{text}");
+    assert_eq!(pt.modifier, modifier, "{text}");
+
+    let mut doc = Document::new(text);
+    h.docs.analyze_incremental(&mut doc).unwrap();
+    let times = doc.get_key(&Key::<Times>::DEFAULT).unwrap();
+    assert_eq!(times.spans.view(), ViewId::SOURCE, "{text}");
+    let mentions: Vec<_> = times
+        .spans
+        .iter()
+        .map(|(ix, span)| {
+            let m = times.get(ix);
+            (&text[span.range()], m.grain, m.modifier, m.start, m.end)
+        })
+        .collect();
+    assert_eq!(mentions, vec![(phrase, grain, modifier, None, bound)], "{text}");
 }
 
 /// `top`, `front`, `half` and `portion` are not time portions. Neither is

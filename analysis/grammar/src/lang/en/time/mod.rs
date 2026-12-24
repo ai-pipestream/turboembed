@@ -414,12 +414,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_at_dot" | "clock_at_dot_ampm" => !matches!(after, Some("%" | "percent" | "per")),
         // `30 minutes later`, but `30 minutes` and `later this week`.
         "dt_later" => !matches!(after, Some("this" | "next" | "last" | "in" | "today" | "tomorrow")),
-        // A suffix bound such as `2018 or later` ends the clause, and it
-        // does not cross a line break to reach `or later`. A break inside
-        // the two words (`3pm or\nlater`) still leaves them the suffix.
+        // A suffix bound such as `2018 or later` stands before a following
+        // word and yields only to a phrase its own last word starts.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
-            crate::time::comparison::horizontal_gaps(&Ctx { end: ctx.end - 1, ..*ctx }, ctx.start)
-                && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+            range::suffix_stands(ctx)
         }
         // `at the end of 2000` is `the end of 2000` without its article.
         // An edge whose unit the next words go on naming stands down, as a
