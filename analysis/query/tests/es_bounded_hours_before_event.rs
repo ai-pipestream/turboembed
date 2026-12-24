@@ -135,6 +135,11 @@ fn a_noun_for_the_day_a_name_or_an_afternoon_hour_keeps_the_clock() {
         ("hasta las 20 horas de Madrid", QueryComparisonOp::Lt, 20),
         ("desde las 8 horas de Madrid", QueryComparisonOp::Gte, 8),
         ("hasta las 20 horas de la cirugía", QueryComparisonOp::Lt, 20),
+        ("hasta las 8 horas de los feriados", QueryComparisonOp::Lt, 8),
+        ("hasta las 8 horas de los festivos", QueryComparisonOp::Lt, 8),
+        ("desde las 8 horas de los feriados", QueryComparisonOp::Gte, 8),
+        ("hasta las 8 horas de unos feriados", QueryComparisonOp::Lt, 8),
+        ("hasta las 8 horas de estos festivos", QueryComparisonOp::Lt, 8),
     ] {
         let (rows, _) = plan(query);
         let (surface, _) = query.split_at(query.find(" de").unwrap());

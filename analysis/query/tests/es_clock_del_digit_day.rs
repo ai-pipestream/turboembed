@@ -101,6 +101,12 @@ fn a_date_in_any_form_takes_the_end_of_day_clock() {
         assert_eq!(plan(query).0, want, "{query}");
         assert_eq!(document(query), want, "{query}");
     }
+    // A half after the unit goes on past the hour: no end of the day.
+    let lengths =
+        [("lunes".to_owned(), "XXXX-WXX-1".to_owned()), ("24 horas y media".to_owned(), "PT24.5H".to_owned())];
+    assert_eq!(document("el lunes a las 24 horas y media"), lengths);
+    assert_eq!(plan("el lunes a las 24 horas y media").0.len(), 2);
+    assert_eq!(plan("el 5 de mayo a las 24 horas y media").0[0].0, "5 de mayo a las 24");
     // A number that is no date leaves the day of hours as it was.
     assert_eq!(document("tengo 20 a las 24h"), [("24h".to_owned(), "PT24H".to_owned())]);
 }

@@ -414,8 +414,9 @@ pub(super) fn modify(
     }
     for m in moments.iter_mut() {
         // A part of a season (`early summer 2026`) has no documented dates:
-        // the mention stays unresolved.
-        if grain == TimeGrain::Season && portion != Portion::Whole {
+        // the mention stays unresolved. A season said loosely is still the
+        // season (`until around spring 2016`).
+        if grain == TimeGrain::Season && !matches!(portion, Portion::Whole | Portion::Approx) {
             m.span = None;
         }
         let Some(span) = m.span else { continue };

@@ -12,7 +12,7 @@ fn approx_bound(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
         return None;
     }
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !modifier.is_none() {
+    if !modifier.is_none() || super::open_day(point.date) && unit_follows(c) {
         return None;
     }
     emit(c, TimeValue::Point { point, modifier: Modifier { relation, portion: Portion::Approx }, clip: false })
@@ -28,6 +28,22 @@ fn clock_goes_on(c: &Ctx<'_>) -> bool {
             && (c.is_punct(a, ':') || c.is_punct(a, '.'))
             && glued(a + 1)
             && c.lexeme(a + 1).kind == crate::engine::Kind::Numeral
+    })
+}
+
+/// Whether a unit of time comes next, so that a day with no month is a
+/// count: `de 4` in `sinds rond de 4 uur` and in `tot rond de 4 dagen`,
+/// `the 4` in `until around the 4 days`.
+fn unit_follows(c: &Ctx<'_>) -> bool {
+    use crate::engine::rule::Grammar;
+    use crate::lang::{en::time as en, es::time as es, nl::time as nl};
+    let named = |words: &crate::engine::Lexicon, w: &str, unit| words.lookup(w).iter().any(|e| e.dim == unit);
+    c.after().is_some_and(|a| {
+        let w = c.word(a);
+        w == "uur"
+            || named(en::ENGLISH_TIMES.lexicon(), w, en::UNIT)
+            || named(es::SPANISH_TIMES.lexicon(), w, es::UNIT)
+            || named(nl::DUTCH_TIMES.lexicon(), w, nl::UNIT)
     })
 }
 

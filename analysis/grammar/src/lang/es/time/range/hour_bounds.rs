@@ -117,6 +117,8 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
                 | "mes"
                 | "feriado"
                 | "festivo"
+                | "feriados"
+                | "festivos"
         ) || day_name(c.word(i))
     };
     if (i..c.lexed.len().min(unit + 6)).any(day) {

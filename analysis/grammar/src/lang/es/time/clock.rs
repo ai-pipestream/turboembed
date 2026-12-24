@@ -159,7 +159,12 @@ fn date_precedes(c: &Ctx<'_>) -> bool {
     let figure = day >= 1
         && c.lexeme(day).kind == Kind::Numeral
         && (c.lexeme(day).glued && matches!(c.word(day - 1), "-" | "/") || names(day - 1, &[super::WEEKDAY]));
-    c.word(c.start - 2) == "a"
+    // `24 horas y media` goes on past the unit: no end of the day.
+    let goes_on = c
+        .after()
+        .is_some_and(|a| c.word(a) == "y" && a + 1 < c.lexed.len() && matches!(c.word(a + 1), "media" | "cuarto"));
+    !goes_on
+        && c.word(c.start - 2) == "a"
         && crate::time::comparison::horizontal_gaps(c, day)
         && (figure || names(day, &[super::WEEKDAY, MONTH, HOLIDAY, super::DAYWORD]))
 }

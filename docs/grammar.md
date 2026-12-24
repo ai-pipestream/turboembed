@@ -344,7 +344,8 @@ where they choose a reading:
   line: `el lunes a las 24h` and `el 15 de mayo a las 24 horas` are one
   date and time at the end of that day, and so are a date in digits and
   a weekday with its day (`2026-05-15 a las 24h`, `15/05/2026 a las
-  24h`, `el lunes 20 a las 24h`). `hasta las 24h` and `hasta las 24 horas` are
+  24h`, `el lunes 20 a las 24h`). A half after the unit goes on past the
+  hour (`el lunes a las 24 horas y media` is a day and `PT24.5H`). `hasta las 24h` and `hasta las 24 horas` are
   that same end of day, and `desde las 9h hasta las 24h` runs from `T09`
   to `T24`. With no date, an end at `T24` is 86400 seconds from midnight
   (the only value past 86399 a time of day takes), and a start at `T24`
@@ -1267,6 +1268,10 @@ where they choose a reading:
   as it is (`open since around 2010.`), and before `or earlier` the word
   `from` names a source again: `photos from around 2010 or earlier` ends
   with 2010.
+  A season is bounded as after the exact word (`until around spring
+  2016` ends with May 2016). A number that goes on to its unit is a
+  count and takes no bound: `sinds rond de 4 uur` and `tot rond de 4
+  dagen` keep the lengths `4 uur` and `4 dagen`.
 - `later this week` is clipped at the reference and shows no modifier;
   `end of tomorrow` is its last second, with second grain, so a query
   filter for it covers that one second (`TimeAnnotator` version 15).
