@@ -41,7 +41,7 @@ pub(crate) fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(S
             if tail[2..].first().is_some_and(|t| {
                 adjacent(*cue, *t)
                     && with_lowercase(&src[t.range()], |w| {
-                        matches!(w, "than") || (w == "de" && tail.get(2).is_some_and(|n| starts_value(src, *n)))
+                        matches!(w, "than") || (w == "de" && tail.get(3).is_some_and(|n| starts_value(src, *n)))
                     })
             }) {
                 return None;

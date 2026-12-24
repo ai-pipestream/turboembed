@@ -192,3 +192,21 @@ fn in_de_toekomst_stays_apart() {
         assert_eq!((surfaces, result.free_text.as_str()), (want, free), "{language} {query:?} profile");
     }
 }
+
+/// A length after `o menos de` or `o más de` takes the comparison, so the
+/// length before it stays plain and no word stands in two filters. Any
+/// other word after `de` names the thing the first length bounds.
+#[test]
+fn a_comparison_before_the_next_length_bounds_that_length_alone() {
+    use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte};
+    check(
+        &["es"],
+        &[
+            ("5 días o menos de 9 días", vec![length("5 días", Eq, 5), length("menos de 9 días", Lt, 9)], ""),
+            ("5 días o menos de nueve días", vec![length("5 días", Eq, 5), length("menos de nueve días", Lt, 9)], ""),
+            ("5 días o más de 9 días", vec![length("5 días", Eq, 5), length("más de 9 días", Gt, 9)], ""),
+            ("5 días o menos de experiencia", vec![length("5 días o menos", Lte, 5)], "experiencia"),
+            ("5 días o más de experiencia", vec![length("5 días o más", Gte, 5)], "experiencia"),
+        ],
+    );
+}
