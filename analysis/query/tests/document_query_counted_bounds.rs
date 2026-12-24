@@ -411,10 +411,12 @@ fn a_sum_of_lengths_before_a_timestamp_moves_no_instant_by_its_last_term() {
             ("1h 30 minutes before 2026-12-25T15:00", &[("1h 30 minutes", Plain, Eq), BOUND]),
             ("1h and 30 minutes before 2026-12-25T15:00", &[("1h and 30 minutes", Plain, Eq), BOUND]),
             ("2d 3 hours before 2026-12-25T15:00", &[("2d 3 hours", Plain, Eq), BOUND]),
+            ("1w 2 days before 2026-12-25T15:00", &[("1w 2 days", Plain, Eq), BOUND]),
+            ("1y 2 days before 2026-12-25T15:00", &[("1y 2 days", Plain, Eq), BOUND]),
             // Controls: one length moves the instant, also after a word that is no unit.
-            ("plan h and 12 hours before 2026-12-25T15:00", &[("12 hours before 2026-12-25T15:00", Plain, Range)]),
             ("12 hours before 2026-12-25T15:00", &[("12 hours before 2026-12-25T15:00", Plain, Range)]),
             ("backup and 12 hours before 2026-12-25T15:00", &[("12 hours before 2026-12-25T15:00", Plain, Range)]),
+            ("plan h and 12 hours before 2026-12-25T15:00", &[("12 hours before 2026-12-25T15:00", Plain, Range)]),
             ("page 2 of 3 days before 2026-12-25T15:00", &[("3 days before 2026-12-25T15:00", Plain, Range)]),
             ("v2 to 3 days before 2026-12-25T15:00", &[("3 days before 2026-12-25T15:00", Plain, Range)]),
         ],
@@ -435,16 +437,16 @@ fn a_sum_of_lengths_before_a_timestamp_moves_no_instant_by_its_last_term() {
                 &[("2 DÍAS Y 3 HORAS", Plain, Eq), ("ANTES DE 2026-12-25T15:00", Before, Lt)],
             ),
             (
+                "1 mes y 2 días antes de 2026-12-25T15:00",
+                &[("1 mes y 2 días", Plain, Eq), ("antes de 2026-12-25T15:00", Before, Lt)],
+            ),
+            (
                 "1 h y 30 minutos antes de 2026-12-25T15:00",
                 &[("1 h y 30 minutos", Plain, Eq), ("antes de 2026-12-25T15:00", Before, Lt)],
             ),
             (
                 "1 h 30 minutos antes de 2026-12-25T15:00",
                 &[("1 h 30 minutos", Plain, Eq), ("antes de 2026-12-25T15:00", Before, Lt)],
-            ),
-            (
-                "1 mes y 2 días antes de 2026-12-25T15:00",
-                &[("1 mes y 2 días", Plain, Eq), ("antes de 2026-12-25T15:00", Before, Lt)],
             ),
         ],
     );
