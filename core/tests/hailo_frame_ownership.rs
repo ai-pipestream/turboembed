@@ -89,18 +89,22 @@ fn session_release_and_reopen_follow_job_completion() {
 /// stubbed: each physical device ID reaches its own frame table, a second
 /// handle and a reopen reach the same one, and the retired count covers
 /// every device. Listing the devices has HailoRT 4 wait for a run's frames,
-/// unless the caller has said otherwise; HailoRT 5 needs no telling.
+/// unless there are none or the caller has said otherwise; HailoRT 5 needs no
+/// telling.
 #[test]
 #[ignore = "needs HailoRT C++ headers; set TURBO_HAILORT_ROOT"]
 fn backend_gives_each_physical_device_its_own_frame_table() {
     let (_temp, exe) = link_with_embed("tests/hailo_host/devices.cpp", "devices");
-    for (hailort, given, after) in [("5", None, ""), ("4", None, "1"), ("4", Some("0"), "0")] {
+    let runs =
+        [("5", None, "", None), ("4", None, "1", None), ("4", Some("0"), "0", None), ("4", None, "", Some("none"))];
+    for (hailort, given, after, scan) in runs {
         let mut run = Command::new(&exe);
-        run.args([hailort, after]).env_remove("HAILO_DISABLE_IDLE_OPT");
+        run.args([hailort, after]).args(scan).env_remove("HAILO_DISABLE_IDLE_OPT");
         if let Some(value) = given {
             run.env("HAILO_DISABLE_IDLE_OPT", value);
         }
-        assert!(run.status().unwrap().success(), "HailoRT {hailort}, HAILO_DISABLE_IDLE_OPT {given:?}");
+        let status = run.status().unwrap();
+        assert!(status.success(), "HailoRT {hailort}, HAILO_DISABLE_IDLE_OPT {given:?}, devices {scan:?}");
     }
 }
 

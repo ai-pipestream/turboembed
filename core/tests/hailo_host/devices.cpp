@@ -12,6 +12,7 @@ const char *const scanned[] = {"0000:01:00.0", "0000:02:00.0", "0000:03:00.0"};
 const hailo_device_architecture_t architectures[] = {HAILO_ARCH_HAILO8, HAILO_ARCH_HAILO15H, HAILO_ARCH_HAILO8L};
 unsigned opened, closed, identified;
 unsigned library = 5; // HailoRT's major version, as hailo_get_library_version gives it
+size_t found = sizeof scanned / sizeof scanned[0];
 bool service; // hailo_init_vdevice_params turns on the multi-process service
 
 struct HostVDevice final : hailort::VDevice {
@@ -44,7 +45,6 @@ hailo_status hailo_get_library_version(hailo_version_t *version) {
 }
 const char *hailo_get_status_message(hailo_status) { return "host fixture"; }
 hailo_status hailo_scan_devices(hailo_scan_devices_params_t *, hailo_device_id_t *ids, size_t *count) {
-    const size_t found = sizeof scanned / sizeof scanned[0];
     if (*count < found) {
         *count = found;
         return HAILO_INSUFFICIENT_BUFFER;
@@ -111,16 +111,18 @@ static void *open_context(uint32_t ordinal) {
 static FrameReservations &frames_of(void *context) { return static_cast<Context *>(context)->device->frames; }
 static bool reclaims(void *context) { return static_cast<Context *>(context)->device->reclaims_refusals; }
 
-// devices [HAILORT WANTED]: HailoRT's major version, and what HAILO_DISABLE_IDLE_OPT
-// is to be once the devices are listed.
+// devices [HAILORT WANTED [none]]: HailoRT's major version, what HAILO_DISABLE_IDLE_OPT
+// is to be once the devices are listed, and whether the scan finds none.
 int main(int argc, char **argv) {
     const char *const idle = "HAILO_DISABLE_IDLE_OPT";
     if (argc > 1) library = unsigned(std::atoi(argv[1]));
+    if (argc > 3) found = 0;
     const std::string given = std::getenv(idle) ? std::getenv(idle) : "";
     uint32_t devices = 0;
     turbo_error err{};
-    assert(device_count(&devices, &err) == TURBO_OK && devices == 3);
+    assert(device_count(&devices, &err) == TURBO_OK && devices == found);
     assert((std::getenv(idle) ? std::getenv(idle) : "") == std::string(argc > 2 ? argv[2] : given));
+    if (!found) return 0;
     void *a = open_context(0), *b = open_context(1), *c = open_context(2), *second_a = open_context(0);
     assert(opened == 3 && &frames_of(a) == &frames_of(second_a));
     // Only a local Hailo-8 family device gives a queue-full refusal back.
