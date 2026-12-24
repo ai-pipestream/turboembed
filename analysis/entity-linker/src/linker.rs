@@ -1,7 +1,7 @@
 //! [`EntityLinker`] annotator and standalone disambiguation engine.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Groups, Ix, Key, Layer, Provenance, Refs, Spans, View};
@@ -9,12 +9,11 @@ use turbo_analysis_layers::{Entities, Sentences, Tokens, Vectors};
 use turbo_coref::Mentions;
 use turbo_vector_index::{Normalization, Space};
 
+use crate::context::MentionContexts;
 use crate::layer::{CandidateLink, LinkedEntities, NilReason};
 use crate::providers::{KbProvider, RawCandidate};
-use crate::scorer::{
-    LinkerConfig, context_overlap_score, propagate_coref_candidates, score_all_mentions, type_compatibility,
-};
-use crate::similarity::{extract_context_terms, fold_alias};
+use crate::scorer::{LinkerConfig, propagate_coref_candidates, score_all_mentions, type_compatibility};
+use crate::similarity::fold_alias;
 
 /// Generic entity linker and [`Annotator`] that disambiguates [`Entities`] against
 /// one or more [`KbProvider`]s and writes [`LinkedEntities`].
@@ -211,14 +210,22 @@ impl Annotator for EntityLinker {
             ner_kinds.push(entities.kinds.label(entities.kind[i]));
         }
 
-        // Precompute local and document context term sets per entity
-        let (local_contexts, doc_contexts) = build_context_sets(
-            text,
-            entities,
-            sentences.filter(|s| s.spans.view() == view.id()),
-            tokens.filter(|t| t.spans.view() == view.id()),
-            self.config.context_window_tokens,
-        );
+        // The words around each entity: its sentence, else its token window.
+        let tokens = tokens.filter(|t| t.spans.view() == view.id() && t.len() > 0);
+        let window = self.config.context_window_tokens;
+        let mut contexts = MentionContexts::new(text, sentences.filter(|s| s.spans.view() == view.id()), n);
+        for i in 0..n {
+            let ix = Ix::<Entities>::new(i as u32);
+            contexts.push(entities.spans.get(ix), entities.spans.fragments(ix), || {
+                let toks = tokens?;
+                // `check_inputs` verified one token range per entity, inside `toks`.
+                let range = entities.tokens[i];
+                let first = range.start.get().saturating_sub(window).min(toks.len() - 1);
+                let end = range.end.get().saturating_add(window).clamp(1, toks.len());
+                let (starts, ends) = toks.spans.columns();
+                Some(starts[first] as usize..ends[end - 1] as usize)
+            });
+        }
 
         let vector_space = entity_vectors.map(|v| Space::of(v, self.vector_normalization));
 
@@ -262,14 +269,7 @@ impl Annotator for EntityLinker {
         }
 
         // Step 3: Compute context overlap scores for all candidates
-        let mut context_scores: Vec<Vec<f64>> = Vec::with_capacity(n);
-        for i in 0..n {
-            let xs = raw_per_mention[i]
-                .iter()
-                .map(|c| context_overlap_score(c, &local_contexts[i], &doc_contexts[i], &provider_refs))
-                .collect();
-            context_scores.push(xs);
-        }
+        let context_scores = contexts.scores(&raw_per_mention, &provider_refs);
 
         // Step 4: Score all candidates with coherence and apply NIL threshold
         let all_scored =
@@ -388,58 +388,6 @@ fn assemble_linked_entities(
         out.candidates.push(cands);
     }
     out
-}
-
-fn build_context_sets(
-    text: &str,
-    entities: &Entities,
-    sentences: Option<&Sentences>,
-    tokens: Option<&Tokens>,
-    window_tokens: usize,
-) -> (Vec<HashSet<String>>, Vec<HashSet<String>>) {
-    let n = entities.len();
-    let mut local_sets = Vec::with_capacity(n);
-    let mut doc_sets = Vec::with_capacity(n);
-    let all_doc_terms = extract_context_terms(text);
-
-    for i in 0..n {
-        let ix = Ix::<Entities>::new(i as u32);
-        let ent_span = entities.spans.get(ix);
-        let ent_terms: HashSet<String> = entities
-            .spans
-            .fragments(ix)
-            .flat_map(|f| extract_context_terms(text.get(f.start as usize..f.end as usize).unwrap_or_default()))
-            .collect();
-
-        // Local context: surrounding sentence if available, else token window, else character window
-        let local_slice = if let Some(sents) = sentences
-            && let Some((_, s_span)) =
-                sents.spans.iter().find(|(_, s)| s.start <= ent_span.start && ent_span.end <= s.end)
-        {
-            text.get(s_span.start as usize..s_span.end as usize).unwrap_or(text)
-        } else if let Some(toks) = tokens
-            && toks.len() > 0
-        {
-            // `check_inputs` verified one token range per entity, inside `toks`.
-            let range = entities.tokens[i];
-            let start_tok = range.start.get().saturating_sub(window_tokens).min(toks.len() - 1);
-            let end_tok = range.end.get().saturating_add(window_tokens).clamp(1, toks.len());
-            let start_b = toks.spans.get(Ix::new(start_tok as u32)).start as usize;
-            let end_b = toks.spans.get(Ix::new((end_tok - 1) as u32)).end as usize;
-            let lo = start_b.min(text.len());
-            let hi = end_b.clamp(lo, text.len());
-            text.get(lo..hi).unwrap_or(text)
-        } else {
-            text
-        };
-
-        let local_set: HashSet<String> =
-            extract_context_terms(local_slice).into_iter().filter(|t| !ent_terms.contains(t)).collect();
-        let doc_set: HashSet<String> = all_doc_terms.iter().filter(|t| !ent_terms.contains(*t)).cloned().collect();
-        local_sets.push(local_set);
-        doc_sets.push(doc_set);
-    }
-    (local_sets, doc_sets)
 }
 
 fn extract_entity_clusters(

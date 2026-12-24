@@ -74,11 +74,15 @@ use rules::rr;
 mod rules;
 pub(super) use rules::rules;
 
-mod starting;
 mod suffix;
+pub(in crate::lang::en::time) use suffix::suffix_stands;
+
+mod starting;
+mod upper_suffix;
 pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
 use starting::{b_less_starting, b_more_starting};
-pub(in crate::lang) use suffix::{Heads, cuts_longer_point, until_first};
+pub(in crate::lang::en::time) use upper_suffix::upper_suffix_stands;
+pub(in crate::lang) use upper_suffix::{Heads, cuts_longer_point, until_first};
 
 mod through;
 pub(in crate::lang) use through::{

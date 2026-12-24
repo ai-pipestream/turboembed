@@ -212,10 +212,11 @@ impl<'a> JsonReader<'a> {
             if b < 0x20 {
                 return Err(self.err("unescaped ASCII control character in JSON string"));
             }
-            let tail = std::str::from_utf8(&self.src[self.pos..]).map_err(|e| self.err(e.to_string()))?;
-            let ch = tail.chars().next().ok_or_else(|| self.err("unexpected EOF in string"))?;
-            out.push(ch);
-            self.pos += ch.len_utf8();
+            // The whole run up to the next byte with a meaning of its own.
+            let rest = &self.src[self.pos..];
+            let run = rest.iter().position(|&b| matches!(b, b'"' | b'\\' | ..0x20)).unwrap_or(rest.len());
+            out.push_str(std::str::from_utf8(&rest[..run]).map_err(|e| self.err(e.to_string()))?);
+            self.pos += run;
         }
         Err(self.err("unterminated JSON string"))
     }

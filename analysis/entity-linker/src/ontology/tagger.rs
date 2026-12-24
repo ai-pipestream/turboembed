@@ -13,11 +13,11 @@ use turbo_analysis_layers::{
 use turbo_vector_index::{Normalization, Space};
 
 use crate::providers::{KbProvider, RawCandidate};
-use crate::scorer::{LinkerConfig, context_overlap_score, score_all_mentions, type_compatibility};
+use crate::scorer::{LinkerConfig, score_all_mentions, type_compatibility};
 
 use super::embed::ConceptEncoder;
 use super::entry::ConceptProviderEntry;
-use super::occurrences::{ConceptInputSelection, ExtractedOccurrence, build_occurrence_contexts, collect_occurrences};
+use super::occurrences::{ConceptInputSelection, ExtractedOccurrence, collect_occurrences, occurrence_contexts};
 use super::provider::OntologyProvider;
 
 /// Output tuple of [`ConceptTagger::tag_with_provenance`]: produced [`Concepts`],
@@ -250,13 +250,8 @@ impl ConceptTagger {
         };
         let precomputed_space = precomputed_ent_vecs.map(|v| Space::of(v, self.vector_normalization));
 
-        let (local_contexts, doc_contexts) = build_occurrence_contexts(
-            view.text(),
-            &occurrences,
-            sentences,
-            tokens,
-            self.config.linker.context_window_tokens,
-        );
+        let contexts =
+            occurrence_contexts(view.text(), &occurrences, sentences, tokens, self.config.linker.context_window_tokens);
         let slotted: Vec<SlottedProvider<'_>> = self
             .providers
             .iter()
@@ -304,14 +299,7 @@ impl ConceptTagger {
             path_maps.push(paths);
         }
 
-        let context_scores: Vec<Vec<f64>> = (0..occurrences.len())
-            .map(|i| {
-                raw_per_occ[i]
-                    .iter()
-                    .map(|c| context_overlap_score(c, &local_contexts[i], &doc_contexts[i], &kb_refs))
-                    .collect()
-            })
-            .collect();
+        let context_scores = contexts.scores(&raw_per_occ, &kb_refs);
         let empty_boost = vec![HashMap::new(); occurrences.len()];
         let all_scored =
             score_all_mentions(&self.config.linker, &raw_per_occ, &type_scores, &context_scores, &empty_boost);

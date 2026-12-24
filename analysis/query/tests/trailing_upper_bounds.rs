@@ -117,11 +117,9 @@ fn the_suffix_ends_its_clause_and_yields_to_a_bound_in_front() {
 
 #[test]
 fn a_portion_or_a_range_in_front_is_bounded_whole() {
-    // The bound ends where the portion or the range ends, and nothing is
-    // left as a search word: the mirror of `early july or later`.
+    // The bound ends where the middle or the end of a period, or the
+    // range, ends, and nothing is left as a search word.
     for (language, query, end) in [
-        ("en", "early july or earlier", "2026-07-16T00:00"),
-        ("en", "early july or before", "2026-07-16T00:00"),
         ("en", "mid 2027 or earlier", "2027-09-01T00:00"),
         ("en", "mid-2027 or earlier", "2027-09-01T00:00"),
         ("en", "the end of july or earlier", "2026-08-01T00:00"),
@@ -131,7 +129,6 @@ fn a_portion_or_a_range_in_front_is_bounded_whole() {
         ("en", "monday to friday or earlier", "2026-07-18T00:00"),
         ("en", "2010 to 2016 or earlier", "2017-01-01T00:00"),
         ("en", "july 1-5, 2016 or earlier", "2016-07-06T00:00"),
-        ("nl", "begin juli of eerder", "2026-07-16T00:00"),
         ("nl", "einde juli of eerder", "2026-08-01T00:00"),
         ("nl", "van 1 juli tot 5 juli of eerder", "2026-07-06T00:00"),
         ("nl", "1 tot 5 juli of eerder", "2026-07-06T00:00"),
@@ -139,8 +136,6 @@ fn a_portion_or_a_range_in_front_is_bounded_whole() {
         ("nl", "1 t/m 5 juli of eerder", "2026-07-06T00:00"),
         ("nl", "2010 t/m 2016 of eerder", "2017-01-01T00:00"),
         ("es", "finales de julio o antes", "2026-08-01T00:00"),
-        ("es", "principios de julio o anterior", "2026-07-16T00:00"),
-        ("es", "inicio de 2016 o anterior", ""),
         ("es", "del 1 al 5 de julio o anterior", "2026-07-06T00:00"),
         ("es", "1 al 5 de julio o anterior", "2026-07-06T00:00"),
         ("es", "1-5 de julio o anterior", "2026-07-06T00:00"),
@@ -151,6 +146,18 @@ fn a_portion_or_a_range_in_front_is_bounded_whole() {
         if !end.is_empty() {
             assert_eq!(rows[0].3, Some(local(end)), "{query}");
         }
+    }
+    // The start of a period is the instant it begins at, and the bound
+    // takes that instant in, as `<= early july` does.
+    for (language, query, end) in [
+        ("en", "early july or earlier", "2026-07-01T00:00"),
+        ("en", "early july or before", "2026-07-01T00:00"),
+        ("nl", "begin juli of eerder", "2026-07-01T00:00"),
+        ("es", "principios de julio o anterior", "2026-07-01T00:00"),
+        ("es", "inicio de 2016 o anterior", "2016-01-01T00:00"),
+    ] {
+        let want = [(query.to_owned(), QueryComparisonOp::Lte, None, Some(local(end)))];
+        assert_eq!(filters(language, query), want, "{query}");
     }
     // The start of the range is where it was said to start, so the
     // mirror still bounds from there.

@@ -9,7 +9,7 @@ use crate::time::spec::{Clock, Meridiem, Shown};
 use crate::value::Value;
 
 fn hour_unit(word: &str) -> bool {
-    matches!(word, "hora" | "horas" | "h")
+    matches!(word, "hora" | "horas" | "h" | "hrs" | "hs")
 }
 
 /// The article and unit make a range endpoint. Outside a range this

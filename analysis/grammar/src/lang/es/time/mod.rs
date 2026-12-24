@@ -2,6 +2,7 @@
 //! and share categories, values and most builders with [`crate::lang::en::time`].
 //! See docs/grammar.md for examples.
 
+mod bare_hour;
 mod clock;
 mod compose;
 mod date;
@@ -10,6 +11,7 @@ mod lexicon;
 mod range;
 mod set;
 mod signed_hour;
+mod spelled_hour;
 use signed_hour::symbolic_bare_allowed;
 
 use std::sync::OnceLock;
@@ -199,14 +201,14 @@ impl Grammar for SpanishTimes {
     }
 }
 
-/// Whether the lexeme before the match says a clock time follows: `a las
-/// 5`, `de la una`.
+/// Whether the lexeme before the match says a clock time follows: `a las 5`, `de la una`.
 pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
     ctx.before().is_some_and(|p| matches!(ctx.word(p), "las" | "la"))
 }
 
 /// `Las dos personas` and `la una persona` count when the hour and noun
-/// agree in number. An unfamiliar or disagreeing word can start a clause or
+/// agree in number, and so does `las dos buenas personas`, with listed
+/// adjectives before the noun. An unfamiliar or disagreeing word can start a clause or
 /// agenda entry (`a las tres puedes llamarme`, `a las 10 reunión`), so keep
 /// the hour by default.
 pub(super) fn counted_noun_at(ctx: &Ctx<'_>, hour: usize, noun: usize) -> bool {
@@ -221,10 +223,32 @@ pub(super) fn counted_noun_at(ctx: &Ctx<'_>, hour: usize, noun: usize) -> bool {
         return zone::on_line(ctx.text, ctx.lexeme(noun - 1).end as usize, zone::Region::Unspecified).is_none();
     }
     match ctx.word(hour - 1) {
-        "las" => !clock::is_hour_one(ctx, hour) && lexicon::PLURAL_COUNTED_NOUNS.contains(&word),
-        "la" => clock::is_singular_one(ctx, hour) && lexicon::SINGULAR_COUNTED_NOUNS.contains(&word),
+        "las" => {
+            !bare_hour::is_hour_one(ctx, hour)
+                && lexicon::PLURAL_COUNTED_NOUNS.contains(&ctx.word(after_count_adjectives(ctx, noun)))
+        }
+        "la" => bare_hour::is_singular_one(ctx, hour) && lexicon::SINGULAR_COUNTED_NOUNS.contains(&word),
         _ => false,
     }
+}
+
+/// Whether `folded`, a word as the lexer folds it, is an adjective that
+/// stands between a count and its noun: `buenas` in `las dos buenas
+/// personas`.
+pub(crate) fn is_count_adjective(folded: &str) -> bool {
+    lexicon::PLURAL_COUNT_ADJECTIVES.contains(&folded)
+}
+
+/// The lexeme a count after `las` names: `at`, or the word after a run
+/// of at most three [`is_count_adjective`] words on the same line (`dos
+/// buenas personas`, `tres primeras grandes ciudades`). A verb is no
+/// such word, so `a las tres tienes personas` keeps its clock.
+fn after_count_adjectives(ctx: &Ctx<'_>, at: usize) -> usize {
+    let mut head = at;
+    while head < at + 3 && head + 1 < ctx.lexed.len() && is_count_adjective(ctx.word(head)) {
+        head += 1;
+    }
+    if head > at && crate::time::comparison::horizontal_gaps(&Ctx { end: head + 1, ..*ctx }, at) { head } else { at }
 }
 
 fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
@@ -259,7 +283,7 @@ pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
 /// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`
 /// or `hoy a las 3 por ciento`.
 fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
-    if !clock::ends_in_bare_hour(ctx) {
+    if !bare_hour::ends_in_bare_hour(ctx) {
         return true;
     }
     let Some(noun) = ctx.after() else { return true };
@@ -490,11 +514,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                 || before.is_some_and(|b| CUES.contains(&b))
         }
         "date_dayword" => !(ctx.word(ctx.start) == "mañana" && before.is_some_and(|b| MORNING_CUES.contains(&b))),
-        // `de la tarde` sets a clock's half of the day; alone it is no
-        // mention.
+        // `de la tarde` sets a clock's half of the day; alone it is no mention.
         "partd_of" => false,
-        // `el año anterior a la revolución` relates the year to what
-        // follows.
+        // `el año anterior a la revolución` relates the year to what follows.
         "period_rel_after" => !matches!(after, Some("a" | "al" | "de" | "del")),
         // `la navidad anterior a la boda` relates the holiday in the same
         // way, and `navidad próximo año` opens the next phrase.
@@ -528,10 +550,16 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
         // The rule's builder refuses most counted clocks already.
-        "clock_hour_word" | "clock_hours_word" | "clock_spaced_h" => clock::keep_hour_word(node, ctx),
-        "clock_hour_y_media" | "clock_hours_y_media" | "clock_spaced_h_y_media" | "clock_glued_h_y_media" => {
-            !counts_hours(ctx)
+        "clock_hour_word" | "clock_hours_word" | "clock_spaced_h" | "clock_hrs_word" | "clock_hs_word"
+        | "clock_dot_hora" | "clock_dot_horas" | "clock_dot_h" | "clock_dot_hrs" | "clock_dot_hs" => {
+            clock::keep_hour_word(node, ctx)
         }
+        "clock_hour_y_media"
+        | "clock_hours_y_media"
+        | "clock_hrs_y_media"
+        | "clock_hs_y_media"
+        | "clock_spaced_h_y_media"
+        | "clock_glued_h_y_media" => !counts_hours(ctx),
         "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => {
             clock::keep_hour_word(node, ctx)
         }

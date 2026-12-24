@@ -13,10 +13,12 @@ mod decade;
 mod dutch;
 mod entre;
 mod event;
+mod held_digits;
 mod impossible_pair;
 mod iso_date;
 mod less_head;
 mod quarter;
+mod spelled_hour;
 pub(crate) mod tail;
 mod year_pair;
 
@@ -34,6 +36,7 @@ pub(crate) use impossible_pair::{include_impossible_pair, peek_after_english_pai
 pub(crate) use iso_date::{include_iso_year, splits_iso_list};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use quarter::{lone_t_quarter, quarter_opens, quarter_token};
+pub(crate) use spelled_hour::above_twelve;
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
 pub(crate) use year_pair::spanish_year;
 
@@ -130,7 +133,9 @@ pub(crate) fn is_clock_qualifier_ctx(text: &str, starts: &[u32], ends: &[u32], k
         }
         // These words turn a change in hours into a change in duration.
         "diarias" | "seguidas" | "contadas" | "transcurridas" | "tras" | "luego" if spanish && k > 0 => {
-            with_lowercase(token_at(text, starts, ends, k - 1), |unit| matches!(unit, "hora" | "horas" | "h"))
+            with_lowercase(token_at(text, starts, ends, k - 1), |unit| {
+                matches!(unit, "hora" | "horas" | "h" | "hrs" | "hs")
+            })
         }
         "punto" => {
             spanish && k > 0 && token_is(text, starts, ends, k - 1, "en") && hour_before(text, starts, ends, k - 1)
@@ -516,12 +521,18 @@ pub(crate) fn english_unit_before_ago(text: &str, starts: &[u32], ends: &[u32], 
 }
 
 /// A digit or a spelled day holds `ago` in a Spanish date (`15 de ago`,
-/// `ago 2025`). The denominator in `€5 1/2 ago` supplies no day.
+/// `ago 2025`). The denominator in `€5 1/2 ago` supplies no day, and
+/// neither does a digit a price sign has taken (`$5 ago`) or the digits
+/// of a clock (`hour ago 3pm`, `hour ago 3:30`).
 pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
     let joiner = |k: usize| matches!(tok(k), "-" | "/" | ".") || with_lowercase(tok(k), |w| w == "de" || w == "del");
     let number = |k: usize| {
-        token_has_digit(text, starts, ends, k) && !crate::extract::follows_priced_amount(text, starts[k] as usize)
+        let (start, end) = (starts[k] as usize, ends[k] as usize);
+        token_has_digit(text, starts, ends, k)
+            && !crate::extract::follows_priced_amount(text, start)
+            && !held_digits::priced(text, start, end)
+            && !held_digits::clock(text, start, end)
             || with_lowercase(tok(k), crate::lang_model::is_es_day_number)
     };
     (0..i).rev().find(|&k| !joiner(k)).is_some_and(number)

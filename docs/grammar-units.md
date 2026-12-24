@@ -89,8 +89,9 @@ and the rules in `analysis/grammar/src/lang/en/unit/rules/mod.rs`.
 - A `-` or U+2212 that touches the amount negates it (`-5 dollars`,
   `-$5`, `-five kilos`, `-5 dollars and 20 cents`); one with a space
   after it does not (`laptop - 500 dollars`, `- 2 pounds of flour`),
-  except before a temperature in digits (`- 20 °C`). An age takes no
-  sign.
+  except before digits in a temperature (`- 20 °C`), after a
+  comparison (`below - 5 kg`, `up to - 5 kg`) or inside a range that a
+  word opens (`between - 10 kg and - 5 kg`). An age takes no sign.
 - A country or its adjective before a generic name names the currency
   (`Canadian dollars`, `HK$`, `US$`, `South African rand`); a code glued
   to `$` does the same (`CAD$`).

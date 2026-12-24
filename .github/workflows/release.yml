@@ -43,6 +43,8 @@ env:
 jobs:
   linux-x86_64:
     runs-on: ubuntu-24.04
+    outputs:
+      archive: ${{ steps.package.outputs.name }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.98
@@ -143,6 +145,93 @@ jobs:
             ${{ steps.package.outputs.name }}.tar.gz.sha256
             ${{ steps.package.outputs.name }}.BUILD
           if-no-files-found: error
+      - name: prepare the quick start model for the clean runner
+        run: |
+          work="$RUNNER_TEMP/potion-smoke"
+          cargo run --locked --release -p turbo-bundle -- make minishlab/potion-base-8M "$work/upstream" "$work/potion-base-8M"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-potion-fixture
+          path: ${{ runner.temp }}/potion-smoke/potion-base-8M/
+          retention-days: 1
+          if-no-files-found: error
+
+  # A fresh runner, with no target directory or build products carried
+  # over from the packaging job, follows docs/setup/release-archive.md, "A
+  # first run", with the archive alone: the checksum, the C example built
+  # against the extracted header and library and run on the cpu, and the
+  # extracted server serving the quick start's Potion bundle for one
+  # ModelInfer and one chunking call.
+  linux-x86_64-check:
+    needs: linux-x86_64
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            clients/python
+            docs/setup
+            server/proto
+            testdata/tiny-bert-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.linux-x86_64.outputs.archive }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-potion-fixture
+          path: ${{ runner.temp }}/potion-smoke/potion-base-8M
+      - name: build the C example in the extracted archive and embed two texts on the cpu
+        env:
+          ARCHIVE: ${{ needs.linux-x86_64.outputs.archive }}
+        run: |
+          sha256sum -c "$ARCHIVE.tar.gz.sha256"
+          src=$PWD
+          tar xzf "$ARCHIVE.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/$ARCHIVE"
+          cat BUILD
+          # The guide's own commands (bench/tests/tree/first_run.rs).
+          cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o embed
+          out=$(./embed "$src/testdata/tiny-bert-bundle" cpu model)
+          echo "$out"
+          line=$(printf '%s\n' "$out" | grep -E '^2 vectors of 32 values;')
+          # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
+          case "$line" in *nan*|*inf*) echo "non-finite tiny BERT output: $line"; exit 1 ;; esac
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: serve the pinned Potion bundle from the extracted archive and check its build info
+        timeout-minutes: 15
+        env:
+          ARCHIVE: ${{ needs.linux-x86_64.outputs.archive }}
+        run: |
+          work="$RUNNER_TEMP/potion-smoke"
+          python -m pip install grpcio==1.85.0 grpcio-tools==1.85.0 protobuf==7.36.2
+          wheel=$(python clients/python/build_wheel.py --proto-dir server/proto --out-dir "$work/wheel")
+          python -m pip install --no-deps "$wheel"
+          python clients/python/archive_smoke.py "$RUNNER_TEMP/$ARCHIVE" "$work/potion-base-8M" "$(git rev-parse HEAD)"
+
+  # The README's quick start as a reader runs it, in a fresh clone of the
+  # tree on the current stable Rust: the C example, the potion bundle, the
+  # server and the two grpcurl calls (bench/tests/tree/readme_quickstart.rs).
+  readme-quickstart:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: run the README's quick start in a fresh clone with the real grpcurl
+        timeout-minutes: 60
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.3
+          PATH="$RUNNER_TEMP/bin:$PATH" TURBO_TEST_README_QUICKSTART=1 \
+            cargo test --locked -p turbo-bench --test tree readme_quickstart:: -- --nocapture
 
   # GitHub's hosted Apple silicon runners run short at times: a job then
   # waits for a runner that never comes and is cancelled with no runner
@@ -855,6 +944,8 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
         needs.linux-x86_64.result == 'success' &&
+        needs.linux-x86_64-check.result == 'success' &&
+        needs.readme-quickstart.result == 'success' &&
         needs.macos-arm64-check.result == 'success' &&
         needs.linux-aarch64.result == 'success' &&
         needs.windows-x86_64-check.result == 'success' &&
@@ -862,7 +953,7 @@ jobs:
         needs.proto-and-stubs.result == 'success' &&
         needs.image-manifest.result == 'success' &&
         needs.checksums.result == 'success' }}
-    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs, image-manifest, checksums]
+    needs: [linux-x86_64, linux-x86_64-check, readme-quickstart, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs, image-manifest, checksums]
     runs-on: ubuntu-24.04
     steps:
       # The script that publishes.
@@ -872,7 +963,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: '!windows-potion-fixture'
+          pattern: '!*-potion-fixture'
           merge-multiple: true
       # A tag with a pre-release suffix is published as a pre-release. A
       # full release is published without Latest, and Latest is then put
@@ -975,7 +1066,7 @@ jobs:
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         github.ref == 'refs/heads/main' }}
-    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64, windows-x86_64-check, android, image, proto-and-stubs, checksums]
+    needs: [linux-x86_64, linux-x86_64-check, readme-quickstart, macos-arm64-check, linux-aarch64, windows-x86_64, windows-x86_64-check, android, image, proto-and-stubs, checksums]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

@@ -344,6 +344,8 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("atpoint_hora", ATPOINT, &[node(ART), node(DIG), word("hora")], b_hour_bound),
     rr("atpoint_horas", ATPOINT, &[node(ART), node(DIG), word("horas")], b_hour_bound),
     rr("atpoint_h", ATPOINT, &[node(ART), node(DIG), word("h")], b_hour_bound),
+    rr("atpoint_hrs", ATPOINT, &[node(ART), node(DIG), word("hrs")], b_hour_bound),
+    rr("atpoint_hs", ATPOINT, &[node(ART), node(DIG), word("hs")], b_hour_bound),
     // Date ranges.
     rr("range", RANGE, &[node(DPOINT), node(TO), node(ADPOINT)], b_bare_range),
     // A bare day beside a full date: `del 5 al 15/06`, `del 15/06 al 31`.
