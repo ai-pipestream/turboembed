@@ -2,17 +2,34 @@
 //! `uiterlijk rond 1 juli`. The direction word bounds the point and
 //! `rond` or `omstreeks` marks the bound as approximate. `vanaf` names
 //! where something comes from as often as a start, so only the query
-//! grammar reads it as a bound.
+//! grammar reads it as a bound. `2016 of eerder` is the upper bound said
+//! after its point.
 
-use super::{ADPOINT, MODED};
-use crate::engine::{Rule, node, word};
+use super::{ADPOINT, DPOINT, MODED};
+use crate::engine::{Ctx, Rule, node, word};
 use crate::lang::en::time::r;
-use crate::lang::en::time::range::{b_after_around, b_before_around, b_query_only, b_since_around, b_until_around};
+use crate::lang::en::time::range::{
+    Heads, b_after_around, b_before_around, b_query_only, b_since_around, b_until_around, until_first,
+};
+use crate::value::Value;
 
 /// The query builder of the `vanaf` rules.
 pub(super) const FROM: crate::engine::Build = b_since_around;
 
+const HEADS: Heads = Heads {
+    joins: &["tot", "met", "-", "\u{2013}"],
+    nouns: &["begin", "medio", "midden", "half", "eind"],
+    links: &["van", "de", "het"],
+};
+
+/// `2016 of eerder`: the upper bound of the point, which leaves a range
+/// or a portion whole (`van 1 juli tot 5 juli`, `begin juli`).
+fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    until_first(v, c, &HEADS)
+}
+
 pub(super) static RULES: &[Rule] = &[
+    r("moded_or_earlier", MODED, 0, &[node(DPOINT), word("of"), word("eerder")], b_or_earlier),
     r("moded_since_around", MODED, 0, &[word("sinds"), word("rond"), node(ADPOINT)], b_since_around),
     r("moded_since_about", MODED, 0, &[word("sinds"), word("omstreeks"), node(ADPOINT)], b_since_around),
     r("moded_from_around", MODED, 0, &[word("vanaf"), word("rond"), node(ADPOINT)], b_query_only),

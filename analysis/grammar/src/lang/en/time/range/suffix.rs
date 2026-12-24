@@ -7,11 +7,46 @@ use turbo_analysis_layers::Relation;
 use super::modifiers::relate;
 use super::{Ctx, DPOINT, MODED, Rule, TimeOfDay, Value, node, plain, rr, word};
 
+/// The words in front of a point that take it into a larger reading, which
+/// the suffix must not cut: a range join or a portion word right before it
+/// (`july 1 to july 5`, `early july`), and a portion noun before its links
+/// (`the end of the month`).
+pub(in crate::lang) struct Heads {
+    pub joins: &'static [&'static str],
+    pub nouns: &'static [&'static str],
+    pub links: &'static [&'static str],
+}
+
+const HEADS: Heads = Heads {
+    joins: &["early", "mid", "late", "to", "through", "thru", "-", "\u{2013}", "~"],
+    nouns: &["beginning", "start", "middle", "end"],
+    links: &["of", "the"],
+};
+
+fn headed(c: &Ctx<'_>, heads: &Heads) -> bool {
+    let Some(mut p) = c.before() else { return false };
+    if heads.joins.contains(&c.word(p)) {
+        return true;
+    }
+    while heads.links.contains(&c.word(p)) && p > 0 && p + 3 > c.start {
+        p -= 1;
+    }
+    heads.nouns.contains(&c.word(p))
+}
+
 /// The point before the suffix, bounded from above. `or earlier` leaves a
 /// clock and `now` to their own rules.
-pub(in crate::lang) fn b_until_first(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+fn b_until_first(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A bound already said in front keeps its own reading: `before 2016`.
     if c.before().is_some_and(|p| matches!(c.word(p), "before" | "after" | "since" | "until" | "till" | "by")) {
+        return None;
+    }
+    until_first(v, c, &HEADS)
+}
+
+/// [`b_until_first`] for the heads of one language.
+pub(in crate::lang) fn until_first(v: &[Value], c: &Ctx<'_>, heads: &Heads) -> Option<Value> {
+    if headed(c, heads) {
         return None;
     }
     let instant = matches!(plain(c, &v[0])?.time, TimeOfDay::Clock(_) | TimeOfDay::Now);

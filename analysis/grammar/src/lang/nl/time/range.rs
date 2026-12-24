@@ -476,7 +476,6 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_as_late_as", MODED, &[word("zo"), word("laat"), word("als"), node(ADPOINT)], en::b_until),
     rr("moded_as_late_as_al", MODED, &[word("al"), word("zo"), word("laat"), word("als"), node(ADPOINT)], en::b_until),
     rr("moded_or_later", MODED, &[node(DPOINT), word("of"), word("later")], en::b_since_after),
-    rr("moded_or_earlier", MODED, &[node(DPOINT), word("of"), word("eerder")], en::b_until_first),
     rr("moded_and_later", MODED, &[node(DPOINT), word("en"), word("later")], en::b_since_after),
     rr("moded_and_after", MODED, &[node(DPOINT), word("en"), word("daarna")], en::b_since_after),
     rr("moded_and_higher", MODED, &[node(DPOINT), word("en"), word("hoger")], en::b_since_after),

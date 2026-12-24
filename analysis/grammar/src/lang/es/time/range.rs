@@ -218,6 +218,24 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_range(v, c)
 }
 
+const HEADS: en::Heads = en::Heads {
+    joins: &["a", "al", "hasta", "-", "\u{2013}"],
+    nouns: &["principios", "comienzos", "inicios", "mediados", "finales", "fines", "fin", "final"],
+    links: &["de", "del", "el", "la"],
+};
+
+/// `2016 o anterior`, `mañana o antes`: the suffix stays on the line of
+/// its point and ends the clause, and leaves a range or a portion whole
+/// (`del 1 al 5 de julio`, `finales de julio`).
+fn b_o_anterior(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !crate::time::comparison::horizontal_gaps(c, c.start)
+        || c.after().is_some_and(|a| c.lexeme(a).kind != crate::engine::Kind::Punct)
+    {
+        return None;
+    }
+    en::until_first(v, c, &HEADS)
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -465,8 +483,8 @@ static AFTER_STARTING: &[Rule] = &[
     rr("moded_y_despues", MODED, &[node(DPOINT), word("y"), word("despues")], en::b_since_after),
     rr("moded_o_despues", MODED, &[node(DPOINT), word("o"), word("despues")], en::b_since_after),
     rr("moded_o_posterior", MODED, &[node(DPOINT), word("o"), word("posterior")], en::b_since_after),
-    rr("moded_o_anterior", MODED, &[node(DPOINT), word("o"), word("anterior")], en::b_until_first),
-    rr("moded_o_antes", MODED, &[node(DPOINT), word("o"), word("antes")], en::b_until_first),
+    rr("moded_o_anterior", MODED, &[node(DPOINT), word("o"), word("anterior")], b_o_anterior),
+    rr("moded_o_antes", MODED, &[node(DPOINT), word("o"), word("antes")], b_o_anterior),
     rr("moded_alrededor", MODED, &[word("alrededor"), node(DE), node(ADPOINT)], b_approx),
     rr("moded_cerca", MODED, &[word("cerca"), node(DE), node(ADPOINT)], b_approx),
     rr("moded_date", MODED, &[node(DATE), node(MODED)], b_date_moded),

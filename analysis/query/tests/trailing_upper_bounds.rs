@@ -114,3 +114,36 @@ fn the_suffix_ends_its_clause_and_yields_to_a_bound_in_front() {
         [("2016 or earlier".to_owned(), QueryComparisonOp::Lt, None, Some(local("2017-01-01T00:00")))]
     );
 }
+
+#[test]
+fn a_portion_or_a_range_in_front_stays_whole() {
+    let range = QueryComparisonOp::Range;
+    for (language, query, surface, start, end) in [
+        ("en", "early july or earlier", "early july", "2026-07-01T00:00", "2026-07-16T00:00"),
+        ("en", "mid 2027 or earlier", "mid 2027", "2027-05-01T00:00", "2027-09-01T00:00"),
+        ("en", "mid-2027 or earlier", "mid-2027", "2027-05-01T00:00", "2027-09-01T00:00"),
+        ("en", "the end of july or earlier", "the end of july", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("en", "july 1 to july 5 or earlier", "july 1 to july 5", "2026-07-01T00:00", "2026-07-06T00:00"),
+        ("en", "monday to friday or earlier", "monday to friday", "2026-07-13T00:00", "2026-07-18T00:00"),
+        ("en", "2010 to 2016 or earlier", "2010 to 2016", "2010-01-01T00:00", "2017-01-01T00:00"),
+        ("nl", "begin juli of eerder", "begin juli", "2026-07-01T00:00", "2026-07-16T00:00"),
+        ("nl", "van 1 juli tot 5 juli of eerder", "van 1 juli tot 5 juli", "2026-07-01T00:00", "2026-07-06T00:00"),
+        ("es", "finales de julio o antes", "finales de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("es", "del 1 al 5 de julio o anterior", "del 1 al 5 de julio", "2026-07-01T00:00", "2026-07-06T00:00"),
+    ] {
+        assert_eq!(
+            filters(language, query),
+            [(surface.to_owned(), range, Some(local(start)), Some(local(end)))],
+            "{query}"
+        );
+    }
+    // `of` and `van` before the point are no portion without their noun.
+    for (language, query, surface) in [
+        ("en", "reports of 2016 or earlier", "2016 or earlier"),
+        ("nl", "rapporten van 2016 of eerder", "2016 of eerder"),
+        ("es", "informes de 2016 o anterior", "2016 o anterior"),
+    ] {
+        let end = Some(local("2017-01-01T00:00"));
+        assert_eq!(filters(language, query), [(surface.to_owned(), QueryComparisonOp::Lt, None, end)], "{query}");
+    }
+}

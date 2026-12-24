@@ -1078,7 +1078,10 @@ where they choose a reading:
   the suffix must end its clause, so `2016 or earlier appointments`
   stays the year, and a bound word in front keeps its own reading
   (`before 2016 or earlier` is `before 2016`). Spanish reads `o
-  anterior` and `o antes` the same way, Dutch `of eerder`.
+  anterior` and `o antes` the same way, Dutch `of eerder`. A portion or
+  a range in front stays whole and the suffix is left as a word: `early
+  july or earlier` is early July, `july 1 to july 5 or earlier` the five
+  days.
 - In a query, the Spanish month abbreviation `may` is not read where it
   is the English modal before the verb `last`: `may last 2 days` and `it
   may last until Friday` name no May. It stays the month beside a day or
