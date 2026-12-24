@@ -164,14 +164,14 @@ says how. The one that depends on nothing is the root, here the verb
 
 | Label | Meaning |
 |---|---|
-| `root` | the word the sentence hangs on |
+| `root` | the word the whole sentence hangs from |
 | `nsubj` | the subject |
 | `flat` | part of the same name |
 | `obj` | the object |
-| `obl` | says when, where or how |
+| `obl` | a further detail, such as when, where, how, why or with whom |
 | `case` | the preposition of its phrase |
-| `nmod:unmarked` | describes a noun, with no preposition |
-| `nmod:poss` | the owner |
+| `nmod:unmarked` | a further detail about a noun, with no preposition |
+| `nmod:poss` | says whose it is |
 | `appos` | another name for the same thing |
 
 Read the tree from the top. Who left? Phileas. Left what? London. When?
