@@ -487,6 +487,9 @@ test("a lesson says why it has no answer: a token not entered, or a server that 
   }
 });
 
+// This test holds the numbers a lesson shows its reader. It's a rule that
+// if your change breaks a lesson's example, you update the lesson in the
+// same pull request (docs/manual.md).
 test("Your first call says what its block shows, on the model the lesson names", { skip: !BUNDLES }, async () => {
   const stack = await Stack.start({ models: [`bundle=${BUNDLES}/potion-base-8M,device=${DEVICE},sessions=2`] });
   const browser = await chromium.launch();

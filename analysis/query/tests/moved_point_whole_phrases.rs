@@ -259,7 +259,8 @@ fn a_head_before_a_moved_day_reads_as_before_the_day() {
         &[
             ("less than half a day before today", vec![], "less half day today"),
             ("less than half a day before 2 days ago", vec![], "less half day 2 days ago"),
-            ("no less than half a day before 2 days ago", vec![], "less half day 2 days ago"),
+            // The refused move keeps every word free, the stray `no` included (`#4238`).
+            ("no less than half a day before 2 days ago", vec![], "no less half day 2 days ago"),
             (
                 "within 2 days after 2 days ago",
                 vec![
