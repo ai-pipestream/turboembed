@@ -214,7 +214,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
         let mut back = src[..span.start as usize].split_whitespace().rev().map(|w| w.to_lowercase());
         let day_word = back.next().is_some_and(|w| {
             matches!(
-                compose_es_accents(w.trim_end_matches(|c: char| !c.is_alphanumeric())).as_ref(),
+                compose_es_accents(w.trim_matches(|c: char| !c.is_alphanumeric())).as_ref(),
                 "day" | "date" | "time" | "día" | "dia" | "fecha" | "dag" | "datum"
             )
         });

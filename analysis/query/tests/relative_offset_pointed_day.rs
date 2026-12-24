@@ -64,6 +64,8 @@ fn a_stressed_or_punctuated_day_word_keeps_the_day() {
         ("this day... a year ago", "a year ago", "2025-07-14"),
         ("this day; a year ago", "a year ago", "2025-07-14"),
         ("this day, a year ago", "a year ago", "2025-07-14"),
+        ("this “day” a year ago", "a year ago", "2025-07-14"),
+        ("this \"day\" a year ago", "a year ago", "2025-07-14"),
         ("This Very Day three months ago", "three months ago", "2026-04-14"),
     ] {
         let end = local(day).map(|s| s + 86_400);
