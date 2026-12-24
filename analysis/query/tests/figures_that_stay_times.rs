@@ -330,6 +330,8 @@ fn a_glued_hour_after_an_event_is_its_clock() {
             ("reducir la jornada a 7h30", (&[], "reducir jornada 7h30"), (&[], "reducir jornada 7h30"), &[]),
             ("reducir la jornada a 8h30", (&[], "reducir jornada 8h30"), (&[], "reducir jornada 8h30"), &[]),
             ("vuelo a 11h45", (&[], "vuelo 11h45"), (&[], "vuelo 11h45"), &[]),
+            // No flight takes that long: it is when it leaves.
+            ("vuelo a 15h30", (&["15h30|Range|T15:30"], "vuelo"), (&["15h30|T15:30"], "vuelo"), &["15h30|None|T15:30"]),
             ("jornada solo a 8h30", (&[], "jornada solo 8h30"), (&[], "jornada solo 8h30"), &[]),
             // An adverb before the hour changes nothing.
             (
@@ -404,4 +406,49 @@ fn the_profile_reads_the_head_of_a_length_after_the_and_nothing_after_it() {
             .collect();
         assert_eq!(lengths, [(surface, relation, end_inclusive)], "{text}");
     }
+}
+
+/// `on or after` and `on or before` a length take the length itself in.
+#[test]
+fn on_or_before_a_length_includes_the_length() {
+    let paths = Paths::new("en");
+    for (text, plan, profile) in [
+        ("on or after the 2000 mins", "on or after the 2000 mins|Gte|PT2000M", "on or after the 2000 mins|PT2000M"),
+        ("on or before the 24 hours", "on or before the 24 hours|Lte|PT24H", "on or before the 24 hours|PT24H"),
+        ("not on or after the 2 weeks", "not on or after the 2 weeks|Lt|P2W", "not on or after the 2 weeks|P2W"),
+        ("not on or before the 2 weeks", "not on or before the 2 weeks|Gt|P2W", "not on or before the 2 weeks|P2W"),
+        ("after the 2000 mins", "after the 2000 mins|Gt|PT2000M", "after the 2000 mins|PT2000M"),
+        ("rain or after the 2000 mins", "after the 2000 mins|Gt|PT2000M", "after the 2000 mins|PT2000M"),
+        ("on or after 30 days", "on or after 30 days|Gte|P30D", "30 days|P30D"),
+    ] {
+        assert_eq!(paths.one_pass(text).0, [plan], "{text}");
+        assert_eq!(paths.profile(text).0, [profile], "{text}");
+    }
+}
+
+/// A sign and a dotted figure in a Spanish query is the clock the document
+/// reads, or a version after a word of prose. It is not the month and the
+/// day that English reads, which stay in an English query.
+#[test]
+fn a_sign_and_a_dotted_figure_is_no_english_date_in_spanish() {
+    check(
+        "es",
+        &[
+            ("> 9.30", (&["> 9.30|Gt|T09:30"], ""), (&["> 9.30|T09:30"], ""), &["> 9.30|After|T09:30"]),
+            ("<= 3.10", (&["<= 3.10|Lte|T03:10"], ""), (&["<= 3.10|T03:10"], ""), &["<= 3.10|Until|T03:10"]),
+            ("python > 3.10", (&[], "python 3.10"), (&[], "python 3.10"), &[]),
+            ("> 9.30 kg", (&["> 9.30 kg|Gt|9.3 kg"], ""), (&["9.30 kg|9.3 kg"], ""), &[]),
+            ("vuelos no > 9.30", (&[], "vuelos no 9.30"), (&[], "vuelos no 9.30"), &[]),
+            (
+                "> 3.10.2026",
+                (&["> 3.10.2026|Gte|2026-10-03"], ""),
+                (&["> 3.10.2026|2026-10-03"], ""),
+                &["> 3.10.2026|After|2026-10-03"],
+            ),
+        ],
+    );
+    check(
+        "en",
+        &[("> 3.10", (&["> 3.10|Gte|XXXX-03-10"], ""), (&["> 3.10|XXXX-03-10"], ""), &["> 3.10|After|XXXX-03-10"])],
+    );
 }

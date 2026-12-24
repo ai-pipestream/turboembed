@@ -247,6 +247,10 @@ fn scheduled(word: &str) -> bool {
     )
 }
 
+/// The first hour that no working day or trip lasts, so that it is a clock
+/// after `a` whatever comes before (`vuelo a 15h30`).
+const LONGEST_HOURS: u32 = 13;
+
 /// Whether `word` names something that lasts, so that `a` and a figure
 /// after it say how long (`reducir la jornada a 8h30`).
 fn lasting(word: &str) -> bool {
@@ -262,12 +266,11 @@ fn lasting(word: &str) -> bool {
 /// a 15h30`). An adverb between them changes nothing (`tren solo 15h30`).
 fn hour_of_a_schedule(c: &Ctx<'_>, at: usize) -> bool {
     let Some(p) = before_adverbs(c, at).filter(|&p| on_one_line(c, p, at)) else { return false };
-    let to_hour =
-        c.word(p) == "a" && !before_adverbs(c, p).is_some_and(|noun| lasting(c.word(noun)) && on_one_line(c, noun, p));
-    (to_hour || scheduled(c.word(p)))
-        && crate::lang::en::time::clock::digits(c, at)
-            .and_then(|hour| hour.parse().ok())
-            .is_some_and(|hour: u32| hour >= SCHEDULE_HOUR)
+    let Some(hour) = crate::lang::en::time::clock::digits(c, at).and_then(|hour| hour.parse::<u32>().ok()) else {
+        return false;
+    };
+    let lasts = || before_adverbs(c, p).is_some_and(|noun| lasting(c.word(noun)) && on_one_line(c, noun, p));
+    hour >= SCHEDULE_HOUR && (scheduled(c.word(p)) || c.word(p) == "a" && (hour >= LONGEST_HOURS || !lasts()))
 }
 
 /// Whether a mention rests on a figure that is no time where it stands.

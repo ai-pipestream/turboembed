@@ -101,8 +101,23 @@ impl QueryTimeAnnotator {
         }
     }
 
-    /// Read a bare `T3` as a quarter, as a Spanish-default query does.
-    /// Under any other default it is free text unless a year sits beside it.
+    /// Whether the query's default language reads `mention` otherwise. A
+    /// bare `T3` is a quarter in a Spanish query only. A sign and a dotted
+    /// figure (`> 3.10`) is a month and a day in English; in a Spanish
+    /// query it is the clock 3:10, or a version after a word of prose, and
+    /// the Spanish reader decides which.
+    pub(super) fn read_by_another_language(&self, mention: &str) -> bool {
+        if self.is_spanish {
+            return !self.spanish_default && lone_t_quarter(mention);
+        }
+        let figure = mention.trim_start_matches(|c: char| !c.is_alphanumeric());
+        self.spanish_default && figure.len() < mention.len() && crate::clock_window::dotted_hour(figure)
+    }
+
+    /// Read a query as a Spanish-default one: the Spanish reader takes a
+    /// bare `T3` as a quarter, which is free text under any other default
+    /// unless a year sits beside it, and the English reader leaves a sign
+    /// and a dotted figure to the Spanish one.
     pub fn with_spanish_default(mut self) -> Self {
         if !self.spanish_default {
             self.config_hash ^= 0x0073_7061_5f64_6566;

@@ -541,7 +541,7 @@ impl QueryTimeAnnotator {
                 if (if whole { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || (m.grain == TimeGrain::Week && crate::clock_window::splits_dutch_week(text, starts, ends, end))
                     || crate::holiday_window::dropped_by_weekend(m, text, starts, ends, start, end)
-                    || (self.is_spanish && !self.spanish_default && lone_t_quarter(&text[start as usize..end as usize]))
+                    || self.read_by_another_language(&text[start as usize..end as usize])
                 {
                     return false;
                 }
