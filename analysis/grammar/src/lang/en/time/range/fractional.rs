@@ -43,34 +43,40 @@ fn fractional_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
 /// open bound or to nothing, losing both mentions, so it declines
 /// and the modifier keeps its own bound as it does without the
 /// fraction. Range openers (`from`, `between`, `entre`, `desde`)
-/// are part of the match, so they never stand in this head.
+/// are part of the match, so they stand in this head only when
+/// their own match declined (`after Monday and from Friday to
+/// ...`). The bare range after `from` declines there too, or the
+/// query step reads `from` and that range as one open start and
+/// drops its end.
 fn modified_before(c: &Ctx<'_>) -> bool {
-    crate::lang::en::time::compose::head_words(c).iter().any(|w| {
-        matches!(
-            *w,
-            "after"
-                | "since"
-                | "before"
-                | "until"
-                | "till"
-                | "by"
-                | "prior"
-                | "antes"
-                | "despues"
-                | "desde"
-                | "hasta"
-                | "anterior"
-                | "posterior"
-                | "vanaf"
-                | "sinds"
-                | "voor"
-                | "na"
-                | "tot"
-                | "uiterlijk"
-                | "starting"
-                | "beginning"
-        )
-    })
+    let head = crate::lang::en::time::compose::head_words(c);
+    head.last() == Some(&"from")
+        || head.iter().any(|w| {
+            matches!(
+                *w,
+                "after"
+                    | "since"
+                    | "before"
+                    | "until"
+                    | "till"
+                    | "by"
+                    | "prior"
+                    | "antes"
+                    | "despues"
+                    | "desde"
+                    | "hasta"
+                    | "anterior"
+                    | "posterior"
+                    | "vanaf"
+                    | "sinds"
+                    | "voor"
+                    | "na"
+                    | "tot"
+                    | "uiterlijk"
+                    | "starting"
+                    | "beginning"
+            )
+        })
 }
 
 /// Whether a clock or a part of the day right after the match

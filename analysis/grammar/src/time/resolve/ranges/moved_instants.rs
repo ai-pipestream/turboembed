@@ -11,14 +11,22 @@
 use super::super::super::duration::{MILLI, SECONDS_PER_DAY};
 use super::*;
 
+/// The window between two moved instants, or else the day range with
+/// one bound moved by a fraction. One call keeps the caller's chain short.
+pub(super) fn instant_range(
+    start: &Point,
+    se: Edge,
+    end: &Point,
+    ee: Edge,
+    now: DateTime,
+) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
+    moved_instant_range(start, end, now).or_else(|| day_instant_range(start, se, end, ee, now))
+}
+
 /// The window from `start` to the end of the unit `end` lands in. `None`
 /// unless both bounds move one point, each by a nonzero length, and the
 /// window is not empty.
-pub(super) fn moved_instant_range(
-    start: &Point,
-    end: &Point,
-    now: DateTime,
-) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
+fn moved_instant_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     if start.shift.is_zero() || end.shift.is_zero() || start.date != end.date || start.time != end.time {
         return None;
     }
@@ -45,7 +53,7 @@ pub(super) fn moved_instant_range(
 /// moved instants does. A fraction that is no whole number of hours,
 /// and a move in clock units (`36 hours after today`), name no such
 /// bound and decline.
-pub(super) fn day_instant_range(
+fn day_instant_range(
     start: &Point,
     se: Edge,
     end: &Point,
