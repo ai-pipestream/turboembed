@@ -1243,10 +1243,10 @@ In what a release holds:
   rows as the server opens it, two rows take 4% to 22% less and other sizes
   from 17% less to 5% more (256 tokens at 16 and 24 rows); in one opened for
   two, two rows take 29% to 38% less. The two copies of a row on a Hailo-10H
-  now always go in separate passes. With HailoRT 4 the backend sets
-  `HAILO_DISABLE_IDLE_OPT=1` in the process's environment once it finds a
-  device, unless the caller set the variable (docs/hailo.md, Rows a run)
-  (#5000).
+  now go in separate passes, where most shared one before. With HailoRT 4 the
+  backend sets `HAILO_DISABLE_IDLE_OPT=1` in the process's environment once it
+  finds a device, unless the caller set the variable (docs/hailo.md, Rows a
+  run) (#5000).
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over

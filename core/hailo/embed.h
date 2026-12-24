@@ -109,8 +109,10 @@ struct Copy {
  * they are at least apart frames from each other: first copies of apart rows,
  * then second and first copies in turn, then the second copies still due. With
  * apart a burst no pass is long enough for both. A run of fewer rows is apart
- * by all of them, and the device takes each half in its own pass
- * (Model::together). */
+ * by all of them, and the device starts on the first half (Model::together)
+ * while the host fills the next frame. That is measured and not enforced
+ * (docs/hailo.md, Rows a run): HailoRT does not say when a pass starts, and
+ * to wait for its first output takes such a run 8 to 55 ms longer. */
 Copy copy_of(uint64_t frame, uint32_t rows, uint32_t apart);
 
 // Use the same limit for the SDK batch and the session ring.
@@ -182,7 +184,7 @@ class Model {
      * The number alone starts nothing. HailoRT's scheduler looks at its queue
      * when a frame is queued or done and when a configured model is released,
      * so this configures the model once more and releases that: 1 ms on a
-     * Hailo-8, about 100 on a Hailo-10H. Another frame would do too, but every
+     * Hailo-8, 90 to 130 on a Hailo-10H. Another frame would do too, but every
      * slot can be in flight. Reports nothing: the run has its own failure to
      * report. */
     void let_go(bool waiting) noexcept;

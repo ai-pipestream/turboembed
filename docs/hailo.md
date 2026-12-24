@@ -122,11 +122,14 @@ device.
   this setting. All three Hailo-10H modes keep the device lock and verify outputs.
   To check mode changes on a 10H with TURBO_TEST_BUNDLE set, run
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
-  Hailo-10H encodes each row twice. The two copies go in separate passes:
-  a pass loads the weights once for all its frames, so weights that are
-  loaded wrong can change both copies of a row alike. A run sends the first
-  copies of up to 32 rows and then their second ones, and with fewer than 32
-  rows the chip waits for each half. Both callbacks must succeed.
+  Hailo-10H encodes each row twice. The two copies are to go in separate
+  passes: a pass loads the weights once for all its frames, so weights that
+  are loaded wrong can change both copies of a row alike. A run sends the
+  first copies of up to 32 rows and then their second ones. With 32 rows or
+  more no pass is long enough for both copies of one. With fewer the chip
+  waits for each half and starts on the first while the host fills the next
+  frame, which [Rows a run](#rows-a-run) has measured. Both callbacks must
+  succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
   mismatched or entirely zero frames with `TURBO_E_RUNTIME`. The request
   fails and the session must be released. A session keeps space on the host
@@ -167,6 +170,15 @@ device.
   also keeps the callback's C++ destructor callable after logical runtime
   release. If the loader cannot identify and retain the image, session
   creation fails before inference.
+
+  The frames a failed run has queued for a pass that is not full would wait
+  there until the next run on the device, and their buffers would stay
+  reserved. So the run asks for one frame a pass again, configures the model
+  once more and releases that: HailoRT's scheduler looks at its queue when a
+  model is released, but not when the number changes. This takes 1 ms on a
+  Hailo-8 and 90 to 130 ms on a Hailo-10H. After a submission that HailoRT
+  itself refuses nothing waits: HailoRT then shuts the configured model down,
+  aborts its queued frames and takes no more until the model is loaded again.
 
   Each physical device has 128 reservations and 96 MiB of aligned submitted
   frame storage. Models on that device share its budget, and retained frames
@@ -586,6 +598,12 @@ starts. A program that queues frames in this order ran each of the four HEFs
 copy of every row and no second copy. With the copies of a row side by side,
 as before, and room for 64 frames in the queue, 92 to 100% of the rows after a
 run's first had both in one pass (100 runs of each size from 2 to 32 rows).
+
+HailoRT does not say when a pass starts, so a run cannot enforce that order
+without waiting for an output of the first pass before it queues a second
+copy. With that wait, runs of 2 to 31 rows took 8 to 15 ms longer with MiniLM,
+10 to 18 ms with BGE-small, 17 to 26 ms with BGE-base and 15 to 55 ms with
+256 tokens. A run does not wait.
 
 ### MiniLM on Hailo-8
 
