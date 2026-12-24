@@ -1207,6 +1207,62 @@ by canonical constant or tag order. Values with zero matches are omitted.
   values, and invalid `--limit` or `--offset` integers exit non-zero with a
   diagnostic on standard error.
 
+## Card quality scores
+
+Every entry in an index has a deterministic card quality score from `0`
+to `100` (`turbo_zoo::CardQualityScore`, `analysis/zoo/src/score/mod.rs`)
+that summarizes what the entry and its card document. It measures
+documentation and measurement completeness, never model quality itself.
+
+The score is always computed from the `Artifact` index entry and optional
+verified card or bundle files (`README.md`, `manifest.json`, `card.json`,
+`gate.json`); no manual score field exists in `zoo.json`, and any
+rendered `## Card Quality Score` section inside a Markdown card is
+stripped before parsing so hand-edited score numbers are ignored and
+re-rendering a card is idempotent.
+
+### Scoring parts and weights
+
+The five parts sum to `100` points (`SCORE_MAX`):
+
+| Part | Weight | Rule |
+|---|---:|---|
+| `metrics` (metrics against a named eval) | `25` | `25` points when at least one quantitative evaluation metric (`accuracy`, `f1`, `span_f1`, `conll_f1`, `macro_f1`, `micro_f1`, `las`, `uas`, `ndcg`, `ndcg@k`, `mrr`, `mrr@k`, `map`, `recall`, `recall@k`, `precision`, `spearman`, `pearson`, `roc_auc`, `auroc`, `brier`, `exact_match`) with a finite numeric score is paired with a named evaluation dataset, benchmark, or held-out split (from `manifest.json` `head_provenance`, `card.json`, YAML `model-index`, a card evaluation table, or a structured metric clause in `attribution`, `description`, or card prose). `0` points when absent or unpaired with a named evaluation. |
+| `licence_and_data` (licence and training data named) | `25` | `10` points when the artifact's own `license` is a non-refused SPDX identifier, `license_terms` is present, and `attribution` is non-empty whenever `Licence::requires_attribution` holds, plus up to `15` points for data provenance. For `KIND_MODEL`, `KIND_HEAD`, and `KIND_CENTROIDS`: `15` points when at least one concrete training dataset is named in `trained_on` (with non-refused `license` and `license_terms` distinct from a Hugging Face model repository or self-referential `LicenseRef-RestrictedPublic` model card) or in YAML `datasets:` / a `## Training Data` card section, with no incomplete-disclosure caveat (`does not enumerate`, `source is unconfirmed`, `states no source`); `8` points when `trained_on` names only a base checkpoint or restricted-card notice, or carries an incomplete-disclosure caveat; `0` points when no training data is named. For `KIND_DATASET` and hand-written `KIND_LEXICON` (`trained_on` empty): `15` points when `attribution` or the card names source provenance without an unconfirmed-source caveat (`8` points with a caveat, `0` points when absent). Derived `KIND_LEXICON` entries with `trained_on` follow the `trained_on` rule. |
+| `eval_receipts` (eval receipts linked) | `20` | `10` points for a pinned verification or parity file in the artifact (`reference/reference.safetensors`, `gate.json`, `receipt.json`, or `card.json` in `files[]` with SHA-256 and SHA-512 digests, or verified `manifest.json` `reference`), plus `10` points for a linked or embedded evaluation receipt (`manifest.json` `head_provenance` with commit and corpus SHA-256 digests, verified `gate.json`/`card.json`, or a card reference to `<dir>/receipt.json`, `gate.json`, `summary.json`, `trainer/recipes/records/<dir>/<file>.json`, or `analysis/eval/records/<dir>/<file>.json`). A card that links an evaluation receipt together with a pinned SHA-256 or git commit digest earns the full `20` points. `0` points otherwise. |
+| `hardware_records` (hardware records present) | `20` | `20` points when the card documents measured hardware execution on a named device or backend (`CPU`, `CUDA`, `Metal`, `Level Zero`, `NPU`, `Hailo`, or named processor/accelerator) paired with latency (`ms`, `p50`, `p99`), throughput (`rows/s`, `tokens/s`, `words/s`, `docs/s`, `qps`), device conformance (`min_cosine`, `max_abs_diff`), or a link to `benchmarks/records/<record>.json` or `benchmarks/ranges/<record>.json`. `10` points when target hardware is declared or compiled without benchmark measurements (compiled `.hef` or OpenVINO IR `.xml` in `files[]`, explicit `device_tier` on the entry, or verified `manifest.json` `artifacts[].backends`). `0` points otherwise. |
+| `revision_notes` (revision notes) | `10` | `10` points when the artifact has non-empty chronological `revisions` (each with a validated `YYYY-MM-DD` `date` and non-empty `reason`), or the card contains a `Revision Notes` (`Revisions`, `Revision History`, `Changelog`, `Release Notes`, `Version History`) section with at least one dated, versioned, or commit-pinned note. `0` points otherwise. |
+
+### Viewing scores, rendering Hugging Face cards, and CI reporting
+
+- `turbo-zoo [--index <zoo.json>] show <ref> [--card <README.md>]`:
+  prints `quality score: <total>/100 (source: <source>)` followed by all
+  five `part: <earned>/<weight>` lines and their explanations. When
+  `--card` is omitted and verified `README.md`, `manifest.json`,
+  `card.json`, or `gate.json` files for `<ref>` already sit in
+  `$TURBO_ZOO_HOME/artifacts/`, `show` incorporates them automatically
+  (`source: index+cache`) without network access; otherwise it scores
+  the index entry (`source: index`). Passing `--card <README.md>`
+  previews the score with a local Markdown card (`source: index+card`).
+- `turbo-zoo [--index <zoo.json>] card <ref> [--card <README.md>]`:
+  renders a Hugging Face `README.md` model card (YAML frontmatter
+  including `license`, `language`, `library_name`, `pipeline_tag`, and
+  `model-index` when metrics are present, plus `## Card Quality Score`
+  and the entry's metadata and pinned file digests), or updates an
+  existing `--card <README.md>` in place with a freshly computed
+  `## Card Quality Score` table (`turbo_zoo::render_hugging_face_card`,
+  `turbo_zoo::upsert_score_section`). When assembling a head bundle,
+  `turbo-train-head assemble --zoo-id <id> ... --card-out <README.md>`
+  (`trainer/recipes/src/assemble_zoo.rs`) writes the Hugging Face card
+  directly from the verified receipts and bundle manifest.
+- `turbo-zoo [--index <zoo.json>] scores [--json]`: computes and prints
+  the per-entry quality score table and aggregate distribution across
+  every active entry in the index (`Index::card_scores`), or serializes
+  `CatalogScoreReport` as pretty JSON with `--json`. The `lint` job in
+  `.github/workflows/ci.yml` runs `turbo-zoo scores` and
+  `analysis/zoo/tests/card_scores.rs` on every pull request, merge queue
+  group, and scheduled run.
+
 ## Reading the index from external clients
 
 The index is structured so external tools can query it without scraping HTML
