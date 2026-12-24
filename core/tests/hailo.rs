@@ -453,6 +453,26 @@ fn separate_models_on_one_vdevice_take_turns() {
     });
 }
 
+/// HailoRT shares what its scheduler waits for between all models made from
+/// one HEF. A run that left it waiting for more frames than the next run has,
+/// on its own model or on the other, would leave that one's frames in the
+/// queue until they time out.
+#[test]
+#[ignore = "needs a Hailo device and TURBO_TEST_BUNDLE with a HEF for it"]
+fn runs_of_any_size_follow_one_another_on_two_models() {
+    let models = [on_hailo(), on_hailo()];
+    let sessions =
+        models.each_ref().map(|l| Session::create(l.m, Some(&session_desc(40, 0, TURBO_PRECISION_MODEL))).unwrap());
+    let texts: Vec<String> = (0..40).map(|i| format!("sentence number {i} about item {}", i * 7 % 13)).collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let alone: Vec<_> = texts.iter().map(|t| sessions[0].embed(&[*t], None).unwrap().remove(0)).collect();
+    let runs =
+        [(0, 8), (1, 1), (0, 1), (1, 8), (0, 1), (1, 3), (0, 2), (1, 31), (0, 1), (1, 32), (0, 33), (1, 5), (0, 40)];
+    for (model, rows) in runs {
+        assert_eq!(sessions[model].embed(&texts[..rows], None).unwrap(), alone[..rows], "{rows} rows on model {model}");
+    }
+}
+
 /// The HEF computes token type 0 only: rows with another type are refused,
 /// naming the row, and nothing runs.
 #[test]

@@ -86,6 +86,7 @@ struct Slot {
     hailort::AsyncInferJob job;
     bool busy = false;
     uint32_t row = 0;
+    bool second = false; // the row's second copy, on a device whose frames are verified
 };
 
 class FrameReservations;
@@ -94,6 +95,23 @@ enum class Execution { Standard, Direct10H, Scheduled10H1, Scheduled10H32 };
 std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst);
 const char *execution_name(Execution mode);
 uint16_t execution_burst(Execution mode);
+
+/* A frame of a run that submits every row twice and compares what comes back:
+ * its row, and whether it is the row's second copy. */
+struct Copy {
+    uint32_t row;
+    bool second;
+};
+
+/* The frame-th frame of such a run. A pass through the contexts loads their
+ * weights once for all its frames. What goes wrong there can change every
+ * frame of the pass alike, and two copies in one pass would still agree. So
+ * they are at least apart frames from each other: first copies of apart rows,
+ * then second and first copies in turn, then the second copies still due. With
+ * apart a burst no pass is long enough for both. A run of fewer rows is apart
+ * by all of them, and the device takes each half in its own pass
+ * (Model::together). */
+Copy copy_of(uint64_t frame, uint32_t rows, uint32_t apart);
 
 // Use the same limit for the SDK batch and the session ring.
 template <typename InferModel>
@@ -129,6 +147,8 @@ class Model {
     hailort::ConfiguredInferModel &configured() { return *configured_; }
     bool direct() const { return mode_ == Execution::Direct10H; }
     bool verify() const { return mode_ != Execution::Standard; }
+    /* The frames a run submits for each row. */
+    uint32_t copies() const { return verify() ? 2 : 1; }
     /* A refused submission gives its frame back only on a local scheduled
      * Hailo-8, Hailo-8L or Hailo-8 A0, and only for HAILO_QUEUE_IS_FULL. */
     bool reclaims_refusals() const { return reclaims_refusals_; }
@@ -138,6 +158,24 @@ class Model {
     uint32_t burst() const { return burst_; }
     /* Frames HailoRT queues at once. */
     uint32_t queue() const { return queue_; }
+
+    /* The frames a run of this many rows has the device wait for before each
+     * pass through the contexts, so that they go in one: up to a burst. On a
+     * Hailo-10H that is each row's first copy, and then each row's second
+     * (copy_of). A run of a burst of rows or more starts at once there: the
+     * host sends a frame to that chip as it queues it, the chip would be idle
+     * for as long as the frames take to arrive, and the copies are a burst
+     * apart as they are. */
+    uint32_t together(uint32_t rows) const;
+
+    /* Has HailoRT's scheduler wait until this many frames are queued, at most
+     * a burst, before the device starts on them. By itself it starts on the
+     * first frame alone, and the frames queued meanwhile load every context a
+     * second time. HailoRT shares this between all models made from one HEF
+     * and nothing else ends the wait, so a run asks for one frame, HailoRT's
+     * own number, before it submits its last frame and whenever it stops
+     * short. Asks only when the number changes. */
+    Failure gather(uint32_t frames);
 
     /* Releases the configured model under the VDevice lock. Outstanding
      * frame storage has its own lifetime. */
@@ -151,6 +189,9 @@ class Model {
     std::unique_ptr<hailort::ConfiguredInferModel> configured_;
     Stream rows_, bias_, live_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;
+    /* What gather last asked for, and whether HailoRT heeds it yet. */
+    uint32_t gathered_ = 1;
+    bool waits_ = false;
     std::recursive_mutex &runs_;
     FrameReservations &frames_;
     Execution mode_ = Execution::Standard;
@@ -215,7 +256,7 @@ class Session {
     std::vector<turbo_token_range> ranges_;
     bool by_ranges_ = false;
     std::vector<int32_t> ids_, mask_;
-    std::vector<uint8_t> first_frame_; // Hailo-10H repeat check, before pooling
+    std::vector<uint8_t> first_frames_; // Hailo-10H repeat check: the outputs whose second copy is not back
     std::vector<double> sum_;   // one row's pooled values, before the cut and the norm
     std::vector<std::unique_ptr<Slot>> slots_;
     bool written_ = false;

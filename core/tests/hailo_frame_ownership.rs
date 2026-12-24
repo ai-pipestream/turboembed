@@ -88,12 +88,20 @@ fn session_release_and_reopen_follow_job_completion() {
 /// The backend's device registry with HailoRT's scan and VDevice creation
 /// stubbed: each physical device ID reaches its own frame table, a second
 /// handle and a reopen reach the same one, and the retired count covers
-/// every device.
+/// every device. Listing the devices has HailoRT 4 wait for a run's frames,
+/// unless the caller has said otherwise; HailoRT 5 needs no telling.
 #[test]
 #[ignore = "needs HailoRT C++ headers; set TURBO_HAILORT_ROOT"]
 fn backend_gives_each_physical_device_its_own_frame_table() {
     let (_temp, exe) = link_with_embed("tests/hailo_host/devices.cpp", "devices");
-    assert!(Command::new(exe).status().unwrap().success());
+    for (hailort, given, after) in [("5", None, ""), ("4", None, "1"), ("4", Some("0"), "0")] {
+        let mut run = Command::new(&exe);
+        run.args([hailort, after]).env_remove("HAILO_DISABLE_IDLE_OPT");
+        if let Some(value) = given {
+            run.env("HAILO_DISABLE_IDLE_OPT", value);
+        }
+        assert!(run.status().unwrap().success(), "HailoRT {hailort}, HAILO_DISABLE_IDLE_OPT {given:?}");
+    }
 }
 
 /// glibc unloads an unused DSO. Exercise a clean close before and after
