@@ -2,6 +2,7 @@
 //! and share categories, values and most builders with [`crate::lang::en::time`].
 //! See docs/grammar.md for examples.
 
+mod bare_hour;
 mod clock;
 mod compose;
 mod date;
@@ -222,10 +223,10 @@ pub(super) fn counted_noun_at(ctx: &Ctx<'_>, hour: usize, noun: usize) -> bool {
     }
     match ctx.word(hour - 1) {
         "las" => {
-            !clock::is_hour_one(ctx, hour)
+            !bare_hour::is_hour_one(ctx, hour)
                 && lexicon::PLURAL_COUNTED_NOUNS.contains(&ctx.word(after_count_adjectives(ctx, noun)))
         }
-        "la" => clock::is_singular_one(ctx, hour) && lexicon::SINGULAR_COUNTED_NOUNS.contains(&word),
+        "la" => bare_hour::is_singular_one(ctx, hour) && lexicon::SINGULAR_COUNTED_NOUNS.contains(&word),
         _ => false,
     }
 }
@@ -281,7 +282,7 @@ pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
 /// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`
 /// or `hoy a las 3 por ciento`.
 fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
-    if !clock::ends_in_bare_hour(ctx) {
+    if !bare_hour::ends_in_bare_hour(ctx) {
         return true;
     }
     let Some(noun) = ctx.after() else { return true };
