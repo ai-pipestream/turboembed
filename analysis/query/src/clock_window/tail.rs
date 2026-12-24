@@ -384,3 +384,17 @@ pub(crate) fn bound_unit_end(text: &str, starts: &[u32], ends: &[u32], end: u32)
     let same_line = text[end as usize..starts[unit] as usize].chars().all(|c| c == ' ' || c == '\t' || c == '\u{a0}');
     if article && said && same_line && !hour.is_empty() && figure(first) && figure(unit - 1) { ends[unit] } else { end }
 }
+
+/// [`bound_unit_end`] for a mention that bounds a clock; any other
+/// mention ends where it did.
+pub(crate) fn clock_bound_end(
+    m: &turbo_analysis_layers::TimeMention<'_>,
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    end: u32,
+) -> u32 {
+    use turbo_analysis_layers::{Relation, TimeGrain};
+    let clock = matches!(m.grain, TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second);
+    if clock && m.modifier.relation != Relation::None { bound_unit_end(text, starts, ends, end) } else { end }
+}

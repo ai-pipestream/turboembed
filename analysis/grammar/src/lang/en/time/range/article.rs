@@ -22,8 +22,11 @@ fn the_year_to_date(v: &[Value], c: &Ctx<'_>) -> bool {
 /// reads one there: a measure, money, a currency code or sign, a time
 /// word, a degree or `%` (`after the 1500 meters`, `by the 1/2 inch`,
 /// `before the 1500 m race`, `before the 2000€ limit`, `before the 2000
-/// hour mark`). Without the article nothing changes: a bare `may` asks
-/// for its month cue and a dotted day stands after `on`.
+/// hour mark`). A unit of this grammar's own lexicon counts as well,
+/// since the unit grammar lists fewer time words than the lengths read
+/// here (`before the 2000 mins`, `after the 1500 nights`, `since the
+/// 2000 fortnights`). Without the article nothing changes: a bare `may`
+/// asks for its month cue and a dotted day stands after `on`.
 fn article_names_no_time(c: &Ctx<'_>) -> bool {
     let Some(the) = (c.start..c.end).find(|&i| c.word(i).eq_ignore_ascii_case("the")) else { return false };
     let point = the + 1..c.end;
@@ -41,7 +44,9 @@ fn article_names_no_time(c: &Ctx<'_>) -> bool {
     amount
         && c.after().is_some_and(|next| {
             c.joins_previous(next)
-                && (c.punct(next) == Some('%') || crate::lang::en::unit::unit_after_number(c.word(next), c.raw(next)))
+                && (c.punct(next) == Some('%')
+                    || crate::lang::en::unit::unit_after_number(c.word(next), c.raw(next))
+                    || ENGLISH_TIMES.lexicon().lookup(c.word(next)).iter().any(|e| e.dim == UNIT))
         })
 }
 
