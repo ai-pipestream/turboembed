@@ -521,6 +521,12 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(check(make_pr(draft=True), comments)["approved"])
         self.assertFalse(check(make_pr(base="claude/1-some-stack"), comments)["approved"])
 
+    def test_argon_and_carbon_are_one_reviewer(self):
+        names = ["argon", "carbon", "Carbon", "carbon-2", "claude-carbon", "argon-4069"]
+        self.assertEqual({gate.reviewer_key(name) for name in names}, {"argon"})
+        # Only the name that wrote a BLOCK withdraws it.
+        self.assertNotEqual(gate.instance_key("carbon"), gate.instance_key("argon"))
+
 
 class OwnCommitTests(unittest.TestCase):
     def passes_with(self, sentence: str) -> dict:
