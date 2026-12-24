@@ -4,8 +4,8 @@
 //!
 //! The bundles are over a gigabyte each, so the test is env-gated as the
 //! other bundle tests are: `TURBO_ANCORA_SPLIT_BUNDLES` names a directory
-//! with the assembled bundles in `es` and `ca`. Without it the test says so
-//! and passes.
+//! with the assembled bundles in `es` and `ca`, each pinned by the zoo
+//! entry that lists it. Without it the test says so and passes.
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,7 @@ use turbo_tagger::WordSplitter;
 
 fn bundles() -> Option<PathBuf> {
     match std::env::var("TURBO_ANCORA_SPLIT_BUNDLES") {
-        Ok(dir) => Some(PathBuf::from(dir)),
+        Ok(dir) => Some(turbo_pins::require_in(PathBuf::from(dir), &["es", "ca"])),
         Err(_) => {
             eprintln!("TURBO_ANCORA_SPLIT_BUNDLES is not set: no AnCora split bundles to open");
             None
