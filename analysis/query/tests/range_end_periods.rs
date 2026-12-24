@@ -300,6 +300,46 @@ fn til_takes_in_a_named_day_month_or_year() {
     assert!(all.is_empty(), "{}", all.join("\n"));
 }
 
+/// `til` takes in the end part of a period, as `till` does: the bound is
+/// the end of the period, not the start of its end part.
+#[test]
+fn til_takes_in_the_end_part_of_a_period() {
+    let y2027 = Some("2027-01-01T00:00");
+    let mut all = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (period, end) in [
+            ("the end of the month", AUG_01),
+            ("end of the month", AUG_01),
+            ("the end of the week", MON_20),
+            ("the end of next week", MON_27),
+            ("the end of the year", y2027),
+            ("the end of july", AUG_01),
+            ("late july", AUG_01),
+            ("the end of 2027", Y2028),
+        ] {
+            for cue in ["til", "till"] {
+                let query = format!("open {cue} {period}");
+                let plan = analyzer.analyze(&query).unwrap();
+                let [filter] = plan.filters.as_slice() else {
+                    all.push(format!("{lang} {query}: {:?}", plan.filters));
+                    continue;
+                };
+                let StructuredFilterPayload::Temporal(t) = &filter.payload else {
+                    all.push(format!("{lang} {query}: {filter:?}"));
+                    continue;
+                };
+                let got = (filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds, plan.free_text.as_str());
+                let want = (Lt, None, end.map(local), "open");
+                if got != want || filter.surface != format!("{cue} {period}") {
+                    all.push(format!("{lang} {query}: got {:?} {got:?}, want {want:?}", filter.surface));
+                }
+            }
+        }
+    }
+    assert!(all.is_empty(), "{}", all.join("\n"));
+}
+
 /// `til` bounds a clock as `till` does, strictly before its time, and no
 /// cue word is left in the free text.
 #[test]
