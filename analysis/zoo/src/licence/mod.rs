@@ -20,16 +20,17 @@ use std::str::FromStr;
 /// | `Lgpl` | no | after the user accepts the licence |
 /// | `ShareAlike` | no | after the user accepts the licence |
 /// | `Gpl` | no | yes; by default only after the user accepts the licence ([`GplAcceptance`]) |
-/// | `LocalOnly` | no, nor any model trained on it | requested only at addresses under its original source ([`crate::Artifact::origin`]), after the user accepts its terms (the host's own, or the non-commercial licence), under every policy; by this project's policy neither it nor any model trained on it is shipped, and such a model stays on the user's machine |
+/// | `LocalOnly` | no, nor any model trained on it | requested only at addresses under its original source ([`crate::Artifact::origin`]), after the user accepts its terms (the host's own, or the non-commercial licence), under every policy; by this project's policy neither it nor any model trained on it directly is shipped, and such a model stays on the user's machine (docs/zoo.md, Publishing, gives the one exception a person decides) |
 /// | `Refused` | no | never; the zoo does not list it either |
 ///
 /// LGPL sits below CC BY-SA because its copyleft is weaker; GPL sits
 /// above it because GPL is the strongest copyleft the zoo fetches at all.
 /// Under the default policy those three classes behave the same, so the
 /// order between them only decides which class an artifact reports.
-/// `LocalOnly` sits above them: nothing in it, and nothing trained on it,
-/// leaves the user's machine, which also covers what CC BY-NC-SA's
-/// share-alike term asks. A refused licence anywhere still wins.
+/// `LocalOnly` sits above them: nothing in it, and nothing trained on it
+/// directly, leaves the user's machine, which also covers what CC
+/// BY-NC-SA's share-alike term asks. A refused licence anywhere still
+/// wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LicenceClass {
     /// MIT, BSD, Apache-2.0, CC0, CC BY, ODC-By, public domain.
@@ -44,8 +45,8 @@ pub enum LicenceClass {
     /// GPL: fetched on demand, never bundled or checked in.
     Gpl,
     /// Data the zoo may fetch but that this project never ships, bundles or
-    /// redistributes, nor any model trained on it, which stays on the
-    /// machine of the user who trained it. Two kinds of terms put data here
+    /// redistributes, nor any model trained on it directly, which stays on
+    /// the machine of the user who trained it. Two kinds of terms put data here
     /// ([`LocalOnlyReason`]):
     ///
     /// - restricted but public data (IMDB, Sentiment140, the SemEval
@@ -168,9 +169,10 @@ pub struct Policy {
 }
 
 /// Why a licence is in [`LicenceClass::LocalOnly`]. Under this project's
-/// policy neither kind of data, nor any model trained on it, is shipped or
-/// redistributed, and such a model stays on the user's machine; the kinds
-/// differ in what the user accepts and in what the terms themselves allow.
+/// policy neither kind of data, nor any model trained on it directly, is
+/// shipped or redistributed, and such a model stays on the user's machine;
+/// the kinds differ in what the user accepts and in what the terms
+/// themselves allow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalOnlyReason {
     /// `LicenseRef-RestrictedPublic`: public data under its host's own
