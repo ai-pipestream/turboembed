@@ -683,7 +683,12 @@ which is how a page with no server behind it will show the same block.
   `prefers-reduced-motion` every figure opens on its last
   frame, the finished picture, and has no Play. The clock's state is
   tested under Node, and the browser run presses its buttons
-  (`demo/web/e2e/learn-centroids.test.ts`).
+  (`demo/web/e2e/learn-centroids.test.ts`). On a narrow page
+  `manual.css` puts the clock right under the frame's sentence, above
+  the picture, which can be taller than the window: a reader who steps
+  has to see what each step says. Its buttons are one line there, and
+  the scrubber with the count of frames the next
+  (`demo/web/e2e/learn-taps.test.ts`).
 - Nothing scrolls the page sideways at a phone's width. A wide figure
   scrolls inside its own box (`turbo-scroll`).
 - A time on the page says who measured it. The run block's time is the

@@ -1181,7 +1181,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 for (const colorScheme of ["light", "dark"] as const) {
   test(
-    `at 390 by 844, after Run nothing scrolls the page sideways, and the narration stands directly above the picture (${colorScheme})`,
+    `at 390 by 844, after Run nothing scrolls the page sideways, and the narration, its buttons and the picture follow each other (${colorScheme})`,
     { skip: !BUNDLES },
     async () => {
       await onLesson(
@@ -1209,16 +1209,18 @@ for (const colorScheme of ["light", "dark"] as const) {
           }
           const at = await narration(english).evaluate((says) => {
             const next = says.nextElementSibling;
-            const [a, b] = [
-              says.getBoundingClientRect(),
-              next?.getBoundingClientRect(),
-            ];
+            const [a, c, b] = [
+              says,
+              says.parentElement?.querySelector(":scope > .turbo-clock"),
+              next,
+            ].map((e) => e?.getBoundingClientRect());
             return {
               next: next?.className ?? "",
-              gap: b ? b.top - a.bottom : -1,
-              overlap: b
-                ? Math.min(a.right, b.right) - Math.max(a.left, b.left)
-                : 0,
+              gaps: a && b && c ? [c.top - a.bottom, b.top - c.bottom] : [],
+              overlap:
+                a && b
+                  ? Math.min(a.right, b.right) - Math.max(a.left, b.left)
+                  : 0,
             };
           });
           assert.equal(
@@ -1227,8 +1229,8 @@ for (const colorScheme of ["light", "dark"] as const) {
             "the picture comes straight after the narration",
           );
           assert.ok(
-            at.gap >= 0 && at.gap <= 24,
-            `the picture starts ${at.gap} px below the narration`,
+            at.gaps.length === 2 && at.gaps.every((g) => g >= 0 && g <= 24),
+            `the buttons start ${at.gaps[0]} px below the narration, and the picture ${at.gaps[1]} px below them`,
           );
           assert.ok(
             at.overlap > 0,

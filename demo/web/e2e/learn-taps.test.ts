@@ -6,7 +6,8 @@
 // spread over each picture, and at the first, the middle and the last row
 // of each table, they read what a mouse on it reads and then tap the same
 // point. The server is one of their own with the two models the lessons
-// are written about.
+// are written about. The same pages show that a picture's buttons are
+// next to its sentence.
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -168,6 +169,20 @@ async function tapAll(page: Page, answer: Locator, name: string): Promise<number
   return taps;
 }
 
+/** Holds that the sentence of each picture that plays and its buttons are on the screen together: the picture may be taller than the window, so the buttons come before it. The count of frames is beside the scrubber it counts for. */
+async function together(answer: Locator, name: string): Promise<void> {
+  const far = await answer.evaluate((a) =>
+    [...a.querySelectorAll(".turbo-stage")].flatMap((stage) => {
+      const [says, clock, scrubber, frame] = [".turbo-says", ".turbo-clock", ".turbo-clock input", ".turbo-frame"].map((part) => stage.querySelector(part)?.getBoundingClientRect());
+      return says && clock && scrubber && frame ? [{ buttons: clock.bottom - says.top, beside: scrubber.top < frame.bottom && scrubber.bottom > frame.top }] : [];
+    }),
+  );
+  for (const { buttons, beside } of far) {
+    assert.ok(buttons > 0 && buttons < 400, `${name}: from the top of the sentence to the end of the buttons it is ${Math.round(buttons)} px`);
+    assert.ok(beside, `${name}: the count of frames is beside the scrubber`);
+  }
+}
+
 /** The server and the browser of every test here, started by the first one. */
 let shared: { stack: Stack; browser: Browser } | null = null;
 async function start(): Promise<{ stack: Stack; browser: Browser }> {
@@ -197,6 +212,7 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
       if (await deadline.count()) await deadline.selectOption({ index: (await deadline.locator("option").count()) - 1 });
       await press(blocks.nth(n));
       await scrolled(page);
+      await together(answer, name);
       const tapped = await tapAll(page, answer, name);
       if (await answer.locator(LINE).count()) assert.ok(tapped >= 3, `${name}: ${tapped} of its parts were read and tapped`);
     }

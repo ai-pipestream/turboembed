@@ -612,6 +612,18 @@ body.manual {
     text-align: right;
 }
 
+/* On a phone the buttons have a line of their own, and the count of
+   frames stays beside the scrubber. */
+@media (max-width: 36rem) {
+    .turbo-clock {
+        column-gap: 0.4rem;
+    }
+
+    .turbo-clock input[type="range"] {
+        flex-basis: calc(100% - 8rem);
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .turbo-clock button {
         transition: none;
@@ -697,6 +709,25 @@ body.manual {
     border: 1px solid var(--line);
     border-radius: 14px;
     background: radial-gradient(120% 90% at 50% 38%, var(--page), var(--panel));
+}
+
+/* On a narrow page a picture can be taller than the window. Its buttons
+   go under its sentence there, so a reader who steps sees what each step
+   says. */
+@media (max-width: 40rem) {
+    .turbo-stage:has(.turbo-clock) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .turbo-stage > :is(.turbo-says, :has(> .turbo-says)) ~ * {
+        order: 2;
+    }
+
+    .turbo-stage > :is(.turbo-says, :has(> .turbo-says)) ~ :is(.turbo-clock, :has(> .turbo-clock)) {
+        order: 1;
+        margin-bottom: 0.7rem;
+    }
 }
 
 /* The line that tells each frame keeps its room, so the globe does not
