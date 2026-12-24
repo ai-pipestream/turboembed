@@ -426,9 +426,8 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter)
     cue_on_its_paragraph((at, kind)).then_some((at, kind))
 }
 
-/// `whole` says the value is a whole day or longer period, which
-/// `until`, `till`, `til` and `hasta` take in; `one_day` says it is one
-/// day, which `by` takes in too.
+/// `whole` is a day or longer period, which `until`, `till`, `til` and
+/// `hasta` take in; `one_day` is one day, which `by` takes in too.
 fn match_directional_cue(
     src: &str,
     prefix: &[Span],
