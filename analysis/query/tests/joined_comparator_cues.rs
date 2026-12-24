@@ -273,3 +273,92 @@ fn a_part_with_no_term_is_dropped_as_a_token_with_no_term_is() {
     assert!(analysis.residual_terms.iter().all(|t| !t.is_empty()), "{:?}", analysis.residual_terms);
     assert_eq!(analysis.free_text, "");
 }
+
+#[test]
+fn a_glued_negation_word_is_kept_as_in_the_spaced_form() {
+    // `not` and `no` are stopwords that stay when no filter reads them
+    // (#4238). A field that filters stopwords keeps them glued too.
+    let profile = QueryAnalysisProfile::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let mut filtered = FieldQuerySpec::new("filtered");
+    filtered.filter_stopwords = true;
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .add_field(filtered)
+        .build()
+        .unwrap();
+    for (text, negation) in
+        [("not_flights_less_than 3 hours after today", "not"), ("no_flights_less_than 3 hours after today", "no")]
+    {
+        for text in joined_and_spaced(text) {
+            let plan = analyzer.analyze(&text).unwrap();
+            let terms: Vec<_> =
+                plan.fields[0].residual_terms.iter().map(|t| (t.term.as_str(), t.is_stopword)).collect();
+            assert_eq!(terms, [(negation, true), ("flight", false)], "{text:?}");
+            assert_eq!(plan.filters.len(), 1, "{text:?}: {:?}", plan.filters);
+            let analysis = profile.analyze(&text).unwrap();
+            assert_eq!(analysis.residual_terms, [negation, "flight"], "{text:?}");
+            assert_eq!(analysis.free_text, format!("{negation} flights"), "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_word_glued_to_an_amount_or_a_price_stays_free_text() {
+    // The filter need not be a time: an amount and a price leave the word
+    // glued in front of them as the spaced form does.
+    let profile = QueryAnalysisProfile::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    for (text, filter, term, word) in
+        [("rice_5 kg", "5 kg", "rice", "rice"), ("shoes_under $20", "under $20", "shoe", "shoes")]
+    {
+        for text in joined_and_spaced(text) {
+            let plan = analyzer().analyze(&text).unwrap();
+            let [f] = plan.filters.as_slice() else { panic!("{text:?}: {:?}", plan.filters) };
+            assert_eq!(f.surface, filter, "{text:?}");
+            let terms: Vec<_> =
+                plan.fields[0].residual_terms.iter().map(|t| (t.term.as_str(), t.surface.as_str())).collect();
+            assert_eq!(terms, [(term, word)], "{text:?}");
+            assert_eq!(plan.free_text, word, "{text:?}");
+        }
+    }
+    for text in joined_and_spaced("rice_5 kg") {
+        let analysis = profile.analyze(&text).unwrap();
+        assert_eq!(
+            (analysis.free_text.as_str(), analysis.residual_terms.as_slice()),
+            ("rice", &["rice".to_owned()][..])
+        );
+    }
+}
+
+#[test]
+fn a_spanish_word_glued_to_a_joined_comparator_is_normalized_as_in_the_spaced_form() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("es").with_reference_date(date).build().unwrap();
+    let field = |name: &str, filter| {
+        let mut spec = FieldQuerySpec::new(name);
+        spec.filter_stopwords = filter;
+        spec
+    };
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(date)
+        .add_field(field("body", false))
+        .add_field(field("filtered", true))
+        .build()
+        .unwrap();
+    for (text, all, kept) in [
+        ("los_vuelos_menos_de 3 horas después de hoy", vec![("los", true), ("vuel", false)], vec!["vuel"]),
+        ("niños_menos_de 3 horas después de hoy", vec![("nin", false)], vec!["nin"]),
+    ] {
+        for text in joined_and_spaced(text) {
+            let plan = analyzer.analyze(&text).unwrap();
+            let terms = |i: usize| -> Vec<_> {
+                plan.fields[i].residual_terms.iter().map(|t| (t.term.as_str(), t.is_stopword)).collect()
+            };
+            assert_eq!(terms(0), all, "{text:?}");
+            assert_eq!(terms(1).iter().map(|t| t.0).collect::<Vec<_>>(), kept, "{text:?}");
+            assert_eq!(plan.filters.len(), 1, "{text:?}: {:?}", plan.filters);
+            assert_eq!(profile.analyze(&text).unwrap().residual_terms, kept, "{text:?}");
+        }
+    }
+}
