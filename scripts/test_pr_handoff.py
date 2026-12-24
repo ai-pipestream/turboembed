@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Offline tests for scripts/pr_handoff.py. No GitHub token or network; the
+carry tests build small git repositories and read them with the approval
+gate's own Git reader."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import approval_gate as gate  # noqa: E402
+import pr_handoff as handoff  # noqa: E402
+
+HEAD = "a" * 40
+OLD = "b" * 40
+OTHER = "c" * 40
+
+GIT_ENV = dict(
+    os.environ,
+    GIT_AUTHOR_NAME="Dev", GIT_AUTHOR_EMAIL="dev@example.com",
+    GIT_COMMITTER_NAME="Dev", GIT_COMMITTER_EMAIL="dev@example.com",
+    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
+)
+
+
+def event(body: str, created: str = "2026-12-14T10:00:00Z", cid: int = 1, url: str = "") -> dict:
+    return {"created": created, "edited": created, "id": cid, "body": body, "url": url or f"https://x/{cid}"}
+
+
+def verdict(name: str, kind: str = "PASS", sha: str = HEAD, created: str = "2026-12-14T10:00:00Z", cid: int = 1,
+            text: str = "") -> dict:
+    return event(f"ROLE: REVIEWER ({name})\nCOMMIT: {sha}\nVERDICT: {kind}\n\n{text}", created, cid)
+
+
+def record(name: str, kind: str = "PASS", sha: str = HEAD, at: str = "2026-12-14T10:00:00Z", body: str = "") -> dict:
+    return {"kind": kind, "raw": name, "sha": sha, "when": at, "body": body, "url": f"https://x/{name}"}
+
+
+def pr(branch: str = "kimi/1-x", body: str = "", draft: bool = False, base: str = "main") -> dict:
+    return {"number": 7, "draft": draft, "body": body, "created_at": "2026-12-14T08:00:00Z",
+            "base": {"ref": base}, "head": {"ref": branch, "sha": HEAD}}
+
+
+FINDING = "analysis/query/src/model.rs: `3pm or later appointments` drops the later bound."
+
+
+class NamesCodeProblemTests(unittest.TestCase):
+    def test_a_file_named_is_a_code_problem(self):
+        self.assertTrue(handoff.names_code_problem(FINDING))
+        self.assertTrue(handoff.names_code_problem("The guard in tail.rs:42 refuses `in two weeks`."))
+
+    def test_a_wrong_result_named_is_a_code_problem(self):
+        body = "Input `a las dos buenas personas` returns a clock; expected a count."
+        self.assertTrue(handoff.names_code_problem(body))
+
+    def test_the_kinds_agents_md_calls_no_block_are_not(self):
+        for body in (
+            "CI has not finished: gate-tests still running.",
+            "Checks are pending, will look again.",
+            "Conflicts with main. Merge main first.",
+            "Recusing: I have a commit on this head.",
+            "Standing aside on this one.",
+        ):
+            self.assertFalse(handoff.names_code_problem(body), body)
+
+    def test_a_file_in_a_quote_or_a_code_block_is_not_read(self):
+        self.assertFalse(handoff.names_code_problem("> see lib.rs\nCI still running."))
+        self.assertFalse(handoff.names_code_problem("```\nlib.rs\n```\nCI still running."))
+
+    def test_a_block_of_no_known_kind_counts_as_a_finding(self):
+        self.assertTrue(handoff.names_code_problem("This does not do what the issue asks."))
+
+    def test_a_conflict_in_a_named_file_is_the_authors(self):
+        self.assertTrue(handoff.names_code_problem("Conflicts with main in analysis/query/src/model.rs."))
+
+
+class Repo:
+    """main at `base`, a branch `feature` one code commit ahead (`first`),
+    and main moved on since. Each commit gets its own date."""
+
+    def __init__(self, test: unittest.TestCase):
+        self.dir = tempfile.mkdtemp(prefix="pr-handoff-")
+        test.addCleanup(shutil.rmtree, self.dir, True)
+        self.clock = 0
+        self.git("init", "-q", "-b", "main")
+        self.write("src/lib.rs", "one\n")
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "feature")
+        self.write("src/feature.rs", "feature\n")
+        self.first = self.commit("feature")
+        self.git("checkout", "-q", "main")
+        self.write("docs/notes.md", "main moved\n")
+        self.commit("main moves")
+        self.git("checkout", "-q", "feature")
+
+    def date(self) -> str:
+        self.clock += 1
+        return f"2026-12-14T{self.clock:02d}:00:00+00:00"
+
+    def git(self, *args: str) -> str:
+        stamp = self.date()
+        env = dict(GIT_ENV, GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+        done = subprocess.run(["git", "-C", self.dir, *args], capture_output=True, text=True, env=env)
+        if done.returncode != 0:
+            raise AssertionError(f"git {args}: {done.stderr}")
+        return done.stdout.strip()
+
+    def write(self, path: str, text: str):
+        full = Path(self.dir, path)
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_text(text)
+
+    def commit(self, message: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def merge_main(self) -> str:
+        self.git("merge", "-q", "--no-ff", "--no-edit", "main")
+        return self.git("rev-parse", "HEAD")
+
+    def state(self, events: list[dict], head: str, commits: list[str]) -> tuple[dict, dict]:
+        git = gate.Git(self.dir)
+        main = self.git("rev-parse", "main")
+        return handoff.verdict_state(events, commits, head, lambda sha: git.carried(sha, head, main)[0], 7)
+
+
+class VerdictStateTests(unittest.TestCase):
+    def test_a_verdict_carried_over_a_clean_merge_of_main_still_stands(self):
+        repo = Repo(self)
+        head = repo.merge_main()
+        standing, voided = repo.state([verdict("muse", sha=repo.first), verdict("opus", "BLOCK", repo.first, cid=2)],
+                                      head, [repo.first, head])
+        self.assertEqual(sorted(standing), ["muse", "opus"])
+        self.assertEqual(voided, {})
+
+    def test_a_code_commit_voids_every_earlier_verdict(self):
+        repo = Repo(self)
+        repo.write("src/feature.rs", "feature, fixed\n")
+        head = repo.commit("fix")
+        standing, voided = repo.state([verdict("muse", sha=repo.first), verdict("opus", "BLOCK", repo.first, cid=2)],
+                                      head, [repo.first, head])
+        self.assertEqual(standing, {})
+        self.assertEqual({k: v["kind"] for k, v in voided.items()}, {"muse": "PASS", "opus": "BLOCK"})
+
+    def test_a_fresh_verdict_at_the_head_is_not_voided(self):
+        repo = Repo(self)
+        repo.write("src/feature.rs", "feature, fixed\n")
+        head = repo.commit("fix")
+        events = [verdict("opus", "BLOCK", repo.first, cid=1),
+                  verdict("opus", "PASS", head, created="2026-12-14T11:00:00Z", cid=2),
+                  verdict("muse", sha=repo.first, cid=3)]
+        standing, voided = repo.state(events, head, [repo.first, head])
+        self.assertEqual({k: v["kind"] for k, v in standing.items()}, {"opus": "PASS"})
+        self.assertEqual(sorted(voided), ["muse"])
+
+    def test_a_verdict_on_a_commit_outside_the_pull_request_is_ignored(self):
+        standing, voided = handoff.verdict_state([verdict("muse", sha=OTHER)], [HEAD], HEAD, lambda sha: False, 7)
+        self.assertEqual((standing, voided), ({}, {}))
+
+    def test_the_pull_requests_own_number_in_a_name_is_the_same_instance(self):
+        events = [verdict("kimi-7-first", "BLOCK", OLD, cid=1),
+                  verdict("kimi-first", "PASS", HEAD, created="2026-12-14T11:00:00Z", cid=2)]
+        standing, voided = handoff.verdict_state(events, [OLD, HEAD], HEAD, lambda sha: False, 7)
+        self.assertEqual(list(standing), ["kimi-first"])
+        self.assertEqual(voided, {})
+
+    def test_the_newest_code_commit_is_the_wait_start_not_a_later_merge_of_main(self):
+        repo = Repo(self)
+        repo.write("src/feature.rs", "feature, fixed\n")
+        fix = repo.commit("fix")
+        head = repo.merge_main()
+        fix_date = repo.git("log", "-1", "--format=%cI", fix)
+        got = handoff.last_code_commit_at(gate.Git(repo.dir), head, repo.git("rev-parse", "main"), [])
+        self.assertEqual(handoff.when(got), handoff.when(fix_date))
+        self.assertNotEqual(handoff.when(got), handoff.when(repo.git("log", "-1", "--format=%cI", head)))
+
+
+class WritersTests(unittest.TestCase):
+    def test_an_agents_branch_names_it(self):
+        self.assertEqual(handoff.writers(pr("kimi/4050-joined")), ["kimi"])
+        self.assertEqual(handoff.writers(pr("claude/npu-notes")), ["claude"])
+
+    def test_the_implementer_line_names_the_writer_of_any_branch(self):
+        self.assertEqual(handoff.writers(pr("krickert-work/x", "ROLE: IMPLEMENTER (claude-opus)")), ["claude-opus"])
+        self.assertEqual(handoff.writers(pr("fix/levelzero", "ROLE: IMPLEMENTER (antigravity)")), ["antigravity"])
+        self.assertEqual(handoff.writers(pr("fix/x", "ROLE: IMPLEMENTER (muse, kimi)")), ["muse", "kimi"])
+
+    def test_one_agent_is_named_once(self):
+        self.assertEqual(handoff.writers(pr("muse/4531-x", "ROLE: IMPLEMENTER (muse)")), ["muse"])
+
+    def test_no_writer_is_found_in_a_plain_branch(self):
+        self.assertEqual(handoff.writers(pr("fix/x")), [])
+
+
+def party(standing=None, voided=None, approved=False, queued=None, check=None, **kw):
+    return handoff.next_party(pr(**kw), standing or {}, voided or {}, approved, queued, check, "2026-12-14T09:00:00Z")
+
+
+class NextPartyTests(unittest.TestCase):
+    def test_a_draft_waits_on_nobody_else(self):
+        self.assertIsNone(party(draft=True))
+
+    def test_a_stacked_pull_request_waits_on_its_base(self):
+        state = party(base="kimi/1-base")
+        self.assertEqual((state["kind"], state["names"]), ("base", ["base kimi/1-base"]))
+
+    def test_a_block_with_a_finding_is_the_authors_turn_since_the_first_such_block(self):
+        standing = {
+            "opus": record("opus", "BLOCK", at="2026-12-14T12:00:00Z", body=FINDING),
+            "grok": record("grok", "BLOCK", at="2026-12-14T11:00:00Z", body="CI still running."),
+            "muse": record("muse", "BLOCK", at="2026-12-14T13:00:00Z", body=FINDING),
+        }
+        state = party(standing)
+        self.assertEqual((state["kind"], state["names"]), ("author", ["kimi"]))
+        self.assertEqual(state["since"], "2026-12-14T12:00:00Z")
+        self.assertEqual([r["raw"] for r in state["blocks"]], ["opus", "muse"])
+
+    def test_a_block_with_no_finding_waits_on_its_reviewer(self):
+        state = party({"grok": record("grok", "BLOCK", body="Checks pending.")})
+        self.assertEqual((state["kind"], state["names"]), ("blocker", ["grok"]))
+
+    def test_voided_verdicts_ask_their_reviewers_again_since_the_code_commit(self):
+        voided = {"opus": record("opus", "BLOCK", OLD), "codex-astra": record("codex-astra", "PASS", OLD)}
+        state = party(voided=voided)
+        self.assertEqual((state["kind"], state["names"]), ("review", ["codex-astra", "opus"]))
+        self.assertEqual(state["since"], "2026-12-14T09:00:00Z")
+
+    def test_a_first_review_waits_on_any_reviewer_since_the_pull_request_opened(self):
+        state = handoff.next_party(pr(), {}, {}, False, None, None, "2026-12-13T09:00:00Z")
+        self.assertEqual((state["kind"], state["names"], state["since"]), ("review", ["any reviewer"],
+                                                                           "2026-12-14T08:00:00Z"))
+
+    def test_an_approved_head_waits_on_ci_the_queue_or_the_author(self):
+        standing = {"muse": record("muse", at="2026-12-14T15:00:00Z"),
+                    "opus": record("opus", at="2026-12-14T16:00:00Z")}
+        self.assertEqual(party(standing, approved=True, queued=True)["kind"], "merging")
+        self.assertEqual(party(standing, approved=True, check="pending")["kind"], "ci")
+        self.assertEqual(party(standing, approved=True, check=None)["kind"], "ci")
+        failed = party(standing, approved=True, check="failure")
+        self.assertEqual((failed["kind"], failed["names"]), ("author", ["kimi"]))
+        ready = party(standing, approved=True, check="success")
+        self.assertEqual((ready["kind"], ready["since"]), ("queue", "2026-12-14T16:00:00Z"))
+
+
+def handoff_comment(kind: str, created: str, head: str = HEAD, cid: int = 50) -> dict:
+    return {"id": cid, "created": created, "kind": kind, "head": head}
+
+
+class PlanCommentTests(unittest.TestCase):
+    def author_state(self, at: str = "2026-12-14T12:00:00Z") -> dict:
+        return {"kind": "author", "names": ["kimi"], "blocks": [record("opus", "BLOCK", at=at, body=FINDING)]}
+
+    def review_state(self) -> dict:
+        return {"kind": "review", "names": ["opus"], "blocks": [], "voided": [record("opus", "BLOCK", OLD)]}
+
+    def test_a_new_block_is_told_to_the_author(self):
+        self.assertEqual(handoff.plan_comment(self.author_state(), HEAD, [], []), ("post", None))
+
+    def test_a_block_already_told_is_not_told_again_at_a_merged_head(self):
+        told = [handoff_comment("author", "2026-12-14T12:05:00Z", OLD)]
+        self.assertEqual(handoff.plan_comment(self.author_state(), HEAD, told, []), ("", None))
+
+    def test_a_block_newer_than_the_last_telling_is_told(self):
+        told = [handoff_comment("author", "2026-12-14T12:05:00Z"), handoff_comment("review", "2026-12-14T13:00:00Z")]
+        state = self.author_state("2026-12-14T14:00:00Z")
+        self.assertEqual(handoff.plan_comment(state, HEAD, told, []), ("post", None))
+
+    def test_reviewers_are_asked_once_for_each_head(self):
+        self.assertEqual(handoff.plan_comment(self.review_state(), HEAD, [], []), ("post", None))
+        asked = [handoff_comment("review", "2026-12-14T12:00:00Z")]
+        self.assertEqual(handoff.plan_comment(self.review_state(), HEAD, asked, []), ("", None))
+
+    def test_a_new_head_before_any_verdict_moves_the_request(self):
+        asked = [handoff_comment("review", "2026-12-14T12:00:00Z", OLD, cid=9)]
+        events = [event("a note, no verdict", "2026-12-14T12:30:00Z")]
+        self.assertEqual(handoff.plan_comment(self.review_state(), HEAD, asked, events), ("edit", 9))
+
+    def test_a_new_head_after_a_verdict_asks_anew(self):
+        asked = [handoff_comment("review", "2026-12-14T12:00:00Z", OLD, cid=9)]
+        events = [verdict("opus", "BLOCK", OLD, created="2026-12-14T12:30:00Z", text=FINDING)]
+        self.assertEqual(handoff.plan_comment(self.review_state(), HEAD, asked, events), ("post", None))
+
+    def test_nothing_is_said_for_a_first_review_or_any_other_wait(self):
+        first = {"kind": "review", "names": ["any reviewer"], "blocks": [], "voided": []}
+        self.assertEqual(handoff.plan_comment(first, HEAD, [], []), ("", None))
+        for kind in ("blocker", "ci", "queue", "merging", "base"):
+            other = {"kind": kind, "names": ["x"], "blocks": []}
+            self.assertEqual(handoff.plan_comment(other, HEAD, [], []), ("", None))
+        self.assertEqual(handoff.plan_comment(None, HEAD, [], []), ("", None))
+        failed = {"kind": "author", "names": ["kimi"], "blocks": []}
+        self.assertEqual(handoff.plan_comment(failed, HEAD, [], []), ("", None))
+
+
+class RenderCommentTests(unittest.TestCase):
+    def comments(self) -> list[str]:
+        author = {"kind": "author", "names": ["kimi"], "blocks": [record("opus", "BLOCK", HEAD, body=FINDING)]}
+        review = {"kind": "review", "names": ["codex-astra", "opus"], "blocks": [],
+                  "voided": [record("opus", "BLOCK", OLD), record("codex-astra", "PASS", OLD)]}
+        return [handoff.render_comment(author, HEAD), handoff.render_comment(review, HEAD)]
+
+    def test_the_marker_names_the_kind_and_head(self):
+        found = [handoff.MARKER_RE.search(text) for text in self.comments()]
+        self.assertEqual([(m[1], m[2]) for m in found], [("author", HEAD), ("review", HEAD)])
+
+    def test_the_gate_reads_no_verdict_commit_or_implementer_in_it(self):
+        for text in self.comments():
+            self.assertEqual(list(gate.parse_verdicts(text)), [], text)
+            self.assertEqual(gate.claimed_commits(text, [HEAD, OLD]), [], text)
+            self.assertEqual([who for line in text.splitlines() for who in gate.implementers(line)], [], text)
+
+    def test_it_names_agents_without_mentions_or_em_dashes(self):
+        for text in self.comments():
+            self.assertNotIn("@", text)
+            self.assertNotIn("\u2014", text)
+            self.assertIn("opus", text)
+
+
+class RenderDailyTests(unittest.TestCase):
+    def test_parties_come_by_count_and_rows_by_wait(self):
+        rows = [
+            (1, {"kind": "author", "names": ["kimi"], "why": "BLOCK from opus at 1234"}, 30.0),
+            (2, {"kind": "review", "names": ["opus", "grok"], "why": "a code commit voided verdicts"}, 8.0),
+            (3, {"kind": "author", "names": ["kimi"], "why": "BLOCK from muse at 5678"}, 12.0),
+        ]
+        body = handoff.render_daily(rows, 6, datetime(2026, 12, 24, 11, 41, tzinfo=timezone.utc))
+        self.assertIn("as of 2026-12-24 11:41 UTC: 3.", body)
+        self.assertIn("| kimi (author) | #1 (30 h), #3 (12 h) |", body)
+        self.assertLess(body.index("| kimi (author)"), body.index("| grok (review)"))
+        self.assertLess(body.index("| #1 |"), body.index("| #3 |"))
+        self.assertLess(body.index("| #3 |"), body.index("| #2 |"))
+        self.assertTrue(body.rstrip().endswith(handoff.DAILY_SIGNATURE))
+
+    def test_times_from_github_and_git_read_alike(self):
+        self.assertEqual(handoff.when("2026-12-14T09:00:00Z"), handoff.when("2026-12-14T10:00:00+01:00"))
+
+
+if __name__ == "__main__":
+    unittest.main()
