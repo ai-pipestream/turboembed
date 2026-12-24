@@ -13,13 +13,17 @@ path = "src/lib.rs"
 name = "turbo-kserve"
 path = "src/main.rs"
 
-# Both examples write fixtures for services only the full build has.
+# These examples run services only the full build has.
 [[example]]
 name = "inspect_layer_fixture"
 required-features = ["full"]
 
 [[example]]
 name = "relations_corpus"
+required-features = ["full"]
+
+[[example]]
+name = "rule_entities_served"
 required-features = ["full"]
 
 [dependencies]
