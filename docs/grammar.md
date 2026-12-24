@@ -164,6 +164,15 @@ What the rules read, by kind:
   before a digit number when the sign starts the text, follows whitespace
   or an opening bracket or quote, and does not follow a number (`5 - 10`
   is a range, `SCP-173` and `+1-222` hold no negative number).
+  Before an amount in a unit or a currency only a dash that touches it
+  is a minus in English, Spanish and Dutch, in documents and in queries,
+  for digits, words and currency signs and with a rate or a half after
+  it: `-5 dollars`, `-$5`, `-five dollars per hour` and `-cinco euros y
+  medio` are negative. A dash set off by a space separates or lists, so
+  `laptop - 500 dollars`, `- 5 dollars and a half` and `- 2 pounds of
+  flour` are positive, and a dash glued to the word or number before it
+  joins (`under-50 dollars`, `5-10 euros`). A temperature in digits
+  keeps the spaced minus (`- 20 °C`), and an age takes no sign.
 - Fractions in words: a spelled numerator and an ordinal denominator,
   with one taking the singular and anything else the plural (`one
   fifth`, `three fifths`, `twenty twenty-fifths`); `a` or `an` and a
@@ -385,9 +394,11 @@ where they choose a reading:
   the time or its slash field opens a comparison instead of closing a
   bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
-  English reads `=2016` as the year 2016, so a second `=` after a whole
-  sign is the year's own: `>= =2016` is from 2016 on, in a document and
-  in a query whichever word starts its time window (`a >= =2016`).
+  English, Spanish and Dutch read `=2016` as the year 2016, so a second
+  `=` after a whole sign is the year's own: `>= =2016` is from 2016 on,
+  in a document and in a query whichever word starts its time window
+  (`a >= =2016`). A dash glued after that year leaves the `=` out, so
+  `=2026-07-14` is the date alone and `=2026-Q3` the quarter alone.
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
   prose between two signs (`limit <2016 and count> 2017`) keeps both
@@ -395,12 +406,52 @@ where they choose a reading:
   query reads each of these as a document does, also when its time
   window starts inside the bracket or the tag.
   A standalone query such as `> 2016` still compares the year.
-- In English and Spanish, `<` and `>` exclude the named time. For
+- Spanish writes a quarter `T3` (trimestre) or `Q3`, with its year before
+  or after it: `2026-T3`, `T3 2026`, `T3 de 2026` and `Q3-2026` are the
+  third quarter of 2026, as `2026-07` and `2026/07` are July 2026. Dutch
+  reads `2026-Q3`, `Q3-2026` and `2026-K3` as the quarter. A query reads
+  each of these as its document does.
+- In English, Spanish and Dutch, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time. A sign
+  start of 2017. Use `<=` or `>=` to include the named time. Dutch has
+  the English sign rules, without an article after the sign (`>= 2016`,
+  `<= maandag`, `≤ morgen`), so a Dutch document and a Dutch query bound
+  the same times. In English a sign and the relation words `before`,
+  `prior to`, `earlier than`, `by`, `no later than`, `until`, `till`,
+  `after`, `later than`, `since`, `starting` (also `starting from` and
+  `starting on`), `beginning` (also `beginning on`), `as early as`,
+  `any time from` and `as late as` take `the` before the time, as the
+  Spanish sign rules take `el`, `la`, `los` and `las`: `> the 3pm`,
+  `>= the next week` and `before the next week` are bounds in a document
+  as in a query. `any time from` is one lower bound in a query as in a
+  document (`any time from 3pm`), and `any time from 3pm to 5pm` reads as
+  the range `from 3pm to 5pm`, as in a query. A bare `from` before a time is no
+  bound in a document, as Recognizers-Text reads it (`the range is from
+  2014` is 2014), while a query reads it as `since`. A sign before a timestamp
+  reaches across one such article on the same line (`> the
+  2026-07-14T15:00`, `> el 2026-07-14T15:00`). A line break after the
+  article leaves the time unsigned, as it does after the sign. A sign
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
   nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 41
   marks this reading.
+  A `>` or `<` before a year that a measure or currency word follows
+  compares nothing: `> 2016 km` is the plain year 2016 in a document, as a
+  query reads the distance and no time. `>=` and `<=` keep their bound, as
+  the query keeps them, and a time word after the year (`> 2016 min`) is
+  no quantity. A relation word stays on its paragraph: a blank line
+  between the word and the time leaves the time plain in a document and a
+  query (`before\n\nnext week` is `next week`), as it does after the
+  article (`before the\n\n1990s` is `1990s`), while one line break keeps
+  the bound; a timestamp still takes its relation word from the line
+  above in a query, as it does on one line. A counted stretch from the
+  reference keeps a bound the same way a point does, in English, Spanish
+  and Dutch: `>= next 3 days` is from the stretch's start, `> the next
+  3 days` and `after the last 2 weeks` from its end, `before the next 3
+  days` up to its start and `<= next 2 hours` up to its end, and Spanish
+  `> los próximos 3 días` and `después de los próximos 3 días` after it.
+  A bare duration after a sign compares the length: `> 3 days` is more,
+  `<= the 3 days` and Dutch `<= 3 dagen` at most, as a query compares
+  them. `TimeAnnotator` version 43 marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
   `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up
@@ -419,6 +470,14 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+  A counted length before the relation word moves the instant, as the
+  same length before a date moves the day: `3 days before
+  2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after
+  2026-07-14T15:00` is 2026-07-14T17:00 and Spanish `3 días antes de
+  2026-07-14T15:00` is 2026-07-11T15:00, one mention in a document and
+  one filter in a query. A comparison head (`more than 3 days`), a
+  fraction (`1.5 days`) or a calendar unit (`1 month`) keeps the
+  length and the bound apart, and Dutch keeps its timestamp unsigned.
 - In queries, a WORD JOINER (U+2060), BOM (U+FEFF) or ZERO WIDTH SPACE
   (U+200B) between `no` or `not` and a relation word has the same effect
   as a space. English `earlier-than 3pm` excludes 15:00, while
@@ -684,6 +743,16 @@ where they choose a reading:
   is 2026-08-14, as `1 month from now` is. `til` reads as `till`, and
   Spanish `menos de` before a refused fraction from a day already moved
   joins the refused phrase, as `less than` does.
+- Two lengths of one unit joined by `and`, `y` or `en` are one length
+  only under one comparison head of the same language: `less than 2 days
+  and 3 days` is under 5 days, and `2 days and 3 days` stays two lengths.
+  A day or a clock after them moves the sum as it moves one length
+  (`over 2 hours and 3 hours after 5pm` is after 22:00). An event takes
+  the last length alone, so `over 2 hours and 3 hours after the
+  operation` and `más de 2 días y 3 días después del parto` stay two
+  lengths, as `over 2 weeks and 1 week later` and `over 5 minutes and 10
+  minutes or less` do. A negation that does not join the head (`no - less
+  2 days and 3 days`) sums nothing.
 - A length starting from a week, weekend, month, quarter, half or year
   starts on that period's first day, and a length in hours, minutes or
   seconds at that day's 00:00. With today 2026-07-14, `2 weeks starting
@@ -730,11 +799,42 @@ where they choose a reading:
   and 2020, never 2019. A bare `summer` with no year stays unresolved and its
   words stay in the free text, and so does a fiscal or school year such
   as `FY2026`: the grammar bounds no fiscal year and pins none.
-- A fraction of a day or a week in `less than`, `no less than` or `more
-  than N after` or `before <day>` is that many hours: `less than 1.5
+- A fraction of a day or a week in `less than`, `no less than`, `more
+  than` or a cue head (`under`, `below`, `fewer than`, `at most`, `at
+  least`, `over` and their kin) `N after` or `before <day>` is that
+  many hours, and the same span written in clock units bounds the same
+  moved instant under a cue head: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
   1,5 días después de hoy` is after 12:00 on 2026-07-15, and `no-less
-  than 1.5 days after today` is from 12:00 on 2026-07-15. A query reads a
+  than 1.5 days after today` is from 12:00 on 2026-07-15. `under 1.5
+  days after christmas` and `under 36 hours after christmas` are both
+  before 12:00 on 2026-12-26, and `at most 36 hours after christmas`
+  is that instant or earlier, as `at most 1.5 days after christmas`
+  is. This parity covers comparison-cue heads only; distributive
+  heads (`cada`, `every`) are not cue heads and are untouched. From a
+  named day, and into the future, a whole number of days or weeks
+  keeps the day grain under every head instead: the day the move
+  lands on belongs to the inclusive heads whole, and never to the
+  strict ones ("Comparator heads on a moved point" below). So `at
+  least 2 days before friday` runs through 2026-07-15, where `at least
+  48 hours before friday` stops at 00:00 on that day; `at most 2 days
+  after christmas` ends with 2026-12-27 and `over 2 days after
+  christmas` starts the day after it. A whole number of days or weeks
+  into the past from now is bounded at the instant the move lands on,
+  as its span in hours is: `at least 3 days ago` and `at least 72
+  hours ago` both stop at 00:00 on 2026-07-11, and `under 3 days ago`
+  and `under 72 hours ago` are both after that instant up to now.
+  `analysis/query/tests/cue_whole_day_shifts.rs` checks both under
+  every cue head. From
+  today, an anchor that lands on today included, the whole-day
+  spelling keeps that same day grain, while a written clock
+  length still counts from now: most cue heads there keep the
+  length and the day bound apart (`under 48 hours after today`,
+  `at most 48 hours after today`), the heads that bound the moved
+  instant from a named day keep that single bound (`no more than
+  48 hours after today`, `at least 48 hours after today`, `over 48
+  hours after today`), and a strict upper head on a fraction from
+  today still reads nothing. A query reads a
   digit and a half the same way (`less than 1 and a half days after
   today`, `more than 2 and a half weeks before today`), as it reads `one
   and a half`. A fraction of a
@@ -865,7 +965,31 @@ where they choose a reading:
   A time or quantity ending before the half, such as `in 1 month`
   in `in 1 month and a half`, cannot stand on its own. The full
   phrase `a second and a half` gives a duration of 1.5 seconds, and
-  `a fortnight and a half` is three weeks.
+  `a fortnight and a half` is three weeks. Before `ago` or `geleden`
+  such a length reads as its decimal twin does (`1 week and a half
+  ago` and `1 week en een half geleden` against `1.5 weeks ago` and
+  `1,5 weken geleden`): an exact length moves the
+  reference time, an inexact one stays free text whole, and no part
+  of it reads alone, neither the length before the half nor a bare
+  `ago` as a month. Every part of a longer length reads or is refused
+  with it (`1 maand en 1 week en een half geleden`), a spelled amount
+  reads as its digits do (`two weeks and a half ago`). For a day-unit
+  length, a comma or dash before the joining word refuses the whole
+  phrase before `ago` or `geleden` (`1 month, and a half ago`,
+  `1 week, and a half ago`, `1 week - and a half ago`,
+  `1 maand, en een half geleden`, `1 maand - en een half geleden`).
+  For a clock unit, a comma or dash before the joining word does not
+  attach the half: when the length reads as a temporal duration it
+  stays alone (`1 hour, and a half ago` in English keeps `1 hour` and
+  leaves `half ago` free, and Dutch `1 uur, en een half geleden` keeps
+  `1 uur`), and when it reads as a quantity it is dropped whole
+  (`1 hour, and a half ago` in `es` and `nl`). A tail that mixes `een`
+  with `and` or `a` with `en` is no half of the length, so the length
+  before it still reads; a sentence break inside the tail likewise
+  keeps the length before `geleden` or in English before `ago`, while
+  in `es` and `nl` a trailing half within the same paragraph before
+  `ago` still refuses the whole phrase rather than reading bare `ago`
+  as a month.
   The query keeps a leading fraction with its unit, so `½ hours ago`
   reads as `0.5 hours ago`. When the grammar cannot move the day or
   the reference time by that amount, the phrase stays free text.
@@ -971,7 +1095,7 @@ where they choose a reading:
   (`hundred and`, a blank line and `5 dollars and a half per hour` is
   5.5 dollars per hour), and a sign or a negation word after a number word that is
   no hundred or scale signs the money (`twenty -5 dollars and a half`
-  is -5.5 dollars). A numeral
+  is -5.5 dollars; with a space after the dash it is 5.5). A numeral
   grouped in threes, or with commas the Indian way, is a whole count as
   its digits are
   where the profile reads its mark as grouping: `1,200 dollars and a
@@ -1425,9 +1549,9 @@ where they choose a reading:
   bounds the distance moved, as `more than 3 days ago` does. Into the
   past a longer move is earlier: `over 3 days ago` is before the day
   three days back, `at most 3 days ago` and `up to 3 days ago` are that
-  day or later, `at least 3 days ago` is that day or earlier. The
-  grammar reads `no fewer than` and `not under` as complete heads so
-  the query includes that day just as `at least` does. Into the
+  day or later, `at least 3 days ago` is 00:00 of that day or earlier.
+  The grammar reads `no fewer than` and `not under` as complete heads
+  so the query bounds them just as it bounds `at least`. Into the
   future a longer move is later: `over 3 days after christmas` is after
   the day it lands on, `at least 3 days after christmas` and `al menos
   3 días después de hoy` are that day or later, `at most 2 weeks from
@@ -1441,7 +1565,21 @@ where they choose a reading:
   `greater than` compares the point (`greater than 2016` is from 2017
   on), as `later than` and the `>` sign do before any point. `min`
   alone is not read as a head here. A line break or a comma between
-  the head and the point keeps them apart.
+  the head and the point keeps them apart. An upper head (`under`, `at
+  most`, `up to`) before a length in hours, minutes or seconds then
+  keeps the length, and the day keeps its bound: `at most 36 hours`
+  above `after christmas` is a length of at most 36 hours and a bound
+  after December 25. The same holds where the date goes on below the
+  line (`at most 36 hours after december 25,` above `2027`) or the day
+  goes on with its time or as a longer name, on either line (`como
+  máximo 48 horas después del viernes por la mañana`, `maximaal 36 uur
+  na vrijdag om 10 uur`, `at most 36 hours after friday from 9 to 5`,
+  `at most 36 hours after labor day weekend`), where the words of the
+  head are joined (`no-above 36 hours after christmas`),
+  where an English head stands before a Dutch or Spanish length
+  (`under 36 uur na kerstmis`), and before a tail that bounds the day
+  first (`at most 36 hours after christmas and greater`, `maximaal 36
+  uur na kerstmis en hoger`).
   The same head after the move word bounds the move
   the same way: `in at most 3 days` is on or before the day three days
   on, `hace al menos 3 días` on or before the day three days back, and
@@ -1503,8 +1641,15 @@ where they choose a reading:
   `fin de semana de navidad`, `het weekend van pasen`) resolves to the
   weekend joined to that holiday (Saturday through a Monday holiday, or
   the Saturday and Sunday of the holiday's week widened to include it),
-  never the reference date's own weekend. A Dutch compound such as
-  `paasweekend` is not read. In a query with the English or Spanish
+  never the reference date's own weekend. A Spanish relative word
+  before the weekend names that holiday's weekend in its direction:
+  `el próximo fin de semana de navidad` is the coming Christmas
+  weekend, `el pasado fin de semana de navidad` the last one, and
+  `este fin de semana de pascua` the Easter weekend of the reference
+  year. An explicit holiday year wins. The relative word must agree
+  with `fin`. Except for `este`, it cannot be taken from a period or
+  holiday before it. A Dutch compound such as `paasweekend` is not
+  read. In a query with the English or Spanish
   profile, a weekend named with `day` or `día` that the grammar does
   not know as a holiday (`presidents day weekend`, `fin de semana del
   día de la madre`) leaves no weekend filter. Neither does a Spanish
@@ -1518,8 +1663,8 @@ where they choose a reading:
   reference's own weekend beside the week. A week that what follows
   places or names (`la última semana de agosto`, `la semana anterior a
   la boda`, `la semana grande`) names no weekend, and a relative word
-  before the weekend keeps its own reading (`este fin de semana de la
-  semana que viene` is this weekend, and next week).
+  before the weekend of a week keeps its own reading (`este fin de
+  semana de la semana que viene` is this weekend, and next week).
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
@@ -1618,8 +1763,8 @@ language and direction:
   length moves the day on its own. `niet` before one of these heads on
   the same line negates a bare length as `not` does: `niet hooguit 3
   uur` is longer than three hours and `niet minstens 3 uur` is shorter.
-  After `niet`, a bare length under `meer dan`, `minder dan`, `langer
-  dan` or `korter dan` keeps its own head and leaves `niet` unread.
+  `niet meer dan` and `niet langer dan` before a bare length read as `at
+  most`, `niet minder dan` and `niet korter dan` as `at least`.
 - In Dutch, `niet meer dan 3 dagen geleden` is from 2026-07-11 on, as
   `not more than 3 days ago` is, and `niet minder dan 3 dagen vanaf nu`
   is from 2026-07-17 on. Inside either head before a move from a day
@@ -1629,11 +1774,33 @@ language and direction:
   other moves may. `niet-minder-dan 3 uur na vandaag` includes 03:00
   and later times. `analysis/query/tests/dutch_negated_heads.rs` checks the
   bounds and `analysis/query/tests/comparison_joins.rs` checks the joins.
+- A head before a length that nothing moves is one mention with the
+  length, in documents and in queries: `no more than 3 days`, `not
+  over 3 days`, `at most 3 days`, `up to 3 days` and `a maximum of 3
+  days` are `Until` (at most, as `<= 3 days`), `no less than 3 days`,
+  `not under 3 days` and `at least 3 days` are `Since` (at least), and
+  `fewer than 3 days` is `Less`. Spanish `no más de`, `no menos de`, `al
+  menos`, `por lo menos`, `como mínimo`, `como máximo` and `un máximo
+  de`, and the Dutch heads above, read the same way. The words of a
+  negated head can be joined as before a moved point, and the head
+  stays on the line of its length. A length that goes on over the next
+  line (`no more than 2 days`, then `and 3 hours`) is one plain length in
+  a document, and the query plan applies the head to all of it. A window
+  before a headed length (`last 1.5 days and at least 3 hours`) and a
+  bound or range after it keep their own readings. A document still reads
+  the plain
+  length after one word (`over`, `under`, `max`), after `no more` or `no
+  less` with no `than`, after `longer than`, `shorter than`, `greater
+  than`, `higher than` and `lower than` with no negation, and after a
+  negation of an inclusive head (`not at most 3 days`, `niet hooguit 3
+  uur`), which the one-pass query plan reads.
+  `analysis/grammar/tests/headed_lengths.rs` and
+  `analysis/query/tests/headed_lengths.rs` check both sides.
 - On a bare duration, the one-pass query plan accepts a single comma
   after a complete comparison on the same line. `como mínimo, 3 días`
   and `at least, 3 days` keep the three-day lower bound. The query
-  profile returns the same bare duration in these examples with and
-  without the comma. A comma still separates two durations (`3 min, 3
+  profile returns the bare duration in these examples, since its head
+  stops at the comma. A comma still separates two durations (`3 min, 3
   days`) or ends a clause (`the show is not over, 3 days`). To cross
   the comma, the comparison must start a clause or follow a conjunction,
   duration preposition, `not` or request, as in `book 2 rooms for
@@ -1715,7 +1882,8 @@ readings of their own are Dutch:
   na pasen`), sets (`elke dinsdag om half tien`, `dinsdagen`, `om de twee
   weken`, `wekelijks`), ranges (`van 1 tot en met 5 juli`, `tussen 3 en 5
   uur`, `de komende drie dagen`) and modifiers (`voor`, `na`, `rond`,
-  `sinds`, `begin`, `medio`, `eind van de maand`). In a Dutch query,
+  `sinds`, `begin`, `medio`, `eind van de maand`, and the English signs
+  `>=`, `<=`, `>`, `<`, `≥`, `≤`, `⩾` and `⩽`). In a Dutch query,
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.

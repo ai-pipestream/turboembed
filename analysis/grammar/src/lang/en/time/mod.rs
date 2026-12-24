@@ -118,6 +118,28 @@ pub(crate) const SPELLED: u8 = 1 << 4;
 /// `tonight`: today's night.
 pub(crate) const TONIGHT: u8 = 1 << 5;
 
+/// Relation words that bound an extended timestamp, which
+/// [`crate::time::iso`] reads outside the chart: each phrase with the
+/// relation the chart's point rules and the query give it (#4730).
+/// `until`, `till` and `by` bound an instant as `before`, as
+/// [`range::b_before`] reads them before a point; `as late as` is the
+/// `until` bound an instant takes. A negation cue before a phrase
+/// leaves the timestamp unsigned.
+pub(crate) static ISO_RELATIONS: &[(&[&str], turbo_analysis_layers::Relation)] = &[
+    (&["as", "early", "as"], turbo_analysis_layers::Relation::Since),
+    (&["as", "late", "as"], turbo_analysis_layers::Relation::Until),
+    (&["no", "later", "than"], turbo_analysis_layers::Relation::Before),
+    (&["prior", "to"], turbo_analysis_layers::Relation::Before),
+    (&["earlier", "than"], turbo_analysis_layers::Relation::Before),
+    (&["later", "than"], turbo_analysis_layers::Relation::After),
+    (&["before"], turbo_analysis_layers::Relation::Before),
+    (&["after"], turbo_analysis_layers::Relation::After),
+    (&["since"], turbo_analysis_layers::Relation::Since),
+    (&["until"], turbo_analysis_layers::Relation::Before),
+    (&["till"], turbo_analysis_layers::Relation::Before),
+    (&["by"], turbo_analysis_layers::Relation::Before),
+];
+
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
     [BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];
@@ -161,6 +183,7 @@ impl Grammar for EnglishTimes {
                 compose::RULES,
                 compared::RULES,
                 compared::IN,
+                compared::length::RULES,
                 duration::RULES,
                 set::RULES,
                 range::rules(),
@@ -195,6 +218,14 @@ impl Grammar for EnglishTimes {
         true
     }
 
+    fn iso_relations(&self) -> &'static [(&'static [&'static str], turbo_analysis_layers::Relation)] {
+        ISO_RELATIONS
+    }
+
+    fn iso_move_units(&self) -> &'static [(&'static str, i64)] {
+        crate::time::iso::counted::ENGLISH_UNITS
+    }
+
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
     }
@@ -204,7 +235,20 @@ impl Grammar for EnglishTimes {
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
-        output == Output::Time && keep(self.rules(), node, ctx)
+        output == Output::Time
+            && keep(self.rules(), node, ctx)
+            && !date::cuts_impossible_spelled_day(ctx)
+            && !(node.dim == RANGE && date::clipped_range(ctx, &node.value))
+            && !(matches!(node.dim, DOM | DATE) && date::impossible_bare_day(ctx, &node.value))
+            && !(matches!(node.dim, MD | DATE) && date::impossible_md(ctx, &node.value))
+    }
+
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        let node = &parser.chart().nodes[id as usize];
+        if matches!(node.dim, DATE | MD) && date::impossible_named_day_with_join(ctx, &node.value, true) {
+            return Some(ctx.lexeme(ctx.end - 1).end);
+        }
+        None
     }
 }
 
@@ -242,6 +286,9 @@ pub const VERB_CUES: &[&str] = &[
 fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
     rules.get(usize::from(node.rule)).map_or("", |r| r.name)
 }
+
+/// Where a length under a comparison head may stand.
+const HEADED: compared::length::Dims = compared::length::Dims { length: DUR, moved: DT, bound: MODED, range: RANGE };
 
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
@@ -281,6 +328,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         && joined(p - 1, p)
         && ctx.lexeme(ctx.start).glued
         && ctx.lexeme(p - 1).kind == Kind::Numeral
+        && !crate::lang::follows_impossible_day(ctx)
     {
         return false;
     }
@@ -293,7 +341,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
-    if clock::starts_inside_clock(ctx) {
+    if clock::starts_inside_clock(ctx) || duration::moves_unread_sum(rules, node, ctx) {
         return false;
     }
     // Not money: `$12 December 27`.
@@ -421,7 +469,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_before" | "moded_before_around" => !cued_unit_before(ctx, &["since", "after"]),
         // A year in words needs `in`: `in nineteen ninety six`.
         "period_year_spelled" => before == Some("in"),
-        _ => true,
+        name => compared::length::stands(name, ctx, &HEADED),
     }
 }
 

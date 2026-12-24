@@ -92,8 +92,8 @@ cp bundle/recipes/bge-small-en-v1.5.json models/recipes/
 The builder reads each `local` file beside the recipe. With either MiniLM
 recipe, copy these files from `bundle/recipes/` into the same directory.
 
-- `all-minilm-l6-v2.calibration.jsonl` for the OpenVINO cut and Hailo-8L
-- `all-minilm-l6-v2.hailo8-calibration.jsonl` for Hailo-8
+- `all-minilm-l6-v2.calibration.jsonl` for the OpenVINO cut
+- `all-minilm-l6-v2.hailo8-calibration.jsonl` for Hailo-8 and Hailo-8L
 - `bge-base-en-v1.5.hailo10h-calibration.jsonl` for Hailo-10H
 
 ### Make
@@ -117,7 +117,8 @@ also list the Hailo HEFs, whose containers are
 built from the Dataflow Compiler. Without that image `make` stops when
 it reaches the HEF, after the other conversions. To make the MiniLM
 bundle without a HEF, delete the `hef-*` artifacts from your copy of
-the recipe.
+the recipe. Its `local` list can stay as it is: a file that no artifact
+reads is left out of the bundle.
 
 ### Other commands
 
@@ -235,7 +236,7 @@ its place, it imports with `deberta-convert`'s tokenizer block
 
 | Recipe | Model | `max_seq` | Artifacts besides `weights-f32` and `onnx-f32` |
 |---|---|---|---|
-| `all-minilm-l6-v2.json` | sentence-transformers/all-MiniLM-L6-v2 | 256 | `onnx-f16`, `openvino-f16`, `openvino-embeddings-f16` (NPU), `hef-hailo10h-s128` (Hailo-10H) |
+| `all-minilm-l6-v2.json` | sentence-transformers/all-MiniLM-L6-v2 | 256 | `onnx-f16`, `openvino-f16`, `openvino-embeddings-f16` (NPU), `hef-hailo10h-s128`, `hef-hailo8-s128` and `hef-hailo8l-s128` (Hailo-10H, Hailo-8 and Hailo-8L) |
 | `bge-small-en-v1.5.json` | BAAI/bge-small-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU) |
 | `bge-base-en-v1.5.json` | BAAI/bge-base-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU) |
 | `bge-large-en-v1.5.json` | BAAI/bge-large-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU) |

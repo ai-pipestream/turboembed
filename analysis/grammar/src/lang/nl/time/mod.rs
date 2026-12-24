@@ -16,6 +16,7 @@ mod compose;
 mod date;
 mod declined;
 mod duration;
+mod impossible;
 mod lexicon;
 mod loose;
 mod range;
@@ -156,9 +157,11 @@ impl Grammar for DutchTimes {
                 date::RULES,
                 compose::RULES,
                 compose::COMPARISONS,
+                compose::LENGTHS,
                 duration::RULES,
                 set::RULES,
                 range::RULES,
+                range::SIGNED_RULES,
                 range::COUNTED_RULES,
                 declined::RULES,
                 loose::RULES,
@@ -218,7 +221,15 @@ impl Grammar for DutchTimes {
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
-        output == Output::Time && keep(self.rules(), node, ctx, self.query)
+        output == Output::Time
+            && keep(self.rules(), node, ctx, self.query)
+            && !(self.query && node.dim == RANGE && impossible::clipped_range(ctx, &node.value))
+            && !(self.query && node.dim == MODED && impossible::until_after_impossible_month(ctx))
+    }
+
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        let node = &parser.chart().nodes[id as usize];
+        (self.query && node.dim == DATE).then(|| impossible::impossible_named_day(ctx, &node.value))?
     }
 }
 
@@ -321,6 +332,10 @@ fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
         _ => true,
     }
 }
+
+/// Where a length under a comparison head may stand.
+const HEADED: crate::lang::en::time::compared::length::Dims =
+    crate::lang::en::time::compared::length::Dims { length: DUR, moved: DT, bound: MODED, range: RANGE };
 
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
@@ -470,7 +485,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
         }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
-        _ => true,
+        name => crate::lang::en::time::compared::length::stands(name, ctx, &HEADED),
     }
 }
 

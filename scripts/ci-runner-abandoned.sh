@@ -3,10 +3,10 @@
 # took it, as a line for $GITHUB_OUTPUT: `abandoned=true|false`.
 #
 # A hosted macOS job can wait for a runner that never comes and be
-# cancelled after 15 minutes with no runner and no step (#2399, #3104).
-# Nothing was built or checked then, so the lane is run once more. A job
-# that got a runner and was cancelled, failed or timed out after that is
-# not abandoned: its result stands.
+# cancelled 15 to 50 minutes later with no runner and no step (#2399,
+# #3104). Nothing was built or checked then, so the lane is run again. A
+# job that got a runner and was cancelled, failed or timed out after that
+# is not abandoned: its result stands.
 #
 #   scripts/ci-runner-abandoned.sh <job> [<jobs.json>]
 #

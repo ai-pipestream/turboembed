@@ -20,12 +20,15 @@ use crate::lang::en::time::{
     year_ref,
 };
 
+mod article;
+pub(in crate::lang) use article::{article_bound, article_declines, b_any_time_from, noun_bound};
+
 mod bounds;
 mod fractional;
-use bounds::past_cue_hyphen;
+pub(super) use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     NL_MONTHS, b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days,
-    b_period_word_to_date, b_point, b_range, b_the_decade, b_the_season, b_tpoint, bare_to_date_start,
+    b_period_word_to_date, b_point, b_range, b_range_moded, b_the_decade, b_the_season, b_tpoint, bare_to_date_start,
     bare_unit_goes_on, counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
 };
 
@@ -57,11 +60,14 @@ pub(in crate::lang) use moved_day::{
 };
 
 mod counted;
+mod counted_bound;
 mod declined;
 mod loose;
+mod negated;
 pub(in crate::lang) use declined::declined_tail;
 pub(super) use loose::query_rule as loose_query_rule;
 pub(in crate::lang) use loose::{b_since_around, b_until_around};
+pub(in crate::lang) use negated::{b_negated_after, b_negated_before};
 use rules::rr;
 mod rules;
 pub(super) use rules::rules;
@@ -73,4 +79,34 @@ use starting::{b_less_starting, b_more_starting};
 pub(in crate::lang) use suffix::{Heads, until_first};
 
 mod through;
-pub(in crate::lang) use through::{Joiners, NUMBERED, b_query_only, b_through_period, through_period};
+pub(in crate::lang) use through::{
+    FROM as MOVED_FROM, Joiners, NUMBERED, b_query_only, b_through_period, through_period,
+};
+
+/// Whether the last child of `v` is a bare absolute year that the next
+/// lexeme continues into a quantity (`> 2016 km`): the number amounts a
+/// distance or another measure of the language's unit grammar, as the
+/// query's quantity layer reads it, so the sign compares nothing and
+/// the plain year stays. A counted move or a shifted point is no bare
+/// year, and a genuine year sign (`> 2016`) has no unit after it.
+pub(in crate::lang) fn year_amounts_a_quantity(v: &[Value], c: &Ctx<'_>, is_unit_word: fn(&str) -> bool) -> bool {
+    let Some(TimeValue::Point { point, .. }) = v.last().and_then(|value| tval(c, value)) else { return false };
+    let bare_year = matches!(point.date, DateSpec::Cal { year: YearRef::Abs(_), month: 0, day: 0, .. });
+    bare_year
+        && point.shift.is_zero()
+        && point.time == TimeOfDay::None
+        && c.after().is_some_and(|next| c.joins_previous(next) && is_unit_word(c.word(next)))
+}
+
+/// A `>` or `<` bound of a bare year that a measure or currency word
+/// follows declines (`> 2016 km`), as the query's quantity layer reads
+/// the phrase; `>=` and `<=` keep their bound, as the query keeps them,
+/// and [`signed_bound`] holds the sign's own guards.
+pub(in crate::lang) fn signed_gt_lt(
+    v: &[Value],
+    c: &Ctx<'_>,
+    is_unit_word: fn(&str) -> bool,
+    bound: crate::engine::Build,
+) -> Option<Value> {
+    (!year_amounts_a_quantity(v, c, is_unit_word)).then(|| signed_bound(v, c, bound))?
+}

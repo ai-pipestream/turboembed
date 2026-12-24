@@ -12,7 +12,11 @@ mod day_range;
 mod decade;
 mod dutch;
 mod entre;
+mod event;
+mod impossible_pair;
+mod iso_date;
 mod less_head;
+mod quarter;
 pub(crate) mod tail;
 mod year_pair;
 
@@ -26,7 +30,10 @@ pub(crate) use count_run::duration_count_start;
 pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
+pub(crate) use impossible_pair::{include_impossible_pair, peek_after_english_pair};
+pub(crate) use iso_date::{include_iso_year, splits_iso_list};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
+pub(crate) use quarter::{lone_t_quarter, quarter_opens, quarter_token};
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
 pub(crate) use year_pair::spanish_year;
 
@@ -132,53 +139,6 @@ pub(crate) fn is_clock_qualifier_ctx(text: &str, starts: &[u32], ends: &[u32], k
     })
 }
 
-/// A four-token window after a cue can take just the second year in
-/// `desde YYYY-MM-DD, YYYY-MM-DD`. Stop before the comma so an
-/// independent year, date or timestamp keeps its own reading.
-pub(crate) fn splits_iso_list(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> bool {
-    let gap = |i: usize| &text[ends[i] as usize..starts[i + 1] as usize];
-    let digits = |i: usize, n| {
-        let s = token_at(text, starts, ends, i);
-        s.len() == n && s.bytes().all(|b| b.is_ascii_digit())
-    };
-    hi >= 4
-        && gap(hi - 2).trim() == ","
-        && digits(hi - 1, 4)
-        && digits(hi - 4, 4)
-        && gap(hi - 4) == "-"
-        && digits(hi - 3, 2)
-        && gap(hi - 3) == "-"
-        && digits(hi - 2, 2)
-}
-
-/// The year of an ISO calendar date when `start` is its month or day.
-/// A window that opens on `05` of `2026-05-15 o más tarde` would otherwise
-/// read `05-15` and leave `2026` out of the mention.
-pub(crate) fn include_iso_year(text: &str, start: usize) -> usize {
-    let bytes = text.as_bytes();
-    let mut at = start;
-    for _ in 0..2 {
-        if at == 0 || bytes.get(at - 1) != Some(&b'-') {
-            return start;
-        }
-        let field_end = at - 1;
-        let mut field_start = field_end;
-        while field_start > 0 && bytes[field_start - 1].is_ascii_digit() {
-            field_start -= 1;
-        }
-        match field_end - field_start {
-            4 => {
-                let boundary = field_start == 0
-                    || (!bytes[field_start - 1].is_ascii_alphanumeric() && bytes[field_start - 1] != b'_');
-                return if boundary { field_start } else { start };
-            }
-            2 => at = field_start,
-            _ => return start,
-        }
-    }
-    start
-}
-
 /// A Spanish whole-day unit a counted duration takes: `días`, `semanas`,
 /// `meses`. Only a whole-day move can bind a day range (`9 días a partir de
 /// hoy`); the range bound refuses a clock move.
@@ -222,8 +182,9 @@ fn token_is_meridiem(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool
 }
 
 /// Split a day range from its following cue (`monday to friday as late as
-/// 3pm`) and a dotted date from a fractional length. In one window the
-/// grammar can take the last day or year as part of the next filter.
+/// 3pm`), a dotted date from a fractional length, and a Spanish length
+/// before an event from the length before it. In one window the grammar
+/// can take the last day or year as part of the next filter.
 pub(crate) fn split_before_cues(
     text: &str,
     starts: &[u32],
@@ -382,8 +343,11 @@ pub(crate) fn split_before_cues(
                     && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
             })
         });
+        let last = spanish.then(|| event::last_length(text, starts, ends, lo, cut.unwrap_or(hi))).flatten();
         let mut from = lo;
-        for k in (lo + 1..hi).filter(|&k| cut == Some(k) || tail::date_boundary(text, starts, ends, k, hi)) {
+        for k in (lo + 1..hi)
+            .filter(|&k| cut == Some(k) || last == Some(k) || tail::date_boundary(text, starts, ends, k, hi))
+        {
             let (first, end) = triggers(from, k);
             out.push((from, k, first, end));
             from = k;
@@ -573,27 +537,4 @@ mod tests;
 pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
     let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
     head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
-}
-
-/// Show the grammar whether a duration after a dotted date is followed
-/// by prose ("by 2.5 - three business days required"). The next word
-/// is context only. Keep punctuation and new paragraphs outside.
-pub(crate) fn peek_after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
-    if hi >= starts.len() || hi < lo + 3 {
-        return false;
-    }
-    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
-    let day = token(hi - 1);
-    let modifier = token(hi - 2);
-    if !(day.eq_ignore_ascii_case("days") || day.eq_ignore_ascii_case("day"))
-        || !(modifier.eq_ignore_ascii_case("business") || modifier.eq_ignore_ascii_case("working"))
-    {
-        return false;
-    }
-    let window = &text[starts[lo] as usize..ends[hi - 1] as usize];
-    window.contains('.')
-        && window.contains(['-', '–'])
-        && crate::spanish_clock::horizontal_gaps(text, starts, ends, hi - 1..hi)
-        && token(hi).starts_with(char::is_alphabetic)
-        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }

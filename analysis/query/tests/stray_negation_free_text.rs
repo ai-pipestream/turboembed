@@ -144,9 +144,8 @@ fn negated_comparison_heads_stay_consumed() {
     }
 }
 
-/// A negated duration cue keeps the whole phrase consumed in the one-pass
-/// plan. The profile API does not negate duration cues, so its filter is
-/// the bare length and the stray cue stays in its free text.
+/// A negated head before a length is one mention with the length, in the
+/// one-pass plan and in the profile API, so no cue is left in the free text.
 #[test]
 fn negated_duration_cues() {
     use QueryComparisonOp::Lte;
@@ -157,9 +156,10 @@ fn negated_duration_cues() {
 
     let analysis = profile().analyze("not over 2 weeks").unwrap();
     let temporals: Vec<_> = analysis.temporal_filters().collect();
-    let [(filter, _)] = temporals.as_slice() else { panic!("{temporals:?}") };
-    assert_eq!(filter.surface, "2 weeks");
-    assert_eq!(analysis.free_text, "not");
+    let [(filter, length)] = temporals.as_slice() else { panic!("{temporals:?}") };
+    assert_eq!(filter.surface, "not over 2 weeks");
+    assert_eq!((length.modifier.relation, length.duration_ms), (Relation::Until, Some(14 * 86_400_000)));
+    assert_eq!(analysis.free_text, "");
 }
 
 /// Dutch `niet` before a real comparator head stays consumed by its filter.

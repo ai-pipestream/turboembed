@@ -58,11 +58,11 @@ fn recognized_comparisons_and_the_plain_moved_end_are_unchanged() {
     );
     assert_eq!(
         found("no less than 3 days after the end of the day"),
-        ["less than 3 days|duration|P3D|less", "after the end of the day|datetimerange|2026-07-14|after-end"]
+        ["no less than 3 days|duration|P3D|since", "after the end of the day|datetimerange|2026-07-14|after-end"]
     );
     assert_eq!(
         found("not more than 3 days after the end of the day"),
-        ["more than 3 days|duration|P3D|more", "after the end of the day|datetimerange|2026-07-14|after-end"]
+        ["not more than 3 days|duration|P3D|until", "after the end of the day|datetimerange|2026-07-14|after-end"]
     );
     // Ordinary `no` / `not` prose keeps its prior reading.
     assert_eq!(
