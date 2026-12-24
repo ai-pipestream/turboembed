@@ -284,6 +284,14 @@ class NextPartyTests(unittest.TestCase):
         state = party(base="kimi/1-base")
         self.assertEqual((state["kind"], state["names"]), ("base", ["base kimi/1-base"]))
 
+    def test_a_ready_pull_request_into_develop_waits_on_its_merge_there(self):
+        standing = {"opus": record("opus", "BLOCK", at="2026-12-14T12:00:00Z", body=FINDING)}
+        state = party(standing, base="develop")
+        self.assertEqual((state["kind"], state["names"]), ("develop", ["merge into develop"]))
+        self.assertEqual(state["since"], "2026-12-14T09:00:00Z")
+        self.assertIsNone(handoff.LABEL_OF.get(state["kind"]))
+        self.assertIn(state["kind"], handoff.KIND_TEXT)
+
     def test_a_block_with_a_finding_is_the_authors_turn_since_the_first_such_block(self):
         standing = {
             "opus": record("opus", "BLOCK", at="2026-12-14T12:00:00Z", body=FINDING),

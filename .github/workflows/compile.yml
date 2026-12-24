@@ -27,9 +27,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      # Only main saves the build caches; this job restores them.
+      # Only main saves the build caches. This job takes the lint job's
+      # cache key, so it restores the cache lint saves on main when the
+      # toolchain and the CARGO/RUST settings match (lint's clippy builds
+      # the same workspace targets), and saves none of its own.
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: lint
           save-if: false
       - name: every workspace target compiles
         run: cargo check --locked --workspace --all-targets

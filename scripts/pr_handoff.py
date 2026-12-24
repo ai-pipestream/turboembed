@@ -17,7 +17,9 @@ account (which neither the gate nor the queued-review guard trusts):
 
 A hand-off is announced once for each head; a later code commit before any
 new verdict updates the same comment. A pull request waiting on anything else
-(the queue, CI, its base) carries neither label. A BLOCK names a code problem
+(the queue, CI, its base) carries neither label. A ready pull request into
+develop waits on its merge there, and is reviewed after it, as part of
+develop: it carries no label and shows in the daily list. A BLOCK names a code problem
 when it names a file, or an expected and an actual result, or when it is none
 of the kinds AGENTS.md says are no BLOCK (unfinished CI, standing aside, a
 conflict with main). It is of such a kind only when it gives one and says
@@ -73,6 +75,7 @@ KIND_TEXT = {
     "queue": "approved, not queued",
     "merging": "running",
     "base": "stacked",
+    "develop": "merge into develop",
 }
 
 EXTENSIONS = (
@@ -241,6 +244,12 @@ def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: b
     if pr.get("draft"):
         return None
     base = (pr.get("base") or {}).get("ref")
+    if base == "develop":
+        # Reviewed after it merges, as part of develop (AGENTS.md, "The
+        # develop branch"): until then it waits on that merge, with no label.
+        since = max(pr["created_at"], last_code_at, key=when)
+        return {"kind": "develop", "names": ["merge into develop"], "since": since,
+                "why": "ready, waits to merge into develop", "blocks": []}
     if base != "main":
         return {"kind": "base", "names": [f"base {base}"], "since": pr["created_at"], "why": f"stacked on {base}",
                 "blocks": []}

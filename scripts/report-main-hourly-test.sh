@@ -170,7 +170,7 @@ JSON
         esac
         shift 2
       done
-      if [ "$state" != open ] || [ "$search" != 'main hourly CI failed in:title' ]; then
+      if [ "$state" != open ] || [ "$search" != "$([ "$GITHUB_REF_NAME" = develop ] && echo develop || echo 'main hourly') CI failed in:title" ]; then
         echo "gh: unexpected issue search: --state $state --search $search" >&2
         return 1
       fi
@@ -228,6 +228,8 @@ JSON
 export -f gh jobs_response
 export GITHUB_REPOSITORY=ai-pipestream/turboembed GITHUB_RUN_ID=1
 export GITHUB_SHA=0000000000000000000000000000000000000000
+# The reporter picks its issue by branch; CI runs this test on any ref.
+export GITHUB_REF_NAME=main
 
 # Each fixture reports twice: as a new issue when no hourly issue is open,
 # and as a follow-up comment on the open one (#3248), which opens no issue.
@@ -308,6 +310,30 @@ for result in cancelled skipped ''; do
     exit 1
   fi
 done
+
+# A full run on develop reports under its own title and asks for the
+# breaking pull request to be reverted. It never takes main's tracked
+# issue: the stubbed search lists only main's, so a green develop run
+# closes nothing.
+report="$(GITHUB_REF_NAME=develop FIXTURE=mixed bash "$here/report-main-hourly.sh" failure)"
+for line in 'The full CI run on develop failed at `0000000000000000000000000000000000000000`.' \
+    '- Failed lanes: build, fuzz, test (shard 1/4)' \
+    'Treat this as a real break. Find the pull request that caused it and revert its merge on develop (AGENTS.md, "The develop branch"); do not dismiss it without a cause.'; do
+  if ! grep -Fxq -- "$line" <<<"$report"; then
+    printf 'a failed develop run did not report the line:\n%s\nreported:\n%s\n' "$line" "$report" >&2
+    exit 1
+  fi
+done
+report="$(GITHUB_REF_NAME=develop OPEN_ISSUE=3248 bash "$here/report-main-hourly.sh" success)"
+if [ "$report" != 'no open hourly CI issue' ]; then
+  printf 'a green develop run touched main'"'"'s issue:\n%s\n' "$report" >&2
+  exit 1
+fi
+# Any other branch has no tracked issue.
+if GITHUB_REF_NAME=feature FIXTURE=mixed bash "$here/report-main-hourly.sh" failure >/dev/null 2>&1; then
+  echo "expected the reporter to refuse a branch other than main and develop" >&2
+  exit 1
+fi
 
 # The job runs on both aggregate results and hands the result over.
 awk '$0 == "  report-main-hourly:" { job = 1 }

@@ -75,7 +75,9 @@ Review and merge:
       verdict does not count on a commit that holds the reviewer's own
       work, except for `krick` (`krick-1`, `krick fable`), and kimi, muse
       and antigravity on a pull request they did not write.
-- [ ] The full CI run on that `develop` commit is green. A change to a
-      device path also has a `DEVICE RUN: PASS (<device>)` report.
+- [ ] A full CI run on `develop` that includes that commit is green (a
+      push replaced while waiting is covered by the run after it). A
+      change to a device path also has a `DEVICE RUN: PASS (<device>)`
+      report.
 - [ ] On the merge into `develop`, the issues this pull request closes are
       closed by hand with a comment naming the `develop` commit.

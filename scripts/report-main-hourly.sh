@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Report the aggregate result of an hourly CI run on main. On a failure,
-# open or comment on a tracked issue: failures are treated as real breaks,
-# never as flakes. On a success, close every open tracked issue with the
-# green run as evidence.
+# Report the aggregate result of an hourly CI run on main, or of the full
+# run on develop that each push to develop starts. On a failure, open or
+# comment on a tracked issue for that branch: failures are treated as real
+# breaks, never as flakes. On a success, close every open tracked issue of
+# that branch with the green run as evidence.
 set -euo pipefail
 
 result="${1:?expected the check result: failure or success}"
@@ -13,7 +14,24 @@ run_id="${GITHUB_RUN_ID:?}"
 server="${GITHUB_SERVER_URL:-https://github.com}"
 run_url="${server}/${repo}/actions/runs/${run_id}"
 short="${sha:0:12}"
-title_prefix="main hourly CI failed"
+case "${GITHUB_REF_NAME:-main}" in
+  main)
+    title_prefix="main hourly CI failed"
+    run_name="The hourly CI run on main"
+    later_name="A later hourly run"
+    advice="Treat this as a real break and continue the investigation from this evidence. Do not dismiss it without a cause."
+    ;;
+  develop)
+    title_prefix="develop CI failed"
+    run_name="The full CI run on develop"
+    later_name="A later full run on develop"
+    advice="Treat this as a real break. Find the pull request that caused it and revert its merge on develop (AGENTS.md, \"The develop branch\"); do not dismiss it without a cause."
+    ;;
+  *)
+    echo "no tracked issue for branch ${GITHUB_REF_NAME}" >&2
+    exit 1
+    ;;
+esac
 jobs_api="repos/${repo}/actions/runs/${run_id}/jobs?per_page=100"
 
 # A title can be copied by a contributor or another workflow. Require
@@ -31,7 +49,7 @@ tracked_issues() {
 case "$result" in
   failure) ;;
   success)
-    closing="The hourly CI run on main passed at \`${sha}\`, with every required lane green.
+    closing="${run_name} passed at \`${sha}\`, with every required lane green.
 
 - Run: ${run_url}
 
@@ -87,16 +105,16 @@ if [ -z "$failed" ]; then
   failed="(see the run; the check aggregator failed)"
 fi
 
-body="The hourly CI run on main failed at \`${sha}\`.
+body="${run_name} failed at \`${sha}\`.
 
 - Run: ${run_url}
 - Failed lanes: ${failed}
 
-Treat this as a real break and continue the investigation from this evidence. Do not dismiss it without a cause.
+${advice}
 
 ${signature}"
 
-comment="A later hourly run failed at \`${sha}\`.
+comment="${later_name} failed at \`${sha}\`.
 
 - Run: ${run_url}
 - Failed lanes: ${failed}
