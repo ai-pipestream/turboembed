@@ -1,7 +1,7 @@
 //! Bound checks shared by the document and query profiles.
 
 use turbo_analysis::{Document, Key, Span};
-use turbo_analysis_layers::{Relation, TimeKind, Times};
+use turbo_analysis_layers::{Portion, Relation, TimeKind, Times};
 
 use crate::lang_model::with_lowercase;
 use crate::model::TemporalFilter;
@@ -179,6 +179,8 @@ pub(super) fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> Quer
             QueryComparisonOp::Lt
         }
         BoundaryKind::Until => {
+            // The start of a period is an instant that `<=` takes in.
+            let instant = instant || t.modifier.portion == Portion::Start;
             t.end_epoch_seconds = if instant {
                 t.start_epoch_seconds.or(t.end_epoch_seconds)
             } else {
