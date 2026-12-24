@@ -139,3 +139,58 @@ IRIs, metadata columns, and UTF-8 / UTF-16 / code-point spans back into a
 validated `Concepts` layer on `ViewId::SOURCE`. `ConceptsJsonlFormatter`
 (`concepts-jsonl`) and `ConceptsCsvFormatter` (`concepts-csv`) export the layer
 as LF-terminated JSON Lines and RFC 4180 CRLF CSV respectively.
+
+## Vocabulary capture and ontology training
+
+`VocabularyEvidenceStore`, `VocabularyEvidenceHook`, `EvidenceCaptureStep`, and
+`OntologyTrainer` (in `turbo_entity_linker::vocabulary_capture`) capture
+domain vocabulary that an existing concept scheme does not yet cover, propose
+versioned SKOS revisions (`OntologyRevision`), and publish dense embeddings
+(`ConceptEmbeddingSet`) directly into `OntologyProvider` and `ConceptTagger`.
+
+`VocabularyEvidenceStore` is keyed by `(folded_surface, language)`, stores
+monotonically versioned incremental snapshots in the `TEVS0001` binary codec,
+and retains counts, kinds, scores, `(doc_id, byte_span)` pointers, and at most
+one bounded context sentence per entry rather than copies of full documents.
+Every analysis layer present on an ingested `Document` (through
+`EvidenceCaptureStep`) or `TypedDocumentResult` (streamed over
+`TurboSinkService.StreamDocuments`) enriches the store without changing the
+trainer:
+
+| Layer | Evidence saved | Decision it informs |
+| --- | --- | --- |
+| `Entities`, open-span NER | entity kind and score per mention | concept type and branch alignment under top concepts |
+| `PosTags`, `Lemmas`, `Terms` | lemma and part-of-speech pattern | canonical `prefLabel` selection and merging inflected variants |
+| `Dependencies`, `PhraseChunks` | head noun, compound modifiers, appositions, copulas (`X is a Y`) | `skos:broader` targets and appositive `skos:altLabel`s |
+| `Mentions` coreference, `Abbreviations` | co-referring mentions and long/short pairs | `skos:altLabel` synonyms and acronyms on one concept |
+| `Edges<Entities, Entities>` relations | relation kind and target term | `skos:related` links and taxonomic `is_a` parents |
+| `LinkedEntities`, `Concepts` | existing concept IRI, scheme id, and score | `skos:altLabel` proposals on known seed concepts vs. new concepts |
+| `Categories`, `Language`, `DocumentDate` | domain category, BCP 47 tag, first/last seen dates | domain scoping, language-tagged labels, and trend timestamps |
+| `Keywords` (`turbo:keywords`), glossary misses | YAKE / TextRank salience and document frequency | candidate selection and cluster salience ranking |
+
+`PiiFilterConfig` is enabled by default: spans overlapping `turbo:pii` mentions
+that were not exempted by an existing `PiiCandidates` allow rule are never
+saved as candidate terms or context sentences. Opting out a specific PII kind
+(or disabling the filter globally) requires a non-empty `permission_ref`
+(refused by parameter name when blank), records `PiiTag { kind, permission_ref }`
+on the evidence, propagates those tags onto every concept, label, and
+definition built from it, and saves the active `PiiFilterConfig` on the output
+`OntologyRevision`.
+
+On the server, `TurboOntologyTrainerService` (`turbo.ontology.v1`) configures
+evidence capture and optional automatic snapshot training intervals
+(`ConfigureOntologyEvidence`), inspects store snapshots
+(`GetVocabularyEvidenceStatus`), trains new revisions (`TrainOntology`, with
+optional live registration into `ConceptSchemes`), and lists or fetches stored
+revisions and `ConceptEmbeddingSet` vectors (`ListOntologyRevisions`,
+`GetOntologyRevision`).
+
+`analysis/entity-linker/tests/ontology_vocabulary_eval.rs` holds out 8 of 20
+SKOS concepts plus 4 seed `skos:altLabel`s across a 20-document clean-energy
+and grid-telemetry corpus and compares text-only evidence against full analysis
+evidence:
+
+| Evidence mode | Encoder | Proposed concepts | Held-out concepts | Held-out labels (`pref` + `alt`) | Seed `altLabel`s | Held-out `broader` links |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| text-only (`turbo:keywords` YAKE) | `nomic-ai/nomic-embed-text-v1.5` | 5 | 2/8 (25.0%) | 2/21 (9.5%) | 0/4 (0.0%) | 1/8 (12.5%) |
+| full analysis (POS, lemma, deps, coref, NER, relations, linker) | `nomic-ai/nomic-embed-text-v1.5` | 10 | 8/8 (100.0%) | 21/21 (100.0%) | 4/4 (100.0%) | 8/8 (100.0%) |

@@ -50,6 +50,14 @@ pub mod vocabulary {
     pub use v1::*;
 }
 
+/// Vocabulary evidence capture and SKOS ontology trainer (`turbo.ontology.v1`).
+pub mod ontology {
+    pub mod v1 {
+        tonic::include_proto!("turbo.ontology.v1");
+    }
+    pub use v1::*;
+}
+
 /// The model catalog and static model training (docs/grpc-catalog.md,
 /// docs/grpc-training.md).
 pub mod training {

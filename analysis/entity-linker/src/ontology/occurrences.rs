@@ -57,13 +57,13 @@ impl ConceptInputSelection {
     }
 }
 
-pub(super) struct ExtractedOccurrence<'a> {
-    pub(super) fragments: Vec<Span>,
-    pub(super) envelope: Span,
-    pub(super) surface: Cow<'a, str>,
-    pub(super) source: ConceptInputSource,
-    pub(super) ner_kind: &'a str,
-    pub(super) entity_index: Option<usize>,
+pub(crate) struct ExtractedOccurrence<'a> {
+    pub(crate) fragments: Vec<Span>,
+    pub(crate) envelope: Span,
+    pub(crate) surface: Cow<'a, str>,
+    pub(crate) source: ConceptInputSource,
+    pub(crate) ner_kind: &'a str,
+    pub(crate) entity_index: Option<usize>,
 }
 
 fn combined_np_chunker() -> &'static PatternChunker {
@@ -193,7 +193,7 @@ fn push_read(reads: &mut Vec<KeyId>, key: KeyId) {
     }
 }
 
-pub(super) fn collect_occurrences<'a>(
+pub(crate) fn collect_occurrences<'a>(
     annotator: &'static str,
     doc: &'a Document,
     view: &'a View,

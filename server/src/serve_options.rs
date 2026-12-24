@@ -117,6 +117,13 @@ pub struct Serve {
     /// Pre-registered ontology concept schemes served for `turbo:concepts`.
     #[cfg(feature = "full")]
     pub concept_schemes: Vec<concept_schemes::ConceptSchemeSpec>,
+    /// Mounts `TurboSinkService.StreamDocuments` feeding accepted items into
+    /// [`crate::ontology_trainer::OntologyTrainerRuntime`] (composing with `sink_receiver` if set).
+    #[cfg(feature = "full")]
+    pub ontology_trainer_sink: bool,
+    /// Optional persistence directory for the ontology trainer's `evidence.tevs` snapshot.
+    #[cfg(feature = "full")]
+    pub ontology_trainer_dir: Option<PathBuf>,
     /// The `--config` file a reload reads again (SIGHUP, ReloadConfig).
     pub reload: Option<config::Reload>,
 }

@@ -1,0 +1,244 @@
+// Vocabulary capture and SKOS ontology trainer over gRPC: incremental
+// multi-layer vocabulary evidence store fed by TurboSinkService.StreamDocuments
+// (TypedDocumentResult and DocumentGraph items), PII filtering with explicit
+// per-kind consent/policy references, and versioned OntologyRevision proposals
+// paired with ConceptEmbeddingSet vectors for OntologyProvider.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+package turbo.ontology.v1;
+
+service TurboOntologyTrainerService {
+  // Configures PII filtering, fallback language, and optional automatic
+  // document-count training interval on the vocabulary evidence store.
+  rpc ConfigureOntologyEvidence(ConfigureOntologyEvidenceRequest) returns (ConfigureOntologyEvidenceResponse) {}
+
+  // Inspects the current vocabulary evidence store snapshot version, document
+  // count, distinct term count, active PII filter, and stored revision count.
+  rpc GetVocabularyEvidenceStatus(GetVocabularyEvidenceStatusRequest) returns (GetVocabularyEvidenceStatusResponse) {}
+
+  // Runs the ontology trainer over an immutable snapshot of the vocabulary
+  // evidence store using a loaded embedding bundle on the server, returning a
+  // new OntologyRevision with proposed concepts and their ConceptEmbeddingSet.
+  rpc TrainOntology(TrainOntologyRequest) returns (TrainOntologyResponse) {}
+
+  // Lists summary descriptors of generated OntologyRevision snapshots.
+  rpc ListOntologyRevisions(ListOntologyRevisionsRequest) returns (ListOntologyRevisionsResponse) {}
+
+  // Retrieves a stored OntologyRevision (and optionally its ConceptEmbeddingSet)
+  // by revision_id.
+  rpc GetOntologyRevision(GetOntologyRevisionRequest) returns (GetOntologyRevisionResponse) {}
+}
+
+enum ConceptStatus {
+  CONCEPT_STATUS_UNSPECIFIED = 0;
+  CONCEPT_STATUS_PROPOSED = 1;
+  CONCEPT_STATUS_ACCEPTED = 2;
+  CONCEPT_STATUS_REJECTED = 3;
+}
+
+enum DecisionKind {
+  DECISION_KIND_UNSPECIFIED = 0;
+  DECISION_KIND_PROPOSE_CONCEPT = 1;
+  DECISION_KIND_PREFERRED_LABEL = 2;
+  DECISION_KIND_ALTERNATIVE_LABEL = 3;
+  DECISION_KIND_BROADER_LINK = 4;
+  DECISION_KIND_RELATED_LINK = 5;
+  DECISION_KIND_DEFINITION = 6;
+  DECISION_KIND_EXISTING_CONCEPT_ALT_LABEL = 7;
+}
+
+message PiiTag {
+  string kind = 1;
+  string permission_ref = 2;
+}
+
+message PiiKindPolicy {
+  string kind = 1;
+  string permission_ref = 2;
+}
+
+message PiiFilterConfig {
+  bool enabled = 1;
+  optional string global_permission_ref = 2;
+  repeated PiiKindPolicy allowed_kinds = 3;
+}
+
+message EvidencePointer {
+  string doc_id = 1;
+  uint32 start = 2;
+  uint32 end = 3;
+}
+
+message TermEvidenceKey {
+  string folded_surface = 1;
+  string language = 2;
+}
+
+message LocalizedLabel {
+  string text = 1;
+  string lang = 2;
+  repeated PiiTag pii_tags = 3;
+}
+
+message ExtractiveDefinition {
+  string text = 1;
+  string lang = 2;
+  string source_doc_id = 3;
+  uint32 source_start = 4;
+  uint32 source_end = 5;
+  repeated PiiTag pii_tags = 6;
+}
+
+message DecisionEvidence {
+  DecisionKind decision = 1;
+  string subject_iri = 2;
+  string value = 3;
+  string source_layer = 4;
+  TermEvidenceKey evidence_key = 5;
+  uint64 term_count = 6;
+  uint64 doc_frequency = 7;
+  double score = 8;
+  repeated EvidencePointer pointers = 9;
+  string detail = 10;
+}
+
+message OntologySchemeHeader {
+  string scheme_id = 1;
+  string namespace = 2;
+  repeated LocalizedLabel pref_labels = 3;
+  repeated string categories = 4;
+  optional int64 first_seen_epoch_day = 5;
+  optional int64 last_seen_epoch_day = 6;
+}
+
+message OntologyConcept {
+  string iri = 1;
+  ConceptStatus status = 2;
+  repeated LocalizedLabel pref_labels = 3;
+  repeated LocalizedLabel alt_labels = 4;
+  repeated LocalizedLabel hidden_labels = 5;
+  repeated ExtractiveDefinition definitions = 6;
+  repeated string broader = 7;
+  repeated string narrower = 8;
+  repeated string related = 9;
+  repeated string entity_kinds = 10;
+  repeated string categories = 11;
+  optional int64 first_seen_epoch_day = 12;
+  optional int64 last_seen_epoch_day = 13;
+  repeated PiiTag pii_tags = 14;
+  repeated DecisionEvidence evidence = 15;
+}
+
+message OntologyRevision {
+  string revision_id = 1;
+  optional string parent_revision_id = 2;
+  uint64 snapshot_version = 3;
+  PiiFilterConfig pii_filter = 4;
+  OntologySchemeHeader scheme = 5;
+  repeated OntologyConcept concepts = 6;
+}
+
+message OntologyModelRef {
+  string id = 1;
+  string revision = 2;
+  string sha256 = 3;
+}
+
+message ConceptEmbeddingRow {
+  string concept_iri = 1;
+  repeated float vector = 2;
+}
+
+message ConceptEmbeddingSet {
+  string revision_id = 1;
+  string scheme_id = 2;
+  OntologyModelRef model = 3;
+  uint32 dim = 4;
+  bool l2_normalized = 5;
+  repeated ConceptEmbeddingRow entries = 6;
+}
+
+message OntologyTrainerConfig {
+  string scheme_id = 1;
+  optional string scheme_namespace = 2;
+  optional string scheme_label = 3;
+  optional string revision_id = 4;
+  uint64 min_term_count = 5;
+  uint64 min_doc_frequency = 6;
+  uint32 max_proposals = 7;
+  double existing_link_threshold = 8;
+  float cluster_similarity_threshold = 9;
+  float broader_similarity_threshold = 10;
+  optional PiiFilterConfig pii_filter = 11;
+}
+
+message ConfigureOntologyEvidenceRequest {
+  optional PiiFilterConfig pii_filter = 1;
+  optional string default_language = 2;
+  uint64 auto_train_document_interval = 3;
+  optional string auto_train_model = 4;
+  optional OntologyTrainerConfig auto_train_config = 5;
+  optional OntologyRevision auto_train_seed = 6;
+}
+
+message VocabularyEvidenceStatus {
+  uint64 snapshot_version = 1;
+  uint64 documents_ingested = 2;
+  uint64 distinct_terms = 3;
+  PiiFilterConfig pii_filter = 4;
+  uint64 revisions_count = 5;
+  optional string latest_revision_id = 6;
+  uint64 auto_train_document_interval = 7;
+}
+
+message ConfigureOntologyEvidenceResponse {
+  VocabularyEvidenceStatus status = 1;
+}
+
+message GetVocabularyEvidenceStatusRequest {}
+
+message GetVocabularyEvidenceStatusResponse {
+  VocabularyEvidenceStatus status = 1;
+}
+
+message TrainOntologyRequest {
+  string model = 1;
+  OntologyTrainerConfig config = 2;
+  optional OntologyRevision seed_revision = 3;
+  optional string seed_loaded_scheme = 4;
+  bool register_concept_scheme = 5;
+  optional string register_name = 6;
+  bool include_proposed_in_registered_scheme = 7;
+}
+
+message TrainOntologyResponse {
+  OntologyRevision revision = 1;
+  ConceptEmbeddingSet embeddings = 2;
+}
+
+message ListOntologyRevisionsRequest {}
+
+message OntologyRevisionSummary {
+  string revision_id = 1;
+  optional string parent_revision_id = 2;
+  uint64 snapshot_version = 3;
+  string scheme_id = 4;
+  uint32 total_concepts = 5;
+  uint32 proposed_concepts = 6;
+}
+
+message ListOntologyRevisionsResponse {
+  repeated OntologyRevisionSummary revisions = 1;
+}
+
+message GetOntologyRevisionRequest {
+  string revision_id = 1;
+  bool include_embeddings = 2;
+}
+
+message GetOntologyRevisionResponse {
+  OntologyRevision revision = 1;
+  optional ConceptEmbeddingSet embeddings = 2;
+}

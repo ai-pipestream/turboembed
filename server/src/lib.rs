@@ -40,6 +40,8 @@ mod kserve;
 mod lite;
 pub mod metrics;
 pub mod offsets;
+#[cfg(feature = "full")]
+pub mod ontology_trainer;
 pub mod otel;
 #[cfg(feature = "full")]
 pub mod pii_policy;
@@ -102,6 +104,8 @@ use tonic::transport::server::TcpIncoming;
 use crate::config::ModelConfig;
 use crate::proto::grpc_inference_service_server::GrpcInferenceServiceServer;
 use crate::proto::health::health_server::HealthServer;
+#[cfg(feature = "full")]
+use crate::proto::ontology::turbo_ontology_trainer_service_server::TurboOntologyTrainerServiceServer;
 use crate::proto::result::analysis_service_server::AnalysisServiceServer;
 #[cfg(feature = "full")]
 use crate::proto::search::turbo_search_service_server::TurboSearchServiceServer;
@@ -204,7 +208,9 @@ impl Server {
             resolver = resolver.named_only_encryption();
         }
         #[cfg(feature = "full")]
-        let sink_served = serve.sink_receiver.is_some();
+        let ontology_runtime = ontology_trainer::OntologyTrainerRuntime::open(serve.ontology_trainer_dir.as_ref())?;
+        #[cfg(feature = "full")]
+        let sink_served = serve.sink_receiver.is_some() || serve.ontology_trainer_sink;
         #[cfg(not(feature = "full"))]
         let sink_served = false;
         let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
@@ -326,11 +332,29 @@ impl Server {
             .max_decoding_message_size(max_message_bytes)
             .max_encoding_message_size(max_reply_bytes);
         #[cfg(feature = "full")]
-        let receiver = serve.sink_receiver.map(|r| {
+        let effective_receiver = if serve.ontology_trainer_sink {
+            Some(ontology_trainer::OntologyTrainerRuntime::wrap_sink_receiver(
+                Arc::clone(&ontology_runtime),
+                Arc::clone(&state),
+                serve.sink_receiver,
+            ))
+        } else {
+            serve.sink_receiver
+        };
+        #[cfg(feature = "full")]
+        let receiver = effective_receiver.map(|r| {
             TurboSinkServiceServer::new(r)
                 .max_decoding_message_size(max_message_bytes)
                 .max_encoding_message_size(max_reply_bytes)
         });
+        #[cfg(feature = "full")]
+        let ontology = TurboOntologyTrainerServiceServer::new(ontology_trainer::OntologyTrainerService {
+            state: state.clone(),
+            runtime: ontology_runtime,
+            admin: serve.admin,
+        })
+        .max_decoding_message_size(max_message_bytes)
+        .max_encoding_message_size(max_reply_bytes);
         #[cfg(feature = "full")]
         let training = TurboTrainingServiceServer::new(training::TrainingService::new(
             state.clone(),
@@ -378,6 +402,7 @@ impl Server {
             .add_service(stream::input::marked(analysis))
             .add_service(search)
             .add_service(vocabulary)
+            .add_service(ontology)
             .add_service(training)
             .add_optional_service(receiver);
         #[cfg(not(feature = "full"))]
