@@ -170,7 +170,14 @@ impl Transport for Directory {
 
     fn get_file(&self, artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
         let rel = file.path.as_str();
-        let res = match self.read_under(Some(artifact.id.as_str()), rel, file.size) {
+        let cache_dir = artifact.cache_dir_name();
+        let res = match self.read_under(Some(cache_dir.as_ref()), rel, file.size) {
+            Err((_, e)) if e.kind() == std::io::ErrorKind::NotFound && cache_dir.as_ref() != artifact.id.as_str() => {
+                match self.read_under(Some(artifact.id.as_str()), rel, file.size) {
+                    Err((_, e2)) if e2.kind() == std::io::ErrorKind::NotFound => self.read_under(None, rel, file.size),
+                    other => other,
+                }
+            }
             Err((_, e)) if e.kind() == std::io::ErrorKind::NotFound => self.read_under(None, rel, file.size),
             other => other,
         };

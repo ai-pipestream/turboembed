@@ -300,6 +300,15 @@ pub(crate) fn joined_negation(token: &str) -> Option<usize> {
     }
 }
 
+/// Whether a word reads as a temporal negation cue: English `no` and
+/// `not`, and Dutch `niet`. The negation attachment only consumes the cue
+/// when it forms a negated comparison head; a stray cue that no filter
+/// read stays in the residual terms and the free text instead of dropping
+/// as a stopword (`#4238`).
+pub(crate) fn is_negation_word(word: &str) -> bool {
+    word.eq_ignore_ascii_case("no") || word.eq_ignore_ascii_case("not") || word.eq_ignore_ascii_case("niet")
+}
+
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
     with_lowercase(word, |word| {
         if is_despues(word) || crate::move_head::is_mas(word) {
@@ -351,7 +360,9 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
 }
 
 mod business_day;
+mod second_article;
 pub(crate) use business_day::is_es_business_day_qualifier;
+pub(crate) use second_article::second_article_start;
 
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so

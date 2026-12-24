@@ -92,24 +92,43 @@ class CutValidation(unittest.TestCase):
         self.assertNotIn("inf", str(refusal.exception))
 
 
-def tagger(labels, bias_first=False, extra_output=False):
+def tagger(labels, bias_first=False, extra_output=False, shape="matmul"):
     """An encoder layer (MatMul, Relu) and a token classifier over it, as a
     token-classification export ends: Add of a bias and a MatMul by a
-    [hidden, labels] table."""
+    [hidden, labels] table. `shape` gives the classifier in a form the cut
+    does not take: "constant_bias" (the bias from a Constant node),
+    "weight_first" (the table as the MatMul's first operand, over one
+    token's [hidden, 1] column) or "gemm"."""
     hidden = 4
     rng = np.random.default_rng(7)
+    table = (labels, hidden) if shape == "weight_first" else (hidden, labels)
+    bias = rng.standard_normal((labels, 1) if shape == "weight_first" else labels).astype(np.float32)
     inits = [
         numpy_helper.from_array(rng.standard_normal((hidden, hidden)).astype(np.float32), "encoder.w"),
-        numpy_helper.from_array(rng.standard_normal((hidden, labels)).astype(np.float32), "classifier.w"),
-        numpy_helper.from_array(rng.standard_normal(labels).astype(np.float32), "classifier.b"),
+        numpy_helper.from_array(rng.standard_normal(table).astype(np.float32), "classifier.w"),
     ]
     add = ["classifier.b", "scores"] if bias_first else ["scores", "classifier.b"]
     nodes = [
         helper.make_node("MatMul", ["x", "encoder.w"], ["pre"]),
         helper.make_node("Relu", ["pre"], ["states"]),
-        helper.make_node("MatMul", ["states", "classifier.w"], ["scores"]),
-        helper.make_node("Add", add, ["logits"]),
     ]
+    if shape == "constant_bias":
+        nodes.append(helper.make_node("Constant", [], ["classifier.b"], value=numpy_helper.from_array(bias)))
+    else:
+        inits.append(numpy_helper.from_array(bias, "classifier.b"))
+    if shape == "gemm":
+        nodes.append(helper.make_node("Gemm", ["states", "classifier.w", "classifier.b"], ["logits"]))
+    else:
+        operands = ["classifier.w", "states"] if shape == "weight_first" else ["states", "classifier.w"]
+        nodes += [helper.make_node("MatMul", operands, ["scores"]), helper.make_node("Add", add, ["logits"])]
+    if shape in ("weight_first", "gemm"):
+        model = helper.make_model(helper.make_graph(
+            nodes, "tagger", [helper.make_tensor_value_info("x", TensorProto.FLOAT, [hidden, hidden])],
+            [helper.make_tensor_value_info("logits", TensorProto.FLOAT, list(table))], inits),
+            opset_imports=[helper.make_opsetid("", 17)])
+        model.ir_version = 9
+        onnx.checker.check_model(model)
+        return model
     outputs = [helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, 2, labels])]
     if extra_output:
         outputs.append(helper.make_tensor_value_info("states", TensorProto.FLOAT, [1, 2, hidden]))
@@ -137,6 +156,14 @@ class ClassifierOutput(unittest.TestCase):
 
     def test_a_table_of_another_width_is_not_this_encoders_classifier(self):
         self.assertIsNone(classifier_input(tagger(9).graph, 8))
+
+    def test_a_classifier_in_another_shape_refuses_and_is_not_read_as_an_encoder(self):
+        for shape, named in [("constant_bias", "bias"), ("weight_first", "first operand"), ("gemm", "Gemm")]:
+            with self.subTest(shape=shape):
+                with self.assertRaises(SystemExit) as refusal:
+                    classifier_input(tagger(9, shape=shape).graph, 4)
+                self.assertIn(named, str(refusal.exception))
+                self.assertIn("Add(MatMul(x, W), b)", str(refusal.exception))
 
     def test_two_outputs_refuse(self):
         with self.assertRaises(SystemExit):

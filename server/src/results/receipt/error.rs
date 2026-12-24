@@ -7,7 +7,9 @@
 use turbo_analysis::export::{ErrorRecord, LayerRef, StatusRecord};
 use turbo_analysis::{Document, Error, KeyId, Status};
 
-use crate::api::{TURBO_E_CAPACITY, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE, TURBO_E_PANIC};
+use crate::api::{
+    TURBO_E_BUSY, TURBO_E_CAPACITY, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE, TURBO_E_PANIC,
+};
 use crate::proto::result::{LayerError, LayerErrorKind, LayerInstanceRef, LayerWireStatus};
 
 fn key_ref(key: KeyId) -> LayerInstanceRef {
@@ -29,6 +31,7 @@ pub fn kind_code(kind: LayerErrorKind) -> i32 {
         K::Unspecified | K::Declined | K::Upstream => 0,
         K::Annotator => TURBO_E_INTERNAL,
         K::Limit => TURBO_E_CAPACITY,
+        K::Busy => TURBO_E_BUSY,
         K::Panic => TURBO_E_PANIC,
         K::Missing | K::Duplicate | K::Clash | K::Misaligned | K::Unaligned | K::Pipeline => TURBO_E_INVALID_STATE,
         K::Bounds | K::Invalid | K::Offset | K::Source => TURBO_E_INVALID_ARGUMENT,
@@ -56,6 +59,7 @@ pub fn kind_name(kind: LayerErrorKind) -> &'static str {
         K::Offset => "offset",
         K::Source => "source bytes",
         K::Limit => "over a limit",
+        K::Busy => "no session free",
     }
 }
 
@@ -81,6 +85,7 @@ pub fn of_error(e: &Error) -> LayerError {
             make(K::Limit, None, annotator)
         }
         Error::OverLimit { annotator, .. } => make(K::Annotator, None, annotator),
+        Error::Busy { annotator } => make(K::Busy, None, annotator),
         Error::Skipped(_) => make(K::Declined, None, ""),
         Error::Offset { .. } => make(K::Offset, None, ""),
         Error::Source(_) => make(K::Source, None, ""),
@@ -105,6 +110,7 @@ pub fn of_record(e: &ErrorRecord) -> LayerError {
             make(K::Limit, None, annotator)
         }
         ErrorRecord::OverLimit { annotator, .. } => make(K::Annotator, None, annotator),
+        ErrorRecord::Busy { annotator } => make(K::Busy, None, annotator),
         ErrorRecord::Skipped(_) => make(K::Declined, None, ""),
         ErrorRecord::Offset { .. } => make(K::Offset, None, ""),
         ErrorRecord::Source(_) => make(K::Source, None, ""),

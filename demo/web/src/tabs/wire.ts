@@ -6,7 +6,7 @@
 import { latest } from "../latest.js";
 import { busy } from "../act.js";
 import { $, download, el, input, lazy, say, size } from "../dom.js";
-import { doc, hasVectors, onDoc, setDoc } from "../doc.js";
+import { doc, hasVectors, onDoc, presentLayers, setDoc } from "../doc.js";
 import { WireError } from "../graphwire.js";
 import { wireTree } from "../learn/figures/wire.js";
 import { analysis, explain } from "../rpc.js";
@@ -46,7 +46,7 @@ async function open(f: File, status: HTMLElement): Promise<void> {
     const graph = new Uint8Array(await f.arrayBuffer());
     const r = await analysis.roundTripDocumentGraph({ graph });
     if (!current()) return;
-    setDoc({ graph, views: r.views, source: r.sourceText, vectors: hasVectors(r.layers) });
+    setDoc({ graph, views: r.views, source: r.sourceText, vectors: hasVectors(r.layers), layers: presentLayers(r.layers) });
     say(status, `Opened ${f.name}: ${r.layers.length} layers, ${r.views.length} views.`);
   } catch (e) {
     if (current()) say(status, explain(e));

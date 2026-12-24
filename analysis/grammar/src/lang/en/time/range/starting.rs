@@ -68,6 +68,12 @@ fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if matches!(point.date, DateSpec::None) && point.time != TimeOfDay::Now {
         return None;
     }
+    // A length never starts on a season or a fiscal year, as in
+    // [`length_start`]: the head stays on the length and the start reads
+    // on its own.
+    if matches!(point.date, DateSpec::Season { .. } | DateSpec::OtherYear { .. }) {
+        return None;
+    }
     let date = match point.date {
         DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 && point.time == TimeOfDay::None => {
             DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }

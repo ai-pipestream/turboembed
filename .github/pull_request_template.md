@@ -41,6 +41,8 @@ Gates:
 - [ ] Every touched `.rs` file is at most 600 lines.
 - [ ] No new regex runtime dependency.
 - [ ] README and docs paths are kept in step with any file moved or renamed.
+- [ ] If this change breaks a lesson's example, the lesson under `manual/`
+      is updated here too (docs/manual.md, "Keeping the lessons working").
 - [ ] No em dash characters anywhere in the change.
 - [ ] No real host names, user names or private paths.
 - [ ] No silent fallback to another device, and no relaxed tolerance or

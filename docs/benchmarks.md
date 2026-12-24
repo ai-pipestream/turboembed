@@ -396,7 +396,7 @@ may lack: `rows.kind`, read as `ROWS_MIXED` (then the only rows), and
 | `library.version` | The version number at the start of `turbo_version()`. |
 | `library.build` | `turbo_version()` whole: the version and the backends linked. |
 | `library.commit`, `.pushed_to` | See Provenance. |
-| `library.settings` | What changed what the backend ran, as `NAME=value`, in this order and each once: the environment variables that were set, `TURBO_CPU_THREADS` on cpu; `TURBO_CUDA_TILE`, `TURBO_CUDA_SK_STEPS`, `TURBO_CUDA_ATTENTION`, `TURBO_CUDA_CUBLAS`, `TURBO_CUDA_LAYER_NORM`, `TURBO_CUDA_POOL`, `TURBO_CUDA_TF32`, `TURBO_CUDA_F16_ACCUMULATE`, `TURBO_CUDA_GELU`, `TURBO_CUDA_RESIDUAL`, `TURBO_CUDA_PRODUCT`, `TURBO_AUTOTUNE` and `TURBO_AUTOTUNE_BUDGET_MS` on cuda, levelzero and metal; then, on cuda, always, and on levelzero and metal where the session reports a choice (on metal, a session whose linear layers have more than one path, as at FASTEST), what the session reported of its kernels (`turbo_session_info`, docs/autotune.md): `TURBO_CUDA_TUNED`, `TURBO_LEVELZERO_TUNED` or `TURBO_METAL_TUNED`, where the choices came from (`default`, `forced`, `measured` or `cache`), and `TURBO_CUDA_CHOICES`, `TURBO_LEVELZERO_CHOICES` or `TURBO_METAL_CHOICES`, the choices themselves, whatever the environment said. Setting the CHOICES variable to a record's value runs the same kernels again. On Hailo-10H, `TURBO_HAILO_EXECUTION_MODE` reports the execution mode held by the session. On npu, always, `TURBO_NPU_GRAPH_FORMAT` (`NGRAPH_LITE` or `NATIVE`, the format the device selected; an environment variable does not change it) and `TURBO_NPU_GRAPH_INPUT` (`INPUT_TOKEN_IDS` or `INPUT_EMBEDDINGS`, the loaded artifact). An npu record that omits either does not parse. `INPUT_EMBEDDINGS` with a `speed_ratio` does not parse. Empty when nothing was set on a backend that reports no choices, or in a record made before the field was; a record made before the choices has only the variables. |
+| `library.settings` | What changed what the backend ran, as `NAME=value`, in this order and each once: the environment variables that were set, `TURBO_CPU_THREADS` on cpu; `TURBO_CUDA_TILE`, `TURBO_CUDA_SK_STEPS`, `TURBO_CUDA_ATTENTION`, `TURBO_CUDA_CUBLAS`, `TURBO_CUDA_LAYER_NORM`, `TURBO_CUDA_POOL`, `TURBO_CUDA_TF32`, `TURBO_CUDA_F16_ACCUMULATE`, `TURBO_CUDA_GELU`, `TURBO_CUDA_RESIDUAL`, `TURBO_CUDA_PRODUCT`, `TURBO_AUTOTUNE` and `TURBO_AUTOTUNE_BUDGET_MS` on cuda, levelzero and metal; then, on cuda, always, and on levelzero and metal where the session reports a choice (on metal, a session whose linear layers have more than one path, as at FASTEST), what the session reported of its kernels (`turbo_session_info`, docs/autotune.md): `TURBO_CUDA_TUNED`, `TURBO_LEVELZERO_TUNED` or `TURBO_METAL_TUNED`, where the choices came from (`default`, `forced`, `measured` or `cache`), and `TURBO_CUDA_CHOICES`, `TURBO_LEVELZERO_CHOICES` or `TURBO_METAL_CHOICES`, the choices themselves, whatever the environment said. Setting the CHOICES variable to a record's value runs the same kernels again. On Hailo-10H, `TURBO_HAILO_EXECUTION_MODE` reports the execution mode held by the session. On npu, always, `TURBO_NPU_GRAPH_FORMAT` (`NGRAPH_LITE` or `NATIVE`, the format the device selected; an environment variable does not change it) and `TURBO_NPU_GRAPH_INPUT` (`INPUT_TOKEN_IDS` or `INPUT_EMBEDDINGS`, the loaded artifact's; setting the variable to it loads the same artifact again). An npu record that omits either does not parse. `INPUT_EMBEDDINGS` with a `speed_ratio` does not parse. Empty when nothing was set on a backend that reports no choices, or in a record made before the field was; a record made before the choices has only the variables. |
 | `task`, `precision` | `TASK_EMBED`; `PRECISION_*` as the session asked. |
 | `compute_dtype` | `DTYPE_*` as `turbo_session_get_info` reported it. `DTYPE_I8` has a minimum cosine of 0.93 against the F32 reference. |
 | `bundle.*` | `turbo_model_info`: model id and revision, and the manifest, artifact and tokenizer hashes. |
@@ -1168,7 +1168,7 @@ Both precisions run the same compiled F16 graph, so the two are the same
 work measured twice. The host pools the ranges from the hidden states
 the device hands back (docs/npu.md), and they cost the same as the row
 to within 0.24 percent. A row per chunk is two compiled frames for one
-and takes 98 percent longer than the ranges. A range over a whole row
+and takes 98 to 99 percent longer than the ranges. A range over a whole row
 gave the row's vector to the bit, and the lowest cosine of a chunk's
 range vector to its chunk row's was 0.79.
 
@@ -1205,7 +1205,8 @@ docs/analysis.md ("BiLSTM-CRF numerics") reads the committed record.
 ## Tagger records
 
 `turbo-bench tag --model <native-bundle-dir> --corpus <file.conllu>
-[--device cpu] [--precision exact|model|fastest] [--sentences-per-call <n>]
+[--device cpu|cuda[:n]|levelzero[:n]|metal[:n]]
+[--precision exact|model|fastest] [--sentences-per-call <n>]
 [--rounds <n>] [--cpus <list>]`, in a build with `--features postag`, is
 the tagger mode every backend records through: it measures one tier of
 the BiLSTM-CRF part-of-speech tagger, a device and a precision, on the
@@ -1215,8 +1216,11 @@ syntactic words of a CoNLL-U corpus. `--model` takes the bundle form
 rejected. The CPU tiers are `exact` (the `JvmParity` f64 numerics, on the
 bundle's F32 weights), `model` (the `Packed` numerics on
 the same weights) and `fastest` (`Packed` on the bundle's F16 copy, so a
-bundle is needed). Another device is refused: no tier of the tagger runs
-there yet. The records go to `benchmarks/records/tag/`, read by neither
+bundle is needed). A GPU, in a build with its backend's feature too, runs
+the BiLSTMs on the device and the CRF in f64 on the host: `model` on the
+F32 weights and, on cuda, `fastest` on the F16 copy. A tier the tagger
+does not have, or a device the build does not list, is refused; nothing
+falls back to the CPU. The records go to `benchmarks/records/tag/`, read by neither
 `core/build.rs` nor the embed and postag record tests;
 `bench/tests/tree.rs` checks each one against its name and
 `turbo_bench::tag::check`. The provenance is the embed record's.

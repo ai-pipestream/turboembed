@@ -15,8 +15,8 @@ use crate::one_pass_filters::source_word_spans;
 use crate::one_pass_temporal::{existing_temporal_op, is_unanchored, negate_temporal};
 use crate::one_pass_types::QueryComparisonOp;
 
-/// Seasons have no resolved bounds yet. Do not let a different time
-/// layer substitute the entire year for `verano de 2020` or `zomer 2020`.
+/// The season's own year is no filter of its own: do not let a different
+/// time layer substitute the entire year for `verano de 2020` or `zomer 2020`.
 fn season_year(src: &str, span: Span) -> bool {
     use crate::lang_model::{compose_es_accents, with_lowercase};
     if span.end - span.start != 4 || !src[span.range()].bytes().all(|b| b.is_ascii_digit()) {
@@ -43,6 +43,13 @@ fn season_year(src: &str, span: Span) -> bool {
     };
     with_lowercase(season, |w| turbo_grammar::lang::season_before_year(&compose_es_accents(w), link))
         && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
+}
+
+/// Whether `f` is a season that takes only a part of `span`.
+fn season_inside(f: &QueryFilter, span: Span) -> bool {
+    matches!(&f.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Season)
+        && f.span != span
+        && span.contains(f.span)
 }
 
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
@@ -337,6 +344,12 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     && !strict_window(&filter)
                     && is_unanchored(&filter)
                 {
+                    // `winter 2025` is English and Dutch: the English season
+                    // is no filter inside a Dutch phrase that dates none
+                    // (`tot eind winter 2025`).
+                    if dutch {
+                        candidates.retain(|(_, f)| !season_inside(f, span));
+                    }
                     continue;
                 }
                 candidates.push((

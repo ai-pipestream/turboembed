@@ -1,6 +1,7 @@
 //! The linear-chain CRF decode in plain f64, the default numerics' host
-//! side: Viterbi by max-plus and the marginals by forward-backward in log
-//! space. [`CrfScorer`](super::CrfScorer) gives the JVM's bits by summing
+//! side: Viterbi by max-plus and the marginals by forward-backward, on
+//! probabilities scaled at each step, or in log space where the scores of a
+//! sentence spread too far for that. [`CrfScorer`](super::CrfScorer) gives the JVM's bits by summing
 //! exactly and is the opt-in parity path; this one rounds each sum as it
 //! goes, so it can pick another path only where two paths' scores are
 //! within rounding of each other, and runs far faster.
@@ -15,6 +16,13 @@
 /// plain f64: its rounding then stays near `1e6 * f64::EPSILON`, about
 /// `2e-10` in log space.
 const TRUSTED_BOUND: f64 = 1e6;
+
+/// The widest [`spread`] of a sentence's weights and emissions whose
+/// marginals [`scaled`] computes. A state's share of its step is at least
+/// `exp(-SCALED_SPREAD)` divided by the square of the tag count, forward and
+/// backward, so a product of the two stays far above f64's smallest normal
+/// number (`exp(-708)`) and no path that counts is lost.
+const SCALED_SPREAD: f64 = 300.0;
 
 /// The largest absolute value of `rows`, for [`trusted`]; infinite if one
 /// is `NaN`.
@@ -48,44 +56,139 @@ pub(crate) fn viterbi(emissions: &[Vec<f64>], transitions: &[Vec<f64>], start: &
     if steps == 0 {
         return Vec::new();
     }
-    let mut back = vec![0usize; steps * tags];
-    let mut prev: Vec<f64> = (0..tags).map(|j| start[j] + emissions[0][j]).collect();
-    let mut cur = vec![0.0f64; tags];
-    for t in 1..steps {
-        for k in 0..tags {
-            let (mut best, mut arg) = (prev[0] + transitions[0][k], 0);
-            for j in 1..tags {
-                let s = prev[j] + transitions[j][k];
-                if s > best {
-                    (best, arg) = (s, j);
-                }
+    // The best score of a path to each tag of each step. A step takes one
+    // previous tag at a time and keeps only the larger sum, so its loop
+    // over the next tags runs on vectors.
+    let mut best = vec![0.0f64; steps * tags];
+    for ((b, s), e) in best.iter_mut().zip(start).zip(&emissions[0]) {
+        *b = s + e;
+    }
+    for (t, row) in emissions.iter().enumerate().skip(1) {
+        let (before, after) = best.split_at_mut(t * tags);
+        let (before, after) = (&before[(t - 1) * tags..], &mut after[..tags]);
+        after.fill(f64::NEG_INFINITY);
+        for (p, weights) in before.iter().zip(transitions) {
+            for (b, w) in after.iter_mut().zip(weights) {
+                let s = p + w;
+                *b = if s > *b { s } else { *b };
             }
-            cur[k] = best + emissions[t][k];
-            back[t * tags + k] = arg;
         }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    let mut last = 0;
-    for j in 1..tags {
-        if prev[j] + end[j] > prev[last] + end[last] {
-            last = j;
+        for (b, e) in after.iter_mut().zip(row) {
+            *b += e;
         }
     }
+    // Which previous tag gave a sum is worked out again for the one tag of
+    // each step that is on the best path.
     let mut path = vec![0usize; steps];
-    path[steps - 1] = last;
+    path[steps - 1] = first_largest(best[(steps - 1) * tags..].iter().zip(end).map(|(b, e)| b + e));
     for t in (1..steps).rev() {
-        path[t - 1] = back[t * tags + path[t]];
+        let next = path[t];
+        let before = best[(t - 1) * tags..t * tags].iter().zip(transitions);
+        path[t - 1] = first_largest(before.map(|(b, weights)| b + weights[next]));
     }
     path
+}
+
+/// The index of the largest of `v`, the lowest of equal ones.
+fn first_largest(v: impl Iterator<Item = f64>) -> usize {
+    let mut largest = (0, f64::NEG_INFINITY);
+    for (i, x) in v.enumerate() {
+        if x > largest.1 {
+            largest = (i, x);
+        }
+    }
+    largest.0
 }
 
 /// `P(y_t = k | x)` for every token and tag, as
 /// [`CrfScorer::marginals`](super::CrfScorer::marginals) defines them.
 pub(crate) fn marginals(emissions: &[Vec<f64>], transitions: &[Vec<f64>], start: &[f64], end: &[f64]) -> Vec<Vec<f64>> {
-    let (steps, tags) = (emissions.len(), start.len());
-    if steps == 0 {
+    if emissions.is_empty() {
         return Vec::new();
     }
+    // A sentence of one word makes no transition.
+    let transitions = if emissions.len() == 1 { &[] } else { transitions };
+    let weights = spread(transitions.iter().flatten()).max(spread(start)).max(spread(end));
+    let emitted = emissions.iter().map(spread).fold(0.0, f64::max);
+    if weights + emitted <= SCALED_SPREAD {
+        scaled(emissions, transitions, start, end)
+    } else {
+        log_space(emissions, transitions, start, end)
+    }
+}
+
+/// The largest of `v` less its smallest.
+fn spread<'a>(v: impl IntoIterator<Item = &'a f64>) -> f64 {
+    let (low, high) = v.into_iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &x| (l.min(x), h.max(x)));
+    high - low
+}
+
+/// `exp(v - max(v))`: weights as factors of at most 1.
+fn factors<'a>(v: impl Iterator<Item = &'a f64> + Clone) -> Vec<f64> {
+    let max = v.clone().copied().fold(f64::NEG_INFINITY, f64::max);
+    v.map(|x| (x - max).exp()).collect()
+}
+
+/// Divides `v` by its sum.
+fn normalize(v: &mut [f64]) {
+    let sum: f64 = v.iter().sum();
+    v.iter_mut().for_each(|x| *x /= sum);
+}
+
+/// `out[k] = sum over j of x[j] * m[j][k]` for the row-major square `m`,
+/// one row at a time so the loop over `k` runs on vectors.
+fn times(x: &[f64], m: &[f64], out: &mut [f64]) {
+    out.fill(0.0);
+    for (x, row) in x.iter().zip(m.chunks_exact(out.len())) {
+        for (o, w) in out.iter_mut().zip(row) {
+            *o += x * w;
+        }
+    }
+}
+
+/// The marginals by forward-backward on probabilities, each step's states
+/// divided by their sum. A constant factor of a step's states, or of all the
+/// transitions, is the same for every tag and cancels in the last division,
+/// so weights enter as [`factors`].
+fn scaled(emissions: &[Vec<f64>], transitions: &[Vec<f64>], start: &[f64], end: &[f64]) -> Vec<Vec<f64>> {
+    let (steps, tags) = (emissions.len(), start.len());
+    let to_next = factors(transitions.iter().flatten());
+    let to_previous: Vec<f64> = (0..to_next.len()).map(|i| to_next[i % tags * tags + i / tags]).collect();
+    let emitted: Vec<Vec<f64>> = emissions.iter().map(|row| factors(row.iter())).collect();
+
+    let mut out: Vec<Vec<f64>> = Vec::with_capacity(steps);
+    for (t, row) in emitted.iter().enumerate() {
+        let mut state = match t {
+            0 => factors(start.iter()),
+            _ => {
+                let mut state = vec![0.0f64; tags];
+                times(&out[t - 1], &to_next, &mut state);
+                state
+            }
+        };
+        state.iter_mut().zip(row).for_each(|(s, e)| *s *= e);
+        normalize(&mut state);
+        out.push(state);
+    }
+
+    let mut behind = factors(end.iter());
+    for t in (0..steps).rev() {
+        out[t].iter_mut().zip(&behind).for_each(|(p, b)| *p *= b);
+        normalize(&mut out[t]);
+        if t == 0 {
+            break;
+        }
+        let ahead: Vec<f64> = behind.iter().zip(&emitted[t]).map(|(b, e)| b * e).collect();
+        times(&ahead, &to_previous, &mut behind);
+        normalize(&mut behind);
+    }
+    out
+}
+
+/// The marginals by forward-backward on log probabilities, which holds any
+/// spread [`trusted`] lets through.
+fn log_space(emissions: &[Vec<f64>], transitions: &[Vec<f64>], start: &[f64], end: &[f64]) -> Vec<Vec<f64>> {
+    let (steps, tags) = (emissions.len(), start.len());
     let mut alpha = vec![vec![0.0f64; tags]; steps];
     for j in 0..tags {
         alpha[0][j] = start[j] + emissions[0][j];
@@ -132,6 +235,41 @@ mod tests {
             }
         }
         assert!(viterbi(&[], &[], &[], &[]).is_empty() && marginals(&[], &[], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn marginals_agree_with_the_exact_scorer_on_both_sides_of_the_scaled_spread() {
+        let mut rng = JavaRng::new(4847);
+        // Emissions and transitions reach `scale` either way, so a sentence
+        // spreads over nearly `4 * scale`.
+        for (scale, wide) in [(20.0, false), (70.0, false), (90.0, true), (2000.0, true)] {
+            for (steps, tags) in [(9, 17), (60, 17)] {
+                let e = random(&mut rng, steps, tags, scale);
+                let tr = random(&mut rng, tags, tags, scale);
+                let (st, en) = (random(&mut rng, 1, tags, scale).remove(0), random(&mut rng, 1, tags, scale).remove(0));
+                let spreads = spread(tr.iter().flatten()) + e.iter().map(spread).fold(0.0, f64::max);
+                assert_eq!(spreads > SCALED_SPREAD, wide, "{steps}x{tags}: {spreads}");
+                let exact = CrfScorer::marginals(&e, &tr, &st, &en).unwrap();
+                let got = marginals(&e, &tr, &st, &en);
+                for (p, q) in got.iter().flatten().zip(exact.iter().flatten()) {
+                    assert!((p - q).abs() < 1e-9, "{steps}x{tags} at {scale}: {p} against {q}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scaled_marginals_keep_the_smallest_probabilities() {
+        let mut rng = JavaRng::new(860);
+        let e = random(&mut rng, 30, 17, 70.0);
+        let tr = random(&mut rng, 17, 17, 70.0);
+        let (st, en) = (random(&mut rng, 1, 17, 70.0).remove(0), random(&mut rng, 1, 17, 70.0).remove(0));
+        let (a, b) = (scaled(&e, &tr, &st, &en), log_space(&e, &tr, &st, &en));
+        let smallest = a.iter().flatten().copied().fold(1.0, f64::min);
+        assert!(smallest > 0.0 && smallest < 1e-60, "{smallest:e}");
+        for (p, q) in a.iter().flatten().zip(b.iter().flatten()) {
+            assert!((p / q - 1.0).abs() < 1e-9, "{p:e} against {q:e}");
+        }
     }
 
     #[test]

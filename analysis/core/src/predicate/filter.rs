@@ -1,7 +1,8 @@
 //! Layer item filtering: [`FilterableLayer`] and [`FilterAnnotator`].
 
+use crate::contain::catch_unwind;
 use std::any::Any;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
 use crate::annotate::{AnchorUse, Step};

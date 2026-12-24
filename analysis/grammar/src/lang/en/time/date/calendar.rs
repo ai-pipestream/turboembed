@@ -87,20 +87,69 @@ pub(in crate::lang) fn heads_en_period(c: &Ctx<'_>) -> bool {
 }
 
 /// Whether the match is `a second`, a length and never the 2nd: the lone
-/// word `second` after `a` in the same paragraph, or glued to it by a
-/// dash (`a-second`). A longer ordinal keeps its day (`a twenty-second of
-/// august`), and so does any other ordinal after an article (`a fourth of
-/// july`). The word `day` after it in the same paragraph names the day
-/// (`a second day of august`).
+/// word `second` after an indefinite article in the same paragraph. A
+/// longer ordinal keeps its day (`a twenty-second of august`), and so
+/// does any other ordinal after an article (`a fourth of july`). The
+/// word `day` after it in the same paragraph names the day (`a second
+/// day of august`).
 pub(in crate::lang) fn a_second(c: &Ctx<'_>) -> bool {
-    let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
     let day_after = c.after().is_some_and(|n| c.word(n) == "day" && c.joins_previous(n));
-    if c.end != c.start + 1 || c.word(c.start) != "second" || day_after {
+    c.end == c.start + 1 && c.word(c.start) == "second" && !day_after && indefinite_before(c)
+}
+
+/// Whether the match is `a 2nd`, the numeric spelling of `a second`: the
+/// digits `2` after an indefinite article in the same paragraph. The
+/// word `day` after it names the day, as it does after `second`, and
+/// so does a range it opens.
+pub(in crate::lang) fn a_2nd(c: &Ctx<'_>) -> bool {
+    let day_after = c.after().is_some_and(|n| c.word(n) == "day" && c.joins_previous(n));
+    matches!(c.raw(c.start), "2" | "02") && !day_after && !opens_day_range(c) && indefinite_before(c)
+}
+
+/// Whether the ordinal opens a range of days (`a 2nd-5th of august`,
+/// `a 2nd to the 5th of august`, `un segundo a quinto de agosto`): a
+/// joiner and a second day follow it in the same paragraph, so it
+/// names a day and no length. Its own month and year may stand before
+/// the joiner (`a 2nd august to 5th september`), and a weekday and an
+/// article before the second day (`a 2nd to friday the 7th of august`).
+/// The second day is an ordinal, or a number beside its month (`a 2nd
+/// to 5 august`, `a 2nd to august 5`), spelled as the number rules
+/// spell it (`a 2nd to five august`).
+pub(in crate::lang) fn opens_day_range(c: &Ctx<'_>) -> bool {
+    let joins = |i: usize| c.joins_previous(i);
+    let word_at = |i: usize, words: &[&str]| joins(i) && words.contains(&c.word(i));
+    let numeral = |i: usize| joins(i) && c.lexeme(i).kind == Kind::Numeral;
+    let past = |i: usize, dim: Dim| c.nodes_at(i, dim).map(|n| n.end as usize).max().filter(|_| joins(i));
+    // The lexeme past a month at `i` or past `of` or `de` and a month.
+    let month = |i: usize| past(i + usize::from(word_at(i, &["of", "de"])), MONTH);
+    let ordinal = |i: usize| {
+        let endings = ["st", "nd", "rd", "th", "o", "\u{ba}", "do", "to", "er", "ro", "mo", "vo", "no"];
+        past(i, ORD).is_some() || numeral(i) && word_at(i + 1, &endings) && c.lexeme(i + 1).glued
+    };
+    let number = |i: usize| if numeral(i) { (c.raw(i).len() <= 2).then_some(i + 1) } else { past(i, INT) };
+    let Some(after) = c.after() else { return false };
+    let own = month(after).map_or(after, |m| m + usize::from(numeral(m) && c.raw(m).len() == 4));
+    if !word_at(own, &["-", "\u{2013}", "~", "to", "through", "thru", "till", "til", "until", "a", "al", "hasta"]) {
         return false;
     }
+    let day = past(own + 1, WEEKDAY).unwrap_or(own + 1);
+    let day = day + usize::from(word_at(day, &["the", "el"]));
+    ordinal(day)
+        || number(day).is_some_and(|n| month(n).is_some())
+        || past(day, MONTH).is_some_and(|m| ordinal(m) || number(m).is_some())
+}
+
+/// Whether an indefinite article stands before the match in its own
+/// paragraph: directly (`a second`), glued to it by a dash (`a-second`),
+/// or across one adjective that sizes a length (`a full second`).
+fn indefinite_before(c: &Ctx<'_>) -> bool {
+    let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
+    let article = |i: usize| matches!(c.word(i), "a" | "an");
     let Some(p) = c.before().filter(|_| c.joins_previous(c.start)) else { return false };
-    c.word(p) == "a"
-        || (c.is_punct(p, '-') && glued(p) && p.checked_sub(1).is_some_and(|a| c.word(a) == "a" && glued(a)))
+    article(p)
+        || (c.is_punct(p, '-') && glued(p) && p.checked_sub(1).is_some_and(|a| article(a) && glued(a)))
+        || (crate::lang::sizes_a_second(c.word(p))
+            && p.checked_sub(1).is_some_and(|a| article(a) && c.joins_previous(p)))
 }
 
 /// `2th`, `21th`: digits and any ordinal ending.
@@ -122,137 +171,6 @@ pub(super) fn day_fits(month: i64, day: i64) -> bool {
         _ => 0,
     };
     (1..=max).contains(&day)
-}
-
-/// Keep the unresolved endpoint, including its own year, ahead of
-/// shorter readings that would reuse its words. A bare February 29 can
-/// still resolve in a leap year. Do not change numeric date selection.
-/// A DATE reserves its whole span even with no range around it, so no
-/// valid fragment can reuse the impossible day's words; an MD keeps the
-/// historical competition (`May 30 Feb`) unless joined to a range.
-pub(in crate::lang::en::time) fn impossible_named_day_with_join(c: &Ctx<'_>, value: &Value, need_join: bool) -> bool {
-    let Some(DateSpec::Cal { year, month: m @ 1..=12, day: d @ 29..=31, .. }) = date_of(c, value) else { return false };
-    let year = if let YearRef::Abs(y) = year { i32::from(y) } else { 2000 };
-    // A day whose number starts a unit or amount is no date at all.
-    if c.lexed.lexemes.get(c.end).is_some_and(|_| {
-        c.joins_previous(c.end)
-            && (crate::lang::english_count_unit(c.word(c.end)) || matches!(c.word(c.end), "%" | "°"))
-    }) {
-        return false;
-    }
-    // Away from a range or a second date leave the competition alone
-    // (`May 30 Feb`, `Feb 30 days`). A bare day after the connector is
-    // a day pair, not a second date (`feb 30 to 28` stays one range).
-    let join = |i| c.word(i) == "and" || c.chart.starting_at(i).any(|(_, n)| n.dim == super::super::TO);
-    let month_in = |n: &crate::engine::Node| {
-        (n.start..n.end).any(|l| ENGLISH_TIMES.lexicon().lookup(c.word(l as usize)).iter().any(|e| e.dim == MONTH))
-    };
-    let other_date = |i| c.chart.starting_at(i).any(|(_, n)| matches!(n.dim, DATE | MONTHD) && month_in(n));
-    turbo_analysis_layers::Date::new(year, m, d).is_none()
-        && (!need_join || c.before().is_some_and(join) || c.after().is_some_and(|i| join(i) && other_date(i + 1)))
-        && (c.start..c.end).any(|i| ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == MONTH))
-}
-
-/// `Feb 30 kg`: a February 30 that starts a unit is no date at all, and
-/// `April 31 May 2`: a day-first month-day whose digits complete an
-/// impossible date with the month before it yields (a year makes it a
-/// complete date of its own: `April 31 May 2026` keeps both readings).
-pub(in crate::lang::en::time) fn impossible_md(c: &Ctx<'_>, value: &Value) -> bool {
-    let Some(DateSpec::Cal { year, month: m @ 1..=12, day: d @ 29..=31, .. }) = date_of(c, value) else { return false };
-    if turbo_analysis_layers::Date::new(2000, m, d).is_none()
-        && c.lexed.lexemes.get(c.end).is_some_and(|_| {
-            c.joins_previous(c.end)
-                && (crate::lang::english_count_unit(c.word(c.end)) || matches!(c.word(c.end), "%" | "°"))
-        })
-    {
-        return true;
-    }
-    if !matches!(year, YearRef::Any) || ENGLISH_TIMES.lexicon().lookup(c.word(c.start)).iter().any(|e| e.dim == MONTH) {
-        return false;
-    }
-    let Some(prev) = c.start.checked_sub(1) else { return false };
-    c.joins_previous(c.start) && crate::lang::impossible_month_day(c.word(prev), c.word(c.start))
-}
-
-/// Day 31 of a short month never builds a DATE. Don't select a range
-/// ending on that month or starting on just its month or year: let the
-/// chart return the other endpoint independently.
-pub(in crate::lang::en::time) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bool {
-    use crate::lang::{impossible_month_day, is_ordinal_suffix, is_thirty_first};
-    use crate::time::spec::Range;
-    let Some(TimeValue::Range { range: Range::Between { start, end, .. }, .. }) = c.time_of(value) else {
-        return false;
-    };
-    // A month-range whose day endpoint no year can hold never resolves
-    // (`between Jan and Feb 30`); refusing it frees the month-range end.
-    // Day-to-day pairs stay the unresolved range they are (`feb 30 to 28`).
-    let month_end = |date: DateSpec| matches!(date, DateSpec::Cal { day: 0, .. });
-    let impossible = |date: DateSpec| match date {
-        DateSpec::Cal { year, month: m @ 1..=12, day: d @ 29..=31, .. } => {
-            let y = if let YearRef::Abs(v) = year { i32::from(v) } else { 2000 };
-            turbo_analysis_layers::Date::new(y, m, d).is_none()
-        }
-        _ => false,
-    };
-    if impossible(start.date) && month_end(end.date) || impossible(end.date) && month_end(start.date) {
-        return true;
-    }
-    if matches!(end.date, DateSpec::Cal { day: 0, month: 1.., .. }) && c.joins_previous(c.end) {
-        let month = c.end - 1;
-        // `June the 31st`, `June, 31st`: the day sits behind `the` or
-        // a comma or dot; walk to the digits before asking the calendar.
-        let mut day = c.end;
-        while c.joins_previous(day) && (c.word(day) == "the" || c.is_punct(day, ',') || c.is_punct(day, '.')) {
-            day += 1;
-        }
-        let next = day + 1;
-        let spelled = c.joins_previous(next) && is_thirty_first(c.word(day), c.word(next));
-        if c.lexed.lexemes.get(day).is_some()
-            && c.joins_previous(day)
-            && impossible_month_day(c.word(month), if spelled { "31" } else { c.word(day) })
-        {
-            // An ordinal ending names the day (`June 31st`, `June thirty
-            // first`): it counts no unit, and its bare day is no other date.
-            let suffixed = spelled || c.joins_previous(next) && c.lexeme(next).glued && is_ordinal_suffix(c.word(next));
-            let past = next + usize::from(suffixed);
-            // The number may instead start a duration, quantity or the
-            // next date (`between March and April 31 May 2026`).
-            return !c.joins_previous(next)
-                || !(!suffixed
-                    && (crate::lang::english_count_unit(c.word(next)) || matches!(c.word(next), "%" | "°"))
-                    || c.chart
-                        .starting_at(day)
-                        .any(|(_, n)| (n.dim == DATE || n.dim == super::super::DUR) && n.end as usize > past));
-        }
-    }
-    // `from 5 May to 31st June`: the end day resolved against the
-    // start's month while a month right after the node cannot hold it.
-    if let DateSpec::Cal { month: end_month, day: end_day @ 1.., .. } = end.date
-        && month_cannot_hold(c, c.end, end_day, end_month)
-    {
-        return true;
-    }
-    if !matches!(start.date, DateSpec::Cal { day: 0, .. }) || !c.joins_previous(c.start) {
-        return false;
-    }
-    let mut prev = c.start - 1;
-    if c.lexeme(c.start).kind != Kind::Numeral {
-        // `the 31st of June to July 5`: the day's digits sit behind
-        // `of` and the glued ordinal ending.
-        if c.word(prev) == "of" && c.joins_previous(prev) {
-            prev -= 1;
-        }
-        if prev > 0 && c.lexeme(prev).glued && is_ordinal_suffix(c.word(prev)) {
-            prev -= 1;
-        }
-        return impossible_month_day(c.word(c.start), c.word(prev));
-    }
-    if c.is_punct(prev, ',') && c.joins_previous(prev) {
-        prev -= 1;
-    }
-    c.joins_previous(prev)
-        && (impossible_month_day(c.word(prev - 1), c.word(prev))
-            || impossible_month_day(c.word(prev), c.word(prev - 1)))
 }
 
 pub(in crate::lang) fn cal(year: YearRef, month: i64, day: i64, weekday: u8) -> Option<DateSpec> {

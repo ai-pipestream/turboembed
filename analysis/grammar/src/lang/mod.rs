@@ -250,6 +250,38 @@ pub(crate) fn english_count_unit(word: &str) -> bool {
     })
 }
 
+/// Whether a lowercase, folded word sizes a length of one second, as in
+/// English `a full second` and `an entire second` or Spanish `un solo
+/// segundo`. After an indefinite article the word for the second stays
+/// the unit across such an adjective and names no day. The query's time
+/// windows use the same words to keep the article in the window.
+pub fn sizes_a_second(word: &str) -> bool {
+    matches!(
+        word,
+        "breve"
+            | "brief"
+            | "entire"
+            | "extra"
+            | "free"
+            | "full"
+            | "good"
+            | "idle"
+            | "lone"
+            | "long"
+            | "mero"
+            | "mere"
+            | "quick"
+            | "short"
+            | "single"
+            | "solid"
+            | "solo"
+            | "spare"
+            | "split"
+            | "unico"
+            | "whole"
+    )
+}
+
 /// Whether the word after a half is the half's own unit, by the unit
 /// words of the joining word's language: `liter` after `and a half`,
 /// `litro` after `y medio`, `liter` after `en een half`. The half is an
