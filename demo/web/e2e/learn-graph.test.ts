@@ -709,7 +709,7 @@ test("on a touch screen at 390 px a tap on a mark holds its reading after the fi
 });
 
 test("the column details: clicking the name turbo:chunks lists the chunks, and each chunk's cell is the tokens its reading names; at 1280 px the items table is no wider than its box", async () => {
-  LESSON.says("To see these numbers, click the name `turbo:chunks` at the left of its row. The table at the foot of the block then lists the four chunks, and its column **details** has the tokens of each.");
+  LESSON.says("To see these numbers, click the name `turbo:chunks` at the left of its row. The table at the bottom of the block then lists the four chunks, and its column **details** has the tokens of each.");
   await onLesson({ width: 1280, height: 900, reducedMotion: "reduce" }, async (page, { graph }) => {
     await run(graph);
     const real = (await offered(graph)).includes("potion-base-8M") && (await graph.locator("select").inputValue()) === "potion-base-8M";

@@ -745,7 +745,7 @@ test("Where to go next: markdown and brat run on the graph, and neither has the 
 });
 
 test("Nine layers over one text: a click on the name turbo:chunks lists the four chunks under the block, and the column details has the lesson's 87, 27, 30 and 30 tokens", { skip: !BUNDLES }, async () => {
-  says("To see these numbers, click the name `turbo:chunks` at the left of its row. The table at the foot of the block then lists the four chunks, and its column **details** has the tokens of each.");
+  says("To see these numbers, click the name `turbo:chunks` at the left of its row. The table at the bottom of the block then lists the four chunks, and its column **details** has the tokens of each.");
   const whole = stated("and the whole text has ", ". So it was cut into three");
   const parts = /cut into three, with (\d+), (\d+) and (\d+) tokens/.exec(LESSON.prose)?.slice(1).map(Number) ?? [];
   await onLesson(async (_page, { graph }) => {

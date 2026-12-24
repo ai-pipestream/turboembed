@@ -1,6 +1,6 @@
 ---
 title: The document graph
-summary: Get everything the server found in a document as one object, see its layers stacked over the text, save it to a file, load it again and export it to CoNLL-U, CSV and other formats.
+summary: Get everything the server found in a document as one object, see its layers stacked over the text, save it to a file, load it again and export it to the formats other tools read.
 time: 20 min
 needs: task embed, profile default-v1
 ---
@@ -74,7 +74,7 @@ with 27, 30 and 30 tokens, one for each heading with its paragraph.
 Those are chunks 1, 2 and 3. Chunk 0 is the whole text, kept as the
 parent of the three, and it has a vector too. To see these numbers,
 click the name `turbo:chunks` at the left of its row. The table at the
-foot of the block then lists the four chunks, and its column
+bottom of the block then lists the four chunks, and its column
 **details** has the tokens of each.
 
 ## Why it is called a graph
@@ -198,9 +198,8 @@ bytes per number, are 4,096 bytes by themselves.
 
 Now the lower strip. The server sent back as many bytes as it was
 sent, and the block compared the two, one byte at a time. Every byte
-is the same. The format guarantees this. Serialization is
-deterministic, so the same document always becomes the same bytes.
-That is useful in two ways.
+is the same. The format guarantees this. The server always writes the
+same document as the same bytes. That is useful in two ways.
 
 - You can tell whether two graphs are the same document by comparing
   one short hash. The answer of the first block has it already, though
@@ -254,10 +253,11 @@ Clear the box before you go on.
 ## The graph in other formats
 
 The graph's own format is for TurboEmbed. Other tools read other files:
-taggers and parsers are trained on CoNLL-U, the annotation tool brat
-has its standoff format, and a spreadsheet reads CSV. The last block
-sends the graph to `FormatDocument` and gets it back as one of those
-files. It needs the graph of the first block too. Click **Run**.
+taggers and parsers are trained on CoNLL-U, a table with one word on
+each line. The annotation tool brat keeps its marks in a separate file,
+and a spreadsheet reads CSV. The last block sends the graph to
+`FormatDocument` and gets it back as one of those files. It needs the
+graph of the first block too. Click **Run**.
 
 ```turbo run export
 graph: journey.graph

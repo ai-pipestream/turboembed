@@ -269,7 +269,7 @@ async fn every_number_the_lesson_states_about_the_first_answer_is_the_servers() 
             other => panic!("a chunk row holds {other:?}"),
         })
         .collect();
-    assert_eq!(chunks.len(), 4, "{}", says("The table at the foot of the block then lists the four chunks"));
+    assert_eq!(chunks.len(), 4, "{}", says("The table at the bottom of the block then lists the four chunks"));
     let tokens: Vec<u32> = chunks.iter().map(|c| c.0.model_tokens).collect();
     let said = says(&format!(
         "the whole text has {}. So it was cut into three, with {}, {} and {} tokens",
