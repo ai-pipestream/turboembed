@@ -298,8 +298,13 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
     if noun < tok_hi {
         return None;
     }
-    if noun > link {
-        return Some(ends.get(noun).map_or(text.len(), |&e| e as usize));
+    // `las dos buenas personas`: the noun past the adjectives decides.
+    let mut last = noun;
+    while last < noun + 3 && last + 1 < ends.len() && turbo_grammar::lang::spanish_count_adjective(word(last)) {
+        last += 1;
+    }
+    if last > link {
+        return Some(ends.get(last).map_or(text.len(), |&e| e as usize));
     }
     if let Some(end) = ends.get(link) {
         return Some(*end as usize);
