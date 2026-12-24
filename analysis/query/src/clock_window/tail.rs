@@ -298,15 +298,36 @@ const AMOUNT_WORDS: &[&str] = &[
     "paar", "wat", "enige", "enkele", "meerdere", "aantal",
 ];
 
+/// Whether a window opens on a length whose amount is spelled out:
+/// amount words up to a unit, as in `two and a half hours`, `an hour`,
+/// `a couple of hours`, `unas horas` or `medio día`. The first word is
+/// an amount or a fraction, and the words between it and the unit are
+/// amounts or the links of one.
+fn opens_on_spelled_length(text: &str, starts: &[u32], ends: &[u32], tok_lo: usize, tok_hi: usize) -> bool {
+    let word = |k: usize, test: &dyn Fn(&str) -> bool| with_lowercase(token_at(text, starts, ends, k), test);
+    let amount = |w: &str| {
+        crate::extract::is_number_word(w)
+            || AMOUNT_WORDS.contains(&w)
+            || matches!(w, "half" | "halve" | "medio" | "media")
+    };
+    if !word(tok_lo, &amount) {
+        return false;
+    }
+    let unit =
+        (tok_lo + 1..tok_hi).find(|&k| !word(k, &|w| amount(w) || matches!(w, "and" | "of" | "y" | "de" | "en")));
+    unit.is_some_and(|k| word(k, &crate::extract::is_unit))
+}
+
 /// The start of the word before a window that opens on a length holding
 /// a range word, so the grammar sees the word the document grammar
 /// gives way under (`open` in `open 24 hours from tomorrow to Sunday`,
-/// #4867). The window must open on the length itself, a figure or a
-/// glued figure and unit (`40h`), and hold a range opener (`from`,
-/// `a partir de`, `desde`, `vanaf`): `after` opens no range, so a
-/// window holding only it keeps the #4558 split. The word before must
-/// be plain. An amount word (`unas`) or a head (`every`, `max`) stays
-/// out, so neither is swallowed into the window.
+/// #4867). The window must open on the length itself, a figure, a
+/// glued figure and unit (`40h`) or a spelled amount (`two hours`, `a
+/// few hours`), and hold a range opener (`from`, `a partir de`,
+/// `desde`, `vanaf`): `after` opens no range, so a window holding only
+/// it keeps the #4558 split. The word before must be plain. An amount
+/// word (`unas`) or a head (`every`, `max`) stays out, so neither is
+/// swallowed into the window.
 pub(crate) fn include_word_before_length(
     text: &str,
     starts: &[u32],
@@ -323,7 +344,9 @@ pub(crate) fn include_word_before_length(
     let digit_led = first.bytes().next().is_some_and(|b| b.is_ascii_digit());
     let glued = digit_led
         && first.bytes().last().is_some_and(|b| matches!(b, b'h' | b'H' | b'd' | b'D' | b'w' | b'W' | b'y' | b'Y'));
-    if !digit_led || !(glued || with_lowercase(token_at(text, starts, ends, tok_lo + 1), crate::extract::is_unit)) {
+    let figure =
+        digit_led && (glued || with_lowercase(token_at(text, starts, ends, tok_lo + 1), crate::extract::is_unit));
+    if !figure && !opens_on_spelled_length(text, starts, ends, tok_lo, tok_hi) {
         return byte_lo;
     }
     let opens_range = (tok_lo + 1..tok_hi).any(|k| {

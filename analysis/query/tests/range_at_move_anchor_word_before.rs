@@ -155,6 +155,98 @@ fn a_word_before_the_length_keeps_the_range() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A length whose amount is spelled out reads as its figure twin does:
+/// after a word it stays a length beside the whole range, in a query as
+/// in a document. With no word before it the move stands, as with a
+/// figure.
+#[test]
+fn a_word_before_a_spelled_length_keeps_the_range() {
+    let friday = "2026-07-18T00:00:00";
+    let tomorrow = "2026-07-15T00:00:00";
+    let mut failures = Vec::new();
+    for (language, query, want, free) in [
+        (
+            "en",
+            "open two hours from tomorrow to Friday",
+            vec![eq("two hours"), range("from tomorrow to Friday", tomorrow, friday)],
+            "open",
+        ),
+        (
+            "en",
+            "open two and a half hours from tomorrow to Friday",
+            vec![eq("two and a half hours"), range("from tomorrow to Friday", tomorrow, friday)],
+            "open",
+        ),
+        (
+            "en",
+            "shifts an hour from today until tomorrow",
+            vec![eq("an hour"), range("from today until tomorrow", "2026-07-14T00:00:00", "2026-07-16T00:00:00")],
+            "shifts",
+        ),
+        (
+            "en",
+            "open a couple of hours from tomorrow to Friday",
+            vec![eq("a couple of hours"), range("from tomorrow to Friday", tomorrow, friday)],
+            "open",
+        ),
+        (
+            "en",
+            "open a few hours from tomorrow to Friday",
+            vec![eq("a few hours"), range("from tomorrow to Friday", tomorrow, friday)],
+            "open",
+        ),
+        (
+            "en",
+            "open several hours from tomorrow to Friday",
+            vec![eq("several hours"), range("from tomorrow to Friday", tomorrow, friday)],
+            "open",
+        ),
+        (
+            "en",
+            "The pool is open twenty four hours from tomorrow to Friday.",
+            vec![eq("twenty four hours"), range("from tomorrow to Friday", tomorrow, friday)],
+            "pool open",
+        ),
+        (
+            "es",
+            "abierto una hora a partir de mañana hasta el viernes",
+            vec![eq("una hora"), range("a partir de mañana hasta el viernes", tomorrow, friday)],
+            "abierto",
+        ),
+        (
+            "es",
+            "abierto dos horas a partir de mañana hasta el viernes",
+            vec![eq("dos horas"), range("a partir de mañana hasta el viernes", tomorrow, friday)],
+            "abierto",
+        ),
+        (
+            "nl",
+            "open twee uur vanaf morgen tot vrijdag",
+            vec![eq("twee uur"), range("vanaf morgen tot vrijdag", tomorrow, friday)],
+            "open",
+        ),
+        // No word before: the move stands, as `36 hours from today to tomorrow` does.
+        (
+            "en",
+            "two hours from today to tomorrow",
+            vec![
+                range("two hours from today", "2026-07-14T02:00:00", "2026-07-14T03:00:00"),
+                range("tomorrow", tomorrow, "2026-07-16T00:00:00"),
+            ],
+            "",
+        ),
+    ] {
+        check(&mut failures, language, query, want, free);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // A head is no plain word: the cap stays a cap, as `min 8 hours` does.
+    let min_cap = vec![
+        ("min two hours".to_owned(), QueryComparisonOp::Gte, None, None),
+        range("from today to Friday", "2026-07-14T00:00:00", friday),
+    ];
+    assert_eq!(rows(&analyzer("en"), "min two hours from today to Friday"), (min_cap, String::new()));
+}
+
 /// `min 8 hours from today to Friday` was already right and stays
 /// right, on both APIs: a lower cap beside the range. `min.` (a full
 /// stop after the word), an amount word (`unas`) and the bare #4558
