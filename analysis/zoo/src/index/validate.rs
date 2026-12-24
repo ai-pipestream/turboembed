@@ -16,7 +16,7 @@ fn plain_text(s: &str) -> bool {
 
 /// Validates every invariant of a single parsed [`Artifact`] before it is
 /// admitted to an [`Index`](super::Index) or recorded as refused.
-pub(super) fn check_artifact(a: &Artifact, ids: &mut BTreeSet<super::ArtifactId>) -> Result<LicenceClass, ZooError> {
+pub(crate) fn check_artifact(a: &Artifact, ids: &mut BTreeSet<super::ArtifactId>) -> Result<LicenceClass, ZooError> {
     if a.format == Format::OpennlpModel {
         return Err(ZooError::Index(format!(
             "{}: FORMAT_OPENNLP_MODEL is retired; use a supported neural model or head",

@@ -357,6 +357,152 @@ revision with its `.reason` is permitted. `turbo-zoo import-bundle`,
 digests in place without `--revision <YYYY-MM-DD> --reason <text>` is
 refused.
 
+## Project manifest and lockfile
+
+A deployment, container image build, or CI job pins the exact set of
+artifacts and companion files it needs with two committed files
+(`analysis/zoo/src/project/mod.rs`):
+
+- `turbo-zoo.yaml` (`Project`, `analysis/zoo/src/project/yaml.rs`): the
+  desired artifact references.
+- `turbo-zoo.lock.json` (`Lockfile`, `analysis/zoo/src/project/lock.rs`):
+  every resolved artifact and every companion artifact it needs at
+  runtime (such as a DeBERTa checkpoint's standalone `*-tokenizer` entry
+  or an unbundled `KIND_HEAD` entry's base encoder and tokenizer), with
+  the exact URL, mirror URLs, byte size, SHA-256, SHA-512, and optional
+  compressed wire metadata of every file.
+
+### `turbo-zoo.yaml` format
+
+`turbo-zoo.yaml` is read and written by a zero-dependency YAML parser
+and canonical writer. Tabs, UTF-8 byte-order marks, control characters,
+unknown fields, and duplicate artifact IDs are rejected. `#` starts a
+comment at the start of a line or after spaces outside quotes.
+
+```yaml
+zoo_project_version: 1
+artifacts:
+  - minishlab-potion-base-8m@1
+  - symspell-frequency-dictionary-en-82-765
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `zoo_project_version` | uint32 | yes | `1`. Any other format version is rejected. |
+| `artifacts` | list | yes | `[]` when empty, or a block list of `- <ref>` (or `- ref: <ref>`) entries at a consistent space indentation. Each `<ref>` is an `ArtifactRef` (`<id>`, `<id>@<version>`, `<id>@<version>-revision-<YYYY-MM-DD>`, or `<id>@<version>-no-revision`), unquoted or single/double quoted, with at most one entry per artifact `id`. |
+
+### `turbo-zoo.lock.json` format
+
+`turbo-zoo.lock.json` is strict JSON in canonical two-space indented
+form ending with a newline (`serde_json` with unknown fields rejected),
+sorted deterministically by `artifacts[].id`:
+
+```json
+{
+  "zoo_lock_version": 1,
+  "artifacts": [
+    {
+      "id": "symspell-frequency-dictionary-en-82-765",
+      "version": "c239062ae02961df18ab7da1671d01b4388204e0",
+      "requested": true,
+      "kind": "KIND_LEXICON",
+      "language": "en",
+      "format": "FORMAT_TEXT",
+      "license": "MIT",
+      "license_terms": "https://github.com/wolfgarbe/SymSpell/blob/c239062ae02961df18ab7da1671d01b4388204e0/LICENSE",
+      "trained_on": [
+        {
+          "name": "Google Books Ngram data",
+          "license": "CC-BY-3.0",
+          "license_terms": "https://storage.googleapis.com/books/ngrams/books/datasetsv2.html"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "SymSpell frequency lists by Wolf Garbe at c239062ae02961df18ab7da1671d01b4388204e0 (MIT, https://github.com/wolfgarbe/SymSpell/blob/c239062ae02961df18ab7da1671d01b4388204e0/LICENSE), compiled as the intersection of Google Books Ngram data (CC-BY-3.0, https://storage.googleapis.com/books/ngrams/books/datasetsv2.html) with SCOWL (http://wordlist.aspell.net/).",
+      "files": [
+        {
+          "path": "frequency_dictionary_en_82_765.txt",
+          "url": "https://raw.githubusercontent.com/wolfgarbe/SymSpell/c239062ae02961df18ab7da1671d01b4388204e0/SymSpell/frequency_dictionary_en_82_765.txt",
+          "size": 1332881,
+          "sha256": "c604e1121e398ae7c7fbf777f11e0a0f2fa66eda932cb9fba1321466cf3acd7b",
+          "sha512": "c89ad6785ba97e6179049e7033dc2b9c1f7d000982b24c12bfb66841c7b5344a96b7b2d6bbfa8c679bf081ffdb1da9a41fa50c2a9bf7d7aef6a02181d48c04e7"
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `zoo_lock_version` | uint32 | yes | `1`. Any other format version is rejected. |
+| `artifacts[].id` | string | yes | Unique `ArtifactId`, sorted in ascending ASCII order. |
+| `.version` | string | yes | Pinned base version of the artifact. |
+| `.revision` | object | when pinned to a dated revision | `{ "date": "YYYY-MM-DD", "reason": "..." }`. Omitted for an unrevised release or `-no-revision`; when present, files restore into `artifacts/<id>@revision-<date>/`. |
+| `.requested` | bool | yes | `true` when requested directly in `turbo-zoo.yaml`; `false` when pulled in solely as a companion of another locked entry. |
+| `.dependency_of[]` | string | when pulled in as a companion | Sorted `ArtifactId` list of locked artifacts that depend on this companion. Every locked entry must be `requested: true` or transitively reachable from a requested entry. |
+| `.type`, `.kind`, `.component`, `.language`, `.format`, `.device_tier`, `.license`, `.license_terms`, `.trained_on[]`, `.class`, `.attribution`, `.origin`, `.bundle`, `.files[]` | index schema | as in `zoo.json` | Validated by the same schema, licence-class, `origin` containment, and bundle-manifest checks as `Index::parse`. Refused licences are rejected. |
+
+### Companion resolution
+
+When resolving `turbo-zoo.yaml` against an `Index` (`Index::companions`,
+`analysis/zoo/src/project/resolve.rs`), companion artifacts in the index
+are locked transitively beside the requested entry:
+
+- **Base encoders for unbundled heads**: a `KIND_HEAD` entry without its
+  own assembled `manifest.json` (for example a `FORMAT_HEAD` linear head
+  such as `turbo-en-goemotions-bge-small-en-v1.5-head-1`) pulls in any
+  `KIND_MODEL` entry in the index matching `trained_on[].name` by
+  `bundle.model` or canonical id slug (such as `baai-bge-small-en-v1.5`,
+  including its weights, config, and `tokenizer.json`). Assembled head
+  bundles that already carry `manifest.json`, `tokenizer.json`, and
+  `weights/model.safetensors` need no external encoder entry.
+- **Standalone tokenizers**: a `KIND_MODEL` or `KIND_HEAD` entry without
+  an embedded complete tokenizer (`tokenizer.json`, `vocab.json`, or
+  `spm.model` paired with `config.json`) pulls in any matching
+  `<encoder>-tokenizer` entry in the index (for example
+  `urchade-gliner-small-v2.1` locks
+  `microsoft-deberta-v3-small-tokenizer`, and `jackboyla-glirel-large-v0`
+  locks `microsoft-deberta-v3-large-tokenizer`).
+
+### Commands: `init`, `add`, `lock`, and `sync`
+
+All four commands default to `turbo-zoo.yaml` and
+`turbo-zoo.lock.json` in the current directory, and accept `--dir <dir>`,
+`--project <file>`, and `--lock <file>` to point elsewhere:
+
+- `turbo-zoo init`: creates `turbo-zoo.yaml` and an empty
+  `turbo-zoo.lock.json`, refusing when either file already exists.
+- `turbo-zoo [--index <zoo.json>] add <ref>... [--accept-terms] [--no-fetch] [--from <dir>]`:
+  parses each `<ref>`, resolves it and its companions against the index,
+  checks licence acceptances in `$TURBO_ZOO_HOME/acceptances.json` for
+  `$USER` (recording missing acceptances first when `--accept-terms` is
+  passed), fetches and verifies every locked file into
+  `$TURBO_ZOO_HOME/artifacts/` (unless `--no-fetch` is passed), and
+  writes `turbo-zoo.yaml` and `turbo-zoo.lock.json` atomically.
+- `turbo-zoo [--index <zoo.json>] lock [--upgrade]`: resolves
+  `turbo-zoo.yaml` into `turbo-zoo.lock.json` without fetching. Without
+  `--upgrade`, already-locked entries that still satisfy their selector
+  in `turbo-zoo.yaml` keep their pinned release. With `--upgrade`, bare
+  `<id>` and `<id>@<version>` entries (and their companions) move to the
+  newest revision the index lists, while explicit
+  `<id>@<version>-revision-<date>` and `<id>@<version>-no-revision`
+  selectors stay pinned.
+- `turbo-zoo sync [--lock <turbo-zoo.lock.json>] [--offline] [--frozen] [--shippable-only] [--accept-terms] [--from <dir>]`:
+  restores every locked file into `$TURBO_ZOO_HOME/artifacts/` **from
+  the lockfile alone**, without reading `zoo.json`. When `turbo-zoo.yaml`
+  is present beside the lockfile (or when `--frozen` or `--project` is
+  passed), `sync` first checks that the lockfile covers every requested
+  entry in `turbo-zoo.yaml` with no stale entries. Every file already in
+  the cache and every newly downloaded file is verified by exact byte
+  size, SHA-256, SHA-512, and encoder-bundle `manifest.json`; any
+  tampered cached or downloaded file fails immediately with
+  `ZooError::Integrity` and leaves no corrupt file in the cache.
+  `--from <dir>` reads from a local artifact directory or `blobs/sha256`
+  store; `--offline` verifies from the existing cache alone; and
+  `--shippable-only` refuses any entry whose class is not
+  `CLASS_PERMISSIVE` (used when baking models into a container image).
+
 ## Model types
 
 Every entry has the fields above: an id, files pinned by size, SHA-256

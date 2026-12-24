@@ -307,11 +307,10 @@ pub(crate) fn compared_duration(c: &Ctx<'_>) -> bool {
     ) {
         return true;
     }
-    // An unrecognized negated comparative (`no fewer`, `not higher`,
-    // spaced or joined) heads the duration without a comparison the
-    // table knows. It stays two readings, like the spaced forms the
-    // query layer keeps apart, and its words are not dropped into a
-    // moved end.
+    // An unrecognized negated comparative (`no fewer`, `no lower`, `not
+    // higher`, spaced or joined) heads the duration without a comparison
+    // the table knows. It stays two readings, like the spaced forms the
+    // query layer keeps apart, and its words are not dropped into a moved end.
     unrecognized_negated_comparative(&words)
 }
 
@@ -353,6 +352,7 @@ fn unrecognized_negated_comparative(words: &[&str]) -> bool {
                 | "later"
                 | "less"
                 | "longer"
+                | "lower"
                 | "more"
                 | "over"
                 | "shorter"

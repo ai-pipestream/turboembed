@@ -142,8 +142,9 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 /// it takes. A day moved by whole days, weeks, months or years is a bound
 /// too (`9 days from today`); a clock move is not, nor a move by a
 /// fraction (`1.5 days after today` names 12:00 tomorrow, not a day).
-/// There the range declines and each phrase reads on its own, as with
-/// `36 hours after today`: `between Monday and 1.5 days after today`.
+/// A whole-hour fraction bounds the range at its instant instead
+/// (`fractional_between` in the fractional module), while `36 hours after today` still
+/// declines and each phrase reads on its own.
 pub(in crate::lang) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
     if open_day(point.date) {
@@ -319,6 +320,9 @@ pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
     {
         let range = Range::Between { start: s, start_edge: Edge::Start, end: e, end_edge: Edge::Start };
         return emit(c, TimeValue::range(range));
+    }
+    if let Some(value) = super::fractional::fractional_between(c, a, b) {
+        return Some(value);
     }
     let (mut sp, se) = date_bound(c, a).or_else(|| filled_day_bound(c, a, date_of(c, b)?, true))?;
     let (mut ep, ee) = date_bound(c, b).or_else(|| filled_day_bound(c, b, date_of(c, a)?, false))?;
