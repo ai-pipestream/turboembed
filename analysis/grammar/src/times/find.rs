@@ -229,8 +229,7 @@ fn selected_pair(parser: &Parser, mention: &Mention, value: TimeValue) -> Option
     let BackwardsDays::Inverted(month) = backwards_days(value)? else { return None };
     Some(InvertedDayPair {
         span: Span::new(mention.start, mention.end),
-        shared_month: month
-            .and_then(|month| crate::time::day_pair::shared_days(parser, mention.node).map(|days| (days, month))),
+        shared_month: crate::time::day_pair::shared_days(parser, mention.node).zip(month),
         alternative_prefix: crate::time::day_pair::article_prefix(parser, mention),
     })
 }
