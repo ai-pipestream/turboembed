@@ -34,6 +34,7 @@
 )]
 
 pub mod consolidate;
+mod context;
 mod fuzzy_index;
 pub use fuzzy_index::FuzzyLookupWork;
 pub mod kb;

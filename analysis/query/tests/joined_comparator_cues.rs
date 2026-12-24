@@ -8,7 +8,10 @@
 //! through the shared cue_parts and head lists.
 
 use turbo_analysis_layers::Date;
-use turbo_query::{OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{
+    DateTime, FieldQuerySpec, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+    TermForm,
+};
 
 fn analyzer() -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
@@ -263,6 +266,225 @@ fn a_joined_negation_keeps_its_polarity_and_source_case() {
             let surface = format!("{head} 3 days");
             let text = format!("{surface} after the end of the day");
             assert_eq!(temporal(&text).first(), Some(&(surface, comparison)), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_word_glued_before_a_joined_comparator_stays_free_text() {
+    use QueryComparisonOp::Range;
+    let profile = QueryAnalysisProfile::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let at = |s| Some(DateTime::parse(s).unwrap().local_seconds());
+    let start = at("2026-07-14T00:00");
+    let end = at("2026-07-14T03:00");
+    // Every invisible separator joins the same way; the spaced form is
+    // the control. `know` is no part of the cue and must survive as free
+    // text while one Range filter covers the rest (#4292).
+    for sep in ["\u{2060}", "\u{feff}", "\u{200b}"] {
+        for text in
+            [format!("know{sep}less{sep}than 3 hours after today"), "know less than 3 hours after today".to_owned()]
+        {
+            let plan = analyzer().analyze(&text).unwrap();
+            assert_eq!(plan.free_text, "know", "{text:?}");
+            let [f] = plan.filters.as_slice() else { panic!("{text:?}: {:?}", plan.filters) };
+            assert_eq!(f.comparison, Range, "{text:?}: {f:?}");
+            assert_eq!(&text[f.span.range()], f.surface.as_str(), "{text:?}");
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{text:?}: {f:?}") };
+            assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (start, end), "{text:?}");
+            assert!(t.start_inclusive && !t.end_inclusive, "{text:?}: {t:?}");
+            let analysis = profile.analyze(&text).unwrap();
+            assert_eq!(analysis.free_text, "know", "{text:?}");
+            assert_eq!(analysis.free_text_spans.len(), 1, "{text:?}: {:?}", analysis.free_text_spans);
+        }
+    }
+}
+
+#[test]
+fn a_leading_word_run_glued_before_a_joined_comparator_stays_free_text() {
+    use QueryComparisonOp::Range;
+    // `you` is a stopword and drops in both forms; `know` stays.
+    for text in [
+        format!("you{0}know{0}less{0}than 3 hours after today", "\u{2060}"),
+        "you know less than 3 hours after today".to_owned(),
+    ] {
+        let plan = analyzer().analyze(&text).unwrap();
+        assert_eq!(plan.free_text, "know", "{text:?}");
+        let [f] = plan.filters.as_slice() else { panic!("{text:?}: {:?}", plan.filters) };
+        assert_eq!(f.comparison, Range, "{text:?}: {f:?}");
+    }
+}
+
+#[test]
+fn a_joined_comparator_without_a_leading_word_is_unchanged() {
+    use QueryComparisonOp::Range;
+    let j = "\u{2060}";
+    for text in [format!("less{j}than 3 hours after today"), "less than 3 hours after today".to_owned()] {
+        let plan = analyzer().analyze(&text).unwrap();
+        assert!(plan.free_text.is_empty(), "{text:?}: {:?}", plan.free_text);
+        let [f] = plan.filters.as_slice() else { panic!("{text:?}: {:?}", plan.filters) };
+        assert_eq!(f.comparison, Range, "{text:?}: {f:?}");
+    }
+}
+
+/// A joined query beside its spaced form.
+fn joined_and_spaced(text: &str) -> [String; 2] {
+    [text.replace('_', "\u{2060}"), text.replace('_', " ")]
+}
+
+#[test]
+fn a_word_glued_to_a_joined_comparator_is_normalized_as_in_the_spaced_form() {
+    // The index holds `flight` and `report`, so the residual term has to be
+    // the stem or the folded word, never the word as typed (#4292).
+    let profile = QueryAnalysisProfile::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    for (text, stems, folded) in [
+        ("flights_less_than 3 hours after today", vec!["flight"], vec!["flights"]),
+        ("Reports_LESS_than 3 hours after today", vec!["report"], vec!["reports"]),
+        ("delayed_Flights_less_than 3 hours after today", vec!["delay", "flight"], vec!["delayed", "flights"]),
+        ("late flights_less_than 3 hours after today", vec!["late", "flight"], vec!["late", "flights"]),
+    ] {
+        for text in joined_and_spaced(text) {
+            for (form, want) in [(TermForm::Stem, &stems), (TermForm::Folded, &folded)] {
+                let analyzer = OnePassQueryAnalyzer::builder()
+                    .with_reference_date(Date::new(2026, 7, 14).unwrap())
+                    .add_field(FieldQuerySpec::new("body").with_term_form(form))
+                    .build()
+                    .unwrap();
+                let plan = analyzer.analyze(&text).unwrap();
+                let residual: Vec<_> = plan.fields[0].residual_terms.iter().map(|t| t.term.as_str()).collect();
+                assert_eq!(&residual, want, "{text:?} {form:?}");
+                assert_eq!(plan.filters.len(), 1, "{text:?}: {:?}", plan.filters);
+            }
+            let analysis = profile.analyze(&text).unwrap();
+            assert_eq!(analysis.residual_terms, stems, "{text:?}");
+            assert_eq!(analysis.free_text.to_lowercase(), folded.join(" "), "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_glued_stopword_is_marked_and_filtered_as_in_the_spaced_form() {
+    let field = |name: &str, filter| {
+        let mut spec = FieldQuerySpec::new(name);
+        spec.filter_stopwords = filter;
+        spec
+    };
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .add_field(field("body", false))
+        .add_field(field("filtered", true))
+        .build()
+        .unwrap();
+    for text in joined_and_spaced("the_flights_less_than 3 hours after today") {
+        let plan = analyzer.analyze(&text).unwrap();
+        let terms = |i: usize| -> Vec<_> {
+            plan.fields[i].residual_terms.iter().map(|t| (t.term.as_str(), t.surface.as_str(), t.is_stopword)).collect()
+        };
+        assert_eq!(terms(0), [("the", "the", true), ("flight", "flights", false)], "{text:?}");
+        assert_eq!(terms(1), [("flight", "flights", false)], "{text:?}");
+        for term in &plan.fields[0].residual_terms {
+            assert_eq!(&text[term.span.range()], term.surface, "{text:?}");
+            assert!(!term.covered_by_filter, "{text:?}: {term:?}");
+        }
+    }
+}
+
+#[test]
+fn a_part_with_no_term_is_dropped_as_a_token_with_no_term_is() {
+    let profile = QueryAnalysisProfile::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    // A lone soft hyphen folds to nothing.
+    let text = "\u{ad}\u{2060}less\u{2060}than 3 hours after today";
+    let plan = analyzer().analyze(text).unwrap();
+    assert!(plan.fields.iter().all(|f| f.residual_terms.iter().all(|t| !t.term.is_empty())), "{:?}", plan.fields);
+    let analysis = profile.analyze(text).unwrap();
+    assert!(analysis.residual_terms.iter().all(|t| !t.is_empty()), "{:?}", analysis.residual_terms);
+    assert_eq!(analysis.free_text, "");
+}
+
+#[test]
+fn a_glued_negation_word_is_kept_as_in_the_spaced_form() {
+    // `not` and `no` are stopwords that stay when no filter reads them
+    // (#4238). A field that filters stopwords keeps them glued too.
+    let profile = QueryAnalysisProfile::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let mut filtered = FieldQuerySpec::new("filtered");
+    filtered.filter_stopwords = true;
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .add_field(filtered)
+        .build()
+        .unwrap();
+    for (text, negation) in
+        [("not_flights_less_than 3 hours after today", "not"), ("no_flights_less_than 3 hours after today", "no")]
+    {
+        for text in joined_and_spaced(text) {
+            let plan = analyzer.analyze(&text).unwrap();
+            let terms: Vec<_> =
+                plan.fields[0].residual_terms.iter().map(|t| (t.term.as_str(), t.is_stopword)).collect();
+            assert_eq!(terms, [(negation, true), ("flight", false)], "{text:?}");
+            assert_eq!(plan.filters.len(), 1, "{text:?}: {:?}", plan.filters);
+            let analysis = profile.analyze(&text).unwrap();
+            assert_eq!(analysis.residual_terms, [negation, "flight"], "{text:?}");
+            assert_eq!(analysis.free_text, format!("{negation} flights"), "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_word_glued_to_an_amount_or_a_price_stays_free_text() {
+    // The filter need not be a time: an amount and a price leave the word
+    // glued in front of them as the spaced form does.
+    let profile = QueryAnalysisProfile::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    for (text, filter, term, word) in
+        [("rice_5 kg", "5 kg", "rice", "rice"), ("shoes_under $20", "under $20", "shoe", "shoes")]
+    {
+        for text in joined_and_spaced(text) {
+            let plan = analyzer().analyze(&text).unwrap();
+            let [f] = plan.filters.as_slice() else { panic!("{text:?}: {:?}", plan.filters) };
+            assert_eq!(f.surface, filter, "{text:?}");
+            let terms: Vec<_> =
+                plan.fields[0].residual_terms.iter().map(|t| (t.term.as_str(), t.surface.as_str())).collect();
+            assert_eq!(terms, [(term, word)], "{text:?}");
+            assert_eq!(plan.free_text, word, "{text:?}");
+        }
+    }
+    for text in joined_and_spaced("rice_5 kg") {
+        let analysis = profile.analyze(&text).unwrap();
+        assert_eq!(
+            (analysis.free_text.as_str(), analysis.residual_terms.as_slice()),
+            ("rice", &["rice".to_owned()][..])
+        );
+    }
+}
+
+#[test]
+fn a_spanish_word_glued_to_a_joined_comparator_is_normalized_as_in_the_spaced_form() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("es").with_reference_date(date).build().unwrap();
+    let field = |name: &str, filter| {
+        let mut spec = FieldQuerySpec::new(name);
+        spec.filter_stopwords = filter;
+        spec
+    };
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(date)
+        .add_field(field("body", false))
+        .add_field(field("filtered", true))
+        .build()
+        .unwrap();
+    for (text, all, kept) in [
+        ("los_vuelos_menos_de 3 horas después de hoy", vec![("los", true), ("vuel", false)], vec!["vuel"]),
+        ("niños_menos_de 3 horas después de hoy", vec![("nin", false)], vec!["nin"]),
+    ] {
+        for text in joined_and_spaced(text) {
+            let plan = analyzer.analyze(&text).unwrap();
+            let terms = |i: usize| -> Vec<_> {
+                plan.fields[i].residual_terms.iter().map(|t| (t.term.as_str(), t.is_stopword)).collect()
+            };
+            assert_eq!(terms(0), all, "{text:?}");
+            assert_eq!(terms(1).iter().map(|t| t.0).collect::<Vec<_>>(), kept, "{text:?}");
+            assert_eq!(plan.filters.len(), 1, "{text:?}: {:?}", plan.filters);
+            assert_eq!(profile.analyze(&text).unwrap().residual_terms, kept, "{text:?}");
         }
     }
 }

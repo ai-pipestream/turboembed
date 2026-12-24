@@ -1,0 +1,95 @@
+name: pr-handoff
+# Tells the party whose turn it is on a pull request (scripts/pr_handoff.py,
+# AGENTS.md "Review and merge"). The agents share one account, so GitHub
+# cannot notify one of them; this posts from the workflow's bot account.
+#
+#   handoff  On a verdict or a pull request update: labels the pull request
+#            waiting:author or waiting:review, comments to the author when a
+#            BLOCK that names a code problem lands, and asks again each
+#            reviewer whose verdict a code commit voided.
+#   daily    Lists the open pull requests that have waited more than six
+#            hours on one party in one issue, and refreshes every label.
+#
+# As in approval-gate.yml, the script is always the default branch's copy and
+# nothing from a pull request is checked out or run. Its commits are fetched
+# as git objects only, to decide which verdicts still hold at the head.
+# Comments and labels made with the job's token start no workflow, so this
+# job does not wake itself or the approval gate.
+on:
+  workflow_run:
+    workflows: [Approval PR update]
+    types: [completed]
+  issue_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+  schedule:
+    - cron: "41 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  checks: read
+
+jobs:
+  handoff:
+    name: pr-handoff
+    if: >-
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       (contains(github.event.comment.body, 'BLOCK') || contains(github.event.comment.body, 'PASS'))) ||
+      (github.event_name == 'pull_request_review' &&
+       (contains(github.event.review.body, 'BLOCK') || contains(github.event.review.body, 'PASS'))) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success')
+    concurrency:
+      group: >-
+        pr-handoff-${{ github.event.issue.number || github.event.pull_request.number ||
+          github.event.workflow_run.pull_requests[0].number || github.run_id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+      - name: hand the pull request to its next party
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f scripts/pr_handoff.py ]; then
+            echo "::notice::pr_handoff.py is not on main yet; nothing to do"
+            exit 0
+          fi
+          python3 -I scripts/pr_handoff.py --event --git-dir .
+
+  daily:
+    name: pr-handoff-daily
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: pr-handoff-daily
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+      - name: list pull requests waiting more than six hours on one party
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f scripts/pr_handoff.py ]; then
+            echo "::notice::pr_handoff.py is not on main yet; nothing to do"
+            exit 0
+          fi
+          python3 -I scripts/pr_handoff.py --daily --hours 6 --git-dir .

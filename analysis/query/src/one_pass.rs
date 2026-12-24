@@ -386,9 +386,35 @@ impl OnePassQueryAnalyzer {
 
         let mut bm25_terms = Vec::with_capacity(clean_to_orig.len());
         let mut residual_terms = Vec::with_capacity(clean_to_orig.len());
+        // The words a filter leaves over inside a token, normalized as the
+        // field's tokens are (`crate::glued_words`).
+        let covered: Vec<Span> = filters.iter().map(|f| f.span).collect();
+        let tokens = clean_to_orig.iter().map(|&(ord, span)| (ord as usize, span));
+        let mut glued = crate::glued_words::glued_words(src, active_view, tokens, &covered, |words| {
+            let read = (active_view, words, field_lang, None, None, None, None, None);
+            let terms = cf.term_annotator.annotate(read)?.0;
+            let (vocab, indexed) = NormalizedTermIndexer { form }.annotate((&terms, words))?;
+            Ok((vocab, indexed, cf.stopwords.annotate((active_view, words, field_lang))?.0))
+        })?
+        .into_iter()
+        .peekable();
 
         for ((ix, field_span), &(ord, src_span)) in clean_tokens.spans.iter().zip(&clean_to_orig) {
             let j = ix.get();
+            while let Some(word) = glued.next_if(|word| word.token == ord as usize) {
+                let surface = &src[word.span.range()];
+                if !cf.spec.filter_stopwords || !word.is_stopword || crate::lang_model::is_negation_word(surface) {
+                    residual_terms.push(OrdinalQueryTerm {
+                        term: word.term,
+                        ordinal: ord,
+                        pos_len: 1,
+                        span: word.span,
+                        surface: surface.to_owned(),
+                        is_stopword: word.is_stopword,
+                        covered_by_filter: false,
+                    });
+                }
+            }
             let Some(v_ix) = indexed.term.get(j).copied().flatten() else {
                 empty_normalized_ordinals.push(ord);
                 continue;
