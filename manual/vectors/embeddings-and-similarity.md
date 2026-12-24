@@ -226,7 +226,7 @@ text: The ship arrived in the harbour at sunrise.
 text: The steamer did not reach the port at dawn.
 text: At dawn the port reached the steamer.
 text: The judge fined them three hundred pounds.
-caption: The cosine between every pair of five sentences. Read the first row to compare the first sentence with the other four.
+caption: The cosine between every pair of five sentences, with the first row comparing the first sentence with the other four.
 ```
 
 With `potion-base-8M` the first row reads 1.000, 0.565, 0.931, 1.000
