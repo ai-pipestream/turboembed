@@ -179,12 +179,17 @@ fn in_tree(c: &Ctx<'_>, rules: &[Rule], node: &Node, name: &str, test: &dyn Fn(&
 
 /// Whether the word before the mention is ordinary prose on the same
 /// line: no number, no punctuation, no word of the lexicon and no
-/// conjunction that starts a new phrase.
+/// conjunction that starts a new phrase. A `no` before the mention
+/// hides no prose: the word before it decides, so that the cue under a
+/// refused `no antes de` is not read without its negation.
 fn after_prose(c: &Ctx<'_>) -> bool {
-    c.before().is_some_and(|p| {
+    let beside =
+        |i: usize| c.text[c.lexeme(i).end as usize..c.lexeme(i + 1).start as usize].chars().all(horizontal_space);
+    let before = c.before().map(|p| if p > 0 && c.word(p) == "no" { p - 1 } else { p });
+    before.is_some_and(|p| {
         !time_word(c, p)
             && !matches!(c.word(p), "y" | "e" | "o" | "u" | "ni" | "pero" | "que")
-            && c.text[c.lexeme(p).end as usize..c.lexeme(c.start).start as usize].chars().all(horizontal_space)
+            && (p..c.start).all(beside)
     })
 }
 
