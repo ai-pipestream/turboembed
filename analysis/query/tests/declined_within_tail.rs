@@ -35,3 +35,15 @@ fn other_within_phrases_keep_their_readings() {
         ["two business days and one hour from now"]
     );
 }
+
+#[test]
+fn a_range_after_the_declined_conjunction_is_read_whole() {
+    assert_eq!(
+        surfaces("en", "within one hour and two business days from monday to friday"),
+        ["from monday to friday"]
+    );
+    assert_eq!(
+        surfaces("es", "dentro de una hora y dos días hábiles desde el lunes hasta el viernes"),
+        ["desde el lunes hasta el viernes"]
+    );
+}

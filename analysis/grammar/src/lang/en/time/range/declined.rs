@@ -14,7 +14,12 @@ use crate::time::duration::Unit;
 /// one hour from now` moves from now by the whole length. `lexicon` and
 /// `unit` are the language's, to tell which unit the phrase says first.
 pub(in crate::lang) fn declined_tail(v: &[Value], c: &Ctx<'_>, lexicon: &Lexicon, unit: Dim) -> Option<Value> {
-    if c.has_paragraph_break() {
+    // A range of its own goes on from the tail: `from monday to friday`.
+    let range_end = |a: usize| {
+        crate::lang::en::time::opens_range_end(c, a)
+            || c.joins_previous(a) && matches!(c.word(a), "a" | "al" | "hasta" | "tot")
+    };
+    if c.has_paragraph_break() || c.after().is_some_and(range_end) {
         return None;
     }
     let TimeValue::Range { range: Range::Within { length }, .. } = tval(c, &v[0])? else { return None };
