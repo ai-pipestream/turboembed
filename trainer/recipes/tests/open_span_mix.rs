@@ -14,12 +14,18 @@ fn texts(c: &Corpus) -> Vec<String> {
 }
 
 #[test]
-fn text_keys_ignore_case_and_spacing() {
+fn text_keys_ignore_case_spacing_and_punctuation() {
     let s =
         |w: &[&str]| Sentence { words: w.iter().map(|x| (*x).to_owned()).collect(), labels: vec!["O".into(); w.len()] };
-    assert_eq!(text_key(&s(&["New", "York", "."])), "newyork.");
-    assert_eq!(text_key(&s(&["new york", "."])), text_key(&s(&["NEW", "YORK."])));
-    assert_ne!(text_key(&s(&["new", "york"])), text_key(&s(&["new", "york", "."])));
+    assert_eq!(text_key(&s(&["New", "York", "."])), "newyork");
+    assert_eq!(text_key(&s(&["new york", "."])), text_key(&s(&["NEW", "YORK"])));
+    assert_eq!(text_key(&s(&["``", "Tom", "&amp;", "Jerry", "''"])), text_key(&s(&["\"Tom", "&", "Jerry\""])));
+    assert_eq!(text_key(&s(&["a", "-LRB-", "1847", "-RRB-"])), text_key(&s(&["a", "(", "1847", ")"])));
+    assert_eq!(text_key(&s(&["x", "&#39;", "&gt;", "y"])), "xy");
+    assert_eq!(text_key(&s(&["Zoë", "–", "café"])), "zoëcafé");
+    assert_eq!(text_key(&s(&["...", "!!"])), "");
+    assert_ne!(text_key(&s(&["new", "york"])), text_key(&s(&["new", "jersey"])));
+    assert_ne!(text_key(&s(&["AT&T", "rocks"])), text_key(&s(&["AT", "rocks"])));
 }
 
 /// Writes a two-corpus mix under `dir` and returns its corpus directories.
@@ -72,7 +78,7 @@ fn train_sentences_scored_in_the_mix_are_removed() {
         assert_eq!(c.record.skipped, b + n, "{}", c.record.id);
         assert_eq!(c.record.train.sentences, c.splits.train.len(), "{}", c.record.id);
         assert!(c.record.split.ends_with(&format!(
-            "; {n} train sentences removed for matching, ignoring case and spacing, a dev or test sentence in the mix"
+            "; {n} train sentences removed for matching, ignoring case, spacing and punctuation, a dev or test sentence in the mix"
         )));
     }
     // A second pass finds nothing more; a corpus alone still loses the
@@ -89,18 +95,39 @@ fn scored_sentences_seen_in_training_can_be_left_out() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("open-span-scored-{}", std::process::id()));
     let (wnut, multi) = mix(&dir);
     let mut corpora = read(&wnut, &multi);
+    let trained = read(&wnut, &multi);
     let trains: Vec<Vec<String>> = corpora.iter().map(texts).collect();
     // WNUT's dev and test match MultiCoNER train; MultiCoNER's dev "bob"
     // matches WNUT train and its test "eve" its own train.
-    assert_eq!(remove_scored_train_matches(&mut corpora), [(1, 1), (1, 1)]);
+    assert_eq!(remove_scored_train_matches(&mut corpora, &trained), [(1, 1), (1, 1)]);
     for (c, train) in corpora.iter().zip(&trains) {
         assert!(c.splits.dev.is_empty() && c.splits.test.is_empty(), "{}", c.record.id);
         assert_eq!((c.record.dev.sentences, c.record.test.sentences), (0, 0), "{}", c.record.id);
         assert_eq!(&texts(c), train, "train is left as published");
         assert!(c.record.split.ends_with(
-            "; 1 dev and 1 test sentences left out of scoring for matching, ignoring case and spacing, a train sentence in the mix"
+            "; 1 dev and 1 test sentences left out of scoring for matching, ignoring case, spacing and punctuation, a published train sentence of wnut17,multiconer2-en"
         ));
     }
-    assert_eq!(remove_scored_train_matches(&mut corpora), [(0, 0), (0, 0)]);
+    assert_eq!(remove_scored_train_matches(&mut corpora, &trained), [(0, 0), (0, 0)]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn scoring_checks_the_corpora_the_model_was_trained_on() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("open-span-trained-on-{}", std::process::id()));
+    let (wnut, multi) = mix(&dir);
+    let [wnut_corpus, multi_corpus]: [Corpus; 2] = read(&wnut, &multi).try_into().unwrap();
+    // Trained on WNUT, scored on MultiCoNER: its dev "bob" repeats a WNUT
+    // train sentence and is left out; its test "eve" repeats only
+    // MultiCoNER's own train, which the model did not see, and is kept.
+    let mut scored = vec![multi_corpus.clone()];
+    assert_eq!(remove_scored_train_matches(&mut scored, std::slice::from_ref(&wnut_corpus)), [(1, 0)]);
+    assert!(scored[0].record.split.ends_with("a published train sentence of wnut17"));
+    assert_eq!(scored[0].splits.test.len(), 1);
+    // Trained on MultiCoNER, scored on WNUT: both WNUT sentences repeat
+    // MultiCoNER train and are left out, whatever WNUT's own train holds.
+    let mut scored = vec![wnut_corpus];
+    assert_eq!(remove_scored_train_matches(&mut scored, &[multi_corpus]), [(1, 1)]);
+    assert!(scored[0].splits.dev.is_empty() && scored[0].splits.test.is_empty());
     fs::remove_dir_all(dir).unwrap();
 }

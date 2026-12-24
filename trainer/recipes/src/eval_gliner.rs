@@ -35,6 +35,8 @@ pub(super) fn evaluate_command(
     let threshold: f32 = a.parsed("--threshold", 0.5)?;
     let calibrate = a.flag("--calibrate");
     let leave_out_train_matches = a.flag("--leave-out-train-matches");
+    let trained_on = a.value("--trained-on")?;
+    let trained_on_dir = a.value("--trained-on-dir")?;
     let calibration_path = a.value("--thresholds")?.map(PathBuf::from);
     let guidelines = a
         .value("--guidelines")?
@@ -66,9 +68,20 @@ pub(super) fn evaluate_command(
     }
 
     let t = Instant::now();
+    if !leave_out_train_matches && (trained_on.is_some() || trained_on_dir.is_some()) {
+        return Err(Error("--trained-on and --trained-on-dir are used only with --leave-out-train-matches".into()));
+    }
     let mut corpora = read_corpora(corpus_id, dir, unrecorded)?;
     if leave_out_train_matches {
-        let removed = remove_scored_train_matches(&mut corpora);
+        let (Some(ids), Some(dirs)) = (&trained_on, &trained_on_dir) else {
+            return Err(Error(
+                "--leave-out-train-matches needs --trained-on <corpus ids> and --trained-on-dir <dirs>: the corpora \
+                 the scored model was trained on"
+                    .into(),
+            ));
+        };
+        let trained = read_corpora(ids, Path::new(dirs), unrecorded)?;
+        let removed = remove_scored_train_matches(&mut corpora, &trained);
         for (corpus, (dev, test)) in corpora.iter().zip(removed) {
             eprintln!(
                 "{}: {dev} dev and {test} test sentences match a train sentence and are not scored",
