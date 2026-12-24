@@ -401,7 +401,7 @@ def main():
     cut_model, table = cut(export, a.seq, hidden, a.heads, queries)
     rows, bias, masks = frames(tok, table, texts, a.seq, a.heads, queries)
     if a.outliers == "split":
-        cut_model, wide = outliers.split(cut_model, rows, bias)
+        cut_model, wide = outliers.split(cut_model, [{"word_rows": r, "attn_bias": b[None]} for r, b in zip(rows, bias)])
     cut_path = "/tmp/cut.onnx"
     onnx.save(cut_model, cut_path)
     worst = check_cut(source, cut_path, tok, texts, rows, bias, masks)

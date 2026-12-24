@@ -12,7 +12,7 @@ from tokenizers import Tokenizer, models, pre_tokenizers
 import onnxruntime as ort
 
 from hef_compile import MASKED, SCORE_ROOM, bias_queries, check_cut, classifier_input, frames, hidden_output, with_score_room
-from test_outliers import Encoder, frames as random_frames, run
+from test_outliers import Encoder, feeds, frames as random_frames, run
 
 
 def graph(path, values, cut):
@@ -219,7 +219,7 @@ class CalibrationFrames(unittest.TestCase):
         encoder, count = Encoder().model(), 8
         scores = [n.input[0] for n in encoder.graph.node if n.op_type == "Softmax"]
         others = [o for n in encoder.graph.node for o in n.output if o not in scores]
-        got = run(encoder, scores + others, *with_score_room(*random_frames(count, 1)))
+        got = run(encoder, scores + others, feeds(*with_score_room(*random_frames(count, 1))))
         self.assertEqual(len(scores), 2)
         for x in got[len(scores):]:
             np.testing.assert_allclose(x[count:], x[:count], rtol=1e-4, atol=1e-4)

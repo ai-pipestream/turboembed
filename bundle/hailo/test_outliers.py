@@ -16,10 +16,14 @@ NEURONS = [3, 17]
 
 class Encoder:
     """A BERT encoder small enough to read: one head, an exact GELU spelled
-    out as the exports spell it, and normalizations after the residual adds."""
+    out as the exports spell it, and normalizations after the residual adds.
+    With relative it scores positions as DeBERTa's export does (deberta.py):
+    two more dense layers read the state, and their rotated sum is added to
+    the scores, which token_live clears for a query the mask drops."""
 
-    def __init__(self, layers=2):
+    def __init__(self, layers=2, relative=False):
         self.rng = np.random.default_rng(0)
+        self.relative = relative
         self.nodes, self.tables = [], []
         rows = self.node("Add", ["word_rows", self.table("/positions", self.rng.normal(0, 0.1, (1, SEQ, HIDDEN)))], "/embeddings/Add")
         state = self.normalize(rows, "/embeddings")
@@ -47,7 +51,16 @@ class Encoder:
         w = lambda *shape: self.rng.normal(0, 0.3, shape)
         q, k, v = (self.dense(state, f"{name}/attention/self/{p}", w(HIDDEN, HIDDEN), w(HIDDEN)) for p in ("query", "key", "value"))
         scores = self.node("MatMul", [q, self.node("Transpose", [k], f"{name}/T", perm=[0, 2, 1])], f"{name}/scores")
-        share = self.node("Softmax", [self.node("Add", [scores, "attn_bias"], f"{name}/masked")], f"{name}/Softmax", axis=-1)
+        if self.relative:
+            turned = [self.node("Mul", [self.dense(state, f"{name}/{p}", w(HIDDEN, SEQ), w(SEQ)), self.table(f"{name}/{p}_shift", w(1, SEQ, SEQ))], f"{name}/{p}/Mul")
+                      for p in ("cos", "sin")]
+            turned = self.node("Add", turned, f"{name}/turned")
+            by_offset = self.node("MatMul", [turned, self.table(f"{name}/offsets", w(SEQ, SEQ))], f"{name}/offset/MatMul")
+            scores = self.node("Add", [scores, by_offset], f"{name}/relative")
+        masked = self.node("Add", [scores, "attn_bias"], f"{name}/masked")
+        if self.relative:
+            masked = self.node("Mul", [masked, "token_live"], f"{name}/live")
+        share = self.node("Softmax", [masked], f"{name}/Softmax", axis=-1)
         y = self.dense(self.node("MatMul", [share, v], f"{name}/context"), f"{name}/attention/output/dense", w(HIDDEN, HIDDEN), w(HIDDEN))
         state = self.normalize(self.node("Add", [y, state], f"{name}/attention/output/Add"), f"{name}/attention/output")
         first, second = w(HIDDEN, INNER), w(INNER, HIDDEN)
@@ -62,8 +75,10 @@ class Encoder:
 
     def model(self):
         value = lambda n, shape: helper.make_tensor_value_info(n, TensorProto.FLOAT, shape)
-        g = helper.make_graph(self.nodes, "encoder", [value("word_rows", [1, SEQ, HIDDEN]), value("attn_bias", [1, 1, SEQ])],
-                              [value(self.output, [1, SEQ, HIDDEN])], self.tables)
+        inputs = [value("word_rows", [1, SEQ, HIDDEN]), value("attn_bias", [1, 1, SEQ])]
+        if self.relative:
+            inputs.append(value("token_live", [1, SEQ, 1]))
+        g = helper.make_graph(self.nodes, "encoder", inputs, [value(self.output, [1, SEQ, HIDDEN])], self.tables)
         m = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)])
         m.ir_version = 9
         onnx.checker.check_model(m)
@@ -77,35 +92,45 @@ def frames(count, seed):
     return rng.normal(0, 1, (count, 1, SEQ, HIDDEN)).astype(np.float32), bias
 
 
-def run(model, tensors, rows, bias):
+def feeds(rows, bias, relative=False):
+    """The graph's inputs on each frame. A query is live where its key is."""
+    inputs = [{"word_rows": r, "attn_bias": b[None]} for r, b in zip(rows, bias)]
+    for frame in inputs if relative else ():
+        frame["token_live"] = (frame["attn_bias"] == 0).astype(np.float32).reshape(1, SEQ, 1)
+    return inputs
+
+
+def run(model, tensors, frames):
     """These tensors of a model on each frame."""
     m = onnx.ModelProto()
     m.CopyFrom(model)
     m.graph.output.extend(helper.make_tensor_value_info(t, TensorProto.FLOAT, None) for t in tensors)
     s = ort.InferenceSession(m.SerializeToString(), providers=["CPUExecutionProvider"])
-    got = [s.run(tensors, {"word_rows": r, "attn_bias": b[None]}) for r, b in zip(rows, bias)]
+    got = [s.run(tensors, frame) for frame in frames]
     return [np.concatenate([g[i] for g in got]) for i in range(len(tensors))]
 
 
 class SplitOutliers(unittest.TestCase):
+    relative = False
+
     def setUp(self):
-        self.whole = Encoder().model()
-        self.rows, self.bias = frames(8, 1)
+        self.whole = Encoder(relative=self.relative).model()
+        self.frames = feeds(*frames(8, 1), self.relative)
         cut = onnx.ModelProto()
         cut.CopyFrom(self.whole)
-        self.split, self.wide = outliers.split(cut, self.rows, self.bias, neurons=2)
+        self.split, self.wide = outliers.split(cut, self.frames, neurons=2)
 
     def test_the_graph_computes_what_it_did(self):
         # On the texts it chose the outliers by, and on others.
         out = self.whole.graph.output[0].name
-        for rows, bias in (self.rows, self.bias), frames(8, 2):
-            [want], [got] = run(self.whole, [out], rows, bias), run(self.split, [out], rows, bias)
+        for texts in self.frames, feeds(*frames(8, 2), self.relative):
+            [want], [got] = run(self.whole, [out], texts), run(self.split, [out], texts)
             self.assertLess(np.abs(want - got).max() / np.abs(want).max(), 1e-5)
 
     def test_the_loud_neurons_are_zero_in_the_block_and_whole_beside_it(self):
         for layer in range(2):
             act = f"/encoder/layer.{layer}/intermediate/act/Mul_1_output_0"
-            [want], [got] = run(self.whole, [act], self.rows, self.bias), run(self.split, [act], self.rows, self.bias)
+            [want], [got] = run(self.whole, [act], self.frames), run(self.split, [act], self.frames)
             self.assertEqual(np.abs(got[..., NEURONS]).max(), 0)
             quiet = [i for i in range(INNER) if i not in NEURONS]
             np.testing.assert_allclose(got[..., quiet], want[..., quiet], rtol=1e-4, atol=1e-4)
@@ -131,7 +156,7 @@ class SplitOutliers(unittest.TestCase):
 
     def test_what_the_outliers_pass_through_is_kept_at_16_bits(self):
         # The word rows' add; of each encoder layer the two residual adds, the
-        # path's two dense layers and its add. Not the attention scores' add.
+        # path's two dense layers and its add. Not the attention's own adds.
         named = [n for n in self.split.graph.node if n.name in self.wide]
         self.assertEqual(len(self.wide), 11)
         self.assertEqual(len(named), 11)
@@ -139,7 +164,8 @@ class SplitOutliers(unittest.TestCase):
         for layer in range(2):
             self.assertIn(f"/encoder/layer.{layer}/attention/output/Add", self.wide)
             self.assertIn(f"/encoder/layer.{layer}/output/Add", self.wide)
-            self.assertNotIn(f"/encoder/layer.{layer}/masked", self.wide)
+            for own in "masked", "relative", "turned":
+                self.assertNotIn(f"/encoder/layer.{layer}/{own}", self.wide)
         self.assertIn("/embeddings/Add", self.wide)
         layers = {f"encoder/conv{i}": {"type": "conv", "original_names": [n.name]} for i, n in enumerate(self.split.graph.node)}
         layers["encoder/input_layer1"] = {"type": "input_layer"}
@@ -152,15 +178,21 @@ class SplitOutliers(unittest.TestCase):
         self.assertIn("1 of 11", str(refused.exception))
 
     def test_a_graph_that_is_not_a_bert_encoder_is_refused(self):
-        whole = Encoder()
+        whole = Encoder(relative=self.relative)
         whole.nodes = [n for n in whole.nodes if n.name.startswith("/embeddings")]
         whole.output = "/embeddings/LayerNorm_output_0"
         with self.assertRaises(SystemExit):
-            outliers.split(whole.model(), self.rows, self.bias)
+            outliers.split(whole.model(), self.frames)
 
     def test_as_many_outliers_as_neurons_are_refused(self):
         with self.assertRaises(SystemExit):
-            outliers.split(Encoder().model(), self.rows, self.bias, neurons=INNER)
+            outliers.split(Encoder(relative=self.relative).model(), self.frames, neurons=INNER)
+
+
+class SplitOutliersOfARelativeEncoder(SplitOutliers):
+    """The same of an encoder whose attention scores positions as DeBERTa's."""
+
+    relative = True
 
 
 if __name__ == "__main__":

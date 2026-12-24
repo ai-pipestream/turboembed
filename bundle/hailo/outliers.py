@@ -1,5 +1,6 @@
-"""Gives the few loudest neurons of a BERT encoder layers of their own, and
-changes nothing the encoder computes: hef_compile.py --outliers split.
+"""Gives the few loudest neurons of a BERT or DeBERTa encoder layers of their
+own, and changes nothing the encoder computes: --outliers split of
+hef_compile.py and of compile_deberta.py.
 
 The compiler gives an 8-bit tensor one range for all its channels, and a
 dense layer's 8-bit weights one step for the whole table. In each
@@ -31,7 +32,7 @@ NEURONS = 8
 
 
 def refuse(why):
-    sys.exit(f"hef_compile: --outliers split: {why}")
+    sys.exit(f"--outliers split: {why}")
 
 
 class Block:
@@ -66,9 +67,10 @@ class Block:
 
 
 def blocks(graph):
-    """The feed-forward blocks. A dense layer is a MatMul by a table. A
-    normalized state is what dense layers and the residual add beside them
-    read: three layers at an attention, one at a feed-forward block."""
+    """The feed-forward blocks, and the states between the encoder's halves.
+    A dense layer is a MatMul by a table. A state is what dense layers and the
+    residual add beside them read: several layers at an attention (three in a
+    BERT, seven in a DeBERTa), one at a feed-forward block."""
     constants = {t.name for t in graph.initializer}
     tables = {t.name for t in graph.initializer if len(t.dims) == 2}
     dense, summed = {}, set()
@@ -77,16 +79,16 @@ def blocks(graph):
             dense.setdefault(n.input[0], []).append(n)
         elif n.op_type == "Add" and constants.isdisjoint(n.input):
             summed.update(n.input)
-    states = [readers for state, readers in dense.items() if state in summed]
-    found = [Block(graph, constants, tables, readers[0]) for readers in states if len(readers) == 1]
+    states = {state: readers for state, readers in dense.items() if state in summed}
+    found = [Block(graph, constants, tables, readers[0]) for readers in states.values() if len(readers) == 1]
     if not found or len(states) != 2 * len(found):
-        refuse(f"{len(states)} normalized states and {len(found)} feed-forward blocks; a BERT encoder has two states a block")
-    return found
+        refuse(f"{len(states)} states and {len(found)} feed-forward blocks; an encoder has two states a block")
+    return found, set(states)
 
 
-def channel_maxima(model, tensors, rows, bias):
+def channel_maxima(model, tensors, frames):
     """The largest magnitude of each channel of these tensors, over the
-    calibration frames."""
+    calibration frames: the graph's inputs by name, for each frame."""
     probe = onnx.ModelProto()
     probe.CopyFrom(model)
     probe.graph.output.extend(helper.make_tensor_value_info(t, TensorProto.FLOAT, None) for t in tensors)
@@ -95,20 +97,19 @@ def channel_maxima(model, tensors, rows, bias):
     options.inter_op_num_threads = 1
     session = ort.InferenceSession(probe.SerializeToString(), sess_options=options, providers=["CPUExecutionProvider"])
     top = {}
-    for r, b in zip(rows, bias):
-        for t, x in zip(tensors, session.run(tensors, {"word_rows": r, "attn_bias": b[None]})):
+    for frame in frames:
+        for t, x in zip(tensors, session.run(tensors, frame)):
             seen = np.abs(x).reshape(-1, x.shape[-1]).max(axis=0)
             top[t] = np.maximum(top.get(t, seen), seen)
     return top
 
 
-def split(model, rows, bias, neurons=NEURONS):
-    """The cut graph with the loudest neurons of its feed-forward blocks
-    split off, and the names of the nodes whose layers a16_lines keeps at 16
-    bits."""
+def split(model, frames, neurons=NEURONS):
+    """The graph with the loudest neurons of its feed-forward blocks split
+    off, and the names of the nodes whose layers a16_lines keeps at 16 bits."""
     g = model.graph
-    found = blocks(g)
-    top = channel_maxima(model, [b.neurons for b in found], rows, bias)
+    found, states = blocks(g)
+    top = channel_maxima(model, [b.neurons for b in found], frames)
     values = {t.name: numpy_helper.to_array(t) for t in g.initializer}
     before, wide = {}, []
 
@@ -154,7 +155,7 @@ def split(model, rows, bias, neurons=NEURONS):
         ]
         swap(block.residual, out, f"{at}/whole")
         before[block.residual.output[0]] = path
-        wide += [f"{at}/in/MatMul", f"{at}/out/MatMul"]
+        wide += [f"{at}/in/MatMul", f"{at}/out/MatMul", f"{at}/out/Add"]
 
     nodes = [n for old in g.node for n in [*before.get(old.output[0], []), old]]
     used = {i for n in nodes for i in n.input}
@@ -164,14 +165,17 @@ def split(model, rows, bias, neurons=NEURONS):
     g.initializer.extend(live)
     onnx.checker.check_model(model)
 
-    # The adds of two tensors, or of the word rows and a table. An Add of a
-    # number or of one row is a dense layer's, a normalization's or an
-    # activation's own. The attention scores' adds stay at 8 bits: they hold
-    # no outlier and end in an 8-bit softmax, and with heads * seq values a
-    # token they are the largest.
+    # The adds the state passes through: the residual ones, and the word
+    # rows' with the tables of positions and types. An attention's own adds
+    # stay at 8 bits: they hold no outlier and end in an 8-bit softmax, and
+    # with heads * seq values a token they are the largest. An Add of a number
+    # or of one row is a dense layer's, a normalization's or an activation's.
     single = {t.name for t in live if len(t.dims) < 2}
-    scores = {n.input[0] for n in nodes if n.op_type == "Softmax"}
-    wide += [n.name for n in nodes if n.op_type == "Add" and single.isdisjoint(n.input) and n.output[0] not in scores]
+    carried = {"word_rows", *states}
+    for n in nodes:
+        if n.op_type == "Add" and single.isdisjoint(n.input) and not carried.isdisjoint(n.input):
+            carried.add(n.output[0])
+            wide.append(n.name)
     return onnx.shape_inference.infer_shapes(model), wide
 
 

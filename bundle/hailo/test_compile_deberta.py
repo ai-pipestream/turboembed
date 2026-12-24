@@ -1,7 +1,15 @@
-"""Host tests for the existing opt-in six-block Hailo-10H recipe."""
+"""Host tests for the DeBERTa compile. Run in the pinned DFC image: python -m unittest test_compile_deberta."""
+from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
-from compile_deberta import feed_forward_script
+import numpy as np
+import onnx
+
+import outliers
+from compile_deberta import checked_graph, feed_forward_script
+from test_outliers import Encoder, feeds, frames, run
 
 
 CONTEXT = (
@@ -19,6 +27,46 @@ def encoder(first=0):
                 "original_names": [f"/layers.{block}/{op}/MatMul", f"/layers.{block}/{op}/Add"],
             }
     return layers
+
+
+class CheckedGraph(unittest.TestCase):
+    """The graph the compiler gets, against the original encoder's states."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.model, self.path = Path(folder.name, "export.onnx"), Path(folder.name, "encoder.onnx")
+        model = Encoder(relative=True).model()
+        onnx.save(model, str(self.model))
+        texts = feeds(*frames(8, 1), relative=True)
+        self.frames = {key: np.concatenate([t[key] for t in texts]) for key in texts[0]}
+        [self.frames["reference"]] = run(model, [model.graph.output[0].name], texts)
+
+    def test_the_loud_neurons_get_layers_of_their_own(self):
+        self.assertEqual(checked_graph(self.model, self.frames, self.path), [])
+        whole = {n.name for n in onnx.load(str(self.path)).graph.node}
+        wide = checked_graph(self.model, self.frames, self.path, split=True)
+        split = {n.name for n in onnx.load(str(self.path)).graph.node}
+        self.assertEqual(sum("/outliers/" in n for n in whole), 0)
+        self.assertLessEqual(set(wide), split)
+        self.assertEqual(sum(n.endswith("/outliers/out/Add") for n in wide), 2)
+
+    def test_a_split_that_changes_the_states_is_refused(self):
+        true_split = outliers.split
+
+        def halved(model, frames):
+            graph, wide = true_split(model, frames)
+            table = next(t for t in graph.graph.initializer if t.name.endswith("/outliers/out/table"))
+            table.CopyFrom(onnx.numpy_helper.from_array(onnx.numpy_helper.to_array(table) / 2, table.name))
+            return graph, wide
+
+        with mock.patch.object(outliers, "split", halved), self.assertRaises(AssertionError):
+            checked_graph(self.model, self.frames, self.path, split=True)
+
+    def test_every_frame_needs_its_reference(self):
+        self.frames["reference"] = self.frames["reference"][:-1]
+        with self.assertRaisesRegex(ValueError, "one reference state tensor for every frame"):
+            checked_graph(self.model, self.frames, self.path)
 
 
 class FeedForwardScript(unittest.TestCase):
