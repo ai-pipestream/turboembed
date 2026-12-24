@@ -1259,7 +1259,9 @@ where they choose a reading:
   2026-04-14, `desde hace 3 meses` too). An offset another time is
   joined to is read with that time, on its day: `3 months ago at 5pm`
   and `a month ago at 5pm` are the day and the clock, as are `at 5pm a
-  month ago` and `a month ago, at 5pm`. A length is no such time (`calls
+  month ago` and `a month ago, at 5pm`. A time zone, `local time` or
+  `sharp` after the clock does not part the two (`at 5pm EST a week
+  ago`). A length is no such time (`calls
   over 30 minutes 3 weeks ago` is that week). An offset after `this`,
   `that` or `same` and `day`, `date` or `time` is the day too, with `very`, `exact`, `precise` or `particular` in
   between if written (`this day a year ago` and `this very day a year
