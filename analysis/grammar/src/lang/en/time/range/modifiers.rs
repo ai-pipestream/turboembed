@@ -392,23 +392,6 @@ pub(in crate::lang) fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Approx)
 }
 
-/// `before around 2pm`: a bound said loosely.
-pub(super) fn approx_bound(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !modifier.is_none() {
-        return None;
-    }
-    emit(c, TimeValue::Point { point, modifier: Modifier { relation, portion: Portion::Approx }, clip: false })
-}
-
-pub(in crate::lang) fn b_before_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    approx_bound(c, v.last()?, Relation::Before)
-}
-
-pub(in crate::lang) fn b_after_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    approx_bound(c, v.last()?, Relation::After)
-}
-
 /// A date with a bounded clock time: `today before 4pm`, `1/1/2015
 /// after 2:00`.
 pub(in crate::lang) fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

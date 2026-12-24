@@ -2,10 +2,42 @@
 //! around July 20`. The direction word bounds the point and `around`
 //! marks the bound as approximate, as in `before around 2pm`.
 
-use turbo_analysis_layers::Relation;
+use turbo_analysis_layers::{Modifier, Portion, Relation};
 
-use super::modifiers::approx_bound;
-use super::{Ctx, DPOINT, MODED, Rule, Value, node, rr, word};
+use super::{Ctx, DPOINT, MODED, Rule, TimeValue, Value, emit, node, rr, tval, word};
+
+/// `before around 2pm`: a bound said loosely.
+fn approx_bound(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
+    if clock_goes_on(c) {
+        return None;
+    }
+    let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
+    if !modifier.is_none() {
+        return None;
+    }
+    emit(c, TimeValue::Point { point, modifier: Modifier { relation, portion: Portion::Approx }, clip: false })
+}
+
+/// Whether the match stops at the hour of a clock whose minutes follow:
+/// `de 16` in `sinds rond de 16:00`. A colon or a full stop that ends a
+/// clause has no digit right after it (`open since around 2010.`).
+fn clock_goes_on(c: &Ctx<'_>) -> bool {
+    let glued = |i: usize| i < c.lexed.len() && c.lexeme(i).glued;
+    c.after().is_some_and(|a| {
+        glued(a)
+            && (c.is_punct(a, ':') || c.is_punct(a, '.'))
+            && glued(a + 1)
+            && c.lexeme(a + 1).kind == crate::engine::Kind::Numeral
+    })
+}
+
+pub(in crate::lang) fn b_before_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    approx_bound(c, v.last()?, Relation::Before)
+}
+
+pub(in crate::lang) fn b_after_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    approx_bound(c, v.last()?, Relation::After)
+}
 
 pub(in crate::lang) fn b_since_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (!opens_range(c)).then(|| approx_bound(c, v.last()?, Relation::Since))?
@@ -23,9 +55,23 @@ fn opens_range(c: &Ctx<'_>) -> bool {
     let ends = |i: usize| {
         i < c.lexed.len() && (crate::lang::en::time::opens_range_end(c, i) || c.joins_previous(i) && c.word(i) == "tot")
     };
-    // The point is the hour of a clock that goes on: `de 16` in `sinds rond de 16:00`.
-    let clock = |a: usize| c.lexeme(a).glued && (c.is_punct(a, ':') || c.is_punct(a, '.'));
-    c.after().is_some_and(|a| clock(a) || ends(a) || c.lexeme(a).kind == crate::engine::Kind::Numeral && ends(a + 1))
+    c.after().is_some_and(|a| ends(a) || c.lexeme(a).kind == crate::engine::Kind::Numeral && ends(a + 1))
+}
+
+/// `from around 2010` in a query. Before a tail that bounds the point from
+/// above (`photos from around 2010 or earlier`) `from` names the source,
+/// and the tail bounds the point, as it does without `around`.
+fn b_from_around_query(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let tail = |a: usize| {
+        a + 1 < c.lexed.len()
+            && match (c.word(a), c.word(a + 1)) {
+                ("or" | "and", "earlier") | ("or", "before") => true,
+                // `from around 2010 and before 2015` has two bounds.
+                ("and", "before") => a + 2 == c.lexed.len(),
+                _ => false,
+            }
+    };
+    (!c.after().is_some_and(tail)).then(|| b_since_around(v, c))?
 }
 
 /// `until around 2010` in a query: the bound takes the named day or
@@ -47,7 +93,7 @@ fn b_by_around_query(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// reads it without `around`.
 pub(in crate::lang::en::time) fn query_rule(rule: Rule) -> Rule {
     match rule.name {
-        "moded_from_around" => Rule { build: b_since_around, ..rule },
+        "moded_from_around" => Rule { build: b_from_around_query, ..rule },
         "moded_until_around" | "moded_till_around" => Rule { build: b_until_around_query, ..rule },
         "moded_by_around" => Rule { build: b_by_around_query, ..rule },
         _ => rule,

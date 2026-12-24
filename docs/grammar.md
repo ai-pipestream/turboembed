@@ -1263,7 +1263,10 @@ where they choose a reading:
   2010` does, and `by around July 20` takes that day in. A query reads `from around 4pm` as a start too; a document
   leaves `from` out, since it names a source as often (`photos from
   around 2018`). Before a range end the direction word bounds nothing:
-  `from around 4pm to 6pm` and `since around 4pm to 6pm` stay ranges.
+  `from around 4pm to 6pm` and `since around 4pm to 6pm` stay ranges. A full stop or a colon that ends the clause leaves the bound
+  as it is (`open since around 2010.`), and before `or earlier` the word
+  `from` names a source again: `photos from around 2010 or earlier` ends
+  with 2010.
 - `later this week` is clipped at the reference and shows no modifier;
   `end of tomorrow` is its last second, with second grain, so a query
   filter for it covers that one second (`TimeAnnotator` version 15).

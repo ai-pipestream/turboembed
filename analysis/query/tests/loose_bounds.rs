@@ -198,11 +198,64 @@ fn a_loose_upper_bound_ends_where_the_exact_one_does() {
 /// for the loose bound to take.
 #[test]
 fn a_dutch_clock_after_its_article_is_not_cut() {
-    for query in ["sinds rond de 16:00", "vanaf omstreeks de 16:00", "uiterlijk rond de 16:00", "tot rond de 16:00"] {
+    for query in [
+        "sinds rond de 16:00",
+        "vanaf omstreeks de 16:00",
+        "uiterlijk rond de 16:00",
+        "tot rond de 16:00",
+        "voor rond de 16:00",
+        "na omstreeks de 16:00",
+    ] {
         let rows = filters("nl", query);
         assert_eq!(rows.len(), 1, "{query}: {rows:?}");
         assert_eq!((rows[0].0.as_str(), rows[0].2), ("16:00", Some(16 * 3_600)), "{query}");
     }
     let rows = filters("nl", "sinds rond 16:00");
     assert_eq!(rows[0].0, "sinds rond 16:00");
+}
+
+/// A full stop or a colon right after the point ends the sentence, not a
+/// clock, so the bound stays.
+#[test]
+fn a_loose_bound_stands_before_a_stop() {
+    use QueryComparisonOp::Lt;
+    for (language, query, bound, end) in [
+        ("en", "until around 2010. More", "until around 2010", "2011-01-01T00:00"),
+        ("en", "by around July 20.", "by around July 20", "2026-07-21T00:00"),
+        ("nl", "tot rond 20 juli. Daarna", "tot rond 20 juli", "2026-07-21T00:00"),
+    ] {
+        assert_eq!(filters(language, query), [(bound.to_owned(), Lt, None, Some(local(end)))], "{query}");
+    }
+    let (en, nl) = (TimeAnnotator::english(), TimeAnnotator::dutch());
+    for (annotator, text, bound, relation) in [
+        (&en, "Open since around 2010. Closed.", "since around 2010", Relation::Since),
+        (&en, "Closed until around 4pm.", "until around 4pm", Relation::Before),
+        (&en, "Due by around July 20.", "by around July 20", Relation::Before),
+        (&en, "since around 2010: photos", "since around 2010", Relation::Since),
+        (&nl, "open sinds rond 2010.", "sinds rond 2010", Relation::Since),
+        (&nl, "open tot rond 16:00.", "tot rond 16:00", Relation::Before),
+    ] {
+        assert_eq!(mentions(annotator, text), [(bound.to_owned(), relation)], "{text}");
+    }
+}
+
+/// `from` names the source where a tail bounds the point from above:
+/// `photos from around 2010 or earlier` ends with 2010, as `photos from
+/// 2010 or earlier` does.
+#[test]
+fn from_around_yields_to_or_earlier() {
+    use QueryComparisonOp::{Gte, Lt};
+    let end = Some(local("2011-01-01T00:00"));
+    for tail in ["or earlier", "or before", "and earlier", "and before"] {
+        let query = format!("photos from around 2010 {tail}");
+        assert_eq!(filters("en", &query), [(format!("2010 {tail}"), Lt, None, end)], "{query}");
+    }
+    let start = Some(local("2010-01-01T00:00"));
+    assert_eq!(
+        filters("en", "photos from around 2010 and before 2015"),
+        [
+            ("from around 2010".to_owned(), Gte, start, None),
+            ("before 2015".to_owned(), Lt, None, Some(local("2015-01-01T00:00"))),
+        ]
+    );
 }
