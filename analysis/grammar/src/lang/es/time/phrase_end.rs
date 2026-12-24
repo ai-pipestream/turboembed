@@ -99,7 +99,7 @@ fn meridiem(tail: &str) -> bool {
 /// en punto`, `3 de la tarde`), a counted length (`3 días`, `15 h`), or
 /// the day of a month, which reads whole or not at all (`15 de agosto`,
 /// `31 noviembre`).
-fn article_day_yields(c: &Ctx<'_>, next: usize) -> bool {
+fn article_day_yields(c: &Ctx<'_>, next: usize, day: i64) -> bool {
     let lexicon = SPANISH_TIMES.lexicon();
     let w = c.word(next);
     let then = |i: usize| (next + i < c.lexed.len()).then(|| c.word(next + i));
@@ -112,7 +112,7 @@ fn article_day_yields(c: &Ctx<'_>, next: usize) -> bool {
     tail(c, c.end).starts_with(sign)
         || tail(c, c.end).starts_with(currency)
         || w == "por" && matches!(then(1), Some("ciento" | "cien" | "mil"))
-        || crate::lang::es::unit::amount_word_after_number(w, c.raw(next))
+        || crate::lang::es::unit::amount_word_after_day(c, next, day == 1)
         || meridiem(tail(c, c.end))
         || matches!(w, "y" | "menos") && next + 1 < c.lexed.len() && spoken_minutes(c, next + 1)
         || w == "en" && then(1) == Some("punto")
@@ -140,13 +140,13 @@ fn article_day_yields(c: &Ctx<'_>, next: usize) -> bool {
 /// sign makes the number a count or an amount (`3 días después de 15
 /// personas`, `dos semanas antes de 15 %`), a clock (`15:30`, `3 pm`, `3
 /// y media`) or a length (`3 días`).
-pub(super) fn bare_day_stands(c: &Ctx<'_>, article: bool) -> bool {
+pub(super) fn bare_day_stands(c: &Ctx<'_>, article: bool, day: i64) -> bool {
     if ends_phrase(c, c.end) {
         return true;
     }
     let Some(next) = c.after() else { return false };
     if article {
-        return !article_day_yields(c, next);
+        return !article_day_yields(c, next, day);
     }
     let after = next + 1;
     match c.word(next) {

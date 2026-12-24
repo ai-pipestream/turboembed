@@ -23,16 +23,73 @@ pub(crate) fn measure_unit_word(word: &str) -> bool {
     crate::unit::is_measure_word(lexicon::WORDS, word)
 }
 
-/// Whether the word after a number makes it an amount as this grammar
-/// reads one: a measure or money word (`15 euros`, `15 km`), a
-/// one-letter symbol (`15 g`, `15 m`; `o` is the word "or"), or a
-/// currency code (`15 usd`), one that is also a common word only in
-/// capitals. `word` is the lexer's lookup form and `raw` the text as
-/// written.
-pub(crate) fn amount_word_after_number(word: &str, raw: &str) -> bool {
-    is_amount_unit_word(raw)
-        || raw.len() == 1 && word != "o" && lexicon::WORDS.iter().any(|w| w.word == word)
-        || SPANISH_UNITS.lexicon().lookup(word).iter().any(|e| e.dim == CODE) && unit_pack::code_fits(word, raw)
+/// Spanish money words that are also another word or a name: the frank
+/// and `Franco`, the frame and `Marco`, the weight.
+const ALSO_A_WORD: &[&str] = &["franco", "marco", "peso"];
+
+/// The words that go on after a measure: the prepositions and
+/// conjunctions of Spanish and the `x` of a size (`15 mi al norte`, `15
+/// mi por hora`, `15 mi y 300 ft`), and what describes a length (`15 mi
+/// cuadradas`, `15 mi náuticas`, `15 mi aprox`). Written lowercase with
+/// accents folded.
+#[rustfmt::skip]
+const AFTER_MEASURE: &[&str] = &[
+    "a", "al", "ante", "aprox", "aproximadamente", "bajo", "con", "contra", "cuadrada", "cuadradas", "cuadrado",
+    "cuadrados", "cubica", "cubicas", "cubico", "cubicos", "de", "del", "desde", "durante", "e", "en", "entre",
+    "hacia", "hasta", "mas", "mediante", "menos", "nautica", "nauticas", "ni", "o", "para", "pero", "por", "que",
+    "segun", "sin", "sobre", "terrestre", "terrestres", "tras", "u", "x", "y",
+];
+
+/// The second words of the Latin phrases Spanish writes with `in`: `in
+/// situ`, `in vitro`, `in itinere`.
+#[rustfmt::skip]
+const LATIN_AFTER_IN: &[&str] = &[
+    "absentia", "aeternum", "albis", "articulo", "crescendo", "dubio", "extenso", "extremis", "fraganti", "illo",
+    "itinere", "limine", "loco", "medias", "memoriam", "pectore", "situ", "solidum", "utero", "vitro", "vivo", "voce",
+];
+
+/// Whether the `mi` or `in` at lexeme `at` is the Spanish word and no
+/// unit, so the number before it is no amount. `mi` is the possessive
+/// before a word on its line that goes on after no measure
+/// ([`AFTER_MEASURE`]): `en 2015 mi familia`, `el 15 mi hermana`. `in`
+/// opens a Latin phrase before one of [`LATIN_AFTER_IN`] (`15 in
+/// situ`); before any other word it is the inch of a listing (`broca
+/// 1/4 in acero`).
+pub(crate) fn is_word_not_unit(c: &Ctx<'_>, at: usize) -> bool {
+    let next = at + 1;
+    let word_follows = next < c.lexed.len()
+        && c.lexeme(next).kind == Kind::Word
+        && !c.text[c.lexeme(at).end as usize..c.lexeme(next).start as usize]
+            .chars()
+            .any(|c| turbo_unicode::whitespace::is_line_break(c as u32));
+    match c.word(at) {
+        "mi" => word_follows && !AFTER_MEASURE.contains(&c.word(next)),
+        "in" => word_follows && LATIN_AFTER_IN.contains(&c.word(next)),
+        _ => false,
+    }
+}
+
+/// Whether the word at lexeme `at` makes the day of the month before it
+/// an amount: a measure or money word of the Spanish list in the
+/// spelling the amount reader takes (`15 euros`, `15 km`, `15 g`, `15
+/// ºK`; not `15 ok`, `15 MI` or the `o` of "or"), a currency code (`15
+/// usd`), one that is also a common word only in capitals, or a capital
+/// scale letter of the number grammar (`15 M€`, `15 MM`).
+///
+/// A `mi` or an `in` that [`is_word_not_unit`] is none (`15 mi
+/// hermana`, `15 in situ`). Nor is a money word of [`ALSO_A_WORD`] in
+/// the singular unless the day is the first (`one`): Spanish counts more
+/// than one in the plural (`15 pesos`), so `15 peso ideal` is a weight
+/// and `15 Marco` a name.
+pub(crate) fn amount_word_after_day(c: &Ctx<'_>, at: usize, one: bool) -> bool {
+    let (word, raw) = (c.word(at), c.raw(at));
+    let listed = |i: i64| usize::try_from(i).ok().and_then(|i| lexicon::WORDS.get(i));
+    let reads = SPANISH_UNITS.lexicon().lookup(word).iter().any(|e| match e.dim {
+        RAW => listed(e.value).is_some_and(|w| unit_pack::spelled(w, e.flags, raw)),
+        CODE => unit_pack::code_fits(word, raw),
+        _ => false,
+    });
+    matches!(raw, "M" | "MM" | "G" | "T") || reads && !is_word_not_unit(c, at) && (one || !ALSO_A_WORD.contains(&word))
 }
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
@@ -144,6 +201,11 @@ impl Grammar for SpanishUnits {
             Value::Quantity(q) => (q.unit(), Some(q.value())),
             _ => return false,
         };
+        // A `mi` or an `in` that ends the quantity is as often the
+        // Spanish word: `en 2015 mi familia`, `15 in situ`.
+        if is_word_not_unit(ctx, ctx.end - 1) {
+            return false;
+        }
         if amount.is_none()
             && !lexicon::WORDS.iter().any(|w| w.unit == unit && w.flags & BARE != 0 && w.word == ctx.word(ctx.end - 1))
         {

@@ -1,0 +1,143 @@
+//! `mi` and `in` are the mile and the inch after a number (`15 mi`,
+//! `1/4 in`) and as often the Spanish possessive and the opening of a
+//! Latin phrase (#4974). `mi` before a word that goes on after no
+//! measure is the possessive: `en 2015 mi familia` is no 2015 miles. `in`
+//! before the second word of a Latin phrase is no inch: `15 in situ`.
+//! Before any other word `in` stays the inch, as a listing writes it.
+
+use turbo_grammar::unit::{Area, Length, Per, Speed, Volume};
+use turbo_grammar::{Output, Parser, SPANISH_UNITS, Unit, Value};
+
+/// The quantities read in `text`: the words, the amount and the unit.
+fn quantities(text: &str) -> Vec<(&str, f64, Unit)> {
+    let mut parser = Parser::new(&SPANISH_UNITS);
+    parser.parse(text);
+    let mut got = Vec::new();
+    parser.select(text, Output::Quantity, &mut got);
+    got.iter()
+        .filter_map(|m| match m.value {
+            Value::Quantity(q) => Some((&text[m.start as usize..m.end as usize], q.value().to_f64(), q.unit())),
+            _ => None,
+        })
+        .collect()
+}
+
+const MILE: Unit = Unit::Length(Length::Mile);
+const INCH: Unit = Unit::Length(Length::Inch);
+
+#[test]
+fn mi_before_a_word_is_the_possessive() {
+    for text in [
+        "en 2015 mi familia se mudó",
+        "el 15 mi hermana llega",
+        "a los 15 mi padre murió",
+        "tengo 15 mi amor",
+        "quince mi hermana",
+        "pagar 15 mi hermana",
+    ] {
+        assert_eq!(quantities(text), [], "{text}");
+    }
+}
+
+#[test]
+fn mi_is_the_mile_where_no_word_follows() {
+    assert_eq!(quantities("pagar 15 mi"), [("15 mi", 15.0, MILE)]);
+    assert_eq!(quantities("pagar 15 mi."), [("15 mi", 15.0, MILE)]);
+    assert_eq!(quantities("15 mi, mi hermana"), [("15 mi", 15.0, MILE)]);
+    assert_eq!(quantities("15 mi (24 km)"), [("15 mi", 15.0, MILE), ("24 km", 24.0, Unit::Length(Length::Kilometer))]);
+    assert_eq!(quantities("15 mi 300 ft"), [("15 mi", 15.0, MILE), ("300 ft", 300.0, Unit::Length(Length::Foot))]);
+    // A word on the next line is no word after the unit.
+    assert_eq!(quantities("15 mi\nTotal"), [("15 mi", 15.0, MILE)]);
+    assert_eq!(
+        quantities("15 mi por hora"),
+        [("15 mi por hora", 15.0, Unit::Speed(Speed::Per(Length::Mile, Per::Hour)))]
+    );
+}
+
+/// Each preposition and conjunction of Spanish, and the `x` of a size,
+/// goes on after a measure.
+#[test]
+fn mi_is_the_mile_before_a_word_that_goes_on_after_a_measure() {
+    for word in [
+        "a", "al", "ante", "bajo", "con", "contra", "de", "del", "desde", "durante", "e", "en", "entre", "hacia",
+        "hasta", "más", "mediante", "menos", "ni", "o", "para", "pero", "por", "que", "según", "sin", "sobre", "tras",
+        "u", "x", "y",
+    ] {
+        let text = format!("recorrió 15 mi {word} casa");
+        assert_eq!(quantities(&text), [("15 mi", 15.0, MILE)], "{text}");
+    }
+}
+
+/// So does a word that describes the length. The masculine forms make
+/// the area and the volume the unit rules read.
+#[test]
+fn mi_is_the_mile_before_a_word_that_describes_a_length() {
+    for word in [
+        "aprox",
+        "aproximadamente",
+        "cuadrada",
+        "cuadradas",
+        "cúbica",
+        "cúbicas",
+        "náutica",
+        "náuticas",
+        "terrestre",
+        "terrestres",
+    ] {
+        let text = format!("recorrió 15 mi {word}");
+        assert_eq!(quantities(&text), [("15 mi", 15.0, MILE)], "{text}");
+    }
+    for (text, unit) in [
+        ("15 mi cuadrado", Unit::Area(Area::Square(Length::Mile))),
+        ("15 mi cuadrados", Unit::Area(Area::Square(Length::Mile))),
+        ("15 mi cúbico", Unit::Volume(Volume::Cubic(Length::Mile))),
+        ("15 mi cúbicos", Unit::Volume(Volume::Cubic(Length::Mile))),
+    ] {
+        assert_eq!(quantities(text), [(text, 15.0, unit)], "{text}");
+    }
+}
+
+#[test]
+fn in_before_the_second_word_of_a_latin_phrase_is_no_inch() {
+    for word in [
+        "absentia",
+        "aeternum",
+        "albis",
+        "articulo",
+        "crescendo",
+        "dubio",
+        "extenso",
+        "extremis",
+        "fraganti",
+        "illo",
+        "itinere",
+        "limine",
+        "loco",
+        "medias",
+        "memoriam",
+        "pectore",
+        "situ",
+        "solidum",
+        "utero",
+        "vitro",
+        "vivo",
+        "voce",
+    ] {
+        let text = format!("pagar 15 in {word}");
+        assert_eq!(quantities(&text), [], "{text}");
+    }
+    assert_eq!(quantities("pagar 15 IN SITU"), []);
+    assert_eq!(quantities("accidente 3 in itínere"), []);
+    // The feet before it stay.
+    assert_eq!(quantities("5 ft 3 in situ"), [("5 ft", 5.0, Unit::Length(Length::Foot))]);
+}
+
+#[test]
+fn in_is_the_inch_before_any_other_word() {
+    assert_eq!(quantities("pagar 15 in"), [("15 in", 15.0, INCH)]);
+    assert_eq!(quantities("15 in de ancho"), [("15 in", 15.0, INCH)]);
+    assert_eq!(quantities("monitor 27 in curvo"), [("27 in", 27.0, INCH)]);
+    assert_eq!(quantities("broca 1/4 in acero"), [("1/4 in", 0.25, INCH)]);
+    assert_eq!(quantities("tubo 15 in x 20 in"), [("15 in", 15.0, INCH), ("20 in", 20.0, INCH)]);
+    assert_eq!(quantities("15 in\nsitu"), [("15 in", 15.0, INCH)]);
+}
