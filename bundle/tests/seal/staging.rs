@@ -410,11 +410,10 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
     }
 }
 
-/// `stage` copies every local file of a recipe into the bundle, and
-/// `verify` refuses a file the manifest does not name. The manifest names
-/// calibration texts through `produced_by.inputs`, so each one must be an
-/// input of a conversion, or the recipe cannot be sealed. MiniLM's
-/// 256-token NPU recipe could not: only the embeddings IR's check reads its
+/// A recipe lists no local file that nothing in it reads. A file that an
+/// artifact does read is staged, and the manifest names it through
+/// `produced_by.inputs`, or `verify` refuses it. MiniLM's 256-token NPU
+/// recipe could not be sealed: only the embeddings IR's check reads its
 /// short calibration texts, and that conversion recorded no inputs.
 #[test]
 fn every_local_file_a_recipe_stages_is_named_in_its_manifest() {
