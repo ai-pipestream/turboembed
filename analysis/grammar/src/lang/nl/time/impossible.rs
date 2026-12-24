@@ -102,6 +102,11 @@ pub(super) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bool {
             return impossible_at(c, month);
         }
     }
+    // `van 5 mei tot 31ste april 2026`: the range ends on the day, and
+    // the month that cannot hold it stands just after the node.
+    if c.end < c.lexed.len() && c.joins_previous(c.end) && month_word(c.end) && impossible_at(c, c.end) {
+        return true;
+    }
     if matches!(start.date, DateSpec::Cal { day: 0, .. }) {
         // Dutch order puts the day before the month inside the first
         // bound: `van 31 april 2026 tot 3 mei`.

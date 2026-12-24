@@ -92,12 +92,21 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
             rejected.push(i);
             // Only the adjacent bare year belongs to this date. A new
             // clause, a complete ISO date or another month stays intact.
+            // Spanish writes the year after `de` (`abril 31 de 2026`).
+            let mut year_at = year_token;
+            if year_at < starts.len()
+                && word(year_at).eq_ignore_ascii_case("de")
+                && year_at + 1 < starts.len()
+                && is_space(gap(year_at + 1))
+            {
+                year_at += 1;
+            }
             if let Some(year) = filters.get(i + 1)
                 && matches!(&year.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Year)
                 && year.surface.len() == 4
                 && is_whole(&year.surface)
-                && starts.get(year_token) == Some(&doc.from_source(view, year.span).start)
-                && joins_words(gap(year_token).strip_prefix(',').unwrap_or(gap(year_token)))
+                && starts.get(year_at) == Some(&doc.from_source(view, year.span).start)
+                && joins_words(gap(year_at).strip_prefix(',').unwrap_or(gap(year_at)))
             {
                 rejected.push(i + 1);
             }
