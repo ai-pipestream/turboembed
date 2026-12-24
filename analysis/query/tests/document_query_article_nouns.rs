@@ -163,6 +163,14 @@ fn the_before_a_number_and_a_time_unit_reads_a_length() {
         ("after the 1500 days", &[("1500 days", Plain)], &[("after the 1500 days", Gt)]),
         ("since the 2000 weeks", &[("2000 weeks", Plain)], &[("since the 2000 weeks", Gte)]),
         ("before the 2000 minutes", &[("2000 minutes", Plain)], &[("before the 2000 minutes", Lt)]),
+        // The units the unit grammar does not list are lengths as well
+        // (#4959).
+        ("before the 2000 mins mark", &[("2000 mins", Plain)], &[("before the 2000 mins", Lt)]),
+        ("since the 1500 secs", &[("1500 secs", Plain)], &[("since the 1500 secs", Gte)]),
+        ("after the 1500 nights", &[("1500 nights", Plain)], &[("after the 1500 nights", Gt)]),
+        ("after the 1500 hrs", &[("1500 hrs", Plain)], &[("after the 1500 hrs", Gt)]),
+        ("since the 2000 fortnight", &[("2000 fortnight", Plain)], &[("since the 2000 fortnight", Gte)]),
+        ("before the 2000 weekend", &[("2000 weekend", Plain)], &[("before the 2000 weekend", Lt)]),
     ]);
 }
 
