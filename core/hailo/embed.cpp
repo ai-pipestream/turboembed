@@ -235,6 +235,15 @@ Failure Model::gather(uint32_t frames) {
     return {};
 }
 
+void Model::let_go(bool waiting) noexcept {
+    try {
+        if (gather(1) || !waiting) return;
+        (void)infer_->configure();   // released here, at once
+    } catch (...) {
+        // What is still queued starts with the next frame or goes with the model.
+    }
+}
+
 Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint32_t max_ranges,
                         std::unique_ptr<Session> &out) {
     std::lock_guard<std::recursive_mutex> g(model.runs());
@@ -401,15 +410,12 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         if (st != HAILO_SUCCESS) return hailort_failed(st, "activate");
         activation.reset(&cm);
     }
-    // The next run on the device may be another model's from the same HEF.
-    auto own = [](Model *model) noexcept {
-        try {
-            (void)model->gather(1);
-        } catch (...) {
-            // The run's own failure is the one to report.
-        }
-    };
-    std::unique_ptr<Model, decltype(own)> gathering(model_, own);
+    // Whether frames are queued that wait for the rest of their pass. The next
+    // run on the device may be another model's from the same HEF, so a run that
+    // stops short leaves neither them nor its number behind.
+    bool waiting = false;
+    auto let_go = [&waiting](Model *model) noexcept { model->let_go(waiting); };
+    std::unique_ptr<Model, decltype(let_go)> gathering(model_, let_go);
     // Arm before submitting work so an exception cannot leave a live slot
     // in a session that accepts another run.
     unusable_ = true;
@@ -518,6 +524,7 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         }
         s.job = job.release();
         s.busy = true;
+        waiting = left > 1 && (frame + 1) % pass != 0;
         h2d += s.buffers->rows.size() + s.buffers->bias.size() + s.buffers->live.size();
     }
     // Stop waiting after the first failure. Session release detaches the

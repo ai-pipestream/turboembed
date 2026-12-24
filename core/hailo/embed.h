@@ -173,9 +173,19 @@ class Model {
      * first frame alone, and the frames queued meanwhile load every context a
      * second time. HailoRT shares this between all models made from one HEF
      * and nothing else ends the wait, so a run asks for one frame, HailoRT's
-     * own number, before it submits its last frame and whenever it stops
-     * short. Asks only when the number changes. */
+     * own number, before it submits its last frame. Asks only when the number
+     * changes. */
     Failure gather(uint32_t frames);
+
+    /* For a run that stopped short: HailoRT's own number again and, with
+     * frames queued that wait for the rest of their pass, a start for them.
+     * The number alone starts nothing. HailoRT's scheduler looks at its queue
+     * when a frame is queued or done and when a configured model is released,
+     * so this configures the model once more and releases that: 1 ms on a
+     * Hailo-8, about 100 on a Hailo-10H. Another frame would do too, but every
+     * slot can be in flight. Reports nothing: the run has its own failure to
+     * report. */
+    void let_go(bool waiting) noexcept;
 
     /* Releases the configured model under the VDevice lock. Outstanding
      * frame storage has its own lifetime. */
