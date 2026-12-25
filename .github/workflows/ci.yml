@@ -277,9 +277,9 @@ jobs:
         with:
           key: proto-stubs
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: "17"
       # The stub packaging builds :turboembed-grpc with the clients' Gradle
       # wrapper (#2478), cached as in java-jni: the wrapper jar checked
@@ -917,9 +917,9 @@ jobs:
         with:
           key: java-jni
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: "21"
       # Validates clients/gradle/wrapper/gradle-wrapper.jar against Gradle's
       # published checksums and caches the wrapper distribution and the
@@ -943,9 +943,9 @@ jobs:
       - name: the gRPC stub module builds
         working-directory: clients
         run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-grpc:build
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: "25"
       - name: shared API, conformance, JNI, LangChain4j, Spring AI and Panama tests on Java 25
         working-directory: clients
