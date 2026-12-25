@@ -109,6 +109,59 @@ fn a_common_word_or_first_name_is_a_place_only_with_evidence() {
 }
 
 #[test]
+fn the_words_around_a_name_show_a_place() {
+    check(&[
+        ("the city of Denver", &["Denver"]),
+        ("The port of Houston and the streets of Florence", &["Houston", "Florence"]),
+        ("Sofia is the capital of Bulgaria.", &["Sofia"]),
+        ("Alice is a city in Texas.", &["Alice"]),
+        ("The city of Alice is in Texas.", &["Alice"]),
+        ("Shanghai is the largest city in China.", &["Shanghai"]),
+        ("Phoenix was one of the fastest-growing cities", &["Phoenix"]),
+        ("Denver (Colorado)", &["Denver"]),
+        ("Florence (Italy) and Florence (South Carolina, USA)", &["Florence", "Florence"]),
+        ("The Phoenix police said so. The Austin area grew.", &["Phoenix", "Austin"]),
+        ("Houston police said so.", &["Houston"]),
+        ("Welcome to Dallas!", &["Dallas"]),
+        ("They landed at Houston. She arrived at\nCharlotte.", &["Houston", "Charlotte"]),
+        ("Zoë fuhr nach Zürich; the mayor of Liege, née Côté, left.", &["Zürich", "Liege"]),
+    ]);
+}
+
+#[test]
+fn a_form_that_people_stand_in_counts_for_a_name_that_is_no_first_name() {
+    check(&[
+        ("He went to Shanghai.", &["Shanghai"]),
+        ("We visited Shanghai last year.", &["Shanghai"]),
+        ("They met at Phoenix and came to Dallas", &["Phoenix", "Dallas"]),
+        ("Visit Cologne, Geneva or Bologna.", &["Cologne", "Geneva", "Bologna"]),
+        ("She went to Alice and whispered. We visited Charlotte. They met at Florence", &[]),
+        ("He went to Powell's and to Powell’s, and looked at Powell.", &[]),
+        // Shown as a place once, a large city is one in the whole text.
+        (
+            "Houston is hot. She lives in Houston. Austin laughed. He moved to Austin.",
+            &["Houston", "Houston", "Austin"],
+        ),
+    ]);
+}
+
+#[test]
+fn a_name_without_evidence_stays_out() {
+    check(&[
+        ("Florence and Charlotte went home.", &[]),
+        ("Charlotte said she was tired.", &[]),
+        ("I saw Austin at the party.", &[]),
+        ("Sydney hosted the games. Houston has a large port.", &[]),
+        ("Reading police reports is dull. Male residents left.", &[]),
+        ("Alice is a small town girl. Florence is the pride of the city.", &[]),
+        ("Victoria (St. James) and the hand of Alice", &[]),
+        ("He threw it at Alice, and Mary landed at Alice's feet.", &[]),
+        // Two cities, or two family names: the text does not tell.
+        ("Mecca and Medina", &[]),
+    ]);
+}
+
+#[test]
 fn words_of_other_languages_need_evidence_too() {
     check(&[
         ("Hun er sød. Man kan ikke. Como é que foi? Jos haluat.", &[]),

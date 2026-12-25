@@ -1370,6 +1370,12 @@ In what a release holds:
   person's, there and wherever else the text has it without evidence of a
   place: `Lady Warwick`, `Mr. Ogden` and `Jack Lawton` gave the cities of
   those names, and so did every later `Warwick` (#5074).
+- The place-name step reads more forms that show a place, for the names
+  that are also words or first names: `the city of Denver`, `Denver
+  (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,
+  `Welcome to Dallas`, `They landed at Houston`, and for a name that is no
+  common first name `He went to Shanghai` and `We visited Shanghai`
+  (#5072, #5074).
 - The dependency parser takes a sentence of any length, in the gRPC steps
   and in the native API. Its time and memory grew with the cube of the
   words: a sentence of 960 words took 2 GB, one of 2,400 stopped the

@@ -24,13 +24,27 @@ pub(super) fn next_word(after: &str) -> Option<Word<'_>> {
     if gap.is_empty() || gap.matches('\n').count() > 1 {
         return None;
     }
+    word_at(word)
+}
+
+/// As [`next_word`], and a part of a word after a hyphen (`largest` in
+/// `second-largest`) is a word too.
+pub(super) fn next_word_or_part(after: &str) -> Option<Word<'_>> {
+    match after.strip_prefix('-') {
+        Some(part) => word_at(part),
+        None => next_word(after),
+    }
+}
+
+/// The word that `word` starts with.
+fn word_at(word: &str) -> Option<Word<'_>> {
     let end = word.find(|c: char| !(c.is_alphanumeric() || is_apostrophe(c))).unwrap_or(word.len());
     let (word, after) = word.split_at(end);
     let text = word.strip_suffix(['s', 'S']).and_then(|w| w.strip_suffix(is_apostrophe)).unwrap_or(word);
     text.starts_with(char::is_alphanumeric).then_some(Word { text, after })
 }
 
-fn is_apostrophe(c: char) -> bool {
+pub(super) fn is_apostrophe(c: char) -> bool {
     matches!(c, '\'' | '\u{2019}')
 }
 

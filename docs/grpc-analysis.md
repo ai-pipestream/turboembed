@@ -835,10 +835,16 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   does a text all in lower case;
 - a name of one word that is also a common word or a common first or
   family name (*Reading*, *Nice*, *Austin*, *Florence*) needs evidence:
-  a word such as `in`, `near` or `from` before it, `moved to` and the
-  like, a country or a US state after it (`Reading, MA`), or a place next
-  to it in a list (`Boston, Austin and Phoenix`). `Nice is a city` alone
-  is not enough;
+  - before it, a word such as `in`, `near` or `from`, `moved to`,
+    `welcome to`, `landed at` and the like, or `the city of`, `the port
+    of`, `the mayor of`;
+  - after it, a country or a US state (`Reading, MA`, `Denver
+    (Colorado)`), a word such as `police`, `airport` or `suburbs` (`the
+    Phoenix police`), or what a city is said to be (`Sofia is the capital
+    of Bulgaria`, `Alice is a city in Texas`);
+  - a place next to it in a list (`Boston, Austin and Phoenix`);
+  - for a name that is no common first name, `went to`, `visited` or `at`
+    before it (`He went to Shanghai`, and not `She went to Alice`);
 - any other name of one word needs the same evidence at the start of a
   sentence or after a mark when the text also writes the word in lower
   case, in any language (`Tak for det. Mange tak!`);
@@ -853,9 +859,12 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   place (`in Warwick`);
 - a name also ends before a possessive `'s` (`Oslo's harbour`).
 
-It still takes a rare family name for the place where the text has no title
-or first name with it, and the place that starts the name of a team (`the Chicago Bulls`), which no common word
-gives away. A learned entity step tells those apart.
+A name that needs evidence and has none is left out, large city or not
+(`Sydney hosted the games`, `Mecca and Medina`). The step still takes a
+rare family name for the place where the text has no title or first name
+with it, and the place that starts the name of a team (`the Chicago
+Bulls`), which no common word gives away. A learned entity step tells
+those apart.
 
 Several steps match text as written and so read the cased view: the
 rule sentence step (`turbo-sentdetect:rules`), the place-name step
