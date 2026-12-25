@@ -292,15 +292,16 @@ The MiniLM recipes are `bundle/recipes/all-minilm-l6-v2.json` and
 `bundle/recipes/bge-small-en-v1.5-hailo.json` and
 `bundle/recipes/bge-base-en-v1.5-hailo.json` add HEFs and calibration
 texts to the catalogued BGE recipes, so a BGE bundle made by name still
-needs no compiler image. Both BGE recipes use the same 218 texts for
-their Hailo-10H HEFs. BGE-small's first Hailo-10H HEF was 8-bit
-throughout, compiled by 5.4.0. On a Hailo-10H every pooled reference case
-reaches a cosine of 0.953 or more against the F32 reference, the 65
-held-out texts described below reach 0.958 or more against the CPU, and
-`hailortcli run2` runs it at 113 frames/s, the same on HailoRT 5.1.1 and
-5.5.0. Quantized on the short MiniLM texts alone, the compiler's emulator
-gave 0.68 on a 128-token passage. With 16-bit residual adds and
-normalizations the held-out texts reach 0.975, at 91 frames/s.
+needs no compiler image. Both quantize the HEFs of all three chips on the
+same 218 texts. BGE-small's first Hailo-10H HEF was 8-bit throughout,
+compiled by 5.4.0. On a Hailo-10H every pooled reference case
+reaches a cosine of 0.953 or more against the F32 reference, 65 held-out
+texts (empty and one-word texts, sentences, BGE queries and 128-token
+passages) reach 0.958 or more against the CPU, and `hailortcli run2` runs
+it at 113 frames/s, the same on HailoRT 5.1.1 and 5.5.0. Quantized on the
+short MiniLM texts alone, the compiler's emulator gave 0.68 on a 128-token
+passage. With 16-bit residual adds and normalizations the held-out texts
+reach 0.975, at 91 frames/s.
 
 That 8-bit HEF fails the token check: reference case 5, token 1, is at
 0.8906. The recipe's HEF is now compiled as MiniLM's is: Dataflow
@@ -356,10 +357,45 @@ does in a second is not measured.
 | MiniLM, 16-bit normalizations, the 203 texts (`f2065fcb`, manifest `71f9b578`) | minimum 0.964 | minimum 0.939 | 16 of 16 |
 
 The first row is the build BGE-small's recipe named before, with the
-fault of its first Hailo-8 build. BGE-base's HEFs for both chips are
-unchanged and fail the same check on case 0, the empty text: the Hailo-8L
-HEF (`f64ab0d9`) at 0.9224, 13 of 16, and the Hailo-8 HEF (`8f9da0c6`) at
-0.922.
+fault of its first Hailo-8 build.
+
+BGE-base's first HEFs for the two chips were 8-bit throughout, quantized
+on the 180 short texts with `"max"`, and both fail the check on case 0, the
+empty text. The recipe's are quantized on the 218 texts with
+`"outliers": "split"` (see
+[Loud feed-forward neurons](#loud-feed-forward-neurons)), at the default
+optimization. All four on that Compute Module 5, 2026-12-24, frames a
+second from `hailortcli run`, one frame at a time and with
+`--batch-size 32`:
+
+| BGE-base HEF, on a Hailo-8 | Pooled vectors | Token vectors | Conformance | `run` | batch 32 |
+|---|---|---|---|---|---|
+| for a Hailo-8, 8-bit (`8f9da0c6`) | fail, 0.922 on case 0 | fail, 0.922 on case 0 | 13 of 16 | 11.2 | 115 |
+| for a Hailo-8, the loud neurons split off (`6148d2f0`, manifest `1273fe58`) | minimum 0.948 | minimum 0.939 | 16 of 16 | 10.6 | 85 |
+| for a Hailo-8L, 8-bit (`f64ab0d9`) | fail, 0.922 on case 0 | fail, 0.922 on case 0 | 13 of 16 | 10.5 | 83 |
+| for a Hailo-8L, the loud neurons split off (`3be04c78`, manifest `0dfc58f3`) | minimum 0.948 | minimum 0.939 | 16 of 16 | 10.0 | 57 |
+
+How far the first HEFs were off on other texts the reference cases do not
+show. The mean and the lowest cosine between the Hailo-8's vector and the
+CPU's (F32), with BGE's first-token pooling; for either build the Hailo-8L
+HEF gives the same vectors as the Hailo-8 HEF:
+
+| Texts | 8-bit (`8f9da0c6`) | the loud neurons split off (`6148d2f0`) |
+|---|---|---|
+| 200 ArguAna documents, cut to 128 tokens | 0.790, 0.060 | 0.963, 0.857 |
+| 40 sentences and passages | 0.886, 0.610 | 0.969, 0.933 |
+| 99 texts of a few words | 0.933, 0.672 | 0.971, 0.833 |
+| those and 800 random words and strings of a few signs | 0.936, 0.672 | 0.972, 0.833 |
+
+One text takes the Hailo-8 about 94 ms, whatever its length. The chip has
+no memory of its own, so every pass through BGE-base's contexts brings all
+the weights over PCIe: about 85 ms whatever the pass carries, and about
+9 ms for each frame in it. The module's own CPU (four Cortex-A76 cores,
+F32) takes 43 ms for a text of 16 tokens, 153 ms for 64 tokens and 311 ms
+for 128. One text of up to about 35 tokens is therefore faster on the CPU,
+and longer texts and batches are faster on the chip: 32 texts of mixed
+length take under half a second there and 1.8 s on the CPU, and 32 full
+rows take the CPU 10.3 s.
 
 `bundle/recipes/bge-small-en-v1.5-hailo-s256.json` is BGE-small for longer
 texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens. It is a recipe
@@ -687,8 +723,8 @@ there. BGE-base with one row runs at the same 57 frames/s and gives the
 same vectors as with the full bias. On a Hailo-8, MiniLM compiled by 3.34.0
 with one row (`ba0a4878`) gave the same vectors too, at 70.1 frames/s
 against 66.3 and 382 against 366 in batches of 32, so `hef_compile.py` now
-compiles 128-token Hailo-8 and Hailo-8L HEFs with one row. The HEFs their
-recipes name so far take the full bias.
+compiles 128-token Hailo-8 and Hailo-8L HEFs with one row. BGE-base's have
+it. MiniLM's and BGE-small's were compiled before and take the full bias.
 
 ### MiniLM throughput measurements
 
@@ -752,12 +788,12 @@ and 103.6 ms for the default-optimization build in the same session, and
 `hailo8_minilm`, the four long Chapter I passages against CPU Exact. The
 browser windows of the receipt were not run again on it. The Hailo-8
 compiler takes `--a16` from the image
-`turbo-hailo-dfc3@sha256:e8452af1...`, which is the 3.34.0 image of the
-8-bit builds with the current `hef_compile.py`. `conv` and `softmax` are
-not usable `a16` kinds: tried on BGE-base with both compilers, `softmax`
-matches no layer and the model script is refused, and 16 bits for every
-`conv` layer is refused as unsupported on the target. For a Hailo-10H,
-5.5.0 does take the small 16-bit dense layers of
+`turbo-hailo-dfc3@sha256:e8452af1...`, the 3.34.0 image of the 8-bit
+builds with the first `hef_compile.py` that has the setting. `conv` and
+`softmax` are not usable `a16` kinds: tried on BGE-base with both
+compilers, `softmax` matches no layer and the model script is refused, and
+16 bits for every `conv` layer is refused as unsupported on the target.
+Both compilers do take the small 16-bit dense layers of
 [`--outliers split`](#loud-feed-forward-neurons). The measurements below
 are of the 8-bit builds on the original short-text calibration.
 
