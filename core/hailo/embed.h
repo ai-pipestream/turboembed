@@ -16,6 +16,7 @@
 
 #include <hailo/hailort.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -109,10 +110,11 @@ struct Copy {
  * they are at least apart frames from each other: first copies of apart rows,
  * then second and first copies in turn, then the second copies still due. With
  * apart a burst no pass is long enough for both. A run of fewer rows is apart
- * by all of them, and the device starts on the first half (Model::together)
- * while the host fills the next frame. That is measured and not enforced
- * (docs/hailo.md, Rows a run): HailoRT does not say when a pass starts, and
- * to wait for its first output takes such a run 8 to 55 ms longer. */
+ * by all of them, and the device starts on the first half while the host fills
+ * the next frame (Model::together, which also says when the device does not
+ * wait for that half). That is measured and not enforced (docs/hailo.md, Rows
+ * a run): HailoRT does not say when a pass starts, and to wait for its first
+ * output takes such a run 8 to 55 ms longer. */
 Copy copy_of(uint64_t frame, uint32_t rows, uint32_t apart);
 
 // Use the same limit for the SDK batch and the session ring.
@@ -128,12 +130,14 @@ class Model {
     /* The HEF configured on vdevice, checked against desc: two inputs, the
      * rows [seq, hidden] and the bias [seq, heads * seq] or [heads * seq], and one output
      * [seq, hidden]. The lock serializes model and session lifecycles and
-     * runs across every model sharing the vdevice; direct activates and
-     * deactivates the configured model per run (Hailo-10H).
+     * runs across every model sharing the vdevice, and loaded lists them;
+     * direct activates and deactivates the configured model per run
+     * (Hailo-10H).
      * reclaims_refusals says the vdevice runs a local scheduled Hailo-8
      * family device, where a queue-full refusal launched nothing. */
     static Failure load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recursive_mutex &runs,
-                        FrameReservations &frames, Execution mode, bool reclaims_refusals, std::unique_ptr<Model> &out);
+                        std::vector<Model *> &loaded, FrameReservations &frames, Execution mode, bool reclaims_refusals,
+                        std::unique_ptr<Model> &out);
 
     const ModelDesc &desc() const { return desc_; }
     const Stream &rows() const { return rows_; }
@@ -146,7 +150,19 @@ class Model {
      * so a refused create can release its partial object on the same thread. */
     std::recursive_mutex &runs() { return runs_; }
     FrameReservations &frames() { return frames_; }
+
+    /* Configures the model unless it is configured, for whoever uses
+     * configured() next. Bindings made before a drop serve afterwards: they
+     * hold the streams' names and sizes and the session's buffers. */
+    Failure ready();
     hailort::ConfiguredInferModel &configured() { return *configured_; }
+
+    /* Releases the configured model after a run that failed. That ends the
+     * frames the run left in flight, whose callbacks have run when this
+     * returns, if the device still answers. And HailoRT takes no more frames
+     * on a configured model once it has refused a submission or aborted the
+     * streams, so the next run needs a new one in any case (ready). */
+    void drop() noexcept;
     bool direct() const { return mode_ == Execution::Direct10H; }
     bool verify() const { return mode_ != Execution::Standard; }
     /* The frames a run submits for each row. */
@@ -167,44 +183,41 @@ class Model {
      * (copy_of). A run of a burst of rows or more starts at once there: the
      * host sends a frame to that chip as it queues it, the chip would be idle
      * for as long as the frames take to arrive, and the copies are a burst
-     * apart as they are. */
+     * apart as they are. A run also starts at once while another model of the
+     * same HEF is loaded: beside a second configured one HailoRT does not
+     * cancel the frames queued before a submission it refuses. It waits for
+     * them inside run_async, and none would start. */
     uint32_t together(uint32_t rows) const;
 
     /* Has HailoRT's scheduler wait until this many frames are queued, at most
      * a burst, before the device starts on them. By itself it starts on the
      * first frame alone, and the frames queued meanwhile load every context a
-     * second time. HailoRT shares this between all models made from one HEF
-     * and nothing else ends the wait, so a run asks for one frame, HailoRT's
-     * own number, before it submits its last frame. Asks only when the number
-     * changes. */
+     * second time. Nothing else ends the wait, so a run asks for one frame
+     * before it submits its last. HailoRT keeps the number by HEF and beyond
+     * the release of a configured model, so that a run that fails can leave
+     * one behind: a newly configured model asks for its own before its first
+     * frame, and after that only when the number changes. */
     Failure gather(uint32_t frames);
-
-    /* For a run that stopped short: HailoRT's own number again and, with
-     * frames queued that wait for the rest of their pass, a start for them.
-     * The number alone starts nothing. HailoRT's scheduler looks at its queue
-     * when a frame is queued or done and when a configured model is released,
-     * so this configures the model once more and releases that: 1 ms on a
-     * Hailo-8, 90 to 130 on a Hailo-10H. Another frame would do too, but every
-     * slot can be in flight. Reports nothing: the run has its own failure to
-     * report. */
-    void let_go(bool waiting) noexcept;
 
     /* Releases the configured model under the VDevice lock. Outstanding
      * frame storage has its own lifetime. */
     ~Model();
 
   private:
-    Model(std::recursive_mutex &runs, FrameReservations &frames) : runs_(runs), frames_(frames) {}
+    Model(std::recursive_mutex &runs, std::vector<Model *> &loaded, FrameReservations &frames)
+        : runs_(runs), loaded_(loaded), frames_(frames) {}
+
+    bool same_hef(const Model &other) const;
 
     ModelDesc desc_;
     std::shared_ptr<hailort::InferModel> infer_;
     std::unique_ptr<hailort::ConfiguredInferModel> configured_;
     Stream rows_, bias_, live_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;
-    /* What gather last asked for, and whether HailoRT heeds it yet. */
-    uint32_t gathered_ = 1;
-    bool waits_ = false;
+    uint32_t gathered_ = 0;   // what gather last asked of configured_, 0 before it has
+    uint32_t twins_ = 0;      // the other models in loaded_ made from the same HEF
     std::recursive_mutex &runs_;
+    std::vector<Model *> &loaded_;
     FrameReservations &frames_;
     Execution mode_ = Execution::Standard;
     bool reclaims_refusals_ = false;
@@ -228,10 +241,8 @@ class Session {
                           std::unique_ptr<Session> &out);
 
     /* The rows and options of the next run, copied. A token type other
-     * than 0 is refused: the HEF folds type 0 in as a constant. After a
-     * run that failed on the device, write and run are TURBO_E_INVALID_STATE
-     * until the session is released. A refused write leaves nothing
-     * written. */
+     * than 0 is refused: the HEF folds type 0 in as a constant. A refused
+     * write leaves nothing written. */
     Failure write(const Rows &rows);
 
     /* The rows as write takes them, and count ranges of their tokens, copied
@@ -244,7 +255,9 @@ class Session {
     /* Runs every row, pooling and normalizing into out, packed F32: after
      * write, [batch, output_dim], a row's vector at the row's index;
      * after write_ranges, [count, output_dim], a range's vector at the
-     * range's index. h2d and d2h count the frames' bytes. */
+     * range's index. h2d and d2h count the frames' bytes. A run that fails
+     * takes the rows and leaves nothing with the device (Model::drop). The
+     * session can be written and run again. */
     Failure run(float *out, uint64_t &h2d, uint64_t &d2h);
 
     /* Detaches remaining jobs under the VDevice lock. Their frame buffers stay
@@ -254,6 +267,11 @@ class Session {
     uint32_t normalize() const { return rows_.normalize; }
 
   private:
+    /* A slot with its own memory, bound to the model's streams. */
+    Failure open(std::unique_ptr<Slot> &out);
+    /* Lets go of a slot whose frame may still be with the device. Its memory
+     * stays reserved until HailoRT reports completion. */
+    void give_up(Slot &slot);
     void fill(Slot &slot, uint32_t row);
     void pool(const Slot &slot, float *out);
     void mean(const Slot &slot, const int32_t *mask, uint32_t start, uint32_t end);
@@ -270,15 +288,13 @@ class Session {
     std::vector<int32_t> ids_, mask_;
     std::vector<uint8_t> first_frames_; // Hailo-10H repeat check: the outputs whose second copy is not back
     std::vector<double> sum_;   // one row's pooled values, before the cut and the norm
+    /* The bytes of a slot's rows, bias, live and hidden streams, and of the
+     * memory each gets. */
+    std::array<size_t, 4> sizes_{}, allocations_{};
     std::vector<std::unique_ptr<Slot>> slots_;
     bool written_ = false;
-    /* How long a run, and the release, wait for a frame (frame_timeout,
-     * embed.cpp). */
+    /* How long a run waits for a frame (frame_timeout, embed.cpp). */
     std::chrono::milliseconds frame_timeout_{0};
-    /* A failed inference may leave a slot owned by the device, even if
-     * constructing its diagnostic throws. */
-    bool unusable_ = false;
-    std::string broken_;
 };
 
 } // namespace turbo_hailo

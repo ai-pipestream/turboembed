@@ -68,7 +68,7 @@ pub(crate) fn finish_timestamp_minutes(text: &str, starts: &[u32], ends: &[u32],
     }
     let day_clock = token(hi - 1).as_bytes();
     (day_clock.len() == 5
-        && day_clock[2] == b'T'
+        && matches!(day_clock[2], b'T' | b't')
         && day_clock[..2].iter().chain(&day_clock[3..]).all(u8::is_ascii_digit)
         && text.get(ends[hi - 1] as usize..starts[hi] as usize) == Some(":")
         && digits(hi, 2))

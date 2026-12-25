@@ -19,6 +19,7 @@
 #include <mutex>
 #include <new>
 #include <string>
+#include <vector>
 
 namespace turbo_hailo {
 namespace backend {
@@ -64,6 +65,7 @@ struct DeviceEntry {
     FrameReservations &frames;
     std::unique_ptr<hailort::VDevice> vdevice;
     std::recursive_mutex runs;
+    std::vector<Model *> models;   // loaded on vdevice, under runs
 };
 
 struct Context {

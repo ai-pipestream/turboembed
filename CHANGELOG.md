@@ -1245,8 +1245,16 @@ In what a release holds:
   two, two rows take 29% to 38% less. The two copies of a row on a Hailo-10H
   now go in separate passes, where most shared one before. With HailoRT 4 the
   backend sets `HAILO_DISABLE_IDLE_OPT=1` in the process's environment once it
-  finds a device, unless the caller set the variable (docs/hailo.md, Rows a
-  run) (#5000).
+  finds a device, unless the caller set the variable. While two models made
+  from one HEF are loaded on a device, their runs start on the first frame
+  as before (docs/hailo.md, Rows a run) (#5000).
+- hailo: a frame that fails, times out or is refused on a Hailo device now
+  fails its own run and nothing after it. Before, the session took no more
+  rows, and once HailoRT had refused a frame every new session of the
+  model failed too. `turbo-kserve` therefore answered 503 for that model
+  until it was restarted. A run that fails now releases the configured
+  model, which brings its frames back, and the next run configures it
+  again (docs/hailo.md, Sessions) (#5022).
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over
