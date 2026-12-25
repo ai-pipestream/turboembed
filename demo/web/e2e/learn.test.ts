@@ -179,6 +179,53 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
   });
 }
 
+/**
+ * Records, in the page, every pointer and mouse event of a click and
+ * where it landed, for whyNoTab. The listeners are on the window in the
+ * bubble phase, so they run after the link's own and see whether it
+ * cancelled the event.
+ */
+async function watchClicks(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const link = document.querySelector("figure.turbo-block[data-turbo-live=on] p.turbo-open a");
+    const seen: string[] = [];
+    Object.assign(window, { turboClicks: seen });
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "auxclick", "click"]) {
+      window.addEventListener(type, (event) => {
+        const target = event.target as Element | null;
+        const on = target === link ? "the link" : target ? `${target.nodeName.toLowerCase()}.${target.getAttribute("class") ?? ""}` : "nothing";
+        const button = (event as MouseEvent).button;
+        seen.push(`${type} button ${button} on ${on}, prevented ${event.defaultPrevented}, link in the page ${link?.isConnected ?? "none"}`);
+      });
+    }
+  });
+}
+
+/** What the page and the browser show after a middle click on "Open in the Embed tab" that opened no tab. */
+async function whyNoTab(page: Page, typed: string): Promise<string> {
+  const pages = page.context().pages().map((p) => p.url());
+  const inPage = await page.evaluate((text) => {
+    const links = [...document.querySelectorAll<HTMLAnchorElement>("figure.turbo-block p.turbo-open a")];
+    const link = links[0];
+    const box = link?.getBoundingClientRect();
+    const hit = box ? document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) : null;
+    let kept: string;
+    try {
+      kept = localStorage.getItem("turbo-demo.input.embed-texts") === text ? "the typed text" : "something else";
+    } catch (e) {
+      kept = `unreadable (${(e as Error).message})`;
+    }
+    return [
+      `links: ${links.length}, href ${link?.href ?? "none"}`,
+      `at the link's centre: ${hit === link ? "the link" : hit ? `${hit.nodeName.toLowerCase()}.${hit.getAttribute("class") ?? ""}` : "nothing"}`,
+      `alert beside the link: "${document.querySelector("figure.turbo-block p.turbo-open [role=alert]")?.textContent ?? ""}"`,
+      `kept for the Embed tab: ${kept}`,
+      `events: ${((window as unknown as { turboClicks?: string[] }).turboClicks ?? []).join("; ") || "none"}`,
+    ].join("\n");
+  }, typed);
+  return `pages open: ${pages.join(", ")}\n${inPage}`;
+}
+
 test("a block's texts go with the reader to the tab that takes them further", async () => {
   const browser = await chromium.launch();
   try {
@@ -194,7 +241,15 @@ test("a block's texts go with the reader to the tab that takes them further", as
     // A middle click opens the tab beside the lesson with the same texts.
     const beside = "Opened beside the lesson.";
     await block.locator("textarea").fill(beside);
-    const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ button: "middle" })]);
+    await watchClicks(page);
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ button: "middle" })]).catch(
+      async (e: Error) => {
+        // Twice now (issues #4941 and #5094) the click opened no tab, and
+        // a timeout alone does not say why: the same failure, with what
+        // the page saw of the click.
+        throw new Error(`${e.message}\n${await whyNoTab(page, beside)}`);
+      },
+    );
     await tab.locator("#tab-embed:not([hidden]) #embed-texts").waitFor();
     assert.equal(await tab.locator("#embed-texts").inputValue(), beside);
     await tab.close();
