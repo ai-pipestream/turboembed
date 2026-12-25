@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pageOf, type BlockIn } from "../src/viz/blocktree.js";
+import { pageOf, textAt, type BlockIn } from "../src/viz/blocktree.js";
 import { blockReads, blockRow, blockStory, HEADINGS, innermost, pageNote, tableSays } from "../src/viz/blockstory.js";
 import { layersOf } from "../src/viz/pagelayers.js";
 import { code, plain } from "../src/viz/sentence.js";
@@ -143,4 +143,8 @@ test("a row of the table has what came over the wire for a block, and the first 
 test("the line over the figure has the sizes", () => {
   assert.equal(pageNote(PAGE, 3260), "645 bytes of Markdown, 56 blocks nested 7 deep, and a document graph of 3,260 bytes.");
   assert.equal(pageNote(tree(["paragraph"], ["paragraph"]), 90), "1 byte of Markdown, 2 blocks, and a document graph of 90 bytes.");
+});
+
+test("a block that starts with U+FEFF keeps it", () => {
+  assert.equal(textAt(pageOf("\ufeffFogg", []), 0, 7), "\ufeffFogg");
 });

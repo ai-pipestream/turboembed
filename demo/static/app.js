@@ -15689,7 +15689,6 @@ function reservedSays(sent5) {
 }
 
 // demo/web/src/viz/blocktree.ts
-var decoder = new TextDecoder();
 function pageOf(text, found3) {
   const blocks3 = [];
   const within3 = /* @__PURE__ */ new Map();
@@ -15704,7 +15703,7 @@ function pageOf(text, found3) {
   }
   return { text, blocks: blocks3, levels: blocks3.reduce((n3, b) => Math.max(n3, b.level), 0), bytes: new TextEncoder().encode(text), within: within3 };
 }
-var textAt = (page2, start4, end) => decoder.decode(page2.bytes.subarray(start4, end));
+var textAt = (page2, start4, end) => spanDecoder.decode(page2.bytes.subarray(start4, end));
 var textOf2 = (page2, b) => textAt(page2, b.start, b.end);
 var childrenOf = (page2, i) => page2.within.get(i ?? -1) ?? [];
 function pathOf(page2, i) {
@@ -22127,8 +22126,8 @@ var embed2 = recipe({
   // The Embed tab takes texts one per line, and compares models side by side.
   tab: (settings) => ({ tab: "embed", label: "Embed", fields: { "embed-texts": settings.all("text").join("\n") } }),
   draw(box6, answer3, request, ctx) {
-    const decoder2 = new TextDecoder();
-    const texts3 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder2.decode(b));
+    const decoder = new TextDecoder();
+    const texts3 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder.decode(b));
     const figure27 = el("div", {});
     const vectors = vectorsOf(answer3);
     matched(texts3, vectors);

@@ -7,6 +7,7 @@
 import { short as cut } from "../short.js";
 import { oneLine } from "./recallstory.js";
 import { listed } from "./streamstory.js";
+import { spanDecoder } from "./units.js";
 
 /** One block, as the answer's structure layer has it. */
 export interface BlockIn {
@@ -40,8 +41,6 @@ export interface Page {
   within: ReadonlyMap<number, Block[]>;
 }
 
-const decoder = new TextDecoder();
-
 /** The page of `text` and the blocks the server found in it, in the order of the layer: a parent before its children. */
 export function pageOf(text: string, found: readonly BlockIn[]): Page {
   const blocks: Block[] = [];
@@ -59,7 +58,7 @@ export function pageOf(text: string, found: readonly BlockIn[]): Page {
 }
 
 /** The text of a stretch of the page, by bytes. */
-export const textAt = (page: Page, start: number, end: number): string => decoder.decode(page.bytes.subarray(start, end));
+export const textAt = (page: Page, start: number, end: number): string => spanDecoder.decode(page.bytes.subarray(start, end));
 
 /** A block's own text. */
 export const textOf = (page: Page, b: Pick<Block, "start" | "end">): string => textAt(page, b.start, b.end);
