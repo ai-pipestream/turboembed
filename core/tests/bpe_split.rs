@@ -1,6 +1,7 @@
-//! Byte-level BPE with Llama-3's and Qwen2's Split pattern and Qwen2's
-//! NFC normalizer (#906): ids, spans and decode against upstream
-//! `tokenizers` on testdata/tiny-bpe-split, which upstream's trainer made.
+//! Byte-level BPE with Llama-3's, Qwen2's and GPT-OSS's Split pattern
+//! and Qwen2's NFC normalizer (#906): ids, spans and decode against
+//! upstream `tokenizers` on testdata/tiny-bpe-split, which upstream's
+//! trainer made.
 
 mod common;
 
@@ -115,6 +116,8 @@ fn texts() -> Vec<String> {
             "a lone mark \u{301} and \u{e9}\u{301} composed then marked",
             "<mask> <s>x</s> <pad><unk>",
             "before   <mask>   after",
+            "HelloWorld HELLOworld HELLO helloWORLD iPhone McDonald's DON'T ǅungla ʰa aʰ 日本語Abc",
+            "end.\n/next a!\r\n//b /path/to x'LL A'D 'S",
         ]
         .map(str::to_owned),
     );
@@ -279,6 +282,30 @@ fn ignore_merges_and_the_other_pattern_match_upstream() {
     for text in texts() {
         check(&tok, &up, &text, false);
     }
+}
+
+/// The file with GPT-OSS's pattern and merges ignored for a word that is
+/// a piece, as the files of GPT-OSS and models cut from its vocabulary
+/// (Granite Embedding R2 multilingual) have them.
+#[test]
+fn o200k_with_ignore_merges_matches_upstream() {
+    let mut json = base();
+    json["pre_tokenizer"]["pretokenizers"][0]["pattern"]["Regex"] = json!(turbo::bpe::O200K);
+    json["model"]["ignore_merges"] = json!(true);
+    let mut m = manifest_split("BPE_PATTERN_O200K", false);
+    m["tokenizer"]["bpe"]["ignore_merges"] = json!(true);
+    let (_f, tok, up) = tokenizer("o200k", m.clone(), &json);
+    for text in texts() {
+        check(&tok, &up, &text, false);
+    }
+    // The manifest's pattern must be the file's.
+    let mut f = Fixture::with_tokenizer("bpe-split-o200k-bad", m, &tokenizer_json());
+    let mut llama = json.clone();
+    llama["pre_tokenizer"]["pretokenizers"][0]["pattern"]["Regex"] = json!(turbo::bpe::LLAMA3);
+    std::fs::write(f.dir.join("tokenizer.json"), serde_json::to_vec(&llama).unwrap()).unwrap();
+    f.list("tokenizer.json");
+    let e = f.open().unwrap_err();
+    assert!(e.message.contains("Split pattern"), "{e:?}");
 }
 
 /// A file that does not run what the manifest says is refused.

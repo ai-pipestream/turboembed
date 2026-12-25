@@ -44,6 +44,15 @@ pub(in crate::lang) fn b_negated_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
     relate(c, v.last()?, Relation::Until)
 }
 
+/// `no desde las 3`, `no a partir del lunes`: `before` the point, as the
+/// query negates `since`.
+pub(in crate::lang) fn b_negated_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !cue_joins(c) || article_declines(v, c) {
+        return None;
+    }
+    relate(c, v.last()?, Relation::Before)
+}
+
 /// `not before 3pm`.
 pub(crate) const NOT_BEFORE: &[Item] = &[word("not"), word("before"), opt_word("the"), node(DPOINT)];
 

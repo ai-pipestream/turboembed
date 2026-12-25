@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::engine::Grammar;
-use crate::lang::en::time::{AMBIG, ENGLISH_TIMES};
+use crate::lang::en::time::{AMBIG, ENGLISH_TIMES, UNIT};
 
 /// Whether an English relation word or sign takes `the` before `year to
 /// date`. `since the year to date` is the year to date, read from `since
@@ -19,14 +19,15 @@ fn the_year_to_date(v: &[Value], c: &Ctx<'_>) -> bool {
 /// came up`, `after the March on Washington`, `until the may fair`), a
 /// dotted number (`after the 3.5 release`, `driven by the 2.2%
 /// reduction`), or a number that a unit follows, as the unit grammar
-/// reads one there: a measure, money, a currency code or sign, a time
-/// word, a degree or `%` (`after the 1500 meters`, `by the 1/2 inch`,
+/// reads one there (a measure, money, a currency code or sign, a degree
+/// or `%`) or as this grammar's own lexicon names a time unit (`mins`,
+/// `nights`, `weekdays`): `after the 1500 meters`, `by the 1/2 inch`,
 /// `before the 1500 m race`, `before the 2000€ limit`, `before the 2000
-/// hour mark`). A unit of this grammar's own lexicon counts as well,
-/// since the unit grammar lists fewer time words than the lengths read
-/// here (`before the 2000 mins`, `after the 1500 nights`, `since the
-/// 2000 fortnights`). Without the article nothing changes: a bare `may`
-/// asks for its month cue and a dotted day stands after `on`.
+/// mins`. One `weekend` or `quarter` after a year or a date is a stretch
+/// of the calendar and leaves the date alone (`before the 2025 weekend
+/// sale`, `after the 2016 quarter results`). Without the article nothing
+/// changes: a bare `may` asks for its month cue and a dotted day stands
+/// after `on`.
 fn article_names_no_time(c: &Ctx<'_>) -> bool {
     let Some(the) = (c.start..c.end).find(|&i| c.word(i).eq_ignore_ascii_case("the")) else { return false };
     let point = the + 1..c.end;
@@ -41,12 +42,17 @@ fn article_names_no_time(c: &Ctx<'_>) -> bool {
         }
     }
     let amount = point.clone().all(|i| c.lexeme(i).kind != Kind::Word);
+    let time_unit = |next: usize| {
+        let word = c.word(next);
+        let calendar = ["weekend", "quarter"].iter().any(|noun| word.eq_ignore_ascii_case(noun));
+        !calendar && ENGLISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == UNIT)
+    };
     amount
         && c.after().is_some_and(|next| {
             c.joins_previous(next)
                 && (c.punct(next) == Some('%')
-                    || crate::lang::en::unit::unit_after_number(c.word(next), c.raw(next))
-                    || ENGLISH_TIMES.lexicon().lookup(c.word(next)).iter().any(|e| e.dim == UNIT))
+                    || time_unit(next)
+                    || crate::lang::en::unit::unit_after_number(c.word(next), c.raw(next)))
         })
 }
 

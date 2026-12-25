@@ -131,9 +131,6 @@ fn pooling_of(cfg: &Value, file: &str, hidden: u64) -> Result<&'static str> {
     {
         return Err(format!("{file}: word_embedding_dimension {d} is not the hidden size {hidden}"));
     }
-    if cfg["include_prompt"] == false {
-        return Err(format!("{file}: include_prompt is false; the core pools over the prompt's tokens too"));
-    }
     let modes: Vec<&str> = cfg
         .as_object()
         .into_iter()
@@ -141,14 +138,22 @@ fn pooling_of(cfg: &Value, file: &str, hidden: u64) -> Result<&'static str> {
         .filter(|(k, v)| k.starts_with("pooling_mode") && **v == true)
         .map(|(k, _)| k.as_str())
         .collect();
-    match modes.as_slice() {
-        ["pooling_mode_cls_token"] => Ok("POOLING_CLS"),
-        ["pooling_mode_mean_tokens"] => Ok("POOLING_MEAN"),
-        ["pooling_mode_lasttoken"] => Ok("POOLING_LAST"),
-        [one] => Err(format!("{file}: {one} is not a pooling the core computes (cls, mean or last token)")),
-        [] => Err(format!("{file}: no pooling_mode is on")),
-        _ => Err(format!("{file}: {modes:?} are on together; the core pools one way")),
+    let pooling = match modes.as_slice() {
+        ["pooling_mode_cls_token"] => "POOLING_CLS",
+        ["pooling_mode_mean_tokens"] => "POOLING_MEAN",
+        ["pooling_mode_lasttoken"] => "POOLING_LAST",
+        [one] => return Err(format!("{file}: {one} is not a pooling the core computes (cls, mean or last token)")),
+        [] => return Err(format!("{file}: no pooling_mode is on")),
+        _ => return Err(format!("{file}: {modes:?} are on together; the core pools one way")),
+    };
+    // Leaving the prompt out of the pool changes a mean or a last token,
+    // which the core takes over the whole row. The CLS token is the
+    // row's first, before any prompt, so it is the same either way
+    // (granite-embedding-97m-multilingual-r2 sets it false).
+    if cfg["include_prompt"] == false && pooling != "POOLING_CLS" {
+        return Err(format!("{file}: include_prompt is false; the core pools over the prompt's tokens too"));
     }
+    Ok(pooling)
 }
 
 /// The query and document prompts config_sentence_transformers.json

@@ -482,12 +482,15 @@ fn clip_at_reference(span: Span, now: DateTime) -> Option<Span> {
     }
 }
 
-/// The month of a clock on a day the month does not have: `9 del 31 del
-/// mes pasado` read in July. The day names nothing, but the month does,
+/// The month of a day the month does not have, with a clock or without:
+/// `9 del 31 del mes pasado` read in July. The day names nothing, but the month does,
 /// and it is no bound (`hasta las 9 del 31 del mes pasado`): one drawn at
 /// its start would leave the whole month out.
 fn month_without_the_day(p: &Point, now: DateTime) -> Option<Point> {
-    let (DateSpec::RelMonthDay { months, day: 1..=31 }, TimeOfDay::Clock(_)) = (p.date, p.time) else { return None };
+    let (DateSpec::RelMonthDay { months, day: 1..=31 }, TimeOfDay::Clock(_) | TimeOfDay::None) = (p.date, p.time)
+    else {
+        return None;
+    };
     let missing = p.shift.is_zero() && dates(p.date, now)?.readings().all(|(_, d)| d.span.is_none());
     missing.then(|| Point::date(DateSpec::Rel { grain: TimeGrain::Month, n: months.into() }))
 }

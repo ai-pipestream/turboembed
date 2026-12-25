@@ -19,7 +19,7 @@ mod nfc;
 mod split;
 #[cfg(test)]
 use split::{Class, class};
-pub use split::{LLAMA3, QWEN2, split, split_digits};
+pub use split::{LLAMA3, O200K, QWEN2, split, split_cased, split_digits, split_regex};
 
 type Merges = HashMap<u64, (u32, u32), BuildHasherDefault<Fx>>;
 
@@ -32,7 +32,10 @@ pub struct Bpe {
     /// The id of each byte's character, or NONE when the vocabulary has
     /// none.
     byte_ids: Box<[u32; 256]>,
-    unk_id: u32,
+    /// The SPECIAL_UNK id for a byte the vocabulary lacks, or None to
+    /// drop the byte, as upstream does when the model names no unknown
+    /// token.
+    unk_id: Option<u32>,
     add_prefix_space: bool,
     ignore_merges: bool,
     pattern: manifest::BpePattern,
@@ -43,8 +46,9 @@ const NONE: u32 = u32::MAX;
 
 impl Bpe {
     /// The model from the tokenizer file, checked against what the
-    /// manifest says of it. `unk_id` is the manifest's SPECIAL_UNK id.
-    pub fn parse(file: &str, json: &Value, m: &manifest::Bpe, unk_id: u32) -> Result<Bpe> {
+    /// manifest says of it. `unk_id` is the manifest's SPECIAL_UNK id, if
+    /// it has one.
+    pub fn parse(file: &str, json: &Value, m: &manifest::Bpe, unk_id: Option<u32>) -> Result<Bpe> {
         let disagree = |what: &str| invalid(format!("{file}: {what} is not what manifest.json says"));
         let model = &json["model"];
         // A file that names no model type (GPT-2's and RoBERTa's own) is
@@ -67,6 +71,15 @@ impl Bpe {
             if model[key].as_bool().unwrap_or(false) {
                 return Err(invalid(format!("{file}: model.{key}: the core runs byte-level BPE without it")));
             }
+        }
+        // Without a SPECIAL_UNK the core drops a byte the vocabulary
+        // lacks, which upstream does only when the model names no
+        // unknown token.
+        if unk_id.is_none() && !model["unk_token"].is_null() {
+            return Err(invalid(format!(
+                "{file}: model.unk_token is {}, and manifest.json has no SPECIAL_UNK",
+                model["unk_token"]
+            )));
         }
         if model["ignore_merges"].as_bool().unwrap_or(false) != m.ignore_merges {
             return Err(disagree("model.ignore_merges"));
@@ -116,6 +129,11 @@ impl Bpe {
         for (b, id) in byte_ids.iter_mut().enumerate() {
             let mut buf = [0u8; 4];
             *id = vocab.get(&*chars[b].encode_utf8(&mut buf)).copied().unwrap_or(NONE);
+        }
+        if unk_id.is_some() && model["unk_token"].is_null() && byte_ids.contains(&NONE) {
+            return Err(invalid(format!(
+                "{file}: model.unk_token is null, but manifest.json has SPECIAL_UNK and the vocabulary lacks bytes"
+            )));
         }
         Ok(Bpe {
             pieces,
@@ -236,11 +254,10 @@ impl Bpe {
         w.symbols.clear();
         for (i, &b) in bytes.iter().enumerate() {
             let id = self.byte_ids[b as usize];
-            w.symbols.push(Symbol {
-                id: if id == NONE { self.unk_id } else { id },
-                start: i as u32,
-                end: i as u32 + 1,
-            });
+            // A byte with no piece is the unknown token, or with none is
+            // dropped, and its neighbours merge across it, as upstream.
+            let Some(id) = (if id == NONE { self.unk_id } else { Some(id) }) else { continue };
+            w.symbols.push(Symbol { id, start: i as u32, end: i as u32 + 1 });
         }
         w.merge(&self.merges);
         for s in &w.symbols {
@@ -268,8 +285,8 @@ fn check_normalizer(file: &str, n: &Value, nfc: bool) -> Result<()> {
 /// ByteLevel that splits nothing, which never puts a space in front.
 fn check_pre_tokenizer(file: &str, pre: &Value, m: &manifest::Bpe) -> Result<()> {
     let disagree = |what: &str| invalid(format!("{file}: {what} is not what manifest.json says"));
-    let byte_level = match m.pattern {
-        manifest::BpePattern::Gpt2 => {
+    let byte_level = match split_regex(m.pattern) {
+        None => {
             if pre["type"] != "ByteLevel" || !pre["use_regex"].as_bool().unwrap_or(true) {
                 return Err(invalid(format!(
                     "{file}: pre_tokenizer is {}: manifest.json says ByteLevel with GPT-2's pattern",
@@ -278,8 +295,7 @@ fn check_pre_tokenizer(file: &str, pre: &Value, m: &manifest::Bpe) -> Result<()>
             }
             pre
         }
-        p => {
-            let want = if p == manifest::BpePattern::Llama3 { LLAMA3 } else { QWEN2 };
+        Some(want) => {
             let steps = pre["pretokenizers"].as_array().map(Vec::as_slice).unwrap_or_default();
             let [split, byte_level] = steps else {
                 return Err(invalid(format!(

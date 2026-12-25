@@ -172,6 +172,20 @@ class Repo:
         self.git("merge", "-q", "--no-ff", "--no-edit", "main")
         return self.git("rev-parse", "HEAD")
 
+    def on_main(self, path: str, text: str) -> str:
+        """A commit on main that writes `path`, then back to the branch."""
+        self.git("checkout", "-q", "main")
+        self.write(path, text)
+        sha = self.commit(f"main writes {path}")
+        self.git("checkout", "-q", "feature")
+        return sha
+
+    def date_of(self, sha: str) -> str:
+        return self.git("log", "-1", "--format=%cI", sha)
+
+    def touched(self) -> str:
+        return handoff.main_touched_at(gate.Git(self.dir), self.git("rev-parse", "HEAD"), self.git("rev-parse", "main"))
+
     def state(self, events: list[dict], head: str, commits: list[str]) -> tuple[dict, dict]:
         git = gate.Git(self.dir)
         main = self.git("rev-parse", "main")
@@ -251,6 +265,49 @@ class VerdictStateTests(unittest.TestCase):
         self.assertNotEqual(handoff.when(got), handoff.when(repo.git("log", "-1", "--format=%cI", head)))
 
 
+class MainTouchedTests(unittest.TestCase):
+    def test_a_main_commit_on_another_file_cannot_start_a_conflict(self):
+        self.assertEqual(Repo(self).touched(), "")
+
+    def test_the_newest_main_commit_on_a_file_of_the_branch_counts(self):
+        repo = Repo(self)
+        touch = repo.on_main("src/feature.rs", "main's own\n")
+        repo.on_main("docs/later.md", "later\n")
+        self.assertEqual(handoff.when(repo.touched()), handoff.when(repo.date_of(touch)))
+
+    def test_a_merge_into_main_counts_when_it_lands(self):
+        repo = Repo(self)
+        repo.git("checkout", "-q", "-b", "side", "main")
+        repo.write("src/feature.rs", "side\n")
+        side = repo.commit("side writes the file")
+        repo.git("checkout", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "--no-edit", "side")
+        merge = repo.git("rev-parse", "HEAD")
+        repo.git("checkout", "-q", "feature")
+        got = handoff.when(repo.touched())
+        self.assertEqual(got, handoff.when(repo.date_of(merge)))
+        self.assertNotEqual(got, handoff.when(repo.date_of(side)))
+
+    def test_a_main_commit_the_branch_already_merged_does_not_count(self):
+        repo = Repo(self)
+        repo.on_main("src/lib.rs", "two\n")
+        repo.write("src/lib.rs", "three\n")
+        repo.commit("the branch changes the same file")
+        repo.git("merge", "-q", "--no-edit", "-X", "ours", "main")
+        repo.on_main("docs/later.md", "later\n")
+        self.assertEqual(repo.touched(), "")
+
+    def test_without_a_clone_nothing_is_known(self):
+        self.assertEqual(handoff.main_touched_at(gate.Git(None), HEAD, OLD), "")
+
+    def test_the_log_is_read_newest_first_by_file(self):
+        log = "\x012026-12-14T05:00:00+00:00\0\ndocs/a.md\0\x012026-12-14T04:00:00+00:00\0\nsrc/x.rs\0src/y.rs\0"
+        self.assertEqual(handoff.first_touch(log, {"src/y.rs"}), "2026-12-14T04:00:00+00:00")
+        self.assertEqual(handoff.first_touch(log, {"docs/a.md", "src/x.rs"}), "2026-12-14T05:00:00+00:00")
+        self.assertEqual(handoff.first_touch(log, {"README.md"}), "")
+        self.assertEqual(handoff.first_touch("", {"src/x.rs"}), "")
+
+
 class WritersTests(unittest.TestCase):
     def test_an_agents_branch_names_it(self):
         self.assertEqual(handoff.writers(pr("kimi/4050-joined")), ["kimi"])
@@ -328,6 +385,15 @@ class NextPartyTests(unittest.TestCase):
                       party({"grok": record("grok", "BLOCK", body="Checks pending.")}, mergeable=False)):
             self.assertEqual((state["kind"], state["names"], state["why"]), ("author", ["kimi"], "conflict with main"))
             self.assertEqual(state["blocks"], [])
+
+    def test_a_conflict_waits_from_main_touching_the_branchs_files_when_that_is_newer(self):
+        def since(touched: str, code: str = "2026-12-14T09:00:00Z") -> str:
+            return handoff.next_party(pr(mergeable=False), {}, {}, False, None, None, code, touched)["since"]
+
+        self.assertEqual(since("2026-12-15T10:00:00Z"), "2026-12-15T10:00:00Z")
+        self.assertEqual(since("2026-12-13T10:00:00Z"), "2026-12-14T09:00:00Z")
+        self.assertEqual(since(""), "2026-12-14T09:00:00Z")
+        self.assertEqual(since("2026-12-13T10:00:00Z", "2026-12-12T09:00:00Z"), "2026-12-14T08:00:00Z")
 
     def test_a_mergeable_state_github_has_not_worked_out_says_nothing(self):
         self.assertEqual(party(mergeable=None)["kind"], "review")
@@ -546,6 +612,83 @@ class RenderDailyTests(unittest.TestCase):
 
     def test_times_from_github_and_git_read_alike(self):
         self.assertEqual(handoff.when("2026-12-14T09:00:00Z"), handoff.when("2026-12-14T10:00:00+01:00"))
+
+
+class NewlyConflictingTests(unittest.TestCase):
+    def open_pr(self, number: int, mergeable, labels=(), draft=False, state="open") -> dict:
+        return {"number": number, "state": state, "draft": draft, "mergeable": mergeable,
+                "labels": [{"name": name} for name in labels]}
+
+    def test_only_a_conflict_not_yet_labelled_for_its_author_is_handed_off(self):
+        prs = [
+            self.open_pr(5, False),
+            self.open_pr(3, False, ["queue:hold", handoff.REVIEW_LABEL]),
+            self.open_pr(4, False, [handoff.AUTHOR_LABEL]),
+            self.open_pr(6, True),
+            self.open_pr(7, None),
+            self.open_pr(8, False, draft=True),
+            self.open_pr(9, False, state="closed"),
+        ]
+        self.assertEqual(handoff.newly_conflicting(prs), [3, 5])
+
+
+def ci_run(conclusion: str = "failure", event_name: str = "pull_request", links=(12,),
+           path: str = handoff.CI_PATH) -> dict:
+    return {"action": "completed", "workflow_run": {
+        "path": path, "event": event_name, "conclusion": conclusion, "head_sha": HEAD,
+        "pull_requests": [{"number": n} for n in links]}}
+
+
+class EventPrsTests(unittest.TestCase):
+    def test_the_end_of_a_pull_requests_ci_run_names_its_pull_requests(self):
+        self.assertEqual(handoff.event_prs(ci_run("failure")), [12])
+        self.assertEqual(handoff.event_prs(ci_run("success", links=(14, 12))), [12, 14])
+
+    def test_a_cancelled_ci_run_or_one_off_a_pull_request_names_none(self):
+        self.assertEqual(handoff.event_prs(ci_run("cancelled")), [])
+        self.assertEqual(handoff.event_prs(ci_run("failure", "merge_group")), [])
+        self.assertEqual(handoff.event_prs(ci_run("success", "schedule")), [])
+
+    def test_a_failed_pull_request_update_names_none(self):
+        self.assertEqual(handoff.event_prs(ci_run("failure", path=gate.SIGNAL_PATH)), [])
+
+    def test_a_comment_or_review_names_its_pull_request(self):
+        self.assertEqual(handoff.event_prs({"issue": {"number": 9, "pull_request": {}}}), [9])
+        self.assertEqual(handoff.event_prs({"issue": {"number": 9}}), [])
+        self.assertEqual(handoff.event_prs({"pull_request": {"number": 11}, "review": {}}), [11])
+
+
+class VerdictNameTests(unittest.TestCase):
+    def test_a_bracket_that_names_no_reviewer_gives_way_to_the_role_line(self):
+        body = f"ROLE: REVIEWER (kimi)\nCOMMIT: {HEAD}\nVERDICT: BLOCK (FAIL)"
+        self.assertEqual(list(gate.parse_verdicts(body)), [("BLOCK", "kimi", HEAD)])
+
+    def test_a_qualified_pass_or_one_under_another_name_is_not_the_role_lines(self):
+        for bracket in ("pending CI", "conditional", "withdrawn", "nemotron"):
+            body = f"ROLE: REVIEWER (kimi)\nCOMMIT: {HEAD}\nVERDICT: PASS ({bracket})"
+            self.assertEqual(list(gate.parse_verdicts(body)), [("PASS", bracket, HEAD)], bracket)
+            self.assertFalse(gate.counts_as_reviewer(gate.reviewer_key(bracket)), bracket)
+
+    def test_a_bracket_that_names_a_reviewer_or_stands_alone_is_kept(self):
+        for bracket in ("krick fable", "codex-astra", "kimi-4069-first"):
+            body = f"ROLE: REVIEWER (opus)\nCOMMIT: {HEAD}\nVERDICT: PASS ({bracket})"
+            self.assertEqual(list(gate.parse_verdicts(body)), [("PASS", bracket, HEAD)], bracket)
+        self.assertEqual(list(gate.parse_verdicts(f"VERDICT: BLOCK (FAIL) {HEAD}")), [("BLOCK", "FAIL", HEAD)])
+
+
+class WorkflowTests(unittest.TestCase):
+    TEXT = (Path(__file__).resolve().parent.parent / ".github/workflows/pr-handoff.yml").read_text()
+
+    def test_a_red_check_and_a_new_conflict_start_a_run(self):
+        self.assertIn("workflows: [Approval PR update, ci]", self.TEXT)
+        self.assertIn("github.event.workflow_run.name == 'ci' && github.event.workflow_run.conclusion == 'failure'",
+                      self.TEXT)
+        self.assertIn("  push:\n    branches: [main]\n", self.TEXT)
+        self.assertIn("if: github.event_name == 'push'", self.TEXT)
+        self.assertIn("run: python3 -I scripts/pr_handoff.py --conflicts --git-dir .", self.TEXT)
+
+    def test_the_job_on_a_pull_request_head_keeps_the_name_auto_queue_ignores(self):
+        self.assertIn("  handoff:\n    name: pr-handoff\n", self.TEXT)
 
 
 if __name__ == "__main__":

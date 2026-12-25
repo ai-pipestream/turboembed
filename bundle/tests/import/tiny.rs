@@ -96,6 +96,32 @@ fn the_small_modernbert_imports_as_its_hand_sealed_bundle() {
     );
 }
 
+/// The same model gated with SiLU, as Granite Embedding R2
+/// multilingual's ModernBERT is: the checkpoint's hidden_activation
+/// "silu" becomes ACTIVATION_SILU.
+#[test]
+fn the_small_silu_modernbert_imports_as_its_hand_sealed_bundle() {
+    let flags = [
+        "--id",
+        "turboembed/tiny-modernbert-silu",
+        "--source",
+        "https://github.com/ai-pipestream/turboembed",
+        "--commit",
+        "95ce677e0af910f4253adaa244aa2dcc5fd8388e",
+        "--license",
+        "Apache-2.0",
+        "--max-batch",
+        "8",
+    ];
+    imports_as(
+        "modernbert-silu",
+        &root().join("testdata/tiny-modernbert-silu-reference/model"),
+        &flags,
+        "testdata/tiny-modernbert-silu-bundle",
+        "testdata/tiny-modernbert-silu-reference/reference.safetensors",
+    );
+}
+
 #[test]
 fn the_small_nomic_bert_imports_as_its_hand_sealed_bundle() {
     let flags = [

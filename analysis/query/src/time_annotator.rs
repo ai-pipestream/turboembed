@@ -2,8 +2,7 @@
 
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, TimeMention, Times, Tokens};
-use turbo_grammar::TimeAnnotator;
-use turbo_grammar::engine::lexer::in_address;
+use turbo_grammar::{TimeAnnotator, engine::lexer::in_address};
 
 use crate::clock_window::{
     extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation, lone_t_quarter,
@@ -162,6 +161,7 @@ impl QueryTimeAnnotator {
                 } else {
                     num_time
                         || is_en_time_trigger(tok)
+                        || (idx > 0 && phrases::present_phrase_end(text, starts, ends, idx))
                         || crate::possessive::heads_counted_quarter(text, starts, ends, idx)
                 };
             any_trigger |= trig;
@@ -169,6 +169,11 @@ impl QueryTimeAnnotator {
         }
         if !any_trigger {
             return Ok(Times::new(view.id()));
+        }
+        if doc_ref.is_none()
+            && let Some(times) = self.whole_phrase(text, view.id())
+        {
+            return Ok(times);
         }
         // The word right after a signed `la` or `las` can spell the hour.
         let after_signed_article = |i: usize| self.is_spanish && preceding_clock_sign(text, starts, ends, i).is_some();
@@ -205,6 +210,7 @@ impl QueryTimeAnnotator {
                     || (approximate(k) && approximate_time(k + 1, is_trig))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
+                    || (!self.is_spanish && phrases::in_present_phrase(text, starts, ends, k))
                     || (!self.is_spanish && phrases::english_tail(text, starts, ends, k))
                     || (self.is_spanish && crate::roman::numeral_after_siglo(text, starts, ends, k))
                     || (self.is_spanish
@@ -368,12 +374,13 @@ impl QueryTimeAnnotator {
             if byte_lo == start {
                 byte_lo = crate::clock_window::include_iso_year(text, byte_lo);
                 if self.is_spanish {
-                    byte_lo = peeks::spanish_start(text, starts, ends, tok_lo, tok_hi);
+                    byte_lo = peeks::spanish_start(text, starts, ends, tok_lo, tok_hi, out.spans.columns().1.last());
                 }
                 byte_lo = crate::clock_window::include_word_before_length(text, starts, ends, tok_lo, tok_hi, byte_lo);
+            } else if self.is_spanish {
+                byte_lo = peeks::signed_figure_start(text, starts, ends, tok_lo, byte_lo, out.spans.columns().1.last());
             }
-            // English reads an equals sign as part of a year. An equals
-            // sign belonging to a refused comparison stays outside.
+            // English reads `=` as part of a year. One that belongs to a refused comparison stays outside.
             if !self.is_spanish
                 && byte_lo == start
                 && token(tok_lo).len() == 4
@@ -403,7 +410,9 @@ impl QueryTimeAnnotator {
             let joined_lo =
                 [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| keeps(i)).and_then(joined_at);
             let sub_text = &text[byte_lo..byte_hi];
-            let cached = (doc_ref.is_none() && joined_lo.is_none())
+            let cached = (doc_ref.is_none()
+                && joined_lo.is_none()
+                && (self.is_spanish || !phrases::cache_must_peek(text, starts, ends, tok_lo, tok_hi, n)))
                 .then(|| {
                     with_lowercase(sub_text, |lower| self.phrases.binary_search(&lower).ok())
                         .map(|idx| (idx, byte_lo as u32))
@@ -418,6 +427,7 @@ impl QueryTimeAnnotator {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
                                     w.bytes().any(|b| b.is_ascii_digit())
                                         || phrases::changes_cached(text, starts, ends, k, trig_hi, self.is_spanish)
+                                        || (!self.is_spanish && phrases::right_before_now(text, starts, ends, k, trig_lo))
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
                                         // `will last ...` is a verb + duration, not a cached past range.
@@ -461,30 +471,13 @@ impl QueryTimeAnnotator {
                 None if find_lo == tok_lo => byte_lo as u32,
                 None => starts[find_lo],
             };
-            // `Siguientes` already opens a time window. Its event can
-            // start just outside the window in `siguientes a la cirugía`.
-            let hour_word = |i: usize| ["hora", "horas", "hrs", "hs"].iter().any(|unit| word(i, unit));
-            let event_anchor = self.is_spanish
-                && (tok_lo..tok_hi).rev().take(3).any(|i| {
-                    i > tok_lo
-                        && (word(i, "siguiente") || word(i, "siguientes"))
-                        && (word(i - 1, "h") || hour_word(i - 1))
-                });
-            // A signed Spanish window is parsed a word past its end, and
-            // a guarded `or earlier` / `or later` suffix lets the grammar
-            // check the source token after it.
+            let event_anchor = self.is_spanish && peeks::ends_in_following_hours(text, starts, ends, tok_lo, tok_hi);
+            // A signed Spanish window, a guarded `or earlier` / `or later`
+            // suffix, or a window-ending `of` lets the grammar check the next token.
             let ends_in_h = word(tok_hi - 1, "h")
                 || crate::spanish_clock::joined_hour(token(tok_hi - 1))
                 || peeks::ends_in_glued_clock(text, starts, ends, tok_lo, tok_hi);
-            let half_tail = if tok_hi > tok_lo + 1 && (word(tok_hi - 1, "de") || word(tok_hi - 1, "del")) {
-                tok_hi - 1
-            } else {
-                tok_hi
-            };
-            let ends_in_hour_half = half_tail >= tok_lo + 3
-                && crate::spanish_clock::folded_word_eq(token(half_tail - 1), "media")
-                && word(half_tail - 2, "y")
-                && crate::spanish_clock::hour_unit(token(half_tail - 3));
+            let ends_in_hour_half = peeks::ends_in_hour_half(text, starts, ends, tok_lo, tok_hi);
             let half_noun = if self.is_spanish {
                 crate::spanish_clock::hour_half_noun_end(text, starts, ends, tok_lo, tok_hi)
             } else {
@@ -495,7 +488,8 @@ impl QueryTimeAnnotator {
             let peek_only = day_peek
                 || century_peek
                 || (!self.is_spanish
-                    && (peeks::after_workdays(text, starts, ends, tok_lo, tok_hi)
+                    && (phrases::peeks_after_present(text, starts, ends, tok_lo, tok_hi, n)
+                        || peeks::after_workdays(text, starts, ends, tok_lo, tok_hi)
                         || peeks::after_article_amount(text, starts, ends, tok_lo, tok_hi)));
             let mut figure_peek = false;
             let parse_end = if peek_only {
@@ -512,7 +506,7 @@ impl QueryTimeAnnotator {
                 && let Some(end) = signed_window_end(text, sub_text, starts, ends, tok_lo, tok_hi)
             {
                 end
-            } else if event_anchor || self.is_spanish && hour_word(tok_hi - 1) {
+            } else if event_anchor || self.is_spanish && peeks::hour_word(token(tok_hi - 1)) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish
                 && byte_hi < text.len()
@@ -543,7 +537,7 @@ impl QueryTimeAnnotator {
                 if (if whole { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || (m.grain == TimeGrain::Week && crate::clock_window::splits_dutch_week(text, starts, ends, end))
                     || crate::holiday_window::dropped_by_weekend(m, text, starts, ends, start, end)
-                    || (self.is_spanish && !self.spanish_default && lone_t_quarter(&text[start as usize..end as usize]))
+                    || self.read_by_another_language(text, starts, ends, start, end)
                 {
                     return false;
                 }

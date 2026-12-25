@@ -196,11 +196,15 @@ fn b_clock_of_day_named_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Opt
 /// `9 del 15 del mes pasado`, `9 del 15 del mes que viene`, `9 del 15 del mes`.
 fn b_clock_of_day_relative_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
-    let (_, month) = crate::lang::en::time::date::month_of(c, &v[2])?;
+    en::b_clock_date(&[v[0], day_of_relative_month(c, &v[1], &v[2])?], c)
+}
+
+/// `15 del mes pasado`: the day `day` of a month named from the reference.
+pub(super) fn day_of_relative_month(c: &Ctx<'_>, day: &Value, month: &Value) -> Option<Value> {
+    let (_, month) = crate::lang::en::time::date::month_of(c, month)?;
     let crate::time::spec::MonthRef::Rel(months) = month else { return None };
-    let day = u8::try_from(term(&v[1]).0).ok()?;
-    let date = crate::lang::en::time::emit_date(c, DateSpec::RelMonthDay { months, day })?;
-    en::b_clock_date(&[v[0], date], c)
+    let day = u8::try_from(term(day).0).ok()?;
+    crate::lang::en::time::emit_date(c, DateSpec::RelMonthDay { months, day })
 }
 
 /// `6 de mayo`, `6 del 1º`: an hour of a date. A day with no month after a

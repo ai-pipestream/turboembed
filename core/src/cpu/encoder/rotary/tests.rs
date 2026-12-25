@@ -180,3 +180,29 @@ fn a_rotary_row_is_its_own() {
         }
     }
 }
+
+/// A ModernBERT with a SiLU gate, as Granite Embedding R2 multilingual
+/// is, loads, gives the same bits on any number of threads, agrees across
+/// instruction sets, and is not the GELU model's vectors: the gate's
+/// activation is the one the description names.
+#[test]
+fn a_modernbert_gate_runs_silu_when_told() {
+    let lens = [100, 61, 17, 1];
+    let gelu = Model::new(true);
+    let mut silu = Model::new(true);
+    silu.desc.activation = TURBO_ACTIVATION_SILU;
+    assert!(crate::cpu::rotary::check(&turbo_backend_model { tensors: [].as_ptr(), ..silu.desc }).is_ok());
+    let isa = Isa::detect();
+    let one = silu.run(isa, 1, &lens, 100);
+    assert_eq!(bits(&silu.run(isa, 4, &lens, 100)), bits(&one), "4 threads");
+    for other in isas() {
+        let v = silu.run(other, 2, &lens, 100);
+        let worst = v.iter().zip(&one).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        assert!(worst < 1e-4, "{other:?}: the instruction sets differ by {worst}");
+    }
+    let apart = gelu.run(isa, 1, &lens, 100).iter().zip(&one).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(apart > 1e-3, "SiLU's vectors are GELU's to {apart}");
+    let mut tanh = silu.desc;
+    tanh.activation = 3;
+    assert!(crate::cpu::rotary::check(&turbo_backend_model { tensors: [].as_ptr(), ..tanh }).is_err());
+}

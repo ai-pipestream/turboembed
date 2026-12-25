@@ -70,7 +70,7 @@ pub(super) use loose::query_rule as loose_query_rule;
 pub(in crate::lang) use loose::{
     b_after_around, b_before_around, b_since_around, b_until_around, b_until_around_query, opens_range,
 };
-pub(in crate::lang) use negated::{b_negated_after, b_negated_before};
+pub(in crate::lang) use negated::{b_negated_after, b_negated_before, b_negated_since};
 use rules::rr;
 mod rules;
 pub(super) use rules::rules;

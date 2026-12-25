@@ -213,10 +213,11 @@ pub(crate) fn is_es_month(lower: &str, sole_english: bool) -> bool {
 
 #[rustfmt::skip]
 pub(crate) const COMMON_EN_TIME_PHRASES: &[&str] = &[
-    "last friday", "last monday", "last month", "last night", "last quarter", "last saturday", "last sunday",
+    "at present", "at the minute", "at the moment", "at the present time", "at this time", "last friday",
+    "last monday", "last month", "last night", "last quarter", "last saturday", "last sunday",
     "last thursday", "last tuesday", "last wednesday", "last week", "last weekend", "last year", "next friday",
     "next monday", "next month", "next quarter", "next saturday", "next sunday", "next thursday", "next tuesday",
-    "next wednesday", "next week", "next weekend", "next year", "now", "this afternoon", "this evening", "this friday",
+    "next wednesday", "next week", "next weekend", "next year", "now", "right now", "this afternoon", "this evening", "this friday",
     "this monday", "this month", "this morning", "this night", "this quarter", "this saturday", "this sunday",
     "this thursday", "this tuesday", "this wednesday", "this week", "this weekend", "this year", "today", "tomorrow",
     "tomorrow afternoon", "tomorrow evening", "tomorrow morning", "tomorrow night", "tonight", "yesterday",
@@ -403,7 +404,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     with_lowercase(tok, |lower| {
         matches!(
             lower,
-            "a" | "after" | "ago" | "al" | "an" | "and" | "around" | "as" | "at" | "before" | "beginning" | "between"
+            "a" | "about" | "after" | "ago" | "al" | "an" | "and" | "around" | "as" | "at" | "before" | "beginning" | "between"
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
@@ -436,11 +437,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                     .next_back()
                     .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
-            // A vague amount heads a clock length in the window, so the
-            // move_anchor guard sees the amount (`few hours after today
-            // to tomorrow`, #4768). Before a day unit it stays outside:
-            // anchored day windows take whole counts, so a vague-headed
-            // day length must not swallow an independent date
+            // A vague amount heads a clock length in the window, so the move_anchor guard sees the amount
+            // (`few hours after today to tomorrow`, #4768). Before a day unit it stays outside: anchored
+            // day windows take whole counts, so a vague-headed day length must not swallow an independent date
             // (`between 1.5 and a few business days from today` keeps
             // `from today`) or finish an ambiguous mixed range (`from
             // 5.12 until a few days ago` stays declined).
