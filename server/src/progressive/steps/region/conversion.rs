@@ -1,0 +1,64 @@
+//! The step that converts the amounts of a document into the currency a
+//! request names, at the rates of the file the operator gives the server.
+
+use std::sync::Arc;
+
+use turbo_analysis::Annotator;
+use turbo_analysis_layers::{Currency, Date};
+use turbo_numeric::{DocumentMoneyConverter, EcbRates};
+
+use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
+use crate::proto::result::MoneyConversion;
+use crate::state::State;
+
+/// `AnalyzePipelineRequest.money_conversion`.
+const FIELD: u32 = 23;
+
+pub(crate) type Converter = DocumentMoneyConverter<Arc<EcbRates>>;
+
+pub(crate) fn is_step(name: &str) -> bool {
+    matches!(name, Converter::ID | "turbo:money-rates")
+}
+
+fn bad(message: impl Into<String>) -> Failure {
+    Failure::new(TURBO_E_INVALID_ARGUMENT, FIELD, message)
+}
+
+/// The refusal of the step in a request that names no currency.
+pub(crate) fn missing() -> Failure {
+    bad(format!("{} requires money_conversion with the currency to convert into", Converter::ID))
+}
+
+/// The converter of a request, when its steps include the conversion.
+/// Without rates in `state` the step fails when it runs, so that the other
+/// steps of the request still answer.
+pub(crate) fn resolve(
+    state: Option<&State>,
+    step_names: &[&str],
+    options: Option<&MoneyConversion>,
+) -> Result<Option<Converter>, Failure> {
+    let wanted = step_names.iter().any(|s| is_step(s));
+    let options = match (wanted, options) {
+        (false, None) => return Ok(None),
+        (false, Some(_)) => {
+            return Err(bad(format!("money_conversion is set but the steps do not include {}", Converter::ID)));
+        }
+        (true, None) => return Err(missing()),
+        (true, Some(options)) => options,
+    };
+    let target = Currency::parse(&options.target_currency).ok_or_else(|| {
+        bad("money_conversion.target_currency must be an ISO 4217 code of three capital letters, such as EUR")
+    })?;
+    let undated = match options.date_for_undated.as_str() {
+        "" => None,
+        date => Some(
+            Date::parse(date)
+                .ok_or_else(|| bad("money_conversion.date_for_undated must be a date such as 2011-01-27"))?,
+        ),
+    };
+    let rates = state.and_then(|s| s.exchange_rates.clone());
+    let converter = DocumentMoneyConverter::new(rates, target)
+        .with_date_for_undated(undated)
+        .with_minor_unit_rounding(options.round_to_minor_unit);
+    Ok(Some(converter))
+}

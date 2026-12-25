@@ -17,12 +17,13 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use turbo_analysis::{Document, View};
 
 use super::config;
-use super::steps::{StepOptions, compile_analyzer_with_state};
+use super::steps::{StepOptions, compile_analyzer_with_state, is_conversion_step};
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
 use crate::config::{ModelSlot, ProfileConfig};
 use crate::pii_policy::Redaction;
 use crate::proto::result::{
-    AnalyzePipelineRequest, OpenRelationLabel, OpenRelationSchema, OpenSpanSchema, PipelineQuery, ProfileCapabilities,
+    AnalyzePipelineRequest, MoneyConversion, OpenRelationLabel, OpenRelationSchema, OpenSpanSchema, PipelineQuery,
+    ProfileCapabilities,
 };
 use crate::state::State;
 
@@ -230,7 +231,13 @@ fn check(state: &State, at: usize, p: &ProfileConfig) -> Result<ServedProfile, S
         rerank_model: p.model(ModelSlot::Rerank).unwrap_or("").into(),
         qa_model: p.model(ModelSlot::Qa).unwrap_or("").into(),
     });
+    // A stand-in currency, for the step whose currency only a request gives.
+    let conversion = canonical
+        .iter()
+        .any(|s| is_conversion_step(s))
+        .then(|| MoneyConversion { target_currency: "EUR".into(), ..Default::default() });
     let options = StepOptions {
+        conversion: conversion.as_ref(),
         redaction: redaction.as_ref(),
         query: query.as_ref(),
         open_span,

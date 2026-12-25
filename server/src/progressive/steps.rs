@@ -12,15 +12,17 @@ mod concepts;
 pub mod heads;
 mod norm;
 mod query;
+mod region;
 mod relations;
 mod rule_entities;
 mod table_sentences;
 
 pub(super) use norm::is_normalizer_step;
+pub(crate) use region::conversion::is_step as is_conversion_step;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::Redaction;
-use crate::proto::result::{ChunkBudget, ConceptLinkingOptions, PipelineQuery, VocabularyBinding};
+use crate::proto::result::{ChunkBudget, ConceptLinkingOptions, MoneyConversion, PipelineQuery, VocabularyBinding};
 use crate::state::State;
 use crate::vocabulary::ResolvedVocabulary;
 
@@ -122,6 +124,8 @@ pub(crate) struct StepOptions<'a> {
     /// The query, and the models, of the query steps (#3523).
     pub(crate) query: Option<&'a PipelineQuery>,
     pub(crate) concepts: Option<&'a ConceptLinkingOptions>,
+    /// The currency the amounts are converted into.
+    pub(crate) conversion: Option<&'a MoneyConversion>,
     pub(crate) scope: super::cache::CallScope,
 }
 
@@ -163,6 +167,7 @@ pub(crate) fn compile_analyzer_with_state(
         chunk_budget,
         query,
         concepts,
+        conversion,
         scope,
     } = options;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
@@ -178,6 +183,7 @@ pub(crate) fn compile_analyzer_with_state(
     let query = query::resolve(state, &step_vec, query, scope.clone(), profile_name)?;
     query::check_required(state, required_bundles, query.as_ref(), profile_name)?;
     let concepts_plan = concepts::resolve_plan(state, &step_vec, concepts)?;
+    let conversion = region::conversion::resolve(state, &step_vec, conversion)?;
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
         let schema = open_span.ok_or_else(|| bad("turbo:gliner requires open_span labels"))?;
@@ -215,7 +221,7 @@ pub(crate) fn compile_analyzer_with_state(
         embed_cx.as_ref().map(|cx| &*cx.loaded),
         vocabulary,
     )?;
-    let models = Steps { embed_cx, gliner, voters, relation, query, concepts: concepts_plan, scope };
+    let models = Steps { embed_cx, gliner, voters, relation, query, concepts: concepts_plan, conversion, scope };
     compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, chunk_budget), &vocab)
 }
 
@@ -228,6 +234,7 @@ pub(super) struct Steps {
     relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
     query: Option<query::QueryPlan>,
     concepts: Option<concepts::ResolvedConceptsPlan>,
+    conversion: Option<region::conversion::Converter>,
     scope: super::cache::CallScope,
 }
 
@@ -262,7 +269,7 @@ fn compile_pipeline_with(
     (profile_name, redaction, chunk_budget): (&str, Option<&Redaction>, Option<&ChunkBudget>),
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    let Steps { embed_cx, gliner, voters, relation, query, concepts, scope } = models;
+    let Steps { embed_cx, gliner, voters, relation, query, concepts, conversion, scope } = models;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -271,23 +278,31 @@ fn compile_pipeline_with(
     let mut step_vec: Vec<&str> = canonical.iter().map(|s| s.as_ref()).collect();
     block5::append_bound_glossary(&mut step_vec, vocabulary);
     query::with_question(&mut step_vec, query.as_ref());
+    region::with_needed(&mut step_vec, initial_doc);
     let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
     let step_names = expanded.as_slice();
     let who = who(profile_name);
     let mut head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
     let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
-    let geo_instance = rule_entities::Plan::geo_instance(rule_plan.as_ref(), gliner.is_some());
-    let least = least_entity_score(initial_doc, step_names, geo_instance);
+    let beside = gliner.is_some() || region::has_countries(step_names);
+    let geo_instance = rule_entities::Plan::geo_instance(rule_plan.as_ref(), beside);
+    let countries = region::countries_instance(initial_doc, step_names);
+    // The country step passes on what the place-name step wrote, so where it
+    // writes the default entities they are held to the same score.
+    let sure = if region::has_countries(step_names) { countries } else { geo_instance };
+    let least = least_entity_score(initial_doc, step_names, sure);
     if let Some(plan) = &mut head_plan {
         plan.least_entity_score = least;
     }
     // The cased branch is built only for a step that reads cased text.
-    let has_cased_reader =
-        step_names.iter().any(|&s| builtin::reads_cased_view(s) || rule_entities::reads_cased_view(s));
+    let has_cased_reader = step_names
+        .iter()
+        .any(|&s| builtin::reads_cased_view(s) || rule_entities::reads_cased_view(s) || region::reads_cased_view(s));
     let mut norm = norm::NormState::new(step_names, has_cased_reader)?;
     let learned_sentences = head_plan.as_ref().is_some_and(|p| p.learned_sentences);
 
     let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc, step_names);
+    builder = region::with_given(builder, initial_doc, step_names);
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
@@ -310,6 +325,18 @@ fn compile_pipeline_with(
                 continue;
             }
             Err(same) => builder = same,
+        }
+        match region::add_step(builder, name, countries, norm.cased_norm_view) {
+            Ok(next) => {
+                builder = next;
+                continue;
+            }
+            Err(same) => builder = same,
+        }
+        if region::conversion::is_step(name) {
+            let converter = conversion.clone().ok_or_else(region::conversion::missing)?;
+            builder = builder.step(converter.bound());
+            continue;
         }
         if rule_entities::is_rule_entities_step(name) {
             let plan = rule_plan.as_ref().expect("rule-entities plan resolved");

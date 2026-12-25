@@ -1557,6 +1557,25 @@ message AnalyzePipelineRequest
   // Loaded concept schemes and input occurrence families for the
   // turbo:concepts step. Required by that step and refused without it.
   optional ConceptLinkingOptions concepts = 22;
+
+  // What turbo-numeric:converted-money converts the amounts into.
+  // Required by that step and refused without it.
+  optional MoneyConversion money_conversion = 23;
+}
+
+// The currency of the turbo-numeric:converted-money step. The rates are the
+// ones the server was started with (--exchange-rates).
+message MoneyConversion
+{
+  // The ISO 4217 code of the currency to convert into, such as "EUR".
+  string target_currency = 1;
+  // The date to convert at for a document that has no date of its own
+  // (turbo-numeric:document-date), as yyyy-MM-dd. A document with a date is
+  // converted at that one. Empty converts no amount of an undated document.
+  string date_for_undated = 2;
+  // Rounds each converted amount to the smallest unit of the currency, half
+  // to even: cents for USD, whole units for JPY.
+  bool round_to_minor_unit = 3;
 }
 
 // Configuration for the turbo:concepts ontology concept-tagging step.

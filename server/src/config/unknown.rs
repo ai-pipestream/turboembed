@@ -21,6 +21,7 @@ pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--catalog-store",
     "--catalog-user",
     "--config",
+    "--exchange-rates",
     "--http-listen",
     "--listen",
     "--max-message-bytes",

@@ -11,8 +11,8 @@ use std::marker::PhantomData;
 
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{
-    Annotator, Document, Error, Execution, Key, KeyId, ModelRef, ProjectableLayer, Provenance, Refs, Status, View,
-    ViewId,
+    Annotator, Document, Error, Execution, Key, KeyId, Layer, ModelRef, ProjectableLayer, Provenance, Refs, Status,
+    View, ViewId,
 };
 use turbo_analysis_embed::{SubwordAnnotator, align};
 use turbo_analysis_layers::{Entities, Sentences, Structure, Subwords, Tokens};
@@ -52,7 +52,7 @@ pub(super) fn check_required_inputs(doc: &Document, keys: &[KeyId]) -> Option<St
     })
 }
 
-pub(super) fn store_single<L: ProjectableLayer, A: Annotator>(
+pub(super) fn store_single<L: Layer, A: Annotator>(
     out: Box<dyn Any + Send>,
     write_key: Key<L>,
     annotator: &A,

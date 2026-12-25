@@ -207,6 +207,10 @@ pub(crate) struct State {
     /// What an inline policy's key references resolve through.
     #[cfg(feature = "full")]
     pub(crate) pii_resolver: Arc<crate::pii_policy::ServerResolver>,
+    /// The rates `turbo-numeric:converted-money` converts with
+    /// (`--exchange-rates`), when the server is given any.
+    #[cfg(feature = "full")]
+    pub(crate) exchange_rates: Option<Arc<turbo_numeric::EcbRates>>,
     /// Digest-pinned resolver and cache over the vocabulary store (#2013).
     #[cfg(feature = "full")]
     pub(crate) vocabulary_resolver: Arc<crate::vocabulary::VocabularyResolver>,
@@ -308,6 +312,8 @@ impl State {
             #[cfg(feature = "full")]
             pii_resolver: Arc::default(),
             #[cfg(feature = "full")]
+            exchange_rates: None,
+            #[cfg(feature = "full")]
             vocabulary_resolver: Arc::default(),
             #[cfg(feature = "full")]
             concept_schemes: Arc::default(),
@@ -382,6 +388,13 @@ impl State {
     #[cfg(feature = "full")]
     pub(crate) fn with_vocabulary(mut self, store: Option<Arc<crate::vocabulary::Store>>) -> Self {
         self.vocabulary_resolver = Arc::new(crate::vocabulary::VocabularyResolver::new(store));
+        self
+    }
+
+    /// This state converting money with `rates`.
+    #[cfg(feature = "full")]
+    pub(crate) fn with_exchange_rates(mut self, rates: Option<Arc<turbo_numeric::EcbRates>>) -> Self {
+        self.exchange_rates = rates;
         self
     }
 
