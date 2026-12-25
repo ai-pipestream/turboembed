@@ -20,8 +20,7 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
             && on_number_start(text, i)
             && b[i..end].iter().all(u8::is_ascii_digit)
             && on_number_end(text, end)
-            && allocated(b[i], b[i + 1])
-            && check_digit(&b[i..end])
+            && is_routing_number(&b[i..end])
             && !is_named_otherwise(text, i, end);
         if found {
             hits.add_text(
@@ -42,6 +41,11 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
 fn on_number_end(text: &str, end: usize) -> bool {
     let b = text.as_bytes();
     on_end(text, end) && (end + 1 >= b.len() || !matches!(b[end], b'.' | b',') || !b[end + 1].is_ascii_digit())
+}
+
+/// Whether nine digits have a prefix that is given out and pass the check.
+pub(super) fn is_routing_number(digits: &[u8]) -> bool {
+    allocated(digits[0], digits[1]) && check_digit(digits)
 }
 
 fn allocated(first: u8, second: u8) -> bool {

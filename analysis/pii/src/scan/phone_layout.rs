@@ -27,8 +27,8 @@ use super::persons::is_checked;
 use super::reference::is_reference;
 use crate::checksum::mod11::uk_nhs;
 use crate::window::{
-    TenDigits, default_labels, find_any_label, has_kind_label, is_one_of, names_a_person, person_word_in_front,
-    phone_or_nhs, word_in_front, words_after,
+    TenDigits, default_labels, find_any_label, has_kind_label, is_one_of, names_a_person_too, names_ten_digits,
+    person_word_in_front, phone_or_nhs, word_in_front, words_after,
 };
 
 /// The digits of one candidate and, as bit `n`, whether a separator or a
@@ -280,8 +280,8 @@ impl Written<'_> {
             (11, STEUER_ID) => labelled(PiiKind::DeSteuerId),
             // Right after the word a wrong date is a mistyped one.
             (10 | 11, BIRTH_DATE) => {
-                person_word_in_front(text, start, &BETWEEN)
-                    || names_a_person(text, start, end)
+                person_word_in_front(text, start, self.digits.len(), &BETWEEN)
+                    || names_a_person_too(text, start, end)
                     || is_checked(text, start, end)
             }
             _ => false,
@@ -316,7 +316,9 @@ pub(super) fn is_phone_not_nhs(text: &str, start: usize, end: usize) -> bool {
     let b = text.as_bytes();
     let digits: Vec<u8> = b[start..end].iter().copied().filter(u8::is_ascii_digit).collect();
     if end - start == digits.len() {
-        return Written { digits: &digits, breaks: 0 }.compact_phone(text, start, end);
+        let northern = |(word, _): (&str, usize)| !word.eq_ignore_ascii_case("my") && !names_ten_digits(word);
+        return Written { digits: &digits, breaks: 0 }.compact_phone(text, start, end)
+            && !word_in_front(text, start, &BETWEEN).is_some_and(northern);
     }
     !follows_digits(text, start)
         && phone_or_nhs(text, start, end) == Some(TenDigits::Phone)

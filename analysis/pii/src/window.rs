@@ -72,7 +72,10 @@ mod near;
 
 use labels::default_label_phrases;
 pub use labels::default_labels;
-pub(crate) use named::{Named, TenDigits, named_in_sentence, names_a_person, person_word_in_front, phone_or_nhs};
+pub(crate) use named::{
+    Named, TenDigits, has_own_label, named_in_sentence, names_a_person, names_a_person_too, names_ten_digits,
+    person_word_in_front, phone_or_nhs,
+};
 pub(crate) use near::{find_imei_label, is_one_of, word_in_front};
 
 /// Default context-word window width (`N` words on either side) for `kind`:

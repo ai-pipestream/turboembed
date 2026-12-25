@@ -975,11 +975,18 @@ out, how many there are, and the label near them.
   stand in the groups of the module's table or behind a trunk `0`, or together
   (`Telefon 601555012`), but not together after an English word:
   `Call 202555014` lacks a digit. Not read: dates in either order
-  (`Telefon 15032024`, `Fax 01-02-2024`) and two years (`2019-2020`), opening
-  hours (`Telefon 09-12 13-15`, `Tel. 08 00 16 00`), amounts
-  (`601 555 012,50`), and digits with another number right next to them. Nine
-  digits that such a label names are no `fr-siren` and no `aba-routing`, whose
-  check one number in ten passes.
+  (`Telefon 15032024`, `Fax 01-02-2024`) and two years (`2019-2020`), amounts
+  (`601 555 012,50`), and digits with another number right next to them.
+  Opening hours that start with 0 or 2 are told apart only where they are two
+  times with 00, 15, 30 or 45 minutes, the earlier one first, and are written
+  `08 00 16 00`, `0800-1600` or, from eight in the evening, `2000 2400`; pairs
+  with two separators (`09-12 13-15`) are none either. `Tel. 0800 1600`,
+  `Tel. 07 50 16 20` and `Tel. 20 00 24 00` are phones. After `TFN`, also
+  short for Australia's tax file number, a phone starts with 0, and after `GSM`
+  round groups (`GSM 2100 1900`) or a number before the word (`80 gsm 212 245
+  301`) make it none. Nine digits that such a label names are no `fr-siren` and
+  no `aba-routing`, whose check one number in ten passes, unless the sentence
+  has a word for that number too (`SIREN, téléphone : 732 829 320`).
 - Ten or eleven digits with their only separator after the sixth, the
   first six of them a birth date (`070761-4285`), are no phone where the
   nearest word that says what they are is one for a person's number: `CPR`,
@@ -1146,18 +1153,31 @@ but for `nl-bsn`, a birth date that a calendar has.
 - The words are those of the language: `PESEL`; `personnummer`,
   `personnumret`; `CPR`, `CPR-nummer`; `fødselsnummer`; `henkilötunnus`,
   `hetu`; `BSN`, `burgerservicenummer`; `codice fiscale`; `rodné číslo`, `rč`,
-  `r.č.`. `personnummer` is a word of Swedish, Danish and Norwegian, so the
-  check and the length decide.
+  `r.č.`, `rodného č.`. `personnummer` is a word of Swedish, Danish and
+  Norwegian, so the check and the length decide.
 - Digits that may be a date and a time (`240115-1430`), or a year, a month
   and a serial number (`201201/1234`), need the word as well.
 - The nearest word in the sentence decides, first one before the number,
   then one after it that does not belong to the next number (`811228-9874,
-  tel 070-123 45 67`). After `Telefon` or `Order`, or after another
-  country's word, digits are none of these kinds; a Finnish number with a
-  letter in it and an Italian code are found all the same. A word for
-  another number, such as `NHS`, `CPF`, `Steuer-ID`, `routing`, `tracking`,
-  `passport` or `card`, counts too: `CPR card no. 1001234567` is no
-  `dk-cpr`.
+  tel 070-123 45 67`). A word in parentheses right after the number comes
+  before both, and a word that follows another number and ends its part of the
+  sentence belongs to that one: in `123456789 (passport), 44051401359 (PESEL)`,
+  in `123456789 is my passport, 44051401359 is my PESEL` and in a table with
+  the word after the number, each number has its own. After `Telefon` or
+  `Order`, or after another country's word, digits are none of these kinds; a
+  Finnish number with a letter in it and an Italian code are found all the
+  same. A word for another number, such as `NHS`, `CPF`, `Steuer-ID`, `routing`, `tracking`,
+  `passport` or `card`, counts too: `CPR card no. 0707614285` is no
+  `dk-cpr`. It does not count where it only explains the word before it, or
+  stands beside it in a list or a table's head: `PESEL (tax id): 44051401359`,
+  `PESEL / passport: 44051401359 / AB1234567`. With a comma between them the
+  second word counts (`PESEL, passport: 44051401359` is no `pl-pesel`).
+- Right after a word for the number of a thing, a customer or a release
+  (`Serial`, `Part no.`, `Batch`, `Lot`, `SKU`, `ISBN`, `Token`, `Version`,
+  `Build`, `Model`, `Serienummer`, `Kundnummer`, `Fakturanr` and others in
+  `THINGS`, `analysis/pii/src/scan/reference.rs`) digits are none of these
+  kinds, with the same two exceptions. Other kinds are found after them as
+  before.
 - Digits are no `uk-nhs`, `de-steuer-id`, `br-cpf`, `aba-routing`,
   `fr-siren` or `tracking-number`, whose checks some persons' numbers pass,
   where the nearest word is one for a person's number and they have the

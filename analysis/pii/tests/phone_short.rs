@@ -4,14 +4,16 @@
 //!
 //! No number belongs to a person: the phones are made up. The numbers of
 //! persons are the public examples `tests/persons.rs` lists, some with a
-//! wrong check digit, or have a day 32.
+//! wrong check digit, or have a day 32 or a month 13. `601 555 014` and
+//! `222555016` are phones whose last digit was changed so that they pass the
+//! check of a SIREN and of a routing number.
 
 mod support;
 
 use support::*;
 use turbo_pii::{Extractor, Pack, PiiDetector, PiiKind};
 
-const PHONES: [&str; 72] = [
+const PHONES: [&str; 76] = [
     // Poland and the Czech Republic: nine digits.
     "Tel. 22 555 01 23",
     "Telefon: 601 555 012",
@@ -55,12 +57,17 @@ const PHONES: [&str; 72] = [
     "Tel.nr. 22 555 01 23",
     "Telefonnr. 22 55 01 23",
     "Tlfnr. 22 55 01 23",
+    "TELEFONNR. 22 55 01 23",
     "Mobilnr. 412 34 567",
     "Tfn 08-555 01 23",
     "Tfn: 08-12 34 56",
     "Mob.: 601 555 012",
     "mob. 412 34 567",
     "Gsm 09 555 0123",
+    "GSM: 601 555 010",
+    // Round numbers in pairs, and a freephone number like opening hours.
+    "Tel. 20 00 24 00",
+    "Tlf. 2200 2305",
     "Moja kom\u{f3}rka: 601 555 012",
     "Zadzwo\u{144} na kom\u{f3}rk\u{119} 601 555 012",
     // Finland and Sweden: a trunk zero.
@@ -95,7 +102,7 @@ const PHONES: [&str; 72] = [
     "\u{feff}\u{10c}\u{ed}slo telefonu:\u{a0}601 555 012\u{201c}",
 ];
 
-const NOT_PHONES: [&str; 60] = [
+const NOT_PHONES: [&str; 68] = [
     // No word for a phone right before them.
     "22 555 01 23",
     "601 555 012",
@@ -148,6 +155,17 @@ const NOT_PHONES: [&str; 60] = [
     "Telefon 1234 5678 9012 3456",
     "Tel. 22 555 01 23-7",
     "Tel. A7-601-555-012",
+    // Pairs with two separators.
+    "Tlf. 22 55-01-23",
+    // Opening hours from ten in the evening or later.
+    "Tel. 2000-2400",
+    "Telefon 2000 2200",
+    // A tax file number in Australia, weights of paper and radio bands.
+    "TFN 865414089",
+    "TFN: 865 414 089",
+    "Paper weights, GSM: 200 250 300",
+    "80 gsm 212 245 301",
+    "GSM 2100 1900",
     // Groups no plan writes.
     "Tel. 6 0 1 5 5 5 0 1",
     "Tel. 601 5550 12",
@@ -223,14 +241,25 @@ fn the_number_of_a_person_is_no_phone() {
         "Personnummer: 640823 3235",
         "Fods.: 1964, personnummer 640823-3235",
         "F\u{f8}dselsnummeret mitt er 150445 60192.",
+        "F\u{f8}dselsnummer 011345 60191",
+        "Henkil\u{f6}tunnus (uusi) 070761-4285",
+        "CPR (Danish SSN) 070761-4285",
         "Moje rodn\u{e9} \u{10d}\u{ed}slo je 736028 5164.",
         "Telefonen er 22 55 01 23, mit CPR-nummer 070761-4285",
+        "Moje rodn\u{e9} \u{10d}\u{ed}slo mi je 736332 5163.",
     ] {
         let found = covered(&phones(), text);
         assert!(found.iter().all(|f| f.starts_with("22 ")), "{text}: {found:?}");
     }
     // A phone word nearer to the number, or no word for a person's number.
-    for text in ["CPR og telefon: 070761-4285", "Mit nummer er 070761-4285.", "CPR 1234, telefon 320 161 4285"] {
+    // So does one that is too far off or is for a number of another length.
+    for text in [
+        "CPR was given in the big room, 070761-4285",
+        "BSN 070761-4285",
+        "CPR og telefon: 070761-4285",
+        "Mit nummer er 070761-4285.",
+        "CPR 1234, telefon 320 161 4285",
+    ] {
         assert_eq!(kinds(&phones(), text), ["phone"], "{text}");
     }
     // No birth date has the day 32. Right after the word it is mistyped, and

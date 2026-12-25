@@ -57,6 +57,38 @@ const NAMES: [&str; 48] = [
     "ordrenummer",
     "objedn\u{e1}vka",
 ];
+/// The words right before the number of a thing, a customer or a release. They
+/// keep digits from being a person's number only: a phone or a tax number
+/// after one of them is found as before.
+const THINGS: [&str; 27] = [
+    "serial",
+    "part",
+    "batch",
+    "lot",
+    "sku",
+    "isbn",
+    "token",
+    "version",
+    "build",
+    "model",
+    "serienummer",
+    "serienr",
+    "artikelnummer",
+    "artikelnr",
+    "varenummer",
+    "varenr",
+    "kundnummer",
+    "kundnr",
+    "kundenummer",
+    "kundenr",
+    "fakturanr",
+    "ordernr",
+    "ordrenr",
+    "versjon",
+    "asiakasnumero",
+    "tilausnumero",
+    "laskunumero",
+];
 /// Words between that name and the number.
 const BETWEEN: [&str; 18] = [
     "number",
@@ -91,6 +123,11 @@ fn only_a_phone(text: &str, start: usize) -> bool {
         [b'1', b'-' | b' ', ..] => run(2) == 3 && run(6) == 3 && run(10) == 4,
         _ => false,
     }
+}
+
+/// Whether the word right before the number at `start` is in [`THINGS`].
+pub(super) fn is_a_thing(text: &str, start: usize) -> bool {
+    word_in_front(text, start, &BETWEEN).is_some_and(|(word, _)| is_one_of(word, &THINGS))
 }
 
 /// Whether the digits over `start..end` are a reference number. A phone

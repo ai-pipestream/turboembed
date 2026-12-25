@@ -87,7 +87,7 @@ fn every_kind_in_a_sentence_of_its_language() {
         ("Rodn\u{e9} \u{10d}\u{ed}slo 402115/5160", "cz-rodne-cislo", "402115/5160", "4021155160"),
         // In groups, sixteen hexadecimal digits are no hash.
         ("C.F. ABC DEF 16D44 C000C", "it-codice-fiscale", "ABC DEF 16D44 C000C", "ABCDEF16D44C000C"),
-        ("Personnummer 20870101 1234", "se-personnummer", "20870101 1234", "8701011234"),
+        ("Personnummer 19811228 9874", "se-personnummer", "19811228 9874", "8112289874"),
         // A letter, or sixteen characters, leave no other reading.
         ("Telefon 131052-308T", "fi-henkilotunnus", "131052-308T", "131052-308T"),
         ("Order RSSMRA85T10A562S", "it-codice-fiscale", "RSSMRA85T10A562S", "RSSMRA85T10A562S"),
@@ -124,6 +124,7 @@ fn numbers_that_only_look_like_one() {
         "7360285163",
         "010101/999",
         "Kund 010361+9870",
+        "Kund 811228-9874+12",
         "Pasient 55044560185",
         "Pacient 402115/5160",
         // The word belongs to a phone, or the number to an order.

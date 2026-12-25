@@ -1066,7 +1066,10 @@ In what a release holds:
   `TurboPiiKind`). All are critical and masked with their format kept. The
   check digit has to fit (`dk-cpr` has none) and so does the birth date
   (`nl-bsn` has none); `pl-pesel`, `dk-cpr` and `nl-bsn` need a word for the
-  number near it. The configuration hash of the
+  number near it. In a text with several numbers each takes the word that
+  belongs to it, before it or after it (`123456789 (passport), 44051401359
+  (PESEL)`), and digits after a word such as `Serial` or `Batch` are none of
+  these kinds. The configuration hash of the
   `eu-identity` and `all-structured` packs changes, and a caller's own kind
   with one of these names has to be renamed (#5075).
 

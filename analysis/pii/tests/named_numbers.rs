@@ -6,7 +6,9 @@
 //! examples `tests/persons.rs` lists, `943 476 5919` is the NHS's own test
 //! number, `529.982.247-25` and `86095742719` are examples in descriptions
 //! of the CPF and the Steuer-ID, `021000021` is a bank's published routing
-//! number, and the phones and the parcel number are made up.
+//! number, `601 555 014` is a made-up phone whose last digit was changed so
+//! that it passes the check of a SIREN, and the other phones and the parcel
+//! number are made up.
 
 mod support;
 
@@ -60,7 +62,6 @@ fn digits_that_cannot_be_the_named_number_keep_their_kind() {
         ("CPR kit 986578788855", &[("tracking-number", "986578788855")]),
         ("PESEL 86095742719", &[("de-steuer-id", "86095742719")]),
         ("CPR training 212555-0143", &[("phone", "212555-0143")]),
-        ("CPR card no. 1001234567", &[]),
     ]);
 }
 

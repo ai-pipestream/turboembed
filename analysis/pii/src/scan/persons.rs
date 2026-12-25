@@ -15,7 +15,7 @@
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind, PiiKinds};
 
 use super::national::{JOINERS, on_number_end};
-use super::reference::is_reference;
+use super::reference::{is_a_thing, is_reference};
 use crate::checksum::persons as check;
 use crate::hits::Hits;
 use crate::text::{before, on_end, on_number_start, on_word_start};
@@ -210,8 +210,10 @@ fn allowed(named: Option<Named>, found: &Found, split: bool) -> bool {
     match named {
         Some(Named::Persons(kinds)) => kinds.contains(found.kind),
         Some(Named::Phone) => false,
-        // `CPR card 070761-4285`, but not `CPR card no. 1001234567`.
-        Some(Named::Other) => !found.needs_word && (split || !LABEL_ONLY.contains(found.kind)),
+        // `CPR card 070761-4285`, but not `CPR card no. 0707614285`.
+        Some(Named::Other(beside)) => {
+            beside.contains(found.kind) || (!found.needs_word && (split || !LABEL_ONLY.contains(found.kind)))
+        }
         None => !found.needs_word,
     }
 }
@@ -287,7 +289,7 @@ fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<u
     // The words are read for the few numbers that pass a check only.
     found.peek()?;
     let named = named_in_sentence(text, i, l.end);
-    if is_reference(text, i, l.end) {
+    if is_reference(text, i, l.end) || is_a_thing(text, i) {
         return None;
     }
     // `Personnummer` is a word of Danish too. Digits that are a Swedish number
@@ -320,7 +322,8 @@ fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<u
 /// are a person's number by their layout and check.
 pub(super) fn is_checked(text: &str, start: usize, end: usize) -> bool {
     let known = |f: Found| f.algorithm.is_some() && !f.needs_word;
-    matches!(named_in_sentence(text, start, end), None | Some(Named::Other))
+    matches!(named_in_sentence(text, start, end), None | Some(Named::Other(_)))
+        && !is_a_thing(text, start)
         && (finnish(text, start).is_some_and(|(e, _)| e == end)
             || read(text, start).filter(|l| l.end == end).is_some_and(|l| candidates(&l).any(known)))
 }
