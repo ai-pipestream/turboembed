@@ -10,6 +10,7 @@ use turbo_analysis_layers::{
     DAY_SECONDS, Date, Granularity, Portion, Relation, TemporalValue, TimeGrain, TimeKind, TimeMention,
 };
 
+use super::offset_clock_text::names_clock;
 use crate::lang_model::compose_es_accents;
 use crate::model::{FilterKind, QueryFilter, resolve_temporal_value_range};
 
@@ -89,11 +90,13 @@ fn counted(words: &[String], language: Language) -> Option<(&[String], &str)> {
 }
 
 /// A bare counted offset the grammar read: its span, the period of its
-/// unit that it lands in, and the day it lands on.
+/// unit that it lands in, the day it lands on, and whether it is an
+/// English count in digits (`3 weeks ago`).
 pub(super) struct Offset {
     span: Span,
     period: TemporalValue,
     day: Date,
+    digits: bool,
 }
 
 /// The bare counted offset `m` is, if it is one: a day the grammar moved
@@ -126,7 +129,8 @@ pub(super) fn bare_offset(span: Span, surface: &str, m: &TimeMention<'_>, langua
         return None;
     }
     let day = Date::from_epoch_day(start / DAY_SECONDS)?;
-    Some(Offset { span, period: TemporalValue::of_date(day, granularity), day })
+    let digits = language == Language::English && count.iter().all(|w| w.bytes().all(|b| b.is_ascii_digit()));
+    Some(Offset { span, period: TemporalValue::of_date(day, granularity), day, digits })
 }
 
 /// Whether only words that join a day to its clock or its date stand
@@ -234,6 +238,24 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
                 && !in_the_period(next)
                 && joined(&src[span.end as usize..next.span.start as usize], clock(next))
         });
+        // A clock in the query is read on the day the offset lands on,
+        // whatever words stand between them (`a las 17:00 horas hace un
+        // mes`, `5pm meeting a month ago`). An English count in digits
+        // needs them joined: `5pm meeting 3 weeks ago` is that week.
+        // `and` or `or` alone lists two filters (`5pm or a week ago`).
+        let lists = |gap: &str| matches!(gap.trim(), "and" | "or" | "y" | "o");
+        let listed = i
+            .checked_sub(1)
+            .map(|p| filters[p].span.end)
+            .is_some_and(|end| lists(&src[end.min(span.start) as usize..span.start as usize]))
+            || filters
+                .get(i + 1)
+                .is_some_and(|next| lists(&src[span.end as usize..next.span.start.max(span.end) as usize]));
+        let with_a_clock = !offset.digits
+            && !listed
+            && (filters.iter().any(|f| clock(f) && !in_the_period(f))
+                || names_clock(&src[..span.start as usize])
+                || names_clock(&src[span.end as usize..]));
         let FilterKind::Temporal(t) = &mut filters[i].kind else { continue };
         if !matches!(t.kind, TimeKind::Date | TimeKind::DateRange) || t.modifier.relation != Relation::None {
             continue;
@@ -274,10 +296,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
         let stressed = first.as_deref().is_some_and(|w| matches!(w, "very" | "exact" | "precise" | "particular"));
         let named = day_word
             && (first.as_ref().is_some_and(pointing) || stressed && back.next().as_ref().is_some_and(pointing));
-        // `a las 5 hora de Madrid hace un mes`, on either side.
-        let hora = super::offset_hora::ends_text(&src[..span.start as usize])
-            || super::offset_hora::starts_text(&src[span.end as usize..]);
-        let keeps_day = before || after || named || hora;
+        let keeps_day = before || after || named || with_a_clock;
         let value = if keeps_day { TemporalValue::Day(offset.day) } else { offset.period };
         let (start, end, grain) = resolve_temporal_value_range(value);
         (t.start_epoch_seconds, t.end_epoch_seconds, t.grain) = (start, end, grain);

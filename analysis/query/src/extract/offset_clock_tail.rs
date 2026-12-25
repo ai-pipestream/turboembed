@@ -1,7 +1,8 @@
 //! The words that belong to a clock and stand after it: its time zone
 //! and how exact it is. `at 5pm EST a week ago` and `at 5pm exactly a
 //! week ago` name the same day as `at 5pm a week ago`, so these words
-//! do not part a clock from the offset that follows it.
+//! do not part a clock from an English offset in digits that follows it
+//! (`at 5pm EST 3 weeks ago`).
 
 use turbo_grammar::time::zone::{self, Region};
 
@@ -38,10 +39,6 @@ fn phrase(rest: &str) -> Option<usize> {
     if ends_word && ((2..=5).contains(&capitals) || rest.starts_with('Z') && capitals == 1) {
         return Some(capitals);
     }
-    // `hora local`, `hora de Madrid`.
-    if let Some(len) = super::offset_hora::zone_name(rest) {
-        return Some(len);
-    }
     let mut ends = Vec::with_capacity(3);
     let mut words = Vec::with_capacity(3);
     for word in rest.split_whitespace().take(3) {
@@ -73,17 +70,15 @@ fn phrase(rest: &str) -> Option<usize> {
         || (word(0), word(1), word(2)) == ("on", "the", "dot")
     {
         3
-    } else if region(word(0)) && word(1) == "time"
-        || matches!(
-            (word(0), word(1)),
-            ("lokale" | "plaatselijke" | "nederlandse" | "belgische", "tijd") | ("or", "so") | ("en", "punto")
-        )
-    {
+    } else if region(word(0)) && word(1) == "time" || (word(0), word(1)) == ("or", "so") {
         2
     } else if matches!(
         word(0),
         "local"
             | "central"
+            | "eastern"
+            | "mountain"
+            | "pacific"
             | "sharp"
             | "o'clock"
             | "exactly"
@@ -91,11 +86,10 @@ fn phrase(rest: &str) -> Option<usize> {
             | "approx"
             | "approximately"
             | "ish"
+            | "h"
+            | "hr"
             | "hrs"
-            | "precies"
-            | "ongeveer"
-            | "exactamente"
-            | "aproximadamente"
+            | "hours"
     ) {
         1
     } else {
@@ -123,8 +117,6 @@ mod tests {
             " [UTC] ",
             " British Summer Time ",
             " Z ",
-            " hora local ",
-            " lokale tijd ",
             " o'clock ",
             " o\u{2019}clock ",
             " exactly ",
@@ -133,28 +125,19 @@ mod tests {
             "-ish ",
             " on the dot ",
             " hrs ",
-            " precies ",
+            " hours ",
+            " hours EST ",
+            " Pacific ",
             " sharp EST ",
             " ET ",
             " JST ",
             " AEST ",
             " (ET) ",
             " ET/CT ",
-            " hora peninsular ",
-            " hora canaria ",
-            " hora española ",
-            " hora del este ",
-            " hora del Pacífico ",
-            " hora de España ",
-            " hora de verano ",
-            " hora de Nueva York ",
-            " plaatselijke tijd ",
-            " Nederlandse tijd ",
             " local ",
             " EST sharp ",
             " local time ",
             " Pacific time ",
-            " en punto ",
             " ",
             "",
         ] {
@@ -165,10 +148,6 @@ mod tests {
             (" meeting ", "meeting "),
             (" EST meeting ", "meeting "),
             (" local news ", "news "),
-            (" localidad ", "localidad "),
-            (" hora punta ", "hora punta "),
-            (" argentina ", "argentina "),
-            (" hora local noticias ", "noticias "),
             (" response time ", "response time "),
             (" est. sales ", ". sales "),
             (" or EST ", "or EST "),

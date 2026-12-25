@@ -175,15 +175,6 @@ fn a_zone_named_in_spanish_or_dutch_keeps_the_day() {
         let found = offset(language, query, surface);
         assert_eq!(found, (TimeKind::Date, local(day), end, TimeGrain::Day), "{language} {query}");
     }
-    for (language, query, surface, start, end) in [
-        ("es", "a las 5 hora punta hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
-        ("es", "a las 5 hora local noticias hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
-        ("es", "a las 5 argentina hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
-        ("en", "5pm local news 3 months ago", "3 months ago", "2026-04-01", "2026-05-01"),
-    ] {
-        let found = offset(language, query, surface);
-        assert_eq!((found.0, found.1, found.2), (TimeKind::DateRange, local(start), local(end)), "{language} {query}");
-    }
 }
 
 /// `5 hora de` reads as a length of time in the grammar, so an hour
@@ -245,7 +236,6 @@ fn a_bare_spanish_hour_with_any_zone_keeps_the_day() {
         "llamadas de 5 horas hace un mes",
         "a las 5 horas de vuelo hace un mes",
         "hace un mes a las 5 horas de vuelo",
-        "a las 5 hora de Madrid reunión hace un mes",
         "hora de cierre hace un mes",
     ] {
         let found = offset("es", query, "hace un mes");
@@ -254,5 +244,110 @@ fn a_bare_spanish_hour_with_any_zone_keeps_the_day() {
             (TimeKind::DateRange, local("2026-06-01"), local("2026-07-01")),
             "{query}"
         );
+    }
+}
+
+/// A clock is read on the day the offset lands on, whatever words stand
+/// between the two, in every query language and in either order.
+#[test]
+fn a_clock_keeps_the_day_whatever_stands_between() {
+    type Offsets = [(&'static str, &'static str); 3];
+    let grid: [(&str, &[&str], &[&str], Offsets); 3] = [
+        (
+            "es",
+            &[
+                "a las 5",
+                "a las 17",
+                "a las 17:00",
+                "a las 17.00",
+                "a las cinco",
+                "a las 5 y media",
+                "a la una",
+                "a las 17h",
+                "a las 5 de la tarde",
+                "al mediodía",
+                "de 9 a 17",
+            ],
+            &[
+                "",
+                " horas",
+                " horas, hora local,",
+                " horas (hora local)",
+                " horas local",
+                " peninsular",
+                " argentina",
+                " oficial",
+                " de",
+                " de Madrid",
+                " hora de la costa este",
+                " hora punta",
+                " más o menos",
+                " reunión",
+                " hora local tienda",
+            ],
+            [("hace un mes", "2026-06-14"), ("hace 3 semanas", "2026-06-23"), ("en una semana", "2026-07-21")],
+        ),
+        (
+            "nl",
+            &["om 5 uur", "om 17:00", "om 17.00 uur", "om vijf uur", "om kwart voor zes", "om 5", "van 9 tot 17 uur"],
+            &["", " lokale tijd", " Belgische tijd", " zomertijd", " exact", " stipt", " of zo", " vergadering"],
+            [("een maand geleden", "2026-06-14"), ("3 weken geleden", "2026-06-23"), ("over een week", "2026-07-21")],
+        ),
+        (
+            "en",
+            &["5pm", "at 5pm", "at 17:00", "at 1700", "at 5", "at 5 o'clock", "noon", "from 2pm to 5pm", "after 5pm"],
+            &[
+                "",
+                " hours",
+                " hours EST",
+                " EST",
+                " Peninsular",
+                " Pacific",
+                " New York time",
+                " or thereabouts",
+                " meeting",
+                " team meeting notes",
+                ", meeting",
+            ],
+            [("a month ago", "2026-06-14"), ("three weeks ago", "2026-06-23"), ("in a week", "2026-07-21")],
+        ),
+    ];
+    for (language, clocks, tails, offsets) in grid {
+        // Each clock meets each tail, with the three offsets in turn.
+        let pairs = clocks.iter().flat_map(|clock| tails.iter().map(move |tail| (clock, tail)));
+        for ((clock, tail), (surface, day)) in pairs.zip(offsets.iter().cycle()) {
+            for query in [format!("{clock}{tail} {surface}"), format!("{surface}, {clock}{tail}")] {
+                let end = local(day).map(|s| s + 86_400);
+                let found = offset(language, &query, surface);
+                assert_eq!(found, (TimeKind::Date, local(day), end, TimeGrain::Day), "{language} {query}");
+            }
+        }
+    }
+}
+
+/// An offset in a query with no clock is its period: a count, a length,
+/// a frequency and a noun are none, and a clock joined by `and` or `or`
+/// is listed beside it.
+#[test]
+fn a_query_without_a_clock_leaves_the_period() {
+    for (language, query, surface) in [
+        ("en", "calls over 30 minutes a month ago", "a month ago"),
+        ("en", "every day at 5pm a month ago", "a month ago"),
+        ("en", "sales in 5 stores a month ago", "a month ago"),
+        ("en", "sales at 5 stores a month ago", "a month ago"),
+        ("en", "from 5 to 10 employees a month ago", "a month ago"),
+        ("es", "vendido a las 5 empresas hace un mes", "hace un mes"),
+        ("en", "growth at 5% a month ago", "a month ago"),
+        ("es", "las 5 empresas hace un mes", "hace un mes"),
+        ("es", "de 5 empresas hace un mes", "hace un mes"),
+        ("es", "tienda local hace un mes", "hace un mes"),
+        ("nl", "van 5 winkels een maand geleden", "een maand geleden"),
+        ("nl", "nederlandse tijd een maand geleden", "een maand geleden"),
+        ("en", "5pm or a month ago", "a month ago"),
+        ("es", "a las 5 y hace un mes", "hace un mes"),
+    ] {
+        let found = offset(language, query, surface);
+        let june = (TimeKind::DateRange, local("2026-06-01"), local("2026-07-01"), TimeGrain::Month);
+        assert_eq!(found, june, "{language} {query}");
     }
 }
