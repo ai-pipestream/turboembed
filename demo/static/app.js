@@ -7517,12 +7517,177 @@ function onDoc(l) {
   listeners.push(l);
 }
 
+// demo/web/src/viz/entities.ts
+var PLACE_SCORE = 0.8;
+function isDoubtful(annotator, probability) {
+  return annotator === "turbo-geo:names" && probability !== void 0 && probability > 0 && probability < PLACE_SCORE;
+}
+function keyOf(m) {
+  const name = (m.canonical || m.text).normalize("NFKC").toLocaleLowerCase().split(" ").filter((w) => w.length).join(" ");
+  return `${m.kind}\0${name}`;
+}
+function gather(mentions) {
+  const groups2 = /* @__PURE__ */ new Map();
+  mentions.forEach((m, i) => {
+    if (!m.doubtful) groups2.set(keyOf(m), [...groups2.get(keyOf(m)) ?? [], i]);
+  });
+  const ordered2 = [...groups2.values()].sort((a, b) => b.length - a.length || a[0] - b[0]);
+  const of = new Array(mentions.length).fill(-1);
+  const entities = ordered2.map((members2, e) => {
+    for (const i of members2) of[i] = e;
+    const first = mentions[members2[0]];
+    const counts = /* @__PURE__ */ new Map();
+    for (const i of members2) counts.set(mentions[i].text, (counts.get(mentions[i].text) ?? 0) + 1);
+    const common = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+    return { name: first.canonical || common, kind: first.kind, mentions: members2 };
+  });
+  return { entities, of };
+}
+function link(relations, of) {
+  const edges = /* @__PURE__ */ new Map();
+  for (const r of relations) {
+    const from2 = of[r.subject];
+    const to2 = of[r.object];
+    if (from2 === void 0 || to2 === void 0 || from2 < 0 || to2 < 0 || from2 === to2) continue;
+    const key3 = `${from2}\0${to2}\0${r.kind}`;
+    const e = edges.get(key3);
+    if (e) {
+      e.support += 1;
+      if (r.score !== void 0) e.score = Math.max(e.score ?? r.score, r.score);
+    } else edges.set(key3, { from: from2, to: to2, kind: r.kind, support: 1, score: r.score });
+  }
+  return [...edges.values()];
+}
+function layout(n2, edges, w, h, pad = 40) {
+  if (n2 === 0) return [];
+  if (n2 === 1) return [[w / 2, h / 2]];
+  const rx = w / 2 - pad;
+  const ry = h / 2 - pad;
+  const at = Array.from({ length: n2 }, (_, i) => [w / 2 + rx * Math.cos(2 * Math.PI * i / n2 - Math.PI / 2), h / 2 + ry * Math.sin(2 * Math.PI * i / n2 - Math.PI / 2)]);
+  const ideal = 0.8 * Math.sqrt(rx * ry * 4 / n2);
+  for (let step = 0; step < 200; step++) {
+    const heat = (1 - step / 200) * ideal * 0.5;
+    const move = at.map(() => [0, 0]);
+    for (let i = 0; i < n2; i++) {
+      for (let j = i + 1; j < n2; j++) {
+        const dx = at[i][0] - at[j][0];
+        const dy = at[i][1] - at[j][1];
+        const d = Math.max(1, Math.hypot(dx, dy));
+        const push = ideal * ideal / d;
+        move[i][0] += dx / d * push;
+        move[i][1] += dy / d * push;
+        move[j][0] -= dx / d * push;
+        move[j][1] -= dy / d * push;
+      }
+    }
+    for (const e of edges) {
+      const dx = at[e.from][0] - at[e.to][0];
+      const dy = at[e.from][1] - at[e.to][1];
+      const d = Math.max(1, Math.hypot(dx, dy));
+      const pull = d * d / (ideal * 2.5);
+      move[e.from][0] -= dx / d * pull;
+      move[e.from][1] -= dy / d * pull;
+      move[e.to][0] += dx / d * pull;
+      move[e.to][1] += dy / d * pull;
+    }
+    for (let i = 0; i < n2; i++) {
+      const cx = w / 2 - at[i][0];
+      const cy = (h / 2 - at[i][1]) * (rx / ry);
+      const far = Math.hypot(cx, cy);
+      move[i][0] += cx * far / (ideal * 6);
+      move[i][1] += cy * far / (ideal * 6);
+      const d = Math.max(1e-9, Math.hypot(move[i][0], move[i][1]));
+      const by = Math.min(d, heat);
+      at[i][0] = Math.max(pad, Math.min(w - pad, at[i][0] + move[i][0] / d * by));
+      at[i][1] = Math.max(pad, Math.min(h - pad, at[i][1] + move[i][1] / d * by));
+    }
+  }
+  const gap = Math.min(64, ideal);
+  for (let step = 0; step < 40; step++) {
+    for (let i = 0; i < n2; i++) {
+      for (let j = i + 1; j < n2; j++) {
+        const dx = at[i][0] - at[j][0] || 0.5 - (i * 7 + j) % 2;
+        const dy = at[i][1] - at[j][1] || 0.5 - (i + j * 3) % 2;
+        const d = Math.hypot(dx, dy);
+        if (d >= gap) continue;
+        const by = (gap - d) / 2;
+        at[i] = [Math.max(pad, Math.min(w - pad, at[i][0] + dx / d * by)), Math.max(pad, Math.min(h - pad, at[i][1] + dy / d * by))];
+        at[j] = [Math.max(pad, Math.min(w - pad, at[j][0] - dx / d * by)), Math.max(pad, Math.min(h - pad, at[j][1] - dy / d * by))];
+      }
+    }
+  }
+  const linked = new Set(edges.flatMap(({ from: from2, to: to2 }) => [from2, to2]));
+  const clearance = Math.min(52, gap);
+  const clear = (x, y) => edges.every(({ from: from2, to: to2 }) => {
+    const [a, b] = at[from2];
+    const dx = at[to2][0] - a, dy = at[to2][1] - b;
+    const t = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / Math.max(1, dx * dx + dy * dy)));
+    return Math.hypot(x - a - t * dx, y - b - t * dy) >= clearance;
+  });
+  at.forEach(([x, y], i) => {
+    if (linked.has(i) || clear(x, y)) return;
+    for (const radius of [gap, gap * 1.5, gap * 2]) {
+      for (let k = 0; k < 12; k++) {
+        const a = x + radius * Math.cos(k * Math.PI / 6);
+        const b = y + radius * Math.sin(k * Math.PI / 6);
+        if (a < pad || a > w - pad || b < pad || b > h - pad) continue;
+        if (at.every(([u, v], j) => j === i || Math.hypot(a - u, b - v) >= gap) && clear(a, b)) {
+          at[i] = [a, b];
+          return;
+        }
+      }
+    }
+  });
+  return at;
+}
+function together(mentions, of, sentences) {
+  const pairs2 = /* @__PURE__ */ new Map();
+  for (const s2 of sentences) {
+    const inside = [...new Set(mentions.flatMap((m, i) => m.start >= s2.start && m.end <= s2.end && of[i] >= 0 ? [of[i]] : []))].sort((a, b) => a - b);
+    for (let i = 0; i < inside.length; i++) {
+      for (let j = i + 1; j < inside.length; j++) {
+        const key3 = `${inside[i]}\0${inside[j]}`;
+        const p = pairs2.get(key3) ?? { from: inside[i], to: inside[j], count: 0 };
+        p.count += 1;
+        pairs2.set(key3, p);
+      }
+    }
+  }
+  return [...pairs2.values()];
+}
+function finest(spans) {
+  return spans.filter((a) => a.end > a.start && !spans.some((b) => b !== a && b.end > b.start && b.start >= a.start && b.end <= a.end && (b.start !== a.start || b.end !== a.end))).filter((a, i, all) => all.findIndex((b) => b.start === a.start && b.end === a.end) === i).sort((a, b) => a.start - b.start);
+}
+function sentenceAt(text, spans, offset) {
+  const s2 = spans.find((x) => offset >= x.start && offset < x.end);
+  return s2 ? text.slice(s2.start, s2.end).trim() : text.slice(Math.max(0, offset - 60), offset + 60).trim();
+}
+function kindSlots(kinds2, cap) {
+  const slots = /* @__PURE__ */ new Map();
+  for (const k of kinds2) if (!slots.has(k)) slots.set(k, Math.min(slots.size, cap - 1));
+  return slots;
+}
+
 // demo/web/src/marks.ts
 function layerKey(layer, instance) {
   return `${layer}#${instance}`;
 }
 function layerName(layer, instance) {
   return instance ? `${layer} [${instance}]` : layer;
+}
+function withDoubt(segs, layers) {
+  const by = new Map(layers.map((l) => [layerKey(l.layer, l.instance), l.annotator]));
+  const names2 = /* @__PURE__ */ new Set();
+  const flagged = segs.map((s2) => ({
+    text: s2.text,
+    annotations: s2.annotations.map((a) => {
+      const key3 = layerKey(a.layer, a.instance);
+      const doubtful = isDoubtful(by.get(key3) ?? "", a.score);
+      if (doubtful) names2.add(`${key3}#${a.item}`);
+      return { layer: a.layer, instance: a.instance, item: a.item, label: a.label, score: a.score, doubtful };
+    })
+  }));
+  return { segs: flagged, doubtful: names2.size };
 }
 var NAMING = ["entities", "pii", "numbers", "language"];
 function names(layer) {
@@ -7543,7 +7708,7 @@ function kept2(anns, filter2) {
   return filter2.size ? anns.filter((a) => filter2.has(layerKey(a.layer, a.instance))) : anns;
 }
 function painted(anns, filter2, lead) {
-  let show4 = kept2(anns, filter2);
+  let show4 = kept2(anns, filter2).filter((a) => !a.doubtful);
   if (!filter2.size && lead !== "all") show4 = show4.filter((a) => lead === "naming" ? rank(a) === 0 : sentence2(a));
   return [...show4].sort((x, y) => rank(x) - rank(y));
 }
@@ -7551,7 +7716,7 @@ function sentence2(a) {
   return a.layer.toLowerCase().includes("sentences");
 }
 function leadOf(segs) {
-  if (segs.some((s2) => s2.annotations.some((a) => rank(a) === 0))) return "naming";
+  if (segs.some((s2) => s2.annotations.some((a) => rank(a) === 0 && !a.doubtful))) return "naming";
   return segs.some((s2) => s2.annotations.some(sentence2)) ? "sentences" : "all";
 }
 function legend(segs, filter2) {
@@ -7579,7 +7744,7 @@ function found(segs) {
   const items = /* @__PURE__ */ new Map();
   for (const s2 of segs) {
     for (const a of s2.annotations) {
-      if (rank(a) !== 0) continue;
+      if (rank(a) !== 0 || a.doubtful) continue;
       const key3 = `${layerKey(a.layer, a.instance)}#${a.item}`;
       const it = items.get(key3);
       if (it) it.text += s2.text;
@@ -8094,7 +8259,8 @@ async function showWindow() {
       });
       return b;
     });
-    const list5 = foundList(w.segments);
+    const { segs, doubtful } = withDoubt(w.segments, shape);
+    const list5 = foundList(segs);
     $("analyze-found").replaceChildren(...list5 ? [list5] : []);
     const nav = el("div", { class: "nav" });
     const prev = el("button", { type: "button", text: "\u2190 page" });
@@ -8110,7 +8276,8 @@ async function showWindow() {
       s2 ? el("p", { class: "muted", text: `${s2.totalBytes} bytes, ${s2.totalUnits} UTF-16 units, ${s2.viewCount} views, ${s2.layerCount} layers. Pick layer instances to filter text annotations.` }) : "",
       el("div", { class: "chips" }, chips),
       nav,
-      annotated(w.segments, filter),
+      doubtful ? el("p", { class: "muted", text: `${doubtful} ${doubtful === 1 ? "name" : "names"} on this page ${doubtful === 1 ? "is" : "are"} not marked or listed, with a score below ${PLACE_SCORE.toFixed(2)}: doubtful places, and organisations and persons around a place. The layer's own table has each with its score.` }) : "",
+      annotated(segs, filter),
       el("h3", { text: "Heatmap" }),
       heatKey("One row per layer, the document from start to end in 96 steps. Stronger colour is more items or a higher score in that step, relative to the row's greatest."),
       lanesView(heat)
@@ -9061,157 +9228,6 @@ async function init7() {
   } catch (e) {
     say(note5, String(e), "error");
   }
-}
-
-// demo/web/src/viz/entities.ts
-var PLACE_SCORE = 0.8;
-function isDoubtful(annotator, probability) {
-  return annotator === "turbo-geo:names" && probability !== void 0 && probability > 0 && probability < PLACE_SCORE;
-}
-function keyOf(m) {
-  const name = (m.canonical || m.text).normalize("NFKC").toLocaleLowerCase().split(" ").filter((w) => w.length).join(" ");
-  return `${m.kind}\0${name}`;
-}
-function gather(mentions) {
-  const groups2 = /* @__PURE__ */ new Map();
-  mentions.forEach((m, i) => {
-    if (!m.doubtful) groups2.set(keyOf(m), [...groups2.get(keyOf(m)) ?? [], i]);
-  });
-  const ordered2 = [...groups2.values()].sort((a, b) => b.length - a.length || a[0] - b[0]);
-  const of = new Array(mentions.length).fill(-1);
-  const entities = ordered2.map((members2, e) => {
-    for (const i of members2) of[i] = e;
-    const first = mentions[members2[0]];
-    const counts = /* @__PURE__ */ new Map();
-    for (const i of members2) counts.set(mentions[i].text, (counts.get(mentions[i].text) ?? 0) + 1);
-    const common = [...counts].sort((a, b) => b[1] - a[1])[0][0];
-    return { name: first.canonical || common, kind: first.kind, mentions: members2 };
-  });
-  return { entities, of };
-}
-function link(relations, of) {
-  const edges = /* @__PURE__ */ new Map();
-  for (const r of relations) {
-    const from2 = of[r.subject];
-    const to2 = of[r.object];
-    if (from2 === void 0 || to2 === void 0 || from2 < 0 || to2 < 0 || from2 === to2) continue;
-    const key3 = `${from2}\0${to2}\0${r.kind}`;
-    const e = edges.get(key3);
-    if (e) {
-      e.support += 1;
-      if (r.score !== void 0) e.score = Math.max(e.score ?? r.score, r.score);
-    } else edges.set(key3, { from: from2, to: to2, kind: r.kind, support: 1, score: r.score });
-  }
-  return [...edges.values()];
-}
-function layout(n2, edges, w, h, pad = 40) {
-  if (n2 === 0) return [];
-  if (n2 === 1) return [[w / 2, h / 2]];
-  const rx = w / 2 - pad;
-  const ry = h / 2 - pad;
-  const at = Array.from({ length: n2 }, (_, i) => [w / 2 + rx * Math.cos(2 * Math.PI * i / n2 - Math.PI / 2), h / 2 + ry * Math.sin(2 * Math.PI * i / n2 - Math.PI / 2)]);
-  const ideal = 0.8 * Math.sqrt(rx * ry * 4 / n2);
-  for (let step = 0; step < 200; step++) {
-    const heat = (1 - step / 200) * ideal * 0.5;
-    const move = at.map(() => [0, 0]);
-    for (let i = 0; i < n2; i++) {
-      for (let j = i + 1; j < n2; j++) {
-        const dx = at[i][0] - at[j][0];
-        const dy = at[i][1] - at[j][1];
-        const d = Math.max(1, Math.hypot(dx, dy));
-        const push = ideal * ideal / d;
-        move[i][0] += dx / d * push;
-        move[i][1] += dy / d * push;
-        move[j][0] -= dx / d * push;
-        move[j][1] -= dy / d * push;
-      }
-    }
-    for (const e of edges) {
-      const dx = at[e.from][0] - at[e.to][0];
-      const dy = at[e.from][1] - at[e.to][1];
-      const d = Math.max(1, Math.hypot(dx, dy));
-      const pull = d * d / (ideal * 2.5);
-      move[e.from][0] -= dx / d * pull;
-      move[e.from][1] -= dy / d * pull;
-      move[e.to][0] += dx / d * pull;
-      move[e.to][1] += dy / d * pull;
-    }
-    for (let i = 0; i < n2; i++) {
-      const cx = w / 2 - at[i][0];
-      const cy = (h / 2 - at[i][1]) * (rx / ry);
-      const far = Math.hypot(cx, cy);
-      move[i][0] += cx * far / (ideal * 6);
-      move[i][1] += cy * far / (ideal * 6);
-      const d = Math.max(1e-9, Math.hypot(move[i][0], move[i][1]));
-      const by = Math.min(d, heat);
-      at[i][0] = Math.max(pad, Math.min(w - pad, at[i][0] + move[i][0] / d * by));
-      at[i][1] = Math.max(pad, Math.min(h - pad, at[i][1] + move[i][1] / d * by));
-    }
-  }
-  const gap = Math.min(64, ideal);
-  for (let step = 0; step < 40; step++) {
-    for (let i = 0; i < n2; i++) {
-      for (let j = i + 1; j < n2; j++) {
-        const dx = at[i][0] - at[j][0] || 0.5 - (i * 7 + j) % 2;
-        const dy = at[i][1] - at[j][1] || 0.5 - (i + j * 3) % 2;
-        const d = Math.hypot(dx, dy);
-        if (d >= gap) continue;
-        const by = (gap - d) / 2;
-        at[i] = [Math.max(pad, Math.min(w - pad, at[i][0] + dx / d * by)), Math.max(pad, Math.min(h - pad, at[i][1] + dy / d * by))];
-        at[j] = [Math.max(pad, Math.min(w - pad, at[j][0] - dx / d * by)), Math.max(pad, Math.min(h - pad, at[j][1] - dy / d * by))];
-      }
-    }
-  }
-  const linked = new Set(edges.flatMap(({ from: from2, to: to2 }) => [from2, to2]));
-  const clearance = Math.min(52, gap);
-  const clear = (x, y) => edges.every(({ from: from2, to: to2 }) => {
-    const [a, b] = at[from2];
-    const dx = at[to2][0] - a, dy = at[to2][1] - b;
-    const t = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / Math.max(1, dx * dx + dy * dy)));
-    return Math.hypot(x - a - t * dx, y - b - t * dy) >= clearance;
-  });
-  at.forEach(([x, y], i) => {
-    if (linked.has(i) || clear(x, y)) return;
-    for (const radius of [gap, gap * 1.5, gap * 2]) {
-      for (let k = 0; k < 12; k++) {
-        const a = x + radius * Math.cos(k * Math.PI / 6);
-        const b = y + radius * Math.sin(k * Math.PI / 6);
-        if (a < pad || a > w - pad || b < pad || b > h - pad) continue;
-        if (at.every(([u, v], j) => j === i || Math.hypot(a - u, b - v) >= gap) && clear(a, b)) {
-          at[i] = [a, b];
-          return;
-        }
-      }
-    }
-  });
-  return at;
-}
-function together(mentions, of, sentences) {
-  const pairs2 = /* @__PURE__ */ new Map();
-  for (const s2 of sentences) {
-    const inside = [...new Set(mentions.flatMap((m, i) => m.start >= s2.start && m.end <= s2.end && of[i] >= 0 ? [of[i]] : []))].sort((a, b) => a - b);
-    for (let i = 0; i < inside.length; i++) {
-      for (let j = i + 1; j < inside.length; j++) {
-        const key3 = `${inside[i]}\0${inside[j]}`;
-        const p = pairs2.get(key3) ?? { from: inside[i], to: inside[j], count: 0 };
-        p.count += 1;
-        pairs2.set(key3, p);
-      }
-    }
-  }
-  return [...pairs2.values()];
-}
-function finest(spans) {
-  return spans.filter((a) => a.end > a.start && !spans.some((b) => b !== a && b.end > b.start && b.start >= a.start && b.end <= a.end && (b.start !== a.start || b.end !== a.end))).filter((a, i, all) => all.findIndex((b) => b.start === a.start && b.end === a.end) === i).sort((a, b) => a.start - b.start);
-}
-function sentenceAt(text, spans, offset) {
-  const s2 = spans.find((x) => offset >= x.start && offset < x.end);
-  return s2 ? text.slice(s2.start, s2.end).trim() : text.slice(Math.max(0, offset - 60), offset + 60).trim();
-}
-function kindSlots(kinds2, cap) {
-  const slots = /* @__PURE__ */ new Map();
-  for (const k of kinds2) if (!slots.has(k)) slots.set(k, Math.min(slots.size, cap - 1));
-  return slots;
 }
 
 // demo/web/src/viz/model.ts

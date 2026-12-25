@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { colourOf, found, kept, layerKey, layerName, leadOf, legend, painted, rank, type Ann, type Seg } from "../src/marks.js";
+import { colourOf, found, kept, layerKey, layerName, leadOf, legend, painted, rank, withDoubt, type Ann, type Seg } from "../src/marks.js";
 
 const ann = (layer: string, item: number, label = "", instance = ""): Ann => ({ layer, instance, item, label, score: 1 });
 const none = new Set<string>();
@@ -78,4 +78,29 @@ test("what was found is listed by label with each item's whole text", () => {
     { label: "location", texts: ["London"] },
   ]);
   assert.deepEqual(found([{ text: "Ada", annotations: [sentence] }]), []);
+});
+
+test("a doubtful name of the place-name step is counted, and not marked or listed", () => {
+  const at = (score: number, item: number, label: string, instance = ""): Ann => ({ layer: "turbo:entities", instance, item, label, score });
+  // Boston Globe with Boston inside it, then Paris; a model gives the newspaper as well.
+  const segs: Seg[] = [
+    { text: "Boston", annotations: [sentence, at(0.19, 0, "location"), at(0.77, 1, "organization"), at(0.4, 0, "organization", "gliner")] },
+    { text: " Globe", annotations: [sentence, at(0.77, 1, "organization"), at(0.4, 0, "organization", "gliner")] },
+    { text: " in ", annotations: [sentence] },
+    { text: "Paris", annotations: [sentence, at(0.94, 2, "location")] },
+    { text: " Halifax", annotations: [sentence, at(0.01, 3, "location")] },
+  ];
+  const layers = [{ layer: "turbo:entities", instance: "", annotator: "turbo-geo:names" }, { layer: "turbo:entities", instance: "gliner", annotator: "turbo:gliner" }];
+  const got = withDoubt(segs, layers);
+  assert.equal(got.doubtful, 3);
+  assert.deepEqual(got.segs.map((s) => s.text), segs.map((s) => s.text));
+  assert.deepEqual(found(got.segs), [{ label: "organization", texts: ["Boston Globe"] }, { label: "location", texts: ["Paris"] }]);
+  assert.deepEqual(legend(got.segs, none).map((s) => [s.name, s.items]), [["organization", 1], ["location", 1]]);
+  // The layer picked by itself has no more marks; the annotations stay for the panel.
+  const step = new Set([layerKey("turbo:entities", "")]);
+  assert.deepEqual(got.segs.map((s) => painted(s.annotations, step, "naming").length), [0, 0, 0, 1, 0]);
+  assert.equal(got.segs[0].annotations.length, 4);
+  // Without a sure name there are no naming marks, so the sentences are marked.
+  assert.equal(leadOf([got.segs[4]]), "sentences");
+  assert.equal(withDoubt(segs, []).doubtful, 0);
 });
