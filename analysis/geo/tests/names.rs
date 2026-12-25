@@ -8,7 +8,7 @@ use turbo_analysis::{Analyzer, Document, Key, Provenance, Span, Spans, ViewId};
 use turbo_analysis_layers::{Entities, Tokens};
 use turbo_geo::{
     BundledGazetteer, EntryParts, FEATURE_CLASS_CITY, Folder, Gazetteer, GazetteerEntry, GeoPoint, InMemoryGazetteer,
-    NameAnnotator, NameFinder, NameImageError, NameKind, NameScratch,
+    NameAnnotator, NameFinder, NameImageError, NameKind, NamePolicy, NameScratch,
 };
 use turbo_glossary::{Case, ImageBuf, ImageError, MappedGlossaryWriter};
 use turbo_glossary_layers::{EntryIx, Glossary};
@@ -308,10 +308,64 @@ fn the_step_reuses_its_scratch_between_documents() {
         let got: Vec<_> = (0..entities.spans.len())
             .map(|i| (entities.spans.get(turbo_analysis::Ix::new(i as u32)), entities.tokens[i]))
             .collect();
-        let expected: Vec<_> = want.iter().map(|m| (m.span, tokens.spans.within(m.span))).collect();
+        let expected: Vec<_> = want.iter().map(|m| (m.span, tokens.spans.overlapping_range(m.span))).collect();
         assert_eq!(got, expected, "{text:?}");
         assert!(!got.is_empty());
     }
+}
+
+/// The tokens of each name that the step writes over `tokens`.
+fn words_of_the_names(text: &str, tokens: Tokens, policy: NamePolicy) -> Vec<(&str, Vec<&str>)> {
+    let g = BundledGazetteer::get();
+    let finder = NameFinder::from_bytes(image_buf(g.name_image().unwrap()).bytes()).unwrap();
+    let mut step = NameAnnotator::new(finder).with_policy(policy);
+    if policy == NamePolicy::Prose {
+        step = step.with_both_readings();
+    }
+    let mut doc = Document::new(text);
+    doc.add(&Key::DEFAULT, tokens, Provenance::by("test")).unwrap();
+    let analyzer = Analyzer::builder().add(step).given(Key::<Tokens>::DEFAULT).build().unwrap();
+    analyzer.run(std::slice::from_mut(&mut doc)).into_iter().next().unwrap().unwrap();
+    let (entities, tokens) = (doc.get::<Entities>().unwrap(), doc.get::<Tokens>().unwrap());
+    let word = |i: usize| &text[tokens.spans.get(turbo_analysis::Ix::new(i as u32)).range()];
+    let words = |r: &turbo_analysis::IxRange<Tokens>| (r.start.get()..r.end.get()).map(word).collect();
+    entities.spans.iter().zip(&entities.tokens).map(|((_, s), r)| (&text[s.range()], words(r))).collect()
+}
+
+/// `London's` is one token to the word tokenizer: the entity has the span of
+/// the name and that token.
+#[test]
+fn a_name_in_the_possessive_has_the_token_it_is_in() {
+    for mark in ["'", "\u{2019}"] {
+        let text = format!("London{mark}s bridges are old. New York{mark}s are not, and Oslo has few.");
+        let (london, york) = (format!("London{mark}s"), format!("York{mark}s"));
+        let want = [("London", vec![&*london]), ("New York", vec!["New", &*york]), ("Oslo", vec!["Oslo"])];
+        assert_eq!(words_of_the_names(&text, tokens_of(&text), NamePolicy::Prose), want);
+        // The other policy finds a name of whole tokens only.
+        assert_eq!(words_of_the_names(&text, tokens_of(&text), NamePolicy::All), want[2..]);
+        // The longer names, and the places inside them.
+        let text = format!("We met Lord Halifax{mark}s son and read the Boston Globe{mark}s report.");
+        let (halifax, globe) = (format!("Halifax{mark}s"), format!("Globe{mark}s"));
+        let want = [
+            ("Lord Halifax", vec!["Lord", &*halifax]),
+            ("Halifax", vec![&*halifax]),
+            ("Boston", vec!["Boston"]),
+            ("Boston Globe", vec!["Boston", &*globe]),
+        ];
+        assert_eq!(words_of_the_names(&text, tokens_of(&text), NamePolicy::Prose), want);
+    }
+}
+
+/// A caller's own tokens may leave a name out, or may have two names in one.
+#[test]
+fn a_name_has_the_tokens_there_are() {
+    let text = "The Paris-Berlin train stops in Oslo.";
+    let mut spans = Spans::new(ViewId::SOURCE);
+    spans.push(Span::new(0, 3));
+    spans.push(Span::new(4, 16));
+    let tokens = Tokens { spans, sentence: None };
+    let want = [("Paris", vec!["Paris-Berlin"]), ("Berlin", vec!["Paris-Berlin"]), ("Oslo", vec![])];
+    assert_eq!(words_of_the_names(text, tokens, NamePolicy::Prose), want);
 }
 
 #[test]

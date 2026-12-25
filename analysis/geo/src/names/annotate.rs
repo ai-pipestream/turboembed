@@ -13,9 +13,12 @@ use super::{NameFinder, NameKind, NameMatch, NamePolicy, NameScratch, PLACE_SCOR
 /// [`NameFinder`] finds in a view, without overlaps (leftmost, then the
 /// longest), so [`GeocodeAnnotator`](crate::GeocodeAnnotator) and
 /// [`GeoEntityLinker`](crate::GeoEntityLinker) can resolve mentions no
-/// name finder model tagged. An entity's tokens are the view's tokens
-/// inside its span (a token that crosses the span's edge, such as one
-/// with punctuation attached, is not among them).
+/// name finder model tagged. An entity's tokens are the tokens its name
+/// is in: those that overlap its span. `London's` is one token to the
+/// UAX #29 word tokenizer, so it is the token of `London` there, though the
+/// span is that of the name. Two names inside one token have the same one.
+/// Only a name with no token over it, as in a caller's own tokens that
+/// leave a part of the text out, has an empty range.
 ///
 /// [`with_policy`](NameAnnotator::with_policy) says which of the names are
 /// written; without it all are, and their scores are 0, as for the
@@ -139,7 +142,7 @@ impl NameAnnotator {
         };
         for m in found {
             entities.spans.push(m.span);
-            entities.tokens.push(tokens.spans.within(m.span));
+            entities.tokens.push(tokens.spans.overlapping_range(m.span));
             let kind = self.kinds.iter().position(|&k| k == m.kind);
             entities.kind.push(Tag(kind.unwrap_or_default() as u16));
             entities.score.push(m.score);
@@ -156,6 +159,9 @@ thread_local! {
 
 impl Annotator for NameAnnotator {
     const ID: &'static str = PLACE_NAMES;
+    /// `1`: the tokens of an entity are those that overlap its name. They
+    /// were those inside it, and `London's` gave `London` none.
+    const VERSION: &'static str = "1";
     type Reads = (View, Tokens);
     type Writes = (Entities,);
 

@@ -1430,6 +1430,18 @@ In what a release holds:
   (#5072, #5074). `He visited Leo` and `He visited Castro` give none: Leo
   is a first name, though the list of common names lacks it, and Castro a
   family name.
+- A place in the possessive (`London's bridges`, with either apostrophe) has
+  the token it is in (#5074). The word tokenizer makes one token of
+  `London's`, and the place-name step gave `London` the tokens inside its
+  span, which are none. The typed result failed in `RoundTripTypedDocument`,
+  in a debug build of the server the request for it and `InspectDocumentGraph`
+  failed too, and `turbo-tagger:coref` wrote an error in place of its chains.
+  `New York's port` failed in every build after `turbo:normalize:whitespace`:
+  the entity had the token `New`, and an entity went back to the source view
+  only with the span of its tokens. The span is that of the name, as before,
+  and `project_layer` takes an entity that is a part of a token. The
+  coreference head keeps two names inside one token, such as the cities of
+  `Paris-Berlin` over the words of GLiNER, in chains of their own.
 - The place-name step finds places in a line without capitals (`i moved to
   austin, texas last year`, `my sister lives in new york now`), where a
   name of one word needs evidence of a place; `in nice weather` and

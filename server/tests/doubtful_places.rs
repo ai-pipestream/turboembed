@@ -23,6 +23,7 @@ use turbo_kserve::offsets::OffsetMode as Offsets;
 use turbo_kserve::progressive::heads::COREF_INSTANCE;
 use turbo_kserve::progressive::{PLACES, compile_analyzer};
 use turbo_kserve::proto::result::typed_annotation::Value as Typed;
+use turbo_kserve::proto::result::{OffsetMode, TypedResultOptions};
 use turbo_kserve::results::disclosure::Disclosure;
 use turbo_kserve::results::search_projection::document_to_search_projection_bound;
 use turbo_kserve::results::typed::document_to_typed;
@@ -130,6 +131,81 @@ fn a_model_and_the_step_on_the_same_words_give_one_entity_and_one_vote() {
             assert_eq!(evidence.support.len(), want.len(), "{kind} {policy:?}: one vote for each");
         }
     }
+}
+
+/// `London's` is one token to the server's tokenizer. The place has that
+/// token, so the typed result is one that `RoundTripTypedDocument` takes and
+/// the coreference head can read, and a model that wrote the token is taken
+/// for the same entity.
+#[tokio::test]
+async fn a_place_in_the_possessive_has_a_token() {
+    let dir =
+        bundle::bundle("possessive-places", |m| m["heads"] = serde_json::json!([heads()[0].clone(), coref_head()]));
+    let (server, mut client) = serve_models(vec![model(&dir, "heads", MAX_SEQ)]).await;
+    for mark in ["'", "\u{2019}"] {
+        let text = format!(
+            "Sydney{mark}s  harbour is big. London{mark}s bridges are old. \
+             Lord Halifax{mark}s son reads the Boston Globe{mark}s report."
+        );
+        let of = |word: &str| format!("{word}{mark}s");
+        let want = [
+            ("Sydney", of("Sydney")),
+            ("London", of("London")),
+            ("Lord Halifax", format!("Lord {}", of("Halifax"))),
+            ("Halifax", of("Halifax")),
+            ("Boston", "Boston".to_string()),
+            ("Boston Globe", format!("Boston {}", of("Globe"))),
+        ];
+        let merged = ["turbo-namefind:rule-entities"];
+        // The names of a normalized text are put back in the source view.
+        let space = ["turbo:normalize:whitespace"];
+        for (first, more, want) in [
+            (&[][..], &["turbo-tagger:coref"][..], &want[..]),
+            (&space, &["turbo-tagger:coref"], &want),
+            (&[], &merged, &want[1..2]),
+        ] {
+            let steps: Vec<&str> = first.iter().chain(&STEPS).chain(more).copied().collect();
+            let mut call = request(&text, "", &steps);
+            call.typed_result =
+                Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: false });
+            let events = run(&mut client, call).await;
+            let typed = complete(&events).typed.clone().unwrap();
+            let layer = |id: &str| typed.layers.iter().find(|l| l.id == id && l.instance.is_empty()).unwrap();
+            let tokens = &layer("turbo:tokens").annotations;
+            let got: Vec<(&str, &str)> = layer("turbo:entities")
+                .annotations
+                .iter()
+                .map(|a| {
+                    let Some(Typed::Entity(e)) = &a.value else { panic!("no entity: {a:?}") };
+                    let (first, last) = (&tokens[e.token_start as usize], &tokens[e.token_end as usize - 1]);
+                    let cut = |from: u32, to: u32| &text[from as usize..to as usize];
+                    (cut(a.spans[0].start, a.spans[0].end), cut(first.spans[0].start, last.spans[0].end))
+                })
+                .collect();
+            assert_eq!(got, want.iter().map(|(name, words)| (*name, &**words)).collect::<Vec<_>>(), "{steps:?}");
+            assert_eq!(client.round_trip_typed_document(typed.clone()).await.unwrap().into_inner(), typed);
+        }
+
+        // A model has the token, the step the name in it: one entity.
+        let mut doc = Document::new(text.as_str());
+        let analyzer = compile_analyzer(&doc, &STEPS).unwrap();
+        analyzer.run(std::slice::from_mut(&mut doc)).into_iter().for_each(Result::unwrap);
+        let places = doc.get::<Entities>().unwrap();
+        let mut spans = Spans::new(ViewId::SOURCE);
+        spans.push(doc.get::<Tokens>().unwrap().spans.get(places.tokens[1].start));
+        let kinds = TagSet::new("model", &["location"]);
+        let kind = vec![kinds.tag("location").unwrap()];
+        let model = Entities { spans, tokens: vec![places.tokens[1]], kind, kinds, score: vec![0.4] };
+        for policy in [
+            EntityMergePolicy::PriorityFallback,
+            EntityMergePolicy::Consensus { min_votes: NonZeroU32::MIN, overlap_rule: FilterRule::HighestScore },
+        ] {
+            let one = turbo_namefind::consensus(&[&model, places], policy).unwrap();
+            let london = one.entities.spans.iter().filter(|(_, s)| text[s.range()].starts_with("London")).count();
+            assert_eq!(london, 1, "{policy:?}");
+        }
+    }
+    server.stop().await;
 }
 
 #[test]

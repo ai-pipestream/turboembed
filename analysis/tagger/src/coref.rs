@@ -7,8 +7,10 @@
 //! The view's tokens are read as one sequence of words, as the sentence
 //! tagger reads them, since a chain crosses sentences. Mentions are taken
 //! in order of first token then last; entities over the same tokens are
-//! one mention, so they share a chain. A mention longer than the head's
-//! `span.max_words` is not scored and stays a chain of its own.
+//! one mention, so they share a chain. Two that share no text are not: the
+//! head reads words, so of the names of two cities in one token
+//! (`Paris-Berlin`) the first is scored and the other is a chain of its
+//! own, as is a mention longer than the head's `span.max_words`.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -133,8 +135,8 @@ impl CorefHead {
     /// The second of `entities` is the least score an entity needs to be
     /// scored as a mention, for entities of a recognizer that reports what
     /// it doubts with a low score ([`Entities::is_below`]); one below it is
-    /// a chain by itself, or in that of an entity over the same tokens. 0
-    /// takes every entity.
+    /// a chain by itself, or in that of an entity over the same tokens that
+    /// it shares text with. 0 takes every entity.
     pub fn resolve_with(
         &self,
         view: &View,
@@ -189,17 +191,33 @@ impl CorefHead {
             let r = &entities.tokens[e];
             (r.start.get() as u32, r.end.get() as u32 - 1)
         };
+        let span = |e: usize| entities.spans.get(Ix::new(e as u32));
+        let meet = |a: usize, b: usize| span(a).overlaps(span(b));
+        // The entity each scored range is read for, the first that is not
+        // below `least`, and the range of each entity that is that one or
+        // shares its text.
+        let mut first_entity: Vec<Option<usize>> = vec![None; scored.len()];
+        for e in (0..entities.tokens.len()).filter(|&e| !entities.is_below(e, least)) {
+            if let Some(p) = place(entity_range(e)) {
+                first_entity[p].get_or_insert(e);
+            }
+        }
+        let mention: Vec<Option<usize>> = (0..entities.tokens.len())
+            .map(|e| place(entity_range(e)).filter(|&p| first_entity[p].is_some_and(|first| meet(first, e))))
+            .collect();
         let mut groups: Vec<Vec<Ix<Entities>>> = Vec::new();
         let mut group_of: Vec<Option<usize>> = vec![None; scored.len()];
         let mut alone: Vec<(u32, u32, usize)> = Vec::new();
         let mut order: Vec<usize> = (0..entities.tokens.len()).collect();
         order.sort_by_key(|&e| (entity_range(e), e));
-        let mut first_entity: Vec<Option<usize>> = vec![None; scored.len()];
         for e in order {
             let r = entity_range(e);
-            let Some(p) = place(r) else {
-                // An unscored range: entities over it are one chain.
-                match alone.iter().find(|(i, j, _)| (*i, *j) == r) {
+            let Some(p) = mention[e] else {
+                // Not scored: entities over one range with the same text
+                // are one chain. The ranges come in order, so those over
+                // this one are the last.
+                let mut same = alone.iter().rev().take_while(|(i, j, _)| (*i, *j) == r);
+                match same.find(|(_, _, g)| meet(groups[*g][0].get(), e)) {
                     Some(&(_, _, g)) => groups[g].push(Ix::new(e as u32)),
                     None => {
                         alone.push((r.0, r.1, groups.len()));
@@ -208,7 +226,6 @@ impl CorefHead {
                 }
                 continue;
             };
-            first_entity[p].get_or_insert(e);
             let root = chain[p] as usize;
             let g = *group_of[root].get_or_insert_with(|| {
                 groups.push(Vec::new());
@@ -217,9 +234,8 @@ impl CorefHead {
             groups[g].push(Ix::new(e as u32));
         }
         let mut rows = Vec::new();
-        for (e, r) in entities.tokens.iter().enumerate() {
-            let range = (r.start.get() as u32, r.end.get() as u32 - 1);
-            let Some(p) = place(range) else { continue };
+        for (e, p) in mention.iter().enumerate() {
+            let Some(p) = *p else { continue };
             if let Some((b, score)) = links[p] {
                 let to = first_entity[b as usize].ok_or("an antecedent with no entity")?;
                 rows.push(Edge::new(Ix::new(e as u32), Ix::new(to as u32), turbo_analysis::Tag(0), score));

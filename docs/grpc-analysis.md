@@ -861,6 +861,9 @@ Economics and Political Science` is cut short before *and*, `London School
 of Hygiene & Tropical Medicine` before the mark, and `President George
 Washington Bridge` gives the person `President George Washington`. Quotation
 marks and apostrophes at its end are no part of it.
+An entity's tokens are those that its name is in. In *London's bridges* the
+span is that of *London*, and its token is *London's*, which is one word to
+the tokenizer.
 **The step is no name finder**: it reports an organisation or a person only
 where the name of a gazetteer place stands inside theirs, so most of those in
 a text are missing. `turbo:gliner` or `turbo-tagger:entities` finds names of

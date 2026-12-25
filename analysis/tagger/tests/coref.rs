@@ -191,4 +191,75 @@ fn an_entity_below_the_least_score_is_a_chain_by_itself() {
     ents.score[doubtful] = 1.0;
     ents.score[5] = 0.3;
     assert_eq!(resolve(&ents, 0.8), every);
+    // Unless they share no text: then the token is the sure one's, though
+    // the other is the first of the two.
+    (ents.score[0], ents.score[5]) = (0.3, 1.0);
+    ents.spans = respanned(&ents, &[(0, Span::new(0, 1)), (5, Span::new(1, 3))]);
+    assert!(every.1.contains(&0), "a link to the token");
+    let (mut chains, linked) = resolve(&ents, 0.8);
+    chains.sort_unstable();
+    assert_eq!(chains, by_itself(0, &every.0));
+    assert!(linked.contains(&5) && !linked.contains(&0), "{linked:?}");
+}
+
+/// The spans of `ents`, with these in place of those of some entities.
+fn respanned(ents: &Entities, new: &[(usize, Span)]) -> Spans<Entities> {
+    let mut spans = Spans::new(ents.spans.view());
+    for (ix, span) in ents.spans.iter() {
+        spans.push(new.iter().find(|(e, _)| *e == ix.get()).map_or(span, |&(_, new)| new));
+    }
+    spans
+}
+
+/// `chains` in order, with `entity` in one of its own.
+fn by_itself(entity: usize, chains: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let others = |chain: &Vec<usize>| chain.iter().copied().filter(|&e| e != entity).collect();
+    let mut out: Vec<Vec<usize>> = chains.iter().map(others).collect();
+    out.push(vec![entity]);
+    out.sort_unstable();
+    out
+}
+
+/// Two names in one token, as the words of GLiNER have `Paris-Berlin`, are
+/// not one mention: the first is scored and the other is a chain of its own.
+#[test]
+fn names_of_one_token_that_share_no_text_are_not_one_mention() {
+    let dir = bundle("coref-token", |m| m["heads"] = json!([coref_head(4)]));
+    let doc = Document::new(TEXT);
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let toks = tokens(TEXT);
+    let tagger = CorefTagger::open(&dir, None, &EncoderOptions::default()).unwrap();
+    let resolve = |ents: &Entities| {
+        let (groups, edges) = tagger.annotate((view, &toks, ents, None)).unwrap();
+        let chains: Vec<Vec<usize>> = groups.iter().map(|(_, m)| m.iter().map(|e| e.get()).collect()).collect();
+        let links: Vec<(usize, usize)> = edges.from.iter().zip(&edges.to).map(|(a, b)| (a.get(), b.get())).collect();
+        (chains, links)
+    };
+    let every = resolve(&entities(&toks));
+    // Entities 0 and 5 are over the token `Ann`: give each a part of it.
+    let split = |zero: Span, five: Span| {
+        let mut ents = entities(&toks);
+        ents.spans = respanned(&ents, &[(0, zero), (5, five)]);
+        resolve(&ents)
+    };
+    assert_eq!(split(Span::new(0, 2), Span::new(1, 3)), every, "they share a letter");
+    let (mut chains, links) = split(Span::new(0, 1), Span::new(1, 3));
+    chains.sort_unstable();
+    assert_eq!(chains, by_itself(5, &every.0));
+    assert!(links.iter().all(|&(from, to)| from != 5 && to != 5), "{links:?}");
+
+    // So it is for the mention of four tokens, which is not scored: one more
+    // entity with its text is in its chain, and one after it is not.
+    let mut ents = entities(&toks);
+    let long = ents.spans.get(Ix::new(3));
+    let mut spans = respanned(&ents, &[(3, Span::new(long.start, long.start + 3))]);
+    for span in [Span::new(long.start + 1, long.end), Span::new(long.start + 3, long.end)] {
+        spans.push(span);
+        ents.tokens.push(ents.tokens[3]);
+        ents.kind.push(Tag(0));
+        ents.score.push(1.0);
+    }
+    ents.spans = spans;
+    let (chains, _) = resolve(&ents);
+    assert!(chains.contains(&vec![3, 7]) && chains.contains(&vec![8]), "{chains:?}");
 }
