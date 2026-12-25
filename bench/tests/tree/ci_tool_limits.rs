@@ -16,11 +16,12 @@ const WORKFLOWS: [&str; 2] = [".github/workflows/ci.yml", ".github/workflows/com
 
 /// Whether `action` only fetches a tool: `actions/setup-java@v6`,
 /// `dtolnay/rust-toolchain@stable`, `taiki-e/install-action@v2`,
-/// `./.github/actions/setup-buf`.
+/// `./.github/actions/setup-buf`, and the two that install the CUDA
+/// toolkit, `./.github/actions/apt-install` and `windows-cuda`.
 fn fetches_a_tool(action: &str) -> bool {
     let path = action.split('@').next().unwrap_or(action);
     let name = path.rsplit('/').next().unwrap_or(path);
-    name.starts_with("setup-") || name == "rust-toolchain" || name == "install-action"
+    name.starts_with("setup-") || ["rust-toolchain", "install-action", "apt-install", "windows-cuda"].contains(&name)
 }
 
 /// How many steps of `text` fetch a tool, and those of them without a
@@ -61,7 +62,7 @@ fn every_step_that_fetches_a_tool_has_a_time_limit() {
     }
     assert!(
         found.is_empty(),
-        "a stalled download holds the machine for six hours; give these steps `timeout-minutes: 10`:\n  {}",
+        "a stalled download holds the machine for six hours; give these steps `timeout-minutes`:\n  {}",
         found.join("\n  ")
     );
 }
@@ -80,6 +81,8 @@ fn a_tool_step_without_a_limit_is_found_and_the_other_steps_are_not() {
     let limited =
         "      - uses: taiki-e/install-action@v2\n        timeout-minutes: 10\n        with:\n          tool: a\n";
     assert_eq!(tool_steps(limited), (1, Vec::new()));
+    let cuda = "      - uses: ./.github/actions/windows-cuda\n      - uses: ./.github/actions/apt-install\n";
+    assert_eq!(tool_steps(cuda).1.len(), 2);
     // Checking out and restoring a cache are not tools.
     let other = "      - uses: actions/checkout@v7\n      - uses: Swatinem/rust-cache@v2\n      - run: cargo test\n";
     assert_eq!(tool_steps(other), (0, Vec::new()));

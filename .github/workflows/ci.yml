@@ -73,9 +73,10 @@ env:
 # takes the next of these jobs. Pull request lint, bench-throughput and
 # gate-tests then leave hosted Ubuntu too.
 #
-# Every step that only fetches a tool ends after ten minutes. It takes
-# seconds, and a download that stalls would otherwise hold its machine for
-# the six hours GitHub allows a job (bench/tests/tree/ci_tool_limits.rs).
+# Every step that only fetches a tool ends after ten minutes, and one that
+# installs the CUDA toolkit after thirty. They take seconds and minutes,
+# and a download that stalls would otherwise hold its machine for the six
+# hours GitHub allows a job (bench/tests/tree/ci_tool_limits.rs).
 jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
@@ -854,6 +855,7 @@ jobs:
       - name: the CUDA toolkit (nvcc, the runtime's headers and static library) and clang 20
         if: steps.preinstalled.outputs.found != 'true'
         uses: ./.github/actions/apt-install
+        timeout-minutes: 30
         with:
           packages: cuda-nvcc-${{ env.CUDA_PACKAGE }} cuda-cudart-dev-${{ env.CUDA_PACKAGE }} cuda-cccl-${{ env.CUDA_PACKAGE }} clang-20
           # CI only: third-party archive mirrors, used when the runner's
@@ -1340,6 +1342,7 @@ jobs:
           key: windows-cuda
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/windows-cuda
+        timeout-minutes: 30
       - name: clippy (cuda)
         run: cargo clippy --locked --release -p turbo --features cuda --all-targets -- -D warnings
       # LNK4098 is a second C runtime in the link (cudart_static.lib asks
