@@ -192,6 +192,20 @@ const LABELLED_FROM_AFAR: [&str; 33] = [
     "Serial 34343434343434 has no label.",
 ];
 
+/// Phones written one after the other, whose first digits together have
+/// the length of a card and pass Luhn, and cards that look a little alike.
+const PHONES_IN_A_ROW: [&str; 9] = [
+    "[phone|202 555 0143] [phone|202 555 0187]",
+    "[phone|202-555-0143] [phone|202-555-0187]",
+    "[phone|512 555 0105] [phone|512 555 0114]",
+    "[phone|1 202 555 0143] [phone|1 202 555 0187]",
+    "[phone|98765 43210] [phone|98765 43210]",
+    "Stra\u{df}e, caf\u{e9} \u{feff}[phone|202 555 0143] [phone|202 555 0187]",
+    "[card|4111 1111 1111 1111] [card|5555 5555 5555 4444]",
+    "[card|3782 822463 10005] and [card|2223 0031 2200 3222]",
+    "Mir [card|2200 0000 0000 0004] or [card|2204 0000 0000 0000]",
+];
+
 fn counts(set: &[&str], kind: &str) -> (usize, usize, usize) {
     let c = measure(&set.iter().map(|s| marked(s)).collect::<Vec<_>>()).remove(kind).unwrap_or_default();
     eprintln!("{kind:<12} {:>4} {:>4} {:>4}", c.tp, c.fp, c.fn_);
@@ -251,4 +265,11 @@ fn a_label_need_not_stand_right_before_its_number() {
     }
     assert_all_right(&LABELLED_FROM_AFAR, &["imei", "card", "phone"]);
     assert_none(&pack(Pack::Payment), "My IMEI is 490154203237518.");
+}
+
+#[test]
+fn two_phones_in_a_row_are_no_card() {
+    counts(&PHONES_IN_A_ROW, "card");
+    counts(&PHONES_IN_A_ROW, "phone");
+    assert_all_right(&PHONES_IN_A_ROW, &["phone", "card"]);
 }

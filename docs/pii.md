@@ -967,7 +967,9 @@ out, how many there are, and the label near them.
   bancaire`, `American Express`) any 13 to 19 digits that pass Luhn are a card when no part of
   them has an issued length (`My card number is 34343434343434`). Fifteen
   digits with an `IMEI` label are no card, even when they start like an
-  American Express number.
+  American Express number. Digits whose first ten or eleven end a group
+  and are laid out like a phone are no card: `202 555 0143 202 555 0187`
+  is two phones, although its first sixteen digits pass Luhn.
 - `imei`: fifteen digits, compact or grouped (`49-015420-323751-8`), that
   pass Luhn, with `IMEI`, `IMEI number`, `IMEI no` or `IMEI code` right
   before them, or with `IMEI` in the same sentence, at most eight words

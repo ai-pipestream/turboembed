@@ -1250,6 +1250,9 @@ In what a release holds:
   each. The mention used to end after `+44 (0)20 7946`, which left the
   last digits in a masked text. The zero is part of the mention and not of
   the normalized number.
+- PII: two phones written one after the other (`202 555 0143 202 555 0187`)
+  are two `phone` mentions, also when the first 13 to 19 digits pass Luhn
+  and used to be a `card`.
 - PII: `us-passport` is reported only when the text next to the passport
   label names the United States. Other labelled passport numbers get the
   new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and

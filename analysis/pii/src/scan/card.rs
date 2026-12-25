@@ -10,6 +10,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind};
 
+use super::phone_layout::Written;
 use crate::checksum::luhn;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start};
@@ -41,6 +42,18 @@ fn issued_length(digits: &[u8]) -> bool {
         // Maestro, Discover and UnionPay.
         _ => true,
     }
+}
+
+/// Whether the digits start with a whole telephone number: ten or eleven
+/// digits that end a group and are laid out as a national plan writes
+/// them. No network's groups (4-4-4-4, 4-6-5, 4-6-4) are.
+fn starts_with_phone(digits: &[u8], groups: &[(usize, usize)]) -> bool {
+    let mut breaks = 0u32;
+    groups.iter().any(|&(_, n)| {
+        let phone = matches!(n, 10 | 11) && Written { digits: &digits[..n], breaks }.national_plan();
+        breaks |= 1 << n;
+        phone && breaks != 1 << n
+    })
 }
 
 pub(crate) fn scan(text: &str, hits: &mut Hits) {
@@ -83,6 +96,11 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
                 && luhn::valid(&digits[..n])
                 && !(n == IMEI_DIGITS && find_imei_label(text, i, end).is_some())
         };
+        // `202 555 0143 202 555 0187`: the first sixteen digits pass Luhn.
+        if groups.len() > 1 && groups[groups.len() - 1].1 >= MIN_DIGITS && starts_with_phone(&digits, &groups) {
+            i += 1;
+            continue;
+        }
         let labelled = |end: usize| has_kind_label(text, Span::new(i as u32, end as u32), PiiKind::Card);
         let mut parts = groups.iter().rev().filter(|&&(_, n)| (MIN_DIGITS..=MAX_DIGITS).contains(&n));
         let found = parts

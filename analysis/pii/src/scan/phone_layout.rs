@@ -99,7 +99,7 @@ impl Written<'_> {
             && matches!(two(6), 1..=31)
     }
 
-    fn national_plan(&self) -> bool {
+    pub(super) fn national_plan(&self) -> bool {
         if self.north_american() {
             return true;
         }
