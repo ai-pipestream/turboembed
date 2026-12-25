@@ -96,7 +96,7 @@ impl CorefTagger {
         subwords: Option<&Subwords>,
     ) -> Result<Resolution, String> {
         let pooling = self.head.head.spec().word_pooling;
-        self.head.resolve_with(view, tokens, entities, |all, seqs| {
+        self.head.resolve_with(view, tokens, (entities, 0.0), |all, seqs| {
             self.words.lock().unwrap_or_else(PoisonError::into_inner).token_features(view, all, seqs, subwords, pooling)
         })
     }
@@ -129,11 +129,16 @@ impl CorefHead {
     /// those tokens (without a sentence column) and that one sequence and
     /// returns its word features under the head's pooling and taps; it is
     /// not called when no mention is scored.
+    ///
+    /// The second of `entities` is the least score an entity needs to be
+    /// scored as a mention, for entities of a recognizer that reports what
+    /// it doubts with a low score ([`Entities::is_below`]); one below it is
+    /// a chain by itself. 0 takes every entity.
     pub fn resolve_with(
         &self,
         view: &View,
         tokens: &Tokens,
-        entities: &Entities,
+        (entities, least): (&Entities, f64),
         features: impl FnOnce(&Tokens, &[Vec<usize>]) -> Result<Vec<Vec<f32>>, String>,
     ) -> Result<Resolution, String> {
         let all = Tokens { spans: tokens.spans.clone(), sentence: None };
@@ -148,8 +153,11 @@ impl CorefHead {
         }
         let max = self.head.spec().span.map_or(0, |s| s.max_words);
         // Each distinct token range in order, and each entity's place.
-        let mut ranges: Vec<(u32, u32)> =
-            entities.tokens.iter().map(|r| (r.start.get() as u32, r.end.get() as u32 - 1)).collect();
+        let mut ranges: Vec<(u32, u32)> = (0..entities.tokens.len())
+            .filter(|&e| !entities.is_below(e, least))
+            .map(|e| &entities.tokens[e])
+            .map(|r| (r.start.get() as u32, r.end.get() as u32 - 1))
+            .collect();
         ranges.sort_unstable();
         ranges.dedup();
         let scored: Vec<(u32, u32)> = ranges.iter().copied().filter(|&(i, j)| j - i < max).collect();

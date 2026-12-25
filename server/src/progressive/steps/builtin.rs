@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Bound, Document};
 use turbo_analysis_layers::Tables;
-use turbo_geo::{BundledGazetteer, NameAnnotator, NameFinder, NamePolicy, PLACE_SCORE};
+use turbo_geo::{BundledGazetteer, NameAnnotator, NameFinder, NamePolicy};
 use turbo_sentdetect::{NewlineDetector, RuleSentenceDetector};
 use turbo_structure::{StructureAnnotator, Syntax};
 use turbo_tokenize::uax29::UntypedWordTokenizer;
@@ -121,10 +121,11 @@ pub(super) fn add_builtin_text_step(builder: Builder, name: &str, cx: &BuiltinTe
             // Place names are matched as written, like rule sentences.
             // Beside GLiNER or rule-entity consensus merging, they are the
             // `places` instance. The table's names are also words, first
-            // names and letters, which a document is full of.
+            // names and letters, which a document is full of. A name that is
+            // written like one and doubtful is reported with a low score;
+            // each step that takes an entity for sure leaves it out.
             let instance = cx.geo_instance;
-            let ann =
-                NameAnnotator::new(bundled_name_finder()).with_policy(NamePolicy::Prose).with_min_score(PLACE_SCORE);
+            let ann = NameAnnotator::new(bundled_name_finder()).with_policy(NamePolicy::Prose);
             if let Some(nv) = norms.cased_norm_view {
                 builder.step(NormalizedNameStep { annotator: ann, norm_view: nv, instance })
             } else {

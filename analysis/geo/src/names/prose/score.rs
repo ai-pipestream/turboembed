@@ -9,17 +9,14 @@
 
 use std::cmp::Reverse;
 
+use turbo_analysis_layers::PLACE_SCORE;
 use turbo_glossary::Candidate;
 
 use crate::names::NameMatch;
 
-/// The least score of a name that [`NamePolicy::Prose`](super::NamePolicy::Prose)
-/// reads as a place. A name below it starts the name of an organisation, is
-/// a person's or has nothing that shows a place.
-pub const PLACE_SCORE: f64 = WRITTEN;
-
 /// A name of one word with a capital and nothing else: 631 of 792 names.
-const WRITTEN: f64 = 0.80;
+/// The least sure of the places, so it is [`PLACE_SCORE`].
+const WRITTEN: f64 = PLACE_SCORE;
 /// A name of more words: 439 of 487.
 const WORDS: f64 = 0.90;
 /// A name that the text shows as a place: 503 of 534. A word such as `in`

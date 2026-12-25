@@ -1386,6 +1386,19 @@ In what a release holds:
   that shows a place (0.22 and 0.15). A place has `PLACE_SCORE` (0.80) or
   more, and `NameAnnotator::with_min_score` leaves the others out (#5074).
   `NameMatch` is no longer `Eq`, `Ord` and `Hash`.
+- The server's place-name step (`turbo-geo:names`) writes the doubtful names
+  too, each with its score as the entity's `probability`, so `Boston Globe`
+  gives Boston with 0.19 (#5074). A caller that wants the places alone keeps
+  the entities of 0.80 or more. The server's own readers do that: the merge
+  of `turbo-namefind:rule-entities`, concepts, relations, coreference, the
+  search projection, the TSV and CSV formats and the ontology trainer. In
+  the crates, `turbo_analysis_layers::least_entity_score` is the least score
+  of a layer and `Entities::is_below` tests an entity;
+  `ConsensusEntityMerger::with_least_score` and
+  `ZeroShotRelationConfig::min_entity_score` take one, and
+  `relations_with` and `resolve_with` of `turbo-tagger` take it with the
+  entities. The demo does not draw a doubtful name and tells how many there
+  are.
 - The place-name step reads more forms that show a place, for the names
   that are also words or first names: `the city of Denver`, `Denver
   (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,

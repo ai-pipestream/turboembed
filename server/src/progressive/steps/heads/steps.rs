@@ -102,7 +102,7 @@ fn on_tokens<L: HeadLayer>(
 }
 
 macro_rules! provenance {
-    ($step:expr) => {
+    ($step:expr $(, $least:ident)?) => {
         fn model(&self) -> Option<ModelRef> {
             Some(self.group.model.clone())
         }
@@ -112,7 +112,13 @@ macro_rules! provenance {
         }
 
         fn config_hash(&self) -> u64 {
-            token_config(&self.group, $step)
+            let config = token_config(&self.group, $step);
+            $(
+                if self.$least != 0.0 {
+                    return Fnv1a::new().u64(config).f64(self.$least).finish();
+                }
+            )?
+            config
         }
     };
 }
@@ -314,6 +320,8 @@ impl Annotator for SpanStep {
 /// layer, a sentence at a time.
 pub struct RelationStep {
     pub group: Arc<HeadGroup>,
+    /// The least score an entity needs to be a mention.
+    pub least: f64,
 }
 
 impl Annotator for RelationStep {
@@ -328,7 +336,7 @@ impl Annotator for RelationStep {
             };
             let input = self.group.input(view, tokens, sentences, subwords)?;
             let f = self.group.features_for(HeadStep::Relations, &input)?;
-            let made = head.relations_with(view, tokens, entities, input.seqs.clone(), |places, _| {
+            let made = head.relations_with(view, tokens, (entities, self.least), input.seqs.clone(), |places, _| {
                 Ok(places.iter().map(|&p| f[p].clone()).collect())
             });
             Ok(made?)
@@ -336,13 +344,15 @@ impl Annotator for RelationStep {
         run().map_err(failed(Self::ID))
     }
 
-    provenance!(HeadStep::Relations);
+    provenance!(HeadStep::Relations, least);
 }
 
 /// The coreference head's chains and links over the default entity
 /// layer, from the group's whole-view read.
 pub struct CorefStep {
     pub group: Arc<HeadGroup>,
+    /// The least score an entity needs to be scored as a mention.
+    pub least: f64,
 }
 
 impl Annotator for CorefStep {
@@ -357,13 +367,13 @@ impl Annotator for CorefStep {
             };
             self.group.whole(view, tokens, subwords, |input| {
                 let f = self.group.features_for(HeadStep::Coref, input)?;
-                head.resolve_with(view, tokens, entities, |_, _| Ok(f))
+                head.resolve_with(view, tokens, (entities, self.least), |_, _| Ok(f))
             })
         };
         run().map_err(failed(Self::ID))
     }
 
-    provenance!(HeadStep::Coref);
+    provenance!(HeadStep::Coref, least);
 }
 
 /// `builder` with the step of `step` added over the plan's group.
@@ -383,8 +393,10 @@ pub(super) fn add(builder: Builder, step: HeadStep, plan: &Plan) -> Builder {
         HeadStep::Words => builder.add(GroupStep::<Words>::new(g())),
         HeadStep::Sentences => builder.add(SentenceStep(g())),
         HeadStep::Spans => builder.step(Bound::new(SpanStep { group: g() }).write(0, plan.spans)),
-        HeadStep::Relations => builder.add(RelationStep { group: g() }),
-        HeadStep::Coref => builder.step(Bound::new(CorefStep { group: g() }).write(1, COREF_INSTANCE)),
+        HeadStep::Relations => builder.add(RelationStep { group: g(), least: plan.least_entity_score }),
+        HeadStep::Coref => {
+            builder.step(Bound::new(CorefStep { group: g(), least: plan.least_entity_score }).write(1, COREF_INSTANCE))
+        }
         HeadStep::Xpos => builder.step(Bound::new(XposStep { group: g() }).write(0, XPOS_INSTANCE)),
     }
 }

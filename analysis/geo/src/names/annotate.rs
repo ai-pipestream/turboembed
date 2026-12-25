@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Error, Refs, Spans, Tag, TagSet, View, ViewId};
-use turbo_analysis_layers::{Entities, Tokens};
+use turbo_analysis_layers::{Entities, PLACE_NAMES, Tokens};
 
 use super::{NameFinder, NameMatch, NamePolicy, NameScratch};
 use crate::geocode::DEFAULT_LOCATION_TYPE;
@@ -95,7 +95,7 @@ thread_local! {
 }
 
 impl Annotator for NameAnnotator {
-    const ID: &'static str = "turbo-geo:names";
+    const ID: &'static str = PLACE_NAMES;
     type Reads = (View, Tokens);
     type Writes = (Entities,);
 

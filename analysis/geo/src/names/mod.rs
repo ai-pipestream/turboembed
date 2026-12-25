@@ -42,7 +42,8 @@ mod prose;
 
 pub use annotate::NameAnnotator;
 pub use common_words::is_common_word_or_name;
-pub use prose::{NamePolicy, PLACE_SCORE};
+pub use prose::NamePolicy;
+pub use turbo_analysis_layers::{PLACE_SCORE, least_entity_score};
 
 use std::fmt;
 

@@ -718,7 +718,8 @@ dates without a `turbo:temporal` twin (such as `tomorrow` and
   score, conflicting cross-type predictions overlapping a rule span are
   suppressed, and disjoint learned or gazetteer entities (`person`,
   `organization`, `location`) pass through into the default `Entities`
-  layer. `RoundTripDocumentGraph`, `InspectDocumentGraph`,
+  layer. A name of `turbo-geo:names` with a score below 0.80 is in `places`
+  and not in the merged layer. `RoundTripDocumentGraph`, `InspectDocumentGraph`,
   `RoundTripTypedDocument`, `FormatDocument`, and `ProjectSearchDocument`
   round-trip and project all named `Entities` instances and
   `Evidence<Entities>` across `OFFSET_MODE_UTF8`, `OFFSET_MODE_UTF16`, and
@@ -783,7 +784,8 @@ loaded with `LoadBundle` and named by `turbo_pins::require` (set
 are the model-free stages above, then `turbo:subwords`, both model stages
 and `turbo:chunker`. In a request with `turbo:gliner`, GLiNER writes the
 default `Entities` and the place-name gazetteer (`turbo-geo:names`)
-writes the `places` instance beside it (`turbo_kserve::progressive::PLACES`);
+writes the `places` instance beside it (`turbo_kserve::progressive::PLACES`),
+the doubtful names with their low scores too;
 without GLiNER the gazetteer writes the default. Relations and the other
 readers of the default `Entities` read GLiNER's. The served graph is byte-identical to the graph
 `compile_analyzer_with_models` writes in process from the same packages,
@@ -828,7 +830,33 @@ offset modes.
 The place-name step (`turbo-geo:names`, `turbo:entities`) finds the names
 of the bundled gazetteer, cities and towns, with no model. The names are
 also words, first names and single letters, so it writes only those that
-the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
+the text writes as names (`turbo_geo::NamePolicy::Prose`), each with a
+score, the entity's `probability` in a typed result: how often a name that
+a text uses like it is a place by the labels of three sets of English
+texts (LitBank, MASC and WNUT 2017).
+
+| what the text makes of the name | example | a place in | score |
+|---|---|---|---|
+| shown as a place | `in Paris`, `Reading, MA` | 503 of 534 | 0.94 |
+| more words than one | `New York` | 439 of 487 | 0.90 |
+| one word with a capital | `Oslo` | 631 of 792 | 0.80 |
+| also a word or a family name, with no evidence | `Reading is fun` | 109 of 492 | 0.22 |
+| the start of an organisation's name | `Boston Globe` | 23 of 124 | 0.19 |
+| also a first name, with no evidence | `Alice left` | 73 of 478 | 0.15 |
+| a person's name | `Lady Warwick` | 1 of 175 | 0.01 |
+
+A score of 0.80 or more (`turbo_geo::PLACE_SCORE`) is a place. The names
+below it are for a caller that decides for itself, and the server's own
+readers that take an entity for sure leave them out: the entities that
+`turbo-namefind:rule-entities` merges, `turbo:concepts`,
+`turbo:zero-shot-relations`, `turbo-tagger:relations`, `turbo-tagger:coref`
+(where such a name is a chain by itself), the search projection, the TSV
+and CSV formats, which have no column for a score, and the ontology
+trainer. The scores say how sure the reading is and not which of the
+world's places of that name is meant. They come from English texts, so in
+other languages they are a guide only.
+
+A name is read as a place by these rules:
 
 - a name starts with a capital, and a name of one word has three letters
   or more: `a nice day for reading` and `20 C` hold no place;
@@ -853,7 +881,8 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
 - any other name of one word needs the same evidence at the start of a
   sentence or after a mark when the text also writes the word in lower
   case, in any language (`Tak for det. Mange tak!`);
-- a name that starts the name of an organisation is no place by itself:
+- a name that starts the name of an organisation is no place by itself
+  (score 0.19):
   words with a capital follow it, one of them a word for a newspaper (one
   of the first two), or for a school, a company or a public body (one of
   the first three): `the New York Times`, `Columbia University`, `Dover
@@ -867,7 +896,7 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   or where the next line starts a sentence (`He lives in London`, then
   `University fees rose`);
 - a name of one word right after a title or a first name on its line is a
-  person's (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and wherever else
+  person's and has the score 0.01 (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and wherever else
   the text has it, it needs the evidence above, unless the text also shows
   it as a place (`in Warwick`). It stays a place
   - before a state or a country (`1 Science Dr Boston, MA`), but not before
@@ -906,26 +935,26 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   newspaper here as well;
 - a name also ends before a possessive `'s` (`Oslo's harbour`).
 
-A name that needs evidence and has none is left out, large city or not
-(`Sydney hosted the games`, `Mecca and Medina`). The step still takes a
-rare family name for the place where the text has no title or first name
-with it, and the place that starts the name of a team (`the Chicago
-Bulls`), which no common word gives away. A learned entity step tells
-those apart. A rule that takes a name away is kept narrow, since a person
-that stays in costs less than a city that is lost. More cases that the
-words do not settle:
+A name that needs evidence and has none is doubtful, large city or not
+(`Sydney hosted the games`, `Mecca and Medina`), with the score 0.22, or
+0.15 when it is a first name. The step still takes a rare family name for
+the place where the text has no title or first name with it, and the place
+that starts the name of a team (`the Chicago Bulls`), which no common word
+gives away. A learned entity step tells those apart. A rule that lowers a score is kept narrow, since a person
+with the score of a place costs less than a city without it. More cases
+that the words do not settle:
 
-- a place after a first name is left out where the place is meant, as in
-  the names of companies, ships and hospitals (`Elizabeth Arden Warwick`,
-  `Queen Mary Dover`) and in `I told Jack Warwick was cold`, and so is the
+- a place after a first name has the score of a person where the place is
+  meant, as in the names of companies, ships and hospitals (`Elizabeth
+  Arden Warwick`, `Queen Mary Dover`) and in `I told Jack Warwick was cold`, and so is the
   same name in the rest of a text that shows it as a place nowhere. In
   such a text `through` is no evidence, so `we drove through Warwick` is
-  left out too;
+  read as the person too;
 - a title makes a person of any place of one word (`Miss London Crowned`);
 - a headline that writes every word with a capital can look like the name
   of an organisation (`Flights To London Post Record Delays`), and a place
-  before the word for a school or a company is left out where the school
-  is just one in that place (`London School Closed By Snow`, `She is from
+  before the word for a school or a company has the low score where the
+  school is just one in that place (`London School Closed By Snow`, `She is from
   Boston School district`);
 - a line without capitals has the place in names that are most often one
   (`rio grande`, `belo horizonte`, `st paul wrote letters`), and in `the

@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{Annotator, Document, Error, Fnv1a, Key, KeyId, Layer, ProjectableLayer, Provenance, View};
-use turbo_analysis_layers::{Entities, Money, Quantities, Temporals, Times, Tokens};
+use turbo_analysis_layers::{Entities, Money, PLACE_SCORE, Quantities, Temporals, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 use turbo_namefind::{
     ConsensusEntityMerger, EntityMergePolicy, RuleEntitiesAnnotator, RuleEntityProjector, RuleEntitySource,
@@ -446,6 +446,10 @@ impl Plan {
                 inputs.push(Key::named(name));
             }
         }
-        builder.step(ConsensusEntityMerger::new(inputs, Key::DEFAULT, EntityMergePolicy::PriorityFallback))
+        // The merged layer takes the names that are read as places. Those
+        // the place-name step doubts stay in its own instance.
+        let merger = ConsensusEntityMerger::new(inputs, Key::DEFAULT, EntityMergePolicy::PriorityFallback)
+            .with_least_score(&Key::named(PLACES), PLACE_SCORE);
+        builder.step(merger)
     }
 }

@@ -1,8 +1,10 @@
 //! The scores of the names in running text, and which of them are written.
 
-use turbo_analysis::{Analyzer, Annotator, Document};
-use turbo_analysis_layers::Entities;
-use turbo_geo::{BundledGazetteer, NameAnnotator, NameFinder, NamePolicy, NameScratch, PLACE_SCORE};
+use turbo_analysis::{Analyzer, Annotator, Document, Key};
+use turbo_analysis_layers::{Entities, Tokens};
+use turbo_geo::{
+    BundledGazetteer, NameAnnotator, NameFinder, NamePolicy, NameScratch, PLACE_SCORE, least_entity_score,
+};
 use turbo_glossary::ImageBuf;
 use turbo_tokenize::uax29::UntypedWordTokenizer;
 
@@ -115,4 +117,19 @@ fn the_step_writes_the_scores_from_a_least_one_up() {
     assert!(every.len() > 5 && every.iter().all(|(_, score)| *score == 0.0), "{every:?}");
     let hash = |step: NameAnnotator| step.config_hash();
     assert_ne!(hash(prose()), hash(prose().with_min_score(PLACE_SCORE)), "a graph names the least score");
+}
+
+/// The least score that the readers of a document take is that of this
+/// step's places, by the step's name in the provenance.
+#[test]
+fn a_document_says_the_least_score_of_its_place_names() {
+    let mut doc = Document::new("Mr. Ogden went to Paris.");
+    let step = NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose);
+    let analyzer = Analyzer::builder().add(UntypedWordTokenizer::default()).add(step).build().unwrap();
+    analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
+    let least = least_entity_score(&doc, Key::<Entities>::DEFAULT.id());
+    let entities = doc.get::<Entities>().unwrap();
+    assert_eq!((least, entities.is_below(0, least), entities.is_below(1, least)), (PLACE_SCORE, true, false));
+    assert_eq!(least_entity_score(&doc, Key::<Entities>::named("other").id()), 0.0);
+    assert_eq!(least_entity_score(&doc, Key::<Tokens>::DEFAULT.id()), 0.0);
 }

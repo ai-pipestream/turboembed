@@ -7,8 +7,9 @@
 //! for Córdoba) and first names (`Alice`, `David`). [`NamePolicy::Prose`]
 //! tells them apart by what the text itself shows, with no model. A name
 //! that is written as one (1 and 2 below) comes with a score, which is how
-//! often such a name is a place ([`score`]); [`PLACE_SCORE`] is the least
-//! one of a name that is read as a place.
+//! often such a name is a place ([`score`]);
+//! [`PLACE_SCORE`](super::PLACE_SCORE) is the least one of a name that is
+//! read as a place.
 //!
 //! 1. A name is written as one: it does not start in lower case, and its
 //!    last word holds a capital (`Coeur d'Alene`). A line without any
@@ -68,7 +69,6 @@ use person::{first_name_before, is_family_name, is_first_name, king_before, titl
 
 use super::NameFinder;
 use super::common_words::is_common_word_or_name;
-pub use score::PLACE_SCORE;
 pub(super) use score::{Verdict, select};
 
 /// What stands between two places of a list or a route (`Boston, Austin
@@ -102,7 +102,7 @@ pub enum NamePolicy {
     /// The names that running text writes as names, with capitals and three
     /// letters or more, each with a score from 0 to 1: how often a name that
     /// a text uses like this one is a place. The score is
-    /// [`PLACE_SCORE`] or more for one that is read as a place, and lower
+    /// [`PLACE_SCORE`](super::PLACE_SCORE) or more for one that is read as a place, and lower
     /// for the start of an organisation's name (`Columbia University`), a
     /// person's (`Lady Warwick`), and a word or a first name that nothing
     /// shows to be a place (`Reading is fun`).
