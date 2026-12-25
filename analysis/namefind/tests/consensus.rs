@@ -479,5 +479,9 @@ fn an_input_with_a_least_score_gives_no_entity_and_no_vote_below_it() {
         let named = ConsensusEntityMerger::new(least.inputs.clone(), Key::DEFAULT, policy)
             .with_least_score(&Key::named("dictionary"), 0.9);
         assert_eq!(votes(&named), votes(&plain), "{policy:?}");
+        // The least score of a second input leaves that of the first.
+        let both = least.with_least_score(&Key::named("dictionary"), 0.9);
+        assert_eq!(both.least_scores.iter().filter(|&&s| s > 0.0).count(), 2);
+        assert_eq!(votes(&both), without, "{policy:?}");
     }
 }

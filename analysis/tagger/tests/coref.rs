@@ -8,13 +8,14 @@ mod common;
 
 use common::*;
 use serde_json::{Value, json};
+use turbo::bundle::Bundle;
 use turbo::head::coref::chains;
 use turbo::head::tagger::Work;
 use turbo::manifest::WordPooling;
 use turbo_analysis::{Annotator, Document, Ix, IxRange, Key, Layer, Span, Spans, TagSet, View, ViewId};
 use turbo_analysis_embed::EncoderOptions;
 use turbo_analysis_layers::{Entities, Tag};
-use turbo_tagger::{CorefTagger, WordEncoder};
+use turbo_tagger::{CorefHead, CorefTagger, WordEncoder};
 
 fn coref_head(antecedents: u32) -> Value {
     json!({
@@ -155,4 +156,39 @@ fn bad_entities_and_wrong_heads_are_refused() {
     assert!(tagger.annotate((view, &toks, &kindless, None)).is_err());
     // The same entities as they should be still resolve.
     tagger.annotate((view, &toks, &entities(&toks), None)).unwrap();
+}
+
+#[test]
+fn an_entity_below_the_least_score_is_a_chain_by_itself() {
+    let dir = bundle("coref-least", |m| m["heads"] = json!([coref_head(4)]));
+    let doc = Document::new(TEXT);
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let toks = tokens(TEXT);
+    let mut ents = entities(&toks);
+    let bundle = Bundle::open(&dir).unwrap();
+    let head = CorefHead::load(&bundle, &bundle.manifest.heads[0]).unwrap();
+    let words: Vec<&str> = TEXT.split(' ').collect();
+    let resolve = |ents: &Entities, least: f64| {
+        let features = |_: &turbo_analysis_layers::Tokens, _: &[Vec<usize>]| {
+            let mut enc = WordEncoder::open(&dir, &EncoderOptions::default()).unwrap();
+            Ok(vec![enc.features(std::slice::from_ref(&words), WordPooling::First).unwrap().remove(0)])
+        };
+        let (groups, edges) = head.resolve_with(view, &toks, (ents, least), features).unwrap();
+        let chains: Vec<Vec<usize>> = groups.iter().map(|(_, m)| m.iter().map(|e| e.get()).collect()).collect();
+        let linked: Vec<usize> = edges.from.iter().chain(&edges.to).map(|e| e.get()).collect();
+        (chains, linked)
+    };
+    let every = resolve(&ents, 0.0);
+    // An entity of a link that has its tokens to itself.
+    let doubtful = every.1.iter().copied().find(|&e| ![0, 5].contains(&e)).expect("a link");
+    ents.score[doubtful] = 0.3;
+    assert_eq!(resolve(&ents, 0.0), every);
+    assert_eq!(resolve(&ents, 0.3), every);
+    assert!(!every.0.contains(&vec![doubtful]));
+    let (chains, linked) = resolve(&ents, 0.8);
+    assert!(chains.contains(&vec![doubtful]) && !linked.contains(&doubtful), "{chains:?} {linked:?}");
+    // Entities over the same tokens are one mention, which the sure one has.
+    ents.score[doubtful] = 1.0;
+    ents.score[5] = 0.3;
+    assert_eq!(resolve(&ents, 0.8), every);
 }

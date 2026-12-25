@@ -133,7 +133,8 @@ impl CorefHead {
     /// The second of `entities` is the least score an entity needs to be
     /// scored as a mention, for entities of a recognizer that reports what
     /// it doubts with a low score ([`Entities::is_below`]); one below it is
-    /// a chain by itself. 0 takes every entity.
+    /// a chain by itself, or in that of an entity over the same tokens. 0
+    /// takes every entity.
     pub fn resolve_with(
         &self,
         view: &View,
