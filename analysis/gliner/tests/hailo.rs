@@ -16,8 +16,8 @@ use turbo_gliner::{Candidate, Decode, ExtractionSchema, Model, decode, package::
 
 /// The lowest cosine allowed between a state the heads read and the CPU's.
 /// Over TEXTS the small encoders' lowest are 0.985 and 0.964 on a Hailo-10H
-/// and 0.957 and 0.936 on a Hailo-8, multilingual v2.1's is 0.901 on a
-/// Hailo-10H (docs/hailo.md).
+/// and 0.958 and 0.937 on a Hailo-8, multilingual v2.1's are 0.901 and 0.900
+/// (docs/hailo.md). A HEF gives the same states every time.
 const LOWEST: f64 = 0.9;
 
 const TEXTS: [&str; 10] = [

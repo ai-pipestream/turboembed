@@ -483,7 +483,7 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 | `cuda` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | CUDA GPU | CUDA GPU (F32 or F16) | CUDA GPU (heads and threshold filter; interval decode on host) |
 | `levelzero` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Intel GPU (Level Zero) (heads and threshold filter; interval decode on host) |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
-| `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
+| `hailo` | I8 HEF | Hailo-8 or Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
 | `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
 
 The BiLSTM column is GLiNER's word-level layer. On `cuda` and `levelzero`,
@@ -526,7 +526,7 @@ cargo run --release -p turbo-kserve --features levelzero -- \
 cargo run --release -p turbo-kserve --features metal -- \
     --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=metal:0,sessions=1
 
-# Hailo-10H (requires a sealed Hailo HEF artifact in encoder-bundle/)
+# Hailo (requires a sealed HEF for the board's chip in encoder-bundle/)
 cargo run --release -p turbo-kserve --features hailo -- \
     --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=hailo:0,sessions=1
 ```
