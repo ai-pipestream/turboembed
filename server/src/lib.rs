@@ -131,6 +131,8 @@ pub struct Server {
     metrics_addr: Option<SocketAddr>,
     stop: Option<oneshot::Sender<()>>,
     task: JoinHandle<std::result::Result<(), tonic::transport::Error>>,
+    /// The server's own passes on models in doubt ([`state::down`]).
+    rounds: JoinHandle<()>,
     metrics_stop: Option<oneshot::Sender<()>>,
     metrics_task: Option<JoinHandle<()>>,
     http: Option<edge::Listener>,
@@ -385,6 +387,7 @@ impl Server {
         let task = tokio::spawn(router.serve_with_incoming_shutdown(incoming, async {
             let _ = stopped.await;
         }));
+        let rounds = tokio::spawn(state::down::rounds(Arc::downgrade(&state), state::down::EVERY));
         Ok(Server {
             state,
             #[cfg(feature = "full")]
@@ -393,6 +396,7 @@ impl Server {
             metrics_addr,
             stop: Some(stop),
             task,
+            rounds,
             metrics_stop,
             metrics_task,
             http,

@@ -60,6 +60,7 @@ impl PackageKind {
         }
     }
 }
+pub(crate) mod down;
 mod lifecycle;
 mod load;
 #[cfg(feature = "full")]
@@ -175,6 +176,8 @@ pub(crate) struct Served {
     /// What a config reload settled before it loads this registration
     /// off the list (`swap.rs`); None for every other registration.
     pub(crate) staged: Option<swap::Staged>,
+    /// Whether the model is down (`down.rs`).
+    standing: down::Standing,
 }
 
 /// Dropped models first, then contexts, then the runtime.
@@ -260,6 +263,7 @@ impl Served {
             #[cfg(feature = "full")]
             progressive: Default::default(),
             staged: None,
+            standing: Default::default(),
         })
     }
 

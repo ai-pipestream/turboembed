@@ -14,6 +14,7 @@ use std::time::Instant;
 use turbo::status::Error as CoreError;
 use turbo_analysis_embed::encoder::{Admitted, RunGate};
 
+use super::own::Own;
 use super::{SessionPool, Tally};
 use crate::metrics::{Lane, Metrics, ModelMetrics};
 use crate::progressive::cache::current_scope;
@@ -22,6 +23,7 @@ use crate::progressive::cache::current_scope;
 /// package has encoder sessions.
 pub(crate) struct PackageLanes {
     pool: SessionPool,
+    sessions: usize,
     /// The package's series, under its served name.
     series: Arc<ModelMetrics>,
     metrics: Arc<Metrics>,
@@ -31,7 +33,7 @@ impl PackageLanes {
     /// The lanes in front of `sessions` encoder sessions, counted in
     /// `series`.
     pub(crate) fn new(sessions: usize, series: Arc<ModelMetrics>, metrics: Arc<Metrics>) -> Arc<Self> {
-        Arc::new(Self { pool: SessionPool::new(sessions), series, metrics })
+        Arc::new(Self { pool: SessionPool::new(sessions), sessions, series, metrics })
     }
 
     pub(crate) fn series(&self) -> &Arc<ModelMetrics> {
@@ -41,6 +43,18 @@ impl PackageLanes {
     /// Current `(interactive_queued, bulk_queued)` waiter counts.
     pub(crate) fn queue_depths(&self) -> (usize, usize) {
         self.pool.queue_depths()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn idle_len(&self) -> usize {
+        self.pool.idle_len()
+    }
+
+    /// Every session of the package, for the server's own pass over them
+    /// all: a call then waits here, where its deadline counts, and not
+    /// behind the pass.
+    pub(crate) fn own_all(&self) -> Vec<Own<'_>> {
+        (0..self.sessions).map(|index| self.pool.own(index)).collect()
     }
 }
 
@@ -58,6 +72,10 @@ impl RunGate for PackageLanes {
             .map_err(|f| CoreError::field(f.code, f.field, f.message))?;
         self.series.granted(Lane::from(priority), Some(waited));
         Ok(Box::new(Leave { lanes: self, index, granted: Instant::now() }))
+    }
+
+    fn ran(&self, ok: bool) {
+        self.series.encoder_ran(ok);
     }
 }
 

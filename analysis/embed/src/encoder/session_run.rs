@@ -53,6 +53,10 @@ pub trait RunGate: Send + Sync {
     /// leave to no more callers at a time than there are runs, so a
     /// caller with leave finds a run idle.
     fn admit(&self) -> Result<Box<dyn Admitted + '_>, Error>;
+
+    /// A run's forward pass has ended, and succeeded or not: with it a
+    /// host can tell a device that no longer answers. Nothing by default.
+    fn ran(&self, _ok: bool) {}
 }
 
 /// Leave to take one run, given back when dropped.
@@ -140,6 +144,14 @@ impl<T> SessionRuns<T> {
         // Kept until the run is idle again.
         let _leave = self.gate.as_ref().map(|gate| gate.admit()).transpose()?;
         Ok(self.with_run(execute))
+    }
+
+    /// Tells the gate, when there is one, that a run's forward pass has
+    /// ended ([`RunGate::ran`]).
+    pub fn ran(&self, ok: bool) {
+        if let Some(gate) = &self.gate {
+            gate.ran(ok);
+        }
     }
 
     /// An idle run's index, after waiting for one when none is idle; the

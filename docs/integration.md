@@ -67,8 +67,10 @@ published MiniLM model. Real bundles, and how to make one, are in
 The server serves `grpc.health.v1.Health` (`Check` and `Watch`):
 `NOT_SERVING` while bundles load and while it drains, `SERVING` once every
 model's sessions exist, which is when the Open Inference Protocol's
-`ServerReady` turns true ([grpc.md](grpc.md)). A Kubernetes probe or a
-load balancer asks it:
+`ServerReady` turns true ([grpc.md](grpc.md)). While a model's device does
+not answer it is `NOT_SERVING` too, and `SERVING` again once the device is
+back ([kserve.md](kserve.md), A model that is down). A Kubernetes probe or
+a load balancer asks it:
 
 ```
 grpcurl -plaintext localhost:8081 grpc.health.v1.Health/Check

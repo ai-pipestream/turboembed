@@ -66,6 +66,10 @@ struct Series {
     rows: BatchHist,
     /// The calls joined in each batch the model's batcher formed.
     joined: BatchHist,
+    /// Whether the last forward pass of a call succeeded, `None` when none
+    /// ran since the server's own. No series: the server's own passes start
+    /// from it (`state/down.rs`).
+    last_pass: Option<bool>,
 }
 
 /// One served model's series.
@@ -120,10 +124,28 @@ impl ModelMetrics {
         self.with(|s| {
             s.device.observe(device.as_secs_f64());
             s.run_failures += u64::from(!ok);
+            s.last_pass = Some(ok);
             if rows > 0 {
                 s.rows.observe(rows);
             }
         });
+    }
+
+    /// An encoder run of a package, which no series times or counts,
+    /// succeeded or not.
+    pub(crate) fn encoder_ran(&self, ok: bool) {
+        self.with(|s| s.last_pass = Some(ok));
+    }
+
+    /// Whether the last forward pass of a call succeeded, `None` when none
+    /// ran since the server's own.
+    pub(crate) fn last_pass(&self) -> Option<bool> {
+        self.with(|s| s.last_pass)
+    }
+
+    /// Forgets the last forward pass: the server's own one follows it.
+    pub(crate) fn forget_last_pass(&self) {
+        self.with(|s| s.last_pass = None);
     }
 }
 

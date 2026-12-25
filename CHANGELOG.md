@@ -1032,6 +1032,15 @@ In what a release holds:
 
 ### Changed
 
+- `turbo-kserve`: `ModelReady`, `ServerReady`, `grpc.health.v1.Health` and
+  `/readyz` now also tell when a loaded model cannot run. After a forward
+  pass that failed, the server makes a short pass of its own within five
+  seconds. While that fails, the model and the server are not ready. The
+  server repeats its pass, less often on a device that is slow to fail,
+  and they are ready again once it succeeds. Before, these answers stayed
+  ready whatever the device did, so a deployment that acts on them now
+  also acts on a device that stopped answering (docs/kserve.md, A model
+  that is down) (#5022).
 - TLS in the server, the demo and the zoo clients runs on the aws-lc-rs
   rustls provider; rustls 0.23.48 deprecated `ring`. `turbo-kserve`,
   `turbo-web` and `turbo-zoo-remote` build tonic with

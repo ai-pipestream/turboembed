@@ -11,9 +11,16 @@ use turbo::status::{Error, INTERNAL};
 use super::{DebertaEncoder, EncoderStates, Run, RunFailure, Table};
 
 impl Table {
-    /// `run`'s row and ranges through its session into `out`.
+    /// `run`'s row and ranges through its session into `out`, the run gate
+    /// told how the pass ended.
     pub(super) fn encode(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), Error> {
-        #[cfg(test)]
+        let ran = self.forward(run, out);
+        self.runs.ran(ran.is_ok());
+        ran
+    }
+
+    fn forward(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), Error> {
+        #[cfg(any(test, feature = "_test-session-run"))]
         self.fault.next()?;
         run.encoder.run_ranges(&run.rows, &run.ranges, out)
     }
@@ -84,14 +91,14 @@ impl EncoderStates for EverySession<'_> {
 
 /// Test only: how many more encoder runs succeed before every later one
 /// fails with a status.
-#[cfg(test)]
+#[cfg(any(test, feature = "_test-session-run"))]
 #[derive(Default)]
 pub(super) struct Fault(std::sync::Mutex<Option<(usize, i32)>>);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "_test-session-run"))]
 impl Fault {
-    pub(super) fn after(&self, runs: usize, code: i32) {
-        *self.0.lock().unwrap() = Some((runs, code));
+    pub(super) fn set(&self, fault: Option<(usize, i32)>) {
+        *self.0.lock().unwrap() = fault;
     }
 
     fn next(&self) -> Result<(), Error> {
