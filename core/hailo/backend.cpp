@@ -200,7 +200,7 @@ int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo
         m->device = c->device;
         const turbo_hailo::Failure f =
             turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->models, m->device->frames,
-                                     m->device->mode, m->device->reclaims_refusals, m->hef);
+                                     *m->device->release, m->device->mode, m->device->reclaims_refusals, m->hef);
         if (f) return failed(err, f);
         *out = m.release();
         return TURBO_OK;

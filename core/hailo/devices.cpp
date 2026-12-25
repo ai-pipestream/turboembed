@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <system_error>
 #include <vector>
 
 namespace turbo_hailo {
@@ -268,6 +269,7 @@ auto &device_frames() {
 
 DeviceEntry::~DeviceEntry() {
     if (!vdevice) return; // Publication failed before the entry took ownership.
+    release.reset();
     vdevice.reset();
     std::lock_guard<std::mutex> g(vdevices_lock);
     auto e = std::find_if(vdevices.begin(), vdevices.end(), [&](const auto &x) { return x.first == key; });
@@ -310,10 +312,19 @@ std::shared_ptr<DeviceEntry> shared_vdevice(const hailo_device_id_t &id, hailo_s
         return nullptr;
     }
     auto vdevice = v.release();
+    // A multi-process service puts even a Hailo-8 behind the server.
+    hailort::Device *chip = nullptr;
+    if (reclaims && !params.multi_process_service) {
+        auto physical = vdevice->get_physical_devices();
+        if (!physical) {
+            status = physical.status();
+            return nullptr;
+        }
+        chip = &physical->at(0).get();
+    }
     // Two 64-slot windows of 768 KiB fit in each device's table.
     auto &frames = device_frames().for_device(key);
-    // A multi-process service puts even a Hailo-8 behind the server.
-    auto device = std::make_shared<DeviceEntry>(key, mode, reclaims && !params.multi_process_service, frames);
+    auto device = std::make_shared<DeviceEntry>(key, mode, chip, frames);
     vdevices.emplace_back(key, device);
     device->vdevice = std::move(vdevice);
     return device;
@@ -329,10 +340,16 @@ int32_t context_create(uint32_t ordinal, turbo_log_fn, void *, void **out, turbo
         const auto mode = turbo_hailo::execution_mode(d.architecture == HAILO_ARCH_HAILO10H,
                                                       std::getenv("TURBO_HAILO10H_SCHEDULER_BURST"));
         if (!mode) return refuse(err, TURBO_E_INVALID_ARGUMENT, "TURBO_HAILO10H_SCHEDULER_BURST must be direct, 1 or 32");
-        auto v = shared_vdevice(d.id, s, *mode, reclaims_refusals(d.architecture));
+        const std::string where = counted(d.id.id, sizeof d.id.id, sizeof d.id.id);
+        std::shared_ptr<DeviceEntry> v;
+        try {
+            v = shared_vdevice(d.id, s, *mode, reclaims_refusals(d.architecture));
+        } catch (const std::system_error &e) {
+            return refuse(err, TURBO_E_DEVICE_UNAVAILABLE, "hailo device %s: a thread for it: %s", where.c_str(), e.what());
+        }
         if (!v)
-            return refuse(err, TURBO_E_DEVICE_UNAVAILABLE, "hailo device %s: VDevice::create: %s",
-                          counted(d.id.id, sizeof d.id.id, sizeof d.id.id).c_str(), status_text(s).c_str());
+            return refuse(err, TURBO_E_DEVICE_UNAVAILABLE, "hailo device %s: opening its VDevice: %s", where.c_str(),
+                          status_text(s).c_str());
         if (v->mode != *mode)
             return refuse(err, TURBO_E_INVALID_STATE, "release the shared Hailo device before changing scheduler mode");
         *out = new Context{std::move(v)};
