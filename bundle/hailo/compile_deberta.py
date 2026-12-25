@@ -30,7 +30,7 @@ def checked_graph(model, frames, path, split=False):
     """Writes the simplified encoder to path, with split its loudest neurons
     in layers of their own (outliers.py), and refuses it unless it gives the
     original encoder's states on every frame. Returns the names of the nodes
-    to keep at 16 bits."""
+    to keep at 16 bits, and those of the nodes that turn a state down."""
     count = len(frames["reference"])
     if not count or any(len(frames[key]) != count for key in INPUTS):
         raise ValueError("expected one reference state tensor for every frame")
@@ -38,7 +38,7 @@ def checked_graph(model, frames, path, split=False):
     graph, valid = simplify(str(model))
     if not valid:
         raise ValueError("ONNX simplification failed verification")
-    graph, wide = outliers.split(graph, feeds) if split else (graph, [])
+    graph, wide, turned = outliers.split(graph, feeds, down=True) if split else (graph, [], [])
     onnx.save(graph, str(path))
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
@@ -51,7 +51,7 @@ def checked_graph(model, frames, path, split=False):
         error = np.linalg.norm(actual - reference, axis=-1) / np.maximum(np.linalg.norm(reference, axis=-1), 1e-30)
         if not (error <= STATE_TOLERANCE).all():
             raise ValueError(f"frame {i}: a token's state is {error.max():.2g} of its length away from the original encoder's")
-    return wide
+    return wide, turned
 
 
 def translate(path, target, directory):
@@ -109,7 +109,7 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
     with np.load(frames_path, allow_pickle=False) as archive:
         frames = dict(archive)
     path = directory / "encoder.onnx"
-    wide = checked_graph(model, frames, path, split)
+    wide, turned = checked_graph(model, frames, path, split)
     runner = translate(path, target, directory)
     rows, bias, live = (frames[key] for key in INPUTS)
     count, seq, hidden = rows.shape
@@ -130,7 +130,11 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
     if feed_forward_16:
         lines.extend(feed_forward_script(runner.get_hn_dict()["layers"]))
     if split:
-        lines += [*outliers.a16_lines(runner.get_hn_dict()["layers"], wide), CONTEXT_BUCKETS]
+        layers = runner.get_hn_dict()["layers"]
+        lines += [*outliers.a16_lines(layers, wide), outliers.plain_states_line(layers, turned)]
+        # The compiler of the Hailo-8 does not know this setting.
+        if target == "hailo10h":
+            lines.append(CONTEXT_BUCKETS)
     script = "\n".join(lines)
     (directory / "model.alls").write_text(script)
     runner.load_model_script(script)

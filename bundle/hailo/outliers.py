@@ -16,7 +16,14 @@ So the NEURONS with the largest activations over the calibration texts get a
 path beside their block: a [hidden, NEURONS] and a [NEURONS, hidden] table
 with the activation between them, whose output is added to the block's. In
 the block itself their weights are zero. The path is at 16 bits, and so is
-everything else the outliers pass through (a16_lines)."""
+everything else the outliers pass through (a16_lines).
+
+The states of a DeBERTa have outliers as well. In the small GLiNER encoders
+one of the 768 channels reaches 65, where the median channel stays under 1.5,
+and every dense layer that reads the state reads all of them with one 8-bit
+step: seven in an attention, the first one in a feed-forward block.
+compile_deberta.py therefore has them turned down in front of those layers,
+whose weights take the factor back (turned_down)."""
 
 import sys
 
@@ -29,6 +36,11 @@ from onnx import TensorProto, helper, numpy_helper
 # worst token of 40 held-out texts at a cosine of 0.936, 8 at 0.959, and
 # neither 16 nor 32 did better.
 NEURONS = 8
+
+# With down, an attention's dense layer that would still lose more than this
+# share of what it computes reads the state as it is, at 16 bits. Of the
+# GLiNER encoders only the multilingual one has such a layer, its last keys.
+MOST_LOST = 0.25
 
 
 def refuse(why):
@@ -67,10 +79,11 @@ class Block:
 
 
 def blocks(graph):
-    """The feed-forward blocks, and the states between the encoder's halves.
-    A dense layer is a MatMul by a table. A state is what dense layers and the
-    residual add beside them read: several layers at an attention (three in a
-    BERT, seven in a DeBERTa), one at a feed-forward block."""
+    """The feed-forward blocks, and by name the states between the encoder's
+    halves with the dense layers that read them. A dense layer is a MatMul by
+    a table. A state is what dense layers and the residual add beside them
+    read: several layers at an attention (three in a BERT, seven in a
+    DeBERTa), one at a feed-forward block."""
     constants = {t.name for t in graph.initializer}
     tables = {t.name for t in graph.initializer if len(t.dims) == 2}
     dense, summed = {}, set()
@@ -83,12 +96,13 @@ def blocks(graph):
     found = [Block(graph, constants, tables, readers[0]) for readers in states.values() if len(readers) == 1]
     if not found or len(states) != 2 * len(found):
         refuse(f"{len(states)} states and {len(found)} feed-forward blocks; an encoder has two states a block")
-    return found, set(states)
+    return found, states
 
 
-def channel_maxima(model, tensors, frames):
-    """The largest magnitude of each channel of these tensors, over the
-    calibration frames: the graph's inputs by name, for each frame."""
+def channel_ranges(model, tensors, frames):
+    """The smallest value, the largest, the mean and the mean square of each
+    channel of these tensors, over the calibration frames: the graph's inputs
+    by name, for each frame."""
     probe = onnx.ModelProto()
     probe.CopyFrom(model)
     probe.graph.output.extend(helper.make_tensor_value_info(t, TensorProto.FLOAT, None) for t in tensors)
@@ -96,22 +110,82 @@ def channel_maxima(model, tensors, frames):
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
     session = ort.InferenceSession(probe.SerializeToString(), sess_options=options, providers=["CPUExecutionProvider"])
-    top = {}
+    seen = {t: [] for t in tensors}
     for frame in frames:
         for t, x in zip(tensors, session.run(tensors, frame)):
-            seen = np.abs(x).reshape(-1, x.shape[-1]).max(axis=0)
-            top[t] = np.maximum(top.get(t, seen), seen)
-    return top
+            x = x.reshape(-1, x.shape[-1]).astype(np.float64)
+            seen[t].append((x.min(axis=0), x.max(axis=0), x.mean(axis=0), (x**2).mean(axis=0)))
+    return {t: (np.min(low, axis=0), np.max(high, axis=0), np.mean(mean, axis=0), np.mean(square, axis=0))
+            for t, (low, high, mean, square) in ((t, zip(*one)) for t, one in seen.items())}
 
 
-def split(model, frames, neurons=NEURONS):
+def loudness(ranges):
+    """The largest magnitude of each channel."""
+    low, high, _, _ = ranges
+    return np.maximum(-low, high)
+
+
+def without(tables, neurons):
+    """A feed-forward block's first table, its bias and its second table, with
+    zeros for these neurons."""
+    first, bias, second = (t.copy() for t in tables)
+    first[:, neurons], bias[..., neurons], second[neurons] = 0, 0, 0
+    return first, bias, second
+
+
+def behind(second):
+    """What an error in each neuron of a feed-forward block counts: what the
+    block's second table makes of it."""
+    return (second.astype(np.float64) ** 2).sum(axis=1)
+
+
+def turned_down(ranges, readers):
+    """How far to turn each channel of a state down in front of the dense
+    layers that read it, whose weights take the factor back, and the squared
+    error to expect in what they compute. Of each layer: its table, and what
+    an error in each of its outputs counts.
+
+    The state has one 8-bit step for all its channels, so a loud one costs the
+    others their precision. But the further it is turned down, the larger its
+    weights become, and a table has one step too. So every channel louder than
+    a limit is turned down to the limit, and the limit is the one with the
+    least error to expect.
+
+    The compiler's quantization_groups would give each quarter of a table's
+    outputs a step of its own. Its tool aborts on that in a layer with a GELU
+    (5.5.0)."""
+    low, high, _, square = ranges
+    loud = loudness(ranges)
+    tried = []
+    for limit in np.geomspace(np.median(loud), loud.max(), 32):
+        down = np.maximum(1, loud / limit)
+        state_step, lost = (np.max(high / down) - np.min(low / down)) / 255, 0
+        for table, counts in readers:
+            weights = table.astype(np.float64) * down[:, None]
+            weight_step = np.abs(weights).max() / 127
+            # Rounding is off by a twelfth of the squared step, for each
+            # channel of the state and for each weight.
+            lost += ((state_step**2 * (weights**2).sum(axis=0) + weight_step**2 * (square / down**2).sum()) * counts).sum() / 12
+        tried.append((lost, len(tried), down))
+    lost, _, down = min(tried, key=lambda one: one[:2])
+    return down, lost
+
+
+def split(model, frames, neurons=NEURONS, down=False):
     """The graph with the loudest neurons of its feed-forward blocks split
-    off, and the names of the nodes whose layers a16_lines keeps at 16 bits."""
+    off, the names of the nodes whose layers a16_lines keeps at 16 bits, and
+    those of the nodes that turn a state down.
+
+    With down the loud channels of the states are turned down in front of the
+    dense layers that read them. As many neurons again are split off then,
+    those with the largest weights."""
     g = model.graph
     found, states = blocks(g)
-    top = channel_maxima(model, [b.neurons for b in found], frames)
+    attentions = {state: readers for state, readers in states.items() if down and len(readers) > 1}
+    read = [*attentions, *(n.output[0] for readers in attentions.values() for n in readers)]
+    ranges = channel_ranges(model, [*(t for b in found for t in (b.neurons, b.first.input[0])), *read], frames)
     values = {t.name: numpy_helper.to_array(t) for t in g.initializer}
-    before, wide = {}, []
+    before, wide, turned = {}, [], []
 
     def table(name, value):
         g.initializer.append(numpy_helper.from_array(np.ascontiguousarray(value, np.float32), name))
@@ -120,24 +194,57 @@ def split(model, frames, neurons=NEURONS):
     def swap(node, old, new):
         node.input[list(node.input).index(old)] = new
 
+    def turn_down(state, factors, readers):
+        """These dense layers read the state turned down. Their tables get the
+        factors from the caller."""
+        at = f"{readers[0].output[0]}/outliers/down"
+        # The compiler works a plain Mul into the tables behind it, which
+        # would undo this one. A slope of 1 changes nothing and keeps it.
+        before[readers[0].output[0]] = [
+            helper.make_node("Mul", [state, table(f"{at}/factors", 1 / factors)], [f"{at}/Mul_output"], f"{at}/Mul"),
+            helper.make_node("LeakyRelu", [f"{at}/Mul_output"], [at], f"{at}/LeakyRelu", alpha=1.0)]
+        for n in readers:
+            swap(n, state, at)
+        wide.append(f"{at}/Mul")
+        turned.append(f"{at}/Mul")
+
+    for state, readers in attentions.items():
+        # What a dense layer loses counts by what it tells the tokens apart with.
+        counts = lambda low, high, mean, square: 1 / (square - mean**2).sum()
+        dense = [(n, (values[n.input[1]], counts(*ranges[n.output[0]]))) for n in readers]
+        wide += [n.name for n, one in dense if turned_down(ranges[state], [one])[1] > MOST_LOST**2]
+        dense = [(n, one) for n, one in dense if n.name not in wide]
+        if dense:
+            factors, _ = turned_down(ranges[state], [one for _, one in dense])
+            for n, (weights, _) in dense:
+                swap(n, n.input[1], table(f"{n.input[1]}/quiet", weights * factors[:, None]))
+            turn_down(state, factors, [n for n, _ in dense])
+
     for block in found:
-        loudness = top[block.neurons]
-        if neurons >= len(loudness):
-            refuse(f"{neurons} outliers of the {len(loudness)} neurons of {block.first.name}")
-        loud = np.sort(np.argsort(-loudness, kind="stable")[:neurons])
+        heard = loudness(ranges[block.neurons])
+        if neurons * (1 + down) >= len(heard):
+            refuse(f"{neurons * (1 + down)} outliers of the {len(heard)} neurons of {block.first.name}")
+        loud = np.sort(np.argsort(-heard, kind="stable")[:neurons])
         state, at = block.first.input[0], f"{block.first.output[0]}/outliers"
-        whole = {}
-        for node in (block.first, block.bias, block.second):
-            [name] = [i for i in node.input if i in values]
-            whole[node.name] = values[name]
-            quiet = values[name].copy()
-            # The neurons are the last axis of the first table and its bias,
-            # and the first axis of the second table.
-            quiet[(loud,) if node is block.second else (..., loud)] = 0
-            swap(node, name, table(f"{name}/quiet", quiet))
+        nodes = block.first, block.bias, block.second
+        names = [next(i for i in node.input if i in values) for node in nodes]
+        whole = [values[name] for name in names]
+
+        if down:
+            first, _, second = without(whole, loud)
+            factors, _ = turned_down(ranges[state], [(first, behind(second))])
+            largest = np.abs(first * factors[:, None]).max(axis=0)
+            loud = np.sort(np.append(loud, np.argsort(-largest, kind="stable")[:neurons]))
+        quiet = first, bias, second = without(whole, loud)
+        if down:
+            factors, _ = turned_down(ranges[state], [(first, behind(second))])
+            quiet = first * factors[:, None], bias, second
+            turn_down(state, factors, [block.first])
+        for node, name, value in zip(nodes, names, quiet):
+            swap(node, name, table(f"{name}/quiet", value))
         path = [
-            helper.make_node("MatMul", [state, table(f"{at}/in/table", whole[block.first.name][:, loud])], [f"{at}/in"], f"{at}/in/MatMul"),
-            helper.make_node("Add", [f"{at}/in", table(f"{at}/in/bias", whole[block.bias.name][..., loud])], [f"{at}/sum"], f"{at}/in/Add"),
+            helper.make_node("MatMul", [state, table(f"{at}/in/table", whole[0][:, loud])], [f"{at}/in"], f"{at}/in/MatMul"),
+            helper.make_node("Add", [f"{at}/in", table(f"{at}/in/bias", whole[1][..., loud])], [f"{at}/sum"], f"{at}/in/Add"),
         ]
         named = {block.bias.output[0]: f"{at}/sum"}
         for n in block.activation:
@@ -150,7 +257,7 @@ def split(model, frames, neurons=NEURONS):
             path.append(copy)
         out = block.output.output[0]
         path += [
-            helper.make_node("MatMul", [named[block.neurons], table(f"{at}/out/table", whole[block.second.name][loud])], [f"{at}/out"], f"{at}/out/MatMul"),
+            helper.make_node("MatMul", [named[block.neurons], table(f"{at}/out/table", whole[2][loud])], [f"{at}/out"], f"{at}/out/MatMul"),
             helper.make_node("Add", [out, f"{at}/out"], [f"{at}/whole"], f"{at}/out/Add"),
         ]
         swap(block.residual, out, f"{at}/whole")
@@ -176,7 +283,7 @@ def split(model, frames, neurons=NEURONS):
         if n.op_type == "Add" and single.isdisjoint(n.input) and not carried.isdisjoint(n.input):
             carried.add(n.output[0])
             wide.append(n.name)
-    return onnx.shape_inference.infer_shapes(model), wide
+    return onnx.shape_inference.infer_shapes(model), wide, turned
 
 
 def a16_lines(layers, nodes):
@@ -192,3 +299,19 @@ def a16_lines(layers, nodes):
     if len(found) != len(nodes):
         refuse(f"the compiler's parse names {len(found)} of {len(nodes)} layers that hold outliers")
     return [f"quantization_param({name}, precision_mode=a16_w16)" for name in names]
+
+
+def plain_states_line(layers, turned):
+    """The model script line that leaves the states as they are which these
+    nodes turn down, after a split with down.
+
+    The compiler's equalization scales every channel of a tensor, by up to 16,
+    until all fill its 8-bit range alike, however coarse the weights become
+    that read them: in the small GLiNER encoders' feed-forward blocks up to 9
+    times as coarse. It takes this setting from the layer that makes the
+    tensor."""
+    names = [name.rpartition("/")[2] for name, layer in layers.items()
+             if layer["type"] == "normalization" and not set(turned).isdisjoint(layer.get("original_names") or ())]
+    if not turned or len(names) != len(turned):
+        refuse(f"the compiler's parse kept {len(names)} of the {len(turned)} layers that turn a state down")
+    return f"pre_quantization_optimization(equalization, layers=[{', '.join(names)}], policy=disabled)"
