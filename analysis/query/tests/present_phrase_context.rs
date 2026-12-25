@@ -275,3 +275,59 @@ fn an_indefinite_pronoun_after_of_is_no_present() {
     ]);
     assert_eq!(free_text("at this time of something"), "time something");
 }
+
+/// A range word behind the phrase does not qualify it: the range starts
+/// at the reference day, as it does after `now`. `at the minute` once
+/// lost its start there.
+#[test]
+fn a_range_starts_at_the_phrase() {
+    let until_friday = |surface: &str| row(surface, "2026-07-14T00:00", "2026-07-18T00:00");
+    for phrase in ["at the minute", "at the moment", "at this time", "at present", "at the present time", "right now"] {
+        for tail in ["until friday", "till friday", "to friday", "through friday", "- friday"] {
+            let range = format!("{phrase} {tail}");
+            let photos = format!("photos {range}");
+            check(&[(&range, vec![until_friday(&range)]), (&photos, vec![until_friday(&range)])]);
+            assert_eq!(free_text(&range), "", "{range}");
+        }
+        for range in [format!("between {phrase} and friday"), format!("from {phrase} to friday")] {
+            check(&[(&range, vec![until_friday(&range)])]);
+        }
+    }
+}
+
+/// After a time the phrase names that time, and a range from there does
+/// not start at the reference day. `at the minute` says now there too.
+#[test]
+fn a_range_after_a_time_starts_at_that_time() {
+    let last_year = || row("last year", "2025-01-01T00:00", "2026-01-01T00:00");
+    let before_friday_ends = || ("until friday".to_owned(), None, local("2026-07-18T00:00"));
+    check(&[
+        ("last year at this time until friday", vec![last_year(), before_friday_ends()]),
+        ("last year at the moment until friday", vec![last_year(), before_friday_ends()]),
+        (
+            "tomorrow at the minute until friday",
+            vec![
+                row("tomorrow", "2026-07-15T00:00", "2026-07-16T00:00"),
+                row("at the minute until friday", "2026-07-14T00:00", "2026-07-18T00:00"),
+            ],
+        ),
+    ]);
+}
+
+/// A range never takes the front of a day with a time and leaves the
+/// rest behind as a filter that contradicts it: `right now until 6pm`
+/// ends today, and `tomorrow` begins after it. The end keeps its whole
+/// bound, with the present beside it where `now` keeps it.
+#[test]
+fn a_range_does_not_cut_the_day_and_time_that_end_it() {
+    let six = |surface: &str| (surface.to_owned(), None, local("2026-07-15T18:00"));
+    check(&[
+        ("now until 6pm tomorrow", vec![now("now"), six("until 6pm tomorrow")]),
+        ("right now until 6pm tomorrow", vec![now("right now"), six("until 6pm tomorrow")]),
+        ("at the minute until 6pm tomorrow", vec![now("at the minute"), six("until 6pm tomorrow")]),
+        ("at the moment until 6pm tomorrow", vec![six("until 6pm tomorrow")]),
+        ("right now until tomorrow at 6pm", vec![now("right now"), six("until tomorrow at 6pm")]),
+        ("right now until 6pm", vec![row("right now until 6pm", REFERENCE, "2026-07-14T18:00")]),
+        ("at this time until 6pm", vec![row("at this time until 6pm", REFERENCE, "2026-07-14T18:00")]),
+    ]);
+}

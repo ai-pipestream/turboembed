@@ -285,23 +285,75 @@ fn time_at(c: &Ctx<'_>, at: usize, end: Option<usize>) -> bool {
     })
 }
 
-/// Whether `node` is a present phrase right after a time mention, so
-/// the phrase names that mention's time as it does in the other order:
-/// "tomorrow at this time", "last year at this time". The chart holds
-/// the earlier nodes only once it is whole, so the selection asks this
-/// where [`unqualified_present`] asks about the words after.
-pub(super) fn names_another_time(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
-    node.dim == DT
-        && is_present_phrase(super::rule_name(rules, node))
-        && c.joins_previous(c.start)
-        && (0..c.start).any(|start| time_at(c, start, Some(c.start)))
+/// Whether a time stands right behind lexeme `a`, with one article at
+/// most between the two: "in the 1990s", "until friday".
+fn time_behind(c: &Ctx<'_>, a: usize) -> bool {
+    let joined = |at: usize| at < c.lexed.len() && c.joins_previous(at);
+    joined(a + 1) && (time_at(c, a + 1, None) || c.word(a + 1) == "the" && joined(a + 2) && time_at(c, a + 2, None))
+}
+
+/// Whether a range starts at the present phrase that `c` covers: "at the
+/// minute until friday", "between at this time and friday". The time
+/// behind it ends the range and does not qualify the phrase.
+fn starts_a_range(c: &Ctx<'_>) -> bool {
+    let Some(next) = c.after().filter(|&a| c.joins_previous(a)) else { return false };
+    if c.word(next) == "and" {
+        return c.before().is_some_and(|b| c.word(b) == "between") && time_behind(c, next);
+    }
+    let a = next + usize::from(c.word(next) == "up");
+    a < c.lexed.len() && super::opens_range_end(c, a) && time_behind(c, a)
+}
+
+/// Whether `node` stands as far as a present phrase in it goes. The
+/// chart holds the earlier nodes only once it is whole, so the selection
+/// asks this where [`unqualified_present`] asks about the words after.
+///
+/// A phrase of the `at` family right after a time names that time, as
+/// it does in the other order: "tomorrow at this time", "last year at
+/// this time". A range from there starts at that time too, not at the
+/// reference instant: "last year at this time until friday". Before a
+/// range word the phrase stands in its range or not at all. Only "at
+/// the minute" says now there, and reads as `now` does.
+pub(super) fn present_stands(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
+    let rule = |n: &Node| if n.dim == DT { super::rule_name(rules, n) } else { "" };
+    let says_now = |name: &str| matches!(name, "dt_right_now" | "dt_at_the_minute");
+    let after_a_time = || c.joins_previous(c.start) && (0..c.start).any(|start| time_at(c, start, Some(c.start)));
+    let name = rule(node);
+    if is_present_phrase(name) {
+        return !after_a_time() && (says_now(name) || !starts_a_range(c));
+    }
+    if node.dim != RANGE {
+        return true;
+    }
+    let first = c.start + usize::from(matches!(c.word(c.start), "from" | "between"));
+    let mut phrases = c.chart.starting_at(first).map(|(_, n)| (rule(n), n.end as usize));
+    phrases.find(|(name, _)| says_now(name) || is_present_phrase(name)).is_none_or(|(name, end)| {
+        let names_that_time = first == c.start && !says_now(name) && after_a_time();
+        !names_that_time && !cuts_its_end(rules, end + 1, c)
+    })
+}
+
+/// Whether the range that `c` covers, its end written from lexeme `from`
+/// on, takes only the front of that end: the hour of "right now until
+/// 6pm tomorrow", the day of "right now until friday at 5pm". The rest
+/// would be a filter of its own that contradicts the range. Without the
+/// range the end keeps its whole bound ("until 6pm tomorrow"), as it
+/// does after `now`.
+fn cuts_its_end(rules: &[Rule], from: usize, c: &Ctx<'_>) -> bool {
+    (from..c.end).any(|at| {
+        c.chart.starting_at(at).any(|(_, n)| {
+            let end = n.end as usize;
+            matches!(n.dim, DT | DTP) && end > c.end && super::keep(rules, n, &Ctx { start: at, end, ..*c })
+        })
+    })
 }
 
 /// In a query, a present phrase with a time mention joining it names
 /// that mention's time, not the reference instant ("at this time
 /// tomorrow", "at this time in 2020", "photos at this time 2 years
-/// ago"), and one with a noun after `of` is no present at all ("at
-/// this time of year", "at the moment of impact"). A gerund or no
+/// ago"), unless a range starts at the phrase ([`starts_a_range`]). One
+/// with a noun after `of` is no present at all ("at this time of year",
+/// "at the moment of impact"). A gerund or no
 /// complement after the `of` keeps the present reading ("at the present
 /// time of writing"). A word the phrase's last word forms a noun phrase with
 /// is no present either ("at present value", "at this time zone"), and
@@ -343,14 +395,10 @@ pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
                 return None;
             }
         } else {
-            // One article may stand between the joining word and the
-            // time it joins: "in the 1990s", "in the morning".
-            let joined = |at: usize| at < c.lexed.len() && c.joins_previous(at);
-            let after_word = joined(a + 1)
-                && (time_at(c, a + 1, None) || c.word(a + 1) == "the" && joined(a + 2) && time_at(c, a + 2, None));
             // Every phrase here but the adverb `at present` ends in a noun.
             let heads_a_clause = c.word(c.end - 1) != "present" && c.word(a) == "when";
-            if opens_a_noun_phrase(c, a) || time_at(c, a, None) || after_word || heads_a_clause {
+            let qualified = opens_a_noun_phrase(c, a) || time_at(c, a, None) || time_behind(c, a) || heads_a_clause;
+            if qualified && !starts_a_range(c) {
                 return None;
             }
         }
