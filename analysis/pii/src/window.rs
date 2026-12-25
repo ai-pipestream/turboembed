@@ -464,6 +464,13 @@ fn is_boundary(slice: &str, at: usize) -> bool {
     !no_break // WB999
 }
 
+/// Bytes after which a word is no word of a sentence. `a_b_c` is one word
+/// however long it gets, and reading all of it for each number in it would
+/// make the work grow with the square of the text.
+const LONGEST_WORD: usize = 128;
+
+/// The last `limit` words of `before`, in text order, back to one longer
+/// than [`LONGEST_WORD`].
 pub(crate) fn words_before(before: &str, limit: usize) -> Vec<&str> {
     if limit == 0 || before.is_empty() {
         return Vec::new();
@@ -472,6 +479,7 @@ pub(crate) fn words_before(before: &str, limit: usize) -> Vec<&str> {
     let mut seg_end = before.len();
     let mut has_word_char = false;
     for (idx, c) in before.char_indices().rev() {
+        crate::scan::step(1);
         has_word_char |= letter_or_digit(c);
         if is_boundary(before, idx) {
             if has_word_char {
@@ -482,12 +490,16 @@ pub(crate) fn words_before(before: &str, limit: usize) -> Vec<&str> {
             }
             seg_end = idx;
             has_word_char = false;
+        } else if seg_end - idx > LONGEST_WORD {
+            break;
         }
     }
     words.reverse();
     words
 }
 
+/// The first `limit` words of `after`, up to one longer than
+/// [`LONGEST_WORD`]. With no limit, for the words of a label, all of them.
 pub(crate) fn words_after(after: &str, limit: usize) -> Vec<&str> {
     if limit == 0 || after.is_empty() {
         return Vec::new();
@@ -500,6 +512,7 @@ pub(crate) fn words_after(after: &str, limit: usize) -> Vec<&str> {
     let mut seg_start = 0usize;
     let mut has_word_char = letter_or_digit(first);
     for (idx, c) in chars {
+        crate::scan::step(1);
         if is_boundary(after, idx) {
             if has_word_char {
                 words.push(&after[seg_start..idx]);
@@ -509,6 +522,8 @@ pub(crate) fn words_after(after: &str, limit: usize) -> Vec<&str> {
             }
             seg_start = idx;
             has_word_char = letter_or_digit(c);
+        } else if idx - seg_start > LONGEST_WORD && limit != usize::MAX {
+            return words;
         } else {
             has_word_char |= letter_or_digit(c);
         }

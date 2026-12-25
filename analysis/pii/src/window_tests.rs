@@ -3,7 +3,9 @@ use std::cell::Cell;
 use turbo_analysis::{Layer, Span, ViewId};
 use turbo_analysis_layers::{Pii, PiiKind};
 
-use super::{BOUNDARY_CHARS_VISITED, default_label_phrases, default_labels, has_label, words_after};
+use super::{
+    BOUNDARY_CHARS_VISITED, LONGEST_WORD, default_label_phrases, default_labels, has_label, words_after, words_before,
+};
 use crate::{Pack, PiiDetector};
 
 /// Regional indicator runs have `letter_or_digit == false` and must not
@@ -39,4 +41,15 @@ fn both_label_tables_hold_the_same_words() {
         assert!(labels.iter().all(|l| phrases.contains(l)), "{kind}: {labels:?} {phrases:?}");
         assert!(phrases.iter().all(|p| labels.contains(p)), "{kind}: {labels:?} {phrases:?}");
     }
+}
+
+/// A word of a text longer than the limit ends the search; the words of a
+/// caller's label are all read.
+#[test]
+fn a_long_word_ends_the_search_but_not_a_label() {
+    let long = "a".repeat(LONGEST_WORD + 50);
+    let text = format!("one {long} two");
+    assert_eq!(words_before(&text, 8), ["two"]);
+    assert_eq!(words_after(&text, 8), ["one"]);
+    assert_eq!(words_after(&text, usize::MAX), ["one", &long, "two"]);
 }
