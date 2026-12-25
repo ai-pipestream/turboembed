@@ -369,6 +369,7 @@ impl QueryTimeAnnotator {
                 if self.is_spanish {
                     byte_lo = peeks::spanish_start(text, starts, ends, tok_lo, tok_hi, out.spans.columns().1.last());
                 }
+                byte_lo = crate::clock_window::include_word_before_length(text, starts, ends, tok_lo, tok_hi, byte_lo);
             } else if self.is_spanish {
                 byte_lo = peeks::signed_figure_start(text, starts, ends, tok_lo, byte_lo, out.spans.columns().1.last());
             }

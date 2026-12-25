@@ -25,6 +25,7 @@ pub(in crate::lang) use article::{article_bound, article_declines, b_any_time_fr
 
 mod bounds;
 mod fractional;
+mod move_anchor;
 pub(super) use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     NL_MONTHS, b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days,

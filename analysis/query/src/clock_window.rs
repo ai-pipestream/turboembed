@@ -37,7 +37,10 @@ pub(crate) use iso_date::{include_iso_year, splits_iso_list};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use quarter::{lone_t_quarter, quarter_opens, quarter_token};
 pub(crate) use spelled_hour::above_twelve;
-pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
+pub(crate) use tail::{
+    extend_clock_tail, finish_head, include_word_before_day_range, include_word_before_length, joined_bound,
+    slash_day_trigger,
+};
 pub(crate) use year_pair::spanish_year;
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
