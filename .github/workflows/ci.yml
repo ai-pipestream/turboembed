@@ -733,9 +733,12 @@ jobs:
           CARGO_MANIFEST_DIR="$GITHUB_WORKSPACE/bench" rustc --edition=2024 --test bench/tests/tree/line_limit.rs -o "$RUNNER_TEMP/line-limit"
           "$RUNNER_TEMP/line-limit"
           cargo fmt --all --check
+      # uv brings the Python of the two steps below: this job runs on any
+      # runner of the shared pool, and a runner image need not carry one.
+      - uses: astral-sh/setup-uv@v7
       - name: test the PR selection rules
         if: github.event_name == 'pull_request' || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        run: python3 scripts/pr-tests-test.py
+        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/pr-tests-test.py
       - name: select PR tests
         id: pr
         if: github.event_name == 'pull_request'
@@ -743,7 +746,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          python3 scripts/pr-tests.py "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/pr-tests"
+          uv run --no-project --isolated --managed-python --python 3.13 scripts/pr-tests.py "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/pr-tests"
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/pr-tests"
       - name: check whether the PR changes this workflow
         id: workflow
