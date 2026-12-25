@@ -17,8 +17,8 @@ use crate::value::Value;
 use super::day_period::{described_month, period_after};
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, PERIOD, RELW,
-    SHIFT_LENGTH, after_article,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, MONTHD, PART, PARTD,
+    PERIOD, RELW, SHIFT_LENGTH, after_article,
 };
 
 /// A clock said with `las` or `la` before it, which an hour needs.
@@ -170,6 +170,18 @@ fn b_clock_of_day_this_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Opti
     en::b_clock_date(&[v[0], date], c)
 }
 
+/// `9 del 3 del mes de mayo`, `9 del 3 del mes de mayo de 2025`: an hour
+/// of a day of the month that is named, as `9 del 3 de mayo` is.
+fn b_clock_of_day_named_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
+    clock_said(c, &v[0], bare_first)?;
+    let (year, crate::time::spec::MonthRef::Abs(month)) = crate::lang::en::time::date::month_of(c, &v[2])? else {
+        return None;
+    };
+    let day = u8::try_from(term(&v[1]).0).ok()?;
+    (day <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][usize::from(month) - 1]).then_some(())?;
+    en::at(c, DateSpec::Cal { year, month, day, weekday: 0 }, clock_of(c, &v[0])?)
+}
+
 /// `9 del 15 del mes pasado`, `9 del 15 del mes que viene`, `9 del 15 del mes`.
 fn b_clock_of_day_relative_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
@@ -290,6 +302,18 @@ pub(super) static RULES: &[Rule] = &[
         DT,
         &[node(CLOCK), word("del"), node(MDAY), word("del"), node(PERIOD)],
         |v, c| b_clock_of_day_relative_month(v, c, false),
+    ),
+    rr(
+        "dt_bare_del_day_named_month",
+        DT,
+        &[node(BARE), word("del"), node(MDAY), word("del"), word("mes"), word("de"), node(MONTHD)],
+        |v, c| b_clock_of_day_named_month(v, c, true),
+    ),
+    rr(
+        "dt_clock_del_day_named_month",
+        DT,
+        &[node(CLOCK), word("del"), node(MDAY), word("del"), word("mes"), word("de"), node(MONTHD)],
+        |v, c| b_clock_of_day_named_month(v, c, false),
     ),
     rr("dt_bare_de_day", DT, &[node(BARE), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, true)),
     rr("dt_clock_de_day", DT, &[node(CLOCK), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, false)),

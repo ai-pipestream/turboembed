@@ -99,6 +99,39 @@ fn a_day_of_a_described_month_is_a_day_of_that_month() {
 }
 
 #[test]
+fn a_day_of_a_named_month_is_one_date_with_its_clock() {
+    // `del mes de mayo` names the month as `de mayo` does.
+    for (query, value) in [
+        ("a las 9 del 3 del mes de mayo", "XXXX-05-03T09"),
+        ("a las 9 del tres del mes de mayo", "XXXX-05-03T09"),
+        ("a las 9 del 3 del mes de mayo de 2025", "2025-05-03T09"),
+        ("a las 6:30 del 15 del mes de agosto", "XXXX-08-15T06:30"),
+        ("a las 18 horas del 3 del mes de mayo", "XXXX-05-03T18"),
+        ("hasta las 20 del 15 del mes de mayo", "XXXX-05-15T20"),
+        ("antes de las 9 del 1º del mes de mayo", "XXXX-05-01T09"),
+    ] {
+        let surface = query.strip_prefix("a las ").unwrap_or(query);
+        let (rows, free) = plan(query);
+        assert_eq!(rows, [(surface.to_owned(), value.to_owned())], "{query}");
+        assert_eq!(free, "", "{query}");
+        assert_eq!(document(query), [(surface.to_owned(), value.to_owned())], "{query}");
+    }
+    assert_eq!(
+        plan("a las 9 del 3 del mes de mayo").0,
+        plan("a las 9 del 3 de mayo")
+            .0
+            .iter()
+            .map(|(_, v)| ("9 del 3 del mes de mayo".to_owned(), v.clone()))
+            .collect::<Vec<_>>()
+    );
+    // June has no 31st, and a noun is no month: the clock stands alone.
+    for query in ["a las 9 del 31 del mes de junio", "a las 9 del 3 del mes de la cosecha"] {
+        assert_eq!(plan(query).0[0], ("9".to_owned(), "T09".to_owned()), "{query}");
+        assert_eq!(document(query)[0], ("9".to_owned(), "T09".to_owned()), "{query}");
+    }
+}
+
+#[test]
 fn a_word_that_counts_the_period_stays_out_of_the_window() {
     // `otro mes` is no month of the day, and no length the query asks for.
     for query in ["a las 9 del 3 de otro mes", "a las 9 del 3 de un mes", "a las 9 del 3 de otra semana"] {

@@ -108,8 +108,9 @@ pub fn describes_day_period(before: &str, word: &str, after: &str) -> bool {
         }
     };
     // `de este mismo año` is the year of the day itself, and the figures
-    // of `del mismo año 2025` name the year.
-    let figures = forth.next().is_some_and(|w| w.starts_with(|c: char| c.is_ascii_digit()));
+    // of `del mismo año 2025` or the name in `del mismo mes de mayo` say
+    // which period it is.
+    let figures = forth.next().is_some_and(|w| w == "de" || w.starts_with(|c: char| c.is_ascii_digit()));
     let same = words.iter().any(|w| w.starts_with("mism"));
     unit.is_some_and(|unit| !(words[0] == "este" && unit == "año") && !(same && figures))
         && !COUNTS.contains(&words[0].as_str())
