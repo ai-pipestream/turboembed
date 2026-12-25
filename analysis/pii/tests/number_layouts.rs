@@ -152,7 +152,12 @@ const DEVICES_AND_CARDS: [&str; 17] = [
 ];
 
 /// Numbers whose label is not directly in front of them.
-const LABELLED_FROM_AFAR: [&str; 33] = [
+const LABELLED_FROM_AFAR: [&str; 38] = [
+    "My number is [phone|123-456-7890].",
+    "Contact: [phone|123-456-7890]",
+    "Contact number [phone|123-456-7890]",
+    "My account number is 123-456-7890.",
+    "My case number is 123-456-7890.",
     "My IMEI is [imei|490154203237518].",
     "The IMEI of the phone is [imei|490154203237518].",
     "My phone has the IMEI [imei|356938035643809].",

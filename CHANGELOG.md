@@ -1242,10 +1242,10 @@ In what a release holds:
   phones; a `card` has to have a length its network issues, so an IMEI is
   no card. An `imei` takes its label from its sentence
   (`The IMEI of the phone is ...`), not only from the words right before
-  it. `call` and the words for a telephone and a payment card in six other
-  languages are labels too, and a labelled card may have any length. On the
-  external documents false phones go from 15 to 4 and false cards from 4
-  to 0, and both `imei` are found.
+  it. `call`, `contact`, `my number` and the words for a telephone and a
+  payment card in six other languages are labels too, and a labelled card
+  may have any length. On the external documents false phones go from 15 to
+  4 and false cards from 4 to 0, and both `imei` are found.
 - PII: `+44 (0)20 7946 0123` and `+49 (0)30 23125 123` are one `phone`
   each. The mention used to end after `+44 (0)20 7946`, which left the
   last digits in a masked text. The zero is part of the mention and not of

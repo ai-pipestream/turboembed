@@ -36,6 +36,9 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
             "telem\u{f3}vel",
             "telefoon",
             "telefoonnummer",
+            "my number",
+            "contact",
+            "contact number",
         ],
         PiiKind::UsSsn => &["ssn", "social security", "social security number", "social security no"],
         PiiKind::UsItin => &["itin", "taxpayer identification", "taxpayer identification number", "tax id"],
@@ -169,6 +172,9 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
             &["telem\u{f3}vel"],
             &["telefoon"],
             &["telefoonnummer"],
+            &["my", "number"],
+            &["contact"],
+            &["contact", "number"],
         ],
         PiiKind::UsSsn => {
             &[&["ssn"], &["social", "security"], &["social", "security", "number"], &["social", "security", "no"]]

@@ -934,10 +934,10 @@ out, how many there are, and the label near them.
   digits or more after it. Italian and Colombian mobiles
   (`391 234 5678`), Mexico, Brazil, India, China, Russia and Turkey: the
   groups in the module's table. With a phone label in the
-  word window (`tel`, `phone`, `mobile`, `cell`, `fax`, `call`, and the
-  words for a telephone in German, French, Spanish, Italian, Portuguese
-  and Dutch, such as `Rufnummer` or `móvil`) any groups of two
-  digits or more are taken.
+  word window (`tel`, `phone`, `mobile`, `cell`, `fax`, `call`,
+  `contact`, `my number`, and the words for a telephone in German, French,
+  Spanish, Italian, Portuguese and Dutch, such as `Rufnummer` or `móvil`)
+  any groups of two digits or more are taken.
 - `phone` with a `+`: a trunk zero in parentheses after the calling code,
   as in `+44 (0)20 7946 0123` or `+49 (0)30 23125 123`, is part of the
   mention and left out of the normalized number (`+442079460123`), because
