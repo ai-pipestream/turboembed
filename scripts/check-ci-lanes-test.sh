@@ -265,28 +265,32 @@ job_runner() {
 self_hosted="vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}"
 merge_pool="github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE)"
 pr_gate="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE)"
+# TURBO_CI_POOL, the one shared pool, comes first wherever it applies,
+# and never for a fork's pull request.
+pool="vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL)"
 # Only same-repository PRs can use the short-job pool. Setup has a
 # hosted fallback even when the hourly pool is configured.
 for job in changes shortcuts; do
-  if [[ $(job_runner "$job") != "\${{ $merge_pool || $pr_gate || 'ubuntu-24.04' }}" ]]; then
+  if [[ $(job_runner "$job") != "\${{ $pool || $merge_pool || $pr_gate || 'ubuntu-24.04' }}" ]]; then
     echo "$job must select the merge pool, same-repository PR gate pool or hosted Ubuntu" >&2
     exit 1
   fi
 done
-if [[ $(job_runner check) != "\${{ $merge_pool || $pr_gate || github.event_name != 'pull_request' && $self_hosted" ]]; then
+if [[ $(job_runner check) != "\${{ $pool || $merge_pool || $pr_gate || github.event_name != 'pull_request' && $self_hosted" ]]; then
   echo "check must select the merge, same-repository PR gate or hourly pool with a hosted fallback" >&2
   exit 1
 fi
 for job in lint bench-throughput gate-tests; do
-  if [[ $(job_runner "$job") != "\${{ $merge_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
+  if [[ $(job_runner "$job") != "\${{ $pool || $merge_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
     echo "$job must prefer TURBO_CI_MERGE only for merge groups; ci.yml has: $(job_runner "$job")" >&2
     exit 1
   fi
 done
 pr_pool="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR)"
-for job in test fuzz features; do
-  if [[ $(job_runner "$job") != "\${{ $pr_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
-    echo "$job must limit TURBO_CI_PR to same-repository PRs and TURBO_CI_LINUX to non-PR runs; ci.yml has: $(job_runner "$job")" >&2
+# java-jni, parity and static-parity need no Docker and follow the test lanes.
+for job in test fuzz features java-jni parity static-parity; do
+  if [[ $(job_runner "$job") != "\${{ $pool || $pr_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
+    echo "$job must limit TURBO_CI_POOL and TURBO_CI_PR to same-repository PRs and TURBO_CI_LINUX to non-PR runs; ci.yml has: $(job_runner "$job")" >&2
     exit 1
   fi
 done
@@ -302,6 +306,13 @@ for job in lint gate-tests; do
   job_body "$job" | grep -Fx '    needs: [changes, shortcuts]' >/dev/null
   if job_body "$job" | grep -E '^    if:.*(cancelled|failure|always)\(' >/dev/null; then
     echo "$job must require successful preflight" >&2
+    exit 1
+  fi
+done
+# Self-hosted job containers get no Docker socket.
+for job in java-jni parity static-parity; do
+  if job_body "$job" | grep -E 'docker' >/dev/null; then
+    echo "$job runs on self-hosted runners and must not use Docker" >&2
     exit 1
   fi
 done

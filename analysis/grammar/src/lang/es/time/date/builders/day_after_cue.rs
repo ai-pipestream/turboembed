@@ -29,7 +29,8 @@ pub(in super::super) fn b_dom_after_cue(v: &[Value], c: &Ctx<'_>) -> Option<Valu
     if !positioned {
         return None;
     }
-    if !crate::lang::es::time::phrase_end::bare_day_stands(c, matches!(particle, "del" | "al")) {
+    let article = matches!(particle, "del" | "al");
+    if !crate::lang::es::time::phrase_end::bare_day_stands(c, article, term(&v[0]).0) {
         return None;
     }
     en::b_dom(v, c)

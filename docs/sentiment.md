@@ -196,7 +196,7 @@ from MASC 3.0.0 (`CC BY 3.0 US`, 376 train / 95 test spans, `79` positive and
 `16` negative in test) embedded with the default-tier encoder
 `answerdotai/ModernBERT-base` (768-dim, `CLASS_PERMISSIVE`) and the legacy
 reference encoder `sentence-transformers/all-MiniLM-L6-v2` (384-dim,
-`CLASS_LOCAL_ONLY`).
+not shipped; docs/licences.md).
 
 The default-tier polarity head `MASC_MODERNBERT_POLARITY_HEAD`
 (`turbo-en-masc-3.0.0-modernbert-base-polarity-head-1`, `TPVH` v1, `9,349`
@@ -210,7 +210,7 @@ paired-bootstrap comparisons are committed in
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Self-contained benchmark (12 test sentences) | `tiny-bert-bundle` (32-dim) | `6 / 12` (`50.0%`) | `12 / 12` (`100.0%`) | `10 / 12` (`83.3%`) | `10 / 12` (`83.3%`) | `12 / 12` (`100.0%`) | `12 / 12` (`100.0%`) |
 | MASC 3.0.0 MPQA polarity spans (376 train, 95 test) | `answerdotai/ModernBERT-base` (768-dim, default tier) | `79 / 95` (`83.2%`, macro F1 `0.454`) | `87 / 95` (`91.6%`, macro F1 `0.809`) | `61 / 95` (`64.2%`, macro F1 `0.578`) | `70 / 95` (`73.7%`, macro F1 `0.647`) | `73 / 95` (`76.8%`, macro F1 `0.684`, `p = 0.0001` vs majority macro F1) | `84 / 95` (`88.4%`, macro F1 `0.815`, `p = 0.0000` vs majority macro F1) |
-| MASC 3.0.0 MPQA polarity spans (376 train, 95 test) | `sentence-transformers/all-MiniLM-L6-v2` (384-dim, local-only) | `79 / 95` (`83.2%`, macro F1 `0.454`) | `87 / 95` (`91.6%`, macro F1 `0.809`) | `81 / 95` (`85.3%`, macro F1 `0.778`) | `84 / 95` (`88.4%`, macro F1 `0.823`) | `87 / 95` (`91.6%`, macro F1 `0.850`) | `87 / 95` (`91.6%`, macro F1 `0.850`) |
+| MASC 3.0.0 MPQA polarity spans (376 train, 95 test) | `sentence-transformers/all-MiniLM-L6-v2` (384-dim, not shipped) | `79 / 95` (`83.2%`, macro F1 `0.454`) | `87 / 95` (`91.6%`, macro F1 `0.809`) | `81 / 95` (`85.3%`, macro F1 `0.778`) | `84 / 95` (`88.4%`, macro F1 `0.823`) | `87 / 95` (`91.6%`, macro F1 `0.850`) | `87 / 95` (`91.6%`, macro F1 `0.850`) |
 
 On `answerdotai/ModernBERT-base` (`d = 768 > n = 376`), `PolarityVectorHead`
 lifts negative-class recall from `0.000` (majority) and `0.500` (`LexiconSentiment`)
@@ -450,10 +450,10 @@ terms and are not committed to the repository.
 
 ### Trained MASC aspect head and external evaluation
 
-The zoo lists `turbo-en-masc-3.0.0-aspect-sentiment-1` (`CLASS_LOCAL_ONLY` via
-MS MARCO in `all-MiniLM-L6-v2`'s training lineage) as an experimental
-zip containing BIO and polarity `THEAD001` heads and their complete training
-configuration. It uses `sentence-transformers/all-MiniLM-L6-v2` at 384
+The zoo lists `turbo-en-masc-3.0.0-aspect-sentiment-1` (`CLASS_PERMISSIVE`
+by the decision under "Heads made over MiniLM and BGE" in docs/licences.md) as
+an experimental zip containing BIO and polarity `THEAD001` heads and their
+complete training configuration. It uses `sentence-transformers/all-MiniLM-L6-v2` at 384
 dimensions and MASC 3.0.0 MPQA target, attitude, and direct-subjective links
 (`CC BY 3.0 US`). The corpus is not committed. The release retains MASC
 attribution and records the source encoder commit.
@@ -482,9 +482,9 @@ aspect-range F1 and polarity accuracy on exact matches are:
 Because `LearnedAspectSentiment` on `answerdotai/ModernBERT-base` does not beat
 `RuleAspectSentiment` on the held-out MASC split (`0.000000` vs `0.000000`
 exact aspect F1), `RuleAspectSentiment` remains the default extractor and no
-`CLASS_PERMISSIVE` aspect head is published in the zoo. The legacy
-`turbo-en-masc-3.0.0-aspect-sentiment-1` entry remains available as
-`CLASS_LOCAL_ONLY` so later training work must improve on a visible baseline.
+ModernBERT aspect head is published in the zoo. The legacy
+`turbo-en-masc-3.0.0-aspect-sentiment-1` entry remains available as an
+experimental baseline, so later training work must improve on it.
 
 ## Incivility and toxicity annotator (`IncivilityAnnotator`)
 
@@ -766,19 +766,19 @@ val / 133,782 test comments, CC0-1.0) and evaluates evidence spans on
 `ipavlopoulos/toxic_spans` (`toxic-spans`, revision
 `beaf170538df8275c3447b2e26070f2f82e55272`, CC0-1.0). The two default-tier
 `answerdotai/ModernBERT-base` heads are published under `models-sentiment-1732-1`
-as `CLASS_PERMISSIVE`, while the four legacy `all-MiniLM-L6-v2` and
-`bge-small-en-v1.5` heads under `models-civil-comments-1` are classified as
-`CLASS_LOCAL_ONLY`. All six are loadable via
+as `CLASS_PERMISSIVE`, and so are the four legacy `all-MiniLM-L6-v2` and
+`bge-small-en-v1.5` heads under `models-civil-comments-1`, by the decision
+under "Heads made over MiniLM and BGE" in docs/licences.md. All six are loadable via
 `IncivilityVectorHead::from_zoo`:
 
 | Zoo constant / entry ID | Encoder | Class | Context matrix | Size (bytes) | SHA-256 | Fit time (s) |
 |---|---|---|---|---|---|---|
 | `CIVIL_COMMENTS_MODERNBERT_HEAD` (`turbo-en-civil-comments-modernbert-base-head-1`) | `answerdotai/ModernBERT-base` (768-dim) | `CLASS_PERMISSIVE` | No | 18,576 | `dff23f93bc24e36e48f0da8cb3cca7201cb3a34f7124492bb02137cf963a9260` | 130.36 |
 | `CIVIL_COMMENTS_MODERNBERT_CONTEXT_HEAD` (`turbo-en-civil-comments-modernbert-base-context-head-1`) | `answerdotai/ModernBERT-base` (768-dim) | `CLASS_PERMISSIVE` | Yes (`[6, 768]`) | 37,008 | `465cb98642303556687fd397ea508cf92b9f001c33701bc842b0ba33f45a3330` | 163.54 |
-| `CIVIL_COMMENTS_MINILM_HEAD` (`turbo-en-civil-comments-minilm-l6-v2-head-1`) | `sentence-transformers/all-MiniLM-L6-v2` (384-dim) | `CLASS_LOCAL_ONLY` | No | 9,371 | `26c1147d5431901e41ca6847ee482d0534c63b0ddcf63e9e99f2b22e472997ba` | 405.93 |
-| `CIVIL_COMMENTS_MINILM_CONTEXT_HEAD` (`turbo-en-civil-comments-minilm-l6-v2-context-head-1`) | `sentence-transformers/all-MiniLM-L6-v2` (384-dim) | `CLASS_LOCAL_ONLY` | Yes (`[6, 384]`) | 18,587 | `43f80c1aee79f005cbd058905c73649dfed5536708657172966032dbe36e9b4d` | 416.31 |
-| `CIVIL_COMMENTS_BGE_SMALL_HEAD` (`turbo-en-civil-comments-bge-small-en-v1.5-head-1`) | `BAAI/bge-small-en-v1.5` (384-dim) | `CLASS_LOCAL_ONLY` | No | 9,355 | `378ccd113df231a0db4cdb6e3dbe634a094151f8a4f0c02e71a596d172742fa3` | 235.15 |
-| `CIVIL_COMMENTS_BGE_SMALL_CONTEXT_HEAD` (`turbo-en-civil-comments-bge-small-en-v1.5-context-head-1`) | `BAAI/bge-small-en-v1.5` (384-dim) | `CLASS_LOCAL_ONLY` | Yes (`[6, 384]`) | 18,571 | `dfd34e2cca4cbe81d53ee6015ede61621950a10938c5e8f2c4a90d606bc6a5f7` | 282.38 |
+| `CIVIL_COMMENTS_MINILM_HEAD` (`turbo-en-civil-comments-minilm-l6-v2-head-1`) | `sentence-transformers/all-MiniLM-L6-v2` (384-dim) | `CLASS_PERMISSIVE` | No | 9,371 | `26c1147d5431901e41ca6847ee482d0534c63b0ddcf63e9e99f2b22e472997ba` | 405.93 |
+| `CIVIL_COMMENTS_MINILM_CONTEXT_HEAD` (`turbo-en-civil-comments-minilm-l6-v2-context-head-1`) | `sentence-transformers/all-MiniLM-L6-v2` (384-dim) | `CLASS_PERMISSIVE` | Yes (`[6, 384]`) | 18,587 | `43f80c1aee79f005cbd058905c73649dfed5536708657172966032dbe36e9b4d` | 416.31 |
+| `CIVIL_COMMENTS_BGE_SMALL_HEAD` (`turbo-en-civil-comments-bge-small-en-v1.5-head-1`) | `BAAI/bge-small-en-v1.5` (384-dim) | `CLASS_PERMISSIVE` | No | 9,355 | `378ccd113df231a0db4cdb6e3dbe634a094151f8a4f0c02e71a596d172742fa3` | 235.15 |
+| `CIVIL_COMMENTS_BGE_SMALL_CONTEXT_HEAD` (`turbo-en-civil-comments-bge-small-en-v1.5-context-head-1`) | `BAAI/bge-small-en-v1.5` (384-dim) | `CLASS_PERMISSIVE` | Yes (`[6, 384]`) | 18,571 | `dfd34e2cca4cbe81d53ee6015ede61621950a10938c5e8f2c4a90d606bc6a5f7` | 282.38 |
 
 Training runs 500 epochs of `IncivilityVectorHead::fit` (`turbo-trainer`
 `AdamW`, `linear::forward`, `linear::backward`, `Real::sigmoid`, with
@@ -949,7 +949,7 @@ It is distinct from the Google Parquet `civil-comments` entry; the harness
 verifies the CSV size and both digests before training and writes that source
 identity into new receipts. The default-tier `ModernBERT-base` `IncivilityVectorHead` entries
 (`models-sentiment-1732-1`, `CLASS_PERMISSIVE`), the four legacy Civil Comments
-`IncivilityVectorHead` entries (`models-civil-comments-1`, `CLASS_LOCAL_ONLY`),
+`IncivilityVectorHead` entries (`models-civil-comments-1`, `CLASS_PERMISSIVE`),
 and the `toxic-spans` dataset (`CC0-1.0`) are pinned in
 `analysis/zoo/index/zoo.json`. Other Jigsaw releases and Social
 Bias Frames require separate source-permission checks. Project-authored
@@ -1059,7 +1059,7 @@ keeps its encoder. `EmotionVectorHead::fit` fits the 28-label linear head determ
 learning rate `0.5`, L2 `1e-4`), and `EmotionVectorHead::from_zoo` loads a
 `KIND_HEAD` / `FORMAT_HEAD` (`TEVH`) artifact from `turbo-zoo`
 (`GOEMOTIONS_MODERNBERT_HEAD = "turbo-en-goemotions-modernbert-base-head-1"`,
-default-tier `CLASS_PERMISSIVE`, plus the legacy `CLASS_LOCAL_ONLY` entries
+the default tier, plus the legacy entries
 `GOEMOTIONS_MINILM_HEAD = "turbo-en-goemotions-minilm-l6-v2-head-1"` and
 `GOEMOTIONS_BGE_SMALL_HEAD = "turbo-en-goemotions-bge-small-en-v1.5-head-1"`).
 
@@ -1082,18 +1082,18 @@ is embedded as one unit vector (up to 512 tokens for
 `sentence-transformers/all-MiniLM-L6-v2`), and `EmotionVectorHead::fit` is run
 on the 43,410 train comments with `EmotionFitOptions { epochs: 500, learning_rate: 16.0, l2: 1e-4 }`.
 The default-tier `ModernBERT-base` head is published in `models-sentiment-1732-1`
-as `CLASS_PERMISSIVE`, while the two legacy heads in `models-goemotions-1` are
-classified as `CLASS_LOCAL_ONLY`:
+as `CLASS_PERMISSIVE`, and so are the two legacy heads in `models-goemotions-1`,
+by the decision under "Heads made over MiniLM and BGE" in docs/licences.md:
 
 - `turbo-en-goemotions-modernbert-base-head-1` (`86,248` bytes, SHA-256
   `e5e54e034221c36b5f89715e09c7c5ef08488ecac71151f2b43acdc4b3913919`, bound to
   `answerdotai/ModernBERT-base` rev `1`, `CLASS_PERMISSIVE`)
 - `turbo-en-goemotions-minilm-l6-v2-head-1` (`43,251` bytes, SHA-256
   `9b280043bff1293280808a38d35d0cf0489cde4c6f92c08423d5c88fc5021723`, bound to
-  `sentence-transformers/all-MiniLM-L6-v2` rev `2`, `CLASS_LOCAL_ONLY`)
+  `sentence-transformers/all-MiniLM-L6-v2` rev `2`, `CLASS_PERMISSIVE`)
 - `turbo-en-goemotions-bge-small-en-v1.5-head-1` (`43,235` bytes, SHA-256
   `f82b1beb02642576d12e8932b6f3cf0b8487d3f150c0066b576c50011665123a`, bound to
-  `BAAI/bge-small-en-v1.5` rev `1`, `CLASS_LOCAL_ONLY`)
+  `BAAI/bge-small-en-v1.5` rev `1`, `CLASS_PERMISSIVE`)
 
 Full evaluation receipts are committed in
 `docs/receipts/goemotions-926/modernbert-base.json`,
@@ -1195,7 +1195,7 @@ and the default-tier `ModernBERT-base` linear head
 (`turbo-en-goemotions-modernbert-base-head-1`) is published in the
 `models-sentiment-1732-1` release (`CLASS_PERMISSIVE`), alongside the two legacy
 heads (`turbo-en-goemotions-minilm-l6-v2-head-1` and
-`turbo-en-goemotions-bge-small-en-v1.5-head-1`, `CLASS_LOCAL_ONLY`) in the
+`turbo-en-goemotions-bge-small-en-v1.5-head-1`, `CLASS_PERMISSIVE`) in the
 `models-goemotions-1` release under `Apache-2.0` with CC BY 4.0 attribution.
 
 - `analysis/doccat/src/sentiment/emotion/tests/mod.rs`: cues with their

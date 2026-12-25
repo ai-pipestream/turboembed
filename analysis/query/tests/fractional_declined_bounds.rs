@@ -408,8 +408,10 @@ fn a_length_before_a_range_keeps_both_readings() {
         ),
         (
             "en",
+            // From today the move stands, so the range starts at the
+            // moved instant, as `2 days from today to Friday` does (#4558).
             "1.5 days from today to Friday",
-            vec![len("1.5 days"), rng("from today to Friday", "2026-07-14T00:00:00", "2026-07-18T00:00:00")],
+            vec![rng("1.5 days from today to Friday", "2026-07-15T12:00:00", "2026-07-18T00:00:00")],
             "",
         ),
         (

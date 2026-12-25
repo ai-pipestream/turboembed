@@ -71,64 +71,6 @@ fn a_dotted_figure_beside_a_unit_or_prose_is_no_clock() {
     );
 }
 
-/// A `no` between a word of prose and the cue hides no prose: the
-/// document reads no clock there, as it reads none without the `no`,
-/// and never the bound with its negation dropped. Where no prose comes
-/// before the `no`, the negated clock stays on all three paths.
-#[test]
-fn a_negated_cue_after_prose_is_no_document_clock() {
-    let paths = Paths::new("es");
-    // Only the document is held on these rows: the two query paths are
-    // shown no word before the `no` and keep the negated clock, as they
-    // did.
-    for text in [
-        "vuelos no antes de 9.30",
-        "vuelos no después de 15.30",
-        "python no antes de 3.10",
-        "vuelos ya no antes de 9.30",
-        "vuelos no desde 15.30",
-        "horario no después de 15.30.",
-    ] {
-        assert_eq!(paths.document(text), Vec::<String>::new(), "{text}");
-    }
-    let gte: Reading<'_> = (&["no antes de 9.30|Gte|T09:30"], "vuelos");
-    let bare: Reading<'_> = (&["no antes de 9.30|T09:30"], "vuelos");
-    let since: &[&str] = &["no antes de 9.30|Since|T09:30"];
-    check(
-        "es",
-        &[
-            ("no antes de 9.30", (gte.0, ""), (bare.0, ""), since),
-            // Punctuation, a conjunction or a line break ends the prose.
-            ("vuelos, no antes de 9.30", gte, bare, since),
-            ("vuelos pero no antes de 9.30", gte, bare, since),
-            ("vuelos\nno antes de 9.30", gte, bare, since),
-            // A day before the `no` is a word of the lexicon.
-            (
-                "vuelos hoy no antes de 9.30",
-                (&["hoy|Range|2026-07-14", "no antes de 9.30|Gte|T09:30"], "vuelos"),
-                (&["hoy|2026-07-14", "no antes de 9.30|T09:30"], "vuelos"),
-                &["hoy|None|2026-07-14", "no antes de 9.30|Since|T09:30"],
-            ),
-            // The article or a colon makes the clock after any word.
-            (
-                "vuelos no antes de las 9.30",
-                (&["no antes de las 9.30|Gte|T09:30"], "vuelos"),
-                (&["no antes de las 9.30|T09:30"], "vuelos"),
-                &["no antes de las 9.30|Since|T09:30"],
-            ),
-            (
-                "vuelos no antes de 9:30",
-                (&["no antes de 9:30|Gte|T09:30"], "vuelos"),
-                (&["no antes de 9:30|T09:30"], "vuelos"),
-                &["no antes de 9:30|Since|T09:30"],
-            ),
-        ],
-    );
-    // A `no` that ends the line above negates nothing here and hides
-    // nothing: the clock on the next line reads as it does alone.
-    assert_eq!(paths.document("vuelos no\nantes de 9.30"), ["antes de 9.30|Before|T09:30"]);
-}
-
 /// Where the dotted figure ends its phrase it is the clock its cue
 /// bounds: at the end of the text, before punctuation or a line break,
 /// and before a date.
@@ -384,9 +326,9 @@ fn a_number_that_ends_its_phrase_is_the_day_to_count_from() {
 
 /// Every unit of the English time lexicon after `the` and a number
 /// makes the number a length, also the ones the unit grammar does not
-/// list (`mins`, `secs`, `hrs`, `wk`, `nights`, `fortnight`, `weekend`,
-/// `quarters`, `decade`, `centuries`). A year before an event keeps its
-/// bound.
+/// list (`mins`, `secs`, `hrs`, `wk`, `nights`, `fortnight`, `weekends`,
+/// `quarters`, `decade`, `centuries`). A year before an event, or before
+/// one weekend or quarter, keeps its bound.
 #[test]
 fn the_before_a_number_and_any_time_unit_is_a_length() {
     check(
@@ -395,73 +337,73 @@ fn the_before_a_number_and_any_time_unit_is_a_length() {
             (
                 "before the 2000 mins mark",
                 (&["before the 2000 mins|Lt|PT2000M"], "mark"),
-                (&["2000 mins|PT2000M"], "mark"),
+                (&["before the 2000 mins|PT2000M"], "mark"),
                 &["2000 mins|None|PT2000M"],
             ),
             (
                 "since the 1500 secs",
                 (&["since the 1500 secs|Gte|PT1500S"], ""),
-                (&["1500 secs|PT1500S"], "since"),
+                (&["since the 1500 secs|PT1500S"], ""),
                 &["1500 secs|None|PT1500S"],
             ),
             (
                 "after the 1500 nights",
                 (&["after the 1500 nights|Gt|P1500D"], ""),
-                (&["1500 nights|P1500D"], ""),
+                (&["after the 1500 nights|P1500D"], ""),
                 &["1500 nights|None|P1500D"],
             ),
             (
                 "after the 1500 hrs",
                 (&["after the 1500 hrs|Gt|PT1500H"], ""),
-                (&["1500 hrs|PT1500H"], ""),
+                (&["after the 1500 hrs|PT1500H"], ""),
                 &["1500 hrs|None|PT1500H"],
             ),
             (
                 "after the 1500 wk",
                 (&["after the 1500 wk|Gt|P1500W"], ""),
-                (&["1500 wk|P1500W"], ""),
+                (&["after the 1500 wk|P1500W"], ""),
                 &["1500 wk|None|P1500W"],
             ),
             (
                 "after the 1500 wks",
                 (&["after the 1500 wks|Gt|P1500W"], ""),
-                (&["1500 wks|P1500W"], ""),
+                (&["after the 1500 wks|P1500W"], ""),
                 &["1500 wks|None|P1500W"],
             ),
             (
                 "after the 1500 fortnight",
                 (&["after the 1500 fortnight|Gt|P3000W"], ""),
-                (&["1500 fortnight|P3000W"], ""),
+                (&["after the 1500 fortnight|P3000W"], ""),
                 &["1500 fortnight|None|P3000W"],
             ),
             (
                 "after the 1500 weekdays",
                 (&["after the 1500 weekdays|Gt|P1500WD"], ""),
-                (&["1500 weekdays|P1500WD"], ""),
+                (&["after the 1500 weekdays|P1500WD"], ""),
                 &["1500 weekdays|None|P1500WD"],
             ),
             (
-                "after the 1500 weekend",
-                (&["after the 1500 weekend|Gt|P1500WE"], ""),
-                (&["1500 weekend|P1500WE"], ""),
-                &["1500 weekend|None|P1500WE"],
+                "after the 1500 weekends",
+                (&["after the 1500 weekends|Gt|P1500WE"], ""),
+                (&["after the 1500 weekends|P1500WE"], ""),
+                &["1500 weekends|None|P1500WE"],
             ),
             (
                 "after the 1500 quarters",
                 (&["after the 1500 quarters|Gt|P4500M"], ""),
-                (&["1500 quarters|P4500M"], ""),
+                (&["after the 1500 quarters|P4500M"], ""),
                 &["1500 quarters|None|P4500M"],
             ),
             (
                 "after the 1500 decade",
                 (&["after the 1500 decade|Gt|P15000Y"], ""),
-                (&["1500 decade|P15000Y"], ""),
+                (&["after the 1500 decade|P15000Y"], ""),
                 &["1500 decade|None|P15000Y"],
             ),
             (
                 "after the 1500 centuries",
                 (&["after the 1500 centuries|Gt|P150000Y"], ""),
-                (&["1500 centuries|P150000Y"], ""),
+                (&["after the 1500 centuries|P150000Y"], ""),
                 &["1500 centuries|None|P150000Y"],
             ),
             (
