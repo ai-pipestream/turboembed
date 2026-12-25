@@ -322,13 +322,13 @@ test("what the lesson tells the reader to change has the effect that it says", a
     await answerTo(masked, `${LETTER} Again: 4111-1111-1111-1111.`);
     assert.equal(await letterOf(masked), `${withPieces(NAMED)} Again: [CARD-1].`);
     assert.equal((await narrations(masked))[1], "Each piece of PII becomes a placeholder: its kind and a number. [CARD-1] stands in two places, because the same card number was in both.");
-    LESSON.says("so they find the number in the German *Meine Reisepassnummer ist 123456789*.");
+    LESSON.says("They find the number in the German *Meine Reisepassnummer ist 123456789*,");
     await answerTo(letter, "Meine Reisepassnummer ist 123456789");
     assert.deepEqual([await kindsOf(letter), await scoreOf(letter)], [["passport-number"], ["score", "high", "8.88"]]);
-    LESSON.says("Write *My US passport number is* in the letter, and it becomes a US passport.");
+    LESSON.says("Write *My US passport number is* in the letter, and it reports a US passport number.");
     await answerTo(letter, LETTER.replace("My passport", "My US passport"));
     assert.deepEqual([(await kindsOf(letter))[4], await scoreOf(letter)], ["us-passport", ["score", "critical", "27.61"]]);
-    LESSON.says("In the Polish *Mój numer paszportu to 123456789* they find nothing.");
+    LESSON.says("but nothing in the Polish *Mój numer paszportu to 123456789*.");
     await answerTo(letter, "Mój numer paszportu to 123456789");
     assert.deepEqual([await narrations(letter), await letter.locator(".turbo-answer table").count()], [["The text has 32 characters. The server reads it with a set of rules, and no model is needed.", "The rules find nothing in it, so the score is 0."], 0]);
     await answerTo(masked, "Mój numer paszportu to 123456789");

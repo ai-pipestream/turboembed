@@ -168,8 +168,8 @@ async fn the_letter_is_scored_as_the_lesson_says() {
     let out = of(&at, &but(&[("My passport number is", "My number is")]), "off").await;
     assert!(!out.contains("123456789") && out.lines().count() == whole.lines().count() - 1, "{said}\n{out}");
 
-    let said = says("So the server calls it a passport number and no more.");
-    says("Write *My US passport number is* in the letter, and it becomes a US passport.");
+    let said = says("So the server reports a passport number and names no country.");
+    says("Write *My US passport number is* in the letter, and it reports a US passport number.");
     let out = of(&at, &but(&[("My passport", "My US passport")]), "off").await;
     let as_us = |line: &str| line.starts_with("us-passport ") && line.contains(" 123456789 ");
     assert!(out.lines().any(as_us) && !out.contains("passport-number"), "{said}\n{out}");
@@ -305,10 +305,7 @@ async fn the_rules_miss_what_the_lesson_says() {
             "She has diabetes",
         ),
         (says("Its sum fails, so it stays in the text."), "The booking number is 4111 1111 1111 1112."),
-        (
-            says("In the Polish *Mój numer paszportu to 123456789* they find nothing."),
-            "Mój numer paszportu to 123456789",
-        ),
+        (says("but nothing in the Polish *Mój numer paszportu to 123456789*."), "Mój numer paszportu to 123456789"),
         (says("and the Swedish *Storgatan 5* isn't."), "Jag bor på Storgatan 5."),
     ] {
         assert_eq!(of(&at, text, "off").await, "nothing found\n\nscore 0, none\n", "{said}");
@@ -319,7 +316,7 @@ async fn the_rules_miss_what_the_lesson_says() {
     }
     for (said, text, found) in [
         (
-            says("so they find the number in the German *Meine Reisepassnummer ist 123456789*."),
+            says("They find the number in the German *Meine Reisepassnummer ist 123456789*,"),
             "Meine Reisepassnummer ist 123456789",
             "\npassport-number  123456789  label ",
         ),
@@ -340,16 +337,20 @@ async fn the_rules_miss_what_the_lesson_says() {
     let answer = turbo_manual_examples::pii::analyzed(&at, pii::request(when, Some(policy))).await.unwrap();
     assert_eq!(answer.raw_text, "I was born on [DATE-1] in [CITY-1].", "{said}");
 
-    let said = says("*490154203237518* is one. It isn't taken for a card,");
-    let imei = "The serial number is 490154203237518.";
-    assert_eq!(of(&at, imei, "off").await, "nothing found\n\nscore 0, none\n", "{said}");
-    let said = says("because no card that starts with a 4 has 15 digits.");
-    for first in 40..50 {
-        let digits = with_check_digit(&format!("{first}111111111111"));
-        assert_eq!(digits.len(), 15);
-        let card = of(&at, &digits, "off").await.contains("\ncard ");
-        assert!(!card, "{said} {digits}");
+    let said =
+        says("for example *490154203237518*. Visa numbers start with a 4 too, but they have 13, 16 or 19 digits,");
+    let found = |out: String| out.contains("\ncard ");
+    for digits in 12..=20 {
+        let number = with_check_digit(&format!("4{}", "1".repeat(digits - 2)));
+        assert_eq!(number.len(), digits);
+        assert_eq!(found(of(&at, &number, "off").await), [13, 16, 19].contains(&digits), "{said} {number}");
+        let near = found(of(&at, &format!("The card is {number}"), "off").await);
+        assert_eq!(near, (13..=19).contains(&digits), "{said} {number}");
     }
+    let imei = "490154203237518";
+    assert_eq!(of(&at, imei, "off").await, "nothing found\n\nscore 0, none\n", "{said}");
+    let said = says("in *The card is 490154203237518* the server reports a card number.");
+    assert!(found(of(&at, "The card is 490154203237518", "off").await), "{said}");
     // The first digit: 2 to 6 can start a card number, or 81.
     let said = says("13 to 19 digits, it starts with a digit that card networks use,");
     for first in 0..10 {
@@ -472,7 +473,7 @@ fn the_numbers_of_the_test_documents_are_the_projects() {
         cells.map(|cell| cell.trim().trim_matches('*').parse::<u32>().unwrap()).collect::<Vec<_>>()
     };
     says("The project tests its rules on 23 documents that other people wrote,");
-    let said = says("Of the 314 card numbers that the rules report there, all are right.");
+    let said = says("The rules report 314 card numbers there, and all of them are right.");
     let [right, wrong, missed] = row("`card`").try_into().unwrap();
     assert_eq!((right + wrong, right), (314, 314), "{said}");
     let said = says("355 of the 491 pieces are card numbers from a single list,");

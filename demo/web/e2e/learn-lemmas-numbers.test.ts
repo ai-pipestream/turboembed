@@ -47,7 +47,7 @@ test("the texts the lesson has the reader try answer as it says", { skip }, asyn
   const tries: [text: string, says: string, rows: string[][]][] = [
     [
       "They were better players and they played better.",
-      "The first *better* is an adjective with the lemma *good*, and the second an adverb with the lemma *well*. The model often gets the adverb wrong: try `He played better than ever.`",
+      "The first *better* is an adjective with the lemma *good*, and the second an adverb with the lemma *well*. The model often gets the adverb wrong: try `The team played better than ever.`",
       [["better", "adjective", "better", "good"], ["better", "adverb", "better", "well"]],
     ],
     [
@@ -56,13 +56,13 @@ test("the texts the lesson has the reader try answer as it says", { skip }, asyn
       [["found", "verb", "found", "find"], ["founded", "verb", "found", "found"]],
     ],
     [
-      "The cat ate the mice.",
+      "The cat caught the mice.",
       "The model leaves *mice* as it is. Now try `I saw three mice in the kitchen.`, and it makes *mouse* of it. It knows the edit, but doesn't always pick it.",
-      [["mice", "noun", "mice", "mice"]],
+      [["cat", "noun", "cat", "cat"], ["caught", "verb", "caught", "catch"], ["mice", "noun", "mice", "mice"]],
     ],
     [
       "He left London.",
-      "This is the text above, cut short, and now the model gets it wrong: it sees that *left* is a verb, but leaves it as it is. With *at night* after it, the word became *leave*.",
+      "This is the first sentence of the example, without *at night*, and now the model gets it wrong. It still sees that *left* is a verb, but the lemma it gives is *left*, not *leave*.",
       [["left", "verb", "left", "left"]],
     ],
   ];
@@ -76,7 +76,8 @@ test("the texts the lesson has the reader try answer as it says", { skip }, asyn
     }
     // What the lesson says of the model elsewhere: a text, the word it is about, and the lemma the model gives it.
     const more: [text: string, says: string, word: string, lemma: string][] = [
-      ["He played better than ever.", "try `He played better than ever.`", "better", "good"],
+      ["The team played better than ever.", "try `The team played better than ever.`", "better", "good"],
+      ["cities", "a search for *cities* becomes `city`,", "cities", "city"],
       ["I saw three mice in the kitchen.", "`I saw three mice in the kitchen.`, and it makes *mouse* of it", "mice", "mouse"],
       ["They fled the city.", "so in `They fled the city.` the model cuts off only the *d*, and the lemma is `fle`.", "fled", "fle"],
       ["She was running home.", "In `She was running home.` it makes *run* of *running*,", "running", "run"],

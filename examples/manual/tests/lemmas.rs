@@ -326,11 +326,19 @@ async fn the_lessons_model_answers_as_the_lesson_shows() {
             "Both verbs have the stem `found`, but their lemmas are *find* and *found*.",
             vec![row(["found", "VERB", "found", "find"]), row(["founded", "VERB", "found", "found"])],
         ),
-        ("The cat ate the mice.", "The model leaves *mice* as it is.", vec![row(["mice", "NOUN", "mice", "mice"])]),
+        (
+            "The cat caught the mice.",
+            "The model leaves *mice* as it is.",
+            vec![
+                row(["cat", "NOUN", "cat", "cat"]),
+                row(["caught", "VERB", "caught", "catch"]),
+                row(["mice", "NOUN", "mice", "mice"]),
+            ],
+        ),
         (
             "He left London.",
-            "This is the text above, cut short, and now the model gets it wrong: it sees that *left* is a verb, \
-             but leaves it as it is. With *at night* after it, the word became *leave*.",
+            "This is the first sentence of the example, without *at night*, and now the model gets it wrong. It \
+             still sees that *left* is a verb, but the lemma it gives is *left*, not *leave*.",
             vec![row(["left", "VERB", "left", "left"])],
         ),
     ] {
@@ -361,10 +369,16 @@ async fn the_lessons_model_answers_as_the_lesson_shows() {
             "`I saw three mice in the kitchen.`, and it makes *mouse*",
         ),
         (
-            "He played better than ever.",
+            "The team played better than ever.",
             "better",
             "good",
-            "The model often gets the adverb wrong: try `He played better than ever.`",
+            "The model often gets the adverb wrong: try `The team played better than ever.`",
+        ),
+        (
+            "cities",
+            "cities",
+            "city",
+            "a search for *cities* becomes `city`, while the text that says *cities* is filed under `citi`.",
         ),
         ("he left the train", "left", "leave", sentence),
         ("his left hand", "left", "left", sentence),

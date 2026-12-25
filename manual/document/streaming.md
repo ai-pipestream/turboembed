@@ -60,11 +60,14 @@ book the nine steps wrote:
 [The document graph](../graph/document-graph.md) draws these nine layers
 one above the other for a short text.
 
-Six names are few for a whole book. That step looks words up in a list of
-7,342 cities, and `Alice` is on it, a city in Texas. The book has that
-word 386 times. A list can't tell the girl from the city, so the step
-leaves a first name or a common word out, unless the text around it speaks
-of a place, as in *Alice, Texas*.
+Six names aren't many for a whole book. That step looks words up in a
+list of 7,342 cities, and `Alice` is on it, a city in Texas. The book
+has that name about 400 times, and a list can't tell the girl from the
+city. So the step leaves out anything that is also a person's name or a
+common word, unless the words right next to it point to a place, as in
+*Alice, Texas* or *in Alice*. Five of the six are in one sentence, in
+which Alice mixes up London, Paris and Rome. The sixth, Salt Lake City,
+is in the licence at the end of the file.
 
 Every event also has a number, its `sequence`, which counts up from 1
 with no gaps. A program that has read 1 to 12 knows that it missed
@@ -125,9 +128,9 @@ working out 1,393 costs, so the second one usually reports first,
 although the plan lists it later.
 
 A step waits only for the layers it reads, not for a whole stage. No
-other step reads the names, so nothing waits for `turbo-geo:names`. With
-a longer book on a busy machine, that step of stage 2 can even be the
-last of the nine to report.
+other step reads the names, so nothing waits for `turbo-geo:names`. The
+chunker starts as soon as the subwords are there, even if that step is
+still looking for names.
 
 Each `layers_ready` event also says how long its step ran on the server,
 in `duration_us`, a number of microseconds. The table under the picture
@@ -161,11 +164,11 @@ table under the picture is the size of that copy. For this book:
 Most of it is two layers: the 29,948 words add about 480 KB and the
 40,921 subwords about 820 KB.
 
-You pay for this in bandwidth. The nine copies add up to between 10.5
-and 12.5 MB, for a book of 170.6 KB. The sum depends on the order the
-steps report in, because every copy after a large layer carries that
-layer too. The line above the table gives the sum for your run. A
-program that only wants the finished document still receives all of them.
+You pay for this in bandwidth. The nine copies add up to between 11 and
+12.5 MB, for a book of 170.6 KB. The sum depends on the order the steps
+report in, because every copy after a large layer carries that layer
+too. The line above the table gives the sum for your run. A program that
+only wants the finished document still receives all of them.
 
 So use this call when somebody is watching, or when you may want to stop
 early: for a progress bar that names the step, for a page that fills in

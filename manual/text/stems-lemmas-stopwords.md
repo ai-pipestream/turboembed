@@ -166,10 +166,10 @@ You can try these in the first example. Put `Tea is an import, and tea
 is important.` in the text box and search for *import*.
 
 Short words that are written together with the next one can get in the
-way too. The French and Italian rules take a shortened article off, so
+way too. The French and Italian rules take the common ones off, so
 *l'éléphant* and *éléphant* both get the stem `eleph`. The Portuguese
-rules don't. *D'água*, "of water", gets the stem `d'agu` while *água* gets
-`agu`, and one doesn't find the other.
+rules leave them on: *d'água*, "of water", gets the stem `d'agu` and
+*água* gets `agu`, so one doesn't find the other.
 
 No rule about endings helps with irregular words. *Went*, *gone* and *go*
 have three stems, and *mouse* and *mice* have two. For those a program
@@ -254,10 +254,10 @@ but people often type only a word or two, and the model has no sentence
 to read there. Send it *went* by itself and you get *went* back. Send it
 *running shoes* and you get `runne` and `shoes`.
 
-Whatever you pick, use it on both sides. If the index holds stems and you
-look up lemmas, a search for *went* becomes `go`, while the text that
-says *went* is filed under `went`. The same goes for the version of the
-rules. The stems in the last picture come from Porter's rules of 1980,
+Whatever you pick, use it on both sides. If the index holds stems and
+you look up lemmas, a search for *cities* becomes `city`, while the text
+that says *cities* is filed under `citi`. The same goes for the version
+of the rules. The stems in the last picture come from Porter's rules of 1980,
 which make `monei` of *money*. The English rules in the first one are his
 later ones, and they leave *money* alone. The rules still change, too:
 here *universe* and *university* share the stem `univers`, but in
@@ -379,16 +379,16 @@ Before you go, try the last example with these texts:
 
 - `They were better players and they played better.` The first *better*
   is an adjective with the lemma *good*, and the second an adverb with
-  the lemma *well*. The model often gets the adverb wrong: try `He played
-  better than ever.`
+  the lemma *well*. The model often gets the adverb wrong: try `The team
+  played better than ever.`
 - `He found that the city was founded by sailors.` Both verbs have the
   stem `found`, but their lemmas are *find* and *found*.
-- `The cat ate the mice.` The model leaves *mice* as it is. Now try
+- `The cat caught the mice.` The model leaves *mice* as it is. Now try
   `I saw three mice in the kitchen.`, and it makes *mouse* of it. It
   knows the edit, but doesn't always pick it.
-- `He left London.` This is the text above, cut short, and now the model
-  gets it wrong: it sees that *left* is a verb, but leaves it as it is.
-  With *at night* after it, the word became *leave*.
+- `He left London.` This is the first sentence of the example, without
+  *at night*, and now the model gets it wrong. It still sees that *left*
+  is a verb, but the lemma it gives is *left*, not *leave*.
 
 Then put a paragraph of your own in the first example, up to 600
 characters, and search it for a word that stands there in another form.

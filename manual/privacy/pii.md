@@ -60,17 +60,21 @@ But a right sum is no proof. Whatever the first 15 digits are, there is
 always one last digit that fits, so one number in ten passes by chance.
 That's why the server looks at more than the sum. A card number also has
 13 to 19 digits, it starts with a digit that card networks use, and its
-length has to be one that the network uses. Every mobile phone has a
-number of its own, the IMEI, with 15 digits and the same kind of check
-digit. *490154203237518* is one. It isn't taken for a card, because no
-card that starts with a 4 has 15 digits.
+length has to fit the network.
+
+Other numbers have the same kind of check digit. Every mobile phone has
+a number of its own, the IMEI, with 15 digits, for example
+*490154203237518*. Visa numbers start with a 4 too, but they have 13, 16
+or 19 digits, so the server doesn't take it for a card. The word *card*
+near the number changes that: in *The card is 490154203237518* the server
+reports a card number.
 
 ## Bank accounts and identity cards
 
-Many other numbers have check digits, and each kind has a sum of its
-own. An **IBAN** is an international bank account number. It starts with
-the code of a country, and the server knows 89 of these codes. A **DNI**
-is a Spanish identity card, whose number ends in a letter.
+Many other numbers have check digits, often with a sum of their own. An
+**IBAN** is an international bank account number. It starts with the
+code of a country, and the server knows 89 of these codes. A **DNI** is
+a Spanish identity card, whose number ends in a letter.
 
 ```turbo run checks
 text: Please pay to GB82 WEST 1234 5698 7654 32. My DNI is 12345678Z.
@@ -118,15 +122,15 @@ The server finds six pieces, and it has three ways to know them:
 
 The last way is the weakest, and how weak depends on the format. The
 project tests its rules on 23 documents that other people wrote, most of
-them standards and encyclopedia articles full of numbers. Of the 314
-card numbers that the rules report there, all are right. Of the 24
+them standards and encyclopedia articles full of numbers. The rules
+report 314 card numbers there, and all of them are right. Of the 24
 e-mail addresses, 22 are. Of the 9 phone numbers, only 5 are, because
 many other numbers are written in groups of digits too.
 
-Whose passport is it? Fogg's would be British, but American passports
-have nine digits too, and the letter doesn't say. So the server calls it
-a passport number and no more. Write *My US passport number is* in the
-letter, and it becomes a US passport.
+Which country is the passport from? Fogg's would be British, but many
+American passports have nine digits too, and the letter doesn't say. So
+the server reports a passport number and names no country. Write *My US
+passport number is* in the letter, and it reports a US passport number.
 
 ## How bad is a leak?
 
@@ -213,11 +217,11 @@ miss:
 - **Typing mistakes.** What if the booking number is Fogg's other card,
   with one digit wrong? Its sum fails, so it stays in the text.
 - **Other languages and countries.** The rules know the words for a
-  passport or a phone in English and a few other languages, so they find
-  the number in the German *Meine Reisepassnummer ist 123456789*. In the
-  Polish *Mój numer paszportu to 123456789* they find nothing. In the
-  same way, *Lindenstraße 5* is an address to them, and the Swedish
-  *Storgatan 5* isn't.
+  passport or a phone in English and a few other languages. They find
+  the number in the German *Meine Reisepassnummer ist 123456789*, but
+  nothing in the Polish *Mój numer paszportu to 123456789*. It's the
+  same with streets: *Lindenstraße 5* is an address to them, and the
+  Swedish *Storgatan 5* isn't.
 
 In the 23 test documents there are 491 pieces of PII of the kinds that
 the rules look for. The rules find 433 and miss 58. The share that they

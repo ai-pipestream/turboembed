@@ -87,7 +87,7 @@ test("One request, twelve messages: 1, 9, 1 and 1 events of the four kinds, and 
   });
 });
 
-test("One request, twelve messages: what the lesson says the layers hold is in the finished document: paragraphs, one boundary cost a sentence, names that are a girl's, passages and the whole book", { skip: !BUNDLES }, async () => {
+test("One request, twelve messages: what the lesson says the layers hold is in the finished document: paragraphs, one boundary cost a sentence, six places, passages and the whole book", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, { width: 1280, height: 900, reducedMotion: "reduce" }, async (_page, _blocks, _errors, stack) => {
     const text = sampleText(ALICE);
     const client = createClient(AnalysisService, createConnectTransport({ baseUrl: stack.url, useBinaryFormat: true }));
@@ -111,10 +111,23 @@ test("One request, twelve messages: what the lesson says the layers hold is in t
     assert.ok(costs.every((a) => ends.has(span(a)[1])), "every boundary cost ends where a sentence ends");
     // The names: places, and not the girl's name, which the list of cities has too.
     says("6 names from a list of cities");
-    says("That step looks words up in a list of 7,342 cities, and `Alice` is on it, a city in Texas. The book has that word 386 times.");
+    says("That step looks words up in a list of 7,342 cities, and `Alice` is on it, a city in Texas. The book has that name about 400 times,");
+    assert.equal(Math.round(text.split("Alice").length / 100) * 100, 400);
     const names = layer("turbo:entities").map((a) => words(a).replace(/\s+/g, " "));
     assert.deepEqual([...names].sort(), ["London", "Paris", "Paris", "Rome", "Rome", "Salt Lake City"]);
-    assert.equal(layer("turbo:tokens").filter((a) => words(a) === "Alice").length, 386);
+    says("Five of the six are in one sentence, in which Alice mixes up London, Paris and Rome. The sixth, Salt Lake City, is in the licence at the end of the file.");
+    const spots = layer("turbo:entities").map(span).sort((a, b) => a[0] - b[0]);
+    const mixed = layer("turbo:sentences").map(span).filter(([from, to]) => spots.some(([at]) => at >= from && at < to));
+    assert.deepEqual(mixed.map(([from, to]) => spots.filter(([at]) => at >= from && at < to).length), [5, 1]);
+    assert.ok(bytes.length - spots[5][0] < 20_000 && new TextDecoder().decode(bytes.subarray(0, spots[5][0])).includes("END OF THE PROJECT GUTENBERG EBOOK"));
+    says("unless the words right next to it point to a place, as in *Alice, Texas* or *in Alice*.");
+    for (const [said, found] of [["We stopped in Alice, Texas.", 1], ["Alice, Texas", 1], ["The train stopped in Alice.", 1], ["Alice was beginning to get very tired.", 0]] as const) {
+      let names = NaN;
+      for await (const { event } of client.analyzeDocumentProgressive({ docId: "lesson", text: said, steps: ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-geo:names"], typedResult: { view: 0, offsets: OffsetMode.UTF8 } })) {
+        if (event.case === "complete") names = event.value.typed?.layers.find((l) => l.id === "turbo:entities")?.annotations.length ?? 0;
+      }
+      assert.equal(names, found, said);
+    }
     const list = new TextDecoder().decode(readFileSync("analysis/geo/data/naturalearth-populated-places.txt")).split("\n").filter((l) => l && !l.startsWith("#"));
     assert.equal(list.length, 7342);
     const places = list.map((l) => l.split(";"));
@@ -216,6 +229,12 @@ test("Each step sends the whole document so far: its size when each stage has re
     const range = /The nine copies add up to between ([\d.]+) and ([\d.]+) MB, for a book of ([\d.]+ KB)\./.exec(LESSON.prose);
     if (!range) throw new Error("the lesson no longer gives the range of the copies' sum");
     const [low, high] = [Number(range[1]) * 1e6, Number(range[2]) * 1e6];
+    // The two ends, to the half megabyte: the blocks and the sentences come first, and what is large then comes as late or as early as the plan lets it.
+    const sumOf = (order: string[]): number => order.reduce(([at, all], step) => [at + (added.get(step) ?? NaN), all + at + (added.get(step) ?? NaN)], [0, 0])[1];
+    const [first, last] = [["turbo-structure:blocks", "turbo-sentdetect:rules"], ["turbo:chunker"]];
+    const late = sumOf([...first, "turbo:structure-boundaries", "turbo-tokenize:uax29-untyped", "turbo-geo:names", "turbo:subwords", ...last, "turbo:level-builder", "turbo:chunk-vectors"]);
+    const early = sumOf([...first, "turbo-tokenize:uax29-untyped", "turbo:structure-boundaries", "turbo:subwords", ...last, "turbo:chunk-vectors", "turbo:level-builder", "turbo-geo:names"]);
+    assert.deepEqual([Math.floor(late / 5e5) * 5e5, Math.ceil(early / 5e5) * 5e5], [low, high], `${late} and ${early} bytes`);
     const sum = copies.reduce((s, c) => s + c, 0);
     assert.equal(copies.length, 9);
     assert.ok(sum >= low && sum <= high, `the test's own call: the copies add up to ${sum} bytes`);
