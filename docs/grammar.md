@@ -1455,8 +1455,9 @@ where they choose a reading:
   5th` is August 5 in the week of August 3. So does a day with no year
   written, on either side and in each language: `2 years ago on
   christmas` is 2024 and `hace 3 meses el lunes` is that April. A clock
-  beside such a day is its clock (`a month ago friday at 5pm` is that
-  June). A day told from today (`2 years ago yesterday`) and the very
+  joined to such a day is its clock (`a month ago friday at 5pm` is that
+  June); one that a comma, a list or another word parts from it is the
+  offset's (`a month ago at 5pm and on christmas` is June 14). A day told from today (`2 years ago yesterday`) and the very
   day the offset lands on (`3 weeks ago on june 23`, `hace una semana el
   martes` on a Tuesday) keep that day. A length is no such time (`calls
   over 30 minutes 3 weeks ago` is that week). An offset beside
@@ -1469,7 +1470,9 @@ where they choose a reading:
   (`a esta hora de la noche hace un año`), but an English count in digits
   needs the moment beside it. The Spanish plurals name a moment (`por
   estas fechas`); `in those days` does not. A day like this one (`un día
-  como hoy, hace un año`), `today` or `yesterday` beside the offset, and
+  como hoy, hace un año`), `today` or `yesterday` beside the offset (beside a
+  written count also with a comma or words between, `today, a year ago`,
+  `hoy mismo hace un año`), and
   words that count to the day (`exactly a year ago`, `hace un año
   exacto`, `op de kop af een jaar geleden`) make it the day as well. So
   does a time inside one day that the grammar reads no hour from, beside

@@ -272,11 +272,22 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
                 && within_a_day(f)
                 && matches!(&f.kind, FilterKind::Temporal(t) if is_a_calendar_day(t, &src[at..end], offset.day, offset.digits))
         };
-        // A clock beside such a day is the clock of that day, and not of
+        // A clock joined to such a day is the clock of that day, and not of
         // the day the offset lands on (`2 years ago on christmas morning`,
-        // `a month ago friday at 5pm`).
-        let on_a_calendar_day = filters.iter().any(calendar_day);
-        let names_its_day = |f: &QueryFilter| in_the_period(f) || calendar_day(f) || on_a_calendar_day && clock(f);
+        // `a month ago friday at 5pm`). A comma, a list or another word
+        // parts the two (`a month ago at 5pm and on christmas`). An English
+        // count in digits keeps its period beside such a day and a clock
+        // wherever they stand.
+        let days_clock = |f: &QueryFilter| {
+            clock(f)
+                && (calendar_day(f)
+                    || filters.iter().filter(|d| d.span != f.span && calendar_day(d)).any(|d| {
+                        let (first, last) = if d.span.end <= f.span.start { (d, f) } else { (f, d) };
+                        let gap = &src[first.span.end as usize..last.span.start.max(first.span.end) as usize];
+                        offset.digits || joined(gap, false)
+                    }))
+        };
+        let names_its_day = |f: &QueryFilter| in_the_period(f) || calendar_day(f) || days_clock(f);
         // Before an English count in digits a day needs its joining word
         // written; a day that only stands there (`christmas 2 years ago`)
         // is its own filter. A written count reads the day the same on
@@ -289,14 +300,14 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
                 && !no_clock(prev)
                 && !names_its_day(prev)
                 && (clock(prev) || !gap.trim().is_empty() || !offset.digits)
-                && joined(gap, clock(prev))
+                && joined(gap, clock(prev) || !offset.digits)
         });
         let after = filters.get(i + 1).is_some_and(|next| {
             span.end <= next.span.start
                 && within_a_day(next)
                 && !no_clock(next)
                 && !names_its_day(next)
-                && joined(&src[span.end as usize..next.span.start as usize], clock(next))
+                && joined(&src[span.end as usize..next.span.start as usize], clock(next) || !offset.digits)
         });
         // A clock in the query is read on the day the offset lands on,
         // whatever words stand between them (`a las 17:00 horas hace un
@@ -304,24 +315,31 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
         // needs them joined: `5pm meeting 3 weeks ago` is that week.
         // A conjunction alone lists the two (`5pm or a week ago`), and a
         // repeated time is no clock (`every day at 5pm a month ago`).
-        let (text_before, text_after) = (&once[..span.start as usize], &once[span.end as usize..]);
-        let listed = i
+        let mut rest = once.clone();
+        for f in filters.iter().filter(|f| days_clock(f)) {
+            let at = f.span.start as usize..f.span.end as usize;
+            rest.replace_range(at.clone(), &"_".repeat(at.len()));
+        }
+        let (text_before, text_after) = (&rest[..span.start as usize], &rest[span.end as usize..]);
+        // What is listed on one side is no clock of the offset; a clock on
+        // the other side still is (`monday and a month ago at 5pm`).
+        let listed_before = i
             .checked_sub(1)
             .map(|p| filters[p].span.end)
             .is_some_and(|end| lists(&src[end.min(span.start) as usize..span.start as usize], offset.dutch))
-            || filters.get(i + 1).is_some_and(|next| {
-                // `of zo` is `or so`, also where the clock took `zo` in.
-                let so = offset.dutch && src[next.span.start as usize..].to_lowercase().starts_with("zo ");
-                !so && lists(&src[span.end as usize..next.span.start.max(span.end) as usize], offset.dutch)
-            })
             || ends_in_a_listed_hour(text_before, offset.dutch);
-        let with_a_clock = !offset.digits
-            && !on_a_calendar_day
-            && (filters.iter().any(|f| clock(f) && !no_clock(f) && !in_the_period(f))
-                || names_clock(text_before)
-                || names_clock(text_after)
-                || names_a_time_of_day(text_before, offset.language)
-                || names_a_time_of_day(text_after, offset.language));
+        let listed_after = filters.get(i + 1).is_some_and(|next| {
+            // `of zo` is `or so`, also where the clock took `zo` in.
+            let so = offset.dutch && src[next.span.start as usize..].to_lowercase().starts_with("zo ");
+            !so && lists(&src[span.end as usize..next.span.start.max(span.end) as usize], offset.dutch)
+        });
+        let times = |after: bool, text: &str| {
+            filters.iter().any(|f| (f.span.start >= span.end) == after && clock(f) && !no_clock(f) && !names_its_day(f))
+                || names_clock(text)
+                || names_a_time_of_day(text, offset.language)
+        };
+        let with_a_clock =
+            !offset.digits && (!listed_before && times(false, text_before) || !listed_after && times(true, text_after));
         let FilterKind::Temporal(t) = &mut filters[i].kind else { continue };
         if !matches!(t.kind, TimeKind::Date | TimeKind::DateRange) || t.modifier.relation != Relation::None {
             continue;
@@ -330,7 +348,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
         // beside the offset point at one day.
         let named = named_before(&src[..span.start as usize], offset.digits, offset.dutch)
             || named_after(&src[span.end as usize..], offset.digits, offset.dutch);
-        let keeps_day = named || !listed && (before || after || with_a_clock);
+        let keeps_day = named || before && !listed_before || after && !listed_after || with_a_clock;
         let value = if keeps_day { TemporalValue::Day(offset.day) } else { offset.period };
         let (start, end, grain) = resolve_temporal_value_range(value);
         (t.start_epoch_seconds, t.end_epoch_seconds, t.grain) = (start, end, grain);

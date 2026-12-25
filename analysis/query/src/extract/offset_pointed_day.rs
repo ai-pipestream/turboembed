@@ -120,19 +120,26 @@ fn moments<'a>(words: &'a [&'a str]) -> impl Iterator<Item = (usize, usize)> + '
 pub(super) fn named_before(text: &str, digits: bool, dutch: bool) -> bool {
     let words = plain(text);
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let apart = text.trim_end().ends_with([',', ';']);
     match words.as_slice() {
         [.., last] if conjunction(last, dutch) => return false,
         [.., last] if exactly(last) => return true,
-        // `today, a year ago` lists the two.
-        [.., last] if near_day(last) && !text.trim_end().ends_with([',', ';']) => return true,
+        // `today, 2 years ago` lists the two.
+        [.., last] if near_day(last) && !apart => return true,
         // Alone they are tomorrow; `el lunes por la mañana` is a part of
         // its day, and so is `maandag morgen`.
-        ["mañana" | "morgen"] if !text.trim_end().ends_with([',', ';']) => return true,
+        ["mañana" | "morgen"] if !apart || !digits => return true,
+        ["mañana", "mismo"] | ["morgen", "nog" | "al"] if !digits => return true,
         // To the day: `op de kop af een jaar geleden`.
         [.., "op", "de", "dag" | "kop", "af"] => return true,
         // `el día de hace un año`.
         [.., "the", "day", "of"] | [.., "el", "día" | "dia", "de"] | [.., "de", "dag", "van"] => return true,
         _ => {}
+    }
+    // Any words may stand between such a day and a written count (`today,
+    // a year ago`, `hoy mismo hace un año`).
+    if !digits && words.iter().any(|w| near_day(w)) {
+        return true;
     }
     // `the same time as 2 years ago`.
     let beside = |rest: &[&str]| part_of_day(rest) || matches!(rest, ["as" | "of"]);
@@ -160,6 +167,9 @@ pub(super) fn named_after(text: &str, digits: bool, dutch: bool) -> bool {
         [first, rest @ ..] if exactly(first) => return !digits || rest.is_empty(),
         ["exacto" | "exacta" | "exactos" | "exactas", ..] | ["op", "de", "dag" | "kop", "af", ..] => return true,
         _ => {}
+    }
+    if !digits && words.iter().any(|w| near_day(w)) {
+        return true;
     }
     let opens = |w: &&str| matches!(*w, "at" | "on" | "to" | "in" | "around" | "about" | "by" | "near" | "the" | "a");
     moments(words).any(|(start, end)| !digits || words[..start].iter().all(opens) && part_of_day(&words[end..]))
@@ -214,7 +224,6 @@ mod tests {
             "just in time ",
             "at this time of year ",
             "en esta época del año ",
-            "sales today, ",
             "el lunes por la mañana ",
             "maandag morgen ",
             "sales today and ",
@@ -255,13 +264,23 @@ mod tests {
     /// digits has it beside it.
     #[test]
     fn words_between_part_only_a_count_in_digits() {
-        for text in ["at this time we met ", "en este momento preciso ", "a esta hora de la noche ", "that time zone "]
-        {
+        for text in [
+            "sales today, ",
+            "hoy mismo ",
+            "gisteren nog ",
+            "mañana mismo ",
+            "at this time we met ",
+            "en este momento preciso ",
+            "a esta hora de la noche ",
+            "that time zone ",
+        ] {
             assert_eq!(before(text), (true, false), "{text}");
         }
         for text in [
             " in the same time zone",
             ", at this time",
+            ", yesterday",
+            " más o menos hoy",
             " exactly one meeting",
             " más o menos a estas alturas",
             " en este preciso momento",
