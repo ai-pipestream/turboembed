@@ -30,10 +30,7 @@ use super::national::on_number_end;
 use super::phone_short::like_a_date;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start, on_word_start};
-use crate::window::{
-    default_labels, default_window, find_any_label, find_label, first_labels, has_first_label, has_kind_label,
-    words_after, words_before,
-};
+use crate::window::{find_any_label, find_first_label, has_first_label, has_kind_label, words_after, words_before};
 
 /// The USPS codes of the states, the District of Columbia, the
 /// territories and the armed forces.
@@ -87,7 +84,7 @@ pub(crate) fn scan(text: &str, kinds: PiiKinds, hits: &mut Hits) {
             if abroad && has_first_label(text, span, PiiKind::PassportNumber) {
                 hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
             } else if (abroad && has_kind_label(text, span, PiiKind::PassportNumber))
-                || (eight_digits(&value) && passport_label_before(text, i, end))
+                || (eight_digits(&value) && passport_label_before(text, i))
             {
                 hits.add_more(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
             }
@@ -177,12 +174,10 @@ fn eight_digits(v: &str) -> bool {
     b.len() == 8 && b.iter().all(u8::is_ascii_digit) && !like_a_date(b)
 }
 
-/// Whether a passport label stands before `start..end`: one after eight
-/// digits more often belongs to the next number.
-fn passport_label_before(text: &str, start: usize, end: usize) -> bool {
-    let (labels, window) = (default_labels(PiiKind::PassportNumber), default_window(PiiKind::PassportNumber));
-    find_label(text, Span::new(start as u32, end as u32), labels, window)
-        .is_some_and(|label| label.span.end as usize <= start)
+/// Whether a passport label stands before `start`: one after eight digits more
+/// often belongs to the next number.
+fn passport_label_before(text: &str, start: usize) -> bool {
+    has_kind_label(&text[..start], Span::new(start as u32, start as u32), PiiKind::PassportNumber)
 }
 
 /// Whether the passport label near `start..end` names the United States:
@@ -190,8 +185,7 @@ fn passport_label_before(text: &str, start: usize, end: usize) -> bool {
 /// in capitals only (`give us passport 538194027`).
 fn passport_of_the_us(text: &str, start: usize, end: usize) -> bool {
     let span = Span::new(start as u32, end as u32);
-    let (labels, window) = (first_labels(PiiKind::PassportNumber), default_window(PiiKind::PassportNumber));
-    let Some(label) = find_label(text, span, labels, window) else { return false };
+    let Some(label) = find_first_label(text, span, PiiKind::PassportNumber) else { return false };
     let named = |words: &[&str]| match words {
         ["US" | "USA" | "U.S" | "U.S.A"] => true,
         [one] => one.eq_ignore_ascii_case("american"),

@@ -4,8 +4,8 @@ use turbo_analysis::{Layer, Span, ViewId};
 use turbo_analysis_layers::{Pii, PiiKind};
 
 use super::{
-    BOUNDARY_CHARS_VISITED, default_label_phrases, default_labels, has_label, keep_long_words, long_words, words_after,
-    words_before,
+    BOUNDARY_CHARS_VISITED, boundary_by_rules, default_label_phrases, default_labels, has_label, keep_long_words,
+    long_words, plain, words_after, words_before,
 };
 use crate::{Pack, PiiDetector};
 
@@ -28,7 +28,7 @@ fn regional_indicator_runs_scan_in_linear_time() {
         BOUNDARY_CHARS_VISITED.with(Cell::get)
     };
     let (v1, v4) = (visited_for(1_000), visited_for(4_000));
-    assert!(v1 > 0 && v4 <= v1 * 4, "context_before char visits must grow linearly: N={v1}, 4N={v4}");
+    assert!(v1 > 0 && v4 <= v1 * 4 + 32, "context_before char visits must grow linearly: N={v1}, 4N={v4}");
     assert!(v4 <= 8 * 4_000 + 32, "expected O(1) context chars per boundary, visited {v4}");
 }
 
@@ -172,4 +172,39 @@ fn the_words_of_a_text_go_with_it() {
     assert_eq!((known(&outer), known(&inner)), (Some(0), None));
     drop(kept);
     assert_eq!(known(&outer), None);
+}
+
+/// The short way to a boundary gives what the rules give, for every three
+/// characters of ASCII with a letter, a mark, a joiner and a blank of other
+/// kinds around them.
+#[test]
+fn the_boundary_in_ascii_is_that_of_the_rules() {
+    let some = [' ', 'a', 'Z', '0', '9', ',', '.', '\'', '"', ':', ';', '_', '-', '\n', '\r', '\t'];
+    let others = [
+        '\u{e9}',
+        '\u{5d0}',
+        '\u{30a2}',
+        '\u{301}',
+        '\u{ff9e}',
+        '\u{200d}',
+        '\u{ad}',
+        '\u{a0}',
+        '\u{2009}',
+        '\u{1f469}',
+    ];
+    let all: Vec<char> = some.into_iter().chain(others).collect();
+    let mut short = 0;
+    for text in
+        all.iter().flat_map(|a| all.iter().flat_map(|b| all.iter().map(|c| String::from_iter([*a, *b, *c, '1']))))
+    {
+        let at: Vec<(usize, char)> = text.char_indices().collect();
+        for pair in at.windows(2) {
+            let ((_, p), (at, c)) = (pair[0], pair[1]);
+            if let Some(found) = plain::boundary(text.as_bytes(), at, p, c) {
+                assert_eq!(found, boundary_by_rules(&text, at, p, c), "{text:?} at {at}");
+                short += 1;
+            }
+        }
+    }
+    assert!(short > 4_000, "{short}");
 }

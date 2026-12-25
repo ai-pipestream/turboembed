@@ -71,6 +71,7 @@ mod long_words;
 mod named;
 mod near;
 mod passes;
+mod plain;
 mod sentence;
 
 use labels::default_label_phrases;
@@ -195,7 +196,11 @@ pub fn has_kind_label(text: &str, span: Span, kind: PiiKind) -> bool {
 /// The same with the labels of [`first_labels`], which are the ones the scans
 /// of the first pass read.
 pub(crate) fn has_first_label(text: &str, span: Span, kind: PiiKind) -> bool {
-    find_label_pre_split::<String>(text, span, [first_label_phrases(kind), &[]], &[], default_window(kind)).is_some()
+    find_first_label(text, span, kind).is_some()
+}
+
+pub(crate) fn find_first_label(text: &str, span: Span, kind: PiiKind) -> Option<LabelMatch> {
+    find_label_pre_split::<String>(text, span, [first_label_phrases(kind), &[]], &[], default_window(kind))
 }
 
 /// The byte span of `words[at..at + len]` in `text`, the text they are
@@ -455,6 +460,11 @@ fn is_boundary(slice: &str, at: usize) -> bool {
     let (before, after) = slice.split_at(at);
     let p = before.chars().next_back().expect("char before boundary");
     let c = after.chars().next().expect("char after boundary");
+    plain::boundary(slice.as_bytes(), at, p, c).unwrap_or_else(|| boundary_by_rules(slice, at, p, c))
+}
+
+fn boundary_by_rules(slice: &str, at: usize, p: char, c: char) -> bool {
+    let (before, after) = slice.split_at(at);
     let (prev, current) = (word_class(p), word_class(c));
     if prev == Cr && current == Lf {
         return false; // WB3

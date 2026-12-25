@@ -92,10 +92,22 @@ fn ends_sentence(word: &str, gap: &str) -> bool {
     })
 }
 
+/// Whether five digits in a row come first, past blanks and signs: the word
+/// they are in is a number for [`is_number`], whatever is around them. In a
+/// table that takes no search.
+fn number_first(mut bytes: impl Iterator<Item = u8>) -> bool {
+    let sign = |b: &u8| b.is_ascii_whitespace() || b.is_ascii_punctuation();
+    let first = bytes.find(|b| !sign(b));
+    first.is_some_and(|b| b.is_ascii_digit()) && bytes.take(4).filter(u8::is_ascii_digit).count() == 4
+}
+
 /// The words before `start` in its sentence, back to another number, in
 /// text order. A word that only a full stop parts from the number is the
 /// last one read.
 pub(super) fn words_in_front(text: &str, start: usize, limit: usize) -> Vec<&str> {
+    if number_first(text[..start].bytes().rev()) {
+        return Vec::new();
+    }
     let mut words = words_before(&text[..start], limit);
     let mut next = start;
     let mut from = words.len();
@@ -116,6 +128,9 @@ pub(super) fn words_in_front(text: &str, start: usize, limit: usize) -> Vec<&str
 
 /// The words after `end` in its sentence, up to another number.
 pub(super) fn words_behind(text: &str, end: usize, limit: usize) -> Vec<&str> {
+    if number_first(text[end..].bytes()) {
+        return Vec::new();
+    }
     let mut words = words_after(&text[end..], limit);
     let mut at = end;
     let mut last = "number";

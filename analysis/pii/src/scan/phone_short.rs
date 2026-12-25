@@ -21,7 +21,7 @@ use super::phone::{Cut, Run};
 use super::phone_layout::{self, Written, joined};
 use super::{BUILTIN_VERSION, Extractor};
 use crate::hits::{Hits, Taken};
-use crate::text::{before, on_end, on_number_start, whitespace};
+use crate::text::{before, letter_or_digit, on_end, on_number_start, whitespace};
 use crate::window::{WindowConfig, default_labels, is_one_of, starts_a_date, word_right_before, words_after};
 
 const MIN_DIGITS: usize = 8;
@@ -281,6 +281,10 @@ pub(super) fn scan(text: &str, window: &WindowConfig, extensions: bool, hits: &m
         // Too few digits need no word.
         let near = b[digit..from.min(b.len())].iter().take_while(|c| c.is_ascii_digit() || b" -()".contains(c));
         if near.filter(|c| c.is_ascii_digit()).take(MIN_DIGITS).count() < MIN_DIGITS {
+            continue;
+        }
+        // `a12345678`: no number starts here, whatever the word.
+        if before(text, digit).is_some_and(letter_or_digit) {
             continue;
         }
         let Some(word) = PhoneWord::before(text, digit) else { continue };

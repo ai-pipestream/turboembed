@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 /// Bytes of a word from which its end is kept.
-pub(super) const LONG: usize = 128;
+pub(super) const LONG: usize = 64;
 
 thread_local! {
     static KNOWN: RefCell<Known> = const { RefCell::new(Known::new(0, 0)) };
