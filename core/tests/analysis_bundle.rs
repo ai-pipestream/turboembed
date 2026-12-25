@@ -325,6 +325,104 @@ fn the_pre_tokenized_tasks_agree_with_the_graph() {
     }
 }
 
+/// The tiny ModernBERT as a byte-level BPE without an unknown token, with
+/// a seeded part-of-speech head: the pieces of bytes 0 and 1 renamed so
+/// that no text reaches them, and no SPECIAL_UNK in the manifest. Such a
+/// tokenizer drops a byte its vocabulary lacks.
+fn pos_bundle_without_an_unknown_token(name: &str) -> turbo_scratch::Scratch {
+    use serde_json::{Value, json};
+    let from = testdata().join("tiny-modernbert-bundle");
+    let dir = std::env::temp_dir().join(format!("turbo-analysis-bundle-{}-{name}", std::process::id()));
+    let dir = turbo_scratch::Scratch::at(dir);
+    for sub in ["reference", "weights"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    std::fs::copy(from.join("reference/reference.safetensors"), dir.join("reference/reference.safetensors")).unwrap();
+    let mut m: Value = serde_json::from_slice(&std::fs::read(from.join("manifest.json")).unwrap()).unwrap();
+    let sealed = |m: &mut Value, path: &str, bytes: &[u8]| {
+        std::fs::write(dir.join(path), bytes).unwrap();
+        let file = m["files"].as_array_mut().unwrap().iter_mut().find(|f| f["path"] == path).unwrap();
+        file["size"] = json!(bytes.len());
+        file["sha256"] = json!(turbo::bundle::sha256_hex(bytes));
+    };
+
+    let mut tok: Value = serde_json::from_slice(&std::fs::read(from.join("tokenizer.json")).unwrap()).unwrap();
+    assert!(tok["model"]["unk_token"].is_null());
+    let chars = turbo::bpe::byte_chars();
+    let vocab = tok["model"]["vocab"].as_object_mut().unwrap();
+    for b in [0u8, 1] {
+        let id = vocab.remove(&chars[b as usize].to_string()).unwrap();
+        vocab.insert(format!("\u{e000}gone{b}"), id);
+    }
+    sealed(&mut m, "tokenizer.json", &serde_json::to_vec(&tok).unwrap());
+    m["tokenizer"]["special_tokens"].as_array_mut().unwrap().retain(|s| s["role"] != "SPECIAL_UNK");
+    m["tokenizer"]["added_tokens"] = json!([{ "content": "<unk>", "id": 3, "special": true }]);
+
+    let head = json!({
+        "name": "pos",
+        "layer": "turboembed:pos",
+        "kind": "HEAD_TOKEN_TAGGER",
+        "labels": POS,
+        "scheme": "SCHEME_TAGS",
+        "word_pooling": "WORD_POOLING_MEAN",
+        "decode": "DECODE_ARGMAX",
+        "artifact": "weights-f32",
+        "tensor_prefix": "heads.pos"
+    });
+    let spec: turbo::manifest::HeadSpec = serde_json::from_value(head.clone()).unwrap();
+    m["heads"] = json!([head]);
+    let src = std::fs::read(from.join("weights/model.safetensors")).unwrap();
+    let n = u64::from_le_bytes(src[..8].try_into().unwrap()) as usize;
+    let mut header: serde_json::Map<String, Value> = serde_json::from_slice(&src[8..8 + n]).unwrap();
+    header.remove("__metadata__");
+    let mut data = src[8 + n..].to_vec();
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    for (suffix, shape) in turbo::head::tagger::tensors(&spec, 32) {
+        let start = data.len();
+        for _ in 0..shape.iter().product::<u64>() {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            let unit = (seed.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 40) as f32 / (1u64 << 24) as f32;
+            data.extend((unit - 0.5).to_le_bytes());
+        }
+        let key = format!("{}.{suffix}", spec.tensor_prefix);
+        header.insert(key, json!({"dtype": "F32", "shape": shape, "data_offsets": [start, data.len()]}));
+    }
+    let mut head = serde_json::to_vec(&header).unwrap();
+    head.resize(head.len().next_multiple_of(8), b' ');
+    let mut weights = (head.len() as u64).to_le_bytes().to_vec();
+    weights.extend(head);
+    weights.extend(data);
+    sealed(&mut m, "weights/model.safetensors", &weights);
+    std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    dir
+}
+
+/// A word made only of bytes the vocabulary lacks has no piece when the
+/// tokenizer has no unknown token to write for them. The head reader then
+/// writes the pad token for it, an id of the vocabulary, and the words
+/// are tagged.
+#[test]
+fn a_word_with_no_piece_is_tagged_when_the_tokenizer_has_no_unknown_token() {
+    let dir = pos_bundle_without_an_unknown_token("no-unk-word");
+    unsafe {
+        let a = analyzer(dir.path().to_str().unwrap());
+        let mut err = new_err();
+        for forms in [&["the", "\u{1}", "fox"][..], &["\u{0}\u{1}"]] {
+            let words: Vec<turbo_text> = forms.iter().map(|f| t(f)).collect();
+            let mut res: *mut turbo_analysis_result = std::ptr::null_mut();
+            let st = turbo_analyzer_pos_tag(a, words.as_ptr(), words.len() as u32, &mut res, &mut err);
+            assert_eq!(st, status::OK, "{forms:?}: {}", message(&err));
+            let pos = read_rows(res);
+            turbo_analysis_result_release(res);
+            assert_eq!(pos.len(), forms.len());
+            assert!(pos.iter().all(|p| POS.contains(&p.label.as_str()) && p.span.prob.is_finite()));
+        }
+        turbo_analyzer_release(a);
+    }
+}
+
 #[test]
 fn a_bundle_without_heads_leaves_the_layers_unsupported_by_name() {
     let plain = turbo_pins::require(testdata().join("tiny-bert-bundle")).to_str().unwrap().to_owned();
