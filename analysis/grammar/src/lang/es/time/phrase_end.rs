@@ -347,11 +347,12 @@ fn negated_prose(c: &Ctx<'_>, k: usize) -> bool {
 /// before it decides, so that the cue under a refused `no antes de` is not
 /// read without its negation.
 fn after_prose(c: &Ctx<'_>) -> bool {
-    before_adverbs(c, c.start).is_some_and(|p| {
-        (c.word(p) == "no" || !time_word(c, p))
-            && !matches!(c.word(p), "y" | "e" | "o" | "u" | "ni" | "pero" | "que")
-            && on_one_line(c, p, c.start)
-    })
+    before_adverbs(c, c.start).is_some_and(|p| (c.word(p) == "no" || !time_word(c, p)) && opens_no_phrase(c, p))
+}
+
+/// Whether word `p` is on the line of the mention and no conjunction.
+fn opens_no_phrase(c: &Ctx<'_>, p: usize) -> bool {
+    !matches!(c.word(p), "y" | "e" | "o" | "u" | "ni" | "pero" | "que") && on_one_line(c, p, c.start)
 }
 
 /// The first hour that `15h30` reads as a clock from the word before it
@@ -474,19 +475,23 @@ pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
     // the move would leave its end standing as a bound of its own. A
     // length before a range end moves nothing (`no antes de 3h hasta
     // 16h45`).
-    let moved = |figure: &Node| {
-        (c.start..figure.start as usize).any(|k| {
-            c.nodes_at(k, SHIFT_LENGTH).any(|n| {
-                let word = |i: usize| c.word(n.end as usize + i);
-                n.end < figure.start
-                    && (matches!(word(0), "antes" | "despues" | "desde") || word(0) == "a" && word(1) == "partir")
-            })
-        })
+    let moves = |figure: &Node, by: &dyn Fn(usize) -> bool| {
+        (c.start..figure.start as usize)
+            .any(|k| c.nodes_at(k, SHIFT_LENGTH).any(|n| n.end < figure.start && by(n.end as usize)))
     };
+    let sets_apart = |k: usize| matches!(c.word(k), "antes" | "despues");
+    let counts_from = |k: usize| c.word(k) == "desde" || c.word(k) == "a" && c.word(k + 1) == "partir";
+    let moved = |figure: &Node| moves(figure, &|k| sets_apart(k) || counts_from(k));
     let figure = |name| in_tree(c, rules, node, name, &|figure| !moved(figure));
     if figure("dpoint_dot") && unread(&|at| negated(c, at))
         || figure("clock_glued_hm") && unread(&|at| no_before(c, at) || denied(c, at))
     {
+        return true;
+    }
+    // Right after a word a length and `desde` or `a partir de` say how long
+    // and from when (`abierto 24 horas desde 9.30`), and no time a day later.
+    let beside_word = c.before().is_some_and(|p| !time_word(c, p) && opens_no_phrase(c, p));
+    if beside_word && in_tree(c, rules, node, "dpoint_dot", &|dot| moves(dot, &counts_from)) {
         return true;
     }
     if after_prose(c)

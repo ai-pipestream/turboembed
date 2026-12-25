@@ -377,3 +377,33 @@ fn a_negation_before_a_counted_move_splits_nothing() {
         assert_eq!(read.len(), 1, "{text}: {read:?}");
     }
 }
+
+/// Right after a word, a length and `desde` or `a partir de` say how long
+/// and from when: the length and the bound read on their own on every path,
+/// also with a day after the hour and behind `nunca`, `tampoco` or `no
+/// solo`. `antes de` and `después de` still move the hour.
+#[test]
+fn a_length_from_a_dotted_hour_after_a_word_moves_nothing() {
+    let paths = Paths::new("es");
+    for (text, want) in [
+        ("abierto 24 horas desde 9.30", ["24 horas", "desde 9.30"]),
+        ("trabaja 8 horas a partir de 9.30", ["8 horas", "a partir de 9.30"]),
+        ("cerrado 48 horas a partir de 9.30", ["48 horas", "a partir de 9.30"]),
+        ("reunión dos horas a partir de 15.30", ["dos horas", "a partir de 15.30"]),
+        ("tampoco 3 horas a partir de 9.30", ["3 horas", "a partir de 9.30"]),
+        ("nunca 3 horas desde 9.30", ["3 horas", "desde 9.30"]),
+        ("no solo 3 horas a partir de 9.30", ["3 horas", "a partir de 9.30"]),
+        ("abierto 3 horas a partir de 9.30 el lunes", ["3 horas", "a partir de 9.30"]),
+        ("no abierto 3 horas desde 15.30 hoy", ["3 horas", "desde 15.30"]),
+    ] {
+        for read in [paths.document(text), paths.one_pass(text).0, paths.profile(text).0] {
+            let surfaces: Vec<&str> = read.iter().take(2).map(|m| m.split('|').next().unwrap()).collect();
+            assert_eq!(surfaces, want, "{text}: {read:?}");
+        }
+    }
+    for text in ["abierto 3 horas antes de 9.30", "abierto 3 horas después de 9.30"] {
+        for read in [paths.document(text), paths.one_pass(text).0, paths.profile(text).0] {
+            assert_eq!(read.len(), 1, "{text}: {read:?}");
+        }
+    }
+}
