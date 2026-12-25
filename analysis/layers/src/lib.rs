@@ -45,6 +45,7 @@ pub use levels::{Level, Levels, Unit, VectorKind};
 pub use matches::Matches;
 pub use modality::{DeonticKind, EpistemicStatus, Modality, ModalityTag, Polarity as ModalityPolarity};
 pub use money::{CONVERTED_MONEY, Currency, Money, MoneyMention};
+pub use money_rates::{ConversionDate, MoneyRates};
 pub use numbers::{DecimalRef, Multiplier, NumberMention, NumberNotation, Numbers, ScaleMarker};
 pub use ordinals::{OrdinalBase, OrdinalMention, Ordinals};
 pub use pii::{
@@ -185,6 +186,7 @@ mod levels;
 mod matches;
 pub mod modality;
 mod money;
+mod money_rates;
 mod numbers;
 mod ordinals;
 mod payload_hash;
