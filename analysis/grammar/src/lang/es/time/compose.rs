@@ -14,7 +14,7 @@ use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, Part, TimeOfDay, YearRef};
 use crate::value::Value;
 
-use super::day_period::{described_month, period_after};
+use super::day_period::{described_month, month_has, named_month, names_follow, period_after};
 use super::lexicon::LAST_NIGHT;
 use super::{
     ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, MONTHD, PART, PARTD,
@@ -102,7 +102,10 @@ fn of_week_or_year(c: &Ctx<'_>, i: usize) -> bool {
     let any = |to: usize, word: &str| (i + 1..=to).any(|k| k < c.lexed.len() && c.word(k) == word);
     let described = |unit: &str| period_after(c, i).is_some_and(|k| c.word(k) == unit);
     i < c.lexed.len()
-        && (c.word(i) == "de" && any(i + 3, "semana") || any(i + 2, "año") || described("semana") || described("año"))
+        && (c.word(i) == "de" && any(i + 3, "semana")
+            || matches!(c.word(i), "de" | "del") && any(i + 2, "año")
+            || described("semana")
+            || described("año"))
 }
 
 /// `de este año`, `del año actual`, `de este mismo año`: the year that
@@ -114,13 +117,12 @@ fn of_this_year(c: &Ctx<'_>, i: usize) -> bool {
 }
 
 /// Whether a month named from the reference, or a year in figures, follows
-/// at lexeme `i`: `del mes pasado`, `de este mes`, `del ya pasado mes`,
-/// `de 2025`.
+/// at lexeme `i`: `del mes pasado`, `de este mes`, `de 2025`.
 fn of_named_month_or_year(c: &Ctx<'_>, i: usize) -> bool {
     let word = |k: usize| if k < c.lexed.len() { c.word(k) } else { "" };
     let year = word(i + 1).len() == 4 && word(i + 1).bytes().all(|b| b.is_ascii_digit());
-    let month = period_after(c, i).is_some_and(|k| c.word(k) == "mes");
-    matches!(word(i), "de" | "del") && (year || month && !matches!(word(i + 1), "cada" | "un" | "otro"))
+    matches!(word(i), "de" | "del")
+        && (year || word(i + 1) == "mes" || word(i + 2) == "mes" && !matches!(word(i + 1), "cada" | "un" | "otro"))
 }
 
 /// Whether the hour goes on to a numbered day that makes no date with it
@@ -151,13 +153,20 @@ fn day_stands_apart(c: &Ctx<'_>) -> bool {
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
     let day = u8::try_from(term(v.last()?).0).ok()?;
-    // `9 del 3 del muy próximo mes`: the day of the month that is named.
-    let months = c.after().and_then(|a| described_month(c, a)).filter(|_| names_day(c));
-    let date = months.and_then(|months| crate::lang::en::time::emit_date(c, DateSpec::RelMonthDay { months, day }));
-    if let Some(date) = date {
+    // `9 del 3 del muy próximo mes`, `9 del 3 del caluroso mes de agosto`:
+    // the day of the month that is named, where the month has it.
+    let after = c.after().filter(|_| names_day(c));
+    if let Some(months) = after.and_then(|a| described_month(c, a)) {
+        let date = crate::lang::en::time::emit_date(c, DateSpec::RelMonthDayIfAny { months, day })?;
         return en::b_clock_date(&[v[0], date], c);
     }
-    (names_day(c) && !day_stands_apart(c)).then_some(())?;
+    let named = after.and_then(|a| named_month(c, a));
+    if let Some((month, year)) = named.filter(|&(m, y)| month_has(m, day, y)) {
+        let year = year.map_or(YearRef::Any, YearRef::Abs);
+        return en::at(c, DateSpec::Cal { year, month, day, weekday: 0 }, clock_of(c, &v[0])?);
+    }
+    // A named month without the day leaves the day of an open month.
+    (names_day(c) && (named.is_some() || !day_stands_apart(c))).then_some(())?;
     let date = DateSpec::Cal { year: YearRef::Any, month: 0, day, weekday: 0 };
     en::at(c, date, clock_of(c, &v[0])?)
 }
@@ -178,7 +187,9 @@ fn b_clock_of_day_named_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Opt
         return None;
     };
     let day = u8::try_from(term(&v[1]).0).ok()?;
-    (day <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][usize::from(month) - 1]).then_some(())?;
+    let stated = if let YearRef::Abs(y) = year { Some(y) } else { None };
+    // The longest month is the one meant: `febrero de 2025`, not its `febrero`.
+    (month_has(month, day, stated) && !names_follow(c, c.end)).then_some(())?;
     en::at(c, DateSpec::Cal { year, month, day, weekday: 0 }, clock_of(c, &v[0])?)
 }
 

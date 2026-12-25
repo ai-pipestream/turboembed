@@ -56,7 +56,7 @@ pub(super) fn period_after(c: &Ctx<'_>, i: usize) -> Option<usize> {
 /// is 1, `del ya pasado mes` is -1 and `de este mismo mes` is 0. The day
 /// before it is a day of that month, as before the plain `del próximo mes`.
 pub(super) fn described_month(c: &Ctx<'_>, i: usize) -> Option<i8> {
-    let unit = period_after(c, i).filter(|&k| k > i + 2 && c.word(k) == "mes")?;
+    let unit = period_after(c, i).filter(|&k| k > i + 2 && c.word(k) == "mes" && !names_follow(c, k + 1))?;
     if c.word(i + 1) == "este" {
         return Some(0);
     }
@@ -66,7 +66,36 @@ pub(super) fn described_month(c: &Ctx<'_>, i: usize) -> Option<i8> {
     };
     // The longest period that holds the word: `mes pasado`, not its `mes`.
     let holds = |p: usize| c.nodes_at(p, super::PERIOD).filter(move |n| n.end as usize > unit);
-    (i + 1..=unit).flat_map(holds).max_by_key(|n| n.end - n.start).and_then(months)
+    (i + 1..=unit).flat_map(holds).filter(|n| n.end - n.start > 1).max_by_key(|n| n.end - n.start).and_then(months)
+}
+
+/// Whether a month's name or a year in figures follows at lexeme `i`,
+/// which says which month it is: `mes` before `de mayo`, `de 2025`.
+pub(super) fn names_follow(c: &Ctx<'_>, i: usize) -> bool {
+    let named = |w: &str| super::SPANISH_TIMES.lexicon().lookup(w).iter().any(|e| e.dim == super::MONTH);
+    let year = |w: &str| w.len() == 4 && w.bytes().all(|b| b.is_ascii_digit());
+    i + 1 < c.lexed.len() && matches!(c.word(i), "de" | "del") && (named(c.word(i + 1)) || year(c.word(i + 1)))
+}
+
+/// The month, and the year in figures if one follows, that the `de` or
+/// `del` at lexeme `i` names after words that describe it: `del caluroso
+/// mes de agosto`, `del muy lejano mes de mayo de 2025`. The day before it
+/// is a day of that month.
+pub(super) fn named_month(c: &Ctx<'_>, i: usize) -> Option<(u8, Option<i16>)> {
+    let unit = period_after(c, i).filter(|&k| k > i + 1 && c.word(k) == "mes" && k + 2 < c.lexed.len())?;
+    // `del mismo mes de mayo` points back at a month said before.
+    (c.word(unit + 1) == "de" && !(i + 1..unit).any(|k| c.word(k).starts_with("mism"))).then_some(())?;
+    let month = super::SPANISH_TIMES.lexicon().lookup(c.word(unit + 2)).iter().find(|e| e.dim == super::MONTH)?;
+    let figures = |k: usize| k < c.lexed.len() && c.word(k).len() == 4;
+    let year = (figures(unit + 4) && matches!(c.word(unit + 3), "de" | "del")).then(|| c.word(unit + 4).parse().ok());
+    Some((u8::try_from(month.value).ok()?, year.flatten()))
+}
+
+/// Whether month `month` of `year`, or of any year, has day `day`.
+pub(super) fn month_has(month: u8, day: u8, year: Option<i16>) -> bool {
+    let leap = year.is_none_or(|y| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
+    let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    (1..=12).contains(&month) && (1..=days[usize::from(month) - 1]).contains(&day)
 }
 
 /// Words that count the period or name another one: `de cada mes`, `de
@@ -97,6 +126,7 @@ pub fn describes_day_period(before: &str, word: &str, after: &str) -> bool {
         return false;
     }
     words.reverse();
+    let at = words.len();
     let mut forth = after.split_whitespace().map(lower);
     let unit = loop {
         match forth.next() {
@@ -112,7 +142,20 @@ pub fn describes_day_period(before: &str, word: &str, after: &str) -> bool {
     // which period it is.
     let figures = forth.next().is_some_and(|w| w == "de" || w.starts_with(|c: char| c.is_ascii_digit()));
     let same = words.iter().any(|w| w.starts_with("mism"));
-    unit.is_some_and(|unit| !(words[0] == "este" && unit == "año") && !(same && figures))
+    let Some(unit) = unit.filter(|unit| !(words[0] == "este" && unit == "año") && !(same && figures)) else {
+        return false;
+    };
+    // A month is read with its day only where the words place it: a word
+    // that counts it from now on either side, or its name.
+    let fold = |w: &str| w.chars().map(crate::engine::lexer::fold).collect::<String>();
+    let entries = |w: &str, dim| super::SPANISH_TIMES.lexicon().lookup(&fold(w)).iter().any(|e| e.dim == dim);
+    let rest: Vec<String> = after.split_whitespace().skip(words.len() - at).take(3).map(lower).collect();
+    let word = |k: usize| rest.get(k).map_or("", |w| w.trim_end_matches(|c: char| !c.is_alphanumeric()));
+    let placed = words.iter().any(|w| entries(w, super::RELW))
+        || entries(word(1), super::RELW)
+        || word(1) == "que"
+        || word(1) == "de" && entries(word(2), super::MONTH);
+    (unit != "mes" || placed)
         && !COUNTS.contains(&words[0].as_str())
         && words.iter().enumerate().all(|(k, w)| describes(w, k == 0))
 }

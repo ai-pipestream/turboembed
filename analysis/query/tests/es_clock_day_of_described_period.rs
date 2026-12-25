@@ -199,3 +199,78 @@ fn a_day_with_no_clock_leaves_the_words_free() {
         assert_eq!(text, free, "{query}");
     }
 }
+
+#[test]
+fn a_year_word_with_no_link_leaves_the_day_with_its_clock() {
+    // Only `de` or `del` counts the day in the year.
+    for query in [
+        "a las 9 del 3 cada año",
+        "a las 9 del 3 hace un año",
+        "a las 9 del 3 un año después",
+        "a las 9 del 3 con un año de retraso",
+        "a las 9 del 3 por año",
+        "a las 9 del 3 y año nuevo",
+        "a las 9 del 3. año 2025",
+        "a las 9 del 3 feliz año",
+        "a las 9 del 3 todo el año",
+        "a las 9 del 3 cada semana",
+        "a las 9 del 3 hace un mes",
+    ] {
+        let day = ("9 del 3".to_owned(), "XXXX-XX-03T09".to_owned());
+        assert_eq!(plan(query).0[0], day, "{query}");
+        assert_eq!(document(query)[0], day, "{query}");
+    }
+}
+
+#[test]
+fn a_day_before_a_described_named_month_is_a_day_of_that_month() {
+    // The clock and the day are one mention, the month stays beside it.
+    for (query, surface, value) in [
+        ("a las 9 del 3 del caluroso mes de agosto", "9 del 3", "XXXX-08-03T09"),
+        ("hasta las 20 del 15 del caluroso mes de agosto", "hasta las 20 del 15", "XXXX-08-15T20"),
+        ("a las 9 del 3 del lejano mes de mayo", "9 del 3", "XXXX-05-03T09"),
+        ("a las 9 del 3 del muy lejano mes de mayo", "9 del 3", "XXXX-05-03T09"),
+        ("a las 9 del 3 del muy próximo mes de mayo", "9 del 3", "XXXX-05-03T09"),
+        ("a las 9 del 3 del ya pasado mes de mayo", "9 del 3", "XXXX-05-03T09"),
+        ("a las 9 del 3 del hermoso mes de mayo de 2025", "9 del 3", "2025-05-03T09"),
+        ("a las 9 del 29 del frío mes de febrero de 2024", "9 del 29", "2024-02-29T09"),
+    ] {
+        let (rows, free) = plan(query);
+        assert_eq!(rows[0], (surface.to_owned(), value.to_owned()), "{query}");
+        assert!(!free.split(' ').any(|word| matches!(word, "3" | "15" | "29")), "{query}: {free:?}");
+        assert_eq!(document(query)[0], (surface.to_owned(), value.to_owned()), "{query}");
+    }
+}
+
+#[test]
+fn a_month_that_points_back_or_holds_a_year_reads_as_the_open_day() {
+    // `este mismo mes de mayo` names no July, and a year is no month.
+    for (query, surface, value) in [
+        ("a las 9 del 3 de este mismo mes de mayo", "9 del 3", "XXXX-XX-03T09"),
+        ("hasta las 20 del 15 de este mismo mes de mayo", "hasta las 20 del 15", "XXXX-XX-15T20"),
+        ("a las 6:30 del 15 de este mismo mes de mayo", "6:30 del 15", "XXXX-XX-15T06:30"),
+        ("a las 9 del 3 de este mismo mes de 2025", "9 del 3", "XXXX-XX-03T09"),
+        ("a las 9 del 3 de ese mismo mes", "9 del 3", "XXXX-XX-03T09"),
+    ] {
+        assert_eq!(plan(query).0[0], (surface.to_owned(), value.to_owned()), "{query}");
+        assert_eq!(document(query)[0], (surface.to_owned(), value.to_owned()), "{query}");
+    }
+}
+
+#[test]
+fn a_day_the_month_lacks_keeps_its_clock() {
+    for (query, surface, value) in [
+        // June has no 31st: the next 31st, as before this month was read.
+        ("a las 9 del 31 del ya pasado mes", "9 del 31", "XXXX-XX-31T09"),
+        ("hasta las 20 del 31 del ya pasado mes", "hasta las 20 del 31", "XXXX-XX-31T20"),
+        ("a las 9 del 30 del ya pasado mes", "9 del 30", "2026-06-30T09"),
+        ("a las 9 del 31 del caluroso mes de junio", "9 del 31", "XXXX-XX-31T09"),
+        // 2025 is no leap year: the clock stands alone beside the month.
+        ("a las 9 del 29 del mes de febrero de 2025", "9", "T09"),
+        ("a las 9 del 29 del mes de febrero de 2024", "9 del 29 del mes de febrero de 2024", "2024-02-29T09"),
+        ("a las 9 del 29 del mes de febrero", "9 del 29 del mes de febrero", "XXXX-02-29T09"),
+    ] {
+        assert_eq!(plan(query).0[0], (surface.to_owned(), value.to_owned()), "{query}");
+        assert_eq!(document(query)[0], (surface.to_owned(), value.to_owned()), "{query}");
+    }
+}

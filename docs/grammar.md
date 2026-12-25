@@ -1309,7 +1309,10 @@ where they choose a reading:
   de la muy próxima semana` and `del 3 del ya pasado año` are 09:00 and
   that period, and `a las 9 del 3 del muy próximo mes` is 09:00 on the
   third of next month. `A las 9 del 3 del mes de mayo` is the same date
-  and time as `a las 9 del 3 de mayo`. Up to five such words may stand before the period; a
+  and time as `a las 9 del 3 de mayo`, and so is the day before a
+  described named month (`del 3 del caluroso mes de agosto`). A day the
+  month does not have (`del 31 del ya pasado mes` in July, `del 29 del
+  mes de febrero de 2025`) is not read in it. Up to five such words may stand before the period; a
   join, a comma, another preposition, a second article, a month or a
   weekday starts a new phrase, and the day stays with its clock (`a las
   9 del 3 y la próxima semana`).
