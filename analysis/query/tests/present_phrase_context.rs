@@ -403,6 +403,30 @@ fn a_present_phrase_stands_beside_a_bound() {
     )]);
 }
 
+/// A length under a comparison is no time and names none, so the phrase
+/// keeps its present beside it on either side, as `now` does. `at the
+/// minute` once lost its present there, and the other phrases never had
+/// it: the bound stood alone, with their noun in the free text.
+#[test]
+fn a_bounded_length_beside_the_phrase_qualifies_nothing() {
+    for phrase in ["now", "right now", "at the minute", "at the moment", "at this time", "at present"]
+        .into_iter()
+        .chain(["at the present time"])
+    {
+        for length in ["up to 3 days", "at most an hour", "no more than 2 hours", "at least 30 minutes"] {
+            for query in [format!("{phrase} {length}"), format!("{phrase} for {length}")] {
+                check(&[(&query, vec![now(phrase), unbounded(length)])]);
+                assert_eq!(free_text(&query), "", "{query}");
+            }
+            let before = format!("{length} {phrase}");
+            check(&[(&before, vec![unbounded(length), now(phrase)])]);
+            assert_eq!(free_text(&before), "", "{before}");
+        }
+    }
+    // A length that a move turns into a time still names the moment.
+    check(&[("at the moment 3 days ago", vec![row("3 days ago", "2026-07-11T00:00", "2026-07-12T00:00")])]);
+}
+
 /// `and`, `or`, a comma and a semicolon open another time and do not
 /// qualify the phrase: it keeps its present beside that time, as `now`
 /// does. `at the minute` once lost its present there, and left `minute`

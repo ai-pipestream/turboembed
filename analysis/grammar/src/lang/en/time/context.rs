@@ -4,6 +4,7 @@ use super::{
     CLOCK, Ctx, DATE, DT, DTP, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MODED, MONTHD, Node, PARTD, PERIOD, RANGE,
     Rule, SET, TRANGE, Value,
 };
+use crate::time::TimeValue;
 
 // Verbs licensing a to-infinitive, rather than a retrospective adjunct.
 const INFINITIVE: &[&str] = &[
@@ -277,11 +278,13 @@ fn opens_a_noun_phrase(c: &Ctx<'_>, a: usize) -> bool {
 /// `at` and, with `end`, closes there. A recurrence counts: "at this
 /// time every day" names that hour of each day, not the reference
 /// instant. A day with a part of the day, a part alone, and a ranged
-/// or modified mention count as a whole day does.
+/// or modified mention count as a whole day does. A length under a
+/// comparison is no time and names none: "at the minute up to 3 days".
 fn time_at(c: &Ctx<'_>, at: usize, end: Option<usize>) -> bool {
     c.chart.starting_at(at).any(|(_, n)| {
         matches!(n.dim, DATE | HOL | MONTHD | PERIOD | DT | DTP | CLOCK | PARTD | SET | RANGE | TRANGE | MODED)
             && end.is_none_or(|end| n.end as usize == end)
+            && !matches!(c.time_of(&n.value), Some(TimeValue::Duration { .. }))
             && super::keep(ENGLISH_QUERY_TIMES.rules(), n, &Ctx { start: at, end: n.end as usize, ..*c })
     })
 }
