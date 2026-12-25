@@ -947,8 +947,13 @@ out, how many there are, and the label near them.
   from groups of four that follow more digits, or from a number whose own
   label says NHS number or Steuer-ID, when it has that identifier's
   groups. `NHS 943 476 5918` is a mistyped NHS number;
-  `NHS 0300 123 4567` is a phone. Without a label `943 476 5919` stays
-  both `uk-nhs` and `phone`.
+  `NHS 0300 123 4567` is a phone.
+- `uk-nhs` or `phone`: ten digits grouped 3-3-4 that pass the NHS check
+  are what the nearest word in the sentence says, `NHS` or a phone word:
+  `My NHS number is 943 476 5919` is only `uk-nhs`, `Call 333 123 4567`
+  only `phone`. The words `numero`, `número`, `numéro` and `Nummer` mean
+  a phone here. Without such a word (`Patient 943 476 5919`) both kinds
+  are reported.
 - What this no longer finds without a phone label: numbers in other
   groups (`4155 550 123`), made-up numbers that start with 1
   (`123-456-7890`), and real numbers in groups of three, three and four

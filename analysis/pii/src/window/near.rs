@@ -5,7 +5,7 @@
 
 use turbo_analysis_layers::PiiKind;
 
-use super::{LabelMatch, find_strict_prefix_label, words_after, words_before, words_span};
+use super::{LabelMatch, default_label_phrases, find_strict_prefix_label, words_after, words_before, words_span};
 use crate::text::whitespace;
 
 /// Words before a number that may hold its label.
@@ -131,7 +131,42 @@ pub(crate) fn find_imei_label(text: &str, start: usize, end: usize) -> Option<La
     let after = sentence_after(text, end, AFTER);
     let i = after.iter().position(|word| is_imei(word))?;
     let label = at(&after, i);
-    // Not the label of the next number (`IMEI is ...`).
-    let next = words_after(&text[label.span.end as usize..], AFTER);
-    (!next.iter().any(|word| is_number(word))).then_some(label)
+    (!labels_the_next(text, label.span.end as usize)).then_some(label)
+}
+
+/// Whether a label that ends at `end` belongs to a number after it
+/// (`IMEI is ...`), not to the one before.
+fn labels_the_next(text: &str, end: usize) -> bool {
+    words_after(&text[end..], AFTER).iter().any(|word| is_number(word))
+}
+
+/// What the words near ten digits grouped 3-3-4 say they are.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TenDigits {
+    Phone,
+    Nhs,
+}
+
+/// Words that point to a phone in front of these ten digits and that are no
+/// phone label elsewhere: `number` in languages without NHS numbers, `ring`.
+const PHONE_NUMBER_WORDS: [&str; 5] = ["numero", "n\u{fa}mero", "num\u{e9}ro", "nummer", "ring"];
+
+/// Whether the digits over `start..end` are named as a phone or as an NHS
+/// number in their sentence. The nearest word decides, and one before the
+/// number comes first.
+pub(crate) fn phone_or_nhs(text: &str, start: usize, end: usize) -> Option<TenDigits> {
+    let named = |word: &&str| {
+        if word.eq_ignore_ascii_case("nhs") {
+            return Some(TenDigits::Nhs);
+        }
+        let phone = default_label_phrases(PiiKind::Phone).iter().any(|p| p.len() == 1 && is_one_of(word, p));
+        (phone || is_one_of(word, &PHONE_NUMBER_WORDS)).then_some(TenDigits::Phone)
+    };
+    if let Some(found) = sentence_before(text, start, BEFORE).iter().rev().find_map(named) {
+        return Some(found);
+    }
+    let after = sentence_after(text, end, AFTER);
+    let (word, found) = after.iter().find_map(|word| Some((word, named(word)?)))?;
+    let label_end = word.as_ptr() as usize - text.as_ptr() as usize + word.len();
+    (!labels_the_next(text, label_end)).then_some(found)
 }

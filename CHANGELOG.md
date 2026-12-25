@@ -1253,6 +1253,9 @@ In what a release holds:
 - PII: two phones written one after the other (`202 555 0143 202 555 0187`)
   are two `phone` mentions, also when the first 13 to 19 digits pass Luhn
   and used to be a `card`.
+- PII: ten digits grouped 3-3-4 that pass the NHS check are one kind when
+  the sentence says which: `My NHS number is 943 476 5919` is only
+  `uk-nhs` and `Call 333 123 4567` only `phone`. Both used to be both.
 - PII: `us-passport` is reported only when the text next to the passport
   label names the United States. Other labelled passport numbers get the
   new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and

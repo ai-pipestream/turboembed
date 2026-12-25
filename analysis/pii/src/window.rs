@@ -71,7 +71,7 @@ mod near;
 
 use labels::default_label_phrases;
 pub use labels::default_labels;
-pub(crate) use near::find_imei_label;
+pub(crate) use near::{TenDigits, find_imei_label, phone_or_nhs};
 
 /// Default context-word window width (`N` words on either side) for `kind`:
 /// 1 for the strict-prefix kinds, 2 for passports and driver's licences

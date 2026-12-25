@@ -21,7 +21,8 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::PiiKind;
 
-use crate::window::{default_labels, find_any_label, has_kind_label};
+use crate::checksum::mod11::uk_nhs;
+use crate::window::{TenDigits, default_labels, find_any_label, has_kind_label, phone_or_nhs};
 
 /// The digits of one candidate and, as bit `n`, whether a separator or a
 /// parenthesis stands before digit `n`.
@@ -112,14 +113,19 @@ impl Written<'_> {
     /// A label right before the number names another number of this many
     /// digits, in these groups: `NHS 943 476 5918` is a mistyped NHS
     /// number, while `NHS 0300 123 4567` is a telephone line.
-    fn labelled_as_other(&self, text: &str, start: usize) -> bool {
+    /// One that passes the NHS check needs `NHS` only in its sentence.
+    fn labelled_as_other(&self, text: &str, start: usize, end: usize) -> bool {
         const NHS: u32 = 1 << 3 | 1 << 6;
         const STEUER_ID: u32 = 1 << 2 | 1 << 5 | 1 << 8;
         let labelled = |kind| {
             default_labels(kind).iter().any(|label| find_any_label(text, start, &[label.as_bytes()], true).is_some())
         };
         match (self.digits.len(), self.breaks & !1) {
-            (10, NHS) => labelled(PiiKind::UkNhs),
+            (10, NHS) => {
+                labelled(PiiKind::UkNhs)
+                    || (self.digits.try_into().is_ok_and(uk_nhs)
+                        && phone_or_nhs(text, start, end) == Some(TenDigits::Nhs))
+            }
             (11, STEUER_ID) => labelled(PiiKind::DeSteuerId),
             _ => false,
         }
@@ -128,7 +134,7 @@ impl Written<'_> {
     /// Whether the candidate over `start..end` of `text` is a domestic
     /// telephone number.
     pub(super) fn is_phone(&self, text: &str, start: usize, end: usize) -> bool {
-        if joined(text, start, end) || self.labelled_as_other(text, start) {
+        if joined(text, start, end) || self.labelled_as_other(text, start, end) {
             return false;
         }
         let follows_digits = follows_digits(text, start);
@@ -138,6 +144,18 @@ impl Written<'_> {
                 && !follows_digits
                 && has_kind_label(text, Span::new(start as u32, end as u32), PiiKind::Phone))
     }
+}
+
+/// Whether the ten digits over `start..end`, grouped 3-3-4 or not at all,
+/// are a phone and no NHS number: the text calls them a phone, and the
+/// phone scan takes them.
+pub(super) fn is_phone_not_nhs(text: &str, start: usize, end: usize) -> bool {
+    let b = text.as_bytes();
+    let digits: Vec<u8> = b[start..end].iter().copied().filter(u8::is_ascii_digit).collect();
+    end - start > digits.len()
+        && !follows_digits(text, start)
+        && phone_or_nhs(text, start, end) == Some(TenDigits::Phone)
+        && Written { digits: &digits, breaks: 1 << 3 | 1 << 6 }.is_phone(text, start, end)
 }
 
 /// A space and a digit stand before `start`, so the candidate may be the

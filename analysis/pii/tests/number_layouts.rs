@@ -206,6 +206,33 @@ const PHONES_IN_A_ROW: [&str; 9] = [
     "Mir [card|2200 0000 0000 0004] or [card|2204 0000 0000 0000]",
 ];
 
+/// Ten digits grouped 3-3-4 that pass the NHS check, with a word that says
+/// which of the two they are.
+const NHS_OR_PHONE: [&str; 18] = [
+    "My NHS number is [uk-nhs|943 476 5919].",
+    "The patient's NHS number, on every letter, is [uk-nhs|943-476-5919].",
+    "[uk-nhs|943 476 5919] is my NHS number.",
+    "[uk-nhs|943 476 5919] (NHS)",
+    "Stra\u{df}e, caf\u{e9} \u{feff}NHS number is [uk-nhs|943 476 5919].",
+    "Call [phone|333 123 4567].",
+    "Call me on [phone|333-123-4567] tonight.",
+    "Tel: [phone|943 476 5919]",
+    "Il mio numero \u{e8} [phone|333 123 4567].",
+    "Mi n\u{fa}mero es [phone|943 476 5919].",
+    "Mobile: [phone|987 654 3210]",
+    // The nearer word decides.
+    "Phone [phone|202-555-0143], NHS number is [uk-nhs|943 476 5919].",
+    "The NHS nurse has the phone [phone|943 476 5919].",
+    "My NHS number is [uk-nhs|943 476 5919], call [phone|333 123 4567].",
+    // A number that fails the check is a phone, unless NHS stands right
+    // before it.
+    "The NHS desk is on [phone|202 555 0143].",
+    "NHS 943 476 5918 was mistyped.",
+    // Other groups are no NHS number, and no separator is no phone.
+    "NHS [phone|0300 123 4567]",
+    "Tel [uk-nhs|9434765919]",
+];
+
 fn counts(set: &[&str], kind: &str) -> (usize, usize, usize) {
     let c = measure(&set.iter().map(|s| marked(s)).collect::<Vec<_>>()).remove(kind).unwrap_or_default();
     eprintln!("{kind:<12} {:>4} {:>4} {:>4}", c.tp, c.fp, c.fn_);
@@ -272,4 +299,16 @@ fn two_phones_in_a_row_are_no_card() {
     counts(&PHONES_IN_A_ROW, "card");
     counts(&PHONES_IN_A_ROW, "phone");
     assert_all_right(&PHONES_IN_A_ROW, &["phone", "card"]);
+}
+
+#[test]
+fn a_word_near_ten_digits_says_whether_they_are_an_nhs_number_or_a_phone() {
+    counts(&NHS_OR_PHONE, "uk-nhs");
+    counts(&NHS_OR_PHONE, "phone");
+    assert_all_right(&NHS_OR_PHONE, &["uk-nhs", "phone"]);
+    // With no such word both are possible, and both are reported.
+    assert_eq!(kinds(&wide(), "Patient 943 476 5919 today"), ["uk-nhs", "phone"]);
+    // One scanner alone decides the same way.
+    assert_none(&only(Extractor::EuIdentity, &[PiiKind::UkNhs]), "Call 333 123 4567.");
+    assert_none(&only(Extractor::Cursor, &[PiiKind::Phone]), "My NHS number is 943 476 5919.");
 }
