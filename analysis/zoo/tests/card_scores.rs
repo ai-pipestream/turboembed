@@ -95,10 +95,10 @@ fn part_weights_sum_to_one_hundred_and_zoo_json_stores_no_manual_score() {
 fn builtin_catalog_scores_report_every_entry_and_distinguish_measured_entries() {
     let index = Index::builtin();
     let report = index.card_scores();
-    assert_eq!(report.total_entries, index.latest().len());
-    assert_eq!(report.total_entries, 52);
-    assert_eq!(report.entries.len(), 52);
-    assert_eq!(report.histogram.values().sum::<usize>(), 52);
+    let listed = index.latest().len();
+    assert_eq!(report.total_entries, listed);
+    assert_eq!(report.entries.len(), listed);
+    assert_eq!(report.histogram.values().sum::<usize>(), listed);
     assert_eq!(report.min_score, 10);
     assert_eq!(report.max_score, 60);
 

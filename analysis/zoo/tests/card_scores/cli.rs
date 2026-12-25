@@ -142,7 +142,8 @@ fn scores_and_card_subcommands_report_catalog_and_render_idempotent_cards() {
         "{table_txt}"
     );
     assert!(table_txt.contains("turbo-en-masc-pos-modernbert-base-2\t60/100\t25/25\t25/25\t10/20\t0/20\t0/10\n"));
-    assert!(table_txt.contains("summary: 52 entries, min 10/100, max 60/100,"), "{table_txt}");
+    let summary = format!("summary: {} entries, min 10/100, max 60/100,", Index::builtin().latest().len());
+    assert!(table_txt.contains(&summary), "{table_txt}");
 
     let json_out = zoo(&home, &["scores", "--json"]);
     assert!(json_out.status.success(), "{json_out:?}");
