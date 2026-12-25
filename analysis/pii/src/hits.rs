@@ -286,7 +286,7 @@ impl Hits {
             let added = found.is_some_and(|f| is_added_label(h.kind, f.phrase));
             let found = found.filter(|_| second_pass || !added);
             if added && policy == LabelPolicy::Required {
-                h.rank = h.rank.max(Rank::Added);
+                h.rank = Rank::Added;
             }
             match found {
                 Some(found) => h.label = Some(PiiEvidence::Label { span: found.span, phrase: found.phrase }),

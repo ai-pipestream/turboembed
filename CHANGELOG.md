@@ -1360,6 +1360,11 @@ In what a release holds:
   text where thousands of numbers are joined into one word with `_`, `'` or an
   accent. It grew with the square of such text before, 19 seconds for 80 kB of
   `021000021'`. What it finds is unchanged (#5075).
+- PII: a mention found with the new labels, streets and numbers of persons can
+  overlap one that the rules found before, where a text had only the one
+  (`736028/5163 22 55 01 23 (Telefon)`, `Kortnummer, CPR: 2105 070761-4285`).
+  The replacers join the two. One with `refusing_overlaps` returns
+  `RewriteError::Overlap` for such a text (#5075).
 - PII: `street-address` finds Swedish, Danish, Norwegian and Finnish streets
   by their ending (`Storgatan 5`, `Østergade 12`, `Karl Johans gate 22`,
   `Hämeenkatu 12 A 4`), Polish ones after `ul.`, `al.` or `pl.` (`ul. Długa

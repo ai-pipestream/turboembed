@@ -106,7 +106,12 @@ kind and normalized form) appear once, the first found kept. By default,
 a mention strictly nested inside a longer mention (such as a phone or
 card inside a grouped IBAN, or an NHS number inside an international
 phone number) is dropped; `PiiDetector::keeping_nested` retains strictly
-nested mentions when requested. Mentions of different kinds may still share an exact
+nested mentions when requested. One case is kept by default: a mention that the
+second of the two rule passes adds (see [Numbers a register gives a
+person](#numbers-a-register-gives-a-person)) hides nothing of the first pass,
+and an added card, passport or street hides no person's number, so
+`Kortnummer, CPR: 2105 070761-4285` has a `card` and a `dk-cpr` inside it.
+Mentions of different kinds may still share an exact
 span or cross each other: `943 476 5919` with no label is both a valid NHS
 number and laid out like a phone, and `https://user:pass@example.com` has a URL credential
 crossing an e-mail address. `Pii::check` holds a layer to this order.
@@ -561,7 +566,9 @@ alignment maps both ways, the labels as a layer of it, and its
 `to_original` map a span either way through the alignment; overlapping mentions are coalesced by
 default into their union span under the kind of highest priority, while
 `refusing_overlaps` and invalid or empty spans are refused
-(`RewriteError`). `PiiAuditReport` counts mentions by kind, with keyed
+(`RewriteError`). A text whose mentions of the two rule passes overlap
+(`736028/5163 22 55 01 23 (Telefon)`) is refused in the same way.
+`PiiAuditReport` counts mentions by kind, with keyed
 tokens in place of values. `analysis/pii/tests/rewrite_audit.rs` checks,
 for every pack over every text of the `pii` input set, that no mention's
 covered text or normalized value appears in the report's `Display` or
@@ -1197,9 +1204,13 @@ but for `nl-bsn`, a birth date that a calendar has.
   four digits or more after it ends a number, also with separators in them
   (`44051401359,601 555 012`, `8112289874,2024-12-05`). Up to three are read
   as decimals, so a short cell hides a number without a sign
-  (`44051401359,34`), not one with a sign (`070761-4285,34`). A number in the
-  second cell is found where it has six digits or more in a row
-  (`1,8112289874`). Quoted cells and the other separators have no such limit.
+  (`44051401359,34`), not one with a sign (`070761-4285,34`). After a
+  comma a number is read where it has six digits or more in a row, and needs
+  the same words as elsewhere: `nr,personnummer` over `1,8112289874` has one,
+  `1,8112289874` with no word near it has none, and `1,811228-9874` is found
+  without one. So a decimal fraction of eleven digits that passes the check of
+  a `no-fodselsnummer` is one (`x=12,01010750160`), as 0.03% of random ones do.
+  Quoted cells and the other separators have no limit on digits.
 - Right after a word for the number of a thing, a customer or a release
   (`Serial`, `Part no.`, `Batch`, `Lot`, `SKU`, `ISBN`, `Token`, `Version`,
   `Build`, `Model`, `Serienummer`, `Kundnummer`, `Faktura` and others in
@@ -1236,12 +1247,12 @@ but for `nl-bsn`, a birth date that a calendar has.
   PESEL and is a candidate whose words are read, where the first pass has none.
 - How often a real phone gives way: of 200,000 random numbers in the layout,
   the check and the date pass for 9.1% as `nl-bsn` (nine digits), 3.7% as
-  `dk-cpr` (11 to 12% of those that start with 0), 2.3% as
+  `dk-cpr` (11% of those that start with 0), 2.3% as
   `it-codice-fiscale`, 1.0% as `cz-rodne-cislo`, 0.7% as `pl-pesel`, 0.6% as
   `se-personnummer`, 0.1% as `fi-henkilotunnus` and 0.06% as
   `no-fodselsnummer`. The number also needs its layout and, but for the kinds
   the table above says are found without one, its word. So near `CPR` or
-  `personnummer` 11 to 12% of ten digits that start with 0 and are written
+  `personnummer` 11% of ten digits that start with 0 and are written
   together or after a six-digit area code (`Phone 0707614285 (CPR)`,
   `CPR 070761 4285`) are a `dk-cpr`, and nine digits after a trunk 0 near
   `BSN` stay a `phone`.
@@ -1856,7 +1867,9 @@ higher precision on person-heavy text can leave `city` out and keep
   inside a longer mention, so trailing groups of a grouped IBAN are not
   also reported as a phone or card and ten digits inside an
   international phone number are not also reported as an NHS number.
-  `PiiDetector::keeping_nested` retains strictly nested mentions.
+  `PiiDetector::keeping_nested` retains strictly nested mentions. A longer
+  mention of the second rule pass drops none of the first and no person's
+  number (`CPR-070761-4285-Østergade 12`).
 
 ## Allow and deny lists
 

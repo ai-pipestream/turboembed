@@ -273,6 +273,29 @@ fn a_second_reading_of_the_same_kind_goes() {
     assert_eq!(both_passes("test", &both[..1], &both[1..], Url).0, both);
 }
 
+/// A rejected candidate takes no text, and keeps the reason it was rejected for.
+#[test]
+fn a_rejected_reading_neither_counts_nor_changes() {
+    use PiiKind::Card;
+    let settled = |first_goes: bool, added_goes: bool| {
+        let mut h = Hits::for_both_passes();
+        h.begin_detector("test", "1");
+        h.add(4, 12, Card, PiiEvidence::Shape, |s| s.push('1'));
+        if first_goes {
+            h.reject_last(RejectReason::Threshold);
+        }
+        h.add_more(8, 14, Card, PiiEvidence::Shape, |s| s.push('1'));
+        if added_goes {
+            h.reject_last(RejectReason::LabelRequired);
+        }
+        h.settle_added();
+        h.hits[1].rejected
+    };
+    assert_eq!(settled(false, false), Some(RejectReason::RulePrecedence));
+    assert_eq!(settled(true, false), None);
+    assert_eq!(settled(false, true), Some(RejectReason::LabelRequired));
+}
+
 #[test]
 fn the_first_pass_alone_takes_nothing_from_the_second() {
     let mut h = Hits::default();

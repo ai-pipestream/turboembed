@@ -164,7 +164,8 @@ impl Pack {
 /// candidates of all of them are ordered together, and ties keep the
 /// scanner order. By default, a candidate strictly nested inside a
 /// longer candidate is dropped; [`PiiDetector::keeping_nested`] keeps it
-/// for OpenNLP parity.
+/// for OpenNLP parity. A longer candidate that only the second pass over the
+/// text finds, such as a street in Danish, drops none of the first pass.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PiiDetector {
     pub(crate) scanners: Vec<Scanner>,
@@ -212,7 +213,10 @@ impl PiiDetector {
     }
 
     /// This detector, keeping mentions strictly nested inside a longer
-    /// mention as OpenNLP does.
+    /// mention as OpenNLP does. Without it one kind of nested mention is still
+    /// kept: a hit of the first rule pass, or a person's number, inside a card,
+    /// a passport number or a street that the second pass added
+    /// (`Kortnummer, CPR: 2105 070761-4285`).
     pub fn keeping_nested(mut self) -> PiiDetector {
         self.keep_nested = true;
         self
