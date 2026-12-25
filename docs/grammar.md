@@ -425,6 +425,14 @@ where they choose a reading:
   currency, a unit, a scale word (`millones`), a decimal, an hour sign,
   the minutes or the part of the day of a clock, and a month name, which
   reads the day with its month or not at all (`del 31 noviembre`).
+  A word that is written like a unit but is here another word takes
+  nothing: the possessive `mi` before a word (`3 días después del 15 mi
+  hermana`), the `in` of a Latin phrase (`del 15 in situ`), a unit
+  letter in a spelling the amount reader refuses (`del 15 ok`, `del 15
+  MI`), and `peso`, `marco` or `franco` in the singular after a day
+  above the first, since Spanish counts more than one in the plural
+  (`del 15 peso ideal`, `del 15 Marco`; `del 15 pesos` and `del 1 peso`
+  are amounts).
 - In English, a number after a relation word and `the` is a length
   before any time unit, also an abbreviated one (`before the 2000 mins`,
   `after the 1500 nights`, `since the 1500 secs`), and a year before any

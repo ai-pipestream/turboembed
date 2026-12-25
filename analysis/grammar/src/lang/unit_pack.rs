@@ -209,7 +209,7 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 /// and a [`SYMBOL`] is written as the shared unit table writes it. [`raw`]
 /// reads a unit by this rule and [`kelvin_amount`] looks for the unit after
 /// a bare `k` by it, so the two agree.
-fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
+pub(crate) fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
     !(flags & LOWER != 0 && written.chars().any(char::is_uppercase))
         && (flags & NOT_CAPS == 0 || written.chars().any(char::is_lowercase))
         && !(flags & LOWER_PREFIX != 0 && written.chars().next().is_some_and(char::is_uppercase))
