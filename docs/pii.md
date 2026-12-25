@@ -217,11 +217,12 @@ tokens (`turbo_unicode::word_break`) before `span.start` or after
   never drops a candidate), and `LabelPolicy::None` for the other 36
   built-in kinds and custom kinds, so existing detector outputs stay unchanged
   unless a caller opts in. When no caller override is configured
-  on `ca-sin`, `imei`, or `bic`, `PiiDetector` uses
+  on `ca-sin` or `bic`, `PiiDetector` uses
   `window::has_strict_prefix_label` (the strict prefix rule: a label
-  before `span.start` separated only by whitespace and `:`, `#`, or `=`,
-  plus `.` for `ca-sin` and `bic`) so default `CaIdentity`, `Device`,
-  `EuIdentity`, and `AllStructured` outputs remain identical; configuring
+  before `span.start` separated only by whitespace and `:`, `#`, `=` or
+  `.`). `imei` without an override takes the same rule
+  first and then `IMEI` in the same sentence (see "Phones, cards and
+  IMEIs of the same length"); configuring
   `with_label_window`, `with_extra_label`, or `with_label_policy` on
   `ca-sin`, `imei`, or `bic` switches that kind onto the general
   bidirectional `N`-word UAX #29 window.
@@ -923,7 +924,7 @@ test card that fails Luhn and passes the FedEx check).
 Ten or eleven digits can be a phone, an NHS number, the end of an IBAN or
 a piece of a serial number, and fifteen digits that pass Luhn can be a
 card or a device. The scanners tell them apart by how the digits are laid
-out, how many there are, and the label right before them.
+out, how many there are, and the label near them.
 
 - `phone` without a `+` (`analysis/pii/src/scan/phone_layout.rs`): the
   separators have to stand where a numbering plan puts them. North
@@ -933,7 +934,9 @@ out, how many there are, and the label right before them.
   digits or more after it. Italian and Colombian mobiles
   (`391 234 5678`), Mexico, Brazil, India, China, Russia and Turkey: the
   groups in the module's table. With a phone label in the
-  word window (`tel`, `phone`, `mobile`, `cell`, `fax`) any groups of two
+  word window (`tel`, `phone`, `mobile`, `cell`, `fax`, `call`, and the
+  words for a telephone in German, French, Spanish, Italian, Portuguese
+  and Dutch, such as `Rufnummer` or `móvil`) any groups of two
   digits or more are taken.
 - No phone is read from digits joined by a hyphen to another token with a
   digit in it (`02-00-5E-10-00-00-00-FF`), from single digits in a row,
@@ -955,11 +958,20 @@ out, how many there are, and the label right before them.
   digits issues: Visa 13, 16 or 19 (18 in the former Switch ranges),
   American Express 15, Mastercard 16, JCB and Mir 16 to 19, Diners Club 14
   to 19. Maestro, Discover and UnionPay keep 13 to 19. So the IMEI
-  `490154203237518` is no Visa number, with or without a label. Fifteen
-  digits after an `IMEI` label are no card even when they start like an
+  `490154203237518` is no Visa number, with or without a label. With a
+  card label in the word window (`card`, `Kreditkarte`, `carte
+  bancaire`, `American Express`) any 13 to 19 digits that pass Luhn are a card when no part of
+  them has an issued length (`My card number is 34343434343434`). Fifteen
+  digits with an `IMEI` label are no card, even when they start like an
   American Express number.
-- `imei`: `IMEI`, `IMEI number`, `IMEI no` or `IMEI code`, then the fifteen
-  digits, compact or grouped (`IMEI code 49-015420-323751-8`).
+- `imei`: fifteen digits, compact or grouped (`49-015420-323751-8`), that
+  pass Luhn, with `IMEI`, `IMEI number`, `IMEI no` or `IMEI code` right
+  before them, or with `IMEI` in the same sentence, at most eight words
+  before the number or four after it and with no other number between
+  (`The IMEI of the phone is 490154203237518`,
+  `490154203237518 (IMEI)`). Digits that start like an American Express
+  number take a label only before them, and none that a card word parts
+  from them (`The IMEI is ..., the card is 378282246310005`).
 
 `analysis/pii/tests/number_layouts.rs` has the development examples these
 rules were written against.
@@ -1785,7 +1797,7 @@ gold in every document that has one):
 | `url-credential` | project-authored (`operational-memos.txt`) | 2 | 0 | 0 | 1.000 | 1.000 |
 | `email` | project-authored (`operational-memos.txt`) | 3 | 2 | 0 | 0.600 | 1.000 |
 | `iban` | project-authored (`operational-memos.txt`) | 4 | 0 | 0 | 1.000 | 1.000 |
-| `imei` | project-authored (`operational-memos.txt`) | 3 | 0 | 2 | 1.000 | 0.600 |
+| `imei` | project-authored (`operational-memos.txt`) | 4 | 0 | 1 | 1.000 | 0.800 |
 | `card` | project-authored (`operational-memos.txt`) | 4 | 0 | 0 | 1.000 | 1.000 |
 | `btc-address` | adapted spec (`bip-173-350.txt`, BSD-2-Clause vectors) | 8 | 0 | 0 | 1.000 | 1.000 |
 | `eth-address` | adapted spec (`eip-55.txt`, CC0-1.0 vectors) | 10 | 0 | 0 | 1.000 | 1.000 |
@@ -1810,7 +1822,7 @@ gold in every document that has one):
 | `age` | project-authored (`intake-memos.txt`) | 7 | 0 | 0 | 1.000 | 1.000 |
 | `street-address` | third-party MASC (`2`) + project-authored (`7`) | 8 | 0 | 1 | 1.000 | 0.889 |
 | `phone` (all) | third-party MASC (`12`) + project-authored (`3` + `2`) | 15 | 0 | 2 | 1.000 | 0.882 |
-| **all kinds** | **mixed (`21` MASC + `18` adapted spec + `57` operational memos + `31` US identifier memos + `14` intake memos + `6` url in existing documents)** | **141** | **2** | **6** | **0.986** | **0.959** |
+| **all kinds** | **mixed (`21` MASC + `18` adapted spec + `57` operational memos + `31` US identifier memos + `14` intake memos + `6` url in existing documents)** | **142** | **2** | **5** | **0.986** | **0.966** |
 
 ### External prose partition (whole third-party documents)
 
@@ -1845,7 +1857,7 @@ These rows never pool with the mixed set above.
 | `aws-access-key` | external (AWS EKS and Rekognition documentation chapters) | 4 | 0 | 0 | 1.000 | 1.000 |
 | `btc-address` | external (BIP-173, BIP-350 mediawiki) | 8 | 0 | 3 | 1.000 | 0.727 |
 | `ca-sin` | external (Wikipedia SIN wikitext) | 0 | 0 | 2 | N/A | 0.000 |
-| `card` | external (Test Payment Cards gateway list) | 313 | 0 | 42 | 1.000 | 0.882 |
+| `card` | external (Test Payment Cards gateway list) | 314 | 0 | 41 | 1.000 | 0.885 |
 | `de-steuer-id` | external (Kontist validate-steuerid README) | 2 | 0 | 0 | 1.000 | 1.000 |
 | `email` | external (RFC 7519, RFC 5737, RFC 3849, RFC 7042, BIP-173, BIP-350, ERC-55) | 22 | 2 | 1 | 0.917 | 0.957 |
 | `eth-address` | external (ERC-55 markdown) | 14 | 0 | 0 | 1.000 | 1.000 |
@@ -1862,7 +1874,7 @@ These rows never pool with the mixed set above.
 | `tracking-number` | external (Test Payment Cards gateway list) | 0 | 1 | 0 | 0.000 | N/A |
 | `us-itin` | external (Uphold itin-validator README) | 2 | 0 | 2 | 1.000 | 0.500 |
 | `us-ssn` | external (Wikipedia SSN wikitext) | 3 | 0 | 0 | 1.000 | 1.000 |
-| **all kinds** | **external (`491` gold; false mentions of kinds without gold included, `url` not annotated and not scored)** | **432** | **11** | **59** | **0.975** | **0.880** |
+| **all kinds** | **external (`491` gold; false mentions of kinds without gold included, `url` not annotated and not scored)** | **433** | **11** | **58** | **0.975** | **0.882** |
 
 Zero prediction or gold support makes the corresponding precision or
 recall **N/A**, including the card recall when no card is gold-labelled.
@@ -1886,12 +1898,12 @@ What the external false positives and misses are:
   and the last have an area code North America can assign, the second is
   laid out like a number with a trunk `0`, and the third like a Colombian
   mobile. The last one is also found as `uk-nhs`.
-- **`card` misses (42)**: all in the Test Payment Cards list: 34 Pay360
+- **`card` misses (41)**: all in the Test Payment Cards list: 34 Pay360
   test numbers in the 9905 and 9900 ranges and two 1-series UATP
   numbers, whose first digit is outside the scanner's 2-to-6 or 81
-  rule, five numbers the gateways publish as test cards whose check digit
-  fails Luhn, and `34343434343434`, a test number with 14 digits where
-  American Express has 15.
+  rule, and five numbers the gateways publish as test cards whose check
+  digit fails Luhn. `34343434343434`, a test number with 14 digits where
+  American Express has 15, is found by the label next to it.
 - **`ipv4` false positives (3)**: the Simple Web Token version `0.9.5.1`
   in RFC 7519's references and the section number `2.3.2.1` twice in
   RFC 7042.
@@ -1971,11 +1983,9 @@ What the false positives and misses are:
   state charity-registration disclosures of `masc-hsus4.escaped` use `.`
   as a digit group separator, whereas the phone scanner accepts spaces,
   hyphens and parentheses only.
-- **`ca-sin` (1) and `imei` (2) misses**: `SIN (ON) 046 454 286` and
-  `IMEI (primary) 001970012345677` in `operational-memos.txt` place a
-  parenthesised qualifier word between the keyword label and the digits,
-  putting the label at word distance 2 outside `ca-sin` and `imei`'s
-  default 1-word window (`window::default_window`); and the second
-  occurrence of `490154203237518` in
+- **`ca-sin` (1) and `imei` (1) misses**: `SIN (ON) 046 454 286` in
+  `operational-memos.txt` places a parenthesised word between the label
+  and the digits, outside the strict prefix rule of `ca-sin`; and the
+  second occurrence of `490154203237518` in
   `"Note that 490154203237518 begins with..."` (`operational-memos.txt`)
-  has no `IMEI` keyword in its window.
+  has no `IMEI` in its sentence.

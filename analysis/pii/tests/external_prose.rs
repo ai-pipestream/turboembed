@@ -151,9 +151,7 @@ fn precision_and_recall_on_external_prose() {
         ("aws-access-key", 4, 0, 0),
         ("btc-address", 8, 0, 3),
         ("ca-sin", 0, 0, 2),
-        // Missed since the scanner knows the networks' lengths: an American
-        // Express test number of 14 digits, one short of a real one.
-        ("card", 313, 0, 42),
+        ("card", 314, 0, 41),
         ("de-steuer-id", 2, 0, 0),
         ("email", 22, 2, 1),
         ("eth-address", 14, 0, 0),
@@ -196,7 +194,7 @@ fn precision_and_recall_on_external_prose() {
         let c = by_kind.get(kind).unwrap();
         assert_eq!((c.tp, c.fp, c.fn_), (tp, fp, fn_), "{kind}");
     }
-    assert_eq!((total.tp, total.fp, total.fn_), (432, 11, 59));
+    assert_eq!((total.tp, total.fp, total.fn_), (433, 11, 58));
 
     let says = [format!(
         "(`{}` bytes, `{}` gold mentions,",

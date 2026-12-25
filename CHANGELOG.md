@@ -1240,10 +1240,12 @@ In what a release holds:
   numbering plan writes it or stand near a phone label, so the end of an
   IBAN, a mistyped NHS number, an ISBN and a hardware address are no
   phones; a `card` has to have a length its network issues, so an IMEI is
-  no card; and `IMEI code` and `IMEI number` label an `imei`. On the
+  no card. An `imei` takes its label from its sentence
+  (`The IMEI of the phone is ...`), not only from the words right before
+  it. `call` and the words for a telephone and a payment card in six other
+  languages are labels too, and a labelled card may have any length. On the
   external documents false phones go from 15 to 4 and false cards from 4
-  to 0, both `imei` are found, and one 14-digit American Express test
-  number is lost.
+  to 0, and both `imei` are found.
 - PII: `us-passport` is reported only when the text next to the passport
   label names the United States. Other labelled passport numbers get the
   new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and

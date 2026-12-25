@@ -449,7 +449,7 @@ fn precision_and_recall_on_human_written_text() {
         ("url-credential", 2, 0, 0),
         ("email", 3, 2, 0),
         ("iban", 4, 0, 0),
-        ("imei", 3, 0, 2),
+        ("imei", 4, 0, 1),
         ("card", 4, 0, 0),
         ("btc-address", 8, 0, 0),
         ("eth-address", 10, 0, 0),
@@ -478,7 +478,7 @@ fn precision_and_recall_on_human_written_text() {
         let c = by_kind.get(kind).unwrap();
         assert_eq!((c.tp, c.fp, c.fn_), (tp, fp, fn_), "{kind}");
     }
-    assert_eq!((total.tp, total.fp, total.fn_), (141, 2, 6));
+    assert_eq!((total.tp, total.fp, total.fn_), (142, 2, 5));
 
     let says = [
         format!("mixed set of {} documents", set.len()),

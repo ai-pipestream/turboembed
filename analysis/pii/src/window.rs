@@ -12,9 +12,11 @@
 //! multi-word phrases (`social insurance number`, `social insurance no`).
 //!
 //! By default (when no caller override is set for the kind),
-//! [`PiiKind::CaSin`], [`PiiKind::Imei`], and [`PiiKind::Bic`] use
-//! [`has_strict_prefix_label`] to preserve OpenNLP's `LabeledPiiExtractor`
-//! rule. Configuring [`crate::PiiDetector::with_label_window`],
+//! [`PiiKind::CaSin`] and [`PiiKind::Bic`] use [`has_strict_prefix_label`]
+//! to preserve OpenNLP's `LabeledPiiExtractor` rule. [`PiiKind::Imei`]
+//! starts from that rule too and also takes `IMEI` elsewhere in the
+//! sentence (`My IMEI is ...`), because its fifteen digits are a payment
+//! card's as well and have to be told from one. Configuring [`crate::PiiDetector::with_label_window`],
 //! [`crate::PiiDetector::with_extra_label`], or
 //! [`crate::PiiDetector::with_label_policy`] on `CaSin`, `Imei`, or `Bic`
 //! switches that kind onto the general bidirectional `N`-word UAX #29 window.
@@ -65,9 +67,11 @@ impl LabelPolicy {
 }
 
 mod labels;
+mod near;
 
 use labels::default_label_phrases;
 pub use labels::default_labels;
+pub(crate) use near::find_imei_label;
 
 /// Default context-word window width (`N` words on either side) for `kind`:
 /// 1 for the strict-prefix kinds, 2 for passports and driver's licences
@@ -98,8 +102,9 @@ pub const fn default_policy(kind: PiiKind) -> LabelPolicy {
 }
 
 /// OpenNLP `LabeledPiiExtractor` strict prefix check used by default for
-/// [`PiiKind::CaSin`], [`PiiKind::Imei`], and [`PiiKind::Bic`] when no caller
-/// window override is configured on [`crate::PiiDetector`].
+/// [`PiiKind::CaSin`] and [`PiiKind::Bic`], and first of all for
+/// [`PiiKind::Imei`], when no caller window override is configured on
+/// [`crate::PiiDetector`].
 pub fn has_strict_prefix_label(text: &str, start: usize, kind: PiiKind) -> bool {
     find_strict_prefix_label(text, start, kind).is_some()
 }
@@ -321,10 +326,16 @@ impl WindowConfig {
 
     /// The label for `kind` (default or caller-added) within `kind`'s
     /// configured window around `span`, or under the strict prefix rule
-    /// when `kind` has no override.
+    /// and the IMEI's own when `kind` has no override.
     pub(crate) fn find_label(&self, text: &str, span: Span, kind: PiiKind) -> Option<LabelMatch> {
-        if matches!(kind, PiiKind::CaSin | PiiKind::Imei | PiiKind::Bic) && self.find(kind).is_none() {
-            return find_strict_prefix_label(text, span.start as usize, kind);
+        match kind {
+            PiiKind::CaSin | PiiKind::Bic if self.find(kind).is_none() => {
+                return find_strict_prefix_label(text, span.start as usize, kind);
+            }
+            PiiKind::Imei if self.find(kind).is_none() => {
+                return find_imei_label(text, span.start as usize, span.end as usize);
+            }
+            _ => {}
         }
         let extras = self.find(kind).map_or(&[][..], |o| o.extra_phrases.as_slice());
         find_label_pre_split(text, span, default_label_phrases(kind), extras, self.window_words(kind))

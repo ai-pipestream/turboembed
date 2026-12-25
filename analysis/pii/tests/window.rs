@@ -158,13 +158,12 @@ fn kind_defaults_match_specification() {
 }
 
 #[test]
-fn sin_and_imei_preserve_default_strict_prefix_parity_and_support_opt_in_window() {
+fn sin_keeps_the_strict_prefix_by_default_and_imei_takes_its_sentence() {
     let sin_default = PiiDetector::pack(Pack::CaIdentity);
     let imei_default = PiiDetector::pack(Pack::Device);
 
-    // Default CaSin and Imei preserve OpenNLP `LabeledPiiExtractor` parity:
-    // trailing labels, disallowed separators (`.` for IMEI, `/`, `(`, `,`, `-`),
-    // and split multi-word phrases are rejected by default.
+    // An IMEI takes its label from its sentence: after the digits, and
+    // past a separator the strict prefix rule does not allow.
     for imei_probe in [
         "IMEI. 490154203237518",
         "490154203237518 IMEI",
@@ -173,8 +172,13 @@ fn sin_and_imei_preserve_default_strict_prefix_parity_and_support_opt_in_window(
         "IMEI, 490154203237518",
         "imei-490154203237518",
     ] {
-        assert_none(&imei_default, imei_probe);
+        assert_eq!(kinds(&imei_default, imei_probe), ["imei"], "{imei_probe}");
     }
+    let two = "IMEI 356938035643809 went out, then the part 490154203237518.";
+    assert_eq!(covered(&imei_default, two), ["356938035643809"]);
+    // Default CaSin preserves OpenNLP `LabeledPiiExtractor` parity: trailing
+    // labels, disallowed separators (`/`, `(`, `,`) and split multi-word
+    // phrases are rejected by default.
     for sin_probe in [
         "046-454-286 SIN",
         "SIN (046-454-286)",

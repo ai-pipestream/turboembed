@@ -47,7 +47,7 @@ const PHONES: [&str; 29] = [
     "Amsterdam [phone|020 123 4567].",
     "Tokyo [phone|03-5550-1234], mobile line [phone|090-5550-1234].",
     "Mexico City [phone|55 5550 1234].",
-    "Sao Paulo [phone|11 95550-1234] and [phone|(11) 5550-1234].",
+    "Sao Paulo [phone|11 95550-1234], [phone|(11) 9 5555-1234] and [phone|(11) 5550-1234].",
     "Mumbai [phone|98765 43210].",
     "Beijing [phone|010 5550 1234] or [phone|138 0055 1234].",
     "Moscow [phone|495 555-01-23] or [phone|8 495 555-01-23].",
@@ -151,6 +151,47 @@ const DEVICES_AND_CARDS: [&str; 17] = [
     "Serial 41111111111113.",
 ];
 
+/// Numbers whose label is not directly in front of them.
+const LABELLED_FROM_AFAR: [&str; 33] = [
+    "My IMEI is [imei|490154203237518].",
+    "The IMEI of the phone is [imei|490154203237518].",
+    "My phone has the IMEI [imei|356938035643809].",
+    "IMEI is [imei|356938035643809] and my card is [card|4111 1111 1111 1111].",
+    "IMEI no. [imei|49-015420-323751-8]",
+    "IMEI 1: [imei|490154203237518], IMEI 2: [imei|356938035643809]",
+    "IMEI1 [imei|490154203237518]",
+    "[imei|490154203237518] is the IMEI of my phone.",
+    "[imei|490154203237518] (IMEI)",
+    "Die IMEI meines Handys lautet [imei|490154203237518].",
+    "L\u{2019}IMEI du t\u{e9}l\u{e9}phone est [imei|490154203237518].",
+    "The IMEI on the SIM card tray is [imei|490154203237518].",
+    // The American Express number is the card's, whatever stands near it.
+    "The IMEI is [imei|490154203237518], the card is [card|378282246310005].",
+    "Amex [card|378282246310005] and IMEI [imei|490154203237518].",
+    "The IMEI is on file. Charge [card|378282246310005] please.",
+    "[card|378282246310005] paid for IMEI [imei|490154203237518].",
+    // A label far off, in another sentence or of another number.
+    "The IMEI is lost. Serial 490154203237518 is not.",
+    "IMEI [imei|490154203237518]. Serial 356938035643809.",
+    // Phone words other than `phone`, `tel` and `fax`.
+    "Call [phone|123-456-7890] today.",
+    "Helpline [phone|1800 123 456], toll-free [phone|1 800 123 456]",
+    "Telefon: [phone|4155 550 123]",
+    "Rufnummer [phone|1512 345 678], Telefonnummer [phone|1512 345 678]",
+    "T\u{e9}l\u{e9}phone : [phone|199 001 2346]",
+    "Num\u{e9}ro de t\u{e9}l\u{e9}phone : [phone|612 34 56 78 90]",
+    "Mi tel\u{e9}fono es [phone|993 123 4567].",
+    "Mi m\u{f3}vil es [phone|998 123 4568].",
+    "Il mio cellulare \u{e8} [phone|391 2345678].",
+    "Telefone [phone|2134 567 890]",
+    // A payment card test number of an unusual length, named as a card.
+    "Card [card|34343434343434]",
+    "My card number is [card|34343434343434].",
+    "Carte bancaire [card|34343434343434], Kreditkarte [card|34343434343434]",
+    "American Express: [card|34343434343434]",
+    "Serial 34343434343434 has no label.",
+];
+
 fn counts(set: &[&str], kind: &str) -> (usize, usize, usize) {
     let c = measure(&set.iter().map(|s| marked(s)).collect::<Vec<_>>()).remove(kind).unwrap_or_default();
     eprintln!("{kind:<12} {:>4} {:>4} {:>4}", c.tp, c.fp, c.fn_);
@@ -201,4 +242,13 @@ fn a_device_number_is_not_a_payment_card() {
     assert_all_right(&DEVICES_AND_CARDS, &["imei", "card"]);
     // The label decides even when the device kind is not asked for.
     assert_none(&pack(Pack::Payment), "IMEI 378282246310005");
+}
+
+#[test]
+fn a_label_need_not_stand_right_before_its_number() {
+    for kind in ["imei", "card", "phone"] {
+        counts(&LABELLED_FROM_AFAR, kind);
+    }
+    assert_all_right(&LABELLED_FROM_AFAR, &["imei", "card", "phone"]);
+    assert_none(&pack(Pack::Payment), "My IMEI is 490154203237518.");
 }

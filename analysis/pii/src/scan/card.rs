@@ -2,15 +2,18 @@
 //! hyphens, starting with 2 to 6 or with UnionPay's 81, of a length the
 //! network behind those first digits issues, passing Luhn.
 //! Separator-delimited prefixes are tried longest first, so an expiry date
-//! after the number does not hide it. Fifteen digits right after an `IMEI`
-//! label are a device, not a card.
+//! after the number does not hide it. Fifteen digits with an `IMEI` label
+//! are a device, not a card. When no part has a length its network issues,
+//! a card label (`card`, `Kreditkarte`) near a number that passes Luhn is
+//! enough: test numbers and mistyped ones have other lengths.
 
+use turbo_analysis::Span;
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind};
 
 use crate::checksum::luhn;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start};
-use crate::window::has_strict_prefix_label;
+use crate::window::{find_imei_label, has_kind_label};
 
 const MIN_DIGITS: usize = 13;
 const MAX_DIGITS: usize = 19;
@@ -74,14 +77,18 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
             p += 1;
         }
         groups.push((end, count));
-        let found = groups.iter().rev().find(|&&(end, n)| {
-            (MIN_DIGITS..=MAX_DIGITS).contains(&n)
-                && (first != b'8' || digits[1] == b'1')
-                && issued_length(&digits[..n])
+        let checked = |end: usize, n: usize| {
+            (first != b'8' || digits[1] == b'1')
                 && on_end(text, end)
                 && luhn::valid(&digits[..n])
-                && !(n == IMEI_DIGITS && has_strict_prefix_label(text, i, PiiKind::Imei))
-        });
+                && !(n == IMEI_DIGITS && find_imei_label(text, i, end).is_some())
+        };
+        let labelled = |end: usize| has_kind_label(text, Span::new(i as u32, end as u32), PiiKind::Card);
+        let mut parts = groups.iter().rev().filter(|&&(_, n)| (MIN_DIGITS..=MAX_DIGITS).contains(&n));
+        let found = parts
+            .clone()
+            .find(|&&(end, n)| issued_length(&digits[..n]) && checked(end, n))
+            .or_else(|| parts.find(|&&(end, n)| checked(end, n) && labelled(end)));
         match found {
             Some(&(end, n)) => {
                 hits.add(

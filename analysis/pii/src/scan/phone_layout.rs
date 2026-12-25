@@ -15,8 +15,8 @@
 //! - Plans with a trunk `0`: groups of two digits or more after it.
 //! - The other plans that write ten or eleven digits, in [`PLANS`].
 //!
-//! With a phone label (`tel`, `phone`, `fax`) near it, a number in any
-//! groups of two digits or more is taken.
+//! With a phone label (`tel`, `phone`, `call`, `Telefon`, `móvil`) near it,
+//! a number in any groups of two digits or more is taken.
 
 use turbo_analysis::Span;
 use turbo_analysis_layers::PiiKind;
@@ -35,7 +35,7 @@ pub(super) struct Written<'a> {
 /// digits that goes with them.
 type Plan = (&'static [usize], fn(&[u8]) -> bool);
 
-const PLANS: [Plan; 8] = [
+const PLANS: [Plan; 9] = [
     // Italian and Colombian mobiles, whose prefixes may have a 9 in the
     // middle or end in 11: `391 234 5678`, `311 234 5678`.
     (&[3, 3, 4], |d| d[0] == b'3'),
@@ -43,6 +43,7 @@ const PLANS: [Plan; 8] = [
     (&[2, 4, 4], |d| d[0] != b'0'),
     // Brazilian mobiles, whose subscriber number starts with 9.
     (&[2, 5, 4], |d| d[0] != b'0' && d[2] == b'9'),
+    (&[2, 1, 4, 4], |d| d[0] != b'0' && d[2] == b'9'),
     // Indian mobiles: `98765 43210`.
     (&[5, 5], |d| d[0] >= b'6'),
     // Chinese mobiles: `138 0013 8000`.
