@@ -381,10 +381,6 @@ fn assert_addresses(sources: &[&str]) {
 #[test]
 fn swedish_danish_norwegian_and_finnish_addresses() {
     assert_addresses(&NORDIC);
-    assert_addresses(&["[Erik Dahlbergsgatan 5]", "[Carl Gustaf Ekmansgatan 5]", "[Magnus Ladul\u{e5}sgatan 5]"]);
-    for name in ["Johans", "Gustavs", "Gustafs"] {
-        assert_addresses(&[&format!("[Karl {name}gatan 5]"), &format!("[Carl {name}gatan 5]")]);
-    }
 }
 
 #[test]

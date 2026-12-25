@@ -1302,8 +1302,8 @@ to a trained head.
     (`Storgatan 5`, `Østergade 12`, `Storgata 5`), or `gata`, `väg`, `vej`
     or `vei` after a genitive (`Olof Palmes gata 5`). Words such as `Norra`,
     `Vester`, `Gl.`, `S:t` or `Pieni` before the name belong to it, and so do
-    the first names of a few persons many streets are named after (`Birger
-    Jarlsgatan 5`, `Erik Dahlbergsgatan 5`; `PERSONS` in
+    the first names of well-known persons streets are named after (`Birger
+    Jarlsgatan 5`, `John Ericssonsgatan 5`, `Niels Juelsgade 5`; `PERSONS` in
     `analysis/pii/src/scan/street_north/words.rs`). Any other word before the name stays out
     (`Stockholm Hornsgatan 5`). A Danish floor and
     side (`14, 2. th`), a Finnish flat (`12 A 4`) and a Swedish `lgh 1102`

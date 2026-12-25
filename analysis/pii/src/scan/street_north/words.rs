@@ -75,7 +75,7 @@ pub(super) const SHORT_FIRST_WORDS: [&str; 10] = ["gl", "ndr", "sdr", "st", "sct
 /// Persons after whom a street is named in one word with its ending, and the
 /// first names that belong to it (`Birger Jarlsgatan`). Any other word before
 /// a genitive may be a city, a weekday or a person (`Stockholm Hornsgatan`).
-pub(super) const PERSONS: [(&str, &[&str]); 7] = [
+pub(super) const PERSONS: [(&str, &[&str]); 21] = [
     ("jarls", &["birger"]),
     ("johans", &["karl", "carl"]),
     ("gustavs", &["karl", "carl"]),
@@ -83,6 +83,20 @@ pub(super) const PERSONS: [(&str, &[&str]); 7] = [
     ("dahlbergs", &["erik"]),
     ("ekmans", &["carl gustaf"]),
     ("ladul\u{e5}s", &["magnus"]),
+    ("adolfs", &["gustav", "gustaf"]),
+    ("ericssons", &["john", "nils"]),
+    ("ericsons", &["john", "nils"]),
+    ("grimbergs", &["carl"]),
+    ("michelsens", &["hans"]),
+    ("kyrres", &["olav"]),
+    ("tryggvasons", &["olav"]),
+    ("ibsens", &["henrik"]),
+    ("krohgs", &["christian"]),
+    ("augusts", &["kristian", "christian"]),
+    ("bangs", &["peter"]),
+    ("juels", &["niels"]),
+    ("skrams", &["peder"]),
+    ("trolles", &["herluf"]),
 ];
 
 /// Capitals before such a name that are no part of it.
