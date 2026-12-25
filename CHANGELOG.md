@@ -1377,7 +1377,10 @@ In what a release holds:
   and then `Boston, MA`, `Park Lane London`, `Von Hamburg bis Bremen`, `the
   Sydney Melbourne route`), and so does a city of 500,000 people or more
   in the text around a title or a first name and its name (`Miss London
-  smiled. London is big.`, `The Hilton Berlin opened. Berlin grows.`).
+  smiled. London is big.`, `The Hilton Berlin opened. Berlin grows.`). A
+  text that has both for the same city, at one mention or at two, gives it
+  to the person everywhere (`Mr. Jack Oslo came. Oslo left.`), but for
+  *Queen*, *King*, *Lord*, *Prince* and *Princess* before a first name.
 - With `NamePolicy::Prose`, `turbo_geo` gives each place name a score, how
   often a name that a text uses like it is a place in LitBank, MASC and
   WNUT 2017 (`NameMatch::score`, and the entity's score of `NameAnnotator`),
@@ -1394,7 +1397,7 @@ In what a release holds:
   the place-name step reports both (#5074): `Glasgow School of Art` as an
   `organization` with the location Glasgow, `University of Leeds` with
   Leeds, `Lord Halifax` as a `person` with Halifax. An organisation has
-  the score 0.77 and a person 0.56, the share of them that the labels of the
+  the score 0.77 and a person 0.57, the share of them that the labels of the
   same texts have with the same words. The step is no name finder: it does
   not see an organisation or a person without a place in the name.
   `NameAnnotator` writes them with `with_both_readings`, or with

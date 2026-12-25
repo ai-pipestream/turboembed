@@ -839,11 +839,11 @@ texts (LitBank, MASC and WNUT 2017).
 |---|---|---|---|
 | shown as a place | `in Paris`, `Reading, MA` | 503 of 534 | 0.94 |
 | more words than one | `New York` | 439 of 487 | 0.90 |
-| one word with a capital | *Oslo* | 631 of 794 | 0.80 |
+| one word with a capital | *Oslo* | 631 of 792 | 0.80 |
 | also a word or a family name, with no evidence | `Reading is fun` | 109 of 492 | 0.22 |
 | the start of an organisation's name | `Boston Globe` | 23 of 124 | 0.19 |
 | also a first name, with no evidence | `Alice left` | 73 of 478 | 0.15 |
-| a person's name | `Lady Warwick` | 1 of 173 | 0.01 |
+| a person's name | `Lady Warwick` | 1 of 175 | 0.01 |
 
 Where a place's name is a part of an organisation's or a person's, the step
 writes both, the longer name as an entity of its own and the location inside
@@ -852,7 +852,7 @@ it, under the names that the recognizers here use for them:
 | entity | example | the same words as a label | shares words with one | score |
 |---|---|---|---|---|
 | `organization` | `Glasgow School of Art` with *Glasgow* (0.19), `University of Leeds` with *Leeds* (0.80) | 109 of 142 | 136 of 142 | 0.77 |
-| `person` | `Lord Halifax` with *Halifax* (0.01), `Jack Lawton` with *Lawton* (0.01) | 97 of 173 | 172 of 173 | 0.56 |
+| `person` | `Lord Halifax` with *Halifax* (0.01), `Jack Lawton` with *Lawton* (0.01) | 99 of 175 | 174 of 175 | 0.57 |
 
 The score is the share with the same words. That of a person is low because
 the labels of MASC leave the title out (*Halifax* in `Lord Halifax`).
@@ -888,9 +888,9 @@ of that name is meant. They come from English texts that the rules were
 written with, so on other texts the shares can be lower, and in other
 languages they are a guide only. In the short messages of WNUT 2017 the
 least sure of the places, one word with a capital, is one in 62 of 120
-(0.52), against 0.84 in LitBank and in MASC.
+(0.52), against 0.84 in LitBank and 0.85 in MASC.
 
-The counts can be repeated:
+The counts in the two tables above can be repeated:
 `analysis/query/examples/place_name_scores.rs` reads the folders of the
 three sets and prints them.
 
@@ -961,10 +961,19 @@ A name is read as a place by these rules:
     (`Park Lane London`, `Von Hamburg bis Bremen`, and so `Ben Lawton`,
     listed in `analysis/geo/src/names/prose/not_first_names.txt`), or a
     place of the gazetteer (`the Sydney Melbourne route`);
-  - when it is a city of 500,000 people or more, but only elsewhere in the
-    text (`Miss London smiled. London is big.`, `The Hilton Berlin opened.
-    Berlin grows.`), or after the names of ships and inns (`Queen Mary
-    London`);
+  - elsewhere in the text, when it is a city of 500,000 people or more
+    after a title or a first name alone (`Miss London smiled. London is
+    big.`, `The Hilton Berlin opened. Berlin grows.`). After both it is a
+    person's in all the text, at one mention (`Mr. Jack Oslo came. Oslo
+    left.`) or at two (`Jack Oslo came. Mr. Oslo left.`), and so the
+    second *Amsterdam* of `The Sir Albert Amsterdam opened. Amsterdam
+    grows.` is lost at 0.80. After *Queen*, *King*, *Lord*, *Prince* or
+    *Princess* and a first name such a city is a place there too, since
+    ships and inns have those names (`Queen Mary London`).
+
+  Hotels, shops and firms have first names, so after `Jack London wrote
+  it.` and no title a later *London* by itself is a place with 0.80,
+  though it may be the writer;
 - in a line with no capital at all, a name of one word needs the evidence
   above, or `to` before it (`i moved to austin, texas`, `from london to
   paris`). So does a name made of ordinary words (`i live in little rock`,

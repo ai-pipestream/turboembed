@@ -9,8 +9,10 @@ pub(super) fn has(words: &[&str], word: &str) -> bool {
 /// A word after a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Word<'t> {
-    /// The word, without a possessive `'s`.
+    /// The word, without a possessive `'s` or a closing quotation mark.
     pub(super) text: &'t str,
+    /// Those marks, empty without one.
+    pub(super) marks: &'t str,
     /// The text after it.
     pub(super) after: &'t str,
 }
@@ -47,8 +49,10 @@ pub(super) fn is_one_space(gap: &str) -> bool {
 fn word_at(word: &str) -> Option<Word<'_>> {
     let end = word.find(|c: char| !(c.is_alphanumeric() || is_apostrophe(c))).unwrap_or(word.len());
     let (word, after) = word.split_at(end);
-    let text = word.strip_suffix(['s', 'S']).and_then(|w| w.strip_suffix(is_apostrophe)).unwrap_or(word);
-    text.starts_with(char::is_alphanumeric).then_some(Word { text, after })
+    let text = word.trim_end_matches(is_apostrophe);
+    let text = text.strip_suffix(['s', 'S']).filter(|w| w.ends_with(is_apostrophe)).unwrap_or(text);
+    let text = text.trim_end_matches(is_apostrophe);
+    text.starts_with(char::is_alphanumeric).then_some(Word { text, marks: &word[text.len()..], after })
 }
 
 pub(super) fn is_apostrophe(c: char) -> bool {
@@ -63,10 +67,11 @@ pub(super) fn words_before(before: &str) -> Option<&str> {
     (!gap.is_empty() && gap.matches('\n').count() < 2).then_some(words)
 }
 
-/// The word that `words` ends with, empty when it ends with a mark.
+/// The word that `words` ends with, without an opening quotation mark, and
+/// empty when it ends with another mark.
 pub(super) fn last_word(words: &str) -> &str {
     let mark = words.char_indices().rfind(|&(_, c)| !(c.is_alphanumeric() || is_apostrophe(c)));
-    &words[mark.map_or(0, |(i, c)| i + c.len_utf8())..]
+    words[mark.map_or(0, |(i, c)| i + c.len_utf8())..].trim_start_matches(is_apostrophe)
 }
 
 /// The word before a name, `before` the text up to the name: `None` when

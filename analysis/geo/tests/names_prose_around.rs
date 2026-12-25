@@ -11,7 +11,7 @@ use turbo_tokenize::uax29::UntypedWordTokenizer;
 type Row = (&'static str, &'static str, f64);
 
 const ORG: f64 = 0.77;
-const PERSON: f64 = 0.56;
+const PERSON: f64 = 0.57;
 
 fn bundled() -> NameFinder<'static> {
     static IMAGE: std::sync::OnceLock<ImageBuf> = std::sync::OnceLock::new();
@@ -156,9 +156,17 @@ fn an_organisation_goes_from_its_first_word_to_its_last() {
         ("He called 'the Glasgow School of Art' a gem.", &["Glasgow School of Art"]),
         ("He called \u{2018}the Glasgow School of Art\u{2019} a gem.", &["Glasgow School of Art"]),
         (
-            "The Glasgow School of Arts' trustees, the Glasgow School of Art's' roof",
+            "The Glasgow School of Arts' trustees, the Glasgow School of Art's'' roof",
             &["Glasgow School of Arts", "Glasgow School of Art"],
         ),
+        ("THE GLASGOW SCHOOL'S ROOF", &["GLASGOW SCHOOL"]),
+        ("'He called it 'the Glasgow School of Art'' he said.", &["Glasgow School of Art"]),
+        // Also on the word that shows the organisation.
+        ("He read 'The New York Times' today.", &["New York Times"]),
+        ("He read \u{2018}The New York Times\u{2019} today.", &["New York Times"]),
+        ("the 'Columbia University' sign", &["Columbia University"]),
+        ("the 'University of Leeds' sign", &["University of Leeds"]),
+        ("he read 'the boston globe' today", &["boston globe"]),
         ("The Boston University School of Arts' Museum", &["Boston University School of Arts"]),
         // Before `of`, with words of the name before those.
         ("The University of Chicago Press closed.", &["University of Chicago Press"]),

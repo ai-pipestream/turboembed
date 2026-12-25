@@ -42,7 +42,8 @@
 //!    wherever else the text has it (`Warwick laughed`). A text that shows
 //!    it as a place too (`in Paris` beside `Miss Paris`) keeps the others,
 //!    and a title or a first name alone says nothing of a large city
-//!    elsewhere (`Jack London`, `the Hilton Berlin`). A first name that is
+//!    elsewhere (`Jack London`, `the Hilton Berlin`), but the two do, also
+//!    at two mentions (`Jack London` and `Mr. London`). A first name that is
 //!    a place as well (`Sydney`, `Florence`) makes no person of the name
 //!    after it (`the Sydney Melbourne route`). The person is reported
 //!    beside the place, from the title or the first name.
@@ -176,7 +177,9 @@ pub(super) fn read_names(
 /// Decides two kinds of names by what the text shows elsewhere. A name
 /// with a capital and nothing else is a place, but for one that the text
 /// gives to a person (`Lady Warwick`) and shows as a place nowhere (`in
-/// Warwick`), which needs evidence. One of [`SELDOM_PERSONS`] is a place
+/// Warwick`), which needs evidence. A title or a first name does not give a
+/// large city to a person by itself, but the two do, at one mention or at
+/// two (`Jack London` and `Mr. London`). One of [`SELDOM_PERSONS`] is a place
 /// where the text shows it as one once (`She lives in Houston. Houston is
 /// hot.`). `entries` is a buffer.
 fn settle_elsewhere(
@@ -186,20 +189,25 @@ fn settle_elsewhere(
     entries: &mut Vec<EntryIx>,
 ) {
     entries.clear();
-    let mut split = 0;
-    for verdict in [Verdict::Person, Verdict::Shown] {
-        split = entries.len();
+    let mut ends = [0; 4];
+    for (verdict, end) in
+        [Verdict::Person, Verdict::Shown, Verdict::LargeTitled, Verdict::LargeNamed].into_iter().zip(&mut ends)
+    {
+        let start = entries.len();
         entries.extend(candidates.iter().zip(&*verdicts).filter(|(_, v)| **v == verdict).map(|(c, _)| c.entry));
-        entries[split..].sort_unstable();
+        entries[start..].sort_unstable();
+        *end = entries.len();
     }
-    let (persons, places) = entries.split_at(split);
+    let [persons, places, titled, named] = [0..ends[0], ends[0]..ends[1], ends[1]..ends[2], ends[2]..ends[3]];
+    let [persons, places, titled, named] = [persons, places, titled, named].map(|r| &entries[r]);
     let shown = |entries: &[EntryIx], c: &Candidate| entries.binary_search(&c.entry).is_ok();
+    let person = |c: &Candidate| shown(persons, c) || shown(titled, c) && shown(named, c);
     for (c, v) in candidates.iter().zip(verdicts) {
         *v = match *v {
-            Verdict::Written if shown(persons, c) && !shown(places, c) => Verdict::ElsewherePerson,
+            Verdict::Written if person(c) && !shown(places, c) => Verdict::ElsewherePerson,
             Verdict::Doubtful
                 if shown(places, c)
-                    && !shown(persons, c)
+                    && !person(c)
                     && finder.key(c.entry).is_some_and(|key| has(&SELDOM_PERSONS, key)) =>
             {
                 Verdict::Shown
@@ -251,12 +259,12 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
                 // `Sir Walter Raleigh`
                 Some(false) => return Verdict::Person,
                 // `Hilton Berlin`, `Jack London`
-                None => return Verdict::LargePerson,
+                None => return Verdict::LargeNamed,
                 // `Queen Mary London`
                 Some(true) => {}
             }
         } else if title_before(before, name) {
-            return if common || !is_large(key) { Verdict::Person } else { Verdict::LargePerson };
+            return if common || !is_large(key) { Verdict::Person } else { Verdict::LargeTitled };
         }
     }
     let first_name = common && is_first_name(key);

@@ -20,7 +20,10 @@
 //! A place is right when one label of a place has all of its words inside.
 //! An organisation or a person has the same words when a label of its kind
 //! has the same span, and shares words with one that has a character of it.
-//! The rules were written with these texts in sight.
+//! The rules were written with these texts in sight. The tool prints a row
+//! for each score. The parts of a class that the comments below give (`in`
+//! by itself, a title by itself) were counted once with the verdicts at
+//! hand, and it does not print them.
 
 use std::cmp::Reverse;
 
@@ -31,8 +34,8 @@ use turbo_glossary::Candidate;
 use super::whole::{organisation_around, person_around};
 use crate::names::{NameKind, NameMatch};
 
-/// A name of one word with a capital and nothing else: 631 of 794 names,
-/// which is 0.795: 0.84 in LitBank and MASC, and 0.52 in WNUT 2017 (62 of
+/// A name of one word with a capital and nothing else: 631 of 792 names:
+/// 0.84 in LitBank, 0.85 in MASC and 0.52 in WNUT 2017 (62 of
 /// 120). The least sure of the places, so it is [`PLACE_SCORE`].
 const WRITTEN: f64 = PLACE_SCORE;
 /// A name of more words: 439 of 487.
@@ -48,16 +51,16 @@ const ORGANISATION: f64 = 0.19;
 /// A first name with no evidence: 73 of 478.
 const FIRST_NAME: f64 = 0.15;
 /// A name after a title or a first name (0 of 154), or one that the text
-/// gives to a person elsewhere (1 of 19): 1 of 173.
+/// gives to a person elsewhere (1 of 21): 1 of 175.
 const PERSON: f64 = 0.01;
 
 /// The name of an organisation around a place: 109 of 142 are the same words
 /// as a label's, and 136 share some with one.
 const ORGANISATION_NAME: f64 = 0.77;
-/// The name of a person around a place: 97 of 173 are the same words as a
-/// label's, and 172 share some with one. MASC leaves the title out of its
+/// The name of a person around a place: 99 of 175 are the same words as a
+/// label's, and 174 share some with one. MASC leaves the title out of its
 /// labels (`Gore` in `Vice President Gore`), LitBank does not.
-const PERSON_NAME: f64 = 0.56;
+const PERSON_NAME: f64 = 0.57;
 
 /// What the text around a candidate says of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -69,9 +72,12 @@ pub(in crate::names) enum Verdict {
     Organisation,
     /// A name after a title or a first name.
     Person,
-    /// A large city after a title or a first name, a person's name there and
-    /// nowhere else.
-    LargePerson,
+    /// A large city after a title, a person's name there and nowhere else
+    /// but for a text that has it after a first name too.
+    LargeTitled,
+    /// A large city after a first name, a person's name there and nowhere
+    /// else but for a text that has it after a title too.
+    LargeNamed,
     /// A name that is also a word or a family name, with no evidence.
     Doubtful,
     /// A name that is also a first name, with no evidence.
@@ -99,7 +105,7 @@ impl Verdict {
         match self {
             Verdict::No => None,
             Verdict::Organisation => Some(ORGANISATION),
-            Verdict::Person | Verdict::LargePerson | Verdict::ElsewherePerson => Some(PERSON),
+            Verdict::Person | Verdict::LargeTitled | Verdict::LargeNamed | Verdict::ElsewherePerson => Some(PERSON),
             Verdict::Doubtful => Some(DOUBTFUL),
             Verdict::DoubtfulPerson => Some(FIRST_NAME),
             Verdict::Written => Some(WRITTEN),
@@ -189,7 +195,9 @@ pub(in crate::names) fn select(
 /// of, by its verdict and the words before it, and the score of that.
 fn name_around(text: &str, name: Span, verdict: Verdict) -> Option<(NameKind, Span, f64)> {
     match verdict {
-        Verdict::Person | Verdict::LargePerson => Some((NameKind::Person, person_around(text, name), PERSON_NAME)),
+        Verdict::Person | Verdict::LargeTitled | Verdict::LargeNamed => {
+            Some((NameKind::Person, person_around(text, name), PERSON_NAME))
+        }
         Verdict::ElsewherePerson => Some((NameKind::Person, name, PERSON_NAME)),
         _ => organisation_around(text, name).map(|span| (NameKind::Organization, span, ORGANISATION_NAME)),
     }
@@ -244,7 +252,18 @@ mod tests {
     #[test]
     fn a_verdict_is_a_place_from_the_least_score_of_one_up() {
         use Verdict::*;
-        let all = [Organisation, Person, LargePerson, Doubtful, DoubtfulPerson, ElsewherePerson, Written, Words, Shown];
+        let all = [
+            Organisation,
+            Person,
+            LargeTitled,
+            LargeNamed,
+            Doubtful,
+            DoubtfulPerson,
+            ElsewherePerson,
+            Written,
+            Words,
+            Shown,
+        ];
         for verdict in all {
             let score = verdict.score().unwrap();
             assert!(score > 0.0 && score < 1.0, "{verdict:?}");

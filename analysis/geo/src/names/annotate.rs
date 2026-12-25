@@ -84,7 +84,10 @@ impl NameAnnotator {
     /// score of 0.01 by that of its link. Keep the default of this step
     /// before those, or leave out the entities that
     /// [`Entities::is_below`] the layer's
-    /// [`least_entity_score`](crate::least_entity_score).
+    /// [`least_entity_score`](crate::least_entity_score). That is 0 for a
+    /// copy of the layer in another view (`turbo_analysis::ProjectView`),
+    /// which has the provenance of the copy: ask for the least score of the
+    /// layer it was made of.
     pub fn with_both_readings(self) -> NameAnnotator {
         self.with_min_score(0.0).with_kinds(&[NameKind::Location, NameKind::Organization, NameKind::Person])
     }
@@ -189,7 +192,7 @@ impl Annotator for NameAnnotator {
             }
             NamePolicy::Prose => {
                 let mut hash = turbo_analysis::Fnv1a::with_seed(names);
-                hash.str("prose-15").u64(self.min_score.to_bits());
+                hash.str("prose-16").u64(self.min_score.to_bits());
                 for kind in &self.kinds {
                     hash.str(kind.label());
                 }

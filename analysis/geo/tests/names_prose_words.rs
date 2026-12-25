@@ -192,14 +192,23 @@ fn a_refused_name_leaves_the_names_beside_and_inside_it() {
 }
 
 /// A large city after a title and a first name is a person's name in the rest
-/// of the text too, unless the text shows it as a place. After one of the two
-/// it is a person's there and nowhere else.
+/// of the text too, unless the text shows it as a place, and so is one after
+/// a title here and a first name there. After one of the two alone it is a
+/// person's there and nowhere else.
 #[test]
 fn a_title_and_a_first_name_make_a_person_of_a_large_city() {
     check(&[
         ("Sir Walter Raleigh was a poet. Raleigh was tired.", &[]),
         ("Admiral Christopher Columbus sailed. Columbus was born in Genoa.", &["Genoa"]),
         ("Mr. Jack Houston lives in Houston. Houston is hot.", &["Houston"]),
+        ("Dr. Mary Ellen Raleigh spoke. Raleigh left.", &[]),
+        ("Senator Mary Jane Ellen Oslo spoke. Oslo left.", &[]),
+        ("Queen Mary Jane London", &["London"]),
+        ("Mr. Jack met Jane Oslo. Oslo is cold.", &["Oslo"]),
+        ("Ms. Oslo came. Jack Oslo came. We met in Oslo. Oslo is cold.", &["Oslo", "Oslo"]),
+        // A title in capitals is one before a name in capitals.
+        ("MS Jack London sailed. London is big.", &["London"]),
+        ("MR JACK LONDON CAME. LONDON LEFT.", &[]),
         ("Mr. Oslo came. Oslo is cold.", &["Oslo"]),
         ("Jack London wrote it. London is big.", &["London"]),
         // One that is a name of people as well is a person's in all the text.

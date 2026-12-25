@@ -59,6 +59,20 @@ fn each_reading_of_a_name_has_its_score() {
         ("Then Jack London wrote. London was a writer.", &[("London", 0.01), ("London", 0.80)]),
         // A title alone leaves a large city what it is elsewhere.
         ("Miss London smiled. London is big.", &[("London", 0.01), ("London", 0.80)]),
+        // A title at one mention and a first name at another do not.
+        (
+            "Donna Hanover is his wife. Hanover would not say. Ms. Hanover plans to talk.",
+            &[("Hanover", 0.01), ("Hanover", 0.01), ("Hanover", 0.01)],
+        ),
+        (
+            "Mr. London and his wife came. Jack London said no. London left.",
+            &[("London", 0.01), ("London", 0.01), ("London", 0.01)],
+        ),
+        // Of two cities, each with one of the signs.
+        (
+            "Mr. London met Jack Oslo. London and Oslo are cold.",
+            &[("London", 0.01), ("Oslo", 0.01), ("London", 0.80), ("Oslo", 0.80)],
+        ),
         // Ordinary words, letters and first names in a line without capitals.
         ("It was a nice day for reading, 20 C. Bo came.", &[]),
         ("it is nice to be in reading", &[]),
@@ -120,6 +134,9 @@ fn the_step_writes_the_scores_from_a_least_one_up() {
     let hash = |step: NameAnnotator| step.config_hash();
     assert_ne!(hash(prose()), hash(prose().with_min_score(PLACE_SCORE)), "a graph names the least score");
     assert_eq!(hash(sure()), hash(prose().with_min_score(PLACE_SCORE)));
+    // Stored graphs have the hash, so new rules need a new one (`prose-16`
+    // in `annotate.rs`), and so does a new gazetteer.
+    assert_eq!(hash(sure()), 4_685_873_284_248_820_656);
 }
 
 /// The least score that the readers of a document take is that of this

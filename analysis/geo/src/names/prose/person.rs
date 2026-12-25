@@ -4,7 +4,7 @@
 
 use std::sync::OnceLock;
 
-use super::around::{has, is_apostrophe, is_one_space, last_word, word_before, words_before};
+use super::around::{has, is_one_space, last_word, word_before, words_before};
 use crate::region::english_country;
 use crate::us_states::US_STATES;
 
@@ -363,8 +363,7 @@ fn sign_before(before: &str) -> Option<(&str, &str)> {
     let words = words_before(before)?;
     let gap = &before[words.len()..];
     let words = words.strip_suffix('.').unwrap_or(words);
-    // `'Jack Warwick!' he said`
-    let word = last_word(words).trim_start_matches(is_apostrophe);
+    let word = last_word(words);
     if !is_one_space(gap) && !(gap.contains('\n') && has(&NEVER_LAST, word)) {
         return None;
     }
@@ -375,7 +374,7 @@ fn sign_before(before: &str) -> Option<(&str, &str)> {
 /// with on its line, `None` after a mark other than a hyphen.
 fn word_beside(rest: &str) -> Option<&str> {
     let words = rest.trim_end_matches(|c: char| c.is_whitespace() && c != '\n');
-    let word = last_word(words.strip_suffix('-').unwrap_or(words)).trim_start_matches(is_apostrophe);
+    let word = last_word(words.strip_suffix('-').unwrap_or(words));
     (!word.is_empty()).then_some(word)
 }
 
@@ -449,18 +448,30 @@ pub(super) fn person_start(before: &str) -> usize {
     start
 }
 
-/// The title before the first name at the end of `before`, `None` without
-/// one: `true` for a title that makes the two the whole name of a person,
-/// since ships, schools and inns have those too (`Queen Mary London`, `Lord
-/// Nelson Portsmouth`), and `false` for another (`Sir Walter Raleigh`).
+/// The title before the first name at the end of `before`, or before the
+/// first names there (`Dr. Mary Ellen`), `None` without one: `true` for a
+/// title that makes them the whole name of a person, since ships, schools
+/// and inns have those too (`Queen Mary London`, `Lord Nelson Portsmouth`),
+/// and `false` for another (`Sir Walter Raleigh`).
 pub(super) fn title_of_first_name(before: &str) -> Option<bool> {
     const WHOLE: [&str; 5] = ["king", "lord", "prince", "princess", "queen"];
-    let (rest, first) = sign_before(before)?;
-    let (_, title) = sign_before(rest)?;
-    if has(&WHOLE, title) {
-        return Some(true);
+    /// The most first names that are looked at.
+    const MAX_NAMES: usize = 4;
+    let (mut rest, mut first) = sign_before(before)?;
+    for _ in 0..MAX_NAMES {
+        let (next, word) = sign_before(rest)?;
+        if has(&WHOLE, word) {
+            return Some(true);
+        }
+        if title_before(rest, first) {
+            return Some(false);
+        }
+        if !is_clear_first_name(word) {
+            return None;
+        }
+        (rest, first) = (next, word);
     }
-    title_before(rest, first).then_some(false)
+    None
 }
 
 /// Whether a first name is the last word of `before`, the text up to a name.
