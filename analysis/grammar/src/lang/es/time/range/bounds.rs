@@ -108,6 +108,9 @@ const MENOS_DE_ANTES: &[Item] =
 const NO_ANTES_ART_COUNTED: &[Item] = &[word("no"), word("antes"), node(DE), node(ART), node(RANGE)];
 const NO_DESPUES_ART_COUNTED: &[Item] = &[word("no"), word("despues"), node(DE), node(ART), node(RANGE)];
 
+const NO_A_PARTIR: &[Item] = &[word("no"), word("a"), word("partir"), node(DE), node(ADPOINT)];
+const NO_MAS_TARDE_DE: &[Item] = &[word("no"), word("mas"), word("tarde"), node(DE), node(ADPOINT)];
+
 pub(super) static RULES: &[Rule] = &[
     rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_antes_counted", MODED, &[word("antes"), node(DE), node(RANGE)], en::b_before),
@@ -205,6 +208,22 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_mas_tarde_que", MODED, &[word("mas"), word("tarde"), word("que"), node(ADPOINT)], en::b_after),
     rr("moded_desde", MODED, &[word("desde"), node(ADPOINT)], en::b_since),
     rr("moded_a_partir", MODED, &[word("a"), word("partir"), node(DE), node(ADPOINT)], en::b_since),
+    // The negated cues say in a document what the query reads in them.
+    rr("moded_no_desde", MODED, &[word("no"), word("desde"), node(ADPOINT)], en::b_negated_since),
+    rr("moded_no_a_partir", MODED, NO_A_PARTIR, en::b_negated_since),
+    rr("moded_no_hasta", MODED, &[word("no"), word("hasta"), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_mas_tarde_de", MODED, NO_MAS_TARDE_DE, en::b_negated_after),
+    rr("moded_no_posterior", MODED, &[word("no"), word("posterior"), node(DE), node(ADPOINT)], en::b_negated_after),
+    rr("moded_no_posterior_a", MODED, &[word("no"), word("posterior"), word("a"), node(ADPOINT)], en::b_negated_after),
+    rr(
+        "moded_no_posterior_al",
+        MODED,
+        &[word("no"), word("posterior"), word("al"), node(ADPOINT)],
+        en::b_negated_after,
+    ),
+    rr("moded_no_anterior", MODED, &[word("no"), word("anterior"), node(DE), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_anterior_a", MODED, &[word("no"), word("anterior"), word("a"), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_anterior_al", MODED, &[word("no"), word("anterior"), word("al"), node(ADPOINT)], en::b_negated_before),
     rr("moded_tan_pronto", MODED, &[word("tan"), word("pronto"), word("como"), node(ADPOINT)], en::b_since),
     rr(
         "moded_tan_temprano",

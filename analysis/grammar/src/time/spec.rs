@@ -172,6 +172,13 @@ pub enum DateSpec {
         months: i8,
         day: u8,
     },
+    /// As [`DateSpec::RelMonthDay`] where that month has the day; where it
+    /// has not, the day of an open month: `el 31 del ya pasado mes` read
+    /// in July.
+    RelMonthDayIfAny {
+        months: i8,
+        day: u8,
+    },
     /// The week, Monday to Monday, holding a day of an open year (or of
     /// an open month when `month` is 0), written as that day: `the week
     /// of April 10th`, `w/c Feb 4`.
@@ -316,6 +323,7 @@ impl DateSpec {
             | DateSpec::Holiday { .. }
             | DateSpec::HolidayNear { .. }
             | DateSpec::RelMonthDay { .. }
+            | DateSpec::RelMonthDayIfAny { .. }
             | DateSpec::CurrentDate
             | DateSpec::NextBusinessDay
             | DateSpec::ShiftedWeekday { .. } => TimeGrain::Day,

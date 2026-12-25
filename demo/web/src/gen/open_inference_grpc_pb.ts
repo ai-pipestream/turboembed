@@ -806,4 +806,3 @@ export const GRPCInferenceService: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_open_inference_grpc, 0);
-

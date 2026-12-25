@@ -6,9 +6,11 @@
 mod common;
 
 use common::*;
+use serde_json::{Value, json};
 use turbo_analysis::{Annotator, Document, Key, Span, Spans, View, ViewId};
 use turbo_analysis_embed::{EncoderOptions, SubwordAnnotator};
 use turbo_analysis_layers::{Sentences, Tokens};
+use turbo_scratch::Scratch;
 use turbo_tagger::{EntityTagger, HeadRunner, PosTagger, WordEncoder};
 
 fn sentences(spans: &[(u32, u32)]) -> Sentences {
@@ -154,4 +156,59 @@ fn rows_with_room_for_one_piece_are_read_in_one_piece_windows() {
     assert_eq!(f.len(), words.len() * enc.hidden());
     assert!(f.iter().all(|v| v.is_finite()));
     assert!(WordEncoder::open(&dir, &EncoderOptions { max_seq: 2, ..EncoderOptions::default() }).is_err());
+}
+
+/// The tiny ModernBERT as a byte-level BPE without an unknown token:
+/// the pieces of bytes 0 and 1 renamed so that no text reaches them, and
+/// no SPECIAL_UNK in the manifest. Such a tokenizer drops a byte its
+/// vocabulary lacks.
+fn bpe_without_an_unknown_token(name: &str) -> Scratch {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-modernbert-bundle");
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-tagger-{}-{name}", std::process::id())));
+    for f in ["weights/model.safetensors", "reference/reference.safetensors"] {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::copy(from.join(f), dir.join(f)).unwrap();
+    }
+    let mut tok: Value = serde_json::from_slice(&std::fs::read(from.join("tokenizer.json")).unwrap()).unwrap();
+    assert!(tok["model"]["unk_token"].is_null());
+    let chars = turbo::bpe::byte_chars();
+    let vocab = tok["model"]["vocab"].as_object_mut().unwrap();
+    for b in [0u8, 1] {
+        let id = vocab.remove(&chars[b as usize].to_string()).unwrap();
+        vocab.insert(format!("\u{e000}gone{b}"), id);
+    }
+    let tok = serde_json::to_vec(&tok).unwrap();
+    std::fs::write(dir.join("tokenizer.json"), &tok).unwrap();
+    let mut m: Value = serde_json::from_slice(&std::fs::read(from.join("manifest.json")).unwrap()).unwrap();
+    m["tokenizer"]["special_tokens"].as_array_mut().unwrap().retain(|s| s["role"] != "SPECIAL_UNK");
+    m["tokenizer"]["added_tokens"] = json!([{ "content": "<unk>", "id": 3, "special": true }]);
+    let file = m["files"].as_array_mut().unwrap().iter_mut().find(|f| f["path"] == "tokenizer.json").unwrap();
+    file["size"] = json!(tok.len());
+    file["sha256"] = json!(turbo::bundle::sha256_hex(&tok));
+    std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    dir
+}
+
+/// A word made only of bytes the vocabulary lacks has no piece when the
+/// tokenizer has no unknown token to write for them. Its row then holds
+/// the pad token, an id of the vocabulary, and the sequence is read. A
+/// tokenizer with an unknown token keeps writing that one.
+#[test]
+fn a_word_with_no_piece_is_read_when_the_tokenizer_has_no_unknown_token() {
+    let dir = bpe_without_an_unknown_token("no-unk-word");
+    let mut enc = WordEncoder::open(&dir, &EncoderOptions::default()).unwrap();
+    let pooling = turbo::manifest::WordPooling::Mean;
+    for word in ["\u{1}", "\u{0}\u{1}"] {
+        assert_eq!(enc.pieces(word).unwrap(), [1], "{word:?} is the pad token");
+    }
+    let read = enc.features(&[vec!["the", "\u{1}", "fox"]], pooling).unwrap().remove(0);
+    assert_eq!(read.len(), 3 * enc.hidden());
+    assert!(read.iter().all(|v| v.is_finite()));
+    // Inside a word the byte is dropped and the word's other pieces stay.
+    assert_eq!(enc.pieces("!\u{1}!").unwrap(), enc.pieces("!!").unwrap());
+
+    // The tiny BERT cleans the control character away and has [UNK].
+    let dir = bundle("unk-word", |_| {});
+    let mut enc = WordEncoder::open(&dir, &EncoderOptions::default()).unwrap();
+    assert_eq!(enc.pieces("\u{1}").unwrap(), [100], "the unknown token");
 }

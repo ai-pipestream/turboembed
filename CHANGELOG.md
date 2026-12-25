@@ -269,6 +269,15 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
+  (words cut where the case changes), and ModernBERT with
+  `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no
+  SPECIAL_UNK when it has a SPECIAL_PAD and its file names no unknown
+  token, a byte its vocabulary lacks then being dropped as upstream drops
+  it and `turbo_tokenizer_info.unk_id` being -1. The catalogue adds IBM's
+  `granite-embedding-small-english-r2` and
+  `granite-embedding-97m-multilingual-r2`, both downloaded only after
+  `--accept-terms` (#5031, docs/bundle.md, docs/zoo.md).
 - `turbo-bundle make` builds the BGE v1.5 bundles (small, base, large)
   with a second NPU graph, `openvino-embeddings-f16`, which starts at
   word embeddings gathered on the host. A load still takes the token-id
@@ -287,6 +296,17 @@ commit before them must be regenerated where a line says
   `--model id=potion-base-8M` now fetches that bundle instead of
   sealing the recipe from its upstream files (#4459, docs/zoo.md,
   docs/licences.md).
+- The zoo index lists the Spanish and Catalan word splitters,
+  `turbo-es-ancora-split-xlm-roberta-base-1` and
+  `turbo-ca-ancora-split-xlm-roberta-base-1`: one token split head each
+  over `FacebookAI/xlm-roberta-base`, trained on UD Spanish-AnCora and UD
+  Catalan-AnCora r2.16 (CC BY 4.0) and assembled with the encoder
+  (`KIND_HEAD`, `COMPONENT_TOKENIZER`, `CLASS_PERMISSIVE`), their files
+  published in this repository's releases. `WordSplitter::from_zoo_language`
+  opens them for `es` and `ca` with nothing to accept; they cut clitics
+  and contractions (`hacerse` into `hacer se`, `del` into `de el`). Test
+  accuracy 0.9982 (es) and 0.9987 (ca), level with the majority baseline
+  and ahead of it on words unseen in training (#1802, docs/licences.md).
 - `LoadBundleRequest.accept_licences` (field 15): the licences the
   person loading a bundle has read and accepts for that load; a refused
   load names each licence still to accept in `turbo-licence` metadata,
@@ -1029,6 +1049,16 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- `turbo.ontology.v1.TurboOntologyTrainerService`: vocabulary evidence
+  captured from analyzed documents, with PII left out unless a permission
+  reference allows its kind, and SKOS ontology revisions with concept
+  embeddings trained over it, by call or every N documents.
+  `--ontology-trainer-sink` serves `TurboSinkService.StreamDocuments` to
+  feed the evidence store, and `--ontology-trainer-dir` keeps the store,
+  the trained revisions and the automatic training settings across
+  restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
+  (docs/entity-graph.md, Vocabulary capture and ontology training)
+  (#4910).
 
 ### Changed
 

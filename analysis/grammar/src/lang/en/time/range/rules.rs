@@ -15,7 +15,18 @@ pub(super) const fn rr(
 /// All English range rules in chart order, with counted-move rules in place.
 pub(in crate::lang::en::time) fn rules() -> &'static [Rule] {
     static ALL: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
-    crate::lang::concat_rules(&ALL, &[BEFORE_COUNTED, counted::RULES, AFTER_COUNTED, counted_bound::RULES])
+    crate::lang::concat_rules(
+        &ALL,
+        &[
+            BEFORE_COUNTED,
+            counted::RULES,
+            AFTER_COUNTED,
+            counted_bound::RULES,
+            super::upper_suffix::RULES,
+            super::declined::RULES,
+            super::loose::RULES,
+        ],
+    )
 }
 
 static BEFORE_COUNTED: &[Rule] = &[

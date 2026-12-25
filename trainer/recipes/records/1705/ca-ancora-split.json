@@ -1,0 +1,236 @@
+{
+  "schema": "turboembed.trainer.receipt/1",
+  "command": [
+    "turbo-train-head",
+    "train-split",
+    "--corpus",
+    "ud-ca-ancora",
+    "--dir",
+    "UD_Catalan-AnCora-r2.16",
+    "--bundle",
+    "xlm-roberta-base",
+    "--out",
+    "ca-ancora",
+    "--commit",
+    "d78408f18478f4e60e2f8162b10b0fd54a0e1582",
+    "--device",
+    "cuda"
+  ],
+  "commit": "d78408f18478f4e60e2f8162b10b0fd54a0e1582",
+  "unix_time": 1793552275,
+  "corpus": {
+    "id": "ud-ca-ancora-split",
+    "name": "Universal Dependencies Catalan AnCora r2.16, token split",
+    "task": "tags",
+    "licence": "CC BY 4.0",
+    "spdx": "CC-BY-4.0",
+    "terms": "https://github.com/UniversalDependencies/UD_Catalan-AnCora/blob/r2.16/README.md",
+    "attribution": "Trained on Universal Dependencies Catalan AnCora r2.16, published at https://github.com/UniversalDependencies/UD_Catalan-AnCora; used under the Creative Commons Attribution 4.0 International licence (https://creativecommons.org/licenses/by/4.0/).",
+    "recorded": true,
+    "files": [
+      {
+        "path": "ca_ancora-ud-train.conllu",
+        "size": 39714229,
+        "sha256": "bb5d06fb14336bae2c3aa64aa7e65afe183295a4669ce4f45bf0ed57c18ccccd"
+      },
+      {
+        "path": "ca_ancora-ud-dev.conllu",
+        "size": 5421739,
+        "sha256": "bfcb95de30b6ea0b250619386a281add3e2bbd153804a89da4dbe2938ad28199"
+      },
+      {
+        "path": "ca_ancora-ud-test.conllu",
+        "size": 5515247,
+        "sha256": "f68ff102b9bf8bc197be3262a1caf25682683c4db4c648663c7a791bfbfa115f"
+      }
+    ],
+    "split": "the release's own train, dev and test files at r2.16 (624910328d67168a42cbc85ed88304ecee1ca26c)",
+    "train": {
+      "sentences": 13123,
+      "words": 417117
+    },
+    "dev": {
+      "sentences": 1709,
+      "words": 56379
+    },
+    "test": {
+      "sentences": 1846,
+      "words": 57894
+    },
+    "skipped": 0
+  },
+  "encoder": {
+    "model": "FacebookAI/xlm-roberta-base",
+    "revision": "1",
+    "manifest_sha256": "4c5a35e444094f547df03c0e1745a0d13375f17e06430f1d2dd0c185a643ad52",
+    "hidden": 768,
+    "layers": 12,
+    "width": 510,
+    "backend": "cuda",
+    "device": "NVIDIA GeForce RTX 4080 SUPER",
+    "precision": "f32 (model)"
+  },
+  "head": {
+    "name": "words",
+    "layer": "turboembed:words",
+    "kind": "HEAD_TOKEN_SPLIT",
+    "labels": [
+      "_",
+      "(h 2 ()) (t 2 ())",
+      "(h 1 ()) (m 1 0 (s 'a' 'e') ())",
+      "(h 2 ()) (t 3 ())",
+      "(m 0 1 () (s 'l' 'r')) (t 2 ())",
+      "(m 0 3 () (s '-se' '')) (t 2 ())",
+      "(m 0 2 () (s 'ls' 'r')) (t 3 ())",
+      "(h 1 ()) (m 1 0 (s 'A' 'e') ())",
+      "(h 7 ()) (t 2 ())",
+      "(m 0 4 () (s '-los' '')) (t 3 ())",
+      "(h 9 ()) (t 2 ())",
+      "(h 8 ()) (t 2 ())",
+      "(m 0 3 () (s '-lo' '')) (t 2 ())",
+      "(h 6 ()) (t 2 ())",
+      "(h 5 ()) (t 2 ())",
+      "(m 0 4 () (s '-les' '')) (t 3 ())",
+      "(m 0 3 () (s '-la' '')) (t 2 ())",
+      "(h 2 ()) (m 1 0 (s 'D' '') ())",
+      "(h 10 ()) (t 2 ())",
+      "(m 0 3 () (s '-ho' '')) (t 2 ())",
+      "(m 0 4 () (s '-nos' '')) (t 3 ())",
+      "(m 0 3 () (s '-hi' '')) (t 2 ())",
+      "(m 0 3 () (s '-li' '')) (t 2 ())",
+      "(m 0 3 () (s '-ne' '')) (t 2 ())",
+      "(m 0 5 () (s '-s\\'hi' '')) (t 4 (m 0 3 () (s '\\'hi' ''))) (t 2 ())",
+      "(m 0 5 () (s '-se\\'n' '')) (m 5 2 (s 'anar-' '') (s '\\'n' '')) (m 1 7 (s 'a' '') (m 4 2 (s 'ar-s' '') (s '\\'n' '')))",
+      "(h 6 ()) (t 3 ())",
+      "(m 0 2 () (s '\\'s' '')) (m 1 5 (s 'v' 's') (s 'ure\\'s' ''))"
+    ],
+    "scheme": "SCHEME_TAGS",
+    "word_pooling": "WORD_POOLING_FIRST",
+    "decode": "DECODE_EDIT_TREE",
+    "license_class": "CLASS_PERMISSIVE",
+    "artifact": "weights-f32",
+    "tensor_prefix": "heads.words"
+  },
+  "config": {
+    "seed": 1,
+    "epochs": 60,
+    "batch": 16,
+    "lr": 0.002,
+    "weight_decay": 0.01,
+    "clip": 5.0,
+    "warmup": 0.1,
+    "patience": 6,
+    "tolerance": 0.001,
+    "threads": 0,
+    "max_train": 0,
+    "dev_left_out": 4
+  },
+  "training": {
+    "train_loss": [
+      1.8362818757725332,
+      0.052933994417921175,
+      0.024652056237340497,
+      0.017102741459043367,
+      0.01343716805543146,
+      0.011032543468443618,
+      0.009257569884777413,
+      0.007960021085136756,
+      0.007017215915409482,
+      0.006247884860712858,
+      0.005648576693160626,
+      0.005119035808771251,
+      0.0047538208052296345,
+      0.004381700813325424,
+      0.004087152341300703,
+      0.003847721742355348
+    ],
+    "dev": [
+      0.9804273625826637,
+      0.9946846334352556,
+      0.9966045651710161,
+      0.9967645594823296,
+      0.9970312166678518,
+      0.9973156509990756,
+      0.9973512052904786,
+      0.9976000853302993,
+      0.9975823081845979,
+      0.9977600796416127,
+      0.9977956339330157,
+      0.9978667425158216,
+      0.9977956339330157,
+      0.9979022968072246,
+      0.9978667425158216,
+      0.9978667425158216
+    ],
+    "best_epoch": 13,
+    "epoch_seconds": [
+      2.667549943,
+      2.611347666,
+      2.008681462,
+      5.187213252,
+      3.401427973,
+      8.005055048,
+      12.030840748,
+      10.780840082,
+      3.981589724,
+      2.337160933,
+      1.466093194,
+      1.080573142,
+      2.9250926059999998,
+      2.866102657,
+      2.675467945,
+      1.6131679239999999
+    ]
+  },
+  "eval": {
+    "split": "test",
+    "model": {
+      "tags": {
+        "words": 57894,
+        "correct": 57816,
+        "accuracy": 0.9986527101254016,
+        "unseen_words": 2968,
+        "unseen_correct": 2904,
+        "unseen_labels": 74
+      }
+    },
+    "baseline": {
+      "tags": {
+        "words": 57894,
+        "correct": 57814,
+        "accuracy": 0.9986181642311811,
+        "unseen_words": 2968,
+        "unseen_correct": 2894,
+        "unseen_labels": 74
+      }
+    },
+    "comparison": {
+      "model": 0.9986527101254016,
+      "baseline": 0.9986181642311811,
+      "delta": 0.000034545894220472384,
+      "low": -0.00013839633249712602,
+      "high": 0.0002077346536024649,
+      "resamples": 1000,
+      "seed": 1
+    }
+  },
+  "timing_s": {
+    "read": 0.265148844,
+    "features": 7.205591749,
+    "train": 65.660281814,
+    "eval": 1.118966988,
+    "feature_words": 471642
+  },
+  "outputs": [
+    {
+      "path": "head.safetensors",
+      "size": 86360,
+      "sha256": "8b9b8399fc4ef15d3da3f4eb0924d719a0cfab15a3c905b32dc418521a224e36"
+    },
+    {
+      "path": "head.json",
+      "size": 1406,
+      "sha256": "52fd56875a7b831bfc3933e4542318b1af2590a0c6cc30791872a65319e6babe"
+    }
+  ]
+}

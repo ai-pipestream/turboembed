@@ -139,3 +139,21 @@ pub(crate) fn approximate_after_day(text: &str, starts: &[u32], ends: &[u32], tr
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 1..i + 2)
         && cached_day_phrase_at(text, starts, ends, triggers, i - 2)
 }
+
+/// A day of the month in figures with a masculine ordinal ending, as the
+/// grammar reads it: `1º`, `1o`, `1er`, `1ro`, `2do`, `15º`.
+pub(super) fn ordinal_day(token: &str) -> bool {
+    let digits = token.bytes().take_while(u8::is_ascii_digit).count();
+    let ending: String = token[digits..].chars().flat_map(char::to_lowercase).collect();
+    plain_day(&token[..digits]) && matches!(ending.as_str(), "º" | "o" | "er" | "ro" | "do" | "to" | "mo" | "vo" | "no")
+}
+
+/// A day of the month in one or two digits (`15`, `01`), `primero` or
+/// `una`.
+pub(super) fn plain_day(token: &str) -> bool {
+    token.eq_ignore_ascii_case("primero")
+        || token.eq_ignore_ascii_case("una")
+        || token.len() <= 2
+            && token.bytes().all(|b| b.is_ascii_digit())
+            && token.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d))
+}

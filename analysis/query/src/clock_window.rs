@@ -19,7 +19,7 @@ mod iso_date;
 mod less_head;
 mod quarter;
 mod spelled_hour;
-mod tail;
+pub(crate) mod tail;
 mod year_pair;
 
 use crate::lang_model::{
@@ -37,7 +37,10 @@ pub(crate) use iso_date::{include_iso_year, splits_iso_list};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use quarter::{lone_t_quarter, quarter_opens, quarter_token};
 pub(crate) use spelled_hour::above_twelve;
-pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
+pub(crate) use tail::{
+    extend_clock_tail, finish_head, include_word_before_day_range, include_word_before_length, joined_bound,
+    slash_day_trigger,
+};
 pub(crate) use year_pair::spanish_year;
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
@@ -170,7 +173,7 @@ fn is_es_duration_unit(lower: &str) -> bool {
 }
 
 /// A weekday a moved day anchors to: `a partir del lunes`.
-fn is_es_weekday(lower: &str) -> bool {
+pub(crate) fn is_es_weekday(lower: &str) -> bool {
     matches!(
         compose_es_accents(lower).as_ref(),
         "domingo" | "jueves" | "lunes" | "martes" | "miércoles" | "miercoles" | "sábado" | "sabado" | "viernes"
@@ -396,6 +399,10 @@ pub(crate) fn spelled_day_after_clock(
     if day < 3 || !(is(day - 1, "del") || is(day - 1, "de")) {
         return false;
     }
+    // An ordinal in figures counts other things too (`del 2º piso`): it
+    // is a day at the end of the text or before the words of its month.
+    let ordinal = article::ordinal_day(token_at(text, starts, ends, day))
+        && (day + 1 == starts.len() || is(day + 1, "de") || is(day + 1, "del"));
     // The tokenizer splits `6:30` into the hour and minute.
     let last = day - 2;
     let colon = &text[ends[last - 1] as usize..starts[last] as usize] == ":";
@@ -405,8 +412,8 @@ pub(crate) fn spelled_day_after_clock(
         || !(token_has_digit(text, starts, ends, hour) || token_is_spelled_hour(text, starts, ends, hour))
         || !horizontal_gaps(text, starts, ends, hour - 1..hour)
         || !(with_lowercase(token_at(text, starts, ends, day), is_es_day_number)
-            || is(day, "primero")
-            || is(day, "una"))
+            || article::plain_day(token_at(text, starts, ends, day))
+            || ordinal)
     {
         return false;
     }

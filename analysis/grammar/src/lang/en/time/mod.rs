@@ -194,7 +194,8 @@ impl Grammar for EnglishTimes {
         if !self.query {
             return document;
         }
-        QUERY_RULES.get_or_init(|| document.iter().map(compose::query_rule).collect())
+        QUERY_RULES
+            .get_or_init(|| document.iter().map(|rule| range::loose_query_rule(compose::query_rule(rule))).collect())
     }
 
     fn dims(&self) -> u16 {
@@ -236,6 +237,7 @@ impl Grammar for EnglishTimes {
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time
             && keep(self.rules(), node, ctx)
+            && (!self.query || context::present_stands(self.rules(), node, ctx))
             && !date::cuts_impossible_spelled_day(ctx)
             && !(node.dim == RANGE && date::clipped_range(ctx, &node.value))
             && !(matches!(node.dim, DOM | DATE) && date::impossible_bare_day(ctx, &node.value))
@@ -417,6 +419,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // word and yields only to a phrase its own last word starts.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
             range::suffix_stands(ctx)
+        }
+        "moded_or_earlier" | "moded_or_before" | "moded_and_earlier" | "moded_and_before" => {
+            range::upper_suffix_stands(ctx)
         }
         // `at the end of 2000` is `the end of 2000` without its article.
         // An edge whose unit the next words go on naming stands down, as a

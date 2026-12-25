@@ -17,7 +17,9 @@ account (which neither the gate nor the queued-review guard trusts):
 
 A hand-off is announced once for each head; a later code commit before any
 new verdict updates the same comment. A pull request waiting on anything else
-(the queue, CI, its base) carries neither label. A BLOCK names a code problem
+(the queue, CI, its base) carries neither label. A ready pull request into
+develop waits on its merge there, and is reviewed after it, as part of
+develop: it carries no label and shows in the daily list. A BLOCK names a code problem
 when it names a file, or an expected and an actual result, or when it is none
 of the kinds AGENTS.md says are no BLOCK (unfinished CI, standing aside, a
 conflict with main). It is of such a kind only when it gives one and says
@@ -26,13 +28,19 @@ conflict marker", or unfinished CI beside a wrong result, names a code
 problem. A BLOCK of those kinds waits on its own reviewer, who alone can
 withdraw it.
 
+--conflicts hands off each open pull request that conflicts with main and
+is not labelled waiting:author yet. It runs after main moves, since GitHub
+sends no event when a pull request starts to conflict.
+
 --daily lists every open pull request that has waited longer than --hours
 (default 6) on one party, in one issue that the job opens, rewrites each day
 and closes when nothing waits that long. It refreshes every label too.
 
 Usage:
-  pr_handoff.py --event      act on the workflow's event (a verdict or a push)
+  pr_handoff.py --event      act on the workflow's event (a verdict, a push or
+                             the end of a pull request's ci run)
   pr_handoff.py --pr N       act on one pull request
+  pr_handoff.py --conflicts
   pr_handoff.py --daily [--hours H]
 Add --git-dir PATH for a clone in which carried verdicts can be checked (as
 for approval_gate.py; without one a verdict holds only at the commit it
@@ -45,6 +53,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 from datetime import datetime, timezone
@@ -73,6 +82,7 @@ KIND_TEXT = {
     "queue": "approved, not queued",
     "merging": "running",
     "base": "stacked",
+    "develop": "merge into develop",
 }
 
 EXTENSIONS = (
@@ -100,6 +110,12 @@ HEADER_RE = re.compile(r"(?i)^\s*(?:ROLE|COMMIT|HEAD|BASE|VERDICT|DECISION):")
 # A BLOCK that gives such a kind and no more than this many other words says
 # nothing else.
 SPARE_WORDS = 12
+# The ci workflow, whose end can turn the check gate red or green at a head.
+CI_PATH = ".github/workflows/ci.yml"
+# GitHub works out whether a pull request conflicts only once asked, so the
+# conflict sweep asks again after a pause for each one that has no answer yet.
+MERGEABLE_TRIES = 3
+MERGEABLE_PAUSE = 20
 
 
 def sentences(body: str) -> list[str]:
@@ -228,7 +244,7 @@ def writers(pr: dict) -> list[str]:
 
 
 def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: bool | None,
-               check: tuple[str, str] | None, last_code_at: str) -> dict | None:
+               check: tuple[str, str] | None, last_code_at: str, main_touched_at: str = "") -> dict | None:
     """Whom the pull request waits on, and since when: {"kind", "names",
     "since", "why", "blocks"}. None for a draft, which waits on its author by
     choice. `approved` is the approval gate's answer at the head, `check` the
@@ -236,11 +252,19 @@ def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: b
     `last_code_at` when the newest commit that changes code reached the
     branch. A conflict with main (`mergeable` false; null means GitHub has not
     worked it out) and a failed check are the author's turn whatever the
-    verdicts say, since any fix is a new head. Their wait is counted from the
-    newest code commit and the check's end."""
+    verdicts say, since any fix is a new head. A failed check waits from the
+    check's end. GitHub does not say when a conflict began, so its wait starts
+    at the newest of the code commit and `main_touched_at`, when main last
+    took a commit that changes one of the pull request's files."""
     if pr.get("draft"):
         return None
     base = (pr.get("base") or {}).get("ref")
+    if base == "develop":
+        # Reviewed after it merges, as part of develop (AGENTS.md, "The
+        # develop branch"): until then it waits on that merge, with no label.
+        since = max(pr["created_at"], last_code_at, key=when)
+        return {"kind": "develop", "names": ["merge into develop"], "since": since,
+                "why": "ready, waits to merge into develop", "blocks": []}
     if base != "main":
         return {"kind": "base", "names": [f"base {base}"], "since": pr["created_at"], "why": f"stacked on {base}",
                 "blocks": []}
@@ -251,7 +275,7 @@ def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: b
         return {"kind": "author", "names": writers(pr) or ["author"], "since": findings[0]["when"], "why": why,
                 "blocks": findings}
     if pr.get("mergeable") is False:
-        since = max(pr["created_at"], last_code_at, key=when)
+        since = max(pr["created_at"], last_code_at, main_touched_at or last_code_at, key=when)
         return {"kind": "author", "names": writers(pr) or ["author"], "since": since, "why": "conflict with main",
                 "blocks": []}
     if check and check[0] == "failure":
@@ -354,6 +378,36 @@ def last_code_commit_at(git: gate.Git, head: str, main: str, commits: list[dict]
     return fallback
 
 
+def main_touched_at(git: gate.Git, head: str, main: str) -> str:
+    """When main last took a commit that changes a file the pull request
+    changes, after the two parted: the earliest a conflict can have begun.
+    Each commit on main's own line counts with what it brought in. Empty
+    without a clone or with no such commit."""
+    if not git.path:
+        return ""
+    try:
+        git.ensure(head, main)
+        base = git.run("merge-base", head, main).stdout.strip()
+        mine = git.run("diff", "--name-only", "-z", "--no-renames", base, head).stdout
+        log = git.run("log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--name-only", "-z",
+                      "--format=%x01%cI", f"{base}..{main}").stdout
+        return first_touch(log, {name for name in mine.split("\0") if name})
+    except gate.GitError as e:
+        print(f"pr-handoff: {e}; counting a conflict from the code commit", file=sys.stderr)
+    return ""
+
+
+def first_touch(log: str, files: set[str]) -> str:
+    """The date of the first commit in `log` that changes one of `files`.
+    `log` is `git log --format=%x01%cI --name-only -z`, newest first: each
+    commit is a 0x01 byte, its date, a NUL and its NUL-separated file names."""
+    for commit in log.split("\x01")[1:]:
+        stamp, _, names = commit.partition("\0")
+        if files & {name.strip("\n") for name in names.split("\0")}:
+            return stamp.strip()
+    return ""
+
+
 def check_gate(head: str) -> tuple[str, str] | None:
     runs = (gate.get(f"repos/{gate.REPO}/commits/{head}/check-runs?check_name=check&per_page=100") or {}).get(
         "check_runs") or []
@@ -395,7 +449,8 @@ def evaluate(n: int, git: gate.Git) -> tuple[dict, dict | None, list[dict], list
         except (RuntimeError, urllib.error.HTTPError) as e:
             print(f"pr-handoff: #{n}: could not read the merge queue: {e}", file=sys.stderr)
     last_code_at = last_code_commit_at(git, head, main, commits) or pr["created_at"]
-    state = next_party(pr, standing, voided, approved, queued, check, last_code_at)
+    touched = main_touched_at(git, head, main) if pr.get("mergeable") is False else ""
+    state = next_party(pr, standing, voided, approved, queued, check, last_code_at, touched)
     if state and state["kind"] == "review":
         state["voided"] = sorted(voided.values(), key=lambda r: when(r["when"]))
     return pr, state, events, handoffs
@@ -478,6 +533,39 @@ def hand_off(n: int, git: gate.Git, writer: Writer, as_json: bool) -> dict | Non
     return state
 
 
+def newly_conflicting(prs: list[dict]) -> list[int]:
+    """The pull requests to hand off after main moved: open, not drafts,
+    conflicting with main, and not labelled waiting:author yet. One that is
+    labelled already, or that GitHub has not worked out (`mergeable` null),
+    is left alone."""
+    return sorted(
+        pr["number"] for pr in prs
+        if pr.get("state") == "open" and not pr.get("draft") and pr.get("mergeable") is False
+        and AUTHOR_LABEL not in {label["name"] for label in pr.get("labels") or []}
+    )
+
+
+def conflicts(git: gate.Git, writer: Writer, as_json: bool, pause: float = MERGEABLE_PAUSE):
+    """Hands off each open pull request that main's last move made conflict."""
+    waiting = [item["number"] for item in gate.get_all(f"repos/{gate.REPO}/pulls?state=open") if not item.get("draft")]
+    known: list[dict] = []
+    for attempt in range(MERGEABLE_TRIES):
+        if attempt:
+            time.sleep(pause)
+        read = [gate.get(f"repos/{gate.REPO}/pulls/{n}") for n in waiting]
+        known += [pr for pr in read if pr.get("mergeable") is not None]
+        waiting = [pr["number"] for pr in read if pr.get("mergeable") is None]
+        if not waiting:
+            break
+    if waiting:
+        print(f"pr-handoff: GitHub has not worked out whether these conflict: {', '.join(f'#{n}' for n in waiting)}")
+    found = newly_conflicting(known)
+    listed = ", ".join(f"#{n}" for n in found) or "none"
+    print(f"pr-handoff: {len(known)} pull requests read, now conflicting: {listed}")
+    for n in found:
+        hand_off(n, git, writer, as_json)
+
+
 def hours_since(stamp: str, now: datetime) -> float:
     return (now - when(stamp)).total_seconds() / 3600
 
@@ -558,16 +646,32 @@ def daily(hours: int, git: gate.Git, writer: Writer, as_json: bool):
     publish_daily(body, len(rows), hours, writer)
 
 
-def event_pr() -> int | None:
-    with open(os.environ["GITHUB_EVENT_PATH"]) as f:
-        event = json.load(f)
+def event_prs(event: dict) -> list[int]:
+    """The pull requests the workflow's event is about. A pull request update
+    is read as the approval gate reads it, from GitHub's run record and the
+    live pull request. The end of a pull request's ci run, passed or failed,
+    names the pull requests GitHub links to the run, or else the open ones
+    whose head is the run's commit."""
     if "workflow_run" in event:
-        pr = gate.signaled_pr(event, [])
-        return pr["number"] if pr else None
+        run = event["workflow_run"]
+        if run.get("path") != CI_PATH:
+            pr = gate.signaled_pr(event, [])
+            return [pr["number"]] if pr else []
+        if run.get("event") != "pull_request" or run.get("conclusion") not in ("success", "failure"):
+            return []
+        linked = sorted({p["number"] for p in run.get("pull_requests") or [] if p.get("number")})
+        if linked:
+            return linked
+        sha = run.get("head_sha") or ""
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            return []
+        found = gate.get_all(f"repos/{gate.REPO}/commits/{sha}/pulls")
+        return sorted(p["number"] for p in found
+                      if p.get("state") == "open" and (p.get("head") or {}).get("sha") == sha)
     if event.get("pull_request"):
-        return event["pull_request"]["number"]
+        return [event["pull_request"]["number"]]
     issue = event.get("issue") or {}
-    return issue.get("number") if "pull_request" in issue else None
+    return [issue["number"]] if "pull_request" in issue else []
 
 
 def main(argv: list[str]) -> int:
@@ -579,11 +683,18 @@ def main(argv: list[str]) -> int:
             hours = int(argv[argv.index("--hours") + 1]) if "--hours" in argv else 6
             daily(hours, git, writer, as_json)
             return 0
-        n = int(argv[argv.index("--pr") + 1]) if "--pr" in argv else event_pr()
-        if n is None:
-            print("pr-handoff: not a pull request event, nothing to do")
+        if "--conflicts" in argv:
+            conflicts(git, writer, as_json)
             return 0
-        hand_off(n, git, writer, as_json)
+        if "--pr" in argv:
+            numbers = [int(argv[argv.index("--pr") + 1])]
+        else:
+            with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+                numbers = event_prs(json.load(f))
+        if not numbers:
+            print("pr-handoff: not a pull request event, nothing to do")
+        for n in numbers:
+            hand_off(n, git, writer, as_json)
         return 0
     except Exception as e:  # noqa: BLE001 - report the failure and fail the run
         detail = f"GitHub API error {e.code}" if isinstance(e, urllib.error.HTTPError) else f"{type(e).__name__}: {e}"
