@@ -1270,6 +1270,157 @@ by canonical constant or tag order. Values with zero matches are omitted.
   values, and invalid `--limit` or `--offset` integers exit non-zero with a
   diagnostic on standard error.
 
+## Card quality scores
+
+Every entry in an index has a deterministic card quality score from `0`
+to `100` (`turbo_zoo::CardQualityScore`, `analysis/zoo/src/score/mod.rs`)
+that summarizes what the entry and its card document. It measures
+documentation and measurement completeness, never model quality itself.
+
+The score is always computed from the `Artifact` index entry and optional
+verified card or bundle files (`README.md`, `manifest.json`, `card.json`,
+`gate.json`); no manual score field exists in `zoo.json`. A card's YAML
+frontmatter is the block it opens with as given, found before anything is
+taken out of it. Three parts of a Markdown card are not read as evidence:
+
+- A `## Card Quality Score` section, rendered or typed: everything from that
+  heading to the next heading of its level or above, or to the end of the
+  card. A score marker is a comment and ends no section, so text typed under
+  the heading is the score's with or without markers, and a section of its
+  own behind it is the card's. A table with the score's `Part`, `Score`,
+  `Weight` and `Details` columns is not read either, and a score marker
+  counts only on a line of its own; text after it on the same line is text.
+  Rendering a card again replaces the section, so text typed in it goes. The
+  text around it stays byte for byte, with a blank line where a section stood
+  between two lines of text so they never join into one paragraph, heading or
+  table. The block goes before the first section after the card's title, or
+  at the end of the card, in front of a code fence that never closes. A body
+  that would open like frontmatter once a marker is out keeps a blank first
+  line, so it stays a body.
+- The file table under `## Files`.
+- Text copied from the index entry, which a rendered card puts between
+  `<!-- turbo-zoo:index:start -->` and `<!-- turbo-zoo:index:end -->`. The
+  entry is scored itself, so its description, attribution and revision
+  reasons count once and only for what they are. A block counts as copied
+  only when it is closed and holds exactly what the renderer writes there for
+  the entry; markers around any other text, or left open, are comments like
+  any other.
+
+An incomplete-disclosure caveat is read in the card the entry and its verified
+files render to, and in a given card's own text: frontmatter, tables, code and
+copied index text included. A phrase counts as a reader sees it: across a line
+break in a wrapped paragraph or a quote, and with marks of emphasis or code, a
+comment, a tag, a link, quote marks or a character reference in it (`does
+**not** enumerate`, `source is [unconfirmed][note]`). A frontmatter scalar
+counts as YAML reads it, with the escapes of a double-quoted scalar decoded
+(`"source\x20is unconfirmed"` is `source is unconfirmed`). A score section is
+no text of the card, so a caveat typed in one is not read, and the
+`licence_and_data` details name a counted caveat in words that are none. A
+caveat goes when its text goes: take the sentence out of the card and the next
+score counts none.
+
+A verified `manifest.json`, `card.json` or `gate.json` speaks for itself: a
+card cannot add to what the file says. A rendered card also names what it
+read from those files, one line for each, so it scores the same on a machine
+that has not fetched the bundle. Its evaluation table, the one with the
+columns `Head`, `Dataset`, `Split`, `Metric`, `Score` and `Baseline` as the
+renderer writes them, is read for metrics alone: a corpus name in it that
+reads like a speed or a receipt is a name.
+
+The first heading of a card, when it is at the top level, is the card's title
+and stays with its text, even when it reads `# Card Quality Score`. A title in
+the index that would read as the heading of a score section (`## Card Quality
+Score`) is written with the entry's id behind it.
+
+### Text about something absent
+
+Text counts for what it says is there. The rules are word lists, not a
+reading of the language, and they err on the side of no points:
+
+- A paragraph, a quote and a list item are read whole, over their line
+  breaks, clause by clause. A clause ends at a semicolon or a full stop.
+- A clause that says something is absent or still to come scores nothing:
+  `planned`, `pending`, `untested`, `withdrawn`, `not yet run`, `will be
+  measured`, `scheduled`, `in progress`, `example only`, `no receipt`,
+  `receipt: none`, and text that is struck out. When such a clause points back
+  (`This is not yet run.`), the clauses before it score nothing either. One
+  that goes on with a setting (`It was not evaluated on OntoNotes.`) takes
+  nothing from them. A denial counts within its part of the clause, between
+  commas, colons and brackets: `without batching, measured on CPU` is a
+  measurement.
+- A line that only gives a status is about the text beside it. One that ends
+  in a colon (`Not shipped:`) sets the paragraph, list or table after it
+  aside. The first text of a section (`Planned, not yet run.`) sets the
+  section aside, or, under the card's title, the text up to the next heading.
+  Any other sets aside the text before it, or, when that names no evidence,
+  the text after it.
+- `Hardware: none`, `Receipts: none` or `No hardware records` says so for the
+  rest of its section: a number for the base model after it scores nothing.
+  Such a line names the evidence and nothing else: a measured number scores
+  after `No special hardware needed.`
+- A receipt or a benchmark record that is said to be `removed`, `deleted`,
+  `missing`, `absent`, `unavailable`, `dropped`, `lost`, `withheld`, `omitted`,
+  `excluded`, `left out`, `private`, `internal`, `purged`, `reverted`, `coming`
+  or `no longer` there is none.
+- A target, an estimate or a limit is no measurement (`Target: under 5 ms on
+  CPU`, `estimated 5 ms`, `a timeout of 5 ms`), unless it stands behind a
+  measured number and has its own (`5 ms, down from an estimated 8 ms`).
+  Neither is a table column headed `Target` or `Planned`. The number has to
+  stand with its unit, before it (`5 ms`, `1,200 rows/s`) or behind its name
+  (`p50: 1.8`): `the p50 on a Xeon Gold 6338 is in section 4` gives none. In a
+  table, the unit may stand in the column's header (`CPU p50`) or in the line
+  before the table, when that ends in a colon (`p50 in ms, 32 rows:`). A
+  target that a model is compiled for is one (`the CPU target runs at 5 ms`).
+- A table row with such a cell (`planned`, `not shipped`) scores nothing.
+- A section under a heading like `## Planned hardware`, `## Roadmap`, `##
+  Future work` or `## Next steps` scores nothing, down to the next heading of
+  its level or above. The card's title is a name and sets nothing aside.
+
+### Scoring parts and weights
+
+The five parts sum to `100` points (`SCORE_MAX`):
+
+| Part | Weight | Rule |
+|---|---:|---|
+| `metrics` (metrics against a named eval) | `25` | `25` points when at least one quantitative evaluation metric (`accuracy`, `acc`, `f1`, `f1-score`, `f_measure`, `span_f1`, `entity_f1`, `token_f1`, `conll_f1`, `macro_f1`, `micro_f1`, `las`, `uas`, `ndcg`, `mrr`, `map`, `recall`, `precision`, `average_precision`, `spearman`, `pearson`, `roc_auc`, `auroc`, `pr_auc`, `brier`, `exact_match`, `gate_score`, `wer`, `cer`, `bleu`, `rouge_l`, or with a cutoff `ndcg@k`, `mrr@k`, `recall@k`, `precision@k`, `map@k`, `hit@k`, `hits@k`, `p@k`, `r@k`) with a finite numeric score is paired with a named evaluation dataset, benchmark, or held-out split (from `manifest.json` `head_provenance`, `gate.json`, `card.json`, YAML `model-index`, a card evaluation table, or a structured metric clause in `attribution`, `description`, or card prose). `0` points when absent or unpaired with a named evaluation. |
+| `licence_and_data` (licence and training data named) | `25` | `10` points when the artifact's own `license` is a non-refused SPDX identifier, `license_terms` is present, and `attribution` is non-empty whenever `Licence::requires_attribution` holds, plus up to `15` points for data provenance. For `KIND_MODEL`, `KIND_HEAD`, and `KIND_CENTROIDS`: `15` points when at least one concrete training dataset is named in `trained_on` (with non-refused `license` and `license_terms` distinct from a Hugging Face model repository or self-referential `LicenseRef-RestrictedPublic` model card) or in YAML `datasets:` / a `## Training Data` card section, with no incomplete-disclosure caveat (`does not enumerate`, `source is unconfirmed`, `states no source`); `8` points when `trained_on` names only a base checkpoint or restricted-card notice, or carries an incomplete-disclosure caveat; `0` points when no training data is named. For `KIND_DATASET` and hand-written `KIND_LEXICON` (`trained_on` empty): `15` points when `attribution` or the card names source provenance without an unconfirmed-source caveat (`8` points with a caveat, `0` points when absent). Derived `KIND_LEXICON` entries with `trained_on` follow the `trained_on` rule. |
+| `eval_receipts` (eval receipts linked) | `20` | `10` points for a pinned verification or parity file in the artifact (`reference/reference.safetensors`, `gate.json`, `receipt.json`, or `card.json` in `files[]` with SHA-256 and SHA-512 digests, or verified `manifest.json` `reference`), plus `10` points for a linked or embedded evaluation receipt (`manifest.json` `head_provenance` with commit and corpus SHA-256 digests, verified `gate.json`/`card.json`, or a card reference to `<dir>/receipt.json`, `gate.json`, `summary.json`, `trainer/recipes/records/<dir>/<file>.json`, or `analysis/eval/records/<dir>/<file>.json`). A card that links an evaluation receipt together with the SHA-256 or git commit that pins it earns the full `20` points; a digest belongs to the file it stands behind in the clause or table row, or to the first file when it stands before every name. `0` points otherwise. |
+| `hardware_records` (hardware records present) | `20` | `20` points when the card documents measured hardware execution on a named device or backend (`CPU`, `CUDA`, `Metal`, `Level Zero`, `NPU`, `Hailo`, or named processor/accelerator) paired with latency (`ms`, `p50`, `p99`, `mean_ms`), throughput (`rows/s`, `words/s`, `tokens/s`, `tok/s`, `docs/s`, `samples/s`, `sentences/s`, `qps`), device conformance (`min_cosine`, `max_abs_diff`), or a link to `benchmarks/records/<record>.json` or `benchmarks/ranges/<record>.json`. `10` points when target hardware is declared or compiled without benchmark measurements (compiled `.hef` or OpenVINO IR `.xml` in `files[]`, explicit `device_tier` on the entry, or verified `manifest.json` `artifacts[].backends` that name `cpu`, `cuda`, `metal`, `levelzero`, `npu` or `hailo`). `0` points otherwise. |
+| `revision_notes` (revision notes) | `10` | `10` points when the artifact has non-empty chronological `revisions` (each with a validated `YYYY-MM-DD` `date` and non-empty `reason`), or the card contains a `Revision Notes` (`Revisions`, `Revision History`, `Changelog`, `Release Notes`, `Version History`) section with at least one note that names its revision by a date (`2026-05-01`), a version number (`v1.2`, `version 2`), or a commit or SHA-256, and does not say that nothing changed. `0` points otherwise. |
+
+### Viewing scores, rendering Hugging Face cards, and CI reporting
+
+- `turbo-zoo [--index <zoo.json>] show <ref> [--card <README.md>]`:
+  prints `quality score: <total>/100 (source: <source>)` followed by all
+  five `part: <earned>/<weight>` lines and their explanations. When
+  `--card` is omitted and verified `README.md`, `manifest.json`,
+  `card.json`, or `gate.json` files for `<ref>` already sit in
+  `$TURBO_ZOO_HOME/artifacts/`, `show` incorporates them automatically
+  (`source: index+cache`) without network access; otherwise it scores
+  the index entry (`source: index`). Passing `--card <README.md>`
+  previews the score with a local Markdown card (`source: index+card`).
+- `turbo-zoo [--index <zoo.json>] card <ref> [--card <README.md>]`:
+  renders a Hugging Face `README.md` model card (YAML frontmatter
+  including `license`, `language`, `library_name`, `pipeline_tag`, and
+  `model-index` when metrics are present, plus `## Card Quality Score`,
+  verified cached bundle metadata when present in
+  `$TURBO_ZOO_HOME/artifacts/`, and the entry's pinned file digests), or
+  updates an existing `--card <README.md>` in place with a freshly
+  computed `## Card Quality Score` table using the same verified cached
+  bundle files as `show` (`turbo_zoo::render_hugging_face_card`,
+  `turbo_zoo::upsert_score_section`,
+  `turbo_zoo::upsert_score_section_with`). When assembling a head bundle,
+  `turbo-train-head assemble --zoo-id <id> ... --card-out <README.md>`
+  (`trainer/recipes/src/assemble_zoo.rs`) writes the Hugging Face card
+  directly from the verified receipts and bundle manifest.
+- `turbo-zoo [--index <zoo.json>] scores [--json]`: computes and prints
+  the per-entry quality score table and aggregate distribution across
+  every active entry in the index (`Index::card_scores`), or serializes
+  `CatalogScoreReport` as pretty JSON with `--json`. The `lint` job in
+  `.github/workflows/ci.yml` runs `turbo-zoo scores` and
+  `analysis/zoo/tests/card_scores.rs` on every pull request, merge queue
+  group, and scheduled run.
+
 ## Reading the index from external clients
 
 The index is structured so external tools can query it without scraping HTML

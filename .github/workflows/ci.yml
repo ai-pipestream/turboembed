@@ -125,6 +125,10 @@ jobs:
         run: bash scripts/hailo-host-ci.sh
       - name: repository-wide limit and identifier checks
         run: cargo test --locked -p turbo-analysis --test known_limits --test legacy_layer_ids --test legacy_model_ids
+      - name: zoo card quality scores
+        run: |
+          cargo run --locked -p turbo-zoo -- scores
+          cargo test --locked -p turbo-zoo --test card_scores
       - name: Hourly failure report names failed lanes
         run: scripts/report-main-hourly-test.sh
       - name: Release dry run report names the lanes that did not pass
