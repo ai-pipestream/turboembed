@@ -33,8 +33,10 @@ import {
   stepInLane,
   stepLane,
   stripesOf,
+  textOf,
   type Item,
   type LayerFact,
+  type Score,
   type ScoreInput,
 } from "../src/viz/scorestory.js";
 
@@ -463,4 +465,8 @@ test("the score's other sentences are made here: its name for a screen reader, w
   const failed = scoreOf(lesson({ "turbo:entities": { status: LayerWireStatus.FAILED, items: 0 } }));
   assert.equal(notWritten(failed.lanes[E]), "The step did not write this layer: its status is failed.");
   assert.equal(NO_ITEMS, "This layer has no annotations.");
+});
+
+test("an annotation that starts with U+FEFF keeps it", () => {
+  assert.equal(textOf({ utf8: new TextEncoder().encode("\ufeffFogg") } as Score, 0, 7), "\ufeffFogg");
 });

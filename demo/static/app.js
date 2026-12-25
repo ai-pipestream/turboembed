@@ -14776,7 +14776,6 @@ var KINDS2 = {
 function kindOf2(id) {
   return KINDS2[id] ?? (id.startsWith("turbo:embeddings") ? "embeddings" : "other");
 }
-var decoder = new TextDecoder();
 function grouped(n3) {
   return String(n3).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
@@ -14886,7 +14885,7 @@ function scoreOf(input2) {
   return s2;
 }
 function textOf(s2, start4, end) {
-  return decoder.decode(s2.utf8.subarray(Math.max(0, start4), Math.min(s2.utf8.length, end)));
+  return spanDecoder.decode(s2.utf8.subarray(Math.max(0, start4), Math.min(s2.utf8.length, end)));
 }
 function cut(text) {
   const chars2 = [...text];
@@ -15690,7 +15689,7 @@ function reservedSays(sent5) {
 }
 
 // demo/web/src/viz/blocktree.ts
-var decoder2 = new TextDecoder();
+var decoder = new TextDecoder();
 function pageOf(text, found3) {
   const blocks3 = [];
   const within3 = /* @__PURE__ */ new Map();
@@ -15705,7 +15704,7 @@ function pageOf(text, found3) {
   }
   return { text, blocks: blocks3, levels: blocks3.reduce((n3, b) => Math.max(n3, b.level), 0), bytes: new TextEncoder().encode(text), within: within3 };
 }
-var textAt = (page2, start4, end) => decoder2.decode(page2.bytes.subarray(start4, end));
+var textAt = (page2, start4, end) => decoder.decode(page2.bytes.subarray(start4, end));
 var textOf2 = (page2, b) => textAt(page2, b.start, b.end);
 var childrenOf = (page2, i) => page2.within.get(i ?? -1) ?? [];
 function pathOf(page2, i) {
@@ -22128,8 +22127,8 @@ var embed2 = recipe({
   // The Embed tab takes texts one per line, and compares models side by side.
   tab: (settings) => ({ tab: "embed", label: "Embed", fields: { "embed-texts": settings.all("text").join("\n") } }),
   draw(box6, answer3, request, ctx) {
-    const decoder3 = new TextDecoder();
-    const texts3 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder3.decode(b));
+    const decoder2 = new TextDecoder();
+    const texts3 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder2.decode(b));
     const figure27 = el("div", {});
     const vectors = vectorsOf(answer3);
     matched(texts3, vectors);
@@ -22920,7 +22919,7 @@ var pct = (b, len) => `${len > 0 ? 100 * b / len : 0}%`;
 function scoreStage(s2) {
   const uid = `sc${++made4}`;
   const len = s2.utf8.length;
-  const paras = s2.paragraphs.map((p) => el("p", { class: "sc-para", text: new TextDecoder().decode(s2.utf8.subarray(p.start, p.end)) }));
+  const paras = s2.paragraphs.map((p) => el("p", { class: "sc-para", text: spanDecoder.decode(s2.utf8.subarray(p.start, p.end)) }));
   const caret = el("span", { class: "sc-caret", "aria-hidden": "true" });
   caret.hidden = true;
   const text = el("div", { class: "sc-text" }, paras, caret);

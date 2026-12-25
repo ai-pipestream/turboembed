@@ -13,6 +13,7 @@
 
 import { el } from "../dom.js";
 import { chainOf, columnReads, countWords, fromWords, IDLE, innermost, itemReads, notWritten, scoreLabel, stepInLane, stepLane, type Item, type Lane, type Ref, type Score } from "../viz/scorestory.js";
+import { spanDecoder } from "../viz/units.js";
 import { ease } from "./sumstrip.js";
 import { onTap, pointIn } from "./pointing.js";
 import { move, type Move } from "./tween.js";
@@ -66,7 +67,7 @@ export function scoreStage(s: Score): ScoreStage {
   const len = s.utf8.length;
 
   // The text, one paragraph per element, with a caret for the cursor's byte.
-  const paras = s.paragraphs.map((p) => el("p", { class: "sc-para", text: new TextDecoder().decode(s.utf8.subarray(p.start, p.end)) }));
+  const paras = s.paragraphs.map((p) => el("p", { class: "sc-para", text: spanDecoder.decode(s.utf8.subarray(p.start, p.end)) }));
   const caret = el("span", { class: "sc-caret", "aria-hidden": "true" });
   caret.hidden = true;
   const text = el("div", { class: "sc-text" }, paras, caret);

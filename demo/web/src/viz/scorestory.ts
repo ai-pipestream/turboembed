@@ -8,6 +8,7 @@
 
 import { LayerWireStatus, type TypedAnnotation, type TypedDocumentResult } from "../gen/turbo_typed_annotations_pb.js";
 import { list } from "./cutstory.js";
+import { spanDecoder } from "./units.js";
 
 /** How each layer is drawn; a layer this module does not know is `other`. */
 export type LaneKind = "structure" | "sentences" | "tokens" | "boundaries" | "entities" | "subwords" | "chunks" | "levels" | "embeddings" | "other";
@@ -116,8 +117,6 @@ const KINDS: Record<string, LaneKind> = {
 export function kindOf(id: string): LaneKind {
   return KINDS[id] ?? (id.startsWith("turbo:embeddings") ? "embeddings" : "other");
 }
-
-const decoder = new TextDecoder();
 
 /** Groups a whole number in threes with commas: 11591 is "11,591". */
 export function grouped(n: number): string {
@@ -255,7 +254,7 @@ export function scoreOf(input: ScoreInput): Score {
 
 /** The text of bytes `[start, end)`. */
 export function textOf(s: Score, start: number, end: number): string {
-  return decoder.decode(s.utf8.subarray(Math.max(0, start), Math.min(s.utf8.length, end)));
+  return spanDecoder.decode(s.utf8.subarray(Math.max(0, start), Math.min(s.utf8.length, end)));
 }
 
 /** A text cut after `CUT_AT` characters, with "..." where it was cut. */
