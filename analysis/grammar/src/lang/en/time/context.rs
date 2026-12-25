@@ -397,7 +397,11 @@ pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         } else {
             // Every phrase here but the adverb `at present` ends in a noun.
             let heads_a_clause = c.word(c.end - 1) != "present" && c.word(a) == "when";
-            let qualified = opens_a_noun_phrase(c, a) || time_at(c, a, None) || time_behind(c, a) || heads_a_clause;
+            // `and`, `or`, a comma and a semicolon open another time and
+            // qualify nothing: "at the minute and friday".
+            let lists = matches!(c.word(a), "and" | "or") || c.is_punct(a, ',') || c.is_punct(a, ';');
+            let behind = !lists && time_behind(c, a);
+            let qualified = opens_a_noun_phrase(c, a) || time_at(c, a, None) || behind || heads_a_clause;
             if qualified && !starts_a_range(c) {
                 return None;
             }

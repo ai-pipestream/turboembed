@@ -331,3 +331,29 @@ fn a_range_does_not_cut_the_day_and_time_that_end_it() {
         ("at this time until 6pm", vec![row("at this time until 6pm", REFERENCE, "2026-07-14T18:00")]),
     ]);
 }
+
+/// `and`, `or`, a comma and a semicolon open another time and do not
+/// qualify the phrase: it keeps its present beside that time, as `now`
+/// does. `at the minute` once lost its present there, and left `minute`
+/// in the free text.
+#[test]
+fn a_conjunction_or_a_comma_opens_another_time() {
+    let friday = || row("friday", "2026-07-17T00:00", "2026-07-18T00:00");
+    let until_friday = || ("until friday".to_owned(), None, local("2026-07-18T00:00"));
+    let tomorrow = || row("tomorrow", "2026-07-15T00:00", "2026-07-16T00:00");
+    for phrase in ["at the minute", "at the moment", "at this time", "at present", "at the present time", "right now"] {
+        for (tail, other) in [
+            (" and friday", friday()),
+            (" or until friday", until_friday()),
+            (", until friday", until_friday()),
+            ("; friday", friday()),
+            (" and tomorrow", tomorrow()),
+        ] {
+            let query = format!("{phrase}{tail}");
+            check(&[(&query, vec![now(phrase), other])]);
+            assert_eq!(free_text(&query), "", "{query}");
+        }
+    }
+    // Right after a time the phrase still names that time.
+    check(&[("tomorrow at this time and friday", vec![tomorrow(), friday()])]);
+}
