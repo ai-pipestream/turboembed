@@ -35,11 +35,59 @@ fn every_title_makes_a_person() {
     }
 }
 
+/// A title that may end the name of a street or an office, and a first name,
+/// after each word that a sentence starts with, and after what belongs to it.
+#[test]
+fn a_persons_name_starts_after_these_words() {
+    const STARTS: &str = "A About After Again Also Although And April Are As Ask At August Aye Because Before Both But By Can \
+        Could Dear December Did Do Does Even February Finally For Friday From Had Has He Hello Her Here Hi \
+        His How However I If In Is It January July June Later Let Like March May Maybe Meanwhile Meet Monday \
+        My No Not November Now October Of Old On Once Only Or Our Perhaps Please Poor Said Saturday \
+        September She Should Since So Still Sunday Tell Than Thank Thanks That The Their Then There These \
+        They This Though Thursday Thus To Today Tuesday Under Unless Until Was We Wednesday Were What When \
+        Where While Who Why Will With Would Yes Yesterday Yet Young Your";
+    const RANKS: &str = "Acting Assistant Associate Attorney Brigadier Chief Crown Defence Defense Democratic Deputy District \
+        Finance First Foreign Former Interior Major Prime Rear Republican Staff Vice";
+    const JOBS: &str = "Actor Actress Architect Artist Attorney Aunt Author Ceo Coach Comedian Cousin Designer Detective \
+        Director Editor Grandpa Journalist Lawyer Manager Mayor Officer Painter Pastor Poet Singer Spokesman \
+        Spokeswoman Striker Writer";
+    let before = |words: &'static str, name: &'static str| words.split(' ').map(move |word| format!("{word} {name}"));
+    let titles = before(STARTS, "Captain Ogden spoke.").chain(before(RANKS, "Captain Ogden spoke."));
+    let first_names = before(STARTS, "Jack Lawton spoke.").chain(before(JOBS, "Jack Lawton spoke."));
+    for text in titles.chain(first_names) {
+        assert_eq!(places(&text), [""; 0], "{text:?}");
+    }
+    check(&[
+        // Not after another capital, nor the word of the other list.
+        ("Burger Captain Ogden, Burger Jack Lawton", &["Ogden", "Lawton"]),
+        ("Coach Captain Ogden", &["Ogden"]),
+        ("Lt. Gen. Ogden, Prof. Capt. Lawton, Captain Dr. Warwick", &[]),
+    ]);
+}
+
+#[test]
+fn a_title_that_ends_no_other_name_makes_a_person_after_any_word() {
+    const TITLES: &str = "Frau Herr Lady Madame Mademoiselle Miss Mister Mme. Monsieur Mr. Mrs. Ms. Sir";
+    for title in TITLES.split(' ') {
+        let text = format!("In Chapter 3 {title} Ogden sat, and Chief Clerk {title} Lawton. Ogden was tired.");
+        assert_eq!(places(&text), [""; 0], "{text:?}");
+    }
+    check(&[
+        ("In 2019 General Ogden retired. On May 5 Jack Lawton did.", &[]),
+        ("9 Dr Dover, Room 12 Captain Ogden", &["Dover", "Ogden"]),
+        ("He met Mr.\nOgden and Mrs\r\nLawton, and Ogden laughed.", &[]),
+        ("He met Mr.\n\nOgden. The Captain\nLawton", &["Ogden", "Lawton"]),
+    ]);
+}
+
 #[test]
 fn an_office_has_the_word_of_a_title_and_no_name() {
     check(&[
         ("Department of Justice Warwick, Office of the Governor Dover", &["Warwick", "Dover"]),
-        ("the Prime Minister Warwick", &["Warwick"]),
+        ("the Prime Minister Warwick, the chairman of the board", &["Warwick"]),
+        ("Office of the Chairman Warwick, Office of the President Dover", &["Warwick", "Dover"]),
+        ("Office of the Secretary Warwick, Office of the Minister Dover", &["Warwick", "Dover"]),
+        ("Prime Minister Warwick, Attorney General Lawton and President Ogden", &[]),
         ("the wife of Captain Warwick, the Reverend Ogden, General Lord Dover", &[]),
     ]);
 }
