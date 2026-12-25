@@ -1259,6 +1259,9 @@ In what a release holds:
 - PII: version and section numbers (`version 1.2.3.4`, `section 3.4.5.6`)
   are no `ipv4`, unless an IP label is near. On the external documents
   false `ipv4` go from 3 to 0, and all 10 true ones are still found.
+- PII: digits right after `order`, `booking`, `invoice`, `ticket` or
+  `reference`, or the same word in six other languages, are no `phone` and
+  no `uk-nhs` (`Order 987 654 4321`), unless a phone label is near.
 - PII: `us-passport` is reported only when the text next to the passport
   label names the United States. Other labelled passport numbers get the
   new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and

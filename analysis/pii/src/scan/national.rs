@@ -4,13 +4,14 @@
 //!   `ddd-dd-dddd` or `ddd dd dddd` with one separator throughout.
 //! - United Kingdom and Germany, `EuIdentityPiiExtractor`: NHS numbers
 //!   (`ddd ddd dddd` or ten bare digits, mod 11; not grouped ones the
-//!   text calls a phone) and Steuer-IDs
+//!   text calls a phone, nor an order or reference number) and Steuer-IDs
 //!   (`dd ddd ddd ddd` or eleven bare digits, ISO 7064 MOD 11,10 with
 //!   the repetition rules).
 
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind, PiiKinds};
 
 use super::phone_layout::is_phone_not_nhs;
+use super::reference::is_reference;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start};
 
@@ -120,7 +121,10 @@ fn scan_grouped(text: &str, groups: &[usize], kind: PiiKind, hits: &mut Hits) {
         let end = read_grouped(text, i, groups, value).or_else(|| read_bare(text, i, value));
         let valid = |value: &[u8]| if kind == PiiKind::UkNhs { valid_nhs(value) } else { valid_steuer_id(value) };
         match end {
-            Some(end) if valid(value) && !(kind == PiiKind::UkNhs && is_phone_not_nhs(text, i, end)) => {
+            Some(end)
+                if valid(value)
+                    && !(kind == PiiKind::UkNhs && (is_phone_not_nhs(text, i, end) || is_reference(text, i, end))) =>
+            {
                 let algorithm =
                     if kind == PiiKind::UkNhs { ChecksumAlgorithm::Mod11 } else { ChecksumAlgorithm::Iso7064Mod11_10 };
                 hits.add(i, end, kind, PiiEvidence::Checksum { algorithm, passed: true }, |s| {

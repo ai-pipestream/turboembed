@@ -233,6 +233,48 @@ const NHS_OR_PHONE: [&str; 18] = [
     "Tel [uk-nhs|9434765919]",
 ];
 
+/// Ten or eleven digits the text calls an order, a booking, an invoice, a
+/// ticket or a reference, and phones with such words near them.
+const REFERENCES: [&str; 34] = [
+    "Order 987 654 4321 shipped on 2024-01-02",
+    "Order number 987 654 4321",
+    "Your order number is 987-654-4321.",
+    "order #987 654 4321",
+    "Order no. 987 654 4321",
+    "Booking number: 020 7946 0958",
+    "Booking reference 987 654 4321",
+    "Invoice 202-555-0143 is due.",
+    "Invoice (202-555-0143)",
+    "Ticket ID 987 654 4321",
+    "Ref. 987 654 4321",
+    "Reference: 987 654 4321",
+    "Stra\u{df}e, caf\u{e9} \u{feff}Order 987 654 4321",
+    "Bestellnummer 987 654 4321",
+    "Rechnung Nr. 987 654 4321",
+    "Num\u{e9}ro de commande : 987 654 4321",
+    "La r\u{e9}f\u{e9}rence est 987 654 4321.",
+    "Pedido n\u{fa}mero 987 654 4321",
+    "Numero d'ordine 987 654 4321",
+    // One in eleven of them passes the NHS check.
+    "Order 987 654 3210 shipped.",
+    // A phone word wins.
+    "To book, call [phone|202-555-0143].",
+    "Call about order [phone|987 654 4321].",
+    "Order by phone: [phone|202-555-0143]",
+    "Order [phone|202-555-0143] (phone)",
+    // The word belongs to something else.
+    "To order [phone|1-800-555-0199]",
+    "Ticket office [phone|202-555-0143]",
+    "Bookings [phone|020 7946 0958]",
+    "Booking [phone|020 7946 0958]",
+    "We have your order. [phone|202-555-0143] is our desk.",
+    "For your reference, [phone|202-555-0143] is our desk.",
+    "Border [phone|202-555-0143]",
+    "Order 12345, desk [phone|202-555-0143]",
+    "Order [phone|+44 20 7946 0958]",
+    "Your order number is 987 654 4321, our number [phone|202-555-0143].",
+];
+
 fn counts(set: &[&str], kind: &str) -> (usize, usize, usize) {
     let c = measure(&set.iter().map(|s| marked(s)).collect::<Vec<_>>()).remove(kind).unwrap_or_default();
     eprintln!("{kind:<12} {:>4} {:>4} {:>4}", c.tp, c.fp, c.fn_);
@@ -311,4 +353,10 @@ fn a_word_near_ten_digits_says_whether_they_are_an_nhs_number_or_a_phone() {
     // One scanner alone decides the same way.
     assert_none(&only(Extractor::EuIdentity, &[PiiKind::UkNhs]), "Call 333 123 4567.");
     assert_none(&only(Extractor::Cursor, &[PiiKind::Phone]), "My NHS number is 943 476 5919.");
+}
+
+#[test]
+fn an_order_or_reference_number_is_no_phone() {
+    counts(&REFERENCES, "phone");
+    assert_all_right(&REFERENCES, &["phone", "uk-nhs"]);
 }

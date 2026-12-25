@@ -954,6 +954,13 @@ out, how many there are, and the label near them.
   only `phone`. The words `numero`, `número`, `numéro` and `Nummer` mean
   a phone here. Without such a word (`Patient 943 476 5919`) both kinds
   are reported.
+- Digits right after `order`, `booking`, `invoice`, `ticket`, `reference`
+  or the same words in German, French, Spanish, Italian, Portuguese and
+  Dutch (`Order 987 654 4321`, `Rechnung Nr. 987 654 4321`) are no `phone`
+  and, grouped 3-3-4, no `uk-nhs`. They stay a `phone` when a phone label
+  is in the word window, when they start with `+`, after the verb in
+  `To order 1-800-555-0199`, and after a plain `Booking` or `Ticket` when
+  they start with 0.
 - What this no longer finds without a phone label: numbers in other
   groups (`4155 550 123`), made-up numbers that start with 1
   (`123-456-7890`), and real numbers in groups of three, three and four

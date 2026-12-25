@@ -21,6 +21,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::PiiKind;
 
+use super::reference::is_reference;
 use crate::checksum::mod11::uk_nhs;
 use crate::window::{TenDigits, default_labels, find_any_label, has_kind_label, phone_or_nhs};
 
@@ -138,11 +139,12 @@ impl Written<'_> {
             return false;
         }
         let follows_digits = follows_digits(text, start);
-        (self.national_plan() && !(follows_digits && self.in_fours()))
+        let laid_out = (self.national_plan() && !(follows_digits && self.in_fours()))
             || (self.no_single_digits()
                 && !self.starts_with_date()
                 && !follows_digits
-                && has_kind_label(text, Span::new(start as u32, end as u32), PiiKind::Phone))
+                && has_kind_label(text, Span::new(start as u32, end as u32), PiiKind::Phone));
+        laid_out && !is_reference(text, start, end)
     }
 }
 
