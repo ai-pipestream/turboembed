@@ -3,26 +3,50 @@
 
 use std::sync::OnceLock;
 
-use turbo_analysis::{Analyzer, Document, Ix, Layer, ViewId};
-use turbo_analysis_layers::{Entities, Money, Regions};
+use turbo_analysis::export::{Codecs, DocumentGraph, ExportError, export, import};
+use turbo_analysis::{Analyzer, Document, Ix, Key, Layer, ViewId};
+use turbo_analysis_layers::{CountryEvidence, CurrencySource, Entities, Money, MoneySources, RegionCode, Regions};
 use turbo_geo::{
     BundledGazetteer, Locations, NameFinder, PLACES, PopulationPriorGeocoder, REGION_MARGIN, document_region_steps,
+    document_region_steps_with,
 };
 use turbo_glossary::ImageBuf;
+use turbo_numeric::DocumentMoneyAnnotator;
 use turbo_tokenize::uax29::UntypedWordTokenizer;
 
-fn run(text: &str) -> Document {
-    static CHAIN: OnceLock<Analyzer> = OnceLock::new();
-    let chain = CHAIN.get_or_init(|| {
-        let cities = BundledGazetteer::get();
-        let image = Box::leak(Box::new(ImageBuf::copy_from(&cities.name_image().unwrap())));
-        let steps = Analyzer::builder().add(UntypedWordTokenizer::default());
-        let names = NameFinder::from_bytes(image.bytes()).unwrap();
-        document_region_steps(steps, names, PopulationPriorGeocoder::new(cities)).build().unwrap()
-    });
+/// The chain with `money` as its last step, or the one it has itself.
+fn chain(money: Option<DocumentMoneyAnnotator>) -> Analyzer {
+    static NAMES: OnceLock<&'static ImageBuf> = OnceLock::new();
+    let cities = BundledGazetteer::get();
+    let image =
+        NAMES.get_or_init(|| Box::leak(Box::new(ImageBuf::copy_from(&BundledGazetteer::get().name_image().unwrap()))));
+    let steps = Analyzer::builder().add(UntypedWordTokenizer::default());
+    let names = NameFinder::from_bytes(image.bytes()).unwrap();
+    let geocoder = PopulationPriorGeocoder::new(cities);
+    match money {
+        Some(money) => document_region_steps_with(steps, names, geocoder, money),
+        None => document_region_steps(steps, names, geocoder),
+    }
+    .build()
+    .unwrap()
+}
+
+fn run_with(chain: &Analyzer, text: &str) -> Document {
     let mut doc = Document::new(text);
     chain.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     doc
+}
+
+fn run(text: &str) -> Document {
+    static CHAIN: OnceLock<Analyzer> = OnceLock::new();
+    run_with(CHAIN.get_or_init(|| chain(None)), text)
+}
+
+/// With a guess of the currency.
+fn guess(text: &str) -> Document {
+    static CHAIN: OnceLock<Analyzer> = OnceLock::new();
+    let least = || DocumentMoneyAnnotator::new().with_least_source(CurrencySource::Vote);
+    run_with(CHAIN.get_or_init(|| chain(Some(least()))), text)
 }
 
 /// The country that leads the vote by the margin of the chain.
@@ -40,60 +64,213 @@ fn currencies(doc: &Document) -> Vec<String> {
     doc.get::<Money>().unwrap().currency.iter().map(|c| c.as_str().to_string()).collect()
 }
 
+/// Each amount as `currency source`.
+fn decided(doc: &Document) -> Vec<String> {
+    let sources = &doc.get::<MoneySources>().unwrap().source;
+    currencies(doc).iter().zip(sources).map(|(currency, source)| format!("{currency} {}", source.name())).collect()
+}
+
+/// The country of the vote, and that no currency comes of it.
 #[track_caller]
-fn check(text: &str, country: Option<&str>, money: &[&str]) {
+fn check(text: &str, country: Option<&str>) {
     let doc = run(text);
-    assert_eq!((winner(&doc).as_deref(), currencies(&doc)), (country, money.iter().map(|m| m.to_string()).collect()));
+    assert_eq!(winner(&doc).as_deref(), country);
+    let count = doc.get::<Money>().unwrap().spans.len();
+    assert_eq!(decided(&doc), vec!["USD default"; count], "{text}");
 }
 
 #[test]
-fn a_text_without_a_place_keeps_us_dollars() {
-    check("The repair cost $900 and took a week.", None, &["USD"]);
-    check("", None, &[]);
+fn a_text_without_a_place_has_no_country() {
+    check("The repair cost $900 and took a week.", None);
+    check("", None);
 }
 
 #[test]
-fn the_places_of_one_country_say_the_currency() {
+fn the_places_of_a_text_vote_and_decide_no_currency() {
     // A country, a region and a city, each alone and together.
-    check("The harvest in Australia sold for $4 million.", Some("AU"), &["AUD"]);
-    check("A farm in Queensland sold for $4 million.", Some("AU"), &["AUD"]);
-    check("A house in Melbourne sold for $4 million.", Some("AU"), &["AUD"]);
-    check("Canada: a mill in Ontario near Toronto sold for $4 million.", Some("CA"), &["CAD"]);
+    check("The harvest in Australia sold for $4 million.", Some("AU"));
+    check("A farm in Queensland sold for $4 million.", Some("AU"));
+    check("A house in Melbourne sold for $4 million.", Some("AU"));
+    check("Canada: a mill in Ontario near Toronto sold for $4 million.", Some("CA"));
+    check("The Australian government will pay $4 million.", Some("AU"));
+    check("Order French fries for $4.", None);
+}
+
+/// A story that names another country is not from there.
+#[test]
+fn a_home_article_with_a_foreign_country_in_it_keeps_its_dollars() {
+    for text in [
+        "The mill in Ohio will move to Mexico next year, at a cost of $90 million. The Mexican plant opens in May.",
+        "A German car costs $50,000.",
+        "Our waiter was Canadian. The soup was $9.",
+        "The senator voted for $1 billion in arms to Taiwan.",
+    ] {
+        let doc = run(text);
+        assert!(!doc.get::<Regions>().unwrap().is_empty(), "{text}");
+        assert!(decided(&doc).iter().all(|d| d == "USD default"), "{text}");
+    }
 }
 
 #[test]
-fn a_nationality_word_alone_says_the_currency() {
-    check("The Australian government will pay $4 million.", Some("AU"), &["AUD"]);
-    check("Order French fries for $4.", None, &["USD"]);
+fn a_country_of_another_notation_changes_no_digits() {
+    let amounts = |text: &str| -> Vec<String> {
+        let doc = guess(text);
+        let money = doc.get::<Money>().unwrap();
+        money
+            .spans
+            .iter()
+            .map(|(i, _)| format!("{} {}", money.amount(i).to_plain_string(), money.currency[i.get()]))
+            .collect()
+    };
+    assert_eq!(
+        amounts("The Dutch supplier in the Netherlands raised the price to US$45,000 from $5.50."),
+        ["45000 USD", "5.50 USD"]
+    );
+    let german = "German beer from Germany costs $5.50 a glass in Bavaria and $1,000.00 a pallet in Berlin, Germany.";
+    assert_eq!(amounts(german), ["5.50 USD", "1000.00 USD"]);
+    // Brazil has the sign for its own currency, and the other notation.
+    let real = "Brazil and Brazilian banks in Brazil, in Bahia and Sergipe, Brazil, sold it for $50,000.";
+    assert_eq!(amounts(real), ["50000 USD"]);
 }
 
 #[test]
-fn two_countries_without_a_clear_first_change_nothing() {
+fn a_document_that_says_its_currency_once_says_it_for_all() {
+    let doc = run("A farmer in Australia pays A$50,000 for a truck, $20,000 for a boat, US$5 and 7 euros.");
+    assert_eq!(decided(&doc), ["AUD written", "USD default", "USD written", "EUR written"], "two dollars");
+    let doc = run("A farmer pays A$50,000 for a truck, $20,000 for a boat and 7 euros.");
+    assert_eq!(decided(&doc), ["AUD written", "AUD document", "EUR written"]);
+}
+
+#[test]
+fn the_caller_gives_the_home_country() {
+    let home = RegionCode::parse("NZ").ok();
+    let chain = chain(Some(DocumentMoneyAnnotator::new().with_home(home)));
+    let doc = run_with(&chain, "The Australian team in Australia won $900 and US$50.");
+    assert_eq!(decided(&doc), ["NZD given", "USD written"]);
+}
+
+#[test]
+fn the_vote_decides_when_it_is_asked_and_strong() {
+    let strong = "Farms in Queensland and in Perth, Australia, are sold. An Australian bank lent $900.";
+    let doc = guess(strong);
+    assert_eq!(decided(&doc), ["AUD vote"]);
+    let sources = doc.get::<MoneySources>().unwrap();
+    assert_eq!((sources.confidence[0], sources.mentions[0]), (1.0, 4));
+    assert_eq!(decided(&run(strong)), ["USD default"]);
+    // Three names of it, two countries, and one word four times.
+    for weak in [
+        "Farms in Queensland and in Perth, Australia, are sold for $900.",
+        "Farms in Queensland and in Perth, Australia, are sold. An Australian bank lent $900 to Norway.",
+        "Farms in Australia, a bank in Australia, a boat in Australia and a mine in Australia cost $900.",
+    ] {
+        assert_eq!(decided(&guess(weak)), ["USD default"], "{weak}");
+    }
+}
+
+#[test]
+fn a_dateline_is_a_better_guess_than_the_vote() {
+    let story = "Taiwan and the Taiwanese army want it. Taiwan and Taipei pay $900.";
+    for (dateline, want) in [
+        ("", "TWD vote"),
+        ("SYDNEY, Jan 27 - ", "AUD dateline"),
+        ("WELLINGTON (Reuters) - ", "NZD dateline"),
+        ("WASHINGTON - ", "USD dateline"),
+        ("AKRON, Ohio - ", "USD dateline"),
+    ] {
+        assert_eq!(decided(&guess(&format!("{dateline}{story}"))), [want], "{dateline}");
+    }
+    assert_eq!(
+        run("SYDNEY, Jan 27 - It cost $900.").get::<CountryEvidence>().unwrap().dateline,
+        RegionCode::parse("AU").ok()
+    );
+    assert_eq!(decided(&run("SYDNEY, Jan 27 - It cost $900.")), ["USD default"]);
+}
+
+#[test]
+fn the_evidence_counts_names_and_different_ones() {
+    let doc = run("Australia, Australians and the Australian team flew from Perth to Oslo.");
+    let evidence = doc.get::<CountryEvidence>().unwrap();
+    let counts: Vec<_> = evidence.votes().map(|v| (v.country.to_string(), v.mentions, v.words)).collect();
+    assert_eq!(counts, [("AU".to_string(), 4, 3), ("NO".to_string(), 1, 1)]);
+    let shares: Vec<f64> = doc.get::<Regions>().unwrap().iter().map(|v| v.share).collect();
+    assert_eq!(evidence.share, shares);
+}
+
+#[test]
+fn two_countries_without_a_clear_first_have_no_winner() {
     let doc = run("Australia and Canada share the cost of $4 million.");
     assert_eq!(votes(&doc), [("AU".into(), 0.5), ("CA".into(), 0.5)]);
-    assert_eq!((winner(&doc), currencies(&doc)), (None, vec!["USD".to_string()]));
+    assert_eq!(winner(&doc), None);
+    // A lead of a fifth of the votes is not enough.
+    check("Australia and Canada share it. Australia and Canada, and Australia, pay $4 million.", None);
     // Three of one country against one of the other do.
-    check("Australia and Canada share it. Australia pays $4 million, in Australia.", Some("AU"), &["AUD"]);
+    check("Australia and Canada share it. Australia pays $4 million, in Australia.", Some("AU"));
 }
 
 #[test]
-fn an_amount_that_says_its_currency_keeps_it() {
-    check(
-        "Australia pays US$5 million, A$6 million, 7 euros and $8 million.",
-        Some("AU"),
-        &["USD", "AUD", "EUR", "AUD"],
-    );
-    check("Canada pays A$6 million and $8 million.", Some("CA"), &["AUD", "CAD"]);
-}
-
-#[test]
-fn the_family_name_of_a_person_is_no_vote() {
+fn a_person_with_the_name_of_a_country_is_no_vote() {
     // Windsor is a city in Canada, Jordan and Chad are countries.
     let text = "Kevin Windsor lost his house in Queensland. Chad Jordan, a neighbour, lent him $900.";
-    let doc = run(text);
-    assert_eq!(votes(&doc), [("AU".to_string(), 1.0)]);
-    assert_eq!(currencies(&doc), ["AUD"]);
-    check("Kevin Windsor wants $900 from Chad.", None, &["USD"]);
+    assert_eq!(votes(&run(text)), [("AU".to_string(), 1.0)]);
+    check("Kevin Windsor wants $900 from Chad.", None);
+    for person in [
+        "Peter Cuban paid $280 million. Cuban owns a team.",
+        "Emma Holland earned $2 million. Holland will act again.",
+        "Oscar Israel raised $2 million.",
+        "Henry Wales raised $9 million.",
+        "Dawn Finland was paid $900.",
+        "Judge Holland fined him $900.",
+        "Mr. Holland paid $900.",
+        "Kyle Montana earned $4 million.",
+    ] {
+        check(person, None);
+    }
+}
+
+#[test]
+fn an_american_town_votes_for_its_country() {
+    for text in [
+        "The fire in Cuba, Mo., caused $40,000 in damage.",
+        "Ontario, Calif. approved a $9 million airport. Ontario leaders were glad.",
+        "Jamaica, Queens got a $9 million school.",
+        "Lebanon, Tenn. approved a $9 million school.",
+        "Holland, Mich. approved it. Voters in Holland passed the $9 million school. The Holland mayor was glad.",
+        "Birmingham, Alabama spent $9 million.",
+        "Cambridge, Mass. spent $9 million.",
+        "The Georgian mansion in Atlanta, Georgia sold for $2 million.",
+    ] {
+        let doc = run(text);
+        let countries: Vec<String> = votes(&doc).into_iter().map(|v| v.0).collect();
+        assert_eq!(countries, ["US"], "{text}");
+        assert!(
+            doc.get::<Locations>().unwrap().entry.iter().all(|e| e.region_code().unwrap().as_str() == "US"),
+            "{text}"
+        );
+    }
+    // Canada is no town in Georgia.
+    let doc = run("Canada, Georgia and Texas sent crews.");
+    assert_eq!(votes(&doc).len(), 2);
+    assert_eq!(winner(&run("London, Ontario spent $9 million.")).as_deref(), Some("CA"));
+}
+
+#[test]
+fn a_part_of_a_longer_name_and_a_thing_are_no_vote() {
+    for text in [
+        "Singapore Airlines charged $900 for the seat.",
+        "The Panama Canal cost $375 million.",
+        "Kuwait Oil spent $375 million.",
+        "AIR CANADA CHARGES $900",
+        "Tabasco sauce costs $5 a bottle.",
+        "Canadian bacon costs $5.",
+        "A Cuban sandwich costs $9.",
+        "Bermuda shorts cost $20.",
+        "Canada geese ruined the $9 million golf course.",
+        "The Spanish teacher earns $40,000.",
+        "The book, translated from French, costs $20.",
+        "Great Danes cost $1,500.",
+    ] {
+        check(text, None);
+    }
 }
 
 #[test]
@@ -124,4 +301,43 @@ fn both_layers_of_names_are_there() {
     };
     assert_eq!(names(doc.get_key(&PLACES).unwrap()), ["Sydney"]);
     assert_eq!(names(doc.get::<Entities>().unwrap()), ["Sydney", "Australia"]);
+}
+
+#[test]
+fn the_evidence_and_the_sources_cross_the_document_graph() {
+    let mut codecs = Codecs::new();
+    turbo_analysis_layers::export::register_codecs(&mut codecs);
+    turbo_geo::export::register_codecs(&mut codecs);
+    let texts = [
+        "SYDNEY, Jan 27 - Farms in Queensland and in Perth, Australia, are sold. An Australian bank lent $900.",
+        "Perth, Queensland, Australian and Australia: $900.",
+        "It cost A$5 and $7 and 7 euros.",
+        "",
+    ];
+    for text in texts {
+        let doc = guess(text);
+        let graph = export(&doc, &codecs).unwrap();
+        let bytes = graph.to_bytes().unwrap();
+        let back = import(&DocumentGraph::from_bytes(&bytes).unwrap(), &codecs).unwrap();
+        assert_eq!(export(&back, &codecs).unwrap().to_bytes().unwrap(), bytes, "{text}");
+        assert_eq!(back.get::<CountryEvidence>().unwrap(), doc.get::<CountryEvidence>().unwrap());
+        let (a, b) = (doc.get::<MoneySources>().unwrap(), back.get::<MoneySources>().unwrap());
+        assert_eq!((&a.source, &a.confidence, &a.mentions), (&b.source, &b.confidence, &b.mentions));
+        // A body that ends early or goes on is refused.
+        for layer in ["turbo:country-evidence", "turbo:money-sources"] {
+            let at = graph.layers.iter().position(|l| l.layer == layer).unwrap();
+            for change in [
+                |body: &mut Vec<u8>| {
+                    body.pop();
+                },
+                |body: &mut Vec<u8>| body.push(0),
+            ] {
+                let mut graph = DocumentGraph::from_bytes(&bytes).unwrap();
+                change(graph.layers[at].body.as_mut().unwrap());
+                let refused: Result<Document, ExportError> = import(&graph, &codecs);
+                assert!(refused.is_err(), "{layer} of {text}");
+            }
+        }
+    }
+    assert!(guess(texts[1]).status(Key::<MoneySources>::DEFAULT.id()).is_some());
 }

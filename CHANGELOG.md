@@ -1062,22 +1062,37 @@ In what a release holds:
 - `turbo_geo::find_countries` finds the names of countries, of their
   first-level regions and of their people in running text (`Australia`,
   `Queensland`, `Australian`), and not in `Bank of England`, `French fries`
-  or `Peru, Indiana` (#5091). `Turkey`, `Chad` and other names that are words
-  or people need a sign of the country around them. Each has a score measured
-  on LitBank, MASC and WNUT 2017.
+  or `Peru, Indiana`, nor in the name of a Peter Cuban (#5091). `Turkey`, `Chad`
+  and other names that are words or people need a sign of the country around
+  them. Each has a score measured on LitBank, MASC and WNUT 2017. The regions
+  are mostly in the language of their country (`Bayern`), with ten English
+  names (`Bavaria`, `Tuscany`).
 - `turbo_geo::CountryAnnotator` writes these as entities: `location` for a
   country or a region, `nationality` for the word of a people. With `after` it
   writes one layer of them and of another step's entities (#5091).
 - `GeocodeAnnotator`, `GeoEntityLinker` and `DocumentRegionAnnotator` have
   `with_min_score`, which leaves out the location entities a name finder
-  doubts. `DocumentRegionAnnotator::with_country_names` counts country names
+  doubts and refuses a score outside 0 to 1.
+  `DocumentRegionAnnotator::with_country_names` counts country names
   before cities of the same name, and nationality words at 0.70, and
   `GeocodeAnnotator::with_country_names` gives the name of a country or region
   no coordinates in another country (`Florida` in Uruguay). Without these
   calls the steps and their hashes are as before (#5091).
 - `turbo_geo::document_region_steps` adds the whole chain to an analyzer, from
-  the names in a document to its money: a bare `$` in an article about
-  Australia is an Australian dollar (docs/money.md) (#5091).
+  the names in a document to its country and its money (docs/money.md)
+  (#5091). `DocumentCountryAnnotator` writes, beside the vote of
+  `DocumentRegionAnnotator`, how many names spoke for each country and the
+  country of the dateline as `turbo:country-evidence`.
+- `turbo_numeric::DocumentMoneyAnnotator` decides the currency of a bare `$`
+  and says how (`turbo:money-sources`) (#5091): by the amount, by the other
+  amounts of the document (`A$50,000` once and `$20,000` behind it), or by the
+  home country the caller gives. The dateline and the countries that a text
+  names are guesses, used only when the caller asks. None of them changes how
+  the digits are read.
+- `turbo_numeric::DocumentMoneyConverter` converts amounts as of the date of
+  the document and keeps the rate and its date (`turbo:money-rates`). It
+  leaves out an amount whose currency is a guess or the default, and counts
+  it, unless the caller asks for it (#5091).
 
 ### Changed
 

@@ -105,6 +105,8 @@ mod bundled;
 mod checksum;
 mod containment;
 mod country;
+mod dateline;
+mod document_country;
 mod document_region;
 mod entry;
 mod error;
@@ -141,7 +143,8 @@ pub use country::{
     CountryAnnotator, CountryMention, CountryWord, NATIONALITY_TYPE, NATIONALITY_WEIGHT, country_of_entity,
     find_countries,
 };
-pub use document_region::{PLACES, REGION_MARGIN, document_region_steps};
+pub use document_country::DocumentCountryAnnotator;
+pub use document_region::{PLACES, REGION_MARGIN, document_region_steps, document_region_steps_with};
 pub use entry::{
     ATTRIBUTE_KEY_FIPS, ATTRIBUTE_KEY_GEOID, ATTRIBUTE_KEY_GEONAMES, ATTRIBUTE_KEY_WHOSONFIRST, ATTRIBUTE_KEY_WIKIDATA,
     ATTRIBUTE_KEY_ZCTA, AttributeValue, EntryError, EntryParts, FEATURE_CLASS_ADMIN, FEATURE_CLASS_CITY,
@@ -172,6 +175,6 @@ pub use region::{DocumentRegionAnnotator, english_country};
 pub use snapshot::{SnapshotError, SnapshotKind};
 pub use store::{Attribute, CapacityError, Entry};
 pub use suppression::{Suppression, SuppressionError};
-pub use turbo_analysis_layers::{MarginError, RegionVote, Regions, VoteError};
+pub use turbo_analysis_layers::{MarginError, RegionVote, Regions, ScoreError, VoteError};
 pub use us_states::US_STATES;
 pub use user::UserGazetteer;

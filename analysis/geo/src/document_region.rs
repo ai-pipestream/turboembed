@@ -3,24 +3,24 @@
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Bound, Key};
 use turbo_analysis_layers::{Entities, PLACE_SCORE};
-use turbo_numeric::RegionAwareMoneyAnnotator;
+use turbo_numeric::DocumentMoneyAnnotator;
 
 use crate::{
-    CountryAnnotator, DocumentRegionAnnotator, GeocodeAnnotator, Geocoder, NameAnnotator, NameFinder, NamePolicy,
+    CountryAnnotator, DocumentCountryAnnotator, DocumentRegionAnnotator, GeocodeAnnotator, Geocoder, NameAnnotator,
+    NameFinder, NamePolicy,
 };
 
 /// The instance of `turbo:entities` with the names of the gazetteer alone.
 /// The default instance has them too, with the names of countries.
 pub const PLACES: Key<Entities> = Key::named("places");
 
-/// How far the first country of the vote has to lead the second one for the
-/// money to be read by it, as a part of all votes. Texts about two countries
-/// that are named about as often have no such lead, and keep US dollars.
+/// How far the first country of the vote has to lead the second one to be
+/// the country the text is about, as a part of all votes. Texts about two
+/// countries that are named about as often have no such lead.
 pub const REGION_MARGIN: f64 = 0.25;
 
-/// Adds the steps that find the country a document is about and read its
-/// money by it, so that `$50,000` in an article about Queensland is an
-/// amount of Australian dollars:
+/// Adds the steps that find the places and countries of a document, and read
+/// its money by what it says of its currency:
 ///
 /// 1. [`NameAnnotator`] writes the names of `names` that running text uses
 ///    as places, into [`PLACES`].
@@ -28,17 +28,18 @@ pub const REGION_MARGIN: f64 = 0.25;
 ///    nationality words, and writes the default `turbo:entities`.
 /// 3. [`GeocodeAnnotator`] gives the places coordinates with `geocoder`, and
 ///    none to the name of a country or a region that is a city elsewhere.
-/// 4. [`DocumentRegionAnnotator`] votes for the country, with the country
+/// 4. [`DocumentCountryAnnotator`] votes for the country, with the country
 ///    names and nationality words.
-/// 5. [`RegionAwareMoneyAnnotator`] reads the amounts by the country that
-///    leads the vote by [`REGION_MARGIN`]. An amount that says its currency
-///    (`US$50`, `A$50`, `50 euros`) keeps it, and with no such country a `$`
-///    is a US dollar.
+/// 5. [`DocumentMoneyAnnotator`] reads the amounts. One with a shared sign
+///    (`$50`) gets the currency of the document's other amounts, when they
+///    say one, and is a US dollar without. The vote does not decide it:
+///    [`document_region_steps_with`] takes a step that asks for it, or that
+///    knows the home country of the text.
 ///
 /// The steps need the tokens of the document, so a tokenizer comes before
 /// them, and one that converts the amounts
-/// (`turbo_numeric::DatedMoneyConverter`) can come behind. No other step may
-/// write the default `turbo:entities`.
+/// (`turbo_numeric::DocumentMoneyConverter`) can come behind. No other step
+/// may write the default `turbo:entities`.
 ///
 /// ```
 /// use turbo_analysis::{Analyzer, Document};
@@ -58,22 +59,40 @@ pub const REGION_MARGIN: f64 = 0.25;
 /// )
 /// .build()?;
 ///
-/// let mut doc = Document::new("The Queensland government paid $50,000 for a new Australian flag.");
+/// let mut doc = Document::new("The Queensland government paid A$50,000 for a flag and $20 for a pole.");
 /// analyzer.run(std::slice::from_mut(&mut doc)).remove(0)?;
 /// assert_eq!(doc.get::<Regions>().unwrap().country[0].as_str(), "AU");
-/// assert_eq!(doc.get::<Money>().unwrap().currency[0].as_str(), "AUD");
+/// assert_eq!(doc.get::<Money>().unwrap().currency[1].as_str(), "AUD");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn document_region_steps<G>(steps: Builder, names: NameFinder<'static>, geocoder: G) -> Builder
 where
     G: Geocoder + Send + Sync + 'static,
 {
+    document_region_steps_with(steps, names, geocoder, DocumentMoneyAnnotator::new())
+}
+
+/// [`document_region_steps`] with `money` as the step for the amounts, for a
+/// caller who knows the home country of the text
+/// ([`DocumentMoneyAnnotator::with_home`]) or wants a guess of it
+/// ([`DocumentMoneyAnnotator::with_least_source`]).
+pub fn document_region_steps_with<G>(
+    steps: Builder,
+    names: NameFinder<'static>,
+    geocoder: G,
+    money: DocumentMoneyAnnotator,
+) -> Builder
+where
+    G: Geocoder + Send + Sync + 'static,
+{
+    /// A number from 0 to 1, so the steps take it.
+    const OK: &str = "the score of a place is from 0 to 1";
     let places = NameAnnotator::new(names).with_policy(NamePolicy::Prose);
-    let money = RegionAwareMoneyAnnotator::with_minimum_margin(REGION_MARGIN);
+    let vote = DocumentRegionAnnotator::new().with_min_score(PLACE_SCORE).expect(OK).with_country_names();
     steps
         .step(Bound::new(places).write(0, PLACES.name))
         .step(CountryAnnotator::new().after(PLACES.name))
-        .add(GeocodeAnnotator::new(geocoder).with_min_score(PLACE_SCORE).with_country_names())
-        .add(DocumentRegionAnnotator::new().with_min_score(PLACE_SCORE).with_country_names())
-        .add(money.expect("the margin is from 0 to 1"))
+        .add(GeocodeAnnotator::new(geocoder).with_min_score(PLACE_SCORE).expect(OK).with_country_names())
+        .add(DocumentCountryAnnotator::new(vote))
+        .add(money)
 }
