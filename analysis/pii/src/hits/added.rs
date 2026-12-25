@@ -57,9 +57,10 @@ impl Hits {
 
     /// Whether candidate `i`, not rejected, is a phone whose digits are those of
     /// a person's number that becomes a mention: `admitted` answers that for
-    /// one. A phone with a `+` stays, and so does one that a caller's list or
-    /// extractor found, or that has more digits than the number. `run_start` is
-    /// the first candidate with its span, and the candidates are in order.
+    /// one. A phone with a `+` stays, and so does one that a caller's extractor
+    /// found (a deny list cannot report a built-in kind), or that has more
+    /// digits than the number. `run_start` is the first candidate with its
+    /// span, and the candidates are in order.
     pub(super) fn gives_way(&self, i: usize, run_start: usize, mut admitted: impl FnMut(&Hit) -> bool) -> bool {
         let phone = &self.hits[i];
         let digits = |h: &Hit| self.normalized(h).bytes().filter(u8::is_ascii_digit).count();
