@@ -116,7 +116,7 @@ pub(super) fn in_barred_bound(text: &str, starts: &[u32], ends: &[u32], lo: usiz
     let dated = |k: usize| {
         let word = token_at(text, starts, ends, k);
         word.starts_with(|c: char| c.is_ascii_digit())
-            || ["de", "del", "a", "al", "el", "la", "las", "y", "media", "cuarto", "hoy", "ayer", "manana"]
+            || ["de", "del", "a", "al", "el", "la", "las", "y", "media", "cuarto", "hoy", "ayer", "manana", "hasta"]
                 .iter()
                 .any(|w| folded_word_eq(word, w))
             || crate::lang_model::with_lowercase(word, |w| {
