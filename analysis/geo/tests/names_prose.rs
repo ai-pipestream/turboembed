@@ -311,7 +311,34 @@ fn over_a_line_break_an_organisation_goes_on_only_in_a_sentence() {
         ("office: in oslo\ncompany: acme\nwe moved to oslo\nschool starts on monday", &["oslo", "oslo"]),
         ("We read it in the New York\nTimes last week.", &[]),
         ("They met at Oxford\n    University. The Boston Symphony\nOrchestra played.", &[]),
+        ("We were in London\nUniversity Press rooms.", &[]),
+        ("He lives in London\nUniversity fees rose again.", &["London"]),
+        ("He was born in Boston\nCollege was hard for him.", &["Boston"]),
+        ("We walked through London\nExchange rates were bad. Off to Paris\nTimes were good.", &["London", "Paris"]),
         ("we read it in the new york\ntimes last week.", &[]),
+    ]);
+}
+
+#[test]
+fn an_organisation_ends_where_its_field_does() {
+    check(&[
+        ("City: London   School: Eton", &["London"]),
+        ("City: London Company: Acme", &["London"]),
+        (
+            "Boston\tCompany: Acme\nOslo\tUniversity\t1811\n2\tLondon\tSchool of Economics",
+            &["Boston", "Oslo", "London"],
+        ),
+        ("London Times: the paper", &[]),
+    ]);
+}
+
+#[test]
+fn a_place_after_a_preposition_leaves_the_next_name_to_itself() {
+    check(&[
+        ("In Detroit Ford Motor Company announced a deal.", &["Detroit"]),
+        ("Yesterday in Tokyo Sony Corp. said profit rose.", &["Tokyo"]),
+        ("in Paris Columbia University students met", &["Paris"]),
+        ("in London University rooms, in the Boston Symphony Orchestra", &[]),
     ]);
 }
 

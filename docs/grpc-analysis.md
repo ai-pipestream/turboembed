@@ -851,18 +851,33 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   sentence or after a mark when the text also writes the word in lower
   case, in any language (`Tak for det. Mange tak!`);
 - a name that starts the name of an organisation is no place by itself:
-  one to three words with a capital follow it, one of them a word for a
-  newspaper, a school, a company or a public body (`the New York Times`,
-  `Columbia University`, `Dover High School`, `the Boston Symphony
-  Orchestra`). `New York City` and `Marion County` keep theirs. The name
-  goes on over a line break inside a sentence, and not after a place by
-  itself on its line or in its field, or before a new field (`City:
-  Boston`, then `Company: Acme Tools`);
-- a name of one word right after a title or a first name is a person's
-  (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and it needs the evidence
-  above wherever else the text has it, unless the text also shows it as a
-  place (`in Warwick`). A first name that is also a place makes no person
-  of the name after it (`the Sydney Melbourne route`);
+  words with a capital follow it, one of them a word for a newspaper (one
+  of the first two), or for a school, a company or a public body (one of
+  the first three): `the New York Times`, `Columbia University`, `Dover
+  High School`, `the Boston Symphony Orchestra`. `New York City` and
+  `Marion County` keep theirs. Right after a word such as `in` only the
+  next word counts, so `In Detroit Ford Motor Company announced` has
+  Detroit and `in London University` has no place. A tab or more than one
+  space ends the name, and so does the name of the next field (`City:
+  London Company: Acme`). Over a line break the name goes on inside a
+  sentence, and not after a place by itself on its line or in its field,
+  or where the next line starts a sentence (`He lives in London`, then
+  `University fees rose`);
+- a name of one word right after a title or a first name on its line is a
+  person's (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and wherever else
+  the text has it, it needs the evidence above, unless the text also shows
+  it as a place (`in Warwick`). It stays a place
+  - before a state or a country (`1 Science Dr Boston, MA`);
+  - when the title or first name ends a longer name or stands for an
+    office (`450 Harbor Dr. Chicago`, `Burger King London`, `Department of
+    Justice Boston`);
+  - after a first name that is also a word, in English or another language
+    (`Park Lane London`, `Von Hamburg bis Bremen`,
+    listed in `analysis/geo/src/names/prose/not_first_names.txt`), or a
+    place of the gazetteer (`the Sydney Melbourne route`);
+  - when it is a city of 500,000 people or more: a first name makes no
+    person of it (`I told Jack London was cold`), and a title only right
+    there (`Miss London smiled. London is big.`);
 - in a line with no capital at all, a name of one word needs the evidence
   above, or `to` before it (`i moved to austin, texas`, `from london to
   paris`). So does a name made of ordinary words (`i live in little rock`,
@@ -892,9 +907,13 @@ words do not settle:
   left out too;
 - a title makes a person of any place of one word (`Miss London Crowned`);
 - a headline that writes every word with a capital can look like the name
-  of an organisation (`Flights To London Post Record Delays`);
-- `at` is evidence for a word that is no first name, also in `good at
-  Reading`.
+  of an organisation (`Flights To London Post Record Delays`), and a place
+  before the word for a school or a company is left out where the school
+  is just one in that place (`London School Closed By Snow`, `She is from
+  Boston School district`);
+- a line without capitals has the place in names that are most often one
+  (`rio grande`, `belo horizonte`, `st paul wrote letters`), and in `the
+  new london` and the like.
 
 Several steps match text as written and so read the cased view: the
 rule sentence step (`turbo-sentdetect:rules`), the place-name step

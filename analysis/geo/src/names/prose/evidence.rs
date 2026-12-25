@@ -25,7 +25,7 @@ pub(super) enum Evidence {
 /// The words right before a place: prepositions that a place follows far
 /// more often than a person. `at`, `to` and `of` are not among them
 /// (`looked at Alice`, `said to Mary`).
-const PLACE_WORDS: [&str; 13] =
+pub(super) const PLACE_WORDS: [&str; 13] =
     ["in", "near", "from", "across", "outside", "throughout", "en", "à", "em", "nach", "aus", "naar", "uit"];
 
 /// The words before `to` that make the name after it a place (`moved to

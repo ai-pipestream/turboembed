@@ -1366,8 +1366,9 @@ In what a release holds:
   `The New York Times` gave New York and `Columbia University` gave
   Columbia (#5074). `New York City` and `Marion County` keep theirs, and
   the names of teams (`the Chicago Bulls`) still give the place. In a list
-  of fields, and where a new line starts with `School` or `University of`,
-  the place before the line break stays.
+  of fields, a table and before a line that starts a new sentence the place
+  stays, and so does one after `in` when another name follows (`In Detroit
+  Ford Motor Company announced`).
 - The place-name step takes a name right after a title or a first name for a
   person's, there and wherever else the text has it without evidence of a
   place: `Lady Warwick`, `Mr. Ogden` and `Jack Lawton` gave the cities of

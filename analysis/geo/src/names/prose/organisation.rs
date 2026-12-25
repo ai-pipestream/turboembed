@@ -9,7 +9,8 @@
 //! words. The names of teams (`the Chicago Bulls`) have no word in common
 //! and are read as places.
 
-use super::around::{Word, has, next_word};
+use super::around::{Word, has, is_one_space, next_word, word_before};
+use super::evidence::PLACE_WORDS;
 
 /// The words that end the name of an organisation, or stand near its end
 /// (`Times News Service`), in lower case, by class: how many words after
@@ -53,46 +54,82 @@ const STREETS: [&str; 6] = ["avenue", "building", "office", "road", "square", "s
 
 /// Those of [`HEADS`] that start a sentence far more often than they end a
 /// name right after its place (`He moved to Chicago` and on the next line
-/// `School starts on Monday.`), but for one that goes on (`School Board`).
-const STARTS: [&str; 2] = ["company", "school"];
+/// `School starts on Monday.`), but for one that goes on (`School Board`)
+/// or that ends its sentence there (`at Oxford` and then `University.`).
+const STARTS: [&str; 7] = ["authority", "college", "company", "exchange", "institute", "school", "university"];
 
-/// Whether `after`, the text after a name or a word, has a line break
-/// before its next word.
-fn breaks(after: &str) -> bool {
-    after[..after.len() - after.trim_start().len()].contains('\n')
+/// The words after one of [`HEADS`] on a new line that make a heading or a
+/// sentence of it (`University of Alcala`, `Times were good.`).
+const NO_NAME: [&str; 6] = ["are", "by", "college", "have", "of", "were"];
+
+/// Where a name that no word stands before is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Alone {
+    /// In a field, after a colon and at most three words (`City: Boston`,
+    /// not `He went on with it. New York: Boston`).
+    InField,
+    /// On its line, or in a cell of a table.
+    OnLine,
 }
 
-/// The next word of an organisation's name. A word on the next line is
-/// none when a colon follows it: it names a field (`City: Boston` and then
-/// `Company: Acme Tools`).
-fn next_in_name(after: &str) -> Option<Word<'_>> {
-    next_word(after).filter(|w| !(breaks(after) && w.after.trim_start_matches([' ', '\t']).starts_with(':')))
-}
-
-/// Whether a name, `before` the text up to it, is by itself so far on its
-/// line (`12. Madrid`) or in its field of a list or a table (`City: Boston`,
-/// not `He went on. New York: Boston`).
-fn is_alone(before: &str) -> bool {
+/// Where the name after `before` is by itself, `None` after a word. It
+/// looks back to the last colon and the few words before it, so a long line
+/// takes no more time a name than a short one.
+fn alone(before: &str) -> Option<Alone> {
     /// The most words before the colon of a field.
     const MAX_WORDS: usize = 3;
-    let line = before.rsplit(['\n', '|', '\t']).next().unwrap_or(before);
-    let value = match line.rsplit_once(':') {
-        Some((label, value)) if label.split_whitespace().nth(MAX_WORDS).is_none() => value,
-        _ => line,
-    };
-    !value.contains(char::is_alphabetic)
+    const ENDS: [char; 4] = ['\n', '|', '\t', ':'];
+    let start = before.rfind(ENDS).map_or(0, |i| i + 1);
+    if !is_empty(&before[start..]) {
+        return None;
+    }
+    let Some(field) = before[..start].strip_suffix(':') else { return Some(Alone::OnLine) };
+    let mut words = 0;
+    let mut in_word = false;
+    for c in field.chars().rev().take_while(|c| !ENDS[..3].contains(c)) {
+        words += usize::from(!c.is_whitespace() && !in_word);
+        in_word = !c.is_whitespace();
+        if words > MAX_WORDS {
+            return None;
+        }
+    }
+    Some(Alone::InField)
+}
+
+/// Whether `value`, the text up to a name on its line or in its field, has
+/// no word: at most a number or a letter (`12. Madrid`, `A. Madrid`).
+fn is_empty(value: &str) -> bool {
+    value.split(|c: char| !c.is_alphabetic()).all(|word| word.chars().nth(1).is_none())
+}
+
+/// The next word of an organisation's name, one space or a line break away.
+/// A word that a colon follows is none on the next line, or when the place
+/// is in a field: it names the next field (`City: Boston` and then
+/// `Company: Acme Tools`).
+fn next_in_name<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
+    let word = next_word(after)?;
+    let gap = &after[..after.len() - after.trim_start().len()];
+    let breaks = gap.contains('\n');
+    if !(breaks || is_one_space(gap)) || gap.contains('\t') {
+        return None;
+    }
+    let colon = word.after.trim_start_matches([' ', '\t']).starts_with(':');
+    let names_a_field = colon && (breaks || alone(before) == Some(Alone::InField));
+    (!names_a_field).then_some(word)
 }
 
 /// The word after a place's name when the name of an organisation can go on
 /// with it. Over a line break it does only in a sentence (`in the New York`
-/// and then `Times`): not after a name that [`is_alone`], and not where a
-/// new name or sentence starts (`University of Alcala`, [`STARTS`]).
+/// and then `Times`): not after a name that is by itself on its line or in
+/// its field, and not where a new name or sentence starts ([`STARTS`],
+/// [`NO_NAME`]).
 fn first_in_name<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
-    let word = next_in_name(after)?;
-    if breaks(after) {
+    let word = next_in_name(before, after)?;
+    if !is_one_space(&after[..after.len() - after.trim_start().len()]) {
         let next = next_word(word.after).map_or("", |w| w.text);
-        let starts = has(&STARTS, word.text) && !next.starts_with(char::is_uppercase);
-        if starts || next == "of" || is_alone(before) {
+        let ends = word.after.starts_with(['.', ',', ';', ')']);
+        let starts = has(&STARTS, word.text) && !next.starts_with(char::is_uppercase) && !ends;
+        if starts || has(&NO_NAME, next) || alone(before).is_some() {
             return None;
         }
     }
@@ -101,13 +138,18 @@ fn first_in_name<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
 
 /// Whether a name, `before` and `after` the text around it, goes on as the
 /// name of an organisation: words with a capital, only space between them,
-/// up to one of [`HEADS`].
+/// up to one of [`HEADS`]. After a word such as `in` the place is most often
+/// one, and another name comes after it (`In Detroit Ford Motor Company
+/// announced`), so only the next word counts (`in London University`), and
+/// not the first part of one (`in London Post-Brexit rules`).
 pub(super) fn organisation_after(before: &str, after: &str) -> bool {
     let is_capital = |w: &Word| w.text.starts_with(char::is_uppercase);
-    let mut next = first_in_name(before, after).filter(is_capital);
-    for at in 1.. {
+    let after_in = word_before(before).is_some_and(|w| has(&PLACE_WORDS, w));
+    let max = if after_in { 1 } else { usize::MAX };
+    let mut next = first_in_name(before, after).filter(is_capital).filter(|w| !after_in || !w.after.starts_with('-'));
+    for at in 1..=max {
         let Some(word) = next.filter(|w| !has(&PLACES, w.text)) else { break };
-        next = next_in_name(word.after).filter(is_capital);
+        next = next_in_name(before, word.after).filter(is_capital);
         if HEADS.iter().any(|(reach, words)| at <= *reach && has(words, word.text)) {
             return !next.is_some_and(|w| has(&STREETS, w.text));
         }
@@ -124,7 +166,7 @@ pub(super) fn organisation_after(before: &str, after: &str) -> bool {
 pub(super) fn organisation_after_without_capitals(before: &str, after: &str) -> bool {
     let Some(mut word) = first_in_name(before, after) else { return false };
     if has(&["area", "high", "stock"], word.text) {
-        let Some(next) = next_in_name(word.after) else { return false };
+        let Some(next) = next_in_name(before, word.after) else { return false };
         word = next;
     }
     HEADS.iter().any(|(_, words)| has(words, word.text))
@@ -176,13 +218,17 @@ mod tests {
         for (before, after) in [
             ("in the ", "\nTimes last week"),
             ("in the ", "\r\n    Times"),
-            ("Name:\nat ", "\nUniversity"),
+            ("Name:\nat ", "\nUniversity."),
             ("É: at ", " Energy Research\nAssociates"),
             ("", " High\nSchool"),
             ("City: ", " School"),
             ("", " Times: the paper"),
+            ("the Mayor said: in ", " Times: the paper"),
+            ("in ", " University"),
+            ("in the ", " Ford Motor Company"),
             ("at the ", "\nSchool Board"),
             ("He went on (p. 7). London: ", "\nUniversity Press"),
+            ("one two three four: ", "\nTimes"),
         ] {
             assert!(organisation_after(before, after), "{before:?} {after:?}");
         }
@@ -191,6 +237,8 @@ mod tests {
             ("Dear Sir\n  ", "\nUniversity"),
             ("City: ", "\nTimes"),
             ("Place of birth: ", "\nUniversity"),
+            ("one two\u{a0}three  : ", "\nTimes"),
+            ("one two three four\n: ", "\nTimes"),
             ("moved to ", "\nCompany"),
             ("| ", "\nTimes"),
             ("City\t", "\nTimes"),
@@ -201,6 +249,19 @@ mod tests {
             ("in ", "\nUniversity of Alcala"),
             ("moved to ", "\nSchool starts"),
             ("moved to ", "\n\nTimes"),
+            ("lives in ", "\nUniversity fees"),
+            ("He walked through ", "\nExchange rates"),
+            ("Flying to ", "\nTimes were"),
+            // A tab or more space parts fields.
+            ("City: ", "   School"),
+            ("", "\tCompany"),
+            ("", " \tCompany"),
+            ("", " High  School"),
+            ("City: ", " Company: Acme"),
+            // The next name after a place.
+            ("In ", " Ford Motor Company"),
+            ("Yesterday in ", " Sony Corp."),
+            ("In ", " Post-Brexit rules"),
         ] {
             assert!(!organisation_after(before, after), "{before:?} {after:?}");
         }
