@@ -288,7 +288,7 @@ fn compile_pipeline_with(
     let mut step_vec: Vec<&str> = canonical.iter().map(|s| s.as_ref()).collect();
     block5::append_bound_glossary(&mut step_vec, vocabulary);
     query::with_question(&mut step_vec, query.as_ref());
-    region::with_needed(&mut step_vec, initial_doc, evidence.guesses());
+    region::with_needed(&mut step_vec, initial_doc, evidence.reads_countries());
     if evidence.given && !step_vec.iter().any(|s| region::money::is_step(s)) {
         return Err(region::money::unused());
     }

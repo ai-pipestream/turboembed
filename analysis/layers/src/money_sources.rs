@@ -10,12 +10,15 @@ pub enum CurrencySource {
     /// The amount itself: a code (`50 AUD`), a sign or a word of one
     /// currency (`50 €`, `50 euros`), or a sign with its country (`A$50`).
     Written,
-    /// Another amount of the document that says its currency: `A$50` once,
-    /// and `$20` behind it.
-    Document,
     /// The home country of the text, which the caller gave.
     Given,
+    /// Another amount of the document that says its currency: `A$50` once,
+    /// and `$20` behind it, in a text that names no other country with a
+    /// dollar.
+    Document,
     /// The place in the dateline the text starts with (`SYDNEY, Jan 27 -`).
+    /// A guess: it is where a story was filed, and not whose money the story
+    /// counts in.
     Dateline,
     /// The countries the text names. A guess: a text names countries that
     /// are not its own.
@@ -29,8 +32,8 @@ impl CurrencySource {
     /// All of them, the strongest first.
     pub const ALL: [CurrencySource; 6] = [
         CurrencySource::Written,
-        CurrencySource::Document,
         CurrencySource::Given,
+        CurrencySource::Document,
         CurrencySource::Dateline,
         CurrencySource::Vote,
         CurrencySource::Default,

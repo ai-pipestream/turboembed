@@ -33,7 +33,7 @@ const CONVERTED: &str = "turbo-numeric:converted-money";
 /// A made-up report from one country, with its date.
 const REPORT: &str = "27 January 2011\n\nQueensland was under water. Farmers in Tasmania sent hay, and Perth sent \
                       nurses. Australia set A$900 aside. Each Australian household gets $50, and a shop in \
-                      Ohio gave \u{20AC}8.";
+                      Norway gave \u{20AC}8.";
 
 async fn serve(rates: Option<&str>) -> (Server, Analysis) {
     let exchange_rates = rates.map(|table| Arc::new(EcbRates::parse(table).unwrap()));
@@ -185,19 +185,19 @@ async fn a_report_from_one_country_gives_its_places_its_country_and_its_money() 
             "Perth location -",
             "Australia location AU",
             "Australian nationality AU",
-            "Ohio location US",
+            "Norway location NO",
         ]
     );
-    assert_eq!(votes(&doc), ["AU 0.82 true 5/5", "US 0.18 false 1/1"]);
+    assert_eq!(votes(&doc), ["AU 0.82 true 5/5", "NO 0.18 false 1/1"]);
     assert_eq!(
         money(&doc, ""),
-        ["A$900 = 900 AUD (written 1)", "$50 = 50 AUD (document 0.9)", "\u{20AC}8 = 8 EUR (written 1)",]
+        ["A$900 = 900 AUD (written 1)", "$50 = 50 AUD (document 0.8)", "\u{20AC}8 = 8 EUR (written 1)",]
     );
     assert_eq!(
         converted(&doc),
         [
             "A$900 = 720 EUR (written 1) from AUD at 0.8 of 2011-01-27",
-            "$50 = 40 EUR (document 0.9) from AUD at 0.8 of 2011-01-27",
+            "$50 = 40 EUR (document 0.8) from AUD at 0.8 of 2011-01-27",
             "\u{20AC}8 = 8 EUR (written 1) from EUR at 1 of 2011-01-27",
         ]
     );
@@ -212,7 +212,7 @@ async fn a_step_brings_the_steps_it_reads_from() {
     let (s, mut c) = serve(Some(RATES)).await;
     let plain = |steps: &[&str]| request(REPORT, steps);
     let conversion = |steps: &[&str]| AnalyzePipelineRequest { money_conversion: into("EUR"), ..plain(steps) };
-    let vote = least(CurrencySource::Vote);
+    let given = |request| AnalyzePipelineRequest { money_currency: home("AU"), ..request };
     let named = [TOKENS, "turbo-geo:names", "turbo-geo:countries"];
     let voted = [&named[..], &["turbo-geo:geocode", COUNTRY]].concat();
     let dated = ["turbo-numeric:temporal", "turbo-numeric:document-date", MONEY, CONVERTED];
@@ -220,24 +220,21 @@ async fn a_step_brings_the_steps_it_reads_from() {
         (plain(&["turbo-geo:countries"]), plain(&named)),
         (plain(&["turbo-geo:geocode"]), plain(&voted[..4])),
         (plain(&[COUNTRY]), plain(&voted)),
-        (conversion(&[CONVERTED]), conversion(&dated)),
-        (
-            AnalyzePipelineRequest { money_currency: vote.clone(), ..plain(&[MONEY]) },
-            AnalyzePipelineRequest { money_currency: vote.clone(), ..plain(&[&voted[..], &[MONEY]].concat()) },
-        ),
-        (
-            AnalyzePipelineRequest { money_currency: vote.clone(), ..conversion(&[CONVERTED]) },
-            AnalyzePipelineRequest { money_currency: vote, ..conversion(&[&voted[..], &dated].concat()) },
-        ),
+        (plain(&[MONEY]), plain(&[&voted[..], &[MONEY]].concat())),
+        (conversion(&[CONVERTED]), conversion(&[&voted[..], &dated].concat())),
+        // With a home country the amounts read no countries.
+        (given(conversion(&[CONVERTED])), given(conversion(&dated))),
     ];
     for (short, long) in cases {
         let steps = short.steps.clone();
         let ((short, _), (long, _)) = (ask(&mut c, short).await, ask(&mut c, long).await);
         assert_eq!(rows(&short), rows(&long), "{steps:?}");
     }
-    // The money by itself reads no names, and brings none.
-    let (doc, _) = ask(&mut c, plain(&[MONEY])).await;
+    let (doc, _) = ask(&mut c, given(plain(&[MONEY]))).await;
     assert_eq!(ids(&doc), ["turbo:money", "turbo:money-sources"]);
+    let guess = Some(MoneyCurrency { home_country: "AU".into(), least_source: CurrencySource::Vote as i32 });
+    let (doc, _) = ask(&mut c, AnalyzePipelineRequest { money_currency: guess, ..plain(&[MONEY]) }).await;
+    assert!(ids(&doc).contains(&"turbo:country-evidence".to_owned()));
     s.stop().await;
 }
 
@@ -256,18 +253,20 @@ async fn the_strongest_evidence_of_the_level_decides_a_bare_sign() {
     let written = least(CurrencySource::Written);
     let cases = [
         (SHOP, None, "$50 = 50 USD (default 0)"),
-        (SHOP, home("AU"), "$50 = 50 AUD (given 0.8)"),
-        (SHOP, home("GB"), "$50 = 50 USD (given 0.8)"),
+        (SHOP, home("AU"), "$50 = 50 AUD (given 0.9)"),
+        (SHOP, home("GB"), "$50 = 50 USD (default 0)"),
+        ("It sells for 50 rupees.", home("PK"), "50 rupees = 50 PKR (given 0.9)"),
+        ("It sells for 50 rupees.", home("AU"), "50 rupees = 50 INR (default 0)"),
         (SHOP, vote.clone(), "$50 = 50 USD (default 0)"),
         // The names of a text decide only when the request lets them.
         (NAMES, None, "$50 = 50 USD (default 0)"),
         (NAMES, dateline.clone(), "$50 = 50 USD (default 0)"),
         (NAMES, vote.clone(), "$50 = 50 AUD (vote 1 4)"),
-        (NAMES, home("CA"), "$50 = 50 CAD (given 0.8)"),
+        (NAMES, home("CA"), "$50 = 50 CAD (given 0.9)"),
         (DATELINE, None, "$50 = 50 USD (default 0)"),
         (DATELINE, dateline, "$50 = 50 CAD (dateline 0.7)"),
         (DATELINE, vote.clone(), "$50 = 50 CAD (dateline 0.7)"),
-        (DATELINE, au_vote, "$50 = 50 AUD (given 0.8)"),
+        (DATELINE, au_vote, "$50 = 50 AUD (given 0.9)"),
         (BOTH, vote.clone(), "$50 = 50 USD (default 0)"),
         (AGAINST, vote, "US$50 = 50 USD (written 1)"),
         (AGAINST, written, "US$50 = 50 USD (written 1)"),
@@ -279,6 +278,35 @@ async fn the_strongest_evidence_of_the_level_decides_a_bare_sign() {
             ask(&mut c, AnalyzePipelineRequest { money_currency: currency, ..request(text, &[MONEY]) }).await;
         assert_eq!(money(&doc, ""), [want], "{case}");
     }
+    s.stop().await;
+}
+
+/// One foreign price says nothing of the others where the text names another
+/// country with a dollar, and a home country goes before it.
+#[tokio::test]
+async fn the_other_amounts_decide_when_no_other_country_can() {
+    const MILL: &str = "The mill in Perth cost A$12 million. ";
+    let (s, mut c) = serve(None).await;
+    for (rest, currency, want) in [
+        ("The firm will spend $45 million.", None, "AUD (document 0.8)"),
+        ("The firm will spend $45 million in Ohio.", None, "USD (default 0)"),
+        ("The firm will spend $45 million in Ohio.", home("US"), "USD (given 0.9)"),
+        ("The firm will spend $45 million.", least(CurrencySource::Given), "USD (default 0)"),
+    ] {
+        let text = format!("{MILL}{rest}");
+        let request = AnalyzePipelineRequest { money_currency: currency, ..request(&text, &[MONEY]) };
+        let (doc, _) = ask(&mut c, request).await;
+        assert_eq!(money(&doc, "")[1], format!("$45 million = 45000000 {want}"), "{text}");
+    }
+    s.stop().await;
+}
+
+/// `Australia's` is one token.
+#[tokio::test]
+async fn a_name_before_an_apostrophe_reads_back() {
+    let (s, mut c) = serve(None).await;
+    let (doc, _) = ask(&mut c, request("Australia's government paid A$5 million.", &[COUNTRY, MONEY])).await;
+    assert_eq!(entities(&doc, ""), ["Australia location AU"]);
     s.stop().await;
 }
 
@@ -326,6 +354,11 @@ async fn a_guess_is_converted_only_when_the_request_asks_for_guesses() {
         assert_eq!(converted(&doc), want, "{case}");
         assert_eq!(used(&doc), format!("EUR 2011-01-27 document, {counts}"), "{case}");
     }
+    // Every amount is converted when the money step may take the default.
+    let (money_currency, money_conversion) = (least(CurrencySource::Default), into("EUR"));
+    let bare = request("27 January 2011. It cost $50.", &[CONVERTED]);
+    let (doc, _) = ask(&mut c, AnalyzePipelineRequest { money_currency, money_conversion, ..bare }).await;
+    assert_eq!(converted(&doc), [USUAL]);
     s.stop().await;
 }
 
@@ -342,6 +375,8 @@ async fn the_date_and_the_rate_of_a_conversion_or_why_there_is_none() {
         round_to_minor_unit: round,
         ..Default::default()
     };
+    let published =
+        |date: &str| MoneyConversion { publication_date: date.into(), ..conversion("USD", "2011-01-27", false) };
     const HAY: &str = "\u{20AC}8 = 12.8 USD (written 1) from EUR at 1.6 of 2011-01-27";
     const MILK: &str = "GBP 5 = 16 USD (written 1) from GBP at 3.2 of 2011-01-27";
     let cases = [
@@ -349,6 +384,13 @@ async fn the_date_and_the_rate_of_a_conversion_or_why_there_is_none() {
         (TEXT, conversion("USD", "2011-01-27", false), vec![HAY, MILK], "USD 2011-01-27 request, 2/0/0"),
         // The date of the document goes before the one of the request.
         (&dated, conversion("USD", "2011-01-28", false), vec![HAY, MILK], "USD 2011-01-27 document, 2/0/0"),
+        // And the day of publication before both.
+        (
+            &dated,
+            published("2011-01-28"),
+            vec!["\u{20AC}8 = 16 USD (written 1) from EUR at 2 of 2011-01-28"],
+            "USD 2011-01-28 publication, 1/1/0",
+        ),
         // The table has no pound on the 28th, and no day in 2012 or 2010.
         (
             TEXT,
@@ -432,6 +474,9 @@ async fn a_request_the_steps_cannot_run_is_refused_with_its_field() {
             ..Default::default()
         })
     };
+    let published = |date: &str| {
+        Some(MoneyConversion { target_currency: "EUR".into(), publication_date: date.into(), ..Default::default() })
+    };
     let currency = |home: &str, least_source: i32| Some(MoneyCurrency { home_country: home.into(), least_source });
     let cases = [
         (CONVERTED, None, None, "turbo-numeric:converted-money requires money_conversion"),
@@ -440,9 +485,15 @@ async fn a_request_the_steps_cannot_run_is_refused_with_its_field() {
         (CONVERTED, None, conversion("euro", "", 0), "money_conversion.target_currency must be an ISO 4217 code"),
         (CONVERTED, None, conversion("EUR", "27/1/2011", 0), "money_conversion.date_for_undated must be a date"),
         (CONVERTED, None, conversion("EUR", "2011-02-30", 0), "money_conversion.date_for_undated must be a date"),
+        (CONVERTED, None, published("27 January 2011"), "money_conversion.publication_date must be a date"),
+        // Codes are in capital letters, those of a currency and a country.
+        (CONVERTED, None, conversion("eur", "", 0), "money_conversion.target_currency must be an ISO 4217 code"),
+        (MONEY, currency("au", 0), None, "money_currency.home_country must be the ISO 3166-1 code"),
+        (MONEY, currency("ZZ", 0), None, "money_currency.home_country must be the ISO 3166-1 code"),
+        (MONEY, currency("UK", 0), None, "the code of the United Kingdom is GB"),
         (CONVERTED, None, conversion("EUR", "", 99), "money_conversion.least_source is no CurrencySource"),
-        (MONEY, currency("A1", 0), None, "money_currency.home_country must be an ISO 3166-1 code"),
-        (MONEY, currency("Australia", 0), None, "money_currency.home_country must be an ISO 3166-1 code"),
+        (MONEY, currency("A1", 0), None, "money_currency.home_country must be the ISO 3166-1 code"),
+        (MONEY, currency("Australia", 0), None, "money_currency.home_country must be the ISO 3166-1 code"),
         (MONEY, currency("", 99), None, "money_currency.least_source is no CurrencySource"),
         (COUNTRY, currency("AU", 0), None, "money_currency is set but no step of the request"),
         ("turbo-numeric:money", currency("AU", 0), None, "money_currency is set but no step of the request"),
@@ -478,8 +529,16 @@ async fn a_folded_text_gives_the_same_answer() {
     // A normalizer behind the fold works on the text with its case for the
     // money step alone too: here it makes the full-width sign a `$`.
     let wide = request("The shop asks \u{FF04}50.", &[FOLD, "turbo:normalize:unicode-form", MONEY]);
-    let (one, _) = ask(&mut c, wide).await;
-    assert_eq!(money(&one, ""), ["\u{FF04}50 = 50 USD (default 0)"]);
+    let (one, _) = ask(&mut c, AnalyzePipelineRequest { money_currency: home("AU"), ..wide }).await;
+    assert_eq!(money(&one, ""), ["\u{FF04}50 = 50 AUD (given 0.9)"]);
+    // The amounts are stored on the source text, so what reads them behind
+    // the step finds them there.
+    assert_eq!(layer(&one, "turbo:money", "").native_view, Some(0));
+    assert_eq!(layer(&one, "turbo:money-sources", "").native_view, Some(0));
+    // The amounts wait for the countries, whatever the order of the list.
+    let late = request("The mill in Perth cost A$12. A pole cost $5.", &[FOLD, MONEY, COUNTRY]);
+    let (doc, _) = ask(&mut c, late).await;
+    assert_eq!(money(&doc, "")[1], "$5 = 5 AUD (document 0.8)");
     s.stop().await;
 }
 
@@ -496,7 +555,33 @@ async fn a_stored_graph_gives_the_next_request_its_layers() {
     assert_eq!(money(&doc, ""), money(&stored, ""));
     assert_eq!(votes(&doc), votes(&stored));
     assert_eq!(converted(&doc).len(), 3);
-    assert_eq!(converted(&doc)[1], "$50 = 40 EUR (document 0.9) from AUD at 0.8 of 2011-01-27");
+    assert_eq!(converted(&doc)[1], "$50 = 40 EUR (document 0.8) from AUD at 0.8 of 2011-01-27");
+    s.stop().await;
+}
+
+/// The layers of a stored graph are read as those of the same request are:
+/// the countries, what decided a currency, and entities of another step.
+#[tokio::test]
+async fn each_stored_layer_is_read() {
+    const TEXT: &str = "27 January 2011. The mill in Perth cost A$12. A pole cost $5.";
+    let (s, mut c) = serve(Some(RATES)).await;
+    let next = |graph, steps: &[&str], money_conversion| AnalyzePipelineRequest {
+        initial_graph: graph,
+        money_conversion,
+        ..request("", steps)
+    };
+    let (_, graph) = ask(&mut c, request(TEXT, &[COUNTRY])).await;
+    let (doc, _) = ask(&mut c, next(graph, &[MONEY], None)).await;
+    assert_eq!(money(&doc, "")[1], "$5 = 5 AUD (document 0.8)");
+    // A bare sign without evidence is left out.
+    let (_, graph) = ask(&mut c, request("A pole cost $5 in Ohio. It was 27 January 2011.", &[MONEY])).await;
+    let (doc, _) = ask(&mut c, next(graph, &[CONVERTED], into("EUR"))).await;
+    assert_eq!(used(&doc), "EUR 2011-01-27 document, 0/0/1");
+    // The country step leaves the entities of the document as they are.
+    let (_, graph) = ask(&mut c, request(TEXT, &["turbo-tokenize:uax29-untyped", "turbo-geo:names"])).await;
+    let (doc, _) = ask(&mut c, next(graph, &["turbo-geo:countries"], None)).await;
+    assert_eq!(entities(&doc, ""), ["Perth location -"]);
+    assert_eq!(entities(&doc, "countries"), ["Perth location -"]);
     s.stop().await;
 }
 

@@ -1564,7 +1564,8 @@ message AnalyzePipelineRequest
 
   // How turbo-numeric:document-money reads a sign of several currencies.
   // Refused without that step. Unset takes the amounts of the document as
-  // the only evidence.
+  // the only evidence, in a text that names one country with that sign or
+  // none.
   optional MoneyCurrency money_currency = 24;
 }
 
@@ -1574,13 +1575,16 @@ message AnalyzePipelineRequest
 message MoneyCurrency
 {
   // The country the document is from, such as the one of its publisher, as
-  // an ISO 3166-1 alpha-2 code ("AU"). Empty when it is not known.
+  // an ISO 3166-1 alpha-2 code in capital letters ("AU", and "GB" for the
+  // United Kingdom). It decides the signs of its own currency and goes
+  // before the other amounts of the document. Empty when it is not known.
+  // Any other code is refused.
   string home_country = 1;
   // The weakest evidence that decides a currency. Unset is
-  // CURRENCY_SOURCE_GIVEN: written in the amount, shown by the other amounts
-  // of the document, or given as home_country. CURRENCY_SOURCE_DATELINE and
-  // CURRENCY_SOURCE_VOTE let the text make a guess, and add the steps that
-  // find its countries.
+  // CURRENCY_SOURCE_DOCUMENT: written in the amount, given as home_country,
+  // or shown by the other amounts of the document. CURRENCY_SOURCE_DATELINE
+  // and CURRENCY_SOURCE_VOTE let the text make a guess. The steps that find
+  // the countries of the text are added where the evidence reads them.
   CurrencySource least_source = 2;
 }
 

@@ -1,6 +1,8 @@
 //! What the amounts of a text say of their currencies: which of them have
 //! one of their own, and what those with one say of the others.
 
+mod again;
+mod said;
 #[cfg(test)]
 mod tests;
 
@@ -9,6 +11,7 @@ use std::collections::HashSet;
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Currency, Money, RegionCode};
 
+use self::again::{Amount, said_again};
 use super::REGION_CONFIGS;
 use crate::money::{DOLLAR_PREFIXES, code};
 use crate::scan::{boundary_after, boundary_before};
@@ -17,8 +20,7 @@ use crate::scan::{boundary_after, boundary_before};
 const SHARED_SIGNS: [char; 3] = ['$', '\u{00A3}', '\u{00A5}'];
 
 /// The words of more than one currency among those that
-/// [`MoneyExtractor`](crate::MoneyExtractor) reads, each with its sign. The
-/// table of the countries has none for the rupee.
+/// [`MoneyExtractor`](crate::MoneyExtractor) reads, each with its sign.
 const SHARED_WORDS: [(&str, char); 6] = [
     ("dollar", '$'),
     ("dollars", '$'),
@@ -28,51 +30,41 @@ const SHARED_WORDS: [(&str, char); 6] = [
     ("rupees", '\u{20A8}'),
 ];
 
-/// The names before `dollars` that say whose they are, the longer first
-/// where one ends with another.
-const WHOSE_DOLLARS: [(&str, Currency); 16] = [
+/// The countries with rupees or pounds of their own that the table of the
+/// countries has with another sign or with none, in the order of their
+/// codes. The table is that of the signs `MoneyExtractor` reads for a
+/// country, so it stays as it is.
+const RUPEES_AND_POUNDS: [([u8; 2], char, Currency); 10] = [
+    (*b"EG", '\u{00A3}', code(b"EGP")),
+    (*b"IN", '\u{20A8}', code(b"INR")),
+    (*b"LB", '\u{00A3}', code(b"LBP")),
+    (*b"LK", '\u{20A8}', code(b"LKR")),
+    (*b"MU", '\u{20A8}', code(b"MUR")),
+    (*b"NP", '\u{20A8}', code(b"NPR")),
+    (*b"PK", '\u{20A8}', code(b"PKR")),
+    (*b"SC", '\u{20A8}', code(b"SCR")),
+    (*b"SD", '\u{00A3}', code(b"SDP")),
+    (*b"SY", '\u{00A3}', code(b"SYP")),
+];
+
+/// The currencies with the sign `$` that are no dollars.
+const PESOS: [Currency; 6] = [code(b"ARS"), code(b"CLP"), code(b"COP"), code(b"CUP"), code(b"MXN"), code(b"UYU")];
+
+/// The words behind an amount in dollars that say whose they are.
+const WHOSE_BEHIND: [(&str, Currency); 8] = [
     ("Australian", code(b"AUD")),
-    ("Bahamian", code(b"BSD")),
-    ("Barbadian", code(b"BBD")),
-    ("Bermudian", code(b"BMD")),
+    ("American", code(b"USD")),
     ("Canadian", code(b"CAD")),
-    ("Fijian", code(b"FJD")),
-    ("Hong Kong", code(b"HKD")),
-    ("Jamaican", code(b"JMD")),
-    ("Namibian", code(b"NAD")),
+    ("CDN", code(b"CAD")),
+    ("Cdn", code(b"CAD")),
     ("New Zealand", code(b"NZD")),
-    ("Singapore", code(b"SGD")),
-    ("Taiwan", code(b"TWD")),
     ("U.S.", code(b"USD")),
     ("US", code(b"USD")),
-    ("United States", code(b"USD")),
-    ("American", code(b"USD")),
 ];
-
-/// The words of a number that a currency follows.
-const SCALES: [&str; 7] = ["hundred", "thousand", "million", "billion", "trillion", "bn", "mn"];
-
-/// The words between two amounts that say the same one twice (`A$50 million,
-/// or about $38 million`).
-const AGAIN: [&str; 15] = [
-    "a",
-    "at",
-    "equal",
-    "equivalent",
-    "just",
-    "less",
-    "more",
-    "or",
-    "over",
-    "some",
-    "than",
-    "the",
-    "to",
-    "under",
-    "worth",
-];
-/// Those of them that say so after `or` with no comma before it.
-const ABOUT: [&str; 6] = ["about", "almost", "approximately", "around", "nearly", "roughly"];
+/// The words that can follow one of them. Before any other it is the word
+/// of a thing (`a $40 Canadian ham`).
+const AFTER_WHOSE: [&str; 15] =
+    ["a", "an", "at", "by", "each", "for", "from", "in", "is", "on", "or", "per", "to", "was", "with"];
 
 /// What an amount says of its currency.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -85,11 +77,16 @@ pub(super) enum Mark {
 
 /// The currency that `sign` stands for in `country`.
 pub(super) fn currency_in(sign: char, country: RegionCode) -> Option<Currency> {
+    let country = country.bytes();
     // The table has no one-letter sign for it, as its source has none.
-    if (sign, country.bytes()) == ('$', *b"HK") {
+    if (sign, country) == ('$', *b"HK") {
         return Some(code(b"HKD"));
     }
-    let at = REGION_CONFIGS.binary_search_by_key(&country.bytes(), |&(k, ..)| k).ok()?;
+    let own = |&&(of, for_sign, _): &&([u8; 2], char, Currency)| (of, for_sign) == (country, sign);
+    if let Some(&(.., currency)) = RUPEES_AND_POUNDS.iter().find(own) {
+        return Some(currency);
+    }
+    let at = REGION_CONFIGS.binary_search_by_key(&country, |&(k, ..)| k).ok()?;
     REGION_CONFIGS[at].3.filter(|&(of, _)| of == sign).map(|(_, currency)| currency)
 }
 
@@ -97,7 +94,15 @@ pub(super) fn currency_in(sign: char, country: RegionCode) -> Option<Currency> {
 /// `R$` is a sign of its own.
 fn shares(sign: char, currency: Currency) -> bool {
     REGION_CONFIGS.iter().any(|row| row.3 == Some((sign, currency)))
+        || RUPEES_AND_POUNDS.iter().any(|&(_, of, own)| (of, own) == (sign, currency))
         || sign == '$' && currency != code(b"BRL") && DOLLAR_PREFIXES.iter().any(|p| p.1 == currency)
+}
+
+/// Whether the text that shows a currency `own` with its amounts can mean the
+/// one of `country` with a bare `sign`. A text in English writes `$` for a
+/// dollar, and names the pesos that have the sign at home.
+pub(super) fn is_rival(sign: char, own: Currency, country: RegionCode) -> bool {
+    currency_in(sign, country).is_some_and(|other| other != own && !PESOS.contains(&other))
 }
 
 /// What the amount on `span` of `text` says, which was read as `currency`.
@@ -109,8 +114,10 @@ pub(super) fn mark(text: &str, span: Span, currency: Currency) -> Mark {
             if before.is_some_and(char::is_alphabetic) {
                 return Mark::Own(currency);
             }
-            let around = code_before(&text[..span.start as usize]).or_else(|| code_behind(text, span.end as usize));
-            return around.filter(|&code| shares(c, code)).map_or(Mark::Shared(c), Mark::Own);
+            let end = span.end as usize;
+            let around = [code_before(text, span), code_behind(text, end), whose_behind(text, end)];
+            let own = around.into_iter().flatten().find(|&code| shares(c, code));
+            return own.map_or(Mark::Shared(c), Mark::Own);
         }
         before = Some(c);
     }
@@ -119,26 +126,55 @@ pub(super) fn mark(text: &str, span: Span, currency: Currency) -> Mark {
     word.map_or(Mark::Own(currency), |&(_, sign)| Mark::Shared(sign))
 }
 
-/// The code or the country right before a sign (`AUD $50`, `U.S. $50`).
-fn code_before(before: &str) -> Option<Currency> {
+/// The code or the country right before the amount on `span` (`AUD $50`,
+/// `U.S. $50`).
+fn code_before(text: &str, span: Span) -> Option<Currency> {
+    let before = &text[..span.start as usize];
     let words = before.strip_suffix([' ', '\u{A0}']).unwrap_or(before);
-    if ["US", "U.S."].iter().any(|us| words.ends_with(us) && boundary_before(before, words.len() - us.len())) {
+    let ends = |us: &str| words.ends_with(us) && boundary_before(before, words.len() - us.len());
+    if ends("U.S.") || ends("US") && !in_capitals(&words[..words.len() - 2], &text[span.end as usize..]) {
         return Some(code(b"USD"));
     }
-    let at = words.len().checked_sub(3)?;
-    iso_code(before, at)
+    iso_code(before, words.len().checked_sub(3)?)
+}
+
+/// Whether the word that ends `before` or the one that starts `after` is in
+/// capitals, so that `US` between them can be `us` (`JOIN US $50 OFF`).
+fn in_capitals(before: &str, after: &str) -> bool {
+    let capitals = |word: &str| {
+        let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+        word.len() > 1 && word.bytes().all(|b| b.is_ascii_uppercase())
+    };
+    before.trim_end().rsplit(char::is_whitespace).next().is_some_and(capitals)
+        || after.split_whitespace().next().is_some_and(capitals)
 }
 
 /// The code right behind an amount (`$50 AUD`, `$50 (AUD)`), and not the
 /// one of the next amount (`$50 AUD 60`).
 fn code_behind(text: &str, end: usize) -> Option<Currency> {
-    let rest = &text[end..];
-    let at = rest.strip_prefix([' ', '\u{A0}']).unwrap_or(rest);
-    let at = at.strip_prefix('(').unwrap_or(at);
-    let at = text.len() - at.len();
+    let at = text.len() - behind(text, end).len();
     let found = iso_code(text, at)?;
     let next = text[at + 3..].trim_start();
     (!next.starts_with(|c: char| c.is_ascii_digit() || c == '$')).then_some(found)
+}
+
+/// The text behind an amount without a space and a bracket.
+fn behind(text: &str, end: usize) -> &str {
+    let rest = &text[end..];
+    let rest = rest.strip_prefix([' ', '\u{A0}']).unwrap_or(rest);
+    rest.strip_prefix('(').unwrap_or(rest)
+}
+
+/// Whose dollars the word behind an amount says they are (`$40 Canadian`,
+/// `$40 (Australian)`).
+fn whose_behind(text: &str, end: usize) -> Option<Currency> {
+    let rest = behind(text, end);
+    let &(name, currency) = WHOSE_BEHIND.iter().find(|(name, _)| {
+        rest.strip_prefix(name).is_some_and(|next| !next.starts_with(|c: char| c.is_alphanumeric() || c == '-'))
+    })?;
+    let next = rest[name.len()..].trim_start();
+    let word = next.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    (word.is_empty() && !next.starts_with(SHARED_SIGNS) || AFTER_WHOSE.contains(&word)).then_some(currency)
 }
 
 fn iso_code(text: &str, at: usize) -> Option<Currency> {
@@ -146,133 +182,70 @@ fn iso_code(text: &str, at: usize) -> Option<Currency> {
     (boundary_before(text, at) && boundary_after(text, at + 3)).then_some(found)
 }
 
-/// An amount that says its currency.
-#[derive(Copy, Clone, Debug)]
-struct Said {
-    span: Span,
-    currency: Currency,
-    /// The row of the amount, for one that is in the layer.
-    row: Option<usize>,
-}
-
-/// What the amounts of a document with a currency of their own say of the
-/// others with `sign`.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+/// What the amounts of a document show of those with a bare sign.
 pub(super) struct Shown {
-    /// The one currency the others are in, too.
-    pub(super) carried: Option<Currency>,
-    /// The one they are not in: `C$50 million ($38 million)`.
-    pub(super) not: Option<Currency>,
+    /// The amounts that say their currency, in the order of the text.
+    said: Vec<(Span, Currency)>,
+    /// The amounts with a bare sign, each with its row and its sign.
+    bare: Vec<(Span, usize, char)>,
+    /// The rows of those that are another amount again, in another currency
+    /// (`C$50 million ($38 million)`), each with that currency.
+    again: HashSet<(usize, Currency)>,
 }
 
-/// Reads what the amounts of `money` in `text`, each with its mark, show of
-/// those with `sign`.
-///
-/// A text says the currency with the first amount and leaves it out behind
-/// it. So all that say one have to say the same, and no bare amount comes
-/// before the first of them but the same one, as a headline has it. Two
-/// amounts side by side that are one in two currencies show that the bare
-/// sign is another one.
-pub(super) fn shown(text: &str, money: &Money, marks: &[Mark], sign: char) -> Shown {
-    let mut said: Vec<Said> = Vec::new();
-    let mut bare: Vec<(Span, usize)> = Vec::new();
-    for (ix, span) in money.spans.iter() {
-        match marks[ix.get()] {
-            Mark::Own(currency) if shares(sign, currency) => {
-                said.push(Said { span, currency, row: Some(ix.get()) });
+impl Shown {
+    /// Reads the amounts of `money` in `text`, each with its mark.
+    pub(super) fn of(text: &str, money: &Money, marks: &[Mark]) -> Shown {
+        let mut shown = Shown { said: Vec::new(), bare: Vec::new(), again: HashSet::new() };
+        let mut amounts = Vec::with_capacity(marks.len());
+        for (ix, span) in money.spans.iter() {
+            amounts.push(Amount { span, row: Some(ix.get()) });
+            match marks[ix.get()] {
+                Mark::Own(currency) => shown.said.push((span, currency)),
+                Mark::Shared(sign) => shown.bare.push((span, ix.get(), sign)),
             }
-            Mark::Shared(of) if of == sign => bare.push((span, ix.get())),
-            _ => {}
         }
-    }
-    if bare.is_empty() {
-        return Shown::default();
-    }
-    if sign == '$' {
-        said_in_words(text, &mut said);
-        said_in_codes(text, &mut said);
-        said.sort_by_key(|s| s.span);
-    }
-    let Some(first) = said.first() else { return Shown::default() };
-    let one = said.iter().all(|s| s.currency == first.currency).then_some(first.currency);
-    if let Some(other) = same_amount_twice(text, &said, &bare) {
-        return Shown { carried: None, not: Some(other) };
-    }
-    let numbers: HashSet<(&str, i64)> = said.iter().filter_map(|s| s.row).map(|row| number(money, row)).collect();
-    let mut early = bare.iter().take_while(|(span, _)| span.start < first.span.start);
-    Shown { carried: one.filter(|_| early.all(|&(_, row)| numbers.contains(&number(money, row)))), not: None }
-}
-
-/// The digits and the scale of an amount without the zeros behind.
-fn number(money: &Money, row: usize) -> (&str, i64) {
-    let digits = money.coefficient.get(row);
-    let short = digits.trim_end_matches('0');
-    (short, i64::from(money.scale[row]) - (digits.len() - short.len()) as i64)
-}
-
-/// The currency of an amount with a bare one beside it that says it again
-/// (`A$50 million ($38 million)`, `$38 million, or A$50 million`).
-fn same_amount_twice(text: &str, said: &[Said], bare: &[(Span, usize)]) -> Option<Currency> {
-    said.iter().find_map(|s| {
-        let at = bare.partition_point(|(span, _)| span.start < s.span.start);
-        let before = at.checked_sub(1).map(|i| (bare[i].0, s.span));
-        let behind = bare.get(at).map(|b| (s.span, b.0));
-        [before, behind].into_iter().flatten().any(|(a, b)| says_again(text, a, b)).then_some(s.currency)
-    })
-}
-
-/// Whether the text between two amounts, the one on `first` and the one on
-/// `second` behind it, makes them one.
-fn says_again(text: &str, first: Span, second: Span) -> bool {
-    /// More text than this says something else.
-    const LONGEST: usize = 48;
-    let gap = text.get(first.end as usize..second.start as usize).filter(|gap| gap.len() <= LONGEST);
-    let Some(gap) = gap.map(str::trim) else { return false };
-    if matches!(gap, "/" | "=") {
-        return true;
-    }
-    let words = gap.trim_start_matches(['(', '[', ',']);
-    let mut all = words.split_whitespace();
-    // `A$50 or $60` are two amounts, and so are `A$50, or $2 a day`.
-    let ends = !text[second.end as usize..].trim_start().starts_with(char::is_alphanumeric);
-    let mut two = all.clone();
-    let or =
-        two.next() == Some("or") && (gap.starts_with(',') && ends || two.next().is_some_and(|w| ABOUT.contains(&w)));
-    (or || gap.starts_with(['(', '['])) && all.all(|word| AGAIN.contains(&word) || ABOUT.contains(&word))
-}
-
-/// Adds the amounts of `Australian dollars`, which
-/// [`MoneyExtractor`](crate::MoneyExtractor) does not read as amounts.
-fn said_in_words(text: &str, said: &mut Vec<Said>) {
-    for (at, word) in text.match_indices("dollar") {
-        let before = text[..at].trim_end();
-        let whose = |name: &str| before.ends_with(name) && boundary_before(text, before.len() - name.len());
-        let found = WHOSE_DOLLARS.iter().find(|(name, _)| whose(name));
-        let Some(&(name, currency)) = found else { continue };
-        let start = before.len() - name.len();
-        let number = text[..start].trim_end();
-        let last = number.rsplit(char::is_whitespace).next().unwrap_or_default();
-        if number.len() < start && (last.ends_with(|c: char| c.is_ascii_digit()) || SCALES.contains(&last)) {
-            let end = at + word.len() + usize::from(text[at + word.len()..].starts_with('s'));
-            let from = number.len() - last.len();
-            said.push(Said { span: Span::new(from as u32, end as u32), currency, row: None });
+        if shown.bare.is_empty() {
+            return shown;
         }
-    }
-}
-
-/// Adds the amounts with a code and no space (`AUD15 billion`).
-fn said_in_codes(text: &str, said: &mut Vec<Said>) {
-    let bytes = text.as_bytes();
-    for at in 0..bytes.len().saturating_sub(3) {
-        if bytes[at + 3].is_ascii_digit()
-            && bytes[at..at + 3].iter().all(u8::is_ascii_uppercase)
-            && boundary_before(text, at)
-            && let Some(currency) = Currency::parse(&text[at..at + 3])
-            && shares('$', currency)
-        {
-            let digits = bytes[at + 3..].iter().take_while(|b| b.is_ascii_digit() || matches!(b, b',' | b'.')).count();
-            let end = at + 3 + digits;
-            said.push(Said { span: Span::new(at as u32, end as u32), currency, row: None });
+        let others = said::others(text);
+        amounts.extend(others.iter().map(|&(span, _)| Amount { span, row: None }));
+        amounts.sort_by_key(|a| a.span);
+        shown.said.extend(others);
+        shown.said.sort_by_key(|s| s.0);
+        for same in said_again(text, &amounts) {
+            let currency = |a: &Amount| {
+                let at = shown.said.binary_search_by_key(&a.span, |s| s.0).ok()?;
+                Some(shown.said[at].1)
+            };
+            for row in same.iter().filter_map(|a| a.row) {
+                if let Mark::Shared(sign) = marks[row] {
+                    let others = same.iter().filter_map(currency).filter(|&c| shares(sign, c));
+                    shown.again.extend(others.map(|currency| (row, currency)));
+                }
+            }
         }
+        shown
+    }
+
+    /// The one currency that the bare amounts with `sign` are in, too.
+    ///
+    /// A text says the currency with the first amount and leaves it out
+    /// behind it. So all that say one with this sign have to say the same,
+    /// and no bare amount comes before the first of them. One that is the
+    /// same amount again in another currency shows that the text does not
+    /// leave this currency out.
+    pub(super) fn carried(&self, sign: char) -> Option<Currency> {
+        let mut said = self.said.iter().filter(|s| shares(sign, s.1));
+        let &(first, currency) = said.next()?;
+        let mut bare = self.bare.iter().filter(|b| b.2 == sign);
+        let agree = said.all(|s| s.1 == currency) && bare.next().is_some_and(|b| b.0.start > first.start);
+        (agree && !self.again.iter().any(|a| a.1 == currency)).then_some(currency)
+    }
+
+    /// Whether the amount in `row` is one of `currency` said again, and so
+    /// not in this currency.
+    pub(super) fn is_other_than(&self, row: usize, currency: Currency) -> bool {
+        self.again.contains(&(row, currency))
     }
 }

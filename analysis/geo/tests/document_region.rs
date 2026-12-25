@@ -137,8 +137,30 @@ fn a_country_of_another_notation_changes_no_digits() {
 fn a_document_that_says_its_currency_once_says_it_for_all() {
     let doc = run("A farmer in Australia pays A$50,000 for a truck, $20,000 for a boat, US$5 and 7 euros.");
     assert_eq!(decided(&doc), ["AUD written", "USD default", "USD written", "EUR written"], "two dollars");
-    let doc = run("A farmer pays A$50,000 for a truck, $20,000 for a boat and 7 euros.");
-    assert_eq!(decided(&doc), ["AUD written", "AUD document", "EUR written"]);
+    for text in [
+        "A farmer pays A$50,000 for a truck, $20,000 for a boat and 7 euros.",
+        "A farmer in Queensland pays A$50,000 for a truck, $20,000 for a boat and 7 euros.",
+        "An Australian in Chile pays A$50,000 for a truck, $20,000 for a boat and 7 euros.",
+    ] {
+        assert_eq!(decided(&run(text)), ["AUD written", "AUD document", "EUR written"], "{text}");
+    }
+}
+
+/// One foreign price does not make the prices of an American text foreign.
+#[test]
+fn a_text_with_another_country_with_a_dollar_leaves_the_bare_sign_open() {
+    for text in [
+        "Perth miner Delve earned A$40 million. Its American rival earned $300 million.",
+        "The mill in Winnipeg cost C$12 million. The firm will spend $45 million in Ohio.",
+        "Steel fell to C$38.10 in Toronto. In New York, a maker of cars rose to $120.",
+        "Australia: A$15\nUnited States: $10",
+        "SAN DIEGO - The trip cost A$500 for the hat and $80,000 for the flight.",
+        "WASHINGTON - The trip cost A$500 for the hat and $80,000 for the flight.",
+        "It pays US$90 million for each jet. Canada set $19 billion aside.",
+    ] {
+        let decided = decided(&run(text));
+        assert!(decided[0].ends_with(" written") && decided[1] == "USD default", "{text} {decided:?}");
+    }
 }
 
 #[test]

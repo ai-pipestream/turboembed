@@ -49,62 +49,118 @@ fn step() -> DocumentMoneyAnnotator {
 
 const BARE: &str = "It cost $900.";
 
+/// A text that names no country.
+fn nowhere() -> Option<CountryEvidence> {
+    Some(CountryEvidence::default())
+}
+
 #[test]
 fn the_strongest_evidence_decides() {
     let all = || Some(evidence(Some("NZ"), &[vote("AU", 1.0, 5, 3)]));
     let guess = || step().with_least_source(Vote);
     let home = |step: DocumentMoneyAnnotator| step.with_home(Some(country("SG")));
     let text = "It cost C$5 and $900.";
-    assert_eq!(decided(home(guess()), text, all()), ["CAD written 1 0", "CAD document 0.9 0"]);
-    assert_eq!(decided(home(guess()), BARE, all()), ["SGD given 0.8 0"]);
+    assert_eq!(decided(home(guess()), text, all()), ["CAD written 1 0", "SGD given 0.9 0"]);
+    assert_eq!(decided(home(guess()), BARE, all()), ["SGD given 0.9 0"]);
+    assert_eq!(decided(guess(), text, nowhere()), ["CAD written 1 0", "CAD document 0.8 0"]);
+    assert_eq!(decided(guess(), text, Some(evidence(Some("CA"), &[]))), ["CAD written 1 0", "CAD document 0.8 0"]);
+    assert_eq!(decided(guess(), text, all()), ["CAD written 1 0", "NZD dateline 0.7 0"]);
     assert_eq!(decided(guess(), BARE, all()), ["NZD dateline 0.7 0"]);
     assert_eq!(decided(guess(), BARE, Some(evidence(None, &[vote("AU", 0.95, 5, 3)]))), ["AUD vote 0.95 5"]);
     assert_eq!(decided(guess(), BARE, None), ["USD default 0 0"]);
+}
+
+/// `C$5` says something of `$900` in a text that shows no other country with
+/// a dollar.
+#[test]
+fn another_country_with_the_sign_stops_the_currency_of_the_document() {
+    let text = "It cost C$5 and $900.";
+    let bare = |evidence| decided(step(), text, evidence).pop().unwrap();
+    let names = |codes: &[&str]| Some(evidence(None, &codes.iter().map(|c| vote(c, 0.1, 1, 1)).collect::<Vec<_>>()));
+    for evidence in [nowhere(), names(&["CA"]), names(&["DE", "BR", "CA"]), names(&["CA", "CL"])] {
+        assert_eq!(bare(evidence.clone()), "CAD document 0.8 0", "{evidence:?}");
+    }
+    let dateline = |code| Some(evidence(Some(code), &[vote("CA", 1.0, 9, 9)]));
+    for evidence in [names(&["US"]), names(&["CA", "DE", "AU"]), dateline("US"), None] {
+        assert_eq!(bare(evidence.clone()), "USD default 0 0", "{evidence:?}");
+    }
+    // The amount in US dollars does not make the bare one Canadian.
+    let jets = "It cost US$5 and $900.";
+    assert_eq!(decided(step(), jets, names(&["CA"])), ["USD written 1 0", "USD default 0 0"]);
+    assert_eq!(decided(step(), jets, names(&["US"])), ["USD written 1 0", "USD document 0.8 0"]);
 }
 
 #[test]
 fn the_caller_names_the_least_evidence() {
     let all = || Some(evidence(Some("NZ"), &[vote("AU", 1.0, 5, 3)]));
     let text = "It cost C$5 and $900.";
-    let last =
-        |least, text, step: DocumentMoneyAnnotator| decided(step.with_least_source(least), text, all()).pop().unwrap();
-    assert_eq!(last(CurrencySource::Written, text, step()), "USD default 0 0");
-    assert_eq!(last(CurrencySource::Document, text, step()), "CAD document 0.9 0");
+    let last = |least, text, evidence, step: DocumentMoneyAnnotator| {
+        decided(step.with_least_source(least), text, evidence).pop().unwrap()
+    };
     let home = || step().with_home(Some(country("SG")));
-    assert_eq!(last(CurrencySource::Document, BARE, home()), "USD default 0 0");
-    assert_eq!(last(CurrencySource::Given, BARE, home()), "SGD given 0.8 0");
-    assert_eq!(last(CurrencySource::Given, BARE, step()), "USD default 0 0", "a guess is not taken unasked");
-    assert_eq!(last(Dateline, BARE, step()), "NZD dateline 0.7 0");
+    assert_eq!(last(CurrencySource::Written, text, nowhere(), home()), "USD default 0 0");
+    assert_eq!(last(CurrencySource::Given, text, nowhere(), step()), "USD default 0 0");
+    assert_eq!(last(CurrencySource::Given, BARE, all(), home()), "SGD given 0.9 0");
+    assert_eq!(last(CurrencySource::Document, text, nowhere(), step()), "CAD document 0.8 0");
+    assert_eq!(last(CurrencySource::Document, BARE, all(), home()), "SGD given 0.9 0");
+    assert_eq!(last(CurrencySource::Document, BARE, all(), step()), "USD default 0 0", "a guess is not taken unasked");
+    assert_eq!(last(Dateline, BARE, all(), step()), "NZD dateline 0.7 0");
     assert_eq!(decided(step(), BARE, all()), ["USD default 0 0"]);
 }
 
+/// The home country says something of its own signs and words only.
 #[test]
-fn a_home_with_another_sign_leaves_the_usual_currency() {
+fn a_home_decides_the_signs_of_its_own_currency() {
     let home = |code: &str, text: &str| decided(step().with_home(Some(country(code))), text, None);
-    assert_eq!(home("GB", "It cost $900 or \u{A3}5."), ["USD given 0.8 0", "GBP given 0.8 0"]);
-    assert_eq!(home("AU", "It cost \u{A3}5 or $900."), ["GBP given 0.8 0", "AUD given 0.8 0"]);
-    assert_eq!(home("CN", "It cost \u{A5}5."), ["CNY given 0.8 0"]);
-    assert_eq!(home("US", BARE), ["USD given 0.8 0"]);
-    assert_eq!(home("HK", BARE), ["HKD given 0.8 0"]);
+    assert_eq!(home("GB", "It cost $900 or \u{A3}5."), ["USD default 0 0", "GBP given 0.9 0"]);
+    assert_eq!(home("AU", "It cost \u{A3}5 or $900."), ["GBP default 0 0", "AUD given 0.9 0"]);
+    assert_eq!(home("CN", "It cost \u{A5}5."), ["CNY given 0.9 0"]);
+    assert_eq!(home("US", BARE), ["USD given 0.9 0"]);
+    assert_eq!(home("HK", BARE), ["HKD given 0.9 0"]);
+    for (codes, words) in [
+        (&[("PK", "PKR"), ("LK", "LKR"), ("NP", "NPR"), ("MU", "MUR"), ("SC", "SCR"), ("IN", "INR")][..], "9 rupees"),
+        (&[("EG", "EGP"), ("LB", "LBP"), ("SY", "SYP"), ("SD", "SDP"), ("GB", "GBP")], "50 pounds sent"),
+    ] {
+        for (code, currency) in codes {
+            let text = format!("It cost {words}.");
+            assert_eq!(home(code, &text), [format!("{currency} given 0.9 0")], "{code}");
+        }
+    }
+    // A country without the sign, and a code of none.
+    for code in ["DE", "GB", "ZZ"] {
+        assert_eq!(home(code, "It cost 9 rupees."), ["INR default 0 0"], "{code}");
+    }
 }
 
-/// A text from Australia marks the foreign dollars and not its own.
+/// With a home given, the other amounts say nothing of the bare ones, also
+/// where the home has another sign.
 #[test]
-fn us_dollars_in_a_text_from_elsewhere_say_nothing_of_the_bare_ones() {
+fn a_home_goes_before_the_other_amounts() {
     let text = "It cost US$5 and $900.";
-    assert_eq!(decided(step(), text, None), ["USD written 1 0", "USD document 0.9 0"]);
-    let home = |code: &str| decided(step().with_home(Some(country(code))), text, None);
-    assert_eq!(home("AU"), ["USD written 1 0", "AUD given 0.8 0"]);
-    assert_eq!(home("US"), ["USD written 1 0", "USD document 0.9 0"]);
-    assert_eq!(home("DE"), ["USD written 1 0", "USD document 0.9 0"]);
+    assert_eq!(decided(step(), text, nowhere()), ["USD written 1 0", "USD document 0.8 0"]);
+    let home = |code: &str| decided(step().with_home(Some(country(code))), text, nowhere()).pop().unwrap();
+    assert_eq!(home("AU"), "AUD given 0.9 0");
+    assert_eq!(home("US"), "USD given 0.9 0");
+    assert_eq!(home("DE"), "USD default 0 0");
 }
 
+/// Only that amount: the vote and the home decide the others.
 #[test]
 fn an_amount_that_is_said_again_is_in_another_currency() {
     let text = "It paid C$50 million ($38 million), and $5.";
-    let guess = step().with_least_source(Vote).with_home(Some(country("CA")));
-    let canada = evidence(Some("CA"), &[vote("CA", 1.0, 9, 4)]);
-    assert_eq!(decided(guess, text, Some(canada)), ["CAD written 1 0", "USD default 0 0", "USD default 0 0"]);
+    let canada = || Some(evidence(Some("CA"), &[vote("CA", 1.0, 9, 4)]));
+    let last = |least, evidence| decided(step().with_least_source(least), text, evidence)[1..].to_vec();
+    assert_eq!(last(Vote, canada()), ["USD default 0 0", "CAD dateline 0.7 0"]);
+    assert_eq!(last(Vote, Some(evidence(None, &[vote("CA", 1.0, 9, 4)]))), ["USD default 0 0", "CAD vote 1 9"]);
+    assert_eq!(last(Vote, Some(evidence(Some("AU"), &[]))), ["AUD dateline 0.7 0", "AUD dateline 0.7 0"]);
+    assert_eq!(last(CurrencySource::Document, canada()), ["USD default 0 0", "USD default 0 0"]);
+    let home = step().with_home(Some(country("CA")));
+    assert_eq!(decided(home, text, canada())[1..], ["CAD given 0.9 0", "CAD given 0.9 0"]);
+    // The first amount is not in US dollars, whatever it is in.
+    let us = "Orex paid $50 million (US$38 million).";
+    let guess = step().with_least_source(Vote);
+    assert_eq!(decided(guess.clone(), us, nowhere()), ["USD default 0 0", "USD written 1 0"]);
+    assert_eq!(decided(guess, us, Some(evidence(Some("US"), &[]))), ["USD default 0 0", "USD written 1 0"]);
 }
 
 #[test]
@@ -124,6 +180,10 @@ fn the_vote_needs_its_names_words_and_share() {
     }
     let low = step().with_least_source(Vote).with_vote_bar(VoteBar { mentions: 1, words: 1, share: 0.5 });
     assert_eq!(decided(low, BARE, Some(evidence(None, &[vote("AU", 0.5, 1, 1)]))), ["AUD vote 0.5 1"]);
+    // The second country is never the one, however strong.
+    let second = step().with_least_source(Vote).with_vote_bar(VoteBar { mentions: 2, words: 1, share: 0.4 });
+    let votes = [vote("NO", 0.6, 1, 1), vote("AU", 0.4, 2, 1)];
+    assert_eq!(decided(second, BARE, Some(evidence(None, &votes))), ["USD default 0 0"]);
 }
 
 /// No evidence for any country of the table changes a digit or a span.

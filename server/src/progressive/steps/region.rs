@@ -11,12 +11,12 @@
 mod cased;
 pub(super) mod conversion;
 pub(crate) mod money;
+#[cfg(test)]
+mod tests;
 
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Annotator, Bound, Document, Key};
-use turbo_analysis_layers::{
-    CountryEvidence, DocumentDate, Entities, Money, MoneySources, PLACE_SCORE, Regions, Temporals, Tokens,
-};
+use turbo_analysis_layers::{CountryEvidence, DocumentDate, Entities, Money, PLACE_SCORE, Regions, Temporals, Tokens};
 use turbo_geo::{
     BundledGazetteer, CountryAnnotator, DocumentCountryAnnotator, DocumentRegionAnnotator, GeocodeAnnotator, Locations,
     PopulationPriorGeocoder,
@@ -61,8 +61,8 @@ pub(super) fn reads_cased_view(name: &str) -> bool {
 /// Adds, before the first step of this file that reads it, each step that
 /// writes a layer `doc` lacks and no listed step writes. A list without one
 /// of these steps stays as it is. The amounts need the countries of the text
-/// only when `guesses` lets these decide a currency.
-pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document, guesses: bool) {
+/// only when `countries` lets these say something of a currency.
+pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document, countries: bool) {
     let mut need = |readers: fn(&str) -> bool, name: &'static str, writers: fn(&str) -> bool, given: bool| {
         if !given
             && let Some(at) = steps.iter().position(|s| readers(s))
@@ -81,7 +81,7 @@ pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document, guesses: bool) 
     need(converts, DocumentDateSelector::ID, is_document_date_step, has(Key::<DocumentDate>::DEFAULT.id()));
     let dated = has(Key::<Temporals>::DEFAULT.id()) || has(Key::<DocumentDate>::DEFAULT.id());
     need(converts, TemporalExtractor::ID, rule_entities::is_temporal_step, dated);
-    let evidence = !guesses || has(Key::<CountryEvidence>::DEFAULT.id());
+    let evidence = !countries || has(Key::<CountryEvidence>::DEFAULT.id());
     need(money::is_step, DocumentCountryAnnotator::ID, is_vote_step, evidence);
     need(is_vote_step, "turbo-geo:geocode", is_geocode_step, has(Key::<Locations>::DEFAULT.id()));
     need(of_entities, CountryAnnotator::ID, is_countries_step, has(Key::<Entities>::named(COUNTRIES).id()));
@@ -92,7 +92,9 @@ pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document, guesses: bool) 
 }
 
 /// Registers the layers of this file that `doc` has as given, for a list
-/// with a step that may read them.
+/// with a step that needs them. The country evidence and what decided a
+/// currency are not among them: a step reads these where the document has
+/// them and runs without them, too.
 pub(super) fn with_given(mut builder: Builder, doc: &Document, step_names: &[&str]) -> Builder {
     if !step_names.iter().any(|s| reads_cased_view(s) || conversion::is_step(s)) {
         return builder;
@@ -102,12 +104,6 @@ pub(super) fn with_given(mut builder: Builder, doc: &Document, step_names: &[&st
     }
     if doc.present(Key::<Regions>::DEFAULT.id()) {
         builder = builder.given(Key::<Regions>::DEFAULT);
-    }
-    if doc.present(Key::<CountryEvidence>::DEFAULT.id()) {
-        builder = builder.given(Key::<CountryEvidence>::DEFAULT);
-    }
-    if doc.present(Key::<MoneySources>::DEFAULT.id()) {
-        builder = builder.given(Key::<MoneySources>::DEFAULT);
     }
     for name in [PLACES, COUNTRIES] {
         if doc.present(Key::<Entities>::named(name).id()) {

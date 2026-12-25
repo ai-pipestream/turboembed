@@ -2,6 +2,7 @@
 //! currency of each, with the evidence a request allows.
 
 use turbo_analysis_layers::{CurrencySource, RegionCode};
+use turbo_geo::is_country_code;
 use turbo_numeric::DocumentMoneyAnnotator;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
@@ -39,9 +40,13 @@ impl Evidence {
         let Some(options) = options else { return Ok(Evidence::default()) };
         let home = match options.home_country.as_str() {
             "" => None,
-            code => Some(RegionCode::parse(code).map_err(|_| {
-                bad("money_currency.home_country must be an ISO 3166-1 code of two letters, such as AU")
-            })?),
+            "UK" => return Err(bad("money_currency.home_country is UK; the code of the United Kingdom is GB")),
+            code => {
+                let country = RegionCode::from_uppercase(code).filter(|&code| is_country_code(code));
+                Some(country.ok_or_else(|| {
+                    bad("money_currency.home_country must be the ISO 3166-1 code of a country, two capital letters such as AU")
+                })?)
+            }
         };
         let least = source(options.least_source)
             .ok_or_else(|| bad("money_currency.least_source is no CurrencySource of this server"))?;
@@ -52,10 +57,11 @@ impl Evidence {
         self.least.unwrap_or(DocumentMoneyAnnotator::LEAST)
     }
 
-    /// Whether the countries of the text can decide a currency, so that the
-    /// steps that find them are needed.
-    pub(crate) fn guesses(self) -> bool {
-        self.least() >= CurrencySource::Dateline
+    /// Whether the countries of the text can say something of a currency, so
+    /// that the steps that find them are needed. With a home country given
+    /// the other amounts say nothing, and only a guess reads the countries.
+    pub(crate) fn reads_countries(self) -> bool {
+        self.least() >= if self.home.is_some() { CurrencySource::Dateline } else { CurrencySource::Document }
     }
 
     pub(crate) fn annotator(self) -> DocumentMoneyAnnotator {
