@@ -1,0 +1,284 @@
+Aargau;CH
+Abruzzo;IT
+Aichi;JP
+Alabama;US
+Alagoas;BR
+Alaska;US
+Alberta;CA
+Alsace;FR
+Andalucia;ES
+Andhra Pradesh;IN
+Anhui;CN
+Apulia;IT
+Aquitaine;FR
+Arizona;US
+Arkansas;US
+Arunachal Pradesh;IN
+Assam;IN
+Australian Capital Territory;AU
+Auvergne;FR
+Baden-Wurttemberg;DE
+Bahia;BR
+Baja California;MX
+Baja California Sur;MX
+Bashkortostan;RU
+Basilicata;IT
+Basse-Normandie;FR
+Bay of Plenty;NZ
+Bayern;DE
+Bihar;IN
+Bourgogne;FR
+Brandenburg;DE
+Bretagne;FR
+British Columbia;CA
+Burgenland;AT
+Calabria;IT
+California;US
+Cambridgeshire;GB
+Campania;IT
+Cantabria;ES
+Castilla y Leon;ES
+Castilla-La Mancha;ES
+Cataluna;ES
+Ceara;BR
+Champagne-Ardenne;FR
+Chechnya;RU
+Cheshire;GB
+Chhattisgarh;IN
+Chiapas;MX
+Chubut;AR
+Coahuila;MX
+Colorado;US
+Comunidad Valenciana;ES
+Comunidad de Madrid;ES
+Connecticut;US
+Cumbria;GB
+Dagestan;RU
+Delaware;US
+District of Columbia;US
+Donegal;IE
+Drenthe;NL
+East Flanders;BE
+Eastern Cape;ZA
+Ehime;JP
+Emilia-Romagna;IT
+Espirito Santo;BR
+Extremadura;ES
+Florida;US
+Franche-Comte;FR
+Friesland;NL
+Friuli-Venezia Giulia;IT
+Fujian;CN
+Gangwon-do;KR
+Gansu;CN
+Gauteng;ZA
+Gelderland;NL
+Goa;IN
+Goias;BR
+Graubunden;CH
+Guangdong;CN
+Guangxi;CN
+Guizhou;CN
+Gunma;JP
+Gyeonggi-do;KR
+Hainan;CN
+Hainaut;BE
+Haryana;IN
+Haute-Normandie;FR
+Hawaii;US
+Hebei;CN
+Heilongjiang;CN
+Henan;CN
+Hessen;DE
+Himachal Pradesh;IN
+Hokkaido;JP
+Hubei;CN
+Hunan;CN
+Hyogo;JP
+Ibaraki;JP
+Idaho;US
+Ile-de-France;FR
+Illinois;US
+Indiana;US
+Iowa;US
+Ishikawa;JP
+Islas Baleares;ES
+Iwate;JP
+Jalisco;MX
+Jammu and Kashmir;IN
+Jharkhand;IN
+Jiangsu;CN
+Jiangxi;CN
+Jujuy;AR
+Kagawa;JP
+Kamchatka;RU
+Kanagawa;JP
+Kansas;US
+Karelia;RU
+Karnataka;IN
+Karnten;AT
+Kentucky;US
+Kerala;IN
+KwaZulu-Natal;ZA
+Lancashire;GB
+Languedoc-Roussillon;FR
+Liaoning;CN
+Liguria;IT
+Limousin;FR
+Limpopo;ZA
+Lombardia;IT
+Louisiana;US
+Madhya Pradesh;IN
+Maharashtra;IN
+Maine;US
+Manipur;IN
+Manitoba;CA
+Maranhao;BR
+Maryland;US
+Massachusetts;US
+Mato Grosso;BR
+Mato Grosso do Sul;BR
+Mecklenburg-Vorpommern;DE
+Meghalaya;IN
+Merseyside;GB
+Michigan;US
+Michoacan;MX
+Midi-Pyrenees;FR
+Minas Gerais;BR
+Minnesota;US
+Mississippi;US
+Missouri;US
+Miyagi;JP
+Mizoram;IN
+Molise;IT
+Montana;US
+Mpumalanga;ZA
+Nagaland;IN
+Nayarit;MX
+Nebraska;US
+Nevada;US
+New Brunswick;CA
+New Hampshire;US
+New Jersey;US
+New Mexico;US
+New South Wales;AU
+Newfoundland and Labrador;CA
+Niederosterreich;AT
+Niedersachsen;DE
+Noord-Brabant;NL
+Noord-Holland;NL
+Nord-Pas-de-Calais;FR
+Nordrhein-Westfalen;DE
+North Carolina;US
+North Dakota;US
+North Ossetia;RU
+North Yorkshire;GB
+Northern Cape;ZA
+Northern Territory;AU
+Northwest Territories;CA
+Nova Scotia;CA
+Nuevo Leon;MX
+Nunavut;CA
+Oberosterreich;AT
+Ohio;US
+Okinawa;JP
+Oklahoma;US
+Ontario;CA
+Oregon;US
+Orissa;IN
+Otago;NZ
+Overijssel;NL
+Oxfordshire;GB
+Pais Vasco;ES
+Paraiba;BR
+Pays de la Loire;FR
+Pennsylvania;US
+Pernambuco;BR
+Piaui;BR
+Picardie;FR
+Piemonte;IT
+Poitou-Charentes;FR
+Prince Edward Island;CA
+Provence-Alpes-Cote-d'Azur;FR
+Quebec;CA
+Queensland;AU
+Quintana Roo;MX
+Rajasthan;IN
+Rheinland-Pfalz;DE
+Rhode Island;US
+Rhone-Alpes;FR
+Rio Grande do Norte;BR
+Rio Grande do Sul;BR
+Rondonia;BR
+Roraima;BR
+Roscommon;IE
+Saarland;DE
+Sachsen;DE
+Sachsen-Anhalt;DE
+Saitama;JP
+Sakhalin;RU
+Santa Catarina;BR
+Santiago del Estero;AR
+Sardegna;IT
+Saskatchewan;CA
+Schleswig-Holstein;DE
+Sergipe;BR
+Shaanxi;CN
+Shandong;CN
+Shanxi;CN
+Shizuoka;JP
+Sichuan;CN
+Sicily;IT
+Sikkim;IN
+Sinaloa;MX
+Sonora;MX
+South Australia;AU
+South Carolina;US
+South Dakota;US
+South Yorkshire;GB
+Southland;NZ
+Steiermark;AT
+Suffolk;GB
+Tabasco;MX
+Tamaulipas;MX
+Tamil Nadu;IN
+Taranaki;NZ
+Tasmania;AU
+Tatarstan;RU
+Telangana;IN
+Tennessee;US
+Texas;US
+Thurgau;CH
+Thuringen;DE
+Ticino;CH
+Tocantins;BR
+Tochigi;JP
+Toscana;IT
+Trentino-Alto Adige;IT
+Tripura;IN
+Tucuman;AR
+Tyne and Wear;GB
+Umbria;IT
+Utah;US
+Uttar Pradesh;IN
+Valais;CH
+Vaud;CH
+Veneto;IT
+Vermont;US
+Vorarlberg;AT
+Waikato;NZ
+West Bengal;IN
+West Midlands;GB
+West Virginia;US
+West Yorkshire;GB
+Western Australia;AU
+Western Cape;ZA
+Wisconsin;US
+Wyoming;US
+Yamanashi;JP
+Yucatan;MX
+Yukon;CA
+Yunnan;CN
+Zeeland;NL
+Zhejiang;CN
+Zuid-Holland;NL

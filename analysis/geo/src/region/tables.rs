@@ -30,7 +30,7 @@ pub(super) const ISO_COUNTRIES: [[u8; 2]; 249] = [
 /// Normalized English country display names (and their accent-stripped forms)
 /// from JDK 21's `Locale.of("", code).getDisplayCountry(Locale.ENGLISH)`,
 /// sorted by name for binary search.
-pub(super) const COUNTRY_BY_ENGLISH_NAME: [(&str, [u8; 2]); 256] = [
+pub(crate) const COUNTRY_BY_ENGLISH_NAME: [(&str, [u8; 2]); 256] = [
     ("afghanistan", *b"AF"),
     ("aland islands", *b"AX"),
     ("albania", *b"AL"),

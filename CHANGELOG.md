@@ -1059,6 +1059,12 @@ In what a release holds:
   restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
   (docs/entity-graph.md, Vocabulary capture and ontology training)
   (#4910).
+- `turbo_geo::find_countries` finds the names of countries, of their
+  first-level regions and of their people in running text (`Australia`,
+  `Queensland`, `Australian`), and not in `Bank of England`, `French fries`
+  or `Peru, Indiana` (#5091). `Turkey`, `Chad` and other names that are words
+  or people need a sign of the country around them. Each has a score measured
+  on LitBank, MASC and WNUT 2017.
 
 ### Changed
 
