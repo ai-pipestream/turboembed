@@ -70,6 +70,18 @@ pub(super) fn organisation_after(after: &str) -> bool {
     false
 }
 
+/// As [`organisation_after`], in a line without capitals, where nothing but
+/// the words themselves shows how far the name goes: one of [`HEADS`] is
+/// the next word, or the one after a word such as `high`.
+pub(super) fn organisation_after_without_capitals(after: &str) -> bool {
+    let Some(mut word) = next_word(after) else { return false };
+    if has(&["area", "high", "stock"], word.text) {
+        let Some(next) = next_word(word.after) else { return false };
+        word = next;
+    }
+    HEADS.iter().any(|(_, words)| has(words, word.text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +120,16 @@ mod tests {
             " 😀",
         ] {
             assert!(!organisation_after(after), "{after:?}");
+        }
+    }
+
+    #[test]
+    fn without_capitals_the_words_tell() {
+        for after in [" times", " high school.", " area school board", " stock exchange", " university’s"] {
+            assert!(organisation_after_without_capitals(after), "{after:?}");
+        }
+        for after in ["", " ", " high", " area", ", times", " every school", " in school", " é"] {
+            assert!(!organisation_after_without_capitals(after), "{after:?}");
         }
     }
 }

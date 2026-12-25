@@ -7,7 +7,8 @@
 //! leaves them out by what the text itself shows, with no model:
 //!
 //! 1. A name is written as one: it does not start in lower case, and its
-//!    last word holds a capital (`Coeur d'Alene`).
+//!    last word holds a capital (`Coeur d'Alene`). A line without any
+//!    capital is read by rules of its own ([`no_capitals`]).
 //! 2. A name of one word has three letters or more.
 //! 3. A name of one word that is also a common English word or a common
 //!    first or family name ([`is_common_word_or_name`]), or a word of
@@ -36,18 +37,20 @@
 //! A name also ends before a possessive `'s` (`Oslo's harbour`).
 //!
 //! A script without case has no such signs, and its names are read as
-//! they stand. A text all in lower case has no place.
+//! they stand.
 
 use turbo_glossary::Candidate;
 use turbo_glossary_layers::EntryIx;
 
 mod around;
 mod evidence;
+mod no_capitals;
 mod organisation;
 mod person;
 
 use around::{has, word_before};
 use evidence::{Evidence, evidence};
+use no_capitals::{Lines, Name, name_of_words};
 use organisation::organisation_after;
 use person::{first_name_before, is_first_name, title_before};
 
@@ -106,7 +109,15 @@ pub(super) fn keep_places(
     lower.dedup();
     candidates.sort_unstable_by_key(|c| (c.span.start, c.span.end));
     verdicts.clear();
-    verdicts.extend((0..candidates.len()).map(|i| verdict(finder, text, candidates, i, lower)));
+    let mut lines = Lines::new(text);
+    verdicts.extend((0..candidates.len()).map(|i| {
+        let span = candidates[i].span;
+        if starts_lower(&text[span.range()]) && lines.no_capitals(span.start as usize) {
+            verdict_without_capitals(finder, text, &candidates[i])
+        } else {
+            verdict(finder, text, candidates, i, lower)
+        }
+    }));
     refuse_inside_organisations(candidates, verdicts);
     settle_elsewhere(finder, candidates, verdicts, lower);
     // A list says what its members are: a doubtful name next to a place
@@ -115,7 +126,9 @@ pub(super) fn keep_places(
     let is_doubtful = |v: Verdict| matches!(v, Verdict::Doubtful | Verdict::DoubtfulPerson);
     let mut end = 0;
     for (c, v) in candidates.iter().zip(verdicts.iter_mut()) {
-        let listed = || !text[end as usize..].starts_with(',') || ends_item(&text[c.span.end as usize..]);
+        // `In London, Alice went home`, `Boston and Alice agree`
+        let joined = *v == Verdict::Doubtful && !text[end as usize..].starts_with(',');
+        let listed = || joined || ends_item(&text[c.span.end as usize..]);
         if is_doubtful(*v) && end > 0 && gap(end, c.span.start) && listed() {
             *v = Verdict::Place;
         }
@@ -239,12 +252,33 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
         || OTHER_LANGUAGES.binary_search(&key).is_ok()
         || word_before(before).is_none() && lower.binary_search(&c.entry).is_ok();
     match evidence(before, after, !first_name) {
-        Evidence::Strong => Verdict::Place,
+        Evidence::Strong | Evidence::Sure => Verdict::Place,
         _ if !doubtful => Verdict::Written,
         Evidence::Weak if !persons => Verdict::Place,
         _ if persons => Verdict::DoubtfulPerson,
         _ => Verdict::Doubtful,
     }
+}
+
+/// As [`verdict`], for a name in lower case in a line without capitals.
+fn verdict_without_capitals(finder: &NameFinder<'_>, text: &str, c: &Candidate) -> Verdict {
+    let Some(key) = finder.key(c.entry) else { return Verdict::No };
+    let name = if key.contains(' ') {
+        name_of_words(key)
+    } else if text[c.span.range()].chars().nth(2).is_none() {
+        return Verdict::No;
+    } else if has(&SELDOM_PERSONS, key) {
+        Name::Word
+    } else if OTHER_LANGUAGES.binary_search(&key).is_ok() {
+        Name::CommonWord
+    } else if !is_common_word_or_name(key) {
+        Name::Word
+    } else if is_first_name(key) {
+        Name::Given
+    } else {
+        Name::CommonWord
+    };
+    no_capitals::verdict(name, &text[..c.span.start as usize], &text[c.span.end as usize..])
 }
 
 /// Whether the word before candidate `i` is a place's name or the end of

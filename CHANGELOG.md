@@ -1356,8 +1356,8 @@ In what a release holds:
   reading` gave Nice and Reading, and `20 C` gave Cordoba. A name needs a
   capital and, in one word, three letters, and a common word or first name
   needs evidence that it is a place (`in Reading`, `Reading, MA`); see
-  docs/grpc-analysis.md. A text all in lower case gives no place. Names
-  are found before a possessive too (`Oslo's harbour`). In
+  docs/grpc-analysis.md. Names are found before a possessive too (`Oslo's
+  harbour`). In
   `turbo_geo`, `NameAnnotator::with_policy(NamePolicy::Prose)` and
   `NameFinder::find_in_prose` do the same, and without them every match is
   still given.
@@ -1376,6 +1376,10 @@ In what a release holds:
   `Welcome to Dallas`, `They landed at Houston`, and for a name that is no
   common first name `He went to Shanghai` and `We visited Shanghai`
   (#5072, #5074).
+- The place-name step finds places in a line without capitals (`i moved to
+  austin, texas last year`, `my sister lives in new york now`), where a
+  name of one word needs evidence of a place; `in nice weather` and
+  `skills in reading` still give none (#5074).
 - The dependency parser takes a sentence of any length, in the gRPC steps
   and in the native API. Its time and memory grew with the cube of the
   words: a sentence of 960 words took 2 GB, one of 2,400 stopped the

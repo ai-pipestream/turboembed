@@ -37,7 +37,6 @@ fn words_in_lower_case_and_single_letters_are_no_places() {
         ("The buyer's price, 20 C, and vitamin K or H.", &[]),
         ("He paid 5 F, 3 M and 2 S.", &[]),
         ("Le matin, le train part.", &[]),
-        ("we flew to paris", &[]),
     ]);
 }
 
@@ -53,6 +52,45 @@ fn places_are_found_as_a_text_writes_them() {
         ),
         ("London-based, in Oslo harbour", &["London", "Oslo"]),
         ("(Osaka) \"Kyoto\" Ulm", &["Osaka", "Kyoto", "Ulm"]),
+    ]);
+}
+
+#[test]
+fn a_line_without_capitals_has_places_with_evidence() {
+    check(&[
+        ("i moved to austin, texas last year.", &["austin"]),
+        ("we flew from london to paris and then took a train to berlin.", &["london", "paris", "berlin"]),
+        ("my sister lives in new york now.", &["new york"]),
+        ("new york", &["new york"]),
+        ("in oslo", &["oslo"]),
+        ("we saw oslo, zürich and houston on the way to são paulo", &["são paulo"]),
+        ("offices in boston, austin and houston", &["boston", "austin", "houston"]),
+        ("she wrote in houston’s heat, in zürich's rain", &["houston", "zürich"]),
+        ("the city of alice; reading, pennsylvania and nice (france)", &["alice", "reading", "nice"]),
+        ("in long beach", &["long beach"]),
+        // The line counts, not the text, and a letter without case is none.
+        ("Ann: Where to?\nbob: i moved to oslo\nANN: to Oslo?", &["oslo", "Oslo"]),
+        ("東京 から in oslo", &["oslo"]),
+    ]);
+}
+
+#[test]
+fn a_word_in_a_line_without_capitals_is_no_place() {
+    check(&[
+        ("in nice weather, from reading and in mobile homes", &[]),
+        ("her skills in reading and the police", &[]),
+        ("a long beach, the long beach, a new york minute", &[]),
+        ("the male residents, a mobile police unit", &[]),
+        ("paris is lovely. alice went to florence", &[]),
+        ("in oslo and alice went home", &["oslo"]),
+        ("the new york times, the boston globe, new york university", &[]),
+        ("at columbia university, from dover high school, on the new york stock exchange", &[]),
+        ("the end, in the middle, or me", &[]),
+        ("vive en la victoria, en el centro", &[]),
+        // A line in lower case of a text that writes capitals elsewhere.
+        ("It was late.\nin nice weather, reading\nIn Nice.", &["Nice"]),
+        // One capital, and the writer marks names.
+        ("I moved to austin and flew to paris in nice weather.", &[]),
     ]);
 }
 
@@ -156,6 +194,8 @@ fn a_name_without_evidence_stays_out() {
         ("Alice is a small town girl. Florence is the pride of the city.", &[]),
         ("Victoria (St. James) and the hand of Alice", &[]),
         ("He threw it at Alice, and Mary landed at Alice's feet.", &[]),
+        // A list ends where the sentence goes on.
+        ("Boston and Alice went home.", &["Boston"]),
         // Two cities, or two family names: the text does not tell.
         ("Mecca and Medina", &[]),
     ]);

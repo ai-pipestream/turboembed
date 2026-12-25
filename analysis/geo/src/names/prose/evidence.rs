@@ -9,7 +9,7 @@ use crate::region::english_country;
 use crate::us_states::US_STATES;
 
 /// What the words around a name show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Evidence {
     None,
     /// A form that people stand in too, though less often (`went to
@@ -17,6 +17,9 @@ pub(super) enum Evidence {
     Weak,
     /// A form of places.
     Strong,
+    /// A form that no common word stands in, in lower case or not (`the
+    /// city of reading`).
+    Sure,
 }
 
 /// The words right before a place: prepositions that a place follows far
@@ -137,16 +140,28 @@ const GOES_ON: [&str; 17] = [
 /// `starts` says that it is a word that may start a sentence (`Reading
 /// police reports is dull`), so a word after it does not tell there.
 pub(super) fn evidence(before: &str, after: &str, starts: bool) -> Evidence {
+    if region_after(after, false) || is_a_city(after) {
+        return Evidence::Sure;
+    }
     let word = word_before(before);
     let form = word.map_or(Evidence::None, |word| before_name(before, word, after));
-    if form == Evidence::Strong
-        || region_after(after)
-        || is_a_city(after)
-        || (word.is_some() || !starts) && next_word(after).is_some_and(|w| has(&OF_A_PLACE, w.text))
+    if form < Evidence::Strong
+        && (word.is_some() || !starts)
+        && next_word(after).is_some_and(|w| has(&OF_A_PLACE, w.text))
     {
         return Evidence::Strong;
     }
     form
+}
+
+/// As [`evidence`], in a line without capitals, where a name after any
+/// `to` is most often a place.
+pub(super) fn evidence_without_capitals(before: &str, after: &str) -> Evidence {
+    if region_after(after, true) {
+        return Evidence::Sure;
+    }
+    let to = word_before(before).is_some_and(|w| w == "to");
+    evidence(before, after, true).max(if to { Evidence::Weak } else { Evidence::None })
 }
 
 /// What `word`, the last one of `before`, and the word before it show.
@@ -165,7 +180,8 @@ fn before_name(before: &str, word: &str, after: &str) -> Evidence {
     let words = words_before(before).unwrap_or("");
     let Some(verb) = word_before(&words[..words.len() - word.len()]) else { return Evidence::None };
     let (strong, weak) = match word.as_bytes()[0].to_ascii_lowercase() {
-        b'o' => (has(&PARTS, verb), false),
+        b'o' if has(&PARTS, verb) => return Evidence::Sure,
+        b'o' => (false, false),
         b't' => (has(&TRAVEL, verb), !owns && has(&GO, verb)),
         _ => (!owns && has(&ARRIVE, verb), !owns && !has(&LOOK, verb)),
     };
@@ -205,8 +221,9 @@ fn is_a_city(after: &str) -> bool {
 /// Whether `after`, the text after a name, starts with a comma or a
 /// parenthesis and a US state, its USPS code in capitals, or a country's
 /// English name (`, MA 01867`, `, Alabama`, `, Italy`, `, UK`, `
-/// (Colorado)`).
-fn region_after(after: &str) -> bool {
+/// (Colorado)`). `any_case` takes the names in lower case, and leaves out
+/// the codes, which are words then (`, in`, `, me`).
+fn region_after(after: &str, any_case: bool) -> bool {
     /// The most words a state's or a country's name is read by.
     const MAX_WORDS: usize = 4;
     /// The most bytes looked at, more than those names take.
@@ -214,7 +231,7 @@ fn region_after(after: &str) -> bool {
     let after = after.trim_start_matches(' ');
     let Some(rest) = after.strip_prefix(',').or_else(|| after.strip_prefix('(')) else { return false };
     let rest = rest.trim_start();
-    if !rest.starts_with(char::is_uppercase) {
+    if !any_case && !rest.starts_with(char::is_uppercase) {
         return false;
     }
     let rest = &rest[..rest.floor_char_boundary(MAX_BYTES)];
@@ -233,6 +250,7 @@ fn region_after(after: &str) -> bool {
     ends[..words].iter().any(|&end| {
         let name = &rest[..end];
         matches!(name, "UK" | "USA" | "US")
+            || any_case && matches!(name, "uk" | "usa")
             || US_STATES.iter().any(|(state, code)| *code == name || state.eq_ignore_ascii_case(name))
             || english_country(name).is_some()
     })
@@ -255,7 +273,7 @@ mod tests {
             " (Texas, USA)",
             "(Italy)",
         ] {
-            assert_eq!(region_after(after), !after.contains("Wales"), "{after:?}");
+            assert_eq!(region_after(after, false), !after.contains("Wales"), "{after:?}");
         }
         for after in [
             "",
@@ -272,7 +290,7 @@ mod tests {
             " (é)",
             " (St. James)",
         ] {
-            assert!(!region_after(after), "{after:?}");
+            assert!(!region_after(after, false), "{after:?}");
         }
     }
 
@@ -306,12 +324,12 @@ mod tests {
 
     #[test]
     fn the_word_before_a_name_says_a_place() {
-        use Evidence::{None, Strong, Weak};
+        use Evidence::{None, Strong, Sure, Weak};
         for (before, after, want) in [
             ("in ", "", Strong),
             ("À ", "", Strong),
             ("Welcome to ", "!", Strong),
-            ("the port of ", "", Strong),
+            ("the port of ", "", Sure),
             ("landed at ", ".", Strong),
             ("landed at ", "’s feet", None),
             ("went to ", ".", Weak),

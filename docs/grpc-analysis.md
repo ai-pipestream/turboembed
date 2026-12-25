@@ -831,8 +831,7 @@ also words, first names and single letters, so it writes only those that
 the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
 
 - a name starts with a capital, and a name of one word has three letters
-  or more: `a nice day for reading` and `20 C` hold no place, and neither
-  does a text all in lower case;
+  or more: `a nice day for reading` and `20 C` hold no place;
 - a name of one word that is also a common word or a common first or
   family name (*Reading*, *Nice*, *Austin*, *Florence*) needs evidence:
   - before it, a word such as `in`, `near` or `from`, `moved to`,
@@ -845,6 +844,9 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   - a place next to it in a list (`Boston, Austin and Phoenix`);
   - for a name that is no common first name, `went to`, `visited` or `at`
     before it (`He went to Shanghai`, and not `She went to Alice`);
+  - for eight large cities that are seldom a person's name (Houston,
+    Dallas, Denver, Sydney and the like), such evidence anywhere in the
+    text;
 - any other name of one word needs the same evidence at the start of a
   sentence or after a mark when the text also writes the word in lower
   case, in any language (`Tak for det. Mange tak!`);
@@ -857,6 +859,13 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and it needs the evidence
   above wherever else the text has it, unless the text also shows it as a
   place (`in Warwick`);
+- in a line with no capital at all, a name of one word needs the evidence
+  above, or `to` before it (`i moved to austin, texas`, `from london to
+  paris`), and a name of more words is found as it stands (`my sister
+  lives in new york`). A common word needs more than `in` or `from`, so
+  `in nice weather` and `skills in reading` hold no place, and `reading,
+  pennsylvania` does; words that describe a thing (`a long beach`) need
+  evidence too, and `the boston globe` is a newspaper here as well;
 - a name also ends before a possessive `'s` (`Oslo's harbour`).
 
 A name that needs evidence and has none is left out, large city or not
