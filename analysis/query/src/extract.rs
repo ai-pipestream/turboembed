@@ -215,6 +215,34 @@ pub(crate) fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
     Some(LanguageEvidence { best_code: best_code.to_owned(), best_score, rankings, spans, evidence })
 }
 
+/// The spans the money and quantity layers read as an amount where no
+/// filter in `temporals` reads a time: the `3 percent` of `rates at 3
+/// percent`, and not the `5 horas` of `a las 5 horas`. An amount that
+/// starts inside a figure is the end of a clock (`17:00 hours`).
+fn amount_spans(doc: &Document, temporals: &[QueryFilter]) -> Vec<Span> {
+    let mut spans = Vec::new();
+    let mut take = |view: ViewId, raw: Span| {
+        let span = doc.to_source(view, raw);
+        let inside = doc.source()[..span.start as usize].ends_with([':', '.', ',']);
+        if !inside && !temporals.iter().any(|f| f.span.overlaps(span)) {
+            spans.push(span);
+        }
+    };
+    for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
+        if let Some(money) = doc.get_key(&key) {
+            let view = money.spans.view();
+            money.spans.iter().for_each(|(_, raw)| take(view, raw));
+        }
+    }
+    for key in [GRAMMAR_PERCENTS, Key::<Quantities>::DEFAULT] {
+        if let Some(quantities) = doc.get_key(&key) {
+            let view = quantities.spans.view();
+            quantities.spans.iter().for_each(|(_, raw)| take(view, raw));
+        }
+    }
+    spans
+}
+
 fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
     for (priority, key) in [(0u8, Key::<Money>::DEFAULT), (1u8, GRAMMAR_MONEY)] {

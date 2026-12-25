@@ -421,12 +421,17 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
     });
     super::day_pairs::arbitrate(pairs, &mut candidates);
     let mut filters = select_non_overlapping(candidates);
-    super::offset_periods::settle(doc.source(), &mut filters, &offsets);
     // A bare `to date` adds no filter, and neither does `year to date`
     // after another kind of year the window hides from the grammar.
     filters.retain(|f| !bare_to_date(doc.source(), f) && !other_year_to_date(doc.source(), f));
     super::written_amounts::drop_cut_amounts(doc, &mut filters);
     super::written_amounts::drop_hundred_halves(doc, &mut filters);
+    // An offset is read beside the clocks that stay: the `15` of `at 15
+    // euro a month ago` is dropped above, and an amount is no clock.
+    if !offsets.is_empty() {
+        let amounts = super::amount_spans(doc, &filters);
+        super::offset_periods::settle(doc.source(), &mut filters, &offsets, &amounts);
+    }
     // An unresolved strict window still masks nested quantity readings
     // until the caller has selected quantities.
     filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));

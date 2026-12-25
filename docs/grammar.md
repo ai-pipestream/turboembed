@@ -1267,7 +1267,11 @@ where they choose a reading:
   a conjunction alone lists the two (`5pm or a week ago`, `a las 17:00 o
   hace un mes`, `om 17:00 of een maand geleden`), and a repeated time is
   no clock (`every day at 5pm a month ago`, `todos los días a las 5 hace
-  un mes`, `elke dag om 17:00 een maand geleden`). An English count in digits
+  un mes`, `elke dag om 17:00 een maand geleden`). A number that is an
+  amount is no clock either (`rates at 3 percent a month ago`, `at 15
+  euro a month ago`, `una de las 3 más vendidas hace un mes`, `om 10
+  procent een maand geleden`), and nor is an article (`sold at a discount
+  a month ago`, `om een reden een maand geleden`). An English count in digits
   joins only through the clock's own words, its time zone (`EST`,
   `UTC+2`, `local time`) or how exact it is (`sharp`, `or so`): `at 5pm
   EST 3 weeks ago` is a day, `5pm meeting 3 weeks ago` that week. A day that lies in

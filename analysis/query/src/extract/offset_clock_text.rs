@@ -32,25 +32,36 @@ pub(super) fn names_clock(text: &str) -> bool {
         text.split_whitespace().map(|w| w.trim_matches(|c| matches!(c, ',' | '.' | ';' | '(' | ')'))).collect();
     let words: Vec<String> = raw.iter().map(|w| w.to_lowercase()).collect();
     let word = |i: usize| words.get(i).map_or("", String::as_str);
-    // `at 5 stores` and `a las 5 empresas` count things; `17:00` does not.
+    // `at 5 stores` and `a las 5 empresas` count things, and `at 5
+    // million` is an amount; `17:00` is neither.
     let things = |i: usize| {
         let next = raw.get(i + 1).copied().unwrap_or_default();
-        !word(i).contains([':', '.', ','])
-            && next.chars().count() > 3
+        let plural = next.chars().count() > 3
             && next.ends_with('s')
             && next.starts_with(char::is_lowercase)
             && !matches!(next, "hours" | "horas" | "menos" | "exactas" | "justas" | "pasadas")
-            && word(i + 2) != "time"
+            && word(i + 2) != "time";
+        !word(i).contains([':', '.', ',']) && (plural || amount(word(i + 1), word(i + 2)))
     };
-    let hour_at = |i: usize| hour(word(i)) && !things(i);
+    // An article counts a thing and opens no hour: `at a conference`,
+    // `om een reden`. `om een uur` is one o'clock.
+    let article = |i: usize| matches!(word(i), "a" | "an" | "un") || word(i) == "een" && word(i + 1) != "uur";
+    let hour_at = |i: usize| hour(word(i)) && !article(i) && !things(i);
+    // `la` opens one hour alone: `la una`. `la 2` and `la 3 edad` are no
+    // clocks.
+    let one = |w: &str| w == "una" || w.split([':', '.', ',', 'h']).next().is_some_and(|h| h.parse() == Ok(1u8));
     (0..words.len()).any(|i| match word(i) {
         "at" => {
+            // `at a quarter past five`, and not `at a quarter of the price`.
+            let from = if word(i + 1) == "a" { i + 2 } else { i + 1 };
+            let next = (word(from), word(from + 1));
             hour_at(i + 1)
-                || matches!((word(i + 1), word(i + 2)), ("half", "past") | ("quarter" | "a", "to" | "past" | "quarter"))
+                || matches!(next, ("half", "past") | ("quarter", "to" | "past"))
+                || matches!(next, ("quarter", "of" | "after")) && hour(word(from + 2))
         }
         "om" => hour_at(i + 1) || matches!(word(i + 1), "half" | "kwart"),
         "van" if hour_at(i + 1) => word(i + 2) == "uur" || word(i + 2) == "tot" && hour_at(i + 3),
-        "la" | "las" if hour_at(i + 1) => {
+        "la" | "las" if hour_at(i + 1) && (word(i) == "las" || one(word(i + 1))) => {
             // `las 5 y media hora`, `las 5 menos cuarto`.
             let next = if matches!(word(i + 2), "y" | "menos") { i + 4 } else { i + 2 };
             let name = raw.get(next + 2).is_some_and(|w| w.starts_with(char::is_uppercase));
@@ -73,6 +84,32 @@ pub(super) fn names_clock(text: &str) -> bool {
         "to" | "past" => i > 0 && matches!(word(i - 1), "quarter" | "half") && hour(word(i + 1)),
         w => names_its_hour(w),
     })
+}
+
+/// Whether the two words after a number make it an amount: the number
+/// goes on (`5 million`, `2 mil ventas`), it is a price for each (`3 per
+/// unit`, `10 each`), or it counts what the words tell apart (`las 3 más
+/// vendidas`). `twelve hundred hours` and `las 5 más o menos` are clocks.
+fn amount(next: &str, after: &str) -> bool {
+    let goes_on = matches!(
+        next,
+        "thousand"
+            | "million"
+            | "billion"
+            | "trillion"
+            | "dozen"
+            | "mil"
+            | "millón"
+            | "millon"
+            | "millones"
+            | "honderd"
+            | "duizend"
+            | "miljoen"
+            | "miljard"
+    ) || next == "hundred" && after != "hours";
+    goes_on
+        || matches!(next, "per" | "each" | "apiece")
+        || matches!(next, "más" | "mas") && after.chars().count() > 3 && after.ends_with('s')
 }
 
 /// Whether one word holds the hour with its noun: `5-o'clock`,
@@ -177,6 +214,15 @@ mod tests {
             "at a quarter past five sharp ",
             "om vijf uur vergadering ",
             "om half zes stipt ",
+            "de vergadering om een uur ",
+            "el tren de las 5 que sale de Madrid ",
+            "la reunión de las 5 por videollamada ",
+            "the table at 8 for 2 ",
+            "at 5 a meeting was held ",
+            "at twelve hundred hours ",
+            "la reunión de las 5 más o menos ",
+            "la reunión de las 5 por la tarde ",
+            "de 9 a 17 ",
         ] {
             assert!(names_clock(text), "{text}");
         }
@@ -204,6 +250,16 @@ mod tests {
             "back to 5 ",
             "blood type o clock ",
             "om ",
+            "sold at a discount ",
+            "at an event ",
+            "at a quarter of the price ",
+            "om een reden ",
+            "at 5 million ",
+            "at 3 per unit ",
+            "una de las 3 más vendidas ",
+            "de las 2 mil ventas ",
+            "para la 3 edad ",
+            "el documental de la 2 ",
         ] {
             assert!(!names_clock(text), "{text}");
         }

@@ -176,22 +176,28 @@ fn joined(gap: &str, comma: bool) -> bool {
 /// lands in, or the day it lands on when another time filter is joined
 /// to it, which is then read with that day, or when the word before it
 /// names a day (`this day a year ago`). The reading is the same
-/// whether the count is written in digits or in words.
-pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset]) {
+/// whether the count is written in digits or in words. `amounts` are the
+/// spans that money and quantities hold, which name no clock.
+pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset], amounts: &[Span]) {
     if offsets.is_empty() {
         return;
     }
     // A repeated time names no day (`every day at 5pm`, `todos los días
-    // a las 5`): its text is blank where a clock is looked for.
+    // a las 5`): its text is blank where a clock is looked for. So is an
+    // amount: the `3` of `rates at 3 percent` is no hour.
     let repeated = |f: &QueryFilter| match &f.kind {
         FilterKind::Temporal(t) => t.kind == TimeKind::Set || repeats(&src[..f.span.start as usize]),
         _ => false,
     };
     let mut once = src.to_owned();
-    for f in filters.iter().filter(|f| repeated(f)) {
-        let at = f.span.start as usize..f.span.end as usize;
-        once.replace_range(at.clone(), &" ".repeat(at.len()));
-    }
+    let mut fill = |span: Span, with: &str| {
+        let at = span.start as usize..span.end as usize;
+        once.replace_range(at.clone(), &with.repeat(at.len()));
+    };
+    filters.iter().filter(|f| repeated(f)).for_each(|f| fill(f.span, " "));
+    // An amount stays a word, so that the words around it do not meet
+    // (`at 100 dollars a share`).
+    amounts.iter().for_each(|&amount| fill(amount, "_"));
     for i in 0..filters.len() {
         let span = filters[i].span;
         let Some(offset) = offsets.iter().find(|o| o.span == span) else { continue };

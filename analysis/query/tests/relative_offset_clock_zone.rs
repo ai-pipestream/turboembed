@@ -401,3 +401,60 @@ fn a_query_without_a_clock_leaves_the_period() {
         assert_eq!(found, june, "{language} {query}");
     }
 }
+
+/// An amount beside an offset is no clock, so the offset keeps its
+/// period: what the money and quantity readers hold, a number that goes
+/// on, a price for each, and what `las` counts or `la` numbers. Nor is
+/// an article an hour.
+#[test]
+fn an_amount_beside_an_offset_is_no_clock() {
+    for (language, query, surface) in [
+        ("en", "sold at a discount a month ago", "a month ago"),
+        ("en", "a month ago at a conference", "a month ago"),
+        ("en", "arrested at an event a month ago", "a month ago"),
+        ("en", "at a quarter of the price a month ago", "a month ago"),
+        ("en", "at 100 dollars a share a month ago", "a month ago"),
+        ("nl", "om een reden een maand geleden", "een maand geleden"),
+        ("nl", "een maand geleden vragen om een offerte", "een maand geleden"),
+        ("en", "rates at 3 percent a month ago", "a month ago"),
+        ("en", "a month ago rates at 3 percent", "a month ago"),
+        ("en", "sales at 15 euro a month ago", "a month ago"),
+        ("en", "a month ago at 15 euro", "a month ago"),
+        ("en", "sales at 5 km a month ago", "a month ago"),
+        ("en", "sales at 5 mph a month ago", "a month ago"),
+        ("en", "sales at 13 feet a month ago", "a month ago"),
+        ("en", "sales at 3 per unit a month ago", "a month ago"),
+        ("en", "a month ago valued at 5 million", "a month ago"),
+        ("es", "una de las 3 más vendidas hace un mes", "hace un mes"),
+        ("es", "de las 2 mil ventas hace un mes", "hace un mes"),
+        ("es", "para la 3 edad hace un mes", "hace un mes"),
+        ("es", "hace un mes el documental de la 2", "hace un mes"),
+        ("es", "sobre las 10 mil toneladas hace un mes", "hace un mes"),
+        ("nl", "om 10 procent een maand geleden", "een maand geleden"),
+        ("nl", "verkoop om 20 euro een maand geleden", "een maand geleden"),
+    ] {
+        let found = offset(language, query, surface);
+        let june = (TimeKind::DateRange, local("2026-06-01"), local("2026-07-01"), TimeGrain::Month);
+        assert_eq!(found, june, "{language} {query}");
+    }
+    // The words of a clock after its hour still keep the day.
+    for (language, query, surface) in [
+        ("es", "la reunión de las 5 más o menos hace un mes", "hace un mes"),
+        ("es", "la reunión de las 5 por la tarde hace un mes", "hace un mes"),
+        ("es", "la misa de la una hace un mes", "hace un mes"),
+        ("es", "de 9 a 17 hace un mes", "hace un mes"),
+        ("en", "at 17:00 hours a month ago", "a month ago"),
+        ("en", "the meeting at 5 a month ago", "a month ago"),
+        ("en", "at a quarter past five a month ago", "a month ago"),
+        ("en", "table at 8 for 2 a month ago", "a month ago"),
+        ("en", "at 5 a meeting was held a month ago", "a month ago"),
+        ("es", "el tren de las 5 que sale de Madrid hace un mes", "hace un mes"),
+        ("es", "la reunión de las 5 por videollamada hace un mes", "hace un mes"),
+        ("es", "a las 5 por 20 euros hace un mes", "hace un mes"),
+        ("nl", "de vergadering om een uur een maand geleden", "een maand geleden"),
+    ] {
+        let end = local("2026-06-15");
+        let found = offset(language, query, surface);
+        assert_eq!(found, (TimeKind::Date, local("2026-06-14"), end, TimeGrain::Day), "{language} {query}");
+    }
+}
