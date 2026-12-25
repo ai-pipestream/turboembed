@@ -232,7 +232,7 @@ pub const NEGATIONS: [&str; 6] = ["no", "nunca", "tampoco", "jamas", "ni", "sin"
 /// `más que nunca desde el lunes`, `más fuerte que nunca desde 2020`, `como
 /// nunca desde 2020`. `is` compares word `k` with a folded word.
 pub fn compares(k: usize, is: impl Fn(usize, &str) -> bool) -> bool {
-    let comparative = |i: usize| ["mas", "menos", "mejor", "peor", "mayor", "menor"].iter().any(|w| is(i, w));
+    let comparative = |i: usize| ["mas", "menos", "mejor", "peor", "mayor", "menor", "igual"].iter().any(|w| is(i, w));
     (is(k, "nunca") || is(k, "jamas"))
         && (k >= 2 && is(k - 1, "que") && (k.saturating_sub(3)..k - 1).any(comparative)
             || k >= 1 && is(k - 1, "como") && is(k + 1, "desde"))

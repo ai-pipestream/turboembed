@@ -28,11 +28,12 @@ const SPANS: [Dim; 3] = [RANGE, TRANGE, LRANGE];
 /// Whether the mention opens inside a range that a negation bars (`el
 /// viernes` in `nunca desde el lunes hasta el viernes`). A day after a
 /// clock stands on its own, as after a barred bound (`nunca desde las 9
-/// del 15 hasta las 11`).
+/// del 15 hasta las 11`), but the end of the range does not.
 fn rests_in_a_barred_range(node: &Node, c: &Ctx<'_>) -> bool {
     let day = matches!(node.dim, DATE | HOL | WD | DOM);
     let after_clock = |from: usize| {
-        (from..c.start)
+        let end = (from + 1..c.start).rev().find(|&i| c.word(i) == "hasta");
+        (end.unwrap_or(from)..c.start)
             .any(|i| [CLOCK, TPOINT, ATPOINT].iter().any(|&dim| c.nodes_at(i, dim).any(|n| n.end as usize <= c.start)))
     };
     (c.start.saturating_sub(BOUND_REACH)..=c.start).any(|k| {
@@ -117,7 +118,7 @@ fn barred_bound_around(c: &Ctx<'_>, test: impl Fn(bool, &Node) -> bool) -> bool 
         // `a partir de` and `más tarde de` open a word before.
         let open = k.saturating_sub(usize::from(matches!(c.word(k), "partir" | "tarde")));
         relation_word(c, k)
-            && denied(c, open)
+            && denied(c, cue_open(c, open))
             && c.nodes_at(open, MODED).any(|bound| test(ends_at(k + 1, c.start), bound))
     })
 }
