@@ -1261,9 +1261,13 @@ where they choose a reading:
   and `a month ago at 5pm` are the day and the clock, as are `at 5pm a
   month ago` and `a month ago, at 5pm`. Any words may stand between a
   clock and the offset (`a las 17:00 horas hace un mes`, `5pm meeting a
-  month ago`), except that `and` or `or` alone lists the two (`5pm or a
-  week ago` keeps the week) and a repeated time is no clock (`every day
-  at 5pm a month ago` keeps the month). An English count in digits
+  month ago`), and the clock may belong to a noun (`la reunión de las 5
+  de hace un mes`, `the ten o'clock news a week ago`, `de trein van 8
+  uur een week geleden`). Two cases keep the period, in each language:
+  a conjunction alone lists the two (`5pm or a week ago`, `a las 17:00 o
+  hace un mes`, `om 17:00 of een maand geleden`), and a repeated time is
+  no clock (`every day at 5pm a month ago`, `todos los días a las 5 hace
+  un mes`, `elke dag om 17:00 een maand geleden`). An English count in digits
   joins only through the clock's own words, its time zone (`EST`,
   `UTC+2`, `local time`) or how exact it is (`sharp`, `or so`): `at 5pm
   EST 3 weeks ago` is a day, `5pm meeting 3 weeks ago` that week. A day that lies in

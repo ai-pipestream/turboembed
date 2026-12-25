@@ -23,8 +23,9 @@ fn hour(word: &str) -> bool {
 }
 
 /// Whether `text`, the words on one side of an offset, names a clock: an
-/// hour after the word that opens one (`at 5`, `a las 17.00`, `om vijf
-/// uur`), or a span of hours (`de 9 a 17`). A length in `horas` is none
+/// hour after the word that opens one (`at 5`, `a las 17.00`, `el tren de
+/// las 5`, `om vijf uur`, `de trein van 5 uur`), an hour before
+/// `o'clock`, or a span of hours (`de 9 a 17`). A length in `horas` is none
 /// (`a las 5 horas de vuelo`), and nor is a count (`at 5 stores`).
 pub(super) fn names_clock(text: &str) -> bool {
     let raw: Vec<&str> =
@@ -48,6 +49,7 @@ pub(super) fn names_clock(text: &str) -> bool {
                 || matches!((word(i + 1), word(i + 2)), ("half", "past") | ("quarter" | "a", "to" | "past" | "quarter"))
         }
         "om" => hour_at(i + 1) || matches!(word(i + 1), "half" | "kwart"),
+        "van" if hour_at(i + 1) => word(i + 2) == "uur" || word(i + 2) == "tot" && hour_at(i + 3),
         "la" | "las" if hour_at(i + 1) => {
             // `las 5 y media hora`, `las 5 menos cuarto`.
             let next = if matches!(word(i + 2), "y" | "menos") { i + 4 } else { i + 2 };
@@ -55,19 +57,81 @@ pub(super) fn names_clock(text: &str) -> bool {
             match word(next) {
                 "hora" => true,
                 "horas" => word(next + 1) != "de" || word(next + 2) == "la" || name,
-                _ => i > 0 && matches!(word(i - 1), "a" | "sobre" | "hacia" | "desde" | "hasta" | "para" | "tras"),
+                // `las 5 de hace un mes`.
+                "de" if next + 1 == words.len() => true,
+                _ => {
+                    i > 0 && matches!(word(i - 1), "a" | "de" | "sobre" | "hacia" | "desde" | "hasta" | "para" | "tras")
+                }
             }
         }
         "de" => hour_at(i + 1) && word(i + 2) == "a" && hour_at(i + 3),
         "from" => hour_at(i + 1) && word(i + 2) == "to" && hour_at(i + 3),
-        "van" => hour_at(i + 1) && word(i + 2) == "tot" && hour_at(i + 3),
-        _ => false,
+        // `the ten o'clock news`.
+        "o'clock" | "o\u{2019}clock" => i > 0 && hour_at(i - 1),
+        "o" => i > 0 && word(i + 1) == "clock" && hour_at(i - 1),
+        // `the quarter to six bus`, `half past five train`.
+        "to" | "past" => i > 0 && matches!(word(i - 1), "quarter" | "half") && hour(word(i + 1)),
+        w => names_its_hour(w),
     })
+}
+
+/// Whether one word holds the hour with its noun: `5-o'clock`,
+/// `achtuurjournaal`, `8-uurjournaal`.
+fn names_its_hour(word: &str) -> bool {
+    ["-o'clock", "-o\u{2019}clock", "uurjournaal", "uurnieuws"]
+        .iter()
+        .any(|noun| word.strip_suffix(noun).is_some_and(|h| hour(h.trim_end_matches('-'))))
+}
+
+/// Whether `gap`, the text between an offset and the filter beside it,
+/// only lists the two: a conjunction alone (`5pm or a week ago`), or
+/// with the word that opens the clock (`hace un mes o a las 17:00`).
+pub(super) fn lists(gap: &str, dutch: bool) -> bool {
+    let mut words = gap.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).map(str::to_lowercase);
+    words.next().is_some_and(|w| conjunction(&w, dutch))
+        && words.all(|w| matches!(w.as_str(), "at" | "a" | "la" | "las" | "om"))
+}
+
+fn conjunction(word: &str, dutch: bool) -> bool {
+    match word {
+        "and" | "or" | "y" | "o" => true,
+        "en" | "of" => dutch,
+        _ => false,
+    }
+}
+
+/// Whether `text`, the words before an offset, ends in an hour and a
+/// conjunction (`a las 5 o hace un mes`), which lists the two.
+pub(super) fn ends_in_a_listed_hour(text: &str, dutch: bool) -> bool {
+    let mut back = text.split_whitespace().rev().map(str::to_lowercase);
+    back.next().is_some_and(|w| conjunction(&w, dutch)) && back.next().is_some_and(|w| hour(w.trim_matches(',')))
+}
+
+/// Whether `text`, the words before a Spanish clock or day, say that it
+/// repeats: `todos los días a las 5`, `todos los lunes a las 5`, `a
+/// diario a las 17:00`.
+pub(super) fn repeats(text: &str) -> bool {
+    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    let every = |w: &[String]| matches!(w, [.., a, b] if matches!((a.as_str(), b.as_str()), ("todos", "los") | ("todas", "las")));
+    let mut said = words.as_slice();
+    if every(said) {
+        return true;
+    }
+    while let [rest @ .., last] = said
+        && matches!(last.as_str(), "a" | "la" | "las")
+    {
+        said = rest;
+    }
+    match said {
+        [rest @ .., day] if matches!(day.as_str(), "días" | "dias") => every(rest),
+        [.., a, daily] => a == "a" && daily == "diario",
+        _ => false,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::names_clock;
+    use super::{ends_in_a_listed_hour, lists, names_clock, repeats};
 
     #[test]
     fn an_hour_after_the_word_that_opens_it_is_a_clock() {
@@ -89,6 +153,20 @@ mod tests {
             "at 1700 ",
             "at 1700 hours EST ",
             "at 5 o'clock EST ",
+            "the ten o'clock news ",
+            "the 5 o\u{2019}clock train ",
+            "the 5-o'clock train ",
+            "the 10 o clock news ",
+            "the quarter to six bus ",
+            "half past five train ",
+            "las 5 de ",
+            "het achtuurjournaal ",
+            "het 8-uurjournaal ",
+            "la reunión de las 5 de ",
+            "la misa de la una de ",
+            "de trein van 5 uur ",
+            "het journaal van acht uur ",
+            "van 9 tot 17 vergadering ",
             "at 5 or so ",
             "at 5 paris time ",
             "at 5 Paris time ",
@@ -120,9 +198,35 @@ mod tests {
             "de 5 a 10 empleados ",
             "meeting at ",
             "from 5 stores ",
+            "van 5 winkels ",
+            "una de las 5 empresas ",
+            "a 24-uursdienst ",
+            "back to 5 ",
+            "blood type o clock ",
             "om ",
         ] {
             assert!(!names_clock(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_conjunction_lists_and_every_day_repeats() {
+        for (gap, dutch) in
+            [(" or ", false), (", and ", false), (" o a las ", false), (" of om ", true), (" en ", true)]
+        {
+            assert!(lists(gap, dutch), "{gap}");
+        }
+        for (gap, dutch) in [("", false), (" of ", false), (" en ", false), (" or so ", false), (" meeting or ", false)]
+        {
+            assert!(!lists(gap, dutch), "{gap}");
+        }
+        assert!(ends_in_a_listed_hour("a las 5 o ", false));
+        assert!(!ends_in_a_listed_hour("reunión o ", false));
+        for text in ["todos los días a las ", "todos los ", "todas las ", "a diario a las "] {
+            assert!(repeats(text), "{text}");
+        }
+        for text in ["", "a las ", "los días a las ", "el diario a las "] {
+            assert!(!repeats(text), "{text}");
         }
     }
 }
