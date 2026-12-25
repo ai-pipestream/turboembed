@@ -12,6 +12,7 @@ import { cosine, vectorsOf } from "../vectors.js";
 import type { Kind } from "./modelstory.js";
 import { PENN, RELATIONS } from "./modeltags.js";
 import { counted, group, listed } from "./streamstory.js";
+import { spanDecoder } from "./units.js";
 import { mentionsOf, valueDoc, type Annotation, type Value } from "./valuestory.js";
 
 /** The steps that need no model: where the blocks, sentences and words are, the list of cities, and the rules for dates and money. */
@@ -24,7 +25,6 @@ export function stepsOf(kind: Exclude<Kind, "embeddings">): string[] {
 }
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 /** The annotations of layer `id`: its default instance, or the first; undefined for a layer the answer lacks. */
 function layer(typed: TypedDocumentResult, id: string): TypedAnnotation[] | undefined {
@@ -61,7 +61,7 @@ export function sentencesOf(typed: TypedDocumentResult): Sentence[] {
   return asked(typed, "turbo:sentences")
     .map((a) => placeOf(a, bytes))
     .sort((a, b) => a.start - b.start)
-    .map((s, i) => ({ n: i + 1, ...s, text: dec.decode(bytes.subarray(s.start, s.end)) }));
+    .map((s, i) => ({ n: i + 1, ...s, text: spanDecoder.decode(bytes.subarray(s.start, s.end)) }));
 }
 
 /** A word of the sample: its number in the whole text from 1, and the number of the sentence whose bytes hold it, 0 when none does. */
@@ -77,7 +77,7 @@ export function wordsOf(typed: TypedDocumentResult, sentences: readonly Sentence
   return asked(typed, "turbo:tokens").map((a, i) => {
     const s = placeOf(a, bytes);
     const at = sentences.find((x) => x.start <= s.start && s.end <= x.end);
-    return { n: i + 1, text: dec.decode(bytes.subarray(s.start, s.end)), sentence: at?.n ?? 0 };
+    return { n: i + 1, text: spanDecoder.decode(bytes.subarray(s.start, s.end)), sentence: at?.n ?? 0 };
   });
 }
 
@@ -144,7 +144,7 @@ export function foundIn(typed: TypedDocumentResult): Found {
     for (const a of l.annotations) {
       if (a.value.case !== "entity" || a.value.value.tagset !== "turbo-geo:names" || a.value.value.kind !== "location") continue;
       const s = placeOf(a, bytes);
-      const written = dec.decode(bytes.subarray(s.start, s.end));
+      const written = spanDecoder.decode(bytes.subarray(s.start, s.end));
       places.set(`${s.start}..${s.end}`, { kind: "place", ...s, written, item: written });
     }
   }
@@ -232,7 +232,7 @@ export function piecesOf(found: Found): Piece[] {
     const end = at[i + 1];
     const over = found.marks.flatMap((m, k) => (m.start <= start && end <= m.end ? [k] : []));
     return {
-      text: dec.decode(bytes.subarray(start, end)),
+      text: spanDecoder.decode(bytes.subarray(start, end)),
       sentence: found.sentences.find((s) => s.start === start)?.n ?? null,
       marks: over,
       starts: over.filter((k) => found.marks[k].start === start),

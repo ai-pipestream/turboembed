@@ -329,3 +329,9 @@ test("the sizes in the lesson's list of files are the first model's", () => {
   const [potion] = entries();
   assert.deepEqual(potion.files.map((f) => [f.path, String(f.size).replace(/\B(?=(\d{3})+$)/g, ",")]), lessonTable("| File | Bytes |"));
 });
+
+test("a sentence that starts with U+FEFF keeps it", () => {
+  const found = foundIn(made("\ufeffFogg left.", { "turbo:sentences": [[0, 13]], "turbo:tokens": [[3, 7], [8, 12]] }));
+  assert.deepEqual(found.sentences.map((s) => s.text), ["\ufeffFogg left."]);
+  assert.equal(piecesOf(found).map((p) => p.text).join(""), "\ufeffFogg left.");
+});
