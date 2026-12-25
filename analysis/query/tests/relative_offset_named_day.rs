@@ -164,6 +164,12 @@ fn a_day_told_from_today_or_landed_on_keeps_the_day() {
         ("nl", "een jaar geleden de dag ervoor", "een jaar geleden", "2025-07-14"),
         ("nl", "over een week op dinsdag", "over een week", "2026-07-21"),
         ("nl", "drie weken geleden op dinsdag", "drie weken geleden", "2026-06-23"),
+        // `in 1 week` is English too; in a Dutch query it is a Dutch count.
+        ("nl", "in 1 week vandaag", "in 1 week", "2026-07-21"),
+        ("nl", "in 1 week op dinsdag", "in 1 week", "2026-07-21"),
+        ("nl", "dinsdag in 1 week", "in 1 week", "2026-07-21"),
+        ("nl", "in 1 week bij zonsondergang", "in 1 week", "2026-07-21"),
+        ("nl", "in 1 week om 17:00 en met kerst", "in 1 week", "2026-07-21"),
         ("es", "hace un año ayer", "hace un año", "2025-07-14"),
         ("es", "hace 3 meses el 14 de abril", "hace 3 meses", "2026-04-14"),
         ("nl", "een jaar geleden gisteren", "een jaar geleden", "2025-07-14"),

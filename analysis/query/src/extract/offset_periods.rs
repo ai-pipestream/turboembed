@@ -209,7 +209,10 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
     amounts.iter().for_each(|&amount| fill(amount));
     for i in 0..filters.len() {
         let span = filters[i].span;
-        let Some(offset) = offsets.iter().find(|o| o.span == span) else { continue };
+        // Where two grammars read the same words (`in 1 week` is English
+        // and Dutch), the grammar of the query's own language reads them.
+        let read = offsets.iter().filter(|o| o.span == span);
+        let Some(offset) = read.min_by_key(|o| o.language == Language::English) else { continue };
         // A day, a part of a day or a clock; a month or a year beside
         // the offset is a filter of its own (`3 months ago in 2025`).
         // A length or a frequency is never the time the offset is read
