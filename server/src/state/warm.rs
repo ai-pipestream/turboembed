@@ -46,8 +46,12 @@ pub(crate) fn warm(m: &Served) -> Result<(), LoadError> {
 /// after another and a package's all together. `began` is when the last of
 /// these passes did, the wait for its session over.
 pub(super) fn own_pass(m: &Served, began: &mut Instant) -> Result<(), LoadError> {
+    // Before the pass: what a call finds meanwhile, on another session or
+    // on the load a reload has put in this one's place, is kept.
+    if let Some(series) = m.series() {
+        series.forget_last_pass();
+    }
     if let Some(loaded) = m.loaded.get() {
-        loaded.series.forget_last_pass();
         for (index, slot) in loaded.slots.iter().enumerate() {
             let _own = loaded.pool.own(index);
             *began = Instant::now();
@@ -58,10 +62,7 @@ pub(super) fn own_pass(m: &Served, began: &mut Instant) -> Result<(), LoadError>
     if let Some(lanes) = m.package_lanes.get() {
         let _own = lanes.own_all();
         *began = Instant::now();
-        let ran = warm_package(m);
-        // The package's gate heard these passes as if they were a call's.
-        lanes.series().forget_last_pass();
-        ran?;
+        warm_package(m)?;
     }
     Ok(())
 }
@@ -87,7 +88,7 @@ fn warm_package(m: &Served) -> Result<(), LoadError> {
     #[cfg(test)]
     {
         PASSES.with(|p| p.set(p.get() + 1));
-        IDLE.set(m.package_lanes.get().map_or(0, |lanes| lanes.idle_len()));
+        IDLE.set(m.package_lanes.get().map_or(0, |lanes| lanes.pool().idle_len()));
     }
     Ok(())
 }

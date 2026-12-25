@@ -246,7 +246,7 @@ impl DebertaEncoder {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
         match self {
-            Self::Table(table) => table.runs.with_admitted_run(|_| execute()).expect("leave to take a run"),
+            Self::Table(table) => table.runs.with_admitted_run(|_, _| execute()).expect("leave to take a run"),
             Self::Cpu(_) => panic!("test requires a core encoder session"),
         }
     }
@@ -354,9 +354,11 @@ impl EncoderStates for DebertaEncoder {
             out.clear();
             return Ok(());
         }
-        let ran = t.runs.with_admitted_run(|run| {
+        let ran = t.runs.with_admitted_run(|run, ran| {
             run.fill(ids, at);
-            t.encode(run, out).map_err(|e| e.message)?;
+            let encoded = t.encode(run, out);
+            ran(encoded.is_ok());
+            encoded.map_err(|e| e.message)?;
             if out.len() != at.len() * t.config.hidden {
                 return Err(String::from("DeBERTa encoder bundle: the run returned the wrong number of states"));
             }

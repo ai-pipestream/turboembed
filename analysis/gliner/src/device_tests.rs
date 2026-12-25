@@ -367,41 +367,40 @@ fn a_failed_warm_run_is_returned_with_the_cores_status() {
     }
 }
 
-/// A gate that gives leave to every ask and keeps what it is told of the
-/// encoder runs.
+/// A gate that gives leave to every ask and keeps what each leave is told of
+/// its encoder run.
 #[derive(Default)]
 struct Hearing(std::sync::Mutex<Vec<bool>>);
 
-struct Leave;
+struct Leave<'a>(&'a Hearing);
 
-impl turbo_analysis_embed::encoder::Admitted for Leave {}
-
-impl turbo_analysis_embed::encoder::RunGate for Hearing {
-    fn admit(&self) -> Result<Box<dyn turbo_analysis_embed::encoder::Admitted + '_>, turbo::status::Error> {
-        Ok(Box::new(Leave))
-    }
-
+impl turbo_analysis_embed::encoder::Admitted for Leave<'_> {
     fn ran(&self, ok: bool) {
-        self.0.lock().unwrap().push(ok);
+        self.0.0.lock().unwrap().push(ok);
     }
 }
 
-/// The gate is told how each encoder run ends, a call's and the warming
-/// pass's, and nothing of a call that never runs one.
+impl turbo_analysis_embed::encoder::RunGate for Hearing {
+    fn admit(&self) -> Result<Box<dyn turbo_analysis_embed::encoder::Admitted + '_>, turbo::status::Error> {
+        Ok(Box::new(Leave(self)))
+    }
+}
+
+/// A call's leave is told how its encoder run ended, and nothing when the
+/// call never runs one. The warming pass has no leave, so nobody hears it.
 #[test]
-fn the_gate_hears_how_each_encoder_run_ends() {
+fn a_calls_leave_hears_how_its_encoder_run_ended() {
     let gate = Arc::new(Hearing::default());
     let model = failing(2, 3, turbo::status::DEVICE_UNAVAILABLE).with_run_gate(gate.clone());
     let heard = || std::mem::take(&mut *gate.0.lock().unwrap());
     let crate::Backend::Table(table, _) = &model.encoder else { panic!("a core bundle") };
     model.warm().unwrap();
-    assert_eq!(heard(), [true, true], "one run a session");
     let (one, long) = (input(3, 7), input(200, 7));
     assert!(table.states(&[&long], &mut Vec::new()).is_err(), "a row over the session's stride");
-    assert_eq!(heard(), [false; 0], "no run");
+    assert_eq!(heard(), [false; 0], "no call has run");
     table.states(&[&one], &mut Vec::new()).unwrap();
     assert!(table.states(&[&one], &mut Vec::new()).is_err() && model.warm().is_err());
-    assert_eq!(heard(), [true, false, false]);
+    assert_eq!(heard(), [true, false]);
 }
 
 /// The pass gives the core bundle's heads the threshold a served call

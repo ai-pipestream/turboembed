@@ -54,41 +54,40 @@ fn a_warm_run_reads_the_states_a_call_reads() {
     assert_eq!(err.code, turbo::status::INTERNAL, "a position past the input: {err:?}");
 }
 
-/// A gate that gives leave to every ask and keeps what it is told of the
-/// encoder runs.
+/// A gate that gives leave to every ask and keeps what each leave is told of
+/// its encoder run.
 #[derive(Default)]
 struct Hearing(std::sync::Mutex<Vec<bool>>);
 
-struct Leave;
+struct Leave<'a>(&'a Hearing);
 
-impl Admitted for Leave {}
-
-impl RunGate for Hearing {
-    fn admit(&self) -> Result<Box<dyn Admitted + '_>, Error> {
-        Ok(Box::new(Leave))
-    }
-
+impl Admitted for Leave<'_> {
     fn ran(&self, ok: bool) {
-        self.0.lock().unwrap().push(ok);
+        self.0.0.lock().unwrap().push(ok);
     }
 }
 
-/// The gate is told how each encoder run ends, a call's and the warming
-/// pass's, and nothing of a call that never runs one.
+impl RunGate for Hearing {
+    fn admit(&self) -> Result<Box<dyn Admitted + '_>, Error> {
+        Ok(Box::new(Leave(self)))
+    }
+}
+
+/// A call's leave is told how its encoder run ended, and nothing when the
+/// call never runs one. The warming pass has no leave, so nobody hears it.
 #[test]
-fn the_gate_hears_how_each_encoder_run_ends() {
+fn a_calls_leave_hears_how_its_encoder_run_ended() {
     let gate = std::sync::Arc::new(Hearing::default());
     let heard = || std::mem::take(&mut *gate.0.lock().unwrap());
     let mut e = encoder(2, Some((3, DEVICE_UNAVAILABLE)));
     e.set_run_gate(gate.clone());
     let (ids, at, mut out) = ([101, 2023, 2003, 102], [0, 2, 3], Vec::new());
     e.warm(&ids, &at, &mut out).unwrap();
-    assert_eq!(heard(), [true, true], "one run a session");
     e.states(&ids, &[], &mut out).unwrap();
-    assert_eq!(heard(), [false; 0], "no run");
+    assert_eq!(heard(), [false; 0], "no call has run");
     e.states(&ids, &at, &mut out).unwrap();
     assert!(e.states(&ids, &at, &mut out).is_err() && e.warm(&ids, &at, &mut out).is_err());
-    assert_eq!(heard(), [true, false, false]);
+    assert_eq!(heard(), [true, false]);
 }
 
 #[test]

@@ -58,7 +58,7 @@ struct Run {
 impl Table {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
-        self.runs.with_admitted_run(|_| execute()).expect("leave to take a run");
+        self.runs.with_admitted_run(|_, _| execute()).expect("leave to take a run");
     }
 
     /// Every encoder run from now on fails with `code`, or runs again.
@@ -183,9 +183,11 @@ impl Table {
             let over = format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch);
             return Err(over.into());
         }
-        let ran = self.runs.with_admitted_run(|run| {
+        let ran = self.runs.with_admitted_run(|run, ran| {
             fill(run, packed)?;
-            self.encode(run, out).map_err(|e| e.message)?;
+            let encoded = self.encode(run, out);
+            ran(encoded.is_ok());
+            encoded.map_err(|e| e.message)?;
             if out.len() != run.ranges.len() * self.width {
                 return Err(String::from("gliner encoder bundle: the run returned the wrong number of states"));
             }
@@ -212,15 +214,8 @@ impl Table {
         Ok(out)
     }
 
-    /// `run`'s rows and ranges through its session into `out`, the run
-    /// gate told how the pass ended.
+    /// `run`'s rows and ranges through its session into `out`.
     fn encode(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), turbo::status::Error> {
-        let ran = self.forward(run, out);
-        self.runs.ran(ran.is_ok());
-        ran
-    }
-
-    fn forward(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), turbo::status::Error> {
         #[cfg(any(test, feature = "_test-session-run"))]
         if let Some((left, code)) = self.fault.lock().unwrap().as_mut() {
             if *left == 0 {

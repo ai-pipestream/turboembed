@@ -11,15 +11,8 @@ use turbo::status::{Error, INTERNAL};
 use super::{DebertaEncoder, EncoderStates, Run, RunFailure, Table};
 
 impl Table {
-    /// `run`'s row and ranges through its session into `out`, the run gate
-    /// told how the pass ended.
+    /// `run`'s row and ranges through its session into `out`.
     pub(super) fn encode(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), Error> {
-        let ran = self.forward(run, out);
-        self.runs.ran(ran.is_ok());
-        ran
-    }
-
-    fn forward(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), Error> {
         #[cfg(any(test, feature = "_test-session-run"))]
         self.fault.next()?;
         run.encoder.run_ranges(&run.rows, &run.ranges, out)

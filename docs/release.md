@@ -483,10 +483,13 @@ listener answers. The readiness probe turns false when the server
 drains on SIGTERM, so
 the endpoint leaves the service before the requests in flight finish;
 `terminationGracePeriodSeconds` should cover the longest request.
-It is also false while a model is down, and true again once the model's
-device answers. These probes restart nothing for that: a server whose
-device does not come back stays out of the service until somebody looks
-at it, so alert on a readiness that stays false.
+On a device that has stopped answering, the process ends only once the
+forward pass there has failed, and that pass can be the server's own,
+with no request open.
+The readiness probe is also false while a model is down, and true again
+once the model's device answers. These probes restart nothing for that:
+a server whose device does not come back stays out of the service until
+somebody looks at it, so alert on a readiness that stays false.
 
 Each build in `release.yml` runs its image with
 `testdata/tiny-bert-bundle` mounted and waits for it to turn healthy;

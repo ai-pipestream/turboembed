@@ -24,6 +24,11 @@ pub use session_run::{Admitted, RunGate, SessionRun, SessionRunStatus, SessionRu
 pub trait PooledSession {
     /// Raw session handle valid for the lifetime of this guard.
     fn as_ptr(&self) -> *mut turbo_session;
+
+    /// A forward pass on this session has ended, and succeeded or not: with
+    /// it a host can tell a device that no longer answers. Nothing by
+    /// default.
+    fn ran(&self, _ok: bool) {}
 }
 
 /// Source of pooled `turbo_session` handles on an already-loaded `turbo_model`.

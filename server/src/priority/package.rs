@@ -46,8 +46,8 @@ impl PackageLanes {
     }
 
     #[cfg(test)]
-    pub(crate) fn idle_len(&self) -> usize {
-        self.pool.idle_len()
+    pub(crate) fn pool(&self) -> &SessionPool {
+        &self.pool
     }
 
     /// Every session of the package, for the server's own pass over them
@@ -73,10 +73,6 @@ impl RunGate for PackageLanes {
         self.series.granted(Lane::from(priority), Some(waited));
         Ok(Box::new(Leave { lanes: self, index, granted: Instant::now() }))
     }
-
-    fn ran(&self, ok: bool) {
-        self.series.encoder_ran(ok);
-    }
 }
 
 /// One grant: the session slot goes back to the lanes, and the hold is
@@ -87,7 +83,11 @@ struct Leave<'a> {
     granted: Instant,
 }
 
-impl Admitted for Leave<'_> {}
+impl Admitted for Leave<'_> {
+    fn ran(&self, ok: bool) {
+        self.lanes.series.encoder_ran(ok);
+    }
+}
 
 impl Drop for Leave<'_> {
     fn drop(&mut self) {

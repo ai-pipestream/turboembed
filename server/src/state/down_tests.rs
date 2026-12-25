@@ -15,6 +15,8 @@ use turbo::{status, turbo_error};
 use super::*;
 use crate::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use crate::probes;
+#[cfg(feature = "full")]
+use crate::progressive::busy_step_tests as pipeline;
 use crate::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use crate::proto::health::HealthCheckRequest;
 use crate::proto::health::health_check_response::ServingStatus;
@@ -29,7 +31,7 @@ const TINY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/tiny-bert-b
 const PATIENCE: Duration = Duration::from_secs(120);
 
 /// Whether the device of test `N` answers no forward pass now.
-static GONE: [AtomicBool; 5] = [const { AtomicBool::new(false) }; 5];
+static GONE: [AtomicBool; 6] = [const { AtomicBool::new(false) }; 6];
 /// The device of the test about one that takes long to fail, and how long.
 const SLOW: usize = 4;
 const LONG: Duration = Duration::from_millis(50);
@@ -130,10 +132,23 @@ async fn wait_until(server: &Server, name: &str, up: bool) {
     }
 }
 
-/// Returns once another thread asks this model.
+/// Leaves a model that is down alone for `time` from now on.
+fn rest(served: &Served, time: Duration) {
+    *served.standing.rest().unwrap() = Some(Instant::now() + time);
+}
+
+/// Returns once another thread asks this model and waits for a session that
+/// a call has.
 fn wait_for_ask(served: &Served) {
+    let pool = || {
+        #[cfg(feature = "full")]
+        if let Some(lanes) = served.package_lanes.get() {
+            return lanes.pool();
+        }
+        &served.loaded.get().unwrap().pool
+    };
     let until = Instant::now() + PATIENCE;
-    while served.standing.rest.try_lock().is_ok() {
+    while !pool().own_waits() {
         assert!(Instant::now() < until, "no pass ever began");
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -152,6 +167,18 @@ fn rests_for_its_pass_alone<H>(server: &Server, served: &Served, held: H) {
     });
     let (until, ended) = (served.standing.rest().unwrap().expect("the pass failed"), Instant::now());
     assert!(until <= ended + REST * (ended - released), "{:?} after {:?}", until - ended, ended - released);
+}
+
+/// Asks a model that runs while a call has its session, `held`, and fails on
+/// it: the own pass that succeeds afterwards does not settle that.
+fn keeps_what_a_call_finds_meanwhile<H>(server: &Server, served: &Served, held: H) {
+    std::thread::scope(|scope| {
+        scope.spawn(|| server.state.ask(served));
+        wait_for_ask(served);
+        served.series().unwrap().encoder_ran(false);
+        drop(held);
+    });
+    assert!(served.is_up() && served.is_in_doubt(), "the call's failure is forgotten");
 }
 
 /// A round's part for `name`, on this thread, any rest over: how many
@@ -257,16 +284,15 @@ async fn a_model_that_took_long_to_fail_rests() {
     let until = served.standing.rest().unwrap().expect("the pass failed");
     assert!(served.is_down() && until >= asked + LONG + REST * LONG, "{:?}", until - asked);
 
-    let rest = |time| *served.standing.rest().unwrap() = Some(Instant::now() + time);
-    rest(PATIENCE);
+    rest(&served, PATIENCE);
     assert!(!served.is_in_doubt());
     call(&channel, "m").await.unwrap_err();
     assert!(!served.is_in_doubt(), "the device still fails");
-    rest(Duration::ZERO);
+    rest(&served, Duration::ZERO);
     assert!(served.is_in_doubt(), "the rest is over");
     rests_for_its_pass_alone(&server, &served, server.hold("m").unwrap());
 
-    rest(PATIENCE);
+    rest(&served, PATIENCE);
     GONE[SLOW].store(false, Ordering::SeqCst);
     call(&channel, "m").await.unwrap();
     assert!(served.is_in_doubt(), "a call got through");
@@ -314,7 +340,8 @@ async fn a_started_server_makes_rounds() {
 }
 
 /// A device that takes long to fail holds up one model's rounds: a round
-/// that finds it still being asked passes it by.
+/// that finds it still being asked passes it by. What a call finds while
+/// the model is asked is for the next round.
 #[tokio::test]
 async fn a_model_being_asked_is_not_asked_a_second_time() {
     let server = serve::<3>(vec![model("m", TINY, 1)]).await;
@@ -337,15 +364,48 @@ async fn a_model_being_asked_is_not_asked_a_second_time() {
     });
     assert!(served.is_up() && !served.is_in_doubt());
     assert_eq!(loaded.idle_len(), 1, "the session is back in its pool");
+    keeps_what_a_call_finds_meanwhile(&server, &served, server.hold("m").unwrap());
     server.stop().await;
 }
 
-/// A package's encoder sessions stand behind the same rule: a failed
-/// encoder run puts each kind of package in doubt, and its own warming
-/// pass decides.
+/// A pipeline step makes its pass inside the analysis library, on a session
+/// the server lends it. With no other call the health answers follow the
+/// device all the same.
+#[cfg(feature = "full")]
+#[tokio::test]
+async fn pipeline_calls_alone_show_a_model_that_is_down() {
+    let server = serve::<5>(vec![model("m", TINY, 1)]).await;
+    let channel = channel(&server).await;
+    let (served, _) = server.state.peek("m").unwrap();
+    let failed = async || {
+        let mut request = pipeline::request(&["turbo:subwords"], "turbo:sentence-vectors");
+        request.model = "m".into();
+        let (failed, _) = pipeline::call(server.local_addr(), request).await;
+        failed.into_iter().map(|step| step.step_id).collect::<Vec<_>>()
+    };
+    GONE[5].store(true, Ordering::SeqCst);
+    assert_eq!(failed().await, ["turbo:sentence-vectors"]);
+    assert!(ready(&server, &channel, "m").await && served.is_in_doubt(), "one failed pass");
+    ask(&server, "m");
+    assert!(!ready(&server, &channel, "m").await && !ready(&server, &channel, "").await);
+
+    rest(&served, PATIENCE);
+    GONE[5].store(false, Ordering::SeqCst);
+    assert_eq!(failed().await, [""; 0]);
+    assert!(served.is_in_doubt(), "a call got through");
+    assert_eq!(ask(&server, "m"), 1);
+    assert!(ready(&server, &channel, "m").await && ready(&server, &channel, "").await);
+    server.stop().await;
+}
+
+/// A package's encoder sessions stand behind the same rule: a call whose
+/// encoder run fails puts each kind of package in doubt, and the server's
+/// own pass decides, which no call hears of.
 #[cfg(feature = "full")]
 #[tokio::test]
 async fn a_package_is_down_while_its_encoder_cannot_run() {
+    use turbo_analysis_embed::encoder::RunGate;
+
     use crate::metrics::package_tests::{gliner, gliner2, glirel};
     let packages =
         [("a", gliner::package_with_core()), ("b", gliner2::package_with_core()), ("c", glirel::package_with_core())];
@@ -356,27 +416,37 @@ async fn a_package_is_down_while_its_encoder_cannot_run() {
     let channel = channel(&server).await;
     for (name, _) in &packages {
         let (served, _) = server.state.peek(name).unwrap();
-        assert!(!served.is_in_doubt(), "{name}: nothing has run");
+        let lanes = served.package_lanes.get().unwrap();
         let answers = |code| match (served.gliner.get(), served.relations.get()) {
             (Some(model), _) => model.fail_encoder_for_test(code),
             (None, Some(model)) => model.fail_encoder_for_test(code),
             (None, None) => panic!("{name} is a package"),
         };
+        let failed = async || {
+            let one = if served.gliner.get().is_some() { pipeline::entities_of } else { pipeline::relations_of };
+            pipeline::call(server.local_addr(), one(name)).await.0.len()
+        };
+        assert!(!served.is_in_doubt(), "{name}: nothing has run");
         answers(Some(status::RUNTIME));
-        let failed = warm::warm(&served).unwrap_err();
-        assert_eq!(failed.failure.code, status::RUNTIME, "{failed}");
+        assert_eq!(failed().await, 1, "{name}: the step that encodes");
         assert!(ready(&server, &channel, name).await && served.is_in_doubt(), "{name}: one failed pass");
         assert_eq!(ask(&server, name), 0);
         assert!(!ready(&server, &channel, name).await && !ready(&server, &channel, "").await, "{name} is down");
-        rests_for_its_pass_alone(&server, &served, served.package_lanes.get().unwrap().own_all());
+        rests_for_its_pass_alone(&server, &served, lanes.own_all());
         assert_eq!(served.series().unwrap().last_pass(), None, "{name}: no call has run since");
+
+        rest(&served, PATIENCE);
         answers(None);
+        assert_eq!(failed().await, 0, "{name}");
+        assert!(served.is_in_doubt(), "{name}: a call got through");
         assert_eq!(ask(&server, name), 1);
         assert_eq!(IDLE.get(), 0, "{name}: no call can have a session meanwhile");
         assert!(ready(&server, &channel, name).await && ready(&server, &channel, "").await, "{name} is up again");
         assert!(!served.is_in_doubt());
+        let leave = lanes.admit().map_err(|refused| refused.message).expect("an idle session");
+        keeps_what_a_call_finds_meanwhile(&server, &served, leave);
         // Both sessions went back to the package's lanes.
-        assert_eq!(served.package_lanes.get().unwrap().own_all().len(), 2);
+        assert_eq!(lanes.own_all().len(), 2);
     }
     server.stop().await;
 }

@@ -49,7 +49,7 @@ fn an_own_pass_gets_its_session_ahead_of_the_waiting_calls() {
             wait.recv().unwrap();
         });
         let until = Instant::now() + PATIENCE;
-        while pool.inner.lock().unwrap().own.is_none() {
+        while !pool.own_waits() {
             assert!(Instant::now() < until, "the own pass never asked");
             std::thread::sleep(Duration::from_millis(1));
         }

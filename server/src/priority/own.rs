@@ -43,6 +43,12 @@ impl SessionPool {
         }
         Own { pool: self, index }
     }
+
+    /// Whether an own pass waits for a session now.
+    #[cfg(test)]
+    pub(crate) fn own_waits(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).own.is_some()
+    }
 }
 
 impl Drop for Own<'_> {

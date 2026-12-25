@@ -131,8 +131,8 @@ impl ModelMetrics {
         });
     }
 
-    /// An encoder run of a package, which no series times or counts,
-    /// succeeded or not.
+    /// A forward pass that the analysis library ran for a call, which no
+    /// series times or counts, succeeded or not.
     pub(crate) fn encoder_ran(&self, ok: bool) {
         self.with(|s| s.last_pass = Some(ok));
     }
