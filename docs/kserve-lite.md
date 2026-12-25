@@ -99,7 +99,7 @@ the light build cannot keep a setting that would silently do nothing:
 - every `--sink-*` flag and `TURBO_KSERVE_SINK_*` variable;
 - every `--pii-*` flag and `TURBO_KSERVE_PII_*` variable except
   `--pii-output-allow`, which governs what `ProjectChunks` may answer;
-- `--ontology-trainer-dir`, `--ontology-trainer-sink`,
+- `--exchange-rates`, `--ontology-trainer-dir`, `--ontology-trainer-sink`,
   `--search-snapshot-sync`, `--training-dir`, `--vocabulary-dir` and
   their variables;
 - every `--workbench-*` flag and `TURBO_KSERVE_WORKBENCH_*` variable:

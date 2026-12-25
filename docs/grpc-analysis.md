@@ -1130,6 +1130,96 @@ rpcs from the same messages.
   they are checked for order and source only. `RoundTripRecords` answers
   with the message it was given.
 
+### The country of a document and its money
+
+Five steps find the countries a text names, decide the currency of its
+amounts and convert them. They run without a model. [money.md](money.md) has
+the rules and the measurements.
+
+| Step | Reads | Writes |
+|---|---|---|
+| `turbo-geo:countries` | `turbo:tokens`, the names of `turbo-geo:names` | `turbo:entities`: those names, with the names of countries and regions as `location` and the words of a people (`"Australian"`) as `nationality` |
+| `turbo-geo:geocode` (`turbo:locations`) | those entities | `turbo:locations`, the coordinates of the places |
+| `turbo-geo:document-country` (`turbo:regions`, `turbo:country-evidence`) | the entities and the coordinates | `turbo:regions`, the share of each country in the vote, and `turbo:country-evidence`, how many names spoke for each and the country of the dateline |
+| `turbo-numeric:document-money` (`turbo:money-sources`) | the text, and `turbo:country-evidence` when there is one | `turbo:money`, and `turbo:money-sources`, what decided the currency of each amount |
+| `turbo-numeric:converted-money` (`turbo:money-rates`) | `turbo:money`, `turbo:document-date` | instance `converted` of `turbo:money`, and `turbo:money-rates`, the date and the rates |
+
+A request names the last step it wants. The server adds those it reads from
+that are missing, a tokenizer too, and leaves out what the request's document
+graph has. The money step brings the vote only when `money_currency` allows
+a guess. In a list with none of the five steps the server adds none.
+
+The coordinates and the vote take a place only with a score of 0.80 or more,
+and a nationality word counts for less than a country. With
+`turbo-namefind:rule-entities` or a model's entities in the request the
+country step writes the instance `countries`. The merged layer takes its
+places, and leaves out the nationality words and the names below 0.80. After
+`turbo:normalize:case-fold` the steps read the text before the fold.
+
+**What decides a currency.** `$50` is a US dollar amount in one text and an
+Australian one in another. `AnalyzePipelineRequest.money_currency` has what
+the money step may use:
+
+- `home_country`, the country the document is from, such as `AU`;
+- `least_source`, the weakest evidence that decides. The order is
+  `CURRENCY_SOURCE_WRITTEN`, `_DOCUMENT`, `_GIVEN`, `_DATELINE`, `_VOTE` and
+  `_DEFAULT`. Unset it is `_GIVEN`: the amount itself, the other amounts of
+  the document, and the home country.
+
+The last two before the default are guesses. A text names countries it is not
+from, so the vote decides only when `least_source` is `CURRENCY_SOURCE_VOTE`,
+and then only when it is strong.
+
+**Conversion.** `money_conversion` goes with
+`turbo-numeric:converted-money`, and either without the other is an error:
+
+- `target_currency`, an ISO 4217 code;
+- `date_for_undated`, the date for a document that has none of its own. The
+  date of the document goes first. With no date no amount is converted, since
+  the rate of today is wrong for an old document;
+- `round_to_minor_unit`, to round to cents and the like;
+- `least_source`, the weakest evidence an amount is converted with, by default
+  that of `money_currency`. An amount left out is counted. `£50` in a text
+  that shows no currency has the source `_DEFAULT`, and so is left out too.
+
+The rates are those of a file in the form in which the European Central Bank
+publishes the history of its reference rates. The operator gives it with
+`--exchange-rates PATH` (`TURBO_KSERVE_EXCHANGE_RATES`), and the server reads
+it once at start. A server without the file runs the other steps, and the
+conversion fails with `TURBO_E_INVALID_STATE`, a message that names the flag,
+and the layer error `LAYER_ERROR_KIND_UNCONFIGURED`.
+
+**What the typed result has:**
+
+| Message | Fields |
+|---|---|
+| `EntityAnnotation` | `country_code`, for a country, a region or a nationality word of the country step |
+| `RegionVote` | `winner`, `mentions`, `words`: whether the country leads the vote by 0.25, how many names spoke for it, and how many of these are different. A winner is what the text is about, and a guess of where it is from |
+| `CountryEvidenceAnnotation` | `dateline_country` |
+| `MoneyAnnotation` | `currency_source` and `currency_confidence`, and `currency_mentions` for a vote; for a converted amount the same, with `source_currency`, `rate` and `rate_date` |
+| `MoneyRatesAnnotation` | `target_currency`, `date`, `date_source` (`document`, `request` or `none`), and how many amounts were `converted`, had no rate (`without_rate`) or too weak evidence (`left_out`) |
+
+```sh
+turbo-kserve --listen 127.0.0.1:50051 --model bundle=testdata/tiny-bert-bundle,device=cpu,sessions=1 \
+  --exchange-rates eurofxref-hist.csv
+
+jq -Rs '{text: ., steps: ["turbo-geo:document-country", "turbo-numeric:converted-money"],
+         money_currency: {home_country: "AU"},
+         money_conversion: {target_currency: "USD"}, typed_result: {}}' article.txt |
+  grpcurl -plaintext -d @ 127.0.0.1:50051 turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive
+```
+
+What a reader of entities does with those of the country step:
+
+| Reader | What it takes |
+|---|---|
+| relations, coreference, concept tagging, the search projection, the TSV and CSV exports, the ontology trainer | the places of 0.80 or more, and the nationality words |
+| the merge with a model or with the rule entities | the places of 0.80 or more, and no nationality word |
+| the brat, JSON-LD and Markdown exports, the inspection calls | every name, each with its type and its score |
+
+`InspectDocumentWindow` has a country chip when the vote has a winner.
+`server/tests/document_region.rs` runs each case above on a served request.
+
 ## Rerank and highlight
 
 `RerankAndHighlight` scores each of a request's `candidates` against its

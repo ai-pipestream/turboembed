@@ -1093,6 +1093,24 @@ In what a release holds:
   the document and keeps the rate and its date (`turbo:money-rates`). It
   leaves out an amount whose currency is a guess or the default, and counts
   it, unless the caller asks for it (#5091).
+- The server runs these steps for a document (#5091, #5083):
+  `turbo-geo:countries`, `turbo-geo:geocode`, `turbo-geo:document-country`,
+  `turbo-numeric:document-money` and `turbo-numeric:converted-money`. A
+  request names the last one it wants. `AnalyzePipelineRequest.money_currency`
+  has the home country of the document and the weakest evidence that decides
+  a currency, and `money_conversion` the target currency, the date for an
+  undated document, and the evidence an amount needs to be converted.
+- The typed result has `EntityAnnotation.country_code`, `RegionVote.winner`,
+  `mentions` and `words`, `CountryEvidenceAnnotation`, what decided the
+  currency of an amount in `MoneyAnnotation`, the rate of a converted one, and
+  `MoneyRatesAnnotation` (#5091).
+- `--exchange-rates PATH` (`TURBO_KSERVE_EXCHANGE_RATES`) gives the server the
+  history of the European Central Bank's reference rates. Without it the
+  conversion fails with the layer error `LAYER_ERROR_KIND_UNCONFIGURED`, and
+  the other steps run (#5091).
+- `ConsensusEntityMerger::without_type` leaves one type of an input out of the
+  merged entities, and `turbo_analysis_layers::least_type_score` gives the
+  least score of an entity in a typed result (#5091).
 
 ### Changed
 

@@ -163,6 +163,11 @@ A tokenizer comes before them. `Regions::winner(REGION_MARGIN)` is the country
 the text is about, when it leads the vote by 0.25.
 `analysis/geo/tests/document_region.rs` has a text for each case.
 
+The server runs the same steps by their names, with the home country, the
+weakest source and the target currency in the request
+([grpc-analysis.md](grpc-analysis.md), The country of a document and its
+money).
+
 ## Rates
 
 `EcbRates` loads the ECB's history CSV from a path or from bytes the
