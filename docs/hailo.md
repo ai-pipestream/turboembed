@@ -160,6 +160,12 @@ device.
   most 132 ms on a Hailo-8 and 74 ms on a Hailo-10H, and configuring
   again took 1 ms and 57 ms.
 
+  Each device has a thread for these releases, made when the device is
+  opened. A run that fails therefore needs no new one, and in a process
+  that can have no more threads a device does not open. No run starts on
+  a device before its last failed one is over. A run waits for that two
+  seconds at most and then fails and says so.
+
   Models loaded from the same HEF share its streams in HailoRT, which
   cancels frames only when the last of them is released. Before that a
   release waits for its frames. So a failed run first releases the other
@@ -172,24 +178,43 @@ device.
   MiniLM 26 times, BGE-small 15 times and BGE-base 5 times and then
   refused, and each load and each failed run takes one of them.
 
-  A device that goes silent in the middle of a run holds up the release:
-  HailoRT 4.23.0 waits for the frames for 10 s for each place in its
-  queue, eleven minutes in all, before it gives up on them. No run waits
-  that long. The failed one returns after two more seconds, and HailoRT
-  goes on in a thread of its own. Each loaded model has that thread from
-  the start, so a run that fails needs no new one, and a model does not
-  load in a process that can have no more threads. HailoRT 4 starts a
-  thread itself for each model it configures. So on a Hailo-8 a process
-  that can have none fails the runs after a failed one until it can have
-  threads again. Every run fails until the device answers again, and the
-  first one after that works. On a Hailo-8 whose firmware fell silent 60
-  ms into a run of 64 MiniLM rows, that run failed after 12 s, 10 s of
-  them for its frame, and each later one after 1 s. On a Hailo-10H that
-  gave no more answers, runs took 10 to 50 s to fail, because HailoRT
-  itself waits that long for its server on the device. The release of a
-  model whose frames are still out returns once HailoRT is done with
-  them. If the Hailo-8's driver has lost the device, later runs fail at
-  once, and only a new process can use it again.
+  A Hailo-8 can fall silent. HailoRT 4.23.0 asks it only once to stop a
+  model, and takes the model for stopped whether or not there is an
+  answer. Without one HailoRT waits for the frames that are out, 10 s for
+  each place in its queue and eleven minutes in all, and the chip keeps
+  the state of the failed run, for which the driver refuses the next
+  frames once the chip answers again. So after a failed run the backend
+  first asks the processor that stops models who it is
+  (`Device::core_identify`, 0.12 ms on a chip that answers). As long as
+  that gets no answer, HailoRT is to stop nothing. Every run, new session
+  and new model on the device asks once more and fails after the second
+  the question takes. The first one after the chip answers works, on
+  whichever model: the backend releases all of the device's models then,
+  because HailoRT may have closed the streams of one of them to run
+  another. On a Hailo-8 that a test kept silent, runs of 1 to 64 MiniLM
+  rows failed after 11 s, 10 of them for the frame, and later ones after
+  1 s. The first run after that was right, on the same model, on another
+  one, in a new session and on a model just loaded.
+
+  Some waits of up to eleven minutes are left. If the chip falls silent
+  between its answer and the end of the release, runs fail until HailoRT
+  has given the frames up, and the first one after that can fail too. If
+  HailoRT refuses a frame while the chip is silent, it stops the model by
+  itself, and the run takes that long. And the release of the last
+  context or model on a silent device waits for the frames the chip still
+  has. Sessions and the other models go at once.
+
+  HailoRT 4 starts up to two threads for each stream when it configures a
+  model, and never recovers the HEF if it cannot start one. So on a
+  Hailo-8 the backend first tries whether the process can have as many at
+  once. If it cannot, the run, the session or the load fails and says so,
+  and works again as soon as it can.
+
+  If the Hailo-8's driver has lost the device, later runs fail at once,
+  and only a new process can use the device again. A Hailo-10H is not
+  asked: HailoRT reaches it through its server on the device and waits
+  for that itself. On one that gave no more answers, runs took 10 to 50 s
+  to fail, and worked again as soon as it did.
 
   Session release takes the shared VDevice lock and detaches the jobs
   without waiting for their frames. Each submission reserves its three
@@ -266,7 +291,8 @@ device.
   `host_allocs` and `device_allocs` are 0: the backend allocates nothing
   in a run. The exception is the run after a failed one: its
   `host_allocs` counts the configured model and the frames it makes
-  anew. What HailoRT allocates is its own and is not counted.
+  anew, and on a Hailo-8 the threads it tries for HailoRT. What HailoRT
+  allocates is its own and is not counted.
 
 ## Bundles
 

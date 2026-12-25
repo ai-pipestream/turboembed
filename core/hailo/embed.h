@@ -92,9 +92,11 @@ struct Slot {
     bool second = false; // the row's second copy, on a device whose frames are verified
 };
 
-/* A configured model, and how many frames HailoRT has taken on it and not
- * called back. A callback can outlive the model, so it shares the count. */
+/* A configured model, the model it was made from, which is to outlive it, and
+ * how many frames HailoRT has taken on it and not called back. A callback can
+ * outlive all of them, so it shares the count. */
 struct Configured {
+    std::shared_ptr<hailort::InferModel> infer;
     hailort::ConfiguredInferModel model;
     std::shared_ptr<std::atomic<int>> frames = std::make_shared<std::atomic<int>>(0);
     std::unique_ptr<Configured> next = nullptr; // in a list to release, or in one to keep
@@ -102,32 +104,49 @@ struct Configured {
 
 class FrameReservations;
 
-/* Releases the configured models of a model's failed runs, one failure at a
- * time, on a thread of its own. The thread is there from the load. So a run
- * that fails needs neither a thread nor memory, which it might not get. */
+/* Ends the runs that failed: releases their configured models on a thread of
+ * its own, one run at a time. A vdevice has one, made with it. So a run that
+ * fails needs neither a thread nor memory, which it might not get, and none
+ * starts before the last failed one is over. */
 class Release {
   public:
-    explicit Release(FrameReservations &frames);
+    /* chip is the device where HailoRT 4 runs it in this process, and null
+     * elsewhere. Throws std::system_error if there is no thread. */
+    Release(FrameReservations &frames, hailort::Device *chip);
+    /* Waits until HailoRT is done with everything start took. On a Hailo-8 that
+     * is silent, HailoRT gives up after minutes. */
     ~Release();
 
     /* Takes the configured models of one HEF, the failed run's last: they share
      * the HEF's streams, and HailoRT ends frames only with the last of them.
-     * Beside another it waits for them. in_process says that HailoRT 4 runs
-     * them in this process. */
-    void start(std::unique_ptr<Configured> first, bool in_process);
-    /* Waits until what start took is released, or for so long. False if it is
-     * not released by then. */
-    bool wait_for(std::chrono::milliseconds time);
-    void wait();
+     * Beside another it waits for them. Returns when they are released, or when
+     * the device turns out to be silent, or after wait_. */
+    void start(std::unique_ptr<Configured> first);
+    /* Takes one more, if HailoRT waits for a silent device. */
+    void add(std::unique_ptr<Configured> &model);
+    /* A failure that says why the last failed run is not over, if it is not. A
+     * silent device is asked again, and the wait is no longer than wait_. */
+    Failure over();
 
   private:
+    enum class State { Done, Asks, Silent, Releases };
     void work();
+    /* What the chip answers to something harmless. */
+    hailo_status ask() noexcept;
+    /* Waits until the runs are over, which it returns, or the device is silent,
+     * or for wait_. */
+    bool settle(std::unique_lock<std::mutex> &lock);
 
     FrameReservations &frames_;
+    hailort::Device *const chip_;
+    /* On a device that answers, a release takes 132 ms at most (docs/hailo.md),
+     * and a question to a silent one a second. */
+    std::chrono::milliseconds wait_{2000};
     std::mutex mutex_;
     std::condition_variable news_;
     std::unique_ptr<Configured> going_;
-    bool in_process_ = false, busy_ = false, ended_ = false;
+    State state_ = State::Done;
+    bool ended_ = false;
     std::thread thread_; // last: it uses the others
 };
 
@@ -169,14 +188,14 @@ class Model {
     /* The HEF configured on vdevice, checked against desc: two inputs, the
      * rows [seq, hidden] and the bias [seq, heads * seq] or [heads * seq], and one output
      * [seq, hidden]. The lock serializes model and session lifecycles and
-     * runs across every model sharing the vdevice, and loaded lists them;
-     * direct activates and deactivates the configured model per run
-     * (Hailo-10H).
+     * runs across every model sharing the vdevice, loaded lists them, and
+     * release ends their failed runs; direct activates and deactivates the
+     * configured model per run (Hailo-10H).
      * reclaims_refusals says the vdevice runs a local scheduled Hailo-8
      * family device, where a queue-full refusal launched nothing. */
     static Failure load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recursive_mutex &runs,
-                        std::vector<Model *> &loaded, FrameReservations &frames, Execution mode, bool reclaims_refusals,
-                        std::unique_ptr<Model> &out);
+                        std::vector<Model *> &loaded, FrameReservations &frames, Release &release, Execution mode,
+                        bool reclaims_refusals, std::unique_ptr<Model> &out);
 
     const ModelDesc &desc() const { return desc_; }
     const Stream &rows() const { return rows_; }
@@ -191,7 +210,7 @@ class Model {
     FrameReservations &frames() { return frames_; }
 
     /* Configures the model unless it is configured, for whoever uses
-     * configured() next. Fails while HailoRT still releases the last one.
+     * configured() next. Fails while a failed run on the vdevice is not over.
      * Bindings made before a drop serve afterwards: they hold the streams'
      * names and sizes and the session's buffers. */
     Failure ready();
@@ -199,11 +218,9 @@ class Model {
 
     /* Releases the configured model after a run that failed. That ends the
      * frames the run left in flight, whose callbacks have run when this
-     * returns, if the device still answers. If it does not, HailoRT goes on
-     * waiting for them on release_'s thread. And HailoRT takes no more
-     * frames on a configured model once it has refused a submission or
-     * aborted the streams, so the next run needs a new one in any case
-     * (ready). */
+     * returns, if the device still answers. And HailoRT takes no more frames
+     * on a configured model once it has refused a submission or aborted the
+     * streams, so the next run needs a new one in any case (ready). */
     void drop() noexcept;
     bool direct() const { return mode_ == Execution::Direct10H; }
     bool verify() const { return mode_ != Execution::Standard; }
@@ -242,13 +259,13 @@ class Model {
     Failure gather(uint32_t frames);
 
     /* Releases the configured model under the VDevice lock. Outstanding
-     * frame storage has its own lifetime. */
+     * frame storage has its own lifetime, and so has what release holds of the
+     * model. */
     ~Model();
 
   private:
-    /* Throws std::system_error if there is no thread for release_. */
-    Model(std::recursive_mutex &runs, std::vector<Model *> &loaded, FrameReservations &frames)
-        : release_(std::make_shared<Release>(frames)), runs_(runs), loaded_(loaded), frames_(frames) {}
+    Model(std::recursive_mutex &runs, std::vector<Model *> &loaded, FrameReservations &frames, Release &release)
+        : runs_(runs), loaded_(loaded), frames_(frames), release_(release) {}
 
     /* Whether HailoRT counts the frames of both together: with its scheduler
      * on, models of one HEF share its streams. */
@@ -257,12 +274,6 @@ class Model {
     ModelDesc desc_;
     std::shared_ptr<hailort::InferModel> infer_;
     std::unique_ptr<Configured> configured_;
-    std::shared_ptr<Release> release_;
-    /* Whichever model's release has the last configured model, if it took longer
-     * than a run waits for it. On a device that answers it takes 132 ms at most
-     * (docs/hailo.md), and a silent firmware costs a second a control. */
-    std::shared_ptr<Release> leaving_;
-    std::chrono::milliseconds release_wait_{2000};
     Stream rows_, bias_, live_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;
     uint32_t gathered_ = 0;   // what gather last asked of configured_, 0 before it has
@@ -270,6 +281,7 @@ class Model {
     std::recursive_mutex &runs_;
     std::vector<Model *> &loaded_;
     FrameReservations &frames_;
+    Release &release_;
     Execution mode_ = Execution::Standard;
     bool reclaims_refusals_ = false;
 };

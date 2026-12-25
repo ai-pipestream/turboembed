@@ -156,6 +156,9 @@ hailo_status ConfiguredInferModel::shutdown() {
     if (passes) passes->cancel();
     return HAILO_SUCCESS;
 }
+// The Hailo-8 whose runs fail here answers each time.
+alignas(Device) static unsigned char chip[sizeof(Device)];
+Expected<hailo_core_information_t> Device::core_identify() { return hailo_core_information_t{}; }
 hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::milliseconds, uint32_t) {
     return throw_on_ready_error ? HAILO_TIMEOUT : HAILO_SUCCESS;
 }
@@ -209,15 +212,19 @@ hailo_status AsyncInferJob::wait(std::chrono::milliseconds timeout) {
 } // namespace hailort
 
 // Where a model comes from, for the runs after one that failed: configured
-// once more, it takes frames again. The session asks for nothing else.
+// once more, it takes frames again. The session asks for nothing else but how
+// many streams it has.
 struct Source final : hailort::InferModel {
     using Stream = hailort::Expected<InferStream>;
     using Names = std::vector<std::string>;
     using Sizes = std::unordered_map<std::string, size_t>;
+    const Names names = {"stream"};
     hailort::Expected<hailort::ConfiguredInferModel> configure() override {
         if (watch_lock) assert(!observer_can_lock_runs());
         return hailort::ConfiguredInferModel{};
     }
+    const Names &get_input_names() const override { return names; }
+    const Names &get_output_names() const override { return names; }
     const hailort::Hef &hef() const override { std::abort(); }
     void set_batch_size(uint16_t) override { std::abort(); }
     void set_power_mode(hailo_power_mode_t) override { std::abort(); }
@@ -228,8 +235,6 @@ struct Source final : hailort::InferModel {
     Stream output(const std::string &) override { std::abort(); }
     const std::vector<InferStream> &inputs() const override { std::abort(); }
     const std::vector<InferStream> &outputs() const override { std::abort(); }
-    const Names &get_input_names() const override { std::abort(); }
-    const Names &get_output_names() const override { std::abort(); }
     hailort::Expected<hailort::ConfiguredInferModel> configure_for_ut(std::shared_ptr<hailort::AsyncInferRunnerImpl>, const Names &,
                                                                       const Names &, const Sizes, const Sizes,
                                                                       std::shared_ptr<hailort::ConfiguredNetworkGroup>) override {
@@ -241,12 +246,14 @@ struct Source final : hailort::InferModel {
 using namespace turbo_hailo;
 static FrameReservations device_frames(128, size_t{96} << 20);
 static std::vector<Model *> loaded;
+// Where a Hailo-8 runs in this process, and where not.
+static Release hailo8(device_frames, reinterpret_cast<hailort::Device *>(hailort::chip)), served(device_frames, nullptr);
 
 static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown,
                                          FrameReservations &frames = device_frames,
                                          std::recursive_mutex &lock = runs, bool reclaims = true) {
     // Set up just the SDK model boundary, without a VDevice or a HEF.
-    auto model = std::unique_ptr<Model>(new Model(lock, loaded, frames));
+    auto model = std::unique_ptr<Model>(new Model(lock, loaded, frames, !direct && reclaims ? hailo8 : served));
     model->mode_ = direct ? Execution::Direct10H : Execution::Standard;
     model->reclaims_refusals_ = !direct && reclaims;
     model->burst_ = model->queue_ = 1;
@@ -656,8 +663,8 @@ static void refused_submissions() {
     auto kept = run_row(*client, true, "run_async");
     assert(!kept.expired() && frames.retired() == 1);
     // A scheduled model that is not a local Hailo-8 (a Hailo-15, a service).
-    auto served = open_model(false, false, frames, lock, false);
-    auto also_kept = run_row(*served, true, "run_async");
+    auto elsewhere = open_model(false, false, frames, lock, false);
+    auto also_kept = run_row(*elsewhere, true, "run_async");
     assert(!also_kept.expired() && frames.retired() == 2);
     refuse_with = HAILO_SUCCESS;
     assert(run_row(*standard, true).expired() && frames.retired() == 2);

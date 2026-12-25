@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,8 +56,11 @@ int32_t device_info(uint32_t ordinal, turbo_device_info *out, turbo_error *err);
 // made by the first and released with the last.
 
 struct DeviceEntry {
-    DeviceEntry(const std::string &id, Execution mode, bool reclaims_refusals, FrameReservations &frames)
-        : key(id), mode(mode), reclaims_refusals(reclaims_refusals), frames(frames) {}
+    /* chip is the vdevice's device where HailoRT 4 runs it in this process, and
+     * null elsewhere. Throws std::system_error if there is no thread for
+     * release. */
+    DeviceEntry(const std::string &id, Execution mode, hailort::Device *chip, FrameReservations &frames)
+        : key(id), mode(mode), reclaims_refusals(chip != nullptr), frames(frames), release(std::in_place, frames, chip) {}
     ~DeviceEntry();
 
     std::string key;
@@ -65,7 +69,8 @@ struct DeviceEntry {
     FrameReservations &frames;
     std::unique_ptr<hailort::VDevice> vdevice;
     std::recursive_mutex runs;
-    std::vector<Model *> models;   // loaded on vdevice, under runs
+    std::vector<Model *> models;    // loaded on vdevice, under runs
+    std::optional<Release> release; // ends the runs that fail on vdevice, and goes before it
 };
 
 struct Context {
