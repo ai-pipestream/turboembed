@@ -89,6 +89,7 @@ struct Slot {
     hailort::AsyncInferJob job;
     bool busy = false;
     uint32_t row = 0;
+    bool second = false; // the row's second copy, on a device whose frames are verified
 };
 
 /* A configured model, the model it was made from, which is to outlive it, and
@@ -154,6 +155,26 @@ std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_bur
 const char *execution_name(Execution mode);
 uint16_t execution_burst(Execution mode);
 
+/* A frame of a run that submits every row twice and compares what comes back:
+ * its row, and whether it is the row's second copy. */
+struct Copy {
+    uint32_t row;
+    bool second;
+};
+
+/* The frame-th frame of such a run. A pass through the contexts loads their
+ * weights once for all its frames. What goes wrong there can change every
+ * frame of the pass alike, and two copies in one pass would still agree. So
+ * they are at least apart frames from each other: first copies of apart rows,
+ * then second and first copies in turn, then the second copies still due. With
+ * apart a burst no pass is long enough for both. A run of fewer rows is apart
+ * by all of them, and the device starts on the first half while the host fills
+ * the next frame (Model::together, which also says when the device does not
+ * wait for that half). That is measured and not enforced (docs/hailo.md, Rows
+ * a run): HailoRT does not say when a pass starts, and to wait for its first
+ * output takes such a run 8 to 55 ms longer. */
+Copy copy_of(uint64_t frame, uint32_t rows, uint32_t apart);
+
 // Use the same limit for the SDK batch and the session ring.
 template <typename InferModel>
 uint16_t configure_burst(InferModel &infer, Execution mode) {
@@ -203,6 +224,8 @@ class Model {
     void drop() noexcept;
     bool direct() const { return mode_ == Execution::Direct10H; }
     bool verify() const { return mode_ != Execution::Standard; }
+    /* The frames a run submits for each row. */
+    uint32_t copies() const { return verify() ? 2 : 1; }
     /* A refused submission gives its frame back only on a local scheduled
      * Hailo-8, Hailo-8L or Hailo-8 A0, and only for HAILO_QUEUE_IS_FULL. */
     bool reclaims_refusals() const { return reclaims_refusals_; }
@@ -212,6 +235,28 @@ class Model {
     uint32_t burst() const { return burst_; }
     /* Frames HailoRT queues at once. */
     uint32_t queue() const { return queue_; }
+
+    /* The frames a run of this many rows has the device wait for before each
+     * pass through the contexts, so that they go in one: up to a burst. On a
+     * Hailo-10H that is each row's first copy, and then each row's second
+     * (copy_of). A run of a burst of rows or more starts at once there: the
+     * host sends a frame to that chip as it queues it, the chip would be idle
+     * for as long as the frames take to arrive, and the copies are a burst
+     * apart as they are. A run also starts at once while another model of the
+     * same HEF is loaded: beside a second configured one HailoRT does not
+     * cancel the frames queued before a submission it refuses. It waits for
+     * them inside run_async, and none would start. */
+    uint32_t together(uint32_t rows) const;
+
+    /* Has HailoRT's scheduler wait until this many frames are queued, at most
+     * a burst, before the device starts on them. By itself it starts on the
+     * first frame alone, and the frames queued meanwhile load every context a
+     * second time. Nothing else ends the wait, so a run asks for one frame
+     * before it submits its last. HailoRT keeps the number by HEF and beyond
+     * the release of a configured model, so that a run that fails can leave
+     * one behind: a newly configured model asks for its own before its first
+     * frame, and after that only when the number changes. */
+    Failure gather(uint32_t frames);
 
     /* Releases the configured model under the VDevice lock. Outstanding
      * frame storage has its own lifetime, and so has what release holds of the
@@ -231,6 +276,8 @@ class Model {
     std::unique_ptr<Configured> configured_;
     Stream rows_, bias_, live_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;
+    uint32_t gathered_ = 0;   // what gather last asked of configured_, 0 before it has
+    uint32_t twins_ = 0;      // the other models in loaded_ made from the same HEF
     std::recursive_mutex &runs_;
     std::vector<Model *> &loaded_;
     FrameReservations &frames_;
@@ -306,7 +353,7 @@ class Session {
     std::vector<turbo_token_range> ranges_;
     bool by_ranges_ = false;
     std::vector<int32_t> ids_, mask_;
-    std::vector<uint8_t> first_frame_; // Hailo-10H repeat check, before pooling
+    std::vector<uint8_t> first_frames_; // Hailo-10H repeat check: the outputs whose second copy is not back
     std::vector<double> sum_;   // one row's pooled values, before the cut and the norm
     /* The bytes of a slot's rows, bias, live and hidden streams, and of the
      * memory each gets. */

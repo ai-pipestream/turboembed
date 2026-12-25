@@ -179,9 +179,17 @@ Device identify(const hailo_device_id_t &id) {
     return out;
 }
 
+/* HailoRT 4's scheduler starts an idle device on the first frame queued,
+ * however many it was asked to wait for (Model::gather), unless
+ * HAILO_DISABLE_IDLE_OPT is 1 in the environment. HailoRT 5 waits by itself
+ * (5.1.1 and 5.5.0 do). A vdevice's thread reads the variable at every
+ * decision, so it is set before the first vdevice, and not over a value the
+ * caller gave it. turbo.h tells callers. */
+void have_hailort_4_wait() { (void)setenv("HAILO_DISABLE_IDLE_OPT", "1", 0); }
+
 Listing make_listing() {
     Listing l;
-    hailo_version_t v;
+    hailo_version_t v{};
     if (hailo_get_library_version(&v) == HAILO_SUCCESS) {
         char s[48];
         snprintf(s, sizeof s, "%u.%u.%u", v.major, v.minor, v.revision);
@@ -206,6 +214,7 @@ Listing make_listing() {
         return l;
     }
     for (size_t i = 0; i < n; i++) l.devices.push_back(identify(ids[i]));
+    if (n && v.major == 4) have_hailort_4_wait();
     return l;
 }
 

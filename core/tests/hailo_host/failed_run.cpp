@@ -3,10 +3,13 @@
  * and Release over a stand-in for HailoRT. The stand-in does what HailoRT 4.23.0
  * was seen to do on a Hailo-8 and 5.5.0 on a Hailo-10H:
  *
- * - Frames are done in the order they were submitted.
+ * - Frames are done in the order they were submitted. The device starts on them
+ *   once as many wait as the scheduler was asked for. HailoRT keeps that number
+ *   by HEF, beyond any release, and heeds it only with a time to wait.
  * - A submission HailoRT refuses shuts the configured model down. Its frames
  *   come back with HAILO_STREAM_ABORT, and it refuses every later one with that
- *   status.
+ *   status. Beside another configured model of the same HEF it waits first until
+ *   they are done, and those the device has not started on never are.
  * - The release of a configured model brings its frames back in the same way,
  *   unless another model of the same HEF is configured. Then it waits until they
  *   are done. No release here may come to that. In direct mode models share
@@ -47,7 +50,9 @@
 
 using Callback = std::function<void(const hailort::AsyncInferCompletionInfo &)>;
 
-enum Fault { none, full, refused, not_ready, thrown, aborted, changed, zero, late, lost, goes_silent, no_activation, no_deactivation };
+enum Fault {
+    none, full, refused, not_ready, thrown, aborted, changed, zero, late, lost, goes_silent, no_time, no_number, no_activation, no_deactivation
+};
 // What goes wrong in a run, and with which of its frames. A release can outlast
 // the run.
 static std::atomic<Fault> fault;
@@ -131,19 +136,30 @@ static void bring_back_strays() {
 struct Shared {
     unsigned configured = 0;
     bool closed = false; // its streams, though it counts as the one that runs
+    uint32_t number = 1;
+    bool endless = false;
 };
+// The largest number that was in force when a frame was submitted.
+static uint32_t most;
 struct Configured {
     Shared &hef;
     const std::weak_ptr<int> source; // of the model it was made from, which is to outlive it
-    bool shut = false, active = false, gone = false;
+    bool shut = false, active = false, timed = false, gone = false;
     std::deque<Frame> in_flight{};
+    size_t started = 0; // of those, from the front
     Configured(Shared &hef, const std::shared_ptr<int> &source) : hef(hef), source(source) {
         std::lock_guard<std::mutex> lock(device);
         ++hef.configured;
         alive.insert(this);
     }
+    // An activated model has no scheduler.
+    uint32_t waits_for() const { return hef.endless && !active ? hef.number : 1; }
+    void look() {
+        if (in_flight.size() - started >= waits_for()) started = in_flight.size();
+    }
     void abort() {
         shut = true;
+        started = 0;
         for (; !in_flight.empty(); in_flight.pop_front()) {
             if (fault == lost && in_flight.front().number == at) strays.push_back(in_flight.front());
             else in_flight.front().finish(HAILO_STREAM_ABORT);
@@ -288,6 +304,20 @@ hailo_status ConfiguredInferModel::deactivate() {
     of(m_pimpl).active = false;
     return fault == no_deactivation ? HAILO_INVALID_OPERATION : HAILO_SUCCESS;
 }
+hailo_status ConfiguredInferModel::set_scheduler_timeout(const std::chrono::milliseconds &time) {
+    auto &model = of(m_pimpl);
+    if (fault == no_time || model.active) return HAILO_INVALID_OPERATION;
+    // Once for a configured model, and before it has a frame whose wake-up this could lose.
+    assert(!std::exchange(model.timed, true) && model.in_flight.empty());
+    model.hef.endless = time.count() == HAILO_INFINITE;
+    return HAILO_SUCCESS;
+}
+hailo_status ConfiguredInferModel::set_scheduler_threshold(uint32_t frames) {
+    auto &model = of(m_pimpl);
+    if ((fault == no_number && submitted == at) || model.active) return HAILO_INVALID_OPERATION;
+    model.hef.number = frames;
+    return HAILO_SUCCESS;
+}
 // Only the thread that releases a failed run's models calls it. That thread is
 // to need no memory of its own.
 hailo_status ConfiguredInferModel::shutdown() {
@@ -305,6 +335,7 @@ Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &bindings
     running = &of(m_pimpl);
     if (running->shut) return make_unexpected(HAILO_STREAM_ABORT);
     if ((fault == full || fault == refused) && submitted == at) {
+        assert((running->hef.configured == 1 || running->started == running->in_flight.size()) && "HailoRT would wait for frames that never start");
         running->abort();
         return make_unexpected(fault == full ? HAILO_QUEUE_IS_FULL : HAILO_OUT_OF_HOST_MEMORY);
     }
@@ -315,6 +346,8 @@ Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &bindings
     }
     running->in_flight.push_back({bindings.m_inputs.at("m/input_layer1").m_pimpl->data, bindings.m_outputs.at("m/hidden").m_pimpl->data,
                                   std::move(callback), submitted++, running});
+    most = std::max(most, running->waits_for());
+    running->look();
     return AsyncInferJob{};
 }
 AsyncInferJob::~AsyncInferJob() = default;
@@ -323,6 +356,7 @@ AsyncInferJob &AsyncInferJob::operator=(AsyncInferJob &&) = default;
 void AsyncInferJob::detach() { m_should_wait_in_dtor = false; }
 hailo_status AsyncInferJob::wait(std::chrono::milliseconds) {
     assert(!running->in_flight.empty() && running->in_flight.front().number == waited);
+    assert(running->started && "the device would never start");
     if (strays_return) bring_back_strays();
     const uint32_t number = waited++;
     hailo_status status = fault == aborted && number == at ? HAILO_STREAM_ABORT : HAILO_SUCCESS;
@@ -336,6 +370,8 @@ hailo_status AsyncInferJob::wait(std::chrono::milliseconds) {
     if ((fault == late || fault == lost) && number == at) return no_memory = no_memory_when_late, HAILO_TIMEOUT;
     Frame frame = std::move(running->in_flight.front());
     running->in_flight.pop_front();
+    --running->started;
+    running->look();
     frame.finish(status);
     return HAILO_SUCCESS;
 }
@@ -490,55 +526,73 @@ static void fails(Session &session, uint32_t rows, Fault what, uint32_t frame, c
 
 static bool says(const Failure &f, const char *start) { return f.code == TURBO_E_RUNTIME && f.message.rfind(start, 0) == 0; }
 
+// When the other model of the HEF is loaded: before the run that fails, right
+// after it, or once a run went well again. Without the other one a run has the
+// device wait for the frames of a pass, and a run that fails can leave some
+// waiting and the number behind.
+enum class Twin { beside, after_the_failure, after_the_next_run };
+
 // After one run failed, the same session, one made before it and one made
 // after it give right vectors, and so do another model of the same HEF and one
 // of another HEF.
-static void one_fault(Execution mode, uint32_t rows, Fault what, uint32_t frame, const char *message) {
+static void one_fault(Execution mode, uint32_t rows, Fault what, uint32_t frame, const char *message, Twin when) {
     Bench bench(mode);
     const std::string hef = "a hef", copy = hef, other = "b hef";
-    auto model = bench.load(hef), twin = bench.load(copy), stranger = bench.load(other);
-    assert(bench.models.size() == 3 && hailort::hefs[hef].configured == 2 && hailort::hefs[other].configured == 1);
     const uint32_t few = std::min(rows, 3u);
-    auto session = open(*model, rows), older = open(*model, few), twins = open(*twin, few), strangers = open(*stranger, few);
-    for (auto *s : {&session, &older, &twins, &strangers}) assert(!run(**s, few));
+    auto model = bench.load(hef), stranger = bench.load(other);
+    auto session = open(*model, rows), older = open(*model, few), strangers = open(*stranger, few);
+    std::unique_ptr<Model> twin;
+    std::unique_ptr<Session> twins;
+    const auto load_twin = [&](Twin now) {
+        if (now != when) return;
+        twin = bench.load(copy);
+        twins = open(*twin, few);
+        assert(!run(*twins, few));
+    };
+    load_twin(Twin::beside);
+    const bool beside = twin != nullptr;
+    assert(bench.models.size() == 2u + beside && hailort::hefs[hef].configured == 1u + beside && hailort::hefs[other].configured == 1);
+    for (auto *s : {&session, &older, &strangers}) assert(!run(**s, few));
     const auto untouched = stranger->configured_.get();
     const auto before = configures;
 
     fails(*session, rows, what, frame, message);
     // In direct mode the twin shares nothing with the model, and stays.
     const bool direct = mode == Execution::Direct10H;
-    assert(!model->configured_ && bool(twin->configured_) == direct && stranger->configured_.get() == untouched);
+    assert(!model->configured_ && (!beside || bool(twin->configured_) == direct) && stranger->configured_.get() == untouched);
     // HailoRT 4 uses the model of a frame it does not give back until it does.
     // Nothing else of the run is left when it returns.
-    assert(bench.kept() == (in_process && what == lost) && alive.size() == 1u + direct + bench.kept() && questions == in_process);
+    assert(bench.kept() == (in_process && what == lost) && alive.size() == 1u + (direct && beside) + bench.kept() && questions == in_process);
     // Nothing is left with the device but a frame it does not give back. A
     // refused one never does, and the backend takes only a Hailo-8's word that
     // its queue was full. The next run gives the slot up.
     const bool held = what == refused || (what == full && !in_process);
     assert(strays.size() == (what == lost) && bench.frames.active_ == strays.size() + held && bench.frames.retired() == 0);
+    load_twin(Twin::after_the_failure);
     // A lost frame can come back in the middle of that run. The run makes the
     // model anew, and each slot whose frame did not come back. In process it
     // first tries whether there are threads for HailoRT.
     const auto busy = std::count_if(session->slots_.begin(), session->slots_.end(), [](const auto &slot) { return slot->busy; });
     strays_return = true;
-    assert(!run(*session, rows) && strays.empty() && configures == before + 1);
+    assert(!run(*session, rows) && strays.empty() && configures == before + 1 + (when == Twin::after_the_failure));
     assert(session->allocs() == 2u + 7 * in_process + 6 * busy);
     strays_return = false;
     assert(bench.frames.active_ == held && bench.frames.retired() == held);
+    load_twin(Twin::after_the_next_run);
 
     auto newer = open(*model, rows);
     for (int again = 0; again < 2; ++again)
         for (auto *s : {&session, &older, &newer, &twins, &strangers}) assert(!run(**s, few));
     // Each that went is configured once more, for its own next run.
-    assert(configures == before + (direct ? 1 : 2) && session->allocs() == 0 && twins->allocs() == 0);
+    assert(configures == before + (direct && beside ? 1 : 2) && session->allocs() == 0 && twins->allocs() == 0);
 }
 
 // Runs that fail one after another, on one session and on two models of a HEF.
-static void faults_in_a_row(Execution mode) {
+static void faults_in_a_row(Execution mode, bool beside) {
     Bench bench(mode);
     const std::string hef = "a hef";
-    auto model = bench.load(hef), twin = bench.load(hef);
-    auto session = open(*model, 12), other = open(*twin, 12);
+    auto model = bench.load(hef), twin = beside ? bench.load(hef) : nullptr;
+    auto session = open(*model, 12), other = open(beside ? *twin : *model, 12);
     for (uint32_t frame = 0; frame < 12; ++frame) {
         for (const Fault what : {refused, late, aborted, not_ready}) {
             fails(*session, 12, what, frame, "");
@@ -546,6 +600,54 @@ static void faults_in_a_row(Execution mode) {
         }
         assert(!run(*session, 12) && !run(*other, 12) && bench.frames.retired() == 2 * (frame + 1));
     }
+}
+
+// HailoRT refuses a run the time to wait or a number: the run fails before it
+// submits the frame it asked for, and the next one asks anew.
+static void numbers_refused(Execution mode) {
+    Bench bench(mode);
+    const std::string hef = "a hef";
+    auto model = bench.load(hef);
+    auto session = open(*model, 5);
+    fails(*session, 5, no_time, 0, "set_scheduler_timeout");
+    assert(submitted == 0);
+    fails(*session, 5, no_number, 0, "set_scheduler_threshold");
+    assert(submitted == 0);
+    if (mode != Execution::Scheduled10H1) {
+        const uint32_t last = 5 * model->copies() - 1;
+        fails(*session, 5, no_number, last, "set_scheduler_threshold");
+        assert(submitted == last);
+    }
+    fails(*session, 5, no_time, 0, "set_scheduler_timeout");
+    assert(!run(*session, 5) && bench.frames.active_ == 0);
+}
+
+// A run has the device wait for the frames of a pass, unless another model of
+// the HEF is loaded: HailoRT would wait for those frames when it refuses one.
+static void only_a_model_alone_waits(Execution mode) {
+    Bench bench(mode);
+    const std::string hef = "a hef", other = "b hef";
+    auto model = bench.load(hef), stranger = bench.load(other);
+    auto asks = [](Model &m) {
+        most = 0;
+        assert(!run(*open(m, 4), 4));
+        return most;
+    };
+    const bool gathers = mode == Execution::Standard || mode == Execution::Scheduled10H32;
+    const uint32_t alone = gathers ? 4 : 1;
+    assert(asks(*model) == alone);
+    // One that could not be loaded is not beside it.
+    configure_failures = 1;
+    std::unique_ptr<Model> not_loaded;
+    assert(bench.load(hef, not_loaded) && !not_loaded && asks(*model) == alone);
+    auto twin = bench.load(hef), third = bench.load(hef);
+    assert(asks(*model) == 1 && asks(*twin) == 1 && asks(*third) == 1 && asks(*stranger) == alone);
+    twin.reset();
+    assert(asks(*model) == 1 && asks(*third) == 1);
+    stranger.reset();
+    assert(asks(*model) == 1 && asks(*third) == 1);
+    model.reset();
+    assert(asks(*third) == alone);
 }
 
 // A model that cannot be configured again fails the runs and the new sessions
@@ -602,11 +704,13 @@ static const char STILL_HOLDS[] = "the device still holds the frames of a run th
 // The device goes silent, at a frame of a run or before one, after a run on
 // another HEF. Until it answers, every run on it soon fails and says why, and so
 // does a new session and a new model. Then whichever comes first works at once.
-static void silence(Execution mode, uint32_t rows, int frame, unsigned first, hailo_status says_nothing) {
+// Without another model of the HEF beside it, frames that wait for others are
+// left as well.
+static void silence(Execution mode, uint32_t rows, int frame, unsigned first, hailo_status says_nothing, bool beside) {
     Bench bench(mode);
     const std::string hef = "a hef", other = "b hef", third = "c hef";
-    auto model = bench.load(hef), twin = bench.load(hef), stranger = bench.load(other);
-    auto session = open(*model, rows), older = open(*model, rows), twins = open(*twin, rows), strangers = open(*stranger, rows);
+    auto model = bench.load(hef), twin = beside ? bench.load(hef) : nullptr, stranger = bench.load(other);
+    auto session = open(*model, rows), older = open(*model, rows), twins = open(beside ? *twin : *model, rows), strangers = open(*stranger, rows);
     const auto all_run = [&] {
         for (auto *s : {&session, &older, &twins, &strangers}) assert(!run(**s, rows));
         assert(bench.frames.active_ == 0);
@@ -620,7 +724,7 @@ static void silence(Execution mode, uint32_t rows, int frame, unsigned first, ha
     fails(*session, rows, goes_silent, std::max(frame, 0), "frame ");
     assert(bench.frames.active_ > 0 && !model->configured_);
     // HailoRT 4 may have closed any model's streams.
-    assert(bool(twin->configured_) == !scheduled && bool(stranger->configured_) == !in_process);
+    assert((!beside || bool(twin->configured_) == !scheduled) && bool(stranger->configured_) == !in_process);
 
     const char *const why = in_process ? DOES_NOT_ANSWER : STILL_HOLDS;
     for (int again = 0; again < 2; ++again) {
@@ -657,7 +761,7 @@ static void silence(Execution mode, uint32_t rows, int frame, unsigned first, ha
     assert(strays.empty() && bench.frames.active_ == 0 && bench.kept() == 0);
     strays_return = false;
     all_run();
-    assert(configures == before + more + (in_process ? 3 : scheduled ? 2 : 1));
+    assert(configures == before + more + 1 + in_process + (beside && scheduled));
     // It is over: after the next failure nothing but the model is made anew.
     fails(*session, rows, late, 0, "frame 0");
     const auto then = configures;
@@ -692,15 +796,15 @@ static void silent_after_its_answer() {
 
 // The sessions and models of a silent device go at once. The device waits until
 // HailoRT has given up the frames, which can still come back afterwards.
-static void closing_in_silence(Execution mode, uint32_t copies) {
+static void closing_in_silence(Execution mode, uint32_t copies, bool beside) {
     Bench bench(mode);
     const std::string hef = "a hef", other = "b hef";
-    auto model = bench.load(hef), twin = bench.load(hef), stranger = bench.load(other);
+    auto model = bench.load(hef), twin = beside ? bench.load(hef) : nullptr, stranger = bench.load(other);
     auto session = open(*model, 5), strangers = open(*stranger, 5);
     assert(!run(*session, 5) && !run(*strangers, 5));
     bench.release->wait_ = in_process ? 1min : 2ms;
     const auto start = std::chrono::steady_clock::now();
-    fails(*session, 5, goes_silent, 2 * copies, "frame 2");
+    fails(*session, 5, goes_silent, 2 * copies, "frame ");
     session.reset();
     strangers.reset();
     for (auto *m : {&model, &twin, &stranger}) m->reset();
@@ -749,7 +853,7 @@ static void too_few_threads(Execution mode, uint32_t copies) {
         threads_left = PLENTY;
         assert(!run(*session, 5) && !run(*twins, 5));
         threads_left = left;
-        fails(*session, 5, goes_silent, 2 * copies, "frame 2");
+        fails(*session, 5, goes_silent, 2 * copies, "frame ");
         assert(says(run(*session, 5), in_process ? DOES_NOT_ANSWER : STILL_HOLDS));
         bench.release->wait_ = 1min;
         if (!in_process) {
@@ -767,14 +871,14 @@ static void too_few_threads(Execution mode, uint32_t copies) {
 // Whichever allocation fails after a frame that did, or in a run that would have
 // ended well, or if all of them do: the run releases the models, none stays for
 // good, and the next run works.
-static void no_memory_to_be_had(Execution mode) {
+static void no_memory_to_be_had(Execution mode, bool beside) {
     for (const bool after_a_failure : {true, false}) {
         bool failed = true;
         for (int nth = -1; failed; nth += nth < 0 ? 2 : 1) {
             Bench bench(mode);
             const std::string hef = "a hef";
-            auto model = bench.load(hef), twin = bench.load(hef);
-            auto session = open(*model, 5), twins = open(*twin, 5);
+            auto model = bench.load(hef), twin = beside ? bench.load(hef) : nullptr;
+            auto session = open(*model, 5), twins = open(beside ? *twin : *model, 5);
             (after_a_failure ? no_memory_when_late : no_memory_in_run) = nth;
             if (after_a_failure) set(late, 2);
             try {
@@ -784,7 +888,7 @@ static void no_memory_to_be_had(Execution mode) {
             failed = nth < 0 || no_memory == 0;
             no_memory = no_memory_when_late = no_memory_in_run = 0;
             set(none, 0);
-            if (failed) assert(!model->configured_ && bool(twin->configured_) == (mode == Execution::Direct10H));
+            if (failed) assert(!model->configured_ && (!beside || bool(twin->configured_) == (mode == Execution::Direct10H)));
             // A frame HailoRT never got holds its place.
             assert(bench.kept() == 0 && bench.frames.active_ <= !after_a_failure);
             assert(!run(*session, 5) && !run(*twins, 5));
@@ -802,31 +906,38 @@ int main() {
                                       {Execution::Scheduled10H32, 2}}) {
         // One row, a few, and more than the window of 8 frames holds.
         for (const uint32_t rows : {1u, 2u, 5u, 21u}) {
-            for (uint32_t frame = 0; frame < rows * copies; ++frame) {
-                one_fault(mode, rows, full, frame, "run_async");
-                one_fault(mode, rows, refused, frame, "run_async");
-                one_fault(mode, rows, not_ready, frame, "wait_for_async_ready");
-                one_fault(mode, rows, thrown, frame, "");
-                one_fault(mode, rows, aborted, frame, "frame ");
-                one_fault(mode, rows, late, frame, "frame ");
-                one_fault(mode, rows, lost, frame, "frame ");
-                if (copies == 2) one_fault(mode, rows, changed, frame, "output verification failed");
-            }
-            if (copies == 2) one_fault(mode, rows, zero, 0, "output verification failed for row 0");
-            if (mode == Execution::Direct10H) {
-                one_fault(mode, rows, no_activation, 0, "activate");
-                one_fault(mode, rows, no_deactivation, 0, "deactivate");
+            for (const Twin when : {Twin::beside, Twin::after_the_failure, Twin::after_the_next_run}) {
+                for (uint32_t frame = 0; frame < rows * copies; ++frame) {
+                    one_fault(mode, rows, full, frame, "run_async", when);
+                    one_fault(mode, rows, refused, frame, "run_async", when);
+                    one_fault(mode, rows, not_ready, frame, "wait_for_async_ready", when);
+                    one_fault(mode, rows, thrown, frame, "", when);
+                    one_fault(mode, rows, aborted, frame, "frame ", when);
+                    one_fault(mode, rows, late, frame, "frame ", when);
+                    one_fault(mode, rows, lost, frame, "frame ", when);
+                    if (copies == 2) one_fault(mode, rows, changed, frame, "output verification failed", when);
+                }
+                if (copies == 2) one_fault(mode, rows, zero, 0, "output verification failed for row 0", when);
+                if (mode == Execution::Direct10H) {
+                    one_fault(mode, rows, no_activation, 0, "activate", when);
+                    one_fault(mode, rows, no_deactivation, 0, "deactivate", when);
+                }
             }
             for (const int frame : {-1, 0, int((rows - 1) * copies)})
                 for (unsigned first = 0; first < 7; ++first)
-                    silence(mode, rows, frame, first, first % 2 ? HAILO_DRIVER_TIMEOUT : first % 4 ? HAILO_DRIVER_OPERATION_FAILED : HAILO_SUCCESS);
+                    for (const bool beside : {true, false})
+                        silence(mode, rows, frame, first, first % 2 ? HAILO_DRIVER_TIMEOUT : first % 4 ? HAILO_DRIVER_OPERATION_FAILED : HAILO_SUCCESS, beside);
         }
-        faults_in_a_row(mode);
+        only_a_model_alone_waits(mode);
+        if (mode != Execution::Direct10H) numbers_refused(mode);
+        for (const bool beside : {true, false}) {
+            faults_in_a_row(mode, beside);
+            closing_in_silence(mode, copies, beside);
+            no_memory_to_be_had(mode, beside);
+        }
         configuring_fails(mode);
         lost_frames_keep_their_memory(mode, copies);
-        closing_in_silence(mode, copies);
         too_few_threads(mode, copies);
-        no_memory_to_be_had(mode);
     }
     silent_after_its_answer();
 }

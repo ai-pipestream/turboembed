@@ -1277,6 +1277,19 @@ In what a release holds:
 
 ### Fixed
 
+- hailo: a run of up to 32 rows takes one pass through the model's
+  contexts on a Hailo-8 and two on a Hailo-10H, which encodes each row
+  twice. It took two or more, because HailoRT's scheduler starts on the
+  first frame queued. On a Hailo-8 two rows now take 41% to 46% less time
+  and 32 rows 10% to 19% less. On a Hailo-10H, in a session opened for 64
+  rows as the server opens it, two rows take 4% to 22% less and other sizes
+  from 17% less to 5% more (256 tokens at 16 and 24 rows); in one opened for
+  two, two rows take 29% to 38% less. The two copies of a row on a Hailo-10H
+  now go in separate passes, where most shared one before. With HailoRT 4 the
+  backend sets `HAILO_DISABLE_IDLE_OPT=1` in the process's environment once it
+  finds a device, unless the caller set the variable. While two models made
+  from one HEF are loaded on a device, their runs start on the first frame
+  as before (docs/hailo.md, Rows a run) (#5000).
 - hailo: a frame that fails, times out or is refused on a Hailo device now
   fails its own run and not the ones after it. Before, the session took no
   more rows, and once HailoRT had refused a frame every new session of the

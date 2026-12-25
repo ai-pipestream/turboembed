@@ -26,8 +26,8 @@ namespace {
 /* The batch the model is configured with: on a HEF of several contexts the
  * device runs up to this many frames through each context before it loads
  * the next, so the cost of a switch is shared by the burst. With HailoRT's
- * scheduler it is the most frames run at once, not a number a run waits
- * for: a single frame runs alone. 32 is the largest HailoRT configures
+ * scheduler it is the most frames in one pass, and a run says how many to wait
+ * for (Model::gather). 32 is the largest HailoRT configures
  * all-MiniLM-L6-v2's HEF with on the Hailo-10H; docs/hailo.md has what
  * each burst gives. */
 constexpr uint16_t BURST = 32;
@@ -251,6 +251,14 @@ const char *execution_name(Execution mode) {
     return "";
 }
 
+Copy copy_of(uint64_t frame, uint32_t rows, uint32_t apart) {
+    const auto row = [](uint64_t n) { return static_cast<uint32_t>(n); };
+    if (frame < apart) return {row(frame), false};
+    if (frame >= 2 * uint64_t(rows) - apart) return {row(frame - rows), true};
+    const uint64_t n = frame - apart;
+    return n % 2 ? Copy{row(apart + n / 2), false} : Copy{row(n / 2), true};
+}
+
 uint16_t execution_burst(Execution mode) {
     return (mode == Execution::Direct10H || mode == Execution::Scheduled10H1) ? 1 : BURST;
 }
@@ -314,6 +322,8 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
     auto queue = m->configured_->model.get_async_queue_size();
     if (!queue) return hailort_failed(queue.status(), "get_async_queue_size");
     m->queue_ = (uint32_t)*queue;
+    for (Model *other : loaded)
+        if (m->shares(*other)) ++m->twins_, ++other->twins_;
     loaded.push_back(m.get());
     out = std::move(m);
     return {};
@@ -322,6 +332,8 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
 Model::~Model() {
     std::lock_guard<std::recursive_mutex> g(runs_);
     loaded_.erase(std::remove(loaded_.begin(), loaded_.end(), this), loaded_.end());
+    for (Model *other : loaded_)
+        if (twins_ && shares(*other)) --other->twins_;
     configured_.reset();
     infer_.reset();
 }
@@ -343,6 +355,7 @@ Failure Model::ready() {
     auto configured = infer_->configure();
     if (!configured) return hailort_failed(configured.status(), "configure");
     configured_.reset(new Configured{infer_, configured.release()});
+    gathered_ = 0;
     host_allocs += 2;
     return {};
 }
@@ -368,6 +381,27 @@ void Model::drop() noexcept {
     for (Model *m : loaded_) release_.add(m->configured_);
 }
 
+uint32_t Model::together(uint32_t rows) const {
+    return twins_ || (verify() && rows >= burst_) ? 1 : std::min(burst_, rows);
+}
+
+Failure Model::gather(uint32_t frames) {
+    if (frames == gathered_ || direct()) return {};
+    if (!gathered_) {
+        // HailoRT heeds the number only with a time to wait, and that is
+        // endless. After any other time without a run its scheduler's thread
+        // no longer sleeps, and HailoRT 4 leaves a later run's frames waiting
+        // for that time. Set later than here, before the first frame, it could
+        // lose the wake-up of a frame that was just queued.
+        const hailo_status st = configured_->model.set_scheduler_timeout(std::chrono::milliseconds{HAILO_INFINITE});
+        if (st != HAILO_SUCCESS) return hailort_failed(st, "set_scheduler_timeout");
+    }
+    const hailo_status st = configured_->model.set_scheduler_threshold(frames);
+    if (st != HAILO_SUCCESS) return hailort_failed(st, "set_scheduler_threshold");
+    gathered_ = frames;
+    return {};
+}
+
 Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint32_t max_ranges,
                         std::unique_ptr<Session> &out) {
     std::lock_guard<std::recursive_mutex> g(model.runs());
@@ -384,8 +418,10 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
     static char image_anchor;
     static const bool resident = keep_callback_image(&image_anchor);
     if (!resident) return fail(TURBO_E_RUNTIME, "cannot retain the Hailo callback library");
-    // Up to two bursts, capped by the SDK queue and the session batch.
-    const uint32_t slots = std::max(1u, std::min({2 * model.burst(), model.queue(), std::max(max_batch, 2u)}));
+    // Up to two bursts, capped by the SDK queue and the frames of the session's largest run.
+    const uint64_t most = std::max<uint64_t>(uint64_t(max_batch) * model.copies(), 2);
+    const auto slots = static_cast<uint32_t>(
+        std::max<uint64_t>(1, std::min<uint64_t>({2 * model.burst(), model.queue(), most})));
     const std::array<size_t, 4> sizes{model.rows().frame_bytes, model.bias().frame_bytes,
                                      model.desc().token_live ? model.live().frame_bytes : size_t{0}, model.hidden().frame_bytes};
     std::array<size_t, 4> allocations{};
@@ -417,7 +453,8 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
     s->ids_.resize((size_t)max_batch * max_seq);
     s->mask_.resize((size_t)max_batch * max_seq);
     s->sum_.resize(model.desc().hidden);
-    if (model.verify()) s->first_frame_.resize(model.hidden().frame_bytes);
+    if (model.verify())
+        s->first_frames_.resize(std::min<size_t>(model.burst(), max_batch) * model.hidden().frame_bytes);
     for (uint32_t i = 0; i < slots; i++) {
         std::unique_ptr<Slot> slot;
         if (Failure f = s->open(slot)) return f;
@@ -564,9 +601,10 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         if (!failed) failed = f;
     };
     // On Hailo-10H even a successful callback can deliver a changed frame.
-    // Submit identical pairs and consume in submission order, including the
-    // tail of the ring. One saved frame suffices even with a one-slot queue.
-    const uint32_t copies = model_->verify() ? 2 : 1;
+    // Submit every row twice, a pass apart (copy_of), consume in submission
+    // order, and keep a row's first output until its second is back.
+    const uint32_t copies = model_->copies();
+    const uint32_t apart = std::min(model_->burst(), rows_.batch);
     auto finish = [&](uint64_t frame) {
         Slot &s = *slots_[frame % slots_.size()];
         if (!s.busy) return;
@@ -588,16 +626,13 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         const auto &hidden = s.buffers->hidden;
         d2h += hidden.size();
         if (copies == 2) {
-            if (hidden.size() != first_frame_.size()) {
-                fault(fail(TURBO_E_RUNTIME, "Hailo-10H output frame size changed"));
+            uint8_t *first = first_frames_.data() + (s.row % apart) * hidden.size();
+            if (!s.second) {
+                std::memcpy(first, hidden.data(), hidden.size());
                 return;
             }
-            if (frame % 2 == 0) {
-                std::memcpy(first_frame_.data(), hidden.data(), hidden.size());
-                return;
-            }
-            if (std::memcmp(first_frame_.data(), hidden.data(), hidden.size()) != 0 ||
-                std::all_of(first_frame_.begin(), first_frame_.end(), [](uint8_t x) { return x == 0; })) {
+            if (std::memcmp(first, hidden.data(), hidden.size()) != 0 ||
+                std::all_of(first, first + hidden.size(), [](uint8_t x) { return x == 0; })) {
                 fault(fail(TURBO_E_RUNTIME, "Hailo-10H output verification failed for row " + std::to_string(s.row)));
                 return;
             }
@@ -605,19 +640,30 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         pool(s, out);
     };
     const uint64_t frames = uint64_t(rows_.batch) * copies;
+    // The frames of a pass, no more than the window holds or it would not fill.
+    const uint64_t pass = std::min<uint64_t>(model_->together(rows_.batch), slots_.size());
     uint64_t completed = 0;
     for (uint64_t frame = 0; frame < frames && !failed; frame++) {
         Slot &s = *slots_[frame % slots_.size()];
         if (s.busy) finish(completed++);
         if (failed) break;
-        fill(s, static_cast<uint32_t>(frame / copies));
+        const Copy copy = copies == 2 ? copy_of(frame, rows_.batch, apart) : Copy{static_cast<uint32_t>(frame), false};
+        fill(s, copy.row);
+        s.second = copy.second;
         // Different initial bytes expose untouched output on repeated transfers.
-        if (copies == 2)
-            std::memset(s.buffers->hidden.data(), frame % 2 ? 0x55 : 0xaa, s.buffers->hidden.size());
+        if (copies == 2) std::memset(s.buffers->hidden.data(), copy.second ? 0x55 : 0xaa, s.buffers->hidden.size());
         hailo_status st = cm.wait_for_async_ready(FRAME_TIMEOUT);
         if (st != HAILO_SUCCESS) {
             fault(hailort_failed(st, "wait_for_async_ready"));
             break;
+        }
+        // A pass waits for its frames, and the last frame starts whatever is queued.
+        const uint64_t left = frames - frame;
+        if (left == 1 || frame % pass == 0) {
+            if (Failure f = model_->gather(left == 1 ? 1 : static_cast<uint32_t>(std::min(pass, left)))) {
+                fault(f);
+                break;
+            }
         }
         const auto &buffers = s.buffers;
         s.ticket = model_->frames().reserve(

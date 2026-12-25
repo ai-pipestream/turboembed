@@ -71,9 +71,14 @@ TURBO_TEST_BUNDLE=<bundle with a hailo8 HEF> TURBO_TEST_DEVICE=hailo \
 ## Tiers, environment and limits
 
 The same as the Hailo-10H: MODEL and FASTEST compute in I8, EXACT is
-refused, the backend reads no variable of its own, a frame holds one row
-of `fixed_seq` tokens, and longer texts need
+refused, a frame holds one row of `fixed_seq` tokens, and longer texts need
 `turbo_embed_options.max_tokens` set to cut them.
+
+With HailoRT 4 loaded, the first call that finds a device sets
+`HAILO_DISABLE_IDLE_OPT=1` in the process's environment, unless you have set
+the variable. HailoRT 4 then waits for the frames of a pass, and a run of a
+few rows loads the model's contexts once and not twice or more
+([hailo.md](../hailo.md#rows-a-run)).
 
 ## Serving
 

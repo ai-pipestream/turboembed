@@ -471,6 +471,35 @@ fn separate_models_on_one_vdevice_take_turns() {
     });
 }
 
+/// A run has the device wait for the frames of its pass, by a number HailoRT
+/// keeps for all models made from one HEF. One that left a number behind would
+/// leave the frames of a shorter run in the queue until they time out: the next
+/// on its own model, one on a second model loaded since, or the first after
+/// that one is gone.
+#[test]
+#[ignore = "needs a Hailo device and TURBO_TEST_BUNDLE with a HEF for it"]
+fn runs_of_any_size_follow_one_another() {
+    let texts: Vec<String> = (0..40).map(|i| format!("sentence number {i} about item {}", i * 7 % 13)).collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let open = |l: &Loaded| Session::create(l.m, Some(&session_desc(40, 0, TURBO_PRECISION_MODEL))).unwrap();
+    let first = on_hailo();
+    let session = open(&first);
+    let alone: Vec<_> = texts.iter().map(|t| session.embed(&[*t], None).unwrap().remove(0)).collect();
+    let in_turn = |sessions: &[&Session]| {
+        for (i, rows) in [8, 1, 1, 8, 1, 3, 2, 31, 1, 32, 33, 5, 40, 1].into_iter().enumerate() {
+            let on = i % sessions.len();
+            assert_eq!(sessions[on].embed(&texts[..rows], None).unwrap(), alone[..rows], "{rows} rows on model {on}");
+        }
+    };
+    in_turn(&[&session]);
+    let second = on_hailo();
+    let other = open(&second);
+    in_turn(&[&other, &session]);
+    drop(other);
+    drop(second);
+    in_turn(&[&session]);
+}
+
 /// The HEF computes token type 0 only: rows with another type are refused,
 /// naming the row, and nothing runs.
 #[test]
