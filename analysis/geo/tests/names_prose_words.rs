@@ -184,3 +184,17 @@ fn a_name_goes_on_only_on_its_line_and_not_where_each_word_has_a_capital() {
         ("Visit Phoenix Iron Works.", &[]),
     ]);
 }
+
+/// Another first name before a large city is as often no person's, so only
+/// a title before it makes one.
+#[test]
+fn a_title_and_a_first_name_make_a_person_of_a_large_city() {
+    check(&[
+        ("Sir Walter Raleigh was a poet. Raleigh was tired.", &[]),
+        ("Admiral Christopher Columbus sailed. Columbus was born in Genoa.", &["Genoa"]),
+        ("Mr. Jack Houston lives in Houston. Houston is hot.", &["Houston"]),
+        ("Mr. Oslo came. Oslo is cold.", &["Oslo"]),
+        ("Queen Mary London, Prince Charles Boston, Lord Nelson Oslo", &["London", "Boston", "Oslo"]),
+        ("King Charles London, Princess Mary Oslo", &["London", "Oslo"]),
+    ]);
+}

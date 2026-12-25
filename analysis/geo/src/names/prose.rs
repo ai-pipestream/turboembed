@@ -171,18 +171,21 @@ fn settle_elsewhere(
     entries: &mut Vec<EntryIx>,
 ) {
     entries.clear();
-    let mut split = 0;
-    for verdict in [Verdict::Person, Verdict::Place] {
-        split = entries.len();
+    let mut ends = [0; 3];
+    for (end, verdict) in ends.iter_mut().zip([Verdict::Person, Verdict::FullName, Verdict::Place]) {
+        let start = entries.len();
         entries.extend(candidates.iter().zip(&*verdicts).filter(|(_, v)| **v == verdict).map(|(c, _)| c.entry));
-        entries[split..].sort_unstable();
+        entries[start..].sort_unstable();
+        *end = entries.len();
     }
-    let (persons, places) = entries.split_at(split);
+    let (persons, full_names) = entries[..ends[1]].split_at(ends[0]);
+    let places = &entries[ends[1]..];
     let shown = |entries: &[EntryIx], c: &Candidate| entries.binary_search(&c.entry).is_ok();
     for (c, v) in candidates.iter().zip(verdicts) {
         *v = match *v {
             Verdict::Written
-                if shown(persons, c) && !shown(places, c) && !finder.key(c.entry).is_some_and(is_large) =>
+                if !shown(places, c)
+                    && (shown(full_names, c) || shown(persons, c) && !finder.key(c.entry).is_some_and(is_large)) =>
             {
                 Verdict::DoubtfulPerson
             }
@@ -190,6 +193,7 @@ fn settle_elsewhere(
             Verdict::Doubtful
                 if shown(places, c)
                     && !shown(persons, c)
+                    && !shown(full_names, c)
                     && finder.key(c.entry).is_some_and(|key| has(&SELDOM_PERSONS, key)) =>
             {
                 Verdict::Place
@@ -225,6 +229,9 @@ pub(super) enum Verdict {
     Organisation,
     /// A name after a title or a first name.
     Person,
+    /// A name after both (`Sir Walter Raleigh`), a person's name where the
+    /// text has it alone, too, even that of a large city.
+    FullName,
     /// A name that is also a word or a family name, with no evidence.
     Doubtful,
     /// A name that is also a first name, with no evidence, or one that the
@@ -255,8 +262,13 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
     }
     let (before, after) = (&text[..c.span.start as usize], &text[c.span.end as usize..]);
     let common = is_common_word_or_name(key) || OTHER_LANGUAGES.binary_search(&key).is_ok();
-    if is_person(finder, text, candidates, i, common) && !region_after_person(after) {
-        return Verdict::Person;
+    if !region_after_person(after) {
+        if is_full_name(before) {
+            return Verdict::FullName;
+        }
+        if is_person(finder, text, candidates, i, common) {
+            return Verdict::Person;
+        }
     }
     let first_name = common && is_first_name(key);
     let persons = first_name && !has(&SELDOM_PERSONS, key);
@@ -281,6 +293,17 @@ fn is_person(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: u
         || first_name_before(before).is_some()
             && !place_before(finder, text, candidates, i)
             && (common || !finder.key(c.entry).is_some_and(is_large))
+}
+
+/// Whether a title and a first name end `before` (`Sir Walter`), and not
+/// the whole name of a person that ships, schools and inns have too (`Queen
+/// Mary London`, `Lord Nelson Portsmouth`).
+fn is_full_name(before: &str) -> bool {
+    const WITH_ONE_NAME: [&str; 5] = ["king", "lord", "prince", "princess", "queen"];
+    first_name_before(before).is_some_and(|first| {
+        let rest = before.trim_end().strip_suffix(first).unwrap_or("");
+        title_before(rest, first) && !word_before(rest).is_some_and(|title| has(&WITH_ONE_NAME, title))
+    })
 }
 
 /// Whether the name goes on after the gazetteer's (`Mobile World Congress`,
