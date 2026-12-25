@@ -61,3 +61,38 @@ fn a_concept_without_a_tag_never_says_the_name_of_the_person_it_links_to() {
         }
     }
 }
+
+/// A seed concept whose IRI says the person's name cannot lend that name to
+/// an untagged concept's links, as an anonymous generated IRI can lend itself.
+#[test]
+fn a_tagged_seed_concept_says_no_name_through_another_concept() {
+    for named in ["https://vocab.example.org/grid#AliceSmith", "https://vocab.example.org/grid#Alice%20Smith"] {
+        let mut seed = trained("commissioned_by");
+        let old = labelled(&seed, "Alice Smith").iri.clone();
+        for concept in &mut seed.concepts {
+            if concept.iri == old {
+                concept.iri = named.to_owned();
+            }
+            for iri in concept.broader.iter_mut().chain(&mut concept.narrower).chain(&mut concept.related) {
+                if *iri == old {
+                    *iri = named.to_owned();
+                }
+            }
+            for row in &mut concept.evidence {
+                if row.subject_iri == old {
+                    row.subject_iri = named.to_owned();
+                }
+                if row.value == old {
+                    row.value = named.to_owned();
+                }
+            }
+        }
+        let snapshot = VocabularyEvidenceStore::new(seed.pii_filter.clone()).unwrap().snapshot();
+        let config = TrainerConfig::new("https://vocab.example.org/grid#Scheme");
+        let revision = OntologyTrainer::train(&config, &snapshot, Some(&seed), &mut open_test_encoder()).unwrap().0;
+        let substation = labelled(&revision, "Harbor substation");
+        assert!(substation.related.is_empty(), "{named}: {substation:?}");
+        assert!(!substation.evidence.iter().any(|row| row.decision == DecisionKind::RelatedLink));
+        assert!(!format!("{substation:?}").contains(named.rsplit('#').next().unwrap()));
+    }
+}

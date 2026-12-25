@@ -220,10 +220,13 @@ pub(super) fn concept_embedding_passage(c: &OntologyConcept) -> String {
 /// Takes the name of a tagged concept out of the evidence of others. The tag
 /// is on that concept only, so whoever redacts by a concept's own tags would
 /// keep the name in the rows of a concept that links to it. The row still says
-/// what kind of link it is and which concept it leads to.
+/// what kind of link it is and which concept it leads to. A seed IRI that says
+/// the name itself comes out of an untagged concept's links instead.
 pub(super) fn withhold_tagged_names(concepts: &mut [OntologyConcept], snapshot: &VocabularyEvidenceSnapshot) {
     let tagged_iris: BTreeSet<String> =
         concepts.iter().filter(|c| !c.pii_tags.is_empty()).map(|c| c.iri.clone()).collect();
+    let named_iris: BTreeSet<String> =
+        concepts.iter().filter(|c| !c.pii_tags.is_empty() && iri_says_label(c)).map(|c| c.iri.clone()).collect();
     let tagged_terms: BTreeSet<&str> = snapshot
         .entries
         .values()
@@ -232,6 +235,15 @@ pub(super) fn withhold_tagged_names(concepts: &mut [OntologyConcept], snapshot: 
         .collect();
     for concept in concepts {
         let untagged = concept.pii_tags.is_empty();
+        if untagged {
+            concept.broader.retain(|iri| !named_iris.contains(iri));
+            concept.narrower.retain(|iri| !named_iris.contains(iri));
+            concept.related.retain(|iri| !named_iris.contains(iri));
+            concept.evidence.retain(|row| {
+                !matches!(row.decision, DecisionKind::BroaderLink | DecisionKind::RelatedLink)
+                    || !named_iris.contains(&row.value)
+            });
+        }
         for row in &mut concept.evidence {
             let Some((reason, surface)) = row.detail.split_once(": ") else { continue };
             let tagged_term = tagged_terms.contains(fold_alias(surface).as_str());
@@ -246,6 +258,42 @@ pub(super) fn withhold_tagged_names(concepts: &mut [OntologyConcept], snapshot: 
             }
         }
     }
+}
+
+fn iri_says_label(concept: &OntologyConcept) -> bool {
+    let decoded = percent_decoded(&concept.iri);
+    let iri: String = decoded.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    concept.pref_labels.iter().chain(&concept.alt_labels).chain(&concept.hidden_labels).any(|label| {
+        let text: String = label.text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+        !text.is_empty() && iri.contains(&text)
+    })
+}
+
+fn percent_decoded(text: &str) -> String {
+    let hex = |byte: u8| match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    };
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut offset = 0;
+    while offset < bytes.len() {
+        let escaped = if bytes[offset] == b'%' && offset + 2 < bytes.len() {
+            hex(bytes[offset + 1]).zip(hex(bytes[offset + 2])).map(|(a, b)| a << 4 | b)
+        } else {
+            None
+        };
+        if let Some(byte) = escaped {
+            decoded.push(byte);
+            offset += 3;
+        } else {
+            decoded.push(bytes[offset]);
+            offset += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 pub(super) fn symmetrize_revision_links(concepts: &mut [OntologyConcept]) {
