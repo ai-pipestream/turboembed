@@ -450,6 +450,10 @@ fn an_amount_beside_an_offset_is_no_clock() {
         ("nl", "om 5 miljoen een maand geleden", "een maand geleden"),
         ("nl", "een maand geleden om 5 miljoen", "een maand geleden"),
         ("nl", "een maand geleden om 10 procent", "een maand geleden"),
+        // A figure after `per` is what a rate is for.
+        ("en", "at 5 per 100 a month ago", "a month ago"),
+        ("en", "a month ago at 5 per 1,000", "a month ago"),
+        ("es", "un premio a las 3 más vendidas hace un mes", "hace un mes"),
     ] {
         let found = offset(language, query, surface);
         let june = (TimeKind::DateRange, local("2026-06-01"), local("2026-07-01"), TimeGrain::Month);
@@ -487,6 +491,11 @@ fn an_amount_beside_an_offset_is_no_clock() {
         ("es", "a la 2 de la tarde hace un mes", "hace un mes"),
         ("es", "2 mil ventas a las 5 hace un mes", "hace un mes"),
         ("es", "a las 5 más tarde hace un mes", "hace un mes"),
+        // What `más` adds to a clock opens with a number or a word for some.
+        ("es", "a las 5 más unos minutos hace un mes", "hace un mes"),
+        ("es", "llegó a las 5 más tres minutos hace un mes", "hace un mes"),
+        ("es", "a las cinco mas algunos minutos hace un mes", "hace un mes"),
+        ("es", "hace un mes a las 5 más unos minutos", "hace un mes"),
         ("nl", "de vergadering om een uur een maand geleden", "een maand geleden"),
     ] {
         let end = local("2026-06-15");

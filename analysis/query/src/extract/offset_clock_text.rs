@@ -112,25 +112,40 @@ pub(super) fn is_no_hour(before: &str, number: &str, after: &str) -> bool {
 
 /// Whether the two words after `number` make it an amount: the number
 /// goes on (`5 million`, `2 mil ventas`), it is a price for each (`3 per
-/// unit`, `10 each`), or it counts what the words tell apart (`las 3 más
-/// vendidas`). `at 9 per the schedule`, `twelve hundred hours` and `las 5
-/// más o menos` are clocks, and so is `at eighteen hundred`, which only
-/// figures make an amount (`18 hundred`).
+/// unit`, `5 per 100`, `10 each`), or it counts what the words tell apart
+/// (`las 3 más vendidas`). `at 9 per the schedule`, `twelve hundred
+/// hours`, `las 5 más o menos` and `las 5 más unos minutos` are clocks,
+/// and so is `at eighteen hundred`, which only figures make an amount
+/// (`18 hundred`).
 fn amount(number: &str, next: &str, after: &str) -> bool {
     match next {
         "thousand" | "million" | "billion" | "trillion" | "dozen" | "mil" | "millón" | "millon" | "millones"
         | "duizend" | "miljoen" | "miljard" | "apiece" => true,
         "hundred" | "honderd" => number.bytes().all(|b| b.is_ascii_digit()) && !matches!(after, "hours" | "uur"),
-        "per" => priced(after),
+        "per" => priced(after) || after.starts_with(|c: char| c.is_ascii_digit()),
         // `at 10 each` ends the price; `at 5 each guest` may go either way.
         "each" => {
             matches!(after, "" | "a" | "an" | "in" | "at" | "for" | "and" | "or")
                 || after.bytes().all(|b| b.is_ascii_digit())
                 || super::written_amounts::is_number_word(after)
         }
-        "más" | "mas" => after.chars().count() > 3 && after.ends_with('s'),
+        "más" | "mas" => after.chars().count() > 3 && after.ends_with('s') && !opens_a_phrase(after),
         _ => false,
     }
+}
+
+/// Whether `word` after `más` opens a phrase of its own, which is added
+/// to a clock (`las 5 más unos minutos`, `las 5 más tres minutos`) where
+/// a describing word tells apart what the number counts (`las 3 más
+/// vendidas`): a number, a word for some or all, or a pronoun.
+#[rustfmt::skip]
+fn opens_a_phrase(word: &str) -> bool {
+    crate::lang_model::is_es_number_word(word)
+        || matches!(
+            word,
+            "unos" | "unas" | "algunos" | "algunas" | "varios" | "varias" | "muchos" | "muchas" | "pocos" | "pocas"
+                | "otros" | "otras" | "todos" | "todas" | "ellos" | "ellas" | "nosotros" | "nosotras" | "ustedes"
+        )
 }
 
 /// Whether `word` after `per` is what a price or a rate is for (`3 per
