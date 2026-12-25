@@ -54,7 +54,7 @@ mod organisation;
 mod person;
 
 use around::{has, word_before};
-use evidence::{Evidence, evidence, region_after};
+use evidence::{Evidence, evidence, region_after_person};
 use large::is_large;
 use no_capitals::{Lines, Name, foreign_word, name_of_words};
 use organisation::organisation_after;
@@ -255,7 +255,7 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
     }
     let (before, after) = (&text[..c.span.start as usize], &text[c.span.end as usize..]);
     let common = is_common_word_or_name(key) || OTHER_LANGUAGES.binary_search(&key).is_ok();
-    if is_person(finder, text, candidates, i, common) && !region_after(after, false) {
+    if is_person(finder, text, candidates, i, common) && !region_after_person(after) {
         return Verdict::Person;
     }
     let first_name = common && is_first_name(key);

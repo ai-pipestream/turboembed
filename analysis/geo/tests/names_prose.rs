@@ -401,6 +401,11 @@ fn a_title_that_ends_a_longer_name_or_its_line_makes_no_person() {
         ("Burger King Warwick opened. Warwick queues were long.", &["Warwick", "Warwick"]),
         // A state or a country after the name says more than a title.
         ("Mr. Warwick, RI", &["Warwick"]),
+        ("Dr. Warwick, MA 02118; Jack Lawton, Oklahoma", &["Warwick", "Lawton"]),
+        // A degree, and the next person.
+        ("Jack Ogden, MD, spoke first. Ogden is a surgeon. Dr. Eliza Lawton, MA 1990, did not.", &[]),
+        ("Eliza Pendleton, PA; Mr. Lawton, MS (1990)", &[]),
+        ("Eliza Warwick, Georgia and I left.", &[]),
         // A ship, and a doctor of a text in capitals.
         ("MS Oslo sailed. DR OSLO SPOKE.", &["Oslo"]),
         // The fields of a table.

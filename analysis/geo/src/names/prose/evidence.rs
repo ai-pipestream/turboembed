@@ -5,6 +5,7 @@
 //! places than people in texts with labelled names.
 
 use super::around::{has, is_apostrophe, next_word, next_word_or_part, word_before, words_before};
+use super::person::is_first_name;
 use crate::region::english_country;
 use crate::us_states::US_STATES;
 
@@ -227,20 +228,36 @@ fn is_a_city(after: &str) -> bool {
 /// (Colorado)`). `any_case` takes the names in lower case, and leaves out
 /// the codes, which are words then (`, in`, `, me`).
 pub(super) fn region_after(after: &str, any_case: bool) -> bool {
+    region(after, any_case).is_some()
+}
+
+/// Whether [`region_after`] holds for a name that a title or a first name
+/// stands before. A degree is written like a state then (`Jack Ogden, MD,
+/// spoke`), so it needs a ZIP Code, and so is the next person of a list
+/// (`Eliza Warwick, Georgia and I`).
+pub(super) fn region_after_person(after: &str) -> bool {
+    const DEGREES: [&str; 4] = ["MA", "MD", "MS", "PA"];
+    let Some((name, rest)) = region(after, false) else { return false };
+    let zip = || rest.trim_start_matches(' ').bytes().take_while(u8::is_ascii_digit).count() == 5;
+    !is_first_name(name) && (!DEGREES.contains(&name) || zip())
+}
+
+/// The name that [`region_after`] finds, the longest one, and the text after it.
+fn region(after: &str, any_case: bool) -> Option<(&str, &str)> {
     /// The most words a state's or a country's name is read by.
     const MAX_WORDS: usize = 4;
     /// The most bytes looked at, more than those names take.
     const MAX_BYTES: usize = 64;
     let after = after.trim_start_matches(' ');
-    let Some(rest) = after.strip_prefix(',').or_else(|| after.strip_prefix('(')) else { return false };
+    let rest = after.strip_prefix(',').or_else(|| after.strip_prefix('('))?;
     let rest = rest.trim_start();
     if !any_case && !rest.starts_with(char::is_uppercase) {
-        return false;
+        return None;
     }
-    let rest = &rest[..rest.floor_char_boundary(MAX_BYTES)];
+    let text = &rest[..rest.floor_char_boundary(MAX_BYTES)];
     let mut ends = [0; MAX_WORDS];
     let mut words = 0;
-    for (i, c) in rest.char_indices().chain([(rest.len(), ' ')]) {
+    for (i, c) in text.char_indices().chain([(text.len(), ' ')]) {
         if c.is_alphanumeric() || is_apostrophe(c) || c == '-' || !c.is_ascii() && !c.is_whitespace() {
             continue;
         }
@@ -250,13 +267,13 @@ pub(super) fn region_after(after: &str, any_case: bool) -> bool {
             break;
         }
     }
-    ends[..words].iter().any(|&end| {
-        let name = &rest[..end];
+    let is_region = |name: &str| {
         matches!(name, "UK" | "USA" | "US")
             || any_case && matches!(name, "uk" | "usa")
             || US_STATES.iter().any(|(state, code)| *code == name || state.eq_ignore_ascii_case(name))
             || english_country(name).is_some()
-    })
+    };
+    ends[..words].iter().rev().map(|&end| rest.split_at(end)).find(|(name, _)| is_region(name))
 }
 
 #[cfg(test)]
