@@ -1381,10 +1381,14 @@ In what a release holds:
 - With `NamePolicy::Prose`, `turbo_geo` gives each place name a score, how
   often a name that a text uses like it is a place in LitBank, MASC and
   WNUT 2017 (`NameMatch::score`, and the entity's score of `NameAnnotator`),
-  and no longer drops the doubtful ones: the start of an organisation's
-  name (0.19), a person's (0.01), and a word or a first name with nothing
-  that shows a place (0.22 and 0.15). A place has `PLACE_SCORE` (0.80) or
-  more, and `NameAnnotator::with_min_score` leaves the others out (#5074).
+  and `NameFinder::find_in_prose` no longer drops the doubtful ones: the
+  start of an organisation's name (0.19), a person's (0.01), and a word or a
+  first name with nothing that shows a place (0.22 and 0.15). A place has
+  `PLACE_SCORE` (0.80) or more (#5074). `NameAnnotator` still writes the
+  places alone: `GeocodeAnnotator` and `DocumentRegionAnnotator` take every
+  location entity at face value and do not look at its score, so they need
+  names of `PLACE_SCORE` or more. `NameAnnotator::with_both_readings` or
+  `NameAnnotator::with_min_score` asks for the doubtful ones.
   `NameMatch` is no longer `Eq`, `Ord` and `Hash`.
 - Where a place's name is a part of an organisation's or a person's name,
   the place-name step reports both (#5074): `Glasgow School of Art` as an
@@ -1393,8 +1397,9 @@ In what a release holds:
   the score 0.77 and a person 0.57, the share of them that the labels of the
   same texts have with the same words. The step is no name finder: it does
   not see an organisation or a person without a place in the name.
-  `NameAnnotator::with_kinds(&[NameKind::Location])` leaves them out, and
-  `NameMatch` has a `kind`.
+  `NameAnnotator` writes them with `with_both_readings`, or with
+  `with_kinds` and a `with_min_score` below theirs, and `NameMatch` has a
+  `kind`.
 - The server's place-name step (`turbo-geo:names`) writes the doubtful names
   too, each with its score as the entity's `probability`, so `Boston Globe`
   gives Boston with 0.19 (#5074). A caller that wants the places alone keeps

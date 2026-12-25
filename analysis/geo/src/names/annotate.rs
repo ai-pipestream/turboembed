@@ -7,7 +7,7 @@ use std::sync::Arc;
 use turbo_analysis::{Annotator, Error, Refs, Spans, Tag, TagSet, View, ViewId};
 use turbo_analysis_layers::{Entities, PLACE_NAMES, Tokens};
 
-use super::{NameFinder, NameKind, NameMatch, NamePolicy, NameScratch};
+use super::{NameFinder, NameKind, NameMatch, NamePolicy, NameScratch, PLACE_SCORE};
 
 /// Writes `turbo:entities` of type `location` for the gazetteer names a
 /// [`NameFinder`] finds in a view, without overlaps (leftmost, then the
@@ -20,22 +20,24 @@ use super::{NameFinder, NameKind, NameMatch, NamePolicy, NameScratch};
 /// [`with_policy`](NameAnnotator::with_policy) says which of the names are
 /// written; without it all are, and their scores are 0, as for the
 /// dictionary name finder: nothing but the name was looked at. With
-/// [`NamePolicy::Prose`] an entity's score is how often a name that a text
-/// uses like this one is a place, and a name that is more likely the start
-/// of a newspaper's or a person's name is written with a low one. Around
-/// such a name the longer one is an entity as well, of type `organization`
-/// (`Glasgow School of Art`, `University of Leeds`) or `person` (`Lord
-/// Halifax`), with a score of its own and the location inside its span: both
-/// readings are there, and the caller decides.
+/// [`NamePolicy::Prose`] the names that the text uses as places are, each
+/// with a score of [`PLACE_SCORE`] or more: how often a name that a text
+/// uses like this one is a place.
+///
+/// [`with_both_readings`](NameAnnotator::with_both_readings) asks for the
+/// doubtful names too. A name that is more likely the start of a newspaper's
+/// or a person's is then written with a low score, and around it the longer
+/// name is an entity as well, of type `organization` (`Glasgow School of
+/// Art`, `University of Leeds`) or `person` (`Lord Halifax`), with a score of
+/// its own and the location inside its span. The caller decides between the
+/// two, and has to look at the scores: `GeocodeAnnotator` and
+/// [`DocumentRegionAnnotator`](crate::DocumentRegionAnnotator) do not, and
+/// take the Windsor of `Kevin Windsor` for the city.
 ///
 /// This makes no name finder of the step. It reports an organisation or a
 /// person only where the name of a place of the gazetteer stands inside
 /// theirs, so most of those in a text are not among its entities; a name
 /// finder model is for that.
-///
-/// [`with_kinds`](NameAnnotator::with_kinds) leaves the longer names out. A
-/// step after this one that takes every location for a place needs
-/// [`with_min_score`](NameAnnotator::with_min_score) and [`PLACE_SCORE`](super::PLACE_SCORE).
 ///
 /// The finder borrows its image for as long as the step lives, so the
 /// image is `'static`: a buffer or a mapped file kept for the process
@@ -56,22 +58,32 @@ fn labels(kinds: &[NameKind]) -> Arc<TagSet> {
 impl NameAnnotator {
     pub fn new(finder: NameFinder<'static>) -> NameAnnotator {
         let kinds = vec![NameKind::Location];
-        NameAnnotator { finder, labels: labels(&kinds), kinds, policy: NamePolicy::All, min_score: 0.0 }
+        NameAnnotator { finder, labels: labels(&kinds), kinds, policy: NamePolicy::All, min_score: PLACE_SCORE }
     }
 
     /// Writes the names `policy` admits: [`NamePolicy::Prose`] for
-    /// documents, where most matches are words and first names. That one
-    /// writes every [`NameKind`]; call [`with_kinds`](NameAnnotator::with_kinds)
-    /// after this for fewer.
+    /// documents, where most matches are words and first names. Of those it
+    /// writes the names that are read as places, unless
+    /// [`with_both_readings`](NameAnnotator::with_both_readings) asks for more.
     pub fn with_policy(mut self, policy: NamePolicy) -> NameAnnotator {
         self.policy = policy;
-        let all = [NameKind::Location, NameKind::Organization, NameKind::Person];
-        self.with_kinds(if policy == NamePolicy::Prose { &all } else { &all[..1] })
+        self
     }
 
-    /// Writes only the names of these kinds: `&[NameKind::Location]` for a
-    /// caller that wants the places and no organisation or person around
-    /// one. The places are the same with the others beside them or without.
+    /// Writes all that [`NamePolicy::Prose`] gives, whatever its score: the
+    /// doubtful place names and the organisations and persons around a
+    /// place. The same as [`with_min_score`](NameAnnotator::with_min_score)
+    /// of 0 and [`with_kinds`](NameAnnotator::with_kinds) of every
+    /// [`NameKind`]. No other policy gives more by it.
+    pub fn with_both_readings(self) -> NameAnnotator {
+        self.with_min_score(0.0).with_kinds(&[NameKind::Location, NameKind::Organization, NameKind::Person])
+    }
+
+    /// Writes the names of these kinds, and only the locations when this is
+    /// not called. The score of an organisation or a person is less than
+    /// [`PLACE_SCORE`], so those need a lower
+    /// [`with_min_score`](NameAnnotator::with_min_score) too. The locations
+    /// are the same with the others beside them or without.
     pub fn with_kinds(mut self, kinds: &[NameKind]) -> NameAnnotator {
         self.kinds.clear();
         for &kind in kinds {
@@ -84,9 +96,9 @@ impl NameAnnotator {
     }
 
     /// Writes only the names of [`NamePolicy::Prose`] with a score of
-    /// `min_score` or more, a number from 0 to 1. [`PLACE_SCORE`](super::PLACE_SCORE) leaves the
-    /// names that are read as places, and 0, the least when this is not
-    /// called, leaves the doubtful ones beside them. No other policy has
+    /// `min_score` or more, a number from 0 to 1. [`PLACE_SCORE`], the least
+    /// when this is not called, leaves the names that are read as places,
+    /// and 0 leaves the doubtful ones beside them. No other policy has
     /// scores, so it writes all its names whatever `min_score` is.
     pub fn with_min_score(mut self, min_score: f64) -> NameAnnotator {
         self.min_score = min_score;
@@ -157,7 +169,14 @@ impl Annotator for NameAnnotator {
     fn config_hash(&self) -> u64 {
         let names = self.finder.matcher.fingerprint() ^ self.finder.keys() as u64;
         match self.policy {
-            NamePolicy::All => names,
+            NamePolicy::All if self.kinds == [NameKind::Location] => names,
+            NamePolicy::All => {
+                let mut hash = turbo_analysis::Fnv1a::with_seed(names);
+                for kind in &self.kinds {
+                    hash.str(kind.label());
+                }
+                hash.finish()
+            }
             NamePolicy::Prose => {
                 let mut hash = turbo_analysis::Fnv1a::with_seed(names);
                 hash.str("prose-14").u64(self.min_score.to_bits());
@@ -167,5 +186,21 @@ impl Annotator for NameAnnotator {
                 hash.finish()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stored configuration of the step without a policy keeps its hash.
+    #[test]
+    fn the_hash_of_every_name_is_that_of_the_names() {
+        let image = turbo_glossary::ImageBuf::copy_from(&crate::BundledGazetteer::get().name_image().unwrap());
+        let bytes = Box::leak(Box::new(image)).bytes();
+        let step = NameAnnotator::new(NameFinder::from_bytes(bytes).unwrap());
+        let names = step.finder.matcher.fingerprint() ^ step.finder.keys() as u64;
+        assert_eq!(step.config_hash(), names);
+        assert_ne!(step.with_policy(NamePolicy::Prose).config_hash(), names);
     }
 }

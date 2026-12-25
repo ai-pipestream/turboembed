@@ -105,12 +105,12 @@ fn written(step: NameAnnotator, text: &str) -> Vec<(String, f64)> {
 #[test]
 fn the_step_writes_the_scores_from_a_least_one_up() {
     let text = "Mr. Ogden read the Boston Globe in Paris, a nice city like New York or Boston.";
-    let places = &[NameKind::Location];
-    let prose = || NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose).with_kinds(places);
+    let sure = || NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose);
+    let prose = || sure().with_min_score(0.0);
     let names = |step| written(step, text).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
     let all = [("Ogden", 0.01), ("Boston", 0.19), ("Paris", 0.94), ("New York", 0.90), ("Boston", 0.80)];
     assert_eq!(written(prose(), text), all.map(|(name, score)| (name.to_string(), score)));
-    assert_eq!(names(prose().with_min_score(0.0)).len(), 5);
+    assert_eq!(names(sure()), ["Paris", "New York", "Boston"]);
     assert_eq!(names(prose().with_min_score(0.19)), ["Boston", "Paris", "New York", "Boston"]);
     assert_eq!(names(prose().with_min_score(PLACE_SCORE)), ["Paris", "New York", "Boston"]);
     assert_eq!(names(prose().with_min_score(0.91)), ["Paris"]);
@@ -119,6 +119,7 @@ fn the_step_writes_the_scores_from_a_least_one_up() {
     assert!(every.len() > 5 && every.iter().all(|(_, score)| *score == 0.0), "{every:?}");
     let hash = |step: NameAnnotator| step.config_hash();
     assert_ne!(hash(prose()), hash(prose().with_min_score(PLACE_SCORE)), "a graph names the least score");
+    assert_eq!(hash(sure()), hash(prose().with_min_score(PLACE_SCORE)));
 }
 
 /// The least score that the readers of a document take is that of this
@@ -126,7 +127,7 @@ fn the_step_writes_the_scores_from_a_least_one_up() {
 #[test]
 fn a_document_says_the_least_score_of_its_place_names() {
     let mut doc = Document::new("Mr. Ogden went to Paris.");
-    let step = NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose);
+    let step = NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose).with_both_readings();
     let analyzer = Analyzer::builder().add(UntypedWordTokenizer::default()).add(step).build().unwrap();
     analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     let least = least_entity_score(&doc, Key::<Entities>::DEFAULT.id());

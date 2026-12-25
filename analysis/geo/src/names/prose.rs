@@ -111,7 +111,8 @@ pub enum NamePolicy {
     /// person's (`Lady Warwick`), and a word or a first name that nothing
     /// shows to be a place (`Reading is fun`). The organisation or the person
     /// around such a name comes with it, as a name of another
-    /// [`NameKind`](super::NameKind).
+    /// [`NameKind`](super::NameKind). [`NameAnnotator`](super::NameAnnotator)
+    /// writes the places alone until a caller asks it for more.
     Prose,
 }
 

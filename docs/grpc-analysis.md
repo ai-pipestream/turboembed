@@ -869,10 +869,17 @@ take an entity for sure leave them out: the entities that
 `turbo:zero-shot-relations`, `turbo-tagger:relations`, `turbo-tagger:coref`
 (where such a name is a chain by itself), the search projection, the TSV
 and CSV formats, which have no column for a score, and the ontology
-trainer. The scores say how sure the reading is and not which of the
-world's places of that name is meant. They come from English texts that the
-rules were written with, so on other texts the shares can be lower, and in
-other languages they are a guide only.
+trainer. Do the same before you give the locations of a result to
+`turbo_geo::GeocodeAnnotator` and `turbo_geo::DocumentRegionAnnotator`: the
+two take every location at face value and do not look at its score, so the
+family name in `Kevin Windsor` would vote for Canada. The crate's
+`turbo_geo::NameAnnotator` writes only the names of 0.80 or more unless
+`with_both_readings` is called, as this step does.
+
+The scores say how sure the reading is and not which of the world's places
+of that name is meant. They come from English texts that the rules were
+written with, so on other texts the shares can be lower, and in other
+languages they are a guide only.
 
 A name is read as a place by these rules:
 

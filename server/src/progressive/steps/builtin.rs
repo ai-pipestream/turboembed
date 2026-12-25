@@ -122,10 +122,11 @@ pub(super) fn add_builtin_text_step(builder: Builder, name: &str, cx: &BuiltinTe
             // Beside GLiNER or rule-entity consensus merging, they are the
             // `places` instance. The table's names are also words, first
             // names and letters, which a document is full of. A name that is
-            // written like one and doubtful is reported with a low score;
-            // each step that takes an entity for sure leaves it out.
+            // written like one and doubtful is reported with a low score, and
+            // so is the organisation or person around a place; each step
+            // that takes an entity for sure leaves them out.
             let instance = cx.geo_instance;
-            let ann = NameAnnotator::new(bundled_name_finder()).with_policy(NamePolicy::Prose);
+            let ann = NameAnnotator::new(bundled_name_finder()).with_policy(NamePolicy::Prose).with_both_readings();
             if let Some(nv) = norms.cased_norm_view {
                 builder.step(NormalizedNameStep { annotator: ann, norm_view: nv, instance })
             } else {

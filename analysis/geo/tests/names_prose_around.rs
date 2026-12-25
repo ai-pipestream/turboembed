@@ -47,7 +47,7 @@ fn entities(step: NameAnnotator, text: &str) -> Vec<(String, String, f64)> {
 }
 
 fn prose() -> NameAnnotator {
-    NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose)
+    NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose).with_both_readings()
 }
 
 /// Each form the rules read, with both readings, their spans, kinds and
@@ -106,16 +106,29 @@ fn a_caller_can_have_the_places_and_no_other_name() {
     // None of the longer names is as sure as a place.
     let sure: Vec<_> = places.iter().filter(|e| e.2 >= PLACE_SCORE).cloned().collect();
     assert_eq!(entities(prose().with_min_score(PLACE_SCORE), text), sure);
+    // A caller that asks for no more gets the same, and for a longer name
+    // the least score has to go down too.
+    let plain = || NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose);
+    assert_eq!(entities(plain(), text), sure);
+    let organisation = &[NameKind::Organization];
+    assert_eq!(entities(plain().with_kinds(organisation), text), []);
+    assert_eq!(entities(plain().with_kinds(organisation).with_min_score(ORG), text), organisations);
+    assert_eq!(entities(plain().with_min_score(0.0), text), places);
     let hash = |step: NameAnnotator| step.config_hash();
     assert_ne!(hash(prose()), hash(prose().with_kinds(&[NameKind::Location])), "a graph names the kinds");
     let organisations = [NameKind::Organization; 2];
     assert_eq!(hash(prose().with_kinds(&organisations)), hash(prose().with_kinds(&organisations[1..])));
-    // The other policy reads no more than the name.
+    // The other policy has no longer names, and a graph says when it is
+    // asked for them alone.
+    let every = || NameAnnotator::new(bundled());
+    assert_eq!(entities(every().with_kinds(&organisations), text), []);
+    assert_ne!(hash(every()), hash(every().with_kinds(&organisations)));
+    assert_eq!(hash(every()), hash(every().with_min_score(0.0).with_kinds(&[NameKind::Location])));
     let all = NamePolicy::All;
     for step in [NameAnnotator::new(bundled()), prose().with_policy(all)] {
         let doc = analyzed(step, text);
         let every = doc.get::<Entities>().unwrap();
-        assert!(every.score.len() == 4 && every.kinds.len() == 1 && every.kinds.label(every.kind[0]) == "location");
+        assert!(every.kind.len() == 4 && every.kind.iter().all(|&k| every.kinds.label(k) == "location"));
     }
 }
 

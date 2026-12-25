@@ -37,6 +37,7 @@
 //! score, by which a caller tells the doubtful ones from the places. Where a
 //! place's name is a part of an organisation's or a person's, they give that
 //! longer name too ([`NameKind`]); one without a place in it they do not see.
+//! The annotator writes only the places unless it is asked for the rest.
 
 mod annotate;
 mod common_words;
