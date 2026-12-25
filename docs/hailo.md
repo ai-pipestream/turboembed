@@ -1155,11 +1155,13 @@ lives in` at 0.5, one sentence at a time. On a Raspberry Pi 5:
 
 Times are the medians of three warm runs, from Analyze to the inspected graph
 in the browser. With all three, the GLiNER calls end after 2.9 s on the
-Hailo-10H and after 10.8 s on the CPU. The rest is GLiNER2's, on the CPU in
-both. Both find five relations, and the CPU alone *Mr. Bennet spouse of wife*. The
-[run data](receipts/gliner-hailo-encoders.json) hold every time, the spans that differ, the
-edges, the digests of the packages, HEFs and programs, and the server's
-memory.
+Hailo-10H and after 10.8 s on the CPU. The rest is GLiNER2's, which is on the
+CPU either way. Both runs find five relations, and the CPU's alone
+*Mr. Bennet spouse of wife*.
+
+The [run data](receipts/gliner-hailo-encoders.json) hold every time, the
+spans that differ, the edges, the digests of the packages, HEFs and programs,
+and the server's memory.
 
 Two receipts from before these encoders, on HailoRT 5.1.1 and 4.23.0, stay for
 their graphs and as a comparison:
