@@ -21,6 +21,7 @@ mod day_pairs;
 mod halved_money;
 mod impossible_months;
 mod offset_clock_tail;
+mod offset_hora;
 mod offset_periods;
 mod refused_counts;
 mod refused_shifts;

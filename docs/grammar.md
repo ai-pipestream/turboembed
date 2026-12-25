@@ -1260,7 +1260,7 @@ where they choose a reading:
   joined to is read with that time, on its day: `3 months ago at 5pm`
   and `a month ago at 5pm` are the day and the clock, as are `at 5pm a
   month ago` and `a month ago, at 5pm`. A time zone in any spelling
-  (`EST`, `utc`, `UTC+2`, `(EST)`, `local time`) or a word on how exact
+  (`EST`, `utc`, `UTC+2`, `(EST)`, `local time`, `hora de Madrid`) or a word on how exact
   the clock is (`sharp`, `exactly`, `o'clock`, `or so`) after the clock
   does not part the two (`at 5pm EST a week ago`). A day that lies in
   the offset's period leaves the offset its period: `in 3 weeks on the

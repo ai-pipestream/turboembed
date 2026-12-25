@@ -274,7 +274,10 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
         let stressed = first.as_deref().is_some_and(|w| matches!(w, "very" | "exact" | "precise" | "particular"));
         let named = day_word
             && (first.as_ref().is_some_and(pointing) || stressed && back.next().as_ref().is_some_and(pointing));
-        let keeps_day = before || after || named;
+        // `a las 5 hora de Madrid hace un mes`, on either side.
+        let hora = super::offset_hora::ends_text(&src[..span.start as usize])
+            || super::offset_hora::starts_text(&src[span.end as usize..]);
+        let keeps_day = before || after || named || hora;
         let value = if keeps_day { TemporalValue::Day(offset.day) } else { offset.period };
         let (start, end, grain) = resolve_temporal_value_range(value);
         (t.start_epoch_seconds, t.end_epoch_seconds, t.grain) = (start, end, grain);

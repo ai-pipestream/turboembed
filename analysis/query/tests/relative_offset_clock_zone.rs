@@ -178,10 +178,81 @@ fn a_zone_named_in_spanish_or_dutch_keeps_the_day() {
     for (language, query, surface, start, end) in [
         ("es", "a las 5 hora punta hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
         ("es", "a las 5 hora local noticias hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
-        ("es", "a las 17:00 hora de cierre hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
+        ("es", "a las 5 argentina hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
         ("en", "5pm local news 3 months ago", "3 months ago", "2026-04-01", "2026-05-01"),
     ] {
         let found = offset(language, query, surface);
         assert_eq!((found.0, found.1, found.2), (TimeKind::DateRange, local(start), local(end)), "{language} {query}");
+    }
+}
+
+/// `5 hora de` reads as a length of time in the grammar, so an hour
+/// with its zone is found in the words beside the offset, on either
+/// side, whatever the zone is called.
+#[test]
+fn a_bare_spanish_hour_with_any_zone_keeps_the_day() {
+    for clock in [
+        "a las 5 hora de Madrid",
+        "a las 5 hora de España",
+        "a las 5 hora de españa",
+        "a las 5 hora del este",
+        "a las 5 hora de verano",
+        "a las 5 hora de Canarias",
+        "a las 5 hora de Buenos Aires",
+        "a las 5 hora del Pacífico",
+        "a las 5 hora del centro",
+        "a las 5 hora de la Ciudad de México",
+        "a las 5 hora de la costa este",
+        "a las 17:00 hora de la costa este",
+        "a las 17.00 hora de Madrid",
+        "a las 17.30 hora del este",
+        "a las 5 hora central europea",
+        "a las 5 hora central de México",
+        "a las 5 hora estándar del este",
+        "a las 5 hora Madrid",
+        "a las 5 hora de la India",
+        "a las 5 hora de Nueva York",
+        "a las 5 hora de nueva york",
+        "a las 5 hora de Ciudad de México",
+        "a las 5 hora de cierre",
+        "a las 5 horas de Madrid",
+        "a las 5 hora local",
+        "a la 1 hora de Madrid",
+        "a las 17 hora de Madrid",
+        "a las cinco hora de Madrid",
+        "a las quince hora de Madrid",
+        "a las 5 y media hora de Madrid",
+        "a las 5 de la tarde hora de Madrid",
+        "a las 17:00 hora de Nueva York",
+        "a las 17:00 hora de cierre",
+        "A LAS 5 HORA DE MADRID",
+    ] {
+        for (query, surface, day) in [
+            (format!("{clock} hace un mes"), "hace un mes", "2026-06-14"),
+            (format!("{clock} hace 2 semanas"), "hace 2 semanas", "2026-06-30"),
+            (format!("{clock} hace 3 años"), "hace 3 años", "2023-07-14"),
+            (format!("{clock}, hace 3 meses"), "hace 3 meses", "2026-04-14"),
+            (format!("hace un mes {clock}"), "hace un mes", "2026-06-14"),
+            (format!("hace 3 meses, {clock}"), "hace 3 meses", "2026-04-14"),
+        ] {
+            let end = local(day).map(|s| s + 86_400);
+            let found = offset("es", &query, surface);
+            assert_eq!(found, (TimeKind::Date, local(day), end, TimeGrain::Day), "{query}");
+        }
+    }
+    for query in [
+        "5 horas de trabajo hace un mes",
+        "llamadas de 5 horas hace un mes",
+        "a las 5 horas de vuelo hace un mes",
+        "hace un mes a las 5 horas de vuelo",
+        "a las 5 hora de Madrid reunión hace un mes",
+        "hora de cierre hace un mes",
+    ] {
+        let found = offset("es", query, "hace un mes");
+        assert_eq!(
+            (found.0, found.1, found.2),
+            (TimeKind::DateRange, local("2026-06-01"), local("2026-07-01")),
+            "{query}"
+        );
     }
 }
