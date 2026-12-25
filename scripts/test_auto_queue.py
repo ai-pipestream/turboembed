@@ -712,7 +712,9 @@ class WiringTests(unittest.TestCase):
         self.assertIn("    name: auto-queue\n", self.TEXT)
         gate_text = (ROOT / ".github/workflows/approval-gate.yml").read_text()
         self.assertIn("    name: approval-gate-evaluate\n", gate_text)
-        self.assertEqual(aq.OWN_JOBS, {"auto-queue", "approval-gate-evaluate"})
+        handoff_text = (ROOT / ".github/workflows/pr-handoff.yml").read_text()
+        self.assertIn("    name: pr-handoff\n", handoff_text)
+        self.assertEqual(aq.OWN_JOBS, {"auto-queue", "approval-gate-evaluate", "pr-handoff"})
 
     def test_every_device_path_names_a_tracked_file(self):
         tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True)
