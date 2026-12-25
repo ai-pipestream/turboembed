@@ -1049,6 +1049,16 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- `turbo.ontology.v1.TurboOntologyTrainerService`: vocabulary evidence
+  captured from analyzed documents, with PII left out unless a permission
+  reference allows its kind, and SKOS ontology revisions with concept
+  embeddings trained over it, by call or every N documents.
+  `--ontology-trainer-sink` serves `TurboSinkService.StreamDocuments` to
+  feed the evidence store, and `--ontology-trainer-dir` keeps the store,
+  the trained revisions and the automatic training settings across
+  restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
+  (docs/entity-graph.md, Vocabulary capture and ontology training)
+  (#4910).
 
 ### Changed
 
