@@ -974,8 +974,9 @@ out, how many there are, and the label near them.
   `Teléfono: 612 345 678` (Spain). The digits stand in the groups of the
   module's table or behind a trunk `0`, or together (`Telefon 601555012`),
   but not together after an English word: `Call 202555014` lacks a digit.
-  Not read: dates and years (`Telefon 15032024`), opening hours (`Telefon
-  09-12 13-15`), amounts (`601 555 012,50`), and digits with another number
+  Not read: dates in either order (`Telefon 15032024`, `Fax 01-02-2024`) and
+  two years (`2019-2020`), opening hours (`Telefon 09-12 13-15`, `Tel. 08 00
+  16 00`), amounts (`601 555 012,50`), and digits with another number
   right next to them. Nine digits that such a label names are no `fr-siren`
   and no `aba-routing`, whose check one number in ten passes.
 - Ten or eleven digits with their only separator after the sixth, the

@@ -34,10 +34,20 @@ const PLANS: [(&[usize], u8); 8] = [
 const ENGLISH: [&str; 11] =
     ["phone", "telephone", "mobile", "cell", "fax", "call", "dial", "hotline", "helpline", "whatsapp", "my"];
 
-/// `20240315`, `15032024` and `2019 2020`.
-fn like_years(d: &[u8]) -> bool {
-    let year = |at: usize| matches!(&d[at..at + 2], b"19" | b"20");
-    d.len() == MIN_DIGITS && (year(0) || year(4))
+/// Whether eight digits are a date with its year from 1900 to 2099 in front
+/// or at the end (`20240315`, `15032024`, `03152024`), or two such years.
+pub(super) fn like_a_date(d: &[u8]) -> bool {
+    let two = |at: usize| (d[at] - b'0') * 10 + d[at + 1] - b'0';
+    let year = |at: usize| matches!(two(at), 19 | 20);
+    let date = |day: usize, month: usize| matches!(two(day), 1..=31) && matches!(two(month), 1..=12);
+    d.len() == MIN_DIGITS && ((year(0) && (date(6, 4) || year(4))) || (year(4) && (date(0, 2) || date(2, 0))))
+}
+
+/// Whether eight digits are two times of a day, as in opening hours: `08 00
+/// 16 00`, `0930-1745`. The minutes are a quarter of an hour.
+fn like_hours(d: &[u8]) -> bool {
+    let time = |t: &[u8]| &t[..2] < b"25".as_slice() && matches!(&t[2..4], b"00" | b"15" | b"30" | b"45");
+    d.len() == MIN_DIGITS && time(&d[..4]) && time(&d[4..]) && d[..4] < d[4..]
 }
 
 /// Four pairs with one separator throughout, or with a hyphen after the
@@ -60,13 +70,18 @@ pub(super) fn is_phone(written: &Written<'_>, text: &str, start: usize, end: usi
         return false;
     }
     if written.breaks & !1 == 0 {
-        return d[0] != b'1' && !like_years(d) && labelled_in_front(text, start, &ENGLISH);
+        return d[0] != b'1' && !like_a_date(d) && labelled_in_front(text, start, &ENGLISH);
     }
     let sizes = || written.groups();
     let planned = PLANS.iter().any(|(plan, first)| d[0] >= *first && sizes().eq(plan.iter().copied()));
     let trunk = d[0] == b'0' && written.no_single_digits() && sizes().next().is_some_and(|area| area > 1);
+    let hours = || match d[0] {
+        b'0' => sizes().eq([2, 2, 2, 2]) || (sizes().eq([4, 4]) && text[start..end].contains('-')),
+        _ => false,
+    };
     (planned || trunk)
-        && !(sizes().eq([4, 4]) && like_years(d))
+        && !((sizes().eq([4, 4]) || sizes().eq([2, 2, 4])) && like_a_date(d))
+        && !(hours() && like_hours(d))
         && !(sizes().eq([2, 2, 2, 2]) && !pairs(&text[start..end]))
         && !d.ends_with(b"000000")
         && labelled_in_front(text, start, &[])

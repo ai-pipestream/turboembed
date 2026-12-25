@@ -31,7 +31,7 @@ fn assert_marked(d: &PiiDetector, sources: &[&str]) {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-const PASSPORTS: [&str; 34] = [
+const PASSPORTS: [&str; 36] = [
     // Polish.
     "M\u{f3}j numer paszportu to [123456789].",
     "Numer mojego paszportu to [123456789].",
@@ -45,6 +45,8 @@ const PASSPORTS: [&str; 34] = [
     "Passnumret \u{e4}r [12345678].",
     "Pass nr [AA1234567]",
     "Passnr: [12345678]",
+    "Passnr: [20123456]",
+    "Passnr: [22192035]",
     // Danish.
     "Mit pasnummer er [123456789].",
     "Pasnummeret er [123456789].",
@@ -76,7 +78,7 @@ const PASSPORTS: [&str; 34] = [
     "Reisepassnummer [12345678]",
 ];
 
-const NO_PASSPORTS: [&str; 18] = [
+const NO_PASSPORTS: [&str; 19] = [
     // `pas` and `pass` in French, Dutch, Polish, English and German.
     "Je ne sais pas 123456789",
     "Ce n'est pas AB1234567.",
@@ -89,6 +91,7 @@ const NO_PASSPORTS: [&str; 18] = [
     // Eight digits that are a date, or that come before the word.
     "Passport 20240315",
     "passport 15032024",
+    "passport 03152024",
     "12345678 passport",
     "Paszport 19991231",
     // The word is part of another one, or too far away.

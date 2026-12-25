@@ -11,7 +11,7 @@ mod support;
 use support::*;
 use turbo_pii::{Extractor, Pack, PiiDetector, PiiKind};
 
-const PHONES: [&str; 48] = [
+const PHONES: [&str; 55] = [
     // Poland and the Czech Republic: nine digits.
     "Tel. 22 555 01 23",
     "Telefon: 601 555 012",
@@ -43,6 +43,10 @@ const PHONES: [&str; 48] = [
     "Ring meg p\u{e5} mobil 412 34 567!",
     "Telefonnummeret mitt er 22 55 01 23.",
     "Telefon 800 12 345",
+    // `20` or `19` where a date has its year, but no date.
+    "Tlf. 20123456",
+    "Tlf. 2012 3456",
+    "Tlf. 22192035",
     // Finland and Sweden: a trunk zero.
     "Puh. 09 555 0123",
     "Puh. (09) 555 0123",
@@ -51,6 +55,11 @@ const PHONES: [&str; 48] = [
     "Telefon: 08-555 01 23",
     "Telefon 08-12 34 56",
     "Tel 031-12 34 56",
+    // Groups of a date or of hours, with other digits.
+    "Tel 05-32-2024",
+    "Tel 05-13 20 24",
+    "Tel 08-00 16 10",
+    "Tel 08 60 16 00",
     "Mitt telefonnummer \u{e4}r 0470-123 45.",
     // Spain, Portugal, Belgium and Germany.
     "Tel\u{e9}fono: 612 345 678",
@@ -68,7 +77,7 @@ const PHONES: [&str; 48] = [
     "\u{feff}\u{10c}\u{ed}slo telefonu:\u{a0}601 555 012\u{201c}",
 ];
 
-const NOT_PHONES: [&str; 38] = [
+const NOT_PHONES: [&str; 55] = [
     // No word for a phone right before them.
     "22 555 01 23",
     "601 555 012",
@@ -87,9 +96,26 @@ const NOT_PHONES: [&str; 38] = [
     "Telefon 15032024",
     "Telefon 15-03-2024",
     "Telefon 2024-03-15",
+    "Telefon 03152024",
+    "Telefon 20192020",
+    "Telefon 2019 2020",
+    "Telefon 2024 0315",
+    "Call me on 05-03-2024.",
+    "Fax 01-02-2024",
+    "Tel: 01-02-2024",
+    "Tel: 09-30-1998",
+    "Telefon 03 05 2024",
+    "Zadzwo\u{144} 05-03-2024",
+    "Puh. 09 12 2023",
     "Telefon 2019-2020",
     "Telefon 09-12 13-15",
     "Telefon 08-16 09-14",
+    "Tel. 08 00 16 00",
+    "Tel. 08-00 16-30",
+    "Tel. 07 30 16 45",
+    "Tel. 08-00-16-00",
+    "Tel. 0800-1600",
+    "Tel. 0930-1745",
     "Telefon 200 000 000",
     "Telefon 1 234 567",
     "Telefon 601 555 012,50",

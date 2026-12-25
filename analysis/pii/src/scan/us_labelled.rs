@@ -26,6 +26,7 @@ use turbo_analysis::Span;
 use turbo_analysis_layers::{PiiEvidence, PiiKind, PiiKinds};
 
 use super::national::on_number_end;
+use super::phone_short::like_a_date;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start, on_word_start};
 use crate::window::{
@@ -169,8 +170,7 @@ fn passport_abroad(v: &str, letters: usize) -> bool {
 /// (`20240315`, `15032024`).
 fn eight_digits(v: &str) -> bool {
     let b = v.as_bytes();
-    let year = |at: usize| matches!(&b[at..at + 2], b"19" | b"20");
-    b.len() == 8 && b.iter().all(u8::is_ascii_digit) && !year(0) && !year(4)
+    b.len() == 8 && b.iter().all(u8::is_ascii_digit) && !like_a_date(b)
 }
 
 /// Whether a passport label stands before `start..end`: one after eight
