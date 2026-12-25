@@ -19,13 +19,14 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
-#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace turbo_hailo {
@@ -95,9 +96,39 @@ struct Slot {
 struct Configured {
     hailort::ConfiguredInferModel model;
     std::shared_ptr<std::atomic<int>> frames = std::make_shared<std::atomic<int>>(0);
+    std::unique_ptr<Configured> next = nullptr; // in a list to release, or in one to keep
 };
 
 class FrameReservations;
+
+/* Releases the configured models of a model's failed runs, one failure at a
+ * time, on a thread of its own. The thread is there from the load. So a run
+ * that fails needs neither a thread nor memory, which it might not get. */
+class Release {
+  public:
+    explicit Release(FrameReservations &frames);
+    ~Release();
+
+    /* Takes the configured models of one HEF, the failed run's last: they share
+     * the HEF's streams, and HailoRT ends frames only with the last of them.
+     * Beside another it waits for them. in_process says that HailoRT 4 runs
+     * them in this process. */
+    void start(std::unique_ptr<Configured> first, bool in_process);
+    /* Waits until what start took is released, or for so long. False if it is
+     * not released by then. */
+    bool wait_for(std::chrono::milliseconds time);
+    void wait();
+
+  private:
+    void work();
+
+    FrameReservations &frames_;
+    std::mutex mutex_;
+    std::condition_variable news_;
+    std::unique_ptr<Configured> going_;
+    bool in_process_ = false, busy_ = false, ended_ = false;
+    std::thread thread_; // last: it uses the others
+};
 
 enum class Execution { Standard, Direct10H, Scheduled10H1, Scheduled10H32 };
 std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst);
@@ -148,7 +179,7 @@ class Model {
     /* Releases the configured model after a run that failed. That ends the
      * frames the run left in flight, whose callbacks have run when this
      * returns, if the device still answers. If it does not, HailoRT goes on
-     * waiting for them on a thread of its own. And HailoRT takes no more
+     * waiting for them on release_'s thread. And HailoRT takes no more
      * frames on a configured model once it has refused a submission or
      * aborted the streams, so the next run needs a new one in any case
      * (ready). */
@@ -170,8 +201,9 @@ class Model {
     ~Model();
 
   private:
+    /* Throws std::system_error if there is no thread for release_. */
     Model(std::recursive_mutex &runs, std::vector<Model *> &loaded, FrameReservations &frames)
-        : runs_(runs), loaded_(loaded), frames_(frames) {}
+        : release_(std::make_shared<Release>(frames)), runs_(runs), loaded_(loaded), frames_(frames) {}
 
     /* Whether HailoRT counts the frames of both together: with its scheduler
      * on, models of one HEF share its streams. */
@@ -180,10 +212,11 @@ class Model {
     ModelDesc desc_;
     std::shared_ptr<hailort::InferModel> infer_;
     std::unique_ptr<Configured> configured_;
-    /* The release of the last configured model, if it took longer than a run
-     * waits for it. On a device that answers it takes 132 ms at most
+    std::shared_ptr<Release> release_;
+    /* Whichever model's release has the last configured model, if it took longer
+     * than a run waits for it. On a device that answers it takes 132 ms at most
      * (docs/hailo.md), and a silent firmware costs a second a control. */
-    std::shared_future<void> leaving_;
+    std::shared_ptr<Release> leaving_;
     std::chrono::milliseconds release_wait_{2000};
     Stream rows_, bias_, live_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;

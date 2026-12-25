@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
+#include <system_error>
 
 namespace turbo_hailo {
 
@@ -113,21 +114,70 @@ template <typename S> Failure describe(S &stream, const std::string &name, size_
     return {};
 }
 
-/* Releases configured models of one HEF, the failed run's last: they share the
- * HEF's streams, and HailoRT ends frames only with the last of them. Beside
- * another it waits for them. */
-void release(std::vector<std::unique_ptr<Configured>> going, FrameReservations &frames, bool in_process) {
-    for (auto &m : going) {
-        // HailoRT 4.23.0 gives up on frames that do not come back after 10 s
-        // for each place of its queue. If the device answers after that, it
-        // still calls them back, and on the model. So that model stays.
-        if (in_process) (void)m->model.shutdown();
-        if (in_process && *m->frames > 0) frames.keep(std::move(m));
-        m.reset();
-    }
+} // namespace
+
+void FrameReservations::keep(std::unique_ptr<Configured> model) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    model->next = std::move(kept_);
+    kept_ = std::move(model);
 }
 
-} // namespace
+Release::Release(FrameReservations &frames) : frames_(frames), thread_([this] { work(); }) {}
+
+Release::~Release() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ended_ = true;
+    }
+    news_.notify_all();
+    thread_.join();
+}
+
+void Release::start(std::unique_ptr<Configured> first, bool in_process) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        going_ = std::move(first);
+        in_process_ = in_process;
+        busy_ = true;
+    }
+    news_.notify_all();
+}
+
+bool Release::wait_for(std::chrono::milliseconds time) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    return news_.wait_for(lock, time, [this] { return !busy_; });
+}
+
+void Release::wait() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    news_.wait(lock, [this] { return !busy_; });
+}
+
+void Release::work() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    for (;;) {
+        news_.wait(lock, [this] { return busy_ || ended_; });
+        if (!busy_) return;
+        std::unique_ptr<Configured> m = std::move(going_);
+        lock.unlock();
+        while (m) {
+            std::unique_ptr<Configured> next = std::move(m->next);
+            // HailoRT 4.23.0 gives up on frames that do not come back after 10 s
+            // for each place of its queue. If the device answers after that, it
+            // still calls them back, and on the model. So that model stays.
+            try {
+                if (in_process_) (void)m->model.shutdown();
+            } catch (...) {
+                // Its frames say whether it can go.
+            }
+            if (in_process_ && *m->frames > 0) frames_.keep(std::move(m));
+            m = std::move(next);
+        }
+        lock.lock();
+        busy_ = false;
+        news_.notify_all();
+    }
+}
 
 std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst) {
     if (!hailo10h) return Execution::Standard;
@@ -156,7 +206,12 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
                     std::vector<Model *> &loaded, FrameReservations &frames, Execution mode, bool reclaims_refusals,
                     std::unique_ptr<Model> &out) {
     std::lock_guard<std::recursive_mutex> g(runs);
-    std::unique_ptr<Model> m(new Model(runs, loaded, frames));
+    std::unique_ptr<Model> m;
+    try {
+        m.reset(new Model(runs, loaded, frames));
+    } catch (const std::system_error &e) {
+        return fail(TURBO_E_RUNTIME, std::string("a thread to release the model on: ") + e.what());
+    }
     m->desc_ = desc;
     m->mode_ = mode;
     m->reclaims_refusals_ = reclaims_refusals && mode == Execution::Standard;
@@ -225,10 +280,10 @@ Model::~Model() {
     std::unique_lock<std::recursive_mutex> g(runs_);
     loaded_.erase(std::remove(loaded_.begin(), loaded_.end(), this), loaded_.end());
     configured_.reset();
-    if (leaving_.valid()) {
+    if (leaving_) {
         // The device's other models run meanwhile, and none finds this one.
         g.unlock();
-        leaving_.wait();
+        leaving_->wait();
         g.lock();
     }
     infer_.reset();
@@ -243,7 +298,7 @@ Failure Model::ready() {
         host_allocs += 2;
         return Failure{};
     };
-    if (leaving_.valid()) {
+    if (leaving_) {
         if (!direct()) {
             // HailoRT ends the frames of a HEF when the last of its models
             // goes, and could not while the device was silent. It tries again
@@ -251,7 +306,7 @@ Failure Model::ready() {
             std::unique_ptr<Configured> visitor;
             if (Failure f = configure(visitor)) return f;
         }
-        if (leaving_.wait_for(release_wait_) != std::future_status::ready)
+        if (!leaving_->wait_for(release_wait_))
             return fail(TURBO_E_RUNTIME, "the device still holds the frames of a run that failed");
         leaving_ = {};
     }
@@ -264,27 +319,20 @@ bool Model::shares(const Model &other) const {
 }
 
 void Model::drop() noexcept {
-    try {
-        // The others have no frame in flight: a run ends with its frames or
-        // drops them.
-        std::vector<std::unique_ptr<Configured>> going;
-        going.reserve(loaded_.size());
+    // The others have no frame in flight: a run ends with its frames or drops
+    // them.
+    std::unique_ptr<Configured> first = std::move(configured_);
+    for (Model *m : loaded_)
+        if (m != this && m->configured_ && shares(*m)) {
+            m->configured_->next = std::move(first);
+            first = std::move(m->configured_);
+        }
+    // HailoRT waits for minutes if the device went silent in the middle of the
+    // run. The caller is to hear of it before, and other models to run.
+    release_->start(std::move(first), reclaims_refusals_);
+    if (!release_->wait_for(release_wait_))
         for (Model *m : loaded_)
-            if (m != this && m->configured_ && shares(*m)) going.push_back(std::move(m->configured_));
-        going.push_back(std::move(configured_));
-        // HailoRT waits for minutes if the device went silent in the middle of
-        // the run. The caller is to hear of it before, and other models to run.
-        const std::shared_future<void> gone =
-            std::async(std::launch::async, release, std::move(going), std::ref(frames_), reclaims_refusals_);
-        if (gone.wait_for(release_wait_) != std::future_status::ready)
-            for (Model *m : loaded_)
-                if (shares(*m)) m->leaving_ = gone;
-    } catch (...) {
-        // No memory or no thread for that. What did not go already goes here.
-        for (Model *m : loaded_)
-            if (m != this && shares(*m)) m->configured_.reset();
-        configured_.reset();
-    }
+            if (shares(*m)) m->leaving_ = release_;
 }
 
 Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint32_t max_ranges,
