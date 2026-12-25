@@ -269,6 +269,15 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
+  (words cut where the case changes), and ModernBERT with
+  `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no
+  SPECIAL_UNK when it has a SPECIAL_PAD and its file names no unknown
+  token, a byte its vocabulary lacks then being dropped as upstream drops
+  it and `turbo_tokenizer_info.unk_id` being -1. The catalogue adds IBM's
+  `granite-embedding-small-english-r2` and
+  `granite-embedding-97m-multilingual-r2`, both downloaded only after
+  `--accept-terms` (#5031, docs/bundle.md, docs/zoo.md).
 - `turbo-bundle make` builds the BGE v1.5 bundles (small, base, large)
   with a second NPU graph, `openvino-embeddings-f16`, which starts at
   word embeddings gathered on the host. A load still takes the token-id

@@ -483,7 +483,7 @@ typedef struct turbo_tokenizer_info {
     int32_t  pad_id;    /* or -1 */
     int32_t  bos_id;
     int32_t  eos_id;
-    int32_t  unk_id;
+    int32_t  unk_id;    /* or -1: a bpe tokenizer may have none */
     char     kind[32];  /* wordpiece, bpe, unigram, sentencepiece */
     char     sha256[72];            /* hex, of the tokenizer file */
     char     manifest_sha256[72];   /* hex, of manifest.json */

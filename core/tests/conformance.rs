@@ -124,9 +124,10 @@ fn every_reference_case_matches_upstream() {
     conformance::check(&bundle(), device, precision());
 }
 
-/// The sealed tiny ModernBERT and nomic-bert (#1461) on the device, when
-/// its backend runs those families; a backend that does not is held to
-/// refusing them by core/tests/rotary_load.rs.
+/// The sealed tiny ModernBERT, its SiLU-gated twin, and nomic-bert
+/// (#1461) on the device, when its backend runs those families; a
+/// backend that does not is held to refusing them by
+/// core/tests/rotary_load.rs.
 #[test]
 fn the_rotary_bundles_match_upstream() {
     let backend = device_backend();
@@ -135,7 +136,7 @@ fn the_rotary_bundles_match_upstream() {
         return;
     }
     let _turn = turn();
-    for name in ["tiny-modernbert-bundle", "tiny-nomic-bundle"] {
+    for name in ["tiny-modernbert-bundle", "tiny-modernbert-silu-bundle", "tiny-nomic-bundle"] {
         conformance::check(&testdata().join(name), device, precision());
     }
 }
