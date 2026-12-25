@@ -131,15 +131,18 @@ pub(super) fn in_barred_bound(text: &str, starts: &[u32], ends: &[u32], lo: usiz
         !turbo_grammar::lang::es::affirms(k, |i, word| folded_word_eq(token_at(text, starts, ends, i), word))
     };
     let reach = lo.min(starts.len().saturating_sub(1));
-    let barred_sign = reach > 0 && {
-        let sign = text[ends[reach - 1] as usize..starts[reach] as usize].trim();
+    // The sign can stand before the article of the hour (`nunca > las 9:30`).
+    let article = reach > 1 && ["la", "las"].iter().any(|w| folded_word_eq(token_at(text, starts, ends, reach - 1), w));
+    let figure = reach - usize::from(article);
+    let barred_sign = figure > 0 && {
+        let sign = text[ends[figure - 1] as usize..starts[figure] as usize].trim();
         !sign.is_empty()
             && sign.chars().all(|c| matches!(c, '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}'))
-            && before_adverbs(text, starts, ends, reach).is_some_and(|k| {
+            && before_adverbs(text, starts, ends, figure).is_some_and(|k| {
                 negation(text, starts, ends, k)
                     && denies(k)
                     && (spanish || token_at(text, starts, ends, k).chars().count() > 3)
-                    && crate::spanish_clock::horizontal_gaps(text, starts, ends, k..reach - 1)
+                    && crate::spanish_clock::horizontal_gaps(text, starts, ends, k..figure - 1)
             })
     };
     barred_sign

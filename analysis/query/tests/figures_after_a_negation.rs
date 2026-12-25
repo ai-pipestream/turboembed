@@ -249,6 +249,48 @@ fn a_barred_bound_leaves_no_part_of_itself() {
     }
 }
 
+/// The hour of a barred bound goes and its day stays, a day in figures as
+/// well as a named one.
+#[test]
+fn a_barred_hour_leaves_its_day_in_figures() {
+    let paths = Paths::new("es");
+    for (text, day) in [
+        ("nunca antes de las 9 del día 15", Some("del día 15|XXXX-XX-15")),
+        ("nunca antes de las 9 del 15", Some("15|XXXX-XX-15")),
+        ("tampoco desde las 6 del 15", Some("15|XXXX-XX-15")),
+        ("jamás hasta las 20 del 12", Some("12|XXXX-XX-12")),
+        ("ni después de las 9:30 del quince", Some("quince|XXXX-XX-15")),
+        ("nunca > las 9 del 15", Some("15|XXXX-XX-15")),
+        ("nunca antes de las 9 del 15 del mes pasado", Some("15 del mes pasado|2026-06-15")),
+        ("nunca antes de las 9 del 15 del mes que viene", Some("15 del mes que viene|2026-08-15")),
+        ("nunca antes de las 9 del 15 de este mes", Some("15 de este mes|2026-07-15")),
+        // June has no 31st: the month is what is left, as without `nunca`.
+        ("nunca antes de las 9 del 31 del mes pasado", Some("31 del mes pasado|2026-06")),
+        ("nunca antes de las 9 del 15 de junio", Some("15 de junio|XXXX-06-15")),
+        ("nunca antes de las 9 del lunes 15", Some("lunes 15|XXXX-WXX-1")),
+        // Neither an amount nor the day of the bound itself is left over.
+        ("nunca antes de las 9 del 15 %", None),
+        ("nunca antes del 15", None),
+        ("nunca > las 9:30", None),
+    ] {
+        let read = |mentions: Vec<String>| -> Vec<String> {
+            let times = mentions.iter().filter(|m| !m.contains('%'));
+            times
+                .map(|m| {
+                    let parts: Vec<&str> = m.split('|').collect();
+                    format!("{}|{}", parts[0], parts[parts.len() - 1])
+                })
+                .collect()
+        };
+        let day: Vec<&str> = day.into_iter().collect();
+        assert_eq!(read(paths.one_pass(text).0), day, "{text}");
+        assert_eq!(read(paths.profile(text).0), day, "{text}");
+        assert_eq!(read(paths.document(text)), day, "{text}");
+    }
+    // With no negation the day stays in the bound.
+    assert_eq!(paths.document("antes de las 9 del 15"), ["antes de las 9 del 15|Before|XXXX-XX-15T09"]);
+}
+
 /// `no solo` is not only, `no mucho` is not long: the bound after them
 /// holds, and reads as it does without them.
 #[test]

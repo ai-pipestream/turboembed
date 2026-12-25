@@ -3,6 +3,7 @@
 //! See docs/grammar.md for examples.
 
 mod bare_hour;
+mod barred_day;
 mod clock;
 mod compose;
 mod date;
@@ -80,11 +81,13 @@ const HOUR_ART: Dim = Dim(NUMBER_DIMS + 43);
 pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 44);
 /// A Roman numeral, `i` to `xxx`, as a century is written: `siglo XXI`.
 pub(crate) const ROMAN: Dim = Dim(NUMBER_DIMS + 45);
-const DIMS: u16 = NUMBER_DIMS + 46;
+/// The day in figures of a barred hour: `15` in `nunca antes de las 9 del 15`.
+const BARRED_DAY: Dim = Dim(NUMBER_DIMS + 46);
+const DIMS: u16 = NUMBER_DIMS + 47;
 
 /// The dims whose values are times.
-const TIME_OUTPUT: [Dim; 17] =
-    [BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];
+const TIME_OUTPUT: [Dim; 18] =
+    [BARRED_DAY, BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];
 
 /// The Spanish time grammar.
 pub struct SpanishTimes {
@@ -140,6 +143,7 @@ impl Grammar for SpanishTimes {
                 compose::HACE_NEGATED,
                 compose::EN_NEGATED,
                 compose::LENGTHS,
+                barred_day::RULES,
                 duration::RULES,
                 set::RULES,
                 before,

@@ -313,6 +313,25 @@ const BOUND_REACH: usize = 12;
 /// stands on its own (`nunca antes de 9:30 hoy`), without its part of the
 /// day.
 fn rests_in_a_barred_bound(node: &Node, c: &Ctx<'_>) -> bool {
+    barred_bound_around(c, |clock, bound| {
+        bound.end >= node.end
+            && !(clock
+                && (DAYS.contains(&node.dim) || node.dim == DOM)
+                && !matches!(node.dim, DTP | PARTD | OF_PART | AMPM))
+    })
+}
+
+/// Whether the day in figures is the last word of a bound on a clock that a
+/// negation bars, as the 15th is in `nunca antes de las 9 del 15`: the hour
+/// is refused and its day stands.
+fn day_of_a_barred_clock(node: &Node, c: &Ctx<'_>) -> bool {
+    barred_bound_around(c, |clock, bound| clock && bound.end == node.end)
+}
+
+/// Whether a barred bound that opens before the mention passes `test`,
+/// which is told whether a clock ends between its relation word and the
+/// mention.
+fn barred_bound_around(c: &Ctx<'_>, test: impl Fn(bool, &Node) -> bool) -> bool {
     let ends_at = |from: usize, end: usize| {
         (from..end)
             .any(|i| [CLOCK, TPOINT, ATPOINT].iter().any(|&dim| c.nodes_at(i, dim).any(|n| n.end as usize <= end)))
@@ -321,11 +340,8 @@ fn rests_in_a_barred_bound(node: &Node, c: &Ctx<'_>) -> bool {
         // `a partir de` and `más tarde de` open a word before.
         let open = k.saturating_sub(usize::from(matches!(c.word(k), "partir" | "tarde")));
         relation_word(c, k)
-            && c.nodes_at(open, MODED).any(|bound| bound.end >= node.end)
             && denied(c, open)
-            && !(DAYS.contains(&node.dim)
-                && !matches!(node.dim, DTP | PARTD | OF_PART | AMPM)
-                && ends_at(k + 1, c.start))
+            && c.nodes_at(open, MODED).any(|bound| test(ends_at(k + 1, c.start), bound))
     })
 }
 
@@ -457,6 +473,9 @@ fn sign(c: &Ctx<'_>, i: usize) -> bool {
 /// Alone or after a sign it is a length: `película de 1h45`, `durante
 /// 2h30`, `maratón en 2h30`, `> 2h30`, `< 1h45 hoy` ([`signed_length`]).
 pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
+    if node.dim == BARRED_DAY {
+        return !day_of_a_barred_clock(node, c);
+    }
     // A negation that no rule took in: the mention alone states the
     // opposite, also beside a day (`nunca antes de 9.30 hoy`), and so does
     // its figure without the cue (`15h30 hoy`).
