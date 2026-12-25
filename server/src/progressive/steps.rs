@@ -1,7 +1,8 @@
 //! Built-in first-party [`turbo_analysis::Annotator`] step registration for
 //! `AnalyzeDocumentProgressive` (issues `#1218`, `#1302`, `#1325`).
 
-use turbo_analysis::{Analyzer, Document};
+use turbo_analysis::{Analyzer, Document, Key};
+use turbo_analysis_layers::Entities;
 use turbo_gliner::ExtractionSchema;
 use turbo_relation::ZeroShotRelationConfig;
 
@@ -242,6 +243,18 @@ pub(crate) fn compile_pipeline(
     compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, None), vocabulary)
 }
 
+/// The least score a default entity needs for a step that takes each for
+/// sure: a place's where the place-name step writes the default entities, in
+/// this run or in the one that made `initial_doc`, since it reports the names
+/// it doubts as well.
+pub(super) fn least_entity_score(initial_doc: &Document, step_names: &[&str], geo_instance: &str) -> f64 {
+    let default = Key::<Entities>::DEFAULT;
+    if geo_instance == default.name && step_names.iter().copied().any(rule_entities::is_geo_step) {
+        return turbo_analysis_layers::PLACE_SCORE;
+    }
+    turbo_analysis_layers::least_entity_score(initial_doc, default.id())
+}
+
 fn compile_pipeline_with(
     initial_doc: &Document,
     step_names: &[&str],
@@ -261,8 +274,13 @@ fn compile_pipeline_with(
     let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
     let step_names = expanded.as_slice();
     let who = who(profile_name);
-    let head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
+    let mut head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
     let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
+    let geo_instance = rule_entities::Plan::geo_instance(rule_plan.as_ref(), gliner.is_some());
+    let least = least_entity_score(initial_doc, step_names, geo_instance);
+    if let Some(plan) = &mut head_plan {
+        plan.least_entity_score = least;
+    }
     // The cased branch is built only for a step that reads cased text.
     let has_cased_reader =
         step_names.iter().any(|&s| builtin::reads_cased_view(s) || rule_entities::reads_cased_view(s));
@@ -282,7 +300,8 @@ fn compile_pipeline_with(
         }
         if name == "turbo:zero-shot-relations" {
             let (model, config) = relation.as_ref().expect("relation step resolved");
-            builder = relations::add(builder, model.clone(), config.clone())?;
+            let config = ZeroShotRelationConfig { min_entity_score: least, ..config.clone() };
+            builder = relations::add(builder, model.clone(), config)?;
             continue;
         }
         match norm.add_step(builder, name) {
@@ -347,13 +366,7 @@ fn compile_pipeline_with(
             builder = next_builder;
             continue;
         }
-        let text_cx = builtin::BuiltinTextCx {
-            initial_doc,
-            norm: &norm,
-            step_names,
-            learned_sentences,
-            geo_instance: rule_entities::Plan::geo_instance(rule_plan.as_ref(), gliner.is_some()),
-        };
+        let text_cx = builtin::BuiltinTextCx { initial_doc, norm: &norm, step_names, learned_sentences, geo_instance };
         builder = builtin::add_builtin_text_step(next_builder, name, &text_cx)?;
     }
 

@@ -159,12 +159,13 @@ fn family(a: &Architecture) -> u32 {
         (Family::Bert, Activation::GeluErf, PositionEmbedding::Absolute) => TURBO_FAMILY_BERT,
         (Family::Roberta, Activation::GeluErf, PositionEmbedding::Absolute) => TURBO_FAMILY_ROBERTA,
         (Family::DebertaV2, Activation::GeluErf, PositionEmbedding::Relative) => TURBO_FAMILY_DEBERTA_V2,
-        (Family::Modernbert, Activation::GeluErf, PositionEmbedding::Rotary) => TURBO_FAMILY_MODERNBERT,
+        (Family::Modernbert, Activation::GeluErf | Activation::Silu, PositionEmbedding::Rotary) => {
+            TURBO_FAMILY_MODERNBERT
+        }
         (Family::NomicBert, Activation::Silu, PositionEmbedding::Rotary) => TURBO_FAMILY_NOMIC_BERT,
         (Family::Bert | Family::Roberta | Family::DebertaV2, Activation::Silu, _)
         | (Family::Bert | Family::Roberta, _, PositionEmbedding::Relative | PositionEmbedding::Rotary)
         | (Family::DebertaV2, _, PositionEmbedding::Absolute | PositionEmbedding::Rotary)
-        | (Family::Modernbert, Activation::Silu, _)
         | (Family::NomicBert, Activation::GeluErf, _)
         | (Family::Modernbert | Family::NomicBert, _, PositionEmbedding::Absolute | PositionEmbedding::Relative) => {
             unreachable!("validate_positions pairs each family with its activation and position embedding")

@@ -522,3 +522,6 @@ fn natural_prose_source_gold_is_exact_and_never_snapped() {
         assert!(bad.into_source_boundary_v1().is_err());
     }
 }
+
+#[path = "sentences/preflight.rs"]
+mod preflight;

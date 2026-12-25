@@ -217,5 +217,6 @@ fn source_sentence_kind_is_explicit_and_unknown_versions_are_refused() {
         m["heads"][0]["kind"] = json!("HEAD_SOURCE_SENTENCE_BOUNDARY_V1");
         m["heads"][0]["labels"] = json!(["O", "last"]);
     });
-    assert!(Bundle::open(&wrong).is_err());
+    let Err(e) = Bundle::open(&wrong) else { panic!("wrong V1 labels accepted") };
+    assert!(e.message.contains("HEAD_SOURCE_SENTENCE_BOUNDARY_V1's labels"), "{}", e.message);
 }

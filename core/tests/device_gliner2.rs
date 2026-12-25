@@ -5,15 +5,15 @@
 use turbo::device::Device;
 use turbo::device::gliner::LinearWeights;
 use turbo::device::gliner2::{Gliner2Head, Gliner2Weights, TransformerLayerWeights};
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use turbo::device::gliner2::{TaskSpec, Work as Gliner2Work};
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use turbo::head::sigmoid;
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use turbo::status::DEVICE_NOT_FOUND;
 use turbo::status::{INVALID_ARGUMENT, INVALID_SHAPE, UNSUPPORTED};
 
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 const PARITY_BOUND: f32 = 1e-4;
 
 struct Rng(u64);
@@ -45,12 +45,12 @@ impl OwnedLinear {
         LinearWeights { weight: &self.w, bias: &self.b, out_dim: self.out_dim, in_dim: self.in_dim }
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     fn apply_one(&self, x: &[f32], relu: bool) -> Vec<f32> {
         self.apply_rows(x, 1, relu)
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     fn apply_rows(&self, x: &[f32], rows: usize, relu: bool) -> Vec<f32> {
         let mut out = vec![0.0f32; rows * self.out_dim];
         for r in 0..rows {
@@ -106,7 +106,7 @@ impl OwnedLayer {
         }
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     fn apply(&self, x: &mut [f32], n: usize) {
         let m = self.out_proj.out_dim;
         let hd = m / 4;
@@ -219,7 +219,7 @@ impl Gliner2Fx {
         }
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     fn cpu_task(&self, words: &[f32], n_words: usize, task: &TaskSpec<'_>) -> (usize, usize, Vec<f32>) {
         let d = self.d;
         let cl = self.c1.apply_one(&self.c0.apply_one(task.p_row, true), false);
@@ -284,11 +284,13 @@ impl Gliner2Fx {
 #[test]
 fn gliner2_head_refuses_unsupported_devices_and_bad_shapes() {
     let mut g2 = Gliner2Fx::make(16, 4, 11);
-    for dev in [Device::Cpu, Device::LevelZero(0), Device::Metal(0)] {
+    for dev in [Device::Cpu, Device::Metal(0)] {
         assert_eq!(Gliner2Head::new(dev, &g2.weights()).err().unwrap().code, UNSUPPORTED);
     }
     #[cfg(not(feature = "cuda"))]
     assert_eq!(Gliner2Head::new(Device::Cuda(0), &g2.weights()).err().unwrap().code, UNSUPPORTED);
+    #[cfg(not(feature = "levelzero"))]
+    assert_eq!(Gliner2Head::new(Device::LevelZero(0), &g2.weights()).err().unwrap().code, UNSUPPORTED);
     g2.pos[2] = f32::INFINITY;
     assert_eq!(Gliner2Head::new(Device::Cpu, &g2.weights()).err().unwrap().code, INVALID_ARGUMENT);
     g2.pos[2] = 0.0;
@@ -297,19 +299,17 @@ fn gliner2_head_refuses_unsupported_devices_and_bad_shapes() {
     assert_eq!(Gliner2Head::new(Device::Cpu, &bad).err().unwrap().code, INVALID_SHAPE);
 }
 
-#[cfg(feature = "cuda")]
-#[test]
-fn cuda_gliner2_matches_cpu_reference_within_1e_4() {
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
+fn check_gliner2_matches_cpu_reference(dev: Device, missing: Device, backend: &str) {
     let g2 = Gliner2Fx::make(36, 6, 33);
-    let head2 = match Gliner2Head::new(Device::Cuda(0), &g2.weights()) {
+    let head2 = match Gliner2Head::new(dev, &g2.weights()) {
         Ok(h) => h,
         Err(e) if e.code == DEVICE_NOT_FOUND => {
-            assert!(turbo_pins::device_skip_allowed("cuda"), "CUDA required: {}", e.message);
+            assert!(turbo_pins::device_skip_allowed(backend), "{backend} required: {}", e.message);
             return;
         }
-        Err(e) => panic!("unexpected CUDA error: {e}"),
+        Err(e) => panic!("unexpected {backend} error: {e}"),
     };
-    let dev = Device::Cuda(0);
     assert_eq!((head2.device(), head2.width(), head2.max_width()), (dev, 36, 6));
     let mut w2 = Gliner2Work::default();
     let mut rng = Rng(44);
@@ -350,10 +350,22 @@ fn cuda_gliner2_matches_cpu_reference_within_1e_4() {
         }
     }
     assert!(worst2 <= PARITY_BOUND, "GLiNER2 max logit diff {worst2:e} > {PARITY_BOUND:e}");
-    assert_eq!(Gliner2Head::new(Device::Cuda(99), &g2.weights()).err().unwrap().code, DEVICE_NOT_FOUND);
+    assert_eq!(Gliner2Head::new(missing, &g2.weights()).err().unwrap().code, DEVICE_NOT_FOUND);
     let mut bad_words = vec![0.1f32; 36];
     bad_words[7] = f32::NAN;
     assert_eq!(head2.run(&bad_words, 1, &specs[..1], &mut w2).unwrap_err().code, INVALID_ARGUMENT);
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_gliner2_matches_cpu_reference_within_1e_4() {
+    check_gliner2_matches_cpu_reference(Device::Cuda(0), Device::Cuda(99), "cuda");
+}
+
+#[cfg(feature = "levelzero")]
+#[test]
+fn levelzero_gliner2_matches_cpu_reference_within_1e_4() {
+    check_gliner2_matches_cpu_reference(Device::LevelZero(0), Device::LevelZero(99), "levelzero");
 }
 
 #[cfg(feature = "cuda")]

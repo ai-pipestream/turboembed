@@ -13,6 +13,8 @@ turbo-analysis = { path = "../core" }
 turbo-analysis-layers = { path = "../layers" }
 # Letter and currency classes for the lexer and the rules.
 turbo-unicode = { path = "../unicode" }
+# The ISO currency codes the money reader takes after an amount.
+turbo-numeric = { path = "../numeric" }
 
 [build-dependencies]
 turbo-analysis = { path = "../core" }

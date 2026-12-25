@@ -94,7 +94,10 @@ counts and primary items belong to the raw bin; display projection does not
 resample or reaggregate them.
 
 `count` counts distinct overlapping source items. Multiple fragments of one
-item contribute once. Token, entity and PII density all use that count as the
+item contribute once. The entity lane leaves out the names that the
+place-name step (`turbo-geo:names`) doubts, those with a score below 0.80:
+they add to no count and are no `primary_item`, which is still an index in
+the whole layer. Token, entity and PII density all use that count as the
 score and the lowest item index as `primary_item`. Scored lanes choose the
 score with greatest absolute magnitude, preserving its sign; ties choose the
 lowest original item index. Uncovered raw bins have score/count 0 and no
@@ -104,7 +107,7 @@ come directly from shared segment scores.
 | Kind | Shared item/coverage semantics |
 |---|---|
 | `TokenDensity` | Number of covering tokens. |
-| `EntityDensity` | Number of covering entities. |
+| `EntityDensity` | Number of covering entities, without the names that the place-name step doubts. |
 | `PiiDensity` | Number of covering PII mentions. |
 | `SentimentPolarity` | Positive minus negative when both labels exist; otherwise a signed best score for exact positive/pos or negative/neg labels. Other labels contribute no sentiment item. |
 | `IncivilityScore` | Maximum of the six abuse scores for sentence, chunk or structure-block targets. |

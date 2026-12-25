@@ -132,6 +132,15 @@ fn add_flag_emoji_votes(text: &str, weights: &mut Weights) {
 /// Aggregates resolved location mentions, English country-name mentions and
 /// country flag emojis into the document-scoped `turbo:regions` ballot
 /// (`opennlp.tools.geo.DocumentRegionAnnotator`).
+///
+/// Each location entity votes, whatever its own score: a resolved one with
+/// the confidence of its [`Locations`] row, which says how sure the geocoder
+/// is of the city and not whether the text means a city at all. The entities
+/// must therefore be places already. Those of
+/// [`NameAnnotator`](crate::NameAnnotator) are with a score of
+/// [`PLACE_SCORE`](crate::PLACE_SCORE) or more; a doubtful one, such as a
+/// person's family name, can give the vote to a country the text does not
+/// name.
 pub struct DocumentRegionAnnotator {
     location_types: HashSet<String>,
 }

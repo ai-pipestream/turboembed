@@ -11,7 +11,9 @@
 //! - Passports of other countries (`passport-number`): the layouts in
 //!   [`passport_abroad`], read only with a passport label in the word
 //!   window. The label may be German, French, Spanish, Italian, Portuguese
-//!   or Dutch.
+//!   or Dutch. The second pass adds Polish, Swedish, Danish, Norwegian,
+//!   Finnish and Czech labels, and eight digits, which need the label before
+//!   them and must not be a date.
 //! - Driver's licences (`us-drivers-licence`): the shapes the states issue,
 //!   taken together: seven to thirteen digits, one or two capital letters
 //!   and four to fourteen digits, or two digits, three capitals and five
@@ -25,11 +27,10 @@ use turbo_analysis::Span;
 use turbo_analysis_layers::{PiiEvidence, PiiKind, PiiKinds};
 
 use super::national::on_number_end;
+use super::phone_short::like_a_date;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start, on_word_start};
-use crate::window::{
-    default_labels, default_window, find_any_label, find_label, has_kind_label, words_after, words_before,
-};
+use crate::window::{find_any_label, find_first_label, has_first_label, has_kind_label, words_after, words_before};
 
 /// The USPS codes of the states, the District of Columbia, the
 /// territories and the armed forces.
@@ -77,13 +78,16 @@ pub(crate) fn scan(text: &str, kinds: PiiKinds, hits: &mut Hits) {
                 hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
             }
         }
-        if want_passport
-            && end - i == value.len()
-            && !passport_shape(&value, letters)
-            && passport_abroad(&value, letters)
-            && has_kind_label(text, Span::new(i as u32, end as u32), PiiKind::PassportNumber)
-        {
-            hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
+        if want_passport && end - i == value.len() && !passport_shape(&value, letters) {
+            let span = Span::new(i as u32, end as u32);
+            let abroad = passport_abroad(&value, letters);
+            if abroad && has_first_label(text, span, PiiKind::PassportNumber) {
+                hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
+            } else if (abroad && has_kind_label(text, span, PiiKind::PassportNumber))
+                || (eight_digits(&value) && passport_label_before(text, i))
+            {
+                hits.add_more(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
+            }
         }
         if want_licence && licence_shape(&value, letters, digits) {
             hits.add(i, end, PiiKind::UsDriversLicence, PiiEvidence::Shape, |s| s.push_str(&value));
@@ -163,13 +167,25 @@ fn passport_abroad(v: &str, letters: usize) -> bool {
     }
 }
 
+/// The eight digits of a Swedish, Norwegian or Czech passport, and no date
+/// (`20240315`, `15032024`).
+fn eight_digits(v: &str) -> bool {
+    let b = v.as_bytes();
+    b.len() == 8 && b.iter().all(u8::is_ascii_digit) && !like_a_date(b)
+}
+
+/// Whether a passport label stands before `start`: one after eight digits more
+/// often belongs to the next number.
+fn passport_label_before(text: &str, start: usize) -> bool {
+    has_kind_label(&text[..start], Span::new(start as u32, start as u32), PiiKind::PassportNumber)
+}
+
 /// Whether the passport label near `start..end` names the United States:
 /// the word or the two words before the label or after it do. `US` counts
 /// in capitals only (`give us passport 538194027`).
 fn passport_of_the_us(text: &str, start: usize, end: usize) -> bool {
     let span = Span::new(start as u32, end as u32);
-    let (labels, window) = (default_labels(PiiKind::PassportNumber), default_window(PiiKind::PassportNumber));
-    let Some(label) = find_label(text, span, labels, window) else { return false };
+    let Some(label) = find_first_label(text, span, PiiKind::PassportNumber) else { return false };
     let named = |words: &[&str]| match words {
         ["US" | "USA" | "U.S" | "U.S.A"] => true,
         [one] => one.eq_ignore_ascii_case("american"),

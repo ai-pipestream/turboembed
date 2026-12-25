@@ -183,6 +183,23 @@ pii_kinds! {
     City = 45, "city", 450;
     /// A passport number next to a passport label that names no country.
     PassportNumber = 46, "passport-number", 460;
+    /// A Polish PESEL: a birth date, a serial number and a check digit.
+    PlPesel = 47, "pl-pesel", 470;
+    /// A Swedish personnummer or samordningsnummer, Luhn checked.
+    SePersonnummer = 48, "se-personnummer", 480;
+    /// A Danish CPR number after a label: a birth date and four digits, which
+    /// have no check.
+    DkCpr = 49, "dk-cpr", 490;
+    /// A Norwegian fødselsnummer or D-number, double mod-11 checked.
+    NoFodselsnummer = 50, "no-fodselsnummer", 500;
+    /// A Finnish henkilötunnus, mod-31 checked.
+    FiHenkilotunnus = 51, "fi-henkilotunnus", 510;
+    /// A Dutch burgerservicenummer after a label, mod-11 checked.
+    NlBsn = 52, "nl-bsn", 520;
+    /// An Italian codice fiscale of a person, mod-26 checked.
+    ItCodiceFiscale = 53, "it-codice-fiscale", 530;
+    /// A Czech or Slovak rodné číslo, mod-11 checked.
+    CzRodneCislo = 54, "cz-rodne-cislo", 540;
 }
 
 /// The first codec kind code of a custom kind: code `CUSTOM_CODE_BASE + i`
@@ -191,7 +208,7 @@ pub const CUSTOM_CODE_BASE: u32 = 1 << 16;
 
 impl PiiKind {
     /// The largest built-in id; a [`PiiKinds`] bit set holds ids up to 127.
-    pub const MAX_BUILTIN_ID: u16 = 46;
+    pub const MAX_BUILTIN_ID: u16 = 54;
 
     /// Every built-in kind, in id order.
     pub fn builtins() -> impl Iterator<Item = PiiKind> {
@@ -289,6 +306,11 @@ impl PiiKinds {
 
     pub const fn union(self, other: PiiKinds) -> PiiKinds {
         PiiKinds(self.0 | other.0)
+    }
+
+    /// The kinds that are in both sets.
+    pub const fn intersection(self, other: PiiKinds) -> PiiKinds {
+        PiiKinds(self.0 & other.0)
     }
 
     /// The id bits: bit `id` is set for each member.

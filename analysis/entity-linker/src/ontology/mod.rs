@@ -2,11 +2,11 @@
 //! and Apache Ossie YAML), batched device concept embedding, and dense + alias
 //! [`KbProvider`](crate::KbProvider) candidate generation.
 
-mod build;
+pub(crate) mod build;
 mod embed;
 mod entry;
 mod iri;
-mod occurrences;
+pub(crate) mod occurrences;
 mod ossie;
 mod provider;
 mod rdfxml;

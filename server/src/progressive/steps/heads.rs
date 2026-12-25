@@ -431,6 +431,9 @@ pub(super) struct Plan {
     /// morphology, lemma and dependency steps then read its words and
     /// write the word-anchored layers (#4476).
     pub(super) words: bool,
+    /// The least score a default entity needs for the relation and the
+    /// coreference step.
+    pub(super) least_entity_score: f64,
 }
 
 fn ambiguous_output(a: &str, b: &str, layer: &str) -> Failure {
@@ -473,7 +476,8 @@ pub(super) fn plan(cx: Option<&EmbedContext>, step_names: &[&str], who: &str) ->
     let entities = if has_rule_entities { super::rule_entities::TAGGER_ENTITIES_INSTANCE } else { "" };
     let spans =
         if has_rule_entities || has(HeadStep::Entities) || rule_entities.is_some() { SPANS_INSTANCE } else { "" };
-    Ok(Some(Plan { group, entities, spans, learned_sentences: has(HeadStep::Sentences), words: has(HeadStep::Words) }))
+    let (learned_sentences, words) = (has(HeadStep::Sentences), has(HeadStep::Words));
+    Ok(Some(Plan { group, entities, spans, learned_sentences, words, least_entity_score: 0.0 }))
 }
 
 /// Adds the head step `name` to `builder`, when it is one.

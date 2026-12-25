@@ -61,9 +61,9 @@ impl PiiSeverity {
         use PiiKind::*;
         match kind {
             Jwt | AwsAccessKey | GithubToken | UrlCredential | Card | UsSsn | UsItin | UkNhs | DeSteuerId | EsDni
-            | EsNie | DePersonalausweis | FrNir | BrCpf | CaSin | UsPassport | UsDriversLicence | PassportNumber => {
-                PiiSeverity::Critical
-            }
+            | EsNie | DePersonalausweis | FrNir | BrCpf | CaSin | UsPassport | UsDriversLicence | PassportNumber
+            | PlPesel | SePersonnummer | DkCpr | NoFodselsnummer | FiHenkilotunnus | NlBsn | ItCodiceFiscale
+            | CzRodneCislo => PiiSeverity::Critical,
             Iban => PiiSeverity::High,
             Email | Phone | StreetAddress | Imei | Mac | Ipv4 | Ipv6 | BtcAddress | EthAddress | Vin | Custom(_) => {
                 PiiSeverity::Medium
@@ -120,7 +120,8 @@ impl PiiSuggestedRewrite {
             Card | Iban => PiiSuggestedRewrite::KeepLastFour,
             Imei | UsSsn | UsItin | UkNhs | DeSteuerId | EsDni | EsNie | EsCif | DePersonalausweis | FrNir
             | FrSiren | FrSiret | BrCpf | BrCnpj | Bic | CaSin | AbaRouting | Vin | TrackingNumber | UsEin
-            | UsPassport | UsDriversLicence | UsZip | PhoneExtension | PassportNumber => {
+            | UsPassport | UsDriversLicence | UsZip | PhoneExtension | PassportNumber | PlPesel | SePersonnummer
+            | DkCpr | NoFodselsnummer | FiHenkilotunnus | NlBsn | ItCodiceFiscale | CzRodneCislo => {
                 PiiSuggestedRewrite::MaskKeepFormat
             }
         }

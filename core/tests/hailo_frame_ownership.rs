@@ -85,15 +85,37 @@ fn session_release_and_reopen_follow_job_completion() {
     assert!(Command::new(exe).env("TURBO_HAILO_FRAME_TIMEOUT_MS", "0").status().unwrap().success());
 }
 
+/// The real model and session over a stand-in that ends frames as HailoRT
+/// does. Whatever goes wrong with whichever frame of a run, the same session
+/// and every other one run rightly afterwards (#5022).
+#[test]
+#[ignore = "needs HailoRT C++ headers; set TURBO_HAILORT_ROOT"]
+fn a_failed_run_leaves_nothing_to_the_next() {
+    let (_temp, exe) = link_with_embed("tests/hailo_host/failed_run.cpp", "failed-run");
+    assert!(Command::new(exe).status().unwrap().success());
+}
+
 /// The backend's device registry with HailoRT's scan and VDevice creation
 /// stubbed: each physical device ID reaches its own frame table, a second
 /// handle and a reopen reach the same one, and the retired count covers
-/// every device.
+/// every device. Listing the devices has HailoRT 4 wait for a run's frames,
+/// unless there are none or the caller has said otherwise; HailoRT 5 needs no
+/// telling.
 #[test]
 #[ignore = "needs HailoRT C++ headers; set TURBO_HAILORT_ROOT"]
 fn backend_gives_each_physical_device_its_own_frame_table() {
     let (_temp, exe) = link_with_embed("tests/hailo_host/devices.cpp", "devices");
-    assert!(Command::new(exe).status().unwrap().success());
+    let runs =
+        [("5", None, "", None), ("4", None, "1", None), ("4", Some("0"), "0", None), ("4", None, "", Some("none"))];
+    for (hailort, given, after, scan) in runs {
+        let mut run = Command::new(&exe);
+        run.args([hailort, after]).args(scan).env_remove("HAILO_DISABLE_IDLE_OPT");
+        if let Some(value) = given {
+            run.env("HAILO_DISABLE_IDLE_OPT", value);
+        }
+        let status = run.status().unwrap();
+        assert!(status.success(), "HailoRT {hailort}, HAILO_DISABLE_IDLE_OPT {given:?}, devices {scan:?}");
+    }
 }
 
 /// glibc unloads an unused DSO. Exercise a clean close before and after

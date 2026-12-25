@@ -1,0 +1,10 @@
+== granite-embedding-small-english-r2-document 2026-12-24T22:01:40Z 1546aa11b96fe37bb918130d07f738ca01fae901 load 50.06 42.76 44.26
+target/release/turbo-eval run --bundle <bundles>/granite-embedding-small-english-r2 --sets scifact,nfcorpus,arguana,qasper --cache <cache> --device cpu --out <records>/granite-embedding-small-english-r2-document --chunker document
+set arguana: 5 judgements name a document the set does not have and are kept, never retrieved
+set qasper: 21 judgements could not be placed in their document and are left out
+<records>/granite-embedding-small-english-r2-document/scifact.json
+<records>/granite-embedding-small-english-r2-document/nfcorpus.json
+<records>/granite-embedding-small-english-r2-document/arguana.json
+<records>/granite-embedding-small-english-r2-document/qasper.json
+wall 1215.69 s maxrss 1555848 KB
+exit 0 load 92.75 95.96 82.15

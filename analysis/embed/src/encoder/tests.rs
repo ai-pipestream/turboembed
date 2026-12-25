@@ -116,3 +116,58 @@ fn a_pooled_encoder_has_no_sibling() {
     assert_eq!(e.code, UNSUPPORTED);
     assert!(e.message.contains("takes its sessions from its pool"), "{e}");
 }
+
+/// A pooled encoder tells the session it was lent, once a pass, that the pass
+/// has ended, and nothing of a write that was refused: no pass follows it.
+/// That a pass which failed is told as one is the server's test, which has a
+/// device that fails (`server/src/state/down_tests.rs`).
+#[test]
+fn a_lent_session_hears_of_each_pass_on_it() {
+    struct Lending {
+        session: *mut turbo_session,
+        heard: std::sync::Mutex<Vec<bool>>,
+    }
+    // SAFETY: one encoder on one thread uses the session.
+    unsafe impl Send for Lending {}
+    unsafe impl Sync for Lending {}
+    struct Lent<'a>(&'a Lending);
+    impl PooledSession for Lent<'_> {
+        fn as_ptr(&self) -> *mut turbo_session {
+            self.0.session
+        }
+
+        fn ran(&self, ok: bool) {
+            self.0.heard.lock().unwrap().push(ok);
+        }
+    }
+    impl SessionSource for Lending {
+        fn acquire(&self, _: u32) -> Result<Box<dyn PooledSession + '_>, Error> {
+            Ok(Box::new(Lent(self)))
+        }
+    }
+
+    let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-bert-bundle");
+    let o = EncoderOptions { max_batch: 2, cpu_threads: 1, ..Default::default() };
+    let own = Encoder::open(&bundle, &o).unwrap();
+    let mut session: turbo_session_info = unsafe { std::mem::zeroed() };
+    session.struct_size = size_of::<turbo_session_info>() as u32;
+    let mut err = turbo_error::empty();
+    check(unsafe { turbo_session_get_info(own.session, &mut session, &mut err) }, &err).unwrap();
+    let lending = std::sync::Arc::new(Lending { session: own.session, heard: Default::default() });
+    let mut pooled = Encoder::from_pool(lending.clone(), own.model_info, session, own.device.clone(), 0, &o).unwrap();
+    let heard = || std::mem::take(&mut *lending.heard.lock().unwrap());
+
+    let mut rows = Rows::new(pooled.info().max_seq, 0);
+    rows.push(&[&[101, 2023, 2003, 102]]);
+    let (inside, past) =
+        ([turbo_token_range { row: 0, start: 1, end: 3 }], [turbo_token_range { row: 0, start: 1, end: 9 }]);
+    let mut out = Vec::new();
+    pooled.run_rows(&rows, false, &mut out).unwrap();
+    pooled.run_ranges(&rows, &inside, &mut out).unwrap();
+    pooled.run_layer_ranges(&rows, &inside, 2, &mut out).unwrap();
+    assert_eq!(heard(), [true; 3]);
+    pooled.run_layer_alone(&rows, &inside, 2, &mut out).unwrap();
+    assert_eq!(heard(), [true], "one pass, whether the device reads one layer alone or every layer");
+    pooled.run_ranges(&rows, &past, &mut out).unwrap_err();
+    assert_eq!(heard(), [false; 0], "a refused write");
+}

@@ -1599,4 +1599,3 @@ export enum SearchQualityKind {
  */
 export const SearchQualityKindSchema: GenEnum<SearchQualityKind> = /*@__PURE__*/
   enumDesc(file_turbo_search_projection, 2);
-

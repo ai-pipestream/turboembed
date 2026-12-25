@@ -23,6 +23,8 @@
 //! for empty bins. They describe minimap geometry, not guaranteed text
 //! slices or boundaries for UTF-16/code-point conversion. Exact mode
 //! uses the validated input boundaries and remains UTF-8 aligned.
+//! The entity lane leaves out the entities below their layer's
+//! [`least_entity_score`]: the names that the place-name step doubts.
 //! A density segment's score is its
 //! covering item count; a scored segment's score is its primary item's
 //! (largest by absolute value, ties to the lowest item index); an
@@ -35,7 +37,7 @@ use std::num::NonZeroU32;
 use turbo_analysis::{Document, Error, Key, KeyId, Layer, Span, TextSpans, ViewId};
 
 use crate::sentiment::{EmotionLayer, Incivility};
-use crate::{Categories, Chunks, Entities, Pii, Sentences, Tokens};
+use crate::{Categories, Chunks, Entities, Pii, Sentences, Tokens, least_entity_score};
 
 mod buckets;
 mod instances;
@@ -229,7 +231,8 @@ fn frags_of(ts: &TextSpans<'_>, item: usize) -> Vec<(u32, u32)> {
     }
 }
 
-/// A density lane over a positional layer's own span columns.
+/// A density lane over a positional layer's own span columns, without the
+/// entities that the place-name step doubts.
 #[allow(clippy::too_many_arguments)]
 fn spanned_lane(
     doc: &Document,
@@ -241,7 +244,13 @@ fn spanned_lane(
     ts: TextSpans<'_>,
 ) -> Result<HeatmapLane, Error> {
     check_source_view(key, ts.view, view)?;
+    let least = least_entity_score(doc, key);
+    let entities = match kind {
+        HeatmapLaneKind::EntityDensity => doc.get_key(&Key::<Entities>::named(key.name)),
+        _ => None,
+    };
     let items: Vec<Item> = (0..ts.start.len())
+        .filter(|&i| entities.is_none_or(|e| !e.is_below(i, least)))
         .map(|i| Item { source: i as u32, score: 0.0, view: ts.view, frags: frags_of(&ts, i) })
         .collect();
     finish_lane(doc, view, text_len, buckets, kind, key, &items)

@@ -45,7 +45,7 @@ pub(crate) struct Table {
     pub(crate) heads_target: turbo::device::Device,
     /// Test only: how many more runs succeed before every later one fails
     /// with a status.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "_test-session-run"))]
     fault: std::sync::Mutex<Option<(usize, i32)>>,
 }
 
@@ -58,7 +58,13 @@ struct Run {
 impl Table {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
-        self.runs.with_admitted_run(|_| execute()).expect("leave to take a run");
+        self.runs.with_admitted_run(|_, _| execute()).expect("leave to take a run");
+    }
+
+    /// Every encoder run from now on fails with `code`, or runs again.
+    #[cfg(feature = "_test-session-run")]
+    pub(crate) fn fail_encoder_for_test(&self, code: Option<i32>) {
+        *self.fault.lock().unwrap() = code.map(|code| (0, code));
     }
 
     /// `gate` in front of every call's run from now on (`RunGate`).
@@ -159,7 +165,7 @@ impl Table {
                 compute_dtype,
                 lstm_target,
                 heads_target,
-                #[cfg(test)]
+                #[cfg(any(test, feature = "_test-session-run"))]
                 fault: Default::default(),
             },
             config,
@@ -177,9 +183,11 @@ impl Table {
             let over = format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch);
             return Err(over.into());
         }
-        let ran = self.runs.with_admitted_run(|run| {
+        let ran = self.runs.with_admitted_run(|run, ran| {
             fill(run, packed)?;
-            self.encode(run, out).map_err(|e| e.message)?;
+            let encoded = self.encode(run, out);
+            ran(encoded.is_ok());
+            encoded.map_err(|e| e.message)?;
             if out.len() != run.ranges.len() * self.width {
                 return Err(String::from("gliner encoder bundle: the run returned the wrong number of states"));
             }
@@ -208,7 +216,7 @@ impl Table {
 
     /// `run`'s rows and ranges through its session into `out`.
     fn encode(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), turbo::status::Error> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "_test-session-run"))]
         if let Some((left, code)) = self.fault.lock().unwrap().as_mut() {
             if *left == 0 {
                 return Err(turbo::status::Error::new(*code, "an injected run failure"));

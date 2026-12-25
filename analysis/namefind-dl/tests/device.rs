@@ -2,11 +2,12 @@
 //! `dslim/bert-base-NER` bundle: TURBO_NER_BUNDLE names the bundle,
 //! TURBO_TEST_DEVICE the device (a backend name or a device index) and
 //! TURBO_TEST_PRECISION its tier (model by default); the CPU runs at
-//! model. TURBO_TEST_MAX_SEQ, when set, is the sequence length both run
+//! exact. TURBO_TEST_MAX_SEQ, when set, is the sequence length both run
 //! at: a device that compiles the encoder for one length (a Hailo HEF)
 //! needs it, and the CPU runs at the same length so both cut the texts
 //! the same way. Every text must give the same names, with the same types, and
-//! each name's probability within the tier's bound of the CPU's.
+//! each name's probability within the tier's bound of the CPU's, in one call
+//! with the others and in a call of its own.
 
 use std::path::{Path, PathBuf};
 
@@ -25,27 +26,46 @@ const F32_BOUND: f64 = 1e-4;
 const F16_BOUND: f64 = 1e-2;
 
 /// The largest probability difference allowed at i8 (a Hailo HEF
-/// quantized on calibration text), whose record bounds only the cosine,
-/// with word decoding. With piece decoding at i8 the bound is
-/// I8_PIECE_BOUND: a piece inside a word, which the model was not
-/// trained to label, can carry a probability the CPU is unsure of too
-/// (0.946 on the CPU against 0.826 on the Hailo-10H for "ina Georgieva"),
-/// and quantization moves that one most.
+/// quantized on calibration text), whose record bounds only the cosine.
+/// Piece decoding moves most: a piece inside a word, which the model was not
+/// trained to label, can carry a probability the CPU is unsure of too. A HEF
+/// compiled without `"outliers": "split"` gave 0.826 for "ina Georgieva"
+/// where the CPU gives 0.946, and does not pass. Every probability must also
+/// be finite and within [0, 1].
 const I8_BOUND: f64 = 5e-2;
 
-/// The largest probability difference allowed at i8 with piece decoding,
-/// above the 1.2e-1 largest difference the Hailo-10H gave there (#3850).
-/// Every probability must also be finite and within [0, 1].
-const I8_PIECE_BOUND: f64 = 2e-1;
-
-const TEXTS: [&str; 6] = [
+/// Texts with names: plain ones, then letters outside ASCII, a combining
+/// mark, emoji, and punctuation against the names. The CPU is SURE of every
+/// name with either decoding. Where it is not, as for the pieces of "Zoë",
+/// the rounding of a tier decides which label wins.
+const NAMED: [&str; 10] = [
     "Angela Merkel met Emmanuel Macron and Kristalina Georgieva in Paris to discuss the European Union budget.",
     "She lives in (Paris),France.",
     "Apple opened a store on Fifth Avenue in New York, said Tim Cook.",
     "The United Nations met in Geneva on Monday; Antonio Guterres spoke first.",
     "Lionel Messi joined Inter Miami from Paris Saint-Germain in 2023.",
-    "no names here at all",
+    "François Hollande met José in São Paulo.",
+    "Jörg flew from Zürich to São Paulo with François.",
+    "The ship left Sa\u{303}o Paulo on Monday.",
+    "🎉 Tim Cook 👩‍🚀 came to Berlin 🇩🇪!",
+    "\"Tim Cook\" (Apple); [New York] -- 'London'... Paris?!",
 ];
+
+/// The least probability of a name in NAMED on the CPU.
+const SURE: f64 = 0.9;
+
+/// Texts without a name: words, nothing at all, and no letter.
+const NAMELESS: [&str; 3] = ["no names here at all", "", "12:30, 42% ... !!! 🎉"];
+
+/// A text longer than a chunk of words, whose first chunk ends inside a name.
+fn across_a_chunk() -> String {
+    let split = NameFinderDlOptions::default().split;
+    let plain = "The harbor master wrote down every ship that came in and what it carried , then went home .";
+    let mut words: Vec<&str> = plain.split(' ').cycle().take(split - 3).collect();
+    words.extend("Yesterday evening Tim Cook was in Paris .".split(' '));
+    words.extend(plain.split(' ').cycle().take(split / 2));
+    words.join(" ")
+}
 
 fn device() -> Option<Device> {
     let d = std::env::var("TURBO_TEST_DEVICE").ok()?;
@@ -78,9 +98,12 @@ fn open(dir: &Path, encoder: EncoderOptions, decoding: Decoding) -> NameFinderDl
 fn a_device_finds_the_names_the_cpu_finds() {
     let dir = turbo_pins::require(PathBuf::from(std::env::var("TURBO_NER_BUNDLE").expect("TURBO_NER_BUNDLE")));
     let Some(device) = device() else { panic!("TURBO_TEST_DEVICE names no device") };
-    let inputs: Vec<_> = TEXTS.iter().map(|t| (*t, vec![(0, t.len())])).collect();
+    let long = across_a_chunk();
+    let texts: Vec<&str> = NAMED.into_iter().chain([long.as_str()]).chain(NAMELESS).collect();
+    let inputs: Vec<_> = texts.iter().map(|t| (*t, vec![(0, t.len())])).collect();
     for decoding in [Decoding::Word, Decoding::Piece] {
-        let cpu = open(&dir, EncoderOptions { max_seq: max_seq(), ..Default::default() }, decoding);
+        let exact = EncoderOptions { precision: Precision::Exact, max_seq: max_seq(), ..Default::default() };
+        let cpu = open(&dir, exact, decoding);
         let dev = open(
             &dir,
             EncoderOptions { device: device.clone(), precision: precision(), max_seq: max_seq(), ..Default::default() },
@@ -91,20 +114,25 @@ fn a_device_finds_the_names_the_cpu_finds() {
         let bound = if execution.precision.starts_with("f32") {
             F32_BOUND
         } else if execution.precision.starts_with("i8") {
-            if decoding == Decoding::Piece { I8_PIECE_BOUND } else { I8_BOUND }
+            I8_BOUND
         } else {
             F16_BOUND
         };
-        let (want, got) = (cpu.find(&inputs).unwrap(), dev.find(&inputs).unwrap());
-        // The comparison means nothing if the CPU finds nothing: every text
-        // but the last has names, and the last has none.
-        let (last, named) = want.split_last().unwrap();
-        for (text, w) in TEXTS.iter().zip(named) {
-            assert!(!w.is_empty(), "{decoding:?}: the CPU finds no names in {text:?}");
+        let want = cpu.find(&inputs).unwrap();
+        // The comparison means nothing where the CPU finds nothing or is unsure.
+        for (i, (text, w)) in texts.iter().zip(&want).enumerate() {
+            assert_eq!(w.is_empty(), i > NAMED.len(), "{decoding:?}: the CPU finds {w:?} in {text:?}");
+            assert!(w.iter().all(|c| c.probability >= SURE), "{decoding:?}: the CPU is unsure of {w:?} in {text:?}");
         }
-        assert!(last.is_empty(), "{decoding:?}: the CPU finds names in {:?}: {last:?}", TEXTS[5]);
+        let cut = long.find("Tim Cook").unwrap();
+        let whole = want[NAMED.len()].iter().any(|c| (c.start, c.end) == (cut, cut + "Tim Cook".len()));
+        assert!(whole, "{decoding:?}: the CPU cuts the name at the end of a chunk: {:?}", want[NAMED.len()]);
+        // Together the rows are padded to the longest of them, alone they are not.
+        let together = dev.find(&inputs).unwrap();
+        let alone: Vec<_> = inputs.iter().map(|i| dev.find(std::slice::from_ref(i)).unwrap().remove(0)).collect();
         let mut largest = 0f64;
-        for ((text, w), g) in TEXTS.iter().zip(&want).zip(&got) {
+        let runs = together.iter().zip(&alone).flat_map(|(t, a)| [t, a]);
+        for ((text, w), g) in texts.iter().zip(&want).flat_map(|x| [x, x]).zip(runs) {
             let names = |c: &[turbo_namefind_dl::decode::Candidate]| {
                 c.iter().map(|c| (c.start, c.end, c.kind)).collect::<Vec<_>>()
             };

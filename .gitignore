@@ -23,8 +23,9 @@ __pycache__/
 /bindings/swift/.build/
 /bindings/swift/.build/
 /target-*/
-# HailoRT writes its log into the directory a program runs in.
-hailort.log
+# HailoRT writes its log into the directory a program runs in, and moves a
+# full one to hailort.1.log.
+hailort*.log
 # Hailo's Dataflow Compiler wheel, which may not be redistributed (bundle/hailo/Dockerfile).
 bundle/hailo/*.whl
 # Zig 0.16 unpacks a package's dependencies beside its build.zig.

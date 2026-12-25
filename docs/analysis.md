@@ -466,6 +466,29 @@ CPU at `MODEL` precision (`analysis/eval/records/granite-embedding-30m-document`
 | qasper | 0.2767 | 0.2519 | 0.1970 |
 | mean | 0.4696 | 0.4258 | 0.3204 |
 
+`ibm-granite/granite-embedding-small-english-r2` and
+`ibm-granite/granite-embedding-97m-multilingual-r2`, IBM's second
+generation, are optional local encoders under the same explicit download
+decision (`bundle/recipes/granite-embedding-small-english-r2.json`,
+`bundle/recipes/granite-embedding-97m-multilingual-r2.json`; [zoo.md](zoo.md)).
+Both are 12-layer, 384-wide ModernBERT encoders; the 97M has a SiLU gate and
+a 180,000-token multilingual vocabulary cut from GPT-OSS's tokenizer. Under
+the same gate (`analysis/eval/records/granite-embedding-small-english-r2-document`,
+`granite-embedding-97m-multilingual-r2-document`, and
+`bge-small-en-v1.5-document`, whose recipe puts its query instruction in front
+of each query), the small English R2 has the best mean of the small encoders
+and leads on every set but `arguana`, where `bge-small-en-v1.5` leads. The
+four sets are English only; no multilingual set is registered, so the 97M is
+measured here on English alone:
+
+| set | small-english-r2 | 97m-multilingual-r2 | bge-small-en-v1.5 | granite-30m-english | all-MiniLM-L6-v2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| scifact | 0.7477 | 0.6910 | 0.6968 | 0.7172 | 0.6402 |
+| nfcorpus | 0.3623 | 0.2900 | 0.3478 | 0.3282 | 0.3094 |
+| arguana | 0.5624 | 0.5329 | 0.6241 | 0.5562 | 0.5015 |
+| qasper | 0.2831 | 0.2683 | 0.2399 | 0.2767 | 0.2519 |
+| mean | 0.4889 | 0.4456 | 0.4771 | 0.4696 | 0.4258 |
+
 `turbo-train-recipes static-embed` ships as experimental tooling for static
 embedding table initialization and contrastive training (`0.3354` untrained on
 `scifact`).

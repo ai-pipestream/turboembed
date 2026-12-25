@@ -96,26 +96,30 @@ pub fn derive(tags: &[&str], heads: &[Option<usize>], rels: &[&str], words: &[&s
         }
     }
     // The tokens a head takes into its chunk: the dependents the rules
-    // name, and theirs, transitively.
-    let take = |head: usize, inside: &dyn Fn(usize) -> bool| {
-        let mut set = vec![head];
+    // name, and theirs, transitively. `taken[t]` is the number of the last
+    // call that took token `t`, so a chunk of any length asks about each
+    // of its tokens once.
+    let mut taken = vec![0usize; n];
+    let mut calls = 0usize;
+    let mut take = |head: usize, inside: &dyn Fn(usize) -> bool| {
+        calls += 1;
+        taken[head] = calls;
         let mut stack = vec![head];
         while let Some(t) = stack.pop() {
             for &c in &children[t] {
-                if inside(c) && !set.contains(&c) {
-                    set.push(c);
+                if inside(c) && taken[c] != calls {
+                    taken[c] = calls;
                     stack.push(c);
                 }
             }
         }
         // The contiguous run around the head.
-        let has = |i: usize| set.contains(&i);
         let mut start = head;
-        while start > 0 && has(start - 1) {
+        while start > 0 && taken[start - 1] == calls {
             start -= 1;
         }
         let mut end = head + 1;
-        while end < n && has(end) {
+        while end < n && taken[end] == calls {
             end += 1;
         }
         (start, end)
@@ -139,13 +143,27 @@ pub fn derive(tags: &[&str], heads: &[Option<usize>], rels: &[&str], words: &[&s
             out.push(Derived { start, end, head: i, kind: ChunkKind::Noun });
         }
     }
-    let nouns = out.clone();
+    // The noun chunks as runs in text order that never meet, so a verb
+    // group asks the one run that can reach it, not every chunk.
+    let mut nouns: Vec<(usize, usize)> = out.iter().map(|c| (c.start, c.end)).collect();
+    nouns.sort_unstable();
+    nouns.dedup_by(|next, run| {
+        let meets = next.0 < run.1;
+        if meets {
+            run.1 = run.1.max(next.1);
+        }
+        meets
+    });
+    let meets_noun = |start: usize, end: usize| {
+        let at = nouns.partition_point(|run| run.1 <= start);
+        nouns.get(at).is_some_and(|run| run.0 < end)
+    };
     for (i, tag) in tags.iter().enumerate() {
         // A verb heads a group unless it is inside another's group or
         // modifies a noun from inside its chunk.
         if verbal(tag) && !in_verb(i) && !in_noun(i) {
             let (start, end) = take(i, &in_verb);
-            if !nouns.iter().any(|c| start < c.end && c.start < end) {
+            if !meets_noun(start, end) {
                 out.push(Derived { start, end, head: i, kind: ChunkKind::Verb });
             }
         }

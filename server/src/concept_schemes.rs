@@ -108,6 +108,10 @@ impl RegisteredConceptScheme {
         }
     }
 
+    pub(crate) fn scheme(&self) -> &ConceptScheme {
+        &self.scheme
+    }
+
     /// Returns a dense [`ConceptProviderEntry`] backed by `encoder` (embedding
     /// the scheme's concepts on first use for that model and caching the index),
     /// or the pre-built alias-only entry when `encoder` is `None`.
@@ -255,6 +259,47 @@ impl ConceptSchemes {
                 return Err(Failure::new(
                     TURBO_E_CAPACITY,
                     0,
+                    format!("loaded concept schemes reached maximum capacity ({MAX_CONCEPT_SCHEMES})"),
+                ));
+            }
+            guard.push(Arc::clone(&reg));
+        }
+        Ok(reg.capabilities())
+    }
+
+    pub(crate) fn register_with_embeddings(
+        &self,
+        name: Option<&str>,
+        scheme: ConceptScheme,
+        provider_id: Option<&str>,
+        options: ConceptProviderOptions,
+        embeddings: &turbo_entity_linker::vocabulary_capture::ConceptEmbeddingSet,
+    ) -> Result<ConceptSchemeCapabilities, Failure> {
+        let reg = RegisteredConceptScheme::build(name, scheme, provider_id, options.clone())
+            .map_err(|e| Failure::new(TURBO_E_INVALID_ARGUMENT, 5, e))?;
+        let vindex = embeddings
+            .to_vector_index(&reg.scheme)
+            .map_err(|e| Failure::new(TURBO_E_INVALID_ARGUMENT, 5, e.to_string()))?;
+        let provider = OntologyProvider::from_shared_scheme(Arc::clone(&reg.scheme), Arc::new(vindex), options)
+            .and_then(|p| p.with_provider_id(reg.provider_id.clone()))
+            .map_err(|e| Failure::new(TURBO_E_INVALID_ARGUMENT, 5, e.to_string()))?;
+        let key = DenseKey {
+            model_id: embeddings.model.id.clone(),
+            model_rev: embeddings.model.revision.clone(),
+            model_sha: embeddings.model.sha256.clone(),
+            dim: embeddings.dim,
+            norm: u8::from(embeddings.l2_normalized),
+        };
+        reg.dense_cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, Arc::new(provider));
+
+        let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = guard.iter().position(|e| e.name == reg.name) {
+            guard[pos] = Arc::clone(&reg);
+        } else {
+            if guard.len() >= MAX_CONCEPT_SCHEMES {
+                return Err(Failure::new(
+                    TURBO_E_CAPACITY,
+                    5,
                     format!("loaded concept schemes reached maximum capacity ({MAX_CONCEPT_SCHEMES})"),
                 ));
             }

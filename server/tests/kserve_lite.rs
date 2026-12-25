@@ -313,7 +313,9 @@ mod light {
         // analysis service only these five, and no full-only service.
         let analysis_methods: Vec<&str> = listed.methods.iter().filter_map(|m| m.strip_prefix(ANALYSIS)).collect();
         assert_eq!(analysis_methods, ["Capabilities", "LoadBundle", "ProjectChunks", "ReloadConfig", "UnloadBundle"]);
-        for prefix in ["/turbo.search.v1.", "/turbo.vocabulary.v1.", "/turbo.sink.v1.", "/turbo.audit.v1."] {
+        for prefix in
+            ["/turbo.search.v1.", "/turbo.vocabulary.v1.", "/turbo.ontology.v1.", "/turbo.sink.v1.", "/turbo.audit.v1."]
+        {
             assert!(!listed.methods.iter().any(|m| m.starts_with(prefix)), "{prefix}: {:?}", listed.methods);
         }
         assert!(!listed.methods.iter().any(|m| m.contains("TurboTrainingService")), "{:?}", listed.methods);
@@ -374,6 +376,8 @@ mod light {
     /// callers use.
     #[tokio::test]
     async fn the_unmounted_services_are_unimplemented_for_their_own_clients() {
+        use turbo_kserve::proto::ontology::GetVocabularyEvidenceStatusRequest;
+        use turbo_kserve::proto::ontology::turbo_ontology_trainer_service_client::TurboOntologyTrainerServiceClient;
         use turbo_kserve::proto::search::turbo_search_service_client::TurboSearchServiceClient;
         use turbo_kserve::proto::search::{ListIndexesRequest, SearchRequest};
         use turbo_kserve::proto::training::ListTeachersRequest;
@@ -389,6 +393,11 @@ mod light {
         let mut vocabulary = TurboVocabularyServiceClient::connect(endpoint.clone()).await.unwrap();
         let e = vocabulary.list_dictionaries(ListDictionariesRequest::default()).await.unwrap_err();
         assert_eq!(e.code(), Code::Unimplemented);
+        let mut ontology = TurboOntologyTrainerServiceClient::connect(endpoint.clone()).await.unwrap();
+        assert_eq!(
+            ontology.get_vocabulary_evidence_status(GetVocabularyEvidenceStatusRequest {}).await.unwrap_err().code(),
+            Code::Unimplemented
+        );
         let mut training = TurboTrainingServiceClient::connect(endpoint).await.unwrap();
         assert_eq!(training.list_teachers(ListTeachersRequest {}).await.unwrap_err().code(), Code::Unimplemented);
         s.stop().await;

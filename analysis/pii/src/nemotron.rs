@@ -13,7 +13,7 @@ use turbo_analysis_layers::{
     AllowScope, CustomKinds, KindError, Pii, PiiCandidates, PiiEvidence, PiiKind, PiiScore, PiiScoreKind, RejectReason,
 };
 
-use crate::detector::{DENY_LIST_DETECTOR, PiiDetector};
+use crate::detector::PiiDetector;
 use crate::hits::{AllowDecision, Hits};
 use crate::lists::AllowList;
 use crate::scan::{BUILTIN_VERSION, Extractor};
@@ -278,27 +278,17 @@ pub fn resolve_model_with_rules(
         Vec::new()
     };
 
-    let mut hits = Hits::default();
+    let mut hits = Hits::for_both_passes();
     let mut city_detector = None;
     if let Some(det) = rules {
-        for s in &det.scanners {
-            hits.begin_detector(s.extractor().id(), s.version());
-            if s.extractor() == Extractor::City {
-                city_detector = Some(hits.current_detector());
-            }
-            s.scan(text, &merged_kinds, &mut hits);
-        }
-        if !det.deny_lists.is_empty() {
-            hits.begin_detector(DENY_LIST_DETECTOR, BUILTIN_VERSION);
-            for (i, d) in det.deny_lists.iter().enumerate() {
-                d.scan(text, i as u32, &mut hits);
-            }
-        }
-        hits.apply_label_policy(text, &det.window);
-        if let Some(min) = det.min_score {
-            hits.apply_threshold(min);
+        det.find(text, &merged_kinds, &mut hits);
+        if det.scanners.iter().any(|s| s.extractor() == Extractor::City) {
+            hits.begin_detector(Extractor::City.id(), BUILTIN_VERSION);
+            city_detector = Some(hits.current_detector());
         }
     }
+    // The head's candidates yield to a longer mention of either pass.
+    hits.begin_second_pass();
 
     let threshold = match (min_score, rules.and_then(|r| r.min_score)) {
         (Some(a), Some(b)) => Some(a.max(b)),

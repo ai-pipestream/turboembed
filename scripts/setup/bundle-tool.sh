@@ -98,12 +98,13 @@ if [ $hailo = 1 ]; then
         missing "no Dataflow Compiler wheel in bundle/hailo/"
         note "Download it from Hailo's Developer Zone (Software Downloads, Dataflow Compiler,"
         note "Linux x86_64) and put the .whl file in $TURBO_ROOT/bundle/hailo/ (git ignores it)."
-        note "A Hailo-10H takes compiler 5.x; a Hailo-8 or Hailo-8L takes 3.x (docs/setup/hailo-8.md)."
+        note "A Hailo-10H takes compiler 5.5.0; a Hailo-8 or Hailo-8L takes 3.x (docs/setup/hailo-8.md)."
     else
         for w in $wheels; do
             v=$(basename "$w" | sed -E 's/^hailo_dataflow_compiler-([0-9.]+)-.*/\1/')
             case "$v" in
-                5.*) ok "$(basename "$w"): compiler $v, for the Hailo-10H" ;;
+                5.5.0) ok "$(basename "$w"): compiler $v, for the Hailo-10H" ;;
+                5.*) warn "$(basename "$w"): compiler $v; the Hailo-10H recipes are compiled by 5.5.0" ;;
                 3.*) ok "$(basename "$w"): compiler $v, for the Hailo-8 and Hailo-8L" ;;
                 *) warn "$(basename "$w"): version not recognised" ;;
             esac

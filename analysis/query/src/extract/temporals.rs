@@ -258,7 +258,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
             // when a malformed fractional tail prevents resolution.
             if raw_span.end - raw_span.start == 10
                 && turbo_analysis_layers::Date::parse(&doc.text(view)[raw_span.range()]).is_some()
-                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix('T')
+                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix(['T', 't'])
                 && tail.strip_prefix(':').unwrap_or(tail).starts_with(|c: char| c.is_ascii_digit())
             {
                 continue;
@@ -354,15 +354,18 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
                 // A Spanish clock cue distinguishes `a las 14h` from the
                 // English duration on the same bytes. Keep bare `14h` a duration.
+                // `hrs` is an English unit too: the Spanish clock of `a las
+                // 15 hrs` stands over the English length on the same bytes.
                 let clock = time_key.name == ES_TIMES
                     && m.kind == TimeKind::Time
-                    && crate::spanish_clock::joined_hour(&surface)
-                    && doc.get::<Tokens>().filter(|t| t.spans.view() == view).is_some_and(|tokens| {
-                        let (starts, ends) = tokens.spans.columns();
-                        starts
-                            .binary_search(&raw_span.start)
-                            .is_ok_and(|i| crate::spanish_clock::hour_abbreviation(doc.text(view), starts, ends, i))
-                    });
+                    && (surface.get(surface.len().saturating_sub(4)..).is_some_and(|w| w.eq_ignore_ascii_case(" hrs"))
+                        || crate::spanish_clock::joined_hour(&surface)
+                            && doc.get::<Tokens>().filter(|t| t.spans.view() == view).is_some_and(|tokens| {
+                                let (starts, ends) = tokens.spans.columns();
+                                starts.binary_search(&raw_span.start).is_ok_and(|i| {
+                                    crate::spanish_clock::hour_abbreviation(doc.text(view), starts, ends, i)
+                                })
+                            }));
                 let priority = if clock || (dutch && dated && m.start.is_some()) { 0 } else { 2 };
                 let filter = TemporalFilter {
                     start_epoch_seconds,
@@ -522,7 +525,10 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     // The grammar gives a date shifted by weeks, months or years day grain.
     let day_point = m.grain == TimeGrain::Day && m.kind == TimeKind::DateRange && m.duration_ms.is_none();
     let after_day = m.modifier.relation == Relation::After && day_point;
-    let until_day = day_point && m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Whole;
+    // A day said loosely is taken in like the day itself (`until around July 20`).
+    let until_day = day_point
+        && m.modifier.relation == Relation::Until
+        && matches!(m.modifier.portion, Portion::Whole | Portion::Approx);
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
     // A whole day's last included instant precedes the next midnight.
     let end = m.end.map(|e| if until_day { point_end_from_grain(e, TimeGrain::Day) } else { night(e) });
@@ -545,10 +551,14 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     // days); `until` a counted clock window ends at the window's end,
     // which the bound leaves out, as a closed window's did. The end of
     // an instant the bound keeps (`as late as 2026-07-14T15:00`).
+    // `<=` before the start of a period is bound at that start, an
+    // instant, and takes it in: the upper mirror of `after` there, which
+    // leaves the same instant out.
+    let at_a_start = m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Start;
     let end_inclusive = match (m.kind, m.modifier.relation) {
         (TimeKind::Duration, Relation::Until) => true,
-        (TimeKind::DateTimeRange, Relation::Until) => m.duration_ms.is_none() && at_a_clock,
-        _ => at_a_clock && (m.modifier.relation == Relation::Until || up_to_now),
+        (TimeKind::DateTimeRange, Relation::Until) => m.duration_ms.is_none() && (at_a_clock || at_a_start),
+        _ => at_a_start || (at_a_clock && (m.modifier.relation == Relation::Until || up_to_now)),
     };
     (start, end, start_inclusive, end_inclusive)
 }

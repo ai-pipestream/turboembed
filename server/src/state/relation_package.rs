@@ -89,6 +89,14 @@ impl RelationPackage {
             Self::Glirel(m) => m.with_encoder_run_for_test(execute),
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn fail_encoder_for_test(&self, code: Option<i32>) {
+        match self {
+            Self::Gliner2(m) => m.fail_encoder_for_test(code),
+            Self::Glirel(m) => m.fail_encoder_for_test(code),
+        }
+    }
 }
 
 impl RelationScorer for RelationPackage {

@@ -1,0 +1,10 @@
+== granite-embedding-97m-multilingual-r2-document 2026-12-24T23:36:05Z 47bdf7d3ea4b5131e67b3871c42b0bc7aef720f8 load 89.01 75.43 80.77
+target/release/turbo-eval run --bundle <bundles>/granite-embedding-97m-multilingual-r2 --sets scifact,nfcorpus,arguana,qasper --cache <cache> --device cpu --out <records>/granite-embedding-97m-multilingual-r2-document --chunker document
+set arguana: 5 judgements name a document the set does not have and are kept, never retrieved
+set qasper: 21 judgements could not be placed in their document and are left out
+<records>/granite-embedding-97m-multilingual-r2-document/scifact.json
+<records>/granite-embedding-97m-multilingual-r2-document/nfcorpus.json
+<records>/granite-embedding-97m-multilingual-r2-document/arguana.json
+<records>/granite-embedding-97m-multilingual-r2-document/qasper.json
+wall 1437.73 s maxrss 1758712 KB
+exit 0 load 97.64 107.29 103.35

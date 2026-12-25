@@ -3,7 +3,7 @@
 //! one of theirs.
 
 use serde_json::{Map, Value, json};
-use turbo::manifest::{Family, Manifest, Mlp, Norm};
+use turbo::manifest::{Activation, Family, Manifest, Mlp, Norm};
 
 fn bert() -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-bert-bundle/manifest.json");
@@ -92,6 +92,21 @@ fn both_rotary_architectures_parse_and_write_back_as_they_were() {
     assert_eq!(a.rope.unwrap().local_theta, Some(10000.0));
 }
 
+/// A ModernBERT with a SiLU gate, as Granite Embedding R2 multilingual
+/// is, parses and writes back as it was; nomic-bert keeps SiLU alone.
+#[test]
+fn a_modernbert_gate_is_gelu_or_silu() {
+    let mut m = modernbert();
+    m["architecture"]["activation"] = "ACTIVATION_SILU".into();
+    let parsed = parse(&m);
+    assert_eq!(parsed.architecture.as_ref().unwrap().activation, Activation::Silu);
+    let back: Value = serde_json::from_slice(&parsed.to_json()).unwrap();
+    assert_eq!(back["architecture"], m["architecture"]);
+    let mut m = nomic();
+    m["architecture"]["activation"] = "ACTIVATION_GELU_ERF".into();
+    assert!(refusal(&m).contains("MLP_GATED with ACTIVATION_SILU"));
+}
+
 /// The defaults are not written, so every manifest made before the
 /// rotary families writes back byte for byte.
 #[test]
@@ -125,10 +140,9 @@ fn a_bert_architecture_takes_none_of_the_rotary_parts() {
 
 #[test]
 fn a_modernbert_architecture_is_held_to_its_checkpoint() {
-    let cases: [(&str, Value, &str); 9] = [
+    let cases: [(&str, Value, &str); 8] = [
         ("position_embedding", json!("POSITION_ABSOLUTE"), "POSITION_ROTARY"),
-        ("activation", json!("ACTIVATION_SILU"), "MLP_GATED with ACTIVATION_GELU_ERF"),
-        ("mlp", json!("MLP_DENSE"), "MLP_GATED with ACTIVATION_GELU_ERF"),
+        ("mlp", json!("MLP_DENSE"), "MLP_GATED with ACTIVATION_GELU_ERF or ACTIVATION_SILU"),
         ("norm", json!("NORM_LAYER"), "NORM_LAYER_NO_BIAS"),
         ("norm", json!("NORM_RMS"), "no backend runs NORM_RMS yet"),
         ("token_types", json!(2), "0, no token type table"),

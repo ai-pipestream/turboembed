@@ -128,7 +128,9 @@ async fn unpaired_grammar_dates_split_datetimes_and_iso_t_clocks_in_standalone_a
         let projector_text = format!("{text} in Paris.");
         let mut proj_expected: Vec<(&str, &str)> = expected.to_vec();
         proj_expected.push(("Paris", "location"));
-        let proj_rows: Vec<(&str, &str, f64)> = proj_expected.iter().map(|&(s, k)| (s, k, 0.0)).collect();
+        let mut proj_rows: Vec<(&str, &str, f64)> = proj_expected.iter().map(|&(s, k)| (s, k, 0.0)).collect();
+        // The place-name step scores its names; the rules write 0.
+        proj_rows.last_mut().unwrap().2 = 0.94;
         let proj_bytes = expected_byte_spans(&projector_text, &proj_expected);
 
         let (_, proj_done) =
@@ -260,7 +262,8 @@ async fn iso_t_and_unpaired_dates_preserve_source_offsets_under_normalizers_and_
         ("5pm", TIME_ENTITY),
         ("Paris", "location"),
     ];
-    let custom_rows: Vec<(&str, &str, f64)> = custom_expected.iter().map(|&(s, k)| (s, k, 0.0)).collect();
+    let mut custom_rows: Vec<(&str, &str, f64)> = custom_expected.iter().map(|&(s, k)| (s, k, 0.0)).collect();
+    custom_rows.last_mut().unwrap().2 = 0.94;
     assert_eq!(entity_rows(mix, out_ents), custom_rows);
     let out_ev = out_doc.get_key(&Key::<Evidence<Entities>>::DEFAULT).unwrap();
     out_ev.verify(&out_doc).unwrap();

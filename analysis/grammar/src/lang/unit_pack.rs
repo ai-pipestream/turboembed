@@ -209,7 +209,7 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 /// and a [`SYMBOL`] is written as the shared unit table writes it. [`raw`]
 /// reads a unit by this rule and [`kelvin_amount`] looks for the unit after
 /// a bare `k` by it, so the two agree.
-fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
+pub(crate) fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
     !(flags & LOWER != 0 && written.chars().any(char::is_uppercase))
         && (flags & NOT_CAPS == 0 || written.chars().any(char::is_lowercase))
         && !(flags & LOWER_PREFIX != 0 && written.chars().next().is_some_and(char::is_uppercase))
@@ -309,7 +309,7 @@ pub(crate) fn coded(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 
 /// Whether `written` may be the currency code `code`: one that is also a
 /// common word only in capitals (`uñas de gel 45 min`, `cata de ron`).
-fn code_fits(code: &str, written: &str) -> bool {
+pub(crate) fn code_fits(code: &str, written: &str) -> bool {
     const WORDS: &[&str] =
         &["all", "bob", "cop", "cup", "dem", "esp", "gel", "las", "mad", "pen", "ron", "son", "sos", "try"];
     !WORDS.contains(&code) || !written.chars().any(turbo_unicode::props::lowercase)

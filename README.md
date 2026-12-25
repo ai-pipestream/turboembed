@@ -112,7 +112,7 @@ the run.
 
 The tokenizer is exposed through the same header (`encode`,
 `encode_pair`, `encode_spans`, `decode`, `count`). WordPiece, Unigram,
-byte-level BPE (GPT-2, Llama 3 and Qwen2 pre-tokenizer patterns) and
+byte-level BPE (GPT-2, Llama 3, Qwen2 and GPT-OSS pre-tokenizer patterns) and
 SentencePiece `.model` files are implemented in the library and checked
 against reference token ids ([tokenizer.md](docs/tokenizer.md)).
 
@@ -171,8 +171,9 @@ GLiREL and POS tagger checkpoints ([bundle.md](docs/bundle.md),
 Recipes in `bundle/recipes/`: embedding encoders all-MiniLM-L6-v2 (with
 static and NPU variants), bge-small-en-v1.5 and bge-base-en-v1.5 (with
 Hailo variants, and a static bge-base), bge-large-en-v1.5, bge-m3 (512
-and 8192 tokens), granite-embedding-30m-english and
-nomic-embed-text-v1.5; the token vector model colbertv2 and the sparse
+and 8192 tokens), granite-embedding-30m-english,
+granite-embedding-small-english-r2, granite-embedding-97m-multilingual-r2
+and nomic-embed-text-v1.5; the token vector model colbertv2 and the sparse
 opensearch-neural-sparse-encoding-v1; the rerankers bge-reranker-base
 and ms-marco-MiniLM-L6-v2; dslim/bert-base-NER, nli-MiniLM2-L6-H768 and
 roberta-base-squad2; the base encoders modernbert-base and
@@ -303,6 +304,7 @@ these services on one port ([grpc.md](docs/grpc.md),
 | `turbo.training.v1.TurboCatalogService` | `server/proto/turbo_training.proto` | the model zoo catalog, installed models, licence acceptance and streamed installs ([grpc-catalog.md](docs/grpc-catalog.md)) |
 | `turbo.training.v1.TurboTrainingService` | `server/proto/turbo_training.proto` | static models distilled from a served encoder and served once sealed, and classical components trained from streamed samples ([grpc-training.md](docs/grpc-training.md)) |
 | `turbo.vocabulary.v1.TurboVocabularyService` | `server/proto/turbo_vocabulary.proto` | dictionary import, corpus vocabulary learning and download ([grpc-vocabulary.md](docs/grpc-vocabulary.md)) |
+| `turbo.ontology.v1.TurboOntologyTrainerService` | `server/proto/turbo_ontology.proto` | vocabulary evidence captured from analyzed documents, and SKOS ontology revisions with concept embeddings trained over it ([entity-graph.md](docs/entity-graph.md)) |
 | `grpc.health.v1.Health` | `server/proto/health.proto` | standard gRPC health checks |
 
 With `--sink-endpoint`, the server is a client of
@@ -311,9 +313,10 @@ streams every document an analysis stream completes to the sink at that
 address through a bounded queue (`--sink-queue-items`,
 `--sink-queue-bytes`), with `--sink-documents` the complete graph of
 every progressive analysis too, and with `--sink-typed-offsets` each
-graph's typed projection. The receiving side of that service is in the
-`turbo-kserve` library for programs that embed the server and want to
-accept documents themselves; the `turbo-kserve` binary does not serve it
+graph's typed projection. With `--ontology-trainer-sink` the server
+serves that sink itself and captures vocabulary evidence from what
+arrives. The `turbo-kserve` library serves it for programs that embed the
+server and want to accept documents themselves
 ([grpc-sink.md](docs/grpc-sink.md)).
 
 Calls that change server state (bundle loading and unloading, index
@@ -430,6 +433,10 @@ directory:
 cargo test --workspace --exclude turbo
 CARGO_TARGET_DIR=target/core cargo test -p turbo
 ```
+
+These builds carry no debug data, which would make each test program
+about ten times larger. To step through one in a debugger, set
+`CARGO_PROFILE_DEV_DEBUG=2` for that build.
 
 ## Releases
 

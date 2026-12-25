@@ -8,6 +8,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -688,11 +689,32 @@ class WiringTests(unittest.TestCase):
         self.assertIn("TURBO_QUEUE_TOKEN: ${{ secrets.TURBO_QUEUE_TOKEN }}", self.TEXT)
         self.assertIn("persist-credentials: false", self.TEXT)
 
+    def test_the_queue_token_comes_from_the_environment_that_only_main_may_use(self):
+        """A workflow on any branch can read a repository secret. The branch
+        rule itself is a setting of the environment, not of this file."""
+        job = self.TEXT.split("\n  auto-queue:\n", 1)[1]
+        self.assertIn("\n    environment:\n      name: merge-queue\n      deployment: false\n", job)
+        named = re.compile(r"(?m)^\s*(?:environment|name):\s*['\"]?merge-queue(?:['\"]|\s|$)")
+        for declaration in ["environment: merge-queue", "environment: \"merge-queue\"", "name: 'merge-queue'"]:
+            self.assertIsNotNone(named.search(declaration), declaration)
+        self.assertIsNone(named.search("# environment: merge-queue"))
+        self.assertIsNone(named.search("environment: merge-queue-extra"))
+        others = [p for p in (ROOT / ".github/workflows").glob("*")
+                  if p.suffix in {".yml", ".yaml"} and p.name != "auto-queue.yml"]
+        self.assertTrue(others)
+        for path in others:
+            with self.subTest(path=path.name):
+                text = path.read_text()
+                self.assertNotIn("TURBO_QUEUE_TOKEN", text)
+                self.assertIsNone(named.search(text), path.name)
+
     def test_the_trusted_job_names_match_the_jobs(self):
         self.assertIn("    name: auto-queue\n", self.TEXT)
         gate_text = (ROOT / ".github/workflows/approval-gate.yml").read_text()
         self.assertIn("    name: approval-gate-evaluate\n", gate_text)
-        self.assertEqual(aq.OWN_JOBS, {"auto-queue", "approval-gate-evaluate"})
+        handoff_text = (ROOT / ".github/workflows/pr-handoff.yml").read_text()
+        self.assertIn("    name: pr-handoff\n", handoff_text)
+        self.assertEqual(aq.OWN_JOBS, {"auto-queue", "approval-gate-evaluate", "pr-handoff"})
 
     def test_every_device_path_names_a_tracked_file(self):
         tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True)

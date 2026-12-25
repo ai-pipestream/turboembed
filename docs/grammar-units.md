@@ -181,6 +181,28 @@ abbreviation of *tonelada métrica*, are the metric tonne; `TM`, all in
 capitals, is the trademark sign and no unit. `º` requires a temperature scale
 or temperature context, so ordinary ordinal indicators such as `3º` are not
 quantities.
+`mi` and `in` are the mile and the inch after an amount and as often the
+Spanish possessive and the opening of a Latin phrase. `mi` before a word is
+the possessive (`en 2015 mi familia`, `el 15 mi hermana`), unless that word
+goes on after a measure or cannot follow a possessive. The first are a
+preposition, a conjunction, the `x` of a size, and a word that says when,
+where or how often (`15 mi al norte`, `15 mi por hora`, `15 mi mañana`, `15
+mi sábado`, `15 mi cada día`, `15 mi ida y vuelta`). The second are an
+article, a demonstrative, another possessive, `no`, a pronoun before a verb,
+a form of `ser` or `equivaler`, a verb of a way still to go and a count from
+two to ten (`15 mi el lunes`, `15 mi esta semana`, `15 mi son 24 km`, `15 mi
+quedan`, `15 mi tres veces`), and any word that ends in `s`, since the
+possessive of more than one is `mis` (`15 mi totales`, `15 mi recorridas`,
+`15 mi antes del lunes`). A listed word that ends in `s` and names one thing
+keeps the possessive (`en 2015 mi país`, `el 15 mi cumpleaños`). A gerund (`15
+mi corriendo`) follows no possessive either, and a number under a comparison is
+a measure whatever comes next (`> 15 mi máximo`, `más de 15 mi cerca de casa`,
+`como máximo 15 mi total`: a sign, `más de`, `menos de` and every comparison
+word the query filters read), except four plain digits, which stay a year
+(`> 2015 mi familia`). A word on
+the next line is no word after it. `in` before the second word of a Latin
+phrase is no inch (`15 in situ`, `in vitro`, `in itinere`) and stays the inch
+before any other word, as a listing writes it (`monitor 27 in curvo`).
 Currency country qualifiers follow the name, as in `dólares canadienses` or
 `francos suizos`. Generic dollars retain the existing USD convention; the
 rules do not infer a national currency from the language alone. Bare minor

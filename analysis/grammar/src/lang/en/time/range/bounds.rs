@@ -1,3 +1,4 @@
+use super::move_anchor::starts_at_move_anchor;
 use super::*;
 use turbo_analysis_layers::Date;
 
@@ -139,6 +140,13 @@ pub(in crate::lang) fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
 /// A day of an open month, `the 21st`, which is a time only after `on`.
 pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
     matches!(d, DateSpec::Cal { month: 0, day: 1.., weekday: 0, .. })
+}
+
+/// An open day with no clock, which takes no bound: `before the 21st`.
+/// With its hour it is a time, and `before 8pm on the 12th` and `hasta
+/// las 20 del 12` are bounded there.
+pub(in crate::lang) fn unclocked(point: &Point) -> bool {
+    open_day(point.date) && !matches!(point.time, TimeOfDay::Clock(_))
 }
 
 /// A range bound that names a date or a period: the point and the edge
@@ -313,6 +321,9 @@ pub(super) fn time_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
 }
 
 pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
+    if starts_at_move_anchor(c, a) {
+        return None;
+    }
     if let (Some(s), Some(e)) = (plain(c, a), plain(c, b)) {
         let now_to_shift = s.date == DateSpec::None
             && s.time == TimeOfDay::Now
@@ -489,6 +500,24 @@ pub(super) const RANGE_MONTH_DAYS_YEAR: &[Item] = &[
 ];
 
 /// `November 18-19`, `april 9th through 17th`, with a year after.
+/// `between the 1st and the 3rd in july`.
+pub(super) const RANGE_BETWEEN_DAYS_IN: &[Item] =
+    &[word("between"), opt_word("the"), node(MDAY), word("and"), opt_word("the"), node(MDAY), word("in"), node(DPOINT)];
+
+/// `from july 1st to 3rd 2027`: the year dates both days.
+pub(super) const RANGE_FROM_MONTH_DAYS_YEAR: &[Item] = &[
+    word("from"),
+    node(MONTH),
+    opt_word("the"),
+    node(MDAY),
+    node(TO),
+    opt_word("the"),
+    node(MDAY),
+    opt_word(","),
+    opt_word("in"),
+    node(YEAR),
+];
+
 pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A dot belongs to a month abbreviation; a full name ends the sentence.
     if c.is_punct(c.start + 1, '.') && term(&v[0]).1 & crate::lang::en::time::ABBR == 0 {
@@ -496,6 +525,10 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
     let month = u8::try_from(term(&v[0]).0).ok()?;
     let year = match v.get(4) {
+        // After `from` two digits open a clock or a count (`from july 1st
+        // to 3rd 10:30`, `from july 1 to 3 20 seats`), so only a year
+        // that stands for itself dates the days.
+        Some(y) if c.word(c.start) == "from" => crate::lang::en::time::date::full_year(y)?,
         Some(y) => year_ref(y),
         None => YearRef::Any,
     };

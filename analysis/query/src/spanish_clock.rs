@@ -298,8 +298,13 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
     if noun < tok_hi {
         return None;
     }
-    if noun > link {
-        return Some(ends.get(noun).map_or(text.len(), |&e| e as usize));
+    // `las dos buenas personas`: the noun past the adjectives decides.
+    let mut last = noun;
+    while last < noun + 3 && last + 1 < ends.len() && turbo_grammar::lang::spanish_count_adjective(word(last)) {
+        last += 1;
+    }
+    if last > link {
+        return Some(ends.get(last).map_or(text.len(), |&e| e as usize));
     }
     if let Some(end) = ends.get(link) {
         return Some(*end as usize);
@@ -487,31 +492,39 @@ pub(crate) fn clock_half(text: &str, starts: &[u32], ends: &[u32], i: usize, sol
 }
 
 /// Exclusive token index through the noun of `de` / `de la` after an
-/// hour-unit `y media`. `de la cirugía` has to reach the grammar or the
+/// hour-unit `y media`, or after the unit of whole hours bounded by
+/// `hasta` or `desde`. `de la cirugía` has to reach the grammar or the
 /// cut-off `de la` is read as a day part and the hours become a clock.
 /// `hi` is the window's exclusive end. The result is at least `hi`.
 pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
     let n = starts.len();
     let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or("");
-    let article = |k: usize| {
-        let t = token(k);
-        t.eq_ignore_ascii_case("el")
-            || t.eq_ignore_ascii_case("la")
-            || t.eq_ignore_ascii_case("los")
-            || t.eq_ignore_ascii_case("las")
+    let article = |k: usize| ["el", "la", "los", "las", "un", "una"].iter().any(|a| token(k).eq_ignore_ascii_case(a));
+    // The last word of the hours: `media`, or the unit of whole hours
+    // after `hasta` or `desde` (`hasta las 2 horas de la cirugía`).
+    let half = (lo..hi)
+        .rev()
+        .find(|&k| folded_word_eq(token(k), "media"))
+        .filter(|&media| media >= lo + 2 && token(media - 1).eq_ignore_ascii_case("y") && hour_unit(token(media - 2)));
+    let bound_unit = || {
+        (lo + 3..hi).rev().find(|&k| {
+            hour_unit(token(k))
+                && article(k - 2)
+                && (token(k - 3).eq_ignore_ascii_case("hasta") || token(k - 3).eq_ignore_ascii_case("desde"))
+        })
     };
-    let Some(media) = (lo..hi).rev().find(|&k| folded_word_eq(token(k), "media")) else {
-        return hi;
-    };
-    if media < lo + 2 || !token(media - 1).eq_ignore_ascii_case("y") || !hour_unit(token(media - 2)) {
-        return hi;
-    }
-    let mut k = media + 1;
+    let Some(last) = half.or_else(bound_unit) else { return hi };
+    let mut k = last + 1;
     if k >= n || !(token(k).eq_ignore_ascii_case("de") || token(k).eq_ignore_ascii_case("del")) {
         return hi;
     }
     k += 1;
     if k < n && article(k) {
+        k += 1;
+    }
+    // An ordinal belongs to the event noun after it (`de la segunda
+    // cirugía`), so the grammar sees the noun before choosing the reading.
+    while k < n && turbo_grammar::lang::es::is_ordinal_word(&crate::lang_model::compose_es_accents(token(k))) {
         k += 1;
     }
     if k < n {

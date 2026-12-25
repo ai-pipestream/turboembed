@@ -81,7 +81,9 @@ QUEUE_BOT = "github-merge-queue[bot]"
 # The merge queue also drops an entry when a runner is lost, so its first drop
 # at a head earns one more try; its second keeps the pull request out.
 QUEUE_DROPS_AT_ONE_HEAD = 2
-OWN_JOBS = frozenset({"approval-gate-evaluate", "auto-queue"})
+# Bookkeeping jobs whose check runs land on a pull request's head (a submitted
+# review runs them there): their failure says nothing about the code.
+OWN_JOBS = frozenset({"approval-gate-evaluate", "auto-queue", "pr-handoff"})
 GOOD_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 # A later attempt of a lane: `macos-arm64-retry-2` is an attempt of `macos-arm64`.
 RETRY_RE = re.compile(r"-retry(?:-\d+)?$")
@@ -423,7 +425,8 @@ def run(argv: list[str]) -> int:
     queue_token = os.environ.pop("TURBO_QUEUE_TOKEN", "")
     dry_run = "--dry-run" in argv
     if not dry_run and not queue_token:
-        print("::notice::TURBO_QUEUE_TOKEN is not set: reporting what would be queued, queueing nothing")
+        print("::notice::TURBO_QUEUE_TOKEN is not set in the merge-queue environment: "
+              "reporting what would be queued, queueing nothing")
         dry_run = True
     if "--pr" in argv:
         numbers: list[int] | None = [int(argv[argv.index("--pr") + 1].lstrip("#"))]

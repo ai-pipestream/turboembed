@@ -89,8 +89,11 @@ cp bundle/recipes/bge-small-en-v1.5.json models/recipes/
 #   "container": "turbo-reference@sha256:<the id printed above>"
 ```
 
-The builder reads each `local` file beside the recipe. With either MiniLM
-recipe, copy these files from `bundle/recipes/` into the same directory.
+The builder reads each file of the recipe's `local` list beside the recipe.
+Copy those files from `bundle/recipes/` into the same directory. The three
+BGE v1.5 recipes (`bge-small-en-v1.5.json`, `bge-base-en-v1.5.json` and
+`bge-large-en-v1.5.json`) list the first of these, the two MiniLM recipes
+all three:
 
 - `all-minilm-l6-v2.calibration.jsonl` for the OpenVINO cut
 - `all-minilm-l6-v2.hailo8-calibration.jsonl` for Hailo-8 and Hailo-8L
@@ -117,8 +120,9 @@ also list the Hailo HEFs, whose containers are
 built from the Dataflow Compiler. Without that image `make` stops when
 it reaches the HEF, after the other conversions. To make the MiniLM
 bundle without a HEF, delete the `hef-*` artifacts from your copy of
-the recipe. Its `local` list can stay as it is: a file that no artifact
-reads is left out of the bundle.
+the recipe. Its `local` list can stay as it is, with every file it names
+still beside the recipe: a file that no artifact reads is left out of the
+bundle.
 
 ### Other commands
 
@@ -242,13 +246,20 @@ its place, it imports with `deberta-convert`'s tokenizer block
 | Recipe | Model | `max_seq` | Artifacts besides `weights-f32` and `onnx-f32` |
 |---|---|---|---|
 | `all-minilm-l6-v2.json` | sentence-transformers/all-MiniLM-L6-v2 | 256 | `onnx-f16`, `openvino-f16`, `openvino-embeddings-f16` (NPU), `hef-hailo10h-s128`, `hef-hailo8-s128` and `hef-hailo8l-s128` (Hailo-10H, Hailo-8 and Hailo-8L) |
-| `bge-small-en-v1.5.json` | BAAI/bge-small-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU) |
-| `bge-base-en-v1.5.json` | BAAI/bge-base-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU) |
-| `bge-large-en-v1.5.json` | BAAI/bge-large-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU) |
+| `bge-small-en-v1.5.json` | BAAI/bge-small-en-v1.5 | 512 | `onnx-f16`, `openvino-f16`, `openvino-embeddings-f16` (NPU) |
+| `bge-base-en-v1.5.json` | BAAI/bge-base-en-v1.5 | 512 | `onnx-f16`, `openvino-f16`, `openvino-embeddings-f16` (NPU) |
+| `bge-large-en-v1.5.json` | BAAI/bge-large-en-v1.5 | 512 | `onnx-f16`, `openvino-f16`, `openvino-embeddings-f16` (NPU) |
+| `bge-small-en-v1.5-hailo.json` | BAAI/bge-small-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU), `hef-hailo10h-s128`, `hef-hailo8-s128` and `hef-hailo8l-s128` |
+| `bge-small-en-v1.5-hailo-s256.json` | BAAI/bge-small-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU), `hef-hailo10h-s256` |
+| `bge-base-en-v1.5-hailo.json` | BAAI/bge-base-en-v1.5 | 512 | `onnx-f16`, `openvino-f16` (NPU), `hef-hailo10h-s128`, `hef-hailo8-s128` and `hef-hailo8l-s128` |
+| `dslim-bert-base-ner-hailo.json` | dslim/bert-base-NER | 512 | `hef-hailo10h-s128` |
 | `bge-m3.json` | BAAI/bge-m3 | 512 | `onnx-f16`; the weights are converted from the PyTorch checkpoint |
 | `bge-m3-8192.json` | BAAI/bge-m3 | 8192 | the same, at `max_batch` 8 |
 | `modernbert-base.json` | answerdotai/ModernBERT-base | 8192 | none (`weights-f32` only, the upstream F32 safetensors); the masked-language-model checkpoint, served as mean pooling of `final_norm`'s output: a conformance target and a base for heads, not a trained embedding |
 | `nomic-embed-text-v1.5.json` | nomic-ai/nomic-embed-text-v1.5 | 8192 | none (`weights-f32` only); trained to 2048 tokens and served to 8192 with the unscaled rotary table, as upstream's `n_positions` gives and text-embeddings-inference serves it (the model card's long-context example instead loads it with `rotary_scaling_factor=2`, an NTK-scaled table this bundle does not build, so vectors past 2048 tokens follow the unscaled model); prefixes `search_query: ` and `search_document: `; not normalized, as its `modules.json` has no Normalize module (ask for L2 at run time) |
+
+A HEF takes the frame its name gives: `s128` is 128 tokens and `s256` 256,
+whatever the recipe's `max_seq` ([../hailo.md](../hailo.md)).
 
 The two rotary recipes are made by path. The CPU, CUDA, Level
 Zero and Metal backends run both families (docs/cpu.md, docs/cuda.md,

@@ -371,6 +371,12 @@ def non_quoted_lines(body: str):
 
 
 def parse_verdicts(body: str):
+    """(PASS or BLOCK, the name it is signed with, the commit it is on) for
+    each verdict. The name is the verdict line's bracket or else the ROLE
+    line's. On a BLOCK, a bracket that names no reviewer gives way to a ROLE
+    line above it: in `VERDICT: BLOCK (FAIL)` the bracket is a result, not a
+    name. On a PASS it stays the name, so `PASS (pending CI)` or a PASS signed
+    with a name outside AGENTS.md counts for nobody and withdraws nothing."""
     role = None
     head_sha = None
     for line in non_quoted_lines(body):
@@ -384,7 +390,10 @@ def parse_verdicts(body: str):
             continue
         vm = VERDICT_LINE_RE.match(line)
         if vm:
-            rev = (vm.group(2) or role or "").strip()
+            bracket = vm.group(2)
+            if vm.group(1).upper() == "BLOCK" and bracket and role and not counts_as_reviewer(reviewer_key(bracket)):
+                bracket = None
+            rev = (bracket or role or "").strip()
             sha = (vm.group(3) or head_sha or "").lower()
             if rev and sha:
                 yield vm.group(1).upper(), rev, sha

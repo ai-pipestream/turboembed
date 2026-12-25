@@ -45,9 +45,9 @@ const MODERNBERT_SENTIMENT_HEADS: [&str; 4] = [
 ];
 
 /// Legacy `all-MiniLM-L6-v2` and `bge-small-en-v1.5` sentiment heads (#924,
-/// #926, #888), reclassified to `CLASS_LOCAL_ONLY` via MS MARCO in their
-/// encoder training lineages (#1732).
-const LEGACY_MSMARCO_SENTIMENT_HEADS: [&str; 7] = [
+/// #926, #888), `CLASS_PERMISSIVE` by the maintainer's decision of 2026-12-24
+/// (docs/licences.md, "Heads made over MiniLM and BGE").
+const LEGACY_SENTIMENT_HEADS: [&str; 7] = [
     "turbo-en-masc-3.0.0-aspect-sentiment-1",
     "turbo-en-goemotions-minilm-l6-v2-head-1",
     "turbo-en-goemotions-bge-small-en-v1.5-head-1",
@@ -82,6 +82,12 @@ pub(crate) const PII_HEAD: &str = "turbo-en-nemotron-pii-modernbert-base-1";
 /// fetched only after the user accepts that licence, and never bundled.
 const EWT_SYNTAX: [&str; 2] = ["turbo-en-ewt-deps-modernbert-base-lora16-1", "turbo-en-ewt-syntax-modernbert-base-1"];
 
+/// The Spanish and Catalan word splitters of #1705 (#1802): one token split
+/// head each over `FacebookAI/xlm-roberta-base`, trained on the UD AnCora
+/// r2.16 treebanks (CC BY 4.0), assembled with the encoder. Permissive.
+const ANCORA_SPLIT: [&str; 2] =
+    ["turbo-es-ancora-split-xlm-roberta-base-1", "turbo-ca-ancora-split-xlm-roberta-base-1"];
+
 /// The static embedding model the manual teaches with, built as a bundle
 /// from its recipe and published in this repository's releases (#4459).
 /// MIT over English C4; the maintainer classed it permissive although it
@@ -92,6 +98,7 @@ pub(crate) const STATIC_ENCODERS: [&str; 1] = ["minishlab-potion-base-8m"];
 fn trained_here_permissive(id: &str) -> bool {
     [OPEN_SPAN_HEAD, MASC_POS, MASC_POS_BILSTM2, COREF_HEAD, PII_HEAD].contains(&id)
         || MODERNBERT_SENTIMENT_HEADS.contains(&id)
+        || ANCORA_SPLIT.contains(&id)
 }
 
 /// The published neural checkpoints the index lists (docs/licences.md,
@@ -178,7 +185,8 @@ fn the_builtin_catalogue_preserves_supported_artifacts() {
         BTreeSet::from([OPEN_SPAN_HEAD, MASC_POS, MASC_POS_BILSTM2, COREF_HEAD, PII_HEAD].map(str::to_owned));
     expected.extend(MODERNBERT_SENTIMENT_HEADS.map(str::to_owned));
     expected.extend(EWT_SYNTAX.map(str::to_owned));
-    expected.extend(LEGACY_MSMARCO_SENTIMENT_HEADS.map(str::to_owned));
+    expected.extend(ANCORA_SPLIT.map(str::to_owned));
+    expected.extend(LEGACY_SENTIMENT_HEADS.map(str::to_owned));
     expected.extend(CHECKPOINTS.map(str::to_owned));
     expected.extend(SHARE_ALIKE_CHECKPOINTS.map(str::to_owned));
     expected.extend(LOCAL_CHECKPOINTS.map(str::to_owned));
@@ -204,6 +212,7 @@ fn the_remaining_artifacts_keep_their_licence_requirements() {
             || LEXICONS.contains(&a.id.as_str())
             || EVAL_SETS.contains(&a.id.as_str())
             || DATASETS.contains(&a.id.as_str())
+            || LEGACY_SENTIMENT_HEADS.contains(&a.id.as_str())
         {
             assert!(needs.is_empty(), "{}", a.id);
         } else if a.id.as_str() == SHARE_ALIKE_CHECKPOINTS[0] {
@@ -216,9 +225,7 @@ fn the_remaining_artifacts_keep_their_licence_requirements() {
                 "{}",
                 a.id
             );
-        } else if RETRIEVAL_CHECKPOINTS.contains(&a.id.as_str())
-            || LEGACY_MSMARCO_SENTIMENT_HEADS.contains(&a.id.as_str())
-        {
+        } else if RETRIEVAL_CHECKPOINTS.contains(&a.id.as_str()) {
             assert_eq!(
                 needs,
                 [turbo_zoo::Requirement {

@@ -70,7 +70,7 @@ pub(super) fn check_finite_slice(what: &str, values: &[f32]) -> Result<()> {
 
 /// Splits a row-major `[out_dim, 2 * half_in]` matrix into its left and right
 /// `[out_dim, half_in]` column blocks.
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 pub(super) fn split_two_columns(weight: &[f32], out_dim: usize, half_in: usize) -> (Vec<f32>, Vec<f32>) {
     let full = 2 * half_in;
     let mut left = Vec::with_capacity(out_dim * half_in);
@@ -83,7 +83,7 @@ pub(super) fn split_two_columns(weight: &[f32], out_dim: usize, half_in: usize) 
 }
 
 /// Transposes a row-major `[rows, cols]` matrix into `[cols, rows]`.
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 pub(super) fn transpose_f32(weight: &[f32], rows: usize, cols: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; rows * cols];
     for (r, row) in weight.chunks_exact(cols).enumerate() {
@@ -95,8 +95,8 @@ pub(super) fn transpose_f32(weight: &[f32], rows: usize, cols: usize) -> Vec<f32
 }
 
 /// Concatenates forward and reverse direction `(w, u, b)` slices for the
-/// persistent 2-block CUDA BiLSTM.
-#[cfg(feature = "cuda")]
+/// persistent 2-block GPU BiLSTM.
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 pub(super) fn concat_bilstm_dirs(
     fwd: &super::lstm::Weights<'_>,
     rev: &super::lstm::Weights<'_>,

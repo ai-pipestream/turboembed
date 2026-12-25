@@ -1,7 +1,8 @@
 //! The standard gRPC health checking service (`grpc.health.v1.Health`):
 //! `Check` and `Watch` map `SERVING` to the same state as `ServerReady`
 //! (or `ModelReady` when `service` names a served bundle) and report
-//! `NOT_SERVING` before load and during drain.
+//! `NOT_SERVING` before load, during drain and while a model is down
+//! (`state/down.rs`).
 
 use std::sync::Arc;
 
@@ -29,7 +30,7 @@ fn service_status(state: &State, service: &str) -> Option<ServingStatus> {
         name => {
             let models = state.models.read().unwrap_or_else(|e| e.into_inner());
             let m = models.iter().find(|m| m.name == name)?;
-            if !state.is_draining() && crate::state::gliner::is_loaded(m) {
+            if !state.is_draining() && m.is_up() {
                 Some(ServingStatus::Serving)
             } else {
                 Some(ServingStatus::NotServing)

@@ -3,8 +3,9 @@
 //! they replace or the file dropped come out, in one write of the list.
 //! A request that took a load before the write keeps it through its Arc
 //! and finishes on it, and the load and its sessions are dropped with the
-//! last such holder. Nothing is ever listed unloaded, so readiness and
-//! health do not change across a swap.
+//! last such holder. Nothing is ever listed unloaded, so a swap makes no
+//! model unready, and a load that takes the place of one that is down
+//! (`down.rs`) is up.
 
 use std::sync::Arc;
 #[cfg(feature = "full")]

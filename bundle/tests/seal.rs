@@ -87,7 +87,7 @@ const HEF: &[u8] = b"a compiled Hailo graph, as far as sealing is concerned";
 
 /// What the HEF compile reports, in the form hef_compile.py writes it.
 fn reported_hef() -> Value {
-    json!({ "tool": "hailo-dataflow-compiler", "tool_version": "5.4.0", "settings": ["hw_arch=hailo10h", "seq=128"] })
+    json!({ "tool": "hailo-dataflow-compiler", "tool_version": "5.5.0", "settings": ["hw_arch=hailo10h", "seq=128"] })
 }
 
 /// What the IR conversion reports, in the form onnx_to_openvino_ir.py writes it.

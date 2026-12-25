@@ -127,16 +127,34 @@ pub(crate) fn measure_unit_word(word: &str) -> bool {
 /// when written so), a money word or sign other than one read only after
 /// a country (`won`), a currency code (an ambiguous one such as `try`
 /// only in capitals), a time word, a temperature scale, a degree or a
-/// percent word. `word` is the lexer's lookup form and `raw` the text as
-/// written.
+/// percent word; or a code the money reader takes after an amount (see
+/// [`money_code`]). `word` is the lexer's lookup form and `raw` the text
+/// as written.
 pub(crate) fn unit_after_number(word: &str, raw: &str) -> bool {
-    ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| match e.dim {
-        UWORD => e.flags & LOWER == 0 || !raw.chars().any(char::is_uppercase),
-        CURW => e.flags & NATION_ONLY == 0,
-        CODE => e.flags & AMBIG == 0 || !raw.chars().any(char::is_lowercase),
-        MCODE | TIMEW | TSCALE | DEG | super::PCT_WORD => true,
-        _ => false,
-    })
+    money_code(raw)
+        || ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| match e.dim {
+            UWORD => e.flags & LOWER == 0 || !raw.chars().any(char::is_uppercase),
+            CURW => e.flags & NATION_ONLY == 0,
+            CODE => e.flags & AMBIG == 0 || !raw.chars().any(char::is_lowercase),
+            MCODE | TIMEW | TSCALE | DEG | super::PCT_WORD => true,
+            _ => false,
+        })
+}
+
+/// Whether `raw` is an ISO 4217 code that the money reader takes right
+/// after an amount: any code it knows in capitals (`XCD`, `XAU`, `LVL`),
+/// other than a testing code, or one of the few it also reads in
+/// lowercase (`sek`, `usd`). Capitals with another common sense that the
+/// unit grammar does not list (`the 2020 TOP 10`, `the 2021 STD report`)
+/// are no code here.
+fn money_code(raw: &str) -> bool {
+    use turbo_numeric::money::{LOWERCASE_ISO_CODES, is_iso_currency, is_test_currency};
+    let &[a, b, c] = raw.as_bytes() else { return false };
+    let capitals = [a, b, c].iter().all(u8::is_ascii_uppercase);
+    !matches!(raw, "TOP" | "STD" | "SIT")
+        && (capitals || LOWERCASE_ISO_CODES.contains(&raw))
+        && turbo_analysis_layers::Currency::new([a, b, c].map(|x| x.to_ascii_uppercase()))
+            .is_some_and(|code| is_iso_currency(code) && !is_test_currency(code))
 }
 
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();

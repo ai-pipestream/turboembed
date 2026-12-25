@@ -191,14 +191,16 @@ fn wordpiece(tok: &Value) -> Result<(Value, Value)> {
     Ok((normalizer, json!({ "continuing_prefix": prefix, "max_chars_per_word": max })))
 }
 
-/// Byte-level BPE: the prefix space and the regex use of a ByteLevel
-/// pre-tokenizer, an NFC normalizer or none, and `ignore_merges`.
+/// Byte-level BPE: a ByteLevel pre-tokenizer with GPT-2's pattern, or a
+/// Split with one of the patterns the core matches (Llama-3's, Qwen2's,
+/// GPT-OSS's) before a ByteLevel that splits nothing; its prefix space,
+/// an NFC normalizer or none, and `ignore_merges`.
 fn bpe(tok: &Value) -> Result<Value> {
-    let pre = &tok["pre_tokenizer"];
+    let (pre, pattern) = split_then_byte_level(&tok["pre_tokenizer"])?;
     if pre["type"] != "ByteLevel" {
         return Err(format!("tokenizer.json: pre_tokenizer {} is not ByteLevel", pre["type"]));
     }
-    if pre["use_regex"] == false {
+    if pattern.is_none() && pre["use_regex"] == false {
         return Err("tokenizer.json: pre_tokenizer.use_regex is false; the core splits with GPT-2's pattern".into());
     }
     let add_prefix_space = pre["add_prefix_space"].as_bool().unwrap_or(true);
@@ -208,6 +210,9 @@ fn bpe(tok: &Value) -> Result<Value> {
         n => return Err(format!("tokenizer.json: normalizer {} is not NFC or absent", n["type"])),
     };
     let mut b = json!({ "add_prefix_space": add_prefix_space });
+    if let Some(p) = pattern {
+        b["pattern"] = p;
+    }
     if tok["model"]["ignore_merges"] == true {
         b["ignore_merges"] = true.into();
     }
@@ -215,6 +220,33 @@ fn bpe(tok: &Value) -> Result<Value> {
         b["nfc"] = true.into();
     }
     Ok(b)
+}
+
+/// The ByteLevel step of a pre-tokenizer and the manifest's name for the
+/// Split pattern before it: none for a ByteLevel alone, which splits with
+/// GPT-2's; a Sequence of a Split (Isolated, not inverted) with a pattern
+/// the core matches and a ByteLevel without `use_regex`.
+fn split_then_byte_level(pre: &Value) -> Result<(&Value, Option<Value>)> {
+    if pre["type"] != "Sequence" {
+        return Ok((pre, None));
+    }
+    let steps = pre["pretokenizers"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let [split, byte_level] = steps else {
+        return Err("tokenizer.json: pre_tokenizer is a Sequence, not of a Split and a ByteLevel".into());
+    };
+    if split["type"] != "Split" || split["behavior"] != "Isolated" || split["invert"] != false {
+        return Err("tokenizer.json: pre_tokenizer's first step is not a Split, Isolated and not inverted".into());
+    }
+    if byte_level["type"] != "ByteLevel" || byte_level["use_regex"] != false {
+        return Err("tokenizer.json: pre_tokenizer's Split is not followed by a ByteLevel without use_regex".into());
+    }
+    use turbo::manifest::BpePattern::{Llama3, O200k, Qwen2};
+    let regex = &split["pattern"]["Regex"];
+    let pattern = [Llama3, Qwen2, O200k]
+        .into_iter()
+        .find(|&p| turbo::bpe::split_regex(p).is_some_and(|r| regex == r))
+        .ok_or_else(|| format!("tokenizer.json: pre_tokenizer's Split pattern {regex} is not one the core matches"))?;
+    Ok((byte_level, Some(serde_json::to_value(pattern).map_err(|e| e.to_string())?)))
 }
 
 /// SentencePiece's Unigram as tokenizers runs it: the normalizer steps in

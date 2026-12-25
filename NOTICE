@@ -155,7 +155,9 @@ the bundled gazetteer's one-word place names that are lower-case words of
 SCOWL (Spell Checker Oriented Word Lists, http://wordlist.aspell.net/,
 release 2020.12.07, sizes 10 to 50) or among the 1,000 most frequent
 first names and surnames of the US Census Bureau's 1990 name files (public
-domain). SCOWL is used under the following notice:
+domain). The names of more words in analysis/geo/src/names/prose/ordinary.rs
+are the gazetteer's own, picked by whether each of their words is in
+SCOWL. SCOWL is used under the following notice:
 
   Copyright 2000-2018 by Kevin Atkinson
 

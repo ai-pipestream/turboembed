@@ -208,7 +208,7 @@ fn the_quick_start_keeps_the_blocks_the_replay_runs() {
     let calls: Vec<&str> = query.split("grpcurl ").skip(1).collect();
     assert!(calls.len() == 2 && calls.iter().all(|call| call.contains(ADDR)), "{query}");
     assert!(calls[0].trim_end().ends_with(" list") && calls[1].contains(&format!("\"model_name\": \"{MODEL}\"")));
-    assert_eq!(listed_services(&readme).len(), 7, "the gRPC server table no longer lists seven services");
+    assert_eq!(listed_services(&readme).len(), 8, "the gRPC server table no longer lists eight services");
 }
 
 #[test]

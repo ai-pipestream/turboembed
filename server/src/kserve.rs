@@ -362,10 +362,6 @@ impl GrpcInferenceService for Inference {
     async fn model_ready(&self, req: Request<ModelReadyRequest>) -> Reply<ModelReadyResponse> {
         let req = req.into_inner();
         let (served, loaded) = self.state.peek(&req.name).map_err(plain)?;
-        // Only a package, which the light build does not serve, keeps its
-        // revision on `served`.
-        #[cfg(not(feature = "full"))]
-        let _ = served;
         let revision = loaded.as_ref().map(|l| l.revision.as_str());
         #[cfg(feature = "full")]
         let revision = revision
@@ -381,7 +377,7 @@ impl GrpcInferenceService for Inference {
                 format!("model {} has version {revision}, not {}", req.name, req.version),
             )));
         }
-        Ok(Response::new(ModelReadyResponse { ready: !self.state.is_draining() }))
+        Ok(Response::new(ModelReadyResponse { ready: !self.state.is_draining() && served.is_up() }))
     }
 
     async fn server_metadata(&self, _: Request<ServerMetadataRequest>) -> Reply<ServerMetadataResponse> {

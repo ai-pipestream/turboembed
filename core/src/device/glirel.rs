@@ -4,7 +4,7 @@
 use super::Device;
 use super::lstm::Weights as LstmDirWeights;
 use super::span_common::{LinearWeights, checked_add_i32, checked_mul_i32, to_i32};
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use super::span_common::{concat_bilstm_dirs, split_two_columns, transpose_f32};
 use crate::cpu::lstm as cpu_lstm;
 use crate::status::{Error, INVALID_ARGUMENT, INVALID_SHAPE, Result, UNSUPPORTED};
@@ -26,20 +26,30 @@ pub struct GlirelWeights<'a> {
     pub pair_last: LinearWeights<'a>,
 }
 
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
+enum Inner {
+    #[cfg(feature = "cuda")]
+    Cuda(super::cuda_glirel::GlirelHead),
+    #[cfg(feature = "levelzero")]
+    LevelZero(Box<crate::levelzero::heads::glirel::GlirelHead>),
+}
+
 /// Validated GLiREL head pipeline placed on a GPU [`Device`].
 pub struct GlirelHead {
     device: Device,
     enc_width: usize,
     width: usize,
-    #[cfg(feature = "cuda")]
-    cuda: super::cuda_glirel::GlirelHead,
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
+    inner: Inner,
 }
 
-/// Reusable non-blocking CUDA stream and high-water-mark scratch buffers.
+/// Reusable device stream/queue state and high-water-mark scratch buffers.
 #[derive(Default)]
 pub struct Work {
     #[cfg(feature = "cuda")]
     cuda: super::cuda_glirel::Work,
+    #[cfg(feature = "levelzero")]
+    levelzero: crate::levelzero::heads::glirel::Work,
 }
 
 impl GlirelWeights<'_> {
@@ -71,8 +81,23 @@ impl GlirelHead {
         match device {
             #[cfg(feature = "cuda")]
             Device::Cuda(ordinal) => Self::new_cuda(device, ordinal, weights),
+            #[cfg(feature = "levelzero")]
+            Device::LevelZero(ordinal) => Self::new_levelzero(device, ordinal, weights),
             _ => Err(Error::new(UNSUPPORTED, format!("glirel head: device {device:?} is not supported"))),
         }
+    }
+
+    #[cfg(feature = "levelzero")]
+    fn new_levelzero(device: Device, ordinal: u32, w: &GlirelWeights<'_>) -> Result<Self> {
+        let (e, h) = (w.enc_width, w.width);
+        let (lstm_w, lstm_u, lstm_b) = concat_bilstm_dirs(&w.lstm_fwd, &w.lstm_rev);
+        let (ent0, ent1) = split_two_columns(w.entity_first.weight, w.entity_first.out_dim, h);
+        let (pair0, pair1) = split_two_columns(w.pair_first.weight, w.pair_first.out_dim, h);
+        let pair_fold = transpose_f32(w.pair_last.weight, h, w.pair_first.out_dim);
+        let lz = crate::levelzero::heads::glirel::GlirelHead::new(
+            ordinal, w, &lstm_w, &lstm_u, &lstm_b, &ent0, &ent1, &pair0, &pair1, &pair_fold,
+        )?;
+        Ok(Self { device, enc_width: e, width: h, inner: Inner::LevelZero(Box::new(lz)) })
     }
 
     #[cfg(feature = "cuda")]
@@ -125,7 +150,7 @@ impl GlirelHead {
             pair_inter: to_i32("glirel", "pair_inter", w.pair_first.out_dim)?,
         };
         let cuda = CudaHead::from_raw_desc(ordinal, desc)?;
-        Ok(Self { device, enc_width: e, width: h, cuda })
+        Ok(Self { device, enc_width: e, width: h, inner: Inner::Cuda(cuda) })
     }
 
     pub fn device(&self) -> Device {
@@ -164,14 +189,23 @@ impl GlirelHead {
         {
             return Err(Error::new(INVALID_SHAPE, "glirel head: pass output slice length mismatch"));
         }
-        #[cfg(feature = "cuda")]
+        #[cfg(any(feature = "cuda", feature = "levelzero"))]
         {
-            self.cuda.run_pass(rows, n_words, n_labels, Some((out_lstm, out_types)), &mut work.cuda)
+            match &self.inner {
+                #[cfg(feature = "cuda")]
+                Inner::Cuda(cuda) => {
+                    cuda.run_pass(rows, n_words, n_labels, Some((out_lstm, out_types)), &mut work.cuda)
+                }
+                #[cfg(feature = "levelzero")]
+                Inner::LevelZero(lz) => {
+                    lz.run_pass(rows, n_words, n_labels, Some((out_lstm, out_types)), &mut work.levelzero)
+                }
+            }
         }
-        #[cfg(not(feature = "cuda"))]
+        #[cfg(not(any(feature = "cuda", feature = "levelzero")))]
         {
             let _ = work;
-            unreachable!("no non-CUDA GlirelHead backend exists")
+            unreachable!("no GPU GlirelHead backend exists")
         }
     }
 
@@ -190,24 +224,37 @@ impl GlirelHead {
         }
         let (n_words, n_labels) = (lstm.len() / self.width, types.len() / self.width);
         self.check_entities_and_pairs(n_words, n_labels, entities, pairs, out_logits)?;
-        #[cfg(feature = "cuda")]
+        #[cfg(any(feature = "cuda", feature = "levelzero"))]
         {
-            self.cuda.run_pairs(
-                super::cuda_glirel::PairsReq {
-                    host_states: Some((lstm, types)),
+            match &self.inner {
+                #[cfg(feature = "cuda")]
+                Inner::Cuda(cuda) => cuda.run_pairs(
+                    super::cuda_glirel::PairsReq {
+                        host_states: Some((lstm, types)),
+                        n_words,
+                        n_labels,
+                        entities,
+                        pairs,
+                        out_logits,
+                    },
+                    &mut work.cuda,
+                ),
+                #[cfg(feature = "levelzero")]
+                Inner::LevelZero(lz) => lz.run_pairs(
+                    Some((lstm, types)),
                     n_words,
                     n_labels,
                     entities,
                     pairs,
                     out_logits,
-                },
-                &mut work.cuda,
-            )
+                    &mut work.levelzero,
+                ),
+            }
         }
-        #[cfg(not(feature = "cuda"))]
+        #[cfg(not(any(feature = "cuda", feature = "levelzero")))]
         {
             let _ = work;
-            unreachable!("no non-CUDA GlirelHead backend exists")
+            unreachable!("no GPU GlirelHead backend exists")
         }
     }
 
@@ -230,18 +277,35 @@ impl GlirelHead {
         }
         self.check_pass_rows(rows, n_words, n_labels)?;
         self.check_entities_and_pairs(n_words, n_labels, entities, pairs, out_logits)?;
-        #[cfg(feature = "cuda")]
+        #[cfg(any(feature = "cuda", feature = "levelzero"))]
         {
-            self.cuda.run_pass(rows, n_words, n_labels, None, &mut work.cuda)?;
-            self.cuda.run_pairs(
-                super::cuda_glirel::PairsReq { host_states: None, n_words, n_labels, entities, pairs, out_logits },
-                &mut work.cuda,
-            )
+            match &self.inner {
+                #[cfg(feature = "cuda")]
+                Inner::Cuda(cuda) => {
+                    cuda.run_pass(rows, n_words, n_labels, None, &mut work.cuda)?;
+                    cuda.run_pairs(
+                        super::cuda_glirel::PairsReq {
+                            host_states: None,
+                            n_words,
+                            n_labels,
+                            entities,
+                            pairs,
+                            out_logits,
+                        },
+                        &mut work.cuda,
+                    )
+                }
+                #[cfg(feature = "levelzero")]
+                Inner::LevelZero(lz) => {
+                    lz.run_pass(rows, n_words, n_labels, None, &mut work.levelzero)?;
+                    lz.run_pairs(None, n_words, n_labels, entities, pairs, out_logits, &mut work.levelzero)
+                }
+            }
         }
-        #[cfg(not(feature = "cuda"))]
+        #[cfg(not(any(feature = "cuda", feature = "levelzero")))]
         {
             let _ = work;
-            unreachable!("no non-CUDA GlirelHead backend exists")
+            unreachable!("no GPU GlirelHead backend exists")
         }
     }
 }

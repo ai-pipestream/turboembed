@@ -435,7 +435,8 @@ fn tiny_mlm_head(dir: &Path) -> MlmHead {
     let m: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
     let raw = super::bundles::raw_artifact(&m).unwrap();
     let st = St::read(&dir.join(m["artifacts"][raw]["files"][0].as_str().unwrap()));
-    let shape = st.shape("embeddings.word_embeddings.weight");
+    let word = format!("{}embeddings.word_embeddings.weight", encoder_prefix(&m["artifacts"][raw]));
+    let shape = st.shape(&word);
     let (vocab, hidden) = (shape[0], shape[1]);
     let line = |lo: f32, hi: f32, n: usize| -> Vec<f32> {
         (0..n).map(|i| lo + (hi - lo) * i as f32 / (n - 1) as f32).collect()
@@ -448,7 +449,7 @@ fn tiny_mlm_head(dir: &Path) -> MlmHead {
         vec![1.0; hidden],
         vec![0.0; hidden],
         1e-12,
-        Linear::new(hidden, vocab, st.f32s("embeddings.word_embeddings.weight"), line(-0.05, 0.05, vocab)).unwrap(),
+        Linear::new(hidden, vocab, st.f32s(&word), line(-0.05, 0.05, vocab)).unwrap(),
     )
 }
 

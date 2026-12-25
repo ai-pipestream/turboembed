@@ -260,13 +260,16 @@ fn the_cased_view_is_built_only_for_a_step_that_reads_it() {
     }
 }
 
-/// The gazetteer's names are also words, first names and letters, and the
-/// step leaves those out, whatever the chain before it folds.
+/// The gazetteer's names are also words, first names and letters. The step
+/// leaves out those in lower case and the letters, and gives one that is
+/// written like a name a low score, whatever the chain before it folds.
 #[test]
 fn words_and_first_names_are_no_places() {
     let text = "It was a nice day for reading. Alice took 20 C of the man\u{2019}s tea to Oslo\u{2019}s harbour. \
                 Nice! They live in Reading, near London.";
     for norms in [&[][..], &["turbo:normalize:case-fold"][..], &["turbo:normalize:whitespace"][..]] {
-        assert_eq!(places_in(text, &analyzed_text(text, norms)), ["Oslo", "Reading", "London"], "{norms:?}");
+        let doc = analyzed_text(text, norms);
+        assert_eq!(places_in(text, &doc), ["Alice", "Oslo", "Nice", "Reading", "London"], "{norms:?}");
+        assert_eq!(doc.get::<Entities>().unwrap().score, [0.15, 0.80, 0.22, 0.94, 0.94], "{norms:?}");
     }
 }

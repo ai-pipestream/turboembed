@@ -14,6 +14,16 @@ fn forwarded(rows: &Rows) {
     FORWARDED_ROWS.fetch_add(u64::from(rows.len()), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The session of an encoder that has its own, lent by no pool: how a pass
+/// on it ended is told to nobody.
+struct OwnSession(*mut turbo_session);
+
+impl PooledSession for OwnSession {
+    fn as_ptr(&self) -> *mut turbo_session {
+        self.0
+    }
+}
+
 impl Encoder {
     #[cfg(test)]
     pub(crate) fn run_counts(&self) -> (usize, usize) {
@@ -48,14 +58,14 @@ impl Encoder {
     fn with_session(
         &mut self,
         min_ranges: u32,
-        f: impl FnOnce(&mut Self, *mut turbo_session) -> Result<(), Error>,
+        f: impl FnOnce(&mut Self, &dyn PooledSession) -> Result<(), Error>,
     ) -> Result<(), Error> {
         match self.pool.clone() {
             Some(pool) => {
                 let lease = pool.acquire(min_ranges).map_err(|x| needs_range_write(x, &self.info.execution.backend))?;
-                f(self, lease.as_ptr())
+                f(self, &*lease)
             }
-            None => f(self, self.session),
+            None => f(self, &OwnSession(self.session)),
         }
     }
 
@@ -71,7 +81,8 @@ impl Encoder {
         self.with_session(total, |this, session| {
             let o = turbo_embed_options { layers: this.layers, ..options(TURBO_POOLING_MEAN, TURBO_NORMALIZE_NONE) };
             let mut err = turbo_error::empty();
-            let rc = unsafe { turbo_embed_write_ranges(session, &rows.batch(), ranges.as_ptr(), n, &o, &mut err) };
+            let rc =
+                unsafe { turbo_embed_write_ranges(session.as_ptr(), &rows.batch(), ranges.as_ptr(), n, &o, &mut err) };
             check(rc, &err).map_err(|x| needs_range_write(x, &this.info.execution.backend))?;
             forwarded(rows);
             #[cfg(test)]
@@ -101,7 +112,15 @@ impl Encoder {
             let o = options(TURBO_POOLING_MEAN, TURBO_NORMALIZE_NONE);
             let mut err = turbo_error::empty();
             let rc = unsafe {
-                turbo_embed_write_layer_ranges(session, &rows.batch(), ranges.as_ptr(), n, layers, &o, &mut err)
+                turbo_embed_write_layer_ranges(
+                    session.as_ptr(),
+                    &rows.batch(),
+                    ranges.as_ptr(),
+                    n,
+                    layers,
+                    &o,
+                    &mut err,
+                )
             };
             check(rc, &err).map_err(|x| needs_range_write(x, &this.info.execution.backend))?;
             forwarded(rows);
@@ -136,7 +155,15 @@ impl Encoder {
                 let o = turbo_embed_options { layer_alone: 1, ..options(TURBO_POOLING_MEAN, TURBO_NORMALIZE_NONE) };
                 let mut err = turbo_error::empty();
                 let rc = unsafe {
-                    turbo_embed_write_layer_ranges(session, &rows.batch(), ranges.as_ptr(), n, layers, &o, &mut err)
+                    turbo_embed_write_layer_ranges(
+                        session.as_ptr(),
+                        &rows.batch(),
+                        ranges.as_ptr(),
+                        n,
+                        layers,
+                        &o,
+                        &mut err,
+                    )
                 };
                 match check(rc, &err) {
                     Ok(()) => {
@@ -174,7 +201,7 @@ impl Encoder {
             let normalize = if l2 { TURBO_NORMALIZE_L2 } else { TURBO_NORMALIZE_NONE };
             let o = options(pooling, normalize);
             let mut err = turbo_error::empty();
-            check(unsafe { turbo_embed_write_tokens(session, &rows.batch(), &o, &mut err) }, &err)?;
+            check(unsafe { turbo_embed_write_tokens(session.as_ptr(), &rows.batch(), &o, &mut err) }, &err)?;
             forwarded(rows);
             this.run_on(session, rows.len(), out)
         })
@@ -187,10 +214,11 @@ impl Encoder {
         self.run_rows_pooled(rows, TURBO_POOLING_CLS, false, out)
     }
 
-    /// Runs what was written on `session` and reads its `batch` vectors into
-    /// `out`, which is resized to them and otherwise reused. A result of
-    /// another shape, or a read of fewer bytes, is an error.
-    fn run_on(&mut self, session: *mut turbo_session, batch: u32, out: &mut Vec<f32>) -> Result<(), Error> {
+    /// Runs what was written on `session`, which hears how the pass ended,
+    /// and reads its `batch` vectors into `out`, which is resized to them and
+    /// otherwise reused. A result of another shape, or a read of fewer bytes,
+    /// is an error.
+    fn run_on(&mut self, session: &dyn PooledSession, batch: u32, out: &mut Vec<f32>) -> Result<(), Error> {
         struct Owned(*mut turbo_result);
         impl Drop for Owned {
             fn drop(&mut self) {
@@ -199,7 +227,9 @@ impl Encoder {
         }
         let mut err = turbo_error::empty();
         let mut r = Owned(ptr::null_mut());
-        check(unsafe { turbo_session_run(session, &mut r.0, &mut err) }, &err)?;
+        let ran = check(unsafe { turbo_session_run(session.as_ptr(), &mut r.0, &mut err) }, &err);
+        session.ran(ran.is_ok());
+        ran?;
         let mut info: turbo_result_info = unsafe { std::mem::zeroed() };
         info.struct_size = size_of::<turbo_result_info>() as u32;
         check(unsafe { turbo_result_get_info(r.0, &mut info, &mut err) }, &err)?;

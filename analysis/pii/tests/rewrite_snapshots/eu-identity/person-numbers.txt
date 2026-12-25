@@ -1,0 +1,45 @@
+MASKED	Mój PESEL to ***********. Mitt personnummer är ******-****. Mit CPR-nummer er ******-****.
+Fødselsnummeret mitt er ***********. Henkilötunnukseni on ******-****. Mijn BSN is *********.
+Il mio codice fiscale è ****************. Moje rodné číslo je ******/****.
+Mit CPR-nummer er 320161-4285, kunde 070761-4285, klant 111222333, PESEL 44051401358.
+
+MASK_ALL	Mój PESEL to ###########. Mitt personnummer är ###########. Mit CPR-nummer er ###########.
+Fødselsnummeret mitt er ###########. Henkilötunnukseni on ###########. Mijn BSN is #########.
+Il mio codice fiscale è ################. Moje rodné číslo je ###########.
+Mit CPR-nummer er 320161-4285, kunde 070761-4285, klant 111222333, PESEL 44051401358.
+
+REWRITE	pseudonymize	OK	Mój PESEL to PL-PESEL-1. Mitt personnummer är SE-PERSONNUMMER-1. Mit CPR-nummer er DK-CPR-1.
+Fødselsnummeret mitt er NO-FODSELSNUMMER-1. Henkilötunnukseni on FI-HENKILOTUNNUS-1. Mijn BSN is NL-BSN-1.
+Il mio codice fiscale è IT-CODICE-FISCALE-1. Moje rodné číslo je CZ-RODNE-CISLO-1.
+Mit CPR-nummer er 320161-4285, kunde 070761-4285, klant 111222333, PESEL 44051401358.
+
+LABEL	pseudonymize	14	25	14	24	PL-PESEL-1
+LABEL	pseudonymize	49	60	48	65	SE-PERSONNUMMER-1
+LABEL	pseudonymize	80	91	85	93	DK-CPR-1
+LABEL	pseudonymize	118	129	120	138	NO-FODSELSNUMMER-1
+LABEL	pseudonymize	153	164	162	180	FI-HENKILOTUNNUS-1
+LABEL	pseudonymize	178	187	194	202	NL-BSN-1
+LABEL	pseudonymize	214	230	229	248	IT-CODICE-FISCALE-1
+LABEL	pseudonymize	255	266	273	289	CZ-RODNE-CISLO-1
+REWRITE	hmac	OK	Mój PESEL to PL-PESEL-10ad001b09dd63be. Mitt personnummer är SE-PERSONNUMMER-70009b0f673a0e82. Mit CPR-nummer er DK-CPR-07624a1e2d24b2ae.
+Fødselsnummeret mitt er NO-FODSELSNUMMER-03963f8f3221bd71. Henkilötunnukseni on FI-HENKILOTUNNUS-6c6b671def95369b. Mijn BSN is NL-BSN-e47755732a6a7386.
+Il mio codice fiscale è IT-CODICE-FISCALE-fa8d7eccd2dfc2e9. Moje rodné číslo je CZ-RODNE-CISLO-6eaba3a343fbb259.
+Mit CPR-nummer er 320161-4285, kunde 070761-4285, klant 111222333, PESEL 44051401358.
+
+LABEL	hmac	14	25	14	39	PL-PESEL-10ad001b09dd63be
+LABEL	hmac	49	60	63	95	SE-PERSONNUMMER-70009b0f673a0e82
+LABEL	hmac	80	91	115	138	DK-CPR-07624a1e2d24b2ae
+LABEL	hmac	118	129	165	198	NO-FODSELSNUMMER-03963f8f3221bd71
+LABEL	hmac	153	164	222	255	FI-HENKILOTUNNUS-6c6b671def95369b
+LABEL	hmac	178	187	269	292	NL-BSN-e47755732a6a7386
+LABEL	hmac	214	230	319	353	IT-CODICE-FISCALE-fa8d7eccd2dfc2e9
+LABEL	hmac	255	266	378	409	CZ-RODNE-CISLO-6eaba3a343fbb259
+AUDIT	cz-rodne-cislo	1	1	CZ-RODNE-CISLO-6eaba3a343fbb259
+AUDIT	dk-cpr	1	1	DK-CPR-07624a1e2d24b2ae
+AUDIT	fi-henkilotunnus	1	1	FI-HENKILOTUNNUS-6c6b671def95369b
+AUDIT	it-codice-fiscale	1	1	IT-CODICE-FISCALE-fa8d7eccd2dfc2e9
+AUDIT	nl-bsn	1	1	NL-BSN-e47755732a6a7386
+AUDIT	no-fodselsnummer	1	1	NO-FODSELSNUMMER-03963f8f3221bd71
+AUDIT	pl-pesel	1	1	PL-PESEL-10ad001b09dd63be
+AUDIT	se-personnummer	1	1	SE-PERSONNUMMER-70009b0f673a0e82
+AUDIT_REPORT	cz-rodne-cislo: 1 mentions, 1 distinct [CZ-RODNE-CISLO-6eaba3a343fbb259]\ndk-cpr: 1 mentions, 1 distinct [DK-CPR-07624a1e2d24b2ae]\nfi-henkilotunnus: 1 mentions, 1 distinct [FI-HENKILOTUNNUS-6c6b671def95369b]\nit-codice-fiscale: 1 mentions, 1 distinct [IT-CODICE-FISCALE-fa8d7eccd2dfc2e9]\nnl-bsn: 1 mentions, 1 distinct [NL-BSN-e47755732a6a7386]\nno-fodselsnummer: 1 mentions, 1 distinct [NO-FODSELSNUMMER-03963f8f3221bd71]\npl-pesel: 1 mentions, 1 distinct [PL-PESEL-10ad001b09dd63be]\nse-personnummer: 1 mentions, 1 distinct [SE-PERSONNUMMER-70009b0f673a0e82]

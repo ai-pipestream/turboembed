@@ -3,8 +3,8 @@
 use std::sync::PoisonError;
 
 use super::{
-    Candidate, Dense, Lstm, Matrix, Mlp, Mode, OutputHead, PromptHead, SPANS, SpanHead, Weights, Work, finite, memory,
-    sigmoid, size,
+    Candidate, Dense, Lstm, Matrix, Mlp, Mode, OutputHead, PairLayer, PromptHead, SPANS, SpanHead, Weights, Work,
+    finite, memory, sigmoid, size,
 };
 
 impl super::Heads {
@@ -26,15 +26,15 @@ impl super::Heads {
         for &i in prompts.iter().chain(words) {
             w.x.extend_from_slice(&states[i * width..(i + 1) * width]);
         }
-        self.projection.run(&w.x, labels + n, &mut w.projected)?;
-        self.prompt.run(&w.projected[..labels * d], labels, &mut w.mid, &mut w.prompts)?;
+        self.projection.run(&w.x, labels + n, &mut w.projected, &mut w.workers)?;
+        self.prompt.run(&w.projected[..labels * d], labels, &mut w.mid, &mut w.prompts, &mut w.workers)?;
         let projected = std::mem::take(&mut w.projected);
         self.words(&projected[labels * d..], n, &mut w)?;
         let SpanHead::Marker { start, end, span } = &self.head else {
             return Err("gliner token-level output training is not supported".into());
         };
-        start.run(&w.words, n, &mut w.mid, &mut w.starts)?;
-        end.run(&w.words, n, &mut w.mid, &mut w.ends)?;
+        start.run(&w.words, n, &mut w.mid, &mut w.starts, &mut w.workers)?;
+        end.run(&w.words, n, &mut w.mid, &mut w.ends, &mut w.workers)?;
         w.starts.iter_mut().chain(w.ends.iter_mut()).for_each(|v| *v = v.max(0.0));
         let pairs: Vec<(usize, usize)> = (0..n).flat_map(|i| (i..n.min(i + max_width)).map(move |j| (i, j))).collect();
         let mut input = crate::train::TrainingInput {
@@ -48,14 +48,13 @@ impl super::Heads {
         };
         let scorer = Matrix::from_rows(&[&w.prompts], d).map_err(memory)?;
         let mut candidates = Vec::new();
+        span.first.run((&w.starts, &w.ends), n, &mut w.firsts, &mut w.lasts, &mut w.workers)?;
         for block in pairs.chunks(SPANS) {
-            w.x.clear();
             for &(i, j) in block {
-                w.x.extend_from_slice(&w.starts[i * d..(i + 1) * d]);
-                w.x.extend_from_slice(&w.ends[j * d..(j + 1) * d]);
+                input.spans.extend_from_slice(&w.starts[i * d..(i + 1) * d]);
+                input.spans.extend_from_slice(&w.ends[j * d..(j + 1) * d]);
             }
-            input.spans.extend_from_slice(&w.x);
-            span.run(&w.x, block.len(), &mut w.mid, &mut w.spans, &mut w.workers)?;
+            span.run(block, (&w.firsts, &w.lasts), &mut w.mid, &mut w.spans, &mut w.workers)?;
             let logits = size(&mut w.logits, block.len(), labels);
             scorer.apply(&w.spans, d, block.len(), None, logits, labels, Mode::Plain);
             finite(logits, "span score")?;
@@ -79,7 +78,7 @@ impl super::Heads {
         projection: bool,
     ) -> Result<(), String> {
         let (h, f, linear) = match &self.head {
-            SpanHead::Marker { start, span, .. } => (self.hidden, start.first.n, matches!(span, OutputHead::Linear(_))),
+            SpanHead::Marker { start, span, .. } => (self.hidden, start.first.n, span.last.is_none()),
             SpanHead::Token { .. } => return Err("gliner token-level output training is not supported".into()),
         };
         let prompt_width = match (&self.prompt, prompt) {
@@ -95,11 +94,11 @@ impl super::Heads {
             return Err("gliner output training tensors do not match the model's heads".into());
         }
         let span = match &params[..output_len] {
-            [w0, b0, w1, b1] => OutputHead::Mlp(Mlp {
-                first: Dense::new(w0, b0.clone(), f, 2 * h)?,
-                last: Dense::new(w1, b1.clone(), h, f)?,
-            }),
-            [weight, bias] => OutputHead::Linear(Dense::new(weight, bias.clone(), h, 2 * h)?),
+            [w0, b0, w1, b1] => OutputHead {
+                first: PairLayer::new(w0.clone(), b0.clone(), f, h)?,
+                last: Some(Dense::new(w1, b1.clone(), h, f)?),
+            },
+            [weight, bias] => OutputHead { first: PairLayer::new(weight.clone(), bias.clone(), h, h)?, last: None },
             _ => unreachable!(),
         };
         let mlp = |values: &[Vec<f32>], width: usize| -> Result<Box<Mlp>, String> {

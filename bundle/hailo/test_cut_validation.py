@@ -1,17 +1,24 @@
 """Run in the pinned DFC image: python -m unittest test_cut_validation."""
 
+import json
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
-from tokenizers import Tokenizer, models
+from tokenizers import Tokenizer, models, pre_tokenizers
 
 import onnxruntime as ort
 
-from hef_compile import check_cut, classifier_input, hidden_output
+import hef_compile
+from hef_compile import MASKED, SCORE_ROOM, bias_queries, check_cut, classifier_input, frames, hidden_output, with_score_room
+from test_outliers import Encoder, frames as random_frames, run
 
 
 def graph(path, values, cut):
@@ -186,6 +193,154 @@ class ClassifierOutput(unittest.TestCase):
         self.assertEqual(logits.shape, (1, 2, 9))
         self.assertEqual([n.op_type for n in kept.graph.node], ["MatMul", "Relu"])
         self.assertEqual([t.name for t in kept.graph.initializer], ["encoder.w"])
+
+
+class CalibrationFrames(unittest.TestCase):
+    def test_a_frame_is_what_the_backend_writes(self):
+        # Past its text a frame repeats the first row, never the padding's,
+        # and the bias drops those keys for every head.
+        tok = Tokenizer(models.WordLevel({"[PAD]": 0, "a": 1, "b": 2}, unk_token="[PAD]"))
+        tok.pre_tokenizer = pre_tokenizers.Whitespace()
+        tok.enable_padding(length=5, pad_id=0)
+        table = np.arange(9).reshape(3, 3)
+        rows, bias, masks = frames(tok, table, ["b a", "a a b b a"], 5, 2, 1)
+        np.testing.assert_array_equal(rows, table[[[2, 1, 2, 2, 2], [1, 1, 2, 2, 1]]][:, None])
+        np.testing.assert_array_equal(masks, [[1, 1, 0, 0, 0], [1, 1, 1, 1, 1]])
+        self.assertEqual(bias.shape, (2, 2, 1, 5))
+        for head in range(2):
+            np.testing.assert_array_equal(bias[:, head, 0], [[0, 0, MASKED, MASKED, MASKED], [0, 0, 0, 0, 0]])
+
+    def test_every_frame_comes_a_second_time_with_its_kept_keys_lower(self):
+        rows = np.arange(12, dtype=np.float32).reshape(2, 1, 3, 2)
+        bias = np.array([[[[0, 0, MASKED]]], [[[0, 0, 0]]]], np.float32)
+        twice, lower = with_score_room(rows, bias)
+        np.testing.assert_array_equal(twice, [*rows, *rows])
+        low = -SCORE_ROOM
+        np.testing.assert_array_equal(lower, [*bias, [[[low, low, MASKED]]], [[[low, low, low]]]])
+        self.assertEqual((twice.dtype, lower.dtype), (np.float32, np.float32))
+
+    def test_the_second_time_only_the_attention_scores_are_lower(self):
+        # The compiler takes every range from these frames, so any other tensor
+        # that came out different would get another range too.
+        encoder, count = Encoder().model(), 8
+        scores = [n.input[0] for n in encoder.graph.node if n.op_type == "Softmax"]
+        others = [o for n in encoder.graph.node for o in n.output if o not in scores]
+        got = run(encoder, scores + others, *with_score_room(*random_frames(count, 1)))
+        self.assertEqual(len(scores), 2)
+        for x in got[len(scores):]:
+            np.testing.assert_allclose(x[count:], x[:count], rtol=1e-4, atol=1e-4)
+        for x in got[:len(scores)]:
+            best = x.max(axis=-1)
+            np.testing.assert_allclose(best[count:], best[:count] - SCORE_ROOM, atol=1e-4)
+
+
+def attention_export(path, words, hidden=4):
+    """An export with one attention head over the word embeddings, reading
+    ids and a mask as a BERT export does."""
+    rng = np.random.default_rng(3)
+    table = lambda name, value, kind=np.float32: numpy_helper.from_array(np.asarray(value, kind), name)
+    node = lambda op, inputs, output, **more: helper.make_node(op, inputs, [output], output, **more)
+    nodes = [
+        node("Gather", ["words", "input_ids"], "rows"),
+        node("Cast", ["attention_mask"], "kept", to=TensorProto.FLOAT),
+        node("Sub", ["one", "kept"], "dropped"),
+        node("Mul", ["dropped", "masked"], "flat"),
+        node("Unsqueeze", ["flat", "head_and_query"], "bias"),
+        node("Unsqueeze", ["rows", "head"], "values"),
+        node("MatMul", ["values", "query"], "queries"),
+        node("Transpose", ["values"], "keys", perm=[0, 1, 3, 2]),
+        node("MatMul", ["queries", "keys"], "scores"),
+        node("Add", ["scores", "bias"], "masked_scores"),
+        node("Softmax", ["masked_scores"], "shares", axis=-1),
+        node("MatMul", ["shares", "values"], "context"),
+        node("Squeeze", ["context", "head"], "mixed"),
+        node("Add", ["mixed", "rows"], "last_hidden_state"),
+    ]
+    tables = [table("words", rng.normal(0, 1, (words, hidden))), table("one", 1), table("masked", MASKED),
+              table("query", rng.normal(0, 1, (hidden, hidden))), table("head", [1], np.int64),
+              table("head_and_query", [1, 2], np.int64)]
+    ids = [helper.make_tensor_value_info(n, TensorProto.INT64, [1, "seq"]) for n in ("input_ids", "attention_mask")]
+    states = helper.make_tensor_value_info("last_hidden_state", TensorProto.FLOAT, [1, "seq", hidden])
+    model = helper.make_model(helper.make_graph(nodes, "export", ids, [states], tables),
+                              opset_imports=[helper.make_opsetid("", 17)])
+    model.ir_version = 9
+    onnx.checker.check_model(model)
+    onnx.save(model, path)
+
+
+class WhatTheCompilerGets(unittest.TestCase):
+    """The script from its arguments to its report, with stand-ins for the
+    compiler's modules that keep what they are given."""
+
+    def test_the_compiler_gets_every_frame_twice_and_the_report_says_so(self):
+        self.addCleanup(Path("/tmp/cut.onnx").unlink, missing_ok=True)  # the script's own, left for its container
+        given = {}
+
+        class Runner:
+            def __init__(self, hw_arch):
+                given["target"] = hw_arch
+
+            def translate_onnx_model(self, path, name, net_input_format):
+                pass
+
+            def load_model_script(self, script):
+                given["script"] = script
+
+            def optimize(self, inputs):
+                given.update(inputs)
+
+            def compile(self):
+                return b"a HEF"
+
+        dims = SimpleNamespace(BATCH="b", WIDTH="w", CHANNELS="c", GROUPS="g")
+        modules = {
+            "tensorflow": SimpleNamespace(random=SimpleNamespace(set_seed=lambda seed: None)),
+            "torch": SimpleNamespace(manual_seed=lambda seed: None),
+            "hailo_sdk_client": SimpleNamespace(ClientRunner=Runner, __version__="0"),
+            "hailo_sdk_client.exposed_definitions": SimpleNamespace(Dims=dims),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            at = lambda name: str(Path(directory) / name)
+            attention_export(at("export.onnx"), 3)
+            tok = Tokenizer(models.WordLevel({"[PAD]": 0, "a": 1, "b": 2}, unk_token="[PAD]"))
+            tok.pre_tokenizer = pre_tokenizers.Whitespace()
+            tok.save(at("tokenizer.json"))
+            Path(at("texts.jsonl")).write_text("".join(json.dumps({"text": t}) + "\n" for t in ("b a", "a a b", "b")))
+            arguments = ["hef_compile.py", at("export.onnx"), at("model.hef"), at("report.json"), "--tokenizer", at("tokenizer.json"),
+                         "--calibration", at("texts.jsonl"), "--target", "hailo10h", "--seq", "4", "--heads", "1"]
+            with mock.patch.dict(sys.modules, modules), mock.patch.dict(os.environ), mock.patch.object(sys, "argv", arguments):
+                hef_compile.main()
+            self.assertEqual(Path(at("model.hef")).read_bytes(), b"a HEF")
+            settings = json.loads(Path(at("report.json")).read_text())["settings"]
+        rows, bias = given["encoder/input_layer1"], given["encoder/input_layer2"]
+        self.assertEqual((rows.shape, bias.shape), ((6, 1, 4, 4), (6, 1, 1, 4)))
+        np.testing.assert_array_equal(rows[3:], rows[:3])
+        np.testing.assert_array_equal(bias[:3, 0, 0], [[0, 0, MASKED, MASKED], [0, 0, 0, MASKED], [0, MASKED, MASKED, MASKED]])
+        np.testing.assert_array_equal(bias[3:], np.where(bias[:3] == 0, -SCORE_ROOM, MASKED))
+        self.assertIn("calibset_size=6)", given["script"])
+        for row in ("calibration_texts=3", f"score_room={SCORE_ROOM!r}", "bias_queries=1", "seq=4"):
+            self.assertIn(row, settings)
+
+    def test_the_room_covers_the_lowest_scores_measured(self):
+        # Over 899 words and short texts, no query's best score was more than
+        # 2.3 below the lowest of the calibration texts (docs/hailo.md).
+        self.assertGreater(SCORE_ROOM, 2.3)
+
+
+class BiasQueries(unittest.TestCase):
+    def test_a_window_up_to_128_tokens_takes_one_row_of_keys(self):
+        for target in ("hailo10h", "hailo8", "hailo8l"):
+            for seq in (32, 64, 128):
+                self.assertEqual(bias_queries(target, seq), 1)
+
+    def test_a_longer_window_takes_the_scores_shape(self):
+        # Dataflow Compiler 5.5.0 cannot place the repeat of one row at 256.
+        for target in ("hailo10h", "hailo8", "hailo8l"):
+            for seq in (129, 256, 512):
+                self.assertEqual(bias_queries(target, seq), seq)
+
+    def test_an_unknown_target_takes_the_scores_shape(self):
+        self.assertEqual(bias_queries("hailo15h", 128), 128)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@
 //! proto/turbo_sink.proto and proto/turbo_audit.proto with a protobuf compiler written in Rust, so
 //! building needs no protoc.
 
-const PROTOS: [&str; 13] = [
+const PROTOS: [&str; 14] = [
     "proto/open_inference_grpc.proto",
     "proto/turbo_typed_annotations.proto",
     "proto/turbo_search_projection.proto",
@@ -16,6 +16,7 @@ const PROTOS: [&str; 13] = [
     "proto/turbo_analysis.proto",
     "proto/turbo_search.proto",
     "proto/turbo_vocabulary.proto",
+    "proto/turbo_ontology.proto",
     "proto/turbo_training.proto",
     "proto/turbo_sink.proto",
     "proto/turbo_audit.proto",

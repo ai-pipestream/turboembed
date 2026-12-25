@@ -81,7 +81,8 @@ fn partial_connectors_and_foreign_months_leave_the_baseline_dates_and_clocks() {
         ("es", "del 31ª al 2ª de julio", &["julio"]),
         ("en", "31 to 2 july", &["2 july"]),
         ("en", "31 to 2 de july", &["july"]),
-        ("en", "between 3 and 1 in next month", &["in next month"]),
+        // `in` joins the month as `of` does, so the refused range owns it.
+        ("en", "between 3 and 1 in next month", &[]),
         ("nl", "31 tot 2 de december", &["december"]),
         ("nl", "20 tot 5 May", &["20 tot 5"]),
         ("nl", "tussen 20 en 5 May", &["tussen 20 en 5"]),

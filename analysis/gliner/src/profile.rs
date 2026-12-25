@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use turbo::cpu::{Matrix, Mode};
 
-use crate::heads::{OutputHead, PromptHead, SPANS, SpanHead, Work, finite, memory, sigmoid, size};
+use crate::heads::{PromptHead, SPANS, SpanHead, Work, finite, memory, sigmoid, size};
 use crate::{Backend, Candidate, ExtractionSchema, Model, PackedInput, decode};
 
 /// Milliseconds spent in each stage of [`Model::profile_packed`].
@@ -95,9 +95,11 @@ impl crate::heads::Heads {
         for &i in prompts.iter().chain(words) {
             w.x.extend_from_slice(&states[i * width..(i + 1) * width]);
         }
-        self.projection.run(&w.x, labels + n, &mut w.projected)?;
+        self.projection.run(&w.x, labels + n, &mut w.projected, &mut w.workers)?;
         match &self.prompt {
-            PromptHead::Mlp(head) => head.run(&w.projected[..labels * d], labels, &mut w.mid, &mut w.prompts)?,
+            PromptHead::Mlp(head) => {
+                head.run(&w.projected[..labels * d], labels, &mut w.mid, &mut w.prompts, &mut w.workers)?
+            }
             PromptHead::Identity => {
                 w.prompts.clear();
                 w.prompts.extend_from_slice(&w.projected[..labels * d]);
@@ -124,8 +126,8 @@ impl crate::heads::Heads {
 
         let SpanHead::Marker { start, end, span } = &self.head else { unreachable!() };
         let t = Instant::now();
-        start.run(&w.words, n, &mut w.mid, &mut w.starts)?;
-        end.run(&w.words, n, &mut w.mid, &mut w.ends)?;
+        start.run(&w.words, n, &mut w.mid, &mut w.starts, &mut w.workers)?;
+        end.run(&w.words, n, &mut w.mid, &mut w.ends, &mut w.workers)?;
         w.starts.iter_mut().chain(w.ends.iter_mut()).for_each(|v| *v = v.max(0.0));
         prof.boundary_mlp_ms = elapsed_ms(t);
 
@@ -133,21 +135,12 @@ impl crate::heads::Heads {
         let mut out = Vec::new();
         out.try_reserve_exact(pairs.len() * labels)
             .map_err(|_| memory(pairs.len() * labels * size_of::<Candidate>()))?;
+        let t_rep = Instant::now();
+        span.first.run((&w.starts, &w.ends), n, &mut w.firsts, &mut w.lasts, &mut w.workers)?;
+        prof.span_rep_ms += elapsed_ms(t_rep);
         for block in pairs.chunks(SPANS) {
             let t_rep = Instant::now();
-            w.x.clear();
-            for &(i, j) in block {
-                w.x.extend_from_slice(&w.starts[i * d..(i + 1) * d]);
-                w.x.extend_from_slice(&w.ends[j * d..(j + 1) * d]);
-            }
-            match span {
-                OutputHead::Mlp(head) => {
-                    head.first.run_with_workers(&w.x, block.len(), &mut w.mid, &mut w.workers)?;
-                    w.mid.iter_mut().for_each(|v| *v = v.max(0.0));
-                    head.last.run_with_workers(&w.mid, block.len(), &mut w.spans, &mut w.workers)?;
-                }
-                OutputHead::Linear(head) => head.run_with_workers(&w.x, block.len(), &mut w.spans, &mut w.workers)?,
-            }
+            span.run(block, (&w.firsts, &w.lasts), &mut w.mid, &mut w.spans, &mut w.workers)?;
             prof.span_rep_ms += elapsed_ms(t_rep);
 
             let t_sc = Instant::now();

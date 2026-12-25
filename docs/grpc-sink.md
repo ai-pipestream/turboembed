@@ -162,6 +162,11 @@ withheld. `full-text` forwards the graph as for any other document.
 
 ## Serving the sink
 
+`turbo-kserve --ontology-trainer-sink` serves `TurboSinkService` on its port
+and captures vocabulary evidence from the accepted items (docs/entity-graph.md,
+Vocabulary capture and ontology training). A program that embeds the server
+serves it for its own use:
+
 `Serve { sink_receiver: Some(SinkReceiver::new(on_item)), .. }` serves
 `TurboSinkService` on the server's port. Each item is checked and, when
 accepted, handed to `on_item` in the order its stream sent it. An item is

@@ -76,7 +76,7 @@ pub(in crate::lang) fn fraction_opens_a_for_window(c: &Ctx<'_>, d: &Duration) ->
 /// and `tomorrow at 9 p.m. to friday` is not moved without its full stop.
 fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let (point, d) = (plain(c, base)?, d.for_shift());
-    if fraction_opens_a_for_window(c, &d) {
+    if fraction_opens_a_for_window(c, &d) || super::move_anchor::leaves_its_article(c) {
         return None;
     }
     // From a clock or `now` the move is exact, as `more than` moves it: a
@@ -136,7 +136,8 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
         && landed(point).date != today()
         && !cuts_a_longer_date(base, c);
     let left_behind = length_head || if alone { !always } else { than && !dated && !plain_day };
-    if left_behind || (!always && starts_more) {
+    // A move from a clock leaves the range after it its start.
+    if left_behind || (!always && starts_more && !super::move_anchor::stands_before_a_range(c, &point)) {
         return None;
     }
     // An upper head (`at most`, `under`, `no more than`) bounds the far

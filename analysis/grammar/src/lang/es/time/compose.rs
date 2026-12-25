@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
-use crate::engine::{Ctx, Grammar, Item, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Rule, node, opt_word, word};
 use crate::lang::en::time::compared::{after, before};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::{clock_of, date_of, plain, r, term};
@@ -14,10 +14,11 @@ use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, Part, TimeOfDay, YearRef};
 use crate::value::Value;
 
+use super::day_period::{described_month, month_has, named_month, names_follow, period_after};
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW,
-    SHIFT_LENGTH, after_article,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, MONTHD, PART, PARTD,
+    PERIOD, RELW, SHIFT_LENGTH, after_article,
 };
 
 /// A clock said with `las` or `la` before it, which an hour needs.
@@ -86,16 +87,124 @@ fn names_day(c: &Ctx<'_>) -> bool {
     (c.start..c.end).any(|i| c.word(i) == "del")
 }
 
+/// Whether the clock before `del` is an hour with its unit: `18 horas
+/// del 15`.
+fn hour_unit_said(c: &Ctx<'_>) -> bool {
+    (c.start + 1..c.end).find(|&i| c.word(i) == "del").is_some_and(|i| matches!(c.word(i - 1), "h" | "hora" | "horas"))
+}
+
+/// Whether a number before lexeme `i` counts the days of a week or a
+/// year, not of a month: `3 de la próxima semana`, `15 del año pasado`,
+/// `15 del próximo año`, `15 del año 2025`. Words that describe the week
+/// or the year may stand before it: `3 de la muy próxima semana`, `15 del
+/// ya pasado año`.
+fn of_week_or_year(c: &Ctx<'_>, i: usize) -> bool {
+    let any = |to: usize, word: &str| (i + 1..=to).any(|k| k < c.lexed.len() && c.word(k) == word);
+    let described = |unit: &str| period_after(c, i).is_some_and(|k| c.word(k) == unit);
+    i < c.lexed.len()
+        && (c.word(i) == "de" && any(i + 3, "semana")
+            || matches!(c.word(i), "de" | "del") && any(i + 2, "año")
+            || described("semana")
+            || described("año"))
+}
+
+/// `de este año`, `del año actual`, `de este mismo año`: the year that
+/// holds the next such day.
+fn of_this_year(c: &Ctx<'_>, i: usize) -> bool {
+    i + 2 < c.lexed.len()
+        && (c.word(i + 1) == "este" && period_after(c, i).is_some_and(|k| c.word(k) == "año")
+            || c.word(i + 1) == "año" && matches!(c.word(i + 2), "actual" | "en"))
+}
+
+/// Whether a month named from the reference, or a year in figures, follows
+/// at lexeme `i`: `del mes pasado`, `de este mes`, `de 2025`.
+fn of_named_month_or_year(c: &Ctx<'_>, i: usize) -> bool {
+    let word = |k: usize| if k < c.lexed.len() { c.word(k) } else { "" };
+    let year = word(i + 1).len() == 4 && word(i + 1).bytes().all(|b| b.is_ascii_digit());
+    matches!(word(i), "de" | "del")
+        && (year || word(i + 1) == "mes" || word(i + 2) == "mes" && !matches!(word(i + 1), "cada" | "un" | "otro"))
+}
+
+/// Whether the hour goes on to a numbered day that makes no date with it
+/// (`18 horas del 3 de la semana`, `18 horas del 1º del próximo año`). The
+/// day counts no hours either.
+pub(super) fn numbered_day_apart(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|del| {
+        // An ordinal's suffix is glued to its digits: `1º`, `1.º`, `1er`.
+        let suffix = (del + 2..c.lexed.len()).take_while(|&i| c.lexeme(i).glued).count();
+        c.word(del) == "del"
+            && del + 1 < c.lexed.len()
+            && (c.lexeme(del + 1).kind == Kind::Numeral || super::counted_number(c, del + 1))
+            && of_week_or_year(c, del + 2 + suffix)
+    })
+}
+
+/// Whether the words after the day say which month, week or year it is
+/// counted in, so that the clock and the day alone would name another date.
+fn day_stands_apart(c: &Ctx<'_>) -> bool {
+    let hours = hour_unit_said(c);
+    c.after().is_some_and(|a| of_week_or_year(c, a) && !of_this_year(c, a) || !hours && of_named_month_or_year(c, a))
+}
+
 /// `siete del 15`, `6:30 del quince`: an hour of a day of the month.
 /// A digit, ordinal, or spelled cardinal after a bare `de` (`a las 6 de una
 /// cirugía`, `de dos dosis`, `de 15 dosis`) counts something; only `del`
 /// names the day.
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
-    names_day(c).then_some(())?;
     let day = u8::try_from(term(v.last()?).0).ok()?;
+    // `9 del 3 del muy próximo mes`, `9 del 3 del caluroso mes de agosto`:
+    // the day of the month that is named, where the month has it.
+    let after = c.after().filter(|_| names_day(c));
+    if let Some(months) = after.and_then(|a| described_month(c, a)) {
+        let date = crate::lang::en::time::emit_date(c, DateSpec::RelMonthDayIfAny { months, day })?;
+        return en::b_clock_date(&[v[0], date], c);
+    }
+    let named = after.and_then(|a| named_month(c, a));
+    if let Some((month, year)) = named.filter(|&(m, y)| month_has(m, day, y)) {
+        let year = year.map_or(YearRef::Any, YearRef::Abs);
+        return en::at(c, DateSpec::Cal { year, month, day, weekday: 0 }, clock_of(c, &v[0])?);
+    }
+    // A named month without the day leaves the day of an open month.
+    (names_day(c) && (named.is_some() || !day_stands_apart(c))).then_some(())?;
     let date = DateSpec::Cal { year: YearRef::Any, month: 0, day, weekday: 0 };
     en::at(c, date, clock_of(c, &v[0])?)
+}
+
+/// `las 6 del 1 de este mes`: an hour of a day of the month named by
+/// `este`, `próximo` or `pasado`.
+fn b_clock_of_day_this_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
+    clock_said(c, &v[0], bare_first)?;
+    let date = crate::lang::en::time::date::b_rel_month_day(&[v[1], v[3]], c)?;
+    en::b_clock_date(&[v[0], date], c)
+}
+
+/// `9 del 3 del mes de mayo`, `9 del 3 del mes de mayo de 2025`: an hour
+/// of a day of the month that is named, as `9 del 3 de mayo` is.
+fn b_clock_of_day_named_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
+    clock_said(c, &v[0], bare_first)?;
+    let (year, crate::time::spec::MonthRef::Abs(month)) = crate::lang::en::time::date::month_of(c, &v[2])? else {
+        return None;
+    };
+    let day = u8::try_from(term(&v[1]).0).ok()?;
+    let stated = if let YearRef::Abs(y) = year { Some(y) } else { None };
+    // The longest month is the one meant: `febrero de 2025`, not its `febrero`.
+    (month_has(month, day, stated) && !names_follow(c, c.end)).then_some(())?;
+    en::at(c, DateSpec::Cal { year, month, day, weekday: 0 }, clock_of(c, &v[0])?)
+}
+
+/// `9 del 15 del mes pasado`, `9 del 15 del mes que viene`, `9 del 15 del mes`.
+fn b_clock_of_day_relative_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
+    clock_said(c, &v[0], bare_first)?;
+    en::b_clock_date(&[v[0], day_of_relative_month(c, &v[1], &v[2])?], c)
+}
+
+/// `15 del mes pasado`: the day `day` of a month named from the reference.
+pub(super) fn day_of_relative_month(c: &Ctx<'_>, day: &Value, month: &Value) -> Option<Value> {
+    let (_, month) = crate::lang::en::time::date::month_of(c, month)?;
+    let crate::time::spec::MonthRef::Rel(months) = month else { return None };
+    let day = u8::try_from(term(day).0).ok()?;
+    crate::lang::en::time::emit_date(c, DateSpec::RelMonthDay { months, day })
 }
 
 /// `6 de mayo`, `6 del 1º`: an hour of a date. A day with no month after a
@@ -104,7 +213,7 @@ fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
 fn b_clock_de_date(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
     let day_alone = matches!(date_of(c, v.last()?)?, DateSpec::Cal { month: 0, day: 1.., .. });
-    (!day_alone || names_day(c)).then_some(())?;
+    (!day_alone || names_day(c) && !day_stands_apart(c)).then_some(())?;
     en::b_clock_date(v, c)
 }
 
@@ -185,6 +294,42 @@ pub(super) static RULES: &[Rule] = &[
         b_bare_date(v, c)
     }),
     rr("dt_clock_el_date", DT, &[node(CLOCK), word("el"), node(DATE)], en::b_clock_date),
+    rr(
+        "dt_bare_del_day_this_month",
+        DT,
+        &[node(BARE), word("del"), node(MDAY), node(DE), node(RELW), word("mes")],
+        |v, c| b_clock_of_day_this_month(v, c, true),
+    ),
+    rr(
+        "dt_clock_del_day_this_month",
+        DT,
+        &[node(CLOCK), word("del"), node(MDAY), node(DE), node(RELW), word("mes")],
+        |v, c| b_clock_of_day_this_month(v, c, false),
+    ),
+    rr(
+        "dt_bare_del_day_relative_month",
+        DT,
+        &[node(BARE), word("del"), node(MDAY), word("del"), node(PERIOD)],
+        |v, c| b_clock_of_day_relative_month(v, c, true),
+    ),
+    rr(
+        "dt_clock_del_day_relative_month",
+        DT,
+        &[node(CLOCK), word("del"), node(MDAY), word("del"), node(PERIOD)],
+        |v, c| b_clock_of_day_relative_month(v, c, false),
+    ),
+    rr(
+        "dt_bare_del_day_named_month",
+        DT,
+        &[node(BARE), word("del"), node(MDAY), word("del"), word("mes"), word("de"), node(MONTHD)],
+        |v, c| b_clock_of_day_named_month(v, c, true),
+    ),
+    rr(
+        "dt_clock_del_day_named_month",
+        DT,
+        &[node(CLOCK), word("del"), node(MDAY), word("del"), word("mes"), word("de"), node(MONTHD)],
+        |v, c| b_clock_of_day_named_month(v, c, false),
+    ),
     rr("dt_bare_de_day", DT, &[node(BARE), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, true)),
     rr("dt_clock_de_day", DT, &[node(CLOCK), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, false)),
     // A clock in a day's part.

@@ -819,9 +819,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: "17"
       # The clients' Gradle wrapper builds the Java stubs (#2478), set up
       # as in ci.yml's proto job. A release reads the cache main saved and

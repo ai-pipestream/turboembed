@@ -7,7 +7,7 @@ use turbo::device::Device;
 use turbo::device::gliner::{GlinerHead, GlinerWeights, LinearWeights, PromptWeights, SpanWeights, Work as DeviceWork};
 use turbo::device::lstm::Weights as LstmWeights;
 
-use super::{Candidate, Dense, Heads, OutputHead, PromptHead, SpanHead, Work, memory, size};
+use super::{Candidate, Dense, Heads, PromptHead, SpanHead, Work, memory, size};
 
 /// Maximum idle device workspaces retained per loaded model, matching the
 /// server's `MAX_SESSIONS_PER_MODEL` concurrency ceiling.
@@ -58,17 +58,15 @@ impl Heads {
         };
         let span = match &self.head {
             SpanHead::Marker { start, end, span } => {
-                let (out_first, out_last) = match span {
-                    OutputHead::Mlp(m) => (as_linear(&m.first), Some(as_linear(&m.last))),
-                    OutputHead::Linear(l) => (as_linear(l), None),
-                };
+                let pair = &span.first;
+                let out_first = LinearWeights { weight: &pair.raw, bias: &pair.b, out_dim: pair.n, in_dim: 2 * pair.d };
                 SpanWeights::Marker {
                     start_first: as_linear(&start.first),
                     start_last: as_linear(&start.last),
                     end_first: as_linear(&end.first),
                     end_last: as_linear(&end.last),
                     out_first,
-                    out_last,
+                    out_last: span.last.as_ref().map(as_linear),
                 }
             }
             SpanHead::Token { proj_token, proj_label, out } => SpanWeights::Token {

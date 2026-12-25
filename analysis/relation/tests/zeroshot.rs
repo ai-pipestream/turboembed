@@ -471,3 +471,36 @@ fn only_context_overflow_can_skip_confirmation_and_bad_scores_are_never_hidden()
     probe.contextual = Ok(vec![0.75; 4]);
     assert!(matches!(run(&probe), Err(RelationError::BadScorerOutput(_))));
 }
+
+/// Entities below the least score are no mentions: they are in no relation
+/// and do not count against the limits, and the relations keep the places of
+/// the others in the layer.
+#[test]
+fn an_entity_below_the_least_score_is_no_mention() {
+    let (doc, mut e, s) = fixture();
+    // Jobs and the second Apple are doubtful; Cook's score of 0 is none.
+    e.score = vec![0.2, 0.8, 0.9, 0.0, 0.79];
+    let view = doc.get::<View>().unwrap();
+    let run = |min_entity_score: f64, max_mentions: usize| {
+        let config = ZeroShotRelationConfig { min_entity_score, max_mentions, ..ZeroShotRelationConfig::new(labels()) };
+        let a = ZeroShotRelationAnnotator::new(config, LexicalRelationScorer).unwrap();
+        a.extract(view, &e, Some(&s)).map(|(relations, edges)| {
+            assert_eq!(edges.iter().map(|(_, r)| (r.from, r.to)).collect::<Vec<_>>(), {
+                relations.subject.iter().copied().zip(relations.object.iter().copied()).collect::<Vec<_>>()
+            });
+            rows(&relations)
+        })
+    };
+    let all = [row(0, 1, "founded", 1.0), row(1, 2, "located in", 0.5), row(3, 4, "works for", 1.0)];
+    assert_eq!(run(0.0, 5).unwrap(), all);
+    assert_eq!(run(0.8, 3).unwrap(), all[1..2]);
+    assert_eq!(run(0.79, 4).unwrap(), all[1..]);
+    assert_eq!(run(0.8, 2), Err(RelationError::OverLimit { limit: "max_mentions", max: 2, got: 3 }));
+
+    let hash = |min_entity_score| {
+        let config = ZeroShotRelationConfig { min_entity_score, ..ZeroShotRelationConfig::new(labels()) };
+        ZeroShotRelationAnnotator::new(config, LexicalRelationScorer).map(|a| a.config_hash())
+    };
+    assert_ne!(hash(0.0), hash(0.8));
+    assert_eq!(hash(1.5), Err(RelationError::BadThreshold { label: None, threshold: 1.5 }));
+}

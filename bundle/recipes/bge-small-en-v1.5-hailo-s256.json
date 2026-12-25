@@ -179,10 +179,11 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc@sha256:c7d6ded66be3eb361d6830eb3fa075f39af748224b73a984dfd8696b63d067d2",
+          "container": "turbo-hailo-dfc@sha256:bc8b5c1a2cec89c24769300e75dc7f6b87982d476ae655e4e345bfaa3c0dffcb",
           "inputs": [
             "calibration/hailo10h-texts.jsonl"
-          ]
+          ],
+          "outliers": "split"
         }
       }
     ],

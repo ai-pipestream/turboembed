@@ -13,6 +13,14 @@ pub const MODELS: &[(&str, &str)] = &[
     ("BAAI/bge-large-en-v1.5", include_str!("../recipes/bge-large-en-v1.5.json")),
     ("BAAI/bge-m3", include_str!("../recipes/bge-m3.json")),
     ("ibm-granite/granite-embedding-30m-english", include_str!("../recipes/granite-embedding-30m-english.json")),
+    (
+        "ibm-granite/granite-embedding-small-english-r2",
+        include_str!("../recipes/granite-embedding-small-english-r2.json"),
+    ),
+    (
+        "ibm-granite/granite-embedding-97m-multilingual-r2",
+        include_str!("../recipes/granite-embedding-97m-multilingual-r2.json"),
+    ),
     ("cross-encoder/ms-marco-MiniLM-L6-v2", include_str!("../recipes/ms-marco-minilm-l6-v2-rerank.json")),
     ("BAAI/bge-reranker-base", include_str!("../recipes/bge-reranker-base.json")),
     ("minishlab/potion-base-2M", include_str!("../recipes/potion/potion-base-2M.json")),

@@ -146,3 +146,39 @@ pub(super) fn dutch_gap(gap: &str, phrase: &str, separator_before_gap: bool) -> 
     let link = rest.strip_prefix('-').unwrap_or_else(|| rest.trim_start_matches(sep));
     link.split(|c: char| !c.is_alphabetic()).next().is_some_and(|w| w.eq_ignore_ascii_case("dan"))
 }
+
+/// `on or after` and `on or before` a length take the length itself in
+/// (`on or before the 24 hours` is at most 24 hours), and a negation
+/// before them asks for the rest (`not on or before the 24 hours` is more
+/// than 24 hours).
+pub(crate) fn include_the_length(
+    src: &str,
+    toks: &[Span],
+    span: Span,
+    op: QueryComparisonOp,
+    mut t: TemporalFilter,
+) -> (Span, QueryComparisonOp, TemporalFilter) {
+    let (included, negated) = match op {
+        QueryComparisonOp::Gt => (QueryComparisonOp::Gte, QueryComparisonOp::Lt),
+        QueryComparisonOp::Lt => (QueryComparisonOp::Lte, QueryComparisonOp::Gt),
+        _ => return (span, op, t),
+    };
+    let relation = src[span.range()].split_whitespace().next().unwrap_or_default();
+    let (Some((_, or)), Some((on, word)), first) = crate::one_pass_filters::prev_tokens(src, toks, span.start) else {
+        return (span, op, t);
+    };
+    if t.kind != TimeKind::Duration
+        || !["after", "before"].iter().any(|w| relation.eq_ignore_ascii_case(w))
+        || !or.eq_ignore_ascii_case("or")
+        || !["on", "at"].iter().any(|w| word.eq_ignore_ascii_case(w))
+    {
+        return (span, op, t);
+    }
+    let (start, op) = match first {
+        Some((not, word)) if word.eq_ignore_ascii_case("not") => (not.start, negated),
+        _ => (on.start, included),
+    };
+    t.start_inclusive = op != QueryComparisonOp::Gt;
+    t.end_inclusive = op == QueryComparisonOp::Lte;
+    (Span::new(start, span.end), op, t)
+}

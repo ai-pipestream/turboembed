@@ -96,4 +96,3 @@ export const DemoService: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_turbo_demo, 0);
-

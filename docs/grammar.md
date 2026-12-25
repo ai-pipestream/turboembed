@@ -303,6 +303,23 @@ where they choose a reading:
   (`to date him`, `to date night`) suppresses both the standalone node
   and its use inside a larger time expression. These lexical checks are
   conservative; they do not perform general syntactic tagging.
+- Two days and one month make one range of days whichever word joins
+  the month: `between the 1st and the 3rd in july` is 1 to 3 July, as
+  `between the 1st and the 3rd of july` and `from the 1st to the 3rd in
+  july` are.
+- A year after a month and two days dates both days, with or without
+  `from`: `from july 1st to 3rd 2027` and `july 1st to 3rd 2027` are 1 to
+  3 July 2027. After `from` that year has four digits or is spelled out:
+  two digits open a clock or a count, so `from july 1st to 3rd 10:30`
+  is 1 to 3 July and the clock 10:30, and the `20` of `from july 1st to
+  3rd 20 seats` stays with its seats.
+- In a query, `ago` is also the Spanish abbreviation of August, held by
+  a day or a year beside it (`15 ago`, `ago 2025`). A digit a price
+  sign has taken is no such day: `$5 ago` is a price and the English
+  word, with no August in an English profile.
+  The digits of a clock are no such day either: `hour ago 3pm` and
+  `hour ago 3:30` are an English `hour ago` and the clock, in every
+  profile.
 - Two descending days of the same month, such as `July 31 to 2`,
   `del 31 al 2 de julio` and `van 31 tot 2 juli`, produce no date
   filter. The selected range owns its endpoints and any attached year
@@ -313,6 +330,15 @@ where they choose a reading:
   the neighboring year for its other endpoint; inclusive edges apply
   after pairing. This avoids combining independent year searches into
   multi-year ranges for adjacent calendar days.
+- A range from a day with no year to a bare weekday (`from July 20
+  until Friday`, `between July 20 and Friday`) reads the day as its
+  occurrence nearer to that weekday. A day still to come ends on the
+  weekday of its own week, or of the next week when the weekday falls
+  before it, so the range is a few days and not the year since the
+  day's last occurrence. A day already past keeps the coming weekday
+  (`from July 1 until Friday`, said in mid July). Spanish joins the
+  same pair into one range: `desde el 20 de julio hasta el viernes`,
+  and so does Dutch: `van 20 juli tot vrijdag`.
 - A date with a dot after a full month name (`April. One`) is two
   sentences, and a slash pair after a number or before `of` (`21 1/4`,
   `3/4 of`) is a fraction.
@@ -326,7 +352,15 @@ where they choose a reading:
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
 - In Spanish, `a las 14 horas`, `a las 14 h` and `a las 14h` give the time of day
-  `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
+  `T14`, for hours 0 to 23 after `a la` or `a las`. The abbreviations
+  `hrs` and `hs` read as `horas` does: `a las 15 hrs` and `a las 15 hs`
+  are `T15`, in a range too (`desde las 9 hrs hasta las 15 hrs`), and a
+  count of hours stays a count with them wherever it does with `horas`
+  (`a las 15 hrs de la cirugía`, `dura 15 hs`). An hour and its minutes
+  joined by a period before one of these words is a clock, never a
+  decimal count of hours: `a las 15.30 horas`, `a las 15.30 hrs` and
+  `a las 15.30 h` are `T15:30`, while `dura 15.30 horas` and `a las 7.5
+  horas` stay lengths. A Spanish query
   keeps the abbreviation with the clock in `el martes a las 14 h` and
   `a las 14 h del martes`. Without a clock cue, `14h` is a duration in a
   query, as is `2h` in `a las 2h de la cirugía`. A line break or address separates the hour
@@ -334,7 +368,12 @@ where they choose a reading:
   give the durations `PT14H` and `PT24H`, while `a las 24h`, `a las 24 h`
   and `a las 24 horas` before a date or part of the day (`del 15 de mayo
   de 2026`, `del lunes`, `de la noche`) read as `T24` (the end of that
-  day, next day's `00:00`). `hasta las 24h` and `hasta las 24 horas` are
+  day, next day's `00:00`). So they do right after a date on the same
+  line: `el lunes a las 24h` and `el 15 de mayo a las 24 horas` are one
+  date and time at the end of that day, and so are a date in digits and
+  a weekday with its day (`2026-05-15 a las 24h`, `15/05/2026 a las
+  24h`, `el lunes 20 a las 24h`). A half after the unit goes on past the
+  hour (`el lunes a las 24 horas y media` is a day and `PT24.5H`). `hasta las 24h` and `hasta las 24 horas` are
   that same end of day, and `desde las 9h hasta las 24h` runs from `T09`
   to `T24`. With no date, an end at `T24` is 86400 seconds from midnight
   (the only value past 86399 a time of day takes), and a start at `T24`
@@ -357,6 +396,82 @@ where they choose a reading:
   month, holiday or season (`a las 0h de mayo`, `de navidad`, `de verano`,
   `a las 00 de enero de 2027`),
   `a las 0 h`, `a las 0h`, `a las 0 horas` and `a las 00` name midnight (`T00`).
+- Three Spanish figures are times only where the words around them say
+  so, since each is as often an amount, a length or a count.
+  An hour with glued minutes (`15h30`, `9h05`) is the clock `15:30`
+  after `la` or `las` (`a las 15h30`, `sobre las 15h30`), after `a eso
+  de`, and inside a longer reading that a relation word, a day or a part
+  of the day makes (`después de 15h30`, `desde 15h30`, `hoy 15h30`,
+  `15h30 de la tarde`, `de 15h30 a 16h45`). An hour of 8 or later is a clock after `a`
+  too (`reunión a 15h30`) and right after something with an hour in a
+  timetable (`tren 15h30`, `cita 9h15`), but not after `a` and a thing
+  that lasts (`jornada a 8h30`, `vuelo a 11h45`) unless the hour is 13 or later. Alone, after any other word
+  or after a sign it is a length and reads nothing (`película de 1h45`,
+  `durante 2h30`, `maratón en 2h30`, `> 2h30`). A sign and a day after it
+  make a clock of an hour of 8 or later (`> 15h30 hoy`), but not of one
+  under 8 (`< 1h45 hoy` reads today) nor after a thing that lasts
+  (`duración < 15h30 el lunes`); a part of the day makes one of any hour
+  (`< 7h30 de la mañana`). It is a length too where the
+  next words count it (`las 2h30 de vuelo`, `más de 2h30 de espera`).
+  `antes de` and `después de` count nothing and open a new phrase, so
+  the clock after `las` stands before them (`a las 15h30 antes de la
+  cena`).
+  A dotted figure after a relation word or a sign (`desde 3.30`, `hasta
+  3.30`, `después de 3.30`, `> 15.30`) is a clock only where it ends its
+  phrase: at the end of the text or of its line, before clause
+  punctuation or a bracket, before a second bound of more than one word
+  (`a las 5`, `a 16h45`) and before a part of the day or a date (`del
+  lunes`, `hoy`). `en punto` and `en adelante` after it say a clock in
+  so many words. A unit, a currency, a percent sign or any other word
+  after it makes it an amount (`desde 3.30 euros`, `después de 3.30
+  metros`, `desde 3.30 personas`), and a word of prose before the
+  relation word makes it a version or a price (`python desde 3.10`,
+  `kernel hasta 6.12`). A `no` or an adverb between the two changes
+  nothing there:
+  `vuelos no antes de 9.30` reads no clock either, and never the
+  relation word without its `no`.
+  `nunca`, `tampoco`, `jamás`, `ni`, `sin` and a `no` that an adverb
+  parts from the relation word (`no siempre antes de 9.30`) leave the
+  bound and its time unread, whatever the time is (`nunca antes de
+  9:30`, `tampoco después de las 15:30`, `nunca desde el lunes`), since
+  the relation word or the sign alone would state the opposite bound, and
+  so does a form of `ser` after them (`no es antes del lunes`). `no solo`,
+  `no mucho` and `no muy` affirm the bound, which reads (`no mucho después
+  de las 5`), but for a dotted figure. A
+  day after the clock still reads (`nunca antes de 9:30 hoy`), and so does
+  a range from one time to another. A `no` before a sign leaves a document
+  the time without a bound (`no > 9:30`). A `no` right
+  before `antes de`, `después de`, `anterior a`, `posterior a`, `desde`,
+  `a partir de`, `hasta` or `más tarde de` is read with it (`no desde las 9` is before nine).
+  A bare number after a move and `de` (`9 días después de 15`) is the
+  day the move counts from only where it ends its phrase: at the end of
+  the text or of its line, before clause punctuation (a colon before a
+  word too) or a bracket, before a second bound with its article (`a las
+  3`, `hasta el viernes`)
+  and before `de` with a year or a period (`de 2020`, `de este mes`). A
+  noun, a unit or an amount sign after it makes it a count or an amount,
+  and the move reads as without the number: `3 días después de 15
+  personas` is three days from today, and `dos semanas antes de 15 %`
+  keeps its two weeks and its 15 %. With its article (`9 días después
+  del 15`) the number is the day whatever word follows, since a counted
+  noun cannot follow the singular article (`9 días después del 15 en
+  Madrid`, `vence 30 días después del 15 si no paga`). Only an amount, a
+  clock or a length takes it then: a percent sign or `por ciento`, a
+  currency, a unit, a scale word (`millones`), a decimal, an hour sign,
+  the minutes or the part of the day of a clock, and a month name, which
+  reads the day with its month or not at all (`del 31 noviembre`).
+  A word that is written like a unit but is here another word takes
+  nothing: the possessive `mi` before a word (`3 días después del 15 mi
+  hermana`), the `in` of a Latin phrase (`del 15 in situ`), a unit
+  letter in a spelling the amount reader refuses (`del 15 ok`, `del 15
+  MI`), and `peso`, `marco` or `franco` in the singular after a day
+  above the first, since Spanish counts more than one in the plural
+  (`del 15 peso ideal`, `del 15 Marco`; `del 15 pesos` and `del 1 peso`
+  are amounts).
+- In English, a number after a relation word and `the` is a length
+  before any time unit, also an abbreviated one (`before the 2000 mins`,
+  `after the 1500 nights`, `since the 1500 secs`), and a year before any
+  other word (`before the 2012 summit`).
 - Business-day shifts skip Saturdays and Sundays, and weekday amounts
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.
@@ -406,7 +521,14 @@ where they choose a reading:
   each of these as its document does.
 - In English, Spanish and Dutch, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time. Dutch has
+  start of 2017. Use `<=` or `>=` to include the named time. The start
+  of a period is the instant it begins at: `<= the start of 2026` and
+  `<= early july` end at January 1 and July 1 with that instant in,
+  where `until the start of 2026` and `< the start of 2026` end before
+  it and `> the start of 2026` starts after it. The middle and the end
+  of a period are periods of their own, so `<= mid july` ends before
+  July 21, where `> mid july` starts, and `<= the end of july` ends
+  before August. Dutch has
   the English sign rules, without an article after the sign (`>= 2016`,
   `<= maandag`, `≤ morgen`), so a Dutch document and a Dutch query bound
   the same times. In English a sign and the relation words `before`,
@@ -463,6 +585,9 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+  A timestamp may write its separator as `t` and its UTC mark as `z`:
+  `2026-07-14t09:30:00z` is the same instant over the same bytes, and
+  its TIMEX is written `2026-07-14T09:30:00Z`.
   A counted length before the relation word moves the instant, as the
   same length before a date moves the day: `3 days before
   2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after
@@ -560,6 +685,20 @@ where they choose a reading:
   days after tomorrow at 9 pm to friday` does not move `tomorrow at 9`
   and leave `pm` in the free text. A move in whole days from a day
   still starts a range, as in `3 days after christmas to january 5`.
+  A move by a clock length from a plain day is the other way round: the
+  move stands and no range starts at its anchor day, so `36 hours after
+  today to tomorrow` reads as the moved point and the end on their own,
+  not as a range from today. A fraction of a day bounds a range as whole
+  days do: `1.5 days after today through tomorrow` runs from 12:00
+  tomorrow. A word that opens a range as
+  well as a move (`from`, `a partir de`, `vanaf`) keeps its range
+  from a named day, so `open 24 hours from Monday to Friday` is a
+  length and the five days; from `today` or `tomorrow` the move
+  stands there too (`36 hours from today to tomorrow`), unless a
+  word stands before the length: then the length is a cap, a
+  period, a repeat or a clock and the range keeps its reading
+  from any day (`upcoming 48 hours from today to Friday`,
+  `van 9 tot 17 uur vanaf morgen tot vrijdag`).
 - `N <unit> from <point>`, Spanish `a partir de <punto>` and
   `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
   `3 minutes from tomorrow`, `3 minutos desde mañana` and `3 minuten
@@ -1168,7 +1307,40 @@ where they choose a reading:
   no time, while `nueve y media de la noche` and `nueve y media del
   lunes` are clocks. Hours said with their unit are counted where an
   event follows: `a las 2 h y media de la cirugía` is two and a half
-  hours.
+  hours. Whole hours bounded by `hasta` or `desde` are counted the
+  same way: `hasta las 2 horas de la cirugía` is a length of two hours,
+  which a query bounds from above, while `hasta las 2 horas` alone and
+  `hasta las 2 horas del lunes` keep the clock. So do an hour past noon,
+  a noun for the day, whatever word stands before it (`del séptimo
+  día`, `del primer lunes`), and a bare `de` after the unit, the words of a
+  notice: `hasta las 20 horas de ese día`, `desde las 8 horas de la
+  víspera`, `desde las 8 horas de un lunes`, `hasta las 20 horas de
+  Madrid`, `hasta las 8 horas de madrid`, `hasta las 2 horas de viaje`.
+  The event that counts the hours is said with its article: `de la
+  cirugía`, `del parto`, `de una cirugía`. It is one of a list of events
+  (surgery, birth, accident, admission, intake and the like); any other
+  noun keeps the clock: `hasta las 8 horas del turno`, `del cierre`.
+- A Spanish clock on a day of a relative month is one date and time: `a
+  las 9 de la noche del 30 de este mes`, `a las 18:30 del 31 del mes que
+  viene`. Where the month has no such day (`a las 9 del 31 del mes
+  pasado` in July), the month is read alone and is no bound. A day of a
+  week or of another year joins no clock: `a las 9 del 15 del año
+  pasado` is 09:00 and that year. Words that describe the week, month
+  or year do not change these readings, in a document or a query: `a las 9 del 3
+  de la muy próxima semana` and `del 3 del ya pasado año` are 09:00 and
+  that period, and `a las 9 del 3 del muy próximo mes` is 09:00 on the
+  third of next month. `A las 9 del 3 del mes de mayo` is the same date
+  and time as `a las 9 del 3 de mayo`, and so is the day before a
+  described named month (`del 3 del caluroso mes de agosto`). A day the
+  month does not have (`del 31 del ya pasado mes` in July, `del 29 del
+  mes de febrero de 2025`) is not read in it. Up to five such words may stand before the period; a
+  join, a comma, another preposition, a second article, a month or a
+  weekday starts a new phrase, and the day stays with its clock (`a las
+  9 del 3 y la próxima semana`). So does a word that counts the period
+  (`del 3 de una muy próxima semana`, `del 3 de otro mes`). A word that
+  counts the month from now says which month the day is in, also after
+  `este` or a single describing word: `del 3 de este próximo mes` and
+  `del 3 del largo mes que viene` are the third of next month.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression:
   `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a
@@ -1185,10 +1357,79 @@ where they choose a reading:
   filter with `comparison = "lte"` and no start. For `3pm or earlier`,
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
+- A day, week, month, year or other calendar point followed by `or
+  earlier`, `or before`, `and earlier` or `and before` is bounded from
+  above and takes the named period in: `2016 or earlier` ends when 2016
+  does, `tomorrow or earlier` at the end of tomorrow. Like `or later`,
+  the suffix must end its clause, so `2016 or earlier appointments`
+  stays the year, and a bound word in front keeps its own reading
+  (`before 2016 or earlier` is `before 2016`). Spanish reads `o
+  anterior` and `o antes` the same way, Dutch `of eerder`. A portion
+  in front is bounded as it is after `<=`: `mid july or earlier` ends
+  when the middle of July does, `the end of july or earlier` with the
+  month, and `early july or earlier` at the start of July, which it
+  takes in.
+  A query bounds a range in front the same way: `july 1 to july 5 or
+  earlier` ends with July 5, as `july 1 to july 5 or later` starts with
+  July 1.
+- In a query, the Spanish month abbreviation `may` is not read where it
+  is the English modal before the verb `last`: `may last 2 days` and `it
+  may last until Friday` name no May. It stays the month beside a day or
+  a year (`12 may 2026`) and where `last` opens a past period (`may last
+  year`).
+- A Spanish number after `la` or `las` is an hour, so `del` and a digit
+  after it name a day of the month, also from 1 to 12: `a las 6 del 1`
+  is six on the first, as `a las 6 del 15` is six on the fifteenth, and
+  `a las 6 de 2 dosis` is the clock alone. Without the article the
+  digits are a date (`17 del 11` is November 17), and so they are where
+  a year follows (`las 9 de 8 de 1971`). A query keeps the same reading
+  as a document: `a las 6 del 15` and `a las 6:30 del 15` are one filter
+  for that hour on the fifteenth. A bound takes the hour and its day
+  together: `hasta las 20 del 12` ends at 20:00 on the twelfth, as
+  `before 8pm on the 12th` does. A month named after the day is the
+  month of that day: `a las 6 del 1 de este mes` is six on the first of
+  the current month. `del 3 de la semana` names no day of a month.
+- In a Spanish query, the hour unit said after a clock bound belongs to
+  the filter: the surface of `vuelos más tarde de las 20 h` is `más tarde
+  de las 20 h`, and `h` or `horas` is no search word. A clock with its
+  minutes or seconds takes the unit in the same way (`antes de las
+  19:30:45 horas`). The document mention still ends at the hour.
+- A point followed by `or later`, `and later`, `or after`, `and after`
+  or `and greater` sets an inclusive lower bound. With `later` and
+  `greater` the bound also stands before a following word: `3pm or later
+  appointments`, `2018 and later reports` and `monday or later; notes`
+  bound as `3pm or later` does alone, in a document and in a query, where
+  the filter has `comparison = "gte"` and no end. That bound yields
+  where its last word starts a temporal expression of its own: `later
+  today`, `later` with `this`, `next` or `last` and a unit or weekday
+  (`later this week`), `later in the week`, `later than` with a point and
+  `greater than` with one. A head word alone keeps the bound (`3pm or
+  later than expected`), and any other following day stays its own date
+  (`3pm or later tomorrow`, `3pm or later Wednesday`), as after `or
+  earlier`. It also yields before a word when a bound or a range in front
+  already ends with the point: `until 2018 or later growth` is `until
+  2018`. `at 6 or later appointments` bounds as `at 6 or later` does.
+  `after` is a preposition before any word, so `or after` and `and after`
+  bound only where the phrase ends: `2026 and after the merger` is the
+  plain year, and `3pm or after 5pm` is `3pm` and `after 5pm`.
+- In an English query a bare counted offset names the period it lands
+  in: with a reference of 2026-07-14, `3 months ago` selects April 2026,
+  `in 3 months` October 2026, `3 weeks ago` the week of June 22 and `in
+  2 years` the year 2028, as `last month` and `next week` select whole
+  periods. An offset counted from a named day lands on one day (`2 weeks
+  from today`, `3 months before friday`), and a bound on an offset is
+  bound at its day (`since 3 months ago` starts on 2026-04-14). The
+  document grammar marks the day the offset lands on in every case.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts
   people and the filter covers the whole day.
+  A listed plural adjective before the noun leaves the count a count,
+  in a document and in a query: `hoy a las dos buenas personas`, `a las
+  tres primeras grandes ciudades`. A verb in that place starts a clause,
+  so `a las tres tienes personas` and `a las tres necesitas sillas` keep
+  their clock, and adjective forms that are also verb forms (`últimas`,
+  `cortas`, `varias`) are not listed.
   `Por la mañana` and `en la mañana` select 08:00 to 12:00 without
   a date, and `mañana por la mañana` selects those hours tomorrow.
   On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
@@ -1200,6 +1441,26 @@ where they choose a reading:
   15 horas`), a choice of hours (`alrededor de las 3 o 4 de la tarde`)
   or the second clock of a range (`entre las 2 y alrededor de las 4`)
   is left as a word, and the query keeps the reading it has without it.
+- A direction word in front of `around` bounds the approximate point:
+  `since around 4pm` starts at 16:00, and `until around 4pm`, `till
+  around 4pm` and `by around 4pm` end there, as `before around 4pm`
+  does. A day or a period after `until`, `till` or `by` is taken in as
+  it is without `around`: `until around 2010` ends with 2010, as `until
+  2010` does, and `by around July 20` takes that day in. A query reads `from around 4pm` as a start too; a document
+  leaves `from` out, since it names a source as often (`photos from
+  around 2018`). Before a range end the direction word bounds nothing:
+  `from around 4pm to 6pm` and `since around 4pm to 6pm` stay ranges. A full stop or a colon that ends the clause leaves the bound
+  as it is (`open since around 2010.`), and before `or earlier` the word
+  `from` names a source again: `photos from around 2010 or earlier` ends
+  with 2010. A bound takes the whole point or none of it: `until around
+  4:30 pm until Friday` keeps `around 4:30 pm` and `until Friday`, and
+  `uiterlijk rond de 20 juli of later` starts with July 20. A date that
+  stops at the hour of a clock is no such point: `before around July
+  20:30` is before July, and 20:30.
+  A season is bounded as after the exact word (`until around spring
+  2016` ends with May 2016). A number that goes on to its unit is a
+  count and takes no bound: `sinds rond de 4 uur` and `tot rond de 4
+  dagen` keep the lengths `4 uur` and `4 dagen`.
 - `later this week` is clipped at the reference and shows no modifier;
   `end of tomorrow` is its last second, with second grain, so a query
   filter for it covers that one second (`TimeAnnotator` version 15).
@@ -1840,6 +2101,12 @@ readings of their own are Dutch:
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.
+  `sinds`, `tot` and `uiterlijk` bound a point after `rond` or
+  `omstreeks` the same way: `sinds rond 11 uur` starts at 11:00 and `tot
+  omstreeks 11 uur` ends there. A query reads `vanaf rond 11 uur` as a
+  start too; a document keeps `rond 11 uur` alone. Where the other end
+  follows, the loose start opens one range: `vanaf omstreeks 2010 tot
+  2016` and `sinds rond 1 juli tot 5 juli`.
   Each bound of `.. tot ..`, `van .. tot ..` and `tussen .. en ..` may
   take `de` or `het` before a relative period: `van de vorige week tot de
   volgende week` and `de vorige week tot de volgende week` are one range
@@ -2304,7 +2571,10 @@ weekday amounts with clock units, such as
 `within the next 2 business days and 1 hour`, do not resolve to a range.
 A clock-first within expression such as `within one hour and two business days`
 also produces no time annotation or time filter. A comma joins the same way
-(`within one hour, two business days`). `or` does not: the hour range stays,
+(`within one hour, two business days`). The declined expression takes its
+tail with it, so `from now`, `vanaf nu`, `desde ahora` or a further `and 5
+minutes` after it is no bound or length of its own. A range that goes on
+from there is read whole (`from monday to friday`). `or` does not: the hour range stays,
 and so does a calendar range in the same sentence. A paragraph break keeps
 both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
 `dentro de una hora y 1 día laborable`, and `dentro de una hora y 1 hábil`.

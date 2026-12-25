@@ -4,8 +4,8 @@ use turbo_analysis::{
 };
 use turbo_analysis_layers::{
     Categories, ChecksumAlgorithm, Chunks, Cut, DocumentHeatmap, EmotionItem, EmotionLayer, EmotionScores,
-    EmotionTarget, Entities, HeatmapLaneKind, Incivility, IncivilityItem, IncivilityScores, IncivilityTarget, Pii,
-    PiiEvidence, PiiKind, PiiMention, Sentences, Tokens,
+    EmotionTarget, Entities, HeatmapLaneKind, Incivility, IncivilityItem, IncivilityScores, IncivilityTarget,
+    PLACE_NAMES, PLACE_SCORE, Pii, PiiEvidence, PiiKind, PiiMention, Sentences, Tokens,
 };
 
 fn spans<L>(pairs: &[(u32, u32)]) -> Spans<L> {
@@ -297,4 +297,61 @@ fn density_lanes_refuse_spans_from_another_view_in_both_modes() {
     let short = add_short_view(&mut doc);
     refused_as_other_view(&doc, short, None);
     refused_as_other_view(&doc, short, NonZeroU32::new(4));
+}
+
+/// The entity lane leaves out the names that the place-name step doubts, in
+/// both builders, and takes any score of another step. A segment keeps the
+/// entity's place in the layer. A named layer is read by its own step and
+/// its own scores, not by those of the default one.
+#[test]
+fn the_entity_lane_leaves_out_doubtful_place_names() {
+    // A newspaper with a city's name in it, then a city.
+    let add = |doc: &mut Document, key: Key<Entities>, annotator: &'static str, score: [f64; 3]| {
+        let tokens = vec![IxRange::new(0, 1); 3];
+        let kinds = TagSet::new("test:entities", &["location", "organization"]);
+        let (spans, kind) = (spans(&[(0, 2), (0, 5), (7, 9)]), vec![Tag(0), Tag(1), Tag(0)]);
+        let entities = Entities { spans, tokens, kind, kinds, score: score.to_vec() };
+        doc.add(&key, entities, Provenance::by(annotator)).unwrap();
+    };
+    let doubtful = [0.19, 0.77, PLACE_SCORE];
+    let empty = || {
+        let mut doc = Document::new("0123456789");
+        doc.add(&Key::DEFAULT, Tokens { spans: spans(&[(0, 10)]), sentence: None }, by()).unwrap();
+        doc
+    };
+    let of = |annotator| {
+        let mut doc = empty();
+        add(&mut doc, Key::DEFAULT, annotator, doubtful);
+        doc
+    };
+    let covered = |doc: &Document| {
+        let maps = [DocumentHeatmap::build, DocumentHeatmap::build_instances].map(|build| {
+            let map = build(doc, ViewId::SOURCE, None).unwrap();
+            let lane = map.lane(HeatmapLaneKind::EntityDensity).unwrap();
+            let covered = lane.segments.iter().filter(|s| s.count > 0);
+            covered.map(|s| (s.span.start, s.span.end, s.count, s.primary_item)).collect::<Vec<_>>()
+        });
+        assert_eq!(maps[0], maps[1]);
+        maps[0].clone()
+    };
+    assert_eq!(covered(&of(PLACE_NAMES)), [(7, 9, 1, Some(2))]);
+    assert_eq!(covered(&of("test:model")), [(0, 2, 2, Some(0)), (2, 5, 1, Some(1)), (7, 9, 1, Some(2))]);
+    // Two instances, each the place-name step's or not, with sure scores in
+    // the one and doubtful in the other.
+    let counts = |default: (&'static str, [f64; 3]), named: (&'static str, [f64; 3])| {
+        let mut doc = empty();
+        add(&mut doc, Key::DEFAULT, default.0, default.1);
+        add(&mut doc, Key::named("places"), named.0, named.1);
+        let map = DocumentHeatmap::build_instances(&doc, ViewId::SOURCE, None).unwrap();
+        let of = |id: &str| {
+            let lane = map.lanes.iter().find(|l| l.id == id).unwrap();
+            lane.segments.iter().map(|s| s.count).sum::<u32>()
+        };
+        [of("entity-density"), of("entity-density@places")]
+    };
+    let sure = [0.90; 3];
+    assert_eq!(counts((PLACE_NAMES, sure), (PLACE_NAMES, doubtful)), [4, 1]);
+    assert_eq!(counts((PLACE_NAMES, doubtful), (PLACE_NAMES, sure)), [1, 4]);
+    assert_eq!(counts(("test:model", doubtful), (PLACE_NAMES, doubtful)), [4, 1]);
+    assert_eq!(counts((PLACE_NAMES, doubtful), ("test:model", doubtful)), [1, 4]);
 }

@@ -1655,4 +1655,3 @@ export const TurboVocabularyService: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_turbo_vocabulary, 0);
-

@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use tokio::sync::watch;
 
-use super::{BoundVocabulary, MAX_LOADED_MODELS, Served, State, gliner, not_found};
+use super::{BoundVocabulary, MAX_LOADED_MODELS, Served, State, not_found};
 use crate::api::{self, Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::config::ModelConfig;
 use crate::results::over;
@@ -15,12 +15,13 @@ impl State {
         self.health_tx.send_modify(|v| *v = v.wrapping_add(1));
     }
 
-    /// True when the server is not draining and every configured model is loaded.
+    /// True when the server is not draining and every configured model is
+    /// loaded and not down.
     pub(crate) fn is_ready(&self) -> bool {
         if self.draining.load(Ordering::Acquire) {
             return false;
         }
-        self.models.read().unwrap_or_else(|e| e.into_inner()).iter().all(|m| gliner::is_loaded(m))
+        self.models.read().unwrap_or_else(|e| e.into_inner()).iter().all(|m| m.is_up())
     }
 
     /// Records that the models given at start are loaded and the

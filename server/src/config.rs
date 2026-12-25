@@ -94,6 +94,10 @@ pub struct Args {
     pub catalog_user: Option<String>,
     /// The directory static models are trained into, made when absent.
     pub training_dir: Option<String>,
+    /// Whether the ontology trainer's evidence store is fed over the
+    /// document sink, and where it is kept (`--ontology-trainer-*`).
+    #[cfg(feature = "full")]
+    pub ontology: OntologyConfig,
     /// Optional TLS and mutual-TLS (mTLS) certificates for the gRPC listener.
     pub tls: Option<TlsConfig>,
     /// Optional constant-time bearer token gates (`#2346`).
@@ -151,6 +155,8 @@ pub fn max_reply_bytes(max_message_bytes: usize) -> usize {
     max_message_bytes.max(256 << 20)
 }
 
+#[cfg(feature = "full")]
+pub use ontology::{ENV_ONTOLOGY_TRAINER_DIR, ENV_ONTOLOGY_TRAINER_SINK, OntologyConfig};
 pub use pii::ENV_PII_OUTPUT_ALLOW;
 #[cfg(feature = "full")]
 pub use release::{
@@ -231,6 +237,8 @@ impl Args {
         let (mut vocabulary_dir, mut training_dir, mut bundle_dir) = (None, None, None);
         #[cfg(feature = "full")]
         let (mut sink_flags, mut release_flags) = (sink::SinkFlags::default(), release::ReleaseFlags::default());
+        #[cfg(feature = "full")]
+        let mut ontology_flags = ontology::OntologyFlags::default();
         let mut auth_flags = auth::AuthFlags::default();
         let mut workbench_flags = workbench::WorkbenchFlags::default();
         let mut catalog_flags = catalog::CatalogFlags::default();
@@ -251,6 +259,7 @@ impl Args {
             #[cfg(feature = "full")]
             if sink_flags.take(&flag, inline.is_some(), &mut value)?
                 || release_flags.take(&flag, inline.is_some(), &mut value)?
+                || ontology_flags.take(&flag, inline.is_some(), &mut value)?
             {
                 continue;
             }
@@ -389,6 +398,8 @@ impl Args {
         let zoo = cat.zoo;
         #[cfg(feature = "full")]
         let (sink, sink_search_projection) = sink_flags.resolve(env)?;
+        #[cfg(feature = "full")]
+        let ontology = ontology_flags.resolve(env)?;
         let pii_output = pii::resolve(pii_output_allow, env)?;
         #[cfg(feature = "full")]
         if let Some(s) = &sink
@@ -473,6 +484,8 @@ impl Args {
             catalog_prefetch: cat.prefetch,
             catalog_user: cat.user,
             training_dir,
+            #[cfg(feature = "full")]
+            ontology,
             tls,
             auth,
             metrics_listen,
@@ -498,6 +511,8 @@ pub mod file;
 #[cfg(not(feature = "full"))]
 mod lite;
 mod model;
+#[cfg(feature = "full")]
+mod ontology;
 mod pii;
 #[cfg(feature = "full")]
 mod profiles;

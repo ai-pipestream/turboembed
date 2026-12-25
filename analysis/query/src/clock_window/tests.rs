@@ -153,3 +153,21 @@ fn spanish_year_pair_refuses_amounts_and_far_endpoints() {
     assert!(year_at("T3 1492", "1492", 2026));
     assert!(year_at("t4 2019 y t1 2020", "2019", 2026));
 }
+
+/// A comparison head that the reach cut off before a spelled length
+/// joins the window, and a head the window already holds does not move
+/// its start: the window is never shortened to its head.
+#[test]
+fn only_a_head_before_the_window_moves_its_start() {
+    let start = |text: &str, tok_lo: usize| {
+        let (starts, ends) = spans(text);
+        super::tail::include_word_before_length(text, &starts, &ends, tok_lo, starts.len(), starts[tok_lo] as usize)
+    };
+    let cut = "up to a couple of hours after today to Friday";
+    assert_eq!(start(cut, 2), 0, "`a couple of hours` with `up to` before the window");
+    assert_eq!(start(cut, 1), 0, "`to a couple of hours` with `up` before the window");
+    let held = "cheap open max two hours after today to Friday";
+    assert_eq!(start(held, 1), "cheap ".len(), "`open max two hours`: the head `max` is in the window");
+    // No head before the length: the start stays where it is.
+    assert_eq!(start("cheap open a couple of hours after today to Friday", 2), "cheap open ".len());
+}

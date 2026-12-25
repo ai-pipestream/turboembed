@@ -75,8 +75,9 @@ impl RelationHead {
     }
 
     /// Each sequence's mentions, by sequence: the entity behind each, and
-    /// the mention itself in the sequence's words.
-    fn mentions(&self, tokens: &Tokens, entities: &Entities, seqs: &[Vec<usize>]) -> Vec<Found> {
+    /// the mention itself in the sequence's words. An entity with a score
+    /// below `least` ([`Entities::is_below`]) is none.
+    fn mentions(&self, tokens: &Tokens, entities: &Entities, least: f64, seqs: &[Vec<usize>]) -> Vec<Found> {
         let mut at = vec![None; tokens.spans.len()];
         for (s, seq) in seqs.iter().enumerate() {
             for (w, &t) in seq.iter().enumerate() {
@@ -87,7 +88,7 @@ impl RelationHead {
         let mut out = vec![Vec::new(); seqs.len()];
         for (e, r) in entities.tokens.iter().enumerate() {
             let (first, last) = (r.start.get(), r.end.get());
-            if last <= first || last > at.len() {
+            if last <= first || last > at.len() || entities.is_below(e, least) {
                 continue;
             }
             let (Some((s, a)), Some((t, b))) = (at[first], at[last - 1]) else { continue };
@@ -109,12 +110,15 @@ impl RelationHead {
     /// entity. Only a sequence of two mentions or more has a pair to
     /// score: `features` is handed those sequences' places in `all` and
     /// returns each one's word features under the head's pooling and
-    /// taps, and is not called when there is none.
+    /// taps, and is not called when there is none. The second of
+    /// `entities` is the least score an entity needs to be a mention, for
+    /// entities of a recognizer that reports what it doubts with a low
+    /// score; 0 takes every entity.
     pub fn relations_with(
         &self,
         view: &View,
         tokens: &Tokens,
-        entities: &Entities,
+        (entities, least): (&Entities, f64),
         all: Vec<Vec<usize>>,
         features: impl FnOnce(&[usize], &[Vec<usize>]) -> Result<Vec<Vec<f32>>, String>,
     ) -> Result<(Relations, Edges<Entities, Entities>), String> {
@@ -122,7 +126,7 @@ impl RelationHead {
             return Err("the entities are in another view".into());
         }
         entities.check()?;
-        let by_seq = self.mentions(tokens, entities, &all);
+        let by_seq = self.mentions(tokens, entities, least, &all);
         let mut places = Vec::new();
         let (mut seqs, mut found): (Vec<Vec<usize>>, Vec<Found>) = (Vec::new(), Vec::new());
         for (i, (seq, m)) in all.into_iter().zip(by_seq).enumerate() {
@@ -221,7 +225,7 @@ impl RelationTagger {
         }
         let all = HeadRunner::sequences(view, tokens, sentences)?;
         let spec = self.head.head.spec();
-        self.head.relations_with(view, tokens, entities, all, |_, seqs| {
+        self.head.relations_with(view, tokens, (entities, 0.0), all, |_, seqs| {
             self.read.features(view, tokens, seqs, subwords, spec)
         })
     }

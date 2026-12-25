@@ -8,6 +8,7 @@
 
 mod encoder;
 mod gpu;
+pub(crate) mod heads;
 pub(crate) mod lstm;
 mod memory;
 #[cfg(feature = "levelzero-onednn")]

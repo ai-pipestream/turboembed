@@ -44,9 +44,9 @@ fn concurrent_gliner2_and_glirel_sessions_match_and_report_device_heads() {
             assert!(matches!(mr.heads_device(), turbo::device::Device::Cuda(_)));
         }
         "levelzero" => {
-            assert_eq!(m2.heads_device(), turbo::device::Device::Cpu);
+            assert!(matches!(m2.heads_device(), turbo::device::Device::LevelZero(_)));
             assert!(matches!(mr.recurrent_device(), turbo::device::Device::LevelZero(_)));
-            assert_eq!(mr.heads_device(), turbo::device::Device::Cpu);
+            assert!(matches!(mr.heads_device(), turbo::device::Device::LevelZero(_)));
         }
         "metal" => {
             assert_eq!(m2.heads_device(), turbo::device::Device::Cpu);

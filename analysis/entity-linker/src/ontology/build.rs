@@ -28,7 +28,7 @@ pub(super) const SKOS_NARROWER: &str = "http://www.w3.org/2004/02/skos/core#narr
 pub(super) const SKOS_RELATED: &str = "http://www.w3.org/2004/02/skos/core#related";
 
 /// Checks that `iri` is a syntactically valid RFC 3987 absolute IRI.
-pub(super) fn validate_absolute_iri(iri: &str) -> Result<(), SchemeError> {
+pub(crate) fn validate_absolute_iri(iri: &str) -> Result<(), SchemeError> {
     let trimmed = iri.trim();
     if trimmed.is_empty() || trimmed != iri {
         return Err(SchemeError::InvalidIri {
@@ -331,7 +331,7 @@ impl SchemeBuilder {
 }
 
 /// Symmetrizes `broader`/`narrower` inverses and `related` links among concepts in `concepts`.
-pub(super) fn symmetrize_in_scheme(concepts: &mut [Concept]) {
+pub(crate) fn symmetrize_in_scheme(concepts: &mut [Concept]) {
     let index_by_iri: HashMap<String, usize> = concepts.iter().enumerate().map(|(i, c)| (c.iri.clone(), i)).collect();
     let mut add_broader: Vec<(usize, String)> = Vec::new();
     let mut add_narrower: Vec<(usize, String)> = Vec::new();

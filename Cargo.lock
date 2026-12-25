@@ -2665,6 +2665,7 @@ dependencies = [
  "serde_json",
  "turbo-analysis",
  "turbo-analysis-layers",
+ "turbo-numeric",
  "turbo-unicode",
 ]
 

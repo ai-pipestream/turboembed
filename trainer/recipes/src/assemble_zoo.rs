@@ -4,8 +4,9 @@
 use std::fs;
 
 use turbo_zoo::{
-    Artifact, ArtifactId, Blobs, Component, File, Format, Index, Kind, Language, Licence, LicenceClass, Sha256, Sha512,
-    TrainingData, Url,
+    Artifact, ArtifactId, Blobs, CardEvidence, CardQualityScore, Component, File, Format, HfCardOptions, HfEvalRow,
+    HfHardwareRow, HfReceiptLink, HfRevisionNote, Index, Kind, Language, Licence, LicenceClass, Sha256, Sha512,
+    TrainingData, Url, render_hugging_face_card,
 };
 
 use crate::assemble::AssembledBundle;
@@ -150,4 +151,79 @@ pub fn seed_blobs(assembled: &AssembledBundle, blobs: &Blobs) -> Result<()> {
         blobs.put(&bytes).map_err(|e| Error(e.to_string()))?;
     }
     Ok(())
+}
+
+/// Renders a Hugging Face model card (`README.md`) and computes its
+/// [`CardQualityScore`] from `assembled` and `artifact`.
+pub fn zoo_hugging_face_card(assembled: &AssembledBundle, artifact: &Artifact) -> (CardQualityScore, String) {
+    let manifest_bytes = assembled.manifest.to_json();
+    let mut eval_rows = Vec::with_capacity(assembled.runs.len());
+    let mut receipt_links = Vec::with_capacity(assembled.runs.len());
+    let mut hardware_rows = Vec::new();
+
+    for run in &assembled.runs {
+        let ev = run.receipt.eval.model.as_ref().expect("checked in verify_run");
+        eval_rows.push(HfEvalRow {
+            head: Some(run.spec.name.clone()),
+            dataset: run.receipt.corpus.name.clone(),
+            split: run.receipt.eval.split.clone(),
+            metric: ev.metric_name().to_owned(),
+            value: format!("{:.4}", ev.score()),
+            baseline: Some(format!("{:.4}", run.receipt.eval.baseline.score())),
+        });
+        let receipt_sha = fs::read(run.dir.join("receipt.json")).ok().map(|b| Sha256::of(&b).to_string());
+        receipt_links.push(HfReceiptLink {
+            label: format!("{} evaluation receipt", run.spec.name),
+            path_or_url: format!("{}/receipt.json", run.spec.name),
+            sha256: receipt_sha,
+            commit: Some(run.receipt.commit.clone()),
+        });
+        if let Some(enc) = &run.receipt.encoder {
+            let measurement = match run.receipt.timing_s.words_per_s() {
+                Some(wps) => format!(
+                    "{wps:.0} words/s ({} feature words, eval {:.1} ms)",
+                    run.receipt.timing_s.feature_words,
+                    run.receipt.timing_s.eval * 1000.0
+                ),
+                None => format!(
+                    "eval {:.1} ms, train {:.1} ms",
+                    run.receipt.timing_s.eval * 1000.0,
+                    run.receipt.timing_s.train * 1000.0
+                ),
+            };
+            let duplicate = hardware_rows.iter().any(|r: &HfHardwareRow| {
+                r.device == enc.device && r.backend == enc.backend && r.precision == enc.precision
+            });
+            if !duplicate {
+                hardware_rows.push(HfHardwareRow {
+                    device: enc.device.clone(),
+                    backend: enc.backend.clone(),
+                    precision: enc.precision.clone(),
+                    measurement,
+                    record: Some(format!("{}/receipt.json", run.spec.name)),
+                });
+            }
+        }
+    }
+
+    let revision_notes = vec![HfRevisionNote {
+        version_or_date: format!("version {}", artifact.version),
+        commit: assembled.runs.first().map(|r| r.receipt.commit.clone()),
+        note: format!(
+            "Assembled {} head(s) onto {} revision {} (manifest sha256 {}).",
+            assembled.runs.len(),
+            assembled.manifest.model.id,
+            assembled.manifest.model.revision,
+            assembled.manifest_sha256
+        ),
+    }];
+
+    let options = HfCardOptions {
+        evidence: CardEvidence { manifest_json: Some(&manifest_bytes), ..Default::default() },
+        eval_rows: &eval_rows,
+        receipt_links: &receipt_links,
+        hardware_rows: &hardware_rows,
+        revision_notes: &revision_notes,
+    };
+    render_hugging_face_card(artifact, &options)
 }

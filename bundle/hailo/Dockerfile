@@ -18,9 +18,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY ${WHEEL} /tmp/
 RUN pip install --no-cache-dir /tmp/${WHEEL} tokenizers==0.22.2 && rm /tmp/${WHEEL}
-COPY hef_compile.py /
-COPY test_cut_validation.py /
-RUN cd / && python -m unittest test_cut_validation
+COPY hef_compile.py outliers.py /
+COPY test_cut_validation.py test_outliers.py /
+RUN cd / && python -m unittest test_cut_validation test_outliers
 ENV HOME=/tmp PYTHONHASHSEED=0
 WORKDIR /tmp
 ENTRYPOINT ["python", "/hef_compile.py"]

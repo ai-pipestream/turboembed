@@ -76,6 +76,43 @@ pub(super) const PLURAL_COUNTED_NOUNS: &[&str] = &[
     "zonas",
 ];
 
+/// Plural adjectives that stand between a count and its noun (`las dos
+/// buenas personas`, `las tres primeras veces`), in the lexer's folded
+/// form. A form that is also a verb form stays out, because a verb after
+/// a clock starts a clause (`a las tres necesitas sillas`, `a las tres
+/// tienes personas`): `ultimas` (`últimas` and `ultimas`), `cortas`,
+/// `largas`, `varias`, `limpias`, `llenas`, `bajas`.
+pub(super) const PLURAL_COUNT_ADJECTIVES: &[&str] = &[
+    "antiguas",
+    "bellas",
+    "buenas",
+    "diferentes",
+    "distintas",
+    "enormes",
+    "famosas",
+    "grandes",
+    "hermosas",
+    "importantes",
+    "jovenes",
+    "lindas",
+    "malas",
+    "mayores",
+    "mejores",
+    "menores",
+    "mismas",
+    "nuevas",
+    "peores",
+    "pequeñas",
+    "pobres",
+    "posibles",
+    "primeras",
+    "principales",
+    "queridas",
+    "restantes",
+    "unicas",
+    "viejas",
+];
+
 /// Singular countable nouns that suppress a bare hour after `la una` or
 /// `la 1`, in the lexer's folded form. Agenda event, task and place nouns
 /// (`reunion`, `oficina`, `escuela`, `tarea`, `casa`, `tienda`, `universidad`,

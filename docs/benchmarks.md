@@ -1233,8 +1233,9 @@ then the words tagged as the corpus does and two speeds, each words per
 second with the p50 and p99 of a call's time: cold, the first pass of a
 tagger loaded just before it, and warm, the median of `--rounds` passes
 (3 by default) after it, every call of them in the percentiles. The
-name is machine, backend, precision, the source file's hash and the
-commit: `x86-64.cpu.tag.bilstm-crf.<precision>.<source8>.<commit12>.json`.
+name is machine, backend, precision, the sentences per call, the source
+file's hash and the commit:
+`x86-64.cpu.tag.bilstm-crf.<precision>.s<n>.<source8>.<commit12>.json`.
 
 ## Throughput records
 

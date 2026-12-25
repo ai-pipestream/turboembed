@@ -284,6 +284,14 @@ impl MaskPolicy {
             | PiiKind::TrackingNumber
             | PiiKind::UsPassport
             | PiiKind::PassportNumber
+            | PiiKind::PlPesel
+            | PiiKind::SePersonnummer
+            | PiiKind::DkCpr
+            | PiiKind::NoFodselsnummer
+            | PiiKind::FiHenkilotunnus
+            | PiiKind::NlBsn
+            | PiiKind::ItCodiceFiscale
+            | PiiKind::CzRodneCislo
             | PiiKind::UsDriversLicence
             | PiiKind::UsZip
             | PiiKind::PhoneExtension

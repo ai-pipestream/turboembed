@@ -27,7 +27,7 @@ pub(super) fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
     // Keep the existing bound in "las 3 horas" and at the end of the
     // first comparison in "lunes > las 3 y < las 5".
     let mut end = ctx.end;
-    if end < ctx.lexed.len() && matches!(ctx.word(end), "hora" | "horas") {
+    if end < ctx.lexed.len() && matches!(ctx.word(end), "hora" | "horas" | "hrs" | "hs") {
         end += 1;
     }
     if end + 1 < ctx.lexed.len()

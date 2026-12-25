@@ -14,7 +14,7 @@ use super::phone_layout::Written;
 use crate::checksum::luhn;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start};
-use crate::window::{find_imei_label, has_kind_label};
+use crate::window::{find_imei_label, has_first_label, has_kind_label};
 
 const MIN_DIGITS: usize = 13;
 const MAX_DIGITS: usize = 19;
@@ -101,26 +101,27 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
             i += 1;
             continue;
         }
-        let labelled = |end: usize| has_kind_label(text, Span::new(i as u32, end as u32), PiiKind::Card);
+        let labelled = |end: usize| has_first_label(text, Span::new(i as u32, end as u32), PiiKind::Card);
+        let evidence = PiiEvidence::Checksum { algorithm: ChecksumAlgorithm::Luhn, passed: true };
+        let write = |n: usize| move |s: &mut String| s.extend(digits[..n].iter().map(|&d| d as char));
         let mut parts = groups.iter().rev().filter(|&&(_, n)| (MIN_DIGITS..=MAX_DIGITS).contains(&n));
+        let mut all = parts.clone();
         let found = parts
             .clone()
             .find(|&&(end, n)| issued_length(&digits[..n]) && checked(end, n))
             .or_else(|| parts.find(|&&(end, n)| checked(end, n) && labelled(end)));
         match found {
             Some(&(end, n)) => {
-                hits.add(
-                    i,
-                    end,
-                    PiiKind::Card,
-                    PiiEvidence::Checksum { algorithm: ChecksumAlgorithm::Luhn, passed: true },
-                    |s| {
-                        s.extend(digits[..n].iter().map(|&d| d as char));
-                    },
-                );
+                hits.add(i, end, PiiKind::Card, evidence, write(n));
                 i = end;
             }
-            None => i += 1,
+            None => {
+                let more = |end: usize| has_kind_label(text, Span::new(i as u32, end as u32), PiiKind::Card);
+                if let Some(&(end, n)) = all.find(|&&(end, n)| checked(end, n) && more(end)) {
+                    hits.add_more(i, end, PiiKind::Card, evidence, write(n));
+                }
+                i += 1;
+            }
         }
     }
 }

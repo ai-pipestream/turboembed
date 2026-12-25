@@ -199,8 +199,8 @@ int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo
         Context *c = static_cast<Context *>(ctx);
         m->device = c->device;
         const turbo_hailo::Failure f =
-            turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->frames, m->device->mode,
-                                     m->device->reclaims_refusals, m->hef);
+            turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->models, m->device->frames,
+                                     *m->device->release, m->device->mode, m->device->reclaims_refusals, m->hef);
         if (f) return failed(err, f);
         *out = m.release();
         return TURBO_OK;
@@ -328,10 +328,10 @@ int32_t session_run(void *session, turbo_backend_run *out, turbo_error *err) {
         out->host = s->output.ptr;
         out->h2d_bytes = h2d;
         out->d2h_bytes = d2h;
-        // The backend allocates nothing in a run: the frames, the bindings
-        // and the scratch were made with the session. What HailoRT allocates
-        // inside run_async is its own and is not counted here.
-        out->host_allocs = 0;
+        // The frames, the bindings and the scratch were made with the
+        // session, and only the run after one that failed makes any anew.
+        // What HailoRT allocates is its own and is not counted here.
+        out->host_allocs = s->run->allocs();
         out->device_allocs = 0;
         uint32_t *st = out->stage;
         st[TURBO_EMBED_STAGE_UPLOAD] = TURBO_STAGE_DEVICE;

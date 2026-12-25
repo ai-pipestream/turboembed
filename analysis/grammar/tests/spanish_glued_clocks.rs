@@ -2,6 +2,9 @@
 //! and `3.30` read as clocks the way `15:30` does, after `a las` and after
 //! a relation cue, without touching plain decimals or dates. English and
 //! Dutch keep their own clock shapes: `15h30` stays unread in both.
+//! Without a clock cue the glued form is a length, and a dotted figure
+//! beside a unit, a currency, a noun or a word of prose is an amount or
+//! a version (#4959).
 
 use turbo_analysis::Layer;
 use turbo_analysis::OffsetTable;
@@ -88,6 +91,126 @@ fn dotted_clock_takes_a_relation_cue_without_an_article() {
     }
 }
 
+/// An hour with glued minutes is a length where no clock cue, day or
+/// part of the day stands beside it, where the next words count it, and
+/// after a sign (#4959).
+#[test]
+fn glued_hour_and_minutes_without_a_clock_cue_read_nothing() {
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    for text in [
+        "15h30 personas",
+        "película de 1h45",
+        "vuelo de 2h30",
+        "una película de 2h10 de duración",
+        "durante 2h30",
+        "hace 2h30",
+        "cada 2h30",
+        "en menos de 2h30",
+        "más de 2h30 de espera",
+        "maratón en 2h30",
+        "récord de 2h05",
+        "las 2h30 de vuelo",
+        "a las 2h30 de retraso",
+        "después de 2h30 de vuelo",
+        "> 2h30",
+        "Clase 1h30.",
+        "vuelo 11h45",
+        "jornada 8h30",
+        "reducir la jornada a 7h30",
+        "2h30 antes de la cena",
+        "hace 2h30 antes de comer",
+    ] {
+        assert!(rows(text, reference).is_empty(), "{text}");
+    }
+    // A clock cue, a part of the day or a day beside it keeps the clock,
+    // and after `las` so does `antes de`, which opens a new phrase as
+    // `después de` does.
+    for (text, span, timex) in [
+        ("a las 15h30 antes de la cena", "15h30", "T15:30"),
+        ("a las 15h30 antes", "15h30", "T15:30"),
+        ("desde las 9h30 antes de comer", "desde las 9h30", "T09:30"),
+        ("a las 15h30 después de la cena", "15h30", "T15:30"),
+        ("a eso de 15h30", "15h30", "T15:30"),
+        ("Reunión 15h30.", "15h30", "T15:30"),
+        ("tren 15h30 madrid", "15h30", "T15:30"),
+        ("reunión a 9h15", "9h15", "T09:15"),
+        ("sobre las 15h30", "15h30", "T15:30"),
+        ("15h30 de la tarde", "15h30 de la tarde", "T15:30"),
+        ("a las 2h30 de la tarde", "2h30 de la tarde", "T14:30"),
+        ("> las 15h30", "> las 15h30", "T15:30"),
+    ] {
+        let got: Vec<(String, String)> = rows(text, None).into_iter().map(|row| (row.0, row.2)).collect();
+        assert_eq!(got, [(span.to_string(), timex.to_string())], "{text}");
+    }
+}
+
+/// A dotted figure after a cue or a sign is a clock only where it ends
+/// its phrase: a unit, a currency, a percent sign or a noun after it, or
+/// a word of prose before the cue, makes it an amount or a version
+/// (#4959).
+#[test]
+fn a_dotted_figure_beside_a_unit_or_prose_reads_no_clock() {
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    for text in [
+        "desde 3.30 euros",
+        "desde 3.30 €",
+        "desde 3.30 kg",
+        "desde 3.30 %",
+        "después de 3.30 metros",
+        "después de 3.30 litros",
+        "después de 3.30 dólares",
+        "desde 3.30 personas",
+        "desde 3.30 por acción",
+        "desde 3.30 en euros",
+        "desde 3.30 en total",
+        "desde 3.30 y 5.30 euros",
+        "> 3.30 euros",
+        ">= 15.30 %",
+        "python desde 3.10",
+        "kernel hasta 6.12",
+        "El precio bajó desde 3.30",
+        "precio > 15.30",
+        "reunión > 15.30",
+    ] {
+        assert!(rows(text, reference).is_empty(), "{text}");
+    }
+    // A unit of time after it makes a length, as without the cue.
+    assert_eq!(
+        rows("después de 3.30 horas", None),
+        [("3.30 horas".to_string(), TimeKind::Duration, "PT3.3H".to_string(), None, None)]
+    );
+    // `y` joins no second clock: only the clock after it reads.
+    let joined: Vec<String> = rows("desde 3.30 y las 5", None).into_iter().map(|row| row.0).collect();
+    assert_eq!(joined, ["5"]);
+    // Punctuation, a bracket, a line break, a date or a second bound
+    // ends the phrase, and `en punto` and `en adelante` say a clock.
+    for (text, span) in [
+        ("desde 3.30 en punto", "desde 3.30"),
+        ("desde 3.30 en adelante", "desde 3.30"),
+        ("desde 3.30 (aprox)", "desde 3.30"),
+        ("desde 3.30: precios", "desde 3.30"),
+        ("desde 3.30, luego", "desde 3.30"),
+        ("Abre (desde 3.30).", "desde 3.30"),
+        ("desde 3.30\nsegunda línea", "desde 3.30"),
+        ("hasta 3.30; luego", "hasta 3.30"),
+        ("desde 3.30 a 16h45", "desde 3.30 a 16h45"),
+    ] {
+        let got: Vec<String> = rows(text, None).into_iter().map(|row| row.0).collect();
+        assert_eq!(got, [span.to_string()], "{text}");
+    }
+    let dated: Vec<String> = rows("desde 3.30 del lunes", reference).into_iter().map(|row| row.0).collect();
+    assert_eq!(dated, ["desde 3.30", "lunes"]);
+    // The day after the figure keeps the clock after a word of prose too.
+    for (text, spans) in [
+        ("reunión desde 15.30 hoy", ["desde 15.30", "hoy"]),
+        ("abierto hasta 15.30 el viernes", ["hasta 15.30", "viernes"]),
+        ("reunión > 15.30 hoy", ["> 15.30", "hoy"]),
+    ] {
+        let got: Vec<String> = rows(text, reference).into_iter().map(|row| row.0).collect();
+        assert_eq!(got, spans, "{text}");
+    }
+}
+
 #[test]
 fn glued_and_dotted_clocks_stay_clear_of_other_readings() {
     let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
@@ -104,9 +227,10 @@ fn glued_and_dotted_clocks_stay_clear_of_other_readings() {
     for text in ["a las 9h3", "bajó 3.30 puntos", "costó 3.30 euros", "subió 3.30 grados"] {
         assert!(rows(text, reference).is_empty(), "{text}");
     }
-    // The glued clock stands on its own, as the colon clock does.
+    // After `las` the glued clock stands whatever follows, as the colon
+    // clock does.
     assert_eq!(
-        rows("15h30 personas", None),
+        rows("a las 15h30 personas", None),
         [("15h30".to_string(), TimeKind::Time, "T15:30".to_string(), Some(55_800), None)]
     );
     // Dates keep their readings beside the new clocks: a dated glued

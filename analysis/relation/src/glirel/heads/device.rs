@@ -1,6 +1,6 @@
 //! Device placement and execution for GLiREL heads: word BiLSTM via
 //! [`turbo::device::lstm::Lstm`] across all GPU backends and full head
-//! pipeline via [`turbo::device::glirel::GlirelHead`] on CUDA.
+//! pipeline via [`turbo::device::glirel::GlirelHead`] on CUDA and Level Zero.
 
 use turbo::device::glirel::{GlirelHead, GlirelWeights, Work as GlirelWork};
 use turbo::device::lstm::{Lstm, Weights as LstmWeights};
@@ -62,7 +62,8 @@ impl Heads {
     }
 
     /// Places the BiLSTM onto `lstm_target` and, when `heads_device` is a
-    /// supported GPU (`Device::Cuda`), uploads all GLiREL head weights onto it.
+    /// supported GPU (`Device::Cuda` or `Device::LevelZero`), uploads all
+    /// GLiREL head weights onto it.
     pub fn place_on(&mut self, lstm_target: (Device, Precision), heads_device: Device) -> Result<(), String> {
         let new_lstm = if self.lstm_target() != lstm_target {
             let h = self.width;
@@ -76,7 +77,7 @@ impl Heads {
         enum HeadUpdate {
             Keep,
             Clear,
-            Set(GlirelHead),
+            Set(Box<GlirelHead>),
         }
         let head_update = if heads_device == Device::Cpu {
             HeadUpdate::Clear
@@ -98,7 +99,7 @@ impl Heads {
                 pair_first: linear_as_weights(&self.raw_pair_first),
                 pair_last: linear_as_weights(&self.pair_last),
             };
-            HeadUpdate::Set(GlirelHead::new(heads_device, &weights).map_err(|e| e.message)?)
+            HeadUpdate::Set(Box::new(GlirelHead::new(heads_device, &weights).map_err(|e| e.message)?))
         };
         if let Some(lstm) = new_lstm {
             self.lstm = lstm;
@@ -107,7 +108,7 @@ impl Heads {
         match head_update {
             HeadUpdate::Keep => {}
             HeadUpdate::Clear => self.cuda = None,
-            HeadUpdate::Set(head) => self.cuda = Some((head, WorkPool::<GlirelWork>::default())),
+            HeadUpdate::Set(head) => self.cuda = Some((*head, WorkPool::<GlirelWork>::default())),
         }
         Ok(())
     }

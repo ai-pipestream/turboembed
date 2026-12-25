@@ -7,9 +7,12 @@
 //!   text calls a phone, nor an order or reference number) and Steuer-IDs
 //!   (`dd ddd ddd ddd` or eleven bare digits, ISO 7064 MOD 11,10 with
 //!   the repetition rules).
+//!
+//! The numbers that other registers give a person are in [`super::persons`].
 
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind, PiiKinds};
 
+use super::persons;
 use super::phone_layout::is_phone_not_nhs;
 use super::reference::is_reference;
 use crate::hits::Hits;
@@ -101,6 +104,9 @@ pub(crate) fn scan_eu(text: &str, kinds: PiiKinds, hits: &mut Hits) {
     }
     if kinds.contains(PiiKind::FrSiret) {
         super::fr::scan_fr_siret(text, hits);
+    }
+    if !persons::KINDS.intersection(kinds).is_empty() {
+        persons::scan(text, kinds, hits);
     }
     if kinds.contains(PiiKind::Bic) {
         super::labelled::scan_bic(text, hits);

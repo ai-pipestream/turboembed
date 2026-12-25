@@ -34,12 +34,18 @@ fn target_spans<'a, T: Layer>(
     }
 }
 
+/// Checks that each span of `spans` is still where its tokens are. With
+/// `whole` it is from the first token's start to the last one's end. A layer
+/// whose items can be a part of a token, such as the entity `London` in the
+/// token `London's`, has it false: there the first and the last token must
+/// overlap the span.
 pub(super) fn verify_token_ranges<L: Layer>(
     doc: &Document,
     from: ViewId,
     to: ViewId,
     spans: &Spans<L>,
     ranges: &[IxRange<Tokens>],
+    whole: bool,
 ) -> Result<(), Error> {
     let Some(tokens) = doc.get::<Tokens>() else {
         return Ok(());
@@ -58,7 +64,8 @@ pub(super) fn verify_token_ranges<L: Layer>(
         if !r.is_empty() {
             let first = tok_spans.get(r.start);
             let last = tok_spans.get(Ix::new((r.end.get() - 1) as u32));
-            if Span::new(first.start, last.end) != span {
+            let in_part = !whole && first.overlaps(span) && last.overlaps(span);
+            if Span::new(first.start, last.end) != span && !in_part {
                 return Err(Error::Bounds {
                     layer,
                     view: to,

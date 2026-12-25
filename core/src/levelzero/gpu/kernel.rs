@@ -15,8 +15,16 @@ pub(crate) struct Kernel {
 unsafe impl Send for Kernel {}
 unsafe impl Sync for Kernel {}
 
+#[cfg(test)]
+thread_local! {
+    /// The kernels this thread created and has not destroyed yet.
+    pub(crate) static LIVE_KERNELS: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+}
+
 impl Drop for Kernel {
     fn drop(&mut self) {
+        #[cfg(test)]
+        LIVE_KERNELS.set(LIVE_KERNELS.get() - 1);
         unsafe { (self.api.kernel_destroy)(self.handle) };
     }
 }

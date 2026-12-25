@@ -103,13 +103,15 @@ pub const TIERS: [(&str, &str, &str, &[&str]); 7] = [
     ("metal", "model", "Packed", &["f32"]),
 ];
 
-/// The record's file name: machine, backend, tier, model and commit.
+/// The record's file name: machine, backend, tier, sentences per call,
+/// model and commit.
 pub fn file_name(r: &TagRecord) -> String {
     format!(
-        "{}.{}.tag.bilstm-crf.{}.{}.{}.json",
+        "{}.{}.tag.bilstm-crf.{}.s{}.{}.{}.json",
         slug(&r.machine.arch),
         slug(&r.device.backend),
         slug(&r.tier.precision),
+        r.sentences_per_call,
         r.model.source_sha256.get(..8).unwrap_or(""),
         r.library.commit.get(..12).unwrap_or("")
     )

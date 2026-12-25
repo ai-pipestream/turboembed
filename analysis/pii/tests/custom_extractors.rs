@@ -21,7 +21,7 @@ use turbo_pii::{
     PiiKinds, PiiMention, PiiScore, PiiScoreKind, PiiSink, Scanner, ScannerError, SinkError,
 };
 
-/// `account-number`, `se-personnummer` and `employee-badge` of [`test_kinds`].
+/// `account-number`, `se-person-id` and `employee-badge` of [`test_kinds`].
 const ACCOUNT_KIND: PiiKind = test_kind(1);
 const PERSONNUMMER_KIND: PiiKind = test_kind(2);
 const BADGE_KIND: PiiKind = test_kind(3);
@@ -251,7 +251,7 @@ fn caller_kinds_mask_pseudonymize_tokenize_and_audit() {
     assert_eq!(
         pseudo.text(),
         "Åsa ([EMAIL-1]) paid from [ACCOUNT-NUMBER-1] and [ACCOUNT-NUMBER-1] \
-         with ID [SE-PERSONNUMMER-1] and badge: [EMPLOYEE-BADGE-1]."
+         with ID [SE-PERSON-ID-1] and badge: [EMPLOYEE-BADGE-1]."
     );
     assert_eq!(pseudo.labels().check(), Ok(()));
     let label_kinds: Vec<PiiKind> = pseudo.labels().mentions().map(|m| m.kind).collect();
@@ -269,11 +269,11 @@ fn caller_kinds_mask_pseudonymize_tokenize_and_audit() {
     let acct_report = report.kind(ACCOUNT_KIND).expect("account-number in audit report");
     assert_eq!((acct_report.mentions, acct_report.distinct), (2, 1));
     assert_eq!(acct_report.samples, [acct_token]);
-    let pnr_report = report.kind(PERSONNUMMER_KIND).expect("se-personnummer in audit report");
+    let pnr_report = report.kind(PERSONNUMMER_KIND).expect("se-person-id in audit report");
     assert_eq!((pnr_report.mentions, pnr_report.distinct), (1, 1));
     let rendered = report.to_string();
     assert!(rendered.contains("account-number: 2 mentions, 1 distinct"));
-    assert!(rendered.contains("se-personnummer: 1 mentions, 1 distinct"));
+    assert!(rendered.contains("se-person-id: 1 mentions, 1 distinct"));
     assert!(rendered.contains("employee-badge: 1 mentions, 1 distinct"));
     for raw in ["1234-5674", "12345674", "19811218", "B-5555", "jane@example.com"] {
         assert!(!rendered.contains(raw), "leaked {raw} in:\n{rendered}");
@@ -437,14 +437,14 @@ fn hash_compat_scanners_custom_names_and_mask_policies() {
             14695981039346656037,
             15382899821313499108,
             12638152016183539244,
-            1450984968145405087,
-            1502739037705216202,
-            9295550086767732159,
-            3229853133838355368,
+            15097012122128641372,
+            4932269828194913835,
+            12595354318472016124,
+            17878288449993209113,
             11375694726533372055,
             5613494451240624134,
-            8249729173792754707,
-            7683170987653411467,
+            397919839189404212,
+            16100958729903610188,
             2158321481895339603,
             7467347325851982305,
             10019089294807602088,
