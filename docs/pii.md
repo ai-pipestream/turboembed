@@ -987,7 +987,11 @@ out, how many there are, and the label near them.
   (`Telefon 15032024`, `Fax 01-02-2024`) and two years (`2019-2020`), amounts
   (`601 555 012,50`), and digits with another number right next to them.
   A word after the digits that says what they count makes them none:
-  `Telefon 300 400 500 Euro` (`UNITS` in that module, 28 words).
+  `Telefon 300 400 500 Euro` (`UNITS` in that module, 28 words). Before
+  another number the word belongs to that one, so `Tlf. 22 55 01 23 kr 50` and
+  `Tel. 601 555 012 EUR 50` are phones. A name that starts with such a word
+  costs the phone: `Tel. 601 555 012 MB Transport`, `Tel. 601 555 012 Dollar
+  Tree`.
   Opening hours that start with 0 or 2 are told apart only where they are two
   times with 00, 15, 30 or 45 minutes, the earlier one first, and are written
   `08 00 16 00`, `0800-1600` or, from eight in the evening, `2000 2400`; pairs

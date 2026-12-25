@@ -13,7 +13,7 @@ mod support;
 use support::*;
 use turbo_pii::{Extractor, LabelPolicy, Pack, PiiDetector, PiiKind};
 
-const PHONES: [&str; 76] = [
+const PHONES: [&str; 82] = [
     // Poland and the Czech Republic: nine digits.
     "Tel. 22 555 01 23",
     "Telefon: 601 555 012",
@@ -95,6 +95,13 @@ const PHONES: [&str; 76] = [
     "Telefoon: 02 555 01 23",
     // English, for a number with groups.
     "Call me on 22 55 01 23.",
+    // The word after them belongs to the amount that follows it.
+    "Tlf. 22 55 01 23 kr 50",
+    "Tlf. 22 55 01 23 Kr. 200 pr. time",
+    "Tel. 601 555 012 EUR 50",
+    "Tel. 601 555 012 SEK\u{a0}200",
+    "Tel. 601 555 012 kr.50",
+    "Tlf. 22 55 01 23 km 5",
     // Offsets after letters outside ASCII and a byte order mark.
     "\u{feff}\u{17b}\u{f3}\u{142}\u{107}, tel.\u{a0}22 555 01 23",
     "\u{feff}P\u{e4}iv\u{e4}\u{e4}, puh.\u{a0}09 555 0123",
@@ -102,7 +109,7 @@ const PHONES: [&str; 76] = [
     "\u{feff}\u{10c}\u{ed}slo telefonu:\u{a0}601 555 012\u{201c}",
 ];
 
-const NOT_PHONES: [&str; 83] = [
+const NOT_PHONES: [&str; 88] = [
     // No word for a phone right before them.
     "22 555 01 23",
     "601 555 012",
@@ -180,6 +187,12 @@ const NOT_PHONES: [&str; 83] = [
     "Telefon 300 400 500 Euro",
     "Telefon 250 000 001 kr",
     "Tel. 601 555 012 kg",
+    "Telefon 300\u{a0}400\u{a0}500\u{a0}Euro",
+    "Telefon 300 400 500\u{202f}Euro",
+    "Telefon 300 400 500 kr.",
+    "Telefon 300 400 500 kr. pr. 5 stk",
+    // Names that start with such a word cost the phone.
+    "Tel. 601 555 012 MB Transport",
     // An amount.
     "Telefon 601 555 012,500",
     "Tel. 601 555 012,50",

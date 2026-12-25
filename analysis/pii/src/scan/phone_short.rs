@@ -246,10 +246,15 @@ impl Candidate<'_> {
     }
 
     /// Whether a word right after the digits says what they count: `Telefon 2400
-    /// 1080 Pixel`, `Telefon 300 400 500 Euro`.
+    /// 1080 Pixel`, `Telefon 300 400 500 Euro`. One before an amount belongs to
+    /// that: `Tlf. 22 55 01 23 kr 50`, `Tel. 601 555 012 EUR 50`.
     fn is_counted(&self) -> bool {
-        let Some(rest) = self.text[self.end..].strip_prefix([' ', '\u{a0}', '\u{202f}']) else { return false };
-        words_after(rest, 1).first().is_some_and(|w| rest.starts_with(w) && is_one_of(w, &UNITS))
+        let blank = [' ', '\u{a0}', '\u{202f}'];
+        let Some(rest) = self.text[self.end..].strip_prefix(blank) else { return false };
+        words_after(rest, 1).first().is_some_and(|w| {
+            let amount = || rest[w.len()..].trim_start_matches('.').trim_start_matches(blank);
+            rest.starts_with(w) && is_one_of(w, &UNITS) && !amount().starts_with(|c: char| c.is_ascii_digit())
+        })
     }
 
     /// A full stop and a digit follow, or a comma and up to three digits:
