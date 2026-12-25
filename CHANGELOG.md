@@ -1376,8 +1376,8 @@ In what a release holds:
   after a word that only looks like a title or a first name (`1 Science Dr`
   and then `Boston, MA`, `Park Lane London`, `Von Hamburg bis Bremen`, `the
   Sydney Melbourne route`), and so does a city of 500,000 people or more
-  in the text around a title and its name (`Miss London smiled. London is
-  big.`).
+  in the text around a title or a first name and its name (`Miss London
+  smiled. London is big.`, `The Hilton Berlin opened. Berlin grows.`).
 - With `NamePolicy::Prose`, `turbo_geo` gives each place name a score, how
   often a name that a text uses like it is a place in LitBank, MASC and
   WNUT 2017 (`NameMatch::score`, and the entity's score of `NameAnnotator`),
@@ -1394,7 +1394,7 @@ In what a release holds:
   the place-name step reports both (#5074): `Glasgow School of Art` as an
   `organization` with the location Glasgow, `University of Leeds` with
   Leeds, `Lord Halifax` as a `person` with Halifax. An organisation has
-  the score 0.77 and a person 0.57, the share of them that the labels of the
+  the score 0.77 and a person 0.56, the share of them that the labels of the
   same texts have with the same words. The step is no name finder: it does
   not see an organisation or a person without a place in the name.
   `NameAnnotator` writes them with `with_both_readings`, or with
@@ -1411,8 +1411,14 @@ In what a release holds:
   `ConsensusEntityMerger::with_least_score` and
   `ZeroShotRelationConfig::min_entity_score` take one, and
   `relations_with` and `resolve_with` of `turbo-tagger` take it with the
-  entities. The demo does not draw a doubtful name and tells how many there
-  are.
+  entities. The entity lane of `DocumentHeatmap` leaves them out as well.
+  The demo's entity view does not draw a doubtful name, its Analyze view
+  does not mark or list one, and both tell how many there are.
+- The entity tag set `turbo-geo:names` of `NameAnnotator::with_both_readings`
+  and of the server's step has three kinds, `location`, `organization` and
+  `person`, where it had `location` alone (#5074). `Analyzer::run_spliced`
+  refuses to join layers with unequal tag sets, so a document analyzed by an
+  earlier version cannot be the old one of an edit: analyze it again.
 - The place-name step reads more forms that show a place, for the names
   that are also words or first names: `the city of Denver`, `Denver
   (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,

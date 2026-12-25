@@ -35,7 +35,7 @@ const TEXT: &str = "Lady Warwick reads the Boston Globe in Paris. Reading is fun
 /// The names of [`TEXT`] with their scores: the places, and the person and
 /// the newspaper around two of them.
 const NAMES: [(&str, f64); 8] = [
-    ("Lady Warwick", 0.57),
+    ("Lady Warwick", 0.56),
     ("Warwick", 0.01),
     ("Boston", 0.19),
     ("Boston Globe", 0.77),

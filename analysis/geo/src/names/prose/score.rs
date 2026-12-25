@@ -6,6 +6,21 @@
 //! LitBank, the news, letters and speech of MASC and the messages of
 //! WNUT 2017. Treebanks label a proper noun and not of what, so they are no
 //! part of the counts.
+//!
+//! `analysis/query/examples/place_name_scores.rs` counts them again from the
+//! folders of the three sets, and names their revisions:
+//!
+//! - LitBank at commit `3e50db0f`, all 100 texts: a place is a `GPE`, `LOC`
+//!   or `FAC`, a person a `PER`, an organisation an `ORG`;
+//! - MASC 3.0.0, the 390 documents with a named entity layer that are not of
+//!   Twitter: `location`, `person` and `org`;
+//! - WNUT 2017 at commit `e52a2d2a`, all 5,690 messages: `location`,
+//!   `person`, and `group` or `corporation`.
+//!
+//! A place is right when one label of a place has all of its words inside.
+//! An organisation or a person has the same words when a label of its kind
+//! has the same span, and shares words with one that has a character of it.
+//! The rules were written with these texts in sight.
 
 use std::cmp::Reverse;
 
@@ -16,8 +31,9 @@ use turbo_glossary::Candidate;
 use super::whole::{organisation_around, person_around};
 use crate::names::{NameKind, NameMatch};
 
-/// A name of one word with a capital and nothing else: 631 of 792 names.
-/// The least sure of the places, so it is [`PLACE_SCORE`].
+/// A name of one word with a capital and nothing else: 631 of 794 names,
+/// which is 0.795: 0.84 in LitBank and MASC, and 0.52 in WNUT 2017 (62 of
+/// 120). The least sure of the places, so it is [`PLACE_SCORE`].
 const WRITTEN: f64 = PLACE_SCORE;
 /// A name of more words: 439 of 487.
 const WORDS: f64 = 0.90;
@@ -32,16 +48,16 @@ const ORGANISATION: f64 = 0.19;
 /// A first name with no evidence: 73 of 478.
 const FIRST_NAME: f64 = 0.15;
 /// A name after a title or a first name (0 of 154), or one that the text
-/// gives to a person elsewhere (1 of 21): 1 of 175.
+/// gives to a person elsewhere (1 of 19): 1 of 173.
 const PERSON: f64 = 0.01;
 
 /// The name of an organisation around a place: 109 of 142 are the same words
 /// as a label's, and 136 share some with one.
 const ORGANISATION_NAME: f64 = 0.77;
-/// The name of a person around a place: 99 of 175 are the same words as a
-/// label's, and 174 share some with one. MASC leaves the title out of its
+/// The name of a person around a place: 97 of 173 are the same words as a
+/// label's, and 172 share some with one. MASC leaves the title out of its
 /// labels (`Gore` in `Vice President Gore`), LitBank does not.
-const PERSON_NAME: f64 = 0.57;
+const PERSON_NAME: f64 = 0.56;
 
 /// What the text around a candidate says of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -53,7 +69,8 @@ pub(in crate::names) enum Verdict {
     Organisation,
     /// A name after a title or a first name.
     Person,
-    /// A large city after a title, a person's name there and nowhere else.
+    /// A large city after a title or a first name, a person's name there and
+    /// nowhere else.
     LargePerson,
     /// A name that is also a word or a family name, with no evidence.
     Doubtful,

@@ -56,7 +56,7 @@ fn each_reading_of_a_name_has_its_score() {
         ("he reads the boston globe.", &[("boston", 0.19)]),
         // A person's name, there and elsewhere.
         ("Mr. Ogden came. Ogden was tired.", &[("Ogden", 0.01), ("Ogden", 0.01)]),
-        ("Then Jack London wrote. London was a writer.", &[("London", 0.01), ("London", 0.01)]),
+        ("Then Jack London wrote. London was a writer.", &[("London", 0.01), ("London", 0.80)]),
         // A title alone leaves a large city what it is elsewhere.
         ("Miss London smiled. London is big.", &[("London", 0.01), ("London", 0.80)]),
         // Ordinary words, letters and first names in a line without capitals.
@@ -70,9 +70,9 @@ fn each_reading_of_a_name_has_its_score() {
 #[test]
 fn a_first_name_makes_a_person_of_a_large_city() {
     check(&[
-        ("The Whitney London show. London cheered.", &[("London", 0.01), ("London", 0.01)]),
+        ("The Whitney London show. London cheered.", &[("London", 0.01), ("London", 0.80)]),
         (
-            "Christopher Columbus sailed. Columbus was born in Genoa.",
+            "Sir Christopher Columbus sailed. Columbus was born in Genoa.",
             &[("Columbus", 0.01), ("Columbus", 0.01), ("Genoa", 0.94)],
         ),
         // Mary and Sydney are places too, and Grant is a word.

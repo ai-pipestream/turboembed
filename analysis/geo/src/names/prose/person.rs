@@ -449,12 +449,18 @@ pub(super) fn person_start(before: &str) -> usize {
     start
 }
 
-/// Whether a title and a first name end `before` that are the whole name of
-/// a person: ships, schools and inns have those too (`Queen Mary London`,
-/// `Lord Nelson Portsmouth`).
-pub(super) fn king_before(before: &str) -> bool {
-    const TITLES: [&str; 5] = ["king", "lord", "prince", "princess", "queen"];
-    sign_before(before).and_then(|(rest, _)| sign_before(rest)).is_some_and(|(_, title)| has(&TITLES, title))
+/// The title before the first name at the end of `before`, `None` without
+/// one: `true` for a title that makes the two the whole name of a person,
+/// since ships, schools and inns have those too (`Queen Mary London`, `Lord
+/// Nelson Portsmouth`), and `false` for another (`Sir Walter Raleigh`).
+pub(super) fn title_of_first_name(before: &str) -> Option<bool> {
+    const WHOLE: [&str; 5] = ["king", "lord", "prince", "princess", "queen"];
+    let (rest, first) = sign_before(before)?;
+    let (_, title) = sign_before(rest)?;
+    if has(&WHOLE, title) {
+        return Some(true);
+    }
+    title_before(rest, first).then_some(false)
 }
 
 /// Whether a first name is the last word of `before`, the text up to a name.

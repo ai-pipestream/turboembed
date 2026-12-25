@@ -464,11 +464,6 @@ fn a_place_after_a_city_that_is_a_first_name_too_is_no_person() {
     ]);
 }
 
-#[test]
-fn a_refused_name_leaves_the_names_beside_and_inside_it() {
-    check(&[("Nice Paris, and in new York City", &["Paris"]), ("Same London fog", &["London"])]);
-}
-
 /// Every byte length of a text around a name, with letters of two, three
 /// and four bytes on both sides.
 #[test]
@@ -534,6 +529,8 @@ fn random_texts_give_spans_of_the_text() {
             let mut touched = inside.iter().filter(is_in);
             assert!(touched.clone().any(|p| p.key == m.key), "{text:?}: {found:?}");
             assert!(touched.all(|p| p.span.start >= m.span.start && p.span.end <= m.span.end), "{text:?}: {found:?}");
+            let words = &text[m.span.range()];
+            assert!(!words.ends_with(['\'', '\u{2019}']), "{text:?}: {found:?}");
         }
         places += inside.len();
         longer += around.len();

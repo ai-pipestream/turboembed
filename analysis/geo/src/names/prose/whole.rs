@@ -132,6 +132,9 @@ fn goes_on<'t>(before: &str, after: &'t str, caseless: bool) -> Option<Word<'t>>
         return None;
     }
     let first = next_in_name(before, word.after).filter(is_capital)?;
+    if is_possessive(after, &first) {
+        return Some(first);
+    }
     Some(next_in_name(before, first.after).filter(is_capital).unwrap_or(first))
 }
 
@@ -177,13 +180,15 @@ fn family_name_after(after: &str) -> usize {
 }
 
 /// The end of `word` in `text`, which it was read out of, without a
-/// possessive `'s`.
+/// closing quotation mark or a possessive (`Arts'`, `Art's`).
 fn end_of(text: &str, word: &Word) -> usize {
-    let read = &text[..text.len() - word.after.len()];
-    read.strip_suffix(['s', 'S']).and_then(|w| w.strip_suffix(is_apostrophe)).unwrap_or(read).len()
+    let read = text[..text.len() - word.after.len()].trim_end_matches(is_apostrophe);
+    let word = read.strip_suffix(['s', 'S']).filter(|w| w.ends_with(is_apostrophe)).unwrap_or(read);
+    word.trim_end_matches(is_apostrophe).len()
 }
 
-/// Whether a possessive ends `word`, which no name goes on after.
+/// Whether a possessive or a closing quotation mark ends `word`, which no
+/// name goes on after.
 fn is_possessive(text: &str, word: &Word) -> bool {
     end_of(text, word) + word.after.len() < text.len()
 }

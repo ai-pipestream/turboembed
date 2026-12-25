@@ -41,10 +41,11 @@
 //!    person's (`Lady Warwick`, `Jack Lawton`), and it needs evidence
 //!    wherever else the text has it (`Warwick laughed`). A text that shows
 //!    it as a place too (`in Paris` beside `Miss Paris`) keeps the others,
-//!    and a title alone says nothing of a large city elsewhere. A first
-//!    name that is a place as well (`Sydney`, `Florence`) makes no person
-//!    of the name after it (`the Sydney Melbourne route`). The person is
-//!    reported beside the place, from the title or the first name.
+//!    and a title or a first name alone says nothing of a large city
+//!    elsewhere (`Jack London`, `the Hilton Berlin`). A first name that is
+//!    a place as well (`Sydney`, `Florence`) makes no person of the name
+//!    after it (`the Sydney Melbourne route`). The person is reported
+//!    beside the place, from the title or the first name.
 //!
 //! A name also ends before a possessive `'s` (`Oslo's harbour`).
 //!
@@ -69,7 +70,7 @@ use evidence::{Evidence, evidence, region_after_person};
 use large::is_large;
 use no_capitals::{Lines, Name, foreign_word, name_of_words};
 use organisation::organisation_after;
-use person::{first_name_before, is_family_name, is_first_name, king_before, title_before};
+use person::{first_name_before, is_family_name, is_first_name, title_before, title_of_first_name};
 
 use super::NameFinder;
 use super::common_words::is_common_word_or_name;
@@ -245,9 +246,14 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
     let common = is_common_word_or_name(key) || OTHER_LANGUAGES.binary_search(&key).is_ok();
     if !region_after_person(after) {
         if first_name_before(before) && !place_before(finder, text, candidates, i) {
-            // `Queen Mary London`, and not `Mary London`
-            if common || !is_large(key) || !king_before(before) {
-                return Verdict::Person;
+            match title_of_first_name(before) {
+                _ if common || !is_large(key) => return Verdict::Person,
+                // `Sir Walter Raleigh`
+                Some(false) => return Verdict::Person,
+                // `Hilton Berlin`, `Jack London`
+                None => return Verdict::LargePerson,
+                // `Queen Mary London`
+                Some(true) => {}
             }
         } else if title_before(before, name) {
             return if common || !is_large(key) { Verdict::Person } else { Verdict::LargePerson };

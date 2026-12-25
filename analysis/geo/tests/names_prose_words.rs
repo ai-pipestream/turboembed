@@ -186,8 +186,14 @@ fn a_name_goes_on_only_on_its_line_and_not_where_each_word_has_a_capital() {
     ]);
 }
 
-/// Another first name before a large city is as often no person's, so only
-/// a title before it makes one.
+#[test]
+fn a_refused_name_leaves_the_names_beside_and_inside_it() {
+    check(&[("Nice Paris, and in new York City", &["Paris"]), ("Same London fog", &["London"])]);
+}
+
+/// A large city after a title and a first name is a person's name in the rest
+/// of the text too, unless the text shows it as a place. After one of the two
+/// it is a person's there and nowhere else.
 #[test]
 fn a_title_and_a_first_name_make_a_person_of_a_large_city() {
     check(&[
@@ -195,6 +201,10 @@ fn a_title_and_a_first_name_make_a_person_of_a_large_city() {
         ("Admiral Christopher Columbus sailed. Columbus was born in Genoa.", &["Genoa"]),
         ("Mr. Jack Houston lives in Houston. Houston is hot.", &["Houston"]),
         ("Mr. Oslo came. Oslo is cold.", &["Oslo"]),
+        ("Jack London wrote it. London is big.", &["London"]),
+        // One that is a name of people as well is a person's in all the text.
+        ("Whitney Houston sang in Houston. Houston cheered.", &["Houston"]),
+        ("Queen Mary Houston sailed.", &[]),
         ("Queen Mary London, Prince Charles Boston, Lord Nelson Oslo", &["London", "Boston", "Oslo"]),
         ("King Charles London, Princess Mary Oslo", &["London", "Oslo"]),
     ]);

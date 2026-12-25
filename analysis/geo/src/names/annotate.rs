@@ -75,6 +75,16 @@ impl NameAnnotator {
     /// place. The same as [`with_min_score`](NameAnnotator::with_min_score)
     /// of 0 and [`with_kinds`](NameAnnotator::with_kinds) of every
     /// [`NameKind`]. No other policy gives more by it.
+    ///
+    /// Read the scores before anything that takes every entity for certain:
+    /// the geocoder and the region vote, `EntityLinker`,
+    /// `EntityConsolidator` and the salience step of `turbo-entity-linker`,
+    /// `ChunkEntityHeaders` of the chunker, `RelationTagger` and
+    /// `CorefTagger` as steps, and the matcher. The linker even replaces a
+    /// score of 0.01 by that of its link. Keep the default of this step
+    /// before those, or leave out the entities that
+    /// [`Entities::is_below`] the layer's
+    /// [`least_entity_score`](crate::least_entity_score).
     pub fn with_both_readings(self) -> NameAnnotator {
         self.with_min_score(0.0).with_kinds(&[NameKind::Location, NameKind::Organization, NameKind::Person])
     }
@@ -179,7 +189,7 @@ impl Annotator for NameAnnotator {
             }
             NamePolicy::Prose => {
                 let mut hash = turbo_analysis::Fnv1a::with_seed(names);
-                hash.str("prose-14").u64(self.min_score.to_bits());
+                hash.str("prose-15").u64(self.min_score.to_bits());
                 for kind in &self.kinds {
                     hash.str(kind.label());
                 }

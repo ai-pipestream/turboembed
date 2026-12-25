@@ -839,11 +839,11 @@ texts (LitBank, MASC and WNUT 2017).
 |---|---|---|---|
 | shown as a place | `in Paris`, `Reading, MA` | 503 of 534 | 0.94 |
 | more words than one | `New York` | 439 of 487 | 0.90 |
-| one word with a capital | *Oslo* | 631 of 792 | 0.80 |
+| one word with a capital | *Oslo* | 631 of 794 | 0.80 |
 | also a word or a family name, with no evidence | `Reading is fun` | 109 of 492 | 0.22 |
 | the start of an organisation's name | `Boston Globe` | 23 of 124 | 0.19 |
 | also a first name, with no evidence | `Alice left` | 73 of 478 | 0.15 |
-| a person's name | `Lady Warwick` | 1 of 175 | 0.01 |
+| a person's name | `Lady Warwick` | 1 of 173 | 0.01 |
 
 Where a place's name is a part of an organisation's or a person's, the step
 writes both, the longer name as an entity of its own and the location inside
@@ -852,10 +852,15 @@ it, under the names that the recognizers here use for them:
 | entity | example | the same words as a label | shares words with one | score |
 |---|---|---|---|---|
 | `organization` | `Glasgow School of Art` with *Glasgow* (0.19), `University of Leeds` with *Leeds* (0.80) | 109 of 142 | 136 of 142 | 0.77 |
-| `person` | `Lord Halifax` with *Halifax* (0.01), `Jack Lawton` with *Lawton* (0.01) | 99 of 175 | 174 of 175 | 0.57 |
+| `person` | `Lord Halifax` with *Halifax* (0.01), `Jack Lawton` with *Lawton* (0.01) | 97 of 173 | 172 of 173 | 0.56 |
 
 The score is the share with the same words. That of a person is low because
 the labels of MASC leave the title out (*Halifax* in `Lord Halifax`).
+Where a longer name starts and ends is a guess: `London School of
+Economics and Political Science` is cut short before *and*, `London School
+of Hygiene & Tropical Medicine` before the mark, and `President George
+Washington Bridge` gives the person `President George Washington`. Quotation
+marks and apostrophes at its end are no part of it.
 **The step is no name finder**: it reports an organisation or a person only
 where the name of a gazetteer place stands inside theirs, so most of those in
 a text are missing. `turbo:gliner` or `turbo-tagger:entities` finds names of
@@ -867,19 +872,37 @@ are for a caller that decides for itself, and the server's own readers that
 take an entity for sure leave them out: the entities that
 `turbo-namefind:rule-entities` merges, `turbo:concepts`,
 `turbo:zero-shot-relations`, `turbo-tagger:relations`, `turbo-tagger:coref`
-(where such a name is a chain by itself), the search projection, the TSV
-and CSV formats, which have no column for a score, and the ontology
-trainer. Do the same before you give the locations of a result to
-`turbo_geo::GeocodeAnnotator` and `turbo_geo::DocumentRegionAnnotator`: the
-two take every location at face value and do not look at its score, so the
+(where such a name is a chain by itself), the search projection, the
+entity lane of the heatmap, the TSV and CSV formats, which have no column
+for a score, and the ontology trainer. Do the same before you give the
+locations of a result to `turbo_geo::GeocodeAnnotator` and
+`turbo_geo::DocumentRegionAnnotator`: the two take every location at face value and do not look at its score, so the
 family name in `Kevin Windsor` would vote for Canada. The crate's
 `turbo_geo::NameAnnotator` writes only the names of 0.80 or more unless
-`with_both_readings` is called, as this step does.
+`with_both_readings` is called, as this step does. The rustdoc of that
+method lists the other readers in the crates that take every entity for
+certain, such as the entity linker.
 
 The scores say how sure the reading is and not which of the world's places
 of that name is meant. They come from English texts that the rules were
 written with, so on other texts the shares can be lower, and in other
-languages they are a guide only.
+languages they are a guide only. In the short messages of WNUT 2017 the
+least sure of the places, one word with a capital, is one in 62 of 120
+(0.52), against 0.84 in LitBank and in MASC.
+
+The counts can be repeated:
+`analysis/query/examples/place_name_scores.rs` reads the folders of the
+three sets and prints them.
+
+| texts | revision | place | person | organisation |
+|---|---|---|---|---|
+| LitBank, 100 texts | commit `3e50db0f` | *GPE*, *LOC*, *FAC* | *PER* | *ORG* |
+| MASC, 390 documents, without Twitter | 3.0.0 | `location` | `person` | `org` |
+| WNUT 2017, 5,690 messages | commit `e52a2d2a` | `location` | `person` | `group`, `corporation` |
+
+A place counts as one when a label of a place has all of its words inside.
+An organisation or a person has the same words as a label when the two spans
+are equal, and shares words when they have a character in common.
 
 A name is read as a place by these rules:
 
@@ -938,9 +961,10 @@ A name is read as a place by these rules:
     (`Park Lane London`, `Von Hamburg bis Bremen`, and so `Ben Lawton`,
     listed in `analysis/geo/src/names/prose/not_first_names.txt`), or a
     place of the gazetteer (`the Sydney Melbourne route`);
-  - when it is a city of 500,000 people or more after a title alone, but
-    only elsewhere in the text (`Miss London smiled. London is big.`), or
-    after the names of ships and inns (`Queen Mary London`);
+  - when it is a city of 500,000 people or more, but only elsewhere in the
+    text (`Miss London smiled. London is big.`, `The Hilton Berlin opened.
+    Berlin grows.`), or after the names of ships and inns (`Queen Mary
+    London`);
 - in a line with no capital at all, a name of one word needs the evidence
   above, or `to` before it (`i moved to austin, texas`, `from london to
   paris`). So does a name made of ordinary words (`i live in little rock`,

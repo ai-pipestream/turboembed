@@ -11,7 +11,7 @@ use turbo_tokenize::uax29::UntypedWordTokenizer;
 type Row = (&'static str, &'static str, f64);
 
 const ORG: f64 = 0.77;
-const PERSON: f64 = 0.57;
+const PERSON: f64 = 0.56;
 
 fn bundled() -> NameFinder<'static> {
     static IMAGE: std::sync::OnceLock<ImageBuf> = std::sync::OnceLock::new();
@@ -152,6 +152,14 @@ fn an_organisation_goes_from_its_first_word_to_its_last() {
         ("The Boston Globe’s News Service", &["Boston Globe"]),
         ("The Boston Globe, News of the day", &["Boston Globe"]),
         ("The Boston Globe-based writer", &["Boston Globe"]),
+        // Without the mark that closes a quotation or a possessive.
+        ("He called 'the Glasgow School of Art' a gem.", &["Glasgow School of Art"]),
+        ("He called \u{2018}the Glasgow School of Art\u{2019} a gem.", &["Glasgow School of Art"]),
+        (
+            "The Glasgow School of Arts' trustees, the Glasgow School of Art's' roof",
+            &["Glasgow School of Arts", "Glasgow School of Art"],
+        ),
+        ("The Boston University School of Arts' Museum", &["Boston University School of Arts"]),
         // Before `of`, with words of the name before those.
         ("The University of Chicago Press closed.", &["University of Chicago Press"]),
         ("The Federal Reserve Bank of New York acted.", &["Federal Reserve Bank of New York"]),
@@ -175,6 +183,27 @@ fn an_organisation_goes_from_its_first_word_to_its_last() {
     ]);
 }
 
+/// Each word that a name goes on with, and each one before `of` that starts
+/// one.
+#[test]
+fn an_organisation_has_each_word_of_the_lists() {
+    const GOES_ON: &str = "Agency Association Bank Board Bureau Center Centre Club Commission Committee Council \
+        Department District Division Entertainment Faculty Foundation Fund Group Holdings Hospital International \
+        Library Magazine Museum Network News Press Review School Service Services Society Studios Syndicate System \
+        Systems Team Trust Union";
+    const BEFORE_OF: &str = "Academy Archdiocese Authority Bank Club Clubs College Diocese Institute League Museum \
+        Orchestra Polytechnic School University";
+    assert_eq!((GOES_ON.split_whitespace().count(), BEFORE_OF.split_whitespace().count()), (40, 15));
+    for word in GOES_ON.split_whitespace() {
+        let name = format!("Boston Globe {word}");
+        assert_eq!(around(&format!("The {name} closed.")), [name]);
+    }
+    for word in BEFORE_OF.split_whitespace() {
+        let name = format!("{word} of Leeds");
+        assert_eq!(around(&format!("The {name} closed.")), [name]);
+    }
+}
+
 #[test]
 fn a_person_goes_from_the_first_title_to_the_family_name() {
     check(&[
@@ -191,6 +220,7 @@ fn a_person_goes_from_the_first_title_to_the_family_name() {
         ("Then President George Bush rose.", &["President George Bush"]),
         ("Then Gov. George E. Pataki rose.", &["Gov. George E. Pataki"]),
         ("Then Mr. George laughed.", &["Mr. George"]),
+        ("'Then President George Bush' he read, President George Bush\u{2019}", &["President George Bush"; 2]),
         ("Then Mr. George  Bush, Mr. George E", &["Mr. George", "Mr. George"]),
         ("Then Mr. Ogden Monday left", &["Mr. Ogden"]),
         ("Yours, John Brandon Executive Director", &["John Brandon"]),

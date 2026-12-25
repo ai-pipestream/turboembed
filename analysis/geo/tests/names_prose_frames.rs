@@ -125,7 +125,7 @@ const ANY_PLACE: [&str; 78] = [
 ];
 
 /// Where a name of one word is most often a person's, and has a low score.
-const PERSON: [&str; 9] = [
+const PERSON: [&str; 8] = [
     "Mr. {C} spoke.",
     "Then Lady {C} rose.",
     "Miss {C} Flights? Read This",
@@ -134,7 +134,6 @@ const PERSON: [&str; 9] = [
     "Elizabeth Arden {C}",
     "The Whitney {C} show",
     "I told Jack {C} was cold.",
-    "Hugo Boss {C}, Ralph Lauren {C}",
     // `Ada` is a word of Indonesian.
     "Ada {C} di peta.",
 ];
@@ -153,6 +152,19 @@ const ORGANISATION: [&str; 8] = [
 
 /// Names that ships and inns have, before a city.
 const KING: [&str; 3] = ["Queen Mary {C}", "The Lord Nelson {C} inn", "Prince Charles {C}"];
+
+/// A large city after a first name, which many hotels, shops and firms have:
+/// a person's name there, and a place wherever else the text has it.
+const FIRST_NAME: [&str; 7] = [
+    "The Hilton {C} opened in May. {C} grows. {C} has rain.",
+    "{C} is big. The Marina {C} opened in May. {C} has rain.",
+    "Lloyd {C} pays well. {C} grows.",
+    "We ate at Wendy {C}. {C} grows.",
+    "Tiffany {C} is shut.\n{C} has rain.",
+    "Jack {C} wrote it. {C} is big.",
+    // `Boss` is no first name.
+    "Hugo Boss {C}, Ralph Lauren {C}",
+];
 
 /// How often `city` is among the names with a score of `min` or more.
 fn found(finder: &NameFinder<'_>, frame: &str, city: &str, min: f64) -> (usize, String) {
@@ -173,6 +185,14 @@ fn a_city_is_found_wherever_texts_put_it() {
     for (frame, city) in any.chain(large) {
         let (n, text) = found(&finder, frame, city, PLACE_SCORE);
         if n != frame.matches("{C}").count() {
+            lost.push(text);
+        }
+    }
+    for (frame, city) in
+        FIRST_NAME.iter().flat_map(|f| CITIES.iter().filter(|c| !c.contains(' ')).map(move |c| (*f, *c)))
+    {
+        let (n, text) = found(&finder, frame, city, PLACE_SCORE);
+        if n + 1 != frame.matches("{C}").count() || found(&finder, frame, city, 0.0).0 != n + 1 {
             lost.push(text);
         }
     }
