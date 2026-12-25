@@ -17,7 +17,7 @@
 
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind, PiiKinds};
 
-use super::national::{JOINERS, on_number_end};
+use super::national::on_number_end;
 use super::reference;
 use crate::checksum::persons as check;
 use crate::hits::Hits;
@@ -183,7 +183,7 @@ fn read(text: &str, start: usize) -> Option<Layout> {
 fn finnish(text: &str, start: usize) -> Option<(usize, [u8; 11])> {
     let end = start + 11;
     let chars: [u8; 11] = text.as_bytes().get(start..end)?.try_into().ok()?;
-    (check::henkilotunnus(&chars) && on_number_end(text, end, JOINERS)).then_some((end, chars))
+    (check::henkilotunnus(&chars) && on_number_end(text, end, b".- ")).then_some((end, chars))
 }
 
 /// The Italian code at `start`: 16 characters together, or in the groups
@@ -211,6 +211,10 @@ fn italian(text: &str, start: usize) -> Option<(usize, [u8; 16])> {
     // Sixteen hexadecimal digits are a hash: `bfeaef16d44c028a`.
     let hash = !spaced && chars.iter().all(u8::is_ascii_hexdigit);
     (one_case && !hash && on_end(text, p) && check::codice_fiscale(&chars)).then_some((p, chars))
+}
+
+fn only(kind: PiiKind) -> PiiKinds {
+    PiiKinds::of(&[kind])
 }
 
 /// What the digits of `l` can be, each with its check passed.
@@ -279,16 +283,30 @@ fn named(text: &str, start: usize, end: usize, fits: PiiKinds) -> Option<Named> 
 }
 
 fn starts_here(text: &str, i: usize) -> bool {
-    on_number_start(text, i)
+    // The cell before it in a table: `601555012,44051401359`.
+    let cell = || {
+        let digits = text.as_bytes()[i..].iter().take(6);
+        before(text, i) == Some(',') && digits.filter(|c| c.is_ascii_digit()).count() == 6
+    };
+    (on_number_start(text, i) || cell())
         && !before(text, i).is_some_and(|c| matches!(c, '/' | '+'))
         && !(i > 1 && text.as_bytes()[i - 1] == b'-' && text.as_bytes()[i - 2].is_ascii_digit())
 }
 
-/// Whether `l` is a whole number. After a space more digits may follow only
-/// where a sign in it shows its layout (`070761-4285 2100 København`).
+/// Whether `l` is a whole number. After a space or a comma more digits may
+/// follow only where a sign in it shows its layout (`070761-4285 2100
+/// København`), or where they are the next cell of a table.
 fn ends_there(text: &str, l: &Layout) -> bool {
     let signed = matches!(l.separator, b'-' | b'+' | b'/');
-    on_number_end(text, l.end, if signed { b".,-/+" } else { b".,- /+" })
+    on_number_end(text, l.end, if signed { b".-/+" } else { b".- /+" }) && (signed || !decimals_follow(text, l.end))
+}
+
+/// Whether a comma and up to three digits follow: `111222333,50`. More are
+/// another number: `44051401359,601 555 012`, `44051401359,2024-12-05`.
+fn decimals_follow(text: &str, end: usize) -> bool {
+    let Some(rest) = text[end..].strip_prefix(',') else { return false };
+    let next = rest.bytes().take_while(|c| c.is_ascii_digit() || matches!(c, b' ' | b'-')).filter(u8::is_ascii_digit);
+    rest.starts_with(|c: char| c.is_ascii_digit()) && next.take(4).count() < 4
 }
 
 /// Numbers of `kinds`. Every one has a digit, so the scan goes from digit to
@@ -330,28 +348,33 @@ fn code_at(text: &str, start: usize, kinds: PiiKinds, hits: &mut Hits) -> Option
 
 /// Adds the numbers at `i`, and answers where they end.
 fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<usize> {
-    if kinds.contains(PiiKind::FiHenkilotunnus)
-        && let Some((end, chars)) = finnish(text, i)
-    {
+    let layout = read(text, i).filter(|l| ends_there(text, l));
+    let finnish = finnish(text, i).filter(|_| kinds.contains(PiiKind::FiHenkilotunnus));
+    // Every kind whose check the digits pass: the word of one of them decides
+    // against the others (`CPR 131203-7811` is a Finnish number by its check).
+    let mut fits = layout.iter().flat_map(candidates).fold(PiiKinds::EMPTY, |set, f| set.union(only(f.kind)));
+    if finnish.is_some() {
+        fits = fits.union(only(PiiKind::FiHenkilotunnus));
+    }
+    // The words are read for the few numbers that pass a check only.
+    if fits.intersection(kinds).is_empty() {
+        return None;
+    }
+    let end = finnish.map_or_else(|| layout.as_ref().map(|l| l.end), |(end, _)| Some(end))?;
+    let named = named(text, i, end, fits);
+    if let Some((end, chars)) = finnish {
         let digits = chars[10].is_ascii_digit() && matches!(chars[6], b'-' | b'+');
         let time = like_a_time(&chars[7..]);
         let month = like_year_and_month(&chars[..6]);
         let found = Found::new(PiiKind::FiHenkilotunnus, ChecksumAlgorithm::Other).if_named(digits && (time || month));
         // A letter in it leaves no other reading.
-        let fits = PiiKinds::of(&[found.kind]);
-        if !digits || allowed(named(text, i, end, fits), &found, true) {
+        if !digits || allowed(named, &found, true) {
             let evidence = PiiEvidence::Checksum { algorithm: ChecksumAlgorithm::Other, passed: true };
             hits.add_more(i, end, found.kind, evidence, |s| s.extend(chars.map(char::from)));
             return Some(end);
         }
     }
-    let l = read(text, i).filter(|l| ends_there(text, l))?;
-    // The words are read for the few numbers that pass a check only.
-    let fits = candidates(&l).fold(PiiKinds::EMPTY, |set, f| set.union(PiiKinds::of(&[f.kind])));
-    if fits.intersection(kinds).is_empty() {
-        return None;
-    }
-    let named = named(text, i, l.end, fits);
+    let l = layout?;
     let found = candidates(&l).filter(|f| kinds.contains(f.kind));
     // `Personnummer` is a word of Danish too. Digits that are a Swedish number
     // and a Danish date are Swedish, but for a day over 60: that one is rare.

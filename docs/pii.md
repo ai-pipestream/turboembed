@@ -1189,7 +1189,13 @@ but for `nl-bsn`, a birth date that a calendar has.
   the word in the first cell of the head: `pesel,passport` over
   `44051401359,AB1234567`, with commas, semicolons, tabs or `|`. This holds
   for the row right below the head and the first column only. In other rows
-  and columns a number is found where it is found without a word.
+  and columns a number is found where it is found without a word. A comma with
+  four digits or more after it ends a number, also with separators in them
+  (`44051401359,601 555 012`, `8112289874,2024-12-05`). Up to three are read
+  as decimals, so a short cell hides a number without a sign
+  (`44051401359,34`), not one with a sign (`070761-4285,34`). A number in the
+  second cell is found where it has six digits or more in a row
+  (`1,8112289874`). Quoted cells and the other separators have no such limit.
 - Right after a word for the number of a thing, a customer or a release
   (`Serial`, `Part no.`, `Batch`, `Lot`, `SKU`, `ISBN`, `Token`, `Version`,
   `Build`, `Model`, `Serienummer`, `Kundnummer`, `Faktura` and others in

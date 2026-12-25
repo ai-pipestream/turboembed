@@ -113,6 +113,9 @@ fn labels_after_their_numbers() {
         "[passport-number:123456789] (passport from the Republic of Poland), [pl-pesel:44051401359] (PESEL)",
         "[passport-number:123456789] (passport from the Republic of Poland), [se-personnummer:8112289874] is my personnummer",
         "[passport-number:123456789]\tpassport\t[se-personnummer:8112289874]\tpersonnummer",
+        // A word that does not close the parentheses comes after the one in front.
+        "CPR [dk-cpr:0707614285] (NHS patient, ward B)",
+        "personnummer;namn;[se-personnummer:8112289874]",
         // The word in the parentheses is the first number's.
         "(15044560191 phone) [br-cpf:529.982.247-25]",
         "[es-dni:12345678Z] (card), [se-personnummer:8112289874] is my personnummer",
@@ -380,4 +383,40 @@ fn numbers_of_things() {
         "Serial (personnummer) [se-personnummer:811228-9874]",
         "Personnummer, serial 811228-9874",
     ]);
+}
+
+/// The cells of a comma file. Up to three digits after a comma are decimals.
+#[test]
+fn the_next_cell_ends_a_number() {
+    assert_marked(&[
+        "pesel,telefon\n[pl-pesel:44051401359],601555012",
+        "pesel,telefon\n[pl-pesel:44051401359],601 555 012",
+        "pesel,data\n[pl-pesel:44051401359],2024-12-05",
+        "telefon,pesel\n601555012,[pl-pesel:44051401359]",
+        "nr,personnummer\n1,[se-personnummer:8112289874]",
+        "[se-personnummer:811228-9874],2024-12-05",
+        "2024-12-05,[se-personnummer:811228-9874]",
+        "[dk-cpr:070761-4285],2100 (CPR)",
+        "hetu,kunta\n[fi-henkilotunnus:131052-308T],91",
+        "f\u{f8}dselsnummer,tlf\n[no-fodselsnummer:15044560191],22550123",
+        "[dk-cpr:070761-4285],34 (CPR)",
+        "BSN 111222333,50",
+        "BSN 111222333,500",
+        "BSN 1,111 222 333",
+        "PESEL 44051401359,5",
+        "PESEL 44051401359.5",
+    ]);
+}
+
+/// The word near a number decides between two checks that it passes. These
+/// digits are a Danish date and serial number, and pass the Finnish check.
+#[test]
+fn the_word_decides_between_two_checks() {
+    let d = wide();
+    // Made up: no Finnish number has a serial number of 7811 written with four
+    // digits, and serial 7811 is for people born from 1900 to 1999.
+    for text in ["CPR 131203-7811", "Mit CPR-nummer er 131203-7811", "131203-7811 (CPR)"] {
+        assert_eq!(kinds(&d, text), ["dk-cpr"], "{text}");
+    }
+    assert_eq!(kinds(&d, "Hetu 131203-7811"), ["fi-henkilotunnus"]);
 }
