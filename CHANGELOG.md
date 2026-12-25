@@ -1246,6 +1246,10 @@ In what a release holds:
   languages are labels too, and a labelled card may have any length. On the
   external documents false phones go from 15 to 4 and false cards from 4
   to 0, and both `imei` are found.
+- PII: `+44 (0)20 7946 0123` and `+49 (0)30 23125 123` are one `phone`
+  each. The mention used to end after `+44 (0)20 7946`, which left the
+  last digits in a masked text. The zero is part of the mention and not of
+  the normalized number.
 - PII: `us-passport` is reported only when the text next to the passport
   label names the United States. Other labelled passport numbers get the
   new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and

@@ -938,6 +938,10 @@ out, how many there are, and the label near them.
   words for a telephone in German, French, Spanish, Italian, Portuguese
   and Dutch, such as `Rufnummer` or `móvil`) any groups of two
   digits or more are taken.
+- `phone` with a `+`: a trunk zero in parentheses after the calling code,
+  as in `+44 (0)20 7946 0123` or `+49 (0)30 23125 123`, is part of the
+  mention and left out of the normalized number (`+442079460123`), because
+  it is not dialled from abroad. Italian numbers keep it (`+39 (0)55 ...`).
 - No phone is read from digits joined by a hyphen to another token with a
   digit in it (`02-00-5E-10-00-00-00-FF`), from single digits in a row,
   from groups of four that follow more digits, or from a number whose own

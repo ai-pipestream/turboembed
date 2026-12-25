@@ -2,7 +2,9 @@
 //! and a national length used under it, or 10 or 11 digits with a space,
 //! hyphen or parenthesis between digits, laid out as a national plan
 //! writes them ([`super::phone_layout`]). Separator-delimited prefixes are
-//! tried longest first.
+//! tried longest first. The trunk zero that British and German numbers
+//! show in parentheses, `+44 (0)20 7946 0123`, belongs to the mention but
+//! is not dialled after a calling code, so it is left out of the digits.
 
 use turbo_analysis_layers::{PiiEvidence, PiiKind};
 
@@ -23,6 +25,12 @@ struct Cut {
     digits: usize,
     open: u8,
     close: u8,
+}
+
+/// `(0)` at `p` after `code`, a calling code. Italian numbers keep their
+/// zero after `+39`, so there it counts as a digit.
+fn trunk_zero(b: &[u8], p: usize, code: &[u8]) -> bool {
+    b[p..].starts_with(b"(0)") && (1..=3).contains(&code.len()) && code != b"39"
 }
 
 pub(crate) fn scan(text: &str, hits: &mut Hits) {
@@ -63,6 +71,9 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
             } else if (ch == b' ' || ch == b'-') && !previous_separator {
                 cuts.push(Cut { end, digits: count, open, close });
                 previous_separator = true;
+            } else if plus && trunk_zero(b, p, &digits[..count]) {
+                p += 2;
+                previous_separator = false;
             } else if ch == b'(' && open == 0 {
                 open += 1;
                 previous_separator = false;
