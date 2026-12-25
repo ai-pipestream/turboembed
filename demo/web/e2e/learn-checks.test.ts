@@ -281,9 +281,9 @@ test("a double with two digits is added up again, and a wrong number stops the h
     assert.deepEqual(await dials(cards), [["90", 0]]);
 
     await answerTo(cards, "GB83 WEST 1234 5698 7654 32 and 12345678A");
-    assert.equal((await narrations(cards)).at(-1), "An IBAN has to leave 1, and this one leaves 2. The DNI has to end in Z, but it ends in A. The server reports no IBAN and no DNI, but it reports “5698 7654 32” as a phone number.");
-    assert.deepEqual([await dials(cards), await seen(cards, ".cd-told")], [[["2", 2], ["14", 14]], [["a part is reported as phone"], ["not reported"]]]);
-    assert.deepEqual((await htmlTable(tableBox(cards))).map((r) => r.slice(2)), [["2 left", "1 left", "phone: 5698 7654 32"], ["14 left", "3 left, for the letter A", "nothing"]]);
+    assert.equal((await narrations(cards)).at(-1), "An IBAN has to leave 1, and this one leaves 2. The DNI has to end in Z, but it ends in A. The server reports neither number.");
+    assert.deepEqual([await dials(cards), await seen(cards, ".cd-told")], [[["2", 2], ["14", 14]], [["not reported"], ["not reported"]]]);
+    assert.deepEqual((await htmlTable(tableBox(cards))).map((r) => r.slice(2)), [["2 left", "1 left", "nothing"], ["14 left", "3 left, for the letter A", "nothing"]]);
   });
 });
 

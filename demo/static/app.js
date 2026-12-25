@@ -18262,6 +18262,7 @@ var NAMES = {
   "tracking-number": plural2("a", "parcel number"),
   "us-ein": plural2("a", "US employer number"),
   url: plural2("a", "web address"),
+  "passport-number": plural2("a", "passport number"),
   "us-passport": plural2("a", "US passport number"),
   "us-drivers-licence": plural2("a", "US driver's licence number"),
   "us-zip": plural2("a", "US ZIP code"),

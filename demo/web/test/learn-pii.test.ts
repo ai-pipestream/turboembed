@@ -113,12 +113,12 @@ test("a finding has its kind, its place and how the server knows it, with the la
     at([[10, 26]], { case: "pii", value: { kindRef: kind(PiiKindId.CARD), confidence: PiiConfidenceTier.CHECKSUM } }),
     // A piece over a line break has two spans.
     at([[30, 34], [35, 39]], { case: "pii", value: { kindRef: kind(PiiKindId.STREET_ADDRESS), confidence: PiiConfidenceTier.FORMAT } }),
-    at([[56, 65]], { case: "pii", value: { kindRef: kind(PiiKindId.US_PASSPORT), confidence: PiiConfidenceTier.LABELLED, evidence: label } }),
+    at([[56, 65]], { case: "pii", value: { kindRef: kind(PiiKindId.PASSPORT_NUMBER), confidence: PiiConfidenceTier.LABELLED, evidence: label } }),
   ];
   assert.deepEqual(findingsOf(typed("", [{ id: "turbo:pii", annotations: pieces }])), [
     { kind: "card", start: 10, end: 26, tier: "checksum" },
     { kind: "street-address", start: 30, end: 39, tier: "format" },
-    { kind: "us-passport", start: 56, end: 65, tier: "labelled", label: { start: 40, end: 55 } },
+    { kind: "passport-number", start: 56, end: 65, tier: "labelled", label: { start: 40, end: 55 } },
   ]);
   assert.throws(() => findingsOf(typed("", [])), { message: "the answer has no turbo:pii layer" });
   const unsure = at([[0, 1]], { case: "pii", value: { kindRef: kind(PiiKindId.CARD) } });
@@ -140,8 +140,8 @@ test("the score has its level and what each kind adds, and a rewritten place the
 
 test("a place of the new text is found again in the text as sent", () => {
   const text = "Mail a.b@example.com. My passport number is 123456789.";
-  const edits = [{ start: 5, end: 20, now: "[EMAIL-1]", found: [0] }, { start: 44, end: 53, now: "[US-PASSPORT-1]", found: [1] }];
-  const now = "Mail [EMAIL-1]. My passport number is [US-PASSPORT-1].";
+  const edits = [{ start: 5, end: 20, now: "[EMAIL-1]", found: [0] }, { start: 44, end: 53, now: "[PASSPORT-NUMBER-1]", found: [1] }];
+  const now = "Mail [EMAIL-1]. My passport number is [PASSPORT-NUMBER-1].";
   for (const words of ["Mail", "My", "passport number", "."]) {
     const at = now.lastIndexOf(words);
     assert.equal(text.slice(sourceOf(edits, at), sourceOf(edits, at) + words.length), words);

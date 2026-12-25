@@ -41,6 +41,7 @@ export const NAMES: Readonly<Record<string, Name>> = {
   "tracking-number": plural("a", "parcel number"),
   "us-ein": plural("a", "US employer number"),
   url: plural("a", "web address"),
+  "passport-number": plural("a", "passport number"),
   "us-passport": plural("a", "US passport number"),
   "us-drivers-licence": plural("a", "US driver's licence number"),
   "us-zip": plural("a", "US ZIP code"),

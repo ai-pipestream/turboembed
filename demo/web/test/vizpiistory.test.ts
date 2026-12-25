@@ -13,9 +13,9 @@ const says = (doc: PiiDoc): string[] => story(doc).map((f) => plain(f.says));
 test("the letter's story", () => {
   assert.deepEqual(says(letter()), [
     "The text has 370 characters. The server reads it with a set of rules, and no model is needed.",
-    "The rules find six pieces of PII: a phone number, an e-mail address, a card number, an IBAN, a US passport number and a street address.",
+    "The rules find six pieces of PII: a phone number, an e-mail address, a card number, an IBAN, a passport number and a street address.",
     "The card number and the IBAN have check digits, and they are right. “4111 1111 1111 1112” looks like a card number too, but its check digit doesn't fit, so the server leaves it alone.",
-    "“123456789” alone could be anything. The label “passport number” says what it is, and the server reports a US passport number.",
+    "“123456789” alone could be anything. The label “passport number” says what it is, and the server reports a passport number.",
     "The server knows the phone number, the e-mail address and the street address by their format alone.",
     "Each kind adds points, from 1.61 for the street address to 9.26 for the card number. Together they make a score of 27.61, and 9 or more is critical.",
   ]);
@@ -99,17 +99,17 @@ test("what a piece is checked by has its own name", () => {
 test("each label goes with its own piece, and several pieces are named in the plural", () => {
   const doc = textWith(
     "Passport number 123456789, driver's licence D1234567, cards 4111 1111 1111 1111 and 5555 5555 5555 4444.",
-    ["123456789", "us-passport", "labelled", 8.88, "Passport number"],
+    ["123456789", "passport-number", "labelled", 8.88, "Passport number"],
     ["D1234567", "us-drivers-licence", "labelled", 4.44, "driver's licence"],
     ["4111 1111 1111 1111", "card", "checksum", 14.85],
     ["5555 5555 5555 4444", "card", "checksum", 14.85],
   );
   assert.deepEqual([0, 1].map((i) => plain(foundReads(doc, i))), [
-    "“123456789” is a US passport number. The server knows it by the label “Passport number”.",
+    "“123456789” is a passport number. The server knows it by the label “Passport number”.",
     "“D1234567” is a US driver's licence number. The server knows it by the label “driver's licence”.",
   ]);
   assert.equal(says(doc)[2], "The card numbers have check digits, and they are right.");
-  assert.equal(says(doc)[3], "“123456789” alone could be anything. The label “Passport number” says what it is, and the server reports a US passport number. The US passport number and the US driver's licence number are known by their labels.");
+  assert.equal(says(doc)[3], "“123456789” alone could be anything. The label “Passport number” says what it is, and the server reports a passport number. The passport number and the US driver's licence number are known by their labels.");
 });
 
 test("a card number that something else covers keeps no digit", () => {
@@ -160,7 +160,7 @@ test("every piece has its reading", () => {
     "“fogg@example.com” is an e-mail address. The server knows it by its format alone.",
     "“4111 1111 1111 1111” is a card number. Its check digit is right.",
     "“GB82 WEST 1234 5698 7654 32” is an IBAN. Its check digits are right.",
-    "“123456789” is a US passport number. The server knows it by the label “passport number”.",
+    "“123456789” is a passport number. The server knows it by the label “passport number”.",
     "“7 Savile Row” is a street address. The server knows it by its format alone.",
   ]);
   assert.equal(plain(foundReads(maskedLetter("last-four", LAST_FOUR), 2)), "“4111 1111 1111 1111” is a card number. Its check digit is right. It becomes “**** **** **** 1111”.");
@@ -170,7 +170,7 @@ test("the table has every number of the picture", () => {
   const doc = letter();
   const rows = rowsOf(doc).map((r) => cells(doc, r));
   assert.deepEqual(rows[2], ["4111 1111 1111 1111", "card", "check digit", "critical, 10", "0.9", "9.26"]);
-  assert.deepEqual(rows[4], ["123456789", "us-passport", "label", "critical, 10", "0.85", "8.88"]);
+  assert.deepEqual(rows[4], ["123456789", "passport-number", "label", "critical, 10", "0.85", "8.88"]);
   for (const r of rows) assert.equal(r.length, HEADINGS.length);
   const masked = maskedLetter("placeholders", PLACEHOLDERS);
   assert.deepEqual(maskCells(masked, masked.masked!.edits[0]), ["+44 20 7946 0958", "phone", "[PHONE-1]", "1.61"]);
@@ -208,5 +208,5 @@ test("the keys walk the pieces", () => {
 test("the kinds in words", () => {
   assert.deepEqual([some("card", 1), some("card", 2), some("iban", 1), some("street-address", 3), some("city", 2), some("url-credential", 2)], ["a card number", "two card numbers", "an IBAN", "three street addresses", "two cities", "two passwords in a web address"]);
   assert.equal(named("made-up", 2), "made-up");
-  assert.equal(Object.keys(NAMES).length, 45);
+  assert.equal(Object.keys(NAMES).length, 46);
 });

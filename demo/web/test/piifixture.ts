@@ -27,13 +27,13 @@ export const letter = (): PiiDoc => ({
     found(LETTER, "fogg@example.com", "email", "format"),
     found(LETTER, "4111 1111 1111 1111", "card", "checksum"),
     found(LETTER, "GB82 WEST 1234 5698 7654 32", "iban", "checksum"),
-    found(LETTER, "123456789", "us-passport", "labelled", "passport number"),
+    found(LETTER, "123456789", "passport-number", "labelled", "passport number"),
     found(LETTER, "7 Savile Row", "street-address", "format"),
   ],
   risk: {
     score: 27.609373,
     level: "critical",
-    kinds: [kindRisk("email", "medium", 0.75, 1.6147099), kindRisk("iban", "high", 0.9, 4.6299973), kindRisk("card", "critical", 0.9, 9.2599945), kindRisk("phone", "medium", 0.75, 1.6147099), kindRisk("us-passport", "critical", 0.85, 8.875253), kindRisk("street-address", "medium", 0.75, 1.6147099)],
+    kinds: [kindRisk("email", "medium", 0.75, 1.6147099), kindRisk("iban", "high", 0.9, 4.6299973), kindRisk("card", "critical", 0.9, 9.2599945), kindRisk("phone", "medium", 0.75, 1.6147099), kindRisk("passport-number", "critical", 0.85, 8.875253), kindRisk("street-address", "medium", 0.75, 1.6147099)],
   },
 });
 
@@ -46,4 +46,4 @@ export function maskedLetter(mask: Masked["mask"], now: readonly string[]): PiiD
 }
 
 export const LAST_FOUR = ["+** ** **** ****", "****@*******.***", "**** **** **** 1111", "**** **** **** **** **** **", "*********", "* ****** ***"];
-export const PLACEHOLDERS = ["[PHONE-1]", "[EMAIL-1]", "[CARD-1]", "[IBAN-1]", "[US-PASSPORT-1]", "[STREET-ADDRESS-1]"];
+export const PLACEHOLDERS = ["[PHONE-1]", "[EMAIL-1]", "[CARD-1]", "[IBAN-1]", "[PASSPORT-NUMBER-1]", "[STREET-ADDRESS-1]"];

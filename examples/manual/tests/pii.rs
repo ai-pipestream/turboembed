@@ -146,13 +146,13 @@ async fn the_letter_is_scored_as_the_lesson_says() {
     let (server, at) = served().await;
     says("the points it adds, which come to 27.61, a critical score.");
     says("The server finds six pieces, and it has three ways to know them:");
-    let whole = "kind            found                        known by     points\n\
-                 phone           +44 20 7946 0958             format only  1.61\n\
-                 email           fogg@example.com             format only  1.61\n\
-                 card            4111 1111 1111 1111          check digit  9.26\n\
-                 iban            GB82 WEST 1234 5698 7654 32  check digit  4.63\n\
-                 us-passport     123456789                    label        8.88\n\
-                 street-address  7 Savile Row                 format only  1.61\n\n\
+    let whole = "kind             found                        known by     points\n\
+                 phone            +44 20 7946 0958             format only  1.61\n\
+                 email            fogg@example.com             format only  1.61\n\
+                 card             4111 1111 1111 1111          check digit  9.26\n\
+                 iban             GB82 WEST 1234 5698 7654 32  check digit  4.63\n\
+                 passport-number  123456789                    label        8.88\n\
+                 street-address   7 Savile Row                 format only  1.61\n\n\
                  score 27.61, critical\n";
     assert_eq!(of(&at, &letter(), "off").await, whole);
     says("(The rows add up to 27.60, because each of them is rounded.)");
@@ -167,6 +167,12 @@ async fn the_letter_is_scored_as_the_lesson_says() {
     let said = says("Take out *passport*, run it again, and the number isn't reported any more.");
     let out = of(&at, &but(&[("My passport number is", "My number is")]), "off").await;
     assert!(!out.contains("123456789") && out.lines().count() == whole.lines().count() - 1, "{said}\n{out}");
+
+    let said = says("So the server calls it a passport number and no more.");
+    says("Write *My US passport number is* in the letter, and it becomes a US passport.");
+    let out = of(&at, &but(&[("My passport", "My US passport")]), "off").await;
+    let as_us = |line: &str| line.starts_with("us-passport ") && line.contains(" 123456789 ");
+    assert!(out.lines().any(as_us) && !out.contains("passport-number"), "{said}\n{out}");
 
     let said =
         says("Take out the sentence with the card and the IBAN and the one with the passport, then run it again.");
@@ -228,10 +234,10 @@ async fn the_points_come_from_the_lessons_formula() {
         "card 10 0.9",
         "email 2 0.75",
         "iban 5 0.9",
+        "passport-number 10 0.85",
         "phone 2 0.75",
         "street-address 2 0.75",
         "url 0.5 0.75",
-        "us-passport 10 0.85",
     ];
     assert_eq!(seen, all, "{said}");
     assert!((risk.kinds.iter().map(|kind| kind.contribution).sum::<f32>() - risk.score).abs() < 1e-3);
@@ -273,7 +279,7 @@ async fn the_letter_is_masked_as_the_lesson_says() {
     stars[2] = "**** **** **** ****";
     assert_eq!(of(&at, &letter(), "stars").await, as_six(stars.try_into().unwrap()));
     let said = says("Now the card is `[CARD-1]`.");
-    let names = ["[PHONE-1]", "[EMAIL-1]", "[CARD-1]", "[IBAN-1]", "[US-PASSPORT-1]", "[STREET-ADDRESS-1]"];
+    let names = ["[PHONE-1]", "[EMAIL-1]", "[CARD-1]", "[IBAN-1]", "[PASSPORT-NUMBER-1]", "[STREET-ADDRESS-1]"];
     assert_eq!(of(&at, &letter(), "placeholders").await, as_six(names), "{said}");
 
     let said = says("If the same number comes up twice, both places get `[CARD-1]`, and another card gets `[CARD-2]`.");
@@ -299,14 +305,32 @@ async fn the_rules_miss_what_the_lesson_says() {
             "She has diabetes",
         ),
         (says("Its sum fails, so it stays in the text."), "The booking number is 4111 1111 1111 1112."),
-        (says("In *Meine Reisepassnummer ist 123456789* they find nothing."), "Meine Reisepassnummer ist 123456789"),
-        (says("*Lindenstraße 5* isn't an address to them either."), "Ich wohne in der Lindenstraße 5."),
+        (
+            says("In the Polish *Mój numer paszportu to 123456789* they find nothing."),
+            "Mój numer paszportu to 123456789",
+        ),
+        (says("and the Swedish *Storgatan 5* isn't."), "Jag bor på Storgatan 5."),
     ] {
         assert_eq!(of(&at, text, "off").await, "nothing found\n\nscore 0, none\n", "{said}");
         for mask in pii::MASKS.into_iter().skip(1) {
             let out = of(&at, text, mask).await;
             assert_eq!(out, format!("{text}\n\nscore before: 0, none\nscore after: 0, none\n"), "{mask}: {said}");
         }
+    }
+    for (said, text, found) in [
+        (
+            says("so they find the number in the German *Meine Reisepassnummer ist 123456789*."),
+            "Meine Reisepassnummer ist 123456789",
+            "\npassport-number  123456789  label ",
+        ),
+        (
+            says("*Lindenstraße 5* is an address to them,"),
+            "Ich wohne in der Lindenstraße 5.",
+            "\nstreet-address  Lindenstraße 5  ",
+        ),
+    ] {
+        let out = of(&at, text, "off").await;
+        assert!(out.contains(found), "{said}\n{out}");
     }
     // A policy with a rule for dates and one for cities is what asks for them.
     let said = says("the server looks for them only when you ask it to.");
@@ -316,11 +340,18 @@ async fn the_rules_miss_what_the_lesson_says() {
     let answer = turbo_manual_examples::pii::analyzed(&at, pii::request(when, Some(policy))).await.unwrap();
     assert_eq!(answer.raw_text, "I was born on [DATE-1] in [CITY-1].", "{said}");
 
-    let said = says("It has 15 digits and the same kind of check digit, and some IMEIs pass as cards.");
+    let said = says("*490154203237518* is one. It isn't taken for a card,");
     let imei = "The serial number is 490154203237518.";
-    assert!(of(&at, imei, "off").await.contains("\ncard  490154203237518  check digit  9.26\n"), "{said}");
+    assert_eq!(of(&at, imei, "off").await, "nothing found\n\nscore 0, none\n", "{said}");
+    let said = says("because no card that starts with a 4 has 15 digits.");
+    for first in 40..50 {
+        let digits = with_check_digit(&format!("{first}111111111111"));
+        assert_eq!(digits.len(), 15);
+        let card = of(&at, &digits, "off").await.contains("\ncard ");
+        assert!(!card, "{said} {digits}");
+    }
     // The first digit: 2 to 6 can start a card number, or 81.
-    let said = says("13 to 19 digits, and it starts with a digit that card networks use.");
+    let said = says("13 to 19 digits, it starts with a digit that card networks use,");
     for first in 0..10 {
         let digits = with_check_digit(&format!("{first}11111111111111"));
         let card = of(&at, &digits, "off").await.contains("\ncard ");
@@ -441,22 +472,22 @@ fn the_numbers_of_the_test_documents_are_the_projects() {
         cells.map(|cell| cell.trim().trim_matches('*').parse::<u32>().unwrap()).collect::<Vec<_>>()
     };
     says("The project tests its rules on 23 documents that other people wrote,");
-    let said = says("Of the 318 card numbers that the rules report there, 314 are right.");
+    let said = says("Of the 314 card numbers that the rules report there, all are right.");
     let [right, wrong, missed] = row("`card`").try_into().unwrap();
-    assert_eq!((right + wrong, right), (318, 314), "{said}");
+    assert_eq!((right + wrong, right), (314, 314), "{said}");
     let said = says("355 of the 491 pieces are card numbers from a single list,");
     assert_eq!(right + missed, 355, "{said}");
     let said = says("Of the 24 e-mail addresses, 22 are.");
     let [right, wrong, _] = row("`email`").try_into().unwrap();
     assert_eq!((right + wrong, right), (24, 22), "{said}");
-    let said = says("Of the 20 phone numbers, only 5 are,");
+    let said = says("Of the 9 phone numbers, only 5 are,");
     let [right, wrong, _] = row("`phone`").try_into().unwrap();
-    assert_eq!((right + wrong, right), (20, 5), "{said}");
+    assert_eq!((right + wrong, right), (9, 5), "{said}");
     let said = says(
-        "there are 491 pieces of PII of the kinds that the rules look for. The rules find 431 and miss 60. The share that they find is called their **recall**, and here it is 88%.",
+        "there are 491 pieces of PII of the kinds that the rules look for. The rules find 433 and miss 58. The share that they find is called their **recall**, and here it is 88%.",
     );
     let [right, _, missed] = row("**all kinds**").try_into().unwrap();
-    assert_eq!((right + missed, right, missed), (491, 431, 60), "{said}");
+    assert_eq!((right + missed, right, missed), (491, 433, 58), "{said}");
     assert_eq!((f64::from(right) / f64::from(right + missed) * 100.0).round(), 88.0, "{said}");
 
     let said = says("It starts with the code of a country, and the server knows 89 of these codes.");
@@ -493,7 +524,7 @@ async fn a_command_that_cannot_run_says_why() {
     let two = [("text".to_owned(), "GB83 WEST 1234 5698 7654 32, 12345678A".to_owned())].to_vec();
     assert_eq!(
         printed(&at, "checks", &two).await,
-        "GB83 WEST 1234 5698 7654 32: phone for 5698 7654 32\n  \
+        "GB83 WEST 1234 5698 7654 32: not found\n  \
          3214282912345698765432161183 divided by 97 leaves 2, and it has to leave 1\n\
          12345678A: not found\n  \
          12345678 divided by 23 leaves 14, which stands for Z, and it ends in A\n"
@@ -516,7 +547,7 @@ async fn a_number_is_called_what_the_server_calls_it() {
         ("My DNI is 00000000T.", "00000000T: not found"),
         // Digits of something else next to a card number.
         ("Card 4111 1111 1111 1111 12/27", "4111 1111 1111 1111: card"),
-        ("IMEI 490154203237518", "490154203237518: card, imei"),
+        ("IMEI 490154203237518", "490154203237518: imei"),
         (
             "See https://example.com/4111111111111111 now",
             "4111111111111111: url for https://example.com/4111111111111111",

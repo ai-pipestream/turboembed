@@ -59,10 +59,11 @@ typing mistake without asking any bank.
 But a right sum is no proof. Whatever the first 15 digits are, there is
 always one last digit that fits, so one number in ten passes by chance.
 That's why the server looks at more than the sum. A card number also has
-13 to 19 digits, and it starts with a digit that card networks use. Even
-then it can be wrong. Every mobile phone has a number of its own, the
-IMEI. It has 15 digits and the same kind of check digit, and some IMEIs
-pass as cards.
+13 to 19 digits, it starts with a digit that card networks use, and its
+length has to be one that the network uses. Every mobile phone has a
+number of its own, the IMEI, with 15 digits and the same kind of check
+digit. *490154203237518* is one. It isn't taken for a card, because no
+card that starts with a 4 has 15 digits.
 
 ## Bank accounts and identity cards
 
@@ -117,14 +118,15 @@ The server finds six pieces, and it has three ways to know them:
 
 The last way is the weakest, and how weak depends on the format. The
 project tests its rules on 23 documents that other people wrote, most of
-them standards and encyclopedia articles full of numbers. Of the 318
-card numbers that the rules report there, 314 are right. Of the 24
-e-mail addresses, 22 are. Of the 20 phone numbers, only 5 are, because
+them standards and encyclopedia articles full of numbers. Of the 314
+card numbers that the rules report there, all are right. Of the 24
+e-mail addresses, 22 are. Of the 9 phone numbers, only 5 are, because
 many other numbers are written in groups of digits too.
 
-The server calls the passport number a US one. Fogg's would be British,
-and those have nine digits too, but the rules only know the American
-passport. It gets the wrong name, but it is found.
+Whose passport is it? Fogg's would be British, but American passports
+have nine digits too, and the letter doesn't say. So the server calls it
+a passport number and no more. Write *My US passport number is* in the
+letter, and it becomes a US passport.
 
 ## How bad is a leak?
 
@@ -142,7 +144,7 @@ every severity has a weight:
 It also matters how the server knows a piece. With a right check digit
 it counts 0.9, with a label 0.85, and with nothing but the format 0.75.
 The project chose these numbers, as it chose the weights. They aren't
-probabilities: each of those 20 phone numbers counted 0.75, although
+probabilities: each of those 9 phone numbers counted 0.75, although
 only 5 were right.
 
 The server adds up the counts of a kind and works out its points:
@@ -210,12 +212,15 @@ miss:
   harm than a phone number, and no rule looks for it.
 - **Typing mistakes.** What if the booking number is Fogg's other card,
   with one digit wrong? Its sum fails, so it stays in the text.
-- **Other languages and countries.** Most of the labels that the rules
-  know are English. In *Meine Reisepassnummer ist 123456789* they find
-  nothing. *Lindenstraße 5* isn't an address to them either.
+- **Other languages and countries.** The rules know the words for a
+  passport or a phone in English and a few other languages, so they find
+  the number in the German *Meine Reisepassnummer ist 123456789*. In the
+  Polish *Mój numer paszportu to 123456789* they find nothing. In the
+  same way, *Lindenstraße 5* is an address to them, and the Swedish
+  *Storgatan 5* isn't.
 
 In the 23 test documents there are 491 pieces of PII of the kinds that
-the rules look for. The rules find 431 and miss 60. The share that they
+the rules look for. The rules find 433 and miss 58. The share that they
 find is called their **recall**, and here it is 88%. Don't expect that
 figure for your own texts. None of the documents is a letter or an
 e-mail, 355 of the 491 pieces are card numbers from a single list, and

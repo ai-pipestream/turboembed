@@ -20,7 +20,7 @@ const PIECES = ["+44 20 7946 0958", "fogg@example.com", "4111 1111 1111 1111", "
 /** The letter with these in the place of its pieces. */
 const withPieces = (now: readonly string[]): string => PIECES.reduce((text, piece, i) => text.replace(piece, now[i]), LETTER);
 const STARS = ["+** ** **** ****", "****@*******.***", "**** **** **** ****", "**** **** **** **** **** **", "*********", "* ****** ***"];
-const NAMED = ["[PHONE-1]", "[EMAIL-1]", "[CARD-1]", "[IBAN-1]", "[US-PASSPORT-1]", "[STREET-ADDRESS-1]"];
+const NAMED = ["[PHONE-1]", "[EMAIL-1]", "[CARD-1]", "[IBAN-1]", "[PASSPORT-NUMBER-1]", "[STREET-ADDRESS-1]"];
 
 const mask = (block: Locator): Locator => block.locator("label.turbo-pick", { hasText: "Replace the PII with" }).locator("select");
 const piece = (block: Locator, n: number): Locator => picture(block).locator(`.pi-was .pi-piece[data-piece="${n}"]`);
@@ -83,9 +83,9 @@ test("the letter's six pieces are named by how the server knows them, and their 
     assert.equal(await counter(letter).textContent(), "Frame 6 of 6", "reduced motion opens on the last frame");
     assert.deepEqual(await narrations(letter), [
       "The text has 370 characters. The server reads it with a set of rules, and no model is needed.",
-      "The rules find six pieces of PII: a phone number, an e-mail address, a card number, an IBAN, a US passport number and a street address.",
+      "The rules find six pieces of PII: a phone number, an e-mail address, a card number, an IBAN, a passport number and a street address.",
       "The card number and the IBAN have check digits, and they are right. “4111 1111 1111 1112” looks like a card number too, but its check digit doesn't fit, so the server leaves it alone.",
-      "“123456789” alone could be anything. The label “passport number” says what it is, and the server reports a US passport number.",
+      "“123456789” alone could be anything. The label “passport number” says what it is, and the server reports a passport number.",
       "The server knows the phone number, the e-mail address and the street address by their format alone.",
       "Each kind adds points, from 1.61 for the street address to 9.26 for the card number. Together they make a score of 27.61, and 9 or more is critical.",
     ]);
@@ -108,7 +108,7 @@ test("the letter's six pieces are named by how the server knows them, and their 
       [PIECES[1], "email", "format only", "medium, 2", "0.75", "1.61"],
       [PIECES[2], "card", "check digit", "critical, 10", "0.9", "9.26"],
       [PIECES[3], "iban", "check digit", "high, 5", "0.9", "4.63"],
-      [PIECES[4], "us-passport", "label", "critical, 10", "0.85", "8.88"],
+      [PIECES[4], "passport-number", "label", "critical, 10", "0.85", "8.88"],
       [PIECES[5], "street-address", "format only", "medium, 2", "0.75", "1.61"],
       ["score", "critical", "27.61"],
     ]);
@@ -185,7 +185,7 @@ test("each mask leaves what the lesson says of the letter", async () => {
       assert.deepEqual(letters, [LETTER, withPieces(now), withPieces(now)], name);
       assert.deepEqual(scores, [[...POINTS, "27.61 critical"], [...POINTS, "27.61 critical"], NO_POINTS], name);
       assert.equal(sizes.size, 1, `${name}: the picture keeps its size: ${[...sizes].join(", ")}`);
-      assert.deepEqual(await htmlTable(tableBox(masked)), PIECES.map((was, i) => [was, ["phone", "email", "card", "iban", "us-passport", "street-address"][i], now[i], POINTS[i]]).concat([["score", "critical, then none", "27.61, then 0"]]), name);
+      assert.deepEqual(await htmlTable(tableBox(masked)), PIECES.map((was, i) => [was, ["phone", "email", "card", "iban", "passport-number", "street-address"][i], now[i], POINTS[i]]).concat([["score", "critical, then none", "27.61, then 0"]]), name);
     }
   });
 });
@@ -223,10 +223,10 @@ test("pointing at a piece or at a row says how the server knows it and how its p
     assert.equal(await read(letter), IDLE);
     for (const [at, want, its] of [
       [piece(letter, 2), "“4111 1111 1111 1111” is a card number. Its check digit is right.", [2]],
-      [piece(letter, 4), "“123456789” is a US passport number. The server knows it by the label “passport number”.", [4]],
+      [piece(letter, 4), "“123456789” is a passport number. The server knows it by the label “passport number”.", [4]],
       [piece(letter, 5), "“7 Savile Row” is a street address. The server knows it by its format alone.", [5]],
       [row(letter, 2), "Card number: one is found, which counts 0.9. The severity is critical, which weighs 10. 10 × log₂(1 + 0.9) = 9.26 points.", [2]],
-      [rowsOf(letter).nth(4), "US passport number: one is found, which counts 0.85. The severity is critical, which weighs 10. 10 × log₂(1 + 0.85) = 8.88 points.", [4]],
+      [rowsOf(letter).nth(4), "Passport number: one is found, which counts 0.85. The severity is critical, which weighs 10. 10 × log₂(1 + 0.85) = 8.88 points.", [4]],
     ] as [Locator, string, number[]][]) {
       await at.hover();
       assert.deepEqual([await read(letter), await lit(letter), await litRows(rowsOf(letter))], [want, its, its]);
@@ -250,7 +250,7 @@ test("pointing at a piece or at a row says how the server knows it and how its p
     await mask(masked).selectOption("placeholders");
     await run(masked);
     for (const [n, want] of [
-      [4, "“123456789” is a US passport number. The server knows it by the label “passport number”. It becomes “[US-PASSPORT-1]”."],
+      [4, "“123456789” is a passport number. The server knows it by the label “passport number”. It becomes “[PASSPORT-NUMBER-1]”."],
       [5, "“7 Savile Row” is a street address. The server knows it by its format alone. It becomes “[STREET-ADDRESS-1]”."],
     ] as [number, string][]) {
       await rowsOf(masked).nth(n).hover();
@@ -322,10 +322,16 @@ test("what the lesson tells the reader to change has the effect that it says", a
     await answerTo(masked, `${LETTER} Again: 4111-1111-1111-1111.`);
     assert.equal(await letterOf(masked), `${withPieces(NAMED)} Again: [CARD-1].`);
     assert.equal((await narrations(masked))[1], "Each piece of PII becomes a placeholder: its kind and a number. [CARD-1] stands in two places, because the same card number was in both.");
-    LESSON.says("In *Meine Reisepassnummer ist 123456789* they find nothing.");
+    LESSON.says("so they find the number in the German *Meine Reisepassnummer ist 123456789*.");
     await answerTo(letter, "Meine Reisepassnummer ist 123456789");
-    assert.deepEqual([await narrations(letter), await letter.locator(".turbo-answer table").count()], [["The text has 35 characters. The server reads it with a set of rules, and no model is needed.", "The rules find nothing in it, so the score is 0."], 0]);
-    await answerTo(masked, "Meine Reisepassnummer ist 123456789");
+    assert.deepEqual([await kindsOf(letter), await scoreOf(letter)], [["passport-number"], ["score", "high", "8.88"]]);
+    LESSON.says("Write *My US passport number is* in the letter, and it becomes a US passport.");
+    await answerTo(letter, LETTER.replace("My passport", "My US passport"));
+    assert.deepEqual([(await kindsOf(letter))[4], await scoreOf(letter)], ["us-passport", ["score", "critical", "27.61"]]);
+    LESSON.says("In the Polish *Mój numer paszportu to 123456789* they find nothing.");
+    await answerTo(letter, "Mój numer paszportu to 123456789");
+    assert.deepEqual([await narrations(letter), await letter.locator(".turbo-answer table").count()], [["The text has 32 characters. The server reads it with a set of rules, and no model is needed.", "The rules find nothing in it, so the score is 0."], 0]);
+    await answerTo(masked, "Mój numer paszportu to 123456789");
     assert.deepEqual(await narrations(masked), ["The server finds nothing in the text, so it changes nothing."]);
   });
 });
