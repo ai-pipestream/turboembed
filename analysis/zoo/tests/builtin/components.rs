@@ -39,6 +39,10 @@ fn the_neural_checkpoints_are_found_by_language_and_component() {
     for language in ["es", "ca", "fi", "it"] {
         assert!(ids(language, Component::DependencyParser).is_empty());
     }
+    // The AnCora word splitters are the Spanish and Catalan tokenizers (#1802).
+    assert_eq!(ids("es", Component::Tokenizer), ["turbo-es-ancora-split-xlm-roberta-base-1"]);
+    assert_eq!(ids("ca", Component::Tokenizer), ["turbo-ca-ancora-split-xlm-roberta-base-1"]);
+    assert!(ids("en", Component::Tokenizer).is_empty());
     // The English syntax models trained on UD English EWT (#4457, #4461).
     assert_eq!(ids("en", Component::DependencyParser), ["turbo-en-ewt-deps-modernbert-base-lora16-1"]);
     assert_eq!(ids("en", Component::Lemmatizer), ["turbo-en-ewt-syntax-modernbert-base-1"]);
@@ -86,7 +90,7 @@ fn every_listed_model_names_a_component_except_the_tokenizers() {
 #[test]
 fn the_retrieval_encoders_and_the_aspect_heads_keep_their_classes() {
     let index = Index::builtin();
-    // MS MARCO keeps the retrieval encoders, dense ones included, and the legacy MiniLM aspect head local-only.
+    // MS MARCO keeps the retrieval encoders, dense ones included, local-only.
     // The one permissive dense encoder is the manual's static model (#4459).
     assert_eq!(
         index
@@ -107,7 +111,8 @@ fn the_retrieval_encoders_and_the_aspect_heads_keep_their_classes() {
             .collect::<Vec<_>>(),
         ["cross-encoder-ms-marco-minilm-l6-v2"]
     );
-    assert!(index.find_within("en", Component::AspectSentiment, LicenceClass::Permissive).is_empty());
+    let aspect = index.find_within("en", Component::AspectSentiment, LicenceClass::Permissive);
+    assert_eq!(aspect.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["turbo-en-masc-3.0.0-aspect-sentiment-1"]);
     // LitBank is CC BY 4.0 over public-domain text, so the coreference head ships in the default tier.
     assert_eq!(
         index
@@ -125,6 +130,14 @@ fn the_retrieval_encoders_and_the_aspect_heads_keep_their_classes() {
             .collect::<Vec<_>>(),
         ["turbo-en-nemotron-pii-modernbert-base-1"]
     );
+    // UD AnCora is CC BY 4.0, so the word splitters need nothing accepted (#1802).
+    for (language, id) in
+        [("es", "turbo-es-ancora-split-xlm-roberta-base-1"), ("ca", "turbo-ca-ancora-split-xlm-roberta-base-1")]
+    {
+        let found = index.find_within(language, Component::Tokenizer, LicenceClass::Permissive);
+        assert_eq!(found.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), [id]);
+        assert_eq!(found[0].kind, Kind::Head);
+    }
     let doccat = index.find_within("en", Component::DocumentCategorizer, LicenceClass::Permissive);
     assert_eq!(
         doccat.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
@@ -133,6 +146,12 @@ fn the_retrieval_encoders_and_the_aspect_heads_keep_their_classes() {
             "turbo-en-goemotions-modernbert-base-head-1",
             "turbo-en-civil-comments-modernbert-base-head-1",
             "turbo-en-civil-comments-modernbert-base-context-head-1",
+            "turbo-en-goemotions-minilm-l6-v2-head-1",
+            "turbo-en-goemotions-bge-small-en-v1.5-head-1",
+            "turbo-en-civil-comments-minilm-l6-v2-head-1",
+            "turbo-en-civil-comments-minilm-l6-v2-context-head-1",
+            "turbo-en-civil-comments-bge-small-en-v1.5-head-1",
+            "turbo-en-civil-comments-bge-small-en-v1.5-context-head-1",
         ]
     );
 }

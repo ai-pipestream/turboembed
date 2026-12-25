@@ -101,6 +101,17 @@ fn sentence_transformers_modules_the_core_does_not_run_are_refused() {
         edit(&c.join("1_Pooling/config.json"), |v| v["include_prompt"] = false.into())
     });
     assert_names(&err, "include_prompt");
+    // A CLS pool reads the row's first token, before any prompt, so
+    // leaving the prompt out changes nothing and the import goes ahead.
+    let d = scratch("include-prompt-cls").until_exit();
+    let c = tiny_bert(&d);
+    edit(&c.join("1_Pooling/config.json"), |v| {
+        v["include_prompt"] = false.into();
+        v["pooling_mode_mean_tokens"] = false.into();
+        v["pooling_mode_cls_token"] = true.into();
+    });
+    import::import(&c, &d.join("bundle"), &none).unwrap();
+    assert_eq!(json(&d.join("bundle/manifest.json"))["embed"]["pooling"], "POOLING_CLS");
     let err = refused("default-prompt", &none, |c| {
         edit(&c.join("config_sentence_transformers.json"), |v| v["default_prompt_name"] = "query".into())
     });

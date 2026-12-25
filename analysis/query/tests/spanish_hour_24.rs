@@ -31,7 +31,7 @@ fn an_undated_bound_at_24h_ends_the_day() {
     let (lt, range) = (QueryComparisonOp::Lt, QueryComparisonOp::Range);
     for (query, surface, op, timex, start) in [
         ("abierto hasta las 24h", "hasta las 24h", lt, "T24", None),
-        ("abierto hasta las 24 horas", "hasta las 24", lt, "T24", None),
+        ("abierto hasta las 24 horas", "hasta las 24 horas", lt, "T24", None),
         ("abierto antes de las 24h", "antes de las 24h", lt, "T24", None),
         ("desde las 9h hasta las 24h", "desde las 9h hasta las 24h", range, "(T09,T24,PT15H)", Some(9 * 3600)),
         ("entre las 22h y las 24h", "entre las 22h y las 24h", range, "(T22,T24,PT2H)", Some(22 * 3600)),
@@ -57,7 +57,7 @@ fn a_day_beside_24h_keeps_its_filter() {
     assert_eq!(
         got[0],
         (
-            "hasta las 24".to_string(),
+            "hasta las 24 horas".to_string(),
             QueryComparisonOp::Lt,
             TimeKind::TimeRange,
             "T24".to_string(),

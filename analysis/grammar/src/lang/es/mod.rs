@@ -13,8 +13,10 @@ mod lexicon;
 mod rules;
 mod split;
 pub(crate) mod time;
+pub use time::day_period::describes_day_period;
 pub(crate) mod unit;
 
+pub use time::phrase_end::{CUE_ADVERBS, NEGATIONS, affirms, before_cue_adverbs, compares, negated_word};
 pub use time::{SPANISH_TIMES, SpanishTimes};
 pub use unit::is_amount_unit_word;
 

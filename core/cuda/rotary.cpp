@@ -34,11 +34,13 @@ const char *rotary_check(const turbo_backend_model &d, int32_t *code, char *why,
         snprintf(why, len, "a rotary model's weights in dtype %u: the cuda backend loads them in F32", d.dtype);
         return why;
     }
-    const uint32_t act = modern ? TURBO_ACTIVATION_GELU_ERF : TURBO_ACTIVATION_SILU;
+    /* ModernBERT's gate is GELU or SiLU; nomic-bert's SiLU. */
+    const bool act_ok =
+        d.activation == TURBO_ACTIVATION_SILU || (modern && d.activation == TURBO_ACTIVATION_GELU_ERF);
     const uint32_t norm = modern ? TURBO_NORM_LAYER_NO_BIAS : TURBO_NORM_LAYER;
-    if (d.mlp != TURBO_MLP_GATED || d.activation != act || d.norm != norm) {
-        snprintf(why, len, "mlp %u, activation %u, norm %u: the cuda backend runs this family with %u, %u, %u", d.mlp,
-                 d.activation, d.norm, TURBO_MLP_GATED, act, norm);
+    if (d.mlp != TURBO_MLP_GATED || !act_ok || d.norm != norm) {
+        snprintf(why, len, "mlp %u, activation %u, norm %u: the cuda backend runs this family with %u, %s, %u", d.mlp,
+                 d.activation, d.norm, TURBO_MLP_GATED, modern ? "GELU or SiLU" : "SiLU", norm);
         return why;
     }
     *code = TURBO_E_INVALID_ARGUMENT;

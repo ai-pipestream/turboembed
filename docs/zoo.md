@@ -28,7 +28,7 @@ Apache-2.0 but trained on a CC BY-SA treebank is `CLASS_SHARE_ALIKE`.
 | `CLASS_LGPL` | LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later | no, and not attributed to this project | after the user accepts the licence |
 | `CLASS_SHARE_ALIKE` | CC-BY-SA-3.0, CC-BY-SA-4.0, ODbL-1.0 | no | after the user accepts the licence (decided 2026-10-14) |
 | `CLASS_GPL` | GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later | no | yes; by default after the user accepts the licence |
-| `CLASS_LOCAL_ONLY` | LicenseRef-RestrictedPublic, CC-BY-NC-4.0, CC-BY-NC-SA-3.0, CC-BY-NC-SA-4.0 | no, and no model trained on it is either | requested only at addresses under its original source (`origin`), after the user accepts the host's terms (restricted data) or the licence (non-commercial data), under every policy; by this project's policy neither the data nor any model trained on it is shipped, and such a model stays on the user's machine |
+| `CLASS_LOCAL_ONLY` | LicenseRef-RestrictedPublic, CC-BY-NC-4.0, CC-BY-NC-SA-3.0, CC-BY-NC-SA-4.0 | no, and no model trained on it is either (Publishing, below, says what a person may decide for a model made over another publisher's) | requested only at addresses under its original source (`origin`), after the user accepts the host's terms (restricted data) or the licence (non-commercial data), under every policy; by this project's policy the data is never shipped, and a model trained on the data itself stays on the user's machine |
 | `CLASS_REFUSED` | CC-BY-ND-4.0, CC-BY-NC-ND-4.0, LicenseRef-ResearchOnly, LicenseRef-PlatformTerms, LicenseRef-NoLicence, LicenseRef-Proprietary, LicenseRef-Unconfirmed | no | never; not listed |
 
 The order, least to most restrictive, is permissive, LGPL, share-alike,
@@ -36,9 +36,59 @@ GPL, local-only, refused. LGPL sits below CC BY-SA because its copyleft
 is weaker; GPL sits above it as the strongest copyleft the zoo fetches.
 Under the default policy those three classes behave the same, so the
 order between them only decides which class an artifact reports.
-Local-only sits above them because nothing in it ever leaves the user's
-machine, which also covers what the share-alike term of CC BY-NC-SA
-asks, and a refused licence anywhere still wins over everything.
+Local-only sits above them because the zoo requests it only under its
+original source and keeps no copy of it anywhere else, and a model
+trained on such data stays on the user's machine, which also covers what
+the share-alike term of CC BY-NC-SA asks; a refused licence anywhere
+still wins over everything.
+
+### Publishing
+
+This project never publishes anything against a licence's terms: the
+artifact's own licence, or the licence or terms of any data or model it
+was trained on or made from (maintainer's decision, 2026-12-24).
+Publishing is putting an artifact where another user can fetch it: a
+release of this repository, a bundle, the checked-in tree or an image.
+The classes are how the tools apply that rule on their own:
+
+- A permissive artifact may be bundled, checked in and published, with
+  the attribution its licences ask for (`LicenceClass::may_bundle`,
+  `Index::shippable`).
+- A share-alike, LGPL or GPL artifact is not bundled or checked in; the
+  zoo fetches it after the user accepts the licence.
+- A local-only artifact is never bundled, checked in, mirrored or kept
+  in a store, and the zoo requests it only under its `origin`, after the
+  user accepts. No tool publishes one: a recipe's model card makes no
+  zoo entry for it (`turbo_train_recipes::card::publishable_class`), and
+  `LicenceClass::may_redistribute` is false for it.
+- A refused artifact is never fetched or listed.
+
+The data an upstream model was trained on counts as an artifact's own:
+the entry lists it in `trained_on`, and the class follows. The
+maintainer may decide otherwise for a named artifact that was made over,
+or distilled from, a model whose publisher released it under a
+permissive licence, when the artifact holds none of that data. The
+decision is recorded in docs/licences.md with its reasons. The entry
+then leaves that data out of `trained_on`, takes the class the rest
+gives, and names the upstream model in its `attribution`, with the data
+and its terms for any decision from 2026-12-24 on, so a user can read
+them before using it. No tool makes that decision, and one artifact's
+decision covers no other. A model trained on restricted or
+non-commercial data itself is never covered: it stays on the user's
+machine, as the next two sections say.
+
+Eight artifacts have such a decision: `minishlab-potion-base-8m`
+(2026-12-18) and seven heads (2026-12-24; docs/licences.md, "Heads made
+over MiniLM and BGE"): `turbo-en-masc-3.0.0-aspect-sentiment-1`,
+`turbo-en-goemotions-minilm-l6-v2-head-1`,
+`turbo-en-goemotions-bge-small-en-v1.5-head-1`,
+`turbo-en-civil-comments-minilm-l6-v2-head-1`,
+`turbo-en-civil-comments-minilm-l6-v2-context-head-1`,
+`turbo-en-civil-comments-bge-small-en-v1.5-head-1` and
+`turbo-en-civil-comments-bge-small-en-v1.5-context-head-1`. All eight
+are `CLASS_PERMISSIVE`: nothing is asked before a fetch, and they may be
+mirrored and bundled. The encoders the heads need keep their own
+classes and terms.
 
 The classes decide what the zoo fetches. What a server loads from a
 path the user gives is checked against them too (docs/kserve.md,
@@ -51,17 +101,25 @@ has no text the file can hold, so its yes is given per start
 
 ### Granite requires an explicit download decision
 
-Users may download
-`ibm-granite/granite-embedding-30m-english` at
-`9b5b096411652ec1189c68fcfb90d0a82c5b45af` after accepting the notice.
+Users may download these Granite encoders after accepting the notice:
+
+| Model | Commit |
+|---|---|
+| `ibm-granite/granite-embedding-30m-english` | `9b5b096411652ec1189c68fcfb90d0a82c5b45af` |
+| `ibm-granite/granite-embedding-small-english-r2` | `2ab6fa8ea2d674564defd37171ae19079b864b33` |
+| `ibm-granite/granite-embedding-97m-multilingual-r2` | `d0638e6c9b1f30388df3fd3187951b547c422883` |
+
 TurboEmbed must not include the weights or generated bundles in releases
 or download them automatically. The distribution rules above still apply.
 
 The project inventory assigns `CLASS_SHARE_ALIKE` due to CC BY-SA training
-inputs. IBM licenses the weights under Apache-2.0. The recipe notice
-also identifies web-scraped and IBM-internal text with no auditable grant.
-The exception permits this named local download after user acceptance;
-it grants no rights to training text and approves no other model.
+inputs. IBM licenses the weights under Apache-2.0 and excludes MS MARCO
+from their training. The R2 models reuse the first generation's training
+data (arXiv 2508.21085 and 2605.13521, section 3.1), so they take the same
+class. Each recipe notice also identifies web-scraped and IBM-internal
+text with no auditable grant. The exception permits these named local
+downloads after user acceptance; it grants no rights to training text
+and approves no other model.
 
 `turbo-bundle fetch` and `make` require acceptance of the notice, even for
 cached inputs. `turbo-fetch.json` saves the notice and acceptance. For a
@@ -112,7 +170,9 @@ Sentiment140 and the SemEval Twitter sets (Twitter's terms). The rule
   checked in, shipped, or listed as a shipped model
   (`Index::shippable`, `LicenceClass::may_redistribute`).
   `turbo_zoo::class_of` gives the class of a model trained locally from
-  the licences of its data.
+  the licences of its data. A model made over another publisher's model
+  that learned from such data is in the class as well, unless the
+  maintainer decides otherwise for it (Publishing, above).
 
 The licence is `LicenseRef-RestrictedPublic`. It names a kind of terms,
 not one text, so its `license_terms` in the index is the host's terms
@@ -143,7 +203,9 @@ non-commercial purposes:
   by the class rule (`turbo_zoo::class_of`); by accepting, the user
   agrees to treat it as non-commercial and keep it on their machine. A
   recipe's model card makes no zoo entry for it
-  (`turbo_train_recipes::card::publishable_class`).
+  (`turbo_train_recipes::card::publishable_class`). The maintainer's
+  decision for a model made over another publisher's model (Publishing,
+  above) is the only exception.
 
 What the user accepts is the licence's legal code (its `legal_url`, at
 creativecommons.org), once per licence, as for CC BY-SA. That differs
@@ -242,7 +304,7 @@ is in that form and a test keeps it there.
 | `.description` | string | no | Plain one-line summary of what the artifact computes or holds, under the same rule as `.title`. Derived from the component or kind purpose, `.trained_on` and `.attribution` when left out. |
 | `.license` | SPDX string | yes | The artifact's own licence. |
 | `.license_terms` | https URL | yes | Where the artifact's publisher states that licence. |
-| `.trained_on[]` | message | yes | What the artifact was trained or derived from; empty for an artifact made from no data (a dataset, a hand-written lexicon). |
+| `.trained_on[]` | message | yes | What the artifact was trained or derived from; empty for an artifact made from no data (a dataset, a hand-written lexicon). The data an upstream model was trained on is listed too, unless a recorded decision for the artifact leaves it out (Publishing). |
 | `.trained_on[].name` | string | yes | The dataset and release as its publisher names them. |
 | `.trained_on[].license` | SPDX string | yes | The dataset's licence. |
 | `.trained_on[].license_terms` | https URL | yes | Where the dataset's publisher states it, at the release used. |
@@ -1115,7 +1177,8 @@ for an artifact whose terms the user has not accepted.
 ### The Hugging Face copies of the published models
 
 The permissive models this project trains and publishes are release
-assets of this repository (`url`) and are also kept on Hugging Face, one
+assets of this repository (`url`) and, except the seven heads made over
+MiniLM and BGE (Publishing), are also kept on Hugging Face, one
 model repository per artifact named by its id under `pipestream-ai`,
 holding each indexed file at its `path`. Each such file lists
 `https://huggingface.co/pipestream-ai/<id>/resolve/<commit>/<path>` in
@@ -1392,11 +1455,13 @@ directories:
   refused because it differs from both: it may be fetched (unlike
   refused data), but nothing made from it may leave the user's machine
   (unlike share-alike data, whose derived models may be shared under
-  the same licence).
+  the same licence), save a model made over another publisher's model
+  that the maintainer decides on by name (Publishing, above).
 - Non-commercial data shares that class rather than having one of its
   own because this project applies the same rules to it: requested only
   at addresses under its origin, after acceptance, and nothing made from
-  it leaves the user's machine. `LocalOnlyReason` says which kind of
+  it leaves the user's machine, with the same exception.
+  `LocalOnlyReason` says which kind of
   terms put a licence there, which decides what the user accepts and is
   told.
 - Both digests are required. SHA-256 is what the bundle tool and the
