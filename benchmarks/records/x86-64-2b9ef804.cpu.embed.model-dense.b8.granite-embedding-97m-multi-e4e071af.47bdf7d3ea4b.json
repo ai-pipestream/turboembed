@@ -1,0 +1,86 @@
+{
+  "record_version": 1,
+  "recorded_at": "2026-12-25T00:18:41Z",
+  "machine": {
+    "arch": "x86_64",
+    "host_cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "os": "linux"
+  },
+  "device": {
+    "backend": "cpu",
+    "kind": "DEVICE_CPU",
+    "name": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "vendor": "AuthenticAMD",
+    "driver_version": "",
+    "runtime_version": "",
+    "memory_total": 130162577408
+  },
+  "library": {
+    "version": "0.1.0",
+    "build": "0.1.0 cuda cpu",
+    "commit": "47bdf7d3ea4b5131e67b3871c42b0bc7aef720f8",
+    "pushed_to": [
+      "origin/claude/project-thread-blotbe"
+    ],
+    "settings": [
+      "TURBO_CPU_THREADS=16"
+    ]
+  },
+  "task": "TASK_EMBED",
+  "precision": "PRECISION_MODEL",
+  "compute_dtype": "DTYPE_F32",
+  "bundle": {
+    "model_id": "ibm-granite/granite-embedding-97m-multilingual-r2",
+    "revision": "1",
+    "manifest_sha256": "e4e071afba0f8b2f0a3a610327098970194fd86c6c657081ff7e0bcb3a96745c",
+    "artifact_sha256": "d3d499df09d5678dac67920afb274e44a2cc044601991090dce99dd72debb9c2",
+    "tokenizer_sha256": "4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f"
+  },
+  "rows": {
+    "kind": "ROWS_DENSE",
+    "batch": 8,
+    "seq": 2048,
+    "live_tokens": 16384,
+    "cases": [
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9,
+      9
+    ],
+    "sha256": "a3b19817ccaea3850e5cc4b682c50e793b125632b1f694c05e5df4b9cf797a8a"
+  },
+  "timing": {
+    "warmup": 20,
+    "iterations": 50,
+    "p50_ms": 1271.8885719999998,
+    "p99_ms": 2368.185247,
+    "mean_ms": 1413.90120444,
+    "min_ms": 1031.487613,
+    "max_ms": 2368.185247,
+    "rows_per_second": 5.658101854720339,
+    "computed_tokens": 16384
+  },
+  "conformance": {
+    "rows": 18,
+    "min_cosine": 0.9999999999999998,
+    "max_abs_diff": 0.0
+  },
+  "references": [
+    {
+      "name": "text-embeddings-inference",
+      "role": "end_to_end",
+      "pinned": "",
+      "version": "",
+      "commands": [],
+      "procedure": "",
+      "measured": null,
+      "not_run": "disabled on the command line (--no-tei)"
+    }
+  ],
+  "speed_ratio": null,
+  "speed_reference": null
+}
