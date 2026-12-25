@@ -38,6 +38,7 @@ use turbo_analysis_layers::RegionCode;
 pub use annotate::{CountryAnnotator, NATIONALITY_TYPE};
 pub use score::NATIONALITY_WEIGHT;
 
+use crate::DEFAULT_LOCATION_TYPE;
 use scan::{Found, scan};
 use score::Use;
 
@@ -95,6 +96,28 @@ pub(crate) fn country_of(text: &str, span: Span) -> Option<RegionCode> {
 /// The country of a nationality word.
 pub(crate) fn country_of_nationality(word: &str) -> Option<RegionCode> {
     scan::whole(word).filter(|f| f.word == CountryWord::Nationality).map(|f| f.country)
+}
+
+/// The country an entity of [`CountryAnnotator`] on `span` of `text` names,
+/// by its type `kind`: that of a country, a region or a nationality word.
+/// `None` for an entity that names none, such as a city.
+///
+/// ```
+/// use turbo_analysis::Span;
+/// use turbo_geo::{NATIONALITY_TYPE, country_of_entity};
+///
+/// let text = "Queensland police met French officers in Cairns";
+/// let country = |start, end, kind| country_of_entity(text, Span::new(start, end), kind);
+/// assert_eq!(country(0, 10, "location").unwrap().as_str(), "AU");
+/// assert_eq!(country(22, 28, NATIONALITY_TYPE).unwrap().as_str(), "FR");
+/// assert_eq!(country(41, 47, "location"), None);
+/// ```
+pub fn country_of_entity(text: &str, span: Span, kind: &str) -> Option<RegionCode> {
+    let surface = text.get(span.range())?;
+    if kind.eq_ignore_ascii_case(NATIONALITY_TYPE) {
+        return country_of_nationality(surface);
+    }
+    if kind.eq_ignore_ascii_case(DEFAULT_LOCATION_TYPE) { country_of(text, span) } else { None }
 }
 
 /// Decides the names that are words or a person's too by the rest of the

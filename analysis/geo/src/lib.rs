@@ -138,7 +138,8 @@ pub use containment::{
     HierarchyError, MAX_CONTAINMENT_DEPTH, PlaceAncestor, PlaceAncestorRef, PlaceHierarchy,
 };
 pub use country::{
-    CountryAnnotator, CountryMention, CountryWord, NATIONALITY_TYPE, NATIONALITY_WEIGHT, find_countries,
+    CountryAnnotator, CountryMention, CountryWord, NATIONALITY_TYPE, NATIONALITY_WEIGHT, country_of_entity,
+    find_countries,
 };
 pub use document_region::{PLACES, REGION_MARGIN, document_region_steps};
 pub use entry::{
