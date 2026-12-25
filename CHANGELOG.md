@@ -1382,8 +1382,9 @@ In what a release holds:
   (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,
   `Welcome to Dallas`, `They landed at Houston`, and for a name that is no
   common first name `He went to Shanghai` and `We visited Shanghai`
-  (#5072, #5074). `He visited Leo` gives none: Leo is a first name, though
-  the list of common names lacks it.
+  (#5072, #5074). `He visited Leo` and `He visited Castro` give none: Leo
+  is a first name, though the list of common names lacks it, and Castro a
+  family name.
 - The place-name step finds places in a line without capitals (`i moved to
   austin, texas last year`, `my sister lives in new york now`), where a
   name of one word needs evidence of a place; `in nice weather` and

@@ -58,7 +58,7 @@ use evidence::{Evidence, evidence, region_after};
 use large::is_large;
 use no_capitals::{Lines, Name, name_of_words};
 use organisation::organisation_after;
-use person::{first_name_before, is_first_name, title_before};
+use person::{first_name_before, is_family_name, is_first_name, title_before};
 
 use super::NameFinder;
 use super::common_words::is_common_word_or_name;
@@ -263,7 +263,7 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
     let doubtful = common || word_before(before).is_none() && lower.binary_search(&c.entry).is_ok();
     match evidence(before, after, !first_name) {
         Evidence::Strong | Evidence::Sure => Verdict::Place,
-        Evidence::Weak if !persons => Verdict::Place,
+        Evidence::Weak if !persons && !is_family_name(key) && !goes_on(after) => Verdict::Place,
         _ if !doubtful => Verdict::Written,
         _ if persons => Verdict::DoubtfulPerson,
         _ => Verdict::Doubtful,
@@ -281,6 +281,13 @@ fn is_person(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: u
         || first_name_before(before).is_some()
             && !place_before(finder, text, candidates, i)
             && (common || !finder.key(c.entry).is_some_and(is_large))
+}
+
+/// Whether the name goes on after the gazetteer's (`Mobile World Congress`,
+/// `Bath & Body Works`).
+fn goes_on(after: &str) -> bool {
+    let next = after.strip_prefix(char::is_whitespace).unwrap_or("");
+    next.starts_with(|c: char| c == '&' || c.is_uppercase())
 }
 
 /// As [`verdict`], for a name in lower case in a line without capitals.

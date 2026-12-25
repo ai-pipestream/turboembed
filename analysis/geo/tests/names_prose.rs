@@ -203,6 +203,12 @@ fn a_form_that_people_stand_in_counts_for_a_name_that_is_no_first_name() {
         ("Visit Cologne, Geneva or Bologna.", &["Cologne", "Geneva", "Bologna"]),
         ("She went to Alice and whispered. We visited Charlotte. They met at Florence", &[]),
         ("He went to Powell's and to Powell’s, and looked at Powell.", &[]),
+        // Names of the list that are family names, and no words.
+        ("He visited Castro in jail. He went to Hughes and asked. They met at Thompson.", &[]),
+        ("He lives in Thompson.", &["Thompson"]),
+        // The name goes on.
+        ("at Mobile World Congress, went to Man United, works at Price Waterhouse, met at Bath & Body Works", &[]),
+        ("They fired at Reading. Stones at Phoenix. She is good at Reading and writing.", &[]),
         // Shown as a place once, a large city is one in the whole text.
         (
             "Houston is hot. She lives in Houston. Austin laughed. He moved to Austin.",

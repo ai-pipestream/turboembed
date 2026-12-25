@@ -72,11 +72,14 @@ const GO: [&str; 13] = [
 /// The words before `at` that make the name after it a place.
 const ARRIVE: [&str; 9] = ["arrive", "arrived", "arrives", "arriving", "docked", "land", "landed", "landing", "lands"];
 
-/// The words before `at` that a person follows.
-const LOOK: [&str; 33] = [
-    "angry", "gaze", "gazed", "gazing", "glance", "glanced", "glancing", "glared", "grinned", "laugh", "laughed",
-    "laughing", "look", "looked", "looking", "looks", "mad", "nodded", "peered", "point", "pointed", "pointing",
-    "points", "shouted", "smile", "smiled", "smiling", "stare", "stared", "staring", "up", "winked", "yelled",
+/// The words before `at` that a person follows, or a skill (`good at
+/// Reading`).
+const LOOK: [&str; 49] = [
+    "aimed", "anger", "angry", "bad", "best", "better", "fired", "frowned", "gaze", "gazed", "gazing", "glance",
+    "glanced", "glancing", "glared", "glares", "good", "grinned", "laugh", "laughed", "laughing", "look", "looked",
+    "looking", "looks", "mad", "nodded", "nods", "peered", "point", "pointed", "pointing", "points", "screamed",
+    "shouted", "smile", "smiled", "smiling", "snapped", "sneered", "stare", "stared", "staring", "stones", "swore",
+    "up", "waved", "winked", "yelled",
 ];
 
 /// The words right before a name that people follow too.

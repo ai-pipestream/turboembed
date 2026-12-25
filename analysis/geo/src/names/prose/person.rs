@@ -150,6 +150,63 @@ const STARTERS: [&str; 69] = [
     "your",
 ];
 
+/// The names of [`is_common_word_or_name`](crate::is_common_word_or_name)
+/// that are in its lists of family names only: no first names, and no words
+/// of the American or British list of SCOWL. Sorted by bytes.
+const FAMILY_NAMES: [&str; 46] = [
+    "bowen",
+    "buchanan",
+    "caldwell",
+    "campos",
+    "cardenas",
+    "castro",
+    "conway",
+    "dickson",
+    "durham",
+    "flores",
+    "forbes",
+    "griffith",
+    "hampton",
+    "hancock",
+    "hardin",
+    "harper",
+    "hinton",
+    "hobbs",
+    "holman",
+    "hughes",
+    "hutchinson",
+    "juarez",
+    "lancaster",
+    "livingston",
+    "maldonado",
+    "marion",
+    "medina",
+    "mendoza",
+    "montgomery",
+    "newman",
+    "padilla",
+    "powell",
+    "reyes",
+    "rivas",
+    "rivera",
+    "rocha",
+    "rosario",
+    "salinas",
+    "shannon",
+    "sidney",
+    "thompson",
+    "trinidad",
+    "trujillo",
+    "valdez",
+    "woodward",
+    "zamora",
+];
+
+/// Whether `key`, a match key, is a family name and no word.
+pub(super) fn is_family_name(key: &str) -> bool {
+    FAMILY_NAMES.binary_search(&key).is_ok()
+}
+
 /// The first names given in the United States from 1920 to 2008, one a
 /// line in byte order, each with a tab and `m` or `f`. The coreference
 /// crate holds the file, and says there where it comes from.

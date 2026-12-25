@@ -842,8 +842,11 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
     Phoenix police`), or what a city is said to be (`Sofia is the capital
     of Bulgaria`, `Alice is a city in Texas`);
   - a place next to it in a list (`Boston, Austin and Phoenix`);
-  - for a name that is no common first name, `went to`, `visited` or `at`
-    before it (`He went to Shanghai`, and not `She went to Alice`);
+  - for a name that is a word and no first or family name, `went to`,
+    `visited` or `at` before it (`He went to Shanghai`, and not `She went
+    to Alice` or `He visited Castro`), when the name does not go on (`at
+    Mobile World Congress`) and nobody is looked, shouted or aimed at
+    (`They fired at Reading`, `good at Reading`);
   - for eight large cities that are seldom a person's name (Houston,
     Dallas, Denver, Sydney and the like), such evidence anywhere in the
     text, unless it also gives the name to a person (`Whitney Houston`);
