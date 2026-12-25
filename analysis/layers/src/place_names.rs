@@ -40,23 +40,33 @@ pub const PLACE_SCORE: f64 = 0.80;
 /// model's entities are in it or the step writes doubtful names, and 0 for
 /// any other, whose scores have another meaning.
 pub fn least_entity_score(doc: &Document, layer: KeyId) -> f64 {
-    let own = |name: &str| name == PLACE_NAMES || name == COUNTRY_NAMES;
-    match doc.provenance(layer).map(|p| p.annotator) {
-        Some(PLACE_NAMES) => PLACE_SCORE,
-        Some(COUNTRY_NAMES) => {
-            let entities = doc.get_key(&Key::<Entities>::named(layer.name));
-            if entities.is_some_and(|e| own(&e.kinds.name)) { PLACE_SCORE } else { 0.0 }
-        }
-        _ => 0.0,
-    }
+    let annotator = doc.provenance(layer).map_or("", |p| p.annotator);
+    let entities = doc.get_key(&Key::<Entities>::named(layer.name));
+    if reports_doubt(annotator, entities.map_or("", |e| &e.kinds.name)) { PLACE_SCORE } else { 0.0 }
+}
+
+/// [`least_entity_score`] for one entity of a result without its document:
+/// of the type `label` in the tag set `tag_set`, written by the step
+/// `annotator`. It is 0 for a type the bound says nothing about.
+pub fn least_type_score(annotator: &str, tag_set: &str, label: &str) -> f64 {
+    if reports_doubt(annotator, tag_set) && is_bounded(tag_set, label) { PLACE_SCORE } else { 0.0 }
+}
+
+/// Whether the step `annotator` gives a low score to the names it doubts, in
+/// a layer with the tag set `tag_set`.
+fn reports_doubt(annotator: &str, tag_set: &str) -> bool {
+    annotator == PLACE_NAMES || annotator == COUNTRY_NAMES && matches!(tag_set, PLACE_NAMES | COUNTRY_NAMES)
 }
 
 /// Whether a least score says something about entity `i`: of any kind in
 /// the layers of other steps, of no nationality word of the country-name
 /// step, and of the locations alone in a layer with that step's tag set.
 pub(crate) fn has_bound(entities: &Entities, i: usize) -> bool {
-    let label = entities.kinds.label(entities.kind[i]);
-    match entities.kinds.name.as_str() {
+    is_bounded(&entities.kinds.name, entities.kinds.label(entities.kind[i]))
+}
+
+fn is_bounded(tag_set: &str, label: &str) -> bool {
+    match tag_set {
         PLACE_NAMES => label != NATIONALITY_TYPE,
         COUNTRY_NAMES => label.eq_ignore_ascii_case(LOCATION),
         _ => true,

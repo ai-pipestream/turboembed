@@ -5,7 +5,7 @@ use std::sync::Arc;
 use turbo_analysis::{
     Analyzer, Annotator, Bound, Document, Key, Provenance, Span, Spans, Tag, TagConcept, TagSet, ViewId,
 };
-use turbo_analysis_layers::{COUNTRY_NAMES, Entities, PLACE_NAMES, Tokens};
+use turbo_analysis_layers::{COUNTRY_NAMES, Entities, PLACE_NAMES, Tokens, least_type_score};
 use turbo_geo::{CountryAnnotator, PLACE_SCORE, least_entity_score};
 use turbo_tokenize::uax29::UntypedWordTokenizer;
 
@@ -131,6 +131,13 @@ fn a_name_the_place_step_doubts_hides_nothing() {
 /// The names of `doc` that a reader takes for sure, and the least score.
 fn sure(doc: &Document) -> (f64, Vec<String>) {
     let (entities, least) = (doc.get::<Entities>().unwrap(), least_entity_score(doc, Key::<Entities>::DEFAULT.id()));
+    // A reader of the result alone leaves out the same names.
+    let annotator = doc.provenance(Key::<Entities>::DEFAULT.id()).unwrap().annotator;
+    for (i, &score) in entities.score.iter().enumerate() {
+        let label = entities.kinds.label(entities.kind[i]);
+        let of_type = least_type_score(annotator, &entities.kinds.name, label);
+        assert_eq!(score > 0.0 && score < of_type, entities.is_below(i, least), "{label} {score}");
+    }
     let rows = rows(doc).into_iter().enumerate().filter(|(i, _)| !entities.is_below(*i, least));
     (least, rows.map(|(_, row)| row.0).collect())
 }
