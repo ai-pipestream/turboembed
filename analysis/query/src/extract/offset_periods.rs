@@ -12,6 +12,7 @@ use turbo_analysis_layers::{
 
 use super::offset_clock_text::{ends_in_a_listed_hour, is_no_hour, lists, names_clock, repeats};
 use super::offset_day_words::names_a_time_of_day;
+use super::offset_named_day::is_a_calendar_day;
 use super::offset_pointed_day::{named_after, named_before};
 use crate::lang_model::compose_es_accents;
 use crate::model::{FilterKind, QueryFilter, resolve_temporal_value_range};
@@ -94,13 +95,14 @@ fn counted(words: &[String], language: Language) -> Option<(&[String], &str)> {
 /// A bare counted offset the grammar read: its span, the period of its
 /// unit that it lands in, the day it lands on, whether it is an
 /// English count in digits (`3 weeks ago`), and whether it is Dutch,
-/// where `en` and `of` list.
+/// where `en` and `of` list, with the language itself.
 pub(super) struct Offset {
     span: Span,
     period: TemporalValue,
     day: Date,
     digits: bool,
     dutch: bool,
+    language: Language,
 }
 
 /// The bare counted offset `m` is, if it is one: a day the grammar moved
@@ -140,6 +142,7 @@ pub(super) fn bare_offset(span: Span, surface: &str, m: &TimeMention<'_>, langua
         day,
         digits,
         dutch: language == Language::Dutch,
+        language,
     })
 }
 
@@ -254,6 +257,32 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
                         && to.zip(t.end_epoch_seconds).is_some_and(|(to, end)| end <= to)
             )
         };
+        // So it does where the day has no year written, which resolves near
+        // today (`2 years ago on christmas`), unless the offset counts from
+        // that day (`hace 3 meses desde el lunes`).
+        let calendar_day = |f: &QueryFilter| {
+            let (at, end) = (f.span.start as usize, f.span.end as usize);
+            let from = |w: &str| matches!(w, "from" | "desde" | "vanaf");
+            !src[..at].split_whitespace().rev().take(2).any(from)
+                && !src[at..end].split_whitespace().any(from)
+                && within_a_day(f)
+                && matches!(&f.kind, FilterKind::Temporal(t) if is_a_calendar_day(t, &src[at..end], offset.day, offset.digits))
+        };
+        // Beside a written count a clock on that day still keeps the day
+        // the offset lands on, as any clock does. Beside a count in digits
+        // it is a part of the day named (`2 years ago on christmas
+        // morning`).
+        let names_its_day = |f: &QueryFilter| {
+            in_the_period(f)
+                || (offset.digits || !clock(f)) && calendar_day(f)
+                || offset.digits
+                    && clock(f)
+                    && filters.iter().any(|d| {
+                        d.span.end <= f.span.start
+                            && calendar_day(d)
+                            && joined(&src[d.span.end as usize..f.span.start as usize], false)
+                    })
+        };
         // Before the offset a day needs its joining word written (`the
         // morning of a month ago`); a day that only stands before it
         // (`christmas 2 years ago`) is its own filter.
@@ -263,7 +292,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
             prev.span.end <= span.start
                 && within_a_day(prev)
                 && !no_clock(prev)
-                && !in_the_period(prev)
+                && !names_its_day(prev)
                 && (clock(prev) || !gap.trim().is_empty())
                 && joined(gap, clock(prev))
         });
@@ -271,7 +300,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
             span.end <= next.span.start
                 && within_a_day(next)
                 && !no_clock(next)
-                && !in_the_period(next)
+                && !names_its_day(next)
                 && joined(&src[span.end as usize..next.span.start as usize], clock(next))
         });
         // A clock in the query is read on the day the offset lands on,
@@ -295,8 +324,8 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
             && (filters.iter().any(|f| clock(f) && !no_clock(f) && !in_the_period(f))
                 || names_clock(text_before)
                 || names_clock(text_after)
-                || names_a_time_of_day(text_before)
-                || names_a_time_of_day(text_after));
+                || names_a_time_of_day(text_before, offset.language)
+                || names_a_time_of_day(text_after, offset.language));
         let FilterKind::Temporal(t) = &mut filters[i].kind else { continue };
         if !matches!(t.kind, TimeKind::Date | TimeKind::DateRange) || t.modifier.relation != Relation::None {
             continue;

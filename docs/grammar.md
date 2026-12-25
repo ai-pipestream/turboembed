@@ -1452,7 +1452,12 @@ where they choose a reading:
   `UTC+2`, `local time`) or how exact it is (`sharp`, `or so`): `at 5pm
   EST 3 weeks ago` is a day, `5pm meeting 3 weeks ago` that week. A day that lies in
   the offset's period leaves the offset its period: `in 3 weeks on the
-  5th` is August 5 in the week of August 3. A length is no such time (`calls
+  5th` is August 5 in the week of August 3. So does a day with no year
+  written, on either side and in each language: `2 years ago on
+  christmas` is 2024 and `hace 3 meses el lunes` is that April. A day
+  told from today (`2 years ago yesterday`), the very day the offset
+  lands on (`3 weeks ago on june 23`) and, beside a written count, a
+  clock on the named day keep the day the offset lands on. A length is no such time (`calls
   over 30 minutes 3 weeks ago` is that week). An offset beside
   words that point at a moment is the day too, in each language and on
   either side: a pointing word (`this`, `that`, `same`) and a day, date,

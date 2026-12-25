@@ -34,7 +34,7 @@ const ENGLISH: &[&str] = &[
     "after school", "before work", "overnight", "all day", "the whole day", "that whole day", "the entire day",
     "during the day", "at the start of the day", "at this instant", "at the same instant", "at this very second", "at this minute",
     "at that very minute", "at this stage", "at this juncture", "on my birthday", "on our anniversary",
-    "on her wedding day", "on that occasion",
+    "on her wedding day", "on that occasion", "during lunch break", "during my lunch break", "after waking up",
 ];
 
 #[rustfmt::skip]
@@ -47,7 +47,8 @@ const SPANISH: &[&str] = &[
     "esa noche", "aquella noche", "esa misma noche", "esa mañana", "aquella tarde", "en ese segundo",
     "en este minuto", "en este punto", "en esta etapa", "a esta altura", "a esa altura", "todo el día",
     "durante todo el día", "durante el día", "al empezar el día", "en mi cumpleaños", "el día de mi cumpleaños",
-    "en nuestro aniversario", "en esa ocasión",
+    "en nuestro aniversario", "en esa ocasión", "al salir del trabajo", "al llegar a casa", "al despertar",
+    "al despertarme", "antes de acostarme", "en la pausa del almuerzo",
 ];
 
 #[rustfmt::skip]
@@ -55,7 +56,7 @@ const DUTCH: &[&str] = &[
     "bij zonsondergang", "bij zonsopgang", "bij dageraad", "bij het ochtendgloren", "in de schemering",
     "rond etenstijd", "rond bedtijd", "in de spits", "tijdens het spitsuur", "na het werk", "na sluitingstijd",
     "aan het begin van de dag", "op die seconde", "op deze minuut", "op dit punt", "de hele dag", "die hele dag", "op mijn verjaardag",
-    "op onze trouwdag", "bij die gelegenheid",
+    "op onze trouwdag", "bij die gelegenheid", "tijdens de lunchpauze", "bij thuiskomst", "na het opstaan",
 ];
 
 #[test]
@@ -87,6 +88,8 @@ fn a_noun_of_the_search_leaves_the_period() {
     use TimeGrain::Year;
     for (language, query, surface, start, grain) in [
         ("en", "sunset photos a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "a sunset a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "a full time job a year ago", "a year ago", "2025-01-01", Year),
         ("en", "birthday cards a year ago", "a year ago", "2025-01-01", Year),
         ("en", "problems at work a year ago", "a year ago", "2025-01-01", Year),
         ("en", "response time a year ago", "a year ago", "2025-01-01", Year),

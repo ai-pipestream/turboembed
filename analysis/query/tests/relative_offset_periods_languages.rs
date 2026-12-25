@@ -256,10 +256,8 @@ fn an_offset_joined_to_a_clock_or_a_day_keeps_its_day() {
         ("en", "a month ago at noon", "a month ago", "2026-06-14", "noon"),
         ("en", "a week ago today", "a week ago", "2026-07-07", "today"),
         ("es", "hace 3 meses a las 5", "hace 3 meses", "2026-04-14", "5"),
-        ("es", "hace 3 meses el viernes", "hace 3 meses", "2026-04-14", "viernes"),
         ("es", "hace un mes por la mañana", "hace un mes", "2026-06-14", "por la mañana"),
         ("nl", "3 maanden geleden om 5 uur", "3 maanden geleden", "2026-04-14", "5 uur"),
-        ("nl", "over 3 weken op vrijdag", "over 3 weken", "2026-08-04", "vrijdag"),
     ] {
         let (rows, _) = one_pass(language, query);
         let [first, second] = rows.as_slice() else { panic!("{language} {query}: {rows:?}") };

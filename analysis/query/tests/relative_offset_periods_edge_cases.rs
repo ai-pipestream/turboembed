@@ -165,13 +165,9 @@ fn a_day_inside_the_offsets_period_leaves_the_period() {
             assert!(from <= other.2 && other.2 < other.3 && other.3 <= to, "{language} {query}: {other:?}");
         }
     }
-    // A day before or after the period is still read with the day the
-    // offset lands on, as a clock is.
+    // A day told from today, a clock, and the very day the offset lands
+    // on are read with that day.
     for (language, query, offset, lands) in [
-        ("en", "in 3 weeks on the 20th", "in 3 weeks", "2026-08-04"),
-        ("en", "in 1 week on the 5th", "in 1 week", "2026-07-21"),
-        ("en", "in 2 weeks on august 3", "in 2 weeks", "2026-07-28"),
-        ("en", "in 1 month on september 1", "in 1 month", "2026-08-14"),
         ("en", "in a week tomorrow", "in a week", "2026-07-21"),
         ("en", "3 weeks ago on june 23", "3 weeks ago", "2026-06-23"),
         ("en", "in 3 weeks at 5pm", "in 3 weeks", "2026-08-04"),
