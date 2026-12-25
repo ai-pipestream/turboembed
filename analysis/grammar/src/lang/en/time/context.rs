@@ -312,15 +312,16 @@ fn starts_a_range(c: &Ctx<'_>) -> bool {
 /// it does in the other order: "tomorrow at this time", "last year at
 /// this time". A range from there starts at that time too, not at the
 /// reference instant: "last year at this time until friday". Before a
-/// range word the phrase stands in its range or not at all. Only "at
-/// the minute" says now there, and reads as `now` does.
+/// range word the phrase stands in its range, or beside the bound that
+/// the word opens ([`opens_a_bound`]). Only "at the minute" always says
+/// now there, and reads as `now` does.
 pub(super) fn present_stands(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
     let rule = |n: &Node| if n.dim == DT { super::rule_name(rules, n) } else { "" };
     let says_now = |name: &str| matches!(name, "dt_right_now" | "dt_at_the_minute");
     let after_a_time = || c.joins_previous(c.start) && (0..c.start).any(|start| time_at(c, start, Some(c.start)));
     let name = rule(node);
     if is_present_phrase(name) {
-        return !after_a_time() && (says_now(name) || !starts_a_range(c));
+        return !after_a_time() && (says_now(name) || !starts_a_range(c) || opens_a_bound(rules, c));
     }
     if node.dim != RANGE {
         return true;
@@ -346,6 +347,25 @@ fn cuts_its_end(rules: &[Rule], from: usize, c: &Ctx<'_>) -> bool {
             matches!(n.dim, DT | DTP) && end > c.end && super::keep(rules, n, &Ctx { start: at, end, ..*c })
         })
     })
+}
+
+/// Whether the time behind the present phrase that `c` covers is a bound
+/// of its own: "at the moment until 6pm tomorrow", "at this time up until
+/// friday". Where no range takes the whole of it, the phrase stands beside
+/// it, as `now` does. The end after `to` is no bound but a time that is
+/// never the present ("at the moment to 6pm tomorrow"), and neither is one
+/// with a modifier of its own ("until around friday at 5pm").
+fn opens_a_bound(rules: &[Rule], c: &Ctx<'_>) -> bool {
+    let Some(next) = c.after().filter(|&a| c.joins_previous(a)) else { return false };
+    let a = next + usize::from(c.word(next) == "up");
+    let modified = |(_, n): (_, &Node)| {
+        let end = n.end as usize;
+        n.dim == MODED && super::keep(rules, n, &Ctx { start: a + 1, end, ..*c })
+    };
+    a < c.lexed.len()
+        && matches!(c.word(a), "until" | "till" | "til")
+        && time_behind(c, a)
+        && !c.chart.starting_at(a + 1).any(modified)
 }
 
 /// In a query, a present phrase with a time mention joining it names
