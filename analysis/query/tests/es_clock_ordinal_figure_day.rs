@@ -83,6 +83,10 @@ fn an_ordinal_that_counts_something_else_names_no_day() {
     // A floor, a school year and a shift are no days of the month.
     assert_eq!(plan("turno a las 6 del 2º piso"), (vec![], "turno 6 2º piso".to_owned()));
     assert_eq!(plan("a las 6 de 1º de primaria"), (vec![], "6 1º primaria".to_owned()));
+    assert_eq!(plan("a las 9 del 2º de bachillerato"), (vec![], "9 2º bachillerato".to_owned()));
+    assert_eq!(plan("a las 9 del 1º de la lista"), (vec![], "9 1º lista".to_owned()));
+    let school = plan("a las 9 del 2º de bachillerato en mayo");
+    assert_eq!(school, (vec![("mayo".to_owned(), "XXXX-05".to_owned())], "9 2º bachillerato".to_owned()));
     assert_eq!(plan("a las 9 del 1º y del 2º"), (vec![], "9 1º 2º".to_owned()));
     // A feminine ending and a day no month has are no days either.
     assert_eq!(plan("a las 9 del 1ª de mayo").0, [("mayo".to_owned(), "XXXX-05".to_owned())]);
