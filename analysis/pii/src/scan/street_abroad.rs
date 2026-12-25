@@ -145,7 +145,7 @@ pub(super) fn like_a_year(digits: &str) -> bool {
 
 /// The end of the house number at `start`: up to four digits, a second
 /// number after a hyphen (`11-13`) and a letter (`7a`).
-pub(super) fn house(text: &str, start: usize) -> Option<usize> {
+fn house(text: &str, start: usize) -> Option<usize> {
     let b = text.as_bytes();
     let run = |at: usize| b[at..].iter().take(MAX_HOUSE_DIGITS + 1).take_while(|c| c.is_ascii_digit()).count();
     let n = run(start);
@@ -205,16 +205,39 @@ pub(super) fn space_before(text: &str, end: usize) -> Option<usize> {
 /// street in front of a name come first, but for `av`, which is `of` in
 /// Swedish and Norwegian.
 pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
-    let other = || street_north::find(text, start).or_else(|| street_slavic::find(text, start));
-    match west(text, start) {
-        Some((from, _)) if text[from..].starts_with("av ") => other().or_else(|| west(text, start)),
+    let end = house(text, start);
+    let west = end.and_then(|end| west(text, start, end));
+    let other = || {
+        let at = space_before(text, start).filter(|&at| !in_running_text(&text[..at]))?;
+        end.and_then(|end| street_north::find(text, start, end, at)).or_else(|| street_slavic::find(text, start, at))
+    };
+    match west {
+        Some((from, _)) if text[from..].starts_with("av ") => other().or(west),
         found => found.or_else(other),
     }
 }
 
-/// The same in the countries of this module.
-fn west(text: &str, start: usize) -> Option<(usize, usize)> {
-    let end = house(text, start)?;
+/// Whether `before` ends in two words in lower case, or in one that starts the
+/// line. That is so before most numbers of a text (`the end of 2010`), and
+/// every northern or Slavic address has a capital or a full stop there.
+fn in_running_text(before: &str) -> bool {
+    let lower = |b: &[u8]| b.iter().rev().take_while(|c| c.is_ascii_lowercase()).count();
+    let b = before.as_bytes();
+    let (head, word) = b.split_at(b.len() - lower(b));
+    match head {
+        _ if word.is_empty() => false,
+        [] | [.., b'\n'] => true,
+        [head @ .., b' '] => {
+            let first = lower(head);
+            first > 0 && matches!(head[..head.len() - first], [] | [.., b' ' | b'\n'])
+        }
+        _ => false,
+    }
+}
+
+/// The same in the countries of this module, for the house number over
+/// `start..end`.
+fn west(text: &str, start: usize, end: usize) -> Option<(usize, usize)> {
     let digits = &text[start..end];
     let postal = postal_city(text, end);
     if let Some(end) = french(text, start, end) {

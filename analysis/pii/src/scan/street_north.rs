@@ -12,11 +12,11 @@
 mod words;
 
 use super::address::{capitalized, space};
-use super::street_abroad::{house, like_a_year, space_before, word, word_before};
+use super::street_abroad::{like_a_year, space_before, word, word_before};
 use crate::text::{on_end, on_word_start};
 use crate::window::{default_labels, is_one_of, words_before};
 use turbo_analysis_layers::PiiKind;
-use words::{FIRST_WORDS, GOES_ON, NO_STREETS, NOT_IN_A_NAME, OPENERS, PLACES, SHORT_FIRST_WORDS};
+use words::{FIRST_WORDS, GOES_ON, NO_STREETS, NOT_IN_A_NAME, OPENERS, PERSONS, SHORT_FIRST_WORDS};
 
 /// What an ending needs besides a name before it and a number after it.
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -145,6 +145,11 @@ pub(super) fn called_an_address(text: &str, from: usize) -> bool {
 
 /// `name` without `end`, in any case.
 fn without_end<'t>(name: &'t str, end: &str) -> Option<&'t str> {
+    // Most names differ in the last letter already.
+    let (last, want) = (name.bytes().next_back()?, end.bytes().next_back()?);
+    if last.is_ascii() && !last.eq_ignore_ascii_case(&want) {
+        return None;
+    }
     let mut rest = name.char_indices().rev();
     let mut cut = name.len();
     for want in end.chars().rev() {
@@ -262,8 +267,8 @@ fn names_before(text: &str, mut from: usize, most: usize) -> usize {
 }
 
 /// Where the name that ends in the word at `kind` starts: at a word such as
-/// `Norra`, `Gl.` or `S:t` before it, or at the first names of the person
-/// whose genitive `stem` is (`Birger Jarlsgatan 5`).
+/// `Norra`, `Gl.` or `S:t` before it, or at the first name of a person in
+/// [`PERSONS`] (`Birger Jarlsgatan 5`).
 fn first_words(text: &str, kind: usize, stem: &str) -> usize {
     let lower = |w: &str| w.to_lowercase();
     if let Some((first, w)) = previous(text, kind)
@@ -283,16 +288,22 @@ fn first_words(text: &str, kind: usize, stem: &str) -> usize {
         return short;
     }
     let owner = lower(stem);
-    if owner.ends_with('s') && !PLACES.contains(&owner.as_str()) { names_before(text, kind, 2) } else { kind }
+    let first = PERSONS.iter().filter(|(name, _)| *name == owner).flat_map(|(_, first)| *first).find_map(|first| {
+        let from = head.len().checked_sub(first.len())?;
+        let named = head.get(from..)?.eq_ignore_ascii_case(first) && capitalized(&text[from..]);
+        (named && on_word_start(text, from)).then_some(from)
+    });
+    first.unwrap_or(kind)
 }
 
-/// The address whose house number starts at `start`: where it starts and
-/// ends.
-pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
-    let at = space_before(text, start)?;
+/// The address whose house number is over `start..number`, after a name that
+/// ends at `at`: where it starts and ends.
+pub(super) fn find(text: &str, start: usize, number: usize, at: usize) -> Option<(usize, usize)> {
     let kind = word_before(text, at)?;
     let name = &text[kind..at];
-    let apart = APART.iter().find(|(w, _)| without_end(name, w) == Some(""));
+    // Most words before a number are longer or shorter than any of these.
+    let short = (3..=5).contains(&name.len());
+    let apart = APART.iter().filter(|_| short).find(|(w, _)| without_end(name, w) == Some(""));
     let (need, stem) = match apart {
         Some(&(_, need)) => (need, ""),
         None if capitalized(name) => ENDS
@@ -300,7 +311,6 @@ pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
             .find_map(|&(e, need)| without_end(name, e).filter(|s| !s.is_empty()).map(|stem| (need, stem)))?,
         None => return None,
     };
-    let number = house(text, start)?;
     let (end, flat) = unit(text, number);
     let code = postal_code(text, end);
     let from = if apart.is_some() {

@@ -206,7 +206,9 @@ fn czech(text: &str, at: usize) -> Option<(usize, Sign)> {
     }
     let last = word_before(text, at)?;
     let w = &text[last..at];
-    let lower = w.to_lowercase();
+    // Every kind and ending below ends in one of these.
+    let ending = |c: char| "aei\u{e1}\u{ed}AEI\u{c1}\u{cd}".contains(c);
+    let lower = if (w.len() > 3 || !w.is_ascii()) && w.ends_with(ending) { w.to_lowercase() } else { String::new() };
     let before = previous(last);
     let street = ["ulice", "ulica", "ulici"].contains(&lower.as_str());
     if street || PLACES.contains(&lower.as_str()) {
@@ -240,16 +242,15 @@ fn czech(text: &str, at: usize) -> Option<(usize, Sign)> {
     (lower.ends_with("ova") && !NO_STREETS.contains(&lower.as_str())).then_some((last, Sign::Loose))
 }
 
-/// The address whose house number starts at `start`: where it starts and
-/// ends.
-pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
-    let at = space_before(text, start)?;
+/// The address whose house number starts at `start`, after a name that ends at
+/// `at`: where it starts and ends.
+pub(super) fn find(text: &str, start: usize, at: usize) -> Option<(usize, usize)> {
     if !text[..at].ends_with(|c: char| c.is_alphabetic() || c == '.') {
         return None;
     }
+    let number = house(text, start)?;
     let polish = polish(text, at);
     let (from, sign) = polish.map(|from| (from, Sign::Street)).or_else(|| czech(text, at))?;
-    let number = house(text, start)?;
     let end = polish.and_then(|_| flat(text, number)).unwrap_or(number);
     let coded = match postal_code(text, end) {
         Some(Code::ThreeTwo | Code::TwoThree) => true,

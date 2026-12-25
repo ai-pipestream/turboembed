@@ -72,35 +72,17 @@ pub(super) const FIRST_WORDS: [&str; 39] = [
 /// The same shortened, with a full stop (`Gl. Kongevej 60`).
 pub(super) const SHORT_FIRST_WORDS: [&str; 10] = ["gl", "ndr", "sdr", "st", "sct", "skt", "n", "s", "v", "\u{f8}"];
 
-/// Genitives before an ending that belong to no person: `Kungsgatan`,
-/// unlike `Jarlsgatan`, is whole without the word before it.
-pub(super) const PLACES: [&str; 26] = [
-    "kungs",
-    "drottnings",
-    "prins",
-    "kongens",
-    "dronningens",
-    "kronprinsens",
-    "prinsens",
-    "r\u{e5}dhus",
-    "slotts",
-    "regerings",
-    "tr\u{e4}dg\u{e5}rds",
-    "kyrkog\u{e5}rds",
-    "kirkeg\u{e5}rds",
-    "j\u{e4}rnv\u{e4}gs",
-    "stations",
-    "jernbanestations",
-    "sjukhus",
-    "sykehus",
-    "hospitals",
-    "biskops",
-    "bispens",
-    "handels",
-    "tings",
-    "skogs",
-    "fiskehamns",
-    "universitets",
+/// Persons after whom a street is named in one word with its ending, and the
+/// first names that belong to it (`Birger Jarlsgatan`). Any other word before
+/// a genitive may be a city, a weekday or a person (`Stockholm Hornsgatan`).
+pub(super) const PERSONS: [(&str, &[&str]); 7] = [
+    ("jarls", &["birger"]),
+    ("johans", &["karl", "carl"]),
+    ("gustavs", &["karl", "carl"]),
+    ("gustafs", &["karl", "carl"]),
+    ("dahlbergs", &["erik"]),
+    ("ekmans", &["carl gustaf"]),
+    ("ladul\u{e5}s", &["magnus"]),
 ];
 
 /// Capitals before such a name that are no part of it.

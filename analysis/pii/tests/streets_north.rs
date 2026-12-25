@@ -8,7 +8,7 @@ use support::*;
 use turbo_pii::{Extractor, Pack, PiiDetector, PiiKind};
 
 /// The text with its address in brackets.
-const NORDIC: [&str; 106] = [
+const NORDIC: [&str; 111] = [
     // Swedish.
     "Jag bor p\u{e5} [Storgatan 5].",
     "[Storgatan 5], 111 23 Stockholm",
@@ -61,8 +61,6 @@ const NORDIC: [&str; 106] = [
     "[S\u{f8}nder Boulevardsgade 5]",
     "[Birger Jarlsgatan 5]",
     "Kontoret p\u{e5} [Birger Jarlsgatan 5], Stockholm",
-    "[Erik Dahlbergsgatan 5]",
-    "[Carl Gustaf Ekmansgatan 5]",
     "[S:t Eriksgatan 48]",
     "[Gl. Kongevej 60]",
     "[Kongens Nytorv 5], 1050 K\u{f8}benhavn K",
@@ -73,6 +71,13 @@ const NORDIC: [&str; 106] = [
     "Bes\u{f6}k [Rosenlundsgatan 5].",
     "Adress [Rosenlundsgatan 5]",
     "Stockholm [Kungsgatan 5]",
+    "Stockholm [Hornsgatan 5]",
+    "birger [Jarlsgatan 5]",
+    "NyBirger [Jarlsgatan 5]",
+    "XS:t [Eriksgatan 5]",
+    "[Paul ALL\u{c9} 5], 1820 Frederiksberg",
+    "Fredag [Hornsgatan 5]",
+    "Anna Svensson [Birger Jarlsgatan 5]",
     "Anna Berg [Storgatan 5]",
     "Vi [Vester Voldgade 12]",
     "ritad av [Storgatan 5]",
@@ -129,7 +134,7 @@ const NORDIC: [&str; 106] = [
     "[Karl Johans gate 22] and gate 22",
 ];
 
-const SLAVIC: [&str; 56] = [
+const SLAVIC: [&str; 58] = [
     // Polish.
     "[ul. Marsza\u{142}kowska 12], 00-590 Warszawa",
     "Mieszkam przy [ul. Marsza\u{142}kowskiej 12 m. 4].",
@@ -184,6 +189,8 @@ const SLAVIC: [&str; 56] = [
     "[Pod Ka\u{161}tany 3], 160 00 Praha",
     "[U Lu\u{17e}ick\u{e9}ho semin\u{e1}\u{159}e 5], 118 00 Praha",
     "[V\u{e1}clavsk\u{e9} n\u{e1}m. 5], 110 00 Praha",
+    "[HLAVN\u{c1} ULICA 12]",
+    "[Hlavn\u{ed} ulici 12]",
     "[Vinohradsk\u{e1} 12], 12000 Praha 2",
     "[N\u{e1}rodn\u{ed} t\u{159}. 5], 110 00 Praha 1",
     "[ulice Hlavn\u{ed} 5], Brno",
@@ -194,7 +201,7 @@ const SLAVIC: [&str; 56] = [
     "\u{feff}\u{158}\u{ed}p: [V\u{e1}clavsk\u{e9}\u{a0}n\u{e1}m\u{11b}st\u{ed}\u{a0}1],\u{a0}110 00\u{a0}Praha",
 ];
 
-const NOT_FOUND: [&str; 142] = [
+const NOT_FOUND: [&str; 145] = [
     // Counts, measures, times and years after a street.
     "P\u{e5} Storgatan 12 personer skadades",
     "Storgatan 30 km/h",
@@ -278,6 +285,7 @@ const NOT_FOUND: [&str; 142] = [
     "Paul all\u{e9} 5",
     // Names of places and people, and words of trade, in the same letters.
     "Albirex Niigata 3",
+    "Niigata 3, 12345 Berlin",
     "Niigata 2-1",
     "Yamagata 3",
     "Yuji Nagata 5",
@@ -323,6 +331,8 @@ const NOT_FOUND: [&str; 142] = [
     "Praha 5",
     "Sparta 3, Slavia 2",
     "V\u{e1}clavsk\u{e9} n\u{e1}m\u{11b}st\u{ed} 1",
+    "na n\u{e1}m. 5, 110 00 Praha",
+    "ul. D\u{142}uga i 5",
     "N\u{e1}rodn\u{ed} 5",
     "Druh\u{e1} 12, 120 lid\u{ed}",
     "5. t\u{159}\u{ed}da 3",
@@ -371,6 +381,10 @@ fn assert_addresses(sources: &[&str]) {
 #[test]
 fn swedish_danish_norwegian_and_finnish_addresses() {
     assert_addresses(&NORDIC);
+    assert_addresses(&["[Erik Dahlbergsgatan 5]", "[Carl Gustaf Ekmansgatan 5]", "[Magnus Ladul\u{e5}sgatan 5]"]);
+    for name in ["Johans", "Gustavs", "Gustafs"] {
+        assert_addresses(&[&format!("[Karl {name}gatan 5]"), &format!("[Carl {name}gatan 5]")]);
+    }
 }
 
 #[test]

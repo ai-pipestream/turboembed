@@ -1277,7 +1277,10 @@ to a trained head.
     (`Storgatan 5`, `Østergade 12`, `Storgata 5`), or `gata`, `väg`, `vej`
     or `vei` after a genitive (`Olof Palmes gata 5`). Words such as `Norra`,
     `Vester`, `Gl.`, `S:t` or `Pieni` before the name belong to it, and so do
-    a person's first names (`Birger Jarlsgatan 5`). A Danish floor and
+    the first names of a few persons many streets are named after (`Birger
+    Jarlsgatan 5`, `Erik Dahlbergsgatan 5`; `PERSONS` in
+    `analysis/pii/src/scan/street_north/words.rs`). Any other word before the name stays out
+    (`Stockholm Hornsgatan 5`). A Danish floor and
     side (`14, 2. th`), a Finnish flat (`12 A 4`) and a Swedish `lgh 1102`
     belong to the address. Endings that other words share need a postal
     code in a layout of their country and a city, or a word such as
@@ -1302,8 +1305,12 @@ to a trained head.
     them: names with `náměstí`, `nám.`, `třída`, `tř.` or `nábřeží`, names of
     one word in `á`, `í` or `ova` (`Vinohradská`, `Karlova`), and names of two
     or three words after a preposition (`Na Příkopě 12`, `U Lužického
-    semináře 5`). `Vinohradská 12` with neither is not found, nor is any
-    other name with both (`Jiřího z Poděbrad 5, 130 00 Praha 3`).
+    semináře 5`). The postal code has its space (`Karlova 12, 120 00 Praha
+    2`); five digits together, as many countries write them, are taken only
+    after a name with `náměstí` or one of the words like it, or in `á` or `í`
+    (`Vinohradská 12, 12000 Praha 2`, but not `Karlova 12, 12000 Praha 2` or
+    `Na Příkopě 12, 11000 Praha 1`). `Vinohradská 12` with neither is not
+    found, nor is any other name with both (`Jiřího z Poděbrad 5, 130 00 Praha 3`).
   - After a northern, Polish or Czech number only a name, punctuation or one
     of a list of words may follow (`Storgatan 5 är stängd`, `ul. Długa 7
     tel. 22 555 01 23`, `Drottninggatan 5 klockan 10`). `Storgatan 12
@@ -1324,7 +1331,10 @@ to a trained head.
   languages and nothing in the English texts: Danish DDT 7, Swedish
   Talbanken 4, Norwegian Bokmål 4, Finnish FTB 2 and Slovenian SSJ 1
   (`ulica` is Slovenian too). All were read by hand, and each is an address.
-  Polish and Czech were not measured on running text of their own.
+  In the Polish and Czech PUD treebanks, 1,000 sentences each of news and
+  Wikipedia, no rule for any kind reports anything. They hold next to no
+  addresses or numbers of persons, so this shows that the rules add no false
+  mention there, not how many they find.
 
 `age` is low severity and `street-address` medium; both are suggested a
 label rewrite and are masked keeping separators. Neither needs a label
