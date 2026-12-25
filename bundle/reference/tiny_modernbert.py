@@ -16,7 +16,10 @@ for the upstream checkpoint, so reference.py runs on it as on the real
 model. Run it in the reference container, then run reference.py on the
 directory it writes.
 
-Arguments: the tokenizer.json to use, and the directory to write.
+Arguments: the tokenizer.json to use, the directory to write, and
+optionally the gate's activation, `gelu` (the default, as above) or
+`silu`, which testdata/tiny-modernbert-silu-reference was made with
+(Granite Embedding R2 multilingual's ModernBERT gates with SiLU).
 """
 
 import json
@@ -52,7 +55,9 @@ def sentence_transformers_files(out, dim, max_seq):
             f.write("\n")
 
 
-def main(tokenizer_json, out):
+def main(tokenizer_json, out, activation="gelu"):
+    if activation not in ("gelu", "silu"):
+        raise SystemExit(f"activation {activation!r}: gelu or silu")
     torch.manual_seed(0)
     tok = PreTrainedTokenizerFast(
         tokenizer_file=tokenizer_json,
@@ -61,7 +66,7 @@ def main(tokenizer_json, out):
     )
     cfg = ModernBertConfig(
         vocab_size=len(tok), hidden_size=32, intermediate_size=48, num_hidden_layers=3, num_attention_heads=2,
-        hidden_activation="gelu", max_position_embeddings=64, norm_eps=1e-5, norm_bias=False,
+        hidden_activation=activation, max_position_embeddings=64, norm_eps=1e-5, norm_bias=False,
         global_attn_every_n_layers=3, local_attention=8, global_rope_theta=160000.0, local_rope_theta=10000.0,
         pad_token_id=tok.pad_token_id, bos_token_id=tok.bos_token_id, eos_token_id=tok.eos_token_id,
         cls_token_id=tok.cls_token_id, sep_token_id=tok.sep_token_id, classifier_pooling="mean", initializer_range=0.2,

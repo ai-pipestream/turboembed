@@ -68,9 +68,13 @@ fn before_adverbs(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> Option
 
 /// The start of the word of prose at token `k`, or of the negation right
 /// before it on its line, which bars the bound after them (`no sale antes de
-/// 9.30 hoy`).
+/// 9.30 hoy`). A `nunca` that compares is shown with what it compares (`más
+/// que nunca desde 9.30`), as alone it bars the bound.
 fn prose_start(text: &str, starts: &[u32], ends: &[u32], k: usize) -> usize {
     let is = |i: usize, word: &str| folded_word_eq(token_at(text, starts, ends, i), word);
+    if turbo_grammar::lang::es::compares(k, is) {
+        return starts[k.saturating_sub(3)] as usize;
+    }
     let negated = turbo_grammar::lang::es::negated_word(k, is)
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, k - 1..k);
     starts[k - usize::from(negated)] as usize
@@ -104,8 +108,8 @@ fn barred_bound(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> Option<u
 }
 
 /// The most tokens from a time back to the relation word of its bound
-/// (`nunca antes del 5 de mayo de 2020`).
-const BOUND_REACH: usize = 12;
+/// (`nunca desde el 5 de mayo de 2020 a las 9 de la mañana hasta las 11`).
+const BOUND_REACH: usize = 16;
 
 /// Whether the time at token `lo` lies in a Spanish bound that a negation
 /// bars: only words and figures of a date or a clock stand between it and
@@ -116,9 +120,16 @@ pub(super) fn in_barred_bound(text: &str, starts: &[u32], ends: &[u32], lo: usiz
     let dated = |k: usize| {
         let word = token_at(text, starts, ends, k);
         word.starts_with(|c: char| c.is_ascii_digit())
-            || ["de", "del", "a", "al", "el", "la", "las", "y", "media", "cuarto", "hoy", "ayer", "manana"]
-                .iter()
-                .any(|w| folded_word_eq(word, w))
+            || ["y", "media", "h", "am", "pm", "punto"].iter().any(|w| folded_word_eq(word, w))
+            || folded_word_eq(word, "en") && k + 1 < starts.len() && folded_word_eq(token_at(text, starts, ends, k + 1), "punto")
+            // These open a phrase of their own (`nunca antes de las 9 en 2020`).
+            || !["o", "para", "entre", "en", "que"].iter().any(|w| folded_word_eq(word, w))
+                && crate::lang_model::is_time_ctx(
+                    text,
+                    starts[k] as usize,
+                    ends[k] as usize,
+                    crate::lang_model::is_es_time_trigger(word, false),
+                )
             || crate::lang_model::with_lowercase(word, |w| {
                 crate::lang_model::is_es_month(w, false) || crate::clock_window::is_es_weekday(w)
             })
@@ -329,4 +340,32 @@ pub(super) fn after_spanish_figure(text: &str, starts: &[u32], ends: &[u32], lo:
         Some(_) => Some(ends[hi] as usize),
         None => ((ends[last] as usize) < text.len()).then_some(text.len()),
     }
+}
+
+/// Whether a Spanish window ends in `horas siguientes`. `Siguientes`
+/// already opens a time window. Its event can start just outside the
+/// window in `siguientes a la cirugía`.
+pub(super) fn ends_in_following_hours(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    let word = |i: usize, w: &str| token(i).eq_ignore_ascii_case(w);
+    (lo..hi).rev().take(3).any(|i| {
+        i > lo && (word(i, "siguiente") || word(i, "siguientes")) && (word(i - 1, "h") || hour_word(token(i - 1)))
+    })
+}
+
+/// An hour word that a window can end in, long or short (`horas`, `hrs`).
+pub(super) fn hour_word(word: &str) -> bool {
+    ["hora", "horas", "hrs", "hs"].iter().any(|unit| word.eq_ignore_ascii_case(unit))
+}
+
+/// Whether a window ends in an hour and a half (`24 horas y media`), or
+/// in one with its `de` or `del` behind it.
+pub(super) fn ends_in_hour_half(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    let word = |i: usize, w: &str| token(i).eq_ignore_ascii_case(w);
+    let tail = if hi > lo + 1 && (word(hi - 1, "de") || word(hi - 1, "del")) { hi - 1 } else { hi };
+    tail >= lo + 3
+        && folded_word_eq(token(tail - 1), "media")
+        && word(tail - 2, "y")
+        && crate::spanish_clock::hour_unit(token(tail - 3))
 }

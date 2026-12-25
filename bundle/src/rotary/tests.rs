@@ -94,6 +94,21 @@ fn mutate(c: &Value, path: &str, value: Option<Value>) -> Value {
     c
 }
 
+/// Granite Embedding R2 multilingual's ModernBERT gates with SiLU: its
+/// config's `hidden_activation` is `silu`, which agrees with
+/// ACTIVATION_SILU and not with GELU, and GELU's config not with SiLU.
+#[test]
+fn modernbert_s_silu_gate_agrees_with_activation_silu_only() {
+    let silu = mutate(&parse(MODERNBERT), "/hidden_activation", Some(json!("silu")));
+    let mut m = modernbert();
+    m["architecture"]["activation"] = "ACTIVATION_SILU".into();
+    assert_eq!(agrees(&silu, &m), Ok(()));
+    let e = agrees(&silu, &modernbert()).unwrap_err();
+    assert!(e.contains("activation"), "{e}");
+    let e = agrees(&parse(MODERNBERT), &m).unwrap_err();
+    assert!(e.contains("activation"), "{e}");
+}
+
 #[test]
 fn each_unsupported_modernbert_key_is_refused_by_name() {
     let c = parse(MODERNBERT);

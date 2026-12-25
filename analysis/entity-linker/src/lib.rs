@@ -48,6 +48,7 @@ pub mod scorer;
 pub mod similarity;
 mod snapshot;
 mod validate;
+pub mod vocabulary_capture;
 
 pub use consolidate::{ConsolidatorConfig, EntityConsolidator};
 pub use kb::{CatalogError, KbEntity, KnowledgeBase};

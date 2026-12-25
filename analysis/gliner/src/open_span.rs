@@ -80,7 +80,7 @@ impl Runner {
         let (mut ids, mut spans) = (Vec::new(), Vec::new());
         self.tokenizer.encode_spans(word, BARE, &mut ids, &mut spans).map_err(|e| e.message)?;
         if ids.is_empty() {
-            ids.push(self.tokenizer.unk_id);
+            ids.push(self.tokenizer.empty_word_id());
         }
         ids.truncate(self.width);
         Ok(ids)

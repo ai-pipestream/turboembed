@@ -292,21 +292,58 @@ fn relation_word(c: &Ctx<'_>, k: usize) -> bool {
 /// from one time to another is no such bound (`nunca desde el lunes hasta
 /// el viernes`). A `no` before a sign bars the bound alone (`no > 9:30`).
 fn drops_a_negation(node: &Node, c: &Ctx<'_>) -> bool {
-    if matches!(node.dim, RANGE | TRANGE | LRANGE) {
-        return false;
-    }
     if sign(c, c.start) && (no_before(c, c.start) || denied(c, c.start)) {
         return true;
     }
     let start = cue_start(c);
     // `a partir de` and `más tarde de` open two words before the time.
     let opens = (start..c.end.min(c.start + 2)).take_while(|&k| cue_word(c, k)).any(|k| relation_word(c, k));
-    opens && denied(c, start) || rests_in_a_barred_bound(node, c)
+    opens && denied(c, start)
+        || rests_in_a_barred_bound(node, c)
+        || rests_in_a_barred_range(node, c)
+        || ends_a_barred_bound(node, c, start)
+}
+
+/// The dimensions of a range from one time to another.
+const SPANS: [Dim; 3] = [RANGE, TRANGE, LRANGE];
+
+/// Whether the mention opens inside a range that a negation bars (`el
+/// viernes` in `nunca desde el lunes hasta el viernes`). A day after a
+/// clock stands on its own, as after a barred bound (`nunca desde las 9
+/// del 15 hasta las 11`).
+fn rests_in_a_barred_range(node: &Node, c: &Ctx<'_>) -> bool {
+    let day = matches!(node.dim, DATE | HOL | WD | DOM);
+    let after_clock = |from: usize| {
+        (from..c.start)
+            .any(|i| [CLOCK, TPOINT, ATPOINT].iter().any(|&dim| c.nodes_at(i, dim).any(|n| n.end as usize <= c.start)))
+    };
+    (c.start.saturating_sub(BOUND_REACH)..=c.start).any(|k| {
+        barred_from(c, k)
+            && SPANS.iter().any(|&dim| c.nodes_at(k, dim).any(|range| range.end as usize > c.start))
+            && !(day && after_clock(k))
+    })
+}
+
+/// Whether the mention gives a barred bound its other end, where the two
+/// make no range (`hasta las 11:30` in `nunca desde navidad hasta las
+/// 11:30`). It opens at `start` with its relation words.
+fn ends_a_barred_bound(node: &Node, c: &Ctx<'_>, start: usize) -> bool {
+    barred_bound_around(c, |_, bound| {
+        let end = bound.end as usize;
+        (start..node.end as usize).contains(&end) && c.word(end) == "hasta"
+    })
+}
+
+/// Whether a negation bars the time that opens at lexeme `k`, before the
+/// relation words that lead to it (`nunca desde el`).
+fn barred_from(c: &Ctx<'_>, k: usize) -> bool {
+    let open = (0..k).rev().take_while(|&i| cue_word(c, i)).last().unwrap_or(k);
+    (open..k + 2).take_while(|&i| cue_word(c, i)).any(|i| relation_word(c, i)) && denied(c, open)
 }
 
 /// The most lexemes from a relation word to the last time in its bound
-/// (`antes de las 5 de la tarde del lunes`).
-const BOUND_REACH: usize = 12;
+/// (`desde el 5 de mayo de 2020 a las 9 de la mañana hasta las 11`).
+const BOUND_REACH: usize = 16;
 
 /// Whether the mention is a later part of the time that a barred bound
 /// takes (`2020` in `nunca antes de mayo de 2020`). A day after a clock

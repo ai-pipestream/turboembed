@@ -27,7 +27,9 @@ impl Tokenizer {
             Some(_) => Value::Null,
             None => serde_json::from_slice(&bytes).map_err(|e| invalid(format!("{file}: {e}")))?,
         };
-        let unk = t.special_tokens.iter().find(|s| s.role == SpecialRole::Unk).expect("validated");
+        // Every kind but bpe has one (validated).
+        let unk = t.special_tokens.iter().find(|s| s.role == SpecialRole::Unk);
+        let unk_of = || unk.expect("validated: only a bpe tokenizer may have no SPECIAL_UNK");
 
         let kind = match (&t.wordpiece, &t.unigram, &t.bpe) {
             (Some(w), ..) => {
@@ -36,7 +38,7 @@ impl Tokenizer {
                 if model["type"] != "WordPiece" {
                     return Err(invalid(format!("{file}: model.type is {}, not WordPiece", model["type"])));
                 }
-                if model["unk_token"] != unk.content.as_str() {
+                if model["unk_token"] != unk_of().content.as_str() {
                     return Err(disagree("model.unk_token"));
                 }
                 if model["continuing_subword_prefix"] != w.continuing_prefix.as_str() {
@@ -105,8 +107,8 @@ impl Tokenizer {
                     max_chars_per_word: w.max_chars_per_word as usize,
                 }
             }
-            (None, Some(u), _) => Kind::Unigram(Unigram::parse(file, &json, u, unk.id)?),
-            (None, None, Some(b)) => Kind::Bpe(Bpe::parse(file, &json, b, unk.id)?),
+            (None, Some(u), _) => Kind::Unigram(Unigram::parse(file, &json, u, unk_of().id)?),
+            (None, None, Some(b)) => Kind::Bpe(Bpe::parse(file, &json, b, unk.map(|s| s.id))?),
             (None, None, None) => {
                 let spec = t.sentencepiece.as_ref().expect("validated");
                 let sp = SentencePiece::parse(&bytes).map_err(|e| invalid(format!("{file}: {}", e.message)))?;
@@ -121,11 +123,11 @@ impl Tokenizer {
                         spec.algorithm
                     )));
                 }
-                if sp.unk_id() != unk.id {
+                if sp.unk_id() != unk_of().id {
                     return Err(invalid(format!(
                         "{file}: the model's unknown piece is id {}, manifest.json says {}",
                         sp.unk_id(),
-                        unk.id
+                        unk_of().id
                     )));
                 }
                 Kind::SentencePiece(Box::new(sp))
