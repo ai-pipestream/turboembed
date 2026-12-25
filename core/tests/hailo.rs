@@ -416,6 +416,24 @@ fn every_row_of_a_full_batch_keeps_its_own_vector() {
     }
 }
 
+/// A text's vector does not depend on what it is batched with. A dropped key
+/// can keep a small share of the attention at 8 bits, so what a frame holds
+/// past its text must not come from the longer ones beside it. "7" changed so
+/// on the NER HEF, "thanks" on MiniLM's and the last on BGE-small's 256-token
+/// one.
+#[test]
+#[ignore = "needs a Hailo device and TURBO_TEST_BUNDLE with a HEF for it"]
+fn a_short_text_keeps_its_vector_beside_a_long_one() {
+    let l = on_hailo();
+    let s = Session::create(l.m, Some(&session_desc(2, 0, TURBO_PRECISION_MODEL))).unwrap();
+    let long = "The harbor master wrote down every ship that came in. ".repeat(9);
+    let changed: Vec<_> = ["7", "thanks", "how much", "Ada Lovelace", "Marie Curie was born in Warsaw."]
+        .into_iter()
+        .filter(|t| s.embed(&[t], None).unwrap()[0] != s.embed(&[t, &long], None).unwrap()[0])
+        .collect();
+    assert!(changed.is_empty(), "another vector beside a long text: {changed:?}");
+}
+
 /// Separately loaded models on one vdevice take turns, so concurrent callers
 /// cannot abort each other's streams. Both compute the same vectors.
 #[test]

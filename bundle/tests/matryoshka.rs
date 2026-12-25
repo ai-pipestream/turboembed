@@ -96,7 +96,7 @@ fn converted(r: &Recipe, bundle: &Path) -> Vec<(String, Value)> {
                 match &c.container {
                     Some(k) => (
                         b"a compiled Hailo graph, as far as sealing is concerned".as_slice(),
-                        json!({ "tool": "hailo-dataflow-compiler", "tool_version": "5.4.0", "settings": ["hw_arch=hailo10h", "seq=128"] }),
+                        json!({ "tool": "hailo-dataflow-compiler", "tool_version": "5.5.0", "settings": ["hw_arch=hailo10h", "seq=128"] }),
                         k.clone(),
                     ),
                     None => (

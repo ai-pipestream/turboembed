@@ -93,7 +93,10 @@ device.
   the embedding of each token is gathered from the table on the host and
   quantized as it is written into the frame, and the bias is 0 for a
   key the mask keeps and -100 for one it drops, the same for every head
-  and query. The frames go through `run_async` in a ring, so one
+  and query. Past the text's last kept token the frame repeats the row of
+  its first one. An 8-bit softmax can leave a dropped key a small share, so
+  a text's vector is the same whatever it is batched with only because the
+  rest of its frame is. The frames go through `run_async` in a ring, so one
   fills on the host while the other runs, and each frame's hidden states
   are dequantized, pooled (mean over the mask, the first token, or the
   last live one), cut to `output_dim`, and normalized on the host as the
@@ -231,8 +234,8 @@ reaches a cosine of 0.953 or more against the F32 reference, the 65
 held-out texts described below reach 0.958 or more against the CPU, and
 `hailortcli run2` runs it at 113 frames/s, the same on HailoRT 5.1.1 and
 5.5.0. Quantized on the short MiniLM texts alone, the compiler's emulator
-gave 0.68 on a 128-token passage. With BGE-base's 16-bit layers the
-held-out texts reach 0.975, at 91 frames/s.
+gave 0.68 on a 128-token passage. With 16-bit residual adds and
+normalizations the held-out texts reach 0.975, at 91 frames/s.
 
 That 8-bit HEF fails the token check: reference case 5, token 1, is at
 0.8906. The recipe's HEF is now compiled as MiniLM's is: Dataflow
@@ -294,42 +297,56 @@ HEF (`f64ab0d9`) at 0.9224, 13 of 16, and the Hailo-8 HEF (`8f9da0c6`) at
 0.922.
 
 `bundle/recipes/bge-small-en-v1.5-hailo-s256.json` is BGE-small for longer
-texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens and is 8-bit
-throughout. It is a recipe of its own because the loader takes the first
-artifact for the device's `target`, so a bundle runs one frame length. Its
-calibration texts
+texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens. It is a recipe
+of its own because the loader takes the first artifact for the device's
+`target`, so a bundle runs one frame length. Its calibration texts
 (`bundle/recipes/bge-small-en-v1.5.hailo10h-s256-calibration.jsonl`) are
 the 128-token HEF's and 30 passages of 36 MiniLM texts joined, so that
-every position is calibrated. On a Hailo-10H with HailoRT 5.1.1 (nDCG@10
-by `turbo-eval`, 1,406 queries, the CPU held to the same token limit):
+every position is calibrated. 5.4.0 compiled it at 8 bits throughout. That
+HEF fails the token check, so the recipe's is now compiled by 5.5.0 with
+`"outliers": "split"` (see
+[Loud feed-forward neurons](#loud-feed-forward-neurons)). On a Raspberry Pi 5
+with a Hailo-10H (HailoRT and firmware 5.5.0, 2026-12-23 and 24), at the
+default `compiler_optimization`:
+
+| Hailo-10H HEF, 256 tokens | Token vectors | Minimum pooled cosine | Conformance | `run2` | batch 32 |
+|---|---|---|---|---|---|
+| 5.4.0, 8-bit (`89709c6e`, manifest `7e2f3854`) | fail, 0.9183 on case 3 | 0.9649 | 15 of 16 | 58.8 | 148 |
+| 5.5.0, 16-bit normalizations (`2b753537`) | fail, 0.9294 on case 3 | 0.9686 | 15 of 16 | 76.5 | 189 |
+| 5.5.0, 16-bit adds and normalizations (`236baa5e`) | minimum 0.9541 | 0.9781 | 16 of 16 | 54.9 | 145 |
+| 5.5.0, the loud neurons split off (`f59f4245`, manifest `4765923e`) | minimum 0.9817 | 0.9890 | 16 of 16 | 71.3 | 183 |
+
+What the longer window is for, with the 8-bit HEFs of 5.4.0 on HailoRT
+5.1.1 (nDCG@10 by `turbo-eval`, 1,406 queries, chunks of at most 126 and 254
+tokens, the CPU held to the same limit):
 
 | HEF | worst reference case | `run2` frames/s | ArguAna, Hailo-10H | ArguAna, CPU F32 | embedding ArguAna |
 |---|---|---|---|---|---|
 | `hef-hailo10h-s128` | 0.953 | 113 | 0.519 | 0.538 | 100 s |
 | `hef-hailo10h-s256` | 0.965 | 59 | 0.593 | 0.609 | 168 s |
 
-The 128-token row is the 8-bit HEF of 5.4.0. The chunks were at most 126 and 254 tokens. The 256-token HEF costs about
-twice as much per frame, so short texts run faster on the 128-token one.
+The recipe's HEF of 5.5.0 (`f59f4245`) gives 0.597 with the longer window,
+and embeds the set in 142 s (HailoRT 5.5.0). A 256-token frame still takes
+longer than a 128-token one, so short texts run faster on the 128-token HEF.
 
-BGE-base's recipe lists
-`"a16": ["ew_add", "normalization"]`: `hef_compile.py --a16` keeps the
-residual adds and the normalizations at 16-bit activations and weights,
-and the report says `a16=ew_add,normalization`. The calibration texts are the
-MiniLM texts, 30 passages of six of them joined, and eight texts of one
-word or none: quantized on the short texts alone, BGE-base gave a cosine
-as low as 0.59 to the CPU's vectors on held-out sentences and 0.65 on
-128-token passages. With both, on a Hailo-10H, every reference case
-reaches a cosine of 0.933 or more against the F32 reference, 65
-held-out texts (empty and one-word texts, sentences, BGE queries and
-128-token passages) reach 0.944 or more against the CPU, and
-`hailortcli run2` runs the HEF at 57 frames/s. A 12-layer BERT feeds one attention bias to every layer, and the
+BGE-base's Hailo-10H HEF is compiled with `"outliers": "split"` (see
+[Loud feed-forward neurons](#loud-feed-forward-neurons)). The calibration
+texts are the MiniLM texts, 30 passages of six of them joined, and eight
+texts of one word or none: quantized on the short texts alone, BGE-base
+gave a cosine as low as 0.59 to the CPU's vectors on held-out sentences
+and 0.65 on 128-token passages.
+
+A 12-layer BERT feeds one attention bias to every layer, and the
 compiler's first partition can place that input's reshape after a layer
 that reads it (`Context-Partition topology error`). `hef_compile.py`
 then compiles once more with the layer-bucket context partition that
 `compile_deberta.py` uses, and the HEF's report lists the extra
-`context_switch_param` line. `bundle/recipes/dslim-bert-base-ner-hailo.json`
-is a second build of `dslim/bert-base-NER` with a Hailo-10H HEF made this
-way. Its upstream ONNX export ends in the token classifier (the recipe's `onnx-f32`, which no backend runs and which is declared `OUTPUT_HIDDEN_STATES` because the manifest has no logits value, gives those logits), so
+`context_switch_param` line. 5.4.0 needed that for the NER model below;
+5.5.0 with one row of bias compiles both 12-layer models at the first
+try.
+
+`bundle/recipes/dslim-bert-base-ner-hailo.json` is a second build of
+`dslim/bert-base-NER` with a Hailo-10H HEF. Its upstream ONNX export ends in the token classifier (the recipe's `onnx-f32`, which no backend runs and which is declared `OUTPUT_HIDDEN_STATES` because the manifest has no logits value, gives those logits), so
 `hef_compile.py` cuts the export at the classifier's input, the last
 layer's hidden states, and the report says `output=classifier_input`. The
 classifier runs on the host from `weights-f32`, as it does for every
@@ -339,19 +356,153 @@ another shape (a `Gemm`, the table as the `MatMul`'s first operand, a
 bias from a `Constant` node) is refused, so it cannot be compiled into
 the HEF as if the export were an encoder's. Its calibration texts are 180 sentences with names from
 the public-domain workbench samples
-(`bundle/recipes/dslim-bert-base-ner.hailo-calibration.jsonl`). The compiler is not the
-same for every chip: the Hailo-10H's is the 5.x line
-(`bundle/hailo/Dockerfile`, image `turbo-hailo-dfc`), the Hailo-8's and
-Hailo-8L's the 3.x line on Python 3.10 (`bundle/hailo/Dockerfile.hailo8`,
-image `turbo-hailo-dfc3`). Each runs the same `hef_compile.py`, with the
-artifact's `target` as the compiler's architecture. A HEF made by a 3.x
-compiler loads in HailoRT 4.x; 3.34.0 makes HEFs that HailoRT 4.23.0
-runs.
+(`bundle/recipes/dslim-bert-base-ner.hailo-calibration.jsonl`), and it is
+compiled with `"outliers": "split"` (see
+[Loud feed-forward neurons](#loud-feed-forward-neurons)). On two
+Raspberry Pi 5 boards with a Hailo-10H (HailoRT and firmware 5.5.0,
+2026-12-23 and 24) every HEF below gives the names the CPU gives on
+the texts of `a_device_finds_the_names_the_cpu_finds`
+(`analysis/namefind-dl/tests/device.rs`): plain sentences, letters
+outside ASCII, a combining mark, emoji, punctuation, texts without a name
+and one longer than a chunk of words. Only the last HEF, which the recipe
+names, passes the token check and the test's bound of 0.05 on the
+probabilities:
+
+| Hailo-10H HEF | Token vectors | Largest probability difference from the CPU, word decoding | piece decoding | `run2` | batch 32 |
+|---|---|---|---|---|---|
+| 5.4.0, full bias (`2d32ff41`, one board) | fail, 0.9116 on case 1 | 0.011 over 34 names | 0.12 over 38 names | 64.0 | 213 |
+| 5.5.0, one row (`dff694a2`, manifest `1ea7d7b4`) | fail, 0.9116 on case 1 | 0.011 over 34 names | 0.12 over 38 names | 63.6 | 227 |
+| 5.5.0, one row, the loud neurons split off (`097a9bff`, manifest `7cd21ac0`) | minimum 0.9716 | 0.0017 over 34 names | 0.016 over 38 names | 58.5 | 214 |
+
+The CPU gives each of these names 0.9 or more. Where it is less sure, the
+rounding shows more: in piece decoding "Zo" of "Zoë" has 0.51 on the CPU and
+0.60 on the device, and in word decoding a name in the middle of a
+broken-off sentence has 0.77 and 0.72. The names were the CPU's in every
+text tried.
+
+A call's time on one of those boards, and the memory of the process
+(`analysis/namefind-dl/examples/device_timing.rs`, 128 tokens, word decoding):
+
+| | Hailo-10H (`097a9bff`) | of that, CPU time of the host | CPU, F32, 4 threads |
+|---|---|---|---|
+| a sentence of 16 words | 35.7 ms | 0.8 ms | 82 ms |
+| 8 of them in one call | 129 ms | 7 ms | 476 ms |
+| 40 of them as one text | 258 ms | 32 ms | 4,652 ms |
+| peak resident memory | 600 MiB | | 799 MiB |
+
+A Hailo-10H encodes every row twice and compares the two answers, so one
+sentence takes two frames of 17.1 ms.
+
+The compiler is not the same for every chip. Every Hailo-10H recipe names
+Dataflow Compiler 5.5.0 (`bundle/hailo/Dockerfile`, image
+`turbo-hailo-dfc`), the Hailo-8's and Hailo-8L's 3.34.0 on Python 3.10
+(`bundle/hailo/Dockerfile.hailo8`, image `turbo-hailo-dfc3`), the newest
+of the 3.x line that Hailo's Model Zoo names for those chips (v2.20.0,
+October 2026). Each runs the same `hef_compile.py`, with the artifact's
+`target` as the compiler's architecture. A HEF made by a 3.x compiler
+loads in HailoRT 4.x; 3.34.0 makes HEFs that HailoRT 4.23.0 runs.
+
+5.5.0 cannot stand in for 3.34.0. It refuses `hailo8l` ("Please use
+Dataflow Compiler v3.x instead") and takes `hailo8` only with
+`allow_hailo8()` in the model script. It then quantizes the model and
+stops in the allocator with `allocator_param(automatic_reshapes):
+unexpected/unsupported HW arch 8`. MiniLM stops there with
+`automatic_reshapes` at its default and at `disabled`, and so does a
+network of two convolutions, which compiles for the Hailo-10H, with
+`automatic_resize_reshapes` at `disabled` as well (2026-12-23).
 
 A HEF is compiled for one architecture (`target`) and a fixed frame:
 `fixed_seq` tokens, one row. A case longer than `fixed_seq` is refused
 with `TURBO_E_CAPACITY`. The backend loads the HEF whose `target` is the
 device's `arch`.
+
+### Loud feed-forward neurons
+
+In each feed-forward block of a BERT encoder a few of the neurons between
+the two dense layers are far louder than the rest, on a few tokens only
+([CLS], [SEP], a full stop). The compiler gives an 8-bit tensor one range
+for all its channels, and an 8-bit table one step for all its weights, so
+those neurons set the rounding of all the others. In BGE-base's sixth block
+one neuron has a weight of 8.2, where the largest weight of the median
+neuron is 0.15. A newer compiler, more calibration texts and 16-bit residual
+adds and normalizations do not cure that: BGE-base's lowest token vector
+stays under the floor with all three.
+
+`"outliers": "split"` in a recipe (`hef_compile.py --outliers split`,
+`bundle/hailo/outliers.py`) takes the eight loudest neurons of each block, by
+their activation over the calibration texts, out of the block and gives them
+two small tables of their own at 16 bits, with the activation between them,
+whose output is added to the block's. Everything else they pass through is at
+16 bits too: the residual adds, the add of the word rows and the positions,
+and the normalizations. The adds of the attention bias stay at 8 bits: with
+`heads * seq` values a token they are the largest tensors of the graph. The
+encoder computes the same function: the script checks the changed graph
+against the export before it compiles it. The report says `outliers=split`.
+
+On Raspberry Pi 5 boards with a Hailo-10H (HailoRT and firmware 5.5.0,
+2026-12-23 and 24), at the default `compiler_optimization`; frames a second
+from `hailortcli run2`, one frame at a time and with `--batch-size 32`:
+
+| Hailo-10H HEF of BGE-base | Token vectors | Minimum pooled cosine | Conformance | `run2` | batch 32 |
+|---|---|---|---|---|---|
+| 5.4.0, 16-bit adds and normalizations (`df2382e7`) | fail, 0.9230 on case 1 | 0.9333 | 15 of 16 | 57.1 | 199 |
+| 5.5.0, the same with one row of bias (`05e81221`) | fail, 0.9230 on case 1 | 0.9333 | 15 of 16 | 57.2 | 202 |
+| 5.5.0, all feed-forward layers at 16 bits too (`a00576d1`) | minimum 0.9566 | 0.9713 | 16 of 16 | 18.4 | 25.7 |
+| 5.5.0, the loud neurons split off (`04880cb8`, manifest `f0144f00`) | minimum 0.9500 | 0.9594 | 16 of 16 | 58.7 | 214 |
+
+The mean cosine to the CPU's vectors at full precision, with first-token
+pooling, over texts that no recipe calibrates on:
+
+| Hailo-10H HEF | 40 sentences and passages | 99 texts of a few words | 200 ArguAna documents |
+|---|---|---|---|
+| BGE-base, 16-bit adds and normalizations (`05e81221`) | 0.9656 | 0.9575 | 0.9731 |
+| BGE-base, the loud neurons split off (`04880cb8`) | 0.9804 | 0.9764 | 0.9833 |
+| BERT-NER, 8-bit of 5.5.0 (`dff694a2`) | 0.9835 | 0.9696 | 0.9855 |
+| BERT-NER, the loud neurons split off (`097a9bff`) | 0.9979 | 0.9955 | 0.9982 |
+| BGE-small at 256 tokens, 8-bit of 5.4.0 (`89709c6e`) | 0.9780 | 0.9734 | 0.9806 |
+| BGE-small at 256 tokens, the loud neurons split off (`f59f4245`) | 0.9908 | 0.9914 | 0.9914 |
+
+On ArguAna (nDCG@10 by `turbo-eval`, 1,406 queries, chunks of at most 126
+tokens) BGE-base gave 0.531 before the split and 0.535 with it; the CPU at
+full precision gives 0.550. Lone punctuation is what it embeds worst: of 899
+words and short texts six are under 0.90 to the CPU's vector, "%" lowest at
+0.866. Before the split it was 18, and "?" lowest at 0.806.
+
+A softmax input whose range is long is the next largest error: in BGE-base's
+last three layers one step is 0.88, 1.37 and 0.79. Shifting each head's keys
+so that the queries' top scores lie closer together, which no softmax sees,
+brings the steps to 0.47, 0.26 and 0.18. Simulated rounding promised a gain
+from that; on the chip the token check failed at 0.9194, so the script does
+not do it.
+
+### Dropped keys of short texts
+
+A frame has `fixed_seq` keys whatever its text is, and the bias of -100
+drops the ones past the text. The compiler gives the scores after that bias
+one 8-bit range. It starts 6.24 (ln 512) under the lowest best score any
+query has in calibration, because a key that far under the best one has a
+share that rounds to 0. On the device a dropped key sits at that floor and
+not at -100. For a query whose best score is lower than any in calibration
+the floor is too near: each dropped key keeps a share, and one word in a
+window of 256 tokens leaves about 250 of them.
+
+BGE-small's first 256-token HEF of 5.5.0 (`c822829a`) passed every reference
+case and still did that. Of 800 random words and strings of a few signs,
+three got a vector far from the CPU's ("terre", "engined" and
+"municipalities", at cosines of 0.59 to 0.62), and of 99 other short texts two
+("login" and "C++", at 0.85 and 0.84). Every other one of the 800 was at 0.959
+or more.
+
+`hef_compile.py` therefore gives the compiler each calibration frame twice,
+the second time with the scores of the kept keys 3 lower (`SCORE_ROOM`; the
+report says `score_room=3.0`). A softmax gives the same shares when all its
+scores are lower by the same, so the encoder computes the same from both
+frames and no other range changes, and the floor of the scores is 3 lower.
+Over those 899 texts the best score fell at most 2.3 under the calibration's,
+in BGE-small at 256 tokens and in BGE-base and BERT-NER at 128. The
+256-token HEF built so (`f59f4245`) gives the five texts vectors at 0.990 to
+0.994. The lowest of the 899 is 0.947 (">`>:"), where the 8-bit HEF of 5.4.0
+has 0.886.
 
 ### MiniLM token accuracy on Hailo-10H
 
@@ -465,10 +616,14 @@ has manifest
 refused. That HEF is not usable: its minimum token cosine was 0.2063,
 110 of 181 tokens were under 0.93, and it was no faster (8.65 and
 8.71 ms at default optimization).
-BGE-small's 128-token Hailo-10H HEF is compiled with one row too. The
-Hailo-8 targets, BGE-base and BGE-small's 256-token recipe still compile
-the full bias. BGE-base with one row runs at the same 57 frames/s and
-gives the same vectors as with the full bias.
+Every 128-token Hailo-10H HEF is compiled with one row. A frame of more
+than 128 tokens takes the full bias: 5.5.0 finds no place for the one row
+there. BGE-base with one row runs at the same 57 frames/s and gives the
+same vectors as with the full bias. On a Hailo-8, MiniLM compiled by 3.34.0
+with one row (`ba0a4878`) gave the same vectors too, at 70.1 frames/s
+against 66.3 and 382 against 366 in batches of 32, so `hef_compile.py` now
+compiles 128-token Hailo-8 and Hailo-8L HEFs with one row. The HEFs their
+recipes name so far take the full bias.
 
 ### MiniLM throughput measurements
 
@@ -522,19 +677,23 @@ boards, frames a second from `hailortcli run2` (one frame at a time) and
 The 16-bit residual adds that the Hailo-10H build needs cost the Hailo-8
 half its batch throughput and are not what moves the low token, so the
 recipe names the normalizations alone. `"max"` gives the same vectors
-and the frame time of the 8-bit build; its search took about three hours
-on a build machine busy with other work. Through the library on the
-Compute Module 5 (`turbo-bench record`, 32 rows of mixed length, the
-default-optimization build): 103.6 ms on the Hailo-8 against 225.1 ms on
-the CPU at exact precision. The recipe's build also passes
+and the single-frame time of the 8-bit build, at 8% fewer frames a second
+in batches of 32; its search took about three hours on a build machine
+busy with other work. Through the library on the
+Compute Module 5 (`turbo-bench record`, the median of 200 runs of 32 rows
+of mixed length): 102.2 and 102.3 ms in two passes on the Hailo-8, 103.7
+and 103.6 ms for the default-optimization build in the same session, and
+225.5 ms on the CPU at exact precision. The recipe's build also passes
 `hailo8_minilm`, the four long Chapter I passages against CPU Exact. The
 browser windows of the receipt were not run again on it. The Hailo-8
 compiler takes `--a16` from the image
 `turbo-hailo-dfc3@sha256:e8452af1...`, which is the 3.34.0 image of the
 8-bit builds with the current `hef_compile.py`. `conv` and `softmax` are
 not usable `a16` kinds: tried on BGE-base with both compilers, `softmax`
-matches no layer and the model script is refused, and 16-bit `conv`
-layers are refused as unsupported on the target. The measurements below
+matches no layer and the model script is refused, and 16 bits for every
+`conv` layer is refused as unsupported on the target. For a Hailo-10H,
+5.5.0 does take the small 16-bit dense layers of
+[`--outliers split`](#loud-feed-forward-neurons). The measurements below
 are of the 8-bit builds on the original short-text calibration.
 
 On the Hailo-8 (26 TOPS, on a Raspberry Pi 5 and on a Compute Module 5,
@@ -555,6 +714,27 @@ rows a second climb with the batch. Through the library (one session,
 The two give the same vectors to the last digit the conformance suite
 reports: the setting moves layers between the device's resources and
 changes no weight or quantization.
+
+### Heat on the Hailo-10H
+
+Under constant load a Hailo-10H lowers its own clock, and a frame then
+takes 10% longer. On a Raspberry Pi 5 with HailoRT and firmware 5.5.0
+(2026-12-23), calls of 32 full rows of BGE-small (`6adad7d8`), one after
+another:
+
+| Neural core clock | Chip temperature | p50 of a call |
+|---:|---|---|
+| 600 MHz | 63 to 80 °C | 133.3 to 134.5 ms (7 runs of 140 calls) |
+| 525 MHz | 75 to 82 °C | 147.4 to 147.7 ms (6 runs of 140 calls) |
+
+The clock went down after 165 s of load, at 79.4 °C, and back up at
+74.6 °C once the load ended. The frame rates on this page are from runs
+of about ten seconds, so a board that works all the time needs enough
+cooling on the accelerator to keep them. HailoRT logs the change as
+`throttling state is now`; the Pi's `vcgencmd get_throttled` does not
+show it. To compare two builds, start every run with the chip at the
+same temperature: the slower clock hits whichever run comes when the chip
+is hot.
 
 ### GLiNER small v2.1 encoder
 

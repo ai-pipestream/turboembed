@@ -28,7 +28,7 @@ The Raspberry Pi repository has HailoRT 5.1.1. For a newer release, see
 [HailoRT 5.5.0 from Hailo's sources](#hailort-550-from-hailos-sources).
 
 Making a HEF needs an x86_64 Linux machine with Docker and Hailo's
-Dataflow Compiler 5.x, which needs a Hailo Developer Zone account
+Dataflow Compiler 5.5.0, which needs a Hailo Developer Zone account
 (below).
 
 ## HailoRT 5.5.0 from Hailo's sources
@@ -147,8 +147,8 @@ bundle carries a HEF, because the compiler may not be redistributed.
 
 To make it, on an x86_64 machine:
 
-1. Download the Dataflow Compiler 5.x wheel (Linux x86_64) from Hailo's
-   Developer Zone into `bundle/hailo/`.
+1. Download the Dataflow Compiler 5.5.0 wheel (Linux x86_64, Python
+   3.12) from Hailo's Developer Zone into `bundle/hailo/`.
 2. `scripts/setup/bundle-tool.sh --hailo --install` builds the
    `turbo-hailo-dfc` image from `bundle/hailo/Dockerfile` and prints its
    id.
@@ -194,6 +194,9 @@ The backend reads no variable of its own.
 ## Limits
 
 - I8 only; no EXACT.
+- At about 80 °C the chip lowers its clock and runs 10% slower until it
+  has cooled to 75 °C. Constant load reached that in under three minutes
+  on a Pi 5 ([../hailo.md](../hailo.md#heat-on-the-hailo-10h)).
 - One row of `fixed_seq` tokens (128 in the recipe) per frame. A text
   longer than that is refused with `TURBO_E_CAPACITY` unless the caller
   cuts it with `turbo_embed_options.max_tokens = 128`; with

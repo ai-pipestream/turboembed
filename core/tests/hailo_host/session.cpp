@@ -394,6 +394,33 @@ static void bias_rows() {
     }
 }
 
+// A frame holds nothing of the batch it came with: past its last kept token
+// a row repeats its first word row, whatever ids pad it to the longest row. A
+// dropped token before that keeps its own.
+static void a_frame_is_its_own_rows() {
+    static const float words[] = {1.f, 2.f, 3.f};
+    auto m = open_model(false, false);
+    m->desc_.word_table = words;
+    m->desc_.vocab = 3;
+    m->desc_.seq = 5;
+    m->rows_.frame_bytes = m->hidden_.frame_bytes = m->bias_.frame_bytes = 5;
+    std::unique_ptr<Session> session;
+    assert(!Session::create(*m, 2, 4, 0, session));
+    const int32_t ids[] = {0, 1, 0, 2, /**/ 2, 1, 0, 1}, mask[] = {1, 0, 1, 0, /**/ 1, 1, 1, 1};
+    auto rows = one_row();
+    rows.ids = ids;
+    rows.mask = mask;
+    rows.batch = 2;
+    rows.seq = rows.row_stride = 4;
+    assert(!session->write(rows));
+    auto &slot = *session->slots_.front();
+    const std::array<uint8_t, 5> want[] = {{1, 2, 1, 1, 1}, {3, 2, 1, 2, 3}};
+    for (uint32_t row : {0u, 1u}) {
+        session->fill(slot, row);
+        assert(std::equal(want[row].begin(), want[row].end(), slot.buffers->rows.data()));
+    }
+}
+
 // Queue-full refusals recycle local Hailo-8 tickets. A refusal that can
 // leave buffers with the SDK, or any refusal behind HailoRT's server, keeps
 // its ticket across session release.
@@ -433,6 +460,7 @@ static void refused_submissions() {
 int main() {
     deberta_query_mask();
     bias_rows();
+    a_frame_is_its_own_rows();
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
     auto at_shutdown = run_row(*direct, false);
