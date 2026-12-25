@@ -102,9 +102,12 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// and 46382 when the English unit grammar learned the default unit
 /// set's time, frequency, power and energy symbols and `mi` (#4119):
 /// each repeat reads 16 more quantities, such as `3 GHz`, `5 kW`,
-/// `500 ms` and `26.2 mi`.
+/// `500 ms` and `26.2 mi`. Parse-units went from 46718 to 46858 when a
+/// dash glued to an amount became its sign (#4308): each repeat holds 20
+/// more nodes for the amounts in a unit or currency right after one, such
+/// as `-$5`, `-3 million euros` and `-5 kg`.
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32711, 46718, 1365];
+const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32711, 46858, 1365];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]

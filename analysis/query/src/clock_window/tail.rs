@@ -252,17 +252,23 @@ fn dotted_day_at(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 
 /// The start of the word before a window that opens on a date in
 /// figures, so the grammar sees what stands before the figures (`ratio`
-/// in `ratio 16/9 al 31 de julio`, which is no range). A negation stays
-/// out: the filter flips the negated bound itself. Anything else leaves
-/// the window as it was.
+/// in `ratio 16/9 al 31 de julio`, which is no range), or on a day the
+/// month before it cannot hold (`April` in `April 31 May 2`). A negation
+/// stays out: the filter flips the negated bound itself. Anything else
+/// leaves the window as it was.
 pub(crate) fn include_word_before_day_range(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let start = starts[lo] as usize;
     let figure = slash_day_at(text, starts, ends, lo) || dotted_day_at(text, starts, ends, lo);
     let after_de = lo + 1 < starts.len()
         && (token_is(text, starts, ends, lo, "de") || token_is(text, starts, ends, lo, "del"))
         && dotted_day_at(text, starts, ends, lo + 1);
+    let other_month = || {
+        with_lowercase(token_at(text, starts, ends, lo - 1), |month| {
+            turbo_grammar::lang::impossible_month_day(month, token_at(text, starts, ends, lo))
+        })
+    };
     if lo == 0
-        || !(figure || after_de)
+        || !(figure || after_de || other_month())
         || turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
     {
         return start;

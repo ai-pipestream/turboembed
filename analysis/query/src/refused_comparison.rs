@@ -51,9 +51,10 @@ fn head_lang(words: &[&str]) -> u8 {
     match words.last().copied() {
         Some("than" | "least" | "most" | "over" | "under" | "above" | "below" | "to") => LangMask::EN,
         Some("de" | "menos" | "máximo" | "maximo" | "mínimo" | "minimo" | "sumo" | "más" | "mas") => LangMask::ES,
-        Some("dan" | "minstens" | "minste" | "hoogstens" | "hoogste" | "maximaal" | "minimaal" | "boven" | "onder") => {
-            LangMask::NL
-        }
+        Some(
+            "dan" | "minstens" | "minste" | "hoogstens" | "hoogste" | "hooguit" | "maximaal" | "minimaal" | "boven"
+            | "onder",
+        ) => LangMask::NL,
         _ => 0,
     }
 }

@@ -52,7 +52,7 @@ impl Drop for ScratchDir {
 fn per_kind_ignore_leaves_other_kinds_alone() {
     // "943 476 5919" is both a valid UK NHS number and a 10-digit phone shape
     // on the exact same span. Ignoring it for `Phone` only keeps `UkNhs`.
-    let text = "Patient NHS 943 476 5919, email help@example.com, card 4111 1111 1111 1111.";
+    let text = "Patient 943 476 5919, email help@example.com, card 4111 1111 1111 1111.";
     let baseline = layer(&wide(), text);
     assert_eq!(
         baseline.mentions().map(|m| m.kind).collect::<Vec<_>>(),
@@ -87,7 +87,7 @@ fn per_kind_ignore_leaves_other_kinds_alone() {
 
 #[test]
 fn global_ignore_suppresses_covered_text_and_normalized_form_across_kinds() {
-    let text = "NHS 943 476 5919, call (555) 123-4567, card 4111 1111 1111 1111, mail desk@example.com.";
+    let text = "Patient 943 476 5919, call (555) 123-4567, card 4111 1111 1111 1111, mail desk@example.com.";
 
     // Matching by normalized form ("9434765919" and "4111111111111111") or
     // by covered surface text ("(555) 123-4567") globally suppresses all

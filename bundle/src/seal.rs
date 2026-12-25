@@ -49,13 +49,39 @@ fn stage_named(recipe: &Recipe, upstream: &Path, bundle: &Path, keep: Option<&BT
         if keep.is_some_and(|k| !k.contains(&l.to)) {
             continue;
         }
-        let from = recipe.dir.join(&l.path);
-        let bytes = fs::read(&from).map_err(|e| format!("local {}: {e}", from.display()))?;
+        let bytes = recipe.local_bytes(l)?;
         let got = sha256_hex(&bytes);
         if got != l.sha256 {
             return Err(format!("local {}: sha256 {got}, the recipe pins {}", l.path, l.sha256));
         }
         crate::fetch::write_atomic(&bundle.join(&l.to), &bytes)?;
+    }
+    Ok(())
+}
+
+/// Remove each staged `local` file the manifest does not name, and the
+/// directories that leaves empty. `make` stages every local file, because a
+/// conversion may read one from the bundle (an embeddings cut reads its
+/// calibration texts there), and a sealed bundle carries only the files
+/// its manifest names, as `seal_staged` stages it.
+pub fn drop_unnamed_local(recipe: &Recipe, bundle: &Path) -> Result<()> {
+    let named = named_paths(&recipe.manifest)?;
+    for l in recipe.local.iter().filter(|l| !named.contains(&l.to)) {
+        let path = bundle.join(&l.to);
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        }
+        // Its directories, innermost first, for as long as each is empty.
+        let mut dir = path.parent();
+        while let Some(d) = dir.filter(|d| *d != bundle) {
+            match fs::remove_dir(d) {
+                Ok(()) => dir = d.parent(),
+                Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => break,
+                Err(e) => return Err(format!("{}: {e}", d.display())),
+            }
+        }
     }
     Ok(())
 }

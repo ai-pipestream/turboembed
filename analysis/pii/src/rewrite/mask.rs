@@ -283,6 +283,7 @@ impl MaskPolicy {
             | PiiKind::Vin
             | PiiKind::TrackingNumber
             | PiiKind::UsPassport
+            | PiiKind::PassportNumber
             | PiiKind::UsDriversLicence
             | PiiKind::UsZip
             | PiiKind::PhoneExtension

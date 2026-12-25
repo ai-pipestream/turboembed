@@ -16,6 +16,12 @@ pub struct SpanishUnits {
     lexicon: OnceLock<Lexicon>,
 }
 pub static SPANISH_UNITS: SpanishUnits = SpanishUnits { lexicon: OnceLock::new() };
+
+/// Whether `word`, in the lexer's lookup form, names a Spanish measure
+/// or currency unit: the guard the signed-year bound reads (`> 2016 km`).
+pub(crate) fn measure_unit_word(word: &str) -> bool {
+    crate::unit::is_measure_word(lexicon::WORDS, word)
+}
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 /// Words that make a bare `k` after an amount kelvin.
@@ -77,7 +83,7 @@ impl Grammar for SpanishUnits {
         crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, unit_pack::entries::<lexicon::Words>)
     }
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::concat_rules(&RULES, &[SPANISH.rules(), rules::RULES])
+        crate::lang::signed_amount::unit_rules(&RULES, SPANISH.rules(), rules::RULES, PLAIN_NEG)
     }
     fn dims(&self) -> u16 {
         UNIT_DIMS
@@ -98,7 +104,11 @@ impl Grammar for SpanishUnits {
         SPANISH.notation()
     }
     fn output(&self, dim: Dim) -> Option<Output> {
-        if matches!(dim, UNIT | QTY) { Some(Output::Quantity) } else { SPANISH.output(dim) }
+        match dim {
+            UNIT | QTY => Some(Output::Quantity),
+            PLAIN_NEG => Some(Output::Number),
+            _ => SPANISH.output(dim),
+        }
     }
     fn shadows(&self, ordinal: &Node) -> bool {
         SPANISH.shadows(ordinal)

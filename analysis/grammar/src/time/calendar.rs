@@ -3,7 +3,7 @@
 
 use turbo_analysis_layers::Date;
 
-use super::spec::Holiday;
+use super::spec::{Holiday, Season, YearRef};
 
 /// The Monday of the week (Monday to Sunday) holding `d`.
 pub fn monday(d: Date) -> Option<Date> {
@@ -18,6 +18,28 @@ pub fn month_start(year: i32, month: u8) -> Option<Date> {
 /// The first day of the month after `month` of `year`.
 pub fn month_end(year: i32, month: u8) -> Option<Date> {
     month_start(year, month)?.plus_months(1)
+}
+
+/// The bounds the grammar documents for a season (docs/grammar.md):
+/// meteorological Northern-hemisphere seasons, `start` included and `end`
+/// not. Spring is March to June, summer June to September, fall September
+/// to December, and winter December to March of the next year.
+pub fn season_span(year: i32, season: Season) -> Option<(Date, Date)> {
+    let (start_month, end_month, end_year) = match season {
+        Season::Spring => (3, 6, year),
+        Season::Summer => (6, 9, year),
+        Season::Fall => (9, 12, year),
+        Season::Winter => (12, 3, year.checked_add(1)?),
+    };
+    Some((Date::new(year, start_month, 1)?, Date::new(end_year, end_month, 1)?))
+}
+
+/// The year a season starts in, when the text and `today` fix it. In
+/// January and February the current winter began in the year before, so
+/// `this winter`, `last winter` and `next winter` count from that year.
+pub fn season_year(year: YearRef, season: Season, today: Date) -> Option<i32> {
+    let in_winter = season == Season::Winter && matches!(year, YearRef::Rel(_)) && today.month() < 3;
+    year.year(today.year() - i32::from(in_winter))
 }
 
 /// The day `weekday` (1 for Monday) of the week holding `d`.

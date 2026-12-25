@@ -372,3 +372,61 @@ fn addresses_on_every_thread() {
         }
     });
 }
+
+/// Four numbers with dots that count versions or chapters.
+const VERSIONS: [&str; 23] = [
+    "version 1.2.3.4",
+    "Version: 1.2.3.4",
+    "The new version is 1.2.3.4.",
+    "Version\n       0.9.5.1, November 2009",
+    "v. 1.2.3.4",
+    "firmware 2.10.3.4 or later",
+    "Upgrade from version 1.2.3.4 to 1.2.4.1.",
+    "versions 1.2.3.4, 1.2.3.5 and 1.2.4.1",
+    "release 4.18.0.80 is out",
+    "section 3.4.5.6",
+    "see sections 3.4.5.6 and 3.4.5.7",
+    "(Section 3.4.5.6)",
+    "Sec. 3.4.5.6",
+    "\u{a7} 3.4.5.6 and \u{a7}3.4.5.6",
+    "clause number 3.4.5.6",
+    "Figure 3.4.5.6 shows it.",
+    "Stra\u{df}e, caf\u{e9} \u{feff}Abschnitt 3.4.5.6",
+    "versi\u{f3}n 1.2.3.4",
+    "Kapitel 3.4.5.6",
+    "chapitre 3.4.5.6",
+    // Headings and their table of contents.
+    "2.3.2. The Series\n\n2.3.2.1.  Changes to RFC 2153\n\nText",
+    "   2.3.2. The Series ....13\n      2.3.2.1. Changes to RFC 2153 ....13\n   3. Protocol",
+    "version 1.2.3.4\nsection 3.4.5.6",
+];
+
+/// Addresses with such words or numbers near them.
+const ADDRESSES_BESIDE_VERSIONS: [(&str, &[&str]); 13] = [
+    ("Server 192.168.0.1, version 1.2.3.4, section 3.4.5.6", &["192.168.0.1"]),
+    ("Version 1.2.3.4 runs on 10.0.0.5.", &["10.0.0.5"]),
+    ("version 1.2.3.4, 192.0.2.7 answered", &["192.0.2.7"]),
+    ("version 1.2.3.4 and 192.0.2.7", &["192.0.2.7"]),
+    ("We installed the new version. 192.0.2.7 is up again.", &["192.0.2.7"]),
+    ("The new version of the host 192.0.2.7", &["192.0.2.7"]),
+    // An IP label wins.
+    ("IP version 1.2.3.4", &["1.2.3.4"]),
+    ("Version 4 IP address 1.2.3.4", &["1.2.3.4"]),
+    ("Firmware 192.0.2.7 (IP)", &["192.0.2.7"]),
+    // A list of hosts is no table of contents.
+    ("Hosts:\n\n10.1.2.3. Gateway\n10.1.2.4. Printer", &["10.1.2.3", "10.1.2.4"]),
+    ("Ask the server at\n1.2.3.4. The answer comes later.", &["1.2.3.4"]),
+    ("192.0.2.7. Main server", &["192.0.2.7"]),
+    ("conversion 192.0.2.7", &["192.0.2.7"]),
+];
+
+#[test]
+fn version_and_section_numbers_are_no_addresses() {
+    let d = pack(Pack::Network);
+    for text in VERSIONS {
+        assert_none(&d, text);
+    }
+    for (text, want) in ADDRESSES_BESIDE_VERSIONS {
+        assert_eq!(covered(&d, text), want, "{text}");
+    }
+}

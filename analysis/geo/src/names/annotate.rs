@@ -7,7 +7,7 @@ use std::sync::Arc;
 use turbo_analysis::{Annotator, Error, Refs, Spans, Tag, TagSet, View, ViewId};
 use turbo_analysis_layers::{Entities, Tokens};
 
-use super::{NameFinder, NameMatch, NameScratch};
+use super::{NameFinder, NameMatch, NamePolicy, NameScratch};
 use crate::geocode::DEFAULT_LOCATION_TYPE;
 
 /// Writes `turbo:entities` of type `location` for the gazetteer names a
@@ -17,7 +17,8 @@ use crate::geocode::DEFAULT_LOCATION_TYPE;
 /// name finder model tagged. An entity's tokens are the view's tokens
 /// inside its span (a token that crosses the span's edge, such as one
 /// with punctuation attached, is not among them); scores are 0, as for the
-/// dictionary name finder.
+/// dictionary name finder. [`with_policy`](NameAnnotator::with_policy) says
+/// which of the names are written; without it all are.
 ///
 /// The finder borrows its image for as long as the step lives, so the
 /// image is `'static`: a buffer or a mapped file kept for the process
@@ -25,11 +26,27 @@ use crate::geocode::DEFAULT_LOCATION_TYPE;
 pub struct NameAnnotator {
     finder: NameFinder<'static>,
     kinds: Arc<TagSet>,
+    policy: NamePolicy,
 }
 
 impl NameAnnotator {
     pub fn new(finder: NameFinder<'static>) -> NameAnnotator {
-        NameAnnotator { finder, kinds: TagSet::new("turbo-geo:names", &[DEFAULT_LOCATION_TYPE]) }
+        let kinds = TagSet::new("turbo-geo:names", &[DEFAULT_LOCATION_TYPE]);
+        NameAnnotator { finder, kinds, policy: NamePolicy::All }
+    }
+
+    /// Writes the names `policy` admits: [`NamePolicy::Prose`] for
+    /// documents, where most matches are words and first names.
+    pub fn with_policy(mut self, policy: NamePolicy) -> NameAnnotator {
+        self.policy = policy;
+        self
+    }
+
+    fn find(&self, text: &str, scratch: &mut NameScratch, found: &mut Vec<NameMatch>) {
+        match self.policy {
+            NamePolicy::All => self.finder.find(text, scratch, found),
+            NamePolicy::Prose => self.finder.find_in_prose(text, scratch, found),
+        }
     }
 
     fn entities(&self, view: ViewId, tokens: &Tokens, found: &[NameMatch]) -> Entities {
@@ -69,19 +86,23 @@ impl Annotator for NameAnnotator {
             Ok(mut guard) => {
                 let (scratch, found) = &mut *guard;
                 found.clear();
-                self.finder.find(view.text(), scratch, found);
+                self.find(view.text(), scratch, found);
                 Ok((self.entities(view.id(), tokens, found),))
             }
             // Only a step run from inside another's annotate gets here.
             Err(_) => {
                 let mut found = Vec::new();
-                self.finder.find(view.text(), &mut NameScratch::new(), &mut found);
+                self.find(view.text(), &mut NameScratch::new(), &mut found);
                 Ok((self.entities(view.id(), tokens, &found),))
             }
         })
     }
 
     fn config_hash(&self) -> u64 {
-        self.finder.matcher.fingerprint() ^ self.finder.keys() as u64
+        let names = self.finder.matcher.fingerprint() ^ self.finder.keys() as u64;
+        match self.policy {
+            NamePolicy::All => names,
+            NamePolicy::Prose => turbo_analysis::Fnv1a::with_seed(names).str("prose-1").finish(),
+        }
     }
 }

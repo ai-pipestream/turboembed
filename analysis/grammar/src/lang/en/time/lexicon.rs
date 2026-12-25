@@ -12,6 +12,9 @@ const fn e(word: &'static str, dim: Dim, value: i64, flags: u8) -> Entry {
     Entry { word, dim, value, flags }
 }
 
+/// Index of `NightTime` in the part-of-day table, shared by both spellings.
+pub(super) const NIGHTTIME: i64 = 5;
+
 /// What a `RELW` word means, in its flags.
 pub(crate) mod rel {
     pub const THIS: u8 = 1;
@@ -194,7 +197,7 @@ pub const ENTRIES: &[Entry] = &[
     e("night", PART, 3, 0),
     e("nights", PART, 3, PLURAL),
     e("daytime", PART, 4, 0),
-    e("nighttime", PART, 5, 0),
+    e("nighttime", PART, NIGHTTIME, 0),
     e("breakfast", PART, 6, 0),
     e("lunch", PART, 7, 0),
     e("lunchtime", PART, 7, 0),

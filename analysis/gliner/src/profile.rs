@@ -50,7 +50,7 @@ impl Model {
                 (p.prompts.clone(), p.words.clone())
             }
             Backend::Table(t, _) => {
-                t.states(&[p], &mut states)?;
+                t.states(&[p], &mut states).map_err(|failure| failure.detail)?;
                 let (np, nw) = (p.prompts.len(), p.words.len());
                 ((0..np).collect(), (np..np + nw).collect())
             }

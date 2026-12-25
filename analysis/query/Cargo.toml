@@ -49,3 +49,8 @@ turbo-langdetect = { path = "../langdetect" }
 [[example]]
 name = "rule_entities_gate"
 test = true
+
+# Its golden lines and the frozen labels are checked under cargo test.
+[[example]]
+name = "date_readings"
+test = true

@@ -58,6 +58,7 @@ pub(super) fn error_record(error: &Error, cx: &ExportCx) -> Result<ErrorRecord, 
         Error::OverLimit { annotator, limit, max, got } => {
             ErrorRecord::OverLimit { annotator: annotator.to_string(), limit: limit.to_string(), max: *max, got: *got }
         }
+        Error::Busy { annotator } => ErrorRecord::Busy { annotator: annotator.to_string() },
         Error::Skipped(reason) => ErrorRecord::Skipped(reason.clone()),
         Error::Offset { unit, at, reason } => ErrorRecord::Offset { unit: *unit, at: *at, reason: *reason },
         Error::Source(e) => ErrorRecord::Source(e.clone()),
@@ -111,6 +112,7 @@ pub(super) fn rebuild_error(
             Some(limit) => Error::OverLimit { annotator: cx.intern(&annotator.clone()), limit, max: *max, got: *got },
             None => Error::Annotator { annotator: cx.intern(&annotator.clone()), detail: String::new() },
         },
+        ErrorRecord::Busy { annotator } => Error::Busy { annotator: cx.intern(&annotator.clone()) },
         ErrorRecord::Skipped(reason) => Error::Skipped(reason.clone()),
         ErrorRecord::Offset { unit, at, reason } => Error::Offset { unit: *unit, at: *at, reason: *reason },
         ErrorRecord::Source(e) => Error::Source(e.clone()),

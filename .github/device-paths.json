@@ -1,0 +1,44 @@
+{
+  "devices": {
+    "cuda": [
+      "core/build_cuda.rs",
+      "core/cuda/",
+      "core/src/cuda.rs",
+      "core/src/cuda/",
+      "core/src/device/cuda_",
+      "core/tests/cuda_",
+      "trainer/cuda/",
+      "trainer/src/encoder/cuda/",
+      "trainer/tests/encoder_cuda",
+      "trainer/tests/tuned_cuda"
+    ],
+    "levelzero": [
+      "core/levelzero/",
+      "core/src/levelzero.rs",
+      "core/src/levelzero/",
+      "core/src/ze.rs",
+      "core/src/ze/",
+      "core/tests/levelzero"
+    ],
+    "metal": [
+      "core/metal/",
+      "core/src/metal.rs",
+      "core/src/device/metal_",
+      "core/tests/metal"
+    ],
+    "hailo": [
+      "bundle/hailo/",
+      "core/hailo/",
+      "core/src/hailo.rs",
+      "core/tests/hailo",
+      "testdata/hailo"
+    ],
+    "npu": [
+      "core/src/npu.rs",
+      "core/src/npu/",
+      "core/src/ze.rs",
+      "core/src/ze/",
+      "core/tests/npu"
+    ]
+  }
+}

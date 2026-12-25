@@ -67,7 +67,12 @@ pub(in crate::lang) fn b_end_minus_one(_: &[Value], _: &Ctx<'_>) -> Option<Value
 
 // Percentages.
 
-pub(in crate::lang) fn b_percent_after(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+pub(in crate::lang) fn b_percent_after(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // The count of prefix money is spent there: `€5 en een half
+    // procent` is no 5.5 percent, only the half percent after it.
+    if crate::lang::half_count_is_prefix_money(ctx) {
+        return None;
+    }
     Some(Value::Percent(num(&v[0]).value))
 }
 

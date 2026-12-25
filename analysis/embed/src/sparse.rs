@@ -406,7 +406,7 @@ impl SparseAnnotator {
         e: CoreError,
         mut out: Vec<Result<SparseTerms<View>, Error>>,
     ) -> Vec<Result<SparseTerms<View>, Error>> {
-        let e = Error::Annotator { annotator, detail: e.to_string() };
+        let e = crate::run_error(annotator, &e);
         for o in out.iter_mut().filter(|o| o.is_ok()) {
             *o = Err(e.clone());
         }

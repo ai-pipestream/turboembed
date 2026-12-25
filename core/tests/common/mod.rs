@@ -14,6 +14,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{Value, json};
 use turbo::*;
@@ -36,6 +37,16 @@ pub fn settle_level_zero() {
             }
         });
     }
+}
+
+static DEVICE: Mutex<()> = Mutex::new(());
+
+/// A test's turn on the device among the tests of its process, which
+/// `cargo test` runs together. An Intel NPU's driver refuses to initialize
+/// one more copy of a large graph in a process that holds several. Tests
+/// in processes of their own, as nextest runs them, do not meet that limit.
+pub fn device_turn() -> MutexGuard<'static, ()> {
+    DEVICE.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 pub fn testdata() -> PathBuf {

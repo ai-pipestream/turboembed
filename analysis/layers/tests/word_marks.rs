@@ -297,4 +297,74 @@ fn a_token_takes_no_lemma_and_no_arc_from_a_mark() {
         (orphan.head.as_slice(), orphan.relation.as_slice()),
         (&[None, Some(Ix::new(0))][..], &[Tag(0), Tag(2)][..])
     );
+
+    // Two words under it are one tree still: the first is its root and the
+    // second hangs from it, straight from the mark or through another.
+    for second in [Some(1), Some(3)] {
+        let both = words.project_dependencies(2, &deps([Some(1), None, second, Some(1)], [2, 0, 2, 1])).unwrap();
+        assert_eq!(both.check_forest(), Ok(()));
+        assert_eq!(
+            (both.head.as_slice(), both.relation.as_slice()),
+            (&[None, Some(Ix::new(0))][..], &[Tag(0), Tag(2)][..])
+        );
+    }
+}
+
+#[test]
+fn tokens_and_marks_are_the_words_of_an_unsplit_text() {
+    let text = "(\u{201C}Go\u{201D}, now... to $5!)";
+    let tokens = search_tokens(text, &["Go", "now", "to", "5"]);
+    let whole: Vec<Vec<String>> = tokens.spans.iter().map(|(_, s)| vec![text[s.range()].to_owned()]).collect();
+    let words = Words::from_tokens_and_marks(text, &tokens).unwrap();
+    assert_eq!(
+        forms(&words, text, &tokens),
+        ["(", "\u{201C}", "Go", "\u{201D}", ",", "now", "...", "to", "$", "5", "!", ")"]
+    );
+    let split = Words::from_splits_and_marks(text, &tokens, &whole).unwrap();
+    assert_eq!((words.tokens, words.form, words.subspan), (split.tokens, split.form, split.subspan));
+    // A text whose tokens leave nothing out is its tokens, and a text with
+    // no token has no word.
+    let plain = Words::from_tokens_and_marks("Go now", &search_tokens("Go now", &["Go", "now"])).unwrap();
+    assert_eq!(plain.tokens, [IxRange::new(0, 1), IxRange::new(1, 2)]);
+    assert!(Words::from_tokens_and_marks("...", &search_tokens("...", &[])).unwrap().is_empty());
+}
+
+#[test]
+fn a_gap_gives_its_first_and_last_marks_when_it_has_many() {
+    // Dot leaders, a ruled line and a row of symbols are no sentence's
+    // punctuation: every mark is a word a head reads, and a parser's work
+    // grows with the cube of a sentence's words.
+    for (gap, kept) in [
+        (" . . . . . . . . . . . . ", [".", ".", ".", ".", ".", ".", ".", "."]),
+        ("\n=-=-=-=-=-=-=-=-=-=-=\n", ["=", "-", "=", "-", "-", "=", "-", "="]),
+        (" (): [#] {$} <%> ", ["(", ")", ":", "[", "}", "<", "%", ">"]),
+        (
+            " \u{1F600}\u{1F44D}\u{1F389}\u{2728}\u{1F525}\u{1F680}\u{2B50}\u{1F4A5}\u{1F308}! ",
+            ["\u{1F600}", "\u{1F44D}", "\u{1F389}", "\u{2728}", "\u{2B50}", "\u{1F4A5}", "\u{1F308}", "!"],
+        ),
+    ] {
+        let text = format!("Contents{gap}3");
+        let tokens = search_tokens(&text, &["Contents", "3"]);
+        for words in [Words::from_tokens_and_marks(&text, &tokens).unwrap(), with_marks(&text, &tokens)] {
+            let mut expected = vec!["Contents"];
+            expected.extend(kept);
+            expected.push("3");
+            assert_eq!(forms(&words, &text, &tokens), expected, "{gap:?}");
+            assert_eq!(words.check_against(&text, &tokens), Ok(()));
+        }
+    }
+    // Each gap counts for itself, before the first token and after the last
+    // as between two, and a gap of that many marks or fewer keeps them all.
+    let row = ".,".repeat(20_000);
+    let text = format!("{row} a {row} b (\u{201C}c!?\u{201D}). [d] {row}");
+    let tokens = search_tokens(&text, &["a", "b", "c", "d"]);
+    let words = Words::from_tokens_and_marks(&text, &tokens).unwrap();
+    let edge = [".", ",", ".", ",", ".", ",", ".", ","];
+    let expected: Vec<&str> = (edge.iter().copied().chain(["a"]))
+        .chain(edge.iter().copied().chain(["b", "(", "\u{201C}", "c", "!", "?", "\u{201D}", ")", ".", "[", "d"]))
+        .chain(["]", ".", ",", ".", ".", ",", ".", ","])
+        .collect();
+    assert_eq!(forms(&words, &text, &tokens), expected);
+    assert_eq!(words.check_against(&text, &tokens), Ok(()));
+    assert_eq!(Words::MAX_GAP_MARKS, 8);
 }

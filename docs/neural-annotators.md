@@ -431,3 +431,57 @@ checkpoints". In short: the SaT checkpoints are MIT, the `-sm` ones
 subject to their training data (above); GLiNER v2, v2.1 and v2.5 and
 NuNER Zero are Apache-2.0 or MIT; `urchade/gliner_small` (v1) and the
 other v0 and v1 GLiNER models are CC BY-NC 4.0 and are not used.
+
+### Sentence head input coverage
+
+A trained sentence head predicts a last token, so its decoded span ends
+at that token's original source offset. Corpus-derived token spans can
+include punctuation that default pipeline search tokens omit. Correct
+decoding on the corpus-token stream and unchanged held-out scores do not
+establish coverage on deployed tokens.
+
+The tiny deterministic training fixture demonstrates the distinction. Its
+four sentences repeat `¿Vamos al café.`, separated by spaces and a newline.
+The learned head on corpus tokens emits source byte spans `[0,17)`,
+`[18,35)`, `[36,53)`, and `[54,71)`. The default pipeline tokenizer
+`turbo-tokenize:uax29-untyped` drops all eight punctuation tokens. The
+same head read on those tokens emitted `[2,70)` in this experiment.
+This was the result at the original diagnostic head, not a desired
+prediction. The explicit alternative `turbo-tokenize:gliner-words`
+restored all four spans for those particular forms, but would also
+change contractions, CJK grouping and combining marks.
+
+New `train-sentences` bundles use `HEAD_SOURCE_SENTENCE_BOUNDARY_V1`,
+which identifies the source tokenizer as part of the trained head's
+contract. The input is the intersection of Unicode 18 UAX #29 word
+boundaries and extended grapheme boundaries. Only entirely whitespace
+segments are omitted; punctuation, symbols, original text and byte
+offsets are retained, with no normalization. The trainer projects the
+original gold sentences onto these same source units and refuses a
+span with a nonrepresentable edge instead of rounding the gold.
+Record corpus counts still describe the original corpus; training
+feature counts describe the source units.
+
+The `SentenceTagger` and progressive `turbo-tagger:sentences` use these
+private source units for the versioned head, not the search tokenizer's
+public tokens or its subword cache. Other heads still receive their
+original lexical/word sequences. The encoder may therefore read both
+distinct token streams when other heads are selected. Old
+`HEAD_SENTENCE_BOUNDARY` manifests keep their previous behavior; do not
+rename old weights to the new kind. The generic shared-row `MultiTask`
+refuses the new kind rather than silently scoring the wrong inputs.
+The core analyzer also uses private V1 source units and retains its own
+public rule tokenizer.
+
+```sh
+cargo test --locked -p turbo-trainer-recipes --test sentences
+cargo test --locked -p turbo-kserve --features full --test progressive_heads_sentence_input
+```
+
+The first test checks the source gold and fitted synthetic head. The
+RPC test uses the deterministic synthetic witness with the actual
+trained head, checks all four sentence spans together with unchanged
+exported lexical tokens, and compares the direct and served paths on
+independent historical English and Spanish prose. The prose fixtures
+are coverage and offset checks, not learned accuracy claims or training
+data; the independently selected offsets remain unchanged.

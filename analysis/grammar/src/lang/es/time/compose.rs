@@ -10,13 +10,14 @@ use crate::engine::{Ctx, Grammar, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::compared::{after, before};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::{clock_of, date_of, plain, r, term};
+use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, Part, TimeOfDay, YearRef};
 use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW, SHIFT_LENGTH,
-    after_article,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW,
+    SHIFT_LENGTH, after_article,
 };
 
 /// A clock said with `las` or `la` before it, which an hour needs.
@@ -216,6 +217,16 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_in", DT, &[word("en"), node(SHIFT_LENGTH)], en::b_in),
     rr("dt_ago", DT, &[word("hace"), node(SHIFT_LENGTH)], b_ago),
     rr("dt_later", DT, &[node(SHIFT_LENGTH), word("despues")], en::b_later),
+    // `más tarde` moves a length stated in days or longer from now, as
+    // `después` does (`3 días más tarde`); a clock length keeps main's
+    // plain reading (`3 horas más tarde`), where `tarde` also names the
+    // part of day.
+    rr("dt_mas_tarde", DT, &[node(SHIFT_LENGTH), word("mas"), word("tarde")], |v, c| match c.time_of(&v[0]) {
+        Some(TimeValue::Duration { length, .. }) if !length.parts().iter().any(|(unit, _)| unit.is_clock()) => {
+            en::b_later(v, c)
+        }
+        _ => None,
+    }),
     rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
     rr("dt_after", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(DATE)], b_moved_after),
     rr("dt_from", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(DATE)], b_moved_after),
@@ -316,3 +327,18 @@ pub(super) static EN_STRICT: &[Rule] = strict_uppers!("en", false);
 pub(super) static HACE_NEGATED: &[Rule] = after!("hace", true, ["no", "mas", "de"], ["no", "menos", "de"]);
 /// `en no más de 3 días`: the negated link after `en`.
 pub(super) static EN_NEGATED: &[Rule] = after!("en", false, ["no", "mas", "de"], ["no", "menos", "de"]);
+
+/// The Spanish heads and the negated link before a length nothing moves:
+/// `como máximo 3 días`, `no más de 3 días`.
+pub(super) static LENGTHS: &[Rule] = crate::lang::en::time::compared::length::lengths!(
+    negated: ["no", "mas", "de"],
+        ["no", "menos", "de"];
+    plain: ["al", "menos"],
+        ["por", "lo", "menos"],
+        ["como", "minimo"],
+        ["minimo", "de"],
+        ["un", "minimo", "de"],
+        ["como", "maximo"],
+        ["maximo", "de"],
+        ["un", "maximo", "de"],
+);

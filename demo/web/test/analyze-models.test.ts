@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
-import { BundleCapabilitiesSchema } from "../src/gen/turbo_analysis_pb.js";
-import { analyzeModels } from "../src/tabs/analyze-models.js";
+import { BundleCapabilitiesSchema, OutputFormatDescriptorProtoSchema } from "../src/gen/turbo_analysis_pb.js";
+import { analyzeFormats, analyzeModels } from "../src/tabs/analyze-models.js";
 
 test("Analyze offers the models its profile can use, including vocabulary-only bindings", () => {
   const models = [
@@ -16,4 +16,20 @@ test("Analyze offers the models its profile can use, including vocabulary-only b
   assert.deepEqual(analyzeModels(models, ["TASK_EMBED"]), models.map(m => m.name));
   assert.deepEqual(analyzeModels(models, ["TASK_EMBED", "embed.sparse"]), ["sparse", "GLiNER"]);
   assert.deepEqual(analyzeModels(models, ["TASK_EMBED", "head.any"]), ["tagger", "GLiNER"]);
+});
+
+test("Analyze filters output formats against the active document's completed layers", () => {
+  const formats = [
+    create(OutputFormatDescriptorProtoSchema, { formatId: "jsonld", requiredLayers: [] }),
+    create(OutputFormatDescriptorProtoSchema, { formatId: "conllu", requiredLayers: ["turbo:tokens"] }),
+    create(OutputFormatDescriptorProtoSchema, { formatId: "concepts-csv", requiredLayers: ["turbo:concepts"] }),
+    create(OutputFormatDescriptorProtoSchema, { formatId: "concepts-jsonl", requiredLayers: ["turbo:concepts"] }),
+  ];
+  assert.deepEqual(analyzeFormats(formats, null).map((f) => f.formatId), ["jsonld", "conllu", "concepts-csv", "concepts-jsonl"]);
+  assert.deepEqual(analyzeFormats(formats, new Set(["turbo:tokens"])).map((f) => f.formatId), ["jsonld", "conllu"]);
+  assert.deepEqual(
+    analyzeFormats(formats, new Set(["turbo:tokens", "turbo:concepts"])).map((f) => f.formatId),
+    ["jsonld", "conllu", "concepts-csv", "concepts-jsonl"],
+  );
+  assert.deepEqual(analyzeFormats(formats, new Set()).map((f) => f.formatId), ["jsonld"]);
 });

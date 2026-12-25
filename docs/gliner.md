@@ -599,8 +599,13 @@ a run, not the model's limit:
   with more encoder runs to make stops before the next one. The wait
   itself is bounded too: a step that asks while 128 asks already wait
   in the package's two lanes (`MAX_QUEUE_DEPTH`) is not queued. It
-  fails at once, as an annotator failure in its `StepFailed` event, and
-  the call goes on with the steps that do not need it. Each ask, how
+  fails at once with `TURBO_E_BUSY`, the code of a unary call refused
+  by a full queue: its `AnalysisStepFailure` carries that code, the
+  layers it could not write have the error kind
+  `LAYER_ERROR_KIND_BUSY`, and the call goes on with the steps that do
+  not need it. Nothing is wrong
+  with the text or the package, so the same call may be made again.
+  Each ask, how
   long it waited and how long the session was held are in the
   package's `turbo_kserve_model_*` series, and the asks waiting now in
   `turbo_kserve_model_queue_depth` ([metrics.md](metrics.md)). A
@@ -864,6 +869,24 @@ evaluates contiguous partitions on independent model sessions and restores
 their original order. Per-sentence prompt batches fit the encoder context and
 decode together when guidelines are long. `train-gliner` uses the same batches
 and remaps gold label indexes for each batch.
+Before training, `train-gliner` removes from each corpus's train split the
+sentences that match, ignoring case, spacing and punctuation (letters and
+digits only, HTML character references and PTB bracket tokens dropped), a
+dev or test sentence of any corpus in the mix, its own included, and records
+the count in that corpus's `skipped` and `split`. Dev and test are left as
+published. On `wnut17,multiconer2-en` it removes 450 MultiCoNER train
+sentences: in the published train, 15 repeat a dev sentence and 449 a test
+sentence (14 repeat both).
+`eval-gliner --leave-out-train-matches --trained-on <ids> --trained-on-dir
+<dirs>` instead leaves out of scoring the dev and test sentences that match
+a train sentence, as published, of the corpora named there: the ones the
+scored model was trained on, whichever corpora the evaluation reads. The
+receipt's `split` names them. So a model trained before this removal can be
+scored on the sentences it never saw (on `wnut17,multiconer2-en`, 11 dev and
+1,751 test sentences are left out). Only equal keys are caught. A sentence
+that differs by a typo (the MultiCoNER test adds keyboard noise), or that
+another corpus splits at different sentence boundaries, still matches
+nothing.
 A type is held out from this recipe, not proven absent from the pretrained
 checkpoint's own training data.
 This is an evaluation path, not evidence that the checkpoint passes a corpus's

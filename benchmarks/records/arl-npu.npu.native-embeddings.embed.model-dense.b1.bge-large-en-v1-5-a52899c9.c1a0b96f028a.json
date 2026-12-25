@@ -1,0 +1,90 @@
+{
+  "record_version": 1,
+  "recorded_at": "2026-12-24T02:36:05Z",
+  "machine": {
+    "arch": "arl-npu",
+    "host_cpu": "Intel(R) Core(TM) Ultra 7 265T",
+    "os": "windows"
+  },
+  "device": {
+    "backend": "npu",
+    "kind": "DEVICE_NPU",
+    "name": "Intel(R) AI Boost",
+    "vendor": "Intel",
+    "driver_version": "0.15.21738",
+    "runtime_version": "1.28.2",
+    "memory_total": 0
+  },
+  "library": {
+    "version": "0.1.0",
+    "build": "0.1.0 npu cpu",
+    "commit": "c1a0b96f028a03510abcfd73e2928231967d594a",
+    "pushed_to": [
+      "origin/claude/942-bge-npu-recipes"
+    ],
+    "settings": [
+      "TURBO_NPU_GRAPH_FORMAT=NATIVE",
+      "TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS"
+    ]
+  },
+  "task": "TASK_EMBED",
+  "precision": "PRECISION_MODEL",
+  "compute_dtype": "DTYPE_F16",
+  "bundle": {
+    "model_id": "BAAI/bge-large-en-v1.5",
+    "revision": "1",
+    "manifest_sha256": "a52899c9ded8834f19af6819ec3f870962fc989bf40979a23ce15275ba6bbaeb",
+    "artifact_sha256": "19aa400ce4f6df2c022c8ce85c1155101a5f9b0bc5cb94851c7d66c756a88a0e",
+    "tokenizer_sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+  },
+  "rows": {
+    "kind": "ROWS_DENSE",
+    "batch": 1,
+    "seq": 128,
+    "live_tokens": 128,
+    "cases": [
+      8
+    ],
+    "sha256": "3b36106754ce1f97b0bec829da206a73625810750620b0a07ff12647faa47bde"
+  },
+  "timing": {
+    "warmup": 20,
+    "iterations": 200,
+    "p50_ms": 42.2825,
+    "p99_ms": 63.08519999999999,
+    "mean_ms": 43.637958,
+    "min_ms": 40.907,
+    "max_ms": 67.59400000000001,
+    "rows_per_second": 22.915601473124855,
+    "computed_tokens": 128
+  },
+  "conformance": {
+    "rows": 8,
+    "min_cosine": 0.9998875650416208,
+    "max_abs_diff": 0.0015127814840525389
+  },
+  "references": [
+    {
+      "name": "text-embeddings-inference",
+      "role": "end_to_end",
+      "pinned": "",
+      "version": "",
+      "commands": [],
+      "procedure": "",
+      "measured": null,
+      "not_run": "disabled on the command line (--no-tei)"
+    },
+    {
+      "name": "openvino",
+      "role": "kernel",
+      "pinned": "",
+      "version": "",
+      "commands": [],
+      "procedure": "",
+      "measured": null,
+      "not_run": "disabled on the command line (--no-openvino)"
+    }
+  ],
+  "speed_ratio": null,
+  "speed_reference": null
+}

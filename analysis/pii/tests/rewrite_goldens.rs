@@ -173,7 +173,7 @@ pack_tests! {
     device_rewrite_snapshots: Pack::Device, 4, 0;
     logistics_rewrite_snapshots: Pack::Logistics, 24, 0;
     web_rewrite_snapshots: Pack::Web, 12, 0;
-    all_structured_rewrite_snapshots: Pack::AllStructured, 126, 22;
+    all_structured_rewrite_snapshots: Pack::AllStructured, 126, 10;
     dates_rewrite_snapshots: Pack::Dates, 8, 0;
     money_rewrite_snapshots: Pack::Money, 10, 0;
     places_rewrite_snapshots: Pack::Places, 6, 0;

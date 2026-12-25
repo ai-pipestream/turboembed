@@ -217,3 +217,25 @@ fn the_c_analyzer_writes_what_the_rust_annotators_write() {
     assert!(!rust_ents.is_empty(), "the seeded entity head marks nothing");
     assert_eq!(c_ents, rust_ents);
 }
+
+/// One sentence of 3,000 words: the C analyzer parses it in the same pieces
+/// as the annotators do (`turbo::head::run::MAX_PARSE_WORDS`).
+#[test]
+fn a_very_long_sentence_has_one_tree_from_both() {
+    let bundle = heads_bundle();
+    let text = vec!["Ann met Bob fed the dog and slept"; 375].join(" ");
+    let rows = c_rows(&bundle, &text);
+    let (tokens, sentences) = (of(&rows, TURBO_ANALYSIS_LAYER_TOKENS), of(&rows, TURBO_ANALYSIS_LAYER_SENTENCES));
+    assert_eq!((tokens.len(), sentences.len()), (3000, 1));
+    let heads: Vec<u32> = of(&rows, TURBO_ANALYSIS_LAYER_DEPENDENCIES).iter().map(|r| r.span.classification).collect();
+    assert_eq!(heads.len(), 3000);
+    assert_eq!(heads.iter().filter(|&&h| h == 0).count(), 1);
+
+    let doc = Document::new(&*text);
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let toks = Tokens { spans: spans_of(&tokens), sentence: None };
+    let multi = MultiTask::<(Dependencies<Tokens>,)>::open(&bundle, &[None], &EncoderOptions::default()).unwrap();
+    let (deps,) = multi.annotate((view, &toks, None, None)).unwrap();
+    deps.check_forest().unwrap();
+    assert_eq!(deps.head.iter().map(|h| h.map_or(0, |h| h.get() as u32 + 1)).collect::<Vec<_>>(), heads);
+}

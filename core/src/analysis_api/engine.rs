@@ -118,16 +118,14 @@ impl AnalyzerEngine {
         })
     }
 
-    /// Whether the bundle finds the sentences with a head.
-    fn head_sentences(&self) -> bool {
-        self.heads.as_ref().is_some_and(BundleHeads::has_sentences)
-    }
-
     /// The sentences of `text`: the bundle's sentence boundary head's
     /// over the rule tokens when it has one, the rule splitter's
     /// otherwise.
     fn sentence_spans(&self, text: &str) -> Result<Vec<Span>> {
-        if self.head_sentences() {
+        if let Some(heads) = self.heads.as_ref().filter(|h| h.has_sentences()) {
+            if heads.source_sentence_input() {
+                return self.sentences_over(text, &[]);
+            }
             return self.sentences_over(text, &self.token_spans(text));
         }
         Ok(self.rule_sentences(text))
@@ -139,6 +137,13 @@ impl AnalyzerEngine {
     fn sentences_over(&self, text: &str, tokens: &[Span]) -> Result<Vec<Span>> {
         let Some(heads) = self.heads.as_ref().filter(|h| h.has_sentences()) else {
             return Ok(self.rule_sentences(text));
+        };
+        let source;
+        let tokens = if heads.source_sentence_input() {
+            source = turbo_tokenize::sentence_input::source_boundary_spans(text);
+            &source
+        } else {
+            tokens
         };
         let ranges = heads.sentences(&forms(text, tokens)?)?.unwrap_or_default();
         Ok(ranges.iter().map(|r| Span::new(tokens[r.start].start, tokens[r.end - 1].end)).collect())

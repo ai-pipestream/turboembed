@@ -50,6 +50,8 @@ pub const MENTIONS: &str = "turbo:mentions";
 pub const SPEAKERS: &str = "turbo:speakers";
 /// Typed relations between entities.
 pub const RELATIONS: &str = "turbo:relations";
+/// Linked ontology concepts keyed by scheme identifier and concept IRI.
+pub const CONCEPTS: &str = "turbo:concepts";
 
 /// The namespace the shared layers used before `turbo:`.
 pub const LEGACY_NAMESPACE: &str = "opennlp:";

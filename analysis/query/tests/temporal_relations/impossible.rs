@@ -51,8 +51,10 @@ fn prefix_relations_across_a_determiner_on_an_impossible_date_leave_free_text() 
         (&english, "prior to the 2026-02-30", "prior 2026 02 30"),
         (&english, "as late as the 2026-02-30", "late 2026 02 30"),
         (&english, "as early as the 2026-02-30", "early 2026 02 30"),
-        (&english, "no later than the 2026-02-30", "later 2026 02 30"),
-        (&english, "not before the 2026-02-30", "2026 02 30"),
+        // The impossible date refuses the comparison, and the stray
+        // negation word stays in the free text (`#4238`).
+        (&english, "no later than the 2026-02-30", "no later 2026 02 30"),
+        (&english, "not before the 2026-02-30", "not 2026 02 30"),
         (&spanish, "después del 2026-02-30", "después 2026 02 30"),
         (&spanish, "despues de el 2026-02-30", "despues 2026 02 30"),
         (&spanish, "antes del 2026-02-30", "2026 02 30"),

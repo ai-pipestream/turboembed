@@ -149,7 +149,7 @@ fn verify_head_tensors(
         HeadKind::TokenTagger => tagger::tensors(spec, hidden),
         HeadKind::BiaffineParser => parser::tensors(spec, hidden),
         HeadKind::EditTreeLemmatizer => lemmatizer::tensors(spec, hidden),
-        HeadKind::SentenceBoundary => boundary::tensors(spec, hidden),
+        HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 => boundary::tensors(spec, hidden),
         HeadKind::TokenSplit => split::tensors(spec, hidden),
         HeadKind::SpanClassifier => span::tensors(spec, hidden),
         HeadKind::OpenSpan => open_span::tensors(spec, hidden),
@@ -182,7 +182,9 @@ fn verify_head_tensors(
         HeadKind::TokenTagger => TokenTagger::from_tensors(spec, hidden, &get).map(|t| t.hidden()),
         HeadKind::BiaffineParser => BiaffineParser::from_tensors(spec, hidden, &get).map(|p| p.hidden()),
         HeadKind::EditTreeLemmatizer => EditTreeLemmatizer::from_tensors(spec, hidden, &get).map(|l| l.hidden()),
-        HeadKind::SentenceBoundary => SentenceBoundary::from_tensors(spec, hidden, &get).map(|b| b.hidden()),
+        HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 => {
+            SentenceBoundary::from_tensors(spec, hidden, &get).map(|b| b.hidden())
+        }
         HeadKind::TokenSplit => TokenSplitter::from_tensors(spec, hidden, &get).map(|s| s.hidden()),
         HeadKind::SpanClassifier => SpanClassifier::from_tensors(spec, hidden, &get).map(|s| s.hidden()),
         HeadKind::OpenSpan => OpenSpanMatcher::from_tensors(spec, hidden, &get).map(|s| s.hidden()),

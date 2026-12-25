@@ -178,6 +178,9 @@ fn a_length_with_no_exact_span_moves_no_instant() {
         &[
             ("at least 1.25 months after now", vec![], "at least 1.25 months now"),
             ("over 1.25 months after now", vec![], "over 1.25 months now"),
+            // The `no` of the head stays with it.
+            ("no less than 1.5 months before 2 days ago", vec![], "no less than 1.5 months 2 days ago"),
+            ("no less than half a year before 2 days ago", vec![], "no less than half year 2 days ago"),
         ],
     );
 }
@@ -250,8 +253,11 @@ fn a_full_stop_ends_the_sentence_of_the_move() {
 
 /// `2 days ago` is the day it lands on, so a head before a move from it
 /// reads as before a move from that day: `less than half a day before
-/// today` is free text, and so is the same move from `2 days ago`.
-/// `within` keeps the window of its length, as it always did there.
+/// today` is free text, and so is the same move from `2 days ago`. A
+/// cue head bounds the fractional move from the landed day whole, as
+/// it bounds the clock spelling (changed pin: `no less than half a
+/// day before 2 days ago` once read nothing). `within` keeps the
+/// window of its length, as it always did there.
 #[test]
 fn a_head_before_a_moved_day_reads_as_before_the_day() {
     check(
@@ -259,7 +265,11 @@ fn a_head_before_a_moved_day_reads_as_before_the_day() {
         &[
             ("less than half a day before today", vec![], "less half day today"),
             ("less than half a day before 2 days ago", vec![], "less half day 2 days ago"),
-            ("no less than half a day before 2 days ago", vec![], "less half day 2 days ago"),
+            (
+                "no less than half a day before 2 days ago",
+                vec![row("no less than half a day before 2 days ago", Lte, None, at("2026-07-11T12:00"))],
+                "",
+            ),
             (
                 "within 2 days after 2 days ago",
                 vec![

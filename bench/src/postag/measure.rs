@@ -249,11 +249,11 @@ pub fn cmd(args: &[String]) -> Result<()> {
             build: crate::api::version(),
             commit: after.commit.clone(),
             pushed_to: after.pushed_to.clone(),
-            settings: Vec::new(),
+            settings: crate::cpus::thread_setting(&field(&d.backend), std::env::var(crate::cpus::LIBRARY_VAR).ok()),
         },
         procedure: match &cpus {
-            Some(c) => format!("the tool ran pinned to CPUs {}, the tagger on one thread", c.list),
-            None => "the tool ran unpinned, the tagger on one thread".into(),
+            Some(c) => format!("the tool ran pinned to CPUs {}, one call at a time", c.list),
+            None => "the tool ran unpinned, one call at a time".into(),
         },
         command: format!(
             "cargo run --release -p turbo-bench --features postag -- postag --model <model> --treebank \

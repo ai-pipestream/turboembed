@@ -62,7 +62,7 @@ pub(crate) fn view_info(graph: &DocumentGraph, record: &ViewRecord) -> ViewInfo 
 }
 
 /// Exports `doc` into a [`DocumentGraphResponse`] using the server's
-/// canonical [`Codecs`] registry, under `disclosure`: a document holding
+/// canonical [`codecs`] registry, under `disclosure`: a document holding
 /// PII without `full_text` answers with no graph bytes and no source text,
 /// and its findings projected onto the source view in UTF-8 offsets
 /// (`findings`). Layer and view errors are typed and never carry text.

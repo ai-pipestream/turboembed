@@ -298,9 +298,9 @@ fn rewrites_coalesce_detector_clusters_and_refuse_invalid_or_reversed_overlaps()
     assert!(!hmac.text().contains("@example.com"), "{}", hmac.text());
     assert_eq!(hmac.labels().check(), Ok(()));
 
-    let card_phone = "Card 4111 1111 1111 1111 123 on file";
+    let card_phone = "Card 5500 0000 0003 0415 555 0123 on file";
     let cp_layer = layer(&wide(), card_phone);
-    assert_eq!(mask_all(card_phone, &cp_layer, '*').unwrap(), "Card *********************** on file");
+    assert_eq!(mask_all(card_phone, &cp_layer, '*').unwrap(), "Card **************************** on file");
     let cp_pseudo = Pseudonymizer::default().rewrite(&source_view(card_phone), &cp_layer).unwrap();
     assert_eq!(cp_pseudo.text(), "Card CARD-1 on file");
     assert_eq!(cp_pseudo.labels().check(), Ok(()));

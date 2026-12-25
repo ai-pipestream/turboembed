@@ -21,7 +21,7 @@ use crate::lang::es::lexicon::{ANY_DIGIT, CIEN, ELEVEN, NOUN, TWELVE};
 use crate::lang::es::{
     AVO, CLOSED, DEN, DIGSEQ, DOZEN, FRAC_WORD, HUNDREDS, INT, NEG_WORD, NUM, NUMERAL, ONE_PART, ORD, ORD_HUND,
     ORD_SCALE, ORD_SUFFIX, ORD_TENS, ORD_WORD, PCT, REL, REL_WORD, SCALE, SIGN, SIMPLE, SPANISH, TEEN, TENS, TO_END,
-    UNIT, VULGAR, counts,
+    UNIT, VULGAR, menos_negates,
 };
 
 mod builders;
@@ -30,3 +30,23 @@ use builders::*;
 mod table;
 
 pub use table::RULES;
+
+/// In a length, allow the separated spelling `veinte y cinco` alongside
+/// `veinticinco`. Only `veinte` among the TEEN words takes a unit. Build the
+/// same INT as `treinta y cinco` so hundreds and scales compose normally.
+pub(super) const DURATION_TWENTIES: Rule = table::r(
+    "int_duration_twenty_unit",
+    INT,
+    0,
+    &[node_if(TEEN, |v| term(v).0 == 20), word("y"), node_if(UNIT, unit_1_to_9)],
+    |v, c| {
+        // `y` can instead join an hour to its minutes or two range bounds.
+        if super::time::after_article(c) || c.before().is_some_and(|i| c.word(i) == "entre") {
+            return None;
+        }
+        let next = c.word(c.after()?);
+        let entries = super::SPANISH_TIMES.lexicon().lookup(next);
+        (next == "h" || entries.iter().any(|e| matches!(e.dim, super::time::UNIT | SCALE)))
+            .then(|| b_tens_unit(v, c))?
+    },
+);

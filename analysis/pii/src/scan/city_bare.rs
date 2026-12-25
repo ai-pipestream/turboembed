@@ -4,7 +4,7 @@
 //! word, a person or part of a longer name:
 //!
 //! - it is not a common English word or a common given or family name
-//!   ([`city_common_words`], `Mobile`, `Reading`, `Jackson`), not a US
+//!   ([`is_common_word_or_name`], `Mobile`, `Reading`, `Jackson`), not a US
 //!   state's name (`Virginia`, `New York`, which the state scanner reads),
 //!   not a country's English name (`Luxembourg`, `Kuwait`, `Djibouti`),
 //!   and a one-word name has four letters or more (`Van`, `San`, `Po`);
@@ -37,12 +37,10 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
-use turbo_geo::{BUNDLED_TABLE, Folder};
+use turbo_geo::{BUNDLED_TABLE, Folder, US_STATES, is_common_word_or_name};
 
 use super::city::{capital_at, lookup, state_after, word_ends};
 use super::city_person::{after_person_verb, person_after};
-use crate::tables::city_common_words;
-use crate::tables::us_states::US_STATES;
 use crate::text::name_char;
 
 /// The capitalized words that may stand right before a bare city name:
@@ -225,13 +223,13 @@ fn names() -> &'static Names {
 
 /// Whether the match key `key` names no bare city: a US state's name
 /// (`virginia`, `new york`), a country's English name (`kuwait`), or one
-/// word that is a [`city_common_words`] word or has fewer than four
+/// word that [`is_common_word_or_name`] or has fewer than four
 /// letters (`van`, `po`).
 fn left_out(key: &str, states: &[String]) -> bool {
     if states.iter().any(|s| s == key) || turbo_geo::english_country(key).is_some() {
         return true;
     }
-    !key.contains(' ') && (key.chars().count() < 4 || city_common_words::contains(key))
+    !key.contains(' ') && (key.chars().count() < 4 || is_common_word_or_name(key))
 }
 
 /// Whether the name `text[start..end]` that [`Names::prefixes`] holds is read

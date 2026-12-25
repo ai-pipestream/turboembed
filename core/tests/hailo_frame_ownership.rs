@@ -55,12 +55,16 @@ fn link_with_embed(fixture: &str, name: &str) -> (Scratch, std::path::PathBuf) {
         assert!(cxx.arg("-c").arg(core.join(source)).arg("-o").arg(temp.join(object)).status().unwrap().success());
     };
     compile("hailo/embed.cpp", "embed.o", false);
+    compile("hailo/frames.cpp", "frames.o", false);
+    compile("hailo/devices.cpp", "devices.o", false);
     compile(fixture, "fixture.o", true);
     let exe = temp.join(name);
     assert!(
         Command::new("c++")
             .args(["-pthread", "-Wl,--gc-sections"])
             .arg(temp.join("embed.o"))
+            .arg(temp.join("frames.o"))
+            .arg(temp.join("devices.o"))
             .arg(temp.join("fixture.o"))
             .arg("-ldl")
             .arg("-o")

@@ -151,6 +151,10 @@ pub(crate) struct Context {
     /// The encoder's module, built on first need; the failure is kept, so
     /// a device that cannot build it says why each time.
     module: Mutex<Option<Result<Shared, String>>>,
+    /// Why the device cannot build the module, known from its IP version
+    /// before the driver is asked (no 2D block reads); Ok where it can, or
+    /// where its driver gives no IP version.
+    block_io: &'static Result<(), String>,
     /// The most local memory one work-group may have.
     pub max_local: u32,
     /// Nanoseconds per tick of the device's timestamps.
@@ -265,6 +269,7 @@ pub(crate) unsafe fn create(
             pending_wait: std::ptr::null_mut(),
         }),
         module: Mutex::new(None),
+        block_io: &dev.block_io,
         max_local: dev.max_local,
         timer_ns: dev.timer_ns,
         profile: Mutex::new(std::collections::BTreeMap::new()),

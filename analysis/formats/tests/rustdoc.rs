@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use turbo_scratch::Scratch;
 
+#[path = "../../layers/tests/private_docs/mod.rs"]
+mod private_docs;
+
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const STRIPPED_ENV: &[&str] = &[
@@ -97,6 +100,23 @@ fn assert_anchors(doc_root: &Path, expected: &[(&str, &[&str])], mode: &str) {
     }
 }
 
+fn assert_private_anchors(doc_root: &Path, expected: &[(&str, &[&str])]) {
+    for &(rel_path, anchors) in expected {
+        let html = private_docs::page(doc_root, rel_path);
+        for anchor in anchors {
+            let expected = private_docs::snippet(doc_root, rel_path, anchor);
+            assert!(
+                html.contains(&expected),
+                "(document-private-items) {rel_path} missing expected snippet {expected}"
+            );
+        }
+        assert!(
+            !html.contains("[<code>OffsetTable</code>]"),
+            "(document-private-items) {rel_path} contains unresolved [OffsetTable] intra-doc link"
+        );
+    }
+}
+
 #[test]
 fn rustdoc_builds_cleanly_for_public_and_private_items_and_resolves_links() {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
@@ -138,6 +158,6 @@ fn rustdoc_builds_cleanly_for_public_and_private_items_and_resolves_links() {
         &["--all-features", "--document-private-items"],
     );
     assert_clean_doc(&private_out, "document-private-items");
-    assert_anchors(&doc_root, PUBLIC_ANCHORS, "document-private-items");
-    assert_anchors(&doc_root, PRIVATE_ANCHORS, "document-private-items");
+    assert_private_anchors(&doc_root, PUBLIC_ANCHORS);
+    assert_private_anchors(&doc_root, PRIVATE_ANCHORS);
 }

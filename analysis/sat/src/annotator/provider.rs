@@ -67,3 +67,28 @@ impl Provider<dyn Step> for SatProvider {
         Ok(Box::new(Bound::new(a)))
     }
 }
+
+/// Offers the opt-in CJK quote detector as `sat-quote-context`. It takes
+/// the same model location and options as `sat` and requires `language`
+/// to select Japanese or Chinese.
+pub struct SatQuoteContextProvider;
+
+impl Provider<dyn Step> for SatQuoteContextProvider {
+    fn name(&self) -> &'static str {
+        "sat-quote-context"
+    }
+
+    fn supports(&self, spec: &Spec) -> bool {
+        spec.location.is_some()
+    }
+
+    fn create(&self, spec: &Spec) -> Result<Box<dyn Step>, Error> {
+        let name = self.name();
+        let dir = spec.location.as_deref().ok_or_else(|| Error::Pipeline(format!("{name}: no bundle location")))?;
+        let tag = spec.option("language", "");
+        let opts = parse_options(spec).map_err(|e| Error::Pipeline(format!("{name}: {e}")))?;
+        let detector = crate::QuoteContextDetector::open(tag, dir, &opts)
+            .map_err(|e| Error::Pipeline(format!("{name}: {}: {e}", dir.display())))?;
+        Ok(Box::new(Bound::new(detector)))
+    }
+}

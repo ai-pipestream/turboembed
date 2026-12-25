@@ -26,7 +26,7 @@ use turbo::status::{INVALID_ARGUMENT, INVALID_STATE, RUNTIME};
 use turbo::*;
 
 unsafe extern "C" {
-    /// Frame sets still charged after session release (core/hailo/backend.cpp).
+    /// Frame sets still charged after session release (core/hailo/devices.cpp).
     fn turbo_hailo_retired_frames() -> u32;
 }
 

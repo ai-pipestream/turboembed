@@ -22,10 +22,12 @@ pub mod annotator;
 pub mod cuts;
 pub mod fallback;
 pub mod head;
+pub mod quote_context;
 
-pub use annotator::{SatAnnotator, SatOptions, SatProvider, Scored};
+pub use annotator::{SatAnnotator, SatOptions, SatProvider, SatQuoteContextProvider, Scored};
 pub use fallback::{rule_detector_with_sat, rule_splitter_with_sat};
 pub use head::{BOUNDARY_LABEL, Head};
+pub use quote_context::QuoteContextDetector;
 
 use turbo::bundle::Bundle;
 use turbo_analysis::ModelRef;

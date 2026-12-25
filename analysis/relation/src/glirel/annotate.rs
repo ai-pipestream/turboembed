@@ -42,7 +42,10 @@ impl Annotator for GlirelRelations {
                     });
                 }
             }
-            let pass = self.pass_words(words, &labels).map_err(|e| fail(e.to_string()))?;
+            let pass = self.pass_words(words, &labels).map_err(|e| match e {
+                crate::RelationError::Busy(_) => Error::Busy { annotator: Self::ID },
+                e => fail(e.to_string()),
+            })?;
             let mut original = Vec::new();
             let mut ranges = Vec::new();
             for i in 0..existing.spans.len() {

@@ -6,7 +6,7 @@
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
-use QueryComparisonOp::{Eq, Gt, Gte, Lt, Range};
+use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte, Range};
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -136,15 +136,19 @@ fn a_plural_ordinal_is_no_day() {
     );
 }
 
+/// `a second` before or after a point is the one-second move (#4059);
+/// elsewhere it stays an ordinal and names no filter.
 #[test]
-fn a_second_after_an_article_is_no_day() {
+fn a_second_before_a_point_is_a_move() {
+    let after = |q: &'static str| want(q, vec![(q, Range, tod("17:00:01"), tod("17:00:02"))], "");
     check(
         &["en", "es"],
         &[
-            want("a second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
-            want("a second before 5pm", vec![("before 5pm", Lt, None, tod("17:00:00"))], "second"),
-            want("A second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
-            want("a-second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
+            after("a second after 5pm"),
+            after("A second after 5pm"),
+            after("a-second after 5pm"),
+            want("a second before 5pm", vec![("a second before 5pm", Range, tod("16:59:59"), tod("17:00:00"))], ""),
+            want("a second opinion", vec![], "second opinion"),
         ],
     );
 }
@@ -286,19 +290,32 @@ fn a_fractional_second_before_a_clock_reads_as_its_whole_twin() {
             ),
         ],
     );
-    // A Dutch or Spanish limit or bound word that no comparison rule reads
-    // stays free text, and the length moves the clock as a whole one does.
-    let voor = |q| (q, "1,5", "2");
-    check_twins(
+    // A Dutch limit word the comparison rules read takes the move as its
+    // English twin does: `ten minste` and `minstens` join the length and
+    // the clock into one bound instant, while `maximaal` and `hooguit`
+    // keep the compared length apart. A bound word no comparison rule
+    // reads leaves the move as main reads it: `op zijn minst` stays free
+    // text beside the whole-length window; `tot` and `uiterlijk` bound
+    // the moved instant as the limit words main's refused-shift rules know.
+    let limit = |q: &'static str, op| {
+        let length = q.strip_suffix(" voor 17:00").unwrap();
+        want(q, vec![(length, op, None, None), ("voor 17:00", Lt, None, tod("17:00:00"))], "")
+    };
+    let one = |q: &'static str, op, a: Option<i64>, b: Option<i64>| want(q, vec![(q, op, a, b)], "");
+    check(
         &["nl"],
         &[
-            voor("maximaal 1,5 seconde voor 17:00"),
-            voor("hooguit 1,5 seconde voor 17:00"),
-            voor("ten minste 1,5 seconde voor 17:00"),
-            voor("op zijn minst 1,5 seconde voor 17:00"),
-            voor("tot 1,5 seconde voor 17:00"),
-            voor("uiterlijk 1,5 seconde voor 17:00"),
-            ("minstens 1,5 seconde na 17:00", "1,5", "1"),
+            limit("maximaal 1,5 seconde voor 17:00", Lte),
+            limit("hooguit 1,5 seconde voor 17:00", Lte),
+            one("ten minste 1,5 seconde voor 17:00", Lte, None, tod("16:59:58")),
+            want(
+                "op zijn minst 1,5 seconde voor 17:00",
+                vec![("1,5 seconde voor 17:00", Range, tod("16:59:58"), tod("16:59:59"))],
+                "minst",
+            ),
+            one("tot 1,5 seconde voor 17:00", Lt, None, tod("16:59:58")),
+            one("uiterlijk 1,5 seconde voor 17:00", Lt, None, tod("16:59:58")),
+            one("minstens 1,5 seconde na 17:00", Gte, tod("17:00:01"), None),
         ],
     );
     let antes = |q| (q, "1,5", "2");
@@ -397,14 +414,17 @@ fn a_fractional_second_before_a_clock_reads_as_its_whole_twin() {
             antes("hasta\n\n1,5 segundos antes de las 17:00"),
         ],
     );
+    // A limit word on another line or past punctuation is no comparison
+    // head, so it leaves the move as a whole length's word does.
+    let moves = |q| (q, "1,5", "2");
     check_twins(
         &["nl"],
         &[
-            voor("gelijk aan 1,5 seconde voor 17:00"),
-            voor("is gelijk aan 1,5 seconde voor 17:00"),
-            voor("= precies 1,5 seconde voor 17:00"),
-            voor("ten\nminste 1,5 seconde voor 17:00"),
-            voor("minstens. 1,5 seconde voor 17:00"),
+            moves("gelijk aan 1,5 seconde voor 17:00"),
+            moves("is gelijk aan 1,5 seconde voor 17:00"),
+            moves("= precies 1,5 seconde voor 17:00"),
+            moves("ten\nminste 1,5 seconde voor 17:00"),
+            moves("minstens. 1,5 seconde voor 17:00"),
         ],
     );
     // Anything else before the length, on the line before or past
@@ -510,7 +530,7 @@ fn a_range_or_a_join_reads_a_fraction_as_a_whole_length_there() {
         &[
             want(
                 "tussen 0,5 seconde en 1,5 seconde na 17:00",
-                vec![len("0,5 seconde"), ("1,5 seconde na 17:00", Range, tod("17:00:01"), tod("17:00:02"))],
+                vec![len("0,5 seconde"), len("1,5 seconde"), ("na 17:00", Gt, tod("17:00:00"), None)],
                 "tussen",
             ),
             want(

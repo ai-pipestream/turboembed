@@ -63,7 +63,8 @@ pub enum Resolution {
     Duration {
         millis: i64,
     },
-    /// Recognizers-Text's `not resolved`: a set, a season, `Feb 30`.
+    /// Recognizers-Text's `not resolved`: a set, a season without its
+    /// year, `Feb 30`.
     NotResolved,
 }
 

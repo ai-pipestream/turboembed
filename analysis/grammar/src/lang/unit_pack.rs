@@ -46,8 +46,11 @@ pub(crate) const CODE: Dim = Dim(NUMBER_DIMS + 3);
 pub(crate) const SCALE_WORD: Dim = Dim(NUMBER_DIMS + 4);
 pub(crate) const TIME: Dim = Dim(NUMBER_DIMS + 5);
 pub(crate) const COUNTRY: Dim = Dim(NUMBER_DIMS + 6);
-/// The dims of a unit grammar: its number grammar's and the seven above.
-pub(crate) const UNIT_DIMS: u16 = NUMBER_DIMS + 7;
+/// A digit number alone after a spaced minus: `- 5,5`. It goes to the
+/// numbers output and no unit rule takes it.
+pub(crate) const PLAIN_NEG: Dim = Dim(NUMBER_DIMS + 7);
+/// The dims of a unit grammar: its number grammar's and the eight above.
+pub(crate) const UNIT_DIMS: u16 = NUMBER_DIMS + 8;
 /// A unit word that stands alone as a quantity.
 pub(crate) const BARE: u8 = 1;
 /// A unit word that may come before its amount.
@@ -305,10 +308,11 @@ pub(crate) fn coded(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Whether `written` may be the currency code `code`: one that is also a
-/// common word only in capitals.
+/// common word only in capitals (`uñas de gel 45 min`, `cata de ron`).
 fn code_fits(code: &str, written: &str) -> bool {
-    !matches!(code, "all" | "cop" | "dem" | "esp" | "las" | "mad" | "pen" | "son" | "try")
-        || !written.chars().any(turbo_unicode::props::lowercase)
+    const WORDS: &[&str] =
+        &["all", "bob", "cop", "cup", "dem", "esp", "gel", "las", "mad", "pen", "ron", "son", "sos", "try"];
+    !WORDS.contains(&code) || !written.chars().any(turbo_unicode::props::lowercase)
 }
 
 /// A length per second, minute or hour, or an amount of information per

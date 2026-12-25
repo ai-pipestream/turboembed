@@ -10,6 +10,7 @@ use turbo_zoo::{
 };
 
 mod import_cmd;
+mod project_cmd;
 mod search_cmd;
 
 const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
@@ -18,7 +19,8 @@ const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
                        search ids, titles and descriptions with facet counts,
                        filters (--component, --language, --class, --task, --device),
                        paging (--limit, --offset), --all-revisions and --json
-  show <id>            one artifact: licences, training data, files
+  show <ref>           one artifact or revision (<id>, <id>@<version>,
+                       <id>@<version>-revision-<date>, <id>@<version>-no-revision)
   accept <licence> [<terms>] [--yes]
                        show the text of a licence (SPDX id, as `show` prints it), and
                        for local-only terms what they allow, and, with --yes after you
@@ -27,7 +29,13 @@ const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
   revoke <licence> [<terms>]
                        withdraw an acceptance
   accepted             the licences you have accepted
-  fetch <id>           fetch and verify an artifact; prints its local files
+  fetch <ref>          fetch and verify an artifact or revision; prints its local files
+  init [--dir <dir>]   create turbo-zoo.yaml and an empty turbo-zoo.lock.json
+  add <ref>...         resolve, pin in turbo-zoo.yaml and turbo-zoo.lock.json, and fetch
+  lock [--upgrade]     resolve turbo-zoo.yaml into turbo-zoo.lock.json (--upgrade moves
+                       unpinned entries to the newest revision the index lists)
+  sync [--lock <file>] restore and verify every file in turbo-zoo.lock.json from the
+                       lock alone, refusing on any digest mismatch
   hash <file>...       size, SHA-256 and SHA-512 of files, for an index entry
   index                the index in its canonical form, to start an index file from
   import-bundle <bundle-dir> --id <id> --base <url> --license-terms <url> [...]
@@ -81,6 +89,11 @@ fn acceptable(licence: &str, verb: &str) -> Result<Licence, String> {
 
 fn show_artifact(a: &Artifact) {
     println!("id: {}\nkind: {}\nformat: {}\nversion: {}", a.id, a.kind, a.format, a.version);
+    if let Some(rev) = a.active_revision() {
+        println!("revision: {} ({})", rev.date, rev.reason);
+    } else if !a.revisions.is_empty() {
+        println!("revision: none (original release)");
+    }
     if let Some(title) = &a.title {
         println!("title: {title}");
     }
@@ -120,6 +133,9 @@ fn show_artifact(a: &Artifact) {
             println!("local only: {}", reason.policy());
             reasons.push(reason);
         }
+    }
+    for rev in &a.revisions {
+        println!("revision history: {} ({})", rev.date, rev.reason);
     }
     for f in &a.files {
         println!("file: {} {} bytes sha256 {} from {}", f.path, f.size, f.sha256, f.url);
@@ -229,6 +245,10 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             }
             Ok(())
         }
+        ["init", rest @ ..] => project_cmd::init(rest),
+        ["add", rest @ ..] => project_cmd::add(&index, rest),
+        ["lock", rest @ ..] => project_cmd::lock(&index, rest),
+        ["sync", rest @ ..] => project_cmd::sync(rest),
         ["index"] => {
             print!("{}", Index::to_canonical_json(&Index::written(&text).map_err(e)?));
             Ok(())

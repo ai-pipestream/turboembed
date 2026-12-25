@@ -36,7 +36,8 @@ pub use lexical::LexicalRelationScorer;
 use std::fmt;
 use std::sync::Arc;
 
-use turbo_analysis::{ModelRef, Span};
+use turbo_analysis::{Error, ModelRef, Span};
+use turbo_analysis_embed::RunFailure;
 
 /// One relation label and how it applies.
 #[derive(Clone, Debug, PartialEq)]
@@ -231,6 +232,31 @@ pub enum RelationError {
     BadScorerOutput(String),
     /// The scorer itself failed.
     Scorer(String),
+    /// The scorer's model had no session free and no room left to wait
+    /// for one: refused for now, so the same call may be made again.
+    Busy(String),
+}
+
+impl RelationError {
+    /// A scorer's encoder run that gave nothing: [`Busy`](Self::Busy)
+    /// when it was only refused for now, else [`Scorer`](Self::Scorer).
+    pub fn of_run(failure: RunFailure) -> Self {
+        match failure.busy {
+            true => RelationError::Busy(failure.detail),
+            false => RelationError::Scorer(failure.detail),
+        }
+    }
+
+    /// `annotator`'s error for this: a limit and a refusal for now keep
+    /// their kinds, which a server may pass on; any other is its failure
+    /// with this as the text.
+    pub fn into_error(self, annotator: &'static str) -> Error {
+        match self {
+            RelationError::OverLimit { limit, max, got } => Error::over_limit(annotator, limit, max, got),
+            RelationError::Busy(_) => Error::Busy { annotator },
+            e => Error::Annotator { annotator, detail: e.to_string() },
+        }
+    }
 }
 
 impl fmt::Display for RelationError {
@@ -251,6 +277,7 @@ impl fmt::Display for RelationError {
             InvalidInput(d) => write!(f, "invalid input: {d}"),
             BadScorerOutput(d) => write!(f, "the scorer returned {d}"),
             Scorer(d) => write!(f, "the scorer failed: {d}"),
+            Busy(d) => write!(f, "the scorer is busy: {d}"),
         }
     }
 }

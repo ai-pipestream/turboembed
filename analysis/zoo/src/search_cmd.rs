@@ -159,7 +159,7 @@ pub fn format_human(results: &SearchResults<'_>) -> String {
         let comp = a.component.map_or_else(|| a.kind.name(), Component::name);
         let task = a.zoo_task().map_or("-", ZooTask::name);
         let tier = a.effective_device_tier().map_or("-", DeviceTier::name);
-        let _ = writeln!(out, "{}\t{}\t{lang}\t{comp}\t{task}\t{tier}\t{}", a.id, a.class, a.version);
+        let _ = writeln!(out, "{}\t{}\t{lang}\t{comp}\t{task}\t{tier}\t{}", a.id, a.class, a.display_version());
         let _ = writeln!(out, "  {}: {}", a.effective_title(), a.summary_description());
     }
 

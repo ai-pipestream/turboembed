@@ -97,7 +97,8 @@ fn a_paragraph_break_ends_the_count_before_the_money() {
 fn a_sign_after_a_number_word_signs_the_money() {
     check(&[
         ("en", "twenty -5 dollars and a half per hour", &[("-5 dollars and a half per hour", "-5.5", Some("h"))]),
-        ("en", "twenty - 5 dollars and a half", &[("- 5 dollars and a half", "-5.5", None)]),
+        // Only a glued dash signs; a spaced one separates the two.
+        ("en", "twenty - 5 dollars and a half", &[("5 dollars and a half", "5.5", None)]),
         ("en", "twenty \u{2212}5 dollars and a half", &[("\u{2212}5 dollars and a half", "-5.5", None)]),
         ("en", "twenty minus 5 dollars and a half", &[("minus 5 dollars and a half", "-5.5", None)]),
         ("en", "five -5 dollars and a half per hour", &[("-5 dollars and a half per hour", "-5.5", Some("h"))]),
@@ -156,7 +157,8 @@ fn a_sign_that_a_hundred_continues_leaves_no_unsigned_tail() {
     // paragraph break.
     want.extend_from_slice(&[
         ("en", "twenty and -5 dollars and a half", &[("-5 dollars and a half", "-5.5", None)][..]),
-        ("en", "twenty and - 5 dollars and a half per hour", &[("- 5 dollars and a half per hour", "-5.5", Some("h"))]),
+        ("en", "twenty and -5 dollars and a half per hour", &[("-5 dollars and a half per hour", "-5.5", Some("h"))]),
+        ("en", "twenty and - 5 dollars and a half per hour", &[("5 dollars and a half per hour", "5.5", Some("h"))]),
         ("en", "hundred, minus 5 dollars and a half", &[("minus 5 dollars and a half", "-5.5", None)]),
         ("en", "hundred\n\nminus 5 dollars and a half", &[("minus 5 dollars and a half", "-5.5", None)]),
         ("en", "minus 5 dollars and a half per hour", &[("minus 5 dollars and a half per hour", "-5.5", Some("h"))]),

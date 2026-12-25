@@ -111,6 +111,13 @@ impl SentenceTagger {
     /// start to its last token's end. The tokens are one sequence,
     /// whatever sentence column they carry.
     pub fn sentences(&self, view: &View, tokens: &Tokens, subwords: Option<&Subwords>) -> Result<Sentences, String> {
+        let source;
+        let (tokens, subwords) = if self.head.spec().kind == HeadKind::SourceSentenceBoundaryV1 {
+            source = turbo_tokenize::sentence_input::source_boundary_tokens(view);
+            (&source, None)
+        } else {
+            (tokens, subwords)
+        };
         let all = Tokens { spans: tokens.spans.clone(), sentence: None };
         let seqs = HeadRunner::sequences(view, &all, None)?;
         let Some(seq) = seqs.first() else {

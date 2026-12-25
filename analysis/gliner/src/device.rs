@@ -15,7 +15,7 @@
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
-use turbo_analysis_embed::encoder::{RunGate, SessionRunStatus, SessionRuns};
+use turbo_analysis_embed::encoder::{RunFailure, RunGate, SessionRunStatus, SessionRuns};
 use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
 
 use crate::{
@@ -170,20 +170,22 @@ impl Table {
     /// one input after another, [prompts + words, hidden] each, from one
     /// run of a row an input. At most `max_batch` inputs. A row longer
     /// than the session stride is an error before this call changes the
-    /// run or `out`, and so is a run gate's refusal.
-    pub(crate) fn states(&self, packed: &[&PackedInput], out: &mut Vec<f32>) -> Result<(), String> {
+    /// run or `out`, and so is a run gate's refusal, which says whether
+    /// it was only for now.
+    pub(crate) fn states(&self, packed: &[&PackedInput], out: &mut Vec<f32>) -> Result<(), RunFailure> {
         if packed.len() > self.max_batch {
-            return Err(format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch));
+            let over = format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch);
+            return Err(over.into());
         }
         let ran = self.runs.with_admitted_run(|run| {
             fill(run, packed)?;
             self.encode(run, out).map_err(|e| e.message)?;
             if out.len() != run.ranges.len() * self.width {
-                return Err("gliner encoder bundle: the run returned the wrong number of states".into());
+                return Err(String::from("gliner encoder bundle: the run returned the wrong number of states"));
             }
             Ok(())
         });
-        ran.map_err(|refused| format!("gliner encoder bundle: no session for the run: {}", refused.message))?
+        Ok(ran.map_err(|refused| RunFailure::refused("gliner encoder bundle", &refused))??)
     }
 
     /// The states of `p`'s prompts then its words, as [`states`](Self::states)

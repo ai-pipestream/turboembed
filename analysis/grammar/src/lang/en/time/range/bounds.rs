@@ -1,6 +1,9 @@
 use super::*;
 use turbo_analysis_layers::Date;
 
+mod counted_moves;
+pub(in crate::lang) use counted_moves::{counted_ago, counted_move};
+
 pub(super) enum DateCue {
     Until,
     By,
@@ -35,11 +38,24 @@ pub(in crate::lang) fn b_point(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     any_point(c, &v[0]).map(|_| v[0])
 }
 
+/// A counted stretch a sign or relation word bounds passes through with
+/// the relation the rule set, so it surfaces as a range mention.
+pub(in crate::lang) fn b_range_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    matches!(tval(c, &v[0])?, TimeValue::Range { .. }).then_some(v[0])
+}
+
 /// A decade with its article, as a range bound: `from the 80s to the
 /// 90s`, `between the 1980s and the 1990s`.
 pub(in crate::lang) fn b_the_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (point, modifier) = any_point(c, &v[0])?;
     (modifier.is_none() && point.shift.is_zero() && matches!(point.date, DateSpec::Decade { .. })).then_some(v[0])
+}
+
+/// A season with its year and its article, as a bound: `from the summer of
+/// 2025 to the fall of 2025`, `through the next summer`. A season with no
+/// year is no bound.
+pub(in crate::lang) fn b_the_season(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    matches!(date_of(c, &v[0])?, DateSpec::Season { year: YearRef::Abs(_) | YearRef::Rel(_), .. }).then_some(v[0])
 }
 
 /// A clock time or an hour, as a bound of a clock range.
@@ -129,11 +145,25 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 /// it takes. A day moved by whole days, weeks, months or years is a bound
 /// too (`9 days from today`); a clock move is not, nor a move by a
 /// fraction (`1.5 days after today` names 12:00 tomorrow, not a day).
-/// There the range declines and each phrase reads on its own, as with
-/// `36 hours after today`: `between Monday and 1.5 days after today`.
+/// A whole-hour fraction bounds the range at its instant instead
+/// (`fractional_between` in the fractional module), while `36 hours after today` still
+/// declines and each phrase reads on its own.
 pub(in crate::lang) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
     if open_day(point.date) {
+        return None;
+    }
+    bound_edge(&point, &modifier).map(|edge| (point, edge))
+}
+
+/// A bound moved by whole days from an open day of the month: `de hoy a
+/// 9 días después de 15` runs to the day nine days after the next 15th,
+/// the day the move lands on, as `el día 15` resolves on its own. The
+/// month of the other bound fills first ([`filled_day_bound`]); only with
+/// no month to fill from does the open day bind at the reference.
+fn moved_open_day_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
+    let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
+    if !open_day(point.date) || point.shift.is_zero() {
         return None;
     }
     bound_edge(&point, &modifier).map(|edge| (point, edge))
@@ -307,8 +337,15 @@ pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
         let range = Range::Between { start: s, start_edge: Edge::Start, end: e, end_edge: Edge::Start };
         return emit(c, TimeValue::range(range));
     }
-    let (mut sp, se) = date_bound(c, a).or_else(|| filled_day_bound(c, a, date_of(c, b)?, true))?;
-    let (mut ep, ee) = date_bound(c, b).or_else(|| filled_day_bound(c, b, date_of(c, a)?, false))?;
+    if let Some(value) = super::fractional::fractional_between(c, a, b) {
+        return Some(value);
+    }
+    let (mut sp, se) = date_bound(c, a)
+        .or_else(|| filled_day_bound(c, a, date_of(c, b)?, true))
+        .or_else(|| moved_open_day_bound(c, a))?;
+    let (mut ep, ee) = date_bound(c, b)
+        .or_else(|| filled_day_bound(c, b, date_of(c, a)?, false))
+        .or_else(|| moved_open_day_bound(c, b))?;
     sp.date = with_end_year(sp.date, ep.date);
     ep.date = with_start_year(ep.date, sp.date);
     ep.date = in_start_week(sp.date, ep.date);
@@ -327,7 +364,15 @@ pub(in crate::lang) fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     {
         return None;
     }
-    if date_of(c, v.last()?).is_some_and(|end| bare_unit_goes_on(end, c)) {
+    let end = date_of(c, v.last()?);
+    if end.is_some_and(|end| bare_unit_goes_on(end, c)) {
+        return None;
+    }
+    // `the winter of 2025-2026` is one winter (`b_winter_years`).
+    if let Some(DateSpec::Season { year: YearRef::Abs(from), season: Season::Winter }) = date_of(c, &v[0])
+        && end == Some(DateSpec::Cal { year: YearRef::Abs(from + 1), month: 0, day: 0, weekday: 0 })
+        && matches!(c.word(c.end - 2), "-" | "\u{2013}")
+    {
         return None;
     }
     between(c, &v[0], v.last()?)
@@ -460,79 +505,13 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::range(range))
 }
 
-/// `3 to 5 days from today`, `3 to 5 days before today`, `de 3 a 5 días
-/// después de hoy`: the window from where the nearer count moves the point
-/// to the end of where the farther one does, or the mirror window for a
-/// move back (`before`, `antes de`). Each count is in the one unit. A
-/// reversed pair (`5 to 3 days`) reads as the ordered one. A fraction
-/// moves by its exact length ([`Duration::exact`]: `1.5 days` is 36
-/// hours), and one with no fixed length (`1.5 months`) names no range. A
-/// day moves by any unit, a move in clock units from it starting at its
-/// 00:00, or from now when the day is today (`3 to 5 hours from today`);
-/// a clock moves by clock units only. Yearless named dates take their
-/// own upcoming occurrence, as the single move reads them.
-pub(in crate::lang) fn counted_move(
-    c: &Ctx<'_>,
-    lower: &Value,
-    upper: &Value,
-    unit: &Value,
-    point: &Value,
-    back: bool,
-) -> Option<Value> {
-    let point = plain(c, point)?;
-    let day = point.time == TimeOfDay::None && point.date.is_day();
-    if !point.shift.is_zero() || !(day || matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now)) {
-        return None;
-    }
-    // Clock units from a day followed by a part of it (`3 to 5 hours from
-    // tomorrow morning`) do not start at its 00:00, as one such move does
-    // not (`3 hours after tomorrow morning`).
-    if day && unit_of(unit)?.0.is_clock() && super::modifiers::part_of_day_follows(c) {
-        return None;
-    }
-    counted(c, lower, upper, unit, point, back)
-}
-
-/// `3 to 5 days ago`, `hace de 3 a 5 días`: a counted move back from
-/// today, or from now in clock units, as `5 days ago` and `5 hours ago`
-/// move.
-pub(in crate::lang) fn counted_ago(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value) -> Option<Value> {
-    let clock = unit_of(unit)?.0.is_clock();
-    let point = if clock {
-        Point { time: TimeOfDay::Now, ..Point::default() }
-    } else {
-        Point::date(DateSpec::Rel { grain: TimeGrain::Day, n: 0 })
-    };
-    counted(c, lower, upper, unit, point, true)
-}
-
-fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point, back: bool) -> Option<Value> {
-    let ((a, a_flags), (b, b_flags)) = (term(lower), term(upper));
-    if a_flags != 0 || b_flags != 0 {
-        return None;
-    }
-    let clock_unit = unit_of(unit)?.0.is_clock();
-    if point.time != TimeOfDay::None && !clock_unit {
-        return None;
-    }
-    let (near, far) = (length(a.min(b), unit)?.exact()?, length(a.max(b), unit)?.exact()?);
-    let (start, end) = if back { (far.negated(), near.negated()) } else { (near, far) };
-    // A count in clock units moves as one such move does (`moved_point`),
-    // from now when the day is today. A count in days stays a move in
-    // days even when its fraction comes to hours (`1.5 to 3 days`).
-    let at =
-        |shift: Duration| if clock_unit { super::moved_point(point, &shift) } else { Some(Point { shift, ..point }) };
-    let (start, end) = (at(start)?, at(end)?);
-    emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
-}
-
 /// The lexeme after the cue word at `at`, past a hyphen when one follows
 /// it and past any invisible separator lexemes (U+200B, U+2060, U+FEFF),
 /// which join a negation to its relation word like the hyphen does. The
 /// rule's item takes only a hyphen glued to the cue word or a separator;
 /// the word after a hyphen must be glued to it too, so `later- than` is
 /// no cue.
-pub(super) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
+pub(in crate::lang::en::time) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
     let mut i = at + 1;
     while c
         .lexed

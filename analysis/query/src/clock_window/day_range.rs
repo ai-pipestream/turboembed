@@ -1,7 +1,7 @@
 use super::{entre, tail, token_at, token_has_digit, token_is, with_lowercase};
 
 /// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
-/// p. m.`).
+/// p. m.`, `quince` in `a las quince del dos de mayo`).
 pub(crate) fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     with_lowercase(token_at(text, starts, ends, k), |l| {
         matches!(
@@ -19,7 +19,7 @@ pub(crate) fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k:
                 | "diez"
                 | "once"
                 | "doce"
-        )
+        ) || super::above_twelve(l)
     })
 }
 

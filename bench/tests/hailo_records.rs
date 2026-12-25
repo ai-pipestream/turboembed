@@ -1,5 +1,6 @@
 //! Validation of records measured on physical Hailo-8 and Hailo-10H boards.
 //! Negative cases mutate those receipts; no device or timing is mocked.
+use turbo::manifest::GraphInput;
 use turbo::record::{self, Cell, Record, Verdict};
 use turbo::{TURBO_DTYPE_I8, TURBO_PRECISION_EXACT, TURBO_PRECISION_FASTEST, TURBO_PRECISION_MODEL, TURBO_TASK_EMBED};
 
@@ -133,7 +134,7 @@ fn recorded_mode_comes_from_the_session_and_distinguishes_modes_in_filenames() {
         for (dest, source) in session.choices.iter_mut().zip(mode.bytes()) {
             *dest = source as _;
         }
-        r.library.settings = turbo_bench::measure::library_settings("hailo", &session);
+        r.library.settings = turbo_bench::measure::library_settings("hailo", &session, GraphInput::TokenIds);
         assert_eq!(r.library.settings, [format!("TURBO_HAILO_EXECUTION_MODE={mode}")]);
         assert!(r.check().is_ok());
         let name = record::file_name(&r).unwrap();
@@ -148,7 +149,7 @@ fn recorded_mode_comes_from_the_session_and_distinguishes_modes_in_filenames() {
     assert!(r.check().is_err());
     // A Hailo-8 session leaves choices empty, so the bench records no mode.
     let session: turbo::turbo_session_info = unsafe { std::mem::zeroed() };
-    assert_eq!(turbo_bench::measure::library_settings("hailo", &session), Vec::<String>::new());
+    assert_eq!(turbo_bench::measure::library_settings("hailo", &session, GraphInput::TokenIds), Vec::<String>::new());
 }
 
 #[test]

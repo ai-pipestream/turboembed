@@ -26,7 +26,7 @@ fn plain(f: Failure) -> Status {
 
 /// The refusal every admin call gets when the server was not started
 /// with the admin flag.
-fn not_admin(what: &str) -> Status {
+pub(crate) fn not_admin(what: &str) -> Status {
     plain(Failure::new(
         TURBO_E_UNSUPPORTED,
         0,

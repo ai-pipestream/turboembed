@@ -267,19 +267,32 @@ impl Transport for GoogleDrive {
         Err(format!("{url}: a Google Drive source serves a file by its SHA-256 or artifact path, not its address"))
     }
 
-    /// The file at `blobs/sha256/<hex>`, else at `<artifact-id>/<path>`,
+    /// The file at `blobs/sha256/<hex>`, else at `<cache-dir>/<path>` (falling
+    /// back to `<artifact-id>/<path>` for unchanged files of a revision),
     /// at most its size and one byte more so the zoo's size check fails
     /// on a longer one.
     fn get_file(&self, artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
         let hex = file.sha256.to_string();
-        let mut cached = vec![artifact.id.as_str()];
-        cached.extend(file.path.as_str().split('/'));
-        for path in [vec!["blobs", "sha256", hex.as_str()], cached] {
+        let cache_dir = artifact.cache_dir_name();
+        let rel: Vec<&str> = file.path.as_str().split('/').collect();
+        let mut candidates = Vec::with_capacity(3);
+        candidates.push(vec!["blobs", "sha256", hex.as_str()]);
+        let mut primary = Vec::with_capacity(1 + rel.len());
+        primary.push(cache_dir.as_ref());
+        primary.extend_from_slice(&rel);
+        candidates.push(primary);
+        if cache_dir.as_ref() != artifact.id.as_str() {
+            let mut fallback = Vec::with_capacity(1 + rel.len());
+            fallback.push(artifact.id.as_str());
+            fallback.extend_from_slice(&rel);
+            candidates.push(fallback);
+        }
+        for path in candidates {
             if let Some(id) = self.find(&path, file.size)? {
                 return self.call(&format!("/drive/v3/files/{id}"), Query::Media, file.size.saturating_add(1));
             }
         }
-        Err(format!("{}: no blobs/sha256/{hex} and no {}/{}", self.address, artifact.id.as_str(), file.path.as_str()))
+        Err(format!("{}: no blobs/sha256/{hex} and no {}/{}", self.address, cache_dir, file.path.as_str()))
     }
 }
 

@@ -435,7 +435,7 @@ fn encode_prompt_rows(encoder: &impl EncoderStates, prompt: &Prompt<'_>) -> Resu
     let at: Vec<usize> =
         prompt.word_first.iter().flatten().copied().chain(prompt.labels.iter().flatten().copied()).collect();
     let mut data = Vec::new();
-    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::Scorer)?;
+    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::of_run)?;
     let e = c.hidden;
     let mut next = data.chunks_exact(e);
     let zero = vec![0.0; e];

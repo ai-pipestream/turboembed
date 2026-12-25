@@ -83,7 +83,12 @@ pub const JSONLD_CONTEXT: &str = r#"{
     "pattern": "turbo:pattern",
     "nestedIn": "turbo:nestedIn",
     "rejectedByRule": "turbo:rejectedByRule",
-    "repeats": "turbo:repeats"
+    "repeats": "turbo:repeats",
+    "schemeId": "turbo:schemeId",
+    "prefLabel": "turbo:prefLabel",
+    "providerId": "turbo:providerId",
+    "candidatePath": "turbo:candidatePath",
+    "inputSource": "turbo:inputSource"
   }
 }
 "#;

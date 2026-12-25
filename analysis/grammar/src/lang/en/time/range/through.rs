@@ -18,7 +18,7 @@ const AFTER: &[&str] = &["after", "before", "by", "na", "voor"];
 const APOSTROPHES: &[&str] = &["'", "\u{2018}", "\u{2019}"];
 /// The words that count a day from a date after a length: `2 weeks from
 /// today`, `a day after tomorrow`, `2 dagen voor vrijdag`.
-const FROM: &[&str] = &["after", "before", "from", "na", "voor", "vanaf"];
+pub(in crate::lang) const FROM: &[&str] = &["after", "before", "from", "na", "voor", "vanaf"];
 /// `of`, `van`: the words that put a month or a day after a period.
 const OF: &[&str] = &["of", "van"];
 /// The grains whose unit after an article takes `of` or `after` to name a

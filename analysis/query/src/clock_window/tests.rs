@@ -72,6 +72,38 @@ fn a_cue_after_a_length_with_a_half_does_not_cut_the_window() {
     }
 }
 
+/// The event after `y 3 días` takes that length alone, so its window
+/// starts there, whether the cue is cut (`después del parto`) or the
+/// window ends before it (`tras el parto`). A pair under `entre` or in
+/// two units stays together, and so does one with no cue after it.
+#[test]
+fn a_length_before_an_event_starts_its_own_window() {
+    let (t, f) = (true, false);
+    type Window = (usize, usize, usize, usize);
+    let split: &[Window] = &[(0, 5, 3, 4), (5, 7, 6, 7), (7, 9, 7, 8)];
+    let cut: &[Window] = &[(0, 7, 3, 7), (7, 9, 7, 8)];
+    let cases: [(&str, &[bool], Window, &[Window]); 8] = [
+        ("más de 2 días y 3 días después del parto", &[f, f, f, t, f, f, t, t, f, f], (0, 9, 3, 8), split),
+        ("más de 2 meses y 1 mes antes de la boda", &[f, f, f, t, f, f, t, t, f, f, f], (0, 9, 3, 8), split),
+        ("más de 2 días y 3 días tras el parto", &[f, f, f, t, f, f, t, f, f, f], (0, 7, 3, 7), &split[..2]),
+        ("más de 2 días y 3 días tras el lunes", &[f, f, f, t, f, f, t, f, f, t], (0, 7, 3, 7), &split[..2]),
+        ("más de 2 días y 3 días, tras el parto", &[f, f, f, t, f, f, t, f, f, f], (0, 7, 3, 7), &[(0, 7, 3, 7)]),
+        ("más de 2 días y 3 noches después del parto", &[f, f, f, t, f, f, t, t, f, f], (0, 9, 3, 8), cut),
+        (
+            "entre 2 días y 3 días después del parto",
+            &[f, f, t, f, f, t, t, f, f],
+            (0, 8, 2, 7),
+            &[(0, 6, 2, 6), (6, 8, 6, 7)],
+        ),
+        ("más de 2 días y 3 días", &[f, f, f, t, f, f, t], (0, 7, 3, 7), &[(0, 7, 3, 7)]),
+    ];
+    for (text, triggers, window, want) in cases {
+        let (starts, ends) = spans(text);
+        let windows = super::split_before_cues(text, &starts, &ends, vec![window], triggers, true);
+        assert_eq!(windows, want, "{text}");
+    }
+}
+
 #[test]
 fn a_counted_between_before_a_day_part_starts_at_the_upper_amount() {
     let text = "between 3 and 5 hours from tomorrow morning";

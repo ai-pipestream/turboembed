@@ -142,7 +142,7 @@ impl DocumentFormatter for CsvFormatter {
     }
 }
 
-fn write_csv_field(out: &mut String, field: &str) {
+pub(super) fn write_csv_field(out: &mut String, field: &str) {
     if field.bytes().any(|b| matches!(b, b',' | b'"' | b'\r' | b'\n')) {
         out.push('"');
         for ch in field.chars() {

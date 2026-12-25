@@ -1,7 +1,8 @@
 # The context of server/Dockerfile.zoo is the repository root; it needs
 # the workspace's crates, the headers, benchmarks/records (embedded by
-# core/build.rs) and the demo's committed page, and none of the test data,
-# the page's node modules, the history or a build.
+# core/build.rs), the demo's committed page, and any lockfile passed via
+# TURBO_ZOO_LOCK, and none of the test data, the page's node modules, the
+# history or a build.
 .git
 .github
 **/target

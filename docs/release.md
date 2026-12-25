@@ -100,11 +100,19 @@ linked backend list, creates a runtime, and requires exactly one device with CPU
 kind and backend. A runtime warning or error fails the check, including a driver
 probe failure that would otherwise leave just the CPU in the list. Linux runs
 the probe in a stock Ubuntu 24.04 container with no host accelerator devices or
-drivers. A fresh Windows x86_64 runner downloads the ZIP and the test
-model from the build job. It compiles the C example against the extracted
-headers and import library and runs the packaged server without building
-TurboEmbed. The test model is excluded from release assets. Accelerator
-enumeration and inference on equipped hosts require separate hardware runs.
+drivers. A fresh Linux x86_64 runner and a fresh Windows x86_64 runner each
+download their archive and the test model from the build job. Each compiles
+the C example against the extracted headers and library, runs it on the CPU,
+and serves the Potion test model with the packaged server for one
+`ModelInfer` call and one chunking call, without building TurboEmbed. The
+Linux runner and the macOS build job run the example with the commands of
+[setup/release-archive.md](setup/release-archive.md), "A first run". The
+test model is excluded from release assets. Another job runs the README's
+quick start in a fresh clone of the tree as a reader does: the C example,
+the Potion bundle, the server and its two `grpcurl` calls
+(`bench/tests/tree/readme_quickstart.rs`). A tag publishes only once these
+pass. Accelerator enumeration and inference on equipped hosts require
+separate hardware runs.
 
 Running the workflow by hand (`workflow_dispatch`) is the dry run: it
 builds and checks the release archives and client stubs and keeps them,
@@ -259,6 +267,16 @@ SHA-256, serves the test bundle from the extracted archive until this
 health check answers, and builds the C example in the extracted
 directory with `-Wl,-rpath,@executable_path/lib` and embeds two texts
 on the cpu device. Nothing runs on the runner's GPU.
+
+GitHub's hosted Apple silicon runners are sometimes short. A job then
+waits for a runner that never comes and is cancelled with no runner and
+no step, so nothing was built or checked. The workflow then asks for the
+macOS build again, up to four attempts in all, and waits 40 minutes
+after each attempt that no runner took, so a run during such a shortage
+takes up to a few hours longer. An attempt that a runner took keeps its
+result. The `macos-arm64-check` job passes only when one attempt built
+and checked the archive. Its log lists each attempt with its result and
+whether a runner took it.
 
 ## What the Linux aarch64 archive holds
 

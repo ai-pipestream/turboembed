@@ -1,5 +1,5 @@
-//! Document format exporter SPI and registry (`conllu`, `brat`, `tsv`, `csv`,
-//! `markdown`, `jsonld`, and `warc`).
+//! Document format exporter SPI and registry (`brat`, `concepts-csv`,
+//! `concepts-jsonl`, `conllu`, `csv`, `jsonld`, `markdown`, `tsv`, and `warc`).
 //!
 //! Every built-in [`DocumentFormatter`] renders an analyzed [`Document`] into a
 //! standard NLP or document interchange format, projecting spans from any text
@@ -8,17 +8,23 @@
 //! according to the caller's [`ExportOffsetMode`].
 
 pub mod brat_export;
+pub mod concepts_export;
+mod concepts_jsonld;
 pub mod conllu_export;
 pub mod jsonld_export;
 pub mod markdown_export;
+mod offsets;
 pub(crate) mod pii_export;
 pub mod tabular_export;
 pub mod warc_export;
 
 pub use brat_export::{BratFormatter, parse_brat_with_offsets};
+pub use concepts_export::{ConceptsCsvFormatter, ConceptsJsonlFormatter, format_concepts_csv, format_concepts_jsonl};
+pub use concepts_jsonld::parse_jsonld_concepts;
 pub use conllu_export::ConlluFormatter;
 pub use jsonld_export::{JSONLD_CONTEXT, JSONLD_CONTEXT_URI, JsonLdFormatter};
 pub use markdown_export::MarkdownFormatter;
+pub use offsets::ExportOffsetMode;
 pub use tabular_export::{CsvFormatter, TsvFormatter};
 pub use warc_export::{WarcFormatter, WarcRecord, parse_warc_records};
 
@@ -26,73 +32,9 @@ use std::fmt;
 use std::io::Write;
 use std::sync::Arc;
 
-use turbo_analysis::{Document, Key, KeyId, Layer, Span, ViewId};
+use turbo_analysis::{Document, Key, KeyId, Layer};
 
 use crate::error::FormatError;
-
-/// Offset unit used when exporting character spans from [`ViewId::SOURCE`].
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub enum ExportOffsetMode {
-    /// Zero-based UTF-8 byte offsets in the source text.
-    #[default]
-    Utf8,
-    /// Zero-based UTF-16 code-unit offsets in the source text.
-    Utf16,
-    /// Zero-based Unicode scalar value (code point) offsets in the source text.
-    CodePoint,
-}
-
-impl ExportOffsetMode {
-    /// Short lowercase identifier (`"utf8"`, `"utf16"`, `"codepoint"`).
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            ExportOffsetMode::Utf8 => "utf8",
-            ExportOffsetMode::Utf16 => "utf16",
-            ExportOffsetMode::CodePoint => "codepoint",
-        }
-    }
-
-    /// Converts a UTF-8 byte [`Span`] on `ViewId::SOURCE` into `(start, end)`
-    /// in this offset unit using the document's cached
-    /// [`OffsetTable`](turbo_analysis::OffsetTable).
-    pub fn convert_source_span(self, doc: &Document, source_span: Span) -> Result<(u32, u32), FormatExportError> {
-        let source_text = doc.source();
-        let len = source_text.len();
-        let s = source_span.start as usize;
-        let e = source_span.end as usize;
-        if s > e || e > len || !source_text.is_char_boundary(s) || !source_text.is_char_boundary(e) {
-            return Err(FormatExportError::InvalidData(format!(
-                "source span {}..{} is out of bounds or not on a UTF-8 character boundary (source len {})",
-                source_span.start, source_span.end, len
-            )));
-        }
-        let table = doc.offsets(ViewId::SOURCE);
-        Ok(match self {
-            ExportOffsetMode::Utf8 => (source_span.start, source_span.end),
-            ExportOffsetMode::Utf16 => {
-                let (u_start, u_end) = table.span_to_utf16(source_text, source_span);
-                (u_start.0, u_end.0)
-            }
-            ExportOffsetMode::CodePoint => {
-                let (cp_start, cp_end) = table.span_to_code_point(source_text, source_span);
-                (cp_start.0, cp_end.0)
-            }
-        })
-    }
-
-    /// Projects `span` from `view` to [`ViewId::SOURCE`] via
-    /// [`Document::to_source`] and converts the resulting byte span into
-    /// `(start, end)` in this offset unit.
-    pub fn project_and_convert(
-        self,
-        doc: &Document,
-        view: ViewId,
-        span: Span,
-    ) -> Result<(u32, u32), FormatExportError> {
-        let src_span = doc.to_source(view, span);
-        self.convert_source_span(doc, src_span)
-    }
-}
 
 /// Metadata describing an export format registered in [`FormatterRegistry`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -277,14 +219,16 @@ impl FormatterRegistry {
         Self { entries: Vec::new() }
     }
 
-    /// Creates a [`FormatterRegistry`] pre-populated with all 7 standard
-    /// built-in formatters (`brat`, `conllu`, `csv`, `jsonld`, `markdown`,
-    /// `tsv`, `warc`).
+    /// Creates a [`FormatterRegistry`] pre-populated with all 9 standard
+    /// built-in formatters (`brat`, `concepts-csv`, `concepts-jsonl`,
+    /// `conllu`, `csv`, `jsonld`, `markdown`, `tsv`, `warc`).
     pub fn standard() -> Self {
         let mut reg = Self::new();
-        let builtins: [Arc<dyn DocumentFormatter>; 7] = [
+        let builtins: [Arc<dyn DocumentFormatter>; 9] = [
             Arc::new(ConlluFormatter),
             Arc::new(BratFormatter),
+            Arc::new(ConceptsCsvFormatter),
+            Arc::new(ConceptsJsonlFormatter),
             Arc::new(TsvFormatter),
             Arc::new(CsvFormatter),
             Arc::new(MarkdownFormatter),

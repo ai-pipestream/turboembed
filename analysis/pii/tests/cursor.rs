@@ -235,7 +235,7 @@ fn phone_backs_off_before_a_trailing_group() {
 }
 
 #[test]
-fn iban_and_the_phone_inside_it() {
+fn the_groups_of_an_iban_are_no_phone() {
     let parity = cursor().keeping_nested();
     assert!(!cursor().keeps_nested() && parity.keeps_nested());
     assert_found(
@@ -246,9 +246,9 @@ fn iban_and_the_phone_inside_it() {
     assert_found(
         &parity,
         "Wire it to DE89 3704 0044 0532 0130 00 by Friday.",
-        &[(11, 38, "iban", "DE89370400440532013000"), (26, 38, "phone", "0532013000")],
+        &[(11, 38, "iban", "DE89370400440532013000")],
     );
-    assert_found(&cursor(), "num 3704 0044 0532 0130 00 end", &[(14, 26, "phone", "0532013000")]);
+    assert_none(&cursor(), "num 3704 0044 0532 0130 00 end");
     assert_found(
         &cursor(),
         "Pay DE89 3704 0044 0532 0130 00 or call +1 555 123 4567.",
@@ -257,11 +257,7 @@ fn iban_and_the_phone_inside_it() {
     assert_found(
         &parity,
         "Pay DE89 3704 0044 0532 0130 00 or call +1 555 123 4567.",
-        &[
-            (4, 31, "iban", "DE89370400440532013000"),
-            (19, 31, "phone", "0532013000"),
-            (40, 55, "phone", "+15551234567"),
-        ],
+        &[(4, 31, "iban", "DE89370400440532013000"), (40, 55, "phone", "+15551234567")],
     );
 }
 
@@ -279,7 +275,7 @@ fn iban_refuses_bad_check_digits() {
     let k = kinds(&cursor(), "account DE89 3704 0044 0532 0130 02 closed");
     assert!(!k.contains(&"iban") && !k.contains(&"card"));
     assert_none(&cursor(), "plain WORDS IN CAPITALS here");
-    assert_found(&cursor(), "Wire to DE21 3704 0044 0532 0130 00 today.", &[(23, 35, "phone", "0532013000")]);
+    assert_none(&cursor(), "Wire to DE21 3704 0044 0532 0130 00 today.");
     assert_none(&cursor(), "Wire to DE21370400440532013000 today.");
 }
 
@@ -342,12 +338,8 @@ fn two_cards_split_by_a_space() {
 }
 
 #[test]
-fn separated_card_back_off_keeps_the_phone_inside() {
-    assert_found(
-        &cursor(),
-        "Card 4111 1111 1111 1111 123 on file",
-        &[(5, 24, "card", "4111111111111111"), (15, 28, "phone", "11111111123")],
-    );
+fn separated_card_back_off_leaves_no_phone_inside() {
+    assert_found(&cursor(), "Card 4111 1111 1111 1111 123 on file", &[(5, 24, "card", "4111111111111111")]);
 }
 
 #[test]

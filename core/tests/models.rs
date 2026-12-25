@@ -42,6 +42,8 @@ fn with_weights(name: &str, tensors: &[Tensor]) -> Failure {
 
 #[path = "models/artifacts.rs"]
 mod artifacts;
+#[path = "models/graph_input.rs"]
+mod graph_input;
 #[path = "models/hef.rs"]
 mod hef;
 #[path = "models/info.rs"]

@@ -83,7 +83,7 @@ impl ZooServer {
         let mut client = TurboCatalogServiceClient::new(self.channel.clone()).max_decoding_message_size(1 << 20);
         let req = ReadModelFileRequest {
             user: self.user.to_string(),
-            artifact_id: artifact.id.to_string(),
+            artifact_id: artifact.reference().to_string(),
             path: file.path.as_str().to_owned(),
             sha256: file.sha256.to_string(),
         };

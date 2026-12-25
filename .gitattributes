@@ -35,3 +35,7 @@ demo/static/samples/texts/** -text
 clients/gradlew text eol=lf
 clients/gradlew.bat text eol=crlf
 clients/gradle/wrapper/gradle-wrapper.jar binary
+
+# Lines the date collector wrote, kept as written: a row with no free
+# text ends in its empty last field, a tab (analysis/query/eval/README.md).
+analysis/query/eval/golden.tsv -whitespace

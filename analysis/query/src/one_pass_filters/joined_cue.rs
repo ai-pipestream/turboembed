@@ -130,8 +130,17 @@ pub(crate) fn joined_duration_head_at_value(
 /// Whether a joined token may enter a time window: its own words are
 /// a comparator head, or they become one with the negation just
 /// before the token or the link word just after it (`than` in
-/// `no<U+2060>less`, Spanish `de` in `no<U+2060>menos de`). The same
-/// [`words_form_cue`] test decides every form.
+/// `no<U+2060>less`, Spanish `de` in `no<U+2060>menos de`), or its own
+/// words end in the comparator link `than` (`sooner<U+2060>than`). The
+/// than-ending heads the cue table and the duration lists do not know
+/// stay in the window so the grammar's moved-end guard reads them and
+/// declines the collapse, as it does for the spaced forms; admission
+/// never widens the filter, so an unrecognized head is not turned into
+/// an accepted comparison. The same [`words_form_cue`] test decides
+/// every form it accepts. A word joined before a head whose `than`
+/// stands apart (`flights<U+2060>later than 3pm`) stays out: a filter
+/// that reads part of a token takes the whole token out of the free
+/// text, so the joined word would be lost.
 pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after: Option<&str>) -> bool {
     let base = joined_words(token);
     let neg = before.filter(|w| w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")).map(str::to_lowercase);
@@ -150,6 +159,7 @@ pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after:
     }
     forms.iter().any(|form| words_form_cue(&form.iter().map(String::as_str).collect::<Vec<_>>()))
         || words_form_duration_head(&base.iter().map(String::as_str).collect::<Vec<_>>())
+        || base.last().is_some_and(|word| word == "than")
 }
 
 /// Whether a joined `no`/`not` token, not a cue on its own, spells with

@@ -29,6 +29,9 @@ impl Algorithm {
             Algorithm::Snowball(s) => {
                 h.write(b"snowball ");
                 h.write(s.algorithm().java_name().as_bytes());
+                if let Some(release) = s.algorithm().release() {
+                    h.write(release.as_bytes());
+                }
                 h.write(&s.repeat().get().to_le_bytes());
             }
             Algorithm::Light(l) => {

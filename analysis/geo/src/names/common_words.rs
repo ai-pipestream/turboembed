@@ -1,13 +1,15 @@
 //! The one-word place names of the bundled gazetteer that are also common
 //! English words or common given or family names (`mobile`, `reading`,
-//! `jackson`, `florence`), which the bare city reading (#2097) leaves
-//! out: one match key (`turbo_geo::Folder`) per line of
-//! `city_common_words.txt`, sorted by bytes.
+//! `jackson`, `florence`), which running text uses for the word or the
+//! person: the prose policy of the name step ([`super::NamePolicy`]) asks
+//! evidence of them, and the bare city reading of the PII crate (#2097)
+//! leaves them out. One match key ([`Folder`](crate::Folder)) per line of
+//! `common_words.txt`, sorted by bytes.
 //!
 //! The list is the gazetteer's one-token match keys (names and alternate
 //! names) of four letters or
 //! more that are in either of two lists, intersected once and checked in,
-//! so the scanner reads only the 266 keys that collide:
+//! so a reader compares only the 266 keys that collide:
 //!
 //! - the lower-case entries of SCOWL's `english-words` and
 //!   `american-words` at sizes 10 to 50 (SCOWL 2020.12.07, Kevin
@@ -28,16 +30,18 @@
 
 use std::sync::OnceLock;
 
-static TEXT: &str = include_str!("city_common_words.txt");
+static TEXT: &str = include_str!("common_words.txt");
 
 /// The keys, in byte order.
-pub(crate) fn keys() -> &'static [&'static str] {
+fn keys() -> &'static [&'static str] {
     static KEYS: OnceLock<Vec<&'static str>> = OnceLock::new();
     KEYS.get_or_init(|| TEXT.lines().collect())
 }
 
-/// Whether the match key `key` is a common word or name.
-pub(crate) fn contains(key: &str) -> bool {
+/// Whether `key`, the match key of one word of four letters or more, is a
+/// common English word or a common first or family name that the bundled
+/// gazetteer also has as a place (`reading`, `nice`, `florence`).
+pub fn is_common_word_or_name(key: &str) -> bool {
     keys().binary_search(&key).is_ok()
 }
 
@@ -45,9 +49,8 @@ pub(crate) fn contains(key: &str) -> bool {
 mod tests {
     use std::collections::HashSet;
 
-    use turbo_geo::{BUNDLED_TABLE, Folder};
-
     use super::*;
+    use crate::{BUNDLED_TABLE, Folder};
 
     #[test]
     fn every_key_is_a_one_word_gazetteer_key_of_four_letters_or_more_in_order() {
@@ -73,10 +76,10 @@ mod tests {
     #[test]
     fn common_words_and_names_are_in_and_plain_city_names_are_not() {
         for k in ["mobile", "reading", "phoenix", "price", "guide", "jackson", "florence", "austin", "nice"] {
-            assert!(contains(k), "{k}");
+            assert!(is_common_word_or_name(k), "{k}");
         }
         for k in ["rouen", "boston", "paris", "london", "chicago", "pasadena", "cambridge", "Mobile"] {
-            assert!(!contains(k), "{k}");
+            assert!(!is_common_word_or_name(k), "{k}");
         }
     }
 }

@@ -20,6 +20,7 @@
 //! read alone when no filter reads the day it moves at all: `1,5 week na
 //! vandaag`. It is refused the same way.
 
+mod tail;
 mod whole;
 mod words;
 
@@ -61,9 +62,10 @@ fn is_bare_day_part(filter: &QueryFilter) -> bool {
         && with_lowercase(&filter.surface, |word| matches!(word, "morning" | "afternoon" | "evening" | "night"))
 }
 
-/// Keep combining accents inside a word such as `después` or `días`.
+/// Keep every combining mark inside its word, as the lexer does: the
+/// accent of a decomposed `después` or `días`, and any other mark.
 fn word_break(c: char) -> bool {
-    !c.is_alphabetic() && !matches!(c, '\u{301}' | '\u{303}')
+    !c.is_alphabetic() && !turbo_unicode::category::general_category(c).is_mark()
 }
 
 /// Whether the filter is a single plain day (not a portion, clock,
@@ -364,7 +366,7 @@ fn fractional_length_before(
         }
         // An earlier part can also end in a half: “2 días y medio y 1,5 meses”.
         let last = first - 2;
-        unit = unit_before_half(src, toks, last).unwrap_or(last);
+        unit = unit_before_half(src, toks, last).or_else(|| tail::half_tail_unit(src, toks, last + 1)).unwrap_or(last);
         if !is(unit, is_unit) {
             return fraction.then_some(amount);
         }
@@ -455,7 +457,11 @@ pub(super) fn drop_refused_shifts(
     let src = doc.source();
     let lone_unit = |f: &QueryFilter| with_lowercase(&f.surface, is_day_unit);
     let may_move = |f: &QueryFilter| {
-        may_follow_relation(src, f) || is_bare_day_part(f) || may_precede_relation(src, f) || is_bounded_clock(f)
+        may_follow_relation(src, f)
+            || is_bare_day_part(f)
+            || may_precede_relation(src, f)
+            || is_bounded_clock(f)
+            || tail::may_precede_tail(src, f, is_unit)
     };
     if !filters.iter().chain(quantities.iter()).any(may_move) && !filters.iter().any(lone_unit) {
         return Vec::new();
@@ -575,6 +581,13 @@ pub(super) fn drop_refused_shifts(
         let (first, _) = phrase_before(src, &toks, day, false)?;
         (first <= f.span.start).then(|| Span::new(first, day))
     }));
+    refused.extend(
+        filters
+            .iter()
+            .filter(|f| tail::may_precede_tail(src, f, is_day_unit))
+            .chain(quantities.iter().filter(|f| tail::may_precede_tail(src, f, is_unit)))
+            .filter_map(|f| tail::postposed_after_tail(src, &toks, f.span.end).map(|end| Span::new(f.span.start, end))),
+    );
     filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
     quantities.retain(|f| !compared.iter().chain(&refused[unread..]).any(|phrase| phrase.contains(f.span)));
     refused

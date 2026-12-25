@@ -12,6 +12,7 @@ mod city_person;
 mod county;
 mod crypto;
 mod date;
+mod dotted;
 mod email;
 mod es_de;
 mod extension;
@@ -25,8 +26,11 @@ mod money;
 mod national;
 mod network;
 mod phone;
+mod phone_layout;
+mod reference;
 mod secrets;
 mod state;
+mod street_abroad;
 mod url;
 mod us;
 mod us_labelled;
@@ -55,7 +59,8 @@ pub enum Extractor {
     /// `CryptoPiiExtractor`: Bitcoin and Ethereum addresses.
     Crypto,
     /// `UsIdentityPiiExtractor`: SSNs, ITINs and EINs, and labelled
-    /// passport, driver's licence and ZIP codes.
+    /// passport (with or without its country), driver's licence and ZIP
+    /// codes.
     UsIdentity,
     /// `EuIdentityPiiExtractor`: European national and business identifiers.
     EuIdentity,
@@ -72,8 +77,8 @@ pub enum Extractor {
     Web,
     /// `PhoneExtensionPiiExtractor`: extensions after a phone number.
     PhoneExtension,
-    /// `UsAddressPiiExtractor`: United States street addresses and post
-    /// office boxes.
+    /// `UsAddressPiiExtractor`: street addresses of the United States and
+    /// other countries, and post office boxes.
     UsAddress,
     /// `AgePiiExtractor`: ages in years.
     Age,
@@ -102,7 +107,9 @@ impl Extractor {
             Extractor::Network => PiiKinds::of(&[Ipv4, Ipv6, Mac]),
             Extractor::Secrets => PiiKinds::of(&[AwsAccessKey, GithubToken, Jwt, UrlCredential]),
             Extractor::Crypto => PiiKinds::of(&[BtcAddress, EthAddress]),
-            Extractor::UsIdentity => PiiKinds::of(&[UsSsn, UsItin, UsEin, UsPassport, UsDriversLicence, UsZip]),
+            Extractor::UsIdentity => {
+                PiiKinds::of(&[UsSsn, UsItin, UsEin, UsPassport, UsDriversLicence, UsZip, PassportNumber])
+            }
             Extractor::EuIdentity => {
                 PiiKinds::of(&[UkNhs, DeSteuerId, EsDni, EsNie, EsCif, DePersonalausweis, FrNir, FrSiren, FrSiret, Bic])
             }

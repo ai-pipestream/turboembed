@@ -4,7 +4,7 @@
 //! as `1/2 days after today` already reads as `0.5 days after today`. A
 //! fraction with no unit after it still reads as a day of the year.
 
-use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
 fn analyzer(language: &str) -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -184,5 +184,46 @@ fn a_fraction_before_business_or_working_days_is_still_a_length() {
                 "{language} {query:?}: {got:?}"
             );
         }
+    }
+}
+
+/// A slash fraction of a clock unit before `geleden` is the amount of
+/// that length, so it is no day in any profile, as `1/3 hours ago` is
+/// none: a third of an hour comes to no whole minute, so the whole
+/// phrase stays free text.
+#[test]
+fn a_fraction_of_a_clock_unit_before_geleden_is_no_date() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, free) in [
+            ("1/3 uur geleden", "1 3 uur geleden"),
+            ("1/7 uur geleden", "1 7 uur geleden"),
+            ("1/3 min geleden", "1 3 min geleden"),
+            ("1/3 hours ago", "1 3 hours ago"),
+        ] {
+            assert_eq!(rows(&analyzer, query), (vec![], free.to_owned()), "{language} {query:?}");
+        }
+    }
+}
+
+/// A decimal before the same words keeps its reading: the Dutch profile
+/// moves now by it, and elsewhere `1,5 min` is a length and `uur` is no
+/// unit word.
+#[test]
+fn a_decimal_of_a_clock_unit_before_geleden_keeps_its_reading() {
+    let at = |s: &str| Some(DateTime::parse(s).unwrap().local_seconds());
+    let moved = |query: &str, start: &str, end: &str| {
+        (vec![(query.to_owned(), QueryComparisonOp::Range, at(start), at(end))], String::new())
+    };
+    let dutch = analyzer("nl");
+    let hours = rows(&dutch, "1,5 uur geleden");
+    assert_eq!(hours, moved("1,5 uur geleden", "2026-07-13T22:30", "2026-07-13T23:30"));
+    let minutes = rows(&dutch, "1,5 min geleden");
+    assert_eq!(minutes, moved("1,5 min geleden", "2026-07-13T23:58:30", "2026-07-13T23:59:30"));
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        let length = vec![("1,5 min".to_owned(), QueryComparisonOp::Eq, None, None)];
+        assert_eq!(rows(&analyzer, "1,5 min geleden"), (length, "geleden".to_owned()), "{language}");
+        assert_eq!(rows(&analyzer, "1,5 uur geleden"), (vec![], "1,5 uur geleden".to_owned()), "{language}");
     }
 }

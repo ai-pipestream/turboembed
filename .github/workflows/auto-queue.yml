@@ -1,0 +1,80 @@
+name: auto-queue
+# Puts a pull request into the merge queue once the merge rules hold at its
+# head: two counted PASS verdicts and no open BLOCK (scripts/approval_gate.py),
+# a green `check`, and a passing device run for each device whose paths it
+# changes (.github/device-paths.json). The rules live in
+# scripts/auto_queue.py. A `queue:hold` label, or the pull request's number in
+# the repository variable TURBO_QUEUE_HOLD, keeps a pull request out. The
+# repository variable TURBO_AUTO_QUEUE set to "off" stops every run.
+#
+# What starts a check: a comment on a pull request (a verdict or a device run
+# report), a completed ci run on a pull request, a completed approval gate run
+# for a submitted review, a pull request update (ready for review, a new base),
+# a schedule as a backstop and a start by hand.
+#
+# The script is always the default branch's copy: these events take the
+# workflow and the checkout from the default branch. No step checks out or runs
+# anything from the pull request. Its commits are fetched as git objects only,
+# to decide which verdicts and device runs still hold at the head.
+#
+# Queueing needs the TURBO_QUEUE_TOKEN secret, a token that may push to this
+# repository and edit its pull requests. GitHub starts no workflow for an event
+# made with a workflow's own token, so a pull request queued with GITHUB_TOKEN
+# would get no merge_group run and time out in the queue. Without the secret
+# every run reports what it would queue and queues nothing. The secret is
+# given to the queueing step alone, and the script uses it for the queueing
+# call alone.
+on:
+  workflow_run:
+    workflows: [ci, approval-gate, Approval PR update]
+    types: [completed]
+  issue_comment:
+    types: [created, edited]
+  # GitHub starts scheduled runs late on this repository; the events above
+  # are the usual start.
+  schedule:
+    - cron: "23,53 * * * *"
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number (empty checks every open pull request)
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+jobs:
+  auto-queue:
+    name: auto-queue
+    if: >-
+      vars.TURBO_AUTO_QUEUE != 'off' &&
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_review')))
+    concurrency:
+      group: >-
+        auto-queue-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number ||
+          github.event.workflow_run.head_sha || inputs.pr || 'sweep' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Full history without file contents: the script reads which commits
+      # are clean merges of main.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            scripts
+            .github
+      - name: queue the pull request when the merge rules hold
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TURBO_QUEUE_TOKEN: ${{ secrets.TURBO_QUEUE_TOKEN }}
+          TURBO_QUEUE_HOLD: ${{ vars.TURBO_QUEUE_HOLD }}
+        run: python3 -I scripts/auto_queue.py --event --git-dir .

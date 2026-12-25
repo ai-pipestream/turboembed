@@ -7,25 +7,26 @@ use std::path::Path;
 use std::sync::Arc;
 
 use turbo::manifest::PromptRole;
+use turbo_analysis_layers::ConceptCandidatePath;
 use turbo_matcher::FuzzyMatchPolicy;
 use turbo_vector_index::{Metric, Normalization, Space, VectorIndex};
 
-use crate::kb::{KbEntity, KnowledgeBase};
+use crate::kb::KnowledgeBase;
 use crate::providers::{CatalogProvider, KbProvider, RawCandidate};
 use crate::similarity::{alias_similarity, fold_alias};
 
 use super::embed::ConceptEncoder;
+use super::entry::{
+    build_kb_entities, collect_alias_candidates, rank_and_cap_paths, raw_candidate_from_kb, strip_candidate_paths,
+};
 use super::{Concept, ConceptScheme, SchemeError, SchemeReadOptions, read_scheme_path};
-
-const PREF_LABEL_WEIGHT: f64 = 2.0;
-const ALT_LABEL_WEIGHT: f64 = 1.4;
-const HIDDEN_LABEL_WEIGHT: f64 = 1.0;
 
 /// Configuration for [`OntologyProvider`] concept indexing and candidate generation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConceptProviderOptions {
     /// Minimum cosine similarity in `[-1.0, 1.0]` required to admit a candidate
-    /// found purely by dense retrieval without an alias match.
+    /// found purely by dense retrieval without an alias match (and to mark an
+    /// alias-matched candidate as [`ConceptCandidatePath::Both`]).
     pub min_dense_similarity: f32,
     /// Number of dense nearest neighbours retrieved per mention (`0` uses `max_candidates`).
     pub dense_top_k: usize,
@@ -72,6 +73,7 @@ impl ConceptProviderOptions {
 /// lookup with dense nearest-neighbour search in [`turbo_vector_index::VectorIndex`].
 #[derive(Clone)]
 pub struct OntologyProvider {
+    provider_id: String,
     scheme: Arc<ConceptScheme>,
     kb: Arc<KnowledgeBase>,
     vector_index: Arc<VectorIndex<u32>>,
@@ -81,6 +83,7 @@ pub struct OntologyProvider {
 impl std::fmt::Debug for OntologyProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OntologyProvider")
+            .field("provider_id", &self.provider_id)
             .field("scheme_id", &self.scheme.scheme_id())
             .field("concepts", &self.scheme.len())
             .field("space", self.vector_index.space())
@@ -120,6 +123,16 @@ impl OntologyProvider {
         vector_index: Arc<VectorIndex<u32>>,
         options: ConceptProviderOptions,
     ) -> Result<Self, SchemeError> {
+        Self::from_shared_scheme(Arc::new(scheme), vector_index, options)
+    }
+
+    /// Builds an [`OntologyProvider`] from a shared `Arc<ConceptScheme>` and a pre-built
+    /// [`VectorIndex<u32>`].
+    pub fn from_shared_scheme(
+        scheme: Arc<ConceptScheme>,
+        vector_index: Arc<VectorIndex<u32>>,
+        options: ConceptProviderOptions,
+    ) -> Result<Self, SchemeError> {
         options.validate()?;
         if vector_index.len() != scheme.len() {
             return Err(SchemeError::IndexError {
@@ -139,13 +152,27 @@ impl OntologyProvider {
                 });
             }
         }
+        let provider_id = scheme.scheme_id().to_owned();
         let entities = build_kb_entities(&scheme, &options);
-        let kb = KnowledgeBase::from_entities(scheme.scheme_id(), entities)
+        let kb = KnowledgeBase::from_entities(&provider_id, entities)
             .map_err(|e| SchemeError::IndexError { detail: e.to_string() })?;
-        Ok(Self { scheme: Arc::new(scheme), kb: Arc::new(kb), vector_index, options })
+        Ok(Self { provider_id, scheme, kb: Arc::new(kb), vector_index, options })
+    }
+
+    /// Overrides the provider identifier reported on emitted candidates while
+    /// retaining `self.scheme().scheme_id()`.
+    pub fn with_provider_id(mut self, provider_id: impl Into<String>) -> Result<Self, SchemeError> {
+        let id = provider_id.into();
+        turbo_analysis::iri::check_scheme_id(&id).map_err(|detail| SchemeError::InvalidOptions { detail })?;
+        self.provider_id = id;
+        Ok(self)
     }
 
     pub fn scheme(&self) -> &ConceptScheme {
+        &self.scheme
+    }
+
+    pub fn shared_scheme(&self) -> &Arc<ConceptScheme> {
         &self.scheme
     }
 
@@ -171,6 +198,55 @@ impl OntologyProvider {
         CatalogProvider::from_arc(Arc::clone(&self.kb))
     }
 
+    /// Generates ranked candidates paired with the exact [`ConceptCandidatePath`]
+    /// (`Alias`, `Dense`, or `Both`) that retrieved each concept.
+    pub fn generate_concept_candidates(
+        &self,
+        mention_text: &str,
+        query_vector: Option<(&Space, &[f32])>,
+        max_candidates: usize,
+        fuzzy_threshold: f64,
+        fuzzy_policy: FuzzyMatchPolicy,
+    ) -> Vec<(RawCandidate, ConceptCandidatePath)> {
+        if max_candidates == 0 {
+            return Vec::new();
+        }
+        let query_folded = fold_alias(mention_text);
+        let mut by_concept: HashMap<u32, (RawCandidate, bool, bool)> = HashMap::new();
+
+        if fuzzy_policy.is_enabled() {
+            let alias_cands = crate::policy::generate_with_policy(
+                self,
+                mention_text,
+                None,
+                max_candidates,
+                fuzzy_threshold,
+                fuzzy_policy,
+            );
+            for mut c in alias_cands {
+                c.provider_id.clone_from(&self.provider_id);
+                if let Some((idx, _)) = self.kb.entity_by_id(&c.kb_id) {
+                    by_concept.insert(idx, (c, true, false));
+                }
+            }
+        } else {
+            collect_alias_candidates(
+                &self.kb,
+                &self.provider_id,
+                &query_folded,
+                max_candidates,
+                fuzzy_threshold,
+                &mut by_concept,
+            );
+        }
+
+        if let Some((space, vec_slice)) = query_vector {
+            self.merge_dense_candidates(&query_folded, space, vec_slice, max_candidates, &mut by_concept);
+        }
+
+        rank_and_cap_paths(by_concept.into_values().collect(), max_candidates)
+    }
+
     fn candidate_from_idx(
         &self,
         idx: u32,
@@ -179,20 +255,15 @@ impl OntologyProvider {
         match_similarity: f64,
         vector_score: Option<f64>,
     ) -> Option<RawCandidate> {
-        let ent = self.kb.entity(idx)?;
-        Some(RawCandidate {
-            kb_id: ent.id.clone(),
-            provider_id: self.scheme.scheme_id().to_owned(),
-            canonical_name: ent.name.clone(),
+        raw_candidate_from_kb(
+            &self.kb,
+            &self.provider_id,
+            idx,
             matched_alias,
-            alias_prior: alias_prior.clamp(0.0, 1.0),
-            popularity_prior: ent.popularity_prior.clamp(0.0, 1.0),
-            match_similarity: match_similarity.clamp(0.0, 1.0),
-            entity_types: ent.entity_types.clone(),
-            context_terms: self.kb.context_terms(idx).to_vec(),
-            related_ids: ent.related_ids.clone(),
+            alias_prior,
+            match_similarity,
             vector_score,
-        })
+        )
     }
 
     fn closest_concept_label<'a>(&'a self, concept: &'a Concept, query_folded: &str) -> (&'a str, f64) {
@@ -222,10 +293,9 @@ impl OntologyProvider {
         space: &Space,
         vec_slice: &[f32],
         max_candidates: usize,
-        by_concept: &mut HashMap<u32, RawCandidate>,
+        by_concept: &mut HashMap<u32, (RawCandidate, bool, bool)>,
     ) {
-        // Fill exact vector_score on every alias-matched candidate first
-        for (&ent_idx, cand) in by_concept.iter_mut() {
+        for (&ent_idx, (cand, _, _)) in by_concept.iter_mut() {
             if let Ok(cos) = self.vector_index.score(space, vec_slice, ent_idx) {
                 let vscore = f64::from(cos).clamp(0.0, 1.0);
                 cand.vector_score = Some(cand.vector_score.map_or(vscore, |prev| prev.max(vscore)));
@@ -240,11 +310,15 @@ impl OntologyProvider {
         for hit in hits {
             let ent_idx = *self.vector_index.meta(hit.row);
             let vscore = f64::from(hit.score).clamp(0.0, 1.0);
-            if let Some(existing) = by_concept.get_mut(&ent_idx) {
+            let dense_admitted = hit.score >= self.options.min_dense_similarity;
+            if let Some((existing, _, is_dense)) = by_concept.get_mut(&ent_idx) {
                 existing.vector_score = Some(existing.vector_score.map_or(vscore, |prev| prev.max(vscore)));
+                if dense_admitted {
+                    *is_dense = true;
+                }
                 continue;
             }
-            if hit.score < self.options.min_dense_similarity {
+            if !dense_admitted {
                 continue;
             }
             let Some(concept) = self.scheme.concepts().get(ent_idx as usize) else {
@@ -256,139 +330,36 @@ impl OntologyProvider {
             if let Some(cand) =
                 self.candidate_from_idx(ent_idx, matched_label.to_owned(), alias_prior, match_sim, Some(vscore))
             {
-                by_concept.insert(ent_idx, cand);
+                by_concept.insert(ent_idx, (cand, false, true));
             }
         }
     }
-}
-
-fn build_kb_entities(scheme: &ConceptScheme, options: &ConceptProviderOptions) -> Vec<KbEntity> {
-    scheme
-        .concepts()
-        .iter()
-        .map(|c| {
-            let mut ent = KbEntity::new(&c.iri, c.canonical_label())
-                .with_types(options.entity_types.iter().cloned())
-                .with_prior(options.default_popularity_prior)
-                .with_related(c.related_iris());
-            if !c.definitions.is_empty() {
-                let desc: Vec<&str> = c.definitions.iter().map(|d| d.text.as_str()).collect();
-                ent = ent.with_description(desc.join(" "));
-            }
-            for p in &c.pref_labels {
-                ent = ent.with_alias(&p.text, PREF_LABEL_WEIGHT);
-            }
-            for a in &c.alt_labels {
-                ent = ent.with_alias(&a.text, ALT_LABEL_WEIGHT);
-            }
-            for h in &c.hidden_labels {
-                ent = ent.with_alias(&h.text, HIDDEN_LABEL_WEIGHT);
-            }
-            ent
-        })
-        .collect()
-}
-
-fn rank_and_cap(mut out: Vec<RawCandidate>, max_candidates: usize) -> Vec<RawCandidate> {
-    out.sort_by(|a, b| {
-        let a_best = a.match_similarity.max(a.vector_score.unwrap_or(0.0));
-        let b_best = b.match_similarity.max(b.vector_score.unwrap_or(0.0));
-        b_best
-            .total_cmp(&a_best)
-            .then_with(|| b.match_similarity.total_cmp(&a.match_similarity))
-            .then_with(|| b.alias_prior.total_cmp(&a.alias_prior))
-            .then_with(|| b.popularity_prior.total_cmp(&a.popularity_prior))
-            .then_with(|| a.kb_id.cmp(&b.kb_id))
-    });
-    out.truncate(max_candidates);
-    out
 }
 
 impl KbProvider for OntologyProvider {
     fn provider_id(&self) -> &str {
-        self.scheme.scheme_id()
+        &self.provider_id
     }
 
     fn generate_candidates(
         &self,
-        mention_text: &str,
-        query_vector: Option<(&Space, &[f32])>,
-        max_candidates: usize,
-        fuzzy_threshold: f64,
+        mention: &str,
+        qvec: Option<(&Space, &[f32])>,
+        cap: usize,
+        thresh: f64,
     ) -> Vec<RawCandidate> {
-        if max_candidates == 0 {
-            return Vec::new();
-        }
-        let query_folded = fold_alias(mention_text);
-        let mut by_concept: HashMap<u32, RawCandidate> = HashMap::new();
-
-        // 1. Exact folded alias lookup across prefLabel, altLabel, and hiddenLabel
-        if !query_folded.is_empty()
-            && let Some(postings) = self.kb.exact_postings(&query_folded)
-        {
-            for p in postings.iter().take(max_candidates) {
-                if let Some(c) =
-                    self.candidate_from_idx(p.entity_idx, p.matched_alias.clone(), p.alias_prior, 1.0, None)
-                {
-                    by_concept.insert(p.entity_idx, c);
-                }
-            }
-        }
-
-        // 2. Fuzzy alias lookup when fuzzy_threshold < 1.0
-        let threshold = fuzzy_threshold.clamp(0.0, 1.0);
-        if !query_folded.is_empty() && threshold < 1.0 && by_concept.len() < max_candidates {
-            let needed = max_candidates - by_concept.len();
-            let hits =
-                self.kb.fuzzy_match_entities(&query_folded, threshold, needed, |id| by_concept.contains_key(&id));
-            for (ent_idx, alias, prior, sim) in hits {
-                if let Some(c) = self.candidate_from_idx(ent_idx, alias, prior, sim, None) {
-                    by_concept.insert(ent_idx, c);
-                }
-            }
-        }
-
-        // 3. Dense nearest-neighbour search and exact vector_score annotation
-        if let Some((space, vec_slice)) = query_vector {
-            self.merge_dense_candidates(&query_folded, space, vec_slice, max_candidates, &mut by_concept);
-        }
-
-        rank_and_cap(by_concept.into_values().collect(), max_candidates)
+        self.generate_candidates_with_policy(mention, qvec, cap, thresh, FuzzyMatchPolicy::default())
     }
 
     fn generate_candidates_with_policy(
         &self,
-        mention_text: &str,
-        query_vector: Option<(&Space, &[f32])>,
-        max_candidates: usize,
-        fuzzy_threshold: f64,
-        fuzzy_policy: FuzzyMatchPolicy,
+        mention: &str,
+        qvec: Option<(&Space, &[f32])>,
+        cap: usize,
+        thresh: f64,
+        policy: FuzzyMatchPolicy,
     ) -> Vec<RawCandidate> {
-        if !fuzzy_policy.is_enabled() {
-            return self.generate_candidates(mention_text, query_vector, max_candidates, fuzzy_threshold);
-        }
-        if max_candidates == 0 {
-            return Vec::new();
-        }
-        let alias_cands = crate::policy::generate_with_policy(
-            self,
-            mention_text,
-            None,
-            max_candidates,
-            fuzzy_threshold,
-            fuzzy_policy,
-        );
-        let mut by_concept: HashMap<u32, RawCandidate> = HashMap::new();
-        for c in alias_cands {
-            if let Some((idx, _)) = self.kb.entity_by_id(&c.kb_id) {
-                by_concept.insert(idx, c);
-            }
-        }
-        if let Some((space, vec_slice)) = query_vector {
-            let query_folded = fold_alias(mention_text);
-            self.merge_dense_candidates(&query_folded, space, vec_slice, max_candidates, &mut by_concept);
-        }
-        rank_and_cap(by_concept.into_values().collect(), max_candidates)
+        strip_candidate_paths(self.generate_concept_candidates(mention, qvec, cap, thresh, policy))
     }
 
     fn lookup_by_id(&self, kb_id: &str) -> Option<RawCandidate> {
@@ -403,6 +374,7 @@ impl KbProvider for OntologyProvider {
     fn fingerprint(&self) -> u64 {
         let space = self.vector_index.space();
         let mut h = turbo_analysis::Fnv1a::with_seed(self.kb.fingerprint());
+        h.str(&self.provider_id);
         h.f32(self.options.min_dense_similarity);
         h.usize(self.options.dense_top_k);
         h.u8(match self.options.concept_prompt {

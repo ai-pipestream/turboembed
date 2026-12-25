@@ -107,7 +107,17 @@ fn a_joined_clock_does_not_take_an_unrelated_phrase_on_another_line() {
         let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
         assert_eq!(t.kind, TimeKind::Time, "{query:?}");
     }
-    for query in ["a las 14h30", "a las 2h30m", "a las 14hotel"] {
+    // #4231: the glued clock `14h30` reads as a clock; a minute unit and
+    // a word glued to the hour still read as nothing.
+    for query in ["a las 2h30m", "a las 14hotel"] {
         assert!(analyzer.analyze(query).unwrap().filters.is_empty(), "{query}");
     }
+    let plan = analyzer.analyze("a las 14h30").unwrap();
+    let [f] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+    assert_eq!(f.surface, "14h30");
+    assert_eq!(
+        (t.kind, t.start_epoch_seconds, t.end_epoch_seconds),
+        (TimeKind::Time, Some(14 * 3600 + 30 * 60), Some(14 * 3600 + 31 * 60))
+    );
 }

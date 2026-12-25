@@ -16,10 +16,11 @@ use crate::proto::result::{
     AnalyzeStreamResponse, CapabilitiesRequest, CapabilitiesResponse, ChunkLevelsResult, DocumentGraphRequest,
     DocumentGraphResponse, DocumentWindowRequest, DocumentWindowResponse, ExtractionResult, FormatDocumentRequest,
     FormatDocumentResponse, InspectDocumentGraphRequest, ListOutputFormatsRequest, ListOutputFormatsResponse,
-    LoadBundleRequest, LoadBundleResponse, MultiResVectorsResult, ProjectChunksRequest, ProjectChunksResponse,
-    ProjectSearchDocumentRequest, RecordsResult, ReloadConfigRequest, ReloadConfigResponse, RerankAndHighlightRequest,
-    RerankAndHighlightResponse, RerankScoresResult, SearchDocumentProjection, SparseTermsResult, TokenVectorsResult,
-    TypedDocumentResult, UnloadBundleRequest, UnloadBundleResponse,
+    LoadBundleRequest, LoadBundleResponse, LoadConceptSchemeRequest, LoadConceptSchemeResponse, MultiResVectorsResult,
+    ProjectChunksRequest, ProjectChunksResponse, ProjectSearchDocumentRequest, RecordsResult, ReloadConfigRequest,
+    ReloadConfigResponse, RerankAndHighlightRequest, RerankAndHighlightResponse, RerankScoresResult,
+    SearchDocumentProjection, SparseTermsResult, TokenVectorsResult, TypedDocumentResult, UnloadBundleRequest,
+    UnloadBundleResponse, UnloadConceptSchemeRequest, UnloadConceptSchemeResponse,
 };
 use crate::results::disclosure::PiiOutputPolicy;
 use crate::state::State;
@@ -63,6 +64,17 @@ impl AnalysisService for Analysis {
 
     async fn unload_bundle(&self, req: Request<UnloadBundleRequest>) -> Reply<UnloadBundleResponse> {
         crate::admin::unload_bundle(&self.state, self.admin, req.into_inner())
+    }
+
+    async fn load_concept_scheme(&self, _: Request<LoadConceptSchemeRequest>) -> Reply<LoadConceptSchemeResponse> {
+        full_only("LoadConceptScheme")
+    }
+
+    async fn unload_concept_scheme(
+        &self,
+        _: Request<UnloadConceptSchemeRequest>,
+    ) -> Reply<UnloadConceptSchemeResponse> {
+        full_only("UnloadConceptScheme")
     }
 
     async fn reload_config(&self, _: Request<ReloadConfigRequest>) -> Reply<ReloadConfigResponse> {

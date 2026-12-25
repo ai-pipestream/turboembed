@@ -20,6 +20,7 @@ struct EntrySpec<'a> {
     file_path: &'a str,
     file_size: u64,
     bundle: Option<(&'a str, &'a str, &'a str)>,
+    revisions: &'a [(&'a str, &'a str, &'a str)],
 }
 
 impl<'a> EntrySpec<'a> {
@@ -39,6 +40,7 @@ impl<'a> EntrySpec<'a> {
             file_path: "model.safetensors",
             file_size: SAMPLE_BYTES.len() as u64,
             bundle: None,
+            revisions: &[],
         }
     }
 
@@ -94,6 +96,19 @@ impl<'a> EntrySpec<'a> {
             );
         }
         fields.push(format!(r#""files": [{}]"#, files.join(", ")));
+        if !self.revisions.is_empty() {
+            let revs: Vec<String> = self
+                .revisions
+                .iter()
+                .map(|(date, reason, rev_path)| {
+                    format!(
+                        r#"{{"date": "{date}", "reason": "{reason}", "files": [{{"path": "{rev_path}", "url": "https://example.org/{}/{date}/{rev_path}", "size": {}, "sha256": "{sha256}", "sha512": "{sha512}"}}]}}"#,
+                        self.id, self.file_size
+                    )
+                })
+                .collect();
+            fields.push(format!(r#""revisions": [{}]"#, revs.join(", ")));
+        }
         format!("{{{}}}", fields.join(", "))
     }
 }
@@ -353,8 +368,11 @@ fn all_revisions_hides_superseded_revisions_by_default_and_keeps_distinct_device
             bundle: Some(("org/tiny-embed", "1", "TASK_EMBED")),
             ..EntrySpec::model("tiny-embed-hailo-r1")
         },
-        EntrySpec { version: "1", ..EntrySpec::model("turbo-en-pos-head-1") },
-        EntrySpec { version: "1-revision-2026-12-19", ..EntrySpec::model("turbo-en-pos-head-1-revision-2026-12-19") },
+        EntrySpec {
+            version: "1",
+            revisions: &[("2026-12-19", "Re-trained head on corrected token splits.", "model.safetensors")],
+            ..EntrySpec::model("turbo-en-pos-head-1")
+        },
         EntrySpec { version: "2", ..EntrySpec::model("turbo-en-pos-head-2") },
         EntrySpec {
             kind: "KIND_LEXICON",
@@ -362,24 +380,15 @@ fn all_revisions_hides_superseded_revisions_by_default_and_keeps_distinct_device
             format: "FORMAT_TEXT",
             version: "v1",
             file_path: "words.txt",
+            revisions: &[("2026-12-20", "Corrected lexicon frequency counts.", "words-rev.txt")],
             ..EntrySpec::model("en-lexicon")
-        },
-        EntrySpec {
-            kind: "KIND_LEXICON",
-            component: None,
-            format: "FORMAT_TEXT",
-            version: "v1-revision-2026-12-20",
-            file_path: "words.txt",
-            ..EntrySpec::model("en-lexicon-revision-2026-12-20")
         },
     ];
     let index = build_index(&entries);
 
     let latest = index.search(&SearchQuery::default());
-    assert_eq!(
-        ids(&latest),
-        ["en-lexicon-revision-2026-12-20", "tiny-embed-hailo-r1", "tiny-embed-r2", "turbo-en-pos-head-2"]
-    );
+    assert_eq!(ids(&latest), ["en-lexicon", "tiny-embed-hailo-r1", "tiny-embed-r2", "turbo-en-pos-head-2"]);
+    assert_eq!(latest.items[0].active_revision().map(|r| r.date.as_str()), Some("2026-12-20"));
     assert_eq!(
         latest.facets.component,
         [FacetCount { value: Component::DenseEncoder, count: 2 }, FacetCount { value: Component::Pos, count: 1 },]
@@ -391,6 +400,7 @@ fn all_revisions_hides_superseded_revisions_by_default_and_keeps_distinct_device
         all.facets.component,
         [FacetCount { value: Component::DenseEncoder, count: 3 }, FacetCount { value: Component::Pos, count: 3 },]
     );
+    assert_eq!(ids(&index.search(&SearchQuery::new("frequency counts"))), ["en-lexicon"]);
 }
 
 #[test]

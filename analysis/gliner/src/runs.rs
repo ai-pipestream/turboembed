@@ -16,6 +16,8 @@
 
 use std::collections::VecDeque;
 
+use turbo_analysis_embed::encoder::RunFailure;
+
 use crate::{Candidate, PackedInput};
 
 /// Multi-document encoder runs that failed before falling back to per-document
@@ -70,11 +72,12 @@ pub(crate) trait BatchDriver {
     fn finish(&mut self, doc: usize, acc: Self::Acc) -> Self::Output;
 
     /// Scores a run of up to `batch_limit` packed windows, returning one
-    /// candidate vector per window.
-    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String>;
+    /// candidate vector per window. A failure says whether the run was
+    /// only refused for now.
+    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, RunFailure>;
 
-    /// Converts a scorer failure message into a document error.
-    fn score_error(&mut self, detail: String) -> Self::Error;
+    /// Converts a scorer failure into a document error.
+    fn score_error(&mut self, failure: RunFailure) -> Self::Error;
 
     /// Reports whether the underlying encoder session is poisoned. The flag
     /// may be sticky: the runner reads it before the batch and acts only on
@@ -195,20 +198,20 @@ impl<D: BatchDriver> Runner<D> {
         }
     }
 
-    fn fail_doc(&mut self, doc: usize, detail: String) {
+    fn fail_doc(&mut self, doc: usize, failure: RunFailure) {
         self.acc[doc] = None;
         self.remaining[doc] = 0;
         self.pending.retain(|(d, _)| *d != doc);
-        self.out[doc] = Some(Err(self.driver.score_error(detail)));
+        self.out[doc] = Some(Err(self.driver.score_error(failure)));
     }
 
-    fn abort_remaining(&mut self, detail: &str) {
+    fn abort_remaining(&mut self, failure: &RunFailure) {
         self.pending.clear();
         for doc in 0..self.out.len() {
             if self.out[doc].is_none() {
                 self.acc[doc] = None;
                 self.remaining[doc] = 0;
-                self.out[doc] = Some(Err(self.driver.score_error(detail.to_owned())));
+                self.out[doc] = Some(Err(self.driver.score_error(failure.clone())));
             }
         }
     }
@@ -219,10 +222,10 @@ impl<D: BatchDriver> Runner<D> {
         !self.poisoned_before && self.driver.is_poisoned()
     }
 
-    fn checked_score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
+    fn checked_score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, RunFailure> {
         let scored = self.driver.score(packed)?;
         if scored.len() != packed.len() {
-            return Err(format!("gliner scored {} of a run of {} windows", scored.len(), packed.len()));
+            return Err(format!("gliner scored {} of a run of {} windows", scored.len(), packed.len()).into());
         }
         Ok(scored)
     }
@@ -230,7 +233,7 @@ impl<D: BatchDriver> Runner<D> {
     /// Handles a failed run, returning `true` when a newly poisoned session
     /// or a run error that the first [`SHARED_FAILURE_DOCS`] retried
     /// documents each repeat aborts all remaining documents.
-    fn retry_failed_run(&mut self, run: Vec<(usize, D::Window)>, batch_error: String) -> bool {
+    fn retry_failed_run(&mut self, run: Vec<(usize, D::Window)>, batch_error: RunFailure) -> bool {
         let first_doc = run[0].0;
         if run.iter().all(|&(d, _)| d == first_doc) {
             drop(run);
@@ -241,7 +244,7 @@ impl<D: BatchDriver> Runner<D> {
             self.fail_doc(first_doc, batch_error);
             return false;
         }
-        self.driver.record_batch_error(&batch_error);
+        self.driver.record_batch_error(&batch_error.detail);
         if self.newly_poisoned() {
             drop(run);
             self.abort_remaining(&batch_error);
@@ -319,11 +322,11 @@ pub(crate) fn score_documents(
         fn finish(&mut self, _doc: usize, acc: Self::Acc) -> Self::Output {
             acc
         }
-        fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
-            (self.score)(packed)
+        fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, RunFailure> {
+            Ok((self.score)(packed)?)
         }
-        fn score_error(&mut self, detail: String) -> String {
-            detail
+        fn score_error(&mut self, failure: RunFailure) -> String {
+            failure.detail
         }
     }
     run_batch(SliceBatch { docs, limit, score })

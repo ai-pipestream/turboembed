@@ -14,56 +14,58 @@ use crate::status::{Error, INVALID_ARGUMENT, INVALID_SHAPE, Result};
 
 const NEG: f64 = f64::NEG_INFINITY;
 
-/// Square scores [node as dependent][node as head] over `0..=n`, the
-/// root's row and every self loop at -inf.
-fn square(scores: &[f32], n: usize) -> Result<Vec<Vec<f64>>> {
+/// The scores [node as dependent][node as head] over `0..=n` in one block,
+/// row after row, the root's row and every self loop at -inf.
+fn square(scores: &[f32], n: usize) -> Result<Vec<f64>> {
     if Some(scores.len()) != n.checked_mul(n + 1) {
         return Err(Error::new(INVALID_SHAPE, format!("{} arc scores for {n} words", scores.len())));
     }
     if !scores.iter().all(|v| v.is_finite()) {
         return Err(Error::new(INVALID_ARGUMENT, "an arc score is not finite"));
     }
-    let mut s = vec![vec![NEG; n + 1]; n + 1];
-    for d in 1..=n {
-        for h in 0..=n {
-            if h != d {
-                s[d][h] = scores[(d - 1) * (n + 1) + h] as f64;
-            }
-        }
+    let k = n + 1;
+    let mut s = vec![NEG; k];
+    s.reserve_exact(k * n);
+    s.extend(scores.iter().map(|&v| v as f64));
+    for d in 1..k {
+        s[d * k + d] = NEG;
     }
     Ok(s)
 }
 
-/// The first index of the greatest value; -inf rows give 0.
-fn argmax(row: &[f64]) -> usize {
-    let mut best = 0;
-    for (j, &v) in row.iter().enumerate() {
-        if v > row[best] {
-            best = j;
+/// The first of the nodes `order` with the greatest value in `row`, and
+/// whether no other node has that value. A row of -inf gives the first node.
+fn best_head(row: &[f64], order: &[usize]) -> (usize, bool) {
+    let (mut best, mut alone) = (order[0], true);
+    for &h in &order[1..] {
+        if row[h] > row[best] {
+            (best, alone) = (h, true);
+        } else if row[h] == row[best] {
+            alone = false;
         }
     }
-    best
+    (best, alone)
 }
 
-/// The nodes of the first cycle the head map has, by lowest node, as a
-/// mask; none for a tree. Node 0 is its own head and never in a cycle.
-fn cycle(tree: &[usize]) -> Option<Vec<bool>> {
-    let n = tree.len();
+/// The nodes of the first cycle the heads `best` have, looked for from each
+/// node in `order`, as a mask over all nodes; none for a tree. Node 0 is
+/// its own head and never in a cycle.
+fn cycle(order: &[usize], best: &[usize]) -> Option<Vec<bool>> {
     // 0 unvisited, 1 on the current walk, 2 done.
-    let mut state = vec![0u8; n];
+    let mut state = vec![0u8; best.len()];
     state[0] = 2;
-    for start in 1..n {
+    for &start in &order[1..] {
         let mut v = start;
         while state[v] == 0 {
             state[v] = 1;
-            v = tree[v];
+            v = best[v];
         }
         if state[v] == 1 {
-            let mut mask = vec![false; n];
+            let mut mask = vec![false; best.len()];
             let mut u = v;
             loop {
                 mask[u] = true;
-                u = tree[u];
+                u = best[u];
                 if u == v {
                     break;
                 }
@@ -73,71 +75,101 @@ fn cycle(tree: &[usize]) -> Option<Vec<bool>> {
         let mut u = start;
         while state[u] == 1 {
             state[u] = 2;
-            u = tree[u];
+            u = best[u];
         }
     }
     None
 }
 
-/// Chu-Liu-Edmonds over `s` [dep][head]; row 0 is the root's.
-fn chu_liu_edmonds(s: &[Vec<f64>]) -> Vec<usize> {
-    let n = s.len();
-    let mut tree: Vec<usize> = s.iter().map(|row| argmax(row)).collect();
-    tree[0] = 0;
-    let Some(in_cycle) = cycle(&tree) else { return tree };
-    let cyc: Vec<usize> = (0..n).filter(|&v| in_cycle[v]).collect();
-    let rest: Vec<usize> = (0..n).filter(|&v| !in_cycle[v]).collect();
-    let cycle_scores: Vec<f64> = cyc.iter().map(|&v| s[v][tree[v]]).collect();
-    let total: f64 = cycle_scores.iter().sum();
-    // For each outside node as the cycle's head: the best cycle node to
-    // hang from it, and the score of the cycle broken there.
-    let gain = |c: usize, o: usize| {
-        let v = s[cyc[c]][rest[o]] - cycle_scores[c] + total;
-        if v.is_nan() { NEG } else { v }
-    };
-    let m = rest.len();
-    let mut meta_head = vec![0usize; m];
-    let mut meta_head_score = vec![NEG; m];
-    for o in 0..m {
-        meta_head_score[o] = gain(0, o);
-        for c in 1..cyc.len() {
-            let g = gain(c, o);
-            if g > meta_head_score[o] {
-                meta_head_score[o] = g;
-                meta_head[o] = c;
-            }
-        }
-    }
-    // For each outside node as a dependent of the cycle: its best head in it.
-    let mut meta_dep = vec![0usize; m];
-    let mut meta_dep_score = vec![NEG; m];
-    for o in 0..m {
-        let row: Vec<f64> = cyc.iter().map(|&c| s[rest[o]][c]).collect();
-        meta_dep[o] = argmax(&row);
-        meta_dep_score[o] = row[meta_dep[o]];
-    }
-    let mut sub = vec![vec![NEG; m + 1]; m + 1];
-    for a in 0..m {
-        for b in 0..m {
-            sub[a][b] = s[rest[a]][rest[b]];
-        }
-        sub[m][a] = meta_head_score[a];
-        sub[a][m] = meta_dep_score[a];
-    }
-    let contracted = chu_liu_edmonds(&sub);
-    let mut out = tree.clone();
-    for a in 0..m {
-        let h = contracted[a];
-        out[rest[a]] = if h < m { rest[h] } else { cyc[meta_dep[a]] };
-    }
-    let cycle_head = contracted[m];
-    out[cyc[meta_head[cycle_head]]] = rest[cycle_head];
-    out[0] = 0;
-    out
+/// A cycle made into one node, which takes the place of the cycle's first
+/// node. What undoing it needs.
+struct Merged {
+    /// Each node of the cycle and its head in it.
+    cycle: Vec<(usize, usize)>,
+    /// The nodes left outside.
+    rest: Vec<usize>,
+    /// For each of those, the cycle's node that hangs from it when it is
+    /// the head of the whole cycle.
+    enters: Vec<usize>,
+    /// For each of those, its best head in the cycle.
+    leaves: Vec<usize>,
 }
 
-fn total(s: &[Vec<f64>], tree: &[usize]) -> f64 {
-    (1..tree.len()).map(|d| s[d][tree[d]]).sum()
+/// Chu-Liu-Edmonds over the `k` nodes of `s` [dep][head], where row 0 is
+/// the root's. The cycles are merged in place, so the scores are held once
+/// however many cycles there are.
+fn chu_liu_edmonds(s: &mut [f64], k: usize) -> Vec<usize> {
+    // The nodes in order, a merged cycle last: the order ties go by.
+    let mut order: Vec<usize> = (0..k).collect();
+    // Each node's best head, and whether no other head scores the same.
+    let (mut best, mut alone) = (vec![0; k], vec![true; k]);
+    for d in 1..k {
+        (best[d], alone[d]) = best_head(&s[d * k..][..k], &order);
+    }
+    let mut merged = Vec::new();
+    while let Some(in_cycle) = cycle(&order, &best) {
+        let (cyc, rest): (Vec<usize>, Vec<usize>) = order.iter().partition(|&&v| in_cycle[v]);
+        let cycle_scores: Vec<f64> = cyc.iter().map(|&v| s[v * k + best[v]]).collect();
+        let total: f64 = cycle_scores.iter().sum();
+        // For each outside node as the cycle's head: the best cycle node
+        // to hang from it, and the score of the cycle broken there.
+        let mut enters = vec![cyc[0]; rest.len()];
+        let mut enter_score = vec![NEG; rest.len()];
+        for (&c, &own) in cyc.iter().zip(&cycle_scores) {
+            let row = &s[c * k..][..k];
+            for (o, &h) in rest.iter().enumerate() {
+                // -inf less -inf is no number, and no better than -inf.
+                let gain = row[h] - own + total;
+                if gain > enter_score[o] {
+                    (enter_score[o], enters[o]) = (gain, c);
+                }
+            }
+        }
+        let node = cyc[0];
+        let mut leaves = Vec::with_capacity(rest.len());
+        for &d in &rest {
+            // As a dependent of the cycle: the best head in it.
+            let row = &mut s[d * k..][..k];
+            let (head, _) = best_head(row, &cyc);
+            row[node] = row[head];
+            leaves.push(head);
+        }
+        for (&h, &v) in rest.iter().zip(&enter_score) {
+            s[node * k + h] = v;
+        }
+        s[node * k + node] = NEG;
+        let cycle_heads = cyc.iter().map(|&v| (v, best[v])).collect();
+        order.clone_from(&rest);
+        order.push(node);
+        // A best head outside the cycle stays the best. One inside it is
+        // now the merged node, unless an outside one scores the same.
+        for &d in &rest[1..] {
+            if in_cycle[best[d]] {
+                if alone[d] {
+                    best[d] = node;
+                } else {
+                    (best[d], alone[d]) = best_head(&s[d * k..][..k], &order);
+                }
+            }
+        }
+        (best[node], alone[node]) = best_head(&s[node * k..][..k], &order);
+        merged.push(Merged { cycle: cycle_heads, rest, enters, leaves });
+    }
+    for m in merged.iter().rev() {
+        let node = m.cycle[0].0;
+        for (&d, &head) in m.rest.iter().zip(&m.leaves).skip(1) {
+            if best[d] == node {
+                best[d] = head;
+            }
+        }
+        let outside = best[node];
+        for &(v, head) in &m.cycle {
+            best[v] = head;
+        }
+        let entered = m.rest.iter().position(|&h| h == outside).expect("a cycle's head is outside it");
+        best[m.enters[entered]] = outside;
+    }
+    best
 }
 
 /// The maximum spanning tree of `scores` [n, n + 1] with exactly one word
@@ -148,21 +180,25 @@ pub fn mst(scores: &[f32], n: usize, heads: &mut Vec<u32>) -> Result<()> {
     if n == 0 {
         return Ok(());
     }
-    let tree = chu_liu_edmonds(&s);
+    let k = n + 1;
+    let mut t = s.clone();
+    let tree = chu_liu_edmonds(&mut t, k);
     let roots: Vec<usize> = (1..=n).filter(|&d| tree[d] == 0).collect();
     let best = if roots.len() == 1 {
         tree
     } else {
         let mut best: Option<(f64, Vec<usize>)> = None;
         for r in roots {
-            let mut t = s.clone();
-            for row in t.iter_mut().skip(1) {
-                row[0] = NEG;
+            // The root for `r` alone, and nothing else for `r`.
+            t.copy_from_slice(&s);
+            for d in 1..k {
+                t[d * k] = NEG;
             }
-            t[r] = vec![NEG; n + 1];
-            t[r][0] = s[r][0];
-            let tree = chu_liu_edmonds(&t);
-            let score = total(&t, &tree);
+            t[r * k..][..k].fill(NEG);
+            t[r * k] = s[r * k];
+            let tree = chu_liu_edmonds(&mut t, k);
+            let arc = |d: usize| if tree[d] == 0 && d != r { NEG } else { s[d * k + tree[d]] };
+            let score: f64 = (1..k).map(arc).sum();
             if score > NEG && best.as_ref().is_none_or(|(b, _)| score > *b) {
                 best = Some((score, tree));
             }
@@ -207,10 +243,10 @@ pub fn eisner(scores: &[f32], n: usize, heads: &mut Vec<u32>) -> Result<()> {
                 }
             }
             if a > 0 {
-                il[at(a, b)] = best + s[a][b];
+                il[at(a, b)] = best + s[at(a, b)];
                 bil[at(a, b)] = arg;
             }
-            ir[at(a, b)] = best + s[b][a];
+            ir[at(a, b)] = best + s[at(b, a)];
             bir[at(a, b)] = arg;
             let (mut best, mut arg) = (NEG, a);
             for r in a..b {

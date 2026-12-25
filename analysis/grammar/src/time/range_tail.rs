@@ -4,7 +4,9 @@
 //! (`viernes a las 5 de la tarde`) is longer than the range, so without
 //! this rule it takes the last day and leaves the first day alone. The
 //! range keeps both of its days, and the reading keeps only the words
-//! after the shared day, as a time of day of its own.
+//! after the shared day, as a time of day of its own. A bound before the
+//! range that takes in its first day with a time (`after 3pm, july 1 to
+//! july 5`) gives that day back the same way and keeps only its time.
 
 use super::clock::TimeOfDay;
 use super::spec::{DateSpec, Point, Range, TimeValue, YearRef};
@@ -22,13 +24,23 @@ pub(crate) enum RangeTail {
     Rest(TimeValue),
 }
 
+/// What a bound reading that starts before a day range and takes in its
+/// first day leaves once the range keeps that day.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RangeHead {
+    /// The two readings are not a day range and a bound on its first day.
+    Keep,
+    /// The bound's time of day, without the range's first day.
+    Rest(TimeValue),
+}
+
 /// What `reading` leaves after `range`, a range of whole days whose last
 /// day `reading` starts on.
 pub(crate) fn range_tail(range: TimeValue, reading: TimeValue) -> RangeTail {
-    let TimeValue::Range { range: Range::Between { start, end, .. }, modifier } = range else {
+    let TimeValue::Range { range: Range::Between { end, .. }, .. } = range else {
         return RangeTail::Keep;
     };
-    if !modifier.is_none() || !whole_day(start) || !whole_day(end) {
+    if !is_day_range(range) {
         return RangeTail::Keep;
     }
     let (rest, modifier) = match reading {
@@ -45,6 +57,43 @@ pub(crate) fn range_tail(range: TimeValue, reading: TimeValue) -> RangeTail {
         _ => return RangeTail::Keep,
     };
     if modifier.is_none() { RangeTail::Rest(rest) } else { RangeTail::Drop }
+}
+
+/// Whether `range` is a range of whole days with no modifier, the only
+/// kind of range that [`range_tail`] cuts a reading after.
+pub(crate) fn is_day_range(range: TimeValue) -> bool {
+    let TimeValue::Range { range: Range::Between { start, end, .. }, modifier } = range else {
+        return false;
+    };
+    modifier.is_none() && whole_day(start) && whole_day(end)
+}
+
+/// What `reading`, a bound whose point is a time on the range's first
+/// day, leaves once `range`, a range of whole days, keeps that day. The
+/// bound's cue bounds its time, not the range (`after 3pm, july 1 to
+/// july 5`), so the rest keeps the modifier where [`range_tail`] drops
+/// the range's own end bound.
+pub(crate) fn range_head(range: TimeValue, reading: TimeValue) -> RangeHead {
+    let TimeValue::Range { range: Range::Between { start, end, .. }, modifier } = range else {
+        return RangeHead::Keep;
+    };
+    if !modifier.is_none() || !whole_day(start) || !whole_day(end) {
+        return RangeHead::Keep;
+    }
+    let rest = match reading {
+        TimeValue::Point { point, modifier, clip: false } if !modifier.is_none() && timed_on(point, start) => {
+            TimeValue::Point { point: Point::time(point.time), modifier, clip: false }
+        }
+        TimeValue::Range { range: Range::Between { start: from, start_edge, end: to, end_edge }, modifier }
+            if !modifier.is_none() && timed_on(from, start) && timed_on(to, start) =>
+        {
+            let range =
+                Range::Between { start: Point::time(from.time), start_edge, end: Point::time(to.time), end_edge };
+            TimeValue::Range { range, modifier }
+        }
+        _ => return RangeHead::Keep,
+    };
+    RangeHead::Rest(rest)
 }
 
 fn whole_day(point: Point) -> bool {
@@ -146,5 +195,51 @@ mod tests {
         });
         let friday_at_five = TimeValue::point(Point { time: five_pm(), ..weekday(5) });
         assert_eq!(range_tail(timed_range, friday_at_five), RangeTail::Keep);
+    }
+
+    fn after_five_pm(point: Point) -> TimeValue {
+        TimeValue::Point { point, modifier: Modifier::relation(Relation::After), clip: false }
+    }
+
+    #[test]
+    fn a_bound_on_the_first_day_keeps_only_its_time_and_modifier() {
+        let monday_at_five = after_five_pm(Point { time: five_pm(), ..weekday(1) });
+        assert_eq!(
+            range_head(monday_to_friday(), monday_at_five),
+            RangeHead::Rest(after_five_pm(Point::time(five_pm())))
+        );
+    }
+
+    #[test]
+    fn a_bound_on_any_other_day_or_an_unbound_time_is_kept() {
+        let unbound = TimeValue::point(Point { time: five_pm(), ..weekday(1) });
+        assert_eq!(range_head(monday_to_friday(), unbound), RangeHead::Keep);
+        for day in [weekday(2), weekday(5)] {
+            assert_eq!(range_head(monday_to_friday(), after_five_pm(day)), RangeHead::Keep, "{day:?}");
+        }
+    }
+
+    #[test]
+    fn a_bound_timed_range_on_the_first_day_keeps_only_its_times() {
+        let at_five = |day: Point| Point { time: five_pm(), ..day };
+        let reading = TimeValue::Range {
+            range: Range::Between {
+                start: at_five(weekday(1)),
+                start_edge: Edge::Start,
+                end: at_five(weekday(1)),
+                end_edge: Edge::End,
+            },
+            modifier: Modifier::relation(Relation::After),
+        };
+        let rest = TimeValue::Range {
+            range: Range::Between {
+                start: Point::time(five_pm()),
+                start_edge: Edge::Start,
+                end: Point::time(five_pm()),
+                end_edge: Edge::End,
+            },
+            modifier: Modifier::relation(Relation::After),
+        };
+        assert_eq!(range_head(monday_to_friday(), reading), RangeHead::Rest(rest));
     }
 }

@@ -7,9 +7,12 @@
 //! one answer whichever asks.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
+pub use super::pieces::MAX_PARSE_WORDS;
+use super::pieces::pieces;
 use super::{BiaffineParser, EditTreeLemmatizer, TokenTagger, lemmatizer, parser, tagger};
-use crate::status::{Error, INVALID_ARGUMENT, Result};
+use crate::status::{Error, INVALID_ARGUMENT, INVALID_SHAPE, Result};
 
 /// What a sequence decoded to: each word's label and the softmax
 /// probability of that label among the word's own scores.
@@ -58,6 +61,13 @@ pub fn tail_taps(features: &[Vec<f32>], have: usize, want: usize) -> Cow<'_, [Ve
     Cow::Owned(features.iter().map(|f| f[f.len() - (f.len() / have) * want..].to_vec()).collect())
 }
 
+/// The words `range` of one sequence's `[taps, words, hidden]` features.
+pub fn slice_tapped(features: &[f32], taps: usize, hidden: usize, range: &Range<usize>) -> Vec<f32> {
+    let stride = features.len() / taps;
+    let rows = |t: usize| &features[t * stride + range.start * hidden..t * stride + range.end * hidden];
+    (0..taps).flat_map(rows).copied().collect()
+}
+
 /// Each sequence decoded by `tagger` from its word features `[taps *
 /// words * hidden]` and its words' text, which a head with a `hash_embed`
 /// reads.
@@ -97,31 +107,96 @@ pub fn decode_tagger_language(
     Ok(out)
 }
 
-/// Each sequence parsed by `parser` from its word features.
-pub fn parse_sequences(parser: &BiaffineParser, features: &[Vec<f32>]) -> Result<Vec<Parse>> {
-    parse_sequences_language(parser, features, None)
+/// Each sequence parsed by `parser` from its word features and its words'
+/// text. One of more than [`MAX_PARSE_WORDS`] words is parsed in pieces.
+pub fn parse_sequences(parser: &BiaffineParser, features: &[Vec<f32>], forms: &[Vec<&str>]) -> Result<Vec<Parse>> {
+    parse_sequences_language(parser, features, forms, None)
 }
 
 /// As [`parse_sequences`], selecting a language embedding by name.
 pub fn parse_sequences_language(
     parser: &BiaffineParser,
     features: &[Vec<f32>],
+    forms: &[Vec<&str>],
     language: Option<&str>,
 ) -> Result<Vec<Parse>> {
-    let (mut arcs, mut scores, mut work) = (Vec::new(), Vec::new(), parser::Work::default());
-    let stride = parser.taps() * parser.hidden();
-    let mut out = Vec::with_capacity(features.len());
-    for f in features {
-        let ids: Vec<u32> = (0..(f.len() / stride) as u32).collect();
-        let n = parser.arcs_language(f, &ids, language, &mut arcs, &mut work)?;
-        let mut heads = Vec::new();
-        parser.decode(&arcs, n, &mut heads)?;
-        parser.relations(&heads, &mut scores, &work)?;
-        let mut relations = Vec::new();
-        parser.relation_labels(&scores, n, &mut relations)?;
-        out.push(Parse { heads, relations });
+    if features.len() != forms.len() {
+        let message = format!("the forms of {} sequences for the features of {}", forms.len(), features.len());
+        return Err(Error::new(INVALID_SHAPE, message));
+    }
+    let mut work = ParseWork::default();
+    features.iter().zip(forms).map(|(f, words)| parse_sequence(parser, f, words, language, &mut work)).collect()
+}
+
+#[derive(Default)]
+struct ParseWork {
+    arcs: Vec<f32>,
+    scores: Vec<f32>,
+    parser: parser::Work,
+}
+
+/// One sentence parsed. The pieces of a long one ([`pieces()`]) are each
+/// parsed as a sentence, and the roots of the later ones hang from the
+/// first one's root, so the sentence still has one tree with one root.
+fn parse_sequence(
+    parser: &BiaffineParser,
+    features: &[f32],
+    words: &[&str],
+    language: Option<&str>,
+    w: &mut ParseWork,
+) -> Result<Parse> {
+    let one = |features: &[f32], n: usize, w: &mut ParseWork| -> Result<Parse> {
+        let ids: Vec<u32> = (0..n as u32).collect();
+        parser.arcs_language(features, &ids, language, &mut w.arcs, &mut w.parser)?;
+        let (mut heads, mut relations) = (Vec::new(), Vec::new());
+        parser.decode(&w.arcs, n, &mut heads)?;
+        parser.relations(&heads, &mut w.scores, &w.parser)?;
+        parser.relation_labels(&w.scores, n, &mut relations)?;
+        Ok(Parse { heads, relations })
+    };
+    let n = words.len();
+    if n <= MAX_PARSE_WORDS {
+        return one(features, n, w);
+    }
+    let (hidden, labels) = (parser.hidden(), parser.labels().len());
+    let taps = features.len() / (n * hidden);
+    if taps == 0 || taps * n * hidden != features.len() {
+        let message = format!("{} feature values for {n} words of {hidden}", features.len());
+        return Err(Error::new(INVALID_SHAPE, message));
+    }
+    let mut out = Parse { heads: Vec::with_capacity(n), relations: Vec::with_capacity(n) };
+    let mut first_root = 0;
+    for piece in pieces(words) {
+        let mut parse = one(&slice_tapped(features, taps, hidden, &piece), piece.len(), w)?;
+        let root = parse.heads.iter().position(|&h| h == 0).expect("a tree has a root");
+        parse.heads.iter_mut().for_each(|h| *h += piece.start as u32);
+        if piece.start == 0 {
+            first_root = root as u32 + 1;
+            parse.heads[root] = 0;
+        } else {
+            parse.heads[root] = first_root;
+            parse.relations[root] = joining_relation(parser.labels(), &w.scores[root * labels..][..labels]);
+        }
+        out.heads.append(&mut parse.heads);
+        out.relations.append(&mut parse.relations);
     }
     Ok(out)
+}
+
+/// The relation of a later piece's root to the first root: `parataxis`,
+/// Universal Dependencies' name for clauses side by side without a joining
+/// word, or without that label the best of its `scores` but `root`'s.
+fn joining_relation(labels: &[String], scores: &[f32]) -> u32 {
+    if let Some(at) = labels.iter().position(|l| l == "parataxis") {
+        return at as u32;
+    }
+    let mut best = None;
+    for (l, &score) in scores.iter().enumerate().filter(|&(l, _)| labels[l] != "root") {
+        if best.is_none_or(|(_, b)| score > b) {
+            best = Some((l, score));
+        }
+    }
+    best.map_or(0, |(l, _)| l as u32)
 }
 
 /// The tags the lemmatizer `lem` reads for each sequence, when its

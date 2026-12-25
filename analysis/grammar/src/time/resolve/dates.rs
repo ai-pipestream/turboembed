@@ -6,8 +6,8 @@
 use turbo_analysis_layers::{Date, DateTime, TimeGrain};
 
 use super::super::calendar::{
-    holiday, iso_week_start, monday, month_end, month_start, month_week_start, nth_weekday, quarter_start,
-    weekday_of_week,
+    holiday, iso_week_start, monday, month_end, month_start, month_week_start, nth_weekday, quarter_start, season_span,
+    season_year, weekday_of_week,
 };
 use super::super::duration::{Duration, Unit};
 use super::super::spec::{DateSpec, Holiday, HolidayOrRel, MonthRef, YearRef};
@@ -25,8 +25,8 @@ pub enum DateTimex {
 }
 
 /// A period of days, `start` included and `end` not, or none when the
-/// text names a day that does not exist (`Feb 30`) or a period
-/// Recognizers-Text leaves unresolved (a season).
+/// text names a day that does not exist (`Feb 30`) or a period with no
+/// year to bound it (a season without its year).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Dated {
     pub timex: DateTimex,
@@ -415,7 +415,9 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
             .contains(&half)
             .then(|| if nearest { nearest_half(half, now) } else { periods(year, (half - 1) * 6 + 1, 6, now) })?,
         DateSpec::Season { year, season } => {
-            Some(Choice::one(unresolved(TimexDate::Season { year: year.year(ry), season })))
+            let ty = season_year(year, season, today);
+            let span = ty.and_then(|y| season_span(y, season));
+            Some(Choice::one(Dated { timex: DateTimex::Date(TimexDate::Season { year: ty, season }), span }))
         }
         DateSpec::OtherYear { kind, year } => {
             Some(Choice::one(unresolved(TimexDate::OtherYear { kind, year: year.year(ry) })))

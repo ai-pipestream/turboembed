@@ -122,8 +122,9 @@ pub fn compare(vectors: &[Vec<f32>], cases: &[u32], reference: &Reference) -> Re
 /// of its kernel choices, whatever the environment said:
 /// TURBO_<BACKEND>_TUNED, where they came from, and
 /// TURBO_<BACKEND>_CHOICES, the choices themselves, for a backend that
-/// reports any.
-pub fn library_settings(backend: &str, session: &turbo_session_info) -> Vec<String> {
+/// reports any. TURBO_NPU_GRAPH_INPUT is `graph_input`, the input of the
+/// artifact the model loaded.
+pub fn library_settings(backend: &str, session: &turbo_session_info, graph_input: GraphInput) -> Vec<String> {
     let choices = field(&session.choices);
     let prefix = format!("TURBO_{}_", backend.to_uppercase());
     turbo::record::LIBRARY_VARS
@@ -136,8 +137,7 @@ pub fn library_settings(backend: &str, session: &turbo_session_info) -> Vec<Stri
             Some("CHOICES") => (!choices.is_empty()).then(|| format!("{v}={choices}")),
             // The device selected this. The environment cannot rename it.
             Some("GRAPH_FORMAT" | "EXECUTION_MODE") => (!choices.is_empty()).then(|| format!("{v}={choices}")),
-            // The bench appends this from the loaded artifact.
-            Some("GRAPH_INPUT") => None,
+            Some("GRAPH_INPUT") => Some(format!("{v}={}", graph_input.name())),
             _ => std::env::var(v).ok().map(|x| format!("{v}={x}")),
         })
         .collect()
@@ -184,19 +184,19 @@ pub fn library_computed_tokens(backend: &str, rows: &Rows) -> u64 {
     if matches!(backend, "npu" | "hailo") { rows.padded_tokens() } else { rows.packed_tokens() }
 }
 
-/// As a record names a graph input.
-pub fn graph_input_name(input: GraphInput) -> &'static str {
-    match input {
-        GraphInput::TokenIds => "INPUT_TOKEN_IDS",
-        GraphInput::Embeddings => "INPUT_EMBEDDINGS",
-    }
+const NPU_EMBEDDINGS: &str = "TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS";
+
+/// What a record's file name adds to its backend for the graph that ran:
+/// both graphs of one npu bundle have its manifest hash.
+pub fn graph_suffix(settings: &[String]) -> &'static str {
+    if settings.iter().any(|s| s == NPU_EMBEDDINGS) { "-embeddings" } else { "" }
 }
 
 /// Why an npu `INPUT_EMBEDDINGS` run must not be given a speed_ratio.
 /// The host gather is not `benchmark_app`'s full ONNX encoder. A
 /// library-only record (both references disabled) is allowed.
 pub fn npu_embeddings_speed<'a>(backend: &str, settings: &[String], tei: bool, openvino: bool) -> Option<&'a str> {
-    if backend == "npu" && settings.iter().any(|s| s == "TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS") && (tei || openvino) {
+    if backend == "npu" && settings.iter().any(|s| s == NPU_EMBEDDINGS) && (tei || openvino) {
         Some(
             "INPUT_EMBEDDINGS has no speed_ratio: the host gather is not benchmark_app's token-id graph. Pass \
              --no-tei and --no-openvino to write a library-only record",
@@ -236,7 +236,7 @@ pub fn measure(plan: &Plan) -> Result<Measurement> {
     if backend_name == "hailo" && plan.seq != Some(loaded.fixed_seq) {
         return Err(format!("hailo: --seq must equal the HEF fixed_seq {}", loaded.fixed_seq));
     }
-    let graph_input = graph_input_name(loaded.graph_input);
+    let graph_input = loaded.graph_input;
 
     let seq = match plan.seq {
         Some(s) => s,
@@ -356,10 +356,7 @@ pub fn measure(plan: &Plan) -> Result<Measurement> {
         rows_per_second: (rows.row_count() as f64 * plan.iterations as f64) / total,
         computed_tokens: Some(library_computed_tokens(&backend_name, &rows)),
     };
-    let mut settings = library_settings(&backend_name, &si);
-    if backend_name == "npu" {
-        settings.push(format!("TURBO_NPU_GRAPH_INPUT={graph_input}"));
-    }
+    let settings = library_settings(&backend_name, &si, graph_input);
     Ok(Measurement {
         device,
         host_cpu,

@@ -97,7 +97,7 @@ fn skip_error(r: &mut Reader<'_>) -> Result<(), ExportError> {
             skip_layer_ref(r)?;
             r.str()?;
         }
-        7 | 9 => {
+        7 | 9 | 13 => {
             r.str()?;
         }
         8 => skip_strs(r, 2)?,

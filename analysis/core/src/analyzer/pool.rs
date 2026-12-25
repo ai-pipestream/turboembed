@@ -214,6 +214,8 @@ fn worker_loop(worker_idx: usize, state: Arc<PoolState>) {
         };
         match next {
             Some(job) => {
+                // Keeps the worker alive, and is not `crate::contain::catch_unwind`:
+                // a panic that gets this far becomes no document's error.
                 let _ = catch_unwind(AssertUnwindSafe(job.job));
             }
             None => break,

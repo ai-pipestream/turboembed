@@ -88,6 +88,10 @@ pub(super) fn put_error(w: &mut Writer, error: &ErrorRecord) -> Result<(), Expor
             w.usize(*max)?;
             w.usize(*got)?;
         }
+        ErrorRecord::Busy { annotator } => {
+            w.u8(13);
+            w.str(annotator)?;
+        }
     }
     Ok(())
 }
@@ -134,6 +138,7 @@ pub(super) fn get_error(r: &mut Reader<'_>) -> Result<ErrorRecord, ExportError> 
             tag => return Err(malformed(format!("a source error tag of {tag}"))),
         }),
         12 => ErrorRecord::OverLimit { annotator: r.string()?, limit: r.string()?, max: r.usize()?, got: r.usize()? },
+        13 => ErrorRecord::Busy { annotator: r.string()? },
         tag => return Err(malformed(format!("an error tag of {tag}"))),
     })
 }

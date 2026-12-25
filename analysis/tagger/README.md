@@ -18,13 +18,21 @@ encoder runs on. Heads are trained by `turbo-trainer` (`trainer/`).
   token layer's sentence column, else the sentence layer, else the whole
   view, each token in exactly one sentence (a token across a sentence
   boundary is refused); scores and decode by the core's `TokenTagger` on the host.
+- `multi/marks.rs`: the read of the part-of-speech, morphology, lemma and
+  parser heads. They were trained on a treebank's words, so the
+  punctuation marks the tokens leave out are words of the sentence to
+  them, and the layers on the tokens are written without the marks' rows.
 - `PosTagger` writes the part-of-speech layer from a `SCHEME_TAGS` head;
   `EntityTagger` writes the entity layer from a `SCHEME_BIO` or
   `SCHEME_BILOU` head, each span on token bounds.
 - `parse`: `DependencyParser` writes the dependency layer from a
   `HEAD_BIAFFINE_PARSER` head: arcs scored by the core's `BiaffineParser`,
   one tree a sentence by MST or Eisner as the head says, a relation for
-  each word under its head. A word under the root has no head.
+  each word under its head. A word under the root has no head. The tree
+  is written without the punctuation marks the parser read
+  (`Words::project_dependencies`). A sentence of more than 640 words is
+  parsed in pieces joined at the first one's root
+  (`turbo::head::run::MAX_PARSE_WORDS`).
 - `lemma`: `Lemmatizer` writes the lemma layer from a
   `HEAD_EDIT_TREE_LEMMATIZER` head: with a `pos_input`, the tagger head
   it names tags each sentence first (on its own pooling); the core's
@@ -68,7 +76,10 @@ encoder runs on. Heads are trained by `turbo-trainer` (`trainer/`).
   each from the head named for it or the one head that writes its layer;
   two outputs of one layer name their heads. Each window of words is read
   once, and every pooling the heads ask for is taken from that read, so
-  several heads cost one encoder pass and one host decode per head.
+  several heads cost one encoder pass and one host decode per head. The
+  heads that read the punctuation marks share one read, marks included;
+  with a layer in `W` whose head reads the tokens alone, such as
+  `Entities`, a sentence that holds a mark is read once for each.
   Without a sentence head (or when prior sentences are given), each layer
   is written from the same per-sentence features as its single-head
   annotator (the lemmatizer without a dictionary), and `Sentences` echoes

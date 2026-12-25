@@ -255,6 +255,7 @@ impl UdModelCard {
                 also: Vec::new(),
                 download: None,
             }],
+            revisions: Default::default(),
         })
     }
 

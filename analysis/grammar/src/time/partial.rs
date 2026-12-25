@@ -34,8 +34,12 @@ pub(crate) fn reads_part(parser: &Parser, text: &str, node: u32, value: &TimeVal
         return false;
     }
     let joins = |i: usize| i < lexed.len() && matches!(lexed.word(i), "and" | "y" | "en");
+    // A length under a comparison head of its own (`and at least 3 hours`)
+    // adds nothing to the one before it.
     let length_at = |i: usize| {
-        chart.starting_at(i).any(|(_, n)| matches!(parser.times().get(&n.value), Some(TimeValue::Duration { .. })))
+        chart.starting_at(i).any(|(_, n)| {
+            matches!(parser.times().get(&n.value), Some(TimeValue::Duration { modifier, .. }) if modifier.is_none())
+        })
     };
     // Whether a time phrase that is no length ends just before lexeme
     // `i`. After a length, a count or no time at all the join may start a
@@ -63,8 +67,7 @@ pub(crate) fn reads_part(parser: &Parser, text: &str, node: u32, value: &TimeVal
 
 /// Whether a comparison head stands just before the node: one the
 /// comparison rules know ([`compared_duration`]), or a Dutch or Spanish
-/// one no rule reads with a move (`minder dan`, `ten minste`,
-/// `hoogstens`, `como mucho`).
+/// one no rule reads with a fractional move (`minder dan`, `como mucho`).
 ///
 /// [`compared_duration`]: crate::lang::en::time::compose::compared_duration
 fn headed(c: &Ctx<'_>) -> bool {
@@ -77,13 +80,7 @@ fn headed(c: &Ctx<'_>) -> bool {
         i -= 1;
         words.insert(0, c.word(i));
     }
-    matches!(
-        words.as_slice(),
-        [.., "minder" | "meer", "dan"]
-            | [.., "minstens" | "hoogstens" | "maximaal" | "minimaal"]
-            | [.., "ten", "minste" | "hoogste"]
-            | [.., "como", "mucho"]
-    )
+    matches!(words.as_slice(), [.., "minder" | "meer", "dan"] | [.., "como", "mucho"])
 }
 
 fn is_fraction(length: &Duration) -> bool {

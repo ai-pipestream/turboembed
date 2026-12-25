@@ -477,12 +477,12 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `IndexDocuments` | Target index is sealed (`SealIndex`) | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
 | `IndexDocuments` | A `doc_id` the index already holds with different content | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`) |
 | `IndexDocuments` | `graph` exceeds `max_graph_bytes` (64 MiB), or a chunk exceeds the `embed_bundle` session's `max_seq` | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
-| `IndexDocuments` | Session priority queue of `embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
+| `IndexDocuments` | Session priority queue of `embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `769` (`TURBO_E_BUSY`) |
 | `IndexDocuments` | The deadline expired. If the server detects it before commit starts (for example, while waiting for the index), no documents are written. A transport timeout after commit starts can leave the outcome unknown; sending the same documents again is safe, since documents already written are skipped | `DEADLINE_EXCEEDED` | (none) |
 | `IndexDocuments` | Frame or stream exceeds `--max-message-bytes` or `--max-stream-bytes` | `RESOURCE_EXHAUSTED` | (none) |
 | `Search` | Empty `index_name`, `top_k > 10_000`, `PhraseClause` over 64 terms, missing `QueryNode.clause`, unknown enum value, negative/non-finite `boost`, missing `BoostClause.child`, `query_vector` without `query_space` or with mismatched `SpaceSpec`/dimension/non-finite values, invalid `SemanticClause` or `LateInteractionClause`, or `rerank_bundle` without query text or naming a non-`TASK_RERANK` bundle | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `Search` | Target index/alias, `embed_bundle`, or `rerank_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
-| `Search` | Session priority queue of `embed_bundle` or `rerank_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
+| `Search` | Session priority queue of `embed_bundle` or `rerank_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `769` (`TURBO_E_BUSY`) |
 | `Search` | `grpc-timeout` expired before or while acquiring or executing `embed_bundle` or `rerank_bundle` | `DEADLINE_EXCEEDED` | (none) |
 | `PersistIndex` | Server was started without `--admin` | `UNIMPLEMENTED` | `512` (`TURBO_E_UNSUPPORTED`) |
 | `PersistIndex` | `index_name` is empty, or `path` is empty or contains path separators/traversal | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
@@ -495,7 +495,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `Reindex` | `source_index` or `target_spec.embed_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `Reindex` | `target_spec.index_name` already exists and the call is not a retry of the `Reindex` that built it (see Reindexing) | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
 | `Reindex` | The source holds one `doc_id` twice with different content | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
-| `Reindex` | Session priority queue of `target_spec.embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
+| `Reindex` | Session priority queue of `target_spec.embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `769` (`TURBO_E_BUSY`) |
 | `Reindex` | The deadline expired. If the server detects it before publication starts, no target index is created and no alias is changed. A transport timeout after publication starts can leave the outcome unknown; repeating the same call is safe, since it answers the target it already built | `DEADLINE_EXCEEDED` | (none) |
 | `SetAlias` | `alias` or `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SetAlias` | Concrete target `index_name` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |

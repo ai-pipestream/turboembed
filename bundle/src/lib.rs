@@ -68,7 +68,8 @@ fn drive_prefix(component: &str) -> bool {
 }
 
 /// Make a bundle from upstream files already fetched: stage, reference,
-/// convert, seal and verify.
+/// convert, seal and verify. A local file that only a conversion read is
+/// not sealed in.
 pub fn make(r: &recipe::Recipe, upstream: &Path, bundle: &Path) -> Result<()> {
     if bundle.join("manifest.json").exists() {
         return Err(format!("{} already holds a bundle; make it into an empty directory", bundle.display()));
@@ -81,6 +82,7 @@ pub fn make(r: &recipe::Recipe, upstream: &Path, bundle: &Path) -> Result<()> {
     }
     let produced_by = reference::run(r, upstream, bundle)?;
     let converted = convert::run(r, upstream, bundle)?;
+    seal::drop_unnamed_local(r, bundle)?;
     seal::seal(r, bundle, produced_by, converted)?;
     println!("{}: verified", bundle.display());
     Ok(())

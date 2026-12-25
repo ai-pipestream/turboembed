@@ -171,6 +171,7 @@ fn pool_encoder(loaded: &Arc<Loaded>, eo: &EncoderOptions) -> Result<Encoder, Co
 #[derive(Default)]
 struct CachedProgressive {
     bundle: Option<Arc<Bundle>>,
+    tokenizer: Option<Arc<turbo::tokenizer::Tokenizer>>,
     subwords: Option<Arc<SubwordAnnotator>>,
     vectors: Option<Arc<VectorAnnotator>>,
     sparse: Option<Arc<SparseAnnotator>>,
@@ -220,6 +221,32 @@ impl ProgressiveCache {
         let ann = Arc::new(SubwordAnnotator::open_bundle(&bundle).map_err(map)?);
         g.subwords = Some(Arc::clone(&ann));
         Ok(ann)
+    }
+
+    pub(crate) fn concept_encoder(
+        &self,
+        loaded: &Arc<Loaded>,
+        eo: &EncoderOptions,
+    ) -> Result<turbo_entity_linker::ConceptEncoder, Failure> {
+        let mut g = self.lock();
+        let map = |e: CoreError| Failure::new(e.code, e.field, e.message);
+        let bundle = g.bundle(loaded).map_err(map)?;
+        let tokenizer = match &g.tokenizer {
+            Some(t) => Arc::clone(t),
+            None => {
+                let opened = Arc::new(turbo::tokenizer::Tokenizer::load(&bundle).map_err(map)?);
+                g.tokenizer = Some(Arc::clone(&opened));
+                opened
+            }
+        };
+        let encoder = pool_encoder(loaded, eo).map_err(map)?;
+        let m = &bundle.manifest.model;
+        let model = turbo_analysis::ModelRef {
+            id: m.id.clone(),
+            revision: m.revision.clone(),
+            sha256: bundle.manifest_sha256.clone(),
+        };
+        Ok(turbo_entity_linker::ConceptEncoder::from_shared_parts(tokenizer, encoder, model))
     }
 
     pub(crate) fn vector_annotator(

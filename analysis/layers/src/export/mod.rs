@@ -44,6 +44,7 @@ use crate::{CustomKinds, KindError, LexicalExpansions, WordNetSenses};
 
 mod boilerplate;
 mod calibrated;
+mod concepts;
 mod core_layers;
 mod discourse;
 mod emotion;
@@ -102,6 +103,7 @@ pub fn register_codecs(codecs: &mut Codecs) {
         .register::<Dependencies<Tokens>>()
         .register::<Dependencies<Words>>()
         .register::<Entities>()
+        .register::<crate::Concepts>()
         .register::<crate::Quotations>()
         .register::<crate::DocumentEntities>()
         .register::<crate::EntitySalience>()

@@ -13,6 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use turbo_scratch::Scratch;
 
+#[path = "../../layers/tests/private_docs/mod.rs"]
+mod private_docs;
+
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const STRIPPED_ENV: &[&str] = &[
@@ -250,6 +253,17 @@ fn assert_doc_checks(doc_root: &Path, checks: &[(&str, &[&str])], use_top_doc: b
     }
 }
 
+fn assert_private_doc_checks(doc_root: &Path, checks: &[(&str, &[&str])], use_top_doc: bool) {
+    for &(rel_path, needles) in checks {
+        let html = private_docs::page(doc_root, rel_path);
+        let scope = if use_top_doc { top_docblock(&html, rel_path) } else { html.as_str() };
+        for needle in needles {
+            let expected = private_docs::snippet(doc_root, rel_path, needle);
+            assert!(scope.contains(&expected), "(lib-private) {rel_path} missing {expected:?}");
+        }
+    }
+}
+
 #[test]
 fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
@@ -287,9 +301,9 @@ fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
         &package_lib_args(&["--all-features", "--document-private-items"]),
     );
     assert_clean_doc(&private_out, "lib-all-features-private", false);
-    assert_doc_checks(&doc_root, PUBLIC_TOP_DOC_CHECKS, true, "lib-private");
-    assert_doc_checks(&doc_root, PUBLIC_ITEM_DOC_CHECKS, false, "lib-private");
-    assert_doc_checks(&doc_root, PRIVATE_TOP_DOC_CHECKS, true, "lib-private");
+    assert_private_doc_checks(&doc_root, PUBLIC_TOP_DOC_CHECKS, true);
+    assert_private_doc_checks(&doc_root, PUBLIC_ITEM_DOC_CHECKS, false);
+    assert_private_doc_checks(&doc_root, PRIVATE_TOP_DOC_CHECKS, true);
     assert!(doc_root.join(PRIVATE_PHRASE_SLOP_PAGE).is_file(), "missing private doc page {PRIVATE_PHRASE_SLOP_PAGE}");
 
     fs::remove_dir_all(doc_root.join("turbo_train_recipes")).expect("clear lib docs before binary doc pass");

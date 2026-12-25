@@ -152,7 +152,7 @@ pub struct Run {
 /// The record's file name: machine, backend, mode, the sessions'
 /// `max_batch`, model and commit, so records of one package at two batch
 /// limits lie side by side. The machine is named as an embed record
-/// names it.
+/// names it, and the graph as a range record names it.
 pub fn file_name(r: &SessionsRecord) -> String {
     let mut machine = slug(&r.machine.arch);
     if r.device.kind == "DEVICE_CPU" {
@@ -161,8 +161,9 @@ pub fn file_name(r: &SessionsRecord) -> String {
     let mut model = slug(r.package.model_id.rsplit('/').next().unwrap_or(""));
     model.truncate(32);
     format!(
-        "{machine}.{}.sessions.{}.b{}.{}-{}.{}.json",
+        "{machine}.{}{}.sessions.{}.b{}.{}-{}.{}.json",
         slug(&r.device.backend),
+        crate::measure::graph_suffix(&r.library.settings),
         slug(&r.mode),
         r.max_batch,
         model.trim_end_matches('-'),

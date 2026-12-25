@@ -88,6 +88,14 @@ impl GraphInput {
             GraphInput::Embeddings => crate::backend::TURBO_INPUT_EMBEDDINGS,
         }
     }
+
+    /// The manifest's name for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            GraphInput::TokenIds => "INPUT_TOKEN_IDS",
+            GraphInput::Embeddings => "INPUT_EMBEDDINGS",
+        }
+    }
 }
 
 impl GraphOutput {

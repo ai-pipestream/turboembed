@@ -173,6 +173,7 @@ pub fn dataset(release: Release) -> Result<Artifact> {
             also: Vec::new(),
             download: None,
         }],
+        revisions: Default::default(),
     })
 }
 

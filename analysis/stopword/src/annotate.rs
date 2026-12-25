@@ -61,6 +61,7 @@ impl StopwordAnnotator {
 
 impl Annotator for StopwordAnnotator {
     const ID: &'static str = "turbo-stopword:bundled";
+    const VERSION: &'static str = "1";
     type Reads = (View, Tokens, Option<Language>);
     type Writes = (Stopwords,);
 

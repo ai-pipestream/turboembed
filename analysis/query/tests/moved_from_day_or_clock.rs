@@ -121,6 +121,8 @@ fn a_day_already_moved_is_a_day() {
         one("3 días después de hace 2 días", Range, at("2026-07-15T00:00"), at("2026-07-16T00:00")),
         one("3 horas después de hace 2 días", Range, at("2026-07-12T03:00"), at("2026-07-12T04:00")),
         one("more than 3 days after 2 days ago", Gte, at("2026-07-16T00:00"), None),
+        // The same span in hours bounds the instant, where whole days keep the day.
+        one("more than 72 hours after 2 days ago", Gt, at("2026-07-15T00:00"), None),
         one("more than 3 hours after 2 days ago", Gt, at("2026-07-12T03:00"), None),
         one("more than 3 hours before 2 days ago", Lt, None, at("2026-07-11T21:00")),
         one("less than 3 hours after 2 days ago", Range, at("2026-07-12T00:00"), at("2026-07-12T03:00")),

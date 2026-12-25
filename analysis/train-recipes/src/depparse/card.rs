@@ -261,6 +261,7 @@ impl DepparseModelCard {
                 also: Vec::new(),
                 download: None,
             }],
+            revisions: Default::default(),
         })
     }
 

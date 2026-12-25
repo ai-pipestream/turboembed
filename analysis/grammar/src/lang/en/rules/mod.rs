@@ -39,8 +39,8 @@ pub(in crate::lang) use predicates::{
 mod integers;
 use integers::*;
 pub(in crate::lang) use integers::{
-    b_dozen, b_neg_sign, b_neg_word, b_numeral_int, b_numeral_scale, b_same, b_scale, b_word_scale, billions, suffix,
-    sum_unless, trillions,
+    b_dozen, b_neg_sign, b_neg_word, b_numeral_int, b_numeral_scale, b_same, b_scale, b_word_scale, billions,
+    neg_word_opens, suffix, sum_unless, trillions,
 };
 
 mod fractions;

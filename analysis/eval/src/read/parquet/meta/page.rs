@@ -20,6 +20,7 @@ pub enum PageKind {
         num_values: usize,
         encoding: Encoding,
         def_encoding: Encoding,
+        rep_encoding: Encoding,
     },
     Dictionary {
         num_values: usize,
@@ -80,12 +81,13 @@ impl PageHeader {
 }
 
 fn data_page(c: &mut Compact) -> Result<PageKind> {
-    let (mut n, mut enc, mut def) = (None, None, None);
+    let (mut n, mut enc, mut def, mut rep) = (None, None, None, None);
     c.read_struct(|c, id, _| {
         match id {
             1 => n = Some(usize_count("a page's value count", c.i64()?)?),
             2 => enc = Some(Encoding::from(c.i32()?)),
             3 => def = Some(Encoding::from(c.i32()?)),
+            4 => rep = Some(Encoding::from(c.i32()?)),
             _ => return Ok(false),
         }
         Ok(true)
@@ -94,6 +96,9 @@ fn data_page(c: &mut Compact) -> Result<PageKind> {
         num_values: n.ok_or("a data page has no value count")?,
         encoding: enc.ok_or("a data page has no encoding")?,
         def_encoding: def.ok_or("a data page has no level encoding")?,
+        // Required by `parquet.thrift`, and read only for a repeated
+        // column, where a page without it is refused.
+        rep_encoding: rep.unwrap_or(Encoding::Other(-1)),
     })
 }
 

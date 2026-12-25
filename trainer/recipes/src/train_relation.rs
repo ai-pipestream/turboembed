@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use turbo::head::BiaffineParser;
 use turbo::head::relation::tensors;
+use turbo::head::run::parse_sequences;
 use turbo::manifest::HeadSpec;
 use turbo_analysis_embed::EncoderOptions;
 use turbo_tagger::WordEncoder;
@@ -284,8 +285,7 @@ fn parse_documents(
     docs: &[redocred::Document],
 ) -> Result<Vec<redocred_path::Parsed>> {
     let pooling = parser.spec().word_pooling;
-    let (mut arcs, mut heads, mut scores, mut rels, mut w) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Default::default());
+    let label = |(&h, &r): (&u32, &u32)| (h, parser.labels()[r as usize].clone());
     let mut out = Vec::with_capacity(docs.len());
     for d in docs {
         let mut at = 0;
@@ -295,17 +295,8 @@ fn parse_documents(
             at += n;
         }
         let features = enc.features(&sentences, pooling).map_err(|e| Error(e.message))?;
-        let mut parsed = Vec::with_capacity(sentences.len());
-        for (f, words) in features.iter().zip(&sentences) {
-            let n = words.len();
-            let ids: Vec<u32> = (0..n as u32).collect();
-            parser.arcs(f, &ids, &mut arcs, &mut w).map_err(|e| Error(e.message))?;
-            parser.decode(&arcs, n, &mut heads).map_err(|e| Error(e.message))?;
-            parser.relations(&heads, &mut scores, &w).map_err(|e| Error(e.message))?;
-            parser.relation_labels(&scores, n, &mut rels).map_err(|e| Error(e.message))?;
-            parsed.push(heads.iter().zip(&rels).map(|(&h, &r)| (h, parser.labels()[r as usize].clone())).collect());
-        }
-        out.push(parsed);
+        let parses = parse_sequences(parser, &features, &sentences).map_err(|e| Error(e.message))?;
+        out.push(parses.iter().map(|p| p.heads.iter().zip(&p.relations).map(label).collect()).collect());
     }
     Ok(out)
 }

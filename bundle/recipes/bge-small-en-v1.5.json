@@ -160,6 +160,27 @@
         "produced_by": {
           "from": "onnx-f32"
         }
+      },
+      {
+        "name": "openvino-embeddings-f16",
+        "format": "FORMAT_OPENVINO_IR",
+        "files": [
+          "openvino/embeddings.xml",
+          "openvino/embeddings.bin"
+        ],
+        "backends": [
+          "npu"
+        ],
+        "compute_dtype": "DTYPE_F16",
+        "graph_input": "INPUT_EMBEDDINGS",
+        "graph_output": "OUTPUT_HIDDEN_STATES",
+        "fixed_seq": 128,
+        "fixed_batch": 1,
+        "host_weights": "weights-f32",
+        "produced_by": {
+          "from": "onnx-f32",
+          "calibration": "calibration/texts.jsonl"
+        }
       }
     ],
     "reference": {
@@ -203,7 +224,7 @@
         }
       ],
       "produced_by": {
-        "container": "turbo-reference@sha256:ca1555185a2947eeafd8e85796c30c6f061671170003c902db95a44ba634594b"
+        "container": "turbo-reference@sha256:9655462999d56c8b4b38177d27a97aeec91bc586407e073035fb8301c0ece2db"
       }
     }
   },
@@ -256,6 +277,13 @@
     {
       "path": "vocab.txt",
       "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
+    }
+  ],
+  "local": [
+    {
+      "path": "all-minilm-l6-v2.calibration.jsonl",
+      "to": "calibration/texts.jsonl",
+      "sha256": "bde646a9a523e6dbb93315343bd363890ef31510625aee4a2e8c7a6fda65c3b4"
     }
   ]
 }

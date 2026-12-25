@@ -167,9 +167,11 @@ fn neighbouring_forms_are_unchanged() {
         ("es", "treinta y cinco euros y medio por hora", "35.5", "EUR", Some("h")),
         ("nl", "drie euro en een half per uur", "3.5", "EUR", Some("h")),
         ("nl", "tweehonderdvijftig en een half euro", "250.5", "EUR", None),
-        ("en", "- 5 dollars and a half per hour", "-5.5", "USD", Some("h")),
+        ("en", "-5 dollars and a half per hour", "-5.5", "USD", Some("h")),
+        ("en", "- 5 dollars and a half per hour", "5.5", "USD", Some("h")),
     ] {
-        let want = whole(query, amount, code, per);
+        // A dash set off by a space is no sign and no part of the amount.
+        let want = whole(query.trim_start_matches("- "), amount, code, per);
         let got = rows(language, query);
         if got != want {
             failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: {want:?}"));

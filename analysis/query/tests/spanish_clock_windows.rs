@@ -274,3 +274,21 @@ fn decomposed_days_keep_approximate_clocks_and_source_spans() {
         }
     }
 }
+
+/// A bare clock before `por la <part>` keeps its own window beside the
+/// part when a skipped address chunk or a paragraph break refuses the
+/// composite (#4041), as the `de la` sibling and the day-plus-part rows
+/// already do. One line break still joins, and no-gap text still
+/// composes one clock on the document grammar and both query paths.
+#[test]
+fn a_refused_por_la_composite_leaves_the_bare_clock() {
+    let es = Spanish::new();
+    for gap in ["https://x.example/a", "\n\n", "\u{2029}"] {
+        es.check(&format!("a las 3 {gap} por la tarde"), &[("3", 10800, 3600), ("por la tarde", 57600, 14400)], None);
+        es.check(&format!("a las 3 {gap} por la mañana"), &[("3", 10800, 3600), ("por la mañana", 28800, 14400)], None);
+    }
+    es.check("a las 3 https://x.example/a de la tarde", &[("3", 10800, 3600)], None);
+    es.check("a las 3 https://x.example/a mañana", &[("3", 10800, 3600), ("mañana", TODAY + 86400, 86400)], None);
+    es.check("a las 3\npor la tarde", &[("3\npor la tarde", 54000, 3600)], None);
+    es.check("a las 3 por la tarde", &[("3 por la tarde", 54000, 3600)], Some(""));
+}

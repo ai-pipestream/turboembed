@@ -241,6 +241,11 @@ impl QueryProfileBuilder {
         let skip_grammar = grammar.skip_when();
         let spanish_time = QueryTimeAnnotator::spanish(self.reference_datetime);
         let spanish_time = if default_english { spanish_time.with_und_as_english() } else { spanish_time };
+        let spanish_time = if matches!(self.default_language.as_str(), "es" | "spa") {
+            spanish_time.with_spanish_default()
+        } else {
+            spanish_time
+        };
         qb = qb
             .step_skip_when(grammar.bound(), Some(skip_grammar))
             .add(crate::time_annotator::PairAware(QueryTimeAnnotator::english(self.reference_datetime)))
@@ -308,6 +313,7 @@ impl QueryProfileBuilder {
         Ok(QueryAnalysisProfile {
             query_analyzer,
             document_analyzer,
+            term_annotator: crate::QueryTermAnnotator::new(&self.default_language, self.term_form),
             term_form: self.term_form,
             reference_datetime: self.reference_datetime,
         })
@@ -438,6 +444,9 @@ where
 pub struct QueryAnalysisProfile {
     query_analyzer: Analyzer,
     document_analyzer: Analyzer,
+    /// As both analyzers have it, for the words a filter leaves over
+    /// inside a token.
+    term_annotator: crate::QueryTermAnnotator,
     term_form: TermForm,
     reference_datetime: Option<DateTime>,
 }
@@ -507,7 +516,7 @@ impl QueryAnalysisProfile {
     /// Analyzes `query` and returns both the layered [`Document`] and the extracted [`QueryAnalysis`].
     pub fn analyze_document(&self, query: &str) -> Result<(Document, QueryAnalysis), Error> {
         let doc = self.annotate_query(query)?;
-        let analysis = extract_query_analysis(&doc)?;
+        let analysis = extract_query_analysis(&doc, &self.term_annotator)?;
         Ok((doc, analysis))
     }
 

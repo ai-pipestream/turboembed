@@ -65,6 +65,13 @@ fn the_three_ways_run_on_the_small_bert() {
         file_name(&r),
         format!("{arch}.cpu.ranges.model.tiny-bert-{}.aaaaaaaaaaaa.json", &r.bundle.manifest_sha256[..8])
     );
+    // The npu's two graphs of one bundle do not share a name.
+    let mut npu = r.clone();
+    npu.device.backend = "npu".into();
+    npu.library.settings = vec!["TURBO_NPU_GRAPH_INPUT=INPUT_TOKEN_IDS".into()];
+    assert!(file_name(&npu).starts_with(&format!("{arch}.npu.ranges.model.")), "{}", file_name(&npu));
+    npu.library.settings = vec!["TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS".into()];
+    assert!(file_name(&npu).starts_with(&format!("{arch}.npu-embeddings.ranges.model.")), "{}", file_name(&npu));
     // The record passes its own check; a home directory, a ratio that is
     // not the p50s' quotient, or an unpushed commit does not.
     check(&r).unwrap();

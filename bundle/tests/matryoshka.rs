@@ -190,6 +190,7 @@ fn sealed(name: &str, edit: impl FnOnce(&mut Value)) -> PathBuf {
     .unwrap();
     let pb = reference::produced_by(&reported(), CONTAINER).unwrap();
     let made = converted(&r, &bundle);
+    seal::drop_unnamed_local(&r, &bundle).unwrap();
     seal::seal(&r, &bundle, pb, made).expect("sealed and verified");
     bundle
 }

@@ -7,7 +7,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::{Artifact, Format, Kind};
+use super::revision::Revision;
+use super::{Artifact, File, Format, Kind};
 use crate::digest::Sha256;
 use crate::error::ZooError;
 use crate::licence::Licence;
@@ -86,15 +87,42 @@ pub(super) fn check(a: &Artifact) -> Result<(), String> {
             if !a.files.iter().any(|f| f.path.as_str() == MANIFEST) {
                 return Err(format!("{encoder} lists no {MANIFEST}"));
             }
-            if !plain(&b.model) || !plain(&b.revision) {
-                return Err(format!(
-                    "bundle model {:?} or revision {:?} is empty, padded or holds a control character",
-                    b.model, b.revision
-                ));
+            check_bundle_record(b)?;
+            Ok(())
+        }
+    }
+}
+
+fn check_bundle_record(b: &Bundle) -> Result<(), String> {
+    if !plain(&b.model) || !plain(&b.revision) {
+        return Err(format!(
+            "bundle model {:?} or revision {:?} is empty, padded or holds a control character",
+            b.model, b.revision
+        ));
+    }
+    Ok(())
+}
+
+/// Validates a [`Revision`] against the parent [`Artifact`]'s [`ModelType`].
+pub(super) fn check_revision(a: &Artifact, rev: &Revision) -> Result<(), String> {
+    let encoder = ModelType::EncoderBundle;
+    match (a.model_type, &rev.bundle) {
+        (ModelType::AnalysisArtifact, None) => Ok(()),
+        (ModelType::AnalysisArtifact, Some(_)) => Err(format!("bundle is only for {encoder}")),
+        (ModelType::EncoderBundle, override_bundle) => {
+            if !has_manifest(&rev.files) {
+                return Err(format!("{encoder} lists no {MANIFEST}"));
+            }
+            if let Some(b) = override_bundle {
+                check_bundle_record(b)?;
             }
             Ok(())
         }
     }
+}
+
+fn has_manifest(files: &[File]) -> bool {
+    files.iter().any(|f| f.path.as_str() == MANIFEST)
 }
 
 /// Checks an encoder bundle's manifest, already verified as the entry's

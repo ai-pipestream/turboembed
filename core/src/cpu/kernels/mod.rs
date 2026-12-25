@@ -20,6 +20,7 @@
 
 mod attend;
 mod dense;
+mod gates;
 mod gemm;
 mod micro;
 mod pairs;
@@ -29,6 +30,7 @@ mod simd;
 pub(super) use attend::{Attend, LANES};
 pub(crate) use dense::softmax;
 pub use dense::{Matrix, Mode};
+pub(super) use gates::lstm_gates;
 pub(super) use gemm::{Epilogue, Gemm};
 #[cfg(target_arch = "aarch64")]
 pub(super) use micro::Neon;

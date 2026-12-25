@@ -150,6 +150,7 @@ suite "tagger heads on the device" -p turbo-tagger --features "turbo/$lane" --te
 suite "sentence segmentation on the device" -p turbo-sat --features "turbo/$lane" --test device
 suite "classifier heads on the device" -p turbo-analysis-embed --features "turbo/$lane" --test heads_device --test sequence_device
 suite "BiLSTM tagger on the device" -p turbo-postag --features "turbo/$lane" --test bilstm_device
+suite "ontology and concept tagging on the device" -p turbo-entity-linker --features "turbo/$lane" --test ontology_device --test concept_tagger
 
 if [ ${#failed[@]} -gt 0 ]; then
   outcome=failed

@@ -1,8 +1,9 @@
 //! Cross-view bi-directional layer projection: [`ProjectableLayer`],
 //! [`Document::project_layer`], and the [`ProjectView`] pipeline step.
 
+use crate::contain::catch_unwind;
 use std::any::Any;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
 
 use crate::alternatives::Alternatives;
 use crate::annotate::{AnchorUse, Step};

@@ -433,3 +433,106 @@ fn negation_flips_one_signed_weekday_and_keeps_the_day() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A sign after a weekday does not bind the clock across an address
+/// either, whether the address follows the sign or the article after it:
+/// the weekday and the clock are two plain times. With no address
+/// between them the sign binds the clock.
+#[test]
+fn a_sign_after_a_weekday_does_not_bind_a_clock_across_an_address() {
+    let signs = [("<", Before), (">", After), ("<=", Until), (">=", Since), ("\u{2264}", Until), ("\u{2265}", Since)];
+    for (grammar, language, day, clock, article, templates) in [
+        (
+            TimeAnnotator::english(),
+            "en",
+            "monday",
+            "3pm",
+            "",
+            &[
+                "monday {} http://x.example/y 3pm",
+                "monday {} www.x.example 3pm",
+                "monday {} the http://x.example/y 3pm",
+            ][..],
+        ),
+        (
+            TimeAnnotator::spanish(),
+            "es",
+            "lunes",
+            "15:00",
+            "las ",
+            &[
+                "lunes {} http://x.example/y las 15:00",
+                "lunes {} las www.x.example 15:00",
+                "ventas del lunes {} las http://x.example/y 15:00",
+            ],
+        ),
+        (
+            TimeAnnotator::spanish(),
+            "es",
+            "lunes",
+            "3 de la tarde",
+            "las ",
+            &["ventas del lunes {} el http://x.example/y 3 de la tarde", "lunes {} http://x.example/y 3 de la tarde"],
+        ),
+    ] {
+        let plain = [(day, Plain), (clock, Plain)];
+        let texts: Vec<String> =
+            templates.iter().flat_map(|t| signs.iter().map(|(sign, _)| t.replace("{}", sign))).collect();
+        check(&grammar, language, &texts.iter().map(|text| (text.as_str(), &plain[..])).collect::<Vec<_>>());
+        let bound: Vec<_> = signs.iter().map(|&(sign, r)| (format!("{day} {sign} {article}{clock}"), r)).collect();
+        let bound: Vec<_> = bound.iter().map(|(text, relation)| (text, [(text.as_str(), *relation)])).collect();
+        check(&grammar, language, &bound.iter().map(|(text, want)| (text.as_str(), &want[..])).collect::<Vec<_>>());
+    }
+}
+
+/// The same rows as filters: next Monday and the clock with no date, each
+/// a range over its own bounds, and only the other words left in free
+/// text. A query keeps `on` with its day, a document does not.
+#[test]
+fn a_weekday_and_a_clock_around_an_address_are_two_ranges() {
+    let at = |s: &str| Some(DateTime::parse(s).unwrap().local_seconds());
+    let monday = (at("2026-07-20T00:00"), at("2026-07-21T00:00"));
+    let (hour, minute) =
+        ((at("1970-01-01T15:00"), at("1970-01-01T16:00")), (at("1970-01-01T15:00"), at("1970-01-01T15:01")));
+    for (language, text, day, clock, bounds, free) in [
+        ("en", "monday > http://x.example/y 3pm", "monday", "3pm", hour, "http x.example y"),
+        ("en", "on monday >= www.x.example 3pm", "on monday", "3pm", hour, "www.x.example"),
+        ("es", "lunes > http://x.example/y las 15:00", "lunes", "15:00", minute, "http x.example"),
+        ("es", "lunes < las www.x.example 15:00", "lunes", "15:00", minute, "www.x.example"),
+        (
+            "es",
+            "ventas del lunes \u{2264} el http://x.example/y 3 de la tarde",
+            "lunes",
+            "3 de la tarde",
+            hour,
+            "ventas http x.example",
+        ),
+    ] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .with_default_language(language)
+            .build()
+            .unwrap();
+        let grammar = if language == "en" { TimeAnnotator::english() } else { TimeAnnotator::spanish() };
+        let times = grammar.find(text, ViewId::SOURCE, Some(DateTime::midnight(Date::new(2026, 7, 14).unwrap())));
+        let document: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(ix, span)| (&text[span.range()], times.get(ix)))
+            .map(|(surface, m)| (surface, m.modifier.relation, m.start))
+            .collect();
+        let want = [(day.trim_start_matches("on "), Plain, monday.0), (clock, Plain, bounds.0)];
+        assert_eq!(document, want, "document {text}");
+        let plan = analyzer.analyze(text).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{text:?}: {f:?}") };
+                (&text[f.span.range()], f.comparison, (t.start_epoch_seconds, t.end_epoch_seconds))
+            })
+            .collect();
+        assert_eq!(got, [(day, QueryComparisonOp::Range, monday), (clock, QueryComparisonOp::Range, bounds)], "{text}");
+        assert_eq!(plan.free_text, free, "{text}");
+    }
+}

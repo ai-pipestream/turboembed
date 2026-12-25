@@ -2,9 +2,11 @@
 //! (device and precision) on a CoNLL-U corpus, the mode every backend
 //! records through (docs/benchmarks.md, "Tagger records").
 //!
-//! A tier is a device and a precision. On the CPU, `exact` is the f64
-//! JVM parity numerics, `model` the packed numerics on the F32 weights,
-//! and `fastest` the packed numerics on a bundle's F16 copy. The record
+//! A tier is a device and a precision (`TIERS`). On the CPU, `exact` is
+//! the f64 JVM parity numerics, `model` the packed numerics on the F32
+//! weights, and `fastest` the packed numerics on a bundle's F16 copy. A
+//! GPU runs the packed numerics with its BiLSTMs on the device: `model`
+//! on the F32 weights, `fastest`, on CUDA, on the F16 copy. The record
 //! holds the accuracy, the words per second and call latency of the
 //! first pass of a freshly loaded tagger (cold) and of the passes after
 //! it (warm), the tier's `config_hash`, and the provenance block every
@@ -88,10 +90,18 @@ pub struct Speed {
     pub call_p99_ms: f64,
 }
 
-/// The CPU tiers: a precision, the numerics it runs and the weights it
-/// may run on (a model file's f64, a bundle's F32 or its F16 copy).
-pub const CPU_TIERS: [(&str, &str, &[&str]); 3] =
-    [("exact", "JvmParity", &["f64", "f32"]), ("model", "Packed", &["f64", "f32"]), ("fastest", "Packed", &["f16"])];
+/// The tiers there are: a backend, a precision, the numerics it runs and
+/// the weights it may run on (a model file's f64, a bundle's F32 or its
+/// F16 copy).
+pub const TIERS: [(&str, &str, &str, &[&str]); 7] = [
+    ("cpu", "exact", "JvmParity", &["f64", "f32"]),
+    ("cpu", "model", "Packed", &["f64", "f32"]),
+    ("cpu", "fastest", "Packed", &["f16"]),
+    ("cuda", "model", "Packed", &["f32"]),
+    ("cuda", "fastest", "Packed", &["f16"]),
+    ("levelzero", "model", "Packed", &["f32"]),
+    ("metal", "model", "Packed", &["f32"]),
+];
 
 /// The record's file name: machine, backend, tier, model and commit.
 pub fn file_name(r: &TagRecord) -> String {
@@ -127,13 +137,11 @@ pub fn check(r: &TagRecord) -> Result<()> {
         return Err("model.bundle_sha256 is neither empty nor a SHA-256".into());
     }
     let t = &r.tier;
-    if r.device.backend == "cpu" || t.device == "cpu" {
-        let known = CPU_TIERS
-            .iter()
-            .any(|(p, n, w)| *p == t.precision && *n == t.numerics && w.contains(&r.model.weights.as_str()));
-        if t.device != r.device.backend || !known {
-            return Err(format!("tier {t:?} with {} weights is not a CPU tier", r.model.weights));
-        }
+    let known = TIERS.iter().any(|(d, p, n, w)| {
+        *d == t.device && *p == t.precision && *n == t.numerics && w.contains(&r.model.weights.as_str())
+    });
+    if t.device != r.device.backend || !known {
+        return Err(format!("tier {t:?} with {} weights is not a tier of {}", r.model.weights, r.device.backend));
     }
     let words = r.corpus.words;
     if words == 0 || r.corpus.sentences == 0 || r.correct > words {

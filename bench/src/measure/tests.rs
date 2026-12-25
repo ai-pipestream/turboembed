@@ -36,16 +36,24 @@ fn npu_graph_format_comes_from_the_session_choices() {
     for (i, b) in b"NGRAPH_LITE".iter().enumerate() {
         session.choices[i] = *b as _;
     }
-    assert_eq!(library_settings("npu", &session), ["TURBO_NPU_GRAPH_FORMAT=NGRAPH_LITE"]);
+    let settings = |s: &turbo_session_info, input| library_settings("npu", s, input);
+    assert_eq!(
+        settings(&session, GraphInput::TokenIds),
+        ["TURBO_NPU_GRAPH_FORMAT=NGRAPH_LITE", "TURBO_NPU_GRAPH_INPUT=INPUT_TOKEN_IDS"]
+    );
     session.choices = [0; turbo::TURBO_CHOICES_LEN];
     for (i, b) in b"NATIVE".iter().enumerate() {
         session.choices[i] = *b as _;
     }
-    assert_eq!(library_settings("npu", &session), ["TURBO_NPU_GRAPH_FORMAT=NATIVE"]);
-    // Empty choices do not invent a format, and GRAPH_INPUT is not
-    // taken from the environment.
+    assert_eq!(
+        settings(&session, GraphInput::Embeddings),
+        ["TURBO_NPU_GRAPH_FORMAT=NATIVE", "TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS"]
+    );
+    // Empty choices do not invent a format, and the graph input is the
+    // loaded artifact's, on the npu alone.
     session.choices[0] = 0;
-    assert!(library_settings("npu", &session).is_empty());
+    assert_eq!(settings(&session, GraphInput::TokenIds), ["TURBO_NPU_GRAPH_INPUT=INPUT_TOKEN_IDS"]);
+    assert!(library_settings("levelzero", &session, GraphInput::Embeddings).is_empty());
 }
 
 #[test]

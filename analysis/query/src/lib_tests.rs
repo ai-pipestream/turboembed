@@ -8,6 +8,11 @@ fn sentences_of(text: &str) -> Vec<(u32, u32)> {
     docs[0].get::<Sentences>().unwrap().spans.iter().map(|(_, s)| (s.start, s.end)).collect()
 }
 
+/// The lexical annotator the default profile runs.
+fn english_terms() -> crate::QueryTermAnnotator {
+    crate::QueryTermAnnotator::new("en", turbo_chunker::terms::TermForm::Stem)
+}
+
 #[test]
 fn unicode_edge_whitespace_takes_the_detector_path() {
     // "hello" is bytes 0..5 once any edge whitespace is trimmed.
@@ -35,7 +40,7 @@ fn standalone_zone_is_evidence_but_not_a_temporal_filter() {
         assert_eq!(times.kind, [TimeKind::TimeZone], "{text}");
         let zone = times.get(times.spans.iter().next().unwrap().0);
         assert_eq!((zone.timex, zone.start, zone.end, zone.duration_ms), ("-08:00", None, None, None));
-        let query = crate::extract::extract_query_analysis(&doc).unwrap();
+        let query = crate::extract::extract_query_analysis(&doc, &english_terms()).unwrap();
         assert_eq!(query.temporal_filters().count(), 0, "{text}: {:?}", query.filters);
     }
 }
@@ -52,7 +57,7 @@ fn ordinary_temporal_filters_survive_alongside_a_zone() {
     let mut doc = Document::new(text);
     Analyzer::builder().add(zoned).build().unwrap().run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     assert!(doc.get::<Times>().unwrap().kind.contains(&TimeKind::TimeZone));
-    let query = crate::extract::extract_query_analysis(&doc).unwrap();
+    let query = crate::extract::extract_query_analysis(&doc, &english_terms()).unwrap();
     let rows: Vec<_> = query
         .temporal_filters()
         .map(|(f, t)| {

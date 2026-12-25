@@ -60,26 +60,34 @@ fn a_record_is_named_for_its_machine_tier_model_and_commit() {
 }
 
 #[test]
-fn every_cpu_tier_and_its_weights_pass() {
-    for (precision, numerics, weights) in CPU_TIERS {
+fn every_tier_and_its_weights_pass() {
+    for (device, precision, numerics, weights) in TIERS {
         for w in weights {
             let mut r = sample();
+            r.device.backend = device.into();
+            r.tier.device = device.into();
             r.tier.precision = precision.into();
             r.tier.numerics = numerics.into();
             r.model.weights = (*w).into();
-            check(&r).unwrap_or_else(|e| panic!("{precision} {w}: {e}"));
+            check(&r).unwrap_or_else(|e| panic!("{device} {precision} {w}: {e}"));
         }
     }
 }
 
 #[test]
 fn check_refuses_what_a_measurement_cannot_give() {
-    let bad: [fn(&mut TagRecord); 12] = [
+    let bad: [fn(&mut TagRecord); 14] = [
         |r| r.library.pushed_to.clear(),
         |r| r.library.commit = "dirty".into(),
         |r| r.tier.numerics = "JvmParity".into(),
         |r| r.tier.precision = "fastest".into(),
         |r| r.tier.device = "cuda".into(),
+        |r| r.device.backend = "cuda".into(),
+        |r| {
+            r.device.backend = "metal".into();
+            r.tier = Tier { device: "metal".into(), precision: "fastest".into(), ..r.tier.clone() };
+            r.model.weights = "f16".into();
+        },
         |r| r.model.bundle_sha256 = "zz".into(),
         |r| r.correct = 101,
         |r| r.rounds = 0,

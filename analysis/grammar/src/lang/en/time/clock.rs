@@ -294,8 +294,17 @@ pub(crate) fn b_part_any(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_part(c, part(v.last()?)?, Modifier::NONE)
 }
 
-pub(crate) fn b_night_time(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    emit_part(c, Part::NightTime, Modifier::NONE)
+/// `night-time` is the joined `nighttime`: the same lexical part, built
+/// before any date or relative-day rule composes it. The hyphen joins
+/// the two words where it touches one of them and stands on the line of
+/// `night` (`night-time`, `night- time`, `night -time`, a line wrapped
+/// after the hyphen). A dash that stands free between them or opens the
+/// next line is punctuation: `last night - time flew` keeps last night.
+fn b_night_time(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (night, hyphen, time) = (c.lexeme(c.start), c.lexeme(c.start + 1), c.lexeme(c.start + 2));
+    let before = &c.text[night.end as usize..hyphen.start as usize];
+    let joins = (hyphen.glued || time.glued) && before.chars().all(crate::time::comparison::horizontal_space);
+    joins.then(|| term_value(super::lexicon::NIGHTTIME, 0))?
 }
 
 pub(crate) fn portion_part(c: &Ctx<'_>, v: &Value, portion: Portion) -> Option<Value> {
@@ -449,17 +458,11 @@ pub(super) static RULES: &[Rule] = &[
     rr("clock_at_dot", CLOCK, &[word("at"), node(BARE)], b_at_dot),
     rr("clock_at_dot_ampm", CLOCK, &[word("at"), node(BARE), node(AMPM)], b_at_dot_ampm),
     // Parts of the day.
+    rr("part_night_time", PART, &[word("night"), word("-"), word("time")], b_night_time),
     rr("partd", PARTD, &[node(PART)], b_part),
     rr("partd_in_the", PARTD, &[word("in"), word("the"), node(PART)], b_part_any),
     rr("partd_in", PARTD, &[word("in"), node(PART)], b_part),
     rr("partd_at", PARTD, &[word("at"), node(PART)], b_part),
-    rr("partd_night_time", PARTD, &[word("night"), word("-"), word("time")], b_night_time),
-    rr(
-        "partd_in_the_night_time",
-        PARTD,
-        &[word("in"), word("the"), word("night"), word("-"), word("time")],
-        b_night_time,
-    ),
     rr("partd_early", PARTD, &[word("early"), node(PART)], b_early_part),
     rr("partd_early_in_the", PARTD, &[word("early"), word("in"), word("the"), node(PART)], b_early_part),
     rr("partd_late", PARTD, &[word("late"), node(PART)], b_late_part),

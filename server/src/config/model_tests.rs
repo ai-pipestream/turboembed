@@ -106,3 +106,26 @@ fn accept_terms_is_a_switch_given_once_with_no_value() {
         assert_eq!(e, "--accept-terms takes no value and may be given once");
     }
 }
+
+#[test]
+fn zoo_revision_references_are_accepted_as_model_ids_and_keep_base_served_name() {
+    for reference in [
+        "minishlab-potion-base-8m@1",
+        "minishlab-potion-base-8m@1-no-revision",
+        "minishlab-potion-base-8m@1-revision-2026-05-01",
+    ] {
+        let a = parse(&format!("--listen 127.0.0.1:0 --model id={reference},device=cpu,sessions=1"), &[]).unwrap();
+        assert_eq!(a.models[0].name(), Some("minishlab-potion-base-8m"), "{reference}");
+        assert_eq!(a.by_id, [by_id("minishlab-potion-base-8m", reference)]);
+    }
+
+    for bad in
+        ["tiny@", "@1", "tiny@1@2", "tiny@-no-revision", "tiny@1-revision-2026-02-29", "SecretUser@db.internal.example"]
+    {
+        let e = parse(&format!("--listen 127.0.0.1:0 --model id={bad},device=cpu,sessions=1"), &[]).unwrap_err();
+        assert!(e.starts_with("--model id: the value (") && e.contains("not shown"), "{bad:?}: {e}");
+        if bad.len() >= 8 {
+            assert!(!e.contains(&bad[..8]), "{bad:?}: {e} repeats the value");
+        }
+    }
+}

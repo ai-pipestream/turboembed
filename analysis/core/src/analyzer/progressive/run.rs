@@ -1,5 +1,6 @@
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -7,11 +8,17 @@ use std::time::Instant;
 
 use super::super::{Analyzer, WorkerPool};
 use crate::annotate::Step;
+use crate::contain::catch_unwind;
 use crate::doc::{Document, Status, View};
 use crate::error::Error;
-use crate::layer::KeyId;
+use crate::layer::{KeyId, Provenance};
 
-pub(super) type StepOutcome = (usize, u64, Box<dyn Any + Send>);
+/// What a spawned step sent back: its index, its `compute` wall time, and
+/// the output or the panic its `compute` raised. A step with no catch of
+/// its own (a hand-written `Step`, an `EvidenceStep`) still sends: the
+/// run catches the panic, so the run never waits on a sender that will
+/// not come.
+pub(super) type StepOutcome = (usize, u64, std::thread::Result<Box<dyn Any + Send>>);
 
 /// What a scan has worked out so far: for each document and step, whether
 /// the step can only skip the document. It is empty until a scan first
@@ -202,7 +209,7 @@ impl<'a> ProgressiveRun<'a> {
                         doc.take_entries(hidden);
                     }
                 }
-                let out = step.compute(&snap);
+                let out = catch_unwind(AssertUnwindSafe(|| step.compute(&snap)));
                 let duration_us = start.elapsed().as_micros() as u64;
                 let _ = tx.send((i, duration_us, out));
             });
@@ -372,5 +379,29 @@ pub(super) fn mark_stored(docs: &mut [Document], written: &[KeyId]) {
         for &w in written {
             doc.mark_pipeline_stored(w);
         }
+    }
+}
+
+/// Turns a step's `compute` panic into every document's error for the
+/// step, as the DAG scheduler's catch does for the same step on a pool
+/// worker: each written key the document does not have is failed with the
+/// step's provenance, and the step's store result is the error on every
+/// document, so the failure cascades to its dependents exactly like a
+/// store that failed on the whole batch.
+pub(super) fn fail_panicked_step(
+    step: &dyn Step,
+    panic: Box<dyn Any + Send>,
+    docs: &mut [Document],
+    stored: &mut [Result<(), Error>],
+) {
+    let err = crate::predicate::panicked(step.id(), panic);
+    let written = step.writes();
+    for (doc, status) in docs.iter_mut().zip(stored) {
+        for &w in &written {
+            if !doc.has(w) {
+                let _ = doc.fail(w, err.clone(), Provenance::by(step.id()));
+            }
+        }
+        *status = Err(err.clone());
     }
 }

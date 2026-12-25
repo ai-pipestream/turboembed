@@ -19,6 +19,10 @@ struct DescribeResponse {
     forwarded_writes: Vec<String>,
     #[prost(bool, tag = "2")]
     has_user: bool,
+    #[prost(uint64, tag = "3")]
+    max_request_bytes: u64,
+    #[prost(uint64, tag = "4")]
+    max_stream_bytes: u64,
 }
 
 const CREATE: &str = "/turbo.search.v1.TurboSearchService/CreateIndex";
@@ -36,7 +40,28 @@ async fn with_no_allow_and_no_user_nothing_is_listed_and_no_server_is_called() {
     // Nothing listens at the server's address: the demo answers alone.
     let upstream = unavailable_upstream();
     let d = demo_at(upstream.local_addr().unwrap(), &[]).await;
-    assert_eq!(describe(&d).await, DescribeResponse::default());
+    assert_eq!(
+        describe(&d).await,
+        DescribeResponse {
+            max_request_bytes: turbo_kserve_demo::limits::MAX_REQUEST_BYTES as u64,
+            max_stream_bytes: turbo_kserve_demo::limits::MAX_STREAM_BYTES,
+            ..DescribeResponse::default()
+        }
+    );
+}
+
+#[tokio::test]
+async fn the_limits_are_advertised_as_configured_even_above_the_default() {
+    // The in-server workbench passes the server's configured limits here;
+    // the page caps what it builds at the advertised ones.
+    let limits =
+        turbo_kserve_demo::Limits { max_request_bytes: 128 << 20, max_stream_bytes: 3 << 30, ..Default::default() };
+    let options = Options { limits, ..Options::default() };
+    let upstream = unavailable_upstream();
+    let d = demo_with(upstream.local_addr().unwrap(), options).await;
+    let r = describe(&d).await;
+    assert_eq!(r.max_request_bytes, 128 << 20);
+    assert_eq!(r.max_stream_bytes, 3 << 30);
 }
 
 #[tokio::test]
@@ -87,6 +112,11 @@ fn the_path_and_fields_are_the_protos() {
         reply.field.iter().map(|f| (f.name(), f.number(), f.r#type(), f.label())).collect();
     assert_eq!(
         fields,
-        [("forwarded_writes", 1, Type::String, Label::Repeated), ("has_user", 2, Type::Bool, Label::Optional)]
+        [
+            ("forwarded_writes", 1, Type::String, Label::Repeated),
+            ("has_user", 2, Type::Bool, Label::Optional),
+            ("max_request_bytes", 3, Type::Uint64, Label::Optional),
+            ("max_stream_bytes", 4, Type::Uint64, Label::Optional)
+        ]
     );
 }

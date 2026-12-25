@@ -26,6 +26,13 @@ fn a_spelled_hour_after_a_cached_day_keeps_its_clock() {
         ("hoy a las dos de la tarde", "hoy a las dos de la tarde", "2026-07-14T14:00", 3600, ""),
         ("hoy a las dos con Ana", "hoy a las dos", "2026-07-14T02:00", 3600, "Ana"),
         ("hoy a las dos, reunión", "hoy a las dos", "2026-07-14T02:00", 3600, "reunión"),
+        // An hour above twelve said in words is a clock as its digits are.
+        ("hoy a las trece", "hoy a las trece", "2026-07-14T13:00", 3600, ""),
+        ("hoy a las trece con Ana", "hoy a las trece", "2026-07-14T13:00", 3600, "Ana"),
+        ("hoy a las trece y media", "hoy a las trece y media", "2026-07-14T13:30", 60, ""),
+        ("hoy a las catorce menos veinte", "hoy a las catorce menos veinte", "2026-07-14T13:40", 60, ""),
+        ("mañana a las quince", "mañana a las quince", "2026-07-15T15:00", 3600, ""),
+        ("esta noche a las veintidós", "esta noche a las veintidós", "2026-07-14T22:00", 3600, ""),
         // A day that is not cached keeps its clock before a word that
         // counts nothing: a singular after a plural hour, or a noun the
         // grammar does not list.
@@ -56,7 +63,10 @@ fn counts_and_detached_clocks_leave_the_day_intact() {
         "hoy a las tres y media personas",
         "hoy a la una persona",
         "hoy a las doce mesas",
-        "hoy a las trece",
+        "hoy a las trece personas",
+        "hoy a las quince mesas",
+        "hoy a las trece y media personas",
+        "hoy a las quince primeras jornadas",
         "hoy a las\ndos",
         "hoy a las, dos",
         "hoy a las https://x.example dos",
@@ -74,10 +84,18 @@ fn counts_and_detached_clocks_leave_the_day_intact() {
         // listed plural after the minutes counts, and the day stands alone.
         ("lunes a las tres y media personas", "lunes", "2026-07-20T00:00", "2026-07-21T00:00", TimeKind::Date),
         ("lunes a las 3 y media personas", "lunes", "2026-07-20T00:00", "2026-07-21T00:00", TimeKind::Date),
+        ("lunes a las trece y media personas", "lunes", "2026-07-20T00:00", "2026-07-21T00:00", TimeKind::Date),
         ("el lunes a las dos y media personas", "lunes", "2026-07-20T00:00", "2026-07-21T00:00", TimeKind::Date),
         ("viernes a las once y media mesas", "viernes", "2026-07-17T00:00", "2026-07-18T00:00", TimeKind::Date),
         (
             "esta noche a las siete y media personas",
+            "esta noche",
+            "2026-07-14T20:00",
+            "2026-07-15T00:00",
+            TimeKind::DateTimeRange,
+        ),
+        (
+            "esta noche a las veintidós personas",
             "esta noche",
             "2026-07-14T20:00",
             "2026-07-15T00:00",

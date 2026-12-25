@@ -16,11 +16,14 @@ docs/demo.md, The user): the acceptances it records are that user's. A
 library that reads an accept-first model from the zoo names the same
 user, since the zoo checks the acceptances of the user a read names.
 
-The image holds no model. A model is fetched from its origin the first
-time a user who is permitted to have it reads it or installs it, and
-then served from the zoo's cache. A share-alike, non-commercial or other
-accept-first model therefore reaches a person only after they accept its
-terms, never as part of the image.
+The published image holds no model. A model is fetched from its origin
+the first time a user who is permitted to have it reads it or installs
+it, and then served from the zoo's cache. A share-alike, non-commercial
+or other accept-first model therefore reaches a person only after they
+accept its terms, never as part of the image. A deployment that builds
+its own image from source can pre-populate `/zoo` with a pinned set of
+permissive artifacts from `turbo-zoo.lock.json` ("Building an image from
+a lockfile", below).
 
 A redistributable model is also kept in the zoo's store, so another zoo
 sharing the bucket, or this one after its cache is gone, reads the
@@ -180,15 +183,51 @@ docker run -d -p 9080:8080 -p 9081:8081 -v turbo-zoo-b:/zoo \
 - A zoo that mounts the directory read-only serves what it holds and
   fetches nothing, so one writable zoo can fill it for read-only ones.
 
+## Building an image from a lockfile
+
+To bake a reproducible set of permissive models into a custom zoo image,
+commit `turbo-zoo.yaml` and `turbo-zoo.lock.json` (docs/zoo.md, Project
+manifest and lockfile) and pass `--build-arg TURBO_ZOO_LOCK=<path>`
+naming the lockfile inside the Docker build context:
+
+```
+turbo-zoo init
+turbo-zoo add minishlab-potion-base-8m symspell-frequency-dictionary-en-82-765
+docker build -f server/Dockerfile.zoo \
+    --build-arg TURBO_ZOO_LOCK=turbo-zoo.lock.json \
+    --build-arg TURBO_KSERVE_BUILD_COMMIT="$(git rev-parse HEAD)" \
+    -t turbo-zoo:pinned .
+```
+
+During the `build` stage, `server/Dockerfile.zoo` runs:
+
+```
+TURBO_ZOO_HOME=/out/zoo USER=zoo target/release/turbo-zoo sync --lock "$TURBO_ZOO_LOCK" --shippable-only
+```
+
+- `sync` restores every file from `turbo-zoo.lock.json` alone, checking
+  every file's byte size, SHA-256, SHA-512, and encoder-bundle
+  `manifest.json` before copying `/out/zoo` to `/zoo` owned by
+  `10001:10001`.
+- `--shippable-only` allows only `CLASS_PERMISSIVE` entries. Any lockfile
+  containing `CLASS_LOCAL_ONLY`, `CLASS_SHARE_ALIKE`, `CLASS_LGPL`, or
+  `CLASS_GPL` fails the build before any file is fetched, so
+  accept-first and local-only models are never baked into an image.
+- Leaving `TURBO_ZOO_LOCK` unset (the default) leaves `/zoo` empty.
+- Docker copies `/zoo` into a new anonymous or newly created named
+  volume on `docker run`; mounting an existing host directory over `/zoo`
+  hides the image's `/zoo` directory unless synced there as well.
+
 ## What runs in the image
 
 `server/Dockerfile.zoo` builds on `dhi.io/rust:1.99-debian13-dev` and
 runs on `dhi.io/static:20250419-glibc-debian13`, both Docker Hardened
 Images pinned by digest. Building the Dockerfile needs a `dhi.io` login
-(`docker login dhi.io`). Only the compiled `turbo-kserve` and
-`turbo-kserve-demo` binaries, `libstdc++` and the CA bundle from the
-build stage are copied into the runtime stage. The final image runs as
-`10001:10001` and has no `/bin/sh`, no `bash`, no `curl` and no `apt`.
+(`docker login dhi.io`). Only the compiled `turbo-kserve`,
+`turbo-kserve-demo` and `turbo-zoo` binaries, `libstdc++` and the CA
+bundle from the build stage are copied into the runtime stage. The final
+image runs as `10001:10001` and has no `/bin/sh`, no `bash`, no `curl`
+and no `apt`.
 To inspect a running container or image interactively, attach with
 `docker debug` or build temporarily with a `-dev` runtime variant
 (`--build-arg RUNTIME_BASE=dhi.io/debian-base:trixie-dev`).

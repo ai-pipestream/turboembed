@@ -47,6 +47,13 @@ fn enum_name(v: impl Serialize) -> String {
 /// and attention for the band (runs_band). None is BUNDLE_NO_ARTIFACT,
 /// saying why each was skipped, before any file of an artifact is read.
 pub fn choose(m: &Manifest, backend: &str, formats: u32, arch: &str) -> Result<usize> {
+    choose_input(m, backend, formats, arch, None)
+}
+
+/// Rule 6 among the artifacts whose graph starts at `input`, or at either
+/// for None. An artifact that starts elsewhere is skipped with that reason
+/// and never stands in for the one asked for.
+pub fn choose_input(m: &Manifest, backend: &str, formats: u32, arch: &str, input: Option<GraphInput>) -> Result<usize> {
     // The family and the band are the manifest's, not an artifact's: the
     // backend runs every artifact's model or none. A static model has
     // neither, and a manifest without an architecture hands on no encoder.
@@ -66,6 +73,8 @@ pub fn choose(m: &Manifest, backend: &str, formats: u32, arch: &str) -> Result<u
             format!("{} is not a format this build hands a backend", enum_name(a.format))
         } else if let Err(e) = &runs {
             e.message.clone()
+        } else if let Some(want) = input.filter(|&want| want != a.graph_input) {
+            format!("graph_input {} is not the {} asked for", a.graph_input.name(), want.name())
         } else {
             return Ok(i);
         };

@@ -4,7 +4,7 @@
 //! for a session.
 
 #[path = "../../../../tests/progressive_heads/bundle.rs"]
-mod fixture;
+pub(crate) mod fixture;
 
 use std::sync::{Arc, mpsc};
 use std::time::Duration;

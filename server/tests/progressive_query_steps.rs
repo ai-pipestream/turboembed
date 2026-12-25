@@ -17,8 +17,9 @@ use turbo_analysis::export::{DocumentGraph, import};
 use turbo_analysis::{Key, Span, View, ViewId};
 use turbo_analysis_embed::{Answers, Question, Reranked};
 use turbo_analysis_layers::Chunks;
-use turbo_kserve::api::{TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
+use turbo_kserve::api::{TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_BUSY, TURBO_E_INVALID_ARGUMENT};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
+use turbo_kserve::priority::{MAX_QUEUE_DEPTH, Priority};
 use turbo_kserve::proto::infer_parameter::ParameterChoice;
 use turbo_kserve::proto::model_infer_request::InferInputTensor;
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
@@ -481,4 +482,69 @@ fn offset_lengths(doc: &turbo_analysis::Document, view: ViewId, span: Span) -> (
     let from_points = table.span_from_code_point(text, points).unwrap();
     assert_eq!((from_points.start, from_points.end), (span.start, span.end));
     (span.end - span.start, utf16.end.0 - utf16.start.0, points.end.0 - points.start.0)
+}
+
+/// A query step whose ask for its model's session finds the queue full
+/// is refused for now: the step's failure, its layer and the scrape's
+/// step count carry `TURBO_E_BUSY`, as an embedding step's do, and the
+/// same call is served once the queue has room.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_query_step_refused_by_a_full_queue_fails_busy() {
+    let (s, mut a, _k, _bundles) = serve(0).await;
+    for (name, step) in [("rerank", "turbo:rerank"), ("qa", "turbo:extractive-qa")] {
+        let steps: Vec<&str> = CHUNK_STEPS.iter().copied().chain([step]).collect();
+        let asked = match name {
+            "rerank" => query("Where is Paris?", "rerank", ""),
+            _ => query("Where is Paris?", "", "qa"),
+        };
+        let call = || request("Paris is in France.", &steps, asked.clone());
+
+        // The model's one session is held, and each of the asks that fill
+        // its queue gives the session back as soon as it is given it.
+        let held = s.hold(name).unwrap();
+        let waiting: Vec<_> = (0..MAX_QUEUE_DEPTH)
+            .map(|_| {
+                let ask = s.hold_in_lane(name, Priority::Bulk).unwrap();
+                tokio::spawn(async move { drop(ask.await.map_err(|refused| refused.message).expect("the session")) })
+            })
+            .collect();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while s.priority_queue_depths(name).unwrap() != (0, MAX_QUEUE_DEPTH) {
+            assert!(std::time::Instant::now() < until, "{name}: the bulk lane did not fill");
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+
+        let mut stream = a.analyze_document_progressive(call()).await.unwrap().into_inner();
+        let mut failed = Vec::new();
+        while let Some(event) = stream.next().await {
+            if let Some(Event::StepFailed(failure)) = event.unwrap().event {
+                failed.push(failure);
+            }
+        }
+        let [failure] = &failed[..] else { panic!("{step}: one failed step, got {failed:?}") };
+        let wire = failure.failure.as_ref().unwrap();
+        assert_eq!(
+            (failure.step_id.as_str(), wire.turbo_code, wire.message.as_str()),
+            (step, TURBO_E_BUSY, &*format!("step '{step}' failed: no session free"))
+        );
+        let error = failure.error.as_ref().unwrap();
+        let busy = (LayerErrorKind::Busy as i32, TURBO_E_BUSY, step);
+        assert_eq!((error.kind, error.turbo_code, error.annotator.as_str()), busy);
+        for layer in &failure.layers {
+            let error = layer.error.as_ref().unwrap();
+            assert_eq!((error.kind, error.turbo_code, error.annotator.as_str()), busy, "{layer:?}");
+        }
+        assert!(!failure.layers.is_empty(), "{step}: the layer it could not write is in the event");
+        let counted =
+            format!("turbo_kserve_steps_total{{step=\"{step}\",outcome=\"failed\",turbo_code=\"TURBO_E_BUSY\"}} 1");
+        assert!(s.metrics().lines().any(|line| line == counted), "{counted} in\n{}", s.metrics());
+
+        drop(held);
+        for ask in waiting {
+            ask.await.unwrap();
+        }
+        let (_, doc) = run(&mut a, call()).await;
+        assert!(doc.get::<Question>().is_some(), "{step}: the same call, with room to wait, is served");
+    }
+    s.stop().await;
 }

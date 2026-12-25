@@ -5,13 +5,13 @@
 // X-Ray, annotation drawer, projection and wire panels.
 
 import { LayerErrorKind, LayerWireStatus, OffsetMode } from "../gen/turbo_typed_annotations_pb.js";
-import { analyzeModels } from "./analyze-models.js";
+import { analyzeFormats, analyzeModels } from "./analyze-models.js";
 import { checkpoints, ensembleRequest, members } from "./ensemble.js";
-import type { BundleCapabilities, DocumentWindowResponse, LayerInfo } from "../gen/turbo_analysis_pb.js";
+import type { BundleCapabilities, DocumentWindowResponse, LayerInfo, OutputFormatDescriptorProto } from "../gen/turbo_analysis_pb.js";
 import type { ViewInfo } from "../gen/turbo_typed_annotations_pb.js";
 import { busy } from "../act.js";
 import { $, download, el, failed, heatKey, options, reveal, say, table } from "../dom.js";
-import { doc, hasVectors, onDoc, setDoc } from "../doc.js";
+import { doc, hasVectors, onDoc, presentLayers, setDoc } from "../doc.js";
 import { layerKey, layerName } from "../marks.js";
 import { annotated, foundList } from "../learn/figures/annotated.js";
 import { analysis, explain } from "../rpc.js";
@@ -160,7 +160,8 @@ async function run(): Promise<void> {
     }
     if (failure) say(note, failure, "error");
     else say(note, "");
-    if (graph) setDoc({ graph, views, source, vectors: hasVectors([...layers.values()]) });
+    const layerList = [...layers.values()];
+    if (graph) setDoc({ graph, views, source, vectors: hasVectors(layerList), layers: presentLayers(layerList) });
   } catch (e) {
     say(note, explain(e));
   } finally {
@@ -262,7 +263,7 @@ async function exportDoc(): Promise<void> {
     const name = `document${r.fileExtension.startsWith(".") ? "" : "."}${r.fileExtension}`;
     const save = el("button", { type: "button", text: `Download ${name}` });
     save.addEventListener("click", () => download(name, [r.content as Uint8Array<ArrayBuffer>], r.mediaType));
-    const text = r.mediaType.startsWith("text/") || r.mediaType.includes("csv") || r.mediaType.includes("ld+");
+    const text = r.mediaType.startsWith("text/") || r.mediaType.includes("csv") || r.mediaType.includes("ld+") || r.mediaType.includes("ndjson");
     out.replaceChildren(save, text ? el("pre", { class: "export", text: new TextDecoder().decode(r.content) }) : el("p", { class: "muted", text: `${r.content.length} bytes of ${r.mediaType}` }));
   } catch (e) {
     out.replaceChildren(failed(explain(e)));
@@ -271,6 +272,19 @@ async function exportDoc(): Promise<void> {
 
 // Whether the note holds this list's own failure, to take it back on success.
 let formatsFailed = false;
+let allFormats: OutputFormatDescriptorProto[] = [];
+let formatsLoaded = false;
+
+function formatOptions(): void {
+  if (!formatsLoaded) return;
+  const shown = analyzeFormats(allFormats, doc()?.layers ?? null);
+  options(
+    select("analyze-format"),
+    shown.map((x) => x.formatId),
+    shown.map((x) => `${x.displayName} (${x.mediaType})`),
+    allFormats.length ? "no format fits this document's layers" : "the server lists no format",
+  );
+}
 
 // Only the latest call draws (latest.ts).
 const freshFormats = latest();
@@ -279,7 +293,9 @@ async function loadFormats(): Promise<void> {
   try {
     const f = await analysis.listOutputFormats({});
     if (!mine()) return;
-    options(select("analyze-format"), f.formats.map((x) => x.formatId), f.formats.map((x) => `${x.displayName} (${x.mediaType})`), "the server lists no format");
+    allFormats = f.formats;
+    formatsLoaded = true;
+    formatOptions();
     if (formatsFailed) say($("analyze-note"), "");
     formatsFailed = false;
   } catch (e) {
@@ -320,6 +336,7 @@ export function init(): void {
     filter = new Set();
     shape = null;
     $("analyze-found").replaceChildren();
+    formatOptions();
     void showWindow();
   });
   onCapabilities((c) => {

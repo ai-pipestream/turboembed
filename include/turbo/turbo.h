@@ -447,6 +447,29 @@ typedef struct turbo_model_info {
  * 6), is TURBO_E_BUNDLE_NO_ARTIFACT, saying why each was skipped, before
  * any artifact's file is read. */
 int32_t turbo_model_load(turbo_context *ctx, turbo_text bundle_path, turbo_model **out, turbo_error *err);
+
+/* turbo_model_desc.graph_input: where the graph of the artifact to load
+ * starts, by the manifest's graph_input. */
+#define TURBO_GRAPH_INPUT_DEFAULT    0   /* on an npu device the TURBO_NPU_GRAPH_INPUT variable,
+                                            INPUT_TOKEN_IDS or INPUT_EMBEDDINGS, when it is set;
+                                            else the first artifact the device can load */
+#define TURBO_GRAPH_INPUT_TOKEN_IDS  1   /* INPUT_TOKEN_IDS: the device looks the tokens up */
+#define TURBO_GRAPH_INPUT_EMBEDDINGS 2   /* INPUT_EMBEDDINGS: the host gathers the word rows */
+
+/* Fields are numbered from 1 for turbo_error.field. 0 in every field, or
+ * desc NULL, is what turbo_model_load does. */
+typedef struct turbo_model_desc {
+    uint32_t struct_size;
+    uint32_t graph_input;   /* 1: TURBO_GRAPH_INPUT_*. A bundle whose artifacts for this
+                               device all start elsewhere is TURBO_E_BUNDLE_NO_ARTIFACT,
+                               naming each; none is loaded in its place. Any other value
+                               is TURBO_E_INVALID_ARGUMENT naming this field */
+} turbo_model_desc;
+
+/* turbo_model_load, with a choice among the bundle's artifacts for this
+ * device. */
+int32_t turbo_model_load_desc(turbo_context *ctx, turbo_text bundle_path, const turbo_model_desc *desc,
+                              turbo_model **out, turbo_error *err);
 void    turbo_model_release(turbo_model *m);
 int32_t turbo_model_get_info(turbo_model *m, turbo_model_info *out, turbo_error *err);
 
@@ -1081,6 +1104,7 @@ void    turbo_result_release(turbo_result *r);
 #define TURBO_PII_KIND_STATE              43
 #define TURBO_PII_KIND_COUNTY             44
 #define TURBO_PII_KIND_CITY               45
+#define TURBO_PII_KIND_PASSPORT_NUMBER    46
 
 /* The numeric kind of a custom PII kind is TURBO_PII_KIND_CUSTOM_BASE + i
  * for entry i of its layer's custom-kind table, the binary layer codec's

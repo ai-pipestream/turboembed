@@ -4,9 +4,12 @@
 //!
 //! - the report job needs every job a dry run runs and a tag's publish
 //!   step waits on, so a lane added later cannot fail unreported. That is
-//!   every job but the report itself, the macOS build with its runner
-//!   probe and retry, which `macos-arm64-check` stands for, and the jobs
-//!   that run on a tag only;
+//!   every job but the report itself, the macOS build's attempts and
+//!   their runner probes, which `macos-arm64-check` stands for, and the
+//!   jobs that run on a tag only;
+//! - the macOS build is asked for again only after a probe found the
+//!   attempt before it abandoned, up to the attempts that
+//!   scripts/check-release-macos.sh reads, each running the same steps;
 //! - it runs on every dry run on main, daily or started by hand, that was
 //!   not cancelled as a whole, whatever its lanes' results, and it is the
 //!   only job that writes issues;
@@ -18,11 +21,11 @@ use crate::device_nightly::{jobs, key, uncommented};
 
 const WORKFLOW: &str = ".github/workflows/release.yml";
 const REPORT: &str = "report-release-dry-run";
-/// The jobs the report does not need, each with why.
-const NOT_LANES: [(&str, &str); 6] = [
-    ("macos-arm64", "macos-arm64-check stands for it"),
-    ("macos-arm64-abandoned", "macos-arm64-check stands for it"),
-    ("macos-arm64-retry", "macos-arm64-check stands for it"),
+const MACOS_CHECK: &str = "macos-arm64-check";
+const MACOS_GATE: &str = "scripts/check-release-macos.sh";
+/// The jobs that run on a tag only, which the report does not need, each
+/// with why.
+const TAG_ONLY: [(&str, &str); 3] = [
     ("image-manifest", "it runs on a tag only"),
     ("publish", "it runs on a tag only"),
     ("pypi", "it runs only after a successful tag publish"),
@@ -44,23 +47,49 @@ fn needs(value: &str) -> Vec<&str> {
     ids
 }
 
+/// The macOS build's attempts, in order, as the gate reads them.
+fn macos_attempts() -> Vec<String> {
+    let gate = read(MACOS_GATE);
+    let list = gate
+        .lines()
+        .find_map(|l| l.strip_prefix("attempts=("))
+        .unwrap_or_else(|| panic!("{MACOS_GATE} lists no attempts"));
+    let attempts: Vec<String> = list.trim_end_matches(')').split_whitespace().map(str::to_string).collect();
+    assert!(attempts.len() > 1, "{MACOS_GATE} reads one attempt only: {attempts:?}");
+    attempts
+}
+
+/// The attempts and the probe after each attempt but the last, sorted:
+/// the jobs `macos-arm64-check` stands for.
+fn macos_jobs() -> Vec<String> {
+    let attempts = macos_attempts();
+    let probes = attempts[..attempts.len() - 1].iter().map(|a| format!("{a}-abandoned"));
+    let mut all: Vec<String> = attempts.iter().cloned().chain(probes).collect();
+    all.sort_unstable();
+    all
+}
+
 #[test]
 fn the_report_needs_every_lane_of_the_dry_run() {
     let code = uncommented(&read(WORKFLOW));
     let jobs = jobs(&code);
-    let mut lanes: Vec<&str> =
-        jobs.iter().map(|(id, _)| *id).filter(|id| *id != REPORT && NOT_LANES.iter().all(|(n, _)| n != id)).collect();
+    let macos = macos_jobs();
+    let mut lanes: Vec<&str> = jobs
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| *id != REPORT && TAG_ONLY.iter().all(|(n, _)| n != id) && !macos.iter().any(|m| m == id))
+        .collect();
     lanes.sort_unstable();
     assert_eq!(
         needs(&key(job(&jobs, REPORT), "needs")),
         lanes,
-        "{REPORT} must need every job of {WORKFLOW} but itself and {NOT_LANES:?}"
+        "{REPORT} must need every job of {WORKFLOW} but itself, {TAG_ONLY:?} and the macOS jobs {macos:?}"
     );
     // Each job left out still is what it is left out for.
     assert_eq!(
-        needs(&key(job(&jobs, "macos-arm64-check"), "needs")),
-        ["macos-arm64", "macos-arm64-abandoned", "macos-arm64-retry"],
-        "macos-arm64-check no longer stands for the macOS build, its probe and its retry"
+        needs(&key(job(&jobs, MACOS_CHECK), "needs")),
+        macos,
+        "{MACOS_CHECK} no longer stands for the macOS build's attempts and their probes"
     );
     for id in ["image-manifest", "publish"] {
         let when = key(job(&jobs, id), "if");
@@ -73,6 +102,63 @@ fn the_report_needs_every_lane_of_the_dry_run() {
         "${{ github.event_name == 'push' && github.ref_type == 'tag' && needs.publish.result == 'success' }}",
         "PyPI must not run during a dry run or before a successful tag publish"
     );
+}
+
+#[test]
+fn the_macos_build_is_asked_for_again_only_after_no_runner_took_it() {
+    let code = uncommented(&read(WORKFLOW));
+    let jobs = jobs(&code);
+    let attempts = macos_attempts();
+    let steps = "- uses: actions/checkout@v4 - uses: ./.github/actions/release-macos-arm64";
+    for (i, attempt) in attempts.iter().enumerate() {
+        let this = job(&jobs, attempt);
+        assert_eq!(key(this, "runs-on"), "macos-15", "{attempt} must ask for the hosted macOS runner");
+        if i == 0 {
+            assert_eq!(key(this, "steps"), format!("&macos-arm64-steps {steps}"), "{attempt} runs other steps");
+            assert!(!this.contains("    needs:") && !this.contains("    if:"), "the first attempt waits on nothing");
+        } else {
+            let probe = format!("{}-abandoned", attempts[i - 1]);
+            assert_eq!(key(this, "steps"), "*macos-arm64-steps", "{attempt} must run the first attempt's steps");
+            assert_eq!(needs(&key(this, "needs")), [probe.as_str()], "{attempt} must follow the probe {probe}");
+            assert_eq!(
+                key(this, "if"),
+                format!(
+                    "\"${{{{ !cancelled() && needs.{probe}.result == 'success' && needs.{probe}.outputs.abandoned == 'true' }}}}\""
+                ),
+                "{attempt} may run only when {probe} found the attempt before it abandoned"
+            );
+        }
+        if i + 1 == attempts.len() {
+            continue;
+        }
+        // The probe's `if:` is checked by scripts/ci-runner-abandoned-condition-test.sh.
+        let probe_id = format!("{attempt}-abandoned");
+        let probe = job(&jobs, &probe_id);
+        assert_eq!(needs(&key(probe, "needs")), [attempt.as_str()], "{probe_id} must follow {attempt}");
+        assert_eq!(key(probe, "runs-on"), "ubuntu-24.04");
+        assert!(
+            probe.contains(&format!("\n        run: scripts/ci-runner-abandoned.sh {attempt} >> \"$GITHUB_OUTPUT\"\n")),
+            "{probe_id} must probe {attempt}"
+        );
+        assert!(
+            probe.contains("\n        if: steps.probe.outputs.abandoned == 'true'\n        run: sleep 2400\n"),
+            "{probe_id} must wait for the hosted macOS runners before the next attempt, and only then"
+        );
+        let test = read("scripts/check-release-macos-test.sh");
+        assert!(
+            test.contains(&format!("\"$workflow\" {probe_id} {attempt}\n")),
+            "scripts/check-release-macos-test.sh does not check {probe_id}'s condition"
+        );
+    }
+    // Every macOS job is an attempt, and the build's steps are one action.
+    for (id, text) in &jobs {
+        if text.contains("    runs-on: macos") {
+            assert!(attempts.iter().any(|a| a == id), "{id} runs on macOS but the gate does not read it");
+        }
+    }
+    let action = read(".github/actions/release-macos-arm64/action.yml");
+    assert!(action.contains("\n  using: composite\n"), "the macOS build's steps are a composite action");
+    assert!(action.contains("- uses: actions/upload-artifact@"), "the macOS build uploads no archive");
 }
 
 #[test]

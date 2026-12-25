@@ -24,8 +24,8 @@ mod labels;
 pub enum Pack {
     /// Cards, IBANs and ABA routing numbers.
     Payment,
-    /// E-mail addresses, phone numbers and their extensions, and United
-    /// States street addresses.
+    /// E-mail addresses, phone numbers and their extensions, and street
+    /// addresses.
     Contact,
     /// IPv4, IPv6 and MAC addresses.
     Network,

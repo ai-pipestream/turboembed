@@ -122,6 +122,10 @@ pub enum ExtractError {
     },
     /// The model refused its input.
     Model(String),
+    /// The encoder's ask for a session was refused for now (a host's
+    /// full queue); nothing is wrong with the request or the model, and
+    /// the same request may be made again.
+    Busy(String),
 }
 
 impl std::fmt::Display for ExtractError {
@@ -130,6 +134,7 @@ impl std::fmt::Display for ExtractError {
             ExtractError::Schema(e) => write!(f, "schema: {e}"),
             ExtractError::OverLimit { limit, max, got } => write!(f, "{limit} is {max}, the request has {got}"),
             ExtractError::Model(m) => write!(f, "model: {m}"),
+            ExtractError::Busy(m) => write!(f, "the model is busy: {m}"),
         }
     }
 }
@@ -350,7 +355,10 @@ pub fn run<'a>(
         .copied()
         .collect();
     let mut data = Vec::new();
-    encoder.states(&prompt.ids, &at, &mut data).map_err(ExtractError::Model)?;
+    encoder.states(&prompt.ids, &at, &mut data).map_err(|failure| match failure.busy {
+        true => ExtractError::Busy(failure.detail),
+        false => ExtractError::Model(failure.detail),
+    })?;
     let d = encoder.config().hidden;
     let row = |i: usize| &data[i * d..(i + 1) * d];
     let n = prompt.token_first.len();

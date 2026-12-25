@@ -98,7 +98,7 @@ fn the_rows_of_one_run_are_the_rows_run_alone() {
     four.runs.with_run(|run| assert_eq!(run.rows.len(), 4, "the four inputs were one run"));
 
     let e = one.states(&packed, &mut Vec::new()).unwrap_err();
-    assert!(e.contains("4 rows over max_batch 1"), "{e}");
+    assert!(e.detail.contains("4 rows over max_batch 1"), "{e}");
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn a_limit_over_the_bundles_is_refused_and_a_lower_one_is_the_sessions() {
     assert_eq!(config.max_sequence, 64, "the session's sequence is the encoder's longest");
     assert_eq!((lower.model_max_seq, lower.placement.max_seq), (128, 64));
     let err = lower.states(&[&input(80, 0)], &mut Vec::new()).unwrap_err();
-    assert!(err.contains("84 tokens over max_seq 64"), "{err}");
+    assert!(err.detail.contains("84 tokens over max_seq 64"), "{err}");
 }
 
 /// The rows and the first row's ids, so a refusal can be checked against
@@ -154,7 +154,7 @@ fn an_exact_stride_is_accepted_and_a_later_over_long_row_changes_nothing() {
     let before = run_snapshot(&loaded);
 
     let err = loaded.states(&[&short, &one_past], &mut out).unwrap_err();
-    assert!(err.contains("65 tokens over max_seq 64"), "{err}");
+    assert!(err.detail.contains("65 tokens over max_seq 64"), "{err}");
     assert_eq!(out, kept, "the caller's buffer stays");
     assert_eq!(run_snapshot(&loaded), before, "the run stays, with no earlier row of this call pushed");
     assert!(loaded.session_statuses().iter().all(|s| !s.active && !s.poisoned));

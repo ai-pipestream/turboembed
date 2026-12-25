@@ -81,7 +81,8 @@ pub struct FieldQuerySpec {
     pub strip_invisible: bool,
     /// Exclude stopwords from `residual_terms` (stopwords still advance `ordinal`).
     /// The words of a comparison head that no filter took in (`more than`
-    /// before a time the filter bounded without it) stay all the same.
+    /// before a time the filter bounded without it) stay all the same, and
+    /// so does a stray negation cue (`no meetings`, `#4238`).
     pub filter_stopwords: bool,
     /// Optional non-backtracking phrase/synonym automaton (`turbo-matcher`).
     pub synonyms: Option<Arc<PhraseSynonymExpander>>,

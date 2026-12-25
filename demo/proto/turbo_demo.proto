@@ -21,4 +21,15 @@ message DescribeResponse {
   // Whether the demo was started with a user (`--user`), which the catalog's
   // writes need. The name is not sent.
   bool has_user = 2;
+  // The most one forwarded request message may be, without its prefix: the
+  // server's --max-message-bytes for the in-server workbench, or the
+  // standalone demo's default. The page's upload builder cuts its frames
+  // to this less the wrapping room.
+  uint64 max_request_bytes = 3;
+  // The most one upload forwards in all, gRPC prefixes included: the
+  // server's --max-stream-bytes for the in-server workbench, or the
+  // standalone demo's default. The page counts what an upload will
+  // forward, wrapping included, and never builds one above this. It may
+  // pass 2 GiB: an upload is many messages.
+  uint64 max_stream_bytes = 4;
 }

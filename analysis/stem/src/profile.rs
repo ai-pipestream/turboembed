@@ -330,6 +330,7 @@ fn resolve_word_ranges(
 
 impl Annotator for TermAnnotator {
     const ID: &'static str = "turbo-stem:terms";
+    const VERSION: &'static str = "1";
     type Reads = (
         View,
         Tokens,
