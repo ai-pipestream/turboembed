@@ -192,7 +192,7 @@ impl<'a> NameFinder<'a> {
         candidates.clear();
         self.hits(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
         if policy == NamePolicy::Prose {
-            self.possessives(scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
+            self.possessives(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
             prose::keep_places(self, text, &mut candidates, &mut scratch.lower, &mut scratch.verdicts);
         }
         scratch.matches.clear();
@@ -225,26 +225,34 @@ impl<'a> NameFinder<'a> {
         });
     }
 
-    /// Calls `hit` with the names that end before a possessive `'s` of the
-    /// text [`hits`](NameFinder::hits) folded last (`Oslo` in `Oslo's`),
-    /// which UAX #29 keeps in one word with the name. A key that holds the
-    /// `'s` itself (`St. John's`) is a hit of its own already.
-    fn possessives(&self, scratch: &mut NameScratch, mut hit: impl FnMut(Span, EntryIx)) {
+    /// Calls `hit` with the names that end before a possessive `'s` of
+    /// `text`, which [`hits`](NameFinder::hits) folded last (`Oslo` in
+    /// `Oslo's`), and which UAX #29 keeps in one word with the name. A key
+    /// that holds the `'s` itself (`St. John's`) is a hit of its own already.
+    ///
+    /// The mark is read in the text as well as in its fold, each at its own
+    /// length: a fold makes an `s` of other letters too (`ś`, `ş`), which
+    /// are no possessive and take more bytes than the `s` they fold to.
+    fn possessives(&self, text: &str, scratch: &mut NameScratch, mut hit: impl FnMut(Span, EntryIx)) {
         /// The words before the last one that a scan starts at, more than
         /// a name holds.
         const WORDS_BEFORE: usize = 8;
         let s = &mut *scratch;
         for t in 0..s.spans.len() {
+            let written = &text[s.spans[t].range()];
+            let Some(name) = written.strip_suffix(['s', 'S']).and_then(|w| w.strip_suffix(['\'', '\u{2019}'])) else {
+                continue;
+            };
             let word = &s.folded[s.starts[t] as usize..s.ends[t] as usize];
             let Some(stem) = word.strip_suffix("'s").or_else(|| word.strip_suffix("\u{2019}s")) else { continue };
-            let mark = word.len() - stem.len();
+            let end = s.spans[t].start + name.len() as u32;
             let from = s.starts[t.saturating_sub(WORDS_BEFORE)] as usize;
-            let to = s.ends[t] as usize - mark;
+            let to = s.starts[t] as usize + stem.len();
             let (spans, start_at) = (&s.spans, &s.start_at);
             self.matcher.scan(&s.folded[from..to], &mut s.glossary, |h, key| {
                 let i = start_at[from + h.start as usize];
                 if i > 0 && from + h.end as usize == to {
-                    hit(Span::new(spans[i as usize - 1].start, spans[t].end - mark as u32), key);
+                    hit(Span::new(spans[i as usize - 1].start, end), key);
                 }
             });
         }

@@ -67,6 +67,21 @@ fn a_place_is_found_before_its_possessive() {
     ]);
 }
 
+/// A match key folds other letters to `s` too (`ś`, `ş`, `š`, an `s` under
+/// a combining mark), and they take more bytes than it. They are no
+/// possessive, and the name before a real one ends where the text ends it.
+#[test]
+fn a_letter_that_folds_to_s_is_no_possessive() {
+    for mark in ["'", "\u{2019}"] {
+        for s in ["\u{15b}", "\u{15f}", "\u{161}", "\u{15a}", "s\u{308}", "\u{17f}"] {
+            for name in ["Oslo", "Paris", "S\u{e3}o Paulo", "Reading"] {
+                let text = format!("They walked to {name}{mark}{s} harbour, in {name}{mark}s rain.");
+                assert_eq!(places(&text), [name], "{text:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_common_word_or_first_name_is_a_place_only_with_evidence() {
     check(&[
