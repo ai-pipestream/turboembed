@@ -93,7 +93,9 @@ pub(super) fn is_reference(text: &str, start: usize, end: usize) -> bool {
         return false;
     }
     let Some((word, from)) = word_in_front(text, start, &BETWEEN) else { return false };
-    let name = word.rsplit(['\'', '\u{2019}']).next().unwrap_or(word);
+    // The end of `l'ordre`. No name is as long as what is read here.
+    let quote = word.char_indices().rev().take(40).find(|(_, c)| matches!(c, '\'' | '\u{2019}'));
+    let name = quote.map_or(word, |(at, c)| &word[at + c.len_utf8()..]);
     if !is_one_of(name, &NAMES) {
         return false;
     }

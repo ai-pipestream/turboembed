@@ -4,7 +4,8 @@ use turbo_analysis::{Layer, Span, ViewId};
 use turbo_analysis_layers::{Pii, PiiKind};
 
 use super::{
-    BOUNDARY_CHARS_VISITED, LONGEST_WORD, default_label_phrases, default_labels, has_label, words_after, words_before,
+    BOUNDARY_CHARS_VISITED, default_label_phrases, default_labels, has_label, keep_long_words, words_after,
+    words_before,
 };
 use crate::{Pack, PiiDetector};
 
@@ -43,27 +44,45 @@ fn both_label_tables_hold_the_same_words() {
     }
 }
 
-/// A word of a text longer than the limit ends the search; the words of a
-/// caller's label are all read.
 #[test]
-fn a_long_word_ends_the_search_but_not_a_label() {
-    let long = "a".repeat(LONGEST_WORD + 50);
-    let text = format!("one {long} two");
-    assert_eq!(words_before(&text, 8), ["two"]);
-    assert_eq!(words_after(&text, 8), ["one"]);
-    assert_eq!(words_after(&text, usize::MAX), ["one", &long, "two"]);
-    let longest = "a".repeat(LONGEST_WORD);
-    let text = format!("one {longest} two");
-    assert_eq!(words_before(&text, 8), ["one", &longest, "two"]);
-    assert_eq!(words_after(&text, 8), ["one", &longest, "two"]);
+fn digits_count_wherever_they_are_in_a_word() {
+    let long = "a".repeat(100);
+    for (word, digits) in [("1234", 4), ("a1b2c3", 3), (&format!("12{long}34"), 4), (&format!("1234{long}"), 4)] {
+        assert!(super::near::has_digits(word, digits), "{word}");
+        assert!(!super::near::has_digits(word, digits + 1), "{word}");
+    }
 }
 
-/// Blanks, dots and lines to fill in are no word, however many there are.
+/// The search goes on past a word of any length, and finds the same words in a
+/// text whose long words it has read before.
 #[test]
-fn a_long_run_without_a_letter_ends_no_search() {
-    for blank in [" ", "_", ".", "\u{3000}", "\u{a0}", "\n", "\u{2026}"] {
-        let text = format!("one {} two", blank.repeat(LONGEST_WORD * 3));
-        assert_eq!(words_before(&text, 8), ["one", "two"], "{blank:?}");
-        assert_eq!(words_after(&text, 8), ["one", "two"], "{blank:?}");
-    }
+fn a_long_word_is_one_word() {
+    let digits = "490154203237518_".repeat(20);
+    let thai = "\u{e01}\u{e31}".repeat(120);
+    let marks = format!("a{}b", "\u{301}".repeat(100)).repeat(4);
+    let apart = "7'".repeat(200);
+    let blanks = "_ \u{2026}".repeat(200);
+    let parts = [&digits, &thai, "IMEI is", &marks, &apart, "caf\u{e9}", &blanks, &thai, "end", &digits];
+    let text = parts.join(" ");
+    let cuts = || (0..=text.len()).step_by(7).filter(|&at| text.is_char_boundary(at));
+    let words = |at: usize| (words_before(&text[..at], 5), words_after(&text[at..], 5));
+    let alone: Vec<_> = cuts().map(words).collect();
+    assert_eq!(words_before(&text, 3), [thai.as_str(), "end", &digits]);
+    assert_eq!(words_after(&text, 4), [digits.as_str(), &thai, "IMEI", "is"]);
+    let kept = keep_long_words(&text);
+    // Forward, as the scans read, and back.
+    let again: Vec<_> = cuts().map(words).collect();
+    assert!(again == alone);
+    assert!(cuts().zip(&alone).collect::<Vec<_>>().into_iter().rev().all(|(at, w)| words(at) == *w));
+    // A slice that starts or ends inside the text is a text of its own.
+    let part = |a: usize, b: usize| (words_before(&text[a..b], 3), words_after(&text[a..b], 3));
+    let ends: Vec<_> = cuts().step_by(5).collect();
+    let parts = || ends.iter().flat_map(|&a| ends.iter().filter(move |&&b| b > a).map(move |&b| part(a, b)));
+    let inside: Vec<_> = parts().collect();
+    // Another text at another place is not mixed up with this one.
+    let other = format!("x{text}");
+    assert_eq!(words_after(&other[..200], 1), [&other[..200]]);
+    drop(kept);
+    assert!(cuts().map(words).collect::<Vec<_>>() == alone);
+    assert!(parts().eq(inside));
 }

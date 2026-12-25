@@ -67,6 +67,7 @@ impl LabelPolicy {
 }
 
 mod labels;
+mod long_words;
 mod named;
 mod near;
 mod passes;
@@ -74,6 +75,7 @@ mod sentence;
 
 use labels::default_label_phrases;
 pub use labels::default_labels;
+pub(crate) use long_words::keep as keep_long_words;
 pub(crate) use named::{Named, named_despite, named_in_sentence};
 pub(crate) use near::{TenDigits, find_imei_label, is_one_of, phone_or_nhs, word_in_front};
 use passes::{first_label_phrases, split_label_phrases};
@@ -485,15 +487,7 @@ fn is_boundary(slice: &str, at: usize) -> bool {
     !no_break // WB999
 }
 
-/// Bytes after which a word is no word of a sentence. `a_b_c` is one word
-/// however long it gets, and reading all of it for each number in it would
-/// make the work grow with the square of the text. Text without spaces ends a
-/// search too: base64, or some 43 characters of Chinese. Blanks and signs in a
-/// row are no word, so they do not.
-const LONGEST_WORD: usize = 128;
-
-/// The last `limit` words of `before`, in text order, back to one longer
-/// than [`LONGEST_WORD`].
+/// The last `limit` words of `before`, in text order.
 pub(crate) fn words_before(before: &str, limit: usize) -> Vec<&str> {
     if limit == 0 || before.is_empty() {
         return Vec::new();
@@ -501,42 +495,56 @@ pub(crate) fn words_before(before: &str, limit: usize) -> Vec<&str> {
     let mut words = Vec::with_capacity(limit.min(8));
     let mut seg_end = before.len();
     let mut has_word_char = false;
-    for (idx, c) in before.char_indices().rev() {
+    // Where the search first asked for the start of a long word.
+    let mut asked = None;
+    let mut chars = before.char_indices().rev();
+    while let Some((mut idx, c)) = chars.next() {
         crate::scan::step(1);
         has_word_char |= letter_or_digit(c);
-        if is_boundary(before, idx) {
-            if has_word_char {
-                words.push(&before[idx..seg_end]);
-                if words.len() == limit {
-                    break;
-                }
+        if !is_boundary(before, idx) {
+            if !(has_word_char && seg_end - idx > long_words::LONG) {
+                continue;
             }
-            seg_end = idx;
-            has_word_char = false;
-        } else if has_word_char && seg_end - idx > LONGEST_WORD {
-            break;
+            asked.get_or_insert(idx);
+            let Some(start) = long_words::start_of(before, idx) else { continue };
+            idx = start;
+            chars = before[..start].char_indices().rev();
         }
+        if let Some(at) = asked.take() {
+            long_words::starts_at(before, at, idx);
+        }
+        if has_word_char {
+            words.push(&before[idx..seg_end]);
+            if words.len() == limit {
+                break;
+            }
+        }
+        seg_end = idx;
+        has_word_char = false;
     }
     words.reverse();
     words
 }
 
-/// The first `limit` words of `after`, up to one longer than
-/// [`LONGEST_WORD`]. With no limit, for the words of a label, all of them.
+/// The first `limit` words of `after`.
 pub(crate) fn words_after(after: &str, limit: usize) -> Vec<&str> {
     if limit == 0 || after.is_empty() {
         return Vec::new();
     }
     let mut words = Vec::with_capacity(limit.min(8));
-    let mut chars = after.char_indices();
-    let Some((_, first)) = chars.next() else {
-        return words;
-    };
     let mut seg_start = 0usize;
-    let mut has_word_char = letter_or_digit(first);
-    for (idx, c) in chars {
+    let mut has_word_char = false;
+    // Where the search first asked for the end of a long word.
+    let mut asked = None;
+    let mut from = 0;
+    let mut chars = after.char_indices();
+    while let Some((i, c)) = chars.next() {
+        let idx = from + i;
         crate::scan::step(1);
-        if is_boundary(after, idx) {
+        if idx > 0 && is_boundary(after, idx) {
+            if let Some(at) = asked.take() {
+                long_words::ends_at(after, at, idx);
+            }
             if has_word_char {
                 words.push(&after[seg_start..idx]);
                 if words.len() == limit {
@@ -544,14 +552,21 @@ pub(crate) fn words_after(after: &str, limit: usize) -> Vec<&str> {
                 }
             }
             seg_start = idx;
-            has_word_char = letter_or_digit(c);
-        } else if has_word_char && idx - seg_start > LONGEST_WORD && limit != usize::MAX {
-            return words;
-        } else {
-            has_word_char |= letter_or_digit(c);
+            has_word_char = false;
+        } else if has_word_char && idx - seg_start > long_words::LONG {
+            asked.get_or_insert(idx);
+            if let Some(end) = long_words::end_of(after, idx) {
+                from = end;
+                chars = after[end..].char_indices();
+                continue;
+            }
         }
+        has_word_char |= letter_or_digit(c);
     }
-    if seg_start < after.len() && has_word_char {
+    if let Some(at) = asked {
+        long_words::ends_at(after, at, after.len());
+    }
+    if has_word_char {
         words.push(&after[seg_start..]);
     }
     words

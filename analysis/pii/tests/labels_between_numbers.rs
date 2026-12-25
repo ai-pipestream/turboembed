@@ -216,9 +216,11 @@ fn a_label_far_off_over_blanks() {
             assert_eq!(kinds(&d, &text), ["pl-pesel"], "{blank:?} {n}");
         }
     }
-    // A word of 100 letters is still one, and a longer token ends the search.
-    assert_eq!(kinds(&d, &format!("IMEI {} 490154203237518", "a".repeat(100))), ["imei"]);
-    assert_none(&d, &format!("IMEI {} 490154203237518", "a".repeat(200)));
+    for word in ["a".repeat(100), "a".repeat(5000), "\u{e01}".repeat(48), "a_".repeat(400)] {
+        assert_eq!(kinds(&d, &format!("IMEI {word} 490154203237518")), ["imei"]);
+        assert_eq!(kinds(&d, &format!("PESEL {word} 44051401359")), ["pl-pesel"]);
+        assert_eq!(kinds(&d, &format!("490154203237518 {word} IMEI")), ["imei"]);
+    }
 }
 
 /// After a word for another number, digits together that only a label tells

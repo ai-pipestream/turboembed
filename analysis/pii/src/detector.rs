@@ -439,6 +439,7 @@ impl PiiDetector {
     /// settles their labels and the two passes ([`crate::hits`]). `kinds` holds
     /// this detector's custom kinds.
     pub(crate) fn find(&self, text: &str, kinds: &CustomKinds, hits: &mut Hits) {
+        let _words = crate::window::keep_long_words(text);
         for s in &self.scanners {
             hits.begin_detector(s.extractor().id(), s.version());
             s.scan(text, kinds, hits);

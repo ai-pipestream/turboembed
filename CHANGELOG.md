@@ -1353,9 +1353,10 @@ In what a release holds:
   phone (`Tlf. 22 55 01 23`, `Telefon: 601 555 012`, `Puh. 09 555 0123`).
   Such a number used to be missed. Where it passes the check of an
   `fr-siren` or `aba-routing` it stays that kind (#5075).
-- PII: a word of more than 128 bytes ends the search for the label of a
-  number, also a long token and some 43 characters of text without spaces.
-  The work grew with the square of such text before (#5075).
+- PII: the search for the label of a number takes time in step with the
+  text where thousands of numbers are joined into one word with `_`, `'` or an
+  accent. It grew with the square of such text before, 19 seconds for 80 kB of
+  `021000021'`. What it finds is unchanged (#5075).
 - PII: `street-address` finds Swedish, Danish, Norwegian and Finnish streets
   by their ending (`Storgatan 5`, `Østergade 12`, `Karl Johans gate 22`,
   `Hämeenkatu 12 A 4`), Polish ones after `ul.`, `al.` or `pl.` (`ul. Długa

@@ -3,13 +3,9 @@
 //! and nine digits. [`super::near`] is the search of the first pass. This one
 //! knows numbers in groups and dates between a label and its number.
 
-use super::near::{AFTER, MAX_BETWEEN, NUMBER_DIGITS};
+use super::near::{AFTER, MAX_BETWEEN, NUMBER_DIGITS, has_digits};
 use super::{words_after, words_before};
 use crate::text::whitespace;
-
-fn digits(word: &str) -> usize {
-    word.bytes().filter(u8::is_ascii_digit).count()
-}
 
 /// Where `word`, a slice of `text`, starts.
 pub(super) fn offset(text: &str, word: &str) -> usize {
@@ -20,7 +16,7 @@ pub(super) fn offset(text: &str, word: &str) -> usize {
 /// label stops: four digits or more in all its groups (`08-555 01 23`), but no
 /// date and no hours.
 fn is_number(text: &str, words: &[&str], i: usize) -> bool {
-    if digits(words[i]) == 0 || dotted_date(words[i]) {
+    if !has_digits(words[i], 1) || dotted_date(words[i]) {
         return false;
     }
     let joined = |pair: &&[&str]| one_number(text, pair[0], pair[1]);
@@ -30,7 +26,8 @@ fn is_number(text: &str, words: &[&str], i: usize) -> bool {
     let dated = usize::from(run.len() >= 3 && like_a_date(&run[..3])) * 3;
     match run[dated..] {
         [a, b] if a.len() <= 2 && b.len() <= 2 => false,
-        ref groups => groups.iter().map(|w| digits(w)).sum::<usize>() >= NUMBER_DIGITS,
+        [word] => has_digits(word, NUMBER_DIGITS),
+        ref groups => groups.iter().map(|w| w.len()).sum::<usize>() >= NUMBER_DIGITS,
     }
 }
 
@@ -46,7 +43,7 @@ fn like_a_date(groups: &[&str]) -> bool {
 
 /// Whether `word` is a date with full stops, which part no words: `05.12.64`.
 fn dotted_date(word: &str) -> bool {
-    like_a_date(&word.split('.').collect::<Vec<_>>())
+    word.len() <= "05.12.2064".len() && like_a_date(&word.split('.').collect::<Vec<_>>())
 }
 
 /// Whether a date in digits starts at `at`: `05/12/24`, `2024-12-05`,

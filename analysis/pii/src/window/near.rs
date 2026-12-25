@@ -41,7 +41,16 @@ const CARD_WORDS: [&str; 13] = [
 ];
 
 fn is_number(word: &str) -> bool {
-    word.bytes().filter(u8::is_ascii_digit).count() >= NUMBER_DIGITS
+    has_digits(word, NUMBER_DIGITS)
+}
+
+/// Whether `word` has `n` digits. The end is read first: in a long word that
+/// a number cuts, others are near it.
+pub(super) fn has_digits(word: &str, n: usize) -> bool {
+    const NEAR: usize = 64;
+    let b = word.as_bytes();
+    let count = |b: &[u8]| b.iter().filter(|c| c.is_ascii_digit()).take(n).count();
+    count(&b[b.len().saturating_sub(NEAR)..]) == n || count(b) == n
 }
 
 /// Whether the text between `word` and what follows it ends a sentence. A
@@ -55,7 +64,7 @@ fn ends_sentence(word: &str, gap: &str) -> bool {
         if lines > 1 || c == ';' || (matches!(c, '!' | '?') && spaced) {
             return true;
         }
-        if c == '.' && spaced && word.chars().count() > 3 {
+        if c == '.' && spaced && word.chars().nth(3).is_some() {
             return true;
         }
     }
@@ -109,8 +118,11 @@ pub(crate) fn is_one_of(word: &str, list: &[&str]) -> bool {
 /// `IMEI`, `IMEIs`, a phone's first or second one (`IMEI1`), or one of
 /// them after an elided article (`l'IMEI`).
 fn is_imei(word: &str) -> bool {
-    let word = word.rsplit(['\'', '\u{2019}']).next().unwrap_or(word);
-    is_one_of(word, &["imei", "imeis", "imei1", "imei2"])
+    ["imei", "imeis", "imei1", "imei2"].iter().any(|imei| {
+        let from = word.len().saturating_sub(imei.len());
+        word.get(from..).is_some_and(|end| end.eq_ignore_ascii_case(imei))
+            && (from == 0 || word[..from].ends_with(['\'', '\u{2019}']))
+    })
 }
 
 /// The label that makes the fifteen digits over `start..end` a device's:
