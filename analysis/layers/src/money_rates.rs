@@ -12,7 +12,9 @@ pub enum ConversionDate {
     /// There is none, so no amount is converted.
     #[default]
     None,
-    /// The document's own ([`DocumentDate`](crate::DocumentDate)).
+    /// The day the document was published, which the caller gave.
+    Published(Date),
+    /// The one the document's text has ([`DocumentDate`](crate::DocumentDate)).
     Document(Date),
     /// The one the caller gave for a document without its own.
     Given(Date),
@@ -23,7 +25,9 @@ impl ConversionDate {
     pub fn date(self) -> Option<Date> {
         match self {
             ConversionDate::None => None,
-            ConversionDate::Document(date) | ConversionDate::Given(date) => Some(date),
+            ConversionDate::Published(date) | ConversionDate::Document(date) | ConversionDate::Given(date) => {
+                Some(date)
+            }
         }
     }
 }

@@ -15,6 +15,7 @@ impl LayerCodec for MoneyRates {
             ConversionDate::None => 0,
             ConversionDate::Document(_) => 1,
             ConversionDate::Given(_) => 2,
+            ConversionDate::Published(_) => 3,
         });
         if let Some(date) = self.as_of.date() {
             put_date(&mut w, date);
@@ -40,6 +41,7 @@ impl LayerCodec for MoneyRates {
             0 => ConversionDate::None,
             1 => ConversionDate::Document(get_date(&mut r)?),
             2 => ConversionDate::Given(get_date(&mut r)?),
+            3 => ConversionDate::Published(get_date(&mut r)?),
             tag => return Err(malformed(format!("a conversion date tag of {tag}"))),
         };
         let mut rates = MoneyRates::new(target, as_of);

@@ -1588,11 +1588,12 @@ message MoneyCurrency
 // ones the server was started with (--exchange-rates).
 message MoneyConversion
 {
-  // The ISO 4217 code of the currency to convert into, such as "EUR".
+  // The ISO 4217 code of the currency to convert into, in capital letters,
+  // such as "EUR".
   string target_currency = 1;
-  // The date to convert at for a document that has no date of its own
-  // (turbo-numeric:document-date), as yyyy-MM-dd. A document with a date is
-  // converted at that one. Empty converts no amount of an undated document.
+  // The date to convert at for a document that has no publication_date and
+  // no date in its text (turbo-numeric:document-date), as yyyy-MM-dd. Empty
+  // converts no amount of an undated document.
   string date_for_undated = 2;
   // Rounds each converted amount to the smallest unit of the currency, half
   // to even: cents for USD, whole units for JPY.
@@ -1603,6 +1604,11 @@ message MoneyConversion
   // a document that shows no currency as 50 US dollars. The amounts left out
   // are counted in MoneyRatesAnnotation.left_out.
   CurrencySource least_source = 4;
+  // The day the document was published, as yyyy-MM-dd, when the caller knows
+  // it. The amounts are converted at this day, whatever dates the text has.
+  // Empty takes the first full date in the text, which can be another day
+  // the text tells of.
+  string publication_date = 5;
 }
 
 // Configuration for the turbo:concepts ontology concept-tagging step.

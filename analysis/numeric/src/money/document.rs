@@ -9,6 +9,7 @@ use turbo_analysis_layers::{
 
 use super::tables::minor_units;
 use super::{Decimal, FxRates};
+use crate::DocumentMoneyAnnotator;
 
 /// The detail of the error of a [`DocumentMoneyConverter`] without rates.
 /// It has no text of a document in it, so a server may pass it on.
@@ -19,10 +20,15 @@ pub const NO_RATES: &str = "there is no table of exchange rates to convert with"
 /// target currency and on its span, and as `turbo:money-rates` the date and
 /// the rate of each ([`MoneyRates`]).
 ///
-/// The date is the document's own. For a document without one it is that of
+/// The date is the day the document was published, when the caller knows it
+/// ([`with_publication_date`](DocumentMoneyConverter::with_publication_date)).
+/// Else it is the one of `turbo:document-date`, the first full date in the
+/// text. That can be another day the text tells of, the founding of a firm in
+/// a report whose dateline has no year, so give the day of publication where
+/// it is known. For a document with neither it is that of
 /// [`with_date_for_undated`](DocumentMoneyConverter::with_date_for_undated),
-/// and with neither no amount is converted, which the second layer records:
-/// a rate of today is wrong for an old document.
+/// and with none of the three no amount is converted, which the second layer
+/// records: a rate of today is wrong for an old document.
 ///
 /// An amount in the target currency already is kept as it is, at a rate of
 /// 1.
@@ -30,6 +36,7 @@ pub const NO_RATES: &str = "there is no table of exchange rates to convert with"
 pub struct DocumentMoneyConverter<R> {
     rates: Option<R>,
     target: Currency,
+    published: Option<Date>,
     undated: Option<Date>,
     minor_unit_rounding: bool,
     least: CurrencySource,
@@ -42,10 +49,18 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
         DocumentMoneyConverter {
             rates,
             target,
+            published: None,
             undated: None,
             minor_unit_rounding: false,
-            least: CurrencySource::Given,
+            least: DocumentMoneyAnnotator::LEAST,
         }
+    }
+
+    /// The day the document was published, which goes before any date in its
+    /// text.
+    pub fn with_publication_date(mut self, date: Option<Date>) -> Self {
+        self.published = date;
+        self
     }
 
     /// The date for a document that has none of its own.
@@ -62,13 +77,12 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
         self
     }
 
-    /// The weakest evidence of a currency
-    /// ([`DocumentMoneyAnnotator`](crate::DocumentMoneyAnnotator)) an amount
-    /// is converted with, the caller's country unless told. The others are
-    /// counted in [`MoneyRates::left_out`]: `$50` in a text that shows no
-    /// currency, with [`CurrencySource::Default`] the least, is converted as
-    /// 50 US dollars. Without `turbo:money-sources` in the document all
-    /// amounts are converted.
+    /// The weakest evidence of a currency ([`DocumentMoneyAnnotator`]) an
+    /// amount is converted with, the document's other amounts unless told.
+    /// The rest is counted in [`MoneyRates::left_out`]: `$50` in a text that
+    /// shows no currency, with [`CurrencySource::Default`] the least, is
+    /// converted as 50 US dollars. Without `turbo:money-sources` in the
+    /// document all amounts are converted.
     pub fn with_least_source(mut self, least: CurrencySource) -> Self {
         self.least = least;
         self
@@ -81,15 +95,13 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
     }
 
     fn date(&self, document: &DocumentDate) -> ConversionDate {
-        match (document.date, self.undated) {
-            (Some(date), _) => ConversionDate::Document(date),
-            (None, Some(date)) => ConversionDate::Given(date),
-            (None, None) => ConversionDate::None,
-        }
+        let published = self.published.map(ConversionDate::Published);
+        let own = || document.date.map(ConversionDate::Document);
+        let undated = || self.undated.map(ConversionDate::Given);
+        published.or_else(own).or_else(undated).unwrap_or(ConversionDate::None)
     }
 
-    /// Converts `money` as of the date of `document`, or the one for a
-    /// document without its own.
+    /// Converts `money` as of the day the caller gave or that of `document`.
     fn convert(
         &self,
         rates: &R,
@@ -146,13 +158,15 @@ impl<R: FxRates + Send + Sync + 'static> Annotator for DocumentMoneyConverter<R>
         self.convert(rates, money, sources, date).map_err(|e| fail(e.to_string()))
     }
 
-    /// FNV-1a over the target code, the date for a document without its own
-    /// and the rounding flag. The rates are data the caller loads and are
-    /// not part of it.
+    /// FNV-1a over the target code, the dates of the caller, the least
+    /// evidence and the rounding flag. The rates are data the caller loads
+    /// and are not part of it.
     fn config_hash(&self) -> u64 {
         let mut hash = turbo_analysis::Fnv1a::new();
-        hash.str(self.target.as_str()).bool(self.minor_unit_rounding).bool(self.undated.is_some());
-        hash.u64(self.undated.map_or(0, |date| date.epoch_day() as u64)).str(self.least.name());
+        hash.str(self.target.as_str()).bool(self.minor_unit_rounding).str(self.least.name());
+        for date in [self.published, self.undated] {
+            hash.bool(date.is_some()).u64(date.map_or(0, |date| date.epoch_day() as u64));
+        }
         hash.finish()
     }
 }

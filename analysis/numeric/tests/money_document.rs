@@ -4,9 +4,9 @@ mod money_common;
 
 use money_common::{cur, day, load};
 use turbo_analysis::export::{Codecs, DocumentGraph, export, import};
-use turbo_analysis::{Analyzer, Annotator, Document, Ix, Key, KeyId};
+use turbo_analysis::{Analyzer, Annotator, Document, Ix, Key, KeyId, Provenance};
 use turbo_analysis_layers::export::register_codecs;
-use turbo_analysis_layers::{CurrencySource, RegionCode};
+use turbo_analysis_layers::{CountryEvidence, CurrencySource, RegionCode};
 use turbo_numeric::{
     CONVERTED_MONEY, ConversionDate, DocumentDateSelector, DocumentMoneyAnnotator, DocumentMoneyConverter, EcbRates,
     Money, MoneyExtractor, MoneyRates, NO_RATES, TemporalExtractor,
@@ -36,9 +36,12 @@ fn run(converter: Converter, text: &str) -> (Document, Result<(), turbo_analysis
 
 /// As [`run`], with the step that says what decided each currency.
 fn run_decided(money: DocumentMoneyAnnotator, converter: Converter, text: &str) -> (Vec<String>, u32) {
-    let steps = Analyzer::builder().add(TemporalExtractor::new()).add(DocumentDateSelector);
+    let countries = Key::<CountryEvidence>::DEFAULT;
+    let steps = Analyzer::builder().given(countries).add(TemporalExtractor::new()).add(DocumentDateSelector);
     let analyzer = steps.add(money).step(converter.bound()).build().unwrap();
     let mut doc = Document::new(text);
+    // The text names no country.
+    doc.add(&countries, CountryEvidence::default(), Provenance::by("test")).unwrap();
     analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     let (converted, rates) = (doc.get_key(&CONVERTED_MONEY).unwrap(), doc.get::<MoneyRates>().unwrap());
     let amounts = converted.spans.iter().map(|(ix, _)| converted.amount(ix).to_plain_string());
@@ -91,6 +94,21 @@ fn a_given_date_is_for_a_document_without_its_own() {
     let (rows, rates) = convert(to("USD").with_date_for_undated(monday), dated);
     assert_eq!(rows, ["600 USD @ 0.6666666666666667 of 2026-07-10"]);
     assert_eq!(rates.as_of, ConversionDate::Document(day("2026-07-10")));
+}
+
+/// The first full date of a text can be another day than the one it is from.
+#[test]
+fn the_day_of_publication_goes_before_the_dates_of_the_text() {
+    let text = "SYDNEY, July 13 - Orex, founded on 10 July 2026, paid AUD 700 for the bridge.";
+    let own = convert(to("USD"), text).1;
+    assert_eq!(own.as_of, ConversionDate::Document(day("2026-07-10")));
+    let (monday, friday) = (Some(day("2026-07-13")), Some(day("2026-07-10")));
+    let published = to("USD").with_publication_date(monday).with_date_for_undated(friday);
+    for text in [text, "It paid AUD 700 for the bridge."] {
+        let (rows, rates) = convert(published.clone(), text);
+        assert_eq!(rows, ["500 USD @ 0.7142857142857143 of 2026-07-13"], "{text}");
+        assert_eq!(rates.as_of, ConversionDate::Published(day("2026-07-13")), "{text}");
+    }
 }
 
 #[test]
@@ -154,8 +172,11 @@ fn the_rates_cross_the_document_graph() {
     register_codecs(&mut codecs);
     let texts =
         ["12 July 2026. It cost AUD 900, CHF 5 and USD 1.", "It cost AUD 900.", "10 July 2026. No bridge was sold."];
-    for text in texts {
-        let (doc, _) = run(to("USD"), text);
+    let published = to("USD").with_publication_date(Some(day("2026-07-13")));
+    let undated = to("USD").with_date_for_undated(Some(day("2026-07-13")));
+    let steps = [to("USD"), published, undated];
+    for (step, text) in steps.iter().flat_map(|step| texts.map(|text| (step, text))) {
+        let (doc, _) = run(step.clone(), text);
         let bytes = export(&doc, &codecs).unwrap().to_bytes().unwrap();
         let back = import(&DocumentGraph::from_bytes(&bytes).unwrap(), &codecs).unwrap();
         assert_eq!(export(&back, &codecs).unwrap().to_bytes().unwrap(), bytes, "{text}");
@@ -174,8 +195,10 @@ fn the_configuration_hash_has_every_option() {
         to("USD"),
         to("EUR"),
         day_given,
+        to("USD").with_publication_date(Some(day("1970-01-01"))),
         to("USD").with_minor_unit_rounding(true),
         to("USD").with_least_source(CurrencySource::Vote),
+        to("USD").with_least_source(CurrencySource::Given),
     ];
     let mut hashes: Vec<u64> = all.iter().map(Annotator::config_hash).collect();
     hashes.sort_unstable();

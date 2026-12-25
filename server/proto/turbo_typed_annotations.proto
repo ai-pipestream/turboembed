@@ -911,9 +911,10 @@ message MoneyRatesAnnotation
 {
   // The currency the request asks for, as an ISO 4217 code.
   string target_currency = 1;
-  // Where the date of the conversion is from: "document" for the
-  // document's own, "request" for MoneyConversion.date_for_undated, and
-  // "none" when there is neither and so no amount is converted.
+  // Where the date of the conversion is from: "publication" for
+  // MoneyConversion.publication_date, "document" for the one in the text,
+  // "request" for MoneyConversion.date_for_undated, and "none" when there
+  // is none of them and so no amount is converted.
   string date_source = 2;
   // That date (yyyy-MM-dd); unset for "none".
   optional string date = 3;

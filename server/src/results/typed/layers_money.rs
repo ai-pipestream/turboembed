@@ -114,6 +114,7 @@ fn project_money(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
 fn money_rates(rates: &MoneyRates) -> MoneyRatesAnnotation {
     let date_source = match rates.as_of {
         ConversionDate::None => "none",
+        ConversionDate::Published(_) => "publication",
         ConversionDate::Document(_) => "document",
         ConversionDate::Given(_) => "request",
     };

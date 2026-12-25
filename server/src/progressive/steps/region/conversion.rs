@@ -53,17 +53,20 @@ pub(crate) fn resolve(
     let target = Currency::parse(&options.target_currency).ok_or_else(|| {
         bad("money_conversion.target_currency must be an ISO 4217 code of three capital letters, such as EUR")
     })?;
-    let undated = match options.date_for_undated.as_str() {
-        "" => None,
-        date => Some(
-            Date::parse(date)
-                .ok_or_else(|| bad("money_conversion.date_for_undated must be a date such as 2011-01-27"))?,
-        ),
+    let date = |field: &str, date: &str| match date {
+        "" => Ok(None),
+        date => {
+            let wrong = || bad(format!("money_conversion.{field} must be a date such as 2011-01-27"));
+            Date::parse(date).map(Some).ok_or_else(wrong)
+        }
     };
+    let published = date("publication_date", &options.publication_date)?;
+    let undated = date("date_for_undated", &options.date_for_undated)?;
     let least = money::source(options.least_source)
         .ok_or_else(|| bad("money_conversion.least_source is no CurrencySource of this server"))?;
     let rates = state.and_then(|s| s.exchange_rates.clone());
     let converter = DocumentMoneyConverter::new(rates, target)
+        .with_publication_date(published)
         .with_date_for_undated(undated)
         .with_minor_unit_rounding(options.round_to_minor_unit)
         .with_least_source(least.unwrap_or(evidence.least()));
