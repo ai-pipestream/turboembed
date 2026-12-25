@@ -307,3 +307,8 @@ test("the picture draws at most 1,200 characters, ending at a word's end, and th
   assert.equal(pictureCells(factsOf(marks)), 1199);
   assert.equal(pictureCells(factsOf(doc("a".repeat(1300), "m", [[0, 1300]], [], []))), 1200);
 });
+
+test("a subword that starts with U+FEFF keeps it", () => {
+  const d = doc("\ufeffFogg", "potion-base-8M", [[0, 7]], [[3, 7, 0]], [[0, 7, 1, 0]]);
+  assert.equal(factsOf(d).textOf(d.pieces[0].span), "\ufeffFogg");
+});

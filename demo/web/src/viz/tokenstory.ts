@@ -5,7 +5,7 @@
 // frame is data; learn/tokenrows.ts draws it. Spans are UTF-8 bytes of
 // the text; cells are its characters (code points).
 
-import { counts, type Counts } from "./units.js";
+import { counts, spanDecoder, type Counts } from "./units.js";
 
 export interface Span {
   start: number;
@@ -60,7 +60,6 @@ export const MARKS = new Set([".", "!", "?", "\u2026", "\u3002", "\uff01", "\uff
 export const CLOSERS = new Set(['"', "'", "\u201d", "\u2019", ")", "]", "\u00bb"]);
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 const space = (ch: string): boolean => /\s/u.test(ch);
 const plural = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
 /** The marks around a run of the reader's own text in what the figure says: the page sets each such run apart for right-to-left text. */
@@ -139,7 +138,7 @@ export function factsOf(doc: TokenDoc): Facts {
   return {
     c,
     bytes,
-    textOf: (s) => dec.decode(bytes.subarray(s.start, s.end)),
+    textOf: (s) => spanDecoder.decode(bytes.subarray(s.start, s.end)),
     sentenceCells: doc.sentences.map((s) => cellsOf(c, s)),
     wordCells: doc.words.map((w) => cellsOf(c, w.span)),
     pieceCells,
