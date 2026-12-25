@@ -404,16 +404,19 @@ The six RPCs served, and what each answers, are in kserve.md:
 | RPC | Answer |
 |---|---|
 | `ServerLive` | The process is up. |
-| `ServerReady` | Every configured model is loaded. |
-| `ModelReady` | That model is loaded. |
+| `ServerReady` | Every configured model is loaded and none is down. |
+| `ModelReady` | That model is loaded and not down. |
 | `ServerMetadata` | `turboembed`, and the library's version with its linked backends. |
 | `ModelMetadata` | The inputs, the output, and the model's facts on its device as properties: the bundle's settings, the sessions' limits and tier, the device, and the capability cell with its conformance floor. |
 | `ModelInfer` | The vectors, and the run's summary (bytes moved, allocations, where each stage ran) as response parameters. |
 
 Every other method of the Open Inference Protocol is `UNIMPLEMENTED`.
+A model is down while its device fails the short pass the server makes to
+check it, after a call's pass has failed or never started
+([kserve.md](kserve.md), A model that is down).
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 reporting `SERVING` when `ServerReady` is true and `NOT_SERVING` before
-load and during drain, and gRPC Server Reflection
+load, during drain and while a model is down, and gRPC Server Reflection
 (`grpc.reflection.v1.ServerReflection` and
 `grpc.reflection.v1alpha.ServerReflection`) for all mounted services on
 the same listener, honoring TLS/mTLS and bearer token authentication.
@@ -506,8 +509,8 @@ Both `--metrics-listen` and `--http-listen` also serve unauthenticated,
 plain-text HTTP health probes with no model data in the response:
 `GET /livez` returns `200 OK` (`ok`) while the process is up;
 `GET /readyz` returns `200 OK` (`ready`) under the same truth as
-`ServerReady` (not draining and every configured model loaded) and
-`503 Service Unavailable` (`not ready`) while loading or draining;
+`ServerReady` (not draining, every configured model loaded and none
+down) and `503 Service Unavailable` (`not ready`) otherwise;
 `GET /readyz?model=NAME` answers the same truth as `ModelReady` for one
 served model.
 

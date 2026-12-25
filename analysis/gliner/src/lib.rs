@@ -231,6 +231,15 @@ impl Model {
         }
     }
 
+    #[cfg(feature = "_test-session-run")]
+    #[doc(hidden)]
+    pub fn fail_encoder_for_test(&self, code: Option<i32>) {
+        match &self.encoder {
+            Backend::Table(table, _) => table.fail_encoder_for_test(code),
+            Backend::Cpu(_) => panic!("test requires a core encoder session"),
+        }
+    }
+
     /// Activity and poison state of the core encoder sessions as one, when
     /// present: active when any session runs, poisoned when any is.
     pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {

@@ -48,7 +48,7 @@ async fn serve(bundle: PathBuf) -> Server {
 }
 
 /// A call of the splitting steps and then `last`.
-fn request(before: &[&str], last: &str) -> AnalyzePipelineRequest {
+pub(crate) fn request(before: &[&str], last: &str) -> AnalyzePipelineRequest {
     let steps = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"].iter().chain(before).copied();
     AnalyzePipelineRequest {
         doc_id: "busy".into(),
@@ -58,8 +58,34 @@ fn request(before: &[&str], last: &str) -> AnalyzePipelineRequest {
     }
 }
 
+/// A call that ends with the entities the GLiNER package `model` finds.
+pub(crate) fn entities_of(model: &str) -> AnalyzePipelineRequest {
+    let schema =
+        OpenSpanSchema { labels: vec!["person".into(), "location".into()], threshold: Some(0.0), ..Default::default() };
+    AnalyzePipelineRequest {
+        model: model.into(),
+        open_span: Some(schema),
+        ..request(&["turbo:subwords"], "turbo:gliner")
+    }
+}
+
+/// A call that ends with the relations the GLiNER2 or GLiREL package
+/// `model` finds.
+pub(crate) fn relations_of(model: &str) -> AnalyzePipelineRequest {
+    let schema = OpenRelationSchema {
+        labels: vec![OpenRelationLabel { name: "near".into(), ..Default::default() }],
+        threshold: Some(0.5),
+        within_sentence: true,
+    };
+    AnalyzePipelineRequest {
+        relation_model: model.into(),
+        relations: Some(schema),
+        ..request(&["turbo:entities"], "turbo:zero-shot-relations")
+    }
+}
+
 /// One progressive call: its failed steps, and whether it completed.
-async fn call(server: SocketAddr, request: AnalyzePipelineRequest) -> (Vec<AnalysisStepFailure>, bool) {
+pub(crate) async fn call(server: SocketAddr, request: AnalyzePipelineRequest) -> (Vec<AnalysisStepFailure>, bool) {
     let mut client = AnalysisServiceClient::connect(format!("http://{server}")).await.unwrap();
     let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
     let (mut failed, mut completed) = (Vec::new(), false);
@@ -230,32 +256,9 @@ impl Full {
 /// package. The package's series counts each refusal.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_package_step_refused_by_a_full_queue_fails_busy() {
-    let entities =
-        OpenSpanSchema { labels: vec!["person".into(), "location".into()], threshold: Some(0.0), ..Default::default() };
-    let relations = OpenRelationSchema {
-        labels: vec![OpenRelationLabel { name: "near".into(), ..Default::default() }],
-        threshold: Some(0.5),
-        within_sentence: true,
-    };
     let cases = [
-        (
-            gliner::package_with_core(),
-            "turbo:gliner",
-            AnalyzePipelineRequest {
-                model: "model".into(),
-                open_span: Some(entities),
-                ..request(&["turbo:subwords"], "turbo:gliner")
-            },
-        ),
-        (
-            gliner2::package_with_core(),
-            "turbo:zero-shot-relations",
-            AnalyzePipelineRequest {
-                relation_model: "model".into(),
-                relations: Some(relations),
-                ..request(&["turbo:entities"], "turbo:zero-shot-relations")
-            },
-        ),
+        (gliner::package_with_core(), "turbo:gliner", entities_of("model")),
+        (gliner2::package_with_core(), "turbo:zero-shot-relations", relations_of("model")),
     ];
     for (package, step, request) in cases {
         let server = serve(package).await;
