@@ -20,7 +20,6 @@ mod day_pairs;
 mod peeks;
 mod phrases;
 pub(crate) use day_pairs::{DutchDayPairs, DutchQueryTime, PairAware, RefusedDays};
-
 /// Query wrapper around [`TimeAnnotator`] with pre-warmed parser state and
 /// forwarded configuration hash covering both the grammar language and reference [`DateTime`].
 pub struct QueryTimeAnnotator {
