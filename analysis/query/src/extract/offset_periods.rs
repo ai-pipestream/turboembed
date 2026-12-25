@@ -10,7 +10,7 @@ use turbo_analysis_layers::{
     DAY_SECONDS, Date, Granularity, Portion, Relation, TemporalValue, TimeGrain, TimeKind, TimeMention,
 };
 
-use super::offset_clock_text::{ends_in_a_listed_hour, lists, names_clock, repeats};
+use super::offset_clock_text::{ends_in_a_listed_hour, is_no_hour, lists, names_clock, repeats};
 use crate::lang_model::compose_es_accents;
 use crate::model::{FilterKind, QueryFilter, resolve_temporal_value_range};
 
@@ -183,21 +183,25 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
         return;
     }
     // A repeated time names no day (`every day at 5pm`, `todos los días
-    // a las 5`): its text is blank where a clock is looked for. So is an
-    // amount: the `3` of `rates at 3 percent` is no hour.
-    let repeated = |f: &QueryFilter| match &f.kind {
-        FilterKind::Temporal(t) => t.kind == TimeKind::Set || repeats(&src[..f.span.start as usize]),
+    // a las 5`): its text is filled where a clock is looked for. So is an
+    // amount, since the `3` of `rates at 3 percent` is no hour, also where
+    // the grammar took its number for one (`at 5 million`).
+    let no_clock = |f: &QueryFilter| match &f.kind {
+        FilterKind::Temporal(t) => {
+            let (from, to) = (f.span.start as usize, f.span.end as usize);
+            t.kind == TimeKind::Set || repeats(&src[..from]) || is_no_hour(&src[..from], &src[from..to], &src[to..])
+        }
         _ => false,
     };
     let mut once = src.to_owned();
-    let mut fill = |span: Span, with: &str| {
+    let mut fill = |span: Span| {
         let at = span.start as usize..span.end as usize;
-        once.replace_range(at.clone(), &with.repeat(at.len()));
+        once.replace_range(at.clone(), &"_".repeat(at.len()));
     };
-    filters.iter().filter(|f| repeated(f)).for_each(|f| fill(f.span, " "));
-    // An amount stays a word, so that the words around it do not meet
-    // (`at 100 dollars a share`).
-    amounts.iter().for_each(|&amount| fill(amount, "_"));
+    // What is filled in stays a word, so that the words around it do not
+    // meet (`at 100 dollars a share`, `at 5 million`).
+    filters.iter().filter(|f| no_clock(f)).for_each(|f| fill(f.span));
+    amounts.iter().for_each(|&amount| fill(amount));
     for i in 0..filters.len() {
         let span = filters[i].span;
         let Some(offset) = offsets.iter().find(|o| o.span == span) else { continue };
@@ -256,7 +260,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
             let gap = if clock(prev) { super::offset_clock_tail::after_clock(gap) } else { gap };
             prev.span.end <= span.start
                 && within_a_day(prev)
-                && !repeated(prev)
+                && !no_clock(prev)
                 && !in_the_period(prev)
                 && (clock(prev) || !gap.trim().is_empty())
                 && joined(gap, clock(prev))
@@ -264,7 +268,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
         let after = filters.get(i + 1).is_some_and(|next| {
             span.end <= next.span.start
                 && within_a_day(next)
-                && !repeated(next)
+                && !no_clock(next)
                 && !in_the_period(next)
                 && joined(&src[span.end as usize..next.span.start as usize], clock(next))
         });
@@ -286,7 +290,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
             })
             || ends_in_a_listed_hour(text_before, offset.dutch);
         let with_a_clock = !offset.digits
-            && (filters.iter().any(|f| clock(f) && !repeated(f) && !in_the_period(f))
+            && (filters.iter().any(|f| clock(f) && !no_clock(f) && !in_the_period(f))
                 || names_clock(text_before)
                 || names_clock(text_after));
         let FilterKind::Temporal(t) = &mut filters[i].kind else { continue };

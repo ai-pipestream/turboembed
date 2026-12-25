@@ -41,15 +41,12 @@ pub(super) fn names_clock(text: &str) -> bool {
             && next.starts_with(char::is_lowercase)
             && !matches!(next, "hours" | "horas" | "menos" | "exactas" | "justas" | "pasadas")
             && word(i + 2) != "time";
-        !word(i).contains([':', '.', ',']) && (plural || amount(word(i + 1), word(i + 2)))
+        !word(i).contains([':', '.', ',']) && (plural || amount(word(i), word(i + 1), word(i + 2)))
     };
     // An article counts a thing and opens no hour: `at a conference`,
     // `om een reden`. `om een uur` is one o'clock.
     let article = |i: usize| matches!(word(i), "a" | "an" | "un") || word(i) == "een" && word(i + 1) != "uur";
     let hour_at = |i: usize| hour(word(i)) && !article(i) && !things(i);
-    // `la` opens one hour alone: `la una`. `la 2` and `la 3 edad` are no
-    // clocks.
-    let one = |w: &str| w == "una" || w.split([':', '.', ',', 'h']).next().is_some_and(|h| h.parse() == Ok(1u8));
     (0..words.len()).any(|i| match word(i) {
         "at" => {
             // `at a quarter past five`, and not `at a quarter of the price`.
@@ -86,30 +83,147 @@ pub(super) fn names_clock(text: &str) -> bool {
     })
 }
 
-/// Whether the two words after a number make it an amount: the number
+/// Whether `word` is an hour that `la` opens, which is one alone: `la
+/// una`, `la 1:30`. `la 2` and `la 3 edad` are no clocks.
+fn one(word: &str) -> bool {
+    word == "una" || word.split([':', '.', ',', 'h']).next().is_some_and(|h| h.parse() == Ok(1u8))
+}
+
+/// Whether `number`, which a grammar read as an hour, is none: it is a
+/// number alone that the words around it make an amount (`at 5 million`,
+/// `a las 3 mil`, `om 5 miljoen`) or that `la` numbers (`el documental de
+/// la 2`). With minutes or a part of the day it is a clock.
+pub(super) fn is_no_hour(before: &str, number: &str, after: &str) -> bool {
+    let trimmed =
+        |w: Option<&str>| w.map(|w| w.trim_matches([',', '.', ';', '(', ')']).to_lowercase()).unwrap_or_default();
+    let number = number.to_lowercase();
+    if number.contains(|c: char| !c.is_alphanumeric()) || !hour(&number) {
+        return false;
+    }
+    let mut next = after.split_whitespace();
+    let (first, second) = (trimmed(next.next()), trimmed(next.next()));
+    // `a la 2` opens a clock as `a las 2` does.
+    let mut back = before.split_whitespace().rev();
+    let numbered = trimmed(back.next()) == "la" && trimmed(back.next()) != "a" && !one(&number);
+    // A clock ends before a stop: `at 5, million dollar listing`.
+    let parted = after.starts_with([',', '.', ';', ')']);
+    numbered || !parted && amount(&number, &first, &second)
+}
+
+/// Whether the two words after `number` make it an amount: the number
 /// goes on (`5 million`, `2 mil ventas`), it is a price for each (`3 per
 /// unit`, `10 each`), or it counts what the words tell apart (`las 3 más
-/// vendidas`). `twelve hundred hours` and `las 5 más o menos` are clocks.
-fn amount(next: &str, after: &str) -> bool {
-    let goes_on = matches!(
-        next,
-        "thousand"
-            | "million"
-            | "billion"
-            | "trillion"
+/// vendidas`). `at 9 per the schedule`, `twelve hundred hours` and `las 5
+/// más o menos` are clocks, and so is `at eighteen hundred`, which only
+/// figures make an amount (`18 hundred`).
+fn amount(number: &str, next: &str, after: &str) -> bool {
+    match next {
+        "thousand" | "million" | "billion" | "trillion" | "dozen" | "mil" | "millón" | "millon" | "millones"
+        | "duizend" | "miljoen" | "miljard" | "apiece" => true,
+        "hundred" | "honderd" => number.bytes().all(|b| b.is_ascii_digit()) && !matches!(after, "hours" | "uur"),
+        "per" => priced(after),
+        // `at 10 each` ends the price; `at 5 each guest` may go either way.
+        "each" => {
+            matches!(after, "" | "a" | "an" | "in" | "at" | "for" | "and" | "or")
+                || after.bytes().all(|b| b.is_ascii_digit())
+                || super::written_amounts::is_number_word(after)
+        }
+        "más" | "mas" => after.chars().count() > 3 && after.ends_with('s'),
+        _ => false,
+    }
+}
+
+/// Whether `word` after `per` is what a price or a rate is for (`3 per
+/// unit`, `5 per stuk`). Another word may say what a clock goes by (`at
+/// 9 per schedule`, `om 9 per afspraak`).
+fn priced(word: &str) -> bool {
+    matches!(
+        word,
+        "unit"
+            | "share"
+            | "piece"
+            | "item"
+            | "person"
+            | "head"
+            | "capita"
+            | "cápita"
+            | "cent"
+            | "user"
+            | "seat"
+            | "ticket"
+            | "employee"
+            | "customer"
+            | "household"
+            | "student"
+            | "child"
+            | "adult"
+            | "room"
+            | "store"
+            | "page"
+            | "copy"
+            | "bottle"
+            | "box"
+            | "case"
+            | "pack"
+            | "serving"
+            | "barrel"
+            | "bushel"
             | "dozen"
-            | "mil"
-            | "millón"
-            | "millon"
-            | "millones"
-            | "honderd"
-            | "duizend"
-            | "miljoen"
-            | "miljard"
-    ) || next == "hundred" && after != "hours";
-    goes_on
-        || matches!(next, "per" | "each" | "apiece")
-        || matches!(next, "más" | "mas") && after.chars().count() > 3 && after.ends_with('s')
+            | "hundred"
+            | "thousand"
+            | "million"
+            | "square"
+            | "foot"
+            | "meter"
+            | "metre"
+            | "mile"
+            | "km"
+            | "kilometer"
+            | "kilometre"
+            | "kg"
+            | "kilo"
+            | "kilogram"
+            | "gram"
+            | "pound"
+            | "ounce"
+            | "ton"
+            | "tonne"
+            | "liter"
+            | "litre"
+            | "gallon"
+            | "second"
+            | "minute"
+            | "hour"
+            | "day"
+            | "night"
+            | "week"
+            | "month"
+            | "quarter"
+            | "year"
+            | "stuk"
+            | "persoon"
+            | "eenheid"
+            | "aandeel"
+            | "hoofd"
+            | "gebruiker"
+            | "klant"
+            | "kaartje"
+            | "vat"
+            | "doos"
+            | "fles"
+            | "pagina"
+            | "vierkante"
+            | "pond"
+            | "ons"
+            | "seconde"
+            | "minuut"
+            | "uur"
+            | "dag"
+            | "nacht"
+            | "maand"
+            | "kwartaal"
+            | "jaar"
+    )
 }
 
 /// Whether one word holds the hour with its noun: `5-o'clock`,
@@ -168,7 +282,7 @@ pub(super) fn repeats(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ends_in_a_listed_hour, lists, names_clock, repeats};
+    use super::{ends_in_a_listed_hour, is_no_hour, lists, names_clock, repeats};
 
     #[test]
     fn an_hour_after_the_word_that_opens_it_is_a_clock() {
@@ -283,6 +397,46 @@ mod tests {
         }
         for text in ["", "a las ", "los días a las ", "el diario a las "] {
             assert!(!repeats(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_number_that_goes_on_is_no_hour() {
+        for (before, number, after) in [
+            ("at ", "5", " million "),
+            ("a las ", "3", " mil "),
+            ("a las ", "tres", " mil "),
+            ("om ", "5", " miljoen "),
+            ("at ", "3", " per unit "),
+            ("a las ", "3", " más vendidas "),
+            ("el documental de la ", "2", " "),
+            ("at ", "5", " hundred "),
+            ("at ", "5", " per share "),
+            ("om ", "5", " per stuk "),
+            ("at ", "10", " each a "),
+        ] {
+            assert!(is_no_hour(before, number, after), "{before}{number}{after}");
+        }
+        for (before, number, after) in [
+            ("at ", "5", " "),
+            ("at ", "5", ", million dollar listing "),
+            ("at ", "5:30", " million "),
+            ("at ", "5pm", " per the notes "),
+            ("at ", "twelve", " hundred hours "),
+            ("at ", "eighteen", " hundred "),
+            ("at ", "9", " per the schedule "),
+            ("at ", "9", " per our agreement "),
+            ("om ", "9", " per afspraak "),
+            ("at ", "5", " each guest "),
+            ("a la ", "2", " "),
+            ("a la ", "1", " "),
+            ("a la ", "una", " "),
+            ("a la ", "2 de la tarde", " "),
+            ("a las ", "5", " más o menos "),
+            ("a las ", "5", " más tarde "),
+            ("a las ", "2", " "),
+        ] {
+            assert!(!is_no_hour(before, number, after), "{before}{number}{after}");
         }
     }
 }
