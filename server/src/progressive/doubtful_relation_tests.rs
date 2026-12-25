@@ -33,7 +33,8 @@ async fn a_doubtful_name_is_in_no_zero_shot_relation() {
     let server = serve(gliner2::package_with_core()).await;
     let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
     let mut request = relations_of("model");
-    // Warwick is a person here, Boston starts the name of a newspaper.
+    // Warwick is a person here, Boston starts the name of a newspaper, and
+    // the person and the newspaper are entities as well.
     request.text = "Lady Warwick took the Boston Globe from Paris to Berlin and Oslo.".into();
     // Every pair of mentions is a relation.
     request.relations.as_mut().unwrap().threshold = Some(0.0);
@@ -46,11 +47,14 @@ async fn a_doubtful_name_is_in_no_zero_shot_relation() {
     }
     let doc = import(&DocumentGraph::from_bytes(&graph.expect("a complete event")).unwrap(), codecs()).unwrap();
     let scores = &doc.get::<Entities>().unwrap().score;
-    assert_eq!(scores.iter().map(|&s| s < PLACE_SCORE).collect::<Vec<_>>(), [true, true, false, false, false]);
+    assert_eq!(
+        scores.iter().map(|&s| s < PLACE_SCORE).collect::<Vec<_>>(),
+        [true, true, true, true, false, false, false]
+    );
     let relations = doc.get::<Relations>().expect("the relations");
     let mut pairs: Vec<(usize, usize)> =
         relations.subject.iter().zip(&relations.object).map(|(s, o)| (s.get(), o.get())).collect();
     pairs.sort_unstable();
-    assert_eq!(pairs, [(2, 3), (2, 4), (3, 2), (3, 4), (4, 2), (4, 3)]);
+    assert_eq!(pairs, [(4, 5), (4, 6), (5, 4), (5, 6), (6, 4), (6, 5)]);
     server.stop().await;
 }

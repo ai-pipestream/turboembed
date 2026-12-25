@@ -4,7 +4,7 @@
 //! every one of them a place, and where they do not, the city still comes
 //! with a low score.
 
-use turbo_geo::{BundledGazetteer, NameFinder, NameScratch, PLACE_SCORE};
+use turbo_geo::{BundledGazetteer, NameFinder, NameKind, NameScratch, PLACE_SCORE};
 use turbo_glossary::ImageBuf;
 
 /// Cities that are neither words nor first names.
@@ -159,7 +159,8 @@ fn found(finder: &NameFinder<'_>, frame: &str, city: &str, min: f64) -> (usize, 
     let text = frame.replace("{C}", city);
     let mut found = Vec::new();
     finder.find_in_prose(&text, &mut NameScratch::new(), &mut found);
-    (found.iter().filter(|m| m.score >= min && &text[m.span.range()] == city).count(), text)
+    found.retain(|m| m.kind == NameKind::Location && m.score >= min);
+    (found.iter().filter(|m| &text[m.span.range()] == city).count(), text)
 }
 
 #[test]

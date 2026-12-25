@@ -839,21 +839,39 @@ texts (LitBank, MASC and WNUT 2017).
 |---|---|---|---|
 | shown as a place | `in Paris`, `Reading, MA` | 503 of 534 | 0.94 |
 | more words than one | `New York` | 439 of 487 | 0.90 |
-| one word with a capital | `Oslo` | 631 of 792 | 0.80 |
+| one word with a capital | *Oslo* | 631 of 792 | 0.80 |
 | also a word or a family name, with no evidence | `Reading is fun` | 109 of 492 | 0.22 |
 | the start of an organisation's name | `Boston Globe` | 23 of 124 | 0.19 |
 | also a first name, with no evidence | `Alice left` | 73 of 478 | 0.15 |
 | a person's name | `Lady Warwick` | 1 of 175 | 0.01 |
 
-A score of 0.80 or more (`turbo_geo::PLACE_SCORE`) is a place. The names
-below it are for a caller that decides for itself, and the server's own
-readers that take an entity for sure leave them out: the entities that
+Where a place's name is a part of an organisation's or a person's, the step
+writes both, the longer name as an entity of its own and the location inside
+it, under the names that the recognizers here use for them:
+
+| entity | example | the same words as a label | shares words with one | score |
+|---|---|---|---|---|
+| `organization` | `Glasgow School of Art` with *Glasgow* (0.19), `University of Leeds` with *Leeds* (0.80) | 109 of 142 | 136 of 142 | 0.77 |
+| `person` | `Lord Halifax` with *Halifax* (0.01), `Jack Lawton` with *Lawton* (0.01) | 99 of 175 | 174 of 175 | 0.57 |
+
+The score is the share with the same words. That of a person is low because
+the labels of MASC leave the title out (*Halifax* in `Lord Halifax`).
+**The step is no name finder**: it reports an organisation or a person only
+where the name of a gazetteer place stands inside theirs, so most of those in
+a text are missing. `turbo:gliner` or `turbo-tagger:entities` finds names of
+all kinds.
+
+A location of 0.80 or more (`turbo_geo::PLACE_SCORE`) is a place. The names
+below it, which are the doubtful places and every organisation and person,
+are for a caller that decides for itself, and the server's own readers that
+take an entity for sure leave them out: the entities that
 `turbo-namefind:rule-entities` merges, `turbo:concepts`,
 `turbo:zero-shot-relations`, `turbo-tagger:relations`, `turbo-tagger:coref`
 (where such a name is a chain by itself), the search projection, the TSV
 and CSV formats, which have no column for a score, and the ontology
 trainer. The scores say how sure the reading is and not which of the
-world's places of that name is meant. They come from English texts, so in
+world's places of that name is meant. They come from English texts that the
+rules were written with, so on other texts the shares can be lower, and in
 other languages they are a guide only.
 
 A name is read as a place by these rules:

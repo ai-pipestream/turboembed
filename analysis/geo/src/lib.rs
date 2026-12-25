@@ -150,8 +150,8 @@ pub use linker::{
     ProvinceSignal, encode_geohash, jaro_similarity, jaro_winkler, normalized_levenshtein, shared_geohash_prefix_len,
 };
 pub use names::{
-    NameAnnotator, NameFinder, NameImageError, NameMatch, NamePolicy, NameScratch, PLACE_SCORE, is_common_word_or_name,
-    least_entity_score,
+    NameAnnotator, NameFinder, NameImageError, NameKind, NameMatch, NamePolicy, NameScratch, PLACE_SCORE,
+    is_common_word_or_name, least_entity_score,
 };
 pub use overlay::{EmptyOverlay, OverlayGazetteer};
 pub use overture::{OVERTURE_SOURCE, OvertureGazetteer};

@@ -34,7 +34,9 @@
 //! and [`GeoEntityLinker`](crate::GeoEntityLinker). In running text most of
 //! the matches are words, letters and first names; [`NamePolicy::Prose`]
 //! and [`NameFinder::find_in_prose`] leave those out, and give each name a
-//! score, by which a caller tells the doubtful ones from the places.
+//! score, by which a caller tells the doubtful ones from the places. Where a
+//! place's name is a part of an organisation's or a person's, they give that
+//! longer name too ([`NameKind`]); one without a place in it they do not see.
 
 mod annotate;
 mod common_words;
@@ -83,11 +85,38 @@ fn itoa(mut n: u32, buf: &mut [u8; 10]) -> &str {
     std::str::from_utf8(&buf[i..]).unwrap()
 }
 
-/// One place name found in a text: its bytes and the key it folds to.
+/// What a [`NameMatch`] names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NameKind {
+    Location,
+    /// An organisation with the name of a place in its own.
+    Organization,
+    /// A person with the name of a place in theirs.
+    Person,
+}
+
+impl NameKind {
+    /// The kind as entities have it, in the words of the name finders of
+    /// this repository.
+    pub fn label(self) -> &'static str {
+        match self {
+            NameKind::Location => "location",
+            NameKind::Organization => "organization",
+            NameKind::Person => "person",
+        }
+    }
+}
+
+/// One name found in a text: its bytes, and the key that the place's name
+/// folds to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NameMatch {
     pub span: Span,
+    /// The key of the place, also when the match is the longer name around it.
     pub key: EntryIx,
+    /// [`NameKind::Location`], but for the longer names that
+    /// [`NameFinder::find_in_prose`] finds around a place.
+    pub kind: NameKind,
     /// How often a name that the text uses like this one is a place, from 0
     /// to 1, when [`NameFinder::find_in_prose`] found it. The other finders
     /// read no more than the name and give 0.
@@ -134,7 +163,7 @@ pub struct NameScratch {
     lower: Vec<EntryIx>,
     /// What the text says of each candidate.
     verdicts: Vec<prose::Verdict>,
-    scored: Vec<NameMatch>,
+    chosen: prose::Chosen,
 }
 
 impl NameScratch {
@@ -175,7 +204,7 @@ impl<'a> NameFinder<'a> {
     /// (by start, then end).
     pub fn find_all(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
         let first = out.len();
-        self.hits(text, scratch, |span, key| out.push(NameMatch { span, key, score: 0.0 }));
+        self.hits(text, scratch, |span, key| out.push(NameMatch { span, key, kind: NameKind::Location, score: 0.0 }));
         out[first..].sort_unstable_by_key(|m| (m.span, m.key));
     }
 
@@ -188,22 +217,30 @@ impl<'a> NameFinder<'a> {
         self.hits(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
         scratch.matches.clear();
         select(&mut candidates, &mut scratch.matches);
-        out.extend(scratch.matches.iter().map(|m| NameMatch { span: m.span, key: m.entry, score: 0.0 }));
+        out.extend(scratch.matches.iter().map(|m| NameMatch {
+            span: m.span,
+            key: m.entry,
+            kind: NameKind::Location,
+            score: 0.0,
+        }));
         scratch.candidates = candidates;
     }
 
     /// Appends to `out` the names in running text ([`NamePolicy::Prose`])
-    /// with their scores, without overlaps. The places, with a score of
-    /// [`PLACE_SCORE`] or more, are selected first, as [`NameFinder::find`]
-    /// selects, and a doubtful name comes only where it overlaps none of
-    /// them. A word that is no name covers none beside or inside it.
+    /// with their scores, in text order (by start, then end). The locations
+    /// do not overlap: the places, with a score of [`PLACE_SCORE`] or more,
+    /// are selected first, as [`NameFinder::find`] selects, and a doubtful
+    /// name comes only where it overlaps none of them. A word that is no name
+    /// covers none beside or inside it. The names of organisations and
+    /// persons do not overlap one another, and each has a location inside
+    /// its span, or over the same words.
     pub fn find_in_prose(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
         let mut candidates = std::mem::take(&mut scratch.candidates);
         candidates.clear();
         self.hits(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
         self.possessives(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
         prose::read_names(self, text, &mut candidates, &mut scratch.lower, &mut scratch.verdicts);
-        prose::select(&candidates, &scratch.verdicts, &mut scratch.scored, out);
+        prose::select(text, &candidates, &scratch.verdicts, &mut scratch.chosen, out);
         scratch.candidates = candidates;
     }
 

@@ -6,7 +6,7 @@ use turbo_analysis::{Analyzer, Document, Key, Provenance, Spans, ViewId};
 use turbo_analysis_layers::{Entities, Tokens};
 use turbo_geo::{
     BundledGazetteer, EntryParts, FEATURE_CLASS_CITY, GazetteerEntry, GeoPoint, InMemoryGazetteer, NameAnnotator,
-    NameFinder, NameMatch, NamePolicy, NameScratch, PLACE_SCORE,
+    NameFinder, NameKind, NameMatch, NamePolicy, NameScratch, PLACE_SCORE,
 };
 use turbo_glossary::ImageBuf;
 
@@ -490,13 +490,14 @@ fn text_next_to_a_name_is_read_at_character_boundaries() {
 
 /// Texts of random pieces: names, titles, the words the rules read, marks,
 /// letters of one to four bytes and letters whose fold is shorter or longer
-/// than they are. Nothing panics, and every place is a span of the text on
-/// character boundaries, after the one before it.
+/// than they are. Nothing panics, and every name is a span of the text on
+/// character boundaries. The places are in order without overlaps, and so
+/// are the names around them, each with the whole of one place inside.
 #[test]
 fn random_texts_give_spans_of_the_text() {
     const PIECES: &str = "Oslo|oslo|OSLO|New York|new york|San Gabriel|Reading|reading|Nice|Alice|alice|Houston|houston|\
                           Shanghai|Warwick|warwick|S\u{e3}o Paulo|s\u{e3}o paulo|Z\u{fc}rich|Coeur d'Alene|Medan|medan|\
-                          St. John's|Times|times|High School|University|Office|City|County|Mr.|Mrs|Lady|lady|Dr|Jack|jack|\
+                          St. John's|Times|times|High School|University|Office|Press|of Art|School of|Bank of|E.|&|City|County|Mr.|Mrs|Lady|lady|Dr|Jack|jack|\
                           Eliza|in|In|to|at|of|the city|capital|moved|went|landed|welcome|visited|and|or|is a city|is the|\
                           largest|city|police|airport|MA|Texas|texas|(Colorado)|(|)|, |,|.|!|'s|\u{2019}s|'|\u{2019}|\
                           \u{2019}\u{15b}|'\u{15f}|-|\n|\n\n|\r\n|\t|\u{a0}|\u{200b}|\u{feff}|\u{301}|\u{130}|\u{131}|\
@@ -510,7 +511,7 @@ fn random_texts_give_spans_of_the_text() {
     };
     let finder = bundled();
     let (mut scratch, mut found, mut text) = (NameScratch::new(), Vec::new(), String::new());
-    let mut places = 0;
+    let (mut places, mut longer) = (0, 0);
     for _ in 0..20_000 {
         text.clear();
         for _ in 0..1 + below(12) {
@@ -519,15 +520,25 @@ fn random_texts_give_spans_of_the_text() {
         }
         found.clear();
         finder.find_in_prose(&text, &mut scratch, &mut found);
-        let mut end = 0;
+        assert!(found.is_sorted_by_key(|m| m.span), "{text:?}: {found:?}");
         for m in &found {
-            assert!(m.span.start >= end && m.span.start < m.span.end, "{text:?}: {found:?}");
-            assert!(text.get(m.span.range()).is_some(), "{text:?}: {found:?}");
-            end = m.span.end;
+            assert!(m.span.start < m.span.end && text.get(m.span.range()).is_some(), "{text:?}: {found:?}");
         }
-        places += found.len();
+        let (inside, around): (Vec<&NameMatch>, Vec<&NameMatch>) =
+            found.iter().partition(|m| m.kind == NameKind::Location);
+        for names in [&inside, &around] {
+            assert!(names.windows(2).all(|m| m[0].span.end <= m[1].span.start), "{text:?}: {found:?}");
+        }
+        for m in &around {
+            let is_in = |p: &&&NameMatch| p.span.start < m.span.end && p.span.end > m.span.start;
+            let mut touched = inside.iter().filter(is_in);
+            assert!(touched.clone().any(|p| p.key == m.key), "{text:?}: {found:?}");
+            assert!(touched.all(|p| p.span.start >= m.span.start && p.span.end <= m.span.end), "{text:?}: {found:?}");
+        }
+        places += inside.len();
+        longer += around.len();
     }
-    assert!(places > 5_000, "{places} places are too few to say much");
+    assert!(places > 5_000 && longer > 500, "{places} and {longer} names are too few to say much");
 }
 
 fn run(step: NameAnnotator, text: &str) -> (Vec<String>, u64) {

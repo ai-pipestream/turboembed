@@ -10,9 +10,13 @@ mod common;
 #[path = "progressive_heads/harness.rs"]
 mod harness;
 
+use std::num::NonZeroU32;
+
 use bundle::*;
 use harness::*;
-use turbo_analysis::{Document, Edges, Evidence, Groups, Key, KeyId, View, ViewId};
+use turbo_analysis::{
+    Document, Edges, Evidence, FilterRule, Groups, Key, KeyId, Provenance, Span, Spans, TagSet, View, ViewId,
+};
 use turbo_analysis_layers::{Entities, Sentences, Tokens};
 use turbo_geo::PLACE_SCORE;
 use turbo_kserve::offsets::OffsetMode as Offsets;
@@ -22,14 +26,28 @@ use turbo_kserve::proto::result::typed_annotation::Value as Typed;
 use turbo_kserve::results::disclosure::Disclosure;
 use turbo_kserve::results::search_projection::document_to_search_projection_bound;
 use turbo_kserve::results::typed::document_to_typed;
+use turbo_namefind::{ConsensusEntityMerger, EntityMergePolicy};
 use turbo_relation::Relations;
 use turbo_tagger::{CorefTagger, RelationTagger};
 
 const TEXT: &str = "Lady Warwick reads the Boston Globe in Paris. Reading is fun, and Oslo is near Berlin.";
 
-/// The names of [`TEXT`] with their scores.
-const NAMES: [(&str, f64); 6] =
-    [("Warwick", 0.01), ("Boston", 0.19), ("Paris", 0.94), ("Reading", 0.22), ("Oslo", 0.80), ("Berlin", 0.94)];
+/// The names of [`TEXT`] with their scores: the places, and the person and
+/// the newspaper around two of them.
+const NAMES: [(&str, f64); 8] = [
+    ("Lady Warwick", 0.57),
+    ("Warwick", 0.01),
+    ("Boston", 0.19),
+    ("Boston Globe", 0.77),
+    ("Paris", 0.94),
+    ("Reading", 0.22),
+    ("Oslo", 0.80),
+    ("Berlin", 0.94),
+];
+
+/// The kinds of [`NAMES`].
+const KINDS: [&str; 8] =
+    ["person", "location", "location", "organization", "location", "location", "location", "location"];
 
 const STEPS: [&str; 3] = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-geo:names"];
 
@@ -62,15 +80,56 @@ fn the_step_writes_every_name_and_the_caller_reads_its_score() {
     let doc = analyzed(&STEPS);
     let typed = document_to_typed("doc", &doc, ViewId::SOURCE, Offsets::Utf8).unwrap();
     let layer = typed.layers.iter().find(|l| l.id == "turbo:entities").unwrap();
+    let mut kinds = Vec::new();
     let read: Vec<(&str, f64)> = layer
         .annotations
         .iter()
         .map(|a| {
-            assert!(matches!(a.value, Some(Typed::Entity(_))));
+            let Some(Typed::Entity(entity)) = &a.value else { panic!("no entity: {a:?}") };
+            kinds.push(entity.kind.clone());
             (&TEXT[a.spans[0].start as usize..a.spans[0].end as usize], a.probability.unwrap())
         })
         .collect();
-    assert_eq!(read, NAMES);
+    assert_eq!((read, kinds), (NAMES.to_vec(), KINDS.map(String::from).to_vec()));
+}
+
+/// The server's merge of the names with a model's. The newspaper is one
+/// entity with the vote and the score of the model alone, whether that has
+/// the same words or takes them for another kind.
+#[test]
+fn a_model_and_the_step_on_the_same_words_give_one_entity_and_one_vote() {
+    let globe = TEXT.find("Boston Globe").unwrap() as u32;
+    let named = analyzed(&STEPS);
+    let e = named.get::<Entities>().unwrap();
+    for kind in ["organization", "person"] {
+        let mut doc = analyzed(&STEPS[..2]);
+        let places = Entities {
+            spans: e.spans.clone(),
+            tokens: e.tokens.clone(),
+            kind: e.kind.clone(),
+            kinds: e.kinds.clone(),
+            score: e.score.clone(),
+        };
+        let kinds = TagSet::new("model", &["person", "organization", "location"]);
+        let mut spans = Spans::new(ViewId::SOURCE);
+        spans.push(Span::new(globe, globe + 12));
+        let tokens = vec![doc.get::<Tokens>().unwrap().spans.within(Span::new(globe, globe + 12))];
+        let model = Entities { spans, tokens, kind: vec![kinds.tag(kind).unwrap()], kinds, score: vec![0.4] };
+        let keys = || vec![Key::<Entities>::named("gliner"), Key::<Entities>::named(PLACES)];
+        doc.add(&keys()[0], model, Provenance::by("test:model")).unwrap();
+        doc.add(&keys()[1], places, Provenance::by("turbo-geo:names")).unwrap();
+        for policy in [
+            EntityMergePolicy::PriorityFallback,
+            EntityMergePolicy::Consensus { min_votes: NonZeroU32::MIN, overlap_rule: FilterRule::HighestScore },
+        ] {
+            let merger = ConsensusEntityMerger::new(keys(), Key::DEFAULT, policy);
+            let (merged, evidence) = merger.with_least_score(&keys()[1], PLACE_SCORE).build(&doc).unwrap();
+            let want = [("Boston Globe", 0.4), ("Paris", 0.94), ("Oslo", 0.80), ("Berlin", 0.94)];
+            assert_eq!(rows(&merged), want, "{kind} {policy:?}");
+            assert_eq!(merged.kinds.label(merged.kind[0]), kind);
+            assert_eq!(evidence.support.len(), want.len(), "{kind} {policy:?}: one vote for each");
+        }
+    }
 }
 
 #[test]
@@ -89,7 +148,7 @@ fn the_search_projection_has_the_places_alone() {
         .collect();
     assert_eq!(names, places());
     // The rows keep their places in the layer.
-    assert_eq!(found.affirmed.iter().map(|e| e.entity_index).collect::<Vec<_>>(), [2, 4, 5]);
+    assert_eq!(found.affirmed.iter().map(|e| e.entity_index).collect::<Vec<_>>(), [4, 6, 7]);
 }
 
 #[test]

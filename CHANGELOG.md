@@ -1386,6 +1386,15 @@ In what a release holds:
   that shows a place (0.22 and 0.15). A place has `PLACE_SCORE` (0.80) or
   more, and `NameAnnotator::with_min_score` leaves the others out (#5074).
   `NameMatch` is no longer `Eq`, `Ord` and `Hash`.
+- Where a place's name is a part of an organisation's or a person's name,
+  the place-name step reports both (#5074): `Glasgow School of Art` as an
+  `organization` with the location Glasgow, `University of Leeds` with
+  Leeds, `Lord Halifax` as a `person` with Halifax. An organisation has
+  the score 0.77 and a person 0.57, the share of them that the labels of the
+  same texts have with the same words. The step is no name finder: it does
+  not see an organisation or a person without a place in the name.
+  `NameAnnotator::with_kinds(&[NameKind::Location])` leaves them out, and
+  `NameMatch` has a `kind`.
 - The server's place-name step (`turbo-geo:names`) writes the doubtful names
   too, each with its score as the entity's `probability`, so `Boston Globe`
   gives Boston with 0.19 (#5074). A caller that wants the places alone keeps

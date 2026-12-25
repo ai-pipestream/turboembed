@@ -34,6 +34,8 @@
 //!    whatever stands before it (`in the New York Times`, `at Columbia
 //!    University`): the words of [`organisation`] tell. Such a name goes
 //!    on over a line break only inside a sentence, not in a list of fields.
+//!    The organisation is reported beside it ([`whole`]), and so is one
+//!    that the place ends (`University of Leeds`).
 //!
 //! 6. A name of one word right after a title or a first name is a
 //!    person's (`Lady Warwick`, `Jack Lawton`), and it needs evidence
@@ -41,7 +43,8 @@
 //!    it as a place too (`in Paris` beside `Miss Paris`) keeps the others,
 //!    and a title alone says nothing of a large city elsewhere. A first
 //!    name that is a place as well (`Sydney`, `Florence`) makes no person
-//!    of the name after it (`the Sydney Melbourne route`).
+//!    of the name after it (`the Sydney Melbourne route`). The person is
+//!    reported beside the place, from the title or the first name.
 //!
 //! A name also ends before a possessive `'s` (`Oslo's harbour`).
 //!
@@ -59,6 +62,7 @@ mod ordinary;
 mod organisation;
 mod person;
 mod score;
+mod whole;
 
 use around::{has, word_before};
 use evidence::{Evidence, evidence, region_after_person};
@@ -69,7 +73,7 @@ use person::{first_name_before, is_family_name, is_first_name, king_before, titl
 
 use super::NameFinder;
 use super::common_words::is_common_word_or_name;
-pub(super) use score::{Verdict, select};
+pub(super) use score::{Chosen, Verdict, select};
 
 /// What stands between two places of a list or a route (`Boston, Austin
 /// and Phoenix`, `from Nice to Reading`).
@@ -105,7 +109,9 @@ pub enum NamePolicy {
     /// [`PLACE_SCORE`](super::PLACE_SCORE) or more for one that is read as a place, and lower
     /// for the start of an organisation's name (`Columbia University`), a
     /// person's (`Lady Warwick`), and a word or a first name that nothing
-    /// shows to be a place (`Reading is fun`).
+    /// shows to be a place (`Reading is fun`). The organisation or the person
+    /// around such a name comes with it, as a name of another
+    /// [`NameKind`](super::NameKind).
     Prose,
 }
 

@@ -9,8 +9,10 @@ use turbo_analysis::{Document, KeyId};
 pub const PLACE_NAMES: &str = "turbo-geo:names";
 
 /// The least score of a name that the place-name step reads as a place in
-/// running text. A name below it starts the name of an organisation, is a
-/// person's or has nothing that shows a place.
+/// running text. A location below it starts the name of an organisation, is
+/// a person's or has nothing that shows a place. The organisations and
+/// persons that the step reports around such a location are below it too,
+/// since their first or last word is often not the one a reader would take.
 pub const PLACE_SCORE: f64 = 0.80;
 
 /// The least score an entity of the `layer` of `doc` needs for a reader

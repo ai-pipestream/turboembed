@@ -81,7 +81,7 @@ static NOT_FIRST_NAMES: &str = include_str!("not_first_names.txt");
 /// and the names of days and months (`On Monday Captain Ogden left`).
 /// Another word with a capital there makes both of them the end of a longer
 /// name (`Burger King`, `Harbor Dr`, `Park Lane`).
-const STARTERS: [&str; 123] = [
+pub(super) const STARTERS: [&str; 123] = [
     "a",
     "about",
     "after",
@@ -426,6 +426,27 @@ pub(super) fn title_before(before: &str, name: &str) -> bool {
         && (!all(word) || all(name))
         && (has(&ONLY_TITLES, word) || word_beside(rest).is_some_and(|w| has(&RANKS, w)) || starts_a_person(rest))
         && !is_an_office(rest, word)
+}
+
+/// Where the name of a person starts that a title or a first name at the end
+/// of `before` says: at the first of the titles, the words of a rank and the
+/// first names there (`Prime Minister Eliza Jane`).
+pub(super) fn person_start(before: &str) -> usize {
+    /// The most words before a name, more than names have.
+    const MAX_WORDS: usize = 6;
+    let mut start = before.len();
+    let mut titled = false;
+    for at in 0..MAX_WORDS {
+        let Some((rest, word)) = sign_before(&before[..start]) else { break };
+        let is_title = has(&TITLES, word) || has(&SHORT_TITLES, word);
+        let goes_on = is_title || is_clear_first_name(word) || titled && has(&RANKS, word);
+        if at > 0 && !(goes_on && word.starts_with(char::is_uppercase)) {
+            break;
+        }
+        titled = is_title;
+        start = rest.len();
+    }
+    start
 }
 
 /// Whether a title and a first name end `before` that are the whole name of

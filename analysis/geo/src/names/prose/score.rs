@@ -9,10 +9,12 @@
 
 use std::cmp::Reverse;
 
+use turbo_analysis::Span;
 use turbo_analysis_layers::PLACE_SCORE;
 use turbo_glossary::Candidate;
 
-use crate::names::NameMatch;
+use super::whole::{organisation_around, person_around};
+use crate::names::{NameKind, NameMatch};
 
 /// A name of one word with a capital and nothing else: 631 of 792 names.
 /// The least sure of the places, so it is [`PLACE_SCORE`].
@@ -32,6 +34,14 @@ const FIRST_NAME: f64 = 0.15;
 /// A name after a title or a first name (0 of 154), or one that the text
 /// gives to a person elsewhere (1 of 21): 1 of 175.
 const PERSON: f64 = 0.01;
+
+/// The name of an organisation around a place: 109 of 142 are the same words
+/// as a label's, and 136 share some with one.
+const ORGANISATION_NAME: f64 = 0.77;
+/// The name of a person around a place: 99 of 175 are the same words as a
+/// label's, and 174 share some with one. MASC leaves the title out of its
+/// labels (`Gore` in `Vice President Gore`), LitBank does not.
+const PERSON_NAME: f64 = 0.57;
 
 /// What the text around a candidate says of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -82,37 +92,90 @@ impl Verdict {
     }
 }
 
-/// Appends to `out` the names that have a score, in text order and without
-/// overlaps. The names read as places come first, leftmost and then longest
-/// as [`turbo_glossary::select`] takes them, and the others only where they
-/// touch none of those, so a caller that asks for the places alone gets the
-/// same ones as with the others beside them. `candidates` are in the order
-/// of `verdicts`; `left` is a buffer.
+/// The buffers of [`select`].
+#[derive(Default)]
+pub(in crate::names) struct Chosen {
+    /// The candidates left to choose from.
+    left: Vec<u32>,
+    /// Those that are chosen.
+    names: Vec<u32>,
+    /// The organisations and persons around them.
+    around: Vec<NameMatch>,
+}
+
+/// Appends to `out` the names that have a score, in text order: the places
+/// without overlaps, and around one of them the name of an organisation or
+/// a person that it is a part of. The names read as places come first,
+/// leftmost and then longest as [`turbo_glossary::select`] takes them, and
+/// the others only where they touch none of those, so a caller that asks for
+/// the places alone gets the same ones as with the others beside them.
+/// `candidates` are in the order of `verdicts`.
 pub(in crate::names) fn select(
+    text: &str,
     candidates: &[Candidate],
     verdicts: &[Verdict],
-    left: &mut Vec<NameMatch>,
+    Chosen { left, names, around }: &mut Chosen,
     out: &mut Vec<NameMatch>,
 ) {
-    let first = out.len();
+    let span = |i: u32| candidates[i as usize].span;
+    names.clear();
     for places in [true, false] {
         left.clear();
-        let these = candidates.iter().zip(verdicts).filter(|(_, v)| v.is_place() == places);
-        left.extend(these.filter_map(|(c, v)| Some(NameMatch { span: c.span, key: c.entry, score: v.score()? })));
-        left.sort_unstable_by_key(|m| (m.span.start, Reverse(m.span.end), m.key));
-        let taken = out.len();
-        let (mut at, mut end) = (first, 0);
-        for m in left.iter() {
-            while at < taken && out[at].span.end <= m.span.start {
+        let these = (0..).zip(verdicts).filter(|(_, v)| v.is_place() == places && v.score().is_some());
+        left.extend(these.map(|(i, _)| i));
+        left.sort_unstable_by_key(|&i| (span(i).start, Reverse(span(i).end), candidates[i as usize].entry));
+        let taken = names.len();
+        let (mut at, mut end) = (0, 0);
+        for &i in left.iter() {
+            let s = span(i);
+            while at < taken && span(names[at]).end <= s.start {
                 at += 1;
             }
-            if m.span.start >= end && !(at < taken && out[at].span.start < m.span.end) {
-                end = m.span.end;
-                out.push(*m);
+            if s.start >= end && !(at < taken && span(names[at]).start < s.end) {
+                end = s.end;
+                names.push(i);
             }
         }
     }
-    out[first..].sort_unstable_by_key(|m| m.span);
+    names.sort_unstable_by_key(|&i| span(i));
+    around.clear();
+    for &i in names.iter() {
+        let (c, verdict) = (&candidates[i as usize], verdicts[i as usize]);
+        if let Some((kind, span, score)) = name_around(text, c.span, verdict) {
+            around.push(NameMatch { span, key: c.entry, kind, score });
+        }
+    }
+    around.sort_by_key(|m| (m.span.start, Reverse(m.span.end)));
+    let first = out.len();
+    out.extend(names.iter().map(|&i| {
+        let c = &candidates[i as usize];
+        let score = verdicts[i as usize].score().unwrap_or_default();
+        NameMatch { span: c.span, key: c.entry, kind: NameKind::Location, score }
+    }));
+    let mut end = 0;
+    for m in around.iter() {
+        // A place lies inside the longer name or outside, not across an end
+        // of it (`Dover College Council Bluffs`).
+        let holds = |at: u32| {
+            let i = names.partition_point(|&i| span(i).start < at);
+            i > 0 && span(names[i - 1]).end > at
+        };
+        if m.span.start >= end && !holds(m.span.start) && !holds(m.span.end) {
+            end = m.span.end;
+            out.push(*m);
+        }
+    }
+    out[first..].sort_by_key(|m| m.span);
+}
+
+/// The organisation or the person whose name the place at `name` is a part
+/// of, by its verdict and the words before it, and the score of that.
+fn name_around(text: &str, name: Span, verdict: Verdict) -> Option<(NameKind, Span, f64)> {
+    match verdict {
+        Verdict::Person | Verdict::LargePerson => Some((NameKind::Person, person_around(text, name), PERSON_NAME)),
+        Verdict::ElsewherePerson => Some((NameKind::Person, name, PERSON_NAME)),
+        _ => organisation_around(text, name).map(|span| (NameKind::Organization, span, ORGANISATION_NAME)),
+    }
 }
 
 #[cfg(test)]
@@ -122,16 +185,20 @@ mod tests {
 
     use super::*;
 
+    /// The spans that are left of `names`, over a text without a word.
     fn chosen(names: &[(u32, u32, Verdict)]) -> Vec<(u32, u32)> {
         let candidates: Vec<Candidate> = (0..)
             .zip(names)
             .map(|(k, n)| Candidate { span: Span::new(n.0, n.1), tokens: 0, entry: EntryIx(k) })
             .collect();
         let verdicts: Vec<Verdict> = names.iter().map(|n| n.2).collect();
-        let before = NameMatch { span: Span::new(90, 99), key: EntryIx(9), score: 0.5 };
-        let (mut left, mut out) = (vec![before], vec![before]);
-        select(&candidates, &verdicts, &mut left, &mut out);
+        let before = NameMatch { span: Span::new(90, 99), key: EntryIx(9), kind: NameKind::Location, score: 0.5 };
+        let mut out = vec![before];
+        let text = ".".repeat(20);
+        let mut buffers = Chosen { left: vec![7], names: vec![7], around: vec![before] };
+        select(&text, &candidates, &verdicts, &mut buffers, &mut out);
         assert_eq!(out[0], before, "what the caller has stays in front");
+        out.retain(|m| m.kind == NameKind::Location);
         for m in &out[1..] {
             assert_eq!(Some(m.score), verdicts[m.key.0 as usize].score());
         }
@@ -167,5 +234,7 @@ mod tests {
             assert_eq!(verdict.is_place(), score >= PLACE_SCORE, "{verdict:?}");
         }
         assert!(No.score().is_none() && !No.is_place());
+        // The readers that take an entity for sure go by this score too.
+        assert!([ORGANISATION_NAME, PERSON_NAME].iter().all(|&score| score > 0.0 && score < PLACE_SCORE));
     }
 }

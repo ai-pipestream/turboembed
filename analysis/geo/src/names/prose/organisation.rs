@@ -121,7 +121,7 @@ fn colon_after(mut after: &str, words: usize) -> bool {
 /// A word that starts the name of the next field is none: on the next line
 /// (`City: Boston` and then `Company: Acme Tools`, `Post code: 02118`), or
 /// after a place that follows a colon (`City: Boston Company name: Acme`).
-fn next_in_name<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
+pub(super) fn next_in_name<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
     let word = next_word(after)?;
     let gap = &after[..after.len() - after.trim_start().len()];
     let breaks = gap.contains('\n');
@@ -157,6 +157,21 @@ fn first_in_name<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
 /// announced`), so only the next word counts (`in London University`), and
 /// not the first part of one (`in London Post-Brexit rules`).
 pub(super) fn organisation_after(before: &str, after: &str) -> bool {
+    last_word_of_organisation(before, after).is_some()
+}
+
+/// The word that ends the organisation's name after a place that starts it,
+/// in a line without capitals (`caseless`) or another.
+pub(super) fn ends_organisation<'t>(before: &str, after: &'t str, caseless: bool) -> Option<Word<'t>> {
+    if caseless { last_word_without_capitals(before, after) } else { last_word_of_organisation(before, after) }
+}
+
+/// Whether `word` ends the names of organisations.
+pub(super) fn is_head(word: &str) -> bool {
+    HEADS.iter().any(|(_, words)| has(words, word))
+}
+
+fn last_word_of_organisation<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
     let is_capital = |w: &Word| w.text.starts_with(char::is_uppercase);
     let after_in = word_before(before).is_some_and(|w| has(&PLACE_WORDS, w));
     let max = if after_in { 1 } else { usize::MAX };
@@ -165,27 +180,30 @@ pub(super) fn organisation_after(before: &str, after: &str) -> bool {
         let Some(word) = next.filter(|w| !has(&PLACES, w.text)) else { break };
         let after_it = next_in_name(before, word.after);
         if HEADS.iter().any(|(reach, words)| at <= *reach && has(words, word.text)) {
-            return !after_it.is_some_and(|w| has(&STREETS, w.text));
+            return (!after_it.is_some_and(|w| has(&STREETS, w.text))).then_some(word);
         }
         next = after_it.filter(is_capital);
         if HEADS.iter().all(|(reach, _)| at >= *reach) {
             break;
         }
     }
-    false
+    None
 }
 
 /// As [`organisation_after`], in a line without capitals, where nothing but
 /// the words themselves shows how far the name goes: one of [`HEADS`] is
 /// the next word, or the one after a word such as `high`.
 pub(super) fn organisation_after_without_capitals(before: &str, after: &str) -> bool {
-    let Some(mut word) = first_in_name(before, after) else { return false };
+    last_word_without_capitals(before, after).is_some()
+}
+
+fn last_word_without_capitals<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
+    let mut word = first_in_name(before, after)?;
     if has(&["area", "high", "stock"], word.text) {
-        let Some(next) = next_in_name(before, word.after) else { return false };
-        word = next;
+        word = next_in_name(before, word.after)?;
     }
-    HEADS.iter().any(|(_, words)| has(words, word.text))
-        && !next_in_name(before, word.after).is_some_and(|w| has(&STREETS, w.text))
+    let is_street = || next_in_name(before, word.after).is_some_and(|w| has(&STREETS, w.text));
+    (is_head(word.text) && !is_street()).then_some(word)
 }
 
 #[cfg(test)]

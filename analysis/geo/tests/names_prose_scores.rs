@@ -3,7 +3,7 @@
 use turbo_analysis::{Analyzer, Annotator, Document, Key};
 use turbo_analysis_layers::{Entities, Tokens};
 use turbo_geo::{
-    BundledGazetteer, NameAnnotator, NameFinder, NamePolicy, NameScratch, PLACE_SCORE, least_entity_score,
+    BundledGazetteer, NameAnnotator, NameFinder, NameKind, NamePolicy, NameScratch, PLACE_SCORE, least_entity_score,
 };
 use turbo_glossary::ImageBuf;
 use turbo_tokenize::uax29::UntypedWordTokenizer;
@@ -17,6 +17,7 @@ fn bundled() -> NameFinder<'static> {
 fn scored(text: &str) -> Vec<(&str, f64)> {
     let mut found = Vec::new();
     bundled().find_in_prose(text, &mut NameScratch::new(), &mut found);
+    found.retain(|m| m.kind == NameKind::Location);
     found.iter().map(|m| (&text[m.span.range()], m.score)).collect()
 }
 
@@ -104,7 +105,8 @@ fn written(step: NameAnnotator, text: &str) -> Vec<(String, f64)> {
 #[test]
 fn the_step_writes_the_scores_from_a_least_one_up() {
     let text = "Mr. Ogden read the Boston Globe in Paris, a nice city like New York or Boston.";
-    let prose = || NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose);
+    let places = &[NameKind::Location];
+    let prose = || NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose).with_kinds(places);
     let names = |step| written(step, text).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
     let all = [("Ogden", 0.01), ("Boston", 0.19), ("Paris", 0.94), ("New York", 0.90), ("Boston", 0.80)];
     assert_eq!(written(prose(), text), all.map(|(name, score)| (name.to_string(), score)));
@@ -129,7 +131,8 @@ fn a_document_says_the_least_score_of_its_place_names() {
     analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     let least = least_entity_score(&doc, Key::<Entities>::DEFAULT.id());
     let entities = doc.get::<Entities>().unwrap();
-    assert_eq!((least, entities.is_below(0, least), entities.is_below(1, least)), (PLACE_SCORE, true, false));
+    assert_eq!((least, entities.is_below(0, least), entities.is_below(1, least)), (PLACE_SCORE, true, true));
+    assert!(!entities.is_below(2, least) && entities.score.len() == 3, "the person, the place in the name and Paris");
     assert_eq!(least_entity_score(&doc, Key::<Entities>::named("other").id()), 0.0);
     assert_eq!(least_entity_score(&doc, Key::<Tokens>::DEFAULT.id()), 0.0);
 }
