@@ -57,7 +57,7 @@ async fn entities(
     client: &mut Analysis,
     model: &str,
     token_windows: bool,
-) -> Result<Vec<(String, String, f64)>, AnalysisStepFailure> {
+) -> Result<Vec<(String, String, f64)>, Box<AnalysisStepFailure>> {
     let request = AnalyzePipelineRequest {
         doc_id: "gliner-hailo".into(),
         text: TEXT.into(),
@@ -74,7 +74,7 @@ async fn entities(
     let mut graph = None;
     while let Some(event) = stream.next().await {
         match event.unwrap().event {
-            Some(Event::StepFailed(f)) => return Err(f),
+            Some(Event::StepFailed(f)) => return Err(Box::new(f)),
             Some(Event::Complete(done)) => graph = Some(done.graph),
             _ => {}
         }

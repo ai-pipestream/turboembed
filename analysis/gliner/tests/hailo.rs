@@ -137,12 +137,12 @@ fn a_window_over_the_frame_is_refused() {
     let (_, hailo) = models(Precision::Model);
     let s = schema();
     let words = ["Berlin"; 200];
-    let e = hailo.pack(&words, &s).err().expect("200 words in one window");
+    let e = hailo.pack(&words, &s).expect_err("200 words in one window");
     assert_eq!(e, "max_sequence limit exceeded");
     let whole = Manifest::open_package_on(&package(), &EncoderOptions::default()).unwrap();
     assert!(whole.context_limit() > hailo.context_limit());
     let long = whole.pack(&words, &s).unwrap();
-    let e = hailo.states(&long, &s).err().expect("a longer window's ids");
+    let e = hailo.states(&long, &s).expect_err("a longer window's ids");
     assert_eq!(e, "max_sequence limit exceeded");
 }
 
