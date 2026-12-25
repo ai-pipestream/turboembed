@@ -27,7 +27,7 @@ constexpr size_t FRAME_BYTE_LIMIT = size_t{96} << 20;
 
 /* Each submitted job gets a distinct ticket. The owner here is independent of the
  * session, model, VDevice and SDK callback object (which shutdown may discard).
- * Only frame memory is kept: its destruction cannot wait on an SDK job. */
+ * Its frame memory is all that is released here: that cannot wait on an SDK job. */
 class FrameReservations {
   public:
     FrameReservations(size_t max_jobs, size_t max_bytes) : jobs_(max_jobs), max_bytes_(max_bytes) {}
@@ -101,6 +101,12 @@ class FrameReservations {
         return retired_;
     }
 
+    /* Keeps for good what HailoRT uses when a frame it gave up comes back. */
+    void keep(std::shared_ptr<void> used) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        kept_.push_back(std::move(used));
+    }
+
   private:
     struct Job {
         std::shared_ptr<FrameBuffers> buffers;
@@ -114,6 +120,7 @@ class FrameReservations {
     uint64_t last_ = 0;
     size_t active_ = 0, used_ = 0;
     uint32_t retired_ = 0;
+    std::vector<std::shared_ptr<void>> kept_;
 };
 
 // The backend holds its device registry lock during lookup and enumeration.

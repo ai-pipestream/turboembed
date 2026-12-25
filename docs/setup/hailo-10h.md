@@ -201,8 +201,9 @@ The backend reads no variable of its own.
   HEF's.
 - BERT-family models with token type 0 only.
 - Host buffers only.
-- A frame that does not come back within 10 seconds fails the run, and
-  the session then refuses further work.
+- A frame that does not come back within 10 seconds fails the run. The
+  session can be written and run again
+  ([Sessions](../hailo.md#what-it-does)).
 
 ## Serving
 

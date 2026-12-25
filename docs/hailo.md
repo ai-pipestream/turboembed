@@ -150,24 +150,41 @@ device.
 
   A frame that fails on the device, that is not back after 10 s or that
   HailoRT refuses fails its run with `TURBO_E_RUNTIME` and HailoRT's
-  status. It fails that run only: the session can be written and run
-  again at once, and so can every other session on the device. HailoRT
-  itself takes no more frames on a configured model once it has refused
-  one. So a run that fails releases the configured model before it
-  returns, which cancels the frames it still had in flight and those that
-  waited for the rest of their pass, and the next run or session
-  configures the model again. With up to 64 MiniLM frames
-  in flight the release took at most 132 ms on a Hailo-8 and 74 ms on a
-  Hailo-10H, and configuring again took 1 ms and 57 ms. On a device that
-  stopped answering, the failed run returns once HailoRT's own shutdown
-  has given up on it.
+  status. It does not fail the runs after it: the session can be written
+  and run again at once, and so can every other session on the device.
+  HailoRT itself takes no more frames on a configured model once it has
+  refused one. So a run that fails releases the configured model, which
+  cancels the frames it still had in flight and those that waited for
+  the rest of their pass, and the next run or session configures the
+  model again. With up to 64 MiniLM frames in flight the release took at
+  most 132 ms on a Hailo-8 and 74 ms on a Hailo-10H, and configuring
+  again took 1 ms and 57 ms.
 
   Models loaded from the same HEF share its streams in HailoRT, which
   cancels frames only when the last of them is released. Before that a
-  release waits for its frames, up to ten minutes on a device that
-  stopped answering. So a failed run first releases the other models of
-  its HEF on the device. None of them has a frame in flight, because runs
-  take turns, and each is configured again when it is next used.
+  release waits for its frames. So a failed run first releases the other
+  models of its HEF on the device. None of them has a frame in flight,
+  because runs take turns, and each is configured again when it is next
+  used. With `TURBO_HAILO10H_SCHEDULER_BURST=direct` models share
+  nothing, and the others stay configured. In that mode a Hailo-10H
+  gives back the room of a configured model only when the device is
+  closed, which is when its last context is released. It configured
+  MiniLM 26 times, BGE-small 15 times and BGE-base 5 times and then
+  refused, and each load and each failed run takes one of them.
+
+  A device that goes silent in the middle of a run holds up the release:
+  HailoRT 4.23.0 waits for the frames for 10 s for each place in its
+  queue, eleven minutes in all, before it gives up on them. No run waits
+  that long. The failed one returns after two more seconds, and HailoRT
+  goes on in a thread of its own. Every run fails until the device
+  answers again, and the first one after that works. On a Hailo-8 whose
+  firmware fell silent 60 ms into a run of 64 MiniLM rows, that run
+  failed after 12 s, 10 s of them for its frame, and each later one after
+  1 s. On a Hailo-10H that gave no more answers, runs took 10 to 50 s to
+  fail, because HailoRT itself waits that long for its server on the
+  device. The release of a model whose frames are still out returns once
+  HailoRT is done with them. If the Hailo-8's driver has lost the device,
+  later runs fail at once, and only a new process can use it again.
 
   Session release takes the shared VDevice lock and detaches the jobs
   without waiting for their frames. Each submission reserves its three
@@ -242,8 +259,9 @@ device.
   downloaded; the vectors are `TURBO_PLACE_HOST`. `h2d_bytes` is each
   frame's rows and bias, `d2h_bytes` each frame's hidden states.
   `host_allocs` and `device_allocs` are 0: the backend allocates nothing
-  in a run. What HailoRT allocates inside `run_async` is its own and is
-  not counted.
+  in a run. The exception is the run after a failed one: its
+  `host_allocs` counts the configured model and the frames it makes
+  anew. What HailoRT allocates is its own and is not counted.
 
 ## Bundles
 

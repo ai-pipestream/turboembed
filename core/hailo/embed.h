@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -90,6 +91,13 @@ struct Slot {
     bool second = false; // the row's second copy, on a device whose frames are verified
 };
 
+/* A configured model, and how many frames HailoRT has taken on it and not
+ * called back. A callback can outlive the model, so it shares the count. */
+struct Configured {
+    hailort::ConfiguredInferModel model;
+    std::shared_ptr<std::atomic<int>> frames = std::make_shared<std::atomic<int>>(0);
+};
+
 class FrameReservations;
 
 enum class Execution { Standard, Direct10H, Scheduled10H1, Scheduled10H32 };
@@ -152,16 +160,19 @@ class Model {
     FrameReservations &frames() { return frames_; }
 
     /* Configures the model unless it is configured, for whoever uses
-     * configured() next. Bindings made before a drop serve afterwards: they
-     * hold the streams' names and sizes and the session's buffers. */
+     * configured() next. Fails while HailoRT still releases the last one.
+     * Bindings made before a drop serve afterwards: they hold the streams'
+     * names and sizes and the session's buffers. */
     Failure ready();
-    hailort::ConfiguredInferModel &configured() { return *configured_; }
+    Configured &configured() { return *configured_; }
 
     /* Releases the configured model after a run that failed. That ends the
      * frames the run left in flight, whose callbacks have run when this
-     * returns, if the device still answers. And HailoRT takes no more frames
-     * on a configured model once it has refused a submission or aborted the
-     * streams, so the next run needs a new one in any case (ready). */
+     * returns, if the device still answers. If it does not, HailoRT goes on
+     * waiting for them on a thread of its own. And HailoRT takes no more
+     * frames on a configured model once it has refused a submission or
+     * aborted the streams, so the next run needs a new one in any case
+     * (ready). */
     void drop() noexcept;
     bool direct() const { return mode_ == Execution::Direct10H; }
     bool verify() const { return mode_ != Execution::Standard; }
@@ -207,11 +218,18 @@ class Model {
     Model(std::recursive_mutex &runs, std::vector<Model *> &loaded, FrameReservations &frames)
         : runs_(runs), loaded_(loaded), frames_(frames) {}
 
-    bool same_hef(const Model &other) const;
+    /* Whether HailoRT counts the frames of both together: with its scheduler
+     * on, models of one HEF share its streams. */
+    bool shares(const Model &other) const;
 
     ModelDesc desc_;
     std::shared_ptr<hailort::InferModel> infer_;
-    std::unique_ptr<hailort::ConfiguredInferModel> configured_;
+    std::unique_ptr<Configured> configured_;
+    /* The release of the last configured model, if it took longer than a run
+     * waits for it. On a device that answers it takes 132 ms at most
+     * (docs/hailo.md), and a silent firmware costs a second a control. */
+    std::shared_future<void> leaving_;
+    std::chrono::milliseconds release_wait_{2000};
     Stream rows_, bias_, live_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;
     uint32_t gathered_ = 0;   // what gather last asked of configured_, 0 before it has
@@ -266,6 +284,10 @@ class Session {
 
     uint32_t normalize() const { return rows_.normalize; }
 
+    /* Heap allocations of the last run: none, unless a run before it failed.
+     * Then the model and the slots whose frames did not come back are new. */
+    uint32_t allocs() const { return allocs_; }
+
   private:
     /* A slot with its own memory, bound to the model's streams. */
     Failure open(std::unique_ptr<Slot> &out);
@@ -293,6 +315,7 @@ class Session {
     std::array<size_t, 4> sizes_{}, allocations_{};
     std::vector<std::unique_ptr<Slot>> slots_;
     bool written_ = false;
+    uint32_t allocs_ = 0;
     /* How long a run waits for a frame (frame_timeout, embed.cpp). */
     std::chrono::milliseconds frame_timeout_{0};
 };

@@ -151,6 +151,11 @@ hailo_status ConfiguredInferModel::set_scheduler_threshold(uint32_t frames) {
     gathers.emplace_back(dispatches, frames);
     return HAILO_SUCCESS;
 }
+hailo_status ConfiguredInferModel::shutdown() {
+    if (watch_lock) assert(!observer_can_lock_runs());
+    if (passes) passes->cancel();
+    return HAILO_SUCCESS;
+}
 hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::milliseconds, uint32_t) {
     return throw_on_ready_error ? HAILO_TIMEOUT : HAILO_SUCCESS;
 }
@@ -246,8 +251,8 @@ static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown,
     model->reclaims_refusals_ = !direct && reclaims;
     model->burst_ = model->queue_ = 1;
     model->infer_ = std::make_shared<Source>();
-    model->configured_ = std::make_unique<hailort::ConfiguredInferModel>();
-    model->configured_->m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
+    model->configured_ = std::make_unique<Configured>();
+    model->configured_->model.m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
         if (watch_lock) assert(!observer_can_lock_runs());
         if (passes) passes->cancel();
         if (finish_at_shutdown) {
