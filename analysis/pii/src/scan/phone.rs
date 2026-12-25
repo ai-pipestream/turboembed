@@ -2,7 +2,8 @@
 //! and a national length used under it, or 10 or 11 digits with a space,
 //! hyphen or parenthesis between digits, laid out as a national plan
 //! writes them, or the same digits together right after a phone label
-//! ([`super::phone_layout`]). Separator-delimited prefixes are
+//! ([`super::phone_layout`]). Eight and nine digits need such a label too
+//! ([`super::phone_short`]). Separator-delimited prefixes are
 //! tried longest first. The trunk zero that British and German numbers
 //! show in parentheses, `+44 (0)20 7946 0123`, belongs to the mention but
 //! is not dialled after a calling code, so it is left out of the digits.
@@ -10,6 +11,7 @@
 use turbo_analysis_layers::{PiiEvidence, PiiKind};
 
 use super::phone_layout::Written;
+use super::phone_short;
 use crate::hits::Hits;
 use crate::tables::phone_lengths::plausible_international;
 use crate::text::{on_end, on_number_start};
@@ -97,8 +99,11 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
                 cut.digits <= MAX_DIGITS && plausible_international(run)
             } else {
                 let breaks = breaks & ((1 << cut.digits) - 1);
-                (DOMESTIC_MIN..=DOMESTIC_MAX).contains(&cut.digits)
-                    && Written { digits: run, breaks }.is_phone(text, i, cut.end)
+                let written = Written { digits: run, breaks };
+                match cut.digits {
+                    DOMESTIC_MIN..=DOMESTIC_MAX => written.is_phone(text, i, cut.end),
+                    _ => phone_short::is_phone(&written, text, i, cut.end),
+                }
             };
             length_ok
                 && on_end(text, cut.end)

@@ -1334,6 +1334,12 @@ In what a release holds:
   the forms a sentence uses (`Mój numer paszportu to 123456789`,
   `Passnummeret mitt er ...`, `Číslo mého pasu je ...`). Eight digits after
   a passport label are a `passport-number` unless they are a date (#5075).
+- PII: a `phone` may have eight or nine digits right after a word for a
+  phone (`Tlf. 22 55 01 23`, `Telefon: 601 555 012`, `Puh. 09 555 0123`).
+  Such a number used to be missed, or to be an `fr-siren` or `aba-routing`
+  when it passed their check. `Mit CPR-nummer er 320161-4285` is no `phone`
+  any more, nor are other digits laid out as a birth date and a serial
+  number after a word for a person's number (#5075).
 - On a bundle without a token split head, the part-of-speech (`pos` and
   `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
   `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a

@@ -4,6 +4,7 @@
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind};
 
 use super::national::{JOINERS, on_number_end};
+use super::phone_short::is_named_phone;
 use crate::checksum::fr;
 use crate::hits::Hits;
 use crate::text::{before, on_number_start};
@@ -79,7 +80,8 @@ fn read_nir_groups(text: &str, start: usize, groups: &[usize], out: &mut [u8; 15
 }
 
 /// Scans 9-digit French SIREN numbers: grouped (`ddd ddd ddd` or `ddd-ddd-ddd`)
-/// or bare 9 digits after a `SIREN` label.
+/// or bare 9 digits after a `SIREN` label. Grouped ones right after a word for
+/// a phone are a phone.
 pub(crate) fn scan_fr_siren(text: &str, hits: &mut Hits) {
     let b = text.as_bytes();
     let mut norm = [0u8; 9];
@@ -98,6 +100,7 @@ pub(crate) fn scan_fr_siren(text: &str, hits: &mut Hits) {
         });
         if let Some(end) = end
             && fr::siren(&norm)
+            && (label.is_some() || !is_named_phone(text, i, end))
         {
             let mut facts = [LUHN, LUHN];
             let facts = match label {

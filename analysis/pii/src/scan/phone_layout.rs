@@ -26,7 +26,8 @@ use turbo_analysis_layers::PiiKind;
 use super::reference::is_reference;
 use crate::checksum::mod11::uk_nhs;
 use crate::window::{
-    TenDigits, default_labels, find_any_label, has_kind_label, is_one_of, phone_or_nhs, word_in_front, words_after,
+    TenDigits, default_labels, find_any_label, has_kind_label, is_one_of, names_a_person, phone_or_nhs, word_in_front,
+    words_after,
 };
 
 /// The digits of one candidate and, as bit `n`, whether a separator or a
@@ -171,7 +172,7 @@ const BETWEEN: [&str; 38] = [
 
 impl Written<'_> {
     /// The sizes of the digit groups, first to last.
-    fn groups(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(super) fn groups(&self) -> impl Iterator<Item = usize> + '_ {
         let mut start = 0;
         (1..=self.digits.len())
             .filter(|&at| at == self.digits.len() || self.breaks >> at & 1 == 1)
@@ -193,7 +194,7 @@ impl Written<'_> {
 
     /// Every group has two digits or more, but for a trunk digit alone in
     /// front.
-    fn no_single_digits(&self) -> bool {
+    pub(super) fn no_single_digits(&self) -> bool {
         self.groups().enumerate().all(|(at, size)| size > 1 || at == 0)
     }
 
@@ -254,7 +255,7 @@ impl Written<'_> {
             (11, b'8') => true,
             _ => false,
         };
-        dialled && !joined(text, start, end) && labelled_in_front(text, start)
+        dialled && !joined(text, start, end) && labelled_in_front(text, start, &[])
     }
 
     /// A label right before the number names another number of this many
@@ -264,6 +265,8 @@ impl Written<'_> {
     fn labelled_as_other(&self, text: &str, start: usize, end: usize) -> bool {
         const NHS: u32 = 1 << 3 | 1 << 6;
         const STEUER_ID: u32 = 1 << 2 | 1 << 5 | 1 << 8;
+        /// The birth date and the rest of a Nordic or Czech number.
+        const BIRTH_DATE: u32 = 1 << 6;
         let labelled = |kind| {
             default_labels(kind).iter().any(|label| find_any_label(text, start, &[label.as_bytes()], true).is_some())
         };
@@ -274,6 +277,7 @@ impl Written<'_> {
                         && phone_or_nhs(text, start, end) == Some(TenDigits::Nhs))
             }
             (11, STEUER_ID) => labelled(PiiKind::DeSteuerId),
+            (10 | 11, BIRTH_DATE) => names_a_person(text, start, end),
             _ => false,
         }
     }
@@ -316,18 +320,20 @@ pub(super) fn is_phone_not_nhs(text: &str, start: usize, end: usize) -> bool {
 /// Whether the last word before `start`, past words like `number is`, is a
 /// phone label of one word or `my number`. `contact` is none here: it names
 /// a record as often (`Contact 2025550143`).
-fn labelled_in_front(text: &str, start: usize) -> bool {
+/// Neither is a word in `except`.
+pub(super) fn labelled_in_front(text: &str, start: usize, except: &[&str]) -> bool {
     let Some((word, from)) = word_in_front(text, start, &BETWEEN) else { return false };
     let mine = || {
         word.eq_ignore_ascii_case("my")
             && words_after(&text[from + word.len()..], 1).first().is_some_and(|w| w.eq_ignore_ascii_case("number"))
     };
-    (!word.eq_ignore_ascii_case("contact") && is_one_of(word, default_labels(PiiKind::Phone))) || mine()
+    !is_one_of(word, except)
+        && ((!word.eq_ignore_ascii_case("contact") && is_one_of(word, default_labels(PiiKind::Phone))) || mine())
 }
 
 /// No other number stands next to `start..end`, on the same line and with
 /// only blanks between, and none before a slash (`2/6218 159054`).
-fn apart(text: &str, start: usize, end: usize) -> bool {
+pub(super) fn apart(text: &str, start: usize, end: usize) -> bool {
     let blank = [' ', '\t'];
     let digit = |c: char| c.is_ascii_digit();
     let before = text[..start].trim_end_matches(blank);
@@ -343,7 +349,7 @@ fn follows_digits(text: &str, start: usize) -> bool {
 
 /// A hyphen joins the candidate to a token with a digit in it, before or
 /// after: it is a piece of a longer identifier (`02-00-5E-10-00-00-00-FF`).
-fn joined(text: &str, start: usize, end: usize) -> bool {
+pub(super) fn joined(text: &str, start: usize, end: usize) -> bool {
     let b = text.as_bytes();
     let token = |c: &&u8| c.is_ascii_alphanumeric();
     let digit = |c: &u8| c.is_ascii_digit();

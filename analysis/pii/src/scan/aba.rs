@@ -1,9 +1,11 @@
 //! ABA routing transit numbers, `BankingPiiExtractor`: nine contiguous
 //! digits with an allocated prefix (00 to 12, 21 to 32, 61 to 72, 80) and
-//! a check digit under the weights 3, 7, 1. All zeros are refused.
+//! a check digit under the weights 3, 7, 1. All zeros are refused, and so is
+//! a number the text calls a phone right before it.
 
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind};
 
+use super::phone_short::is_named_phone;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start};
 
@@ -19,7 +21,8 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
             && b[i..end].iter().all(u8::is_ascii_digit)
             && on_number_end(text, end)
             && allocated(b[i], b[i + 1])
-            && check_digit(&b[i..end]);
+            && check_digit(&b[i..end])
+            && !is_named_phone(text, i, end);
         if found {
             hits.add_text(
                 text,

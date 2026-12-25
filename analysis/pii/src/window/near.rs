@@ -202,18 +202,58 @@ pub(crate) enum TenDigits {
 /// phone label elsewhere: `number` in languages without NHS numbers, `ring`.
 const PHONE_NUMBER_WORDS: [&str; 5] = ["numero", "n\u{fa}mero", "num\u{e9}ro", "nummer", "ring"];
 
+/// Whether `word` is a phone label of one word.
+fn is_phone_word(word: &str) -> bool {
+    default_label_phrases(PiiKind::Phone).iter().any(|p| p.len() == 1 && is_one_of(word, p))
+}
+
 /// Whether the digits over `start..end` are named as a phone or as an NHS
-/// number in their sentence. The nearest word decides, and one before the
-/// number comes first.
+/// number in their sentence.
 pub(crate) fn phone_or_nhs(text: &str, start: usize, end: usize) -> Option<TenDigits> {
-    let named = |word: &&str| {
+    nearest(text, start, end, |word| {
         if word.eq_ignore_ascii_case("nhs") {
             return Some(TenDigits::Nhs);
         }
-        let phone = default_label_phrases(PiiKind::Phone).iter().any(|p| p.len() == 1 && is_one_of(word, p));
-        (phone || is_one_of(word, &PHONE_NUMBER_WORDS)).then_some(TenDigits::Phone)
+        (is_phone_word(word) || is_one_of(word, &PHONE_NUMBER_WORDS)).then_some(TenDigits::Phone)
+    })
+}
+
+/// Words for the number a register gives a person, in the languages that
+/// write it as a birth date and more digits (`070761-4285`).
+const PERSON_WORDS: [&str; 17] = [
+    "cpr",
+    "cprnr",
+    "cprnummer",
+    "personnummer",
+    "personnumret",
+    "personnummeret",
+    "personnr",
+    "samordningsnummer",
+    "f\u{f8}dselsnummer",
+    "f\u{f8}dselsnummeret",
+    "f\u{f8}dselsnr",
+    "henkil\u{f6}tunnus",
+    "henkil\u{f6}tunnukseni",
+    "henkil\u{f6}tunnuksen",
+    "rodn\u{e9}",
+    "rodn\u{e9}ho",
+    "pesel",
+];
+
+/// Whether the sentence calls the digits over `start..end` a person's
+/// number, and no phone word stands nearer.
+pub(crate) fn names_a_person(text: &str, start: usize, end: usize) -> bool {
+    let named = |word: &str| {
+        let person = is_one_of(word, &PERSON_WORDS);
+        (person || is_phone_word(word)).then_some(person)
     };
-    if let Some(found) = sentence_before(text, start, BEFORE).iter().rev().find_map(named) {
+    nearest(text, start, end, named) == Some(true)
+}
+
+/// What `named` says of the nearest word in the sentence of `start..end`
+/// that it knows. A word before the number comes first.
+fn nearest<T>(text: &str, start: usize, end: usize, named: impl Fn(&str) -> Option<T>) -> Option<T> {
+    if let Some(found) = sentence_before(text, start, BEFORE).iter().rev().find_map(|word| named(word)) {
         return Some(found);
     }
     let after = sentence_after(text, end, AFTER);
@@ -231,8 +271,9 @@ pub(crate) fn word_in_front<'t>(text: &'t str, start: usize, between: &[&str]) -
     for (skipped, word) in words.iter().rev().enumerate() {
         let from = word.as_ptr() as usize - text.as_ptr() as usize;
         let gap = &text[from + word.len()..next];
-        let joined =
-            gap.chars().all(|c| whitespace(c) || matches!(c, ':' | '#' | '=' | '(' | '.' | '\u{b0}' | '\u{ba}'));
+        let joined = gap.chars().all(|c| {
+            whitespace(c) || matches!(c, ':' | '#' | '=' | '(' | '.' | '\u{b0}' | '\u{ba}' | '\u{a0}' | '\u{202f}')
+        });
         if !joined || ends_sentence(word, gap) {
             return None;
         }

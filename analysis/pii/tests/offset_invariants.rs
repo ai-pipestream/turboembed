@@ -7,7 +7,7 @@ use turbo_analysis::{Analyzer, Document, OffsetTable, ViewId};
 use turbo_goldens::invariants::check_document;
 use turbo_pii::{Pack, Pii, PiiDetector};
 
-fn challenging_texts() -> [&'static str; 16] {
+fn challenging_texts() -> [&'static str; 17] {
     [
         "email me at user@example.com please",
         "card 4111-1111-1111-1111 expires",
@@ -30,6 +30,7 @@ fn challenging_texts() -> [&'static str; 16] {
         "\u{feff}Lindenstra\u{df}e\u{a0}5, 10969\u{a0}Berlin, Berliner\u{a0}Stra\u{df}e\u{202f}7a\u{feff}",
         "12\u{a0}rue de l\u{2019}\u{c9}glise, Calle\u{a0}de Alcal\u{e1},\u{a0}n.\u{ba}\u{a0}42, C/\u{a0}\u{c9}bano 3",
         "\u{feff}\u{10c}\u{ed}slo pasu\u{a0}je 12345678\u{feff}, zadzwo\u{144}\u{a0}pod 4155 550 123, passini numero\u{a0}AB1234567\u{142}",
+        "\u{feff}\u{141}\u{f3}d\u{17a}, tel.\u{a0}(22) 555 01 23\u{142}, puh.\u{a0}09 555 0123\u{e4}, tlf.\u{202f}22 55 01 23\u{feff}",
     ]
 }
 

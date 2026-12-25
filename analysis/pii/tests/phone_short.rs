@@ -1,0 +1,187 @@
+//! Phones of eight and nine digits, which only a word for a phone right
+//! before them tells from other numbers, and numbers of persons in the
+//! layout of a phone.
+//!
+//! No number belongs to a person: the phones are made up, and so are the
+//! persons' numbers, whose day 32 or month 13 no birth date has.
+
+mod support;
+
+use support::*;
+use turbo_pii::{Extractor, Pack, PiiDetector, PiiKind};
+
+const PHONES: [&str; 48] = [
+    // Poland and the Czech Republic: nine digits.
+    "Tel. 22 555 01 23",
+    "Telefon: 601 555 012",
+    "tel. kom. 601 555 012",
+    "Telefon kom\u{f3}rkowy: 601-555-012",
+    "Numer telefonu: 601 555 012",
+    "M\u{f3}j numer telefonu to 22 555 01 23.",
+    "Zadzwo\u{144} do mnie: 601 555 012.",
+    "Tel. (22) 555 01 23",
+    "Tel. 12 555 01 23",
+    "tel.: 22 5550123",
+    "Telefon 601555012",
+    "Faks 22 555 01 24",
+    "Moje telefonn\u{ed} \u{10d}\u{ed}slo je 601 555 012.",
+    "\u{10c}\u{ed}slo telefonu: 222 555 012",
+    "Mobil: 601 555 012",
+    "Volejte na \u{10d}\u{ed}slo 601 555 012.",
+    "Telefon: 601 555 012 (Praha)",
+    "Telefon: 601 555 012, 777 555 013",
+    // Denmark and Norway: eight.
+    "Mit telefonnummer er 32 55 01 23.",
+    "Telefon: 32 55 01 23",
+    "Tlf. 32 55 01 23",
+    "Tlf. 3255 0123",
+    "Tlf. 32550123",
+    "Tlf. 32-55-01-23",
+    "Tlf: 22 55 01 23",
+    "Mobil: 412 34 567",
+    "Ring meg p\u{e5} mobil 412 34 567!",
+    "Telefonnummeret mitt er 22 55 01 23.",
+    "Telefon 800 12 345",
+    // Finland and Sweden: a trunk zero.
+    "Puh. 09 555 0123",
+    "Puh. (09) 555 0123",
+    "Puhelin 095550123",
+    "Puhelinnumeroni on 09 555 0123.",
+    "Telefon: 08-555 01 23",
+    "Telefon 08-12 34 56",
+    "Tel 031-12 34 56",
+    "Mitt telefonnummer \u{e4}r 0470-123 45.",
+    // Spain, Portugal, Belgium and Germany.
+    "Tel\u{e9}fono: 612 345 678",
+    "Mi m\u{f3}vil es 612 34 56 78.",
+    "Tel. 91 234 56 78",
+    "Telefone: 21 123 45 67",
+    "Telefon 030 123456",
+    "Telefoon: 02 555 01 23",
+    // English, for a number with groups.
+    "Call me on 22 55 01 23.",
+    // Offsets after letters outside ASCII and a byte order mark.
+    "\u{feff}\u{17b}\u{f3}\u{142}\u{107}, tel.\u{a0}22 555 01 23",
+    "\u{feff}P\u{e4}iv\u{e4}\u{e4}, puh.\u{a0}09 555 0123",
+    "\u{feff}Bl\u{e5}b\u{e6}r, tlf.\u{a0}22 55 01 23\u{feff}",
+    "\u{feff}\u{10c}\u{ed}slo telefonu:\u{a0}601 555 012\u{201c}",
+];
+
+const NOT_PHONES: [&str; 38] = [
+    // No word for a phone right before them.
+    "22 555 01 23",
+    "601 555 012",
+    "32 55 01 23",
+    "Kod 601 555 012",
+    "Zam\u{f3}wienie 601 555 012",
+    "601 555 012 (telefon)",
+    "Kontakt 601 555 012",
+    "Contact 601 555 012",
+    "Telefon zosta\u{142} sprzedany za 601 555 012",
+    "Telefon. Ordrenummer 22 55 01 23",
+    "Telefon og 22 55 01 23",
+    "Mobilisering 22 55 01 23",
+    // Dates, years, opening hours and amounts.
+    "Telefon 20240315",
+    "Telefon 15032024",
+    "Telefon 15-03-2024",
+    "Telefon 2024-03-15",
+    "Telefon 2019-2020",
+    "Telefon 09-12 13-15",
+    "Telefon 08-16 09-14",
+    "Telefon 200 000 000",
+    "Telefon 1 234 567",
+    "Telefon 601 555 012,50",
+    "Telefon 601 555.012",
+    // Longer numbers, and pieces of one.
+    "Telefon 1234 5678 9012 3456",
+    "Tel. 22 555 01 23-7",
+    "Tel. A7-601-555-012",
+    // Groups no plan writes.
+    "Tel. 6 0 1 5 5 5 0 1",
+    "Tel. 601 5550 12",
+    "Tel. 6015 55012",
+    "Tel. 00 555 01 23",
+    "Telefon 123 456 789",
+    "Telefon 12 34 56 78",
+    "Tlf. 12345678",
+    "Telefon 123456789",
+    // Nine digits together after an English word are a mistyped number.
+    "Call 202555014",
+    "My number is 202555014",
+    "Fax 202555014",
+    "Phone 25550143",
+];
+
+/// The digits in the text, from the first to the last of the first number.
+fn first_number(text: &str) -> &str {
+    let start = text.find(|c: char| c.is_ascii_digit()).unwrap();
+    let start = start - usize::from(text[..start].ends_with('('));
+    let rest = &text[start..];
+    let len = rest
+        .char_indices()
+        .take_while(|(_, c)| c.is_ascii_digit() || matches!(c, ' ' | '-' | '(' | ')'))
+        .filter(|(_, c)| c.is_ascii_digit())
+        .last()
+        .unwrap()
+        .0;
+    &rest[..=len]
+}
+
+fn phones() -> PiiDetector {
+    only(Extractor::Cursor, &[PiiKind::Phone])
+}
+
+#[test]
+fn eight_and_nine_digits_right_after_a_word_for_a_phone() {
+    let wrong: Vec<_> = PHONES
+        .iter()
+        .map(|text| (text, covered(&phones(), text)))
+        .filter(|(text, found)| *found != [first_number(text)])
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn eight_and_nine_digits_that_are_no_phone() {
+    let wrong: Vec<_> =
+        NOT_PHONES.iter().map(|text| (text, covered(&phones(), text))).filter(|(_, c)| !c.is_empty()).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_named_phone_is_no_company_or_routing_number() {
+    // Nine digits that pass the Luhn check of a SIREN.
+    assert_eq!(kinds(&wide(), "601 555 014"), ["fr-siren"]);
+    assert_eq!(kinds(&wide(), "Telefon: 601 555 014"), ["phone"]);
+    assert_eq!(kinds(&pack(Pack::EuIdentity), "SIREN 601 555 014"), ["fr-siren"]);
+    // Nine digits that pass the check of a routing number.
+    assert_eq!(kinds(&pack(Pack::Payment), "222555016"), ["aba-routing"]);
+    assert_eq!(kinds(&wide(), "Telefon: 222555016"), ["phone"]);
+    assert_eq!(kinds(&pack(Pack::Payment), "Routing number 222555016"), ["aba-routing"]);
+}
+
+#[test]
+fn the_number_of_a_person_is_no_phone() {
+    for text in [
+        "Mit CPR-nummer er 320161-4285.",
+        "CPR 320161-4285",
+        "CPR-nr. 320161 4285",
+        "320161-4285 (CPR)",
+        "Mitt personnummer \u{e4}r 641332-3234.",
+        "Personnummer: 641332 3234",
+        "Fods.: 1964, personnummer 641332-3234",
+        "F\u{f8}dselsnummeret mitt er 321399 55131.",
+        "Moje rodn\u{e9} \u{10d}\u{ed}slo je 736332 5163.",
+        "Telefonen er 22 55 01 23, mit CPR-nummer 320161-4285",
+    ] {
+        let found = covered(&phones(), text);
+        assert!(found.iter().all(|f| f.starts_with("22 ")), "{text}: {found:?}");
+    }
+    // A phone word nearer to the number, or no word for a person's number.
+    for text in ["CPR og telefon: 320161-4285", "Mit nummer er 320161-4285.", "CPR 1234, telefon 320 161 4285"] {
+        assert_eq!(kinds(&phones(), text), ["phone"], "{text}");
+    }
+    // Other layouts stay a phone after the word.
+    assert_eq!(covered(&phones(), "CPR-kontoret 08-555 010 23"), ["08-555 010 23"]);
+}

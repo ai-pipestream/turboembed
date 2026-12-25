@@ -955,6 +955,23 @@ out, how many there are, and the label near them.
   `Tel: 02079460958`, `My number is 2025550143`), with at most two words
   such as `number is` or `me at` between them. `contact` does not count
   there, nor do numbers no plan dials: a Unix time, or a date and an hour.
+- `phone` with eight or nine digits (`analysis/pii/src/scan/phone_short.rs`)
+  needs a phone label right before it, with at most two words such as
+  `numer`, `er` or `do mnie` between: `Tel. 22 555 01 23` and
+  `Zadzwoń do mnie: 601 555 012` (Poland), `Mobil: 601 555 012` (Czech
+  Republic), `Tlf. 22 55 01 23`, `Mobil: 412 34 567` (Denmark and Norway),
+  `Puh. 09 555 0123` (Finland), `Telefon 08-12 34 56` (Sweden),
+  `Teléfono: 612 345 678` (Spain). The digits stand in the groups of the
+  module's table or behind a trunk `0`, or together (`Telefon 601555012`),
+  but not together after an English word: `Call 202555014` lacks a digit.
+  Not read: dates and years (`Telefon 15032024`), opening hours (`Telefon
+  09-12 13-15`), amounts (`601 555 012,50`), and digits with another number
+  right next to them. Nine digits that such a label names are no `fr-siren`
+  and no `aba-routing`, whose check one number in ten passes.
+- Ten or eleven digits with their only separator after the sixth
+  (`320161-4285`) are no phone where the nearest word that says what they
+  are is one for a person's number: `CPR`, `personnummer`, `fødselsnummer`,
+  `henkilötunnus`, `rodné číslo` or `PESEL`.
 - `phone` with a `+`: a trunk zero in parentheses after the calling code,
   as in `+44 (0)20 7946 0123` or `+49 (0)30 23125 123`, is part of the
   mention and left out of the normalized number (`+442079460123`), because
@@ -982,15 +999,15 @@ out, how many there are, and the label near them.
   after a plain `Booking` or `Ticket` when they start with 0.
 - Not found without a phone label: numbers in other groups
   (`4155 550 123`, `55 55 50 12 34`, `1300 12 34 56`), numbers that start
-  with 1 (`123-456-7890`), numbers with nine digits, and ten digits with no
-  separator. Three real prefixes written 3-3-4 are left out as well. Mexico
+  with 1 (`123-456-7890`), numbers with eight or nine digits, and ten digits
+  with no separator. Three real prefixes written 3-3-4 are left out as well. Mexico
   and India assign 999, but the NHS keeps `999 000 0000` to `999 999 9999`
   for tests; 990 and 891 to 899 look like any batch number
   (`899-100-2000`). An order or reservation number and a phone right after
   that word look the same too (`Reservation: 212-555-0123`). A phone label
-  brings all of them back but the nine digits. The second of two numbers
-  with no separator after one label is not found
-  (`Call 2025550143 or 2025550187`).
+  brings all of them back. The second of two numbers after one label is not
+  found when it has no separator (`Call 2025550143 or 2025550187`) or eight
+  or nine digits (`Tel. 22 555 01 23, 22 555 01 24`).
 - `card`: the number of digits has to be one the network behind the first
   digits issues: Visa 13, 16 or 19 (18 in the former Switch ranges),
   American Express 15, Mastercard 16, JCB and Mir 16 to 19, Diners Club 14
