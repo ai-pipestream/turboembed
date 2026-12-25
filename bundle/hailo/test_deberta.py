@@ -17,14 +17,19 @@ import export_deberta
 from deberta import FixedEncoder
 
 
+@torch.no_grad()
 def small_model():
     torch.manual_seed(403)
-    return DebertaV2Model(DebertaV2Config(
+    model = DebertaV2Model(DebertaV2Config(
         vocab_size=64, hidden_size=32, num_hidden_layers=3, num_attention_heads=4,
         intermediate_size=64, max_position_embeddings=32, relative_attention=True,
         position_buckets=16, max_relative_positions=32, pos_att_type=["p2c", "c2p"],
         share_att_key=True, position_biased_input=False, type_vocab_size=0, norm_rel_ebd="layer_norm",
     )).eval()
+    for module in model.modules():
+        if isinstance(module, nn.Linear):
+            module.bias.normal_(std=0.1)  # zero in a new model, and in no checkpoint
+    return model
 
 
 @torch.no_grad()
@@ -48,6 +53,41 @@ def inputs(model, fixed, ids, mask):
     length = ids.shape[1]
     bias = ((mask.float() - 1) * 100)[:, None, None, :].expand(1, 4, length, length)
     return model.embeddings.word_embeddings(ids), bias, mask.float().unsqueeze(-1).expand(-1, -1, fixed.live_width)
+
+
+@torch.no_grad()
+def queries_and_keys(fixed, feeds):
+    """The queries and the keys of every block, [heads, count, width] each,
+    for the words of these feeds."""
+    blocks = [([], []) for _ in fixed.layers]
+    for rows, bias, live in feeds:
+        words = live[0, :, 0] > 0
+        x = fixed.embedding_norm(rows) * live[:, :, :rows.shape[-1]]
+        for block, (queries, keys) in zip(fixed.layers, blocks):
+            q, k, _ = block.scores(x, bias, live[..., :block.heads * x.shape[1]])
+            queries.append(q[0][:, words])
+            keys.append(k[0][:, words])
+            x = block(x, bias, live)
+    return [[torch.cat(rows, 1).double() for rows in block] for block in blocks]
+
+
+def loudness(rows):
+    """The root mean square of each channel of each head."""
+    return rows.square().mean(1).sqrt()
+
+
+def scores_from_8_bits(queries, keys):
+    """What 8-bit queries and keys, one range each for all heads, cost their
+    products: the error as a share of what tells the scores of a query apart."""
+    def rounded(x):
+        step = (x.max() - x.min()) / 255
+        return (x / step).round() * step
+
+    def apart(scores):
+        return scores - scores.mean(-1, keepdim=True)
+
+    exact, rough = (apart(q @ k.transpose(1, 2)) for q, k in ((queries, keys), (rounded(queries), rounded(keys))))
+    return ((rough - exact).norm() / exact.norm()).item()
 
 
 class FixedEncoderTest(unittest.TestCase):
@@ -84,7 +124,7 @@ class FixedEncoderTest(unittest.TestCase):
         ids = torch.randint(64, (8, 12))
         masks = (torch.arange(12)[None, :] < torch.arange(5, 13)[:, None]).long()
         passages = [(i[None], m[None], inputs(model, fixed, i[None], m[None])) for i, m in zip(ids, masks)]
-        spans = fixed.center_keys(feed for _, _, feed in passages)
+        spans = fixed.ready_scores(feed for _, _, feed in passages)
         # The blocks without such a vector keep their keys.
         self.assertEqual([after < span for span, after in spans], [False, False, True])
         self.assertGreater(spans[2][0], 1000)
@@ -92,8 +132,66 @@ class FixedEncoderTest(unittest.TestCase):
         for i, mask, feed in passages:
             reference = upstream(input_ids=i, attention_mask=mask).last_hidden_state
             torch.testing.assert_close(fixed(*feed).double(), reference, rtol=1e-4, atol=1e-4)
+        self.assert_even(fixed, [feed for _, _, feed in passages])
         for name, tensor in model.state_dict().items():
             self.assertTrue(torch.equal(tensor, before[name]), name)
+
+    def assert_even(self, fixed, feeds):
+        """All channels of a head are about as loud as each other, and the
+        sum over them, which a zero point multiplies, not much louder. With
+        the strongest direction in every channel's plus it would be sqrt(8)
+        times as loud or more."""
+        for block, both in enumerate(queries_and_keys(fixed, feeds)):
+            for name, rows in zip(("queries", "keys"), both):
+                with self.subTest(block=block, rows=name):
+                    channels = loudness(rows)
+                    self.assertLess((channels.amax(1) / channels.amin(1)).max().item(), 1.5)
+                    self.assertLess((loudness(rows.sum(2, keepdim=True))[:, 0] / channels.amin(1)).max().item(), 2)
+
+    @torch.no_grad()
+    def test_the_channels_of_a_head_become_equally_loud(self):
+        """Without it one loud channel of the queries and another of the keys
+        leave all others a few of the 255 steps."""
+        model = small_model()
+        for layer, louder in zip(model.encoder.layer, (1, 40, 40)):
+            attention = layer.attention.self
+            for projection, channel in ((attention.query_proj, 9), (attention.key_proj, 14)):
+                for values in (projection.weight, projection.bias):
+                    values[channel] *= louder
+        before = copy.deepcopy(model.state_dict())
+        fixed = FixedEncoder(model, 12).eval()
+        ids = torch.randint(64, (16, 12))
+        masks = (torch.arange(12)[None, :] < torch.arange(5, 13).repeat(2)[:, None]).long()
+        feeds = [inputs(model, fixed, i[None], m[None]) for i, m in zip(ids, masks)]
+        old = queries_and_keys(fixed, feeds)
+        states = [fixed(*feed) for feed in feeds]
+        spans = fixed.ready_scores(feeds)
+        self.assertEqual([after < span for span, after in spans], [False] * 3)  # only the basis is new
+        for state, feed in zip(states, feeds):
+            torch.testing.assert_close(fixed(*feed), state, rtol=1e-4, atol=1e-4)
+        for block, (was, now) in enumerate(zip(old, queries_and_keys(fixed, feeds))):
+            with self.subTest(block=block):
+                torch.testing.assert_close(now[0] @ now[1].transpose(1, 2), was[0] @ was[1].transpose(1, 2), rtol=1e-4, atol=1e-4)
+                self.assertLess(scores_from_8_bits(*now), scores_from_8_bits(*was) / (1 if block == 0 else 10))
+        self.assert_even(fixed, feeds)
+        for name, tensor in model.state_dict().items():
+            self.assertTrue(torch.equal(tensor, before[name]), name)
+
+    @torch.no_grad()
+    def test_fewer_words_than_channels_are_enough(self):
+        model = small_model()
+        fixed = FixedEncoder(model, 12).eval()
+        ids = torch.randint(64, (1, 12))
+        few, all_words = (inputs(model, fixed, ids, (torch.arange(12)[None] < n).long()) for n in (3, 12))
+        state = fixed(*all_words)
+        fixed.ready_scores([few])
+        torch.testing.assert_close(fixed(*all_words), state, rtol=1e-4, atol=1e-4)
+
+    def test_a_head_width_without_an_even_mix_is_refused(self):
+        model = small_model()
+        model.encoder.layer[0].attention.self.attention_head_size = 12
+        with self.assertRaisesRegex(ValueError, "power of two"):
+            FixedEncoder(model, 12)
 
 
 class ExportTest(unittest.TestCase):

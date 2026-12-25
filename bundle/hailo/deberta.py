@@ -86,6 +86,8 @@ class Attention(nn.Module):
         attention = block.attention.self
         self.heads = attention.num_attention_heads
         self.width = attention.attention_head_size
+        if self.width & (self.width - 1):
+            raise ValueError("expected a head width that is a power of two")
         self.query = attention.query_proj
         self.key = attention.key_proj
         self.value = attention.value_proj
@@ -115,15 +117,15 @@ class Attention(nn.Module):
         scale = math.sqrt(3 * self.width)
         c2p = self.c2p(x, live) / scale
         p2c = self.p2c(x, live) / scale
-        return q, torch.matmul(q, k.transpose(-2, -1) / scale) + (c2p + p2c) + bias
+        return q, k, torch.matmul(q, k.transpose(-2, -1) / scale) + (c2p + p2c) + bias
 
-    def center_keys(self, queries, best):
+    def center_keys(self, queries, keys, best):
         """Takes one vector a head from all of its keys: the one whose product
-        with a query comes closest to that query's best score. queries is
-        [heads, count, width], best the largest score of each. All scores of
-        a query move by the same, so no share changes. Returns the span of the
-        best scores before and after, and keeps the keys as they are when the
-        span would not at least halve."""
+        with a query comes closest to that query's best score. queries and
+        keys are [heads, count, width], best the largest score of each query.
+        All scores of a query move by the same, so no share changes. Returns
+        the keys then, and the span of the best scores before and after. Keeps
+        the keys as they are when the span would not at least halve."""
         q, best = queries.double(), best.double()
         square = q.transpose(1, 2) @ q
         # A little ridge: a head's queries need not span all of its width.
@@ -132,20 +134,60 @@ class Attention(nn.Module):
         moved = best - torch.einsum("hnd,hd->hn", q, shared)
         before, after = ((x.max() - x.min()).item() for x in (best, moved))
         if after > before / 2:
-            return before, before
+            return keys, (before, before)
         # The content product divides by the scale after the key's bias. The
         # p2c term has the key projection in its own table and keeps it, and
         # so does the checkpoint's module, which this block was made from.
+        shared = (shared * math.sqrt(3 * self.width)).to(self.key.bias.dtype)
         self.key = copy.deepcopy(self.key)
-        self.key.bias -= (shared * math.sqrt(3 * self.width)).reshape(-1).to(self.key.bias.dtype)
-        return before, after
+        self.key.bias -= shared.reshape(-1)
+        return keys - shared[:, None], (before, after)
+
+    def even_out(self, queries, keys):
+        """Gives every head another basis for its queries and its keys. Their
+        products stay the same, and all channels of both become about equally
+        loud. queries and keys are [heads, count, width].
+
+        The chip has one 8-bit range for all queries of a block and one for
+        all keys, so that a few loud channels leave the others few steps. In
+        the last block of GLiNER multilingual v2.1 that rounding was a fifth
+        of what tells the scores of a query apart, and is a hundredth now."""
+        def factor(x):
+            square = x.transpose(1, 2) @ x / x.shape[1]
+            # A little ridge: a head need not use all of its width.
+            ridge = 1e-3 * square.diagonal(dim1=1, dim2=2).mean(1)[:, None, None]
+            return torch.linalg.cholesky(square + ridge * torch.eye(self.width, dtype=x.dtype))
+
+        query, key = factor(queries.double()).transpose(1, 2), factor(keys.double())
+        # In the basis of the singular vectors no channel goes with another,
+        # and a channel is as loud in the queries as in the keys. A Hadamard
+        # matrix then puts an equal part of each into every channel. All of
+        # its signs are plus for the first, so the weakest one goes there: the
+        # sum over the channels stays small, which a zero point multiplies.
+        directions, loudness, _ = torch.linalg.svd(query @ key)
+        mix = torch.ones(1, 1, dtype=torch.float64)
+        while len(mix) < self.width:
+            mix = torch.cat((torch.cat((mix, mix), 1), torch.cat((mix, -mix), 1))) / math.sqrt(2)
+        basis = torch.linalg.solve(query, directions.flip(2)) * loudness.flip(1).sqrt()[:, None] @ mix
+        # The tables of both position terms keep the checkpoint's projections.
+        self.query = self.turned(self.query, basis.transpose(1, 2))
+        self.key = self.turned(self.key, torch.linalg.inv(basis))
+
+    def turned(self, projection, by):
+        """The projection with the outputs of every head multiplied by its matrix."""
+        linear = copy.deepcopy(projection)
+        for name in ("weight", "bias"):
+            values = getattr(projection, name)
+            by_head = values.double().reshape(self.heads, self.width, -1)
+            getattr(linear, name).copy_((by @ by_head).reshape(values.shape))
+        return linear
 
     def forward(self, x, bias, live):
         length = x.shape[1]
         live = live[..., :self.heads * length]
         query_live = live.reshape(1, length, self.heads, length).transpose(1, 2)
         # An excluded query has uniform attention in the upstream encoder.
-        prob = torch.softmax(self.scores(x, bias, live)[1] * query_live, dim=-1)
+        prob = torch.softmax(self.scores(x, bias, live)[2] * query_live, dim=-1)
         context = torch.matmul(prob, self.heads_of(self.value(x))).transpose(1, 2).reshape_as(x)
         attention = self.output(context, x)
         return self.feed_forward(self.intermediate(attention), attention)
@@ -172,19 +214,26 @@ class FixedEncoder(nn.Module):
         self.layers = nn.ModuleList(Attention(block, relative, offsets) for block in model.encoder.layer)
 
     @torch.no_grad()
-    def center_keys(self, passages):
-        """Attention.center_keys in every block, over the queries of these
-        passages: (word_rows, attn_bias, live) of each. Returns the spans."""
-        seen = [([], []) for _ in self.layers]
+    def ready_scores(self, passages):
+        """Attention.center_keys and then Attention.even_out in every block,
+        over the words of these passages: (word_rows, attn_bias, live) of
+        each. No state changes. Returns the spans of center_keys."""
+        seen = [([], [], []) for _ in self.layers]
         for word_rows, attn_bias, live in passages:
             kept = live[0, :, 0] > 0
             x = self.embedding_norm(word_rows) * live[..., :word_rows.shape[-1]]
-            for layer, (queries, best) in zip(self.layers, seen):
-                q, scores = layer.scores(x, attn_bias, live[..., :layer.heads * x.shape[1]])
-                queries.append(q[0][:, kept])
-                best.append(scores[0].amax(-1)[:, kept])
+            for layer, lists in zip(self.layers, seen):
+                q, k, scores = layer.scores(x, attn_bias, live[..., :layer.heads * x.shape[1]])
+                for rows, values in zip(lists, (q[0], k[0], scores[0].amax(-1))):
+                    rows.append(values[:, kept])
                 x = layer(x, attn_bias, live)
-        return [layer.center_keys(torch.cat(q, 1), torch.cat(b, 1)) for layer, (q, b) in zip(self.layers, seen)]
+        spans = []
+        for layer, lists in zip(self.layers, seen):
+            queries, keys, best = (torch.cat(rows, 1) for rows in lists)
+            keys, span = layer.center_keys(queries, keys, best)
+            layer.even_out(queries, keys)
+            spans.append(span)
+        return spans
 
     def forward(self, word_rows, attn_bias, live):
         x = self.embedding_norm(word_rows) * live[..., :word_rows.shape[-1]]

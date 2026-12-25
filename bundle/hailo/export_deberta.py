@@ -102,7 +102,7 @@ def export(bundle, calibration, out, seq, frames=None):
     if not passages:
         raise ValueError("at least one calibration passage is required")
     passages = [(torch.tensor([ids + [0] * (seq - len(ids))]), torch.arange(seq).unsqueeze(0) < len(ids)) for ids in passages]
-    for block, (before, after) in enumerate(fixed.center_keys(inputs(*passage) for passage in passages)):
+    for block, (before, after) in enumerate(fixed.ready_scores(inputs(*passage) for passage in passages)):
         if after < before:
             print(f"block {block}: keys centred, best attention scores span {after:.1f} and not {before:.1f}")
 
