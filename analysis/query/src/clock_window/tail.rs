@@ -280,6 +280,124 @@ pub(crate) fn include_word_before_day_range(text: &str, starts: &[u32], ends: &[
     if before.bytes().any(|b| b.is_ascii_alphabetic()) { starts[lo - 1] as usize } else { start }
 }
 
+/// Words that head a length and build no move on an anchor day, or
+/// bound it as a comparison: mirroring the grammar's standalone and
+/// head words (`move_anchor.rs`), they are never the free word a window
+/// may pull in before a length.
+const LENGTH_HEAD_WORDS: &[&str] = &[
+    "every", "each", "cada", "elke", "iedere", "within", "binnen", "max", "maximum", "min", "om", "next", "last",
+    "past", "than", "dan", "more", "less", "fewer", "lower", "higher", "greater", "under", "below", "over", "above",
+    "least", "most", "mas", "menos", "minimo", "maximo", "meer", "minder", "langer", "korter", "at", "to", "no", "not",
+];
+
+/// Amount words of the duration rules (`move_anchor.rs`): a length
+/// under one is bare, so the word before a window that opens on a
+/// length is never one of them.
+const AMOUNT_WORDS: &[&str] = &[
+    "a", "an", "few", "some", "several", "couple", "unos", "unas", "algunos", "algunas", "varios", "varias", "par",
+    "paar", "wat", "enige", "enkele", "meerdere", "aantal",
+];
+
+/// Whether a window opens on a length whose amount is spelled out:
+/// amount words up to a unit, as in `two and a half hours`, `an hour`,
+/// `a couple of hours`, `unas horas` or `medio día`. The first word is
+/// an amount or a fraction, and the words between it and the unit are
+/// amounts or the links of one.
+fn opens_on_spelled_length(text: &str, starts: &[u32], ends: &[u32], tok_lo: usize, tok_hi: usize) -> bool {
+    let word = |k: usize, test: &dyn Fn(&str) -> bool| with_lowercase(token_at(text, starts, ends, k), test);
+    let amount = |w: &str| {
+        crate::extract::is_number_word(w)
+            || AMOUNT_WORDS.contains(&w)
+            || matches!(w, "half" | "halve" | "medio" | "media")
+    };
+    if !word(tok_lo, &amount) {
+        return false;
+    }
+    let unit =
+        (tok_lo + 1..tok_hi).find(|&k| !word(k, &|w| amount(w) || matches!(w, "and" | "of" | "y" | "de" | "en")));
+    unit.is_some_and(|k| word(k, &crate::extract::is_unit))
+}
+
+/// The start of a comparison head that the window's reach cut off
+/// before a spelled length, in a window that holds a move word: `up`
+/// in `up to a couple of hours after today to Friday`, `a` in `a
+/// maximum of a couple of hours before tomorrow`, `por` in `por lo
+/// menos dos y media horas después de hoy`. The grammar keeps the range
+/// after a move's anchor day under a head and bounds a move by one
+/// (#4558), so it must see the whole head: with a part of it the move
+/// reads bare and the head is left in the free text. The length starts
+/// the window or follows the words of the head that the reach kept. The
+/// head is taken as the tokens before the length, as the window of the
+/// same length in figures takes them: what a line break or a hyphen
+/// inside it means is the grammar's to read (`up\nto a couple of hours`
+/// reads as `up\nto 2 hours` does). A head that starts inside the
+/// window is not cut, so no window is ever shortened.
+fn cut_head_start(text: &str, starts: &[u32], ends: &[u32], tok_lo: usize, tok_hi: usize) -> Option<usize> {
+    let moves = |w: &str| matches!(w, "after" | "before" | "despues" | "después" | "antes" | "na" | "voor");
+    if !(tok_lo + 1..tok_hi).any(|k| with_lowercase(token_at(text, starts, ends, k), moves)) {
+        return None;
+    }
+    let amount = (tok_lo..tok_hi.min(tok_lo + 3)).find(|&k| opens_on_spelled_length(text, starts, ends, k, tok_hi))?;
+    let before: Vec<String> =
+        (amount.saturating_sub(3)..amount).map(|k| token_at(text, starts, ends, k).to_lowercase()).collect();
+    let words: Vec<&str> = before.iter().map(String::as_str).collect();
+    let head = amount - turbo_grammar::time::comparison_cue(&words)?.0;
+    (head < tok_lo).then(|| starts[head] as usize)
+}
+
+/// The start of the word before a window that opens on a length holding
+/// a range word, so the grammar sees the word the document grammar
+/// gives way under (`open` in `open 24 hours from tomorrow to Sunday`,
+/// #4867). The window must open on the length itself, a figure, a
+/// glued figure and unit (`40h`) or a spelled amount (`two hours`, `a
+/// few hours`), and hold a range opener (`from`, `a partir de`,
+/// `desde`, `vanaf`): `after` opens no range, so a window holding only
+/// it keeps the #4558 split. The word before must be plain. An amount
+/// word (`unas`) or a head (`every`, `max`) stays out, so neither is
+/// swallowed into the window.
+pub(crate) fn include_word_before_length(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    tok_lo: usize,
+    tok_hi: usize,
+    byte_lo: usize,
+) -> usize {
+    let start = starts[tok_lo] as usize;
+    if byte_lo != start || tok_lo == 0 || tok_hi <= tok_lo + 1 {
+        return byte_lo;
+    }
+    if let Some(head) = cut_head_start(text, starts, ends, tok_lo, tok_hi) {
+        return head;
+    }
+    let first = token_at(text, starts, ends, tok_lo);
+    let digit_led = first.bytes().next().is_some_and(|b| b.is_ascii_digit());
+    let glued = digit_led
+        && first.bytes().last().is_some_and(|b| matches!(b, b'h' | b'H' | b'd' | b'D' | b'w' | b'W' | b'y' | b'Y'));
+    let figure =
+        digit_led && (glued || with_lowercase(token_at(text, starts, ends, tok_lo + 1), crate::extract::is_unit));
+    if !figure && !opens_on_spelled_length(text, starts, ends, tok_lo, tok_hi) {
+        return byte_lo;
+    }
+    let opens_range = (tok_lo + 1..tok_hi).any(|k| {
+        with_lowercase(token_at(text, starts, ends, k), |w| matches!(w, "from" | "partir" | "desde" | "vanaf"))
+    });
+    let prev = tok_lo - 1;
+    if !opens_range
+        || turbo_grammar::engine::lexer::in_address(text, starts[prev] as usize, ends[prev] as usize)
+        || !text[ends[prev] as usize..start].chars().all(char::is_whitespace)
+    {
+        return byte_lo;
+    }
+    let word = token_at(text, starts, ends, prev).trim_end_matches(['.', ',']);
+    if !word.bytes().any(|b| b.is_ascii_alphabetic())
+        || with_lowercase(word, |w| LENGTH_HEAD_WORDS.contains(&w) || AMOUNT_WORDS.contains(&w))
+    {
+        return byte_lo;
+    }
+    starts[prev] as usize
+}
+
 /// Finishes the head of a window that walked its four-token reach back
 /// from its trigger `i`, and returns the reach it ended with, or `None`
 /// when its time context stopped it first. Day 31 spelled out (`treinta y
