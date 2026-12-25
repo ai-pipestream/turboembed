@@ -447,7 +447,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             || (matches!(lower, "few" | "several") && clock_unit_follows(text, e))
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
-            || is_es_ordinal_ctx(lower)
+            || is_es_ordinal_ctx(lower) || turbo_grammar::lang::es::describes_day_period(&text[..s], lower, &text[e..])
     })
 }
 

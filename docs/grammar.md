@@ -1304,7 +1304,13 @@ where they choose a reading:
   viene`. Where the month has no such day (`a las 9 del 31 del mes
   pasado` in July), the month is read alone and is no bound. A day of a
   week or of another year joins no clock: `a las 9 del 15 del año
-  pasado` is 09:00 and that year.
+  pasado` is 09:00 and that year. Words that describe the week, month
+  or year do not change that, in a document or a query: `a las 9 del 3
+  de la muy próxima semana` and `del 3 del ya pasado año` are 09:00 and
+  that period. Up to five such words may stand before the period; a
+  join, a comma, another preposition, a second article, a month or a
+  weekday starts a new phrase, and the day stays with its clock (`a las
+  9 del 3 y la próxima semana`).
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression:
   `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a

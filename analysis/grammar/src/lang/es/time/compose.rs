@@ -14,6 +14,7 @@ use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, Part, TimeOfDay, YearRef};
 use crate::value::Value;
 
+use super::day_period::period_after;
 use super::lexicon::LAST_NIGHT;
 use super::{
     ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, PERIOD, RELW,
@@ -94,27 +95,32 @@ fn hour_unit_said(c: &Ctx<'_>) -> bool {
 
 /// Whether a number before lexeme `i` counts the days of a week or a
 /// year, not of a month: `3 de la próxima semana`, `15 del año pasado`,
-/// `15 del próximo año`, `15 del año 2025`.
+/// `15 del próximo año`, `15 del año 2025`. Words that describe the week
+/// or the year may stand before it: `3 de la muy próxima semana`, `15 del
+/// ya pasado año`.
 fn of_week_or_year(c: &Ctx<'_>, i: usize) -> bool {
     let any = |to: usize, word: &str| (i + 1..=to).any(|k| k < c.lexed.len() && c.word(k) == word);
+    let described = |unit: &str| period_after(c, i).is_some_and(|k| c.word(k) == unit);
     i < c.lexed.len()
-        && (c.word(i) == "de" && any(i + 3, "semana") || matches!(c.word(i), "de" | "del") && any(i + 2, "año"))
+        && (c.word(i) == "de" && any(i + 3, "semana") || any(i + 2, "año") || described("semana") || described("año"))
 }
 
-/// `de este año`, `del año actual`: the year that holds the next such day.
+/// `de este año`, `del año actual`, `de este mismo año`: the year that
+/// holds the next such day.
 fn of_this_year(c: &Ctx<'_>, i: usize) -> bool {
     i + 2 < c.lexed.len()
-        && (c.word(i + 1) == "este" && c.word(i + 2) == "año"
+        && (c.word(i + 1) == "este" && period_after(c, i).is_some_and(|k| c.word(k) == "año")
             || c.word(i + 1) == "año" && matches!(c.word(i + 2), "actual" | "en"))
 }
 
 /// Whether a month named from the reference, or a year in figures, follows
-/// at lexeme `i`: `del mes pasado`, `de este mes`, `de 2025`.
+/// at lexeme `i`: `del mes pasado`, `de este mes`, `del ya pasado mes`,
+/// `de 2025`.
 fn of_named_month_or_year(c: &Ctx<'_>, i: usize) -> bool {
     let word = |k: usize| if k < c.lexed.len() { c.word(k) } else { "" };
     let year = word(i + 1).len() == 4 && word(i + 1).bytes().all(|b| b.is_ascii_digit());
-    matches!(word(i), "de" | "del")
-        && (year || word(i + 1) == "mes" || word(i + 2) == "mes" && !matches!(word(i + 1), "cada" | "un" | "otro"))
+    let month = period_after(c, i).is_some_and(|k| c.word(k) == "mes");
+    matches!(word(i), "de" | "del") && (year || month && !matches!(word(i + 1), "cada" | "un" | "otro"))
 }
 
 /// Whether the hour goes on to a numbered day that makes no date with it

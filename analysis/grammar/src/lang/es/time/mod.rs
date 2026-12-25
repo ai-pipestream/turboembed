@@ -6,6 +6,7 @@ mod bare_hour;
 mod clock;
 mod compose;
 mod date;
+pub(crate) mod day_period;
 mod duration;
 mod lexicon;
 mod phrase_end;

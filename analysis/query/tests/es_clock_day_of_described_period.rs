@@ -1,0 +1,133 @@
+//! A numbered day after a Spanish clock is counted in the week, month or
+//! year named after it, also when words describe that period (#5019): `a
+//! las 9 del 3 de la muy próxima semana` is nine o'clock and next week, not
+//! nine on the third of a month.
+
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::DateTime;
+use turbo_grammar::TimeAnnotator;
+use turbo_query::{Date, OnePassQueryAnalyzer, StructuredFilterPayload};
+
+/// Surface and value of each temporal filter, with the free text, read
+/// on 2026-07-14.
+fn plan(query: &str) -> (Vec<(String, String)>, String) {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|filter| {
+            assert_eq!(&plan.query[filter.span.range()], filter.surface, "{query}");
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+            (filter.surface.clone(), t.value_text.clone())
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+fn document(text: &str) -> Vec<(String, String)> {
+    let times = TimeAnnotator::spanish().find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+    let mut rows = Vec::new();
+    for (i, s) in times.spans.iter() {
+        rows.push((text[s.range()].to_owned(), times.get(i).timex.to_string()));
+    }
+    rows
+}
+
+/// Query, the clock's surface and value, the period's surface and value.
+type Row = (&'static str, &'static str, &'static str, &'static str, &'static str);
+
+const DESCRIBED: &[Row] = &[
+    ("a las 9 del 3 de la muy próxima semana", "9", "T09", "próxima semana", "2026-W30"),
+    ("a las 9 del 3 de la ya próxima semana", "9", "T09", "próxima semana", "2026-W30"),
+    ("a las 9 del 3 de la ya pasada semana", "9", "T09", "pasada semana", "2026-W28"),
+    ("a las 9 del 3 de la recién pasada semana", "9", "T09", "pasada semana", "2026-W28"),
+    ("a las 9 del 3 de la tan esperada próxima semana", "9", "T09", "próxima semana", "2026-W30"),
+    ("a las 9 del 3 de la MUY PRÓXIMA SEMANA", "9", "T09", "PRÓXIMA SEMANA", "2026-W30"),
+    ("a las 9 del 3 de esta misma semana", "9", "T09", "misma semana", "XXXX-WXX"),
+    ("a las 9 del tres de la muy próxima semana", "9", "T09", "próxima semana", "2026-W30"),
+    ("a las nueve del tres de la muy próxima semana", "nueve", "T09", "próxima semana", "2026-W30"),
+    ("a las 9 de la mañana del 3 de la muy próxima semana", "9 de la mañana", "T09", "próxima semana", "2026-W30"),
+    ("a las 6:30 del 15 de la muy próxima semana", "6:30", "T06:30", "próxima semana", "2026-W30"),
+    ("a las 18 horas del 3 de la muy próxima semana", "18 horas", "T18", "próxima semana", "2026-W30"),
+    ("a las 9 del 3 del muy próximo año", "9", "T09", "próximo año", "2027"),
+    ("a las 9 del 3 del ya pasado año", "9", "T09", "pasado año", "2025"),
+    ("a las 9 en punto del 3 del ya pasado año", "9 en punto", "T09", "pasado año", "2025"),
+    ("a las 18 horas del 3 del muy próximo año", "18 horas", "T18", "próximo año", "2027"),
+    ("a las 9 del 3 del muy próximo mes", "9", "T09", "próximo mes", "2026-08"),
+    ("a las 9 del 3 del ya pasado mes", "9", "T09", "pasado mes", "2026-06"),
+    ("reunión a las 9 del 3 de la muy próxima semana", "9", "T09", "próxima semana", "2026-W30"),
+];
+
+#[test]
+fn words_that_describe_the_period_keep_the_day_out_of_the_clock() {
+    for &(query, clock, time, period, value) in DESCRIBED {
+        let want = [(clock.to_owned(), time.to_owned()), (period.to_owned(), value.to_owned())];
+        let (rows, free) = plan(query);
+        assert_eq!(rows[..2], want, "{query}");
+        assert!(rows.iter().all(|(surface, _)| !surface.contains(" del ")), "{query}: {rows:?}");
+        assert!(free.split(' ').any(|word| matches!(word, "3" | "tres" | "15")), "{query}: {free:?}");
+        assert_eq!(document(query), want, "{query}");
+    }
+}
+
+#[test]
+fn a_bound_before_the_clock_ends_at_the_hour_alone() {
+    for query in ["hasta las 20 del 12 de la muy próxima semana", "hasta las 20 del 12 del ya pasado año"] {
+        let (rows, free) = plan(query);
+        assert_eq!(rows[0], ("hasta las 20".to_owned(), "T20".to_owned()), "{query}");
+        assert_eq!(rows.len(), 2, "{query}: {rows:?}");
+        assert_eq!(free, "12", "{query}");
+        assert_eq!(document(query)[0], ("hasta las 20".to_owned(), "T20".to_owned()), "{query}");
+    }
+}
+
+#[test]
+fn a_period_with_no_reading_still_takes_the_day() {
+    // The words name a week the grammar does not place: the day is still
+    // no day of a month.
+    for query in ["a las 9 del 3 de la casi terminada semana", "a las 9 del 3 de la penúltima semana"] {
+        let (rows, free) = plan(query);
+        assert_eq!(rows, [("9".to_owned(), "T09".to_owned())], "{query}");
+        assert!(free.starts_with("3 "), "{query}: {free:?}");
+        assert_eq!(document(query), [("9".to_owned(), "T09".to_owned())], "{query}");
+    }
+}
+
+#[test]
+fn a_day_that_another_phrase_follows_stays_with_its_clock() {
+    for (query, surface, value) in [
+        // A join, a comma or another preposition starts a new phrase.
+        ("a las 9 del 3 y la próxima semana", "9 del 3", "XXXX-XX-03T09"),
+        ("a las 9 del 3, la próxima semana", "9 del 3", "XXXX-XX-03T09"),
+        ("a las 9 del 3 en la próxima semana", "9 del 3", "XXXX-XX-03T09"),
+        // So does a noun with its own article or link.
+        ("a las 9 del 3 de la reunión de la semana", "9 del 3", "XXXX-XX-03T09"),
+        ("a las 9 del 3 de la reunión la semana pasada", "9 del 3", "XXXX-XX-03T09"),
+        // A month is the month of the day.
+        ("a las 9 del 3 de mayo de la muy próxima semana", "9 del 3 de mayo", "XXXX-05-03T09"),
+        // This year is the year of the next such day.
+        ("a las 9 del 3 de este mismo año", "9 del 3", "XXXX-XX-03T09"),
+    ] {
+        let (rows, _) = plan(query);
+        assert_eq!(rows[0], (surface.to_owned(), value.to_owned()), "{query}");
+        assert_eq!(document(query)[0], (surface.to_owned(), value.to_owned()), "{query}");
+    }
+}
+
+#[test]
+fn a_day_with_no_clock_leaves_the_words_free() {
+    // No clock: the words before the period stay search words, as before.
+    for (query, free) in [
+        ("ventas del 15 de la misma semana", "ventas 15 misma semana"),
+        ("reunión del comité de la misma semana", "reunión comité misma semana"),
+    ] {
+        let (rows, text) = plan(query);
+        assert!(rows.is_empty(), "{query}: {rows:?}");
+        assert_eq!(text, free, "{query}");
+    }
+}
