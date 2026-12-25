@@ -23,6 +23,7 @@ mod impossible_months;
 mod offset_clock_tail;
 mod offset_clock_text;
 mod offset_periods;
+mod offset_pointed_day;
 mod refused_counts;
 mod refused_shifts;
 mod temporals;

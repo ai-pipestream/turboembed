@@ -1453,10 +1453,16 @@ where they choose a reading:
   EST 3 weeks ago` is a day, `5pm meeting 3 weeks ago` that week. A day that lies in
   the offset's period leaves the offset its period: `in 3 weeks on the
   5th` is August 5 in the week of August 3. A length is no such time (`calls
-  over 30 minutes 3 weeks ago` is that week). An offset after `this`,
-  `that` or `same` and `day`, `date` or `time` is the day too, with `very`, `exact`, `precise` or `particular` in
-  between if written (`this day a year ago` and `this very day a year
-  ago` are 2025-07-14; `release date 2 years ago` is 2024). After
+  over 30 minutes 3 weeks ago` is that week). An offset beside
+  words that point at a moment is the day too, in each language and on
+  either side: a pointing word (`this`, `that`, `same`) and a day, date,
+  time, hour, moment or point, with `very`, `exact`, `precise` or
+  `particular` in between if written (`this very day a year ago`, `a year
+  ago at this time`, `hace un año a esta hora` and `rond deze tijd een
+  jaar geleden` are 2025-07-14), and so is one beside `today` or
+  `exactly` (`exactly a year ago`). A day word alone is a noun of the
+  search (`release date 2 years ago` is 2024), and `this time of year`
+  leaves the period. After
   `from` the
   offset keeps its period (`logs from 3 weeks ago` is that week). The
   document grammar marks the day the offset lands on in every case.
