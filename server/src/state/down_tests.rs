@@ -130,6 +130,30 @@ async fn wait_until(server: &Server, name: &str, up: bool) {
     }
 }
 
+/// Returns once another thread asks this model.
+fn wait_for_ask(served: &Served) {
+    let until = Instant::now() + PATIENCE;
+    while served.standing.rest.try_lock().is_ok() {
+        assert!(Instant::now() < until, "no pass ever began");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Asks a model on a device that is gone while a call has its session,
+/// `held`: the wait for the session adds nothing to the rest after the pass.
+fn rests_for_its_pass_alone<H>(server: &Server, served: &Served, held: H) {
+    let released = std::thread::scope(|scope| {
+        scope.spawn(|| server.state.ask(served));
+        wait_for_ask(served);
+        std::thread::sleep(REST * LONG);
+        let released = Instant::now();
+        drop(held);
+        released
+    });
+    let (until, ended) = (served.standing.rest().unwrap().expect("the pass failed"), Instant::now());
+    assert!(until <= ended + REST * (ended - released), "{:?} after {:?}", until - ended, ended - released);
+}
+
 /// A round's part for `name`, on this thread, any rest over: how many
 /// passes it made.
 fn ask(server: &Server, name: &str) -> usize {
@@ -240,6 +264,8 @@ async fn a_model_that_took_long_to_fail_rests() {
     assert!(!served.is_in_doubt(), "the device still fails");
     rest(Duration::ZERO);
     assert!(served.is_in_doubt(), "the rest is over");
+    rests_for_its_pass_alone(&server, &served, server.hold("m").unwrap());
+
     rest(PATIENCE);
     GONE[SLOW].store(false, Ordering::SeqCst);
     call(&channel, "m").await.unwrap();
@@ -298,11 +324,8 @@ async fn a_model_being_asked_is_not_asked_a_second_time() {
     let held = server.hold("m").unwrap();
     std::thread::scope(|scope| {
         let first = scope.spawn(|| server.state.ask(&served));
+        wait_for_ask(&served);
         let until = Instant::now() + PATIENCE;
-        while served.standing.rest.try_lock().is_ok() {
-            assert!(Instant::now() < until, "the first pass never began");
-            std::thread::sleep(Duration::from_millis(1));
-        }
         let second = scope.spawn(|| server.state.ask(&served));
         while !second.is_finished() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(1));
@@ -329,6 +352,7 @@ async fn a_package_is_down_while_its_encoder_cannot_run() {
     let models = packages.iter().map(|(name, at)| model(name, at.to_str().unwrap(), 2)).collect();
     let server = Server::start("127.0.0.1:0".parse().unwrap(), models, MAX, Serve::default()).await.unwrap();
     server.load().await.unwrap();
+    server.rounds.abort();
     let channel = channel(&server).await;
     for (name, _) in &packages {
         let (served, _) = server.state.peek(name).unwrap();
@@ -344,6 +368,7 @@ async fn a_package_is_down_while_its_encoder_cannot_run() {
         assert!(ready(&server, &channel, name).await && served.is_in_doubt(), "{name}: one failed pass");
         assert_eq!(ask(&server, name), 0);
         assert!(!ready(&server, &channel, name).await && !ready(&server, &channel, "").await, "{name} is down");
+        rests_for_its_pass_alone(&server, &served, served.package_lanes.get().unwrap().own_all());
         assert_eq!(served.series().unwrap().last_pass(), None, "{name}: no call has run since");
         answers(None);
         assert_eq!(ask(&server, name), 1);

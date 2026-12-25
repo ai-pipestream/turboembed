@@ -79,9 +79,9 @@ impl State {
     /// change is logged and sent to the health watchers.
     pub(crate) fn ask(&self, m: &Served) {
         let Some(mut rest) = m.standing.rest() else { return };
-        let asked = Instant::now();
-        let ran = warm::own_pass(m);
-        *rest = ran.is_err().then(|| Instant::now() + REST * asked.elapsed());
+        let mut began = Instant::now();
+        let ran = warm::own_pass(m, &mut began);
+        *rest = ran.is_err().then(|| Instant::now() + REST * began.elapsed());
         if m.standing.down.swap(ran.is_err(), Ordering::AcqRel) == ran.is_err() {
             return;
         }

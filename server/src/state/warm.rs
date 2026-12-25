@@ -10,6 +10,7 @@
 //! same one, on the sessions it serves with.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use turbo::{TURBO_TASK_EMBED, TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK, turbo_text_pair};
 
@@ -42,18 +43,21 @@ pub(crate) fn warm(m: &Served) -> Result<(), LoadError> {
 
 /// The server's own pass on each session of `m`, which serves meanwhile:
 /// it takes a session once the call that has it is done, a bundle's one
-/// after another and a package's all together.
-pub(super) fn own_pass(m: &Served) -> Result<(), LoadError> {
+/// after another and a package's all together. `began` is when the last of
+/// these passes did, the wait for its session over.
+pub(super) fn own_pass(m: &Served, began: &mut Instant) -> Result<(), LoadError> {
     if let Some(loaded) = m.loaded.get() {
         loaded.series.forget_last_pass();
         for (index, slot) in loaded.slots.iter().enumerate() {
             let _own = loaded.pool.own(index);
+            *began = Instant::now();
             warm_one(&m.name, loaded, slot)?;
         }
     }
     #[cfg(feature = "full")]
     if let Some(lanes) = m.package_lanes.get() {
         let _own = lanes.own_all();
+        *began = Instant::now();
         let ran = warm_package(m);
         // The package's gate heard these passes as if they were a call's.
         lanes.series().forget_last_pass();

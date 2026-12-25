@@ -304,7 +304,7 @@ reload drops it, it is down (below), the server starts draining, or the
 server stops. A
 reload that replaces it keeps it ready: the new load is swapped in only
 once it is made and warmed, and `ModelMetadata` then names its revision
-(docs/grpc.md, Reloading the config file). A GLiNER, GLiNER2 or GLiREL package is ready once loaded; its version is
+(docs/grpc.md, Reloading the config file). The same holds for a GLiNER, GLiNER2 or GLiREL package; its version is
 its package revision. `ModelMetadata` returns that revision, the encoder
 sequence limit, and placement matching `Capabilities`. Its tensor lists
 are empty because these packages run through `AnalyzeDocumentProgressive`.
