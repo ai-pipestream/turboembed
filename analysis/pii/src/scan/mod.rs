@@ -30,6 +30,7 @@ mod phone_layout;
 mod reference;
 mod secrets;
 mod state;
+mod street_abroad;
 mod url;
 mod us;
 mod us_labelled;
@@ -76,8 +77,8 @@ pub enum Extractor {
     Web,
     /// `PhoneExtensionPiiExtractor`: extensions after a phone number.
     PhoneExtension,
-    /// `UsAddressPiiExtractor`: United States street addresses and post
-    /// office boxes.
+    /// `UsAddressPiiExtractor`: street addresses of the United States and
+    /// other countries, and post office boxes.
     UsAddress,
     /// `AgePiiExtractor`: ages in years.
     Age,

@@ -1106,6 +1106,38 @@ to a trained head.
   a house number inside a decimal, an ordinal alone (`5th Avenue`) and
   a number with no suffix after its words (`Table 4 Summary`, `Route
   66`, `the 3 Point Plan`) are not addresses.
+- `street-address` in other languages (the same extractor,
+  `analysis/pii/src/scan/street_abroad.rs`): a house number has one to four
+  digits, and a letter (`7a`) or a second number (`11-13`) may follow.
+  - German and Dutch: a capitalized name that ends in `straße`, `strasse`,
+    `str.`, `gasse`, `allee`, `chaussee`, `straat`, `gracht` or `laan`, then
+    the number (`Lindenstraße 5`, `Berliner Str. 9`). Names in `platz`,
+    `weg`, `ring`, `damm`, `ufer`, `plein`, `kade`, `singel`, `dijk` and
+    `steeg` need a postal code and a city after the number (`Marktplatz 3,
+    80331 München`), because `Listenplatz 3` and `Rijksweg 33` look the
+    same. `Bundesstraße 176` and other numbered roads are not addresses.
+  - French: the number, perhaps `bis` or `ter`, then `rue`, `avenue`,
+    `boulevard`, `impasse`, `allée`, `quai` or `faubourg` and a name
+    (`12 rue de la Paix`). `place`, `chemin`, `route`, `square` and
+    `passage` need `de`, `du` or `des` before the name, or a postal code;
+    `cours` needs the postal code.
+  - Spanish, Catalan, Portuguese and Italian: `calle`, `C/`, `avenida`,
+    `avda.`, `carrer`, `rua`, `travessa`, `viale` and the like, a
+    capitalized name and the number, with a comma or `n.º` between them or
+    neither (`Calle Mayor 15`, `Rua Augusta, 100`). `Plaza`, `Paseo`, `Via`,
+    `Piazza`, `Corso`, `Largo` and `Praça` need a capital and a comma,
+    `n.º`, a postal code, or a word such as `en la` or `in` before them.
+  - A number before a noun or a measure (`Hauptstraße 12 Menschen`, `Plaza
+    Mayor, 15 personas`), a time (`19.00`), a year from 1900 to 2099 with
+    no postal code after it, and a rank (`5e place`) are not house numbers.
+  - Not found: `Unter den Linden 77`, `Marktplatz 3` with no postal code,
+    `Via Roma 12` with no sign of an address near it, and any name that is
+    all lower case, except after `rue de la`, `rue du` and `rue des`.
+  In 109,808 sentences of the UD treebanks German GSD, French GSD, Spanish
+  AnCora, Italian MarkIT, Portuguese GSD, Dutch Alpino, Catalan AnCora and
+  English EWT these rules add 56 mentions, all read by hand: each is an
+  address. The end is one word too long in one of them (`5905, rue Turenne
+  Montréal`). The Italian treebank is small and holds none.
 
 `age` is low severity and `street-address` medium; both are suggested a
 label rewrite and are masked keeping separators. Neither needs a label

@@ -161,8 +161,9 @@ pii_kinds! {
     /// A person's age in years, after `age` or `aged` or before `years
     /// old` or `y/o`: the number alone.
     Age = 39, "age", 390;
-    /// A United States street address (house number, street name and
-    /// suffix, unit) or post office box.
+    /// A street address (house number, street name and suffix, unit; or
+    /// `Lindenstraße 5`, `12 rue de la Paix`, `Calle Mayor 15`) or a post
+    /// office box.
     StreetAddress = 40, "street-address", 400;
     /// A calendar date naming a day or a month (`2026-07-14`, `July 14,
     /// 2026`, `14th July 2026`, `July 2026`): HIPAA counts every element of
