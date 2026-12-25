@@ -70,7 +70,7 @@ pub(super) fn decode_tags<'h>(head: &'h Head, input: &Input<'_>) -> Result<(&'h 
 pub(super) fn decode_parses<'h>(head: &'h Head, input: &Input<'_>) -> Result<(&'h Arc<TagSet>, Vec<Parse>), String> {
     let Head::Parser { parser, relations } = head else { return wrong_head() };
     let f = input.tapped(parser.spec().word_pooling, parser.taps())?;
-    let parses = parse_with(parser, &f, language_of(parser.spec(), input)).map_err(|e| e.to_string())?;
+    let parses = parse_with(parser, &f, &input.forms, language_of(parser.spec(), input)).map_err(|e| e.to_string())?;
     Ok((relations, parses))
 }
 

@@ -188,7 +188,7 @@ fn beside_a_sentence_head_the_marks_are_read_over_the_whole_view() {
         })
         .collect();
     let parser = DependencyParser::open(&dir, None, &o).unwrap();
-    let parses = turbo::head::run::parse_sequences(parser.parser(), &slices).unwrap();
+    let parses = turbo::head::run::parse_sequences(parser.parser(), &slices, &forms).unwrap();
     let (mut head, mut relation) = (Vec::new(), Vec::new());
     for parse in &parses {
         let first = head.len() as u32;

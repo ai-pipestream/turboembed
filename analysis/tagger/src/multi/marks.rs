@@ -19,11 +19,12 @@
 
 use std::sync::Arc;
 
+use turbo::head::run::slice_tapped;
 use turbo::manifest::WordPooling;
 use turbo_analysis::{Layer as _, TagSet, View};
 use turbo_analysis_layers::{Lemmas, PosTags, Strs, Subwords, Tag, Tokens, Words};
 
-use super::{Input, slice_tapped, word_forms, word_sequences};
+use super::{Input, word_forms, word_sequences};
 use crate::annotate::forms_of;
 use crate::words::WordEncoder;
 

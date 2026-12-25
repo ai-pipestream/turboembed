@@ -1319,6 +1319,16 @@ In what a release holds:
   `turbo_geo`, `NameAnnotator::with_policy(NamePolicy::Prose)` and
   `NameFinder::find_in_prose` do the same, and without them every match is
   still given.
+- The dependency parser takes a sentence of any length, in the gRPC steps
+  and in the native API. Its time and memory grew with the cube of the
+  words: a sentence of 960 words took 2 GB, one of 2,400 stopped the
+  process, and a text without sentence breaks is one sentence. The tree
+  search now holds the scores once, with the same trees as before, and a
+  sentence of more than 640 words is parsed in pieces that end at a
+  punctuation mark where there is one; the roots of the later pieces hang
+  from the first one's root as `parataxis`. `parse_sequences` and
+  `parse_sequences_language` in `turbo::head::run` take the words' text
+  too.
 - Stems of French and Italian words written with an elided article or
   pronoun (`l'éléphant`, `dell'università`), with either apostrophe, are
   the stems of the words alone; they kept the elision, so a search for

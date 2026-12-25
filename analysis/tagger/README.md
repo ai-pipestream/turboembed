@@ -30,7 +30,9 @@ encoder runs on. Heads are trained by `turbo-trainer` (`trainer/`).
   one tree a sentence by MST or Eisner as the head says, a relation for
   each word under its head. A word under the root has no head. The tree
   is written without the punctuation marks the parser read
-  (`Words::project_dependencies`).
+  (`Words::project_dependencies`). A sentence of more than 640 words is
+  parsed in pieces joined at the first one's root
+  (`turbo::head::run::MAX_PARSE_WORDS`).
 - `lemma`: `Lemmatizer` writes the lemma layer from a
   `HEAD_EDIT_TREE_LEMMATIZER` head: with a `pos_input`, the tagger head
   it names tags each sentence first (on its own pooling); the core's

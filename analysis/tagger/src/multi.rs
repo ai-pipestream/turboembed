@@ -21,6 +21,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use turbo::bundle::Bundle;
+use turbo::head::run::slice_tapped;
 use turbo::head::{BiaffineParser, EditTreeLemmatizer, SentenceBoundary, TokenSplitter, TokenTagger};
 use turbo::manifest::{HeadSpec, LicenseClass, WordPooling};
 use turbo::status::Error as CoreError;
@@ -69,11 +70,6 @@ fn spec_taps(spec: &HeadSpec) -> usize {
 
 fn pooling_of(poolings: &[WordPooling], pooling: WordPooling) -> Result<usize, String> {
     poolings.iter().position(|&q| q == pooling).ok_or_else(|| "a pooling no head asked for".into())
-}
-
-fn slice_tapped(seq: &[f32], taps: usize, hidden: usize, r: &std::ops::Range<usize>) -> Vec<f32> {
-    let stride = seq.len() / taps;
-    (0..taps).flat_map(|t| seq[t * stride + r.start * hidden..t * stride + r.end * hidden].iter().copied()).collect()
 }
 
 impl Head {

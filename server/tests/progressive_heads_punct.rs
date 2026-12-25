@@ -315,3 +315,20 @@ async fn without_a_split_head_the_syntax_heads_read_the_marks_the_tokens_leave_o
     }
     server.stop().await;
 }
+
+/// A text without a sentence break is one sentence, however long: 200 lines
+/// of JSON have 5,800 words with their marks. The step gives one tree.
+#[tokio::test]
+async fn a_page_of_json_is_one_sentence_with_one_tree() {
+    let dir = bundle("punct-json", |m| m["heads"] = json!([parser_head()]));
+    let (server, mut client) = serve_models(vec![model(&dir, "syntax", MAX_SEQ)]).await;
+    let text = vec![r#"{"name": "Ann", "pets": ["dog", "cat"], "age": 30}"#; 200].join(" ");
+    let steps = ["turbo-tokenize:uax29-untyped", "turbo-tagger:dependencies"];
+    let events = run(&mut client, request(&text, "", &steps)).await;
+    let doc = document(complete(&events));
+    let deps = doc.get::<Dependencies<Tokens>>().unwrap();
+    deps.check_forest().unwrap();
+    assert_eq!((deps.head.len(), doc.get::<Tokens>().unwrap().spans.len()), (1400, 1400));
+    assert_eq!(deps.head.iter().filter(|h| h.is_none()).count(), 1);
+    server.stop().await;
+}

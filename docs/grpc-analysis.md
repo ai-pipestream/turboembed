@@ -392,6 +392,21 @@ The marks follow three rules:
   a full stop, where the treebank has `U.S.`) stays cut, and its
   trailing mark is a word of its own.
 
+A sentence may have any length, and a text with no sentence break in it,
+such as a page of JSON, is one sentence. The dependency step parses a
+sentence of up to 640 words, marks counted, in one go. A longer one is
+parsed in pieces of at most 640 words, so time and memory grow with the
+words and no faster. A piece ends after the last mark that ends a sentence
+(`.`, `!`, `?`) in its second half, else after the last comma, semicolon,
+colon, dash or closing bracket there, else at the limit; the last piece has
+at least 160 words. The root of the first piece is the root of the
+sentence, and the roots of the others hang from it as `parataxis` (as the
+best other relation on a head without that one), so every token still has
+its row and the sentence one root. An arc never crosses from one piece to
+another except those. The longest sentence in the 28 Universal
+Dependencies treebanks the heads are trained and measured on has 618
+words, so no figure in this document is of a sentence in pieces.
+
 Readers that index or display search tokens project the word-anchored
 layers onto `Tokens` when no token-anchored layer of the same kind is
 present:

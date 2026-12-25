@@ -435,6 +435,8 @@ dependent side for arcs and on both sides for relations, so its trained
 weights load by a reshape. Arc scores are computed for every dependent
 and head; relations only for each word's chosen head, after the tree
 decode. Tree decodes sum in f64 and give every tie to the lower index.
+A sentence of more than 640 words is parsed in pieces
+(docs/grpc-analysis.md, "What a Universal Dependencies head reads").
 
 The tensors of a `HEAD_EDIT_TREE_LEMMATIZER`, F32, with `T` trees, `P` =
 `pos_input.labels`, `D` = `pos_input.dim` (0 without one) and `width`
