@@ -1146,8 +1146,10 @@ the rules and the measurements.
 
 A request names the last step it wants. The server adds those it reads from
 that are missing, a tokenizer too, and leaves out what the request's document
-graph has. The money step brings the vote only when `money_currency` allows
-a guess. In a list with none of the five steps the server adds none.
+graph has. The money step brings the steps that find the countries, since the
+other amounts of a document decide a currency only where no other country
+does. With a `home_country` it brings them only for a guess. In a list with
+none of the five steps the server adds none.
 
 The coordinates and the vote take a place only with a score of 0.80 or more,
 and a nationality word counts for less than a country. With
@@ -1160,27 +1162,42 @@ places, and leaves out the nationality words and the names below 0.80. After
 Australian one in another. `AnalyzePipelineRequest.money_currency` has what
 the money step may use:
 
-- `home_country`, the country the document is from, such as `AU`;
+- `home_country`, the country the document is from, such as `AU`. It goes
+  before the other amounts of the document. It is an assigned ISO 3166-1 code
+  in capital letters. `au`, `ZZ` and `UK` are errors, and the message for `UK`
+  names `GB`;
 - `least_source`, the weakest evidence that decides. The order is
-  `CURRENCY_SOURCE_WRITTEN`, `_DOCUMENT`, `_GIVEN`, `_DATELINE`, `_VOTE` and
-  `_DEFAULT`. Unset it is `_GIVEN`: the amount itself, the other amounts of
-  the document, and the home country.
+  `CURRENCY_SOURCE_WRITTEN`, `_GIVEN`, `_DOCUMENT`, `_DATELINE`, `_VOTE` and
+  `_DEFAULT`. Unset it is `_DOCUMENT`: the amount itself, the home country,
+  and the other amounts of the document.
 
-The last two before the default are guesses. A text names countries it is not
-from, so the vote decides only when `least_source` is `CURRENCY_SOURCE_VOTE`,
-and then only when it is strong.
+`_DATELINE` and `_VOTE` are guesses. A dateline is where a story was filed,
+and not whose money it counts in. A text names countries it is not from, so
+the vote decides only when `least_source` is `CURRENCY_SOURCE_VOTE`, and then
+only when it is strong. `_DOCUMENT` can be wrong too, for a foreign price in a
+text that names no country: `The miner rose to A$110. Iron ore was $98 a
+tonne` gives two Australian amounts.
 
 **Conversion.** `money_conversion` goes with
 `turbo-numeric:converted-money`, and either without the other is an error:
 
-- `target_currency`, an ISO 4217 code;
-- `date_for_undated`, the date for a document that has none of its own. The
-  date of the document goes first. With no date no amount is converted, since
-  the rate of today is wrong for an old document;
+- `target_currency`, an ISO 4217 code in capital letters;
+- `publication_date`, the day the document was published, as `2011-01-27`. It
+  goes before every other date;
+- `date_for_undated`, the date for a document without a `publication_date` and
+  without a date in its text. With no date no amount is converted, since the
+  rate of today is wrong for an old document;
 - `round_to_minor_unit`, to round to cents and the like;
 - `least_source`, the weakest evidence an amount is converted with, by default
   that of `money_currency`. An amount left out is counted. `£50` in a text
   that shows no currency has the source `_DEFAULT`, and so is left out too.
+
+Without a `publication_date` the date of a document is the first full date in
+its text (`turbo-numeric:document-date`). That is the day of publication for
+an article that starts with it. A text that opens with another day, such as
+`The law of 12 March 1998 is under review`, is converted at the rate of that
+day. `MoneyRatesAnnotation.date_source` says which date was used, so send
+`publication_date` when it is known.
 
 The rates are those of a file in the form in which the European Central Bank
 publishes the history of its reference rates. The operator gives it with
@@ -1197,7 +1214,7 @@ and the layer error `LAYER_ERROR_KIND_UNCONFIGURED`.
 | `RegionVote` | `winner`, `mentions`, `words`: whether the country leads the vote by 0.25, how many names spoke for it, and how many of these are different. A winner is what the text is about, and a guess of where it is from |
 | `CountryEvidenceAnnotation` | `dateline_country` |
 | `MoneyAnnotation` | `currency_source` and `currency_confidence`, and `currency_mentions` for a vote; for a converted amount the same, with `source_currency`, `rate` and `rate_date` |
-| `MoneyRatesAnnotation` | `target_currency`, `date`, `date_source` (`document`, `request` or `none`), and how many amounts were `converted`, had no rate (`without_rate`) or too weak evidence (`left_out`) |
+| `MoneyRatesAnnotation` | `target_currency`, `date`, `date_source` (`publication`, `document`, `request` or `none`), and how many amounts were `converted`, had no rate (`without_rate`) or too weak evidence (`left_out`) |
 
 ```sh
 turbo-kserve --listen 127.0.0.1:50051 --model bundle=testdata/tiny-bert-bundle,device=cpu,sessions=1 \
@@ -1213,8 +1230,8 @@ What a reader of entities does with those of the country step:
 
 | Reader | What it takes |
 |---|---|
-| relations, coreference, concept tagging, the search projection, the TSV and CSV exports, the ontology trainer | the places of 0.80 or more, and the nationality words |
-| the merge with a model or with the rule entities | the places of 0.80 or more, and no nationality word |
+| relations, coreference, concept tagging, the TSV and CSV exports, the ontology trainer | the places of 0.80 or more, and the nationality words |
+| the search projection, the merge with a model or with the rule entities | the places of 0.80 or more, and no nationality word |
 | the brat, JSON-LD and Markdown exports, the inspection calls | every name, each with its type and its score |
 
 `InspectDocumentWindow` has a country chip when the vote has a winner.

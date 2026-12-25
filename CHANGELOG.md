@@ -1084,13 +1084,14 @@ In what a release holds:
   `DocumentRegionAnnotator`, how many names spoke for each country and the
   country of the dateline as `turbo:country-evidence`.
 - `turbo_numeric::DocumentMoneyAnnotator` decides the currency of a bare `$`
-  and says how (`turbo:money-sources`) (#5091): by the amount, by the other
-  amounts of the document (`A$50,000` once and `$20,000` behind it), or by the
-  home country the caller gives. The dateline and the countries that a text
-  names are guesses, used only when the caller asks. None of them changes how
-  the digits are read.
+  and says how (`turbo:money-sources`) (#5091): by the amount, by the home
+  country the caller gives, or by the other amounts of the document (`A$50,000`
+  once and `$20,000` behind it) when the text names no other country with that
+  sign. The dateline and the countries that a text names are guesses, used
+  only when the caller asks. None of them changes how the digits are read.
 - `turbo_numeric::DocumentMoneyConverter` converts amounts as of the date of
-  the document and keeps the rate and its date (`turbo:money-rates`). It
+  publication the caller gives, or that of the document, and keeps the rate
+  and its date (`turbo:money-rates`). It
   leaves out an amount whose currency is a guess or the default, and counts
   it, unless the caller asks for it (#5091).
 - The server runs these steps for a document (#5091, #5083):
@@ -1098,8 +1099,9 @@ In what a release holds:
   `turbo-numeric:document-money` and `turbo-numeric:converted-money`. A
   request names the last one it wants. `AnalyzePipelineRequest.money_currency`
   has the home country of the document and the weakest evidence that decides
-  a currency, and `money_conversion` the target currency, the date for an
-  undated document, and the evidence an amount needs to be converted.
+  a currency, and `money_conversion` the target currency, the date of
+  publication, the date for an undated document, and the evidence an amount
+  needs to be converted.
 - The typed result has `EntityAnnotation.country_code`, `RegionVote.winner`,
   `mentions` and `words`, `CountryEvidenceAnnotation`, what decided the
   currency of an amount in `MoneyAnnotation`, the rate of a converted one, and
@@ -1108,6 +1110,10 @@ In what a release holds:
   history of the European Central Bank's reference rates. Without it the
   conversion fails with the layer error `LAYER_ERROR_KIND_UNCONFIGURED`, and
   the other steps run (#5091).
+- `turbo_geo::is_country_code` says whether ISO 3166-1 assigns a code to a
+  country (#5091).
+- The search projection has no nationality word of the country step, as the
+  merged entities have none (#5091).
 - `ConsensusEntityMerger::without_type` leaves one type of an input out of the
   merged entities, and `turbo_analysis_layers::least_type_score` gives the
   least score of an entity in a typed result (#5091).
