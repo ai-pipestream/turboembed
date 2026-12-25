@@ -525,7 +525,10 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     // The grammar gives a date shifted by weeks, months or years day grain.
     let day_point = m.grain == TimeGrain::Day && m.kind == TimeKind::DateRange && m.duration_ms.is_none();
     let after_day = m.modifier.relation == Relation::After && day_point;
-    let until_day = day_point && m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Whole;
+    // A day said loosely is taken in like the day itself (`until around July 20`).
+    let until_day = day_point
+        && m.modifier.relation == Relation::Until
+        && matches!(m.modifier.portion, Portion::Whole | Portion::Approx);
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
     // A whole day's last included instant precedes the next midnight.
     let end = m.end.map(|e| if until_day { point_end_from_grain(e, TimeGrain::Day) } else { night(e) });

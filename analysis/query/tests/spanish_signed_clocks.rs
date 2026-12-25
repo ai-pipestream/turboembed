@@ -94,10 +94,13 @@ fn spanish_quantity_comparison_after_a_weekday_preserves_the_day_filter() {
 #[test]
 fn signed_bare_hour_before_an_hour_word_or_another_comparison() {
     let analyzer = on_2026_07_14();
-    for query in ["citas el lunes > las 3 horas", "citas el lunes > las 3 y < las 5"] {
+    // The hour unit after the bound is part of its surface.
+    for (query, surface) in
+        [("citas el lunes > las 3 horas", "lunes > las 3 horas"), ("citas el lunes > las 3 y < las 5", "lunes > las 3")]
+    {
         let plan = analyzer.analyze(query).unwrap();
         assert!(
-            plan.filters.iter().any(|f| f.surface == "lunes > las 3"
+            plan.filters.iter().any(|f| f.surface == surface
                 && f.comparison == QueryComparisonOp::Gt
                 && matches!(&f.payload, StructuredFilterPayload::Temporal(t)
                 if t.start_epoch_seconds == local("2026-07-20T03:00") && t.end_epoch_seconds.is_none())),
