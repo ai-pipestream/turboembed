@@ -14,6 +14,9 @@ BIN="$ROOT/demo/web/node_modules/.bin"
 PATH="$BIN:$PATH" buf generate server/proto --template server/proto/buf.gen.yaml
 # The demo's own service; after the line above, which cleans the directory.
 PATH="$BIN:$PATH" buf generate demo/proto --template demo/proto/buf.gen.yaml
+for generated in demo/web/src/gen/*.ts; do
+  printf '%s\n' "$(cat "$generated")" > "$generated"
+done
 
 if [[ "${1:-}" == "--check" ]]; then
   if [[ -n "$(git status --porcelain -- demo/web/src/gen)" ]]; then

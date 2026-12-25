@@ -259,13 +259,21 @@ fn a_move_does_not_take_the_start_of_a_range() {
                 "3 hours before 5pm until 7pm",
                 vec![length("3 hours"), bound("before 5pm until 7pm", Lt, None, tod("17:00"))],
             ),
+            // A day that anchors the move starts no range (#4558):
+            // the moved point and the end day read on their own.
             (
                 "3 hours after today to tomorrow",
-                vec![length("3 hours"), bound("after today to tomorrow", Gte, at("2026-07-16T00:00"), None)],
+                vec![
+                    bound("3 hours after today", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+                    bound("tomorrow", Range, at("2026-07-15T00:00"), at("2026-07-16T00:00")),
+                ],
             ),
             (
                 "3 hours before today to tomorrow",
-                vec![length("3 hours"), bound("before today to tomorrow", Lt, None, at("2026-07-14T00:00"))],
+                vec![
+                    bound("3 hours before today", Range, at("2026-07-13T21:00"), at("2026-07-13T22:00")),
+                    bound("tomorrow", Range, at("2026-07-15T00:00"), at("2026-07-16T00:00")),
+                ],
             ),
             (
                 "3 hours before 2 days ago to yesterday",
@@ -304,8 +312,8 @@ fn a_move_does_not_take_the_start_of_a_range() {
             (
                 "3 horas antes de hoy hasta mañana",
                 vec![
-                    length("3 horas"),
-                    bound("antes de hoy hasta mañana", Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
+                    bound("3 horas antes de hoy", Range, at("2026-07-13T21:00"), at("2026-07-13T22:00")),
+                    bound("hasta mañana", Lt, None, at("2026-07-16T00:00")),
                 ],
             ),
             // The hour is part of the point, not the end of a range.

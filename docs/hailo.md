@@ -74,7 +74,8 @@ device.
   `fixed_batch` given, `fixed_batch` 1, with an F32 `word_embeddings`
   table in its `host_weights`. Anything else is refused, naming what.
   `VDevice::create_infer_model` reads the HEF from the bytes the core
-  hashed, and the model is configured once. Its two inputs, the word
+  hashed, and the model is configured when it loads, and again after a
+  run that failed (Sessions, below). Its two inputs, the word
   rows `[fixed_seq, hidden]` and the attention bias
   `[fixed_seq, heads * fixed_seq]` or, when the HEF takes one row for
   every query, `[heads * fixed_seq]`, and its output, the hidden states
@@ -102,20 +103,47 @@ device.
   last live one), cut to `output_dim`, and normalized on the host as the
   frame comes back. Model configuration and release, session creation and
   release, and runs on every configured model of one vdevice take turns
-  on the shared lock. Hailo-10H defaults to verified round-robin
-  scheduling with a burst of 32. Before opening the device, set
-  `TURBO_HAILO10H_SCHEDULER_BURST` to `32` for the default, `1` for
-  single frames or `direct` for activation and deactivation per run. Other values fail context creation.
+  on the shared lock.
+
+  Every pass through a HEF's contexts loads their weights, and HailoRT's
+  scheduler starts one as soon as a frame is queued. A run therefore has it
+  wait for the frames of a pass, up to 32
+  (`ConfiguredInferModel::set_scheduler_threshold`), and before its last
+  frame asks for one again, because nothing else starts a pass that is not
+  full. [Rows a run](#rows-a-run) has the times. While another model made
+  from the same HEF is loaded on the device, the runs of both start on
+  their first frame instead: beside a second configured model HailoRT does
+  not cancel the frames queued before a submission it refuses, and it would
+  wait for them for minutes. HailoRT 4 starts an idle device on one frame
+  whatever it was asked, unless `HAILO_DISABLE_IDLE_OPT=1` is in the
+  environment. When the backend finds a device there it sets that, unless
+  the caller has set the variable: with `0`, a run of a few rows on a
+  Hailo-8 takes two passes or more. HailoRT 5.1.1 and 5.5.0 need no such
+  setting.
+
+  Hailo-10H defaults to verified round-robin scheduling with a burst of 32.
+  Before opening the device, set `TURBO_HAILO10H_SCHEDULER_BURST` to `32`
+  for the default, `1` for single frames or `direct` for activation and
+  deactivation per run. Other values fail context creation.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
   this setting. All three Hailo-10H modes keep the device lock and verify outputs.
   To check mode changes on a 10H with TURBO_TEST_BUNDLE set, run
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
-  Hailo-10H encodes each input twice. Both callbacks must succeed.
+  Hailo-10H encodes each row twice. The two copies are to go in separate
+  passes: a pass loads the weights once for all its frames, so weights that
+  are loaded wrong can change both copies of a row alike. A run sends the
+  first copies of up to 32 rows and then their second ones. With 32 rows or
+  more no pass is long enough for both copies of one. With fewer the chip
+  waits for each half and starts on the first while the host fills the next
+  frame, which [Rows a run](#rows-a-run) has measured. It does not wait while
+  another model made from the same HEF is loaded, and both copies of a row can
+  then share a pass. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
-  mismatched or entirely zero frames with `TURBO_E_RUNTIME`. The request
-  fails and the session must be released. A session allocates space for
-  one extra frame on the host. Transfer counters include both copies.
+  mismatched or entirely zero frames with `TURBO_E_RUNTIME`. That fails
+  the run, as any failed frame does (below). A session keeps space on the
+  host for the first outputs of 32 rows, or of `max_batch` rows if that is
+  less. Transfer counters include both copies.
   This costs an additional inference and cannot detect identical errors
   in both copies. Accuracy relative to CPU depends on quantization.
   On Raspberry Pi 5 with HailoRT 5.1.1, direct MiniLM S128 batches
@@ -123,29 +151,93 @@ device.
   Verification is required because successful callbacks have returned
   inconsistent frames.
 
-  A frame that fails or times out on the device (10 s) fails the run with
-  `TURBO_E_RUNTIME`
-  and HailoRT's status, and the session then refuses every write and run
-  with `TURBO_E_INVALID_STATE`: the device may still own the frame's
-  memory. Session release takes the shared VDevice lock and detaches the
-  jobs without waiting for their frames. Each submission reserves its three
-  aligned host buffers until HailoRT's completion callback says it no longer
-  uses them: on success, on `HAILO_STREAM_ABORT` (the frame was canceled
-  after its channels stopped, as when a timed-out frame's model is
-  deactivated) and on `HAILO_STREAM_NOT_ACTIVATED` (the transfer was refused
+  A frame that fails on the device, that is not back after 10 s or that
+  HailoRT refuses fails its run with `TURBO_E_RUNTIME` and HailoRT's
+  status. It does not fail the runs after it: the session can be written
+  and run again at once, and so can every other session on the device.
+  HailoRT itself takes no more frames on a configured model once it has
+  refused one. So a run that fails releases the configured model, which
+  cancels the frames it still had in flight and those that waited for
+  the rest of their pass, and the next run or session configures the
+  model again. With up to 64 MiniLM frames in flight the release took at
+  most 132 ms on a Hailo-8 and 74 ms on a Hailo-10H, and configuring
+  again took 1 ms and 57 ms.
+
+  Each device has a thread for these releases, made when the device is
+  opened. A run that fails therefore needs no new one, and in a process
+  that can have no more threads a device does not open. No run starts on
+  a device before its last failed one is over. A run waits for that two
+  seconds at most and then fails and says so.
+
+  Models loaded from the same HEF share its streams in HailoRT, which
+  cancels frames only when the last of them is released. Before that a
+  release waits for its frames. So a failed run first releases the other
+  models of its HEF on the device. None of them has a frame in flight,
+  because runs take turns, and each is configured again when it is next
+  used. With `TURBO_HAILO10H_SCHEDULER_BURST=direct` models share
+  nothing, and the others stay configured. In that mode a Hailo-10H
+  gives back the room of a configured model only when the device is
+  closed, which is when its last context is released. It configured
+  MiniLM 26 times, BGE-small 15 times and BGE-base 5 times and then
+  refused, and each load and each failed run takes one of them.
+
+  A Hailo-8 can fall silent. HailoRT 4.23.0 asks it only once to stop a
+  model, and takes the model for stopped whether or not there is an
+  answer. Without one HailoRT waits for the frames that are out, 10 s for
+  each place in its queue and eleven minutes in all, and the chip keeps
+  the state of the failed run, for which the driver refuses the next
+  frames once the chip answers again. So after a failed run the backend
+  first asks the processor that stops models who it is
+  (`Device::core_identify`, 0.12 ms on a chip that answers). As long as
+  that gets no answer, HailoRT is to stop nothing. Every run, new session
+  and new model on the device asks once more and fails after the second
+  the question takes. The first one after the chip answers works, on
+  whichever model: the backend releases all of the device's models then,
+  because HailoRT may have closed the streams of one of them to run
+  another. On a Hailo-8 that a test kept silent, runs of 1 to 64 MiniLM
+  rows failed after 11 s, 10 of them for the frame, and later ones after
+  1 s. The first run after that was right, on the same model, on another
+  one, in a new session and on a model just loaded.
+
+  Some waits of up to eleven minutes are left. If the chip falls silent
+  between its answer and the end of the release, runs fail until HailoRT
+  has given the frames up, and the first one after that can fail too. If
+  HailoRT refuses a frame while the chip is silent, it stops the model by
+  itself, and the run takes that long. And the release of the last
+  context or model on a silent device waits for the frames the chip still
+  has. Sessions and the other models go at once.
+
+  HailoRT 4 starts up to two threads for each stream when it configures a
+  model, and never recovers the HEF if it cannot start one. So on a
+  Hailo-8 the backend first tries whether the process can have as many at
+  once. If it cannot, the run, the session or the load fails and says so,
+  and works again as soon as it can.
+
+  If the Hailo-8's driver has lost the device, later runs fail at once,
+  and only a new process can use the device again. A Hailo-10H is not
+  asked: HailoRT reaches it through its server on the device and waits
+  for that itself. On one that gave no more answers, runs took 10 to 50 s
+  to fail, and worked again as soon as it did.
+
+  Session release takes the shared VDevice lock and detaches the jobs
+  without waiting for their frames. Each submission reserves its three
+  aligned host buffers until HailoRT's completion callback says it no
+  longer uses them: on success, on `HAILO_STREAM_ABORT` (the frame was
+  canceled after its channels stopped, as when a failed run releases its
+  model) and on `HAILO_STREAM_NOT_ACTIVATED` (the transfer was refused
   before launch). The run still fails on such a frame. A late completion
-  releases the reservation even after the session and model close. A missing
-  callback, or one with any other status, leaves the buffers charged across
-  device reopen. A submission `run_async` refuses fails the run and the
-  session. On a Hailo-8, Hailo-8L or Hailo-8 A0 that HailoRT runs in this
-  process (the scan finds PCIe devices, and no multi-process service),
-  `HAILO_QUEUE_IS_FULL` returns the reservation immediately. Other errors
-  can leave the output queued, so the reservation stays charged unless a
-  completion releases it. Any other device (a Hailo-10H, a Hailo-15, or a
-  Hailo-8 behind the multi-process service) goes through HailoRT's server,
-  where a refusal can follow a partial transfer even when the queue is
-  full, so any refusal keeps its reservation unless a completion releases
-  it.
+  releases the reservation even after the session and model close, and
+  the next run gives a frame that is not back new memory. A missing
+  callback, or one with any other status, leaves the buffers charged
+  across device reopen. HailoRT calls no callback for a submission that
+  `run_async` refuses. On a Hailo-8, Hailo-8L or Hailo-8 A0 that HailoRT
+  runs in this process (the scan finds PCIe devices, and no
+  multi-process service), `HAILO_QUEUE_IS_FULL` returns the reservation
+  immediately. Other errors can leave the output queued, so the
+  reservation stays charged. Any other device (a Hailo-10H, a Hailo-15,
+  or a Hailo-8 behind the multi-process service) goes through HailoRT's
+  server, where a refusal can follow a partial transfer even when the
+  queue is full, so every refusal there keeps its reservation.
   The Linux image containing the Hailo callback
   stays mapped until process exit once a Hailo session initializes. This
   also keeps the callback's C++ destructor callable after logical runtime
@@ -168,22 +260,21 @@ device.
   MiniLM uses at most two 576 KiB frames. Scheduled burst 32 can use up
   to 64 such frames. These limits cover submitted
   buffers only; idle sessions and SDK allocations use additional memory.
-  A submission that would exceed either limit fails with `TURBO_E_RUNTIME`
-  before dispatch. Release the failed session and create a fresh one once
-  completions free enough space. If callbacks never confirm enough
-  completions, restart the process to clear the retained reservations.
-  Model release can still spend time in HailoRT shutdown.
+  A submission that would exceed either limit fails its run with
+  `TURBO_E_RUNTIME` before dispatch. Runs work again once completions
+  free enough space. If callbacks never confirm enough completions, and
+  for refused submissions they never do, restart the process to clear the
+  retained reservations.
   `TURBO_HAILO_FRAME_TIMEOUT_MS`, read when a session is made, sets the
   frame timeout to a whole number of ms from 0 to 600000 instead of 10 s;
   any other value refuses the session with `TURBO_E_INVALID_ARGUMENT`.
   `core/tests/hailo_release.rs` sets 0, so frames genuinely miss it on a
-  device that answers, and checks that the release then returns at once,
-  that the frame sets kept are freed once their frames come back, over
-  timeouts and recoveries repeated, that the model released straight
-  after such a session returns as soon as the device answers, and that
-  the device runs a new session. A token type other
-  than 0 is `TURBO_E_UNSUPPORTED_OPTION`, naming the row: the HEF
-  computes type 0 only.
+  device that answers. It checks that the same session, one made before
+  the failure and a new one then give the vectors they gave before, over
+  failures repeated, that no frame's memory is kept, and that the
+  release of such a session, and of its model straight after, returns at
+  once. A token type other than 0 is `TURBO_E_UNSUPPORTED_OPTION`,
+  naming the row: the HEF computes type 0 only.
 - **Late pooling and `cpu_threads`.** The session is made through
   `session_open`, and its vectors hold `max(max_batch, max_ranges)`
   rows. After `turbo_embed_write_ranges` the run sends every row as
@@ -201,8 +292,10 @@ device.
   downloaded; the vectors are `TURBO_PLACE_HOST`. `h2d_bytes` is each
   frame's rows and bias, `d2h_bytes` each frame's hidden states.
   `host_allocs` and `device_allocs` are 0: the backend allocates nothing
-  in a run. What HailoRT allocates inside `run_async` is its own and is
-  not counted.
+  in a run. The exception is the run after a failed one: its
+  `host_allocs` counts the configured model and the frames it makes
+  anew, and on a Hailo-8 the threads it tries for HailoRT. What HailoRT
+  allocates is its own and is not counted.
 
 ## Bundles
 
@@ -684,6 +777,86 @@ a74f0b5a, 2026-10-23):
 
 The two give the same cosines to the reference cases and to 60
 held-out texts (minimum 0.937, mean 0.972).
+
+### Rows a run
+
+A pass through a HEF's contexts loads the weights of each, whether one
+frame goes through or 32, so what a small run costs is mostly its number of
+passes. Left to itself, HailoRT's scheduler starts on the first frame a run
+queues. That frame goes alone, and the frames queued meanwhile load every
+context again. A run therefore says how many frames a pass has (see
+Sessions, above).
+
+The tables have the p50 of a run in ms, before that (`5a1dcc57c`) and after
+(`5d0a23fb2`), with 128 tokens a row where the column says nothing else. Each
+is the mean of two rounds on 2026-12-24.
+
+On a Compute Module 5 with a Hailo-8 (HailoRT and firmware 4.23.0), from
+`turbo-bench record --precision model --rows mixed` at batches of 1 to 64:
+
+| Rows a run | MiniLM | BGE-small | BGE-base |
+|---:|---:|---:|---:|
+| 1 | 14.1 / 14.1 | 29.8 / 29.8 | 93.6 / 93.6 |
+| 2 | 28.2 / 16.2 | 59.7 / 35.0 | 187.2 / 101.8 |
+| 4 | 38.1 / 20.2 | 74.4 / 45.3 | 210.1 / 118.4 |
+| 8 | 47.8 / 29.4 | 95.3 / 67.3 | 245.0 / 152.6 |
+| 16 | 66.1 / 48.7 | 138.6 / 111.7 | 315.8 / 225.5 |
+| 32 | 102.2 / 87.6 | 225.1 / 201.8 | 460.2 / 371.0 |
+| 64 | 189.9 / 170.8 | 423.8 / 398.9 | 832.9 / 744.3 |
+
+The rounds agree within 3%. BGE-base's HEF there is `6148d2f0`. How many rows
+the session was opened for makes no difference. With
+`HAILO_DISABLE_IDLE_OPT=0` in the environment the times are those before the
+change.
+
+On a Raspberry Pi 5 with a Hailo-10H (HailoRT and firmware 5.5.0), in a
+session opened for 64 rows, as the server opens one for these bundles, each
+run started with the chip under 68 °C:
+
+| Rows a run | MiniLM | BGE-small | BGE-base | BGE-small, 256 tokens |
+|---:|---:|---:|---:|---:|
+| 1 | 9.5 / 9.5 | 17.8 / 17.8 | 35.5 / 35.5 | 31.9 / 32.0 |
+| 2 | 14.9 / 11.7 | 24.0 / 21.7 | 48.0 / 44.5 | 46.0 / 44.0 |
+| 3 | 16.5 / 13.7 | 27.0 / 25.1 | 56.0 / 53.5 | 56.0 / 56.0 |
+| 4 | 17.5 / 15.7 | 30.0 / 28.4 | 65.0 / 62.4 | 66.2 / 67.8 |
+| 6 | 20.6 / 19.7 | 36.0 / 35.4 | 82.0 / 80.4 | 97.3 / 91.5 |
+| 8 | 23.8 / 23.7 | 42.5 / 42.2 | 99.5 / 98.2 | 118.1 / 115.4 |
+| 12 | 35.6 / 31.9 | 54.6 / 56.1 | 134.0 / 134.2 | 159.2 / 163.2 |
+| 16 | 42.0 / 39.9 | 75.7 / 70.2 | 168.6 / 170.5 | 200.5 / 210.7 |
+| 24 | 55.4 / 55.9 | 101.3 / 97.7 | 251.0 / 242.2 | 291.0 / 305.3 |
+| 32 | 73.4 / 73.1 | 133.7 / 134.2 | 319.2 / 319.4 | 373.8 / 374.0 |
+| 64 | 137.2 / 137.7 | 251.8 / 251.3 | 618.0 / 618.3 | 719.3 / 719.3 |
+
+The rounds agree within 2.2%, but for MiniLM at 2 to 8 rows before the change
+(4% to 13%), where the frames in the second pass depended on how fast the host
+queued them.
+
+Before the change a run also took longer where the session's queue had no
+room for all its frames, two a row. In a session opened for the run's own
+rows, as `turbo-bench record` opens it, 2 rows took 18.2, 35.0, 70.3 and
+61.9 ms with the four models, 8 rows 35.4, 60.7, 128.9 and 130.9 ms, and 32
+rows 80.4, 134.3, 334.0 and 385.9 ms. The times after the change are the same
+in either session, within 2%.
+
+The Hailo-10H encodes each row twice, in separate passes, so a run of up to
+32 rows takes two passes there, and a run of one row takes what it took. The
+first pass waits until the host has queued the first copy of every row.
+Before, the chip ran the first frame alone in that time, so a few sizes take
+longer now: 256 tokens 2% to 5% at 4, 12, 16 and 24 rows, where the host needs
+1.8 ms to queue a frame, BGE-small 3% at 12 rows and BGE-base 1% at 16.
+
+The frames of a pass come back close together, which shows where the next one
+starts. A program that queues frames in this order ran each of the four HEFs
+300 times at ten sizes from 1 to 31 rows. The first pass always held the first
+copy of every row and no second copy. With the copies of a row side by side,
+as before, and room for 64 frames in the queue, 92 to 100% of the rows after a
+run's first had both in one pass (100 runs of each size from 2 to 32 rows).
+
+HailoRT does not say when a pass starts, so a run cannot enforce that order
+without waiting for an output of the first pass before it queues a second
+copy. With that wait, runs of 2 to 31 rows took 8 to 15 ms longer with MiniLM,
+10 to 18 ms with BGE-small, 17 to 26 ms with BGE-base and 15 to 55 ms with
+256 tokens. A run does not wait.
 
 ### MiniLM on Hailo-8
 
@@ -1177,8 +1350,8 @@ TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=hailo \
 # or device required.
 cargo test -p turbo --test hailo_frame_ownership -- --include-ignored
 
-# A session released after its frames missed their timeout (in a binary of
-# its own, since it sets TURBO_HAILO_FRAME_TIMEOUT_MS):
+# Sessions used again and released after frames missed their timeout (in a
+# binary of its own, since it sets TURBO_HAILO_FRAME_TIMEOUT_MS):
 TURBO_TEST_BUNDLE=<bundle-dir> \
     cargo test --release -p turbo --features hailo --test hailo_release -- --include-ignored --nocapture
 ```

@@ -414,8 +414,9 @@ pub(super) fn modify(
     }
     for m in moments.iter_mut() {
         // A part of a season (`early summer 2026`) has no documented dates:
-        // the mention stays unresolved.
-        if grain == TimeGrain::Season && portion != Portion::Whole {
+        // the mention stays unresolved. A season said loosely is still the
+        // season (`until around spring 2016`).
+        if grain == TimeGrain::Season && !matches!(portion, Portion::Whole | Portion::Approx) {
             m.span = None;
         }
         let Some(span) = m.span else { continue };
@@ -481,7 +482,23 @@ fn clip_at_reference(span: Span, now: DateTime) -> Option<Span> {
     }
 }
 
+/// The month of a day the month does not have, with a clock or without:
+/// `9 del 31 del mes pasado` read in July. The day names nothing, but the month does,
+/// and it is no bound (`hasta las 9 del 31 del mes pasado`): one drawn at
+/// its start would leave the whole month out.
+fn month_without_the_day(p: &Point, now: DateTime) -> Option<Point> {
+    let (DateSpec::RelMonthDay { months, day: 1..=31 }, TimeOfDay::Clock(_) | TimeOfDay::None) = (p.date, p.time)
+    else {
+        return None;
+    };
+    let missing = p.shift.is_zero() && dates(p.date, now)?.readings().all(|(_, d)| d.span.is_none());
+    missing.then(|| Point::date(DateSpec::Rel { grain: TimeGrain::Month, n: months.into() }))
+}
+
 pub(super) fn resolve(p: &Point, modifier: Modifier, clip: bool, now: DateTime) -> Option<Resolved> {
+    let month = month_without_the_day(p, now);
+    let modifier = if month.is_some() { Modifier::NONE } else { modifier };
+    let p = month.as_ref().unwrap_or(p);
     let (kind, mut ms) = moments(p, now)?;
     // A calendar shift resolves to a single date regardless of its displacement unit.
     let grain = if kind == TimeKind::Date && !p.shift.is_zero() { TimeGrain::Day } else { grain(p)? };

@@ -3,12 +3,14 @@
 //! See docs/grammar.md for examples.
 
 mod bare_hour;
+mod barred_day;
 mod clock;
 mod compose;
 mod date;
+pub(crate) mod day_period;
 mod duration;
 mod lexicon;
-mod phrase_end;
+pub(super) mod phrase_end;
 mod range;
 mod set;
 mod signed_hour;
@@ -80,11 +82,13 @@ const HOUR_ART: Dim = Dim(NUMBER_DIMS + 43);
 pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 44);
 /// A Roman numeral, `i` to `xxx`, as a century is written: `siglo XXI`.
 pub(crate) const ROMAN: Dim = Dim(NUMBER_DIMS + 45);
-const DIMS: u16 = NUMBER_DIMS + 46;
+/// The day in figures of a barred hour: `15` in `nunca antes de las 9 del 15`.
+const BARRED_DAY: Dim = Dim(NUMBER_DIMS + 46);
+const DIMS: u16 = NUMBER_DIMS + 47;
 
 /// The dims whose values are times.
-const TIME_OUTPUT: [Dim; 17] =
-    [BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];
+const TIME_OUTPUT: [Dim; 18] =
+    [BARRED_DAY, BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];
 
 /// The Spanish time grammar.
 pub struct SpanishTimes {
@@ -140,6 +144,7 @@ impl Grammar for SpanishTimes {
                 compose::HACE_NEGATED,
                 compose::EN_NEGATED,
                 compose::LENGTHS,
+                barred_day::RULES,
                 duration::RULES,
                 set::RULES,
                 before,
@@ -576,6 +581,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             let joined = ctx.start >= 3 && (ctx.start - 2..=ctx.start).all(|i| ctx.joins_previous(i));
             !(joined && w(3) == Some("hasta") && matches!(w(2), Some("el" | "la")) && unit)
         }
+        "moded_o_anterior" | "moded_o_antes" => !crate::lang::en::time::range::cuts_longer_point(ctx, DPOINT),
         // A trailing relation stays on one line and ends the clause.
         // `y después de` and `o posterior a` open the next mention.
         "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior" => {

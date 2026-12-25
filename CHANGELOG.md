@@ -269,6 +269,15 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
+  (words cut where the case changes), and ModernBERT with
+  `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no
+  SPECIAL_UNK when it has a SPECIAL_PAD and its file names no unknown
+  token, a byte its vocabulary lacks then being dropped as upstream drops
+  it and `turbo_tokenizer_info.unk_id` being -1. The catalogue adds IBM's
+  `granite-embedding-small-english-r2` and
+  `granite-embedding-97m-multilingual-r2`, both downloaded only after
+  `--accept-terms` (#5031, docs/bundle.md, docs/zoo.md).
 - `turbo-bundle make` builds the BGE v1.5 bundles (small, base, large)
   with a second NPU graph, `openvino-embeddings-f16`, which starts at
   word embeddings gathered on the host. A load still takes the token-id
@@ -287,6 +296,17 @@ commit before them must be regenerated where a line says
   `--model id=potion-base-8M` now fetches that bundle instead of
   sealing the recipe from its upstream files (#4459, docs/zoo.md,
   docs/licences.md).
+- The zoo index lists the Spanish and Catalan word splitters,
+  `turbo-es-ancora-split-xlm-roberta-base-1` and
+  `turbo-ca-ancora-split-xlm-roberta-base-1`: one token split head each
+  over `FacebookAI/xlm-roberta-base`, trained on UD Spanish-AnCora and UD
+  Catalan-AnCora r2.16 (CC BY 4.0) and assembled with the encoder
+  (`KIND_HEAD`, `COMPONENT_TOKENIZER`, `CLASS_PERMISSIVE`), their files
+  published in this repository's releases. `WordSplitter::from_zoo_language`
+  opens them for `es` and `ca` with nothing to accept; they cut clitics
+  and contractions (`hacerse` into `hacer se`, `del` into `de el`). Test
+  accuracy 0.9982 (es) and 0.9987 (ca), level with the majority baseline
+  and ahead of it on words unseen in training (#1802, docs/licences.md).
 - `LoadBundleRequest.accept_licences` (field 15): the licences the
   person loading a bundle has read and accepts for that load; a refused
   load names each licence still to accept in `turbo-licence` metadata,
@@ -1029,9 +1049,31 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- `turbo.ontology.v1.TurboOntologyTrainerService`: vocabulary evidence
+  captured from analyzed documents, with PII left out unless a permission
+  reference allows its kind, and SKOS ontology revisions with concept
+  embeddings trained over it, by call or every N documents.
+  `--ontology-trainer-sink` serves `TurboSinkService.StreamDocuments` to
+  feed the evidence store, and `--ontology-trainer-dir` keeps the store,
+  the trained revisions and the automatic training settings across
+  restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
+  (docs/entity-graph.md, Vocabulary capture and ontology training)
+  (#4910).
 
 ### Changed
 
+- `turbo-kserve`: `ModelReady`, `ServerReady`, `grpc.health.v1.Health` and
+  `/readyz` now also tell when a loaded model cannot run. After a call
+  whose forward pass failed or never started, the server makes a short pass
+  of its own within five seconds. While that fails, the model and the
+  server are not ready. The
+  server repeats its pass, less often on a device that is slow to fail,
+  and they are ready again once it succeeds. Before, these answers stayed
+  ready whatever the device did, so a deployment that acts on them now
+  also acts on a device that stopped answering (docs/kserve.md, A model
+  that is down) (#5022). In `turbo-analysis-embed`,
+  `SessionRuns::with_admitted_run` gives its closure a second argument,
+  which the closure tells how its forward pass ended.
 - TLS in the server, the demo and the zoo clients runs on the aws-lc-rs
   rustls provider; rustls 0.23.48 deprecated `ring`. `turbo-kserve`,
   `turbo-web` and `turbo-zoo-remote` build tonic with
@@ -1235,6 +1277,28 @@ In what a release holds:
 
 ### Fixed
 
+- hailo: a run of up to 32 rows takes one pass through the model's
+  contexts on a Hailo-8 and two on a Hailo-10H, which encodes each row
+  twice. It took two or more, because HailoRT's scheduler starts on the
+  first frame queued. On a Hailo-8 two rows now take 41% to 46% less time
+  and 32 rows 10% to 19% less. On a Hailo-10H, in a session opened for 64
+  rows as the server opens it, two rows take 4% to 22% less and other sizes
+  from 17% less to 5% more (256 tokens at 16 and 24 rows); in one opened for
+  two, two rows take 29% to 38% less. The two copies of a row on a Hailo-10H
+  now go in separate passes, where most shared one before. With HailoRT 4 the
+  backend sets `HAILO_DISABLE_IDLE_OPT=1` in the process's environment once it
+  finds a device, unless the caller set the variable. While two models made
+  from one HEF are loaded on a device, their runs start on the first frame
+  as before (docs/hailo.md, Rows a run) (#5000).
+- hailo: a frame that fails, times out or is refused on a Hailo device now
+  fails its own run and not the ones after it. Before, the session took no
+  more rows, and once HailoRT had refused a frame every new session of the
+  model failed too. `turbo-kserve` therefore answered 503 for that model
+  until it was restarted. A run that fails now releases the configured
+  model, which brings its frames back, and the next run configures it
+  again. While a Hailo-8 is silent each run on it fails after a second,
+  and the first one after it answers again works (docs/hailo.md,
+  Sessions) (#5022).
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over

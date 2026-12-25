@@ -59,11 +59,12 @@ pub(crate) fn enrich_temporal(
         return Some((span, value_span, op, t));
     }
     let (span, op, t) = negate_temporal(src, toks, span, op, t, dutch);
+    let (span, op, t) = crate::temporal_negation::include_the_length(src, toks, span, op, t);
     Some((span, value_span, op, t))
 }
 
-/// Strip the anchor and the comparator head from a resolved shift.
-/// Only bounded shifts reach here, so bare durations retain their own spans.
+/// Strip the anchor and comparator head from a resolved shift (`right now` drops three tail words, `now` two);
+/// only bounded shifts reach here, so bare durations keep their own spans.
 fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let first = toks.partition_point(|t| t.end <= span.start);
     let end = toks.partition_point(|t| t.end <= span.end);
@@ -72,12 +73,14 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let word = |token: &Span| &src[token.start.max(span.start) as usize..token.end as usize];
     let (comparison, tail) = match words {
         [head, rest @ ..] if with_lowercase(word(head), crate::move_head::is_move_word) => (rest, 0),
+        [.., before_last, last] if with_lowercase(word(last), |w| w == "now") => {
+            (words, if with_lowercase(word(before_last), |w| w == "right") { 3 } else { 2 })
+        }
         [.., last] => (
             words,
             with_lowercase(word(last), |w| match w {
                 "ago" | "later" => Some(1),
                 _ if is_despues(w) => Some(1),
-                "now" => Some(2),
                 "ahora" => Some(4),
                 _ => None,
             })?,
@@ -543,6 +546,12 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
             | ("o", "posterior")
             | ("o" | "y", "después" | "despues" | "despue\u{0301}s") => Some(BoundaryKind::Since),
             ("or", "earlier") if matches!(time, TimeKind::Time | TimeKind::DateTime) => Some(BoundaryKind::Until),
+            // A range the grammar read whole takes the upper bound here.
+            ("or" | "and", "earlier" | "before") | ("o", "anterior" | "antes") | ("of", "eerder")
+                if time == TimeKind::DateRange =>
+            {
+                Some(BoundaryKind::Until)
+            }
             _ => None,
         })
     })?;

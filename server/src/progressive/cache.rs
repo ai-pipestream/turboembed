@@ -143,6 +143,10 @@ impl PooledSession for HeldLease {
     fn as_ptr(&self) -> *mut turbo::turbo_session {
         self.0.slot().session.as_ptr()
     }
+
+    fn ran(&self, ok: bool) {
+        self.0.loaded.series.encoder_ran(ok);
+    }
 }
 
 struct PoolSessionSource {

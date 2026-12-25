@@ -132,6 +132,8 @@ itself.
 | `--zoo` | Zoo mode (docs/grpc-catalog.md, Zoo mode): any caller records an acceptance and installs, a `ReadModelFile` of a permitted artifact not yet installed fetches it first, and the server may start with zero models. Needs `--catalog-dir`. | Off. |
 | `--catalog-prefetch permissive` | Install every permissive artifact in the background at start (docs/grpc-catalog.md, Prefetch). Needs `--catalog-dir`. | Off. |
 | `--training-dir PATH` | The directory static models are trained into, one sealed bundle per child, made when it does not exist (docs/grpc-training.md). | No training directory: every training call but `ListTeachers`, `TrainComponent` and a `StreamingTraining` component job refuses with `UNIMPLEMENTED`. |
+| `--ontology-trainer-sink` | Serve `TurboSinkService.StreamDocuments` on this port and capture vocabulary evidence from the documents that arrive, for `TurboOntologyTrainerService` to train on (docs/entity-graph.md, Vocabulary capture and ontology training). | Off: the store stays empty and `StreamDocuments` answers `UNIMPLEMENTED`. |
+| `--ontology-trainer-dir PATH` | The directory the vocabulary evidence, the trained revisions and the automatic training settings are kept in, made when it does not exist; a server started again on it has them back (docs/entity-graph.md, Feeding and keeping the store). | All of it is held in memory and gone when the server stops. |
 | `--sink-endpoint URI` | Forward every document an `AnalyzeStream` completes to the `TurboSinkService` at this address, such as `http://sink:8081` (docs/grpc-sink.md). | No forwarding. |
 | `--sink-queue-items N` | The most documents waiting for the sink; one more is dropped and counted. Needs `--sink-endpoint`. | 1024. |
 | `--sink-queue-bytes N` | The most encoded bytes waiting for the sink. Needs `--sink-endpoint`. | 64 MiB. |
@@ -295,6 +297,8 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_CATALOG_PREFETCH` | `--catalog-prefetch` |
 | `TURBO_KSERVE_ZOO` | `--zoo` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_TRAINING_DIR` | `--training-dir` |
+| `TURBO_KSERVE_ONTOLOGY_TRAINER_SINK` | `--ontology-trainer-sink` (`1`, `true`, `yes`, `0`, `false`, `no`) |
+| `TURBO_KSERVE_ONTOLOGY_TRAINER_DIR` | `--ontology-trainer-dir` |
 | `TURBO_KSERVE_SINK_PII_OUTPUT` | `--sink-pii-output` |
 | `TURBO_KSERVE_PII_OUTPUT_ALLOW` | `--pii-output-allow` |
 | `TURBO_KSERVE_PII_GRANTS` | `--pii-grant`, one or more values separated by `;` |
@@ -400,16 +404,19 @@ The six RPCs served, and what each answers, are in kserve.md:
 | RPC | Answer |
 |---|---|
 | `ServerLive` | The process is up. |
-| `ServerReady` | Every configured model is loaded. |
-| `ModelReady` | That model is loaded. |
+| `ServerReady` | Every configured model is loaded and none is down. |
+| `ModelReady` | That model is loaded and not down. |
 | `ServerMetadata` | `turboembed`, and the library's version with its linked backends. |
 | `ModelMetadata` | The inputs, the output, and the model's facts on its device as properties: the bundle's settings, the sessions' limits and tier, the device, and the capability cell with its conformance floor. |
 | `ModelInfer` | The vectors, and the run's summary (bytes moved, allocations, where each stage ran) as response parameters. |
 
 Every other method of the Open Inference Protocol is `UNIMPLEMENTED`.
+A model is down while its device fails the short pass the server makes to
+check it, after a call's pass has failed or never started
+([kserve.md](kserve.md), A model that is down).
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 reporting `SERVING` when `ServerReady` is true and `NOT_SERVING` before
-load and during drain, and gRPC Server Reflection
+load, during drain and while a model is down, and gRPC Server Reflection
 (`grpc.reflection.v1.ServerReflection` and
 `grpc.reflection.v1alpha.ServerReflection`) for all mounted services on
 the same listener, honoring TLS/mTLS and bearer token authentication.
@@ -502,8 +509,8 @@ Both `--metrics-listen` and `--http-listen` also serve unauthenticated,
 plain-text HTTP health probes with no model data in the response:
 `GET /livez` returns `200 OK` (`ok`) while the process is up;
 `GET /readyz` returns `200 OK` (`ready`) under the same truth as
-`ServerReady` (not draining and every configured model loaded) and
-`503 Service Unavailable` (`not ready`) while loading or draining;
+`ServerReady` (not draining, every configured model loaded and none
+down) and `503 Service Unavailable` (`not ready`) otherwise;
 `GET /readyz?model=NAME` answers the same truth as `ModelReady` for one
 served model.
 

@@ -80,7 +80,7 @@ pub struct Table {
     compute_dtype: u32,
     lstm_target: (turbo::device::Device, turbo::device::Precision),
     heads_target: turbo::device::Device,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "_test-session-run"))]
     fault: warm::Fault,
 }
 
@@ -142,7 +142,7 @@ impl DebertaEncoder {
             compute_dtype,
             lstm_target,
             heads_target,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "_test-session-run"))]
             fault: warm::Fault::default(),
         })))
     }
@@ -244,7 +244,16 @@ impl DebertaEncoder {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
         match self {
-            Self::Table(table) => table.runs.with_admitted_run(|_| execute()).expect("leave to take a run"),
+            Self::Table(table) => table.runs.with_admitted_run(|_, _| execute()).expect("leave to take a run"),
+            Self::Cpu(_) => panic!("test requires a core encoder session"),
+        }
+    }
+
+    /// Every encoder run from now on fails with `code`, or runs again.
+    #[cfg(feature = "_test-session-run")]
+    pub(crate) fn fail_encoder_for_test(&self, code: Option<i32>) {
+        match self {
+            Self::Table(table) => table.fault.set(code.map(|code| (0, code))),
             Self::Cpu(_) => panic!("test requires a core encoder session"),
         }
     }
@@ -343,9 +352,11 @@ impl EncoderStates for DebertaEncoder {
             out.clear();
             return Ok(());
         }
-        let ran = t.runs.with_admitted_run(|run| {
+        let ran = t.runs.with_admitted_run(|run, ran| {
             run.fill(ids, at);
-            t.encode(run, out).map_err(|e| e.message)?;
+            let encoded = t.encode(run, out);
+            ran(encoded.is_ok());
+            encoded.map_err(|e| e.message)?;
             if out.len() != at.len() * t.config.hidden {
                 return Err(String::from("DeBERTa encoder bundle: the run returned the wrong number of states"));
             }

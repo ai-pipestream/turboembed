@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <deque>
 #include <functional>
 #include <future>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 using Callback = std::function<void(const hailort::AsyncInferCompletionInfo &)>;
@@ -51,6 +53,50 @@ static bool observer_can_lock_runs() {
     assert(result.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
     return result.get();
 }
+
+// What the runs asked HailoRT's scheduler to wait for: the frames submitted before, and the number.
+using Gathers = std::vector<std::pair<unsigned, uint32_t>>;
+static Gathers gathers;
+static std::vector<std::chrono::milliseconds> gather_times;
+
+// A device that runs frames in passes, as HailoRT's scheduler starts them:
+// once as many are queued as it was asked to wait for, and then all of them,
+// up to a burst. A busy one starts the next pass only when the run waits for a
+// frame, so frames pile up. Every frame of the pass `broken` comes back changed
+// in the same way. The release of the configured model cancels what is queued.
+struct Passes {
+    struct Frame {
+        uint8_t *out;
+        Callback done;
+    };
+    bool busy = false;
+    size_t broken = SIZE_MAX, begun = 0, back = 0, waited = 0;
+    std::deque<Frame> queued;
+
+    bool ready() const { return queued.size() >= gathers.back().second; }
+    void finish(uint8_t value, hailo_status status) {
+        *queued.front().out = value;
+        queued.front().done(hailort::AsyncInferCompletionInfo(status));
+        queued.pop_front();
+    }
+    void begin() {
+        for (size_t n = std::min<size_t>(queued.size(), 32); n; --n, ++back) finish(begun == broken ? 9 : 7, HAILO_SUCCESS);
+        ++begun;
+    }
+    void submit(uint8_t *out, Callback done) {
+        queued.push_back({out, std::move(done)});
+        if (!busy && ready()) begin();
+    }
+    // Frames are waited for in the order they were submitted.
+    void wait() {
+        for (; back <= waited; begin()) assert(ready() && "the device would never start");
+        ++waited;
+    }
+    void cancel() {
+        while (!queued.empty()) finish(0, HAILO_STREAM_ABORT);
+    }
+};
+static Passes *passes;
 
 static int bindings_left = -1;
 static bool watch_lock;
@@ -97,6 +143,22 @@ hailo_status ConfiguredInferModel::deactivate() {
     if (throw_on_ready_error) assert(!observer_can_lock_runs());
     return HAILO_SUCCESS;
 }
+hailo_status ConfiguredInferModel::set_scheduler_timeout(const std::chrono::milliseconds &time) {
+    gather_times.push_back(time);
+    return HAILO_SUCCESS;
+}
+hailo_status ConfiguredInferModel::set_scheduler_threshold(uint32_t frames) {
+    gathers.emplace_back(dispatches, frames);
+    return HAILO_SUCCESS;
+}
+hailo_status ConfiguredInferModel::shutdown() {
+    if (watch_lock) assert(!observer_can_lock_runs());
+    if (passes) passes->cancel();
+    return HAILO_SUCCESS;
+}
+// The Hailo-8 whose runs fail here answers each time.
+alignas(Device) static unsigned char chip[sizeof(Device)];
+Expected<hailo_core_information_t> Device::core_identify() { return hailo_core_information_t{}; }
 hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::milliseconds, uint32_t) {
     return throw_on_ready_error ? HAILO_TIMEOUT : HAILO_SUCCESS;
 }
@@ -114,7 +176,9 @@ Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &bindings
         }
         return make_unexpected(refuse_with);
     }
-    if (finish_in_run) {
+    if (passes) {
+        passes->submit(bindings.m_outputs.begin()->second.m_pimpl->data, std::move(callback));
+    } else if (finish_in_run) {
         const auto &output = *bindings.m_outputs.begin()->second.m_pimpl;
         if (!script.empty()) {
             assert(script_index < script.size());
@@ -142,24 +206,62 @@ AsyncInferJob &AsyncInferJob::operator=(AsyncInferJob &&) = default;
 void AsyncInferJob::detach() { m_should_wait_in_dtor = false; }
 hailo_status AsyncInferJob::wait(std::chrono::milliseconds timeout) {
     assert(timeout.count() == 0);
-    return finish_in_run ? HAILO_SUCCESS : HAILO_TIMEOUT;
+    if (passes) passes->wait();
+    return finish_in_run || passes ? HAILO_SUCCESS : HAILO_TIMEOUT;
 }
 } // namespace hailort
 
+// Where a model comes from, for the runs after one that failed: configured
+// once more, it takes frames again. The session asks for nothing else but how
+// many streams it has.
+struct Source final : hailort::InferModel {
+    using Stream = hailort::Expected<InferStream>;
+    using Names = std::vector<std::string>;
+    using Sizes = std::unordered_map<std::string, size_t>;
+    const Names names = {"stream"};
+    hailort::Expected<hailort::ConfiguredInferModel> configure() override {
+        if (watch_lock) assert(!observer_can_lock_runs());
+        return hailort::ConfiguredInferModel{};
+    }
+    const Names &get_input_names() const override { return names; }
+    const Names &get_output_names() const override { return names; }
+    const hailort::Hef &hef() const override { std::abort(); }
+    void set_batch_size(uint16_t) override { std::abort(); }
+    void set_power_mode(hailo_power_mode_t) override { std::abort(); }
+    void set_hw_latency_measurement_flags(hailo_latency_measurement_flags_t) override { std::abort(); }
+    Stream input() override { std::abort(); }
+    Stream output() override { std::abort(); }
+    Stream input(const std::string &) override { std::abort(); }
+    Stream output(const std::string &) override { std::abort(); }
+    const std::vector<InferStream> &inputs() const override { std::abort(); }
+    const std::vector<InferStream> &outputs() const override { std::abort(); }
+    hailort::Expected<hailort::ConfiguredInferModel> configure_for_ut(std::shared_ptr<hailort::AsyncInferRunnerImpl>, const Names &,
+                                                                      const Names &, const Sizes, const Sizes,
+                                                                      std::shared_ptr<hailort::ConfiguredNetworkGroup>) override {
+        std::abort();
+    }
+    virtual void set_enable_kv_cache(bool) { std::abort(); } // HailoRT 5 has it, HailoRT 4 does not
+};
+
 using namespace turbo_hailo;
 static FrameReservations device_frames(128, size_t{96} << 20);
+static std::vector<Model *> loaded;
+// Where a Hailo-8 runs in this process, and where not.
+static Release hailo8(device_frames, reinterpret_cast<hailort::Device *>(hailort::chip)), served(device_frames, nullptr);
 
 static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown,
                                          FrameReservations &frames = device_frames,
                                          std::recursive_mutex &lock = runs, bool reclaims = true) {
     // Set up just the SDK model boundary, without a VDevice or a HEF.
-    auto model = std::unique_ptr<Model>(new Model(lock, frames));
+    auto model = std::unique_ptr<Model>(new Model(lock, loaded, frames, !direct && reclaims ? hailo8 : served));
     model->mode_ = direct ? Execution::Direct10H : Execution::Standard;
     model->reclaims_refusals_ = !direct && reclaims;
     model->burst_ = model->queue_ = 1;
-    model->configured_ = std::make_unique<hailort::ConfiguredInferModel>();
-    model->configured_->m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
+    model->infer_ = std::make_shared<Source>();
+    model->configured_ = std::make_unique<Configured>();
+    model->configured_->model.m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
         if (watch_lock) assert(!observer_can_lock_runs());
+        if (passes) passes->cancel();
         if (finish_at_shutdown) {
             auto done = std::async(std::launch::async, finish_job);
             assert(done.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
@@ -201,8 +303,10 @@ static void direct_run_unwinds() {
         assert(activates == active_before + 1 && deactivates == inactive_before + 1);
     }
     throw_on_ready_error = false;
-    assert(observer_can_lock_runs());
-    assert(session->write(row).code == TURBO_E_INVALID_STATE);
+    assert(observer_can_lock_runs() && !model->configured_);
+    finish_in_run = true;
+    assert(!session->write(row) && !session->run(&out, h2d, d2h) && out == 7);
+    finish_in_run = false;
 }
 
 static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const char *expected_error = nullptr) {
@@ -219,9 +323,11 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const c
         const unsigned copies = model.verify() ? 2 : 1;
         assert(!status && out == 7 && h2d == 2 * copies && d2h == copies);
     } else {
-        assert(status.code == TURBO_E_RUNTIME && session->write(row).code == TURBO_E_INVALID_STATE);
+        assert(status.code == TURBO_E_RUNTIME);
         assert(out == -1 && d2h == (payload == Output::good ? 0u : 2u));
         if (expected_error) assert(status.message.find(expected_error) != std::string::npos);
+        // The run took its rows and the configured model with it. The session takes other rows.
+        assert(!model.configured_ && session->run(&out, h2d, d2h).code == TURBO_E_INVALID_STATE && !session->write(row));
     }
     return lifetime;
 }
@@ -234,6 +340,14 @@ static uint16_t checked_burst(Execution mode, uint16_t expected) {
     const auto burst = configure_burst(sdk, mode);
     assert(burst == expected && sdk.size == expected);
     return burst;
+}
+
+// The outputs of three rows that all go well, in the order their six frames
+// are submitted: single frames go in pairs, with bursts every row goes once and
+// then again. Two slots leave the last two frames to the final drain.
+static std::vector<Completion> good_frames(Execution mode) {
+    if (mode == Execution::Scheduled10H32) return {{{2, 4}}, {{6, 8}}, {{10, 12}}, {{2, 4}}, {{6, 8}}, {{10, 12}}};
+    return {{{2, 4}}, {{2, 4}}, {{6, 8}}, {{6, 8}}, {{10, 12}}, {{10, 12}}};
 }
 
 static void run_pairs(Execution mode, std::vector<Completion> frames, const char *error = nullptr) {
@@ -273,11 +387,16 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
     if (error) {
         assert(status.code == TURBO_E_RUNTIME && status.message.find(error) != std::string::npos);
         assert(out[2] == -1);
-        assert(session->write(rows).code == TURBO_E_INVALID_STATE);
-        assert(session->run(out.data(), h2d, d2h).code == TURBO_E_INVALID_STATE);
+        // The same session, after the one failure.
+        script = good_frames(mode);
+        script_index = 0;
+        assert(!session->write(rows) && !session->run(out.data(), h2d, d2h) && script_index == 6);
+        script.clear();
+        assert(out[0] == 3 && out[1] == 7);
     } else {
-        assert(!status && out[2] == 10 && d2h == 12);
+        assert(!status);
     }
+    assert(out[2] == 10 && d2h == 12);
     session.reset();
     assert(device_frames.retired() == 0);
 }
@@ -313,6 +432,127 @@ static void session_window_capacity() {
     bindings_left = -1;
     assert(!Session::create(*model, 2, 1, 0, session));
     assert(session->slots_.size() == 2);
+}
+
+static std::unique_ptr<Model> open_scheduled(Execution mode, uint32_t queue) {
+    auto model = open_model(false, false);
+    model->mode_ = mode;
+    model->burst_ = checked_burst(mode, mode == Execution::Standard || mode == Execution::Scheduled10H32 ? 32 : 1);
+    model->queue_ = queue;
+    gathers.clear();
+    gather_times.clear();
+    return model;
+}
+
+// What runs of these many rows, one after another on one session, ask the
+// scheduler to wait for, with the frames submitted before each call.
+static Gathers asked(Execution mode, uint32_t queue, uint32_t max_batch, size_t slots, std::vector<uint32_t> runs) {
+    auto model = open_scheduled(mode, queue);
+    std::unique_ptr<Session> session;
+    assert(!Session::create(*model, max_batch, 1, 0, session));
+    assert(session->slots_.size() == slots);
+    const std::vector<int32_t> tokens(max_batch, 0), mask(max_batch, 1);
+    std::vector<float> out(max_batch);
+    finish_in_run = true;
+    const auto before = dispatches;
+    for (const uint32_t rows : runs) {
+        auto r = one_row();
+        r.ids = tokens.data();
+        r.mask = mask.data();
+        r.batch = rows;
+        assert(!session->write(r));
+        uint64_t h2d = 0, d2h = 0;
+        assert(!session->run(out.data(), h2d, d2h) && d2h == uint64_t(rows) * model->copies());
+        assert(gathers.empty() || gathers.back().second == 1);
+    }
+    // The time is asked for once, and it is endless.
+    assert(gather_times.size() == (gathers.empty() ? 0u : 1u));
+    if (!gather_times.empty()) assert(gather_times.front().count() == HAILO_INFINITE);
+    for (auto &g : gathers) g.first -= before;
+    return gathers;
+}
+
+// The device waits for the frames of a pass, and the run's last frame starts
+// whatever is queued.
+static void runs_gather_their_frames() {
+    using E = Execution;
+    // A Hailo-8 waits for a burst at a time, the last for what is left.
+    assert(asked(E::Standard, 64, 8, 8, {4, 4, 1, 8}) ==
+           (Gathers{{0, 4}, {3, 1}, {4, 4}, {7, 1}, {9, 8}, {16, 1}}));
+    assert(asked(E::Standard, 64, 33, 33, {33}) == (Gathers{{0, 32}, {32, 1}}));
+    assert(asked(E::Standard, 64, 70, 64, {70}) == (Gathers{{0, 32}, {64, 6}, {69, 1}}));
+    // A Hailo-10H waits for a run's rows, and then for their second copies,
+    // which the window holds too. With a burst of rows or more it starts at once.
+    assert(asked(E::Scheduled10H32, 64, 8, 16, {1, 2, 8}) == (Gathers{{0, 1}, {2, 2}, {5, 1}, {6, 8}, {21, 1}}));
+    assert(asked(E::Scheduled10H32, 64, 31, 62, {31}) == (Gathers{{0, 31}, {61, 1}}));
+    for (uint32_t rows : {32u, 33u, 70u}) assert(asked(E::Scheduled10H32, 64, rows, 64, {rows}) == (Gathers{{0, 1}}));
+    // Never for more than the window holds, or the pass would not fill.
+    assert(asked(E::Scheduled10H32, 10, 12, 10, {12}) == (Gathers{{0, 10}, {20, 4}, {23, 1}}));
+    // Single frames start at once, and without a scheduler there is none to ask.
+    assert(asked(E::Scheduled10H1, 64, 8, 2, {8, 1}) == (Gathers{{0, 1}}));
+    assert(asked(E::Direct10H, 64, 8, 2, {8, 1}).empty());
+}
+
+// Every row goes twice, its second copy a burst of frames after the first or,
+// in a run of fewer rows, all of them later, and the place its first output is
+// kept in is free by the time the output comes back.
+static void copies_go_apart() {
+    for (uint32_t burst : {1u, 32u}) {
+        for (uint32_t rows = 1; rows <= 200; ++rows) {
+            const uint32_t apart = std::min(burst, rows);
+            std::vector<uint64_t> first(rows, UINT64_MAX), second(rows, UINT64_MAX), kept(apart, UINT64_MAX);
+            for (uint64_t frame = 0; frame < 2 * uint64_t(rows); ++frame) {
+                const auto [row, again] = copy_of(frame, rows, apart);
+                auto &at = again ? second : first;
+                assert(row < rows && at[row] == UINT64_MAX);
+                at[row] = frame;
+                auto &place = kept[row % apart];
+                if (again) {
+                    assert(first[row] != UINT64_MAX && frame - first[row] >= apart && place == row);
+                    place = UINT64_MAX;
+                } else {
+                    assert(place == UINT64_MAX);
+                    place = row;
+                }
+            }
+        }
+    }
+}
+
+// A pass whose frames are all changed alike fails the run, whichever it is: no
+// pass holds both copies of a row. The device starts on a run's frames as soon
+// as it has those it was asked to wait for, and it can be busy with the
+// frames of a longer run while the others pile up.
+static void every_pass_is_checked() {
+    for (const auto &[rows, busy, count] : std::vector<std::tuple<uint32_t, bool, size_t>>{
+             {1, false, 2}, {2, false, 2}, {8, false, 2}, {31, false, 2}, {32, false, 64}, {32, true, 2}, {33, true, 3},
+             {48, true, 3}, {64, true, 4}, {70, true, 5}}) {
+        for (size_t broken = 0; broken <= count; ++broken) {
+            auto model = open_scheduled(Execution::Scheduled10H32, 64);
+            std::unique_ptr<Session> session;
+            assert(!Session::create(*model, rows, 1, 0, session));
+            assert(session->first_frames_.size() == std::min(rows, 32u));
+            const std::vector<int32_t> tokens(rows, 0), mask(rows, 1);
+            auto r = one_row();
+            r.ids = tokens.data();
+            r.mask = mask.data();
+            r.batch = rows;
+            assert(!session->write(r));
+            Passes device;
+            device.busy = busy;
+            device.broken = broken;
+            passes = &device;
+            std::vector<float> out(rows);
+            uint64_t h2d = 0, d2h = 0;
+            const auto status = session->run(out.data(), h2d, d2h);
+            // Without a broken pass, all of them have run.
+            if (broken == count) assert(!status && device.begun == count);
+            else assert(status.message.find("output verification failed") != std::string::npos);
+            passes = nullptr;
+            session.reset();
+            assert(device_frames.retired() == 0);
+        }
+    }
 }
 
 static void shared_teardown() {
@@ -450,8 +690,8 @@ static void refused_submissions() {
     auto kept = run_row(*client, true, "run_async");
     assert(!kept.expired() && frames.retired() == 1);
     // A scheduled model that is not a local Hailo-8 (a Hailo-15, a service).
-    auto served = open_model(false, false, frames, lock, false);
-    auto also_kept = run_row(*served, true, "run_async");
+    auto elsewhere = open_model(false, false, frames, lock, false);
+    auto also_kept = run_row(*elsewhere, true, "run_async");
     assert(!also_kept.expired() && frames.retired() == 2);
     refuse_with = HAILO_SUCCESS;
     assert(run_row(*standard, true).expired() && frames.retired() == 2);
@@ -463,10 +703,10 @@ int main() {
     a_frame_is_its_own_rows();
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
+    // The frame that missed its time comes back while the run lets go of the model.
     auto at_shutdown = run_row(*direct, false);
-    assert(!at_shutdown.expired() && device_frames.retired() == 1);
-    direct.reset();
     assert(at_shutdown.expired() && device_frames.retired() == 0);
+    direct.reset();
 
     auto older = open_model(true, false);
     auto after_reopen = run_row(*older, false);
@@ -477,12 +717,6 @@ int main() {
     finish_job();
     assert(after_reopen.expired() && device_frames.retired() == 0);
     assert(activates == 3 && deactivates == 3);
-    // Six submissions through two slots leave the third pair to the final drain.
-    const std::vector<Completion> good = {{{2, 4}}, {{2, 4}}, {{6, 8}}, {{6, 8}}, {{10, 12}}, {{10, 12}}};
-    auto changed = good;
-    changed.back().bytes[1]++;
-    auto aborted = good;
-    aborted.back().status = HAILO_STREAM_ABORT;
     assert(std::string_view(execution_name(Execution::Standard)).empty());
     assert(std::string_view(execution_name(Execution::Direct10H)) == "verified-direct");
     assert(std::string_view(execution_name(Execution::Scheduled10H1)) == "verified-burst-1");
@@ -495,15 +729,23 @@ int main() {
     assert(execution_mode(true, "32") == Execution::Scheduled10H32);
     for (auto invalid : {"", "0", "2", "032", "32 "}) assert(!execution_mode(true, invalid));
     for (auto mode : {Execution::Direct10H, Execution::Scheduled10H1, Execution::Scheduled10H32}) {
+        const auto good = good_frames(mode);
+        auto changed = good;
+        changed.back().bytes[1]++;
+        auto aborted = good;
+        aborted.back().status = HAILO_STREAM_ABORT;
         const auto active_before = activates, inactive_before = deactivates;
         run_pairs(mode, good);
         run_pairs(mode, changed, "output verification failed for row 2");
         run_pairs(mode, aborted, "frame 2");
-        const unsigned expected = mode == Execution::Direct10H ? 3 : 0;
+        const unsigned expected = mode == Execution::Direct10H ? 5 : 0;
         assert(activates == active_before + expected && deactivates == inactive_before + expected);
     }
 
     session_window_capacity();
+    copies_go_apart();
+    every_pass_is_checked();
+    runs_gather_their_frames();
     shared_teardown();
     direct_run_unwinds();
 

@@ -53,10 +53,27 @@ fn sample() -> TagRecord {
 }
 
 #[test]
-fn a_record_is_named_for_its_machine_tier_model_and_commit() {
+fn a_record_is_named_for_its_machine_tier_call_size_model_and_commit() {
     let r = sample();
     check(&r).unwrap();
-    assert_eq!(file_name(&r), "x86-64-avx512.cpu.tag.bilstm-crf.model.cdcdcdcd.0123456789ab.json");
+    assert_eq!(file_name(&r), "x86-64-avx512.cpu.tag.bilstm-crf.model.s32.cdcdcdcd.0123456789ab.json");
+}
+
+/// Records that differ only in the sentences per call lie side by side in
+/// one directory.
+#[test]
+fn records_of_each_call_size_are_written_side_by_side() {
+    let dir =
+        turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("turbo-bench-tag-sizes-{}", std::process::id())));
+    let read = |p: &Path| -> TagRecord { serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap() };
+    let sizes = [1, 3, 32, 256];
+    let paths = sizes.map(|n| {
+        let r = TagRecord { sentences_per_call: n, ..sample() };
+        write(&r, dir.path()).unwrap_or_else(|e| panic!("{n} sentences per call: {e}"))
+    });
+    for (n, path) in sizes.iter().zip(&paths) {
+        assert_eq!(read(path).sentences_per_call, *n, "{}", path.display());
+    }
 }
 
 #[test]
