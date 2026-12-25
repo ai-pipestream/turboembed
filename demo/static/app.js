@@ -107,16 +107,16 @@ function varint64read() {
   }
   throw new Error("invalid varint");
 }
-function int64FromString(dec3) {
-  const minus = dec3[0] === "-";
+function int64FromString(dec) {
+  const minus = dec[0] === "-";
   if (minus) {
-    dec3 = dec3.slice(1);
+    dec = dec.slice(1);
   }
   const base2 = 1e6;
   let lowBits = 0;
   let highBits = 0;
   function add1e6digit(begin, end) {
-    const digit1e6 = Number(dec3.slice(begin, end));
+    const digit1e6 = Number(dec.slice(begin, end));
     highBits *= base2;
     lowBits = lowBits * base2 + digit1e6;
     if (lowBits >= TWO_PWR_32_DBL) {
@@ -12332,12 +12332,12 @@ function pieces2(text, chunkStart, matches2) {
   const bytes4 = new TextEncoder().encode(text);
   const inside4 = matches2.map((m) => ({ ...m, start: boundary(bytes4, m.start - chunkStart), end: boundary(bytes4, m.end - chunkStart) })).filter((m, i) => matches2[i].start >= chunkStart && matches2[i].end - chunkStart <= bytes4.length && m.end > m.start && !(m.start === 0 && m.end === bytes4.length));
   const cuts2 = [.../* @__PURE__ */ new Set([0, bytes4.length, ...inside4.flatMap((m) => [m.start, m.end])])].sort((a2, b) => a2 - b);
-  const dec3 = new TextDecoder();
+  const dec = new TextDecoder();
   const out = [];
   for (let i = 0; i + 1 < cuts2.length; i++) {
     const [a2, b] = [cuts2[i], cuts2[i + 1]];
     const on = inside4.filter((m) => m.start <= a2 && m.end >= b);
-    const piece2 = { text: dec3.decode(bytes4.subarray(a2, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
+    const piece2 = { text: dec.decode(bytes4.subarray(a2, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
     const last4 = out[out.length - 1];
     if (last4 && !last4.sources.length && !piece2.sources.length) last4.text += piece2.text;
     else out.push(piece2);
@@ -12690,11 +12690,11 @@ async function answer2(model4, question, context2) {
   const scores = output(r, "scores");
   const probs = output(r, "probabilities");
   const bytes4 = utf8.encode(context2);
-  const dec3 = new TextDecoder();
+  const dec = new TextDecoder();
   const rows5 = [];
   for (let i = 0; i < spans.shape[0]; i++) {
     const [s2, e] = [spans.dv.getInt32(i * 8, true), spans.dv.getInt32(i * 8 + 4, true)];
-    rows5.push([String(i + 1), el("span", { class: "quote", text: dec3.decode(bytes4.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
+    rows5.push([String(i + 1), el("span", { class: "quote", text: dec.decode(bytes4.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
   }
   const p = r.parameters;
   const abstained = p.abstained?.parameterChoice.case === "boolParam" && p.abstained.parameterChoice.value;
@@ -24465,10 +24465,9 @@ var LAYER_OF = {
 var LAYER_ORDER = ["number", "money", "quantity", "temporal", "time"];
 var DATE_LAYER = "turbo:document-date";
 var enc = new TextEncoder();
-var dec = new TextDecoder();
 var plural3 = (k, one3, many2) => `${k} ${k === 1 ? one3 : many2}`;
 function written(text, s2) {
-  return dec.decode(enc.encode(text).subarray(s2.start, s2.end));
+  return spanDecoder.decode(enc.encode(text).subarray(s2.start, s2.end));
 }
 function listed8(items) {
   if (items.length < 2) return items.join("");
@@ -34573,7 +34572,6 @@ init_dom();
 var TRAVEL_MS = 600;
 var STAGGER_MS = 60;
 var enc7 = new TextEncoder();
-var dec2 = new TextDecoder();
 var ease5 = (t) => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 function strokes(kind, x0, x1, y) {
   if (!(x1 > x0)) return [];
@@ -34618,7 +34616,7 @@ var figures15 = 0;
 function ledger(doc2, mentions) {
   const id = `vl-${++figures15}`;
   const bytes4 = enc7.encode(doc2.text);
-  const cut4 = (a2, b) => dec2.decode(bytes4.subarray(a2, b));
+  const cut4 = (a2, b) => spanDecoder.decode(bytes4.subarray(a2, b));
   const pieces5 = /* @__PURE__ */ new Map();
   const numberEls = [];
   const text = el("div", { class: "vl-text" });

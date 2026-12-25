@@ -23,6 +23,7 @@ import {
   story,
   summaryLine,
   valueDoc,
+  written,
   type DocDate,
   type Annotation,
   type ValueDoc,
@@ -398,4 +399,8 @@ test("movesForward: every step on from one frame to the next draws in, every ste
   }
   // From the text to the numbers: no kind before, the numbers' marks arrive.
   assert.deepEqual([frames[0].numbers, frames[1].numbers], [false, true]);
+});
+
+test("a stretch of the text that starts with U+FEFF keeps it", () => {
+  assert.equal(written("\ufeff£5", { start: 0, end: 6 }), "\ufeff£5");
 });

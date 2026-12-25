@@ -7,6 +7,7 @@
 // reading line are data here, with no page: tested under Node.
 
 import type { TypedAnnotation, TypedDocumentResult } from "../gen/turbo_typed_annotations_pb.js";
+import { spanDecoder } from "./units.js";
 
 /** A number as the numbers step writes it. A flag that is false and a zero scale are left out, as the wire leaves them out. */
 export interface NumberValue {
@@ -120,12 +121,11 @@ const LAYER_ORDER: readonly Value["case"][] = ["number", "money", "quantity", "t
 export const DATE_LAYER = "turbo:document-date";
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 const plural = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
 
 /** The text of bytes `[start, end)` of `text`. */
 export function written(text: string, s: { start: number; end: number }): string {
-  return dec.decode(enc.encode(text).subarray(s.start, s.end));
+  return spanDecoder.decode(enc.encode(text).subarray(s.start, s.end));
 }
 
 /** A list in running text: `a`, `a and b`, `a, b and c`. */

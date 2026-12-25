@@ -10,6 +10,7 @@
 
 import { el } from "../dom.js";
 import { s as svg, n } from "../viz/svg.js";
+import { spanDecoder } from "../viz/units.js";
 import { ledgerValue, movesForward, type Kind, type Mention, type ValueDoc, type ValueFrame } from "../viz/valuestory.js";
 import { pointIn } from "./pointing.js";
 import { move, type Move } from "./tween.js";
@@ -34,7 +35,6 @@ export const STAGGER_MS = 60;
 export const STAMP_MS = 250;
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 /** The ease of a journey: slow out, quick across, slow in. */
 const ease = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -96,7 +96,7 @@ let figures = 0;
 export function ledger(doc: ValueDoc, mentions: Mention[]): Ledger {
   const id = `vl-${++figures}`;
   const bytes = enc.encode(doc.text);
-  const cut = (a: number, b: number): string => dec.decode(bytes.subarray(a, b));
+  const cut = (a: number, b: number): string => spanDecoder.decode(bytes.subarray(a, b));
 
   // The notice: each line of the text a paragraph, each mention one element (or one per line it runs over).
   const pieces = new Map<number, HTMLElement[]>();
