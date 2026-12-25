@@ -203,13 +203,16 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
             )
         };
         // A day that lies in the offset's period picks its day there
-        // (`in 3 weeks on the 5th` is August 5), so the period stands.
+        // (`in 3 weeks on the 5th` is August 5), so the period stands. A
+        // clock with no date lies in no period: its bounds count from the
+        // epoch, which `56 years ago at 5pm` would hold.
         let (from, to, _) = resolve_temporal_value_range(offset.period);
         let in_the_period = |f: &QueryFilter| {
             matches!(
                 &f.kind,
                 FilterKind::Temporal(t)
-                    if from.zip(t.start_epoch_seconds).is_some_and(|(from, start)| from <= start)
+                    if !matches!(t.kind, TimeKind::Time | TimeKind::TimeRange)
+                        && from.zip(t.start_epoch_seconds).is_some_and(|(from, start)| from <= start)
                         && to.zip(t.end_epoch_seconds).is_some_and(|(to, end)| end <= to)
             )
         };

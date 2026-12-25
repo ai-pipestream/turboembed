@@ -192,3 +192,36 @@ fn a_day_inside_the_offsets_period_leaves_the_period() {
         }
     }
 }
+
+/// A clock with no date lies in no period, so the offset beside it is
+/// the day it lands on in every year, 1970 included.
+#[test]
+fn a_clock_without_a_date_is_never_inside_the_period() {
+    for (language, query, offset, lands) in [
+        ("en", "55 years ago at 5pm", "55 years ago", "1971-07-14"),
+        ("en", "56 years ago at 5pm", "56 years ago", "1970-07-14"),
+        ("en", "57 years ago at 5pm", "57 years ago", "1969-07-14"),
+        ("en", "56 years ago in the morning", "56 years ago", "1970-07-14"),
+        ("en", "at 5pm 56 years ago", "56 years ago", "1970-07-14"),
+        ("en", "at 5pm EST 56 years ago", "56 years ago", "1970-07-14"),
+        ("en", "678 months ago at 5pm", "678 months ago", "1970-01-14"),
+        ("es", "hace 56 años a las 5", "hace 56 años", "1970-07-14"),
+        ("es", "a las 17:00 hace 56 años", "hace 56 años", "1970-07-14"),
+        ("nl", "56 jaar geleden om 17:00", "56 jaar geleden", "1970-07-14"),
+        ("nl", "om 17:00 56 jaar geleden", "56 jaar geleden", "1970-07-14"),
+    ] {
+        let mut readings = vec![one_pass(language, query)];
+        if language == "en" {
+            readings.push(profile(query));
+        }
+        for rows in readings {
+            assert_eq!(rows.len(), 2, "{language} {query}: {rows:?}");
+            let row = rows.iter().find(|r| r.0 == offset).unwrap_or_else(|| panic!("{language} {query}: {rows:?}"));
+            assert_eq!(
+                (row.1, row.2, row.3, row.4),
+                (TimeKind::Date, day(lands), day(lands).map(|s| s + 86_400), TimeGrain::Day),
+                "{language} {query}"
+            );
+        }
+    }
+}
