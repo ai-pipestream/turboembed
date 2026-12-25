@@ -13,9 +13,10 @@ export type Edge = { from: number; to: number; kind: string; support: number; sc
 export const PLACE_SCORE = 0.8;
 
 /**
- * Whether an entity of `annotator` is a name that it doubts. The
- * place-name step reports those too, with a low score; the scores of
- * other steps have another meaning, and 0 is no score.
+ * Whether an entity of `annotator` is a name that it is not sure of. The
+ * place-name step reports those too, with a low score: a doubtful place,
+ * or the organisation or person around one. The scores of other steps have
+ * another meaning, and 0 is no score.
  */
 export function isDoubtful(annotator: string, probability: number | undefined): boolean {
   return annotator === "turbo-geo:names" && probability !== undefined && probability > 0 && probability < PLACE_SCORE;

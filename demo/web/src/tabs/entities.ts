@@ -11,7 +11,7 @@ import { doc, onDoc } from "../doc.js";
 import { latest } from "../latest.js";
 import { KINDS, constellation, strips, type Seen } from "../learn/figures/constellation.js";
 import { analysis, explain } from "../rpc.js";
-import { finest, gather, isDoubtful, kindSlots, link, together, type Mention, type Relation } from "../viz/entities.js";
+import { PLACE_SCORE, finest, gather, isDoubtful, kindSlots, link, together, type Mention, type Relation } from "../viz/entities.js";
 import { take } from "./take.js";
 
 const MOST = 30;
@@ -33,7 +33,7 @@ function annotatorOf(r: TypedDocumentResult, l: TypedLayer): string {
   return r.models.find((m) => m.modelRef === made?.modelRef)?.annotator ?? "";
 }
 
-/** How many annotations of `l` are drawn: all but the names that the place-name step doubts. */
+/** How many annotations of `l` are drawn: all but those the place-name step is not sure of. */
 function drawn(r: TypedDocumentResult, l: TypedLayer): number {
   const annotator = annotatorOf(r, l);
   return l.annotations.filter((a) => !isDoubtful(annotator, a.probability)).length;
@@ -103,7 +103,7 @@ function show(r: TypedDocumentResult): void {
   const model = provenance && r.models.find(m => m.modelRef === provenance.modelRef);
   const votes = comparison(r);
   box().replaceChildren(
-    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(sure, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}${left ? ` ${count(left, "doubtful place name is", "doubtful place names are")} not drawn; the layer's own table has each with its score.` : ""}` }),
+    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(sure, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}${left ? ` ${count(left, "name is", "names are")} not drawn, with a score below ${PLACE_SCORE.toFixed(2)}: doubtful places, and organisations and persons around a place. The layer's own table has each with its score.` : ""}` }),
     ...(model?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model.bundle.id}${model.execution?.device ? " · " + model.execution.device + " encoder" : ""}` })] : []),
     el("h3", { text: "Entity constellation" }),
     el("div", { class: "figure" }, constellation(seen, info, light, onLight), legend),
