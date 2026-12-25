@@ -59,6 +59,8 @@ impl Server {
         }
         #[cfg(feature = "full")]
         let sink = self.close_sink(std::time::Duration::from_secs(10)).await;
+        #[cfg(feature = "full")]
+        self.ontology.stop().await;
         crate::otel::TracerHandle::finish_after(self.tracer.take(), self).await;
         Stopped {
             clean,

@@ -353,6 +353,16 @@ fn a_manifest_that_disagrees_with_tokenizer_json_is_invalid() {
     assert!(e.is(BUNDLE_INVALID, "[MASK]"), "{e:?}");
 }
 
+/// Only a bpe tokenizer may have no SPECIAL_UNK: WordPiece writes it for
+/// a word it cannot cut.
+#[test]
+fn a_wordpiece_tokenizer_needs_an_unknown_token() {
+    let e = with("no-unk", |m| {
+        m["tokenizer"]["special_tokens"].as_array_mut().unwrap().retain(|s| s["role"] != "SPECIAL_UNK");
+    });
+    assert!(e.is(BUNDLE_INVALID, "needs a SPECIAL_UNK token unless it is bpe"), "{e:?}");
+}
+
 #[test]
 fn files_not_opened_are_not_checked() {
     // The weights are listed with a size and hash they do not have, and

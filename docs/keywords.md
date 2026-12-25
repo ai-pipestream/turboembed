@@ -155,3 +155,15 @@ hand-verified ranking, the design's worked example, exact occurrence
 spans for repeated phrases, comma tokens, interior stop words,
 deduplication of nested candidates, empty and single-token and
 stopword-only documents, and the codec's round-trip and its refusals.
+
+## Feeding ontology vocabulary capture
+
+When `EvidenceCaptureStep` (in `turbo_entity_linker::vocabulary_capture`) or
+the `TurboSinkService.StreamDocuments` ontology trainer sink runs after
+`YakeAnnotator` or `TextRankAnnotator`, each `turbo:keywords` occurrence feeds
+candidate terms, exact occurrence spans, and algorithm-specific salience
+(`yake` and `textrank` scores in `[0, 1]`) into `VocabularyEvidenceStore`
+alongside stream-wide document frequency. `OntologyTrainer` combines those
+salience and frequency statistics with syntactic, coreference, entity, and
+relation evidence when ranking unlinked candidate clusters for new SKOS
+concept proposals (see `docs/entity-graph.md`).

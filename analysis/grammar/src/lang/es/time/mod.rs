@@ -7,6 +7,7 @@ mod barred_day;
 mod clock;
 mod compose;
 mod date;
+pub(crate) mod day_period;
 mod duration;
 mod lexicon;
 pub(super) mod phrase_end;
