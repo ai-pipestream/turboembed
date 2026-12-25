@@ -13,8 +13,8 @@ use super::cluster::{CandidateCluster, SeedAltLabelProposal, SeedIndex, partitio
 use super::config::TrainerConfig;
 use super::error::TrainerError;
 use super::links::{
-    build_revision_label_map, concept_embedding_passage, resolve_proposed_links, symmetrize_revision_links,
-    withhold_tagged_names,
+    TAGGED_IRI_STEM, build_revision_label_map, concept_embedding_passage, resolve_proposed_links,
+    symmetrize_revision_links, withhold_tagged_names,
 };
 use super::pii_filter::{PiiFilterConfig, PiiTag, merge_pii_tags};
 use super::revision_types::{
@@ -73,7 +73,7 @@ impl OntologyTrainer {
         let vec_by_concept_idx = embed_active_concepts(&concepts, config, encoder)?;
         resolve_proposed_links(config, &clusters, proposed_offset, &mut concepts, &label_map, &vec_by_concept_idx);
         symmetrize_revision_links(&mut concepts);
-        withhold_tagged_names(&mut concepts, snapshot);
+        withhold_tagged_names(&mut concepts, snapshot, &namespace);
 
         let scheme_header = build_scheme_header(config, seed, &concepts, &namespace);
         let revision = OntologyRevision {
@@ -435,7 +435,7 @@ struct Minting<'a> {
 /// snapshot version keeps the number of a dropped concept from being given to
 /// another one by a later run.
 fn mint_tagged_iri(minting: &Minting<'_>, used: &mut BTreeSet<String>) -> Result<String, TrainerError> {
-    let base = format!("{}PersonalConcept-{}", minting.namespace, minting.snapshot_version);
+    let base = format!("{}{TAGGED_IRI_STEM}{}", minting.namespace, minting.snapshot_version);
     let mut number = used.len() + 1;
     let mut candidate = format!("{base}-{number}");
     while used.contains(&candidate) {

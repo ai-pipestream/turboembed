@@ -221,12 +221,20 @@ pub(super) fn concept_embedding_passage(c: &OntologyConcept) -> String {
 /// is on that concept only, so whoever redacts by a concept's own tags would
 /// keep the name in the rows of a concept that links to it. The row still says
 /// what kind of link it is and which concept it leads to. A seed IRI that says
-/// the name itself comes out of an untagged concept's links instead.
-pub(super) fn withhold_tagged_names(concepts: &mut [OntologyConcept], snapshot: &VocabularyEvidenceSnapshot) {
+/// the name itself comes out of an untagged concept's links instead. An IRI
+/// minted under `namespace` for a tagged concept says nothing, and stays.
+pub(super) fn withhold_tagged_names(
+    concepts: &mut [OntologyConcept],
+    snapshot: &VocabularyEvidenceSnapshot,
+    namespace: &str,
+) {
     let tagged_iris: BTreeSet<String> =
         concepts.iter().filter(|c| !c.pii_tags.is_empty()).map(|c| c.iri.clone()).collect();
-    let named_iris: BTreeSet<String> =
-        concepts.iter().filter(|c| !c.pii_tags.is_empty() && iri_says_label(c)).map(|c| c.iri.clone()).collect();
+    let named_iris: BTreeSet<String> = concepts
+        .iter()
+        .filter(|c| !c.pii_tags.is_empty() && !minted_for_a_tag(&c.iri, namespace) && iri_says_label(c))
+        .map(|c| c.iri.clone())
+        .collect();
     let tagged_terms: BTreeSet<&str> = snapshot
         .entries
         .values()
@@ -260,13 +268,55 @@ pub(super) fn withhold_tagged_names(concepts: &mut [OntologyConcept], snapshot: 
     }
 }
 
+/// Start of the local name of an IRI minted for a concept whose label is
+/// personal data.
+pub(super) const TAGGED_IRI_STEM: &str = "PersonalConcept-";
+
+/// Whether `iri` is one minted under `namespace` for a tagged concept: numbers
+/// behind [`TAGGED_IRI_STEM`], which say nothing of a label.
+fn minted_for_a_tag(iri: &str, namespace: &str) -> bool {
+    let numbers = iri.strip_prefix(namespace).and_then(|rest| rest.strip_prefix(TAGGED_IRI_STEM));
+    numbers.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+}
+
+/// Whether the IRI of `concept` says one of its labels. A word of a label is
+/// a word of the IRI (`Smith_Alice`, `A.Smith`), a word of four letters or
+/// more is inside one (`asmith`), or the IRI writes a label of several words
+/// as one (`alwu`). Letters that only happen to follow one another across the
+/// IRI (`Leo` in `example.org`) say nothing.
 fn iri_says_label(concept: &OntologyConcept) -> bool {
-    let decoded = percent_decoded(&concept.iri);
-    let iri: String = decoded.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    let iri_words = words(&percent_decoded(&concept.iri));
     concept.pref_labels.iter().chain(&concept.alt_labels).chain(&concept.hidden_labels).any(|label| {
-        let text: String = label.text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
-        !text.is_empty() && iri.contains(&text)
+        let label_words = words(&label.text);
+        let says = |word: &String| match word.chars().count() {
+            0 | 1 => false,
+            2 | 3 => iri_words.contains(word),
+            _ => iri_words.iter().any(|iri_word| iri_word.contains(word.as_str())),
+        };
+        let glued = label_words.concat();
+        label_words.iter().any(says)
+            || (label_words.len() > 1 && iri_words.iter().any(|iri_word| iri_word.contains(&glued)))
     })
+}
+
+/// The words of `text` in lower case: runs of letters or of digits, cut also
+/// where a capital follows a small letter (`SmithAlice`).
+fn words(text: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut last = ' ';
+    for c in text.chars() {
+        if c.is_alphanumeric() {
+            let joins = last.is_alphanumeric()
+                && last.is_alphabetic() == c.is_alphabetic()
+                && !(last.is_lowercase() && c.is_uppercase());
+            match words.last_mut() {
+                Some(word) if joins => word.extend(c.to_lowercase()),
+                _ => words.push(c.to_lowercase().collect()),
+            }
+        }
+        last = c;
+    }
+    words
 }
 
 fn percent_decoded(text: &str) -> String {

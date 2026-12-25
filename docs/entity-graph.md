@@ -255,7 +255,9 @@ candidates of their own.
 A concept whose label is personal data gets an IRI that does not say it
 (`PersonalConcept-<snapshot>-<n>`), and the evidence of a concept that links to
 it names the kind of link and that IRI only. The label and its tag are on the
-concept itself.
+concept itself. A seed concept keeps the IRI it came with: when that IRI says
+a word of the label (`Smith_Alice`, `asmith`), a concept without a tag does
+not keep its link to it.
 
 `analysis/entity-linker/tests/ontology_vocabulary_eval.rs` holds out 8 of 20
 SKOS concepts plus 4 seed `skos:altLabel`s across a 20-document clean-energy
