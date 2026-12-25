@@ -23,6 +23,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::PiiKind;
 
+use super::persons::is_checked;
 use super::reference::is_reference;
 use crate::checksum::mod11::uk_nhs;
 use crate::window::{
@@ -277,7 +278,7 @@ impl Written<'_> {
                         && phone_or_nhs(text, start, end) == Some(TenDigits::Nhs))
             }
             (11, STEUER_ID) => labelled(PiiKind::DeSteuerId),
-            (10 | 11, BIRTH_DATE) => names_a_person(text, start, end),
+            (10 | 11, BIRTH_DATE) => names_a_person(text, start, end) || is_checked(text, start, end),
             _ => false,
         }
     }

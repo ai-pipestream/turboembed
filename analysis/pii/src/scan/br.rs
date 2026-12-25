@@ -8,6 +8,7 @@ use super::national::on_number_end;
 use crate::checksum::mod11;
 use crate::hits::Hits;
 use crate::text::{before, on_number_start, on_word_start};
+use crate::window::names_a_person;
 
 const BR_JOINERS: &[u8] = b".,-/ ";
 
@@ -36,6 +37,7 @@ fn scan_cpf(text: &str, hits: &mut Hits) {
         if let Some(end) = end
             && on_number_end(text, end, BR_JOINERS)
             && mod11::br_cpf(&norm)
+            && !names_a_person(text, i, end)
         {
             hits.add(
                 i,

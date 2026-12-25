@@ -1,0 +1,9 @@
+14	25	pl-pesel	labelled-checksum	44051401359
+49	60	se-personnummer	labelled-checksum	8112289874
+80	91	dk-cpr	labelled	0707614285
+118	129	no-fodselsnummer	labelled-checksum	15044560191
+153	164	fi-henkilotunnus	labelled-checksum	131052-308T
+178	187	nl-bsn	labelled-checksum	111222333
+214	230	it-codice-fiscale	labelled-checksum	RSSMRA85T10A562S
+255	266	cz-rodne-cislo	labelled-checksum	7360285163
+305	316	phone	format	0707614285

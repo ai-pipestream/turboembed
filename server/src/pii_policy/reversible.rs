@@ -83,13 +83,14 @@ mod enabled {
             PiiKind::GithubToken => Some(Letters::Lower),
             // `AKIA` or `ASIA`; a registered top level domain; a country
             // code; a bank code; a check letter; `X`, `Y` or `Z` and a
-            // check letter; `0x` or `0X`; a scheme or `www.`.
+            // check letter; six letters of a name; `0x` or `0X`; a scheme or `www.`.
             PiiKind::AwsAccessKey
             | PiiKind::Email
             | PiiKind::Iban
             | PiiKind::Bic
             | PiiKind::EsDni
             | PiiKind::EsNie
+            | PiiKind::ItCodiceFiscale
             | PiiKind::EthAddress
             | PiiKind::Url => Some(Letters::Some),
             _ => None,

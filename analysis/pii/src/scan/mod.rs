@@ -25,6 +25,7 @@ mod logistics;
 mod money;
 mod national;
 mod network;
+mod persons;
 mod phone;
 mod phone_layout;
 mod phone_short;
@@ -65,7 +66,8 @@ pub enum Extractor {
     /// passport (with or without its country), driver's licence and ZIP
     /// codes.
     UsIdentity,
-    /// `EuIdentityPiiExtractor`: European national and business identifiers.
+    /// `EuIdentityPiiExtractor`: European national and business
+    /// identifiers, the numbers a register gives a person among them.
     EuIdentity,
     /// `BrIdentityPiiExtractor`: Brazilian CPF and CNPJ identifiers.
     BrIdentity,
@@ -115,6 +117,7 @@ impl Extractor {
             }
             Extractor::EuIdentity => {
                 PiiKinds::of(&[UkNhs, DeSteuerId, EsDni, EsNie, EsCif, DePersonalausweis, FrNir, FrSiren, FrSiret, Bic])
+                    .union(persons::KINDS)
             }
             Extractor::BrIdentity => PiiKinds::of(&[BrCpf, BrCnpj]),
             Extractor::CaIdentity => PiiKinds::of(&[CaSin]),

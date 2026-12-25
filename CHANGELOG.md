@@ -1059,6 +1059,16 @@ In what a release holds:
   restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
   (docs/entity-graph.md, Vocabulary capture and ontology training)
   (#4910).
+- PII: eight new kinds for the number a register gives a person, in the
+  `EuIdentity` pack: `pl-pesel`, `se-personnummer`, `dk-cpr`,
+  `no-fodselsnummer`, `fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale` and
+  `cz-rodne-cislo` (ids 47 to 54 in `PiiKindId`, `TURBO_PII_KIND_*` and Java
+  `TurboPiiKind`). All are critical and masked with their format kept. The
+  check digit has to fit (`dk-cpr` has none) and so does the birth date
+  (`nl-bsn` has none); `pl-pesel`, `dk-cpr` and `nl-bsn` need a word for the
+  number near it. The configuration hash of the
+  `eu-identity` and `all-structured` packs changes, and a caller's own kind
+  with one of these names has to be renamed (#5075).
 
 ### Changed
 

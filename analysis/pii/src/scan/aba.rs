@@ -5,7 +5,7 @@
 
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind};
 
-use super::phone_short::is_named_phone;
+use super::phone_short::is_named_otherwise;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start};
 
@@ -22,7 +22,7 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
             && on_number_end(text, end)
             && allocated(b[i], b[i + 1])
             && check_digit(&b[i..end])
-            && !is_named_phone(text, i, end);
+            && !is_named_otherwise(text, i, end);
         if found {
             hits.add_text(
                 text,

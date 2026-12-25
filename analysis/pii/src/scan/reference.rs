@@ -7,7 +7,7 @@ use turbo_analysis_layers::PiiKind;
 use crate::window::{has_kind_label, is_one_of, word_in_front, words_before};
 
 /// The words right before the number.
-const NAMES: [&str; 40] = [
+const NAMES: [&str; 48] = [
     "order",
     "booking",
     "invoice",
@@ -48,6 +48,14 @@ const NAMES: [&str; 40] = [
     "bestelnummer",
     "factuur",
     "factuurnummer",
+    "faktura",
+    "faktury",
+    "fakturanummer",
+    "zam\u{f3}wienie",
+    "ordernummer",
+    "ordre",
+    "ordrenummer",
+    "objedn\u{e1}vka",
 ];
 /// Words between that name and the number.
 const BETWEEN: [&str; 18] = [

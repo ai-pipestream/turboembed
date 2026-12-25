@@ -28,7 +28,7 @@ checksum is validated with it:
 | `rewrite::FormatRedactor`, `StaticReplacer`, `Sha256Tokenizer`, `MapReplacer`, `Truncate`, `Abbreviator`, `ZipSafeHarbor`, `AgeSafeHarbor`, `DateRewrite` | Template redaction, static replacement, unkeyed SHA-256 hex digest, lookup-table replacement, partial character retention, initials abbreviation, HIPAA Safe Harbor ZIP generalization, HIPAA Safe Harbor age aggregation, and date truncation, shifting, relative dates and Safe Harbor date years |
 | `rewrite::RewritePolicy`, `RewriteStrategy` | Composable per-`PiiKind` rewrite dispatcher with a default fallback strategy |
 | `rewrite::PiiAuditReport` | Redacted mention counts, suppressed counts, and keyed token summaries |
-| `checksum::luhn`, `mod97`, `mod11`, `icao9303`, `es`, `fr`, `bic`, `vin`, `parcel`, `verhoeff`, `damm`, `sha256`, `keccak`, `base58`, `bech32` | Checksum, national ID, and cryptographic validators |
+| `checksum::luhn`, `mod97`, `mod11`, `persons`, `icao9303`, `es`, `fr`, `bic`, `vin`, `parcel`, `verhoeff`, `damm`, `sha256`, `keccak`, `base58`, `bech32` | Checksum, national ID, and cryptographic validators |
 | `nemotron`, `NEMOTRON_TYPES`, `resolve_nemotron_kind`, `resolve_model_with_rules` | Mapping of all 55 `Nemotron-PII` entity types to `PiiKind` (15 built-ins, 40 custom kinds) and rule-overlap precedence |
 | `turbo_tagger::PiiTagger` | Neural `HEAD_TOKEN_TAGGER` (`SCHEME_BIO`) annotator writing `(Pii, PiiCandidates)` with calibrated `PiiScore` (`analysis/tagger/src/pii.rs`) |
 
@@ -71,7 +71,7 @@ not find (`ScannerError`).
 | `Secrets` | `secrets()` | secrets | `aws-access-key`, `github-token`, `jwt`, `url-credential` |
 | `Crypto` | `crypto()` | crypto | `btc-address`, `eth-address` |
 | `UsIdentity` | `usIdentity()` | US identity | `us-ssn`, `us-itin`, `us-ein`, `us-passport`, `passport-number`, `us-drivers-licence`, `us-zip` |
-| `EuIdentity` | `euIdentity()` | EU identity | `uk-nhs`, `de-steuer-id`, `es-dni`, `es-nie`, `es-cif`, `de-personalausweis`, `fr-nir`, `fr-siren`, `fr-siret`, `bic` |
+| `EuIdentity` | `euIdentity()` | EU identity | `uk-nhs`, `de-steuer-id`, `es-dni`, `es-nie`, `es-cif`, `de-personalausweis`, `fr-nir`, `fr-siren`, `fr-siret`, `bic`, `pl-pesel`, `se-personnummer`, `dk-cpr`, `no-fodselsnummer`, `fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale`, `cz-rodne-cislo` |
 | `BrIdentity` | `brIdentity()` | BR identity | `br-cpf`, `br-cnpj` |
 | `CaIdentity` | `caIdentity()` | CA identity | `ca-sin` |
 | `Device` | `device()` | device | `imei` |
@@ -152,6 +152,14 @@ labelled 4 everywhere; 0 is unspecified and refused.
 | `fr-nir` | 15 characters without separators (`2A`/`2B` preserved) | checksum (mod 97 key `01..=97`) |
 | `fr-siren` | 9 digits without separators | checksum (Luhn) |
 | `fr-siret` | 14 digits without separators | checksum (Luhn or La Poste mod 5) |
+| `pl-pesel` | 11 digits | labelled checksum (weights 1, 3, 7, 9 mod 10) |
+| `se-personnummer` | 10 digits, no century; `+` before the last four when written | checksum (Luhn) |
+| `dk-cpr` | 10 digits | labelled (a birth date, no check) |
+| `no-fodselsnummer` | 11 digits | checksum (double mod 11) |
+| `fi-henkilotunnus` | 11 characters as written | checksum (mod 31) |
+| `nl-bsn` | 9 digits | labelled checksum (mod 11) |
+| `it-codice-fiscale` | 16 upper case characters, no spaces | checksum (mod 26) |
+| `cz-rodne-cislo` | 9 or 10 digits | checksum (mod 11); labelled for 9 digits, which have no check |
 | `br-cpf` | 11 digits without separators | checksum (double mod 11) |
 | `br-cnpj` | 14 characters without separators | checksum (double mod 11, numeric or compact/punctuated alphanumeric) |
 | `bic` | 8 or 11 uppercase characters after a `BIC`/`SWIFT` label | labelled (ISO 9362 + ISO 3166-1 alpha-2) |
@@ -206,15 +214,17 @@ tokens (`turbo_unicode::word_break`) before `span.start` or after
 `N` words of the candidate span:
 
 - **Per-kind defaults**: `window::default_labels(kind)` returns the built-in
-  label list for each of the 46 built-in kinds (`&[]` for
+  label list for each of the 54 built-in kinds (`&[]` for
   `PiiKind::Custom`). `window::default_window(kind)` is `1` for `ca-sin`,
   `imei`, and `bic`, `2` for `us-passport`, `passport-number` and
-  `us-drivers-licence`, and `window::DEFAULT_WINDOW_WORDS` (`4`) for every
-  other kind. `window::default_policy(kind)` is `LabelPolicy::Required` for
-  `ca-sin`, `imei`, `bic`, `us-passport`, `passport-number` and
-  `us-drivers-licence` (the last three with a window of `2` words), `LabelPolicy::Boosts` for `vin`,
-  `tracking-number`, `us-ein` and `us-zip` (a label raises the tier and
-  never drops a candidate), and `LabelPolicy::None` for the other 36
+  `us-drivers-licence`, `3` for `dk-cpr`, `nl-bsn` and `pl-pesel`, and
+  `window::DEFAULT_WINDOW_WORDS` (`4`) for every other kind. `window::default_policy(kind)` is `LabelPolicy::Required` for
+  `ca-sin`, `imei`, `bic`, `us-passport`, `passport-number`,
+  `us-drivers-licence` (these three with a window of `2` words), `dk-cpr`,
+  `nl-bsn` and `pl-pesel`, `LabelPolicy::Boosts` for `vin`, `tracking-number`,
+  `us-ein`, `us-zip`, `se-personnummer`, `no-fodselsnummer`,
+  `fi-henkilotunnus`, `it-codice-fiscale` and `cz-rodne-cislo` (a label
+  raises the tier and never drops a candidate), and `LabelPolicy::None` for the other 36
   built-in kinds and custom kinds, so existing detector outputs stay unchanged
   unless a caller opts in. When no caller override is configured
   on `ca-sin` or `bic`, `PiiDetector` uses
@@ -328,7 +338,7 @@ Each kind has a severity, and each severity a weight:
 
 | Severity | Weight | Built-in kinds |
 | --- | --- | --- |
-| critical | 10 | jwt, aws-access-key, github-token, url-credential, card, us-ssn, us-itin, uk-nhs, de-steuer-id, es-dni, es-nie, de-personalausweis, fr-nir, br-cpf, ca-sin, us-passport, passport-number, us-drivers-licence |
+| critical | 10 | jwt, aws-access-key, github-token, url-credential, card, us-ssn, us-itin, uk-nhs, de-steuer-id, es-dni, es-nie, de-personalausweis, fr-nir, br-cpf, ca-sin, us-passport, passport-number, us-drivers-licence, pl-pesel, se-personnummer, dk-cpr, no-fodselsnummer, fi-henkilotunnus, nl-bsn, it-codice-fiscale, cz-rodne-cislo |
 | high | 5 | iban |
 | medium | 2 | email, phone, street-address, imei, mac, ipv4, ipv6, btc-address, eth-address, vin, every custom kind |
 | low | 0.5 | es-cif, fr-siren, fr-siret, br-cnpj, bic, aba-routing, us-ein, tracking-number, url, us-zip, phone-extension, age |
@@ -991,7 +1001,8 @@ out, how many there are, and the label near them.
   any other ten digits that pass the check only `uk-nhs`.
 - Digits right after `order`, `booking`, `invoice`, `ticket`, `reference`
   or the same words in German, French, Spanish, Italian, Portuguese and
-  Dutch (`Order 987 654 4321`, `Rechnung Nr. 987 654 4321`) are no `phone`
+  Dutch, or `faktura`, `ordre`, `ordrenummer`, `ordernummer`, `zamówienie`
+  or `objednávka` (`Order 987 654 4321`, `Rechnung Nr. 987 654 4321`) are no `phone`
   and, grouped 3-3-4, no `uk-nhs`. They stay a `phone` when a phone label
   is in the word window, when they start with `+`, when they are written
   as only a phone is (`Reservation (212) 555-0123`,
@@ -1104,6 +1115,59 @@ section, and the seven real ZIP codes in the MASC letters are gold:
 values and 200 unlabelled ones per kind: all labelled ones found, no
 unlabelled one read as one of these kinds; the false mentions are other
 kinds on the same digits (Spanish CIFs, ABA numbers, cards).
+
+### Numbers a register gives a person
+
+The kinds `pl-pesel`, `se-personnummer`, `dk-cpr`, `no-fodselsnummer`,
+`fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale` and `cz-rodne-cislo`
+have ids 47 to 54 and are in the `EuIdentity` pack
+(`analysis/pii/src/scan/persons.rs`, checks in
+`analysis/pii/src/checksum/persons.rs`). Each needs its check to pass and,
+but for `nl-bsn`, a birth date that a calendar has.
+
+| Kind | Written | Without a word for it |
+|---|---|---|
+| `pl-pesel` | `44051401359` | not found: other numbers have eleven digits too |
+| `se-personnummer` | `811228-9874`, `19811228-9874`, `811228+9874` | found |
+| | `8112289874`, `198112289874`, `811228 9874`, a samordningsnummer (60 added to the day) | not found |
+| `dk-cpr` | `070761-4285`, `070761 4285`, `0707614285` | not found: it has no check |
+| `no-fodselsnummer` | `15044560191`, `150445 60191` | found, but for a D-number (40 added to the day) |
+| `fi-henkilotunnus` | `131052-308T`, also with the century signs from 2023 | found |
+| `nl-bsn` | `111222333`, `111.222.333`, `1112.22.333`, `111 222 333` | not found: one number in eleven passes the check |
+| `it-codice-fiscale` | `RSSMRA85T10A562S`, `RSS MRA 85T10 A562S`, in lower case too | found |
+| `cz-rodne-cislo` | `736028/5163` | found |
+| | `7360285163`, `230101/999` (before 1954, no check), 20 added to the month | not found |
+
+- The words are those of the language: `PESEL`; `personnummer`,
+  `personnumret`; `CPR`, `CPR-nummer`; `fødselsnummer`; `henkilötunnus`,
+  `hetu`; `BSN`, `burgerservicenummer`; `codice fiscale`; `rodné číslo`,
+  `rč`. `personnummer` is a word of Swedish, Danish and Norwegian, so the
+  check and the length decide.
+- Digits that may be a date and a time (`240115-1430`), or a year, a month
+  and a serial number (`201201/1234`), need the word as well.
+- The nearest word in the sentence decides. After `Telefon` or `Order`,
+  or after another country's word, digits are none of these kinds. Digits
+  that a sentence calls a person's number are no `phone`, `uk-nhs`,
+  `de-steuer-id`, `br-cpf`, `aba-routing`, `fr-siren` or `tracking-number`,
+  whose checks some of them pass. A number that passes its own check and
+  is found without a word (`811228-9874`) is no `phone` either, unless a
+  phone word is near.
+- `pl-pesel`, `dk-cpr` and `nl-bsn` have `LabelPolicy::Required` with a
+  window of three words. A caller who wants them without a word sets
+  `with_label_policy(kind, LabelPolicy::None)`.
+- Not found: a Danish number without a word, which stays a `phone` where
+  its layout is one (`070761-4285`); PESEL numbers of people born before
+  1900 or after 2099; the tax code of an Italian company, which has eleven
+  digits; an Italian code with no letter after `F`, which looks like a hash,
+  or with no digit left; Norwegian numbers with 40 or 80 added to the
+  month, which hospitals and tests use. A century is not checked against
+  the serial number.
+
+In treebanks of 28 languages, 5 MB of other English text and the files of
+this repository, the eight kinds report nothing but one made up number,
+twice in one test file. None of those texts has real numbers of this kind,
+so this says that the rules are quiet, not how many numbers they find.
+`analysis/pii/tests/persons.rs` has the cases.
 
 ### Ages and street addresses
 
@@ -1890,7 +1954,7 @@ text written by people.
 
 `precision_and_recall_on_human_written_text` scores the same pack on a
 mixed set of 10 documents (`49,093` UTF-8 bytes, `147` gold
-mentions across 30 of the 46 built-in kinds in
+mentions across 30 of the 54 built-in kinds in
 `analysis/pii/tests/data/human-eval/labels.tsv`; licences and SHA-256
 digests in `analysis/pii/tests/data/human-eval/README.md` and
 `docs/licences.md`). On its own, this mixed set is partial; the external partition below completes its licensed

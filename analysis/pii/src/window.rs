@@ -71,16 +71,20 @@ mod near;
 
 use labels::default_label_phrases;
 pub use labels::default_labels;
-pub(crate) use near::{TenDigits, find_imei_label, is_one_of, names_a_person, phone_or_nhs, word_in_front};
+pub(crate) use near::{
+    Named, TenDigits, find_imei_label, is_one_of, named_in_sentence, names_a_person, phone_or_nhs, word_in_front,
+};
 
 /// Default context-word window width (`N` words on either side) for `kind`:
 /// 1 for the strict-prefix kinds, 2 for passports and driver's licences
 /// (bare digit shapes, so a label further off more likely names another
-/// number), and [`DEFAULT_WINDOW_WORDS`] for the rest.
+/// number), 3 for Danish, Dutch and Polish person numbers (`Mit CPR-nummer er`), and
+/// [`DEFAULT_WINDOW_WORDS`] for the rest.
 pub const fn default_window(kind: PiiKind) -> usize {
     match kind {
         PiiKind::CaSin | PiiKind::Imei | PiiKind::Bic => 1,
         PiiKind::UsPassport | PiiKind::PassportNumber | PiiKind::UsDriversLicence => 2,
+        PiiKind::DkCpr | PiiKind::NlBsn | PiiKind::PlPesel => 3,
         _ => DEFAULT_WINDOW_WORDS,
     }
 }
@@ -90,13 +94,23 @@ pub const fn default_window(kind: PiiKind) -> usize {
 /// [`LabelPolicy::Boosts`] for [`PiiKind::Vin`],
 /// [`PiiKind::TrackingNumber`], [`PiiKind::UsEin`] and [`PiiKind::UsZip`],
 /// [`LabelPolicy::Required`] also for [`PiiKind::UsPassport`],
-/// [`PiiKind::PassportNumber`] and [`PiiKind::UsDriversLicence`], and [`LabelPolicy::None`] for all other
-/// kinds.
+/// [`PiiKind::PassportNumber`], [`PiiKind::UsDriversLicence`],
+/// [`PiiKind::DkCpr`], [`PiiKind::NlBsn`] and [`PiiKind::PlPesel`],
+/// [`LabelPolicy::Boosts`] for the other numbers a register gives a person
+/// ([`PiiKind::SePersonnummer`], [`PiiKind::NoFodselsnummer`],
+/// [`PiiKind::FiHenkilotunnus`], [`PiiKind::ItCodiceFiscale`],
+/// [`PiiKind::CzRodneCislo`]), and [`LabelPolicy::None`] for all other kinds.
 pub const fn default_policy(kind: PiiKind) -> LabelPolicy {
     match kind {
         PiiKind::CaSin | PiiKind::Imei | PiiKind::Bic => LabelPolicy::Required,
         PiiKind::UsPassport | PiiKind::PassportNumber | PiiKind::UsDriversLicence => LabelPolicy::Required,
+        PiiKind::DkCpr | PiiKind::NlBsn | PiiKind::PlPesel => LabelPolicy::Required,
         PiiKind::Vin | PiiKind::TrackingNumber | PiiKind::UsEin | PiiKind::UsZip => LabelPolicy::Boosts,
+        PiiKind::SePersonnummer
+        | PiiKind::NoFodselsnummer
+        | PiiKind::FiHenkilotunnus
+        | PiiKind::ItCodiceFiscale
+        | PiiKind::CzRodneCislo => LabelPolicy::Boosts,
         _ => LabelPolicy::None,
     }
 }

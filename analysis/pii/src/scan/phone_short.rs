@@ -9,6 +9,7 @@
 //! stand in the groups of [`PLANS`] or behind a trunk `0`.
 
 use super::phone_layout::{Written, apart, joined, labelled_in_front};
+use crate::window::names_a_person;
 
 pub(super) const MIN_DIGITS: usize = 8;
 const MAX_DIGITS: usize = 9;
@@ -83,4 +84,10 @@ pub(super) fn is_named_phone(text: &str, start: usize, end: usize) -> bool {
     let digits: Vec<u8> = text.bytes().skip(start).take(end - start).filter(u8::is_ascii_digit).collect();
     let breaks = if end - start == digits.len() { 0 } else { 1 << 3 | 1 << 6 };
     is_phone(&Written { digits: &digits, breaks }, text, start, end)
+}
+
+/// Whether the text calls the nine digits over `start..end` a phone right
+/// before them, or a person's number in their sentence.
+pub(super) fn is_named_otherwise(text: &str, start: usize, end: usize) -> bool {
+    is_named_phone(text, start, end) || names_a_person(text, start, end)
 }

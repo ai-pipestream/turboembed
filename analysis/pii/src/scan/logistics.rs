@@ -18,6 +18,7 @@ use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind, PiiKinds};
 use crate::checksum::{luhn, parcel, vin};
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start, on_word_start, starts_with};
+use crate::window::names_a_person;
 
 const VIN_LENGTH: usize = 17;
 const UPS_LENGTH: usize = 18;
@@ -126,7 +127,10 @@ fn scan_numeric(text: &str, hits: &mut Hits) {
             continue;
         }
         let run = read_run(text, i);
-        if let Some((start, end, digits)) = run.candidate() {
+        // `Personnummer 198112289874` has twelve digits too.
+        if let Some((start, end, digits)) = run.candidate()
+            && !names_a_person(text, start, end)
+        {
             let algorithm = numeric_check(&digits).expect("candidate passed");
             hits.add(start, end, PiiKind::TrackingNumber, checksum(algorithm), |s| {
                 s.extend(digits.iter().map(|&d| d as char));

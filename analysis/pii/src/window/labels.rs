@@ -212,6 +212,39 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
         PiiKind::State => &["state", "state of residence"],
         PiiKind::County => &["county", "county of residence"],
         PiiKind::City => &["city", "city of residence", "town"],
+        PiiKind::PlPesel => &["pesel", "peselu"],
+        PiiKind::SePersonnummer => {
+            &["personnummer", "personnumret", "personnr", "samordningsnummer", "samordningsnumret"]
+        }
+        PiiKind::DkCpr => &["cpr", "cprnr", "cprnummer", "cprnummeret", "personnummer", "personnummeret"],
+        PiiKind::NoFodselsnummer => &[
+            "f\u{f8}dselsnummer",
+            "f\u{f8}dselsnummeret",
+            "f\u{f8}dselsnr",
+            "personnummer",
+            "personnummeret",
+            "personnr",
+            "f\u{d8}dselsnummer",
+        ],
+        PiiKind::FiHenkilotunnus => &[
+            "henkil\u{f6}tunnus",
+            "henkil\u{f6}tunnukseni",
+            "henkil\u{f6}tunnuksen",
+            "hetu",
+            "personbeteckning",
+            "henkil\u{d6}tunnus",
+        ],
+        PiiKind::NlBsn => &["bsn", "burgerservicenummer", "sofinummer"],
+        PiiKind::ItCodiceFiscale => &["codice fiscale", "cod fisc"],
+        PiiKind::CzRodneCislo => &[
+            "rodn\u{e9} \u{10d}\u{ed}slo",
+            "rodn\u{e9}ho \u{10d}\u{ed}sla",
+            "rodn\u{e9}",
+            "rodn\u{e9}ho",
+            "rodn\u{c9}",
+            "r\u{10d}",
+            "r\u{10c}",
+        ],
         PiiKind::Custom(_) => &[],
     }
 }
@@ -444,6 +477,41 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
         PiiKind::State => &[&["state"], &["state", "of", "residence"]],
         PiiKind::County => &[&["county"], &["county", "of", "residence"]],
         PiiKind::City => &[&["city"], &["city", "of", "residence"], &["town"]],
+        PiiKind::PlPesel => &[&["pesel"], &["peselu"]],
+        PiiKind::SePersonnummer => {
+            &[&["personnummer"], &["personnumret"], &["personnr"], &["samordningsnummer"], &["samordningsnumret"]]
+        }
+        PiiKind::DkCpr => {
+            &[&["cpr"], &["cprnr"], &["cprnummer"], &["cprnummeret"], &["personnummer"], &["personnummeret"]]
+        }
+        PiiKind::NoFodselsnummer => &[
+            &["f\u{f8}dselsnummer"],
+            &["f\u{f8}dselsnummeret"],
+            &["f\u{f8}dselsnr"],
+            &["personnummer"],
+            &["personnummeret"],
+            &["personnr"],
+            &["f\u{d8}dselsnummer"],
+        ],
+        PiiKind::FiHenkilotunnus => &[
+            &["henkil\u{f6}tunnus"],
+            &["henkil\u{f6}tunnukseni"],
+            &["henkil\u{f6}tunnuksen"],
+            &["hetu"],
+            &["personbeteckning"],
+            &["henkil\u{d6}tunnus"],
+        ],
+        PiiKind::NlBsn => &[&["bsn"], &["burgerservicenummer"], &["sofinummer"]],
+        PiiKind::ItCodiceFiscale => &[&["codice", "fiscale"], &["cod", "fisc"]],
+        PiiKind::CzRodneCislo => &[
+            &["rodn\u{e9}", "\u{10d}\u{ed}slo"],
+            &["rodn\u{e9}ho", "\u{10d}\u{ed}sla"],
+            &["rodn\u{e9}"],
+            &["rodn\u{e9}ho"],
+            &["rodn\u{c9}"],
+            &["r\u{10d}"],
+            &["r\u{10c}"],
+        ],
         PiiKind::Custom(_) => &[],
     }
 }

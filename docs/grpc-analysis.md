@@ -2186,8 +2186,8 @@ and detector lists, with a typed `PolicyError` naming the field.
   names a key registered with `--pii-encryption-key`. An `ff1` alphabet
   that cannot hold a character every value of the rule's kind has is
   refused when the policy loads: the digit alphabet on `email`, `url`,
-  `iban`, `bic`, `eth-address`, `aws-access-key`, `es-dni`, `es-nie` or
-  `github-token`, and the upper case alphabet on `github-token`. Any other
+  `iban`, `bic`, `eth-address`, `aws-access-key`, `es-dni`, `es-nie`,
+  `it-codice-fiscale` or `github-token`, and the upper case alphabet on `github-token`. Any other
   mention FF1 cannot take fails the rewrite. A server without the feature
   does not know either arm, so the
   policy is refused, or the entry masked and flagged under

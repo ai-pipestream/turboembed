@@ -3,7 +3,7 @@
 //! number, nearest first, and never past the end of the sentence or
 //! another number, so a label is not taken from its own number.
 
-use turbo_analysis_layers::PiiKind;
+use turbo_analysis_layers::{PiiKind, PiiKinds};
 
 use super::{LabelMatch, default_label_phrases, find_strict_prefix_label, words_after, words_before, words_span};
 use crate::checksum::luhn;
@@ -218,36 +218,47 @@ pub(crate) fn phone_or_nhs(text: &str, start: usize, end: usize) -> Option<TenDi
     })
 }
 
-/// Words for the number a register gives a person, in the languages that
-/// write it as a birth date and more digits (`070761-4285`).
-const PERSON_WORDS: [&str; 17] = [
-    "cpr",
-    "cprnr",
-    "cprnummer",
-    "personnummer",
-    "personnumret",
-    "personnummeret",
-    "personnr",
-    "samordningsnummer",
-    "f\u{f8}dselsnummer",
-    "f\u{f8}dselsnummeret",
-    "f\u{f8}dselsnr",
-    "henkil\u{f6}tunnus",
-    "henkil\u{f6}tunnukseni",
-    "henkil\u{f6}tunnuksen",
-    "rodn\u{e9}",
-    "rodn\u{e9}ho",
-    "pesel",
+/// The kinds that are the number a register gives a person, most of them a
+/// birth date and more digits (`070761-4285`).
+const PERSON_KINDS: [PiiKind; 7] = [
+    PiiKind::PlPesel,
+    PiiKind::SePersonnummer,
+    PiiKind::DkCpr,
+    PiiKind::NoFodselsnummer,
+    PiiKind::FiHenkilotunnus,
+    PiiKind::NlBsn,
+    PiiKind::CzRodneCislo,
 ];
+
+/// What a sentence calls a number.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Named {
+    Phone,
+    /// A person's number of one of these kinds: `personnummer` is a word of
+    /// Swedish, Danish and Norwegian.
+    Persons(PiiKinds),
+}
+
+/// Whether the sentence of the digits over `start..end` calls them a phone
+/// or a person's number. The nearest word decides.
+pub(crate) fn named_in_sentence(text: &str, start: usize, end: usize) -> Option<Named> {
+    nearest(text, start, end, |word| {
+        let labels = |kind: PiiKind| default_label_phrases(kind).iter().any(|p| p.len() == 1 && is_one_of(word, p));
+        let persons = PERSON_KINDS
+            .into_iter()
+            .filter(|&k| labels(k))
+            .fold(PiiKinds::EMPTY, |set, k| set.union(PiiKinds::of(&[k])));
+        if !persons.is_empty() {
+            return Some(Named::Persons(persons));
+        }
+        is_phone_word(word).then_some(Named::Phone)
+    })
+}
 
 /// Whether the sentence calls the digits over `start..end` a person's
 /// number, and no phone word stands nearer.
 pub(crate) fn names_a_person(text: &str, start: usize, end: usize) -> bool {
-    let named = |word: &str| {
-        let person = is_one_of(word, &PERSON_WORDS);
-        (person || is_phone_word(word)).then_some(person)
-    };
-    nearest(text, start, end, named) == Some(true)
+    matches!(named_in_sentence(text, start, end), Some(Named::Persons(_)))
 }
 
 /// What `named` says of the nearest word in the sentence of `start..end`
