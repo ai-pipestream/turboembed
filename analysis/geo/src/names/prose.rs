@@ -47,13 +47,15 @@ use turbo_glossary_layers::EntryIx;
 
 mod around;
 mod evidence;
+mod large;
 mod no_capitals;
 mod ordinary;
 mod organisation;
 mod person;
 
 use around::{has, word_before};
-use evidence::{Evidence, evidence};
+use evidence::{Evidence, evidence, region_after};
+use large::is_large;
 use no_capitals::{Lines, Name, name_of_words};
 use organisation::organisation_after;
 use person::{first_name_before, is_first_name, title_before};
@@ -179,10 +181,16 @@ fn settle_elsewhere(
     let shown = |entries: &[EntryIx], c: &Candidate| entries.binary_search(&c.entry).is_ok();
     for (c, v) in candidates.iter().zip(verdicts) {
         *v = match *v {
-            Verdict::Written if shown(persons, c) && !shown(places, c) => Verdict::DoubtfulPerson,
+            Verdict::Written
+                if shown(persons, c) && !shown(places, c) && !finder.key(c.entry).is_some_and(is_large) =>
+            {
+                Verdict::DoubtfulPerson
+            }
             Verdict::Written => Verdict::Place,
             Verdict::Doubtful
-                if shown(places, c) && finder.key(c.entry).is_some_and(|key| has(&SELDOM_PERSONS, key)) =>
+                if shown(places, c)
+                    && !shown(persons, c)
+                    && finder.key(c.entry).is_some_and(|key| has(&SELDOM_PERSONS, key)) =>
             {
                 Verdict::Place
             }
@@ -246,20 +254,33 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
         return Verdict::No;
     }
     let (before, after) = (&text[..c.span.start as usize], &text[c.span.end as usize..]);
-    if title_before(before) || first_name_before(before).is_some_and(|_| !place_before(finder, text, candidates, i)) {
+    let common = is_common_word_or_name(key) || OTHER_LANGUAGES.binary_search(&key).is_ok();
+    if is_person(finder, text, candidates, i, common) && !region_after(after, false) {
         return Verdict::Person;
     }
-    let common = is_common_word_or_name(key) || OTHER_LANGUAGES.binary_search(&key).is_ok();
     let first_name = common && is_first_name(key);
     let persons = first_name && !has(&SELDOM_PERSONS, key);
     let doubtful = common || word_before(before).is_none() && lower.binary_search(&c.entry).is_ok();
     match evidence(before, after, !first_name) {
         Evidence::Strong | Evidence::Sure => Verdict::Place,
-        _ if !doubtful => Verdict::Written,
         Evidence::Weak if !persons => Verdict::Place,
+        _ if !doubtful => Verdict::Written,
         _ if persons => Verdict::DoubtfulPerson,
         _ => Verdict::Doubtful,
     }
+}
+
+/// Whether the name of candidate `i` is a person's by the word before it.
+/// A first name says it of a large city only when that is a common name
+/// (`Whitney Houston`), which needs evidence anyway: `Jack London` is rarer
+/// than a word before the city that is a first name, too.
+fn is_person(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usize, common: bool) -> bool {
+    let c = &candidates[i];
+    let before = &text[..c.span.start as usize];
+    title_before(before, &text[c.span.range()])
+        || first_name_before(before).is_some()
+            && !place_before(finder, text, candidates, i)
+            && (common || !finder.key(c.entry).is_some_and(is_large))
 }
 
 /// As [`verdict`], for a name in lower case in a line without capitals.
@@ -294,7 +315,9 @@ fn place_before(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i
     let end = text[..candidates[i].span.start as usize].trim_end().len();
     let mut near = candidates[..i].iter().rev().take(LOOK_BACK);
     near.any(|n| {
-        n.span.end as usize == end && finder.key(n.entry).is_some() && !title_before(&text[..n.span.start as usize])
+        n.span.end as usize == end
+            && finder.key(n.entry).is_some()
+            && !title_before(&text[..n.span.start as usize], &text[n.span.range()])
     })
 }
 

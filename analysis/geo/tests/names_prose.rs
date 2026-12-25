@@ -320,7 +320,7 @@ fn a_name_after_a_title_or_a_first_name_is_a_persons() {
     check(&[
         ("Lady Warwick", &[]),
         ("Mr. Ogden and Mrs. Pendleton met Ms. Hanover, Sir Leicester and DR WINSLOW.", &[]),
-        ("Captain\nStirling’s ship, General Hastings's men", &[]),
+        ("Captain Winslow’s ship, Vice-President Ogden's men, Mr. Jack Lawton", &[]),
         ("Jack Lawton and ELIZA WARWICK wrote to Zürich.", &["Zürich"]),
         // Wherever else the text has it, before and after.
         ("Warwick laughed. Lady Warwick rose, and Warwick’s hat fell; poor Warwick", &[]),
@@ -328,6 +328,56 @@ fn a_name_after_a_title_or_a_first_name_is_a_persons() {
         ("Lady Warwick lives in Warwick. Warwick is small.", &["Warwick", "Warwick"]),
         ("Lady Warwick went from Oslo to Warwick", &["Oslo", "Warwick"]),
     ]);
+}
+
+/// `Dr` is a street, too, and an office has the title of the person in it.
+#[test]
+fn a_title_that_ends_a_longer_name_or_its_line_makes_no_person() {
+    check(&[
+        ("12 Harbor Dr\nBoston, MA. The Boston team shipped it. Boston is cold.", &["Boston", "Boston", "Boston"]),
+        ("450 Harbor Dr. Warwick; 9 Dr Dover; Notre-Dame Paris", &["Warwick", "Dover", "Paris"]),
+        ("Office of the Governor\nWarwick, RI 02886", &["Warwick"]),
+        ("Ministry of Justice\r\nOslo, Norway", &["Oslo"]),
+        ("Burger King Warwick opened. Warwick queues were long.", &["Warwick", "Warwick"]),
+        // A state or a country after the name says more than a title.
+        ("Mr. Warwick, RI", &["Warwick"]),
+        // A ship, and a doctor of a text in capitals.
+        ("MS Oslo sailed. DR OSLO SPOKE.", &["Oslo"]),
+        // The fields of a table.
+        ("Dr\tOslo\nJack\tWarwick\nMary   Dover", &["Oslo", "Warwick", "Dover"]),
+    ]);
+}
+
+#[test]
+fn a_first_name_that_is_a_word_or_ends_a_longer_name_makes_no_person() {
+    check(&[
+        ("12 Park Lane Warwick; Hampstead Heath Dover, Trinity Galway", &["Warwick", "Dover", "Galway"]),
+        ("Von Bergen fuhr er weiter. Bergen ist schön.", &["Bergen", "Bergen"]),
+        ("Una Zaragoza más abierta. Zaragoza crece.", &["Zaragoza", "Zaragoza"]),
+        ("Hotel Jack Warwick is full.", &["Warwick"]),
+        // More first names, or a word that starts the sentence.
+        ("Then John Edward Lawton spoke. Poor Eliza Pendleton!", &[]),
+    ]);
+}
+
+/// More people have the name of a small place than of a large city.
+#[test]
+fn a_first_name_alone_leaves_a_large_city() {
+    check(&[
+        ("The Whitney London show. London cheered.", &["London", "London"]),
+        ("I told Mary Oslo was cold, and Jack Lawton that Galway was.", &["Oslo", "Galway"]),
+        // A title still says it of the one name, and of a common name both do.
+        ("Lady London rose. London slept.", &["London"]),
+        ("Whitney Houston was a singer. Houston was married. Her fans came to Houston.", &["Houston"]),
+    ]);
+}
+
+#[test]
+fn a_name_the_text_gives_to_a_person_comes_back_with_evidence() {
+    check(&[(
+        "Lady Warwick lives here. Then Warwick slept. He went to Warwick. She stayed at Warwick. We visited Warwick.",
+        &["Warwick", "Warwick", "Warwick", "Warwick"],
+    )]);
 }
 
 #[test]
@@ -355,7 +405,7 @@ fn a_place_after_a_city_that_is_a_first_name_too_is_no_person() {
         ("Victoria Vancouver", &["Vancouver"]),
         ("Santiago Zürich Lima", &["Zürich", "Lima"]),
         // A first name that is no place, and a title, still make a person.
-        ("Jack Vancouver, Mrs. Florence Melbourne, Lady Lawton", &[]),
+        ("Jack Lawton, Mrs. Florence Lawton, Lady Vancouver", &[]),
     ]);
 }
 

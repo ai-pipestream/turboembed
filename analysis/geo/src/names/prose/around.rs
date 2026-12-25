@@ -36,6 +36,13 @@ pub(super) fn next_word_or_part(after: &str) -> Option<Word<'_>> {
     }
 }
 
+/// Whether `gap`, the space between two words, is the one space inside a
+/// name: a tab or more space parts the fields of a table.
+pub(super) fn is_one_space(gap: &str) -> bool {
+    let mut gap = gap.chars();
+    gap.next().is_some_and(|c| c.is_whitespace() && !matches!(c, '\t' | '\n')) && gap.next().is_none()
+}
+
 /// The word that `word` starts with.
 fn word_at(word: &str) -> Option<Word<'_>> {
     let end = word.find(|c: char| !(c.is_alphanumeric() || is_apostrophe(c))).unwrap_or(word.len());

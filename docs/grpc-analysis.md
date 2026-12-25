@@ -846,7 +846,7 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
     before it (`He went to Shanghai`, and not `She went to Alice`);
   - for eight large cities that are seldom a person's name (Houston,
     Dallas, Denver, Sydney and the like), such evidence anywhere in the
-    text;
+    text, unless it also gives the name to a person (`Whitney Houston`);
 - any other name of one word needs the same evidence at the start of a
   sentence or after a mark when the text also writes the word in lower
   case, in any language (`Tak for det. Mange tak!`);
@@ -879,12 +879,18 @@ A name that needs evidence and has none is left out, large city or not
 rare family name for the place where the text has no title or first name
 with it, and the place that starts the name of a team (`the Chicago
 Bulls`), which no common word gives away. A learned entity step tells
-those apart. Four more cases that the words do not settle:
+those apart. A rule that takes a name away is kept narrow, since a person
+that stays in costs less than a city that is lost. More cases that the
+words do not settle:
 
-- `through` is no evidence, so in a text with `Jack London` the city in `we
-  drove through London` is left out;
-- a verb or a noun that is also a first name takes the place after it for
-  a person's name (`Mark London on your map`, `Hope London stays dry`);
+- a large city after a first name is found where a person is meant (`Jack
+  London was a writer`);
+- a smaller place after a first name is left out where the place is meant,
+  as in the names of companies, ships and hospitals (`Elizabeth Arden
+  Warwick`, `Queen Mary Dover`) and in `I told Jack Warwick was cold`. In
+  such a text `through` is no evidence, so `we drove through Warwick` is
+  left out too;
+- a title makes a person of any place of one word (`Miss London Crowned`);
 - a headline that writes every word with a capital can look like the name
   of an organisation (`Flights To London Post Record Delays`);
 - `at` is evidence for a word that is no first name, also in `good at

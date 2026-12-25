@@ -223,7 +223,7 @@ fn is_a_city(after: &str) -> bool {
 /// English name (`, MA 01867`, `, Alabama`, `, Italy`, `, UK`, `
 /// (Colorado)`). `any_case` takes the names in lower case, and leaves out
 /// the codes, which are words then (`, in`, `, me`).
-fn region_after(after: &str, any_case: bool) -> bool {
+pub(super) fn region_after(after: &str, any_case: bool) -> bool {
     /// The most words a state's or a country's name is read by.
     const MAX_WORDS: usize = 4;
     /// The most bytes looked at, more than those names take.
