@@ -393,4 +393,15 @@ mod tests {
             assert_eq!(word_before(before), want, "{before:?}");
         }
     }
+
+    #[test]
+    fn the_names_inside_an_organisations_go_and_one_that_ends_after_it_stays() {
+        let at = |start, end| Candidate { span: turbo_analysis::Span::new(start, end), tokens: 1, entry: EntryIx(0) };
+        let candidates = [at(0, 3), at(0, 8), at(0, 12), at(4, 8), at(4, 12), at(9, 12)];
+        let mut verdicts = [Verdict::Written; 6];
+        verdicts[1] = Verdict::Organisation;
+        refuse_inside_organisations(&candidates, &mut verdicts);
+        let refused: Vec<bool> = verdicts.iter().map(|v| *v == Verdict::Organisation).collect();
+        assert_eq!(refused, [true, true, false, true, false, false]);
+    }
 }

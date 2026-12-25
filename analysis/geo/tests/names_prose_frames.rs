@@ -1,0 +1,177 @@
+//! Large cities in the places that texts put them: addresses, fields, tables,
+//! headlines, sentences broken over lines and sentences of other languages.
+//! The rules that take a name away for a person or an organisation must
+//! leave every one of them.
+
+use turbo_geo::{BundledGazetteer, NameFinder, NameScratch};
+use turbo_glossary::ImageBuf;
+
+/// Cities that are neither words nor first names.
+const CITIES: [&str; 20] = [
+    "London",
+    "Boston",
+    "Paris",
+    "Oslo",
+    "Dublin",
+    "Liverpool",
+    "Cairo",
+    "New York",
+    "San Diego",
+    "Berlin",
+    "Madrid",
+    "Toronto",
+    "Chicago",
+    "Seattle",
+    "Hamburg",
+    "Barcelona",
+    "Amsterdam",
+    "Jakarta",
+    "Tokyo",
+    "S\u{e3}o Paulo",
+];
+
+/// Smaller places, the names of which a text gives to people as well.
+const SMALL: [&str; 6] = ["Warwick", "Dover", "Bergen", "Graz", "Galway", "Trondheim"];
+
+/// Texts with `{C}` for the city. A place of any size is found in them.
+const ANY_PLACE: [&str; 78] = [
+    // Addresses.
+    "1 Science Dr\n{C}, MA 02118",
+    "450 Harbor Dr. {C} 60611",
+    "12 Harbor Dr {C}",
+    "9 Gov. Printz Blvd {C}",
+    "12 Park Lane {C}",
+    "Penny Lane {C}",
+    "77 Queen St\n{C} 90210",
+    "1 University Ave\r\n{C}",
+    "Office of the Governor\n{C}",
+    "Royal Courts of Justice\n{C}",
+    "Department of Justice {C}",
+    "Office of the Governor {C}",
+    "Station Master\n{C}",
+    "Trinity College\n{C}",
+    "Attn: Mr. Smith\n{C}",
+    "PO Box 9\n{C}\nEngland",
+    // Fields and tables.
+    "City: {C}   School: Eton",
+    "City: {C} Company: Acme",
+    "City: {C}\nCompany: Acme",
+    "Office: {C}\nCollege: none",
+    "Where: {C}\r\nTimes: 9 to 5",
+    "From: {C} To: Rome",
+    "City={C}; School=Eton",
+    "{C}\tCompany: Acme",
+    "{C}\tUniversity\t1811",
+    "{C}   University   1811",
+    "2\t{C}\tSchool of Economics",
+    "Name\tCity\nJack\t{C}",
+    "| Mary | {C} | 3 |",
+    "Jack   {C}   12",
+    "1. {C}\n2. Rome",
+    "* {C}\n* Times",
+    // Headlines and datelines.
+    "{C}, Jan. 5 - Trade fell.",
+    "{C} (Reuters) - Trade fell.",
+    "Flood Closes {C} Roads",
+    "{C}: What To See",
+    "Old {C} Bridge Opens",
+    "Welcome To {C}",
+    // Sentences.
+    "He lives in {C}.",
+    "We like {C} a lot.",
+    "My flight leaves {C} at 9.",
+    "{C}, not Rome, won.",
+    "In {C} Ford Motor Company announced a deal.",
+    "From {C} Siemens Ltd ships parts.",
+    "Near {C} Northwestern University opened a campus.",
+    "Hope {C} stays dry.",
+    "Will {C} win?",
+    "In May {C} is full of roses.",
+    "{C}'s streets are wide.",
+    // Broken over lines.
+    "We went to {C}\nCompany policy changed since.",
+    "He lives in {C}\nUniversity fees rose again.",
+    "He left {C}\nCollege was over.",
+    "We walked through {C}\nExchange rates were bad.",
+    "Flying to {C}\nTimes were good.",
+    "He wrote to the Captain\n{C} was far.",
+    // After a word that is a title or a first name elsewhere.
+    "Burger King {C} opened. {C} queues were long.",
+    "Consulate General {C}",
+    "Notre-Dame {C}",
+    "Camden {C} is loud.",
+    "Hampstead Heath {C}",
+    "Trinity {C}",
+    "Radio {C} plays jazz.",
+    "Hotel Victoria {C}",
+    "Dell {C} hires.",
+    "The Brooklyn {C} bus is late. {C} is cold.",
+    "Major {C} airports closed.",
+    // Other languages.
+    "Von {C} bis Rom.",
+    "Una {C} m\u{e1}s abierta. {C} crece.",
+    "Esta {C} no es la misma.",
+    "Era {C}, no Roma.",
+    "Les {C} d'hier.",
+    "Mai {C} ne dort.",
+    "Nya {C} v\u{e4}ntar.",
+    "Tre {C} o Roma.",
+    "Hospital General {C}",
+    // Cities in a row.
+    "{C} Rome Naples",
+    "Sydney {C} Rome",
+    "Charlotte {C} flights",
+];
+
+/// After a first name a small place is a person's name (`Jack Lawton`), and a
+/// large city is not.
+const LARGE_CITY: [&str; 6] = [
+    "Tiffany {C} is shut.",
+    "Elizabeth Arden {C}",
+    "The Whitney {C} show",
+    "I told Mary {C} was cold.",
+    "Jack {C} was a writer. {C} is big.",
+    "Hugo Boss {C}, Ralph Lauren {C}",
+];
+
+/// Where a name of one word is a person's, of any size.
+const PERSON: [&str; 3] = ["Mr. {C} spoke.", "Then Lady {C} rose.", "Miss {C} 1999"];
+
+/// Where the name is the start of an organisation's, of any size.
+const ORGANISATION: [&str; 5] = [
+    "the {C} Symphony Orchestra",
+    "She reads the {C} Times.",
+    "He teaches at {C} University.",
+    "{C} School Closed By Snow",
+    "{C} Company Fined",
+];
+
+fn found(finder: &NameFinder<'_>, frame: &str, city: &str) -> (usize, String) {
+    let text = frame.replace("{C}", city);
+    let mut found = Vec::new();
+    finder.find_in_prose(&text, &mut NameScratch::new(), &mut found);
+    (found.iter().filter(|m| &text[m.span.range()] == city).count(), text)
+}
+
+#[test]
+fn a_city_is_found_wherever_texts_put_it() {
+    let image = ImageBuf::copy_from(&BundledGazetteer::get().name_image().unwrap());
+    let finder = NameFinder::from_bytes(image.bytes()).unwrap();
+    let mut lost = Vec::new();
+    let any = ANY_PLACE.iter().flat_map(|f| CITIES.iter().chain(&SMALL).map(move |c| (*f, *c)));
+    let large = LARGE_CITY.iter().flat_map(|f| CITIES.iter().map(move |c| (*f, *c)));
+    for (frame, city) in any.chain(large) {
+        let (n, text) = found(&finder, frame, city);
+        if n != frame.matches("{C}").count() {
+            lost.push(text);
+        }
+    }
+    assert!(lost.is_empty(), "{} texts lose a city: {lost:#?}", lost.len());
+    let persons =
+        PERSON.iter().flat_map(|f| CITIES.iter().filter(|c| !c.contains(' ')).chain(&SMALL).map(move |c| (*f, *c)));
+    let organisations = ORGANISATION.iter().flat_map(|f| CITIES.iter().chain(&SMALL).map(move |c| (*f, *c)));
+    for (frame, city) in persons.chain(organisations) {
+        let (n, text) = found(&finder, frame, city);
+        assert_eq!(n, 0, "{text:?}");
+    }
+}
