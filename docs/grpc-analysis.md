@@ -371,7 +371,10 @@ The marks follow three rules:
   punctuation or symbol character (Unicode general category `P*` or
   `S*`) is a mark, and a run of one repeated cluster is one mark: `...`,
   `--` and `!!` are a word each, and `."` is two. White space, controls,
-  format characters and a combining mark on its own are no word. A text
+  format characters and a combining mark on its own are no word. A gap
+  gives eight marks at most, its first four and its last four: a longer
+  row is the dot leaders of a table of contents, a ruled line or a row of
+  symbols, and no sentence's punctuation. A text
   with no token has no word. Search is unchanged: `turbo:tokens` holds
   the same tokens as before, and a reader of a token's words never meets
   a mark.

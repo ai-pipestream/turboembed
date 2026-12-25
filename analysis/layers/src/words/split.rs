@@ -28,6 +28,14 @@ fn subspans_of(surface: &str, span: Span, ws: &[String]) -> Option<Vec<Span>> {
 }
 
 impl Words {
+    /// The most marks one gap gives. A sentence's own punctuation is a few
+    /// marks between two words. A longer row is the dot leaders of a table
+    /// of contents (`Introduction . . . . . . . 3`), a ruled line or a row
+    /// of symbols, and each of its marks would be a word of the sentence
+    /// beside it: a parser's work grows with the cube of a sentence's
+    /// words, so 1,600 such marks between two words cost it gigabytes.
+    pub const MAX_GAP_MARKS: usize = 8;
+
     /// The words of `tokens` over `text`, `split[i]` token `i`'s words in
     /// order: a 1-to-1 word when it is the token's own text, byte
     /// sub-spans when the words tile the token's bytes, and explicit forms
@@ -40,9 +48,11 @@ impl Words {
     /// As [`from_splits`](Self::from_splits), with a mark for every
     /// punctuation mark and symbol the tokens leave out (marks.rs), in text
     /// order among the tokens' words: the words a treebank counts, where
-    /// the tokens are a search tokenizer's. Tokens that leave nothing out
-    /// give the words of [`from_splits`](Self::from_splits), and a text
-    /// with no token has no word.
+    /// the tokens are a search tokenizer's. A gap gives
+    /// [`MAX_GAP_MARKS`](Self::MAX_GAP_MARKS) marks at most. Tokens that
+    /// leave nothing out give the words of
+    /// [`from_splits`](Self::from_splits), and a text with no token has no
+    /// word.
     pub fn from_splits_and_marks(text: &str, tokens: &Tokens, split: &[Vec<String>]) -> Result<Words, String> {
         Self::split(text, tokens, split, true)
     }
@@ -63,12 +73,19 @@ impl Words {
         Ok(out)
     }
 
-    /// Appends the marks in the gap before token `t`.
+    /// Appends the marks in the gap before token `t`. Of more than
+    /// [`MAX_GAP_MARKS`](Self::MAX_GAP_MARKS) only the first and the last
+    /// ones are appended, half of that number each.
     fn push_marks_before(&mut self, text: &str, tokens: &Tokens, t: usize) {
-        if let Some(gap) = gap_before(text, tokens, t) {
-            for_each_mark(text, gap, |span| {
+        let Some(gap) = gap_before(text, tokens, t) else { return };
+        let mut marks = Vec::new();
+        for_each_mark(text, gap, |span| marks.push(span));
+        let edge = Self::MAX_GAP_MARKS / 2;
+        let left_out = if marks.len() > Self::MAX_GAP_MARKS { edge..marks.len() - edge } else { 0..0 };
+        for (i, span) in marks.into_iter().enumerate() {
+            if !left_out.contains(&i) {
                 self.push_mark(Ix::new(t as u32), span);
-            });
+            }
         }
     }
 

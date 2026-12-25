@@ -1296,7 +1296,11 @@ In what a release holds:
   step, which read the tokens as before, the encoder reads the sentences
   that hold punctuation a second time. `Words::project_dependencies` gives
   a sentence whose root is a punctuation mark one root token instead of
-  several.
+  several. A gap between two tokens gives eight marks at most, its first
+  four and its last four (`Words::MAX_GAP_MARKS`), on a bundle with a
+  split head too: each mark is a word a head reads, and the dot leaders
+  of a table of contents or a ruled line, 1,600 marks between two words,
+  cost the parser gigabytes.
 - Stems of French and Italian words written with an elided article or
   pronoun (`l'éléphant`, `dell'università`), with either apostrophe, are
   the stems of the words alone; they kept the elision, so a search for
