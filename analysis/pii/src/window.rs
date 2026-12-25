@@ -502,7 +502,9 @@ pub(crate) fn words_before(before: &str, limit: usize) -> Vec<&str> {
         crate::scan::step(1);
         has_word_char |= letter_or_digit(c);
         if !is_boundary(before, idx) {
-            if !(has_word_char && seg_end - idx > long_words::LONG) {
+            // Up to a mark, the slice has not shown the letter after it that
+            // may join the word (`1'` and marks, then `2`).
+            if !(has_word_char && seg_end - idx > long_words::LONG) || ignorable(word_class(c)) {
                 continue;
             }
             asked.get_or_insert(idx);
@@ -553,7 +555,7 @@ pub(crate) fn words_after(after: &str, limit: usize) -> Vec<&str> {
             }
             seg_start = idx;
             has_word_char = false;
-        } else if has_word_char && idx - seg_start > long_words::LONG {
+        } else if has_word_char && idx - seg_start > long_words::LONG && !ignorable(word_class(c)) {
             asked.get_or_insert(idx);
             if let Some(end) = long_words::end_of(after, idx) {
                 from = end;

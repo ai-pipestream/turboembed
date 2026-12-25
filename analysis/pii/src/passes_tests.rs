@@ -99,6 +99,10 @@ const NEAR: [&str; 16] = [
     "(Danish SSN)",
 ];
 
+/// What long words are made of: letters that `_` or `'` joins, digits, Thai with
+/// its marks, and the two characters that are marks and letters both.
+const LONG: [&str; 8] = ["a_", "7'", "1a", "0707614285_", "\u{e01}\u{e31}", "\u{301}", "\u{ff9e}", "\u{ff9f}"];
+
 /// Marsaglia's xorshift with 64 bits, from a fixed seed.
 struct Dice(u64);
 
@@ -114,6 +118,16 @@ impl Dice {
         of[self.roll(of.len())]
     }
 
+    /// A word too long to be read again for every number, often with a run of
+    /// marks in it that hide the letter after them from a slice that ends there.
+    fn long(&mut self) -> String {
+        let mut word = self.pick(&["", "", "passport", "IMEI", "1"]).to_owned();
+        word += self.pick(&["", "'", ".", "_"]);
+        word += &self.pick(&LONG).repeat(20 + self.roll(60));
+        word += self.pick(&["", "", " ", "\u{301}", "_", "'"]);
+        word + self.pick(&["", " ", "123456789 ", "490154203237518 ", "AB1234567 "])
+    }
+
     /// A line with two or three different numbers.
     fn line(&mut self) -> String {
         let mut left = NUMBERS.to_vec();
@@ -125,6 +139,9 @@ impl Dice {
             })
             .collect();
         let mut line = String::new();
+        if self.roll(8) == 0 {
+            line += &self.long();
+        }
         if self.roll(4) == 0 {
             line += self.pick(&NEAR);
             line += self.pick(&JOINTS);
@@ -174,31 +191,44 @@ fn found(d: &PiiDetector, text: &str, mut hits: Hits) -> Vec<(u32, u32, PiiKind)
 }
 
 const LINES: usize = 20_000;
+/// Fifty times U+FF9E, which is a mark and a letter both.
+macro_rules! sounds {
+    () => {
+        concat!(sounds!(10), sounds!(10), sounds!(10), sounds!(10), sounds!(10))
+    };
+    (10) => {
+        "\u{ff9e}\u{ff9e}\u{ff9e}\u{ff9e}\u{ff9e}\u{ff9e}\u{ff9e}\u{ff9e}\u{ff9e}\u{ff9e}"
+    };
+}
 /// Lines that the generator hardly ever makes: a phone with the first digits of
-/// something else right after it.
-const CLOSE: [&str; 3] = [
+/// something else right after it, and a number in a long word.
+const CLOSE: [&str; 5] = [
     "Tlf. 22 55 01 23 12 Main Street",
     "Tfn 08-555 01 23 12 Main Street, address",
     "Nr telefonu 601 555 012 12 Main Street",
+    // One word up to the blank. The base finds the second number of the first
+    // line and the first one of the second.
+    concat!("passport 1'", sounds!(), "\u{301}123456789 987654321"),
+    concat!("passport'", sounds!(), "\u{301}AB1234567 123456789"),
 ];
 /// The hits of the first pass in all of them.
 const FIRST: [(&str, u32); 16] = [
-    ("aba-routing", 1280),
-    ("br-cpf", 2488),
-    ("card", 1340),
-    ("de-steuer-id", 2571),
-    ("fr-siren", 1631),
-    ("fr-siret", 1253),
-    ("iban", 1340),
-    ("imei", 878),
-    ("passport-number", 507),
-    ("phone", 8988),
-    ("street-address", 1324),
-    ("tracking-number", 1235),
-    ("uk-nhs", 2270),
-    ("us-ein", 1289),
-    ("us-itin", 1319),
-    ("us-ssn", 1333),
+    ("aba-routing", 1288),
+    ("br-cpf", 2561),
+    ("card", 1346),
+    ("de-steuer-id", 2528),
+    ("fr-siren", 1637),
+    ("fr-siret", 1285),
+    ("iban", 1317),
+    ("imei", 906),
+    ("passport-number", 641),
+    ("phone", 9119),
+    ("street-address", 1306),
+    ("tracking-number", 1302),
+    ("uk-nhs", 2224),
+    ("us-ein", 1300),
+    ("us-itin", 1285),
+    ("us-ssn", 1298),
 ];
 /// The kinds of which the second pass adds at least 30.
 const ADDED: [&str; 11] = [

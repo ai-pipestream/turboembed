@@ -4,7 +4,7 @@ use turbo_analysis::{Layer, Span, ViewId};
 use turbo_analysis_layers::{Pii, PiiKind};
 
 use super::{
-    BOUNDARY_CHARS_VISITED, default_label_phrases, default_labels, has_label, keep_long_words, words_after,
+    BOUNDARY_CHARS_VISITED, default_label_phrases, default_labels, has_label, keep_long_words, long_words, words_after,
     words_before,
 };
 use crate::{Pack, PiiDetector};
@@ -85,4 +85,91 @@ fn a_long_word_is_one_word() {
     drop(kept);
     assert!(cuts().map(words).collect::<Vec<_>>() == alone);
     assert!(parts().eq(inside));
+}
+
+/// Texts of eight parts from a seeded generator, with every kind of character
+/// that can join a word or part it, and runs of marks longer than the bytes
+/// from which a word is kept: where a slice ends inside those, it does not
+/// show the letter after them. U+FF9E and U+FF9F are marks and letters both.
+/// Each text is cut in one order, in the other, and at random places.
+#[test]
+fn a_kept_word_is_the_one_every_slice_has() {
+    let sounds = "\u{ff9e}".repeat(50);
+    let sounds_and_mark = format!("{}\u{301}", "\u{ff9f}".repeat(45));
+    let marks = "\u{301}".repeat(70);
+    let letters = "a1".repeat(70);
+    let parts = [
+        "1",
+        "23",
+        "a",
+        "z",
+        "'",
+        "'",
+        ".",
+        ":",
+        ",",
+        "_",
+        "\"",
+        " ",
+        "\u{5d0}",
+        "\u{30a2}",
+        "\u{4e2d}",
+        "\u{e01}",
+        "\u{200d}",
+        "\u{1f469}",
+        "\u{2139}",
+        "\u{301}",
+        "\u{ff9e}",
+        &sounds,
+        &sounds,
+        &sounds_and_mark,
+        &sounds_and_mark,
+        &marks,
+        &letters,
+    ];
+    let mut state = 0x5075_u64;
+    let mut roll = |sides: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 33) as usize % sides
+    };
+    for _ in 0..150 {
+        let text: String = (0..8).map(|_| parts[roll(parts.len())]).collect();
+        // Every place next to another sort of character, and some more.
+        let at: Vec<usize> = text.char_indices().map(|(at, _)| at).chain([text.len()]).collect();
+        let sort = |at: usize| text[at..].chars().next();
+        let cuts: Vec<usize> =
+            at.iter().zip(&at[1..]).filter(|&(&a, &b)| sort(a) != sort(b) || a % 4 == 0).map(|(_, &b)| b).collect();
+        let words = |at: usize| (words_before(&text[..at], 3), words_after(&text[at..], 3));
+        let alone: Vec<_> = cuts.iter().map(|&at| words(at)).collect();
+        let mixed: Vec<usize> = cuts.iter().map(|_| roll(cuts.len())).collect();
+        let orders = [(0..cuts.len()).collect(), (0..cuts.len()).rev().collect(), mixed];
+        for order in orders {
+            let _kept = keep_long_words(&text);
+            for i in order {
+                assert_eq!(words(cuts[i]), alone[i], "{text:?} at {}", cuts[i]);
+            }
+        }
+    }
+}
+
+/// A text inside another one is read with its own words, and after it the outer
+/// text has the words it had. After both, nothing is known of either.
+#[test]
+fn the_words_of_a_text_go_with_it() {
+    let outer = "a_".repeat(200);
+    let inner = "b_".repeat(200);
+    let kept = keep_long_words(&outer);
+    assert_eq!(words_before(&outer, 1), [&outer]);
+    let known = |text: &str| long_words::start_of(text, 200);
+    assert_eq!(known(&outer), Some(0));
+    let within = keep_long_words(&inner);
+    assert_eq!((known(&outer), known(&inner)), (None, None));
+    assert_eq!(words_before(&inner, 1), [&inner]);
+    assert_eq!(known(&inner), Some(0));
+    drop(within);
+    assert_eq!((known(&outer), known(&inner)), (Some(0), None));
+    drop(kept);
+    assert_eq!(known(&outer), None);
 }
