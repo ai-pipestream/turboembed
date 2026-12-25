@@ -459,7 +459,6 @@ pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
     // A negation that no rule took in: the mention alone states the
     // opposite, also beside a day (`nunca antes de 9.30 hoy`), and so does
     // its figure without the cue (`15h30 hoy`).
-    let figure = |name| in_tree(c, rules, node, name, &|_| true);
     if drops_a_negation(node, c) {
         return true;
     }
@@ -470,19 +469,23 @@ pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
     // clock, and stays unread there.
     let unread = |negated: &dyn Fn(usize) -> bool| negated(c.start) || cued && negated(start);
     // After a counted length and its move word the negation is before the
-    // move, not before the hour (`no 3 días antes de 9h30 hoy`): refusing
+    // move, not before the hour (`no 3 días antes de 9h30 hoy`, `no 3
+    // horas antes de 9.30`): refusing
     // the move would leave its end standing as a bound of its own. A
     // length before a range end moves nothing (`no antes de 3h hasta
     // 16h45`).
-    let moved = |glued: &Node| {
-        (c.start..glued.start as usize).any(|k| {
-            c.nodes_at(k, SHIFT_LENGTH)
-                .any(|n| n.end < glued.start && matches!(c.word(n.end as usize), "antes" | "despues" | "desde"))
+    let moved = |figure: &Node| {
+        (c.start..figure.start as usize).any(|k| {
+            c.nodes_at(k, SHIFT_LENGTH).any(|n| {
+                let word = |i: usize| c.word(n.end as usize + i);
+                n.end < figure.start
+                    && (matches!(word(0), "antes" | "despues" | "desde") || word(0) == "a" && word(1) == "partir")
+            })
         })
     };
+    let figure = |name| in_tree(c, rules, node, name, &|figure| !moved(figure));
     if figure("dpoint_dot") && unread(&|at| negated(c, at))
-        || in_tree(c, rules, node, "clock_glued_hm", &|glued| !moved(glued))
-            && unread(&|at| no_before(c, at) || denied(c, at))
+        || figure("clock_glued_hm") && unread(&|at| no_before(c, at) || denied(c, at))
     {
         return true;
     }

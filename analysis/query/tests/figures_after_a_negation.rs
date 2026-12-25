@@ -360,6 +360,12 @@ fn a_negation_before_a_counted_move_splits_nothing() {
         ("no 3 días antes de 9h30 hoy", "3 días antes de 9h30 hoy"),
         ("no es 3 días antes de 9h30 hoy", "3 días antes de 9h30 hoy"),
         ("ya no 3 días antes de 9h30 hoy", "3 días antes de 9h30 hoy"),
+        ("no 3 horas antes de 9.30", "3 horas antes de 9.30"),
+        ("ni 3 horas antes de 9.30", "3 horas antes de 9.30"),
+        ("no 3 horas después de 15.30 hoy", "3 horas después de 15.30 hoy"),
+        ("no dos horas antes de 9.30", "dos horas antes de 9.30"),
+        ("no 3 días a partir de 9h30 hoy", "3 días a partir de 9h30 hoy"),
+        ("ni 3 horas a partir de 9.30", "3 horas a partir de 9.30"),
     ] {
         assert_eq!(paths.document(text), paths.document(plain), "{text}");
         assert_eq!(paths.one_pass(text).0, paths.one_pass(plain).0, "{text}");
