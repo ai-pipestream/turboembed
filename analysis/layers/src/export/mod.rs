@@ -55,6 +55,7 @@ mod indexes;
 mod lexical;
 mod modality;
 mod money_rates;
+mod money_sources;
 mod numeric;
 mod pii;
 mod pii_edits;
@@ -153,6 +154,8 @@ fn register_secondary_codecs(codecs: &mut Codecs) {
         .register::<Numbers>()
         .register::<Money>()
         .register::<crate::MoneyRates>()
+        .register::<crate::MoneySources>()
+        .register::<crate::CountryEvidence>()
         .register::<Ordinals>()
         .register::<Quantities>()
         .register::<Times>()

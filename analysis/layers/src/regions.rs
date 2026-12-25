@@ -114,6 +114,25 @@ impl fmt::Display for MarginError {
 
 impl std::error::Error for MarginError {}
 
+/// Why a least score was refused: it is no number from 0 to 1.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct ScoreError(pub f64);
+
+impl ScoreError {
+    /// `score` when it is a number from 0 to 1.
+    pub fn check(score: f64) -> Result<f64, ScoreError> {
+        if (0.0..=1.0).contains(&score) { Ok(score) } else { Err(ScoreError(score)) }
+    }
+}
+
+impl fmt::Display for ScoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "a least score is a number from 0 to 1, got: {}", self.0)
+    }
+}
+
+impl std::error::Error for ScoreError {}
+
 /// A single country's share of a document-level region ballot
 /// (`opennlp.tools.geo.RegionVote`).
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -156,6 +175,9 @@ impl RegionVote {
         self.share
     }
 }
+
+/// How far two shares of a ballot can be off by rounding.
+const ROUNDING: f64 = 1e-12;
 
 /// The document's region ballot (`turbo:regions`), ordered by descending
 /// share with ties broken by ascending country code.
@@ -209,7 +231,9 @@ impl Regions {
             return Ok(None);
         };
         let runner_up = self.share.get(1).copied().unwrap_or(0.0);
-        if first.share - runner_up >= min_margin { Ok(Some(first)) } else { Ok(None) }
+        // The shares are rounded quotients: 10 against 6 leads by a bit less
+        // than 0.25 and 5 against 3 by just that.
+        if first.share - runner_up >= min_margin - ROUNDING { Ok(Some(first)) } else { Ok(None) }
     }
 }
 
@@ -286,6 +310,16 @@ mod tests {
         lead.push(RegionVote::parse("US", 0.25).unwrap());
         assert_eq!(lead.winner(0.5).unwrap().unwrap().country_code(), "MX");
         assert_eq!(lead.winner(0.6), Ok(None));
+
+        // The same lead of a quarter in three sizes.
+        for n in [5.0, 10.0, 15.0, 20.0] {
+            let (a, b) = (n * 0.95, n * 0.6 * 0.95);
+            let mut quarter = Regions::new();
+            quarter.push(RegionVote::parse("NO", a / (a + b)).unwrap());
+            quarter.push(RegionVote::parse("SE", b / (a + b)).unwrap());
+            assert!(quarter.winner(0.25).unwrap().is_some(), "{n}");
+            assert_eq!(quarter.winner(0.2501), Ok(None), "{n}");
+        }
 
         for bad_margin in [-0.1, 1.1, f64::NAN] {
             assert!(single.winner(bad_margin).is_err(), "{bad_margin}");

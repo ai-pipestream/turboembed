@@ -20,6 +20,7 @@ impl LayerCodec for MoneyRates {
             put_date(&mut w, date);
         }
         w.u32(self.without_rate);
+        w.u32(self.left_out);
         w.usize(self.rows())?;
         for from in &self.from {
             w.str(from.as_str())?;
@@ -43,6 +44,7 @@ impl LayerCodec for MoneyRates {
         };
         let mut rates = MoneyRates::new(target, as_of);
         rates.without_rate = r.u32()?;
+        rates.left_out = r.u32()?;
         for _ in 0..r.usize()? {
             rates.from.push(get_currency(&mut r)?);
         }

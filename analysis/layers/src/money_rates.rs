@@ -33,7 +33,8 @@ impl ConversionDate {
 ///
 /// Row `i` is about amount `i` of [`CONVERTED_MONEY`], which has the
 /// converted amount and its currency. An amount without a row had no usable
-/// rate, and [`without_rate`](MoneyRates::without_rate) counts those.
+/// rate or no sure currency, and [`without_rate`](MoneyRates::without_rate)
+/// and [`left_out`](MoneyRates::left_out) count those.
 #[derive(Clone, Debug)]
 pub struct MoneyRates {
     /// The currency the amounts are converted into.
@@ -42,6 +43,10 @@ pub struct MoneyRates {
     pub as_of: ConversionDate,
     /// How many amounts of the document had no usable rate at that date.
     pub without_rate: u32,
+    /// How many were left out since what decided their currency
+    /// ([`CurrencySource`](crate::CurrencySource)) is weaker than the least
+    /// the conversion takes.
+    pub left_out: u32,
     /// The currency each amount was in. The amount itself is the one on the
     /// same span in the layer that was converted.
     pub from: Vec<Currency>,
@@ -61,6 +66,7 @@ impl MoneyRates {
             target,
             as_of,
             without_rate: 0,
+            left_out: 0,
             from: Vec::new(),
             coefficient: Strs::default(),
             scale: Vec::new(),
