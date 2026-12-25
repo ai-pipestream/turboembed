@@ -1,14 +1,17 @@
 //! The Snowball stemmers over the whole reference vocabularies of
-//! snowball-data, when `TURBO_SNOWBALL_DATA` names a checkout of it.
-//! Without it the test passes without checking anything.
+//! https://github.com/snowballstem/snowball-data. The stemmers come from
+//! two versions of Snowball (snowball/README.md), and a vocabulary changes
+//! with its algorithm, so the test takes two checkouts:
 //!
-//! At snowball-data commit da07690d20ce69ee16b5fb95796f92090cc9b4a1, the
-//! one that matches the Snowball commit OpenNLP's classes were generated
-//! from, every word must stem to its line of `output.txt`, except in French
-//! and Italian: their algorithms are those of Snowball 3.2.1, so they match
-//! the vocabularies of that release. At any other commit the test fails
-//! where Snowball changed since, and prints how many words differ per
-//! language and the first few of them.
+//! | Variable | snowball-data commit | Languages |
+//! |---|---|---|
+//! | `TURBO_SNOWBALL_DATA` | `da07690d20ce69ee16b5fb95796f92090cc9b4a1`, the one that matches the Snowball commit OpenNLP's classes were generated from | all but French and Italian |
+//! | `TURBO_SNOWBALL_DATA_3_2_1` | `019921c3a41c2b70063ee3feb215a00c8e594597`, the last before Snowball 3.2.1 (snowball-data has no tags) | French and Italian |
+//!
+//! Every word must stem to its line of `output.txt`. At any other commit the
+//! test fails where Snowball changed since, and prints how many words differ
+//! per language and the first few of them. The languages of a variable that
+//! is not set are not checked, and the test says so.
 
 use std::fs;
 use std::path::Path;
@@ -29,17 +32,24 @@ fn read(dir: &Path, name: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+/// The variable that names the checkout the language is checked against.
+fn variable(a: SnowballAlgorithm) -> &'static str {
+    match a {
+        SnowballAlgorithm::French | SnowballAlgorithm::Italian => "TURBO_SNOWBALL_DATA_3_2_1",
+        _ => "TURBO_SNOWBALL_DATA",
+    }
+}
+
 #[test]
 fn snowball_matches_the_reference_vocabularies() {
-    let Some(data) = std::env::var_os("TURBO_SNOWBALL_DATA") else {
-        eprintln!("TURBO_SNOWBALL_DATA is not set; the vocabularies were not checked");
-        return;
-    };
-    let data = Path::new(&data);
     let mut report = Vec::new();
     let mut total = 0;
     for a in SnowballAlgorithm::ALL {
-        let dir = data.join(a.java_name().to_lowercase());
+        let Some(data) = std::env::var_os(variable(a)) else {
+            report.push(format!("{}: not checked, {} is not set", a.java_name(), variable(a)));
+            continue;
+        };
+        let dir = Path::new(&data).join(a.java_name().to_lowercase());
         let (voc, output) = (read(&dir, "voc.txt"), read(&dir, "output.txt"));
         let (voc, output): (Vec<&str>, Vec<&str>) = (voc.lines().collect(), output.lines().collect());
         assert_eq!(voc.len(), output.len(), "{}", dir.display());

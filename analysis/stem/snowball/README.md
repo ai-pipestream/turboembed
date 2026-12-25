@@ -71,3 +71,15 @@ languages of `SnowballStemmer.ALGORITHM` and formats them with the workspace's
 ```sh
 analysis/stem/snowball/generate.sh [<snowball checkout>]
 ```
+
+## Checking
+
+`tests/snowball_vocabulary.rs` stems every word of Snowball's own test
+vocabularies. It needs two checkouts of
+https://github.com/snowballstem/snowball-data, one for each version of the
+algorithms; the file names the commits. Without them it checks nothing.
+
+```sh
+TURBO_SNOWBALL_DATA=<checkout> TURBO_SNOWBALL_DATA_3_2_1=<checkout> \
+  cargo test -p turbo-stem --test snowball_vocabulary -- --nocapture
+```
