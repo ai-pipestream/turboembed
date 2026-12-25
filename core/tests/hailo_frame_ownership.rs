@@ -85,6 +85,16 @@ fn session_release_and_reopen_follow_job_completion() {
     assert!(Command::new(exe).env("TURBO_HAILO_FRAME_TIMEOUT_MS", "0").status().unwrap().success());
 }
 
+/// The real model and session over a stand-in that ends frames as HailoRT
+/// does. Whatever goes wrong with whichever frame of a run, the same session
+/// and every other one run rightly afterwards (#5022).
+#[test]
+#[ignore = "needs HailoRT C++ headers; set TURBO_HAILORT_ROOT"]
+fn a_failed_run_leaves_nothing_to_the_next() {
+    let (_temp, exe) = link_with_embed("tests/hailo_host/failed_run.cpp", "failed-run");
+    assert!(Command::new(exe).status().unwrap().success());
+}
+
 /// The backend's device registry with HailoRT's scan and VDevice creation
 /// stubbed: each physical device ID reaches its own frame table, a second
 /// handle and a reopen reach the same one, and the retired count covers

@@ -1265,6 +1265,15 @@ In what a release holds:
 
 ### Fixed
 
+- hailo: a frame that fails, times out or is refused on a Hailo device now
+  fails its own run and not the ones after it. Before, the session took no
+  more rows, and once HailoRT had refused a frame every new session of the
+  model failed too. `turbo-kserve` therefore answered 503 for that model
+  until it was restarted. A run that fails now releases the configured
+  model, which brings its frames back, and the next run configures it
+  again. While a Hailo-8 is silent each run on it fails after a second,
+  and the first one after it answers again works (docs/hailo.md,
+  Sessions) (#5022).
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over

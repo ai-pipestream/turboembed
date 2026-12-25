@@ -97,6 +97,13 @@ hailo_status ConfiguredInferModel::deactivate() {
     if (throw_on_ready_error) assert(!observer_can_lock_runs());
     return HAILO_SUCCESS;
 }
+hailo_status ConfiguredInferModel::shutdown() {
+    if (watch_lock) assert(!observer_can_lock_runs());
+    return HAILO_SUCCESS;
+}
+// The Hailo-8 whose runs fail here answers each time.
+alignas(Device) static unsigned char chip[sizeof(Device)];
+Expected<hailo_core_information_t> Device::core_identify() { return hailo_core_information_t{}; }
 hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::milliseconds, uint32_t) {
     return throw_on_ready_error ? HAILO_TIMEOUT : HAILO_SUCCESS;
 }
@@ -146,19 +153,55 @@ hailo_status AsyncInferJob::wait(std::chrono::milliseconds timeout) {
 }
 } // namespace hailort
 
+// Where a model comes from, for the runs after one that failed: configured
+// once more, it takes frames again. The session asks for nothing else but how
+// many streams it has.
+struct Source final : hailort::InferModel {
+    using Stream = hailort::Expected<InferStream>;
+    using Names = std::vector<std::string>;
+    using Sizes = std::unordered_map<std::string, size_t>;
+    const Names names = {"stream"};
+    hailort::Expected<hailort::ConfiguredInferModel> configure() override {
+        if (watch_lock) assert(!observer_can_lock_runs());
+        return hailort::ConfiguredInferModel{};
+    }
+    const Names &get_input_names() const override { return names; }
+    const Names &get_output_names() const override { return names; }
+    const hailort::Hef &hef() const override { std::abort(); }
+    void set_batch_size(uint16_t) override { std::abort(); }
+    void set_power_mode(hailo_power_mode_t) override { std::abort(); }
+    void set_hw_latency_measurement_flags(hailo_latency_measurement_flags_t) override { std::abort(); }
+    Stream input() override { std::abort(); }
+    Stream output() override { std::abort(); }
+    Stream input(const std::string &) override { std::abort(); }
+    Stream output(const std::string &) override { std::abort(); }
+    const std::vector<InferStream> &inputs() const override { std::abort(); }
+    const std::vector<InferStream> &outputs() const override { std::abort(); }
+    hailort::Expected<hailort::ConfiguredInferModel> configure_for_ut(std::shared_ptr<hailort::AsyncInferRunnerImpl>, const Names &,
+                                                                      const Names &, const Sizes, const Sizes,
+                                                                      std::shared_ptr<hailort::ConfiguredNetworkGroup>) override {
+        std::abort();
+    }
+    virtual void set_enable_kv_cache(bool) { std::abort(); } // HailoRT 5 has it, HailoRT 4 does not
+};
+
 using namespace turbo_hailo;
 static FrameReservations device_frames(128, size_t{96} << 20);
+static std::vector<Model *> loaded;
+// Where a Hailo-8 runs in this process, and where not.
+static Release hailo8(device_frames, reinterpret_cast<hailort::Device *>(hailort::chip)), served(device_frames, nullptr);
 
 static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown,
                                          FrameReservations &frames = device_frames,
                                          std::recursive_mutex &lock = runs, bool reclaims = true) {
     // Set up just the SDK model boundary, without a VDevice or a HEF.
-    auto model = std::unique_ptr<Model>(new Model(lock, frames));
+    auto model = std::unique_ptr<Model>(new Model(lock, loaded, frames, !direct && reclaims ? hailo8 : served));
     model->mode_ = direct ? Execution::Direct10H : Execution::Standard;
     model->reclaims_refusals_ = !direct && reclaims;
     model->burst_ = model->queue_ = 1;
-    model->configured_ = std::make_unique<hailort::ConfiguredInferModel>();
-    model->configured_->m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
+    model->infer_ = std::make_shared<Source>();
+    model->configured_ = std::make_unique<Configured>();
+    model->configured_->model.m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
         if (watch_lock) assert(!observer_can_lock_runs());
         if (finish_at_shutdown) {
             auto done = std::async(std::launch::async, finish_job);
@@ -201,8 +244,10 @@ static void direct_run_unwinds() {
         assert(activates == active_before + 1 && deactivates == inactive_before + 1);
     }
     throw_on_ready_error = false;
-    assert(observer_can_lock_runs());
-    assert(session->write(row).code == TURBO_E_INVALID_STATE);
+    assert(observer_can_lock_runs() && !model->configured_);
+    finish_in_run = true;
+    assert(!session->write(row) && !session->run(&out, h2d, d2h) && out == 7);
+    finish_in_run = false;
 }
 
 static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const char *expected_error = nullptr) {
@@ -219,9 +264,11 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const c
         const unsigned copies = model.verify() ? 2 : 1;
         assert(!status && out == 7 && h2d == 2 * copies && d2h == copies);
     } else {
-        assert(status.code == TURBO_E_RUNTIME && session->write(row).code == TURBO_E_INVALID_STATE);
+        assert(status.code == TURBO_E_RUNTIME);
         assert(out == -1 && d2h == (payload == Output::good ? 0u : 2u));
         if (expected_error) assert(status.message.find(expected_error) != std::string::npos);
+        // The run took its rows and the configured model with it. The session takes other rows.
+        assert(!model.configured_ && session->run(&out, h2d, d2h).code == TURBO_E_INVALID_STATE && !session->write(row));
     }
     return lifetime;
 }
@@ -273,11 +320,16 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
     if (error) {
         assert(status.code == TURBO_E_RUNTIME && status.message.find(error) != std::string::npos);
         assert(out[2] == -1);
-        assert(session->write(rows).code == TURBO_E_INVALID_STATE);
-        assert(session->run(out.data(), h2d, d2h).code == TURBO_E_INVALID_STATE);
+        // The same session, after the one failure.
+        script = {{{2, 4}}, {{2, 4}}, {{6, 8}}, {{6, 8}}, {{10, 12}}, {{10, 12}}};
+        script_index = 0;
+        assert(!session->write(rows) && !session->run(out.data(), h2d, d2h) && script_index == 6);
+        script.clear();
+        assert(out[0] == 3 && out[1] == 7);
     } else {
-        assert(!status && out[2] == 10 && d2h == 12);
+        assert(!status);
     }
+    assert(out[2] == 10 && d2h == 12);
     session.reset();
     assert(device_frames.retired() == 0);
 }
@@ -450,8 +502,8 @@ static void refused_submissions() {
     auto kept = run_row(*client, true, "run_async");
     assert(!kept.expired() && frames.retired() == 1);
     // A scheduled model that is not a local Hailo-8 (a Hailo-15, a service).
-    auto served = open_model(false, false, frames, lock, false);
-    auto also_kept = run_row(*served, true, "run_async");
+    auto elsewhere = open_model(false, false, frames, lock, false);
+    auto also_kept = run_row(*elsewhere, true, "run_async");
     assert(!also_kept.expired() && frames.retired() == 2);
     refuse_with = HAILO_SUCCESS;
     assert(run_row(*standard, true).expired() && frames.retired() == 2);
@@ -463,10 +515,10 @@ int main() {
     a_frame_is_its_own_rows();
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
+    // The frame that missed its time comes back while the run lets go of the model.
     auto at_shutdown = run_row(*direct, false);
-    assert(!at_shutdown.expired() && device_frames.retired() == 1);
-    direct.reset();
     assert(at_shutdown.expired() && device_frames.retired() == 0);
+    direct.reset();
 
     auto older = open_model(true, false);
     auto after_reopen = run_row(*older, false);
@@ -499,7 +551,7 @@ int main() {
         run_pairs(mode, good);
         run_pairs(mode, changed, "output verification failed for row 2");
         run_pairs(mode, aborted, "frame 2");
-        const unsigned expected = mode == Execution::Direct10H ? 3 : 0;
+        const unsigned expected = mode == Execution::Direct10H ? 5 : 0;
         assert(activates == active_before + expected && deactivates == inactive_before + expected);
     }
 
