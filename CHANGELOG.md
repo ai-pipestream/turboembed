@@ -1369,7 +1369,9 @@ In what a release holds:
 - The place-name step takes a name right after a title or a first name for a
   person's, there and wherever else the text has it without evidence of a
   place: `Lady Warwick`, `Mr. Ogden` and `Jack Lawton` gave the cities of
-  those names, and so did every later `Warwick` (#5074).
+  those names, and so did every later `Warwick` (#5074). A first name that
+  is also a place makes no person of the name after it: `the Sydney
+  Melbourne route` gives Melbourne.
 - The place-name step reads more forms that show a place, for the names
   that are also words or first names: `the city of Denver`, `Denver
   (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,

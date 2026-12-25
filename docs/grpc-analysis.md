@@ -858,7 +858,8 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
 - a name of one word right after a title or a first name is a person's
   (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and it needs the evidence
   above wherever else the text has it, unless the text also shows it as a
-  place (`in Warwick`);
+  place (`in Warwick`). A first name that is also a place makes no person
+  of the name after it (`the Sydney Melbourne route`);
 - in a line with no capital at all, a name of one word needs the evidence
   above, or `to` before it (`i moved to austin, texas`, `from london to
   paris`), and a name of more words is found as it stands (`my sister

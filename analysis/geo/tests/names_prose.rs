@@ -289,6 +289,21 @@ fn a_word_that_is_no_title_or_first_name_leaves_the_place() {
 }
 
 #[test]
+fn a_place_after_a_city_that_is_a_first_name_too_is_no_person() {
+    check(&[
+        ("The Sydney Melbourne route is busy.", &["Melbourne"]),
+        ("Cheap Dallas Chicago flights are rare. Chicago is windy.", &["Chicago", "Chicago"]),
+        ("Houston Chicago Boston in one week.", &["Chicago", "Boston"]),
+        ("Charlotte Atlanta flights were late.", &["Atlanta"]),
+        ("Florence Rome Naples by train.", &["Rome", "Naples"]),
+        ("Victoria Vancouver", &["Vancouver"]),
+        ("Santiago Zürich Lima", &["Zürich", "Lima"]),
+        // A first name that is no place, and a title, still make a person.
+        ("Jack Vancouver, Mrs. Florence Melbourne, Lady Lawton", &[]),
+    ]);
+}
+
+#[test]
 fn a_refused_name_leaves_the_names_beside_and_inside_it() {
     check(&[("Nice Paris, and in new York City", &["Paris"]), ("Same London fog", &["London"])]);
 }

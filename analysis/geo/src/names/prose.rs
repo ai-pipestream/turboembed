@@ -33,6 +33,8 @@
 //!    person's (`Lady Warwick`, `Jack Lawton`), and it needs evidence
 //!    wherever else the text has it (`Warwick laughed`). A text that shows
 //!    it as a place too (`in Paris` beside `Miss Paris`) keeps the others.
+//!    A first name that is a place as well (`Sydney`, `Florence`) makes no
+//!    person of the name after it (`the Sydney Melbourne route`).
 //!
 //! A name also ends before a possessive `'s` (`Oslo's harbour`).
 //!
@@ -281,15 +283,19 @@ fn verdict_without_capitals(finder: &NameFinder<'_>, text: &str, c: &Candidate) 
     no_capitals::verdict(name, &text[..c.span.start as usize], &text[c.span.end as usize..])
 }
 
-/// Whether the word before candidate `i` is a place's name or the end of
-/// one, and no word or person's name as well (`San Diego Boston`).
+/// Whether a name of the gazetteer ends right before candidate `i`: two
+/// places in a row (`the Sydney Melbourne route`, `Florence Rome Naples`)
+/// are no first and last name, though the first of them is one, too. With
+/// a title before them they are (`Mrs. Florence Melbourne`).
 fn place_before(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usize) -> bool {
     /// How many candidates before this one are looked at, more than end at
     /// one word.
     const LOOK_BACK: usize = 16;
     let end = text[..candidates[i].span.start as usize].trim_end().len();
-    let mut near = candidates[..i].iter().rev().take(LOOK_BACK).filter(|n| n.span.end as usize == end);
-    near.any(|n| finder.key(n.entry).is_some_and(|key| !is_common_word_or_name(key)))
+    let mut near = candidates[..i].iter().rev().take(LOOK_BACK);
+    near.any(|n| {
+        n.span.end as usize == end && finder.key(n.entry).is_some() && !title_before(&text[..n.span.start as usize])
+    })
 }
 
 /// Whether a list goes on or ends at `after`, the text after a name: at
