@@ -24,7 +24,7 @@ const IMEI_DIGITS: usize = 15;
 const SERIES: usize = 8;
 
 /// Words that name a payment card.
-const CARD_WORDS: [&str; 13] = [
+const CARD_WORDS: [&str; 19] = [
     "card",
     "credit",
     "debit",
@@ -38,6 +38,12 @@ const CARD_WORDS: [&str; 13] = [
     "carta",
     "cart\u{e3}o",
     "creditcard",
+    "kreditkort",
+    "kort",
+    "luottokortti",
+    "kortti",
+    "karta",
+    "karty",
 ];
 
 fn is_number(word: &str) -> bool {

@@ -126,7 +126,7 @@ fn nine_in_the_middle(d: &[u8]) -> bool {
 }
 
 /// Words between a phone label and a number in no groups.
-const BETWEEN: [&str; 17] = [
+const BETWEEN: [&str; 38] = [
     "number",
     "no",
     "nr",
@@ -144,6 +144,29 @@ const BETWEEN: [&str; 17] = [
     "us",
     "at",
     "on",
+    // Polish and Czech.
+    "numer",
+    "to",
+    "jest",
+    "do",
+    "mnie",
+    "nas",
+    "pod",
+    "na",
+    "kom",
+    "kom\u{f3}rkowy",
+    "\u{10d}\u{ed}slo",
+    "je",
+    "mi",
+    // Swedish, Danish, Norwegian and Finnish.
+    "\u{e4}r",
+    "er",
+    "mitt",
+    "mig",
+    "meg",
+    "oss",
+    "p\u{e5}",
+    "nro",
 ];
 
 impl Written<'_> {

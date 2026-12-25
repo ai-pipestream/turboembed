@@ -1329,6 +1329,11 @@ In what a release holds:
   allow list or label rule kept for `us-passport` has to name
   `passport-number` as well, and a caller's own kind called
   `passport-number` has to be renamed.
+- PII: the words for a phone, a passport, a payment card and an address are
+  labels in Polish, Swedish, Danish, Norwegian, Finnish and Czech too, in
+  the forms a sentence uses (`Mój numer paszportu to 123456789`,
+  `Passnummeret mitt er ...`, `Číslo mého pasu je ...`). Eight digits after
+  a passport label are a `passport-number` unless they are a date (#5075).
 - On a bundle without a token split head, the part-of-speech (`pos` and
   `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
   `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a

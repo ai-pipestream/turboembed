@@ -3,7 +3,7 @@ use std::cell::Cell;
 use turbo_analysis::{Layer, Span, ViewId};
 use turbo_analysis_layers::{Pii, PiiKind};
 
-use super::{BOUNDARY_CHARS_VISITED, has_label};
+use super::{BOUNDARY_CHARS_VISITED, default_label_phrases, default_labels, has_label, words_after};
 use crate::{Pack, PiiDetector};
 
 /// Regional indicator runs have `letter_or_digit == false` and must not
@@ -27,4 +27,16 @@ fn regional_indicator_runs_scan_in_linear_time() {
     let (v1, v4) = (visited_for(1_000), visited_for(4_000));
     assert!(v1 > 0 && v4 <= v1 * 4, "context_before char visits must grow linearly: N={v1}, 4N={v4}");
     assert!(v4 <= 8 * 4_000 + 32, "expected O(1) context chars per boundary, visited {v4}");
+}
+
+/// The two label tables hold the same words: each label, split as the text
+/// around a number is, is a phrase of its kind, and no phrase is without one.
+#[test]
+fn both_label_tables_hold_the_same_words() {
+    for kind in PiiKind::TABLE.iter().map(|row| row.kind) {
+        let labels: Vec<Vec<&str>> = default_labels(kind).iter().map(|l| words_after(l, usize::MAX)).collect();
+        let phrases: Vec<Vec<&str>> = default_label_phrases(kind).iter().map(|p| p.to_vec()).collect();
+        assert!(labels.iter().all(|l| phrases.contains(l)), "{kind}: {labels:?} {phrases:?}");
+        assert!(phrases.iter().all(|p| labels.contains(p)), "{kind}: {labels:?} {phrases:?}");
+    }
 }

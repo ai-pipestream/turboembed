@@ -948,8 +948,9 @@ out, how many there are, and the label near them.
   a phone label in the
   word window (`tel`, `phone`, `mobile`, `cell`, `fax`, `call`,
   `contact`, `my number`, and the words for a telephone in German, French,
-  Spanish, Italian, Portuguese and Dutch, such as `Rufnummer` or `móvil`)
-  any groups of two digits or more are taken. Digits with no separator are
+  Spanish, Italian, Portuguese, Dutch, Polish, Swedish, Danish, Norwegian,
+  Finnish and Czech, such as `Rufnummer`, `móvil`, `telefonu`, `tlf`,
+  `puhelin` or `volejte`) any groups of two digits or more are taken. Digits with no separator are
   a phone only right after such a label (`Call 2025550143`,
   `Tel: 02079460958`, `My number is 2025550143`), with at most two words
   such as `number is` or `me at` between them. `contact` does not count
@@ -996,7 +997,7 @@ out, how many there are, and the label near them.
   to 19. Maestro, Discover and UnionPay keep 13 to 19. So the IMEI
   `490154203237518` is no Visa number, with or without a label. With a
   card label in the word window (`card`, `Kreditkarte`, `carte
-  bancaire`, `American Express`) any 13 to 19 digits that pass Luhn are a card when no part of
+  bancaire`, `kortnummer`, `luottokortti`, `karty`, `American Express`) any 13 to 19 digits that pass Luhn are a card when no part of
   them has an issued length (`My card number is 34343434343434`). Fifteen
   digits with an `IMEI` label are no card, even when they start like an
   American Express number. Digits whose first ten or eleven end a group
@@ -1036,12 +1037,22 @@ has id 46.
   scanner limited to `passport-number` reports passports of the United
   States under it too. The label can also be `Reisepass`,
   `Reisepassnummer`, `Passnummer`, `passeport`, `pasaporte`, `passaporto`,
-  `passaporte`, `paspoort` or `paspoortnummer`. With any of these labels the
+  `passaporte`, `paspoort` or `paspoortnummer`, and in the languages below
+  `paszport`, `paszportu` and `paszportem` (Polish), `passnumret`,
+  `passnummeret`, `passnr` and `pass nr` (Swedish and Norwegian),
+  `pasnummer`, `pasnummeret`, `pasnr` and `pas nr` (Danish), `passin
+  numero`, `passini numero`, `passinumero` and `passinumeroni` (Finnish),
+  and `pasu`, `cestovní pas`, `pas č.` and `pas číslo` (Czech). `pass`,
+  `pas` and `passi` alone are no labels: they are words of English, German,
+  French, Dutch, Polish and Italian (`Je ne sais pas`), so `Passi:
+  123456789` is not found. With any of these labels the
   layouts of other countries are read too: one to three letters and then
   six or seven digits (`YA1234567`, `AAA123456`), France's `12AB34567`, and
   nine mixed letters and digits as in Germany and the Netherlands
   (`C01X00T47`), with one to three letters first, a digit last and five
-  digits or more. A Dutch number with fewer digits is missed, and so is a number more
+  digits or more. Eight digits, as Sweden, Norway and the Czech Republic
+  print them, need the label before them and must not be a date
+  (`Passport 20240315`). A Dutch number with fewer digits is missed, and so is a number more
   than two words from its label. Before this kind existed, all of
   these were `us-passport`: a caller who kept a policy, an allow list or a
   label rule for `us-passport` needs the same for `passport-number`.
@@ -1176,8 +1187,9 @@ to a trained head.
 `age` is low severity and `street-address` medium; both are suggested a
 label rewrite and are masked keeping separators. Neither needs a label
 (`LabelPolicy::None`); `age`, `aged`, `address`, `street address`,
-`mailing address` and `home address` are their label phrases for the
-context window. In the mixed evaluation set, project-authored clinic
+`mailing address` and `home address`, and the word for an address in
+Polish, Swedish, Danish, Norwegian, Finnish and Czech, are their label
+phrases for the context window. In the mixed evaluation set, project-authored clinic
 intake memos (`intake-memos.txt`) carry seven ages and six addresses
 with near misses, and the two addresses in the MASC letters are gold:
 `age` 7/0/0, `street-address` 8/0/1 (the missed one is `P0 Box 1163`,

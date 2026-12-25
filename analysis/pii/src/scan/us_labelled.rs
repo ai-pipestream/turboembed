@@ -10,8 +10,9 @@
 //!   number is a `passport-number`.
 //! - Passports of other countries (`passport-number`): the layouts in
 //!   [`passport_abroad`], read only with a passport label in the word
-//!   window. The label may be German, French, Spanish, Italian, Portuguese
-//!   or Dutch.
+//!   window. The label may be German, French, Spanish, Italian, Portuguese,
+//!   Dutch, Polish, Swedish, Danish, Norwegian, Finnish or Czech. Eight
+//!   digits need it before them and must not be a date.
 //! - Driver's licences (`us-drivers-licence`): the shapes the states issue,
 //!   taken together: seven to thirteen digits, one or two capital letters
 //!   and four to fourteen digits, or two digits, three capitals and five
@@ -80,8 +81,9 @@ pub(crate) fn scan(text: &str, kinds: PiiKinds, hits: &mut Hits) {
         if want_passport
             && end - i == value.len()
             && !passport_shape(&value, letters)
-            && passport_abroad(&value, letters)
-            && has_kind_label(text, Span::new(i as u32, end as u32), PiiKind::PassportNumber)
+            && ((passport_abroad(&value, letters)
+                && has_kind_label(text, Span::new(i as u32, end as u32), PiiKind::PassportNumber))
+                || (eight_digits(&value) && passport_label_before(text, i, end)))
         {
             hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
         }
@@ -161,6 +163,22 @@ fn passport_abroad(v: &str, letters: usize) -> bool {
         (1..=3, 5..) => b.len() == 9 && b[8].is_ascii_digit(),
         _ => false,
     }
+}
+
+/// The eight digits of a Swedish, Norwegian or Czech passport, and no date
+/// (`20240315`, `15032024`).
+fn eight_digits(v: &str) -> bool {
+    let b = v.as_bytes();
+    let year = |at: usize| matches!(&b[at..at + 2], b"19" | b"20");
+    b.len() == 8 && b.iter().all(u8::is_ascii_digit) && !year(0) && !year(4)
+}
+
+/// Whether a passport label stands before `start..end`: one after eight
+/// digits more often belongs to the next number.
+fn passport_label_before(text: &str, start: usize, end: usize) -> bool {
+    let (labels, window) = (default_labels(PiiKind::PassportNumber), default_window(PiiKind::PassportNumber));
+    find_label(text, Span::new(start as u32, end as u32), labels, window)
+        .is_some_and(|label| label.span.end as usize <= start)
 }
 
 /// Whether the passport label near `start..end` names the United States:
