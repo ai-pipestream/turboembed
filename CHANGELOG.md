@@ -1065,6 +1065,9 @@ In what a release holds:
   or `Peru, Indiana` (#5091). `Turkey`, `Chad` and other names that are words
   or people need a sign of the country around them. Each has a score measured
   on LitBank, MASC and WNUT 2017.
+- `turbo_geo::CountryAnnotator` writes these as entities: `location` for a
+  country or a region, `nationality` for the word of a people. With `after` it
+  writes one layer of them and of another step's entities (#5091).
 
 ### Changed
 

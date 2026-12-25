@@ -17,9 +17,9 @@
 //!   match keys written as one mapped automaton image
 //!   (`InMemoryGazetteer::name_image` and the like), read in place, and
 //!   [`NameAnnotator`] writes them as location entities.
-//! - [`find_countries`] finds the names of countries and their regions and
-//!   the nationality words of a text, which the gazetteers of cities do not
-//!   have.
+//! - [`CountryAnnotator`] writes the names of countries and their regions
+//!   and the nationality words of a text, which the gazetteers of cities do
+//!   not have.
 //! - [`PlaceProfiles`] compares places by the cosine of their standardized
 //!   numeric measurements from a table the caller supplies; it needs no
 //!   gazetteer (`profiles` module documentation).
@@ -134,7 +134,7 @@ pub use containment::{
     Containment, ContainmentChain, ContainmentError, ContainmentSpine, ContainmentSpineBuilder, HierarchyAnnotator,
     HierarchyError, MAX_CONTAINMENT_DEPTH, PlaceAncestor, PlaceAncestorRef, PlaceHierarchy,
 };
-pub use country::{CountryMention, CountryWord, find_countries};
+pub use country::{CountryAnnotator, CountryMention, CountryWord, NATIONALITY_TYPE, find_countries};
 pub use entry::{
     ATTRIBUTE_KEY_FIPS, ATTRIBUTE_KEY_GEOID, ATTRIBUTE_KEY_GEONAMES, ATTRIBUTE_KEY_WHOSONFIRST, ATTRIBUTE_KEY_WIKIDATA,
     ATTRIBUTE_KEY_ZCTA, AttributeValue, EntryError, EntryParts, FEATURE_CLASS_ADMIN, FEATURE_CLASS_CITY,

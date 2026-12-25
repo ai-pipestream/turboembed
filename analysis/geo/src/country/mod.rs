@@ -1,5 +1,5 @@
 //! The names of countries, of their regions and of their people in running
-//! text.
+//! text, and the step that writes them as entities.
 //!
 //! The gazetteers have cities, so an article that says `Australia`,
 //! `Queensland` and `Australian` has no place by their names. This finds
@@ -24,6 +24,7 @@
 //! A name counts with a capital, and in capitals. A text without capitals
 //! has none of these names.
 
+mod annotate;
 mod context;
 mod scan;
 mod score;
@@ -33,6 +34,8 @@ mod words;
 
 use turbo_analysis::Span;
 use turbo_analysis_layers::RegionCode;
+
+pub use annotate::{CountryAnnotator, NATIONALITY_TYPE};
 
 use scan::{Found, scan};
 use score::Use;

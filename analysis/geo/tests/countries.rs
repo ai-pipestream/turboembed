@@ -1,0 +1,174 @@
+//! The step that writes country names, beside another step and without one.
+
+use std::sync::Arc;
+
+use turbo_analysis::{
+    Analyzer, Annotator, Bound, Document, Key, Provenance, Span, Spans, Tag, TagConcept, TagSet, ViewId,
+};
+use turbo_analysis_layers::{Entities, Tokens};
+use turbo_geo::{CountryAnnotator, PLACE_SCORE, least_entity_score};
+use turbo_tokenize::uax29::UntypedWordTokenizer;
+
+fn rows(doc: &Document) -> Vec<(String, String, f64)> {
+    let e = doc.get::<Entities>().unwrap();
+    let text = |span: Span| doc.text(ViewId::SOURCE)[span.range()].to_string();
+    e.spans.iter().map(|(i, s)| (text(s), e.kinds.label(e.kind[i.get()]).to_string(), e.score[i.get()])).collect()
+}
+
+fn row(name: &str, kind: &str, score: f64) -> (String, String, f64) {
+    (name.into(), kind.into(), score)
+}
+
+/// Runs the step behind `given`, entities of the instance `other` as a name,
+/// the index of a label and a score.
+fn after(step: CountryAnnotator, text: &str, kinds: Arc<TagSet>, given: &[(&str, u16, f64)]) -> Document {
+    let mut doc = Document::new(text);
+    let words = Analyzer::builder().add(UntypedWordTokenizer::default()).build().unwrap();
+    words.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
+    let analyzer = Analyzer::builder()
+        .given(Key::<Tokens>::DEFAULT)
+        .given(Key::<Entities>::named("other"))
+        .step(step.after("other"))
+        .build()
+        .unwrap();
+    let mut spans = Spans::new(ViewId::SOURCE);
+    for (name, _, _) in given {
+        let at = text.find(name).unwrap() as u32;
+        spans.push(Span::new(at, at + name.len() as u32));
+    }
+    let entities = Entities {
+        spans,
+        tokens: vec![turbo_analysis::IxRange::new(0, 0); given.len()],
+        kind: given.iter().map(|g| Tag(g.1)).collect(),
+        kinds,
+        score: given.iter().map(|g| g.2).collect(),
+    };
+    doc.add(&Key::named("other"), entities, Provenance::by("test")).unwrap();
+    analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
+    doc
+}
+
+#[test]
+fn on_its_own_it_writes_countries_and_nationalities() {
+    let text = "The Bank of England sold Australian coal to Japan.";
+    let run = |step: CountryAnnotator| {
+        let mut doc = Document::new(text);
+        let analyzer = Analyzer::builder().add(UntypedWordTokenizer::default()).add(step).build().unwrap();
+        analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
+        doc
+    };
+    let doc = run(CountryAnnotator::new());
+    assert_eq!(rows(&doc), [row("Australian", "nationality", 0.63), row("Japan", "location", 0.95)]);
+    let (entities, tokens) = (doc.get::<Entities>().unwrap(), doc.get::<Tokens>().unwrap());
+    for (i, span) in entities.spans.iter() {
+        let words = entities.tokens[i.get()];
+        assert_eq!((words.len(), tokens.spans.get(words.start)), (1, span));
+    }
+    // The readers that take an entity for sure know its scores.
+    assert_eq!(least_entity_score(&doc, Key::<Entities>::DEFAULT.id()), PLACE_SCORE);
+    let all = run(CountryAnnotator::new().with_min_score(0.0));
+    assert_eq!(rows(&all)[0], row("England", "location", 0.62));
+    assert_eq!(rows(&all)[1..], rows(&doc));
+}
+
+#[test]
+fn the_other_steps_entities_stay_and_hide_a_part_of_them() {
+    let kinds = TagSet::new("other", &["person", "Location", "organization"]);
+    let text = "From Mexico City, Anna of Norway and Bob Singapore saw Peru and Reserve Bank Kenya, a Kenyan firm.";
+    let given =
+        [("Mexico City", 1, 0.9), ("Anna of Norway", 0, 0.5), ("Bob", 0, 0.0), ("Peru and Reserve Bank Kenya", 2, 0.0)];
+    let doc = after(CountryAnnotator::new().with_min_score(0.0), text, kinds, &given);
+    assert_eq!(
+        rows(&doc),
+        [
+            row("Mexico City", "Location", 0.9),
+            row("Anna of Norway", "person", 0.5),
+            row("Norway", "Location", 0.95),
+            row("Bob", "person", 0.0),
+            row("Singapore", "Location", 0.62),
+            row("Peru and Reserve Bank Kenya", "organization", 0.0),
+            row("Kenyan", "nationality", 0.63),
+        ]
+    );
+}
+
+#[test]
+fn one_place_of_both_steps_is_one_entity_with_the_better_score() {
+    let kinds = TagSet::new("other", &["location", "person", "nationality"]);
+    let text = "Singapore, Jordan, Peru, Norway, Kenya, a Danish ship";
+    let given = [
+        ("Singapore", 0, 0.8),
+        ("Peru", 0, 0.99),
+        // A step without scores keeps them.
+        ("Norway", 0, 0.0),
+        // A doubtful person hides nothing.
+        ("Kenya", 1, 0.3),
+        ("Danish", 2, 0.4),
+    ];
+    let doc = after(CountryAnnotator::new(), text, kinds, &given);
+    assert_eq!(
+        rows(&doc),
+        [
+            row("Singapore", "location", 0.95),
+            row("Jordan", "location", 0.95),
+            row("Peru", "location", 0.99),
+            row("Norway", "location", 0.0),
+            row("Kenya", "person", 0.3),
+            row("Kenya", "location", 0.95),
+            row("Danish", "nationality", 0.63),
+        ]
+    );
+}
+
+#[test]
+fn entities_out_of_order_and_nested_are_put_in_order() {
+    let kinds = TagSet::new("other", &["organization", "location"]);
+    let text = "The Port Authority of Oslo and Norway met Sweden in Oslo Fjord.";
+    let given = [("Oslo Fjord", 1, 0.9), ("Port Authority of Oslo and Norway", 0, 0.9), ("Port", 1, 0.9)];
+    let doc = after(CountryAnnotator::new(), text, kinds, &given);
+    let names = |doc: &Document| -> Vec<String> { rows(doc).into_iter().map(|r| r.0).collect() };
+    assert_eq!(names(&doc), ["Port", "Port Authority of Oslo and Norway", "Sweden", "Oslo Fjord"]);
+    // The longer one goes on behind the one inside it.
+    let kinds = TagSet::new("other", &["organization", "location"]);
+    let given = [("Friends of Oslo and Norway", 0, 0.9), ("Oslo", 1, 0.9)];
+    let doc = after(CountryAnnotator::new(), "The Friends of Oslo and Norway met.", kinds, &given);
+    assert_eq!(names(&doc), ["Friends of Oslo and Norway", "Oslo"]);
+}
+
+#[test]
+fn a_nationality_word_in_a_name_and_a_country_beside_one_are_written() {
+    let kinds = TagSet::new("other", &["organization"]);
+    let text = "The Council of Australian Cities flew Oslo-Norway.";
+    let given = [("Council of Australian Cities", 0, 0.9), ("Oslo-", 0, 0.9)];
+    let doc = after(CountryAnnotator::new(), text, kinds, &given);
+    let names: Vec<String> = rows(&doc).into_iter().map(|r| r.0).collect();
+    assert_eq!(names, ["Council of Australian Cities", "Australian", "Oslo-", "Norway"]);
+}
+
+#[test]
+fn the_labels_of_the_other_step_keep_their_concepts() {
+    let concept = TagConcept::new(Some("http://example.org/Person"), None::<&str>);
+    let kinds = TagSet::try_with_concepts("other", &["person"], vec![concept]).unwrap();
+    let doc = after(CountryAnnotator::new(), "Anna saw Norway.", kinds, &[("Anna", 0, 0.9)]);
+    let entities = doc.get::<Entities>().unwrap();
+    assert_eq!(entities.kinds.labels(), [Box::from("person"), Box::from("location"), Box::from("nationality")]);
+    assert_eq!(entities.kinds.iri(Tag(0)), Some("http://example.org/Person"));
+    assert_eq!(entities.kinds.iri(Tag(1)), None);
+    assert_eq!(entities.kinds.name, "other");
+}
+
+#[test]
+fn the_least_score_is_in_the_hash() {
+    let hash = |step: CountryAnnotator| step.config_hash();
+    assert_eq!(hash(CountryAnnotator::new()), hash(CountryAnnotator::default().with_min_score(PLACE_SCORE)));
+    assert_ne!(hash(CountryAnnotator::new()), hash(CountryAnnotator::new().with_min_score(0.0)));
+}
+
+#[test]
+fn two_writers_of_one_layer_are_refused() {
+    let build = |second: Bound<CountryAnnotator>| {
+        let first = Bound::new(CountryAnnotator::new());
+        Analyzer::builder().add(UntypedWordTokenizer::default()).step(first).step(second).build()
+    };
+    assert!(build(Bound::new(CountryAnnotator::new())).is_err());
+}
