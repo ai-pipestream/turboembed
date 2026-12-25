@@ -2,8 +2,8 @@
 //! process (it must serve a model to start; the steps that find PII read
 //! none): the lesson's printouts, what it says the server finds and
 //! misses, its points and scores, and the examples' sums held to the
-//! library's own. What it says of the project's test documents is held to
-//! the table in docs/pii.md.
+//! library's own. What it says of the project's test documents and of the
+//! languages that the rules know is held to docs/pii.md.
 
 use std::path::{Path, PathBuf};
 
@@ -305,29 +305,15 @@ async fn the_rules_miss_what_the_lesson_says() {
             "She has diabetes",
         ),
         (says("Its sum fails, so it stays in the text."), "The booking number is 4111 1111 1111 1112."),
-        (says("but nothing in the Polish *Mój numer paszportu to 123456789*."), "Mój numer paszportu to 123456789"),
-        (says("and the Swedish *Storgatan 5* isn't."), "Jag bor på Storgatan 5."),
+        (says("but nothing in the Hungarian *Az útlevelem száma 123456789*."), "Az útlevelem száma 123456789"),
+        (says("The rules know the words for a passport or a phone in English and"), "A telefonszámom 4155 550 123."),
+        (says("and the Hungarian *Kossuth utca 5* isn't."), "A címem Kossuth utca 5."),
     ] {
         assert_eq!(of(&at, text, "off").await, "nothing found\n\nscore 0, none\n", "{said}");
         for mask in pii::MASKS.into_iter().skip(1) {
             let out = of(&at, text, mask).await;
             assert_eq!(out, format!("{text}\n\nscore before: 0, none\nscore after: 0, none\n"), "{mask}: {said}");
         }
-    }
-    for (said, text, found) in [
-        (
-            says("They find the number in the German *Meine Reisepassnummer ist 123456789*,"),
-            "Meine Reisepassnummer ist 123456789",
-            "\npassport-number  123456789  label ",
-        ),
-        (
-            says("*Lindenstraße 5* is an address to them,"),
-            "Ich wohne in der Lindenstraße 5.",
-            "\nstreet-address  Lindenstraße 5  ",
-        ),
-    ] {
-        let out = of(&at, text, "off").await;
-        assert!(out.contains(found), "{said}\n{out}");
     }
     // A policy with a rule for dates and one for cities is what asks for them.
     let said = says("the server looks for them only when you ask it to.");
@@ -358,6 +344,52 @@ async fn the_rules_miss_what_the_lesson_says() {
         let card = of(&at, &digits, "off").await.contains("\ncard ");
         assert_eq!(card, (2..=6).contains(&first) || first == 8, "{said} {digits}");
     }
+    server.stop().await;
+}
+
+/// The languages are the ones that docs/pii.md names, in two lists. In each
+/// of them the words before the two numbers say what they are. The test above
+/// has the same words in Hungarian, which the rules don't know.
+#[tokio::test]
+async fn the_rules_know_the_languages_the_lesson_counts() {
+    let languages = [
+        ("English", "My passport number is", "My phone number is"),
+        ("German", "Meine Reisepassnummer ist", "Meine Telefonnummer ist"),
+        ("French", "Le numéro de mon passeport est", "Mon numéro de téléphone est"),
+        ("Spanish", "El número de mi pasaporte es", "Mi número de teléfono es"),
+        ("Italian", "Il numero del mio passaporto è", "Il mio numero di telefono è"),
+        ("Portuguese", "O número do meu passaporte é", "O meu número de telefone é"),
+        ("Dutch", "Mijn paspoortnummer is", "Mijn telefoonnummer is"),
+        ("Polish", "Mój numer paszportu to", "Mój numer telefonu to"),
+        ("Czech", "Číslo mého pasu je", "Moje telefonní číslo je"),
+        ("Swedish", "Mitt passnummer är", "Mitt telefonnummer är"),
+        ("Danish", "Mit pasnummer er", "Mit telefonnummer er"),
+        ("Norwegian", "Passnummeret mitt er", "Telefonnummeret mitt er"),
+        ("Finnish", "Passini numero on", "Puhelinnumeroni on"),
+    ];
+    let said = says(&format!(
+        "The rules know the words for a passport or a phone in English and {} other European languages.",
+        languages.len() - 1
+    ));
+    let doc = std::fs::read_to_string(root().join("docs/pii.md")).unwrap();
+    let doc = doc.split_whitespace().collect::<Vec<_>>().join(" ");
+    let names = languages.map(|(name, ..)| name);
+    for (start, names) in [("the words for a telephone in", &names[1..7]), ("The words in", &names[7..])] {
+        let (last, others) = names.split_last().unwrap();
+        let list = format!("{start} {} and {last}", others.join(", "));
+        assert!(doc.contains(&list), "{said}\ndocs/pii.md doesn't say: {list}");
+    }
+    says(&format!("They find the number in the German *{} 123456789*,", languages[1].1));
+    let (server, at) = served().await;
+    for (name, passport, phone) in languages {
+        let out = of(&at, &format!("{passport} 123456789"), "off").await;
+        assert!(out.contains("\npassport-number  123456789  label "), "{said} {name}\n{out}");
+        let out = of(&at, &format!("{phone} 4155 550 123"), "off").await;
+        assert!(out.contains("\nphone  4155 550 123  "), "{said} {name}\n{out}");
+    }
+    let said = says("*Lindenstraße 5* is an address to them,");
+    let out = of(&at, "Ich wohne in der Lindenstraße 5.", "off").await;
+    assert!(out.contains("\nstreet-address  Lindenstraße 5  "), "{said}\n{out}");
     server.stop().await;
 }
 

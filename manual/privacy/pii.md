@@ -217,11 +217,11 @@ miss:
 - **Typing mistakes.** What if the booking number is Fogg's other card,
   with one digit wrong? Its sum fails, so it stays in the text.
 - **Other languages and countries.** The rules know the words for a
-  passport or a phone in English and a few other languages. They find
-  the number in the German *Meine Reisepassnummer ist 123456789*, but
-  nothing in the Polish *Mój numer paszportu to 123456789*. It's the
+  passport or a phone in English and 12 other European languages. They
+  find the number in the German *Meine Reisepassnummer ist 123456789*,
+  but nothing in the Hungarian *Az útlevelem száma 123456789*. It's the
   same with streets: *Lindenstraße 5* is an address to them, and the
-  Swedish *Storgatan 5* isn't.
+  Hungarian *Kossuth utca 5* isn't.
 
 In the 23 test documents there are 491 pieces of PII of the kinds that
 the rules look for. The rules find 433 and miss 58. The share that they

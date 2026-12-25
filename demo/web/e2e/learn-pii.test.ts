@@ -328,10 +328,10 @@ test("what the lesson tells the reader to change has the effect that it says", a
     LESSON.says("Write *My US passport number is* in the letter, and it reports a US passport number.");
     await answerTo(letter, LETTER.replace("My passport", "My US passport"));
     assert.deepEqual([(await kindsOf(letter))[4], await scoreOf(letter)], ["us-passport", ["score", "critical", "27.61"]]);
-    LESSON.says("but nothing in the Polish *Mój numer paszportu to 123456789*.");
-    await answerTo(letter, "Mój numer paszportu to 123456789");
-    assert.deepEqual([await narrations(letter), await letter.locator(".turbo-answer table").count()], [["The text has 32 characters. The server reads it with a set of rules, and no model is needed.", "The rules find nothing in it, so the score is 0."], 0]);
-    await answerTo(masked, "Mój numer paszportu to 123456789");
+    LESSON.says("but nothing in the Hungarian *Az útlevelem száma 123456789*.");
+    await answerTo(letter, "Az útlevelem száma 123456789");
+    assert.deepEqual([await narrations(letter), await letter.locator(".turbo-answer table").count()], [["The text has 28 characters. The server reads it with a set of rules, and no model is needed.", "The rules find nothing in it, so the score is 0."], 0]);
+    await answerTo(masked, "Az útlevelem száma 123456789");
     assert.deepEqual(await narrations(masked), ["The server finds nothing in the text, so it changes nothing."]);
   });
 });
