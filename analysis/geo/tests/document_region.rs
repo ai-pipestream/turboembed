@@ -174,7 +174,12 @@ fn a_dateline_is_a_better_guess_than_the_vote() {
         ("", "TWD vote"),
         ("SYDNEY, Jan 27 - ", "AUD dateline"),
         ("WELLINGTON (Reuters) - ", "NZD dateline"),
-        ("WASHINGTON - ", "USD dateline"),
+        ("WASHINGTON (Reuters) - ", "USD dateline"),
+        ("VICTORIA, B.C. - ", "CAD dateline"),
+        // The name of a country, and one that is no place.
+        ("SINGAPORE, Jan 27 - ", "SGD dateline"),
+        ("SINGAPORE - ", "USD default"),
+        ("SPECIAL OFFER - ", "TWD vote"),
         ("AKRON, Ohio - ", "USD dateline"),
     ] {
         assert_eq!(decided(&guess(&format!("{dateline}{story}"))), [want], "{dateline}");

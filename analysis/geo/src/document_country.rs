@@ -21,9 +21,12 @@ use crate::{BundledGazetteer, DocumentRegionAnnotator, Geocoder, PopulationPrior
 /// guess of where it is from.
 ///
 /// The dateline is that of a news text (`SYDNEY, Jan 27 -`), and its country
-/// that of the location or the country name on the place in it. A dateline
-/// with the country in it (`SYDNEY, Australia -`) is for readers elsewhere
-/// and is not used.
+/// that of the location or the country name on the place in it. It is where
+/// the story was filed, and not whose money the story counts in: an American
+/// agency files from Sydney and Toronto too. A dateline with the country in
+/// it (`SYDNEY, Australia -`) is for readers elsewhere and is not used. A
+/// place with the name of a larger one elsewhere has the country of that one:
+/// `HAMILTON, Jan 27 -` is Canadian in a report from New Zealand too.
 pub struct DocumentCountryAnnotator(DocumentRegionAnnotator);
 
 impl DocumentCountryAnnotator {
@@ -75,8 +78,8 @@ impl Annotator for DocumentCountryAnnotator {
 
 fn country_of_dateline(text: &str, locations: &Locations) -> Option<RegionCode> {
     let found = dateline(text)?;
-    if found.state {
-        return RegionCode::new(*b"US");
+    if found.country.is_some() {
+        return found.country;
     }
     let place = locations.spans.iter().find(|&(_, span)| span == found.place);
     if let Some((ix, _)) = place {
