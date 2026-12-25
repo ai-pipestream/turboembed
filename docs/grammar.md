@@ -1459,10 +1459,15 @@ where they choose a reading:
   time, hour, moment or point, with `very`, `exact`, `precise` or
   `particular` in between if written (`this very day a year ago`, `a year
   ago at this time`, `hace un año a esta hora` and `rond deze tijd een
-  jaar geleden` are 2025-07-14), and so is one beside `today` or
-  `exactly` (`exactly a year ago`). A day word alone is a noun of the
-  search (`release date 2 years ago` is 2024), and `this time of year`
-  leaves the period. After
+  jaar geleden` are 2025-07-14). Other words may stand between the two
+  (`a esta hora de la noche hace un año`), but an English count in digits
+  needs the moment beside it. The Spanish plurals name a moment (`por
+  estas fechas`); `in those days` does not. A day like this one (`un día
+  como hoy, hace un año`), `today` or `yesterday` beside the offset, and
+  words that count to the day (`exactly a year ago`, `hace un año
+  exacto`, `op de kop af een jaar geleden`) make it the day as well. A
+  day word alone is a noun of the search (`release date 2 years ago` is
+  2024), and `this time of year` leaves the period. After
   `from` the
   offset keeps its period (`logs from 3 weeks ago` is that week). The
   document grammar marks the day the offset lands on in every case.

@@ -4,7 +4,8 @@
 //! punctuation after the day word (`this day; a year ago`). A noun in
 //! between leaves the offset its period (`this release date 2 years
 //! ago`). The words may stand on either side of the offset and name any
-//! moment (`a year ago at this hour`), in every query language. Read on Tuesday 2026-07-14.
+//! moment (`a year ago at this hour`), in every query language. Read on
+//! Tuesday 2026-07-14.
 
 use turbo_query::{
     Date, DateTime, OnePassQueryAnalyzer, QueryProfileBuilder, StructuredFilterPayload, TimeGrain, TimeKind,
@@ -187,6 +188,30 @@ fn a_pointed_moment_on_either_side_keeps_the_day() {
     for (language, query, surface) in [
         ("en", "the same time as a year ago", "a year ago"),
         ("en", "a year ago at this time we met", "a year ago"),
+        ("en", "at this point in time a year ago", "a year ago"),
+        ("en", "a year ago at this point in time", "a year ago"),
+        ("en", "a year ago to this day", "a year ago"),
+        ("en", "at this hour of the night a year ago", "a year ago"),
+        ("en", "a year ago on a day like today", "a year ago"),
+        ("es", "hace un año más o menos a estas alturas", "hace un año"),
+        ("es", "a esta hora de la mañana hace un año", "hace un año"),
+        ("es", "a estas horas de la tarde hace un año", "hace un año"),
+        ("es", "en este momento preciso hace un año", "hace un año"),
+        ("es", "hace un año en este momento exacto", "hace un año"),
+        ("es", "en este preciso momento hace un año", "hace un año"),
+        ("es", "hace un año en este preciso momento", "hace un año"),
+        ("es", "a esta precisa hora hace un año", "hace un año"),
+        ("es", "en este mismísimo instante hace un año", "hace un año"),
+        ("es", "hace un año exacto", "hace un año"),
+        ("es", "un día como hoy, hace un año", "hace un año"),
+        ("es", "el día de hace un año", "hace un año"),
+        ("nl", "om dit uur van de nacht een jaar geleden", "een jaar geleden"),
+        ("nl", "op de kop af een jaar geleden", "een jaar geleden"),
+        ("en", "yesterday a year ago", "a year ago"),
+        ("es", "ayer hace un año", "hace un año"),
+        ("nl", "gisteren een jaar geleden", "een jaar geleden"),
+        ("nl", "een jaar geleden op de kop af", "een jaar geleden"),
+        ("nl", "een jaar geleden op een dag als vandaag", "een jaar geleden"),
         ("es", "el mismo día de hace un año", "hace un año"),
         ("es", "a la misma hora que hace un año", "hace un año"),
         ("nl", "op de dag af een jaar geleden", "een jaar geleden"),
@@ -207,6 +232,10 @@ fn words_that_point_at_no_moment_leave_the_period() {
         ("en", "response time a year ago", "a year ago"),
         ("en", "at this time of year a year ago", "a year ago"),
         ("en", "sales today and a year ago", "a year ago"),
+        ("en", "these days a year ago", "a year ago"),
+        ("en", "in those days a year ago", "a year ago"),
+        ("en", "a year ago in those days", "a year ago"),
+        ("en", "these hours a year ago", "a year ago"),
         ("es", "en esta empresa hace un año", "hace un año"),
         ("es", "hace un año en esta empresa", "hace un año"),
         ("es", "la fecha hace un año", "hace un año"),
@@ -218,6 +247,18 @@ fn words_that_point_at_no_moment_leave_the_period() {
         assert_eq!(found, year, "{language} {query}");
     }
     // A count in digits takes only words that end the query.
-    let found = offset("en", "calls 2 years ago in the same time zone", "2 years ago");
-    assert_eq!((found.0, found.1), (TimeKind::DateRange, local("2024-01-01")));
+    for query in [
+        "calls 2 years ago in the same time zone",
+        "those days 2 years ago",
+        "in those days, 2 years ago",
+        "photos from those days 2 years ago",
+        "those times 2 years ago",
+        "on these dates 2 years ago",
+        "at these hours 2 years ago",
+        "in those days 2 years ago",
+        "2 years ago in those days",
+    ] {
+        let found = offset("en", query, "2 years ago");
+        assert_eq!((found.0, found.1), (TimeKind::DateRange, local("2024-01-01")), "{query}");
+    }
 }

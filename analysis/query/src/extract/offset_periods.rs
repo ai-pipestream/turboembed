@@ -300,7 +300,8 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
         }
         // `this day a year ago`, `a year ago at this time`: the words
         // beside the offset point at one day.
-        let named = named_before(&src[..span.start as usize]) || named_after(&src[span.end as usize..], offset.digits);
+        let named = named_before(&src[..span.start as usize], offset.digits, offset.dutch)
+            || named_after(&src[span.end as usize..], offset.digits, offset.dutch);
         let keeps_day = named || !listed && (before || after || with_a_clock);
         let value = if keeps_day { TemporalValue::Day(offset.day) } else { offset.period };
         let (start, end, grain) = resolve_temporal_value_range(value);

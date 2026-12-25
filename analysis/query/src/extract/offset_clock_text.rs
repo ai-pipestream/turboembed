@@ -258,7 +258,7 @@ pub(super) fn lists(gap: &str, dutch: bool) -> bool {
         && words.all(|w| matches!(w.as_str(), "at" | "a" | "la" | "las" | "om"))
 }
 
-fn conjunction(word: &str, dutch: bool) -> bool {
+pub(super) fn conjunction(word: &str, dutch: bool) -> bool {
     match word {
         "and" | "or" | "y" | "o" => true,
         "en" | "of" => dutch,
