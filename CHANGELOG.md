@@ -1034,8 +1034,9 @@ In what a release holds:
   reference allows its kind, and SKOS ontology revisions with concept
   embeddings trained over it, by call or every N documents.
   `--ontology-trainer-sink` serves `TurboSinkService.StreamDocuments` to
-  feed the evidence store, and `--ontology-trainer-dir` keeps the store
-  across restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
+  feed the evidence store, and `--ontology-trainer-dir` keeps the store,
+  the trained revisions and the automatic training settings across
+  restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
   (docs/entity-graph.md, Vocabulary capture and ontology training)
   (#4910).
 

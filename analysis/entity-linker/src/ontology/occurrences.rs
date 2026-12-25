@@ -24,6 +24,14 @@ pub(crate) fn indexes_default<L: Layer>(doc: &Document, layer: KeyId, named: &[K
     named.iter().all(|&key| key == target) && doc.made_on(layer).contains(&target)
 }
 
+/// The default `L`, when it has one row for each of the `len` items of the
+/// default `A`. A layer without keys of its own (tags, lemmas, a parse) can
+/// have as many rows as the default tokens and still be over other ones.
+pub(crate) fn aligned_to_default<A: Layer, L: Layer>(doc: &Document, len: usize) -> Option<&L> {
+    let key = Key::<L>::DEFAULT;
+    doc.get_key(&key).filter(|layer| layer.len() == len && indexes_default::<A>(doc, key.id(), &[]))
+}
+
 /// Whether the default words are the words of `tokens`, the default
 /// tokenization. A document can hold a second tokenization under another
 /// name with the default words on it.
@@ -353,12 +361,9 @@ fn collect_noun_chunks<'a>(
         return Ok(());
     }
 
-    if let (Some(tokens), Some(words), Some(wpos)) = (
-        doc.get_key(&Key::<Tokens>::DEFAULT),
-        doc.get_key(&Key::<Words>::DEFAULT),
-        doc.get_key(&Key::<WordPosTags>::DEFAULT),
-    ) && tokens.spans.view() == vid
-        && words.len() == wpos.len()
+    if let (Some(tokens), Some(words)) = (doc.get_key(&Key::<Tokens>::DEFAULT), doc.get_key(&Key::<Words>::DEFAULT))
+        && tokens.spans.view() == vid
+        && let Some(wpos) = aligned_to_default::<Words, WordPosTags>(doc, words.len())
         && words_of_default_tokens(doc, words, tokens, text)
     {
         push_read(reads, Key::<Tokens>::DEFAULT.id());
@@ -367,7 +372,7 @@ fn collect_noun_chunks<'a>(
         let n = words.len();
         let forms: Vec<&str> = (0..n).map(|i| words.form(Ix::new(i as u32), text, tokens)).collect();
         let tags: Vec<&str> = wpos.tags.iter().map(|&t| wpos.tagset.label(t)).collect();
-        if let Some(wdeps) = doc.get_key(&Key::<WordDependencies>::DEFAULT).filter(|d| d.len() == n) {
+        if let Some(wdeps) = aligned_to_default::<Words, WordDependencies>(doc, n) {
             wdeps.check_forest().map_err(|detail| Error::Annotator { annotator, detail })?;
             push_read(reads, Key::<WordDependencies>::DEFAULT.id());
             let heads: Vec<Option<usize>> = wdeps.head.iter().map(|h| h.map(|ix| ix.get())).collect();
@@ -416,12 +421,13 @@ fn collect_noun_chunks<'a>(
         return Ok(());
     }
 
-    if let (Some(tokens), Some(pos)) = (doc.get_key(&Key::<Tokens>::DEFAULT), doc.get_key(&Key::<PosTags>::DEFAULT))
+    if let Some(tokens) = doc.get_key(&Key::<Tokens>::DEFAULT)
         && tokens.spans.view() == vid
+        && let Some(pos) = aligned_to_default::<Tokens, PosTags>(doc, tokens.len())
     {
         push_read(reads, Key::<Tokens>::DEFAULT.id());
         push_read(reads, Key::<PosTags>::DEFAULT.id());
-        let derived = if let Some(deps) = doc.get_key(&Key::<Dependencies<Tokens>>::DEFAULT) {
+        let derived = if let Some(deps) = aligned_to_default::<Tokens, Dependencies<Tokens>>(doc, tokens.len()) {
             push_read(reads, Key::<Dependencies<Tokens>>::DEFAULT.id());
             let (pc,) = DependencyChunker::default().annotate((view, tokens, pos, deps))?;
             pc

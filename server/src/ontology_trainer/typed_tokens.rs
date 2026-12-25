@@ -13,10 +13,19 @@ use crate::proto::result::pii_kind_ref::Kind as WirePiiKind;
 use crate::proto::result::typed_annotation::Value as AnnValue;
 use crate::proto::result::{SpanFragment, TypedLayer};
 
+/// Whether the default `layer` has its rows, and the indices in them, over the
+/// default instance of the layer `of`. A step that read another instance
+/// (`turbo:tokens@gold`) writes its layer under the default name as well.
+pub(super) fn made_on_default(layer: &TypedLayer, of: &str) -> bool {
+    layer.instance.is_empty()
+        && layer.anchor_layer.as_deref().is_none_or(|anchor| anchor == of)
+        && layer.indexes_layer.iter().filter(|index| index.layer == of).all(|index| index.instance.is_empty())
+}
+
 /// Builds a shared [`SyntaxTable`] from wire token or word layers, preserving
 /// positional index mapping across any `SpanOutcome::Deleted` empty spans.
 pub(super) fn wire_syntax_table<'a>(layers: &'a [TypedLayer], text: &'a str, offsetter: &Offsetter) -> SyntaxTable<'a> {
-    let use_words = layers.iter().any(|l| l.id == "turbo:pos<turbo:words>" && l.instance.is_empty())
+    let use_words = layers.iter().any(|l| l.id == "turbo:pos<turbo:words>" && made_on_default(l, "turbo:words"))
         && layers.iter().any(|l| l.id == "turbo:words" && l.instance.is_empty());
     let anchor_id = if use_words { "turbo:words" } else { "turbo:tokens" };
     let pos_id = if use_words { "turbo:pos<turbo:words>" } else { "turbo:pos" };
@@ -30,10 +39,10 @@ pub(super) fn wire_syntax_table<'a>(layers: &'a [TypedLayer], text: &'a str, off
     let mut heads = vec![None; n];
     let mut rels = vec![""; n];
     let (mut has_pos, mut has_lemmas, mut has_deps) = (false, false, false);
-    let explicit_lemmas_present = layers.iter().any(|l| l.id == lemma_id && l.instance.is_empty());
+    let explicit_lemmas_present = layers.iter().any(|l| l.id == lemma_id && made_on_default(l, anchor_id));
     let map_idx = |orig: u32| -> Option<usize> { orig_to_compact.get(orig as usize).copied().flatten() };
 
-    for layer in layers.iter().filter(|l| l.instance.is_empty()) {
+    for layer in layers.iter().filter(|l| made_on_default(l, anchor_id)) {
         match layer.id.as_str() {
             id if id == pos_id => {
                 for ann in &layer.annotations {

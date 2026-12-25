@@ -16,7 +16,7 @@ use super::store::{
     record_entity_on_entry,
 };
 use super::types::{
-    BroaderCueKind, ContextSentenceSample, EvidencePointer, MAX_CONTEXT_SENTENCE_BYTES, VariantCueKind,
+    BroaderCueKind, ContextSentenceSample, EvidencePointer, MAX_CONTEXT_SENTENCE_BYTES, VariantCueKind, count_up,
     normalize_lang_tag, trim_whitespace_span, truncate_utf8_clean,
 };
 
@@ -68,14 +68,15 @@ impl<'a> DocumentEvidenceWriter<'a> {
         sentences: Vec<Span>,
         pii_guard: DocumentPiiGuard,
     ) -> Self {
+        let doc_id = doc_id.into();
         let filter = store.pii_filter().clone();
         let lang = language.map_or_else(|| store.default_language().to_owned(), normalize_lang_tag);
         let sents = if sentences.is_empty() { split_fallback_sentences(raw_text) } else { sentences };
-        let doc_seq = store.begin_document_batch();
+        let doc_seq = store.begin_document_batch(&doc_id);
         Self {
             store,
             doc_seq,
-            doc_id: doc_id.into(),
+            doc_id,
             raw_text,
             language: lang,
             sentences: SentenceWindows::new(sents),
@@ -130,12 +131,13 @@ impl<'a> DocumentEvidenceWriter<'a> {
             self.store.touch_term(self.doc_seq, obs.surface, &self.language, Some(ptr.clone()), &pii_tags, true)
         {
             self.recorded += 1;
+            let step = entry.step();
             if let Some((ek, sc)) = obs.entity_kind {
-                entry.entity_mention_count = entry.entity_mention_count.saturating_add(1);
+                count_up(&mut entry.entity_mention_count, step);
                 record_entity_on_entry(entry, ek, sc);
             }
             if obs.is_noun_chunk {
-                entry.noun_chunk_count = entry.noun_chunk_count.saturating_add(1);
+                count_up(&mut entry.noun_chunk_count, step);
             }
             if let Some(y) = obs.yake_score {
                 entry.yake_score = Some(entry.yake_score.map_or(y, |p| p.max(y)));
@@ -144,12 +146,12 @@ impl<'a> DocumentEvidenceWriter<'a> {
                 entry.textrank_score = Some(entry.textrank_score.map_or(tr, |p| p.max(tr)));
             }
             if obs.is_glossary_miss {
-                entry.glossary_miss_count = entry.glossary_miss_count.saturating_add(1);
+                count_up(&mut entry.glossary_miss_count, step);
             }
             for (cat, sc) in &self.categories {
                 let slot = entry.categories.entry(cat.clone()).or_insert((*sc, 0));
                 slot.0 = slot.0.max(*sc);
-                slot.1 = slot.1.saturating_add(1);
+                count_up(&mut slot.1, step);
             }
             if let Some(day) = self.epoch_day {
                 entry.observe_date(day);
@@ -159,7 +161,7 @@ impl<'a> DocumentEvidenceWriter<'a> {
             }
             if let Some((lem, pos)) = obs.lemma_pos {
                 let slot = entry.lemma_pos.entry((lem.to_owned(), pos.to_owned())).or_insert(0);
-                *slot = slot.saturating_add(1);
+                count_up(slot, step);
                 push_variant_cue(entry, lem, VariantCueKind::InflectedLemma, ptr.clone());
             }
             for head in obs.compound_heads {

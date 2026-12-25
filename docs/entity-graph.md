@@ -149,7 +149,7 @@ versioned SKOS revisions (`OntologyRevision`), and publish dense embeddings
 (`ConceptEmbeddingSet`) directly into `OntologyProvider` and `ConceptTagger`.
 
 `VocabularyEvidenceStore` is keyed by `(folded_surface, language)`, stores
-monotonically versioned incremental snapshots in the `TEVS0001` binary codec,
+monotonically versioned incremental snapshots in the `TEVS0002` binary codec,
 and retains counts, kinds, scores, `(doc_id, byte_span)` pointers, and at most
 one bounded context sentence per entry rather than copies of full documents.
 Every analysis layer present on an ingested document enriches the store without
@@ -223,11 +223,33 @@ the documents that came in since the last save. When the file cannot be
 written, `VocabularyEvidenceStatus.snapshot_error` says why, the server logs
 it, and the write is tried again; the documents stay in memory meanwhile.
 
-The file holds the evidence, the PII filter and the default language. The
-trained revisions and the automatic training settings are in memory only: fetch
-a revision to keep it, and send `ConfigureOntologyEvidence` again after a
-restart. An automatic run that fails puts its reason in
-`VocabularyEvidenceStatus.auto_train_error`.
+The file holds the evidence, the PII filter and the default language. Beside it
+`revisions/` holds one file for each of the last 64 trained revisions with its
+embeddings, and `auto_train.pb` the automatic training settings. They are
+written when a revision is trained and before `ConfigureOntologyEvidence`
+answers, and read when the server starts, so a restart loses neither and the
+next automatic run builds on the last revision. A file that cannot be read
+refuses the start and is named. A copy of the directory of a stopped server is
+a backup of everything. Under a PII opt-in the revisions hold the names that
+were opted in, as the evidence does. Without `--ontology-trainer-dir` all of
+it stays in memory.
+
+A document counts once, by its id. One that is sent again adds what it did not
+hold before and raises no count. A document without an id always counts.
+
+Automatic training runs beside the streams: the document that reaches the
+interval starts it and does not wait. One run goes at a time, and when the
+interval is reached again meanwhile one more follows. A run that was going
+when `ConfigureOntologyEvidence` changed the settings publishes nothing. One
+that fails puts its reason in `VocabularyEvidenceStatus.auto_train_error`. A
+server that stops waits for the run that goes. One run compares at most 16,384
+candidate groups with each other; the rest, those in the fewest documents, are
+candidates of their own.
+
+A concept whose label is personal data gets an IRI that does not say it
+(`PersonalConcept-<snapshot>-<n>`), and the evidence of a concept that links to
+it names the kind of link and that IRI only. The label and its tag are on the
+concept itself.
 
 `analysis/entity-linker/tests/ontology_vocabulary_eval.rs` holds out 8 of 20
 SKOS concepts plus 4 seed `skos:altLabel`s across a 20-document clean-energy

@@ -11,8 +11,8 @@ use turbo_entity_linker::vocabulary_capture::{
 
 use super::typed_tokens::{
     build_wire_pii_guard, envelope_span, extract_wire_categories, extract_wire_epoch_day, extract_wire_glossary,
-    extract_wire_language, extract_wire_sentences, non_empty_fragments, trim_wire_span, wire_span_and_surface,
-    wire_syntax_table,
+    extract_wire_language, extract_wire_sentences, made_on_default, non_empty_fragments, trim_wire_span,
+    wire_span_and_surface, wire_syntax_table,
 };
 use crate::offsets::{OffsetMode, Offsetter};
 use crate::proto::result::analyze_stream_response::Outcome as StreamOutcome;
@@ -211,18 +211,34 @@ fn ingest_wire_links_coref_and_relations(
 
     for layer in layers.iter().filter(|l| l.instance.is_empty()) {
         match layer.id.as_str() {
-            "turbo:linked_entities" => ingest_linked_entities(writer, ctx, &ent_rows, &layer.annotations),
-            id if id.starts_with("turbo:edges") && id.contains("turbo:abbreviations") => {
+            "turbo:linked_entities" if made_on_default(layer, "turbo:entities") => {
+                ingest_linked_entities(writer, ctx, &ent_rows, &layer.annotations);
+            }
+            id if id.starts_with("turbo:edges")
+                && id.contains("turbo:abbreviations")
+                && made_on_default(layer, "turbo:abbreviations") =>
+            {
                 ingest_abbrev_edges(writer, &abbrev_spans, &layer.annotations);
             }
-            id if id.starts_with("turbo:edges") && id.contains("turbo:entities") => {
+            id if id.starts_with("turbo:edges")
+                && id.contains("turbo:entities")
+                && made_on_default(layer, "turbo:entities") =>
+            {
                 ingest_entity_edges(writer, ctx, &ent_rows, &layer.annotations);
             }
-            "turbo:relations" => ingest_typed_relations(writer, ctx, &ent_rows, &layer.annotations),
-            id if id.starts_with("turbo:groups") && id.contains("turbo:mentions") => {
+            "turbo:relations" if made_on_default(layer, "turbo:entities") => {
+                ingest_typed_relations(writer, ctx, &ent_rows, &layer.annotations);
+            }
+            id if id.starts_with("turbo:groups")
+                && id.contains("turbo:mentions")
+                && made_on_default(layer, "turbo:mentions") =>
+            {
                 ingest_mention_groups(writer, layers, ctx, &layer.annotations);
             }
-            id if id.starts_with("turbo:groups") && id.contains("turbo:entities") => {
+            id if id.starts_with("turbo:groups")
+                && id.contains("turbo:entities")
+                && made_on_default(layer, "turbo:entities") =>
+            {
                 ingest_entity_groups(writer, ctx.text, &ent_rows, &layer.annotations);
             }
             _ => {}
@@ -413,3 +429,7 @@ fn collect_mention_spans<'a>(
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "typed_ingest_tests.rs"]
+mod tests;

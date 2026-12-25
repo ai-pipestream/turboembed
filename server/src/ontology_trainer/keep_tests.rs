@@ -19,10 +19,11 @@ fn runtime(tag: &str) -> (turbo_scratch::Scratch, Arc<OntologyTrainerRuntime>) {
     (dir, runtime)
 }
 
-/// Hands `n` documents to the store as the sink does.
-fn feed(runtime: &OntologyTrainerRuntime, n: usize) {
-    let state = State::new(Vec::new(), Vec::new());
-    for i in 0..n {
+/// Hands `n` documents the store does not hold yet to it as the sink does.
+fn feed(runtime: &Arc<OntologyTrainerRuntime>, n: u64) {
+    let state = Arc::new(State::new(Vec::new(), Vec::new()));
+    let held = runtime.lock().store.documents_ingested();
+    for i in held..held + n {
         let typed = TypedDocumentResult {
             doc_id: format!("doc-{i}"),
             raw_text: "The solar inverter feeds the busbar.".into(),

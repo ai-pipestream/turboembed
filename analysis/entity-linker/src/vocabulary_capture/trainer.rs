@@ -14,6 +14,7 @@ use super::config::TrainerConfig;
 use super::error::TrainerError;
 use super::links::{
     build_revision_label_map, concept_embedding_passage, resolve_proposed_links, symmetrize_revision_links,
+    withhold_tagged_names,
 };
 use super::pii_filter::{PiiFilterConfig, PiiTag, merge_pii_tags};
 use super::revision_types::{
@@ -63,14 +64,16 @@ impl OntologyTrainer {
 
         let mut used_iris: BTreeSet<String> = concepts.iter().map(|c| c.iri.clone()).collect();
         let proposed_offset = concepts.len();
+        let minting = Minting { namespace: &namespace, snapshot_version: snapshot.snapshot_version };
         for cluster in &clusters {
-            concepts.push(build_cluster_concept(cluster, &effective_pii, &namespace, &mut used_iris)?);
+            concepts.push(build_cluster_concept(cluster, &effective_pii, &minting, &mut used_iris)?);
         }
 
         let label_map = build_revision_label_map(&concepts);
         let vec_by_concept_idx = embed_active_concepts(&concepts, config, encoder)?;
         resolve_proposed_links(config, &clusters, proposed_offset, &mut concepts, &label_map, &vec_by_concept_idx);
         symmetrize_revision_links(&mut concepts);
+        withhold_tagged_names(&mut concepts, snapshot);
 
         let scheme_header = build_scheme_header(config, seed, &concepts, &namespace);
         let revision = OntologyRevision {
@@ -165,11 +168,10 @@ fn build_embedding_set(
 fn build_cluster_concept(
     cluster: &CandidateCluster<'_>,
     effective_pii: &PiiFilterConfig,
-    namespace: &str,
+    minting: &Minting<'_>,
     used_iris: &mut BTreeSet<String>,
 ) -> Result<OntologyConcept, TrainerError> {
     let (pref_text, pref_entry, pref_layer) = select_preferred_label(cluster);
-    let iri = mint_concept_iri(namespace, &pref_text, used_iris)?;
 
     let mut concept_pii: Vec<PiiTag> = Vec::new();
     for m in &cluster.members {
@@ -179,6 +181,11 @@ fn build_cluster_concept(
     }
 
     let pref_pii = effective_pii.resolve_tags(&pref_entry.pii_tags).unwrap_or_default();
+    let iri = if pref_pii.is_empty() {
+        mint_concept_iri(minting.namespace, &pref_text, used_iris)?
+    } else {
+        mint_tagged_iri(minting, used_iris)?
+    };
     let pref_label = LocalizedLabel { text: pref_text.clone(), lang: cluster.language.clone(), pii_tags: pref_pii };
     let mut evidence = initial_cluster_evidence(&iri, &pref_text, pref_entry, pref_layer, cluster);
     let alt_labels = collect_cluster_alt_labels(cluster, effective_pii, &iri, &pref_text, pref_entry, &mut evidence);
@@ -415,6 +422,29 @@ fn aggregate_ranked_keys(
     let mut vec: Vec<(String, f64, u64)> = agg.into_iter().map(|(k, (s, c))| (k, s, c)).collect();
     vec.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.1.total_cmp(&a.1)).then_with(|| a.0.cmp(&b.0)));
     vec.into_iter().map(|(k, _, _)| k).collect()
+}
+
+/// What new IRIs are made from besides the label.
+struct Minting<'a> {
+    namespace: &'a str,
+    snapshot_version: u64,
+}
+
+/// An IRI for a concept whose label is personal data. Every concept that links
+/// to it holds the IRI, without its tag, so it says nothing of the label. The
+/// snapshot version keeps the number of a dropped concept from being given to
+/// another one by a later run.
+fn mint_tagged_iri(minting: &Minting<'_>, used: &mut BTreeSet<String>) -> Result<String, TrainerError> {
+    let base = format!("{}PersonalConcept-{}", minting.namespace, minting.snapshot_version);
+    let mut number = used.len() + 1;
+    let mut candidate = format!("{base}-{number}");
+    while used.contains(&candidate) {
+        number += 1;
+        candidate = format!("{base}-{number}");
+    }
+    validate_absolute_iri(&candidate).map_err(TrainerError::Scheme)?;
+    used.insert(candidate.clone());
+    Ok(candidate)
 }
 
 fn mint_concept_iri(namespace: &str, pref_label: &str, used: &mut BTreeSet<String>) -> Result<String, TrainerError> {

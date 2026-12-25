@@ -1,4 +1,4 @@
-//! Deterministic binary snapshot encoder (`TEVS0001`) for [`super::VocabularyEvidenceStore`].
+//! Deterministic binary snapshot encoder (`TEVS0002`) for [`super::VocabularyEvidenceStore`].
 
 use turbo_analysis::Span;
 
@@ -6,7 +6,7 @@ use super::pii_filter::PiiTag;
 use super::store::VocabularyEvidenceStore;
 use super::types::{EvidencePointer, TermEvidenceEntry, TermEvidenceKey};
 
-pub(super) const MAGIC: [u8; 8] = *b"TEVS0001";
+pub(super) const MAGIC: [u8; 8] = *b"TEVS0002";
 
 struct BinWriter {
     buf: Vec<u8>,
@@ -116,7 +116,13 @@ pub(super) fn encode_store_bytes(store: &VocabularyEvidenceStore) -> Vec<u8> {
         w.str(&rule.permission_ref);
     }
 
-    w.len(store.entries().len());
+    let documents = store.documents();
+    w.len(documents.len());
+    for (id, &seq) in documents {
+        w.str(id);
+        w.u64(seq);
+    }
+    w.len(store.len());
     for (key, entry) in store.entries() {
         encode_entry(&mut w, key, entry);
     }
@@ -133,7 +139,11 @@ fn encode_entry(w: &mut BinWriter, key: &TermEvidenceKey, entry: &TermEvidenceEn
     }
     w.u64(entry.term_count);
     w.u64(entry.doc_frequency);
-    w.u64(entry.last_doc_seq);
+    w.len(entry.docs.len());
+    for &(seq, counted) in &entry.docs {
+        w.u64(seq);
+        w.bool(counted);
+    }
     w.len(entry.pointers.len());
     for ptr in &entry.pointers {
         w.pointer(ptr);

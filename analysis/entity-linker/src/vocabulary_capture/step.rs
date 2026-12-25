@@ -60,7 +60,7 @@ impl VocabularyEvidenceHook {
         pii_tags: &[PiiTag],
     ) {
         let mut guard = self.store.write().unwrap_or_else(|e| e.into_inner());
-        let seq = guard.begin_document_batch();
+        let seq = guard.begin_document_batch(doc_id);
         let ptr = EvidencePointer { doc_id: doc_id.to_owned(), span };
         if let Some(entry) = guard.touch_term(seq, surface, language, Some(ptr), pii_tags, true)
             && let Some((sent, s_span, score)) = context_sentence
@@ -78,7 +78,7 @@ impl VocabularyEvidenceHook {
     /// Records an entity kind and confidence observation on `(surface, language)`.
     pub fn record_entity_kind(&self, surface: &str, language: &str, entity_kind: &str, score: f64) {
         let mut guard = self.store.write().unwrap_or_else(|e| e.into_inner());
-        let seq = guard.next_doc_seq().max(1);
+        let seq = guard.current_doc_seq().max(1);
         if let Some(entry) = guard.touch_term(seq, surface, language, None, &[], false) {
             record_entity_on_entry(entry, entity_kind, score);
         }

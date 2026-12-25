@@ -10,7 +10,7 @@ use turbo_analysis_layers::{
     Dependencies, Lemmas, PosTags, Terms, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
 };
 
-use crate::ontology::occurrences::words_of_default_tokens;
+use crate::ontology::occurrences::{aligned_to_default, words_of_default_tokens};
 
 use super::extract_doc::DocIngestContext;
 use super::extract_relations::{
@@ -74,7 +74,7 @@ impl<'a> SyntaxTable<'a> {
         };
         if let Some(words) =
             doc.get_key(&Key::<Words>::DEFAULT).filter(|words| words_of_default_tokens(doc, words, tokens, text))
-            && let Some(wpos) = doc.get_key(&Key::<WordPosTags>::DEFAULT).filter(|p| p.len() == words.len())
+            && let Some(wpos) = aligned_to_default::<Words, WordPosTags>(doc, words.len())
         {
             return Self::from_word_layers(doc, tokens, words, wpos, text);
         }
@@ -92,7 +92,7 @@ impl<'a> SyntaxTable<'a> {
         let spans: Vec<Span> = (0..n).map(|i| words.token_span(Ix::new(i as u32), tokens)).collect();
         let forms: Vec<&str> = (0..n).map(|i| words.form(Ix::new(i as u32), text, tokens)).collect();
         let pos: Vec<&str> = wpos.tags.iter().map(|&t| wpos.tagset.label(t)).collect();
-        let wlemmas = doc.get_key(&Key::<WordLemmas>::DEFAULT).filter(|l| l.len() == n);
+        let wlemmas = aligned_to_default::<Words, WordLemmas>(doc, n);
         let lemmas: Vec<Cow<'a, str>> = (0..n)
             .map(|i| {
                 wlemmas
@@ -100,7 +100,7 @@ impl<'a> SyntaxTable<'a> {
                     .unwrap_or_else(|| Cow::Owned(simple_nominal_lemma(forms[i], pos[i])))
             })
             .collect();
-        let wdeps = doc.get_key(&Key::<WordDependencies>::DEFAULT).filter(|d| d.len() == n);
+        let wdeps = aligned_to_default::<Words, WordDependencies>(doc, n);
         let heads = wdeps.map_or_else(|| vec![None; n], |d| d.head.iter().map(|h| h.map(Ix::get)).collect());
         let rels = wdeps.map_or_else(|| vec![""; n], |d| d.relation.iter().map(|&r| d.relations.label(r)).collect());
         Self {
@@ -122,13 +122,13 @@ impl<'a> SyntaxTable<'a> {
         let n = tokens.len();
         let spans: Vec<Span> = (0..n).map(|i| tokens.spans.get(Ix::new(i as u32))).collect();
         let forms: Vec<&str> = spans.iter().map(|sp| text.get(sp.range()).unwrap_or("")).collect();
-        let pos_layer = doc.get_key(&Key::<PosTags>::DEFAULT).filter(|p| p.len() == n);
+        let pos_layer = aligned_to_default::<Tokens, PosTags>(doc, n);
         let pos: Vec<&str> = match pos_layer {
             Some(p) => p.tags.iter().map(|&t| p.tagset.label(t)).collect(),
             None => vec![""; n],
         };
-        let lemmas_layer = doc.get_key(&Key::<Lemmas>::DEFAULT).filter(|l| l.len() == n);
-        let terms_layer = doc.get_key(&Key::<Terms>::DEFAULT).filter(|t| t.len() == n);
+        let lemmas_layer = aligned_to_default::<Tokens, Lemmas>(doc, n);
+        let terms_layer = aligned_to_default::<Tokens, Terms>(doc, n);
         let has_lemmas = lemmas_layer.is_some() || terms_layer.is_some_and(|t| t.lemma.is_some());
         let lemmas: Vec<Cow<'a, str>> = (0..n)
             .map(|i| {
@@ -141,7 +141,7 @@ impl<'a> SyntaxTable<'a> {
                 }
             })
             .collect();
-        let deps = doc.get_key(&Key::<Dependencies<Tokens>>::DEFAULT).filter(|d| d.len() == n);
+        let deps = aligned_to_default::<Tokens, Dependencies<Tokens>>(doc, n);
         let heads = deps.map_or_else(|| vec![None; n], |d| d.head.iter().map(|h| h.map(Ix::get)).collect());
         let rels = deps.map_or_else(|| vec![""; n], |d| d.relation.iter().map(|&r| d.relations.label(r)).collect());
         Self {

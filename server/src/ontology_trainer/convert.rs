@@ -1,11 +1,11 @@
 //! Protobuf (`turbo.ontology.v1`) <-> domain (`turbo_entity_linker::vocabulary_capture`)
 //! conversions and RPC boundary error mapping.
 
-use turbo_analysis::Span;
+use turbo_analysis::{ModelRef, Span};
 use turbo_entity_linker::vocabulary_capture::{
-    ConceptEmbeddingSet, ConceptStatus, DecisionEvidence, DecisionKind, EvidencePointer, ExtractiveDefinition,
-    LocalizedLabel, OntologyConcept, OntologyRevision, OntologySchemeHeader, PiiFilterConfig, PiiKindPolicy, PiiTag,
-    TermEvidenceKey, TrainerConfig, TrainerError,
+    ConceptEmbeddingRow, ConceptEmbeddingSet, ConceptStatus, DecisionEvidence, DecisionKind, EvidencePointer,
+    ExtractiveDefinition, LocalizedLabel, OntologyConcept, OntologyRevision, OntologySchemeHeader, PiiFilterConfig,
+    PiiKindPolicy, PiiTag, TermEvidenceKey, TrainerConfig, TrainerError,
 };
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
@@ -147,6 +147,25 @@ pub(super) fn embeddings_to_proto(emb: &ConceptEmbeddingSet) -> pb::ConceptEmbed
             .map(|r| pb::ConceptEmbeddingRow { concept_iri: r.concept_iri.clone(), vector: r.vector.clone() })
             .collect(),
     }
+}
+
+pub(super) fn embeddings_from_proto(raw: &pb::ConceptEmbeddingSet) -> Result<ConceptEmbeddingSet, String> {
+    let model = raw.model.as_ref().ok_or("the embeddings name no model")?;
+    let mut entries = Vec::with_capacity(raw.entries.len());
+    for row in &raw.entries {
+        if row.vector.len() != raw.dim as usize || row.vector.iter().any(|x| !x.is_finite()) {
+            return Err(format!("the embedding of {:?} is not {} finite numbers", row.concept_iri, raw.dim));
+        }
+        entries.push(ConceptEmbeddingRow { concept_iri: row.concept_iri.clone(), vector: row.vector.clone() });
+    }
+    Ok(ConceptEmbeddingSet {
+        revision_id: raw.revision_id.clone(),
+        scheme_id: raw.scheme_id.clone(),
+        model: ModelRef { id: model.id.clone(), revision: model.revision.clone(), sha256: model.sha256.clone() },
+        dim: raw.dim,
+        l2_normalized: raw.l2_normalized,
+        entries,
+    })
 }
 
 fn checked_wire_span(start: u32, end: u32, field: u32, path: &str) -> Result<Span, Failure> {

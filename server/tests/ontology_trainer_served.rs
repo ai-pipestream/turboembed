@@ -15,6 +15,8 @@
 
 #![cfg(feature = "full")]
 
+#[path = "ontology_trainer_served/automatic_runs.rs"]
+mod automatic_runs;
 mod common;
 #[path = "ontology_trainer_served/deleted_spans.rs"]
 mod deleted_spans;
@@ -42,8 +44,7 @@ use turbo_kserve::config::DEFAULT_MAX_MESSAGE_BYTES as MAX;
 use turbo_kserve::proto::ontology::turbo_ontology_trainer_service_client::TurboOntologyTrainerServiceClient;
 use turbo_kserve::proto::ontology::{
     ConceptStatus, ConfigureOntologyEvidenceRequest, DecisionKind, GetOntologyRevisionRequest,
-    GetVocabularyEvidenceStatusRequest, ListOntologyRevisionsRequest, OntologyTrainerConfig, PiiFilterConfig,
-    PiiKindPolicy, TrainOntologyRequest,
+    ListOntologyRevisionsRequest, OntologyTrainerConfig, PiiFilterConfig, PiiKindPolicy, TrainOntologyRequest,
 };
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::proto::result::typed_annotation::Value as AnnValue;
@@ -233,13 +234,7 @@ async fn sink_fed_ontology_trainer_captures_typed_evidence_enforces_pii_and_link
     let sink_stats = analysis_server.close_sink(Duration::from_secs(15)).await.expect("sink configured");
     assert_eq!(sink_stats.accepted, 3, "downstream ontology trainer sink must accept all 3 items: {sink_stats:?}");
 
-    let status = ontology_client
-        .get_vocabulary_evidence_status(GetVocabularyEvidenceStatusRequest {})
-        .await
-        .unwrap()
-        .into_inner()
-        .status
-        .unwrap();
+    let status = automatic_runs::status_with_revisions(&trainer_uri, 1).await;
     assert_eq!(status.documents_ingested, 3);
     assert!(status.distinct_terms >= 2);
     assert_eq!(status.revisions_count, 1, "auto_train_document_interval=3 must have produced an automatic revision");

@@ -11,7 +11,7 @@ use turbo_keywords::{Keywords, TEXTRANK, YAKE};
 
 use crate::layer::LinkedEntities;
 use crate::ontology::ConceptInputSelection;
-use crate::ontology::occurrences::{ExtractedOccurrence, collect_occurrences};
+use crate::ontology::occurrences::{ExtractedOccurrence, aligned_to_default, collect_occurrences};
 use crate::similarity::fold_alias;
 
 use super::error::TrainerError;
@@ -23,8 +23,8 @@ use super::store::{
     record_entity_on_entry,
 };
 use super::types::{
-    BroaderCueKind, ContextSentenceSample, EvidencePointer, TermEvidenceEntry, VariantCueKind, normalize_lang_tag,
-    trim_whitespace_span,
+    BroaderCueKind, ContextSentenceSample, EvidencePointer, TermEvidenceEntry, VariantCueKind, count_up,
+    normalize_lang_tag, trim_whitespace_span,
 };
 use super::writer::{select_context_sentence, split_fallback_sentences};
 
@@ -160,7 +160,7 @@ pub(super) fn ingest_analysis_document(
         keywords: KeywordScores::new(doc, view),
         entities: doc.get_key(&Key::<Entities>::DEFAULT),
     };
-    let doc_seq = store.begin_document_batch();
+    let doc_seq = store.begin_document_batch(doc_id);
     let ctx = DocIngestContext { doc_seq, doc_id, text, lang: &lang, pii_guard: &pii_guard, filter: &filter };
 
     let recorded = if occurrences.is_empty() {
@@ -228,8 +228,8 @@ fn ingest_one_occurrence(
             },
         );
         if let Some((ref lem, ref pos_pat)) = lemma_pos {
-            let slot = entry.lemma_pos.entry((lem.clone(), pos_pat.clone())).or_insert(0);
-            *slot = slot.saturating_add(1);
+            let step = entry.step();
+            count_up(entry.lemma_pos.entry((lem.clone(), pos_pat.clone())).or_insert(0), step);
             push_variant_cue(entry, lem, VariantCueKind::InflectedLemma, ptr.clone());
         }
         for head_surf in &broader_heads {
@@ -266,13 +266,14 @@ fn ingest_glossary_links(store: &mut VocabularyEvidenceStore, ctx: &DocIngestCon
 }
 
 fn apply_occurrence_metadata(entry: &mut TermEvidenceEntry, meta: OccurrenceMeta<'_>) {
+    let step = entry.step();
     match meta.source {
         ConceptInputSource::Entity => {
-            entry.entity_mention_count = entry.entity_mention_count.saturating_add(1);
+            count_up(&mut entry.entity_mention_count, step);
             record_entity_on_entry(entry, meta.ner_kind, meta.ent_score);
         }
         ConceptInputSource::NounChunk => {
-            entry.noun_chunk_count = entry.noun_chunk_count.saturating_add(1);
+            count_up(&mut entry.noun_chunk_count, step);
         }
         ConceptInputSource::Keyword => {}
     }
@@ -283,12 +284,12 @@ fn apply_occurrence_metadata(entry: &mut TermEvidenceEntry, meta: OccurrenceMeta
         entry.textrank_score = Some(entry.textrank_score.map_or(tr, |prev| prev.max(tr)));
     }
     if meta.is_glossary_miss {
-        entry.glossary_miss_count = entry.glossary_miss_count.saturating_add(1);
+        count_up(&mut entry.glossary_miss_count, step);
     }
     for (cat, score) in meta.doc_categories {
         let slot = entry.categories.entry(cat.clone()).or_insert((*score, 0));
         slot.0 = slot.0.max(*score);
-        slot.1 = slot.1.saturating_add(1);
+        count_up(&mut slot.1, step);
     }
     if let Some(day) = meta.doc_epoch_day {
         entry.observe_date(day);
@@ -395,9 +396,8 @@ fn collect_doc_concept_links(doc: &Document, view: &View) -> Vec<(Span, String, 
             out.push((mapped, occ.scheme_id.to_owned(), occ.concept_iri.to_owned(), occ.score));
         }
     }
-    if let (Some(ents), Some(linked)) =
-        (doc.get_key(&Key::<Entities>::DEFAULT), doc.get_key(&Key::<LinkedEntities>::DEFAULT))
-        && ents.len() == linked.len()
+    if let Some(ents) = doc.get_key(&Key::<Entities>::DEFAULT)
+        && let Some(linked) = aligned_to_default::<Entities, LinkedEntities>(doc, ents.len())
     {
         for (ix, row) in linked.iter() {
             if let Some(kb_id) = row.kb_id {
@@ -447,10 +447,11 @@ fn ingest_raw_text_fallback(
                 select_context_sentence(ctx.doc_id, ctx.text, sp, between, sentences, ctx.pii_guard, ctx.filter);
             if let Some(entry) = store.touch_term(ctx.doc_seq, between, ctx.lang, Some(ptr), &pii_tags, true) {
                 recorded += 1;
+                let step = entry.step();
                 for (cat, sc) in doc_categories {
                     let slot = entry.categories.entry(cat.clone()).or_insert((*sc, 0));
                     slot.0 = slot.0.max(*sc);
-                    slot.1 = slot.1.saturating_add(1);
+                    count_up(&mut slot.1, step);
                 }
                 if let Some(day) = doc_epoch_day {
                     entry.observe_date(day);

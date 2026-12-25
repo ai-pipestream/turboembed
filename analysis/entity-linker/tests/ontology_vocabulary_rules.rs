@@ -1,11 +1,15 @@
 //! Unit and integration tests covering PII filtering, consent/policy permission
 //! propagation, existing `PiiCandidates` allow-rule precedence, parameter-named
-//! `TrainerConfig` refusals, `TEVS0001` binary snapshot persistence, and
+//! `TrainerConfig` refusals, `TEVS0002` binary snapshot persistence, and
 //! incremental multi-batch training without re-reading earlier streams.
 
 mod common;
+#[path = "ontology_vocabulary_rules/documents_sent_again.rs"]
+mod documents_sent_again;
 #[path = "ontology_vocabulary_rules/large_documents.rs"]
 mod large_documents;
+#[path = "ontology_vocabulary_rules/many_terms.rs"]
+mod many_terms;
 #[path = "ontology_vocabulary_rules/named_layers.rs"]
 mod named_layers;
 #[path = "ontology_vocabulary_rules/regressions.rs"]
@@ -14,6 +18,8 @@ mod regressions;
 mod round2_regressions;
 #[path = "ontology_vocabulary_rules/snapshot_bounds.rs"]
 mod snapshot_bounds;
+#[path = "ontology_vocabulary_rules/tagged_names.rs"]
+mod tagged_names;
 
 use std::path::Path;
 

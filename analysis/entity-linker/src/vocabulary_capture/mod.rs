@@ -14,6 +14,7 @@ mod pii_filter;
 mod revision;
 mod revision_types;
 mod seed_sanitize;
+mod shards;
 mod span_index;
 mod step;
 mod store;

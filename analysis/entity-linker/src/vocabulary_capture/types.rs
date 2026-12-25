@@ -209,7 +209,11 @@ pub struct TermEvidenceEntry {
     pub surface_counts: BTreeMap<String, u64>,
     pub term_count: u64,
     pub doc_frequency: u64,
-    pub(crate) last_doc_seq: u64,
+    /// The documents this term is in, in ascending order: the sequence number
+    /// of each, and whether an occurrence in it was counted.
+    pub(crate) docs: Vec<(u64, bool)>,
+    /// Whether the document being read had this term when it was sent before.
+    pub(crate) sent_again: bool,
     pub pointers: Vec<EvidencePointer>,
     pub best_context: Option<ContextSentenceSample>,
     pub entity_kinds: BTreeMap<String, (f64, u64)>,
@@ -237,7 +241,8 @@ impl TermEvidenceEntry {
             surface_counts: BTreeMap::new(),
             term_count: 0,
             doc_frequency: 0,
-            last_doc_seq: 0,
+            docs: Vec::new(),
+            sent_again: false,
             pointers: Vec::new(),
             best_context: None,
             entity_kinds: BTreeMap::new(),
@@ -266,13 +271,20 @@ impl TermEvidenceEntry {
             .map_or(self.key.folded_surface.as_str(), |(s, _)| s.as_str())
     }
 
+    /// What an observation adds to a count: nothing when the document was
+    /// sent before and counted then.
+    pub(crate) fn step(&self) -> u64 {
+        u64::from(!self.sent_again)
+    }
+
     pub(crate) fn add_surface(&mut self, surface: &str) {
         let trimmed = surface.trim();
         if trimmed.is_empty() {
             return;
         }
+        let step = self.step();
         if let Some(cnt) = self.surface_counts.get_mut(trimmed) {
-            *cnt = cnt.saturating_add(1);
+            *cnt = cnt.saturating_add(step);
         } else if self.surface_counts.len() < MAX_SURFACES_PER_TERM {
             self.surface_counts.insert(trimmed.to_owned(), 1);
         }
@@ -302,6 +314,12 @@ impl TermEvidenceEntry {
         self.first_seen_epoch_day = Some(self.first_seen_epoch_day.map_or(epoch_day, |d| d.min(epoch_day)));
         self.last_seen_epoch_day = Some(self.last_seen_epoch_day.map_or(epoch_day, |d| d.max(epoch_day)));
     }
+}
+
+/// Counts an observation that adds `step`. One that is new in a document sent
+/// again adds nothing and is still there, so the count is at least one.
+pub(crate) fn count_up(count: &mut u64, step: u64) {
+    *count = count.saturating_add(step).max(1);
 }
 
 /// Immutable point-in-time snapshot of [`super::VocabularyEvidenceStore`] consumed by [`super::OntologyTrainer`].

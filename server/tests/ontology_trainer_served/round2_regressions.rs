@@ -30,6 +30,7 @@ use turbo_kserve::results::document::codecs;
 use turbo_kserve::sink::{DEFAULT_SINK_QUEUE_BYTES, DEFAULT_SINK_QUEUE_ITEMS, SinkConfig, SinkTyped};
 use turbo_kserve::{Serve, Server};
 
+use super::automatic_runs::status_with_revisions;
 use super::common::refusal;
 use super::helpers::{SERVED_GPU_LOCK, requested_device_name, required_backend, run_progressive, test_embed_bundle};
 
@@ -384,7 +385,7 @@ async fn served_auto_train_incremental_tightening_scrubs_seed_evidence_and_ghost
             admin: true,
             pii_output: PiiOutputPolicy::ALL,
             sink: Some(SinkConfig {
-                endpoint: trainer_uri,
+                endpoint: trainer_uri.clone(),
                 max_queue_items: DEFAULT_SINK_QUEUE_ITEMS,
                 max_queue_bytes: DEFAULT_SINK_QUEUE_BYTES,
                 documents: true,
@@ -458,6 +459,7 @@ async fn served_auto_train_incremental_tightening_scrubs_seed_evidence_and_ghost
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let _ = upstream.close_sink(Duration::from_secs(10)).await;
+    status_with_revisions(&trainer_uri, 2).await;
 
     let listed = ontology.list_ontology_revisions(ListOntologyRevisionsRequest {}).await.unwrap().into_inner();
     assert_eq!(listed.revisions.len(), 2);

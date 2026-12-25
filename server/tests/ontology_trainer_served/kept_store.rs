@@ -18,12 +18,12 @@ use super::helpers::build_ingested_graph;
 
 const TEXT: &str = "Each string inverter converts power near the feeder busbar.";
 
-fn scratch(tag: &str) -> turbo_scratch::Scratch {
+pub(super) fn scratch(tag: &str) -> turbo_scratch::Scratch {
     let dir = std::env::temp_dir().join(format!("ontology-kept-{tag}-{}", std::process::id()));
     turbo_scratch::Scratch::at(dir)
 }
 
-async fn trainer(dir: &Path) -> (Server, String) {
+pub(super) async fn trainer(dir: &Path) -> (Server, String) {
     let serve = Serve {
         admin: true,
         ontology_trainer_sink: true,
@@ -35,14 +35,16 @@ async fn trainer(dir: &Path) -> (Server, String) {
     (server, uri)
 }
 
-/// Streams `n` documents with two entities each to the sink at `uri`.
-async fn feed(uri: &str, n: u64) {
+/// Streams `n` documents the store does not hold yet, with two entities each,
+/// to the sink at `uri`.
+pub(super) async fn feed(uri: &str, n: u64) {
     let entities = [("string inverter", "INVERTER"), ("feeder busbar", "BUSBAR")];
     let graph = build_ingested_graph(TEXT, &entities, None, None);
+    let held = status(uri).await.documents_ingested;
     let items: Vec<_> = (0..n)
         .map(|i| DocumentSinkItem {
             sequence: i,
-            doc_id: format!("doc-{i}"),
+            doc_id: format!("doc-{}", held + i),
             graph: graph.clone(),
             ..Default::default()
         })
@@ -52,11 +54,11 @@ async fn feed(uri: &str, n: u64) {
     assert_eq!((summary.accepted_count, summary.rejected_count), (n, 0), "{:?}", summary.errors);
 }
 
-async fn client(uri: &str) -> TurboOntologyTrainerServiceClient<Channel> {
+pub(super) async fn client(uri: &str) -> TurboOntologyTrainerServiceClient<Channel> {
     TurboOntologyTrainerServiceClient::connect(uri.to_owned()).await.unwrap()
 }
 
-async fn status(uri: &str) -> VocabularyEvidenceStatus {
+pub(super) async fn status(uri: &str) -> VocabularyEvidenceStatus {
     let reply = client(uri).await.get_vocabulary_evidence_status(GetVocabularyEvidenceStatusRequest {}).await;
     reply.unwrap().into_inner().status.expect("a status")
 }
@@ -107,6 +109,10 @@ async fn the_status_says_why_a_save_or_an_automatic_run_failed() {
     assert_eq!(configured.auto_train_error, None);
 
     feed(&uri, 1).await;
+    let began = std::time::Instant::now();
+    while status(&uri).await.auto_train_error.is_none() && began.elapsed().as_secs() < 60 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     let after = status(&uri).await;
     assert_eq!((after.documents_ingested, after.revisions_count), (1, 0));
     let error = after.auto_train_error.expect("the run over a model that is not loaded failed");

@@ -12,6 +12,11 @@ use super::pii_filter::{PiiFilterConfig, PiiTag, merge_pii_tags};
 use super::revision_types::{ConceptStatus, DecisionEvidence, DecisionKind};
 use super::types::{TermEvidenceEntry, TermEvidenceKey, VariantCueKind, VocabularyEvidenceSnapshot};
 
+/// The most groups compared pair by pair in one run. A vocabulary past it is
+/// far beyond what a run may propose, so the terms in the fewest documents are
+/// left as candidates of their own.
+const MAX_COMPARED_GROUPS: usize = 16_384;
+
 /// Seed concept lookup index built from an optional parent [`super::OntologyRevision`].
 pub(super) struct SeedIndex {
     /// `(folded_label, lang)` -> `concept_iri` for active (`Accepted` or `Proposed`) concepts.
@@ -185,24 +190,15 @@ fn merge_and_rank_dense_clusters<'a>(
 
     let g_count = surviving_groups.len();
     let row_slices: Vec<Option<&[f32]>> = (0..g_count).map(|i| embedded.row(i)).collect();
-    let effective_cluster_threshold = anisotropy_guarded_threshold(&row_slices, config.cluster_similarity_threshold);
-    let mut cluster_dsu = DisjointSet::new(g_count);
-    for i in 0..g_count {
-        let Some(vi) = row_slices[i] else { continue };
-        let lang_i = &surviving_groups[i][0].key.language;
-        for j in (i + 1)..g_count {
-            if &surviving_groups[j][0].key.language != lang_i
-                || !groups_entity_kinds_compatible(&surviving_groups[i], &surviving_groups[j])
-                || are_structural_non_synonyms(rep_surfaces[i], rep_surfaces[j])
-            {
-                continue;
-            }
-            let Some(vj) = row_slices[j] else { continue };
-            if cosine_sim(vi, vj) >= effective_cluster_threshold {
-                cluster_dsu.union(i, j);
-            }
-        }
-    }
+    let threshold = anisotropy_guarded_threshold(&row_slices, config.cluster_similarity_threshold);
+    let candidates: Vec<Candidate<'_>> = surviving_groups
+        .iter()
+        .zip(&rep_surfaces)
+        .zip(&row_slices)
+        .map(|((group, surface), &row)| Candidate::new(group, surface, row))
+        .collect();
+    let compared = most_seen(&surviving_groups, MAX_COMPARED_GROUPS);
+    let mut cluster_dsu = union_similar(&candidates, &compared, threshold);
 
     let mut merged_map: BTreeMap<usize, Vec<&'a TermEvidenceEntry>> = BTreeMap::new();
     for (g_idx, members) in surviving_groups.into_iter().enumerate() {
@@ -404,48 +400,111 @@ pub(super) fn cosine_sim(a: &[f32], b: &[f32]) -> f32 {
     if denom <= 1e-12 { 0.0 } else { (dot / denom) as f32 }
 }
 
+/// The configured threshold, raised to stay above the mean similarity of all
+/// pairs. The mean comes from the sum of the unit vectors: its squared length
+/// is every pair counted twice plus each vector with itself.
 fn anisotropy_guarded_threshold(rows: &[Option<&[f32]>], configured: f32) -> f32 {
-    let mut sum = 0.0f64;
-    let mut pairs = 0usize;
-    for (i, vi) in rows.iter().enumerate() {
-        let Some(vi) = *vi else { continue };
-        for vj in rows.iter().skip(i + 1).flatten() {
-            sum += f64::from(cosine_sim(vi, vj));
-            pairs += 1;
+    let mut sum: Vec<f64> = Vec::new();
+    let mut own = 0.0f64;
+    let mut count = 0usize;
+    for row in rows.iter().flatten() {
+        let unit = unit_vector(row);
+        sum.resize(unit.len().max(sum.len()), 0.0);
+        for (total, &x) in sum.iter_mut().zip(&unit) {
+            *total += x;
+            own += x * x;
         }
+        count += 1;
     }
+    let pairs = count * count.saturating_sub(1) / 2;
     if pairs < 3 {
         return configured;
     }
-    let mean_cos = (sum / pairs as f64) as f32;
-    configured.max(mean_cos + 0.05)
+    let total = (sum.iter().map(|x| x * x).sum::<f64>() - own) / 2.0;
+    configured.max((total / pairs as f64) as f32 + 0.05)
 }
 
-fn groups_entity_kinds_compatible(a: &[&TermEvidenceEntry], b: &[&TermEvidenceEntry]) -> bool {
-    let kinds_a: BTreeSet<String> =
-        a.iter().flat_map(|e| e.entity_kinds.keys().map(|k| k.to_ascii_lowercase())).collect();
-    let kinds_b: BTreeSet<String> =
-        b.iter().flat_map(|e| e.entity_kinds.keys().map(|k| k.to_ascii_lowercase())).collect();
-    kinds_a.is_empty() || kinds_b.is_empty() || !kinds_a.is_disjoint(&kinds_b)
+/// `row` at length one, or all zeros when it has no direction.
+fn unit_vector(row: &[f32]) -> Vec<f64> {
+    let norm = row.iter().map(|&x| f64::from(x) * f64::from(x)).sum::<f64>().sqrt();
+    row.iter().map(|&x| if norm <= 1e-12 { 0.0 } else { f64::from(x) / norm }).collect()
 }
 
-fn are_structural_non_synonyms(surf_a: &str, surf_b: &str) -> bool {
-    let fa = fold_alias(surf_a);
-    let fb = fold_alias(surf_b);
+/// What the comparison of two groups reads from each, made once a group.
+struct Candidate<'a> {
+    language: &'a str,
+    kinds: BTreeSet<String>,
+    folded: String,
+    words: BTreeSet<String>,
+    row: Option<&'a [f32]>,
+    unit: Vec<f32>,
+}
+
+impl<'a> Candidate<'a> {
+    fn new(group: &[&'a TermEvidenceEntry], surface: &str, row: Option<&'a [f32]>) -> Self {
+        let folded = fold_alias(surface);
+        Self {
+            language: &group[0].key.language,
+            kinds: group.iter().flat_map(|e| e.entity_kinds.keys().map(|k| k.to_ascii_lowercase())).collect(),
+            words: folded.split_whitespace().map(str::to_owned).collect(),
+            folded,
+            row,
+            unit: row.map_or_else(Vec::new, |row| unit_vector(row).into_iter().map(|x| x as f32).collect()),
+        }
+    }
+
+    fn joins(&self, other: &Self, threshold: f32) -> bool {
+        /// Far more than the rounding of a dot product of unit vectors in `f32`.
+        const SLACK: f32 = 1e-2;
+        let near = self.unit.iter().zip(&other.unit).map(|(a, b)| a * b).sum::<f32>() >= threshold - SLACK;
+        near && self.language == other.language
+            && (self.kinds.is_empty() || other.kinds.is_empty() || !self.kinds.is_disjoint(&other.kinds))
+            && !are_structural_non_synonyms(self, other)
+            && matches!((self.row, other.row), (Some(a), Some(b)) if cosine_sim(a, b) >= threshold)
+    }
+}
+
+/// The groups that are compared with each other, in order: all of them up to
+/// `limit`, else those in the most documents. The rest stay as they are.
+fn most_seen(groups: &[Vec<&TermEvidenceEntry>], limit: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..groups.len()).collect();
+    if order.len() > limit {
+        order.sort_by_cached_key(|&i| {
+            let (terms, documents) = pooled_counts(&groups[i]);
+            (std::cmp::Reverse((documents, terms)), i)
+        });
+        order.truncate(limit);
+        order.sort_unstable();
+    }
+    order
+}
+
+fn union_similar(candidates: &[Candidate<'_>], compared: &[usize], threshold: f32) -> DisjointSet {
+    let mut sets = DisjointSet::new(candidates.len());
+    for (at, &i) in compared.iter().enumerate() {
+        for &j in &compared[at + 1..] {
+            if candidates[i].joins(&candidates[j], threshold) {
+                sets.union(i, j);
+            }
+        }
+    }
+    sets
+}
+
+fn are_structural_non_synonyms(a: &Candidate<'_>, b: &Candidate<'_>) -> bool {
+    let (fa, fb) = (a.folded.as_str(), b.folded.as_str());
     if fa == fb {
         return false;
     }
-    let words_a: BTreeSet<&str> = fa.split_whitespace().collect();
-    let words_b: BTreeSet<&str> = fb.split_whitespace().collect();
-    if !words_a.is_empty()
-        && !words_b.is_empty()
-        && words_a != words_b
-        && (words_a.is_subset(&words_b) || words_b.is_subset(&words_a))
+    if !a.words.is_empty()
+        && !b.words.is_empty()
+        && a.words != b.words
+        && (a.words.is_subset(&b.words) || b.words.is_subset(&a.words))
     {
         return true;
     }
-    let tail_a = fa.split_whitespace().next_back().unwrap_or(&fa);
-    let tail_b = fb.split_whitespace().next_back().unwrap_or(&fb);
+    let tail_a = fa.split_whitespace().next_back().unwrap_or(fa);
+    let tail_b = fb.split_whitespace().next_back().unwrap_or(fb);
     for head in [tail_a, tail_b] {
         if head.len() >= 5 && fa.ends_with(head) && fb.ends_with(head) {
             let mod_a = fa[..fa.len() - head.len()].trim();
@@ -487,3 +546,7 @@ impl DisjointSet {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "cluster_tests.rs"]
+mod tests;

@@ -8,12 +8,15 @@
 
 use turbo_analysis::export::{DocumentGraph, export, import};
 use turbo_analysis::{Document, Edge, Edges, Groups, Ix, IxRange, Key, Provenance, Span, Spans, TagSet, ViewId};
-use turbo_analysis_layers::{AbbreviationForm, Abbreviations, Entities, Sentences, Tokens, WordPosTags, Words};
+use turbo_analysis_layers::{
+    AbbreviationForm, Abbreviations, Dependencies, Entities, Lemmas, PosTags, Sentences, Strs, Terms, Tokens,
+    WordDependencies, WordLemmas, WordPosTags, Words,
+};
 use turbo_coref::{MentionKind, Mentions};
-use turbo_entity_linker::codecs;
 use turbo_entity_linker::vocabulary_capture::{
     TermEvidenceKey, VariantCueKind, VocabularyEvidenceSnapshot, VocabularyEvidenceStore,
 };
+use turbo_entity_linker::{LinkedEntities, NilReason, codecs};
 
 /// Which instance a layer under the default name points at.
 #[derive(Clone, Copy, PartialEq)]
@@ -109,6 +112,116 @@ fn words_of_a_second_tokenization_are_not_read_with_the_default_tokens() {
     }
     let read = recorded(&build(Target::Default, &three));
     assert!(read.entries.contains_key(&TermEvidenceKey::new("voltage", "en")), "{:?}", read.entries.keys());
+}
+
+/// A layer with one row for each token or word, which carries no key of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Aligned {
+    Tags,
+    Lemmas,
+    Terms,
+    Dependencies,
+}
+
+fn strs(values: [&str; 3]) -> Strs {
+    let mut out = Strs::default();
+    for value in values {
+        out.push(value);
+    }
+    out
+}
+
+/// `Busbar converts voltage.` cut as `Bus|bar|converts` by default and as
+/// `Busbar|converts|voltage` under `other`, with `tags` over the default cut
+/// and the layer `made` over the one its step read.
+fn two_cuts(words: bool, tags: Option<[&str; 3]>, made: Option<(Aligned, Target)>) -> Document {
+    let mut doc = Document::new("Busbar converts voltage.");
+    doc.add(&Key::DEFAULT, tokens(&[(0, 3), (3, 6), (7, 15)]), Provenance::by("test:tokens")).unwrap();
+    let other = tokens(&[(0, 6), (7, 15), (16, 23)]);
+    doc.add(&Key::<Tokens>::named("other"), other, Provenance::by("test:other")).unwrap();
+    if words {
+        for (key, on) in [
+            (Key::<Words>::DEFAULT, Key::<Tokens>::DEFAULT),
+            (Key::<Words>::named("other"), Key::<Tokens>::named("other")),
+        ] {
+            let step = Provenance { reads: vec![on.id()], ..Provenance::by("test:words") };
+            let mut layer = Words::on(on);
+            for i in 0..3 {
+                layer.push_token(Ix::new(i));
+            }
+            doc.add(&key, layer, step).unwrap();
+        }
+    }
+    let step =
+        |target| if words { reading::<Words>("test:step", target) } else { reading::<Tokens>("test:step", target) };
+    let upos = TagSet::new("upos", &["NOUN", "VERB"]);
+    let add_tags = |doc: &mut Document, tags: [&str; 3], target| {
+        let (tagset, tags) = (upos.clone(), tags.map(|tag| upos.tag(tag).unwrap()).to_vec());
+        if words {
+            doc.add(&Key::DEFAULT, WordPosTags { tagset, tags, prob: None }, step(target)).unwrap();
+        } else {
+            doc.add(&Key::DEFAULT, PosTags { tagset, tags, prob: None }, step(target)).unwrap();
+        }
+    };
+    if let Some(tags) = tags {
+        add_tags(&mut doc, tags, Target::Default);
+    }
+    let Some((layer, target)) = made else { return doc };
+    let lemma = strs(["busbar", "convert", "voltage"]);
+    let ud = TagSet::new("ud", &["nsubj", "root", "obj"]);
+    let relation = ["nsubj", "root", "obj"].map(|tag| ud.tag(tag).unwrap()).to_vec();
+    match (layer, words) {
+        (Aligned::Tags, _) => add_tags(&mut doc, ["NOUN", "VERB", "NOUN"], target),
+        (Aligned::Lemmas, false) => doc.add(&Key::DEFAULT, Lemmas { lemma }, step(target)).unwrap(),
+        (Aligned::Lemmas, true) => doc.add(&Key::DEFAULT, WordLemmas { lemma }, step(target)).unwrap(),
+        (Aligned::Terms, _) => {
+            let surface = strs(["Busbar", "converts", "voltage"]);
+            let terms = Terms { folded: surface.clone(), surface, stem: None, lemma: Some(lemma) };
+            doc.add(&Key::DEFAULT, terms, step(target)).unwrap();
+        }
+        (Aligned::Dependencies, false) => {
+            let head = vec![Some(Ix::new(1)), None, Some(Ix::new(1))];
+            doc.add(&Key::DEFAULT, Dependencies::<Tokens> { head, relation, relations: ud }, step(target)).unwrap();
+        }
+        (Aligned::Dependencies, true) => {
+            let head = vec![Some(Ix::new(1)), None, Some(Ix::new(1))];
+            doc.add(&Key::DEFAULT, WordDependencies { head, relation, relations: ud }, step(target)).unwrap();
+        }
+    }
+    doc
+}
+
+#[test]
+fn rows_for_the_tokens_of_another_tokenization_are_not_read_with_the_default_tokens() {
+    // The tags alone, as a step that read `other` wrote them.
+    let untagged = recorded(&two_cuts(false, None, None));
+    assert!(untagged.entries.contains_key(&TermEvidenceKey::new("busbar", "en")), "{:?}", untagged.entries.keys());
+    assert_eq!(recorded(&two_cuts(false, None, Some((Aligned::Tags, Target::Read)))), untagged);
+    let tagged = recorded(&two_cuts(false, None, Some((Aligned::Tags, Target::Default))));
+    assert_ne!(tagged, untagged, "tags over the default tokens are read");
+
+    // Each other layer beside tags that are over the default tokens.
+    let tags = Some(["NOUN", "NOUN", "VERB"]);
+    for layer in [Aligned::Lemmas, Aligned::Terms, Aligned::Dependencies] {
+        let without = recorded(&two_cuts(false, tags, None));
+        assert_eq!(recorded(&two_cuts(false, tags, Some((layer, Target::Read)))), without, "{layer:?}");
+        assert_ne!(recorded(&two_cuts(false, tags, Some((layer, Target::Default)))), without, "{layer:?} is read");
+    }
+}
+
+#[test]
+fn rows_for_the_words_of_another_tokenization_are_not_read_with_the_default_words() {
+    let untagged = recorded(&two_cuts(true, None, None));
+    assert_eq!(recorded(&two_cuts(true, None, Some((Aligned::Tags, Target::Read)))), untagged);
+    let tagged = recorded(&two_cuts(true, None, Some((Aligned::Tags, Target::Default))));
+    assert_ne!(tagged, untagged, "tags over the default words are read");
+
+    let tags = Some(["NOUN", "NOUN", "VERB"]);
+    for layer in [Aligned::Lemmas, Aligned::Dependencies] {
+        let without = recorded(&two_cuts(true, tags, None));
+        assert_eq!(recorded(&two_cuts(true, tags, Some((layer, Target::Read)))), without, "{layer:?}");
+        assert_ne!(recorded(&two_cuts(true, tags, Some((layer, Target::Default)))), without, "{layer:?} is read");
+    }
 }
 
 #[test]
@@ -221,6 +334,33 @@ fn relations_between_another_entity_layer_relate_no_default_entities() {
     let step = Provenance { on: vec![default.id()], reads: vec![other.id()], ..Provenance::by("test:relations") };
     mixed.add(&Key::DEFAULT, Edges::between(other, default, kinds, [row]), step).unwrap();
     assert_eq!(recorded(&mixed), recorded(&build(Target::Absent)));
+}
+
+#[test]
+fn links_of_the_entities_of_another_layer_link_no_default_entities() {
+    let build = |target: Target| {
+        let mut doc = entity_document();
+        if target != Target::Absent {
+            let links = LinkedEntities {
+                kb_id: vec![None, Some("https://example.org/kb#Protect".into())],
+                provider_id: vec!["kb".into(); 2],
+                canonical_name: vec![String::new(), "Protect".into()],
+                matched_alias: vec![String::new(), "protects".into()],
+                score: vec![0.0, 0.9],
+                nil_reason: vec![Some(NilReason::BelowThreshold), None],
+                nil_cluster: vec![Some(0), None],
+                candidates: vec![Vec::new(); 2],
+            };
+            doc.add(&Key::DEFAULT, links, reading::<Entities>("test:links", target)).unwrap();
+        }
+        doc
+    };
+
+    // One row an entity, so the layer carries no key and only its step says which.
+    assert_eq!(recorded(&build(Target::Read)), recorded(&build(Target::Absent)));
+    let read = recorded(&build(Target::Default));
+    let linked = read.entries.get(&TermEvidenceKey::new("feeder busbar", "en")).expect("the entity is recorded");
+    assert_eq!(linked.existing_links.len(), 1, "{linked:?}");
 }
 
 #[test]

@@ -6,8 +6,8 @@
 //! killed can lose is what came in since the last save; one that stops saves
 //! first.
 
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use tokio::sync::Notify;
@@ -36,31 +36,48 @@ impl SnapshotFile {
         Self { path, saving: Mutex::new(()), changed: Notify::new() }
     }
 
+    /// The trainer directory.
+    pub(super) fn dir(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new(""))
+    }
+
+    pub(super) fn saving(&self) -> MutexGuard<'_, ()> {
+        self.saving.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(super) fn wake(&self) {
         self.changed.notify_one();
     }
 }
 
+/// Why a write failed. Any caller may read the status, so it names no path.
+pub(super) fn reason(error: &TrainerError) -> String {
+    match error {
+        TrainerError::Io { detail, .. } => detail.clone(),
+        other => other.to_string(),
+    }
+}
+
 impl OntologyTrainerRuntime {
-    /// Writes the store to its file when it changed since the last save. The
-    /// store is locked while it is encoded and not while the file is written.
+    /// Writes the store to its file when it changed since the last save, and
+    /// the revisions and settings that did. The store is locked while it is
+    /// cloned, which copies none of it, and not while it is encoded or written.
     /// After a failure the store still counts as changed.
     pub(super) fn save(&self) {
         let Some(file) = &self.file else { return };
-        let _saving = file.saving.lock().unwrap_or_else(PoisonError::into_inner);
-        let bytes = {
+        self.save_records();
+        let _saving = file.saving();
+        let store = {
             let mut inner = self.lock();
             if !inner.unsaved {
                 return;
             }
             inner.unsaved = false;
-            inner.store.encode_snapshot()
+            inner.store.clone()
         };
-        let error = VocabularyEvidenceStore::write_snapshot(&file.path, &bytes).err().map(|e| match e {
-            // Any caller may read the status, so it names no path.
-            TrainerError::Io { detail, .. } => detail,
-            other => other.to_string(),
-        });
+        let bytes = store.encode_snapshot();
+        drop(store);
+        let error = VocabularyEvidenceStore::write_snapshot(&file.path, &bytes).err().map(|e| reason(&e));
         let mut inner = self.lock();
         inner.unsaved |= error.is_some();
         let before = std::mem::replace(&mut inner.snapshot_error, error.clone());
@@ -82,10 +99,15 @@ impl OntologyTrainerRuntime {
         }
     }
 
+    fn needs_save(&self) -> bool {
+        let inner = self.lock();
+        inner.unsaved || inner.records_unsaved()
+    }
+
     async fn keep_saved(self: Arc<Self>) {
         let Some(file) = &self.file else { return };
         loop {
-            while !self.lock().unsaved {
+            while !self.needs_save() {
                 file.changed.notified().await;
             }
             let began = Instant::now();
@@ -110,10 +132,11 @@ impl Keeper {
         Self { runtime, task }
     }
 
-    /// Ends the task and saves what is not saved yet. Called after the calls
-    /// have ended.
+    /// Ends the task, waits for the training run that goes, and saves what is
+    /// not saved yet. Called after the calls have ended.
     pub(crate) async fn stop(&mut self) {
         self.task.shutdown().await;
+        self.runtime.finish_runs().await;
         self.runtime.save_off_thread().await;
         let inner = self.runtime.lock();
         if let (true, Some(e)) = (inner.unsaved, &inner.snapshot_error) {

@@ -1,4 +1,4 @@
-//! Deterministic binary snapshot decoder (`TEVS0001`) for [`super::VocabularyEvidenceStore`].
+//! Deterministic binary snapshot decoder (`TEVS0002`) for [`super::VocabularyEvidenceStore`].
 
 use std::collections::BTreeMap;
 
@@ -156,7 +156,7 @@ pub(super) fn decode_store_bytes(bytes: &[u8]) -> Result<VocabularyEvidenceStore
     let mut r = BinReader::new(bytes);
     let magic = r.take(8)?;
     if magic != MAGIC {
-        return Err(bad_snap("unrecognized snapshot header magic (expected TEVS0001)"));
+        return Err(bad_snap("unrecognized snapshot header magic (expected TEVS0002)"));
     }
     let snapshot_version = r.u64()?;
     let documents_ingested = r.u64()?;
@@ -171,6 +171,14 @@ pub(super) fn decode_store_bytes(bytes: &[u8]) -> Result<VocabularyEvidenceStore
         allowed_kinds.push(PiiKindPolicy { kind: r.string()?, permission_ref: r.string()? });
     }
     let pii_filter = PiiFilterConfig { enabled, global_permission_ref, allowed_kinds };
+
+    let mut documents = BTreeMap::new();
+    for _ in 0..r.len()? {
+        let (id, seq) = (r.string()?, r.u64()?);
+        if seq == 0 || seq > next_doc_seq || documents.insert(id, seq).is_some() {
+            return Err(bad_snap("invalid or repeated document in snapshot"));
+        }
+    }
 
     let entry_count = r.len()?;
     let mut entries = BTreeMap::new();
@@ -189,6 +197,7 @@ pub(super) fn decode_store_bytes(bytes: &[u8]) -> Result<VocabularyEvidenceStore
         next_doc_seq,
         default_language,
         pii_filter,
+        documents,
         entries,
     )
 }
@@ -203,7 +212,16 @@ fn decode_entry(r: &mut BinReader<'_>) -> Result<TermEvidenceEntry, TrainerError
     for _ in 0..surf_len {
         surface_counts.insert(r.string()?, r.u64()?);
     }
-    let (term_count, doc_frequency, last_doc_seq) = (r.u64()?, r.u64()?, r.u64()?);
+    let (term_count, doc_frequency) = (r.u64()?, r.u64()?);
+    let docs_len = r.len()?;
+    let mut docs: Vec<(u64, bool)> = Vec::with_capacity(docs_len.min(16));
+    for _ in 0..docs_len {
+        let row = (r.u64()?, r.bool()?);
+        if docs.last().is_some_and(|last| last.0 >= row.0) {
+            return Err(bad_snap("documents of a term out of order in snapshot"));
+        }
+        docs.push(row);
+    }
     let ptr_len = r.len()?;
     let mut pointers = Vec::with_capacity(ptr_len.min(16));
     for _ in 0..ptr_len {
@@ -224,7 +242,8 @@ fn decode_entry(r: &mut BinReader<'_>) -> Result<TermEvidenceEntry, TrainerError
         surface_counts,
         term_count,
         doc_frequency,
-        last_doc_seq,
+        docs,
+        sent_again: false,
         pointers,
         best_context,
         entity_kinds,

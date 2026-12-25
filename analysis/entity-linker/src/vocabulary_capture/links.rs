@@ -8,7 +8,7 @@ use crate::similarity::fold_alias;
 use super::cluster::{CandidateCluster, cosine_sim};
 use super::config::TrainerConfig;
 use super::revision_types::{ConceptStatus, DecisionEvidence, DecisionKind, OntologyConcept};
-use super::types::{BroaderCueKind, SyntacticBroaderCue, TermEvidenceEntry};
+use super::types::{BroaderCueKind, SyntacticBroaderCue, TermEvidenceEntry, VocabularyEvidenceSnapshot};
 
 pub(super) fn build_revision_label_map(concepts: &[OntologyConcept]) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
@@ -214,6 +214,37 @@ pub(super) fn concept_embedding_passage(c: &OntologyConcept) -> String {
     } else {
         let defs: Vec<&str> = c.definitions.iter().map(|d| d.text.as_str()).collect();
         format!("{head}: {}", defs.join(" "))
+    }
+}
+
+/// Takes the name of a tagged concept out of the evidence of others. The tag
+/// is on that concept only, so whoever redacts by a concept's own tags would
+/// keep the name in the rows of a concept that links to it. The row still says
+/// what kind of link it is and which concept it leads to.
+pub(super) fn withhold_tagged_names(concepts: &mut [OntologyConcept], snapshot: &VocabularyEvidenceSnapshot) {
+    let tagged_iris: BTreeSet<String> =
+        concepts.iter().filter(|c| !c.pii_tags.is_empty()).map(|c| c.iri.clone()).collect();
+    let tagged_terms: BTreeSet<&str> = snapshot
+        .entries
+        .values()
+        .filter(|entry| !entry.pii_tags.is_empty())
+        .map(|entry| entry.key.folded_surface.as_str())
+        .collect();
+    for concept in concepts {
+        let untagged = concept.pii_tags.is_empty();
+        for row in &mut concept.evidence {
+            let Some((reason, surface)) = row.detail.split_once(": ") else { continue };
+            let tagged_term = tagged_terms.contains(fold_alias(surface).as_str());
+            let withheld = match row.decision {
+                DecisionKind::BroaderLink | DecisionKind::RelatedLink => {
+                    tagged_term || tagged_iris.contains(&row.value)
+                }
+                _ => untagged && tagged_term,
+            };
+            if withheld {
+                row.detail = reason.to_owned();
+            }
+        }
     }
 }
 
