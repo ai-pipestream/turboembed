@@ -95,6 +95,34 @@ fn a_word_in_a_line_without_capitals_is_no_place() {
 }
 
 #[test]
+fn a_name_of_ordinary_words_needs_evidence_in_a_line_without_capitals() {
+    check(&[
+        // A paragraph with hard line breaks has such lines in any text.
+        (
+            "He walked for hours and then\nsat down by the little rock near the\nbowling green, where the port said\n\
+             nothing of ships. Later he went home.",
+            &[],
+        ),
+        ("officials at the port said the ship was late.", &[]),
+        ("the captain in port said that it was late.", &[]),
+        ("the swift current took him under the southern cross.", &[]),
+        ("we fished the trout river and the pine creek behind the west bend.", &[]),
+        ("their winter haven has the grand rapids of the river", &[]),
+        ("my tho was that it would rain", &[]),
+        ("dio el paso; le chant des moines", &[]),
+        ("i live in little rock", &["little rock"]),
+        ("flights to grand rapids, a hotel in el paso", &["grand rapids", "el paso"]),
+        ("she grew up in new haven’s suburbs, not in port said, egypt", &["new haven", "port said"]),
+        ("little rock, arkansas is hot", &["little rock"]),
+        ("moved from oslo to bowling green", &["oslo", "bowling green"]),
+        // Nobody writes these for anything else.
+        ("i love salt lake city and baton rouge", &["salt lake city", "baton rouge"]),
+        // With capitals it is a name.
+        ("Little Rock is hot. Port Said is hotter.", &["Little Rock", "Port Said"]),
+    ]);
+}
+
+#[test]
 fn a_place_is_found_before_its_possessive() {
     check(&[
         ("Oslo's harbour and São Paulo’s parks", &["Oslo", "São Paulo"]),

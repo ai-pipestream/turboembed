@@ -1384,7 +1384,9 @@ In what a release holds:
 - The place-name step finds places in a line without capitals (`i moved to
   austin, texas last year`, `my sister lives in new york now`), where a
   name of one word needs evidence of a place; `in nice weather` and
-  `skills in reading` still give none (#5074).
+  `skills in reading` still give none (#5074). A name made of ordinary
+  words needs evidence there too: `i live in little rock` gives the city,
+  and `sat down by the little rock` gives none.
 - The dependency parser takes a sentence of any length, in the gRPC steps
   and in the native API. Its time and memory grew with the cube of the
   words: a sentence of 960 words took 2 GB, one of 2,400 stopped the

@@ -865,11 +865,13 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   of the name after it (`the Sydney Melbourne route`);
 - in a line with no capital at all, a name of one word needs the evidence
   above, or `to` before it (`i moved to austin, texas`, `from london to
-  paris`), and a name of more words is found as it stands (`my sister
-  lives in new york`). A common word needs more than `in` or `from`, so
-  `in nice weather` and `skills in reading` hold no place, and `reading,
-  pennsylvania` does; words that describe a thing (`a long beach`) need
-  evidence too, and `the boston globe` is a newspaper here as well;
+  paris`). So does a name made of ordinary words (`i live in little rock`,
+  not `by the little rock`), since most lines of a paragraph with hard
+  line breaks have no capital either. Any other name of more words is
+  found as it is (`my sister lives in new york`). A common word needs
+  more than `in` or `from`, so `in nice weather` and `skills in reading`
+  hold no place, and `reading, pennsylvania` does. `the boston globe` is a
+  newspaper here as well;
 - a name also ends before a possessive `'s` (`Oslo's harbour`).
 
 A name that needs evidence and has none is left out, large city or not
@@ -877,7 +879,16 @@ A name that needs evidence and has none is left out, large city or not
 rare family name for the place where the text has no title or first name
 with it, and the place that starts the name of a team (`the Chicago
 Bulls`), which no common word gives away. A learned entity step tells
-those apart.
+those apart. Four more cases that the words do not settle:
+
+- `through` is no evidence, so in a text with `Jack London` the city in `we
+  drove through London` is left out;
+- a verb or a noun that is also a first name takes the place after it for
+  a person's name (`Mark London on your map`, `Hope London stays dry`);
+- a headline that writes every word with a capital can look like the name
+  of an organisation (`Flights To London Post Record Delays`);
+- `at` is evidence for a word that is no first name, also in `good at
+  Reading`.
 
 Several steps match text as written and so read the cased view: the
 rule sentence step (`turbo-sentdetect:rules`), the place-name step

@@ -4,10 +4,15 @@
 //! evidence that no word has (`in reading` and `from nice` are as often the
 //! words). A line with one capital is not one of these: a writer who uses
 //! them writes `Nice` for the city.
+//!
+//! A line inside a paragraph with hard line breaks often has no capital
+//! either, so a name of more words needs evidence too when all of them are
+//! ordinary words ([`super::ordinary`]).
 
 use super::Verdict;
 use super::around::{has, word_before};
 use super::evidence::{Evidence, evidence_without_capitals};
+use super::ordinary::ordinary;
 use super::organisation::organisation_after_without_capitals;
 
 /// The lines of a text, asked in order whether they hold a capital, so
@@ -39,73 +44,24 @@ impl<'t> Lines<'t> {
 /// Catalan (`la victoria`, `el centro`, `són la`).
 const ARTICLES: [&str; 7] = ["el", "la", "las", "le", "les", "los", "son"];
 
-/// The names among those that stand in English texts, too.
-const NO_ARTICLES: [&str; 3] = ["el paso", "las vegas", "los angeles"];
+/// The names among those that stand in English texts, too, and are no words
+/// of theirs in another language that texts often have.
+const NO_ARTICLES: [&str; 2] = ["las vegas", "los angeles"];
 
-/// The names of more words that describe a thing in lower case (`the long
-/// beach`, `a green river`), and so need evidence as a word does. Read out
-/// of the bundled table by hand, among its keys of common English words.
-/// Sorted by bytes.
-const DESCRIPTIONS: [&str; 47] = [
-    "as salt",
-    "battle creek",
-    "bay city",
-    "black river",
-    "broken hill",
-    "can tho",
-    "capitol hill",
-    "central coast",
-    "cold bay",
-    "coral springs",
-    "crescent city",
-    "deer lake",
-    "eagle pass",
-    "elephant island",
-    "false pass",
-    "formerly proven",
-    "fox bay",
-    "garden city",
-    "gold coast",
-    "grand canyon",
-    "great falls",
-    "green bay",
-    "green river",
-    "half way tree",
-    "halfway tree",
-    "iron mountain",
-    "island lake",
-    "lake city",
-    "long beach",
-    "may pen",
-    "meadow lake",
-    "mountain village",
-    "national city",
-    "north bay",
-    "north shore",
-    "red deer",
-    "red devil",
-    "red lake",
-    "rock hill",
-    "rock island",
-    "sand point",
-    "south bend",
-    "spring hill",
-    "state college",
-    "three springs",
-    "truth or consequences",
-    "twin falls",
-];
+/// American cities whose names are ordinary words of another language (`el
+/// paso`, the step, in Spanish; `des moines`, of the monks, in French), and
+/// so need evidence as `little rock` does.
+const FOREIGN_WORDS: [&str; 2] = ["des moines", "el paso"];
 
 /// What the name of match key `key`, of more words than one, is.
 pub(super) fn name_of_words(key: &str) -> Name {
     let article = key.split(' ').next().is_some_and(|w| ARTICLES.contains(&w)) && !NO_ARTICLES.contains(&key);
-    // `in hot springs` is a bath as often as the city.
-    if article || key == "hot springs" {
-        Name::CommonWord
-    } else if DESCRIPTIONS.binary_search(&key).is_ok() {
+    if FOREIGN_WORDS.contains(&key) {
         Name::Word
+    } else if article {
+        Name::CommonWord
     } else {
-        Name::Words
+        ordinary(key).unwrap_or(Name::Words)
     }
 }
 
@@ -118,7 +74,7 @@ pub(super) enum Name {
     CommonWord,
     /// A first name that is common, but for the few that are seldom one.
     Given,
-    /// Any other word, or more of them that describe a thing.
+    /// Any other word, or more ordinary words (`little rock`).
     Word,
 }
 
@@ -144,21 +100,6 @@ pub(super) fn verdict(name: Name, before: &str, after: &str) -> Verdict {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BUNDLED_TABLE, Folder};
-
-    #[test]
-    fn the_names_that_describe_a_thing_are_sorted_keys_of_the_bundled_table() {
-        let mut folder = Folder::new();
-        let mut keys = std::collections::HashSet::new();
-        for line in BUNDLED_TABLE.lines().filter(|l| !l.starts_with('#')) {
-            let f: Vec<&str> = line.split(';').collect();
-            keys.extend(std::iter::once(f[2]).chain(f[3].split('|')).map(|n| folder.fold(n)));
-        }
-        assert!(DESCRIPTIONS.windows(2).all(|w| w[0] < w[1]), "sorted and unique");
-        for name in DESCRIPTIONS.iter().chain(&NO_ARTICLES).chain(&["hot springs"]) {
-            assert!(keys.contains(*name), "{name:?} is no key");
-        }
-    }
 
     #[test]
     fn each_line_is_asked_for_its_own_capitals() {

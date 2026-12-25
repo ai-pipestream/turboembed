@@ -48,6 +48,7 @@ use turbo_glossary_layers::EntryIx;
 mod around;
 mod evidence;
 mod no_capitals;
+mod ordinary;
 mod organisation;
 mod person;
 
