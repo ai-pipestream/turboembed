@@ -64,6 +64,9 @@ enum LayerErrorKind
   LAYER_ERROR_KIND_SOURCE = 14;
   LAYER_ERROR_KIND_LIMIT = 15;
   LAYER_ERROR_KIND_BUSY = 16;
+  // The step needs something the server was started without, such as the
+  // exchange rates of turbo-numeric:converted-money. TURBO_E_INVALID_STATE.
+  LAYER_ERROR_KIND_UNCONFIGURED = 17;
 }
 
 // A sanitized layer error: the kind, the turbo status a client routes
@@ -77,8 +80,8 @@ message LayerError
   int32 turbo_code = 2;
   // The layer instance the error names, when it names one.
   optional LayerInstanceRef layer = 3;
-  // The annotator's registered name, for ANNOTATOR, PANIC, LIMIT and
-  // BUSY.
+  // The annotator's registered name, for ANNOTATOR, PANIC, LIMIT, BUSY
+  // and UNCONFIGURED.
   string annotator = 4;
 }
 
@@ -754,6 +757,11 @@ message EntityAnnotation
   repeated EntityVote votes = 7;
   optional string iri = 8;
   optional string scheme = 9;
+  // The ISO 3166-1 alpha-2 code of the country an entity of
+  // turbo-geo:countries names: that of a country ("Australia"), a region
+  // ("Queensland") or a nationality word ("Australian"). Unset for a city,
+  // whose country is in the turbo:locations layer.
+  optional string country_code = 10;
 }
 
 message RelationAnnotation
@@ -858,6 +866,39 @@ message MoneyAnnotation
   string coefficient = 3;
   int32 scale = 4;
   string plain_amount = 5;
+  // Why an amount of turbo-numeric:region-aware-money has its currency:
+  // "written" when the text names it (US$50, 50 AUD, 50 euros), "region"
+  // for a sign of several currencies read by the country that won the vote
+  // ($50 in a text about Australia), and "default" for one that is read as
+  // the best known of its currencies ($50 with no such country). Unset for
+  // an amount of any other step.
+  optional string currency_source = 6;
+  // For an amount of turbo-numeric:converted-money: the currency the text
+  // has it in, the rate it is converted at in target units for one source
+  // unit, and the day that rate was published (yyyy-MM-dd). The amount of
+  // the text is the one on the same span in the default turbo:money layer.
+  optional string source_currency = 7;
+  optional string rate = 8;
+  optional string rate_date = 9;
+}
+
+// What turbo-numeric:converted-money did with a document
+// (turbo:money-rates).
+message MoneyRatesAnnotation
+{
+  // The currency the request asks for, as an ISO 4217 code.
+  string target_currency = 1;
+  // Where the date of the conversion is from: "document" for the
+  // document's own, "request" for MoneyConversion.date_for_undated, and
+  // "none" when there is neither and so no amount is converted.
+  string date_source = 2;
+  // That date (yyyy-MM-dd); unset for "none".
+  optional string date = 3;
+  // How many amounts are converted.
+  uint32 converted = 4;
+  // How many amounts have no rate at that date: a currency that is not in
+  // the table, or a day it does not reach.
+  uint32 without_rate = 5;
 }
 
 message QuantityAnnotation
@@ -931,6 +972,11 @@ message RegionVote
 {
   string country_code = 1;
   double share = 2;
+  // Whether turbo-geo:document-region takes this country for the one the
+  // document is about: it leads the next one by 0.25 of all votes or more.
+  // Set for the votes of that step alone; false on each of them when no
+  // country leads by as much.
+  optional bool winner = 3;
 }
 
 message LanguageAnnotation
@@ -2281,5 +2327,7 @@ message TypedAnnotation
     TokenArcAnnotation token_arc = 101;
     // turbo:concepts (#4578).
     ConceptTagAnnotation concept_tag = 102;
+    // turbo:money-rates (#5091).
+    MoneyRatesAnnotation money_rates = 103;
   }
 }

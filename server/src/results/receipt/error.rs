@@ -33,7 +33,9 @@ pub fn kind_code(kind: LayerErrorKind) -> i32 {
         K::Limit => TURBO_E_CAPACITY,
         K::Busy => TURBO_E_BUSY,
         K::Panic => TURBO_E_PANIC,
-        K::Missing | K::Duplicate | K::Clash | K::Misaligned | K::Unaligned | K::Pipeline => TURBO_E_INVALID_STATE,
+        K::Missing | K::Duplicate | K::Clash | K::Misaligned | K::Unaligned | K::Pipeline | K::Unconfigured => {
+            TURBO_E_INVALID_STATE
+        }
         K::Bounds | K::Invalid | K::Offset | K::Source => TURBO_E_INVALID_ARGUMENT,
     }
 }
@@ -60,11 +62,18 @@ pub fn kind_name(kind: LayerErrorKind) -> &'static str {
         K::Source => "source bytes",
         K::Limit => "over a limit",
         K::Busy => "no session free",
+        K::Unconfigured => "the server is started without what the step needs",
     }
 }
 
 fn panicked(detail: &str) -> bool {
     detail.starts_with("panic:")
+}
+
+/// Whether `detail` is that of a step the operator has not given what it
+/// needs: a constant of the step, compared whole.
+fn unconfigured(detail: &str) -> bool {
+    detail == turbo_numeric::NO_RATES
 }
 
 /// The sanitized form of a live analysis error.
@@ -80,6 +89,7 @@ pub fn of_error(e: &Error) -> LayerError {
         Error::Invalid { layer, .. } => make(K::Invalid, Some(key_ref(*layer)), ""),
         Error::Pipeline(_) => make(K::Pipeline, None, ""),
         Error::Annotator { annotator, detail } if panicked(detail) => make(K::Panic, None, annotator),
+        Error::Annotator { annotator, detail } if unconfigured(detail) => make(K::Unconfigured, None, annotator),
         Error::Annotator { annotator, .. } => make(K::Annotator, None, annotator),
         Error::OverLimit { annotator, limit, .. } if turbo_analysis::error::known_limit(limit).is_some() => {
             make(K::Limit, None, annotator)
@@ -105,6 +115,7 @@ pub fn of_record(e: &ErrorRecord) -> LayerError {
         ErrorRecord::Invalid { layer, .. } => make(K::Invalid, Some(record_ref(layer)), ""),
         ErrorRecord::Pipeline(_) => make(K::Pipeline, None, ""),
         ErrorRecord::Annotator { annotator, detail } if panicked(detail) => make(K::Panic, None, annotator),
+        ErrorRecord::Annotator { annotator, detail } if unconfigured(detail) => make(K::Unconfigured, None, annotator),
         ErrorRecord::Annotator { annotator, .. } => make(K::Annotator, None, annotator),
         ErrorRecord::OverLimit { annotator, limit, .. } if turbo_analysis::error::known_limit(limit).is_some() => {
             make(K::Limit, None, annotator)

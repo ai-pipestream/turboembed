@@ -1,21 +1,21 @@
 //! Numeric, temporal, and geographic layer projections
-//! (`Numbers`, `Ordinals`, `Money`, `Quantities`, `Temporals`, `Times`,
-//! `DocumentDate`, `Locations`, `Containment`, and `Regions`).
+//! (`Numbers`, `Ordinals`, `Quantities`, `Temporals`, `Times`,
+//! `DocumentDate`, `Locations` and `Containment`; `layers_money` has
+//! `Money`, `MoneyRates` and `Regions`).
 
 use std::any::TypeId;
 
 use turbo_analysis::{Ix, KeyId, Layer};
 use turbo_analysis_layers::{
-    Containment, DocumentDate, Money, Multiplier, NumberNotation, Numbers, Ordinals, Quantities, Regions, ScaleMarker,
-    Temporals, Times,
+    Containment, DocumentDate, Multiplier, NumberNotation, Numbers, Ordinals, Quantities, ScaleMarker, Temporals, Times,
 };
 use turbo_geo::Locations;
 
 use super::{ProjectionCx, build_layer};
 use crate::proto::result::typed_annotation::Value;
 use crate::proto::result::{
-    ContainmentChain, DocumentDateAnnotation, MoneyAnnotation, NumberAnnotation, OrdinalAnnotation, PlaceAncestorProto,
-    PlaceResolution, QuantityAnnotation, RegionVote, TemporalAnnotation, TimeAnnotation, TypedAnnotation, TypedLayer,
+    ContainmentChain, DocumentDateAnnotation, NumberAnnotation, OrdinalAnnotation, PlaceAncestorProto, PlaceResolution,
+    QuantityAnnotation, TemporalAnnotation, TimeAnnotation, TypedAnnotation, TypedLayer,
 };
 use crate::results::wire_names;
 
@@ -85,28 +85,6 @@ pub(crate) fn project_domain_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Opt
                         value: Some(Value::Ordinal(OrdinalAnnotation {
                             base: l.base[i].name().to_owned(),
                             offset: l.offset[i],
-                        })),
-                    }
-                })
-                .collect()
-        }));
-    }
-    if ty == TypeId::of::<Money>() {
-        return Some(build_layer::<Money>(cx, key, |cx, l, mref| {
-            let mref = mref.map(ToOwned::to_owned);
-            (0..l.len())
-                .map(|i| {
-                    let ix = Ix::new(i as u32);
-                    TypedAnnotation {
-                        spans: cx.project_spans(&l.spans, ix),
-                        probability: None,
-                        model_ref: mref.clone(),
-                        value: Some(Value::Money(MoneyAnnotation {
-                            currency: l.currency[i].as_str().to_owned(),
-                            negative: l.negative[i],
-                            coefficient: l.coefficient.get(i).to_owned(),
-                            scale: l.scale[i],
-                            plain_amount: l.amount(ix).to_plain_string(),
                         })),
                     }
                 })
@@ -267,21 +245,5 @@ pub(crate) fn project_domain_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Opt
                 .collect()
         }));
     }
-    if ty == TypeId::of::<Regions>() {
-        return Some(build_layer::<Regions>(cx, key, |_, l, mref| {
-            let mref = mref.map(ToOwned::to_owned);
-            l.iter()
-                .map(|v| TypedAnnotation {
-                    spans: Vec::new(),
-                    probability: Some(v.share),
-                    model_ref: mref.clone(),
-                    value: Some(Value::RegionVote(RegionVote {
-                        country_code: v.country_code().to_owned(),
-                        share: v.share,
-                    })),
-                })
-                .collect()
-        }));
-    }
-    None
+    super::layers_money::project_money_layer(cx, key)
 }

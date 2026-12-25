@@ -13,6 +13,11 @@ pub(super) fn step_message(step: &str, err: &turbo_analysis::Error, kind: LayerE
         {
             format!("step '{step}' failed: over its {limit} {max}, got {got}")
         }
+        turbo_analysis::Error::Annotator { detail, .. } if detail == turbo_numeric::NO_RATES => {
+            format!(
+                "step '{step}' failed: the server has no exchange rates; its operator gives it a file of them with --exchange-rates"
+            )
+        }
         _ => format!("step '{step}' failed: {}", kind_name(kind)),
     }
 }
