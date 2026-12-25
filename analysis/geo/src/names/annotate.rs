@@ -102,7 +102,7 @@ impl Annotator for NameAnnotator {
         let names = self.finder.matcher.fingerprint() ^ self.finder.keys() as u64;
         match self.policy {
             NamePolicy::All => names,
-            NamePolicy::Prose => turbo_analysis::Fnv1a::with_seed(names).str("prose-12").finish(),
+            NamePolicy::Prose => turbo_analysis::Fnv1a::with_seed(names).str("prose-13").finish(),
         }
     }
 }

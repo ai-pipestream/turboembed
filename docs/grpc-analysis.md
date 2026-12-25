@@ -885,10 +885,15 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   above, or `to` before it (`i moved to austin, texas`, `from london to
   paris`). So does a name made of ordinary words (`i live in little rock`,
   not `by the little rock`), since most lines of a paragraph with hard
-  line breaks have no capital either. Any other name of more words is
-  found as it is (`my sister lives in new york`). A common word needs
-  more than `in` or `from`, so `in nice weather` and `skills in reading`
-  hold no place, and `reading, pennsylvania` does. `the boston globe` is a
+  line breaks have no capital either, and so does one that is also a
+  phrase of another language or a person's name (`terre haute`, `prince
+  george`). A name that starts with an article of Spanish or French, or is
+  a word of another language, needs it from English words: `i live in la
+  paz` has the city, and `vive en la paz` and `en paro` have none. Any
+  other name of more words is found as it is (`my sister lives in new
+  york`), but not after `a` (`a new york minute`). A common word needs more
+  than `in` or `from`, so `in nice weather` and `skills in reading` hold no
+  place, and `reading, pennsylvania` does. `the boston globe` is a
   newspaper here as well;
 - a name also ends before a possessive `'s` (`Oslo's harbour`).
 

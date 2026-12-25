@@ -10,7 +10,7 @@ use super::no_capitals::Name;
 /// `names/common_words.rs`, under the permissive notice in
 /// docs/licences.md). The keys are this repository's own, the lists are
 /// not copied. Sorted by bytes.
-const ORDINARY: [&str; 169] = [
+const ORDINARY: [&str; 166] = [
     "arctic bay",
     "as salt",
     "baker lake",
@@ -92,8 +92,6 @@ const ORDINARY: [&str; 169] = [
     "key west",
     "king salmon",
     "kitty hawk",
-    "la grange",
-    "la union",
     "lake city",
     "little current",
     "little rock",
@@ -147,7 +145,6 @@ const ORDINARY: [&str; 169] = [
     "salt lake city",
     "sand point",
     "savanna la mar",
-    "son la",
     "south bend",
     "southern cross",
     "spring hill",

@@ -56,7 +56,7 @@ mod person;
 use around::{has, word_before};
 use evidence::{Evidence, evidence, region_after};
 use large::is_large;
-use no_capitals::{Lines, Name, name_of_words};
+use no_capitals::{Lines, Name, foreign_word, name_of_words};
 use organisation::organisation_after;
 use person::{first_name_before, is_family_name, is_first_name, title_before};
 
@@ -297,6 +297,8 @@ fn verdict_without_capitals(finder: &NameFinder<'_>, text: &str, c: &Candidate) 
         name_of_words(key)
     } else if text[c.span.range()].chars().nth(2).is_none() {
         return Verdict::No;
+    } else if let Some(name) = foreign_word(key) {
+        name
     } else if has(&SELDOM_PERSONS, key) {
         Name::Word
     } else if OTHER_LANGUAGES.binary_search(&key).is_ok() {

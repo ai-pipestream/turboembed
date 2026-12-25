@@ -48,20 +48,68 @@ const ARTICLES: [&str; 7] = ["el", "la", "las", "le", "les", "los", "son"];
 /// of theirs in another language that texts often have.
 const NO_ARTICLES: [&str; 2] = ["las vegas", "los angeles"];
 
-/// American cities whose names are ordinary words of another language (`el
-/// paso`, the step, in Spanish; `des moines`, of the monks, in French), and
-/// so need evidence as `little rock` does.
-const FOREIGN_WORDS: [&str; 2] = ["des moines", "el paso"];
+/// Names of more words that are ordinary words of another language (`el
+/// paso`, the step, in Spanish; `terre haute`, high ground, in French), or
+/// that a person, a saint or an English sentence has too (`prince george
+/// was born`, `alice springs up`), and so need evidence as `little rock`
+/// does. Names that are most often the place in texts with labelled names
+/// are not among them (`rio grande`, `belo horizonte`, `st. paul`).
+const PHRASES: [&str; 18] = [
+    "alice springs",
+    "casa grande",
+    "des moines",
+    "eau claire",
+    "el paso",
+    "fond du lac",
+    "monte plata",
+    "nueve de julio",
+    "piedras negras",
+    "prince albert",
+    "prince george",
+    "prince rupert",
+    "spanish town",
+    "st george",
+    "st joseph",
+    "terre haute",
+    "treinta y tres",
+    "victoria falls",
+];
+
+/// Names of one word that are words of another language, too, after a
+/// preposition of it (`en paro`, out of work, in Spanish; `en lille`, a
+/// little one, in Danish).
+const FOREIGN: [&str; 15] = [
+    "adrar", "amarillo", "bata", "bodo", "boli", "cali", "gode", "jau", "jima", "kobe", "lille", "medan", "minna",
+    "paro", "vera",
+];
+
+/// Those that follow `in`, too, which is also a word of Italian, German and
+/// Dutch (`in nome della legge`, `in alta stagione`).
+const FOREIGN_AFTER_IN: [&str; 4] = ["alta", "nome", "salto", "tete"];
+
+/// The words of [`PLACE_WORDS`](super::evidence::PLACE_WORDS) that are not
+/// English.
+const FOREIGN_PREPOSITIONS: [&str; 7] = ["en", "\u{e0}", "em", "nach", "aus", "naar", "uit"];
 
 /// What the name of match key `key`, of more words than one, is.
 pub(super) fn name_of_words(key: &str) -> Name {
     let article = key.split(' ').next().is_some_and(|w| ARTICLES.contains(&w)) && !NO_ARTICLES.contains(&key);
-    if FOREIGN_WORDS.contains(&key) {
+    if PHRASES.contains(&key) {
         Name::Word
     } else if article {
-        Name::CommonWord
+        Name::Foreign
     } else {
         ordinary(key).unwrap_or(Name::Words)
+    }
+}
+
+/// What the name of match key `key`, of one word, is in another language,
+/// `None` when it is no word of one.
+pub(super) fn foreign_word(key: &str) -> Option<Name> {
+    if FOREIGN_AFTER_IN.contains(&key) {
+        Some(Name::CommonWord)
+    } else {
+        FOREIGN.contains(&key).then_some(Name::Foreign)
     }
 }
 
@@ -74,6 +122,9 @@ pub(super) enum Name {
     CommonWord,
     /// A first name that is common, but for the few that are seldom one.
     Given,
+    /// A word of another language, or more of them that start with an
+    /// article (`la paz`): evidence only in an English text.
+    Foreign,
     /// Any other word, or more ordinary words (`little rock`).
     Word,
 }
@@ -90,6 +141,9 @@ pub(super) fn verdict(name: Name, before: &str, after: &str) -> Verdict {
     match evidence_without_capitals(before, after) {
         Evidence::Sure => Verdict::Place,
         _ if name == Name::CommonWord => Verdict::No,
+        _ if name == Name::Foreign && word_before(before).is_some_and(|w| FOREIGN_PREPOSITIONS.contains(&w)) => {
+            Verdict::No
+        }
         Evidence::Strong => Verdict::Place,
         _ if name == Name::Given => Verdict::DoubtfulPerson,
         Evidence::Weak => Verdict::Place,
@@ -100,6 +154,21 @@ pub(super) fn verdict(name: Name, before: &str, after: &str) -> Verdict {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{BUNDLED_TABLE, Folder};
+
+    #[test]
+    fn the_words_of_other_languages_are_keys_of_the_bundled_table() {
+        let mut folder = Folder::new();
+        let mut keys = std::collections::HashSet::new();
+        for line in BUNDLED_TABLE.lines().filter(|l| !l.starts_with('#')) {
+            let f: Vec<&str> = line.split(';').collect();
+            keys.extend(std::iter::once(f[2]).chain(f[3].split('|')).map(|n| folder.fold(n)));
+        }
+        for name in PHRASES.iter().chain(&FOREIGN).chain(&FOREIGN_AFTER_IN).chain(&NO_ARTICLES) {
+            assert!(keys.contains(*name), "{name:?} is no key");
+        }
+        assert!(FOREIGN_PREPOSITIONS.iter().all(|w| super::super::evidence::PLACE_WORDS.contains(w)));
+    }
 
     #[test]
     fn each_line_is_asked_for_its_own_capitals() {

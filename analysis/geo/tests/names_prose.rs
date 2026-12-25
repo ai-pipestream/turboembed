@@ -123,6 +123,19 @@ fn a_name_of_ordinary_words_needs_evidence_in_a_line_without_capitals() {
 }
 
 #[test]
+fn a_word_of_another_language_needs_english_around_it_in_a_line_without_capitals() {
+    check(&[
+        ("em nome da empresa, in nome della legge, en salto alto", &[]),
+        ("vive en paro; en amarillo; en lille by", &[]),
+        ("nueve de julio, treinta y tres años, une eau claire, la casa grande", &[]),
+        ("prince george was born. alice springs up. victoria falls asleep.", &[]),
+        ("vive en la paz, y en las cruces", &[]),
+        ("i live in la paz, near le havre, and work in la crosse", &["la paz", "le havre", "la crosse"]),
+        ("i moved to prince george; in lille, from amarillo", &["prince george", "lille", "amarillo"]),
+    ]);
+}
+
+#[test]
 fn a_place_is_found_before_its_possessive() {
     check(&[
         ("Oslo's harbour and São Paulo’s parks", &["Oslo", "São Paulo"]),
