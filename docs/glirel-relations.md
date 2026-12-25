@@ -214,7 +214,10 @@ reuse its capacity. Scratch belongs to the caller, so concurrent requests
 use separate scratch while sharing immutable heads. The allocating methods
 remain available for callers that want an owned result immediately.
 
-The ordinary relation pass reuses scratch across its head stages. The
+The ordinary relation pass reuses scratch across its head stages, and it and
+the allocating methods leave it to the next call. A projection of at least
+8 Mi multiply-adds is split over up to four threads, fewer when
+`TURBO_CPU_THREADS` says so. The
 `reused_head_buffers` test checks warmed LSTM, entity and pair-logit calls
 with changing row counts, including empty inputs. This is an allocation
 check on the stored reduced reference fixture, not a throughput claim for
