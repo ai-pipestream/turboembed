@@ -149,3 +149,39 @@ fn another_word_after_the_clock_leaves_the_period() {
         assert_eq!((found.0, found.1, found.2), (TimeKind::DateRange, local(start), local(end)), "{query}");
     }
 }
+
+/// A Spanish clock with no minutes takes `hora` in and leaves the word
+/// after it, and a zone may be named by a country or its side.
+#[test]
+fn a_zone_named_in_spanish_or_dutch_keeps_the_day() {
+    for (language, query, surface, day) in [
+        ("es", "a las 5 hora local hace 3 meses", "hace 3 meses", "2026-04-14"),
+        ("es", "a las 5 hora local, hace 3 meses", "hace 3 meses", "2026-04-14"),
+        ("es", "a las 5 (hora local) hace 3 meses", "hace 3 meses", "2026-04-14"),
+        ("es", "a las 5 hora peninsular hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 5 hora canaria hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 5 de la tarde hora local hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 17:00 hora española hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 17:00 hora de España hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 17:00 hora de Madrid hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 17:00 hora del este hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 17:00 hora del pacífico hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 17:00 hora de verano hace un mes", "hace un mes", "2026-06-14"),
+        ("nl", "om 17:00 Nederlandse tijd 3 maanden geleden", "3 maanden geleden", "2026-04-14"),
+        ("nl", "om 17:00 plaatselijke tijd een maand geleden", "een maand geleden", "2026-06-14"),
+        ("en", "at 5pm local 3 months ago", "3 months ago", "2026-04-14"),
+    ] {
+        let end = local(day).map(|s| s + 86_400);
+        let found = offset(language, query, surface);
+        assert_eq!(found, (TimeKind::Date, local(day), end, TimeGrain::Day), "{language} {query}");
+    }
+    for (language, query, surface, start, end) in [
+        ("es", "a las 5 hora punta hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
+        ("es", "a las 5 hora local noticias hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
+        ("es", "a las 17:00 hora de cierre hace un mes", "hace un mes", "2026-06-01", "2026-07-01"),
+        ("en", "5pm local news 3 months ago", "3 months ago", "2026-04-01", "2026-05-01"),
+    ] {
+        let found = offset(language, query, surface);
+        assert_eq!((found.0, found.1, found.2), (TimeKind::DateRange, local(start), local(end)), "{language} {query}");
+    }
+}

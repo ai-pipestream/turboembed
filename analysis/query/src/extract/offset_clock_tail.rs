@@ -65,32 +65,78 @@ fn phrase(rest: &str) -> Option<usize> {
                 | "winter"
         )
     };
+    // A Spanish clock may have taken `hora` in and left the word after it
+    // (`a las 5 hora local`).
+    let hora = |w: &str| {
+        matches!(
+            w,
+            "local"
+                | "peninsular"
+                | "canaria"
+                | "insular"
+                | "española"
+                | "mexicana"
+                | "argentina"
+                | "chilena"
+                | "colombiana"
+                | "peruana"
+                | "central"
+                | "oficial"
+        )
+    };
+    // `hora de España`, `hora del este`: a name, or a side of a country.
+    let named = rest.split_whitespace().nth(2).is_some_and(|w| w.starts_with(char::is_uppercase));
+    let side = matches!(
+        word(2),
+        "este"
+            | "oeste"
+            | "centro"
+            | "pacífico"
+            | "pacifico"
+            | "atlántico"
+            | "atlantico"
+            | "montaña"
+            | "verano"
+            | "invierno"
+            | "españa"
+            | "méxico"
+            | "mexico"
+            | "argentina"
+            | "chile"
+            | "colombia"
+            | "perú"
+            | "peru"
+    );
     let count = if region(word(0)) && region(word(1)) && word(2) == "time"
         || (word(0), word(1), word(2)) == ("on", "the", "dot")
+        || word(0) == "hora" && matches!(word(1), "de" | "del") && (named || side)
     {
         3
     } else if region(word(0)) && word(1) == "time"
+        || word(0) == "hora" && hora(word(1))
         || matches!(
             (word(0), word(1)),
-            ("hora", "local") | ("hora", "peninsular") | ("lokale", "tijd") | ("or", "so") | ("en", "punto")
+            ("lokale" | "plaatselijke" | "nederlandse" | "belgische", "tijd") | ("or", "so") | ("en", "punto")
         )
     {
         2
-    } else if matches!(
-        word(0),
-        "sharp"
-            | "o'clock"
-            | "exactly"
-            | "precisely"
-            | "approx"
-            | "approximately"
-            | "ish"
-            | "hrs"
-            | "precies"
-            | "ongeveer"
-            | "exactamente"
-            | "aproximadamente"
-    ) {
+    } else if hora(word(0))
+        || matches!(
+            word(0),
+            "sharp"
+                | "o'clock"
+                | "exactly"
+                | "precisely"
+                | "approx"
+                | "approximately"
+                | "ish"
+                | "hrs"
+                | "precies"
+                | "ongeveer"
+                | "exactamente"
+                | "aproximadamente"
+        )
+    {
         1
     } else {
         return None;
@@ -135,6 +181,16 @@ mod tests {
             " (ET) ",
             " ET/CT ",
             " hora peninsular ",
+            " hora canaria ",
+            " hora española ",
+            " hora del este ",
+            " hora del Pacífico ",
+            " hora de España ",
+            " hora de verano ",
+            " plaatselijke tijd ",
+            " Nederlandse tijd ",
+            " local ",
+            " peninsular ",
             " EST sharp ",
             " local time ",
             " Pacific time ",
@@ -148,6 +204,11 @@ mod tests {
             (" EST at ", "at "),
             (" meeting ", "meeting "),
             (" EST meeting ", "meeting "),
+            (" local news ", "news "),
+            (" localidad ", "localidad "),
+            (" hora punta ", "hora punta "),
+            (" hora de cierre ", "hora de cierre "),
+            (" hora local noticias ", "noticias "),
             (" response time ", "response time "),
             (" est. sales ", ". sales "),
             (" or EST ", "or EST "),
