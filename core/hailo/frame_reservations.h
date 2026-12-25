@@ -14,6 +14,7 @@
 
 namespace turbo_hailo {
 
+struct Configured;
 struct FrameBuffers;
 
 // HailoRT requires each in-place stream buffer to be aligned separately.
@@ -101,11 +102,9 @@ class FrameReservations {
         return retired_;
     }
 
-    /* Keeps for good what HailoRT uses when a frame it gave up comes back. */
-    void keep(std::shared_ptr<void> used) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        kept_.push_back(std::move(used));
-    }
+    /* Keeps for good a model whose frames HailoRT gave up: it uses the model when
+     * one comes back. Takes no memory. */
+    void keep(std::unique_ptr<Configured> model);
 
   private:
     struct Job {
@@ -120,7 +119,7 @@ class FrameReservations {
     uint64_t last_ = 0;
     size_t active_ = 0, used_ = 0;
     uint32_t retired_ = 0;
-    std::vector<std::shared_ptr<void>> kept_;
+    std::unique_ptr<Configured> kept_; // the first of a list
 };
 
 // The backend holds its device registry lock during lookup and enumeration.

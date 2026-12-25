@@ -176,15 +176,18 @@ device.
   HailoRT 4.23.0 waits for the frames for 10 s for each place in its
   queue, eleven minutes in all, before it gives up on them. No run waits
   that long. The failed one returns after two more seconds, and HailoRT
-  goes on in a thread of its own. Every run fails until the device
-  answers again, and the first one after that works. On a Hailo-8 whose
-  firmware fell silent 60 ms into a run of 64 MiniLM rows, that run
-  failed after 12 s, 10 s of them for its frame, and each later one after
-  1 s. On a Hailo-10H that gave no more answers, runs took 10 to 50 s to
-  fail, because HailoRT itself waits that long for its server on the
-  device. The release of a model whose frames are still out returns once
-  HailoRT is done with them. If the Hailo-8's driver has lost the device,
-  later runs fail at once, and only a new process can use it again.
+  goes on in a thread of its own. Each loaded model has that thread from
+  the start, so a run that fails needs no new one, and a model does not
+  load in a process that can have no more threads. Every run fails until
+  the device answers again, and the first one after that works. On a
+  Hailo-8 whose firmware fell silent 60 ms into a run of 64 MiniLM rows,
+  that run failed after 12 s, 10 s of them for its frame, and each later
+  one after 1 s. On a Hailo-10H that gave no more answers, runs took 10
+  to 50 s to fail, because HailoRT itself waits that long for its server
+  on the device. The release of a model whose frames are still out
+  returns once HailoRT is done with them. If the Hailo-8's driver has
+  lost the device, later runs fail at once, and only a new process can
+  use it again.
 
   Session release takes the shared VDevice lock and detaches the jobs
   without waiting for their frames. Each submission reserves its three

@@ -24,12 +24,14 @@
 #include "frame_reservations.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
 #include <functional>
+#include <future>
 #include <map>
 #include <new>
 #include <set>
@@ -44,19 +46,20 @@ using Callback = std::function<void(const hailort::AsyncInferCompletionInfo &)>;
 enum Fault {
     none, full, refused, not_ready, thrown, aborted, changed, zero, late, lost, no_time, no_number, no_activation, no_deactivation
 };
-// What goes wrong in a run, and with which of its frames.
-static Fault fault;
-static uint32_t at;
+// What goes wrong in a run, and with which of its frames. A release can outlast
+// the run.
+static std::atomic<Fault> fault;
+static std::atomic<uint32_t> at;
 static uint32_t submitted, waited;
 static unsigned configures, configure_failures;
 struct StatusFormattingError {};
 
-// The first allocation to fail on this thread, counted from now on, and from
-// the moment the late frame is reported.
+// The first allocation to fail on this thread, counted from now on, or -1 for
+// every one. And the same from the moment the late frame is reported.
 static thread_local int no_memory;
 static int no_memory_when_late;
 [[gnu::noinline]] void *operator new(size_t bytes) {
-    void *p = no_memory && --no_memory == 0 ? nullptr : std::malloc(bytes);
+    void *p = no_memory < 0 || (no_memory && --no_memory == 0) ? nullptr : std::malloc(bytes);
     if (!p) throw std::bad_alloc{};
     return p;
 }
@@ -266,8 +269,13 @@ hailo_status ConfiguredInferModel::set_scheduler_threshold(uint32_t frames) {
     model.hef.number = frames;
     return HAILO_SUCCESS;
 }
+// Only the thread that releases a failed run's models calls it. That thread is
+// to need no memory of its own.
 hailo_status ConfiguredInferModel::shutdown() {
+    no_memory = 0;
     of(m_pimpl).release();
+    no_memory = -1;
+    if (fault == thrown) throw StatusFormattingError{};
     return HAILO_SUCCESS;
 }
 hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::milliseconds, uint32_t) {
@@ -370,6 +378,13 @@ struct Bench {
     }
 };
 
+// The models that stay because HailoRT gave up a frame of theirs.
+static size_t kept(const Bench &bench) {
+    size_t n = 0;
+    for (auto *model = bench.frames.kept_.get(); model; model = model->next.get()) ++n;
+    return n;
+}
+
 static std::unique_ptr<Session> open(Model &model, uint32_t rows) {
     std::unique_ptr<Session> session;
     const Failure f = Session::create(model, rows, 1, 0, session);
@@ -442,20 +457,20 @@ static void one_fault(Execution mode, uint32_t rows, Fault what, uint32_t frame,
     const bool beside = twin != nullptr;
     assert(bench.models.size() == 2u + beside && hailort::hefs[hef].configured == 1u + beside && hailort::hefs[other].configured == 1);
     for (auto *s : {&session, &older, &strangers}) assert(!run(**s, few));
-    const auto kept = stranger->configured_.get();
+    const auto untouched = stranger->configured_.get();
     const auto before = configures;
 
     fails(*session, rows, what, frame, message);
     // In direct mode the twin shares nothing with the model, and stays.
     const bool direct = mode == Execution::Direct10H;
-    assert(!model->configured_ && (!beside || bool(twin->configured_) == direct) && stranger->configured_.get() == kept);
+    assert(!model->configured_ && (!beside || bool(twin->configured_) == direct) && stranger->configured_.get() == untouched);
     // Nothing is left with the device but a frame it does not give back. A
     // refused one never does, and the backend takes only a Hailo-8's word that
     // its queue was full. The next run gives the slot up.
     const bool held = what == refused || (what == full && mode != Execution::Standard);
     assert(strays.size() == (what == lost) && bench.frames.active_ == strays.size() + held && bench.frames.retired() == 0);
     // HailoRT 4 uses the model of a frame it does not give back until it does.
-    assert(bench.frames.kept_.size() == (in_process && what == lost));
+    assert(kept(bench) == (in_process && what == lost));
     load_twin(Twin::after_the_failure);
     // A lost frame can come back in the middle of that run. The run makes the
     // model anew, and each slot whose frame did not come back.
@@ -600,7 +615,7 @@ static void silence(Execution mode, uint32_t copies, bool gives_up, bool beside)
         for (auto *s : {&session, &older, &twins, &strangers}) assert(!run(**s, 5) && bench.frames.active_ == 0);
         tell(true, false);
         fails(*session, 5, late, 2 * copies, "frame ");
-        assert(bench.frames.active_ > 0 && model->leaving_.valid());
+        assert(bench.frames.active_ > 0 && model->leaving_);
     };
     const auto refused = [&](const Failure &f) {
         return f.code == TURBO_E_RUNTIME && f.message.find(direct ? "still holds the frames" : "configure") != std::string::npos;
@@ -622,12 +637,12 @@ static void silence(Execution mode, uint32_t copies, bool gives_up, bool beside)
     assert(configures == before);
     if (gives_up || direct) {
         tell(true, true);
-        model->leaving_.wait();
+        model->leaving_->wait();
         assert(!strays.empty() && bench.frames.active_ == strays.size());
         tell(false, false);
         // The frames come back in the middle of the next run.
         strays_return = true;
-        assert(bench.frames.kept_.size() == in_process);
+        assert(kept(bench) == in_process);
     } else {
         tell(false, false);
     }
@@ -675,28 +690,43 @@ static void release_in_silence(Execution mode, uint32_t copies) {
     assert(bench.frames.active_ == 0 && bench.frames.retired() == 0);
 }
 
-// Without a thread for it, a run that failed releases the model itself. (Root
-// is not held to the limit, and gets its thread.)
-static void no_thread_to_be_had(Execution mode) {
+// A process that can have no more threads loads no model. One that is loaded
+// needs none for a run that fails, not even when the device goes silent, HailoRT
+// gives the frames up and they come back after all.
+static void no_thread_to_be_had(Execution mode, uint32_t copies) {
     Bench bench(mode);
     const std::string hef = "a hef";
     auto model = bench.load(hef), twin = bench.load(hef);
     auto session = open(*model, 5), twins = open(*twin, 5);
     rlimit before;
     assert(!getrlimit(RLIMIT_NPROC, &before));
-    const rlimit none = {1, before.rlim_max};
-    assert(!setrlimit(RLIMIT_NPROC, &none));
-    fails(*session, 5, late, 2, "frame ");
-    assert(!setrlimit(RLIMIT_NPROC, &before));
-    assert(!model->configured_ && !model->leaving_.valid() && bench.frames.active_ == 0);
+    const rlimit no_more = {1, before.rlim_max};
+    assert(!setrlimit(RLIMIT_NPROC, &no_more));
+    std::unique_ptr<Model> third;
+    const Failure f = bench.load(hef, third);
+    // Root is not held to the limit.
+    assert(third ? !geteuid() : f.code == TURBO_E_RUNTIME && f.message.rfind("a thread to release the model on: ", 0) == 0);
+    third.reset();
+    fails(*session, 5, refused, 2, "run_async");
+    assert(!model->configured_ && !model->leaving_ && !run(*session, 5) && !run(*twins, 5));
+    model->release_wait_ = 50ms;
+    tell(true, false);
+    fails(*session, 5, late, 2 * copies, "frame ");
+    assert(model->leaving_);
+    model->release_wait_ = 5s;
+    tell(false, true);
+    strays_return = true;
+    assert(!run(*session, 5) && strays.empty() && kept(bench) == in_process);
+    strays_return = false;
     assert(!run(*session, 5) && !run(*twins, 5));
+    assert(!setrlimit(RLIMIT_NPROC, &before));
 }
 
-// Whichever allocation fails after the frame that did, the run releases the
-// models, and the next one works.
+// Whichever allocation fails after the frame that did, or if all of them do, the
+// run releases the models, and the next one works.
 static void no_memory_to_be_had(Execution mode) {
     bool failed = true;
-    for (int nth = 1; failed; ++nth) {
+    for (int nth = -1; failed; nth += nth < 0 ? 2 : 1) {
         Bench bench(mode);
         const std::string hef = "a hef";
         auto model = bench.load(hef), twin = bench.load(hef);
@@ -707,7 +737,7 @@ static void no_memory_to_be_had(Execution mode) {
             assert(run(*session, 5).code == TURBO_E_RUNTIME);
         } catch (const std::bad_alloc &) {
         }
-        failed = no_memory == 0;
+        failed = nth < 0 || no_memory == 0;
         no_memory = no_memory_when_late = 0;
         set(none, 0);
         assert(!model->configured_ && bool(twin->configured_) == (mode == Execution::Direct10H) && bench.frames.active_ == 0);
@@ -751,7 +781,7 @@ int main() {
         for (const bool gives_up : {false, true})
             for (const bool beside : {false, true}) silence(mode, copies, gives_up, beside);
         release_in_silence(mode, copies);
-        no_thread_to_be_had(mode);
+        no_thread_to_be_had(mode, copies);
         no_memory_to_be_had(mode);
     }
 }
