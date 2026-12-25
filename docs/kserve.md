@@ -273,7 +273,7 @@ same configuration finds every file in the cache and makes no request.
 |---|---|---|
 | `ServerLive` | `live` true | The process is up and answering gRPC. No library call. |
 | `ServerReady` | `ready` true when every configured model is ready | `ModelReady` of each. |
-| `ModelReady` | `ready` true when the model is loaded and all its sessions are made | `turbo_model_load` and every `turbo_session_create` returned `TURBO_OK`. |
+| `ModelReady` | `ready` true when the model is loaded, all its sessions are made and it is not down (Readiness) | `turbo_model_load` and every `turbo_session_create` returned `TURBO_OK`, and so did the last pass the server made to check the model, if it made one. |
 | `ServerMetadata` | `name` `turboembed`, `version` the string `turbo_version()` returns (`0.1.0 cuda cpu`, say: the version and the linked backends in device order), `extensions` empty | `turbo_version`. |
 | `ModelMetadata` | name, versions, platform, inputs, outputs, properties | `turbo_model_get_info`, `turbo_session_get_info`, `turbo_runtime_device_info`, `turbo_runtime_capability`. |
 | `ModelInfer` | the vectors, and the run's summary as response parameters | `turbo_embed_write_text` or `turbo_embed_write_tokens`, then `turbo_session_run`, `turbo_result_read` or `turbo_result_buffer`, `turbo_result_get_info`. |
@@ -300,10 +300,11 @@ state it needs. Before load the revision is unknown, so `ModelReady`
 with any version is false. A client polls `ModelReady` until it is true rather
 than retrying `ModelInfer` on that status. Once ready, a model stays
 ready until it is unloaded (`UnloadBundle`, admin-gated), a config
-reload drops it, the server starts draining, or the server stops. A
+reload drops it, it is down (below), the server starts draining, or the
+server stops. A
 reload that replaces it keeps it ready: the new load is swapped in only
 once it is made and warmed, and `ModelMetadata` then names its revision
-(docs/grpc.md, Reloading the config file). A GLiNER, GLiNER2 or GLiREL package is ready once loaded; its version is
+(docs/grpc.md, Reloading the config file). The same holds for a GLiNER, GLiNER2 or GLiREL package; its version is
 its package revision. `ModelMetadata` returns that revision, the encoder
 sequence limit, and placement matching `Capabilities`. Its tensor lists
 are empty because these packages run through `AnalyzeDocumentProgressive`.
@@ -315,8 +316,8 @@ with scores.
 
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 mapping `SERVING` to the same state as `ServerReady` (or `ModelReady`
-when `service` names a served bundle) and `NOT_SERVING` before load and
-during drain.
+when `service` names a served bundle) and `NOT_SERVING` before load,
+during drain and while a model is down.
 
 `turbo-kserve health` checks that service and exits zero only on
 `SERVING`. For TLS, pass `--tls-ca certs/server-ca.pem`; for mTLS, also
@@ -329,6 +330,39 @@ IP address. The equivalent variables are `TURBO_KSERVE_HEALTH_TLS_CA`,
 server name are always verified. Client credentials are separate from
 the server's listener certificate and key; they are not inferred from
 listener settings. The build must enable the server's `tls` feature.
+
+### A model that is down
+
+A forward pass that fails is the error of its own call and changes no
+health answer. The next call runs. Whether the device still answers is
+what the server then finds out itself: every five seconds it looks for
+models whose last pass failed, and runs one short input of its own on
+each session of such a model, a package's encoder sessions included. A
+call that gave its session back before any pass counts the same: a device
+can fail as it takes a call's inputs.
+
+- If every session passes, nothing more happens.
+- If one fails, the model is down. `ModelReady` and `ServerReady` are
+  false, `grpc.health.v1.Health` answers `NOT_SERVING` for the model and
+  for the server, `/readyz` answers 503, and one line on stderr names the
+  model and the error. The server repeats its own pass in later rounds.
+  Once every session passes, the model is ready again and the answers
+  turn back. Nothing has to be restarted for that.
+
+A model that is down still takes calls: each runs, or fails with the
+device's own error. No other model's `ModelReady` changes.
+
+A device that does not answer at all takes long to fail
+([hailo.md](hailo.md) has the times for a Hailo). That delays the health
+answers, and other models on that device wait meanwhile. So after an own
+pass that failed, the server leaves the model alone for four times as long
+as the pass took, or until a call to it succeeds.
+
+The server's own pass takes a session as soon as the call that has it is
+done, ahead of the calls that wait. A `ModelInfer` that finds no other
+session idle meanwhile is refused with `TURBO_E_BUSY` or waits, as it
+would for another call (Concurrency). The pass is in none of the model's
+series on `/metrics`.
 
 ## Metadata
 
@@ -794,7 +828,7 @@ answered as follows.
 | Protocol | Answer |
 |---|---|
 | Any method not in `GRPCInferenceService` (repository load and unload, streaming inference, shared-memory registration, statistics, trace, logging) | `UNIMPLEMENTED`, from gRPC: this service does not register them. Loading and unloading a bundle while serving lives in the analysis service beside this one, behind its `--admin` flag and off by default (docs/grpc-analysis.md). |
-| `grpc.health.v1.Health` | Served (`Check` and `Watch`): `SERVING` when ready and not draining, `NOT_SERVING` before load and during drain. |
+| `grpc.health.v1.Health` | Served (`Check` and `Watch`): `SERVING` when ready and not draining, `NOT_SERVING` before load, during drain and while a model is down (Readiness). |
 | `ServerMetadataResponse.extensions` | Empty: no extension is implemented. |
 | More than one version of a model | One: the revision. |
 | Typed output `contents` | Not used; outputs are always raw. |

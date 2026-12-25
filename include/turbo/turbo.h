@@ -332,7 +332,9 @@ typedef struct turbo_capability {
  * page faults). setenv is not safe while another thread is in getenv or
  * setenv, so that call must not race one; to have nothing written, set
  * EnableRecoverablePageFaults yourself, or NEOReadDebugKeys to anything
- * but 1. */
+ * but 1. With the hailo backend on HailoRT 4, the first call that finds a
+ * device may set HAILO_DISABLE_IDLE_OPT=1 in the same way (docs/hailo.md,
+ * sessions), unless you have set it, to 0 for HailoRT's own behaviour. */
 int32_t turbo_runtime_create(const turbo_runtime_desc *desc, turbo_runtime **out, turbo_error *err);
 void    turbo_runtime_release(turbo_runtime *rt);
 

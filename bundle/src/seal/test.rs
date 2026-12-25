@@ -1,13 +1,18 @@
 use super::*;
 
+/// The NER recipe and its HEF's conversion without `--outliers`: a test that
+/// is about a setting adds it.
 fn dslim() -> (Recipe, crate::convert::Conversion) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("recipes/dslim-bert-base-ner-hailo.json");
     let recipe = Recipe::load(&path).unwrap();
-    let hef = crate::convert::conversions(&recipe)
+    let mut hef = crate::convert::conversions(&recipe)
         .unwrap()
         .into_iter()
         .find(|c| c.script == crate::convert::HEF_COMPILE)
         .unwrap();
+    if let Some(at) = hef.args.iter().position(|a| a == "--outliers") {
+        hef.args.drain(at..at + 2);
+    }
     (recipe, hef)
 }
 
@@ -54,6 +59,30 @@ fn a_hef_report_names_the_recipes_16_bit_layers_and_no_others() {
         let got = require_hef_report(&recipe, hef, &r);
         assert!(
             if accepted { got.is_ok() } else { got.as_ref().is_err_and(|e| e.contains("a16")) },
+            "{row:?}: {got:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hef_report_says_whether_the_outliers_were_split_off() {
+    let (recipe, plain) = dslim();
+    let mut split = dslim().1;
+    split.args.extend(["--outliers".into(), "split".into()]);
+    for (hef, row, accepted) in [
+        (&split, None, false),
+        (&split, Some("outliers=keep"), false),
+        (&split, Some("outliers=split"), true),
+        (&plain, Some("outliers=split"), false),
+        (&plain, Some("outliers=keep"), true),
+        // A report from before the setting.
+        (&plain, None, true),
+    ] {
+        let mut r = report(&recipe, hef, "classifier_input");
+        r["settings"].as_array_mut().unwrap().extend(row.map(|row| json!(row)));
+        let got = require_hef_report(&recipe, hef, &r);
+        assert!(
+            if accepted { got.is_ok() } else { got.as_ref().is_err_and(|e| e.contains("outliers")) },
             "{row:?}: {got:?}"
         );
     }
