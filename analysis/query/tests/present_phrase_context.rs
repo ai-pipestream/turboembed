@@ -334,8 +334,11 @@ fn a_range_does_not_cut_the_day_and_time_that_end_it() {
 /// Every present phrase keeps its present beside a bound that no range
 /// takes whole, as `now` and `at the minute` do. The `at` phrases once left
 /// the bound alone, which also takes in every time before the reference
-/// instant, with their noun in the free text. After `to` the end is a time
-/// that is never the present, so the phrase does not stand beside it.
+/// instant, with their noun in the free text. A part of the end is still
+/// the end of a bound (`until late tomorrow`). After `to` the end is a time
+/// that is never the present, so the phrase does not stand beside it, and
+/// neither is a time whose own modifier leaves the bound out (`until
+/// around friday at 5pm`).
 #[test]
 fn a_present_phrase_stands_beside_a_bound() {
     let until = |surface: &str, end: &str| (surface.to_owned(), None, local(end));
@@ -351,15 +354,35 @@ fn a_present_phrase_stands_beside_a_bound() {
             ("", "until 2026-07-20T18:00", "2026-07-20T18:00"),
             ("up ", "until 6pm tomorrow", "2026-07-15T18:00"),
             ("up ", "until friday", "2026-07-18T00:00"),
+            ("", "until late tomorrow", "2026-07-16T00:00"),
+            ("", "till late tomorrow", "2026-07-16T00:00"),
+            ("up ", "until early friday", "2026-07-17T00:00"),
+            ("up ", "until the end of the month", "2026-08-01T00:00"),
         ] {
             let query = format!("{phrase} {word}{bound}");
             check(&[(&query, vec![now(phrase), until(bound, end)])]);
+            assert_eq!(free_text(&query), "", "{query}");
+        }
+        // The profile leaves `til` in the free text, so the two APIs differ there.
+        for query in [format!("{phrase} til 6pm tomorrow"), format!("{phrase} up til friday at 5pm")] {
             assert_eq!(free_text(&query), "", "{query}");
         }
     }
     let six = || row("6pm tomorrow", "2026-07-15T18:00", "2026-07-15T19:00");
     check(&[
         ("at the moment to 6pm tomorrow", vec![six()]),
+        (
+            "at the moment until around friday at 5pm",
+            vec![row("around friday at 5pm", "2026-07-17T17:00", "2026-07-17T18:00")],
+        ),
+        (
+            "at this time until after 6pm tomorrow",
+            vec![("after 6pm tomorrow".to_owned(), local("2026-07-15T18:00"), None)],
+        ),
+        (
+            "at present until 6pm tomorrow or later",
+            vec![("6pm tomorrow or later".to_owned(), local("2026-07-15T18:00"), None)],
+        ),
         (
             "last year at this time until 6pm tomorrow",
             vec![

@@ -354,18 +354,21 @@ fn cuts_its_end(rules: &[Rule], from: usize, c: &Ctx<'_>) -> bool {
 /// friday". Where no range takes the whole of it, the phrase stands beside
 /// it, as `now` does. The end after `to` is no bound but a time that is
 /// never the present ("at the moment to 6pm tomorrow"), and neither is one
-/// with a modifier of its own ("until around friday at 5pm").
+/// with a modifier that the bound does not take in ("until around friday
+/// at 5pm" reads "around friday at 5pm"). A part of the end is still the
+/// end of a bound: "until late tomorrow", "up until the end of the month".
 fn opens_a_bound(rules: &[Rule], c: &Ctx<'_>) -> bool {
     let Some(next) = c.after().filter(|&a| c.joins_previous(a)) else { return false };
     let a = next + usize::from(c.word(next) == "up");
-    let modified = |(_, n): (_, &Node)| {
-        let end = n.end as usize;
-        n.dim == MODED && super::keep(rules, n, &Ctx { start: a + 1, end, ..*c })
+    let kept =
+        |at: usize, n: &Node| n.dim == MODED && super::keep(rules, n, &Ctx { start: at, end: n.end as usize, ..*c });
+    let outside_the_bound = |(_, n): (_, &Node)| {
+        kept(a + 1, n) && !c.chart.starting_at(a).any(|(_, bound)| bound.end >= n.end && kept(a, bound))
     };
     a < c.lexed.len()
         && matches!(c.word(a), "until" | "till" | "til")
         && time_behind(c, a)
-        && !c.chart.starting_at(a + 1).any(modified)
+        && !c.chart.starting_at(a + 1).any(outside_the_bound)
 }
 
 /// In a query, a present phrase with a time mention joining it names
