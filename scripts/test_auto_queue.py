@@ -8,6 +8,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -687,6 +688,25 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(self.TEXT.count("secrets."), 1)
         self.assertIn("TURBO_QUEUE_TOKEN: ${{ secrets.TURBO_QUEUE_TOKEN }}", self.TEXT)
         self.assertIn("persist-credentials: false", self.TEXT)
+
+    def test_the_queue_token_comes_from_the_environment_that_only_main_may_use(self):
+        """A workflow on any branch can read a repository secret. The branch
+        rule itself is a setting of the environment, not of this file."""
+        job = self.TEXT.split("\n  auto-queue:\n", 1)[1]
+        self.assertIn("\n    environment:\n      name: merge-queue\n      deployment: false\n", job)
+        named = re.compile(r"(?m)^\s*(?:environment|name):\s*['\"]?merge-queue(?:['\"]|\s|$)")
+        for declaration in ["environment: merge-queue", "environment: \"merge-queue\"", "name: 'merge-queue'"]:
+            self.assertIsNotNone(named.search(declaration), declaration)
+        self.assertIsNone(named.search("# environment: merge-queue"))
+        self.assertIsNone(named.search("environment: merge-queue-extra"))
+        others = [p for p in (ROOT / ".github/workflows").glob("*")
+                  if p.suffix in {".yml", ".yaml"} and p.name != "auto-queue.yml"]
+        self.assertTrue(others)
+        for path in others:
+            with self.subTest(path=path.name):
+                text = path.read_text()
+                self.assertNotIn("TURBO_QUEUE_TOKEN", text)
+                self.assertIsNone(named.search(text), path.name)
 
     def test_the_trusted_job_names_match_the_jobs(self):
         self.assertIn("    name: auto-queue\n", self.TEXT)

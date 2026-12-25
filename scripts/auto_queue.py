@@ -423,7 +423,8 @@ def run(argv: list[str]) -> int:
     queue_token = os.environ.pop("TURBO_QUEUE_TOKEN", "")
     dry_run = "--dry-run" in argv
     if not dry_run and not queue_token:
-        print("::notice::TURBO_QUEUE_TOKEN is not set: reporting what would be queued, queueing nothing")
+        print("::notice::TURBO_QUEUE_TOKEN is not set in the merge-queue environment: "
+              "reporting what would be queued, queueing nothing")
         dry_run = True
     if "--pr" in argv:
         numbers: list[int] | None = [int(argv[argv.index("--pr") + 1].lstrip("#"))]
