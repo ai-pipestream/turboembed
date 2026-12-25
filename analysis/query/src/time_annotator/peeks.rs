@@ -296,8 +296,8 @@ pub(super) fn after_spanish_figure(text: &str, starts: &[u32], ends: &[u32], lo:
     let last = hi - 1;
     // The window takes in a particle after the figure and stops there
     // (`desde 3.30 en` before `adelante` or `euros`, `del quince a`
-    // before `m`).
-    let particle = ["en", "a", "de", "del", "por", "menos"].iter().any(|w| token(last).eq_ignore_ascii_case(w));
+    // before `m`, `del 15 in` before `situ`).
+    let particle = ["en", "a", "de", "del", "por", "menos", "in"].iter().any(|w| token(last).eq_ignore_ascii_case(w));
     let figure = if last > lo && particle { last - 1 } else { last };
     let dotted = crate::clock_window::dotted_hour(token(figure))
         && !(figure > 0
