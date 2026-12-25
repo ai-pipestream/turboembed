@@ -958,9 +958,10 @@ out, how many there are, and the label near them.
   or the same words in German, French, Spanish, Italian, Portuguese and
   Dutch (`Order 987 654 4321`, `Rechnung Nr. 987 654 4321`) are no `phone`
   and, grouped 3-3-4, no `uk-nhs`. They stay a `phone` when a phone label
-  is in the word window, when they start with `+`, after the verb in
-  `To order 1-800-555-0199`, and after a plain `Booking` or `Ticket` when
-  they start with 0.
+  is in the word window, when they start with `+`, when they are written
+  as only a phone is (`Reservation (212) 555-0123`,
+  `Order: 1-800-555-0199`), after the verb in `To order 202-555-0143`, and
+  after a plain `Booking` or `Ticket` when they start with 0.
 - What this no longer finds without a phone label: numbers in other
   groups (`4155 550 123`), made-up numbers that start with 1
   (`123-456-7890`), and real numbers in groups of three, three and four
@@ -989,7 +990,9 @@ out, how many there are, and the label near them.
   (`The IMEI of the phone is 490154203237518`,
   `490154203237518 (IMEI)`). Digits that start like an American Express
   number take a label only before them, and none that a card word parts
-  from them (`The IMEI is ..., the card is 378282246310005`).
+  from them (`The IMEI is ..., the card is 378282246310005`). Any other
+  number takes the label of the IMEI before it in a series
+  (`IMEI 356938035643809 / 490154203237518`).
 
 `analysis/pii/tests/number_layouts.rs` has the development examples these
 rules were written against.

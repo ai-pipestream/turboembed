@@ -152,7 +152,7 @@ const DEVICES_AND_CARDS: [&str; 17] = [
 ];
 
 /// Numbers whose label is not directly in front of them.
-const LABELLED_FROM_AFAR: [&str; 38] = [
+const LABELLED_FROM_AFAR: [&str; 44] = [
     "My number is [phone|123-456-7890].",
     "Contact: [phone|123-456-7890]",
     "Contact number [phone|123-456-7890]",
@@ -170,6 +170,13 @@ const LABELLED_FROM_AFAR: [&str; 38] = [
     "Die IMEI meines Handys lautet [imei|490154203237518].",
     "L\u{2019}IMEI du t\u{e9}l\u{e9}phone est [imei|490154203237518].",
     "The IMEI on the SIM card tray is [imei|490154203237518].",
+    // A phone with two SIM cards has two, under one label.
+    "IMEI [imei|356938035643809] / [imei|490154203237518]",
+    "IMEIs: [imei|356938035643809], [imei|49-015420-323751-8] and [imei|490154203237518]",
+    "IMEI [imei|490154203237518], Amex [card|378282246310005]",
+    "IMEI [imei|490154203237518], [card|378282246310005]",
+    "IMEI [imei|490154203237518], [card|4111 1111 1111 1111]",
+    "Serial 356938035643809, 490154203237518",
     // The American Express number is the card's, whatever stands near it.
     "The IMEI is [imei|490154203237518], the card is [card|378282246310005].",
     "Amex [card|378282246310005] and IMEI [imei|490154203237518].",
@@ -240,7 +247,7 @@ const NHS_OR_PHONE: [&str; 18] = [
 
 /// Ten or eleven digits the text calls an order, a booking, an invoice, a
 /// ticket or a reference, and phones with such words near them.
-const REFERENCES: [&str; 34] = [
+const REFERENCES: [&str; 38] = [
     "Order 987 654 4321 shipped on 2024-01-02",
     "Order number 987 654 4321",
     "Your order number is 987-654-4321.",
@@ -277,6 +284,11 @@ const REFERENCES: [&str; 34] = [
     "Border [phone|202-555-0143]",
     "Order 12345, desk [phone|202-555-0143]",
     "Order [phone|+44 20 7946 0958]",
+    // Only a phone is written this way.
+    "Reservation [phone|(212) 555-0123]",
+    "Order: [phone|1-800-555-0199]",
+    "Ticket [phone|1 (312) 555-0123]",
+    "Pedido [phone|(11) 5550-1234]",
     "Your order number is 987 654 4321, our number [phone|202-555-0143].",
 ];
 

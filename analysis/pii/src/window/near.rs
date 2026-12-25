@@ -6,7 +6,8 @@
 use turbo_analysis_layers::PiiKind;
 
 use super::{LabelMatch, default_label_phrases, find_strict_prefix_label, words_after, words_before, words_span};
-use crate::text::whitespace;
+use crate::checksum::luhn;
+use crate::text::{on_word_start, whitespace};
 
 /// Words before a number that may hold its label.
 const BEFORE: usize = 8;
@@ -16,6 +17,11 @@ const AFTER: usize = 4;
 const MAX_BETWEEN: usize = 2;
 /// Digits from which a word is a number of its own.
 const NUMBER_DIGITS: usize = 4;
+
+/// Digits of an IMEI.
+const IMEI_DIGITS: usize = 15;
+/// How many IMEIs before this one are read under one label.
+const SERIES: usize = 8;
 
 /// Words that name a payment card.
 const CARD_WORDS: [&str; 13] = [
@@ -100,24 +106,61 @@ pub(crate) fn is_one_of(word: &str, list: &[&str]) -> bool {
     list.iter().any(|w| w.eq_ignore_ascii_case(word))
 }
 
-/// `IMEI`, a phone's first or second one (`IMEI1`), or either after an
-/// elided article (`l'IMEI`).
+/// `IMEI`, `IMEIs`, a phone's first or second one (`IMEI1`), or one of
+/// them after an elided article (`l'IMEI`).
 fn is_imei(word: &str) -> bool {
     let word = word.rsplit(['\'', '\u{2019}']).next().unwrap_or(word);
-    is_one_of(word, &["imei", "imei1", "imei2"])
+    is_one_of(word, &["imei", "imeis", "imei1", "imei2"])
 }
 
 /// The label that makes the fifteen digits over `start..end` a device's:
 /// one of the strict prefix labels, or else `IMEI` in the same sentence. A
 /// number that starts like an American Express card, whose numbers have
 /// fifteen digits too, takes only a label before it that no card word
-/// parts from it.
+/// parts from it. Any other also takes the label of the IMEI before it in a
+/// series (`IMEI ... / ...`).
 pub(crate) fn find_imei_label(text: &str, start: usize, end: usize) -> Option<LabelMatch> {
+    if let Some(label) = own_imei_label(text, start, end) {
+        return Some(label);
+    }
+    // Only the first of a series has the label before it.
+    let in_front = |at: usize| imei_in_front(text, at).filter(|_| !like_a_card(text, at));
+    let (mut first, mut first_end) = in_front(start)?;
+    for _ in 1..SERIES {
+        let Some(earlier) = in_front(first) else { break };
+        (first, first_end) = earlier;
+    }
+    own_imei_label(text, first, first_end)
+}
+
+/// The fifteen digits, bare or with hyphens, that only a comma, a slash, an
+/// ampersand or a word such as `and` parts from the number at `start`.
+fn imei_in_front(text: &str, start: usize) -> Option<(usize, usize)> {
+    let head = text[..start].trim_end_matches(' ');
+    let joined = ["and", "or", "und", "oder", "et", "ou", "y", "e", "en"]
+        .iter()
+        .find_map(|w| head.strip_suffix(w).filter(|h| h.ends_with(' ')))
+        .or_else(|| head.strip_suffix([',', '/', '&']))?;
+    let joined = joined.trim_end_matches(' ');
+    let joined = joined.strip_suffix(',').unwrap_or(joined);
+    let run = joined.bytes().rev().take_while(|c| c.is_ascii_digit() || *c == b'-').count();
+    let from = joined.len() - run;
+    let digits: Vec<u8> = joined.bytes().skip(from).filter(u8::is_ascii_digit).collect();
+    (digits.len() == IMEI_DIGITS && luhn::valid(&digits) && on_word_start(text, from)).then_some((from, joined.len()))
+}
+
+/// Whether the digits at `start` start like an American Express card.
+fn like_a_card(text: &str, start: usize) -> bool {
+    text[start..].starts_with("34") || text[start..].starts_with("37")
+}
+
+/// The label of these fifteen digits alone.
+fn own_imei_label(text: &str, start: usize, end: usize) -> Option<LabelMatch> {
     if let Some(strict) = find_strict_prefix_label(text, start, PiiKind::Imei) {
         return Some(strict);
     }
     let at = |words: &[&str], i: usize| LabelMatch { span: words_span(text, words, i, 1), phrase: 0 };
-    let like_a_card = text[start..].starts_with("34") || text[start..].starts_with("37");
+    let like_a_card = like_a_card(text, start);
     let before = sentence_before(text, start, BEFORE);
     for (i, word) in before.iter().enumerate().rev() {
         if is_imei(word) {

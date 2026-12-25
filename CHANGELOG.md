@@ -1261,7 +1261,8 @@ In what a release holds:
   false `ipv4` go from 3 to 0, and all 10 true ones are still found.
 - PII: digits right after `order`, `booking`, `invoice`, `ticket` or
   `reference`, or the same word in six other languages, are no `phone` and
-  no `uk-nhs` (`Order 987 654 4321`), unless a phone label is near.
+  no `uk-nhs` (`Order 987 654 4321`), unless a phone label is near or
+  only a phone is written that way (`Order: 1-800-555-0199`).
 - PII: `passport-number` takes its label in German, French, Spanish,
   Italian, Portuguese and Dutch (`Meine Reisepassnummer ist ...`) and reads
   the layouts of those countries, such as `C01X00T47`, `12AB34567` and

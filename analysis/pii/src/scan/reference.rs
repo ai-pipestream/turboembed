@@ -71,9 +71,27 @@ const BETWEEN: [&str; 18] = [
     "\u{e9}",
 ];
 
+/// Whether the digits at `start` are written as only a phone is: an area
+/// code in parentheses (`(212) 555-0123`), or a 1 before one
+/// (`1-800-555-0199`).
+fn only_a_phone(text: &str, start: usize) -> bool {
+    let b = &text.as_bytes()[start..];
+    let run = |at: usize| b[at.min(b.len())..].iter().take_while(|c| c.is_ascii_digit()).count();
+    match b {
+        [b'(', ..] => (2..=5).contains(&run(1)) && b.get(1 + run(1)) == Some(&b')'),
+        [b'1', b'-' | b' ', b'(', ..] => run(3) == 3,
+        [b'1', b'-' | b' ', ..] => run(2) == 3 && run(6) == 3 && run(10) == 4,
+        _ => false,
+    }
+}
+
 /// Whether the digits over `start..end` are a reference number. A phone
-/// label in the word window says that they are not.
+/// label in the word window, or the way they are written, says that they
+/// are not.
 pub(super) fn is_reference(text: &str, start: usize, end: usize) -> bool {
+    if only_a_phone(text, start) {
+        return false;
+    }
     let Some((word, from)) = word_in_front(text, start, &BETWEEN) else { return false };
     let name = word.rsplit(['\'', '\u{2019}']).next().unwrap_or(word);
     if !is_one_of(name, &NAMES) {
