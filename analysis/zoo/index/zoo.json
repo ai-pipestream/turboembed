@@ -1015,16 +1015,10 @@
           "name": "sentence-transformers/all-MiniLM-L6-v2",
           "license": "Apache-2.0",
           "license_terms": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/LICENSE"
-        },
-        {
-          "name": "MS MARCO",
-          "license": "LicenseRef-RestrictedPublic",
-          "license_terms": "https://microsoft.github.io/msmarco/"
         }
       ],
-      "class": "CLASS_LOCAL_ONLY",
-      "attribution": "Experimental BIO and polarity heads trained on 56 MASC 3.0.0 documents with MPQA annotations and sentence-transformers/all-MiniLM-L6-v2 (local-only via MS MARCO in its training lineage, #1732). MASC is by the American National Corpus project under CC BY 3.0 US. Held-out aspect F1 is 0.013491, so this head is not the default extractor. Configuration and evaluation are included in the zip.",
-      "origin": "https://github.com/ai-pipestream/turboembed/releases/download/models-sentiment-924-1",
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Experimental BIO and polarity heads trained on 56 MASC 3.0.0 documents with MPQA annotations and sentence-transformers/all-MiniLM-L6-v2 (itself trained in part on MS MARCO, whose terms allow non-commercial research use only, and on PolyAI's Reddit conversational pairs, whose text terms are unconfirmed; this head holds none of that data, #1732). MASC is by the American National Corpus project under CC BY 3.0 US. Held-out aspect F1 is 0.013491, so this head is not the default extractor. Configuration and evaluation are included in the zip.",
       "files": [
         {
           "path": "aspect-sentiment-1.zip",
@@ -1443,84 +1437,6 @@
       ]
     },
     {
-      "id": "turbo-en-goemotions-minilm-l6-v2-head-1",
-      "kind": "KIND_HEAD",
-      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
-      "language": "en",
-      "format": "FORMAT_HEAD",
-      "version": "1",
-      "license": "Apache-2.0",
-      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
-      "trained_on": [
-        {
-          "name": "GoEmotions 7de3624754e2b0f2",
-          "license": "CC-BY-4.0",
-          "license_terms": "https://github.com/google-research/google-research/blob/7de3624754e2b0f2f505ae496db3ba194bb40be9/README.md"
-        },
-        {
-          "name": "sentence-transformers/all-MiniLM-L6-v2",
-          "license": "Apache-2.0",
-          "license_terms": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/LICENSE"
-        },
-        {
-          "name": "MS MARCO",
-          "license": "LicenseRef-RestrictedPublic",
-          "license_terms": "https://microsoft.github.io/msmarco/"
-        }
-      ],
-      "class": "CLASS_LOCAL_ONLY",
-      "attribution": "Trained on GoEmotions filtered train/dev/test split (google-research/google-research/goemotions at 7de3624754e2b0f2f505ae496db3ba194bb40be9, https://github.com/google-research/google-research/tree/7de3624754e2b0f2f505ae496db3ba194bb40be9/goemotions), by Dorottya Demszky, Dana Movshovitz-Attias, Jeongwoo Ko, Alan Cowen, Gaurav Nemade and Sujith Ravi (Google Research, 2020), under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), over sentence-transformers/all-MiniLM-L6-v2 (local-only via MS MARCO in its training lineage; replaced in the default tier by turbo-en-goemotions-modernbert-base-head-1, #1732).",
-      "origin": "https://github.com/ai-pipestream/turboembed/releases/download/models-goemotions-1",
-      "files": [
-        {
-          "path": "turbo-en-goemotions-minilm-l6-v2-head-1.tevh",
-          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-goemotions-1/turbo-en-goemotions-minilm-l6-v2-head-1.tevh",
-          "size": 43251,
-          "sha256": "9b280043bff1293280808a38d35d0cf0489cde4c6f92c08423d5c88fc5021723",
-          "sha512": "697c7cf434beb3203874b30e16d2f46f36b7a4fb15a9ffa0ca606b8173f4ce55721fbb740781586c289d5fb94343073f100576815b3d132faf6df8852ceaf6ee"
-        }
-      ]
-    },
-    {
-      "id": "turbo-en-goemotions-bge-small-en-v1.5-head-1",
-      "kind": "KIND_HEAD",
-      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
-      "language": "en",
-      "format": "FORMAT_HEAD",
-      "version": "1",
-      "license": "Apache-2.0",
-      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
-      "trained_on": [
-        {
-          "name": "GoEmotions 7de3624754e2b0f2",
-          "license": "CC-BY-4.0",
-          "license_terms": "https://github.com/google-research/google-research/blob/7de3624754e2b0f2f505ae496db3ba194bb40be9/README.md"
-        },
-        {
-          "name": "BAAI/bge-small-en-v1.5",
-          "license": "MIT",
-          "license_terms": "https://huggingface.co/BAAI/bge-small-en-v1.5"
-        },
-        {
-          "name": "MS MARCO",
-          "license": "LicenseRef-RestrictedPublic",
-          "license_terms": "https://microsoft.github.io/msmarco/"
-        }
-      ],
-      "class": "CLASS_LOCAL_ONLY",
-      "attribution": "Trained on GoEmotions filtered train/dev/test split (google-research/google-research/goemotions at 7de3624754e2b0f2f505ae496db3ba194bb40be9, https://github.com/google-research/google-research/tree/7de3624754e2b0f2f505ae496db3ba194bb40be9/goemotions), by Dorottya Demszky, Dana Movshovitz-Attias, Jeongwoo Ko, Alan Cowen, Gaurav Nemade and Sujith Ravi (Google Research, 2020), under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), over BAAI/bge-small-en-v1.5 (local-only via MS MARCO in the BGE fine-tuning lineage; replaced in the default tier by turbo-en-goemotions-modernbert-base-head-1, #1732).",
-      "origin": "https://github.com/ai-pipestream/turboembed/releases/download/models-goemotions-1",
-      "files": [
-        {
-          "path": "turbo-en-goemotions-bge-small-en-v1.5-head-1.tevh",
-          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-goemotions-1/turbo-en-goemotions-bge-small-en-v1.5-head-1.tevh",
-          "size": 43235,
-          "sha256": "f82b1beb02642576d12e8932b6f3cf0b8487d3f150c0066b576c50011665123a",
-          "sha512": "de5260320ecf59e5c017b33be26cab002e020599de7e09ef8832e8b4a8d82d9316e373636a57b4ec23ed2af2a780b4a5436ebb036fd186c3ab37f4b6e413218b"
-        }
-      ]
-    },
-    {
       "id": "turbo-en-goemotions-modernbert-base-head-1",
       "kind": "KIND_HEAD",
       "component": "COMPONENT_DOCUMENT_CATEGORIZER",
@@ -1641,162 +1557,6 @@
       ]
     },
     {
-      "id": "turbo-en-civil-comments-minilm-l6-v2-head-1",
-      "kind": "KIND_HEAD",
-      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
-      "language": "en",
-      "format": "FORMAT_HEAD",
-      "version": "1",
-      "license": "Apache-2.0",
-      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
-      "trained_on": [
-        {
-          "name": "Civil Comments WILDS 3fbfeca80bad0f3aec37e72fa07eff222b6e752f",
-          "license": "CC0-1.0",
-          "license_terms": "https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md"
-        },
-        {
-          "name": "sentence-transformers/all-MiniLM-L6-v2",
-          "license": "Apache-2.0",
-          "license_terms": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/LICENSE"
-        },
-        {
-          "name": "MS MARCO",
-          "license": "LicenseRef-RestrictedPublic",
-          "license_terms": "https://microsoft.github.io/msmarco/"
-        }
-      ],
-      "class": "CLASS_LOCAL_ONLY",
-      "attribution": "Trained on the Civil Comments WILDS subset (shlomihod/civil-comments-wilds at 3fbfeca80bad0f3aec37e72fa07eff222b6e752f), all_data_with_identities.csv, SHA-256 403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f, over sentence-transformers/all-MiniLM-L6-v2 (local-only via MS MARCO in its training lineage; replaced in the default tier by turbo-en-civil-comments-modernbert-base-head-1, #1732). Original Civil Comments by Conversation AI / Jigsaw (Borkan et al., 2019), CC0-1.0.",
-      "origin": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1",
-      "files": [
-        {
-          "path": "turbo-en-civil-comments-minilm-l6-v2-head-1.tivh",
-          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1/turbo-en-civil-comments-minilm-l6-v2-head-1.tivh",
-          "size": 9371,
-          "sha256": "26c1147d5431901e41ca6847ee482d0534c63b0ddcf63e9e99f2b22e472997ba",
-          "sha512": "35ce10567ed7c8e79bc2fc7f495ee2e6fde9e26068ea4741632d3d26b0f794530b1775568f097dcf0eb82ae1deeddf5219a990c2b851c284ca96411f3bff4b2c"
-        }
-      ]
-    },
-    {
-      "id": "turbo-en-civil-comments-minilm-l6-v2-context-head-1",
-      "kind": "KIND_HEAD",
-      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
-      "language": "en",
-      "format": "FORMAT_HEAD",
-      "version": "1",
-      "license": "Apache-2.0",
-      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
-      "trained_on": [
-        {
-          "name": "Civil Comments WILDS 3fbfeca80bad0f3aec37e72fa07eff222b6e752f",
-          "license": "CC0-1.0",
-          "license_terms": "https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md"
-        },
-        {
-          "name": "sentence-transformers/all-MiniLM-L6-v2",
-          "license": "Apache-2.0",
-          "license_terms": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/LICENSE"
-        },
-        {
-          "name": "MS MARCO",
-          "license": "LicenseRef-RestrictedPublic",
-          "license_terms": "https://microsoft.github.io/msmarco/"
-        }
-      ],
-      "class": "CLASS_LOCAL_ONLY",
-      "attribution": "Trained on the Civil Comments WILDS subset (shlomihod/civil-comments-wilds at 3fbfeca80bad0f3aec37e72fa07eff222b6e752f), all_data_with_identities.csv, SHA-256 403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f, over sentence-transformers/all-MiniLM-L6-v2 (local-only via MS MARCO in its training lineage; replaced in the default tier by turbo-en-civil-comments-modernbert-base-context-head-1, #1732). Original Civil Comments by Conversation AI / Jigsaw (Borkan et al., 2019), CC0-1.0.",
-      "origin": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1",
-      "files": [
-        {
-          "path": "turbo-en-civil-comments-minilm-l6-v2-context-head-1.tivh",
-          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1/turbo-en-civil-comments-minilm-l6-v2-context-head-1.tivh",
-          "size": 18587,
-          "sha256": "43f80c1aee79f005cbd058905c73649dfed5536708657172966032dbe36e9b4d",
-          "sha512": "daf5f84d445101cb33d5bf08e88e0f651572da7b07a72ee8263c899ba324604ef82dbf0fa69832da95426a97f545c3a3af564b8a217b1ea2521215d7090fb918"
-        }
-      ]
-    },
-    {
-      "id": "turbo-en-civil-comments-bge-small-en-v1.5-head-1",
-      "kind": "KIND_HEAD",
-      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
-      "language": "en",
-      "format": "FORMAT_HEAD",
-      "version": "1",
-      "license": "Apache-2.0",
-      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
-      "trained_on": [
-        {
-          "name": "Civil Comments WILDS 3fbfeca80bad0f3aec37e72fa07eff222b6e752f",
-          "license": "CC0-1.0",
-          "license_terms": "https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md"
-        },
-        {
-          "name": "BAAI/bge-small-en-v1.5",
-          "license": "MIT",
-          "license_terms": "https://huggingface.co/BAAI/bge-small-en-v1.5"
-        },
-        {
-          "name": "MS MARCO",
-          "license": "LicenseRef-RestrictedPublic",
-          "license_terms": "https://microsoft.github.io/msmarco/"
-        }
-      ],
-      "class": "CLASS_LOCAL_ONLY",
-      "attribution": "Trained on the Civil Comments WILDS subset (shlomihod/civil-comments-wilds at 3fbfeca80bad0f3aec37e72fa07eff222b6e752f), all_data_with_identities.csv, SHA-256 403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f, over BAAI/bge-small-en-v1.5 (local-only via MS MARCO in the BGE fine-tuning lineage; replaced in the default tier by turbo-en-civil-comments-modernbert-base-head-1, #1732). Original Civil Comments by Conversation AI / Jigsaw (Borkan et al., 2019), CC0-1.0.",
-      "origin": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1",
-      "files": [
-        {
-          "path": "turbo-en-civil-comments-bge-small-en-v1.5-head-1.tivh",
-          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1/turbo-en-civil-comments-bge-small-en-v1.5-head-1.tivh",
-          "size": 9355,
-          "sha256": "378ccd113df231a0db4cdb6e3dbe634a094151f8a4f0c02e71a596d172742fa3",
-          "sha512": "46dadfcc9f67ccc05e0a732490b167b523e7e93e2980a0be4788fc9f41f277ae9a686bc426501e06673b21fb3377451837886403894dc6b73c66c6d51ea39c74"
-        }
-      ]
-    },
-    {
-      "id": "turbo-en-civil-comments-bge-small-en-v1.5-context-head-1",
-      "kind": "KIND_HEAD",
-      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
-      "language": "en",
-      "format": "FORMAT_HEAD",
-      "version": "1",
-      "license": "Apache-2.0",
-      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
-      "trained_on": [
-        {
-          "name": "Civil Comments WILDS 3fbfeca80bad0f3aec37e72fa07eff222b6e752f",
-          "license": "CC0-1.0",
-          "license_terms": "https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md"
-        },
-        {
-          "name": "BAAI/bge-small-en-v1.5",
-          "license": "MIT",
-          "license_terms": "https://huggingface.co/BAAI/bge-small-en-v1.5"
-        },
-        {
-          "name": "MS MARCO",
-          "license": "LicenseRef-RestrictedPublic",
-          "license_terms": "https://microsoft.github.io/msmarco/"
-        }
-      ],
-      "class": "CLASS_LOCAL_ONLY",
-      "attribution": "Trained on the Civil Comments WILDS subset (shlomihod/civil-comments-wilds at 3fbfeca80bad0f3aec37e72fa07eff222b6e752f), all_data_with_identities.csv, SHA-256 403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f, over BAAI/bge-small-en-v1.5 (local-only via MS MARCO in the BGE fine-tuning lineage; replaced in the default tier by turbo-en-civil-comments-modernbert-base-context-head-1, #1732). Original Civil Comments by Conversation AI / Jigsaw (Borkan et al., 2019), CC0-1.0.",
-      "origin": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1",
-      "files": [
-        {
-          "path": "turbo-en-civil-comments-bge-small-en-v1.5-context-head-1.tivh",
-          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1/turbo-en-civil-comments-bge-small-en-v1.5-context-head-1.tivh",
-          "size": 18571,
-          "sha256": "dfd34e2cca4cbe81d53ee6015ede61621950a10938c5e8f2c4a90d606bc6a5f7",
-          "sha512": "62d38ca000d161ee8eb6bf06d7f307886a123207c3911ac95e9442c138bfa61146f8ad6b8944f013dff6fb256fff66b1d6ca66b3a7f87cfcc87b83e693dfac11"
-        }
-      ]
-    },
-    {
       "id": "turbo-en-civil-comments-modernbert-base-head-1",
       "kind": "KIND_HEAD",
       "component": "COMPONENT_DOCUMENT_CATEGORIZER",
@@ -1865,6 +1625,204 @@
           "size": 37008,
           "sha256": "465cb98642303556687fd397ea508cf92b9f001c33701bc842b0ba33f45a3330",
           "sha512": "dbdf7386ee668f8ac35fb92fb7f6c46d18ec4af1d4d286f26f894716339343fe70cc5dee307c9a04e5f025e2009c2d12b2696bd1f912de3618fe75a6efb7f238"
+        }
+      ]
+    },
+    {
+      "id": "turbo-en-goemotions-minilm-l6-v2-head-1",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
+      "language": "en",
+      "format": "FORMAT_HEAD",
+      "version": "1",
+      "license": "Apache-2.0",
+      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
+      "trained_on": [
+        {
+          "name": "GoEmotions 7de3624754e2b0f2",
+          "license": "CC-BY-4.0",
+          "license_terms": "https://github.com/google-research/google-research/blob/7de3624754e2b0f2f505ae496db3ba194bb40be9/README.md"
+        },
+        {
+          "name": "sentence-transformers/all-MiniLM-L6-v2",
+          "license": "Apache-2.0",
+          "license_terms": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/LICENSE"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Trained on GoEmotions filtered train/dev/test split (google-research/google-research/goemotions at 7de3624754e2b0f2f505ae496db3ba194bb40be9, https://github.com/google-research/google-research/tree/7de3624754e2b0f2f505ae496db3ba194bb40be9/goemotions), by Dorottya Demszky, Dana Movshovitz-Attias, Jeongwoo Ko, Alan Cowen, Gaurav Nemade and Sujith Ravi (Google Research, 2020), under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), over sentence-transformers/all-MiniLM-L6-v2 (itself trained in part on MS MARCO, whose terms allow non-commercial research use only, and on PolyAI's Reddit conversational pairs, whose text terms are unconfirmed; this head holds none of that data; replaced in the default tier by turbo-en-goemotions-modernbert-base-head-1, #1732).",
+      "files": [
+        {
+          "path": "turbo-en-goemotions-minilm-l6-v2-head-1.tevh",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-goemotions-1/turbo-en-goemotions-minilm-l6-v2-head-1.tevh",
+          "size": 43251,
+          "sha256": "9b280043bff1293280808a38d35d0cf0489cde4c6f92c08423d5c88fc5021723",
+          "sha512": "697c7cf434beb3203874b30e16d2f46f36b7a4fb15a9ffa0ca606b8173f4ce55721fbb740781586c289d5fb94343073f100576815b3d132faf6df8852ceaf6ee"
+        }
+      ]
+    },
+    {
+      "id": "turbo-en-goemotions-bge-small-en-v1.5-head-1",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
+      "language": "en",
+      "format": "FORMAT_HEAD",
+      "version": "1",
+      "license": "Apache-2.0",
+      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
+      "trained_on": [
+        {
+          "name": "GoEmotions 7de3624754e2b0f2",
+          "license": "CC-BY-4.0",
+          "license_terms": "https://github.com/google-research/google-research/blob/7de3624754e2b0f2f505ae496db3ba194bb40be9/README.md"
+        },
+        {
+          "name": "BAAI/bge-small-en-v1.5",
+          "license": "MIT",
+          "license_terms": "https://huggingface.co/BAAI/bge-small-en-v1.5"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Trained on GoEmotions filtered train/dev/test split (google-research/google-research/goemotions at 7de3624754e2b0f2f505ae496db3ba194bb40be9, https://github.com/google-research/google-research/tree/7de3624754e2b0f2f505ae496db3ba194bb40be9/goemotions), by Dorottya Demszky, Dana Movshovitz-Attias, Jeongwoo Ko, Alan Cowen, Gaurav Nemade and Sujith Ravi (Google Research, 2020), under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), over BAAI/bge-small-en-v1.5 (whose family's published fine-tuning data includes MS MARCO, whose terms allow non-commercial research use only; this head holds none of that data; replaced in the default tier by turbo-en-goemotions-modernbert-base-head-1, #1732).",
+      "files": [
+        {
+          "path": "turbo-en-goemotions-bge-small-en-v1.5-head-1.tevh",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-goemotions-1/turbo-en-goemotions-bge-small-en-v1.5-head-1.tevh",
+          "size": 43235,
+          "sha256": "f82b1beb02642576d12e8932b6f3cf0b8487d3f150c0066b576c50011665123a",
+          "sha512": "de5260320ecf59e5c017b33be26cab002e020599de7e09ef8832e8b4a8d82d9316e373636a57b4ec23ed2af2a780b4a5436ebb036fd186c3ab37f4b6e413218b"
+        }
+      ]
+    },
+    {
+      "id": "turbo-en-civil-comments-minilm-l6-v2-head-1",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
+      "language": "en",
+      "format": "FORMAT_HEAD",
+      "version": "1",
+      "license": "Apache-2.0",
+      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
+      "trained_on": [
+        {
+          "name": "Civil Comments WILDS 3fbfeca80bad0f3aec37e72fa07eff222b6e752f",
+          "license": "CC0-1.0",
+          "license_terms": "https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md"
+        },
+        {
+          "name": "sentence-transformers/all-MiniLM-L6-v2",
+          "license": "Apache-2.0",
+          "license_terms": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/LICENSE"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Trained on the Civil Comments WILDS subset (shlomihod/civil-comments-wilds at 3fbfeca80bad0f3aec37e72fa07eff222b6e752f), all_data_with_identities.csv, SHA-256 403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f, over sentence-transformers/all-MiniLM-L6-v2 (itself trained in part on MS MARCO, whose terms allow non-commercial research use only, and on PolyAI's Reddit conversational pairs, whose text terms are unconfirmed; this head holds none of that data; replaced in the default tier by turbo-en-civil-comments-modernbert-base-head-1, #1732). Original Civil Comments by Conversation AI / Jigsaw (Borkan et al., 2019), CC0-1.0.",
+      "files": [
+        {
+          "path": "turbo-en-civil-comments-minilm-l6-v2-head-1.tivh",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1/turbo-en-civil-comments-minilm-l6-v2-head-1.tivh",
+          "size": 9371,
+          "sha256": "26c1147d5431901e41ca6847ee482d0534c63b0ddcf63e9e99f2b22e472997ba",
+          "sha512": "35ce10567ed7c8e79bc2fc7f495ee2e6fde9e26068ea4741632d3d26b0f794530b1775568f097dcf0eb82ae1deeddf5219a990c2b851c284ca96411f3bff4b2c"
+        }
+      ]
+    },
+    {
+      "id": "turbo-en-civil-comments-minilm-l6-v2-context-head-1",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
+      "language": "en",
+      "format": "FORMAT_HEAD",
+      "version": "1",
+      "license": "Apache-2.0",
+      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
+      "trained_on": [
+        {
+          "name": "Civil Comments WILDS 3fbfeca80bad0f3aec37e72fa07eff222b6e752f",
+          "license": "CC0-1.0",
+          "license_terms": "https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md"
+        },
+        {
+          "name": "sentence-transformers/all-MiniLM-L6-v2",
+          "license": "Apache-2.0",
+          "license_terms": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/LICENSE"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Trained on the Civil Comments WILDS subset (shlomihod/civil-comments-wilds at 3fbfeca80bad0f3aec37e72fa07eff222b6e752f), all_data_with_identities.csv, SHA-256 403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f, over sentence-transformers/all-MiniLM-L6-v2 (itself trained in part on MS MARCO, whose terms allow non-commercial research use only, and on PolyAI's Reddit conversational pairs, whose text terms are unconfirmed; this head holds none of that data; replaced in the default tier by turbo-en-civil-comments-modernbert-base-context-head-1, #1732). Original Civil Comments by Conversation AI / Jigsaw (Borkan et al., 2019), CC0-1.0.",
+      "files": [
+        {
+          "path": "turbo-en-civil-comments-minilm-l6-v2-context-head-1.tivh",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1/turbo-en-civil-comments-minilm-l6-v2-context-head-1.tivh",
+          "size": 18587,
+          "sha256": "43f80c1aee79f005cbd058905c73649dfed5536708657172966032dbe36e9b4d",
+          "sha512": "daf5f84d445101cb33d5bf08e88e0f651572da7b07a72ee8263c899ba324604ef82dbf0fa69832da95426a97f545c3a3af564b8a217b1ea2521215d7090fb918"
+        }
+      ]
+    },
+    {
+      "id": "turbo-en-civil-comments-bge-small-en-v1.5-head-1",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
+      "language": "en",
+      "format": "FORMAT_HEAD",
+      "version": "1",
+      "license": "Apache-2.0",
+      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
+      "trained_on": [
+        {
+          "name": "Civil Comments WILDS 3fbfeca80bad0f3aec37e72fa07eff222b6e752f",
+          "license": "CC0-1.0",
+          "license_terms": "https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md"
+        },
+        {
+          "name": "BAAI/bge-small-en-v1.5",
+          "license": "MIT",
+          "license_terms": "https://huggingface.co/BAAI/bge-small-en-v1.5"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Trained on the Civil Comments WILDS subset (shlomihod/civil-comments-wilds at 3fbfeca80bad0f3aec37e72fa07eff222b6e752f), all_data_with_identities.csv, SHA-256 403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f, over BAAI/bge-small-en-v1.5 (whose family's published fine-tuning data includes MS MARCO, whose terms allow non-commercial research use only; this head holds none of that data; replaced in the default tier by turbo-en-civil-comments-modernbert-base-head-1, #1732). Original Civil Comments by Conversation AI / Jigsaw (Borkan et al., 2019), CC0-1.0.",
+      "files": [
+        {
+          "path": "turbo-en-civil-comments-bge-small-en-v1.5-head-1.tivh",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1/turbo-en-civil-comments-bge-small-en-v1.5-head-1.tivh",
+          "size": 9355,
+          "sha256": "378ccd113df231a0db4cdb6e3dbe634a094151f8a4f0c02e71a596d172742fa3",
+          "sha512": "46dadfcc9f67ccc05e0a732490b167b523e7e93e2980a0be4788fc9f41f277ae9a686bc426501e06673b21fb3377451837886403894dc6b73c66c6d51ea39c74"
+        }
+      ]
+    },
+    {
+      "id": "turbo-en-civil-comments-bge-small-en-v1.5-context-head-1",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_DOCUMENT_CATEGORIZER",
+      "language": "en",
+      "format": "FORMAT_HEAD",
+      "version": "1",
+      "license": "Apache-2.0",
+      "license_terms": "https://github.com/ai-pipestream/turboembed/blob/main/LICENSE",
+      "trained_on": [
+        {
+          "name": "Civil Comments WILDS 3fbfeca80bad0f3aec37e72fa07eff222b6e752f",
+          "license": "CC0-1.0",
+          "license_terms": "https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md"
+        },
+        {
+          "name": "BAAI/bge-small-en-v1.5",
+          "license": "MIT",
+          "license_terms": "https://huggingface.co/BAAI/bge-small-en-v1.5"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Trained on the Civil Comments WILDS subset (shlomihod/civil-comments-wilds at 3fbfeca80bad0f3aec37e72fa07eff222b6e752f), all_data_with_identities.csv, SHA-256 403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f, over BAAI/bge-small-en-v1.5 (whose family's published fine-tuning data includes MS MARCO, whose terms allow non-commercial research use only; this head holds none of that data; replaced in the default tier by turbo-en-civil-comments-modernbert-base-context-head-1, #1732). Original Civil Comments by Conversation AI / Jigsaw (Borkan et al., 2019), CC0-1.0.",
+      "files": [
+        {
+          "path": "turbo-en-civil-comments-bge-small-en-v1.5-context-head-1.tivh",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-civil-comments-1/turbo-en-civil-comments-bge-small-en-v1.5-context-head-1.tivh",
+          "size": 18571,
+          "sha256": "dfd34e2cca4cbe81d53ee6015ede61621950a10938c5e8f2c4a90d606bc6a5f7",
+          "sha512": "62d38ca000d161ee8eb6bf06d7f307886a123207c3911ac95e9442c138bfa61146f8ad6b8944f013dff6fb256fff66b1d6ca66b3a7f87cfcc87b83e693dfac11"
         }
       ]
     },
