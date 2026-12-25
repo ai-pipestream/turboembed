@@ -1,9 +1,10 @@
 //! A document is counted once, however often it is sent.
 
-use turbo_analysis::Document;
+use turbo_analysis::{Analyzer, Document, Key, Span, View};
 use turbo_analysis_layers::PiiKind;
 use turbo_entity_linker::vocabulary_capture::{
-    OntologyTrainer, TermEvidenceEntry, TermEvidenceKey, TrainerConfig, VocabularyEvidenceStore,
+    EvidenceCaptureStep, OntologyTrainer, TermEvidenceEntry, TermEvidenceKey, TrainerConfig, VocabularyEvidenceHook,
+    VocabularyEvidenceStore,
 };
 
 use super::{build_pii_test_doc, open_test_encoder};
@@ -89,4 +90,38 @@ fn a_document_sent_again_with_more_layers_adds_what_is_new() {
     assert_eq!((store.documents_ingested(), entry(&store).doc_frequency, entry(&store).term_count), (1, 1, 1));
     let place = store.get(&TermEvidenceKey::new("springfield", "en")).expect("the new entity is recorded");
     assert_eq!((place.doc_frequency, place.term_count), (1, 1));
+}
+
+/// The capture step numbers the documents it is given. An empty document is
+/// not counted, and its number once went to the next batch's first document
+/// as well, which then passed for the one before it sent again.
+#[test]
+fn the_capture_step_gives_no_two_documents_one_id() {
+    let hook = VocabularyEvidenceHook::new(VocabularyEvidenceStore::with_default_pii_filter());
+    let step = EvidenceCaptureStep::new(hook.clone());
+    let analyzer = Analyzer::builder().given(Key::<View>::DEFAULT).step(step).build().unwrap();
+    for mut batch in [vec![Document::new(" "), first()], vec![second()]] {
+        for result in analyzer.run(&mut batch) {
+            result.unwrap();
+        }
+    }
+    let store = hook.shared_store().read().unwrap();
+    let ids: Vec<&str> = entry(&store).pointers.iter().map(|pointer| pointer.doc_id.as_str()).collect();
+    assert_eq!(ids, ["doc-0", "doc-1"]);
+    assert_eq!((store.documents_ingested(), entry(&store).doc_frequency, entry(&store).term_count), (2, 2, 2));
+}
+
+/// An observation through the hook stands alone: nothing says whether it is
+/// a second occurrence or its document sent again. Each one counts, as each
+/// occurrence does that a document writer records, and the document once.
+#[test]
+fn a_second_observation_in_a_document_counts_through_the_hook() {
+    let hook = VocabularyEvidenceHook::new(VocabularyEvidenceStore::with_default_pii_filter());
+    for (id, start) in [("a", 4), ("a", 40), ("b", 2)] {
+        hook.record_candidate_term(id, Span::new(start, start + TERM.len() as u32), TERM, "en", None, &[]);
+        hook.record_entity_kind(TERM, "en", "PART", 0.9);
+    }
+    let store = hook.shared_store().read().unwrap();
+    assert_eq!((store.documents_ingested(), entry(&store).doc_frequency, entry(&store).term_count), (2, 2, 3));
+    assert_eq!(entry(&store).entity_kinds["PART"].1, 3);
 }

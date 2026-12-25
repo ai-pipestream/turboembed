@@ -178,6 +178,15 @@ impl VocabularyEvidenceStore {
         seq
     }
 
+    /// Begins one observation of the document `doc_id` that stands alone,
+    /// and returns the document's sequence number. The observation counts
+    /// whether or not the document is known, and the document counts once.
+    pub(crate) fn begin_observation(&mut self, doc_id: &str) -> u64 {
+        let seq = self.begin_document_batch(doc_id);
+        self.current.sent_before = false;
+        seq
+    }
+
     pub(crate) fn from_decoded_parts(
         snapshot_version: u64,
         documents_ingested: u64,

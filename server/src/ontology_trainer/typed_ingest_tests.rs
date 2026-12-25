@@ -75,6 +75,24 @@ fn read_only_over_the_default<On: Layer, L: Layer>(name: &str, layer: impl Fn() 
     assert_ne!(recorded(&with::<On, L>(layer(), Key::DEFAULT)), without, "{name} made on the default instance");
 }
 
+/// Each voter of a consensus leaves its entities under a name of its own
+/// beside the merged ones. Read as well, they counted a term once a voter and
+/// made terms of what the consensus refused.
+#[test]
+fn entities_under_another_name_are_no_terms_of_a_typed_result() {
+    let wire = recorded(&document());
+    let terms: Vec<&str> = wire.entries.keys().map(|key| key.folded_surface.as_str()).collect();
+    assert_eq!(terms, ["busbar", "voltage"], "`converts` is an entity of `other` alone");
+
+    let mut store = VocabularyEvidenceStore::with_default_pii_filter();
+    store.ingest_document("doc", &document()).unwrap();
+    let memory = store.snapshot();
+    let counts = |snapshot: &VocabularyEvidenceSnapshot| -> Vec<(u64, u64)> {
+        snapshot.entries.values().map(|entry| (entry.term_count, entry.entity_mention_count)).collect()
+    };
+    assert_eq!(counts(&wire), counts(&memory), "a document counts the same on the wire as in memory");
+}
+
 #[test]
 fn a_typed_layer_made_on_another_tokenization_is_not_read_with_the_default_tokens() {
     read_only_over_the_default::<Tokens, _>("tags", || {

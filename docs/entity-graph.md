@@ -235,7 +235,13 @@ were opted in, as the evidence does. Without `--ontology-trainer-dir` all of
 it stays in memory.
 
 A document counts once, by its id. One that is sent again adds what it did not
-hold before and raises no count. A document without an id always counts.
+hold before and raises no count. A document without an id always counts. To
+know a document again the store keeps every id and, for each term, the
+documents it was in, so the store and its file grow with the documents sent
+and not with the vocabulary alone. `EvidenceCaptureStep` numbers the documents
+it is given, and each of them counts. Terms are read from the default layers
+only: entities under another name, such as those of each voter beside the
+consensus, add none.
 
 Automatic training runs beside the streams: the document that reaches the
 interval starts it and does not wait. One run goes at a time, and when the

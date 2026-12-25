@@ -89,7 +89,10 @@ pub(super) fn ingest_typed_document_result(
         offsetter,
     };
 
-    for layer in &typed.layers {
+    // Terms come from the default layers alone, as from a document in memory.
+    // Each voter of a consensus leaves its entities beside the merged ones
+    // under a name of its own, and reading those counted a term once a voter.
+    for layer in typed.layers.iter().filter(|l| l.instance.is_empty()) {
         match layer.id.as_str() {
             "turbo:keywords" => ingest_wire_keywords(&mut writer, &ctx, &layer.annotations),
             "turbo:entities" => ingest_wire_entities(&mut writer, &ctx, &layer.annotations),

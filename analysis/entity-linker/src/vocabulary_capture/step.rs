@@ -49,7 +49,19 @@ impl VocabularyEvidenceHook {
         guard.ingest_document(doc_id, doc)
     }
 
+    /// Ingests `doc` as the next document of `prefix`: `"<prefix>-<n>"`, `n`
+    /// being the documents counted so far. The number is read under the lock
+    /// that counts the document, so a document that is not counted (an empty
+    /// one) takes none, and no two counted ones share an id.
+    fn ingest_numbered(&self, prefix: &str, doc: &Document) -> Result<usize, TrainerError> {
+        let mut guard = self.store.write().unwrap_or_else(|e| e.into_inner());
+        let doc_id = format!("{prefix}-{}", guard.documents_ingested());
+        guard.ingest_document(&doc_id, doc)
+    }
+
     /// Records a standalone candidate term observation through the hook.
+    /// Nothing says whether an observation is new or its document was sent
+    /// again, so each one counts, and its document counts once by its id.
     pub fn record_candidate_term(
         &self,
         doc_id: &str,
@@ -60,7 +72,7 @@ impl VocabularyEvidenceHook {
         pii_tags: &[PiiTag],
     ) {
         let mut guard = self.store.write().unwrap_or_else(|e| e.into_inner());
-        let seq = guard.begin_document_batch(doc_id);
+        let seq = guard.begin_observation(doc_id);
         let ptr = EvidencePointer { doc_id: doc_id.to_owned(), span };
         if let Some(entry) = guard.touch_term(seq, surface, language, Some(ptr), pii_tags, true)
             && let Some((sent, s_span, score)) = context_sentence
@@ -121,7 +133,8 @@ impl EvidenceCaptureStep {
         Self { hook, doc_id_prefix: "doc".to_owned() }
     }
 
-    /// Sets the correlation prefix used to name documents in `Analyzer::run` (`"<prefix>-<i>"`).
+    /// Sets the correlation prefix used to name documents in `Analyzer::run`
+    /// (`"<prefix>-<n>"`, `n` counting the documents the store has counted).
     pub fn with_doc_id_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.doc_id_prefix = prefix.into();
         self
@@ -195,13 +208,11 @@ impl Step for EvidenceCaptureStep {
     }
 
     fn compute(&self, docs: &[Document]) -> Box<dyn Any + Send> {
-        let base_docs = self.hook.documents_ingested();
         let mut results: Vec<Result<(), Error>> = Vec::with_capacity(docs.len());
-        for (idx, doc) in docs.iter().enumerate() {
-            let doc_id = format!("{}-{}", self.doc_id_prefix, base_docs + idx as u64);
+        for doc in docs {
             let res = self
                 .hook
-                .ingest_document(&doc_id, doc)
+                .ingest_numbered(&self.doc_id_prefix, doc)
                 .map(|_| ())
                 .map_err(|e| Error::Annotator { annotator: Self::ID, detail: e.to_string() });
             results.push(res);

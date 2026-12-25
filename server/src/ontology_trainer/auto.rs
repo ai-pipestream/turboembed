@@ -1,8 +1,10 @@
 //! Automatic training, on a thread of its own.
 //!
 //! The document that reaches the interval only starts the run, so neither its
-//! stream nor another one waits for it. One run goes at a time. When the
-//! interval is reached again meanwhile, one more follows over all that came in.
+//! stream nor another one waits for it. The run is over the evidence and under
+//! the settings of that moment, whenever its thread gets to it. One run goes
+//! at a time. When the interval is reached again meanwhile, one more follows
+//! over all that came in.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, PoisonError};
@@ -56,7 +58,10 @@ impl RuntimeInner {
 }
 
 impl OntologyTrainerRuntime {
-    /// Starts a run when the interval is reached, and returns at once.
+    /// Starts a run when the interval is reached, and returns at once. What
+    /// the run trains on is taken here, under the lock that found it due: a
+    /// thread that took it when it got to run could take it after the
+    /// settings changed, and publish what the new ones did not ask for.
     pub(super) fn start_run_when_due(self: &Arc<Self>, state: &Arc<State>) {
         let mut inner = self.lock();
         if inner.auto.stopping || !inner.interval_reached() {
@@ -66,33 +71,39 @@ impl OntologyTrainerRuntime {
             inner.auto.again = true;
             return;
         }
+        let trained_at = inner.last_auto_train_docs;
+        let Some(job) = inner.auto_job() else { return };
         let (runtime, state) = (Arc::clone(self), Arc::clone(state));
-        let spawned =
-            std::thread::Builder::new().name("ontology-train".into()).spawn(move || runtime.run_until_done(&state));
+        let spawned = std::thread::Builder::new()
+            .name("ontology-train".into())
+            .spawn(move || runtime.run_until_done(&state, job));
         match spawned {
             Ok(thread) => {
                 inner.auto.running = true;
-                drop(inner);
+                // Kept before the lock is let go: after it another run could
+                // start and end, and its thread must not be the one forgotten.
                 *self.training.lock().unwrap_or_else(PoisonError::into_inner) = Some(thread);
             }
-            // The interval is still reached, so the next document tries again.
-            Err(e) => inner.auto_train_failed(format!("no thread for the run: {e}")),
+            Err(e) => {
+                // The interval is reached as before, so the next document tries again.
+                inner.last_auto_train_docs = trained_at;
+                inner.auto_train_failed(format!("no thread for the run: {e}"));
+            }
         }
     }
 
-    fn run_until_done(self: Arc<Self>, state: &State) {
+    fn run_until_done(self: Arc<Self>, state: &State, mut job: Job) {
         loop {
+            self.run(state, job);
             // Waits for the document that started the run to let go of the lock.
-            let job = self.lock().auto_job();
-            if let Some(job) = job {
-                self.run(state, job);
-            }
             let mut inner = self.lock();
             let again = std::mem::take(&mut inner.auto.again);
-            if inner.auto.stopping || !(again && inner.interval_reached()) {
+            let due = !inner.auto.stopping && again && inner.interval_reached();
+            let Some(next) = due.then(|| inner.auto_job()).flatten() else {
                 inner.auto.running = false;
                 return;
-            }
+            };
+            job = next;
         }
     }
 
@@ -137,3 +148,7 @@ impl RuntimeInner {
         self.auto_train_error = Some(reason);
     }
 }
+
+#[cfg(test)]
+#[path = "auto_tests.rs"]
+mod tests;
