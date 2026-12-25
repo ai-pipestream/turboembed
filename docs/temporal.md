@@ -168,15 +168,20 @@ deterministic rules in `turbo-numeric` and `turbo-grammar`, projected by
 
 ### Measured against MASC gold and peers
 
-On the 39 MASC 3.0.0 held-out documents with named entities, the rule
-`"date"` spans score exact-span F1 0.2394 against MASC's date gold, below
-spaCy `en_core_web_trf` (0.5176) and Stanza (0.4806) on the same text:
-MASC's date also covers deictic times (`now`, `tonight`), decades,
-durations and bare years, which the rules leave alone. This is the
-deterministic baseline a learned date head must beat. The record, with the
-reviewed-set rows for `"time"`, `"money"` and `"percent"` and the commands,
-is `analysis/eval/records/rule-entities-1731/README.md`, made by the
-`rule_entities_gate` example of `turbo-query`.
+On the 39 MASC 3.0.0 held-out documents with named entities, the served
+`turbo-namefind:rule-entities` step's `"date"` spans score exact-span F1
+0.4282 against MASC's date gold, beside spaCy `en_core_web_trf` (0.5176)
+and Stanza (0.4806) on the same text; neither peer's lead over the
+served rules excludes zero in a paired document bootstrap. The library
+pipeline that takes dates from `Temporals` alone and only clock times from
+`Times` scores 0.2394. MASC's date also covers deictic times (`now`,
+`tonight`), durations and other spellings of decades, which the rules
+leave alone. The served row is the deterministic baseline a learned date
+head must beat. The record, with the reviewed-set rows for `"time"`,
+`"money"` and `"percent"` and the commands, is
+`analysis/eval/records/rule-entities-1731/README.md`, made by the
+`rule_entities_gate` example of `turbo-query` and the
+`rule_entities_served` example of `turbo-kserve`.
 
 ## Edge cases and testing
 

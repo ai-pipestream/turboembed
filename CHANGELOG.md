@@ -287,6 +287,17 @@ commit before them must be regenerated where a line says
   `--model id=potion-base-8M` now fetches that bundle instead of
   sealing the recipe from its upstream files (#4459, docs/zoo.md,
   docs/licences.md).
+- The zoo index lists the Spanish and Catalan word splitters,
+  `turbo-es-ancora-split-xlm-roberta-base-1` and
+  `turbo-ca-ancora-split-xlm-roberta-base-1`: one token split head each
+  over `FacebookAI/xlm-roberta-base`, trained on UD Spanish-AnCora and UD
+  Catalan-AnCora r2.16 (CC BY 4.0) and assembled with the encoder
+  (`KIND_HEAD`, `COMPONENT_TOKENIZER`, `CLASS_PERMISSIVE`), their files
+  published in this repository's releases. `WordSplitter::from_zoo_language`
+  opens them for `es` and `ca` with nothing to accept; they cut clitics
+  and contractions (`hacerse` into `hacer se`, `del` into `de el`). Test
+  accuracy 0.9982 (es) and 0.9987 (ca), level with the majority baseline
+  and ahead of it on words unseen in training (#1802, docs/licences.md).
 - `LoadBundleRequest.accept_licences` (field 15): the licences the
   person loading a bundle has read and accepts for that load; a refused
   load names each licence still to accept in `turbo-licence` metadata,

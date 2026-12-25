@@ -113,7 +113,10 @@ fn glued_hour_and_minutes_without_a_clock_cue_read_nothing() {
         "a las 2h30 de retraso",
         "después de 2h30 de vuelo",
         "> 2h30",
-        "Reunión 15h30.",
+        "Clase 1h30.",
+        "vuelo 11h45",
+        "jornada 8h30",
+        "reducir la jornada a 7h30",
         "2h30 antes de la cena",
         "hace 2h30 antes de comer",
     ] {
@@ -128,6 +131,9 @@ fn glued_hour_and_minutes_without_a_clock_cue_read_nothing() {
         ("desde las 9h30 antes de comer", "desde las 9h30", "T09:30"),
         ("a las 15h30 después de la cena", "15h30", "T15:30"),
         ("a eso de 15h30", "15h30", "T15:30"),
+        ("Reunión 15h30.", "15h30", "T15:30"),
+        ("tren 15h30 madrid", "15h30", "T15:30"),
+        ("reunión a 9h15", "9h15", "T09:15"),
         ("sobre las 15h30", "15h30", "T15:30"),
         ("15h30 de la tarde", "15h30 de la tarde", "T15:30"),
         ("a las 2h30 de la tarde", "2h30 de la tarde", "T14:30"),
@@ -163,6 +169,8 @@ fn a_dotted_figure_beside_a_unit_or_prose_reads_no_clock() {
         "python desde 3.10",
         "kernel hasta 6.12",
         "El precio bajó desde 3.30",
+        "precio > 15.30",
+        "reunión > 15.30",
     ] {
         assert!(rows(text, reference).is_empty(), "{text}");
     }
@@ -192,6 +200,15 @@ fn a_dotted_figure_beside_a_unit_or_prose_reads_no_clock() {
     }
     let dated: Vec<String> = rows("desde 3.30 del lunes", reference).into_iter().map(|row| row.0).collect();
     assert_eq!(dated, ["desde 3.30", "lunes"]);
+    // The day after the figure keeps the clock after a word of prose too.
+    for (text, spans) in [
+        ("reunión desde 15.30 hoy", ["desde 15.30", "hoy"]),
+        ("abierto hasta 15.30 el viernes", ["hasta 15.30", "viernes"]),
+        ("reunión > 15.30 hoy", ["> 15.30", "hoy"]),
+    ] {
+        let got: Vec<String> = rows(text, reference).into_iter().map(|row| row.0).collect();
+        assert_eq!(got, spans, "{text}");
+    }
 }
 
 #[test]

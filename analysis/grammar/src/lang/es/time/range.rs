@@ -32,6 +32,11 @@ pub(super) use invalid_iso::cued_invalid_iso;
 mod counted;
 mod signed;
 
+fn b_declined_tail(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::engine::Grammar;
+    en::declined_tail(v, c, super::SPANISH_TIMES.lexicon(), UNIT)
+}
+
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     en::b_approx(v, c)
@@ -196,8 +201,10 @@ fn not_weekend(c: &Ctx<'_>) -> bool {
 /// open year does not run to a bare year (`31-dic-1994` is one date).
 fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (a, b) = (date_of(c, &v[0]), date_of(c, v.last()?));
-    if let (Some(DateSpec::Cal { year: YearRef::Any, day: 1.., .. }), Some(DateSpec::Cal { month: 0, day: 0, .. })) =
-        (a, b)
+    if let (
+        Some(DateSpec::Cal { year: YearRef::Any, day: 1.., .. }),
+        Some(DateSpec::Cal { month: 0, day: 0, weekday: 0, .. }),
+    ) = (a, b)
     {
         return None;
     }
@@ -209,6 +216,37 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_range(v, c)
+}
+
+const HEADS: en::Heads = en::Heads {
+    joins: &["a", "al", "hasta", "-", "\u{2013}"],
+    nouns: &[
+        "principios",
+        "comienzos",
+        "inicios",
+        "inicio",
+        "mediados",
+        "medianos",
+        "finales",
+        "fines",
+        "fin",
+        "final",
+        "ultimos",
+    ],
+    links: &["de", "del", "el", "la"],
+    bounds: &["antes", "hasta", "despues", "desde", "partir", "tardar", "tarde"],
+};
+
+/// `2016 o anterior`, `mañana o antes`: the suffix stays on the line of
+/// its point and ends the clause, and leaves a range or a portion whole
+/// (`del 1 al 5 de julio`, `finales de julio`).
+fn b_o_anterior(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !crate::time::comparison::horizontal_gaps(c, c.start)
+        || c.after().is_some_and(|a| c.lexeme(a).kind != crate::engine::Kind::Punct)
+    {
+        return None;
+    }
+    en::until_first(v, c, &HEADS)
 }
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
@@ -478,6 +516,8 @@ static AFTER_STARTING: &[Rule] = &[
     rr("moded_y_despues", MODED, &[node(DPOINT), word("y"), word("despues")], en::b_since_after),
     rr("moded_o_despues", MODED, &[node(DPOINT), word("o"), word("despues")], en::b_since_after),
     rr("moded_o_posterior", MODED, &[node(DPOINT), word("o"), word("posterior")], en::b_since_after),
+    rr("moded_o_anterior", MODED, &[node(DPOINT), word("o"), word("anterior")], b_o_anterior),
+    rr("moded_o_antes", MODED, &[node(DPOINT), word("o"), word("antes")], b_o_anterior),
     rr("moded_alrededor", MODED, &[word("alrededor"), node(DE), node(ADPOINT)], b_approx),
     rr("moded_cerca", MODED, &[word("cerca"), node(DE), node(ADPOINT)], b_approx),
     rr("moded_date", MODED, &[node(DATE), node(MODED)], b_date_moded),
@@ -527,6 +567,20 @@ static AFTER_STARTING: &[Rule] = &[
     ),
     rr("moded_fin_de_dia", MODED, &[word("fin"), word("de"), word("dia")], en::b_end_of_day),
     rr("moded_el_fin_de_dia", MODED, &[word("el"), word("fin"), word("de"), word("dia")], en::b_end_of_day),
+    // The tail of a declined `dentro de` conjunction goes with it.
+    rr(
+        "range_within_declined_from",
+        RANGE,
+        &[node(RANGE), opt_word(","), word("desde"), node(ADPOINT)],
+        b_declined_tail,
+    ),
+    rr(
+        "range_within_declined_from_partir",
+        RANGE,
+        &[node(RANGE), opt_word(","), word("a"), word("partir"), word("de"), node(ADPOINT)],
+        b_declined_tail,
+    ),
+    rr("range_within_declined_and", RANGE, &[node(RANGE), opt_word(","), word("y"), node(DUR)], b_declined_tail),
 ];
 
 /// Spanish relation words that bound an extended timestamp, which

@@ -140,6 +140,8 @@ pub(super) const WORDS: &[Word] = &[
     w("centavos", Unit::Currency(CurrencyUnit::Minor(Minor::Centavo)), BARE),
     w("centimo", Unit::Currency(CurrencyUnit::Minor(Minor::Cent)), BARE),
     w("centimos", Unit::Currency(CurrencyUnit::Minor(Minor::Cent)), BARE),
+    w("cent", Unit::Currency(CurrencyUnit::Minor(Minor::Cent)), LOWER),
+    w("cents", Unit::Currency(CurrencyUnit::Minor(Minor::Cent)), LOWER),
     w("penique", Unit::Currency(CurrencyUnit::Minor(Minor::Penny)), BARE),
     w("peniques", Unit::Currency(CurrencyUnit::Minor(Minor::Penny)), BARE),
     w("año", Unit::Age(Age::Year), 0),

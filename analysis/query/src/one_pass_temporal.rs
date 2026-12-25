@@ -59,6 +59,7 @@ pub(crate) fn enrich_temporal(
         return Some((span, value_span, op, t));
     }
     let (span, op, t) = negate_temporal(src, toks, span, op, t, dutch);
+    let (span, op, t) = crate::temporal_negation::include_the_length(src, toks, span, op, t);
     Some((span, value_span, op, t))
 }
 
@@ -543,6 +544,12 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
             | ("o", "posterior")
             | ("o" | "y", "después" | "despues" | "despue\u{0301}s") => Some(BoundaryKind::Since),
             ("or", "earlier") if matches!(time, TimeKind::Time | TimeKind::DateTime) => Some(BoundaryKind::Until),
+            // A range the grammar read whole takes the upper bound here.
+            ("or" | "and", "earlier" | "before") | ("o", "anterior" | "antes") | ("of", "eerder")
+                if time == TimeKind::DateRange =>
+            {
+                Some(BoundaryKind::Until)
+            }
             _ => None,
         })
     })?;

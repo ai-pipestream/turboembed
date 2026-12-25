@@ -20,16 +20,17 @@ use std::str::FromStr;
 /// | `Lgpl` | no | after the user accepts the licence |
 /// | `ShareAlike` | no | after the user accepts the licence |
 /// | `Gpl` | no | yes; by default only after the user accepts the licence ([`GplAcceptance`]) |
-/// | `LocalOnly` | no, nor any model trained on it | requested only at addresses under its original source ([`crate::Artifact::origin`]), after the user accepts its terms (the host's own, or the non-commercial licence), under every policy; by this project's policy neither it nor any model trained on it is shipped, and such a model stays on the user's machine |
+/// | `LocalOnly` | no, nor any model trained on it | requested only at addresses under its original source ([`crate::Artifact::origin`]), after the user accepts its terms (the host's own, or the non-commercial licence), under every policy; by this project's policy neither it nor any model trained on it directly is shipped, and such a model stays on the user's machine (docs/zoo.md, Publishing, says what a person may decide for a model made over another publisher's) |
 /// | `Refused` | no | never; the zoo does not list it either |
 ///
 /// LGPL sits below CC BY-SA because its copyleft is weaker; GPL sits
 /// above it because GPL is the strongest copyleft the zoo fetches at all.
 /// Under the default policy those three classes behave the same, so the
 /// order between them only decides which class an artifact reports.
-/// `LocalOnly` sits above them: nothing in it, and nothing trained on it,
-/// leaves the user's machine, which also covers what CC BY-NC-SA's
-/// share-alike term asks. A refused licence anywhere still wins.
+/// `LocalOnly` sits above them: nothing in it, and nothing trained on it
+/// directly, leaves the user's machine, which also covers what CC
+/// BY-NC-SA's share-alike term asks. A refused licence anywhere still
+/// wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LicenceClass {
     /// MIT, BSD, Apache-2.0, CC0, CC BY, ODC-By, public domain.
@@ -44,8 +45,8 @@ pub enum LicenceClass {
     /// GPL: fetched on demand, never bundled or checked in.
     Gpl,
     /// Data the zoo may fetch but that this project never ships, bundles or
-    /// redistributes, nor any model trained on it, which stays on the
-    /// machine of the user who trained it. Two kinds of terms put data here
+    /// redistributes, nor any model trained on it directly, which stays on
+    /// the machine of the user who trained it. Two kinds of terms put data here
     /// ([`LocalOnlyReason`]):
     ///
     /// - restricted but public data (IMDB, Sentiment140, the SemEval
@@ -62,7 +63,11 @@ pub enum LicenceClass {
     /// fetches it only after the user accepts its terms, under every
     /// policy. A model trained on it is in this class too, so it is never
     /// bundled, checked in, shipped or listed as a shipped model;
-    /// evaluation numbers on it may be recorded, its files not. These
+    /// evaluation numbers on it may be recorded, its files not. A model made
+    /// over another publisher's model that learned from such data is in
+    /// the class as well, unless the maintainer decides otherwise for it by
+    /// name; its entry then has the class of what it lists in `trained_on`
+    /// and names that data in `attribution` (docs/zoo.md, Publishing). These
     /// rules are this project's policy, which the user agrees to by
     /// accepting ([`LocalOnlyReason::policy`]); for non-commercial data
     /// they go beyond the licences, which allow sharing the data and
@@ -160,9 +165,10 @@ pub struct Policy {
 }
 
 /// Why a licence is in [`LicenceClass::LocalOnly`]. Under this project's
-/// policy neither kind of data, nor any model trained on it, is shipped or
-/// redistributed, and such a model stays on the user's machine; the kinds
-/// differ in what the user accepts and in what the terms themselves allow.
+/// policy neither kind of data, nor any model trained on it directly, is
+/// shipped or redistributed, and such a model stays on the user's machine;
+/// the kinds differ in what the user accepts and in what the terms
+/// themselves allow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalOnlyReason {
     /// `LicenseRef-RestrictedPublic`: public data under its host's own
@@ -195,17 +201,20 @@ impl LocalOnlyReason {
         match self {
             LocalOnlyReason::HostTerms => {
                 "This project's policy: the zoo requests data under them only at addresses on that host, for local \
-                 training and evaluation, and the project never ships, bundles or redistributes the data or \
-                 anything made from it. By accepting, you agree to keep the data and any model you train on it on \
-                 your machine."
+                 training and evaluation, and the project never ships, bundles or redistributes the data or a model \
+                 trained on it directly. It publishes a model made over another publisher's model that learned from \
+                 such data only where no licence or terms forbid it, and such a model holds none of the data. By \
+                 accepting, you agree to keep the data and any model you train on it on your machine."
             }
             LocalOnlyReason::NonCommercial => {
                 "This project's policy: the zoo requests data under this licence only at addresses under its \
-                 original source, and the project never ships, bundles or redistributes the data or any model \
-                 trained on it. By accepting, you agree to treat any model you train on it as non-commercial and \
-                 to keep that model on your machine. Model weights under this licence are held to the same: the \
-                 project never ships or redistributes them or anything converted from them, and you agree to use \
-                 them, and what you convert from them, for non-commercial purposes only and on your machine."
+                 original source, and the project never ships, bundles or redistributes the data or a model trained \
+                 on it directly. It publishes a model made over another publisher's model that learned from such \
+                 data only where no licence or terms forbid it, and such a model holds none of the data. By \
+                 accepting, you agree to treat any model you train on it as non-commercial and to keep that model \
+                 on your machine. Model weights under this licence are held to the same: the project never ships \
+                 or redistributes them or anything converted from them, and you agree to use them, and what you \
+                 convert from them, for non-commercial purposes only and on your machine."
             }
         }
     }

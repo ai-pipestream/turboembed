@@ -47,10 +47,12 @@ const NON_COMMERCIAL_SHOWN: &str = "\
 CC-BY-NC-SA-4.0: read the text at https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
 The licence grants its rights for non-commercial purposes only.
 This project's policy: the zoo requests data under this licence only at addresses under its original source, and \
-the project never ships, bundles or redistributes the data or any model trained on it. By accepting, you agree to \
-treat any model you train on it as non-commercial and to keep that model on your machine. Model weights under \
-this licence are held to the same: the project never ships or redistributes them or anything converted from them, \
-and you agree to use them, and what you convert from them, for non-commercial purposes only and on your machine.
+the project never ships, bundles or redistributes the data or a model trained on it directly. It publishes a model \
+made over another publisher's model that learned from such data only where no licence or terms forbid it, and such \
+a model holds none of the data. By accepting, you agree to treat any model you train on it as non-commercial and \
+to keep that model on your machine. Model weights under this licence are held to the same: the project never ships \
+or redistributes them or anything converted from them, and you agree to use them, and what you convert from them, \
+for non-commercial purposes only and on your machine.
 ";
 
 #[test]

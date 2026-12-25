@@ -15,6 +15,7 @@ mod split;
 pub(crate) mod time;
 pub(crate) mod unit;
 
+pub use time::phrase_end::{CUE_ADVERBS, NEGATIONS, affirms, before_cue_adverbs, compares, negated_word};
 pub use time::{SPANISH_TIMES, SpanishTimes};
 pub use unit::is_amount_unit_word;
 
