@@ -30,32 +30,37 @@ fn unbounded(surface: &str) -> Row {
     (surface.to_owned(), None, None)
 }
 
+/// The temporal filters of a query in the one-pass analyzer and in the
+/// profile.
+fn both(query: &str) -> [(&'static str, Vec<Row>); 2] {
+    let reference = DateTime::parse(REFERENCE).unwrap();
+    let one = OnePassQueryAnalyzer::builder().with_reference_datetime(reference).build().unwrap();
+    let one_rows = one
+        .analyze(query)
+        .unwrap()
+        .filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                Some((f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+            }
+            _ => None,
+        })
+        .collect();
+    let profile_result = QueryAnalysisProfile::with_reference_datetime(reference).analyze(query).unwrap();
+    let profile_rows = profile_result
+        .temporal_filters()
+        .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+        .collect();
+    [("one-pass", one_rows), ("profile", profile_rows)]
+}
+
 /// Each query yields exactly these temporal filters in the one-pass
 /// analyzer and in the profile, collecting every mismatch.
 fn check(cases: &[(&str, Vec<Row>)]) {
-    let reference = DateTime::parse(REFERENCE).unwrap();
-    let one = OnePassQueryAnalyzer::builder().with_reference_datetime(reference).build().unwrap();
-    let profile = QueryAnalysisProfile::with_reference_datetime(reference);
     let mut failures = Vec::new();
     for (query, want) in cases {
-        let one_rows: Vec<Row> = one
-            .analyze(query)
-            .unwrap()
-            .filters
-            .iter()
-            .filter_map(|f| match &f.payload {
-                StructuredFilterPayload::Temporal(t) => {
-                    Some((f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
-                }
-                _ => None,
-            })
-            .collect();
-        let profile_result = profile.analyze(query).unwrap();
-        let profile_rows: Vec<Row> = profile_result
-            .temporal_filters()
-            .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
-            .collect();
-        for (api, got) in [("one-pass", one_rows), ("profile", profile_rows)] {
+        for (api, got) in both(query) {
             if &got != want {
                 failures.push(format!("{api} {query:?}:\n   got {got:?}\n  want {want:?}"));
             }
@@ -256,6 +261,11 @@ fn the_adverb_before_a_function_word_stays_present() {
         ("at present must run", vec![now("at present")]),
         ("at present should run", vec![now("at present")]),
         ("at present 5 stores are open", vec![now("at present")]),
+        ("at present until we close", vec![now("at present")]),
+        ("at present till we close", vec![now("at present")]),
+        ("at present til we close", vec![now("at present")]),
+        ("at present thru lunch", vec![now("at present")]),
+        ("at present up to capacity", vec![now("at present")]),
         ("at present, value is up", vec![now("at present")]),
         ("at present - value is up", vec![now("at present")]),
         ("at this time only", vec![now("at this time")]),
@@ -331,17 +341,18 @@ fn a_range_does_not_cut_the_day_and_time_that_end_it() {
     ]);
 }
 
-/// Every present phrase keeps its present beside a bound that no range
-/// takes whole, as `now` and `at the minute` do. The `at` phrases once left
-/// the bound alone, which also takes in every time before the reference
-/// instant, with their noun in the free text. A part of the end is still
-/// the end of a bound (`until late tomorrow`). After `to` the end is a time
-/// that is never the present, so the phrase does not stand beside it, and
-/// neither is a time whose own modifier leaves the bound out (`until
-/// around friday at 5pm`).
+/// Every present phrase keeps its present beside a time behind a range
+/// word that no range takes whole, as `now` and `at the minute` do. The
+/// `at` phrases once left that time alone, which behind `until` also takes
+/// in every time before the reference instant, with their noun in the free
+/// text. A part of the end is still the end of a bound (`until late
+/// tomorrow`), and the present stands as well beside the end after `to`
+/// and `up to`, and beside an end with a modifier of its own (`until
+/// around friday at 5pm`, `until 6pm tomorrow or later`).
 #[test]
 fn a_present_phrase_stands_beside_a_bound() {
     let until = |surface: &str, end: &str| (surface.to_owned(), None, local(end));
+    let since = |surface: &str, start: &str| (surface.to_owned(), local(start), None);
     for phrase in ["now", "right now", "at the minute", "at the moment", "at this time", "at present"]
         .into_iter()
         .chain(["at the present time"])
@@ -358,39 +369,38 @@ fn a_present_phrase_stands_beside_a_bound() {
             ("", "till late tomorrow", "2026-07-16T00:00"),
             ("up ", "until early friday", "2026-07-17T00:00"),
             ("up ", "until the end of the month", "2026-08-01T00:00"),
+            ("", "up to friday", "2026-07-18T00:00"),
+            ("", "until around friday at 5pm", "2026-07-17T17:00"),
         ] {
             let query = format!("{phrase} {word}{bound}");
             check(&[(&query, vec![now(phrase), until(bound, end)])]);
             assert_eq!(free_text(&query), "", "{query}");
         }
-        // The profile leaves `til` in the free text, so the two APIs differ there.
-        for query in [format!("{phrase} til 6pm tomorrow"), format!("{phrase} up til friday at 5pm")] {
+        // The time behind the range word, where the word opens no bound.
+        for (tail, other) in [
+            ("to 6pm tomorrow", row("6pm tomorrow", "2026-07-15T18:00", "2026-07-15T19:00")),
+            ("until before friday at 5pm", until("before friday at 5pm", "2026-07-17T17:00")),
+            ("until after 6pm tomorrow", since("after 6pm tomorrow", "2026-07-15T18:00")),
+            ("until 6pm tomorrow or later", since("6pm tomorrow or later", "2026-07-15T18:00")),
+        ] {
+            let query = format!("{phrase} {tail}");
+            check(&[(&query, vec![now(phrase), other])]);
             assert_eq!(free_text(&query), "", "{query}");
         }
+        // The profile leaves `til` in the free text, so the two APIs differ
+        // in the bound. Both keep the present beside it.
+        for tail in ["til 6pm tomorrow", "up til friday at 5pm", "til late tomorrow"] {
+            let query = format!("{phrase} {tail}");
+            assert_eq!(free_text(&query), "", "{query}");
+            for (api, rows) in both(&query) {
+                assert_eq!((rows.len(), rows.first()), (2, Some(&now(phrase))), "{api} {query}");
+            }
+        }
     }
-    let six = || row("6pm tomorrow", "2026-07-15T18:00", "2026-07-15T19:00");
-    check(&[
-        ("at the moment to 6pm tomorrow", vec![six()]),
-        (
-            "at the moment until around friday at 5pm",
-            vec![row("around friday at 5pm", "2026-07-17T17:00", "2026-07-17T18:00")],
-        ),
-        (
-            "at this time until after 6pm tomorrow",
-            vec![("after 6pm tomorrow".to_owned(), local("2026-07-15T18:00"), None)],
-        ),
-        (
-            "at present until 6pm tomorrow or later",
-            vec![("6pm tomorrow or later".to_owned(), local("2026-07-15T18:00"), None)],
-        ),
-        (
-            "last year at this time until 6pm tomorrow",
-            vec![
-                row("last year", "2025-01-01T00:00", "2026-01-01T00:00"),
-                until("until 6pm tomorrow", "2026-07-15T18:00"),
-            ],
-        ),
-    ]);
+    check(&[(
+        "last year at this time until 6pm tomorrow",
+        vec![row("last year", "2025-01-01T00:00", "2026-01-01T00:00"), until("until 6pm tomorrow", "2026-07-15T18:00")],
+    )]);
 }
 
 /// `and`, `or`, a comma and a semicolon open another time and do not
