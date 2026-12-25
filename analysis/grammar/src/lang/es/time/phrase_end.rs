@@ -265,7 +265,7 @@ pub fn affirms(k: usize, is: impl Fn(usize, &str) -> bool) -> bool {
 }
 
 /// Whether a negation that no cue takes in denies the bound that opens at
-/// lexeme `at`: any of [`barred`] but one that affirms it.
+/// lexeme `at`: any of [`barred()`] but one that affirms it.
 fn denied(c: &Ctx<'_>, at: usize) -> bool {
     barred(c, at) && !before_adverbs(c, at).is_some_and(|k| affirms(k, |i, word| c.word(i) == word))
 }
