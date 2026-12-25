@@ -6,8 +6,8 @@ use std::borrow::Cow;
 
 use turbo_analysis::{Annotator, Document, Ix, IxRange, Key, Layer, Span, View, ViewId};
 use turbo_analysis_layers::{
-    Dependencies, Entities, EpistemicStatus, Modality, ModalityPolarity, ModalityTag, TokenArcKind, Tokens,
-    WordDependencies, Words,
+    COUNTRY_NAMES, Dependencies, Entities, EpistemicStatus, Modality, ModalityPolarity, ModalityTag, NATIONALITY_TYPE,
+    TokenArcKind, Tokens, WordDependencies, Words,
 };
 use turbo_entity_linker::LinkedEntities;
 use turbo_relation::ModalityAnnotator;
@@ -191,7 +191,11 @@ pub(crate) fn project_entities(cx: &SearchProjCx<'_>) -> Result<SearchEntityPola
         // An index has the names that are read as places, not those that the
         // place-name step doubts, which the document keeps with their score.
         let least = turbo_analysis_layers::least_entity_score(cx.doc, key);
-        for i in (0..ents.len()).filter(|&i| !ents.is_below(i, least)) {
+        // The merged entities have no nationality word (`Australian`), so an
+        // index has none either where the country step runs alone.
+        let countries = cx.doc.provenance(key).is_some_and(|p| p.annotator == COUNTRY_NAMES);
+        let is_people = |i: usize| countries && ents.kinds.label(ents.kind[i]) == NATIONALITY_TYPE;
+        for i in (0..ents.len()).filter(|&i| !ents.is_below(i, least) && !is_people(i)) {
             let ix = Ix::new(i as u32);
             let span = ents.spans.get(ix);
             let (span_start, span_end) = cx.map_to_wire(view, span)?;
