@@ -2,8 +2,7 @@
 
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, TimeMention, Times, Tokens};
-use turbo_grammar::TimeAnnotator;
-use turbo_grammar::engine::lexer::in_address;
+use turbo_grammar::{TimeAnnotator, engine::lexer::in_address};
 
 use crate::clock_window::{
     extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation, lone_t_quarter,
@@ -134,6 +133,7 @@ impl QueryTimeAnnotator {
             let trig = !turbo_grammar::engine::lexer::in_address(text, s, e)
                 && if self.is_spanish {
                     (!ago_is_english
+                        && !crate::last_verb::is_modal_may(text, starts, ends, idx)
                         && (is_es_time_trigger(tok, sole_english)
                             || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
                             || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))))
@@ -374,12 +374,13 @@ impl QueryTimeAnnotator {
             if byte_lo == start {
                 byte_lo = crate::clock_window::include_iso_year(text, byte_lo);
                 if self.is_spanish {
-                    byte_lo = peeks::spanish_start(text, starts, ends, tok_lo, tok_hi);
+                    byte_lo = peeks::spanish_start(text, starts, ends, tok_lo, tok_hi, out.spans.columns().1.last());
                 }
                 byte_lo = crate::clock_window::include_word_before_length(text, starts, ends, tok_lo, tok_hi, byte_lo);
+            } else if self.is_spanish {
+                byte_lo = peeks::signed_figure_start(text, starts, ends, tok_lo, byte_lo, out.spans.columns().1.last());
             }
-            // English reads an equals sign as part of a year. An equals
-            // sign belonging to a refused comparison stays outside.
+            // English reads `=` as part of a year. One that belongs to a refused comparison stays outside.
             if !self.is_spanish
                 && byte_lo == start
                 && token(tok_lo).len() == 4
@@ -529,12 +530,14 @@ impl QueryTimeAnnotator {
             let parse_end = parse_end + turbo_grammar::time::comparison_suffix_len(&text[parse_end..]);
             let keep = |m: &mut TimeMention<'_>, from: u32| {
                 let (start, end) = (m.span.start + from, m.span.end + from);
+                let unit_end = || crate::clock_window::tail::clock_bound_end(m, text, starts, ends, end);
+                let end = if self.is_spanish { unit_end() } else { end };
                 // A Spanish clock may extend into the extra word (p. m.).
                 let whole = self.is_spanish && !peek_only && !figure_peek;
                 if (if whole { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || (m.grain == TimeGrain::Week && crate::clock_window::splits_dutch_week(text, starts, ends, end))
                     || crate::holiday_window::dropped_by_weekend(m, text, starts, ends, start, end)
-                    || (self.is_spanish && !self.spanish_default && lone_t_quarter(&text[start as usize..end as usize]))
+                    || self.read_by_another_language(text, starts, ends, start, end)
                 {
                     return false;
                 }
@@ -575,7 +578,7 @@ impl QueryTimeAnnotator {
                     if keep(&mut m, offset) {
                         // A single accepted row at the source origin already
                         // has the right spans. Keep its columns and timex.
-                        reuse = offset == 0 && out.spans.is_empty() && sub.spans.len() == 1;
+                        reuse = offset == 0 && out.spans.is_empty() && sub.spans.len() == 1 && m.span.end == end;
                         if !reuse {
                             out.push(m);
                         }

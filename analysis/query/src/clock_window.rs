@@ -19,7 +19,7 @@ mod iso_date;
 mod less_head;
 mod quarter;
 mod spelled_hour;
-mod tail;
+pub(crate) mod tail;
 mod year_pair;
 
 use crate::lang_model::{
@@ -173,7 +173,7 @@ fn is_es_duration_unit(lower: &str) -> bool {
 }
 
 /// A weekday a moved day anchors to: `a partir del lunes`.
-fn is_es_weekday(lower: &str) -> bool {
+pub(crate) fn is_es_weekday(lower: &str) -> bool {
     matches!(
         compose_es_accents(lower).as_ref(),
         "domingo" | "jueves" | "lunes" | "martes" | "miércoles" | "miercoles" | "sábado" | "sabado" | "viernes"
@@ -408,8 +408,7 @@ pub(crate) fn spelled_day_after_clock(
         || !(token_has_digit(text, starts, ends, hour) || token_is_spelled_hour(text, starts, ends, hour))
         || !horizontal_gaps(text, starts, ends, hour - 1..hour)
         || !(with_lowercase(token_at(text, starts, ends, day), is_es_day_number)
-            || is(day, "primero")
-            || is(day, "una"))
+            || article::plain_day(token_at(text, starts, ends, day)))
     {
         return false;
     }
