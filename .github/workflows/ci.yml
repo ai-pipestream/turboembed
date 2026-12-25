@@ -72,6 +72,10 @@ env:
 # the hourly run and same-repository pull requests, so any free runner
 # takes the next of these jobs. Pull request lint, bench-throughput and
 # gate-tests then leave hosted Ubuntu too.
+#
+# Every step that only fetches a tool ends after ten minutes. It takes
+# seconds, and a download that stalls would otherwise hold its machine for
+# the six hours GitHub allows a job (bench/tests/tree/ci_tool_limits.rs).
 jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
@@ -116,6 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
           targets: aarch64-unknown-linux-gnu
@@ -153,6 +158,7 @@ jobs:
           scripts/report-device-nightly-test.sh
           scripts/check-device-nightly-freshness-test.sh
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: queued review guard (offline)
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
       - name: approval gate rules (offline)
@@ -250,6 +256,7 @@ jobs:
       # The SHA-256 is pinned here, from the v1.70.0 release, and checked on
       # every run, cache hit or not. Bump the version and the hashes together.
       - uses: ./.github/actions/setup-buf
+        timeout-minutes: 10
         with:
           version: 1.70.0
           sha256: |
@@ -286,6 +293,7 @@ jobs:
       # The demo page's Connect-ES code (docs/demo.md) is committed; it must
       # be what the protos generate with the pins in demo/web/package-lock.json.
       - uses: actions/setup-node@v4
+        timeout-minutes: 10
         with:
           node-version: "24.16.0"
       - name: generated TypeScript matches server/proto
@@ -295,11 +303,13 @@ jobs:
       - name: demo page builds and matches demo/static/app.js
         run: bash scripts/build-web.sh --check
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: proto-stubs
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
           distribution: corretto
           java-version: "17"
@@ -308,11 +318,13 @@ jobs:
       # against Gradle's published checksums, the open-source cache
       # provider, and only main saves.
       - uses: gradle/actions/setup-gradle@v6
+        timeout-minutes: 10
         with:
           cache-provider: basic
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       # uv provides the build Python and the oldest one the wheel declares.
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: package proto archive and verify Java and Python client stubs against turbo-kserve
         run: |
           cargo build --locked -p turbo-kserve
@@ -355,6 +367,7 @@ jobs:
           grep -q "^Unexpected build info: turbo_kserve_build_info{version=\"[^\"]*\",commit=\"$commit\"} 1$" "$RUNNER_TEMP/release-server.err"
           if [ -n "$(ls -A "$scratch")" ]; then echo "check-release-server.sh left files in its temporary directory"; exit 1; fi
       - uses: actions/setup-go@v6
+        timeout-minutes: 10
         with:
           go-version: '1.25.x'
           cache: false
@@ -446,6 +459,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -482,11 +496,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: shard-${{ matrix.shard }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: the shard's crates
         env:
           SELECTED: ${{ needs.changes.outputs.packages || '[]' }}
@@ -496,6 +512,7 @@ jobs:
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/ci-test-shard.py | tee -a "$GITHUB_ENV"
         shell: bash
       - uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-nextest
       # nextest runs the shard's test binaries side by side, where cargo
@@ -562,6 +579,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -587,10 +605,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-nextest
       # The feature tests below get a temp directory of their own, as the
@@ -739,6 +759,7 @@ jobs:
       # Fail before dispatching builds. Compile the existing line-limit tests
       # on their own so generator and data table exemptions stay identical.
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: rustfmt
       - name: Rust source length and formatting
@@ -806,6 +827,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
@@ -869,6 +891,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       # The key backends-macos has by its own name: both attempts of the
@@ -920,6 +943,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       # The key backends-macos has by its own name: both attempts of the
@@ -942,11 +966,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: java-jni
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
           distribution: corretto
           java-version: "21"
@@ -957,6 +983,7 @@ jobs:
       # Gradle step resolves through clients/gradle/central-mirror.init.gradle:
       # Maven Central rate-limits these runners (HTTP 429).
       - uses: gradle/actions/setup-gradle@v6
+        timeout-minutes: 10
         with:
           cache-provider: basic
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
@@ -973,6 +1000,7 @@ jobs:
         working-directory: clients
         run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-grpc:build
       - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
           distribution: corretto
           java-version: "25"
@@ -993,10 +1021,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-nextest
       # Model-free sentence conformance remains required. OpenNLP model
@@ -1023,6 +1053,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -1033,6 +1064,7 @@ jobs:
       - name: the potion-base-2M bundle, from its pinned files
         run: cargo run -q --release -p turbo-bundle -- make minishlab/potion-base-2M .potion/upstream .potion/bundle
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: Model2Vec at its pinned commit, in a Python 3.12 environment
         run: |
           uv venv --managed-python --python 3.12 "$RUNNER_TEMP/model2vec-golden"
@@ -1063,6 +1095,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: gate-tests
@@ -1147,6 +1180,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -1192,6 +1226,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-shard-${{ matrix.shard }}
@@ -1226,6 +1261,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-fuzz
@@ -1250,6 +1286,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-core
@@ -1291,6 +1328,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
