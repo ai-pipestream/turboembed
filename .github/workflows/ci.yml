@@ -115,6 +115,8 @@ jobs:
           TEST_SCRATCH=$(mktemp -d /tmp/turbo-tree-scratch.XXXXXX)
           scripts/test-in-scratch.sh cargo test --locked -p turbo-bench -p turbo-pins --test tree --no-fail-fast
           rmdir "$TEST_SCRATCH"
+      - name: Hailo header downloads are tried again, failing tests are not
+        run: scripts/hailo-host-ci-test.sh
       - name: Hailo session fixture with each supported SDK's headers
         run: bash scripts/hailo-host-ci.sh
       - name: repository-wide limit and identifier checks
