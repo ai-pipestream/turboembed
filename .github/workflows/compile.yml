@@ -27,6 +27,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        # A stalled download must not hold the machine (tree/ci_tool_limits.rs).
+        timeout-minutes: 10
       # Only main saves the build caches. This job takes the lint job's
       # cache key, so it restores the cache lint saves on main when the
       # toolchain and the CARGO/RUST settings match (lint's clippy builds
