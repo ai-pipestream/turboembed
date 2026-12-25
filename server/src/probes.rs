@@ -44,14 +44,14 @@ pub(crate) fn check(state: &State, path: &str, query: Option<&str>) -> Option<Pr
     }
 }
 
-/// Same truth as `ModelReady`: the named model exists, is loaded, and
-/// the server is not draining.
+/// Same truth as `ModelReady`: the named model exists, is loaded and not
+/// down, and the server is not draining.
 fn model_ready(state: &State, name: &str) -> bool {
     if state.is_draining() {
         return false;
     }
     let models = state.models.read().unwrap_or_else(|e| e.into_inner());
-    models.iter().find(|m| m.name == name).is_some_and(|m| crate::state::gliner::is_loaded(m))
+    models.iter().find(|m| m.name == name).is_some_and(|m| m.is_up())
 }
 
 /// Outcome of looking up the `model` query parameter. A present key whose

@@ -138,6 +138,80 @@ fn only_a_negation_before_the_relation_word_bars_the_range() {
         assert_eq!(document(text).len(), 1, "{text}");
     }
     // What follows the range is read on its own.
-    assert_eq!(document("nunca desde el lunes hasta el viernes a las 9"), [row("9", "T09")]);
+    for text in ["nunca desde el lunes hasta el viernes, a las 9", "nunca desde el lunes hasta el viernes y a las 9"] {
+        assert_eq!(document(text), [row("9", "T09")], "{text}");
+        assert_eq!(plan(text).0, [row("9", "T09")], "{text}");
+    }
     assert_eq!(document("nunca desde las 9 hasta las 11, el lunes"), [row("lunes", "XXXX-WXX-1")]);
+}
+
+/// The hour or the part of the day of the last day belongs to the range.
+#[test]
+fn the_hour_of_a_barred_end_is_barred_with_it() {
+    for from in ["las 9", "el lunes", "el lunes a las 9", "mayo", "las 9 de la noche"] {
+        for to in [
+            "el viernes a las 11",
+            "el viernes a las 11:30",
+            "el viernes a las 11 de la noche",
+            "el viernes por la tarde",
+            "mañana a las 11",
+            "mañana por la mañana",
+            "el 15 de agosto a las 11",
+        ] {
+            let text = format!("nunca desde {from} hasta {to}");
+            assert_eq!(plan(&text).0, [], "{text}");
+            assert_eq!(document(&text), [], "{text}");
+        }
+    }
+    // Without the negation, and after one that a comma ends, the hour is read.
+    for text in
+        ["desde el lunes hasta el viernes a las 11", "nunca los lunes, desde el lunes hasta el viernes a las 11"]
+    {
+        assert!(plan(text).0.iter().any(|(_, value)| value == "T11"), "{text}");
+        assert!(document(text).iter().any(|(_, value)| value == "T11"), "{text}");
+    }
+}
+
+/// `como nunca` and `igual que nunca` compare, as `más que nunca` does.
+#[test]
+fn a_nunca_that_likens_bars_no_range() {
+    for (text, surface, value) in [
+        (
+            "como nunca desde el lunes hasta el viernes",
+            "desde el lunes hasta el viernes",
+            "(2026-07-13,2026-07-17,P4D)",
+        ),
+        (
+            "igual que nunca desde el lunes hasta el viernes",
+            "desde el lunes hasta el viernes",
+            "(2026-07-13,2026-07-17,P4D)",
+        ),
+        ("canta como nunca desde 2020", "desde 2020", "2020"),
+    ] {
+        assert_eq!(plan(text).0, [row(surface, value)], "{text}");
+        assert_eq!(document(text), [row(surface, value)], "{text}");
+    }
+}
+
+/// The last day goes with the range however the first day is written, and
+/// after `nunca más` as after `nunca`.
+#[test]
+fn the_last_day_of_a_barred_range_is_barred() {
+    for range in [
+        "desde el lunes 3 de mayo hasta el viernes 7 de mayo",
+        "desde el lunes 3 de mayo hasta el viernes 7 de mayo de 2021",
+        "desde el lunes 3 de mayo de 2021 hasta el viernes 7 de mayo de 2021",
+        "desde el lunes a las 9 hasta el 15 de mayo",
+        "desde el 3 de mayo a las 9 hasta el 7 de mayo",
+        "desde hace 3 años hasta hoy",
+        "desde hace un año hasta ayer",
+        "desde las 9 hasta el viernes a las 11",
+    ] {
+        for negation in ["nunca", "nunca más", "casi nunca", "jamás", "tampoco", "ni"] {
+            let text = format!("{negation} {range}");
+            assert_eq!(plan(&text).0, [], "{text}");
+            assert_eq!(document(&text), [], "{text}");
+        }
+        assert!(!document(range).is_empty(), "{range}");
+    }
 }

@@ -148,6 +148,21 @@ pub(super) fn ordinal_day(token: &str) -> bool {
     plain_day(&token[..digits]) && matches!(ending.as_str(), "º" | "o" | "er" | "ro" | "do" | "to" | "mo" | "vo" | "no")
 }
 
+/// Whether the words from token `i` name the month, week or year of the day
+/// before them: `de mayo`, `del próximo mes`, `de la semana`, `de 2025`.
+pub(super) fn period_of_day(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let names = |k: usize| {
+        let token = token_at(text, starts, ends, k);
+        ["mes", "semana", "año"].iter().any(|w| crate::spanish_clock::folded_word_eq(token, w))
+            || with_lowercase(token, |w| crate::lang_model::is_es_month(w, false))
+            || token.len() == 4 && token.bytes().all(|b| b.is_ascii_digit())
+    };
+    (token_is(text, starts, ends, i, "de") || token_is(text, starts, ends, i, "del"))
+        && (i + 1..starts.len().min(i + 5))
+            .take_while(|&k| !["en", "a", "y", "con"].iter().any(|w| token_is(text, starts, ends, k, w)))
+            .any(names)
+}
+
 /// A day of the month in one or two digits (`15`, `01`), `primero` or
 /// `una`.
 pub(super) fn plain_day(token: &str) -> bool {

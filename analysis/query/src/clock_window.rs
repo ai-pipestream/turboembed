@@ -399,10 +399,11 @@ pub(crate) fn spelled_day_after_clock(
     if day < 3 || !(is(day - 1, "del") || is(day - 1, "de")) {
         return false;
     }
-    // An ordinal in figures counts other things too (`del 2º piso`): it
-    // is a day at the end of the text or before the words of its month.
+    // An ordinal in figures counts other things too (`del 2º piso`, `del 2º
+    // de bachillerato`): it is a day at the end of the text or before the
+    // month, week or year that holds it.
     let ordinal = article::ordinal_day(token_at(text, starts, ends, day))
-        && (day + 1 == starts.len() || is(day + 1, "de") || is(day + 1, "del"));
+        && (day + 1 == starts.len() || article::period_of_day(text, starts, ends, day + 1));
     // The tokenizer splits `6:30` into the hour and minute.
     let last = day - 2;
     let colon = &text[ends[last - 1] as usize..starts[last] as usize] == ":";

@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 
 use turbo::safetensors::File;
 use turbo::sentencepiece::SentencePiece;
-use turbo::status::DEVICE_UNAVAILABLE;
+use turbo::status::{DEVICE_UNAVAILABLE, Error};
 use turbo_analysis::ModelRef;
 
-use crate::encoder::{DebertaEncoder, Device, EncoderOptions, EncoderStates};
+use crate::encoder::{Admitted, DebertaEncoder, Device, EncoderOptions, EncoderStates, RunGate};
 use crate::gliner2::Gliner2Relations;
 use crate::gliner2::heads::Heads;
 use crate::gliner2::prompt::Specials;
@@ -26,8 +26,8 @@ fn encoder(sessions: u32, fault: Option<(usize, i32)>) -> DebertaEncoder {
     let mut encoder = DebertaEncoder::open_status(&root().join("testdata/tiny-deberta-bundle"), &options).unwrap();
     encoder.open_sessions(sessions).unwrap();
     let DebertaEncoder::Table(t) = &encoder else { panic!("a core bundle") };
-    if let Some((runs, code)) = fault {
-        t.fault.after(runs, code);
+    if fault.is_some() {
+        t.fault.set(fault);
     }
     encoder
 }
@@ -52,6 +52,42 @@ fn a_warm_run_reads_the_states_a_call_reads() {
     assert_eq!(warmed, called);
     let err = e.warm(&ids, &[4], &mut warmed).unwrap_err();
     assert_eq!(err.code, turbo::status::INTERNAL, "a position past the input: {err:?}");
+}
+
+/// A gate that gives leave to every ask and keeps what each leave is told of
+/// its encoder run.
+#[derive(Default)]
+struct Hearing(std::sync::Mutex<Vec<bool>>);
+
+struct Leave<'a>(&'a Hearing);
+
+impl Admitted for Leave<'_> {
+    fn ran(&self, ok: bool) {
+        self.0.0.lock().unwrap().push(ok);
+    }
+}
+
+impl RunGate for Hearing {
+    fn admit(&self) -> Result<Box<dyn Admitted + '_>, Error> {
+        Ok(Box::new(Leave(self)))
+    }
+}
+
+/// A call's leave is told how its encoder run ended, and nothing when the
+/// call never runs one. The warming pass has no leave, so nobody hears it.
+#[test]
+fn a_calls_leave_hears_how_its_encoder_run_ended() {
+    let gate = std::sync::Arc::new(Hearing::default());
+    let heard = || std::mem::take(&mut *gate.0.lock().unwrap());
+    let mut e = encoder(2, Some((3, DEVICE_UNAVAILABLE)));
+    e.set_run_gate(gate.clone());
+    let (ids, at, mut out) = ([101, 2023, 2003, 102], [0, 2, 3], Vec::new());
+    e.warm(&ids, &at, &mut out).unwrap();
+    e.states(&ids, &[], &mut out).unwrap();
+    assert_eq!(heard(), [false; 0], "no call has run");
+    e.states(&ids, &at, &mut out).unwrap();
+    assert!(e.states(&ids, &at, &mut out).is_err() && e.warm(&ids, &at, &mut out).is_err());
+    assert_eq!(heard(), [true, false]);
 }
 
 #[test]
