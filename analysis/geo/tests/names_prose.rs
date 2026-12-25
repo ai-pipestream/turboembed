@@ -184,6 +184,18 @@ fn a_form_that_people_stand_in_counts_for_a_name_that_is_no_first_name() {
 }
 
 #[test]
+fn a_first_name_that_is_a_word_of_another_language_is_still_one() {
+    check(&[
+        ("He visited Leo. He went to Leo and then home. She sat at Leo’s desk.", &[]),
+        ("They met at Gay and came to Van.", &[]),
+        ("Boston and Leo went home.", &["Boston"]),
+        ("Leo (Burkina Faso), and in Van", &["Leo", "Van"]),
+        // The words among them that are no first names.
+        ("We stayed at Essen for two days. He went to Hue.", &["Essen", "Hue"]),
+    ]);
+}
+
+#[test]
 fn a_name_without_evidence_stays_out() {
     check(&[
         ("Florence and Charlotte went home.", &[]),

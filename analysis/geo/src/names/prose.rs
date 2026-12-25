@@ -248,12 +248,10 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
     if title_before(before) || first_name_before(before).is_some_and(|_| !place_before(finder, text, candidates, i)) {
         return Verdict::Person;
     }
-    let common = is_common_word_or_name(key);
+    let common = is_common_word_or_name(key) || OTHER_LANGUAGES.binary_search(&key).is_ok();
     let first_name = common && is_first_name(key);
     let persons = first_name && !has(&SELDOM_PERSONS, key);
-    let doubtful = common
-        || OTHER_LANGUAGES.binary_search(&key).is_ok()
-        || word_before(before).is_none() && lower.binary_search(&c.entry).is_ok();
+    let doubtful = common || word_before(before).is_none() && lower.binary_search(&c.entry).is_ok();
     match evidence(before, after, !first_name) {
         Evidence::Strong | Evidence::Sure => Verdict::Place,
         _ if !doubtful => Verdict::Written,
