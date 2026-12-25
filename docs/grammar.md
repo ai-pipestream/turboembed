@@ -1305,9 +1305,10 @@ where they choose a reading:
   pasado` in July), the month is read alone and is no bound. A day of a
   week or of another year joins no clock: `a las 9 del 15 del año
   pasado` is 09:00 and that year. Words that describe the week, month
-  or year do not change that, in a document or a query: `a las 9 del 3
+  or year do not change these readings, in a document or a query: `a las 9 del 3
   de la muy próxima semana` and `del 3 del ya pasado año` are 09:00 and
-  that period. Up to five such words may stand before the period; a
+  that period, and `a las 9 del 3 del muy próximo mes` is 09:00 on the
+  third of next month. Up to five such words may stand before the period; a
   join, a comma, another preposition, a second article, a month or a
   weekday starts a new phrase, and the day stays with its clock (`a las
   9 del 3 y la próxima semana`).

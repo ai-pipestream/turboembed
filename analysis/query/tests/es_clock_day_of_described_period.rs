@@ -58,8 +58,6 @@ const DESCRIBED: &[Row] = &[
     ("a las 9 del 3 del ya pasado año", "9", "T09", "pasado año", "2025"),
     ("a las 9 en punto del 3 del ya pasado año", "9 en punto", "T09", "pasado año", "2025"),
     ("a las 18 horas del 3 del muy próximo año", "18 horas", "T18", "próximo año", "2027"),
-    ("a las 9 del 3 del muy próximo mes", "9", "T09", "próximo mes", "2026-08"),
-    ("a las 9 del 3 del ya pasado mes", "9", "T09", "pasado mes", "2026-06"),
     ("reunión a las 9 del 3 de la muy próxima semana", "9", "T09", "próxima semana", "2026-W30"),
 ];
 
@@ -73,6 +71,43 @@ fn words_that_describe_the_period_keep_the_day_out_of_the_clock() {
         assert!(free.split(' ').any(|word| matches!(word, "3" | "tres" | "15")), "{query}: {free:?}");
         assert_eq!(document(query), want, "{query}");
     }
+}
+
+#[test]
+fn a_day_of_a_described_month_is_a_day_of_that_month() {
+    // As before the plain `del próximo mes`, `del mes pasado`, `de este mes`.
+    for (query, surface, value, month) in [
+        ("a las 9 del 3 del muy próximo mes", "9 del 3", "2026-08-03T09", "2026-08"),
+        ("a las 9 del tres del muy próximo mes", "9 del tres", "2026-08-03T09", "2026-08"),
+        ("a las 9 del 3 del ya pasado mes", "9 del 3", "2026-06-03T09", "2026-06"),
+        ("a las 9 del 3 del tan largo mes pasado", "9 del 3", "2026-06-03T09", "2026-06"),
+        ("a las 9 del 3 del muy esperado mes que viene", "9 del 3", "2026-08-03T09", "2026-08"),
+        ("a las 9 del 3 de este mismo mes", "9 del 3", "2026-07-03T09", "XXXX-XX"),
+        ("a las 6:30 del 15 de este mismo mes", "6:30 del 15", "2026-07-15T06:30", "XXXX-XX"),
+        ("a las 18 horas del 3 del muy próximo mes", "18 horas del 3", "2026-08-03T18", "2026-08"),
+        ("hasta las 20 del 15 de este mismo mes", "hasta las 20 del 15", "2026-07-15T20", "XXXX-XX"),
+        ("hasta las 20 del 15 del ya pasado mes", "hasta las 20 del 15", "2026-06-15T20", "2026-06"),
+    ] {
+        let (rows, free) = plan(query);
+        assert_eq!(rows[0], (surface.to_owned(), value.to_owned()), "{query}");
+        assert_eq!(rows[1].1, month, "{query}");
+        assert!(!free.split(' ').any(|word| matches!(word, "3" | "tres" | "15")), "{query}: {free:?}");
+        let mentions = document(query);
+        assert_eq!(mentions[0], (surface.to_owned(), value.to_owned()), "{query}");
+        assert_eq!(mentions[1].1, month, "{query}");
+    }
+}
+
+#[test]
+fn a_word_that_counts_the_period_stays_out_of_the_window() {
+    // `otro mes` is no month of the day, and no length the query asks for.
+    for query in ["a las 9 del 3 de otro mes", "a las 9 del 3 de un mes", "a las 9 del 3 de otra semana"] {
+        let (rows, _) = plan(query);
+        assert_eq!(rows[0], ("9 del 3".to_owned(), "XXXX-XX-03T09".to_owned()), "{query}");
+        assert!(rows.iter().all(|(surface, _)| !surface.starts_with("otr")), "{query}: {rows:?}");
+    }
+    let (rows, free) = plan("a las 9 del 3 de otro mes");
+    assert_eq!((rows.len(), free.as_str()), (1, "mes"));
 }
 
 #[test]

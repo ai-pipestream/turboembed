@@ -51,6 +51,28 @@ pub(super) fn period_after(c: &Ctx<'_>, i: usize) -> Option<usize> {
     None
 }
 
+/// The month, counted from the current one, that the `de` or `del` at
+/// lexeme `i` leads to over words that describe it: `del muy próximo mes`
+/// is 1, `del ya pasado mes` is -1 and `de este mismo mes` is 0. The day
+/// before it is a day of that month, as before the plain `del próximo mes`.
+pub(super) fn described_month(c: &Ctx<'_>, i: usize) -> Option<i8> {
+    let unit = period_after(c, i).filter(|&k| k > i + 2 && c.word(k) == "mes")?;
+    if c.word(i + 1) == "este" {
+        return Some(0);
+    }
+    let months = |n: &crate::engine::chart::Node| match crate::lang::en::time::date::month_of(c, &n.value)?.1 {
+        crate::time::spec::MonthRef::Rel(months) => Some(months),
+        crate::time::spec::MonthRef::Abs(_) => None,
+    };
+    // The longest period that holds the word: `mes pasado`, not its `mes`.
+    let holds = |p: usize| c.nodes_at(p, super::PERIOD).filter(move |n| n.end as usize > unit);
+    (i + 1..=unit).flat_map(holds).max_by_key(|n| n.end - n.start).and_then(months)
+}
+
+/// Words that count the period or name another one: `de cada mes`, `de
+/// otro mes`, `de un mes`.
+const COUNTS: &[&str] = &["cada", "un", "una", "otro", "otra", "algún", "algun", "alguna", "ningún", "ningun"];
+
 /// Whether `word` stands between a numbered day's `de` and the period the
 /// day is counted in. `before` and `after` are the text on its two sides.
 /// A reader that takes a time phrase out of a longer text keeps such a
@@ -90,6 +112,7 @@ pub fn describes_day_period(before: &str, word: &str, after: &str) -> bool {
     let figures = forth.next().is_some_and(|w| w.starts_with(|c: char| c.is_ascii_digit()));
     let same = words.iter().any(|w| w.starts_with("mism"));
     unit.is_some_and(|unit| !(words[0] == "este" && unit == "año") && !(same && figures))
+        && !COUNTS.contains(&words[0].as_str())
         && words.iter().enumerate().all(|(k, w)| describes(w, k == 0))
 }
 

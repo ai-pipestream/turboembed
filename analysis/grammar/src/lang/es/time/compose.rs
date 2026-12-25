@@ -14,7 +14,7 @@ use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, Part, TimeOfDay, YearRef};
 use crate::value::Value;
 
-use super::day_period::period_after;
+use super::day_period::{described_month, period_after};
 use super::lexicon::LAST_NIGHT;
 use super::{
     ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, PERIOD, RELW,
@@ -150,8 +150,14 @@ fn day_stands_apart(c: &Ctx<'_>) -> bool {
 /// names the day.
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
-    (names_day(c) && !day_stands_apart(c)).then_some(())?;
     let day = u8::try_from(term(v.last()?).0).ok()?;
+    // `9 del 3 del muy próximo mes`: the day of the month that is named.
+    let months = c.after().and_then(|a| described_month(c, a)).filter(|_| names_day(c));
+    let date = months.and_then(|months| crate::lang::en::time::emit_date(c, DateSpec::RelMonthDay { months, day }));
+    if let Some(date) = date {
+        return en::b_clock_date(&[v[0], date], c);
+    }
+    (names_day(c) && !day_stands_apart(c)).then_some(())?;
     let date = DateSpec::Cal { year: YearRef::Any, month: 0, day, weekday: 0 };
     en::at(c, date, clock_of(c, &v[0])?)
 }
