@@ -2240,6 +2240,104 @@
           "sha512": "3edb58b9d5bc94e70b1ff1ea3be8c3e3368cac1762edeaedae0b70671502911587e1f88f157f92af503e958427717949d43d03d560fd26f84c177b26b651e764"
         }
       ]
+    },
+    {
+      "id": "turbo-es-ancora-split-xlm-roberta-base-1",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_TOKENIZER",
+      "language": "es",
+      "format": "FORMAT_SAFETENSORS",
+      "version": "1",
+      "license": "MIT",
+      "license_terms": "https://opensource.org/license/mit",
+      "trained_on": [
+        {
+          "name": "Universal Dependencies Spanish AnCora r2.16, token split",
+          "license": "CC-BY-4.0",
+          "license_terms": "https://creativecommons.org/licenses/by/4.0/legalcode"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Trained on Universal Dependencies Spanish AnCora r2.16, published at https://github.com/UniversalDependencies/UD_Spanish-AnCora; used under the Creative Commons Attribution 4.0 International licence (https://creativecommons.org/licenses/by/4.0/). (words): test accuracy 0.9982 (baseline 0.9983, ud-es-ancora-split)",
+      "files": [
+        {
+          "path": "manifest.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-es-ancora-split-xlm-roberta-base-1/manifest.json",
+          "size": 15655,
+          "sha256": "ed3ade3ac0a1c9b817e5e73c75759a68a682000c98947f500033357efe593b3b",
+          "sha512": "af515861963ac2216345a2fc0989d3f9b098b07bdf0d97973fa6b52ef06b18273bf56c4a64f71d5f3fae1b679a3b656aaad158d3340d665698777994531da0cc"
+        },
+        {
+          "path": "reference/reference.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-es-ancora-split-xlm-roberta-base-1/reference.safetensors",
+          "size": 82200,
+          "sha256": "dea2ede26673a8d1ab7bedb1887a93885e791da36e7f39c6d81cedb226b2c8f8",
+          "sha512": "54f7253621a5be606014878df5c8909b876a720c6e2e66c42f193944fae510476aa57a606103fd2e19094274630cd01ea501aa312c86d1aa9f16afdb44adad34"
+        },
+        {
+          "path": "tokenizer.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-es-ancora-split-xlm-roberta-base-1/tokenizer.json",
+          "size": 9096718,
+          "sha256": "a898ea75433890f6610f4e470b8ebeb0c21dce5c8dd61f892eb09eb5919d2e2c",
+          "sha512": "514a85a33c208047d8688cd63306ab9b214bbe886a72a30423843439b66cfce8673342b95d91bcd28bbf4f3bc98f0095ad1e39d40e0eb72e61e31cad8d88ce5d"
+        },
+        {
+          "path": "weights/model.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-es-ancora-split-xlm-roberta-base-1/model.safetensors",
+          "size": 1115675480,
+          "sha256": "9119bc73b4ed60af62e3facbfa00663c97022fd063a3896589dcae7a3c42791c",
+          "sha512": "13d0acfb9734e342f9dbfccd7809b6036712bc4b2813d136018356ca747415136470fdcb3dcf28857ae6045a7e1e74bda91ea7e17c432e5144baa1481f5b101a"
+        }
+      ]
+    },
+    {
+      "id": "turbo-ca-ancora-split-xlm-roberta-base-1",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_TOKENIZER",
+      "language": "ca",
+      "format": "FORMAT_SAFETENSORS",
+      "version": "1",
+      "license": "MIT",
+      "license_terms": "https://opensource.org/license/mit",
+      "trained_on": [
+        {
+          "name": "Universal Dependencies Catalan AnCora r2.16, token split",
+          "license": "CC-BY-4.0",
+          "license_terms": "https://creativecommons.org/licenses/by/4.0/legalcode"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Trained on Universal Dependencies Catalan AnCora r2.16, published at https://github.com/UniversalDependencies/UD_Catalan-AnCora; used under the Creative Commons Attribution 4.0 International licence (https://creativecommons.org/licenses/by/4.0/). (words): test accuracy 0.9987 (baseline 0.9986, ud-ca-ancora-split)",
+      "files": [
+        {
+          "path": "manifest.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-ca-ancora-split-xlm-roberta-base-1/manifest.json",
+          "size": 15235,
+          "sha256": "b696803e72c89d743e5aad47e9437972e7c93e810e101be3b0de6f868f0db42c",
+          "sha512": "1dde406f04c226be6a59338b011c50b4d9ebf25644f541b270a27ce645e5495fa6c872e0f68cc67074d574526b492dd2431037e3e0d01307285286234c857327"
+        },
+        {
+          "path": "reference/reference.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-ca-ancora-split-xlm-roberta-base-1/reference.safetensors",
+          "size": 82200,
+          "sha256": "dea2ede26673a8d1ab7bedb1887a93885e791da36e7f39c6d81cedb226b2c8f8",
+          "sha512": "54f7253621a5be606014878df5c8909b876a720c6e2e66c42f193944fae510476aa57a606103fd2e19094274630cd01ea501aa312c86d1aa9f16afdb44adad34"
+        },
+        {
+          "path": "tokenizer.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-ca-ancora-split-xlm-roberta-base-1/tokenizer.json",
+          "size": 9096718,
+          "sha256": "a898ea75433890f6610f4e470b8ebeb0c21dce5c8dd61f892eb09eb5919d2e2c",
+          "sha512": "514a85a33c208047d8688cd63306ab9b214bbe886a72a30423843439b66cfce8673342b95d91bcd28bbf4f3bc98f0095ad1e39d40e0eb72e61e31cad8d88ce5d"
+        },
+        {
+          "path": "weights/model.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-ca-ancora-split-xlm-roberta-base-1/model.safetensors",
+          "size": 1115653944,
+          "sha256": "411c916c921e6a237998cfb0aa6cdb04dac63228584f17bbcd614dccee47fd87",
+          "sha512": "3e3bb804aaaf11af270668c17ed327b85c0819fb27d38addf1788e375cdc2b5547aef47b7ed76cb8efdd1a123ecb7350c7491b871767bef39d9a6cd38c287b04"
+        }
+      ]
     }
   ]
 }
