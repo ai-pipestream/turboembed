@@ -1262,6 +1262,11 @@ In what a release holds:
 - PII: digits right after `order`, `booking`, `invoice`, `ticket` or
   `reference`, or the same word in six other languages, are no `phone` and
   no `uk-nhs` (`Order 987 654 4321`), unless a phone label is near.
+- PII: `passport-number` takes its label in German, French, Spanish,
+  Italian, Portuguese and Dutch (`Meine Reisepassnummer ist ...`) and reads
+  the layouts of those countries, such as `C01X00T47`, `12AB34567` and
+  `YA1234567`. Before, only an English label and the layouts of the United
+  States, the United Kingdom and China were known.
 - PII: `us-passport` is reported only when the text next to the passport
   label names the United States. Other labelled passport numbers get the
   new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and

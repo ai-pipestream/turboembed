@@ -8,6 +8,10 @@
 //!   `passport (U.S.)`): the United Kingdom's numbers also have nine
 //!   digits, and China's a letter and eight digits. Without the country the
 //!   number is a `passport-number`.
+//! - Passports of other countries (`passport-number`): the layouts in
+//!   [`passport_abroad`], read only with a passport label in the word
+//!   window. The label may be German, French, Spanish, Italian, Portuguese
+//!   or Dutch.
 //! - Driver's licences (`us-drivers-licence`): the shapes the states issue,
 //!   taken together: seven to thirteen digits, one or two capital letters
 //!   and four to fourteen digits, or two digits, three capitals and five
@@ -23,7 +27,9 @@ use turbo_analysis_layers::{PiiEvidence, PiiKind, PiiKinds};
 use super::national::on_number_end;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start, on_word_start};
-use crate::window::{default_labels, default_window, find_any_label, find_label, words_after, words_before};
+use crate::window::{
+    default_labels, default_window, find_any_label, find_label, has_kind_label, words_after, words_before,
+};
 
 /// The USPS codes of the states, the District of Columbia, the
 /// territories and the armed forces.
@@ -70,6 +76,14 @@ pub(crate) fn scan(text: &str, kinds: PiiKinds, hits: &mut Hits) {
             } else if want_passport {
                 hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
             }
+        }
+        if want_passport
+            && end - i == value.len()
+            && !passport_shape(&value, letters)
+            && passport_abroad(&value, letters)
+            && has_kind_label(text, Span::new(i as u32, end as u32), PiiKind::PassportNumber)
+        {
+            hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
         }
         if want_licence && licence_shape(&value, letters, digits) {
             hits.add(i, end, PiiKind::UsDriversLicence, PiiEvidence::Shape, |s| s.push_str(&value));
@@ -127,6 +141,24 @@ fn passport_shape(v: &str, letters: usize) -> bool {
     match letters {
         0 => b.len() == 9,
         1 => b.len() == 9 && b[0].is_ascii_uppercase(),
+        _ => false,
+    }
+}
+
+/// The layouts of passport numbers in Europe and Latin America, next to the
+/// nine digits and the letter with eight that [`passport_shape`] takes:
+/// letters and then digits (Portugal `C123456` and `CB123456`, Austria
+/// `P1234567`, Italy `YA1234567`, Spain `AAA123456`), France's `12AB34567`,
+/// and nine mixed ones (Germany `C01X00T47`, the Netherlands `XR1001R58`),
+/// with one to three letters first, a digit last and five digits or more.
+fn passport_abroad(v: &str, letters: usize) -> bool {
+    let b = v.as_bytes();
+    let digits = b.len() - letters;
+    let lead = b.iter().take_while(|c| c.is_ascii_uppercase()).count();
+    match (lead, digits) {
+        (1, 6 | 7) | (2, 6 | 7) | (3, 6) if lead == letters => true,
+        (0, 7) => b.len() == 9 && b[2..4].iter().all(u8::is_ascii_uppercase),
+        (1..=3, 5..) => b.len() == 9 && b[8].is_ascii_digit(),
         _ => false,
     }
 }

@@ -90,9 +90,21 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
         }
         PiiKind::UsEin => &["ein", "fein", "employer identification number", "employer id", "tax id"],
         PiiKind::Url => &["url", "link", "website", "web site", "site"],
-        PiiKind::UsPassport | PiiKind::PassportNumber => {
-            &["passport number", "passport no", "passport card", "passport"]
-        }
+        PiiKind::UsPassport | PiiKind::PassportNumber => &[
+            "passport number",
+            "passport no",
+            "passport card",
+            "passport",
+            "reisepassnummer",
+            "reisepass",
+            "passnummer",
+            "passeport",
+            "pasaporte",
+            "passaporto",
+            "passaporte",
+            "paspoortnummer",
+            "paspoort",
+        ],
         PiiKind::UsDriversLicence => &[
             "driver's license",
             "driver\u{2019}s license",
@@ -228,9 +240,21 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
             &[&["ein"], &["fein"], &["employer", "identification", "number"], &["employer", "id"], &["tax", "id"]]
         }
         PiiKind::Url => &[&["url"], &["link"], &["website"], &["web", "site"], &["site"]],
-        PiiKind::UsPassport | PiiKind::PassportNumber => {
-            &[&["passport", "number"], &["passport", "no"], &["passport", "card"], &["passport"]]
-        }
+        PiiKind::UsPassport | PiiKind::PassportNumber => &[
+            &["passport", "number"],
+            &["passport", "no"],
+            &["passport", "card"],
+            &["passport"],
+            &["reisepassnummer"],
+            &["reisepass"],
+            &["passnummer"],
+            &["passeport"],
+            &["pasaporte"],
+            &["passaporto"],
+            &["passaporte"],
+            &["paspoortnummer"],
+            &["paspoort"],
+        ],
         PiiKind::UsDriversLicence => &[
             &["driver's", "license"],
             &["driver\u{2019}s", "license"],

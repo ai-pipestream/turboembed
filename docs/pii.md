@@ -163,7 +163,7 @@ labelled 4 everywhere; 0 is unspecified and refused.
 | `us-ein` | `dd-ddddddd` | format (assigned IRS prefix); labelled near an `EIN` label |
 | `url` | scheme and host in lower case, the rest as written | format |
 | `us-passport` | 9 characters | labelled |
-| `passport-number` | 9 characters | labelled |
+| `passport-number` | 7 to 9 characters | labelled |
 | `us-drivers-licence` | upper case, no separators | labelled |
 | `us-zip` | `ddddd` or `ddddd-dddd` | format after a state code, labelled after a ZIP label |
 | `phone-extension` | the digits | format |
@@ -1010,8 +1010,15 @@ has id 46.
   country. British passports have nine digits and Chinese ones a letter
   and eight digits, so the digits do not say whose passport it is. A
   scanner limited to `passport-number` reports passports of the United
-  States under it too. Passports of other shapes (two letters and seven
-  digits, for example) are not found. Before this kind existed, all of
+  States under it too. The label can also be `Reisepass`,
+  `Reisepassnummer`, `Passnummer`, `passeport`, `pasaporte`, `passaporto`,
+  `passaporte`, `paspoort` or `paspoortnummer`. With any of these labels the
+  layouts of other countries are read too: one to three letters and then
+  six or seven digits (`YA1234567`, `AAA123456`), France's `12AB34567`, and
+  nine mixed letters and digits as in Germany and the Netherlands
+  (`C01X00T47`), with one to three letters first, a digit last and five
+  digits or more. A Dutch number with fewer digits is missed, and so is a number more
+  than two words from its label. Before this kind existed, all of
   these were `us-passport`: a caller who kept a policy, an allow list or a
   label rule for `us-passport` needs the same for `passport-number`.
 - `us-drivers-licence` (`UsIdentity`): the union of the shapes the states

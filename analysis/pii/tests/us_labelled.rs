@@ -35,7 +35,7 @@ fn passports_need_a_passport_label() {
     for not in [
         "booking 538194027",                          // no label
         "passport 5381940277",                        // ten digits
-        "passport XY3819402",                         // two letters
+        "passport XYZW38194",                         // four letters
         "passport x38194027",                         // lower case letter
         "passport 538-194-027",                       // a passport is not hyphenated
         "passport on file, see the ledger 538194027", // label too far
@@ -202,4 +202,50 @@ fn values_joined_by_hyphens_or_underscores_are_refused() {
     for not in ["+1 202-555-0143, x 1,000", "+1 202-555-0143, x 2.5", "+1 202-555-0143 ext 12_3"] {
         assert!(of_kind(&ext, not, "phone-extension").is_empty(), "{not}");
     }
+}
+
+/// Passports of other countries: specimen numbers of the German passport
+/// and made-up digits in the layouts the countries print.
+const PASSPORTS_ABROAD: [(&str, &str); 28] = [
+    ("Meine Reisepassnummer ist 123456789", "123456789"),
+    ("Reisepassnummer: C01X00T47", "C01X00T47"),
+    ("Reisepass-Nr. C01X00T47", "C01X00T47"),
+    ("Mein Reisepass C01X00T47 ist abgelaufen.", "C01X00T47"),
+    ("Passnummer P1234567", "P1234567"),
+    ("Mon num\u{e9}ro de passeport est 12AB34567.", "12AB34567"),
+    ("Num\u{e9}ro de passeport : 12AB34567", "12AB34567"),
+    ("passeport n\u{b0} 12AB34567", "12AB34567"),
+    ("N\u{fa}mero de pasaporte: AAA123456", "AAA123456"),
+    ("Mi n\u{fa}mero de pasaporte es AAA123456.", "AAA123456"),
+    ("Pasaporte 123456789", "123456789"),
+    ("Il mio numero di passaporto \u{e8} YA1234567.", "YA1234567"),
+    ("Passaporto n. AA1234567", "AA1234567"),
+    ("N\u{fa}mero do passaporte: CB123456", "CB123456"),
+    ("Passaporte C123456", "C123456"),
+    ("Paspoortnummer: NW1E4X234", "NW1E4X234"),
+    ("Mijn paspoort XR1001R58", "XR1001R58"),
+    ("Passport number AA1234567", "AA1234567"),
+    ("AA1234567 (passaporto)", "AA1234567"),
+    ("Stra\u{df}e, caf\u{e9} \u{feff}Reisepassnummer C01X00T47", "C01X00T47"),
+    // No passport of the United States, but one of Italy or Ireland.
+    ("US passport XY3819402", "XY3819402"),
+    // No label, or no shape of a passport.
+    ("Die Nummer ist C01X00T47.", ""),
+    ("Der Pass ist 1234 Meter hoch.", ""),
+    ("El pasaporte COVID2021 no vale.", ""),
+    ("Reisepass 2024", ""),
+    ("Le passeport de 12 personnes", ""),
+    ("Reisepassnummer 12345678901", ""),
+    ("Paspoort ISO27001", ""),
+];
+
+#[test]
+fn passports_of_other_countries_and_in_other_languages() {
+    let d = only(Extractor::UsIdentity, &[PiiKind::UsPassport, PiiKind::PassportNumber]);
+    for (text, number) in PASSPORTS_ABROAD {
+        let found: Vec<_> = rows(&d, text).into_iter().map(|r| (r.2, r.3)).collect();
+        let want: Vec<_> = (!number.is_empty()).then(|| ("passport-number", number.to_owned())).into_iter().collect();
+        assert_eq!(found, want, "{text}");
+    }
+    assert_eq!(kinds(&d, "US-Reisepass 538194027"), ["us-passport"]);
 }
