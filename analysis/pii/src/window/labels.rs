@@ -62,6 +62,13 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
             "telefonn\u{ed}",
             "volejte",
             "zavolejte",
+            // Shortened.
+            "tfn",
+            "tlf.nr",
+            "tel.nr",
+            "telefonnr",
+            "tlfnr",
+            "mobilnr",
         ],
         PiiKind::UsSsn => &["ssn", "social security", "social security number", "social security no"],
         PiiKind::UsItin => &["itin", "taxpayer identification", "taxpayer identification number", "tax id"],
@@ -167,7 +174,15 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
             "passinumero",
             "passinumeroni",
             // Czech.
-            "pasu",
+            // `pasu` alone is a belt or a lane in Polish.
+            "\u{10d}\u{ed}slo pasu",
+            "\u{10c}\u{ed}slo pasu",
+            "cislo pasu",
+            "m\u{e9}ho pasu",
+            "jeho pasu",
+            "jej\u{ed}ho pasu",
+            "sv\u{e9}ho pasu",
+            "cestovn\u{ed}ho pasu",
             "cestovn\u{ed} pas",
             "pas \u{10d}",
             "pas \u{10d}\u{ed}slo",
@@ -216,7 +231,9 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
         PiiKind::SePersonnummer => {
             &["personnummer", "personnumret", "personnr", "samordningsnummer", "samordningsnumret"]
         }
-        PiiKind::DkCpr => &["cpr", "cprnr", "cprnummer", "cprnummeret", "personnummer", "personnummeret"],
+        PiiKind::DkCpr => {
+            &["cpr", "cprnr", "cprnummer", "cprnummeret", "personnummer", "personnummeret", "personnr", "cpr.nr"]
+        }
         PiiKind::NoFodselsnummer => &[
             "f\u{f8}dselsnummer",
             "f\u{f8}dselsnummeret",
@@ -243,6 +260,8 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
             "rodn\u{c9} \u{10c}\u{cd}slo",
             "r\u{10d}",
             "r\u{10c}",
+            "r.\u{10d}",
+            "r.\u{10c}",
         ],
         PiiKind::Custom(_) => &[],
     }
@@ -309,6 +328,13 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
             &["telefonn\u{ed}"],
             &["volejte"],
             &["zavolejte"],
+            // Shortened.
+            &["tfn"],
+            &["tlf.nr"],
+            &["tel.nr"],
+            &["telefonnr"],
+            &["tlfnr"],
+            &["mobilnr"],
         ],
         PiiKind::UsSsn => {
             &[&["ssn"], &["social", "security"], &["social", "security", "number"], &["social", "security", "no"]]
@@ -431,7 +457,15 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
             &["passinumero"],
             &["passinumeroni"],
             // Czech.
-            &["pasu"],
+            // `pasu` alone is a belt or a lane in Polish.
+            &["\u{10d}\u{ed}slo", "pasu"],
+            &["\u{10c}\u{ed}slo", "pasu"],
+            &["cislo", "pasu"],
+            &["m\u{e9}ho", "pasu"],
+            &["jeho", "pasu"],
+            &["jej\u{ed}ho", "pasu"],
+            &["sv\u{e9}ho", "pasu"],
+            &["cestovn\u{ed}ho", "pasu"],
             &["cestovn\u{ed}", "pas"],
             &["pas", "\u{10d}"],
             &["pas", "\u{10d}\u{ed}slo"],
@@ -480,9 +514,16 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
         PiiKind::SePersonnummer => {
             &[&["personnummer"], &["personnumret"], &["personnr"], &["samordningsnummer"], &["samordningsnumret"]]
         }
-        PiiKind::DkCpr => {
-            &[&["cpr"], &["cprnr"], &["cprnummer"], &["cprnummeret"], &["personnummer"], &["personnummeret"]]
-        }
+        PiiKind::DkCpr => &[
+            &["cpr"],
+            &["cprnr"],
+            &["cprnummer"],
+            &["cprnummeret"],
+            &["personnummer"],
+            &["personnummeret"],
+            &["personnr"],
+            &["cpr.nr"],
+        ],
         PiiKind::NoFodselsnummer => &[
             &["f\u{f8}dselsnummer"],
             &["f\u{f8}dselsnummeret"],
@@ -509,6 +550,8 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
             &["rodn\u{c9}", "\u{10c}\u{cd}slo"],
             &["r\u{10d}"],
             &["r\u{10c}"],
+            &["r.\u{10d}"],
+            &["r.\u{10c}"],
         ],
         PiiKind::Custom(_) => &[],
     }

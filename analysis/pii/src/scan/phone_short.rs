@@ -8,8 +8,8 @@
 //! with at most two words such as `number is` between, and they have to
 //! stand in the groups of [`PLANS`] or behind a trunk `0`.
 
-use super::phone_layout::{Written, apart, joined, labelled_in_front};
-use crate::window::names_a_person;
+use super::phone_layout::{BETWEEN, Written, apart, joined, labelled_in_front};
+use crate::window::{is_one_of, names_a_person, word_in_front};
 
 pub(super) const MIN_DIGITS: usize = 8;
 const MAX_DIGITS: usize = 9;
@@ -28,6 +28,10 @@ const PLANS: [(&[usize], u8); 8] = [
     (&[2, 7], b'1'),
     (&[3, 2, 2, 2], b'2'),
 ];
+
+/// Words that name eight or nine digits only: `GSM 900 1800 1900` are radio
+/// bands, and a mob is a crowd.
+const SHORT_ONLY: [&str; 4] = ["mob", "gsm", "kom\u{f3}rka", "kom\u{f3}rk\u{119}"];
 
 /// Phone words of English, after which nine digits with no separator are a
 /// mistyped number of ten.
@@ -84,7 +88,8 @@ pub(super) fn is_phone(written: &Written<'_>, text: &str, start: usize, end: usi
         && !(hours() && like_hours(d))
         && !(sizes().eq([2, 2, 2, 2]) && !pairs(&text[start..end]))
         && !d.ends_with(b"000000")
-        && labelled_in_front(text, start, &[])
+        && (labelled_in_front(text, start, &[])
+            || word_in_front(text, start, &BETWEEN).is_some_and(|(word, _)| is_one_of(word, &SHORT_ONLY)))
 }
 
 /// A comma and a digit follow `end`: an amount (`601 555 012,50`).

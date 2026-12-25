@@ -128,7 +128,7 @@ fn nine_in_the_middle(d: &[u8]) -> bool {
 }
 
 /// Words between a phone label and a number in no groups.
-const BETWEEN: [&str; 38] = [
+pub(super) const BETWEEN: [&str; 38] = [
     "number",
     "no",
     "nr",

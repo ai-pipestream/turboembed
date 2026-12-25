@@ -960,25 +960,26 @@ out, how many there are, and the label near them.
   `contact`, `my number`, and the words for a telephone in German, French,
   Spanish, Italian, Portuguese, Dutch, Polish, Swedish, Danish, Norwegian,
   Finnish and Czech, such as `Rufnummer`, `móvil`, `telefonu`, `tlf`,
-  `puhelin` or `volejte`) any groups of two digits or more are taken. Digits with no separator are
+  `tfn`, `tlf.nr.`, `puhelin` or `volejte`) any groups of two digits or more are taken. Digits with no separator are
   a phone only right after such a label (`Call 2025550143`,
   `Tel: 02079460958`, `My number is 2025550143`), with at most two words
   such as `number is` or `me at` between them. `contact` does not count
   there, nor do numbers no plan dials: a Unix time, or a date and an hour.
 - `phone` with eight or nine digits (`analysis/pii/src/scan/phone_short.rs`)
-  needs a phone label right before it, with at most two words such as
-  `numer`, `er` or `do mnie` between: `Tel. 22 555 01 23` and
-  `Zadzwoń do mnie: 601 555 012` (Poland), `Mobil: 601 555 012` (Czech
-  Republic), `Tlf. 22 55 01 23`, `Mobil: 412 34 567` (Denmark and Norway),
-  `Puh. 09 555 0123` (Finland), `Telefon 08-12 34 56` (Sweden),
-  `Teléfono: 612 345 678` (Spain). The digits stand in the groups of the
-  module's table or behind a trunk `0`, or together (`Telefon 601555012`),
-  but not together after an English word: `Call 202555014` lacks a digit.
-  Not read: dates in either order (`Telefon 15032024`, `Fax 01-02-2024`) and
-  two years (`2019-2020`), opening hours (`Telefon 09-12 13-15`, `Tel. 08 00
-  16 00`), amounts (`601 555 012,50`), and digits with another number
-  right next to them. Nine digits that such a label names are no `fr-siren`
-  and no `aba-routing`, whose check one number in ten passes.
+  needs a phone label, or `mob.`, `gsm` or `komórka`, right before it, with at
+  most two words such as `numer`, `er` or `do mnie` between:
+  `Tel. 22 555 01 23` and `Zadzwoń do mnie: 601 555 012` (Poland),
+  `Mobil: 601 555 012` (Czech Republic), `Tlf. 22 55 01 23`,
+  `Mobil: 412 34 567` (Denmark and Norway), `Puh. 09 555 0123` (Finland),
+  `Telefon 08-12 34 56` (Sweden), `Teléfono: 612 345 678` (Spain). The digits
+  stand in the groups of the module's table or behind a trunk `0`, or together
+  (`Telefon 601555012`), but not together after an English word:
+  `Call 202555014` lacks a digit. Not read: dates in either order
+  (`Telefon 15032024`, `Fax 01-02-2024`) and two years (`2019-2020`), opening
+  hours (`Telefon 09-12 13-15`, `Tel. 08 00 16 00`), amounts
+  (`601 555 012,50`), and digits with another number right next to them. Nine
+  digits that such a label names are no `fr-siren` and no `aba-routing`, whose
+  check one number in ten passes.
 - Ten or eleven digits with their only separator after the sixth, the
   first six of them a birth date (`070761-4285`), are no phone where the
   nearest word that says what they are is one for a person's number: `CPR`,
@@ -1071,10 +1072,11 @@ has id 46.
   `passnummeret`, `passnr` and `pass nr` (Swedish and Norwegian),
   `pasnummer`, `pasnummeret`, `pasnr` and `pas nr` (Danish), `passin
   numero`, `passini numero`, `passinumero` and `passinumeroni` (Finnish),
-  and `pasu`, `cestovní pas`, `pas č.` and `pas číslo` (Czech). `pass`,
-  `pas` and `passi` alone are no labels: they are words of English, German,
-  French, Dutch, Polish and Italian (`Je ne sais pas`), so `Passi:
-  123456789` is not found. With any of these labels the
+  and `číslo pasu`, `mého pasu`, `cestovního pasu`, `cestovní pas`, `pas č.`
+  and `pas číslo` (Czech). `pass`, `pas`, `pasu` and `passi` alone are no
+  labels: they are words of English, German, French, Dutch, Polish and
+  Italian (`Je ne sais pas`, `Szerokość pasu`), so `Passi: 123456789` is not
+  found. With any of these labels the
   layouts of other countries are read too: one to three letters and then
   six or seven digits (`YA1234567`, `AAA123456`), France's `12AB34567`, and
   nine mixed letters and digits as in Germany and the Netherlands
@@ -1141,8 +1143,8 @@ but for `nl-bsn`, a birth date that a calendar has.
 
 - The words are those of the language: `PESEL`; `personnummer`,
   `personnumret`; `CPR`, `CPR-nummer`; `fødselsnummer`; `henkilötunnus`,
-  `hetu`; `BSN`, `burgerservicenummer`; `codice fiscale`; `rodné číslo`,
-  `rč`. `personnummer` is a word of Swedish, Danish and Norwegian, so the
+  `hetu`; `BSN`, `burgerservicenummer`; `codice fiscale`; `rodné číslo`, `rč`,
+  `r.č.`. `personnummer` is a word of Swedish, Danish and Norwegian, so the
   check and the length decide.
 - Digits that may be a date and a time (`240115-1430`), or a year, a month
   and a serial number (`201201/1234`), need the word as well.

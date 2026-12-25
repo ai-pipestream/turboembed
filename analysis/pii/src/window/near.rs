@@ -72,8 +72,11 @@ fn one_number(text: &str, a: &str, b: &str) -> bool {
 }
 
 /// Whether the text between `word` and what follows it ends a sentence. A
-/// dot after three letters or fewer is an abbreviation (`no.`, `Nr.`).
+/// dot after three letters or fewer, or after `nr`, is an abbreviation (`no.`,
+/// `Telefonnr.`).
 fn ends_sentence(word: &str, gap: &str) -> bool {
+    // `Tlf.nr. 22 55 01 23`, `Personnr. 811228-9874`.
+    let short = word.get(word.len().saturating_sub(2)..).is_some_and(|w| w.eq_ignore_ascii_case("nr"));
     let mut chars = gap.chars().peekable();
     let mut lines = 0;
     while let Some(c) = chars.next() {
@@ -82,7 +85,7 @@ fn ends_sentence(word: &str, gap: &str) -> bool {
         if lines > 1 || c == ';' || (matches!(c, '!' | '?') && spaced) {
             return true;
         }
-        if c == '.' && spaced && word.chars().count() > 3 {
+        if c == '.' && spaced && word.chars().count() > 3 && !short {
             return true;
         }
     }

@@ -31,7 +31,7 @@ fn assert_marked(d: &PiiDetector, sources: &[&str]) {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-const PASSPORTS: [&str; 36] = [
+const PASSPORTS: [&str; 38] = [
     // Polish.
     "M\u{f3}j numer paszportu to [123456789].",
     "Numer mojego paszportu to [123456789].",
@@ -64,6 +64,8 @@ const PASSPORTS: [&str; 36] = [
     // Czech.
     "\u{10c}\u{ed}slo m\u{e9}ho pasu je [123456789].",
     "\u{10c}\u{ed}slo pasu: [12345678]",
+    "\u{10c}\u{ed}slo cestovn\u{ed}ho pasu [12345678]",
+    "\u{10c}\u{ed}slo jeho pasu [12345678]",
     "cislo pasu [12345678]",
     "Cestovn\u{ed} pas [12345678]",
     "Pas \u{10d}. [12345678]",
@@ -78,12 +80,15 @@ const PASSPORTS: [&str; 36] = [
     "Reisepassnummer [12345678]",
 ];
 
-const NO_PASSPORTS: [&str; 19] = [
+const NO_PASSPORTS: [&str; 21] = [
     // `pas` and `pass` in French, Dutch, Polish, English and German.
     "Je ne sais pas 123456789",
     "Ce n'est pas AB1234567.",
     "Hij is pas 123456789 seconden oud.",
     "Prawy pas 123456789",
+    // `pasu` is a belt or a lane in Polish.
+    "Szeroko\u{15b}\u{107} pasu 12345678",
+    "Do pasu 123456789 przyszyto",
     "a boarding pass 123456789",
     "Der Pass 123456789",
     // `passi` is Italian for steps, so it is no label (`Passi: ...`).
@@ -148,7 +153,7 @@ fn words_for_a_card_in_six_more_languages() {
 
 /// Ten or eleven digits in groups that no plan writes, so only a word for a
 /// phone names them.
-const PHONES: [&str; 30] = [
+const PHONES: [&str; 34] = [
     "M\u{f3}j numer telefonu to [4155 550 123].",
     "Zadzwo\u{144} do mnie: [4155 550 123]",
     "Dzwo\u{144} pod [4155 550 123].",
@@ -179,6 +184,10 @@ const PHONES: [&str; 30] = [
     "Volejte na \u{10d}\u{ed}slo [4155550123].",
     "\u{feff}\u{141}\u{f3}d\u{17a}, faks\u{a0}[4155 550 123]",
     "\u{feff}Bl\u{e5}b\u{e6}r, tlf.\u{a0}[4155 550 123]",
+    "Tfn [4155 550 123]",
+    "Tlf.nr. [4155550123]",
+    "Telefonnr [4155550123]",
+    "Mobilnr. [0705550123]",
     // Words that only look like one.
     "Mobilisering 4155 550 123, puhdas 4155 550 123",
 ];
