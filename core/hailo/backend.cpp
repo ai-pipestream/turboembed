@@ -328,10 +328,10 @@ int32_t session_run(void *session, turbo_backend_run *out, turbo_error *err) {
         out->host = s->output.ptr;
         out->h2d_bytes = h2d;
         out->d2h_bytes = d2h;
-        // The backend allocates nothing in a run: the frames, the bindings
-        // and the scratch were made with the session. What HailoRT allocates
-        // inside run_async is its own and is not counted here.
-        out->host_allocs = 0;
+        // The frames, the bindings and the scratch were made with the
+        // session, and only the run after one that failed makes any anew.
+        // What HailoRT allocates is its own and is not counted here.
+        out->host_allocs = s->run->allocs();
         out->device_allocs = 0;
         uint32_t *st = out->stage;
         st[TURBO_EMBED_STAGE_UPLOAD] = TURBO_STAGE_DEVICE;

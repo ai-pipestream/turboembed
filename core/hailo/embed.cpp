@@ -33,6 +33,9 @@ constexpr uint16_t BURST = 32;
 /* How long a frame may take before the run gives up on the device. */
 constexpr std::chrono::milliseconds FRAME_TIMEOUT{10000};
 
+/* The heap allocations made here on this thread, for a run's host_allocs. */
+thread_local uint32_t host_allocs;
+
 Failure fail(int32_t code, std::string message, uint32_t field = 0) {
     Failure f;
     f.code = code;
@@ -108,6 +111,20 @@ template <typename S> Failure describe(S &stream, const std::string &name, size_
     if (!(out.scale > 0.f))
         return fail(TURBO_E_BUNDLE_INVALID, "hef stream " + name + ": quantization scale " + std::to_string(out.scale));
     return {};
+}
+
+/* Releases configured models of one HEF, the failed run's last: they share the
+ * HEF's streams, and HailoRT ends frames only with the last of them. Beside
+ * another it waits for them. */
+void release(std::vector<std::unique_ptr<Configured>> going, FrameReservations &frames, bool in_process) {
+    for (auto &m : going) {
+        // HailoRT 4.23.0 gives up on frames that do not come back after 10 s
+        // for each place of its queue. If the device answers after that, it
+        // still calls them back, and on the model. So that model stays.
+        if (in_process) (void)m->model.shutdown();
+        if (in_process && *m->frames > 0) frames.keep(std::move(m));
+        m.reset();
+    }
 }
 
 } // namespace
@@ -190,8 +207,13 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
     Failure e = describe(*o, outputs[0], rows, m->hidden_, desc.token_live ? desc.seq : 0);
     if (e) return e;
     m->burst_ = configure_burst(*m->infer_, mode);
-    if (Failure f = m->ready()) return f;
-    auto queue = m->configured_->get_async_queue_size();
+    for (const Model *other : loaded)
+        if (m->shares(*other)) m->leaving_ = other->leaving_;
+    if (Failure f = m->ready()) {
+        m->leaving_ = {}; // The other models'. This one need not wait for it.
+        return f;
+    }
+    auto queue = m->configured_->model.get_async_queue_size();
     if (!queue) return hailort_failed(queue.status(), "get_async_queue_size");
     m->queue_ = (uint32_t)*queue;
     loaded.push_back(m.get());
@@ -200,32 +222,69 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
 }
 
 Model::~Model() {
-    std::lock_guard<std::recursive_mutex> g(runs_);
+    std::unique_lock<std::recursive_mutex> g(runs_);
     loaded_.erase(std::remove(loaded_.begin(), loaded_.end(), this), loaded_.end());
     configured_.reset();
+    if (leaving_.valid()) {
+        // The device's other models run meanwhile, and none finds this one.
+        g.unlock();
+        leaving_.wait();
+        g.lock();
+    }
     infer_.reset();
 }
 
 Failure Model::ready() {
     if (configured_) return {};
-    auto configured = infer_->configure();
-    if (!configured) return hailort_failed(configured.status(), "configure");
-    configured_.reset(new hailort::ConfiguredInferModel(configured.release()));
-    return {};
+    const auto configure = [this](std::unique_ptr<Configured> &out) {
+        auto configured = infer_->configure();
+        if (!configured) return hailort_failed(configured.status(), "configure");
+        out.reset(new Configured{configured.release()});
+        host_allocs += 2;
+        return Failure{};
+    };
+    if (leaving_.valid()) {
+        if (!direct()) {
+            // HailoRT ends the frames of a HEF when the last of its models
+            // goes, and could not while the device was silent. It tries again
+            // when another one goes. So one comes and goes.
+            std::unique_ptr<Configured> visitor;
+            if (Failure f = configure(visitor)) return f;
+        }
+        if (leaving_.wait_for(release_wait_) != std::future_status::ready)
+            return fail(TURBO_E_RUNTIME, "the device still holds the frames of a run that failed");
+        leaving_ = {};
+    }
+    return configure(configured_);
 }
 
-bool Model::same_hef(const Model &other) const {
-    return desc_.hef_bytes == other.desc_.hef_bytes && std::memcmp(desc_.hef, other.desc_.hef, desc_.hef_bytes) == 0;
+bool Model::shares(const Model &other) const {
+    return &other == this || (!direct() && desc_.hef_bytes == other.desc_.hef_bytes &&
+                              std::memcmp(desc_.hef, other.desc_.hef, desc_.hef_bytes) == 0);
 }
 
 void Model::drop() noexcept {
-    // Models of one HEF share its streams, and HailoRT cancels frames only
-    // with the last of them. Beside another it waits for them, which takes
-    // minutes on a device that stopped answering. So the others go first.
-    // They have no frame in flight: a run ends with its frames or drops them.
-    for (Model *other : loaded_)
-        if (other != this && other->configured_ && same_hef(*other)) other->configured_.reset();
-    configured_.reset();
+    try {
+        // The others have no frame in flight: a run ends with its frames or
+        // drops them.
+        std::vector<std::unique_ptr<Configured>> going;
+        going.reserve(loaded_.size());
+        for (Model *m : loaded_)
+            if (m != this && m->configured_ && shares(*m)) going.push_back(std::move(m->configured_));
+        going.push_back(std::move(configured_));
+        // HailoRT waits for minutes if the device went silent in the middle of
+        // the run. The caller is to hear of it before, and other models to run.
+        const std::shared_future<void> gone =
+            std::async(std::launch::async, release, std::move(going), std::ref(frames_), reclaims_refusals_);
+        if (gone.wait_for(release_wait_) != std::future_status::ready)
+            for (Model *m : loaded_)
+                if (shares(*m)) m->leaving_ = gone;
+    } catch (...) {
+        // No memory or no thread for that. What did not go already goes here.
+        for (Model *m : loaded_)
+            if (m != this && shares(*m)) m->configured_.reset();
+        configured_.reset();
+    }
 }
 
 Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint32_t max_ranges,
@@ -295,7 +354,9 @@ Failure Session::open(std::unique_ptr<Slot> &out) {
         (model.desc().token_live && !frames.live.resize(sizes_[2], allocations_[2])) ||
         !frames.hidden.resize(sizes_[3], allocations_[3]))
         return fail(TURBO_E_OUT_OF_MEMORY, "a frame's memory", 0);
-    auto b = model.configured().create_bindings();
+    // The slot, its cell, its buffers and the memory of each.
+    host_allocs += model.desc().token_live ? 7 : 6;
+    auto b = model.configured().model.create_bindings();
     if (!b) return hailort_failed(b.status(), "create_bindings");
     slot->bindings.emplace(b.release());
     hailo_status st = slot->bindings->input(model.rows().name)->set_buffer(
@@ -385,6 +446,7 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
     if (!written_) return fail(TURBO_E_INVALID_STATE, "the hailo session has no rows written since its last run");
     written_ = false;
     h2d = d2h = 0;
+    host_allocs = 0;
     if (Failure f = model_->ready()) return f;
     // The slots a failed run left busy get new memory: a callback can still
     // write to the old, if the device did not give the frame back.
@@ -395,7 +457,9 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         give_up(*slot);
         slot = std::move(next);
     }
-    auto &cm = model_->configured();
+    allocs_ = host_allocs;
+    auto &cm = model_->configured().model;
+    const auto &with_device = model_->configured().frames;
     // Armed before any use, so that an exception leaves nothing behind either.
     auto drop = [](Model *model) noexcept { model->drop(); };
     std::unique_ptr<Model, decltype(drop)> unfinished(model_, drop);
@@ -488,12 +552,16 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         // callback, may leave a transfer live, so the buffers stay charged.
         s.busy = true;
         s.completion->store(HAILO_UNINITIALIZED);
-        auto job = cm.run_async(*s.bindings, [frames = &model_->frames(), ticket = s.ticket, completion = s.completion](
-                                   const hailort::AsyncInferCompletionInfo &info) {
+        ++*with_device;
+        auto job = cm.run_async(*s.bindings, [frames = &model_->frames(), ticket = s.ticket, completion = s.completion,
+                                              with_device](const hailort::AsyncInferCompletionInfo &info) {
             if (frame_released(info.status)) frames->complete(ticket);
             completion->store(info.status);
+            --*with_device;
         });
         if (!job) {
+            // HailoRT does not call a frame back that it refused.
+            --*with_device;
             // A local scheduled Hailo-8 reports queue full before retaining
             // the frame. Other errors can leave its output queued if
             // notification fails. Behind HailoRT's server (Hailo-10H, a
