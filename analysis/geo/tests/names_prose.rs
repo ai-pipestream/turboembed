@@ -260,6 +260,22 @@ fn a_capital_after_a_place_does_not_make_an_organisation() {
 }
 
 #[test]
+fn over_a_line_break_an_organisation_goes_on_only_in_a_sentence() {
+    check(&[
+        ("City: Boston\nCompany: Acme Tools\nLocation: London\nUniversity: Imperial", &["Boston", "London"]),
+        ("City: Boston\r\nTimes: 9 to 5", &["Boston"]),
+        ("Madrid\nUniversity of Alcala", &["Madrid"]),
+        ("12 Long Street, Boston\nUniversity of the Arts", &["Boston"]),
+        ("| Zürich\nInstitute | 1902", &["Zürich"]),
+        ("He moved to Chicago\nSchool starts on Monday.", &["Chicago"]),
+        ("office: in oslo\ncompany: acme\nwe moved to oslo\nschool starts on monday", &["oslo", "oslo"]),
+        ("We read it in the New York\nTimes last week.", &[]),
+        ("They met at Oxford\n    University. The Boston Symphony\nOrchestra played.", &[]),
+        ("we read it in the new york\ntimes last week.", &[]),
+    ]);
+}
+
+#[test]
 fn a_name_after_a_title_or_a_first_name_is_a_persons() {
     check(&[
         ("Lady Warwick", &[]),

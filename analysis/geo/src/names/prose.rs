@@ -27,7 +27,8 @@
 //!
 //! 5. A name that starts the name of an organisation is none by itself,
 //!    whatever stands before it (`in the New York Times`, `at Columbia
-//!    University`): the words of [`organisation`] tell.
+//!    University`): the words of [`organisation`] tell. Such a name goes
+//!    on over a line break only inside a sentence, not in a list of fields.
 //!
 //! 6. A name of one word right after a title or a first name is a
 //!    person's (`Lady Warwick`, `Jack Lawton`), and it needs evidence
@@ -234,7 +235,7 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
     if starts_lower(name) || !capital_in_last_word(name, key) {
         return Verdict::No;
     }
-    if organisation_after(&text[c.span.end as usize..]) {
+    if organisation_after(&text[..c.span.start as usize], &text[c.span.end as usize..]) {
         return Verdict::Organisation;
     }
     if key.contains(' ') || !name.starts_with(char::is_uppercase) {

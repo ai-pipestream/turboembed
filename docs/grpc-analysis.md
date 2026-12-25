@@ -854,7 +854,10 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   one to three words with a capital follow it, one of them a word for a
   newspaper, a school, a company or a public body (`the New York Times`,
   `Columbia University`, `Dover High School`, `the Boston Symphony
-  Orchestra`). `New York City` and `Marion County` keep theirs;
+  Orchestra`). `New York City` and `Marion County` keep theirs. The name
+  goes on over a line break inside a sentence, and not after a place by
+  itself on its line or in its field, or before a new field (`City:
+  Boston`, then `Company: Acme Tools`);
 - a name of one word right after a title or a first name is a person's
   (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and it needs the evidence
   above wherever else the text has it, unless the text also shows it as a

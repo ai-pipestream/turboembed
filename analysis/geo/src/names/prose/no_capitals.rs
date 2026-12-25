@@ -124,7 +124,7 @@ pub(super) enum Name {
 
 /// What the text around a name in lower case says of it.
 pub(super) fn verdict(name: Name, before: &str, after: &str) -> Verdict {
-    if organisation_after_without_capitals(after) {
+    if organisation_after_without_capitals(before, after) {
         return Verdict::Organisation;
     }
     if name == Name::Words {

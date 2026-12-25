@@ -1365,7 +1365,9 @@ In what a release holds:
   newspaper, a school, a company or a public body for a place by itself:
   `The New York Times` gave New York and `Columbia University` gave
   Columbia (#5074). `New York City` and `Marion County` keep theirs, and
-  the names of teams (`the Chicago Bulls`) still give the place.
+  the names of teams (`the Chicago Bulls`) still give the place. In a list
+  of fields, and where a new line starts with `School` or `University of`,
+  the place before the line break stays.
 - The place-name step takes a name right after a title or a first name for a
   person's, there and wherever else the text has it without evidence of a
   place: `Lady Warwick`, `Mr. Ogden` and `Jack Lawton` gave the cities of
