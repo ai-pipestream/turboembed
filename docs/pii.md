@@ -259,6 +259,11 @@ tokens (`turbo_unicode::word_break`) before `span.start` or after
   `N` words of `"Passport"`), the second number also matches the window.
   Callers can narrow the window for that kind with
   `PiiDetector::with_label_window(kind, 1)`.
+- A word of more than 128 bytes ends the search for a label, so that the
+  work grows in step with the text: base64, names joined with `_`, and text
+  without spaces, some 43 characters of Chinese or Japanese. `IMEI`, a token
+  of 200 letters and the number is no `imei`. Blanks, dots and underscores
+  in a row are no word and do not end it (`IMEI: ______ 490154203237518`).
 
 ## Evidence, detectors, scores and candidates
 

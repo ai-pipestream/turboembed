@@ -52,4 +52,18 @@ fn a_long_word_ends_the_search_but_not_a_label() {
     assert_eq!(words_before(&text, 8), ["two"]);
     assert_eq!(words_after(&text, 8), ["one"]);
     assert_eq!(words_after(&text, usize::MAX), ["one", &long, "two"]);
+    let longest = "a".repeat(LONGEST_WORD);
+    let text = format!("one {longest} two");
+    assert_eq!(words_before(&text, 8), ["one", &longest, "two"]);
+    assert_eq!(words_after(&text, 8), ["one", &longest, "two"]);
+}
+
+/// Blanks, dots and lines to fill in are no word, however many there are.
+#[test]
+fn a_long_run_without_a_letter_ends_no_search() {
+    for blank in [" ", "_", ".", "\u{3000}", "\u{a0}", "\n", "\u{2026}"] {
+        let text = format!("one {} two", blank.repeat(LONGEST_WORD * 3));
+        assert_eq!(words_before(&text, 8), ["one", "two"], "{blank:?}");
+        assert_eq!(words_after(&text, 8), ["one", "two"], "{blank:?}");
+    }
 }

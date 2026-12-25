@@ -469,7 +469,9 @@ fn is_boundary(slice: &str, at: usize) -> bool {
 
 /// Bytes after which a word is no word of a sentence. `a_b_c` is one word
 /// however long it gets, and reading all of it for each number in it would
-/// make the work grow with the square of the text.
+/// make the work grow with the square of the text. Text without spaces ends a
+/// search too: base64, or some 43 characters of Chinese. Blanks and signs in a
+/// row are no word, so they do not.
 const LONGEST_WORD: usize = 128;
 
 /// The last `limit` words of `before`, in text order, back to one longer
@@ -493,7 +495,7 @@ pub(crate) fn words_before(before: &str, limit: usize) -> Vec<&str> {
             }
             seg_end = idx;
             has_word_char = false;
-        } else if seg_end - idx > LONGEST_WORD {
+        } else if has_word_char && seg_end - idx > LONGEST_WORD {
             break;
         }
     }
@@ -525,7 +527,7 @@ pub(crate) fn words_after(after: &str, limit: usize) -> Vec<&str> {
             }
             seg_start = idx;
             has_word_char = letter_or_digit(c);
-        } else if idx - seg_start > LONGEST_WORD && limit != usize::MAX {
+        } else if has_word_char && idx - seg_start > LONGEST_WORD && limit != usize::MAX {
             return words;
         } else {
             has_word_char |= letter_or_digit(c);
