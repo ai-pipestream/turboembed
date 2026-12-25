@@ -5,10 +5,15 @@
 //! the next pass would work is what it leaves open, and no call may come to
 //! show it: a balancer told `NOT_SERVING` sends none. So the server asks
 //! itself. In rounds, [`EVERY`] apart, it makes one short pass on each
-//! session of every model whose last pass failed. A model that fails it is
-//! down, is asked again in later rounds, and is up again once every session
-//! passes. No call is refused because its model is down: it runs, or fails
-//! with the device's own error.
+//! session of every model whose last pass failed, or whose session a call
+//! gave back without any pass. A model that fails it is down, is asked again
+//! in later rounds, and is up again once every session passes. No call is
+//! refused because its model is down: it runs, or fails with the device's own
+//! error.
+//!
+//! A call that gets to no pass may have been refused for its inputs, or have
+//! run out of time. The device may as well have failed as it took the inputs.
+//! Nothing here tells these apart: one short pass answers for all.
 //!
 //! A pass on a device that does not answer holds the device until it gives
 //! up, 10 s and more on a Hailo, and other models may share it. So a model

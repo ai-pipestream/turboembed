@@ -91,7 +91,7 @@ impl Admitted for Leave<'_> {
 
 impl Drop for Leave<'_> {
     fn drop(&mut self) {
-        self.lanes.series.released(self.granted.elapsed());
+        self.lanes.series.released(self.granted);
         self.lanes.pool.release(self.index);
     }
 }

@@ -337,7 +337,9 @@ A forward pass that fails is the error of its own call and changes no
 health answer. The next call runs. Whether the device still answers is
 what the server then finds out itself: every five seconds it looks for
 models whose last pass failed, and runs one short input of its own on
-each session of such a model, a package's encoder sessions included.
+each session of such a model, a package's encoder sessions included. A
+call that gave its session back before any pass counts the same: a device
+can fail as it takes a call's inputs.
 
 - If every session passes, nothing more happens.
 - If one fails, the model is down. `ModelReady` and `ServerReady` are

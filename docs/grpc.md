@@ -408,8 +408,8 @@ The six RPCs served, and what each answers, are in kserve.md:
 
 Every other method of the Open Inference Protocol is `UNIMPLEMENTED`.
 A model is down while its device fails the short pass the server makes to
-check it, after a call's pass has failed ([kserve.md](kserve.md), A model
-that is down).
+check it, after a call's pass has failed or never started
+([kserve.md](kserve.md), A model that is down).
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 reporting `SERVING` when `ServerReady` is true and `NOT_SERVING` before
 load, during drain and while a model is down, and gRPC Server Reflection

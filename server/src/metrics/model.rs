@@ -8,7 +8,7 @@
 //! served-models cap, and a model's series leave with its unload.
 
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::expo::{Expo, Kind, escaped};
 use super::hist::{BatchHist, LatencyHist};
@@ -70,6 +70,16 @@ struct Series {
     /// ran since the server's own. No series: the server's own passes start
     /// from it (`state/down.rs`).
     last_pass: Option<bool>,
+    /// When the last forward pass of a call ended.
+    last_end: Option<Instant>,
+}
+
+impl Series {
+    /// A call's forward pass ended, and succeeded or not.
+    fn ended(&mut self, ok: bool) {
+        self.last_pass = Some(ok);
+        self.last_end = Some(Instant::now());
+    }
 }
 
 /// One served model's series.
@@ -107,9 +117,18 @@ impl ModelMetrics {
         self.with(|s| s.asks[lane as usize][outcome] += 1);
     }
 
-    /// A session went back to its pool after `held`.
-    pub(crate) fn released(&self, held: Duration) {
-        self.with(|s| s.hold.observe(held.as_secs_f64()));
+    /// The session granted at `granted` went back to its pool. When no
+    /// forward pass of the model has ended since, the call that had it got
+    /// to none. A device can fail before one starts, as it takes the inputs
+    /// or makes the session larger, so the call counts as one whose pass
+    /// failed.
+    pub(crate) fn released(&self, granted: Instant) {
+        self.with(|s| {
+            s.hold.observe(granted.elapsed().as_secs_f64());
+            if s.last_end.is_none_or(|end| end < granted) {
+                s.last_pass = Some(false);
+            }
+        });
     }
 
     /// The model's batcher formed a batch of `calls` calls
@@ -124,7 +143,7 @@ impl ModelMetrics {
         self.with(|s| {
             s.device.observe(device.as_secs_f64());
             s.run_failures += u64::from(!ok);
-            s.last_pass = Some(ok);
+            s.ended(ok);
             if rows > 0 {
                 s.rows.observe(rows);
             }
@@ -134,7 +153,7 @@ impl ModelMetrics {
     /// A forward pass that the analysis library ran for a call, which no
     /// series times or counts, succeeded or not.
     pub(crate) fn encoder_ran(&self, ok: bool) {
-        self.with(|s| s.last_pass = Some(ok));
+        self.with(|s| s.ended(ok));
     }
 
     /// Whether the last forward pass of a call succeeded, `None` when none
@@ -296,7 +315,7 @@ mod tests {
         let (fast, slow) = (Arc::new(ModelMetrics::default()), Arc::new(ModelMetrics::default()));
         fast.granted(Lane::Interactive, Some(Duration::from_millis(2)));
         fast.ran(3, Duration::from_millis(40), true);
-        fast.released(Duration::from_millis(45));
+        fast.released(Instant::now() - Duration::from_millis(45));
         slow.refused(Lane::Direct, Refusal::Busy);
         slow.refused(Lane::Bulk, Refusal::Cancelled);
         slow.ran(1, Duration::from_secs(3), false);
@@ -325,6 +344,33 @@ mod tests {
         let bulk: Vec<&str> = out.lines().filter(|l| l.contains("model=\"fast\",priority=\"bulk\"")).collect();
         assert_eq!(bulk, ["turbo_kserve_model_queue_depth{model=\"fast\",priority=\"bulk\"} 0"], "{out}");
         assert!(!out.contains("model=\"\""), "{out}");
+    }
+
+    /// A session given back with no pass since it was granted leaves its
+    /// model in doubt, as a pass that failed does. A pass that succeeded
+    /// meanwhile, on whichever session, does not.
+    #[test]
+    fn a_session_given_back_without_a_pass_counts_as_a_failed_one() {
+        let m = ModelMetrics::default();
+        let later = || {
+            std::thread::sleep(Duration::from_millis(1));
+            Instant::now()
+        };
+        m.released(later());
+        assert_eq!(m.last_pass(), Some(false), "no pass ever ran");
+        let passes: [&dyn Fn(bool); 2] = [&|ok| m.ran(1, Duration::ZERO, ok), &|ok| m.encoder_ran(ok)];
+        for pass in passes {
+            for ok in [true, false] {
+                let granted = later();
+                pass(!ok);
+                pass(ok);
+                m.released(granted);
+                assert_eq!(m.last_pass(), Some(ok), "the last pass it made");
+            }
+            pass(true);
+            m.released(later());
+            assert_eq!(m.last_pass(), Some(false), "the last pass was an earlier call's");
+        }
     }
 
     /// The asks waiting in each lane are a gauge per model and lane, there

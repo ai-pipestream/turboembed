@@ -3,13 +3,16 @@
 //! demand.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use tokio_stream::StreamExt as _;
 use tonic::transport::Channel;
 use tonic::{Code, Status};
-use turbo::backend::{refuse, turbo_backend, turbo_backend_run};
+use turbo::backend::{
+    refuse, turbo_backend, turbo_backend_embed_rows, turbo_backend_run, turbo_backend_session_desc,
+    turbo_backend_tuning,
+};
 use turbo::{status, turbo_error};
 
 use super::*;
@@ -31,10 +34,15 @@ const TINY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/tiny-bert-b
 const PATIENCE: Duration = Duration::from_secs(120);
 
 /// Whether the device of test `N` answers no forward pass now.
-static GONE: [AtomicBool; 6] = [const { AtomicBool::new(false) }; 6];
+static GONE: [AtomicBool; 7] = [const { AtomicBool::new(false) }; 7];
 /// The device of the test about one that takes long to fail, and how long.
 const SLOW: usize = 4;
 const LONG: Duration = Duration::from_millis(50);
+/// The device of the test about calls that fail before their pass: gone, it
+/// takes no rows and makes no session either.
+const EARLY: usize = 6;
+/// How often it refused rows, and to make a session.
+static REFUSED: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 
 unsafe extern "C" fn run<const N: usize>(
     session: *mut c_void,
@@ -51,6 +59,35 @@ unsafe extern "C" fn run<const N: usize>(
     unsafe { cpu(session, out, err) }
 }
 
+unsafe extern "C" fn write<const N: usize>(
+    session: *mut c_void,
+    rows: *const turbo_backend_embed_rows,
+    err: *mut turbo_error,
+) -> i32 {
+    if N == EARLY && GONE[N].load(Ordering::SeqCst) {
+        REFUSED[0].fetch_add(1, Ordering::SeqCst);
+        return unsafe { refuse(err, status::RUNTIME, "the device takes no rows") };
+    }
+    let cpu = turbo::cpu::BACKEND.embed_write.expect("the CPU backend takes rows");
+    unsafe { cpu(session, rows, err) }
+}
+
+unsafe extern "C" fn open<const N: usize>(
+    model: *mut c_void,
+    desc: *const turbo_backend_session_desc,
+    tuning: *mut turbo_backend_tuning,
+    compute_dtype: *mut u32,
+    out: *mut *mut c_void,
+    err: *mut turbo_error,
+) -> i32 {
+    if N == EARLY && GONE[N].load(Ordering::SeqCst) {
+        REFUSED[1].fetch_add(1, Ordering::SeqCst);
+        return unsafe { refuse(err, status::RUNTIME, "the device makes no session") };
+    }
+    let cpu = turbo::cpu::BACKEND.session_open.expect("the CPU backend makes sessions");
+    unsafe { cpu(model, desc, tuning, compute_dtype, out, err) }
+}
+
 trait Frail {
     const BACKEND: &'static turbo_backend;
 }
@@ -58,7 +95,12 @@ trait Frail {
 struct Device0<const N: usize>;
 
 impl<const N: usize> Frail for Device0<N> {
-    const BACKEND: &'static turbo_backend = &turbo_backend { session_run: Some(run::<N>), ..turbo::cpu::BACKEND };
+    const BACKEND: &'static turbo_backend = &turbo_backend {
+        session_open: Some(open::<N>),
+        embed_write: Some(write::<N>),
+        session_run: Some(run::<N>),
+        ..turbo::cpu::BACKEND
+    };
 }
 
 fn model(name: &str, bundle: &str, sessions: u32) -> ModelConfig {
@@ -358,6 +400,7 @@ async fn a_model_being_asked_is_not_asked_a_second_time() {
             std::thread::sleep(Duration::from_millis(1));
         }
         let (passed_by, waits) = (second.is_finished(), !first.is_finished());
+        loaded.series.encoder_ran(true);
         drop(held);
         assert!(waits, "the first pass waits for the session a call has");
         assert!(passed_by, "the second waited for the first");
@@ -365,6 +408,43 @@ async fn a_model_being_asked_is_not_asked_a_second_time() {
     assert!(served.is_up() && !served.is_in_doubt());
     assert_eq!(loaded.idle_len(), 1, "the session is back in its pool");
     keeps_what_a_call_finds_meanwhile(&server, &served, server.hold("m").unwrap());
+    server.stop().await;
+}
+
+/// A device that is gone can fail a call before its forward pass starts, as
+/// it takes the call's rows or makes the session larger for a pipeline step.
+/// With no other call the health answers follow it as well.
+#[cfg(feature = "full")]
+#[tokio::test]
+async fn calls_that_get_to_no_pass_show_a_model_that_is_down() {
+    let grows = ModelConfig { max_batch: 4, ..model("grows", TINY, 1) };
+    let server = serve::<EARLY>(vec![model("m", TINY, 1), grows]).await;
+    let channel = channel(&server).await;
+    let answered = async |name: &str| match name {
+        "m" => call(&channel, name).await.is_ok(),
+        _ => {
+            let mut request = pipeline::request(&["turbo:subwords"], "turbo:subword-vectors");
+            request.model = name.into();
+            pipeline::call(server.local_addr(), request).await.0.is_empty()
+        }
+    };
+    for (name, refused) in [("m", [2, 0]), ("grows", [0, 2])] {
+        let (served, _) = server.state.peek(name).unwrap();
+        REFUSED.iter().for_each(|n| n.store(0, Ordering::SeqCst));
+        GONE[EARLY].store(true, Ordering::SeqCst);
+        assert!(!answered(name).await && !answered(name).await, "{name}");
+        assert_eq!(REFUSED.each_ref().map(|n| n.load(Ordering::SeqCst)), refused, "{name}: rows, sessions");
+        assert!(ready(&server, &channel, name).await && served.is_in_doubt(), "{name}: the calls' own failures");
+        ask(&server, name);
+        assert!(!ready(&server, &channel, name).await && !ready(&server, &channel, "").await, "{name} is down");
+
+        rest(&served, PATIENCE);
+        GONE[EARLY].store(false, Ordering::SeqCst);
+        assert!(answered(name).await, "{name}");
+        assert!(served.is_in_doubt(), "{name}: a call got through");
+        assert_eq!(ask(&server, name), 1);
+        assert!(ready(&server, &channel, name).await && ready(&server, &channel, "").await, "{name} is up again");
+    }
     server.stop().await;
 }
 
