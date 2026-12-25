@@ -3,7 +3,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use turbo::cpu::{Matrix, Mode};
+use turbo::cpu::{Matrix, MatrixWorkers};
 use turbo::device::gliner::LinearWeights;
 use turbo::head::Linear;
 
@@ -40,11 +40,13 @@ impl<W: Default> WorkPool<W> {
 }
 
 /// Reusable projection scratch, owned by a caller, never shared by heads.
-/// Retain it between requests to retain capacities. Model heads remain immutable.
+/// Retain it between requests to retain capacities and the threads that large
+/// projections are split over. Model heads remain immutable.
 #[derive(Default)]
 pub struct Scratch {
     pub(crate) buffers: [Vec<f32>; 8],
     pub(crate) lstm: turbo::device::lstm::Work,
+    pub(crate) workers: MatrixWorkers,
 }
 
 pub(crate) struct Projection {
@@ -66,10 +68,12 @@ impl Projection {
         LinearWeights { weight: &self.raw, bias: &self.bias, out_dim: self.out_dim, in_dim: self.in_dim }
     }
 
-    pub fn rows_into(&self, x: &[f32], n: usize, out: &mut Vec<f32>) {
+    /// The layer over `n` rows. A large product is split over the workers and
+    /// has the bits it has on one thread.
+    pub fn rows_into(&self, x: &[f32], n: usize, workers: &mut MatrixWorkers, out: &mut Vec<f32>) {
         assert_eq!(Some(x.len()), n.checked_mul(self.in_dim), "rows of the input width");
         out.resize(n.checked_mul(self.out_dim).expect("projection output overflow"), 0.0);
-        self.matrix.apply(x, self.in_dim, n, Some(&self.bias), out, self.out_dim, Mode::Plain);
+        workers.apply(&self.matrix, x, self.in_dim, n, &self.bias, out, self.out_dim);
     }
 }
 
@@ -81,10 +85,17 @@ pub(crate) fn relu(v: &mut [f32]) {
     v.iter_mut().for_each(|x| *x = x.max(0.0));
 }
 
-pub(crate) fn mlp_into(p: &[Projection; 2], x: &[f32], n: usize, tmp: &mut Vec<f32>, out: &mut Vec<f32>) {
-    p[0].rows_into(x, n, tmp);
+pub(crate) fn mlp_into(
+    p: &[Projection; 2],
+    x: &[f32],
+    n: usize,
+    workers: &mut MatrixWorkers,
+    tmp: &mut Vec<f32>,
+    out: &mut Vec<f32>,
+) {
+    p[0].rows_into(x, n, workers, tmp);
     relu(tmp);
-    p[1].rows_into(tmp, n, out);
+    p[1].rows_into(tmp, n, workers, out);
 }
 
 #[cfg(test)]
