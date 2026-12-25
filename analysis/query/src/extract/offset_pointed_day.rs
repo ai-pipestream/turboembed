@@ -8,7 +8,7 @@ use crate::lang_model::compose_es_accents;
 
 /// A word that points at the moment its noun names.
 #[rustfmt::skip]
-fn points(word: &str) -> bool {
+pub(super) fn points(word: &str) -> bool {
     matches!(
         word,
         "this" | "that" | "these" | "those" | "same"
@@ -24,10 +24,13 @@ fn points(word: &str) -> bool {
 fn moment(word: &str) -> bool {
     matches!(
         word,
-        "day" | "date" | "time" | "hour" | "moment" | "point"
+        "day" | "date" | "time" | "hour" | "minute" | "second" | "moment" | "instant" | "point" | "stage" | "juncture"
+            | "occasion"
             | "día" | "dia" | "días" | "dias" | "fecha" | "fechas" | "hora" | "horas" | "momento" | "momentos"
-            | "instante" | "época" | "epoca" | "épocas" | "epocas" | "alturas"
-            | "dag" | "dagen" | "datum" | "tijd" | "uur" | "tijdstip" | "ogenblik"
+            | "instante" | "época" | "epoca" | "épocas" | "epocas" | "altura" | "alturas" | "noche" | "noches"
+            | "mañana" | "mañanas" | "tarde" | "tardes" | "madrugada" | "minuto" | "segundo" | "punto" | "etapa" | "ocasión"
+            | "dag" | "dagen" | "datum" | "tijd" | "uur" | "minuut" | "seconde" | "tijdstip" | "ogenblik" | "punt" | "gelegenheid"
+            | "ochtend" | "middag" | "avond" | "nacht"
     )
 }
 
@@ -37,9 +40,9 @@ fn moment(word: &str) -> bool {
 fn stresses(word: &str) -> bool {
     matches!(
         word,
-        "very" | "exact" | "precise" | "particular"
+        "very" | "exact" | "precise" | "particular" | "whole" | "entire"
             | "preciso" | "precisa" | "exacto" | "exacta" | "mismísimo" | "mismísima" | "mismisimo" | "mismisima"
-            | "exacte" | "precieze"
+            | "exacte" | "precieze" | "hele" | "gehele"
     )
 }
 
@@ -59,10 +62,14 @@ fn near_day(word: &str) -> bool {
     )
 }
 
-/// `text` as words in lower case, with no punctuation on them.
-fn plain(text: &str) -> Vec<String> {
+/// `text` as words in lower case, with no punctuation on them. A sign
+/// that lists (`this day & 2 years ago`) is a word too.
+pub(super) fn plain(text: &str) -> Vec<String> {
     text.split_whitespace()
-        .map(|w| compose_es_accents(&w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).into_owned())
+        .map(|w| match w {
+            "&" | "+" | "/" => w.to_owned(),
+            _ => compose_es_accents(&w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).into_owned(),
+        })
         .filter(|w| !w.is_empty())
         .collect()
 }
@@ -212,6 +219,9 @@ mod tests {
             "maandag morgen ",
             "sales today and ",
             "at this time or ",
+            "this day & ",
+            "at this time + ",
+            "this day / ",
             "la hora ",
         ] {
             assert_eq!(before(text), (false, false), "{text}");
@@ -228,7 +238,15 @@ mod tests {
         ] {
             assert_eq!(after(text), (true, true), "{text}");
         }
-        for text in ["", " at this conference", " at this time of year", " in those days", " or so", " and this time"] {
+        for text in [
+            "",
+            " at this conference",
+            " at this time of year",
+            " in those days",
+            " or so",
+            " and this time",
+            " & this day",
+        ] {
             assert_eq!(after(text), (false, false), "{text}");
         }
     }

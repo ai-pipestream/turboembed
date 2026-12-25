@@ -258,9 +258,10 @@ pub(super) fn lists(gap: &str, dutch: bool) -> bool {
         && words.all(|w| matches!(w.as_str(), "at" | "a" | "la" | "las" | "om"))
 }
 
+/// Whether `word` lists what stands on its two sides.
 pub(super) fn conjunction(word: &str, dutch: bool) -> bool {
     match word {
-        "and" | "or" | "y" | "o" => true,
+        "and" | "or" | "y" | "o" | "&" | "+" | "/" => true,
         "en" | "of" => dutch,
         _ => false,
     }

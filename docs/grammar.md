@@ -1465,7 +1465,13 @@ where they choose a reading:
   estas fechas`); `in those days` does not. A day like this one (`un día
   como hoy, hace un año`), `today` or `yesterday` beside the offset, and
   words that count to the day (`exactly a year ago`, `hace un año
-  exacto`, `op de kop af een jaar geleden`) make it the day as well. A
+  exacto`, `op de kop af een jaar geleden`) make it the day as well. So
+  does a time inside one day that the grammar reads no hour from, beside
+  a written count: `at sunset a year ago`, `after work`, `all day`, `on
+  my birthday`, `a la hora de comer hace un año`, `in de spits een jaar
+  geleden`; `sunset photos a year ago` is that year. A list of the two
+  (`this day & 2 years ago`, with `and`, `or`, `&`, `+` or `/`) leaves
+  the period. A
   day word alone is a noun of the search (`release date 2 years ago` is
   2024), and `this time of year` leaves the period. After
   `from` the

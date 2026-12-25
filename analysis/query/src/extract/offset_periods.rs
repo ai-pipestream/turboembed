@@ -11,6 +11,7 @@ use turbo_analysis_layers::{
 };
 
 use super::offset_clock_text::{ends_in_a_listed_hour, is_no_hour, lists, names_clock, repeats};
+use super::offset_day_words::names_a_time_of_day;
 use super::offset_pointed_day::{named_after, named_before};
 use crate::lang_model::compose_es_accents;
 use crate::model::{FilterKind, QueryFilter, resolve_temporal_value_range};
@@ -293,7 +294,9 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
         let with_a_clock = !offset.digits
             && (filters.iter().any(|f| clock(f) && !no_clock(f) && !in_the_period(f))
                 || names_clock(text_before)
-                || names_clock(text_after));
+                || names_clock(text_after)
+                || names_a_time_of_day(text_before)
+                || names_a_time_of_day(text_after));
         let FilterKind::Temporal(t) = &mut filters[i].kind else { continue };
         if !matches!(t.kind, TimeKind::Date | TimeKind::DateRange) || t.modifier.relation != Relation::None {
             continue;
