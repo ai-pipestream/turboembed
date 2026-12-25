@@ -51,7 +51,7 @@ book the nine steps wrote:
 | `turbo-sentdetect:rules` | `turbo:sentences` | 1,393 sentences |
 | `turbo-tokenize:uax29-untyped` | `turbo:tokens` | 29,948 words |
 | `turbo:structure-boundaries` | `turbo:boundaries` | 1,393 boundary costs, one for the end of each sentence |
-| `turbo-geo:names` | `turbo:entities` | 476 names from a list of cities |
+| `turbo-geo:names` | `turbo:entities` | 6 names from a list of cities |
 | `turbo:subwords` | `turbo:subwords` | 40,921 subwords, the words and parts of words the model reads |
 | `turbo:chunker` | `turbo:chunks` | 9 chunks: 8 passages, and one for the whole book |
 | `turbo:level-builder` | `turbo:levels` | 9 entries of an outline: the book and its 8 passages |
@@ -60,10 +60,11 @@ book the nine steps wrote:
 [The document graph](../graph/document-graph.md) draws these nine layers
 one above the other for a short text.
 
-Don't trust the 476 names too much. That step looks words up in a list
-of 7,342 cities. 386 of its finds are `Alice`, which is also a city in
-Texas, and 24 are `same`, which is also a town in Tanzania. A list can't
-tell the girl from the city.
+Six names are few for a whole book. That step looks words up in a list of
+7,342 cities, and `Alice` is on it, a city in Texas. The book has that
+word 386 times. A list can't tell the girl from the city, so the step
+leaves a first name or a common word out, unless the text around it speaks
+of a place, as in *Alice, Texas*.
 
 Every event also has a number, its `sequence`, which counts up from 1
 with no gaps. A program that has read 1 to 12 knows that it missed
@@ -154,17 +155,17 @@ table under the picture is the size of that copy. For this book:
 |---|---|
 | both steps of stage 0 | 541.9 KB |
 | both steps of stage 1 | 1.0 MB |
-| both steps of stage 2 | 1.9 MB |
+| both steps of stage 2 | 1.8 MB |
 | the last step | 1.9 MB |
 
 Most of it is two layers: the 29,948 words add about 480 KB and the
 40,921 subwords about 820 KB.
 
-You pay for this in bandwidth. The nine copies add up to between 11 and
-12.5 MB, for a book of 170.6 KB. The sum depends on the order the steps
-report in, because every copy after a large layer carries that layer
-too. The line above the table gives the sum for your run. A program that
-only wants the finished document still receives all of them.
+You pay for this in bandwidth. The nine copies add up to between 10.5
+and 12.5 MB, for a book of 170.6 KB. The sum depends on the order the
+steps report in, because every copy after a large layer carries that
+layer too. The line above the table gives the sum for your run. A
+program that only wants the finished document still receives all of them.
 
 So use this call when somebody is watching, or when you may want to stop
 early: for a progress bar that names the step, for a page that fills in
@@ -284,26 +285,26 @@ change places:
 sent alice_in_wonderland.txt: 170566 bytes, profile default-v1, model potion-base-8M
 
     ms   #  event         step                          stage  run ms  wrote
-     2   1  started       9 steps
-     4   2  layers_ready  turbo-structure:blocks            0     0.5  turbo:structure 867
-     5   3  layers_ready  turbo-sentdetect:rules            0     3.0  turbo:sentences 1393
-     6   4  layers_ready  turbo:structure-boundaries        1     0.0  turbo:boundaries 1393
-     8   5  layers_ready  turbo-tokenize:uax29-untyped      1     1.5  turbo:tokens 29948
-    12   6  layers_ready  turbo-geo:names                   2     3.4  turbo:entities 476
-    16   7  layers_ready  turbo:subwords                    2     3.7  turbo:subwords 40921
-    25   8  layers_ready  turbo:chunker                     3     4.9  turbo:chunks 9
-    26   9  layers_ready  turbo:level-builder               4     0.0  turbo:levels 9
-    31  10  layers_ready  turbo:chunk-vectors               4     1.6  turbo:embeddings<turbo:chunks> 9
-    33  11  complete      9 layers, a document of 1872624 bytes
-    33  12  receipt       COMPLETE, 9 of 9 steps ran
+     1   1  started       9 steps
+     1   2  layers_ready  turbo-structure:blocks            0     0.3  turbo:structure 867
+     3   3  layers_ready  turbo-sentdetect:rules            0     1.9  turbo:sentences 1393
+     3   4  layers_ready  turbo:structure-boundaries        1     0.0  turbo:boundaries 1393
+     5   5  layers_ready  turbo-tokenize:uax29-untyped      1     1.2  turbo:tokens 29948
+    11   6  layers_ready  turbo:subwords                    2     2.7  turbo:subwords 40921
+    12   7  layers_ready  turbo-geo:names                   2     3.0  turbo:entities 6
+    16   8  layers_ready  turbo:chunker                     3     3.6  turbo:chunks 9
+    17   9  layers_ready  turbo:level-builder               4     0.0  turbo:levels 9
+    18  10  layers_ready  turbo:chunk-vectors               4     0.4  turbo:embeddings<turbo:chunks> 9
+    20  11  complete      9 layers, a document of 1858524 bytes
+    20  12  receipt       COMPLETE, 9 of 9 steps ran
 
-12 events in 33 ms
+12 events in 20 ms
 ```
 
 The column `ms` is when the line was printed, counted from the moment
 the call was sent, and `run ms` is how long the step itself ran. A step
 with `0.0` took less than 0.05 ms. So the sentences of the whole book
-were there after 5 ms, and everything after 33.
+were there after 3 ms, and everything after 20.
 
 Add `--stop-after 4`, and the program cancels the call after the fourth
 event, as the second block does.

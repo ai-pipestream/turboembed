@@ -109,21 +109,18 @@ test("One request, twelve messages: what the lesson says the layers hold is in t
     assert.equal(costs.length, 1393);
     assert.equal(ends.size, 1393);
     assert.ok(costs.every((a) => ends.has(span(a)[1])), "every boundary cost ends where a sentence ends");
-    // The names: words the list of cities has, most of them the girl's.
-    says("476 names from a list of cities");
-    says("That step looks words up in a list of 7,342 cities. 386 of its finds are `Alice`, which is also a city in Texas, and 24 are `same`, which is also a town in Tanzania.");
-    const names = layer("turbo:entities").map(words);
-    assert.equal(names.length, 476);
-    assert.deepEqual(
-      ["Alice", "same"].map((w) => names.filter((n) => n === w).length),
-      [386, 24],
-    );
+    // The names: places, and not the girl's name, which the list of cities has too.
+    says("6 names from a list of cities");
+    says("That step looks words up in a list of 7,342 cities, and `Alice` is on it, a city in Texas. The book has that word 386 times.");
+    const names = layer("turbo:entities").map((a) => words(a).replace(/\s+/g, " "));
+    assert.deepEqual([...names].sort(), ["London", "Paris", "Paris", "Rome", "Rome", "Salt Lake City"]);
+    assert.equal(layer("turbo:tokens").filter((a) => words(a) === "Alice").length, 386);
     const list = new TextDecoder().decode(readFileSync("analysis/geo/data/naturalearth-populated-places.txt")).split("\n").filter((l) => l && !l.startsWith("#"));
     assert.equal(list.length, 7342);
     const places = list.map((l) => l.split(";"));
     assert.deepEqual(
-      ["Alice", "Same"].map((w) => places.filter((f) => f[2] === w).map((f) => [f[6], f[7]].join(" "))),
-      [["US Texas"], ["TZ Kilimanjaro"]],
+      places.filter((f) => f[2] === "Alice").map((f) => [f[6], f[7]].join(" ")),
+      ["US Texas"],
     );
     // The chunks and the outline: the whole book, and the same eight passages in both.
     says("9 chunks: 8 passages, and one for the whole book");
