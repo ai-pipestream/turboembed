@@ -35,13 +35,14 @@ pub use money::{
 };
 pub use quantity::{DEFAULT_UNITS, QuantityExtractor, UnitError};
 pub use region::{
-    CurrencySource, RegionAwareNumberAnnotator, RegionAwareQuantityAnnotator, currency_source, locale_notation,
+    DocumentMoneyAnnotator, RegionAwareNumberAnnotator, RegionAwareQuantityAnnotator, VoteBar, locale_notation,
     region_notation,
 };
 pub use scan::{ScanResult, parse, parse_with_parity};
 pub use temporal::{DocumentDateSelector, TemporalExtractor, TimesDocumentDateSelector};
 pub use turbo_analysis_layers::unit;
 pub use turbo_analysis_layers::{
-    Dec, DecimalRef, DocumentDate, Granularity, Multiplier, NumberNotation, Numbers, Origin, PERCENT, Quantities,
-    QuantityMention, ScaleMarker, TemporalMention, TemporalValue, Temporals,
+    CountryEvidence, CurrencySource, Dec, DecimalRef, DocumentDate, Granularity, MoneySources, Multiplier,
+    NumberNotation, Numbers, Origin, PERCENT, Quantities, QuantityMention, ScaleMarker, TemporalMention, TemporalValue,
+    Temporals,
 };

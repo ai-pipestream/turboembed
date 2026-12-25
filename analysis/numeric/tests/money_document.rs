@@ -6,9 +6,10 @@ use money_common::{cur, day, load};
 use turbo_analysis::export::{Codecs, DocumentGraph, export, import};
 use turbo_analysis::{Analyzer, Annotator, Document, Ix, Key, KeyId};
 use turbo_analysis_layers::export::register_codecs;
+use turbo_analysis_layers::{CurrencySource, RegionCode};
 use turbo_numeric::{
-    CONVERTED_MONEY, ConversionDate, DocumentDateSelector, DocumentMoneyConverter, EcbRates, Money, MoneyExtractor,
-    MoneyRates, NO_RATES, TemporalExtractor,
+    CONVERTED_MONEY, ConversionDate, DocumentDateSelector, DocumentMoneyAnnotator, DocumentMoneyConverter, EcbRates,
+    Money, MoneyExtractor, MoneyRates, NO_RATES, TemporalExtractor,
 };
 
 /// Friday 10 July and Monday 13 July 2026.
@@ -31,6 +32,22 @@ fn run(converter: Converter, text: &str) -> (Document, Result<(), turbo_analysis
     let mut doc = Document::new(text);
     let result = analyzer.run(std::slice::from_mut(&mut doc)).remove(0);
     (doc, result)
+}
+
+/// As [`run`], with the step that says what decided each currency.
+fn run_decided(money: DocumentMoneyAnnotator, converter: Converter, text: &str) -> (Vec<String>, u32) {
+    let steps = Analyzer::builder().add(TemporalExtractor::new()).add(DocumentDateSelector);
+    let analyzer = steps.add(money).step(converter.bound()).build().unwrap();
+    let mut doc = Document::new(text);
+    analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
+    let (converted, rates) = (doc.get_key(&CONVERTED_MONEY).unwrap(), doc.get::<MoneyRates>().unwrap());
+    let amounts = converted.spans.iter().map(|(ix, _)| converted.amount(ix).to_plain_string());
+    // The count crosses the document graph.
+    let mut codecs = Codecs::new();
+    register_codecs(&mut codecs);
+    let back = import(&export(&doc, &codecs).unwrap(), &codecs).unwrap();
+    assert_eq!(back.get::<MoneyRates>().unwrap().left_out, rates.left_out);
+    (amounts.collect(), rates.left_out)
 }
 
 /// The converted amounts of `text` as `amount currency @ rate of day`, and
@@ -111,6 +128,27 @@ fn without_a_table_of_rates_the_step_fails_and_the_others_run() {
 }
 
 #[test]
+fn an_amount_whose_currency_is_a_guess_is_left_out_unless_asked_for() {
+    let money = DocumentMoneyAnnotator::new;
+    let bare = "13 July 2026. The bridge cost $700 and 7 AUD.";
+    // Written, and read as US dollars for want of anything better.
+    assert_eq!(run_decided(money().with_least_source(CurrencySource::Written), to("AUD"), bare), (vec!["7".into()], 1));
+    // `7 AUD` after `$700` says nothing of it.
+    assert_eq!(run_decided(money(), to("AUD"), bare), (vec!["7".into()], 1));
+    let all = to("AUD").with_least_source(CurrencySource::Default);
+    assert_eq!(run_decided(money(), all, bare), (vec!["980".into(), "7".into()], 0));
+    // The document and the caller are evidence enough.
+    let carried = "13 July 2026. The bridge cost A$7 and the paint $14.";
+    assert_eq!(run_decided(money(), to("USD"), carried), (vec!["5".into(), "10".into()], 0));
+    let written = to("USD").with_least_source(CurrencySource::Written);
+    assert_eq!(run_decided(money(), written, carried), (vec!["5".into()], 1));
+    let home = money().with_home(RegionCode::parse("AU").ok());
+    assert_eq!(run_decided(home, to("USD"), "13 July 2026. The bridge cost $7."), (vec!["5".into()], 0));
+    // A document without a date has no conversion to leave one out of.
+    assert_eq!(run_decided(money(), to("AUD"), "The bridge cost $700."), (vec![], 0));
+}
+
+#[test]
 fn the_rates_cross_the_document_graph() {
     let mut codecs = Codecs::new();
     register_codecs(&mut codecs);
@@ -132,7 +170,13 @@ fn the_rates_cross_the_document_graph() {
 #[test]
 fn the_configuration_hash_has_every_option() {
     let day_given = to("USD").with_date_for_undated(Some(day("1970-01-01")));
-    let all = [to("USD"), to("EUR"), day_given, to("USD").with_minor_unit_rounding(true)];
+    let all = [
+        to("USD"),
+        to("EUR"),
+        day_given,
+        to("USD").with_minor_unit_rounding(true),
+        to("USD").with_least_source(CurrencySource::Vote),
+    ];
     let mut hashes: Vec<u64> = all.iter().map(Annotator::config_hash).collect();
     hashes.sort_unstable();
     hashes.dedup();

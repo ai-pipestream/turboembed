@@ -3,7 +3,8 @@
 
 use turbo_analysis::{Annotator, Bound, Error, Refs};
 use turbo_analysis_layers::{
-    CONVERTED_MONEY, ConversionDate, Currency, Date, DocumentDate, Money, MoneyMention, MoneyRates,
+    CONVERTED_MONEY, ConversionDate, Currency, CurrencySource, Date, DocumentDate, Money, MoneyMention, MoneyRates,
+    MoneySources,
 };
 
 use super::tables::minor_units;
@@ -31,13 +32,20 @@ pub struct DocumentMoneyConverter<R> {
     target: Currency,
     undated: Option<Date>,
     minor_unit_rounding: bool,
+    least: CurrencySource,
 }
 
 impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
     /// Converts into `target` with `rates`. Without any, the step fails with
     /// [`NO_RATES`] and the others of a pipeline still run.
     pub fn new(rates: Option<R>, target: Currency) -> DocumentMoneyConverter<R> {
-        DocumentMoneyConverter { rates, target, undated: None, minor_unit_rounding: false }
+        DocumentMoneyConverter {
+            rates,
+            target,
+            undated: None,
+            minor_unit_rounding: false,
+            least: CurrencySource::Given,
+        }
     }
 
     /// The date for a document that has none of its own.
@@ -51,6 +59,18 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
     /// are not rounded.
     pub fn with_minor_unit_rounding(mut self, enabled: bool) -> Self {
         self.minor_unit_rounding = enabled;
+        self
+    }
+
+    /// The weakest evidence of a currency
+    /// ([`DocumentMoneyAnnotator`](crate::DocumentMoneyAnnotator)) an amount
+    /// is converted with, the caller's country unless told. The others are
+    /// counted in [`MoneyRates::left_out`]: `$50` in a text that shows no
+    /// currency, with [`CurrencySource::Default`] the least, is converted as
+    /// 50 US dollars. Without `turbo:money-sources` in the document all
+    /// amounts are converted.
+    pub fn with_least_source(mut self, least: CurrencySource) -> Self {
+        self.least = least;
         self
     }
 
@@ -70,7 +90,13 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
 
     /// Converts `money` as of the date of `document`, or the one for a
     /// document without its own.
-    fn convert(&self, rates: &R, money: &Money, document: &DocumentDate) -> Result<(Money, MoneyRates), R::Error> {
+    fn convert(
+        &self,
+        rates: &R,
+        money: &Money,
+        sources: Option<&MoneySources>,
+        document: &DocumentDate,
+    ) -> Result<(Money, MoneyRates), R::Error> {
         let as_of = self.date(document);
         let (mut converted, mut used) = (Money::new(money.spans.view()), MoneyRates::new(self.target, as_of));
         let Some(date) = as_of.date() else { return Ok((converted, used)) };
@@ -79,6 +105,11 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
         let published = rates.published(date);
         for (i, span) in money.spans.iter() {
             let from = money.currency[i.get()];
+            let source = sources.and_then(|sources| Some(sources.source[sources.on(span)?.get()]));
+            if source.is_some_and(|source| source > self.least) {
+                used.left_out += 1;
+                continue;
+            }
             let (Some(rate), Some(published)) = (rates.rate(from, self.target, date)?, published) else {
                 used.without_rate += 1;
                 continue;
@@ -106,13 +137,13 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
 
 impl<R: FxRates + Send + Sync + 'static> Annotator for DocumentMoneyConverter<R> {
     const ID: &'static str = "turbo-numeric:converted-money";
-    type Reads = (Money, DocumentDate);
+    type Reads = (Money, DocumentDate, Option<MoneySources>);
     type Writes = (Money, MoneyRates);
 
-    fn annotate(&self, (money, date): Refs<'_, Self>) -> Result<(Money, MoneyRates), Error> {
+    fn annotate(&self, (money, date, sources): Refs<'_, Self>) -> Result<(Money, MoneyRates), Error> {
         let fail = |detail: String| Error::Annotator { annotator: Self::ID, detail };
         let rates = self.rates.as_ref().ok_or_else(|| fail(NO_RATES.into()))?;
-        self.convert(rates, money, date).map_err(|e| fail(e.to_string()))
+        self.convert(rates, money, sources, date).map_err(|e| fail(e.to_string()))
     }
 
     /// FNV-1a over the target code, the date for a document without its own
@@ -121,7 +152,7 @@ impl<R: FxRates + Send + Sync + 'static> Annotator for DocumentMoneyConverter<R>
     fn config_hash(&self) -> u64 {
         let mut hash = turbo_analysis::Fnv1a::new();
         hash.str(self.target.as_str()).bool(self.minor_unit_rounding).bool(self.undated.is_some());
-        hash.u64(self.undated.map_or(0, |date| date.epoch_day() as u64));
+        hash.u64(self.undated.map_or(0, |date| date.epoch_day() as u64)).str(self.least.name());
         hash.finish()
     }
 }

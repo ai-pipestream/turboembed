@@ -11,8 +11,10 @@ Bank's euro reference rates:
 | `MoneyExtractor` | Extracts currency amounts into `Money` (`turbo:money`) |
 | `MoneyExtractor::for_region` | Configures regional number notation and local currency symbols |
 | `RegionAwareMoneyAnnotator` | Selects regional notation and symbols from `turbo:regions` |
+| `DocumentMoneyAnnotator` | Decides the currency of a bare sign by the document and the caller, and says what decided it |
 | `EcbRates`, `FxRates` | Loads and queries ECB euro reference rates |
 | `MoneyConverter`, `DatedMoneyConverter` | Converts `Money` into `CONVERTED_MONEY` at a fixed date or `DocumentDate` |
+| `DocumentMoneyConverter` | As `DatedMoneyConverter`, and keeps the rate and the date of each amount |
 | `Decimal`, `Date` | Exact base-10 decimal and calendar date types |
 
 The number inside a mention is read by the number scan of
@@ -98,22 +100,68 @@ symbols. `RegionAwareMoneyAnnotator`
 `MoneyExtractor::default()` when the ballot is empty or tied within
 `min_margin`.
 
+This reads the digits of a text about Germany in the German notation too,
+so it is for texts that are known to come from the country of the ballot.
+For any other text there is `DocumentMoneyAnnotator`.
+
+## The currency of a bare sign
+
+`$50,000` is a US dollar amount in one text and an Australian one in another.
+`DocumentMoneyAnnotator` (`turbo-numeric:document-money`,
+`analysis/numeric/src/region/document.rs`) decides `$`, `£`, `¥` and the words
+`dollars`, `pounds` and `rupees` by the strongest evidence there is. It writes
+`turbo:money` and, as `turbo:money-sources` (`MoneySources`), what decided
+each amount and how sure that is:
+
+| Source | Evidence | Confidence |
+|---|---|---|
+| `written` | the amount: `A$50`, `50 AUD`, `$50 AUD`, `U.S. $50` | 1 |
+| `document` | the other amounts of the document, when all that say a currency say the same | 0.9 |
+| `given` | the home country of the text, from the caller (`with_home`) | 0.8 |
+| `dateline` | the place the text starts with (`SYDNEY, Jan 27 -`) | 0.7 |
+| `vote` | the countries the text names | the share of the country in the vote |
+| `default` | none: `$` is the US dollar | 0 |
+
+The confidences other than that of the vote put the sources in order and are
+not measured. `with_least_source` names the weakest one that decides a
+currency. It is `given` unless told, because the last two are guesses.
+
+No evidence changes the digits. `$50,000` is fifty thousand in a text about
+Germany, and `US$45,000` stays what it is. A caller who knows that a text
+writes `50.000,25` says so with `with_notation`.
+
+- **document.** A text writes `A$50,000` once and `$20,000` behind it. A bare
+  amount before the first one that says its currency stops this, unless it is
+  the same number, as in a headline. `C$50 million ($38 million)` is one
+  amount in two currencies, so there the bare sign is not the Canadian dollar,
+  and no weaker evidence makes it that. In a text whose home the caller gives
+  as another country with a dollar, `US$` marks a foreign amount and says
+  nothing of the bare ones.
+- **vote.** A text is not from the countries it names. An American story of a
+  plant that moves to Mexico names Mexico more often than the United States.
+  So a vote has to be asked for, and has to be strong (`VoteBar`): four names
+  of the country, two of them different, and nine tenths of the vote. On the
+  43 news stories of MASC and the 91 texts of the English Web Treebank with a
+  bare `$` that reads no American text wrong and one Canadian text right. Of
+  four Australian news articles with every written `A$` made a bare `$` it
+  finds two. The numbers were picked on these texts, so other texts will have
+  errors.
+
 `turbo_geo::document_region_steps` (`analysis/geo/src/document_region.rs`)
-builds the chain that gives this step its ballot, so a bare `$50,000` in an
-article about Queensland is an amount of Australian dollars:
+builds the chain that has the evidence. `document_region_steps_with` takes a
+`DocumentMoneyAnnotator` with other options:
 
 | Step | What it adds |
 |---|---|
 | `NameAnnotator` with `NamePolicy::Prose` | the cities, in the `places` instance of `turbo:entities` |
 | `CountryAnnotator` | the names of countries and regions and the nationality words, with the cities in the default `turbo:entities` |
 | `GeocodeAnnotator` | coordinates for the cities |
-| `DocumentRegionAnnotator` | the vote: a country or region name counts 0.95, a nationality word 0.70, a city the confidence of the geocoder |
-| `RegionAwareMoneyAnnotator` | the money by the country that leads the vote by 0.25 (`REGION_MARGIN`) |
+| `DocumentCountryAnnotator` | the vote (`turbo:regions`), and the count of its names and the country of the dateline (`turbo:country-evidence`): a country or region name counts 0.95, a nationality word 0.70, a city the confidence of the geocoder |
+| `DocumentMoneyAnnotator` | the money and what decided each currency |
 
-A tokenizer comes before them and `DatedMoneyConverter` can come behind. An
-amount that says its currency (`US$50`, `A$50`) keeps it. A text with no
-place, or one that names two countries about as often, keeps `$` as US
-dollars. `analysis/geo/tests/document_region.rs` has a text for each case.
+A tokenizer comes before them. `Regions::winner(REGION_MARGIN)` is the country
+the text is about, when it leads the vote by 0.25.
+`analysis/geo/tests/document_region.rs` has a text for each case.
 
 ## Rates
 
@@ -179,6 +227,15 @@ without a step that writes the date layer is refused when it is built. A
 document without a date gets an empty converted layer and the rates are
 not asked.
 
+`DocumentMoneyConverter` (`turbo-numeric:converted-money`) does the same and
+writes `turbo:money-rates` (`MoneyRates`) beside the amounts: the rate of each,
+the day that rate was published, the date of the conversion, and how many
+amounts have no rate. `with_date_for_undated` gives the date for a document
+that has none. An amount whose currency has weaker evidence than `given` is
+not converted, and `MoneyRates::left_out` counts it, unless
+`with_least_source` asks for it. `$50` in a text that shows no currency is
+such an amount.
+
 ## Extraction rules and edge cases
 
 Default extraction rules:
@@ -213,7 +270,8 @@ rather than a statistical sequence NER model:
 
 - `money_to_entities` and `RuleEntityProjector::money` in `turbo-namefind`
   (`analysis/namefind/src/rules/mod.rs`) project `Money` (`turbo:money`,
-  produced by `MoneyExtractor`, `RegionAwareMoneyAnnotator`, or
+  produced by `MoneyExtractor`, `RegionAwareMoneyAnnotator`,
+  `DocumentMoneyAnnotator`, or
   `GrammarAnnotator` with `GRAMMAR_MONEY`) into `Entities` spans typed
   `"money"`, aligned to `Tokens` with exact source byte spans and score `0.0`.
 - `RuleEntityProjector::money` preserves the upstream `Money` layer's
@@ -230,7 +288,8 @@ rather than a statistical sequence NER model:
 
 `analysis/numeric/tests/money_extract.rs`,
 `analysis/numeric/tests/money_extract_fixes.rs`,
-`analysis/numeric/tests/money_convert.rs`, and
+`analysis/numeric/tests/money_convert.rs`,
+`analysis/numeric/tests/money_document.rs`, and
 `analysis/numeric/tests/money_rates.rs` test extraction, regional symbol
 disambiguation, weight-context exclusions, ECB rate parsing, and fixed-date
 and dated currency conversion, alongside the `money` and `money-convert`
