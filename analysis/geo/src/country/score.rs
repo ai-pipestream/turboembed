@@ -6,23 +6,25 @@
 //! 2017. The labels of a nationality word are of no help, see
 //! [`NATIONALITY`].
 
-/// A country or a region with nothing against it: 1887 of 1992 names. Of
-/// the 105 others 64 have no label at all (`the U.S. response`), 33 are in
-/// the name of an organisation and 8 are a person. The countries alone have
-/// 1368 of 1419, the short names (`U.S.`, `UK`) 116 of 139 and the regions
-/// 403 of 434.
+use turbo_analysis_layers::RegionCode;
+
+/// A country or a region with nothing against it: 1891 of 1994 names. Of
+/// the 103 others 63 have no label at all (`the U.S. response`), 33 are in
+/// the name of an organisation and 7 are a person. The countries alone have
+/// 1367 of 1416, the short names (`U.S.`, `UK`) 116 of 139 and the regions
+/// 408 of 439.
 const PLACE: f64 = 0.95;
-/// A part of a longer name (`Bank of England`, `Hong Kong Island`): 194 of
-/// 311. The labels give 87 of the others to an organisation.
+/// A part of a longer name (`Bank of England`, `Hong Kong Island`): 192 of
+/// 307. The labels give 86 of the others to an organisation.
 const INSIDE: f64 = 0.62;
 /// A name that is a word or a person's too, with nothing that shows the
-/// country: 6 of 61.
+/// country, or that comes after a first name or a title: 6 of 64.
 const BARE: f64 = 0.10;
-/// A nationality word. The labels call 55 of 1281 a place, and 126 a group
+/// A nationality word. The labels call 55 of 1280 a place, and 128 a group
 /// of people, since no set has a label for these. So this is another count:
 /// in the texts with a country or a region beside the word, its country is
-/// one of those in 705 of 1122. For a country's own name that is 1227 of
-/// 1424, which gives the word 0.73 of the say of a name
+/// one of those in 703 of 1120. For a country's own name that is 1227 of
+/// 1421, which gives the word 0.73 of the say of a name
 /// ([`NATIONALITY_WEIGHT`]).
 const NATIONALITY: f64 = 0.63;
 
@@ -46,6 +48,13 @@ pub(super) enum Use {
     Inside,
     /// A nationality word.
     Nationality,
+    /// The name of a person.
+    Person,
+    /// The name of a town in the country it has here (`Peru, Indiana`), or
+    /// of the state of Georgia. No name of a country, and in no result.
+    Town(RegionCode),
+    /// The word for another thing (`a Georgian house`), in no result.
+    Thing,
 }
 
 impl Use {
@@ -53,8 +62,9 @@ impl Use {
         match self {
             Use::Place => PLACE,
             Use::Inside => INSIDE,
-            Use::Likely | Use::Bare => BARE,
+            Use::Likely | Use::Bare | Use::Person => BARE,
             Use::Nationality => NATIONALITY,
+            Use::Town(_) | Use::Thing => 0.0,
         }
     }
 }
@@ -68,7 +78,7 @@ mod tests {
     #[test]
     fn only_a_place_has_the_score_of_one() {
         assert!(Use::Place.score() >= PLACE_SCORE);
-        for other in [Use::Inside, Use::Likely, Use::Bare, Use::Nationality] {
+        for other in [Use::Inside, Use::Likely, Use::Bare, Use::Nationality, Use::Person] {
             assert!(other.score() > 0.0 && other.score() < PLACE_SCORE, "{other:?}");
         }
     }

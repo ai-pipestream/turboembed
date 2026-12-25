@@ -21,14 +21,14 @@ mod tests;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use turbo_analysis::{Annotator, Error, Refs, Span, View};
-use turbo_analysis_layers::{Entities, MarginError, RegionCode, RegionVote, Regions};
+use turbo_analysis_layers::{Entities, MarginError, RegionCode, RegionVote, Regions, ScoreError};
 use turbo_unicode::GeneralCategory;
 use turbo_unicode::category::general_category;
 use turbo_unicode::java::to_lowercase;
 use turbo_unicode::normalize::{Form, normalize};
 
 use self::tables::{is_assigned_iso_country, lookup_english_country};
-use crate::country::{NATIONALITY_TYPE, NATIONALITY_WEIGHT, country_of, country_of_nationality};
+use crate::country::{NATIONALITY_TYPE, NATIONALITY_WEIGHT, OnSpan, Reading, country_of_nationality, state_after};
 use crate::geocode::{
     DEFAULT_LOCATION_TYPE, GeocodeError, Locations, hash_location_types, hash_with_options, normalize_location_types,
 };
@@ -112,7 +112,7 @@ fn add_vote(weights: &mut Weights, country: RegionCode, weight: f64) {
     *weights.entry(country).or_insert(0.0) += weight;
 }
 
-fn add_flag_emoji_votes(text: &str, weights: &mut Weights) {
+fn add_flag_emoji_votes(text: &str, weights: &mut Weights, mut counted: impl FnMut(RegionCode, &str)) {
     let mut chars = text.chars().peekable();
     while let Some(first) = chars.next() {
         if !is_regional_indicator(first) {
@@ -131,6 +131,7 @@ fn add_flag_emoji_votes(text: &str, weights: &mut Weights) {
             && let Some(code) = RegionCode::new(bytes)
         {
             add_vote(weights, code, FLAG_EMOJI_CONFIDENCE);
+            counted(code, code.as_str());
         }
     }
 }
@@ -186,9 +187,9 @@ impl DocumentRegionAnnotator {
     /// the names of [`NameAnnotator`](crate::NameAnnotator) and
     /// [`CountryAnnotator`](crate::CountryAnnotator) that is
     /// [`PLACE_SCORE`](crate::PLACE_SCORE).
-    pub fn with_min_score(mut self, min_score: f64) -> DocumentRegionAnnotator {
-        self.min_score = min_score;
-        self
+    pub fn with_min_score(mut self, min_score: f64) -> Result<DocumentRegionAnnotator, ScoreError> {
+        self.min_score = ScoreError::check(min_score)?;
+        Ok(self)
     }
 
     /// Counts what [`CountryAnnotator`](crate::CountryAnnotator) writes. A
@@ -196,6 +197,10 @@ impl DocumentRegionAnnotator {
     /// country at 0.95, before any resolution of it: `Florida` is the United
     /// States and not the city in Uruguay. This knows more names than the
     /// vote does without it, `Turkey`, `England` and `Queensland` among them.
+    /// A name that the text gives to a town (`Cuba, Mo.`) votes for the
+    /// country of the town, and one that is a part of a longer name
+    /// (`Singapore Airlines`), a word or a person's (`Emma Holland`) has no
+    /// vote, whatever the geocoder made of it.
     /// An entity of the type [`NATIONALITY_TYPE`] votes for its country at
     /// [`NATIONALITY_WEIGHT`].
     pub fn with_country_names(mut self) -> DocumentRegionAnnotator {
@@ -209,19 +214,19 @@ impl DocumentRegionAnnotator {
     pub fn winner(ballot: &Regions, min_margin: f64) -> Result<Option<RegionVote>, MarginError> {
         ballot.winner(min_margin)
     }
-}
 
-impl Annotator for DocumentRegionAnnotator {
-    const ID: &'static str = "turbo-geo:document-region";
-    type Reads = (View, Entities, Locations);
-    type Writes = (Regions,);
-
-    fn annotate(&self, (view, entities, locations): Refs<'_, Self>) -> Result<(Regions,), Error> {
+    /// The vote on the entities and flags of `view`. Calls `counted` with
+    /// each name that spoke for a country.
+    pub(crate) fn vote(
+        &self,
+        view: &View,
+        entities: &Entities,
+        locations: &Locations,
+        mut counted: impl FnMut(RegionCode, &str),
+    ) -> Result<Regions, Error> {
+        let fail = |detail: String| Error::Annotator { annotator: Self::ID, detail };
         if entities.spans.view() != view.id() || locations.spans.view() != view.id() {
-            return Err(Error::Annotator {
-                annotator: Self::ID,
-                detail: "entities or locations are in a different view".into(),
-            });
+            return Err(fail("entities or locations are in a different view".into()));
         }
 
         let mut first_by_span: HashMap<Span, usize> = HashMap::new();
@@ -233,6 +238,7 @@ impl Annotator for DocumentRegionAnnotator {
         let mut lower_buf = String::new();
         let mut name_scratch = CountryNameScratch::default();
         let text = view.text();
+        let reading = self.country_names.then(|| Reading::of(text));
 
         for (ix, span) in entities.spans.iter() {
             lower_buf.clear();
@@ -242,38 +248,45 @@ impl Annotator for DocumentRegionAnnotator {
             if !nationality && (!location || entities.is_below(ix.get(), self.min_score)) {
                 continue;
             }
-            let surface = || {
-                text.get(span.range()).ok_or_else(|| Error::Annotator {
-                    annotator: Self::ID,
-                    detail: format!("mention span {span:?} is outside the text or off a UTF-8 boundary"),
-                })
-            };
-            if self.country_names {
-                let surface = surface()?;
-                let vote = if nationality {
-                    country_of_nationality(surface).map(|country| (country, NATIONALITY_WEIGHT))
-                } else {
-                    country_of(text, span).map(|country| (country, COUNTRY_NAME_CONFIDENCE))
-                };
-                if let Some((country, weight)) = vote {
-                    add_vote(&mut weights, country, weight);
+            let surface = text
+                .get(span.range())
+                .ok_or_else(|| fail(format!("mention span {span:?} is outside the text or off a UTF-8 boundary")))?;
+            if nationality {
+                if let Some(country) = country_of_nationality(surface) {
+                    add_vote(&mut weights, country, NATIONALITY_WEIGHT);
+                    counted(country, surface);
                 }
-                if nationality || vote.is_some() {
-                    continue;
-                }
-            }
-            if let Some(&loc_idx) = first_by_span.get(&span)
-                && let Some(country) = locations.entry[loc_idx].region_code()
-            {
-                add_vote(&mut weights, country, locations.confidence[loc_idx]);
                 continue;
             }
-            if let Some(country) = name_scratch.country_code_for_name(surface()?) {
-                add_vote(&mut weights, country, COUNTRY_NAME_CONFIDENCE);
+            match reading.as_ref().map_or(OnSpan::None, |reading| reading.on(text, span)) {
+                OnSpan::Country(country) => {
+                    add_vote(&mut weights, country, COUNTRY_NAME_CONFIDENCE);
+                    counted(country, surface);
+                    continue;
+                }
+                OnSpan::Town(_) | OnSpan::Doubt => continue,
+                OnSpan::None => {}
+            }
+            let resolved = first_by_span
+                .get(&span)
+                .and_then(|&at| Some((locations.entry[at].region_code()?, locations.confidence[at])));
+            // The state behind a city is surer than the largest city with
+            // its name (`Cambridge, Mass.`).
+            let state =
+                self.country_names.then(|| state_after(text, span, resolved.map(|(country, _)| country))).flatten();
+            let resolved = state.map(|country| (country, COUNTRY_NAME_CONFIDENCE)).or(resolved);
+            let named = || Some((name_scratch.country_code_for_name(surface)?, COUNTRY_NAME_CONFIDENCE));
+            if let Some((country, weight)) = resolved.or_else(named) {
+                add_vote(&mut weights, country, weight);
+                counted(country, surface);
             }
         }
+        for (span, country) in reading.iter().flat_map(Reading::towns) {
+            add_vote(&mut weights, country, COUNTRY_NAME_CONFIDENCE);
+            counted(country, &text[span.range()]);
+        }
 
-        add_flag_emoji_votes(text, &mut weights);
+        add_flag_emoji_votes(text, &mut weights, &mut counted);
 
         let mut total = 0.0;
         let mut positive: Vec<(RegionCode, f64)> = Vec::with_capacity(weights.len());
@@ -285,7 +298,7 @@ impl Annotator for DocumentRegionAnnotator {
         }
         let mut ballot = Regions::new();
         if total <= 0.0 {
-            return Ok((ballot,));
+            return Ok(ballot);
         }
 
         let mut rows: Vec<RegionVote> =
@@ -294,7 +307,17 @@ impl Annotator for DocumentRegionAnnotator {
         for row in rows {
             ballot.push(row);
         }
-        Ok((ballot,))
+        Ok(ballot)
+    }
+}
+
+impl Annotator for DocumentRegionAnnotator {
+    const ID: &'static str = "turbo-geo:document-region";
+    type Reads = (View, Entities, Locations);
+    type Writes = (Regions,);
+
+    fn annotate(&self, (view, entities, locations): Refs<'_, Self>) -> Result<(Regions,), Error> {
+        self.vote(view, entities, locations, |_, _| {}).map(|ballot| (ballot,))
     }
 
     fn config_hash(&self) -> u64 {

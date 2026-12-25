@@ -26,6 +26,9 @@
 
 mod annotate;
 mod context;
+mod elsewhere;
+mod person;
+mod reading;
 mod scan;
 mod score;
 #[cfg(test)]
@@ -39,7 +42,9 @@ pub use annotate::{CountryAnnotator, NATIONALITY_TYPE};
 pub use score::NATIONALITY_WEIGHT;
 
 use crate::DEFAULT_LOCATION_TYPE;
-use scan::{Found, scan};
+pub(crate) use elsewhere::is_short_state;
+pub(crate) use reading::{OnSpan, Reading, state_after};
+use scan::Found;
 use score::Use;
 
 /// Which kind of name says a country.
@@ -66,22 +71,16 @@ pub struct CountryMention {
     pub score: f64,
 }
 
-/// What stands between two names of a list (`Syria, Jordan and Lebanon`).
-const LIST_GAPS: [&str; 4] = [", ", " and ", ", and ", " or "];
-
 /// The names of countries, their regions and their people in `text`, in text
 /// order and without overlaps. The time grows with the length of the text.
 pub fn find_countries(text: &str) -> Vec<CountryMention> {
-    let mut found: Vec<(Found, Use)> = Vec::new();
-    scan(text, |f| found.extend(context::read(text, &f).map(|used| (f, used))));
-    settle(text, &mut found);
     let mention = |(f, used): (Found, Use)| CountryMention {
         span: f.span,
         country: f.country,
         word: f.word,
         score: used.score(),
     };
-    found.into_iter().map(mention).collect()
+    Reading::of(text).mentions().map(mention).collect()
 }
 
 /// The country of a location entity on `span` when its text is a country's
@@ -90,7 +89,7 @@ pub fn find_countries(text: &str) -> Vec<CountryMention> {
 /// another country (`Ontario, California`).
 pub(crate) fn country_of(text: &str, span: Span) -> Option<RegionCode> {
     let found = scan::whole(&text[span.range()]).filter(|f| f.word != CountryWord::Nationality)?;
-    (!context::is_city(&text[span.end as usize..], found.country)).then_some(found.country)
+    elsewhere::town(&text[span.end as usize..], Some(found.country)).is_none().then_some(found.country)
 }
 
 /// The country of a nationality word.
@@ -134,7 +133,7 @@ fn settle(text: &str, found: &mut [(Found, Use)]) {
         let gap = text.get(a.0.span.end as usize..b.0.span.start as usize);
         country.1 == Use::Place
             && country.0.word == CountryWord::Country
-            && gap.is_some_and(|gap| LIST_GAPS.contains(&gap))
+            && gap.is_some_and(|gap| elsewhere::LIST_GAPS.contains(&gap))
     };
     for i in 1..found.len() {
         if open(found[i].1) && next_to(&found[i - 1], &found[i], &found[i - 1]) {

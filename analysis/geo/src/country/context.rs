@@ -2,12 +2,11 @@
 //! name (`Bank of England`, `Air France`), a word (`French fries`, `in
 //! English`), or a person (`Chad laughed`).
 
-use turbo_analysis_layers::RegionCode;
-
 use super::CountryWord;
-use super::scan::{Found, whole, word_end};
+use super::elsewhere::town;
+use super::person::starts_person;
+use super::scan::{Found, word_end};
 use super::score::Use;
-use crate::us_states::US_STATES;
 
 /// The words before `America` that make another place of it.
 const AMERICAS: [&str; 6] = ["north", "south", "latin", "central", "spanish", "meso"];
@@ -19,10 +18,13 @@ const INDIANS: [&str; 3] = ["american", "red", "west"];
 
 /// The words after a nationality word that make a thing of the two and say
 /// nothing of the country (`French fries`), each with its nationality word.
-const THINGS: [(&str, &[&str]); 14] = [
+const THINGS: [(&str, &[&str]); 18] = [
     ("american", &["cheese", "indian", "indians"]),
+    ("belgian", &["waffle", "waffles"]),
     ("brazilian", &["wax"]),
+    ("canadian", &["bacon", "geese", "goose"]),
     ("chinese", &["checkers", "lantern", "lanterns", "whispers"]),
+    ("cuban", &["sandwich", "sandwiches"]),
     ("danish", &["pastries", "pastry"]),
     ("dutch", &["courage", "oven", "ovens", "treat"]),
     ("english", &["breakfast", "horn", "muffin", "muffins"]),
@@ -33,6 +35,7 @@ const THINGS: [(&str, &[&str]); 14] = [
             "windows",
         ],
     ),
+    ("georgian", &["architecture", "facade", "home", "house", "houses", "mansion", "style", "townhouse"]),
     ("german", &["measles", "shepherd", "shepherds"]),
     ("greek", &["salad", "yogurt", "yoghurt"]),
     ("indian", &["chief", "chiefs", "corn", "ink", "ocean", "reservation", "summer", "territory", "tribe", "tribes"]),
@@ -40,6 +43,19 @@ const THINGS: [(&str, &[&str]); 14] = [
     ("russian", &["dressing", "roulette"]),
     ("swiss", &["chard", "cheese", "roll"]),
     ("turkish", &["bath", "baths", "coffee", "delight"]),
+];
+
+/// The words after the name of a country or a region that make a thing of
+/// the two (`Bermuda shorts`), each with its name.
+const NAMED: [(&str, &[&str]); 8] = [
+    ("bermuda", &["grass", "shorts", "triangle"]),
+    ("brazil", &["nut", "nuts"]),
+    ("canada", &["geese", "goose"]),
+    ("guinea", &["fowl", "pig", "pigs"]),
+    ("panama", &["hat", "hats"]),
+    ("tabasco", &["sauce"]),
+    ("turkey", &["burger", "dinner", "sandwich", "sandwiches", "soup"]),
+    ("yukon", &["gold", "golds"]),
 ];
 
 /// The nationality words that are also the names of languages many texts
@@ -75,7 +91,7 @@ const LANGUAGES: [&str; 28] = [
     "welsh",
 ];
 /// The words after one that is a language.
-const OF_LANGUAGE: [&str; 22] = [
+const OF_LANGUAGE: [&str; 26] = [
     "alphabet",
     "class",
     "classes",
@@ -92,18 +108,23 @@ const OF_LANGUAGE: [&str; 22] = [
     "speaker",
     "speakers",
     "speaking",
+    "teacher",
+    "teachers",
     "translation",
     "translations",
+    "tutor",
+    "tutors",
     "verb",
     "verbs",
     "word",
     "words",
 ];
 /// The words before one that is a language, when no noun follows it.
-const SPEAK: [&str; 15] = [
+const SPEAK: [&str; 20] = [
     "fluent",
     "in",
     "into",
+    "knows",
     "learn",
     "learned",
     "learning",
@@ -115,6 +136,10 @@ const SPEAK: [&str; 15] = [
     "studied",
     "study",
     "studying",
+    "taught",
+    "teach",
+    "teaches",
+    "teaching",
     "understand",
 ];
 /// The words that end a phrase, so that a word before them has no noun.
@@ -296,6 +321,16 @@ impl<'t> Near<'t> {
         Near { name: &text[found.span.range()], before, after, last, before_last, next: next_word(after) }
     }
 
+    /// Whether a title or a first name stands right before the name, on its
+    /// line.
+    fn follows_person(&self) -> bool {
+        let words = self.before.strip_suffix(' ').unwrap_or("");
+        if !self.last.is_empty() {
+            return words.ends_with(self.last) && starts_person(self.last, false);
+        }
+        words.strip_suffix('.').is_some_and(|words| starts_person(last_word_of(words), true))
+    }
+
     /// Whether the name is in capitals, so that a capital beside it says
     /// nothing.
     fn in_capitals(&self) -> bool {
@@ -314,6 +349,11 @@ fn last_word(before: &str) -> (&str, &str) {
     let start = words.char_indices().rev().find(|&(_, c)| !(c.is_alphanumeric() || matches!(c, '\'' | '\u{2019}')));
     let start = start.map_or(0, |(i, c)| i + c.len_utf8());
     (&words[start..], &words[..start])
+}
+
+/// The word that `words` ends with.
+fn last_word_of(words: &str) -> &str {
+    words.rsplit(|c: char| !c.is_alphanumeric()).next().unwrap_or("")
 }
 
 /// The most bytes of space between two words of a phrase.
@@ -336,10 +376,24 @@ fn place(near: &Near<'_>, found: &Found) -> Option<Use> {
     let key = near.name.to_ascii_lowercase().replace(". ", " ");
     if near.last.eq_ignore_ascii_case("new") && starts_upper(near.last)
         || key == "america" && is(&AMERICAS, near.last)
-        || is_city(near.after, found.country)
         || found.short && (is_word_us(near) || near.after.starts_with("-ASCII"))
     {
         return None;
+    }
+    if let Some(country) = town(near.after, Some(found.country)) {
+        return Some(Use::Town(country));
+    }
+    if NAMED.iter().any(|(first, next)| *first == key && is(next, near.next)) {
+        return None;
+    }
+    // A state after a first name is an address (`Austin Texas`), but for
+    // the family name.
+    let family_name = match found.word {
+        CountryWord::Region => key == "montana",
+        _ => !found.short && !key.contains([' ', '\n']),
+    };
+    if family_name && near.follows_person() {
+        return Some(Use::Person);
     }
     if in_longer_name(near) {
         return Some(Use::Inside);
@@ -360,24 +414,6 @@ fn place(near: &Near<'_>, found: &Found) -> Option<Use> {
     } else {
         Use::Bare
     })
-}
-
-/// Whether the region or the state after a comma says that the name is a
-/// city's in another country (`Peru, Indiana`, `Lebanon, PA`).
-pub(super) fn is_city(after: &str, country: RegionCode) -> bool {
-    let Some(rest) = after.strip_prefix(", ") else { return false };
-    let end = word_end(rest, 0);
-    let word = &rest[..end];
-    let postal = word.len() == 2 && US_STATES.iter().any(|s| s.1 == word);
-    if postal || word == "Georgia" {
-        return country.as_str() != "US";
-    }
-    // A region has one word or two (`New Mexico`).
-    let two = end + 1 + rest.get(end + 1..).map_or(0, |next| word_end(next, 0));
-    [two, end]
-        .into_iter()
-        .filter_map(|end| whole(rest.get(..end)?))
-        .any(|f| f.word == CountryWord::Region && f.country != country)
 }
 
 /// Whether `US` is the word `us` in a line of capitals, or the reporter of
@@ -415,13 +451,13 @@ fn in_longer_name(near: &Near<'_>) -> bool {
             return true;
         }
     }
-    if near.in_capitals() {
-        return false;
-    }
     // A line break or more space parts headings and the fields of a table.
     let starts = starts_upper(near.last) && near.before[near.before_last.len() + near.last.len()..] == *" ";
     if starts && (is(&STARTS, near.last) || is(&WATERS, near.last)) {
         return true;
+    }
+    if near.in_capitals() {
+        return false;
     }
     let first = last_word(near.before_last).0.is_empty();
     if starts && !first && !is(&FUNCTION, near.last) && !is(&PARTS, near.last) {
@@ -446,12 +482,21 @@ fn nationality(near: &Near<'_>) -> Option<Use> {
         || word.starts_with("american") && before(&AMERICANS)
         || word.starts_with("indian") && before(&INDIANS)
         || is(&LANGUAGES, word) && is_language(near)
+        || word.starts_with("dane") && before(&["great"])
         // `Polish the table`
         || word == "polish" && near.last.is_empty() && is(&["it", "the", "your"], near.next)
     {
         return None;
     }
-    Some(Use::Nationality)
+    Some(if near.follows_person() { Use::Person } else { Use::Nationality })
+}
+
+/// Whether the words beside the name say that it is a place
+/// (`in Holland`, `Holland's government`).
+pub(super) fn shows_place(text: &str, found: &Found) -> bool {
+    let near = Near::new(text, found);
+    let owns = near.after.starts_with(['\'', '\u{2019}']);
+    found.word != CountryWord::Nationality && (has_state_word(near.after) || !owns && is(&PLACE_WORDS, near.last))
 }
 
 /// Whether the name of a language is meant (`in English`, `the French word`,
@@ -460,5 +505,6 @@ fn is_language(near: &Near<'_>) -> bool {
     let part = near.after.strip_prefix('-').map_or("", |rest| &rest[..word_end(rest, 0)]);
     is(&OF_LANGUAGE, near.next)
         || is(&["language", "speaking"], part)
-        || is(&SPEAK, near.last) && (near.next.is_empty() || is(&NO_NOUN, near.next))
+        || (is(&SPEAK, near.last) || near.last == "from" && last_word(near.before_last).0 == "translated")
+            && (near.next.is_empty() || is(&NO_NOUN, near.next))
 }

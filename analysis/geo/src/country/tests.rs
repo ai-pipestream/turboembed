@@ -270,3 +270,89 @@ fn a_text_of_any_script_is_read_to_its_end() {
     }
     check(PLACE, &[("東京 Australia 東京", &["Australia AU"]), ("İ Norway", &["Norway NO"])]);
 }
+
+/// Cases that one word or one line break decides.
+#[test]
+fn the_edges_of_the_rules() {
+    let long = " ".repeat(70);
+    check(
+        PLACE,
+        &[
+            // A function word with a capital is no part of a longer name.
+            ("In In Norway", &["Norway NO"]),
+            ("A Tale About Norway", &["Norway NO"]),
+            // `bank of` and `lake of` are words here.
+            ("on the left bank of France", &["France FR"]),
+            ("the university of Norway", &["Norway NO"]),
+            // A blank line ends a name, and so does a wide gap.
+            ("Norway\n\nTelecom", &["Norway NO"]),
+            (&format!("New{long}Zealand"), &[]),
+            ("New  \n  Zealand", &["New  \n  Zealand NZ"]),
+        ],
+    );
+    check(NATION, &[("They Polish the table.", &["Polish PL"]), ("Polish the table.", &[])]);
+    // Four letters in capitals can be initials, five are a heading.
+    check(PLACE, &[("the ACME INDIA desk", &["INDIA IN"])]);
+    check(INSIDE, &[("the ACME OMAN desk", &["OMAN OM"])]);
+}
+
+#[test]
+fn georgia_after_a_name_is_the_state_or_the_country() {
+    let codes = |text: &str| -> Vec<String> { found(text).iter().map(|f| format!("{} {}", f.0, f.1)).collect() };
+    // A town and its state, which the region vote counts for their country.
+    assert!(codes("They came from Peru, Georgia.").is_empty());
+    let towns = |text: &str| -> Vec<String> { Reading::of(text).towns().map(|t| t.1.to_string()).collect() };
+    assert_eq!(towns("They came from Peru, Georgia."), ["US", "US"]);
+    assert!(towns("Canada, Georgia and Peru sent crews.").is_empty());
+    assert_eq!(codes("Canada, Georgia and Texas sent crews.")[0], "Canada CA");
+}
+
+#[test]
+fn a_person_a_city_and_a_town_are_told_apart() {
+    check(
+        PLACE,
+        &[
+            // A city, or a state after a first name, starts no person.
+            ("Florence Italy is warm.", &["Italy IT"]),
+            ("Austin Texas is warm.", &["Texas US"]),
+            // `in` shows the country whose name a person has.
+            ("They live in Holland.", &["Holland NL"]),
+            ("a list of Mexico, Texas, Arizona and Utah", &["Mexico MX", "Texas US", "Arizona US", "Utah US"]),
+        ],
+    );
+    let both = found("Emma Holland left. Holland said so. She lives in Holland.");
+    assert_eq!(both.iter().map(|f| f.2).collect::<Vec<_>>(), [BARE, BARE, PLACE]);
+    check(NATION, &[("We are French\n\nFries are sold.", &["French FR"]), ("We sell French\nfries.", &[])]);
+    // The people are no second sign of the state, and Tbilisi is no city of
+    // it.
+    let towns = |text: &str| Reading::of(text).towns().count();
+    assert_eq!(towns("A Georgian won in Atlanta, Georgia."), 1);
+    assert_eq!(towns("The Georgian mansion in Atlanta, Georgia."), 1);
+    assert_eq!(towns("The Georgian mansion in Tbilisi, Georgia."), 0);
+}
+
+#[test]
+fn each_word_names_its_country() {
+    let rows = [
+        ("an Argentine ship", "AR"),
+        ("a Malian ship", "ML"),
+        ("a Malawian ship", "MW"),
+        ("a Dane", "DK"),
+        ("two Danes", "DK"),
+        ("the Niger delta", "NE"),
+        ("a Nigerien ship", "NE"),
+        ("a Nigerian ship", "NG"),
+        ("in Palestine", "PS"),
+        ("in Burma", "MM"),
+        ("in Bavaria", "DE"),
+        ("in Tuscany", "IT"),
+        ("in Catalonia", "ES"),
+        ("in Normandy", "FR"),
+        ("in Flanders", "BE"),
+    ];
+    for (text, country) in rows {
+        let found = found(text);
+        assert_eq!((found.len(), found.first().map(|f| f.1.as_str())), (1, Some(country)), "{text}");
+    }
+    assert!(found("in Victoria").is_empty(), "a first name and a city of Canada too");
+}

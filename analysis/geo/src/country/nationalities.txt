@@ -65,7 +65,7 @@ cuban;CU
 curacaoan;CW
 cypriot;CY
 czech;CZ
-danes;DK
+dane;DK
 danish;DK
 djiboutian;DJ
 dominican;DO

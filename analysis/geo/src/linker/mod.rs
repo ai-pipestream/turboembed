@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Edge, Edges, Error, Ix, Refs, Span, Tag, TagSet, View};
-use turbo_analysis_layers::Entities;
+use turbo_analysis_layers::{Entities, ScoreError};
 use turbo_matcher::FuzzyMatchPolicy;
 use turbo_unicode::java::to_lowercase;
 
@@ -229,9 +229,9 @@ impl<G: Gazetteer> GeoEntityLinker<G> {
     /// [`NameAnnotator`](crate::NameAnnotator) and
     /// [`CountryAnnotator`](crate::CountryAnnotator) that is
     /// [`PLACE_SCORE`](crate::PLACE_SCORE).
-    pub fn with_min_score(mut self, min_score: f64) -> Self {
-        self.min_score = min_score;
-        self
+    pub fn with_min_score(mut self, min_score: f64) -> Result<Self, ScoreError> {
+        self.min_score = ScoreError::check(min_score)?;
+        Ok(self)
     }
 
     pub fn with_location_types<'a>(

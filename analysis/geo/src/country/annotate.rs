@@ -5,14 +5,12 @@ use std::sync::Arc;
 use turbo_analysis::{
     Annotator, Bound, Error, FilterableLayer, Ix, Layer, Refs, Span, Spans, Tag, TagConcept, TagSet, View,
 };
-use turbo_analysis_layers::{COUNTRY_NAMES, Entities, PLACE_SCORE, Tokens};
+use turbo_analysis_layers::{COUNTRY_NAMES, Entities, PLACE_NAMES, PLACE_SCORE, ScoreError, Tokens};
 
 use super::{CountryMention, CountryWord, find_countries};
 use crate::geocode::DEFAULT_LOCATION_TYPE;
 
-/// The type of the entities of a nationality word (`Australian`). Not a
-/// place: a reader of locations leaves it out.
-pub const NATIONALITY_TYPE: &str = "nationality";
+pub use turbo_analysis_layers::NATIONALITY_TYPE;
 
 /// Writes `turbo:entities` for the country names, the names of regions and
 /// the nationality words of a view ([`find_countries`]): type `location` for
@@ -38,7 +36,8 @@ pub const NATIONALITY_TYPE: &str = "nationality";
 /// place that is one of them is not written again: `Mexico` in `Mexico
 /// City`, or `Singapore`, which is a city of the gazetteer too and gets the
 /// better of the two scores. Neither is a country name inside an
-/// organisation. An entity with a score below [`PLACE_SCORE`] hides nothing.
+/// organisation. A name that the place-name step doubts, with a score below
+/// [`PLACE_SCORE`], hides nothing.
 ///
 /// A name that the text does not use as a country's, such as a part of a
 /// longer one (`Bank of England`) or `Chad` in a story about a boy, has a
@@ -63,9 +62,9 @@ impl CountryAnnotator {
     /// or more, a number from 0 to 1, in place of [`PLACE_SCORE`]. It says
     /// nothing of the nationality words, which are no places and are all
     /// written.
-    pub fn with_min_score(mut self, min_score: f64) -> CountryAnnotator {
-        self.min_score = min_score;
-        self
+    pub fn with_min_score(mut self, min_score: f64) -> Result<CountryAnnotator, ScoreError> {
+        self.min_score = ScoreError::check(min_score)?;
+        Ok(self)
     }
 
     /// The step for a pipeline where another step writes the instance
@@ -91,11 +90,14 @@ struct Others<'e> {
 
 impl Others<'_> {
     fn new(entities: &Entities) -> Others<'_> {
+        // The scores of a model have another meaning.
+        let own = [PLACE_NAMES, COUNTRY_NAMES].contains(&entities.kinds.name.as_str());
+        let least = if own { PLACE_SCORE } else { 0.0 };
         let mut order: Vec<Ix<Entities>> = entities.spans.iter().map(|(ix, _)| ix).collect();
         order.sort_by_key(|&ix| entities.spans.get(ix));
         let mut end = 0;
         let sure_end = order.iter().map(|&ix| {
-            if !entities.is_below(ix.get(), PLACE_SCORE) {
+            if !entities.is_below(ix.get(), least) {
                 end = end.max(entities.spans.get(ix).end);
             }
             end
@@ -118,9 +120,12 @@ impl Others<'_> {
 }
 
 /// The labels of `before`, if any, with the two of this step behind them
-/// where it lacks them, and the tags of these two.
-fn labels(before: Option<&TagSet>) -> (Arc<TagSet>, Tag, Tag) {
+/// where it lacks them, and the tags of these two. Its name tells the
+/// readers whether a least score says something about the entities
+/// ([`COUNTRY_NAMES`]); with `doubtful` names it always does.
+fn labels(before: Option<&TagSet>, doubtful: bool) -> (Arc<TagSet>, Tag, Tag) {
     let (name, had) = before.map_or((COUNTRY_NAMES, &[][..]), |kinds| (kinds.name.as_str(), kinds.labels()));
+    let name = if doubtful && name != PLACE_NAMES { COUNTRY_NAMES } else { name };
     let mut labels: Vec<&str> = had.iter().map(|l| &**l).collect();
     let mut tag = |label: &'static str| {
         let at = labels.iter().position(|l| l.eq_ignore_ascii_case(label));
@@ -149,7 +154,7 @@ impl Annotator for CountryAnnotator {
             return Err(fail("the tokens or the entities are in another view".into()));
         }
         others.map_or(Ok(()), Layer::check).map_err(fail)?;
-        let (kinds, location, nationality) = labels(others.map(|o| &*o.kinds));
+        let (kinds, location, nationality) = labels(others.map(|o| &*o.kinds), self.min_score < PLACE_SCORE);
         let mut out = match others {
             Some(o) => o.retain_indices(&o.spans.iter().map(|(ix, _)| ix).collect::<Vec<_>>()),
             None => Entities {

@@ -75,13 +75,29 @@ const OTHER_NAMES: [(&str, [u8; 2]); 50] = [
 static NATIONALITIES: &str = include_str!("nationalities.txt");
 
 /// A first-level region and its country a line, sorted: `Queensland`,
-/// `Bavaria` as `Bayern`. Picked by hand out of the region field of the
+/// `Bayern`. Picked by hand out of the region field of the
 /// bundled table (Natural Earth, public domain), which writes them without
-/// accents and mostly in the language of the country. Left out are those
+/// accents and mostly in the language of the country; [`ENGLISH_REGIONS`]
+/// has some of the English names. Left out are those
 /// that are words or the names of people (`Central`, `Virginia`), that are the
 /// names of regions of two countries (`Punjab`), and that are a city's name
 /// first (`New York`, `Washington`). `Georgia` is a country above.
 static REGIONS: &str = include_str!("regions.txt");
+
+/// The English names of regions that the table has in the language of the
+/// country. Not `Brittany` and `Victoria`, which are first names too.
+const ENGLISH_REGIONS: [(&str, [u8; 2]); 10] = [
+    ("andalusia", *b"ES"),
+    ("bavaria", *b"DE"),
+    ("catalonia", *b"ES"),
+    ("flanders", *b"BE"),
+    ("lombardy", *b"IT"),
+    ("normandy", *b"FR"),
+    ("sardinia", *b"IT"),
+    ("saxony", *b"DE"),
+    ("tuscany", *b"IT"),
+    ("wallonia", *b"BE"),
+];
 
 /// One name after its first word.
 pub(super) struct Name {
@@ -109,6 +125,9 @@ impl Names {
             for (name, code) in lines(list) {
                 names.add(name, code, word);
             }
+        }
+        for (name, code) in ENGLISH_REGIONS {
+            names.add(name, code, CountryWord::Region);
         }
         for of_word in names.0.values_mut() {
             of_word.sort_by_key(|n| std::cmp::Reverse(n.rest.len()));
@@ -162,7 +181,8 @@ mod tests {
                 assert!(name.is_ascii() && name == name.trim() && !name.contains("  "), "{name}");
             }
         }
-        assert!(OTHER_NAMES.iter().all(|&(_, code)| is_assigned_iso_country(code)));
+        assert!(OTHER_NAMES.iter().chain(&ENGLISH_REGIONS).all(|&(_, code)| is_assigned_iso_country(code)));
+        assert!(ENGLISH_REGIONS.iter().all(|(name, _)| lines(REGIONS).all(|(r, _)| !r.eq_ignore_ascii_case(name))));
     }
 
     #[test]

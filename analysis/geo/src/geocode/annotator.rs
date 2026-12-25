@@ -6,10 +6,10 @@ use std::collections::HashSet;
 use turbo_analysis::{
     Annotator, Document, Error, Ix, Layer, Overlap, ProjectableLayer, Refs, Span, Spans, View, ViewId,
 };
-use turbo_analysis_layers::Entities;
+use turbo_analysis_layers::{Entities, ScoreError};
 use turbo_unicode::java::to_lowercase;
 
-use crate::country::country_of;
+use crate::country::{OnSpan, Reading, state_after};
 use crate::entry::GazetteerEntry;
 use crate::text::is_blank;
 
@@ -204,16 +204,18 @@ impl<G: Geocoder> GeocodeAnnotator<G> {
     /// of [`NameAnnotator`](crate::NameAnnotator) and
     /// [`CountryAnnotator`](crate::CountryAnnotator) that is
     /// [`PLACE_SCORE`](crate::PLACE_SCORE).
-    pub fn with_min_score(mut self, min_score: f64) -> Self {
-        self.min_score = min_score;
-        self
+    pub fn with_min_score(mut self, min_score: f64) -> Result<Self, ScoreError> {
+        self.min_score = ScoreError::check(min_score)?;
+        Ok(self)
     }
 
     /// Leaves out a resolution of the name of a country or a region to a
     /// place in another country. Several of these names are those of cities
     /// elsewhere too: without this call `Florida` is one in Uruguay, and
     /// `Armenia` one in Colombia. Names as [`find_countries`](crate::find_countries)
-    /// knows them, so a gazetteer's own record of the region stays.
+    /// knows them, so a gazetteer's own record of the region stays. The same
+    /// goes for a city with a state or a region of another country behind it
+    /// (`Birmingham, Alabama`).
     pub fn with_country_names(mut self) -> Self {
         self.country_names = true;
         self
@@ -259,6 +261,7 @@ impl<G: Geocoder + Send + Sync + 'static> Annotator for GeocodeAnnotator<G> {
             .geocoder
             .resolve(view.text(), &mentions)
             .map_err(|e| Error::Annotator { annotator: Self::ID, detail: e.to_string() })?;
+        let reading = self.country_names.then(|| Reading::of(view.text()));
         for resolution in resolutions {
             if !allowed.contains(&resolution.mention()) {
                 return Err(Error::Annotator {
@@ -266,11 +269,18 @@ impl<G: Geocoder + Send + Sync + 'static> Annotator for GeocodeAnnotator<G> {
                     detail: format!("geocoder returned a mention outside locationMentions: {:?}", resolution.mention()),
                 });
             }
-            if self.country_names
-                && let Some(country) = country_of(view.text(), resolution.mention())
-                && resolution.entry().region_code() != Some(country)
+            if let Some(reading) = &reading
+                && let Some(country) = resolution.entry().region_code()
             {
-                continue;
+                let elsewhere = match reading.on(view.text(), resolution.mention()) {
+                    OnSpan::Country(of) | OnSpan::Town(of) => of != country,
+                    OnSpan::Doubt | OnSpan::None => {
+                        state_after(view.text(), resolution.mention(), Some(country)).is_some()
+                    }
+                };
+                if elsewhere {
+                    continue;
+                }
             }
             out.push(resolution);
         }

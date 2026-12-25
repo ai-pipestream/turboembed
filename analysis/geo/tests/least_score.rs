@@ -8,8 +8,8 @@ use turbo_analysis::{
 };
 use turbo_analysis_layers::{Entities, Regions, Tokens};
 use turbo_geo::{
-    BundledGazetteer, DocumentRegionAnnotator, GeoEntityLinker, GeocodeAnnotator, Locations, NATIONALITY_TYPE,
-    PLACE_SCORE, PopulationPriorGeocoder,
+    BundledGazetteer, CountryAnnotator, DocumentRegionAnnotator, GeoEntityLinker, GeocodeAnnotator, Locations,
+    NATIONALITY_TYPE, PLACE_SCORE, PopulationPriorGeocoder,
 };
 
 type Geocode = GeocodeAnnotator<PopulationPriorGeocoder<&'static BundledGazetteer>>;
@@ -82,12 +82,29 @@ fn each_step_leaves_out_a_location_under_the_least_score() {
     let all = ["Boston", "Paris", "Oslo"];
     let sure = ["Boston", "Oslo"];
     assert_eq!(places(geocode(), CITIES, &CITY_SCORES), all);
-    assert_eq!(places(geocode().with_min_score(PLACE_SCORE), CITIES, &CITY_SCORES), sure);
+    assert_eq!(places(geocode().with_min_score(PLACE_SCORE).unwrap(), CITIES, &CITY_SCORES), sure);
     assert_eq!(places(linker(), CITIES, &CITY_SCORES), all);
-    assert_eq!(places(linker().with_min_score(PLACE_SCORE), CITIES, &CITY_SCORES), sure);
+    assert_eq!(places(linker().with_min_score(PLACE_SCORE).unwrap(), CITIES, &CITY_SCORES), sure);
     let vote = DocumentRegionAnnotator::new;
     assert_eq!(countries(vote(), CITIES, &CITY_SCORES), ["FR", "NO", "US"]);
-    assert_eq!(countries(vote().with_min_score(PLACE_SCORE), CITIES, &CITY_SCORES), ["NO", "US"]);
+    assert_eq!(countries(vote().with_min_score(PLACE_SCORE).unwrap(), CITIES, &CITY_SCORES), ["NO", "US"]);
+}
+
+#[test]
+fn a_least_score_outside_0_to_1_is_refused_by_each_step() {
+    for score in [f64::NAN, -0.1, 1.1, f64::INFINITY] {
+        let refused = [
+            CountryAnnotator::new().with_min_score(score).err(),
+            DocumentRegionAnnotator::new().with_min_score(score).err(),
+            geocode().with_min_score(score).err(),
+            linker().with_min_score(score).err(),
+        ];
+        for error in refused {
+            let error = error.expect("a score outside 0 to 1").to_string();
+            assert!(error.contains(&score.to_string()) && error.contains("0 to 1"), "{error}");
+        }
+    }
+    assert!(geocode().with_min_score(1.0).is_ok());
 }
 
 #[test]
@@ -105,7 +122,7 @@ fn the_vote_knows_more_country_names_when_asked() {
     // 0.95 for each name and 0.70 for the nationality word, whose score is
     // less than that of a place.
     let shares = [("AU".to_string(), 0.46), ("TR".to_string(), 0.27), ("US".to_string(), 0.27)];
-    assert_eq!(votes(vote().with_country_names().with_min_score(PLACE_SCORE), text, &given), shares);
+    assert_eq!(votes(vote().with_country_names().with_min_score(PLACE_SCORE).unwrap(), text, &given), shares);
     // A city keeps its vote, and so does a name only the table knows.
     let given = [("Boston", "location", 0.9), ("Bosnia & Herzegovina", "location", 0.9)];
     let text = "Boston, Bosnia & Herzegovina";
@@ -122,12 +139,12 @@ fn the_vote_knows_more_country_names_when_asked() {
 fn the_types_the_caller_names_stay_with_the_options() {
     let step = DocumentRegionAnnotator::with_location_types(["person"]).unwrap().with_country_names();
     let given = [("Texas", "person", 0.9), ("Norway", "location", 0.9)];
-    assert_eq!(countries(step, "Texas Norway", &given), ["US"]);
+    assert_eq!(countries(step, "Texas, Norway", &given), ["US"]);
 }
 
 #[test]
 fn a_country_name_is_resolved_in_its_country_alone() {
-    let text = "Florida, Armenia, Singapore, Ontario, California. Boston";
+    let text = "Florida, Armenia, Singapore; Ontario, California. Boston";
     let names = ["Florida", "Armenia", "Singapore", "Ontario", "Boston"].map(|name| (name, "location", 0.9));
     assert_eq!(places(geocode(), text, &names), ["Florida", "Armenia", "Singapore", "Ontario", "Boston"]);
     assert_eq!(places(geocode().with_country_names(), text, &names), ["Singapore", "Ontario", "Boston"]);
@@ -142,29 +159,29 @@ fn only_an_option_changes_the_hash_of_a_step() {
     assert_eq!(vote().config_hash(), HASH_OF_THE_VOTE);
     let votes = [
         vote().config_hash(),
-        vote().with_min_score(0.5).config_hash(),
-        vote().with_min_score(0.6).config_hash(),
+        vote().with_min_score(0.5).unwrap().config_hash(),
+        vote().with_min_score(0.6).unwrap().config_hash(),
         vote().with_country_names().config_hash(),
-        vote().with_country_names().with_min_score(0.5).config_hash(),
+        vote().with_country_names().with_min_score(0.5).unwrap().config_hash(),
     ];
     let geocodes = [
         geocoder.config_hash(),
-        geocode().with_min_score(0.5).config_hash(),
-        geocode().with_min_score(0.6).config_hash(),
+        geocode().with_min_score(0.5).unwrap().config_hash(),
+        geocode().with_min_score(0.6).unwrap().config_hash(),
         geocode().with_country_names().config_hash(),
-        geocode().with_country_names().with_min_score(0.5).config_hash(),
+        geocode().with_country_names().with_min_score(0.5).unwrap().config_hash(),
     ];
     let linkers = [
         linker_step.config_hash(),
-        linker().with_min_score(0.5).config_hash(),
-        linker().with_min_score(0.6).config_hash(),
+        linker().with_min_score(0.5).unwrap().config_hash(),
+        linker().with_min_score(0.6).unwrap().config_hash(),
     ];
     for hashes in [&votes[..], &geocodes, &linkers] {
         for (i, hash) in hashes.iter().enumerate() {
             assert!(!hashes[..i].contains(hash), "{i} of {hashes:?}");
         }
     }
-    assert_eq!(vote().with_min_score(0.0).config_hash(), votes[0]);
-    assert_eq!(geocode().with_min_score(0.0).config_hash(), geocodes[0]);
-    assert_eq!(linker().with_min_score(0.0).config_hash(), linkers[0]);
+    assert_eq!(vote().with_min_score(0.0).unwrap().config_hash(), votes[0]);
+    assert_eq!(geocode().with_min_score(0.0).unwrap().config_hash(), geocodes[0]);
+    assert_eq!(linker().with_min_score(0.0).unwrap().config_hash(), linkers[0]);
 }
