@@ -1263,6 +1263,13 @@ In what a release holds:
   `reference`, or the same word in six other languages, are no `phone` and
   no `uk-nhs` (`Order 987 654 4321`), unless a phone label is near or
   only a phone is written that way (`Order: 1-800-555-0199`).
+- PII: a `phone` with no phone word near it is also found in the usual
+  layouts of Australia (`1800 123 456`), Greece (`694 123 4567`,
+  `2310 123456`), India (`9876 543210`), Italy (`339 12 34 567`), Mexico
+  (`998 123 4567`) and Russia (`495 555 0123`), and ten or eleven digits with
+  no separator are one right after a phone word (`Call 2025550143`).
+  `Tel 9434765919` is therefore `phone` and no longer `uk-nhs`. No false
+  phone is added on the evaluation sets.
 - PII: `passport-number` takes its label in German, French, Spanish,
   Italian, Portuguese and Dutch (`Meine Reisepassnummer ist ...`) and reads
   the layouts of those countries, such as `C01X00T47`, `12AB34567` and

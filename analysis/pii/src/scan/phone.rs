@@ -1,7 +1,8 @@
 //! Phone numbers: `+` and digits that split into an assigned calling code
 //! and a national length used under it, or 10 or 11 digits with a space,
 //! hyphen or parenthesis between digits, laid out as a national plan
-//! writes them ([`super::phone_layout`]). Separator-delimited prefixes are
+//! writes them, or the same digits together right after a phone label
+//! ([`super::phone_layout`]). Separator-delimited prefixes are
 //! tried longest first. The trunk zero that British and German numbers
 //! show in parentheses, `+44 (0)20 7946 0123`, belongs to the mention but
 //! is not dialled after a calling code, so it is left out of the digits.
@@ -97,7 +98,6 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
             } else {
                 let breaks = breaks & ((1 << cut.digits) - 1);
                 (DOMESTIC_MIN..=DOMESTIC_MAX).contains(&cut.digits)
-                    && breaks != 0
                     && Written { digits: run, breaks }.is_phone(text, i, cut.end)
             };
             length_ok

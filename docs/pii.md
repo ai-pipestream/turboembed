@@ -933,11 +933,27 @@ out, how many there are, and the label near them.
   middle, not ending in `11`). Plans with a trunk `0`: groups of two
   digits or more after it. Italian and Colombian mobiles
   (`391 234 5678`), Mexico, Brazil, India, China, Russia and Turkey: the
-  groups in the module's table. With a phone label in the
+  groups in the module's table. A second table has groups that other
+  numbers have too, each with a test on the first digits: Australian
+  `1300` and `1800` numbers (`1800 123 456`, `13 00 12 34 56`), Greek
+  mobiles and lines outside Athens (`694 123 4567`, `6941 234567`,
+  `2310 123456`), Indian mobiles (`9876 543 210`, `9876 543210`), Italian
+  mobiles (`339 12 34 567`, `391 2345678`), and area codes and prefixes
+  with a 9 in the middle that Mexico, Russia, Greece or India assign
+  (`998 123 4567`, `495 555 0123`). These are not read where another
+  number stands right next to them, so the tasks of a load average
+  (`4/6218 159054`) and columns of counts are no phones. An area code in
+  parentheses (`(999) 123 4567`) may have a 9 in the middle or end in `11`.
+  The plans the tests on the digits come from are named in the module. With
+  a phone label in the
   word window (`tel`, `phone`, `mobile`, `cell`, `fax`, `call`,
   `contact`, `my number`, and the words for a telephone in German, French,
   Spanish, Italian, Portuguese and Dutch, such as `Rufnummer` or `móvil`)
-  any groups of two digits or more are taken.
+  any groups of two digits or more are taken. Digits with no separator are
+  a phone only right after such a label (`Call 2025550143`,
+  `Tel: 02079460958`, `My number is 2025550143`), with at most two words
+  such as `number is` or `me at` between them. `contact` does not count
+  there, nor do numbers no plan dials: a Unix time, or a date and an hour.
 - `phone` with a `+`: a trunk zero in parentheses after the calling code,
   as in `+44 (0)20 7946 0123` or `+49 (0)30 23125 123`, is part of the
   mention and left out of the normalized number (`+442079460123`), because
@@ -953,7 +969,8 @@ out, how many there are, and the label near them.
   `My NHS number is 943 476 5919` is only `uk-nhs`, `Call 333 123 4567`
   only `phone`. The words `numero`, `número`, `numéro` and `Nummer` mean
   a phone here. Without such a word (`Patient 943 476 5919`) both kinds
-  are reported.
+  are reported. With no separator, `Tel 9434765919` is only `phone` and
+  any other ten digits that pass the check only `uk-nhs`.
 - Digits right after `order`, `booking`, `invoice`, `ticket`, `reference`
   or the same words in German, French, Spanish, Italian, Portuguese and
   Dutch (`Order 987 654 4321`, `Rechnung Nr. 987 654 4321`) are no `phone`
@@ -962,15 +979,17 @@ out, how many there are, and the label near them.
   as only a phone is (`Reservation (212) 555-0123`,
   `Order: 1-800-555-0199`), after the verb in `To order 202-555-0143`, and
   after a plain `Booking` or `Ticket` when they start with 0.
-- What this no longer finds without a phone label: numbers in other
-  groups (`4155 550 123`), made-up numbers that start with 1
-  (`123-456-7890`), and real numbers in groups of three, three and four
-  whose first group no plan above allows. The rule about the 9 leaves out
-  Mexican numbers with the area codes 993, 998 and 999
-  (`998 123 4567`) and Indian mobiles written that way
-  (`798 123 4567`). An Italian or Colombian mobile whose prefix has a 9
-  in the middle or ends in `11` is missed when its last seven digits are
-  one group (`391 2345678`). A phone label brings all of them back.
+- Not found without a phone label: numbers in other groups
+  (`4155 550 123`, `55 55 50 12 34`, `1300 12 34 56`), numbers that start
+  with 1 (`123-456-7890`), numbers with nine digits, and ten digits with no
+  separator. Three real prefixes written 3-3-4 are left out as well. Mexico
+  and India assign 999, but the NHS keeps `999 000 0000` to `999 999 9999`
+  for tests; 990 and 891 to 899 look like any batch number
+  (`899-100-2000`). An order or reservation number and a phone right after
+  that word look the same too (`Reservation: 212-555-0123`). A phone label
+  brings all of them back but the nine digits. The second of two numbers
+  with no separator after one label is not found
+  (`Call 2025550143 or 2025550187`).
 - `card`: the number of digits has to be one the network behind the first
   digits issues: Visa 13, 16 or 19 (18 in the former Switch ranges),
   American Express 15, Mastercard 16, JCB and Mir 16 to 19, Diners Club 14
@@ -995,7 +1014,9 @@ out, how many there are, and the label near them.
   (`IMEI 356938035643809 / 490154203237518`).
 
 `analysis/pii/tests/number_layouts.rs` has the development examples these
-rules were written against.
+rules were written against. `analysis/pii/tests/phone_countries.rs` has 198
+phones as 53 countries write them, each in the middle and at the start of a
+sentence with no phone word, all found, and ten layouts that are not.
 
 ### Passports, driver's licences, ZIP codes and phone extensions
 
@@ -1702,12 +1723,11 @@ Scanner edge-case rules:
   checksum to check, as the EIP says, and is reported with the format
   confidence. Its normalized form is the EIP-55 case.
 - Phone prefixes are tried longest first, and a shorter prefix that fits
-  a national length is reported when the whole does not:
-  `+44 (0)20 7946 0123` gives `+44 (0)20 7946`, normalized `+440207946`,
-  because the trunk `0` counts as a digit.
+  a national length is reported when the whole does not.
 - Ten digits grouped `ddd ddd dddd` on the same span that pass the NHS
   mod 11 check are both an NHS number and a phone number in the wide
-  pack.
+  pack, when no word near them says which (see "Phones, cards and IMEIs of
+  the same length").
 
 ## Fixtures
 

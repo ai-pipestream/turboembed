@@ -220,7 +220,7 @@ const PHONES_IN_A_ROW: [&str; 9] = [
 
 /// Ten digits grouped 3-3-4 that pass the NHS check, with a word that says
 /// which of the two they are.
-const NHS_OR_PHONE: [&str; 18] = [
+const NHS_OR_PHONE: [&str; 20] = [
     "My NHS number is [uk-nhs|943 476 5919].",
     "The patient's NHS number, on every letter, is [uk-nhs|943-476-5919].",
     "[uk-nhs|943 476 5919] is my NHS number.",
@@ -240,14 +240,17 @@ const NHS_OR_PHONE: [&str; 18] = [
     // before it.
     "The NHS desk is on [phone|202 555 0143].",
     "NHS 943 476 5918 was mistyped.",
-    // Other groups are no NHS number, and no separator is no phone.
+    // Other groups are no NHS number, and the word decides without
+    // separators too.
     "NHS [phone|0300 123 4567]",
-    "Tel [uk-nhs|9434765919]",
+    "Tel [phone|9434765919]",
+    "NHS [uk-nhs|9434765919]",
+    "Serial [uk-nhs|9434765919]",
 ];
 
 /// Ten or eleven digits the text calls an order, a booking, an invoice, a
 /// ticket or a reference, and phones with such words near them.
-const REFERENCES: [&str; 38] = [
+const REFERENCES: [&str; 40] = [
     "Order 987 654 4321 shipped on 2024-01-02",
     "Order number 987 654 4321",
     "Your order number is 987-654-4321.",
@@ -274,6 +277,8 @@ const REFERENCES: [&str; 38] = [
     "Call about order [phone|987 654 4321].",
     "Order by phone: [phone|202-555-0143]",
     "Order [phone|202-555-0143] (phone)",
+    "Reservation: 212-555-0123",
+    "Reservation by phone: [phone|212-555-0123]",
     // The word belongs to something else.
     "To order [phone|1-800-555-0199]",
     "Ticket office [phone|202-555-0143]",
