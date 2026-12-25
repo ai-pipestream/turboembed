@@ -12,6 +12,7 @@ mod city_person;
 mod county;
 mod crypto;
 mod date;
+mod dotted;
 mod email;
 mod es_de;
 mod extension;

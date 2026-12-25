@@ -1638,6 +1638,12 @@ values or flag domain-specific terms without writing a custom byte scanner:
 
 Scanner edge-case rules:
 
+- Four numbers with dots are no `ipv4` when the text calls them a version
+  or a part of a document: a word such as `version`, `firmware`, `section`,
+  `Abschnitt` or `§` stands right before them (`Version 0.9.5.1`,
+  `versions 1.2.3.4 and 1.2.3.5`), or they start a line below the heading
+  one level up (`2.3.2.1. Changes` after `2.3.2. The Series`). An IP label
+  in the word window (`IP version 1.2.3.4`) keeps them.
 - The IPv6 filter refuses an address with fewer than two groups written,
   or with no group of three digits or more unless all eight are written,
   so `::1`, `::` and `a:b:c` are not found. This keeps times and C++
@@ -1875,7 +1881,7 @@ These rows never pool with the mixed set above.
 | `github-token` | external (GitHub Docs REST credentials data) | 5 | 0 | 0 | 1.000 | 1.000 |
 | `iban` | external (Wikipedia IBAN wikitext) | 4 | 0 | 0 | 1.000 | 1.000 |
 | `imei` | external (Wikipedia IMEI wikitext) | 2 | 0 | 0 | 1.000 | 1.000 |
-| `ipv4` | external (RFC 5737, AWS Rekognition CloudTrail chapter) | 10 | 3 | 0 | 0.769 | 1.000 |
+| `ipv4` | external (RFC 5737, AWS Rekognition CloudTrail chapter) | 10 | 0 | 0 | 1.000 | 1.000 |
 | `ipv6` | external (RFC 3849) | 3 | 0 | 0 | 1.000 | 1.000 |
 | `jwt` | external (RFC 7519) | 0 | 0 | 2 | N/A | 0.000 |
 | `mac` | external (RFC 7042) | 29 | 0 | 0 | 1.000 | 1.000 |
@@ -1885,7 +1891,7 @@ These rows never pool with the mixed set above.
 | `tracking-number` | external (Test Payment Cards gateway list) | 0 | 1 | 0 | 0.000 | N/A |
 | `us-itin` | external (Uphold itin-validator README) | 2 | 0 | 2 | 1.000 | 0.500 |
 | `us-ssn` | external (Wikipedia SSN wikitext) | 3 | 0 | 0 | 1.000 | 1.000 |
-| **all kinds** | **external (`491` gold; false mentions of kinds without gold included, `url` not annotated and not scored)** | **433** | **11** | **58** | **0.975** | **0.882** |
+| **all kinds** | **external (`491` gold; false mentions of kinds without gold included, `url` not annotated and not scored)** | **433** | **8** | **58** | **0.982** | **0.882** |
 
 Zero prediction or gold support makes the corresponding precision or
 recall **N/A**, including the card recall when no card is gold-labelled.
@@ -1915,9 +1921,6 @@ What the external false positives and misses are:
   rule, and five numbers the gateways publish as test cards whose check
   digit fails Luhn. `34343434343434`, a test number with 14 digits where
   American Express has 15, is found by the label next to it.
-- **`ipv4` false positives (3)**: the Simple Web Token version `0.9.5.1`
-  in RFC 7519's references and the section number `2.3.2.1` twice in
-  RFC 7042.
 - **`uk-nhs` false positive (1)**: `0123456789` in ERC-55's hexadecimal
   digit alphabet, which satisfies the modulus-11 check. The NHS-valid
   `0110201035` in the SSN article's citations, and the article

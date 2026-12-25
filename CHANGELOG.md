@@ -1256,6 +1256,9 @@ In what a release holds:
 - PII: ten digits grouped 3-3-4 that pass the NHS check are one kind when
   the sentence says which: `My NHS number is 943 476 5919` is only
   `uk-nhs` and `Call 333 123 4567` only `phone`. Both used to be both.
+- PII: version and section numbers (`version 1.2.3.4`, `section 3.4.5.6`)
+  are no `ipv4`, unless an IP label is near. On the external documents
+  false `ipv4` go from 3 to 0, and all 10 true ones are still found.
 - PII: `us-passport` is reported only when the text next to the passport
   label names the United States. Other labelled passport numbers get the
   new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and

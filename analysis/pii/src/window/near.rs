@@ -12,6 +12,8 @@ use crate::text::whitespace;
 const BEFORE: usize = 8;
 /// Words after a number that may hold its label.
 const AFTER: usize = 4;
+/// Words like `number is` between a name and its number.
+const MAX_BETWEEN: usize = 2;
 /// Digits from which a word is a number of its own.
 const NUMBER_DIGITS: usize = 4;
 
@@ -169,4 +171,26 @@ pub(crate) fn phone_or_nhs(text: &str, start: usize, end: usize) -> Option<TenDi
     let (word, found) = after.iter().find_map(|word| Some((word, named(word)?)))?;
     let label_end = word.as_ptr() as usize - text.as_ptr() as usize + word.len();
     (!labels_the_next(text, label_end)).then_some(found)
+}
+
+/// The word right before the number at `start` and where it starts, past
+/// `between` words (`number`, `no.`, `is`). Only spaces, one line break and
+/// `:`, `#`, `=`, `(` or an abbreviation's dot may stand between them.
+pub(crate) fn word_in_front<'t>(text: &'t str, start: usize, between: &[&str]) -> Option<(&'t str, usize)> {
+    let words = words_before(&text[..start], 1 + MAX_BETWEEN);
+    let mut next = start;
+    for (skipped, word) in words.iter().rev().enumerate() {
+        let from = word.as_ptr() as usize - text.as_ptr() as usize;
+        let gap = &text[from + word.len()..next];
+        let joined =
+            gap.chars().all(|c| whitespace(c) || matches!(c, ':' | '#' | '=' | '(' | '.' | '\u{b0}' | '\u{ba}'));
+        if !joined || ends_sentence(word, gap) {
+            return None;
+        }
+        if skipped == MAX_BETWEEN || !is_one_of(word, between) {
+            return Some((word, from));
+        }
+        next = from;
+    }
+    None
 }

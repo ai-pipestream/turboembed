@@ -158,7 +158,7 @@ fn precision_and_recall_on_external_prose() {
         ("github-token", 5, 0, 0),
         ("iban", 4, 0, 0),
         ("imei", 2, 0, 0),
-        ("ipv4", 10, 3, 0),
+        ("ipv4", 10, 0, 0),
         ("ipv6", 3, 0, 0),
         ("jwt", 0, 0, 2),
         ("mac", 29, 0, 0),
@@ -194,7 +194,7 @@ fn precision_and_recall_on_external_prose() {
         let c = by_kind.get(kind).unwrap();
         assert_eq!((c.tp, c.fp, c.fn_), (tp, fp, fn_), "{kind}");
     }
-    assert_eq!((total.tp, total.fp, total.fn_), (433, 11, 58));
+    assert_eq!((total.tp, total.fp, total.fn_), (433, 8, 58));
 
     let says = [format!(
         "(`{}` bytes, `{}` gold mentions,",
