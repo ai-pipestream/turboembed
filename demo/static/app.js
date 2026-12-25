@@ -7740,6 +7740,12 @@ function legend(segs, filter2) {
   }
   return [...out.values()];
 }
+function unmarked(segs, filter2) {
+  const shown3 = segs.flatMap((s2) => kept2(s2.annotations, filter2));
+  if (shown3.some((a) => a.doubtful)) return "Nothing is marked: all that could be marked here are doubtful names, which get no mark.";
+  if (filter2.size) return "Nothing is marked: the layers picked above have nothing on this page.";
+  return "Nothing is marked: pick a layer above to mark it in the text.";
+}
 function found(segs) {
   const items = /* @__PURE__ */ new Map();
   for (const s2 of segs) {
@@ -7803,7 +7809,7 @@ function annotated(segs, filter2) {
     mark.addEventListener("focus", show4);
     text.append(mark);
   }
-  const key3 = swatches.length ? el("div", { class: "legend" }, swatches.map((s2) => el("span", { class: "swatch", style: `--mark: ${colour(s2.index)}` }, el("i", {}), ` ${s2.name} `, el("span", { class: "muted", text: String(s2.items) })))) : el("p", { class: "muted", text: "Nothing is marked: pick a layer above to mark it in the text." });
+  const key3 = swatches.length ? el("div", { class: "legend" }, swatches.map((s2) => el("span", { class: "swatch", style: `--mark: ${colour(s2.index)}` }, el("i", {}), ` ${s2.name} `, el("span", { class: "muted", text: String(s2.items) })))) : el("p", { class: "muted", text: unmarked(segs, filter2) });
   return el("div", { class: "annotated" }, key3, text, panel);
 }
 function foundList(segs) {

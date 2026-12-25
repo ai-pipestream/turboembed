@@ -142,6 +142,14 @@ export function legend(segs: Seg[], filter: ReadonlySet<string>): Swatch[] {
   return [...out.values()];
 }
 
+/** What to say of a text without a mark: whether the picked layers have none here, or only doubtful names. */
+export function unmarked(segs: Seg[], filter: ReadonlySet<string>): string {
+  const shown = segs.flatMap((s) => kept(s.annotations, filter));
+  if (shown.some((a) => a.doubtful)) return "Nothing is marked: all that could be marked here are doubtful names, which get no mark.";
+  if (filter.size) return "Nothing is marked: the layers picked above have nothing on this page.";
+  return "Nothing is marked: pick a layer above to mark it in the text.";
+}
+
 /** The things the naming layers found, by label: each item's text once, in reading order, without the doubtful names. */
 export function found(segs: Seg[]): { label: string; texts: string[] }[] {
   const items = new Map<string, { label: string; text: string }>();

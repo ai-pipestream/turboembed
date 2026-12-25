@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { colourOf, found, kept, layerKey, layerName, leadOf, legend, painted, rank, withDoubt, type Ann, type Seg } from "../src/marks.js";
+import { colourOf, found, kept, layerKey, layerName, leadOf, legend, painted, rank, unmarked, withDoubt, type Ann, type Seg } from "../src/marks.js";
 
 const ann = (layer: string, item: number, label = "", instance = ""): Ann => ({ layer, instance, item, label, score: 1 });
 const none = new Set<string>();
@@ -103,4 +103,22 @@ test("a doubtful name of the place-name step is counted, and not marked or liste
   // Without a sure name there are no naming marks, so the sentences are marked.
   assert.equal(leadOf([got.segs[4]]), "sentences");
   assert.equal(withDoubt(segs, []).doubtful, 0);
+  // The scores stay, for the panel.
+  assert.deepEqual(got.segs.map((s) => s.annotations.map((a) => a.score)), segs.map((s) => s.annotations.map((a) => a.score)));
+  // Two layers of the step have an item 0 each.
+  const two: Seg[] = [{ text: "Halifax", annotations: [at(0.01, 0, "location"), at(0.01, 0, "location", "places")] }];
+  const both = [layers[0], { ...layers[0], instance: "places" }];
+  assert.equal(withDoubt(two, both).doubtful, 2);
+});
+
+test("a text without a mark says why", () => {
+  const step = layerKey("turbo:entities", "");
+  const doubt: Ann = { ...place, doubtful: true };
+  const pick = /pick a layer above/;
+  const only: Seg[] = [{ text: "Halifax", annotations: [doubt] }, { text: " left.", annotations: [] }];
+  assert.equal(legend(only, new Set([step])).length, 0);
+  assert.match(unmarked(only, new Set([step])), /doubtful names/);
+  assert.match(unmarked(only, none), /doubtful names/);
+  assert.match(unmarked([{ text: "Halifax", annotations: [] }], new Set([step])), /nothing on this page/);
+  assert.match(unmarked([{ text: "Halifax", annotations: [] }], none), pick);
 });
