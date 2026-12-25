@@ -149,3 +149,21 @@ pub(super) fn plain_day(token: &str) -> bool {
             && token.bytes().all(|b| b.is_ascii_digit())
             && token.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d))
 }
+
+/// Show the grammar the relative week after a numbered day when an
+/// intensifier stopped the query window at its article.
+pub(crate) fn intensified_week_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
+    let is = |i, word| token_is(text, starts, ends, i, word);
+    if hi < lo + 5
+        || hi + 2 >= starts.len()
+        || !(is(hi - 4, "del")
+            && plain_day(token_at(text, starts, ends, hi - 3))
+            && is(hi - 2, "de")
+            && is(hi - 1, "la"))
+    {
+        return hi;
+    }
+    let relative = (is(hi + 1, "próxima") || is(hi + 1, "proxima") || is(hi + 1, "pasada") || is(hi + 1, "siguiente"))
+        && is(hi + 2, "semana");
+    if (is(hi, "muy") || is(hi, "ya")) && relative { hi + 3 } else { hi }
+}

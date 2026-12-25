@@ -98,7 +98,7 @@ fn hour_unit_said(c: &Ctx<'_>) -> bool {
 fn of_week_or_year(c: &Ctx<'_>, i: usize) -> bool {
     let any = |to: usize, word: &str| (i + 1..=to).any(|k| k < c.lexed.len() && c.word(k) == word);
     i < c.lexed.len()
-        && (c.word(i) == "de" && any(i + 3, "semana") || matches!(c.word(i), "de" | "del") && any(i + 2, "año"))
+        && (c.word(i) == "de" && any(i + 4, "semana") || matches!(c.word(i), "de" | "del") && any(i + 2, "año"))
 }
 
 /// `de este año`, `del año actual`: the year that holds the next such day.

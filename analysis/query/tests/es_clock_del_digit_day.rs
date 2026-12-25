@@ -80,6 +80,8 @@ fn a_day_in_digits_needs_a_year_to_be_a_month() {
         ("a las 9 del 3 de la semana", "9", "T09"),
         ("a las 9 del 3 de la próxima semana", "9", "T09"),
         ("a las 9 del 3 de la pasada semana", "9", "T09"),
+        ("a las 9 del 3 de la muy próxima semana", "9", "T09"),
+        ("a las 9 del 3 de la ya pasada semana", "9", "T09"),
         ("a las 9 del 3 de la primera semana de julio", "9", "T09"),
     ] {
         let (rows, _) = plan(query);

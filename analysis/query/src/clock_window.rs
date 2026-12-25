@@ -26,7 +26,7 @@ use crate::lang_model::{
     compose_es_accents, is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase,
 };
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
-pub(crate) use article::{approximate_after_day, article_clock};
+pub(crate) use article::{approximate_after_day, article_clock, intensified_week_end};
 use count_run::cardinal_run_start;
 pub(crate) use count_run::duration_count_start;
 pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};

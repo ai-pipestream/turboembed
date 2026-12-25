@@ -485,8 +485,9 @@ impl QueryTimeAnnotator {
                 && crate::spanish_clock::folded_word_eq(token(half_tail - 1), "media")
                 && word(half_tail - 2, "y")
                 && crate::spanish_clock::hour_unit(token(half_tail - 3));
-            let half_noun = if self.is_spanish {
+            let context_end = if self.is_spanish {
                 crate::spanish_clock::hour_half_noun_end(text, starts, ends, tok_lo, tok_hi)
+                    .max(crate::clock_window::intensified_week_end(text, starts, ends, tok_lo, tok_hi))
             } else {
                 tok_hi
             };
@@ -500,9 +501,9 @@ impl QueryTimeAnnotator {
             let mut figure_peek = false;
             let parse_end = if peek_only {
                 ends.get(tok_hi).map_or(text.len(), |&end| end as usize)
-            } else if half_noun > tok_hi {
-                // Show the grammar `de la cirugía` without opening its own filter.
-                ends[half_noun - 1] as usize
+            } else if context_end > tok_hi {
+                // Show the grammar the following noun or relative week as context only.
+                ends[context_end - 1] as usize
             } else if self.is_spanish && (ends_in_h || ends_in_hour_half) {
                 // The next two words can make this a duration: `tras la
                 // dosis`, `diarias` or `luego de`. Keep the original window
