@@ -67,6 +67,45 @@ fn a_negated_range_reads_no_time() {
     assert_eq!((rows, free.as_str()), (vec![], "vuelos nunca 9 11"));
 }
 
+/// The end of the range is read by the English rules of a Spanish query
+/// too, and it stands alone where the two ends make no range.
+#[test]
+fn a_negated_range_leaves_no_end_of_itself() {
+    for from in [
+        "las 9 de la mañana",
+        "las 9 de la noche",
+        "las 9 en punto",
+        "las 9 h",
+        "las 9:30 pm",
+        "las nueve y media",
+        "el mediodía",
+        "navidad",
+        "la semana pasada",
+        "el lunes por la mañana",
+        "el 3 de mayo de 2020 a las 9 de la mañana",
+    ] {
+        for text in [format!("nunca desde {from} hasta las 11:30"), format!("tampoco desde {from} hasta las 11")] {
+            assert_eq!(plan(&text).0, [], "{text}");
+            assert_eq!(document(&text), [], "{text}");
+        }
+    }
+    // A time of its own after the bound is read.
+    for (text, surface, value) in [
+        ("nunca antes de las 9 en 2020", "2020", "2020"),
+        ("nunca antes de las 9 de la noche, salvo a las 11:30", "11:30", "T11:30"),
+        ("nunca antes de las 9 que a las 11:30", "11:30", "T11:30"),
+    ] {
+        let want = [row(surface, value)];
+        assert_eq!(plan(text).0, want, "{text}");
+        assert_eq!(document(text), want, "{text}");
+    }
+    // `más que nunca` compares and bars nothing, before a dotted hour too.
+    for text in ["más que nunca desde 9.30 hasta las 11:30", "más fuerte que nunca a partir de 9.30 hasta 11.30"] {
+        assert_eq!(plan(text).0.len(), 1, "{text}");
+        assert_eq!(plan(text).0, document(text), "{text}");
+    }
+}
+
 #[test]
 fn the_day_of_a_barred_clock_stands_in_a_range() {
     for (text, surface, value) in [
