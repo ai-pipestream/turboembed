@@ -1067,13 +1067,16 @@ In what a release holds:
   check digit has to fit (`dk-cpr` has none) and so does the birth date
   (`nl-bsn` has none); `pl-pesel`, `dk-cpr` and `nl-bsn` need a word for the
   number near it. In a text with several numbers each takes the word that
-  belongs to it, before it or after it (`123456789 (passport), 44051401359
-  (PESEL)`), and digits after a word such as `Serial` or `Batch` are none of
-  these kinds unless they have their own word too. The other kinds are found
-  as before, but for a `phone` with no `+` on the digits of such a number,
-  which gives way to it in packs that have these kinds. The configuration hash of the
-  `eu-identity` and `all-structured` packs changes, and a caller's own kind
-  with one of these names has to be renamed (#5075).
+  belongs to it, before it or after it
+  (`123456789 (passport), 44051401359 (PESEL)`), and digits after a word such
+  as `Serial` or `Batch` are none of these kinds unless they have their own
+  word too. The other kinds are found as before, but for a `phone` with no `+`
+  whose digits are those of such a number. In packs that have these kinds it
+  gives way, and stays in `turbo:pii-candidates` with the reason
+  `RulePrecedence`, whose comments in the C header, the proto and the Java
+  enum name this fourth use. The configuration hash of the `eu-identity` and
+  `all-structured` packs changes, and a caller's own kind with one of these
+  names has to be renamed (#5075).
 
 ### Changed
 

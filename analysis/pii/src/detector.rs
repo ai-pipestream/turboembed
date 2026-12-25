@@ -454,7 +454,7 @@ impl PiiDetector {
         if let Some(min) = self.min_score {
             hits.apply_threshold(min);
         }
-        hits.settle_added(text);
+        hits.settle_added();
         scan_last(&self.scanners, text, &self.window, hits);
     }
 

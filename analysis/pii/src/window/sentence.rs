@@ -171,15 +171,19 @@ pub(super) fn labels_the_last(text: &str, word: &str) -> bool {
 /// words that `between` knows (`nummer er`), as [`super::word_in_front`] finds it. A no-break
 /// space may part them too, and `nr.` ends no sentence.
 pub(crate) fn word_right_before(text: &str, start: usize, between: impl Fn(&str) -> bool) -> Option<(&str, usize)> {
+    let joins = |c: char| {
+        whitespace(c) || matches!(c, ':' | '#' | '=' | '(' | '.' | '\u{b0}' | '\u{ba}' | '\u{a0}' | '\u{202f}')
+    };
+    // A comma or a slash there takes no search.
+    if text[..start].ends_with(|c: char| c.is_ascii_punctuation() && !joins(c)) {
+        return None;
+    }
     let words = words_before(&text[..start], 1 + MAX_BETWEEN);
     let mut next = start;
     for word in words.iter().rev() {
         let from = offset(text, word);
         let gap = &text[from + word.len()..next];
-        let joined = gap.chars().all(|c| {
-            whitespace(c) || matches!(c, ':' | '#' | '=' | '(' | '.' | '\u{b0}' | '\u{ba}' | '\u{a0}' | '\u{202f}')
-        });
-        if !joined || ends_sentence(word, gap) {
+        if !gap.chars().all(joins) || ends_sentence(word, gap) {
             return None;
         }
         if !between(word) {

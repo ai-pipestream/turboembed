@@ -102,7 +102,7 @@ const PHONES: [&str; 76] = [
     "\u{feff}\u{10c}\u{ed}slo telefonu:\u{a0}601 555 012\u{201c}",
 ];
 
-const NOT_PHONES: [&str; 78] = [
+const NOT_PHONES: [&str; 83] = [
     // No word for a phone right before them.
     "22 555 01 23",
     "601 555 012",
@@ -175,7 +175,13 @@ const NOT_PHONES: [&str; 78] = [
     "Tlf. 2024 05 12 14",
     "GSM 4155 550 123",
     "200 gsm 212 245 301",
+    // Something is counted.
+    "Telefon 2400 1080 Pixel",
+    "Telefon 300 400 500 Euro",
+    "Telefon 250 000 001 kr",
+    "Tel. 601 555 012 kg",
     // An amount.
+    "Telefon 601 555 012,500",
     "Tel. 601 555 012,50",
     "Tel. 601 555 012.5",
     // Groups no plan writes.

@@ -1,8 +1,8 @@
 //! The second pass over the candidates: what it adds and what it settles.
 
-use turbo_analysis_layers::{PiiEvidence, PiiKind};
+use turbo_analysis_layers::{PiiEvidence, PiiKind, RejectReason};
 
-use super::{Hit, Hits, strictly_inside};
+use super::{Hit, Hits, Rank};
 use crate::scan::{Extractor, PERSON_NUMBERS};
 
 impl Hits {
@@ -14,7 +14,7 @@ impl Hits {
     /// Counts every candidate from now on as one of the second pass, which
     /// yields to a longer one of either pass.
     pub(crate) const fn begin_second_pass(&mut self) {
-        self.adding = true;
+        self.rank = Rank::Added;
     }
 
     /// Adds a candidate of the second pass with one fact, or none without that
@@ -28,53 +28,52 @@ impl Hits {
         write: impl FnOnce(&mut String),
     ) {
         if self.second_pass {
-            let before = std::mem::replace(&mut self.adding, true);
+            let rank = if PERSON_NUMBERS.contains(kind) { Rank::Person } else { Rank::Added };
+            let before = std::mem::replace(&mut self.rank, rank);
             self.add(start, end, kind, fact, write);
-            self.adding = before;
+            self.rank = before;
         }
     }
 
-    /// Settles what the second pass found against the first: a phone without
-    /// `+` goes where a person's number stands, and an added candidate goes
-    /// where the first pass has its own reading of the same kind.
-    pub(crate) fn settle_added(&mut self, text: &str) {
-        if !self.hits.iter().any(|h| h.added) {
+    /// Rejects an added candidate where the first pass has its own reading of
+    /// the same kind.
+    pub(crate) fn settle_added(&mut self) {
+        // The kinds that the second pass finds with more labels or rules.
+        const SHARED: [PiiKind; 3] = [PiiKind::StreetAddress, PiiKind::PassportNumber, PiiKind::Card];
+        let waits = |h: &Hit| h.rank == Rank::Added && h.rejected.is_none() && SHARED.contains(&h.kind);
+        if !self.hits.iter().any(waits) {
             return;
         }
-        let spans = |keep: &dyn Fn(&Hit) -> bool| {
-            Taken::new(self.hits.iter().filter(|h| h.rejected.is_none() && keep(h)).map(|h| (h.start, h.end)))
-        };
-        // What a caller's list or extractor calls a phone stays one.
-        let phone = |h: &Hit| {
-            let scanned = || self.detectors.get(h.detector).is_some_and(|(id, _)| id == Extractor::Cursor.id());
-            !h.added && h.kind == PiiKind::Phone && !text[h.start as usize..].starts_with('+') && scanned()
-        };
-        let others = spans(&|h| !h.added && !phone(h));
-        let person = |h: &Hit| h.added && PERSON_NUMBERS.contains(h.kind) && !others.encloses(h.start, h.end);
-        let persons = spans(&person);
-        // The kinds that the second pass finds with more labels or rules.
-        let shared = [PiiKind::StreetAddress, PiiKind::PassportNumber, PiiKind::Card];
-        let first = shared.map(|kind| (kind, spans(&|h| !h.added && h.kind == kind)));
-        let goes = |h: &Hit| match h.added {
-            true => first.iter().any(|(kind, taken)| *kind == h.kind && taken.touches(h.start, h.end)),
-            false => phone(h) && persons.touches(h.start, h.end),
-        };
-        let mut goes: Vec<bool> = self.hits.iter().map(goes).collect();
-        goes.reverse();
-        let freed = &mut self.freed;
-        self.hits.retain(|h| {
-            let goes = goes.pop().expect("one answer for each");
-            if goes && !h.added {
-                freed.push((h.start, h.end));
-            }
-            !goes
+        let first = SHARED.map(|kind| {
+            let of_kind = |h: &&Hit| h.rank == Rank::First && h.rejected.is_none() && h.kind == kind;
+            (kind, Taken::new(self.hits.iter().filter(of_kind).map(|h| (h.start, h.end))))
         });
+        for h in self.hits.iter_mut().filter(|h| waits(h)) {
+            if first.iter().any(|(kind, taken)| *kind == h.kind && taken.touches(h.start, h.end)) {
+                h.rejected = Some(RejectReason::RulePrecedence);
+            }
+        }
     }
 
-    /// Where phones stood that gave way to a person's number. The digits beside
-    /// that number may be a phone of their own: `736028/5163 01 99 00 12 34`.
-    pub(crate) fn freed(&self) -> Taken {
-        Taken::new(self.freed.iter().copied())
+    /// Whether candidate `i`, not rejected, is a phone whose digits are those of
+    /// a person's number that becomes a mention: `admitted` answers that for
+    /// one. A phone with a `+` stays, and so does one that a caller's list or
+    /// extractor found, or that has more digits than the number. `run_start` is
+    /// the first candidate with its span, and the candidates are in order.
+    pub(super) fn gives_way(&self, i: usize, run_start: usize, mut admitted: impl FnMut(&Hit) -> bool) -> bool {
+        let phone = &self.hits[i];
+        let digits = |h: &Hit| self.normalized(h).bytes().filter(u8::is_ascii_digit).count();
+        let scanned = || self.detectors.get(phone.detector).is_some_and(|(id, _)| id == Extractor::Cursor.id());
+        phone.kind == PiiKind::Phone
+            && !self.normalized(phone).starts_with('+')
+            && scanned()
+            && self.hits[run_start..].iter().take_while(|h| h.start < phone.end).any(|h| {
+                h.rank == Rank::Person
+                    && h.rejected.is_none()
+                    && h.end <= phone.end
+                    && digits(h) == digits(phone)
+                    && admitted(h)
+            })
     }
 
     /// How many candidates there are.
@@ -116,10 +115,5 @@ impl Taken {
 
     fn touches(&self, start: u32, end: u32) -> bool {
         self.from(start).0 < end
-    }
-
-    /// Whether `start..end` is strictly inside one stretch.
-    fn encloses(&self, start: u32, end: u32) -> bool {
-        strictly_inside(self.from(start), (start, end))
     }
 }

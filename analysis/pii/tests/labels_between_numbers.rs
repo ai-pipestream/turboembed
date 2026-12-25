@@ -12,6 +12,9 @@
 //! `865414089` a made-up tax file number, and the phones and the passport
 //! numbers are made up.
 
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::{PiiDisposition, PiiKind, RejectReason};
+
 mod support;
 
 use support::*;
@@ -199,12 +202,51 @@ fn the_older_kinds_keep_their_labels() {
         "[fi-henkilotunnus:131052-308T] is my hetu: [dk-cpr:070761-4285] is my CPR",
         "Cpr.nr. [dk-cpr:070761-4285], ext. [phone-extension:1234]",
         "Rodn\u{e9} \u{10d}\u{ed}slo [cz-rodne-cislo:736028/5163] [phone:01 99 00 12 34]",
-        "Rodn\u{e9} \u{10d}\u{ed}slo [cz-rodne-cislo:736028/5163] [phone:01 99 00 12 34] (T\u{e9}l.)",
         "Tlf. [phone:22 55 41 23] [fr-siren:732 829 320]",
+        "Tlf. 22 [fr-siren:732 829 320]",
+        "Telefon [phone:601 555 012] (Euro)",
+        "Tlf. [phone:22 55 41 23] [street-address:12 Main Street]",
     ]);
 }
 
-/// A label counts from any distance over blanks and lines to fill in.
+/// A phone goes only where a person's number has all its digits. What the phone
+/// covers of others stays under it.
+#[test]
+fn a_phone_with_more_digits_than_the_number_stays() {
+    let d = wide();
+    for (text, want) in [
+        ("BSN 0 111 222 333", vec![("phone", "0 111 222 333")]),
+        ("BSN 06 111 222 333", vec![("phone", "06 111 222 333")]),
+        ("736028/5163 22 55 01 23 (Telefon)", vec![("cz-rodne-cislo", "736028/5163"), ("phone", "5163 22 55 01")]),
+        (
+            "Rodn\u{e9} \u{10d}\u{ed}slo 736028/5163 01 99 00 12 34 (T\u{e9}l.)",
+            vec![("cz-rodne-cislo", "736028/5163"), ("phone", "5163 01 99 00")],
+        ),
+        ("CPR (0707614285)", vec![("dk-cpr", "0707614285")]),
+        // A card or a street that a word of the second pass finds hides neither.
+        ("Kortnummer, kundenr, CPR: 2105 070761-4285", vec![("card", "2105 070761-4285"), ("dk-cpr", "070761-4285")]),
+        ("Kortnummer 2105 070761-4285", vec![("card", "2105 070761-4285"), ("phone", "070761-4285")]),
+        (
+            "CPR-070761-4285-\u{d8}stergade 12",
+            vec![("street-address", "CPR-070761-4285-\u{d8}stergade 12"), ("dk-cpr", "070761-4285")],
+        ),
+    ] {
+        let rows = rows(&d, text);
+        let found = rows.iter().map(|&(start, end, kind, _)| (kind, &text[start as usize..end as usize]));
+        assert_eq!(found.collect::<Vec<_>>(), want, "{text}");
+    }
+}
+
+/// The phone that gives way is still a row of the candidates.
+#[test]
+fn a_phone_that_gives_way_keeps_its_row() {
+    let (_, candidates) = wide().layer_with_candidates("CPR 070761-4285", ViewId::SOURCE);
+    let phone = candidates.candidates().find(|c| c.kind == PiiKind::Phone).unwrap();
+    assert_eq!(phone.disposition, PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence });
+}
+
+/// A label counts from any distance over blanks and lines to fill in, and past
+/// a long word: a token, or a sentence of Thai.
 #[test]
 fn a_label_far_off_over_blanks() {
     let d = wide();

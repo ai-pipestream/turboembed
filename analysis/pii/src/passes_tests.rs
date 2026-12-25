@@ -1,6 +1,7 @@
 //! The second pass takes nothing away from the first: with it on, every hit of
-//! the first pass is there with its span and kind, but for a phone on whose
-//! digits the number of a person stands.
+//! the first pass is there with its span and kind, but for a phone whose digits
+//! are those of a person's number. So no digit under a hit of the first pass is
+//! under none.
 //!
 //! The lines are made by a seeded generator from two or three numbers with
 //! their labels, in the layouts of sentences, lists and tables. `Hits::default`
@@ -27,12 +28,12 @@ use crate::hits::Hits;
 use crate::scan::PERSON_NUMBERS;
 
 /// Numbers, each with the words that name it.
-const NUMBERS: [(&str, &[&str]); 34] = [
+const NUMBERS: [(&str, &[&str]); 37] = [
     ("01 99 00 12 34", &["T\u{e9}l.", "Phone", "Tel"]),
     ("(202) 555-0143", &["Phone", "Tel.", "Call"]),
     ("+44 20 7946 0958", &["Phone", "Tel."]),
     ("9434765919", &["Mobile", "Tlf."]),
-    ("22 55 01 23", &["Tlf.", "Telefon"]),
+    ("22 55 01 23", &["Tlf.", "Telefon", "Nr telefonu"]),
     ("601 555 012", &["Tel.", "Telefon", "GSM"]),
     ("08-555 01 23", &["Tfn", "Telefon"]),
     ("4111 1111 1111 1111", &["card", "Card no."]),
@@ -48,7 +49,11 @@ const NUMBERS: [(&str, &[&str]); 34] = [
     ("73282932000074", &["SIRET"]),
     ("021000021", &["routing number", "ABA routing", "routing"]),
     ("490154203237518", &["IMEI"]),
-    ("123456789", &["passport", "Passport no."]),
+    ("123456789", &["passport", "Passport no.", "Paszport", "Passnr."]),
+    // Fourteen digits that pass Luhn's check, so a card with its word only. No
+    // issuer has numbers that start with 2105.
+    ("2105 070761-4285", &["Kortnummer", "Betalingskort", "Numer karty"]),
+    ("0 111 222 333", &["BSN", "Tel."]),
     ("86 095 742 719", &["Steuer-ID"]),
     ("86095742719", &["Steuer-ID"]),
     ("986578788855", &["tracking number", "FedEx tracking"]),
@@ -61,6 +66,8 @@ const NUMBERS: [(&str, &[&str]); 34] = [
     ("111222333", &["BSN"]),
     ("736028/5163", &["rodn\u{e9} \u{10d}\u{ed}slo"]),
     ("131052-308T", &["henkil\u{f6}tunnus", "hetu"]),
+    // Its first two digits could be the last pair of a phone.
+    ("12 Main Street", &["address", "adres"]),
     ("10", &["Room", "ul. D\u{142}uga", "Storgatan"]),
 ];
 
@@ -167,31 +174,41 @@ fn found(d: &PiiDetector, text: &str, mut hits: Hits) -> Vec<(u32, u32, PiiKind)
 }
 
 const LINES: usize = 20_000;
-/// The hits of the first pass in them.
-const FIRST: [(&str, u32); 15] = [
-    ("aba-routing", 1481),
-    ("br-cpf", 2737),
-    ("card", 1451),
-    ("de-steuer-id", 2856),
-    ("fr-siren", 1688),
-    ("fr-siret", 1341),
-    ("iban", 1452),
-    ("imei", 1005),
-    ("passport-number", 1072),
-    ("phone", 6894),
-    ("tracking-number", 1425),
-    ("uk-nhs", 2510),
-    ("us-ein", 1353),
-    ("us-itin", 1420),
-    ("us-ssn", 1364),
+/// Lines that the generator hardly ever makes: a phone with the first digits of
+/// something else right after it.
+const CLOSE: [&str; 3] = [
+    "Tlf. 22 55 01 23 12 Main Street",
+    "Tfn 08-555 01 23 12 Main Street, address",
+    "Nr telefonu 601 555 012 12 Main Street",
+];
+/// The hits of the first pass in all of them.
+const FIRST: [(&str, u32); 16] = [
+    ("aba-routing", 1280),
+    ("br-cpf", 2488),
+    ("card", 1340),
+    ("de-steuer-id", 2571),
+    ("fr-siren", 1631),
+    ("fr-siret", 1253),
+    ("iban", 1340),
+    ("imei", 878),
+    ("passport-number", 507),
+    ("phone", 8988),
+    ("street-address", 1324),
+    ("tracking-number", 1235),
+    ("uk-nhs", 2270),
+    ("us-ein", 1289),
+    ("us-itin", 1319),
+    ("us-ssn", 1333),
 ];
 /// The kinds of which the second pass adds at least 30.
-const ADDED: [&str; 9] = [
+const ADDED: [&str; 11] = [
+    "card",
     "cz-rodne-cislo",
     "dk-cpr",
     "fi-henkilotunnus",
     "nl-bsn",
     "no-fodselsnummer",
+    "passport-number",
     "phone",
     "pl-pesel",
     "se-personnummer",
@@ -204,14 +221,19 @@ fn the_second_pass_takes_nothing_away_from_the_first() {
     let mut dice = Dice(0x5075);
     let (mut first, mut added) = (BTreeMap::new(), BTreeMap::new());
     let mut lost = Vec::new();
-    for _ in 0..LINES {
-        let text = dice.line();
+    let close = CLOSE.iter().map(|line| line.to_string());
+    for text in close.chain((0..LINES).map(|_| dice.line())) {
         let one = found(&d, &text, Hits::default());
         let both = found(&d, &text, Hits::for_both_passes());
         for hit in &one {
             *first.entry(hit.2.builtin_name().unwrap()).or_insert(0) += 1;
-            let person = |b: &&(u32, u32, PiiKind)| PERSON_NUMBERS.contains(b.2) && b.0 < hit.1 && hit.0 < b.1;
-            if !both.contains(hit) && !(hit.2 == PiiKind::Phone && both.iter().any(|b| person(&b))) {
+            let digits = |h: &(u32, u32, PiiKind)| {
+                let covered = (h.0..h.1).filter(|&at| text.as_bytes()[at as usize].is_ascii_digit());
+                covered.collect::<Vec<_>>()
+            };
+            let person = |b: &(u32, u32, PiiKind)| PERSON_NUMBERS.contains(b.2) && digits(b) == digits(hit);
+            let may_go = hit.2 == PiiKind::Phone && !text[hit.0 as usize..].starts_with('+');
+            if !both.contains(hit) && !(may_go && both.iter().any(person)) {
                 lost.push((
                     text.clone(),
                     text[hit.0 as usize..hit.1 as usize].to_owned(),
@@ -221,6 +243,9 @@ fn the_second_pass_takes_nothing_away_from_the_first() {
         }
         for hit in both.iter().filter(|hit| !one.contains(hit)) {
             *added.entry(hit.2.builtin_name().unwrap()).or_insert(0) += 1;
+            // A phone of the second pass takes only digits that no other hit has.
+            let apart = |b: &(u32, u32, PiiKind)| b == hit || b.1 <= hit.0 || hit.1 <= b.0;
+            assert!(hit.2 != PiiKind::Phone || both.iter().all(apart), "{text:?}: {both:?}");
         }
     }
     assert!(lost.is_empty(), "{} lost: {:#?}", lost.len(), &lost[..lost.len().min(12)]);

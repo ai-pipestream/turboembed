@@ -310,8 +310,10 @@ confidence tier, the audit report and every policy decision read them.
   inside an allowed span, naming the row whose rule it was; see Allow and
   deny lists),
   `NestedIn { mention }`, `RejectedByRule { reason }` (`LabelRequired`,
-  `Threshold`, or `RulePrecedence` when a candidate yields to a rule
-  or a bare Places city yields to an admitted person span) or
+  `Threshold`, or `RulePrecedence` when a candidate yields to a rule,
+  a bare Places city yields to an admitted person span, a phone to the number
+  of a person on its digits, or a card, passport number or street of the second
+  pass to the first pass's own) or
   `Repeats { mention }`. The layer has no value or normalized column by
   construction, so a suppressed candidate never carries text. `PiiAuditReport::with_candidates` counts suppressed
   candidates per kind from it, and `PiiCandidates::check_against` holds
@@ -984,6 +986,8 @@ out, how many there are, and the label near them.
   `Call 202555014` lacks a digit. Not read: dates in either order
   (`Telefon 15032024`, `Fax 01-02-2024`) and two years (`2019-2020`), amounts
   (`601 555 012,50`), and digits with another number right next to them.
+  A word after the digits that says what they count makes them none:
+  `Telefon 300 400 500 Euro` (`UNITS` in that module, 28 words).
   Opening hours that start with 0 or 2 are told apart only where they are two
   times with 00, 15, 30 or 45 minutes, the earlier one first, and are written
   `08 00 16 00`, `0800-1600` or, from eight in the evening, `2000 2400`; pairs
@@ -1199,11 +1203,32 @@ but for `nl-bsn`, a birth date that a calendar has.
   second pass, so a word such as `CPR` or `BSN`, which are English words of
   first aid and nursing too, takes no `uk-nhs`, `aba-routing`, `fr-siren`,
   `de-steuer-id` or `tracking-number` away. One hit gives way: a `phone` with
-  no `+` on the digits of a person's number (`811228-9874`, `CPR
-  070761-4285`). Digits that pass the checks of two kinds are reported as
-  both, as one CPR number in eleven is after `NHS patient, CPR`.
-  `analysis/pii/src/passes_tests.rs` compares the two passes with the first
-  over 20,000 lines of two and three numbers with their words.
+  no `+` whose digits are those of a person's number (`811228-9874`,
+  `CPR 070761-4285`). It stays in `turbo:pii-candidates`, rejected with
+  `RulePrecedence`. A phone with more digits than the number stays and is the
+  only mention (`BSN 0 111 222 333`), and where the two overlap both are
+  mentions (`736028/5163 22 55 01 23 (Telefon)`), so no digit under a mention
+  of the first pass is left under none. A card or a street of the second pass
+  hides neither a phone nor a person's number inside it
+  (`Kortnummer, CPR: 2105 070761-4285` has a `card` and a `dk-cpr`). Digits
+  that pass the checks of two kinds are reported as both, as one CPR number in
+  eleven is after `NHS patient, CPR`. An allow list is the one exception to
+  all this: a term that the second pass finds as a street,
+  `Gustav Adolfsgatan 5`, also allows a person's name inside it (see [Allow
+  and deny lists](#allow-and-deny-lists)). `analysis/pii/src/passes_tests.rs`
+  compares the two passes with the first over 20,000 lines of two and three
+  numbers with their words.
+- How often a real phone gives way: of 200,000 random numbers in the layout,
+  the check and the date pass for 9.1% as `nl-bsn` (nine digits), 3.7% as
+  `dk-cpr` (11 to 12% of those that start with 0), 2.3% as
+  `it-codice-fiscale`, 1.0% as `cz-rodne-cislo`, 0.7% as `pl-pesel`, 0.6% as
+  `se-personnummer`, 0.1% as `fi-henkilotunnus` and 0.06% as
+  `no-fodselsnummer`. The number also needs its layout and, but for the kinds
+  the table above says are found without one, its word. So near `CPR` or
+  `personnummer` 11 to 12% of ten digits that start with 0 and are written
+  together or after a six-digit area code (`Phone 0707614285 (CPR)`,
+  `CPR 070761 4285`) are a `dk-cpr`, and nine digits after a trunk 0 near
+  `BSN` stay a `phone`.
 - `pl-pesel`, `dk-cpr` and `nl-bsn` have `LabelPolicy::Required` with a
   window of three words. A caller who wants them without a word sets
   `with_label_policy(kind, LabelPolicy::None)`.

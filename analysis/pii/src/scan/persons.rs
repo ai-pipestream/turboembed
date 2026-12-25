@@ -9,9 +9,10 @@
 //! (`201201/1234`). A sentence that names a phone or another country's
 //! number decides against a kind, and one that names none of them leaves the
 //! digits as they are: every candidate here is added to those of the first
-//! pass ([`Hits::add_more`]), and takes the place of a phone only. `dk-cpr` has no check, `nl-bsn` one that
-//! one number in eleven passes, and `pl-pesel` is eleven digits together, as
-//! many other numbers are, so the detector takes those with a label only
+//! pass ([`Hits::add_more`]), and takes the place of a phone with the same
+//! digits only. `dk-cpr` has no check, `nl-bsn` one that one number in eleven
+//! passes, and `pl-pesel` is eleven digits together, as many other numbers are,
+//! so the detector takes those with a label only
 //! ([`crate::window::default_policy`]).
 
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind, PiiKinds};

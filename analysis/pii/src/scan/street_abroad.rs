@@ -228,12 +228,16 @@ pub(super) fn find_more(text: &str, start: usize) -> Option<(usize, usize)> {
     north.or_else(|| street_slavic::find(text, start, at))
 }
 
-/// Whether `before` ends in two words in lower case, or in one that starts the
-/// line. That is so before most numbers of a text (`the end of 2010`), and
-/// every northern or Slavic address has a capital or a full stop there.
+/// Whether `before` ends in two words in lower case, in one that starts the
+/// line, or in a digit. That is so before most numbers of a text (`the end of
+/// 2010`), and every northern or Slavic address has a capital or a full stop
+/// there.
 fn in_running_text(before: &str) -> bool {
     let lower = |b: &[u8]| b.iter().rev().take_while(|c| c.is_ascii_lowercase()).count();
     let b = before.as_bytes();
+    if b.last().is_some_and(u8::is_ascii_digit) {
+        return true;
+    }
     let (head, word) = b.split_at(b.len() - lower(b));
     match head {
         _ if word.is_empty() => false,

@@ -21,7 +21,7 @@ use super::phone::{Cut, Run};
 use super::phone_layout::{self, Written, joined};
 use super::{BUILTIN_VERSION, Extractor};
 use crate::hits::{Hits, Taken};
-use crate::text::{before, on_end, on_number_start};
+use crate::text::{before, on_end, on_number_start, whitespace};
 use crate::window::{WindowConfig, default_labels, is_one_of, starts_a_date, word_right_before, words_after};
 
 const MIN_DIGITS: usize = 8;
@@ -81,6 +81,12 @@ const SHORT_ONLY: [&str; 4] = ["mob", "gsm", "kom\u{f3}rka", "kom\u{f3}rk\u{119}
 const ENGLISH: [&str; 11] =
     ["phone", "telephone", "mobile", "cell", "fax", "call", "dial", "hotline", "helpline", "whatsapp", "my"];
 
+/// Words after a number that counts something.
+const UNITS: [&str; 28] = [
+    "pixel", "pixels", "px", "euro", "euros", "eur", "kr", "nok", "sek", "dkk", "pln", "z\u{142}", "czk", "k\u{10d}",
+    "usd", "dollar", "dollars", "kg", "mb", "gb", "mah", "mhz", "km", "percent", "prozent", "procent", "uhr", "people",
+];
+
 /// Whether eight digits are a date with its year from 1900 to 2099 in front
 /// or at the end (`20240315`, `15032024`, `03152024`), or two such years.
 pub(super) fn like_a_date(d: &[u8]) -> bool {
@@ -104,34 +110,78 @@ fn pairs(number: &str) -> bool {
     matches!(separators[..], [a, b, c] if b == c && (a == b || a == b'-'))
 }
 
+/// The word right before the digits, past words like `number is`, where it says
+/// that they are a phone. `contact` is none here.
+#[derive(Copy, Clone)]
+struct PhoneWord<'t> {
+    word: &'t str,
+    from: usize,
+    /// Whether it is one of [`SHORT_ONLY`].
+    short_only: bool,
+}
+
+impl<'t> PhoneWord<'t> {
+    fn before(text: &'t str, start: usize) -> Option<PhoneWord<'t>> {
+        // Most digits follow other digits or a sign. That takes no search.
+        let blank = |c: char| whitespace(c) || matches!(c, ':' | '#' | '=' | '(' | '.' | '\u{b0}' | '\u{ba}');
+        let near = text[..start].trim_end_matches(|c| blank(c) || matches!(c, '\u{a0}' | '\u{202f}'));
+        if !near.ends_with(char::is_alphabetic) {
+            return None;
+        }
+        let between = |w: &str| is_one_of(w, &phone_layout::BETWEEN) || is_one_of(w, &BETWEEN);
+        let is_label = |w: &str| !w.eq_ignore_ascii_case("contact") && is_one_of(w, default_labels(PiiKind::Phone));
+        // Nor does a word of plain letters between blanks.
+        let head = near.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let word = &near[head.len()..];
+        let plain = !word.is_empty() && head.chars().next_back().is_none_or(whitespace);
+        if plain && !between(word) && !is_label(word) && !is_one_of(word, &SHORT_ONLY) {
+            return None;
+        }
+        let (word, from) = word_right_before(text, start, between)?;
+        let is = |w: &str| word.eq_ignore_ascii_case(w);
+        let mine = || {
+            let next = words_after(&text[from + word.len()..start], 1);
+            is("my") && next.first().is_some_and(|w| w.eq_ignore_ascii_case("number"))
+        };
+        let label = is_label(word);
+        let short_only = is_one_of(word, &SHORT_ONLY);
+        (label || short_only || mine()).then_some(PhoneWord { word, from, short_only })
+    }
+
+    fn is(&self, word: &str) -> bool {
+        self.word.eq_ignore_ascii_case(word)
+    }
+}
+
 /// The digits of one candidate in their text, and what else stands there.
 struct Candidate<'t> {
     text: &'t str,
     start: usize,
     end: usize,
+    word: PhoneWord<'t>,
     written: Written<'t>,
     taken: &'t Taken,
-    /// Whether a phone stood here that gave way to a person's number.
-    freed: bool,
 }
 
-impl<'t> Candidate<'t> {
+impl Candidate<'_> {
     fn is_phone(&self) -> bool {
-        if joined(self.text, self.start, self.end) || self.next_to_a_number() {
-            return false;
-        }
         let d = self.written.digits;
         let together = self.written.breaks & !1 == 0;
         let short = d.len() <= MAX_DIGITS;
         let written = match (short, together) {
             (true, _) if self.is_amount() => false,
-            (true, true) => d[0] != b'1' && !d.starts_with(b"00") && !like_a_date(d),
+            (true, true) => {
+                d[0] != b'1' && !d.starts_with(b"00") && !like_a_date(d) && !is_one_of(self.word.word, &ENGLISH)
+            }
             (true, false) => self.in_a_plan(),
+            (false, _) if self.word.short_only => false,
             (false, true) => self.written.can_be_dialled(),
             (false, false) => self.written.no_single_digits() && !self.written.starts_with_date(),
         };
-        (written && self.named(short, short && together) && !(short && self.is_another_number()))
-            || (self.freed && !short && self.written.is_phone(self.text, self.start, self.end))
+        written
+            && !joined(self.text, self.start, self.end)
+            && !self.next_to_a_number()
+            && !(short && self.is_another_number())
     }
 
     /// Whether the groups are those of a plan, and no date and no hours.
@@ -157,34 +207,11 @@ impl<'t> Candidate<'t> {
             && !d.ends_with(b"000000")
     }
 
-    /// Whether the last word before the digits is a phone label of one word
-    /// or `my number`. `contact` is none here. [`SHORT_ONLY`] counts for
-    /// `short` numbers, and [`ENGLISH`] not for `mistyped` ones.
-    fn named(&self, short: bool, mistyped: bool) -> bool {
-        let Some((word, from)) = self.word() else { return false };
-        if mistyped && is_one_of(word, &ENGLISH) {
-            return false;
-        }
-        if word.eq_ignore_ascii_case("my") {
-            let next = words_after(&self.text[from + word.len()..], 1);
-            return next.first().is_some_and(|w| w.eq_ignore_ascii_case("number"));
-        }
-        let label = is_one_of(word, default_labels(PiiKind::Phone)) && !word.eq_ignore_ascii_case("contact");
-        label || (short && is_one_of(word, &SHORT_ONLY))
-    }
-
-    /// The last word before the digits, past words like `number is`, and where
-    /// it starts.
-    fn word(&self) -> Option<(&'t str, usize)> {
-        word_right_before(self.text, self.start, |w| is_one_of(w, &phone_layout::BETWEEN) || is_one_of(w, &BETWEEN))
-    }
-
     /// Whether the word is one that these digits do not answer: `TFN 865 414
     /// 089` is a tax file number in Australia, `GSM 2100 1900` names radio bands
     /// and `80 gsm 210 297 420` weights of paper. A Swedish number after `Tfn`
     /// starts with 0.
     fn is_another_number(&self) -> bool {
-        let Some((word, from)) = self.word() else { return false };
         let d = self.written.digits;
         let round = || {
             let ends = self.written.groups().scan(0, |end, size| {
@@ -193,8 +220,9 @@ impl<'t> Candidate<'t> {
             });
             ends.map(|end| d[end - 1]).all(|last| last == b'0')
         };
-        (word.eq_ignore_ascii_case("tfn") && d[0] != b'0')
-            || (word.eq_ignore_ascii_case("gsm") && (round() || self.weighs(from)))
+        (self.word.is("tfn") && d[0] != b'0')
+            || (self.word.is("gsm") && (round() || self.weighs(self.word.from)))
+            || self.is_counted()
     }
 
     /// Whether two or three digits stand alone before `from`, and are no part
@@ -217,6 +245,13 @@ impl<'t> Candidate<'t> {
             && !starts_a_date(self.text, next)
     }
 
+    /// Whether a word right after the digits says what they count: `Telefon 2400
+    /// 1080 Pixel`, `Telefon 300 400 500 Euro`.
+    fn is_counted(&self) -> bool {
+        let Some(rest) = self.text[self.end..].strip_prefix([' ', '\u{a0}', '\u{202f}']) else { return false };
+        words_after(rest, 1).first().is_some_and(|w| rest.starts_with(w) && is_one_of(w, &UNITS))
+    }
+
     /// A full stop and a digit follow, or a comma and up to three digits:
     /// `601 555 012,50`. After more digits the comma parts the cells of a table.
     fn is_amount(&self) -> bool {
@@ -230,7 +265,7 @@ impl<'t> Candidate<'t> {
 /// the extensions after them, where no candidate of `hits` stands.
 pub(super) fn scan(text: &str, window: &WindowConfig, extensions: bool, hits: &mut Hits) {
     let b = text.as_bytes();
-    let (taken, freed) = (hits.taken(), hits.freed());
+    let taken = hits.taken();
     let mut run = Run::default();
     let mut found = Vec::new();
     let mut i = 0;
@@ -243,12 +278,17 @@ pub(super) fn scan(text: &str, window: &WindowConfig, extensions: bool, hits: &m
         }
         // Past this group, unless a phone ends further on.
         i = digit + b[digit..].iter().take_while(|c| c.is_ascii_digit()).count();
+        // Too few digits need no word.
+        let near = b[digit..from.min(b.len())].iter().take_while(|c| c.is_ascii_digit() || b" -()".contains(c));
+        if near.filter(|c| c.is_ascii_digit()).take(MIN_DIGITS).count() < MIN_DIGITS {
+            continue;
+        }
+        let Some(word) = PhoneWord::before(text, digit) else { continue };
         let mut phone_from = |start: usize| {
             if !on_number_start(text, start) {
                 return None;
             }
             run.read(&b[..from.min(b.len())], start);
-            let freed = freed.after(start).0 <= start;
             // `Tlf. 22 55 01 23 05/12/24`: a date is no part of it.
             let dated = |cut: &&Cut| b.get(cut.end) == Some(&b' ') && starts_a_date(text, cut.end + 1);
             let last = run.cuts.iter().find(dated).map_or(text.len(), |cut| cut.end);
@@ -261,7 +301,7 @@ pub(super) fn scan(text: &str, window: &WindowConfig, extensions: bool, hits: &m
                     && !text[start + 1..end].contains('(')
                     && !text[..end].ends_with(')')
                     && on_end(text, end)
-                    && Candidate { text, start, end, written, taken: &taken, freed }.is_phone()
+                    && Candidate { text, start, end, word, written, taken: &taken }.is_phone()
             });
             phone.map(|cut| (start, cut.end))
         };
