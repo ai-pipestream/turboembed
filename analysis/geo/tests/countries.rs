@@ -189,6 +189,21 @@ fn a_nationality_word_in_a_name_and_a_country_beside_one_are_written() {
     assert_eq!(names, ["Council of Australian Cities", "Australian", "Oslo-", "Norway"]);
 }
 
+/// The tokenizer keeps `Australia's` in one token, so no token is inside the
+/// name.
+#[test]
+fn a_name_before_an_apostrophe_has_the_token_it_is_in() {
+    let text = "Australia's coal, New Zealand's wool and Norway.";
+    let doc = after(CountryAnnotator::new(), text, TagSet::new("other", &["location"]), &[]);
+    let (entities, tokens) = (doc.get::<Entities>().unwrap(), doc.get::<Tokens>().unwrap());
+    let words = |i: usize| -> Vec<&str> {
+        let range = entities.tokens[i];
+        range.iter().map(|ix| &text[tokens.spans.get(ix).range()]).collect()
+    };
+    let words: Vec<Vec<&str>> = (0..entities.tokens.len()).map(words).collect();
+    assert_eq!(words, [vec!["Australia's"], vec!["New", "Zealand's"], vec!["Norway"]]);
+}
+
 #[test]
 fn the_labels_of_the_other_step_keep_their_concepts() {
     let concept = TagConcept::new(Some("http://example.org/Person"), None::<&str>);

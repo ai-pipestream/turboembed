@@ -187,7 +187,8 @@ impl Annotator for CountryAnnotator {
                 }
             }
             out.spans.push(mention.span);
-            out.tokens.push(tokens.spans.within(mention.span));
+            // The tokenizer keeps `Australia's` in one token.
+            out.tokens.push(tokens.spans.overlapping_range(mention.span));
             out.kind.push(kind);
             out.score.push(mention.score);
         }
