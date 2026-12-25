@@ -352,6 +352,27 @@ fn a_file_with_an_unknown_token_needs_a_special_unk() {
     std::fs::remove_file(path).unwrap();
 }
 
+/// A null file token drops missing bytes upstream, so a manifest unknown
+/// token cannot stand in for it when the vocabulary lacks byte pieces.
+#[test]
+fn a_file_without_an_unknown_token_refuses_a_special_unk_when_bytes_are_missing() {
+    let (mut m, path) = without_bytes("unk-null-special");
+    m["tokenizer"]["special_tokens"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "role": "SPECIAL_UNK", "content": "<unk>", "id": 3 }));
+    m["tokenizer"]["added_tokens"] = json!([]);
+    let f = fixture("unk-null-special", m, &path);
+    f.write();
+    let bundle = turbo::bundle::Bundle::open(&f.dir).unwrap();
+    let e = match turbo::tokenizer::Tokenizer::load(&bundle) {
+        Ok(_) => panic!("a manifest unknown token was accepted with a null file token"),
+        Err(e) => e.to_string(),
+    };
+    assert!(e.contains("model.unk_token is null"), "{e}");
+    std::fs::remove_file(path).unwrap();
+}
+
 /// GPT-2's and RoBERTa's own tokenizer files, from the directory
 /// TURBO_BPE_FILES names: gpt2/tokenizer.json and
 /// roberta-base/tokenizer.json.

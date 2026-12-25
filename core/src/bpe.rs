@@ -130,6 +130,11 @@ impl Bpe {
             let mut buf = [0u8; 4];
             *id = vocab.get(&*chars[b].encode_utf8(&mut buf)).copied().unwrap_or(NONE);
         }
+        if unk_id.is_some() && model["unk_token"].is_null() && byte_ids.contains(&NONE) {
+            return Err(invalid(format!(
+                "{file}: model.unk_token is null, but manifest.json has SPECIAL_UNK and the vocabulary lacks bytes"
+            )));
+        }
         Ok(Bpe {
             pieces,
             vocab,
