@@ -1,0 +1,292 @@
+//! Street addresses as Swedish, Danish, Norwegian, Finnish, Polish and
+//! Czech texts write them, and text that only looks like one. The house
+//! numbers are made up, and the streets are common names of streets.
+
+mod support;
+
+use support::*;
+use turbo_pii::{Extractor, Pack, PiiDetector, PiiKind};
+
+/// The text with its address in brackets.
+const NORDIC: [&str; 62] = [
+    // Swedish.
+    "Jag bor p\u{e5} [Storgatan 5].",
+    "[Storgatan 5], 111 23 Stockholm",
+    "[Sveav\u{e4}gen 44]",
+    "Vi bor p\u{e5} [Drottninggatan 12 B] i Stockholm.",
+    "[Drottninggatan 12B], 111 51 Stockholm",
+    "[Norra Hamngatan 14], G\u{f6}teborg",
+    "[Vasagatan 5 lgh 1102]",
+    "[Storgatan 11-13] och [Kungsgatan 2]",
+    "[Olof Palmes gata 5]",
+    "[Folke Bernadottes v\u{e4}g 7]",
+    "[Kyrkogr\u{e4}nden 3]",
+    "[Stortorget 7], 111 29 Stockholm",
+    "[Stortorget 7], SE-111 29 Stockholm",
+    "Adress: [Stortorget 7]",
+    "[Ringv\u{e4}gen 100]",
+    "[STORGATAN 5], STOCKHOLM",
+    "Butiken p\u{e5} [Storgatan 5] \u{e4}r st\u{e4}ngd.",
+    // Danish.
+    "[\u{d8}stergade 12], 1100 K\u{f8}benhavn K",
+    "[\u{d8}stergade 12]",
+    "Jeg bor p\u{e5} [N\u{f8}rrebrogade 14, 2. th].",
+    "[N\u{f8}rrebrogade 14, st. tv], 2200 K\u{f8}benhavn N",
+    "[N\u{f8}rrebrogade 14 1. mf]",
+    "[Strandvejen 12]",
+    "[Jagtvej 69 B]",
+    "[Store Kongensgade 40]",
+    "[Magstr\u{e6}de 7]",
+    "[H.C. \u{d8}rsteds Vej 50]",
+    "[Frederiksberg All\u{e9} 5], 1820 Frederiksberg",
+    "[Nytorv 5], 1450 K\u{f8}benhavn K",
+    // Norwegian.
+    "Jeg bor i [Karl Johans gate 22].",
+    "[Karl Johans gate 22]",
+    "[Storgata 5], 0155 Oslo",
+    "[Storgata 5]",
+    "[Kirkeveien 3]",
+    "[R\u{e5}dhusgaten 5 A]",
+    "Kontoret i [Kongens gate 5] er stengt.",
+    "[Kongens gate 5], 0153 Oslo",
+    "Adresse: [Kongens gate 5]",
+    "[St. Olavs gate 21], N-0165 Oslo",
+    "[Olav Kyrres vei 5]",
+    "[Ringveien 3], 0368 Oslo",
+    // Finnish.
+    "[H\u{e4}meenkatu 12 A 4], 33100 Tampere",
+    "[H\u{e4}meenkatu 12 A 4]",
+    "Asun osoitteessa [Mannerheimintie 12 A 3].",
+    "[Mannerheimintie 12 A 3]",
+    "[Mannerheimintie 12]",
+    "[H\u{e4}meentie 5]",
+    "[Turuntie 5], 00100 Helsinki",
+    "[Turuntie 5 B 12]",
+    "Osoite: [Koulutie 5]",
+    "[Koivukuja 5]",
+    "[Mets\u{e4}polku 5 B]",
+    "[Pohjoisesplanadi 5]",
+    "[Kauppatori 5], 20100 Turku",
+    "[It\u{e4}inen Pitk\u{e4}katu 5]",
+    "Kauppa sijaitsee osoitteessa [H\u{e4}meenkatu 12] ja on auki.",
+    // Offsets: a byte order mark and no-break spaces.
+    "\u{feff}[\u{d8}stergade\u{a0}12],\u{a0}1100\u{a0}K\u{f8}benhavn\u{a0}K",
+    "\u{feff}\u{c5}sa, [Sveav\u{e4}gen\u{a0}44\u{a0}B]\u{feff}",
+    "\u{feff}P\u{e4}iv\u{e4}\u{e4}: [H\u{e4}meenkatu\u{202f}12\u{a0}A\u{a0}4]\u{201d}",
+    // Two in one text, with a German and an English one.
+    "[Lindenstra\u{df}e 5] und [Storgatan 5]",
+    "[7 Savile Row] and [Karl Johans gate 22]",
+    "[Karl Johans gate 22] and gate 22",
+];
+
+const SLAVIC: [&str; 38] = [
+    // Polish.
+    "[ul. Marsza\u{142}kowska 12], 00-590 Warszawa",
+    "Mieszkam przy [ul. Marsza\u{142}kowskiej 12 m. 4].",
+    "Adres: [ul. D\u{142}uga 7], 00-238 Warszawa.",
+    "[ul. D\u{142}uga 7 m. 4]",
+    "[ul. D\u{142}uga 7 lok. 4]",
+    "[ul. D\u{142}uga 7/4]",
+    "[ul. D\u{142}uga 7a/4], Krak\u{f3}w",
+    "[ul.D\u{142}uga 7]",
+    "[Ul. D\u{142}uga 7] jest zamkni\u{119}ta.",
+    "[al. Jerozolimskie 44]",
+    "[al. Jana Paw\u{142}a II 12]",
+    "[pl. Zbawiciela 1]",
+    "[pl. Zbawiciela 1 m. 5]",
+    "[ul. 3 Maja 5]",
+    "[ul. 11 Listopada 12]",
+    "[ul. gen. Andersa 5]",
+    "[ul. \u{15b}w. Jana 5]",
+    "[ul. J. S\u{142}owackiego 5]",
+    "Sklep przy [ulicy D\u{142}ugiej 7] w Krakowie",
+    "[ulica D\u{142}uga 7]",
+    "[Aleje Jerozolimskie 44]",
+    "na [placu Zbawiciela 1]",
+    "[ul. D\u{142}uga 7] i [ul. Kr\u{f3}tka 2]",
+    // Czech and Slovak.
+    "[V\u{e1}clavsk\u{e9} n\u{e1}m\u{11b}st\u{ed} 1], 110 00 Praha",
+    "[n\u{e1}m\u{11b}st\u{ed} M\u{ed}ru 5], 120 00 Praha 2",
+    "[n\u{e1}m. M\u{ed}ru 5], 120 00 Praha 2",
+    "[N\u{e1}rodn\u{ed} t\u{159}\u{ed}da 5], 110 00 Praha 1",
+    "[Smetanovo n\u{e1}b\u{159}e\u{17e}\u{ed} 12], 110 00 Praha",
+    "[Vinohradsk\u{e1} 12], 120 00 Praha 2",
+    "[Vinohradsk\u{e1} 1234/12], 120 00 Praha 2",
+    "[Karlova 5], 110 00 Praha 1",
+    "Bydl\u{ed}m na adrese [Vinohradsk\u{e1} 12], Praha.",
+    "Adresa: [V\u{e1}clavsk\u{e9} n\u{e1}m\u{11b}st\u{ed} 1]",
+    "[ulice Hlavn\u{ed} 5], Brno",
+    "v [ulici Hlavn\u{ed} 5]",
+    "[Hlavn\u{e1} ulica 12], Bratislava",
+    // Offsets.
+    "\u{feff}\u{141}\u{f3}d\u{17a}, [ul.\u{a0}\u{17b}eromskiego\u{a0}5\u{a0}m.\u{a0}4]\u{201d}",
+    "\u{feff}\u{158}\u{ed}p: [V\u{e1}clavsk\u{e9}\u{a0}n\u{e1}m\u{11b}st\u{ed}\u{a0}1],\u{a0}110 00\u{a0}Praha",
+];
+
+const NOT_FOUND: [&str; 105] = [
+    // Counts, measures, times and years after a street.
+    "P\u{e5} Storgatan 12 personer skadades",
+    "Storgatan 30 km/h",
+    "Storgatan 12.30",
+    "Storgatan 12:30",
+    "Storgatan 1950",
+    "Storgatan 2010 och Kungsgatan 2011",
+    "Storgatan 5%",
+    "Storgatan 5 miljoner",
+    "Storgatan 5 10 personer",
+    "I N\u{f8}rregade 12 mennesker",
+    "H\u{e4}meenkatu 12 henkil\u{f6}\u{e4}",
+    "Stortorget 7",
+    "Stortorget 5 personer",
+    "ul. D\u{142}uga 7 os\u{f3}b",
+    "ul. D\u{142}uga 1939",
+    "ul. D\u{142}uga 7 m d\u{142}ugo\u{15b}ci",
+    "ul. D\u{142}uga 12.30",
+    // Numbered roads and railways.
+    "Riksv\u{e4}gen 40",
+    "Riksv\u{e4}g 40",
+    "L\u{e4}nsv\u{e4}g 222",
+    "J\u{e4}rnv\u{e4}gen 5",
+    "Motorv\u{e4}gen 4",
+    "Hovedvej 11",
+    "Motorvejen 5",
+    "Ringvej 3",
+    "Ring 3",
+    "Riksvei 4",
+    "Fylkesvei 120",
+    "Maantie 40",
+    "Valtatie 3",
+    // The kind of street with no name.
+    "Gatan 5",
+    "V\u{e4}gen 5",
+    "Vejen 12",
+    "Gata 5",
+    "Katu 5",
+    "Tie 5",
+    "En gata 5",
+    "ulica 7",
+    "ul. 7",
+    "ul. 12, 5",
+    "n\u{e1}m\u{11b}st\u{ed} 5",
+    // Airport gates, and streets whose name ends in `gate`.
+    "Gate 22",
+    "gate 22",
+    "The flight leaves from gate 22.",
+    "At Gate 22",
+    "Dallas gate 22",
+    "Las Vegas gate 22",
+    "Delta's gate 22",
+    "United Airlines gate 22",
+    "I am at Dulles gate 22 now.",
+    "Watergate 2",
+    "Bishopsgate 22",
+    // Words of other languages in the same letters.
+    "Vakantie 5",
+    "Vakantie 2012",
+    "Politie 12",
+    "Editie 3",
+    "Partie 3",
+    "Garantie 5",
+    "Sortie 5",
+    "Katie 5",
+    "Auntie 5",
+    "Brigade 5",
+    "Panzerbrigade 21",
+    "Renegade 3",
+    "Regata 5",
+    "Fregata 5",
+    "Masterplan 5",
+    "Masterplan 5, 2010 Edition",
+    "Business Plan 5, 1234 Main",
+    "Norvegen 5",
+    "Genvej 2",
+    "Paul all\u{e9} 5",
+    // Abbreviations of other words.
+    "Smith et al. Nature 5",
+    "Smith et al. Science 12, 55",
+    "pl. 12",
+    "al. 5",
+    "UL 94",
+    "UL Listed 5",
+    "goose, pl. geese 3",
+    "cons\u{fa}ltese al. 5",
+    // Czech without a postal code, and other names before a number.
+    "Vinohradsk\u{e1} 12",
+    "Bydl\u{ed} v Praze 5",
+    "Praha 5",
+    "Sparta 3, Slavia 2",
+    "V\u{e1}clavsk\u{e9} n\u{e1}m\u{11b}st\u{ed} 1",
+    "N\u{e1}rodn\u{ed} 5",
+    "Druh\u{e1} 12, 120 lid\u{ed}",
+    "5. t\u{159}\u{ed}da 3",
+    // Lower case, a hyphen, and digits that go on.
+    "p\u{e5} storgatan 5",
+    "E4-v\u{e4}gen 10",
+    "Storgatan-5",
+    "Storgatan 12345",
+    "Storgatan 05",
+    "Storgatan 5/6/2010",
+    "ul. D\u{142}uga 7/9/2010",
+    "ul. D\u{142}uga 12345",
+    "ul. D\u{142}uga, 7 dni",
+    "D\u{142}uga 7 Maja 5",
+    "ul. d\u{142}uga 7",
+    "Storgatan",
+    "Karl Johans gate",
+    "Mannerheimintie",
+    "12",
+    "12 A 4",
+    "33100 Tampere",
+];
+
+fn streets() -> PiiDetector {
+    only(Extractor::UsAddress, &[PiiKind::StreetAddress])
+}
+
+#[track_caller]
+fn assert_addresses(sources: &[&str]) {
+    let d = streets();
+    let mut wrong = Vec::new();
+    for source in sources {
+        let text = source.replace(['[', ']'], "");
+        let want: Vec<&str> = source.split('[').skip(1).map(|s| s.split(']').next().unwrap()).collect();
+        let found = covered(&d, &text);
+        if found != want {
+            wrong.push((source, found.join(" | ")));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn swedish_danish_norwegian_and_finnish_addresses() {
+    assert_addresses(&NORDIC);
+}
+
+#[test]
+fn polish_and_czech_addresses() {
+    assert_addresses(&SLAVIC);
+}
+
+#[test]
+fn numbers_after_a_name_that_are_no_house() {
+    let d = streets();
+    let wrong: Vec<_> = NOT_FOUND.iter().map(|text| (text, covered(&d, text))).filter(|(_, c)| !c.is_empty()).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn an_address_and_a_phone_in_one_line() {
+    let text = "Storgatan 5, 111 23 Stockholm, tel. 08-555 01 23; ul. D\u{142}uga 7 m. 4, tel. 22 555 01 23";
+    let d = pack(Pack::AllStructured);
+    let found: Vec<_> = kinds(&d, text).into_iter().zip(covered(&d, text)).collect();
+    assert_eq!(
+        found,
+        [
+            ("street-address", "Storgatan 5"),
+            ("phone", "08-555 01 23"),
+            ("street-address", "ul. D\u{142}uga 7 m. 4"),
+            ("phone", "22 555 01 23"),
+        ]
+    );
+}

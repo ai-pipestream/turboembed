@@ -1340,6 +1340,11 @@ In what a release holds:
   when it passed their check. `Mit CPR-nummer er 320161-4285` is no `phone`
   any more, nor are other digits laid out as a birth date and a serial
   number after a word for a person's number (#5075).
+- PII: `street-address` finds Swedish, Danish, Norwegian and Finnish streets
+  by their ending (`Storgatan 5`, `Østergade 12`, `Karl Johans gate 22`,
+  `Hämeenkatu 12 A 4`), Polish ones after `ul.`, `al.` or `pl.` (`ul. Długa
+  7 m. 4`), and Czech ones with a postal code or a word for an address
+  (`Václavské náměstí 1, 110 00 Praha`) (#5075).
 - On a bundle without a token split head, the part-of-speech (`pos` and
   `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
   `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a

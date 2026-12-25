@@ -1190,7 +1190,33 @@ to a trained head.
     `Road`, `Avenue` or `Lane`. The number has a letter, or two or three
     digits at the end of the phrase, so `A Nightmare on Elm Street 2` and
     `Main Street 11 years ago` are no addresses.
+  - Swedish, Danish, Norwegian and Finnish
+    (`analysis/pii/src/scan/street_north.rs`): a capitalized name that ends
+    in `gatan`, `vägen`, `gränd`, `gade`, `vej`, `stræde`, `gata`, `gaten`,
+    `veien`, `katu`, `kuja`, `polku` or `esplanadi`, then the number
+    (`Storgatan 5`, `Østergade 12`, `Storgata 5`), or `gata`, `väg`, `vej`
+    or `vei` after a genitive (`Olof Palmes gata 5`). A Danish floor and
+    side (`14, 2. th`), a Finnish flat (`12 A 4`) and a Swedish `lgh 1102`
+    belong to the address. Endings that other words share need a postal
+    code of the country and a city, or a word such as `Adress:`: `torget`,
+    `plan`, `stigen`, `plads`, `plass`, `torv`, `bakken`, `tori`, `ranta`
+    and more. `tie` needs a name in `-in` or with `ä` or `ö`, a flat, or a
+    postal code, because `Vakantie 5` is Dutch. `Kongens gate 5` needs `i`,
+    `på` or `ved` before it or a postal code, because `Dallas gate 5` is at
+    an airport; `Karl Johans gate 22` is taken without. Numbered roads
+    (`Riksvägen 40`, `Ringvej 3`) are no addresses.
+  - Polish (`analysis/pii/src/scan/street_slavic.rs`): `ul.`, `al.`, `pl.`,
+    or `ulica`, `aleja` and `plac` in the cases a sentence uses, then one to
+    four capitalized words and the number (`ul. Długa 7 m. 4`, `al.
+    Jerozolimskie 44`, `ul. 3 Maja 5`). A flat after `m.` or `lok.` belongs
+    to the address.
+  - Czech and Slovak: a name before or after `ulice` or `ulica`
+    (`Hlavná ulica 12`). Other names, those with `náměstí`, `třída` or
+    `nábřeží` too, need a postal code and a city after the number
+    (`Václavské náměstí 1, 110 00 Praha`) or a word such as `adrese` before
+    them. `Vinohradská 12` with neither is not found.
   - Not found: `Baker Street 5`, `Marktplatz 3` with no postal code,
+    `Stortorget 7` with no postal code, `Długa 7` without `ul.`,
     `Via Roma 12` with no sign of an address near it, and any name that is
     all lower case, except after `rue de la`, `rue du` and `rue des`.
   In 109,808 sentences of the UD treebanks German GSD, French GSD, Spanish
@@ -1200,6 +1226,11 @@ to a trained head.
   Montréal`). The Italian treebank is small and holds none. The last two
   forms, English names before a number and German prepositions, add nothing
   there, nor in 71 MB of English text (EWT, MASC and LitBank).
+  The Nordic, Polish and Czech forms add 18 mentions in UD treebanks of 28
+  languages and nothing in the English texts: Danish DDT 7, Swedish
+  Talbanken 4, Norwegian Bokmål 4, Finnish FTB 2 and Slovenian SSJ 1
+  (`ulica` is Slovenian too). All were read by hand, and each is an address.
+  Polish and Czech were not measured on running text of their own.
 
 `age` is low severity and `street-address` medium; both are suggested a
 label rewrite and are masked keeping separators. Neither needs a label

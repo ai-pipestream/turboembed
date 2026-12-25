@@ -32,6 +32,8 @@ mod reference;
 mod secrets;
 mod state;
 mod street_abroad;
+mod street_north;
+mod street_slavic;
 mod url;
 mod us;
 mod us_labelled;

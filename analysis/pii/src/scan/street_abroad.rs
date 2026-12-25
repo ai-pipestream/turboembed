@@ -17,8 +17,13 @@
 //! 221B`) needs a letter or two digits, and the end of the phrase after
 //! them, because `Elm Street 2` is a film and `Main Street 11 years ago`
 //! counts years.
+//!
+//! Swedish, Danish, Norwegian and Finnish addresses are in
+//! [`super::street_north`], Polish and Czech ones in
+//! [`super::street_slavic`].
 
 use super::address::{capitalized, space};
+use super::{street_north, street_slavic};
 use crate::text::{before, letter_or_digit, on_end, on_word_start};
 use crate::window::is_one_of;
 
@@ -134,13 +139,13 @@ fn postal_city(text: &str, at: usize) -> bool {
 }
 
 /// A year is no house number, unless a postal code follows.
-fn like_a_year(digits: &str) -> bool {
+pub(super) fn like_a_year(digits: &str) -> bool {
     digits.len() == 4 && (digits.starts_with("19") || digits.starts_with("20"))
 }
 
 /// The end of the house number at `start`: up to four digits, a second
 /// number after a hyphen (`11-13`) and a letter (`7a`).
-fn house(text: &str, start: usize) -> Option<usize> {
+pub(super) fn house(text: &str, start: usize) -> Option<usize> {
     let b = text.as_bytes();
     let run = |at: usize| b[at..].iter().take(MAX_HOUSE_DIGITS + 1).take_while(|c| c.is_ascii_digit()).count();
     let n = run(start);
@@ -161,7 +166,7 @@ fn house(text: &str, start: usize) -> Option<usize> {
 }
 
 /// The word of letters, digits, `'` and single hyphens at `at`.
-fn word(text: &str, at: usize) -> Option<&str> {
+pub(super) fn word(text: &str, at: usize) -> Option<&str> {
     let rest = &text[at..];
     let mut end = 0;
     let mut joined = true;
@@ -179,7 +184,7 @@ fn word(text: &str, at: usize) -> Option<&str> {
 }
 
 /// Where such a word that ends at `end` starts.
-fn word_before(text: &str, end: usize) -> Option<usize> {
+pub(super) fn word_before(text: &str, end: usize) -> Option<usize> {
     let mut from = end;
     while let Some(c) = before(text, from) {
         if !(letter_or_digit(c) || matches!(c, '\'' | '\u{2019}' | '-')) {
@@ -191,13 +196,16 @@ fn word_before(text: &str, end: usize) -> Option<usize> {
 }
 
 /// The byte where one space that ends at `end` starts.
-fn space_before(text: &str, end: usize) -> Option<usize> {
+pub(super) fn space_before(text: &str, end: usize) -> Option<usize> {
     before(text, end).filter(|c| matches!(c, ' ' | '\u{a0}' | '\u{202f}')).map(|c| end - c.len_utf8())
 }
 
 /// The address whose house number starts at `start`: where it starts and
 /// ends.
 pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
+    if let Some(found) = street_north::find(text, start).or_else(|| street_slavic::find(text, start)) {
+        return Some(found);
+    }
     let end = house(text, start)?;
     let digits = &text[start..end];
     let postal = postal_city(text, end);
