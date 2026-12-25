@@ -41,16 +41,17 @@ fn is_short_date(year: u32, month: u32, day: u32) -> bool {
 /// under the weights 1, 3, 7, 9 modulo 10. The month has 20 added for births
 /// from 2000 to 2099. Births before 1900 and after 2099 are refused.
 pub fn pesel(d: &[u8; 11]) -> bool {
-    if !all_digits(d) {
-        return false;
-    }
+    all_digits(d) && pesel_date(d) && weighted(d, &[1, 3, 7, 9, 1, 3, 7, 9, 1, 3, 1]).is_multiple_of(10)
+}
+
+/// Whether the digits of a PESEL start with a date.
+pub(crate) fn pesel_date(d: &[u8]) -> bool {
     let (year, month, day) = (value(&d[..2]), value(&d[2..4]), value(&d[4..6]));
-    let born = match month {
+    match month {
         1..=12 => is_date(1900 + year, month, day),
         21..=32 => is_date(2000 + year, month - 20, day),
         _ => false,
-    };
-    born && weighted(d, &[1, 3, 7, 9, 1, 3, 7, 9, 1, 3, 1]).is_multiple_of(10)
+    }
 }
 
 /// A Swedish personnummer of 10 digits, or of 12 with the century: the date
@@ -61,14 +62,19 @@ pub fn personnummer(d: &[u8]) -> bool {
         return false;
     }
     let short = &d[d.len() - 10..];
+    personnummer_date(d) && &short[6..9] != b"000" && luhn::valid(short)
+}
+
+/// Whether the 10 or 12 digits of a personnummer start with a date.
+pub(crate) fn personnummer_date(d: &[u8]) -> bool {
+    let short = &d[d.len() - 10..];
     let (year, month, day) = (value(&short[..2]), value(&short[2..4]), value(&short[4..6]));
     let day = if day > 60 { day - 60 } else { day };
-    let born = match value(&d[..d.len() - 10]) {
+    match value(&d[..d.len() - 10]) {
         0 if d.len() == 10 => is_short_date(year, month, day),
         century @ (18..=20) => is_date(century * 100 + year, month, day),
         _ => false,
-    };
-    born && &short[6..9] != b"000" && luhn::valid(short)
+    }
 }
 
 /// Whether the day of a checked personnummer has 60 added: Sweden gives
@@ -81,14 +87,16 @@ pub fn is_samordningsnummer(d: &[u8]) -> bool {
 /// check digits modulo 11. A D-number, for people who are not residents, has
 /// 40 added to the day.
 pub fn fodselsnummer(d: &[u8; 11]) -> bool {
-    if !all_digits(d) {
-        return false;
-    }
-    let (day, month, year) = (value(&d[..2]), value(&d[2..4]), value(&d[4..6]));
-    let day = if day > 40 { day - 40 } else { day };
-    is_short_date(year, month, day)
+    all_digits(d)
+        && fodselsnummer_date(d)
         && weighted(d, &[3, 7, 6, 1, 8, 9, 4, 5, 2, 1]).is_multiple_of(11)
         && weighted(d, &[5, 4, 3, 2, 7, 6, 5, 4, 3, 2, 1]).is_multiple_of(11)
+}
+
+/// Whether the digits of a fødselsnummer start with a date.
+pub(crate) fn fodselsnummer_date(d: &[u8]) -> bool {
+    let day = value(&d[..2]);
+    is_short_date(value(&d[4..6]), value(&d[2..4]), if day > 40 { day - 40 } else { day })
 }
 
 /// Whether the day of a checked fødselsnummer has 40 added: a D-number.
@@ -119,7 +127,12 @@ pub fn henkilotunnus(c: &[u8; 11]) -> bool {
 /// out since 2007 need not pass the older check modulo 11, so only the date
 /// is looked at.
 pub fn cpr(d: &[u8; 10]) -> bool {
-    all_digits(d) && is_short_date(value(&d[4..6]), value(&d[2..4]), value(&d[..2]))
+    all_digits(d) && cpr_date(d)
+}
+
+/// Whether the digits start with a date `DDMMYY`.
+pub(crate) fn cpr_date(d: &[u8]) -> bool {
+    is_short_date(value(&d[4..6]), value(&d[2..4]), value(&d[..2]))
 }
 
 /// A Czech or Slovak rodné číslo. Ten digits, for births from 1954: `YYMMDD`
@@ -128,22 +141,28 @@ pub fn cpr(d: &[u8; 10]) -> bool {
 /// before 1954, have no check. Women have 50 added to the month. From 2004
 /// on 20 may be added too: see [`has_added_twenty`].
 pub fn rodne_cislo(d: &[u8]) -> bool {
-    if !all_digits(d) || !matches!(d.len(), 9 | 10) {
-        return false;
-    }
-    let (short, month, day) = (value(&d[..2]), value(&d[2..4]), value(&d[4..6]));
-    let year = if d.len() == 10 && short < 54 { 2000 + short } else { 1900 + short };
-    let month = if month > 50 { month - 50 } else { month };
-    let month = if month > 20 && year >= 2004 { month - 20 } else { month };
-    if !is_date(year, month, day) {
+    if !all_digits(d) || !matches!(d.len(), 9 | 10) || !rodne_cislo_date(d) {
         return false;
     }
     if d.len() == 9 {
-        return short < 54 && &d[6..] != b"000";
+        return value(&d[..2]) < 54 && &d[6..] != b"000";
     }
     let first = value(&d[..9]) % 11;
     let last = u32::from(d[9] - b'0');
-    first == last || (first == 10 && last == 0 && year <= 1985)
+    first == last || (first == 10 && last == 0 && rodne_cislo_year(d) <= 1985)
+}
+
+fn rodne_cislo_year(d: &[u8]) -> u32 {
+    let short = value(&d[..2]);
+    if d.len() == 10 && short < 54 { 2000 + short } else { 1900 + short }
+}
+
+/// Whether the 9 or 10 digits of a rodné číslo start with a date.
+pub(crate) fn rodne_cislo_date(d: &[u8]) -> bool {
+    let (year, month) = (rodne_cislo_year(d), value(&d[2..4]));
+    let month = if month > 50 { month - 50 } else { month };
+    let month = if month > 20 && year >= 2004 { month - 20 } else { month };
+    is_date(year, month, value(&d[4..6]))
 }
 
 /// Whether the month of a checked rodné číslo has 20 or 70 added, which is

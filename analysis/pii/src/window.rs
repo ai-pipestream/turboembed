@@ -67,13 +67,13 @@ impl LabelPolicy {
 }
 
 mod labels;
+mod named;
 mod near;
 
 use labels::default_label_phrases;
 pub use labels::default_labels;
-pub(crate) use near::{
-    Named, TenDigits, find_imei_label, is_one_of, named_in_sentence, names_a_person, phone_or_nhs, word_in_front,
-};
+pub(crate) use named::{Named, TenDigits, named_in_sentence, names_a_person, person_word_in_front, phone_or_nhs};
+pub(crate) use near::{find_imei_label, is_one_of, word_in_front};
 
 /// Default context-word window width (`N` words on either side) for `kind`:
 /// 1 for the strict-prefix kinds, 2 for passports and driver's licences

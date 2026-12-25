@@ -239,9 +239,8 @@ pub const fn default_labels(kind: PiiKind) -> &'static [&'static str] {
         PiiKind::CzRodneCislo => &[
             "rodn\u{e9} \u{10d}\u{ed}slo",
             "rodn\u{e9}ho \u{10d}\u{ed}sla",
-            "rodn\u{e9}",
-            "rodn\u{e9}ho",
-            "rodn\u{c9}",
+            "rodn\u{e9} \u{10d}",
+            "rodn\u{c9} \u{10c}\u{cd}slo",
             "r\u{10d}",
             "r\u{10c}",
         ],
@@ -506,9 +505,8 @@ pub(super) const fn default_label_phrases(kind: PiiKind) -> &'static [&'static [
         PiiKind::CzRodneCislo => &[
             &["rodn\u{e9}", "\u{10d}\u{ed}slo"],
             &["rodn\u{e9}ho", "\u{10d}\u{ed}sla"],
-            &["rodn\u{e9}"],
-            &["rodn\u{e9}ho"],
-            &["rodn\u{c9}"],
+            &["rodn\u{e9}", "\u{10d}"],
+            &["rodn\u{c9}", "\u{10c}\u{cd}slo"],
             &["r\u{10d}"],
             &["r\u{10c}"],
         ],

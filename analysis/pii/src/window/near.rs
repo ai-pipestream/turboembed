@@ -3,18 +3,18 @@
 //! number, nearest first, and never past the end of the sentence or
 //! another number, so a label is not taken from its own number.
 
-use turbo_analysis_layers::{PiiKind, PiiKinds};
+use turbo_analysis_layers::PiiKind;
 
-use super::{LabelMatch, default_label_phrases, find_strict_prefix_label, words_after, words_before, words_span};
+use super::{LabelMatch, find_strict_prefix_label, words_after, words_before, words_span};
 use crate::checksum::luhn;
 use crate::text::{on_word_start, whitespace};
 
 /// Words before a number that may hold its label.
-const BEFORE: usize = 8;
+pub(super) const BEFORE: usize = 8;
 /// Words after a number that may hold its label.
-const AFTER: usize = 4;
+pub(super) const AFTER: usize = 4;
 /// Words like `number is` between a name and its number.
-const MAX_BETWEEN: usize = 2;
+pub(super) const MAX_BETWEEN: usize = 2;
 /// Digits from which a word is a number of its own.
 const NUMBER_DIGITS: usize = 4;
 
@@ -46,8 +46,29 @@ const CARD_WORDS: [&str; 19] = [
     "karty",
 ];
 
-fn is_number(word: &str) -> bool {
-    word.bytes().filter(u8::is_ascii_digit).count() >= NUMBER_DIGITS
+fn digits(word: &str) -> usize {
+    word.bytes().filter(u8::is_ascii_digit).count()
+}
+
+/// Whether a number starts at word `i`: its digits are counted over all its
+/// groups (`08-555 01 23`).
+fn starts_number(text: &str, words: &[&str], i: usize) -> bool {
+    let groups = words[i..].windows(2).take_while(|pair| one_number(text, pair[0], pair[1])).count();
+    digits(words[i]) > 0 && words[i..=i + groups].iter().map(|w| digits(w)).sum::<usize>() >= NUMBER_DIGITS
+}
+
+/// Whether a number ends at word `i`.
+fn ends_number(text: &str, words: &[&str], i: usize) -> bool {
+    let groups = words[..=i].windows(2).rev().take_while(|pair| one_number(text, pair[0], pair[1])).count();
+    digits(words[i]) > 0 && words[i - groups..=i].iter().map(|w| digits(w)).sum::<usize>() >= NUMBER_DIGITS
+}
+
+/// Whether two words, one right after the other, are groups of one number.
+fn one_number(text: &str, a: &str, b: &str) -> bool {
+    let gap =
+        &text[a.as_ptr() as usize - text.as_ptr() as usize + a.len()..b.as_ptr() as usize - text.as_ptr() as usize];
+    let group = |w: &str| w.bytes().all(|c| c.is_ascii_digit());
+    group(a) && group(b) && matches!(gap, " " | "-" | "/" | "." | ") " | "\u{a0}" | "\u{202f}")
 }
 
 /// Whether the text between `word` and what follows it ends a sentence. A
@@ -79,7 +100,7 @@ pub(crate) fn sentence_before(text: &str, start: usize, limit: usize) -> Vec<&st
     for (i, word) in words.iter().enumerate().rev() {
         let end = offset(word) + word.len();
         let ends = ends_sentence(word, &text[end..next]);
-        if is_number(word) || (ends && next != start) {
+        if ends_number(text, &words, i) || (ends && next != start) {
             break;
         }
         from = i;
@@ -92,13 +113,13 @@ pub(crate) fn sentence_before(text: &str, start: usize, limit: usize) -> Vec<&st
 }
 
 /// The words after `end` in its sentence, up to another number.
-fn sentence_after(text: &str, end: usize, limit: usize) -> Vec<&str> {
+pub(super) fn sentence_after(text: &str, end: usize, limit: usize) -> Vec<&str> {
     let mut words = words_after(&text[end..], limit);
     let mut at = end;
     let mut last = "number";
-    let keep = words.iter().take_while(|word| {
+    let keep = words.iter().enumerate().take_while(|&(i, word)| {
         let start = word.as_ptr() as usize - text.as_ptr() as usize;
-        let more = !is_number(word) && !ends_sentence(last, &text[at..start]);
+        let more = !starts_number(text, &words, i) && !ends_sentence(last, &text[at..start]);
         (at, last) = (start + word.len(), word);
         more
     });
@@ -182,95 +203,17 @@ fn own_imei_label(text: &str, start: usize, end: usize) -> Option<LabelMatch> {
     let after = sentence_after(text, end, AFTER);
     let i = after.iter().position(|word| is_imei(word))?;
     let label = at(&after, i);
-    (!labels_the_next(text, label.span.end as usize)).then_some(label)
+    (!labels_the_next(text, label.span.end as usize, |_, _| false)).then_some(label)
 }
 
 /// Whether a label that ends at `end` belongs to a number after it
-/// (`IMEI is ...`), not to the one before.
-fn labels_the_next(text: &str, end: usize) -> bool {
-    words_after(&text[end..], AFTER).iter().any(|word| is_number(word))
-}
-
-/// What the words near ten digits grouped 3-3-4 say they are.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum TenDigits {
-    Phone,
-    Nhs,
-}
-
-/// Words that point to a phone in front of these ten digits and that are no
-/// phone label elsewhere: `number` in languages without NHS numbers, `ring`.
-const PHONE_NUMBER_WORDS: [&str; 5] = ["numero", "n\u{fa}mero", "num\u{e9}ro", "nummer", "ring"];
-
-/// Whether `word` is a phone label of one word.
-fn is_phone_word(word: &str) -> bool {
-    default_label_phrases(PiiKind::Phone).iter().any(|p| p.len() == 1 && is_one_of(word, p))
-}
-
-/// Whether the digits over `start..end` are named as a phone or as an NHS
-/// number in their sentence.
-pub(crate) fn phone_or_nhs(text: &str, start: usize, end: usize) -> Option<TenDigits> {
-    nearest(text, start, end, |word| {
-        if word.eq_ignore_ascii_case("nhs") {
-            return Some(TenDigits::Nhs);
-        }
-        (is_phone_word(word) || is_one_of(word, &PHONE_NUMBER_WORDS)).then_some(TenDigits::Phone)
-    })
-}
-
-/// The kinds that are the number a register gives a person, most of them a
-/// birth date and more digits (`070761-4285`).
-const PERSON_KINDS: [PiiKind; 7] = [
-    PiiKind::PlPesel,
-    PiiKind::SePersonnummer,
-    PiiKind::DkCpr,
-    PiiKind::NoFodselsnummer,
-    PiiKind::FiHenkilotunnus,
-    PiiKind::NlBsn,
-    PiiKind::CzRodneCislo,
-];
-
-/// What a sentence calls a number.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Named {
-    Phone,
-    /// A person's number of one of these kinds: `personnummer` is a word of
-    /// Swedish, Danish and Norwegian.
-    Persons(PiiKinds),
-}
-
-/// Whether the sentence of the digits over `start..end` calls them a phone
-/// or a person's number. The nearest word decides.
-pub(crate) fn named_in_sentence(text: &str, start: usize, end: usize) -> Option<Named> {
-    nearest(text, start, end, |word| {
-        let labels = |kind: PiiKind| default_label_phrases(kind).iter().any(|p| p.len() == 1 && is_one_of(word, p));
-        let persons = PERSON_KINDS
-            .into_iter()
-            .filter(|&k| labels(k))
-            .fold(PiiKinds::EMPTY, |set, k| set.union(PiiKinds::of(&[k])));
-        if !persons.is_empty() {
-            return Some(Named::Persons(persons));
-        }
-        is_phone_word(word).then_some(Named::Phone)
-    })
-}
-
-/// Whether the sentence calls the digits over `start..end` a person's
-/// number, and no phone word stands nearer.
-pub(crate) fn names_a_person(text: &str, start: usize, end: usize) -> bool {
-    matches!(named_in_sentence(text, start, end), Some(Named::Persons(_)))
-}
-
-/// What `named` says of the nearest word in the sentence of `start..end`
-/// that it knows. A word before the number comes first.
-fn nearest<T>(text: &str, start: usize, end: usize, named: impl Fn(&str) -> Option<T>) -> Option<T> {
-    if let Some(found) = sentence_before(text, start, BEFORE).iter().rev().find_map(|word| named(word)) {
-        return Some(found);
-    }
-    let after = sentence_after(text, end, AFTER);
-    let (word, found) = after.iter().find_map(|word| Some((word, named(word)?)))?;
-    let label_end = word.as_ptr() as usize - text.as_ptr() as usize + word.len();
-    (!labels_the_next(text, label_end)).then_some(found)
+/// (`IMEI is ...`), not to the one before. One that closes a parenthesis
+/// does not, nor one with another label, which `named` knows, before that
+/// number: `811228-9874 (personnummer), tel. 08-555 01 23`.
+pub(super) fn labels_the_next(text: &str, end: usize, named: impl Fn(&[&str], usize) -> bool) -> bool {
+    let words = words_after(&text[end..], AFTER);
+    let next = (0..words.len()).find(|&i| starts_number(text, &words, i) || named(&words, i));
+    !text[end..].starts_with(')') && next.is_some_and(|i| starts_number(text, &words, i))
 }
 
 /// The word right before the number at `start` and where it starts, past

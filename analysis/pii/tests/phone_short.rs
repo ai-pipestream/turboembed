@@ -2,8 +2,9 @@
 //! before them tells from other numbers, and numbers of persons in the
 //! layout of a phone.
 //!
-//! No number belongs to a person: the phones are made up, and so are the
-//! persons' numbers, whose day 32 or month 13 no birth date has.
+//! No number belongs to a person: the phones are made up. The numbers of
+//! persons are the public examples `tests/persons.rs` lists, some with a
+//! wrong check digit, or have a day 32.
 
 mod support;
 
@@ -164,24 +165,32 @@ fn a_named_phone_is_no_company_or_routing_number() {
 #[test]
 fn the_number_of_a_person_is_no_phone() {
     for text in [
-        "Mit CPR-nummer er 320161-4285.",
-        "CPR 320161-4285",
-        "CPR-nr. 320161 4285",
-        "320161-4285 (CPR)",
-        "Mitt personnummer \u{e4}r 641332-3234.",
-        "Personnummer: 641332 3234",
-        "Fods.: 1964, personnummer 641332-3234",
-        "F\u{f8}dselsnummeret mitt er 321399 55131.",
-        "Moje rodn\u{e9} \u{10d}\u{ed}slo je 736332 5163.",
-        "Telefonen er 22 55 01 23, mit CPR-nummer 320161-4285",
+        "Mit CPR-nummer er 070761-4285.",
+        "CPR 070761-4285",
+        "CPR-nr. 070761 4285",
+        "070761-4285 (CPR)",
+        "Mitt personnummer \u{e4}r 640823-3235.",
+        "Personnummer: 640823 3235",
+        "Fods.: 1964, personnummer 640823-3235",
+        "F\u{f8}dselsnummeret mitt er 150445 60192.",
+        "Moje rodn\u{e9} \u{10d}\u{ed}slo je 736028 5164.",
+        "Telefonen er 22 55 01 23, mit CPR-nummer 070761-4285",
     ] {
         let found = covered(&phones(), text);
         assert!(found.iter().all(|f| f.starts_with("22 ")), "{text}: {found:?}");
     }
     // A phone word nearer to the number, or no word for a person's number.
-    for text in ["CPR og telefon: 320161-4285", "Mit nummer er 320161-4285.", "CPR 1234, telefon 320 161 4285"] {
+    for text in ["CPR og telefon: 070761-4285", "Mit nummer er 070761-4285.", "CPR 1234, telefon 320 161 4285"] {
         assert_eq!(kinds(&phones(), text), ["phone"], "{text}");
     }
+    // No birth date has the day 32. Right after the word it is mistyped, and
+    // further off the word is not about these digits.
+    for text in
+        ["CPR 320161-4285", "Mit CPR-nummer er 320161-4285.", "Moje rodn\u{e9} \u{10d}\u{ed}slo je 736332 5163."]
+    {
+        assert_none(&phones(), text);
+    }
+    assert_eq!(kinds(&phones(), "CPR course in room 5, 320161-4285"), ["phone"]);
     // Other layouts stay a phone after the word.
     assert_eq!(covered(&phones(), "CPR-kontoret 08-555 010 23"), ["08-555 010 23"]);
 }

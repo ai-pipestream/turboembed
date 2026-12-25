@@ -33,6 +33,9 @@ pub(super) const KINDS: PiiKinds = PiiKinds::of(&[
     PiiKind::CzRodneCislo,
 ]);
 
+/// Those that count only with a label near them.
+const LABEL_ONLY: PiiKinds = PiiKinds::of(&[PiiKind::PlPesel, PiiKind::DkCpr, PiiKind::NlBsn]);
+
 /// Most characters a number has: those of an Italian code.
 const LONGEST: usize = 16;
 
@@ -201,11 +204,14 @@ fn candidates(l: &Layout) -> impl Iterator<Item = Found> {
     .flatten()
 }
 
-/// Whether the words around `start..end` let the number be of `found`'s kind.
-fn allowed(named: Option<Named>, found: &Found) -> bool {
+/// Whether the words around a number let it be of `found`'s kind; `split`
+/// is whether the birth date stands apart from the rest.
+fn allowed(named: Option<Named>, found: &Found, split: bool) -> bool {
     match named {
         Some(Named::Persons(kinds)) => kinds.contains(found.kind),
         Some(Named::Phone) => false,
+        // `CPR card 070761-4285`, but not `CPR card no. 1001234567`.
+        Some(Named::Other) => !found.needs_word && (split || !LABEL_ONLY.contains(found.kind)),
         None => !found.needs_word,
     }
 }
@@ -216,8 +222,11 @@ fn starts_here(text: &str, i: usize) -> bool {
         && !(i > 1 && text.as_bytes()[i - 1] == b'-' && text.as_bytes()[i - 2].is_ascii_digit())
 }
 
-fn ends_there(text: &str, end: usize) -> bool {
-    on_number_end(text, end, b".,- /+")
+/// Whether `l` is a whole number. After a space more digits may follow only
+/// where a sign in it shows its layout (`070761-4285 2100 København`).
+fn ends_there(text: &str, l: &Layout) -> bool {
+    let signed = matches!(l.separator, b'-' | b'+' | b'/');
+    on_number_end(text, l.end, if signed { b".,-/+" } else { b".,- /+" })
 }
 
 /// Numbers of `kinds`. Every one has a digit, so the scan goes from digit to
@@ -267,13 +276,13 @@ fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<u
         let month = like_year_and_month(&chars[..6]);
         let found = Found::new(PiiKind::FiHenkilotunnus, ChecksumAlgorithm::Other).if_named(digits && (time || month));
         // A letter in it leaves no other reading.
-        if !digits || allowed(named_in_sentence(text, i, end), &found) {
+        if !digits || allowed(named_in_sentence(text, i, end), &found, true) {
             let evidence = PiiEvidence::Checksum { algorithm: ChecksumAlgorithm::Other, passed: true };
             hits.add(i, end, found.kind, evidence, |s| s.extend(chars.map(char::from)));
             return Some(end);
         }
     }
-    let l = read(text, i).filter(|l| ends_there(text, l.end))?;
+    let l = read(text, i).filter(|l| ends_there(text, l))?;
     let mut found = candidates(&l).filter(|f| kinds.contains(f.kind)).peekable();
     // The words are read for the few numbers that pass a check only.
     found.peek()?;
@@ -283,7 +292,7 @@ fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<u
     }
     // `Personnummer` is a word of Danish too. Digits that are a Swedish number
     // and a Danish date are Swedish, but for a day over 60: that one is rare.
-    let found: Vec<Found> = found.filter(|f| allowed(named, f)).collect();
+    let found: Vec<Found> = found.filter(|f| allowed(named, f, l.first == 6)).collect();
     let has = |kind| found.iter().any(|f| f.kind == kind);
     let drop = match has(PiiKind::SePersonnummer) && has(PiiKind::DkCpr) {
         true if check::is_samordningsnummer(l.chars()) => Some(PiiKind::SePersonnummer),
@@ -307,11 +316,11 @@ fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<u
     (!found.is_empty()).then_some(l.end)
 }
 
-/// Whether the digits over `start..end`, which the text names as nothing,
+/// Whether the digits over `start..end`, which the text names as no phone,
 /// are a person's number by their layout and check.
 pub(super) fn is_checked(text: &str, start: usize, end: usize) -> bool {
     let known = |f: Found| f.algorithm.is_some() && !f.needs_word && f.kind != PiiKind::NlBsn;
-    named_in_sentence(text, start, end).is_none()
+    matches!(named_in_sentence(text, start, end), None | Some(Named::Other))
         && !is_reference(text, start, end)
         && (finnish(text, start).is_some_and(|(e, _)| e == end)
             || read(text, start).filter(|l| l.end == end).is_some_and(|l| candidates(&l).any(known)))

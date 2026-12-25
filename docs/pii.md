@@ -978,10 +978,10 @@ out, how many there are, and the label near them.
   09-12 13-15`), amounts (`601 555 012,50`), and digits with another number
   right next to them. Nine digits that such a label names are no `fr-siren`
   and no `aba-routing`, whose check one number in ten passes.
-- Ten or eleven digits with their only separator after the sixth
-  (`320161-4285`) are no phone where the nearest word that says what they
-  are is one for a person's number: `CPR`, `personnummer`, `fødselsnummer`,
-  `henkilötunnus`, `rodné číslo` or `PESEL`.
+- Ten or eleven digits with their only separator after the sixth, the
+  first six of them a birth date (`070761-4285`), are no phone where the
+  nearest word that says what they are is one for a person's number: `CPR`,
+  `personnummer`, `fødselsnummer`, `henkilötunnus` or `rodné číslo`.
 - `phone` with a `+`: a trunk zero in parentheses after the calling code,
   as in `+44 (0)20 7946 0123` or `+49 (0)30 23125 123`, is part of the
   mention and left out of the normalized number (`+442079460123`), because
@@ -1145,13 +1145,24 @@ but for `nl-bsn`, a birth date that a calendar has.
   check and the length decide.
 - Digits that may be a date and a time (`240115-1430`), or a year, a month
   and a serial number (`201201/1234`), need the word as well.
-- The nearest word in the sentence decides. After `Telefon` or `Order`,
-  or after another country's word, digits are none of these kinds. Digits
-  that a sentence calls a person's number are no `phone`, `uk-nhs`,
-  `de-steuer-id`, `br-cpf`, `aba-routing`, `fr-siren` or `tracking-number`,
-  whose checks some of them pass. A number that passes its own check and
-  is found without a word (`811228-9874`) is no `phone` either, unless a
-  phone word is near.
+- The nearest word in the sentence decides, first one before the number,
+  then one after it that does not belong to the next number (`811228-9874,
+  tel 070-123 45 67`). After `Telefon` or `Order`, or after another
+  country's word, digits are none of these kinds; a Finnish number with a
+  letter in it and an Italian code are found all the same. A word for
+  another number, such as `NHS`, `CPF`, `Steuer-ID`, `routing`, `tracking`,
+  `passport` or `card`, counts too: `CPR card no. 1001234567` is no
+  `dk-cpr`.
+- Digits are no `uk-nhs`, `de-steuer-id`, `br-cpf`, `aba-routing`,
+  `fr-siren` or `tracking-number`, whose checks some persons' numbers pass,
+  where the nearest word is one for a person's number and they have the
+  length and the birth date of that number (for `BSN`, which has no date,
+  its check). `CPR` and `BSN` are English words of first aid and nursing, so
+  the word is not enough: `Patient had CPR, NHS number 943 476 5919` is
+  `uk-nhs`. The same digits are no `phone` when their only separator is
+  after the sixth. A number that passes its own check and is found without a
+  word (`811228-9874`) is no `phone` either, unless a phone word other than
+  `contact` is the nearest.
 - `pl-pesel`, `dk-cpr` and `nl-bsn` have `LabelPolicy::Required` with a
   window of three words. A caller who wants them without a word sets
   `with_label_policy(kind, LabelPolicy::None)`.

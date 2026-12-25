@@ -27,8 +27,8 @@ use super::persons::is_checked;
 use super::reference::is_reference;
 use crate::checksum::mod11::uk_nhs;
 use crate::window::{
-    TenDigits, default_labels, find_any_label, has_kind_label, is_one_of, names_a_person, phone_or_nhs, word_in_front,
-    words_after,
+    TenDigits, default_labels, find_any_label, has_kind_label, is_one_of, names_a_person, person_word_in_front,
+    phone_or_nhs, word_in_front, words_after,
 };
 
 /// The digits of one candidate and, as bit `n`, whether a separator or a
@@ -278,7 +278,12 @@ impl Written<'_> {
                         && phone_or_nhs(text, start, end) == Some(TenDigits::Nhs))
             }
             (11, STEUER_ID) => labelled(PiiKind::DeSteuerId),
-            (10 | 11, BIRTH_DATE) => names_a_person(text, start, end) || is_checked(text, start, end),
+            // Right after the word a wrong date is a mistyped one.
+            (10 | 11, BIRTH_DATE) => {
+                person_word_in_front(text, start, &BETWEEN)
+                    || names_a_person(text, start, end)
+                    || is_checked(text, start, end)
+            }
             _ => false,
         }
     }
