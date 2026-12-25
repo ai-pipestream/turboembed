@@ -9,8 +9,8 @@ account (which neither the gate nor the queued-review guard trusts):
 
   waiting:author  A BLOCK that names a code problem holds at the head, the
                   head failed the check gate, or the pull request conflicts
-                  with main. On a BLOCK the comment names the author and each
-                  BLOCK.
+                  with its base. On a BLOCK the comment names the author and
+                  each BLOCK.
   waiting:review  The head needs verdicts. When a code commit has voided
                   verdicts given on an earlier head, the comment names each
                   reviewer whose verdict it voided and asks them to look again.
@@ -19,8 +19,10 @@ A hand-off is announced once for each head; a later code commit before any
 new verdict updates the same comment. A pull request waiting on anything else
 (the queue, CI, its base) carries neither label. A ready pull request into
 develop waits on its merge there, and is reviewed after it, as part of
-develop: it carries no label and shows in the daily list. A BLOCK names a code problem
-when it names a file, or an expected and an actual result, or when it is none
+develop: it carries no label and shows in the daily list. One from a fork is
+reviewed first, so it waits on its author or its reviewers as one into main
+does, and on the merge once two PASS verdicts hold. A BLOCK names a code
+problem when it names a file, or an expected and an actual result, or when it is none
 of the kinds AGENTS.md says are no BLOCK (unfinished CI, standing aside, a
 conflict with main). It is of such a kind only when it gives one and says
 little else, or says that this is what blocks: a review that mentions "no
@@ -243,29 +245,51 @@ def writers(pr: dict) -> list[str]:
     return unique
 
 
+def from_fork(pr: dict) -> bool:
+    """Whether the head is in another repository than the base. GitHub names
+    no head repository once a fork is deleted: that counts as a fork."""
+    head, base = (((pr.get(end) or {}).get("repo") or {}).get("full_name") for end in ("head", "base"))
+    return not head or head != base
+
+
+def reviewed(verdicts: dict, pr: dict, commits: list[dict]) -> bool:
+    """Whether the reviews that a merge into the pull request's base needs are
+    in. `verdicts` is what approval_gate.analyze returns. The gate approves
+    merges into main alone, and a merge into develop needs the same two PASS
+    verdicts. Its commits must all be read, since a reviewer's own commit
+    stops its PASS. A BLOCK is not looked for: `next_party` reads those first."""
+    if (pr.get("base") or {}).get("ref") != "develop":
+        return verdicts["approved"]
+    every_commit = (pr.get("commits") or 0) <= len(commits)
+    return every_commit and len(verdicts["passes"]) >= verdicts["need"]
+
+
 def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: bool | None,
                check: tuple[str, str] | None, last_code_at: str, main_touched_at: str = "") -> dict | None:
     """Whom the pull request waits on, and since when: {"kind", "names",
     "since", "why", "blocks"}. None for a draft, which waits on its author by
-    choice. `approved` is the approval gate's answer at the head, `check` the
-    check gate's (state, completed at) as `check_state` gives it, and
-    `last_code_at` when the newest commit that changes code reached the
-    branch. A conflict with main (`mergeable` false; null means GitHub has not
-    worked it out) and a failed check are the author's turn whatever the
-    verdicts say, since any fix is a new head. A failed check waits from the
-    check's end. GitHub does not say when a conflict began, so its wait starts
-    at the newest of the code commit and `main_touched_at`, when main last
-    took a commit that changes one of the pull request's files."""
+    choice. `approved` says whether the reviews are in, as `reviewed` reads
+    them, `check` is the check gate's (state, completed at) as `check_state`
+    gives it, and `last_code_at` when the newest commit that changes code
+    reached the branch. A conflict with the base (`mergeable` false; null
+    means GitHub has not worked it out) and a failed check are the author's
+    turn whatever the verdicts say, since any fix is a new head. A failed
+    check waits from the check's end. GitHub does not say when a conflict
+    began, so its wait starts at the newest of the code commit and
+    `main_touched_at`, when the base last took a commit that changes one of
+    the pull request's files."""
     if pr.get("draft"):
         return None
     base = (pr.get("base") or {}).get("ref")
-    if base == "develop":
+    if base == "develop" and not from_fork(pr):
         # Reviewed after it merges, as part of develop (AGENTS.md, "The
         # develop branch"): until then it waits on that merge, with no label.
+        # One from a fork is reviewed before it merges, since develop runs on
+        # the self-hosted runners.
         since = max(pr["created_at"], last_code_at, key=when)
         return {"kind": "develop", "names": ["merge into develop"], "since": since,
                 "why": "ready, waits to merge into develop", "blocks": []}
-    if base != "main":
+    if base not in ("main", "develop"):
         return {"kind": "base", "names": [f"base {base}"], "since": pr["created_at"], "why": f"stacked on {base}",
                 "blocks": []}
     blocks = sorted((r for r in standing.values() if r["kind"] == "BLOCK"), key=lambda r: r["when"])
@@ -276,7 +300,7 @@ def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: b
                 "blocks": findings}
     if pr.get("mergeable") is False:
         since = max(pr["created_at"], last_code_at, main_touched_at or last_code_at, key=when)
-        return {"kind": "author", "names": writers(pr) or ["author"], "since": since, "why": "conflict with main",
+        return {"kind": "author", "names": writers(pr) or ["author"], "since": since, "why": f"conflict with {base}",
                 "blocks": []}
     if check and check[0] == "failure":
         return {"kind": "author", "names": writers(pr) or ["author"], "since": check[1] or last_code_at,
@@ -294,6 +318,9 @@ def next_party(pr: dict, standing: dict, voided: dict, approved: bool, queued: b
             why = "fewer than two PASS verdicts at the head"
         return {"kind": "review", "names": asked or ["any reviewer"], "since": since, "why": why, "blocks": []}
     passed = max((r["when"] for r in standing.values() if r["kind"] == "PASS"), key=when, default=last_code_at)
+    if base == "develop":
+        return {"kind": "develop", "names": ["merge into develop"], "since": passed,
+                "why": "reviewed, waits to merge into develop", "blocks": []}
     if queued:
         return {"kind": "merging", "names": ["merge queue"], "since": passed, "why": "in the merge queue", "blocks": []}
     if not check or check[0] != "success":
@@ -382,7 +409,8 @@ def main_touched_at(git: gate.Git, head: str, main: str) -> str:
     """When main last took a commit that changes a file the pull request
     changes, after the two parted: the earliest a conflict can have begun.
     Each commit on main's own line counts with what it brought in. Empty
-    without a clone or with no such commit."""
+    without a clone or with no such commit. For a pull request into develop
+    `main` is the head of develop."""
     if not git.path:
         return ""
     try:
@@ -440,16 +468,20 @@ def evaluate(n: int, git: gate.Git) -> tuple[dict, dict | None, list[dict], list
         return bool(git.path) and git.carried(sha, head, main)[0]
 
     standing, voided = verdict_state(events, shas, head, holds, n)
-    approved = gate.analyze(n, head, git)["approved"] if not pr.get("draft") else False
+    approved = reviewed(gate.analyze(n, head, git), pr, commits) if not pr.get("draft") else False
+    base = pr["base"]["ref"]
     queued = None
     check = check_gate(head) if not pr.get("draft") else None
-    if approved:
+    if approved and base == "main":
         try:
             queued = gate.merge_queue_head_sha(n) is not None
         except (RuntimeError, urllib.error.HTTPError) as e:
             print(f"pr-handoff: #{n}: could not read the merge queue: {e}", file=sys.stderr)
     last_code_at = last_code_commit_at(git, head, main, commits) or pr["created_at"]
-    touched = main_touched_at(git, head, main) if pr.get("mergeable") is False else ""
+    touched = ""
+    if git.path and pr.get("mergeable") is False and base in ("main", "develop"):
+        tip = main if base == "main" else gate.get(f"repos/{gate.REPO}/commits/heads/{base}")["sha"]
+        touched = main_touched_at(git, head, tip)
     state = next_party(pr, standing, voided, approved, queued, check, last_code_at, touched)
     if state and state["kind"] == "review":
         state["voided"] = sorted(voided.values(), key=lambda r: when(r["when"]))
