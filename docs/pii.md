@@ -1240,11 +1240,12 @@ but for `nl-bsn`, a birth date that a calendar has.
   compares the two passes with the first over 20,000 lines of two and three
   numbers with their words.
 - The second pass costs 7% of the time or less on log lines, prose and rows of
-  numbers of any length, and up to 14% on tables whose cells are nine to eleven
-  digits with commas between them, against the crate as it was before it. One
-  text is worse: `44051401359,` over and over takes 2.9 times as long
-  (35 ms instead of 12 for 320 kB), because each number passes the check of a
-  PESEL and is a candidate whose words are read, where the first pass has none.
+  numbers of any length, and 11 to 16% on tables whose cells are nine to eleven
+  digits with commas between them and on log lines that each have a number of
+  eight digits, against the crate as it was before it. One text is worse:
+  `44051401359,` over and over takes 2.9 times as long (35 ms instead of 12 for
+  320 kB), because each number passes the check of a PESEL and is a candidate
+  whose words are read, where the first pass has none.
 - How often a real phone gives way: of 200,000 random numbers in the layout,
   the check and the date pass for 9.1% as `nl-bsn` (nine digits), 3.7% as
   `dk-cpr` (11% of those that start with 0), 2.3% as
