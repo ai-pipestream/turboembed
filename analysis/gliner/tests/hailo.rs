@@ -14,7 +14,10 @@ use std::time::Instant;
 use turbo_analysis_embed::{Device, EncoderOptions, Precision};
 use turbo_gliner::{Candidate, Decode, ExtractionSchema, Model, decode, package::Manifest};
 
-/// The lowest cosine between a state the heads read and the CPU's.
+/// The lowest cosine allowed between a state the heads read and the CPU's.
+/// Over TEXTS the small encoders' lowest are 0.985 and 0.964 on a Hailo-10H
+/// and 0.957 and 0.936 on a Hailo-8, multilingual v2.1's is 0.901 on a
+/// Hailo-10H (docs/hailo.md).
 const LOWEST: f64 = 0.9;
 
 const TEXTS: [&str; 10] = [
