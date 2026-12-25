@@ -311,7 +311,8 @@ fn date_qualified_time_does_not_add_an_unqualified_now() {
 #[test]
 fn every_joining_qualifier_and_a_following_of_refuse_the_present() {
     let want_rows: &[(&str, Vec<Row>)] = &[
-        ("photos at this time 2 years ago", vec![range("2 years ago", "2024-01-01T00:00", "2025-01-01T00:00")]),
+        // `this time` before a counted offset points at the day it lands on.
+        ("photos at this time 2 years ago", vec![range("2 years ago", "2024-07-14T00:00", "2024-07-15T00:00")]),
         ("at this time in 2020", vec![range("in 2020", "2020-01-01T00:00", "2021-01-01T00:00")]),
         ("at this time in march", vec![range("in march", "2027-03-01T00:00", "2027-04-01T00:00")]),
         ("at this time tomorrow", vec![range("tomorrow", "2026-07-15T00:00", "2026-07-16T00:00")]),

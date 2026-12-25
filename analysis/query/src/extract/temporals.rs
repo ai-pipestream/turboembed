@@ -245,6 +245,7 @@ fn ordinal_mark_follows(src: &str, span: Span) -> bool {
 
 pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refusal]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
+    let mut offsets = Vec::new();
 
     let temp_key = Key::<Temporals>::DEFAULT;
     if let Some(temporals) = doc.get_key(&temp_key)
@@ -301,6 +302,11 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
         {
             let dutch = time_key.name == NL_TIMES;
             let english = time_key.name.is_empty();
+            let language = match (english, dutch) {
+                (true, _) => super::offset_periods::Language::English,
+                (_, true) => super::offset_periods::Language::Dutch,
+                _ => super::offset_periods::Language::Spanish,
+            };
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
@@ -380,6 +386,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     origin,
                     ambiguous: m.ambiguous,
                 };
+                offsets.extend(super::offset_periods::bare_offset(span, &surface, &m, language));
                 // Reject failed ranges early so a valid endpoint can still
                 // win. A single date must first mask nested readings such
                 // as the bare year inside "30 de febrero de 2026".
@@ -419,6 +426,12 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
     filters.retain(|f| !bare_to_date(doc.source(), f) && !other_year_to_date(doc.source(), f));
     super::written_amounts::drop_cut_amounts(doc, &mut filters);
     super::written_amounts::drop_hundred_halves(doc, &mut filters);
+    // An offset is read beside the clocks that stay: the `15` of `at 15
+    // euro a month ago` is dropped above, and an amount is no clock.
+    if !offsets.is_empty() {
+        let amounts = super::amount_spans(doc, &filters);
+        super::offset_periods::settle(doc.source(), &mut filters, &offsets, &amounts);
+    }
     // An unresolved strict window still masks nested quantity readings
     // until the caller has selected quantities.
     filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));

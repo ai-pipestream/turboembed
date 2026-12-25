@@ -312,7 +312,9 @@ where they choose a reading:
   3 July 2027. After `from` that year has four digits or is spelled out:
   two digits open a clock or a count, so `from july 1st to 3rd 10:30`
   is 1 to 3 July and the clock 10:30, and the `20` of `from july 1st to
-  3rd 20 seats` stays with its seats.
+  3rd 20 seats` stays with its seats. A month abbreviation keeps its
+  dot after `from` as well: `from jul. 1 to 3` is 1 to 3 July, while a
+  full name with a period ends the sentence (`from july. 1 to 3`).
 - In a query, `ago` is also the Spanish abbreviation of August, held by
   a day or a year beside it (`15 ago`, `ago 2025`). A digit a price
   sign has taken is no such day: `$5 ago` is a price and the English
@@ -587,7 +589,10 @@ where they choose a reading:
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
   A timestamp may write its separator as `t` and its UTC mark as `z`:
   `2026-07-14t09:30:00z` is the same instant over the same bytes, and
-  its TIMEX is written `2026-07-14T09:30:00Z`.
+  its TIMEX is written `2026-07-14T09:30:00Z`. A clock with no date
+  does the same: `09:30:00z` and `t09:30:00z` are the time `T09:30:00Z`,
+  while a word glued to the clock (`09:30zebra`, `at09:30z`) adds no
+  mark.
   A counted length before the relation word moves the instant, as the
   same length before a date moves the day: `3 days before
   2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after
@@ -1412,13 +1417,75 @@ where they choose a reading:
   `after` is a preposition before any word, so `or after` and `and after`
   bound only where the phrase ends: `2026 and after the merger` is the
   plain year, and `3pm or after 5pm` is `3pm` and `after 5pm`.
-- In an English query a bare counted offset names the period it lands
-  in: with a reference of 2026-07-14, `3 months ago` selects April 2026,
-  `in 3 months` October 2026, `3 weeks ago` the week of June 22 and `in
-  2 years` the year 2028, as `last month` and `next week` select whole
-  periods. An offset counted from a named day lands on one day (`2 weeks
-  from today`, `3 months before friday`), and a bound on an offset is
-  bound at its day (`since 3 months ago` starts on 2026-04-14). The
+- In a query a bare counted offset names the period it lands in: with
+  a reference of 2026-07-14, `3 months ago` selects April 2026, `in 3
+  months` October 2026, `3 weeks ago` the week of June 22 and `in 2
+  years` the year 2028, as `last month` and `next week` select whole
+  periods. The count may be a word (`a month ago`, `three months ago`,
+  `in a week`), and the Spanish and Dutch offsets read the same way:
+  `hace 3 meses` and `3 maanden geleden` select April 2026, `en 3
+  semanas`, `over 3 weken` and `in 3 weken` the week of August 3. A
+  count of days lands on its day, as a compound count does (`3 months
+  and 2 days ago`, `2 years, 3 months ago`). An offset counted from a
+  named day lands on one day (`2 weeks from today`, `3 months before
+  friday`, `friday 2 weeks ago`, `2 semanas desde hoy`), and a bound on
+  an offset is bound at its day (`since 3 months ago` starts on
+  2026-04-14, `desde hace 3 meses` too). An offset another time is
+  joined to is read with that time, on its day: `3 months ago at 5pm`
+  and `a month ago at 5pm` are the day and the clock, as are `at 5pm a
+  month ago` and `a month ago, at 5pm`. Any words may stand between a
+  clock and the offset (`a las 17:00 horas hace un mes`, `5pm meeting a
+  month ago`), and the clock may belong to a noun (`la reunión de las 5
+  de hace un mes`, `the ten o'clock news a week ago`, `de trein van 8
+  uur een week geleden`). Two cases keep the period, in each language:
+  a conjunction alone lists the two (`5pm or a week ago`, `a las 17:00 o
+  hace un mes`, `om 17:00 of een maand geleden`), and a repeated time is
+  no clock (`every day at 5pm a month ago`, `todos los días a las 5 hace
+  un mes`, `elke dag om 17:00 een maand geleden`). A number that is an
+  amount is no clock either (`rates at 3 percent a month ago`, `at 15
+  euro a month ago`, `at 5 million a month ago`, `at 3 per unit a month
+  ago`, `una de las 3 más vendidas hace un mes`, `om 10 procent een
+  maand geleden`), while `at 9 per the schedule a month ago` holds one.
+  Nor is an article a clock (`sold at a discount
+  a month ago`, `om een reden een maand geleden`). An English count in digits
+  joins only through the clock's own words, its time zone (`EST`,
+  `UTC+2`, `local time`) or how exact it is (`sharp`, `or so`): `at 5pm
+  EST 3 weeks ago` is a day, `5pm meeting 3 weeks ago` that week. A day that lies in
+  the offset's period leaves the offset its period: `in 3 weeks on the
+  5th` is August 5 in the week of August 3. So does a day with no year
+  written, on either side and in each language: `2 years ago on
+  christmas` is 2024 and `hace 3 meses el lunes` is that April. A clock
+  joined to such a day is its clock (`a month ago friday at 5pm` is that
+  June); one that a comma, a list or another word parts from it is the
+  offset's (`a month ago at 5pm and on christmas` is June 14). A day told from today (`2 years ago yesterday`) and the very
+  day the offset lands on (`3 weeks ago on june 23`, `hace una semana el
+  martes` on a Tuesday) keep that day. A length is no such time (`calls
+  over 30 minutes 3 weeks ago` is that week). An offset beside
+  words that point at a moment is the day too, in each language and on
+  either side: a pointing word (`this`, `that`, `same`) and a day, date,
+  time, hour, moment or point, with `very`, `exact`, `precise` or
+  `particular` in between if written (`this very day a year ago`, `a year
+  ago at this time`, `hace un año a esta hora` and `rond deze tijd een
+  jaar geleden` are 2025-07-14). Other words may stand between the two
+  (`a esta hora de la noche hace un año`), but an English count in digits
+  needs the moment beside it. The Spanish plurals name a moment (`por
+  estas fechas`); `in those days` does not. A day like this one (`un día
+  como hoy, hace un año`), `today` or `yesterday` beside the offset (beside a
+  written count also with a comma or words between, `today, a year ago`,
+  `hoy mismo hace un año`), and
+  words that count to the day (`exactly a year ago`, `hace un año
+  exacto`, `op de kop af een jaar geleden`) make it the day as well. So
+  does a time inside one day that the grammar reads no hour from, beside
+  a written count: `at sunset a year ago`, `after work`, `all day`,
+  `a la hora de comer hace un año`, `in de spits een jaar geleden`;
+  `sunset photos a year ago` and `on my birthday a year ago` are that
+  year. A list of the two
+  (`this day & 2 years ago`, with `and`, `or`, `&`, `+` or `/`) leaves
+  the period. A
+  day word alone is a noun of the search (`release date 2 years ago` is
+  2024), and `this time of year` leaves the period. After
+  `from` the
+  offset keeps its period (`logs from 3 weeks ago` is that week). The
   document grammar marks the day the offset lands on in every case.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
