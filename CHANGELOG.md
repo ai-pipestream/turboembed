@@ -1375,8 +1375,9 @@ In what a release holds:
   those names, and so did every later `Warwick` (#5074). A place stays
   after a word that only looks like a title or a first name (`1 Science Dr`
   and then `Boston, MA`, `Park Lane London`, `Von Hamburg bis Bremen`, `the
-  Sydney Melbourne route`), and a city of 500,000 people or more after any
-  first name.
+  Sydney Melbourne route`), and so does a city of 500,000 people or more
+  after a first name with no title before it, unless the city is a common
+  first or family name too (`Jack Denver`).
 - The place-name step reads more forms that show a place, for the names
   that are also words or first names: `the city of Denver`, `Denver
   (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,

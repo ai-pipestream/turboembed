@@ -72,7 +72,9 @@ const SHORT_TITLES: [&str; 15] =
 /// of its lists once, and picked by hand: words that start a sentence, a
 /// headline or the name of a street, a church or a company (`Will Warwick
 /// win?`, `Park Lane Warwick`, `Trinity Warwick`), months, countries, and
-/// words of other languages (`Nya Bergen`).
+/// words of other languages (`Nya Bergen`). Four of them are first names
+/// that many people have, and words of Dutch, Italian and Spanish (`Ben`,
+/// `Dan`, `Ed`, `Sean`): `Ben Lawton` is read as a place for that.
 static NOT_FIRST_NAMES: &str = include_str!("not_first_names.txt");
 
 /// The words that a sentence starts with before a title or a first name,
@@ -272,9 +274,11 @@ const ONLY_TITLES: [&str; 13] =
     ["frau", "herr", "lady", "madame", "mademoiselle", "miss", "mister", "mme", "monsieur", "mr", "mrs", "ms", "sir"];
 
 /// The names of [`is_common_word_or_name`](crate::is_common_word_or_name)
-/// that are in its lists of family names only: no first names, and no words
-/// of the American or British list of SCOWL. Sorted by bytes.
-const FAMILY_NAMES: [&str; 46] = [
+/// that are family names first of all, and no words of the American or
+/// British list of SCOWL: a few are first names too, seldom given (Marion,
+/// Shannon, Sidney). None is a city of 500,000 people or more, which a text
+/// names more often than the family (Medina, Mendoza). Sorted by bytes.
+const FAMILY_NAMES: [&str; 42] = [
     "bowen",
     "buchanan",
     "caldwell",
@@ -301,8 +305,6 @@ const FAMILY_NAMES: [&str; 46] = [
     "livingston",
     "maldonado",
     "marion",
-    "medina",
-    "mendoza",
     "montgomery",
     "newman",
     "padilla",
@@ -311,13 +313,11 @@ const FAMILY_NAMES: [&str; 46] = [
     "rivas",
     "rivera",
     "rocha",
-    "rosario",
     "salinas",
     "shannon",
     "sidney",
     "thompson",
     "trinidad",
-    "trujillo",
     "valdez",
     "woodward",
     "zamora",
@@ -453,7 +453,11 @@ mod tests {
         for word in ["", "warwick", "Zo\u{eb}", "jac", "jackk", "\u{212a}aren"] {
             assert!(!is_first_name(word), "{word}");
         }
-        for word in NOT_FIRST_NAMES.lines() {
+        let words: Vec<&str> = NOT_FIRST_NAMES.lines().collect();
+        assert_eq!(words.len(), 204);
+        assert!(words.windows(2).all(|w| w[0] < w[1]) && FAMILY_NAMES.windows(2).all(|w| w[0] < w[1]));
+        assert!(!FAMILY_NAMES.iter().any(|name| super::super::large::is_large(name)));
+        for word in words {
             assert!(is_first_name(word), "{word} is no first name of the list");
         }
     }

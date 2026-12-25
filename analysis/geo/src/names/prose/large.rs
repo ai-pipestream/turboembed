@@ -38,10 +38,10 @@ mod tests {
 
     #[test]
     fn large_cities_are_read_from_the_bundled_table() {
-        for key in ["london", "new york", "sao paulo", "oslo", "dublin", "liverpool", "wien"] {
+        for key in ["london", "new york", "sao paulo", "oslo", "dublin", "liverpool", "wien", "glendale", "bari"] {
             assert!(is_large(key), "{key}");
         }
-        for key in ["", "warwick", "lawton", "pendleton", "London", "londo", "londona"] {
+        for key in ["", "warwick", "lawton", "berkeley", "everett", "mataram", "London", "londo", "londona"] {
             assert!(!is_large(key), "{key}");
         }
     }

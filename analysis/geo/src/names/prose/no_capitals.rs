@@ -53,8 +53,8 @@ const NO_ARTICLES: [&str; 2] = ["las vegas", "los angeles"];
 /// that a person, a saint or an English sentence has too (`prince george
 /// was born`, `alice springs up`), and so need evidence as `little rock`
 /// does. Names that are most often the place in texts with labelled names
-/// are not among them (`rio grande`, `belo horizonte`, `st. paul`).
-const PHRASES: [&str; 18] = [
+/// are not among them (`rio grande`, `campo grande`, `belo horizonte`).
+const PHRASES: [&str; 20] = [
     "alice springs",
     "casa grande",
     "des moines",
@@ -67,25 +67,43 @@ const PHRASES: [&str; 18] = [
     "prince albert",
     "prince george",
     "prince rupert",
+    "sept iles",
     "spanish town",
     "st george",
     "st joseph",
     "terre haute",
     "treinta y tres",
+    "trois rivieres",
     "victoria falls",
 ];
 
-/// Names of one word that are words of another language, too, after a
-/// preposition of it (`en paro`, out of work, in Spanish; `en lille`, a
-/// little one, in Danish).
-const FOREIGN: [&str; 15] = [
-    "adrar", "amarillo", "bata", "bodo", "boli", "cali", "gode", "jau", "jima", "kobe", "lille", "medan", "minna",
-    "paro", "vera",
+/// Names that are words of another language, too, after a preposition of it
+/// (`en paro`, out of work, in Spanish; `en lille`, a little one, in
+/// Danish).
+const FOREIGN: [&str; 18] = [
+    "adrar",
+    "amarillo",
+    "bata",
+    "bodo",
+    "boli",
+    "cali",
+    "gode",
+    "jau",
+    "jima",
+    "kobe",
+    "lille",
+    "loja",
+    "manta",
+    "medan",
+    "minna",
+    "montes claros",
+    "paro",
+    "vera",
 ];
 
 /// Those that follow `in`, too, which is also a word of Italian, German and
 /// Dutch (`in nome della legge`, `in alta stagione`).
-const FOREIGN_AFTER_IN: [&str; 4] = ["alta", "nome", "salto", "tete"];
+const FOREIGN_AFTER_IN: [&str; 5] = ["alta", "nome", "potenza", "salto", "tete"];
 
 /// The words of [`PLACE_WORDS`](super::evidence::PLACE_WORDS) that are not
 /// English.
@@ -96,7 +114,7 @@ pub(super) fn name_of_words(key: &str) -> Name {
     let article = key.split(' ').next().is_some_and(|w| ARTICLES.contains(&w)) && !NO_ARTICLES.contains(&key);
     if PHRASES.contains(&key) {
         Name::Word
-    } else if article {
+    } else if article || FOREIGN.contains(&key) {
         Name::Foreign
     } else {
         ordinary(key).unwrap_or(Name::Words)

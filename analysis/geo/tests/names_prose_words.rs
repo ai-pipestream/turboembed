@@ -61,7 +61,7 @@ fn a_persons_name_starts_after_these_words() {
         // Not after another capital, nor the word of the other list.
         ("Burger Captain Ogden, Burger Jack Lawton", &["Ogden", "Lawton"]),
         ("Coach Captain Ogden", &["Ogden"]),
-        ("Lt. Gen. Ogden, Prof. Capt. Lawton, Captain Dr. Warwick", &[]),
+        ("Lt. Gen. Ogden, Prof Capt Lawton, Captain Dr. Warwick, Lt Jack Pendleton", &[]),
     ]);
 }
 
@@ -197,4 +197,62 @@ fn a_title_and_a_first_name_make_a_person_of_a_large_city() {
         ("Queen Mary London, Prince Charles Boston, Lord Nelson Oslo", &["London", "Boston", "Oslo"]),
         ("King Charles London, Princess Mary Oslo", &["London", "Oslo"]),
     ]);
+}
+
+/// Each word of the lists that decide on organisations over a line break,
+/// each mark and each space.
+#[test]
+fn an_organisations_name_over_a_line_break() {
+    for word in ["Authority", "College", "Company", "Exchange", "Institute", "School", "University"] {
+        let one = format!("They moved to Boston\n{word} is on Monday.");
+        assert_eq!(places(&one), ["Boston"], "{one:?}");
+        for mark in [".", ",", ";", ")"] {
+            let ended = format!("(We went to the Boston\n{word}{mark} and left");
+            assert_eq!(places(&ended), [""; 0], "{ended:?}");
+        }
+    }
+    for next in ["are", "by", "college", "have", "of", "were"] {
+        let text = format!("They lived near Boston\nSchools {next} open. The Boston\nTimes {next} here.");
+        assert_eq!(places(&text), ["Boston", "Boston"], "{text:?}");
+    }
+    check(&[
+        ("The Boston\tTimes, the Boston\n\tTimes and the Boston \nTimes", &["Boston", "Boston"]),
+        ("a report by the Boston\nTimes today", &[]),
+    ]);
+}
+
+#[test]
+fn words_of_another_language_after_its_prepositions() {
+    for preposition in ["en", "\u{e0}", "em", "nach", "aus", "naar", "uit"] {
+        let text = format!("vive {preposition} la paz, {preposition} paro, {preposition} oslo");
+        assert_eq!(places(&text), ["oslo"], "{text:?}");
+    }
+    for name in ["alta", "nome", "potenza", "salto", "tete"] {
+        // After an English word, too; a state or a country is enough.
+        let text = format!("in {name}. we live near {name}. {name}, usa.");
+        assert_eq!(places(&text), [name], "{text:?}");
+    }
+    check(&[
+        ("dans les trois rivi\u{e8}res, les sept iles, em loja, en manta, en montes claros, en son la", &[]),
+        ("we live in loja, in manta and in montes claros", &["loja", "manta", "montes claros"]),
+        ("in campo grande", &["campo grande"]),
+        ("the les cayes road, a son la road", &[]),
+        ("in les cayes, in son la", &["les cayes", "son la"]),
+    ]);
+}
+
+#[test]
+fn a_family_name_and_a_first_name_need_more_than_a_verb() {
+    check(&[
+        (
+            "He went to Medina. We visited Mendoza, she visited Rosario. We visited Trujillo.",
+            &["Medina", "Mendoza", "Rosario", "Trujillo"],
+        ),
+        ("We visited Castro. We visited Lancaster.", &[]),
+        ("Allen Lawton, Dale Ogden and Sue Warwick came.", &[]),
+    ]);
+    for look in ["barked", "beamed", "lunged", "is excellent", "is great", "is skilled"] {
+        let text = format!("She {look} at Reading.");
+        assert_eq!(places(&text), [""; 0], "{text:?}");
+    }
 }

@@ -870,17 +870,25 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   person's (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and wherever else
   the text has it, it needs the evidence above, unless the text also shows
   it as a place (`in Warwick`). It stays a place
-  - before a state or a country (`1 Science Dr Boston, MA`);
+  - before a state or a country (`1 Science Dr Boston, MA`), but not before
+    a degree, which needs a ZIP Code to be a state (`Jack Ogden, MD`);
   - when the title or first name ends a longer name or stands for an
     office (`450 Harbor Dr. Chicago`, `Burger King London`, `Department of
-    Justice Boston`);
+    Justice Boston`). `Mr.`, `Lady`, `Sir` and ten more titles end no such
+    name and count after any word (`In 2019 Mr. Ogden left`). The others,
+    and first names, count after a word in lower case, a mark, one of the
+    words that a sentence starts with, a date, a rank (`Prime Minister
+    Ogden`) or a job (`Coach Jack Lawton`), which
+    `analysis/geo/src/names/prose/person.rs` lists;
   - after a first name that is also a word, in English or another language
-    (`Park Lane London`, `Von Hamburg bis Bremen`,
+    (`Park Lane London`, `Von Hamburg bis Bremen`, and so `Ben Lawton`,
     listed in `analysis/geo/src/names/prose/not_first_names.txt`), or a
     place of the gazetteer (`the Sydney Melbourne route`);
   - when it is a city of 500,000 people or more: a first name makes no
     person of it (`I told Jack London was cold`), and a title only right
-    there (`Miss London smiled. London is big.`);
+    there (`Miss London smiled. London is big.`), but both together do in
+    the whole text (`Sir Walter Raleigh`). The large cities that are common
+    first or family names too are read as any other (`Jack Denver`);
 - in a line with no capital at all, a name of one word needs the evidence
   above, or `to` before it (`i moved to austin, texas`, `from london to
   paris`). So does a name made of ordinary words (`i live in little rock`,
@@ -889,7 +897,10 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   phrase of another language or a person's name (`terre haute`, `prince
   george`). A name that starts with an article of Spanish or French, or is
   a word of another language, needs it from English words: `i live in la
-  paz` has the city, and `vive en la paz` and `en paro` have none. Any
+  paz` has the city, and `vive en la paz` and `en paro` have none. Five
+  that Italian, German or Dutch write after their own `in` need a state or
+  a country (`nome, alaska`, not `i live in nome`; Alta, Potenza, Salto and
+  Tete are the others). Any
   other name of more words is found as it is (`my sister lives in new
   york`), but not after `a` (`a new york minute`). A common word needs more
   than `in` or `from`, so `in nice weather` and `skills in reading` hold no

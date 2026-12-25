@@ -1,6 +1,5 @@
 abbey
 al
-allen
 alma
 alpha
 alta
@@ -34,7 +33,6 @@ cherry
 china
 chip
 christian
-dale
 dan
 dawn
 del
@@ -181,7 +179,6 @@ stanford
 sterling
 stone
 stormy
-sue
 summer
 sunny
 sunshine
