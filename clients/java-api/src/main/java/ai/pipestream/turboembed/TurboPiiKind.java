@@ -56,7 +56,15 @@ public enum TurboPiiKind {
     STATE(43, "state"),
     COUNTY(44, "county"),
     CITY(45, "city"),
-    PASSPORT_NUMBER(46, "passport-number");
+    PASSPORT_NUMBER(46, "passport-number"),
+    PL_PESEL(47, "pl-pesel"),
+    SE_PERSONNUMMER(48, "se-personnummer"),
+    DK_CPR(49, "dk-cpr"),
+    NO_FODSELSNUMMER(50, "no-fodselsnummer"),
+    FI_HENKILOTUNNUS(51, "fi-henkilotunnus"),
+    NL_BSN(52, "nl-bsn"),
+    IT_CODICE_FISCALE(53, "it-codice-fiscale"),
+    CZ_RODNE_CISLO(54, "cz-rodne-cislo");
 
     /**
      * The numeric kind code of the first custom kind: code {@code CUSTOM_CODE_BASE + i} is entry

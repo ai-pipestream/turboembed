@@ -1,5 +1,5 @@
 //! Bounded scaling checks for the place scanners (`state`, `county`, `city`)
-//! at `n` and `8n` (#2112). Counts scanner steps through [`super::PLACE_STEPS`],
+//! and for the words near numbers, at `n` and `8n` (#2112). Counts scanner steps through [`super::PLACE_STEPS`],
 //! never wall-clock time, so any quadratic regression fails in milliseconds
 //! and names the scanner and input shape that went super-linear.
 
@@ -72,6 +72,33 @@ fn place_scanners_scale_linearly_across_adversarial_shapes() {
                 "{scanner} scanner exceeded 32 steps/byte on {shape:?}: {s8} steps for {} B",
                 t8.len(),
             );
+        }
+    }
+}
+
+/// Digits that `_`, an apostrophe or a combining accent joins are one word of
+/// the text, however many of them there are. The words near each number are
+/// read, so a word has to end somewhere: read whole, 40 kB took over a second.
+#[test]
+fn numbers_joined_to_one_word_scale_linearly() {
+    let detector = PiiDetector::pack(Pack::AllStructured);
+    let numbers = [
+        "601555012",
+        "22550123",
+        "021000021",
+        "111222333",
+        "44051401359",
+        "2025550143",
+        "490154203237518",
+        "070761-4285",
+        "736028/5163",
+    ];
+    for number in numbers {
+        for join in ["_", "'", "\u{301}", " (PESEL), "] {
+            let unit = format!("{number}{join}");
+            let text = |n: usize| format!("x_{}", unit.repeat(n / unit.len()));
+            let (small, large) = (steps_for(&detector, &text(1_000)), steps_for(&detector, &text(8_000)));
+            assert!(large <= 10 * small, "{unit:?}: {small} steps for 1 kB and {large} for 8 kB");
         }
     }
 }

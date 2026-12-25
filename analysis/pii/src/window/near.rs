@@ -5,18 +5,18 @@
 
 use turbo_analysis_layers::PiiKind;
 
-use super::{LabelMatch, default_label_phrases, find_strict_prefix_label, words_after, words_before, words_span};
+use super::{LabelMatch, find_strict_prefix_label, first_label_phrases, words_after, words_before, words_span};
 use crate::checksum::luhn;
 use crate::text::{on_word_start, whitespace};
 
 /// Words before a number that may hold its label.
-const BEFORE: usize = 8;
+pub(super) const BEFORE: usize = 8;
 /// Words after a number that may hold its label.
-const AFTER: usize = 4;
+pub(super) const AFTER: usize = 4;
 /// Words like `number is` between a name and its number.
-const MAX_BETWEEN: usize = 2;
+pub(super) const MAX_BETWEEN: usize = 2;
 /// Digits from which a word is a number of its own.
-const NUMBER_DIGITS: usize = 4;
+pub(super) const NUMBER_DIGITS: usize = 4;
 
 /// Digits of an IMEI.
 const IMEI_DIGITS: usize = 15;
@@ -41,7 +41,16 @@ const CARD_WORDS: [&str; 13] = [
 ];
 
 fn is_number(word: &str) -> bool {
-    word.bytes().filter(u8::is_ascii_digit).count() >= NUMBER_DIGITS
+    has_digits(word, NUMBER_DIGITS)
+}
+
+/// Whether `word` has `n` digits. The end is read first: in a long word that
+/// a number cuts, others are near it.
+pub(super) fn has_digits(word: &str, n: usize) -> bool {
+    const NEAR: usize = 64;
+    let b = word.as_bytes();
+    let count = |b: &[u8]| b.iter().filter(|c| c.is_ascii_digit()).take(n).count();
+    count(&b[b.len().saturating_sub(NEAR)..]) == n || count(b) == n
 }
 
 /// Whether the text between `word` and what follows it ends a sentence. A
@@ -55,7 +64,7 @@ fn ends_sentence(word: &str, gap: &str) -> bool {
         if lines > 1 || c == ';' || (matches!(c, '!' | '?') && spaced) {
             return true;
         }
-        if c == '.' && spaced && word.chars().count() > 3 {
+        if c == '.' && spaced && word.chars().nth(3).is_some() {
             return true;
         }
     }
@@ -65,7 +74,7 @@ fn ends_sentence(word: &str, gap: &str) -> bool {
 /// The words before `start` in its sentence, back to another number, in
 /// text order. A word that only a full stop parts from the number is the
 /// last one read.
-pub(crate) fn sentence_before(text: &str, start: usize, limit: usize) -> Vec<&str> {
+fn sentence_before(text: &str, start: usize, limit: usize) -> Vec<&str> {
     let mut words = words_before(&text[..start], limit);
     let offset = |w: &str| w.as_ptr() as usize - text.as_ptr() as usize;
     let mut next = start;
@@ -109,8 +118,11 @@ pub(crate) fn is_one_of(word: &str, list: &[&str]) -> bool {
 /// `IMEI`, `IMEIs`, a phone's first or second one (`IMEI1`), or one of
 /// them after an elided article (`l'IMEI`).
 fn is_imei(word: &str) -> bool {
-    let word = word.rsplit(['\'', '\u{2019}']).next().unwrap_or(word);
-    is_one_of(word, &["imei", "imeis", "imei1", "imei2"])
+    ["imei", "imeis", "imei1", "imei2"].iter().any(|imei| {
+        let from = word.len().saturating_sub(imei.len());
+        word.get(from..).is_some_and(|end| end.eq_ignore_ascii_case(imei))
+            && (from == 0 || word[..from].ends_with(['\'', '\u{2019}']))
+    })
 }
 
 /// The label that makes the fifteen digits over `start..end` a device's:
@@ -204,7 +216,7 @@ pub(crate) fn phone_or_nhs(text: &str, start: usize, end: usize) -> Option<TenDi
         if word.eq_ignore_ascii_case("nhs") {
             return Some(TenDigits::Nhs);
         }
-        let phone = default_label_phrases(PiiKind::Phone).iter().any(|p| p.len() == 1 && is_one_of(word, p));
+        let phone = first_label_phrases(PiiKind::Phone).iter().any(|p| p.len() == 1 && is_one_of(word, p));
         (phone || is_one_of(word, &PHONE_NUMBER_WORDS)).then_some(TenDigits::Phone)
     };
     if let Some(found) = sentence_before(text, start, BEFORE).iter().rev().find_map(named) {

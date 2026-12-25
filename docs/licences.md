@@ -797,7 +797,7 @@ classification and regeneration. English's existing inventory is unchanged.
 ## National and banking identifier checksum specifications
 
 The validators in `analysis/pii/src/checksum/` (`es.rs`, `icao9303.rs`,
-`fr.rs`, `mod11.rs`, `bic.rs`) implement published statutory and standards
+`fr.rs`, `mod11.rs`, `persons.rs`, `bic.rs`) implement published statutory and standards
 algorithms using synthetic or official specimen test vectors only:
 
 - **Spain (`es-dni`, `es-nie`, `es-cif`)**: Ministerio del Interior modulus-23
@@ -815,6 +815,14 @@ algorithms using synthetic or official specimen test vectors only:
   check digit specifications for CPF (Instrução Normativa RFB 1.548/2015) and
   numeric/alphanumeric CNPJ (Instrução Normativa RFB 2.229/2024, Nota Técnica
   COCAD 2024.001).
+- **Numbers of persons (`pl-pesel`, `se-personnummer`, `dk-cpr`,
+  `no-fodselsnummer`, `fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale`,
+  `cz-rodne-cislo`)**: the public rules of the registers in Poland (weights
+  1, 3, 7, 9 modulo 10), Sweden (Luhn), Denmark (a date, no check since
+  2007), Norway (two check digits modulo 11), Finland (31 check characters),
+  the Netherlands (the test modulo 11), Italy (a letter modulo 26) and the
+  Czech Republic and Slovakia (divisible by 11). They are tested with the
+  examples that descriptions of the schemes print and with made up numbers.
 - **BIC / SWIFT (`bic`)**: ISO 9362 structure (4-letter institution code,
   ISO 3166-1 alpha-2 country code, 2-character location code, optional
   3-character branch code).

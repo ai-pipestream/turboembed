@@ -125,7 +125,8 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
     let mut i = 0;
     while i < b.len() {
         let c = b[i];
-        let found = if c.is_ascii_digit() && on_number_start(text, i) {
+        let number = c.is_ascii_digit() && on_number_start(text, i);
+        let found = if number {
             street(text, i).map(|end| (i, end)).or_else(|| street_abroad::find(text, i))
         } else if matches!(c, b'P' | b'p') && on_word_start(text, i) {
             po_box(text, i).map(|end| (i, end))
@@ -137,7 +138,14 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
                 hits.add_text(text, start, end, PiiKind::StreetAddress, PiiEvidence::Shape);
                 i = end;
             }
-            None => i += 1,
+            None => {
+                if number && let Some((start, end)) = street_abroad::find_more(text, i) {
+                    hits.add_more(start, end, PiiKind::StreetAddress, PiiEvidence::Shape, |s| {
+                        s.push_str(&text[start..end]);
+                    });
+                }
+                i += 1;
+            }
         }
     }
 }

@@ -100,8 +100,9 @@ public sealed interface TurboPiiDisposition
     /**
      * Native {@code TURBO_PII_REJECT_*} codes.
      *
-     * <p>{@link #RULE_PRECEDENCE} covers three uses: the third is told apart
-     * by its rule detector and missing score. The first two are both scored
+     * <p>{@link #RULE_PRECEDENCE} covers four uses: the third and the
+     * fourth are told apart from the others by their rule detector and missing
+     * score, and from each other by their kind. The first two are both scored
      * model candidates, and the answer does not always separate them: the
      * first overlapped a rule mention when it was decided, but that mention
      * can itself end allow-suppressed, leaving no overlapping mention in the
@@ -116,7 +117,10 @@ public sealed interface TurboPiiDisposition
      * following state or preceding city label anchors) that lies inside a
      * person span of the model: the city yields to that person candidate,
      * which can itself end
-     * allow-suppressed.
+     * allow-suppressed. Fourth, a phone whose digits are those of a person's
+     * number that a rule found, and a payment card, a passport number or a
+     * street of the second pass where the first has its own reading of that
+     * kind.
      */
     enum RejectReason {
         LABEL_REQUIRED(1),

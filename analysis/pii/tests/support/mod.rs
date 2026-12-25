@@ -14,7 +14,7 @@ use turbo_pii::{CustomKindId, CustomKinds, Extractor, Pack, Pii, PiiDetector, Pi
 pub const TEST_KIND_NAMES: [&str; 12] = [
     "person-name",
     "account-number",
-    "se-personnummer",
+    "se-person-id",
     "employee-badge",
     "project-codename",
     "internal-codename",

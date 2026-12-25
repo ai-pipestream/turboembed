@@ -1059,6 +1059,24 @@ In what a release holds:
   restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
   (docs/entity-graph.md, Vocabulary capture and ontology training)
   (#4910).
+- PII: eight new kinds for the number a register gives a person, in the
+  `EuIdentity` pack: `pl-pesel`, `se-personnummer`, `dk-cpr`,
+  `no-fodselsnummer`, `fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale` and
+  `cz-rodne-cislo` (ids 47 to 54 in `PiiKindId`, `TURBO_PII_KIND_*` and Java
+  `TurboPiiKind`). All are critical and masked with their format kept. The
+  check digit has to fit (`dk-cpr` has none) and so does the birth date
+  (`nl-bsn` has none); `pl-pesel`, `dk-cpr` and `nl-bsn` need a word for the
+  number near it. In a text with several numbers each takes the word that
+  belongs to it, before it or after it
+  (`123456789 (passport), 44051401359 (PESEL)`), and digits after a word such
+  as `Serial` or `Batch` are none of these kinds unless they have their own
+  word too. The other kinds are found as before, but for a `phone` with no `+`
+  whose digits are those of such a number. In packs that have these kinds it
+  gives way, and stays in `turbo:pii-candidates` with the reason
+  `RulePrecedence`, whose comments in the C header, the proto and the Java
+  enum name this fourth use. The configuration hash of the `eu-identity` and
+  `all-structured` packs changes, and a caller's own kind with one of these
+  names has to be renamed (#5075).
 
 ### Changed
 
@@ -1329,6 +1347,29 @@ In what a release holds:
   allow list or label rule kept for `us-passport` has to name
   `passport-number` as well, and a caller's own kind called
   `passport-number` has to be renamed.
+- PII: the words for a phone, a passport, a payment card and an address are
+  labels in Polish, Swedish, Danish, Norwegian, Finnish and Czech too, in
+  the forms a sentence uses (`Mój numer paszportu to 123456789`,
+  `Passnummeret mitt er ...`, `Číslo mého pasu je ...`). Eight digits after
+  a passport label are a `passport-number` unless they are a date (#5075).
+- PII: a `phone` may have eight or nine digits right after a word for a
+  phone (`Tlf. 22 55 01 23`, `Telefon: 601 555 012`, `Puh. 09 555 0123`).
+  Such a number used to be missed. Where it passes the check of an
+  `fr-siren` or `aba-routing` it stays that kind (#5075).
+- PII: the search for the label of a number takes time in step with the
+  text where thousands of numbers are joined into one word with `_`, `'` or an
+  accent. It grew with the square of such text before, 19 seconds for 80 kB of
+  `021000021'`. What it finds is unchanged (#5075).
+- PII: a mention found with the new labels, streets and numbers of persons can
+  overlap one that the rules found before, where a text had only the one
+  (`736028/5163 22 55 01 23 (Telefon)`, `Kortnummer, CPR: 2105 070761-4285`).
+  The replacers join the two. One with `refusing_overlaps` returns
+  `RewriteError::Overlap` for such a text (#5075).
+- PII: `street-address` finds Swedish, Danish, Norwegian and Finnish streets
+  by their ending (`Storgatan 5`, `Østergade 12`, `Karl Johans gate 22`,
+  `Hämeenkatu 12 A 4`), Polish ones after `ul.`, `al.` or `pl.` (`ul. Długa
+  7 m. 4`), and Czech ones with a postal code or a word for an address
+  (`Václavské náměstí 1, 110 00 Praha`) (#5075).
 - On a bundle without a token split head, the part-of-speech (`pos` and
   `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
   `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a

@@ -4,10 +4,10 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::PiiKind;
 
-use crate::window::{has_kind_label, is_one_of, word_in_front, words_before};
+use crate::window::{has_first_label, is_one_of, word_in_front, words_before};
 
 /// The words right before the number.
-const NAMES: [&str; 40] = [
+pub(super) const NAMES: [&str; 40] = [
     "order",
     "booking",
     "invoice",
@@ -50,7 +50,7 @@ const NAMES: [&str; 40] = [
     "factuurnummer",
 ];
 /// Words between that name and the number.
-const BETWEEN: [&str; 18] = [
+pub(super) const BETWEEN: [&str; 18] = [
     "number",
     "no",
     "nr",
@@ -93,7 +93,9 @@ pub(super) fn is_reference(text: &str, start: usize, end: usize) -> bool {
         return false;
     }
     let Some((word, from)) = word_in_front(text, start, &BETWEEN) else { return false };
-    let name = word.rsplit(['\'', '\u{2019}']).next().unwrap_or(word);
+    // The end of `l'ordre`. No name is as long as what is read here.
+    let quote = word.char_indices().rev().take(40).find(|(_, c)| matches!(c, '\'' | '\u{2019}'));
+    let name = quote.map_or(word, |(at, c)| &word[at + c.len_utf8()..]);
     if !is_one_of(name, &NAMES) {
         return false;
     }
@@ -102,5 +104,5 @@ pub(super) fn is_reference(text: &str, start: usize, end: usize) -> bool {
     let bare = !text[from + word.len()..start].contains(|c: char| c.is_alphanumeric() || c == '#');
     let verb = || words_before(&text[..from], 1).first().is_some_and(|w| w.eq_ignore_ascii_case("to"));
     let desk = is_one_of(name, &["booking", "ticket"]) && text[start..].trim_start_matches('(').starts_with('0');
-    !(bare && (desk || verb())) && !has_kind_label(text, Span::new(start as u32, end as u32), PiiKind::Phone)
+    !(bare && (desk || verb())) && !has_first_label(text, Span::new(start as u32, end as u32), PiiKind::Phone)
 }
