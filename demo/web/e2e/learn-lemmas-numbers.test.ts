@@ -56,14 +56,14 @@ test("the texts the lesson has the reader try answer as it says", { skip }, asyn
       [["found", "verb", "found", "find"], ["founded", "verb", "found", "found"]],
     ],
     [
-      "The mouse saw two mice.",
+      "The cat ate the mice.",
       "The model leaves *mice* as it is. Now try `I saw three mice in the kitchen.`, and it makes *mouse* of it. It knows the edit, but doesn't always pick it.",
-      [["mouse", "noun", "mous", "mouse"], ["mice", "noun", "mice", "mice"]],
+      [["mice", "noun", "mice", "mice"]],
     ],
     [
       "He left London.",
-      "This is the text above, cut short, and now the model gets it wrong: it takes *left* for an auxiliary verb and leaves it as it is. With *at night* after it, the word became *leave*.",
-      [["left", "auxiliary verb", "left", "left"]],
+      "This is the text above, cut short, and now the model gets it wrong: it sees that *left* is a verb, but leaves it as it is. With *at night* after it, the word became *leave*.",
+      [["left", "verb", "left", "left"]],
     ],
   ];
   await lesson(async (_page, lemmas) => {
@@ -79,8 +79,9 @@ test("the texts the lesson has the reader try answer as it says", { skip }, asyn
       ["He played better than ever.", "try `He played better than ever.`", "better", "good"],
       ["I saw three mice in the kitchen.", "`I saw three mice in the kitchen.`, and it makes *mouse* of it", "mice", "mouse"],
       ["They fled the city.", "so in `They fled the city.` the model cuts off only the *d*, and the lemma is `fle`.", "fled", "fle"],
-      ["He was running for the train.", "In `He was running for the train.` it makes *run* of *running*,", "running", "run"],
-      ["She was running home.", "and in `She was running home.` it makes `runne`.", "running", "runne"],
+      ["She was running home.", "In `She was running home.` it makes *run* of *running*,", "running", "run"],
+      ["Running is fun.", "and in `Running is fun.` it makes `runne`.", "Running", "runne"],
+      ["She was running home", "take the full stop off `She was running home.`, and you get `runne` there too.", "running", "runne"],
       ["went", "Send it *went* by itself and you get *went* back.", "went", "went"],
       ["running shoes", "Send it *running shoes* and you get `runne` and `shoes`.", "running", "runne"],
       ["running shoes", "Send it *running shoes* and you get `runne` and `shoes`.", "shoes", "shoes"],

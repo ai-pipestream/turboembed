@@ -326,16 +326,12 @@ async fn the_lessons_model_answers_as_the_lesson_shows() {
             "Both verbs have the stem `found`, but their lemmas are *find* and *found*.",
             vec![row(["found", "VERB", "found", "find"]), row(["founded", "VERB", "found", "found"])],
         ),
-        (
-            "The mouse saw two mice.",
-            "The model leaves *mice* as it is.",
-            vec![row(["mouse", "NOUN", "mous", "mouse"]), row(["mice", "NOUN", "mice", "mice"])],
-        ),
+        ("The cat ate the mice.", "The model leaves *mice* as it is.", vec![row(["mice", "NOUN", "mice", "mice"])]),
         (
             "He left London.",
-            "This is the text above, cut short, and now the model gets it wrong: it takes *left* for an auxiliary verb \
-             and leaves it as it is. With *at night* after it, the word became *leave*.",
-            vec![row(["left", "AUX", "left", "left"])],
+            "This is the text above, cut short, and now the model gets it wrong: it sees that *left* is a verb, \
+             but leaves it as it is. With *at night* after it, the word became *leave*.",
+            vec![row(["left", "VERB", "left", "left"])],
         ),
     ] {
         let said = says(&format!("- `{text}` {said}"));
@@ -350,8 +346,14 @@ async fn the_lessons_model_answers_as_the_lesson_shows() {
         ("running shoes", "running", "runne", "Send it *running shoes* and you get `runne` and `shoes`."),
         ("running shoes", "shoes", "shoes", "Send it *running shoes* and you get `runne` and `shoes`."),
         ("They fled the city.", "fled", "fle", "the model cuts off only the *d*, and the lemma is `fle`."),
-        ("He was running for the train.", "running", "run", "it makes *run* of *running*,"),
-        ("She was running home.", "running", "runne", "and in `She was running home.` it makes `runne`."),
+        ("She was running home.", "running", "run", "In `She was running home.` it makes *run* of *running*,"),
+        ("Running is fun.", "Running", "runne", "and in `Running is fun.` it makes `runne`."),
+        (
+            "She was running home",
+            "running",
+            "runne",
+            "take the full stop off `She was running home.`, and you get `runne`",
+        ),
         (
             "I saw three mice in the kitchen.",
             "mice",

@@ -191,11 +191,13 @@ async fn every_stem_in_the_lesson_is_the_servers() {
     assert_eq!(stems_of(&at, "Travel traveller travelled", "en").await, ["travel"; 3]);
     let said = says("they leave *money* alone");
     assert_eq!(stems_of(&at, "money", "en").await, ["money"], "{said}");
-    let said = says("*l'éléphant* gets the stem `l'eleph` while *éléphant* gets `eleph`");
-    assert_eq!(stems_of(&at, "l'éléphant éléphant", "fr").await, ["l'eleph", "eleph"], "{said}");
-    let said = says("In French and Italian there is one more thing to watch for.");
+    let said = says("so *l'éléphant* and *éléphant* both get the stem `eleph`.");
+    assert_eq!(stems_of(&at, "l'éléphant éléphant", "fr").await, ["eleph"; 2], "{said}");
+    let said = says("The French and Italian rules take a shortened article off,");
     let [with, without] = stems_of(&at, "l'elefante elefante", "it").await.try_into().unwrap();
-    assert!(with != without && with.ends_with(&without), "{said} {with} and {without}");
+    assert_eq!(with, without, "{said}");
+    let said = says("*D'água*, \"of water\", gets the stem `d'agu` while *água* gets `agu`,");
+    assert_eq!(stems_of(&at, "d'água água", "pt").await, ["d'agu", "agu"], "{said}");
 
     let said = says("No rule about endings helps with irregular words. *Went*, *gone* and *go* have three stems, and");
     assert_eq!(stems_of(&at, "went gone go", "en").await, ["went", "gone", "go"], "{said}");

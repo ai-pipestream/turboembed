@@ -165,9 +165,11 @@ means. It can go wrong in two directions, and both have a name:
 You can try these in the first example. Put `Tea is an import, and tea
 is important.` in the text box and search for *import*.
 
-In French and Italian there is one more thing to watch for. The server
-keeps a shortened article with its noun, so *l'éléphant* gets the stem
-`l'eleph` while *éléphant* gets `eleph`, and one doesn't find the other.
+Short words that are written together with the next one can get in the
+way too. The French and Italian rules take a shortened article off, so
+*l'éléphant* and *éléphant* both get the stem `eleph`. The Portuguese
+rules don't. *D'água*, "of water", gets the stem `d'agu` while *água* gets
+`agu`, and one doesn't find the other.
 
 No rule about endings helps with irregular words. *Went*, *gone* and *go*
 have three stems, and *mouse* and *mice* have two. For those a program
@@ -217,8 +219,10 @@ That last one makes *leave* of *left*. Some words it never gets right,
 because the edit they need isn't among the 1,064. None of them makes
 *flee* of *fled*, so in `They fled the city.` the model cuts off only the
 *d*, and the lemma is `fle`. And sometimes it has the right edit and
-picks another. In `He was running for the train.` it makes *run* of
-*running*, and in `She was running home.` it makes `runne`.
+picks another. In `She was running home.` it makes *run* of *running*,
+and in `Running is fun.` it makes `runne`. It reads the punctuation as
+well: take the full stop off `She was running home.`, and you get
+`runne` there too.
 
 The English Web Treebank is a collection of web texts in which people
 marked every word with its part of speech and its lemma. On its test set
@@ -379,12 +383,12 @@ Before you go, try the last example with these texts:
   better than ever.`
 - `He found that the city was founded by sailors.` Both verbs have the
   stem `found`, but their lemmas are *find* and *found*.
-- `The mouse saw two mice.` The model leaves *mice* as it is. Now try
+- `The cat ate the mice.` The model leaves *mice* as it is. Now try
   `I saw three mice in the kitchen.`, and it makes *mouse* of it. It
   knows the edit, but doesn't always pick it.
 - `He left London.` This is the text above, cut short, and now the model
-  gets it wrong: it takes *left* for an auxiliary verb and leaves it as
-  it is. With *at night* after it, the word became *leave*.
+  gets it wrong: it sees that *left* is a verb, but leaves it as it is.
+  With *at night* after it, the word became *leave*.
 
 Then put a paragraph of your own in the first example, up to 600
 characters, and search it for a word that stands there in another form.
