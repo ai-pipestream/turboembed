@@ -1068,6 +1068,13 @@ In what a release holds:
 - `turbo_geo::CountryAnnotator` writes these as entities: `location` for a
   country or a region, `nationality` for the word of a people. With `after` it
   writes one layer of them and of another step's entities (#5091).
+- `GeocodeAnnotator`, `GeoEntityLinker` and `DocumentRegionAnnotator` have
+  `with_min_score`, which leaves out the location entities a name finder
+  doubts. `DocumentRegionAnnotator::with_country_names` counts country names
+  before cities of the same name, and nationality words at 0.70, and
+  `GeocodeAnnotator::with_country_names` gives the name of a country or region
+  no coordinates in another country (`Florida` in Uruguay). Without these
+  calls the steps and their hashes are as before (#5091).
 
 ### Changed
 

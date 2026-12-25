@@ -1,5 +1,7 @@
 //! What the finder makes of made-up texts.
 
+use turbo_analysis::Span;
+
 use super::*;
 
 const PLACE: f64 = 0.95;
@@ -230,6 +232,31 @@ fn a_thing_a_language_or_another_people_is_no_nationality() {
             ("in Australian and Canadian", &["Australian AU", "Canadian CA"]),
         ],
     );
+}
+
+#[test]
+fn the_country_of_an_entity_is_that_of_its_whole_name() {
+    let country = |text: &str, name: &str| {
+        let at = text.find(name).unwrap() as u32;
+        country_of(text, Span::new(at, at + name.len() as u32)).map(|c| c.as_str().to_string())
+    };
+    for (text, name, want) in [
+        ("in Florida", "Florida", Some("US")),
+        ("the U.S. team", "U.S.", Some("US")),
+        ("in the United Kingdom", "the United Kingdom", Some("GB")),
+        ("The Netherlands", "The Netherlands", Some("NL")),
+        ("Mexico City", "Mexico City", None),
+        ("Ontario, California", "Ontario", None),
+        ("Armenia, Colombia", "Armenia", Some("AM")),
+        ("Australian", "Australian", None),
+        ("Boston", "Boston", None),
+        ("é, the", "é", None),
+    ] {
+        assert_eq!(country(text, name).as_deref(), want, "{text}");
+    }
+    assert_eq!(country_of_nationality("Australians").unwrap().as_str(), "AU");
+    assert!(country_of_nationality("Australia").is_none());
+    assert!(country_of_nationality("").is_none());
 }
 
 #[test]

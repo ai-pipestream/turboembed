@@ -22,8 +22,14 @@ const BARE: f64 = 0.10;
 /// of people, since no set has a label for these. So this is another count:
 /// in the texts with a country or a region beside the word, its country is
 /// one of those in 705 of 1122. For a country's own name that is 1227 of
-/// 1424, which gives the word 0.73 of the say of a name.
+/// 1424, which gives the word 0.73 of the say of a name
+/// ([`NATIONALITY_WEIGHT`]).
 const NATIONALITY: f64 = 0.63;
+
+/// The weight of a nationality word in the region vote
+/// ([`DocumentRegionAnnotator::with_country_names`](crate::DocumentRegionAnnotator::with_country_names)),
+/// where a country's name has 0.95: 0.73 of it.
+pub const NATIONALITY_WEIGHT: f64 = 0.70;
 
 /// What a text makes of a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

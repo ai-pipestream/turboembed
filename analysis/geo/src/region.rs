@@ -7,6 +7,9 @@
 //! 2. English country display-name matching (`0.95` weight) for location-typed
 //!    entity mentions that the geocoder left unresolved or resolved to a
 //!    country-less entry.
+//!    With [`DocumentRegionAnnotator::with_country_names`] a country's or a
+//!    region's name comes before the resolution, and nationality entities
+//!    vote too.
 //! 3. Country flag emoji pairs (`U+1F1E6..=U+1F1FF` decoding to an assigned
 //!    ISO 3166-1 alpha-2 country code, scanned left-to-right non-overlapping)
 //!    across the document text (`0.95` weight).
@@ -25,7 +28,10 @@ use turbo_unicode::java::to_lowercase;
 use turbo_unicode::normalize::{Form, normalize};
 
 use self::tables::{is_assigned_iso_country, lookup_english_country};
-use crate::geocode::{DEFAULT_LOCATION_TYPE, GeocodeError, Locations, hash_location_types, normalize_location_types};
+use crate::country::{NATIONALITY_TYPE, NATIONALITY_WEIGHT, country_of, country_of_nationality};
+use crate::geocode::{
+    DEFAULT_LOCATION_TYPE, GeocodeError, Locations, hash_location_types, hash_with_options, normalize_location_types,
+};
 
 const COUNTRY_NAME_CONFIDENCE: f64 = 0.95;
 const FLAG_EMOJI_CONFIDENCE: f64 = 0.95;
@@ -133,16 +139,19 @@ fn add_flag_emoji_votes(text: &str, weights: &mut Weights) {
 /// country flag emojis into the document-scoped `turbo:regions` ballot
 /// (`opennlp.tools.geo.DocumentRegionAnnotator`).
 ///
-/// Each location entity votes, whatever its own score: a resolved one with
-/// the confidence of its [`Locations`] row, which says how sure the geocoder
-/// is of the city and not whether the text means a city at all. The entities
-/// must therefore be places already. Those of
+/// Each location entity votes, whatever its own score unless
+/// [`with_min_score`](DocumentRegionAnnotator::with_min_score) names the
+/// least: a resolved one with the confidence of its [`Locations`] row, which
+/// says how sure the geocoder is of the city and not whether the text means a
+/// city at all. The entities must therefore be places already. Those of
 /// [`NameAnnotator`](crate::NameAnnotator) are with a score of
 /// [`PLACE_SCORE`](crate::PLACE_SCORE) or more; a doubtful one, such as a
 /// person's family name, can give the vote to a country the text does not
 /// name.
 pub struct DocumentRegionAnnotator {
     location_types: HashSet<String>,
+    min_score: f64,
+    country_names: bool,
 }
 
 impl Default for DocumentRegionAnnotator {
@@ -157,7 +166,7 @@ impl DocumentRegionAnnotator {
     pub fn new() -> DocumentRegionAnnotator {
         let mut location_types = HashSet::new();
         location_types.insert(DEFAULT_LOCATION_TYPE.to_string());
-        DocumentRegionAnnotator { location_types }
+        DocumentRegionAnnotator { location_types, min_score: 0.0, country_names: false }
     }
 
     /// Creates a region annotator that considers entities whose type label
@@ -165,7 +174,33 @@ impl DocumentRegionAnnotator {
     pub fn with_location_types<'a>(
         location_types: impl IntoIterator<Item = &'a str>,
     ) -> Result<DocumentRegionAnnotator, GeocodeError> {
-        Ok(DocumentRegionAnnotator { location_types: normalize_location_types(location_types)? })
+        Ok(DocumentRegionAnnotator {
+            location_types: normalize_location_types(location_types)?,
+            ..DocumentRegionAnnotator::new()
+        })
+    }
+
+    /// Leaves out the location entities with a score less than `min_score`,
+    /// a number from 0 to 1. An entity with a score of 0 has none and votes
+    /// ([`Entities::is_below`]). The other votes are the same with it. For
+    /// the names of [`NameAnnotator`](crate::NameAnnotator) and
+    /// [`CountryAnnotator`](crate::CountryAnnotator) that is
+    /// [`PLACE_SCORE`](crate::PLACE_SCORE).
+    pub fn with_min_score(mut self, min_score: f64) -> DocumentRegionAnnotator {
+        self.min_score = min_score;
+        self
+    }
+
+    /// Counts what [`CountryAnnotator`](crate::CountryAnnotator) writes. A
+    /// location entity with the name of a country or a region votes for that
+    /// country at 0.95, before any resolution of it: `Florida` is the United
+    /// States and not the city in Uruguay. This knows more names than the
+    /// vote does without it, `Turkey`, `England` and `Queensland` among them.
+    /// An entity of the type [`NATIONALITY_TYPE`] votes for its country at
+    /// [`NATIONALITY_WEIGHT`].
+    pub fn with_country_names(mut self) -> DocumentRegionAnnotator {
+        self.country_names = true;
+        self
     }
 
     /// Returns the winning vote when the top row of `ballot` leads the runner-up
@@ -202,8 +237,30 @@ impl Annotator for DocumentRegionAnnotator {
         for (ix, span) in entities.spans.iter() {
             lower_buf.clear();
             to_lowercase(entities.kinds.label(entities.kind[ix.get()]), &mut lower_buf);
-            if !self.location_types.contains(&lower_buf) {
+            let location = self.location_types.contains(&lower_buf);
+            let nationality = self.country_names && lower_buf == NATIONALITY_TYPE;
+            if !nationality && (!location || entities.is_below(ix.get(), self.min_score)) {
                 continue;
+            }
+            let surface = || {
+                text.get(span.range()).ok_or_else(|| Error::Annotator {
+                    annotator: Self::ID,
+                    detail: format!("mention span {span:?} is outside the text or off a UTF-8 boundary"),
+                })
+            };
+            if self.country_names {
+                let surface = surface()?;
+                let vote = if nationality {
+                    country_of_nationality(surface).map(|country| (country, NATIONALITY_WEIGHT))
+                } else {
+                    country_of(text, span).map(|country| (country, COUNTRY_NAME_CONFIDENCE))
+                };
+                if let Some((country, weight)) = vote {
+                    add_vote(&mut weights, country, weight);
+                }
+                if nationality || vote.is_some() {
+                    continue;
+                }
             }
             if let Some(&loc_idx) = first_by_span.get(&span)
                 && let Some(country) = locations.entry[loc_idx].region_code()
@@ -211,11 +268,7 @@ impl Annotator for DocumentRegionAnnotator {
                 add_vote(&mut weights, country, locations.confidence[loc_idx]);
                 continue;
             }
-            let surface = text.get(span.range()).ok_or_else(|| Error::Annotator {
-                annotator: Self::ID,
-                detail: format!("mention span {span:?} is outside the text or off a UTF-8 boundary"),
-            })?;
-            if let Some(country) = name_scratch.country_code_for_name(surface) {
+            if let Some(country) = name_scratch.country_code_for_name(surface()?) {
                 add_vote(&mut weights, country, COUNTRY_NAME_CONFIDENCE);
             }
         }
@@ -245,7 +298,8 @@ impl Annotator for DocumentRegionAnnotator {
     }
 
     fn config_hash(&self) -> u64 {
-        hash_location_types(turbo_analysis::FNV1A_OFFSET_BASIS, &self.location_types)
+        let hash = hash_location_types(turbo_analysis::FNV1A_OFFSET_BASIS, &self.location_types);
+        hash_with_options(hash, self.min_score, self.country_names)
     }
 }
 

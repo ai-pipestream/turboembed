@@ -36,6 +36,7 @@ use turbo_analysis::Span;
 use turbo_analysis_layers::RegionCode;
 
 pub use annotate::{CountryAnnotator, NATIONALITY_TYPE};
+pub use score::NATIONALITY_WEIGHT;
 
 use scan::{Found, scan};
 use score::Use;
@@ -80,6 +81,20 @@ pub fn find_countries(text: &str) -> Vec<CountryMention> {
         score: used.score(),
     };
     found.into_iter().map(mention).collect()
+}
+
+/// The country of a location entity on `span` when its text is a country's
+/// or a region's name: that of `Florida` is the United States, where the
+/// gazetteer has a city in Uruguay. `None` for a city before a region of
+/// another country (`Ontario, California`).
+pub(crate) fn country_of(text: &str, span: Span) -> Option<RegionCode> {
+    let found = scan::whole(&text[span.range()]).filter(|f| f.word != CountryWord::Nationality)?;
+    (!context::is_city(&text[span.end as usize..], found.country)).then_some(found.country)
+}
+
+/// The country of a nationality word.
+pub(crate) fn country_of_nationality(word: &str) -> Option<RegionCode> {
+    scan::whole(word).filter(|f| f.word == CountryWord::Nationality).map(|f| f.country)
 }
 
 /// Decides the names that are words or a person's too by the rest of the
