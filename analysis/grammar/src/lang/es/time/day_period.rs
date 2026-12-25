@@ -37,7 +37,7 @@ fn describes(word: &str, first: bool) -> bool {
 /// The lexeme of the period that the `de` or `del` at lexeme `i` leads to
 /// over words that describe it.
 pub(super) fn period_after(c: &Ctx<'_>, i: usize) -> Option<usize> {
-    if i >= c.lexed.len() || !matches!(c.word(i), "de" | "del") {
+    if i + 1 >= c.lexed.len() || !matches!(c.word(i), "de" | "del") || COUNTS.contains(&c.word(i + 1)) {
         return None;
     }
     for k in i + 1..c.lexed.len().min(i + 2 + REACH) {
@@ -53,20 +53,24 @@ pub(super) fn period_after(c: &Ctx<'_>, i: usize) -> Option<usize> {
 
 /// The month, counted from the current one, that the `de` or `del` at
 /// lexeme `i` leads to over words that describe it: `del muy próximo mes`
-/// is 1, `del ya pasado mes` is -1 and `de este mismo mes` is 0. The day
-/// before it is a day of that month, as before the plain `del próximo mes`.
+/// and `de este próximo mes` are 1, `del ya pasado mes` and `del largo mes
+/// pasado` are -1 and `de este mismo mes` is 0. The day before it is a day
+/// of that month, as before the plain `del próximo mes`.
 pub(super) fn described_month(c: &Ctx<'_>, i: usize) -> Option<i8> {
-    let unit = period_after(c, i).filter(|&k| k > i + 2 && c.word(k) == "mes" && !names_follow(c, k + 1))?;
-    if c.word(i + 1) == "este" {
-        return Some(0);
-    }
+    let unit = period_after(c, i).filter(|&k| k > i + 1 && c.word(k) == "mes" && !names_follow(c, k + 1))?;
     let months = |n: &crate::engine::chart::Node| match crate::lang::en::time::date::month_of(c, &n.value)?.1 {
         crate::time::spec::MonthRef::Rel(months) => Some(months),
         crate::time::spec::MonthRef::Abs(_) => None,
     };
     // The longest period that holds the word: `mes pasado`, not its `mes`.
     let holds = |p: usize| c.nodes_at(p, super::PERIOD).filter(move |n| n.end as usize > unit);
-    (i + 1..=unit).flat_map(holds).filter(|n| n.end - n.start > 1).max_by_key(|n| n.end - n.start).and_then(months)
+    let period = (i + 1..=unit).flat_map(holds).filter(|n| n.end - n.start > 1).max_by_key(|n| n.end - n.start);
+    // The plain `del próximo mes` and `de este mes` have their own rules.
+    if unit == i + 2 && period.is_none_or(|n| n.start as usize == i + 1) {
+        return None;
+    }
+    // A word that counts the month says which one it is, also after `este`.
+    period.and_then(months).or_else(|| (c.word(i + 1) == "este").then_some(0))
 }
 
 /// Whether a month's name or a year in figures follows at lexeme `i`,
@@ -99,7 +103,7 @@ pub(super) fn month_has(month: u8, day: u8, year: Option<i16>) -> bool {
 }
 
 /// Words that count the period or name another one: `de cada mes`, `de
-/// otro mes`, `de un mes`.
+/// otro mes`, `de un mes`. They describe no period that a day is counted in.
 const COUNTS: &[&str] = &["cada", "un", "una", "otro", "otra", "algún", "algun", "alguna", "ningún", "ningun"];
 
 /// Whether `word` stands between a numbered day's `de` and the period the

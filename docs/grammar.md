@@ -1315,7 +1315,11 @@ where they choose a reading:
   mes de febrero de 2025`) is not read in it. Up to five such words may stand before the period; a
   join, a comma, another preposition, a second article, a month or a
   weekday starts a new phrase, and the day stays with its clock (`a las
-  9 del 3 y la próxima semana`).
+  9 del 3 y la próxima semana`). So does a word that counts the period
+  (`del 3 de una muy próxima semana`, `del 3 de otro mes`). A word that
+  counts the month from now says which month the day is in, also after
+  `este` or a single describing word: `del 3 de este próximo mes` and
+  `del 3 del largo mes que viene` are the third of next month.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression:
   `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a

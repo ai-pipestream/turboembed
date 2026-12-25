@@ -98,6 +98,63 @@ fn a_day_of_a_described_month_is_a_day_of_that_month() {
     }
 }
 
+/// Each row's first mention and its month, on the query and the document.
+fn reads_the_day_in_its_month(rows: &[(&str, &str, &str, &str)]) {
+    for &(query, surface, value, month) in rows {
+        let (rows, free) = plan(query);
+        assert_eq!(rows[0], (surface.to_owned(), value.to_owned()), "{query}");
+        assert_eq!(rows[1].1, month, "{query}");
+        assert!(!free.split(' ').any(|word| matches!(word, "3" | "tres" | "15" | "31")), "{query}: {free:?}");
+        let mentions = document(query);
+        assert_eq!(mentions[0], (surface.to_owned(), value.to_owned()), "{query}");
+        assert_eq!(mentions[1].1, month, "{query}");
+    }
+}
+
+#[test]
+fn one_word_before_a_counted_month_leaves_the_day_in_that_month() {
+    // One describing word, and the word that counts the month after it.
+    reads_the_day_in_its_month(&[
+        ("a las 9 del 3 del largo mes pasado", "9 del 3", "2026-06-03T09", "2026-06"),
+        ("a las 9 del 3 del caluroso mes que viene", "9 del 3", "2026-08-03T09", "2026-08"),
+        ("a las 9 del tres del largo mes siguiente", "9 del tres", "2026-08-03T09", "2026-08"),
+        ("a las 6:30 del 15 del dichoso mes anterior", "6:30 del 15", "2026-06-15T06:30", "2026-06"),
+        ("hasta las 20 del 15 de nuestro mes próximo", "hasta las 20 del 15", "2026-08-15T20", "2026-08"),
+        // June has no 31st: the next 31st, as before a month with more words.
+        ("a las 9 del 31 del largo mes pasado", "9 del 31", "XXXX-XX-31T09", "2026-06"),
+    ]);
+}
+
+#[test]
+fn a_counted_month_after_este_is_the_month_that_is_counted() {
+    // `este próximo mes` is next month, not the current one.
+    reads_the_day_in_its_month(&[
+        ("a las 9 del 3 de este próximo mes", "9 del 3", "2026-08-03T09", "2026-08"),
+        ("a las 9 del 3 de este pasado mes", "9 del 3", "2026-06-03T09", "2026-06"),
+        ("a las 9 del 3 de este ya pasado mes", "9 del 3", "2026-06-03T09", "2026-06"),
+        ("a las 9 del 3 de este largo mes pasado", "9 del 3", "2026-06-03T09", "2026-06"),
+        ("hasta las 20 del 15 de este próximo mes", "hasta las 20 del 15", "2026-08-15T20", "2026-08"),
+    ]);
+}
+
+#[test]
+fn a_word_that_counts_the_period_reads_alike_in_a_document() {
+    // `una muy próxima semana` is no week of the day, and `otro mes de
+    // mayo` no month of it: the day stays with its clock on both paths.
+    for query in [
+        "a las 9 del 3 de una muy próxima semana",
+        "a las 9 del 3 de otra muy próxima semana",
+        "a las 9 del 3 de un muy próximo año",
+        "a las 9 del 3 de un muy próximo mes",
+        "a las 9 del 3 de otro mes de mayo",
+        "a las 9 del 3 de otro mes pasado",
+    ] {
+        let day = ("9 del 3".to_owned(), "XXXX-XX-03T09".to_owned());
+        assert_eq!(plan(query).0[0], day, "{query}");
+        assert_eq!(document(query)[0], day, "{query}");
+    }
+}
+
 #[test]
 fn a_day_of_a_named_month_is_one_date_with_its_clock() {
     // `del mes de mayo` names the month as `de mayo` does.
