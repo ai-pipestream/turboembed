@@ -250,6 +250,11 @@ async fn the_lessons_printed_block_is_a_run_of_this_program() {
     let steps = profile(&at).await;
     let out = printed(&at, "alice_in_wonderland.txt", &[("model", LESSON_MODEL)]).await;
     same_run(block, &out, &steps);
+    // The two times in the sentence after it are the block's.
+    let shown = events(block);
+    let sentences = shown.iter().find(|l| l.step == "turbo-sentdetect:rules").unwrap().ms;
+    let said = format!("there after {sentences} ms, and everything after {}.", shown.last().unwrap().ms);
+    assert!(after.replace('\n', " ").contains(&said), "the lesson does not say: {said}");
     server.stop().await;
 }
 
@@ -523,6 +528,9 @@ async fn the_lessons_deadline_run_is_one_this_program_prints() {
         let served =
             stages.iter().find(|l| l.step == line.step).unwrap_or_else(|| panic!("{} in default-v1", line.step));
         assert_eq!(line.stage, served.stage, "the stage of {}", line.step);
+        // It is the book of the whole run above it, where the step wrote the same.
+        let [step, wrote] = [format!("  {}  ", line.step), format!("  {}", line.wrote)];
+        assert_eq!(lesson.lines().filter(|l| l.contains(&step) && l.ends_with(&wrote)).count(), 2, "{line:?}");
         assert!(!seen.contains(&line.step.as_str()), "{} twice", line.step);
         seen.push(&line.step);
     }
@@ -542,6 +550,8 @@ async fn the_lessons_deadline_run_is_one_this_program_prints() {
     // program prints when tonic's own timer ends the call.
     let next = prose.split("\n```").next().unwrap();
     assert!(next.contains(&format!("here {n} of the 9")), "the lesson's count after the run:\n{next}");
+    let late = ready.iter().filter(|l| l.ms > 10).count();
+    assert!(late == 2 && next.contains("like the last two here"), "{late} lines after the deadline:\n{next}");
     let short = tonics_own_ending().await;
     let words = short.strip_prefix("the call ended with ").unwrap();
     assert_eq!(short, stream::ending(1, "Timeout expired"));

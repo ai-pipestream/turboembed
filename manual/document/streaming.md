@@ -51,7 +51,7 @@ book the nine steps wrote:
 | `turbo-sentdetect:rules` | `turbo:sentences` | 1,393 sentences |
 | `turbo-tokenize:uax29-untyped` | `turbo:tokens` | 29,948 words |
 | `turbo:structure-boundaries` | `turbo:boundaries` | 1,393 boundary costs, one for the end of each sentence |
-| `turbo-geo:names` | `turbo:entities` | 6 names from a list of cities |
+| `turbo-geo:names` | `turbo:entities` | 416 names, 6 of them places |
 | `turbo:subwords` | `turbo:subwords` | 40,921 subwords, the words and parts of words the model reads |
 | `turbo:chunker` | `turbo:chunks` | 9 chunks: 8 passages, and one for the whole book |
 | `turbo:level-builder` | `turbo:levels` | 9 entries of an outline: the book and its 8 passages |
@@ -60,14 +60,17 @@ book the nine steps wrote:
 [The document graph](../graph/document-graph.md) draws these nine layers
 one above the other for a short text.
 
-Six names aren't many for a whole book. That step looks words up in a
-list of 7,342 cities, and `Alice` is on it, a city in Texas. The book
-has that name about 400 times, and a list can't tell the girl from the
-city. So the step leaves out anything that is also a person's name or a
-common word, unless the words right next to it point to a place, as in
-*Alice, Texas* or *in Alice*. Five of the six are in one sentence, in
-which Alice mixes up London, Paris and Rome. The sixth, Salt Lake City,
-is in the licence at the end of the file.
+Of the 416 names, 402 are `Alice`. That step looks words up in a list of
+7,342 cities, and `Alice` is on it, a city in Texas. A list can't tell
+the girl from the city, so the step gives every name it finds there a
+**score** between 0 and 1: how often such a name was a place, in texts
+where people had marked the places. Nearly every `Alice` in the book
+scores 0.15, which is 15 names in 100, because it's also a first name
+and nothing next to it points to a place. In *Alice, Texas* it scores
+0.94. To keep the places, take the names that score 0.80 or more. This
+book has six. Five are in one sentence, in which Alice mixes up London,
+Paris and Rome. The sixth, Salt Lake City, is in the licence at the end
+of the file.
 
 Every event also has a number, its `sequence`, which counts up from 1
 with no gaps. A program that has read 1 to 12 knows that it missed
@@ -158,7 +161,7 @@ table under the picture is the size of that copy. For this book:
 |---|---|
 | both steps of stage 0 | 541.9 KB |
 | both steps of stage 1 | 1.0 MB |
-| both steps of stage 2 | 1.8 MB |
+| both steps of stage 2 | 1.9 MB |
 | the last step | 1.9 MB |
 
 Most of it is two layers: the 29,948 words add about 480 KB and the
@@ -289,16 +292,16 @@ sent alice_in_wonderland.txt: 170566 bytes, profile default-v1, model potion-bas
 
     ms   #  event         step                          stage  run ms  wrote
      1   1  started       9 steps
-     1   2  layers_ready  turbo-structure:blocks            0     0.3  turbo:structure 867
-     3   3  layers_ready  turbo-sentdetect:rules            0     1.9  turbo:sentences 1393
+     2   2  layers_ready  turbo-structure:blocks            0     0.2  turbo:structure 867
+     3   3  layers_ready  turbo-sentdetect:rules            0     1.6  turbo:sentences 1393
      3   4  layers_ready  turbo:structure-boundaries        1     0.0  turbo:boundaries 1393
-     5   5  layers_ready  turbo-tokenize:uax29-untyped      1     1.2  turbo:tokens 29948
-    11   6  layers_ready  turbo:subwords                    2     2.7  turbo:subwords 40921
-    12   7  layers_ready  turbo-geo:names                   2     3.0  turbo:entities 6
-    16   8  layers_ready  turbo:chunker                     3     3.6  turbo:chunks 9
+     5   5  layers_ready  turbo-tokenize:uax29-untyped      1     1.1  turbo:tokens 29948
+    10   6  layers_ready  turbo:subwords                    2     2.5  turbo:subwords 40921
+    12   7  layers_ready  turbo-geo:names                   2     3.1  turbo:entities 416
+    16   8  layers_ready  turbo:chunker                     3     3.9  turbo:chunks 9
     17   9  layers_ready  turbo:level-builder               4     0.0  turbo:levels 9
-    18  10  layers_ready  turbo:chunk-vectors               4     0.4  turbo:embeddings<turbo:chunks> 9
-    20  11  complete      9 layers, a document of 1858524 bytes
+    18  10  layers_ready  turbo:chunk-vectors               4     0.5  turbo:embeddings<turbo:chunks> 9
+    20  11  complete      9 layers, a document of 1870850 bytes
     20  12  receipt       COMPLETE, 9 of 9 steps ran
 
 12 events in 20 ms
@@ -320,20 +323,23 @@ sends, to the end:
 ```text
     ms   #  event         step                          stage  run ms  wrote
      1   1  started       9 steps
-     2   2  layers_ready  turbo-structure:blocks            0     0.5  turbo:structure 867
-     3   3  layers_ready  turbo-sentdetect:rules            0     1.7  turbo:sentences 1393
+     2   2  layers_ready  turbo-structure:blocks            0     0.2  turbo:structure 867
+     3   3  layers_ready  turbo-sentdetect:rules            0     1.6  turbo:sentences 1393
      3   4  layers_ready  turbo:structure-boundaries        1     0.0  turbo:boundaries 1393
-    11   5  receipt       CANCELLED, 3 of 9 steps ran
+     5   5  layers_ready  turbo-tokenize:uax29-untyped      1     1.0  turbo:tokens 29948
+    11   6  layers_ready  turbo:subwords                    2     2.3  turbo:subwords 40921
+    11   7  layers_ready  turbo-geo:names                   2     3.1  turbo:entities 416
+    12   8  receipt       CANCELLED, 6 of 9 steps ran
 
 the call ended with DEADLINE_EXCEEDED: gRPC deadline exceeded
-5 events in 11 ms
+8 events in 12 ms
 ```
 
 The receipt comes after the 10 ms are over, because the server first
 waits for the steps that are running. It lists the steps that reported
-in time, here 3 of the 9. In your run it may be more or fewer, and a
-step's line may come a little after the deadline too, when the server
-was already sending it.
+in time, here 6 of the 9. In your run it may be more or fewer. A step's
+line can come a little after the deadline too, like the last two here,
+when the server was already sending it.
 
 With `--deadline-ms 1` the time is sometimes up before the server has
 started to answer. Then the client library's timer ends the call, and

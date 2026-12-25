@@ -87,7 +87,7 @@ test("One request, twelve messages: 1, 9, 1 and 1 events of the four kinds, and 
   });
 });
 
-test("One request, twelve messages: what the lesson says the layers hold is in the finished document: paragraphs, one boundary cost a sentence, six places, passages and the whole book", { skip: !BUNDLES }, async () => {
+test("One request, twelve messages: what the lesson says the layers hold is in the finished document: paragraphs, one boundary cost a sentence, 416 names and the six places among them, passages and the whole book", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, { width: 1280, height: 900, reducedMotion: "reduce" }, async (_page, _blocks, _errors, stack) => {
     const text = sampleText(ALICE);
     const client = createClient(AnalysisService, createConnectTransport({ baseUrl: stack.url, useBinaryFormat: true }));
@@ -109,25 +109,39 @@ test("One request, twelve messages: what the lesson says the layers hold is in t
     assert.equal(costs.length, 1393);
     assert.equal(ends.size, 1393);
     assert.ok(costs.every((a) => ends.has(span(a)[1])), "every boundary cost ends where a sentence ends");
-    // The names: places, and not the girl's name, which the list of cities has too.
-    says("6 names from a list of cities");
-    says("That step looks words up in a list of 7,342 cities, and `Alice` is on it, a city in Texas. The book has that name about 400 times,");
-    assert.equal(Math.round(text.split("Alice").length / 100) * 100, 400);
-    const names = layer("turbo:entities").map((a) => words(a).replace(/\s+/g, " "));
-    assert.deepEqual([...names].sort(), ["London", "Paris", "Paris", "Rome", "Rome", "Salt Lake City"]);
-    says("Five of the six are in one sentence, in which Alice mixes up London, Paris and Rome. The sixth, Salt Lake City, is in the licence at the end of the file.");
-    const spots = layer("turbo:entities").map(span).sort((a, b) => a[0] - b[0]);
-    const mixed = layer("turbo:sentences").map(span).filter(([from, to]) => spots.some(([at]) => at >= from && at < to));
-    assert.deepEqual(mixed.map(([from, to]) => spots.filter(([at]) => at >= from && at < to).length), [5, 1]);
-    assert.ok(bytes.length - spots[5][0] < 20_000 && new TextDecoder().decode(bytes.subarray(0, spots[5][0])).includes("END OF THE PROJECT GUTENBERG EBOOK"));
-    says("unless the words right next to it point to a place, as in *Alice, Texas* or *in Alice*.");
-    for (const [said, found] of [["We stopped in Alice, Texas.", 1], ["Alice, Texas", 1], ["The train stopped in Alice.", 1], ["Alice was beginning to get very tired.", 0]] as const) {
-      let names = NaN;
+    // The names: most of them the girl's, which the list of cities has too, and a score that tells the six places from the rest.
+    says("416 names, 6 of them places");
+    const score = (a: TypedAnnotation): string => (a.probability ?? NaN).toFixed(2);
+    const names = layer("turbo:entities").map((a) => ({ word: words(a).replace(/\s+/g, " "), at: span(a)[0], score: score(a) }));
+    assert.equal(names.length, 416);
+    says("Of the 416 names, 402 are `Alice`. That step looks words up in a list of 7,342 cities, and `Alice` is on it, a city in Texas.");
+    const alice = names.filter((n) => n.word.toLowerCase() === "alice");
+    assert.equal(alice.length, 402);
+    says("so the step gives every name it finds there a **score** between 0 and 1: how often such a name was a place, in texts where people had marked the places.");
+    assert.ok(names.every((n) => Number(n.score) > 0 && Number(n.score) < 1), "every name has a score between 0 and 1");
+    says("Nearly every `Alice` in the book scores 0.15, which is 15 names in 100, because it's also a first name and nothing next to it points to a place.");
+    assert.equal(alice.filter((n) => n.score === "0.15").length, 401);
+    // The count behind that score, as the reference gives it.
+    const counted = /^\| also a first name, with no evidence \|.*\| (\d+) of (\d+) \| 0\.15 \|$/m.exec(new TextDecoder().decode(readFileSync("docs/grpc-analysis.md")));
+    if (!counted) throw new Error("docs/grpc-analysis.md no longer has the count behind the score of a first name");
+    assert.equal(Math.round((100 * Number(counted[1])) / Number(counted[2])), 15, counted[0]);
+    says("In *Alice, Texas* it scores 0.94.");
+    for (const [said, scored] of [["Alice, Texas", "0.94"], ["Alice was beginning to get very tired.", "0.15"]] as const) {
+      let found: string[] = [];
       for await (const { event } of client.analyzeDocumentProgressive({ docId: "lesson", text: said, steps: ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-geo:names"], typedResult: { view: 0, offsets: OffsetMode.UTF8 } })) {
-        if (event.case === "complete") names = event.value.typed?.layers.find((l) => l.id === "turbo:entities")?.annotations.length ?? 0;
+        if (event.case === "complete") found = (event.value.typed?.layers.find((l) => l.id === "turbo:entities")?.annotations ?? []).map(score);
       }
-      assert.equal(names, found, said);
+      assert.deepEqual(found, [scored], said);
     }
+    says("To keep the places, take the names that score 0.80 or more. This book has six. Five are in one sentence, in which Alice mixes up London, Paris and Rome. The sixth, Salt Lake City, is in the licence at the end of the file.");
+    const six = names.filter((n) => Number(n.score) >= 0.8).sort((a, b) => a.at - b.at);
+    assert.deepEqual(six.map((n) => n.word).sort(), ["London", "Paris", "Paris", "Rome", "Rome", "Salt Lake City"]);
+    const mixed = layer("turbo:sentences").map(span).filter(([from, to]) => six.some((n) => n.at >= from && n.at < to));
+    assert.deepEqual(mixed.map(([from, to]) => six.filter((n) => n.at >= from && n.at < to).length), [5, 1]);
+    assert.ok(bytes.length - six[5].at < 20_000 && new TextDecoder().decode(bytes.subarray(0, six[5].at)).includes("END OF THE PROJECT GUTENBERG EBOOK"));
+    // And none of the others is a place: the girl, Mary Ann, a David in the credits, orange marmalade and a sentence that starts with "Same".
+    const others = names.filter((n) => !six.includes(n)).map((n) => n.word.toLowerCase());
+    assert.deepEqual(others.filter((w) => w !== "alice").sort(), ["david", "mary", "mary", "mary", "mary", "miss alice", "orange", "same"]);
     const list = new TextDecoder().decode(readFileSync("analysis/geo/data/naturalearth-populated-places.txt")).split("\n").filter((l) => l && !l.startsWith("#"));
     assert.equal(list.length, 7342);
     const places = list.map((l) => l.split(";"));
