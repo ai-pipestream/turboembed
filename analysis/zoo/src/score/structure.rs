@@ -111,7 +111,7 @@ pub(super) fn wraps(first: &Line<'_>, next: &Line<'_>) -> bool {
     !text.is_empty() && !text.starts_with(['|', '>']) && !text.starts_with("<!--") && !is_list_item(text)
 }
 
-fn is_list_item(line: &str) -> bool {
+pub(super) fn is_list_item(line: &str) -> bool {
     let after = match line.strip_prefix(['-', '*', '+']) {
         Some(rest) => rest,
         None => match line.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(['.', ')']) {

@@ -1,7 +1,8 @@
 //! Zero-regex text scanners for metric clauses, digests, links, and hardware
 //! units.
 
-use super::said::{as_read, is_aim, stated_clauses};
+use super::said::{is_aim, stated_clauses};
+use super::visible::as_read;
 
 /// Quantitative evaluation metric paired with a named benchmark, corpus, or split.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -391,103 +392,6 @@ pub(super) fn extract_paths_and_urls(line: &str) -> Vec<&str> {
     out
 }
 
-pub(super) fn find_hardware_device(lower: &str) -> Option<&'static str> {
-    const DEVICES: &[(&str, &str)] = &[
-        ("rtx ", "NVIDIA RTX GPU"),
-        ("cuda", "CUDA"),
-        ("levelzero", "Level Zero"),
-        ("level zero", "Level Zero"),
-        ("metal", "Metal"),
-        ("hailo-10h", "Hailo-10H"),
-        ("hailo10h", "Hailo-10H"),
-        ("hailo-8l", "Hailo-8L"),
-        ("hailo8l", "Hailo-8L"),
-        ("hailo-8", "Hailo-8"),
-        ("hailo8", "Hailo-8"),
-        ("hailo", "Hailo"),
-        ("ai boost", "Intel NPU"),
-        ("npu", "NPU"),
-        ("openvino", "OpenVINO NPU"),
-        ("apple m", "Apple Silicon"),
-        ("xeon", "Intel Xeon CPU"),
-        ("epyc", "AMD EPYC CPU"),
-        ("aarch64", "aarch64 CPU"),
-        ("x86_64", "x86_64 CPU"),
-        ("cpu", "CPU"),
-    ];
-    for &(needle, label) in DEVICES {
-        let hit = if needle.ends_with(' ') { lower.contains(needle) } else { contains_token_phrase(lower, needle) };
-        if hit {
-            return Some(label);
-        }
-    }
-    None
-}
-
-pub(super) fn find_hardware_measurement(lower: &str) -> Option<&'static str> {
-    if !has_quantity(lower) {
-        return None;
-    }
-    const UNITS: &[(&str, &str)] = &[
-        ("rows_per_second", "rows/s"),
-        ("rows/s", "rows/s"),
-        ("words_per_s", "words/s"),
-        ("words/s", "words/s"),
-        ("tokens/s", "tokens/s"),
-        ("tok/s", "tokens/s"),
-        ("docs/s", "docs/s"),
-        ("samples/s", "samples/s"),
-        ("sentences/s", "sentences/s"),
-        ("qps", "qps"),
-        ("p50_ms", "p50 latency"),
-        ("p99_ms", "p99 latency"),
-        ("mean_ms", "mean latency"),
-        ("p50", "p50 latency"),
-        ("p99", "p99 latency"),
-        ("min_cosine", "device conformance cosine"),
-        ("max_abs_diff", "device conformance max_abs_diff"),
-    ];
-    let has_unit = |unit: &str| {
-        contains_token_phrase(lower, unit)
-            || unit.ends_with("/s")
-                && ["ec", "econd"].iter().any(|end| contains_token_phrase(lower, &format!("{unit}{end}")))
-    };
-    let named = UNITS.iter().find(|&&(unit, _)| has_unit(unit)).map(|&(_, label)| label);
-    named.or_else(|| has_milliseconds(lower).then_some("latency ms"))
-}
-
-/// Whether `lower` gives a number that can be a measured one: `1.8`,
-/// `5ms`, `3.1e-5`. A date, a word that holds digits (`p50`, `x86_64`) and
-/// the number of a product or a version (`rtx 4080`, `version 2`) are none.
-fn has_quantity(lower: &str) -> bool {
-    const NUMBERED: [&str; 14] = [
-        "rtx", "gtx", "tesla", "ryzen", "xeon", "epyc", "ultra", "core", "arc", "nano", "version", "release",
-        "revision", "table",
-    ];
-    let words = lower.split(|c: char| c.is_whitespace() || "|()[]`*=:;\"'".contains(c));
-    let mut before = "";
-    for word in words.map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric())).filter(|w| !w.is_empty()) {
-        let rest = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ',');
-        let counts = rest.len() < word.len()
-            && (rest.bytes().all(|b| b.is_ascii_alphabetic() || b == b'/') || word.parse::<f64>().is_ok());
-        if counts && !NUMBERED.contains(&before) {
-            return true;
-        }
-        before = word;
-    }
-    false
-}
-
-/// Whether `lower` gives a time in milliseconds: `ms` as a word after a
-/// number (`12 ms`, `3.5ms`). `MS MARCO` and `8 msgs` name no time.
-fn has_milliseconds(lower: &str) -> bool {
-    let bytes = lower.as_bytes();
-    lower.match_indices("ms").any(|(at, _)| {
-        let number = lower[..at].strip_suffix(' ').unwrap_or(&lower[..at]);
-        number.ends_with(|c: char| c.is_ascii_digit()) && !bytes.get(at + 2).is_some_and(u8::is_ascii_alphanumeric)
-    })
-}
-
 /// Whether `text` says its training or source data is not fully known. A
 /// phrase counts as a reader sees it: across a line break, in a quote, and
 /// with marks of emphasis, a comment or a link inside it. Text in a comment
@@ -495,12 +399,19 @@ fn has_milliseconds(lower: &str) -> bool {
 pub(super) fn has_incomplete_data_caveat(text: &str) -> bool {
     const CAVEATS: [&str; 3] = ["does not enumerate", "source is unconfirmed", "states no source"];
     let quote_mark = |c: char| c == '>' || c.is_whitespace();
+    // Full width letters read as the plain ones.
+    let plain = |c: char| match c {
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
+        _ => c,
+    };
+    let is_said = |c: &char| c.is_alphanumeric() || c.is_whitespace() || matches!(c, '.' | ',' | ';' | ':' | '!' | '?');
     let notes_one = |text: &str| {
         let words = text.lines().flat_map(|line| line.trim_start_matches(quote_mark).split_whitespace());
         let line = words.collect::<Vec<_>>().join(" ").to_ascii_lowercase();
         CAVEATS.iter().any(|caveat| line.contains(caveat))
     };
-    notes_one(text) || notes_one(&as_read(text))
+    let read = as_read(text);
+    notes_one(text) || notes_one(&read) || notes_one(&read.chars().map(plain).filter(is_said).collect::<String>())
 }
 
 /// Whether `text` names a version by its number: `v1.2`, `version 2`.
@@ -525,6 +436,7 @@ pub(super) fn has_iso_date(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::measure::find_hardware_measurement;
     use super::*;
 
     /// The names in backticks in the brackets after `before` in docs/zoo.md.
@@ -546,31 +458,6 @@ mod tests {
             for unit in documented(before) {
                 assert!(find_hardware_measurement(&format!("5 {unit}")).is_some(), "{unit}");
             }
-        }
-    }
-
-    #[test]
-    fn a_measurement_needs_a_number_and_a_whole_unit() {
-        for measured in [
-            "p50 1.8 ms on cpu",
-            "1,200 rows/s",
-            "62818 docs/sec",
-            "9 tokens/second",
-            "p50_ms=1.8",
-            "\"min_cosine\": 0.99",
-            "max_abs_diff 3.1e-5",
-            "5ms",
-        ] {
-            assert!(find_hardware_measurement(measured).is_some(), "{measured}");
-        }
-        for named in [
-            "the p50 on cpu is in the paper",
-            "p99 on an rtx 4080",
-            "p50 on x86_64, 2026-05-01",
-            "see docs/setup.md for the 4 cpu options",
-            "8 msgs of ms marco on cpu",
-        ] {
-            assert_eq!(find_hardware_measurement(named), None, "{named}");
         }
     }
 }

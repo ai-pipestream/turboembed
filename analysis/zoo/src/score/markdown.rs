@@ -3,16 +3,19 @@
 use super::frontmatter::parse_frontmatter;
 use super::hf_card::EVALUATION_HEADER;
 use super::index_block::IndexText;
+use super::measure::{find_hardware_device, find_hardware_measurement, find_hardware_unit, opens_with_quantity};
 use super::receipts::{ReceiptLink, scan_receipt_references};
 use super::rendered::EvidenceLine;
-use super::said::{is_aim, is_denied, is_gone, is_no_change, is_plan_heading, stated_clauses};
+use super::said::{is_aim, is_denied, is_gone, is_no_change, is_none_at_all, is_plan_heading, stated_clauses};
+use super::status::set_aside;
 use super::strip::{strip_html_comments_inline, strip_score_sections};
 use super::structure::{Line, LineKind, is_separator_row, lines, split_pipe_row, wraps};
 use super::text::{
     MetricFinding, clean_number_token, contains_pinned_digest, contains_token_phrase, extract_paths_and_urls,
-    find_hardware_device, find_hardware_measurement, find_named_eval, has_incomplete_data_caveat, has_iso_date,
-    is_metric_number, is_metric_token, names_version, normalize_words, scan_prose_metric,
+    find_named_eval, has_incomplete_data_caveat, has_iso_date, is_metric_number, is_metric_token, names_version,
+    normalize_words, scan_prose_metric, split_clauses,
 };
+use super::visible::as_read;
 
 /// Evidence extracted from a model card's YAML frontmatter and Markdown body
 /// after removing any rendered score summary section. Text a rendered card
@@ -111,11 +114,18 @@ struct Section {
     planned: Option<usize>,
     /// Whether the card's title is still to come.
     before_title: bool,
+    /// The text before a table, when it ends in a colon and says that the
+    /// numbers in the table are there: `p50 in ms on CPU:`.
+    caption: String,
+    /// The kinds of evidence its text says there is none of.
+    none_of: Vec<SectionKind>,
 }
 
 impl Section {
     fn open(&mut self, level: usize, title: &str, known_datasets: &[&str]) {
         self.kind = classify_heading(title);
+        self.none_of.clear();
+        self.caption.clear();
         self.eval = if self.kind == SectionKind::Files { None } else { find_named_eval(title, known_datasets) };
         // The title is the model's name, and sets nothing aside.
         let is_title = std::mem::take(&mut self.before_title) && level == 1;
@@ -130,15 +140,25 @@ impl Section {
 }
 
 fn parse_markdown_body(body: &str, known_datasets: &[&str], index: &IndexText, card: &mut ParsedCard) {
-    let mut section = Section { kind: SectionKind::Other, eval: None, planned: None, before_title: true };
+    let mut section = Section {
+        kind: SectionKind::Other,
+        eval: None,
+        planned: None,
+        before_title: true,
+        none_of: Vec::new(),
+        caption: String::new(),
+    };
     let mut table_lines: Vec<&str> = Vec::new();
     let lines = lines(body);
+    let aside = set_aside(&lines, index);
     let mut at = 0;
 
     while let Some(line) = lines.get(at) {
         let text = line.raw.trim();
         if is_table_row(line) {
-            table_lines.push(text);
+            if !aside[at] {
+                table_lines.push(text);
+            }
             at += 1;
             continue;
         }
@@ -150,7 +170,7 @@ fn parse_markdown_body(body: &str, known_datasets: &[&str], index: &IndexText, c
         let end = at + 1 + lines[at + 1..].iter().take_while(|next| wraps(line, next)).count();
         match &line.kind {
             LineKind::Heading { level, title } => section.open(*level, title, known_datasets),
-            LineKind::Text if !text.is_empty() && section.is_read() => {
+            LineKind::Text if !text.is_empty() && !aside[at] && section.is_read() => {
                 inspect_text(&unwrapped(&lines[at..end]), &mut section, known_datasets, card);
             }
             LineKind::Text | LineKind::Fenced { .. } | LineKind::HeadingRest => {}
@@ -176,7 +196,7 @@ fn unwrapped(lines: &[Line<'_>]) -> String {
 
 fn flush_table(lines: &mut Vec<&str>, section: &Section, known_datasets: &[&str], card: &mut ParsedCard) {
     if section.is_read() && lines.len() >= 3 {
-        inspect_pipe_table(lines, section.kind, section.eval.as_deref(), known_datasets, card);
+        inspect_pipe_table(lines, section, known_datasets, card);
     }
     lines.clear();
 }
@@ -190,7 +210,14 @@ fn inspect_text(line: &str, section: &mut Section, known_datasets: &[&str], card
     if section.eval.is_none() {
         section.eval = find_named_eval(line, known_datasets);
     }
-    let (found_metric, unpaired) = scan_prose_metric(line, known_datasets);
+    // `Hardware: none` is about the rest of its section too.
+    let none = split_clauses(line).into_iter().filter(|clause| is_none_at_all(clause)).map(classify_heading);
+    section.none_of.extend(none.filter(|kind| *kind != SectionKind::Other));
+    let is_none = |kind: SectionKind| section.none_of.contains(&kind);
+    let (found_metric, unpaired) = match is_none(SectionKind::Evaluation) {
+        true => (None, false),
+        false => scan_prose_metric(line, known_datasets),
+    };
     if let Some(m) = found_metric {
         card.metrics.push(m);
     } else if unpaired {
@@ -206,9 +233,23 @@ fn inspect_text(line: &str, section: &mut Section, known_datasets: &[&str], card
     }
 
     let clauses = stated_clauses(line);
-    clauses.iter().for_each(|clause| scan_receipt_references(clause, card));
-    scan_hardware(&clauses, card);
+    if !is_none(SectionKind::Receipts) {
+        clauses.iter().for_each(|clause| scan_receipt_references(clause, card));
+    }
+    if !is_none(SectionKind::Hardware) {
+        scan_hardware(&clauses, card);
+    }
     let stated = clauses.join("; ");
+    section.caption.clear();
+    if line.ends_with(':') && !is_none(SectionKind::Hardware) {
+        let caption = clauses.last().filter(|clause| line.ends_with(**clause) && !is_aim(clause));
+        if let Some(caption) = caption {
+            // The device may stand in a sentence before the unit.
+            let device =
+                clauses.iter().rev().find(|clause| find_hardware_device(&clause.to_ascii_lowercase()).is_some());
+            section.caption = format!("{caption}; {}", device.unwrap_or(caption)).to_ascii_lowercase();
+        }
+    }
     if section.kind == SectionKind::TrainingData && is_substantive_line(&stated) && has_licence_mention(&stated) {
         card.has_training_data_section = true;
     }
@@ -217,13 +258,8 @@ fn inspect_text(line: &str, section: &mut Section, known_datasets: &[&str], card
     }
 }
 
-fn inspect_pipe_table(
-    lines: &[&str],
-    section: SectionKind,
-    section_hint: Option<&str>,
-    known_datasets: &[&str],
-    card: &mut ParsedCard,
-) {
+fn inspect_pipe_table(lines: &[&str], section: &Section, known_datasets: &[&str], card: &mut ParsedCard) {
+    let (section, section_hint, caption) = (section.kind, section.eval.as_deref(), section.caption.as_str());
     if !is_separator_row(lines[1]) {
         return;
     }
@@ -267,6 +303,7 @@ fn inspect_pipe_table(
             let of_a_run = |i: &usize| !aims.get(*i).copied().unwrap_or_default();
             let read: Vec<&str> = (0..cells.len()).filter(of_a_run).map(|i| cells[i]).collect();
             scan_hardware(&[&read.join(" | ")], card);
+            scan_hardware_columns(&headers, &cells, &aims, caption, card);
         }
         if section == SectionKind::RevisionNotes && card.revision_note.is_none() {
             let joined = cells.join(": ");
@@ -336,6 +373,30 @@ fn record_table_metric(card: &mut ParsedCard, ctx: &RowMetricContext<'_>, metric
 fn is_placeholder_cell(cell: &str) -> bool {
     let norm = normalize_words(cell);
     norm.is_empty() || matches!(norm.as_str(), "none" | "n a" | "na" | "tbd" | "todo" | "unknown" | "missing")
+}
+
+/// Reads a table row whose numbers have their unit in the column's header, or
+/// in the table's caption. The device is in the row, the header or the caption.
+fn scan_hardware_columns(headers: &[&str], cells: &[&str], aims: &[bool], caption: &str, card: &mut ParsedCard) {
+    if card.hardware_measured.is_some() {
+        return;
+    }
+    let row = cells.join(" | ").to_ascii_lowercase();
+    let of_all = find_hardware_unit(caption);
+    for i in (0..cells.len()).filter(|&i| opens_with_quantity(&as_read(cells[i]))) {
+        let Some(header) = headers.get(i).filter(|_| !aims[i]).map(|header| header.to_ascii_lowercase()) else {
+            continue;
+        };
+        let device = find_hardware_device(&row)
+            .or_else(|| find_hardware_device(&header))
+            .or_else(|| find_hardware_device(caption));
+        // The first column names what the row is about.
+        let unit = find_hardware_unit(&header).or(of_all.filter(|_| i > 0));
+        if let (Some(device), Some(unit)) = (device, unit) {
+            card.hardware_measured = Some(format!("{device} ({unit})"));
+            return;
+        }
+    }
 }
 
 /// Reads what the clauses of one text say about hardware together: a device

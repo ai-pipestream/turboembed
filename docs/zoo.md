@@ -1246,14 +1246,15 @@ taken out of it. Three parts of a Markdown card are not read as evidence:
 An incomplete-disclosure caveat is read in the card the entry and its verified
 files render to, and in a given card's own text: frontmatter, tables, code and
 copied index text included. A phrase counts as a reader sees it: across a line
-break in a wrapped paragraph or a quote, and with marks of emphasis or code,
-a comment, a tag, a link or a numeric character reference in it (`does **not**
-enumerate`). A frontmatter scalar counts as YAML reads it, with the escapes of
-a double-quoted scalar decoded (`"source\x20is unconfirmed"` is `source is
-unconfirmed`). A score section is no text of the card, so a caveat typed in
-one is not read, and the `licence_and_data` details name a counted caveat in
-words that are none. A caveat goes when its text goes: take the sentence out
-of the card and the next score counts none.
+break in a wrapped paragraph or a quote, and with marks of emphasis or code, a
+comment, a tag, a link, quote marks or a character reference in it (`does
+**not** enumerate`, `source is [unconfirmed][note]`). A frontmatter scalar
+counts as YAML reads it, with the escapes of a double-quoted scalar decoded
+(`"source\x20is unconfirmed"` is `source is unconfirmed`). A score section is
+no text of the card, so a caveat typed in one is not read, and the
+`licence_and_data` details name a counted caveat in words that are none. A
+caveat goes when its text goes: take the sentence out of the card and the next
+score counts none.
 
 A verified `manifest.json`, `card.json` or `gate.json` speaks for itself: a
 card cannot add to what the file says. A rendered card also names what it
@@ -1263,9 +1264,10 @@ columns `Head`, `Dataset`, `Split`, `Metric`, `Score` and `Baseline` as the
 renderer writes them, is read for metrics alone: a corpus name in it that
 reads like a speed or a receipt is a name.
 
-A card's title that would read as the heading of a score section (`## Card
-Quality Score`) is written with the entry's id behind it, so the next
-rendering does not take the title away.
+The first heading of a card, when it is at the top level, is the card's title
+and stays with its text, even when it reads `# Card Quality Score`. A title in
+the index that would read as the heading of a score section (`## Card Quality
+Score`) is written with the entry's id behind it.
 
 ### Text about something absent
 
@@ -1276,16 +1278,34 @@ reading of the language, and they err on the side of no points:
   breaks, clause by clause. A clause ends at a semicolon or a full stop.
 - A clause that says something is absent or still to come scores nothing:
   `planned`, `pending`, `untested`, `withdrawn`, `not yet run`, `will be
-  measured`, `no receipt`, `receipt: none`, and text that is struck out. When such a clause points back (`This is not yet
-  run.`), the clauses before it score nothing either.
+  measured`, `scheduled`, `in progress`, `example only`, `no receipt`,
+  `receipt: none`, and text that is struck out. When such a clause points back
+  (`This is not yet run.`), the clauses before it score nothing either. One
+  that goes on with a setting (`It was not evaluated on OntoNotes.`) takes
+  nothing from them. A denial counts within its part of the clause, between
+  commas, colons and brackets: `without batching, measured on CPU` is a
+  measurement.
+- A line that only gives a status is about the text beside it. One that ends
+  in a colon (`Not shipped:`) sets the paragraph, list or table after it
+  aside. The first text of a section (`Planned, not yet run.`) sets the
+  section aside, or, under the card's title, the text up to the next heading.
+  Any other sets aside the text before it, or, when that names no evidence,
+  the text after it.
+- `Hardware: none`, `Receipts: none` or `No hardware records` says so for the
+  rest of its section: a number for the base model after it scores nothing.
 - A receipt or a benchmark record that is said to be `removed`, `deleted`,
-  `missing`, `absent`, `unavailable`, `dropped`, `lost` or `no longer` there is
-  none.
+  `missing`, `absent`, `unavailable`, `dropped`, `lost`, `withheld`, `omitted`,
+  `excluded`, `left out`, `private`, `internal`, `purged`, `reverted`, `coming`
+  or `no longer` there is none.
 - A target, an estimate or a limit is no measurement (`Target: under 5 ms on
-  CPU`, `estimated 5 ms`, `a timeout of 5 ms`), and neither is a table column
-  headed `Target` or `Planned`. A unit without a number is none either
-  (`the p50 on an RTX 4080 is in the paper`). A target that a model is compiled for is one (`the CPU target
-  runs at 5 ms`).
+  CPU`, `estimated 5 ms`, `a timeout of 5 ms`), unless it stands behind a
+  measured number and has its own (`5 ms, down from an estimated 8 ms`).
+  Neither is a table column headed `Target` or `Planned`. The number has to
+  stand with its unit, before it (`5 ms`, `1,200 rows/s`) or behind its name
+  (`p50: 1.8`): `the p50 on a Xeon Gold 6338 is in section 4` gives none. In a
+  table, the unit may stand in the column's header (`CPU p50`) or in the line
+  before the table, when that ends in a colon (`p50 in ms, 32 rows:`). A
+  target that a model is compiled for is one (`the CPU target runs at 5 ms`).
 - A table row with such a cell (`planned`, `not shipped`) scores nothing.
 - A section under a heading like `## Planned hardware`, `## Roadmap`, `##
   Future work` or `## Next steps` scores nothing, down to the next heading of

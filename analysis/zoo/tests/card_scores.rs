@@ -4,6 +4,8 @@
 
 #[path = "card_scores/absent.rs"]
 mod absent;
+#[path = "card_scores/absent_forms.rs"]
+mod absent_forms;
 #[cfg(feature = "http")]
 #[path = "card_scores/cli.rs"]
 mod cli;

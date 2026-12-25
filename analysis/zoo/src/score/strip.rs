@@ -54,8 +54,13 @@ pub(super) fn strip_score_sections(body: &str) -> String {
     let lines = lines(body);
     let mut out = String::with_capacity(body.len());
     let mut at = 0;
+    let mut has_title = false;
     while let Some(line) = lines.get(at) {
-        let Some(end) = section_end(&lines, at) else {
+        // The first heading that stays is the card's title when it is at the
+        // top level, whatever it says.
+        let is_title = !has_title && matches!(line.kind, LineKind::Heading { level: 1, .. });
+        let Some(end) = section_end(&lines, at).filter(|_| !is_title) else {
+            has_title |= matches!(line.kind, LineKind::Heading { .. });
             out.push_str(line.raw);
             at += 1;
             continue;

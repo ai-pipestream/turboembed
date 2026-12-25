@@ -24,13 +24,17 @@ mod frontmatter;
 mod hf_card;
 mod index_block;
 mod markdown;
+mod measure;
 mod receipts;
 mod rendered;
 mod rules;
 mod said;
+mod status;
 mod strip;
 mod structure;
 mod text;
+mod visible;
+mod words;
 
 use std::collections::BTreeMap;
 use std::fmt;
