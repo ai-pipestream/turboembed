@@ -132,11 +132,11 @@ function reveal(answer: HTMLElement, from: HTMLElement = answer): void {
   scrollBy({ top: down, behavior: calm ? "auto" : "smooth" });
 }
 
-/** How the round trip is reported, so nobody reads it as the server's own time. */
-export function tripLine(ms: number): string {
+/** How the round trip is reported, so nobody reads it as the server's own time, nor the time of many calls as that of one. */
+export function tripLine(ms: number, calls = 1): string {
   // Under a second, tenths of a second would read "0.0 s".
   const took = Math.round(ms) < 1000 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
-  return `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
+  return calls > 1 ? `${calls} calls, one after another, took ${took}, measured in this browser.` : `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
 }
 
 /**
@@ -341,7 +341,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         status.textContent = broken;
         status.className = "turbo-status turbo-error";
       } else {
-        status.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+        status.textContent = ctx.source.kind === "live" ? tripLine(ms, recipe.calls?.(request)) : "A recorded answer: nothing was sent.";
         drew = true;
       }
     } catch (e) {

@@ -11316,3 +11316,885 @@ table.fc-formats {
         background: Highlight;
     }
 }
+
+/* `run tiers` and `run trips` name the copies above their picture as
+   code, whose ground would touch the frame. */
+.tw-figure,
+.tr-figure {
+    margin-top: 0.45rem;
+}
+
+/* `run tiers`: the two sentences on a card, and under it a pocket watch
+   for each vector, on a chain. A copy has the colour of its place in the
+   list, and the second sentence has one of its own. */
+.tw-picture {
+    border-radius: 10px;
+}
+
+.tw-picture:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
+.tw-card {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    gap: 0.15rem;
+    padding: 0.5rem 0.9rem 0.6rem;
+    border: 1px solid var(--line);
+    border-bottom: 3px solid color-mix(in srgb, var(--soft) 80%, var(--panel));
+    border-radius: 8px 8px 4px 4px;
+    background: var(--page);
+}
+
+.tw-line {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    align-items: baseline;
+    margin: 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.tw-no {
+    color: var(--soft);
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The second sentence keeps its line from the start and is written there when its turn comes. */
+.tw-picture:not(.tw-second) .tw-line + .tw-line {
+    opacity: 0;
+}
+
+.tw-other {
+    display: inline-block;
+    padding: 0 0.12em;
+    border-radius: 0.2em;
+    background: none;
+    color: inherit;
+}
+
+.tw-second .tw-other {
+    background: color-mix(in srgb, var(--hue-5) 20%, transparent);
+    box-shadow: inset 0 -2px 0 var(--hue-5);
+}
+
+.tw-row {
+    display: grid;
+    grid-template-columns: repeat(var(--tw-across, 3), minmax(0, 13.5rem));
+    justify-content: center;
+    gap: 0.4rem 1.2rem;
+    margin-top: -3px;
+}
+
+.tw-row[data-count="4"] {
+    --tw-across: 4;
+}
+
+.tw-row[data-count="5"] {
+    --tw-across: 5;
+}
+
+/* A watch comes down from behind what it hangs from. */
+.tw-one {
+    --hue: var(--hue-0);
+    display: grid;
+    align-content: start;
+    clip-path: inset(0 -1rem -1rem);
+}
+
+.tw-one[data-hue="1"] {
+    --hue: var(--hue-2);
+}
+
+/* The pink is a little too pale on the page's ground for a thin line. */
+.tw-one[data-hue="2"] {
+    --hue: color-mix(in srgb, var(--hue-3) 86%, var(--ink));
+}
+
+.tw-one[data-hue="3"] {
+    --hue: var(--hue-4);
+}
+
+.tw-one[data-hue="other"] {
+    --hue: var(--hue-5);
+}
+
+.tw-picture:not(.tw-second) .tw-one[data-hue="other"] {
+    opacity: 0;
+}
+
+.tw-watch {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    transition: opacity 0.25s;
+}
+
+/* The watch goes pale and not its label, which stays readable. */
+.tw-lit .tw-one:not(.lit) .tw-watch {
+    opacity: 0.6;
+}
+
+.tw-lit .tw-one:not(.lit) .tw-read {
+    color: var(--soft);
+}
+
+.tw-swings {
+    transform-box: view-box;
+    transform-origin: 100px 0;
+}
+
+.tw-ring,
+.tw-spark {
+    transform-box: fill-box;
+    transform-origin: center;
+    opacity: 0;
+}
+
+.tw-link {
+    fill: none;
+    stroke: var(--soft);
+    stroke-width: 1.7;
+}
+
+.tw-link.side {
+    stroke-width: 2.4;
+    stroke-linecap: round;
+}
+
+.tw-bright {
+    stop-color: #fbfcfd;
+}
+
+.tw-mid {
+    stop-color: #c5ced8;
+}
+
+.tw-dark {
+    stop-color: #8995a3;
+}
+
+.tw-bow {
+    fill: none;
+    stroke: #7d8895;
+    stroke-width: 4;
+}
+
+.tw-crown,
+.tw-case {
+    stroke: #7d8895;
+    stroke-width: 1;
+}
+
+.tw-groove {
+    fill: none;
+    stroke: #7d8895;
+    stroke-width: 0.8;
+}
+
+.tw-face {
+    fill: var(--page);
+    stroke: #7d8895;
+    stroke-width: 1.4;
+}
+
+.tw-tick {
+    fill: none;
+    stroke: var(--soft);
+    stroke-width: 1;
+}
+
+.tw-tick.long {
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.tw-hour {
+    fill: var(--ink);
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 12.5px;
+    text-anchor: middle;
+}
+
+.tw-small {
+    fill: color-mix(in srgb, var(--soft) 9%, var(--page));
+    stroke: var(--soft);
+    stroke-width: 1;
+}
+
+.tw-gone {
+    fill: color-mix(in srgb, var(--hue) 45%, transparent);
+}
+
+.tw-hand path {
+    fill: var(--ink);
+}
+
+.tw-minutes circle {
+    fill: var(--page);
+    stroke: var(--ink);
+    stroke-width: 1.8;
+}
+
+.tw-seconds path {
+    fill: none;
+    stroke: var(--hue);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+}
+
+.tw-pin {
+    fill: var(--ink);
+}
+
+.tw-glass {
+    fill: #ffffff;
+    opacity: 0.16;
+}
+
+.tw-ring {
+    fill: none;
+    stroke: var(--hue);
+    stroke-width: 5;
+}
+
+.tw-spark {
+    fill: var(--hue);
+}
+
+.tw-label {
+    display: grid;
+    justify-items: center;
+    gap: 0.1rem;
+    margin-top: 0.25rem;
+    text-align: center;
+}
+
+.tw-read {
+    font-size: 1.2rem;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.tw-one:not(.set) .tw-read {
+    visibility: hidden;
+}
+
+.tw-label .tw-name {
+    max-width: 100%;
+    border-bottom: 3px solid var(--hue);
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.tw-runs {
+    font-size: 0.85rem;
+    color: var(--soft);
+}
+
+.tw-group th {
+    background: color-mix(in srgb, var(--soft) 8%, transparent);
+    font-weight: 400;
+}
+
+.tw-table td {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Four copies have eight rows, so all of them can be seen at once. */
+.tw-figure .st-scroll {
+    max-height: none;
+}
+
+/* On a phone there are two in a row. The ones below have a rail of their own to hang from. */
+@media (max-width: 40rem) {
+    .tw-row[data-count] {
+        --tw-across: 2;
+        gap: 0.8rem 0.6rem;
+    }
+
+    .tw-one:nth-child(n + 3) {
+        border-top: 3px solid color-mix(in srgb, var(--soft) 80%, var(--panel));
+    }
+
+    .tw-one:nth-child(n + 3) .tw-watch {
+        margin-top: -3px;
+    }
+
+    .tw-one:nth-child(2n + 1):last-child {
+        grid-column: 1 / -1;
+        justify-self: center;
+        width: calc(50% - 0.3rem);
+    }
+
+    .tw-table :is(td, th) {
+        padding-inline: 0.3rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tw-watch {
+        transition: none;
+    }
+}
+
+/* `run trips`: a track with a small train for each copy, between a
+   browser's window and a server, and every round trip as a dot under
+   them. */
+.tr-picture {
+    border-radius: 10px;
+}
+
+.tr-picture:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
+.tr-field,
+.tr-rows {
+    display: grid;
+}
+
+[data-hue].tr-lane,
+[data-hue].tr-row {
+    --hue: var(--hue-0);
+}
+
+[data-hue="1"].tr-lane,
+[data-hue="1"].tr-row {
+    --hue: var(--hue-2);
+}
+
+[data-hue="2"].tr-lane,
+[data-hue="2"].tr-row {
+    --hue: color-mix(in srgb, var(--hue-3) 86%, var(--ink));
+}
+
+[data-hue="3"].tr-lane,
+[data-hue="3"].tr-row {
+    --hue: var(--hue-4);
+}
+
+.tr-line {
+    display: grid;
+    grid-template-columns: 4.4rem minmax(0, 1fr) 4.4rem;
+}
+
+.tr-end {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    border: 2px solid var(--soft);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+/* A window with its bar and three buttons, and a rack with its slots. */
+.tr-browser::before {
+    content: "";
+    width: 100%;
+    height: 0.9rem;
+    border-bottom: 2px solid var(--soft);
+    background:
+        radial-gradient(circle at 0.55rem 50%, var(--hue-5) 0.17rem, transparent 0.2rem),
+        radial-gradient(circle at 1.15rem 50%, var(--hue-1) 0.17rem, transparent 0.2rem),
+        radial-gradient(circle at 1.75rem 50%, var(--hue-2) 0.17rem, transparent 0.2rem);
+}
+
+.tr-browser {
+    border-right-width: 5px;
+}
+
+.tr-server {
+    border-left-width: 5px;
+    background:
+        radial-gradient(circle at calc(100% - 0.55rem) 0.45rem, var(--hue-2) 0.13rem, transparent 0.16rem) 0 0 / 100% 0.9rem round,
+        linear-gradient(color-mix(in srgb, var(--soft) 14%, var(--panel)) 87%, color-mix(in srgb, var(--soft) 60%, var(--panel)) 87%) 0 0 / 100% 0.9rem round;
+}
+
+.tr-end > span {
+    margin-top: 0.3rem;
+    line-height: 1.35;
+}
+
+/* The plate at the top of the rack, with its name. */
+.tr-server > span {
+    width: 100%;
+    margin: 0;
+    padding: 0.35rem 0 0.3rem;
+    border-bottom: 2px solid var(--soft);
+    border-radius: 3px 5px 0 0;
+    background: var(--panel);
+    text-align: center;
+}
+
+.tr-lanes {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.2rem 0 0.35rem;
+}
+
+.tr-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.5rem;
+    padding: 0 0.55rem;
+}
+
+.tr-name {
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.tr-lane .tr-name {
+    border-bottom: 3px solid var(--hue);
+}
+
+.tr-runs {
+    font-size: 0.85rem;
+    color: var(--soft);
+}
+
+.tr-round {
+    margin-left: auto;
+    font-size: 0.85rem;
+    color: var(--soft);
+}
+
+/* The times keep their place before the trains leave. Once the medians
+   are there, the time of one round shows only while a reader asks for
+   it: beside the medians it would look like a copy's result. */
+.tr-picture:not(.tr-first) :is(.tr-round, .tr-clock),
+.tr-half:not(.tr-asked) :is(.tr-round, .tr-clock) {
+    visibility: hidden;
+}
+
+.tr-clock {
+    min-width: 3.6em;
+    font-size: 1.05rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.tr-lane:not(.tr-home) .tr-clock {
+    color: var(--soft);
+}
+
+/* The track: two rails on their sleepers. What drives past its ends is behind the server, and the steam rises a little above it. */
+.tr-track {
+    position: relative;
+    height: 2.75rem;
+    clip-path: inset(-0.7rem 0 0);
+    border-bottom: 2px solid var(--soft);
+    background:
+        linear-gradient(var(--soft), var(--soft)) 0 calc(100% - 0.28rem) / 100% 1px no-repeat,
+        repeating-linear-gradient(90deg, color-mix(in srgb, var(--soft) 55%, transparent) 0 3px, transparent 3px 11px) 0 100% / 100% 0.28rem no-repeat;
+}
+
+.tr-car {
+    position: absolute;
+    bottom: 0.25rem;
+    left: 7px;
+    width: 96px;
+    height: 34px;
+}
+
+.tr-train {
+    display: block;
+    overflow: visible;
+}
+
+.tr-body {
+    fill: var(--hue);
+    stroke: color-mix(in srgb, var(--hue) 55%, var(--ink));
+    stroke-width: 0.8;
+}
+
+.tr-iron {
+    fill: var(--ink);
+}
+
+.tr-glass {
+    fill: var(--page);
+}
+
+.tr-hook {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.6;
+}
+
+.tr-wheel circle {
+    fill: var(--page);
+    stroke: var(--ink);
+    stroke-width: 1.6;
+}
+
+.tr-wheel path,
+.tr-rod {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1;
+}
+
+.tr-rod {
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+.tr-paper {
+    fill: var(--page);
+    stroke: var(--soft);
+    stroke-width: 1;
+}
+
+.tr-words {
+    fill: none;
+    stroke: var(--soft);
+    stroke-width: 1.4;
+}
+
+.tr-vector rect {
+    fill: var(--ink);
+}
+
+.tr-zero {
+    fill: none;
+    stroke: var(--soft);
+    stroke-width: 1;
+}
+
+.tr-car:not(.tr-back) .tr-vector,
+.tr-car.tr-back .tr-letter {
+    visibility: hidden;
+}
+
+.tr-puff {
+    position: absolute;
+    bottom: 1.9rem;
+    left: 1px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--soft) 70%, var(--page));
+    opacity: 0;
+}
+
+/* Every round trip on one scale. */
+.tr-rows {
+    margin-top: 0.5rem;
+}
+
+.tr-row {
+    display: grid;
+    grid-template-columns: 11.4rem minmax(0, 1fr) 4.4rem;
+    align-items: center;
+    column-gap: 0.7rem;
+}
+
+.tr-plot {
+    position: relative;
+    height: 2.6rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.tr-dot {
+    position: absolute;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    box-sizing: border-box;
+    border: 1px solid var(--page);
+    border-radius: 50%;
+    background: var(--hue);
+    opacity: 0;
+    transform: translate(-50%, -50%) translateY(var(--up));
+}
+
+.tr-late {
+    border-radius: 0;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.tr-beyond {
+    position: absolute;
+    right: 0.7rem;
+    bottom: 0.15rem;
+    font-size: 0.8rem;
+    line-height: 1;
+    color: var(--soft);
+    opacity: 0;
+}
+
+.tr-first .tr-dot[data-round="0"],
+.tr-all .tr-dot,
+.tr-all .tr-beyond {
+    opacity: 1;
+}
+
+/* The dots of a round grow and get a ring. The others keep their colour, so that all of them can still be told. */
+.tr-dot.lit {
+    z-index: 1;
+    width: 15px;
+    height: 15px;
+    border: 3px solid var(--ink);
+}
+
+:is(.tr-lane, .tr-row).lit {
+    border-radius: 4px;
+    outline: 2px solid var(--hue);
+}
+
+.tr-median {
+    position: absolute;
+    top: 0.15rem;
+    bottom: 0;
+    width: 3px;
+    background: var(--ink);
+    transform: translateX(-50%);
+    transform-origin: bottom;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.tr-mid {
+    display: grid;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    visibility: hidden;
+}
+
+.tr-mid small {
+    font-size: 0.78rem;
+    color: var(--soft);
+}
+
+.tr-half :is(.tr-median, .tr-row[data-copy] .tr-mid) {
+    visibility: visible;
+}
+
+.tr-scale .tr-plot {
+    height: 1.4rem;
+    border: 0;
+}
+
+.tr-unit {
+    align-self: start;
+    padding-left: 0.75rem;
+    font-size: 0.8rem;
+    color: var(--soft);
+}
+
+.tr-tick {
+    position: absolute;
+    top: 0.1rem;
+    font-size: 0.8rem;
+    color: var(--soft);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transform: translateX(-50%);
+}
+
+.tr-tick::before {
+    content: "";
+    position: absolute;
+    top: -0.35rem;
+    left: 50%;
+    height: 0.4rem;
+    border-left: 1px solid var(--soft);
+}
+
+/* The rounds in which a copy was back before the first one, a square for each round. */
+.tr-won {
+    display: grid;
+    row-gap: 0.4rem;
+    margin-top: 0.2rem;
+}
+
+.tr-flags:not(.tr-seen) {
+    visibility: hidden;
+}
+
+.tr-who {
+    display: grid;
+    justify-items: start;
+    line-height: 1.35;
+}
+
+.tr-who small {
+    font-size: 0.78rem;
+    color: var(--soft);
+}
+
+.tr-flags.tr-seen .tr-mid {
+    visibility: visible;
+}
+
+.tr-cells {
+    display: flex;
+    gap: 2px;
+}
+
+.tr-flag {
+    flex: 0 1 1.1rem;
+    height: 0.95rem;
+    box-sizing: border-box;
+    border: 2px solid var(--hue);
+    border-radius: 3px;
+}
+
+.tr-flag.yes {
+    background: var(--hue);
+}
+
+.tr-flag.same {
+    border-style: dotted;
+    border-color: var(--soft);
+}
+
+.tr-flag.lit {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+}
+
+@media (max-width: 40rem) {
+    .tr-line {
+        grid-template-columns: 3.7rem minmax(0, 1fr) 3.7rem;
+    }
+
+    .tr-end {
+        font-size: 0.75rem;
+        font-weight: 400;
+    }
+
+    .tr-head {
+        padding: 0 0.3rem;
+    }
+
+    /* The type is in the reading line too. */
+    .tr-head .tr-runs {
+        display: none;
+    }
+
+    .tr-head .tr-name {
+        flex-basis: 100%;
+        border-bottom: 0;
+    }
+
+    .tr-row {
+        grid-template-columns: minmax(0, 1fr) 4.2rem;
+    }
+
+    .tr-row > :is(.tr-name, .tr-who) {
+        grid-column: 1 / -1;
+    }
+
+    .tr-scale > span:first-child {
+        display: none;
+    }
+}
+
+/* With forced colours a browser paints over the backgrounds of a page
+   and leaves the fills of an SVG as they are. So what is drawn with a
+   background here gets a border or a system colour of its own, and the
+   watches and the trains are drawn in the reader's colours. */
+@media (forced-colors: active) {
+    .tw-picture,
+    .tr-picture {
+        --page: Canvas;
+        --panel: Canvas;
+        --ink: CanvasText;
+        --soft: CanvasText;
+        --line: CanvasText;
+        --hue-0: Highlight;
+        --hue-2: Highlight;
+        --hue-3: Highlight;
+        --hue-4: Highlight;
+        --hue-5: Highlight;
+    }
+
+    /* A mixed colour isn't a system colour, so a browser would replace it. */
+    .tw-one[data-hue="2"],
+    [data-hue="2"]:is(.tr-lane, .tr-row) {
+        --hue: Highlight;
+    }
+
+    .tw-second .tw-other {
+        text-decoration: underline;
+    }
+
+    .tw-bright,
+    .tw-mid,
+    .tw-dark {
+        stop-color: Canvas;
+    }
+
+    :is(.tw-bow, .tw-crown, .tw-case, .tw-groove, .tw-face) {
+        stroke: CanvasText;
+    }
+
+    .tw-glass {
+        fill: none;
+    }
+
+    .tw-lit .tw-one:not(.lit) .tw-watch {
+        opacity: 1;
+    }
+
+    .tw-lit .tw-one.lit .tw-read {
+        text-decoration: underline;
+    }
+
+    .tr-dot,
+    .tr-puff,
+    .tr-median,
+    .tr-flag {
+        forced-color-adjust: none;
+    }
+
+    .tr-dot {
+        border-color: Canvas;
+        background: CanvasText;
+    }
+
+    .tr-dot.lit {
+        border-color: CanvasText;
+        background: Highlight;
+    }
+
+    .tr-median {
+        background: Highlight;
+    }
+
+    .tr-puff {
+        background: GrayText;
+    }
+
+    .tr-flag {
+        border-color: CanvasText;
+    }
+
+    .tr-flag.yes {
+        background: CanvasText;
+    }
+
+    .tr-flag.lit {
+        outline-color: Highlight;
+    }
+
+    .tr-end > span {
+        background: Canvas;
+    }
+}

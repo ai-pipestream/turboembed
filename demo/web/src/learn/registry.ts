@@ -30,12 +30,14 @@ import { roundtrip } from "./runs/roundtrip.js";
 import { solveRun } from "./runs/solve.js";
 import { stems } from "./runs/stems.js";
 import { stream } from "./runs/stream.js";
+import { tiers } from "./runs/tiers.js";
 import { tokens } from "./runs/tokens.js";
+import { tripsRun } from "./runs/trips.js";
 import { triples } from "./runs/triples.js";
 import { values } from "./runs/values.js";
 import { views } from "./runs/views.js";
 
-export const RUNS: Record<string, Recipe> = { blocks, centroids, checks, context, cosine, cuts, embed, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models, nearest, normalize, offsets, pairs, parse, pii, quantize, recall, roundtrip, solve: solveRun, stems, stream, tokens, triples, values, views };
+export const RUNS: Record<string, Recipe> = { blocks, centroids, checks, context, cosine, cuts, embed, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models, nearest, normalize, offsets, pairs, parse, pii, quantize, recall, roundtrip, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views };
 
 export const FIGURES: Record<string, Figure> = { "centroid-circle": circle };
 

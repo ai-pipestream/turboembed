@@ -3,7 +3,7 @@
 // could not probe, and where one served model runs. A lesson shows them
 // so a reader knows which device answered before reading a number.
 
-import { DeviceBackend, DeviceKind, type CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
+import { DeviceBackend, DeviceKind, Dtype, type CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import { size } from "../dom.js";
 
 const BACKEND: Record<number, string> = {
@@ -20,6 +20,16 @@ const KIND: Record<number, string> = {
   [DeviceKind.GPU]: "GPU",
   [DeviceKind.IGPU]: "integrated GPU",
   [DeviceKind.NPU]: "NPU",
+};
+
+/** The types a model may compute in, by the names the lessons use for them. */
+const TYPE: Record<number, string> = {
+  [Dtype.I8]: "int8",
+  [Dtype.U8]: "uint8",
+  [Dtype.F16]: "float16",
+  [Dtype.BF16]: "bfloat16",
+  [Dtype.F32]: "float32",
+  [Dtype.F64]: "float64",
 };
 
 /** A backend's name as a reader knows it. */
@@ -58,4 +68,10 @@ export function where(served: CapabilitiesResponse | null, name: string): string
   // A backend the page cannot name is left out; the device's own name
   // is still shown when the server gives one.
   return [BACKEND[on.backend], on.deviceName].filter(Boolean).join(", ");
+}
+
+/** What the served model `name` runs on and the type it computes in, as "GPU" and "float16". */
+export function runsOn(served: CapabilitiesResponse | null, name: string): { on: string; type: string } {
+  const run = served?.bundles.find((b) => b.name === name)?.execution;
+  return { on: KIND[run?.kind ?? 0] ?? "server", type: TYPE[run?.computeDtype ?? 0] ?? "a type this page has no name for" };
 }

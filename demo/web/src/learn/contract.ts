@@ -74,6 +74,8 @@ export interface Recipe<In extends Message = Message, Out extends Message = Mess
   request(settings: Settings, ctx: Context): In;
   /** The one call. */
   call(request: In, ctx: Context): Promise<Out>;
+  /** For a block that makes many calls, one after another: how many a run makes. Its time is then theirs together, and not one round trip. */
+  calls?(request: In): number;
   /** Draws `answer` into `box`. */
   draw(box: HTMLElement, answer: Out, request: In, ctx: Context): void;
   /**

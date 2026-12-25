@@ -271,15 +271,16 @@ are loaded (`ServerReady`). From the answers it does three things.
 3. **It brings each block to life.** A `turbo run` block gets its
    settings in boxes the reader may change, a Run button, a Stop button
    while the call is open, the time the round trip took as the browser
-   measured it, the answer as the block's recipe draws it, and "Show the
-   call". A call that fails shows its gRPC status and the server's
-   message. A block whose boxes show more than six rows of text has Run
-   above them, so the button is on the screen the block starts on; a
-   line too long for the box counts as the rows it wraps to. A box is
-   as tall as the text it holds, up to twelve rows, also on a narrow
-   page that wraps the text sooner. When an
-   answer is drawn partly below the screen, the page scrolls just far
-   enough to show it, and never past the answer's first line.
+   measured it (or, for a block that makes many calls, how many there
+   were and how long they took together), the answer as the block's
+   recipe draws it, and "Show the call". A call that fails shows its
+   gRPC status and the server's message. A block whose boxes show more
+   than six rows of text has Run above them, so the button is on the
+   screen the block starts on; a line too long for the box counts as the
+   rows it wraps to. A box is as tall as the text it holds, up to twelve
+   rows, also on a narrow page that wraps the text sooner. When an answer
+   is drawn partly below the screen, the page scrolls just far enough to
+   show it, and never past the answer's first line.
 
 A block whose recipe names a tab ends with a link, such as "Open in the
 Embed tab". Following it opens that tab with the block's texts as the
@@ -323,7 +324,7 @@ programs and their build targets differ.
 
 ### A run recipe
 
-A recipe has six members, and may have three more:
+A recipe has six members, and may have four more:
 
 | Member | What it answers |
 |---|---|
@@ -333,6 +334,7 @@ A recipe has six members, and may have three more:
 | `request` | The typed request the settings make. It is what is sent and what "Show the call" lists |
 | `call` | The one call, through `ctx.clients`, with `ctx.signal` so Stop ends it |
 | `draw` | How the answer is drawn into the block |
+| `calls` (optional) | For a block that makes many calls, one after another: how many a run makes, so that the block's status does not give their time as one round trip |
 | `tab` (optional) | Which tab of the workbench takes the block further, and that tab's fields with what the block holds |
 | `ready` (optional) | Loads what the block's choices and its request are made of when that is not in its settings, such as a sample text the block names |
 | `watch` (optional) | For a block whose lesson is the call as it runs: makes the live call, draws while its messages arrive, and gives the line for the block's status when the call is over |
@@ -551,8 +553,8 @@ from one frame to the next, so no frame says how to get to it.
 |---|---|---|
 | The frames' words | `viz/scene.ts` | `Scene`: dots, pins, links between them, rings (each the circle of points at one cosine to a point), a wash of colour on the ground and where the camera looks. `mix(from, to, t)` is every picture in between: a mark that is in both frames travels, one that is new arrives, one that is gone leaves, and a mark with a `when` window does so in its own part of the move |
 | Points on a ball | `viz/sphere.ts` | Vectors of length 1 are points on a sphere. `frame` picks the three directions a globe keeps, `place` puts a vector on it and says how much of it was kept, and the quaternions turn the camera |
-| A story | `viz/centroidstory.ts`, `viz/kmeansstory.ts`, `viz/neareststory.ts`, `viz/sumstory.ts`, `viz/cutstory.ts`, `viz/solvestory.ts`, `viz/viewstory.ts`, `viz/offsetstory.ts`, `viz/tokenstory.ts`, `viz/streamstory.ts`, `viz/valuestory.ts`, `viz/calendarstory.ts`, `viz/scorestory.ts`, `viz/tapestory.ts`, `viz/normstory.ts`, `viz/pairstory.ts`, `viz/recallstory.ts`, `viz/quantstory.ts`, `viz/blockstory.ts`, `viz/contextstory.ts`, `viz/stemstory.ts`, `viz/lemmastory.ts`, `viz/depstory.ts`, `viz/triplestory.ts`, `viz/checkstory.ts`, `viz/piistory.ts` | The frames of `run centroids`, `run kmeans`, `run nearest`, `run cosine`, `run cuts`, `run solve`, `run views`, `run offsets`, `run tokens`, `run stream`, `run values`, `run filters`, `run graph`, `run roundtrip`, `run normalize`, `run pairs`, `run recall`, `run quantize`, `run blocks`, `run context`, `run stems`, `run lemmas`, `run parse`, `run triples`, `run checks` and `run pii`. `viz/valuestory.ts` also joins overlapping annotations into mentions and makes both tables of `run values`. `viz/calendarstory.ts` also makes the chips and the table of `run filters`, and holds the calendar's day arithmetic: whole days from 1970-01-01, with no `Date` and no time zone |
-| The sums | `viz/centroids.ts`, `viz/kmeans.ts`, `viz/circle.ts`, `viz/nearest.ts`, `viz/sum.ts`, `viz/cuts.ts`, `viz/codes.ts`, `viz/checkdigits.ts` | Averages, softmax probabilities, k-means, a ranking, one cosine as its products, the cost of splitting a text into chunks, the ranges, the values and the bits of small vectors, and the check digits of card numbers, IBANs and the Spanish DNI, apart from any picture. `viz/kmeans.ts` gives the clusters the server's trainer gives for the same seed (`analysis/embed/tests/voronoi_golden.rs`), and `viz/cuts.ts` gives the chunks the server's optimizer gives for the same boundary costs and token counts (`analysis/chunker/tests/cuts_golden.rs`) |
+| A story | `viz/centroidstory.ts`, `viz/kmeansstory.ts`, `viz/neareststory.ts`, `viz/sumstory.ts`, `viz/cutstory.ts`, `viz/solvestory.ts`, `viz/viewstory.ts`, `viz/offsetstory.ts`, `viz/tokenstory.ts`, `viz/streamstory.ts`, `viz/valuestory.ts`, `viz/calendarstory.ts`, `viz/scorestory.ts`, `viz/tapestory.ts`, `viz/normstory.ts`, `viz/pairstory.ts`, `viz/recallstory.ts`, `viz/quantstory.ts`, `viz/blockstory.ts`, `viz/contextstory.ts`, `viz/stemstory.ts`, `viz/lemmastory.ts`, `viz/depstory.ts`, `viz/triplestory.ts`, `viz/checkstory.ts`, `viz/piistory.ts`, `viz/tierstory.ts`, `viz/tripstory.ts` | The frames of `run centroids`, `run kmeans`, `run nearest`, `run cosine`, `run cuts`, `run solve`, `run views`, `run offsets`, `run tokens`, `run stream`, `run values`, `run filters`, `run graph`, `run roundtrip`, `run normalize`, `run pairs`, `run recall`, `run quantize`, `run blocks`, `run context`, `run stems`, `run lemmas`, `run parse`, `run triples`, `run checks`, `run pii`, `run tiers` and `run trips`. `viz/valuestory.ts` also joins overlapping annotations into mentions and makes both tables of `run values`. `viz/calendarstory.ts` also makes the chips and the table of `run filters`, and holds the calendar's day arithmetic: whole days from 1970-01-01, with no `Date` and no time zone |
+| The sums | `viz/centroids.ts`, `viz/kmeans.ts`, `viz/circle.ts`, `viz/nearest.ts`, `viz/sum.ts`, `viz/cuts.ts`, `viz/codes.ts`, `viz/checkdigits.ts`, `viz/watch.ts` | Averages, softmax probabilities, k-means, a ranking, one cosine as its products, the cost of splitting a text into chunks, the ranges, the values and the bits of small vectors, the check digits of card numbers, IBANs and the Spanish DNI, and the angle between two vectors, apart from any picture. `viz/kmeans.ts` gives the clusters the server's trainer gives for the same seed (`analysis/embed/tests/voronoi_golden.rs`), and `viz/cuts.ts` gives the chunks the server's optimizer gives for the same boundary costs and token counts (`analysis/chunker/tests/cuts_golden.rs`) |
 | The globe | `learn/globe.ts` | Draws a scene: the ball on a canvas, the marks in SVG over it. The reader turns it by dragging or with the arrow keys, and a mark on the far side comes round when it takes focus |
 | Where a tag goes | `viz/tags.ts` | Gives each dot's tag a place beside it where it covers no other tag and no other dot, and stands nearer its own dot than any other. A tag that had to stand further out gets a hairline to its dot |
 | A strip of bars | `learn/sumstrip.ts` | Draws the frames of `run cosine`: two vectors as rows of bars, their products, and the total as a line that grows across them |
@@ -582,6 +584,9 @@ from one frame to the next, so no frame says how to get to it.
 | Rows filled from a text | `learn/triplerows.ts`, `viz/triplestory.ts` | Draws the frames of `run triples`: a text, and under it a table with the columns who, did and what, whose phrases come out of the text. `viz/triplestory.ts` finds the rows in the trees. The picture is one Tab stop: Up and Down walk the rows |
 | Numbers on a dial | `learn/checkdial.ts`, `learn/dial.ts`, `viz/checkstory.ts` | Draws the frames of `run checks`: the digits of each number, what each counts as, and a dial whose hand they move one after another. A right number stops the hand at the place that has a badge. The picture is one Tab stop: Left and Right walk the digits in the order they are counted, Up and Down go from number to number |
 | A text and its PII | `learn/piitext.ts`, `viz/piistory.ts`, `viz/piinames.ts` | Draws the frames of `run pii`: a text in which each piece of PII lights up as it is read, a row for each kind with a bar as long as its points, and a scale for their sum. With a mask, each character turns into its star, or the words close up around the placeholders; the old and the new text lie on each other, so nothing below them moves. `viz/piinames.ts` has the kinds in words. The picture is one Tab stop: Left and Right walk the pieces, Up and Down the rows and the score |
+| Copies of one model | `learn/copies.ts` | What `run tiers` and `run trips` start from: the served names in `models`, why a block cannot run without them or without a GPU, the other models that the server has under more than one name, and the sentence that says what each copy runs on |
+| Vectors on pocket watches | `learn/watchrow.ts`, `learn/watch.ts`, `viz/tierstory.ts` | Draws the frames of `run tiers`: a watch for each copy and one for the second sentence. The minute hand goes to the angle of the vector, and the small hand turns 60 times as far, for an angle that is hard to see on the large dial. The picture is one Tab stop: Left and Right walk the watches |
+| Round trips as trains | `learn/trainlanes.ts`, `learn/train.ts`, `viz/tripstory.ts` | Draws the frames of `run trips`: a train for each copy that goes from the browser to the server and back in the time of its call, drawn slower than it was, then every round trip as a dot on one scale with the medians, and a row of squares for each other copy, filled for the rounds in which it was back before the first one. `viz/tripstory.ts` also has the median and the sign test, which says whether a tossed coin could win as often. The picture is one Tab stop: Left and Right walk the rounds, Up and Down the copies |
 | Words that move | `learn/wordmoves.ts` | What `run stems`, `run lemmas`, `run parse` and `run triples` move their words with: a word that goes from one place to another, and the letters it loses, which fall. Each word has its last place in the layout from the start, so a move that is stopped leaves the figure as it should be |
 | A list that changes its order | `learn/listmoves.ts` | What the lists of `run recall` and `run context` do when their order changes: a row that leaves fades out where it stands, one that stays moves to its new place, and a new one comes in once there is room for it |
 | A figure that is told | `learn/narrated.ts`, `viz/sentence.ts`, `learn/worded.ts` | What a figure with a sentence for each frame does around its picture: the sentence, the clock, the line that reads what is pointed at, and what stays chosen from frame to frame. `viz/sentence.ts` is a sentence as words and names, and `learn/worded.ts` sets the names as code. A figure whose sentences follow a control of its own, as those of `run recall` follow the number of candidates, names the ones it may say later (`later`), so that there is room for them, and has them said with `again` |

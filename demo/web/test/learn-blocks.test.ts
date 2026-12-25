@@ -193,6 +193,7 @@ test("a cell is shaded by the cosine itself, so an unrelated pair stays pale", (
 
 test("the round trip is reported as measured in the browser", () => {
   assert.equal(tripLine(1234), "Answered in 1.2 s, measured in this browser: the round trip through the workbench.");
+  assert.equal(tripLine(354, 42), "42 calls, one after another, took 354 ms, measured in this browser.");
   // A fast answer is not "0.0 s".
   assert.match(tripLine(41.6), /^Answered in 42 ms, /);
   assert.match(tripLine(0.2), /^Answered in 1 ms, /);

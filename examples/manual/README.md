@@ -226,6 +226,25 @@ of the text it sent and, from a second call, the score of the new one.
 An answer about PII does not repeat the values, so the program takes
 them from the text it sent.
 
+[`manual/examples/tiers.rs`](../../manual/examples/tiers.rs) is
+`run tiers`: the sentences `--text` and `--other` go to `ModelInfer` in
+one call for each served name in `--models` (two to four, separated by
+commas), one call after another. It prints what each name runs on and
+the type it computes in, then how far its vector for the first sentence
+is from the first name's, as a cosine and as an angle, and then the same
+for the two sentences in each name's own vectors. With `--device gpu` it
+stops with a reason when the server has no GPU.
+
+[`manual/examples/trips.rs`](../../manual/examples/trips.rs) is
+`run trips`: the sentence `--text` goes to `ModelInfer` for each served
+name in `--models`, `--rounds` times (20 when it is left out, at most
+40), and each round starts with another name. It prints the median, the
+shortest and the longest round trip of each name, in how many rounds a
+name was back before the first one, and whether a tossed coin could do
+that too. These are round trips from the program to the server and back;
+`turbo-bench` measures the speed of a model. What the two programs share
+is in `src/copies.rs`.
+
 [`manual/examples/stream.rs`](../../manual/examples/stream.rs) is
 `run stream`: the whole sample text named by `--sample`, one of the
 files under `demo/static/samples/texts/`, goes to

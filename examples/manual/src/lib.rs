@@ -8,6 +8,7 @@
 
 pub mod book;
 pub mod checkdigits;
+pub mod copies;
 pub mod lines;
 pub mod pii;
 pub mod samples;

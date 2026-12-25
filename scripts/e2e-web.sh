@@ -25,6 +25,10 @@
 # to the licences of some of them, which no test does, so the lessons
 # that use those are held to what they say on that server, and skipped
 # without.
+# TURBO_MANUAL_GPU_SERVER is the gRPC address of a running server on a
+# machine with a GPU, started with the command for one in
+# manual/devices/precision-and-devices.md. That lesson's half about a GPU
+# is held to what it says there, and skipped without.
 # Needs Node, npm and a headless Chromium that the pinned Playwright can
 # launch: after `npm ci --prefix demo/web`,
 # `demo/web/node_modules/.bin/playwright install chromium-headless-shell`

@@ -127,6 +127,14 @@ path = "../../manual/examples/export.rs"
 name = "models"
 path = "../../manual/examples/models.rs"
 
+[[example]]
+name = "tiers"
+path = "../../manual/examples/tiers.rs"
+
+[[example]]
+name = "trips"
+path = "../../manual/examples/trips.rs"
+
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 # The generated gRPC stubs alone: no in-process inference.
@@ -140,6 +148,8 @@ turbo-analysis = { path = "../../analysis/core" }
 turbo-analysis-layers = { path = "../../analysis/layers" }
 
 [dev-dependencies]
+# The test of a call that a busy server refuses pauses the clock.
+tokio = { version = "1", features = ["test-util"] }
 # The checks example's sums are held to the library's own check digits.
 turbo-pii = { path = "../../analysis/pii" }
 turbo-kserve = { path = "../../server" }

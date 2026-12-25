@@ -235,7 +235,7 @@ fn ranges_input(ranges: &Ranges) -> InferInputTensor {
 }
 
 /// The rows of the output `vectors`.
-fn floats(answer: &ModelInferResponse, texts: usize) -> Result<Vec<Vec<f32>>, String> {
+pub fn floats(answer: &ModelInferResponse, texts: usize) -> Result<Vec<Vec<f32>>, String> {
     let rows = rows(answer, FORMS[0], "FP32", texts)?;
     Ok(rows.into_iter().map(|row| row.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()).collect())
 }

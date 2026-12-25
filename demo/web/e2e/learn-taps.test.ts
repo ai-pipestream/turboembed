@@ -6,12 +6,12 @@
 // spread over each picture, and at the first, the middle and the last row
 // of each table, they read what a mouse on it reads and then tap the same
 // point. The server is one of their own with the two models the lessons
-// are written about, and a small test model for the blocks that draw
-// lemmas and dependency trees. What it answers means nothing, but a tap
-// reads it all the same. The lesson on trees gets the ones of its own
-// parser in these answers (trees-page.ts), since a table of who did what
-// needs a tree that means something. The same pages show that a
-// picture's buttons are next to its sentence.
+// are written about, one of them a second time in int8, and a small test
+// model for the blocks that draw lemmas and dependency trees. What it
+// answers means nothing, but a tap reads it all the same. The lesson on
+// trees gets the ones of its own parser in these answers (trees-page.ts),
+// since a table of who did what needs a tree that means something. The
+// same pages show that a picture's buttons are next to its sentence.
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -24,7 +24,7 @@ import { DETECTIVE, MASTS, OLD, STORY, TELESCOPE } from "../test/treefixture.js"
 
 const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
 const DEVICE = process.env.TURBO_E2E_DEVICE ?? "0";
-const MODELS = [`bundle=${BUNDLES}/potion-base-8M,device=${DEVICE},sessions=2`, `bundle=${BUNDLES}/potion-multilingual-128M,device=${DEVICE},sessions=2`, `bundle=testdata/tiny-bert-heads-bundle,device=${DEVICE},sessions=1`];
+const MODELS = [`bundle=${BUNDLES}/potion-base-8M,device=${DEVICE},sessions=2`, `name=potion-base-8M-fast,bundle=${BUNDLES}/potion-base-8M,device=${DEVICE},sessions=1,precision=PRECISION_FASTEST`, `bundle=${BUNDLES}/potion-multilingual-128M,device=${DEVICE},sessions=2`, `bundle=testdata/tiny-bert-heads-bundle,device=${DEVICE},sessions=1`];
 const PHONE = { width: 390, height: 844, touch: true, reducedMotion: "reduce" } as const;
 
 /** The lessons that are written, as manual/SUMMARY.md lists them. */
@@ -214,6 +214,8 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     for (let n = 0; n < count; n++) {
       const name = `run ${await blocks.nth(n).getAttribute("data-turbo-name")}, block ${n + 1}`;
       const answer = blocks.nth(n).locator(".turbo-answer");
+      // A block for a GPU is off on this server. It draws what another block of its lesson draws without one, and that is tapped.
+      if ((await blocks.nth(n).locator(".turbo-off").allTextContents()).join().includes("This server is built for the CPU alone.")) continue;
       // On a busy machine a short deadline passes before there is much to read, so a block with a deadline gets the longest it offers.
       const deadline = blocks.nth(n).locator("label.turbo-pick", { hasText: "Deadline" }).locator("select");
       if (await deadline.count()) await deadline.selectOption({ index: (await deadline.locator("option").count()) - 1 });

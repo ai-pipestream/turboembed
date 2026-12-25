@@ -20,7 +20,7 @@
 - [Centroids](vectors/centroids.md)
 - [Prompts, pooling and vector widths]()
 - [Quantization](vectors/quantization.md)
-- [Precision tiers and GPU acceleration]()
+- [Precision tiers and GPU acceleration](devices/precision-and-devices.md)
 
 # Chunking
 
