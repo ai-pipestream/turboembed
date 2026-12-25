@@ -537,3 +537,37 @@ fn clock_for_ranges_keep_separate_durations() {
         ]
     );
 }
+
+/// A declined clock-first conjunction takes its tail with it (#3795):
+/// `from now` and a further `and <length>` are no reading of their own.
+/// A paragraph break still parts the tail from it.
+#[test]
+fn a_declined_clock_first_conjunction_takes_its_tail() {
+    let english = TimeAnnotator::english();
+    let dutch = TimeAnnotator::dutch();
+    let spanish = TimeAnnotator::spanish();
+    for (annotator, text) in [
+        (&english, "within one hour and two business days from now"),
+        (&english, "within one hour and two business days, from now"),
+        (&english, "within one hour and two business days from tomorrow"),
+        (&english, "within one hour and two business days and 5 minutes"),
+        (&english, "within one hour and two business days and 5 minutes and 3 seconds"),
+        (&english, "within the next 30 minutes and 2 weekdays from now"),
+        (&dutch, "binnen een uur en twee werkdagen vanaf nu"),
+        (&dutch, "binnen een uur en twee werkdagen en 5 minuten"),
+        (&spanish, "dentro de una hora y 2 días hábiles desde ahora"),
+        (&spanish, "dentro de una hora y 2 días hábiles a partir de ahora"),
+        (&spanish, "dentro de una hora y 2 días hábiles y 5 minutos"),
+    ] {
+        assert_eq!(timed(annotator, text), [], "{text}");
+    }
+    assert_eq!(
+        timed(&english, "within one hour and two business days\n\nfrom now"),
+        [("now".into(), TimeKind::DateTime, "PRESENT_REF".into())]
+    );
+    // The days-first order still moves from now by the whole length.
+    assert_eq!(
+        timed(&english, "within two business days and one hour from now"),
+        [("two business days and one hour from now".into(), TimeKind::DateTime, "2026-07-21T01:00:00".into())]
+    );
+}

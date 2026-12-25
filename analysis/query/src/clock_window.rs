@@ -19,7 +19,7 @@ mod iso_date;
 mod less_head;
 mod quarter;
 mod spelled_hour;
-mod tail;
+pub(crate) mod tail;
 mod year_pair;
 
 use crate::lang_model::{
@@ -408,8 +408,7 @@ pub(crate) fn spelled_day_after_clock(
         || !(token_has_digit(text, starts, ends, hour) || token_is_spelled_hour(text, starts, ends, hour))
         || !horizontal_gaps(text, starts, ends, hour - 1..hour)
         || !(with_lowercase(token_at(text, starts, ends, day), is_es_day_number)
-            || is(day, "primero")
-            || is(day, "una"))
+            || article::plain_day(token_at(text, starts, ends, day)))
     {
         return false;
     }

@@ -207,7 +207,7 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     let holding = |s: Date, e: Date| decades::holding(ce, ee, ge, s, e);
     // A range whose end comes before its start takes the end's later
     // reading in the past and the start's earlier one in the future.
-    let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, ce, ee) {
+    let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, gs, ce, ee, ge) {
         pairs
     } else if let Some(pairs) = weekday_in_start_week(cs, se, gs, ce, ee, ge) {
         pairs
