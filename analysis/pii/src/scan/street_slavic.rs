@@ -38,20 +38,72 @@ const KINDS: [&str; 13] = [
 const TITLES: [&str; 12] =
     ["\u{15b}w", "gen", "ks", "p\u{142}k", "mjr", "kpt", "dr", "prof", "kard", "bp", "abp", "marsz"];
 /// Months of streets named after a day (`ul. 3 Maja 5`).
-const MONTHS: [&str; 4] = ["Maja", "Listopada", "Stycznia", "Sierpnia"];
+const MONTHS: [&str; 12] = [
+    "Stycznia",
+    "Lutego",
+    "Marca",
+    "Kwietnia",
+    "Maja",
+    "Czerwca",
+    "Lipca",
+    "Sierpnia",
+    "Wrze\u{15b}nia",
+    "Pa\u{17a}dziernika",
+    "Listopada",
+    "Grudnia",
+];
 
 /// Czech and Slovak kinds after a name (`Václavské náměstí 1`) or before it
 /// (`náměstí Míru 5`).
 const PLACES: [&str; 5] =
     ["n\u{e1}m\u{11b}st\u{ed}", "n\u{e1}mestie", "t\u{159}\u{ed}da", "trieda", "n\u{e1}b\u{159}e\u{17e}\u{ed}"];
+/// The same shortened, with a full stop.
 const SHORT_PLACES: [&str; 2] = ["n\u{e1}m", "t\u{159}"];
 
+/// Prepositions a Czech name starts with: `Na Příkopě`.
+const LEADS: [&str; 9] = ["Na", "Nad", "Pod", "U", "K", "Ke", "Za", "P\u{159}ed", "Mezi"];
+/// Cities and a country in `ova`, the ending of `Karlova` and `Husova`.
+const NO_STREETS: [&str; 8] = ["genova", "padova", "mantova", "moldova", "cordova", "casanova", "villanova", "kosova"];
+
 /// Words after the number that go on with the sentence.
-const GOES_ON: [&str; 24] = [
+const GOES_ON: [&str; 35] = [
     // Polish.
-    "w", "we", "i", "oraz", "na", "jest", "to", "lub", "do", "od", "z", "przy", "gdzie", "nie", "za",
+    "w",
+    "we",
+    "i",
+    "oraz",
+    "na",
+    "jest",
+    "to",
+    "lub",
+    "do",
+    "od",
+    "z",
+    "przy",
+    "gdzie",
+    "nie",
+    "za",
+    "o",
+    "tel",
+    "telefon",
+    "kom",
+    "godz",
+    "obok",
+    "ko\u{142}o",
+    "mi\u{119}dzy",
+    "pi\u{119}tro",
+    "klatka",
+    "wej\u{15b}cie",
     // Czech.
-    "v", "ve", "a", "je", "nebo", "kde", "se", "byl", "u",
+    "v",
+    "ve",
+    "a",
+    "je",
+    "nebo",
+    "kde",
+    "se",
+    "byl",
+    "u",
 ];
 
 /// The end of the house number at `start`: up to four digits, a letter, and
@@ -103,13 +155,15 @@ fn polish(text: &str, at: usize) -> Option<usize> {
         let from = word_before(text, end)?;
         let w = &text[from..end];
         if !next.is_empty() && is_one_of(w, if dot { &SHORT_KINDS[..] } else { &KINDS[..] }) {
-            // `Smith et al. Nature 5`.
-            let cited = words_before(&text[..from], 1).first().is_some_and(|w| w.eq_ignore_ascii_case("et"));
-            return (!cited).then_some(from);
+            // `Smith et al. Nature 5`, and `se aleja`, moves away in Spanish.
+            let other = words_before(&text[..from], 1).first().is_some_and(|w| is_one_of(w, &["et", "se"]));
+            return (!other).then(|| official(text, from));
         }
         let initial = || w.chars().count() == 1 && capitalized(w);
         let number = w.len() <= 2 && w.bytes().all(|c| c.is_ascii_digit());
-        let named = if dot { !next.is_empty() && (TITLES.contains(&w) || initial()) } else { capitalized(w) };
+        // `ul. Żwirki i Wigury 5`.
+        let and = !dot && w == "i" && !next.is_empty();
+        let named = if dot { !next.is_empty() && (TITLES.contains(&w) || initial()) } else { capitalized(w) || and };
         if day || !(named || (!dot && number && MONTHS.contains(&next))) {
             return None;
         }
@@ -119,47 +173,91 @@ fn polish(text: &str, at: usize) -> Option<usize> {
     None
 }
 
-/// Where a Czech or Slovak name that ends at `at` starts, and whether it
-/// has `ulice` or `ulica` in it.
-fn czech(text: &str, at: usize) -> Option<(usize, bool)> {
+/// `ul. Plac Wolności 5`: where the `ul.` starts that registers write before
+/// a square, or else `from`.
+fn official(text: &str, from: usize) -> usize {
+    let dot = space_before(text, from).filter(|&p| text[..p].ends_with('.')).map(|p| p - 1);
+    dot.and_then(|end| word_before(text, end).filter(|&at| text[at..end].eq_ignore_ascii_case("ul"))).unwrap_or(from)
+}
+
+/// What stands for a street in a Czech or Slovak name.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Sign {
+    /// `ulice` or `ulica`: enough without a postal code.
+    Street,
+    /// `náměstí`, or the ending of an adjective: `Vinohradská`.
+    Name,
+    /// The ending `ova` or a preposition: `Karlova`, `Na Příkopě`.
+    Loose,
+}
+
+/// Where a Czech or Slovak name that ends at `at` starts, and what makes it
+/// one.
+fn czech(text: &str, at: usize) -> Option<(usize, Sign)> {
+    let previous = |from: usize| {
+        let to = space_before(text, from)?;
+        word_before(text, to).map(|start| (start, &text[start..to]))
+    };
+    let short = |w: &str| SHORT_PLACES.contains(&w.to_lowercase().as_str());
+    // `Václavské nám. 5`.
+    if let Some(end) = text[..at].strip_suffix('.').map(str::len) {
+        let kind = word_before(text, end).filter(|&from| short(&text[from..end]))?;
+        return previous(kind).filter(|(_, w)| capitalized(w)).map(|(from, _)| (from, Sign::Name));
+    }
     let last = word_before(text, at)?;
     let w = &text[last..at];
     let lower = w.to_lowercase();
-    let previous = space_before(text, last);
-    let before = previous.and_then(|to| word_before(text, to).map(|from| (from, &text[from..to])));
+    let before = previous(last);
     let street = ["ulice", "ulica", "ulici"].contains(&lower.as_str());
     if street || PLACES.contains(&lower.as_str()) {
-        return before.filter(|(_, w)| capitalized(w)).map(|(from, _)| (from, street));
+        let sign = if street { Sign::Street } else { Sign::Name };
+        return before.filter(|(_, w)| capitalized(w)).map(|(from, _)| (from, sign));
+    }
+    // `Na Příkopě`, `U Lužického semináře`.
+    let lead = |found: Option<(usize, &str)>| found.filter(|(_, w)| LEADS.contains(w)).map(|(from, _)| from);
+    let leads = match before {
+        Some((from, first)) if !LEADS.contains(&first) => lead(previous(from)).filter(|_| capitalized(first)),
+        _ => lead(before).filter(|_| capitalized(w)),
+    };
+    if let Some(from) = leads {
+        return Some((from, Sign::Loose));
     }
     if !capitalized(w) {
         return None;
     }
     if let Some((from, _)) = before.filter(|(_, w)| PLACES.contains(&w.to_lowercase().as_str())) {
-        return Some((from, false));
+        return Some((from, Sign::Name));
     }
-    if let Some(to) = previous.and_then(|p| text[..p].strip_suffix('.').map(str::len))
-        && let Some(from) = word_before(text, to)
-        && SHORT_PLACES.contains(&text[from..to].to_lowercase().as_str())
+    if let Some(to) = space_before(text, last).and_then(|p| text[..p].strip_suffix('.').map(str::len))
+        && let Some(from) = word_before(text, to).filter(|&from| short(&text[from..to]))
     {
-        return Some((from, false));
+        return Some((from, Sign::Name));
     }
-    // The name of a street is an adjective here: `Vinohradská`, `Karlova`.
-    ["\u{e1}", "\u{ed}", "ova"].iter().any(|e| lower.ends_with(e)).then_some((last, false))
+    // The name of a street is an adjective here.
+    if lower.ends_with(['\u{e1}', '\u{ed}']) {
+        return Some((last, Sign::Name));
+    }
+    (lower.ends_with("ova") && !NO_STREETS.contains(&lower.as_str())).then_some((last, Sign::Loose))
 }
 
 /// The address whose house number starts at `start`: where it starts and
 /// ends.
 pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
     let at = space_before(text, start)?;
-    if !text[..at].ends_with(char::is_alphabetic) {
+    if !text[..at].ends_with(|c: char| c.is_alphabetic() || c == '.') {
         return None;
     }
     let polish = polish(text, at);
-    let (from, sure) = polish.map(|from| (from, true)).or_else(|| czech(text, at))?;
+    let (from, sign) = polish.map(|from| (from, Sign::Street)).or_else(|| czech(text, at))?;
     let number = house(text, start)?;
     let end = polish.and_then(|_| flat(text, number)).unwrap_or(number);
-    let code = postal_code(text, end);
-    let coded = matches!(code, Some(Code::ThreeTwo | Code::TwoThree));
+    let coded = match postal_code(text, end) {
+        Some(Code::ThreeTwo | Code::TwoThree) => true,
+        // `120 00` without its space: many countries write five digits.
+        Some(Code::Five) => sign == Sign::Name,
+        _ => false,
+    };
     let counted = || like_a_year(&text[start..number]) || !counts_nothing(text, end, &GOES_ON);
-    (coded || ((sure || called_an_address(text, from)) && !counted())).then_some((from, end))
+    let sure = sign == Sign::Street || called_an_address(text, from);
+    (coded || (sure && !counted())).then_some((from, end))
 }

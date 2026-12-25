@@ -1271,26 +1271,40 @@ to a trained head.
     in `gatan`, `vägen`, `gränd`, `gade`, `vej`, `stræde`, `gata`, `gaten`,
     `veien`, `katu`, `kuja`, `polku` or `esplanadi`, then the number
     (`Storgatan 5`, `Østergade 12`, `Storgata 5`), or `gata`, `väg`, `vej`
-    or `vei` after a genitive (`Olof Palmes gata 5`). A Danish floor and
+    or `vei` after a genitive (`Olof Palmes gata 5`). Words such as `Norra`,
+    `Vester`, `Gl.`, `S:t` or `Pieni` before the name belong to it, and so do
+    a person's first names (`Birger Jarlsgatan 5`). A Danish floor and
     side (`14, 2. th`), a Finnish flat (`12 A 4`) and a Swedish `lgh 1102`
     belong to the address. Endings that other words share need a postal
-    code of the country and a city, or a word such as `Adress:`: `torget`,
-    `plan`, `stigen`, `plads`, `plass`, `torv`, `bakken`, `tori`, `ranta`
-    and more. `tie` needs a name in `-in` or with `ä` or `ö`, a flat, or a
-    postal code, because `Vakantie 5` is Dutch. `Kongens gate 5` needs `i`,
-    `på` or `ved` before it or a postal code, because `Dallas gate 5` is at
-    an airport; `Karl Johans gate 22` is taken without. Numbered roads
-    (`Riksvägen 40`, `Ringvej 3`) are no addresses.
+    code in a layout of their country and a city, or a word such as
+    `Adress:`: `torget`, `plan`, `stigen`, `plads`, `pladsen`, `plass`,
+    `torv`, `bakken`, `tori`, `ranta` and more. A name in `-agata` or
+    `-igata` needs them too, because `Niigata 3` is a football result;
+    `Vasagata` and `Villagata` do not. `tie` needs a name in `-in` or with
+    `ä` or `ö`, a flat, or a postal code, because `Vakantie 5` is Dutch and
+    `Qualitätsgarantie 10` German. `Kongens gate 5` and `Olavs veg 5` need
+    `i`, `på` or `ved` before them or a postal code, because `Dallas gate 5`
+    is at an airport and `Morrisons veg 5` in a shop; `Karl Johans gate 22`
+    and `Olav Duuns veg 5` are taken without. Numbered roads (`Riksvägen
+    40`, `Ringvej 3`) are no addresses.
   - Polish (`analysis/pii/src/scan/street_slavic.rs`): `ul.`, `al.`, `pl.`,
     or `ulica`, `aleja` and `plac` in the cases a sentence uses, then one to
-    four capitalized words and the number (`ul. Długa 7 m. 4`, `al.
-    Jerozolimskie 44`, `ul. 3 Maja 5`). A flat after `m.` or `lok.` belongs
-    to the address.
+    four capitalized words, `i` between two of them, and the number (`ul.
+    Długa 7 m. 4`, `al. Jerozolimskie 44`, `ul. 3 Maja 5`, `ul. Żwirki i
+    Wigury 5`). A flat after `m.` or `lok.` belongs to the address.
   - Czech and Slovak: a name before or after `ulice` or `ulica`
-    (`Hlavná ulica 12`). Other names, those with `náměstí`, `třída` or
-    `nábřeží` too, need a postal code and a city after the number
+    (`Hlavná ulica 12`). These need a postal code and a city after the number
     (`Václavské náměstí 1, 110 00 Praha`) or a word such as `adrese` before
-    them. `Vinohradská 12` with neither is not found.
+    them: names with `náměstí`, `nám.`, `třída`, `tř.` or `nábřeží`, names of
+    one word in `á`, `í` or `ova` (`Vinohradská`, `Karlova`), and names of two
+    or three words after a preposition (`Na Příkopě 12`, `U Lužického
+    semináře 5`). `Vinohradská 12` with neither is not found, nor is any
+    other name with both (`Jiřího z Poděbrad 5, 130 00 Praha 3`).
+  - After a northern, Polish or Czech number only a name, punctuation or one
+    of a list of words may follow (`Storgatan 5 är stängd`, `ul. Długa 7
+    tel. 22 555 01 23`, `Drottninggatan 5 klockan 10`). `Storgatan 12
+    personer` counts people, and an address before another word in lower
+    case is not found.
   - Not found: `Baker Street 5`, `Marktplatz 3` with no postal code,
     `Stortorget 7` with no postal code, `Długa 7` without `ul.`,
     `Via Roma 12` with no sign of an address near it, and any name that is

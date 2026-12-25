@@ -8,7 +8,7 @@ use support::*;
 use turbo_pii::{Extractor, Pack, PiiDetector, PiiKind};
 
 /// The text with its address in brackets.
-const NORDIC: [&str; 62] = [
+const NORDIC: [&str; 102] = [
     // Swedish.
     "Jag bor p\u{e5} [Storgatan 5].",
     "[Storgatan 5], 111 23 Stockholm",
@@ -53,6 +53,51 @@ const NORDIC: [&str; 62] = [
     "[St. Olavs gate 21], N-0165 Oslo",
     "[Olav Kyrres vei 5]",
     "[Ringveien 3], 0368 Oslo",
+    // Every word of the name, not only the last.
+    "[Vester Voldgade 12]",
+    "[Vester Farimagsgade 5]",
+    "[N\u{f8}rre Farimagsgade 13], 1364 K\u{f8}benhavn K",
+    "[\u{d8}ster Farimagsgade 5]",
+    "[S\u{f8}nder Boulevardsgade 5]",
+    "[Birger Jarlsgatan 5]",
+    "Kontoret p\u{e5} [Birger Jarlsgatan 5], Stockholm",
+    "[Erik Dahlbergsgatan 5]",
+    "[Carl Gustaf Ekmansgatan 5]",
+    "[S:t Eriksgatan 48]",
+    "[Gl. Kongevej 60]",
+    "[Kongens Nytorv 5], 1050 K\u{f8}benhavn K",
+    "[Pieni Roobertinkatu 9]",
+    "[Iso Roobertinkatu 9]",
+    "[Karl Johansgate 22], 0159 Oslo",
+    // A word that opens the sentence, or a name the street has no part in.
+    "Bes\u{f6}k [Rosenlundsgatan 5].",
+    "Adress [Rosenlundsgatan 5]",
+    "Stockholm [Kungsgatan 5]",
+    "Anna Berg [Storgatan 5]",
+    "Vi [Vester Voldgade 12]",
+    "ritad av [Storgatan 5]",
+    // Words that go on with the sentence.
+    "[Storgatan 5] tel 08-555 01 23",
+    "[Storgatan 5] tlf. 22 55 01 23",
+    "Vi ses p\u{e5} [Drottninggatan 5] klockan 10",
+    "[Storgatan 5] v\u{e5}n 3",
+    "Butikken i [Storgata 5] \u{e5}pner",
+    "Butiken p\u{e5} [Storgatan 5] \u{f6}ppnar kl 10",
+    "[\u{d8}stergade 12] \u{e5}bner i dag",
+    "[H\u{e4}meenkatu 5] puh. 09 555 0123",
+    "[H\u{e4}meenkatu 5] klo 10",
+    // Postal codes in the other ways to write them.
+    "[Stortorget 1], 9008 Troms\u{f8}",
+    "[Stortorget 7], 11129 Stockholm",
+    "[R\u{e5}dhuspladsen 1], 1550 K\u{f8}benhavn V",
+    "[Kungstr\u{e4}dg\u{e5}rdsplatsen 5], 11147 Stockholm",
+    // Endings that other words have too, with a sign of an address.
+    "[Vasagata 5]",
+    "[Olav Duuns veg 5]",
+    "Vi bor i [Olavs veg 5].",
+    "[Olavs veg 5], 7033 Trondheim",
+    "[Mets\u{e4}l\u{e4}ntie 5]",
+    "[Py\u{f6}r\u{e4}tie 5]",
     // Finnish.
     "[H\u{e4}meenkatu 12 A 4], 33100 Tampere",
     "[H\u{e4}meenkatu 12 A 4]",
@@ -79,7 +124,7 @@ const NORDIC: [&str; 62] = [
     "[Karl Johans gate 22] and gate 22",
 ];
 
-const SLAVIC: [&str; 38] = [
+const SLAVIC: [&str; 53] = [
     // Polish.
     "[ul. Marsza\u{142}kowska 12], 00-590 Warszawa",
     "Mieszkam przy [ul. Marsza\u{142}kowskiej 12 m. 4].",
@@ -104,6 +149,17 @@ const SLAVIC: [&str; 38] = [
     "[Aleje Jerozolimskie 44]",
     "na [placu Zbawiciela 1]",
     "[ul. D\u{142}uga 7] i [ul. Kr\u{f3}tka 2]",
+    // Every part of the name.
+    "[ul. Plac Wolno\u{15b}ci 5]",
+    "[ul. \u{17b}wirki i Wigury 5]",
+    "[ul. \u{17b}wirki i Wigury 5], 02-091 Warszawa",
+    "[ul. 28 Czerwca 5]",
+    "[ul. 27 Grudnia 5], Pozna\u{144}",
+    // Words that go on with the sentence.
+    "[ul. D\u{142}uga 7] tel. 22 555 01 23",
+    "Spotkanie przy [ul. D\u{142}ugiej 7] o godzinie 10",
+    "[ul. D\u{142}uga 7] kom. 601 555 012",
+    "Adresa: [Vinohradsk\u{e1} 12] tel. 601 555 012",
     // Czech and Slovak.
     "[V\u{e1}clavsk\u{e9} n\u{e1}m\u{11b}st\u{ed} 1], 110 00 Praha",
     "[n\u{e1}m\u{11b}st\u{ed} M\u{ed}ru 5], 120 00 Praha 2",
@@ -115,6 +171,13 @@ const SLAVIC: [&str; 38] = [
     "[Karlova 5], 110 00 Praha 1",
     "Bydl\u{ed}m na adrese [Vinohradsk\u{e1} 12], Praha.",
     "Adresa: [V\u{e1}clavsk\u{e9} n\u{e1}m\u{11b}st\u{ed} 1]",
+    // Names that start with a preposition, a short word for a square, and a postal code without its space.
+    "[Na P\u{159}\u{ed}kop\u{11b} 12], 110 00 Praha 1",
+    "[Pod Ka\u{161}tany 3], 160 00 Praha",
+    "[U Lu\u{17e}ick\u{e9}ho semin\u{e1}\u{159}e 5], 118 00 Praha",
+    "[V\u{e1}clavsk\u{e9} n\u{e1}m. 5], 110 00 Praha",
+    "[Vinohradsk\u{e1} 12], 12000 Praha 2",
+    "[N\u{e1}rodn\u{ed} t\u{159}. 5], 110 00 Praha 1",
     "[ulice Hlavn\u{ed} 5], Brno",
     "v [ulici Hlavn\u{ed} 5]",
     "[Hlavn\u{e1} ulica 12], Bratislava",
@@ -123,7 +186,7 @@ const SLAVIC: [&str; 38] = [
     "\u{feff}\u{158}\u{ed}p: [V\u{e1}clavsk\u{e9}\u{a0}n\u{e1}m\u{11b}st\u{ed}\u{a0}1],\u{a0}110 00\u{a0}Praha",
 ];
 
-const NOT_FOUND: [&str; 105] = [
+const NOT_FOUND: [&str; 130] = [
     // Counts, measures, times and years after a street.
     "P\u{e5} Storgatan 12 personer skadades",
     "Storgatan 30 km/h",
@@ -201,6 +264,32 @@ const NOT_FOUND: [&str; 105] = [
     "Norvegen 5",
     "Genvej 2",
     "Paul all\u{e9} 5",
+    // Names of places and people, and words of trade, in the same letters.
+    "Albirex Niigata 3",
+    "Niigata 2-1",
+    "Yamagata 3",
+    "Yuji Nagata 5",
+    "Sant'Agata 3",
+    "Sant\u{2019}Agata 3",
+    "Qualit\u{e4}tsgarantie 10 Jahre",
+    "Qualit\u{e4}tsgarantie 10",
+    "Mobilit\u{e4}tsgarantie 5 Jahre",
+    "K\u{f6}rperpartie 5",
+    "H\u{e4}ngepartie 2",
+    "Ges\u{e4}\u{df}partie 3",
+    "Universit\u{e4}tspartie 3",
+    "Garantie 24 A 3",
+    "K\u{e4}uferdemokratie 5",
+    "Regierungsdelegata 3",
+    "Colgate 5, 2010 Edition",
+    "El tren se aleja Madrid 5",
+    "Sainsburys veg 3 for 2",
+    "Morrisons veg 5",
+    "At Morrisons veg 5",
+    "Genova 5, 100 20 Milano",
+    "Moldova 5, 300 20 Chisinau",
+    "V Praze 5, 150 00 Praha",
+    "Praha 5, 150 00 Praha",
     // Abbreviations of other words.
     "Smith et al. Nature 5",
     "Smith et al. Science 12, 55",
@@ -273,6 +362,18 @@ fn numbers_after_a_name_that_are_no_house() {
     let d = streets();
     let wrong: Vec<_> = NOT_FOUND.iter().map(|text| (text, covered(&d, text))).filter(|(_, c)| !c.is_empty()).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The names of streets in Spanish and Italian may end like Nordic ones.
+#[test]
+fn a_romance_name_that_ends_like_a_northern_one_is_whole() {
+    assert_addresses(&[
+        "[Via Sant'Agata 5], 00184 Roma",
+        "[Via Agata 5], 00184 Roma",
+        "[Calle Fragata 5], 28042 Madrid",
+        "[Rua Regata, 5]",
+        "[Viale Genova 5], 20100 Milano",
+    ]);
 }
 
 #[test]

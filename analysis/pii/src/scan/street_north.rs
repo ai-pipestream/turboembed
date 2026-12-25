@@ -9,18 +9,24 @@
 //! house number, and because these languages write nouns in lower case, only
 //! a few words may follow it: `Storgatan 12 personer` counts people.
 
+mod words;
+
 use super::address::{capitalized, space};
 use super::street_abroad::{house, like_a_year, space_before, word, word_before};
-use crate::text::on_end;
+use crate::text::{on_end, on_word_start};
 use crate::window::{default_labels, is_one_of, words_before};
 use turbo_analysis_layers::PiiKind;
+use words::{FIRST_WORDS, GOES_ON, NO_STREETS, NOT_IN_A_NAME, OPENERS, PLACES, SHORT_FIRST_WORDS};
 
 /// What an ending needs besides a name before it and a number after it.
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Need {
     Nothing,
-    /// A postal code of this layout and a city, or a word for an address.
-    Code(Code),
+    /// A postal code of one of these layouts and a city, or a word for an
+    /// address.
+    Code(&'static [Code]),
+    /// The signs of a street in `gata`: see [`nordic_gata`].
+    Gata,
     /// The signs of a Finnish street: see [`finnish_road`].
     FinnishRoad,
     /// The signs of a Norwegian street: see [`norwegian_gate`].
@@ -32,7 +38,7 @@ enum Need {
 pub(super) enum Code {
     /// Denmark and Norway: `1100 København`.
     Four,
-    /// Finland: `33100 Tampere`.
+    /// Finland: `33100 Tampere`, and the Swedish or Czech code with no space.
     Five,
     /// Sweden, the Czech Republic and Slovakia: `111 23 Stockholm`.
     ThreeTwo,
@@ -40,203 +46,68 @@ pub(super) enum Code {
     TwoThree,
 }
 
+/// The codes of Sweden, of Denmark and Norway, of all three, and of Finland.
+const SE: &[Code] = &[Code::ThreeTwo, Code::Five];
+const DK_NO: &[Code] = &[Code::Four];
+const SE_NO: &[Code] = &[Code::ThreeTwo, Code::Five, Code::Four];
+const FI: &[Code] = &[Code::Five];
+
 /// Ends of a name in one word. The longer of two that fit comes first.
-const ENDS: [(&str, Need); 35] = [
+const ENDS: [(&str, Need); 36] = [
     // Swedish.
     ("gatan", Need::Nothing),
     ("v\u{e4}gen", Need::Nothing),
     ("gr\u{e4}nden", Need::Nothing),
     ("gr\u{e4}nd", Need::Nothing),
-    ("v\u{e4}g", Need::Code(Code::ThreeTwo)),
-    ("torget", Need::Code(Code::ThreeTwo)),
-    ("torg", Need::Code(Code::ThreeTwo)),
-    ("platsen", Need::Code(Code::ThreeTwo)),
-    ("plan", Need::Code(Code::ThreeTwo)),
-    ("stigen", Need::Code(Code::ThreeTwo)),
-    ("backen", Need::Code(Code::ThreeTwo)),
-    ("all\u{e9}n", Need::Code(Code::ThreeTwo)),
+    ("v\u{e4}g", Need::Code(SE)),
+    ("torget", Need::Code(SE_NO)),
+    ("torg", Need::Code(SE_NO)),
+    ("platsen", Need::Code(SE)),
+    // Not with five digits together: `Masterplan 5, 10115 Berlin`.
+    ("plan", Need::Code(&[Code::ThreeTwo])),
+    ("stigen", Need::Code(SE_NO)),
+    ("backen", Need::Code(SE)),
+    ("all\u{e9}n", Need::Code(SE)),
     // Danish and Norwegian. Swedish shares `gata`.
     ("gade", Need::Nothing),
     ("vejen", Need::Nothing),
     ("vej", Need::Nothing),
     ("str\u{e6}de", Need::Nothing),
-    ("gata", Need::Nothing),
+    ("gata", Need::Gata),
     ("gaten", Need::Nothing),
     ("veien", Need::Nothing),
     ("vegen", Need::Nothing),
-    ("gate", Need::Code(Code::Four)),
-    ("vei", Need::Code(Code::Four)),
-    ("plads", Need::Code(Code::Four)),
-    ("plass", Need::Code(Code::Four)),
-    ("torv", Need::Code(Code::Four)),
-    ("torvet", Need::Code(Code::Four)),
-    ("bakken", Need::Code(Code::Four)),
+    ("gate", Need::Code(DK_NO)),
+    ("vei", Need::Code(DK_NO)),
+    ("plads", Need::Code(DK_NO)),
+    ("pladsen", Need::Code(DK_NO)),
+    ("plass", Need::Code(DK_NO)),
+    ("torv", Need::Code(DK_NO)),
+    ("torvet", Need::Code(DK_NO)),
+    ("bakken", Need::Code(DK_NO)),
     // Finnish.
     ("katu", Need::Nothing),
     ("kuja", Need::Nothing),
     ("polku", Need::Nothing),
     ("esplanadi", Need::Nothing),
     ("tie", Need::FinnishRoad),
-    ("tori", Need::Code(Code::Five)),
-    ("ranta", Need::Code(Code::Five)),
-    ("aukio", Need::Code(Code::Five)),
-];
-
-/// What stands before an ending in a word that names no street: numbered
-/// roads, railways, and words of other languages (`Brigade`, `Regata`).
-const NO_STREETS: [&str; 25] = [
-    "riks",
-    "l\u{e4}ns",
-    "europa",
-    "motor",
-    "j\u{e4}rn",
-    "huvud",
-    "hoved",
-    "jern",
-    "fylkes",
-    "omfarts",
-    "ud",
-    "om",
-    "gen",
-    "nor",
-    "bri",
-    "rene",
-    "re",
-    "fre",
-    "fra",
-    "dele",
-    "mel",
-    "moottori",
-    "rauta",
-    "maan",
-    "valta",
+    ("tori", Need::Code(FI)),
+    ("ranta", Need::Code(FI)),
+    ("aukio", Need::Code(FI)),
 ];
 
 /// Kinds of street in a word of their own, after a genitive.
 const APART: [(&str, Need); 9] = [
+    // After a genitive, so no `Niigata`.
     ("gata", Need::Nothing),
     ("v\u{e4}g", Need::Nothing),
     ("vej", Need::Nothing),
     ("vei", Need::Nothing),
-    ("veg", Need::Nothing),
+    ("veg", Need::Gate),
     ("gate", Need::Gate),
-    ("plads", Need::Code(Code::Four)),
-    ("plass", Need::Code(Code::Four)),
-    ("all\u{e9}", Need::Code(Code::Four)),
-];
-
-/// Words before the name that belong to it (`Norra Hamngatan 5`).
-const FIRST_WORDS: [&str; 27] = [
-    "norra",
-    "s\u{f6}dra",
-    "\u{f6}stra",
-    "v\u{e4}stra",
-    "stora",
-    "lilla",
-    "gamla",
-    "nya",
-    "\u{f6}vre",
-    "nedre",
-    "sankt",
-    "nordre",
-    "s\u{f8}ndre",
-    "\u{f8}stre",
-    "vestre",
-    "\u{f8}vre",
-    "store",
-    "lille",
-    "gammel",
-    "gamle",
-    "ny",
-    "it\u{e4}inen",
-    "l\u{e4}ntinen",
-    "pohjoinen",
-    "etel\u{e4}inen",
-    "iso",
-    "vanha",
-];
-
-/// Words that a sentence starts with and that are no part of a name.
-const OPENERS: [&str; 19] = [
-    "i",
-    "p\u{e5}",
-    "ved",
-    "vid",
-    "til",
-    "till",
-    "fra",
-    "fr\u{e5}n",
-    "langs",
-    "l\u{e4}ngs",
-    "mellem",
-    "mellom",
-    "mellan",
-    "n\u{e6}r",
-    "n\u{e4}ra",
-    "mod",
-    "mot",
-    "bag",
-    "bak",
-];
-
-/// Words after the number that go on with the sentence and are nothing it
-/// counts.
-const GOES_ON: [&str; 52] = [
-    // Swedish, Danish and Norwegian.
-    "i",
-    "p\u{e5}",
-    "och",
-    "og",
-    "\u{e4}r",
-    "er",
-    "var",
-    "har",
-    "som",
-    "till",
-    "til",
-    "fr\u{e5}n",
-    "fra",
-    "med",
-    "f\u{f6}r",
-    "for",
-    "vid",
-    "ved",
-    "eller",
-    "d\u{e4}r",
-    "der",
-    "hvor",
-    "samt",
-    "den",
-    "kl",
-    "men",
-    "blev",
-    "ble",
-    "ligger",
-    "sedan",
-    "siden",
-    "om",
-    "mot",
-    "mod",
-    // Finnish.
-    "on",
-    "oli",
-    "ja",
-    "tai",
-    "sek\u{e4}",
-    "eli",
-    "sijaitsee",
-    "jossa",
-    "ei",
-    "kun",
-    // English.
-    "and",
-    "or",
-    "in",
-    "is",
-    "was",
-    "at",
-    "near",
-    "with",
+    ("plads", Need::Code(DK_NO)),
+    ("plass", Need::Code(DK_NO)),
+    ("all\u{e9}", Need::Code(DK_NO)),
 ];
 
 /// Whether the text at `at` goes on with a postal code and a city, and how
@@ -333,42 +204,86 @@ fn unit(text: &str, end: usize) -> (usize, bool) {
 /// in `-in`, an `ä` or `ö`, a flat after the number, a postal code or a word
 /// for an address.
 fn finnish_road(stem: &str, flat: bool, code: Option<Code>, called: bool) -> bool {
+    /// `Qualitätsgarantie`, `Mobilitätspartie`, `Vakantie 5 A 3`.
+    const FOREIGN: [&str; 9] = ["garan", "vakan", "par", "kra", "ploma", "poli", "edi", "sor", "iden"];
     let name = stem.to_lowercase();
-    flat || called || code == Some(Code::Five) || name.ends_with("in") || name.contains(['\u{e4}', '\u{f6}'])
+    let sign = || flat || name.ends_with("in") || name.contains(['\u{e4}', '\u{f6}']);
+    called || code == Some(Code::Five) || (!FOREIGN.iter().any(|w| name.ends_with(w)) && sign())
+}
+
+/// `Storgata`: Japanese places and surnames and Italian names end so too
+/// (`Niigata`, `Nagata`, `Sant'Agata`), after `a` or `i`.
+fn nordic_gata(stem: &str, code: Option<Code>, called: bool) -> bool {
+    let name = stem.to_lowercase();
+    let nordic = !name.ends_with(['a', 'i']) || ["vasa", "villa"].contains(&name.as_str());
+    called || matches!(code, Some(Code::Four | Code::ThreeTwo)) || (nordic && !stem.contains(['\'', '\u{2019}']))
 }
 
 /// `Kongens gate 5`: `Dallas gate 5` is at an airport. It needs a word such
 /// as `i` or `ved` or a word for an address before the name, or a postal code
-/// after the number. Only `Karl Johans gate` is taken without.
+/// after the number. Only `Karl Johans gate` is taken without, and a `veg`
+/// named after a person: `Olav Duuns veg 5`, not `Sainsburys veg 3`.
 fn norwegian_gate(text: &str, from: usize, name: &str, code: Option<Code>, called: bool) -> bool {
     called
         || code == Some(Code::Four)
         || name.starts_with("Karl Johans ")
+        || (name.ends_with("veg") && name.split(' ').count() > 2)
         || previous(text, from).is_some_and(|(_, w)| is_one_of(w, &OPENERS))
 }
 
 /// Where the name before the kind of street at `kind` starts: a capitalized
 /// genitive, and the capitalized words and initials before it.
 fn genitive(text: &str, kind: usize, any: bool) -> Option<usize> {
-    let (mut from, w) = previous(text, kind)?;
+    let (from, w) = previous(text, kind)?;
     let owner = w.ends_with(['s', 'x', 'z']) && !w.ends_with("'s") && !w.ends_with("\u{2019}s");
     if !capitalized(w) || !(owner || any) || is_one_of(w, &OPENERS) {
         return None;
     }
-    for _ in 0..3 {
+    Some(names_before(text, from, 3))
+}
+
+/// Where up to `most` capitalized words and initials before `from` start.
+fn names_before(text: &str, mut from: usize, most: usize) -> usize {
+    let name = |w: &str| w.chars().count() > 1 && !is_one_of(w, &OPENERS) && !is_one_of(w, &NOT_IN_A_NAME);
+    for _ in 0..most {
         // `H.C. Andersens`, `St. Olavs`.
         let head = &text[..from];
         let short = head.strip_suffix(". ").or_else(|| head.strip_suffix('.')).map(str::len);
         let next = match short {
             Some(to) => word_before(text, to).filter(|&start| to - start <= 2),
-            None => previous(text, from).filter(|(_, w)| w.chars().count() > 1 && !is_one_of(w, &OPENERS)).map(|p| p.0),
+            None => previous(text, from).filter(|(_, w)| name(w)).map(|p| p.0),
         };
         match next.filter(|&start| capitalized(&text[start..])) {
             Some(start) => from = start,
             None => break,
         }
     }
-    Some(from)
+    from
+}
+
+/// Where the name that ends in the word at `kind` starts: at a word such as
+/// `Norra`, `Gl.` or `S:t` before it, or at the first names of the person
+/// whose genitive `stem` is (`Birger Jarlsgatan 5`).
+fn first_words(text: &str, kind: usize, stem: &str) -> usize {
+    let lower = |w: &str| w.to_lowercase();
+    if let Some((first, w)) = previous(text, kind)
+        && capitalized(w)
+        && FIRST_WORDS.contains(&lower(w).as_str())
+    {
+        return first;
+    }
+    let head = &text[..space_before(text, kind).unwrap_or(kind)];
+    if head.ends_with("S:t") && on_word_start(text, head.len() - 3) {
+        return head.len() - 3;
+    }
+    if let Some(short) = head.strip_suffix('.').and_then(|h| word_before(text, h.len()))
+        && capitalized(&text[short..])
+        && SHORT_FIRST_WORDS.contains(&lower(&text[short..head.len() - 1]).as_str())
+    {
+        return short;
+    }
+    let owner = lower(stem);
+    if owner.ends_with('s') && !PLACES.contains(&owner.as_str()) { names_before(text, kind, 2) } else { kind }
 }
 
 /// The address whose house number starts at `start`: where it starts and
@@ -392,17 +307,17 @@ pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
         genitive(text, kind, code.is_some())?
     } else {
         let long = stem.chars().count() > 1 && !stem.ends_with('-');
-        if code.is_none() && (!long || no_street(name, stem)) {
+        // `Colgate 5, 2010 Edition` has what looks like a postal code.
+        if name == "Colgate" || (code.is_none() && (!long || no_street(name, stem))) {
             return None;
         }
-        previous(text, kind)
-            .filter(|(_, w)| capitalized(w) && FIRST_WORDS.contains(&w.to_lowercase().as_str()))
-            .map_or(kind, |(first, _)| first)
+        first_words(text, kind, stem)
     };
     let called = called_an_address(text, from);
     let enough = match need {
         Need::Nothing => true,
-        Need::Code(want) => called || code == Some(want),
+        Need::Code(want) => called || code.is_some_and(|c| want.contains(&c)),
+        Need::Gata => nordic_gata(stem, code, called),
         Need::FinnishRoad => finnish_road(stem, flat, code, called),
         Need::Gate => norwegian_gate(text, from, &text[from..at], code, called),
     };
@@ -415,5 +330,6 @@ pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
 /// `Ringvägen 100` a street in Swedish.
 fn no_street(name: &str, stem: &str) -> bool {
     let stem = stem.to_lowercase();
-    NO_STREETS.contains(&stem.as_str()) || stem.ends_with("bri") || name.eq_ignore_ascii_case("ringvej")
+    let word = ["bri", "dele"].iter().any(|w| stem.ends_with(w));
+    word || NO_STREETS.contains(&stem.as_str()) || name.eq_ignore_ascii_case("ringvej")
 }

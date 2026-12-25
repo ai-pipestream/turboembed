@@ -201,11 +201,19 @@ pub(super) fn space_before(text: &str, end: usize) -> Option<usize> {
 }
 
 /// The address whose house number starts at `start`: where it starts and
-/// ends.
+/// ends. `Via Sant'Agata 5` ends like a Norwegian street, so the kinds of
+/// street in front of a name come first, but for `av`, which is `of` in
+/// Swedish and Norwegian.
 pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
-    if let Some(found) = street_north::find(text, start).or_else(|| street_slavic::find(text, start)) {
-        return Some(found);
+    let other = || street_north::find(text, start).or_else(|| street_slavic::find(text, start));
+    match west(text, start) {
+        Some((from, _)) if text[from..].starts_with("av ") => other().or_else(|| west(text, start)),
+        found => found.or_else(other),
     }
+}
+
+/// The same in the countries of this module.
+fn west(text: &str, start: usize) -> Option<(usize, usize)> {
     let end = house(text, start)?;
     let digits = &text[start..end];
     let postal = postal_city(text, end);
