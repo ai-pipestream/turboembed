@@ -78,12 +78,16 @@ const PAUSE = 60;
  * Sends `request`. A server has few sessions of a model, and it refuses
  * a call at once while all of them are in use (docs/grpc.md). Two
  * readers may press Run at the same moment, so the page asks again after
- * a pause that grows.
+ * a pause that grows. `took` gets the round trip of the call that was
+ * answered, in milliseconds, without the refused ones and the pauses.
  */
-export async function infer(request: ModelInferRequest, ctx: Context): Promise<ModelInferResponse> {
+export async function infer(request: ModelInferRequest, ctx: Context, took: (ms: number) => void = () => {}): Promise<ModelInferResponse> {
   for (let tried = 1; ; tried++) {
     try {
-      return await ctx.clients.inference.modelInfer(request, { signal: ctx.signal });
+      const sent = performance.now();
+      const answer = await ctx.clients.inference.modelInfer(request, { signal: ctx.signal });
+      took(performance.now() - sent);
+      return answer;
     } catch (e) {
       const busy = e instanceof ConnectError && e.code === Code.Unavailable && e.message.includes("TURBO_E_BUSY");
       if (!busy || tried >= TRIES || ctx.signal.aborted) throw e;
@@ -135,7 +139,8 @@ export function formsRequest(model: string, texts: readonly string[], ranges?: R
 
 type Input = { name: string; datatype: string; shape: bigint[]; contents: { bytesContents?: Uint8Array[]; fp32Contents?: number[] } };
 
-function textsInput(texts: readonly string[]): Input {
+/** The `texts` input of a call. */
+export function textsInput(texts: readonly string[]): Input {
   const encoder = new TextEncoder();
   return { name: "texts", datatype: "BYTES", shape: [BigInt(texts.length)], contents: { bytesContents: texts.map((t) => encoder.encode(t)) } };
 }

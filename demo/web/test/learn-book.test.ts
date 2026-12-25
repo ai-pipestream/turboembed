@@ -145,6 +145,27 @@ test("while every session of the model is in use the page asks again, a little l
   assert.deepEqual([pausesOfAll.length, asked], [TRIES - 1, 1], "after eight times the reader sees the refusal");
 });
 
+test("a round trip is the answered call's alone, without the refused ones and the pauses", async () => {
+  const { ctx } = server();
+  const real = ctx.clients.inference.modelInfer;
+  let [now, refuse] = [0, 2];
+  const clock = performance.now;
+  // A clock that goes on by 7 in every call, whether it is refused or answered.
+  performance.now = () => now;
+  (ctx.clients.inference as { modelInfer: unknown }).modelInfer = async (request: ModelInferRequest) => {
+    now += 7;
+    if (refuse-- > 0) throw new ConnectError(BUSY, Code.Unavailable);
+    return real(request);
+  };
+  const took: number[] = [];
+  try {
+    await paused(() => infer(formsRequest("small", ["a"], rangesOf([vectorOf("a")])), ctx, (ms) => took.push(ms)));
+  } finally {
+    performance.now = clock;
+  }
+  assert.deepEqual([took, now], [[7], 21]);
+});
+
 test("any other refusal is shown at once, and so is a busy model once the reader has pressed Stop", async () => {
   const { ctx, stop } = server();
   const refuse = (e: ConnectError) => ((ctx.clients.inference as { modelInfer: unknown }).modelInfer = async () => Promise.reject(e));

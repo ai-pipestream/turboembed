@@ -1120,6 +1120,23 @@ In what a release holds:
   (`manual/examples/checks.rs`, `manual/examples/pii.rs`). The tests hold
   the lesson's numbers to the detector and to the table of its
   evaluation in `docs/pii.md` (#4438).
+- The manual's lesson on precision tiers and GPU acceleration
+  (`manual/devices/precision-and-devices.md`). `run tiers` sends two
+  sentences to several served names of one model, which compute in
+  different types or on different devices, and shows on pocket watches
+  the angle between each copy's vector and the first one's, beside the
+  angle between the two sentences. `run trips` sends one sentence to each
+  name in 20 rounds, draws every round trip, and says whether a tossed
+  coin could have won as many rounds. Both work with any model that is
+  served under two names or more, and give the time of their calls
+  together with how many there were; the part of the lesson that needs a
+  GPU is off with the reason on a server without one. Each is a Rust
+  program (`manual/examples/tiers.rs`, `manual/examples/trips.rs`)
+  (#4429).
+- Git ignores `bundles/`, `upstream/` and `zoo/` in the repository's
+  root, the folders that the manual's commands make there. `turbo-bench`
+  refuses to measure in a checkout with files that git doesn't know, and
+  so refused one in which a reader had followed the first lesson (#4429).
 - The manual's lesson on chunking as an exact optimization
   (`manual/chunking/exact-cuts.md`). `run cuts` sends a text to
   `AnalyzeDocumentProgressive` and draws each sentence as a block as

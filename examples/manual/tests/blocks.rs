@@ -126,9 +126,17 @@ mod checks;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/pii.rs"]
 mod pii;
+// Run against a server in `tests/copies.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/tiers.rs"]
+mod tiers;
+// Run against a server in `tests/copies.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/trips.rs"]
+mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 29] = [
+const RUN: [&str; 31] = [
     "blocks",
     "centroids",
     "checks",
@@ -154,8 +162,10 @@ const RUN: [&str; 29] = [
     "solve",
     "stems",
     "stream",
+    "tiers",
     "tokens",
     "triples",
+    "trips",
     "values",
     "views",
 ];
@@ -406,6 +416,8 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(triples::SETTINGS.map(str::to_owned).to_vec(), listed("triples"), "`run triples` in manual/blocks.md");
     assert_eq!(checks::SETTINGS.map(str::to_owned).to_vec(), listed("checks"), "`run checks` in manual/blocks.md");
     assert_eq!(pii::SETTINGS.map(str::to_owned).to_vec(), listed("pii"), "`run pii` in manual/blocks.md");
+    assert_eq!(tiers::SETTINGS.map(str::to_owned).to_vec(), listed("tiers"), "`run tiers` in manual/blocks.md");
+    assert_eq!(trips::SETTINGS.map(str::to_owned).to_vec(), listed("trips"), "`run trips` in manual/blocks.md");
 }
 
 /// The command a lesson page shows under a block is typed into a shell,

@@ -34,6 +34,11 @@ zig-out/
 /.opennlp-models
 /.potion
 /.lessons
+# What the manual's commands make in the root: a model's files, its bundle and
+# the catalog's downloads (manual/start/). turbo-bench wants a clean checkout.
+/bundles/
+/upstream/
+/zoo/
 # The web toolchain (scripts/generate-web-stubs.sh).
 /demo/web/node_modules/
 # HotSpot crash dumps a failing JNI test leaves in the module directory.
