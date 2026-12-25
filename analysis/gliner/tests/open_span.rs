@@ -39,17 +39,49 @@ fn open_span_bundle(name: &str) -> Scratch {
 }
 
 fn open_span_bundle_with_bias(name: &str, bias: [f32; 3]) -> Scratch {
+    open_span_over(&tiny(), name, bias, |_, _| {})
+}
+
+/// The tiny ModernBERT as a byte-level BPE without an unknown token, under
+/// the open-span head: the pieces of bytes 0 and 1 renamed so that no text
+/// reaches them, and no SPECIAL_UNK in the manifest. Such a tokenizer
+/// drops a byte its vocabulary lacks.
+fn open_span_bundle_without_an_unknown_token(name: &str) -> Scratch {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-modernbert-bundle");
+    open_span_over(&from, name, [0.5, 1.0, 1.0], |dir, m| {
+        let mut tok: Value = serde_json::from_slice(&fs::read(dir.join("tokenizer.json")).unwrap()).unwrap();
+        assert!(tok["model"]["unk_token"].is_null());
+        let chars = turbo::bpe::byte_chars();
+        let vocab = tok["model"]["vocab"].as_object_mut().unwrap();
+        for b in [0u8, 1] {
+            let id = vocab.remove(&chars[b as usize].to_string()).unwrap();
+            vocab.insert(format!("\u{e000}gone{b}"), id);
+        }
+        let tok = serde_json::to_vec(&tok).unwrap();
+        fs::write(dir.join("tokenizer.json"), &tok).unwrap();
+        m["tokenizer"]["special_tokens"].as_array_mut().unwrap().retain(|s| s["role"] != "SPECIAL_UNK");
+        m["tokenizer"]["added_tokens"] = json!([{ "content": "<unk>", "id": 3, "special": true }]);
+        let file = m["files"].as_array_mut().unwrap().iter_mut().find(|f| f["path"] == "tokenizer.json").unwrap();
+        file["size"] = json!(tok.len());
+        file["sha256"] = json!(sha256_hex(&tok));
+    })
+}
+
+/// The bundle at `from` (32 values a token) with the seeded open-span
+/// head, `edit` changing its tokenizer file and manifest before the
+/// manifest is written.
+fn open_span_over(from: &Path, name: &str, bias: [f32; 3], edit: impl FnOnce(&Path, &mut Value)) -> Scratch {
     let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-open-span-{}-{name}", std::process::id())));
     for f in ["tokenizer.json", "reference/reference.safetensors"] {
         fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
-        fs::copy(tiny().join(f), dir.join(f)).unwrap();
+        fs::copy(from.join(f), dir.join(f)).unwrap();
     }
-    let src = fs::read(tiny().join("weights/model.safetensors")).unwrap();
+    let src = fs::read(from.join("weights/model.safetensors")).unwrap();
     let n = u64::from_le_bytes(src[..8].try_into().unwrap()) as usize;
     let mut header: serde_json::Map<String, Value> = serde_json::from_slice(&src[8..8 + n]).unwrap();
     header.remove("__metadata__");
     let mut data = src[8 + n..].to_vec();
-    let mut m: Value = serde_json::from_slice(&fs::read(tiny().join("manifest.json")).unwrap()).unwrap();
+    let mut m: Value = serde_json::from_slice(&fs::read(from.join("manifest.json")).unwrap()).unwrap();
     let head_json = json!({
         "name": "open_ner",
         "layer": "turboembed:entities",
@@ -83,6 +115,7 @@ fn open_span_bundle_with_bias(name: &str, bias: [f32; 3]) -> Scratch {
     let w = files.iter_mut().find(|f| f["path"] == "weights/model.safetensors").unwrap();
     w["size"] = json!(weights.len());
     w["sha256"] = json!(sha256_hex(&weights));
+    edit(dir.path(), &mut m);
     fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
     dir
 }
@@ -172,6 +205,27 @@ fn open_span_bundle_annotates_zero_shot_labels_and_builds_evidence() {
     let ev = GlinerAnnotator::evidence(&doc, Key::<Entities>::DEFAULT, Key::<Decisions>::DEFAULT).unwrap();
     ev.verify(&doc).unwrap();
     assert_eq!(ev.raw.len(), doc.require(&Key::<Entities>::DEFAULT).unwrap().len());
+}
+
+/// A word made only of bytes the vocabulary lacks has no piece when the
+/// tokenizer has no unknown token to write for them. The runner then
+/// writes the pad token for it, an id of the vocabulary, and the words
+/// are read and scored.
+#[test]
+fn a_word_with_no_piece_is_read_when_the_tokenizer_has_no_unknown_token() {
+    let dir = open_span_bundle_without_an_unknown_token("no-unk-word");
+    let model = OpenSpanModel::open(&dir, None, &EncoderOptions::default()).unwrap();
+    let words = ["Ann", "\u{1}", "Paris"];
+    let read = model.encode_words(&words).unwrap();
+    assert_eq!(read.len(), words.len() * model.head().hidden());
+    assert!(read.iter().all(|v| v.is_finite()));
+    // Every such word reads alike, and not as the word beside it does.
+    let hidden = model.head().hidden();
+    let alone = model.encode_words(&["\u{0}\u{1}"]).unwrap();
+    assert_eq!(alone, model.encode_words(&["\u{1}"]).unwrap());
+    assert_ne!(read[hidden..2 * hidden], read[..hidden]);
+    let schema = ExtractionSchema::new(vec!["person".into()], 0.5, Decode::Flat).unwrap();
+    model.predict(&words, &schema).unwrap();
 }
 
 #[test]

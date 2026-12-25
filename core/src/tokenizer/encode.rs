@@ -42,6 +42,14 @@ impl Tokenizer {
         if self.pad_id < 0 { self.unk_id } else { self.pad_id }
     }
 
+    /// The id that stands in a row for a word the tokenizer gives no
+    /// piece: the unk token, or the pad token when a bpe tokenizer has
+    /// no unk token (it then has a pad token), so the id is in the
+    /// vocabulary.
+    pub fn empty_word_id(&self) -> i32 {
+        if self.unk_id < 0 { self.pad_id } else { self.unk_id }
+    }
+
     /// The vocabulary's piece for `id`, as the tokenizer file spells it
     /// (a SentencePiece word start as U+2581), or None for an id outside
     /// the vocabulary.
