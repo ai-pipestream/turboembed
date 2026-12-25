@@ -1,8 +1,9 @@
 //! Words that name a time inside one day and that no time grammar reads:
 //! `at sunset a year ago`, `a la hora de comer hace un año`, `in de spits
-//! een jaar geleden`, `all day a year ago`, `on my birthday a year ago`.
+//! een jaar geleden`, `all day a year ago`.
 //! Beside a counted offset they stand for the day it lands on, as a clock
-//! does.
+//! does. A birthday or a wedding is a day of its own in the period, as a
+//! holiday is, and leaves the offset its period.
 //!
 //! A noun needs the word that makes it a time (`at sunset`), so that
 //! `sunset photos a year ago` is a search for that year.
@@ -21,7 +22,7 @@ const PHRASES: &[&str] = &[
     // Spanish
     "todo el día", "toda la noche", "toda la mañana", "toda la tarde", "toda la madrugada", "durante el día",
     "de noche", "de día", "de madrugada", "hora punta", "horas punta", "hora pico", "horas pico", "altas horas",
-    "a primera hora", "a primeras horas", "a última hora", "a últimas horas", "en plena noche",
+    "a primera hora", "a primeras horas", "a última hora", "a últimas horas", "en plena noche", "tomando café",
     // Dutch
     "hele dag", "hele nacht", "hele ochtend", "hele middag", "hele avond", "gehele dag", "gehele nacht",
     "overdag", "begin van de dag", "einde van de dag", "eind van de dag", "nachts", "ochtends", "morgens", "middags", "avonds", "in het donker", "in de kleine uurtjes",
@@ -34,7 +35,7 @@ fn opens(word: &str, language: Language) -> bool {
     match language {
         Language::English => matches!(
             word,
-            "at" | "by" | "before" | "after" | "during" | "on" | "around" | "near" | "until" | "till" | "towards"
+            "at" | "over" | "by" | "before" | "after" | "during" | "on" | "around" | "near" | "until" | "till" | "towards"
                 | "toward" | "since"
         ),
         Language::Spanish => matches!(
@@ -44,7 +45,7 @@ fn opens(word: &str, language: Language) -> bool {
         ),
         Language::Dutch => matches!(
             word,
-            "bij" | "rond" | "omstreeks" | "tijdens" | "na" | "voor" | "vóór" | "tegen" | "in" | "om" | "sinds"
+            "bij" | "onder" | "rond" | "omstreeks" | "tijdens" | "na" | "voor" | "vóór" | "tegen" | "in" | "om" | "sinds"
                 | "vanaf" | "tot" | "op"
         ),
     }
@@ -60,19 +61,6 @@ fn fills(word: &str) -> bool {
             | "het" | "een" | "aan"
             | "my" | "your" | "his" | "her" | "our" | "their" | "mi" | "tu" | "su" | "nuestra" | "mijn" | "onze"
     )
-}
-
-/// Words that say whose day it is (`on my birthday`).
-#[rustfmt::skip]
-fn owns(word: &str) -> bool {
-    word.ends_with("'s")
-        || word.ends_with("\u{2019}s")
-        || matches!(
-            word,
-            "on" | "my" | "your" | "his" | "her" | "our" | "their"
-                | "mi" | "tu" | "su" | "nuestro" | "nuestra" | "vuestro" | "vuestra"
-                | "mijn" | "jouw" | "je" | "zijn" | "haar" | "ons" | "onze" | "jullie" | "hun"
-        )
 }
 
 /// Whether `word` is a Spanish infinitive for what starts or ends a part
@@ -106,12 +94,12 @@ fn time_of_day(words: &[&str]) -> bool {
             matches!(
                 *word,
                 "sunset" | "sunrise" | "sundown" | "sunup" | "dawn" | "dusk" | "daybreak" | "nightfall" | "twilight"
-                    | "daylight" | "midday" | "noontime" | "breakfast" | "brunch" | "supper" | "curfew"
+                    | "daylight" | "midday" | "noontime" | "breakfast" | "brunch" | "lunch" | "dinner" | "supper" | "coffee" | "drinks" | "curfew"
                     | "amanecer" | "atardecer" | "anochecer" | "alba" | "ocaso" | "crepúsculo" | "mediodía"
-                    | "noche" | "madrugada" | "desayuno" | "almuerzo" | "merienda" | "siesta"
+                    | "noche" | "madrugada" | "desayuno" | "almuerzo" | "comida" | "cena" | "merienda" | "sobremesa" | "siesta"
                     | "zonsondergang" | "zonsopgang" | "zonsopkomst" | "dageraad" | "ochtendgloren" | "schemering"
                     | "schemer" | "avondschemering" | "ochtendschemering" | "spits" | "ochtendspits" | "avondspits"
-                    | "spitsuur" | "borreluur" | "sluitingsuur" | "openingsuur" | "daglicht" | "ontbijt" | "avondeten"
+                    | "spitsuur" | "borreluur" | "sluitingsuur" | "openingsuur" | "daglicht" | "ontbijt" | "eten" | "avondeten" | "diner" | "koffie" | "borrel"
                     | "slapengaan" | "opstaan" | "ontwaken" | "thuiskomst" | "thuiskomen"
                     | "pausa" | "recreo" | "descanso" | "pauze"
             )
@@ -141,22 +129,6 @@ fn spends_the_day(words: &[&str]) -> bool {
     })
 }
 
-/// Whether `words`, after a word that owns a day, start with one that
-/// comes once a year or once.
-#[rustfmt::skip]
-fn own_day(words: &[&str]) -> bool {
-    match words {
-        ["wedding" | "graduation" | "opening" | "launch" | "election" | "game" | "match" | "race", "day", ..] => true,
-        [word, ..] => matches!(
-            *word,
-            "birthday" | "anniversary" | "wedding" | "graduation"
-                | "cumpleaños" | "aniversario" | "boda" | "graduación"
-                | "verjaardag" | "trouwdag" | "bruiloft" | "jubileum"
-        ),
-        [] => false,
-    }
-}
-
 /// Whether `text`, beside an offset in `language`, names a time inside
 /// one day.
 pub(super) fn names_a_time_of_day(text: &str, language: Language) -> bool {
@@ -169,9 +141,6 @@ pub(super) fn names_a_time_of_day(text: &str, language: Language) -> bool {
         return true;
     }
     (0..words.len()).any(|i| {
-        if owns(words[i]) && own_day(&words[i + 1..]) {
-            return true;
-        }
         if !opens(words[i], language) {
             return false;
         }
@@ -203,8 +172,6 @@ mod tests {
                     "during my lunch break",
                     "after work",
                     "All Day",
-                    "at John's wedding",
-                    "on her wedding day",
                 ],
             ),
             (
@@ -213,8 +180,6 @@ mod tests {
                     "antes del amanecer",
                     "a la puesta del sol",
                     "a la hora del té",
-                    "a primera hora",
-                    "después del trabajo",
                     "al salir del trabajo",
                     "antes de acostarme",
                     "en la pausa del almuerzo",
@@ -225,9 +190,7 @@ mod tests {
                 [
                     "bij zonsondergang",
                     "rond etenstijd",
-                    "in de spits",
                     "na het werk",
-                    "op onze trouwdag",
                     "tijdens de lunchpauze",
                     "bij thuiskomst",
                     "na het opstaan",
@@ -248,6 +211,10 @@ mod tests {
             (Language::English, "at work"),
             (Language::English, "response time"),
             (Language::English, "birthday cards"),
+            (Language::English, "on my birthday"),
+            (Language::English, "at John's wedding"),
+            (Language::Spanish, "en mi cumpleaños"),
+            (Language::Dutch, "op onze trouwdag"),
             (Language::Spanish, "fotos de la puesta de sol"),
             (Language::Spanish, "salir de fiesta"),
             (Language::Dutch, "zonsondergang foto's"),

@@ -1454,10 +1454,11 @@ where they choose a reading:
   the offset's period leaves the offset its period: `in 3 weeks on the
   5th` is August 5 in the week of August 3. So does a day with no year
   written, on either side and in each language: `2 years ago on
-  christmas` is 2024 and `hace 3 meses el lunes` is that April. A day
-  told from today (`2 years ago yesterday`), the very day the offset
-  lands on (`3 weeks ago on june 23`) and, beside a written count, a
-  clock on the named day keep the day the offset lands on. A length is no such time (`calls
+  christmas` is 2024 and `hace 3 meses el lunes` is that April. A clock
+  beside such a day is its clock (`a month ago friday at 5pm` is that
+  June). A day told from today (`2 years ago yesterday`) and the very
+  day the offset lands on (`3 weeks ago on june 23`, `hace una semana el
+  martes` on a Tuesday) keep that day. A length is no such time (`calls
   over 30 minutes 3 weeks ago` is that week). An offset beside
   words that point at a moment is the day too, in each language and on
   either side: a pointing word (`this`, `that`, `same`) and a day, date,
@@ -1472,9 +1473,10 @@ where they choose a reading:
   words that count to the day (`exactly a year ago`, `hace un año
   exacto`, `op de kop af een jaar geleden`) make it the day as well. So
   does a time inside one day that the grammar reads no hour from, beside
-  a written count: `at sunset a year ago`, `after work`, `all day`, `on
-  my birthday`, `a la hora de comer hace un año`, `in de spits een jaar
-  geleden`; `sunset photos a year ago` is that year. A list of the two
+  a written count: `at sunset a year ago`, `after work`, `all day`,
+  `a la hora de comer hace un año`, `in de spits een jaar geleden`;
+  `sunset photos a year ago` and `on my birthday a year ago` are that
+  year. A list of the two
   (`this day & 2 years ago`, with `and`, `or`, `&`, `+` or `/`) leaves
   the period. A
   day word alone is a noun of the search (`release date 2 years ago` is

@@ -1,5 +1,5 @@
 //! A time inside one day that no grammar reads (`at sunset`, `a la hora
-//! de comer`, `in de spits`, `all day`, `on my birthday`) keeps a
+//! de comer`, `in de spits`, `all day`) keeps a
 //! written count on the day it lands on, on either side of it and in
 //! every query language. Read on Tuesday 2026-07-14.
 
@@ -33,8 +33,8 @@ const ENGLISH: &[&str] = &[
     "at closing time", "at opening time", "at close of business", "in the small hours", "after dark", "after work",
     "after school", "before work", "overnight", "all day", "the whole day", "that whole day", "the entire day",
     "during the day", "at the start of the day", "at this instant", "at the same instant", "at this very second", "at this minute",
-    "at that very minute", "at this stage", "at this juncture", "on my birthday", "on our anniversary",
-    "on her wedding day", "on that occasion", "during lunch break", "during my lunch break", "after waking up",
+    "at that very minute", "at this stage", "at this juncture", "on that occasion", "during lunch break", "during my lunch break", "after waking up", "over lunch", "over dinner",
+    "during dinner", "over breakfast", "over brunch", "over coffee", "over drinks",
 ];
 
 #[rustfmt::skip]
@@ -46,17 +46,17 @@ const SPANISH: &[&str] = &[
     "a primera hora de la mañana", "a altas horas de la noche", "a la salida del trabajo", "después del trabajo",
     "esa noche", "aquella noche", "esa misma noche", "esa mañana", "aquella tarde", "en ese segundo",
     "en este minuto", "en este punto", "en esta etapa", "a esta altura", "a esa altura", "todo el día",
-    "durante todo el día", "durante el día", "al empezar el día", "en mi cumpleaños", "el día de mi cumpleaños",
-    "en nuestro aniversario", "en esa ocasión", "al salir del trabajo", "al llegar a casa", "al despertar",
-    "al despertarme", "antes de acostarme", "en la pausa del almuerzo",
+    "durante todo el día", "durante el día", "al empezar el día", "en esa ocasión", "al salir del trabajo", "al llegar a casa", "al despertar",
+    "al despertarme", "antes de acostarme", "en la pausa del almuerzo", "durante la cena", "en la cena", "en la comida",
+    "durante la comida", "en la sobremesa", "tomando café",
 ];
 
 #[rustfmt::skip]
 const DUTCH: &[&str] = &[
     "bij zonsondergang", "bij zonsopgang", "bij dageraad", "bij het ochtendgloren", "in de schemering",
     "rond etenstijd", "rond bedtijd", "in de spits", "tijdens het spitsuur", "na het werk", "na sluitingstijd",
-    "aan het begin van de dag", "op die seconde", "op deze minuut", "op dit punt", "de hele dag", "die hele dag", "op mijn verjaardag",
-    "op onze trouwdag", "bij die gelegenheid", "tijdens de lunchpauze", "bij thuiskomst", "na het opstaan",
+    "aan het begin van de dag", "op die seconde", "op deze minuut", "op dit punt", "de hele dag", "die hele dag", "bij die gelegenheid", "tijdens de lunchpauze", "bij thuiskomst", "na het opstaan",
+    "tijdens het eten", "onder het eten", "bij de koffie",
 ];
 
 #[test]
@@ -91,6 +91,15 @@ fn a_noun_of_the_search_leaves_the_period() {
         ("en", "a sunset a year ago", "a year ago", "2025-01-01", Year),
         ("en", "a full time job a year ago", "a year ago", "2025-01-01", Year),
         ("en", "birthday cards a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "photos on my birthday a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "a year ago at John's wedding", "a year ago", "2025-01-01", Year),
+        ("en", "on her wedding day a year ago", "a year ago", "2025-01-01", Year),
+        ("en", "on election day two years ago", "two years ago", "2024-01-01", Year),
+        ("es", "fotos en mi cumpleaños hace un año", "hace un año", "2025-01-01", Year),
+        ("es", "hace un año en nuestro aniversario", "hace un año", "2025-01-01", Year),
+        ("es", "hace un año el día de mi cumpleaños", "hace un año", "2025-01-01", Year),
+        ("nl", "foto's op onze trouwdag een jaar geleden", "een jaar geleden", "2025-01-01", Year),
+        ("nl", "een jaar geleden op mijn verjaardag", "een jaar geleden", "2025-01-01", Year),
         ("en", "problems at work a year ago", "a year ago", "2025-01-01", Year),
         ("en", "response time a year ago", "a year ago", "2025-01-01", Year),
         ("en", "a year ago at this time of year", "a year ago", "2025-01-01", Year),

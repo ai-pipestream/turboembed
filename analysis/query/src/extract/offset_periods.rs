@@ -262,30 +262,25 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
         // that day (`hace 3 meses desde el lunes`).
         let calendar_day = |f: &QueryFilter| {
             let (at, end) = (f.span.start as usize, f.span.end as usize);
-            let from = |w: &str| matches!(w, "from" | "desde" | "vanaf");
-            !src[..at].split_whitespace().rev().take(2).any(from)
+            let from = |w: &str| matches!(w, "from" | "since" | "desde" | "vanaf" | "sinds");
+            // `of zo` is `or so`, not the short form of Sunday.
+            let so = offset.dutch
+                && src[..at].to_lowercase().trim_end().ends_with(" of")
+                && src[at..end].to_lowercase().starts_with("zo");
+            !so && !src[..at].split_whitespace().rev().take(2).any(from)
                 && !src[at..end].split_whitespace().any(from)
                 && within_a_day(f)
                 && matches!(&f.kind, FilterKind::Temporal(t) if is_a_calendar_day(t, &src[at..end], offset.day, offset.digits))
         };
-        // Beside a written count a clock on that day still keeps the day
-        // the offset lands on, as any clock does. Beside a count in digits
-        // it is a part of the day named (`2 years ago on christmas
-        // morning`).
-        let names_its_day = |f: &QueryFilter| {
-            in_the_period(f)
-                || (offset.digits || !clock(f)) && calendar_day(f)
-                || offset.digits
-                    && clock(f)
-                    && filters.iter().any(|d| {
-                        d.span.end <= f.span.start
-                            && calendar_day(d)
-                            && joined(&src[d.span.end as usize..f.span.start as usize], false)
-                    })
-        };
-        // Before the offset a day needs its joining word written (`the
-        // morning of a month ago`); a day that only stands before it
-        // (`christmas 2 years ago`) is its own filter.
+        // A clock beside such a day is the clock of that day, and not of
+        // the day the offset lands on (`2 years ago on christmas morning`,
+        // `a month ago friday at 5pm`).
+        let on_a_calendar_day = filters.iter().any(calendar_day);
+        let names_its_day = |f: &QueryFilter| in_the_period(f) || calendar_day(f) || on_a_calendar_day && clock(f);
+        // Before an English count in digits a day needs its joining word
+        // written; a day that only stands there (`christmas 2 years ago`)
+        // is its own filter. A written count reads the day the same on
+        // both sides (`antier hace un año`).
         let before = i.checked_sub(1).map(|p| &filters[p]).is_some_and(|prev| {
             let gap = &src[prev.span.end.min(span.start) as usize..span.start as usize];
             let gap = if clock(prev) { super::offset_clock_tail::after_clock(gap) } else { gap };
@@ -293,7 +288,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
                 && within_a_day(prev)
                 && !no_clock(prev)
                 && !names_its_day(prev)
-                && (clock(prev) || !gap.trim().is_empty())
+                && (clock(prev) || !gap.trim().is_empty() || !offset.digits)
                 && joined(gap, clock(prev))
         });
         let after = filters.get(i + 1).is_some_and(|next| {
@@ -321,6 +316,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset],
             })
             || ends_in_a_listed_hour(text_before, offset.dutch);
         let with_a_clock = !offset.digits
+            && !on_a_calendar_day
             && (filters.iter().any(|f| clock(f) && !no_clock(f) && !in_the_period(f))
                 || names_clock(text_before)
                 || names_clock(text_after)
