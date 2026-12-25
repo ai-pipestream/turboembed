@@ -21,6 +21,10 @@
 //!    (`Medan han sov` beside `medan`). Only sentences give words a
 //!    capital, so inside one the capital is enough (`till Medan`).
 //!
+//! 5. A name that starts the name of an organisation is none by itself,
+//!    whatever stands before it (`in the New York Times`, `at Columbia
+//!    University`): the words of [`organisation`] tell.
+//!
 //! A name also ends before a possessive `'s` (`Oslo's harbour`).
 //!
 //! A script without case has no such signs, and its names are read as
@@ -28,6 +32,12 @@
 
 use turbo_glossary::Candidate;
 use turbo_glossary_layers::EntryIx;
+
+mod around;
+mod organisation;
+
+use around::word_before;
+use organisation::organisation_after;
 
 use super::NameFinder;
 use super::common_words::is_common_word_or_name;
@@ -110,6 +120,7 @@ pub(super) fn keep_places(
     candidates.sort_unstable_by_key(|c| (c.span.start, c.span.end));
     verdicts.clear();
     verdicts.extend(candidates.iter().map(|c| verdict(finder, text, c, lower)));
+    refuse_inside_organisations(candidates, verdicts);
     // A list says what its members are: a doubtful name next to a place
     // is one too, from the front and then from the back.
     let gap = |from: u32, to: u32| from < to && LIST_GAPS.contains(&&text[from as usize..to as usize]);
@@ -139,11 +150,30 @@ pub(super) fn keep_places(
     });
 }
 
+/// Leaves out the names inside one that starts an organisation's (`San` in
+/// `San Gabriel Valley Tribune`). `candidates` are in order of their start.
+fn refuse_inside_organisations(candidates: &[Candidate], verdicts: &mut [Verdict]) {
+    for (i, c) in candidates.iter().enumerate() {
+        if verdicts[i] != Verdict::Organisation {
+            continue;
+        }
+        let before = candidates[..i].iter().rev().take_while(|n| n.span.start >= c.span.start).count();
+        let after = candidates[i..].iter().take_while(|n| n.span.start < c.span.end).count();
+        for (n, v) in candidates[i - before..i + after].iter().zip(&mut verdicts[i - before..i + after]) {
+            if n.span.end <= c.span.end {
+                *v = Verdict::Organisation;
+            }
+        }
+    }
+}
+
 /// What the text around a candidate says of it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Verdict {
     /// A word, a letter or a first name.
     No,
+    /// The start of an organisation's name, and so are the names in it.
+    Organisation,
     /// A name that is also a word or a person's, with no evidence.
     Doubtful,
     Place,
@@ -154,6 +184,9 @@ fn verdict(finder: &NameFinder<'_>, text: &str, c: &Candidate, lower: &[EntryIx]
     let Some(key) = finder.key(c.entry) else { return Verdict::No };
     if starts_lower(name) || !capital_in_last_word(name, key) {
         return Verdict::No;
+    }
+    if organisation_after(&text[c.span.end as usize..]) {
+        return Verdict::Organisation;
     }
     if key.contains(' ') || !name.starts_with(char::is_uppercase) {
         return Verdict::Place;
@@ -200,22 +233,6 @@ fn capital_in_last_word(name: &str, key: &str) -> bool {
     }
     let last = name.rsplit(|c: char| c.is_whitespace() || c == '-').next().unwrap_or(name);
     last.chars().any(|c| c.is_alphanumeric() && !c.is_lowercase())
-}
-
-/// The word before a name, `before` the text up to the name: `None` when
-/// a mark, a blank line or the start of the text stands there, as where a
-/// sentence starts.
-fn word_before(before: &str) -> Option<&str> {
-    let words = before.trim_end_matches(char::is_whitespace);
-    let gap = &before[words.len()..];
-    if gap.is_empty() || gap.matches('\n').count() > 1 || !words.ends_with(char::is_alphanumeric) {
-        return None;
-    }
-    let from = words
-        .char_indices()
-        .rfind(|&(_, c)| !(c.is_alphanumeric() || matches!(c, '\'' | '\u{2019}')))
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    Some(&words[from..])
 }
 
 /// Whether `after`, the text after a name, starts with a comma and a US

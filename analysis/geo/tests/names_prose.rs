@@ -134,6 +134,39 @@ fn a_word_the_text_also_writes_in_lower_case_is_no_place_where_a_sentence_starts
 }
 
 #[test]
+fn a_place_that_starts_the_name_of_an_organisation_is_none_by_itself() {
+    check(&[
+        ("The New York Times reported it on Monday.", &[]),
+        ("She reads the Boston Globe and the London Evening Post.", &[]),
+        ("At Columbia University, Dover High School and Dover Area High School", &[]),
+        ("the New York Stock Exchange’s rules, Boston Globe's readers", &[]),
+        ("The Boston Symphony Orchestra, Zürich Energy Research Associates, Oslo Shipping Ltd", &[]),
+        ("SAN FRANCISCO CHRONICLE", &[]),
+        ("He wrote to the Seattle\nTimes", &[]),
+        // The names inside the refused one are none either.
+        ("the San Diego Evening Tribune", &[]),
+        // In a list with places too.
+        ("From Paris, London University and Oslo", &["Paris", "Oslo"]),
+        ("Boston Globe", &[]),
+    ]);
+}
+
+#[test]
+fn a_capital_after_a_place_does_not_make_an_organisation() {
+    check(&[
+        ("New York City, Hong Kong Island and Marion County", &["New York", "Hong Kong"]),
+        ("the Boston Post Office, London School Road", &["Boston", "London"]),
+        ("in the New York City Times index", &["New York"]),
+        ("London Mayor Backs Times", &["London"]),
+        ("They left Paris. Times were hard in Oslo; University fees rose.", &["Paris", "Oslo"]),
+        ("in Boston times were hard", &["Boston"]),
+        ("London\n\nTimes and places", &["London"]),
+        // No common word gives the name of a team away.
+        ("the Chicago Bulls", &["Chicago"]),
+    ]);
+}
+
+#[test]
 fn a_refused_name_leaves_the_names_beside_and_inside_it() {
     check(&[("Nice Paris, and in new York City", &["Paris"]), ("Mary London", &["London"])]);
 }
@@ -155,6 +188,48 @@ fn text_next_to_a_name_is_read_at_character_boundaries() {
             }
         }
     }
+}
+
+/// Texts of random pieces: names, titles, the words the rules read, marks,
+/// letters of one to four bytes and letters whose fold is shorter or longer
+/// than they are. Nothing panics, and every place is a span of the text on
+/// character boundaries, after the one before it.
+#[test]
+fn random_texts_give_spans_of_the_text() {
+    const PIECES: &str = "Oslo|oslo|OSLO|New York|new york|San Gabriel|Reading|reading|Nice|Alice|alice|Houston|houston|\
+                          Shanghai|Warwick|warwick|S\u{e3}o Paulo|s\u{e3}o paulo|Z\u{fc}rich|Coeur d'Alene|Medan|medan|\
+                          St. John's|Times|times|High School|University|Office|City|County|Mr.|Mrs|Lady|lady|Dr|Jack|jack|\
+                          Eliza|in|In|to|at|of|the city|capital|moved|went|landed|welcome|visited|and|or|is a city|is the|\
+                          largest|city|police|airport|MA|Texas|texas|(Colorado)|(|)|, |,|.|!|'s|\u{2019}s|'|\u{2019}|\
+                          \u{2019}\u{15b}|'\u{15f}|-|\n|\n\n|\r\n|\t|\u{a0}|\u{200b}|\u{feff}|\u{301}|\u{130}|\u{131}|\
+                          \u{17f}|\u{df}|\u{1e9e}|\u{fb01}|\u{212a}|\u{e9}|\u{c0}|\u{e0}|\u{6771}\u{4eac}|\u{1f600}|\
+                          \u{10400}|\u{1d400}|20|C";
+    let pieces: Vec<&str> = PIECES.split('|').collect();
+    let mut state = 5074u64;
+    let mut below = |n: usize| {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((state >> 33) % n as u64) as usize
+    };
+    let finder = bundled();
+    let (mut scratch, mut found, mut text) = (NameScratch::new(), Vec::new(), String::new());
+    let mut places = 0;
+    for _ in 0..20_000 {
+        text.clear();
+        for _ in 0..1 + below(12) {
+            text.push_str(pieces[below(pieces.len())]);
+            text.push_str(["", " ", " ", " "][below(4)]);
+        }
+        found.clear();
+        finder.find_in_prose(&text, &mut scratch, &mut found);
+        let mut end = 0;
+        for m in &found {
+            assert!(m.span.start >= end && m.span.start < m.span.end, "{text:?}: {found:?}");
+            assert!(text.get(m.span.range()).is_some(), "{text:?}: {found:?}");
+            end = m.span.end;
+        }
+        places += found.len();
+    }
+    assert!(places > 5_000, "{places} places are too few to say much");
 }
 
 fn run(step: NameAnnotator, text: &str) -> (Vec<String>, u64) {

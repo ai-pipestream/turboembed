@@ -1361,6 +1361,11 @@ In what a release holds:
   `turbo_geo`, `NameAnnotator::with_policy(NamePolicy::Prose)` and
   `NameFinder::find_in_prose` do the same, and without them every match is
   still given.
+- The place-name step no longer takes the place that starts the name of a
+  newspaper, a school, a company or a public body for a place by itself:
+  `The New York Times` gave New York and `Columbia University` gave
+  Columbia (#5074). `New York City` and `Marion County` keep theirs, and
+  the names of teams (`the Chicago Bulls`) still give the place.
 - The dependency parser takes a sentence of any length, in the gRPC steps
   and in the native API. Its time and memory grew with the cube of the
   words: a sentence of 960 words took 2 GB, one of 2,400 stopped the

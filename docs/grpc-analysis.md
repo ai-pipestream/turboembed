@@ -842,11 +842,16 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
 - any other name of one word needs the same evidence at the start of a
   sentence or after a mark when the text also writes the word in lower
   case, in any language (`Tak for det. Mange tak!`);
+- a name that starts the name of an organisation is no place by itself:
+  one to three words with a capital follow it, one of them a word for a
+  newspaper, a school, a company or a public body (`the New York Times`,
+  `Columbia University`, `Dover High School`, `the Boston Symphony
+  Orchestra`). `New York City` and `Marion County` keep theirs;
 - a name also ends before a possessive `'s` (`Oslo's harbour`).
 
-It still takes a rare family name (*Warwick*) or a place inside a longer
-name (`New York Times`) for the place. A learned entity step tells those
-apart.
+It still takes a rare family name (*Warwick*) for the place, and the place
+that starts the name of a team (`the Chicago Bulls`), which no common word
+gives away. A learned entity step tells those apart.
 
 Several steps match text as written and so read the cased view: the
 rule sentence step (`turbo-sentdetect:rules`), the place-name step

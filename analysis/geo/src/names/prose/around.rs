@@ -1,0 +1,51 @@
+//! The words next to a name, as slices of the text. Every cut is made
+//! where a character of the text itself starts or ends.
+
+/// Whether `word` is one of `words`, which are in lower case.
+pub(super) fn has(words: &[&str], word: &str) -> bool {
+    words.iter().any(|w| w.eq_ignore_ascii_case(word))
+}
+
+/// A word after a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Word<'t> {
+    /// The word, without a possessive `'s`.
+    pub(super) text: &'t str,
+    /// The text after it.
+    pub(super) after: &'t str,
+}
+
+/// The word that `after`, the text after a name or a word, goes on with:
+/// `None` when a mark, a blank line or the end of the text comes first. A
+/// hyphen ends a word and starts none.
+pub(super) fn next_word(after: &str) -> Option<Word<'_>> {
+    let word = after.trim_start_matches(char::is_whitespace);
+    let gap = &after[..after.len() - word.len()];
+    if gap.is_empty() || gap.matches('\n').count() > 1 {
+        return None;
+    }
+    let end = word.find(|c: char| !(c.is_alphanumeric() || is_apostrophe(c))).unwrap_or(word.len());
+    let (word, after) = word.split_at(end);
+    let text = word.strip_suffix(['s', 'S']).and_then(|w| w.strip_suffix(is_apostrophe)).unwrap_or(word);
+    text.starts_with(char::is_alphanumeric).then_some(Word { text, after })
+}
+
+fn is_apostrophe(c: char) -> bool {
+    matches!(c, '\'' | '\u{2019}')
+}
+
+/// The word before a name, `before` the text up to the name: `None` when
+/// a mark, a blank line or the start of the text stands there, as where a
+/// sentence starts.
+pub(super) fn word_before(before: &str) -> Option<&str> {
+    let words = before.trim_end_matches(char::is_whitespace);
+    let gap = &before[words.len()..];
+    if gap.is_empty() || gap.matches('\n').count() > 1 || !words.ends_with(char::is_alphanumeric) {
+        return None;
+    }
+    let from = words
+        .char_indices()
+        .rfind(|&(_, c)| !(c.is_alphanumeric() || is_apostrophe(c)))
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    Some(&words[from..])
+}
