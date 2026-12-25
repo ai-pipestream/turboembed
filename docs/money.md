@@ -98,6 +98,23 @@ symbols. `RegionAwareMoneyAnnotator`
 `MoneyExtractor::default()` when the ballot is empty or tied within
 `min_margin`.
 
+`turbo_geo::document_region_steps` (`analysis/geo/src/document_region.rs`)
+builds the chain that gives this step its ballot, so a bare `$50,000` in an
+article about Queensland is an amount of Australian dollars:
+
+| Step | What it adds |
+|---|---|
+| `NameAnnotator` with `NamePolicy::Prose` | the cities, in the `places` instance of `turbo:entities` |
+| `CountryAnnotator` | the names of countries and regions and the nationality words, with the cities in the default `turbo:entities` |
+| `GeocodeAnnotator` | coordinates for the cities |
+| `DocumentRegionAnnotator` | the vote: a country or region name counts 0.95, a nationality word 0.70, a city the confidence of the geocoder |
+| `RegionAwareMoneyAnnotator` | the money by the country that leads the vote by 0.25 (`REGION_MARGIN`) |
+
+A tokenizer comes before them and `DatedMoneyConverter` can come behind. An
+amount that says its currency (`US$50`, `A$50`) keeps it. A text with no
+place, or one that names two countries about as often, keeps `$` as US
+dollars. `analysis/geo/tests/document_region.rs` has a text for each case.
+
 ## Rates
 
 `EcbRates` loads the ECB's history CSV from a path or from bytes the

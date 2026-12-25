@@ -1075,6 +1075,9 @@ In what a release holds:
   `GeocodeAnnotator::with_country_names` gives the name of a country or region
   no coordinates in another country (`Florida` in Uruguay). Without these
   calls the steps and their hashes are as before (#5091).
+- `turbo_geo::document_region_steps` adds the whole chain to an analyzer, from
+  the names in a document to its money: a bare `$` in an article about
+  Australia is an Australian dollar (docs/money.md) (#5091).
 
 ### Changed
 

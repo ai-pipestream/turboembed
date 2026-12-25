@@ -20,7 +20,8 @@
 //! - [`CountryAnnotator`] writes the names of countries and their regions
 //!   and the nationality words of a text, which the gazetteers of cities do
 //!   not have, and [`DocumentRegionAnnotator`] votes for the country a
-//!   document is about.
+//!   document is about. [`document_region_steps`] is the whole chain, from
+//!   the words of a document to its money in the currency of that country.
 //! - [`PlaceProfiles`] compares places by the cosine of their standardized
 //!   numeric measurements from a table the caller supplies; it needs no
 //!   gazetteer (`profiles` module documentation).
@@ -104,6 +105,7 @@ mod bundled;
 mod checksum;
 mod containment;
 mod country;
+mod document_region;
 mod entry;
 mod error;
 pub mod export;
@@ -138,6 +140,7 @@ pub use containment::{
 pub use country::{
     CountryAnnotator, CountryMention, CountryWord, NATIONALITY_TYPE, NATIONALITY_WEIGHT, find_countries,
 };
+pub use document_region::{PLACES, REGION_MARGIN, document_region_steps};
 pub use entry::{
     ATTRIBUTE_KEY_FIPS, ATTRIBUTE_KEY_GEOID, ATTRIBUTE_KEY_GEONAMES, ATTRIBUTE_KEY_WHOSONFIRST, ATTRIBUTE_KEY_WIKIDATA,
     ATTRIBUTE_KEY_ZCTA, AttributeValue, EntryError, EntryParts, FEATURE_CLASS_ADMIN, FEATURE_CLASS_CITY,
