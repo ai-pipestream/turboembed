@@ -168,6 +168,7 @@ mod tests {
             ("LOS ANGELES: Shares fell.", "LOS ANGELES"),
             ("Shares Fall\nBy A. Reporter\n\n  LOS ANGELES\u{2014}Shares fell.", "LOS ANGELES"),
             ("ST. JOHN'S - Shares fell.", "ST. JOHN'S"),
+            ("one\ntwo\nthree\nLOS ANGELES - Shares fell.", "LOS ANGELES"),
         ] {
             assert_eq!(with_state(text), Some((want, String::new())), "{text}");
         }
