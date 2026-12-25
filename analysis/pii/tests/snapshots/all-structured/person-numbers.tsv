@@ -6,4 +6,5 @@
 178	187	nl-bsn	labelled-checksum	111222333
 214	230	it-codice-fiscale	labelled-checksum	RSSMRA85T10A562S
 255	266	cz-rodne-cislo	labelled-checksum	7360285163
+286	297	phone	format	3201614285
 305	316	phone	format	0707614285

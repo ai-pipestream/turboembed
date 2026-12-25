@@ -7,7 +7,9 @@
 //! to say what the number is: ten or twelve digits together, a date and a
 //! time (`240115-1430`), or a year, a month and a serial number
 //! (`201201/1234`). A sentence that names a phone or another country's
-//! number decides against a kind. `dk-cpr` has no check, `nl-bsn` one that
+//! number decides against a kind, and one that names none of them leaves the
+//! digits as they are: every candidate here is added to those of the first
+//! pass ([`Hits::add_more`]), and takes the place of a phone only. `dk-cpr` has no check, `nl-bsn` one that
 //! one number in eleven passes, and `pl-pesel` is eleven digits together, as
 //! many other numbers are, so the detector takes those with a label only
 //! ([`crate::window::default_policy`]).
@@ -15,14 +17,14 @@
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind, PiiKinds};
 
 use super::national::{JOINERS, on_number_end};
-use super::reference::{is_a_thing, is_reference};
+use super::reference;
 use crate::checksum::persons as check;
 use crate::hits::Hits;
 use crate::text::{before, on_end, on_number_start, on_word_start};
-use crate::window::{Named, named_in_sentence};
+use crate::window::{Named, is_one_of, named_despite, named_in_sentence, word_right_before};
 
 /// The kinds this module finds.
-pub(super) const KINDS: PiiKinds = PiiKinds::of(&[
+pub(crate) const KINDS: PiiKinds = PiiKinds::of(&[
     PiiKind::PlPesel,
     PiiKind::SePersonnummer,
     PiiKind::DkCpr,
@@ -35,6 +37,47 @@ pub(super) const KINDS: PiiKinds = PiiKinds::of(&[
 
 /// Those that count only with a label near them.
 const LABEL_ONLY: PiiKinds = PiiKinds::of(&[PiiKind::PlPesel, PiiKind::DkCpr, PiiKind::NlBsn]);
+
+/// The words right before the number of a thing, a customer, an order or a
+/// release, next to those of [`reference::NAMES`]. After one of them the digits
+/// are a person's number only where the text has a word for that too.
+const THINGS: [&str; 35] = [
+    "serial",
+    "part",
+    "batch",
+    "lot",
+    "sku",
+    "isbn",
+    "token",
+    "version",
+    "build",
+    "model",
+    "serienummer",
+    "serienr",
+    "artikelnummer",
+    "artikelnr",
+    "varenummer",
+    "varenr",
+    "kundnummer",
+    "kundnr",
+    "kundenummer",
+    "kundenr",
+    "faktura",
+    "faktury",
+    "fakturanummer",
+    "fakturanr",
+    "zam\u{f3}wienie",
+    "ordernummer",
+    "ordernr",
+    "ordre",
+    "ordrenummer",
+    "ordrenr",
+    "objedn\u{e1}vka",
+    "versjon",
+    "asiakasnumero",
+    "tilausnumero",
+    "laskunumero",
+];
 
 /// Most characters a number has: those of an Italian code.
 const LONGEST: usize = 16;
@@ -218,6 +261,22 @@ fn allowed(named: Option<Named>, found: &Found, split: bool) -> bool {
     }
 }
 
+/// Where the word for the number of a thing right before `start` begins.
+fn thing_in_front(text: &str, start: usize) -> Option<usize> {
+    let (word, from) = word_right_before(text, start, |w| is_one_of(w, &reference::BETWEEN))?;
+    (is_one_of(word, &THINGS) || is_one_of(word, &reference::NAMES)).then_some(from)
+}
+
+/// What the text calls the digits over `start..end`, which are numbers of the
+/// kinds in `fits` by their checks. After a word for the number of a thing these
+/// are the kinds, often none, that it names all the same.
+fn named(text: &str, start: usize, end: usize, fits: PiiKinds) -> Option<Named> {
+    match thing_in_front(text, start) {
+        Some(thing) => Some(Named::Persons(named_despite(text, start, end, fits, thing))),
+        None => named_in_sentence(text, start, end, fits),
+    }
+}
+
 fn starts_here(text: &str, i: usize) -> bool {
     on_number_start(text, i)
         && !before(text, i).is_some_and(|c| matches!(c, '/' | '+'))
@@ -264,7 +323,7 @@ fn code_at(text: &str, start: usize, kinds: PiiKinds, hits: &mut Hits) -> Option
     }
     let (end, chars) = italian(text, start)?;
     let evidence = PiiEvidence::Checksum { algorithm: ChecksumAlgorithm::Other, passed: true };
-    hits.add(start, end, PiiKind::ItCodiceFiscale, evidence, |s| s.extend(chars.map(char::from)));
+    hits.add_more(start, end, PiiKind::ItCodiceFiscale, evidence, |s| s.extend(chars.map(char::from)));
     Some(end)
 }
 
@@ -278,20 +337,21 @@ fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<u
         let month = like_year_and_month(&chars[..6]);
         let found = Found::new(PiiKind::FiHenkilotunnus, ChecksumAlgorithm::Other).if_named(digits && (time || month));
         // A letter in it leaves no other reading.
-        if !digits || allowed(named_in_sentence(text, i, end), &found, true) {
+        let fits = PiiKinds::of(&[found.kind]);
+        if !digits || allowed(named(text, i, end, fits), &found, true) {
             let evidence = PiiEvidence::Checksum { algorithm: ChecksumAlgorithm::Other, passed: true };
-            hits.add(i, end, found.kind, evidence, |s| s.extend(chars.map(char::from)));
+            hits.add_more(i, end, found.kind, evidence, |s| s.extend(chars.map(char::from)));
             return Some(end);
         }
     }
     let l = read(text, i).filter(|l| ends_there(text, l))?;
-    let mut found = candidates(&l).filter(|f| kinds.contains(f.kind)).peekable();
     // The words are read for the few numbers that pass a check only.
-    found.peek()?;
-    let named = named_in_sentence(text, i, l.end);
-    if is_reference(text, i, l.end) || is_a_thing(text, i) {
+    let fits = candidates(&l).fold(PiiKinds::EMPTY, |set, f| set.union(PiiKinds::of(&[f.kind])));
+    if fits.intersection(kinds).is_empty() {
         return None;
     }
+    let named = named(text, i, l.end, fits);
+    let found = candidates(&l).filter(|f| kinds.contains(f.kind));
     // `Personnummer` is a word of Danish too. Digits that are a Swedish number
     // and a Danish date are Swedish, but for a day over 60: that one is rare.
     let found: Vec<Found> = found.filter(|f| allowed(named, f, l.first == 6)).collect();
@@ -308,7 +368,7 @@ fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<u
         // one number are one value.
         let digits = if f.kind == PiiKind::SePersonnummer { &l.chars()[l.len - 10..] } else { l.chars() };
         let older = f.kind == PiiKind::SePersonnummer && l.separator == b'+';
-        hits.add(i, l.end, f.kind, evidence, |s| {
+        hits.add_more(i, l.end, f.kind, evidence, |s| {
             s.extend(digits.iter().map(|&c| c as char));
             if older {
                 s.insert(s.len() - 4, '+');
@@ -316,14 +376,4 @@ fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<u
         });
     }
     (!found.is_empty()).then_some(l.end)
-}
-
-/// Whether the digits over `start..end`, which the text names as no phone,
-/// are a person's number by their layout and check.
-pub(super) fn is_checked(text: &str, start: usize, end: usize) -> bool {
-    let known = |f: Found| f.algorithm.is_some() && !f.needs_word;
-    matches!(named_in_sentence(text, start, end), None | Some(Named::Other(_)))
-        && !is_a_thing(text, start)
-        && (finnish(text, start).is_some_and(|(e, _)| e == end)
-            || read(text, start).filter(|l| l.end == end).is_some_and(|l| candidates(&l).any(known)))
 }

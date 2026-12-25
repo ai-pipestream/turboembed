@@ -1,24 +1,28 @@
-MASKED	Mój PESEL to 44051401359. Mitt personnummer är 811228-9874. Mit CPR-nummer er 070761-4285.
+MASKED	Mój PESEL to 44051401359. Mitt personnummer är 811228-9874. Mit CPR-nummer er ******-****.
 Fødselsnummeret mitt er 15044560191. Henkilötunnukseni on 131052-308T. Mijn BSN is 111222333.
 Il mio codice fiscale è RSSMRA85T10A562S. Moje rodné číslo je 736028/5163.
-Mit CPR-nummer er 320161-4285, kunde ******-****, klant 111222333, PESEL 44051401358.
+Mit CPR-nummer er ******-****, kunde ******-****, klant 111222333, PESEL 44051401358.
 
-MASK_ALL	Mój PESEL to 44051401359. Mitt personnummer är 811228-9874. Mit CPR-nummer er 070761-4285.
+MASK_ALL	Mój PESEL to 44051401359. Mitt personnummer är 811228-9874. Mit CPR-nummer er ###########.
 Fødselsnummeret mitt er 15044560191. Henkilötunnukseni on 131052-308T. Mijn BSN is 111222333.
 Il mio codice fiscale è RSSMRA85T10A562S. Moje rodné číslo je 736028/5163.
-Mit CPR-nummer er 320161-4285, kunde ###########, klant 111222333, PESEL 44051401358.
+Mit CPR-nummer er ###########, kunde ###########, klant 111222333, PESEL 44051401358.
 
-REWRITE	pseudonymize	OK	Mój PESEL to 44051401359. Mitt personnummer är 811228-9874. Mit CPR-nummer er 070761-4285.
+REWRITE	pseudonymize	OK	Mój PESEL to 44051401359. Mitt personnummer är 811228-9874. Mit CPR-nummer er PHONE-1.
 Fødselsnummeret mitt er 15044560191. Henkilötunnukseni on 131052-308T. Mijn BSN is 111222333.
 Il mio codice fiscale è RSSMRA85T10A562S. Moje rodné číslo je 736028/5163.
-Mit CPR-nummer er 320161-4285, kunde PHONE-1, klant 111222333, PESEL 44051401358.
+Mit CPR-nummer er PHONE-2, kunde PHONE-1, klant 111222333, PESEL 44051401358.
 
-LABEL	pseudonymize	305	316	305	312	PHONE-1
-REWRITE	hmac	OK	Mój PESEL to 44051401359. Mitt personnummer är 811228-9874. Mit CPR-nummer er 070761-4285.
+LABEL	pseudonymize	80	91	80	87	PHONE-1
+LABEL	pseudonymize	286	297	282	289	PHONE-2
+LABEL	pseudonymize	305	316	297	304	PHONE-1
+REWRITE	hmac	OK	Mój PESEL to 44051401359. Mitt personnummer är 811228-9874. Mit CPR-nummer er PHONE-6a935042b26de21b.
 Fødselsnummeret mitt er 15044560191. Henkilötunnukseni on 131052-308T. Mijn BSN is 111222333.
 Il mio codice fiscale è RSSMRA85T10A562S. Moje rodné číslo je 736028/5163.
-Mit CPR-nummer er 320161-4285, kunde PHONE-6a935042b26de21b, klant 111222333, PESEL 44051401358.
+Mit CPR-nummer er PHONE-bfce8fbf64ed30ee, kunde PHONE-6a935042b26de21b, klant 111222333, PESEL 44051401358.
 
-LABEL	hmac	305	316	305	327	PHONE-6a935042b26de21b
-AUDIT	phone	1	1	PHONE-6a935042b26de21b
-AUDIT_REPORT	phone: 1 mentions, 1 distinct [PHONE-6a935042b26de21b]
+LABEL	hmac	80	91	80	102	PHONE-6a935042b26de21b
+LABEL	hmac	286	297	297	319	PHONE-bfce8fbf64ed30ee
+LABEL	hmac	305	316	327	349	PHONE-6a935042b26de21b
+AUDIT	phone	3	2	PHONE-6a935042b26de21b, PHONE-bfce8fbf64ed30ee
+AUDIT_REPORT	phone: 3 mentions, 2 distinct [PHONE-6a935042b26de21b, PHONE-bfce8fbf64ed30ee]

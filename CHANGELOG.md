@@ -1069,7 +1069,9 @@ In what a release holds:
   number near it. In a text with several numbers each takes the word that
   belongs to it, before it or after it (`123456789 (passport), 44051401359
   (PESEL)`), and digits after a word such as `Serial` or `Batch` are none of
-  these kinds. The configuration hash of the
+  these kinds unless they have their own word too. The other kinds are found
+  as before, but for a `phone` with no `+` on the digits of such a number,
+  which gives way to it in packs that have these kinds. The configuration hash of the
   `eu-identity` and `all-structured` packs changes, and a caller's own kind
   with one of these names has to be renamed (#5075).
 
@@ -1349,10 +1351,11 @@ In what a release holds:
   a passport label are a `passport-number` unless they are a date (#5075).
 - PII: a `phone` may have eight or nine digits right after a word for a
   phone (`Tlf. 22 55 01 23`, `Telefon: 601 555 012`, `Puh. 09 555 0123`).
-  Such a number used to be missed, or to be an `fr-siren` or `aba-routing`
-  when it passed their check. `Mit CPR-nummer er 320161-4285` is no `phone`
-  any more, nor are other digits laid out as a birth date and a serial
-  number after a word for a person's number (#5075).
+  Such a number used to be missed. Where it passes the check of an
+  `fr-siren` or `aba-routing` it stays that kind (#5075).
+- PII: a word of more than 128 bytes ends the search for the label of a
+  number, also a long token and some 43 characters of text without spaces.
+  The work grew with the square of such text before (#5075).
 - PII: `street-address` finds Swedish, Danish, Norwegian and Finnish streets
   by their ending (`Storgatan 5`, `Østergade 12`, `Karl Johans gate 22`,
   `Hämeenkatu 12 A 4`), Polish ones after `ul.`, `al.` or `pl.` (`ul. Długa

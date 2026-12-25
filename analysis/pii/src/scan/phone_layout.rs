@@ -23,12 +23,10 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::PiiKind;
 
-use super::persons::is_checked;
 use super::reference::is_reference;
 use crate::checksum::mod11::uk_nhs;
 use crate::window::{
-    TenDigits, default_labels, find_any_label, has_kind_label, is_one_of, names_a_person_too, names_ten_digits,
-    person_word_in_front, phone_or_nhs, word_in_front, words_after,
+    TenDigits, find_any_label, first_labels, has_first_label, is_one_of, phone_or_nhs, word_in_front, words_after,
 };
 
 /// The digits of one candidate and, as bit `n`, whether a separator or a
@@ -128,7 +126,7 @@ fn nine_in_the_middle(d: &[u8]) -> bool {
 }
 
 /// Words between a phone label and a number in no groups.
-pub(super) const BETWEEN: [&str; 38] = [
+pub(super) const BETWEEN: [&str; 17] = [
     "number",
     "no",
     "nr",
@@ -146,29 +144,6 @@ pub(super) const BETWEEN: [&str; 38] = [
     "us",
     "at",
     "on",
-    // Polish and Czech.
-    "numer",
-    "to",
-    "jest",
-    "do",
-    "mnie",
-    "nas",
-    "pod",
-    "na",
-    "kom",
-    "kom\u{f3}rkowy",
-    "\u{10d}\u{ed}slo",
-    "je",
-    "mi",
-    // Swedish, Danish, Norwegian and Finnish.
-    "\u{e4}r",
-    "er",
-    "mitt",
-    "mig",
-    "meg",
-    "oss",
-    "p\u{e5}",
-    "nro",
 ];
 
 impl Written<'_> {
@@ -206,7 +181,7 @@ impl Written<'_> {
     }
 
     /// `2002-07-31` and more digits.
-    fn starts_with_date(&self) -> bool {
+    pub(super) fn starts_with_date(&self) -> bool {
         let d = self.digits;
         let two = |at: usize| (d[at] - b'0') * 10 + d[at + 1] - b'0';
         self.breaks & 0x1fe == 1 << 4 | 1 << 6 | 1 << 8
@@ -242,12 +217,18 @@ impl Written<'_> {
     }
 
     /// Digits in no groups that a phone label right before them names, and
-    /// that a plan can have dialled: not a Unix time or a date with an hour.
+    /// that a plan can have.
     fn compact_phone(&self, text: &str, start: usize, end: usize) -> bool {
+        self.can_be_dialled() && !joined(text, start, end) && labelled_in_front(text, start)
+    }
+
+    /// Whether a plan can have these ten or eleven digits dialled: not a Unix
+    /// time or a date with an hour.
+    pub(super) fn can_be_dialled(&self) -> bool {
         let d = self.digits;
         let two = |at: usize| (d[at] - b'0') * 10 + d[at + 1] - b'0';
         let date = two(0) == 20 && matches!(two(4), 1..=12) && matches!(two(6), 1..=31);
-        let dialled = match (d.len(), d[0]) {
+        match (d.len(), d[0]) {
             (_, b'0') => d[1] != b'0',
             (10, b'1') => australian_service(d),
             (10, _) => !date,
@@ -255,8 +236,7 @@ impl Written<'_> {
             (11, b'1') => self.north_american() || d[1] >= b'3',
             (11, b'8') => true,
             _ => false,
-        };
-        dialled && !joined(text, start, end) && labelled_in_front(text, start, &[])
+        }
     }
 
     /// A label right before the number names another number of this many
@@ -266,10 +246,8 @@ impl Written<'_> {
     fn labelled_as_other(&self, text: &str, start: usize, end: usize) -> bool {
         const NHS: u32 = 1 << 3 | 1 << 6;
         const STEUER_ID: u32 = 1 << 2 | 1 << 5 | 1 << 8;
-        /// The birth date and the rest of a Nordic or Czech number.
-        const BIRTH_DATE: u32 = 1 << 6;
         let labelled = |kind| {
-            default_labels(kind).iter().any(|label| find_any_label(text, start, &[label.as_bytes()], true).is_some())
+            first_labels(kind).iter().any(|label| find_any_label(text, start, &[label.as_bytes()], true).is_some())
         };
         match (self.digits.len(), self.breaks & !1) {
             (10, NHS) => {
@@ -278,12 +256,6 @@ impl Written<'_> {
                         && phone_or_nhs(text, start, end) == Some(TenDigits::Nhs))
             }
             (11, STEUER_ID) => labelled(PiiKind::DeSteuerId),
-            // Right after the word a wrong date is a mistyped one.
-            (10 | 11, BIRTH_DATE) => {
-                person_word_in_front(text, start, self.digits.len(), &BETWEEN)
-                    || names_a_person_too(text, start, end)
-                    || is_checked(text, start, end)
-            }
             _ => false,
         }
     }
@@ -304,7 +276,7 @@ impl Written<'_> {
             || (self.no_single_digits()
                 && !self.starts_with_date()
                 && !follows_digits
-                && has_kind_label(text, Span::new(start as u32, end as u32), PiiKind::Phone));
+                && has_first_label(text, Span::new(start as u32, end as u32), PiiKind::Phone));
         laid_out && !is_reference(text, start, end)
     }
 }
@@ -316,9 +288,7 @@ pub(super) fn is_phone_not_nhs(text: &str, start: usize, end: usize) -> bool {
     let b = text.as_bytes();
     let digits: Vec<u8> = b[start..end].iter().copied().filter(u8::is_ascii_digit).collect();
     if end - start == digits.len() {
-        let northern = |(word, _): (&str, usize)| !word.eq_ignore_ascii_case("my") && !names_ten_digits(word);
-        return Written { digits: &digits, breaks: 0 }.compact_phone(text, start, end)
-            && !word_in_front(text, start, &BETWEEN).is_some_and(northern);
+        return Written { digits: &digits, breaks: 0 }.compact_phone(text, start, end);
     }
     !follows_digits(text, start)
         && phone_or_nhs(text, start, end) == Some(TenDigits::Phone)
@@ -328,20 +298,18 @@ pub(super) fn is_phone_not_nhs(text: &str, start: usize, end: usize) -> bool {
 /// Whether the last word before `start`, past words like `number is`, is a
 /// phone label of one word or `my number`. `contact` is none here: it names
 /// a record as often (`Contact 2025550143`).
-/// Neither is a word in `except`.
-pub(super) fn labelled_in_front(text: &str, start: usize, except: &[&str]) -> bool {
+fn labelled_in_front(text: &str, start: usize) -> bool {
     let Some((word, from)) = word_in_front(text, start, &BETWEEN) else { return false };
     let mine = || {
         word.eq_ignore_ascii_case("my")
             && words_after(&text[from + word.len()..], 1).first().is_some_and(|w| w.eq_ignore_ascii_case("number"))
     };
-    !is_one_of(word, except)
-        && ((!word.eq_ignore_ascii_case("contact") && is_one_of(word, default_labels(PiiKind::Phone))) || mine())
+    (!word.eq_ignore_ascii_case("contact") && is_one_of(word, first_labels(PiiKind::Phone))) || mine()
 }
 
 /// No other number stands next to `start..end`, on the same line and with
 /// only blanks between, and none before a slash (`2/6218 159054`).
-pub(super) fn apart(text: &str, start: usize, end: usize) -> bool {
+fn apart(text: &str, start: usize, end: usize) -> bool {
     let blank = [' ', '\t'];
     let digit = |c: char| c.is_ascii_digit();
     let before = text[..start].trim_end_matches(blank);

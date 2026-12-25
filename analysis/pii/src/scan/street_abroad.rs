@@ -20,7 +20,7 @@
 //!
 //! Swedish, Danish, Norwegian and Finnish addresses are in
 //! [`super::street_north`], Polish and Czech ones in
-//! [`super::street_slavic`].
+//! [`super::street_slavic`]. They are of the second pass ([`find_more`]).
 
 use super::address::{capitalized, space};
 use super::{street_north, street_slavic};
@@ -201,20 +201,31 @@ pub(super) fn space_before(text: &str, end: usize) -> Option<usize> {
 }
 
 /// The address whose house number starts at `start`: where it starts and
-/// ends. `Via Sant'Agata 5` ends like a Norwegian street, so the kinds of
-/// street in front of a name come first, but for `av`, which is `of` in
-/// Swedish and Norwegian.
+/// ends.
 pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
-    let end = house(text, start);
-    let west = end.and_then(|end| west(text, start, end));
-    let other = || {
-        let at = space_before(text, start).filter(|&at| !in_running_text(&text[..at]))?;
-        end.and_then(|end| street_north::find(text, start, end, at)).or_else(|| street_slavic::find(text, start, at))
-    };
-    match west {
-        Some((from, _)) if text[from..].starts_with("av ") => other().or(west),
-        found => found.or_else(other),
+    let end = house(text, start)?;
+    let digits = &text[start..end];
+    let postal = postal_city(text, end);
+    if let Some(end) = french(text, start, end) {
+        return Some((start, end));
     }
+    let at = space_before(text, start).or_else(|| text[..start].ends_with(['\u{ba}', '#']).then_some(start))?;
+    let from = if like_a_year(digits) && !postal {
+        None
+    } else {
+        german(text, at, digits, end, postal)
+            .or_else(|| german_preposition(text, at, digits, end, postal))
+            .or_else(|| english(text, at, digits, end))
+            .or_else(|| romance(text, at, end, postal))
+    }?;
+    Some((from, end))
+}
+
+/// The same in the languages of the second pass.
+pub(super) fn find_more(text: &str, start: usize) -> Option<(usize, usize)> {
+    let at = space_before(text, start).filter(|&at| !in_running_text(&text[..at]))?;
+    let north = house(text, start).and_then(|end| street_north::find(text, start, end, at));
+    north.or_else(|| street_slavic::find(text, start, at))
 }
 
 /// Whether `before` ends in two words in lower case, or in one that starts the
@@ -233,26 +244,6 @@ fn in_running_text(before: &str) -> bool {
         }
         _ => false,
     }
-}
-
-/// The same in the countries of this module, for the house number over
-/// `start..end`.
-fn west(text: &str, start: usize, end: usize) -> Option<(usize, usize)> {
-    let digits = &text[start..end];
-    let postal = postal_city(text, end);
-    if let Some(end) = french(text, start, end) {
-        return Some((start, end));
-    }
-    let at = space_before(text, start).or_else(|| text[..start].ends_with(['\u{ba}', '#']).then_some(start))?;
-    let from = if like_a_year(digits) && !postal {
-        None
-    } else {
-        german(text, at, digits, end, postal)
-            .or_else(|| german_preposition(text, at, digits, end, postal))
-            .or_else(|| english(text, at, digits, end))
-            .or_else(|| romance(text, at, end, postal))
-    }?;
-    Some((from, end))
 }
 
 /// `12 rue de la Paix`: the end of the name after the number.
@@ -472,4 +463,20 @@ fn plain_end(text: &str, end: usize, postal: bool) -> bool {
     postal
         || next
             .is_none_or(|w| (capitalized(w) && !w.starts_with(|c: char| c.is_ascii_digit())) || is_one_of(w, &GOES_ON))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_running_text;
+
+    #[test]
+    fn two_words_in_lower_case_or_one_that_starts_the_line() {
+        for text in ["end", "the end", "At the end of", "first line\nend", "Line\nthe end"] {
+            assert!(in_running_text(text), "{text}");
+        }
+        for text in ["", "End", "The end", "Kungsgatan", "ul. d\u{142}uga", "nr. end", "8 end", "Gatan  end", "line\n"]
+        {
+            assert!(!in_running_text(text), "{text}");
+        }
+    }
 }

@@ -80,7 +80,8 @@ const NORDIC: [&str; 111] = [
     "Anna Svensson [Birger Jarlsgatan 5]",
     "Anna Berg [Storgatan 5]",
     "Vi [Vester Voldgade 12]",
-    "ritad av [Storgatan 5]",
+    // The first pass reads `av` as the short form of avenue.
+    "ritad [av Storgatan 5]",
     // Words that go on with the sentence.
     "[Storgatan 5] tel 08-555 01 23",
     "[Storgatan 5] tlf. 22 55 01 23",

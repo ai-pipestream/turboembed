@@ -6,8 +6,9 @@
 //!   (`ddd ddd dddd` or ten bare digits, mod 11; not grouped ones the
 //!   text calls a phone, nor an order or reference number) and Steuer-IDs
 //!   (`dd ddd ddd ddd` or eleven bare digits, ISO 7064 MOD 11,10 with
-//!   the repetition rules). Neither where the sentence calls the digits
-//!   another country's number for a person ([`super::persons`]).
+//!   the repetition rules).
+//!
+//! The numbers that other registers give a person are in [`super::persons`].
 
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind, PiiKinds};
 
@@ -16,7 +17,6 @@ use super::phone_layout::is_phone_not_nhs;
 use super::reference::is_reference;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start};
-use crate::window::names_a_person;
 
 /// No letter or digit after `end`, and none of `joiners` going on with a
 /// digit.
@@ -129,7 +129,6 @@ fn scan_grouped(text: &str, groups: &[usize], kind: PiiKind, hits: &mut Hits) {
         match end {
             Some(end)
                 if valid(value)
-                    && !names_a_person(text, i, end)
                     && !(kind == PiiKind::UkNhs && (is_phone_not_nhs(text, i, end) || is_reference(text, i, end))) =>
             {
                 let algorithm =

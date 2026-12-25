@@ -69,14 +69,16 @@ impl LabelPolicy {
 mod labels;
 mod named;
 mod near;
+mod passes;
+mod sentence;
 
 use labels::default_label_phrases;
 pub use labels::default_labels;
-pub(crate) use named::{
-    Named, TenDigits, has_own_label, named_in_sentence, names_a_person, names_a_person_too, names_ten_digits,
-    person_word_in_front, phone_or_nhs,
-};
-pub(crate) use near::{find_imei_label, is_one_of, word_in_front};
+pub(crate) use named::{Named, named_despite, named_in_sentence};
+pub(crate) use near::{TenDigits, find_imei_label, is_one_of, phone_or_nhs, word_in_front};
+use passes::{first_label_phrases, split_label_phrases};
+pub(crate) use passes::{first_labels, is_added_label};
+pub(crate) use sentence::{starts_a_date, word_right_before};
 
 /// Default context-word window width (`N` words on either side) for `kind`:
 /// 1 for the strict-prefix kinds, 2 for passports and driver's licences
@@ -179,13 +181,19 @@ pub fn has_label(text: &str, span: Span, labels: &[&str], window_words: usize) -
 /// wins, then the earliest in `labels`.
 pub fn find_label(text: &str, span: Span, labels: &[&str], window_words: usize) -> Option<LabelMatch> {
     let phrases: Vec<Vec<&str>> = labels.iter().map(|l| words_after(l, usize::MAX)).filter(|p| !p.is_empty()).collect();
-    find_label_pre_split(text, span, &[], &phrases, window_words)
+    find_label_pre_split(text, span, [&[], &[]], &phrases, window_words)
 }
 
 /// Whether any default label for `kind` appears within [`default_window`]`(kind)`
 /// word tokens before `span.start` or after `span.end` in `text`.
 pub fn has_kind_label(text: &str, span: Span, kind: PiiKind) -> bool {
-    find_label_pre_split::<String>(text, span, default_label_phrases(kind), &[], default_window(kind)).is_some()
+    find_label_pre_split::<String>(text, span, split_label_phrases(kind), &[], default_window(kind)).is_some()
+}
+
+/// The same with the labels of [`first_labels`], which are the ones the scans
+/// of the first pass read.
+pub(crate) fn has_first_label(text: &str, span: Span, kind: PiiKind) -> bool {
+    find_label_pre_split::<String>(text, span, [first_label_phrases(kind), &[]], &[], default_window(kind)).is_some()
 }
 
 /// The byte span of `words[at..at + len]` in `text`, the text they are
@@ -196,45 +204,53 @@ fn words_span(text: &str, words: &[&str], at: usize, len: usize) -> Span {
     Span::new(offset(words[at]), offset(last) + last.len() as u32)
 }
 
+/// The first of the default labels or `extras` near `span`, and with neither
+/// near, one of the `more` default labels.
 fn find_label_pre_split<S: AsRef<str>>(
     text: &str,
     span: Span,
-    defaults: &[&[&str]],
+    [defaults, more]: [&[&[&str]]; 2],
     extras: &[Vec<S>],
     window_words: usize,
 ) -> Option<LabelMatch> {
-    if window_words == 0 || (defaults.is_empty() && extras.is_empty()) {
+    if window_words == 0 || (defaults.is_empty() && more.is_empty() && extras.is_empty()) {
         return None;
     }
     let (start, end) = (span.start as usize, span.end as usize);
     if start > end || end > text.len() || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
         return None;
     }
-    let max_len = defaults.iter().map(|p| p.len()).chain(extras.iter().map(Vec::len)).max().unwrap_or(0);
+    let max_len = defaults.iter().chain(more).map(|p| p.len()).chain(extras.iter().map(Vec::len)).max().unwrap_or(0);
     if max_len == 0 {
         return None;
     }
     let limit = window_words.saturating_add(max_len).saturating_sub(1);
-    let n_defaults = defaults.len() as u32;
+    let n_defaults = (defaults.len() + more.len()) as u32;
+    let matched = |text, words: &[&str], phrase, at, len| LabelMatch { span: words_span(text, words, at, len), phrase };
+    let one_of = |list: &[&[&str]], words: &[&str], from_end: bool| {
+        let mut near = list.iter().enumerate();
+        near.find_map(|(i, p)| phrase_at(words, p, window_words, from_end).map(|at| (i as u32, at, p.len())))
+    };
     let found = |words: &[&str], from_end: bool| {
-        defaults
-            .iter()
-            .enumerate()
-            .find_map(|(i, p)| phrase_at(words, p, window_words, from_end).map(|at| (i as u32, at, p.len())))
+        one_of(defaults, words, from_end)
             .or_else(|| {
                 extras.iter().enumerate().find_map(|(i, p)| {
                     phrase_at(words, p.as_slice(), window_words, from_end)
                         .map(|at| (n_defaults + i as u32, at, p.len()))
                 })
             })
-            .map(|(phrase, at, len)| LabelMatch { span: words_span(text, words, at, len), phrase })
+            .map(|(phrase, at, len)| matched(text, words, phrase, at, len))
     };
     let before = words_before(&text[..start], limit);
     if let Some(m) = found(&before, true) {
         return Some(m);
     }
     let after = words_after(&text[end..], limit);
-    found(&after, false)
+    let other = |words: &[&str], from_end| {
+        let (phrase, at, len) = one_of(more, words, from_end)?;
+        Some(matched(text, words, defaults.len() as u32 + phrase, at, len))
+    };
+    found(&after, false).or_else(|| other(&before, true)).or_else(|| other(&after, false))
 }
 
 /// Where `phrase` stands in `words` within `window_words` of the near end:
@@ -344,6 +360,8 @@ impl WindowConfig {
     /// The label for `kind` (default or caller-added) within `kind`'s
     /// configured window around `span`, or under the strict prefix rule
     /// and the IMEI's own when `kind` has no override.
+    /// A default label of the second pass counts where no other is near
+    /// ([`is_added_label`]).
     pub(crate) fn find_label(&self, text: &str, span: Span, kind: PiiKind) -> Option<LabelMatch> {
         match kind {
             PiiKind::CaSin | PiiKind::Bic if self.find(kind).is_none() => {
@@ -355,7 +373,7 @@ impl WindowConfig {
             _ => {}
         }
         let extras = self.find(kind).map_or(&[][..], |o| o.extra_phrases.as_slice());
-        find_label_pre_split(text, span, default_label_phrases(kind), extras, self.window_words(kind))
+        find_label_pre_split(text, span, split_label_phrases(kind), extras, self.window_words(kind))
     }
 
     pub(crate) fn fold_hash(&self, h: &mut turbo_analysis::Fnv1a) {

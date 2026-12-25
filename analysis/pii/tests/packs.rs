@@ -106,10 +106,14 @@ fn the_wide_pack_keeps_every_mention_of_the_narrow_ones() {
     let wide_default = rows(&wide(), &text);
     // The opt-in packs are not part of the wide one.
     for p in Pack::ALL.into_iter().filter(|p| !matches!(p, Pack::Dates | Pack::Money | Pack::Places)) {
+        // Digits that are a phone in a pack with no numbers of persons are one
+        // of those in the wide pack.
+        let persons =
+            |row: &Row| row.2 == "phone" && wide_parity.iter().any(|w| (w.0, w.1, w.2) == (row.0, row.1, "dk-cpr"));
         for row in rows(&pack(p).keeping_nested(), &text) {
-            assert!(wide_parity.contains(&row), "{}: {row:?}", p.name());
+            assert!(wide_parity.contains(&row) || persons(&row), "{}: {row:?}", p.name());
         }
-        for row in rows(&pack(p), &text) {
+        for row in rows(&pack(p), &text).into_iter().filter(|row| !persons(row)) {
             let nested = wide_default.iter().any(|w| w.0 <= row.0 && row.1 <= w.1 && (w.0 < row.0 || row.1 < w.1));
             assert!(wide_default.contains(&row) || nested, "{}: {row:?}", p.name());
         }

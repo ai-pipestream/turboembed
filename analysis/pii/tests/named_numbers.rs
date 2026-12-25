@@ -13,7 +13,6 @@
 mod support;
 
 use support::*;
-use turbo_pii::{Extractor, PiiKind};
 
 /// The kind and the text of each mention, with every rule on.
 fn found(text: &str) -> Vec<(String, &str)> {
@@ -65,12 +64,13 @@ fn digits_that_cannot_be_the_named_number_keep_their_kind() {
     ]);
 }
 
-/// Each word for an order or an invoice in the northern languages, Polish and
-/// Czech keeps ten digits from being a phone.
+/// A word for an order or an invoice in the northern languages, Polish and
+/// Czech keeps digits from being the number of a person, and takes no phone
+/// away.
 #[test]
 fn numbers_of_orders_and_invoices() {
-    let d = only(Extractor::Cursor, &[PiiKind::Phone]);
-    assert_eq!(kinds(&d, "Kod 812 555 0142"), ["phone"]);
+    let d = wide();
+    assert_eq!(kinds(&d, "Kod 811228-9874"), ["se-personnummer"]);
     for word in [
         "Faktura",
         "Numer faktury",
@@ -81,23 +81,28 @@ fn numbers_of_orders_and_invoices() {
         "Ordrenummer",
         "Objedn\u{e1}vka",
     ] {
-        assert_none(&d, &format!("{word} 812 555 0142"));
+        assert_none(&d, &format!("{word} 811228-9874"));
+        assert_eq!(kinds(&d, &format!("{word} 812 555 0142")), ["phone"], "{word}");
     }
 }
 
-/// The digits have the length and the date of the number that a word further
-/// off names, and the check of the one that the nearest word names.
+/// The digits have the length and the date of the number that one word names,
+/// and the check of the one that the other names. An NHS number is found as if
+/// there were no word for a person's number, and the nearest word says whether
+/// the digits are a person's number too.
 #[test]
 fn the_nearest_word_decides_where_both_fit() {
     let d = wide();
-    let found = |before: &str| {
+    let found = |before: &str, kind: &str| {
         let texts = (0..20_000).step_by(7).map(|n| format!("{before} 07076{n:05}"));
-        texts.filter(|text| kinds(&d, text).contains(&"uk-nhs")).count()
+        texts.filter(|text| kinds(&d, text).contains(&kind)).count()
     };
-    let labelled = found("NHS no");
+    let labelled = found("NHS no", "uk-nhs");
     assert!(labelled > 100, "{labelled}");
-    assert_eq!(found("CPR given, NHS no"), labelled);
-    assert_eq!(found("NHS patient, CPR"), 0);
+    assert_eq!(found("CPR given, NHS no", "uk-nhs"), labelled);
+    assert_eq!(found("NHS patient, CPR", "uk-nhs"), labelled);
+    assert_eq!(found("CPR given, NHS no", "dk-cpr"), 0);
+    assert!(found("NHS patient, CPR", "dk-cpr") > 1000);
 }
 
 #[test]

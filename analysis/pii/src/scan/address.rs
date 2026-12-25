@@ -137,7 +137,17 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
                 hits.add_text(text, start, end, PiiKind::StreetAddress, PiiEvidence::Shape);
                 i = end;
             }
-            None => i += 1,
+            None => {
+                if c.is_ascii_digit()
+                    && on_number_start(text, i)
+                    && let Some((start, end)) = street_abroad::find_more(text, i)
+                {
+                    hits.add_more(start, end, PiiKind::StreetAddress, PiiEvidence::Shape, |s| {
+                        s.push_str(&text[start..end]);
+                    });
+                }
+                i += 1;
+            }
         }
     }
 }

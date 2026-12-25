@@ -150,3 +150,122 @@ fn rejecting_detector_spans_preserves_earlier_reasons_and_other_detectors() {
         [Some(RejectReason::RulePrecedence), Some(RejectReason::LabelRequired), None]
     );
 }
+
+/// Digits long enough for the spans below, with a `+` at 40.
+const DIGITS: &str = "0000000000000000000000000000000000000000+0000000000";
+
+/// The candidates left after the first pass found `first` and the second
+/// `more`; `by` is the detector of the first.
+fn settled(by: &str, first: &[(u32, u32, PiiKind)], more: &[(u32, u32, PiiKind)]) -> Vec<(u32, u32, PiiKind)> {
+    let mut h = Hits::for_both_passes();
+    h.begin_detector(by, "1");
+    for &(start, end, kind) in first {
+        h.add(start as usize, end as usize, kind, PiiEvidence::Shape, |s| s.push('1'));
+    }
+    for &(start, end, kind) in more {
+        h.add_more(start as usize, end as usize, kind, PiiEvidence::Shape, |s| s.push('1'));
+    }
+    h.settle_added(DIGITS);
+    h.hits.iter().map(|h| (h.start, h.end, h.kind)).collect()
+}
+
+#[test]
+fn a_phone_gives_way_to_a_persons_number_and_to_no_other() {
+    use PiiKind::*;
+    let cursor = crate::scan::Extractor::Cursor.id();
+    let person = (10, 21, DkCpr);
+    for phone in [(10, 21, Phone), (4, 11, Phone), (20, 30, Phone), (12, 15, Phone)] {
+        assert_eq!(settled(cursor, &[phone], &[person]), [person], "{phone:?}");
+        assert_eq!(settled(cursor, &[phone], &[(10, 21, Card)]), [phone, (10, 21, Card)]);
+        // What a caller's list or extractor calls a phone stays one.
+        assert_eq!(settled("turbo-pii:deny-list", &[phone], &[person]), [phone, person]);
+    }
+    for beside in [(4, 10, Phone), (21, 30, Phone), (10, 21, UkNhs), (40, 51, Phone)] {
+        assert_eq!(settled(cursor, &[beside], &[person]), [beside, person], "{beside:?}");
+    }
+    // A phone with a `+` is one whatever the digits after it are.
+    assert_eq!(settled(cursor, &[(40, 51, Phone)], &[(41, 51, DkCpr)]), [(40, 51, Phone), (41, 51, DkCpr)]);
+    // A person's number inside a longer hit is not reported, so nothing goes.
+    let link = [(8, 25, Url), (22, 32, Phone), (10, 21, Phone)];
+    assert_eq!(settled(cursor, &link, &[(12, 24, DkCpr)]), [link[0], link[1], link[2], (12, 24, DkCpr)]);
+    // The longer of two hits that overlap counts to its end.
+    let two = [(8, 25, Url), (9, 12, Url), (22, 32, Phone)];
+    assert_eq!(settled(cursor, &two, &[(13, 24, DkCpr)]), [two[0], two[1], two[2], (13, 24, DkCpr)]);
+}
+
+#[test]
+fn a_second_reading_of_the_same_kind_goes() {
+    use PiiKind::*;
+    for kind in [StreetAddress, PassportNumber, Card] {
+        assert_eq!(
+            settled("test", &[(4, 12, kind)], &[(8, 14, kind), (12, 20, kind)]),
+            [(4, 12, kind), (12, 20, kind)]
+        );
+    }
+    assert_eq!(settled("test", &[(4, 12, StreetAddress)], &[(8, 14, Card)]), [(4, 12, StreetAddress), (8, 14, Card)]);
+}
+
+#[test]
+fn the_first_pass_alone_takes_nothing_from_the_second() {
+    let mut h = Hits::default();
+    h.begin_detector("test", "1");
+    h.add_more(0, 5, PiiKind::DkCpr, PiiEvidence::Shape, |_| panic!("not written"));
+    assert!(h.hits.is_empty());
+}
+
+/// A longer mention of the second pass does not hide one of the first, and one
+/// of the first hides both.
+#[test]
+fn an_added_mention_hides_none_of_the_first_pass() {
+    use PiiKind::*;
+    let mut h = Hits::for_both_passes();
+    h.begin_detector("test", "1");
+    let f = PiiEvidence::Shape;
+    h.add(4, 10, Phone, f, |s| s.push('1'));
+    h.add(20, 40, Url, f, |s| s.push('1'));
+    h.add(22, 30, Phone, f, |s| s.push('1'));
+    h.add_more(0, 12, StreetAddress, f, |s| s.push('1'));
+    h.add_more(2, 6, DkCpr, f, |s| s.push('1'));
+    h.add_more(24, 34, DkCpr, f, |s| s.push('1'));
+    let p = h.into_layer(false, ViewId::SOURCE);
+    let rows: Vec<_> = p.mentions().map(|m| (m.span.start, m.span.end, m.kind)).collect();
+    assert_eq!(rows, [(0, 12, StreetAddress), (4, 10, Phone), (20, 40, Url)]);
+}
+
+/// Both passes find one address: it is one of the first, which hides the phone
+/// in it, in whichever order they came.
+#[test]
+fn a_mention_of_both_passes_is_one_of_the_first() {
+    use PiiKind::*;
+    let mut h = Hits::for_both_passes();
+    h.begin_detector("test", "1");
+    let f = PiiEvidence::Shape;
+    h.add_more(0, 12, StreetAddress, f, |s| s.push('1'));
+    h.add(0, 12, StreetAddress, f, |s| s.push('1'));
+    h.add(4, 10, Phone, f, |s| s.push('1'));
+    let p = h.into_layer(false, ViewId::SOURCE);
+    let rows: Vec<_> = p.mentions().map(|m| (m.span.start, m.span.end, m.kind)).collect();
+    assert_eq!(rows, [(0, 12, StreetAddress)]);
+}
+
+/// A label of the second pass makes a candidate one of that pass where the
+/// kind needs a label, and only there.
+#[test]
+fn a_label_of_the_second_pass_makes_an_added_candidate() {
+    use PiiKind::{PassportNumber, Phone};
+    let added = |text: &str, kind: PiiKind, window: &WindowConfig| {
+        let mut h = Hits::for_both_passes();
+        h.begin_detector("test", "1");
+        let start = text.find(|c: char| c.is_ascii_digit()).unwrap();
+        h.add(start, start + 9, kind, PiiEvidence::Shape, |s| s.push('1'));
+        h.apply_label_policy(0, text, window);
+        (h.hits[0].added, h.hits[0].label.is_some())
+    };
+    let mut window = WindowConfig::default();
+    assert_eq!(added("paszport 123456789", PassportNumber, &window), (true, true));
+    assert_eq!(added("passport 123456789", PassportNumber, &window), (false, true));
+    // The label of the first pass counts where both are near.
+    assert_eq!(added("paszport 123456789 passport", PassportNumber, &window), (false, true));
+    window.set_policy(Phone, LabelPolicy::Boosts);
+    assert_eq!(added("telefonu 601555012", Phone, &window), (false, true));
+}

@@ -46,6 +46,7 @@ use std::sync::Arc;
 use turbo_analysis_layers::{CustomKinds, PiiKind, PiiKinds};
 
 use crate::hits::{Hits, PiiSink};
+use crate::window::WindowConfig;
 
 /// One OpenNLP extractor class, or a caller-defined extractor named by
 /// the caller.
@@ -218,6 +219,9 @@ impl Extractor {
         }
     }
 }
+
+/// The kinds that are the number a register gives a person.
+pub(crate) const PERSON_NUMBERS: PiiKinds = persons::KINDS;
 
 /// The version the built-in scanners and deny lists record on their
 /// mentions: this crate's.
@@ -483,6 +487,17 @@ impl Scanner {
             Extractor::City => city::scan(text, hits),
             Extractor::Custom(_) => {}
         }
+    }
+}
+
+/// Runs what comes last in the second pass, over `scanners` that have run:
+/// phones of eight and nine digits where nothing else was found.
+pub(crate) fn scan_last(scanners: &[Scanner], text: &str, window: &WindowConfig, hits: &mut Hits) {
+    let finds = |extractor: Extractor, kind: PiiKind| {
+        scanners.iter().any(|s| s.extractor() == extractor && s.kinds().contains(kind))
+    };
+    if finds(Extractor::Cursor, PiiKind::Phone) {
+        phone_short::scan(text, window, finds(Extractor::PhoneExtension, PiiKind::PhoneExtension), hits);
     }
 }
 

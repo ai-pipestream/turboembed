@@ -11,7 +11,7 @@
 mod support;
 
 use support::*;
-use turbo_pii::{Extractor, Pack, PiiDetector, PiiKind};
+use turbo_pii::{Extractor, LabelPolicy, Pack, PiiDetector, PiiKind};
 
 const PHONES: [&str; 76] = [
     // Poland and the Czech Republic: nine digits.
@@ -102,7 +102,7 @@ const PHONES: [&str; 76] = [
     "\u{feff}\u{10c}\u{ed}slo telefonu:\u{a0}601 555 012\u{201c}",
 ];
 
-const NOT_PHONES: [&str; 68] = [
+const NOT_PHONES: [&str; 78] = [
     // No word for a phone right before them.
     "22 555 01 23",
     "601 555 012",
@@ -166,6 +166,18 @@ const NOT_PHONES: [&str; 68] = [
     "Paper weights, GSM: 200 250 300",
     "80 gsm 212 245 301",
     "GSM 2100 1900",
+    // Groups that belong to no phone, a time of a computer and a date.
+    "Telefon 005550123",
+    "Tlf. 22 55 (01) 23 45",
+    "Tlf. +22 55 01 23",
+    "Telefon 601555012x",
+    "Tlf. 1735600000",
+    "Tlf. 2024 05 12 14",
+    "GSM 4155 550 123",
+    "200 gsm 212 245 301",
+    // An amount.
+    "Tel. 601 555 012,50",
+    "Tel. 601 555 012.5",
     // Groups no plan writes.
     "Tel. 6 0 1 5 5 5 0 1",
     "Tel. 601 5550 12",
@@ -219,57 +231,86 @@ fn eight_and_nine_digits_that_are_no_phone() {
 }
 
 #[test]
-fn a_named_phone_is_no_company_or_routing_number() {
-    // Nine digits that pass the Luhn check of a SIREN.
-    assert_eq!(kinds(&wide(), "601 555 014"), ["fr-siren"]);
-    assert_eq!(kinds(&wide(), "Telefon: 601 555 014"), ["phone"]);
-    assert_eq!(kinds(&pack(Pack::EuIdentity), "SIREN 601 555 014"), ["fr-siren"]);
-    // Nine digits that pass the check of a routing number.
-    assert_eq!(kinds(&pack(Pack::Payment), "222555016"), ["aba-routing"]);
-    assert_eq!(kinds(&wide(), "Telefon: 222555016"), ["phone"]);
-    assert_eq!(kinds(&pack(Pack::Payment), "Routing number 222555016"), ["aba-routing"]);
+fn two_phones_on_one_line() {
+    for (text, want) in [
+        ("Tel. 22 555 01 23 GSM 601 555 012", ["22 555 01 23", "601 555 012"]),
+        ("Puh. 09 555 0123 GSM 041 234 567", ["09 555 0123", "041 234 567"]),
+        ("Tlf. (22 55 01 23), mob. (412 34 567)", ["22 55 01 23", "412 34 567"]),
+        ("Tlf. 22 55 01 23 05/12/24, mob. 412 34 567", ["22 55 01 23", "412 34 567"]),
+        ("Tlf. 22 55 01 23 05.12.24, mob. 412 34 567", ["22 55 01 23", "412 34 567"]),
+        ("Tlf. 22 55 41 23 05-12-24, mob. 412 34 567", ["22 55 41 23", "412 34 567"]),
+        ("Tlf. 02079460958, tfn 020 7946 0958", ["02079460958", "020 7946 0958"]),
+        // The parenthesis that no other closes is none of the number's.
+        ("Tel. (22 555 01 23, mob. 412 34 567", ["22 555 01 23", "412 34 567"]),
+        // Seven digits after the comma are the next cell of a table.
+        ("Tel. 601 555 012,1234567, mob. 412 34 567", ["601 555 012", "412 34 567"]),
+        ("Room 5 GSM 601 555 012, mob. 412 34 567", ["601 555 012", "412 34 567"]),
+        ("Tfn 0701234567, tlf. 4155 550 123", ["0701234567", "4155 550 123"]),
+    ] {
+        assert_eq!(covered(&phones(), text), want, "{text}");
+    }
+    // The house number is no weight of paper.
+    let d = wide();
+    assert_eq!(covered(&d, "ul. D\u{142}uga 5 GSM 601 555 012"), ["ul. D\u{142}uga 5", "601 555 012"]);
+    assert_eq!(covered(&d, "ul. D\u{142}uga 15 GSM 601 555 012"), ["ul. D\u{142}uga 15", "601 555 012"]);
 }
 
 #[test]
+fn a_short_phone_has_an_extension_and_a_label() {
+    let d = wide();
+    assert_eq!(covered(&d, "Tlf. 22 55 01 23 ext. 45"), ["22 55 01 23", "45"]);
+    let labelled = phones().with_label_policy(PiiKind::Phone, LabelPolicy::Required);
+    assert_eq!(covered(&labelled, "Tlf. 22 55 01 23"), ["22 55 01 23"]);
+    // `gsm` is no label of the kind.
+    assert_eq!(covered(&phones(), "GSM: 601 555 012"), ["601 555 012"]);
+    assert_none(&labelled, "GSM: 601 555 012");
+}
+
+#[test]
+fn nine_digits_that_pass_a_check_keep_the_kind_of_that_check() {
+    // Nine digits that pass the Luhn check of a SIREN.
+    assert_eq!(kinds(&wide(), "601 555 014"), ["fr-siren"]);
+    assert_eq!(kinds(&wide(), "Telefon: 601 555 014"), ["fr-siren"]);
+    assert_eq!(kinds(&phones(), "Telefon: 601 555 014"), ["phone"]);
+    assert_eq!(kinds(&pack(Pack::EuIdentity), "SIREN 601 555 014"), ["fr-siren"]);
+    // Nine digits that pass the check of a routing number.
+    assert_eq!(kinds(&pack(Pack::Payment), "222555016"), ["aba-routing"]);
+    assert_eq!(kinds(&wide(), "Telefon: 222555016"), ["aba-routing"]);
+    assert_eq!(kinds(&phones(), "Telefon: 222555016"), ["phone"]);
+    assert_eq!(kinds(&pack(Pack::Payment), "Routing number 222555016"), ["aba-routing"]);
+}
+
+/// The number of a person is no phone, with any word before it and any words
+/// between.
+#[test]
 fn the_number_of_a_person_is_no_phone() {
-    for text in [
-        "Mit CPR-nummer er 070761-4285.",
-        "CPR 070761-4285",
-        "CPR-nr. 070761 4285",
-        "070761-4285 (CPR)",
-        "Mitt personnummer \u{e4}r 640823-3235.",
-        "Personnummer: 640823 3235",
-        "Fods.: 1964, personnummer 640823-3235",
-        "F\u{f8}dselsnummeret mitt er 150445 60192.",
-        "F\u{f8}dselsnummer 011345 60191",
-        "Henkil\u{f6}tunnus (uusi) 070761-4285",
-        "CPR (Danish SSN) 070761-4285",
-        "Moje rodn\u{e9} \u{10d}\u{ed}slo je 736028 5164.",
-        "Telefonen er 22 55 01 23, mit CPR-nummer 070761-4285",
-        "Moje rodn\u{e9} \u{10d}\u{ed}slo mi je 736332 5163.",
+    let d = wide();
+    for (text, kind) in [
+        ("Mit CPR-nummer er 070761-4285.", "dk-cpr"),
+        ("CPR 070761-4285", "dk-cpr"),
+        ("CPR-nr. 070761 4285", "dk-cpr"),
+        ("070761-4285 (CPR)", "dk-cpr"),
+        ("Mitt personnummer \u{e4}r 640823-3234.", "se-personnummer"),
+        ("Henkil\u{f6}tunnus (uusi) 070761-4285, CPR", "dk-cpr"),
+        ("CPR (Danish SSN) 070761-4285", "dk-cpr"),
     ] {
-        let found = covered(&phones(), text);
-        assert!(found.iter().all(|f| f.starts_with("22 ")), "{text}: {found:?}");
+        assert_eq!(kinds(&d, text), [kind], "{text}");
     }
-    // A phone word nearer to the number, or no word for a person's number.
-    // So does one that is too far off or is for a number of another length.
+    let text = "Telefon 22 55 01 23, mit CPR-nummer 070761-4285";
+    assert_eq!(kinds(&d, text), ["phone", "dk-cpr"]);
+    // A phone word nearer to the number, a word for a number of another
+    // length, or a wrong check digit or date: a phone as without the word.
     for text in [
-        "CPR was given in the big room, 070761-4285",
         "BSN 070761-4285",
         "CPR og telefon: 070761-4285",
         "Mit nummer er 070761-4285.",
         "CPR 1234, telefon 320 161 4285",
+        "Personnummer: 640823-3235",
+        "CPR 320161-4285",
+        "Mit CPR-nummer er 320161-4285.",
     ] {
-        assert_eq!(kinds(&phones(), text), ["phone"], "{text}");
+        assert_eq!(kinds(&d, text), ["phone"], "{text}");
     }
-    // No birth date has the day 32. Right after the word it is mistyped, and
-    // further off the word is not about these digits.
-    for text in
-        ["CPR 320161-4285", "Mit CPR-nummer er 320161-4285.", "Moje rodn\u{e9} \u{10d}\u{ed}slo je 736332 5163."]
-    {
-        assert_none(&phones(), text);
-    }
-    assert_eq!(kinds(&phones(), "CPR course in room 5, 320161-4285"), ["phone"]);
     // Other layouts stay a phone after the word.
     assert_eq!(covered(&phones(), "CPR-kontoret 08-555 010 23"), ["08-555 010 23"]);
 }

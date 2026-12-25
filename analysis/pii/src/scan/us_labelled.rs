@@ -10,9 +10,10 @@
 //!   number is a `passport-number`.
 //! - Passports of other countries (`passport-number`): the layouts in
 //!   [`passport_abroad`], read only with a passport label in the word
-//!   window. The label may be German, French, Spanish, Italian, Portuguese,
-//!   Dutch, Polish, Swedish, Danish, Norwegian, Finnish or Czech. Eight
-//!   digits need it before them and must not be a date.
+//!   window. The label may be German, French, Spanish, Italian, Portuguese
+//!   or Dutch. The second pass adds Polish, Swedish, Danish, Norwegian,
+//!   Finnish and Czech labels, and eight digits, which need the label before
+//!   them and must not be a date.
 //! - Driver's licences (`us-drivers-licence`): the shapes the states issue,
 //!   taken together: seven to thirteen digits, one or two capital letters
 //!   and four to fourteen digits, or two digits, three capitals and five
@@ -30,7 +31,8 @@ use super::phone_short::like_a_date;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start, on_word_start};
 use crate::window::{
-    default_labels, default_window, find_any_label, find_label, has_kind_label, words_after, words_before,
+    default_labels, default_window, find_any_label, find_label, first_labels, has_first_label, has_kind_label,
+    words_after, words_before,
 };
 
 /// The USPS codes of the states, the District of Columbia, the
@@ -79,14 +81,16 @@ pub(crate) fn scan(text: &str, kinds: PiiKinds, hits: &mut Hits) {
                 hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
             }
         }
-        if want_passport
-            && end - i == value.len()
-            && !passport_shape(&value, letters)
-            && ((passport_abroad(&value, letters)
-                && has_kind_label(text, Span::new(i as u32, end as u32), PiiKind::PassportNumber))
-                || (eight_digits(&value) && passport_label_before(text, i, end)))
-        {
-            hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
+        if want_passport && end - i == value.len() && !passport_shape(&value, letters) {
+            let span = Span::new(i as u32, end as u32);
+            let abroad = passport_abroad(&value, letters);
+            if abroad && has_first_label(text, span, PiiKind::PassportNumber) {
+                hits.add(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
+            } else if (abroad && has_kind_label(text, span, PiiKind::PassportNumber))
+                || (eight_digits(&value) && passport_label_before(text, i, end))
+            {
+                hits.add_more(i, end, PiiKind::PassportNumber, PiiEvidence::Shape, |s| s.push_str(&value));
+            }
         }
         if want_licence && licence_shape(&value, letters, digits) {
             hits.add(i, end, PiiKind::UsDriversLicence, PiiEvidence::Shape, |s| s.push_str(&value));
@@ -186,7 +190,7 @@ fn passport_label_before(text: &str, start: usize, end: usize) -> bool {
 /// in capitals only (`give us passport 538194027`).
 fn passport_of_the_us(text: &str, start: usize, end: usize) -> bool {
     let span = Span::new(start as u32, end as u32);
-    let (labels, window) = (default_labels(PiiKind::PassportNumber), default_window(PiiKind::PassportNumber));
+    let (labels, window) = (first_labels(PiiKind::PassportNumber), default_window(PiiKind::PassportNumber));
     let Some(label) = find_label(text, span, labels, window) else { return false };
     let named = |words: &[&str]| match words {
         ["US" | "USA" | "U.S" | "U.S.A"] => true,

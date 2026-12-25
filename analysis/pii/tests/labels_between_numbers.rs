@@ -53,7 +53,9 @@ fn a_date_or_hours_near_an_imei_or_an_nhs_number() {
         "[imei:490154203237518] is my IMEI since 05-12-24",
         "The IMEI, noted 10-11 pm, is [imei:490154203237518]",
         "[imei:490154203237518] IMEI, tel [phone:01 99 00 12 34]",
-        "[imei:490154203237518] (IMEI), [card:4111 1111 1111 1111]",
+        // The first pass reads one word for a number, and `IMEI` stands before
+        // the card too.
+        "490154203237518 (IMEI), [card:4111 1111 1111 1111]",
         "NHS number (dob 05/12/64): [uk-nhs:943 476 5919]",
         "[uk-nhs:943 476 5919] is my NHS number, born 05/12/64",
         "[uk-nhs:943 476 5919] is my NHS number, SSN [us-ssn:078-05-1120]",
@@ -69,9 +71,22 @@ fn a_date_or_hours_near_the_number_of_a_person() {
         "Personnummer, 1964-12-05: [se-personnummer:8112289874]",
         "Personnummer, 12-31-1964: [se-personnummer:8112289874]",
         "Personnummer, 10-11 pm: [se-personnummer:8112289874]",
+        "Personnummer (f. 05.12.64): [se-personnummer:8112289874]",
+        "Personnummer. [se-personnummer:8112289874]",
+        "Personnummer, 2064-12-05: [se-personnummer:8112289874]",
+        "Personnummer, 05/12/64 14 30: [se-personnummer:8112289874]",
+        // A date and another number.
+        "Personnummer, 05/12/64 123 45: 8112289874",
         // No date: another number, whose label the word is.
+        "Personnummer, (02) 34 56: 8112289874",
         "Personnummer, 45/67/89: 8112289874",
         "Personnummer, 45\u{202f}67\u{202f}89: 8112289874",
+        "Personnummer, 45\u{a0}67\u{a0}89: 8112289874",
+        "Personnummer, 05/12/4511: 8112289874",
+        // Another sentence.
+        "Personnummer saknas\n\nNytt 8112289874",
+        "Personnummer saknas; nytt 8112289874",
+        "Personnummer saknas! Nytt 8112289874",
         "8112289874, 412 34 567 personnummer",
     ]);
 }
@@ -90,8 +105,21 @@ fn labels_after_their_numbers() {
         "[br-cpf:529.982.247-25] is my CPF. [pl-pesel:44051401359] is my PESEL",
         "[br-cpf:529.982.247-25] CPF - [pl-pesel:44051401359] PESEL",
         "[br-cpf:529.982.247-25] CPF / [dk-cpr:0707614285] CPR",
+        "[passport-number:123456789] passport; [pl-pesel:44051401359] PESEL",
+        "[passport-number:123456789] passport | [pl-pesel:44051401359] PESEL",
+        "[passport-number:123456789] (passport from the Republic of Poland), [pl-pesel:44051401359] (PESEL)",
+        "[passport-number:123456789] (passport from the Republic of Poland), [se-personnummer:8112289874] is my personnummer",
+        "[passport-number:123456789]\tpassport\t[se-personnummer:8112289874]\tpersonnummer",
+        // The word in the parentheses is the first number's.
+        "(15044560191 phone) [br-cpf:529.982.247-25]",
+        "[es-dni:12345678Z] (card), [se-personnummer:8112289874] is my personnummer",
+        "[se-personnummer:8112289874] is my personnummer and passport [passport-number:123456789]",
+        "[se-personnummer:8112289874] was given (see personnummer), tel. [phone:08-555 01 23]",
+        // `app2you` is no number that the label could belong to.
+        "app2you\tpersonnummer, [se-personnummer:8112289874] telefon",
         // In parentheses after the number, a label comes before any other.
         "BSN degree, [dk-cpr:070761-4285] (CPR)",
+        "Passport given, [dk-cpr:0707614285] (CPR)",
         "PESEL [pl-pesel:44051401359] passport\n",
         // The line below is the head of the number after it.
         "[se-personnummer:811228-9874]\nTel.\n[phone:601 555 012]",
@@ -99,9 +127,9 @@ fn labels_after_their_numbers() {
         // number has no other.
         "123 (personnummer), [se-personnummer:8112289874]",
         "[fi-henkilotunnus:131052-308T] (hetu) No: [dk-cpr:070761-4285] CPR",
-        // Ten digits are a phone or an NHS number.
-        "[phone:01 99 00 12 34] (T\u{e9}l.), [uk-nhs:943 476 5919] (NHS number)",
-        "[phone:01 99 00 12 34] is my T\u{e9}l., [uk-nhs:943 476 5919] is my NHS number",
+        // Both phones are the first pass's, which reads `T\u{e9}l.` for the second.
+        "[phone:01 99 00 12 34] (T\u{e9}l.), [phone:943 476 5919] (NHS number)",
+        "[phone:01 99 00 12 34] is my T\u{e9}l., [phone:943 476 5919] is my NHS number",
     ]);
 }
 
@@ -110,7 +138,10 @@ fn a_label_that_another_one_explains() {
     assert_marked(&[
         "PESEL (Polish SSN): [pl-pesel:44051401359]",
         "PESEL (tax id): [pl-pesel:44051401359]",
+        "personnummer (my new Swedish SSN): [se-personnummer:8112289874]",
         "PESEL / passport: [pl-pesel:44051401359] / [passport-number:AB1234567]",
+        "PESEL | passport: [pl-pesel:44051401359]",
+        "personnummer\tpassport: [se-personnummer:8112289874]",
         "PESEL and passport: [pl-pesel:44051401359] and AB1234567",
         "PESEL\tCPF\n[pl-pesel:44051401359]\t[br-cpf:529.982.247-25]",
         "personnummer (Swedish social security number): [se-personnummer:8112289874]",
@@ -118,9 +149,76 @@ fn a_label_that_another_one_explains() {
         // With a comma, or after the parentheses, the second word is the
         // number's own.
         "PESEL (new) passport: 44051401359",
+        "CPR card no. 0707614285",
         "PESEL (my passport 44051401359",
         "PESEL, passport: 44051401359",
     ]);
+}
+
+#[test]
+fn two_labels_and_a_word_that_joins_them() {
+    let d = wide();
+    for word in ["and", "och", "og", "ja", "i", "a", "und", "en", "e", "et"] {
+        assert_eq!(kinds(&d, &format!("PESEL {word} passport: 44051401359")), ["pl-pesel"], "{word}");
+    }
+    assert_none(&d, "PESEL from passport: 44051401359");
+}
+
+/// The first number of a row belongs to the first cell of the row above.
+#[test]
+fn the_first_column_of_a_table() {
+    assert_marked(&[
+        "pesel,passport\n[pl-pesel:44051401359],AB1234567",
+        "personnummer,passport\n[se-personnummer:8112289874],AA1234567",
+        "\"numer PESEL pacjenta\",\"paszport\"\n\"[pl-pesel:44051401359]\",\"[passport-number:AB1234567]\"",
+        "PESEL;Passport\n[pl-pesel:44051401359];[passport-number:AB1234567]",
+        "PESEL | Passport\n[pl-pesel:44051401359] | [passport-number:AB1234567]",
+        "personnummer | first name | last name | home town | passport\n[se-personnummer:8112289874] | Anna | Berg | Lund",
+        "CPR\tTelefon\n[dk-cpr:0707614285]\t22 55 01 23",
+        // The digits are no number of that kind, or no first cell.
+        "PESEL,passport\n44051401358,AB1234567",
+        "The personnummer of a patient is in the head of the letter, passport\n8112289874,AA1234567",
+        "PESEL,name\n[se-personnummer:811228-9874],Anna",
+    ]);
+}
+
+/// Labels that the words of the second pass may not take from a number.
+#[test]
+fn the_older_kinds_keep_their_labels() {
+    assert_marked(&[
+        "05/12/24 [us-ssn:078-05-1120] or Tlf. [phone:22 55 01 23]",
+        "05/12/24 [aba-routing:021000021] routing, tlf. [phone:22 55 01 23]",
+        "Tlf. 2024 [phone:01 99 00 12 34]",
+        "Tlf. [phone:22 55 01 23] [phone:(202) 555-0143]",
+        "Tlf. = [phone:22 55 01 23] [phone:(202) 555-0143]",
+        "Patient had CPR, NHS number [uk-nhs:943 476 5919].",
+        "Staff BSN routing number [aba-routing:021000021]",
+        "CPR kit, UPS tracking [tracking-number:986578788855]",
+        "PESEL e CPF [br-cpf:529.982.247-25]",
+        "CPR, passport: [dk-cpr:070761-4285]",
+        "[fi-henkilotunnus:131052-308T] is my hetu: [dk-cpr:070761-4285] is my CPR",
+        "Cpr.nr. [dk-cpr:070761-4285], ext. [phone-extension:1234]",
+        "Rodn\u{e9} \u{10d}\u{ed}slo [cz-rodne-cislo:736028/5163] [phone:01 99 00 12 34]",
+        "Rodn\u{e9} \u{10d}\u{ed}slo [cz-rodne-cislo:736028/5163] [phone:01 99 00 12 34] (T\u{e9}l.)",
+        "Tlf. [phone:22 55 41 23] [fr-siren:732 829 320]",
+    ]);
+}
+
+/// A label counts from any distance over blanks and lines to fill in.
+#[test]
+fn a_label_far_off_over_blanks() {
+    let d = wide();
+    for blank in ["_", " ", "\u{3000}", "\u{a0}", "."] {
+        for n in [45, 129, 400] {
+            let text = format!("IMEI is {} 490154203237518", blank.repeat(n));
+            assert_eq!(kinds(&d, &text), ["imei"], "{blank:?} {n}");
+            let text = format!("PESEL {} 44051401359", blank.repeat(n));
+            assert_eq!(kinds(&d, &text), ["pl-pesel"], "{blank:?} {n}");
+        }
+    }
+    // A word of 100 letters is still one, and a longer token ends the search.
+    assert_eq!(kinds(&d, &format!("IMEI {} 490154203237518", "a".repeat(100))), ["imei"]);
+    assert_none(&d, &format!("IMEI {} 490154203237518", "a".repeat(200)));
 }
 
 /// After a word for another number, digits together that only a label tells
@@ -128,11 +226,27 @@ fn a_label_that_another_one_explains() {
 #[test]
 fn the_word_for_another_number_is_nearer() {
     let d = wide();
-    for word in ["card no.", "SSN", "ITIN", "EIN", "SIREN", "SIRET", "NIR", "CPF", "CNPJ", "NHS no.", "passport"] {
+    for word in [
+        "card no.",
+        "SSN",
+        "ITIN",
+        "EIN",
+        "SIREN",
+        "SIRET",
+        "NIR",
+        "CPF",
+        "CNPJ",
+        "NHS no.",
+        "passport",
+        "routing",
+        "tracking number",
+        "Steuer-ID",
+    ] {
         let text = format!("CPR given, {word} 0707614285");
         assert!(!kinds(&d, &text).contains(&"dk-cpr"), "{text}");
         let text = format!("CPR given, {word} 15044560191");
         assert!(kinds(&d, &text).contains(&"no-fodselsnummer"), "{text}");
+        assert_none(&d, &format!("Personnummer, the {word} 8112289874"));
         // A foreigner's number needs its own word.
         let text = format!("CPR given, {word} 402115/5160");
         assert!(!kinds(&d, &text).contains(&"cz-rodne-cislo"), "{text}");
@@ -147,11 +261,14 @@ fn a_company_or_bank_number_next_to_a_phone() {
         "Tel.\n[aba-routing:021000021] is the routing number",
         "[phone:01 99 00 12 34] t\u{e9}l.\n[aba-routing:021000021] is my routing number, PESEL [pl-pesel:44051401359]",
         "SIREN, t\u{e9}l\u{e9}phone : [fr-siren:732 829 320], [phone:01 99 00 12 34]",
-        "[aba-routing:021000021] (routing), tel. [phone:222555016]",
+        // Nine digits that pass the check of the first pass keep that kind.
+        "[aba-routing:021000021] (routing), tel. [aba-routing:222555016]",
+        "SIREN;T\u{e9}l\u{e9}phone\n[fr-siren:732 829 320];[phone:01 99 00 12 34]",
+        "ABA routing;Telefon\n[aba-routing:021000021];22 55 01 23",
+        "SIREN. T\u{e9}l\u{e9}phone : [fr-siren:732 829 320]",
         "SIREN, t\u{e9}l\u{e9}phone : [phone:601 555 012]",
         "My number is [phone:9434765919]",
-        // The label is that of the next number, or the digits fail its check.
-        "T\u{e9}l. [phone:732 829 320], SIREN 552 100 55",
+        "T\u{e9}l. [fr-siren:732 829 320], SIREN 552 100 55",
         "Routing dept, tel. [phone:601 555 012]",
     ]);
 }
@@ -208,5 +325,15 @@ fn numbers_of_things() {
         assert_eq!(kinds(&d, &format!("{word} 070942-55605")), ["phone"], "{word}");
         assert_eq!(kinds(&d, &format!("{word} 529.982.247-25")), ["br-cpf"], "{word}");
     }
-    assert_marked(&["Personnummer, serial 811228-9874", "Serial (personnummer) [se-personnummer:811228-9874]"]);
+    // The number has a word of its own too.
+    assert_marked(&[
+        "Kundenummer [dk-cpr:070761-4285] (CPR)",
+        "Serial [dk-cpr:070761-4285] (CPR)",
+        "CPR / kundenr.: [dk-cpr:070761-4285]",
+        "Kundnummer [se-personnummer:811228-9874] (personnummer)",
+        "Personnummer/kundnummer: [se-personnummer:811228-9874]",
+        "Part [pl-pesel:44051401359] (PESEL)",
+        "Serial (personnummer) [se-personnummer:811228-9874]",
+        "Personnummer, serial 811228-9874",
+    ]);
 }

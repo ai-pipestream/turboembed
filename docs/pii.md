@@ -963,13 +963,16 @@ out, how many there are, and the label near them.
   a phone label in the
   word window (`tel`, `phone`, `mobile`, `cell`, `fax`, `call`,
   `contact`, `my number`, and the words for a telephone in German, French,
-  Spanish, Italian, Portuguese, Dutch, Polish, Swedish, Danish, Norwegian,
-  Finnish and Czech, such as `Rufnummer`, `móvil`, `telefonu`, `tlf`,
-  `tfn`, `tlf.nr.`, `puhelin` or `volejte`) any groups of two digits or more are taken. Digits with no separator are
+  Spanish, Italian, Portuguese and Dutch, such as `Rufnummer` or `móvil`)
+  any groups of two digits or more are taken. Digits with no separator are
   a phone only right after such a label (`Call 2025550143`,
   `Tel: 02079460958`, `My number is 2025550143`), with at most two words
   such as `number is` or `me at` between them. `contact` does not count
   there, nor do numbers no plan dials: a Unix time, or a date and an hour.
+  The words in Polish, Czech, Swedish, Danish, Norwegian and Finnish
+  (`telefonu`, `volejte`, `tfn`, `tlf`, `tlf.nr.`, `puhelin`) take the same
+  groups and digits together, but only right before the number (`Tlf. 4155
+  550 123`, `Tfn 0701234567`).
 - `phone` with eight or nine digits (`analysis/pii/src/scan/phone_short.rs`)
   needs a phone label, or `mob.`, `gsm` or `komórka`, right before it, with at
   most two words such as `numer`, `er` or `do mnie` between:
@@ -988,16 +991,17 @@ out, how many there are, and the label near them.
   with two separators (`09-12 13-15`) are none either. `Tel. 0800 1600`,
   `Tel. 07 50 16 20` and `Tel. 20 00 24 00` are phones. After `TFN`, also
   short for Australia's tax file number, a phone starts with 0, and after `GSM`
-  round groups (`GSM 2100 1900`) or a number before the word (`80 gsm 212 245
-  301`) make it none. Nine digits that such a label names are no `fr-siren` and
-  no `aba-routing`, whose check one number in ten passes, unless the sentence
-  has a word for that number too (`SIREN, téléphone : 732 829 320`).
-- Ten or eleven digits with their only separator after the sixth, the
-  first six of them a birth date (`070761-4285`), are no phone where the
-  nearest word that says what they are is one for a person's number: `CPR`,
-  `personnummer`, `fødselsnummer`, `henkilötunnus` or `rodné číslo`. Right
-  after such a word, or with a word such as `er` between, they are none with
-  any date (`Mit CPR-nummer er 320161-4285`).
+  round groups (`GSM 2100 1900`) or a weight before the word (`80 gsm 212 245
+  301`) make it none. Only digits that no other rule reports are read, and a
+  phone ends before a date, an opening parenthesis and the next number, so
+  nine digits that pass the check of an `fr-siren` or an `aba-routing`, as
+  one number in ten does, keep that kind after `Telefon` too.
+- Ten or eleven digits with their only separator after the sixth
+  (`070761-4285`) are a `phone` where a phone is written like that, and give
+  way to the number of a person where the check and the words say it is one
+  and the detector looks for that kind
+  ([Numbers a register gives a person](#numbers-a-register-gives-a-person)).
+  The `Contact` pack does not, so there they stay a `phone`.
 - `phone` with a `+`: a trunk zero in parentheses after the calling code,
   as in `+44 (0)20 7946 0123` or `+49 (0)30 23125 123`, is part of the
   mention and left out of the normalized number (`+442079460123`), because
@@ -1017,8 +1021,7 @@ out, how many there are, and the label near them.
   any other ten digits that pass the check only `uk-nhs`.
 - Digits right after `order`, `booking`, `invoice`, `ticket`, `reference`
   or the same words in German, French, Spanish, Italian, Portuguese and
-  Dutch, or `faktura`, `ordre`, `ordrenummer`, `ordernummer`, `zamówienie`
-  or `objednávka` (`Order 987 654 4321`, `Rechnung Nr. 987 654 4321`) are no `phone`
+  Dutch (`Order 987 654 4321`, `Rechnung Nr. 987 654 4321`) are no `phone`
   and, grouped 3-3-4, no `uk-nhs`. They stay a `phone` when a phone label
   is in the word window, when they start with `+`, when they are written
   as only a phone is (`Reservation (212) 555-0123`,
@@ -1168,31 +1171,40 @@ but for `nl-bsn`, a birth date that a calendar has.
   before both, and a word that follows another number and ends its part of the
   sentence belongs to that one: in `123456789 (passport), 44051401359 (PESEL)`,
   in `123456789 is my passport, 44051401359 is my PESEL` and in a table with
-  the word after the number, each number has its own. After `Telefon` or
-  `Order`, or after another country's word, digits are none of these kinds; a
-  Finnish number with a letter in it and an Italian code are found all the
-  same. A word for another number, such as `NHS`, `CPF`, `Steuer-ID`, `routing`, `tracking`,
+  the word after the number, each number has its own. A word counts only for
+  digits that pass the check of its kind: `131052-308T is my hetu:
+  070761-4285 is my CPR` has both numbers, and `CPR 811228-9874` is the
+  Swedish number that it is without the word. After `Telefon` or `Order`
+  digits are none of these kinds; a Finnish number with a letter in it and an
+  Italian code are found all the same. A word for another number, such as `NHS`, `CPF`, `Steuer-ID`, `routing`, `tracking`,
   `passport` or `card`, counts too: `CPR card no. 0707614285` is no
   `dk-cpr`. It does not count where it only explains the word before it, or
   stands beside it in a list or a table's head: `PESEL (tax id): 44051401359`,
   `PESEL / passport: 44051401359 / AB1234567`. With a comma between them the
   second word counts (`PESEL, passport: 44051401359` is no `pl-pesel`).
+- In a table with its head in the line above, the first number of a row takes
+  the word in the first cell of the head: `pesel,passport` over
+  `44051401359,AB1234567`, with commas, semicolons, tabs or `|`. This holds
+  for the row right below the head and the first column only. In other rows
+  and columns a number is found where it is found without a word.
 - Right after a word for the number of a thing, a customer or a release
   (`Serial`, `Part no.`, `Batch`, `Lot`, `SKU`, `ISBN`, `Token`, `Version`,
-  `Build`, `Model`, `Serienummer`, `Kundnummer`, `Fakturanr` and others in
-  `THINGS`, `analysis/pii/src/scan/reference.rs`) digits are none of these
-  kinds, with the same two exceptions. Other kinds are found after them as
-  before.
-- Digits are no `uk-nhs`, `de-steuer-id`, `br-cpf`, `aba-routing`,
-  `fr-siren` or `tracking-number`, whose checks some persons' numbers pass,
-  where the nearest word is one for a person's number and they have the
-  length and the birth date of that number (for `BSN`, which has no date,
-  its check). `CPR` and `BSN` are English words of first aid and nursing, so
-  the word is not enough: `Patient had CPR, NHS number 943 476 5919` is
-  `uk-nhs`. The same digits are no `phone` when their only separator is
-  after the sixth. A number that passes its own check and is found without a
-  word (`811228-9874`) is no `phone` either, unless a phone word other than
-  `contact` is the nearest.
+  `Build`, `Model`, `Serienummer`, `Kundnummer`, `Faktura` and others in
+  `THINGS`, `analysis/pii/src/scan/persons.rs`) digits are none of these
+  kinds, unless they have their own word after them or beside that one:
+  `Kundenummer 070761-4285 (CPR)`, `CPR / kundenr.: 070761-4285`. With a comma
+  between them they are none (`Personnummer, serial 811228-9874`).
+- These kinds and the words in Polish, Czech and the northern languages are
+  the second of two passes, which only adds to the first
+  (`analysis/pii/src/hits.rs`). Every other kind is found as if there were no
+  second pass, so a word such as `CPR` or `BSN`, which are English words of
+  first aid and nursing too, takes no `uk-nhs`, `aba-routing`, `fr-siren`,
+  `de-steuer-id` or `tracking-number` away. One hit gives way: a `phone` with
+  no `+` on the digits of a person's number (`811228-9874`, `CPR
+  070761-4285`). Digits that pass the checks of two kinds are reported as
+  both, as one CPR number in eleven is after `NHS patient, CPR`.
+  `analysis/pii/src/passes_tests.rs` compares the two passes with the first
+  over 20,000 lines of two and three numbers with their words.
 - `pl-pesel`, `dk-cpr` and `nl-bsn` have `LabelPolicy::Required` with a
   window of three words. A caller who wants them without a word sets
   `with_label_policy(kind, LabelPolicy::None)`.

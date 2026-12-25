@@ -1,11 +1,9 @@
 //! ABA routing transit numbers, `BankingPiiExtractor`: nine contiguous
 //! digits with an allocated prefix (00 to 12, 21 to 32, 61 to 72, 80) and
-//! a check digit under the weights 3, 7, 1. All zeros are refused, and so is
-//! a number the text calls a phone right before it.
+//! a check digit under the weights 3, 7, 1. All zeros are refused.
 
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind};
 
-use super::phone_short::is_named_otherwise;
 use crate::hits::Hits;
 use crate::text::{on_end, on_number_start};
 
@@ -20,8 +18,8 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
             && on_number_start(text, i)
             && b[i..end].iter().all(u8::is_ascii_digit)
             && on_number_end(text, end)
-            && is_routing_number(&b[i..end])
-            && !is_named_otherwise(text, i, end);
+            && allocated(b[i], b[i + 1])
+            && check_digit(&b[i..end]);
         if found {
             hits.add_text(
                 text,
@@ -41,11 +39,6 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
 fn on_number_end(text: &str, end: usize) -> bool {
     let b = text.as_bytes();
     on_end(text, end) && (end + 1 >= b.len() || !matches!(b[end], b'.' | b',') || !b[end + 1].is_ascii_digit())
-}
-
-/// Whether nine digits have a prefix that is given out and pass the check.
-pub(super) fn is_routing_number(digits: &[u8]) -> bool {
-    allocated(digits[0], digits[1]) && check_digit(digits)
 }
 
 fn allocated(first: u8, second: u8) -> bool {

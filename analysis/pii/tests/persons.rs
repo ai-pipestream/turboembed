@@ -134,8 +134,6 @@ fn numbers_that_only_look_like_one() {
         "Faktura 44051401359, factuur 111222333",
         "BSN of factuur 111222333",
         // Another country's word.
-        "CPR 811228-9874",
-        "PESEL 736028/5163",
         "BSN 44051401359",
         // Dates no calendar has.
         "CPR 320161-4285",
@@ -203,16 +201,31 @@ fn dates_and_serial_numbers_need_the_word() {
     assert!(seen.iter().all(|&n| n > 100), "{seen:?}");
 }
 
+/// A word of another country does not count, so `CPR 811228-9874` is found as
+/// without it. A phone gives way to the number of a person where the detector looks for
+/// that kind.
 #[test]
-fn a_number_with_the_word_is_no_phone_and_no_other_number() {
+fn a_phone_gives_way_to_the_number_of_a_person() {
     let phones = only(Extractor::Cursor, &[PiiKind::Phone]);
-    let texts =
-        ["811228-9874", "Kund 640823-3234", "NHS: 640823-3234", "Pasient 150445 60191", "Personnummer 811228-9874"];
-    for text in texts {
-        assert_none(&phones, text);
+    let d = wide();
+    for (text, kind) in [
+        ("Kund 640823-3234", "se-personnummer"),
+        ("Personnummer 640823-3234", "se-personnummer"),
+        ("CPR 070761-4285", "dk-cpr"),
+    ] {
+        assert_eq!(kinds(&phones, text), ["phone"], "{text}");
+        assert_eq!(kinds(&d, text), [kind], "{text}");
     }
-    assert_eq!(kinds(&phones, "Telefon 811228-9874"), ["phone"]);
-    // One in eleven passes the NHS check, and one in ten a routing number's.
+    assert_eq!(kinds(&d, "Telefon 811228-9874"), ["phone"]);
+    assert_eq!(kinds(&d, "CPR 811228-9874"), ["se-personnummer"]);
+    assert_eq!(kinds(&d, "PESEL 736028/5163"), ["cz-rodne-cislo"]);
+}
+
+/// A word for the number of a person takes none away that another kind's check
+/// finds. One in eleven passes the NHS check, and one in ten a routing
+/// number's.
+#[test]
+fn a_word_for_the_number_of_a_person_leaves_the_other_kinds() {
     let d = wide();
     for (kind, word, start, digits) in [
         ("uk-nhs", "CPR-nummer", "0707", 6),
@@ -228,7 +241,7 @@ fn a_number_with_the_word_is_no_phone_and_no_other_number() {
             texts.filter(|text| kinds(&d, text).contains(&kind)).count()
         };
         assert!(hits("Kunde") > 0, "{kind}");
-        assert_eq!(hits(word), 0, "{kind}");
+        assert_eq!(hits(word), hits("Kunde"), "{kind}");
     }
 }
 

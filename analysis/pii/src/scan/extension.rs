@@ -36,7 +36,7 @@ fn skip_gap(b: &[u8], mut p: usize, max: usize) -> usize {
 }
 
 /// The digits of an extension introduced right after `end`.
-fn extension_after(text: &str, end: usize) -> Option<(usize, usize)> {
+pub(super) fn extension_after(text: &str, end: usize) -> Option<(usize, usize)> {
     let b = text.as_bytes();
     let mut p = skip_gap(b, end, 3);
     if b.get(p) == Some(&b'#') {
