@@ -171,7 +171,7 @@ pub use names::{
 pub use overlay::{EmptyOverlay, OverlayGazetteer};
 pub use overture::{OVERTURE_SOURCE, OvertureGazetteer};
 pub use profiles::{Neighbor, Place, PlaceProfiles, ProfileError, Similarity};
-pub use region::{DocumentRegionAnnotator, english_country};
+pub use region::{DocumentRegionAnnotator, english_country, is_country_code};
 pub use snapshot::{SnapshotError, SnapshotKind};
 pub use store::{Attribute, CapacityError, Entry};
 pub use suppression::{Suppression, SuppressionError};

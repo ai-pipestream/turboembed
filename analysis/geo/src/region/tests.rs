@@ -369,3 +369,27 @@ fn english_country_reads_a_country_name_in_any_case_and_nothing_else() {
         assert_eq!(english_country(name), None, "{name:?}");
     }
 }
+
+/// The geocoder gives the largest city of a name, and the state behind the
+/// name says another country.
+#[test]
+fn the_state_behind_a_city_goes_before_the_geocoder() {
+    let table = || TableGeocoder::uniform(&[("Cambridge", "GB")], TABLE_CONFIDENCE);
+    let votes = |vote: DocumentRegionAnnotator, text: &str| {
+        let doc = doc_with_location_entities(text, &["Cambridge"]);
+        let first = run_pipeline(table(), doc);
+        let read = (first.get::<View>().unwrap(), first.get::<Entities>().unwrap(), first.get::<Locations>().unwrap());
+        vote.annotate(read).unwrap().0.get(0).unwrap().country_code().to_owned()
+    };
+    let named = || DocumentRegionAnnotator::new().with_country_names();
+    assert_eq!(votes(named(), "Cambridge, Mass. bought it."), "US");
+    assert_eq!(votes(named(), "Cambridge bought it."), "GB");
+    assert_eq!(votes(DocumentRegionAnnotator::new(), "Cambridge, Mass. bought it."), "GB");
+}
+
+#[test]
+fn a_country_code_is_one_of_iso_3166() {
+    let is = |code: &str| is_country_code(RegionCode::parse(code).unwrap());
+    assert!(is("AU") && is("GB") && is("HK"));
+    assert!(!is("UK") && !is("ZZ") && !is("XK"));
+}

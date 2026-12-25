@@ -52,6 +52,12 @@ impl CountryNameScratch {
     }
 }
 
+/// Whether ISO 3166-1 gives `code` to a country. `UK` is reserved and not
+/// given to one: the code of the United Kingdom is `GB`.
+pub fn is_country_code(code: RegionCode) -> bool {
+    is_assigned_iso_country(code.bytes())
+}
+
 /// The country an English country name names (`Kuwait`, `KUWAIT`,
 /// `Côte d'Ivoire`), read as the region vote reads a country mention
 /// (`country_code_for_name`): the PII city scanner uses it to leave
