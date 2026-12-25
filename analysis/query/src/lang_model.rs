@@ -437,18 +437,16 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                     .next_back()
                     .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
-            // A vague amount heads a clock length in the window, so the
-            // move_anchor guard sees the amount (`few hours after today
-            // to tomorrow`, #4768). Before a day unit it stays outside:
-            // anchored day windows take whole counts, so a vague-headed
-            // day length must not swallow an independent date
+            // A vague amount heads a clock length in the window, so the move_anchor guard sees the amount
+            // (`few hours after today to tomorrow`, #4768). Before a day unit it stays outside: anchored
+            // day windows take whole counts, so a vague-headed day length must not swallow an independent date
             // (`between 1.5 and a few business days from today` keeps
             // `from today`) or finish an ambiguous mixed range (`from
             // 5.12 until a few days ago` stays declined).
             || (matches!(lower, "few" | "several") && clock_unit_follows(text, e))
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
-            || is_es_ordinal_ctx(lower)
+            || is_es_ordinal_ctx(lower) || turbo_grammar::lang::es::describes_day_period(&text[..s], lower, &text[e..])
     })
 }
 

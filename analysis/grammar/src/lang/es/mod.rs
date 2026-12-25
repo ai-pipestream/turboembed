@@ -13,6 +13,7 @@ mod lexicon;
 mod rules;
 mod split;
 pub(crate) mod time;
+pub use time::day_period::describes_day_period;
 pub(crate) mod unit;
 
 pub use time::phrase_end::{CUE_ADVERBS, NEGATIONS, affirms, before_cue_adverbs, compares, negated_word};

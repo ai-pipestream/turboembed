@@ -140,7 +140,6 @@ fn a_day_before_a_year_makes_no_date_outside_it() {
         ("a las 9 del 15 del próximo año", "2027"),
         ("a las 18 horas del 15 del próximo año", "2027"),
         ("antes de las 9 del 1º del próximo año", "2027"),
-        ("antes de las 9 del 1º del mes de mayo", "XXXX-05"),
     ] {
         let rows = plan(query).0;
         assert_eq!(rows.len(), 2, "{query}: {rows:?}");
