@@ -45,8 +45,8 @@ const MODERNBERT_SENTIMENT_HEADS: [&str; 4] = [
 ];
 
 /// Legacy `all-MiniLM-L6-v2` and `bge-small-en-v1.5` sentiment heads (#924,
-/// #926, #888), reclassified to `CLASS_LOCAL_ONLY` via MS MARCO in their
-/// encoder training lineages (#1732).
+/// #926, #888), `CLASS_PERMISSIVE` by the maintainer's decision of 2026-12-24
+/// (docs/licences.md, "Heads made over MiniLM and BGE").
 const LEGACY_SENTIMENT_HEADS: [&str; 7] = [
     "turbo-en-masc-3.0.0-aspect-sentiment-1",
     "turbo-en-goemotions-minilm-l6-v2-head-1",
