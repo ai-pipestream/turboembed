@@ -154,17 +154,17 @@ pub(super) fn verdict(name: Name, before: &str, after: &str) -> Verdict {
     }
     if name == Name::Words {
         // `a long beach`
-        return if word_before(before).is_some_and(|w| has(&["a", "an"], w)) { Verdict::No } else { Verdict::Place };
+        return if word_before(before).is_some_and(|w| has(&["a", "an"], w)) { Verdict::No } else { Verdict::Words };
     }
     match evidence_without_capitals(before, after) {
-        Evidence::Sure => Verdict::Place,
+        Evidence::Sure => Verdict::Shown,
         _ if name == Name::CommonWord => Verdict::No,
         _ if name == Name::Foreign && word_before(before).is_some_and(|w| FOREIGN_PREPOSITIONS.contains(&w)) => {
             Verdict::No
         }
-        Evidence::Strong => Verdict::Place,
+        Evidence::Strong => Verdict::Shown,
         _ if name == Name::Given => Verdict::DoubtfulPerson,
-        Evidence::Weak => Verdict::Place,
+        Evidence::Weak => Verdict::Shown,
         Evidence::None => Verdict::Doubtful,
     }
 }

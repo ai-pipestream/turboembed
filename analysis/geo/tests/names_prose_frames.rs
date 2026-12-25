@@ -1,9 +1,10 @@
 //! Large cities in the places that texts put them: addresses, fields, tables,
 //! headlines, sentences broken over lines and sentences of other languages.
-//! The rules that take a name away for a person or an organisation must
-//! leave every one of them.
+//! The rules that read a name as a person's or an organisation's must leave
+//! every one of them a place, and where they do not, the city still comes
+//! with a low score.
 
-use turbo_geo::{BundledGazetteer, NameFinder, NameScratch};
+use turbo_geo::{BundledGazetteer, NameFinder, NameScratch, PLACE_SCORE};
 use turbo_glossary::ImageBuf;
 
 /// Cities that are neither words nor first names.
@@ -123,34 +124,42 @@ const ANY_PLACE: [&str; 78] = [
     "Charlotte {C} flights",
 ];
 
-/// After a first name a small place is a person's name (`Jack Lawton`), and a
-/// large city is not.
-const LARGE_CITY: [&str; 6] = [
+/// Where a name of one word is most often a person's, and has a low score.
+const PERSON: [&str; 9] = [
+    "Mr. {C} spoke.",
+    "Then Lady {C} rose.",
+    "Miss {C} Flights? Read This",
+    // The city after a shop, a museum or a person.
     "Tiffany {C} is shut.",
     "Elizabeth Arden {C}",
     "The Whitney {C} show",
-    "I told Mary {C} was cold.",
-    "Jack {C} was a writer. {C} is big.",
+    "I told Jack {C} was cold.",
     "Hugo Boss {C}, Ralph Lauren {C}",
+    // `Ada` is a word of Indonesian.
+    "Ada {C} di peta.",
 ];
 
-/// Where a name of one word is a person's, of any size.
-const PERSON: [&str; 3] = ["Mr. {C} spoke.", "Then Lady {C} rose.", "Miss {C} 1999"];
-
-/// Where the name is the start of an organisation's, of any size.
-const ORGANISATION: [&str; 5] = [
+/// Where the name is most often the start of an organisation's.
+const ORGANISATION: [&str; 8] = [
     "the {C} Symphony Orchestra",
     "She reads the {C} Times.",
     "He teaches at {C} University.",
     "{C} School Closed By Snow",
     "{C} Company Fined",
+    "Destination {C} Institute none",
+    "A week in {C}\nPost offices were closed.",
+    "all the way to {C}\nJournal entries stop there.",
 ];
 
-fn found(finder: &NameFinder<'_>, frame: &str, city: &str) -> (usize, String) {
+/// Names that ships and inns have, before a city.
+const KING: [&str; 3] = ["Queen Mary {C}", "The Lord Nelson {C} inn", "Prince Charles {C}"];
+
+/// How often `city` is among the names with a score of `min` or more.
+fn found(finder: &NameFinder<'_>, frame: &str, city: &str, min: f64) -> (usize, String) {
     let text = frame.replace("{C}", city);
     let mut found = Vec::new();
     finder.find_in_prose(&text, &mut NameScratch::new(), &mut found);
-    (found.iter().filter(|m| &text[m.span.range()] == city).count(), text)
+    (found.iter().filter(|m| m.score >= min && &text[m.span.range()] == city).count(), text)
 }
 
 #[test]
@@ -159,9 +168,9 @@ fn a_city_is_found_wherever_texts_put_it() {
     let finder = NameFinder::from_bytes(image.bytes()).unwrap();
     let mut lost = Vec::new();
     let any = ANY_PLACE.iter().flat_map(|f| CITIES.iter().chain(&SMALL).map(move |c| (*f, *c)));
-    let large = LARGE_CITY.iter().flat_map(|f| CITIES.iter().map(move |c| (*f, *c)));
+    let large = KING.iter().flat_map(|f| CITIES.iter().map(move |c| (*f, *c)));
     for (frame, city) in any.chain(large) {
-        let (n, text) = found(&finder, frame, city);
+        let (n, text) = found(&finder, frame, city, PLACE_SCORE);
         if n != frame.matches("{C}").count() {
             lost.push(text);
         }
@@ -170,8 +179,12 @@ fn a_city_is_found_wherever_texts_put_it() {
     let persons =
         PERSON.iter().flat_map(|f| CITIES.iter().filter(|c| !c.contains(' ')).chain(&SMALL).map(move |c| (*f, *c)));
     let organisations = ORGANISATION.iter().flat_map(|f| CITIES.iter().chain(&SMALL).map(move |c| (*f, *c)));
-    for (frame, city) in persons.chain(organisations) {
-        let (n, text) = found(&finder, frame, city);
+    let small = KING.iter().flat_map(|f| SMALL.iter().map(move |c| (*f, *c)));
+    for (frame, city) in persons.chain(organisations).chain(small) {
+        let (n, text) = found(&finder, frame, city, PLACE_SCORE);
         assert_eq!(n, 0, "{text:?}");
+        // It is not lost.
+        let (n, text) = found(&finder, frame, city, 0.0);
+        assert_eq!(n, frame.matches("{C}").count(), "{text:?}");
     }
 }

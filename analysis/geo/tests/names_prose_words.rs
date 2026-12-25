@@ -1,7 +1,7 @@
 //! The words the place-name rules read, each in a text of its own, and the
 //! edges of the rules that count words or letters.
 
-use turbo_geo::{BundledGazetteer, NameFinder, NameScratch};
+use turbo_geo::{BundledGazetteer, NameFinder, NameScratch, PLACE_SCORE};
 use turbo_glossary::ImageBuf;
 
 fn places(text: &str) -> Vec<&str> {
@@ -10,7 +10,7 @@ fn places(text: &str) -> Vec<&str> {
     let finder = NameFinder::from_bytes(image.bytes()).unwrap();
     let mut found = Vec::new();
     finder.find_in_prose(text, &mut NameScratch::new(), &mut found);
-    found.iter().map(|m| &text[m.span.range()]).collect()
+    found.iter().filter(|m| m.score >= PLACE_SCORE).map(|m| &text[m.span.range()]).collect()
 }
 
 #[track_caller]
@@ -75,7 +75,7 @@ fn a_title_that_ends_no_other_name_makes_a_person_after_any_word() {
     check(&[
         ("In 2019 General Ogden retired. On May 5 Jack Lawton did.", &[]),
         ("9 Dr Dover, Room 12 Captain Ogden", &["Dover", "Ogden"]),
-        ("He met Mr.\nOgden and Mrs\r\nLawton, and Ogden laughed.", &[]),
+        ("He met Mr.\nOgden, Ms.\nWarwick and Mrs\r\nLawton, and Ogden laughed.", &[]),
         ("He met Mr.\n\nOgden. The Captain\nLawton", &["Ogden", "Lawton"]),
     ]);
 }
@@ -180,6 +180,7 @@ fn a_name_goes_on_only_on_its_line_and_not_where_each_word_has_a_capital() {
         ("We went to Phoenix I think. He went to Phoenix I.", &["Phoenix", "Phoenix"]),
         ("He went to Phoenix Iron Works.", &[]),
         ("WE WENT TO PHOENIX LAST WEEK", &["PHOENIX"]),
+        ("VISIT PHOENIX TODAY", &["PHOENIX"]),
         ("We Visited Phoenix Last Week", &["Phoenix"]),
         ("Visit Phoenix Iron Works.", &[]),
     ]);

@@ -6,7 +6,7 @@ use turbo_analysis::{Analyzer, Document, Key, Provenance, Spans, ViewId};
 use turbo_analysis_layers::{Entities, Tokens};
 use turbo_geo::{
     BundledGazetteer, EntryParts, FEATURE_CLASS_CITY, GazetteerEntry, GeoPoint, InMemoryGazetteer, NameAnnotator,
-    NameFinder, NamePolicy, NameScratch,
+    NameFinder, NameMatch, NamePolicy, NameScratch, PLACE_SCORE,
 };
 use turbo_glossary::ImageBuf;
 
@@ -19,7 +19,7 @@ fn bundled() -> NameFinder<'static> {
 fn places(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     bundled().find_in_prose(text, &mut NameScratch::new(), &mut found);
-    found.iter().map(|m| &text[m.span.range()]).collect()
+    found.iter().filter(|m| m.score >= PLACE_SCORE).map(|m| &text[m.span.range()]).collect()
 }
 
 #[track_caller]
@@ -356,7 +356,9 @@ fn an_organisation_ends_where_its_field_does() {
         ("City: London University attended last: Eton", &["London"]),
         ("City of birth of the applicant: Boston Company: Acme", &["Boston"]),
         ("Address: 12 High St, London Post code: W1", &["London"]),
-        ("We moved to London\nPost code: W1", &["London"]),
+        ("We moved to London\nPost code: W1. He left London\nTimes open: 9 to 5", &["London", "London"]),
+        ("City: London Company name in full: Acme", &["London"]),
+        ("City: London University\nName: Eton", &[]),
         ("in london post code w1. a job in boston post office", &["london", "boston"]),
         // A sentence that a colon comes in later has an organisation.
         ("the London Times said last week that: no", &[]),
@@ -422,18 +424,6 @@ fn a_first_name_that_is_a_word_or_ends_a_longer_name_makes_no_person() {
         ("Hotel Jack Warwick is full.", &["Warwick"]),
         // More first names, or a word that starts the sentence.
         ("Then John Edward Lawton spoke. Poor Eliza Pendleton!", &[]),
-    ]);
-}
-
-/// More people have the name of a small place than of a large city.
-#[test]
-fn a_first_name_alone_leaves_a_large_city() {
-    check(&[
-        ("The Whitney London show. London cheered.", &["London", "London"]),
-        ("I told Mary Oslo was cold, and Jack Lawton that Galway was.", &["Oslo", "Galway"]),
-        // A title still says it of the one name, and of a common name both do.
-        ("Lady London rose. London slept.", &["London"]),
-        ("Whitney Houston was a singer. Houston was married. Her fans came to Houston.", &["Houston"]),
     ]);
 }
 
@@ -592,6 +582,8 @@ fn names_of_a_script_without_case_are_read_as_they_stand() {
         let (mut all, mut prose) = (Vec::new(), Vec::new());
         finder.find(text, &mut NameScratch::new(), &mut all);
         finder.find_in_prose(text, &mut NameScratch::new(), &mut prose);
-        assert_eq!(all, prose, "{text:?}");
+        let names = |found: &[NameMatch]| found.iter().map(|m| (m.span, m.key)).collect::<Vec<_>>();
+        assert_eq!(names(&all), names(&prose), "{text:?}");
+        assert!(prose[0].score >= PLACE_SCORE && all[0].score == 0.0);
     }
 }

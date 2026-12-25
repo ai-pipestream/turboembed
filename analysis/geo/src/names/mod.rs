@@ -33,7 +33,8 @@
 //! as location entities for [`GeocodeAnnotator`](crate::GeocodeAnnotator)
 //! and [`GeoEntityLinker`](crate::GeoEntityLinker). In running text most of
 //! the matches are words, letters and first names; [`NamePolicy::Prose`]
-//! and [`NameFinder::find_in_prose`] leave those out.
+//! and [`NameFinder::find_in_prose`] leave those out, and give each name a
+//! score, by which a caller tells the doubtful ones from the places.
 
 mod annotate;
 mod common_words;
@@ -41,7 +42,7 @@ mod prose;
 
 pub use annotate::NameAnnotator;
 pub use common_words::is_common_word_or_name;
-pub use prose::NamePolicy;
+pub use prose::{NamePolicy, PLACE_SCORE};
 
 use std::fmt;
 
@@ -82,10 +83,14 @@ fn itoa(mut n: u32, buf: &mut [u8; 10]) -> &str {
 }
 
 /// One place name found in a text: its bytes and the key it folds to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NameMatch {
     pub span: Span,
     pub key: EntryIx,
+    /// How often a name that the text uses like this one is a place, from 0
+    /// to 1, when [`NameFinder::find_in_prose`] found it. The other finders
+    /// read no more than the name and give 0.
+    pub score: f64,
 }
 
 /// Why a name image was refused.
@@ -128,6 +133,7 @@ pub struct NameScratch {
     lower: Vec<EntryIx>,
     /// What the text says of each candidate.
     verdicts: Vec<prose::Verdict>,
+    scored: Vec<NameMatch>,
 }
 
 impl NameScratch {
@@ -168,36 +174,35 @@ impl<'a> NameFinder<'a> {
     /// (by start, then end).
     pub fn find_all(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
         let first = out.len();
-        self.hits(text, scratch, |span, key| out.push(NameMatch { span, key }));
-        out[first..].sort_unstable();
+        self.hits(text, scratch, |span, key| out.push(NameMatch { span, key, score: 0.0 }));
+        out[first..].sort_unstable_by_key(|m| (m.span, m.key));
     }
 
     /// Appends to `out` the names in `text` without overlaps: those of
     /// [`NameFinder::find_all`], leftmost first, then the longest, as the
     /// glossary matcher selects.
     pub fn find(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
-        self.select(text, scratch, out, NamePolicy::All);
-    }
-
-    /// Appends to `out` the names in `text` that are places in running
-    /// text ([`NamePolicy::Prose`]), without overlaps as
-    /// [`NameFinder::find`] selects them. A name left out covers none
-    /// beside or inside it.
-    pub fn find_in_prose(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
-        self.select(text, scratch, out, NamePolicy::Prose);
-    }
-
-    fn select(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>, policy: NamePolicy) {
         let mut candidates = std::mem::take(&mut scratch.candidates);
         candidates.clear();
         self.hits(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
-        if policy == NamePolicy::Prose {
-            self.possessives(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
-            prose::keep_places(self, text, &mut candidates, &mut scratch.lower, &mut scratch.verdicts);
-        }
         scratch.matches.clear();
         select(&mut candidates, &mut scratch.matches);
-        out.extend(scratch.matches.iter().map(|m| NameMatch { span: m.span, key: m.entry }));
+        out.extend(scratch.matches.iter().map(|m| NameMatch { span: m.span, key: m.entry, score: 0.0 }));
+        scratch.candidates = candidates;
+    }
+
+    /// Appends to `out` the names in running text ([`NamePolicy::Prose`])
+    /// with their scores, without overlaps. The places, with a score of
+    /// [`PLACE_SCORE`] or more, are selected first, as [`NameFinder::find`]
+    /// selects, and a doubtful name comes only where it overlaps none of
+    /// them. A word that is no name covers none beside or inside it.
+    pub fn find_in_prose(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
+        let mut candidates = std::mem::take(&mut scratch.candidates);
+        candidates.clear();
+        self.hits(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
+        self.possessives(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
+        prose::read_names(self, text, &mut candidates, &mut scratch.lower, &mut scratch.verdicts);
+        prose::select(&candidates, &scratch.verdicts, &mut scratch.scored, out);
         scratch.candidates = candidates;
     }
 

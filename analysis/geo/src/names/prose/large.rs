@@ -1,5 +1,5 @@
-//! The large cities of the bundled table, whose names a text gives to a
-//! person far less often than to the city.
+//! The large cities of the bundled table. A title before the name of one
+//! (`Miss London`) does not make the rest of the text's `London` a person.
 
 use std::sync::OnceLock;
 

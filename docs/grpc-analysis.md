@@ -874,7 +874,7 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
     a degree, which needs a ZIP Code to be a state (`Jack Ogden, MD`);
   - when the title or first name ends a longer name or stands for an
     office (`450 Harbor Dr. Chicago`, `Burger King London`, `Department of
-    Justice Boston`). `Mr.`, `Lady`, `Sir` and ten more titles end no such
+    Justice Boston`). *Mr.*, *Lady*, *Sir* and ten more titles end no such
     name and count after any word (`In 2019 Mr. Ogden left`). The others,
     and first names, count after a word in lower case, a mark, one of the
     words that a sentence starts with, a date, a rank (`Prime Minister
@@ -884,11 +884,9 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
     (`Park Lane London`, `Von Hamburg bis Bremen`, and so `Ben Lawton`,
     listed in `analysis/geo/src/names/prose/not_first_names.txt`), or a
     place of the gazetteer (`the Sydney Melbourne route`);
-  - when it is a city of 500,000 people or more: a first name makes no
-    person of it (`I told Jack London was cold`), and a title only right
-    there (`Miss London smiled. London is big.`), but both together do in
-    the whole text (`Sir Walter Raleigh`). The large cities that are common
-    first or family names too are read as any other (`Jack Denver`);
+  - when it is a city of 500,000 people or more after a title alone, but
+    only elsewhere in the text (`Miss London smiled. London is big.`), or
+    after the names of ships and inns (`Queen Mary London`);
 - in a line with no capital at all, a name of one word needs the evidence
   above, or `to` before it (`i moved to austin, texas`, `from london to
   paris`). So does a name made of ordinary words (`i live in little rock`,
@@ -917,11 +915,10 @@ those apart. A rule that takes a name away is kept narrow, since a person
 that stays in costs less than a city that is lost. More cases that the
 words do not settle:
 
-- a large city after a first name is found where a person is meant (`Jack
-  London was a writer`);
-- a smaller place after a first name is left out where the place is meant,
-  as in the names of companies, ships and hospitals (`Elizabeth Arden
-  Warwick`, `Queen Mary Dover`) and in `I told Jack Warwick was cold`. In
+- a place after a first name is left out where the place is meant, as in
+  the names of companies, ships and hospitals (`Elizabeth Arden Warwick`,
+  `Queen Mary Dover`) and in `I told Jack Warwick was cold`, and so is the
+  same name in the rest of a text that shows it as a place nowhere. In
   such a text `through` is no evidence, so `we drove through Warwick` is
   left out too;
 - a title makes a person of any place of one word (`Miss London Crowned`);

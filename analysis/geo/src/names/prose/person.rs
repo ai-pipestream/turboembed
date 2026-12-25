@@ -428,14 +428,24 @@ pub(super) fn title_before(before: &str, name: &str) -> bool {
         && !is_an_office(rest, word)
 }
 
-/// The first name that is the last word of `before`, the text up to a name.
-pub(super) fn first_name_before(before: &str) -> Option<&str> {
-    let (rest, word) = sign_before(before).filter(|_| !before.trim_end().ends_with('.'))?;
+/// Whether a title and a first name end `before` that are the whole name of
+/// a person: ships, schools and inns have those too (`Queen Mary London`,
+/// `Lord Nelson Portsmouth`).
+pub(super) fn king_before(before: &str) -> bool {
+    const TITLES: [&str; 5] = ["king", "lord", "prince", "princess", "queen"];
+    sign_before(before).and_then(|(rest, _)| sign_before(rest)).is_some_and(|(_, title)| has(&TITLES, title))
+}
+
+/// Whether a first name is the last word of `before`, the text up to a name.
+pub(super) fn first_name_before(before: &str) -> bool {
+    let Some((rest, word)) = sign_before(before).filter(|_| !before.trim_end().ends_with('.')) else {
+        return false;
+    };
     let is_place =
         |w: &str| US_STATES.iter().any(|(state, _)| state.eq_ignore_ascii_case(w)) || english_country(w).is_some();
     let is_name = word.starts_with(char::is_uppercase) && is_clear_first_name(word);
     let starts = || word_beside(rest).is_some_and(|w| has(&JOBS, w)) || starts_a_person(rest);
-    (is_name && !is_place(word) && starts()).then_some(word)
+    is_name && !is_place(word) && starts()
 }
 
 #[cfg(test)]
@@ -454,7 +464,7 @@ mod tests {
             assert!(!is_first_name(word), "{word}");
         }
         let words: Vec<&str> = NOT_FIRST_NAMES.lines().collect();
-        assert_eq!(words.len(), 204);
+        assert_eq!(words.len(), 205);
         assert!(words.windows(2).all(|w| w[0] < w[1]) && FAMILY_NAMES.windows(2).all(|w| w[0] < w[1]));
         assert!(!FAMILY_NAMES.iter().any(|name| super::super::large::is_large(name)));
         for word in words {
@@ -470,10 +480,10 @@ mod tests {
         for before in ["", "Lady", "lady ", "Lady. ", "St. ", "Lady, ", "Mr.\n\n", "My lady ", "\u{e9}Mr ", ". "] {
             assert!(!title_before(before, "Ogden"), "{before:?}");
         }
-        assert_eq!(first_name_before("poor Jack "), Some("Jack"));
+        assert!(first_name_before("poor Jack "));
         for before in ["", "Jack", "jack ", "Jack\n", "Jack. ", "Jack, ", "Will ", "Georgia ", "India ", "Jack\u{301} "]
         {
-            assert_eq!(first_name_before(before), None, "{before:?}");
+            assert!(!first_name_before(before), "{before:?}");
         }
     }
 }

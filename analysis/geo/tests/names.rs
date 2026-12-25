@@ -327,7 +327,7 @@ fn a_key_that_ends_inside_a_token_does_not_hide_a_name() {
     let mut scratch = NameScratch::new();
     finder.find_all("New York city", &mut scratch, &mut all);
     finder.find("New York city", &mut scratch, &mut kept);
-    let want = [turbo_geo::NameMatch { span: Span::new(0, 8), key: EntryIx(0) }];
+    let want = [turbo_geo::NameMatch { span: Span::new(0, 8), key: EntryIx(0), score: 0.0 }];
     assert_eq!(all, want);
     assert_eq!(kept, want);
 }

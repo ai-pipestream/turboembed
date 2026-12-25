@@ -1376,8 +1376,16 @@ In what a release holds:
   after a word that only looks like a title or a first name (`1 Science Dr`
   and then `Boston, MA`, `Park Lane London`, `Von Hamburg bis Bremen`, `the
   Sydney Melbourne route`), and so does a city of 500,000 people or more
-  after a first name with no title before it, unless the city is a common
-  first or family name too (`Jack Denver`).
+  in the text around a title and its name (`Miss London smiled. London is
+  big.`).
+- With `NamePolicy::Prose`, `turbo_geo` gives each place name a score, how
+  often a name that a text uses like it is a place in LitBank, MASC and
+  WNUT 2017 (`NameMatch::score`, and the entity's score of `NameAnnotator`),
+  and no longer drops the doubtful ones: the start of an organisation's
+  name (0.19), a person's (0.01), and a word or a first name with nothing
+  that shows a place (0.22 and 0.15). A place has `PLACE_SCORE` (0.80) or
+  more, and `NameAnnotator::with_min_score` leaves the others out (#5074).
+  `NameMatch` is no longer `Eq`, `Ord` and `Hash`.
 - The place-name step reads more forms that show a place, for the names
   that are also words or first names: `the city of Denver`, `Denver
   (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,
