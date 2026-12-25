@@ -11,7 +11,7 @@ import { doc, onDoc } from "../doc.js";
 import { latest } from "../latest.js";
 import { KINDS, constellation, strips, type Seen } from "../learn/figures/constellation.js";
 import { analysis, explain } from "../rpc.js";
-import { finest, gather, kindSlots, link, together, type Mention, type Relation } from "../viz/entities.js";
+import { finest, gather, isDoubtful, kindSlots, link, together, type Mention, type Relation } from "../viz/entities.js";
 import { take } from "./take.js";
 
 const MOST = 30;
@@ -25,6 +25,18 @@ const has = (l: TypedLayer, kind: string): boolean => l.status === LayerWireStat
 function indexesEntities(l: TypedLayer, entities: TypedLayer): boolean {
   if (!l.indexesLayer.length) return entities.id === "turbo:entities" && !entities.instance;
   return l.indexesLayer.some(b => b.layer === entities.id && b.instance === entities.instance);
+}
+
+/** The step that wrote `l`, by the model entry its provenance names. */
+function annotatorOf(r: TypedDocumentResult, l: TypedLayer): string {
+  const made = r.provenance.find((p) => p.layer === l.id && p.instance === l.instance);
+  return r.models.find((m) => m.modelRef === made?.modelRef)?.annotator ?? "";
+}
+
+/** How many annotations of `l` are drawn: all but the names that the place-name step doubts. */
+function drawn(r: TypedDocumentResult, l: TypedLayer): number {
+  const annotator = annotatorOf(r, l);
+  return l.annotations.filter((a) => !isDoubtful(annotator, a.probability)).length;
 }
 
 /** The relations that index into `entities`: its relation layers, else its edge layers. */
@@ -50,15 +62,18 @@ function show(r: TypedDocumentResult): void {
     return void box().replaceChildren(el("p", { class: "muted", text: "No entities in this graph. Analyze with an open-span model and labels, or with a profile that has an entity step (default-v1 finds place names)." }));
   }
   // The layer picked before, else the one with the most to show.
-  const layer = layers.find((l) => keyOf(l) === keep) ?? (ensemble ? layers.find((l) => l.id === "turbo:entities" && !l.instance) : undefined) ?? [...layers].sort((a, b) => b.annotations.length - a.annotations.length)[0];
+  const layer = layers.find((l) => keyOf(l) === keep) ?? (ensemble ? layers.find((l) => l.id === "turbo:entities" && !l.instance) : undefined) ?? [...layers].sort((a, b) => drawn(r, b) - drawn(r, a))[0];
   picker().value = keyOf(layer);
+  const annotator = annotatorOf(r, layer);
   // Positions in `mentions` are positions in the layer, which relations index.
   const mentions: Mention[] = layer.annotations.map((a) => {
     const start = a.spans[0]?.start ?? 0;
     const end = a.spans[a.spans.length - 1]?.end ?? start;
     const e = a.value.case === "entity" ? a.value.value : null;
-    return { start, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start, end) };
+    return { start, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start, end), doubtful: isDoubtful(annotator, a.probability) };
   });
+  const sure = drawn(r, layer);
+  const left = mentions.length - sure;
   const all = gather(mentions);
   const edgesAll = link(relationsOf(r, layer), all.of);
   // The most mentioned entities are drawn; the rest stay in the table.
@@ -88,7 +103,7 @@ function show(r: TypedDocumentResult): void {
   const model = provenance && r.models.find(m => m.modelRef === provenance.modelRef);
   const votes = comparison(r);
   box().replaceChildren(
-    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(mentions.length, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}` }),
+    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(sure, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}${left ? ` ${count(left, "doubtful place name is", "doubtful place names are")} not drawn; the layer's own table has each with its score.` : ""}` }),
     ...(model?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model.bundle.id}${model.execution?.device ? " · " + model.execution.device + " encoder" : ""}` })] : []),
     el("h3", { text: "Entity constellation" }),
     el("div", { class: "figure" }, constellation(seen, info, light, onLight), legend),

@@ -9064,13 +9064,19 @@ async function init7() {
 }
 
 // demo/web/src/viz/entities.ts
+var PLACE_SCORE = 0.8;
+function isDoubtful(annotator, probability) {
+  return annotator === "turbo-geo:names" && probability !== void 0 && probability > 0 && probability < PLACE_SCORE;
+}
 function keyOf(m) {
   const name = (m.canonical || m.text).normalize("NFKC").toLocaleLowerCase().split(" ").filter((w) => w.length).join(" ");
   return `${m.kind}\0${name}`;
 }
 function gather(mentions) {
   const groups2 = /* @__PURE__ */ new Map();
-  mentions.forEach((m, i) => groups2.set(keyOf(m), [...groups2.get(keyOf(m)) ?? [], i]));
+  mentions.forEach((m, i) => {
+    if (!m.doubtful) groups2.set(keyOf(m), [...groups2.get(keyOf(m)) ?? [], i]);
+  });
   const ordered2 = [...groups2.values()].sort((a, b) => b.length - a.length || a[0] - b[0]);
   const of = new Array(mentions.length).fill(-1);
   const entities = ordered2.map((members2, e) => {
@@ -9476,6 +9482,14 @@ function indexesEntities(l, entities) {
   if (!l.indexesLayer.length) return entities.id === "turbo:entities" && !entities.instance;
   return l.indexesLayer.some((b) => b.layer === entities.id && b.instance === entities.instance);
 }
+function annotatorOf(r, l) {
+  const made = r.provenance.find((p) => p.layer === l.id && p.instance === l.instance);
+  return r.models.find((m) => m.modelRef === made?.modelRef)?.annotator ?? "";
+}
+function drawn(r, l) {
+  const annotator = annotatorOf(r, l);
+  return l.annotations.filter((a) => !isDoubtful(annotator, a.probability)).length;
+}
 function relationsOf(r, entities) {
   const out = [];
   for (const l of r.layers.filter((x) => has(x, "relation") && indexesEntities(x, entities))) {
@@ -9496,14 +9510,17 @@ function show(r) {
   if (!layers.length) {
     return void box3().replaceChildren(el("p", { class: "muted", text: "No entities in this graph. Analyze with an open-span model and labels, or with a profile that has an entity step (default-v1 finds place names)." }));
   }
-  const layer = layers.find((l) => keyOf2(l) === keep) ?? (ensemble ? layers.find((l) => l.id === "turbo:entities" && !l.instance) : void 0) ?? [...layers].sort((a, b) => b.annotations.length - a.annotations.length)[0];
+  const layer = layers.find((l) => keyOf2(l) === keep) ?? (ensemble ? layers.find((l) => l.id === "turbo:entities" && !l.instance) : void 0) ?? [...layers].sort((a, b) => drawn(r, b) - drawn(r, a))[0];
   picker().value = keyOf2(layer);
+  const annotator = annotatorOf(r, layer);
   const mentions = layer.annotations.map((a) => {
     const start3 = a.spans[0]?.start ?? 0;
     const end = a.spans[a.spans.length - 1]?.end ?? start3;
     const e = a.value.case === "entity" ? a.value.value : null;
-    return { start: start3, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start3, end) };
+    return { start: start3, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start3, end), doubtful: isDoubtful(annotator, a.probability) };
   });
+  const sure = drawn(r, layer);
+  const left = mentions.length - sure;
   const all = gather(mentions);
   const edgesAll = link(relationsOf(r, layer), all.of);
   const entities = all.entities.slice(0, MOST);
@@ -9531,7 +9548,7 @@ function show(r) {
   const model3 = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
   const votes = comparison(r);
   box3().replaceChildren(
-    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(mentions.length, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}` }),
+    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(sure, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}${left ? ` ${count(left, "doubtful place name is", "doubtful place names are")} not drawn; the layer's own table has each with its score.` : ""}` }),
     ...model3?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model3.bundle.id}${model3.execution?.device ? " \xB7 " + model3.execution.device + " encoder" : ""}` })] : [],
     el("h3", { text: "Entity constellation" }),
     el("div", { class: "figure" }, constellation(seen2, info, light, onLight), legend2),
@@ -10533,10 +10550,10 @@ function mix(from2, to2, t) {
 // demo/web/src/tabs/chunktext.ts
 function chunkText(text, chunks, link2, marks, near = /* @__PURE__ */ new Map()) {
   const box6 = el("div", { class: "doc chunked", tabindex: "0", "aria-label": "The document, by chunk" });
-  let drawn2;
+  let drawn3;
   link2.on((f) => {
-    if (f.term !== drawn2) {
-      drawn2 = f.term;
+    if (f.term !== drawn3) {
+      drawn3 = f.term;
       const seen2 = /* @__PURE__ */ new Set();
       box6.replaceChildren(
         ...pieces(text, chunks, f.term === null ? [] : marks(f.term)).map((p) => {
@@ -12705,7 +12722,7 @@ function failure2(e) {
   const c = ConnectError.from(e);
   return { status: `${codeName(c.code).toUpperCase()}: ${c.rawMessage}`, text: explain(e).text };
 }
-function drawn(draw2) {
+function drawn2(draw2) {
   try {
     draw2();
     return "";
@@ -12837,7 +12854,7 @@ function mount(block, recipe2, page2) {
         return;
       }
       const ms = performance.now() - t0;
-      const broken2 = drawn(() => recipe2.draw(answer3, reply, request, ctx));
+      const broken2 = drawn2(() => recipe2.draw(answer3, reply, request, ctx));
       if (broken2) {
         answer3.replaceChildren();
         status3.textContent = broken2;

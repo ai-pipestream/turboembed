@@ -4,10 +4,22 @@
 // that make the chunk band. Kept apart from the drawing so it can be
 // tested.
 
-export type Mention = { start: number; end: number; kind: string; canonical: string; text: string };
+export type Mention = { start: number; end: number; kind: string; canonical: string; text: string; doubtful?: boolean };
 export type Entity = { name: string; kind: string; mentions: number[] };
 export type Relation = { subject: number; object: number; kind: string; score?: number };
 export type Edge = { from: number; to: number; kind: string; support: number; score?: number };
+
+/** The least score of a name that the place-name step reads as a place (`PLACE_SCORE` of analysis/layers/src/place_names.rs). */
+export const PLACE_SCORE = 0.8;
+
+/**
+ * Whether an entity of `annotator` is a name that it doubts. The
+ * place-name step reports those too, with a low score; the scores of
+ * other steps have another meaning, and 0 is no score.
+ */
+export function isDoubtful(annotator: string, probability: number | undefined): boolean {
+  return annotator === "turbo-geo:names" && probability !== undefined && probability > 0 && probability < PLACE_SCORE;
+}
 
 // Two mentions are one entity when their kind and their name agree,
 // whatever the case and however the letters are composed. The name is
@@ -19,11 +31,14 @@ function keyOf(m: Mention): string {
 
 /**
  * The entities of `mentions`, most mentioned first (ties in reading
- * order), and for each mention the position of its entity.
+ * order), and for each mention the position of its entity. A doubtful
+ * mention is of no entity: its position is -1.
  */
 export function gather(mentions: Mention[]): { entities: Entity[]; of: number[] } {
   const groups = new Map<string, number[]>();
-  mentions.forEach((m, i) => groups.set(keyOf(m), [...(groups.get(keyOf(m)) ?? []), i]));
+  mentions.forEach((m, i) => {
+    if (!m.doubtful) groups.set(keyOf(m), [...(groups.get(keyOf(m)) ?? []), i]);
+  });
   const ordered = [...groups.values()].sort((a, b) => b.length - a.length || a[0] - b[0]);
   const of = new Array<number>(mentions.length).fill(-1);
   const entities = ordered.map((members, e) => {
