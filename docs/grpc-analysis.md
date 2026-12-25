@@ -847,10 +847,14 @@ the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
   newspaper, a school, a company or a public body (`the New York Times`,
   `Columbia University`, `Dover High School`, `the Boston Symphony
   Orchestra`). `New York City` and `Marion County` keep theirs;
+- a name of one word right after a title or a first name is a person's
+  (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and it needs the evidence
+  above wherever else the text has it, unless the text also shows it as a
+  place (`in Warwick`);
 - a name also ends before a possessive `'s` (`Oslo's harbour`).
 
-It still takes a rare family name (*Warwick*) for the place, and the place
-that starts the name of a team (`the Chicago Bulls`), which no common word
+It still takes a rare family name for the place where the text has no title
+or first name with it, and the place that starts the name of a team (`the Chicago Bulls`), which no common word
 gives away. A learned entity step tells those apart.
 
 Several steps match text as written and so read the cased view: the

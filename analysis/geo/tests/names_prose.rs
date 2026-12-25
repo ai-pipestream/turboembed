@@ -167,8 +167,37 @@ fn a_capital_after_a_place_does_not_make_an_organisation() {
 }
 
 #[test]
+fn a_name_after_a_title_or_a_first_name_is_a_persons() {
+    check(&[
+        ("Lady Warwick", &[]),
+        ("Mr. Ogden and Mrs. Pendleton met Ms. Hanover, Sir Leicester and DR WINSLOW.", &[]),
+        ("Captain\nStirling’s ship, General Hastings's men", &[]),
+        ("Jack Lawton and ELIZA WARWICK wrote to Zürich.", &["Zürich"]),
+        // Wherever else the text has it, before and after.
+        ("Warwick laughed. Lady Warwick rose, and Warwick’s hat fell; poor Warwick", &[]),
+        // With evidence it is a place, and then the text has both.
+        ("Lady Warwick lives in Warwick. Warwick is small.", &["Warwick", "Warwick"]),
+        ("Lady Warwick went from Oslo to Warwick", &["Oslo", "Warwick"]),
+    ]);
+}
+
+#[test]
+fn a_word_that_is_no_title_or_first_name_leaves_the_place() {
+    check(&[
+        ("St. Oslo, the captain London knew, my lady Paris", &["Oslo", "London", "Paris"]),
+        ("I met Jack. Warwick is far. He saw the Lady, Paris and Rome.", &["Warwick", "Paris", "Rome"]),
+        ("Mr.\n\nOslo", &["Oslo"]),
+        // First names that are words, months, countries or places.
+        ("Will London win? Early Boston maps. In June Paris is full.", &["London", "Boston", "Paris"]),
+        ("Atlanta, Georgia Boston, Virginia Ireland Dublin", &["Atlanta", "Boston", "Dublin"]),
+        ("San Diego Boston Paris", &["San Diego", "Boston", "Paris"]),
+        ("Warwick is far from Oslo.", &["Warwick", "Oslo"]),
+    ]);
+}
+
+#[test]
 fn a_refused_name_leaves_the_names_beside_and_inside_it() {
-    check(&[("Nice Paris, and in new York City", &["Paris"]), ("Mary London", &["London"])]);
+    check(&[("Nice Paris, and in new York City", &["Paris"]), ("Same London fog", &["London"])]);
 }
 
 /// Every byte length of a text around a name, with letters of two, three

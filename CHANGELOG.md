@@ -1366,6 +1366,10 @@ In what a release holds:
   `The New York Times` gave New York and `Columbia University` gave
   Columbia (#5074). `New York City` and `Marion County` keep theirs, and
   the names of teams (`the Chicago Bulls`) still give the place.
+- The place-name step takes a name right after a title or a first name for a
+  person's, there and wherever else the text has it without evidence of a
+  place: `Lady Warwick`, `Mr. Ogden` and `Jack Lawton` gave the cities of
+  those names, and so did every later `Warwick` (#5074).
 - The dependency parser takes a sentence of any length, in the gRPC steps
   and in the native API. Its time and memory grew with the cube of the
   words: a sentence of 960 words took 2 GB, one of 2,400 stopped the

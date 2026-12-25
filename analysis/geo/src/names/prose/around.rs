@@ -34,18 +34,24 @@ fn is_apostrophe(c: char) -> bool {
     matches!(c, '\'' | '\u{2019}')
 }
 
+/// `before`, the text up to a name, without the space at its end: `None`
+/// when the name joins on or a blank line stands there.
+pub(super) fn words_before(before: &str) -> Option<&str> {
+    let words = before.trim_end_matches(char::is_whitespace);
+    let gap = &before[words.len()..];
+    (!gap.is_empty() && gap.matches('\n').count() < 2).then_some(words)
+}
+
+/// The word that `words` ends with, empty when it ends with a mark.
+pub(super) fn last_word(words: &str) -> &str {
+    let mark = words.char_indices().rfind(|&(_, c)| !(c.is_alphanumeric() || is_apostrophe(c)));
+    &words[mark.map_or(0, |(i, c)| i + c.len_utf8())..]
+}
+
 /// The word before a name, `before` the text up to the name: `None` when
 /// a mark, a blank line or the start of the text stands there, as where a
 /// sentence starts.
 pub(super) fn word_before(before: &str) -> Option<&str> {
-    let words = before.trim_end_matches(char::is_whitespace);
-    let gap = &before[words.len()..];
-    if gap.is_empty() || gap.matches('\n').count() > 1 || !words.ends_with(char::is_alphanumeric) {
-        return None;
-    }
-    let from = words
-        .char_indices()
-        .rfind(|&(_, c)| !(c.is_alphanumeric() || is_apostrophe(c)))
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    Some(&words[from..])
+    let words = words_before(before)?;
+    words.ends_with(char::is_alphanumeric).then(|| last_word(words))
 }
