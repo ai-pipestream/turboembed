@@ -141,6 +141,60 @@ fn a_status_line_is_about_the_text_beside_it() {
     assert_eq!(others(HARDWARE, 20, "", &kept), []);
 }
 
+/// `Hardware: none` names the evidence and nothing else. A sentence that needs
+/// nothing, or finds nothing wanting, takes no number after it away.
+#[test]
+fn a_sentence_that_wants_nothing_is_not_none_at_all() {
+    let wanting_nothing = [
+        "No special hardware needed. p50 5 ms on CPU.",
+        "No special hardware needed.\n\np50 5 ms on CPU.",
+        "## Hardware\n\nNo special hardware is needed.\n\np50 5 ms on CPU.",
+        "## Hardware\n\nNo hardware required.\n\np50 5 ms on CPU.",
+        "## Hardware\n\nNo hardware limits.\n\np50 5 ms on CPU.",
+        "## Hardware\n\nNo hardware accelerator.\n\np50 5 ms on CPU.",
+        "## Hardware\n\nThere is no hardware dependency.\n\np50 5 ms on CPU.",
+        "## Speed\n\nNo latency regressions were recorded. p50 5 ms on CPU.",
+    ];
+    assert_eq!(others(HARDWARE, 20, "", &wanting_nothing), []);
+    let scores = [
+        "## Evaluation\n\nNo evaluation caveats.\n\nCoNLL-2003 span_f1 0.91.",
+        "## Evaluation\n\nNo benchmark tricks.\n\nCoNLL-2003 span_f1 0.91.",
+    ];
+    assert_eq!(others(METRICS, 25, "", &scores), []);
+    let receipts = [
+        "## Receipts\n\nNo receipt edits.\n\ngate.json at commit deadbeef12.",
+        "## Receipts\n\nNo receipt was altered.\n\ngate.json at commit deadbeef12.",
+    ];
+    assert_eq!(others(RECEIPTS, 20, "", &receipts), []);
+
+    // The evidence named alone is still none at all, also in the paragraph
+    // of the number.
+    let none = [
+        "## Hardware\n\nHardware: N/A\n\np50 5 ms on CPU.",
+        "No hardware records yet. p50 5 ms on CPU.",
+        "There are no hardware numbers. p50 5 ms on CPU.",
+        "No hardware number. p50 5 ms on CPU.",
+        "No hardware figures. p50 5 ms on CPU.",
+        "No hardware results so far. p50 5 ms on CPU.",
+        "No hardware data at all. p50 5 ms on CPU.",
+        "No evidence of hardware runs. p50 5 ms on CPU.",
+        "No hardware is recorded. p50 5 ms on CPU.",
+        "No hardware was tested. p50 5 ms on CPU.",
+        "No hardware runs were recorded. p50 5 ms on CPU.",
+        "Hardware records are none. p50 5 ms on CPU.",
+        "No device measurements. p50 5 ms on CPU.",
+        "Hardware results: n/a. p50 5 ms on CPU.",
+    ];
+    assert_eq!(others(HARDWARE, 0, "", &none), []);
+    let none = [
+        "## Evaluation\n\nEvaluation: none\n\nCoNLL-2003 span_f1 0.91.",
+        "## Evaluation\n\nNo evaluation results.\n\nCoNLL-2003 span_f1 0.91.",
+    ];
+    assert_eq!(others(METRICS, 0, "", &none), []);
+    let none = ["No evaluation receipts yet. The base model has gate.json at commit deadbeef12."];
+    assert_eq!(others(RECEIPTS, 0, "", &none), []);
+}
+
 #[test]
 fn a_revision_that_changed_nothing_earns_nothing() {
     let notes = [

@@ -1293,6 +1293,8 @@ reading of the language, and they err on the side of no points:
   the text after it.
 - `Hardware: none`, `Receipts: none` or `No hardware records` says so for the
   rest of its section: a number for the base model after it scores nothing.
+  Such a line names the evidence and nothing else: a measured number scores
+  after `No special hardware needed.`
 - A receipt or a benchmark record that is said to be `removed`, `deleted`,
   `missing`, `absent`, `unavailable`, `dropped`, `lost`, `withheld`, `omitted`,
   `excluded`, `left out`, `private`, `internal`, `purged`, `reverted`, `coming`

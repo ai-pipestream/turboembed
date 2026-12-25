@@ -179,12 +179,25 @@ pub(super) fn is_status(text: &str) -> bool {
 }
 
 /// Whether `clause` says of a whole kind of evidence that there is none
-/// (`Hardware: none`, `No hardware records`), rather than of one item.
+/// (`Hardware: none`, `No hardware records`), rather than of one item. It
+/// names the evidence and nothing else: `No special hardware needed` and
+/// `No hardware limits` say that nothing is wanting.
 pub(super) fn is_none_at_all(clause: &str) -> bool {
+    const PLAIN: [&str; 19] = [
+        "no", "none", "n", "a", "is", "are", "was", "were", "yet", "so", "far", "at", "all", "of", "number", "numbers",
+        "figures", "data", "evidence",
+    ];
+    // The other names a heading has for a kind of evidence.
+    const KINDS: [&str; 5] = ["device", "latency", "throughput", "metric", "eval"];
     let read = normalize_words(&as_read(clause));
     let read = ["there is ", "there are "].iter().find_map(|start| read.strip_prefix(start)).unwrap_or(&read);
-    let few = read.split(' ').count() <= 5;
-    few && is_denied(clause) && (read.starts_with("no ") || read.ends_with(" none") || read.ends_with(" n a"))
+    let words: Vec<&str> = read.split(' ').collect();
+    let names_evidence =
+        |word: &&str| PLAIN.contains(word) || is_action(word) || KINDS.iter().any(|kind| word.starts_with(kind));
+    words.len() <= 5
+        && words.iter().all(names_evidence)
+        && is_denied(clause)
+        && (read.starts_with("no ") || read.ends_with(" none") || read.ends_with(" n a"))
 }
 
 /// Whether a card's heading sets its section aside: `## Planned hardware`,
