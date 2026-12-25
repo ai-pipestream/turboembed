@@ -49,8 +49,9 @@ const HEADS: [(usize, &[&str]); 4] = [
 const PLACES: [&str; 5] = ["city", "county", "island", "province", "township"];
 
 /// The words after one of [`HEADS`] that make a building or a street of
-/// it (`Boston Post Office`, `London School Road`).
-const STREETS: [&str; 6] = ["avenue", "building", "office", "road", "square", "street"];
+/// it, or the name of a field (`Boston Post Office`, `London School Road`,
+/// `London Post code W1`), with a capital or not.
+const STREETS: [&str; 7] = ["avenue", "building", "code", "office", "road", "square", "street"];
 
 /// Those of [`HEADS`] that start a sentence far more often than they end a
 /// name right after its place (`He moved to Chicago` and on the next line
@@ -62,38 +63,30 @@ const STARTS: [&str; 7] = ["authority", "college", "company", "exchange", "insti
 /// sentence of it (`University of Alcala`, `Times were good.`).
 const NO_NAME: [&str; 6] = ["are", "by", "college", "have", "of", "were"];
 
-/// Where a name that no word stands before is.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Alone {
-    /// In a field, after a colon and at most three words (`City: Boston`,
-    /// not `He went on with it. New York: Boston`).
-    InField,
-    /// On its line, or in a cell of a table.
-    OnLine,
-}
-
-/// Where the name after `before` is by itself, `None` after a word. It
-/// looks back to the last colon and the few words before it, so a long line
-/// takes no more time a name than a short one.
-fn alone(before: &str) -> Option<Alone> {
+/// Whether the name after `before` is by itself on its line, in a cell of a
+/// table or in a field, after a colon and at most three words (`City:
+/// Boston`, not `He went on with it. New York: Boston`). It looks back to
+/// the last colon and the few words before it, so a long line takes no more
+/// time a name than a short one.
+fn is_alone(before: &str) -> bool {
     /// The most words before the colon of a field.
     const MAX_WORDS: usize = 3;
     const ENDS: [char; 4] = ['\n', '|', '\t', ':'];
     let start = before.rfind(ENDS).map_or(0, |i| i + 1);
     if !is_empty(&before[start..]) {
-        return None;
+        return false;
     }
-    let Some(field) = before[..start].strip_suffix(':') else { return Some(Alone::OnLine) };
+    let Some(field) = before[..start].strip_suffix(':') else { return true };
     let mut words = 0;
     let mut in_word = false;
     for c in field.chars().rev().take_while(|c| !ENDS[..3].contains(c)) {
         words += usize::from(!c.is_whitespace() && !in_word);
         in_word = !c.is_whitespace();
         if words > MAX_WORDS {
-            return None;
+            return false;
         }
     }
-    Some(Alone::InField)
+    true
 }
 
 /// Whether `value`, the text up to a name on its line or in its field, has
@@ -102,10 +95,32 @@ fn is_empty(value: &str) -> bool {
     value.split(|c: char| !c.is_alphabetic()).all(|word| word.chars().nth(1).is_none())
 }
 
+/// Whether the name after `before` comes right after a colon, however long
+/// the text before that is (`City of birth of the applicant: Boston`).
+fn after_colon(before: &str) -> bool {
+    before.rfind([':', '\n', '\t', '|']).is_some_and(|i| before[i..].starts_with(':') && is_empty(&before[i + 1..]))
+}
+
+/// Whether a colon ends the name of a field that starts before `after`, at
+/// most `words` words later on the same line (`name: Acme`).
+fn colon_after(mut after: &str, words: usize) -> bool {
+    for _ in 0..=words {
+        let rest = after.trim_start_matches([' ', '\t']);
+        if rest.starts_with(':') {
+            return true;
+        }
+        match next_word(after) {
+            Some(word) if !after.starts_with(['\n', '\r']) => after = word.after,
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// The next word of an organisation's name, one space or a line break away.
-/// A word that a colon follows is none on the next line, or when the place
-/// is in a field: it names the next field (`City: Boston` and then
-/// `Company: Acme Tools`).
+/// A word that starts the name of the next field is none: on the next line
+/// (`City: Boston` and then `Company: Acme Tools`, `Post code: 02118`), or
+/// after a place that follows a colon (`City: Boston Company name: Acme`).
 fn next_in_name<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
     let word = next_word(after)?;
     let gap = &after[..after.len() - after.trim_start().len()];
@@ -113,8 +128,7 @@ fn next_in_name<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
     if !(breaks || is_one_space(gap)) || gap.contains('\t') {
         return None;
     }
-    let colon = word.after.trim_start_matches([' ', '\t']).starts_with(':');
-    let names_a_field = colon && (breaks || alone(before) == Some(Alone::InField));
+    let names_a_field = breaks && colon_after(word.after, 1) || colon_after(word.after, 3) && after_colon(before);
     (!names_a_field).then_some(word)
 }
 
@@ -129,7 +143,7 @@ fn first_in_name<'t>(before: &str, after: &'t str) -> Option<Word<'t>> {
         let next = next_word(word.after).map_or("", |w| w.text);
         let ends = word.after.starts_with(['.', ',', ';', ')']);
         let starts = has(&STARTS, word.text) && !next.starts_with(char::is_uppercase) && !ends;
-        if starts || has(&NO_NAME, next) || alone(before).is_some() {
+        if starts || has(&NO_NAME, next) || is_alone(before) {
             return None;
         }
     }
@@ -149,10 +163,11 @@ pub(super) fn organisation_after(before: &str, after: &str) -> bool {
     let mut next = first_in_name(before, after).filter(is_capital).filter(|w| !after_in || !w.after.starts_with('-'));
     for at in 1..=max {
         let Some(word) = next.filter(|w| !has(&PLACES, w.text)) else { break };
-        next = next_in_name(before, word.after).filter(is_capital);
+        let after_it = next_in_name(before, word.after);
         if HEADS.iter().any(|(reach, words)| at <= *reach && has(words, word.text)) {
-            return !next.is_some_and(|w| has(&STREETS, w.text));
+            return !after_it.is_some_and(|w| has(&STREETS, w.text));
         }
+        next = after_it.filter(is_capital);
         if HEADS.iter().all(|(reach, _)| at >= *reach) {
             break;
         }
@@ -170,6 +185,7 @@ pub(super) fn organisation_after_without_capitals(before: &str, after: &str) -> 
         word = next;
     }
     HEADS.iter().any(|(_, words)| has(words, word.text))
+        && !next_in_name(before, word.after).is_some_and(|w| has(&STREETS, w.text))
 }
 
 #[cfg(test)]

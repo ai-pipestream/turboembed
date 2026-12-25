@@ -308,6 +308,7 @@ fn a_capital_after_a_place_does_not_make_an_organisation() {
     check(&[
         ("New York City, Hong Kong Island and Marion County", &["New York", "Hong Kong"]),
         ("the Boston Post Office, London School Road", &["Boston", "London"]),
+        ("London Post office closed. The Boston School building burned.", &["London", "Boston"]),
         ("in the New York City Times index", &["New York"]),
         ("London Mayor Backs Times", &["London"]),
         ("They left Paris. Times were hard in Oslo; University fees rose.", &["Paris", "Oslo"]),
@@ -348,6 +349,19 @@ fn an_organisation_ends_where_its_field_does() {
             &["Boston", "Oslo", "London"],
         ),
         ("London Times: the paper", &[]),
+        // The name of the next field has more words.
+        ("City: Boston Post code: 02118; Town: London Post code W1K 1QA", &["Boston", "London"]),
+        ("City: London Company name: Acme", &["London"]),
+        ("City: Boston School district: 5", &["Boston"]),
+        ("City: London University attended last: Eton", &["London"]),
+        ("City of birth of the applicant: Boston Company: Acme", &["Boston"]),
+        ("Address: 12 High St, London Post code: W1", &["London"]),
+        ("We moved to London\nPost code: W1", &["London"]),
+        ("in london post code w1. a job in boston post office", &["london", "boston"]),
+        // A sentence that a colon comes in later has an organisation.
+        ("the London Times said last week that: no", &[]),
+        ("in the London\nTimes last week: no", &[]),
+        ("City: London University of the Arts in 1999: no", &[]),
     ]);
 }
 
