@@ -494,9 +494,17 @@ pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
     if beside_word && in_tree(c, rules, node, "dpoint_dot", &|dot| moves(dot, &counts_from)) {
         return true;
     }
+    // The day right after a cue is that cue's day (`desde hoy antes de
+    // 9.30`, `3 días desde hoy antes de 9.30`): the bound after it stands
+    // alone and takes no day from the cue.
+    let day_of_a_cue = |dot: &Node| {
+        c.before().is_some_and(|p| relation_word(c, p))
+            && DAYS.iter().any(|&dim| c.nodes_at(c.start, dim).any(|n| n.end <= dot.start))
+    };
     if after_prose(c)
         && in_tree(c, rules, node, "dpoint_dot", &|dot| {
             before_adverbs(c, c.start).is_some_and(|k| negated_prose(c, k))
+                || day_of_a_cue(dot)
                 || !calendar_at(c, dot.end as usize, &DAYS) && !reads_at(c, c.start, &DAYS)
         })
     {

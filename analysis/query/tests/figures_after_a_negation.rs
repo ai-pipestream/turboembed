@@ -407,3 +407,28 @@ fn a_length_from_a_dotted_hour_after_a_word_moves_nothing() {
         }
     }
 }
+
+/// The day right after a cue is that cue's day. The bound behind it stands
+/// alone on every path and takes no day from the cue: `desde hoy` keeps
+/// its bound and a counted move keeps its day. After a word of prose the
+/// day opens the bound and makes the figure a clock, as before.
+#[test]
+fn a_bound_takes_no_day_from_the_cue_before_it() {
+    let paths = Paths::new("es");
+    let rows: [(&str, &[&str]); 8] = [
+        ("desde hoy antes de 9.30", &["desde hoy", "antes de 9.30"]),
+        ("desde ayer desde 15.30", &["desde ayer", "desde 15.30"]),
+        ("3 días desde hoy antes de 9.30", &["3 días desde hoy", "antes de 9.30"]),
+        ("entrega 3 días desde hoy después de 15.30", &["3 días desde hoy", "después de 15.30"]),
+        ("una semana desde mañana a partir de 9.30", &["una semana", "desde mañana", "a partir de 9.30"]),
+        ("no 3 días desde hoy antes de 9.30", &["3 días desde hoy", "antes de 9.30"]),
+        ("entrega mañana antes de 9.30", &["mañana antes de 9.30"]),
+        ("abierto ayer desde 15.30", &["ayer desde 15.30"]),
+    ];
+    for (text, want) in rows {
+        for read in [paths.document(text), paths.one_pass(text).0, paths.profile(text).0] {
+            let surfaces: Vec<&str> = read.iter().map(|m| m.split('|').next().unwrap()).collect();
+            assert_eq!(surfaces, want, "{text}: {read:?}");
+        }
+    }
+}
