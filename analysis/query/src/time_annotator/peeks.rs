@@ -330,3 +330,31 @@ pub(super) fn after_spanish_figure(text: &str, starts: &[u32], ends: &[u32], lo:
         None => ((ends[last] as usize) < text.len()).then_some(text.len()),
     }
 }
+
+/// Whether a Spanish window ends in `horas siguientes`. `Siguientes`
+/// already opens a time window. Its event can start just outside the
+/// window in `siguientes a la cirugía`.
+pub(super) fn ends_in_following_hours(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    let word = |i: usize, w: &str| token(i).eq_ignore_ascii_case(w);
+    (lo..hi).rev().take(3).any(|i| {
+        i > lo && (word(i, "siguiente") || word(i, "siguientes")) && (word(i - 1, "h") || hour_word(token(i - 1)))
+    })
+}
+
+/// An hour word that a window can end in, long or short (`horas`, `hrs`).
+pub(super) fn hour_word(word: &str) -> bool {
+    ["hora", "horas", "hrs", "hs"].iter().any(|unit| word.eq_ignore_ascii_case(unit))
+}
+
+/// Whether a window ends in an hour and a half (`24 horas y media`), or
+/// in one with its `de` or `del` behind it.
+pub(super) fn ends_in_hour_half(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    let word = |i: usize, w: &str| token(i).eq_ignore_ascii_case(w);
+    let tail = if hi > lo + 1 && (word(hi - 1, "de") || word(hi - 1, "del")) { hi - 1 } else { hi };
+    tail >= lo + 3
+        && folded_word_eq(token(tail - 1), "media")
+        && word(tail - 2, "y")
+        && crate::spanish_clock::hour_unit(token(tail - 3))
+}

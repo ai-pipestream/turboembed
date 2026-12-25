@@ -237,6 +237,7 @@ impl Grammar for EnglishTimes {
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time
             && keep(self.rules(), node, ctx)
+            && (!self.query || context::present_stands(self.rules(), node, ctx))
             && !date::cuts_impossible_spelled_day(ctx)
             && !(node.dim == RANGE && date::clipped_range(ctx, &node.value))
             && !(matches!(node.dim, DOM | DATE) && date::impossible_bare_day(ctx, &node.value))
