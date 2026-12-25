@@ -1408,7 +1408,7 @@ and `TURBO_NEMOTRON_PII_REFIT_BUNDLE` to the refitted candidate (version
 2), then run:
 
 ```sh
-cargo test --locked -p turbo-tagger --test pii_shared_name_sentences -- --ignored --nocapture
+cargo test --locked -p turbo-tagger --test pii_shared_name_sentences single_sentences -- --ignored --nocapture
 ```
 
 The gate checks the head alone and the head with Places. With Places,
@@ -1418,6 +1418,40 @@ and beat the catalog bundle on those eight, not just on the larger
 of the first two person memos. The 20 standalone **person** sentences are
 a different control: the catalog head gets 10 and the refit gets 9. A
 passing gate records that tradeoff; it does not promote the refit.
+
+A new candidate head is checked against the catalog head by
+`candidate_checks` in the same file. Set `TURBO_NEMOTRON_PII_BUNDLE` to
+the catalog head, `TURBO_NEMOTRON_PII_CANDIDATE_BUNDLE` to the
+candidate, `TURBO_NEMOTRON_PII_CANDIDATE_CALIBRATION` to its
+`calibration.json` (which must be a development-split calibration; its
+temperature is used) and `TURBO_NEMOTRON_PII_CANDIDATE_RECEIPT` to its
+`Nemotron-PII` test-split receipt, then run:
+
+```sh
+cargo test --locked -p turbo-tagger --test pii_shared_name_sentences candidate_checks -- --ignored --nocapture
+```
+
+It prints each failed check and fails if there is one. The candidate
+must, against the catalog head at its own temperature:
+
+- read at least as many of the 20 person sentences, head alone and with
+  Places;
+- read at least `7` of the `8` reported city subjects and `20` of the
+  `22` city sentences with Places;
+- have no more false and no more missed cities with Places on each of
+  the three person-name memos;
+- reach at least the catalog's F1 with Places for `city` and
+  `first-name` on the frozen `shared-names-holdout`, a `last-name`
+  answer on a person counted as a person (as the person sentences
+  and memos count it, since `Nemotron-PII` marks names such as
+  `Nelson` as last names more often than first names); the strict
+  score, by exact kind, is printed beside it for each head;
+- reach at least the catalog's `Nemotron-PII` test F1 for `city`,
+  `company_name`, `first_name` and `last_name`, the catalog's from
+  `trainer/recipes/records/nemotron-pii-1888/head.json`.
+
+The bars are the catalog's own measured results, not tuned thresholds;
+the version 2 refit fails six of them.
 
 Without the head, a policy that needs
 higher precision on person-heavy text can leave `city` out and keep
