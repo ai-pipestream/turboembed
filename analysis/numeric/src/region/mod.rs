@@ -13,10 +13,12 @@
 //! fall back to the secondary notation when a candidate numeral is written in
 //! the other convention (`1.234,5` alongside `1,234.5`).
 
+mod source;
 mod table;
 #[cfg(test)]
 mod tests;
 
+pub use source::{CurrencySource, currency_source};
 pub(crate) use table::REGION_CONFIGS;
 
 use turbo_analysis::{Annotator, Error, Fnv1a, Refs, View};
