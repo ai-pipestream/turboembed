@@ -31,11 +31,17 @@
 //! byte slice or a mapped file, so a catalog of millions of names starts
 //! without rebuilding its automaton; [`NameAnnotator`] writes the matches
 //! as location entities for [`GeocodeAnnotator`](crate::GeocodeAnnotator)
-//! and [`GeoEntityLinker`](crate::GeoEntityLinker).
+//! and [`GeoEntityLinker`](crate::GeoEntityLinker). In running text most of
+//! the matches are words, letters and first names; [`NamePolicy::Prose`]
+//! and [`NameFinder::find_in_prose`] leave those out.
 
 mod annotate;
+mod common_words;
+mod prose;
 
 pub use annotate::NameAnnotator;
+pub use common_words::is_common_word_or_name;
+pub use prose::NamePolicy;
 
 use std::fmt;
 
@@ -118,6 +124,10 @@ pub struct NameScratch {
     glossary: Scratch,
     candidates: Vec<Candidate>,
     matches: Vec<GlossaryMatch>,
+    /// The keys of one word that the text writes in lower case.
+    lower: Vec<EntryIx>,
+    /// What the text says of each candidate.
+    verdicts: Vec<prose::Verdict>,
 }
 
 impl NameScratch {
@@ -166,9 +176,25 @@ impl<'a> NameFinder<'a> {
     /// [`NameFinder::find_all`], leftmost first, then the longest, as the
     /// glossary matcher selects.
     pub fn find(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
+        self.select(text, scratch, out, NamePolicy::All);
+    }
+
+    /// Appends to `out` the names in `text` that are places in running
+    /// text ([`NamePolicy::Prose`]), without overlaps as
+    /// [`NameFinder::find`] selects them. A name left out covers none
+    /// beside or inside it.
+    pub fn find_in_prose(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
+        self.select(text, scratch, out, NamePolicy::Prose);
+    }
+
+    fn select(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>, policy: NamePolicy) {
         let mut candidates = std::mem::take(&mut scratch.candidates);
         candidates.clear();
         self.hits(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
+        if policy == NamePolicy::Prose {
+            self.possessives(scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
+            prose::keep_places(self, text, &mut candidates, &mut scratch.lower, &mut scratch.verdicts);
+        }
         scratch.matches.clear();
         select(&mut candidates, &mut scratch.matches);
         out.extend(scratch.matches.iter().map(|m| NameMatch { span: m.span, key: m.entry }));
@@ -197,5 +223,30 @@ impl<'a> NameFinder<'a> {
                 hit(Span::new(spans[i as usize - 1].start, spans[j as usize - 1].end), key);
             }
         });
+    }
+
+    /// Calls `hit` with the names that end before a possessive `'s` of the
+    /// text [`hits`](NameFinder::hits) folded last (`Oslo` in `Oslo's`),
+    /// which UAX #29 keeps in one word with the name. A key that holds the
+    /// `'s` itself (`St. John's`) is a hit of its own already.
+    fn possessives(&self, scratch: &mut NameScratch, mut hit: impl FnMut(Span, EntryIx)) {
+        /// The words before the last one that a scan starts at, more than
+        /// a name holds.
+        const WORDS_BEFORE: usize = 8;
+        let s = &mut *scratch;
+        for t in 0..s.spans.len() {
+            let word = &s.folded[s.starts[t] as usize..s.ends[t] as usize];
+            let Some(stem) = word.strip_suffix("'s").or_else(|| word.strip_suffix("\u{2019}s")) else { continue };
+            let mark = word.len() - stem.len();
+            let from = s.starts[t.saturating_sub(WORDS_BEFORE)] as usize;
+            let to = s.ends[t] as usize - mark;
+            let (spans, start_at) = (&s.spans, &s.start_at);
+            self.matcher.scan(&s.folded[from..to], &mut s.glossary, |h, key| {
+                let i = start_at[from + h.start as usize];
+                if i > 0 && from + h.end as usize == to {
+                    hit(Span::new(spans[i as usize - 1].start, spans[t].end - mark as u32), key);
+                }
+            });
+        }
     }
 }

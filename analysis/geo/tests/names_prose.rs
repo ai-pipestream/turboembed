@@ -1,0 +1,199 @@
+//! The place names of running text ([`NamePolicy::Prose`]): names that a
+//! text writes and uses as places, not the words, first names and letters
+//! the gazetteer's keys also spell.
+
+use turbo_analysis::{Analyzer, Document, Key, Provenance, Spans, ViewId};
+use turbo_analysis_layers::{Entities, Tokens};
+use turbo_geo::{
+    BundledGazetteer, EntryParts, FEATURE_CLASS_CITY, GazetteerEntry, GeoPoint, InMemoryGazetteer, NameAnnotator,
+    NameFinder, NamePolicy, NameScratch,
+};
+use turbo_glossary::ImageBuf;
+
+fn bundled() -> NameFinder<'static> {
+    static IMAGE: std::sync::OnceLock<ImageBuf> = std::sync::OnceLock::new();
+    let image = IMAGE.get_or_init(|| ImageBuf::copy_from(&BundledGazetteer::get().name_image().unwrap()));
+    NameFinder::from_bytes(image.bytes()).unwrap()
+}
+
+fn places(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    bundled().find_in_prose(text, &mut NameScratch::new(), &mut found);
+    found.iter().map(|m| &text[m.span.range()]).collect()
+}
+
+#[track_caller]
+fn check(rows: &[(&str, &[&str])]) {
+    for (text, want) in rows {
+        assert_eq!(places(text), *want, "{text:?}");
+    }
+}
+
+#[test]
+fn words_in_lower_case_and_single_letters_are_no_places() {
+    check(&[
+        ("It was a nice day for reading.", &[]),
+        ("The same young man held his tongue.", &[]),
+        ("The buyer's price, 20 C, and vitamin K or H.", &[]),
+        ("He paid 5 F, 3 M and 2 S.", &[]),
+        ("Le matin, le train part.", &[]),
+        ("we flew to paris", &[]),
+    ]);
+}
+
+#[test]
+fn places_are_found_as_a_text_writes_them() {
+    check(&[
+        ("From Calcutta he sailed to Hong Kong and Yokohama.", &["Calcutta", "Hong Kong", "Yokohama"]),
+        ("Paris is lovely in the spring.", &["Paris"]),
+        ("SAN FRANCISCO -- The mayor said", &["SAN FRANCISCO"]),
+        (
+            "Rio de Janeiro, São Paulo, Zürich and Coeur d'Alene",
+            &["Rio de Janeiro", "São Paulo", "Zürich", "Coeur d'Alene"],
+        ),
+        ("London-based, in Oslo harbour", &["London", "Oslo"]),
+        ("(Osaka) \"Kyoto\" Ulm", &["Osaka", "Kyoto", "Ulm"]),
+    ]);
+}
+
+#[test]
+fn a_place_is_found_before_its_possessive() {
+    check(&[
+        ("Oslo's harbour and São Paulo’s parks", &["Oslo", "São Paulo"]),
+        ("HONG KONG'S trams, St. John's, and Paris's cafés", &["HONG KONG", "St. John's", "Paris"]),
+        ("Alice's cat, the man's hat, and C's rules", &[]),
+        ("in Florence's museums", &["Florence"]),
+        ("'s Oslo 's", &["Oslo"]),
+    ]);
+}
+
+#[test]
+fn a_common_word_or_first_name_is_a_place_only_with_evidence() {
+    check(&[
+        ("Nice to meet you. Reading is fun. Mobile phones are banned.", &[]),
+        ("Alice looked at Florence, and Mary told David.", &[]),
+        ("They live in Nice, near Reading.", &["Nice", "Reading"]),
+        ("The train from Florence was late.", &["Florence"]),
+        ("Reading, MA 01867 and Mobile, Alabama", &["Reading", "Mobile"]),
+        ("Florence, Italy; Nice, France; Reading, UK", &["Florence", "Nice", "Reading"]),
+        ("RICHMOND, VIRGINIA", &["RICHMOND", "VIRGINIA"]),
+        ("Alice, Mary and Florence", &[]),
+        ("Victoria, MADE in haste", &[]),
+        ("Austin, Al said", &[]),
+        ("He moved to Austin and said to Victoria: go to Mary.", &["Austin"]),
+        ("I flew to Boston, Austin and Phoenix.", &["Boston", "Austin", "Phoenix"]),
+        ("Austin, Phoenix or Boston; Alice and Mary", &["Austin", "Phoenix", "Boston"]),
+        ("We drove from Nice to Reading.", &["Nice", "Reading"]),
+        ("Boston. Austin said no. (Boston) Austin", &["Boston", "Boston"]),
+        // A comma alone is no list.
+        ("In London, Alice went home. In Paris, Mary was late.", &["London", "Paris"]),
+        ("Back in Boston, Austin's brother called.", &["Boston"]),
+        ("Offices: London, Austin.", &["London", "Austin"]),
+        ("London, Austin\nBoston", &["London", "Austin", "Boston"]),
+    ]);
+}
+
+#[test]
+fn words_of_other_languages_need_evidence_too() {
+    check(&[
+        ("Hun er sød. Man kan ikke. Como é que foi? Jos haluat.", &[]),
+        ("Das Essen am Ende. Die Länder im Nord Stream.", &[]),
+        ("Sie wohnt in Essen und fuhr nach Bremen.", &["Essen", "Bremen"]),
+        ("Elle habite à Nice, il vit en Santiago", &["Nice", "Santiago"]),
+    ]);
+}
+
+#[test]
+fn a_word_the_text_also_writes_in_lower_case_is_no_place_where_a_sentence_starts() {
+    // `tak`, `medan`, `bol` and `surat` are cities, and words.
+    check(&[
+        ("Tak for det. Mange tak!", &[]),
+        ("Hon läste medan han sov. Medan han sov, regnade det.", &[]),
+        ("Bol raz jeden. Kto to bol?", &[]),
+        ("Sebuah surat datang.\n\nSurat itu panjang.", &[]),
+        // Inside a sentence the capital is a name's.
+        ("Hon läste medan han reste till Medan i går.", &["Medan"]),
+        // Without the word in lower case, nothing says it is one.
+        ("Medan is a city on Sumatra.", &["Medan"]),
+    ]);
+}
+
+#[test]
+fn a_refused_name_leaves_the_names_beside_and_inside_it() {
+    check(&[("Nice Paris, and in new York City", &["Paris"]), ("Mary London", &["London"])]);
+}
+
+/// Every byte length of a text around a name, with letters of two, three
+/// and four bytes on both sides.
+#[test]
+fn text_next_to_a_name_is_read_at_character_boundaries() {
+    for before in ["", " ", "é ", "東 ", "😀 ", "à ", "x\u{301} ", "\u{FEFF}", "\r\n", "\n\n", "in\u{A0}"] {
+        for after in ["", " ", ", é", ", 東京", ", 😀", ", MA", ", M\u{301}A", ",", ", ", "\u{301}", ", Côte d’Ivoire"]
+        {
+            for name in ["Reading", "Paris", "Medan"] {
+                let text = format!("{before}{name}{after}");
+                let found = places(&text);
+                assert!(found.len() <= 1, "{text:?}: {found:?}");
+                if name == "Paris" && !after.starts_with('\u{301}') {
+                    assert_eq!(found, ["Paris"], "{text:?}");
+                }
+            }
+        }
+    }
+}
+
+fn run(step: NameAnnotator, text: &str) -> (Vec<String>, u64) {
+    use turbo_analysis::Annotator;
+    let hash = step.config_hash();
+    let (mut spans, mut types) = (Vec::new(), Vec::new());
+    turbo_tokenize::word_tokens(text, turbo_tokenize::WordTokenizer::DEFAULT_MAX_TOKEN_LENGTH, &mut spans, &mut types);
+    let mut token_spans = Spans::new(ViewId::SOURCE);
+    for s in spans {
+        token_spans.push(s);
+    }
+    let mut doc = Document::new(text);
+    doc.add(&Key::DEFAULT, Tokens { spans: token_spans, sentence: None }, Provenance::by("test")).unwrap();
+    let analyzer = Analyzer::builder().add(step).given(Key::<Tokens>::DEFAULT).build().unwrap();
+    analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
+    let entities = doc.get::<Entities>().unwrap();
+    (entities.spans.iter().map(|(_, s)| text[s.range()].to_string()).collect(), hash)
+}
+
+#[test]
+fn the_step_reads_every_name_unless_it_is_told_to_read_prose() {
+    let text = "It was a nice day for reading in Paris.";
+    let (all, all_hash) = run(NameAnnotator::new(bundled()), text);
+    assert_eq!(all, ["nice", "reading", "Paris"]);
+    let (prose, prose_hash) = run(NameAnnotator::new(bundled()).with_policy(NamePolicy::Prose), text);
+    assert_eq!(prose, ["Paris"]);
+    assert_ne!(all_hash, prose_hash, "a graph names the policy that made it");
+}
+
+/// A script without capitals writes no name differently from a word, so
+/// its names are read as they stand, two characters long or not.
+#[test]
+fn names_of_a_script_without_case_are_read_as_they_stand() {
+    let entry = GazetteerEntry::new(EntryParts {
+        source: "test".into(),
+        record_id: "1".into(),
+        name: "東京".into(),
+        alternate_names: vec!["서울".into()],
+        location: GeoPoint::new(35.7, 139.7).unwrap(),
+        bounding_box: None,
+        country_code: None,
+        containment: Vec::new(),
+        population: 1,
+        feature_class: Some(FEATURE_CLASS_CITY.into()),
+        attributes: Vec::new(),
+    })
+    .unwrap();
+    let gazetteer = InMemoryGazetteer::from_entries(&[entry]).unwrap();
+    let image = ImageBuf::copy_from(&gazetteer.name_image().unwrap());
+    let finder = NameFinder::from_bytes(image.bytes()).unwrap();
+    for text in ["東京 2020", "서울 여행"] {
+        let (mut all, mut prose) = (Vec::new(), Vec::new());
+        finder.find(text, &mut NameScratch::new(), &mut all);
+        finder.find_in_prose(text, &mut NameScratch::new(), &mut prose);
+        assert_eq!(all, prose, "{text:?}");
+    }
+}

@@ -810,6 +810,29 @@ layers bi-directionally back to `ViewId::SOURCE` at their default keys so
 `SparseTerms<View>` is preserved across UTF-8, UTF-16, and Unicode code-point
 offset modes.
 
+The place-name step (`turbo-geo:names`, `turbo:entities`) finds the names
+of the bundled gazetteer, cities and towns, with no model. The names are
+also words, first names and single letters, so it writes only those that
+the text writes and uses as places (`turbo_geo::NamePolicy::Prose`):
+
+- a name starts with a capital, and a name of one word has three letters
+  or more: `a nice day for reading` and `20 C` hold no place, and neither
+  does a text all in lower case;
+- a name of one word that is also a common word or a common first or
+  family name (*Reading*, *Nice*, *Austin*, *Florence*) needs evidence:
+  a word such as `in`, `near` or `from` before it, `moved to` and the
+  like, a country or a US state after it (`Reading, MA`), or a place next
+  to it in a list (`Boston, Austin and Phoenix`). `Nice is a city` alone
+  is not enough;
+- any other name of one word needs the same evidence at the start of a
+  sentence or after a mark when the text also writes the word in lower
+  case, in any language (`Tak for det. Mange tak!`);
+- a name also ends before a possessive `'s` (`Oslo's harbour`).
+
+It still takes a rare family name (*Warwick*) or a place inside a longer
+name (`New York Times`) for the place. A learned entity step tells those
+apart.
+
 Several steps match text as written and so read the cased view: the
 rule sentence step (`turbo-sentdetect:rules`), the place-name step
 (`turbo-geo:names`, `turbo:entities`), and the deterministic numeric,

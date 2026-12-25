@@ -1301,6 +1301,16 @@ In what a release holds:
   split head too: each mark is a word a head reads, and the dot leaders
   of a table of contents or a ruled line, 1,600 marks between two words,
   cost the parser gigabytes.
+- The place-name step (`turbo-geo:names`, in `default-v1`) no longer takes
+  words, letters and first names for cities: `It was a nice day for
+  reading` gave Nice and Reading, and `20 C` gave Cordoba. A name needs a
+  capital and, in one word, three letters, and a common word or first name
+  needs evidence that it is a place (`in Reading`, `Reading, MA`); see
+  docs/grpc-analysis.md. A text all in lower case gives no place. Names
+  are found before a possessive too (`Oslo's harbour`). In
+  `turbo_geo`, `NameAnnotator::with_policy(NamePolicy::Prose)` and
+  `NameFinder::find_in_prose` do the same, and without them every match is
+  still given.
 - Stems of French and Italian words written with an elided article or
   pronoun (`l'éléphant`, `dell'università`), with either apostrophe, are
   the stems of the words alone; they kept the elision, so a search for
