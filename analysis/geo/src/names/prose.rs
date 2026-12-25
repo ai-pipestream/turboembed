@@ -263,7 +263,7 @@ fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usi
     let doubtful = common || word_before(before).is_none() && lower.binary_search(&c.entry).is_ok();
     match evidence(before, after, !first_name) {
         Evidence::Strong | Evidence::Sure => Verdict::Place,
-        Evidence::Weak if !persons && !is_family_name(key) && !goes_on(after) => Verdict::Place,
+        Evidence::Weak if !persons && !is_family_name(key) && !goes_on(before, name, after) => Verdict::Place,
         _ if !doubtful => Verdict::Written,
         _ if persons => Verdict::DoubtfulPerson,
         _ => Verdict::Doubtful,
@@ -284,10 +284,25 @@ fn is_person(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: u
 }
 
 /// Whether the name goes on after the gazetteer's (`Mobile World Congress`,
-/// `Bath & Body Works`).
-fn goes_on(after: &str) -> bool {
-    let next = after.strip_prefix(char::is_whitespace).unwrap_or("");
-    next.starts_with(|c: char| c == '&' || c.is_uppercase())
+/// `Bath & Body Works`). A capital says so only on the same line, and where
+/// not every word has one (`We Visited Phoenix Last Week`, `WE WENT TO
+/// PHOENIX LAST WEEK`); `I` has one anywhere.
+fn goes_on(before: &str, name: &str, after: &str) -> bool {
+    let Some(next) = after.strip_prefix(' ') else { return false };
+    if next.starts_with('&') {
+        return true;
+    }
+    let is_i = next.strip_prefix('I').is_some_and(|rest| !rest.starts_with(char::is_alphanumeric));
+    next.starts_with(char::is_uppercase) && !is_i && name.contains(char::is_lowercase) && !in_a_title(before)
+}
+
+/// Whether a line written with a capital at each word goes on at the end of
+/// `before`: its last word has one and is not the first of its sentence.
+fn in_a_title(before: &str) -> bool {
+    word_before(before).is_some_and(|word| {
+        let rest = before.trim_end().strip_suffix(word).unwrap_or("");
+        word.starts_with(char::is_uppercase) && word_before(rest).is_some()
+    })
 }
 
 /// As [`verdict`], for a name in lower case in a line without capitals.

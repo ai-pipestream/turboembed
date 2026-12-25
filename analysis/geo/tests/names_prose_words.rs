@@ -170,3 +170,17 @@ fn a_line_without_capitals_keeps_the_rules_for_one_word() {
         ("las vegas is hot. los angeles is big. la victoria", &["las vegas", "los angeles"]),
     ]);
 }
+
+#[test]
+fn a_name_goes_on_only_on_its_line_and_not_where_each_word_has_a_capital() {
+    check(&[
+        ("We met at Mobile World Congress. He went to Bath & Body Works.", &[]),
+        ("We visited Shanghai\nBeijing was next.", &["Shanghai", "Beijing"]),
+        ("He went to Phoenix\nThen he left.", &["Phoenix"]),
+        ("We went to Phoenix I think. He went to Phoenix I.", &["Phoenix", "Phoenix"]),
+        ("He went to Phoenix Iron Works.", &[]),
+        ("WE WENT TO PHOENIX LAST WEEK", &["PHOENIX"]),
+        ("We Visited Phoenix Last Week", &["Phoenix"]),
+        ("Visit Phoenix Iron Works.", &[]),
+    ]);
+}
