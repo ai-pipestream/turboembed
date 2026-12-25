@@ -292,6 +292,18 @@ Model::~Model() {
 Failure Model::ready() {
     if (configured_) return {};
     const auto configure = [this](std::unique_ptr<Configured> &out) {
+        if (reclaims_refusals_) {
+            // HailoRT 4 starts a thread for the model, and is built without
+            // exceptions: if it cannot, the half-made model is never destroyed.
+            // Its scheduler goes on counting it, and no model of the HEF is ever
+            // the last one again (below). So try for a thread first.
+            try {
+                std::thread([] {}).join();
+            } catch (const std::system_error &e) {
+                return fail(TURBO_E_RUNTIME, std::string("a thread for HailoRT: ") + e.what());
+            }
+            ++host_allocs;
+        }
         auto configured = infer_->configure();
         if (!configured) return hailort_failed(configured.status(), "configure");
         out.reset(new Configured{configured.release()});
