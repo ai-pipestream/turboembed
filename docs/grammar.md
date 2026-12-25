@@ -425,6 +425,14 @@ where they choose a reading:
   currency, a unit, a scale word (`millones`), a decimal, an hour sign,
   the minutes or the part of the day of a clock, and a month name, which
   reads the day with its month or not at all (`del 31 noviembre`).
+  A word that is written like a unit but is here another word takes
+  nothing: the possessive `mi` before a word (`3 días después del 15 mi
+  hermana`), the `in` of a Latin phrase (`del 15 in situ`), a unit
+  letter in a spelling the amount reader refuses (`del 15 ok`, `del 15
+  MI`), and `peso`, `marco` or `franco` in the singular after a day
+  above the first, since Spanish counts more than one in the plural
+  (`del 15 peso ideal`, `del 15 Marco`; `del 15 pesos` and `del 1 peso`
+  are amounts).
 - In English, a number after a relation word and `the` is a length
   before any time unit, also an abbreviated one (`before the 2000 mins`,
   `after the 1500 nights`, `since the 1500 secs`), and a year before any
@@ -642,6 +650,20 @@ where they choose a reading:
   days after tomorrow at 9 pm to friday` does not move `tomorrow at 9`
   and leave `pm` in the free text. A move in whole days from a day
   still starts a range, as in `3 days after christmas to january 5`.
+  A move by a clock length from a plain day is the other way round: the
+  move stands and no range starts at its anchor day, so `36 hours after
+  today to tomorrow` reads as the moved point and the end on their own,
+  not as a range from today. A fraction of a day bounds a range as whole
+  days do: `1.5 days after today through tomorrow` runs from 12:00
+  tomorrow. A word that opens a range as
+  well as a move (`from`, `a partir de`, `vanaf`) keeps its range
+  from a named day, so `open 24 hours from Monday to Friday` is a
+  length and the five days; from `today` or `tomorrow` the move
+  stands there too (`36 hours from today to tomorrow`), unless a
+  word stands before the length: then the length is a cap, a
+  period, a repeat or a clock and the range keeps its reading
+  from any day (`upcoming 48 hours from today to Friday`,
+  `van 9 tot 17 uur vanaf morgen tot vrijdag`).
 - `N <unit> from <point>`, Spanish `a partir de <punto>` and
   `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
   `3 minutes from tomorrow`, `3 minutos desde mañana` and `3 minuten
