@@ -41,6 +41,7 @@
 //!     [--guidelines <label-to-description json>]
 //! turbo-train-head train-coref --corpus litbank ...      (as train, no --crf or --hash-embed;
 //!     [--mlp N] [--max-antecedents N] [--max-words N] [--width-dim N] [--against <run dir>])
+//! turbo-train-head check-sentences --corpus <masc-pos|treebank> --dir <corpus dir>
 //! turbo-train-head train-sentences --corpus <masc-pos|treebank> ...   (as train)
 //! turbo-train-head distill-head --corpus <id> --dir <corpus dir> --bundle <encoder bundle> --out <dir>
 //!     [--student-bundle <student bundle>] [--teacher <teacher dir>] [--temperature T] [--alpha A]
@@ -143,9 +144,13 @@ fn run(argv: Vec<String>) -> Result<()> {
         "eval-gliner" => eval_gliner::evaluate_command(&argv, &corpus_id, &dir, unrecorded, a),
         "eval-gliner2" => eval_gliner2::evaluate_command(&argv, &corpus_id, &dir, unrecorded, a),
         "train-coref" => train_coref::train(&argv, &corpus_id, &dir, unrecorded, a),
+        "check-sentences" => {
+            a.done()?;
+            train_sentences::check(&corpus_id, &dir, unrecorded)
+        }
         "train-sentences" => train_sentences::train(&argv, &corpus_id, &dir, unrecorded, a),
         _ => Err(Error(format!(
-            "unknown command {command:?}: check, baseline, train, train-lemma, train-parse, train-split, train-relation, train-open-span, train-gliner, eval-gliner, eval-gliner2, train-coref, train-sentences, distill-head, assemble, summarize, cache, fit-cache, train-cached, sweep, export, peer, predict-ner or compare-ner"
+            "unknown command {command:?}: check, baseline, train, train-lemma, train-parse, train-split, train-relation, train-open-span, train-gliner, eval-gliner, eval-gliner2, train-coref, check-sentences, train-sentences, distill-head, assemble, summarize, cache, fit-cache, train-cached, sweep, export, peer, predict-ner or compare-ner"
         ))),
     }
 }
@@ -169,7 +174,11 @@ fn assemble_cmd(mut a: Args) -> Result<()> {
     let url_prefix = a.value("--url-prefix")?;
     let origin = a.value("--origin")?;
     let zoo_out = a.value("--zoo-out")?.map(PathBuf::from);
+    let card_out = a.value("--card-out")?.map(PathBuf::from);
     a.done()?;
+    if card_out.is_some() && zoo_id.is_none() {
+        return Err(Error("--zoo-id is required when --card-out is given".into()));
+    }
     let zoo_req = match zoo_id {
         Some(id) => {
             let terms =
@@ -214,6 +223,10 @@ fn assemble_cmd(mut a: Args) -> Result<()> {
             std::fs::write(&p, format!("{json}\n")).map_err(|e| Error(format!("{}: {e}", p.display())))?;
         } else {
             println!("{json}");
+        }
+        if let Some(p) = card_out {
+            let (_, card_md) = turbo_trainer_recipes::assemble_zoo::zoo_hugging_face_card(&assembled, &entry);
+            std::fs::write(&p, card_md).map_err(|e| Error(format!("{}: {e}", p.display())))?;
         }
     }
     Ok(())

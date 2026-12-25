@@ -35,6 +35,7 @@ const EXPECTED_BASE_SERVICES: &[&str] = &[
     "grpc.reflection.v1.ServerReflection",
     "grpc.reflection.v1alpha.ServerReflection",
     "inference.GRPCInferenceService",
+    "turbo.ontology.v1.TurboOntologyTrainerService",
     "turbo.result.v1.AnalysisService",
     "turbo.search.v1.TurboSearchService",
     "turbo.training.v1.TurboCatalogService",

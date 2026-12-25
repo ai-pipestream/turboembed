@@ -23,6 +23,8 @@ impl Server {
     /// [`Self::stop_within`], answering with the sink forwarder's final
     /// counts as well: what the stop left unsent is in them (#2513).
     pub async fn stop_reporting(mut self, grace: std::time::Duration) -> Stopped {
+        self.rounds.abort();
+        let _ = (&mut self.rounds).await;
         // The workbench stops taking calls first, so its open streams end
         // with its own message: once the server's watches stop, the
         // server's own end of a stream could otherwise reach the page first.
@@ -59,6 +61,8 @@ impl Server {
         }
         #[cfg(feature = "full")]
         let sink = self.close_sink(std::time::Duration::from_secs(10)).await;
+        #[cfg(feature = "full")]
+        self.ontology.stop().await;
         crate::otel::TracerHandle::finish_after(self.tracer.take(), self).await;
         Stopped {
             clean,

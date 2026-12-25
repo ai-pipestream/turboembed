@@ -38,6 +38,43 @@ fn an_output_dim_the_bundle_lists_is_cut_then_normalized() {
     assert_eq!((r.info().dim, r.info().bytes), (4, 3 * 4 * 4));
 }
 
+/// A checkpoint saved with a task head puts `bert.` before every encoder
+/// tensor. The library reads the names the bundle gives, and so does the
+/// reference encoder the device checks compare token vectors with.
+#[test]
+fn a_task_checkpoints_prefixed_tensors_give_the_same_vectors() {
+    let mut f = Fixture::new("task-prefix", {
+        let mut m = model_manifest();
+        for name in m["artifacts"][0]["tensor_names"].as_object_mut().unwrap().values_mut() {
+            *name = json!(format!("bert.{}", name.as_str().unwrap()));
+        }
+        m
+    });
+    let mut tensors = tiny_weights(0);
+    for t in &mut tensors {
+        t.name = format!("bert.{}", t.name);
+    }
+    f.weights("weights/model.safetensors", &tensors);
+    let s = session(&f.load().unwrap());
+    let got = s.embed(&TEXTS, Some(&opts(|_| {}))).unwrap();
+    let plain = PlainBert::new(&f.dir);
+    let tok = Tok::create(&f.dir).unwrap();
+    for (t, g) in TEXTS.iter().zip(&got) {
+        let ids = tok.row(t, None).unwrap();
+        let want = plain.embed(&ids, &vec![1; ids.len()], &vec![0; ids.len()], TURBO_POOLING_MEAN, 8, true);
+        for (a, b) in g.iter().zip(&want) {
+            assert!((*a as f64 - b).abs() < 1e-5, "{a} vs {b}");
+        }
+    }
+}
+
+/// Of any other naming the reference encoder says what it read.
+#[test]
+#[should_panic(expected = "the word embeddings are \"model.tok_embeddings.weight\", not a BERT's")]
+fn a_checkpoint_that_names_no_bert_stops_the_reference_encoder() {
+    encoder_prefix(&json!({ "tensor_names": { "word_embeddings": "model.tok_embeddings.weight" } }));
+}
+
 /// f32 to the nearest half, ties to even; for the small BERT's values,
 /// which are normal halves or 0.
 fn to_f16(x: f32) -> u16 {

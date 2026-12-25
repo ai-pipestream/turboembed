@@ -32,6 +32,10 @@ fn all_turbo_protos_use_versioned_v1_packages_and_service_names() {
         turbo_kserve::proto::vocabulary::turbo_vocabulary_service_server::SERVICE_NAME,
         "turbo.vocabulary.v1.TurboVocabularyService"
     );
+    assert_eq!(
+        turbo_kserve::proto::ontology::turbo_ontology_trainer_service_server::SERVICE_NAME,
+        "turbo.ontology.v1.TurboOntologyTrainerService"
+    );
 
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let proto_dir = manifest_dir.join("proto");
@@ -42,6 +46,7 @@ fn all_turbo_protos_use_versioned_v1_packages_and_service_names() {
         ("open_inference_grpc.proto", "inference"),
         ("turbo_analysis.proto", "turbo.result.v1"),
         ("turbo_analyze_query.proto", "turbo.result.v1"),
+        ("turbo_ontology.proto", "turbo.ontology.v1"),
         ("turbo_pii_policy.proto", "turbo.result.v1"),
         ("turbo_rerank_highlight.proto", "turbo.result.v1"),
         ("turbo_search.proto", "turbo.search.v1"),

@@ -332,7 +332,9 @@ typedef struct turbo_capability {
  * page faults). setenv is not safe while another thread is in getenv or
  * setenv, so that call must not race one; to have nothing written, set
  * EnableRecoverablePageFaults yourself, or NEOReadDebugKeys to anything
- * but 1. */
+ * but 1. With the hailo backend on HailoRT 4, the first call that finds a
+ * device may set HAILO_DISABLE_IDLE_OPT=1 in the same way (docs/hailo.md,
+ * sessions), unless you have set it, to 0 for HailoRT's own behaviour. */
 int32_t turbo_runtime_create(const turbo_runtime_desc *desc, turbo_runtime **out, turbo_error *err);
 void    turbo_runtime_release(turbo_runtime *rt);
 
@@ -483,7 +485,7 @@ typedef struct turbo_tokenizer_info {
     int32_t  pad_id;    /* or -1 */
     int32_t  bos_id;
     int32_t  eos_id;
-    int32_t  unk_id;
+    int32_t  unk_id;    /* or -1: a bpe tokenizer may have none */
     char     kind[32];  /* wordpiece, bpe, unigram, sentencepiece */
     char     sha256[72];            /* hex, of the tokenizer file */
     char     manifest_sha256[72];   /* hex, of manifest.json */

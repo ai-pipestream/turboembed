@@ -36,8 +36,8 @@ impl Tokenizer {
     }
 
     /// The id under mask 0 in rows the session lays out: the pad token,
-    /// or the unk token (which every bundle has) when there is no pad
-    /// token, so every id a backend reads is in the vocabulary.
+    /// or the unk token when there is no pad token (every bundle has one
+    /// of the two), so every id a backend reads is in the vocabulary.
     pub fn fill_id(&self) -> i32 {
         if self.pad_id < 0 { self.unk_id } else { self.pad_id }
     }

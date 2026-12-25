@@ -4,6 +4,7 @@
 #include <cassert>
 
 namespace turbo_hailo {
+struct Configured {};
 struct FrameBuffers {};
 }
 using namespace turbo_hailo;

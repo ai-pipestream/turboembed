@@ -232,28 +232,32 @@ job_runner() {
 self_hosted="vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}"
 merge_pool="github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE)"
 pr_gate="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE)"
+# TURBO_CI_POOL, the one shared pool, comes first wherever it applies,
+# and never for a fork's pull request.
+pool="vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL)"
 # Only same-repository PRs can use the short-job pool. Setup has a
 # hosted fallback even when the hourly pool is configured.
 for job in changes shortcuts; do
-  if [[ $(job_runner "$job") != "\${{ $merge_pool || $pr_gate || 'ubuntu-24.04' }}" ]]; then
+  if [[ $(job_runner "$job") != "\${{ $pool || $merge_pool || $pr_gate || 'ubuntu-24.04' }}" ]]; then
     echo "$job must select the merge pool, same-repository PR gate pool or hosted Ubuntu" >&2
     exit 1
   fi
 done
-if [[ $(job_runner check) != "\${{ $merge_pool || $pr_gate || github.event_name != 'pull_request' && $self_hosted" ]]; then
+if [[ $(job_runner check) != "\${{ $pool || $merge_pool || $pr_gate || github.event_name != 'pull_request' && $self_hosted" ]]; then
   echo "check must select the merge, same-repository PR gate or hourly pool with a hosted fallback" >&2
   exit 1
 fi
 for job in lint bench-throughput gate-tests; do
-  if [[ $(job_runner "$job") != "\${{ $merge_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
+  if [[ $(job_runner "$job") != "\${{ $pool || $merge_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
     echo "$job must prefer TURBO_CI_MERGE only for merge groups; ci.yml has: $(job_runner "$job")" >&2
     exit 1
   fi
 done
 pr_pool="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR)"
-for job in test fuzz features; do
-  if [[ $(job_runner "$job") != "\${{ $pr_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
-    echo "$job must limit TURBO_CI_PR to same-repository PRs and TURBO_CI_LINUX to non-PR runs; ci.yml has: $(job_runner "$job")" >&2
+# java-jni, parity and static-parity need no Docker and follow the test lanes.
+for job in test fuzz features java-jni parity static-parity; do
+  if [[ $(job_runner "$job") != "\${{ $pool || $pr_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
+    echo "$job must limit TURBO_CI_POOL and TURBO_CI_PR to same-repository PRs and TURBO_CI_LINUX to non-PR runs; ci.yml has: $(job_runner "$job")" >&2
     exit 1
   fi
 done
@@ -269,6 +273,66 @@ for job in lint gate-tests; do
   job_body "$job" | grep -Fx '    needs: [changes, shortcuts]' >/dev/null
   if job_body "$job" | grep -E '^    if:.*(cancelled|failure|always)\(' >/dev/null; then
     echo "$job must require successful preflight" >&2
+    exit 1
+  fi
+done
+# Self-hosted job containers get no Docker socket.
+for job in java-jni parity static-parity; do
+  if job_body "$job" | grep -E 'docker' >/dev/null; then
+    echo "$job runs on self-hosted runners and must not use Docker" >&2
+    exit 1
+  fi
+done
+# With TURBO_CI_POOL any CI runner takes these jobs, and a runner image need
+# not carry Python: of the images the hosts run, only the one with the extra
+# build tools does (.github/runner/README.md). So a job the pool can take
+# gets its Python from uv, as lint and test do: `uv run --managed-python`
+# puts its own python3 on the PATH of what it runs, and an environment uv
+# made has its own under bin/. A bare `python3 scripts/pr-tests.py` ends on
+# such a runner with `python3: command not found`.
+commands() { # stdin: step or script lines; prints each command on one line, without comments
+  awk '/^[[:space:]]*#/ {next}
+    /\\$/ {sub(/\\$/, ""); held = held $0; next}
+    {print held $0; held = ""}
+    END {if (held != "") print held}'
+}
+runner_python() { # stdin: step or script lines; prints the commands that call the runner's own Python
+  commands | awk -v name=python 'index($0, "uv run ") {next}
+    { line = $0; sub(/^[[:space:]]*(- )?(run:)?[[:space:]]*/, "", line)
+      n = split(line, word, /[[:space:]]+/); hit = 0
+      for (i = 1; i <= n; i++) {
+        w = word[i]; gsub(/["\047]/, "", w)
+        if (w == name || w == name "3" || (i == 1 && w ~ /\.py$/)) hit = 1
+      }
+      if (hit) print }'
+}
+pool_jobs=$(awk '/^  [A-Za-z0-9_-]+:$/ {job = $1; sub(/:$/, "", job)} /^    runs-on: / && index($0, "vars.TURBO_CI_POOL") {print job}' "$workflow")
+if [[ $(wc -w <<< "$pool_jobs") -lt 12 ]]; then
+  echo "expected the twelve jobs of the shared pool in ci.yml, found: $pool_jobs" >&2
+  exit 1
+fi
+for job in $pool_jobs; do
+  body=$(job_body "$job")
+  bare=$(runner_python <<< "$body")
+  if [[ -n $bare ]]; then
+    echo "$job can run on any runner of the shared pool and must take its Python from uv, not from the runner image:" >&2
+    echo "$bare" >&2
+    exit 1
+  fi
+  # The shell scripts a step starts without uv, read the same way.
+  for script in $(commands <<< "$body" | awk 'index($0, "uv run ") {next} {print}' | grep -oE 'scripts/[A-Za-z0-9_./-]+\.sh' | sort -u); do
+    bare=$(runner_python < "$(dirname "$0")/../$script")
+    if [[ -n $bare ]]; then
+      echo "$job starts $script without uv, and the script calls the runner's own Python:" >&2
+      echo "$bare" >&2
+      exit 1
+    fi
+  done
+  # uv itself comes from the setup step, before the first step that calls it.
+  uv_at=$(awk '/^[[:space:]]*#/ {next} /(^|[[:space:]])uv (run|venv|pip) / {print NR; exit}' <<< "$body")
+  setup_at=$(grep -nF -- '- uses: astral-sh/setup-uv@' <<< "$body" | head -n 1 | cut -d: -f1 || true)
+  if [[ -n $uv_at && ( -z $setup_at || $setup_at -gt $uv_at ) ]]; then
+    echo "$job calls uv before a step that sets it up" >&2
     exit 1
   fi
 done

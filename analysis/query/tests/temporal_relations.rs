@@ -383,9 +383,9 @@ fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
     }
 }
 
-/// `<=` takes its own instant in only at a clock. A part of the day, or the
-/// start, middle or end of a day, is bound at its exclusive end, as `no later
-/// than` the same time is.
+/// `<=` takes its own instant in at a clock and at the start of a period.
+/// A part of the day, or the middle or end of a day, is bound at its
+/// exclusive end, as `no later than` the same time is.
 #[test]
 fn an_upper_bound_on_a_part_of_the_day_excludes_its_end() {
     use QueryComparisonOp::{Gte, Lt, Lte};
@@ -394,7 +394,6 @@ fn an_upper_bound_on_a_part_of_the_day_excludes_its_end() {
         ("as late as tonight", Lt, None, local("2026-07-15T00:00"), Until),
         ("<= this evening", Lt, None, local("2026-07-14T20:00"), Until),
         ("as late as tomorrow morning", Lt, None, local("2026-07-15T12:00"), Until),
-        ("<= early monday", Lt, None, local("2026-07-20T12:00"), Until),
         ("as late as late tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
         ("<= mid tomorrow", Lt, None, local("2026-07-15T14:00"), Until),
         ("<= the end of tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
@@ -407,6 +406,7 @@ fn an_upper_bound_on_a_part_of_the_day_excludes_its_end() {
         ("<= 2026-07-14 15:00", Lte, None, local("2026-07-14T15:00"), Until),
         ("<= 3 hours from now", Lte, None, local("2026-07-14T03:00"), Until),
         ("<= now", Lte, None, local("2026-07-14T00:00"), Until),
+        ("<= early monday", Lte, None, local("2026-07-20T00:00"), Until), // The start of a day.
     ]);
 }
 

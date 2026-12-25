@@ -9,10 +9,14 @@ impl Manifest {
     /// as their checkpoints are: anything else a manifest could write for
     /// them is refused, so it never claims more than the encoders were
     /// sealed against. Every other family is held to having none of them.
+    /// ModernBERT's gate is GELU in answerdotai's checkpoints and SiLU in
+    /// Granite Embedding R2 multilingual's (`hidden_activation`).
     pub(super) fn validate_rotary(&self, a: &Architecture) -> Result<()> {
-        let (name, attention, mlp, activation, norm) = match a.family {
-            Family::Modernbert => ("FAMILY_MODERNBERT", true, Mlp::Gated, Activation::GeluErf, Norm::LayerNoBias),
-            Family::NomicBert => ("FAMILY_NOMIC_BERT", false, Mlp::Gated, Activation::Silu, Norm::Layer),
+        let (name, attention, activations, norm): (_, _, &[Activation], _) = match a.family {
+            Family::Modernbert => {
+                ("FAMILY_MODERNBERT", true, &[Activation::GeluErf, Activation::Silu], Norm::LayerNoBias)
+            }
+            Family::NomicBert => ("FAMILY_NOMIC_BERT", false, &[Activation::Silu], Norm::Layer),
             Family::Bert | Family::Roberta | Family::DebertaV2 => return self.refuse_rotary(a),
         };
         let field = |f: &str, want: &str| Err(invalid(format!("manifest.json: architecture.{f}: {name} takes {want}")));
@@ -22,13 +26,13 @@ impl Manifest {
         if a.relative.is_some() || a.lookahead.is_some() || a.position_offset != 0 {
             return field("position_embedding", "no relative, lookahead or position_offset");
         }
-        if a.mlp != mlp || a.activation != activation {
+        if a.mlp != Mlp::Gated || !activations.contains(&a.activation) {
             return field(
                 "mlp",
-                if activation == Activation::Silu {
+                if a.family == Family::NomicBert {
                     "MLP_GATED with ACTIVATION_SILU"
                 } else {
-                    "MLP_GATED with ACTIVATION_GELU_ERF"
+                    "MLP_GATED with ACTIVATION_GELU_ERF or ACTIVATION_SILU"
                 },
             );
         }

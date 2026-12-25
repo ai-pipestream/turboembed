@@ -290,7 +290,7 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         let rows = fs::read_to_string(r.dir.join(&calibration.path)).unwrap().lines().count();
         let mut report = json!({
             "tool": "hailo-dataflow-compiler",
-            "tool_version": if target == "hailo10h" { "5.4.0" } else { "3.34.0" },
+            "tool_version": if target == "hailo10h" { "5.5.0" } else { "3.34.0" },
             "reproducible": true,
             "container": artifact["produced_by"]["container"],
             "settings": [format!("hw_arch={target}"), format!("seq={seq}"), "heads=4", "masked=-100.0", "seed=0",
@@ -315,18 +315,22 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
             let kinds: Vec<&str> = kinds.iter().map(|k| k.as_str().unwrap()).collect();
             settings.push(json!(format!("a16={}", kinds.join(","))));
         }
+        if artifact["produced_by"]["outliers"] == "split" {
+            settings.push(json!("outliers=split"));
+        }
         settings.push(json!(format!("calibration_sha256={}", "0".repeat(64))));
         write(&report);
         let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
         assert!(e.contains("calibration_sha256"), "{e}");
         *report["settings"].as_array_mut().unwrap().last_mut().unwrap() = json!(format!("calibration_sha256={digest}"));
 
-        if artifact["produced_by"]["a16"].is_array() {
+        for key in ["a16", "outliers"].into_iter().filter(|k| !artifact["produced_by"][k].is_null()) {
             let mut missing = report.clone();
-            missing["settings"].as_array_mut().unwrap().retain(|v| !v.as_str().unwrap().starts_with("a16="));
+            let row = format!("{key}=");
+            missing["settings"].as_array_mut().unwrap().retain(|v| !v.as_str().unwrap().starts_with(&row));
             write(&missing);
             let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
-            assert!(e.contains("a16"), "{recipe_name}/{target}: {e}");
+            assert!(e.contains(key), "{recipe_name}/{target}: {e}");
             assert!(path.is_file());
         }
         write(&report);
