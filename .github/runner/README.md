@@ -27,6 +27,14 @@ pull requests stay on hosted Ubuntu. `proto` and `backends-linux` keep
 runners. `gh variable delete TURBO_CI_POOL` returns every job to the
 separate pools.
 
+Any runner of the pool takes any of these jobs, `test` and `features`
+included, so each needs a work volume as in "Disk". Leave a runner sized
+for short jobs only without the shared label: the approval jobs still
+reach it through `TURBO_CI_PR_GATE` ("Approval jobs"). The jobs ask
+nothing of the image beyond the plain runner image. Each takes its Python
+from uv, and `scripts/check-ci-lanes-test.sh` fails when a job of the pool
+calls the runner's own.
+
 ## Pull request tests
 
 Pull requests run `test`, `fuzz` and `features` on hosted Ubuntu by default.
@@ -43,7 +51,8 @@ return same-repository PRs to hosted Ubuntu.
 ## Short pull request jobs
 
 For same-repository PRs, give `changes`, `shortcuts` and `check` runners
-of their own. Use the runner image with Python 3 for test selection.
+of their own. Test selection takes its Python from uv. The approval jobs
+these runners can also take need the image with Python 3 ("Approval jobs").
 Keep the label separate from test, merge, hourly and device pools.
 Bring the runners online before setting the variable.
 
