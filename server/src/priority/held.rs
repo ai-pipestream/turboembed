@@ -36,7 +36,7 @@ impl Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        self.loaded.series.released(self.granted.elapsed());
+        self.loaded.series.released(self.granted);
         self.loaded.pool.release(self.index);
     }
 }

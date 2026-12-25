@@ -13,6 +13,18 @@ pub struct PlainBert {
     eps: f64,
     /// The position table row a row's first token reads.
     position_offset: usize,
+    /// What the file puts before every tensor name (encoder_prefix).
+    prefix: String,
+}
+
+/// What a FORMAT_SAFETENSORS artifact's file puts before a BERT encoder's
+/// tensor names: nothing, or the `bert.` of a checkpoint saved with a task
+/// head, as the artifact's own `tensor_names` say.
+pub fn encoder_prefix(artifact: &Value) -> String {
+    let word = "embeddings.word_embeddings.weight";
+    let named = &artifact["tensor_names"]["word_embeddings"];
+    let prefix = named.as_str().and_then(|n| n.strip_suffix(word));
+    prefix.unwrap_or_else(|| panic!("the word embeddings are {named}, not a BERT's <prefix>{word}")).to_owned()
 }
 
 impl PlainBert {
@@ -29,11 +41,12 @@ impl PlainBert {
             heads: a["heads"].as_u64().unwrap() as usize,
             eps: a["layer_norm_eps"].as_f64().unwrap(),
             position_offset: a["position_offset"].as_u64().unwrap_or(0) as usize,
+            prefix: encoder_prefix(raw),
         }
     }
 
     fn w(&self, name: &str) -> Vec<f64> {
-        self.st.f32s(name).iter().map(|&v| v as f64).collect()
+        self.st.f32s(&format!("{}{name}", self.prefix)).iter().map(|&v| v as f64).collect()
     }
 
     fn norm(&self, x: &mut [f64], prefix: &str) {
