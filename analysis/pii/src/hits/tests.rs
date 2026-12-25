@@ -151,25 +151,23 @@ fn rejecting_detector_spans_preserves_earlier_reasons_and_other_detectors() {
     );
 }
 
+type Found = (u32, u32, PiiKind);
+type Decided = (u32, u32, PiiKind, PiiDisposition);
+
 /// The mentions and the decision on each candidate, after the first pass, by
 /// the detector `by`, found `first` and the second `more`. The value of each is
 /// its digits.
-fn both_passes(
-    by: &str,
-    first: &[(u32, u32, PiiKind)],
-    more: &[(u32, u32, PiiKind)],
-    allowed: PiiKind,
-) -> (Vec<(u32, u32, PiiKind)>, Vec<(u32, u32, PiiKind, PiiDisposition)>) {
+fn both_passes(by: &str, first: &[Found], more: &[Found], allowed: PiiKind) -> (Vec<Found>, Vec<Decided>) {
     both_kept(false, by, first, more, allowed)
 }
 
 fn both_kept(
     keep_nested: bool,
     by: &str,
-    first: &[(u32, u32, PiiKind)],
-    more: &[(u32, u32, PiiKind)],
+    first: &[Found],
+    more: &[Found],
     allowed: PiiKind,
-) -> (Vec<(u32, u32, PiiKind)>, Vec<(u32, u32, PiiKind, PiiDisposition)>) {
+) -> (Vec<Found>, Vec<Decided>) {
     const DIGITS: &str = "+0000000000000000000000000000000000000000000000000";
     let value = |start: u32, end: u32| move |s: &mut String| s.push_str(&DIGITS[start as usize..end as usize]);
     let mut h = Hits::for_both_passes();
