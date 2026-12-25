@@ -11,7 +11,7 @@ mod support;
 use support::*;
 use turbo_pii::{Extractor, Pack, PiiDetector, PiiKind};
 
-const PHONES: [&str; 68] = [
+const PHONES: [&str; 72] = [
     // Poland and the Czech Republic: nine digits.
     "Tel. 22 555 01 23",
     "Telefon: 601 555 012",
@@ -30,6 +30,8 @@ const PHONES: [&str; 68] = [
     "Mobil: 601 555 012",
     "Volejte na \u{10d}\u{ed}slo 601 555 012.",
     "Telefon: 601 555 012 (Praha)",
+    "Tel. 22 555 0123",
+    "Tlf.\u{202f}22 55 01 23",
     "Telefon: 601 555 012, 777 555 013",
     // Denmark and Norway: eight.
     "Mit telefonnummer er 32 55 01 23.",
@@ -74,6 +76,8 @@ const PHONES: [&str; 68] = [
     "Tel 05-13 20 24",
     "Tel 08-00 16 10",
     "Tel 08 60 16 00",
+    "Tel 08-30 07 15",
+    "Puh. 0800 1600",
     "Mitt telefonnummer \u{e4}r 0470-123 45.",
     // Spain, Portugal, Belgium and Germany.
     "Tel\u{e9}fono: 612 345 678",
@@ -91,7 +95,7 @@ const PHONES: [&str; 68] = [
     "\u{feff}\u{10c}\u{ed}slo telefonu:\u{a0}601 555 012\u{201c}",
 ];
 
-const NOT_PHONES: [&str; 58] = [
+const NOT_PHONES: [&str; 60] = [
     // No word for a phone right before them.
     "22 555 01 23",
     "601 555 012",
@@ -139,6 +143,8 @@ const NOT_PHONES: [&str; 58] = [
     "GSM 900 1800",
     "A mob of 22 55 01 23",
     // Longer numbers, and pieces of one.
+    "Tel. 0 555 01 23",
+    "Telefon 22 55 01 23\t45",
     "Telefon 1234 5678 9012 3456",
     "Tel. 22 555 01 23-7",
     "Tel. A7-601-555-012",

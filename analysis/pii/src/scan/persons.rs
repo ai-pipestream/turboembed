@@ -319,9 +319,8 @@ fn digits_at(text: &str, i: usize, kinds: PiiKinds, hits: &mut Hits) -> Option<u
 /// Whether the digits over `start..end`, which the text names as no phone,
 /// are a person's number by their layout and check.
 pub(super) fn is_checked(text: &str, start: usize, end: usize) -> bool {
-    let known = |f: Found| f.algorithm.is_some() && !f.needs_word && f.kind != PiiKind::NlBsn;
+    let known = |f: Found| f.algorithm.is_some() && !f.needs_word;
     matches!(named_in_sentence(text, start, end), None | Some(Named::Other))
-        && !is_reference(text, start, end)
         && (finnish(text, start).is_some_and(|(e, _)| e == end)
             || read(text, start).filter(|l| l.end == end).is_some_and(|l| candidates(&l).any(known)))
 }

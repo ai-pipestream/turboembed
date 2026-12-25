@@ -8,7 +8,7 @@ use support::*;
 use turbo_pii::{Extractor, Pack, PiiDetector, PiiKind};
 
 /// The text with its address in brackets.
-const NORDIC: [&str; 102] = [
+const NORDIC: [&str; 106] = [
     // Swedish.
     "Jag bor p\u{e5} [Storgatan 5].",
     "[Storgatan 5], 111 23 Stockholm",
@@ -91,6 +91,11 @@ const NORDIC: [&str; 102] = [
     "[Stortorget 7], 11129 Stockholm",
     "[R\u{e5}dhuspladsen 1], 1550 K\u{f8}benhavn V",
     "[Kungstr\u{e4}dg\u{e5}rdsplatsen 5], 11147 Stockholm",
+    // A letter that is part of the next word is none of the address.
+    "[Storgatan 12] B-ing\u{e5}ngen",
+    "[Storgatan 12] I huset finns en butik",
+    "[Marx vei 5]",
+    "[Franz vei 5]",
     // Endings that other words have too, with a sign of an address.
     "[Vasagata 5]",
     "[Olav Duuns veg 5]",
@@ -124,7 +129,7 @@ const NORDIC: [&str; 102] = [
     "[Karl Johans gate 22] and gate 22",
 ];
 
-const SLAVIC: [&str; 53] = [
+const SLAVIC: [&str; 56] = [
     // Polish.
     "[ul. Marsza\u{142}kowska 12], 00-590 Warszawa",
     "Mieszkam przy [ul. Marsza\u{142}kowskiej 12 m. 4].",
@@ -152,6 +157,9 @@ const SLAVIC: [&str; 53] = [
     // Every part of the name.
     "[ul. Plac Wolno\u{15b}ci 5]",
     "[ul. \u{17b}wirki i Wigury 5]",
+    "[ul. Jana Henryka Marii D\u{105}browskiego 5]",
+    "[ul. D\u{142}uga 7 mieszkanie 4]",
+    "[ul. D\u{142}uga 1939], 00-238 Warszawa",
     "[ul. \u{17b}wirki i Wigury 5], 02-091 Warszawa",
     "[ul. 28 Czerwca 5]",
     "[ul. 27 Grudnia 5], Pozna\u{144}",
@@ -186,7 +194,7 @@ const SLAVIC: [&str; 53] = [
     "\u{feff}\u{158}\u{ed}p: [V\u{e1}clavsk\u{e9}\u{a0}n\u{e1}m\u{11b}st\u{ed}\u{a0}1],\u{a0}110 00\u{a0}Praha",
 ];
 
-const NOT_FOUND: [&str; 130] = [
+const NOT_FOUND: [&str; 142] = [
     // Counts, measures, times and years after a street.
     "P\u{e5} Storgatan 12 personer skadades",
     "Storgatan 30 km/h",
@@ -205,6 +213,10 @@ const NOT_FOUND: [&str; 130] = [
     "ul. D\u{142}uga 1939",
     "ul. D\u{142}uga 7 m d\u{142}ugo\u{15b}ci",
     "ul. D\u{142}uga 12.30",
+    "ul. D\u{142}uga 05",
+    "ul. D\u{142}uga 5%",
+    "H\u{e4}meenkatu 12 A 4,5",
+    "Delta\u{2019}s vei 5",
     // Numbered roads and railways.
     "Riksv\u{e4}gen 40",
     "Riksv\u{e4}g 40",
@@ -279,6 +291,12 @@ const NOT_FOUND: [&str; 130] = [
     "Ges\u{e4}\u{df}partie 3",
     "Universit\u{e4}tspartie 3",
     "Garantie 24 A 3",
+    "Vakantie 5 A 3",
+    "Diplomatie 5 A 3",
+    "Politie 5 A 3",
+    "Editie 3 B 2",
+    "Sortie 5 A 3",
+    "Residentie 5 A 3",
     "K\u{e4}uferdemokratie 5",
     "Regierungsdelegata 3",
     "Colgate 5, 2010 Edition",
@@ -318,6 +336,9 @@ const NOT_FOUND: [&str; 130] = [
     "ul. D\u{142}uga 7/9/2010",
     "ul. D\u{142}uga 12345",
     "ul. D\u{142}uga, 7 dni",
+    // A year, and postal codes of other countries.
+    "ul. D\u{142}uga 1999, 12345 Berlin",
+    "Karlova 5, 12345 Berlin",
     "D\u{142}uga 7 Maja 5",
     "ul. d\u{142}uga 7",
     "Storgatan",
@@ -362,6 +383,177 @@ fn numbers_after_a_name_that_are_no_house() {
     let d = streets();
     let wrong: Vec<_> = NOT_FOUND.iter().map(|text| (text, covered(&d, text))).filter(|(_, c)| !c.is_empty()).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// One line for each ending, and for each word before it that keeps an
+/// address from being one. The endings of the last group need the postal
+/// code.
+#[test]
+fn every_ending_and_every_word_that_is_no_street() {
+    let d = streets();
+    let check = |text: &str, want: &[&str]| assert_eq!(covered(&d, text), want, "{text}");
+    for name in [
+        "Storgatan",
+        "Sveav\u{e4}gen",
+        "Kyrkogr\u{e4}nden",
+        "Kyrkogr\u{e4}nd",
+        "\u{d8}stergade",
+        "Strandvejen",
+        "Jagtvej",
+        "Magstr\u{e6}de",
+        "Storgata",
+        "R\u{e5}dhusgaten",
+        "Kirkeveien",
+        "Kyrkjevegen",
+        "H\u{e4}meenkatu",
+        "Koivukuja",
+        "Mets\u{e4}polku",
+        "Pohjoisesplanadi",
+        "Helsingintie",
+    ] {
+        check(&format!("{name} 5"), &[&format!("{name} 5")]);
+    }
+    for (name, code) in [
+        ("Ekv\u{e4}g", "111 23 Stockholm"),
+        ("Stortorget", "111 23 Stockholm"),
+        ("Stortorg", "111 23 Stockholm"),
+        ("J\u{e4}rntorgsplatsen", "413 04 G\u{f6}teborg"),
+        ("Mosebacksplan", "111 23 Stockholm"),
+        ("Skogsstigen", "111 23 Stockholm"),
+        ("Skogsbacken", "111 23 Stockholm"),
+        ("Strandall\u{e9}n", "111 23 Stockholm"),
+        ("Slottsgate", "0157 Oslo"),
+        ("Ringvei", "0368 Oslo"),
+        ("R\u{e5}dhusplads", "1550 K\u{f8}benhavn"),
+        ("R\u{e5}dhuspladsen", "1550 K\u{f8}benhavn"),
+        ("Universitetsplass", "0164 Oslo"),
+        ("Amagertorv", "1160 K\u{f8}benhavn"),
+        ("Gammeltorvet", "1457 K\u{f8}benhavn"),
+        ("Skogsbakken", "0368 Oslo"),
+        ("Kauppatori", "20100 Turku"),
+        ("Merisatamanranta", "00150 Helsinki"),
+        ("Rautatienaukio", "00100 Helsinki"),
+    ] {
+        check(&format!("{name} 5"), &[]);
+        check(&format!("{name} 5, {code}"), &[&format!("{name} 5")]);
+    }
+    for text in [
+        "Riksv\u{e4}gen 40",
+        "L\u{e4}nsv\u{e4}gen 222",
+        "Europav\u{e4}gen 6",
+        "Motorv\u{e4}gen 4",
+        "J\u{e4}rnv\u{e4}gen 5",
+        "Huvudv\u{e4}gen 5",
+        "Hovedvejen 11",
+        "Jernvejen 5",
+        "Fylkesveien 120",
+        "Omfartsvejen 5",
+        "Udvej 3",
+        "Omvej 3",
+        "Genvej 2",
+        "Norvegen 5",
+        "Brigade 5",
+        "Renegade 3",
+        "Regata 5",
+        "Fregata 5",
+        "Fragata 5",
+        "Delegata 5",
+        "Moottorikatu 5",
+        "Rautakatu 5",
+        "Maantie 40 B 2",
+        "Valtatie 3 B 2",
+    ] {
+        check(text, &[]);
+    }
+}
+
+#[test]
+fn every_word_in_front_of_a_name() {
+    let d = streets();
+    let check = |text: &str| assert_eq!(covered(&d, text), [text]);
+    for word in [
+        "Norra",
+        "S\u{f6}dra",
+        "\u{d6}stra",
+        "V\u{e4}stra",
+        "Stora",
+        "Lilla",
+        "Gamla",
+        "Nya",
+        "\u{d6}vre",
+        "Nedre",
+        "Sankt",
+        "Nordre",
+        "S\u{f8}ndre",
+        "\u{d8}stre",
+        "Vestre",
+        "\u{d8}vre",
+        "Store",
+        "Lille",
+        "Gammel",
+        "Gamle",
+        "Ny",
+        "It\u{e4}inen",
+        "L\u{e4}ntinen",
+        "Pohjoinen",
+        "Etel\u{e4}inen",
+        "Iso",
+        "Vanha",
+        "N\u{f8}rre",
+        "Vester",
+        "\u{d8}ster",
+        "S\u{f8}nder",
+        "Kongens",
+        "Kungens",
+        "Dronningens",
+        "Sct",
+        "Skt",
+        "St",
+        "Pieni",
+        "Suuri",
+        "Gl.",
+        "Ndr.",
+        "Sdr.",
+        "St.",
+        "Sct.",
+        "Skt.",
+        "N.",
+        "S.",
+        "V.",
+        "\u{d8}.",
+        "S:t",
+    ] {
+        check(&format!("{word} Strandgatan 5"));
+    }
+    // Titles and months in Polish names.
+    for word in ["\u{15b}w", "gen", "ks", "p\u{142}k", "mjr", "kpt", "dr", "prof", "kard", "bp", "abp", "marsz"] {
+        check(&format!("ul. {word}. Andersa 5"));
+    }
+    for month in [
+        "Stycznia",
+        "Lutego",
+        "Marca",
+        "Kwietnia",
+        "Maja",
+        "Czerwca",
+        "Lipca",
+        "Sierpnia",
+        "Wrze\u{15b}nia",
+        "Pa\u{17a}dziernika",
+        "Listopada",
+        "Grudnia",
+    ] {
+        check(&format!("ul. 3 {month} 5"));
+    }
+    // Czech names, which need the postal code, and names that are no street.
+    let coded = |name: &str| covered(&d, &format!("{name} 5, 110 00 Praha 1")).concat();
+    for word in ["Na", "Nad", "Pod", "U", "K", "Ke", "Za", "P\u{159}ed", "Mezi"] {
+        assert_eq!(coded(&format!("{word} Vinohrady")), format!("{word} Vinohrady 5"));
+    }
+    assert_eq!(coded("Karlova"), "Karlova 5");
+    for name in ["Genova", "Padova", "Mantova", "Moldova", "Cordova", "Casanova", "Villanova", "Kosova"] {
+        assert!(coded(name).is_empty(), "{name}");
+    }
 }
 
 /// The names of streets in Spanish and Italian may end like Nordic ones.

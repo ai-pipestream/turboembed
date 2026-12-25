@@ -216,7 +216,7 @@ fn finnish_road(stem: &str, flat: bool, code: Option<Code>, called: bool) -> boo
 fn nordic_gata(stem: &str, code: Option<Code>, called: bool) -> bool {
     let name = stem.to_lowercase();
     let nordic = !name.ends_with(['a', 'i']) || ["vasa", "villa"].contains(&name.as_str());
-    called || matches!(code, Some(Code::Four | Code::ThreeTwo)) || (nordic && !stem.contains(['\'', '\u{2019}']))
+    called || nordic || matches!(code, Some(Code::Four | Code::ThreeTwo))
 }
 
 /// `Kongens gate 5`: `Dallas gate 5` is at an airport. It needs a word such

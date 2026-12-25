@@ -6,9 +6,12 @@
 //! `RSSMRA85T10A562S` (the specimen name Mario Rossi) and `736028/5163` are
 //! the examples that public descriptions of the schemes print. The others
 //! are made up: a changed digit, a date no calendar has, a Finnish serial
-//! number from 900, which is given out for a stay in hospital only, or
-//! `15044560191`, whose year and serial number Norway never gives out
-//! together (500 to 899 are for births before 1900 and after 1999).
+//! number from 900, which is given out for a stay in hospital only,
+//! `15044560191` and `55044560185`, whose year and serial number Norway never
+//! gives out together (500 to 899 are for births before 1900 and after 1999),
+//! a birth in 1901 (`010101/999`, `010361+9870`), which no living person
+//! has, one from 2040 on (`402115/5160`), or `ABCDEF16D44C000C`, where `ABC` has
+//! its vowel in front, as no surname's three letters do.
 
 mod support;
 
@@ -78,8 +81,18 @@ fn every_kind_in_a_sentence_of_its_language() {
         ("R.\u{10c}.: 7360285163", "cz-rodne-cislo", "7360285163", "7360285163"),
         ("Rodn\u{e9} \u{10d}. 7360285163", "cz-rodne-cislo", "7360285163", "7360285163"),
         ("Pacient 736028/5163, Brno", "cz-rodne-cislo", "736028/5163", "7360285163"),
+        // A foreigner's number, with 60, 40 or 20 added to the day or month.
+        ("Samordningsnummer 010361+9870", "se-personnummer", "010361+9870", "010361+9870"),
+        ("F\u{f8}dselsnummer 55044560185", "no-fodselsnummer", "55044560185", "55044560185"),
+        ("Rodn\u{e9} \u{10d}\u{ed}slo 402115/5160", "cz-rodne-cislo", "402115/5160", "4021155160"),
+        // In groups, sixteen hexadecimal digits are no hash.
+        ("C.F. ABC DEF 16D44 C000C", "it-codice-fiscale", "ABC DEF 16D44 C000C", "ABCDEF16D44C000C"),
+        ("Personnummer 20870101 1234", "se-personnummer", "20870101 1234", "8701011234"),
+        // A letter, or sixteen characters, leave no other reading.
+        ("Telefon 131052-308T", "fi-henkilotunnus", "131052-308T", "131052-308T"),
+        ("Order RSSMRA85T10A562S", "it-codice-fiscale", "RSSMRA85T10A562S", "RSSMRA85T10A562S"),
         // Born before 1954: three digits after the slash and no check.
-        ("Rodn\u{e9} \u{10d}\u{ed}slo 230101/999", "cz-rodne-cislo", "230101/999", "230101999"),
+        ("Rodn\u{e9} \u{10d}\u{ed}slo 010101/999", "cz-rodne-cislo", "010101/999", "010101999"),
         // A byte order mark, no-break spaces and letters outside ASCII.
         ("\u{feff}\u{141}\u{f3}d\u{17a}, PESEL\u{a0}44051401359\u{201d}", "pl-pesel", "44051401359", "44051401359"),
         ("\u{feff}\u{158}\u{ed}\u{10d}any: r\u{10d}\u{a0}7360285163", "cz-rodne-cislo", "7360285163", "7360285163"),
@@ -109,7 +122,10 @@ fn numbers_that_only_look_like_one() {
         "198112289874",
         "811228 9874",
         "7360285163",
-        "230101/999",
+        "010101/999",
+        "Kund 010361+9870",
+        "Pasient 55044560185",
+        "Pacient 402115/5160",
         // The word belongs to a phone, or the number to an order.
         "Telefon 811228-9874",
         "Tel. 44051401359",
@@ -135,6 +151,8 @@ fn numbers_that_only_look_like_one() {
         "Rodn\u{e9} \u{10d}\u{ed}slo 736028/5164",
         // Pieces of longer numbers and names.
         "PESEL 440514013591",
+        "PESEL 44051401359 44",
+        "Kund +811228-9874",
         "PESEL 44051401359-1",
         "PESEL 1-44051401359",
         "Personnummer 811228-98745",
@@ -146,7 +164,7 @@ fn numbers_that_only_look_like_one() {
         "2/736028/5163",
         "131052-308T5",
         // A hash of sixteen hexadecimal digits whose check letter fits.
-        "abcdef16d44c028a",
+        "abcdef16d44c000c",
         "bfeaef16d44c028a",
         // No number after the word.
         "PESEL",
@@ -187,17 +205,30 @@ fn dates_and_serial_numbers_need_the_word() {
 #[test]
 fn a_number_with_the_word_is_no_phone_and_no_other_number() {
     let phones = only(Extractor::Cursor, &[PiiKind::Phone]);
-    for text in ["811228-9874", "Kund 811228-9874", "Pasient 150445 60191", "Personnummer 811228-9874"] {
+    let texts =
+        ["811228-9874", "Kund 640823-3234", "NHS: 640823-3234", "Pasient 150445 60191", "Personnummer 811228-9874"];
+    for text in texts {
         assert_none(&phones, text);
     }
     assert_eq!(kinds(&phones, "Telefon 811228-9874"), ["phone"]);
     // One in eleven passes the NHS check, and one in ten a routing number's.
-    let hits = |word: &str| {
-        let numbers = (0..100_000).step_by(7).map(|n| format!("{word} 0707{n:06}"));
-        numbers.filter(|text| kinds(&wide(), text).contains(&"uk-nhs")).count()
-    };
-    assert!(hits("Kunde") > 0);
-    assert_eq!(hits("CPR-nummer"), 0);
+    let d = wide();
+    for (kind, word, start, digits) in [
+        ("uk-nhs", "CPR-nummer", "0707", 6),
+        ("de-steuer-id", "PESEL", "602314", 5),
+        ("br-cpf", "PESEL", "602314", 5),
+        ("aba-routing", "Rodn\u{e9} \u{10d}\u{ed}slo", "010101", 3),
+        ("tracking-number", "Personnummer", "20870101", 4),
+    ] {
+        let hits = |word: &str| {
+            let step = if digits > 4 { 13 } else { 1 };
+            let numbers = (0..10_usize.pow(digits)).step_by(step).take(3000);
+            let texts = numbers.map(|n| format!("{word} {start}{n:0width$}", width = digits as usize));
+            texts.filter(|text| kinds(&d, text).contains(&kind)).count()
+        };
+        assert!(hits("Kunde") > 0, "{kind}");
+        assert_eq!(hits(word), 0, "{kind}");
+    }
 }
 
 #[test]
@@ -213,7 +244,7 @@ fn evidence_and_labels() {
     assert_eq!(tier(&d, "PESEL 44051401359"), [LabelledChecksum]);
     assert_eq!(tier(&d, "BSN 111222333"), [LabelledChecksum]);
     assert_eq!(tier(&d, "CPR 070761-4285"), [Labelled]);
-    assert_eq!(tier(&d, "Rodn\u{e9} \u{10d}\u{ed}slo 230101/999"), [Labelled]);
+    assert_eq!(tier(&d, "Rodn\u{e9} \u{10d}\u{ed}slo 010101/999"), [Labelled]);
     // A caller may take CPR numbers with no label, or add a label.
     let bare = persons().with_label_policy(PiiKind::DkCpr, LabelPolicy::None);
     assert_eq!(kinds(&bare, "070761-4285"), ["dk-cpr"]);

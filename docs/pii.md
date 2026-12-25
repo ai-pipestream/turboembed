@@ -983,7 +983,9 @@ out, how many there are, and the label near them.
 - Ten or eleven digits with their only separator after the sixth, the
   first six of them a birth date (`070761-4285`), are no phone where the
   nearest word that says what they are is one for a person's number: `CPR`,
-  `personnummer`, `fødselsnummer`, `henkilötunnus` or `rodné číslo`.
+  `personnummer`, `fødselsnummer`, `henkilötunnus` or `rodné číslo`. Right
+  after such a word, or with a word such as `er` between, they are none with
+  any date (`Mit CPR-nummer er 320161-4285`).
 - `phone` with a `+`: a trunk zero in parentheses after the calling code,
   as in `+44 (0)20 7946 0123` or `+49 (0)30 23125 123`, is part of the
   mention and left out of the normalized number (`+442079460123`), because
@@ -1139,7 +1141,7 @@ but for `nl-bsn`, a birth date that a calendar has.
 | `nl-bsn` | `111222333`, `111.222.333`, `1112.22.333`, `111 222 333` | not found: one number in eleven passes the check |
 | `it-codice-fiscale` | `RSSMRA85T10A562S`, `RSS MRA 85T10 A562S`, in lower case too | found |
 | `cz-rodne-cislo` | `736028/5163` | found |
-| | `7360285163`, `230101/999` (before 1954, no check), 20 added to the month | not found |
+| | `7360285163`, `010101/999` (before 1954, no check), 20 added to the month | not found |
 
 - The words are those of the language: `PESEL`; `personnummer`,
   `personnumret`; `CPR`, `CPR-nummer`; `fødselsnummer`; `henkilötunnus`,

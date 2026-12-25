@@ -3,7 +3,7 @@
 
 /// What stands before an ending in a word that names no street: numbered
 /// roads, railways, and words of other languages (`Brigade`, `Regata`).
-pub(super) const NO_STREETS: [&str; 24] = [
+pub(super) const NO_STREETS: [&str; 21] = [
     "riks",
     "l\u{e4}ns",
     "europa",
@@ -18,12 +18,9 @@ pub(super) const NO_STREETS: [&str; 24] = [
     "om",
     "gen",
     "nor",
-    "bri",
     "rene",
     "re",
     "fre",
-    "fra",
-    "mel",
     "moottori",
     "rauta",
     "maan",

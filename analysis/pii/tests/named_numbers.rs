@@ -11,6 +11,7 @@
 mod support;
 
 use support::*;
+use turbo_pii::{Extractor, PiiKind};
 
 /// The kind and the text of each mention, with every rule on.
 fn found(text: &str) -> Vec<(String, &str)> {
@@ -55,11 +56,47 @@ fn digits_that_cannot_be_the_named_number_keep_their_kind() {
         ("Vol\u{e1}m z rodn\u{e9}ho m\u{11b}sta, routing 021000021", &[("aba-routing", "021000021")]),
         ("Vol\u{e1}m z rodn\u{e9}ho m\u{11b}sta 021000021", &[("aba-routing", "021000021")]),
         ("BSN staff 021000021", &[("aba-routing", "021000021")]),
+        ("Rodn\u{e9} \u{10d}\u{ed}slo 021000021", &[("aba-routing", "021000021")]),
         ("CPR kit 986578788855", &[("tracking-number", "986578788855")]),
         ("PESEL 86095742719", &[("de-steuer-id", "86095742719")]),
         ("CPR training 212555-0143", &[("phone", "212555-0143")]),
         ("CPR card no. 1001234567", &[]),
     ]);
+}
+
+/// Each word for an order or an invoice in the northern languages, Polish and
+/// Czech keeps ten digits from being a phone.
+#[test]
+fn numbers_of_orders_and_invoices() {
+    let d = only(Extractor::Cursor, &[PiiKind::Phone]);
+    assert_eq!(kinds(&d, "Kod 812 555 0142"), ["phone"]);
+    for word in [
+        "Faktura",
+        "Numer faktury",
+        "Fakturanummer",
+        "Zam\u{f3}wienie",
+        "Ordernummer",
+        "Ordre",
+        "Ordrenummer",
+        "Objedn\u{e1}vka",
+    ] {
+        assert_none(&d, &format!("{word} 812 555 0142"));
+    }
+}
+
+/// The digits have the length and the date of the number that a word further
+/// off names, and the check of the one that the nearest word names.
+#[test]
+fn the_nearest_word_decides_where_both_fit() {
+    let d = wide();
+    let found = |before: &str| {
+        let texts = (0..20_000).step_by(7).map(|n| format!("{before} 07076{n:05}"));
+        texts.filter(|text| kinds(&d, text).contains(&"uk-nhs")).count()
+    };
+    let labelled = found("NHS no");
+    assert!(labelled > 100, "{labelled}");
+    assert_eq!(found("CPR given, NHS no"), labelled);
+    assert_eq!(found("NHS patient, CPR"), 0);
 }
 
 #[test]
@@ -82,6 +119,12 @@ fn a_phone_after_the_number_of_a_person() {
         // The label in parentheses is that of the number before it.
         ("44051401359 (PESEL), tel. 601 555 012", &[("pl-pesel", "44051401359"), ("phone", "601 555 012")]),
         ("44051401359, PESEL, tel. 22 555 01 23", &[("pl-pesel", "44051401359"), ("phone", "22 555 01 23")]),
+        ("44051401359 (PESEL) 4411 5512", &[("pl-pesel", "44051401359")]),
+        ("8112289874 (personnummer) 4411 5512", &[("se-personnummer", "8112289874")]),
+        (
+            "8112289874, personnummer, tel. 22 555 01 23",
+            &[("se-personnummer", "8112289874"), ("phone", "22 555 01 23")],
+        ),
         // The word is that of the phone before the person's number.
         (
             "Tel 070-123 45 67, Anna Svensson 811228-9874",
@@ -104,4 +147,85 @@ fn a_number_right_after_the_number_of_a_person() {
         ("BSN 111 222 333 444", &[]),
         ("Personnummer 811228 9874 12", &[]),
     ]);
+}
+
+/// A label, a value and its kind: numbers and addresses that need no word of
+/// the languages added last.
+const OTHERS: [(&str, &str, &str); 27] = [
+    ("NHS number", "943 476 5919", "uk-nhs"),
+    ("routing number", "021000021", "aba-routing"),
+    ("UPS tracking", "986578788855", "tracking-number"),
+    ("CPF", "529.982.247-25", "br-cpf"),
+    ("Steuer-ID", "86095742719", "de-steuer-id"),
+    ("SIREN", "601 555 014", "fr-siren"),
+    ("IBAN", "DE89 3704 0044 0532 0130 00", "iban"),
+    ("card", "4111 1111 1111 1111", "card"),
+    ("SSN", "078-05-1120", "us-ssn"),
+    ("Passport number", "123456789", "passport-number"),
+    ("Phone", "(212) 555-0123", "phone"),
+    ("Tel", "020 7946 0958", "phone"),
+    ("Phone", "+45 32 55 01 23", "phone"),
+    ("Address", "12 Main Street", "street-address"),
+    ("Visit", "Baker Street 221B", "street-address"),
+    ("Adresse", "Hauptstra\u{df}e 5", "street-address"),
+    ("Adresse", "Unter den Linden 77", "street-address"),
+    ("Adres", "Prinsengracht 263", "street-address"),
+    ("adresse", "12 rue de la Paix", "street-address"),
+    ("Direcci\u{f3}n", "Calle Mayor 5", "street-address"),
+    // Names that end like a northern or a Czech one.
+    ("Direcci\u{f3}n", "Calle Fragata 5", "street-address"),
+    ("Morada", "Rua Fragata, 100", "street-address"),
+    ("Morada", "Travessa Nova 5", "street-address"),
+    ("Adre\u{e7}a", "Carrer Agata 5", "street-address"),
+    ("Indirizzo", "Viale Genova 5", "street-address"),
+    ("Indirizzo", "Vicolo Villanova 3", "street-address"),
+    ("Indirizzo", "Viale Sant'Agata 5", "street-address"),
+];
+
+/// Sentences around them that hold the new words and numbers. `{L}` is the
+/// label and `{V}` the value.
+const AROUND: [&str; 26] = [
+    "{L}: {V}",
+    "Patient had CPR, {L} {V}.",
+    "Paramedics gave CPR. {L}: {V}",
+    "Jane Doe, RN, BSN, {L} {V}",
+    "Staff BSN {L} {V}",
+    "PESEL e {L} {V}",
+    "Vol\u{e1}m z rodn\u{e9}ho m\u{11b}sta, {L} {V}",
+    "Samordningsnummer och {L} {V}",
+    "Tel. 22 555 01 23, {L} {V}",
+    "Tfn 08-555 01 23, {L} {V}",
+    "Mob. 601 555 012. {L}: {V}",
+    "{L} {V}, tlf. 22 55 01 23",
+    "{L} {V} (CPR-nummer 070761-4285)",
+    "Personnummer 811228-9874 och {L} {V}",
+    "Rodn\u{e9} \u{10d}\u{ed}slo 736028/5163, {L} {V}",
+    "{L} {V}, BSN 111222333",
+    "Henkil\u{f6}tunnus 131052-308T, {L} {V}",
+    "Codice fiscale RSSMRA85T10A562S, {L} {V}",
+    "Passnummer 12345678, {L} {V}",
+    "\u{10c}\u{ed}slo pasu 12345678, {L} {V}",
+    "Zam\u{f3}wienie nr 4411, {L} {V}",
+    "Ordrenummer 12, {L} {V}",
+    "Adres: ul. D\u{142}uga 7, {L} {V}",
+    "Birger Jarlsgatan 5, {L} {V}",
+    "Na P\u{159}\u{ed}kop\u{11b} 12, 110 00 Praha 1, {L} {V}",
+    "{L} {V}, Stortorget 7, 111 29 Stockholm",
+];
+
+#[test]
+fn other_numbers_and_addresses_next_to_the_new_words() {
+    let d = wide();
+    let mut lost = Vec::new();
+    for around in AROUND {
+        for (label, value, kind) in OTHERS {
+            let text = around.replace("{L}", label).replace("{V}", value);
+            let from = text.find(value).unwrap() as u32;
+            let want = (from, from + value.len() as u32, kind);
+            if !rows(&d, &text).iter().any(|(start, end, kind, _)| (*start, *end, *kind) == want) {
+                lost.push((kind, text));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
 }
