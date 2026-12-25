@@ -197,6 +197,17 @@ struct Source final : InferModel {
     Expected<ConfiguredInferModel> configure() override {
         if (configure_failures) return --configure_failures, make_unexpected(HAILO_INTERNAL_FAILURE);
         if (silent) return make_unexpected(HAILO_TIMEOUT);
+        if (in_process) {
+            // HailoRT 4 starts a thread for the model, and never takes the model
+            // back when it cannot.
+            const auto count = [this](int more) {
+                std::lock_guard<std::mutex> lock(quiet);
+                hef_.configured += more;
+            };
+            count(1);
+            std::thread([] {}).join();
+            count(-1);
+        }
         ++configures;
         ConfiguredInferModel model;
         model.m_pimpl = std::shared_ptr<ConfiguredInferModelBase>(
@@ -476,7 +487,7 @@ static void one_fault(Execution mode, uint32_t rows, Fault what, uint32_t frame,
     // model anew, and each slot whose frame did not come back.
     const auto busy = std::count_if(session->slots_.begin(), session->slots_.end(), [](const auto &slot) { return slot->busy; });
     strays_return = true;
-    assert(!run(*session, rows) && strays.empty() && configures == before + 1 + (when == Twin::after_the_failure) && session->allocs() == 2 + 6 * busy);
+    assert(!run(*session, rows) && strays.empty() && configures == before + 1 + (when == Twin::after_the_failure) && session->allocs() == 2u + in_process + 6 * busy);
     strays_return = false;
     assert(bench.frames.active_ == held && bench.frames.retired() == held);
     load_twin(Twin::after_the_next_run);
@@ -692,7 +703,9 @@ static void release_in_silence(Execution mode, uint32_t copies) {
 
 // A process that can have no more threads loads no model. One that is loaded
 // needs none for a run that fails, not even when the device goes silent, HailoRT
-// gives the frames up and they come back after all.
+// gives the frames up and they come back after all. HailoRT 4 needs one itself to
+// make the model anew. Until it can have it, every run says so, and nothing of
+// that is left afterwards.
 static void no_thread_to_be_had(Execution mode, uint32_t copies) {
     Bench bench(mode);
     const std::string hef = "a hef";
@@ -700,26 +713,44 @@ static void no_thread_to_be_had(Execution mode, uint32_t copies) {
     auto session = open(*model, 5), twins = open(*twin, 5);
     rlimit before;
     assert(!getrlimit(RLIMIT_NPROC, &before));
-    const rlimit no_more = {1, before.rlim_max};
-    assert(!setrlimit(RLIMIT_NPROC, &no_more));
+    const auto threads = [&](bool more) {
+        const rlimit limit = {more ? before.rlim_cur : 1, before.rlim_max};
+        assert(!setrlimit(RLIMIT_NPROC, &limit));
+    };
+    threads(false);
     std::unique_ptr<Model> third;
     const Failure f = bench.load(hef, third);
     // Root is not held to the limit.
     assert(third ? !geteuid() : f.code == TURBO_E_RUNTIME && f.message.rfind("a thread to release the model on: ", 0) == 0);
+    const bool refuses = in_process && !third;
     third.reset();
+    const auto runs = [&](Session &s) {
+        const auto count = configures;
+        const Failure f = run(s, 5);
+        if (!refuses) return !f;
+        assert(f.code == TURBO_E_RUNTIME && f.message.rfind("a thread for HailoRT: ", 0) == 0 && configures == count);
+        return true;
+    };
     fails(*session, 5, refused, 2, "run_async");
-    assert(!model->configured_ && !model->leaving_ && !run(*session, 5) && !run(*twins, 5));
-    model->release_wait_ = 50ms;
-    tell(true, false);
-    fails(*session, 5, late, 2 * copies, "frame ");
-    assert(model->leaving_);
-    model->release_wait_ = 5s;
-    tell(false, true);
-    strays_return = true;
-    assert(!run(*session, 5) && strays.empty() && kept(bench) == in_process);
-    strays_return = false;
+    assert(!model->configured_ && !model->leaving_ && runs(*session) && runs(*twins));
+    threads(true);
     assert(!run(*session, 5) && !run(*twins, 5));
-    assert(!setrlimit(RLIMIT_NPROC, &before));
+    for (const bool gives_up : {false, true}) {
+        if (!gives_up && !scheduled) continue; // Without a scheduler HailoRT does not try again.
+        model->release_wait_ = 50ms;
+        threads(false);
+        tell(true, false);
+        fails(*session, 5, late, 2 * copies, "frame ");
+        assert(model->leaving_ && runs(*session) == refuses);
+        tell(false, gives_up);
+        strays_return = gives_up;
+        model->release_wait_ = 5s;
+        assert(runs(*session) && runs(*twins));
+        threads(true);
+        assert(!run(*session, 5) && strays.empty() && !run(*twins, 5));
+        strays_return = false;
+        assert(kept(bench) == (in_process && gives_up));
+    }
 }
 
 // Whichever allocation fails after the frame that did, or if all of them do, the
