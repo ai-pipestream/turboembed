@@ -76,6 +76,8 @@ pub fn request(text: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineRequ
         query: None,
         pipestream_document: Vec::new(),
         concepts: None,
+        money_conversion: None,
+        money_currency: None,
     }
 }
 

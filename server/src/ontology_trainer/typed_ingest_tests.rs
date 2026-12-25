@@ -129,6 +129,26 @@ fn a_typed_layer_made_on_other_entities_is_not_read_with_the_default_ones() {
     read_only_over_the_default::<Entities, _>("chains", || Groups::<Entities>::new([[Ix::new(0), Ix::new(1)]]));
 }
 
+/// The country-name step reports the names it doubts too, and the score of a
+/// nationality word is no doubt.
+#[test]
+fn a_name_the_country_name_step_doubts_is_no_term() {
+    for (kind, terms) in [("location", &["voltage"][..]), ("nationality", &["busbar", "voltage"])] {
+        let mut doc = Document::new(TEXT);
+        let tokens = Tokens { spans: spans(&[(0, 6), (7, 15), (16, 23)]), sentence: None };
+        doc.add(&Key::DEFAULT, tokens, Provenance::by("test:tokens")).unwrap();
+        let kinds = TagSet::new("turbo-geo:countries", &[kind]);
+        let names = Entities { score: vec![0.62, 0.95], kinds, ..entities(&[(0, 6), (16, 23)]) };
+        doc.add(&Key::DEFAULT, names, Provenance::by("turbo-geo:countries")).unwrap();
+        let mut memory = VocabularyEvidenceStore::with_default_pii_filter();
+        memory.ingest_document("doc", &doc).unwrap();
+        for snapshot in [recorded(&doc), memory.snapshot()] {
+            let found: Vec<&str> = snapshot.entries.keys().map(|key| key.folded_surface.as_str()).collect();
+            assert_eq!(found, terms, "{kind}");
+        }
+    }
+}
+
 /// The place-name step reports the names it doubts with a low score. They
 /// are no terms, on the wire as in memory; the same scores of another step
 /// leave every name a term, and so does a score of 0, which is none.

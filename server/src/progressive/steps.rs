@@ -19,10 +19,13 @@ mod table_sentences;
 
 pub(super) use norm::is_normalizer_step;
 pub(crate) use region::conversion::is_step as is_conversion_step;
+pub(crate) use region::money::wire as currency_source_to_wire;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::Redaction;
-use crate::proto::result::{ChunkBudget, ConceptLinkingOptions, MoneyConversion, PipelineQuery, VocabularyBinding};
+use crate::proto::result::{
+    ChunkBudget, ConceptLinkingOptions, MoneyConversion, MoneyCurrency, PipelineQuery, VocabularyBinding,
+};
 use crate::state::State;
 use crate::vocabulary::ResolvedVocabulary;
 
@@ -126,6 +129,8 @@ pub(crate) struct StepOptions<'a> {
     pub(crate) concepts: Option<&'a ConceptLinkingOptions>,
     /// The currency the amounts are converted into.
     pub(crate) conversion: Option<&'a MoneyConversion>,
+    /// What may decide the currency of an amount.
+    pub(crate) currency: Option<&'a MoneyCurrency>,
     pub(crate) scope: super::cache::CallScope,
 }
 
@@ -168,6 +173,7 @@ pub(crate) fn compile_analyzer_with_state(
         query,
         concepts,
         conversion,
+        currency,
         scope,
     } = options;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
@@ -183,7 +189,8 @@ pub(crate) fn compile_analyzer_with_state(
     let query = query::resolve(state, &step_vec, query, scope.clone(), profile_name)?;
     query::check_required(state, required_bundles, query.as_ref(), profile_name)?;
     let concepts_plan = concepts::resolve_plan(state, &step_vec, concepts)?;
-    let conversion = region::conversion::resolve(state, &step_vec, conversion)?;
+    let evidence = region::money::Evidence::resolve(currency)?;
+    let conversion = region::conversion::resolve(state, &step_vec, conversion, evidence)?;
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
         let schema = open_span.ok_or_else(|| bad("turbo:gliner requires open_span labels"))?;
@@ -221,7 +228,8 @@ pub(crate) fn compile_analyzer_with_state(
         embed_cx.as_ref().map(|cx| &*cx.loaded),
         vocabulary,
     )?;
-    let models = Steps { embed_cx, gliner, voters, relation, query, concepts: concepts_plan, conversion, scope };
+    let models =
+        Steps { embed_cx, gliner, voters, relation, query, concepts: concepts_plan, conversion, evidence, scope };
     compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, chunk_budget), &vocab)
 }
 
@@ -235,6 +243,7 @@ pub(super) struct Steps {
     query: Option<query::QueryPlan>,
     concepts: Option<concepts::ResolvedConceptsPlan>,
     conversion: Option<region::conversion::Converter>,
+    evidence: region::money::Evidence,
     scope: super::cache::CallScope,
 }
 
@@ -251,12 +260,13 @@ pub(crate) fn compile_pipeline(
 }
 
 /// The least score a default entity needs for a step that takes each for
-/// sure: a place's where the place-name step writes the default entities, in
-/// this run or in the one that made `initial_doc`, since it reports the names
-/// it doubts as well.
+/// sure: a place's where the place-name or the country-name step writes the
+/// default entities, in this run or in the one that made `initial_doc`, since
+/// they report the names they doubt as well.
 pub(super) fn least_entity_score(initial_doc: &Document, step_names: &[&str], geo_instance: &str) -> f64 {
     let default = Key::<Entities>::DEFAULT;
-    if geo_instance == default.name && step_names.iter().copied().any(rule_entities::is_geo_step) {
+    let names = |s: &&str| rule_entities::is_geo_step(s) || region::is_countries_step(s);
+    if geo_instance == default.name && step_names.iter().any(names) {
         return turbo_analysis_layers::PLACE_SCORE;
     }
     turbo_analysis_layers::least_entity_score(initial_doc, default.id())
@@ -269,7 +279,7 @@ fn compile_pipeline_with(
     (profile_name, redaction, chunk_budget): (&str, Option<&Redaction>, Option<&ChunkBudget>),
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    let Steps { embed_cx, gliner, voters, relation, query, concepts, conversion, scope } = models;
+    let Steps { embed_cx, gliner, voters, relation, query, concepts, conversion, evidence, scope } = models;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -278,7 +288,10 @@ fn compile_pipeline_with(
     let mut step_vec: Vec<&str> = canonical.iter().map(|s| s.as_ref()).collect();
     block5::append_bound_glossary(&mut step_vec, vocabulary);
     query::with_question(&mut step_vec, query.as_ref());
-    region::with_needed(&mut step_vec, initial_doc);
+    region::with_needed(&mut step_vec, initial_doc, evidence.guesses());
+    if evidence.given && !step_vec.iter().any(|s| region::money::is_step(s)) {
+        return Err(region::money::unused());
+    }
     let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
     let step_names = expanded.as_slice();
     let who = who(profile_name);
@@ -326,7 +339,7 @@ fn compile_pipeline_with(
             }
             Err(same) => builder = same,
         }
-        match region::add_step(builder, name, countries, norm.cased_norm_view) {
+        match region::add_step(builder, name, countries, norm.cased_norm_view, evidence) {
             Ok(next) => {
                 builder = next;
                 continue;

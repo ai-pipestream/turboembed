@@ -31,7 +31,8 @@ use crate::api::Failure;
 use crate::offsets::{OffsetMode, Offsetter};
 use crate::proto::result::typed_annotation::Value;
 use crate::proto::result::{
-    AnchorKind, LayerWireStatus, SpanFragment, TypedAnnotation, TypedDocumentResult, TypedLayer, WordAnnotation,
+    AnchorKind, CurrencySource, LayerWireStatus, SpanFragment, TypedAnnotation, TypedDocumentResult, TypedLayer,
+    WordAnnotation,
 };
 use crate::results::{MAX_FRAGMENTS, MAX_GRAPH_BYTES, over};
 

@@ -132,7 +132,7 @@ fn ingest_wire_keywords(
 }
 
 /// Records the entities of `layer`, without the names that the place-name
-/// step doubts, as from a document in memory.
+/// and country-name steps doubt, as from a document in memory.
 fn ingest_wire_entities(
     writer: &mut DocumentEvidenceWriter<'_>,
     ctx: &WireDocContext<'_>,
@@ -140,11 +140,12 @@ fn ingest_wire_entities(
     layer: &TypedLayer,
 ) {
     let made = typed.provenance.iter().find(|p| p.layer == layer.id && p.instance == layer.instance);
-    let places = made.and_then(|p| typed.models.iter().find(|m| m.model_ref == p.model_ref));
-    let places = places.is_some_and(|m| m.annotator == turbo_analysis_layers::PLACE_NAMES);
+    let model = made.and_then(|p| typed.models.iter().find(|m| m.model_ref == p.model_ref));
+    let annotator = model.map_or("", |m| m.annotator.as_str());
     for ann in &layer.annotations {
         let Some(AnnValue::Entity(ent)) = &ann.value else { continue };
-        if places && ann.probability.is_some_and(|p| p < turbo_analysis_layers::PLACE_SCORE) {
+        let least = turbo_analysis_layers::least_type_score(annotator, &ent.tagset, &ent.kind);
+        if ann.probability.is_some_and(|p| p < least) {
             continue;
         }
         let entity_kind = Some((ent.kind.as_str(), ann.probability.unwrap_or(0.85)));

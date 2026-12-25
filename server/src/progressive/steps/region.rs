@@ -1,6 +1,7 @@
 //! The steps from the words of a document to its country and its money:
 //! country names and nationality words, coordinates, the vote for the
-//! country, the amounts read by it, and the amounts in another currency.
+//! country, the amounts with what decided their currency, and the amounts in
+//! another currency.
 //!
 //! They are the steps of `turbo_geo::document_region_steps` by their own
 //! names. A request may name the last one it wants: [`with_needed`] adds
@@ -9,15 +10,18 @@
 
 mod cased;
 pub(super) mod conversion;
+pub(crate) mod money;
 
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Annotator, Bound, Document, Key};
-use turbo_analysis_layers::{DocumentDate, Entities, Money, PLACE_SCORE, Regions, Temporals, Tokens};
-use turbo_geo::{
-    BundledGazetteer, CountryAnnotator, DocumentRegionAnnotator, GeocodeAnnotator, Locations, PopulationPriorGeocoder,
-    REGION_MARGIN,
+use turbo_analysis_layers::{
+    CountryEvidence, DocumentDate, Entities, Money, MoneySources, PLACE_SCORE, Regions, Temporals, Tokens,
 };
-use turbo_numeric::{DocumentDateSelector, RegionAwareMoneyAnnotator, TemporalExtractor};
+use turbo_geo::{
+    BundledGazetteer, CountryAnnotator, DocumentCountryAnnotator, DocumentRegionAnnotator, GeocodeAnnotator, Locations,
+    PopulationPriorGeocoder,
+};
+use turbo_numeric::{DocumentDateSelector, DocumentMoneyAnnotator, TemporalExtractor};
 use turbo_tokenize::uax29::UntypedWordTokenizer;
 
 use self::cased::CasedStep;
@@ -28,7 +32,7 @@ use super::{PLACES, rule_entities};
 /// writes the default one.
 pub(super) const COUNTRIES: &str = "countries";
 
-fn is_countries_step(name: &str) -> bool {
+pub(super) fn is_countries_step(name: &str) -> bool {
     name == CountryAnnotator::ID
 }
 
@@ -37,11 +41,7 @@ fn is_geocode_step(name: &str) -> bool {
 }
 
 fn is_vote_step(name: &str) -> bool {
-    matches!(name, "turbo-geo:document-region" | "turbo:regions")
-}
-
-pub(super) fn is_region_money_step(name: &str) -> bool {
-    name == RegionAwareMoneyAnnotator::ID
+    matches!(name, "turbo-geo:document-country" | "turbo:regions" | "turbo:country-evidence")
 }
 
 fn is_document_date_step(name: &str) -> bool {
@@ -55,13 +55,14 @@ pub(super) fn has_countries(step_names: &[&str]) -> bool {
 /// Whether `name` is a step of this file that reads the text as written:
 /// `US` is a country and `us` is not.
 pub(super) fn reads_cased_view(name: &str) -> bool {
-    is_countries_step(name) || is_geocode_step(name) || is_vote_step(name) || is_region_money_step(name)
+    is_countries_step(name) || is_geocode_step(name) || is_vote_step(name) || money::is_step(name)
 }
 
 /// Adds, before the first step of this file that reads it, each step that
 /// writes a layer `doc` lacks and no listed step writes. A list without one
-/// of these steps stays as it is.
-pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document) {
+/// of these steps stays as it is. The amounts need the countries of the text
+/// only when `guesses` lets these decide a currency.
+pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document, guesses: bool) {
     let mut need = |readers: fn(&str) -> bool, name: &'static str, writers: fn(&str) -> bool, given: bool| {
         if !given
             && let Some(at) = steps.iter().position(|s| readers(s))
@@ -72,15 +73,16 @@ pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document) {
     };
     let has = |key| doc.present(key);
     let converts = conversion::is_step;
-    let any_money = |s: &str| rule_entities::is_money_step(s) || is_region_money_step(s);
+    let any_money = |s: &str| rule_entities::is_money_step(s) || money::is_step(s);
     let of_entities = |s: &str| is_vote_step(s) || is_geocode_step(s);
     let of_tokens = |s: &str| is_countries_step(s);
     // From the last step back, since an added step can need one itself.
-    need(converts, RegionAwareMoneyAnnotator::ID, any_money, has(Key::<Money>::DEFAULT.id()));
+    need(converts, DocumentMoneyAnnotator::ID, any_money, has(Key::<Money>::DEFAULT.id()));
     need(converts, DocumentDateSelector::ID, is_document_date_step, has(Key::<DocumentDate>::DEFAULT.id()));
     let dated = has(Key::<Temporals>::DEFAULT.id()) || has(Key::<DocumentDate>::DEFAULT.id());
     need(converts, TemporalExtractor::ID, rule_entities::is_temporal_step, dated);
-    need(is_region_money_step, DocumentRegionAnnotator::ID, is_vote_step, has(Key::<Regions>::DEFAULT.id()));
+    let evidence = !guesses || has(Key::<CountryEvidence>::DEFAULT.id());
+    need(money::is_step, DocumentCountryAnnotator::ID, is_vote_step, evidence);
     need(is_vote_step, "turbo-geo:geocode", is_geocode_step, has(Key::<Locations>::DEFAULT.id()));
     need(of_entities, CountryAnnotator::ID, is_countries_step, has(Key::<Entities>::named(COUNTRIES).id()));
     let named = has(Key::<Entities>::named(PLACES).id());
@@ -100,6 +102,12 @@ pub(super) fn with_given(mut builder: Builder, doc: &Document, step_names: &[&st
     }
     if doc.present(Key::<Regions>::DEFAULT.id()) {
         builder = builder.given(Key::<Regions>::DEFAULT);
+    }
+    if doc.present(Key::<CountryEvidence>::DEFAULT.id()) {
+        builder = builder.given(Key::<CountryEvidence>::DEFAULT);
+    }
+    if doc.present(Key::<MoneySources>::DEFAULT.id()) {
+        builder = builder.given(Key::<MoneySources>::DEFAULT);
     }
     for name in [PLACES, COUNTRIES] {
         if doc.present(Key::<Entities>::named(name).id()) {
@@ -125,13 +133,17 @@ pub(super) fn countries_instance(doc: &Document, step_names: &[&str]) -> &'stati
 
 /// Adds the step `name` when it is one of this file but the conversion.
 /// `entities` is the instance of [`countries_instance`], and `cased` the
-/// normalized view the text is read from, if any.
+/// normalized view the text is read from, if any. `evidence` is what the
+/// request says of its currency.
 pub(super) fn add_step(
     builder: Builder,
     name: &str,
     entities: &'static str,
     cased: Option<&'static str>,
+    evidence: money::Evidence,
 ) -> Result<Builder, Builder> {
+    /// A number from 0 to 1, so the steps take it.
+    const OK: &str = "the score of a place is from 0 to 1";
     Ok(match name {
         _ if is_countries_step(name) => {
             let step = CountryAnnotator::new();
@@ -143,6 +155,7 @@ pub(super) fn add_step(
         _ if is_geocode_step(name) => {
             let step = GeocodeAnnotator::new(PopulationPriorGeocoder::new(BundledGazetteer::get()))
                 .with_min_score(PLACE_SCORE)
+                .expect(OK)
                 .with_country_names();
             match cased {
                 None => builder.step(Bound::new(step).read(1, entities)),
@@ -150,15 +163,15 @@ pub(super) fn add_step(
             }
         }
         _ if is_vote_step(name) => {
-            let step = DocumentRegionAnnotator::new().with_min_score(PLACE_SCORE).with_country_names();
+            let vote = DocumentRegionAnnotator::new().with_min_score(PLACE_SCORE).expect(OK).with_country_names();
+            let step = DocumentCountryAnnotator::new(vote);
             match cased {
                 None => builder.step(Bound::new(step).read(1, entities)),
-                Some(view) => builder.step(CasedStep::regions(step, view, entities)),
+                Some(view) => builder.step(CasedStep::country(step, view, entities)),
             }
         }
-        _ if is_region_money_step(name) => {
-            let step =
-                RegionAwareMoneyAnnotator::with_minimum_margin(REGION_MARGIN).expect("the margin is from 0 to 1");
+        _ if money::is_step(name) => {
+            let step = evidence.annotator();
             match cased {
                 None => builder.add(step),
                 Some(view) => builder.step(CasedStep::money(step, view)),

@@ -1561,6 +1561,27 @@ message AnalyzePipelineRequest
   // What turbo-numeric:converted-money converts the amounts into.
   // Required by that step and refused without it.
   optional MoneyConversion money_conversion = 23;
+
+  // How turbo-numeric:document-money reads a sign of several currencies.
+  // Refused without that step. Unset takes the amounts of the document as
+  // the only evidence.
+  optional MoneyCurrency money_currency = 24;
+}
+
+// The evidence turbo-numeric:document-money may read the currency of $50,
+// 50 dollars, or 50 with the sign of the pound or the yen by. It does not
+// change how the digits are read.
+message MoneyCurrency
+{
+  // The country the document is from, such as the one of its publisher, as
+  // an ISO 3166-1 alpha-2 code ("AU"). Empty when it is not known.
+  string home_country = 1;
+  // The weakest evidence that decides a currency. Unset is
+  // CURRENCY_SOURCE_GIVEN: written in the amount, shown by the other amounts
+  // of the document, or given as home_country. CURRENCY_SOURCE_DATELINE and
+  // CURRENCY_SOURCE_VOTE let the text make a guess, and add the steps that
+  // find its countries.
+  CurrencySource least_source = 2;
 }
 
 // The currency of the turbo-numeric:converted-money step. The rates are the
@@ -1576,6 +1597,12 @@ message MoneyConversion
   // Rounds each converted amount to the smallest unit of the currency, half
   // to even: cents for USD, whole units for JPY.
   bool round_to_minor_unit = 3;
+  // The weakest evidence of its currency an amount is converted with. Unset
+  // is that of money_currency, so a guess is converted only when the request
+  // asks for guesses. CURRENCY_SOURCE_DEFAULT converts every amount, $50 of
+  // a document that shows no currency as 50 US dollars. The amounts left out
+  // are counted in MoneyRatesAnnotation.left_out.
+  CurrencySource least_source = 4;
 }
 
 // Configuration for the turbo:concepts ontology concept-tagging step.

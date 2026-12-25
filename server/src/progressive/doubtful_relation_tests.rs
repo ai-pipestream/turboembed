@@ -20,12 +20,15 @@ use crate::results::document::codecs;
 /// place-name step writes an instance of its own and the model's scores
 /// have another meaning.
 #[test]
-fn the_least_score_is_for_the_default_entities_of_the_place_name_step() {
+fn the_least_score_is_for_the_default_entities_of_the_steps_with_doubts() {
     let doc = Document::new("Lady Warwick took the train to Paris.");
     let steps = ["turbo-tokenize:uax29-untyped", "turbo-geo:names"];
     assert_eq!(least_entity_score(&doc, &steps, ""), PLACE_SCORE);
     assert_eq!(least_entity_score(&doc, &steps, PLACES), 0.0);
     assert_eq!(least_entity_score(&doc, &steps[..1], ""), 0.0);
+    // The country step passes on names of a stored graph too.
+    assert_eq!(least_entity_score(&doc, &["turbo-geo:countries"], ""), PLACE_SCORE);
+    assert_eq!(least_entity_score(&doc, &["turbo-geo:countries"], "countries"), 0.0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

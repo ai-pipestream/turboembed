@@ -135,6 +135,22 @@ fn validate_entity_and_more(
             if rv.share <= 0.0 {
                 return Err(bad(format!("{lid}[{i}] region_vote share must be > 0.0")));
             }
+            if rv.words.unwrap_or(0) > rv.mentions.unwrap_or(0) {
+                return Err(bad(format!("{lid}[{i}] region_vote has more different names than names")));
+            }
+        }
+        Value::Money(money) => {
+            if let Some(source) = money.currency_source
+                && CurrencySource::try_from(source).map_or(true, |s| s == CurrencySource::Unspecified)
+            {
+                return Err(bad(format!("{lid}[{i}] money has an unknown currency_source {source}")));
+            }
+            if money.currency_source.is_some() != money.currency_confidence.is_some() {
+                return Err(bad(format!("{lid}[{i}] money needs currency_source and currency_confidence together")));
+            }
+            if let Some(confidence) = money.currency_confidence {
+                check_prob("currency_confidence", lid, i, confidence)?;
+            }
         }
         Value::LanguageSpan(ls) => check_prob("confidence", lid, i, ls.confidence)?,
         Value::Category(cat) => {

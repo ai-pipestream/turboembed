@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{Annotator, Document, Error, Fnv1a, Key, KeyId, Layer, ProjectableLayer, Provenance, View};
-use turbo_analysis_layers::{Entities, Money, PLACE_SCORE, Quantities, Temporals, Times, Tokens};
+use turbo_analysis_layers::{Entities, Money, NATIONALITY_TYPE, PLACE_SCORE, Quantities, Temporals, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 use turbo_namefind::{
     ConsensusEntityMerger, EntityMergePolicy, RuleEntitiesAnnotator, RuleEntityProjector, RuleEntitySource,
@@ -372,7 +372,7 @@ impl Plan {
         }
 
         let auto_money = !initial_doc.present(Key::<Money>::DEFAULT.id())
-            && !step_names.iter().any(|s| is_money_step(s) || region::is_region_money_step(s));
+            && !step_names.iter().any(|s| is_money_step(s) || region::money::is_step(s));
         let auto_quantities = !initial_doc.present(Key::<Quantities>::DEFAULT.id())
             && !step_names.iter().copied().any(is_quantities_step);
         let auto_temporal =
@@ -456,7 +456,8 @@ impl Plan {
         // nationality words of the country step, which are no places.
         let merger = ConsensusEntityMerger::new(inputs, Key::DEFAULT, EntityMergePolicy::PriorityFallback)
             .with_least_score(&Key::named(PLACES), PLACE_SCORE)
-            .with_least_score(&Key::named(region::COUNTRIES), PLACE_SCORE);
+            .with_least_score(&Key::named(region::COUNTRIES), PLACE_SCORE)
+            .without_type(&Key::named(region::COUNTRIES), NATIONALITY_TYPE);
         builder.step(merger)
     }
 }

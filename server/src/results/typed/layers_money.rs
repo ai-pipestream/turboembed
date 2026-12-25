@@ -1,40 +1,67 @@
-//! The vote for a document's country and its money (`Regions`, `Money`,
-//! `MoneyRates`): each amount with its currency, why it has that one, and
-//! for a converted amount the rate.
+//! The vote for a document's country and its money (`Regions`,
+//! `CountryEvidence`, `Money`, `MoneySources`, `MoneyRates`): each amount with
+//! its currency, what decided that, and for a converted amount the rate.
 
 use std::any::TypeId;
 
-use turbo_analysis::{Annotator, Ix, KeyId, Layer};
-use turbo_analysis_layers::{CONVERTED_MONEY, ConversionDate, Money, MoneyRates, RegionCode, Regions};
-use turbo_geo::{DocumentRegionAnnotator, REGION_MARGIN};
-use turbo_numeric::{CurrencySource, DocumentMoneyConverter, EcbRates, RegionAwareMoneyAnnotator, currency_source};
+use turbo_analysis::{Annotator, Ix, Key, KeyId, Layer, Span};
+use turbo_analysis_layers::{
+    CONVERTED_MONEY, ConversionDate, CountryEvidence, Money, MoneyRates, MoneySources, RegionCode, Regions,
+};
+use turbo_geo::{DocumentCountryAnnotator, REGION_MARGIN};
+use turbo_numeric::{DocumentMoneyAnnotator, DocumentMoneyConverter, EcbRates};
 
 use super::{ProjectionCx, build_layer};
+use crate::progressive::currency_source_to_wire;
 use crate::proto::result::typed_annotation::Value;
-use crate::proto::result::{MoneyAnnotation, MoneyRatesAnnotation, RegionVote, TypedAnnotation, TypedLayer};
+use crate::proto::result::{
+    CountryEvidenceAnnotation, MoneyAnnotation, MoneyRatesAnnotation, RegionVote, TypedAnnotation, TypedLayer,
+};
 
 pub(super) fn project_money_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Option<TypedLayer> {
     let ty = key.ty;
     if ty == TypeId::of::<Money>() {
         return Some(project_money(cx, key));
     }
+    if ty == TypeId::of::<MoneySources>() {
+        // Each row is in the annotation of its amount.
+        return Some(build_layer::<MoneySources>(cx, key, |_, _, _| Vec::new()));
+    }
     if ty == TypeId::of::<MoneyRates>() {
         return Some(build_layer::<MoneyRates>(cx, key, |_, rates, mref| {
             vec![document_row(mref, None, Value::MoneyRates(money_rates(rates)))]
         }));
     }
-    if ty == TypeId::of::<Regions>() {
-        let won = written_by(cx, key, DocumentRegionAnnotator::ID).then(|| winner(cx));
-        return Some(build_layer::<Regions>(cx, key, |_, votes, mref| {
-            let row = |v: turbo_analysis_layers::RegionVote| RegionVote {
-                country_code: v.country_code().to_owned(),
-                share: v.share,
-                winner: won.map(|won| won.is_some_and(|won| won.as_str() == v.country_code())),
-            };
-            votes.iter().map(|v| document_row(mref, Some(v.share), Value::RegionVote(row(v)))).collect()
+    if ty == TypeId::of::<CountryEvidence>() {
+        return Some(build_layer::<CountryEvidence>(cx, key, |_, evidence, mref| {
+            let dateline_country = evidence.dateline.map(|country| country.as_str().to_owned());
+            vec![document_row(mref, None, Value::CountryEvidence(CountryEvidenceAnnotation { dateline_country }))]
         }));
     }
+    if ty == TypeId::of::<Regions>() {
+        return Some(project_votes(cx, key));
+    }
     None
+}
+
+fn project_votes(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
+    let counted = written_by(cx, key, DocumentCountryAnnotator::ID);
+    let evidence = cx.doc.get::<CountryEvidence>().filter(|_| counted);
+    build_layer::<Regions>(cx, key, |_, votes, mref| {
+        let won: Option<RegionCode> =
+            votes.winner(REGION_MARGIN).expect("the margin is from 0 to 1").map(|vote| vote.country_code);
+        let row = |v: turbo_analysis_layers::RegionVote| {
+            let names = evidence.and_then(|e| e.votes().find(|names| names.country == v.country_code));
+            RegionVote {
+                country_code: v.country_code().to_owned(),
+                share: v.share,
+                winner: counted.then_some(won == Some(v.country_code)),
+                mentions: names.map(|names| names.mentions),
+                words: names.map(|names| names.words),
+            }
+        };
+        votes.iter().map(|v| document_row(mref, Some(v.share), Value::RegionVote(row(v)))).collect()
+    })
 }
 
 fn document_row(model_ref: Option<&str>, probability: Option<f64>, value: Value) -> TypedAnnotation {
@@ -45,29 +72,21 @@ fn written_by(cx: &ProjectionCx<'_>, key: KeyId, annotator: &str) -> bool {
     cx.doc.provenance(key).is_some_and(|p| p.annotator == annotator)
 }
 
-/// The country that leads the vote of the document by [`REGION_MARGIN`], by
-/// which the money step of this server reads the amounts.
-fn winner(cx: &ProjectionCx<'_>) -> Option<RegionCode> {
-    let won = cx.doc.get::<Regions>()?.winner(REGION_MARGIN).expect("the margin is from 0 to 1");
-    won.map(|vote| vote.country_code)
-}
-
 fn project_money(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
-    // Only the step with the margin of this server, whose winner is known.
-    let step = RegionAwareMoneyAnnotator::with_minimum_margin(REGION_MARGIN).expect("the margin is from 0 to 1");
-    let by_region = written_by(cx, key, RegionAwareMoneyAnnotator::ID)
-        && cx.doc.provenance(key).is_some_and(|p| p.config == step.config_hash());
-    let won = by_region.then(|| winner(cx));
-    let converted = key == CONVERTED_MONEY.id() && written_by(cx, key, DocumentMoneyConverter::<EcbRates>::ID);
     let doc = cx.doc;
+    let text_money = Key::<Money>::DEFAULT.id();
+    let converted = key == CONVERTED_MONEY.id() && written_by(cx, key, DocumentMoneyConverter::<EcbRates>::ID);
     let rates = doc.get::<MoneyRates>().filter(|_| converted);
+    // The sources are those of the default amounts, which a converted one
+    // is on the span of.
+    let decided = (key == text_money || converted) && written_by(cx, text_money, DocumentMoneyAnnotator::ID);
+    let sources = doc.get::<MoneySources>().filter(|_| decided);
+    let source = |span: Span| sources.and_then(|sources| Some((sources, sources.on(span)?.get())));
 
     build_layer::<Money>(cx, key, |cx, l, mref| {
-        let text = doc.text(l.spans.view());
         let row = |i: usize| {
             let ix = Ix::new(i as u32);
-            let mention = text.get(l.spans.get(ix).range()).unwrap_or_default();
-            let source = won.map(|won| source_name(currency_source(mention, l.currency[i], won)).to_owned());
+            let source = source(l.spans.get(ix));
             let rate = rates.filter(|r| i < r.rows());
             TypedAnnotation {
                 spans: cx.project_spans(&l.spans, ix),
@@ -79,23 +98,17 @@ fn project_money(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
                     coefficient: l.coefficient.get(i).to_owned(),
                     scale: l.scale[i],
                     plain_amount: l.amount(ix).to_plain_string(),
-                    currency_source: source,
+                    currency_source: source.map(|(s, at)| currency_source_to_wire(s.source[at]) as i32),
                     source_currency: rate.map(|r| r.from[i].as_str().to_owned()),
                     rate: rate.map(|r| r.rate(i).to_plain_string()),
                     rate_date: rate.map(|r| r.published[i].to_string()),
+                    currency_confidence: source.map(|(s, at)| s.confidence[at]),
+                    currency_mentions: source.map(|(s, at)| s.mentions[at]).filter(|&names| names > 0),
                 })),
             }
         };
         (0..l.len()).map(row).collect()
     })
-}
-
-fn source_name(source: CurrencySource) -> &'static str {
-    match source {
-        CurrencySource::Written => "written",
-        CurrencySource::Region => "region",
-        CurrencySource::Default => "default",
-    }
 }
 
 fn money_rates(rates: &MoneyRates) -> MoneyRatesAnnotation {
@@ -110,5 +123,6 @@ fn money_rates(rates: &MoneyRates) -> MoneyRatesAnnotation {
         date: rates.as_of.date().map(|date| date.to_string()),
         converted: rates.rows() as u32,
         without_rate: rates.without_rate,
+        left_out: rates.left_out,
     }
 }

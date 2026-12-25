@@ -6,25 +6,86 @@ use std::any::Any;
 
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{Annotator, Document, Error, Key, KeyId, Layer, View, ViewId};
-use turbo_analysis_layers::{Entities, Money, Regions, Tokens};
-use turbo_geo::{CountryAnnotator, DocumentRegionAnnotator, GeocodeAnnotator, Geocoder, Locations};
-use turbo_numeric::RegionAwareMoneyAnnotator;
+use turbo_analysis_layers::{CountryEvidence, Entities, Money, MoneySources, Regions, Tokens};
+use turbo_geo::{CountryAnnotator, DocumentCountryAnnotator, GeocodeAnnotator, Geocoder, Locations};
+use turbo_numeric::DocumentMoneyAnnotator;
 
 use super::super::super::normalize::{check_required_inputs, store_single};
 
-type Run<A, L> = Box<dyn Fn(&A, &Document, &View) -> Result<L, Error> + Send + Sync>;
+type Run<A, W> = Box<dyn Fn(&A, &Document, &View) -> Result<W, Error> + Send + Sync>;
 
-/// The step of `annotator` on the view `view`.
-pub(super) struct CasedStep<A, L> {
-    annotator: A,
-    view: &'static str,
-    /// The layers read beside the view, all of them needed.
-    inputs: Vec<KeyId>,
-    output: Key<L>,
-    run: Run<A, L>,
+/// The layers a step writes, one or two of them.
+pub(super) trait Written: Sized + Send + 'static {
+    type Keys: Copy + Send + Sync + 'static;
+
+    fn ids(keys: Self::Keys) -> Vec<KeyId>;
+
+    fn store<A: Annotator>(
+        out: Vec<Result<Self, Error>>,
+        keys: Self::Keys,
+        annotator: &A,
+        reads: &dyn Fn(&Document) -> Vec<KeyId>,
+        docs: &mut [Document],
+        status: &mut [Result<(), Error>],
+    );
 }
 
-impl CasedStep<CountryAnnotator, Entities> {
+impl<L: Layer> Written for (L,) {
+    type Keys = Key<L>;
+
+    fn ids(key: Key<L>) -> Vec<KeyId> {
+        vec![key.id()]
+    }
+
+    fn store<A: Annotator>(
+        out: Vec<Result<Self, Error>>,
+        key: Key<L>,
+        annotator: &A,
+        reads: &dyn Fn(&Document) -> Vec<KeyId>,
+        docs: &mut [Document],
+        status: &mut [Result<(), Error>],
+    ) {
+        let out: Vec<Option<Result<L, Error>>> = out.into_iter().map(|r| Some(r.map(|(layer,)| layer))).collect();
+        store_single(Box::new(out), key, annotator, reads, docs, status);
+    }
+}
+
+impl<L: Layer, M: Layer> Written for (L, M) {
+    type Keys = (Key<L>, Key<M>);
+
+    fn ids((one, two): Self::Keys) -> Vec<KeyId> {
+        vec![one.id(), two.id()]
+    }
+
+    fn store<A: Annotator>(
+        out: Vec<Result<Self, Error>>,
+        (one, two): Self::Keys,
+        annotator: &A,
+        reads: &dyn Fn(&Document) -> Vec<KeyId>,
+        docs: &mut [Document],
+        status: &mut [Result<(), Error>],
+    ) {
+        let split = out.into_iter().map(|r| match r {
+            Ok((l, m)) => (Ok((l,)), Ok((m,))),
+            Err(e) => (Err(e.clone()), Err(e)),
+        });
+        let (first, second): (Vec<_>, Vec<_>) = split.unzip();
+        <(L,)>::store(first, one, annotator, reads, docs, status);
+        <(M,)>::store(second, two, annotator, reads, docs, status);
+    }
+}
+
+/// The step of `annotator` on the view `view`.
+pub(super) struct CasedStep<A, W: Written> {
+    annotator: A,
+    view: &'static str,
+    /// The layers read beside the view, each with whether it is needed.
+    inputs: Vec<(KeyId, bool)>,
+    outputs: W::Keys,
+    run: Run<A, W>,
+}
+
+impl CasedStep<CountryAnnotator, (Entities,)> {
     /// The country names of the text with the entities of `places`, into
     /// the instance `output`.
     pub(super) fn countries(
@@ -37,68 +98,68 @@ impl CasedStep<CountryAnnotator, Entities> {
         CasedStep {
             annotator,
             view,
-            inputs: vec![Key::<Tokens>::DEFAULT.id(), places.id()],
-            output: Key::named(output),
+            inputs: vec![(Key::<Tokens>::DEFAULT.id(), true), (places.id(), true)],
+            outputs: Key::named(output),
             run: Box::new(move |annotator, doc, view| {
                 let tokens = doc.project_layer(doc.require(&Key::<Tokens>::DEFAULT)?, view.id())?;
                 let places = doc.project_layer(doc.require(&places)?, view.id())?;
                 let (entities,) = annotator.annotate((view, &tokens, Some(&places)))?;
-                doc.project_layer(&entities, ViewId::SOURCE)
+                Ok((doc.project_layer(&entities, ViewId::SOURCE)?,))
             }),
         }
     }
 }
 
-impl<G: Geocoder + Send + Sync + 'static> CasedStep<GeocodeAnnotator<G>, Locations> {
+impl<G: Geocoder + Send + Sync + 'static> CasedStep<GeocodeAnnotator<G>, (Locations,)> {
     pub(super) fn locations(annotator: GeocodeAnnotator<G>, view: &'static str, entities: &'static str) -> Self {
         let entities = Key::<Entities>::named(entities);
         CasedStep {
             annotator,
             view,
-            inputs: vec![entities.id()],
-            output: Key::DEFAULT,
+            inputs: vec![(entities.id(), true)],
+            outputs: Key::DEFAULT,
             run: Box::new(move |annotator, doc, view| {
                 let entities = doc.project_layer(doc.require(&entities)?, view.id())?;
                 let (locations,) = annotator.annotate((view, &entities))?;
-                doc.project_layer(&locations, ViewId::SOURCE)
+                Ok((doc.project_layer(&locations, ViewId::SOURCE)?,))
             }),
         }
     }
 }
 
-impl CasedStep<DocumentRegionAnnotator, Regions> {
-    pub(super) fn regions(annotator: DocumentRegionAnnotator, view: &'static str, entities: &'static str) -> Self {
+impl CasedStep<DocumentCountryAnnotator, (Regions, CountryEvidence)> {
+    pub(super) fn country(annotator: DocumentCountryAnnotator, view: &'static str, entities: &'static str) -> Self {
         let entities = Key::<Entities>::named(entities);
         CasedStep {
             annotator,
             view,
-            inputs: vec![entities.id(), Key::<Locations>::DEFAULT.id()],
-            output: Key::DEFAULT,
+            inputs: vec![(entities.id(), true), (Key::<Locations>::DEFAULT.id(), true)],
+            outputs: (Key::DEFAULT, Key::DEFAULT),
             run: Box::new(move |annotator, doc, view| {
                 let entities = doc.project_layer(doc.require(&entities)?, view.id())?;
                 let locations = doc.project_layer(doc.require(&Key::<Locations>::DEFAULT)?, view.id())?;
-                annotator.annotate((view, &entities, &locations)).map(|(regions,)| regions)
+                annotator.annotate((view, &entities, &locations))
             }),
         }
     }
 }
 
-impl CasedStep<RegionAwareMoneyAnnotator, Money> {
-    pub(super) fn money(annotator: RegionAwareMoneyAnnotator, view: &'static str) -> Self {
+impl CasedStep<DocumentMoneyAnnotator, (Money, MoneySources)> {
+    pub(super) fn money(annotator: DocumentMoneyAnnotator, view: &'static str) -> Self {
         CasedStep {
             annotator,
             view,
-            inputs: vec![Key::<Regions>::DEFAULT.id()],
-            output: Key::DEFAULT,
+            inputs: vec![(Key::<CountryEvidence>::DEFAULT.id(), false)],
+            outputs: (Key::DEFAULT, Key::DEFAULT),
             run: Box::new(|annotator, doc, view| {
-                let (money,) = annotator.annotate((view, doc.require(&Key::<Regions>::DEFAULT)?))?;
-                doc.project_layer(&money, ViewId::SOURCE)
+                let (money, sources) = annotator.annotate((view, doc.get::<CountryEvidence>()))?;
+                Ok((doc.project_layer(&money, ViewId::SOURCE)?, doc.project_layer(&sources, ViewId::SOURCE)?))
             }),
         }
     }
 }
 
-impl<A: Annotator, L: Layer> Step for CasedStep<A, L> {
+impl<A: Annotator, W: Written> Step for CasedStep<A, W> {
     fn id(&self) -> &'static str {
         A::ID
     }
@@ -109,19 +170,19 @@ impl<A: Annotator, L: Layer> Step for CasedStep<A, L> {
 
     fn reads(&self) -> Vec<KeyId> {
         let view = Key::<View>::named(self.view).id();
-        std::iter::once(view).chain(self.inputs.iter().copied()).collect()
+        std::iter::once(view).chain(self.inputs.iter().map(|&(key, _)| key)).collect()
     }
 
     fn required(&self) -> Vec<bool> {
-        vec![true; self.inputs.len() + 1]
+        std::iter::once(true).chain(self.inputs.iter().map(|&(_, needed)| needed)).collect()
     }
 
     fn writes(&self) -> Vec<KeyId> {
-        vec![self.output.id()]
+        W::ids(self.outputs)
     }
 
     fn anchors(&self) -> Vec<AnchorUse> {
-        vec![AnchorUse::None]
+        vec![AnchorUse::None; self.writes().len()]
     }
 
     fn config_hash(&self) -> u64 {
@@ -129,16 +190,23 @@ impl<A: Annotator, L: Layer> Step for CasedStep<A, L> {
     }
 
     fn compute(&self, docs: &[Document]) -> Box<dyn Any + Send> {
-        let (reads, view) = (self.reads(), Key::<View>::named(self.view));
-        let one = |doc: &Document| match check_required_inputs(doc, &reads) {
+        let view = Key::<View>::named(self.view);
+        let needed: Vec<KeyId> =
+            self.reads().into_iter().zip(self.required()).filter(|&(_, needed)| needed).map(|(key, _)| key).collect();
+        let one = |doc: &Document| match check_required_inputs(doc, &needed) {
             Some(why) => Err(Error::Skipped(why)),
             None => (self.run)(&self.annotator, doc, doc.require(&view)?),
         };
-        let out: Vec<Option<Result<L, Error>>> = docs.iter().map(|doc| Some(one(doc))).collect();
+        let out: Vec<Result<W, Error>> = docs.iter().map(one).collect();
         Box::new(out)
     }
 
     fn store(&self, out: Box<dyn Any + Send>, docs: &mut [Document], status: &mut [Result<(), Error>]) {
-        store_single(out, self.output, &self.annotator, |_| self.reads(), docs, status);
+        let out = *out.downcast::<Vec<Result<W, Error>>>().expect("the output of this step");
+        let there = |doc: &Document| -> Vec<KeyId> {
+            let keys = self.reads().into_iter().zip(self.required());
+            keys.filter(|&(key, needed)| needed || doc.present(key)).map(|(key, _)| key).collect()
+        };
+        W::store(out, self.outputs, &self.annotator, &there, docs, status);
     }
 }

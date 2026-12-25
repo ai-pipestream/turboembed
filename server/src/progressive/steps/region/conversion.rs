@@ -7,6 +7,7 @@ use turbo_analysis::Annotator;
 use turbo_analysis_layers::{Currency, Date};
 use turbo_numeric::{DocumentMoneyConverter, EcbRates};
 
+use super::money::{self, Evidence};
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::proto::result::MoneyConversion;
 use crate::state::State;
@@ -30,12 +31,15 @@ pub(crate) fn missing() -> Failure {
 }
 
 /// The converter of a request, when its steps include the conversion.
-/// Without rates in `state` the step fails when it runs, so that the other
-/// steps of the request still answer.
+/// It converts the amounts whose currency has the evidence it names, or that
+/// of `evidence`, the one the amounts are read by. Without rates in `state`
+/// the step fails when it runs, so that the other steps of the request still
+/// answer.
 pub(crate) fn resolve(
     state: Option<&State>,
     step_names: &[&str],
     options: Option<&MoneyConversion>,
+    evidence: Evidence,
 ) -> Result<Option<Converter>, Failure> {
     let wanted = step_names.iter().any(|s| is_step(s));
     let options = match (wanted, options) {
@@ -56,9 +60,12 @@ pub(crate) fn resolve(
                 .ok_or_else(|| bad("money_conversion.date_for_undated must be a date such as 2011-01-27"))?,
         ),
     };
+    let least = money::source(options.least_source)
+        .ok_or_else(|| bad("money_conversion.least_source is no CurrencySource of this server"))?;
     let rates = state.and_then(|s| s.exchange_rates.clone());
     let converter = DocumentMoneyConverter::new(rates, target)
         .with_date_for_undated(undated)
-        .with_minor_unit_rounding(options.round_to_minor_unit);
+        .with_minor_unit_rounding(options.round_to_minor_unit)
+        .with_least_source(least.unwrap_or(evidence.least()));
     Ok(Some(converter))
 }
