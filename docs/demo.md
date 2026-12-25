@@ -1238,9 +1238,13 @@ build wrote, in the target directory `cargo metadata` names, so
 run needs a headless Chromium the pinned Playwright can launch; after
 `npm ci --prefix demo/web`,
 `demo/web/node_modules/.bin/playwright install chromium-headless-shell`
-fetches one. Playwright 1.63.0 is pinned exactly in
+fetches one. Playwright 1.65.2 is pinned exactly in
 `demo/web/package.json` as a development dependency of this run alone:
 the page's bundle, the demo and the library do not use it.
+The headless Chromium of 1.62 and 1.63 now and then opens a new tab and
+never reports it, so a test that waits for that tab times out
+(https://github.com/microsoft/playwright/issues/42142): do not go back
+to those.
 
 With `TURBO_E2E_WORKBENCH=1` the script runs the same tests with the
 page served by the server itself: the shared servers get
