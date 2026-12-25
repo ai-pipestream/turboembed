@@ -1154,14 +1154,24 @@ to a trained head.
   - A number before a noun or a measure (`Hauptstraße 12 Menschen`, `Plaza
     Mayor, 15 personas`), a time (`19.00`), a year from 1900 to 2099 with
     no postal code after it, and a rank (`5e place`) are not house numbers.
-  - Not found: `Unter den Linden 77`, `Marktplatz 3` with no postal code,
+  - A German name that starts with a preposition needs a postal code and a
+    city after the number (`An der Alster 12, 20099 Hamburg`), because `In
+    der Formel 1` looks the same. `Unter den Linden 77` is taken without one.
+  - An English name before its number (`Baker Street 221B`,
+    `Abbey Road 50, London`): up to three capitalized words, then `Street`,
+    `Road`, `Avenue` or `Lane`. The number has a letter, or two or three
+    digits at the end of the phrase, so `A Nightmare on Elm Street 2` and
+    `Main Street 11 years ago` are no addresses.
+  - Not found: `Baker Street 5`, `Marktplatz 3` with no postal code,
     `Via Roma 12` with no sign of an address near it, and any name that is
     all lower case, except after `rue de la`, `rue du` and `rue des`.
   In 109,808 sentences of the UD treebanks German GSD, French GSD, Spanish
   AnCora, Italian MarkIT, Portuguese GSD, Dutch Alpino, Catalan AnCora and
   English EWT these rules add 56 mentions, all read by hand: each is an
   address. The end is one word too long in one of them (`5905, rue Turenne
-  Montréal`). The Italian treebank is small and holds none.
+  Montréal`). The Italian treebank is small and holds none. The last two
+  forms, English names before a number and German prepositions, add nothing
+  there, nor in 71 MB of English text (EWT, MASC and LitBank).
 
 `age` is low severity and `street-address` medium; both are suggested a
 label rewrite and are masked keeping separators. Neither needs a label

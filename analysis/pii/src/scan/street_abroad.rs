@@ -9,6 +9,14 @@
 //! `Platz`, `place` or `Via`, needs more: a postal code after the number,
 //! or the words its language puts around an address. The mention ends
 //! before the postal code and the city, as in [`super::address`].
+//!
+//! Two forms have no ending or kind of street to go by. A German name that
+//! starts with a preposition (`An der Alster 12`) needs the postal code,
+//! because `In der Formel 1` looks the same; only `Unter den Linden` is
+//! taken without one. An English name before its number (`Baker Street
+//! 221B`) needs a letter or two digits, and the end of the phrase after
+//! them, because `Elm Street 2` is a film and `Main Street 11 years ago`
+//! counts years.
 
 use super::address::{capitalized, space};
 use crate::text::{before, letter_or_digit, on_end, on_word_start};
@@ -98,6 +106,17 @@ const LINKS: [&str; 24] = [
 /// French kinds of street after the number.
 const RUES: [&str; 8] = ["rue", "avenue", "boulevard", "bd", "impasse", "all\u{e9}e", "quai", "faubourg"];
 const LOOSE_RUES: [&str; 6] = ["place", "chemin", "route", "square", "passage", "cours"];
+
+/// How a German street name with a preposition starts.
+const PREPOSITIONS: [&str; 10] = ["am", "an", "auf", "hinter", "im", "in", "unter", "vor", "zum", "zur"];
+const DATIVES: [&str; 3] = ["den", "dem", "der"];
+
+/// English kinds of street that a number may follow. `Drive`, `Way`,
+/// `Place` and `Court` have other meanings before one (`Drive 12`).
+const ENGLISH: [&str; 4] = ["Street", "Road", "Avenue", "Lane"];
+const MAX_ENGLISH_WORDS: usize = 3;
+/// Capitals at the start of a sentence that are no part of the name.
+const ENGLISH_LEADS: [&str; 9] = ["The", "At", "In", "On", "To", "From", "Near", "Visit", "Our"];
 
 /// Whether the text at `at` goes on with a postal code and a city:
 /// `, 10969 Berlin`, ` 1017 GA Amsterdam`.
@@ -189,7 +208,10 @@ pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
     let from = if like_a_year(digits) && !postal {
         None
     } else {
-        german(text, at, digits, end, postal).or_else(|| romance(text, at, end, postal))
+        german(text, at, digits, end, postal)
+            .or_else(|| german_preposition(text, at, digits, end, postal))
+            .or_else(|| english(text, at, digits, end))
+            .or_else(|| romance(text, at, end, postal))
     }?;
     Some((from, end))
 }
@@ -279,14 +301,65 @@ fn german(text: &str, at: usize, house: &str, end: usize, postal: bool) -> Optio
         let road = || ROADS.iter().any(|r| stem.to_lowercase() == *r);
         (postal || !(stem.chars().count() < 2 || road())).then_some(from)?
     };
-    let digits = house.bytes().take_while(u8::is_ascii_digit).count();
-    // A noun after the number is counted by it (`Hauptstraße 12 Menschen`).
+    (postal || counts_nothing(text, house, end)).then_some(from)
+}
+
+/// Fewer than four digits, and no noun or measure after them that they
+/// count (`Hauptstraße 12 Menschen`).
+fn counts_nothing(text: &str, house: &str, end: usize) -> bool {
     let counted = || {
         space(text.as_bytes(), end)
             .and_then(|s| word(text, s))
             .is_some_and(|w| capitalized(w) || is_one_of(w, &UNITS) || w.starts_with(|c: char| c.is_ascii_digit()))
     };
-    (postal || (digits < MAX_HOUSE_DIGITS && !counted())).then_some(from)
+    house.bytes().take_while(u8::is_ascii_digit).count() < MAX_HOUSE_DIGITS && !counted()
+}
+
+/// `An der Alster 12, 20099 Hamburg`, `Am Markt 3, 04109 Leipzig` and
+/// `Unter den Linden 77`: the start of the preposition before the space at
+/// `at`.
+fn german_preposition(text: &str, at: usize, house: &str, end: usize, postal: bool) -> Option<usize> {
+    let noun = word_before(text, at)?;
+    let previous = |from: usize| {
+        let to = space_before(text, from)?;
+        word_before(text, to).map(|start| (start, &text[start..to]))
+    };
+    let (mut from, mut w) = previous(noun)?;
+    if is_one_of(w, &DATIVES) {
+        (from, w) = previous(from)?;
+    }
+    if !capitalized(&text[noun..at]) || !is_one_of(w, &PREPOSITIONS) {
+        return None;
+    }
+    let named = &text[from..at] == "Unter den Linden" && counts_nothing(text, house, end);
+    (named || (postal && capitalized(w))).then_some(from)
+}
+
+/// `Baker Street 221B`: the start of the name before the space at `at`.
+fn english(text: &str, at: usize, house: &str, end: usize) -> Option<usize> {
+    let kind = word_before(text, at)?;
+    let lettered = house.ends_with(|c: char| c.is_ascii_alphabetic());
+    let digits = house.bytes().take_while(u8::is_ascii_digit).count();
+    let rest = &text[end..];
+    let phrase_ends = rest.is_empty() || rest.starts_with([',', '.', ';', ')', '\n', '\r']);
+    if !ENGLISH.contains(&&text[kind..at]) || digits == MAX_HOUSE_DIGITS || !(lettered || (digits > 1 && phrase_ends)) {
+        return None;
+    }
+    let mut from = None;
+    let mut next = kind;
+    for _ in 0..MAX_ENGLISH_WORDS {
+        let Some(start) = space_before(text, next).and_then(|to| word_before(text, to)) else { break };
+        let w = word(text, start)?;
+        // `5 Main Street 22` has its number in front.
+        if w.starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+        if !capitalized(w) || ENGLISH_LEADS.contains(&w) {
+            break;
+        }
+        (from, next) = (Some(start), start);
+    }
+    from
 }
 
 /// `Calle Mayor 15`, `Rua Augusta, n.º 100`: the start of the kind of

@@ -8,7 +8,7 @@ use support::*;
 use turbo_pii::{Extractor, PiiDetector};
 
 /// The text with its address in brackets.
-const FOUND: [&str; 57] = [
+const FOUND: [&str; 71] = [
     // German and Dutch: the name ends in the kind of street, then the number.
     "[Lindenstra\u{df}e 5], 10969 Berlin",
     "[Hauptstr. 12], 80331 M\u{fc}nchen",
@@ -70,9 +70,25 @@ const FOUND: [&str; 57] = [
     "[Hauptstr. 12] und [12 rue de la Paix]",
     "[7 Savile Row], London",
     "[10 Downing Street], London",
+    // An English name before its number.
+    "[Baker Street 221B]",
+    "Sherlock Holmes, [Baker Street 221B], London",
+    "He lives at [Baker Street 221B] with Watson.",
+    "Visit [Baker Street 221B].",
+    "Stra\u{df}e \u{feff}[Abbey Road 50], London",
+    "([Upper Park Lane 12-14])",
+    // A German name that starts with a preposition.
+    "[Unter den Linden 77]",
+    "Hotel Adlon, [Unter den Linden 77], 10117 Berlin",
+    "Er wohnt [Unter den Linden 77] in Berlin.",
+    "Das Haus [Unter den Linden 6a] ist alt.",
+    "[An der Alster 12], 20099 Hamburg",
+    "[Am Markt 3], 04109 Leipzig",
+    "[Auf dem Berg 5], 50667 K\u{f6}ln",
+    "[Zur Post 1], 80331 M\u{fc}nchen",
 ];
 
-const NOT_FOUND: [&str; 58] = [
+const NOT_FOUND: [&str; 81] = [
     // Ranks, courts and roads with a number for a name.
     "Platz 2 in England, Platz 5",
     "auf Listenplatz 3 der Partei",
@@ -134,6 +150,31 @@ const NOT_FOUND: [&str; 58] = [
     "Street 5",
     "Stra\u{df}e",
     "12",
+    // Films, counts, years and prices after an English street.
+    "A Nightmare on Elm Street 2.",
+    "Elm Street 3",
+    "Main Street 11 years ago",
+    "Wall Street 2008",
+    "Wall Street 2008.",
+    "Wall Street 35%",
+    "Wall Street 12.30",
+    "Wall Street 24/7",
+    "the street 221B",
+    "The Street 22.",
+    "Google Drive 12.",
+    "United Way 2000",
+    // Prepositions that start no street.
+    "In der Formel 1 fuhr er",
+    "In der Gruppe 3, am Ende",
+    "Unter den Top 10",
+    "Unter den Linden",
+    "Unter den Linden 12 B\u{e4}ume",
+    "Unter den Linden 1945",
+    "Unter den Linden 2 km",
+    "Am Gate 12",
+    "Im Jahr 2005",
+    "Auf Platz 3",
+    "An der Alster 12",
 ];
 
 fn streets() -> PiiDetector {

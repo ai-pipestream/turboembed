@@ -1278,7 +1278,8 @@ In what a release holds:
 - PII: `street-address` also reads German, Dutch, French, Spanish, Catalan,
   Portuguese and Italian addresses: `Lindenstraße 5`, `Hauptstr. 12`,
   `12 rue de la Paix`, `Calle Mayor 15`, `Rua Augusta, 100`. Before, only
-  addresses with an English street word were found.
+  addresses with an English street word were found. An English name may also
+  stand before its number (`Baker Street 221B`).
 - PII: `us-passport` is reported only when the text next to the passport
   label names the United States. Other labelled passport numbers get the
   new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and
