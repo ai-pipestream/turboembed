@@ -47,6 +47,13 @@ def refuse(why):
     sys.exit(f"--outliers split: {why}")
 
 
+def only_add(graph, tensor):
+    found = [n for n in graph.node if tensor in n.input]
+    if len(found) != 1 or found[0].op_type != "Add":
+        refuse(f"{tensor} is not read by one Add")
+    return found[0]
+
+
 class Block:
     """A feed-forward block, from the dense layer that reads its state to
     the residual add: MatMul, Add, the activation's nodes, MatMul, Add, Add."""
@@ -68,14 +75,8 @@ class Block:
             refuse(f"{first.name} does not start a feed-forward block: a bias, an activation and a second dense layer")
         self.bias = self.activation.pop(0)
         self.neurons = self.second.input[0]
-        self.output = self.only_add(graph, self.second.output[0])
-        self.residual = self.only_add(graph, self.output.output[0])
-
-    def only_add(self, graph, tensor):
-        found = [n for n in graph.node if tensor in n.input]
-        if len(found) != 1 or found[0].op_type != "Add":
-            refuse(f"{tensor} is not read by one Add")
-        return found[0]
+        self.output = only_add(graph, self.second.output[0])
+        self.residual = only_add(graph, self.output.output[0])
 
 
 def blocks(graph):
@@ -171,14 +172,22 @@ def turned_down(ranges, readers):
     return down, lost
 
 
-def split(model, frames, neurons=NEURONS, down=False):
+def split(model, frames, neurons=NEURONS, down=False, centred=False):
     """The graph with the loudest neurons of its feed-forward blocks split
     off, the names of the nodes whose layers a16_lines keeps at 16 bits, and
-    those of the nodes that turn a state down.
+    those of the nodes in front of dense layers that change a state.
 
     With down the loud channels of the states are turned down in front of the
     dense layers that read them. As many neurons again are split off then,
-    those with the largest weights."""
+    those with the largest weights.
+
+    With centred an attention's dense layer that would still lose too much,
+    and so reads the state at 16 bits, reads it without its average, and its
+    constant takes that back. In multilingual v2.1 this layer's keys stay
+    within 10, but each is what is left of a sum and a constant of up to
+    1,222, and the compiler of the Hailo-8 has no format for such a constant.
+    It stops with an AccelerasDecompositionError (3.34.0). Nearly all of the
+    constant is what the average of the state adds up to."""
     g = model.graph
     found, states = blocks(g)
     attentions = {state: readers for state, readers in states.items() if down and len(readers) > 1}
@@ -194,26 +203,41 @@ def split(model, frames, neurons=NEURONS, down=False):
     def swap(node, old, new):
         node.input[list(node.input).index(old)] = new
 
-    def turn_down(state, factors, readers):
-        """These dense layers read the state turned down. Their tables get the
-        factors from the caller."""
-        at = f"{readers[0].output[0]}/outliers/down"
-        # The compiler works a plain Mul into the tables behind it, which
+    def read_through(op, name, by, state, readers):
+        """These dense layers read the state through this Mul or Add. The
+        caller has their tables or constants take it back."""
+        at = f"{readers[0].output[0]}/outliers/{name}"
+        # The compiler works a plain one into the layers behind it, which
         # would undo this one. A slope of 1 changes nothing and keeps it.
         before[readers[0].output[0]] = [
-            helper.make_node("Mul", [state, table(f"{at}/factors", 1 / factors)], [f"{at}/Mul_output"], f"{at}/Mul"),
-            helper.make_node("LeakyRelu", [f"{at}/Mul_output"], [at], f"{at}/LeakyRelu", alpha=1.0)]
+            helper.make_node(op, [state, table(f"{at}/by", by)], [f"{at}/{op}_output"], f"{at}/{op}"),
+            helper.make_node("LeakyRelu", [f"{at}/{op}_output"], [at], f"{at}/LeakyRelu", alpha=1.0)]
         for n in readers:
             swap(n, state, at)
-        wide.append(f"{at}/Mul")
-        turned.append(f"{at}/Mul")
+        wide.append(f"{at}/{op}")
+        turned.append(f"{at}/{op}")
+
+    def turn_down(state, factors, readers):
+        read_through("Mul", "down", 1 / factors, state, readers)
+
+    def centre(state, reader):
+        """This dense layer reads the state without its average, and its
+        constant takes that back."""
+        average, add = ranges[state][2], only_add(g, reader.output[0])
+        constant = next(i for i in add.input if i in values)
+        whole = values[constant] + average @ values[reader.input[1]].astype(np.float64)
+        swap(add, constant, table(f"{constant}/centred", whole))
+        read_through("Add", "centred", -average, state, [reader])
 
     for state, readers in attentions.items():
         # What a dense layer loses counts by what it tells the tokens apart with.
         counts = lambda low, high, mean, square: 1 / (square - mean**2).sum()
         dense = [(n, (values[n.input[1]], counts(*ranges[n.output[0]]))) for n in readers]
         wide += [n.name for n, one in dense if turned_down(ranges[state], [one])[1] > MOST_LOST**2]
+        exact = [n for n, _ in dense if n.name in wide]
         dense = [(n, one) for n, one in dense if n.name not in wide]
+        for n in exact if centred else ():
+            centre(state, n)
         if dense:
             factors, _ = turned_down(ranges[state], [one for _, one in dense])
             for n, (weights, _) in dense:
@@ -303,7 +327,7 @@ def a16_lines(layers, nodes):
 
 def plain_states_line(layers, turned):
     """The model script line that leaves the states as they are which these
-    nodes turn down, after a split with down.
+    nodes give to the dense layers behind them, after a split with down.
 
     The compiler's equalization scales every channel of a tensor, by up to 16,
     until all fill its 8-bit range alike, however coarse the weights become

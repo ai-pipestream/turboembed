@@ -26,11 +26,12 @@ STATE_TOLERANCE = 1e-4
 INPUTS = ("word_rows", "attn_bias", "token_live")
 
 
-def checked_graph(model, frames, path, split=False):
+def checked_graph(model, frames, path, split=False, centred=False):
     """Writes the simplified encoder to path, with split its loudest neurons
-    in layers of their own (outliers.py), and refuses it unless it gives the
-    original encoder's states on every frame. Returns the names of the nodes
-    to keep at 16 bits, and those of the nodes that turn a state down."""
+    in layers of their own and with centred what outliers.split makes of it,
+    and refuses it unless it gives the original encoder's states on every
+    frame. Returns the names of the nodes to keep at 16 bits, and those of the
+    nodes that change a state in front of dense layers."""
     count = len(frames["reference"])
     if not count or any(len(frames[key]) != count for key in INPUTS):
         raise ValueError("expected one reference state tensor for every frame")
@@ -38,7 +39,7 @@ def checked_graph(model, frames, path, split=False):
     graph, valid = simplify(str(model))
     if not valid:
         raise ValueError("ONNX simplification failed verification")
-    graph, wide, turned = outliers.split(graph, feeds, down=True) if split else (graph, [], [])
+    graph, wide, turned = outliers.split(graph, feeds, down=True, centred=centred) if split else (graph, [], [])
     onnx.save(graph, str(path))
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
@@ -109,7 +110,8 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
     with np.load(frames_path, allow_pickle=False) as archive:
         frames = dict(archive)
     path = directory / "encoder.onnx"
-    wide, turned = checked_graph(model, frames, path, split)
+    # What does not fit the formats of the Hailo-8 fits the Hailo-10H's.
+    wide, turned = checked_graph(model, frames, path, split, target == "hailo8")
     runner = translate(path, target, directory)
     rows, bias, live = (frames[key] for key in INPUTS)
     count, seq, hidden = rows.shape

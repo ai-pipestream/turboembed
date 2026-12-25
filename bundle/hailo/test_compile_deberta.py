@@ -165,6 +165,12 @@ class WhatTheCompilerGets(unittest.TestCase):
         # The compiler of the Hailo-8 refuses the last line.
         self.assertEqual(self.compile(target="hailo8", split=True)["script"], given["script"][:-1])
 
+    def test_only_the_hailo_8_gets_a_state_without_its_average(self):
+        for target, centred in ("hailo8", True), ("hailo10h", False):
+            with mock.patch.object(outliers, "split", wraps=outliers.split) as cut:
+                self.compile(target=target, split=True)
+            self.assertEqual(cut.call_args.kwargs, {"down": True, "centred": centred})
+
 
 class FeedForwardScript(unittest.TestCase):
     def test_valid_script_preserves_recipe_order(self):

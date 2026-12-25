@@ -125,7 +125,7 @@ def parsed(graph):
             layers[f"encoder/{makers[node.input[0]]}"]["original_names"].append(node.name)
             makers[node.output[0]] = makers[node.input[0]]
             continue
-        kind = "normalization" if node.op_type == "Mul" else "conv"
+        kind = "normalization" if node.op_type == "Mul" or node.name.endswith("/outliers/centred/Add") else "conv"
         layers[f"encoder/{kind}{i}"] = {"type": kind, "original_names": [node.name]}
         makers.update({t: f"{kind}{i}" for t in node.output})
     return layers, makers
@@ -357,6 +357,41 @@ class LoudChannelsTurnedDown(unittest.TestCase):
             self.assertEqual(len(turned), 4 if exact == [worst] else 2)
             out = self.whole.graph.output[0].name
             [want], [got] = run(self.whole, [out], self.frames), run(graph, [out], self.frames)
+            self.assertLess(np.abs(want - got).max() / np.abs(want).max(), 1e-5)
+
+    def test_a_layer_at_16_bits_reads_the_state_without_its_average(self):
+        # With no such layer nothing changes, and without centred nothing does.
+        self.assertEqual(self.cut(neurons=2, down=True, centred=True)[0], self.split)
+        with mock.patch.object(outliers, "MOST_LOST", 0):
+            plain, *_ = self.cut(neurons=2, down=True)
+            graph, wide, turned = self.cut(neurons=2, down=True, centred=True)
+        tables = {t.name: numpy_helper.to_array(t) for t in graph.graph.initializer}
+        self.assertFalse([n.name for n in plain.graph.node if "centred" in n.name])
+        changed = []
+        for state, layers in self.states.items():
+            [values] = run(self.whole, [state], self.frames)
+            for name in layers if len(layers) > 1 else ():
+                [node] = [n for n in graph.graph.node if n.name == f"{name}/MatMul"]
+                self.assertEqual(node.input[1], f"{name}.weight")
+                add, kept = [n for n in graph.graph.node if n.name.startswith(f"{name}/MatMul_output_0/outliers/centred/")]
+                changed.append(add.name)
+                self.assertEqual((add.op_type, add.input[0], kept.op_type, [(a.name, a.f) for a in kept.attribute]), ("Add", state, "LeakyRelu", [("alpha", 1)]))
+                self.assertEqual((kept.input[0], node.input[0]), (add.output[0], kept.output[0]))
+                np.testing.assert_allclose(tables[add.input[1]], -values.mean(axis=(0, 1)), rtol=1e-5, atol=1e-6)
+                # Its constant is the average of what it computes.
+                [behind] = [n for n in graph.graph.node if node.output[0] in n.input]
+                [whole] = run(self.whole, behind.output, self.frames)
+                np.testing.assert_allclose(tables[behind.input[0]], whole.mean(axis=(0, 1)), atol=1e-4)
+        self.assertEqual(changed, [n for n in turned if "centred" in n])
+        self.assertLessEqual(set(changed), set(wide))
+        layers, makers = parsed(graph.graph)
+        states = outliers.plain_states_line(layers, turned)
+        for n in graph.graph.node:
+            if n.name in changed:
+                self.assertIn(makers[n.output[0]], states)
+        out = self.whole.graph.output[0].name
+        for texts in self.frames, feeds(*frames(8, 2), relative=True):
+            [want], [got] = run(self.whole, [out], texts), run(graph, [out], texts)
             self.assertLess(np.abs(want - got).max() / np.abs(want).max(), 1e-5)
 
     def test_the_compiler_leaves_the_states_turned_down_as_they_are(self):
