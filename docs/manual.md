@@ -915,9 +915,11 @@ never used TurboEmbed and may not know what an embedding is.
 - End with two or three things to try, and links to the reference pages
   under `docs/`.
 - Sample texts are in the public domain or ours, and come from the list
-  under [Sample texts](#sample-texts) where one fits. A lesson that
-  needs a model with licence terms to accept says so before the step
-  that fetches it.
+  under [Sample texts](#sample-texts) where one fits. The one exception
+  is the news article in that list, which is under CC BY 2.5: its lesson
+  names the source, the date and the licence, and links both. A lesson
+  that needs a model with licence terms to accept says so before the
+  step that fetches it.
 
 ## Sample texts
 
@@ -933,6 +935,7 @@ the others where a lesson needs what they have.
 | *Don Quixote*, Miguel de Cervantes (1605) | Two readings of one scene: similarity, dialogue, chunking | [Spanish](https://www.gutenberg.org/ebooks/2000), the original; [English](https://www.gutenberg.org/ebooks/996), John Ormsby; [French](https://www.gutenberg.org/ebooks/16066), Louis Viardot |
 | *The Bremen Town Musicians*, Jacob and Wilhelm Grimm | A short whole story: chunking, centroids, normalization | [German](https://www.gutenberg.org/ebooks/77905), the original; [English](https://www.gutenberg.org/ebooks/5314), Margaret Hunt |
 | *Journey to the West*, Wu Cheng'en (16th century) | Text with no spaces: tokens, subwords, offsets | [Chinese](https://www.gutenberg.org/ebooks/23962), the original. Write the English yourself: the well-known translations are in copyright |
+| "Australia announces levy bill to offset cost of Queensland floods", Wikinews (27 January 2011) | A news report as it was printed: places, amounts of money and the day of publication | [English](https://en.wikinews.org/wiki/Australia_announces_levy_bill_to_offset_cost_of_Queensland_floods), under [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/), not in the public domain. Where a lesson shows it, name the title, Wikinews, the date and the licence, and link both |
 
 Choosing a passage:
 

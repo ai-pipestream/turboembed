@@ -181,6 +181,18 @@ the Creative Commons Attribution 4.0 License. No GeoNames data is
 bundled with the gazetteers; callers supply GeoNames tables themselves.
 
 ------------------------------------------------------------------------
+Wikinews
+------------------------------------------------------------------------
+
+The workbench's sample text demo/static/samples/texts/flood_levy.txt is
+the body of "Australia announces levy bill to offset cost of Queensland
+floods", Wikinews, 27 January 2011
+(https://en.wikinews.org/wiki/Australia_announces_levy_bill_to_offset_cost_of_Queensland_floods),
+used under the Creative Commons Attribution 2.5 License
+(https://creativecommons.org/licenses/by/2.5/). Its words are unchanged,
+and the article's list of sources is left out.
+
+------------------------------------------------------------------------
 Apache Commons Codec
 ------------------------------------------------------------------------
 
