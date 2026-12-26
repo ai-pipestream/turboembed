@@ -23,8 +23,8 @@ pub struct CountryEvidence {
     /// countries (`PERTH, March 4 (Reuters) -`), in whose stories `$` is the US
     /// dollar.
     pub international_agency: bool,
-    /// The countries the text names in any way, each once, also those that
-    /// have no vote.
+    /// The countries the text names in any way, each once: all of the vote and
+    /// all with another sign.
     pub names: Vec<CountryNames>,
 }
 
@@ -34,13 +34,23 @@ pub struct CountryNames {
     pub country: RegionCode,
     /// The names that say the text is about the country: those of the vote and
     /// the place of the dateline. A place with its country behind it (`Perth,
-    /// Australia`) is one. Left out are a name of a currency (`Canadian
-    /// dollars`), a family name behind a first name (`Tony Windsor`), and a city
-    /// that the country with the most names has too.
+    /// Australia`, `the Australian city of Perth`) is one.
     pub sure: u32,
     /// The other signs of it: the name of a currency, a part of a longer name
     /// (`U.S. Treasury`), a name that can be a person's, a short form (`NZ`).
     pub doubtful: u32,
+    /// The names of the vote that mean something else here and are no sign of
+    /// it: a family name behind a first name (`Tony Windsor`), and a city that
+    /// the country with the most names has too (`Victoria` in a text about
+    /// Australia, for Canada).
+    pub left_out: u32,
+}
+
+impl CountryNames {
+    /// Whether a name or a sign speaks for the country, sure or doubtful.
+    pub fn is_shown(&self) -> bool {
+        self.sure > 0 || self.doubtful > 0
+    }
 }
 
 /// One country of [`CountryEvidence`].
@@ -101,7 +111,7 @@ impl Layer for CountryEvidence {
             }
         }
         for (i, names) in self.names.iter().enumerate() {
-            if names.sure == 0 && names.doubtful == 0 || self.names[..i].iter().any(|n| n.country == names.country) {
+            if !names.is_shown() && names.left_out == 0 || self.names[..i].iter().any(|n| n.country == names.country) {
                 return Err(format!("the names of {} are none or in two rows", names.country));
             }
         }
@@ -118,7 +128,7 @@ mod tests {
         for (country, share, mentions, words) in [("AU", 0.75, 3, 2), ("CA", 0.25, 1, 1)] {
             let country = RegionCode::parse(country).unwrap();
             evidence.push(CountryVote { country, share, mentions, words });
-            evidence.names.push(CountryNames { country, sure: mentions, doubtful: 1 });
+            evidence.names.push(CountryNames { country, sure: mentions, doubtful: 1, left_out: 0 });
         }
         evidence
     }
@@ -145,6 +155,9 @@ mod tests {
         assert!(refused(|e| e.words[0] = 4).contains("3 mentions of 4 words"));
         assert!(refused(|e| e.words[0] = 0).contains("0 words"));
         assert!(refused(|e| (e.names[0].sure, e.names[0].doubtful) = (0, 0)).contains("names of AU"));
+        let mut other = filled();
+        (other.names[0].sure, other.names[0].doubtful, other.names[0].left_out) = (0, 0, 1);
+        assert_eq!((other.check(), other.names[0].is_shown(), other.names[1].is_shown()), (Ok(()), false, true));
         assert!(refused(|e| e.names[1].country = e.names[0].country).contains("in two rows"));
     }
 }

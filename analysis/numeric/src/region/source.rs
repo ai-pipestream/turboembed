@@ -129,7 +129,7 @@ pub(super) fn is_from(evidence: &CountryEvidence, sign: char, own: Currency) -> 
     let country = own.as_str().get(..2).and_then(|code| RegionCode::parse(code).ok());
     let Some(country) = country.filter(|_| own != code(b"USD")) else { return false };
     let sure = evidence.sure_names(country);
-    let others = || evidence.names.iter().filter(|n| n.country != country);
+    let others = || evidence.names.iter().filter(|n| n.country != country && n.is_shown());
     sure >= LEAST_NAMES && others().all(|n| n.sure < sure && !is_rival(sign, own, n.country))
 }
 

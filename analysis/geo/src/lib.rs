@@ -120,6 +120,7 @@ mod index;
 pub mod linker;
 mod load;
 mod names;
+mod one_place;
 mod overlay;
 mod overture;
 mod profiles;

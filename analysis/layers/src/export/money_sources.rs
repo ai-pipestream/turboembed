@@ -58,6 +58,7 @@ impl LayerCodec for CountryEvidence {
             w.str(names.country.as_str())?;
             w.u32(names.sure);
             w.u32(names.doubtful);
+            w.u32(names.left_out);
         }
         Ok(w.finish())
     }
@@ -82,8 +83,8 @@ impl LayerCodec for CountryEvidence {
             tag => return Err(malformed(format!("an agency tag of {tag}"))),
         };
         for _ in 0..r.usize()? {
-            let (country, sure, doubtful) = (get_country(&mut r)?, r.u32()?, r.u32()?);
-            evidence.names.push(CountryNames { country, sure, doubtful });
+            let (country, sure, doubtful, left_out) = (get_country(&mut r)?, r.u32()?, r.u32()?, r.u32()?);
+            evidence.names.push(CountryNames { country, sure, doubtful, left_out });
         }
         done(&r, "country evidence")?;
         Ok(evidence)

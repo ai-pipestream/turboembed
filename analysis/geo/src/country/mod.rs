@@ -95,6 +95,11 @@ pub(crate) fn country_of(text: &str, span: Span) -> Option<RegionCode> {
     elsewhere::town(&text[span.end as usize..], Some(found.country)).is_none().then_some(found.country)
 }
 
+/// Whether `name` is that of a country, and not of a region.
+pub(crate) fn is_country(name: &str) -> bool {
+    scan::whole(name).is_some_and(|f| f.word == CountryWord::Country)
+}
+
 /// The country of a nationality word.
 pub(crate) fn country_of_nationality(word: &str) -> Option<RegionCode> {
     scan::whole(word).filter(|f| f.word == CountryWord::Nationality).map(|f| f.country)

@@ -47,7 +47,7 @@ fn run_counted(money: DocumentMoneyAnnotator, converter: Converter, text: &str) 
     let analyzer = steps.add(money).step(converter.bound()).build().unwrap();
     let mut doc = Document::new(text);
     // The text names Australia twice.
-    let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0 }];
+    let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0, left_out: 0 }];
     let evidence = CountryEvidence { names, ..Default::default() };
     doc.add(&countries, evidence, Provenance::by("test")).unwrap();
     analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();

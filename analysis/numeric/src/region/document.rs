@@ -109,7 +109,7 @@ impl VoteBar {
 /// let text = "Australians with A$50,000 pay a levy. Those in Queensland with $20,000 do not.";
 /// let mut doc = Document::new(text);
 /// // `turbo-geo` has the step that finds the two names.
-/// let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0 }];
+/// let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0, left_out: 0 }];
 /// doc.add(&countries, CountryEvidence { names, ..Default::default() }, Provenance::by("example"))?;
 /// analyzer.run(std::slice::from_mut(&mut doc)).remove(0)?;
 /// let currencies: Vec<&str> = doc.get::<Money>().unwrap().currency.iter().map(|c| c.as_str()).collect();
