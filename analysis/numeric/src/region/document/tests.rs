@@ -20,13 +20,13 @@ fn evidence(dateline: Option<&str>, votes: &[CountryVote]) -> CountryEvidence {
     votes.iter().for_each(|&v| evidence.push(v));
     evidence.names = votes.iter().map(|v| names(v.country.as_str(), v.mentions, 0)).collect();
     if let Some(country) = evidence.dateline.filter(|&country| evidence.sure_names(country) == 0) {
-        evidence.names.push(CountryNames { country, sure: 1, doubtful: 0 });
+        evidence.names.push(CountryNames { country, sure: 1, doubtful: 0, left_out: 0 });
     }
     evidence
 }
 
 fn names(code: &str, sure: u32, doubtful: u32) -> CountryNames {
-    CountryNames { country: country(code), sure, doubtful }
+    CountryNames { country: country(code), sure, doubtful, left_out: 0 }
 }
 
 /// A text that names these countries, each so often for sure and in doubt.

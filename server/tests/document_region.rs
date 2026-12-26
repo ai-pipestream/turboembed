@@ -15,7 +15,8 @@ use turbo_kserve::proto::result::{
 
 use common::refusal;
 use fixture::{
-    answer, ask, converted, entities, evidence, home, ids, into, layer, least, money, request, rows, serve, used, votes,
+    answer, ask, converted, entities, evidence, home, ids, into, layer, least, money, rates, reasons, request, rows,
+    serve, used, votes,
 };
 
 /// Made-up rates, units of each currency for one euro.
@@ -182,7 +183,7 @@ async fn an_even_vote_has_no_winner_and_a_text_without_a_place_no_vote() {
     assert_eq!(votes(&doc), ["AU 0.50 false 1/1", "CA 0.50 false 1/1"]);
     let (doc, _) = ask(&mut c, request("The shop is shut.", &[COUNTRY])).await;
     assert_eq!((entities(&doc, ""), votes(&doc)), (vec![], vec![]));
-    assert_eq!(evidence(&doc), (None, vec![], false));
+    assert_eq!(evidence(&doc), (None, vec![], ""));
     let (doc, _) = ask(&mut c, request("OTTAWA, Jan 27 - The shop is shut.", &[COUNTRY])).await;
     assert_eq!(evidence(&doc).0.as_deref(), Some("CA"));
     s.stop().await;
@@ -461,16 +462,70 @@ async fn a_home_country_is_refused_for_the_amounts_of_a_stored_graph() {
 #[tokio::test]
 async fn the_names_of_each_country_are_in_the_typed_result() {
     let (s, mut c) = serve(None).await;
-    for (text, dateline, names, agency) in [
-        ("Australians in Perth paid A$40. The Fed asks $65.", None, vec!["AU 2+0", "US 0+1"], false),
-        ("PERTH, March 4 (Reuters) - Orex rose to A$14 from $9.", Some("AU"), vec!["AU 1+0"], true),
-        ("The shop asks $65.", None, vec![], false),
+    for (text, dateline, names, origin) in [
+        ("Australians in Perth paid A$40. The Fed asks $65.", None, vec!["AU 2+0-0", "US 0+1-0"], ""),
+        ("PERTH, March 4 (Reuters) - Orex rose to A$14 from $9.", Some("AU"), vec!["AU 1+0-0"], "agency"),
+        (
+            "PERTH, Australia - It rained in Auckland, Wellington and Hamilton. It cost $9.",
+            None,
+            vec!["AU 1+0-0", "CA 0+0-1", "NZ 2+0-0"],
+            "abroad",
+        ),
+        ("The shop asks $65.", None, vec![], ""),
     ] {
         let (doc, _) = ask(&mut c, request(text, &[MONEY])).await;
         let names = names.iter().map(|n: &&str| n.to_string()).collect();
-        assert_eq!(evidence(&doc), (dateline.map(str::to_owned), names, agency), "{text}");
+        assert_eq!(evidence(&doc), (dateline.map(str::to_owned), names, origin), "{text}");
         assert!(money(&doc, "").last().unwrap().ends_with("USD (default 0)"), "{text}");
     }
+    s.stop().await;
+}
+
+/// Each amount without a currency has one reason, also where it is converted.
+#[tokio::test]
+async fn an_undecided_amount_says_why() {
+    let (s, mut c) = serve(Some(RATES)).await;
+    let (written, every) = (CurrencySource::Written, CurrencySource::Default);
+    let mut convert = into("EUR").unwrap();
+    (convert.least_source, convert.publication_date) = (every as i32, "2011-01-27".into());
+    for (text, currency, why) in [
+        ("It cost $5.", None, "none_written"),
+        ("It cost $5, then A$5.", None, "bare_first"),
+        ("It cost A$5, NZ$6 and $7.", None, "written_disagree"),
+        ("It cost US$5 and $7.", None, "only_us_dollars"),
+        ("It cost A$5 ($4).", None, "said_twice"),
+        ("It cost A$5 and $4.", None, "places"),
+        ("It cost A$5 and $4 in Canada.", None, "other_country CA"),
+        ("PERTH (Reuters) - It cost $4.", None, "agency"),
+        ("PERTH, Australia - It cost $4.", None, "foreign_dateline"),
+        ("It cost $4 pesos.", home("AU"), "words"),
+        ("It cost $4.", home("DE"), "home_country"),
+        ("Australians in Perth paid A$5 and $4.", least(written), "least_source"),
+    ] {
+        let ask_for = AnalyzePipelineRequest {
+            money_currency: currency.clone(),
+            money_conversion: Some(convert.clone()),
+            ..request(text, &[CONVERTED])
+        };
+        let (doc, _) = ask(&mut c, ask_for).await;
+        assert_eq!((reasons(&doc, ""), reasons(&doc, "converted")), (vec![why.into()], vec![why.into()]), "{text}");
+        let deciding = if why == "least_source" { written } else { CurrencySource::Document };
+        let of = rates(&doc);
+        assert_eq!((of.least_source, of.least_deciding_source), (every as i32, Some(deciding as i32)), "{text}");
+    }
+    s.stop().await;
+}
+
+/// The amounts of a stored graph are converted once.
+#[tokio::test]
+async fn a_second_conversion_of_a_stored_graph_is_refused() {
+    let (s, mut c) = serve(Some(RATES)).await;
+    let first = AnalyzePipelineRequest { money_conversion: into("USD"), ..request(REPORT, &[CONVERTED]) };
+    let (_, graph) = ask(&mut c, first).await;
+    let next =
+        AnalyzePipelineRequest { initial_graph: graph, money_conversion: into("EUR"), ..request("", &[CONVERTED]) };
+    let refused = c.analyze_document_progressive(next).await.expect_err("the amounts are converted");
+    assert!(refused.message().contains("both write turbo:money@converted"), "{refused:?}");
     s.stop().await;
 }
 
@@ -516,6 +571,7 @@ async fn each_stored_layer_is_read() {
     let (doc, _) = ask(&mut c, next(graph, &[CONVERTED], into("EUR"))).await;
     assert_eq!(used(&doc), "EUR 2011-01-27 document, 1/0/1/0");
     assert_eq!(converted(&doc), ["A$5 = 4 EUR from AUD at 0.8 of 2011-01-27"]);
+    assert_eq!(rates(&doc).least_deciding_source, None);
     // The country step leaves the entities of the document as they are.
     let (_, graph) = ask(&mut c, request(TEXT, &["turbo-tokenize:uax29-untyped", "turbo-geo:names"])).await;
     let (doc, _) = ask(&mut c, next(graph, &["turbo-geo:countries"], None)).await;

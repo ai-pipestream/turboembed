@@ -101,6 +101,7 @@
     rustdoc::invalid_html_tags
 )]
 
+mod agency;
 mod bundled;
 mod checksum;
 mod containment;
@@ -120,6 +121,7 @@ mod index;
 pub mod linker;
 mod load;
 mod names;
+mod one_place;
 mod overlay;
 mod overture;
 mod profiles;

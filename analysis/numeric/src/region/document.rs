@@ -4,12 +4,12 @@
 #[cfg(test)]
 mod tests;
 
-use turbo_analysis::{Annotator, Error, Refs, View};
+use turbo_analysis::{Annotator, Error, Ix, Refs, View};
 use turbo_analysis_layers::{
-    CountryEvidence, CountryVote, Currency, CurrencySource, Money, MoneySources, NumberNotation, RegionCode,
+    CountryEvidence, CountryVote, Currency, CurrencySource, Money, MoneySources, NumberNotation, RegionCode, Undecided,
 };
 
-use super::source::{Mark, Shown, currency_in, is_from, is_peso, mark, says_dollars};
+use super::source::{Mark, Shown, currency_in, is_peso, marks, says_dollars, spoken_for};
 use crate::money::MoneyExtractor;
 
 /// How sure a currency is by what decided it, the vote aside, which has the
@@ -58,7 +58,9 @@ impl VoteBar {
 /// the strongest evidence there is, and what decided it as
 /// `turbo:money-sources` ([`CurrencySource`]):
 ///
-/// 1. The amount says it (`A$50`, `50 AUD`, `$50 AUD`).
+/// 1. The amount says it (`A$50`, `50 AUD`, `$50 AUD`, `$50 in US dollars`). One
+///    whose words say another money that is not read (`$20 euros`) is
+///    undecided, whatever else there is.
 /// 2. The home country of the text, which the caller gives
 ///    ([`with_home`](DocumentMoneyAnnotator::with_home)).
 /// 3. The other amounts of the document do, and its names agree. A text says
@@ -82,9 +84,11 @@ impl VoteBar {
 /// not leave out the `C` of its Canadian amounts, so 3 says nothing of the
 /// others. The other sources decide them as if it were not there.
 ///
-/// A text whose dateline names an international news agency
+/// A text with the credit of an international news agency
 /// ([`CountryEvidence::international_agency`]) writes `$` for US dollars
-/// wherever it is from, so 3 to 5 give no `$` of it a currency.
+/// wherever it is from, and so can one with a dateline for readers in another
+/// country ([`CountryEvidence::foreign_dateline`]). So 3 to 5 give no `$` of
+/// them a currency.
 ///
 /// The caller says how far down this goes with
 /// [`with_least_source`](DocumentMoneyAnnotator::with_least_source). By
@@ -92,7 +96,8 @@ impl VoteBar {
 /// countries that it does not come from, and a dateline is where a story was
 /// filed. Without evidence a sign has the currency that [`MoneyExtractor`]
 /// gives it, US dollars for `$`, and the source [`CurrencySource::Default`]: it
-/// is undecided, and not known to be US dollars.
+/// is undecided, and not known to be US dollars. [`MoneySources::undecided`]
+/// says why ([`Undecided`]).
 ///
 /// No evidence changes the digits. `$50,000` is fifty thousand in a text
 /// about Germany too, and the amounts and their spans are those of
@@ -109,7 +114,7 @@ impl VoteBar {
 /// let text = "Australians with A$50,000 pay a levy. Those in Queensland with $20,000 do not.";
 /// let mut doc = Document::new(text);
 /// // `turbo-geo` has the step that finds the two names.
-/// let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0 }];
+/// let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0, left_out: 0 }];
 /// doc.add(&countries, CountryEvidence { names, ..Default::default() }, Provenance::by("example"))?;
 /// analyzer.run(std::slice::from_mut(&mut doc)).remove(0)?;
 /// let currencies: Vec<&str> = doc.get::<Money>().unwrap().currency.iter().map(|c| c.as_str()).collect();
@@ -175,8 +180,8 @@ impl DocumentMoneyAnnotator {
     }
 
     /// What decides the currency of the amounts with a bare `sign`, the
-    /// strongest first.
-    fn ranked(&self, sign: char, shown: &Shown, evidence: Option<&CountryEvidence>) -> Vec<Decision> {
+    /// strongest first, and why it is open where none of these does.
+    fn ranked(&self, sign: char, shown: &Shown, evidence: Option<&CountryEvidence>) -> (Vec<Decision>, Undecided) {
         let mut ranked = Vec::new();
         let mut add = |currency, source, confidence, mentions| {
             if self.least >= source
@@ -186,18 +191,37 @@ impl DocumentMoneyAnnotator {
             }
         };
         let of = |country| currency_in(sign, country);
-        add(self.home.and_then(of), CurrencySource::Given, GIVEN, 0);
-        // Such an agency writes `$` for US dollars wherever a story is from,
-        // and a paper that prints it may not.
-        let of_agency = |evidence: &&CountryEvidence| sign == '$' && evidence.international_agency;
-        let Some(evidence) = evidence.filter(|e| !of_agency(e)) else { return ranked };
-        let carried = shown.carried(sign).filter(|&own| self.home.is_none() && is_from(evidence, sign, own));
+        let given = self.home.and_then(of);
+        add(given, CurrencySource::Given, GIVEN, 0);
+        // With a least source above the document's amounts its names are not
+        // asked, and a caller may leave out the steps that find them.
+        let spoken = |own| match evidence {
+            _ if self.least < CurrencySource::Document => Err(Undecided::LeastSource),
+            Some(evidence) => spoken_for(evidence, sign, own),
+            None => Err(Undecided::Places),
+        };
+        let carried = match self.home {
+            None => shown.carried(sign).and_then(spoken),
+            Some(_) => given.ok_or(Undecided::HomeCountry),
+        };
+        // A home that is not taken is weaker than the least.
+        let why = carried.err().unwrap_or(Undecided::LeastSource);
+        let Some(evidence) = evidence else { return (ranked, why) };
+        // Such a text writes `$` for US dollars wherever the story is from, and
+        // a paper that prints it may not.
+        if sign == '$' && evidence.international_agency {
+            return (ranked, Undecided::Agency);
+        }
+        if sign == '$' && evidence.foreign_dateline {
+            return (ranked, Undecided::ForeignDateline);
+        }
+        let carried = carried.ok().filter(|_| self.home.is_none());
         add(carried, CurrencySource::Document, DOCUMENT, 0);
         add(evidence.dateline.and_then(of), CurrencySource::Dateline, DATELINE, 0);
         if let Some(vote) = self.bar.winner(evidence) {
             add(of(vote.country), CurrencySource::Vote, vote.share, vote.mentions);
         }
-        ranked
+        (ranked, why)
     }
 }
 
@@ -218,41 +242,48 @@ impl Annotator for DocumentMoneyAnnotator {
     fn annotate(&self, (view, evidence): Refs<'_, Self>) -> Result<(Money, MoneySources), Error> {
         let (mut money,) = self.extractor.annotate((view,))?;
         let text = view.text();
-        let marks: Vec<Mark> =
-            money.spans.iter().map(|(ix, span)| mark(text, span, money.currency[ix.get()])).collect();
+        let marks = marks(text, &money);
         let shown = Shown::of(text, &money, &marks);
-        let mut signs: Vec<(char, Vec<Decision>)> = Vec::new();
-        let mut sources = MoneySources::new(view.id());
+        let mut signs: Vec<(char, (Vec<Decision>, Undecided))> = Vec::new();
+        let mut sources = MoneySources::new(view.id(), self.least);
         for (i, &mark) in marks.iter().enumerate() {
-            let decided = match mark {
+            let span = money.spans.get(Ix::new(i as u32));
+            let sign = match mark {
                 Mark::Own(currency) => {
-                    Decision { currency, source: CurrencySource::Written, confidence: WRITTEN, mentions: 0 }
+                    money.currency[i] = currency;
+                    sources.push(span, CurrencySource::Written, WRITTEN, 0);
+                    continue;
                 }
-                Mark::Shared(sign) => {
-                    let at = signs.iter().position(|(of, _)| *of == sign).unwrap_or_else(|| {
-                        signs.push((sign, self.ranked(sign, &shown, evidence)));
-                        signs.len() - 1
-                    });
-                    let span = money.spans.get(turbo_analysis::Ix::new(i as u32));
-                    let dollars = says_dollars(text, span, sign);
-                    // The home country is a fact, and the others are read
-                    // from the text.
-                    let fits = |d: &&Decision| {
-                        !(dollars && is_peso(d.currency))
-                            && (d.source == CurrencySource::Given || !shown.is_other_than(i, d.currency))
-                    };
-                    let usual = Decision {
-                        currency: money.currency[i],
-                        source: CurrencySource::Default,
-                        confidence: 0.0,
-                        mentions: 0,
-                    };
-                    signs[at].1.iter().find(fits).copied().unwrap_or(usual)
+                Mark::Unread => {
+                    sources.push_undecided(span, Undecided::Words);
+                    continue;
                 }
+                Mark::Pesos => '$',
+                Mark::Shared(sign) => sign,
             };
-            money.currency[i] = decided.currency;
-            let span = money.spans.get(turbo_analysis::Ix::new(i as u32));
-            sources.push(span, decided.source, decided.confidence, decided.mentions);
+            let at = signs.iter().position(|(of, _)| *of == sign).unwrap_or_else(|| {
+                signs.push((sign, self.ranked(sign, &shown, evidence)));
+                signs.len() - 1
+            });
+            let (ranked, why) = &signs[at].1;
+            let dollars = says_dollars(text, span, sign);
+            let says = |d: &&Decision| {
+                if mark == Mark::Pesos { is_peso(d.currency) } else { !dollars || !is_peso(d.currency) }
+            };
+            // The home country is a fact, and the others are read from the
+            // text.
+            let fits =
+                |d: &&Decision| says(d) && (d.source == CurrencySource::Given || !shown.is_other_than(i, d.currency));
+            if let Some(decided) = ranked.iter().find(fits) {
+                money.currency[i] = decided.currency;
+                sources.push(span, decided.source, decided.confidence, decided.mentions);
+            } else if mark == Mark::Pesos || !ranked.is_empty() && !ranked.iter().any(|d| says(&d)) {
+                sources.push_undecided(span, Undecided::Words);
+            } else if shown.is_again(i) {
+                sources.push_undecided(span, Undecided::SaidTwice);
+            } else {
+                sources.push_undecided(span, *why);
+            }
         }
         Ok((money, sources))
     }

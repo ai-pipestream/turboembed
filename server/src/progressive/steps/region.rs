@@ -16,7 +16,9 @@ mod tests;
 
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Annotator, Bound, Document, Key};
-use turbo_analysis_layers::{CountryEvidence, DocumentDate, Entities, Money, PLACE_SCORE, Regions, Temporals, Tokens};
+use turbo_analysis_layers::{
+    CONVERTED_MONEY, CountryEvidence, DocumentDate, Entities, Money, PLACE_SCORE, Regions, Temporals, Tokens,
+};
 use turbo_geo::{
     BundledGazetteer, CountryAnnotator, DocumentCountryAnnotator, DocumentRegionAnnotator, GeocodeAnnotator, Locations,
     PopulationPriorGeocoder,
@@ -101,9 +103,11 @@ pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document, countries: bool
 }
 
 /// Registers the layers of this file that `doc` has as given, for a list
-/// with a step that needs them. The country evidence and what decided a
-/// currency are not among them: a step reads these where the document has
-/// them and runs without them, too.
+/// with a step that needs or writes them. An amount is converted once: with
+/// the converted layer of a stored graph given, a list that converts again is
+/// refused, and not run beside the old amounts. The country evidence and what
+/// decided a currency are not among them: a step reads these where the
+/// document has them and runs without them, too.
 pub(super) fn with_given(mut builder: Builder, doc: &Document, step_names: &[&str]) -> Builder {
     if !step_names.iter().any(|s| reads_cased_view(s) || conversion::is_step(s)) {
         return builder;
@@ -118,6 +122,9 @@ pub(super) fn with_given(mut builder: Builder, doc: &Document, step_names: &[&st
         if doc.present(Key::<Entities>::named(name).id()) {
             builder = builder.given(Key::<Entities>::named(name));
         }
+    }
+    if doc.present(CONVERTED_MONEY.id()) {
+        builder = builder.given(CONVERTED_MONEY);
     }
     builder
 }

@@ -5,7 +5,9 @@ use std::sync::OnceLock;
 
 use turbo_analysis::export::{Codecs, DocumentGraph, ExportError, export, import};
 use turbo_analysis::{Analyzer, Document, Ix, Key, Layer, ViewId};
-use turbo_analysis_layers::{CountryEvidence, CurrencySource, Entities, Money, MoneySources, RegionCode, Regions};
+use turbo_analysis_layers::{
+    CountryEvidence, CountryNames, CurrencySource, Entities, Money, MoneySources, RegionCode, Regions,
+};
 use turbo_geo::{
     BundledGazetteer, Locations, NameFinder, PLACES, PopulationPriorGeocoder, REGION_MARGIN, document_region_steps,
     document_region_steps_with,
@@ -144,7 +146,10 @@ fn a_document_that_says_its_currency_once_says_it_for_all() {
     for who in [
         "An Australian in Perth",
         "An Australian in Perth, Western Australia,",
-        "A farmer from Perth in Australia",
+        // Each of a list is a place.
+        "A farmer in Queensland, New South Wales, Tasmania",
+        "A farmer in Queensland and in New South Wales",
+        "A farmer in Perth and one in the Australian city of Sydney",
         "An Australian in Australia, back from Chile,",
         "SYDNEY, Jan 27 (Agency) - An Australian",
     ] {
@@ -158,6 +163,16 @@ fn a_document_that_says_its_currency_once_says_it_for_all() {
         "A farmer in Perth, Australia,",
         "A farmer in Perth,\nAustralia,",
         "A farmer in Perth (Australia)",
+        "A farmer from Perth in Australia",
+        "A farmer in Perth, in Australia,",
+        "A farmer in Perth - Australia -",
+        "A farmer in Sydney, NSW, Australia,",
+        "A farmer in Sydney, New South Wales, Australia,",
+        "A farmer in Perth, W.A., Australia,",
+        "A farmer in the Australian city of Perth",
+        "A farmer in the Australian state of Queensland",
+        "A farmer in Australia's largest city, Sydney,",
+        "A farmer in Perth, the capital of Western Australia,",
         "A farmer in Perth, Western Australia, Australia,",
         "SYDNEY, Jan 27 (Agency) - A farmer",
         "A French farmer in France",
@@ -283,7 +298,9 @@ fn the_names_of_a_country_are_counted_once_each() {
     let names = |text: &str| -> Vec<String> {
         let doc = run(text);
         let evidence = doc.get::<CountryEvidence>().unwrap();
-        evidence.names.iter().map(|n| format!("{} {}+{}", n.country, n.sure, n.doubtful)).collect()
+        let left_out = |n: u32| if n > 0 { format!(" without {n}") } else { String::new() };
+        let row = |n: &CountryNames| format!("{} {}+{}{}", n.country, n.sure, n.doubtful, left_out(n.left_out));
+        evidence.names.iter().map(row).collect()
     };
     assert_eq!(names("Australia and an Australian in Sydney flew with Air Canada."), ["AU 3+0", "CA 0+1"]);
     // The place of the dateline has a vote already or gets a count of its own.
@@ -295,11 +312,15 @@ fn the_names_of_a_country_are_counted_once_each() {
     // A sign is no sure name.
     assert_eq!(names("The Pentagon and the White House."), ["US 0+2"]);
     assert_eq!(names("It rained in Perth, Australia, and in Queensland (Australia)."), ["AU 2+0"]);
+    assert_eq!(names("It rained in the Australian city of Perth, Australia."), ["AU 1+0"]);
+    assert_eq!(names("It rained in Queensland, New South Wales, Tasmania."), ["AU 3+0"]);
+    assert_eq!(names("WAGGA WAGGA - Australia won."), ["AU 2+0"]);
+    assert_eq!(names("Rain in Perth\n\nAustralia won."), ["AU 2+0"]);
     assert_eq!(names("It rained in Perth, Sydney and Melbourne."), ["AU 3+0"]);
     assert_eq!(names("It rained in Sydney, Canada and Fiji."), ["AU 1+0", "CA 1+0", "FJ 1+0"]);
-    assert_eq!(names("It rained, said Tony Windsor, Canada."), ["CA 1+0"]);
+    assert_eq!(names("It rained, said Tony Windsor, Canada."), ["CA 1+0 without 1"]);
     // New Zealand has a Hamilton too, and the text says which one it means.
-    assert_eq!(names("It rained in Auckland, Wellington and Hamilton."), ["NZ 2+0"]);
+    assert_eq!(names("It rained in Auckland, Wellington and Hamilton."), ["CA 0+0 without 1", "NZ 2+0"]);
     assert_eq!(names("Auckland and Wellington met Hamilton, Canada."), ["CA 1+0", "NZ 2+0"]);
     assert_eq!(names("HAMILTON, Jan 27 (Agency) - Auckland and Wellington met."), ["CA 1+0", "NZ 2+0"]);
     assert_eq!(names("NEWCASTLE, Jan 27 (Agency) - Queensland and Australia met."), ["AU 2+0", "GB 1+0"]);
@@ -507,6 +528,7 @@ fn the_evidence_and_the_sources_cross_the_document_graph() {
         "Perth, Queensland, Australian and Australia: $900.",
         "It cost A$5 and $7 and 7 euros.",
         "PERTH, March 4 (Reuters) - Orex of Perth asks $900.",
+        "PERTH, Australia - It rained in Auckland, Wellington and Hamilton.",
         "",
     ];
     for text in texts {
@@ -518,6 +540,7 @@ fn the_evidence_and_the_sources_cross_the_document_graph() {
         assert_eq!(back.get::<CountryEvidence>().unwrap(), doc.get::<CountryEvidence>().unwrap());
         let (a, b) = (doc.get::<MoneySources>().unwrap(), back.get::<MoneySources>().unwrap());
         assert_eq!((&a.source, &a.confidence, &a.mentions), (&b.source, &b.confidence, &b.mentions));
+        assert_eq!((&a.undecided, a.least), (&b.undecided, b.least));
         // A body that ends early or goes on is refused.
         for layer in ["turbo:country-evidence", "turbo:money-sources"] {
             let at = graph.layers.iter().position(|l| l.layer == layer).unwrap();

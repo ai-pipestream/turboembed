@@ -114,7 +114,9 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
         document: &DocumentDate,
     ) -> Result<(Money, MoneyRates), R::Error> {
         let as_of = self.date(document);
-        let (mut converted, mut used) = (Money::new(money.spans.view()), MoneyRates::new(self.target, as_of));
+        let (mut converted, mut used) =
+            (Money::new(money.spans.view()), MoneyRates::new(self.target, as_of, self.least));
+        used.least_deciding = sources.map(|sources| sources.least);
         let mut amount = Decimal::default();
         let round = if self.minor_unit_rounding { minor_units(self.target).map(i32::from) } else { None };
         for (i, span) in money.spans.iter() {

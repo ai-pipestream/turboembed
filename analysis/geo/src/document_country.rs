@@ -6,14 +6,17 @@ use std::collections::{BTreeMap, HashSet};
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{CountryEvidence, CountryNames, CountryVote, Entities, RegionCode, Regions};
 
-use crate::country::{OnSpan, Reading, is_behind_first_name, signs};
-use crate::dateline::{dateline, is_of_international_agency};
+use crate::agency::is_of_international_agency;
+use crate::country::{OnSpan, Reading, Sign, is_behind_first_name, is_own_state, signs};
+use crate::dateline::{dateline, is_for_readers_abroad};
 use crate::geocode::{DEFAULT_LOCATION_TYPE, Locations};
+use crate::one_place::{Kind, is_one};
 use crate::{BundledGazetteer, DocumentRegionAnnotator, Gazetteer, GeoResolution, Geocoder, PopulationPriorGeocoder};
 
 /// Writes the ballot of a [`DocumentRegionAnnotator`] and, as
 /// `turbo:country-evidence`, how many names spoke for each country, how many
-/// of them are different, and the country of the dateline.
+/// of them are different, and what the first and the last lines say of its
+/// origin: the country of the dateline and the credit of an agency.
 ///
 /// The countries a text names are not a sign of the country it comes from.
 /// An American story of a plant in Mexico names Mexico five times and the
@@ -24,12 +27,12 @@ use crate::{BundledGazetteer, DocumentRegionAnnotator, Gazetteer, GeoResolution,
 /// that of the location or the country name on the place in it. It is where
 /// the story was filed, and not whose money the story counts in: an American
 /// agency files from Sydney and Toronto too. A dateline with the country in
-/// it (`SYDNEY, Australia -`) is for readers elsewhere and is not used. A
+/// it (`SYDNEY, Australia -`) is for readers elsewhere, so it is only noted. A
 /// place with the name of a larger one elsewhere has the country of that one:
 /// `HAMILTON, Jan 27 -` is Canadian in a report from New Zealand too.
 ///
-/// A dateline that names a news agency for papers of all countries (`PERTH, March
-/// 4 (Reuters) -`) says whose dollar a bare `$` is: that of the United States.
+/// A credit of a news agency for papers of all countries (`PERTH, March 4
+/// (Reuters) -`) says whose dollar a bare `$` is: that of the United States.
 pub struct DocumentCountryAnnotator(DocumentRegionAnnotator);
 
 impl DocumentCountryAnnotator {
@@ -63,22 +66,24 @@ impl AllNames {
     fn of_votes(text: &str, reading: &Reading, mut votes: Vec<(Span, RegionCode)>) -> AllNames {
         votes.sort_unstable();
         let mut all = AllNames::default();
-        // The end of the name before, and its country.
-        let mut last: Option<(usize, RegionCode)> = None;
+        // The name before, its country and its kind.
+        let mut last: Option<(Span, RegionCode, Kind)> = None;
         for (span, country) in votes {
             all.voted.insert(span);
             let what = reading.on(text, span);
             if what == OnSpan::None && is_family_name(text, span) {
+                all.row(country).left_out += 1;
                 continue;
             }
-            let same = last.is_some_and(|(end, of)| {
-                let whole = matches!(what, OnSpan::Country(_));
-                of == country && ((span.start as usize) < end || whole && goes_on(&text[end..span.start as usize]))
+            let kind = Kind::of(text, span, what);
+            let same = last.is_some_and(|(before, of, its_kind)| {
+                let one =
+                    |between: &str| is_one(its_kind, between, kind) && !(is_dash(between) && starts_line(text, before));
+                of == country && (span.start < before.end || one(&text[before.end as usize..span.start as usize]))
             });
-            let before = last.replace((span.end as usize, country));
+            let before = last.replace((span, country, kind));
             if same {
-                let end = before.map(|(end, _)| end);
-                all.cities.pop_if(|(city, _)| Some(city.end as usize) == end);
+                all.cities.pop_if(|(city, _)| before.is_some_and(|(before, ..)| city.end == before.end));
                 continue;
             }
             // That of a currency says nothing of where the text is from.
@@ -94,7 +99,7 @@ impl AllNames {
         all
     }
 
-    /// Takes out the cities that `first` has a place of the same name as:
+    /// Leaves out the cities that `first` has a place of the same name as:
     /// `Victoria` in a text about Australia is not the one in Canada.
     /// The place of the dateline stays, since the text is from there.
     fn without_places_of(&mut self, first: RegionCode, text: &str, dateline: Option<Span>) {
@@ -102,15 +107,13 @@ impl AllNames {
             if Some(span) != dateline && country != first && has_place(first, &text[span.range()]) {
                 let row = self.row(country);
                 row.sure -= 1;
-                if row.sure + row.doubtful == 0 {
-                    self.of.remove(&country);
-                }
+                row.left_out += 1;
             }
         }
     }
 
     fn row(&mut self, country: RegionCode) -> &mut CountryNames {
-        self.of.entry(country).or_insert(CountryNames { country, sure: 0, doubtful: 0 })
+        self.of.entry(country).or_insert(CountryNames { country, sure: 0, doubtful: 0, left_out: 0 })
     }
 
     fn doubt(&mut self, country: RegionCode) {
@@ -132,10 +135,15 @@ fn is_family_name(text: &str, span: Span) -> bool {
     is_behind_first_name(text, span.start as usize) && !is_large()
 }
 
-/// Whether what stands between a place and the country behind it makes one
-/// name of the two (`Perth, Australia`, `Perth (Australia)`).
-fn goes_on(between: &str) -> bool {
-    matches!(between.trim(), "," | "(")
+fn is_dash(between: &str) -> bool {
+    ["-", "\u{2013}", "\u{2014}"].contains(&between.trim())
+}
+
+/// Whether the name on `span` starts its line, so that a dash behind it is that
+/// of a dateline (`SYDNEY - Australia won.`).
+fn starts_line(text: &str, span: Span) -> bool {
+    let before = text[..span.start as usize].trim_end_matches([' ', '\t']);
+    before.is_empty() || before.ends_with('\n')
 }
 
 /// The words behind a country or its people that make a currency of the two
@@ -189,6 +197,7 @@ impl Annotator for DocumentCountryAnnotator {
         let mut evidence = CountryEvidence {
             dateline: dateline.map(|(_, country)| country),
             international_agency: is_of_international_agency(text),
+            foreign_dateline: is_for_readers_abroad(text),
             names: all.of.into_values().collect(),
             ..Default::default()
         };
@@ -258,7 +267,23 @@ fn doubtful(text: &str, entities: &Entities, reading: &Reading, all: &mut AllNam
             all.doubt(country);
         }
     }
-    signs(text).for_each(|country| all.doubt(country));
+    for Sign { country, state } in signs(text) {
+        // `Perth, WA`
+        let is_own =
+            |first| state.is_some_and(|state| is_own_state(first, state.form) && ends_with_place(state.before, first));
+        if !first.is_some_and(is_own) {
+            all.doubt(country);
+        }
+    }
+}
+
+/// Whether `before` ends with the name of a place of `country` (`in Port
+/// Hedland`).
+fn ends_with_place(before: &str, country: RegionCode) -> bool {
+    // The last three words can be the name, or the last two or one.
+    let starts = before.char_indices().rev().map(|(at, _)| at);
+    let starts = starts.filter(|&at| at == 0 || before[..at].ends_with(|c: char| !c.is_alphanumeric()));
+    starts.take(3).any(|at| before[at..].starts_with(char::is_uppercase) && has_place(country, &before[at..]))
 }
 
 /// Whether `country` has a place with this name that a text about it can mean:

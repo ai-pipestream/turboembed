@@ -9,20 +9,38 @@ use crate::money::{DOLLAR_PREFIXES, code};
 use crate::scan::boundary_before;
 
 /// The names before `dollars` that say whose they are, the longer first
-/// where one ends with another.
-const WHOSE_DOLLARS: [(&str, Currency); 16] = [
+/// where one starts or ends with another.
+pub(super) const WHOSE_DOLLARS: [(&str, Currency); 34] = [
     ("Australian", code(b"AUD")),
+    ("Aussie", code(b"AUD")),
     ("Bahamian", code(b"BSD")),
     ("Barbadian", code(b"BBD")),
+    ("Barbados", code(b"BBD")),
+    ("Belize", code(b"BZD")),
     ("Bermudian", code(b"BMD")),
+    ("Bermuda", code(b"BMD")),
+    ("Brunei", code(b"BND")),
     ("Canadian", code(b"CAD")),
+    ("Cayman Islands", code(b"KYD")),
+    ("Cayman", code(b"KYD")),
+    ("East Caribbean", code(b"XCD")),
+    ("Eastern Caribbean", code(b"XCD")),
     ("Fijian", code(b"FJD")),
+    ("Fiji", code(b"FJD")),
+    ("Guyanese", code(b"GYD")),
     ("Hong Kong", code(b"HKD")),
     ("Jamaican", code(b"JMD")),
+    ("Kiwi", code(b"NZD")),
+    ("Liberian", code(b"LRD")),
     ("Namibian", code(b"NAD")),
     ("New Zealand", code(b"NZD")),
+    ("Singaporean", code(b"SGD")),
     ("Singapore", code(b"SGD")),
+    ("Surinamese", code(b"SRD")),
+    ("Taiwanese", code(b"TWD")),
+    ("New Taiwan", code(b"TWD")),
     ("Taiwan", code(b"TWD")),
+    ("Trinidad and Tobago", code(b"TTD")),
     ("U.S.", code(b"USD")),
     ("US", code(b"USD")),
     ("United States", code(b"USD")),
@@ -30,10 +48,11 @@ const WHOSE_DOLLARS: [(&str, Currency); 16] = [
 ];
 
 /// The currency of the name that `text` starts with, where that can be one
-/// before `dollars`, and the text behind it.
+/// before `dollars`, in letters of either case, and the text behind it.
 pub(super) fn whose_dollars(text: &str) -> Option<(&str, Currency)> {
     WHOSE_DOLLARS.iter().find_map(|&(name, currency)| {
-        let next = text.strip_prefix(name)?;
+        let start = text.get(..name.len()).filter(|start| start.eq_ignore_ascii_case(name))?;
+        let next = &text[start.len()..];
         Some((next.strip_prefix([' ', '\u{A0}', '\n', '-'])?, currency))
     })
 }

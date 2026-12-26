@@ -1,0 +1,199 @@
+//! Why an amount of a made-up text gets no currency, and what of a text makes
+//! it so.
+
+use std::sync::OnceLock;
+
+use turbo_analysis::{Analyzer, Document};
+use turbo_analysis_layers::{CountryEvidence, CurrencySource, Money, MoneySources, RegionCode};
+use turbo_geo::{BundledGazetteer, NameFinder, PopulationPriorGeocoder, document_region_steps_with};
+use turbo_glossary::ImageBuf;
+use turbo_numeric::DocumentMoneyAnnotator;
+use turbo_tokenize::uax29::UntypedWordTokenizer;
+
+fn run_with(money: DocumentMoneyAnnotator, text: &str) -> Document {
+    static NAMES: OnceLock<ImageBuf> = OnceLock::new();
+    let cities = BundledGazetteer::get();
+    let image = NAMES.get_or_init(|| ImageBuf::copy_from(&cities.name_image().unwrap()));
+    let steps = Analyzer::builder().add(UntypedWordTokenizer::default());
+    let names = NameFinder::from_bytes(image.bytes()).unwrap();
+    let chain = document_region_steps_with(steps, names, PopulationPriorGeocoder::new(cities), money).build().unwrap();
+    let mut doc = Document::new(text);
+    chain.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
+    doc
+}
+
+fn step() -> DocumentMoneyAnnotator {
+    DocumentMoneyAnnotator::new()
+}
+
+fn home(code: &str) -> DocumentMoneyAnnotator {
+    step().with_home(RegionCode::parse(code).ok())
+}
+
+/// Each amount as its currency, or as `open` with the reason and its country.
+fn amounts(money: DocumentMoneyAnnotator, text: &str) -> Vec<String> {
+    let doc = run_with(money, text);
+    let sources = doc.get::<MoneySources>().unwrap();
+    let currencies = doc.get::<Money>().unwrap().currency.iter();
+    let row = |(currency, why): (&turbo_analysis_layers::Currency, &Option<turbo_analysis_layers::Undecided>)| {
+        let Some(why) = why else { return currency.to_string() };
+        why.country().map_or(format!("open {}", why.name()), |country| format!("open {} {country}", why.name()))
+    };
+    currencies.zip(&sources.undecided).map(row).collect()
+}
+
+/// The last amount.
+fn last(text: &str) -> String {
+    amounts(step(), text).pop().unwrap()
+}
+
+#[test]
+fn each_open_amount_has_the_reason_of_its_text() {
+    let mine = "Australians in Perth paid A$90 for it.";
+    for (text, why) in [
+        ("It cost $5 in Perth, Australia.", "open none-written"),
+        ("It cost $5, said Australians in Perth, and then A$6.", "open bare-first"),
+        ("Australians in Perth paid A$90, NZ$5 and $6.", "open written-disagree"),
+        ("Australians in Perth paid US$90 and $6.", "open only-us-dollars"),
+        ("Australians in Perth paid A$90 ($60).", "open said-twice"),
+        ("Australians in Perth paid A$90 ($60). It has $5.", "open said-twice"),
+        ("A farmer in Perth paid A$90 for it and $5.", "open places"),
+        ("Australians in Perth paid A$90 for it and $5, said the French in France.", "open places"),
+        ("Australians in Perth paid A$90 for it and $5, said Canada.", "open other-country CA"),
+        ("PERTH, March 4 (Reuters) - Australians in Sydney paid A$90 for it and $5.", "open agency"),
+        ("PERTH, Australia (CNN) -- Australians in Sydney paid A$90 for it and $5.", "open foreign-dateline"),
+    ] {
+        let given: Vec<String> = amounts(step(), text);
+        assert!(given.iter().any(|a| a == why), "{text} {given:?}");
+    }
+    assert_eq!(last(&format!("{mine} It has $5.")), "AUD");
+    // The country the text names most, the sure names first.
+    assert_eq!(last(&format!("{mine} It has $5. Fiji and Canada, NZ, NZ.")), "open other-country CA");
+    assert_eq!(
+        last(&format!("{mine} It has $5. The NZ and the U.S. Treasury, the Pentagon.")),
+        "open other-country US"
+    );
+    let written = step().with_least_source(CurrencySource::Written);
+    assert_eq!(amounts(written.clone(), &format!("{mine} It has $5.")), ["AUD", "open least-source"]);
+    assert_eq!(amounts(written.with_home(RegionCode::parse("AU").ok()), "It has $5."), ["open least-source"]);
+    let one = step().with_least_source(CurrencySource::Written);
+    assert_eq!(amounts(one, "It cost A$90 and $5."), ["AUD", "open least-source"]);
+    assert_eq!(amounts(home("DE"), "It has $5."), ["open home-country"]);
+    assert_eq!(amounts(step(), "It has $5 pesos."), ["open words"]);
+}
+
+/// Words that say another money leave the amount open, whatever the home.
+#[test]
+fn the_home_decides_no_amount_whose_words_say_another_money() {
+    for (words, want) in [
+        ("$20 in USD", "USD"),
+        ("$20 [USD]", "USD"),
+        ("$20 us dollars", "USD"),
+        ("$20 in US currency", "USD"),
+        ("$500 Mexican pesos", "MXN"),
+        ("$20 New Taiwan dollars", "TWD"),
+        ("$20 Singaporean dollars", "SGD"),
+        ("$500 pesos", "open words"),
+        ("$20 euros", "open words"),
+        ("$20 EUR", "open words"),
+        ("$20 Martian dollars", "open words"),
+        ("$20", "AUD"),
+    ] {
+        assert_eq!(amounts(home("AU"), &format!("The hat cost {words}.")), [want], "{words}");
+        // Nor do the other amounts of the text.
+        let text = format!("Australians in Perth paid A$90. The hat cost {words}.");
+        assert_eq!(last(&text), want, "{words}");
+    }
+    assert_eq!(amounts(home("AU"), "It has $20 American and Canadian hats."), ["AUD"]);
+    assert_eq!(amounts(home("AU"), "It cost $20 US and $30 Canadian."), ["USD", "CAD"]);
+    assert_eq!(amounts(home("AU"), "It cost $20 to $30 US."), ["USD", "USD"]);
+    assert_eq!(amounts(home("MX"), "It cost $500 pesos and 50 dollars."), ["MXN", "open words"]);
+}
+
+/// A credit away from the dateline, too.
+#[test]
+fn a_credit_of_an_agency_or_a_dateline_abroad_leaves_the_sign_open() {
+    let story = "Shares of the Australian miner Orex rose to A$14.20. Iron ore rose to $118 in Perth.";
+    let summary = "Orex jumps\n* Shares up 2 percent\n* Deal with a mill\n* More to come\n";
+    for text in [
+        format!("{summary}PERTH, March 4 (Reuters) - {story}"),
+        format!("Orex jumps\n\nA deal\n\nBy Jane Doe\n\nMarch 4, 2011\n\nPERTH, March 4 (Reuters) - {story}"),
+        format!("(Reuters)\n{story}"),
+        format!("By Jane Doe, Associated Press\n{story}"),
+        format!("{story}\nCopyright 2011 The Associated Press."),
+        format!("PERTH, March 4 [Reuters] - {story}"),
+    ] {
+        assert_eq!(last(&text), "open agency", "{text}");
+    }
+    for text in [format!("PERTH, Australia (CNN) -- {story}"), format!("PERTH, Australia \u{2014} {story}")] {
+        let doc = run_with(step(), &text);
+        let evidence = doc.get::<CountryEvidence>().unwrap();
+        assert_eq!((evidence.foreign_dateline, evidence.international_agency, evidence.dateline), (true, false, None));
+        assert_eq!(last(&text), "open foreign-dateline", "{text}");
+        assert_eq!(amounts(home("AU"), &text), ["AUD", "AUD"], "{text}");
+        // It says nothing of another sign.
+        assert_eq!(last(&format!("{text} It is \u{A3}5.")), "open none-written", "{text}");
+    }
+    for text in [
+        format!("PERTH, March 4 - {story}"),
+        format!("Australian Federal Police (AFP) - {story}"),
+        format!("(ASX: ORX, Reuters: ORX.AX) - {story}"),
+        format!("Accounts payable (AP) - {story}"),
+    ] {
+        assert_eq!(last(&text), "AUD", "{text}");
+    }
+}
+
+#[test]
+fn the_state_behind_a_city_is_american_or_one_of_the_text() {
+    let bare = |rest: &str| last(&format!("Australian miner Orex of Perth paid A$90 for each. {rest}"));
+    for (rest, want) in [
+        ("The shop is in Moline, IL. It asks $65.", "open other-country US"),
+        ("The shop is in Plano, TX. It asks $65.", "open other-country US"),
+        ("The shop in Bethesda, MD 20814 asks $65.", "open other-country US"),
+        ("The shop in Edmond, OK 73034 asks $65.", "open other-country US"),
+        ("The shop in Vancouver, WA, asks $65.", "open other-country US"),
+        ("The shop in Port Angeles, WA, asks $65.", "open other-country US"),
+        ("The shop in Port Moxville, WA, asks $65.", "open other-country US"),
+        ("The shop is in Moline (IL). It asks $65.", "open other-country US"),
+        // Behind a city, and not behind a person.
+        ("The shop in Bethesda, MD, asks $65.", "open other-country US"),
+        ("The shop in Edmond, OK asks $65.", "open other-country US"),
+        ("Shops of Baltimore, MD, ask $65.", "open other-country US"),
+        ("Tony Houston, MD, asks $65.", "AUD"),
+        ("Fine, OK, it has $65.", "AUD"),
+        ("The shop in Rush, PA to the north asks $65.", "AUD"),
+        ("Jane Doe, PA to the minister, asks $65.", "AUD"),
+        ("Jane Doe, MD, asks $65.", "AUD"),
+        ("The shop in Perth, WA, asks $65.", "AUD"),
+        ("The shop is in Perth, WA. It asks $65.", "AUD"),
+        ("The shop in Port Hedland, WA, asks $65.", "AUD"),
+        ("The shop in Adelaide, SA, asks $65.", "AUD"),
+    ] {
+        assert_eq!(bare(rest), want, "{rest}");
+    }
+    // The state says which Perth it is, too.
+    let council = "The council of Perth, WA, paid A$90. In Sydney, Australia, it asked $65.";
+    assert_eq!(last(council), "AUD");
+    let canadian = "Canadian miner Orex of Ottawa paid C$90. The shop in Perth, WA, asks $65.";
+    assert_eq!(last(canadian), "open other-country AU");
+}
+
+/// A large city is a sign of its country where its name can be another thing,
+/// from a million people on.
+#[test]
+fn a_name_in_doubt_counts_by_the_size_of_the_city() {
+    let text = |rest: &str| format!("Australians in Perth paid A$90 for it. {rest} It has $5.");
+    let names = |text: &str| -> Vec<String> {
+        let doc = run_with(step(), text);
+        let names = &doc.get::<CountryEvidence>().unwrap().names;
+        names.iter().map(|n| format!("{} {}+{}-{}", n.country, n.sure, n.doubtful, n.left_out)).collect()
+    };
+    assert_eq!(names(&text("Orlando said so.")), ["AU 2+0-0", "US 0+1-0"]);
+    assert_eq!(last(&text("Orlando said so.")), "open other-country US");
+    // A country keeps the name of its currency when its city is that of the
+    // text.
+    let hamilton = "Auckland and Wellington paid NZ$5 for it, or 4 Canadian dollars in Hamilton. It has $9.";
+    assert_eq!(names(hamilton), ["CA 0+1-1", "NZ 2+0-0"]);
+    assert_eq!(last(hamilton), "open written-disagree");
+}

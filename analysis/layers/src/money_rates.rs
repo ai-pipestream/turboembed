@@ -4,7 +4,7 @@
 use turbo_analysis::{Anchor, KeyId, Layer};
 
 use crate::date::Date;
-use crate::{CONVERTED_MONEY, Currency, DecimalRef, Strs};
+use crate::{CONVERTED_MONEY, Currency, CurrencySource, DecimalRef, Strs};
 
 /// The date a document's amounts are converted at, and where it is from.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -51,9 +51,16 @@ pub struct MoneyRates {
     /// How many amounts of the document had no usable rate at that date.
     pub without_rate: u32,
     /// How many were left out since what decided their currency
-    /// ([`CurrencySource`](crate::CurrencySource)) is weaker than the least
+    /// ([`CurrencySource`]) is weaker than the least
     /// the conversion takes.
     pub left_out: u32,
+    /// The least source the conversion takes: [`left_out`](MoneyRates::left_out)
+    /// counts the amounts with a weaker one.
+    pub least: CurrencySource,
+    /// The least source that could decide the currencies of the amounts
+    /// ([`MoneySources::least`](crate::MoneySources::least)). `None` for amounts
+    /// that came without what decided them.
+    pub least_deciding: Option<CurrencySource>,
     /// How many were not converted for want of a date: all but those left
     /// out with [`ConversionDate::None`], and else none.
     pub without_date: u32,
@@ -70,13 +77,16 @@ pub struct MoneyRates {
 }
 
 impl MoneyRates {
-    /// No amounts, for a conversion into `target` at `as_of`.
-    pub fn new(target: Currency, as_of: ConversionDate) -> MoneyRates {
+    /// No amounts, for a conversion into `target` at `as_of` of those decided by
+    /// `least` or better.
+    pub fn new(target: Currency, as_of: ConversionDate, least: CurrencySource) -> MoneyRates {
         MoneyRates {
             target,
             as_of,
             without_rate: 0,
             left_out: 0,
+            least,
+            least_deciding: None,
             without_date: 0,
             from: Vec::new(),
             coefficient: Strs::default(),
@@ -156,7 +166,11 @@ mod tests {
     }
 
     fn filled() -> MoneyRates {
-        let mut rates = MoneyRates::new(Currency::parse("USD").unwrap(), ConversionDate::Document(day("2011-01-29")));
+        let mut rates = MoneyRates::new(
+            Currency::parse("USD").unwrap(),
+            ConversionDate::Document(day("2011-01-29")),
+            CurrencySource::Document,
+        );
         let aud = Currency::parse("AUD").unwrap();
         rates.push(aud, rate("9954"), day("2011-01-28"));
         rates.push(aud, rate("9954"), day("2011-01-28"));
@@ -171,7 +185,7 @@ mod tests {
         assert_eq!((rates.len(), rates.rows()), (1, 2));
         assert_eq!(rates.rate(1).to_plain_string(), "0.9954");
         assert_eq!(rates.indexes(), [(CONVERTED_MONEY.id(), 2)]);
-        assert!(MoneyRates::new(rates.target, ConversionDate::None).indexes().is_empty());
+        assert!(MoneyRates::new(rates.target, ConversionDate::None, CurrencySource::Document).indexes().is_empty());
     }
 
     #[test]
@@ -185,7 +199,7 @@ mod tests {
         assert!(refused(|r| r.as_of = ConversionDate::None).contains("without a date"));
         assert!(refused(|r| r.published[0] = day("2011-01-30")).contains("after the date"));
         assert!(refused(|r| r.push(r.target, rate("0"), day("2011-01-28"))).contains("over 0"));
-        let mut none = MoneyRates::new(filled().target, ConversionDate::None);
+        let mut none = MoneyRates::new(filled().target, ConversionDate::None, CurrencySource::Document);
         assert_eq!(none.check(), Ok(()));
         none.without_date = 1;
         assert_eq!(none.check(), Ok(()));

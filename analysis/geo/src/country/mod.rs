@@ -43,8 +43,8 @@ pub use annotate::{CountryAnnotator, NATIONALITY_TYPE};
 pub use score::NATIONALITY_WEIGHT;
 
 use crate::DEFAULT_LOCATION_TYPE;
-pub(crate) use doubt::signs;
-pub(crate) use elsewhere::is_short_state;
+pub(crate) use doubt::{Sign, signs};
+pub(crate) use elsewhere::{is_own_state, is_short_state};
 pub(crate) use person::is_behind_first_name;
 pub(crate) use reading::{OnSpan, Reading, state_after};
 use scan::Found;
@@ -93,6 +93,11 @@ pub fn find_countries(text: &str) -> Vec<CountryMention> {
 pub(crate) fn country_of(text: &str, span: Span) -> Option<RegionCode> {
     let found = scan::whole(&text[span.range()]).filter(|f| f.word != CountryWord::Nationality)?;
     elsewhere::town(&text[span.end as usize..], Some(found.country)).is_none().then_some(found.country)
+}
+
+/// Whether `name` is that of a country, and not of a region.
+pub(crate) fn is_country(name: &str) -> bool {
+    scan::whole(name).is_some_and(|f| f.word == CountryWord::Country)
 }
 
 /// The country of a nationality word.

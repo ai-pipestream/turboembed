@@ -1140,8 +1140,8 @@ the rules and the measurements.
 |---|---|---|
 | `turbo-geo:countries` | `turbo:tokens`, the names of `turbo-geo:names` | `turbo:entities`: those names, with the names of countries and regions as `location` and the words of a people (`"Australian"`) as `nationality` |
 | `turbo-geo:geocode` (`turbo:locations`) | those entities | `turbo:locations`, the coordinates of the places |
-| `turbo-geo:document-country` (`turbo:regions`, `turbo:country-evidence`) | the entities and the coordinates | `turbo:regions`, the share of each country in the vote, and `turbo:country-evidence`, how many names spoke for each, how many are sure and how many doubtful, the country of the dateline, and whether it names an international agency |
-| `turbo-numeric:document-money` (`turbo:money-sources`) | the text, and `turbo:country-evidence` when there is one | `turbo:money`, and `turbo:money-sources`, what decided the currency of each amount |
+| `turbo-geo:document-country` (`turbo:regions`, `turbo:country-evidence`) | the entities and the coordinates | `turbo:regions`, the share of each country in the vote, and `turbo:country-evidence`, how many names spoke for each, how many are sure and how many doubtful, the country of the dateline, whether it is one for readers abroad, and whether the text has the credit of an international agency |
+| `turbo-numeric:document-money` (`turbo:money-sources`) | the text, and `turbo:country-evidence` when there is one | `turbo:money`, and `turbo:money-sources`, what decided the currency of each amount or why nothing does |
 | `turbo-numeric:converted-money` (`turbo:money-rates`) | `turbo:money`, `turbo:money-sources`, `turbo:document-date` | instance `converted` of `turbo:money`, and `turbo:money-rates`, the date and the rates |
 
 A request names the last step it wants. The server adds those it reads from
@@ -1174,6 +1174,11 @@ it takes those that say their currency (`A$50`) and leaves the others out, unles
 its `least_source` is `CURRENCY_SOURCE_DEFAULT`. A `home_country` cannot be
 applied to such a graph, since its amounts have their currencies, and is refused
 too. Send the text again to read the amounts by a home country.
+
+A graph whose amounts are converted already takes no second conversion, into the
+same currency or another, or at another date: the request is refused. Send the
+text again, or the graph of `turbo-numeric:document-money`, and ask that one for
+each currency.
 
 The coordinates and the vote take a place only with a score of 0.80 or more,
 and a nationality word counts for less than a country. With
@@ -1248,9 +1253,9 @@ and the layer error `LAYER_ERROR_KIND_UNCONFIGURED`.
 |---|---|
 | `EntityAnnotation` | `country_code`, for a country, a region or a nationality word of the country step |
 | `RegionVote` | `winner`, `mentions`, `words`: whether the country leads the vote by 0.25, how many names spoke for it, and how many of these are different. A winner is what the text is about, and a guess of where it is from |
-| `CountryEvidenceAnnotation` | `dateline_country`, `international_agency` (whether the dateline names one), and `names`: for each country the text names how many names are `sure` and how many are `doubtful`. They say why a `$` is undecided: the text names no country twice, or it names another one with a dollar |
-| `MoneyAnnotation` | `currency_source` and `currency_confidence`, and `currency_mentions` for a vote; for a converted amount the same, with `source_currency`, `rate` and `rate_date` |
-| `MoneyRatesAnnotation` | `target_currency`, `date`, `date_source` (`publication`, `document`, `request` or `none`), and how many amounts were `converted`, had no rate (`without_rate`), too weak evidence (`left_out`) or no date to convert at (`without_date`). The four add up to the amounts of the document |
+| `CountryEvidenceAnnotation` | `dateline_country`, `international_agency` (whether the text has the credit of one), `foreign_dateline` (whether the dateline gives the country, as for readers abroad), and `names`: for each country with a vote or a sign how many names are `sure`, how many are `doubtful`, and how many are `left_out` because they mean something else here |
+| `MoneyAnnotation` | `currency_source` and `currency_confidence`, and `currency_mentions` for a vote; for an undecided amount (`CURRENCY_SOURCE_DEFAULT`) also `undecided`, the reason, and for `CURRENCY_UNDECIDED_OTHER_COUNTRY` the code in `undecided_country`; for a converted amount the same, with `source_currency`, `rate` and `rate_date` |
+| `MoneyRatesAnnotation` | `target_currency`, `date`, `date_source` (`publication`, `document`, `request` or `none`), and how many amounts were `converted`, had no rate (`without_rate`), too weak evidence (`left_out`) or no date to convert at (`without_date`). The four add up to the amounts of the document. `least_source` and `least_deciding_source` repeat the weakest evidence that `money_conversion` takes and that `money_currency` lets decide |
 
 ```sh
 turbo-kserve --listen 127.0.0.1:50051 --model bundle=testdata/tiny-bert-bundle,device=cpu,sessions=1 \

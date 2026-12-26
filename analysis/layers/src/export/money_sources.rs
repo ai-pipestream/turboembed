@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CountryEvidence, CountryNames, CountryVote, CurrencySource, MoneySources};
+use crate::{CountryEvidence, CountryNames, CountryVote, CurrencySource, MoneySources, Undecided};
 
 impl LayerCodec for MoneySources {
     fn export(&self, cx: &ExportCx) -> Result<Vec<u8>, ExportError> {
@@ -12,6 +12,13 @@ impl LayerCodec for MoneySources {
         for &mentions in &self.mentions {
             w.u32(mentions);
         }
+        for why in self.undecided.iter() {
+            w.str(why.map_or("", Undecided::name))?;
+            if let Some(country) = why.and_then(Undecided::country) {
+                w.str(country.as_str())?;
+            }
+        }
+        w.str(self.least.name())?;
         Ok(w.finish())
     }
 
@@ -20,18 +27,32 @@ impl LayerCodec for MoneySources {
         let spans = get_spans(&mut r, cx)?;
         let mut source = Vec::new();
         for _ in 0..spans.len() {
-            let name = r.string()?;
-            source.push(
-                CurrencySource::parse(&name)
-                    .ok_or_else(|| malformed(format!("an unknown source of a currency {name:?}")))?,
-            );
+            source.push(get_source(&mut r)?);
         }
         let confidence = get_f64s(&mut r)?;
         want_len(confidence.len(), spans.len(), "confidences")?;
         let mentions = (0..spans.len()).map(|_| r.u32()).collect::<Result<_, _>>()?;
+        let undecided = (0..spans.len()).map(|_| get_reason(&mut r)).collect::<Result<_, _>>()?;
+        let least = get_source(&mut r)?;
         done(&r, "money sources")?;
-        Ok(MoneySources { spans, source, confidence, mentions })
+        Ok(MoneySources { spans, source, confidence, mentions, undecided, least })
     }
+}
+
+pub(super) fn get_source(r: &mut Reader<'_>) -> Result<CurrencySource, ExportError> {
+    let name = r.string()?;
+    CurrencySource::parse(&name).ok_or_else(|| malformed(format!("an unknown source of a currency {name:?}")))
+}
+
+/// The reason of one amount, an empty name for none.
+fn get_reason(r: &mut Reader<'_>) -> Result<Option<Undecided>, ExportError> {
+    let name = r.string()?;
+    if name.is_empty() {
+        return Ok(None);
+    }
+    let country = if name == "other-country" { Some(get_country(r)?) } else { None };
+    let why = Undecided::parse(&name, country);
+    why.map(Some).ok_or_else(|| malformed(format!("an unknown reason of an open currency {name:?}")))
 }
 
 fn get_country(r: &mut Reader<'_>) -> Result<RegionCode, ExportError> {
@@ -53,11 +74,13 @@ impl LayerCodec for CountryEvidence {
             w.str(country.as_str())?;
         }
         w.u8(u8::from(self.international_agency));
+        w.u8(u8::from(self.foreign_dateline));
         w.usize(self.names.len())?;
         for names in &self.names {
             w.str(names.country.as_str())?;
             w.u32(names.sure);
             w.u32(names.doubtful);
+            w.u32(names.left_out);
         }
         Ok(w.finish())
     }
@@ -76,14 +99,16 @@ impl LayerCodec for CountryEvidence {
             1 => Some(get_country(&mut r)?),
             tag => return Err(malformed(format!("a dateline tag of {tag}"))),
         };
-        evidence.international_agency = match r.u8()? {
-            0 => false,
-            1 => true,
-            tag => return Err(malformed(format!("an agency tag of {tag}"))),
+        let mut flag = |of: &str| match r.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            tag => Err(malformed(format!("{of} tag of {tag}"))),
         };
+        evidence.international_agency = flag("an agency")?;
+        evidence.foreign_dateline = flag("a foreign dateline")?;
         for _ in 0..r.usize()? {
-            let (country, sure, doubtful) = (get_country(&mut r)?, r.u32()?, r.u32()?);
-            evidence.names.push(CountryNames { country, sure, doubtful });
+            let (country, sure, doubtful, left_out) = (get_country(&mut r)?, r.u32()?, r.u32()?, r.u32()?);
+            evidence.names.push(CountryNames { country, sure, doubtful, left_out });
         }
         done(&r, "country evidence")?;
         Ok(evidence)

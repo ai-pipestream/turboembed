@@ -100,7 +100,8 @@ fn a_doubtful_place_is_counted_once_and_not_in_the_name_of_a_person() {
         let analyzer = steps.add(DocumentCountryAnnotator::new(vote)).build().unwrap();
         analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
         let names = &doc.get::<CountryEvidence>().unwrap().names;
-        names.iter().map(|n| format!("{} {}+{}", n.country, n.sure, n.doubtful)).collect()
+        let shown = names.iter().filter(|n| n.is_shown());
+        shown.map(|n| format!("{} {}+{}", n.country, n.sure, n.doubtful)).collect()
     };
     let paris = ("Paris", "location", 0.3);
     let madrid = ("Madrid", "location", 0.3);
@@ -115,6 +116,9 @@ fn a_doubtful_place_is_counted_once_and_not_in_the_name_of_a_person() {
     // The family name of a first name, and a city that is too large for one.
     assert_eq!(names("Anna Oslo left.", &[("Oslo", "location", 0.9)]), [""; 0]);
     assert_eq!(names("Anna Madrid left.", &[("Madrid", "location", 0.9)]), ["ES 1+0"]);
+    // A model can find a name twice.
+    let oslo = ("Oslo", "location", 0.9);
+    assert_eq!(names("It rained in Oslo.", &[oslo, oslo]), ["NO 1+0"]);
     // The step reads this one itself, and as two countries.
     assert_eq!(names("It rained in Georgia.", &[("Georgia", "location", 0.3)]), ["GE 0+1", "US 0+1"]);
     // A country and a large city by one name.
