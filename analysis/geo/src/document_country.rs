@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{CountryEvidence, CountryNames, CountryVote, Entities, RegionCode, Regions};
 
-use crate::country::{OnSpan, Reading, is_behind_first_name, signs};
+use crate::country::{OnSpan, Reading, Sign, is_behind_first_name, is_own_state, signs};
 use crate::dateline::{dateline, is_of_international_agency};
 use crate::geocode::{DEFAULT_LOCATION_TYPE, Locations};
 use crate::{BundledGazetteer, DocumentRegionAnnotator, Gazetteer, GeoResolution, Geocoder, PopulationPriorGeocoder};
@@ -258,7 +258,27 @@ fn doubtful(text: &str, entities: &Entities, reading: &Reading, all: &mut AllNam
             all.doubt(country);
         }
     }
-    signs(text).for_each(|country| all.doubt(country));
+    for Sign { country, state } in signs(text) {
+        // `Perth, WA`
+        let is_own =
+            |first| state.is_some_and(|state| is_own_state(first, state.form) && ends_with_place(state.before, first));
+        if !first.is_some_and(is_own) {
+            all.doubt(country);
+        }
+    }
+}
+
+/// Whether `before` ends with the name of a place of `country` (`in Port
+/// Hedland`), and not with the family name of a person.
+fn ends_with_place(before: &str, country: RegionCode) -> bool {
+    // The last three words can be the name, or the last two or one.
+    let starts = before.char_indices().rev().map(|(at, _)| at);
+    let starts = starts.filter(|&at| at == 0 || before[..at].ends_with(|c: char| !c.is_alphanumeric()));
+    starts.take(3).any(|at| {
+        before[at..].starts_with(char::is_uppercase)
+            && has_place(country, &before[at..])
+            && !is_behind_first_name(before, at)
+    })
 }
 
 /// Whether `country` has a place with this name that a text about it can mean:

@@ -28,6 +28,15 @@ pub(crate) fn is_short_state(name: &str) -> bool {
     SHORT_STATES.contains(&name)
 }
 
+/// The short forms of the states of a country that are those of American
+/// states, too.
+const OWN_STATES: [(&str, &str); 1] = [("AU", "WA")];
+
+/// Whether the short form `state` is one of a state of `country`.
+pub(crate) fn is_own_state(country: RegionCode, state: &str) -> bool {
+    OWN_STATES.contains(&(country.as_str(), state))
+}
+
 /// What stands between two names of a list.
 pub(super) const LIST_GAPS: [&str; 4] = [", ", " and ", ", and ", " or "];
 
@@ -43,7 +52,8 @@ pub(super) fn town(after: &str, country: Option<RegionCode>) -> Option<RegionCod
     let end = word_end(rest, 0);
     let word = &rest[..end];
     if word.len() == 2 && US_STATES.iter().any(|s| s.1 == word) {
-        return us;
+        // `Perth, WA` is in Western Australia.
+        return us.filter(|_| country.is_none_or(|country| !is_own_state(country, word)));
     }
     let american = |name: &&&str| rest.starts_with(**name) && word_end(rest, name.len()) == name.len();
     let american = AMERICAN.iter().find(american).map(|name| (us, name.len()));

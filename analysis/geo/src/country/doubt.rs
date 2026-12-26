@@ -52,13 +52,29 @@ const SIGNS: [(&str, [u8; 2]); 39] = [
     ("White House", *b"US"),
 ];
 
-/// The countries of the signs in `text`, one for each sign.
-pub(crate) fn signs(text: &str) -> impl Iterator<Item = RegionCode> + '_ {
+/// A sign of `country`.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub(crate) struct Sign<'a> {
+    pub(crate) country: RegionCode,
+    pub(crate) state: Option<State<'a>>,
+}
+
+/// The short form of a state behind a name.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub(crate) struct State<'a> {
+    pub(crate) form: &'a str,
+    /// The text of the line that ends with the name.
+    pub(crate) before: &'a str,
+}
+
+/// The signs in `text`.
+pub(crate) fn signs(text: &str) -> impl Iterator<Item = Sign<'_>> {
     let bytes = text.as_bytes();
     let starts = (0..bytes.len()).filter(|&at| {
         bytes[at].is_ascii_uppercase() && !text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_')
     });
-    starts.filter_map(|at| sign_at(text, at).or_else(|| state_at(text, at)))
+    let sign = |at| sign_at(text, at).map(|country| Sign { country, state: None });
+    starts.filter_map(move |at| sign(at).or_else(|| state_at(text, at)))
 }
 
 fn sign_at(text: &str, at: usize) -> Option<RegionCode> {
@@ -75,15 +91,45 @@ fn sign_at(text: &str, at: usize) -> Option<RegionCode> {
     RegionCode::new(code).filter(|_| !year)
 }
 
-/// The short states that stand behind the name of a person too: a member of
-/// parliament, a doctor, and a word (`Anna Doyle, MP, said`).
-const NO_STATES: [&str; 3] = ["MD", "MP", "OK"];
+/// The short states that stand behind the name of a person too: a doctor, a
+/// member of parliament, and a word (`Anna Doyle, MP, said`). They are
+/// states before a ZIP code (`Bethesda, MD 20814`) and behind a name with `in`.
+/// Behind a city of the table they say nothing new.
+const TITLES: [&str; 3] = ["MD", "MP", "OK"];
 
-/// The country of a short state at `at` behind a comma (`Moline, Ill.`).
-fn state_at(text: &str, at: usize) -> Option<RegionCode> {
-    text[..at].strip_suffix(", ")?;
+/// The short state at `at` behind a comma (`Moline, Ill.`) or in brackets
+/// (`Moline (IL)`), with a dot that ends its sentence or none (`Moline, IL.`).
+fn state_at(text: &str, at: usize) -> Option<Sign<'_>> {
     let word = text[at..].split(|c: char| !(c.is_ascii_alphabetic() || c == '.')).next()?;
-    if NO_STATES.contains(&word) { None } else { country_of_state(word) }
+    let behind = &text[at + word.len()..];
+    let in_brackets = || text[..at].strip_suffix(" (").filter(|_| behind.starts_with(')'));
+    let before = text[..at].strip_suffix(", ").or_else(in_brackets)?;
+    let state = |state: &str| {
+        // `Ann Lee, PA to the minister`
+        let to = |rest: &str| rest.starts_with(|c: char| c.is_ascii_lowercase());
+        let assistant = state == "PA" && behind.strip_prefix(" to ").is_some_and(to);
+        if assistant { None } else { country_of_state(state) }
+    };
+    let forms = [Some(word), word.strip_suffix('.')].into_iter().flatten();
+    let (country, form) = forms.filter_map(|form| Some((state(form)?, form))).next()?;
+    let line = before.rfind('\n').map_or(0, |at| at + 1);
+    // No name of a city is longer.
+    let start = before.ceil_char_boundary(before.len().saturating_sub(64).max(line));
+    let before = &before[start..];
+    let is_title = TITLES.contains(&form) && !is_zip_code(behind) && !is_in(before);
+    (!is_title).then_some(Sign { country, state: Some(State { form, before }) })
+}
+
+/// Whether the name that ends `text` has `in` or `near` before it.
+fn is_in(text: &str) -> bool {
+    let mut words = text.rsplit(' ').skip_while(|word| word.starts_with(char::is_uppercase));
+    words.next().is_some_and(|word| ["in", "near"].contains(&word))
+}
+
+/// Whether ` 20814` starts `text`.
+fn is_zip_code(text: &str) -> bool {
+    let digits = |text: &str| text.bytes().take_while(u8::is_ascii_digit).count();
+    text.strip_prefix(' ').is_some_and(|text| digits(text) == 5 && !text[5..].starts_with(char::is_alphanumeric))
 }
 
 #[cfg(test)]
@@ -91,7 +137,7 @@ mod tests {
     use super::*;
 
     fn found(text: &str) -> Vec<String> {
-        signs(text).map(|country| country.to_string()).collect()
+        signs(text).map(|sign| sign.country.to_string()).collect()
     }
 
     #[test]
@@ -122,9 +168,20 @@ mod tests {
 
     #[test]
     fn a_state_stands_behind_a_comma() {
-        for (text, country) in
-            [("Moline, Ill.", "US"), ("Moline, IL", "US"), ("Rush, Sask.,", "CA"), ("Rush, Ont.", "CA")]
-        {
+        for (text, country) in [
+            ("Moline, Ill.", "US"),
+            ("Moline, IL", "US"),
+            ("Rush, Sask.,", "CA"),
+            ("Rush, Ont.", "CA"),
+            ("Moline, IL.", "US"),
+            ("Rush, MD 20814", "US"),
+            ("Rush, OK 73034-12.", "US"),
+            ("Rush, PA to Moline", "US"),
+            ("Rush, PA told", "US"),
+            ("Rush (IL) asks", "US"),
+            ("It is in Rush, MD.", "US"),
+            ("It is near Port Rush, OK", "US"),
+        ] {
             assert_eq!(found(text), [country], "{text}");
         }
         for text in [
