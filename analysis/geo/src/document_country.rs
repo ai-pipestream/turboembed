@@ -7,7 +7,7 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{CountryEvidence, CountryNames, CountryVote, Entities, RegionCode, Regions};
 
 use crate::country::{OnSpan, Reading, is_behind_first_name, signs};
-use crate::dateline::dateline;
+use crate::dateline::{dateline, is_of_international_agency};
 use crate::geocode::{DEFAULT_LOCATION_TYPE, Locations};
 use crate::{BundledGazetteer, DocumentRegionAnnotator, Gazetteer, GeoResolution, Geocoder, PopulationPriorGeocoder};
 
@@ -27,6 +27,9 @@ use crate::{BundledGazetteer, DocumentRegionAnnotator, Gazetteer, GeoResolution,
 /// it (`SYDNEY, Australia -`) is for readers elsewhere and is not used. A
 /// place with the name of a larger one elsewhere has the country of that one:
 /// `HAMILTON, Jan 27 -` is Canadian in a report from New Zealand too.
+///
+/// A dateline that names a news agency for papers of all countries (`PERTH, March
+/// 4 (Reuters) -`) says whose dollar a bare `$` is: that of the United States.
 pub struct DocumentCountryAnnotator(DocumentRegionAnnotator);
 
 impl DocumentCountryAnnotator {
@@ -185,6 +188,7 @@ impl Annotator for DocumentCountryAnnotator {
         doubtful(text, entities, &reading, &mut all);
         let mut evidence = CountryEvidence {
             dateline: dateline.map(|(_, country)| country),
+            international_agency: is_of_international_agency(text),
             names: all.of.into_values().collect(),
             ..Default::default()
         };

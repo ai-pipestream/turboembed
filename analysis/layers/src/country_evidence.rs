@@ -19,6 +19,10 @@ pub struct CountryEvidence {
     pub words: Vec<u32>,
     /// The country of the place in the dateline the text starts with.
     pub dateline: Option<RegionCode>,
+    /// Whether the dateline names a news agency that writes for papers of all
+    /// countries (`PERTH, March 4 (Reuters) -`), in whose stories `$` is the US
+    /// dollar.
+    pub international_agency: bool,
     /// The countries the text names in any way, each once, also those that
     /// have no vote.
     pub names: Vec<CountryNames>,
@@ -28,9 +32,11 @@ pub struct CountryEvidence {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct CountryNames {
     pub country: RegionCode,
-    /// The names that say the text is about the country: those of the vote,
-    /// without one that names a currency (`Canadian dollars`), and the place
-    /// of the dateline.
+    /// The names that say the text is about the country: those of the vote and
+    /// the place of the dateline. A place with its country behind it (`Perth,
+    /// Australia`) is one. Left out are a name of a currency (`Canadian
+    /// dollars`), a family name behind a first name (`Tony Windsor`), and a city
+    /// that the country with the most names has too.
     pub sure: u32,
     /// The other signs of it: the name of a currency, a part of a longer name
     /// (`U.S. Treasury`), a name that can be a person's, a short form (`NZ`).

@@ -27,6 +27,21 @@ const PROVINCES: [(&str, &str); 10] = [
     ("Saskatchewan", "Sask."),
 ];
 
+/// The news agencies that write for papers of all countries, so that `$` is the
+/// US dollar in their stories from everywhere and another dollar has its
+/// letters (`A$14.20`). An agency of one country, such as AAP in Australia,
+/// writes `$` for the dollar of its own and is not here.
+const INTERNATIONAL: [&str; 8] = [
+    "AFP",
+    "AP",
+    "Agence France-Presse",
+    "Associated Press",
+    "Bloomberg",
+    "Dow Jones",
+    "Reuters",
+    "The Associated Press",
+];
+
 /// The place of a dateline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Dateline {
@@ -45,31 +60,45 @@ pub(crate) struct Dateline {
 /// its readers are abroad (`SYDNEY, Australia -`), so the place says little of
 /// its money.
 pub(crate) fn dateline(text: &str) -> Option<Dateline> {
+    first_lines(text).find_map(|(start, line)| read(line, start))
+}
+
+/// Whether the dateline of `text` names one of the [`INTERNATIONAL`]
+/// agencies. The dateline can be one that [`dateline`] does not take the
+/// place of (`PERTH, Australia (AP) -`), or have no place (`(Bloomberg) --`).
+pub(crate) fn is_of_international_agency(text: &str) -> bool {
+    first_lines(text).any(|(_, line)| {
+        line.match_indices(')').any(|(end, _)| {
+            let behind = line[end + 1..].trim_start();
+            let dash = behind.starts_with(['-', '\u{2013}', '\u{2014}', ':']);
+            let agency = line[..end].rsplit_once('(').map_or("", |(_, agency)| agency);
+            dash && agency.split([',', '/']).any(|name| is_international(name.trim()))
+        })
+    })
+}
+
+/// Whether `name` starts with that of such an agency (`Dow Jones Newswires`).
+fn is_international(name: &str) -> bool {
+    INTERNATIONAL.iter().any(|agency| {
+        let same = name.get(..agency.len()).is_some_and(|start| start.eq_ignore_ascii_case(agency));
+        same && name.starts_with(char::is_uppercase) && !name[agency.len()..].starts_with(char::is_alphanumeric)
+    })
+}
+
+/// The first lines of `text` that are not blank, without the space before
+/// each and cut to the length of a dateline, with the place each starts at.
+fn first_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut at = 0;
-    let mut lines = 0;
-    for line in text.split_inclusive('\n') {
+    let lines = text.split_inclusive('\n').map(move |line| {
         let start = at + (line.len() - line.trim_start().len());
         at += line.len();
-        if line.trim().is_empty() {
-            continue;
-        }
-        if let Some(found) = read(line.trim_start(), start) {
-            return Some(found);
-        }
-        lines += 1;
-        if lines == LINES {
-            break;
-        }
-    }
-    None
+        (start, line.trim_start())
+    });
+    let lines = lines.filter(|(_, line)| !line.is_empty()).take(LINES);
+    lines.map(|(start, line)| (start, &line[..line.floor_char_boundary(LONGEST)]))
 }
 
 fn read(line: &str, start: usize) -> Option<Dateline> {
-    let mut most = line.len().min(LONGEST);
-    while !line.is_char_boundary(most) {
-        most -= 1;
-    }
-    let line = &line[..most];
     let ends = [" - ", " -- ", "--", " \u{2013} ", " \u{2014} ", "\u{2014}", ": "];
     let end = ends.iter().filter_map(|end| line.find(end)).min()?;
     let mut head = line[..end].trim_end();
@@ -185,6 +214,44 @@ mod tests {
         ] {
             assert_eq!(with_state(text), Some((place, country.into())), "{text}");
         }
+    }
+
+    #[test]
+    fn an_international_agency_is_in_the_dateline() {
+        for text in [
+            "SYDNEY, March 4 (Reuters) - Shares fell.",
+            "SYDNEY (REUTERS) - Shares fell.",
+            "SYDNEY (AP) \u{2014} Shares fell.",
+            "SYDNEY (AFP) \u{2013} Shares fell.",
+            "SYDNEY, Australia (The Associated Press) -- Shares fell.",
+            "SYDNEY (Associated Press): Shares fell.",
+            "SYDNEY (Agence France-Presse) - Shares fell.",
+            "(Bloomberg) -- Shares fell.",
+            "SYDNEY -(Dow Jones)- Shares fell.",
+            "SYDNEY (Dow Jones Newswires) - Shares fell.",
+            "SYDNEY (AAP/Reuters) - Shares fell.",
+            "SYDNEY (AAP, AFP) - Shares fell.",
+            "Shares Fall\nBy A. Reporter\n\nSYDNEY (Reuters) - Shares fell.",
+        ] {
+            assert!(is_of_international_agency(text), "{text}");
+        }
+        for text in [
+            "",
+            "SYDNEY, Jan 27 (AAP) - Shares fell.",
+            "WELLINGTON (NZPA) - Shares fell.",
+            "TORONTO (CP) - Shares fell.",
+            "SYDNEY, Jan 27 - Shares fell.",
+            "SYDNEY (APN) - Shares fell.",
+            "Shares of Reuters (Reuters) fell.",
+            "Reuters) - Shares fell.",
+            "The app (ap) - a review",
+            "one\ntwo\nthree\nfour\nSYDNEY (Reuters) - Shares fell.",
+        ] {
+            assert!(!is_of_international_agency(text), "{text}");
+        }
+        // The bracket is in the first hundred bytes.
+        let long = |letters: usize| format!("{} (Reuters) -", "A".repeat(letters));
+        assert!(is_of_international_agency(&long(88)) && !is_of_international_agency(&long(90)));
     }
 
     /// One word in capitals can be any word.
