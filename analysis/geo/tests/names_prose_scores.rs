@@ -134,9 +134,9 @@ fn the_step_writes_the_scores_from_a_least_one_up() {
     let hash = |step: NameAnnotator| step.config_hash();
     assert_ne!(hash(prose()), hash(prose().with_min_score(PLACE_SCORE)), "a graph names the least score");
     assert_eq!(hash(sure()), hash(prose().with_min_score(PLACE_SCORE)));
-    // Stored graphs have the hash, so new rules need a new one (`prose-16`
+    // Stored graphs have the hash, so new rules need a new one (`prose-17`
     // in `annotate.rs`), and so does a new gazetteer.
-    assert_eq!(hash(sure()), 4_685_873_284_248_820_656);
+    assert_eq!(hash(sure()), 17_356_381_963_170_936_587);
 }
 
 /// The least score that the readers of a document take is that of this

@@ -66,7 +66,7 @@ mod person;
 mod score;
 mod whole;
 
-use around::{has, word_before};
+use around::{has, is_apostrophe, word_before};
 use evidence::{Evidence, evidence, region_after_person};
 use large::is_large;
 use no_capitals::{Lines, Name, foreign_word, name_of_words};
@@ -80,6 +80,11 @@ pub(super) use score::{Chosen, Verdict, select};
 /// What stands between two places of a list or a route (`Boston, Austin
 /// and Phoenix`, `from Nice to Reading`).
 const LIST_GAPS: [&str; 8] = [", ", " and ", ", and ", " or ", " to ", " und ", " et ", " y "];
+
+/// Those of them that no new sentence starts after, as one does after `and`
+/// (`She lives in Boston and Alice in Rome`): a first name there is a place
+/// wherever the sentence goes on (`from Rome to Florence by train`).
+const SAME_SENTENCE: [&str; 2] = [" to ", " or "];
 
 /// The keys of the bundled table that are words of a language other than
 /// English and start many sentences in it (the Danish `hun`, the Finnish
@@ -153,9 +158,14 @@ pub(super) fn read_names(
     let is_doubtful = |v: Verdict| matches!(v, Verdict::Doubtful | Verdict::DoubtfulPerson | Verdict::ElsewherePerson);
     let mut end = 0;
     for (c, v) in candidates.iter().zip(verdicts.iter_mut()) {
-        // `In London, Alice went home`, `Boston and Alice agree`
-        let joined = *v == Verdict::Doubtful && !text[end as usize..].starts_with(',');
-        let listed = || joined || ends_item(&text[c.span.end as usize..]);
+        // `In London, Alice went home`, `Boston and Alice agree`, `from London
+        // to Alice's house`
+        let (gap_on, after) = (&text[end as usize..], &text[c.span.end as usize..]);
+        let joined = match *v {
+            Verdict::Doubtful => !gap_on.starts_with(','),
+            _ => !after.starts_with(is_apostrophe) && SAME_SENTENCE.iter().any(|gap| gap_on.starts_with(gap)),
+        };
+        let listed = || joined || ends_item(after);
         if is_doubtful(*v) && end > 0 && gap(end, c.span.start) && listed() {
             *v = Verdict::Shown;
         }

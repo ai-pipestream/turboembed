@@ -198,7 +198,7 @@ impl Annotator for NameAnnotator {
             }
             NamePolicy::Prose => {
                 let mut hash = turbo_analysis::Fnv1a::with_seed(names);
-                hash.str("prose-16").u64(self.min_score.to_bits());
+                hash.str("prose-17").u64(self.min_score.to_bits());
                 for kind in &self.kinds {
                     hash.str(kind.label());
                 }
