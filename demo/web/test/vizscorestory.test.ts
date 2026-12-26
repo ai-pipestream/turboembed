@@ -56,7 +56,7 @@ const VECTORS: [number, number, number, number[]][] = [[0,378,0,[0.19050409,-0.0
 const FULL_VECTOR_2 = [0.19933566,-0.15538758,0.12761386,0.068569094,0.09165176,0.077563785,0.17789729,0.10352783,-0.08018401,0.16552164,-0.06101085,0.027369736,-0.006405518,-0.20363349,0.1471836,0.034190256,0.10001963,0.008257792,0.09645831,-0.07454875,0.11753801,-0.04046262,-0.14322639,0.006795331,0.03100858,0.15545888,0.008747505,-0.10758098,-0.05886885,0.12244152,0.05740945,-0.082620636,-0.040472236,-0.03350783,0.018992445,-0.009736434,-0.022036418,-0.04786264,-0.010757783,-0.09555695,0.043255404,0.05929408,-0.08250022,0.04407335,0.1757242,-0.0138170635,-0.03397,-0.10454846,0.023651507,0.07470731,-0.0014046966,-0.03571611,-0.002563314,0.06705334,0.01152847,0.11100155,-0.021118432,-0.04895757,0.11885021,-0.16740379,-0.074656434,0.072055705,-0.027769107,-0.0343949,-0.110447474,0.040844344,-0.03220547,-0.10391523,0.025515106,0.009223236,0.16752541,-0.085837685,0.012419829,-0.06564439,-0.04360854,-0.08104715,0.020069057,0.05826953,-0.085748844,0.06284394,0.016942486,-0.030347554,0.0144518465,-0.008964715,-0.03421165,-0.007949092,-0.06134962,-0.049429517,-0.0031819954,-0.05862045,0.027832542,-0.053886883,-0.13666305,0.16967073,-0.028924678,0.1847845,-0.021898678,-0.032398667,0.051244766,-0.053954612,-0.04721301,0.015075772,0.05499933,0.028226206,0.010820146,-0.095724136,0.033541758,-0.014908029,0.0052995463,0.08614167,-0.006607475,-0.05466134,-0.016569013,0.040073194,0.041911837,0.08700071,-0.015401232,0.003071546,0.11766799,-0.027042313,-0.04256275,-0.06929212,0.08871025,0.06603115,-0.04711797,0.009086239,-0.032224603,0.0008099343,-0.06446261,-0.026877906,-0.017719163,-0.059634466,0.07714349,0.014510497,-0.07275865,0.031869054,0.025126752,0.08256447,-0.039414376,0.00058732036,-0.006942984,-0.07851016,-0.01933125,0.00115986,0.013673559,-0.0102567095,0.00810756,-0.050323587,0.024171537,-0.014914174,-0.0093028145,-0.09640034,-0.023528999,0.06548903,-0.02621024,-0.11572468,0.10135438,0.049736664,-0.005721057,-0.002401268,-0.051366054,-0.018685123,0.0262575,0.07638618,0.020133018,-0.06928933,-0.012564712,0.0210073,-0.03432338,0.015119701,0.08890825,-0.06638945,0.03462624,0.027209753,0.037581313,-0.0034837949,-0.0679046,-0.02341849,-0.052798837,-0.017315445,-0.060011294,-0.011478781,0.025525434,0.0032126773,-0.046969183,-0.005635069,0.05227433,0.018174663,0.01595451,0.00029112477,0.028624512,0.019445946,0.044596512,0.0055864076,0.01659242,0.007531616,0.003976478,0.0517573,-0.016670879,-0.025336072,-0.048928566,0.09190231,-0.01160772,-0.027906755,0.01707462,-0.008657419,-0.012985666,-0.036596823,-0.011091329,0.00515233,0.003468198,0.06729142,0.06810986,0.024780994,-0.0018226145,-0.026983995,0.040245783,-0.021608032,-0.04048342,-0.026007496,-0.033385262,-0.026851425,0.021510513,-0.010807207,0.018038474,-0.052917585,-0.016060442,-0.040899195,0.00018711202,0.026688095,-0.0007325177,0.063500114,0.006192649,0.01483986,-0.022658184,0.017262356,-0.03631982,0.018032653,0.032616526,-0.007126062,-0.03410111,0.05368618,-0.03827074,-0.03003697,0.02734149,0.03145389,0.03457039,0.060211774,0.0011245026,-0.035360925,0.014898628,-0.0041375277,0.019612445,0.0619372,0.027441958,0.013183934];
 
 type Value = TypedAnnotation["value"];
-const ann = (start: number, end: number, value: Value) => ({ spans: [{ start, end }], value });
+const ann = (start: number, end: number, value: Value, probability?: number) => ({ spans: [{ start, end }], value, probability });
 
 /** Each layer's annotations, in the graph's order. */
 const ANNOTATIONS: [string, ReturnType<typeof ann>[]][] = [
@@ -318,6 +318,38 @@ test("one item says it in the singular, a layer this module does not know has no
   assert.equal(itemReads(s, { lane: 0, i: 0 }), "Annotation 0 of x:custom, bytes 0 to 3.");
   assert.equal(columnReads(s, 1), 'Byte 1: annotation 0 of x:custom, entity 0 "Ann".');
   assert.equal(countWords(s.lanes[0]), "1 annotation");
+});
+
+/** The story of one layer of names, each with its kind and how sure the step `annotator` is of it, from 0 to 1. */
+function named(text: string, annotator: string, all: [number, number, string, number?][]): Score {
+  const annotations = all.map(([start, end, kind, score]) => ann(start, end, { case: "entity", value: { kind, tokenStart: 0, tokenEnd: 0 } } as Value, score));
+  const typed = create(TypedDocumentResultSchema, { rawText: text, layers: [{ id: "turbo:entities", status: LayerWireStatus.OK, annotations }] });
+  return scoreOf({ text, graphBytes: 1000, layers: [{ layer: "turbo:entities", instance: "", status: LayerWireStatus.OK, annotator, version: "0", model: "", items: all.length }], typed });
+}
+
+test("a layer with doubtful names, or with persons and organizations, has names, and says how many of them are read as places", () => {
+  const says = (s: Score): string => laneSays(s.lanes[0]).replace(/^The step \S+ wrote the layer turbo:entities: /, "");
+  const details = (s: Score): string[] => itemRows(s, 0).map((r) => `${r[2]}: ${r[4]}`);
+  // Each text with the names that the server finds in it, and their scores.
+  const alice = named("Alice was beginning to get very tired of reading. Mary Ann left Paris.", "turbo-geo:names", [[0, 5, "location", 0.15], [50, 54, "location", 0.15], [64, 69, "location", 0.8]]);
+  assert.equal(says(alice), "3 annotations, each a name, 1 of them read as a place.");
+  assert.deepEqual(details(alice), ["Alice: a location, with a score of only 0.15", "Mary: a location, with a score of only 0.15", "Paris: a location"]);
+  const kevin = named("Kevin Windsor of the University of Leeds left Windsor for Leeds.", "turbo-geo:names", [[0, 13, "person", 0.57], [6, 13, "location", 0.01], [21, 40, "organization", 0.77], [35, 40, "location", 0.8], [46, 53, "location", 0.01], [46, 53, "person", 0.57], [58, 63, "location", 0.8]]);
+  assert.equal(says(kevin), "7 annotations, each a name, 2 of them read as places.");
+  assert.deepEqual(details(kevin).slice(0, 4), ["Kevin Windsor: a person, with a score of only 0.57", "Windsor: a location, with a score of only 0.01", "University of Leeds: an organization, with a score of only 0.77", "Leeds: a location"]);
+  assert.equal(says(named("Alice was reading.", "turbo-geo:names", [[0, 5, "location", 0.15]])), "1 annotation, a name.");
+  assert.equal(says(named("Alice met Mary.", "turbo-geo:names", [[0, 5, "location", 0.15], [10, 14, "location", 0.15]])), "2 annotations, each a name.");
+  // The lesson's own names, each with the score that the server gives it.
+  const scores = [0.8, 0.8, 0.8, 0.8, 0.94, 0.9, 0.8, 0.9, 0.9];
+  const own = named(TEXT, "turbo-geo:names", ENTITIES.map(([start, end], k) => [start, end, "location", scores[k]]));
+  assert.equal(says(own), "9 annotations, each the name of a place.");
+  assert.deepEqual(details(own), ENTITIES.map((e) => `${e[4]}: a location`));
+  // Names without a score, and names of another step, whose scores have another meaning.
+  for (const [step, score] of [["turbo-geo:names", undefined], ["x:names", 0.15]] as [string, number | undefined][]) {
+    const paris = named("Paris and Rome", step, [[0, 5, "location", score], [10, 14, "location", score]]);
+    assert.equal(says(paris), "2 annotations, each the name of a place.");
+    assert.deepEqual(details(paris), ["Paris: a location", "Rome: a location"]);
+  }
 });
 
 test("the layers table: written by, version, model, annotations and made from for every layer", () => {

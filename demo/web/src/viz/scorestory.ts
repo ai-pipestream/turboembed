@@ -8,6 +8,7 @@
 
 import { LayerWireStatus, type TypedAnnotation, type TypedDocumentResult } from "../gen/turbo_typed_annotations_pb.js";
 import { list } from "./cutstory.js";
+import { isDoubtful } from "./entities.js";
 import { spanDecoder } from "./units.js";
 
 /** How each layer is drawn; a layer this module does not know is `other`. */
@@ -53,6 +54,8 @@ export interface Item {
   height?: number;
   /** A vector's stripes, each from 0 (lightest) to 1 (darkest) over the whole layer. */
   shades?: number[];
+  /** The score of a doubtful name (`isDoubtful` of entities.ts); no other item has it. */
+  lowScore?: number;
 }
 
 export interface Lane {
@@ -187,7 +190,7 @@ function lanesOf(input: ScoreInput): Lane[] {
     const layer = typed.find((l) => l.instance === fact.instance) ?? typed[0];
     const items: Item[] = status
       ? []
-      : (layer?.annotations ?? []).map((a, i) => ({ i, start: a.spans[0]?.start ?? 0, end: a.spans[a.spans.length - 1]?.end ?? 0, row: 0, value: a.value }));
+      : (layer?.annotations ?? []).map((a, i) => ({ i, start: a.spans[0]?.start ?? 0, end: a.spans[a.spans.length - 1]?.end ?? 0, row: 0, value: a.value, ...(isDoubtful(fact.annotator, a.probability) ? { lowScore: a.probability } : {}) }));
     return { id: fact.layer, instance: fact.instance, kind, annotator: fact.annotator, version: fact.version, model: fact.model, count: fact.items, status, reads: reads.get(fact.layer) ?? [], rows: 1, items };
   });
   for (const lane of lanes) {
@@ -263,6 +266,9 @@ export function cut(text: string): string {
   return chars.length > CUT_AT ? `${chars.slice(0, CUT_AT).join("")}...` : text;
 }
 
+/** How many names of a lane are read as places: its locations, without the doubtful ones. */
+const placesIn = (lane: Lane): number => lane.items.filter((it) => it.value.case === "entity" && it.value.value.kind === "location" && it.lowScore === undefined).length;
+
 /** What one annotation of a lane is, for the narration: a clause, or "" for a layer this module does not know. */
 export function whatItemIs(lane: Lane): string {
   switch (lane.kind) {
@@ -275,7 +281,7 @@ export function whatItemIs(lane: Lane): string {
     case "boundaries":
       return "the cost of a cut after a sentence";
     case "entities":
-      return lane.items.length && lane.items.every((it) => it.value.case === "entity" && it.value.value.kind === "location") ? "the name of a place" : "a name";
+      return lane.items.length && placesIn(lane) === lane.items.length ? "the name of a place" : "a name";
     case "subwords":
       return "a word, part of a word or punctuation, as the model reads it";
     case "chunks":
@@ -301,7 +307,9 @@ export function madeFrom(lane: Lane): string {
 export function laneSays(lane: Lane): string {
   const what = whatItemIs(lane);
   const count = plural(lane.count, "annotation", "annotations");
-  const items = !what ? `${count}.` : lane.count === 1 ? `${count}, ${what}.` : `${count}, each ${what}.`;
+  const places = what === "a name" ? placesIn(lane) : 0;
+  const some = places ? `, ${grouped(places)} of them read as ${places === 1 ? "a place" : "places"}` : "";
+  const items = !what ? `${count}.` : lane.count === 1 ? `${count}, ${what}.` : `${count}, each ${what}${some}.`;
   const first = lane.status ? `The step ${lane.annotator} did not write the layer ${lane.id}: its status is ${lane.status}, and its row is empty.` : `The step ${lane.annotator} wrote the layer ${lane.id}: ${items}`;
   return lane.reads.length ? `${first} It was made from ${madeFrom(lane)}.` : first;
 }
@@ -495,8 +503,9 @@ export function holdsOf(it: Item): string {
   switch (v.case) {
     case "structure":
     case "levelUnit":
-    case "entity":
       return article(v.value.kind);
+    case "entity":
+      return `${article(v.value.kind)}${it.lowScore === undefined ? "" : `, with a score of only ${it.lowScore.toFixed(2)}`}`;
     case "boundary":
       return `a cut here costs ${v.value.cost} (${v.value.reason})`;
     case "chunk":

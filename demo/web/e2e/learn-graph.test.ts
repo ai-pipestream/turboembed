@@ -755,6 +755,25 @@ test("each layer's frame says what an item of it is in the words of the lesson's
   });
 });
 
+test("a text with people in it: the frame of the names and their row of the layers table say how many are read as places, and the column details has the score of the doubtful ones", async () => {
+  await onLesson({ width: 1280, height: 900, reducedMotion: "reduce" }, async (page, { graph }) => {
+    await boxes(graph).fill("Alice was beginning to get very tired of reading. Mary Ann left Paris.");
+    await run(graph);
+    const layers = await htmlTable(layersTable(graph));
+    const E = layers.findIndex((r) => r[0] === "turbo:entities");
+    const frame = (await narrations(graph))[E + 1];
+    assert.ok(frame.startsWith("The step turbo-geo:names wrote the layer turbo:entities: 3 annotations, each a name, 1 of them read as a place. "), frame);
+    assert.equal(await pointedRow(page, layersTable(graph).locator("tbody tr"), E, pointed(graph)), frame);
+    assert.deepEqual((await htmlTable(itemsTable(graph))).map((r) => [r[1], r[2], r[4]]), [
+      ["0..5", "Alice", "a location, with a score of only 0.15"],
+      ["50..54", "Mary", "a location, with a score of only 0.15"],
+      ["64..69", "Paris", "a location"],
+    ]);
+    const [wide, room] = await itemsBox(graph).evaluate((b) => [b.scrollWidth, b.clientWidth]);
+    assert.ok(wide <= room, `the items table is ${wide} px wide in a box of ${room} px`);
+  });
+});
+
 test("the box of the text has its label as its name, the Model menu is named Model, and the slider's value text is the counter's words at the first, a middle and the last frame", async () => {
   await onLesson({ width: 1280, height: 900, reducedMotion: "reduce" }, async (_page, { graph }) => {
     const settings = graph.locator(".turbo-lines");

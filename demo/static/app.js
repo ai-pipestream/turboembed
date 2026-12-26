@@ -14969,7 +14969,7 @@ function lanesOf(input2) {
     const status3 = statusWords(fact.status);
     const typed2 = input2.typed.layers.filter((l) => l.id === fact.layer);
     const layer3 = typed2.find((l) => l.instance === fact.instance) ?? typed2[0];
-    const items = status3 ? [] : (layer3?.annotations ?? []).map((a2, i) => ({ i, start: a2.spans[0]?.start ?? 0, end: a2.spans[a2.spans.length - 1]?.end ?? 0, row: 0, value: a2.value }));
+    const items = status3 ? [] : (layer3?.annotations ?? []).map((a2, i) => ({ i, start: a2.spans[0]?.start ?? 0, end: a2.spans[a2.spans.length - 1]?.end ?? 0, row: 0, value: a2.value, ...isDoubtful(fact.annotator, a2.probability) ? { lowScore: a2.probability } : {} }));
     return { id: fact.layer, instance: fact.instance, kind, annotator: fact.annotator, version: fact.version, model: fact.model, count: fact.items, status: status3, reads: reads7.get(fact.layer) ?? [], rows: 1, items };
   });
   for (const lane2 of lanes) {
@@ -15032,6 +15032,7 @@ function cut(text) {
   const chars2 = [...text];
   return chars2.length > CUT_AT ? `${chars2.slice(0, CUT_AT).join("")}...` : text;
 }
+var placesIn2 = (lane2) => lane2.items.filter((it) => it.value.case === "entity" && it.value.value.kind === "location" && it.lowScore === void 0).length;
 function whatItemIs(lane2) {
   switch (lane2.kind) {
     case "structure":
@@ -15043,7 +15044,7 @@ function whatItemIs(lane2) {
     case "boundaries":
       return "the cost of a cut after a sentence";
     case "entities":
-      return lane2.items.length && lane2.items.every((it) => it.value.case === "entity" && it.value.value.kind === "location") ? "the name of a place" : "a name";
+      return lane2.items.length && placesIn2(lane2) === lane2.items.length ? "the name of a place" : "a name";
     case "subwords":
       return "a word, part of a word or punctuation, as the model reads it";
     case "chunks":
@@ -15065,7 +15066,9 @@ function madeFrom(lane2) {
 function laneSays(lane2) {
   const what = whatItemIs(lane2);
   const count7 = plural(lane2.count, "annotation", "annotations");
-  const items = !what ? `${count7}.` : lane2.count === 1 ? `${count7}, ${what}.` : `${count7}, each ${what}.`;
+  const places = what === "a name" ? placesIn2(lane2) : 0;
+  const some3 = places ? `, ${grouped(places)} of them read as ${places === 1 ? "a place" : "places"}` : "";
+  const items = !what ? `${count7}.` : lane2.count === 1 ? `${count7}, ${what}.` : `${count7}, each ${what}${some3}.`;
   const first3 = lane2.status ? `The step ${lane2.annotator} did not write the layer ${lane2.id}: its status is ${lane2.status}, and its row is empty.` : `The step ${lane2.annotator} wrote the layer ${lane2.id}: ${items}`;
   return lane2.reads.length ? `${first3} It was made from ${madeFrom(lane2)}.` : first3;
 }
@@ -15205,8 +15208,9 @@ function holdsOf(it) {
   switch (v.case) {
     case "structure":
     case "levelUnit":
-    case "entity":
       return article(v.value.kind);
+    case "entity":
+      return `${article(v.value.kind)}${it.lowScore === void 0 ? "" : `, with a score of only ${it.lowScore.toFixed(2)}`}`;
     case "boundary":
       return `a cut here costs ${v.value.cost} (${v.value.reason})`;
     case "chunk":
