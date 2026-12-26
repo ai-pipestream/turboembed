@@ -11,28 +11,63 @@ const MOST_WORDS: usize = 3;
 
 /// The words that say that the same amount follows, of which there has to
 /// be one where no bracket says it.
-const SAME: [&str; 14] = [
+const SAME: [&str; 19] = [
     "about",
     "almost",
     "approx",
     "approx.",
     "approximately",
     "around",
+    "close",
+    "converted",
+    "converts",
     "equal",
+    "equals",
     "equivalent",
     "i.e.",
     "nearly",
     "or",
     "roughly",
     "some",
+    "translates",
     "worth",
 ];
 /// The words that can stand beside them.
-const BESIDE: [&str; 12] =
-    ["a", "at", "currently", "is", "just", "less", "more", "over", "than", "then", "to", "under"];
+const BESIDE: [&str; 25] = [
+    "American",
+    "U.S.",
+    "US",
+    "a",
+    "at",
+    "currently",
+    "dollars",
+    "in",
+    "is",
+    "just",
+    "less",
+    "little",
+    "money",
+    "more",
+    "now",
+    "of",
+    "over",
+    "slightly",
+    "than",
+    "that",
+    "the",
+    "then",
+    "to",
+    "under",
+    "was",
+];
 /// Those of [`SAME`] that say so with a thing or nothing before them and no
 /// bracket (`the A$50 million deal, worth $38 million, is off`).
-const WORTH: [&str; 3] = ["equal", "equivalent", "worth"];
+const WORTH: [&str; 6] = ["converts", "equal", "equals", "equivalent", "translates", "worth"];
+/// The words behind such an amount that go on with what is paid
+/// (`C$50 million, or $38 million in cash`, `$38 million before tax`).
+const PAID: [&str; 6] = ["after", "before", "by", "from", "in", "to"];
+/// What can stand between such an amount and the end of its bracket.
+const TAX: [&str; 2] = ["after tax", "before tax"];
 /// The words of a rate or of money, behind `at` and `in`.
 const MONEY: [&str; 5] = ["currency", "dollars", "money", "rate", "rates"];
 /// Those of the day of the rate.
@@ -69,25 +104,28 @@ fn more(text: &str, amounts: &[Amount]) -> Option<usize> {
     let gap = gap(text, amounts)?;
     if let Some(open) = gap.rfind(['(', '[']) {
         let (before, inside) = (&gap[..open], &gap[open + 1..]);
+        let inside = inside.strip_prefix("which ").unwrap_or(inside);
         return (is_short(before) && joins(inside)).then(|| in_brackets(text, amounts)).flatten();
     }
     let rest = &text[amounts[1].span.end as usize..];
     let trimmed = gap.trim();
     let same = match trimmed {
-        "=" | "\u{2248}" => true,
-        "/" => ends(rest),
+        "=" | "\u{2248}" | "/" => true,
         // `A$50 - $60` is a range.
         "-" | "\u{2013}" | "\u{2014}" => trimmed != gap && rest.trim_start().starts_with(trimmed),
         _ => {
-            let (thing, words) = trimmed.split_once(',').unwrap_or(("", trimmed));
+            // A dash stands for a comma (`C$50 million - about $38 million -`).
+            let dash = trimmed.strip_prefix(['-', '\u{2013}', '\u{2014}']);
+            let split = dash.map(|words| ("", words)).or_else(|| trimmed.split_once(','));
+            let (thing, words) = split.unwrap_or(("", trimmed));
             let words = words.trim_start();
             let first = words.split_whitespace().next().unwrap_or_default();
-            let (which, words) = words.strip_prefix("which ").map_or((false, words), |words| (true, words));
             // `A$50 or $60` are two amounts, and so are `A$50, or $2 a day`.
-            let comma = trimmed.starts_with(',') && (which || has(words, &SAME));
-            let or = first == "or" && has(&words["or".len()..], &SAME);
+            let says = has(words, &SAME) || words.starts_with("which ") || words == "that is";
+            let comma = split.is_some() && thing.is_empty() && says;
+            let is = ["is", "or", "was"].contains(&first) && has(&words[first.len()..], &SAME);
             let thing = has(words, &WORTH) && is_short(thing);
-            (comma || or || thing) && joins(words) && ends(rest)
+            (comma || is || thing) && joins(words.strip_prefix("which ").unwrap_or(words)) && ends(rest)
         }
     };
     same.then_some(1)
@@ -103,7 +141,11 @@ fn gap<'t>(text: &'t str, amounts: &[Amount]) -> Option<&'t str> {
 /// `amounts`, when it has these and nothing else (`(EUR 30 million, $38
 /// million)`), so that it closes behind the last one.
 fn in_brackets(text: &str, amounts: &[Amount]) -> Option<usize> {
-    let closes = |rest: &str| rest.trim_start().starts_with([')', ']']);
+    let closes = |rest: &str| {
+        let words = rest.trim_start_matches([' ', ',']);
+        let rest = TAX.iter().find_map(|tax| words.strip_prefix(tax)).unwrap_or(rest);
+        rest.trim_start().starts_with([')', ']'])
+    };
     for last in 1..amounts.len() {
         let rest = &text[amounts[last].span.end as usize..];
         if closes(rest) || of_money(rest).is_some_and(closes) {
@@ -127,7 +169,7 @@ fn is_short(before: &str) -> bool {
 
 /// Whether `words` say nothing but that the next amount is the same one.
 fn joins(words: &str) -> bool {
-    let of_sign = |c: char| matches!(c, '~' | '=' | '\u{2248}' | ',');
+    let of_sign = |c: char| matches!(c, '~' | '=' | '\u{2248}' | ',' | ':');
     let mut words = words.split(|c: char| c.is_whitespace() || of_sign(c)).filter(|w| !w.is_empty());
     words.all(|word| SAME.contains(&word) || BESIDE.contains(&word))
 }
@@ -137,9 +179,11 @@ fn has(words: &str, of: &[&str]) -> bool {
 }
 
 /// Whether an amount ends what is said of it with `rest` behind it: no word
-/// follows but those of a rate (`$38 million at the current rate`).
+/// follows but those of a rate (`$38 million at the current rate`) and of a
+/// payment ([`PAID`]).
 fn ends(rest: &str) -> bool {
-    !rest.trim_start().starts_with(char::is_alphanumeric) || of_money(rest).is_some()
+    let word = rest.trim_start().split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    word.is_empty() || PAID.contains(&word) || of_money(rest).is_some()
 }
 
 /// The text behind the words of a rate or of money that `rest` starts with
