@@ -131,6 +131,14 @@ pub(crate) fn hash_location_types(seed: u64, location_types: &HashSet<String>) -
 
 /// Resolves location entities from `turbo:entities` into `turbo:locations`
 /// (`opennlp.tools.geo.GeocodeAnnotator`).
+///
+/// It takes every location entity for a place and does not look at the
+/// entity's score. The names of [`NameAnnotator`](crate::NameAnnotator) it is
+/// given must therefore have a score of [`PLACE_SCORE`](crate::PLACE_SCORE)
+/// or more, as with [`NamePolicy::Prose`](crate::NamePolicy::Prose) and no
+/// further call; with the doubtful ones among them, the family name of
+/// `Kevin Windsor` is resolved to the city in Canada. Leave out what another
+/// name finder is not sure of before this step too.
 pub struct GeocodeAnnotator<G> {
     geocoder: G,
     location_types: HashSet<String>,

@@ -297,6 +297,12 @@ impl Entities {
         <Self as turbo_analysis::FilterableLayer>::retain_indices(self, &kept)
     }
 
+    /// Whether entity `i` has a score and it is less than `least`. A score
+    /// of 0 is what a recognizer without scores writes, so it is never less.
+    pub fn is_below(&self, i: usize, least: f64) -> bool {
+        self.score[i] > 0.0 && self.score[i] < least
+    }
+
     /// Concept IRI carried by entity `i`'s label, when present.
     pub fn iri(&self, i: Ix<Entities>) -> Option<&str> {
         self.kinds.iri(self.kind[i.get()])

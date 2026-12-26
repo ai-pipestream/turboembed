@@ -356,7 +356,8 @@ A device that does not answer at all takes long to fail
 ([hailo.md](hailo.md) has the times for a Hailo). That delays the health
 answers, and other models on that device wait meanwhile. So after an own
 pass that failed, the server leaves the model alone for four times as long
-as the pass took, or until a call to it succeeds.
+as the pass took, or until a call to it succeeds and the calls after that
+one do too.
 
 The server's own pass takes a session as soon as the call that has it is
 done, ahead of the calls that wait. A `ModelInfer` that finds no other

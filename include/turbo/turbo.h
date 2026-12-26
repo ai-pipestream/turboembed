@@ -1038,8 +1038,9 @@ void    turbo_result_release(turbo_result *r);
 #define TURBO_PII_REJECT_LABEL_REQUIRED 1
 #define TURBO_PII_REJECT_THRESHOLD      2
 /* A candidate that yielded to the other side's reading of its span.
- * Three uses share this reason: the third is told apart by its rule
- * detector and missing score. The first two are both scored model
+ * Four uses share this reason: the third and the fourth are told apart
+ * from the others by their rule detector and missing score, and from
+ * each other by their kind. The first two are both scored model
  * candidates, and the answer does not always separate them: the
  * first overlapped a rule mention when it was decided, but that
  * mention can itself end allow-suppressed, leaving no overlapping
@@ -1053,7 +1054,10 @@ void    turbo_result_release(turbo_result *r);
  * rule found (an unscored rule row that no following state or
  * preceding city label anchors) that lies inside a person span of
  * the model: the city yields to that person candidate, which can
- * itself end allow-suppressed. */
+ * itself end allow-suppressed. Fourth, a phone whose digits are those of
+ * a person's number that a rule found, and a payment card, a passport
+ * number or a street of the second pass where the first has its own
+ * reading of that kind. */
 #define TURBO_PII_REJECT_RULE_PRECEDENCE 3
 
 /* Stable PII kind ids, the same numbers as the Rust kind registry, the
@@ -1106,6 +1110,15 @@ void    turbo_result_release(turbo_result *r);
 #define TURBO_PII_KIND_STATE              43
 #define TURBO_PII_KIND_COUNTY             44
 #define TURBO_PII_KIND_CITY               45
+#define TURBO_PII_KIND_PASSPORT_NUMBER    46
+#define TURBO_PII_KIND_PL_PESEL           47
+#define TURBO_PII_KIND_SE_PERSONNUMMER    48
+#define TURBO_PII_KIND_DK_CPR             49
+#define TURBO_PII_KIND_NO_FODSELSNUMMER   50
+#define TURBO_PII_KIND_FI_HENKILOTUNNUS   51
+#define TURBO_PII_KIND_NL_BSN             52
+#define TURBO_PII_KIND_IT_CODICE_FISCALE  53
+#define TURBO_PII_KIND_CZ_RODNE_CISLO     54
 
 /* The numeric kind of a custom PII kind is TURBO_PII_KIND_CUSTOM_BASE + i
  * for entry i of its layer's custom-kind table, the binary layer codec's

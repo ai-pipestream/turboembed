@@ -7,6 +7,14 @@
 //! name strictly inside a span an allow rule suppressed is part of that
 //! allowed name (`Paulo` in an allowed `São Paulo`), so the same rule
 //! suppresses it; other kinds nested there stay.
+//!
+//! The rules come in two passes. The first is every kind but the numbers a
+//! register gives a person, with the labels of
+//! [`crate::window::first_labels`]. The second adds those numbers, the labels
+//! and the streets of Polish, Czech and the northern languages, and phones of
+//! eight and nine digits. It only adds: an added candidate hides none of the
+//! first pass, and one candidate of that pass gives way, a phone whose digits
+//! are those of a person's number ([`Hits::gives_way`]).
 
 use std::fmt;
 use std::ops::Range;
@@ -17,10 +25,12 @@ use turbo_analysis_layers::{
     PiiDisposition, PiiEvidence, PiiKind, PiiMention, PiiScore, RejectReason, mention_order,
 };
 
-use crate::window::{LabelPolicy, WindowConfig};
+use crate::window::{LabelPolicy, WindowConfig, is_added_label};
 
+mod added;
 mod sink;
 
+pub(crate) use added::Taken;
 pub use sink::PiiSink;
 
 /// Why a candidate handed to [`PiiSink`] was refused.
@@ -80,7 +90,22 @@ struct Hit {
     score: Option<PiiScore>,
     normalized: Range<u32>,
     rejected: Option<RejectReason>,
+    rank: Rank,
 }
+
+/// Who found a candidate. One is dropped inside a longer one only where that
+/// one is of the same rank or an earlier one.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    /// The first pass.
+    First,
+    /// The second pass, as the number a register gives a person.
+    Person,
+    /// The second pass as anything else, or a model.
+    Added,
+}
+
+const RANKS: usize = 3;
 
 /// The candidates of one text: the scanners append, [`Hits::resolve`]
 /// orders them and decides each one.
@@ -91,6 +116,10 @@ pub(crate) struct Hits {
     facts: Vec<PiiEvidence>,
     detectors: PiiDetectors,
     current: PiiDetectorRef,
+    /// Whether the second pass runs.
+    second_pass: bool,
+    /// The rank of the candidates added now.
+    rank: Rank,
 }
 
 impl Default for Hits {
@@ -101,6 +130,8 @@ impl Default for Hits {
             facts: Vec::new(),
             detectors: PiiDetectors::new(),
             current: PiiDetectorRef::new(0),
+            second_pass: false,
+            rank: Rank::First,
         }
     }
 }
@@ -168,6 +199,7 @@ impl Hits {
             score,
             normalized: from..to,
             rejected: None,
+            rank: self.rank,
         });
         true
     }
@@ -240,14 +272,23 @@ impl Hits {
     /// a `Required` or `Boosts` policy is checked against the window, a
     /// found label is recorded as a fact, and under `Required` a candidate
     /// without one is rejected. Nothing here reads a tier or a flag an
-    /// extractor set.
-    pub(crate) fn apply_label_policy(&mut self, text: &str, window: &WindowConfig) {
-        for h in &mut self.hits {
+    /// extractor set. Those before `from` keep what an earlier call decided.
+    pub(crate) fn apply_label_policy(&mut self, from: usize, text: &str, window: &WindowConfig) {
+        let second_pass = self.second_pass;
+        for h in &mut self.hits[from..] {
             let policy = window.policy(h.kind);
             if policy == LabelPolicy::None {
                 continue;
             }
-            match window.find_label(text, Span::new(h.start, h.end), h.kind) {
+            let span = Span::new(h.start, h.end);
+            let found = window.find_label(text, span, h.kind);
+            // A label of the second pass makes no candidate of the first.
+            let added = found.is_some_and(|f| is_added_label(h.kind, f.phrase));
+            let found = found.filter(|_| second_pass || !added);
+            if added && policy == LabelPolicy::Required {
+                h.rank = Rank::Added;
+            }
+            match found {
                 Some(found) => h.label = Some(PiiEvidence::Label { span: found.span, phrase: found.phrase }),
                 None if policy == LabelPolicy::Required => h.rejected = Some(RejectReason::LabelRequired),
                 None => {}
@@ -276,7 +317,8 @@ impl Hits {
     /// candidate with its decision to `candidates`. Equal mentions share a
     /// span, so they sit in one run of that span. When `keep_nested` is
     /// `false`, any candidate whose span lies strictly inside an earlier,
-    /// longer mention's span is dropped, and a person's name strictly inside
+    /// longer mention's span is dropped, unless that one has a later
+    /// [`Rank`], and a person's name strictly inside
     /// an earlier span an allow rule suppressed is suppressed by the same
     /// rule. `allow(kind, start, end, normalized)` names the allow rule that
     /// suppresses a mention. Both layers take this run's tables.
@@ -287,11 +329,12 @@ impl Hits {
         out: &mut Pii,
         candidates: &mut PiiCandidates,
     ) {
-        self.hits.sort_by_key(|h| mention_order(h.start, h.end, h.kind));
+        self.hits.sort_by_key(|h| (mention_order(h.start, h.end, h.kind), h.rank));
         out.detectors = self.detectors.clone();
         candidates.detectors = self.detectors.clone();
         let mut run_start = 0;
-        let mut outer: Option<(u32, u32, Ix<Pii>)> = None;
+        // The mention reaching furthest so far, of each rank and those before.
+        let mut outer: [Option<(u32, u32, Ix<Pii>)>; RANKS] = [None; RANKS];
         // The allowed span reaching furthest so far, with its candidate row.
         let mut allowed: Option<(u32, u32, u32)> = None;
         let mut facts = Vec::new();
@@ -305,8 +348,8 @@ impl Hits {
             self.evidence(h, &mut facts);
             let disposition = if let Some(reason) = h.rejected {
                 PiiDisposition::RejectedByRule { reason }
-            } else if let Some(mention) =
-                outer.filter(|&(os, oe, _)| !keep_nested && strictly_inside((os, oe), (h.start, h.end)))
+            } else if let Some(mention) = outer[h.rank as usize]
+                .filter(|&(os, oe, _)| !keep_nested && strictly_inside((os, oe), (h.start, h.end)))
             {
                 PiiDisposition::NestedIn { mention: mention.2 }
             } else if let Some((_, _, owner)) = allowed.filter(|&(os, oe, _)| {
@@ -328,6 +371,12 @@ impl Hits {
                         allowed = Some((h.start, h.end, candidates.len() as u32));
                     }
                     PiiDisposition::AllowedByRule { scope, rule }
+                } else if self.gives_way(i, run_start, |q| {
+                    let hidden = outer[q.rank as usize].filter(|_| !keep_nested);
+                    !hidden.is_some_and(|(os, oe, _)| strictly_inside((os, oe), (q.start, q.end)))
+                        && allow(q.kind, q.start, q.end, self.normalized(q)).is_none()
+                }) {
+                    PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence }
                 } else {
                     let mention = out.push(PiiMention {
                         span: Span::new(h.start, h.end),
@@ -338,8 +387,10 @@ impl Hits {
                         normalized: value,
                     });
                     became[i] = Some(mention);
-                    if outer.is_none_or(|(_, oe, _)| h.end > oe) {
-                        outer = Some((h.start, h.end, mention));
+                    for outer in &mut outer[h.rank as usize..] {
+                        if outer.is_none_or(|(_, oe, _)| h.end > oe) {
+                            *outer = Some((h.start, h.end, mention));
+                        }
                     }
                     PiiDisposition::Kept { mention }
                 }

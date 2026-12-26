@@ -1,10 +1,12 @@
 //! Network addresses, `NetworkPiiExtractor`: dotted decimal IPv4, the
 //! RFC 4291 text form of IPv6 with an optional IPv4 tail, and 48-bit MAC
 //! addresses as six pairs split by `:` or `-` or three quads split by
-//! `.`. The MAC scan runs first, then IPv6, then IPv4, as in the Java.
+//! `.`. Four numbers that the text calls a version or a section are no
+//! IPv4 address ([`super::dotted`]). The MAC scan runs first, then IPv6, then IPv4, as in the Java.
 
 use turbo_analysis_layers::{PiiEvidence, PiiKind, PiiKinds};
 
+use super::dotted::is_version_or_section;
 use crate::hits::Hits;
 use crate::text::{before, hex_value, letter_or_digit, on_end_before, on_number_start, on_word_start};
 
@@ -46,7 +48,9 @@ fn scan_ipv4(text: &str, hits: &mut Hits) {
     let mut i = 0;
     while i < b.len() {
         let end = if b[i].is_ascii_digit() && on_number_start(text, i) && !continues_dotted_value(text, i) {
-            parse_ipv4(b, i, &mut octets).filter(|&end| on_end_before(text, end, b'.') && !reserved_ipv4(&octets))
+            parse_ipv4(b, i, &mut octets).filter(|&end| {
+                on_end_before(text, end, b'.') && !reserved_ipv4(&octets) && !is_version_or_section(text, i, end)
+            })
         } else {
             None
         };

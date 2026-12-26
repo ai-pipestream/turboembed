@@ -22,7 +22,7 @@ fn candidates_record_every_decision_with_its_rule_and_no_values() {
     // is allowed by the kind list's second term, the e-mail by the global
     // pattern, the card by the global first term; "card" nests the phone
     // and the SIN-shaped number has no label.
-    let text = "NHS 943 476 5919, mail help@example.com, card 4111 1111 1111 1111, ID 046 454 286, Palantir.";
+    let text = "Patient 943 476 5919, mail help@example.com, card 4111 1111 1111 1111, ID 046 454 286, Palantir.";
     let detector = PiiDetector::pack(Pack::AllStructured)
         .with_custom_kinds(test_kinds())
         .with_deny_list(DenyList::from_terms(codename, ["Gotham", "Palantir"]).unwrap())

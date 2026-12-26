@@ -188,7 +188,10 @@ pub(crate) fn project_entities(cx: &SearchProjCx<'_>) -> Result<SearchEntityPola
             aligned_key::<LinkedEntities>(cx.doc, key).and_then(|k| cx.kept_key(&Key::<LinkedEntities>::named(k.name)));
         let view = ents.spans.view();
         let view_text = cx.doc.text(view);
-        for i in 0..ents.len() {
+        // An index has the names that are read as places, not those that the
+        // place-name step doubts, which the document keeps with their score.
+        let least = turbo_analysis_layers::least_entity_score(cx.doc, key);
+        for i in (0..ents.len()).filter(|&i| !ents.is_below(i, least)) {
             let ix = Ix::new(i as u32);
             let span = ents.spans.get(ix);
             let (span_start, span_end) = cx.map_to_wire(view, span)?;

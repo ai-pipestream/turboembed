@@ -101,7 +101,7 @@ impl Annotator for PosTagger {
     }
 
     fn config_hash(&self) -> u64 {
-        config(&self.run)
+        Fnv1a::new().u64(config(&self.run)).str(multi::READS_MARKS).finish()
     }
 }
 

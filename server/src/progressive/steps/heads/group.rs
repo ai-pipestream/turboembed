@@ -18,9 +18,11 @@
 //! rows, and later steps over the same view and tokens reuse the cache.
 //! The V1 source sentence head reads its private source token stream,
 //! leaving the lexical read for other heads unchanged. The other
-//! exception is the read of the syntactic words (word_read.rs):
-//! where the split head's words differ from the tokens, the tagging
-//! heads read those sequences again by their words.
+//! exception is the read of the syntactic words (word_read.rs), which the
+//! part-of-speech, morphology, lemma and dependency heads share: the split
+//! head's words, or with no split head the tokens and the punctuation they
+//! leave out. Where those differ from the tokens and another head reads
+//! the tokens, the sentence is read once for each.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};

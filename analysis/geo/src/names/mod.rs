@@ -31,11 +31,22 @@
 //! byte slice or a mapped file, so a catalog of millions of names starts
 //! without rebuilding its automaton; [`NameAnnotator`] writes the matches
 //! as location entities for [`GeocodeAnnotator`](crate::GeocodeAnnotator)
-//! and [`GeoEntityLinker`](crate::GeoEntityLinker).
+//! and [`GeoEntityLinker`](crate::GeoEntityLinker). In running text most of
+//! the matches are words, letters and first names; [`NamePolicy::Prose`]
+//! and [`NameFinder::find_in_prose`] leave those out, and give each name a
+//! score, by which a caller tells the doubtful ones from the places. Where a
+//! place's name is a part of an organisation's or a person's, they give that
+//! longer name too ([`NameKind`]); one without a place in it they do not see.
+//! The annotator writes only the places unless it is asked for the rest.
 
 mod annotate;
+mod common_words;
+mod prose;
 
 pub use annotate::NameAnnotator;
+pub use common_words::is_common_word_or_name;
+pub use prose::NamePolicy;
+pub use turbo_analysis_layers::{PLACE_SCORE, least_entity_score};
 
 use std::fmt;
 
@@ -75,11 +86,42 @@ fn itoa(mut n: u32, buf: &mut [u8; 10]) -> &str {
     std::str::from_utf8(&buf[i..]).unwrap()
 }
 
-/// One place name found in a text: its bytes and the key it folds to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// What a [`NameMatch`] names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NameKind {
+    Location,
+    /// An organisation with the name of a place in its own.
+    Organization,
+    /// A person with the name of a place in theirs.
+    Person,
+}
+
+impl NameKind {
+    /// The kind as entities have it, in the words of the name finders of
+    /// this repository.
+    pub fn label(self) -> &'static str {
+        match self {
+            NameKind::Location => "location",
+            NameKind::Organization => "organization",
+            NameKind::Person => "person",
+        }
+    }
+}
+
+/// One name found in a text: its bytes, and the key that the place's name
+/// folds to.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NameMatch {
     pub span: Span,
+    /// The key of the place, also when the match is the longer name around it.
     pub key: EntryIx,
+    /// [`NameKind::Location`], but for the longer names that
+    /// [`NameFinder::find_in_prose`] finds around a place.
+    pub kind: NameKind,
+    /// How often a name that the text uses like this one is a place, from 0
+    /// to 1, when [`NameFinder::find_in_prose`] found it. The other finders
+    /// read no more than the name and give 0.
+    pub score: f64,
 }
 
 /// Why a name image was refused.
@@ -118,6 +160,11 @@ pub struct NameScratch {
     glossary: Scratch,
     candidates: Vec<Candidate>,
     matches: Vec<GlossaryMatch>,
+    /// The keys of one word that the text writes in lower case.
+    lower: Vec<EntryIx>,
+    /// What the text says of each candidate.
+    verdicts: Vec<prose::Verdict>,
+    chosen: prose::Chosen,
 }
 
 impl NameScratch {
@@ -158,8 +205,8 @@ impl<'a> NameFinder<'a> {
     /// (by start, then end).
     pub fn find_all(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
         let first = out.len();
-        self.hits(text, scratch, |span, key| out.push(NameMatch { span, key }));
-        out[first..].sort_unstable();
+        self.hits(text, scratch, |span, key| out.push(NameMatch { span, key, kind: NameKind::Location, score: 0.0 }));
+        out[first..].sort_unstable_by_key(|m| (m.span, m.key));
     }
 
     /// Appends to `out` the names in `text` without overlaps: those of
@@ -171,7 +218,30 @@ impl<'a> NameFinder<'a> {
         self.hits(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
         scratch.matches.clear();
         select(&mut candidates, &mut scratch.matches);
-        out.extend(scratch.matches.iter().map(|m| NameMatch { span: m.span, key: m.entry }));
+        out.extend(scratch.matches.iter().map(|m| NameMatch {
+            span: m.span,
+            key: m.entry,
+            kind: NameKind::Location,
+            score: 0.0,
+        }));
+        scratch.candidates = candidates;
+    }
+
+    /// Appends to `out` the names in running text ([`NamePolicy::Prose`])
+    /// with their scores, in text order (by start, then end). The locations
+    /// do not overlap: the places, with a score of [`PLACE_SCORE`] or more,
+    /// are selected first, as [`NameFinder::find`] selects, and a doubtful
+    /// name comes only where it overlaps none of them. A word that is no name
+    /// covers none beside or inside it. The names of organisations and
+    /// persons do not overlap one another, and each has a location inside
+    /// its span, or over the same words.
+    pub fn find_in_prose(&self, text: &str, scratch: &mut NameScratch, out: &mut Vec<NameMatch>) {
+        let mut candidates = std::mem::take(&mut scratch.candidates);
+        candidates.clear();
+        self.hits(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
+        self.possessives(text, scratch, |span, entry| candidates.push(Candidate { span, tokens: 0, entry }));
+        prose::read_names(self, text, &mut candidates, &mut scratch.lower, &mut scratch.verdicts);
+        prose::select(text, &candidates, &scratch.verdicts, &mut scratch.chosen, out);
         scratch.candidates = candidates;
     }
 
@@ -197,5 +267,38 @@ impl<'a> NameFinder<'a> {
                 hit(Span::new(spans[i as usize - 1].start, spans[j as usize - 1].end), key);
             }
         });
+    }
+
+    /// Calls `hit` with the names that end before a possessive `'s` of
+    /// `text`, which [`hits`](NameFinder::hits) folded last (`Oslo` in
+    /// `Oslo's`), and which UAX #29 keeps in one word with the name. A key
+    /// that holds the `'s` itself (`St. John's`) is a hit of its own already.
+    ///
+    /// The mark is read in the text as well as in its fold, each at its own
+    /// length: a fold makes an `s` of other letters too (`ś`, `ş`), which
+    /// are no possessive and take more bytes than the `s` they fold to.
+    fn possessives(&self, text: &str, scratch: &mut NameScratch, mut hit: impl FnMut(Span, EntryIx)) {
+        /// The words before the last one that a scan starts at, more than
+        /// a name holds.
+        const WORDS_BEFORE: usize = 8;
+        let s = &mut *scratch;
+        for t in 0..s.spans.len() {
+            let written = &text[s.spans[t].range()];
+            let Some(name) = written.strip_suffix(['s', 'S']).and_then(|w| w.strip_suffix(['\'', '\u{2019}'])) else {
+                continue;
+            };
+            let word = &s.folded[s.starts[t] as usize..s.ends[t] as usize];
+            let Some(stem) = word.strip_suffix("'s").or_else(|| word.strip_suffix("\u{2019}s")) else { continue };
+            let end = s.spans[t].start + name.len() as u32;
+            let from = s.starts[t.saturating_sub(WORDS_BEFORE)] as usize;
+            let to = s.starts[t] as usize + stem.len();
+            let (spans, start_at) = (&s.spans, &s.start_at);
+            self.matcher.scan(&s.folded[from..to], &mut s.glossary, |h, key| {
+                let i = start_at[from + h.start as usize];
+                if i > 0 && from + h.end as usize == to {
+                    hit(Span::new(spans[i as usize - 1].start, end), key);
+                }
+            });
+        }
     }
 }

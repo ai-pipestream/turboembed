@@ -66,7 +66,10 @@
 //!   `9a22f0d3f44cda36677829328fe2642750114d57` (January 2025, after
 //!   release 2.2.0 and before 3.0.0). Later Snowball releases changed
 //!   several algorithms, so OpenNLP's stems differ from current Snowball's
-//!   for some words; `README.md` lists how many per language.
+//!   for some words. French and Italian do not follow OpenNLP here: they
+//!   are the algorithms of Snowball 3.2.1, which take an elided article or
+//!   pronoun off, so `l'éléphant` has the stem of `éléphant`
+//!   (`snowball/README.md`).
 //! - The French light and minimal stemmers drop the second of two equal
 //!   letters with `Character.isLetter` on a code unit; every other rule of
 //!   the light stemmers compares fixed letters.

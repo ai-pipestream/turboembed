@@ -232,7 +232,9 @@ pub(crate) fn collect_occurrences<'a>(
     {
         entities.check().map_err(|detail| Error::Annotator { annotator, detail })?;
         push_read(&mut reads, Key::<Entities>::DEFAULT.id());
-        for i in 0..entities.len() {
+        // The place-name step reports the names it doubts as well.
+        let least = turbo_analysis_layers::least_entity_score(doc, Key::<Entities>::DEFAULT.id());
+        for i in (0..entities.len()).filter(|&i| !entities.is_below(i, least)) {
             let ix = Ix::<Entities>::new(i as u32);
             let Some((fragments, envelope, surface)) =
                 project_occurrence_spans(annotator, doc, &entities.spans, ix, view)?

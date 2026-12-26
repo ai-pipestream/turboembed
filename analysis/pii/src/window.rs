@@ -12,9 +12,11 @@
 //! multi-word phrases (`social insurance number`, `social insurance no`).
 //!
 //! By default (when no caller override is set for the kind),
-//! [`PiiKind::CaSin`], [`PiiKind::Imei`], and [`PiiKind::Bic`] use
-//! [`has_strict_prefix_label`] to preserve OpenNLP's `LabeledPiiExtractor`
-//! rule. Configuring [`crate::PiiDetector::with_label_window`],
+//! [`PiiKind::CaSin`] and [`PiiKind::Bic`] use [`has_strict_prefix_label`]
+//! to preserve OpenNLP's `LabeledPiiExtractor` rule. [`PiiKind::Imei`]
+//! starts from that rule too and also takes `IMEI` elsewhere in the
+//! sentence (`My IMEI is ...`), because its fifteen digits are a payment
+//! card's as well and have to be told from one. Configuring [`crate::PiiDetector::with_label_window`],
 //! [`crate::PiiDetector::with_extra_label`], or
 //! [`crate::PiiDetector::with_label_policy`] on `CaSin`, `Imei`, or `Bic`
 //! switches that kind onto the general bidirectional `N`-word UAX #29 window.
@@ -38,7 +40,7 @@ use crate::text::{before, letter_or_digit, on_word_start, whitespace};
 pub const DEFAULT_WINDOW_WORDS: usize = 4;
 
 const SIN_STRICT_LABELS: [&[u8]; 3] = [b"social insurance number", b"social insurance no", b"sin"];
-const IMEI_STRICT_LABELS: [&[u8]; 1] = [b"imei"];
+const IMEI_STRICT_LABELS: [&[u8]; 4] = [b"imei", b"imei number", b"imei no", b"imei code"];
 const BIC_STRICT_LABELS: [&[u8]; 6] = [b"bic/swift", b"swift/bic", b"bic code", b"swift code", b"swift", b"bic"];
 
 /// How a [`PiiKind`] uses context labels within its word window.
@@ -65,18 +67,32 @@ impl LabelPolicy {
 }
 
 mod labels;
+mod long_words;
+mod named;
+mod near;
+mod passes;
+mod plain;
+mod sentence;
 
 use labels::default_label_phrases;
 pub use labels::default_labels;
+pub(crate) use long_words::keep as keep_long_words;
+pub(crate) use named::{Named, named_despite, named_in_sentence};
+pub(crate) use near::{TenDigits, find_imei_label, is_one_of, phone_or_nhs, word_in_front};
+use passes::{first_label_phrases, split_label_phrases};
+pub(crate) use passes::{first_labels, is_added_label};
+pub(crate) use sentence::{starts_a_date, word_right_before};
 
 /// Default context-word window width (`N` words on either side) for `kind`:
 /// 1 for the strict-prefix kinds, 2 for passports and driver's licences
 /// (bare digit shapes, so a label further off more likely names another
-/// number), and [`DEFAULT_WINDOW_WORDS`] for the rest.
+/// number), 3 for Danish, Dutch and Polish person numbers (`Mit CPR-nummer er`), and
+/// [`DEFAULT_WINDOW_WORDS`] for the rest.
 pub const fn default_window(kind: PiiKind) -> usize {
     match kind {
         PiiKind::CaSin | PiiKind::Imei | PiiKind::Bic => 1,
-        PiiKind::UsPassport | PiiKind::UsDriversLicence => 2,
+        PiiKind::UsPassport | PiiKind::PassportNumber | PiiKind::UsDriversLicence => 2,
+        PiiKind::DkCpr | PiiKind::NlBsn | PiiKind::PlPesel => 3,
         _ => DEFAULT_WINDOW_WORDS,
     }
 }
@@ -85,21 +101,32 @@ pub const fn default_window(kind: PiiKind) -> usize {
 /// [`PiiKind::CaSin`], [`PiiKind::Imei`], and [`PiiKind::Bic`],
 /// [`LabelPolicy::Boosts`] for [`PiiKind::Vin`],
 /// [`PiiKind::TrackingNumber`], [`PiiKind::UsEin`] and [`PiiKind::UsZip`],
-/// [`LabelPolicy::Required`] also for [`PiiKind::UsPassport`] and
-/// [`PiiKind::UsDriversLicence`], and [`LabelPolicy::None`] for all other
-/// kinds.
+/// [`LabelPolicy::Required`] also for [`PiiKind::UsPassport`],
+/// [`PiiKind::PassportNumber`], [`PiiKind::UsDriversLicence`],
+/// [`PiiKind::DkCpr`], [`PiiKind::NlBsn`] and [`PiiKind::PlPesel`],
+/// [`LabelPolicy::Boosts`] for the other numbers a register gives a person
+/// ([`PiiKind::SePersonnummer`], [`PiiKind::NoFodselsnummer`],
+/// [`PiiKind::FiHenkilotunnus`], [`PiiKind::ItCodiceFiscale`],
+/// [`PiiKind::CzRodneCislo`]), and [`LabelPolicy::None`] for all other kinds.
 pub const fn default_policy(kind: PiiKind) -> LabelPolicy {
     match kind {
         PiiKind::CaSin | PiiKind::Imei | PiiKind::Bic => LabelPolicy::Required,
-        PiiKind::UsPassport | PiiKind::UsDriversLicence => LabelPolicy::Required,
+        PiiKind::UsPassport | PiiKind::PassportNumber | PiiKind::UsDriversLicence => LabelPolicy::Required,
+        PiiKind::DkCpr | PiiKind::NlBsn | PiiKind::PlPesel => LabelPolicy::Required,
         PiiKind::Vin | PiiKind::TrackingNumber | PiiKind::UsEin | PiiKind::UsZip => LabelPolicy::Boosts,
+        PiiKind::SePersonnummer
+        | PiiKind::NoFodselsnummer
+        | PiiKind::FiHenkilotunnus
+        | PiiKind::ItCodiceFiscale
+        | PiiKind::CzRodneCislo => LabelPolicy::Boosts,
         _ => LabelPolicy::None,
     }
 }
 
 /// OpenNLP `LabeledPiiExtractor` strict prefix check used by default for
-/// [`PiiKind::CaSin`], [`PiiKind::Imei`], and [`PiiKind::Bic`] when no caller
-/// window override is configured on [`crate::PiiDetector`].
+/// [`PiiKind::CaSin`] and [`PiiKind::Bic`], and first of all for
+/// [`PiiKind::Imei`], when no caller window override is configured on
+/// [`crate::PiiDetector`].
 pub fn has_strict_prefix_label(text: &str, start: usize, kind: PiiKind) -> bool {
     find_strict_prefix_label(text, start, kind).is_some()
 }
@@ -157,13 +184,23 @@ pub fn has_label(text: &str, span: Span, labels: &[&str], window_words: usize) -
 /// wins, then the earliest in `labels`.
 pub fn find_label(text: &str, span: Span, labels: &[&str], window_words: usize) -> Option<LabelMatch> {
     let phrases: Vec<Vec<&str>> = labels.iter().map(|l| words_after(l, usize::MAX)).filter(|p| !p.is_empty()).collect();
-    find_label_pre_split(text, span, &[], &phrases, window_words)
+    find_label_pre_split(text, span, [&[], &[]], &phrases, window_words)
 }
 
 /// Whether any default label for `kind` appears within [`default_window`]`(kind)`
 /// word tokens before `span.start` or after `span.end` in `text`.
 pub fn has_kind_label(text: &str, span: Span, kind: PiiKind) -> bool {
-    find_label_pre_split::<String>(text, span, default_label_phrases(kind), &[], default_window(kind)).is_some()
+    find_label_pre_split::<String>(text, span, split_label_phrases(kind), &[], default_window(kind)).is_some()
+}
+
+/// The same with the labels of [`first_labels`], which are the ones the scans
+/// of the first pass read.
+pub(crate) fn has_first_label(text: &str, span: Span, kind: PiiKind) -> bool {
+    find_first_label(text, span, kind).is_some()
+}
+
+pub(crate) fn find_first_label(text: &str, span: Span, kind: PiiKind) -> Option<LabelMatch> {
+    find_label_pre_split::<String>(text, span, [first_label_phrases(kind), &[]], &[], default_window(kind))
 }
 
 /// The byte span of `words[at..at + len]` in `text`, the text they are
@@ -174,45 +211,53 @@ fn words_span(text: &str, words: &[&str], at: usize, len: usize) -> Span {
     Span::new(offset(words[at]), offset(last) + last.len() as u32)
 }
 
+/// The first of the default labels or `extras` near `span`, and with neither
+/// near, one of the `more` default labels.
 fn find_label_pre_split<S: AsRef<str>>(
     text: &str,
     span: Span,
-    defaults: &[&[&str]],
+    [defaults, more]: [&[&[&str]]; 2],
     extras: &[Vec<S>],
     window_words: usize,
 ) -> Option<LabelMatch> {
-    if window_words == 0 || (defaults.is_empty() && extras.is_empty()) {
+    if window_words == 0 || (defaults.is_empty() && more.is_empty() && extras.is_empty()) {
         return None;
     }
     let (start, end) = (span.start as usize, span.end as usize);
     if start > end || end > text.len() || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
         return None;
     }
-    let max_len = defaults.iter().map(|p| p.len()).chain(extras.iter().map(Vec::len)).max().unwrap_or(0);
+    let max_len = defaults.iter().chain(more).map(|p| p.len()).chain(extras.iter().map(Vec::len)).max().unwrap_or(0);
     if max_len == 0 {
         return None;
     }
     let limit = window_words.saturating_add(max_len).saturating_sub(1);
-    let n_defaults = defaults.len() as u32;
+    let n_defaults = (defaults.len() + more.len()) as u32;
+    let matched = |text, words: &[&str], phrase, at, len| LabelMatch { span: words_span(text, words, at, len), phrase };
+    let one_of = |list: &[&[&str]], words: &[&str], from_end: bool| {
+        let mut near = list.iter().enumerate();
+        near.find_map(|(i, p)| phrase_at(words, p, window_words, from_end).map(|at| (i as u32, at, p.len())))
+    };
     let found = |words: &[&str], from_end: bool| {
-        defaults
-            .iter()
-            .enumerate()
-            .find_map(|(i, p)| phrase_at(words, p, window_words, from_end).map(|at| (i as u32, at, p.len())))
+        one_of(defaults, words, from_end)
             .or_else(|| {
                 extras.iter().enumerate().find_map(|(i, p)| {
                     phrase_at(words, p.as_slice(), window_words, from_end)
                         .map(|at| (n_defaults + i as u32, at, p.len()))
                 })
             })
-            .map(|(phrase, at, len)| LabelMatch { span: words_span(text, words, at, len), phrase })
+            .map(|(phrase, at, len)| matched(text, words, phrase, at, len))
     };
     let before = words_before(&text[..start], limit);
     if let Some(m) = found(&before, true) {
         return Some(m);
     }
     let after = words_after(&text[end..], limit);
-    found(&after, false)
+    let other = |words: &[&str], from_end| {
+        let (phrase, at, len) = one_of(more, words, from_end)?;
+        Some(matched(text, words, defaults.len() as u32 + phrase, at, len))
+    };
+    found(&after, false).or_else(|| other(&before, true)).or_else(|| other(&after, false))
 }
 
 /// Where `phrase` stands in `words` within `window_words` of the near end:
@@ -321,13 +366,21 @@ impl WindowConfig {
 
     /// The label for `kind` (default or caller-added) within `kind`'s
     /// configured window around `span`, or under the strict prefix rule
-    /// when `kind` has no override.
+    /// and the IMEI's own when `kind` has no override.
+    /// A default label of the second pass counts where no other is near
+    /// ([`is_added_label`]).
     pub(crate) fn find_label(&self, text: &str, span: Span, kind: PiiKind) -> Option<LabelMatch> {
-        if matches!(kind, PiiKind::CaSin | PiiKind::Imei | PiiKind::Bic) && self.find(kind).is_none() {
-            return find_strict_prefix_label(text, span.start as usize, kind);
+        match kind {
+            PiiKind::CaSin | PiiKind::Bic if self.find(kind).is_none() => {
+                return find_strict_prefix_label(text, span.start as usize, kind);
+            }
+            PiiKind::Imei if self.find(kind).is_none() => {
+                return find_imei_label(text, span.start as usize, span.end as usize);
+            }
+            _ => {}
         }
         let extras = self.find(kind).map_or(&[][..], |o| o.extra_phrases.as_slice());
-        find_label_pre_split(text, span, default_label_phrases(kind), extras, self.window_words(kind))
+        find_label_pre_split(text, span, split_label_phrases(kind), extras, self.window_words(kind))
     }
 
     pub(crate) fn fold_hash(&self, h: &mut turbo_analysis::Fnv1a) {
@@ -407,6 +460,11 @@ fn is_boundary(slice: &str, at: usize) -> bool {
     let (before, after) = slice.split_at(at);
     let p = before.chars().next_back().expect("char before boundary");
     let c = after.chars().next().expect("char after boundary");
+    plain::boundary(slice.as_bytes(), at, p, c).unwrap_or_else(|| boundary_by_rules(slice, at, p, c))
+}
+
+fn boundary_by_rules(slice: &str, at: usize, p: char, c: char) -> bool {
+    let (before, after) = slice.split_at(at);
     let (prev, current) = (word_class(p), word_class(c));
     if prev == Cr && current == Lf {
         return false; // WB3
@@ -439,43 +497,66 @@ fn is_boundary(slice: &str, at: usize) -> bool {
     !no_break // WB999
 }
 
-fn words_before(before: &str, limit: usize) -> Vec<&str> {
+/// The last `limit` words of `before`, in text order.
+pub(crate) fn words_before(before: &str, limit: usize) -> Vec<&str> {
     if limit == 0 || before.is_empty() {
         return Vec::new();
     }
     let mut words = Vec::with_capacity(limit.min(8));
     let mut seg_end = before.len();
     let mut has_word_char = false;
-    for (idx, c) in before.char_indices().rev() {
+    // Where the search first asked for the start of a long word.
+    let mut asked = None;
+    let mut chars = before.char_indices().rev();
+    while let Some((mut idx, c)) = chars.next() {
+        crate::scan::step(1);
         has_word_char |= letter_or_digit(c);
-        if is_boundary(before, idx) {
-            if has_word_char {
-                words.push(&before[idx..seg_end]);
-                if words.len() == limit {
-                    break;
-                }
+        if !is_boundary(before, idx) {
+            // Up to a mark, the slice has not shown the letter after it that
+            // may join the word (`1'` and marks, then `2`).
+            if !(has_word_char && seg_end - idx > long_words::LONG) || ignorable(word_class(c)) {
+                continue;
             }
-            seg_end = idx;
-            has_word_char = false;
+            asked.get_or_insert(idx);
+            let Some(start) = long_words::start_of(before, idx) else { continue };
+            idx = start;
+            chars = before[..start].char_indices().rev();
         }
+        if let Some(at) = asked.take() {
+            long_words::starts_at(before, at, idx);
+        }
+        if has_word_char {
+            words.push(&before[idx..seg_end]);
+            if words.len() == limit {
+                break;
+            }
+        }
+        seg_end = idx;
+        has_word_char = false;
     }
     words.reverse();
     words
 }
 
-fn words_after(after: &str, limit: usize) -> Vec<&str> {
+/// The first `limit` words of `after`.
+pub(crate) fn words_after(after: &str, limit: usize) -> Vec<&str> {
     if limit == 0 || after.is_empty() {
         return Vec::new();
     }
     let mut words = Vec::with_capacity(limit.min(8));
-    let mut chars = after.char_indices();
-    let Some((_, first)) = chars.next() else {
-        return words;
-    };
     let mut seg_start = 0usize;
-    let mut has_word_char = letter_or_digit(first);
-    for (idx, c) in chars {
-        if is_boundary(after, idx) {
+    let mut has_word_char = false;
+    // Where the search first asked for the end of a long word.
+    let mut asked = None;
+    let mut from = 0;
+    let mut chars = after.char_indices();
+    while let Some((i, c)) = chars.next() {
+        let idx = from + i;
+        crate::scan::step(1);
+        if idx > 0 && is_boundary(after, idx) {
+            if let Some(at) = asked.take() {
+                long_words::ends_at(after, at, idx);
+            }
             if has_word_char {
                 words.push(&after[seg_start..idx]);
                 if words.len() == limit {
@@ -483,12 +564,21 @@ fn words_after(after: &str, limit: usize) -> Vec<&str> {
                 }
             }
             seg_start = idx;
-            has_word_char = letter_or_digit(c);
-        } else {
-            has_word_char |= letter_or_digit(c);
+            has_word_char = false;
+        } else if has_word_char && idx - seg_start > long_words::LONG && !ignorable(word_class(c)) {
+            asked.get_or_insert(idx);
+            if let Some(end) = long_words::end_of(after, idx) {
+                from = end;
+                chars = after[end..].char_indices();
+                continue;
+            }
         }
+        has_word_char |= letter_or_digit(c);
     }
-    if seg_start < after.len() && has_word_char {
+    if let Some(at) = asked {
+        long_words::ends_at(after, at, after.len());
+    }
+    if has_word_char {
         words.push(&after[seg_start..]);
     }
     words

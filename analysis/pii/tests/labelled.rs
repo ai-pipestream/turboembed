@@ -52,6 +52,10 @@ fn labelled_imeis() {
         ("IMEI: 490154203237518", IMEI),
         ("imei # 490154203237518", IMEI),
         ("IMEI=35-693803-564380-9", "356938035643809"),
+        // OpenNLP wants the label right before the digits. Here a sentence
+        // that names the number is enough, since the digits would
+        // otherwise pass for a card or be left in the text.
+        ("IMEI was recorded as 490154203237518", IMEI),
     ] {
         assert_eq!(normalized(&imei(), text), [norm], "{text}");
         assert_eq!(kinds(&imei(), text), ["imei"]);
@@ -61,7 +65,7 @@ fn labelled_imeis() {
         "IMEI: 490154203237519",
         "IMEI: 49015420323751",
         "IMEI: 4901542032375180",
-        "IMEI was recorded as 490154203237518",
+        "IMEI was wrong. The part 490154203237518 is not.",
         "xIMEI: 490154203237518",
     ] {
         assert_none(&imei(), text);

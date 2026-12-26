@@ -439,3 +439,32 @@ grid:Microgrid a skos:Concept ;
     assert_eq!(r1.concept_iri, "https://vocab.example.org/grid#Microgrid");
     assert_eq!(r1.provider_id, "corporate-skos");
 }
+
+/// The place-name step reports the names it doubts with a low score. They
+/// are no terms, and the same scores from another step are terms all.
+#[test]
+fn a_name_the_place_name_step_doubts_is_no_concept() {
+    let scheme = read_scheme(ENERGY_SCHEME_TTL.as_bytes(), SchemeFormat::Turtle, &SchemeReadOptions::new()).unwrap();
+    let entry = ConceptProviderEntry::alias_only(scheme, ConceptProviderOptions::default()).unwrap();
+    let tagger = ConceptTagger::new(ConceptTaggerConfig::default()).add_entry(entry);
+    let text = "The Solar panel charges BESS beside each Wind turbine today.";
+    for (step, linked) in [("turbo-geo:names", 2), ("test:names", 3)] {
+        let names =
+            doc_with_names(text, &[("Solar panel", "CONCEPT"), ("BESS", "CONCEPT"), ("Wind turbine", "CONCEPT")]);
+        let (e, t) = (names.get::<Entities>().unwrap(), names.get::<Tokens>().unwrap());
+        // The last score is a layer's without scores.
+        let entities = Entities {
+            spans: e.spans.clone(),
+            tokens: e.tokens.clone(),
+            kind: e.kind.clone(),
+            kinds: e.kinds.clone(),
+            score: vec![0.22, 0.80, 0.0],
+        };
+        let mut doc = Document::new(text);
+        let tokens = Tokens { spans: t.spans.clone(), sentence: None };
+        doc.add(&Key::DEFAULT, tokens, Provenance::by("test:tokens")).unwrap();
+        doc.add(&Key::DEFAULT, entities, Provenance::by(step)).unwrap();
+        let concepts = tagger.tag(&doc, None).unwrap();
+        assert_eq!(concepts.spans.len(), linked, "{step}");
+    }
+}
