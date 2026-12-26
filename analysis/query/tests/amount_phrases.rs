@@ -382,3 +382,15 @@ fn a_rough_amount_is_marked() {
         ("en", "about, $5000", &[("$5000", Eq, "5000 USD")], ""),
     ]);
 }
+
+/// A number too large for a finite `f64` ends no range: the server's round
+/// trip refuses such an end.
+#[test]
+fn an_amount_beyond_f64_ends_no_range() {
+    let analyzer = analyzer("en");
+    let huge = format!("1{}", "0".repeat(400));
+    for query in [format!("$5 to ${huge}"), format!("5 to {huge} kg")] {
+        let plan = analyzer.analyze(&query).unwrap();
+        assert!(plan.filters.iter().all(|f| f.comparison != Range), "{:?}", plan.filters);
+    }
+}

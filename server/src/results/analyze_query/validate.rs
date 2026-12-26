@@ -1,9 +1,11 @@
 //! Wire round-trip validation for [`AnalyzeQueryResponse`] (`#2339`).
 
+use std::cmp::Ordering;
 use std::collections::HashSet;
 
 use turbo_analysis::ModelRef;
 use turbo_analysis_embed::compute_inv_norm;
+use turbo_numeric::Decimal;
 use turbo_query::QueryComparisonOp;
 use turbo_sha256::sha256;
 use turbo_vector_index::{Metric, Normalization, QuantizedIndex, UNIT_TOLERANCE};
@@ -116,17 +118,49 @@ fn check_filter(offsetter: &Offsetter, query: &str, f: &QueryStructuredFilterPro
         return Err(bad(format!("unknown filter comparison {:?}", f.comparison)));
     }
     // A range of amounts has two ends, and every other comparison has one.
-    let (what, upper) = match &f.payload {
-        None => return Err(bad("QueryStructuredFilterProto.payload must be set")),
-        Some(FilterPayloadProto::Money(m)) => ("money", m.upper.as_ref().map(|u| u.amount_f64)),
-        Some(FilterPayloadProto::Quantity(q)) => ("quantity", q.upper.as_ref().map(|u| u.si_value_f64)),
-        Some(_) => return Ok(()),
+    let is_range = f.comparison == QueryComparisonOp::Range.as_str();
+    let pairs = |what: &str, has_upper: bool| {
+        if has_upper == is_range {
+            return Ok(());
+        }
+        Err(bad(format!("filter {what}.upper must be set exactly when the comparison is \"range\"")))
     };
-    if upper.is_some() != (f.comparison == QueryComparisonOp::Range.as_str()) {
-        return Err(bad(format!("filter {what}.upper must be set exactly when the comparison is \"range\"")));
+    match &f.payload {
+        None => return Err(bad("QueryStructuredFilterProto.payload must be set")),
+        Some(FilterPayloadProto::Money(m)) => {
+            pairs("money", m.upper.is_some())?;
+            if let Some(u) = &m.upper {
+                check_range("money", (&m.decimal_text, m.amount_f64), (&u.decimal_text, u.amount_f64))?;
+                if let (Some(low), Some(low_f64), Some(high), Some(high_f64)) =
+                    (&m.ecb_decimal_text, m.ecb_amount_f64, &u.ecb_decimal_text, u.ecb_amount_f64)
+                {
+                    check_range("money.ecb", (low, low_f64), (high, high_f64))?;
+                }
+            }
+        }
+        Some(FilterPayloadProto::Quantity(q)) => {
+            pairs("quantity", q.upper.is_some())?;
+            if let Some(u) = &q.upper {
+                check_range("quantity", (&q.si_plain_value, q.si_value_f64), (&u.si_plain_value, u.si_value_f64))?;
+            }
+        }
+        Some(_) => {}
     }
-    if upper.is_some_and(|value| !value.is_finite()) {
-        return Err(bad(format!("filter {what}.upper must be finite")));
+    Ok(())
+}
+
+/// Both ends of a range are finite numbers and the first is not above the
+/// second. The decimals decide, since two of them can round to one float;
+/// the floats must not say the opposite.
+fn check_range(what: &str, low: (&str, f64), high: (&str, f64)) -> Result<(), Failure> {
+    if !low.1.is_finite() || !high.1.is_finite() {
+        return Err(bad(format!("filter {what} range ends must be finite")));
+    }
+    let decimal = |text: &str| {
+        Decimal::parse(text).map_err(|e| bad(format!("filter {what} range end {text:?} is not a decimal: {e}")))
+    };
+    if decimal(low.0)?.cmp_value(&decimal(high.0)?) == Ordering::Greater || low.1 > high.1 {
+        return Err(bad(format!("filter {what} range must not end below its start")));
     }
     Ok(())
 }

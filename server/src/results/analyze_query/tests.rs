@@ -198,13 +198,82 @@ async fn both_ends_and_the_rough_mark_go_over_the_wire() {
         },
         "money.upper must be set exactly when",
     );
-    refused(
-        |f| {
-            let Some(Payload::Money(m)) = &mut f.payload else { unreachable!() };
-            m.upper.as_mut().unwrap().amount_f64 = f64::NAN;
-        },
-        "money.upper must be finite",
-    );
+}
+
+/// The round trip holds the ends of a range to the parser's own rule: both
+/// are finite and the first is not above the second, by the exact decimals.
+#[tokio::test]
+async fn the_round_trip_refuses_a_range_with_wrong_ends() {
+    use crate::proto::result::query_structured_filter_proto::Payload;
+    use crate::results::Wire;
+
+    let state = Arc::new(State::new(Vec::new(), Vec::new()));
+    let deadline = crate::deadline::Deadline::none();
+    let priority = crate::priority::Priority::Interactive;
+    let query = request("laptops $5000 to $7000 about 500 g to 2 kg");
+    let response = analyze_query(state, query, priority, deadline).await.unwrap();
+    // The ends of the money range (0) or the quantity range (1).
+    let with_ends = |filter: usize, low: (&str, f64), high: (&str, f64)| {
+        let mut changed = response.clone();
+        match &mut changed.filters[filter].payload {
+            Some(Payload::Money(m)) => {
+                (m.decimal_text, m.amount_f64) = (low.0.into(), low.1);
+                let u = m.upper.as_mut().unwrap();
+                (u.decimal_text, u.amount_f64) = (high.0.into(), high.1);
+            }
+            Some(Payload::Quantity(q)) => {
+                (q.si_plain_value, q.si_value_f64) = (low.0.into(), low.1);
+                let u = q.upper.as_mut().unwrap();
+                (u.si_plain_value, u.si_value_f64) = (high.0.into(), high.1);
+            }
+            other => panic!("{other:?}"),
+        }
+        AnalyzeQueryResponse::from_msg(&changed).map(|back| assert_eq!(back, changed))
+    };
+    // Two decimals that round to one float.
+    let (below, above) = ("9007199254740992", "9007199254740993");
+    let same = 9_007_199_254_740_992.0;
+    for (filter, what) in [(0, "money"), (1, "quantity")] {
+        for (low, high) in [
+            (("0.5", 0.5), ("0.5", 0.5)),
+            (("0.50", 0.5), ("0.5", 0.5)),
+            (("-10", -10.0), ("-5", -5.0)),
+            ((below, same), (above, same)),
+        ] {
+            assert!(with_ends(filter, low, high).is_ok(), "{what} {low:?} {high:?}");
+        }
+        for (low, high, needle) in [
+            (("5000", 5000.0), ("4000", 4000.0), "must not end below its start"),
+            (("0.5", 0.5), ("0.4", 0.4), "must not end below its start"),
+            (("-5", -5.0), ("-10", -10.0), "must not end below its start"),
+            // Text order would take 9 to 10 for a range that goes down.
+            (("10", 10.0), ("9", 9.0), "must not end below its start"),
+            ((above, same), (below, same), "must not end below its start"),
+            // Decimals and floats that disagree.
+            (("5000", 5000.0), ("7000", 4000.0), "must not end below its start"),
+            (("5000", 5000.0), ("4000", 7000.0), "must not end below its start"),
+            (("5000", f64::NAN), ("7000", 7000.0), "must be finite"),
+            (("5000", f64::NEG_INFINITY), ("7000", 7000.0), "must be finite"),
+            (("5000", 5000.0), ("7000", f64::NAN), "must be finite"),
+            (("5000", 5000.0), ("7000", f64::INFINITY), "must be finite"),
+            (("", 5000.0), ("7000", 7000.0), "is not a decimal"),
+            (("5000", 5000.0), ("NaN", 7000.0), "is not a decimal"),
+        ] {
+            let err = with_ends(filter, low, high).unwrap_err();
+            assert_eq!(err.code, TURBO_E_INVALID_ARGUMENT);
+            assert!(err.message.contains(what) && err.message.contains(needle), "{what}: {}", err.message);
+        }
+    }
+    // The converted ends count too.
+    let mut converted = response.clone();
+    let Some(Payload::Money(m)) = &mut converted.filters[0].payload else { unreachable!() };
+    (m.ecb_currency, m.ecb_decimal_text, m.ecb_amount_f64) = (Some("EUR".into()), Some("4600".into()), Some(4600.0));
+    let u = m.upper.as_mut().unwrap();
+    (u.ecb_decimal_text, u.ecb_amount_f64) = (Some("6440".into()), Some(6440.0));
+    assert_eq!(AnalyzeQueryResponse::from_msg(&converted).unwrap(), converted);
+    let Some(Payload::Money(m)) = &mut converted.filters[0].payload else { unreachable!() };
+    m.ecb_amount_f64 = Some(f64::NAN);
+    assert!(AnalyzeQueryResponse::from_msg(&converted).unwrap_err().message.contains("money.ecb range ends"));
 }
 
 #[test]

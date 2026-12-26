@@ -530,13 +530,20 @@ fn without_half(unit: &str) -> String {
 }
 
 /// One payload with both ends, when they are of one currency or one base
-/// unit and the first is not above the second.
+/// unit, both fit a finite `f64` and the first is not above the second.
 fn both(
     low: StructuredFilterPayload,
     high: StructuredFilterPayload,
     r: &AmountReader<'_>,
 ) -> Option<StructuredFilterPayload> {
     use StructuredFilterPayload::{Money, Quantity};
+    let finite = |end: &StructuredFilterPayload| match end {
+        Money { amount_f64: value, .. } | Quantity { si_value_f64: value, .. } => value.is_finite(),
+        _ => false,
+    };
+    if !finite(&low) || !finite(&high) {
+        return None;
+    }
     match (low, high) {
         (Money { mut raw, amount_f64, ecb_converted, .. }, Money { raw: mut top, amount_f64: top_f64, .. }) => {
             // `$20-$30 per hour`: the rate counts for both.

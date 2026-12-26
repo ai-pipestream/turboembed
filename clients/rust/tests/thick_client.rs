@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use turbo_analysis::Span;
 use turbo_analysis_layers::TokenArcKind;
+use turbo_client::proto::result::query_structured_filter_proto::Payload;
 use turbo_client::proto::result::{AnalyzeQueryRequest, QueryDenseTargetProto};
 use turbo_client::{
     AnalysisFingerprint, BundleScoringFingerprint, BundleScoringSpec, ClientError, CoalesceConfig, FieldAnalysisConfig,
@@ -207,6 +208,23 @@ fn remote_offload_coalescing_and_multi_runtime_replacement_succeed_cleanly() {
                 .unwrap();
             assert_eq!(aq.dense_results.len(), 1);
             assert!(!aq.filters.is_empty());
+
+            // Both ends of a range and the rough mark reach the caller.
+            let ranges = AnalyzeQueryRequest {
+                query: "laptops $5000 to $7000 about 500 g to 2 kg".into(),
+                ..Default::default()
+            };
+            let ranges = client.remote().unwrap().analyze_query(ranges, None).await.unwrap();
+            let [money, weight] = &ranges.filters[..] else { panic!("{:?}", ranges.filters) };
+            assert_eq!((money.comparison.as_str(), weight.comparison.as_str()), ("range", "range"));
+            let Some(Payload::Money(m)) = &money.payload else { panic!("{money:?}") };
+            let upper = m.upper.as_ref().unwrap();
+            assert_eq!((m.decimal_text.as_str(), upper.decimal_text.as_str()), ("5000", "7000"));
+            assert_eq!((m.amount_f64, upper.amount_f64, m.approximate), (5000.0, 7000.0, false));
+            let Some(Payload::Quantity(q)) = &weight.payload else { panic!("{weight:?}") };
+            let upper = q.upper.as_ref().unwrap();
+            assert_eq!((q.si_plain_value.as_str(), upper.si_plain_value.as_str()), ("0.5", "2"));
+            assert_eq!((q.si_value_f64, upper.si_value_f64, q.approximate), (0.5, 2.0, true));
             assert_eq!(client.remote().unwrap().pool().active_channel_count(), 1);
             rows.remove(0)
         });
