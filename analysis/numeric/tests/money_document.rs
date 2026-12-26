@@ -6,7 +6,7 @@ use money_common::{cur, day, load};
 use turbo_analysis::export::{Codecs, DocumentGraph, export, import};
 use turbo_analysis::{Analyzer, Annotator, Document, Ix, Key, KeyId, Provenance};
 use turbo_analysis_layers::export::register_codecs;
-use turbo_analysis_layers::{CountryEvidence, CurrencySource, RegionCode};
+use turbo_analysis_layers::{CountryEvidence, CountryNames, CurrencySource, RegionCode};
 use turbo_numeric::{
     CONVERTED_MONEY, ConversionDate, DocumentDateSelector, DocumentMoneyAnnotator, DocumentMoneyConverter, EcbRates,
     Money, MoneyExtractor, MoneyRates, NO_RATES, TemporalExtractor,
@@ -40,8 +40,10 @@ fn run_decided(money: DocumentMoneyAnnotator, converter: Converter, text: &str) 
     let steps = Analyzer::builder().given(countries).add(TemporalExtractor::new()).add(DocumentDateSelector);
     let analyzer = steps.add(money).step(converter.bound()).build().unwrap();
     let mut doc = Document::new(text);
-    // The text names no country.
-    doc.add(&countries, CountryEvidence::default(), Provenance::by("test")).unwrap();
+    // The text names Australia twice.
+    let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0 }];
+    let evidence = CountryEvidence { names, ..Default::default() };
+    doc.add(&countries, evidence, Provenance::by("test")).unwrap();
     analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     let (converted, rates) = (doc.get_key(&CONVERTED_MONEY).unwrap(), doc.get::<MoneyRates>().unwrap());
     let amounts = converted.spans.iter().map(|(ix, _)| converted.amount(ix).to_plain_string());
@@ -162,6 +164,10 @@ fn an_amount_whose_currency_is_a_guess_is_left_out_unless_asked_for() {
     assert_eq!(run_decided(money(), written, carried), (vec!["5".into()], 1));
     let home = money().with_home(RegionCode::parse("AU").ok());
     assert_eq!(run_decided(home, to("USD"), "13 July 2026. The bridge cost $7."), (vec!["5".into()], 0));
+    // Without the layer that says what decided a currency, as behind the plain
+    // step, the amount says it or nothing does.
+    let (rows, rates) = convert(to("AUD"), "13 July 2026. The bridge cost $700, 7 AUD and 700 dollars.");
+    assert_eq!((rows, rates.left_out), (vec!["7 AUD @ 1 of 2026-07-13".into()], 2));
     // A document without a date has no conversion to leave one out of.
     assert_eq!(run_decided(money(), to("AUD"), "The bridge cost $700."), (vec![], 0));
 }

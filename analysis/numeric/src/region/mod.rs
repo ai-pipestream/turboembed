@@ -22,12 +22,18 @@ mod tests;
 pub use document::{DocumentMoneyAnnotator, VoteBar};
 pub(crate) use table::REGION_CONFIGS;
 
-use turbo_analysis::{Annotator, Error, Fnv1a, Refs, View};
-use turbo_analysis_layers::{MarginError, Money, NumberNotation, Numbers, Quantities, RegionCode, Regions};
+use turbo_analysis::{Annotator, Error, Fnv1a, Refs, Span, View};
+use turbo_analysis_layers::{Currency, MarginError, Money, NumberNotation, Numbers, Quantities, RegionCode, Regions};
 
 use crate::annotator::NumberScanner;
 use crate::money::MoneyExtractor;
 use crate::quantity::{DEFAULT_UNITS, QuantityExtractor, UnitError};
+
+/// Whether the amount on `span` of `text`, read as `currency`, says that it is
+/// in this one: `A$50` does, and `$50` does not.
+pub(crate) fn says_its_currency(text: &str, span: Span, currency: Currency) -> bool {
+    matches!(source::mark(text, span, currency), source::Mark::Own(_))
+}
 
 /// Resolves the [`NumberNotation`] for an ISO 3166-1 alpha-2 [`RegionCode`]
 /// from the shared region configuration table, defaulting to

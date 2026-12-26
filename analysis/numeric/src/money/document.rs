@@ -1,7 +1,7 @@
 //! Restates the money of a document in one currency and keeps the rate of
 //! each amount.
 
-use turbo_analysis::{Annotator, Bound, Error, Refs};
+use turbo_analysis::{Annotator, Bound, Error, Refs, View};
 use turbo_analysis_layers::{
     CONVERTED_MONEY, ConversionDate, Currency, CurrencySource, Date, DocumentDate, Money, MoneyMention, MoneyRates,
     MoneySources,
@@ -10,12 +10,13 @@ use turbo_analysis_layers::{
 use super::tables::minor_units;
 use super::{Decimal, FxRates};
 use crate::DocumentMoneyAnnotator;
+use crate::region::says_its_currency;
 
 /// The detail of the error of a [`DocumentMoneyConverter`] without rates.
 /// It has no text of a document in it, so a server may pass it on.
 pub const NO_RATES: &str = "there is no table of exchange rates to convert with";
 
-/// Reads `turbo:money` and `turbo:document-date` and writes two layers:
+/// Reads the text, `turbo:money` and `turbo:document-date` and writes two layers:
 /// under [`CONVERTED_MONEY`] each amount the rates can convert, in the
 /// target currency and on its span, and as `turbo:money-rates` the date and
 /// the rate of each ([`MoneyRates`]).
@@ -82,7 +83,8 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
     /// The rest is counted in [`MoneyRates::left_out`]: `$50` in a text that
     /// shows no currency, with [`CurrencySource::Default`] the least, is
     /// converted as 50 US dollars. Without `turbo:money-sources` in the
-    /// document all amounts are converted.
+    /// document, as behind [`MoneyExtractor`](crate::MoneyExtractor), an
+    /// amount says its currency itself or has none.
     pub fn with_least_source(mut self, least: CurrencySource) -> Self {
         self.least = least;
         self
@@ -105,6 +107,7 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
     fn convert(
         &self,
         rates: &R,
+        text: &str,
         money: &Money,
         sources: Option<&MoneySources>,
         document: &DocumentDate,
@@ -117,8 +120,10 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
         let published = rates.published(date);
         for (i, span) in money.spans.iter() {
             let from = money.currency[i.get()];
-            let source = sources.and_then(|sources| Some(sources.source[sources.on(span)?.get()]));
-            if source.is_some_and(|source| source > self.least) {
+            let own =
+                if says_its_currency(text, span, from) { CurrencySource::Written } else { CurrencySource::Default };
+            let source = sources.and_then(|sources| Some(sources.source[sources.on(span)?.get()])).unwrap_or(own);
+            if source > self.least {
                 used.left_out += 1;
                 continue;
             }
@@ -149,13 +154,16 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
 
 impl<R: FxRates + Send + Sync + 'static> Annotator for DocumentMoneyConverter<R> {
     const ID: &'static str = "turbo-numeric:converted-money";
-    type Reads = (Money, DocumentDate, Option<MoneySources>);
+    type Reads = (View, Money, DocumentDate, Option<MoneySources>);
     type Writes = (Money, MoneyRates);
 
-    fn annotate(&self, (money, date, sources): Refs<'_, Self>) -> Result<(Money, MoneyRates), Error> {
+    fn annotate(&self, (view, money, date, sources): Refs<'_, Self>) -> Result<(Money, MoneyRates), Error> {
         let fail = |detail: String| Error::Annotator { annotator: Self::ID, detail };
         let rates = self.rates.as_ref().ok_or_else(|| fail(NO_RATES.into()))?;
-        self.convert(rates, money, sources, date).map_err(|e| fail(e.to_string()))
+        if money.spans.view() != view.id() {
+            return Err(fail("the amounts are in another view".into()));
+        }
+        self.convert(rates, view.text(), money, sources, date).map_err(|e| fail(e.to_string()))
     }
 
     /// FNV-1a over the target code, the dates of the caller, the least
