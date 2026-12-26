@@ -871,7 +871,7 @@ enum CurrencySource
   CURRENCY_SOURCE_GIVEN = 3;
   // The currency is written elsewhere in the document, and the places it
   // names agree: A$50 once and $20 behind it, in a text that names Australia
-  // twice and shows no other country with a dollar.
+  // in two places and shows no other country with a dollar.
   CURRENCY_SOURCE_DOCUMENT = 2;
   // The place in the dateline of the text. A guess: it is where a story was
   // filed, and not whose money the story counts in.
@@ -879,7 +879,8 @@ enum CurrencySource
   // The countries the text names. A guess, and a weaker one: a text names
   // countries it is not from.
   CURRENCY_SOURCE_VOTE = 5;
-  // None of these. $50 is read as US dollars.
+  // None of these. The currency of $50 is not known. The field has USD, as
+  // turbo-numeric:money reads $, and a view must not show it as US dollars.
   CURRENCY_SOURCE_DEFAULT = 6;
 }
 
@@ -930,6 +931,10 @@ message MoneyRatesAnnotation
   // How many amounts are not converted because the evidence of their
   // currency is weaker than MoneyConversion.least_source.
   uint32 left_out = 6;
+  // How many of the other amounts are not converted because there is no
+  // date: those with date_source "none". converted, without_rate, left_out
+  // and without_date add up to the amounts of the document.
+  uint32 without_date = 7;
 }
 
 // What the text of a document says of the country it is from, other than
@@ -939,6 +944,30 @@ message CountryEvidenceAnnotation
   // The country of the place in the dateline the text starts with
   // ("SYDNEY, Jan 27 -"), as an ISO 3166-1 alpha-2 code. Unset without one.
   optional string dateline_country = 1;
+  // Whether the dateline names a news agency that writes for papers of all
+  // countries ("PERTH, March 4 (Reuters) -"): AFP, AP, Bloomberg, Dow Jones
+  // or Reuters. Its bare $ is the US dollar in a story from any country, so
+  // the text of such a story decides no currency of one.
+  bool international_agency = 2;
+  // The countries the text names in any way, each once. A bare $ gets the
+  // currency written with another amount only when the country of that
+  // currency has two sure names or more, more than any other country has,
+  // and no other country with a dollar has a name here, sure or doubtful.
+  repeated CountryNameCounts names = 3;
+}
+
+// How often a text names one country.
+message CountryNameCounts
+{
+  // An ISO 3166-1 alpha-2 code.
+  string country_code = 1;
+  // The places in the text that say it is about the country: a name with a
+  // vote, or the place of the dateline. "Perth, Australia" is one.
+  uint32 sure = 2;
+  // The other signs of the country: the name of its currency, a part of a
+  // longer name ("U.S. Treasury"), a name that can be a person's, a short
+  // form ("NZ").
+  uint32 doubtful = 3;
 }
 
 message QuantityAnnotation

@@ -116,6 +116,19 @@ pub(crate) fn votes(doc: &TypedDocumentResult) -> Vec<String> {
     layer(doc, "turbo:regions", "").annotations.iter().map(row).collect()
 }
 
+/// What the text says of its country: the country of the dateline, the names of
+/// each as `country sure+doubtful`, and whether an international agency wrote
+/// it.
+pub(crate) fn evidence(doc: &TypedDocumentResult) -> (Option<String>, Vec<String>, bool) {
+    let [TypedAnnotation { value: Some(Value::CountryEvidence(e)), .. }] =
+        &layer(doc, "turbo:country-evidence", "").annotations[..]
+    else {
+        panic!("no evidence")
+    };
+    let names = e.names.iter().map(|n| format!("{} {}+{}", n.country_code, n.sure, n.doubtful));
+    (e.dateline_country.clone(), names.collect(), e.international_agency)
+}
+
 /// Each amount as `words = amount currency (source confidence mentions)`,
 /// and a converted one with `from currency at rate of date` behind it.
 pub(crate) fn money(doc: &TypedDocumentResult, instance: &str) -> Vec<String> {
@@ -147,10 +160,13 @@ pub(crate) fn rates(doc: &TypedDocumentResult) -> MoneyRatesAnnotation {
     }
 }
 
-/// What the row of the rates has, as `target date from source, converted n,
-/// no rate n, left out n`.
+/// What the row of the rates has, as `target date from source, converted/no
+/// rate/left out/no date`. The four are all amounts of the text.
 pub(crate) fn used(doc: &TypedDocumentResult) -> String {
     let r = rates(doc);
     let date = r.date.as_deref().unwrap_or("-");
-    format!("{} {date} {}, {}/{}/{}", r.target_currency, r.date_source, r.converted, r.without_rate, r.left_out)
+    let counts = [r.converted, r.without_rate, r.left_out, r.without_date];
+    assert_eq!(counts.iter().sum::<u32>() as usize, money(doc, "").len(), "{r:?}");
+    let [converted, no_rate, left_out, no_date] = counts;
+    format!("{} {date} {}, {converted}/{no_rate}/{left_out}/{no_date}", r.target_currency, r.date_source)
 }

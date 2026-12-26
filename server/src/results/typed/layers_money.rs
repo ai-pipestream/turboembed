@@ -15,7 +15,8 @@ use super::{ProjectionCx, build_layer};
 use crate::progressive::currency_source_to_wire;
 use crate::proto::result::typed_annotation::Value;
 use crate::proto::result::{
-    CountryEvidenceAnnotation, MoneyAnnotation, MoneyRatesAnnotation, RegionVote, TypedAnnotation, TypedLayer,
+    CountryEvidenceAnnotation, CountryNameCounts, MoneyAnnotation, MoneyRatesAnnotation, RegionVote, TypedAnnotation,
+    TypedLayer,
 };
 
 pub(super) fn project_money_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Option<TypedLayer> {
@@ -34,8 +35,7 @@ pub(super) fn project_money_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Opti
     }
     if ty == TypeId::of::<CountryEvidence>() {
         return Some(build_layer::<CountryEvidence>(cx, key, |_, evidence, mref| {
-            let dateline_country = evidence.dateline.map(|country| country.as_str().to_owned());
-            vec![document_row(mref, None, Value::CountryEvidence(CountryEvidenceAnnotation { dateline_country }))]
+            vec![document_row(mref, None, Value::CountryEvidence(country_evidence(evidence)))]
         }));
     }
     if ty == TypeId::of::<Regions>() {
@@ -111,6 +111,19 @@ fn project_money(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
     })
 }
 
+fn country_evidence(evidence: &CountryEvidence) -> CountryEvidenceAnnotation {
+    let counts = |names: &turbo_analysis_layers::CountryNames| CountryNameCounts {
+        country_code: names.country.as_str().to_owned(),
+        sure: names.sure,
+        doubtful: names.doubtful,
+    };
+    CountryEvidenceAnnotation {
+        dateline_country: evidence.dateline.map(|country| country.as_str().to_owned()),
+        international_agency: evidence.international_agency,
+        names: evidence.names.iter().map(counts).collect(),
+    }
+}
+
 fn money_rates(rates: &MoneyRates) -> MoneyRatesAnnotation {
     let date_source = match rates.as_of {
         ConversionDate::None => "none",
@@ -125,5 +138,6 @@ fn money_rates(rates: &MoneyRates) -> MoneyRatesAnnotation {
         converted: rates.rows() as u32,
         without_rate: rates.without_rate,
         left_out: rates.left_out,
+        without_date: rates.without_date,
     }
 }

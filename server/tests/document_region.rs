@@ -9,15 +9,13 @@ mod common;
 #[path = "document_region/fixture.rs"]
 mod fixture;
 
-use turbo_kserve::proto::result::typed_annotation::Value;
 use turbo_kserve::proto::result::{
-    AnalyzePipelineRequest, CountryEvidenceAnnotation, CurrencySource, LayerErrorKind, LayerWireStatus,
-    MoneyConversion, MoneyCurrency, TypedAnnotation, TypedDocumentResult,
+    AnalyzePipelineRequest, CurrencySource, LayerErrorKind, LayerWireStatus, MoneyConversion, MoneyCurrency,
 };
 
 use common::refusal;
 use fixture::{
-    answer, ask, converted, entities, home, ids, into, layer, least, money, request, rows, serve, used, votes,
+    answer, ask, converted, entities, evidence, home, ids, into, layer, least, money, request, rows, serve, used, votes,
 };
 
 /// Made-up rates, units of each currency for one euro.
@@ -61,7 +59,7 @@ async fn a_report_from_one_country_gives_its_places_its_country_and_its_money() 
             "\u{20AC}8 = 8 EUR (written 1) from EUR at 1 of 2011-01-27",
         ]
     );
-    assert_eq!(used(&doc), "EUR 2011-01-27 document, 3/0/0");
+    assert_eq!(used(&doc), "EUR 2011-01-27 document, 3/0/0/0");
     s.stop().await;
 }
 
@@ -184,13 +182,9 @@ async fn an_even_vote_has_no_winner_and_a_text_without_a_place_no_vote() {
     assert_eq!(votes(&doc), ["AU 0.50 false 1/1", "CA 0.50 false 1/1"]);
     let (doc, _) = ask(&mut c, request("The shop is shut.", &[COUNTRY])).await;
     assert_eq!((entities(&doc, ""), votes(&doc)), (vec![], vec![]));
-    let evidence = |doc: &TypedDocumentResult| match &layer(doc, "turbo:country-evidence", "").annotations[..] {
-        [TypedAnnotation { value: Some(Value::CountryEvidence(e)), .. }] => e.clone(),
-        other => panic!("no evidence: {other:?}"),
-    };
-    assert_eq!(evidence(&doc), CountryEvidenceAnnotation { dateline_country: None });
+    assert_eq!(evidence(&doc), (None, vec![], false));
     let (doc, _) = ask(&mut c, request("OTTAWA, Jan 27 - The shop is shut.", &[COUNTRY])).await;
-    assert_eq!(evidence(&doc).dateline_country.as_deref(), Some("CA"));
+    assert_eq!(evidence(&doc).0.as_deref(), Some("CA"));
     s.stop().await;
 }
 
@@ -209,10 +203,10 @@ async fn a_guess_is_converted_only_when_the_request_asks_for_guesses() {
     const USUAL: &str = "$50 = 31.25 EUR (default 0) from USD at 0.625 of 2011-01-27";
     let vote = || least(CurrencySource::Vote);
     let cases = [
-        (None, into("EUR"), vec![EUR], "1/0/1"),
-        (vote(), into("EUR"), vec![VOTED, EUR], "2/0/0"),
-        (vote(), eur(CurrencySource::Given), vec![EUR], "1/0/1"),
-        (None, eur(CurrencySource::Default), vec![USUAL, EUR], "2/0/0"),
+        (None, into("EUR"), vec![EUR], "1/0/1/0"),
+        (vote(), into("EUR"), vec![VOTED, EUR], "2/0/0/0"),
+        (vote(), eur(CurrencySource::Given), vec![EUR], "1/0/1/0"),
+        (None, eur(CurrencySource::Default), vec![USUAL, EUR], "2/0/0/0"),
     ];
     for (money_currency, money_conversion, want, counts) in cases {
         let case = format!("{money_currency:?} {money_conversion:?}");
@@ -247,35 +241,35 @@ async fn the_date_and_the_rate_of_a_conversion_or_why_there_is_none() {
     const HAY: &str = "\u{20AC}8 = 12.8 USD (written 1) from EUR at 1.6 of 2011-01-27";
     const MILK: &str = "GBP 5 = 16 USD (written 1) from GBP at 3.2 of 2011-01-27";
     let cases = [
-        (TEXT, conversion("USD", "", false), vec![], "USD - none, 0/0/0"),
-        (TEXT, conversion("USD", "2011-01-27", false), vec![HAY, MILK], "USD 2011-01-27 request, 2/0/0"),
+        (TEXT, conversion("USD", "", false), vec![], "USD - none, 0/0/0/2"),
+        (TEXT, conversion("USD", "2011-01-27", false), vec![HAY, MILK], "USD 2011-01-27 request, 2/0/0/0"),
         // The date of the document goes before the one of the request.
-        (&dated, conversion("USD", "2011-01-28", false), vec![HAY, MILK], "USD 2011-01-27 document, 2/0/0"),
+        (&dated, conversion("USD", "2011-01-28", false), vec![HAY, MILK], "USD 2011-01-27 document, 2/0/0/0"),
         // And the day of publication before both.
         (
             &dated,
             published("2011-01-28"),
             vec!["\u{20AC}8 = 16 USD (written 1) from EUR at 2 of 2011-01-28"],
-            "USD 2011-01-28 publication, 1/1/0",
+            "USD 2011-01-28 publication, 1/1/0/0",
         ),
         // The table has no pound on the 28th, and no day in 2012 or 2010.
         (
             TEXT,
             conversion("USD", "2011-01-28", false),
             vec!["\u{20AC}8 = 16 USD (written 1) from EUR at 2 of 2011-01-28"],
-            "USD 2011-01-28 request, 1/1/0",
+            "USD 2011-01-28 request, 1/1/0/0",
         ),
-        (TEXT, conversion("USD", "2012-01-27", false), vec![], "USD 2012-01-27 request, 0/2/0"),
-        (TEXT, conversion("USD", "2010-01-27", false), vec![], "USD 2010-01-27 request, 0/2/0"),
+        (TEXT, conversion("USD", "2012-01-27", false), vec![], "USD 2012-01-27 request, 0/2/0/0"),
+        (TEXT, conversion("USD", "2010-01-27", false), vec![], "USD 2010-01-27 request, 0/2/0/0"),
         // A Sunday has the rates of the Friday before it.
         (
             TEXT,
             conversion("EUR", "2011-01-30", false),
             vec!["\u{20AC}8 = 8 EUR (written 1) from EUR at 1 of 2011-01-28"],
-            "EUR 2011-01-30 request, 1/1/0",
+            "EUR 2011-01-30 request, 1/1/0/0",
         ),
         // Seven yen and the like: a currency the table does not have.
-        (TEXT, conversion("JPY", "2011-01-27", false), vec![], "JPY 2011-01-27 request, 0/2/0"),
+        (TEXT, conversion("JPY", "2011-01-27", false), vec![], "JPY 2011-01-27 request, 0/2/0/0"),
     ];
     for (text, money_conversion, want, row) in cases {
         let case = format!("{money_conversion:?}");
@@ -430,7 +424,7 @@ async fn a_conversion_beside_the_plain_money_step_reads_the_evidence() {
     }
     let shop = "27 January 2011. The shop asks $50.";
     let (doc, _) = ask(&mut c, ask_for(shop, &[PLAIN, CONVERTED], None)).await;
-    assert_eq!(used(&doc), "EUR 2011-01-27 document, 0/0/1");
+    assert_eq!(used(&doc), "EUR 2011-01-27 document, 0/0/1/0");
     let (doc, _) = ask(&mut c, ask_for(shop, &[PLAIN, CONVERTED], home("AU"))).await;
     assert_eq!(converted(&doc), ["$50 = 40 EUR (given 0.9) from AUD at 0.8 of 2011-01-27"]);
     // A stored graph with the amounts takes no second money step, this one
@@ -439,6 +433,23 @@ async fn a_conversion_beside_the_plain_money_step_reads_the_evidence() {
     let again = AnalyzePipelineRequest { initial_graph: graph, ..ask_for("", &[PLAIN, CONVERTED], None) };
     let refused = c.analyze_document_progressive(again).await.expect_err("two money steps");
     assert!(refused.message().contains("both write turbo:money"), "{refused:?}");
+    s.stop().await;
+}
+
+/// The typed result says why a bare `$` has no currency.
+#[tokio::test]
+async fn the_names_of_each_country_are_in_the_typed_result() {
+    let (s, mut c) = serve(None).await;
+    for (text, dateline, names, agency) in [
+        ("Australians in Perth paid A$40. The Fed asks $65.", None, vec!["AU 2+0", "US 0+1"], false),
+        ("PERTH, March 4 (Reuters) - Orex rose to A$14 from $9.", Some("AU"), vec!["AU 1+0"], true),
+        ("The shop asks $65.", None, vec![], false),
+    ] {
+        let (doc, _) = ask(&mut c, request(text, &[MONEY])).await;
+        let names = names.iter().map(|n: &&str| n.to_string()).collect();
+        assert_eq!(evidence(&doc), (dateline.map(str::to_owned), names, agency), "{text}");
+        assert!(money(&doc, "").last().unwrap().ends_with("USD (default 0)"), "{text}");
+    }
     s.stop().await;
 }
 
@@ -476,13 +487,13 @@ async fn each_stored_layer_is_read() {
     // A bare sign without evidence is left out.
     let (_, graph) = ask(&mut c, request("A pole cost $5 in Ohio. It was 27 January 2011.", &[MONEY])).await;
     let (doc, _) = ask(&mut c, next(graph, &[CONVERTED], into("EUR"))).await;
-    assert_eq!(used(&doc), "EUR 2011-01-27 document, 0/0/1");
+    assert_eq!(used(&doc), "EUR 2011-01-27 document, 0/0/1/0");
     // Also when the plain step read the amounts, which says of none how sure
     // it is.
     let plain = "It was 27 January 2011. Two poles cost $5 and A$5.";
     let (_, graph) = ask(&mut c, request(plain, &["turbo-numeric:money"])).await;
     let (doc, _) = ask(&mut c, next(graph, &[CONVERTED], into("EUR"))).await;
-    assert_eq!(used(&doc), "EUR 2011-01-27 document, 1/0/1");
+    assert_eq!(used(&doc), "EUR 2011-01-27 document, 1/0/1/0");
     assert_eq!(converted(&doc), ["A$5 = 4 EUR from AUD at 0.8 of 2011-01-27"]);
     // The country step leaves the entities of the document as they are.
     let (_, graph) = ask(&mut c, request(TEXT, &["turbo-tokenize:uax29-untyped", "turbo-geo:names"])).await;
