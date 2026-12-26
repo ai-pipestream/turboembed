@@ -25,6 +25,7 @@ pub mod money;
 pub mod quantity;
 pub mod region;
 pub mod scan;
+pub mod sentence;
 pub mod temporal;
 
 pub use annotator::NumberScanner;

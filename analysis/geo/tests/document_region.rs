@@ -150,7 +150,7 @@ fn two_sentences_name_the_country_of_the_written_currency() {
         "An Australian pays A$50,000 for a truck. It is in Perth.",
         "The truck costs A$50,000! \u{201C}Perth has it.\u{201D} (Australia has two.)",
         "Truck sold in Perth\n\nAn Australian pays A$50,000 for it.",
-        "Truck sold in Perth\nAn Australian pays A$50,000 for it.",
+        "It rained on Jan. 27 and in Orex Corp. Chairman Doe's Perth. An Australian pays A$50,000 for a truck.",
         "SYDNEY, Jan 27 (Agency) - An Australian pays A$50,000 for a truck.",
         "SYDNEY, Jan 27 (Agency) - A farmer in Sydney pays A$50,000 for a truck.",
     ] {
@@ -167,8 +167,14 @@ fn two_sentences_name_the_country_of_the_written_currency() {
         "A farmer in Port Hedland,\nin the north of Australia,",
         "A farmer in Queensland, New South Wales, Tasmania",
         "SYDNEY, Jan 27 (Agency) - A farmer",
-        // Nor is each line of an address a sentence.
+        // The dot of a short form ends no sentence.
+        "Australian miner Orex said on Jan. 27 that its Perth mine",
+        "Orex Corp. Chairman Doe of Perth, an Australian,",
+        "Australian miner Orex Ltd. Chief Executive Doe of Perth",
+        // Nor does the end of a line, in an address or a headline.
         "Jane Doe\nPerth WA 6000\nAustralia\n\nShe",
+        "The Orex Mint\n310 Main Street East\nPerth WA 6004\nAustralia\n\nIt",
+        "Truck sold in Perth\nAn Australian",
         // Another country has as many names.
         "A farmer in Perth! France and its French boat! An Australian",
         // The name of a currency is none of its country.

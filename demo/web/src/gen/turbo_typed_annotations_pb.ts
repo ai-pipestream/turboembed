@@ -2557,9 +2557,9 @@ export type CountryNameCounts = Message<"turbo.result.v1.CountryNameCounts"> & {
   leftOut: number;
 
   /**
-   * How many sentences have one or more of the sure names. A headline and a
-   * dateline are a sentence each. One sentence can name one place twice
-   * ("Canberra, the Australian capital").
+   * How many sentences have one or more of the sure names. A dateline is a
+   * sentence, and so is a headline with an empty line behind it. One sentence
+   * can name one place twice ("Canberra, the Australian capital").
    *
    * @generated from field: uint32 sentences = 5;
    */

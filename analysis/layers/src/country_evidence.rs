@@ -38,8 +38,9 @@ pub struct CountryNames {
     /// The names that say the text is about the country: those of the vote and
     /// the place of the dateline.
     pub sure: u32,
-    /// How many sentences have one of these, a headline and a dateline each
-    /// being one. `Canberra, the Australian capital` is one place with two names.
+    /// How many sentences have one of these. A dateline is a sentence, and so is
+    /// a headline with an empty line behind it. `Canberra, the Australian
+    /// capital` is one place with two names.
     pub sentences: u32,
     /// The other signs of it: the name of a currency, a part of a longer name
     /// (`U.S. Treasury`), a name that can be a person's, a short form (`NZ`).
