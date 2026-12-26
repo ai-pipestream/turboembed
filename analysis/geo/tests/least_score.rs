@@ -103,12 +103,22 @@ fn a_doubtful_place_is_counted_once_and_not_in_the_name_of_a_person() {
         names.iter().map(|n| format!("{} {}+{}", n.country, n.sure, n.doubtful)).collect()
     };
     let paris = ("Paris", "location", 0.3);
-    assert_eq!(names("Paris Hilton left Oslo.", &[paris, ("Oslo", "location", 0.3)]), ["FR 0+1", "NO 0+1"]);
+    let madrid = ("Madrid", "location", 0.3);
+    assert_eq!(names("Paris Hilton left Madrid.", &[paris, madrid]), ["ES 0+1", "FR 0+1"]);
     let person = ("Paris Hilton", "person", 0.9);
-    assert_eq!(names("Paris Hilton left Oslo.", &[person, paris, ("Oslo", "location", 0.3)]), ["NO 0+1"]);
-    assert_eq!(names("Oslo met Paris Hilton.", &[("Oslo", "location", 0.3), person, paris]), ["NO 0+1"]);
+    assert_eq!(names("Paris Hilton left Madrid.", &[person, paris, madrid]), ["ES 0+1"]);
+    assert_eq!(names("Madrid met Paris Hilton.", &[madrid, person, paris]), ["ES 0+1"]);
+    // One of less than a million people is a name first.
+    assert_eq!(names("Paris Hilton left Oslo.", &[paris, ("Oslo", "location", 0.3)]), ["FR 0+1"]);
+    assert_eq!(names("It rained in Oslo.", &[("Oslo", "location", 0.9)]), ["NO 1+0"]);
+    // The family name of a first name, and a city that is too large for one.
+    assert_eq!(names("Anna Oslo left.", &[("Oslo", "location", 0.9)]), [""; 0]);
+    assert_eq!(names("Anna Madrid left.", &[("Madrid", "location", 0.9)]), ["ES 1+0"]);
     // The step reads this one itself, and as two countries.
     assert_eq!(names("It rained in Georgia.", &[("Georgia", "location", 0.3)]), ["GE 0+1", "US 0+1"]);
+    // A country and a large city by one name.
+    assert_eq!(names("It rained in Singapore.", &[("Singapore", "location", 0.3)]), ["SG 0+1"]);
+    assert_eq!(names("It rained in New Mexico.", &[("Mexico", "location", 0.3)]), ["US 0+1"]);
     // This one is a city in Uruguay too.
     assert_eq!(names("It rained in Florida.", &[("Florida", "location", 0.3)]), ["US 0+1"]);
 }

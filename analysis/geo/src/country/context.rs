@@ -352,7 +352,7 @@ fn last_word(before: &str) -> (&str, &str) {
 }
 
 /// The word that `words` ends with.
-fn last_word_of(words: &str) -> &str {
+pub(super) fn last_word_of(words: &str) -> &str {
     words.rsplit(|c: char| !c.is_alphanumeric()).next().unwrap_or("")
 }
 

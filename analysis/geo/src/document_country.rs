@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, HashSet};
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{CountryEvidence, CountryNames, CountryVote, Entities, RegionCode, Regions};
 
-use crate::country::{OnSpan, Reading, signs};
+use crate::country::{OnSpan, Reading, is_behind_first_name, signs};
 use crate::dateline::dateline;
 use crate::geocode::{DEFAULT_LOCATION_TYPE, Locations};
-use crate::{BundledGazetteer, DocumentRegionAnnotator, Geocoder, PopulationPriorGeocoder};
+use crate::{BundledGazetteer, DocumentRegionAnnotator, Gazetteer, GeoResolution, Geocoder, PopulationPriorGeocoder};
 
 /// Writes the ballot of a [`DocumentRegionAnnotator`] and, as
 /// `turbo:country-evidence`, how many names spoke for each country, how many
@@ -49,9 +49,63 @@ struct AllNames {
     of: BTreeMap<RegionCode, CountryNames>,
     /// Those with a vote, and the place of the dateline.
     voted: HashSet<Span>,
+    /// The cities among the sure ones, without a state or a country behind
+    /// them.
+    cities: Vec<(Span, RegionCode)>,
 }
 
 impl AllNames {
+    /// The names with a vote, which are in no order. `Perth, Australia` is
+    /// one name, since it says one place.
+    fn of_votes(text: &str, reading: &Reading, mut votes: Vec<(Span, RegionCode)>) -> AllNames {
+        votes.sort_unstable();
+        let mut all = AllNames::default();
+        // The end of the name before, and its country.
+        let mut last: Option<(usize, RegionCode)> = None;
+        for (span, country) in votes {
+            all.voted.insert(span);
+            let what = reading.on(text, span);
+            if what == OnSpan::None && is_family_name(text, span) {
+                continue;
+            }
+            let same = last.is_some_and(|(end, of)| {
+                let whole = matches!(what, OnSpan::Country(_));
+                of == country && ((span.start as usize) < end || whole && goes_on(&text[end..span.start as usize]))
+            });
+            let before = last.replace((span.end as usize, country));
+            if same {
+                let end = before.map(|(end, _)| end);
+                all.cities.pop_if(|(city, _)| Some(city.end as usize) == end);
+                continue;
+            }
+            // That of a currency says nothing of where the text is from.
+            if names_currency(&text[span.end as usize..]) {
+                all.doubt(country);
+            } else {
+                all.row(country).sure += 1;
+                if what == OnSpan::None {
+                    all.cities.push((span, country));
+                }
+            }
+        }
+        all
+    }
+
+    /// Takes out the cities that `first` has a place of the same name as:
+    /// `Victoria` in a text about Australia is not the one in Canada.
+    /// The place of the dateline stays, since the text is from there.
+    fn without_places_of(&mut self, first: RegionCode, text: &str, dateline: Option<Span>) {
+        for (span, country) in std::mem::take(&mut self.cities) {
+            if Some(span) != dateline && country != first && has_place(first, &text[span.range()]) {
+                let row = self.row(country);
+                row.sure -= 1;
+                if row.sure + row.doubtful == 0 {
+                    self.of.remove(&country);
+                }
+            }
+        }
+    }
+
     fn row(&mut self, country: RegionCode) -> &mut CountryNames {
         self.of.entry(country).or_insert(CountryNames { country, sure: 0, doubtful: 0 })
     }
@@ -60,16 +114,25 @@ impl AllNames {
         self.row(country).doubtful += 1;
     }
 
-    /// Adds a name with a vote. That of a currency says nothing of where the
-    /// text is from.
-    fn vote(&mut self, text: &str, country: RegionCode, span: Span) {
-        self.voted.insert(span);
-        if names_currency(&text[span.end as usize..]) {
-            self.doubt(country);
-        } else {
-            self.row(country).sure += 1;
-        }
+    /// The one country with the most sure names.
+    fn first(&self) -> Option<RegionCode> {
+        let most = self.of.values().map(|names| names.sure).max().filter(|&most| most > 0)?;
+        let mut first = self.of.values().filter(|names| names.sure == most);
+        first.next().filter(|_| first.next().is_none()).map(|names| names.country)
     }
+}
+
+/// Whether the city on `span` is rather the family name behind a first name
+/// (`Treasurer Tony Windsor`).
+fn is_family_name(text: &str, span: Span) -> bool {
+    let is_large = || cities().resolve(text, &[span]).is_ok_and(|found| found.iter().any(is_large));
+    is_behind_first_name(text, span.start as usize) && !is_large()
+}
+
+/// Whether what stands between a place and the country behind it makes one
+/// name of the two (`Perth, Australia`, `Perth (Australia)`).
+fn goes_on(between: &str) -> bool {
+    matches!(between.trim(), "," | "(")
 }
 
 /// The words behind a country or its people that make a currency of the two
@@ -99,21 +162,25 @@ impl Annotator for DocumentCountryAnnotator {
         let text = view.text();
         let reading = Reading::of(text);
         let mut names: BTreeMap<RegionCode, Names> = BTreeMap::new();
-        let mut all = AllNames::default();
+        let mut votes = Vec::new();
         let counted = self.0.counts_country_names().then_some(&reading);
         let ballot = self.0.vote(view, entities, locations, counted, |country, name, span| {
-            all.vote(text, country, span);
+            votes.push((span, country));
             let names = names.entry(country).or_default();
             names.mentions += 1;
             // `Australian` and `Australians` are one.
             let name = name.to_lowercase();
             names.words.insert(name.strip_suffix('s').map_or(name.clone(), str::to_owned));
         })?;
+        let mut all = AllNames::of_votes(text, &reading, votes);
         let dateline = country_of_dateline(text, locations, &reading);
         if let Some((place, country)) = dateline
             && all.voted.insert(place)
         {
             all.row(country).sure += 1;
+        }
+        if let Some(first) = all.first() {
+            all.without_places_of(first, text, dateline.map(|(place, _)| place));
         }
         doubtful(text, entities, &reading, &mut all);
         let mut evidence = CountryEvidence {
@@ -136,6 +203,17 @@ impl Annotator for DocumentCountryAnnotator {
     fn config_hash(&self) -> u64 {
         self.0.config_hash()
     }
+}
+
+/// The least population of a city that is a sign of its country where the text
+/// can mean another thing with the name. Most family names and first names that
+/// are cities too are below it (`Treasurer Tony Windsor`, `Harper said`). Less
+/// than 1 in 100 American texts has no other sign of the United States than
+/// such a city.
+const LARGE: i64 = 1_000_000;
+
+fn is_large(city: &GeoResolution) -> bool {
+    city.entry().population() >= LARGE
 }
 
 /// Adds the names without a vote and the other signs of a country.
@@ -163,15 +241,35 @@ fn doubtful(text: &str, entities: &Entities, reading: &Reading, all: &mut AllNam
         let next = persons.partition_point(|person| person.start <= span.start);
         persons[..next].last().is_some_and(|person| span.end <= person.end)
     };
-    let places = of_kind(DEFAULT_LOCATION_TYPE);
-    let places = places.filter(|span| !all.voted.contains(span) && !read.contains(span) && !in_a_person(span));
+    let places = of_kind(DEFAULT_LOCATION_TYPE)
+        .filter(|span| !all.voted.contains(span) && !read.contains(span) && !in_a_person(span));
     let places: Vec<Span> = places.collect();
+    let first = all.first();
     for place in cities().resolve(text, &places).into_iter().flatten() {
-        if let Some(country) = place.entry().region_code() {
+        let name = &text[place.mention().range()];
+        if is_large(&place)
+            && let Some(country) = place.entry().region_code()
+            && !first.is_some_and(|first| first != country && has_place(first, name))
+        {
             all.doubt(country);
         }
     }
     signs(text).for_each(|country| all.doubt(country));
+}
+
+/// Whether `country` has a place with this name that a text about it can mean:
+/// a city that is not ten times smaller than the largest one, or a state. So
+/// `Hamilton` is in New Zealand in a text about that country, and `Portland` is
+/// not in Australia.
+fn has_place(country: RegionCode, name: &str) -> bool {
+    // The table of the regions has no `Victoria`, as it is a first name.
+    if (country.as_str(), name) == ("AU", "Victoria") {
+        return true;
+    }
+    let found = BundledGazetteer::get().lookup(name);
+    let largest = found.iter().map(|city| city.population()).max().unwrap_or(0);
+    let own = found.iter().filter(|city| city.country_code() == Some(country.as_str()));
+    own.map(|city| city.population()).any(|people| people.saturating_mul(10) >= largest)
 }
 
 /// The kind of a person among the entities.

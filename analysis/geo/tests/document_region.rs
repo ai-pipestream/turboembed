@@ -142,8 +142,9 @@ fn a_document_that_says_its_currency_once_says_it_for_all() {
         decided(&doc)[1].clone()
     };
     for who in [
-        "A farmer in Queensland, Australia,",
         "An Australian in Perth",
+        "An Australian in Perth, Western Australia,",
+        "A farmer from Perth in Australia",
         "An Australian in Australia, back from Chile,",
         "SYDNEY, Jan 27 (Agency) - An Australian",
     ] {
@@ -152,6 +153,12 @@ fn a_document_that_says_its_currency_once_says_it_for_all() {
     for who in [
         "A farmer",
         "A farmer in Queensland",
+        // A place and its country are one.
+        "A farmer in Queensland, Australia,",
+        "A farmer in Perth, Australia,",
+        "A farmer in Perth,\nAustralia,",
+        "A farmer in Perth (Australia)",
+        "A farmer in Perth, Western Australia, Australia,",
         "SYDNEY, Jan 27 (Agency) - A farmer",
         "A French farmer in France",
         "An Australian in Australia, back from France in a French boat,",
@@ -160,6 +167,40 @@ fn a_document_that_says_its_currency_once_says_it_for_all() {
         "A farmer with Australian-dollar notes, the Australian currency, in Queensland",
     ] {
         assert_eq!(last(who), "USD default", "{who}");
+    }
+}
+
+/// A text about one country is not about another one by a part of a name, by a
+/// name that both have, or by the name of a person.
+#[test]
+fn a_name_that_means_something_else_is_no_sign_of_another_country() {
+    for (text, currency) in [
+        ("The premier of British Columbia wants C$5 for the Canadian road.", "CAD"),
+        ("New Brunswick and Ottawa pay C$5 for it.", "CAD"),
+        ("The premier of New South Wales wants A$5 for the Australian road.", "AUD"),
+        ("A road in Victoria got A$5. The Queensland and the Australian premier wrote.", "AUD"),
+        ("The Victoria premier wants A$5 for Perth and Queensland.", "AUD"),
+        ("A road in Hamilton got NZ$5. Auckland and Wellington paid.", "NZD"),
+        ("Anna Doyle, MP, gave A$5 to Australians in Perth.", "AUD"),
+        ("Treasurer Tony Windsor gave A$5 to Australians in Perth.", "AUD"),
+        ("David Crisafulli gave A$5 to Australians in Perth.", "AUD"),
+        ("Harper said that Canada gave C$5 to Ottawa.", "CAD"),
+    ] {
+        let decided = decided(&run(&format!("{text} It has $9.")));
+        assert_eq!(decided[1], format!("{currency} document"), "{text}");
+    }
+    // The state behind a city says which one it is, and the dateline where the
+    // text is from.
+    for text in [
+        "A road in Hamilton, Ontario, got NZ$5. Auckland and Wellington paid.",
+        "A road in Victoria, B.C., got A$5. The Queensland and the Australian premier wrote.",
+        "HAMILTON, Jan 27 - A road got NZ$5. Auckland and Wellington paid.",
+        "A road in Vancouver got NZ$5. Auckland and Wellington paid.",
+        // Australia has a small town with each of these names.
+        "A road in Portland got A$5. Perth and Queensland paid.",
+        "A road in Hamilton got A$5. Perth and Queensland paid.",
+    ] {
+        assert_eq!(decided(&run(&format!("{text} It has $9.")))[1], "USD default", "{text}");
     }
 }
 
@@ -229,6 +270,21 @@ fn the_names_of_a_country_are_counted_once_each() {
     assert_eq!(names("SYDNEY, Jan 27 - It rained in Sydney."), ["AU 2+0"]);
     assert_eq!(names("WELLINGTON, Jan 27 - It rained."), ["NZ 1+0"]);
     assert_eq!(names("The Canadian dollar rose in Canada. A cent is 99 US cents."), ["CA 1+1", "US 0+1"]);
+    assert_eq!(names("The CANADIAN DOLLAR and 5 Canadian Dollars."), ["CA 0+2"]);
+    assert_eq!(names("\u{1F1E6}\u{1F1FA} dollars."), ["AU 0+1"]);
+    // A sign is no sure name.
+    assert_eq!(names("The Pentagon and the White House."), ["US 0+2"]);
+    assert_eq!(names("It rained in Perth, Australia, and in Queensland (Australia)."), ["AU 2+0"]);
+    assert_eq!(names("It rained in Perth, Sydney and Melbourne."), ["AU 3+0"]);
+    assert_eq!(names("It rained, said Tony Windsor, Canada."), ["CA 1+0"]);
+    // New Zealand has a Hamilton too, and the text says which one it means.
+    assert_eq!(names("It rained in Auckland, Wellington and Hamilton."), ["NZ 2+0"]);
+    assert_eq!(names("Auckland and Wellington met Hamilton, Canada."), ["CA 1+0", "NZ 2+0"]);
+    assert_eq!(names("HAMILTON, Jan 27 (Agency) - Auckland and Wellington met."), ["CA 1+0", "NZ 2+0"]);
+    assert_eq!(names("NEWCASTLE, Jan 27 (Agency) - Queensland and Australia met."), ["AU 2+0", "GB 1+0"]);
+    // With as many names of each country neither is the one of the text.
+    assert_eq!(names("It rained in Queensland and in Victoria."), ["AU 1+0", "CA 1+0"]);
+    assert_eq!(names("It rained in Auckland and in Hamilton."), ["CA 1+0", "NZ 1+0"]);
     assert_eq!(names("\u{1F1E6}\u{1F1FA} It rained in Georgia."), ["AU 1+0", "GE 0+1", "US 0+1"]);
     assert_eq!(names("It rained, and cost NZ$5 or HK$5."), [""; 0]);
 }
@@ -285,8 +341,8 @@ fn a_dateline_is_a_better_guess_than_the_vote() {
     for (dateline, want) in [
         ("", "TWD vote"),
         ("SYDNEY, Jan 27 - ", "AUD dateline"),
-        ("WELLINGTON (Reuters) - ", "NZD dateline"),
-        ("WASHINGTON (Reuters) - ", "USD dateline"),
+        ("WELLINGTON (NZPA) - ", "NZD dateline"),
+        ("WASHINGTON (Agency) - ", "USD dateline"),
         ("VICTORIA, B.C. - ", "CAD dateline"),
         // The name of a country, and one that is no place.
         ("SINGAPORE, Jan 27 - ", "SGD dateline"),

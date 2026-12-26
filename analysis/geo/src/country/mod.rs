@@ -45,6 +45,7 @@ pub use score::NATIONALITY_WEIGHT;
 use crate::DEFAULT_LOCATION_TYPE;
 pub(crate) use doubt::signs;
 pub(crate) use elsewhere::is_short_state;
+pub(crate) use person::is_behind_first_name;
 pub(crate) use reading::{OnSpan, Reading, state_after};
 use scan::Found;
 use score::Use;

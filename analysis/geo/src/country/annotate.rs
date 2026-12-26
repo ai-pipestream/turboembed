@@ -86,6 +86,8 @@ struct Others<'e> {
     order: Vec<Ix<Entities>>,
     /// For each in that order the furthest end of the sure ones up to it.
     sure_end: Vec<u32>,
+    /// The least score of a sure one.
+    least: f64,
 }
 
 impl Others<'_> {
@@ -102,13 +104,20 @@ impl Others<'_> {
             }
             end
         });
-        Others { entities, sure_end: sure_end.collect(), order }
+        Others { entities, sure_end: sure_end.collect(), order, least }
     }
 
-    /// Whether a sure entity shares text with `span`.
-    fn touch(&self, span: Span) -> bool {
-        let before = self.order.partition_point(|&ix| self.entities.spans.get(ix).start < span.end);
-        before > 0 && self.sure_end[before - 1] > span.start
+    /// Whether a sure entity shares text with `span` and is not a part of it.
+    /// `Columbia` does not hide `British Columbia`, and `Mexico City` hides
+    /// `Mexico`.
+    fn hides(&self, span: Span) -> bool {
+        let of = |ix: Ix<Entities>| self.entities.spans.get(ix);
+        let first = self.order.partition_point(|&ix| of(ix).start < span.start);
+        let last = self.order.partition_point(|&ix| of(ix).start < span.end);
+        let is_part = |ix: Ix<Entities>| of(ix) != span && of(ix).end <= span.end;
+        let sure = |ix: Ix<Entities>| !self.entities.is_below(ix.get(), self.least);
+        first > 0 && self.sure_end[first - 1] > span.start
+            || self.order[first..last].iter().any(|&ix| sure(ix) && !is_part(ix))
     }
 
     /// The entity of the type `kind` on just `span`.
@@ -182,7 +191,7 @@ impl Annotator for CountryAnnotator {
                     }
                     continue;
                 }
-                if place && others.touch(mention.span) {
+                if place && others.hides(mention.span) {
                     continue;
                 }
             }
@@ -199,5 +208,40 @@ impl Annotator for CountryAnnotator {
 
     fn config_hash(&self) -> u64 {
         turbo_analysis::Fnv1a::new().str("countries-1").u64(self.min_score.to_bits()).finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use turbo_analysis::{IxRange, ViewId};
+
+    use super::*;
+
+    #[test]
+    fn only_a_sure_name_that_is_no_part_hides_a_country() {
+        // (start, end, score) of an entity and whether it hides 4..12.
+        for (start, end, score, hides) in [
+            (4, 12, 0.9, true),
+            (4, 12, 0.3, false),
+            (4, 17, 0.9, true),
+            (4, 17, 0.3, false),
+            (0, 6, 0.9, true),
+            (0, 6, 0.3, false),
+            (0, 4, 0.9, false),
+            (8, 12, 0.9, false),
+            (8, 14, 0.9, true),
+            (12, 14, 0.9, false),
+        ] {
+            let mut spans = Spans::new(ViewId::SOURCE);
+            spans.push(Span::new(start, end));
+            let entities = Entities {
+                spans,
+                tokens: vec![IxRange::new(0, 0)],
+                kind: vec![Tag(0)],
+                kinds: TagSet::new(PLACE_NAMES, &[DEFAULT_LOCATION_TYPE]),
+                score: vec![score],
+            };
+            assert_eq!(Others::new(&entities).hides(Span::new(4, 12)), hides, "{start}..{end} {score}");
+        }
     }
 }

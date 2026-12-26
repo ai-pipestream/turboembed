@@ -59,12 +59,20 @@ impl Reading {
         })
     }
 
+    /// Whether `span` is a part of a longer name: `Columbia` in `British
+    /// Columbia`.
+    fn is_inside(&self, span: Span) -> bool {
+        let next = self.0.partition_point(|(f, _)| f.span.start <= span.start);
+        self.0[..next].last().is_some_and(|(f, _)| f.span != span && span.end <= f.span.end)
+    }
+
     /// What a location on `span` of `text` is.
     pub(crate) fn on(&self, text: &str, span: Span) -> OnSpan {
         match self.0.binary_search_by_key(&span, |(f, _)| f.span).map(|at| self.0[at]) {
             Ok((_, Use::Town(country))) => OnSpan::Town(country),
             Ok((f, Use::Place)) => OnSpan::Country(f.country),
             Ok(_) => OnSpan::Doubt,
+            Err(_) if self.is_inside(span) => OnSpan::Doubt,
             // An entity can have a part more or less than the name.
             Err(_) => super::country_of(text, span).map_or(OnSpan::None, OnSpan::Country),
         }

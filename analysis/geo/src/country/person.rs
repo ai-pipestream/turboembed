@@ -77,6 +77,13 @@ pub(super) fn starts_person(word: &str, dot: bool) -> bool {
     TITLES.contains(&word.as_str()) || !dot && is_first_name(&word)
 }
 
+/// Whether the name at `at` of `text` stands right behind a title or a first
+/// name (`Tony Windsor`).
+pub(crate) fn is_behind_first_name(text: &str, at: usize) -> bool {
+    let Some(before) = text[..at].strip_suffix(' ') else { return false };
+    starts_person(super::context::last_word_of(before), false)
+}
+
 fn is_first_name(word: &str) -> bool {
     static NAMES: OnceLock<[Vec<&'static str>; 2]> = OnceLock::new();
     let [names, words] = NAMES.get_or_init(|| {
@@ -104,5 +111,14 @@ mod tests {
         }
         // `He saw Tom. Holland was next.`
         assert!(!starts_person("Tom", true));
+    }
+
+    #[test]
+    fn a_name_stands_right_behind_a_first_name() {
+        let behind = |text: &str| is_behind_first_name(text, text.find("Windsor").unwrap());
+        assert!(behind("Tony Windsor") && behind("Judge Windsor") && behind("(Tony Windsor"));
+        for text in ["Windsor", " Windsor", "Tony, Windsor", "Tony  Windsor", "Tony. Windsor", "Greater Windsor"] {
+            assert!(!behind(text), "{text}");
+        }
     }
 }

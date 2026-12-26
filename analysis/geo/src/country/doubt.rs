@@ -75,11 +75,15 @@ fn sign_at(text: &str, at: usize) -> Option<RegionCode> {
     RegionCode::new(code).filter(|_| !year)
 }
 
+/// The short states that stand behind the name of a person too: a member of
+/// parliament, a doctor, and a word (`Anna Doyle, MP, said`).
+const NO_STATES: [&str; 3] = ["MD", "MP", "OK"];
+
 /// The country of a short state at `at` behind a comma (`Moline, Ill.`).
 fn state_at(text: &str, at: usize) -> Option<RegionCode> {
     text[..at].strip_suffix(", ")?;
     let word = text[at..].split(|c: char| !(c.is_ascii_alphabetic() || c == '.')).next()?;
-    country_of_state(word)
+    if NO_STATES.contains(&word) { None } else { country_of_state(word) }
 }
 
 #[cfg(test)]
@@ -91,15 +95,27 @@ mod tests {
     }
 
     #[test]
-    fn the_signs_are_in_order_and_each_is_found() {
+    fn the_signs_are_in_order_and_each_is_of_its_country() {
         assert!(SIGNS.windows(2).all(|two| two[0].0 < two[1].0));
-        for (sign, country) in SIGNS {
-            let country = RegionCode::new(country).unwrap().to_string();
-            for text in [sign.to_string(), format!("The {sign}, too"), format!("({sign}'s")] {
-                assert_eq!(found(&text), [country.as_str()], "{text}");
-            }
-            for text in [format!("X{sign}"), format!("{sign}x"), format!("\u{E9}{sign}")] {
-                assert!(!found(&text).contains(&country), "{text}");
+        let expected = [
+            ("CA", &["B.C."][..]),
+            ("HK", &["H.K.", "HK"]),
+            ("NZ", &["Kiwi", "Kiwis", "N.Z.", "NZ"]),
+            ("US", &["Brooklyn", "Calif.", "Capitol Hill", "Congress", "Dow Jones", "Fed", "Federal Reserve"]),
+            ("US", &["Hollywood", "Justice Department", "L.A.", "Midwest", "NASDAQ", "NYC", "NYSE", "Nasdaq"]),
+            ("US", &["New England", "New York", "New Yorker", "New Yorkers", "Nymex", "Pentagon"]),
+            ("US", &["Silicon Valley", "States", "Stateside", "Texan", "Texans", "Uncle Sam", "WALL STREET"]),
+            ("US", &["WASHINGTON", "Wall Street", "Washington", "White House"]),
+        ];
+        assert_eq!(expected.iter().map(|(_, signs)| signs.len()).sum::<usize>(), SIGNS.len());
+        for (country, signs) in expected {
+            for sign in signs {
+                for text in [sign.to_string(), format!("The {sign}, too"), format!("({sign}'s")] {
+                    assert_eq!(found(&text), [country], "{text}");
+                }
+                for text in [format!("X{sign}"), format!("{sign}x"), format!("\u{E9}{sign}"), format!("_{sign}")] {
+                    assert!(!found(&text).iter().any(|of| of == country), "{text}");
+                }
             }
         }
     }
@@ -111,7 +127,21 @@ mod tests {
         {
             assert_eq!(found(text), [country], "{text}");
         }
-        for text in ["Ill. Moline", "Moline Ill.", "Moline, ill.", "Moline,", "Moline, ", "a, \u{C9}ire"] {
+        for text in [
+            "Ill. Moline",
+            "Moline Ill.",
+            "Moline, ill.",
+            "Moline,",
+            "Moline, ",
+            "a, \u{C9}ire",
+            "Moline,Ill.",
+            "Moline,  Ill.",
+            "Moline,\nIll.",
+            // A member of parliament, a doctor, and a word.
+            "Anna Doyle, MP, said",
+            "Anna Doyle, MD, said",
+            "It rains, OK?",
+        ] {
             assert_eq!(found(text), [""; 0], "{text}");
         }
     }
