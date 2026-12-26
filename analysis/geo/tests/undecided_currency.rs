@@ -117,6 +117,9 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
         ("$20 euros", "open words"),
         ("$20 EUR", "open words"),
         ("$20 Martian dollars", "open words"),
+        ("$9 US Weekly magazine", "open words"),
+        ("$4,000 CAD/CAM system", "open words"),
+        ("$4,000 cad/cam system", "AUD"),
         ("$20", "AUD"),
     ] {
         assert_eq!(amounts(home("AU"), &format!("The hat cost {words}.")), [want], "{words}");
@@ -129,6 +132,7 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
     assert_eq!(amounts(home("AU"), "It cost $20 to $30 US."), ["USD", "USD"]);
     assert_eq!(amounts(home("AU"), "Oil is US$70-$80 a barrel."), ["USD", "USD"]);
     assert_eq!(amounts(home("US"), "It cost $100 or $130 Canadian."), ["USD", "CAD"]);
+    assert_eq!(amounts(home("US"), "He paid $5 Australian\nShiraz is cheap."), ["open words"]);
     assert_eq!(amounts(home("MX"), "It cost $500 pesos and 50 dollars."), ["MXN", "open words"]);
 }
 

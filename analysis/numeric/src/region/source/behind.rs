@@ -29,8 +29,9 @@ const OF_A_THING: [&str; 12] = ["a", "an", "her", "his", "its", "my", "our", "th
 
 /// The words that can follow the currency of an amount: those of the
 /// grammar and of a time. Before any other word it can be the first word of
-/// a thing (`$5 million US players`).
-const FOLLOWING: [&str; 143] = [
+/// a thing (`$5 million US players`), and so it can before one with a capital
+/// (`the $9 US Weekly`), other than `I` and the [days](DAYS).
+const FOLLOWING: [&str; 131] = [
     "a",
     "about",
     "above",
@@ -50,7 +51,6 @@ const FOLLOWING: [&str; 143] = [
     "around",
     "as",
     "at",
-    "back",
     "because",
     "before",
     "below",
@@ -75,7 +75,6 @@ const FOLLOWING: [&str; 143] = [
     "except",
     "excluding",
     "for",
-    "friday",
     "from",
     "had",
     "has",
@@ -85,7 +84,6 @@ const FOLLOWING: [&str; 143] = [
     "here",
     "his",
     "how",
-    "i",
     "if",
     "in",
     "including",
@@ -99,27 +97,22 @@ const FOLLOWING: [&str; 143] = [
     "less",
     "may",
     "might",
-    "monday",
     "monthly",
     "more",
     "must",
     "my",
-    "next",
     "no",
     "nor",
     "not",
     "now",
     "of",
-    "off",
     "on",
     "once",
     "only",
     "our",
     "out",
-    "over",
     "per",
     "rather",
-    "saturday",
     "she",
     "should",
     "since",
@@ -127,7 +120,6 @@ const FOLLOWING: [&str; 143] = [
     "some",
     "still",
     "such",
-    "sunday",
     "than",
     "that",
     "the",
@@ -140,13 +132,11 @@ const FOLLOWING: [&str; 143] = [
     "those",
     "though",
     "through",
-    "thursday",
     "to",
     "today",
     "tomorrow",
     "tonight",
     "too",
-    "tuesday",
     "under",
     "unless",
     "until",
@@ -154,7 +144,6 @@ const FOLLOWING: [&str; 143] = [
     "upon",
     "was",
     "we",
-    "wednesday",
     "weekly",
     "were",
     "what",
@@ -175,12 +164,14 @@ const FOLLOWING: [&str; 143] = [
     "yesterday",
     "you",
 ];
+const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 /// Those that can when another amount is behind them.
 const BEFORE_AMOUNT: [&str; 4] = ["and ", "but ", "or ", "plus "];
 
 /// The words of another money than dollars with the name before each, or
 /// none for one that a single country has.
-const WHOSE_OTHERS: [(&str, &str, Currency); 15] = [
+const WHOSE_OTHERS: [(&str, &str, Currency); 16] = [
+    ("", "RMB", code(b"CNY")),
     ("", "renminbi", code(b"CNY")),
     ("", "yen", code(b"JPY")),
     ("", "yuan", code(b"CNY")),
@@ -236,7 +227,7 @@ const CODES: [Currency; 14] = [
 /// What is behind the name or the code of a currency.
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum Next {
-    /// The end of the phrase: a mark, the end of a line or of the text.
+    /// The end of the phrase: a mark, an empty line, or the end of the text.
     End,
     /// Another amount, or one of the words that [follow](FOLLOWING) one.
     Follows,
@@ -299,6 +290,11 @@ fn code_behind(all: &str, sign: char) -> Option<Mark> {
     if !shares(sign, found) {
         return (CODES.contains(&found) && next != Next::Thing).then_some(Mark::Unread);
     }
+    // `$50 USD dollars` and `$50 MXN pesos`
+    let named = if super::is_peso(found) { "pesos" } else { "dollars" };
+    if sign == '$' && word(behind.trim_start()).eq_ignore_ascii_case(named) {
+        return Some(Mark::Own(found));
+    }
     // `$5 CUP OF SOUP`
     if found == code(b"CUP") {
         return (next == Next::End).then_some(Mark::Likely(found));
@@ -307,9 +303,9 @@ fn code_behind(all: &str, sign: char) -> Option<Mark> {
     (is_sure || CODES.contains(&found)).then(|| sure(found, is_sure))
 }
 
-/// `$20 usd`
+/// `$20 usd`, and not `a $4,000 cad/cam system`
 fn in_small_letters(rest: &str) -> Option<Currency> {
-    let codes = ["aud", "cad", "nzd", "usd"];
+    let codes = ["aud", "nzd", "usd"];
     let code = codes.into_iter().find(|code| word(rest).eq_ignore_ascii_case(code))?;
     Currency::parse(&code.to_ascii_uppercase())
 }
@@ -353,26 +349,25 @@ fn whose(rest: &str, sign: char, of_a_thing: bool) -> Option<Mark> {
 
 /// What `rest` goes on with behind the name of a currency.
 fn next(rest: &str) -> Next {
-    let near = rest.trim_start_matches([' ', '\u{A0}']);
-    let wrapped = near.trim_start();
-    // A line that goes on starts with a small letter.
-    if near.is_empty() || near.starts_with(['\n', '\r']) && !wrapped.starts_with(char::is_lowercase) {
+    let near = rest.trim_start();
+    // One line break is a space.
+    if rest[..rest.len() - near.len()].matches('\n').count() > 1 {
         return Next::End;
     }
-    let rest = wrapped;
+    let rest = near;
     if BEFORE_AMOUNT.iter().any(|and| rest.strip_prefix(and).is_some_and(starts_with_amount)) {
         return Next::Follows;
     }
     let word = word(rest);
     if word.is_empty() {
-        return if rest.starts_with(['$', '&', '%', '\u{00A3}', '\u{00A5}', '\u{20AC}']) {
-            Next::Thing
-        } else {
-            Next::End
-        };
+        // `CAD/CAM software`
+        let joined =
+            rest.strip_prefix(['/', '-', '\u{2013}']).is_some_and(|rest| rest.starts_with(char::is_alphabetic));
+        let of_a_thing = joined || rest.starts_with(['$', '&', '%', '\u{00A3}', '\u{00A5}', '\u{20AC}']);
+        return if of_a_thing { Next::Thing } else { Next::End };
     }
-    let follows = FOLLOWING.iter().any(|of| word.eq_ignore_ascii_case(of)) && !rest[word.len()..].starts_with('-');
-    if follows { Next::Follows } else { Next::Thing }
+    let follows = word == "I" || FOLLOWING.contains(&word) || DAYS.iter().any(|day| word.eq_ignore_ascii_case(day));
+    if follows && !rest[word.len()..].starts_with('-') { Next::Follows } else { Next::Thing }
 }
 
 /// `$30`, `US$30` and `30`
