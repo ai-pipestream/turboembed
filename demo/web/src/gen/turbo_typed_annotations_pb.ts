@@ -7463,7 +7463,8 @@ export enum CurrencyUndecided {
 
   /**
    * Those that do say more than one. An amount in words (100 million Canadian
-   * dollars) counts, and has no annotation of its own.
+   * dollars) counts, and has no annotation of its own. One that is not sure
+   * ($5 million US players) counts too.
    *
    * @generated from enum value: CURRENCY_UNDECIDED_WRITTEN_DISAGREE = 7;
    */

@@ -85,7 +85,8 @@ pub enum Undecided {
     /// No amount with this sign says its currency. `€5` says nothing of a `$`.
     NoneWritten,
     /// Those that do say more than one. An amount in words (`100 million
-    /// Canadian dollars`) counts, and has no row.
+    /// Canadian dollars`) counts, and has no row. One that is not sure (`$5
+    /// million US players`) counts too.
     WrittenDisagree,
     /// They say US dollars only. A text that writes `US$` has another `$`.
     OnlyUsDollars,

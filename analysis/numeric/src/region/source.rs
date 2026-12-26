@@ -287,6 +287,8 @@ fn iso_code(text: &str, at: usize) -> Option<Currency> {
 pub(super) struct Shown {
     /// The amounts that say their currency, in the order of the text.
     said: Vec<(Span, Currency)>,
+    /// The currencies that others are [likely](Mark::Likely) in.
+    likely: HashSet<Currency>,
     /// The amounts with a bare sign, each with its row and its sign.
     bare: Vec<(Span, usize, char)>,
     /// The rows of those that are another amount again (`EUR 50 million ($65
@@ -300,14 +302,23 @@ pub(super) struct Shown {
 impl Shown {
     /// Reads the amounts of `money` in `text`, each with its mark.
     pub(super) fn of(text: &str, money: &Money, marks: &[Mark]) -> Shown {
-        let mut shown = Shown { said: Vec::new(), bare: Vec::new(), again: HashSet::new(), not_in: HashSet::new() };
+        let mut shown = Shown {
+            said: Vec::new(),
+            likely: HashSet::new(),
+            bare: Vec::new(),
+            again: HashSet::new(),
+            not_in: HashSet::new(),
+        };
         let mut amounts = Vec::with_capacity(marks.len());
         for (ix, span) in money.spans.iter() {
             amounts.push(Amount { span, row: Some(ix.get()) });
             match marks[ix.get()] {
                 Mark::Own(currency) => shown.said.push((span, currency)),
                 Mark::Shared(sign) => shown.bare.push((span, ix.get(), sign)),
-                Mark::Likely(_) | Mark::Pesos | Mark::Unread => {}
+                Mark::Likely(currency) => {
+                    shown.likely.insert(currency);
+                }
+                Mark::Pesos | Mark::Unread => {}
             }
         }
         if shown.bare.is_empty() {
@@ -347,15 +358,16 @@ impl Shown {
     /// there is none.
     ///
     /// A text says the currency with the first amount and leaves it out
-    /// behind it. So all that say one with this sign have to say the same,
-    /// and no bare amount comes before the first of them. One that is the
+    /// behind it. So all that say one with this sign, sure or not, have to say
+    /// the same, and no bare amount comes before the first of them. One that is the
     /// same amount again in another currency shows that the text does not
     /// leave this currency out. US dollars are none: a text that writes `US$`
     /// has a `$` that is something else.
     pub(super) fn carried(&self, sign: char) -> Result<Currency, Undecided> {
         let mut said = self.said.iter().filter(|s| shares(sign, s.1));
         let &(first, currency) = said.next().ok_or(Undecided::NoneWritten)?;
-        if said.any(|s| s.1 != currency) {
+        let mut likely = self.likely.iter().filter(|&&c| shares(sign, c));
+        if said.any(|s| s.1 != currency) || likely.any(|&c| c != currency) {
             return Err(Undecided::WrittenDisagree);
         }
         if currency == code(b"USD") {

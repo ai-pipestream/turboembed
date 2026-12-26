@@ -909,7 +909,8 @@ enum CurrencyUndecided
   // No amount with this sign says its currency. EUR 5 says nothing of a $.
   CURRENCY_UNDECIDED_NONE_WRITTEN = 6;
   // Those that do say more than one. An amount in words (100 million Canadian
-  // dollars) counts, and has no annotation of its own.
+  // dollars) counts, and has no annotation of its own. One that is not sure
+  // ($5 million US players) counts too.
   CURRENCY_UNDECIDED_WRITTEN_DISAGREE = 7;
   // They say US dollars only. A text that writes US$ has another $.
   CURRENCY_UNDECIDED_ONLY_US_DOLLARS = 8;

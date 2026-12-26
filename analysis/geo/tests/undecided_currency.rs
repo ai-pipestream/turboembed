@@ -54,6 +54,9 @@ fn each_open_amount_has_the_reason_of_its_text() {
         ("It cost $5 in Perth, Australia.", "open none-written"),
         ("It cost $5, said Australians in Perth, and then A$6.", "open bare-first"),
         ("Australians in Perth paid A$90, NZ$5 and $6.", "open written-disagree"),
+        // Another currency that is not sure.
+        ("Australians paid A$90 for it. Perth gets $7 million USD over five years and $3.", "open written-disagree"),
+        ("Australians paid A$90 for it. In Perth it cost $4,000 cad. It has $5.", "open written-disagree"),
         ("Australians in Perth paid US$90 and $6.", "open only-us-dollars"),
         ("Australians in Perth paid A$90 ($60).", "open said-twice"),
         ("Australians in Perth paid A$90 ($60). It has $5.", "open said-twice"),

@@ -229,6 +229,14 @@ fn amounts_that_agree_say_the_currency_of_the_bare_ones() {
         ("Levy of $50,000. The levy of A$50,000 is new. $5 is not.", ""),
         ("5 Canadian dollars for one, $20 for two and C$50 for three.", "CAD"),
         ("US$50 for one and 60 Canadian dollars and $20.", ""),
+        // One that is not sure counts against the others, and alone it says
+        // nothing.
+        ("A$50, $7 million USD over five years and $20.", ""),
+        ("A$50, $7 million US players and $20.", ""),
+        ("A$50, $7 million Australian players and $20.", "AUD"),
+        ("A$50, $4,000 cad. It cost $20.", ""),
+        ("A$50, \u{A5}500 in CNY for it and $20.", "AUD"),
+        ("$7 million Canadian players and $20.", ""),
         // Words that are no amounts.
         ("The Australian dollar fell. It cost A$5 and $20.", "AUD"),
         ("The Australian dollar fell. It cost $20.", ""),
