@@ -7228,8 +7228,9 @@ export enum CurrencySource {
   GIVEN = 3,
 
   /**
-   * Another amount of the document does: A$50 once and $20 behind it, in a
-   * text that names no other country with a dollar.
+   * The currency is written elsewhere in the document, and the places it
+   * names agree: A$50 once and $20 behind it, in a text that names Australia
+   * twice and shows no other country with a dollar.
    *
    * @generated from enum value: CURRENCY_SOURCE_DOCUMENT = 2;
    */

@@ -3290,8 +3290,8 @@ export type MoneyCurrency = Message<"turbo.result.v1.MoneyCurrency"> & {
   /**
    * The weakest evidence that decides a currency. Unset is
    * CURRENCY_SOURCE_DOCUMENT: written in the amount, given as home_country,
-   * or shown by the other amounts of the document. CURRENCY_SOURCE_DATELINE
-   * and CURRENCY_SOURCE_VOTE let the text make a guess. The steps that find
+   * or written elsewhere in the document, where the places it names agree.
+   * CURRENCY_SOURCE_DATELINE and CURRENCY_SOURCE_VOTE let the text make a guess. The steps that find
    * the countries of the text are added where the evidence reads them.
    *
    * @generated from field: turbo.result.v1.CurrencySource least_source = 2;

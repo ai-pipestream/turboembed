@@ -869,8 +869,9 @@ enum CurrencySource
   CURRENCY_SOURCE_WRITTEN = 1;
   // The home country in the request.
   CURRENCY_SOURCE_GIVEN = 3;
-  // Another amount of the document does: A$50 once and $20 behind it, in a
-  // text that names no other country with a dollar.
+  // The currency is written elsewhere in the document, and the places it
+  // names agree: A$50 once and $20 behind it, in a text that names Australia
+  // twice and shows no other country with a dollar.
   CURRENCY_SOURCE_DOCUMENT = 2;
   // The place in the dateline of the text. A guess: it is where a story was
   // filed, and not whose money the story counts in.
