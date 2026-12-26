@@ -8,23 +8,35 @@ import openvino as ov
 
 
 def finite_mask(graph):
-    """Keep fully masked attention rows finite when the driver lowers F32 to F16."""
+    """Keep fully masked attention rows finite when the driver lowers F32 to F16.
+
+    An export from `deberta_kernels` has no Softmax left. Its attention reads
+    exp(scores - (max - shift)) and already fills with the F16 minimum. That
+    is checked here, and such a graph is returned as it came.
+    """
     copy = graph.clone()
     count = 0
+    lowest = float(np.finfo(np.float16).min)
     for node in copy.get_ordered_ops():
-        if node.get_type_name() != "Softmax":
+        kind = node.get_type_name()
+        if kind not in ("Softmax", "Exp"):
             continue
         select = node.input_value(0).get_node()
+        if kind == "Exp" and select.get_type_name() == "Subtract":
+            select = select.input_value(0).get_node()
         if select.get_type_name() != "Select":
             raise ValueError("expected masked attention before softmax")
-        mask = select.input_value(1).get_node()
+        # A rebuilt attention selects the scores where the mask keeps them.
+        mask = select.input_value(1 if kind == "Softmax" else 2).get_node()
+        expected = float(np.finfo(np.float32).min) if kind == "Softmax" else lowest
         if (mask.get_type_name() != "Constant" or mask.data.dtype != np.float32
-                or mask.data.size != 1 or mask.data.item() != np.finfo(np.float32).min):
+                or mask.data.size != 1 or mask.data.item() != expected):
             raise ValueError("unexpected attention mask constant")
-        # A padded query has no visible keys. With -inf in every column,
-        # subtracting the row maximum produces NaNs that reach later layers.
-        floor = np.full_like(mask.data, np.finfo(np.float16).min)
-        select.input(1).replace_source_output(ov.opset11.constant(floor).output(0))
+        if kind == "Softmax":
+            # A padded query has no visible keys. With -inf in every column,
+            # subtracting the row maximum produces NaNs that reach later layers.
+            floor = np.full_like(mask.data, lowest)
+            select.input(1).replace_source_output(ov.opset11.constant(floor).output(0))
         count += 1
     if not count:
         raise ValueError("missing attention softmax")

@@ -1,5 +1,6 @@
 """Replay a verified static DeBERTa export with the Intel NPU driver compiler."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import platform
@@ -8,9 +9,11 @@ import time
 
 import numpy as np
 import openvino as ov
+from openvino.properties import hint
 from openvino.properties import intel_npu as npu
 
-from .deberta_rows import differences, digest, failed_cpu_limits, frame, validate_ports, within_cpu_limits
+from .deberta_rows import (differences, digest, failed_cpu_limits, frame, precise_layers, validate_ports,
+                           within_cpu_limits)
 from .deberta_stages import StagedEncoder, finite_mask, split_encoder
 
 
@@ -161,11 +164,17 @@ def check_driver(read, result, version):
     require_driver_compiler(compiler)
 
 
-def compile_fresh(core, graph):
-    return core.compile_model(graph, "NPU", FRESH)
+def compile_fresh(core, graph, mode=None):
+    """A fresh driver compile, in execution mode `mode` when one is given.
+
+    The compiler keeps a marked layer in F32 only in accuracy mode
+    (deberta_stream). Without a mode the compile is what it always was.
+    """
+    return core.compile_model(graph, "NPU", FRESH if mode is None else {**FRESH, hint.execution_mode: mode})
 
 
-def import_blob(core, blob):
+def import_blob(core, blob, mode=None):
+    """A reimported blob. It keeps the mode it was compiled with, so `mode` is not passed on."""
     return core.import_model(blob, "NPU", DRIVER)
 
 
@@ -174,10 +183,12 @@ def import_blob(core, blob):
 LOADS = {False: (compile_fresh, check_driver, "compile_ms"), True: (import_blob, check_device, "import_ms")}
 
 
-def build(core, sources, version, result, *, cached=False, devices=None):
+def build(core, sources, version, result, *, cached=False, mode=None, devices=None):
     """Verify each driver submission before running the first frame.
 
-    A reimported build passes `devices`, what the fresh build ran on.
+    `mode` is the execution mode of a fresh compile. A blob keeps the one
+    it was compiled with. A reimported build passes `devices`, what the
+    fresh build ran on.
     A multi-stage record is appended to `stages` only after every check
     of its submission passes and its timing is stamped, so a refused
     stage leaves no partial record and no multi-stage total. A rejected
@@ -192,7 +203,7 @@ def build(core, sources, version, result, *, cached=False, devices=None):
         record = result
         if len(sources) > 1:
             record = {"stage": index}
-        model, elapsed = timed(lambda: load(core, source))
+        model, elapsed = timed(lambda: load(core, source, mode))
         check(model.get_property, record, version)
         require_same_devices(result.setdefault("devices", record["devices"]), record["devices"], "stages")
         if devices is not None and record["devices"] != devices:
@@ -204,6 +215,10 @@ def build(core, sources, version, result, *, cached=False, devices=None):
     if len(models) > 1:
         result[key] = sum(record[key] for record in result["stages"])
     return models
+
+
+def blob_digests(blobs):
+    return [hashlib.sha256(blob).hexdigest() for blob in blobs]
 
 
 def replay(models, cases, result):
@@ -221,24 +236,46 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
     version = report["compiler_version"] = core.get_property("NPU", npu.compiler_version)
     require_identity(report["device"], report["driver_version"], version)
 
+    # The compiler keeps a marked layer in F32 only in accuracy mode
+    # (deberta_stream). Without marks the compile is what it always was.
+    mode = None
+    marked = len(precise_layers(graph))
+    if marked:
+        mode = hint.ExecutionMode.ACCURACY
+        report.update(precise_layers=marked, execution_mode="ACCURACY")
     candidate = graph
     if use_finite_mask:
         report.update(stage="mask", finite_mask=True)
         candidate = finite_mask(graph)
+        if len(precise_layers(candidate)) != marked:
+            raise ValueError("the masked copy lost its precision marks")
     stages = [candidate]
     if layers_per_stage is not None:
         report.update(stage="split", layers_per_stage=layers_per_stage)
         stages = split_encoder(candidate, layers_per_stage)
     del candidate
+    default = None
+    if marked:
+        # A compiler that cannot read the marks builds the same blob in
+        # either mode. Take the default mode's blob first, to compare.
+        report["stage"] = "default-mode compile"
+        default = report["default_mode"] = {"marked_stages": [bool(precise_layers(stage)) for stage in stages]}
+        default["blob_sha256"] = blob_digests(
+            model.export_model().getvalue() for model in build(core, stages, version, default))
     report["stage"] = "compile"
     fresh = report["fresh"] = {}
-    models = build(core, stages, version, fresh)
+    models = build(core, stages, version, fresh, mode=mode)
     del stages
     report["stage"] = "fresh inference"
     replay(models, cases, fresh)
     report["stage"] = "export"
     blobs = [model.export_model().getvalue() for model in models]
     del models
+    if default is not None:
+        fresh["blob_sha256"] = blob_digests(blobs)
+        if any(has_marks and plain == kept for has_marks, plain, kept in
+               zip(default["marked_stages"], default["blob_sha256"], fresh["blob_sha256"], strict=True)):
+            raise ValueError("the compiler ignored the precision marks: accuracy mode built the default-mode blob")
 
     report["stage"] = "import"
     cached = report["cached"] = {}

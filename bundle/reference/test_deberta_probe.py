@@ -19,6 +19,7 @@ import unittest
 
 import numpy as np
 import openvino as ov
+from openvino.properties import hint
 from openvino.properties import intel_npu as npu
 
 from .deberta_probe import (DRIVER, FRESH, HOST_CPU, LOADS, build, check_device, check_driver, compile_fresh,
@@ -27,8 +28,9 @@ from .deberta_probe import (DRIVER, FRESH, HOST_CPU, LOADS, build, check_device,
                             require_compiler_version, require_driver_compiler,
                             require_identity, require_npu, require_one_npu, require_same_devices,
                             require_within_limits)
-from .deberta_rows import digest, failed_cpu_limits, within_cpu_limits
+from .deberta_rows import digest, failed_cpu_limits, precise_layers, within_cpu_limits
 from .deberta_stages import StagedEncoder
+from .deberta_stream import save_marked
 
 # What OpenVINO reported on the Windows Intel NPU host with the driver
 # compiler selected: the device name, the driver version (driver
@@ -148,6 +150,45 @@ class RunningModel(RecordedModel):
 
     def export_model(self):
         return self.compiled.export_model()
+
+
+class MarkReadingHost(RecordedHost):
+    """A recorded NPU host whose compiler reads the precision marks.
+
+    Its accuracy-mode compile is the recorded host's. Its default-mode
+    compile lowers the marked layers, so it builds another blob: here
+    that of `default_graph`. `marks` keeps the marked layers of every
+    graph the NPU was given.
+    """
+
+    def __init__(self, default_graph):
+        super().__init__()
+        self.default_graph, self.marks = default_graph, []
+
+    def compile_model(self, source, device, config):
+        if device == "CPU":
+            return super().compile_model(source, device, config)
+        self.marks.append(precise_layers(source))
+        if hint.execution_mode in config:
+            return super().compile_model(source, device, config)
+        self.loads.append(("compile", device, dict(config)))
+        return self.on_npu(self.core.compile_model(self.default_graph, "CPU", HOST_CPU), FRESH_MODEL)
+
+
+class MarkBlindHost(RecordedHost):
+    """A recorded NPU host whose compiler does not read the marks: both modes build one blob.
+
+    The CPU plugin stands in for the compiler here, and it names its layers
+    anew on every compile, so two compiles of one graph do not export the
+    same bytes. This host answers every NPU compile with its first build.
+    """
+
+    def compile_model(self, source, device, config):
+        if device == "CPU":
+            return super().compile_model(source, device, config)
+        self.loads.append(("compile", device, dict(config)))
+        built = self.models[0].compiled if self.models else self.core.compile_model(source, "CPU", HOST_CPU)
+        return self.on_npu(built, FRESH_MODEL)
 
 
 def graph(seq, body, element=ov.Type.f16):
@@ -391,6 +432,16 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(result["compiler_version"], COMPILER_VERSION)
         self.assertGreaterEqual(result["compile_ms"], 0)
         self.assertEqual(core.loads, [("compile", "NPU", FRESH)])
+
+    def test_a_mode_reaches_every_fresh_compile_and_no_import(self):
+        accurate = hint.ExecutionMode.ACCURACY
+        core = RecordedCore(FRESH_MODEL, FRESH_MODEL, IMPORTED_MODEL)
+        build(core, ["first", "second"], COMPILER_VERSION, {}, mode=accurate)
+        # A blob keeps the mode it was compiled with.
+        build(core, ["blob"], COMPILER_VERSION, {}, cached=True, mode=accurate)
+        asked = {**FRESH, "EXECUTION_MODE_HINT": accurate}
+        self.assertEqual(core.loads, [("compile", "NPU", asked), ("compile", "NPU", asked),
+                                      ("import", "NPU", DRIVER)])
 
     def test_every_stage_is_checked(self):
         core = RecordedCore(FRESH_MODEL, FRESH_MODEL)
@@ -676,6 +727,49 @@ class RunTest(Export):
         self.assertNotIn("compiler", report["cached"])
         # Two cases, five warm-up frames and fifty timed ones, on the fresh model and on its blob.
         self.assertEqual([model.frames for model in host.models], [57, 57])
+        # Without marks the compile asks for no execution mode and nothing is compared.
+        for key in ("execution_mode", "precise_layers", "default_mode"):
+            self.assertNotIn(key, report)
+
+    def mark(self):
+        """Mark the export's one computing layer, as deberta_stream marks a layer to stay in F32."""
+        model = graph(2, rows)
+        name = next(node.friendly_name for node in model.get_ordered_ops() if node.get_type_name() == "Add")
+        save_marked(ov.Core(), model, [name], self.root / "model.xml")
+        self.cpu.update(xml_sha256=digest(self.root / "model.xml"), bin_sha256=digest(self.root / "model.bin"))
+        self.write_receipt()
+        return name
+
+    def test_marked_layers_compile_in_accuracy_mode(self):
+        name = self.mark()
+        host = MarkReadingHost(default_graph=graph(2, drifted))
+        report = self.run_probe(host)
+        accurate = {**FRESH, "EXECUTION_MODE_HINT": hint.ExecutionMode.ACCURACY}
+        # The default mode first, for its blob alone, then the measured compile. A blob keeps its mode.
+        self.assertEqual(host.loads, [("compile", "NPU", FRESH), ("compile", "NPU", accurate),
+                                      ("import", "NPU", DRIVER), ("compile", "CPU", HOST_CPU)])
+        self.assertEqual(host.marks, [[name], [name]])
+        self.assertEqual((report["status"], report["precise_layers"], report["execution_mode"]),
+                         ("measured", 1, "ACCURACY"))
+        self.assertEqual(report["default_mode"]["marked_stages"], [True])
+        self.assertEqual(report["default_mode"]["compiler"], str(npu.CompilerType.DRIVER))
+        self.assertNotEqual(report["default_mode"]["blob_sha256"], report["fresh"]["blob_sha256"])
+        # The default-mode model ran no frame.
+        self.assertEqual([model.frames for model in host.models], [0, 57, 57])
+
+    def test_a_compiler_that_ignores_the_marks_is_refused(self):
+        # The same blob in both modes: the marks changed nothing.
+        self.mark()
+        host = MarkBlindHost()
+        with self.assertRaisesRegex(ValueError, "ignored the precision marks"):
+            self.run_probe(host)
+        self.assertEqual(self.report["stage"], "export")
+        self.assertNotIn("status", self.report)
+        self.assertEqual(self.report["default_mode"]["blob_sha256"], self.report["fresh"]["blob_sha256"])
+        self.assertIn("within_cpu_limits", self.report["fresh"])
+        self.assertNotIn("cached", self.report)
+        accurate = {**FRESH, "EXECUTION_MODE_HINT": hint.ExecutionMode.ACCURACY}
+        self.assertEqual(host.loads, [("compile", "NPU", FRESH), ("compile", "NPU", accurate)])
 
     def test_blob_on_another_device_than_the_fresh_compile(self):
         host = RecordedHost(imported={**IMPORTED_MODEL, "EXECUTION_DEVICES": "NPU.1"})
