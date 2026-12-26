@@ -83,7 +83,8 @@ const MOST_COUNTRIES = 3;
 /** Which countries the text names, and how often. */
 function countriesSay(doc: MoneyDoc): string {
   const named = doc.countries.filter((c) => c.sure > 0);
-  const agency = doc.agency ? ` It says that it comes from ${doc.agencyAt ? `${quoted(cut(doc.text, doc.agencyAt))}, ` : ""}an international news agency.` : "";
+  // A sign-off can show an agency that the text does not name.
+  const agency = !doc.agency ? "" : doc.agencyAt ? ` It says that it comes from ${quoted(cut(doc.text, doc.agencyAt))}, an international news agency.` : " The server takes it for a story of an international news agency.";
   if (!named.length) return `The text names no country.${agency}`;
   if (named.length === 1) return `The text names ${countryName(named[0].country)} ${namesOf(doc, named[0])}. It names no other country.${agency}`;
   const shown = named.slice(0, MOST_COUNTRIES);

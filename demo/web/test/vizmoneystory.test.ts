@@ -74,7 +74,7 @@ test("a story of a news agency, and the same with a home country", () => {
   assert.equal(stages(agencyFrom("US")), "signs home decided rate converted");
   // An agency that the page does not find in the text is still one.
   const unseen = { ...agency(), agencyAt: undefined };
-  assert.match(says(unseen)[1], / It says that it comes from an international news agency\.$/);
+  assert.match(says(unseen)[1], / The server takes it for a story of an international news agency\.$/);
   assert.match(says(unseen)[3], /because international news agencies write \$ for US dollars/);
 });
 
@@ -151,15 +151,15 @@ test("every reason of the answer is said in words, and a missing one is not made
   const its = (why: Amount["why"], other = ""): Amount => open(text, "$4", why, other);
   for (const [said, want] of [
     [says(its("WORDS")), "the words beside the number do not make clear which currency it is"],
-    [says(its("SAID_TWICE")), "the text gives one amount in two currencies and names only one of them"],
+    [says(its("SAID_TWICE")), "the text seems to give one amount in two currencies and names only one of them"],
     [says(its("AGENCY")), "international news agencies write $ for US dollars in stories from every country"],
     [says(its("FOREIGN_DATELINE")), "the text starts with a city and its country, as papers do in stories for readers abroad"],
     [says(its("HOME_COUNTRY"), { home: "DE" }), "the money of Germany has another sign"],
     [says(its("NONE_WRITTEN")), "no dollar amount in the text says whose dollars it means"],
     [says(open(text, pound, "NONE_WRITTEN")), "no amount with this sign says which currency it means"],
-    [says(its("WRITTEN_DISAGREE"), {}, canadian, written(text, "A$6", "AUD"), canadian), "the text has amounts in different dollars, such as C$2 and A$6"],
-    [says(its("WRITTEN_DISAGREE")), "the text has amounts in different dollars"],
-    [says(open(text, pound, "WRITTEN_DISAGREE")), "the text has amounts in different currencies with this sign"],
+    [says(its("WRITTEN_DISAGREE"), {}, canadian, written(text, "A$6", "AUD"), canadian), "other amounts in the text point to different dollars, such as C$2 and A$6"],
+    [says(its("WRITTEN_DISAGREE")), "other amounts in the text point to different dollars"],
+    [says(open(text, pound, "WRITTEN_DISAGREE")), "other amounts in the text point to different currencies with this sign"],
     [says(its("ONLY_US_DOLLARS"), {}, american), "the text marks its US dollars, as in US$3, so a bare $ can be another dollar"],
     [says(its("ONLY_US_DOLLARS")), "the text marks its US dollars, so a bare $ can be another dollar"],
     [says(its("BARE_FIRST")), "the first dollar amount in the text does not say whose dollars it means"],

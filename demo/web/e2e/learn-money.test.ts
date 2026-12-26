@@ -356,11 +356,11 @@ test("each other reason that the server has for an undecided amount is told in w
     for (const [text, amount, why, name] of [
       ["It costs $500 pesos.", "$500", "the words beside the number do not make clear which currency it is", "WORDS"],
       ["The club has $5 million US players.", "$5 million", "the words beside the number do not make clear which currency it is", "WORDS"],
-      ["The deal was worth C$50 million ($38 million).", "$38 million", "the text gives one amount in two currencies and names only one of them", "SAID_TWICE"],
-      ["The deal was worth €50 million ($65 million).", "$65 million", "the text gives one amount in two currencies and names only one of them", "SAID_TWICE"],
+      ["The deal was worth C$50 million ($38 million).", "$38 million", "the text seems to give one amount in two currencies and names only one of them", "SAID_TWICE"],
+      ["The deal was worth €50 million ($65 million).", "$65 million", "the text seems to give one amount in two currencies and names only one of them", "SAID_TWICE"],
       ["PERTH, Australia (CNN) -- Australians in Sydney paid A$90 for it and $5.", "$5", "the text starts with a city and its country, as papers do in stories for readers abroad", "FOREIGN_DATELINE"],
-      ["Australians in Perth paid A$90, NZ$5 and $6.", "$6", "the text has amounts in different dollars, such as A$90 and NZ$5", "WRITTEN_DISAGREE"],
-      ["Australians in Perth paid A$90, and Canadians 100 million Canadian dollars. Then it was $6.", "$6", "the text has amounts in different dollars", "WRITTEN_DISAGREE"],
+      ["Australians in Perth paid A$90, NZ$5 and $6.", "$6", "other amounts in the text point to different dollars, such as A$90 and NZ$5", "WRITTEN_DISAGREE"],
+      ["Australians in Perth paid A$90, and Canadians 100 million Canadian dollars. Then it was $6.", "$6", "other amounts in the text point to different dollars", "WRITTEN_DISAGREE"],
       ["Australians in Perth paid US$90 and $6.", "$6", "the text marks its US dollars, as in US$90, so a bare $ can be another dollar", "ONLY_US_DOLLARS"],
       ["It cost $5, said Australians in Perth, and then A$6.", "$5", "the first dollar amount in the text does not say whose dollars it means", "BARE_FIRST"],
       ["A farmer in Perth paid A$90 for it and $5.", "$5", "the text names Australia only once", "PLACES"],
@@ -374,6 +374,22 @@ test("each other reason that the server has for an undecided amount is told in w
       assert.deepEqual([told, (await notes(cafe)).filter((s) => s.includes("reason"))], [[`${amount} stays undecided, because ${why}.`], [`The answer's reason for ${amount}: ${name}.`]], text);
       const n = (await table(cafe)).findIndex((row) => row[0] === amount);
       assert.deepEqual([(await shown(cafe))[n], (await table(cafe))[n]], [OPEN, undecided(amount)]);
+    }
+  });
+});
+
+test("a reason and the credit of an agency say no more than the server knows", async () => {
+  await onLesson(DESK, async (_page, { cafe }) => {
+    for (const [text, want] of [
+      // The price in brackets is another one, and the server takes it for the same.
+      ["It costs A$50 ($20 for children). Lunch is $7.", "$20 and $7 stay undecided, because the text seems to give one amount in two currencies and names only one of them."],
+      // The first amount can be in US dollars, and nothing says that it is.
+      ["Australian miner Orex paid A$5 million. The club has $5 million US players. It cost $7.", "$5 million stays undecided, because the words beside the number do not make clear which currency it is. $7 stays undecided, because other amounts in the text point to different dollars."],
+      // Only the last line shows an agency, and it names none.
+      ["Australian miner Orex rose to A$14.20. Perth is its home. Iron ore rose to $118.\n(Reporting by Jane Doe; Editing by John Roe)", "The text names Australia twice in two sentences, with “Australian” and “Perth”. It names no other country. The server takes it for a story of an international news agency."],
+    ]) {
+      await runWith(cafe, { text });
+      assert.ok((await narrations(cafe)).includes(want), `${text}: ${(await narrations(cafe)).join(" | ")}`);
     }
   });
 });

@@ -40,12 +40,14 @@ export function because(doc: MoneyDoc, [i]: readonly number[]): string {
   const [first, second] = writtenDollars(doc).filter((k, n, all) => !n || doc.amounts[k].currency !== doc.amounts[all[0]].currency).map((k) => wordsAt(doc, k));
   const says: Record<Why, () => string> = {
     WORDS: () => "the words beside the number do not make clear which currency it is",
-    SAID_TWICE: () => "the text gives one amount in two currencies and names only one of them",
+    // The server can take another price in brackets for the same amount: A$50 ($20 for children).
+    SAID_TWICE: () => "the text seems to give one amount in two currencies and names only one of them",
     AGENCY: () => `${doc.agencyAt ? `agencies such as ${cut(doc.text, doc.agencyAt)}` : "international news agencies"} write $ for US dollars in stories from every country`,
     FOREIGN_DATELINE: () => "the text starts with a city and its country, as papers do in stories for readers abroad",
     HOME_COUNTRY: () => `the money of ${countryName(doc.home)} has another sign`,
     NONE_WRITTEN: () => (dollars ? "no dollar amount in the text says whose dollars it means" : "no amount with this sign says which currency it means"),
-    WRITTEN_DISAGREE: () => `the text has amounts in different ${dollars ? "dollars" : "currencies with this sign"}${second ? `, such as ${first} and ${second}` : ""}`,
+    // One of them can be an amount that is not sure itself: $5 million US players.
+    WRITTEN_DISAGREE: () => `other amounts in the text point to different ${dollars ? "dollars" : "currencies with this sign"}${second ? `, such as ${first} and ${second}` : ""}`,
     ONLY_US_DOLLARS: () => `the text marks its US dollars${first ? `, as in ${first}` : ""}, so a bare $ can be another dollar`,
     BARE_FIRST: () => (dollars ? "the first dollar amount in the text does not say whose dollars it means" : "the first amount with this sign does not say which currency it means"),
     OTHER_COUNTRY: () => `the text also ${countedOf(doc, other).sure ? "names" : "has a sign of"} ${countryName(other)}, which has ${!dollars ? "money with the same sign" : `a ${isPeso(dollarOf(other) ?? "") ? "peso" : "dollar"} of its own`}`,

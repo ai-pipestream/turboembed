@@ -19,6 +19,8 @@ import { AGENCY, ARTICLE, at, CAFE, TWO } from "./moneyfixture.js";
 
 const NONE = {} as Context;
 const MONEY = new TextDecoder().decode(readFileSync("docs/money.md"));
+/** The document with each line break as a space, since a sentence can go over two lines. */
+const MONEY_LINE = MONEY.replace(/\s+/g, " ");
 const [SIGN, DOCUMENT, CONVERTED] = ["turbo-numeric:money", "turbo-numeric:document-money", "turbo-numeric:converted-money"];
 samples.load = async (path: string) => new Response(path === "catalog.json" ? "[]" : ARTICLE);
 
@@ -196,10 +198,10 @@ test("the marked names are as many as the server counts, the surest ones, and no
   // The name of a currency says nothing of where a text is from.
   for (const money of ["dollars", "dollar.", "DOLLARS", "cents", "currency"]) assert.deepEqual(marked(`In Canadian ${money} it is 5, a Canadian says.`, 1, ["Canadian", "people", 0.63], ["Canadian", "people", 0.63]).map((m) => m.replace(/\d+/, "")), [" Canadian"]);
   assert.deepEqual(marked("In Canadian dollars it is 5, a Canadian says.", 1, ["Canadian", "people", 0.63], ["Canadian", "people", 0.63]), ["31 Canadian"]);
-  assert.match(MONEY, /The name of a currency does not count: `1\.05\s+Canadian dollars`/);
+  assert.ok(MONEY_LINE.includes("The name of a currency does not count: `1.05 Canadian dollars`"));
   // A word for a people counts, and a place with a low score does not.
   assert.deepEqual(marked("Regina pays C$5, as all Canadians do.", 1, ["Regina", "city", SURE - 0.01], ["Canadians", "people", 0.63]), ["24 Canadians"]);
-  assert.match(MONEY, new RegExp(`with a score of ${SURE.toFixed(2)} or more`));
+  assert.ok(MONEY_LINE.includes(`each with a score of ${SURE.toFixed(2)} or more`));
 });
 
 test("a city and its country behind it are two names, and the date of the text is where it stands", () => {

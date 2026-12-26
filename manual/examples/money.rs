@@ -156,8 +156,11 @@ fn named(evidence: &CountryEvidenceAnnotation) -> String {
         })
         .collect();
     let countries = if sure.is_empty() { "no country".to_owned() } else { sure.join(" and ") };
-    let agency =
-        if evidence.international_agency { " It says that it comes from an international news agency." } else { "" };
+    let agency = if evidence.international_agency {
+        " The server takes it for a story of an international news agency."
+    } else {
+        ""
+    };
     format!("The text names {countries}.{agency}")
 }
 

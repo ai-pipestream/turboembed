@@ -27497,12 +27497,14 @@ function because(doc2, [i]) {
   const [first3, second] = writtenDollars(doc2).filter((k, n3, all) => !n3 || doc2.amounts[k].currency !== doc2.amounts[all[0]].currency).map((k) => wordsAt(doc2, k));
   const says2 = {
     WORDS: () => "the words beside the number do not make clear which currency it is",
-    SAID_TWICE: () => "the text gives one amount in two currencies and names only one of them",
+    // The server can take another price in brackets for the same amount: A$50 ($20 for children).
+    SAID_TWICE: () => "the text seems to give one amount in two currencies and names only one of them",
     AGENCY: () => `${doc2.agencyAt ? `agencies such as ${cut3(doc2.text, doc2.agencyAt)}` : "international news agencies"} write $ for US dollars in stories from every country`,
     FOREIGN_DATELINE: () => "the text starts with a city and its country, as papers do in stories for readers abroad",
     HOME_COUNTRY: () => `the money of ${countryName(doc2.home)} has another sign`,
     NONE_WRITTEN: () => dollars ? "no dollar amount in the text says whose dollars it means" : "no amount with this sign says which currency it means",
-    WRITTEN_DISAGREE: () => `the text has amounts in different ${dollars ? "dollars" : "currencies with this sign"}${second ? `, such as ${first3} and ${second}` : ""}`,
+    // One of them can be an amount that is not sure itself: $5 million US players.
+    WRITTEN_DISAGREE: () => `other amounts in the text point to different ${dollars ? "dollars" : "currencies with this sign"}${second ? `, such as ${first3} and ${second}` : ""}`,
     ONLY_US_DOLLARS: () => `the text marks its US dollars${first3 ? `, as in ${first3}` : ""}, so a bare $ can be another dollar`,
     BARE_FIRST: () => dollars ? "the first dollar amount in the text does not say whose dollars it means" : "the first amount with this sign does not say which currency it means",
     OTHER_COUNTRY: () => `the text also ${countedOf(doc2, other).sure ? "names" : "has a sign of"} ${countryName(other)}, which has ${!dollars ? "money with the same sign" : `a ${isPeso(dollarOf(other) ?? "") ? "peso" : "dollar"} of its own`}`,
@@ -27553,7 +27555,7 @@ function namesOf3(doc2, counted3) {
 var MOST_COUNTRIES = 3;
 function countriesSay(doc2) {
   const named11 = doc2.countries.filter((c) => c.sure > 0);
-  const agency = doc2.agency ? ` It says that it comes from ${doc2.agencyAt ? `${quoted2(cut3(doc2.text, doc2.agencyAt))}, ` : ""}an international news agency.` : "";
+  const agency = !doc2.agency ? "" : doc2.agencyAt ? ` It says that it comes from ${quoted2(cut3(doc2.text, doc2.agencyAt))}, an international news agency.` : " The server takes it for a story of an international news agency.";
   if (!named11.length) return `The text names no country.${agency}`;
   if (named11.length === 1) return `The text names ${countryName(named11[0].country)} ${namesOf3(doc2, named11[0])}. It names no other country.${agency}`;
   const shown4 = named11.slice(0, MOST_COUNTRIES);

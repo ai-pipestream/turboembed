@@ -149,7 +149,8 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
     let its = "A$14.20 AUD 9.25 WRITTEN 1";
     assert_eq!(row(&at, story, "A$14.20").await, its);
     assert_eq!(row(&at, story, "$118").await, "$118 undecided not converted DEFAULT 0");
-    let agency = "The text names AU 2 times in 2 sentences. It says that it comes from an international news agency.\n";
+    let agency =
+        "The text names AU 2 times in 2 sentences. The server takes it for a story of an international news agency.\n";
     assert!(printed(&at, story).await.contains(agency));
     says("In the report, the A in `A$50,000` told you that the other dollars are Australian too.");
     says("When the dateline names such an agency, the server doesn't take the currency of `A$14.20` for the rest.");
@@ -205,7 +206,7 @@ fn how_often_it_is_wrong_is_what_the_documentation_measured() {
     assert!(docs.contains("a sentence with an Australian price went before each of 1,956 American texts"));
     assert!(docs.contains("With all of its names in that one sentence"));
     assert!(docs.contains("2 of the texts came out with Australian amounts"));
-    assert!(docs.contains("With the names in two sentences it was 317."));
+    assert!(docs.contains("With the names in two sentences it was 317"));
     says(
         "put two sentences about an Australian company, with a price in `A$`, in front of 1,956 American texts. In 317 of them the American dollars came out as Australian ones. With one such sentence it was only 2, because the second rule asks for two.",
     );
