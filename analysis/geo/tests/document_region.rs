@@ -137,13 +137,100 @@ fn a_country_of_another_notation_changes_no_digits() {
 fn a_document_that_says_its_currency_once_says_it_for_all() {
     let doc = run("A farmer in Australia pays A$50,000 for a truck, $20,000 for a boat, US$5 and 7 euros.");
     assert_eq!(decided(&doc), ["AUD written", "USD default", "USD written", "EUR written"], "two dollars");
-    for text in [
-        "A farmer pays A$50,000 for a truck, $20,000 for a boat and 7 euros.",
-        "A farmer in Queensland pays A$50,000 for a truck, $20,000 for a boat and 7 euros.",
-        "An Australian in Chile pays A$50,000 for a truck, $20,000 for a boat and 7 euros.",
+    let last = |who: &str| {
+        let doc = run(&format!("{who} pays A$50,000 for a truck, $20,000 for a boat and 7 euros."));
+        decided(&doc)[1].clone()
+    };
+    for who in [
+        "A farmer in Queensland, Australia,",
+        "An Australian in Perth",
+        "An Australian in Australia, back from Chile,",
+        "SYDNEY, Jan 27 (Agency) - An Australian",
     ] {
-        assert_eq!(decided(&run(text)), ["AUD written", "AUD document", "EUR written"], "{text}");
+        assert_eq!(last(who), "AUD document", "{who}");
     }
+    for who in [
+        "A farmer",
+        "A farmer in Queensland",
+        "SYDNEY, Jan 27 (Agency) - A farmer",
+        "A French farmer in France",
+        "An Australian in Australia, back from France in a French boat,",
+        // The name of a currency is none of its country.
+        "A farmer with 5 Australian dollars in Queensland",
+        "A farmer with Australian-dollar notes, the Australian currency, in Queensland",
+    ] {
+        assert_eq!(last(who), "USD default", "{who}");
+    }
+}
+
+/// A name that has no vote is a sign of another country, too.
+#[test]
+fn any_sign_of_another_country_leaves_the_bare_sign_open() {
+    let bare = |who: &str| {
+        let doc = run(&format!("Australia and Australians are glad. The mine cost A$20. {who} paid $9."));
+        decided(&doc)[1].clone()
+    };
+    assert_eq!(bare("A buyer"), "AUD document");
+    for who in [
+        "The U.S. Treasury",
+        "Bank of America",
+        "The Royal Bank of Canada",
+        "A buyer in Palo Alto, Calif.,",
+        "A buyer in London, Ont.,",
+        "A buyer in Swift Current, Sask.,",
+        "A buyer in Moline, IL,",
+        "A Denver-based buyer",
+        "A Salt Lake City-based buyer",
+        "A buyer in the States",
+        "A buyer in Georgia",
+        "A buyer in Jersey",
+        "The New York Times",
+        "The Fed",
+        "Congress",
+        "Wall Street",
+        "The Pentagon",
+        "Washington",
+        "The NZ buyer",
+        "The HK buyer",
+        "A buyer in B.C.",
+        "A buyer in L.A.",
+        "A buyer in NYC",
+        "Emma Texas",
+        "The Boston Smith Group",
+        "A man with 5 U.S. dollars",
+    ] {
+        assert_eq!(bare(who), "USD default", "{who}");
+    }
+    // Names in which there is no such sign.
+    for who in [
+        "A buyer in Perth",
+        "The Federal Court",
+        "In 300 B.C. a king",
+        "The HKX and Fedora firm",
+        "A Perth-based buyer",
+        "A community-based buyer",
+        "A buyer in Turkey",
+        "Emma Holland",
+        "Tony Windsor",
+    ] {
+        assert_eq!(bare(who), "AUD document", "{who}");
+    }
+}
+
+#[test]
+fn the_names_of_a_country_are_counted_once_each() {
+    let names = |text: &str| -> Vec<String> {
+        let doc = run(text);
+        let evidence = doc.get::<CountryEvidence>().unwrap();
+        evidence.names.iter().map(|n| format!("{} {}+{}", n.country, n.sure, n.doubtful)).collect()
+    };
+    assert_eq!(names("Australia and an Australian in Sydney flew with Air Canada."), ["AU 3+0", "CA 0+1"]);
+    // The place of the dateline has a vote already or gets a count of its own.
+    assert_eq!(names("SYDNEY, Jan 27 - It rained in Sydney."), ["AU 2+0"]);
+    assert_eq!(names("WELLINGTON, Jan 27 - It rained."), ["NZ 1+0"]);
+    assert_eq!(names("The Canadian dollar rose in Canada. A cent is 99 US cents."), ["CA 1+1", "US 0+1"]);
+    assert_eq!(names("\u{1F1E6}\u{1F1FA} It rained in Georgia."), ["AU 1+0", "GE 0+1", "US 0+1"]);
+    assert_eq!(names("It rained, and cost NZ$5 or HK$5."), [""; 0]);
 }
 
 /// One foreign price does not make the prices of an American text foreign.
@@ -157,6 +244,9 @@ fn a_text_with_another_country_with_a_dollar_leaves_the_bare_sign_open() {
         "SAN DIEGO - The trip cost A$500 for the hat and $80,000 for the flight.",
         "WASHINGTON - The trip cost A$500 for the hat and $80,000 for the flight.",
         "It pays US$90 million for each jet. Canada set $19 billion aside.",
+        "Canadian retailer Orex rose to C$142.10. Delve added $3.20.",
+        "An American in the United States lent US$9 billion. In Chile the wage is $172,000 a month.",
+        "An American in the United States lent US$9 billion. The wage is $80 a day, the Mexican firm says.",
     ] {
         let decided = decided(&run(text));
         assert!(decided[0].ends_with(" written") && decided[1] == "USD default", "{text} {decided:?}");

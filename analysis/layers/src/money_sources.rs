@@ -12,9 +12,9 @@ pub enum CurrencySource {
     Written,
     /// The home country of the text, which the caller gave.
     Given,
-    /// Another amount of the document that says its currency: `A$50` once,
-    /// and `$20` behind it, in a text that names no other country with a
-    /// dollar.
+    /// Another amount of the document that says its currency, where the names
+    /// of the text agree: `A$50` once, and `$20` behind it, in a text that
+    /// names Australia twice and no other country with a dollar.
     Document,
     /// The place in the dateline the text starts with (`SYDNEY, Jan 27 -`).
     /// A guess: it is where a story was filed, and not whose money the story

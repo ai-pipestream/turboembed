@@ -7,6 +7,11 @@ use turbo_analysis::ViewId;
 use super::*;
 use crate::MoneyExtractor;
 
+thread_local! {
+    /// How many amounts were looked up for their currency.
+    pub(super) static LOOKED_UP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The amounts of `text` with their marks.
 fn read(text: &str) -> (Money, Vec<Mark>) {
     let mut money = Money::new(ViewId::SOURCE);
@@ -136,6 +141,7 @@ fn a_code_or_a_sign_with_letters_is_an_amount_when_it_looks_like_one() {
         ("It cost Cdn$40, and $20 for a child.", "CAD"),
         ("It cost CAN$1.5 million, and $20 for a child.", "CAD"),
         ("The part XCDN$40 costs $20.", ""),
+        ("AUD million is no amount, and AUDx5 is none. It costs $20.", ""),
         ("The part 7$A40 costs $20.", ""),
         ("It cost $R40, $Q40 or $A, and $20 for a child.", ""),
         ("It is CDN$ and $20.", ""),
@@ -180,6 +186,36 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         " deal ($38 million)",
         " deal in May ($38 million)",
         " deal, worth $38 million,",
+        " (which is $38 million)",
+        " (now $38 million)",
+        " (currently $38 million)",
+        " (about $38 million before tax)",
+        " (about $38 million, after tax)",
+        ", or $38 million before tax",
+        " (nearly $38 million)",
+        " (close to $38 million)",
+        " (slightly more than $38 million)",
+        " (a little under $38 million)",
+        " (converted: $38 million)",
+        " (US equivalent $38 million)",
+        " (in U.S. dollars, $38 million)",
+        " (in American money $38 million)",
+        ", the equivalent of $38 million,",
+        ", or the equivalent of $38 million,",
+        ", which was worth $38 million,",
+        ", that is $38 million,",
+        ", close to $38 million,",
+        ", or $38 million in cash,",
+        ", about $38 million to a rival",
+        " - about $38 million -",
+        " \u{2013} or $38 million \u{2013}",
+        " \u{2014} about $38 million,",
+        "/$38 million a day",
+        " is about $38 million,",
+        " was worth $38 million,",
+        " equals $38 million,",
+        " converts to $38 million,",
+        " translates to about $38 million,",
     ] {
         let text = deal(rest);
         assert_eq!(again(&text), ["$38 million not CAD"], "{text}");
@@ -203,7 +239,10 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         ", or $38 million a day,",
         ", then $38 million,",
         ", $38 million,",
-        "/$38 million a day",
+        ", now $38 million,",
+        ", in $38 million,",
+        " is $38 million,",
+        "- about $38 million",
         " - $38 million",
         "-$38 million-",
         " and $38 million,",
@@ -288,9 +327,27 @@ fn another_country_with_the_sign_is_a_rival() {
     assert!(rival('$', "AUD", "US") && rival('$', "USD", "CA") && rival('$', "MXN", "US"));
     assert!(rival('\u{20A8}', "INR", "PK") && rival('\u{A3}', "GBP", "EG"));
     // Its own country, one with another sign, and one with a peso.
-    for (own, country) in [("AUD", "AU"), ("AUD", "KI"), ("AUD", "DE"), ("AUD", "BR"), ("AUD", "CL")] {
+    for (own, country) in [("AUD", "AU"), ("AUD", "KI"), ("AUD", "DE"), ("AUD", "BR"), ("AUD", "CL"), ("USD", "EC")] {
         assert!(!rival('$', own, country), "{own} {country}");
     }
+    assert!(rival('$', "BBD", "BM") && rival('$', "BMD", "BB"));
+    for peso in ["AR", "CL", "CO", "CU", "MX", "UY"] {
+        assert!(rival('$', "USD", peso) && !rival('$', "CAD", peso), "{peso}");
+    }
+}
+
+/// The currencies of a run are collected once, and not for each of its amounts.
+#[test]
+fn a_run_of_amounts_is_read_once() {
+    let looked_up = |text: &str| {
+        let (money, marks) = read(text);
+        LOOKED_UP.with(|count| count.set(0));
+        let shown = Shown::of(text, &money, &marks);
+        (money.spans.len(), shown.again.len(), LOOKED_UP.with(|count| count.get()))
+    };
+    let run = |inside: &str| looked_up(&format!("A$1 ({})", vec![inside; 500].join(", ")));
+    assert_eq!(run("$2"), (501, 500, 501));
+    assert_eq!(run("$2, A$3, NZ$4"), (1501, 1000, 1501));
 }
 
 /// A text of many amounts is read in time that grows with its length.

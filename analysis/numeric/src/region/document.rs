@@ -9,7 +9,7 @@ use turbo_analysis_layers::{
     CountryEvidence, CountryVote, Currency, CurrencySource, Money, MoneySources, NumberNotation, RegionCode,
 };
 
-use super::source::{Mark, Shown, currency_in, is_rival, mark};
+use super::source::{Mark, Shown, currency_in, is_from, is_peso, mark, says_dollars};
 use crate::money::MoneyExtractor;
 
 /// How sure a currency is by what decided it, the vote aside, which has the
@@ -61,15 +61,17 @@ impl VoteBar {
 /// 1. The amount says it (`A$50`, `50 AUD`, `$50 AUD`).
 /// 2. The home country of the text, which the caller gives
 ///    ([`with_home`](DocumentMoneyAnnotator::with_home)).
-/// 3. The other amounts of the document do. A text says `A$50,000` once and
-///    writes `$20,000` behind it. They have to agree, with none of a bare
-///    sign before the first, and [`CountryEvidence`] in the document has to
-///    show no other country whose currency has the sign: in a text about a
-///    firm in Melbourne and its rival in Denver, `$` can be either. Mexico
-///    and the others with a peso do not count. With a home country given, the
-///    other amounts say nothing. A foreign price in a text that names no
-///    country of its own is still read wrong: in `The miner rose to A$110. Iron
-///    ore was $98 a tonne` both are Australian.
+/// 3. The other amounts of the document do, and its names agree. A text says
+///    `A$50,000` once and writes `$20,000` behind it. The amounts have to say
+///    the same currency, with none of a bare sign before the first. And
+///    [`CountryEvidence`] in the document has to name the country of that
+///    currency twice, more often than any other, and show no sign at all of
+///    another country whose currency has the sign: in a text about a firm in
+///    Melbourne and its rival in Denver, `$` can be either. Mexico and the
+///    others with a peso count for `US$` alone. With a home country given,
+///    the other amounts say nothing. A foreign price in a text about the
+///    country it is from is still read wrong, when the text shows no other
+///    country.
 /// 4. The place in the dateline of the text.
 /// 5. The vote of the countries the text names, when it is strong
 ///    ([`VoteBar`]).
@@ -93,14 +95,16 @@ impl VoteBar {
 ///
 /// ```
 /// use turbo_analysis::{Analyzer, Document, Key, Provenance};
-/// use turbo_analysis_layers::{CountryEvidence, CurrencySource, Money, MoneySources};
+/// use turbo_analysis_layers::{CountryEvidence, CountryNames, CurrencySource, Money, MoneySources, RegionCode};
 /// use turbo_numeric::DocumentMoneyAnnotator;
 ///
 /// let countries = Key::<CountryEvidence>::DEFAULT;
 /// let analyzer = Analyzer::builder().given(countries).add(DocumentMoneyAnnotator::new()).build()?;
-/// let mut doc = Document::new("Those with A$50,000 pay a levy. Those with $20,000 do not.");
-/// // The text names no country. `turbo-geo` has the step that finds them.
-/// doc.add(&countries, CountryEvidence::default(), Provenance::by("example"))?;
+/// let text = "Australians with A$50,000 pay a levy. Those in Queensland with $20,000 do not.";
+/// let mut doc = Document::new(text);
+/// // `turbo-geo` has the step that finds the two names.
+/// let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0 }];
+/// doc.add(&countries, CountryEvidence { names, ..Default::default() }, Provenance::by("example"))?;
 /// analyzer.run(std::slice::from_mut(&mut doc)).remove(0)?;
 /// let currencies: Vec<&str> = doc.get::<Money>().unwrap().currency.iter().map(|c| c.as_str()).collect();
 /// assert_eq!(currencies, ["AUD", "AUD"]);
@@ -178,9 +182,7 @@ impl DocumentMoneyAnnotator {
         let of = |country| currency_in(sign, country);
         add(self.home.and_then(of), CurrencySource::Given, GIVEN, 0);
         let Some(evidence) = evidence else { return ranked };
-        let mut countries = evidence.dateline.iter().chain(&evidence.country);
-        let carried = shown.carried(sign).filter(|_| self.home.is_none());
-        let carried = carried.filter(|&own| !countries.any(|&c| is_rival(sign, own, c)));
+        let carried = shown.carried(sign).filter(|&own| self.home.is_none() && is_from(evidence, sign, own));
         add(carried, CurrencySource::Document, DOCUMENT, 0);
         add(evidence.dateline.and_then(of), CurrencySource::Dateline, DATELINE, 0);
         if let Some(vote) = self.bar.winner(evidence) {
@@ -222,9 +224,14 @@ impl Annotator for DocumentMoneyAnnotator {
                         signs.push((sign, self.ranked(sign, &shown, evidence)));
                         signs.len() - 1
                     });
+                    let span = money.spans.get(turbo_analysis::Ix::new(i as u32));
+                    let dollars = says_dollars(sign, &text[span.range()]);
                     // The home country is a fact, and the others are read
                     // from the text.
-                    let fits = |d: &&Decision| d.source == CurrencySource::Given || !shown.is_other_than(i, d.currency);
+                    let fits = |d: &&Decision| {
+                        !(dollars && is_peso(d.currency))
+                            && (d.source == CurrencySource::Given || !shown.is_other_than(i, d.currency))
+                    };
                     let usual = Decision {
                         currency: money.currency[i],
                         source: CurrencySource::Default,

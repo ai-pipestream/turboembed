@@ -9,7 +9,7 @@ mod tests;
 use std::collections::HashSet;
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Currency, Money, RegionCode};
+use turbo_analysis_layers::{CountryEvidence, Currency, Money, RegionCode};
 
 use self::again::{Amount, said_again};
 use super::REGION_CONFIGS;
@@ -31,21 +31,35 @@ const SHARED_WORDS: [(&str, char); 6] = [
 ];
 
 /// The countries with rupees or pounds of their own that the table of the
-/// countries has with another sign or with none, in the order of their
-/// codes. The table is that of the signs `MoneyExtractor` reads for a
-/// country, so it stays as it is.
-const RUPEES_AND_POUNDS: [([u8; 2], char, Currency); 10] = [
+/// countries has with another sign or with none, and those that use the US
+/// dollar by ISO 4217 and have no `$` there, in the order of their codes. The
+/// table is that of the signs `MoneyExtractor` reads for a country, so it
+/// stays as it is.
+const OTHER_SIGNS: [([u8; 2], char, Currency); 18] = [
     (*b"EG", '\u{00A3}', code(b"EGP")),
+    (*b"FM", '$', code(b"USD")),
+    (*b"HT", '$', code(b"USD")),
     (*b"IN", '\u{20A8}', code(b"INR")),
+    (*b"IO", '$', code(b"USD")),
     (*b"LB", '\u{00A3}', code(b"LBP")),
     (*b"LK", '\u{20A8}', code(b"LKR")),
     (*b"MU", '\u{20A8}', code(b"MUR")),
     (*b"NP", '\u{20A8}', code(b"NPR")),
+    (*b"PA", '$', code(b"USD")),
     (*b"PK", '\u{20A8}', code(b"PKR")),
+    (*b"PW", '$', code(b"USD")),
     (*b"SC", '\u{20A8}', code(b"SCR")),
     (*b"SD", '\u{00A3}', code(b"SDP")),
+    (*b"SV", '$', code(b"USD")),
     (*b"SY", '\u{00A3}', code(b"SYP")),
+    (*b"TC", '$', code(b"USD")),
+    (*b"VG", '$', code(b"USD")),
 ];
+
+/// How many names of its own country a currency needs to be that of the bare
+/// amounts. One name is in every story of a foreign firm (`Canadian retailer
+/// Orex rose to C$142.10. Delve added $3.20.`).
+const LEAST_NAMES: u32 = 2;
 
 /// The currencies with the sign `$` that are no dollars.
 const PESOS: [Currency; 6] = [code(b"ARS"), code(b"CLP"), code(b"COP"), code(b"CUP"), code(b"MXN"), code(b"UYU")];
@@ -83,7 +97,7 @@ pub(super) fn currency_in(sign: char, country: RegionCode) -> Option<Currency> {
         return Some(code(b"HKD"));
     }
     let own = |&&(of, for_sign, _): &&([u8; 2], char, Currency)| (of, for_sign) == (country, sign);
-    if let Some(&(.., currency)) = RUPEES_AND_POUNDS.iter().find(own) {
+    if let Some(&(.., currency)) = OTHER_SIGNS.iter().find(own) {
         return Some(currency);
     }
     let at = REGION_CONFIGS.binary_search_by_key(&country, |&(k, ..)| k).ok()?;
@@ -94,15 +108,40 @@ pub(super) fn currency_in(sign: char, country: RegionCode) -> Option<Currency> {
 /// `R$` is a sign of its own.
 fn shares(sign: char, currency: Currency) -> bool {
     REGION_CONFIGS.iter().any(|row| row.3 == Some((sign, currency)))
-        || RUPEES_AND_POUNDS.iter().any(|&(_, of, own)| (of, own) == (sign, currency))
+        || OTHER_SIGNS.iter().any(|&(_, of, own)| (of, own) == (sign, currency))
         || sign == '$' && currency != code(b"BRL") && DOLLAR_PREFIXES.iter().any(|p| p.1 == currency)
 }
 
 /// Whether the text that shows a currency `own` with its amounts can mean the
-/// one of `country` with a bare `sign`. A text in English writes `$` for a
-/// dollar, and names the pesos that have the sign at home.
-pub(super) fn is_rival(sign: char, own: Currency, country: RegionCode) -> bool {
-    currency_in(sign, country).is_some_and(|other| other != own && !PESOS.contains(&other))
+/// one of `country` with a bare `sign`. A peso is none for the dollar of one
+/// country, since a text in English writes `$` for a dollar. It is one for US
+/// dollars: a text that writes `US$` has a `$` that is something else.
+fn is_rival(sign: char, own: Currency, country: RegionCode) -> bool {
+    let counts = |other| !is_peso(other) || is_peso(own) || own == code(b"USD");
+    currency_in(sign, country).is_some_and(|other| other != own && counts(other))
+}
+
+/// Whether the names of a text speak for the currency `own` with a bare
+/// `sign`: they name its country twice, that one more than any other, and in no
+/// way another with the sign.
+pub(super) fn is_from(evidence: &CountryEvidence, sign: char, own: Currency) -> bool {
+    // The code of a currency starts with that of its country (`AUD`, `EGP`).
+    // One of several countries (`XCD`) has none.
+    let Some(country) = own.as_str().get(..2).and_then(|code| RegionCode::parse(code).ok()) else { return false };
+    let sure = evidence.sure_names(country);
+    let others = || evidence.names.iter().filter(|n| n.country != country);
+    sure >= LEAST_NAMES && others().all(|n| n.sure < sure && !is_rival(sign, own, n.country))
+}
+
+/// Whether `currency` has the sign `$` and is no dollar.
+pub(super) fn is_peso(currency: Currency) -> bool {
+    PESOS.contains(&currency)
+}
+
+/// Whether `amount` with the shared sign `$` says `dollars`, so that no peso is
+/// meant.
+pub(super) fn says_dollars(sign: char, amount: &str) -> bool {
+    sign == '$' && !amount.contains(sign)
 }
 
 /// What the amount on `span` of `text` says, which was read as `currency`.
@@ -214,18 +253,27 @@ impl Shown {
         shown.said.extend(others);
         shown.said.sort_by_key(|s| s.0);
         for same in said_again(text, &amounts) {
-            let currency = |a: &Amount| {
-                let at = shown.said.binary_search_by_key(&a.span, |s| s.0).ok()?;
-                Some(shown.said[at].1)
-            };
+            // Once for the run, which can have all amounts of the text.
+            let currencies = shown.currencies(same);
             for row in same.iter().filter_map(|a| a.row) {
                 if let Mark::Shared(sign) = marks[row] {
-                    let others = same.iter().filter_map(currency).filter(|&c| shares(sign, c));
-                    shown.again.extend(others.map(|currency| (row, currency)));
+                    let others = currencies.iter().filter(|&&c| shares(sign, c));
+                    shown.again.extend(others.map(|&currency| (row, currency)));
                 }
             }
         }
         shown
+    }
+
+    /// The currencies that `amounts` say.
+    fn currencies(&self, amounts: &[Amount]) -> HashSet<Currency> {
+        let said = amounts.iter().filter_map(|amount| {
+            #[cfg(test)]
+            tests::LOOKED_UP.with(|count| count.set(count.get() + 1));
+            let at = self.said.binary_search_by_key(&amount.span, |s| s.0).ok()?;
+            Some(self.said[at].1)
+        });
+        said.collect()
     }
 
     /// The one currency that the bare amounts with `sign` are in, too.
