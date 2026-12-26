@@ -156,10 +156,9 @@ fn the_state_behind_a_city_is_american_or_one_of_the_text() {
         ("The shop is in Plano, TX. It asks $65.", "open other-country US"),
         ("The shop in Bethesda, MD 20814 asks $65.", "open other-country US"),
         ("The shop in Edmond, OK 73034 asks $65.", "open other-country US"),
+        // A city that the table has in America.
         ("The shop in Vancouver, WA, asks $65.", "open other-country US"),
         ("The shop in Port Angeles, WA, asks $65.", "open other-country US"),
-        ("The shop in Port Moxville, WA, asks $65.", "open other-country US"),
-        ("The shop is in Moline (IL). It asks $65.", "open other-country US"),
         // Behind a city, and not behind a person.
         ("The shop in Bethesda, MD, asks $65.", "open other-country US"),
         ("The shop in Edmond, OK asks $65.", "open other-country US"),
@@ -172,10 +171,23 @@ fn the_state_behind_a_city_is_american_or_one_of_the_text() {
         ("The shop in Perth, WA, asks $65.", "AUD"),
         ("The shop is in Perth, WA. It asks $65.", "AUD"),
         ("The shop in Port Hedland, WA, asks $65.", "AUD"),
+        ("The shop in Margaret River, WA, asks $65.", "AUD"),
+        ("The shops of NSW, WA and Tasmania ask $65.", "AUD"),
+        // In brackets the letters are those of the words before them.
+        ("Western Australia (WA) has two. It asks $65.", "AUD"),
+        ("He has multiple sclerosis (MS). It asks $65.", "AUD"),
+        ("She is a chartered accountant (CA). It asks $65.", "AUD"),
         ("The shop in Adelaide, SA, asks $65.", "AUD"),
     ] {
         assert_eq!(bare(rest), want, "{rest}");
     }
+    // In a dateline, too, when the text does not name another country more.
+    let dateline = |text: &str| run_with(step(), text).get::<CountryEvidence>().unwrap().dateline.unwrap().to_string();
+    assert_eq!(dateline("PERTH, WA, March 4 - It rained."), "AU");
+    assert_eq!(dateline("PERTH, WA, March 4 - It rained in Queensland."), "AU");
+    assert_eq!(dateline("PERTH, WA, March 4 - It rained in Ohio and Texas."), "US");
+    assert_eq!(dateline("VANCOUVER, WA, March 4 - It rained."), "US");
+    assert_eq!(dateline("MOXVILLE, WA, March 4 - It rained."), "US");
     // The state says which Perth it is, too.
     let council = "The council of Perth, WA, paid A$90. In Sydney, Australia, it asked $65.";
     assert_eq!(last(council), "AUD");

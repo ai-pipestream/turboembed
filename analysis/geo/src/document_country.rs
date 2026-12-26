@@ -7,8 +7,8 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{CountryEvidence, CountryNames, CountryVote, Entities, RegionCode, Regions};
 
 use crate::agency::is_of_international_agency;
-use crate::country::{OnSpan, Reading, Sign, is_behind_first_name, is_own_state, signs};
-use crate::dateline::{dateline, is_for_readers_abroad};
+use crate::country::{OnSpan, Reading, Sign, country_with_state, is_behind_first_name, signs};
+use crate::dateline::{Dateline, dateline, is_for_readers_abroad};
 use crate::geocode::{DEFAULT_LOCATION_TYPE, Locations};
 use crate::one_place::{Kind, is_one};
 use crate::{BundledGazetteer, DocumentRegionAnnotator, Gazetteer, GeoResolution, Geocoder, PopulationPriorGeocoder};
@@ -184,18 +184,20 @@ impl Annotator for DocumentCountryAnnotator {
             names.words.insert(name.strip_suffix('s').map_or(name.clone(), str::to_owned));
         })?;
         let mut all = AllNames::of_votes(text, &reading, votes);
-        let dateline = country_of_dateline(text, locations, &reading);
-        if let Some((place, country)) = dateline
+        let found = dateline(text);
+        let place = found.map(|found| found.place);
+        let country = found.and_then(|found| country_of_dateline(text, found, all.first(), locations, &reading));
+        if let (Some(place), Some(country)) = (place, country)
             && all.voted.insert(place)
         {
             all.row(country).sure += 1;
         }
         if let Some(first) = all.first() {
-            all.without_places_of(first, text, dateline.map(|(place, _)| place));
+            all.without_places_of(first, text, place);
         }
         doubtful(text, entities, &reading, &mut all);
         let mut evidence = CountryEvidence {
-            dateline: dateline.map(|(_, country)| country),
+            dateline: country,
             international_agency: is_of_international_agency(text),
             foreign_dateline: is_for_readers_abroad(text),
             names: all.of.into_values().collect(),
@@ -269,21 +271,10 @@ fn doubtful(text: &str, entities: &Entities, reading: &Reading, all: &mut AllNam
     }
     for Sign { country, state } in signs(text) {
         // `Perth, WA`
-        let is_own =
-            |first| state.is_some_and(|state| is_own_state(first, state.form) && ends_with_place(state.before, first));
-        if !first.is_some_and(is_own) {
+        if !first.is_some_and(|first| state.and_then(country_with_state) == Some(first)) {
             all.doubt(country);
         }
     }
-}
-
-/// Whether `before` ends with the name of a place of `country` (`in Port
-/// Hedland`).
-fn ends_with_place(before: &str, country: RegionCode) -> bool {
-    // The last three words can be the name, or the last two or one.
-    let starts = before.char_indices().rev().map(|(at, _)| at);
-    let starts = starts.filter(|&at| at == 0 || before[..at].ends_with(|c: char| !c.is_alphanumeric()));
-    starts.take(3).any(|at| before[at..].starts_with(char::is_uppercase) && has_place(country, &before[at..]))
 }
 
 /// Whether `country` has a place with this name that a text about it can mean:
@@ -304,24 +295,32 @@ fn has_place(country: RegionCode, name: &str) -> bool {
 /// The kind of a person among the entities.
 const PERSON: &str = "person";
 
-/// The place of the dateline with its country.
-fn country_of_dateline(text: &str, locations: &Locations, reading: &Reading) -> Option<(Span, RegionCode)> {
-    let found = dateline(text)?;
-    let country = || {
-        if found.country.is_some() {
-            return found.country;
-        }
-        let place = locations.spans.iter().find(|&(_, span)| span == found.place);
-        if let Some((ix, _)) = place {
-            return locations.entry[ix.get()].region_code();
-        }
-        match reading.on(text, found.place) {
-            OnSpan::Country(country) | OnSpan::Town(country) => Some(country),
-            // The steps before doubt a name in capitals that is a word or a
-            // person's too (`WELLINGTON`). Here its place in the text says
-            // what it is.
-            OnSpan::Doubt | OnSpan::None => cities().resolve(text, &[found.place]).ok()?.first()?.entry().region_code(),
-        }
-    };
-    Some((found.place, country()?))
+/// The country of the dateline `found` in a text that names `first` most.
+fn country_of_dateline(
+    text: &str,
+    found: Dateline,
+    first: Option<RegionCode>,
+    locations: &Locations,
+    reading: &Reading,
+) -> Option<RegionCode> {
+    let name = &text[found.place.range()];
+    // `PERTH, WA, March 4 -`
+    let state = text[found.place.end as usize..].strip_prefix(", ").and_then(|behind| behind.split([',', ' ']).next());
+    let own = state.and_then(country_with_state).filter(|&own| first.is_none_or(|first| first == own));
+    if let Some(own) = own.filter(|&own| has_place(own, name)) {
+        return Some(own);
+    }
+    if found.country.is_some() {
+        return found.country;
+    }
+    if let Some((ix, _)) = locations.spans.iter().find(|&(_, span)| span == found.place) {
+        return locations.entry[ix.get()].region_code();
+    }
+    match reading.on(text, found.place) {
+        OnSpan::Country(country) | OnSpan::Town(country) => Some(country),
+        // The steps before doubt a name in capitals that is a word or a
+        // person's too (`WELLINGTON`). Here its place in the text says
+        // what it is.
+        OnSpan::Doubt | OnSpan::None => cities().resolve(text, &[found.place]).ok()?.first()?.entry().region_code(),
+    }
 }
