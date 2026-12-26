@@ -1,7 +1,7 @@
 // The lesson "Loading models" held to its numbers. Most are the tree's
 // own catalog: a stack of each test's own with the built-in index, a
 // catalog folder, the test's user and no --zoo or --admin, so it lists
-// all 52 entries with their real sizes and licences and cannot install
+// all 54 entries with their real sizes and licences and cannot install
 // anything. Every number, table and sentence the lesson states about
 // what the reader sees is read off the page (or off the catalog's answer
 // on the network, or off the block's Rust program), and each is also
@@ -126,11 +126,11 @@ test("the lesson's table of the four cards is the catalog's and the cards': titl
   });
 });
 
-test("the catalog has 52 entries, the four take 1.77 GiB, each of the last three is close to 600 MiB, 18 entries are not for commercial use and none of the four, and the first card names 7,342 cities", async () => {
+test("the catalog has 54 entries, the four take 1.77 GiB, each of the last three is close to 600 MiB, 11 entries are not for commercial use and none of the four, and the first card names 7,342 cities", async () => {
   await onCatalog(async (_page, block, entries) => {
-    says("The catalog has 52 entries, and these four are 1.77 GiB together.");
-    assert.equal(entries.length, 52);
-    assert.equal((await logRows(block))[0][3], "52 entries");
+    says("The catalog has 54 entries, and these four are 1.77 GiB together.");
+    assert.equal(entries.length, 54);
+    assert.equal((await logRows(block))[0][3], "54 entries");
     assert.equal(ALL, "1.77 GiB");
     const total = IDS.reduce((t, id) => t + Number(entryOf(entries, id).totalBytes), 0);
     assert.equal(sized(total), ALL, `the four take ${total} bytes`);
@@ -140,8 +140,8 @@ test("the catalog has 52 entries, the four take 1.77 GiB, each of the last three
       const mib = Number(entryOf(entries, id).totalBytes) / MIB;
       assert.ok(mib > 550 && mib < 650, `${id} is ${mib.toFixed(1)} MiB`);
     }
-    says("None of the four here is of this kind. The catalog has 18 of them.");
-    assert.equal(entries.filter((e) => e.licenceClass === "CLASS_LOCAL_ONLY").length, 18);
+    says("None of the four here is of this kind. The catalog has 11 of them.");
+    assert.equal(entries.filter((e) => e.licenceClass === "CLASS_LOCAL_ONLY").length, 11);
     for (const id of IDS) assert.notEqual(entryOf(entries, id).licenceClass, "CLASS_LOCAL_ONLY", id);
     says("a list of 7,342 cities");
     assert.match((await built(block).locator("p.ms-what").textContent()) ?? "", /a list of 7,342 cities /);
@@ -222,7 +222,7 @@ test("the real embedding model, installed offline: the lesson's four files and e
         const streams = answers(page, `${CATALOG}/InstallModel`);
         const infers = answers(page, "ModelInfer");
         await runBlock(block);
-        assert.equal((await logRows(block))[0][3], "52 entries");
+        assert.equal((await logRows(block))[0][3], "54 entries");
         const names = sent(page);
 
         const first = card(block, IDS[0]);

@@ -75,7 +75,7 @@ Under that card are four more, one for each model:
 | Dependencies | `turbo-en-ewt-deps-modernbert-base-lora16-1` | 574.0 MiB | Apache-2.0 | CC BY-SA 4.0 |
 | Lemmas | `turbo-en-ewt-syntax-modernbert-base-1` | 618.5 MiB | Apache-2.0 | CC BY-SA 4.0 |
 
-The catalog has 52 entries, and these four are 1.77 GiB together. A MiB
+The catalog has 54 entries, and these four are 1.77 GiB together. A MiB
 is 1,048,576 bytes, a little more than a million, and a GiB is 1,024
 MiB.
 
@@ -230,7 +230,7 @@ The catalog has three kinds of model.
   something you sell, and you don't pass it on. These terms differ
   from one model to the next, so read them at the address on the card
   before you agree. None of the four here is of this kind. The catalog
-  has 18 of them.
+  has 11 of them.
 
 These are our short summaries of the licences, written so that you know
 what you are agreeing to, and each card says so. The licence's own text
@@ -386,7 +386,7 @@ cargo run -p turbo-manual-examples --example models -- \
 On a server that was just started with the command above, it prints:
 
 ```text
-The catalog has 52 entries. 4 of them are named here: 1.77 GiB, none installed.
+The catalog has 54 entries. 4 of them are named here: 1.77 GiB, none installed.
 
 model                                            size  files  its own licence  asks you to agree to  installed  loaded
 minishlab-potion-base-8m                     29.5 MiB      4  MIT              nothing               no         no
@@ -443,7 +443,7 @@ TURBO_ZOO_HOME=zoo cargo run --release -p turbo-zoo -- fetch turbo-en-ewt-deps-m
 - Change the sample. It is a box too, so every card can run on a
   sentence of your own.
 - See everything the catalog has. Open the workbench's **Models** tab
-  and click **Read the catalog**. It lists all 52 entries, with a box
+  and click **Read the catalog**. It lists all 54 entries, with a box
   to filter them by name, purpose, kind, language or licence. Most of
   them are not models that this page could load with a click: they
   are published as their authors' files, and a server loads a model
