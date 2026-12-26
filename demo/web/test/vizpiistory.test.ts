@@ -95,7 +95,7 @@ test("what a piece is checked by has its own name", () => {
   assert.equal(one("btc-address"), "The Bitcoin address has a checksum, and it is right.");
   assert.equal(one("no-fodselsnummer"), "The Norwegian national identity number has two check digits, and they are right.");
   assert.equal(one("fi-henkilotunnus"), "The Finnish personal identity code has a check character, and it is right.");
-  assert.equal(one("it-codice-fiscale"), "The Italian fiscal code has a check letter, and it is right.");
+  assert.equal(one("it-codice-fiscale"), "The Italian tax code has a check letter, and it is right.");
   assert.equal(says(textWith("1 or 2", ["1", "card", "checksum", 5], ["2", "eth-address", "checksum", 5]))[2], "The card number and the Ethereum address have checksums, and they are right.");
 });
 
@@ -213,8 +213,8 @@ test("the keys walk the pieces", () => {
 test("the kinds in words", () => {
   assert.deepEqual([some("card", 1), some("card", 2), some("iban", 1), some("street-address", 3), some("city", 2), some("url-credential", 2)], ["a card number", "two card numbers", "an IBAN", "three street addresses", "two cities", "two passwords in a web address"]);
   const persons = ["pl-pesel", "se-personnummer", "dk-cpr", "no-fodselsnummer", "fi-henkilotunnus", "nl-bsn", "it-codice-fiscale", "cz-rodne-cislo"];
-  assert.deepEqual(persons.map((kind) => some(kind, 1)), ["a Polish PESEL number", "a Swedish personal identity number", "a Danish CPR number", "a Norwegian national identity number", "a Finnish personal identity code", "a Dutch BSN", "an Italian fiscal code", "a Czech or Slovak birth number"]);
-  assert.deepEqual([some("nl-bsn", 2), named("fi-henkilotunnus", 2)], ["two Dutch BSNs", "Finnish personal identity codes"]);
+  assert.deepEqual(persons.map((kind) => some(kind, 1)), ["a Polish PESEL number", "a Swedish personal identity number", "a Danish CPR number", "a Norwegian national identity number", "a Finnish personal identity code", "a Dutch citizen service number", "an Italian tax code", "a Czech or Slovak birth number"]);
+  assert.deepEqual([some("nl-bsn", 2), named("fi-henkilotunnus", 2)], ["two Dutch citizen service numbers", "Finnish personal identity codes"]);
   // That every kind of the server has a name is held in learn-pii.test.ts.
   assert.equal(named("made-up", 2), "made-up");
 });

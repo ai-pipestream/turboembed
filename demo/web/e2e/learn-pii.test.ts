@@ -336,11 +336,19 @@ test("what the lesson tells the reader to change has the effect that it says", a
   });
 });
 
-test("a number known by its label and its check digit counts 1, and a country's own number has a name in words", async () => {
+test("an IMEI counts 1, the card and the IBAN count 0.9 with or without a word in front of them, and a country's own number has a name in words", async () => {
   await onLesson(DESK, async (_page, { letter }) => {
-    LESSON.says("A piece that the server knows by both a label and its check digit, such as an IMEI, counts 1.");
-    await answerTo(letter, "My IMEI is 490154203237518.");
-    assert.deepEqual((await htmlTable(tableBox(letter)))[0], ["490154203237518", "imei", "label and check digit", "medium, 2", "1", "2.00"]);
+    const row = async (text: string): Promise<string[]> => {
+      await answerTo(letter, text);
+      return (await htmlTable(tableBox(letter)))[0];
+    };
+    LESSON.says("For some kinds, such as the IMEI, a label and a right check digit together count 1.");
+    assert.deepEqual(await row("My IMEI is 490154203237518."), ["490154203237518", "imei", "label and check digit", "medium, 2", "1", "2.00"]);
+    LESSON.says("The card and the IBAN count 0.9 with or without a word in front of them.");
+    for (const text of ["4111 1111 1111 1111", "card 4111 1111 1111 1111"]) assert.deepEqual(await row(text), ["4111 1111 1111 1111", "card", "check digit", "critical, 10", "0.9", "9.26"], text);
+    for (const text of ["GB82 WEST 1234 5698 7654 32", "IBAN GB82 WEST 1234 5698 7654 32"]) assert.deepEqual(await row(text), ["GB82 WEST 1234 5698 7654 32", "iban", "check digit", "high, 5", "0.9", "4.63"], text);
+    // Here only the word makes a card of the number.
+    assert.deepEqual(await row("The card is 490154203237518."), ["490154203237518", "card", "check digit", "critical, 10", "0.9", "9.26"]);
     // An example number that is nobody's (analysis/pii/tests/persons.rs).
     await answerTo(letter, "Mitt personnummer är 811228-9874.");
     assert.deepEqual((await narrations(letter)).slice(1), [

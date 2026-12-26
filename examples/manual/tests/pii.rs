@@ -215,10 +215,9 @@ async fn the_points_come_from_the_lessons_formula() {
         row.split('|').nth(2).unwrap().trim().parse::<f32>().unwrap()
     };
     let said = says("With a right check digit it counts 0.9, with a label 0.85, and with nothing but the format 0.75.");
-    let both = says("A piece that the server knows by both a label and its check digit, such as an IMEI, counts 1.");
     says("weight × log₂(1 + count). For the card that is 10 × log₂(1.9) = 9.26.");
-    // The last sentence has what the table calls low, and an IMEI.
-    let text = letter() + " I am aged 40, my IMEI is 490154203237518, and my page is https://example.com/fogg today.";
+    // The last sentence has what the table calls low.
+    let text = letter() + " I am aged 40, and my page is https://example.com/fogg today.";
     let risk = risk(&at, &text).await;
     let mut seen = Vec::new();
     for kind in &risk.kinds {
@@ -230,21 +229,25 @@ async fn the_points_come_from_the_lessons_formula() {
         seen.push(format!("{name} {} {count}", weight(kind.severity())));
     }
     seen.sort_unstable();
-    let all = [
-        "age 0.5 0.75",
-        "card 10 0.9",
-        "email 2 0.75",
-        "iban 5 0.9",
-        "imei 2 1",
-        "passport-number 10 0.85",
-        "phone 2 0.75",
-        "street-address 2 0.75",
-        "url 0.5 0.75",
-    ];
-    assert_eq!(seen, all, "{said}\n{both}");
-    let by_both = |row: &str| row.starts_with("imei ") && row.contains("  label and check digit  ");
-    assert!(of(&at, &text, "off").await.lines().any(by_both), "{both}");
+    let all = "age 0.5 0.75, card 10 0.9, email 2 0.75, iban 5 0.9, passport-number 10 0.85, phone 2 0.75, \
+               street-address 2 0.75, url 0.5 0.75";
+    assert_eq!(seen.join(", "), all, "{said}");
     assert!((risk.kinds.iter().map(|kind| kind.contribution).sum::<f32>() - risk.score).abs() < 1e-3);
+
+    // 2 × log₂(1 + 1) is 2.00, and log₂(1.9) times 10 and 5 is 9.26 and 4.63.
+    let both = says("For some kinds, such as the IMEI, a label and a right check digit together count 1.");
+    let word = says("The card and the IBAN count 0.9 with or without a word in front of them.");
+    for (text, row) in [
+        ("My IMEI is 490154203237518.", "imei  490154203237518  label and check digit  2.00"),
+        ("The card is 490154203237518.", "card  490154203237518  check digit  9.26"),
+        ("My card is 4111 1111 1111 1111.", "card  4111 1111 1111 1111  check digit  9.26"),
+        ("4111 1111 1111 1111", "card  4111 1111 1111 1111  check digit  9.26"),
+        ("My IBAN is GB82 WEST 1234 5698 7654 32.", "iban  GB82 WEST 1234 5698 7654 32  check digit  4.63"),
+        ("GB82 WEST 1234 5698 7654 32", "iban  GB82 WEST 1234 5698 7654 32  check digit  4.63"),
+    ] {
+        let out = of(&at, text, "off").await;
+        assert!(out.lines().any(|line| line == row), "{both}\n{word}\n{text}\n{out}");
+    }
 
     let said = says("It is medium from 3, high from 6 and critical from 9, so a single card number is enough");
     says("A single e-mail address scores 1.61, which is low,");
@@ -593,7 +596,5 @@ async fn a_number_is_called_what_the_server_calls_it() {
         let out = printed(&at, "checks", &vec![("text".into(), text.into())]).await;
         assert_eq!((out.lines().next(), out.lines().count()), (Some(line), 2), "{text}\n{out}");
     }
-    let out = of(&at, "IMEI 490154203237518", "off").await;
-    assert!(out.contains("\nimei  490154203237518  label and check digit  "), "{out}");
     server.stop().await;
 }

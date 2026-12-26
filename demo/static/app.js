@@ -18316,8 +18316,8 @@ var NAMES = {
   "dk-cpr": plural2("a", "Danish CPR number"),
   "no-fodselsnummer": plural2("a", "Norwegian national identity number"),
   "fi-henkilotunnus": plural2("a", "Finnish personal identity code"),
-  "nl-bsn": plural2("a", "Dutch BSN"),
-  "it-codice-fiscale": plural2("an", "Italian fiscal code"),
+  "nl-bsn": plural2("a", "Dutch citizen service number"),
+  "it-codice-fiscale": plural2("an", "Italian tax code"),
   // Slovakia has numbers of the same form, and the server has one kind for both.
   "cz-rodne-cislo": plural2("a", "Czech or Slovak birth number"),
   "br-cpf": plural2("a", "Brazilian CPF"),

@@ -147,8 +147,9 @@ every severity has a weight:
 
 It also matters how the server knows a piece. With a right check digit
 it counts 0.9, with a label 0.85, and with nothing but the format 0.75.
-A piece that the server knows by both a label and its check digit, such
-as an IMEI, counts 1. The project chose these numbers, as it chose the
+For some kinds, such as the IMEI, a label and a right check digit
+together count 1. The card and the IBAN count 0.9 with or without a
+word in front of them. The project chose these numbers, as it chose the
 weights. They aren't probabilities: each of those 9 phone numbers
 counted 0.75, although only 5 were right.
 

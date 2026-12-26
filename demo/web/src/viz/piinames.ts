@@ -36,8 +36,8 @@ export const NAMES: Readonly<Record<string, Name>> = {
   "dk-cpr": plural("a", "Danish CPR number"),
   "no-fodselsnummer": plural("a", "Norwegian national identity number"),
   "fi-henkilotunnus": plural("a", "Finnish personal identity code"),
-  "nl-bsn": plural("a", "Dutch BSN"),
-  "it-codice-fiscale": plural("an", "Italian fiscal code"),
+  "nl-bsn": plural("a", "Dutch citizen service number"),
+  "it-codice-fiscale": plural("an", "Italian tax code"),
   // Slovakia has numbers of the same form, and the server has one kind for both.
   "cz-rodne-cislo": plural("a", "Czech or Slovak birth number"),
   "br-cpf": plural("a", "Brazilian CPF"),
