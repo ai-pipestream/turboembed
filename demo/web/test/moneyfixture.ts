@@ -39,7 +39,7 @@ export const run = (text: string, amounts: Amount[], more: Partial<MoneyDoc> = {
 
 const spans = (pattern: RegExp): Span[] => [...ARTICLE.matchAll(pattern)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
 const NAMED: Name[] = spans(/Queensland|Australia(?:ns?)?\b/g).map((s) => ({ ...s, country: "AU" }));
-const SIX_TIMES: Counted[] = [{ country: "AU", sure: 6, doubtful: 0 }];
+const SIX_TIMES: Counted[] = [{ country: "AU", sure: 6, sentences: 4, doubtful: 0 }];
 
 /** The article by its signs alone. */
 export const bySign = (): MoneyDoc =>
@@ -68,7 +68,7 @@ export const twoCountries = (): MoneyDoc =>
   run(TWO, [written(TWO, "C$142.10", "CAD", { converted: { value: "98.93", rate: "0.6961984116651478", day: DAY } }), open(TWO, "$3.20", "OTHER_COUNTRY", "US")], {
     step: "converted",
     names: names(TWO, ["Toronto", "CA"], ["Canadian", "CA"], ["New York", "US"]),
-    countries: [{ country: "CA", sure: 2, doubtful: 0 }, { country: "US", sure: 1, doubtful: 1 }],
+    countries: [{ country: "CA", sure: 2, sentences: 2, doubtful: 0 }, { country: "US", sure: 1, sentences: 1, doubtful: 1 }],
     rates: rates("USD", "publication", DAY, { converted: 1, leftOut: 1 }),
   });
 
@@ -79,7 +79,7 @@ export const agency = (): MoneyDoc =>
   run(AGENCY, [written(AGENCY, "A$14.20", "AUD", MINER), open(AGENCY, "$118", "AGENCY")], {
     step: "converted",
     names: names(AGENCY, ["PERTH", "AU"], ["Australia", "AU"]),
-    countries: [{ country: "AU", sure: 2, doubtful: 0 }],
+    countries: [{ country: "AU", sure: 2, sentences: 2, doubtful: 0 }],
     agency: true,
     agencyAt: at(AGENCY, "Reuters"),
     rates: rates("USD", "publication", DAY, { converted: 1, leftOut: 1 }),
@@ -92,12 +92,12 @@ export const texas = (): MoneyDoc =>
   run(TEXAS, [written(TEXAS, "US$3.10", "USD", { converted: { value: "3.10", rate: "1", day: DAY } }), open(TEXAS, "$4.50", "ONLY_US_DOLLARS")], {
     step: "converted",
     names: names(TEXAS, ["Texas", "US"], ["Dallas", "US"], ["Ohio", "US"]),
-    countries: [{ country: "US", sure: 4, doubtful: 0 }],
+    countries: [{ country: "US", sure: 4, sentences: 2, doubtful: 0 }],
     rates: rates("USD", "publication", DAY, { converted: 1, leftOut: 1 }),
   });
 
 /** The cafe, as it is, with its home country, and with its date too. */
 export const cafe = (): MoneyDoc =>
-  run(CAFE, [open(CAFE, "$5", "NONE_WRITTEN")], { step: "converted", names: names(CAFE, ["Adelaide", "AU"]), countries: [{ country: "AU", sure: 1, doubtful: 0 }], rates: rates("USD", "none", "", { leftOut: 1 }) });
+  run(CAFE, [open(CAFE, "$5", "NONE_WRITTEN")], { step: "converted", names: names(CAFE, ["Adelaide", "AU"]), countries: [{ country: "AU", sure: 1, sentences: 1, doubtful: 0 }], rates: rates("USD", "none", "", { leftOut: 1 }) });
 export const cafeAtHome = (): MoneyDoc => run(CAFE, [given(CAFE, "$5", "AUD")], { step: "converted", home: "AU", rates: rates("USD", "none", "", { withoutDate: 1 }) });
 export const cafeDated = (): MoneyDoc => run(CAFE, [given(CAFE, "$5", "AUD", { converted: { value: "3.26", rate: "0.6516573239093346", day: DAY } })], { step: "converted", home: "AU", rates: rates("USD", "publication", DAY, { converted: 1 }) });

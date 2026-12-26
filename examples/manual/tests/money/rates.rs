@@ -34,7 +34,7 @@ async fn the_report_is_converted_at_the_rate_of_its_day() {
     let (server, at) = served(Some(RATES)).await;
     let report = &blocks()[2];
     let out = printed(&at, report).await;
-    let end = "The text names AU 6 times.\n\
+    let end = "The text names AU 6 times in 4 sentences.\n\
          The date is 2011-01-27, from the text. 1 AUD = 0.9906825568797400 USD\n\
          converted 9, left out 0, without a date 0, without a rate 0\n";
     assert!(out.ends_with(end), "{out}");

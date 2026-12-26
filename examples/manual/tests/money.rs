@@ -158,13 +158,15 @@ async fn names(at: &str, given: &Given, country: &str) -> Vec<[String; 2]> {
     names
 }
 
-/// How often the text names each country for sure, as `CA 2, US 1`.
+/// How often the text names each country for sure, and in how many sentences: `CA 2 in 2, US 1 in 1`.
 async fn named(at: &str, given: &Given) -> String {
     let answer = answer(at, given).await;
     let evidence = money::evidence(&answer).unwrap();
-    let mut named: Vec<_> = evidence.names.iter().map(|n| (n.sure, n.country_code.clone())).collect();
+    let mut named: Vec<_> = evidence.names.iter().map(|n| (n.sure, n.sentences, n.country_code.clone())).collect();
     named.sort_by(|a, b| b.cmp(a));
-    named.iter().map(|(sure, country)| format!("{country} {sure}")).collect::<Vec<_>>().join(", ")
+    let named: Vec<String> =
+        named.iter().map(|(sure, sentences, country)| format!("{country} {sure} in {sentences}")).collect();
+    named.join(", ")
 }
 
 #[tokio::test]
@@ -259,8 +261,10 @@ async fn the_rest_of_the_report_shows_that_they_are_australian() {
     assert!(rows[2..].iter().all(|cells| cells[1..].join(" ") == "AUD DOCUMENT 0.8"), "{rows:?}");
     says("and finds `A$50,000`. The two agree, so it takes the eight bare amounts for Australian dollars too");
     // The names, and the table that has them.
-    assert_eq!(named(&at, report).await, "AU 6");
-    says("That makes six for Australia, and the text names no other country. Then the server looks for amounts");
+    assert_eq!(named(&at, report).await, "AU 6 in 4");
+    says(
+        "That makes six for Australia, in four sentences, and the text names no other country. Then the server looks for amounts",
+    );
     let found = names(&at, report, "AU").await;
     let page = lesson();
     let its = page.split_once("| As written |").unwrap().1.lines().skip(2).take_while(|line| line.starts_with('|'));
@@ -291,7 +295,6 @@ async fn the_rest_of_the_report_shows_that_they_are_australian() {
 async fn a_bare_dollar_needs_all_three_things() {
     let (server, at) = served(None).await;
     let of = |text: &str| vec![("text".into(), text.into()), ("step".into(), money::STEPS[1].into())];
-    // Where a country is named more than once here, each name has a sentence of its own.
     let decided = of("Shares of Australian miner Orex rose 2 percent to A$14.20. \
          Iron ore, the main export of Australia, rose to $118 a tonne.");
     assert_eq!(row(&at, &decided, "$118").await, "$118 AUD DOCUMENT 0.8");
@@ -302,20 +305,30 @@ async fn a_bare_dollar_needs_all_three_things() {
     // Dollars in words are an amount in dollars too.
     let in_words = of("A share of Australian miner Orex was 5 dollars, and rose 2 percent to A$14.20. \
          Iron ore, the main export of Australia, rose to $118 a tonne.");
-    says("2. The text names the country of that currency more than once, and more often than any other country.");
+    says(
+        "2. The text names the country of that currency in at least two sentences, and more often than any other country.",
+    );
+    assert!(flat(&read("docs/money.md")).contains(
+        "names the country of that currency in at least two sentences, and with more names than any other country has"
+    ));
+    assert_eq!(named(&at, &decided).await, "AU 2 in 2");
     let once = of("Shares of Australian miner Orex rose 2 percent to A$14.20. Iron ore rose to $118 a tonne.");
-    assert_eq!(named(&at, &once).await, "AU 1");
+    assert_eq!(named(&at, &once).await, "AU 1 in 1");
+    let together =
+        of("Shares of Australian miner Orex of Perth rose 2 percent to A$14.20. Iron ore rose to $118 a tonne.");
+    assert_eq!(named(&at, &together).await, "AU 2 in 1");
     let seldom = of("Shares of Australian miner Orex rose 2 percent to A$14.20. Australia sells its iron to Germany. \
          Mills in Berlin want more of it. One in Munich has closed. Iron ore rose to $118 a tonne.");
-    assert_eq!(named(&at, &seldom).await, "DE 3, AU 2");
+    assert_eq!(named(&at, &seldom).await, "DE 3 in 3, AU 2 in 2");
     says("3. Nothing in the text points to another country with a dollar of its own.");
     let other = of("Shares of Australian miner Orex rose 2 percent to A$14.20. \
          In New York, iron ore, the main export of Australia, rose to $118 a tonne.");
-    assert_eq!(named(&at, &other).await, "AU 2, US 1");
+    assert_eq!(named(&at, &other).await, "AU 2 in 2, US 1 in 1");
     for (text, why) in [
         (after, "BARE_FIRST"),
         (in_words, "BARE_FIRST"),
         (once, "PLACES"),
+        (together, "PLACES"),
         (seldom, "PLACES"),
         (other, "OTHER_COUNTRY US"),
     ] {

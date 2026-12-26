@@ -4,7 +4,7 @@
 // draws them.
 
 import { countryLabel, countryName, currencyMany, currencyOne, dayShown, dollarOf, DOLLARS, homeOf, rateShown, SIX } from "./dollars.js";
-import { bareOnes, bareSign, cut, sureOf, undecided, wordsAt, writtenDollars, type Amount, type MoneyDoc, type Rates } from "./moneydata.js";
+import { bareOnes, bareSign, countedOf, cut, undecided, wordsAt, writtenDollars, type Amount, type Counted, type MoneyDoc, type Rates } from "./moneydata.js";
 import { because, byReason } from "./moneywhy.js";
 import { grouped } from "./modelfinds.js";
 import { words } from "./piinames.js";
@@ -30,8 +30,8 @@ export const SAME_SIGN = Object.keys(DOLLARS).length;
 
 export const upper = (sentence: string): string => sentence.charAt(0).toUpperCase() + sentence.slice(1);
 const times = (n: number, noun: string): string => (n === 1 ? `one ${noun}` : `${words(n)} ${noun}s`);
-/** `once`, `twice` or `six times`. */
-const often = (n: number): string => (n === 1 ? "once" : n === 2 ? "twice" : `${words(n)} times`);
+/** How often a text names a country: `once`, `twice in one sentence` or `six times in four sentences`. */
+const often = ({ sure, sentences }: Counted): string => (sure === 1 ? "once" : `${sure === 2 ? "twice" : `${words(sure)} times`} in ${times(sentences, "sentence")}`);
 const areIn = (n: number): string => (n === 1 ? "is in" : "are in");
 const once = <T>(items: readonly T[]): T[] => [...new Set(items)];
 
@@ -68,13 +68,13 @@ function bySign(doc: MoneyDoc): Frame[] {
   return frames;
 }
 
-/** `six times, with words such as “Queensland” and “Australians”`: how often the text names a country, and by which words. */
-function namesOf(doc: MoneyDoc, country: string, sure: number): string {
-  const its = once(doc.names.filter((n) => n.country === country).map((n) => cut(doc.text, n)));
-  if (sure === 1) return `once${its.length === 1 ? `, with ${quoted(its[0])}` : ""}`;
-  if (its.length === 2) return `${often(sure)}, with ${quoted(its[0])} and ${quoted(its[1])}`;
-  const others = its.filter((name) => name !== countryLabel(country));
-  return `${often(sure)}${others.length > 1 ? `, with words such as ${quoted(others[0])} and ${quoted(others[1])}` : ""}`;
+/** `six times in four sentences, with words such as “Queensland” and “Australians”`: how often the text names a country, and by which words. */
+function namesOf(doc: MoneyDoc, counted: Counted): string {
+  const its = once(doc.names.filter((n) => n.country === counted.country).map((n) => cut(doc.text, n)));
+  if (counted.sure === 1) return `once${its.length === 1 ? `, with ${quoted(its[0])}` : ""}`;
+  if (its.length === 2) return `${often(counted)}, with ${quoted(its[0])} and ${quoted(its[1])}`;
+  const others = its.filter((name) => name !== countryLabel(counted.country));
+  return `${often(counted)}${others.length > 1 ? `, with words such as ${quoted(others[0])} and ${quoted(others[1])}` : ""}`;
 }
 
 /** The most countries that a sentence names one by one. */
@@ -85,9 +85,9 @@ function countriesSay(doc: MoneyDoc): string {
   const named = doc.countries.filter((c) => c.sure > 0);
   const agency = doc.agency ? ` It says that it comes from ${doc.agencyAt ? `${quoted(cut(doc.text, doc.agencyAt))}, ` : ""}an international news agency.` : "";
   if (!named.length) return `The text names no country.${agency}`;
-  if (named.length === 1) return `The text names ${countryName(named[0].country)} ${namesOf(doc, named[0].country, named[0].sure)}. It names no other country.${agency}`;
+  if (named.length === 1) return `The text names ${countryName(named[0].country)} ${namesOf(doc, named[0])}. It names no other country.${agency}`;
   const shown = named.slice(0, MOST_COUNTRIES);
-  const each = shown.map(({ country, sure }) => `${countryName(country)} ${often(sure)}`);
+  const each = shown.map((c) => `${countryName(c.country)} ${often(c)}`);
   const more = named.length - shown.length;
   return `The text names ${listed([...each, ...(more ? [times(more, "more country").replace("countrys", "countries")] : [])])}.${agency}`;
 }
@@ -207,7 +207,7 @@ function amountReads(doc: MoneyDoc, i: number): string {
     document: () => {
       const [own] = writtenDollars(doc);
       const country = homeOf(doc.amounts[own].currency);
-      return `${is}, as ${wordsAt(doc, own)} is, because the text names ${countryName(country)} ${often(sureOf(doc, country))} and no other country with a dollar.`;
+      return `${is}, as ${wordsAt(doc, own)} is, because the text names ${countryName(country)} ${often(countedOf(doc, country))} and no other country with a dollar.`;
     },
     undecided: () => `${its} is undecided${because(doc, [i])}.`,
   };
@@ -239,20 +239,19 @@ function coinReads(doc: MoneyDoc, country: string): string {
   const money = own ? `The $ of ${countryName(country)} is the ${currencyOne(own)}.` : `${upper(countryName(country))} has money with another sign.`;
   if (doc.step === "sign") return `${money}${own === "USD" ? " This step reads every bare $ as one." : ""}`;
   if (doc.home) return `${money}${doc.home === country ? " It is the home country that the request gives." : ""}`;
-  const names = sureOf(doc, country);
-  const sign = doc.countries.some((c) => c.country === country && c.doubtful > 0);
+  const counted = countedOf(doc, country);
   const written = writtenDollars(doc).filter((i) => doc.amounts[i].currency === own);
   const open = undecided(doc).filter((i) => doc.amounts[i].other === country);
   const so = open.length ? `, so ${amountsOf(doc, open)} ${open.length === 1 ? "stays" : "stay"} undecided` : "";
-  return `${money} The text ${names ? `names the country ${often(names)}` : sign ? "has a sign of the country" : "does not name the country"}${written.length ? `, and writes ${wordsAt(doc, written[0])}` : ""}${so}.`;
+  return `${money} The text ${counted.sure ? `names the country ${often(counted)}` : counted.doubtful ? "has a sign of the country" : "does not name the country"}${written.length ? `, and writes ${wordsAt(doc, written[0])}` : ""}${so}.`;
 }
 
 export function reads(doc: MoneyDoc, at: Focus): Sentence {
   if ("amount" in at) return [amountReads(doc, at.amount)];
   if ("name" in at) {
     const { country, ...span } = doc.names[at.name];
-    const n = sureOf(doc, country);
-    return [`${quoted(cut(doc.text, span))} counts for ${countryName(country)}, which the text names ${n === 1 ? "only here" : often(n)}.`];
+    const counted = countedOf(doc, country);
+    return [`${quoted(cut(doc.text, span))} counts for ${countryName(country)}, which the text names ${counted.sure === 1 ? "only here" : often(counted)}.`];
   }
   if ("coin" in at) return [coinReads(doc, coinsOf(doc)[at.coin])];
   if ("agency" in at) return [`${quoted(cut(doc.text, doc.agencyAt!))} is an international news agency. It writes $ for US dollars in stories from every country.`];
@@ -333,7 +332,7 @@ function reason(doc: MoneyDoc, open: readonly number[]): string {
 
 /** The lines under the table: what else the picture has numbers of, and why an amount is undecided, each as the answer has it. */
 export function notes(doc: MoneyDoc): string[] {
-  const named = doc.countries.filter((c) => c.sure > 0).map(({ country, sure }) => `${countryLabel(country)} ${sure}`);
+  const named = doc.countries.filter((c) => c.sure > 0).map(({ country, sure, sentences }) => `${countryLabel(country)} ${sure} in ${count(sentences, "sentence")}`);
   const { rates } = doc;
   return [
     ...(named.length ? [`How often the text names a country: ${named.join(", ")}.`] : []),

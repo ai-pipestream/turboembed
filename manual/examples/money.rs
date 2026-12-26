@@ -145,11 +145,16 @@ fn printed(text: &str, answer: &TypedDocumentResult) -> Result<String, String> {
     Ok(format!("{}{}{notes}", columns(&rows), if notes.is_empty() { "" } else { "\n" }))
 }
 
-/// Which countries the text names, and how often.
+/// Which countries the text names, how often, and in how many sentences.
 fn named(evidence: &CountryEvidenceAnnotation) -> String {
     let sure = evidence.names.iter().filter(|name| name.sure > 0);
-    let sure: Vec<String> =
-        sure.map(|name| format!("{} {}", name.country_code, count(name.sure as usize, "time"))).collect();
+    let sure: Vec<String> = sure
+        .map(|name| {
+            let [times, sentences] =
+                [(name.sure, "time"), (name.sentences, "sentence")].map(|(n, of)| count(n as usize, of));
+            format!("{} {times} in {sentences}", name.country_code)
+        })
+        .collect();
     let countries = if sure.is_empty() { "no country".to_owned() } else { sure.join(" and ") };
     let agency =
         if evidence.international_agency { " It says that it comes from an international news agency." } else { "" };

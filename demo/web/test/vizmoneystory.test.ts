@@ -27,7 +27,7 @@ test("the article by its signs alone", () => {
 test("the article with what the rest of it says", () => {
   assert.deepEqual(says(byDocument()), [
     "By the sign alone, eight of the nine amounts are in US dollars. What else does the text say?",
-    "The text names Australia six times, with words such as “Queensland” and “Australians”. It names no other country.",
+    "The text names Australia six times in four sentences, with words such as “Queensland” and “Australians”. It names no other country.",
     "One amount says whose dollars it means: A$50,000.",
     "The names and A$50,000 agree, so the eight amounts with a bare $ are in Australian dollars too.",
   ]);
@@ -55,7 +55,7 @@ test("the article in the reader's own money", () => {
 test("two countries with a dollar", () => {
   assert.deepEqual(says(twoCountries()), [
     "By the sign alone, $3.20 is in US dollars. What else does the text say?",
-    "The text names Canada twice and the United States once.",
+    "The text names Canada twice in two sentences and the United States once.",
     "One amount says whose dollars it means: C$142.10.",
     "$3.20 stays undecided, because the text also names the United States, which has a dollar of its own.",
     "The request gives the date of publication, 24 December 2026. On that day one Canadian dollar was 0.6962 US dollars.",
@@ -66,7 +66,7 @@ test("two countries with a dollar", () => {
 
 test("a story of a news agency, and the same with a home country", () => {
   assert.deepEqual(says(agency()).slice(1, 4), [
-    "The text names Australia twice, with “PERTH” and “Australia”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
+    "The text names Australia twice in two sentences, with “PERTH” and “Australia”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
     "One amount says whose dollars it means: A$14.20.",
     "$118 stays undecided, because agencies such as Reuters write $ for US dollars in stories from every country.",
   ]);
@@ -146,7 +146,7 @@ test("many amounts are named by their sign, or by their share of all when some h
 test("every reason of the answer is said in words, and a missing one is not made up", () => {
   const text = "One is C$2, one is US$3, one is EC$7, one is £5, one is A$6, and one is $4.";
   const [canadian, american, caribbean, pound] = [written(text, "C$2", "CAD"), written(text, "US$3", "USD"), written(text, "EC$7", "XCD"), "£5"];
-  const named = (...all: [country: string, sure: number][]): Partial<MoneyDoc> => ({ countries: all.map(([country, sure]): Counted => ({ country, sure, doubtful: 1 })) });
+  const named = (...all: [country: string, sure: number, sentences?: number][]): Partial<MoneyDoc> => ({ countries: all.map(([country, sure, sentences = sure]): Counted => ({ country, sure, sentences, doubtful: 1 })) });
   const says = (last: Amount, more: Partial<MoneyDoc> = {}, ...others: Amount[]): string => because(run(text, [...others, last], more), [others.length]);
   const its = (why: Amount["why"], other = ""): Amount => open(text, "$4", why, other);
   for (const [said, want] of [
@@ -170,12 +170,14 @@ test("every reason of the answer is said in words, and a missing one is not made
     [says(open(text, pound, "OTHER_COUNTRY", "EG"), named(["EG", 1])), "the text also names Egypt, which has money with the same sign"],
     [says(its("PLACES"), {}, canadian), "the text does not name Canada"],
     [says(its("PLACES"), named(["CA", 1]), canadian), "the text names Canada only once"],
-    [says(its("PLACES"), named(["CA", 2]), canadian), "the places in the text do not show whose dollars it means"],
+    [says(its("PLACES"), named(["CA", 3, 1]), canadian), "the text names Canada in one sentence only"],
+    [says(its("PLACES"), named(["DE", 3], ["CA", 2, 1]), canadian), "the text names Canada in one sentence only"],
+    [says(its("PLACES"), named(["CA", 2]), canadian), "the countries that the text names do not show whose dollars it means"],
     [says(its("PLACES"), named(["CA", 2], ["DE", 2]), canadian), "the text names Germany as often as Canada"],
     [says(its("PLACES"), named(["DE", 3], ["CA", 2]), canadian), "the text names Germany more often than Canada"],
-    [says(its("PLACES"), named(["AG", 2]), caribbean), "the places in the text do not show whose dollars it means"],
-    [says(its("PLACES")), "the places in the text do not show whose dollars it means"],
-    [says(its("LEAST_SOURCE")), "the request takes only stronger evidence, so the rest of the text was not looked at"],
+    [says(its("PLACES"), named(["AG", 2]), caribbean), "the countries that the text names do not show whose dollars it means"],
+    [says(its("PLACES")), "the countries that the text names do not show whose dollars it means"],
+    [says(its("LEAST_SOURCE")), "the request takes only strong evidence, and the server did not look at the rest"],
   ]) assert.equal(said, `, because ${want}`);
   const none = run(text, [canadian, its(undefined)]);
   assert.equal(says(its(undefined)), "");
@@ -185,10 +187,10 @@ test("every reason of the answer is said in words, and a missing one is not made
 
 test("undecided amounts with one reason are told together, and those with another by themselves", () => {
   const text = "It costs $1, $2, $3 or $4 pesos, said Canada.";
-  const doc = run(text, [...["$1", "$2", "$3"].map((words) => open(text, words, "NONE_WRITTEN")), open(text, "$4", "WORDS")], { countries: [{ country: "CA", sure: 1, doubtful: 0 }] });
+  const doc = run(text, [...["$1", "$2", "$3"].map((words) => open(text, words, "NONE_WRITTEN")), open(text, "$4", "WORDS")], { countries: [{ country: "CA", sure: 1, sentences: 1, doubtful: 0 }] });
   assert.deepEqual(undecided(doc), [0, 1, 2, 3]);
   assert.equal(says(doc).pop(), "Three amounts with a bare $ stay undecided, because no dollar amount in the text says whose dollars it means. $4 stays undecided, because the words beside the number do not make clear which currency it is.");
-  assert.deepEqual(notes(doc), ["How often the text names a country: Canada 1.", "The answer's reason for three amounts with a bare $: NONE_WRITTEN.", "The answer's reason for $4: WORDS."]);
+  assert.deepEqual(notes(doc), ["How often the text names a country: Canada 1 in 1 sentence.", "The answer's reason for three amounts with a bare $: NONE_WRITTEN.", "The answer's reason for $4: WORDS."]);
 });
 
 test("a text without money, and one whose amounts all say their currency", () => {
@@ -231,9 +233,9 @@ test("an undecided amount is nowhere in US dollars", () => {
 test("what is read of an amount, a name, a coin, the date, the agency and a rate", () => {
   const doc = inDollars();
   assert.equal(read(doc, { amount: 0 }), "A$50,000 is in Australian dollars: the amount says so itself. At 0.9907 it comes to 49,534.13 US dollars.");
-  assert.equal(read(doc, { amount: 8 }), "$5 is in Australian dollars, as A$50,000 is, because the text names Australia six times and no other country with a dollar. At 0.9907 it comes to 4.95 US dollars.");
-  assert.equal(read(doc, { name: 1 }), "“Queensland” counts for Australia, which the text names six times.");
-  assert.equal(read(doc, { coin: 1 }), "The $ of Australia is the Australian dollar. The text names the country six times, and writes A$50,000.");
+  assert.equal(read(doc, { amount: 8 }), "$5 is in Australian dollars, as A$50,000 is, because the text names Australia six times in four sentences and no other country with a dollar. At 0.9907 it comes to 4.95 US dollars.");
+  assert.equal(read(doc, { name: 1 }), "“Queensland” counts for Australia, which the text names six times in four sentences.");
+  assert.equal(read(doc, { coin: 1 }), "The $ of Australia is the Australian dollar. The text names the country six times in four sentences, and writes A$50,000.");
   assert.equal(read(doc, { coin: 0 }), "The $ of the United States is the US dollar. The text does not name the country.");
   assert.equal(read(doc, { date: 0 }), "“January 27, 2011” is the first full date in the text. The server converts at the rate of that day.");
   assert.equal(read(doc, { rate: 0 }), "The exact rate of 27 January 2011 is 0.9906825568797400 US dollars for one Australian dollar. The picture rounds it to 0.9907.");
@@ -252,10 +254,10 @@ test("what is read of an amount, a name, a coin, the date, the agency and a rate
 test("the coins are those of six countries, and of others that keep an amount undecided or that the text names", () => {
   const six = ["US", "AU", "CA", "NZ", "SG", "HK"];
   assert.deepEqual([coinsOf(bySign()), coinsOf(byDocument())], [six, six]);
-  const doc = run(TWO, twoCountries().amounts, { countries: [{ country: "JP", sure: 3, doubtful: 0 }, { country: "CA", sure: 2, doubtful: 0 }, { country: "FR", sure: 1, doubtful: 0 }, { country: "DE", sure: 1, doubtful: 0 }, { country: "BB", sure: 0, doubtful: 2 }] });
+  const doc = run(TWO, twoCountries().amounts, { countries: [{ country: "JP", sure: 3, sentences: 2, doubtful: 0 }, { country: "CA", sure: 2, sentences: 1, doubtful: 0 }, { country: "FR", sure: 1, sentences: 1, doubtful: 0 }, { country: "DE", sure: 1, sentences: 1, doubtful: 0 }, { country: "BB", sure: 0, sentences: 0, doubtful: 2 }] });
   assert.deepEqual(coinsOf(doc), [...six, "JP", "FR"]);
-  assert.equal(read(doc, { coin: 6 }), "Japan has money with another sign. The text names the country three times.");
-  assert.equal(says(doc)[1], "The text names Japan three times, Canada twice, France once and one more country.");
+  assert.equal(read(doc, { coin: 6 }), "Japan has money with another sign. The text names the country three times in two sentences.");
+  assert.equal(says(doc)[1], "The text names Japan three times in two sentences, Canada twice in one sentence, France once and one more country.");
   assert.deepEqual(coinsOf({ ...cafeAtHome(), home: "GB" }), [...six, "GB"]);
   // The coin of the country that keeps an amount undecided says so, whether the text names it or has only a sign of it.
   assert.equal(read(twoCountries(), { coin: 0 }), "The $ of the United States is the US dollar. The text names the country once, so $3.20 stays undecided.");
@@ -291,9 +293,9 @@ test("the table has every number of the picture", () => {
   assert.deepEqual(cells(doc, 3), ["$100,000", "AUD", "99,068.26", "the document", "0.8"]);
   assert.deepEqual(cells(agencyFrom("US"), 1), ["$118", "USD", "118.00", "the home country", "0.9"]);
   assert.deepEqual(notes(bySign()), []);
-  assert.deepEqual(notes(byDocument()), ["How often the text names a country: Australia 6."]);
+  assert.deepEqual(notes(byDocument()), ["How often the text names a country: Australia 6 in 4 sentences."]);
   assert.deepEqual(notes(twoCountries()), [
-    "How often the text names a country: Canada 2, United States 1.",
+    "How often the text names a country: Canada 2 in 2 sentences, United States 1 in 1 sentence.",
     "The answer's reason for $3.20: OTHER_COUNTRY, with the country US.",
     "Rate of 24 December 2026: 1 CAD = 0.6961984116651478 USD.",
     "The answer's counts: converted 1, left out 1, without a date 0, without a rate 0.",
@@ -312,7 +314,7 @@ test("which signs are bare, by the words of an amount", () => {
 test("two amounts are named, and more are counted", () => {
   const text = "One is A$1, one is $2, and one is $3.";
   const its = [written(text, "A$1", "AUD"), carried(text, "$2", "AUD"), carried(text, "$3", "AUD")];
-  const more = { names: names(text, ["One", "AU"]), countries: [{ country: "AU", sure: 2, doubtful: 0 }] };
+  const more = { names: names(text, ["One", "AU"]), countries: [{ country: "AU", sure: 2, sentences: 2, doubtful: 0 }] };
   assert.equal(says(run(text, its, more)).pop(), "The names and A$1 agree, so $2 and $3 are in Australian dollars too.");
   const home = run(text, [given(text, "$2", "AUD"), given(text, "$3", "AUD")], { home: "AU" });
   assert.equal(says(home).pop(), "So $2 and $3 are in Australian dollars.");

@@ -90,7 +90,7 @@ function evidenceOf(typed: TypedDocumentResult): { countries: Counted[]; agency:
   const [a] = annotationsOf(typed, "turbo:country-evidence");
   if (a?.value.case !== "countryEvidence") throw new Error("the answer does not say which countries the text names");
   const { names, internationalAgency } = a.value.value;
-  const countries = names.map(({ countryCode, sure, doubtful }) => ({ country: countryCode, sure, doubtful }));
+  const countries = names.map(({ countryCode, sure, sentences, doubtful }) => ({ country: countryCode, sure, sentences, doubtful }));
   return { countries: countries.sort((x, y) => y.sure - x.sure || y.doubtful - x.doubtful), agency: internationalAgency };
 }
 
@@ -104,17 +104,8 @@ function countryOf(a: TypedAnnotation, places: readonly TypedAnnotation[]): stri
 
 /** From this score on a place counts (docs/money.md). The word for a people counts whatever its score. */
 export const SURE = 0.8;
-/** What stands between two names that can say one place, as in `Perth, Australia` and `the Australian city of Perth`: a few words, and no end of a sentence. */
-const NEAR = /^[\p{L} ,(['’-]{0,24}$/u;
-
-/** The `count` surest of some names. One that can say the same place as another comes after those that cannot. */
-function surest<T extends Span & { p: number }>(text: string, names: readonly T[], count: number): T[] {
-  const [taken, all] = [[] as T[], [...names].sort((x, y) => y.p - x.p)];
-  const near = (n: T): boolean => taken.some((t) => NEAR.test(text.slice(Math.min(n.end, t.end), Math.max(n.start, t.start))));
-  for (const n of all) if (taken.length < count && !near(n)) taken.push(n);
-  for (const n of all) if (taken.length < count && !taken.includes(n)) taken.push(n);
-  return taken;
-}
+/** What stands behind a name that is a part of the name of a currency, as in `Canadian dollars`. It does not count (docs/money.md). */
+const OF_MONEY = /^[\s\u00a0-]*(?:cents?|currency|dollars?|pesos?|pounds?|rupees?|yen|yuan)\b/i;
 
 /**
  * Where the text names each country. The answer counts the names and does
@@ -128,9 +119,9 @@ function namesOf(typed: TypedDocumentResult, text: string, countries: readonly C
     const [country, { start, end }, p = 0] = [countryOf(a, places), spanOf(a), a.probability];
     const people = a.value.case === "entity" && a.value.value.kind === "nationality";
     // The same words can be there twice, as the name of a city and of a region.
-    if (country && (people || p >= SURE) && !(start < (all[all.length - 1]?.end ?? 0))) all.push({ start, end, country, p });
+    if (country && (people || p >= SURE) && !(start < (all[all.length - 1]?.end ?? 0)) && !OF_MONEY.test(text.slice(end))) all.push({ start, end, country, p });
   }
-  const its = countries.flatMap(({ country, sure }) => surest(text, all.filter((n) => n.country === country), sure));
+  const its = countries.flatMap(({ country, sure }) => all.filter((n) => n.country === country).sort((x, y) => y.p - x.p).slice(0, sure));
   return its.sort((x, y) => x.start - y.start).map(({ start, end, country }) => ({ start, end, country }));
 }
 

@@ -79,17 +79,17 @@ of countries, states and cities count, and so do words such as
 | Queensland | a state of Australia | 3 |
 | Australians, Australian | words for its people | 2 |
 
-That makes six for Australia, and the text names no other country. Then
-the server looks for amounts that say whose dollars they are, and finds
-`A$50,000`. The two agree, so it takes the eight bare amounts for
-Australian dollars too.
+That makes six for Australia, in four sentences, and the text names no
+other country. Then the server looks for amounts that say whose dollars
+they are, and finds `A$50,000`. The two agree, so it takes the eight
+bare amounts for Australian dollars too.
 
 It is careful with that. A bare `$` gets the currency of another amount
 only when three things are true:
 
 1. The first amount in dollars says whose they are, as `A$50,000` does.
-2. The text names the country of that currency more than once, and more
-   often than any other country.
+2. The text names the country of that currency in at least two
+   sentences, and more often than any other country.
 3. Nothing in the text points to another country with a dollar of its
    own.
 
@@ -249,12 +249,14 @@ Canadian dollars. A short text that names a foreign country in two
 sentences, and no other country at all, has no protection against this
 mistake.
 
-How often does it happen? In a test, the project put a sentence with an
-Australian company and its price in front of 1,956 American texts. In
-317 of them the American dollars came out as Australian ones. Of the 282
-texts with less than 500 characters it was 160, and of the 462 with
-5,000 or more it was 2. A long text gives its own country away. For a
-short one, and for any American one, send the home country.
+How often does it happen? In a test, the project put two sentences about
+an Australian company, with a price in `A$`, in front of 1,956 American
+texts. In 317 of them the American dollars came out as Australian ones.
+With one such sentence it was only 2, because the second rule asks for
+two. The shorter the text, the more often it happens: of the 282 with
+less than 500 characters it was 160, and of the 462 with 5,000 or more
+it was 2. A long text gives its own country away. For a short one, and
+for any American one, send the home country.
 
 ## News agencies mean US dollars
 

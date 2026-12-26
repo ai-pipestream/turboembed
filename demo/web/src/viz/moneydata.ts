@@ -42,10 +42,11 @@ export interface Name extends Span {
   country: string;
 }
 
-/** How many names of a country the server counts in the text, and how many signs of it that can mean something else. */
+/** How many names of a country the server counts in the text, in how many sentences, and how many signs of it that can mean something else. */
 export interface Counted {
   country: string;
   sure: number;
+  sentences: number;
   doubtful: number;
 }
 
@@ -103,5 +104,5 @@ export const writtenDollars = (doc: MoneyDoc): number[] => doc.amounts.flatMap((
 
 export const undecided = (doc: MoneyDoc): number[] => doc.amounts.flatMap((a, i) => (a.source === "undecided" ? [i] : []));
 
-/** How many names of `country` the server counts. */
-export const sureOf = (doc: MoneyDoc, country: string): number => doc.countries.find((c) => c.country === country)?.sure ?? 0;
+/** What the server counts for `country`: nothing for one that the text does not name. */
+export const countedOf = (doc: MoneyDoc, country: string): Counted => doc.countries.find((c) => c.country === country) ?? { country, sure: 0, sentences: 0, doubtful: 0 };

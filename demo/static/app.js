@@ -27466,10 +27466,10 @@ function bareSign(words4) {
 var bareOnes = (doc2) => doc2.amounts.flatMap((a2, i) => (a2.source === "sign" ? bareSign(wordsAt(doc2, i)) !== "" : a2.source !== "written") ? [i] : []);
 var writtenDollars = (doc2) => doc2.amounts.flatMap((a2, i) => a2.source === "written" && isDollar(a2.currency) ? [i] : []);
 var undecided = (doc2) => doc2.amounts.flatMap((a2, i) => a2.source === "undecided" ? [i] : []);
-var sureOf = (doc2, country) => doc2.countries.find((c) => c.country === country)?.sure ?? 0;
+var countedOf = (doc2, country) => doc2.countries.find((c) => c.country === country) ?? { country, sure: 0, sentences: 0, doubtful: 0 };
 
 // demo/web/src/viz/moneywhy.ts
-var LEAST_NAMES = 2;
+var LEAST_SENTENCES = 2;
 function byReason(doc2) {
   const all = /* @__PURE__ */ new Map();
   for (const i of undecided(doc2)) {
@@ -27480,13 +27480,15 @@ function byReason(doc2) {
   return [...all.values()];
 }
 function tooSeldom(doc2) {
+  const unsaid = "the countries that the text names do not show whose dollars it means";
   const [first3] = writtenDollars(doc2);
   const own4 = first3 === void 0 ? "" : homeOf(doc2.amounts[first3].currency);
-  if (!dollarOf(own4)) return "the places in the text do not show whose dollars it means";
-  const sure = sureOf(doc2, own4);
-  if (sure < LEAST_NAMES) return sure ? `the text names ${countryName(own4)} only once` : `the text does not name ${countryName(own4)}`;
+  if (!dollarOf(own4)) return unsaid;
+  const { sure, sentences: sentences3 } = countedOf(doc2, own4);
+  if (!sure) return `the text does not name ${countryName(own4)}`;
+  if (sentences3 < LEAST_SENTENCES) return `the text names ${countryName(own4)} ${sure === 1 ? "only once" : "in one sentence only"}`;
   const other = doc2.countries.find((c) => c.country !== own4 && c.sure >= sure);
-  return other ? `the text names ${countryName(other.country)} ${other.sure > sure ? "more often than" : "as often as"} ${countryName(own4)}` : "the places in the text do not show whose dollars it means";
+  return other ? `the text names ${countryName(other.country)} ${other.sure > sure ? "more often than" : "as often as"} ${countryName(own4)}` : unsaid;
 }
 function because(doc2, [i]) {
   const { why, other = "" } = doc2.amounts[i];
@@ -27503,9 +27505,9 @@ function because(doc2, [i]) {
     WRITTEN_DISAGREE: () => `the text has amounts in different ${dollars ? "dollars" : "currencies with this sign"}${second ? `, such as ${first3} and ${second}` : ""}`,
     ONLY_US_DOLLARS: () => `the text marks its US dollars${first3 ? `, as in ${first3}` : ""}, so a bare $ can be another dollar`,
     BARE_FIRST: () => dollars ? "the first dollar amount in the text does not say whose dollars it means" : "the first amount with this sign does not say which currency it means",
-    OTHER_COUNTRY: () => `the text also ${sureOf(doc2, other) ? "names" : "has a sign of"} ${countryName(other)}, which has ${!dollars ? "money with the same sign" : `a ${isPeso(dollarOf(other) ?? "") ? "peso" : "dollar"} of its own`}`,
+    OTHER_COUNTRY: () => `the text also ${countedOf(doc2, other).sure ? "names" : "has a sign of"} ${countryName(other)}, which has ${!dollars ? "money with the same sign" : `a ${isPeso(dollarOf(other) ?? "") ? "peso" : "dollar"} of its own`}`,
     PLACES: () => tooSeldom(doc2),
-    LEAST_SOURCE: () => "the request takes only stronger evidence, so the rest of the text was not looked at"
+    LEAST_SOURCE: () => "the request takes only strong evidence, and the server did not look at the rest"
   };
   return `, because ${says2[why]()}`;
 }
@@ -27515,7 +27517,7 @@ var STAGES = ["text", "found", "signs", "others", "names", "home", "written", "d
 var SAME_SIGN = Object.keys(DOLLARS).length;
 var upper = (sentence5) => sentence5.charAt(0).toUpperCase() + sentence5.slice(1);
 var times3 = (n3, noun) => n3 === 1 ? `one ${noun}` : `${words3(n3)} ${noun}s`;
-var often2 = (n3) => n3 === 1 ? "once" : n3 === 2 ? "twice" : `${words3(n3)} times`;
+var often2 = ({ sure, sentences: sentences3 }) => sure === 1 ? "once" : `${sure === 2 ? "twice" : `${words3(sure)} times`} in ${times3(sentences3, "sentence")}`;
 var areIn = (n3) => n3 === 1 ? "is in" : "are in";
 var once3 = (items) => [...new Set(items)];
 var MOST_NAMED = 2;
@@ -27541,21 +27543,21 @@ function bySign(doc2) {
   if (bare.some((i) => bareSign(wordsAt(doc2, i)) === "$")) frames.push({ stage: "others", says: [`But the server knows ${SAME_SIGN} currencies with the sign $. ${listed2(SIX.slice(1, 4).map(countryLabel))} write their own dollars with it, and so do many other countries.`] });
   return frames;
 }
-function namesOf3(doc2, country, sure) {
-  const its = once3(doc2.names.filter((n3) => n3.country === country).map((n3) => cut3(doc2.text, n3)));
-  if (sure === 1) return `once${its.length === 1 ? `, with ${quoted2(its[0])}` : ""}`;
-  if (its.length === 2) return `${often2(sure)}, with ${quoted2(its[0])} and ${quoted2(its[1])}`;
-  const others = its.filter((name) => name !== countryLabel(country));
-  return `${often2(sure)}${others.length > 1 ? `, with words such as ${quoted2(others[0])} and ${quoted2(others[1])}` : ""}`;
+function namesOf3(doc2, counted3) {
+  const its = once3(doc2.names.filter((n3) => n3.country === counted3.country).map((n3) => cut3(doc2.text, n3)));
+  if (counted3.sure === 1) return `once${its.length === 1 ? `, with ${quoted2(its[0])}` : ""}`;
+  if (its.length === 2) return `${often2(counted3)}, with ${quoted2(its[0])} and ${quoted2(its[1])}`;
+  const others = its.filter((name) => name !== countryLabel(counted3.country));
+  return `${often2(counted3)}${others.length > 1 ? `, with words such as ${quoted2(others[0])} and ${quoted2(others[1])}` : ""}`;
 }
 var MOST_COUNTRIES = 3;
 function countriesSay(doc2) {
   const named11 = doc2.countries.filter((c) => c.sure > 0);
   const agency = doc2.agency ? ` It says that it comes from ${doc2.agencyAt ? `${quoted2(cut3(doc2.text, doc2.agencyAt))}, ` : ""}an international news agency.` : "";
   if (!named11.length) return `The text names no country.${agency}`;
-  if (named11.length === 1) return `The text names ${countryName(named11[0].country)} ${namesOf3(doc2, named11[0].country, named11[0].sure)}. It names no other country.${agency}`;
+  if (named11.length === 1) return `The text names ${countryName(named11[0].country)} ${namesOf3(doc2, named11[0])}. It names no other country.${agency}`;
   const shown4 = named11.slice(0, MOST_COUNTRIES);
-  const each3 = shown4.map(({ country, sure }) => `${countryName(country)} ${often2(sure)}`);
+  const each3 = shown4.map((c) => `${countryName(c.country)} ${often2(c)}`);
   const more = named11.length - shown4.length;
   return `The text names ${listed2([...each3, ...more ? [times3(more, "more country").replace("countrys", "countries")] : []])}.${agency}`;
 }
@@ -27644,7 +27646,7 @@ function amountReads(doc2, i) {
     document: () => {
       const [own4] = writtenDollars(doc2);
       const country = homeOf(doc2.amounts[own4].currency);
-      return `${is}, as ${wordsAt(doc2, own4)} is, because the text names ${countryName(country)} ${often2(sureOf(doc2, country))} and no other country with a dollar.`;
+      return `${is}, as ${wordsAt(doc2, own4)} is, because the text names ${countryName(country)} ${often2(countedOf(doc2, country))} and no other country with a dollar.`;
     },
     undecided: () => `${its} is undecided${because(doc2, [i])}.`
   };
@@ -27667,19 +27669,18 @@ function coinReads(doc2, country) {
   const money2 = own4 ? `The $ of ${countryName(country)} is the ${currencyOne(own4)}.` : `${upper(countryName(country))} has money with another sign.`;
   if (doc2.step === "sign") return `${money2}${own4 === "USD" ? " This step reads every bare $ as one." : ""}`;
   if (doc2.home) return `${money2}${doc2.home === country ? " It is the home country that the request gives." : ""}`;
-  const names3 = sureOf(doc2, country);
-  const sign2 = doc2.countries.some((c) => c.country === country && c.doubtful > 0);
+  const counted3 = countedOf(doc2, country);
   const written3 = writtenDollars(doc2).filter((i) => doc2.amounts[i].currency === own4);
   const open3 = undecided(doc2).filter((i) => doc2.amounts[i].other === country);
   const so = open3.length ? `, so ${amountsOf(doc2, open3)} ${open3.length === 1 ? "stays" : "stay"} undecided` : "";
-  return `${money2} The text ${names3 ? `names the country ${often2(names3)}` : sign2 ? "has a sign of the country" : "does not name the country"}${written3.length ? `, and writes ${wordsAt(doc2, written3[0])}` : ""}${so}.`;
+  return `${money2} The text ${counted3.sure ? `names the country ${often2(counted3)}` : counted3.doubtful ? "has a sign of the country" : "does not name the country"}${written3.length ? `, and writes ${wordsAt(doc2, written3[0])}` : ""}${so}.`;
 }
 function reads3(doc2, at7) {
   if ("amount" in at7) return [amountReads(doc2, at7.amount)];
   if ("name" in at7) {
     const { country, ...span5 } = doc2.names[at7.name];
-    const n3 = sureOf(doc2, country);
-    return [`${quoted2(cut3(doc2.text, span5))} counts for ${countryName(country)}, which the text names ${n3 === 1 ? "only here" : often2(n3)}.`];
+    const counted3 = countedOf(doc2, country);
+    return [`${quoted2(cut3(doc2.text, span5))} counts for ${countryName(country)}, which the text names ${counted3.sure === 1 ? "only here" : often2(counted3)}.`];
   }
   if ("coin" in at7) return [coinReads(doc2, coinsOf(doc2)[at7.coin])];
   if ("agency" in at7) return [`${quoted2(cut3(doc2.text, doc2.agencyAt))} is an international news agency. It writes $ for US dollars in stories from every country.`];
@@ -27736,7 +27737,7 @@ function reason(doc2, open3) {
   return `The answer's reason for ${amountsOf(doc2, open3)}: ${why}${other ? `, with the country ${other}` : ""}.`;
 }
 function notes(doc2) {
-  const named11 = doc2.countries.filter((c) => c.sure > 0).map(({ country, sure }) => `${countryLabel(country)} ${sure}`);
+  const named11 = doc2.countries.filter((c) => c.sure > 0).map(({ country, sure, sentences: sentences3 }) => `${countryLabel(country)} ${sure} in ${count2(sentences3, "sentence")}`);
   const { rates } = doc2;
   return [
     ...named11.length ? [`How often the text names a country: ${named11.join(", ")}.`] : [],
@@ -27807,7 +27808,7 @@ function evidenceOf(typed2) {
   const [a2] = annotationsOf(typed2, "turbo:country-evidence");
   if (a2?.value.case !== "countryEvidence") throw new Error("the answer does not say which countries the text names");
   const { names: names3, internationalAgency } = a2.value.value;
-  const countries = names3.map(({ countryCode, sure, doubtful }) => ({ country: countryCode, sure, doubtful }));
+  const countries = names3.map(({ countryCode, sure, sentences: sentences3, doubtful }) => ({ country: countryCode, sure, sentences: sentences3, doubtful }));
   return { countries: countries.sort((x, y) => y.sure - x.sure || y.doubtful - x.doubtful), agency: internationalAgency };
 }
 function countryOf(a2, places) {
@@ -27817,23 +27818,16 @@ function countryOf(a2, places) {
   return place6?.value.case === "place" ? place6.value.value.countryCode : "";
 }
 var SURE = 0.8;
-var NEAR2 = /^[\p{L} ,(['’-]{0,24}$/u;
-function surest(text, names3, count7) {
-  const [taken, all] = [[], [...names3].sort((x, y) => y.p - x.p)];
-  const near = (n3) => taken.some((t) => NEAR2.test(text.slice(Math.min(n3.end, t.end), Math.max(n3.start, t.start))));
-  for (const n3 of all) if (taken.length < count7 && !near(n3)) taken.push(n3);
-  for (const n3 of all) if (taken.length < count7 && !taken.includes(n3)) taken.push(n3);
-  return taken;
-}
+var OF_MONEY = /^[\s\u00a0-]*(?:cents?|currency|dollars?|pesos?|pounds?|rupees?|yen|yuan)\b/i;
 function namesOf4(typed2, text, countries) {
   const places = annotationsOf(typed2, "turbo:locations");
   const all = [];
   for (const a2 of annotationsOf(typed2, "turbo:entities")) {
     const [country, { start: start4, end: end2 }, p = 0] = [countryOf(a2, places), spanOf(a2), a2.probability];
     const people = a2.value.case === "entity" && a2.value.value.kind === "nationality";
-    if (country && (people || p >= SURE) && !(start4 < (all[all.length - 1]?.end ?? 0))) all.push({ start: start4, end: end2, country, p });
+    if (country && (people || p >= SURE) && !(start4 < (all[all.length - 1]?.end ?? 0)) && !OF_MONEY.test(text.slice(end2))) all.push({ start: start4, end: end2, country, p });
   }
-  const its = countries.flatMap(({ country, sure }) => surest(text, all.filter((n3) => n3.country === country), sure));
+  const its = countries.flatMap(({ country, sure }) => all.filter((n3) => n3.country === country).sort((x, y) => y.p - x.p).slice(0, sure));
   return its.sort((x, y) => x.start - y.start).map(({ start: start4, end: end2, country }) => ({ start: start4, end: end2, country }));
 }
 var FROM2 = ["publication", "document", "none"];
@@ -28090,14 +28084,14 @@ function moneyPicture(doc2, narrow) {
       if (slot) slot.textContent = slot.dataset.own || letterOf(m.amount);
     });
     for (const { country, root: coin, face, count: count7 } of coinEls) {
-      const names3 = sureOf(doc2, country);
+      const { sure } = countedOf(doc2, country);
       const assumed = country === "US" && from2("signs") && !from2("decided") && bare.some((i) => amounts[i].sign === "USD");
       coin.dataset.state = at7 === "others" ? "any" : assumed ? "assumed" : !from2("decided") ? "" : won.has(country) ? "gold" : against.has(country) ? "open" : "";
       if (from2("written") && writes2.has(country)) face.textContent = `${lettersOf(dollarOf(country))}$`;
       else if (dollarOf(country)) face.textContent = "$";
       const home = from2("home") && country === doc2.home;
       count7.classList.toggle("mo-home", home);
-      count7.textContent = home ? "home" : from2("names") && names3 ? String(names3) : "";
+      count7.textContent = home ? "home" : from2("names") && sure ? String(sure) : "";
     }
   };
   const texts3 = () => [

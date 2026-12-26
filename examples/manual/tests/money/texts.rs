@@ -44,7 +44,7 @@ async fn no_bare_dollar_of_an_american_text_comes_out_in_us_dollars() {
     // All three things are true of this text.
     let short = of("The Texas grocer Orex raised prices in Dallas. Milk is US$3.10. Bread is $4.50. \
          It has 40 shops in Texas and in Ohio.");
-    assert_eq!(named(&at, &short).await, "US 4");
+    assert_eq!(named(&at, &short).await, "US 4 in 2");
     assert_eq!(row(&at, &short, "US$3.10").await, "US$3.10 USD WRITTEN 1");
     assert_eq!(row(&at, &short, "$4.50").await, "$4.50 undecided DEFAULT 0");
     assert_eq!(reason(&at, &short, "$4.50").await, "ONLY_US_DOLLARS");
@@ -79,7 +79,7 @@ async fn no_bare_dollar_of_an_american_text_comes_out_in_us_dollars() {
 async fn a_text_that_does_not_say_stays_undecided() {
     let (server, at) = served(Some(RATES)).await;
     let cafe = &blocks()[3];
-    assert_eq!(named(&at, cafe).await, "AU 1");
+    assert_eq!(named(&at, cafe).await, "AU 1 in 1");
     assert_eq!(row(&at, cafe, "$5").await, "$5 undecided not converted DEFAULT 0");
     says("So `$5` stays undecided, and the server doesn't convert it.");
     says(
@@ -116,7 +116,7 @@ async fn two_countries_leave_it_open_and_a_foreign_one_in_two_sentences_is_taken
     let (server, at) = served(Some(RATES)).await;
     let two = &blocks()[4];
     assert_eq!(two, &with(two, "publication-date", DAY));
-    assert_eq!(named(&at, two).await, "CA 2, US 1");
+    assert_eq!(named(&at, two).await, "CA 2 in 2, US 1 in 1");
     let words = |names: Vec<[String; 2]>| names.into_iter().map(|[words, _]| words).collect::<Vec<_>>();
     assert_eq!(words(names(&at, two, "CA").await), ["Toronto", "Canadian"]);
     assert_eq!(words(names(&at, two, "US").await), ["New York"]);
@@ -133,7 +133,7 @@ async fn two_countries_leave_it_open_and_a_foreign_one_in_two_sentences_is_taken
     assert_eq!(row(&at, two, "C$142.10").await, "C$142.10 CAD 98.93 WRITTEN 1");
     assert_eq!(row(&at, two, "$3.20").await, "$3.20 undecided not converted DEFAULT 0");
     let one = without(two, "In New York, ");
-    assert_eq!(named(&at, &one).await, "CA 2");
+    assert_eq!(named(&at, &one).await, "CA 2 in 2");
     assert_eq!(row(&at, &one, "$3.20").await, "$3.20 CAD 2.23 DOCUMENT 0.8");
     says(
         "and `$3.20` turns into Canadian dollars. A short text that names a foreign country in two sentences, and no \
@@ -149,7 +149,7 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
     let its = "A$14.20 AUD 9.25 WRITTEN 1";
     assert_eq!(row(&at, story, "A$14.20").await, its);
     assert_eq!(row(&at, story, "$118").await, "$118 undecided not converted DEFAULT 0");
-    let agency = "The text names AU 2 times. It says that it comes from an international news agency.\n";
+    let agency = "The text names AU 2 times in 2 sentences. It says that it comes from an international news agency.\n";
     assert!(printed(&at, story).await.contains(agency));
     says("In the report, the A in `A$50,000` told you that the other dollars are Australian too.");
     says("When the dateline names such an agency, the server doesn't take the currency of `A$14.20` for the rest.");
@@ -203,13 +203,28 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
 fn how_often_it_is_wrong_is_what_the_documentation_measured() {
     let docs = flat(&read("docs/money.md"));
     assert!(docs.contains("a sentence with an Australian price went before each of 1,956 American texts"));
-    assert!(docs.contains("two names, 317 of the texts came out with Australian amounts"));
-    says("put a sentence with an Australian company and its price in front of 1,956 American texts. In 317 of them");
-    for (row, sentence) in [
-        ("| less than 500 characters | 282 | 160 |", "Of the 282 texts with less than 500 characters it was 160"),
-        ("| 5,000 and more | 462 | 2 |", "and of the 462 with 5,000 or more it was 2"),
-    ] {
-        assert!(docs.contains(row), "docs/money.md no longer has {row}");
-        says(sentence);
-    }
+    assert!(docs.contains("With all of its names in that one sentence"));
+    assert!(docs.contains("2 of the texts came out with Australian amounts"));
+    assert!(docs.contains("With the names in two sentences it was 317."));
+    says(
+        "put two sentences about an Australian company, with a price in `A$`, in front of 1,956 American texts. In 317 of them the American dollars came out as Australian ones. With one such sentence it was only 2, because the second rule asks for two.",
+    );
+    // The lengths, from the shortest on.
+    let page = read("docs/money.md");
+    let its = page.split_once("| Length of the text | Texts | Read as Australian |").unwrap().1.lines().skip(2);
+    let rows: Vec<Vec<&str>> = its
+        .take_while(|line| line.trim().starts_with('|'))
+        .map(|line| line.trim().trim_matches('|').split('|').map(str::trim).collect())
+        .collect();
+    let numbers = |row: &[&str]| -> [f64; 2] { [1, 2].map(|i| row[i].replace(',', "").parse().unwrap()) };
+    let shares: Vec<f64> = rows.iter().map(|row| numbers(row)).map(|[texts, wrong]| wrong / texts).collect();
+    assert!(shares.is_sorted_by(|a, b| a > b), "{shares:?}");
+    let sums = rows.iter().map(|row| numbers(row)).fold([0.0; 2], |sum, row| [sum[0] + row[0], sum[1] + row[1]]);
+    assert_eq!(sums, [1956.0, 317.0]);
+    let [first, last] = [&rows[0], &rows[rows.len() - 1]];
+    assert_eq!([first[0], last[0]], ["less than 500 characters", "5,000 and more"]);
+    says(&format!(
+        "The shorter the text, the more often it happens: of the {} with {} it was {}, and of the {} with 5,000 or more it was {}.",
+        first[1], first[0], first[2], last[1], last[2]
+    ));
 }

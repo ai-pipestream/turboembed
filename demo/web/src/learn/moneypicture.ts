@@ -16,7 +16,7 @@
 import { el } from "../dom.js";
 import { clipping, type Reach } from "../viz/clipping.js";
 import { countryLabel, dayShown, dollarOf, homeOf, lettersOf, rateShown, SIX } from "../viz/dollars.js";
-import { bareOnes, bareSign, sureOf, writtenDollars, type MoneyDoc } from "../viz/moneydata.js";
+import { bareOnes, bareSign, countedOf, writtenDollars, type MoneyDoc } from "../viz/moneydata.js";
 import { coinsOf, keyFrom, marksOf, ratesOf, same, SAME_SIGN, spanAt, STAGES, type Focus, type Frame, type Stage } from "../viz/moneystory.js";
 import { grouped } from "../viz/modelfinds.js";
 import { flaps } from "./flaps.js";
@@ -170,14 +170,14 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
       if (slot) slot.textContent = slot.dataset.own || letterOf(m.amount);
     });
     for (const { country, root: coin, face, count } of coinEls) {
-      const names = sureOf(doc, country);
+      const { sure } = countedOf(doc, country);
       const assumed = country === "US" && from("signs") && !from("decided") && bare.some((i) => amounts[i].sign === "USD");
       coin.dataset.state = at === "others" ? "any" : assumed ? "assumed" : !from("decided") ? "" : won.has(country) ? "gold" : against.has(country) ? "open" : "";
       if (from("written") && writes.has(country)) face.textContent = `${lettersOf(dollarOf(country)!)}$`;
       else if (dollarOf(country)) face.textContent = "$";
       const home = from("home") && country === doc.home;
       count.classList.toggle("mo-home", home);
-      count.textContent = home ? "home" : from("names") && names ? String(names) : "";
+      count.textContent = home ? "home" : from("names") && sure ? String(sure) : "";
     }
   };
 

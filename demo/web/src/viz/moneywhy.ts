@@ -2,10 +2,10 @@
 // an answer can have (docs/money.md, "The currency of a bare sign").
 
 import { countryName, dollarOf, homeOf, isPeso } from "./dollars.js";
-import { bareSign, cut, sureOf, undecided, wordsAt, writtenDollars, type MoneyDoc, type Why } from "./moneydata.js";
+import { bareSign, countedOf, cut, undecided, wordsAt, writtenDollars, type MoneyDoc, type Why } from "./moneydata.js";
 
-/** How often the text has to name the country of the dollar that it writes, at the least. */
-const LEAST_NAMES = 2;
+/** In how many sentences the text has to name the country of the dollar that it writes, at the least. */
+const LEAST_SENTENCES = 2;
 
 /** The undecided amounts, those with the same reason together. */
 export function byReason(doc: MoneyDoc): number[][] {
@@ -18,16 +18,18 @@ export function byReason(doc: MoneyDoc): number[][] {
   return [...all.values()];
 }
 
-/** How the places in the text fall short of the dollar that it writes. */
+/** How the names in the text fall short of the dollar that it writes. */
 function tooSeldom(doc: MoneyDoc): string {
+  const unsaid = "the countries that the text names do not show whose dollars it means";
   const [first] = writtenDollars(doc);
   const own = first === undefined ? "" : homeOf(doc.amounts[first].currency);
   // Some dollars are those of several countries, and their code is of none.
-  if (!dollarOf(own)) return "the places in the text do not show whose dollars it means";
-  const sure = sureOf(doc, own);
-  if (sure < LEAST_NAMES) return sure ? `the text names ${countryName(own)} only once` : `the text does not name ${countryName(own)}`;
+  if (!dollarOf(own)) return unsaid;
+  const { sure, sentences } = countedOf(doc, own);
+  if (!sure) return `the text does not name ${countryName(own)}`;
+  if (sentences < LEAST_SENTENCES) return `the text names ${countryName(own)} ${sure === 1 ? "only once" : "in one sentence only"}`;
   const other = doc.countries.find((c) => c.country !== own && c.sure >= sure);
-  return other ? `the text names ${countryName(other.country)} ${other.sure > sure ? "more often than" : "as often as"} ${countryName(own)}` : "the places in the text do not show whose dollars it means";
+  return other ? `the text names ${countryName(other.country)} ${other.sure > sure ? "more often than" : "as often as"} ${countryName(own)}` : unsaid;
 }
 
 /** `, because the text also names the United States, …`: the end of a sentence about undecided amounts with one reason; empty when the answer gives none. */
@@ -46,9 +48,9 @@ export function because(doc: MoneyDoc, [i]: readonly number[]): string {
     WRITTEN_DISAGREE: () => `the text has amounts in different ${dollars ? "dollars" : "currencies with this sign"}${second ? `, such as ${first} and ${second}` : ""}`,
     ONLY_US_DOLLARS: () => `the text marks its US dollars${first ? `, as in ${first}` : ""}, so a bare $ can be another dollar`,
     BARE_FIRST: () => (dollars ? "the first dollar amount in the text does not say whose dollars it means" : "the first amount with this sign does not say which currency it means"),
-    OTHER_COUNTRY: () => `the text also ${sureOf(doc, other) ? "names" : "has a sign of"} ${countryName(other)}, which has ${!dollars ? "money with the same sign" : `a ${isPeso(dollarOf(other) ?? "") ? "peso" : "dollar"} of its own`}`,
+    OTHER_COUNTRY: () => `the text also ${countedOf(doc, other).sure ? "names" : "has a sign of"} ${countryName(other)}, which has ${!dollars ? "money with the same sign" : `a ${isPeso(dollarOf(other) ?? "") ? "peso" : "dollar"} of its own`}`,
     PLACES: () => tooSeldom(doc),
-    LEAST_SOURCE: () => "the request takes only stronger evidence, so the rest of the text was not looked at",
+    LEAST_SOURCE: () => "the request takes only strong evidence, and the server did not look at the rest",
   };
   return `, because ${says[why]()}`;
 }

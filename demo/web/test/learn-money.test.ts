@@ -123,7 +123,7 @@ const full = (...more: object[]) =>
       on(TWO, "Orex", { case: "place", value: { countryCode: "US" } }),
       on(TWO, "New York", { case: "place", value: { countryCode: "US" } }),
     ]),
-    layer("turbo:country-evidence", [on(TWO, TWO, { case: "countryEvidence", value: { internationalAgency: false, names: [{ countryCode: "US", sure: 1, doubtful: 1 }, { countryCode: "CA", sure: 2, doubtful: 0 }] } })]),
+    layer("turbo:country-evidence", [on(TWO, TWO, { case: "countryEvidence", value: { internationalAgency: false, names: [{ countryCode: "US", sure: 1, sentences: 1, doubtful: 1 }, { countryCode: "CA", sure: 2, sentences: 2, doubtful: 0 }] } })]),
     layer("turbo:money", [
       amount(TWO, "C$142.10", "CAD", { currencySource: CurrencySource.WRITTEN, currencyConfidence: 1 }),
       amount(TWO, "$3.20", "USD", { currencySource: CurrencySource.DEFAULT, currencyConfidence: 0, undecided: CurrencyUndecided.OTHER_COUNTRY, undecidedCountry: "US" }),
@@ -142,7 +142,7 @@ test("an answer is read into its amounts, its names, its countries and its rates
   ]);
   // As many names of each country as the server counts, the surest ones.
   assert.deepEqual(doc.names.map((n) => [cut(TWO, n), n.country]), [["Toronto", "CA"], ["Canadian", "CA"], ["New York", "US"]]);
-  assert.deepEqual(doc.countries.map((c) => [c.country, c.sure, c.doubtful]), [["CA", 2, 0], ["US", 1, 1]]);
+  assert.deepEqual(doc.countries, [{ country: "CA", sure: 2, sentences: 2, doubtful: 0 }, { country: "US", sure: 1, sentences: 1, doubtful: 1 }]);
   assert.deepEqual([doc.agency, doc.agencyAt, doc.home, doc.dateAt, doc.told], [false, undefined, "", undefined, undefined]);
   assert.deepEqual(doc.rates, { target: "USD", from: "publication", date: "2026-12-24", converted: 1, withoutRate: 0, leftOut: 1, withoutDate: 0 });
   // The signs alone.
@@ -184,33 +184,36 @@ function namesIn(text: string, names: [words: string, kind: "city" | "region" | 
   ];
 }
 
-test("the marked names are the ones that count, and of two that say one place it is one", () => {
+test("the marked names are as many as the server counts, the surest ones, and none that is a part of a currency's name", () => {
   const marked = (text: string, sure: number, ...names: Parameters<typeof namesIn>[1]): string[] => {
     const evidence = layer("turbo:country-evidence", [on(text, text, { case: "countryEvidence", value: { names: [{ countryCode: "CA", sure }] } })]);
     const doc = docOf({ ...ASK, step: "document" }, text, typed(layer("turbo:money", [])), typed(...namesIn(text, names), evidence, layer("turbo:money", [])));
     return doc.names.map((n) => `${n.start} ${cut(text, n)}`);
   };
-  const city = "The Canadian city of Toronto has a tax of C$20. A Canadian pays $5.";
-  assert.deepEqual(marked(city, 2, ["Canadian", "people", 0.63], ["Toronto", "city", 0.94], ["Canadian", "people", 0.63]), ["21 Toronto", "50 Canadian"]);
-  // The places of a list are as near to each other, and each of them counts.
-  assert.deepEqual(marked("Quebec, Alberta and Ottawa pay C$5.", 3, ["Quebec", "region", 0.95], ["Alberta", "region", 0.95], ["Ottawa", "city", 0.8]), ["0 Quebec", "8 Alberta", "20 Ottawa"]);
+  // Two names can say one place, and both count.
+  assert.deepEqual(marked("The Canadian city of Toronto has a tax of C$20.", 2, ["Canadian", "people", 0.63], ["Toronto", "city", 0.94]), ["4 Canadian", "21 Toronto"]);
+  assert.deepEqual(marked("Quebec, Alberta and Ottawa pay C$5.", 2, ["Quebec", "region", 0.95], ["Alberta", "region", 0.95], ["Ottawa", "city", 0.8]), ["0 Quebec", "8 Alberta"]);
+  // The name of a currency says nothing of where a text is from.
+  for (const money of ["dollars", "dollar.", "DOLLARS", "cents", "currency"]) assert.deepEqual(marked(`In Canadian ${money} it is 5, a Canadian says.`, 1, ["Canadian", "people", 0.63], ["Canadian", "people", 0.63]).map((m) => m.replace(/\d+/, "")), [" Canadian"]);
+  assert.deepEqual(marked("In Canadian dollars it is 5, a Canadian says.", 1, ["Canadian", "people", 0.63], ["Canadian", "people", 0.63]), ["31 Canadian"]);
+  assert.match(MONEY, /The name of a currency does not count: `1\.05\s+Canadian dollars`/);
   // A word for a people counts, and a place with a low score does not.
   assert.deepEqual(marked("Regina pays C$5, as all Canadians do.", 1, ["Regina", "city", SURE - 0.01], ["Canadians", "people", 0.63]), ["24 Canadians"]);
-  assert.match(MONEY, new RegExp(`A place counts\\s+with a score of ${SURE.toFixed(2)} or more`));
+  assert.match(MONEY, new RegExp(`with a score of ${SURE.toFixed(2)} or more`));
 });
 
-test("a name and its country behind it are one, and the date of the text is where it stands", () => {
+test("a city and its country behind it are two names, and the date of the text is where it stands", () => {
   const text = "Ottawa, Canada, January 27, 2011: Canadians pay C$5.";
   const answer = typed(
     ...namesIn(text, [["Ottawa", "city", 0.94], ["Canada", "region", 0.95], ["Canadians", "people", 0.63]]),
-    layer("turbo:country-evidence", [on(text, text, { case: "countryEvidence", value: { names: [{ countryCode: "CA", sure: 2 }] } })]),
+    layer("turbo:country-evidence", [on(text, text, { case: "countryEvidence", value: { names: [{ countryCode: "CA", sure: 3, sentences: 2 }] } })]),
     layer("turbo:document-date", [on(text, "January 27, 2011", { case: "documentDate", value: {} })]),
     layer("turbo:money", [amount(text, "C$5", "CAD", { currencySource: CurrencySource.WRITTEN, currencyConfidence: 1 })]),
     layer("turbo:money", [amount(text, "C$5", "USD", { plainAmount: "4.95", rate: "0.99", rateDate: "2011-01-27" })], "converted"),
     layer("turbo:money-rates", [on(text, text, { case: "moneyRates", value: { targetCurrency: "USD", dateSource: "document", date: "2011-01-27", converted: 1 } })]),
   );
   const doc = docOf({ ...ASK, published: "" }, text, typed(layer("turbo:money", [amount(text, "C$5", "CAD")])), answer);
-  assert.deepEqual(doc.names.map((n) => cut(text, n)), ["Canada", "Canadians"]);
+  assert.deepEqual(doc.names.map((n) => cut(text, n)), ["Ottawa", "Canada", "Canadians"]);
   assert.equal(cut(text, doc.dateAt!), "January 27, 2011");
 });
 
