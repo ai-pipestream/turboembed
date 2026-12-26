@@ -1205,11 +1205,11 @@ the money step may use:
   ([money.md](money.md) lists what counts). It never decides for US dollars. It
   decides no `$` of a text with the credit of an international news agency: in
   the dateline (`PERTH, March 4 (Reuters) -`), in a byline, on a line of its own,
-  in a line of copyright or in a sign-off (`(Reporting by Jane Doe)`). Nor does it
-  in one whose dateline gives the country, as for readers abroad (`PERTH,
-  Australia -`). Send the home country `US` for copy of such an agency. The step
-  finds the sentences itself: `turbo:sentences` in the request changes no
-  currency.
+  in a line of copyright or in a sign-off with both of its parts (`(Reporting by
+  Jane Doe; Editing by John Roe)`). Nor does it in one whose dateline gives the
+  country, as for readers abroad (`PERTH, Australia -`). Send the home country
+  `US` for copy of such an agency. The step finds the sentences itself:
+  `turbo:sentences` in the request changes no currency.
 
 An amount with the source `_DEFAULT` is undecided. Its `currency` is `USD` for a
 `$`, which is not what the text says, and a view must not show it as US dollars.

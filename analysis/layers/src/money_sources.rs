@@ -100,7 +100,10 @@ pub enum Undecided {
     Places,
     /// The text or the caller can say a currency, by evidence weaker than the
     /// least source that was asked for. That evidence was not looked at, so a
-    /// lower one can still leave the amount undecided, for another reason.
+    /// lower one can still leave the amount undecided, for another reason. It
+    /// is the reason too, whatever the least source, where the other amounts
+    /// agree on a currency and the document has no
+    /// [`CountryEvidence`](crate::CountryEvidence) to look at.
     LeastSource,
 }
 
