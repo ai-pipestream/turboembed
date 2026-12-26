@@ -82,9 +82,11 @@ impl VoteBar {
 /// not leave out the `C` of its Canadian amounts, so 3 says nothing of the
 /// others. The other sources decide them as if it were not there.
 ///
-/// A text whose dateline names an international news agency
+/// A text with the credit of an international news agency
 /// ([`CountryEvidence::international_agency`]) writes `$` for US dollars
-/// wherever it is from, so 3 to 5 give no `$` of it a currency.
+/// wherever it is from, and so can one with a dateline for readers in another
+/// country ([`CountryEvidence::foreign_dateline`]). So 3 to 5 give no `$` of
+/// them a currency.
 ///
 /// The caller says how far down this goes with
 /// [`with_least_source`](DocumentMoneyAnnotator::with_least_source). By
@@ -187,10 +189,10 @@ impl DocumentMoneyAnnotator {
         };
         let of = |country| currency_in(sign, country);
         add(self.home.and_then(of), CurrencySource::Given, GIVEN, 0);
-        // Such an agency writes `$` for US dollars wherever a story is from,
-        // and a paper that prints it may not.
-        let of_agency = |evidence: &&CountryEvidence| sign == '$' && evidence.international_agency;
-        let Some(evidence) = evidence.filter(|e| !of_agency(e)) else { return ranked };
+        // Such a text writes `$` for US dollars wherever the story is from, and
+        // a paper that prints it may not.
+        let of_dollars = |e: &&CountryEvidence| sign == '$' && (e.international_agency || e.foreign_dateline);
+        let Some(evidence) = evidence.filter(|e| !of_dollars(e)) else { return ranked };
         let carried = shown.carried(sign).filter(|&own| self.home.is_none() && is_from(evidence, sign, own));
         add(carried, CurrencySource::Document, DOCUMENT, 0);
         add(evidence.dateline.and_then(of), CurrencySource::Dateline, DATELINE, 0);

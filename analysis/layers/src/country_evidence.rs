@@ -19,10 +19,13 @@ pub struct CountryEvidence {
     pub words: Vec<u32>,
     /// The country of the place in the dateline the text starts with.
     pub dateline: Option<RegionCode>,
-    /// Whether the dateline names a news agency that writes for papers of all
-    /// countries (`PERTH, March 4 (Reuters) -`), in whose stories `$` is the US
-    /// dollar.
+    /// Whether the text has the credit of a news agency that writes for papers
+    /// of all countries (`PERTH, March 4 (Reuters) -`), in whose stories `$` is
+    /// the US dollar.
     pub international_agency: bool,
+    /// Whether the dateline gives the country with the place (`PERTH,
+    /// Australia -`), which a paper does for readers in another country.
+    pub foreign_dateline: bool,
     /// The countries the text names in any way, each once: all of the vote and
     /// all with another sign.
     pub names: Vec<CountryNames>,

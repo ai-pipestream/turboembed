@@ -101,6 +101,7 @@
     rustdoc::invalid_html_tags
 )]
 
+mod agency;
 mod bundled;
 mod checksum;
 mod containment;

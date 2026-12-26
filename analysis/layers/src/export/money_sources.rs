@@ -53,6 +53,7 @@ impl LayerCodec for CountryEvidence {
             w.str(country.as_str())?;
         }
         w.u8(u8::from(self.international_agency));
+        w.u8(u8::from(self.foreign_dateline));
         w.usize(self.names.len())?;
         for names in &self.names {
             w.str(names.country.as_str())?;
@@ -77,11 +78,13 @@ impl LayerCodec for CountryEvidence {
             1 => Some(get_country(&mut r)?),
             tag => return Err(malformed(format!("a dateline tag of {tag}"))),
         };
-        evidence.international_agency = match r.u8()? {
-            0 => false,
-            1 => true,
-            tag => return Err(malformed(format!("an agency tag of {tag}"))),
+        let mut flag = |of: &str| match r.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            tag => Err(malformed(format!("{of} tag of {tag}"))),
         };
+        evidence.international_agency = flag("an agency")?;
+        evidence.foreign_dateline = flag("a foreign dateline")?;
         for _ in 0..r.usize()? {
             let (country, sure, doubtful, left_out) = (get_country(&mut r)?, r.u32()?, r.u32()?, r.u32()?);
             evidence.names.push(CountryNames { country, sure, doubtful, left_out });
