@@ -1,6 +1,8 @@
-//! Where a sentence ends, with a few rules, for steps that have to know
-//! whether two things are in one. No step of theirs writes the sentences of a
-//! text, and what they find must not change because a request asks for these.
+//! A few rules for where a sentence ends, for the steps of the country and the
+//! money of a document, which have to know whether two things are in one. This
+//! is not the sentence step of the pipeline (`turbo:sentences`): it misses 6
+//! ends in 100, and what those steps find must not change because a request
+//! asks for sentences.
 
 /// The words that a dot shortens and a name or a number follows (`Mt. Isa`,
 /// `Sen. Doe`, `Jan. 27`, `Orex Corp. Chairman Doe`).
@@ -16,8 +18,11 @@ const SHORTENED: [&str; 48] = [
 ///
 /// Where a mark can be another thing than the end of one, it is none: the dot
 /// of a short form, a mark that a small letter follows, and a dot behind a
-/// closing bracket.
+/// closing bracket. None ends at 0.
 pub fn ends_sentence(text: &str, at: usize) -> bool {
+    if at == 0 {
+        return false;
+    }
     let (before, behind) = (&text[..at - 1], &text[at..]);
     if text[at - 1..].starts_with('\n') {
         return behind.split('\n').next().unwrap_or_default().trim().is_empty();
@@ -80,6 +85,12 @@ mod tests {
         ] {
             assert_eq!(cut(text).len(), count, "{text} {:?}", cut(text));
         }
+    }
+
+    #[test]
+    fn no_sentence_ends_at_the_start() {
+        assert!(!ends_sentence("", 0) && !ends_sentence("! It rained.", 0));
+        assert!(ends_sentence("! It rained.", 1));
     }
 
     /// The short forms are written here again, as in ordinary text.
