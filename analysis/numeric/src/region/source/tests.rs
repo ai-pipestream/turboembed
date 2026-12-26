@@ -375,6 +375,7 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         "\r\n($38 million)",
         " (about\n$38 million)",
         " deal\nin May ($38 million)",
+        " deal\nin\nMay ($38 million)",
         " deal,\nworth $38 million,",
     ] {
         let text = deal(rest);
@@ -403,6 +404,10 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         ", worth twice the $38 million,",
         // They are too far from each other.
         " deal with a rival ($38 million)",
+        // An empty line is between them.
+        "\n\n($38 million)",
+        " deal\r\n \r\n($38 million)",
+        " (about\n\n$38 million)",
         ". It rained ($38 million)",
         " equivalent equivalent equivalent equivalent equivalent equivalent to $38 million,",
     ] {
@@ -421,6 +426,8 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         ("It paid 5 GBP (6 pounds).", &["6 pounds not GBP"]),
         ("It paid C$5 ($4 and $3, up from $2).", &["$4 not CAD", "$3 not CAD"]),
         ("It paid C$5 ($4) and $3.", &["$4 not CAD"]),
+        ("It paid C$5 ($4\n\n$3).", &["$4 not CAD"]),
+        ("It paid C$5 ($4,\nabout\n$3).", &["$4 not CAD", "$3 not CAD"]),
     ] {
         assert_eq!(again(text), want, "{text}");
     }

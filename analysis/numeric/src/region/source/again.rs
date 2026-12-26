@@ -103,7 +103,7 @@ fn more(text: &str, amounts: &[Amount]) -> Option<usize> {
     if let Some(open) = gap.rfind(['(', '[']) {
         let (before, inside) = (&gap[..open], &gap[open + 1..]);
         let inside = inside.strip_prefix("which ").unwrap_or(inside);
-        return (is_short(before) && joins(inside)).then(|| in_brackets(text, amounts));
+        return (is_short(before) && joins(inside) && !has_empty_line(gap)).then(|| in_brackets(text, amounts));
     }
     let rest = &text[amounts[1].span.end as usize..];
     let trimmed = gap.trim();
@@ -142,12 +142,17 @@ fn in_brackets(text: &str, amounts: &[Amount]) -> usize {
     while let Some(gap) = gap(text, &amounts[last..]) {
         let words = gap.trim().trim_start_matches([',', ';', '/']).trim_start();
         let words = words.strip_prefix("and ").unwrap_or(words);
-        if gap.trim() != "and" && !joins(words) {
+        if gap.trim() != "and" && !joins(words) || has_empty_line(gap) {
             break;
         }
         last += 1;
     }
     last
+}
+
+fn has_empty_line(text: &str) -> bool {
+    let behind_first = text.split_once('\n').map_or("", |(_, rest)| rest);
+    behind_first.rsplit_once('\n').is_some_and(|(lines, _)| lines.split('\n').any(|line| line.trim().is_empty()))
 }
 
 /// Whether `before` is nothing or some words of one sentence. A line break
