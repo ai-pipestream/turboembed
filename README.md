@@ -536,8 +536,13 @@ The rules every change follows are in [AGENTS.md](AGENTS.md). Among
 them: no regex crate (pattern work goes through `turbo-matcher`), no
 external NLP dependencies, every Rust file at most 600 lines, model
 settings in the bundle rather than in code, and no result called working
-until it has run on the real device. Pull requests run formatting, Clippy, tree
-checks and Windows lint. CI tests the crates that own the changed files
+until it has run on the real device. A reviewed, green pull request
+merges straight into main; work that still needs testing together goes
+through the `develop` branch. A pull request into `develop`, draft or ready, runs only
+a compile check (`.github/workflows/compile.yml`); each push to `develop`
+runs the full suite below (`.github/workflows/develop.yml`). A ready pull
+request into main runs formatting, Clippy, tree checks and Windows lint,
+and a draft into main runs nothing. CI tests the crates that own the changed files
 and their affected consumers, including eligible doctests. It also runs
 the relevant feature, client and backend tests. Shared fixtures, workspace configuration and unclassified
 paths select the full set of Rust packages. The merge queue runs the

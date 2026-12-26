@@ -244,10 +244,16 @@ storage. Retain them between calls to reuse projection capacity. A span
 output can start as `heads::Spans::default()`; fill it with `spans_into`
 before scoring it. The allocating methods remain available.
 
-The ordinary relation pass reuses scratch and query storage across labels.
-Its projections use `turbo::cpu::Matrix`, including partial tiles, without
-padded input copies. The `reused_head_buffers` test checks warmed span and
-logit execution, including empty and shorter inputs. Recurrent and attention
-temporaries in query construction remain local allocations, and returned
-per-label scores still own their storage. This change does not claim an
-allocation-free end-to-end encoder request.
+The ordinary relation pass reuses scratch and query storage across labels,
+and it and the allocating methods leave their scratch to the next call. A
+projection of at least 8 Mi multiply-adds is split over up to four threads,
+fewer when `TURBO_CPU_THREADS` says so. On a Raspberry Pi 5 (stage_profile,
+medians of 20) that takes the span projections of 65 words from 76.5 to 26.4
+ms and a call with their 4 labels from 417 to 371 ms, and a call with 257
+words and 16 labels from 1,968 to 1,757 ms. Its projections use
+`turbo::cpu::Matrix`, including partial tiles, without padded input copies.
+The `reused_head_buffers` test checks warmed span and logit execution,
+including empty and shorter inputs. Recurrent and attention temporaries in
+query construction remain local allocations, and returned per-label scores
+still own their storage. This change does not claim an allocation-free
+end-to-end encoder request.

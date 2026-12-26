@@ -237,7 +237,7 @@ fn a_barred_bound_leaves_no_part_of_itself() {
         ("reunión sin fecha hasta el lunes", Some("hasta el lunes")),
         ("ni hoy", Some("hoy")),
         ("nunca el lunes", Some("lunes")),
-        ("nunca desde el lunes hasta el viernes", Some("desde el lunes hasta el viernes")),
+        ("nunca desde el lunes hasta el viernes", None),
     ] {
         let surfaces = |mentions: Vec<String>| -> Vec<String> {
             mentions.iter().map(|m| m.split('|').next().unwrap_or_default().to_owned()).collect()

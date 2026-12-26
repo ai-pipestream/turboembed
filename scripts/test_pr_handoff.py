@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approval_gate as gate  # noqa: E402
@@ -43,9 +44,14 @@ def record(name: str, kind: str = "PASS", sha: str = HEAD, at: str = "2026-12-14
 
 
 def pr(branch: str = "kimi/1-x", body: str = "", draft: bool = False, base: str = "main",
-       mergeable: bool | None = True) -> dict:
+       mergeable: bool | None = True, head_repo: str | None = gate.REPO) -> dict:
+    """`head_repo` None is what GitHub answers once a fork is deleted."""
     return {"number": 7, "draft": draft, "body": body, "created_at": "2026-12-14T08:00:00Z", "mergeable": mergeable,
-            "base": {"ref": base}, "head": {"ref": branch, "sha": HEAD}}
+            "base": {"ref": base, "repo": {"full_name": gate.REPO}},
+            "head": {"ref": branch, "sha": HEAD, "repo": {"full_name": head_repo} if head_repo else None}}
+
+
+FORK = "someone/turboembed"
 
 
 FINDING = "analysis/query/src/model.rs: `3pm or later appointments` drops the later bound."
@@ -341,6 +347,52 @@ class NextPartyTests(unittest.TestCase):
         state = party(base="kimi/1-base")
         self.assertEqual((state["kind"], state["names"]), ("base", ["base kimi/1-base"]))
 
+    def test_a_ready_pull_request_into_develop_waits_on_its_merge_there(self):
+        standing = {"opus": record("opus", "BLOCK", at="2026-12-14T12:00:00Z", body=FINDING)}
+        state = party(standing, base="develop")
+        self.assertEqual((state["kind"], state["names"]), ("develop", ["merge into develop"]))
+        self.assertEqual(state["since"], "2026-12-14T09:00:00Z")
+        self.assertIsNone(handoff.LABEL_OF.get(state["kind"]))
+        self.assertIn(state["kind"], handoff.KIND_TEXT)
+
+    def test_a_fork_into_develop_waits_on_review_before_its_merge_there(self):
+        for repo in (FORK, None):
+            with self.subTest(head_repo=repo):
+                new = party(base="develop", head_repo=repo)
+                self.assertEqual((new["kind"], new["names"]), ("review", ["any reviewer"]))
+                self.assertEqual(handoff.LABEL_OF[new["kind"]], handoff.REVIEW_LABEL)
+                again = party(voided={"opus": record("opus", "BLOCK", OLD)}, base="develop", head_repo=repo)
+                self.assertEqual((again["kind"], again["names"]), ("review", ["opus"]))
+
+    def test_a_block_on_a_fork_into_develop_is_its_authors_or_its_reviewers_turn(self):
+        finding = {"opus": record("opus", "BLOCK", at="2026-12-14T12:00:00Z", body=FINDING), "muse": record("muse")}
+        state = party(finding, base="develop", head_repo=FORK)
+        self.assertEqual((state["kind"], state["names"], state["since"]), ("author", ["kimi"], "2026-12-14T12:00:00Z"))
+        self.assertEqual([r["raw"] for r in state["blocks"]], ["opus"])
+        pending = party({"grok": record("grok", "BLOCK", body="Checks pending.")}, base="develop", head_repo=FORK)
+        self.assertEqual((pending["kind"], pending["names"]), ("blocker", ["grok"]))
+
+    def test_a_reviewed_fork_into_develop_waits_on_its_merge_there(self):
+        standing = {"muse": record("muse", at="2026-12-14T15:00:00Z"),
+                    "opus": record("opus", at="2026-12-14T16:00:00Z")}
+        # No `check` runs on a pull request into develop, so none is waited for.
+        state = party(standing, approved=True, base="develop", head_repo=FORK)
+        self.assertEqual((state["kind"], state["names"]), ("develop", ["merge into develop"]))
+        self.assertEqual((state["since"], state["blocks"]), ("2026-12-14T16:00:00Z", []))
+        self.assertIsNone(handoff.LABEL_OF.get(state["kind"]))
+
+    def test_a_fork_that_conflicts_with_develop_waits_on_its_author(self):
+        standing = {"muse": record("muse"), "opus": record("opus")}
+        for approved in (False, True):
+            state = party(standing, approved=approved, base="develop", head_repo=FORK, mergeable=False)
+            self.assertEqual((state["kind"], state["names"], state["why"]),
+                             ("author", ["kimi"], "conflict with develop"))
+
+    def test_a_fork_into_main_or_a_stacked_one_waits_as_any_other(self):
+        self.assertEqual(party(head_repo=FORK), party())
+        self.assertEqual(party(base="kimi/1-base", head_repo=FORK), party(base="kimi/1-base"))
+        self.assertIsNone(party(draft=True, base="develop", head_repo=FORK))
+
     def test_a_block_with_a_finding_is_the_authors_turn_since_the_first_such_block(self):
         standing = {
             "opus": record("opus", "BLOCK", at="2026-12-14T12:00:00Z", body=FINDING),
@@ -407,6 +459,72 @@ class NextPartyTests(unittest.TestCase):
     def test_a_block_with_a_finding_comes_before_a_conflict_or_a_red_check(self):
         state = party({"opus": record("opus", "BLOCK", body=FINDING)}, mergeable=False, check=FAILED)
         self.assertEqual([r["raw"] for r in state["blocks"]], ["opus"])
+
+
+class EvaluateTests(unittest.TestCase):
+    """`evaluate` on GitHub's own answers, with the approval gate reading the
+    verdicts. The gate approves merges into main alone, so a fork into develop
+    must not wait on review for ever."""
+
+    def state(self, *verdicts: str, commits: int = 1, repo: Repo | None = None, **kw) -> dict:
+        pull = pr(**{"base": "develop", "head_repo": FORK, **kw}) | {"commits": commits}
+        head = repo.git("rev-parse", "feature") if repo else HEAD
+        pull["head"]["sha"] = head
+        comments = [
+            {"id": i, "body": f"ROLE: REVIEWER ({who})\nCOMMIT: {head}\nVERDICT: {kind}\n\n{FINDING}",
+             "created_at": f"2026-12-14T1{i}:00:00Z", "author_association": "OWNER",
+             "user": {"login": "krickert", "type": "User"}}
+            for i, (who, kind) in enumerate((v.split() for v in verdicts), 1)
+        ]
+        commit = {"sha": head, "commit": {"committer": {"date": "2026-12-14T09:00:00Z"}}}
+        found = {f"issues/{pull['number']}/comments": comments, f"pulls/{pull['number']}/reviews": [],
+                 f"pulls/{pull['number']}/commits": [commit]}
+
+        def get(path: str):
+            if path.endswith(f"/pulls/{pull['number']}"):
+                return pull
+            if path.endswith("check_name=check&per_page=100"):
+                return {"check_runs": []}
+            if repo and "/commits/heads/" in path:
+                return {"sha": repo.git("rev-parse", path.rsplit("/", 1)[1])}
+            raise AssertionError(f"unexpected GET {path}")
+
+        def get_all(path: str) -> list:
+            return found[path.removeprefix(f"repos/{gate.REPO}/")]
+
+        def merge_queue_head_sha(n: int):
+            raise AssertionError("develop has no merge queue")
+
+        with mock.patch.multiple(gate, get=get, get_all=get_all, merge_queue_head_sha=merge_queue_head_sha):
+            return handoff.evaluate(pull["number"], gate.Git(repo.dir if repo else None))[1]
+
+    def test_two_passes_hand_a_fork_to_its_merge_into_develop(self):
+        self.assertEqual(self.state()["names"], ["any reviewer"])
+        self.assertEqual(self.state("muse PASS")["kind"], "review")
+        self.assertEqual(self.state("muse PASS", "muse PASS")["kind"], "review")
+        self.assertEqual(self.state("muse PASS", "opus PASS")["kind"], "develop")
+        self.assertEqual(self.state("muse PASS", "opus PASS", "grok BLOCK")["kind"], "author")
+
+    def test_a_pass_from_the_forks_own_writer_does_not_count(self):
+        self.assertEqual(self.state("muse PASS", "opus PASS", branch="opus/1-x")["kind"], "review")
+
+    def test_passes_do_not_count_while_a_commit_is_missing_from_the_answer(self):
+        self.assertEqual(self.state("muse PASS", "opus PASS", commits=251)["kind"], "review")
+
+    def test_a_conflict_with_develop_waits_from_develop_touching_the_file(self):
+        repo = Repo(self)
+        repo.git("checkout", "-q", "-b", "develop", "main")
+        repo.write("src/feature.rs", "develop's own\n")
+        touch = repo.commit("develop writes the branch's file")
+        repo.git("checkout", "-q", "feature")
+        repo.on_main("src/feature.rs", "main's own\n")
+        state = self.state(repo=repo, mergeable=False)
+        self.assertEqual((state["kind"], state["why"]), ("author", "conflict with develop"))
+        self.assertEqual(handoff.when(state["since"]), handoff.when(repo.date_of(touch)))
+
+    def test_a_branch_of_this_repository_waits_on_its_merge_with_no_verdict(self):
+        self.assertEqual(self.state(head_repo=gate.REPO)["kind"], "develop")
+        self.assertEqual(self.state("grok BLOCK", head_repo=gate.REPO)["kind"], "develop")
 
 
 def handoff_comment(kind: str, created: str, head: str = HEAD, cid: int = 50) -> dict:

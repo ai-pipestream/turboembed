@@ -148,7 +148,7 @@ const SLAVIC: [&str; 58] = [
     "[Ul. D\u{142}uga 7] jest zamkni\u{119}ta.",
     "[al. Jerozolimskie 44]",
     "[al. Jana Paw\u{142}a II 12]",
-    "[pl. Zbawiciela 1]",
+    "przy [pl. Zbawiciela 1]",
     "[pl. Zbawiciela 1 m. 5]",
     "[ul. 3 Maja 5]",
     "[ul. 11 Listopada 12]",

@@ -145,7 +145,7 @@ bash "$(dirname "$0")/ci-runner-abandoned-condition-test.sh" "$workflow" backend
 # cancellation. A run that is not cancelled reaches the checker whatever
 # its lanes concluded. A pull request run cancelled by a newer push does
 # not wait for a runner: GitHub ends its check as cancelled, which never
-# passes. Only the names and operators translated below are understood;
+# passes. A draft runs no lane and no check. Only the names and operators translated below are understood;
 # anything else in the condition fails here.
 condition=$(awk '$0 == "  check:" {f=1; next} f && /^  [^ ]/ {exit} f && /^    if: / {sub(/^    if: /, ""); print; exit}' "$workflow")
 condition=${condition#\"}
@@ -154,14 +154,17 @@ program=$(jq -enr --arg condition "$condition" --arg q "'" '
   {"always()": "true", "cancelled()": "$cancelled", "!cancelled()": "($cancelled | not)",
    "success()": "$success", "!success()": "($success | not)", "failure()": "$failure",
    "!failure()": "($failure | not)", "github.event_name": "$event",
+   "!github.event.pull_request.draft": "($draft | not)",
    "==": "==", "!=": "!=", "&&": "and", "||": "or", "(": "(", ")": ")"} as $words
-  | [$condition | scan("!?[a-z]+\\(\\)|github\\.event_name|\($q)[a-z_]+\($q)|==|!=|&&|\\|\\||[()]|[^ ()]+")]
+  | [$condition | scan("!?[a-z]+\\(\\)|github\\.event_name|!github\\.event\\.pull_request\\.draft|\($q)[a-z_]+\($q)|==|!=|&&|\\|\\||[()]|[^ ()]+")]
   | if length == 0 then error("check has no if: condition") else . end
   | map(if test("^\($q)[a-z_]+\($q)$") then .[1:-1] | tojson
         else $words[.] // error("unsupported token in check condition: \(.)") end)
   | join(" ")') || { echo "Unexpected check condition in $workflow: $condition" >&2; exit 1; }
 conditions=0
-for event in pull_request merge_group schedule workflow_dispatch; do
+for event in pull_request draft merge_group schedule workflow_dispatch; do
+  draft=false
+  if [[ $event == draft ]]; then event=pull_request draft=true; fi
   for workflow_cancelled in false true; do
     # success() and failure() as GitHub gives them to a job: no lane failed
     # and the run goes on, or some lane failed. A lane cancelled on its own
@@ -171,11 +174,11 @@ for event in pull_request merge_group schedule workflow_dispatch; do
       if [[ $lanes == passed && $workflow_cancelled == false ]]; then success=true; fi
       if [[ $lanes == failed ]]; then failure=true; fi
       expected=true
-      if [[ $workflow_cancelled == true && $event == pull_request ]]; then expected=false; fi
-      runs=$(jq -n --arg event "$event" --argjson cancelled "$workflow_cancelled" \
+      if [[ $workflow_cancelled == true && $event == pull_request || $draft == true ]]; then expected=false; fi
+      runs=$(jq -n --arg event "$event" --argjson cancelled "$workflow_cancelled" --argjson draft "$draft" \
         --argjson success "$success" --argjson failure "$failure" "$program")
       if [[ $runs != "$expected" ]]; then
-        echo "check condition for $event, lanes $lanes, workflow cancelled=$workflow_cancelled: expected $expected, got $runs" >&2
+        echo "check condition for $event (draft $draft), lanes $lanes, workflow cancelled=$workflow_cancelled: expected $expected, got $runs" >&2
         exit 1
       fi
       conditions=$((conditions + 1))
@@ -223,6 +226,36 @@ for job in windows-lint windows-test windows-fuzz windows-core windows-cuda; do
     exit 1
   fi
 done
+
+# Only ready pull requests into main run these lanes. A draft runs no lane
+# and no check, and every pull request into develop runs only compile.yml:
+# the full suite runs on develop after the merge.
+pr_trigger=$(awk '$0 == "on:" {f=1; next} f && /^[^ #]/ {exit}
+  f && $0 == "  pull_request:" {p=1; next} p && /^    / {print; next} p {exit}' "$workflow")
+if [[ $pr_trigger != $'    branches: [main]\n    types: [opened, synchronize, reopened, ready_for_review]' ]]; then
+  echo "ci.yml must run on ready pull requests into main only; its pull_request trigger is: $pr_trigger" >&2
+  exit 1
+fi
+no_draft="github.event_name != 'pull_request' || !github.event.pull_request.draft"
+for job in changes shortcuts; do
+  if [[ $(job_if "$job") != "$no_draft" ]]; then
+    echo "$job must skip drafts; its condition in ci.yml is: $(job_if "$job")" >&2
+    exit 1
+  fi
+done
+workflows="$(dirname "$workflow")"
+[[ $(grep -Fx -c '    branches: [develop]' "$workflows/compile.yml") == 1 ]]
+! grep -E '^    if:' "$workflows/compile.yml" >/dev/null
+grep -Fx '        run: cargo check --locked --workspace --all-targets' "$workflows/compile.yml" >/dev/null
+# A newer full run on develop cancels the older one; main's hourly runs
+# never cancel each other.
+grep -Fx "  cancel-in-progress: \${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}" "$workflow" >/dev/null
+# and a develop run cancelled that way files no tracked issue.
+job_if report-main-hourly | grep -F "(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' && !cancelled())" >/dev/null
+# Each push to develop starts the full run, the same lanes as the hourly
+# run on main.
+grep -Fx '    branches: [develop]' "$workflows/develop.yml" >/dev/null
+grep -F 'gh workflow run ci.yml --repo "$REPO" --ref develop' "$workflows/develop.yml" >/dev/null
 
 # Only merge groups can request the reserved pool. An unset pool leaves
 # the queue on the general Linux runners, then hosted Ubuntu.

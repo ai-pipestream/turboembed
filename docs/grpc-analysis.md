@@ -920,7 +920,11 @@ A name is read as a place by these rules:
     (Colorado)`), a word such as `police`, `airport` or `suburbs` (`the
     Phoenix police`), or what a city is said to be (`Sofia is the capital
     of Bulgaria`, `Alice is a city in Texas`);
-  - a place next to it in a list (`Boston, Austin and Phoenix`);
+  - a place next to it in a list (`Boston, Austin and Phoenix`) or a route
+    (`the train from Rome to Florence was late`). After `and` a first name
+    counts where the list ends with it, and not where the sentence goes on:
+    `Boston and Alice went home` and `offices in Denver and Austin are open`
+    look the same, so *Austin* has a low score there;
   - for a name that is a word and no first or family name, `went to`,
     `visited` or `at` before it (`He went to Shanghai`, and not `She went
     to Alice` or `He visited Castro`), when the name does not go on (`at

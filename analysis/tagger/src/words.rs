@@ -8,8 +8,9 @@
 //!
 //! Each word is tokenized on its own, without special tokens, so a piece
 //! never spans two words. A word the tokenizer gives no piece is read as
-//! the unknown piece; a word of more pieces than a row holds keeps the
-//! first row's worth. A sequence whose pieces fit one row,
+//! the unknown piece, or as the pad piece when the tokenizer has no
+//! unknown one (`Tokenizer::empty_word_id`); a word of more pieces than a
+//! row holds keeps the first row's worth. A sequence whose pieces fit one row,
 //! `[template start] pieces [template end]`, is read in one; a longer one
 //! in windows of whole words, each starting about half a row after the
 //! last, and each word's features come from the window where it has the
@@ -243,11 +244,12 @@ impl WordEncoder {
         self.alone = alone;
     }
 
-    /// A word's pieces as a row holds them: the unknown piece for none,
-    /// the first row's worth of many.
+    /// A word's pieces as a row holds them: the unknown piece for none
+    /// (the pad piece when the tokenizer has no unknown one), the first
+    /// row's worth of many.
     fn bounded(&self, mut ids: Vec<i32>) -> Vec<i32> {
         if ids.is_empty() {
-            ids.push(self.tokenizer.unk_id);
+            ids.push(self.tokenizer.empty_word_id());
         }
         ids.truncate(self.width);
         ids

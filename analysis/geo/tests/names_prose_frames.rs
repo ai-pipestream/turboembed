@@ -209,3 +209,44 @@ fn a_city_is_found_wherever_texts_put_it() {
         assert_eq!(n, frame.matches("{C}").count(), "{text:?}");
     }
 }
+
+/// Cities whose names are first names too.
+const FIRST_NAMES: [&str; 7] = ["Austin", "Jackson", "Florence", "Charlotte", "Lincoln", "Alexandria", "Victoria"];
+
+/// Routes, and choices of places, that a sentence goes on after.
+const ROUTE: [&str; 10] = [
+    "The train from Rome to {C} takes two hours.",
+    "She drove from Boston to {C} in a day.",
+    "From Dallas to {C} it is far.",
+    "The road from Dallas to {C} is closed.",
+    "A ticket from Paris to {C} costs a lot.",
+    "Shipments from New York to {C} doubled.",
+    "The road from Dallas to {C}, Texas, is closed.",
+    "He came from Rome to {C} and left.",
+    "Hotels in Dallas or {C} are full.",
+    "Lady Austin rose. The bus from Rome to {C} was late.",
+];
+
+/// After `and`, and before what somebody has, the name may be a person's.
+const NO_ROUTE: [&str; 4] = [
+    "She lives in Boston and {C} lives in Rome.",
+    "Boston and {C} went home.",
+    "They came from London to {C}'s house.",
+    "They came from London to {C}\u{2019}s house.",
+];
+
+#[test]
+fn a_route_ends_with_a_city_that_is_a_first_name_too() {
+    let image = ImageBuf::copy_from(&BundledGazetteer::get().name_image().unwrap());
+    let finder = NameFinder::from_bytes(image.bytes()).unwrap();
+    for (frames, want) in [(&ROUTE[..], 1), (&NO_ROUTE[..], 0)] {
+        for (frame, city) in frames.iter().flat_map(|f| FIRST_NAMES.map(|c| (*f, c))) {
+            let text = frame.replace("{C}", city);
+            let mut found = Vec::new();
+            finder.find_in_prose(&text, &mut NameScratch::new(), &mut found);
+            let at = frame.find("{C}").unwrap() as u32;
+            let places = found.iter().filter(|m| m.kind == NameKind::Location && m.span.start == at);
+            assert_eq!(places.filter(|m| m.score >= PLACE_SCORE).count(), want, "{text:?}");
+        }
+    }
+}

@@ -27,7 +27,7 @@ use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
 pub use turbo_analysis_embed::encoder::{Admitted, RunFailure, RunGate};
-use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
+use turbo_analysis_embed::encoder::{RANGE_PER_TOKEN, SessionRunStatus, SessionRuns};
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
 mod warm;
@@ -116,13 +116,11 @@ impl DebertaEncoder {
     ) -> Result<DebertaEncoder, Error> {
         let bundle = snapshot.bundle();
         let model_max_seq = shape(bundle, None).map_err(invalid)?.max_sequence;
-        let seq = match (o.max_seq, &bundle.manifest.embed) {
-            (0, Some(e)) => e.max_seq,
-            (s, _) => s,
-        };
         let mut eo = o.clone();
         eo.max_batch = 1;
-        eo.max_ranges = seq.max(1);
+        // A token a range, over the window the session runs: a HEF's is
+        // shorter than its bundle's.
+        eo.max_ranges = RANGE_PER_TOKEN;
         let encoder = turbo_analysis_embed::Encoder::open_package_from_bundle(snapshot, &eo, verified)?;
         let info = encoder.info().clone();
         let config = shape(bundle, Some(info.max_seq)).map_err(invalid)?;
