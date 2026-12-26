@@ -1081,15 +1081,16 @@ In what a release holds:
 - `turbo_geo::document_region_steps` adds the whole chain to an analyzer, from
   the names in a document to its country and its money (docs/money.md)
   (#5091). `DocumentCountryAnnotator` writes, beside the vote of
-  `DocumentRegionAnnotator`, how many names spoke for each country, how many
-  doubtful ones it has beside them, the country of the dateline, whether the
+  `DocumentRegionAnnotator`, how many names spoke for each country, in how many
+  sentences, how many doubtful ones it has beside them, the country of the
+  dateline, whether the
   text has the credit of an international news agency, and whether its dateline is
   one for readers abroad (`PERTH, Australia -`), as `turbo:country-evidence`.
 - `turbo_numeric::DocumentMoneyAnnotator` decides the currency of a bare `$`
   and says how (`turbo:money-sources`) (#5091): by the amount, by the home
   country the caller gives, or by the other amounts of the document (`A$50,000`
   once and `$20,000` behind it) when the text names the country of that
-  currency in two places and shows no sign of another country with that sign.
+  currency in two sentences and shows no sign of another country with that sign.
   `US$` says nothing of a bare `$`, and a text with the credit of Reuters, AP,
   AFP, Bloomberg or Dow Jones, or with a dateline for readers abroad, decides
   none. Each amount that stays undecided has the reason (`Undecided`). The
