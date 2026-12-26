@@ -37,6 +37,9 @@ pub struct Args {
     /// Binary `RedactionPolicy` files, each served by its id
     /// (`--pii-policy PATH`, repeatable), loaded and converted at start.
     pub pii_policies: Vec<PathBuf>,
+    /// The history of the European Central Bank's reference rates
+    /// (`--exchange-rates PATH`), loaded at start.
+    pub exchange_rates: Option<PathBuf>,
     pub models: Vec<ModelConfig>,
     /// The models named by id (`id=`), each one of `models` by its name,
     /// whose bundle the start fills in (catalog::by_id).
@@ -242,7 +245,7 @@ impl Args {
         let mut auth_flags = auth::AuthFlags::default();
         let mut workbench_flags = workbench::WorkbenchFlags::default();
         let mut catalog_flags = catalog::CatalogFlags::default();
-        let mut pii_output_allow = None;
+        let (mut pii_output_allow, mut exchange_rates) = (None, None);
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
         let (mut models, mut pii_policies, mut bundle_device) = (Vec::new(), Vec::new(), None);
         let (mut config_file, mut by_id, mut accept_terms) = (None, Vec::new(), false);
@@ -285,6 +288,7 @@ impl Args {
                     }
                 }
                 "--pii-policy" => pii_policies.push(pii::policy_path(value()?)?),
+                "--exchange-rates" => path_once(&flag, value()?, &mut exchange_rates)?,
                 "--batching" => batching.push(BatchingConfig::parse(&value()?)?),
                 "--bundle-dir" => {
                     let v = value()?;
@@ -394,6 +398,7 @@ impl Args {
         let search_snapshot_sync = switch(search_snapshot_sync, ENV_SEARCH_SNAPSHOT_SYNC)?;
         vocabulary_dir = from_env(vocabulary_dir, ENV_VOCABULARY_DIR);
         training_dir = from_env(training_dir, ENV_TRAINING_DIR);
+        let exchange_rates = from_env(exchange_rates, ENV_EXCHANGE_RATES).map(PathBuf::from);
         let cat = catalog_flags.resolve(&env, || turbo_zoo::Home::from_vars(&vars).is_some())?;
         let zoo = cat.zoo;
         #[cfg(feature = "full")]
@@ -493,6 +498,7 @@ impl Args {
             #[cfg(feature = "workbench")]
             workbench,
             pii_policies,
+            exchange_rates,
             batching,
             otlp,
             config_file,

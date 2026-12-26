@@ -1335,6 +1335,70 @@ In what a release holds:
   enum name this fourth use. The configuration hash of the `eu-identity` and
   `all-structured` packs changes, and a caller's own kind with one of these
   names has to be renamed (#5075).
+- `turbo_geo::find_countries` finds the names of countries, of their
+  first-level regions and of their people in running text (`Australia`,
+  `Queensland`, `Australian`), and not in `Bank of England`, `French fries`
+  or `Peru, Indiana`, nor in the name of a Peter Cuban (#5091). `Turkey`, `Chad`
+  and other names that are words or people need a sign of the country around
+  them. Each has a score measured on LitBank, MASC and WNUT 2017. The regions
+  are mostly in the language of their country (`Bayern`), with ten English
+  names (`Bavaria`, `Tuscany`).
+- `turbo_geo::CountryAnnotator` writes these as entities: `location` for a
+  country or a region, `nationality` for the word of a people. With `after` it
+  writes one layer of them and of another step's entities (#5091).
+- `GeocodeAnnotator`, `GeoEntityLinker` and `DocumentRegionAnnotator` have
+  `with_min_score`, which leaves out the location entities a name finder
+  doubts and refuses a score outside 0 to 1.
+  `DocumentRegionAnnotator::with_country_names` counts country names
+  before cities of the same name, and nationality words at 0.70, and
+  `GeocodeAnnotator::with_country_names` gives the name of a country or region
+  no coordinates in another country (`Florida` in Uruguay). Without these
+  calls the steps and their hashes are as before (#5091).
+- `turbo_geo::document_region_steps` adds the whole chain to an analyzer, from
+  the names in a document to its country and its money (docs/money.md)
+  (#5091). `DocumentCountryAnnotator` writes, beside the vote of
+  `DocumentRegionAnnotator`, how many names spoke for each country, how many
+  doubtful ones it has beside them, the country of the dateline, and whether
+  the dateline names an international news agency, as `turbo:country-evidence`.
+- `turbo_numeric::DocumentMoneyAnnotator` decides the currency of a bare `$`
+  and says how (`turbo:money-sources`) (#5091): by the amount, by the home
+  country the caller gives, or by the other amounts of the document (`A$50,000`
+  once and `$20,000` behind it) when the text names the country of that
+  currency in two places and shows no sign of another country with that sign.
+  `US$` says nothing of a bare `$`, and a text of Reuters, AP, AFP, Bloomberg or
+  Dow Jones decides none. The dateline and the countries that a text names are
+  guesses, used only when the caller asks. None of them changes how the digits
+  are read.
+- `turbo_numeric::DocumentMoneyConverter` converts amounts as of the date of
+  publication the caller gives, or that of the document, and keeps the rate
+  and its date (`turbo:money-rates`). It leaves out an amount whose currency is
+  a guess or the default, unless the caller asks for it. Each amount that is
+  not converted is counted, by the reason (#5091).
+- The server runs these steps for a document (#5091, #5083):
+  `turbo-geo:countries`, `turbo-geo:geocode`, `turbo-geo:document-country`,
+  `turbo-numeric:document-money` and `turbo-numeric:converted-money`. A
+  request names the last one it wants. A conversion reads the amounts of
+  `turbo-numeric:document-money` also when the request lists
+  `turbo-numeric:money`. `AnalyzePipelineRequest.money_currency`
+  has the home country of the document and the weakest evidence that decides
+  a currency, and `money_conversion` the target currency, the date of
+  publication, the date for an undated document, and the evidence an amount
+  needs to be converted.
+- The typed result has `EntityAnnotation.country_code`, `RegionVote.winner`,
+  `mentions` and `words`, `CountryEvidenceAnnotation`, what decided the
+  currency of an amount in `MoneyAnnotation`, the rate of a converted one, and
+  `MoneyRatesAnnotation` (#5091).
+- `--exchange-rates PATH` (`TURBO_KSERVE_EXCHANGE_RATES`) gives the server the
+  history of the European Central Bank's reference rates. Without it the
+  conversion fails with the layer error `LAYER_ERROR_KIND_UNCONFIGURED`, and
+  the other steps run (#5091).
+- `turbo_geo::is_country_code` says whether ISO 3166-1 assigns a code to a
+  country (#5091).
+- The search projection has no nationality word of the country step, as the
+  merged entities have none (#5091).
+- `ConsensusEntityMerger::without_type` leaves one type of an input out of the
+  merged entities, and `turbo_analysis_layers::least_type_score` gives the
+  least score of an entity in a typed result (#5091).
 
 ### Changed
 

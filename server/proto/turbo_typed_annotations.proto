@@ -64,6 +64,9 @@ enum LayerErrorKind
   LAYER_ERROR_KIND_SOURCE = 14;
   LAYER_ERROR_KIND_LIMIT = 15;
   LAYER_ERROR_KIND_BUSY = 16;
+  // The step needs something the server was started without, such as the
+  // exchange rates of turbo-numeric:converted-money. TURBO_E_INVALID_STATE.
+  LAYER_ERROR_KIND_UNCONFIGURED = 17;
 }
 
 // A sanitized layer error: the kind, the turbo status a client routes
@@ -77,8 +80,8 @@ message LayerError
   int32 turbo_code = 2;
   // The layer instance the error names, when it names one.
   optional LayerInstanceRef layer = 3;
-  // The annotator's registered name, for ANNOTATOR, PANIC, LIMIT and
-  // BUSY.
+  // The annotator's registered name, for ANNOTATOR, PANIC, LIMIT, BUSY
+  // and UNCONFIGURED.
   string annotator = 4;
 }
 
@@ -754,6 +757,11 @@ message EntityAnnotation
   repeated EntityVote votes = 7;
   optional string iri = 8;
   optional string scheme = 9;
+  // The ISO 3166-1 alpha-2 code of the country an entity of
+  // turbo-geo:countries names: that of a country ("Australia"), a region
+  // ("Queensland") or a nationality word ("Australian"). Unset for a city,
+  // whose country is in the turbo:locations layer.
+  optional string country_code = 10;
 }
 
 message RelationAnnotation
@@ -851,6 +859,31 @@ message OrdinalAnnotation
   int64 offset = 2;
 }
 
+// What decided the currency of an amount with a sign of several currencies
+// ($50, 50 dollars), the strongest evidence first. The numbers are not in
+// this order.
+enum CurrencySource
+{
+  CURRENCY_SOURCE_UNSPECIFIED = 0;
+  // The amount says it: US$50, 50 AUD, 50 euros.
+  CURRENCY_SOURCE_WRITTEN = 1;
+  // The home country in the request.
+  CURRENCY_SOURCE_GIVEN = 3;
+  // The currency is written elsewhere in the document, and the places it
+  // names agree: A$50 once and $20 behind it, in a text that names Australia
+  // in two places and shows no other country with a dollar.
+  CURRENCY_SOURCE_DOCUMENT = 2;
+  // The place in the dateline of the text. A guess: it is where a story was
+  // filed, and not whose money the story counts in.
+  CURRENCY_SOURCE_DATELINE = 4;
+  // The countries the text names. A guess, and a weaker one: a text names
+  // countries it is not from.
+  CURRENCY_SOURCE_VOTE = 5;
+  // None of these. The currency of $50 is not known. The field has USD, as
+  // turbo-numeric:money reads $, and a view must not show it as US dollars.
+  CURRENCY_SOURCE_DEFAULT = 6;
+}
+
 message MoneyAnnotation
 {
   string currency = 1;
@@ -858,6 +891,83 @@ message MoneyAnnotation
   string coefficient = 3;
   int32 scale = 4;
   string plain_amount = 5;
+  // For an amount of turbo-numeric:document-money, or one converted from
+  // it, what decided the currency. Unset for an amount of any other step.
+  optional CurrencySource currency_source = 6;
+  // For an amount of turbo-numeric:converted-money: the currency the text
+  // has it in, the rate it is converted at in target units for one source
+  // unit, and the day that rate was published (yyyy-MM-dd). The amount of
+  // the text is the one on the same span in the default turbo:money layer.
+  optional string source_currency = 7;
+  optional string rate = 8;
+  optional string rate_date = 9;
+  // Set with currency_source: how sure the currency is, from 0 to 1. For
+  // CURRENCY_SOURCE_VOTE the share of the country in the vote. The others
+  // have a fixed number each, which orders them and is not measured.
+  optional double currency_confidence = 10;
+  // For CURRENCY_SOURCE_VOTE how many names in the text spoke for the
+  // country.
+  optional uint32 currency_mentions = 11;
+}
+
+// What turbo-numeric:converted-money did with a document
+// (turbo:money-rates).
+message MoneyRatesAnnotation
+{
+  // The currency the request asks for, as an ISO 4217 code.
+  string target_currency = 1;
+  // Where the date of the conversion is from: "publication" for
+  // MoneyConversion.publication_date, "document" for the one in the text,
+  // "request" for MoneyConversion.date_for_undated, and "none" when there
+  // is none of them and so no amount is converted.
+  string date_source = 2;
+  // That date (yyyy-MM-dd); unset for "none".
+  optional string date = 3;
+  // How many amounts are converted.
+  uint32 converted = 4;
+  // How many amounts have no rate at that date: a currency that is not in
+  // the table, or a day it does not reach.
+  uint32 without_rate = 5;
+  // How many amounts are not converted because the evidence of their
+  // currency is weaker than MoneyConversion.least_source.
+  uint32 left_out = 6;
+  // How many of the other amounts are not converted because there is no
+  // date: those with date_source "none". converted, without_rate, left_out
+  // and without_date add up to the amounts of the document.
+  uint32 without_date = 7;
+}
+
+// What the text of a document says of the country it is from, other than
+// the votes of the turbo:regions layer (turbo:country-evidence).
+message CountryEvidenceAnnotation
+{
+  // The country of the place in the dateline the text starts with
+  // ("SYDNEY, Jan 27 -"), as an ISO 3166-1 alpha-2 code. Unset without one.
+  optional string dateline_country = 1;
+  // Whether the dateline names a news agency that writes for papers of all
+  // countries ("PERTH, March 4 (Reuters) -"): AFP, AP, Bloomberg, Dow Jones
+  // or Reuters. Its bare $ is the US dollar in a story from any country, so
+  // the text of such a story decides no currency of one.
+  bool international_agency = 2;
+  // The countries the text names in any way, each once. A bare $ gets the
+  // currency written with another amount only when the country of that
+  // currency has two sure names or more, more than any other country has,
+  // and no other country with a dollar has a name here, sure or doubtful.
+  repeated CountryNameCounts names = 3;
+}
+
+// How often a text names one country.
+message CountryNameCounts
+{
+  // An ISO 3166-1 alpha-2 code.
+  string country_code = 1;
+  // The places in the text that say it is about the country: a name with a
+  // vote, or the place of the dateline. "Perth, Australia" is one.
+  uint32 sure = 2;
+  // The other signs of the country: the name of its currency, a part of a
+  // longer name ("U.S. Treasury"), a name that can be a person's, a short
+  // form ("NZ").
+  uint32 doubtful = 3;
 }
 
 message QuantityAnnotation
@@ -931,6 +1041,15 @@ message RegionVote
 {
   string country_code = 1;
   double share = 2;
+  // Set for the votes of turbo-geo:document-country alone. A text names
+  // countries it is not from, so a winner is what the text is about, and a
+  // guess of where it is from. True for the country that leads the next one
+  // by 0.25 of all votes or more, and false on every vote when none does.
+  optional bool winner = 3;
+  // Set with winner: how many names in the text spoke for the country, and
+  // how many of them are different.
+  optional uint32 mentions = 4;
+  optional uint32 words = 5;
 }
 
 message LanguageAnnotation
@@ -2293,5 +2412,9 @@ message TypedAnnotation
     TokenArcAnnotation token_arc = 101;
     // turbo:concepts (#4578).
     ConceptTagAnnotation concept_tag = 102;
+    // turbo:money-rates (#5091).
+    MoneyRatesAnnotation money_rates = 103;
+    // turbo:country-evidence (#5091).
+    CountryEvidenceAnnotation country_evidence = 104;
   }
 }

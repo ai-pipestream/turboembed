@@ -1130,6 +1130,149 @@ rpcs from the same messages.
   they are checked for order and source only. `RoundTripRecords` answers
   with the message it was given.
 
+### The country of a document and its money
+
+Five steps find the countries a text names, decide the currency of its
+amounts and convert them. They run without a model. [money.md](money.md) has
+the rules and the measurements.
+
+| Step | Reads | Writes |
+|---|---|---|
+| `turbo-geo:countries` | `turbo:tokens`, the names of `turbo-geo:names` | `turbo:entities`: those names, with the names of countries and regions as `location` and the words of a people (`"Australian"`) as `nationality` |
+| `turbo-geo:geocode` (`turbo:locations`) | those entities | `turbo:locations`, the coordinates of the places |
+| `turbo-geo:document-country` (`turbo:regions`, `turbo:country-evidence`) | the entities and the coordinates | `turbo:regions`, the share of each country in the vote, and `turbo:country-evidence`, how many names spoke for each, how many are sure and how many doubtful, the country of the dateline, and whether it names an international agency |
+| `turbo-numeric:document-money` (`turbo:money-sources`) | the text, and `turbo:country-evidence` when there is one | `turbo:money`, and `turbo:money-sources`, what decided the currency of each amount |
+| `turbo-numeric:converted-money` (`turbo:money-rates`) | `turbo:money`, `turbo:money-sources`, `turbo:document-date` | instance `converted` of `turbo:money`, and `turbo:money-rates`, the date and the rates |
+
+A request names the last step it wants. The server adds those it reads from
+that are missing, a tokenizer too, and leaves out what the request's document
+graph has. The money step brings the steps that find the countries, since the
+other amounts of a document decide a currency only where the places agree.
+In a list with none of the five steps the server adds none.
+
+As with every step the server adds, the answer has the layers of these too:
+`turbo:tokens`, `turbo:entities`, `turbo:locations`, `turbo:regions` and
+`turbo:country-evidence` beside the amounts. Their time is in the answer as
+well: for 300 kB of news text `turbo-numeric:document-money` takes 17 ms with
+them, and `turbo-numeric:money` 0.5 ms; for 2 MB it is 109 ms and 3 ms (AMD
+Ryzen 9 9950X3D). A `home_country` avoids both the layers and the time (1 ms
+and 8 ms): the server then adds these steps only when `least_source` asks for a
+guess.
+
+`turbo-numeric:money` reads every `$` as a US dollar, and says of no amount
+what decided its currency. In a list with `turbo-numeric:converted-money` the
+server runs `turbo-numeric:document-money` in its place, which writes the same
+`turbo:money`. The answer is that of a request without the plain step, and the
+events of the progressive call name `turbo-numeric:document-money`, also where
+the request lists `turbo-numeric:money`. The two money steps without a
+conversion are refused, since both write that layer.
+
+A stored graph (`initial_graph`) that has amounts takes no money step, with a
+conversion or without: the request is refused, and the message names the step it
+lists. The conversion alone reads the amounts of the graph. Behind the plain step
+it takes those that say their currency (`A$50`) and leaves the others out, unless
+its `least_source` is `CURRENCY_SOURCE_DEFAULT`. A `home_country` cannot be
+applied to such a graph, since its amounts have their currencies, and is refused
+too. Send the text again to read the amounts by a home country.
+
+The coordinates and the vote take a place only with a score of 0.80 or more,
+and a nationality word counts for less than a country. With
+`turbo-namefind:rule-entities` or a model's entities in the request the
+country step writes the instance `countries`. The merged layer takes its
+places, and leaves out the nationality words and the names below 0.80. After
+`turbo:normalize:case-fold` the steps read the text before the fold.
+
+**What decides a currency.** `$50` is a US dollar amount in one text and an
+Australian one in another. `AnalyzePipelineRequest.money_currency` has what
+the money step may use:
+
+- `home_country`, the country the document is from, such as `AU`. It goes
+  before the other amounts of the document. It is an assigned ISO 3166-1 code
+  in capital letters. `au`, `ZZ` and `UK` are errors, and the message for `UK`
+  names `GB`;
+- `least_source`, the weakest evidence that decides. The order is
+  `CURRENCY_SOURCE_WRITTEN`, `_GIVEN`, `_DOCUMENT`, `_DATELINE`, `_VOTE` and
+  `_DEFAULT`. Unset it is `_DOCUMENT`: the amount itself, the home country,
+  and a currency written elsewhere in the document. The last decides only when
+  the text names the country of that currency in at least two places, more often
+  than any other, and shows no sign of another country with the same sign
+  ([money.md](money.md) lists what counts). It never decides for US dollars, and
+  decides no `$` of a text whose dateline names an international news agency
+  (`PERTH, March 4 (Reuters) -`). Send the home country `US` for copy of such an
+  agency.
+
+An amount with the source `_DEFAULT` is undecided. Its `currency` is `USD` for a
+`$`, which is not what the text says, and a view must not show it as US dollars.
+`currency_confidence` puts the sources in order. It is no measured chance.
+
+`_DATELINE` and `_VOTE` are guesses. A dateline is where a story was filed,
+and not whose money it counts in. A text names countries it is not from, so
+the vote decides only when `least_source` is `CURRENCY_SOURCE_VOTE`, and then
+only when it is strong. `_DOCUMENT` can be wrong too, for a foreign price in a
+text that names one country in two places and shows no other: `Canadian
+retailer Orex of Ottawa rose to C$142.10. Delve added $3.20.` gives two Canadian
+amounts.
+
+**Conversion.** `money_conversion` goes with
+`turbo-numeric:converted-money`, and either without the other is an error:
+
+- `target_currency`, an ISO 4217 code in capital letters;
+- `publication_date`, the day the document was published, as `2011-01-27`. It
+  goes before every other date;
+- `date_for_undated`, the date for a document without a `publication_date` and
+  without a date in its text. With no date no amount is converted, since the
+  rate of today is wrong for an old document;
+- `round_to_minor_unit`, to round to cents and the like;
+- `least_source`, the weakest evidence an amount is converted with, by default
+  that of `money_currency`. An amount left out is counted. `£50` in a text
+  that shows no currency has the source `_DEFAULT`, and so is left out too.
+
+Without a `publication_date` the date of a document is the first full date in
+its text (`turbo-numeric:document-date`). That is the day of publication for
+an article that starts with it. A text that opens with another day, such as
+`The law of 12 March 1998 is under review`, is converted at the rate of that
+day. So send `publication_date` when it is known, and read
+`MoneyRatesAnnotation.date_source` first: it says which date was used, and with
+`none` no amount is converted.
+
+The rates are those of a file in the form in which the European Central Bank
+publishes the history of its reference rates. The operator gives it with
+`--exchange-rates PATH` (`TURBO_KSERVE_EXCHANGE_RATES`), and the server reads
+it once at start. A server without the file runs the other steps, and the
+conversion fails with `TURBO_E_INVALID_STATE`, a message that names the flag,
+and the layer error `LAYER_ERROR_KIND_UNCONFIGURED`.
+
+**What the typed result has:**
+
+| Message | Fields |
+|---|---|
+| `EntityAnnotation` | `country_code`, for a country, a region or a nationality word of the country step |
+| `RegionVote` | `winner`, `mentions`, `words`: whether the country leads the vote by 0.25, how many names spoke for it, and how many of these are different. A winner is what the text is about, and a guess of where it is from |
+| `CountryEvidenceAnnotation` | `dateline_country`, `international_agency` (whether the dateline names one), and `names`: for each country the text names how many names are `sure` and how many are `doubtful`. They say why a `$` is undecided: the text names no country twice, or it names another one with a dollar |
+| `MoneyAnnotation` | `currency_source` and `currency_confidence`, and `currency_mentions` for a vote; for a converted amount the same, with `source_currency`, `rate` and `rate_date` |
+| `MoneyRatesAnnotation` | `target_currency`, `date`, `date_source` (`publication`, `document`, `request` or `none`), and how many amounts were `converted`, had no rate (`without_rate`), too weak evidence (`left_out`) or no date to convert at (`without_date`). The four add up to the amounts of the document |
+
+```sh
+turbo-kserve --listen 127.0.0.1:50051 --model bundle=testdata/tiny-bert-bundle,device=cpu,sessions=1 \
+  --exchange-rates eurofxref-hist.csv
+
+jq -Rs '{text: ., steps: ["turbo-geo:document-country", "turbo-numeric:converted-money"],
+         money_currency: {home_country: "AU"},
+         money_conversion: {target_currency: "USD"}, typed_result: {}}' article.txt |
+  grpcurl -plaintext -d @ 127.0.0.1:50051 turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive
+```
+
+What a reader of entities does with those of the country step:
+
+| Reader | What it takes |
+|---|---|
+| relations, coreference, concept tagging, the TSV and CSV exports, the ontology trainer | the places of 0.80 or more, and the nationality words |
+| the search projection, the merge with a model or with the rule entities | the places of 0.80 or more, and no nationality word |
+| the brat, JSON-LD and Markdown exports, the inspection calls | every name, each with its type and its score |
+
+`InspectDocumentWindow` has a country chip when the vote has a winner.
+`server/tests/document_region.rs` runs each case above on a served request.
+
 ## Rerank and highlight
 
 `RerankAndHighlight` scores each of a request's `candidates` against its

@@ -29,15 +29,20 @@ pub mod temporal;
 
 pub use annotator::NumberScanner;
 pub use money::{
-    CONVERTED_MONEY, Currency, Date, DatedMoneyConverter, Decimal, EcbRates, FxRates, MarginError, Money,
-    MoneyConverter, MoneyExtractor, RegionAwareMoneyAnnotator, RegionCode, RegionVote, Regions, ScaleRangeError,
+    CONVERTED_MONEY, ConversionDate, Currency, Date, DatedMoneyConverter, Decimal, DocumentMoneyConverter, EcbRates,
+    FxRates, MarginError, Money, MoneyConverter, MoneyExtractor, MoneyRates, NO_RATES, RegionAwareMoneyAnnotator,
+    RegionCode, RegionVote, Regions, ScaleRangeError,
 };
 pub use quantity::{DEFAULT_UNITS, QuantityExtractor, UnitError};
-pub use region::{RegionAwareNumberAnnotator, RegionAwareQuantityAnnotator, locale_notation, region_notation};
+pub use region::{
+    DocumentMoneyAnnotator, RegionAwareNumberAnnotator, RegionAwareQuantityAnnotator, VoteBar, locale_notation,
+    region_notation,
+};
 pub use scan::{ScanResult, parse, parse_with_parity};
 pub use temporal::{DocumentDateSelector, TemporalExtractor, TimesDocumentDateSelector};
 pub use turbo_analysis_layers::unit;
 pub use turbo_analysis_layers::{
-    Dec, DecimalRef, DocumentDate, Granularity, Multiplier, NumberNotation, Numbers, Origin, PERCENT, Quantities,
-    QuantityMention, ScaleMarker, TemporalMention, TemporalValue, Temporals,
+    CountryEvidence, CurrencySource, Dec, DecimalRef, DocumentDate, Granularity, MoneySources, Multiplier,
+    NumberNotation, Numbers, Origin, PERCENT, Quantities, QuantityMention, ScaleMarker, TemporalMention, TemporalValue,
+    Temporals,
 };

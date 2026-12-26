@@ -11,8 +11,10 @@ Bank's euro reference rates:
 | `MoneyExtractor` | Extracts currency amounts into `Money` (`turbo:money`) |
 | `MoneyExtractor::for_region` | Configures regional number notation and local currency symbols |
 | `RegionAwareMoneyAnnotator` | Selects regional notation and symbols from `turbo:regions` |
+| `DocumentMoneyAnnotator` | Decides the currency of a bare sign by the document and the caller, and says what decided it |
 | `EcbRates`, `FxRates` | Loads and queries ECB euro reference rates |
 | `MoneyConverter`, `DatedMoneyConverter` | Converts `Money` into `CONVERTED_MONEY` at a fixed date or `DocumentDate` |
+| `DocumentMoneyConverter` | As `DatedMoneyConverter`, and keeps the rate and the date of each amount |
 | `Decimal`, `Date` | Exact base-10 decimal and calendar date types |
 
 The number inside a mention is read by the number scan of
@@ -98,6 +100,193 @@ symbols. `RegionAwareMoneyAnnotator`
 `MoneyExtractor::default()` when the ballot is empty or tied within
 `min_margin`.
 
+This reads the digits of a text about Germany in the German notation too,
+so it is for texts that are known to come from the country of the ballot.
+For any other text there is `DocumentMoneyAnnotator`.
+
+## The currency of a bare sign
+
+`$50,000` is a US dollar amount in one text and an Australian one in another.
+`DocumentMoneyAnnotator` (`turbo-numeric:document-money`,
+`analysis/numeric/src/region/document.rs`) decides `$`, `£`, `¥` and the words
+`dollars`, `pounds` and `rupees` by the strongest evidence there is. It writes
+`turbo:money` and, as `turbo:money-sources` (`MoneySources`), what decided
+each amount and how sure that is:
+
+| Source | Evidence | Confidence |
+|---|---|---|
+| `written` | the amount: `A$50`, `50 AUD`, `$50 AUD`, `U.S. $50`, `$50 Canadian`, `$50 in US dollars` | 1 |
+| `given` | the home country of the text, from the caller (`with_home`) | 0.9 |
+| `document` | the currency is written elsewhere in the document, and the places it names agree | 0.8 |
+| `dateline` | the place the text starts with (`SYDNEY, Jan 27 -`) | 0.7 |
+| `vote` | the countries the text names | the share of the country in the vote |
+| `default` | none: `$` is the US dollar | 0 |
+
+The rule for `document` in one sentence: a bare `$` takes the currency written
+earlier in the text only when the text names that currency's country in at least
+two places and more often than any other, and shows no sign of another country
+with a dollar; otherwise it stays undecided and is not converted.
+
+An undecided amount has the source `default`. Its currency is `USD`, as the
+plain money step reads `$`, and that says nothing of the text. A view must not
+show such an amount as US dollars; it shows the `$` of the text and that the
+currency is not known.
+
+The confidences other than that of the vote put the sources in order and are
+not measured: 0.8 is no chance of 8 in 10. `with_least_source` names the weakest
+source that decides a currency. It is `document` unless told, because the last
+two are guesses.
+
+No evidence changes the digits. `$50,000` is fifty thousand in a text about
+Germany, and `US$45,000` stays what it is. A caller who knows that a text
+writes `50.000,25` says so with `with_notation`.
+
+- **given.** The home country decides the signs and the words of its own
+  currency: `$` in an Australian text, `rupees` in one from Pakistan. It says
+  nothing of the others, so `$` with the home `GB` stays the default. With a
+  home country given, `US$20` marks a foreign amount, and the other amounts
+  of the document say nothing of the bare ones. The words behind an amount go
+  before the home: `$20 million US dollars` and `$5 million in Canadian
+  dollars` say whose they are.
+- **document.** The currency is written elsewhere in the text, and the places
+  the text names agree with it. In a text about Australia that writes
+  `A$50,000` once, `$20,000` behind it is Australian too. Three things have to
+  hold:
+
+  1. Every amount that says its currency says the same one, and none of a bare
+     sign comes before the first.
+  2. The text names the country of that currency in at least two places, and
+     more often than any other country. What counts is its name, a region or a
+     city of it, a nationality word, and the place of the dateline. A place
+     with its country behind it (`Perth, Australia`) is one name. A place counts
+     with a score of 0.80 or more. The name of a currency does not count: `1.05
+     Canadian dollars` says nothing of where a text is from. The East Caribbean
+     dollar has no country of its own, so it is never taken over.
+  3. The text shows no sign at all of another country whose currency has that
+     sign.
+
+  A sign of another country is any of these, and one is enough:
+
+  - a name of the kinds above, also one that scores less than 0.80, is part of
+    a longer name (`Bank of America`, `the U.S. Treasury`) or stands before the
+    name of a currency. `Georgia` is a sign of the United States too;
+  - a short form of a state or province behind a comma (`Moline, Ill.`,
+    `Moline, IL`, `London, Ont.`), other than `MP`, `MD` and `OK`, which stand
+    behind the name of a person or are a word;
+  - `NZ`, `N.Z.`, `Kiwi`, `HK`, `H.K.`, `B.C.`, and a list of American names
+    that are not in a table of places: `Washington`, `the Fed`, `Congress`,
+    `Wall Street`, `the Pentagon`, `the States`, `New England`, `NYSE` and
+    others (`analysis/geo/src/country/doubt.rs`);
+  - an amount in its currency.
+
+  These are no sign of another country:
+
+  - a city that scores less than 0.80 and has less than a million people, since
+    most such names are those of people (`Harper said`, `David Crisafulli`), and
+    one behind a title or a first name (`Treasurer Tony Windsor`). A larger one
+    counts, so the family name `Austin` is a sign of the United States;
+  - a city whose name the country of the currency has too, for a state
+    (`Victoria`) or for a city that is not ten times smaller than the largest
+    one (`Hamilton` in a text about New Zealand), unless its state or its country
+    stands behind it or it is the place of the dateline;
+  - a part of the name of a region (`Columbia` in `British Columbia`).
+
+  So `$` in a text about a firm in Melbourne and its rival in Denver stays
+  undecided. The countries that use the US dollar (Ecuador, Panama, El Salvador
+  and others) count as the United States. Mexico, Chile and the others whose
+  peso has the sign do not count beside `A$50`: a text in English writes `$` for
+  a dollar. An amount that says `dollars` is never in pesos, whatever the home
+  country or the dateline: `50 dollars`, `$50 dollars`.
+
+  **US dollars are never taken over.** A text that writes `US$38,990` does so
+  because its own `$` is another dollar, so a bare `$` beside it stays undecided.
+
+  The step reads the countries from `turbo:country-evidence`. Without that
+  layer no amount decides another.
+
+  This leaves most amounts of a foreign story undecided, which is what it is
+  for: `Canadian retailer Orex rose to C$142.10. Delve added $3.20.` has one
+  Canadian name, as every such story has. It is still wrong where a text names
+  the foreign country twice and shows none of the signs above, as in `Canadian
+  retailer Orex of Ottawa rose to C$142.10. Delve added $3.20.` In a test, a
+  sentence with an Australian price went before each of 1,956 American texts with
+  a bare `$` (news, web pages, reviews, letters and tweets). With `Australian
+  miner Orex of Perth` in it, two names, 317 of the texts came out with Australian
+  amounts. The shorter a text is, the fewer signs of its own country it has:
+
+  | Length of the text | Texts | Read as Australian |
+  |---|---|---|
+  | less than 500 characters | 282 | 160 |
+  | 500 to 2,000 | 693 | 130 |
+  | 2,000 to 5,000 | 519 | 25 |
+  | 5,000 and more | 462 | 2 |
+
+  With one place in that sentence (`A friend in Perth, Australia`) it was 2 of
+  the 1,956, and both name Australia elsewhere too. A caller who knows the home
+  country gives it.
+- **News agencies.** Reuters, AP, AFP, Bloomberg and Dow Jones write for papers of
+  all countries. Their bare `$` is the US dollar in a story from anywhere, and
+  another dollar has its letters: `Orex rose 2 percent to A$14.20. Iron ore rose
+  to $118 a tonne.` When the dateline names one of them (`PERTH, March 4
+  (Reuters) -`, `(Bloomberg) --`), the document, the dateline and the vote give no
+  bare `$` a currency, and it stays undecided. Agencies of one country, such as
+  AAP, NZPA and CP, write `$` for the dollar of that country and are not among
+  them. A given home country still decides.
+
+  Without such a dateline the text does not show who wrote it, and the rule above
+  reads it as a local one. Of 31 made-up stories in the style of these agencies
+  19 come out wrong without the dateline, and none with it. So a caller who has
+  copy of an agency gives the home country `US`.
+- **One amount in two currencies.** In `C$50 million ($38 million)` the second
+  amount is the first again, so it is not in Canadian dollars. The same goes
+  for `C$50 million, or about $38 million`, `A$50 = $33`, `A$50/$33`,
+  `A$50 (currently $33)` and the like. The document, the
+  dateline and the vote never give such an amount the currency of the first. A
+  given home country still decides it. The text also shows that it writes the
+  `C` where it means one, so the other bare amounts take no currency from that
+  one.
+- **dateline.** `SYDNEY, Jan 27 -` says where a story was filed, and not whose
+  money it counts in: a story from London can be about a firm in Texas. A
+  dateline is a place with a date or an agency in brackets
+  (`TORONTO (CP) -`), or a city with its state. One word in capitals by itself
+  can be any heading (`SALE -`), so `SYDNEY -` is not read. `WASHINGTON -` is,
+  since the city and the state are both American.
+- **vote.** A text is not from the countries it names. An American story of a
+  plant that moves to Mexico names Mexico more often than the United States.
+  So a vote has to be asked for, and has to be strong (`VoteBar`): four names
+  of the country, two of them different, and nine tenths of the vote. On the
+  43 news stories of MASC and the 91 texts of the English Web Treebank with a
+  bare `$` that reads no American text wrong and one Canadian text right. Of
+  four Australian news articles with every written `A$` made a bare `$` it
+  finds two. The numbers were picked on these texts, so other texts will have
+  errors.
+
+`turbo_geo::document_region_steps` (`analysis/geo/src/document_region.rs`)
+builds the chain that has the evidence. `document_region_steps_with` takes a
+`DocumentMoneyAnnotator` with other options:
+
+| Step | What it adds |
+|---|---|
+| `NameAnnotator` with `NamePolicy::Prose` and `with_both_readings` | the cities, in the `places` instance of `turbo:entities`, and the doubtful ones with a score below 0.80 |
+| `CountryAnnotator` | the names of countries and regions and the nationality words, with the cities in the default `turbo:entities` |
+| `GeocodeAnnotator` | coordinates for the cities |
+| `DocumentCountryAnnotator` | the vote (`turbo:regions`), and the count of its names, the sure and the doubtful names of each country, the country of the dateline and whether it names an international agency (`turbo:country-evidence`): a country or region name counts 0.95, a nationality word 0.70, a city the confidence of the geocoder |
+| `DocumentMoneyAnnotator` | the money and what decided each currency |
+
+A tokenizer comes before them. `Regions::winner(REGION_MARGIN)` is the country
+the text is about, when it leads the vote by 0.25.
+`analysis/geo/tests/document_region.rs` has a text for each case.
+
+The server runs the same steps by their names, with the home country, the
+weakest source and the target currency in the request
+([grpc-analysis.md](grpc-analysis.md), The country of a document and its
+money).
+
+A request for the money of a document gets the layers of all these steps back,
+and waits for them: 17 ms for 300 kB, where the plain money step takes 0.5 ms.
+With a home country the server runs none of them unless the request asks for a
+guess, and the answer has the amounts and their sources only.
+
 ## Rates
 
 `EcbRates` loads the ECB's history CSV from a path or from bytes the
@@ -162,6 +351,27 @@ without a step that writes the date layer is refused when it is built. A
 document without a date gets an empty converted layer and the rates are
 not asked.
 
+`DocumentMoneyConverter` (`turbo-numeric:converted-money`) does the same and
+writes `turbo:money-rates` (`MoneyRates`) beside the amounts: the rate of each,
+the day that rate was published, and the date of the conversion.
+`with_publication_date` gives the day the document was published, which goes
+before the date in the text: that is the first full date there, and can be
+another day the text tells of. `with_date_for_undated` gives the date for a
+document that has none. Each amount that is not converted has one count, so
+these and the converted ones add up to the amounts of the document:
+
+- `left_out`: its currency has weaker evidence than `document`, or than
+  `with_least_source` names. `$50` in a text that shows no currency is such an
+  amount;
+- `without_date`: there is no date to convert at. So read `as_of` first
+  (`date_source` in the server's answer), and give the day of publication when it
+  is known;
+- `without_rate`: the table has no rate for its currency at that date.
+
+Behind `MoneyExtractor`, which does not write
+`turbo:money-sources`, an amount that says its currency itself is converted
+and the others are left out.
+
 ## Extraction rules and edge cases
 
 Default extraction rules:
@@ -196,7 +406,8 @@ rather than a statistical sequence NER model:
 
 - `money_to_entities` and `RuleEntityProjector::money` in `turbo-namefind`
   (`analysis/namefind/src/rules/mod.rs`) project `Money` (`turbo:money`,
-  produced by `MoneyExtractor`, `RegionAwareMoneyAnnotator`, or
+  produced by `MoneyExtractor`, `RegionAwareMoneyAnnotator`,
+  `DocumentMoneyAnnotator`, or
   `GrammarAnnotator` with `GRAMMAR_MONEY`) into `Entities` spans typed
   `"money"`, aligned to `Tokens` with exact source byte spans and score `0.0`.
 - `RuleEntityProjector::money` preserves the upstream `Money` layer's
@@ -213,7 +424,8 @@ rather than a statistical sequence NER model:
 
 `analysis/numeric/tests/money_extract.rs`,
 `analysis/numeric/tests/money_extract_fixes.rs`,
-`analysis/numeric/tests/money_convert.rs`, and
+`analysis/numeric/tests/money_convert.rs`,
+`analysis/numeric/tests/money_document.rs`, and
 `analysis/numeric/tests/money_rates.rs` test extraction, regional symbol
 disambiguation, weight-context exclusions, ECB rate parsing, and fixed-date
 and dated currency conversion, alongside the `money` and `money-convert`

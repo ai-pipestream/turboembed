@@ -130,6 +130,7 @@ impl State {
         view.metrics = Arc::clone(&self.metrics);
         view.pii_policies = self.pii_policies.clone();
         view.pii_resolver = Arc::clone(&self.pii_resolver);
+        view.exchange_rates = self.exchange_rates.clone();
         view.vocabulary_resolver = Arc::clone(&self.vocabulary_resolver);
         view.concept_schemes = Arc::clone(&self.concept_schemes);
         view.batching = RwLock::new(self.batching.read().unwrap_or_else(|e| e.into_inner()).clone());
