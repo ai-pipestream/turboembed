@@ -23,6 +23,7 @@ import { calls, clockButton, counter, firstScreen, frameCount, message, notePres
 import {
   agrees,
   CATALOG,
+  DEADLINE,
   ended,
   endSentence,
   eventRows,
@@ -46,6 +47,7 @@ import {
   readingOf,
   reads,
   runStream,
+  SAMPLES,
   sampleText,
   says,
   stage,
@@ -61,8 +63,8 @@ const DEVICE = process.env.TURBO_E2E_DEVICE ?? "0";
 const SHOTS = process.env.TURBO_E2E_SHOTS ?? "";
 const MODELS = [`bundle=${BUNDLES}/potion-base-8M,device=${DEVICE},sessions=2`];
 
-/** The sample the blocks name. */
-const ALICE = LESSON.runs[0].lines.get("sample")?.[0] ?? "";
+/** The sample the first two blocks name. */
+const ALICE = SAMPLES[0];
 /** The plan, in its order: the nine steps of the lesson's table of what they wrote. */
 const PLAN = LESSON.table("One request, twelve messages", 1).map((r) => r[0].replaceAll("`", ""));
 /** The frames of a whole run (viz/streamstory.ts): what was sent, one for each of the 12 events, and the end. */
@@ -148,10 +150,10 @@ test("the first Run button is on the first screen at 1280 by 800", { skip: !BUND
 
 test("each block's Text menu lists the catalog's samples, the block's own first, and only the blocks that ask for one have a Cancel or a Deadline menu", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, { width: 1280, height: 900 }, async (_page, { whole, cancel, deadline }) => {
-    const own = CATALOG.find((s) => s.file === ALICE);
-    if (!own) throw new Error(`the catalog has no ${ALICE}`);
-    const expected = [own, ...CATALOG.filter((s) => s !== own)];
-    for (const block of [whole, cancel, deadline]) {
+    for (const [i, block] of [whole, cancel, deadline].entries()) {
+      const own = CATALOG.find((s) => s.file === SAMPLES[i]);
+      if (!own) throw new Error(`the catalog has no ${SAMPLES[i]}`);
+      const expected = [own, ...CATALOG.filter((s) => s !== own)];
       const options = await menu(block, "Text")
         .locator("option")
         .evaluateAll((os) => os.map((o) => [(o as HTMLOptionElement).value, o.textContent ?? ""]));
@@ -164,7 +166,7 @@ test("each block's Text menu lists the catalog's samples, the block's own first,
     assert.equal(await menu(whole, "Cancel").count(), 0);
     assert.equal(await menu(whole, "Deadline").count(), 0);
     assert.equal(await menu(cancel, "Cancel").inputValue(), "4");
-    assert.equal(await menu(deadline, "Deadline").inputValue(), "50");
+    assert.equal(await menu(deadline, "Deadline").inputValue(), String(DEADLINE));
   });
 });
 
@@ -340,10 +342,15 @@ test("with a deadline of 1 ms the call ends before any event: no row fills, and 
   });
 });
 
-for (const ms of [1000, 50]) {
-  test(`with a deadline of ${ms} ms the rows filled are the first events to arrive, and the picture, the table, the status line and the end sentence agree`, { skip: !BUNDLES }, async () => {
+// The shorter book and plenty of time, and the block as the lesson gives it.
+for (const [ms, sample] of [
+  [1000, ALICE],
+  [DEADLINE, SAMPLES[2]],
+] as const) {
+  test(`${sample} with a deadline of ${ms} ms: the rows filled are the first events to arrive, and the picture, the table, the status line and the end sentence agree`, { skip: !BUNDLES }, async () => {
     await onLesson(MODELS, { width: 1280, height: 900 }, async (_page, { deadline }) => {
-      if (ms !== 50) await menu(deadline, "Deadline").selectOption(String(ms));
+      if (sample !== SAMPLES[2]) await menu(deadline, "Text").selectOption(sample);
+      if (ms !== DEADLINE) await menu(deadline, "Deadline").selectOption(String(ms));
       await runStream(deadline);
       const n = await agrees(deadline, ms);
       assert.ok(n >= 0 && n <= 12);
@@ -767,7 +774,7 @@ test("all three blocks run at once each tell their own truth, and the first bloc
     assert.equal(await filled(cancel), 4);
     assert.equal(await status(cancel).textContent(), "The page cancelled the call after 4 events, as this block asks.");
     inStageOrder(await eventRows(cancel), "the cancelled call, beside the other two");
-    await agrees(deadline, 50);
+    await agrees(deadline, DEADLINE);
     await runStream(whole);
     assert.equal(sent.count(), 4);
     await wholeRun(whole, "the first block run again");

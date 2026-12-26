@@ -60,13 +60,14 @@ book the nine steps wrote:
 [The document graph](../graph/document-graph.md) draws these nine layers
 one above the other for a short text.
 
-Of the 416 names, 402 are `Alice`. That step looks words up in a list of
-7,342 cities, and `Alice` is on it, a city in Texas. A list can't tell
-the girl from the city, so the step gives every name it finds there a
-**score** between 0 and 1: how often such a name was a place, in texts
-where people had marked the places. Nearly every `Alice` in the book
-scores 0.15, which is 15 names in 100, because it's also a first name
-and nothing next to it points to a place. In *Alice, Texas* it scores
+The step `turbo-geo:names` looks words up in a list of 7,342 cities, and
+`Alice` is on it, a city in Texas. That's why 402 of its 416 names are
+`Alice`. A list can't tell the girl from the city, so the step gives
+every name from the list a **score** between 0 and 1: how often a name
+used in the same way was a place, in texts where people had marked the
+places. Nearly every `Alice` in the book scores 0.15, because it's also
+a first name and nothing next to it points to a place. Of every 100 such
+names in those texts, 15 were places. In *Alice, Texas* it would score
 0.94. To keep the places, take the names that score 0.80 or more. This
 book has six. Five are in one sentence, in which Alice mixes up London,
 Paris and Rome. The sixth, Salt Lake City, is in the licence at the end
@@ -208,13 +209,15 @@ your browser. Choose it in the first block, and be quick.
 To cancel a call, somebody has to decide that it is time. With a
 **deadline** the caller decides in advance how long it is willing to
 wait. When the time is up the call ends, whether or not anybody is
-watching.
+watching. This block sends the longer book, *Pride and Prejudice*,
+because a fast machine is done with *Alice's Adventures in Wonderland*
+before the time is up.
 
 ```turbo run stream
-sample: alice_in_wonderland.txt
+sample: pride_and_prejudice.txt
 model: potion-base-8M
-deadline-ms: 50
-caption: The same call with a deadline of 50 milliseconds: the deadline, the moment the call ended, and the events that arrived before it did.
+deadline-ms: 75
+caption: The same call with a longer book, Pride and Prejudice, and a deadline of 75 milliseconds: the deadline, the moment the call ended, and the events that arrived before it did.
 image: figures/stream-deadline.webp
 ```
 
@@ -225,7 +228,7 @@ another time under **Deadline** and run it again.
 The picture draws the deadline as a dashed line and the moment the call
 ended as a solid one. The solid one usually comes later, often with a few
 more rows filled in between. A page does one thing at a time: while it
-is busy reading an event of a megabyte, its timer has to wait.
+is busy reading an event of several megabytes, its timer has to wait.
 
 The call ends with the status `deadline_exceeded`. Three programs watch
 that deadline, and the first to notice ends the call:
@@ -338,8 +341,8 @@ the call ended with DEADLINE_EXCEEDED: gRPC deadline exceeded
 The receipt comes after the 10 ms are over, because the server first
 waits for the steps that are running. It lists the steps that reported
 in time, here 6 of the 9. In your run it may be more or fewer. A step's
-line can come a little after the deadline too, like the last two here,
-when the server was already sending it.
+line can come a little after the deadline too, like the two at 11 ms
+here, when the server was already sending it.
 
 With `--deadline-ms 1` the time is sometimes up before the server has
 started to answer. Then the client library's timer ends the call, and

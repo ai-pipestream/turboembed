@@ -29,6 +29,72 @@ export const MODEL = "potion-base-8M";
 export const METHOD = "turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive";
 /** The profile the block runs, as the lesson names it. */
 export const PROFILE = "default-v1";
+/** The sample each of the lesson's three blocks names, in order. */
+export const SAMPLES = LESSON.runs.map((r) => r.lines.get("sample")?.[0] ?? "");
+/** The deadline the third block gives its call, in milliseconds. */
+export const DEADLINE = Number(LESSON.runs[2]?.lines.get("deadline-ms")?.[0]);
+/** What one of the lesson's pictures shows, and the SHA-256 of the file it was read from. */
+export interface PictureRead {
+  sha256: string;
+  /** The rows whose event arrived, in the order of the numbers on their marks, each with what is written beside its mark. */
+  filled: [name: string, beside: string][];
+  /** The rows that say `never arrived`. */
+  never: string[];
+  /** Of the third picture: its deadline in ms, how many marks are left of that line, and when the call ended. */
+  cut?: { deadline: number; before: number; ended: number };
+}
+/**
+ * The pictures of the three blocks, read by eye. No test here can read a
+ * picture. But a test can tell that a file is no longer the one that was
+ * read, and hold what was read to the lesson (learn-stream.test.ts). So
+ * look at a new picture, and write down here what it shows.
+ */
+export const PICTURES: PictureRead[] = [
+  {
+    sha256: "0ffa3856ac45bb6eb83357fdba9c4cff45d2e9ef35934cc30d72f471b66081cd",
+    filled: [
+      ["started", "9 steps"],
+      ["turbo-structure:blocks", "turbo:structure 867"],
+      ["turbo-sentdetect:rules", "turbo:sentences 1,393"],
+      ["turbo:structure-boundaries", "turbo:boundaries 1,393"],
+      ["turbo-tokenize:uax29-untyped", "turbo:tokens 29,948"],
+      ["turbo:subwords", "turbo:subwords 40,921"],
+      ["turbo-geo:names", "turbo:entities 416"],
+      ["turbo:chunker", "turbo:chunks 9"],
+      ["turbo:level-builder", "turbo:levels 9"],
+      ["turbo:chunk-vectors", ""],
+      ["complete", "9 layers"],
+      ["receipt", "COMPLETE"],
+    ],
+    never: [],
+  },
+  {
+    sha256: "f7cf9123ed588901e563225d867e50b53cd398b25f41e16aae8ae3a6422f5634",
+    filled: [
+      ["started", "9 steps"],
+      ["turbo-structure:blocks", "turbo:structure 867"],
+      ["turbo-sentdetect:rules", "turbo:sentences 1,393"],
+      ["turbo:structure-boundaries", "turbo:boundaries 1,393"],
+    ],
+    never: ["turbo-tokenize:uax29-untyped", "turbo-geo:names", "turbo:subwords", "turbo:chunker", "turbo:level-builder", "turbo:chunk-vectors", "complete", "receipt"],
+  },
+  {
+    sha256: "2d0587a65478c3f3694d8444a6fca69851e5b3153fa923f6a38962df29bed757",
+    filled: [
+      ["started", "9 steps"],
+      ["turbo-structure:blocks", ""],
+      ["turbo-sentdetect:rules", ""],
+      ["turbo:structure-boundaries", ""],
+      ["turbo-tokenize:uax29-untyped", ""],
+      ["turbo:subwords", ""],
+      ["turbo-geo:names", "turbo:entities 286"],
+      ["turbo:chunker", ""],
+      ["turbo:level-builder", ""],
+    ],
+    never: ["turbo:chunk-vectors", "complete", "receipt"],
+    cut: { deadline: 75, before: 7, ended: 101 },
+  },
+];
 /** The lesson's headings this file reads. */
 export const TERMINAL = "Optional: run it from a terminal";
 

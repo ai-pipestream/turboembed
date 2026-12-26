@@ -250,10 +250,13 @@ async fn the_lessons_printed_block_is_a_run_of_this_program() {
     let steps = profile(&at).await;
     let out = printed(&at, "alice_in_wonderland.txt", &[("model", LESSON_MODEL)]).await;
     same_run(block, &out, &steps);
-    // The two times in the sentence after it are the block's.
+    // Its last line has the time of its last event, or a moment more, and
+    // the sentence after it two of its times.
     let shown = events(block);
-    let sentences = shown.iter().find(|l| l.step == "turbo-sentdetect:rules").unwrap().ms;
-    let said = format!("there after {sentences} ms, and everything after {}.", shown.last().unwrap().ms);
+    let (sentences, last) = (shown.iter().find(|l| l.step == "turbo-sentdetect:rules").unwrap().ms, shown[11].ms);
+    let ended = block.lines().last().unwrap();
+    assert!((last..last + 3).any(|ms| ended == stream::total(12, ms)), "{ended:?} after an event at {last} ms");
+    let said = format!("there after {sentences} ms, and everything after {last}.");
     assert!(after.replace('\n', " ").contains(&said), "the lesson does not say: {said}");
     server.stop().await;
 }
@@ -542,16 +545,16 @@ async fn the_lessons_deadline_run_is_one_this_program_prints() {
     assert_eq!(rest.len(), 3, "{block}");
     assert_eq!(rest[0], "", "{block}");
     assert_eq!(rest[1], stream::ending(4, "gRPC deadline exceeded"), "{block}");
-    let ms: u128 = rest[2].rsplit_once(" in ").and_then(|(_, t)| t.strip_suffix(" ms")).unwrap().parse().unwrap();
-    assert_eq!(rest[2], stream::total(n as u64 + 2, ms), "{block}");
-    assert!(ms >= receipt.ms, "{block}");
+    let totals = (receipt.ms..receipt.ms + 3).map(|ms| stream::total(n as u64 + 2, ms));
+    assert!(totals.into_iter().any(|total| rest[2] == total), "{block}");
 
     // The sentence after it names the same count, and quotes what the
     // program prints when tonic's own timer ends the call.
     let next = prose.split("\n```").next().unwrap();
     assert!(next.contains(&format!("here {n} of the 9")), "the lesson's count after the run:\n{next}");
-    let late = ready.iter().filter(|l| l.ms > 10).count();
-    assert!(late == 2 && next.contains("like the last two here"), "{late} lines after the deadline:\n{next}");
+    let late: Vec<u128> = ready.iter().map(|l| l.ms).filter(|ms| *ms > 10).collect();
+    let two = format!("like the two at {} ms here", late[0]);
+    assert!(late == [late[0]; 2] && next.replace('\n', " ").contains(&two), "after the deadline: {late:?}\n{next}");
     let short = tonics_own_ending().await;
     let words = short.strip_prefix("the call ended with ").unwrap();
     assert_eq!(short, stream::ending(1, "Timeout expired"));

@@ -22,7 +22,7 @@ import { toBinary } from "@bufbuild/protobuf";
 import { AnalysisService, AnalyzeProgressiveEventSchema } from "../src/gen/turbo_analysis_pb.js";
 import { OffsetMode, type TypedAnnotation } from "../src/gen/turbo_typed_annotations_pb.js";
 import { options, shownCommand, typedCommand } from "./lesson-page.js";
-import { agrees, CATALOG, caption, endSentence, fileBytes, whoseWords, eventRows, filled, inStageOrder, LESSON, menu, MODEL, onLesson, pictureRows, PROFILE, runStream, sampleText, TERMINAL, type EventRow } from "./stream-page.js";
+import { agrees, CATALOG, caption, DEADLINE, endSentence, fileBytes, whoseWords, eventRows, filled, inStageOrder, LESSON, menu, MODEL, onLesson, PICTURES, pictureRows, PROFILE, runStream, SAMPLES, sampleText, TERMINAL, type EventRow } from "./stream-page.js";
 
 // A folder of the real bundles the lessons name, each under its model's name.
 const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
@@ -33,7 +33,7 @@ const says = LESSON.says;
 const TWELVE = "One request, twelve messages";
 const STAGES = "Steps that run at the same time";
 const EARLY = "Each step sends the whole document so far";
-const ALICE = LESSON.runs[0].lines.get("sample")?.[0] ?? "";
+const ALICE = SAMPLES[0];
 
 /** A lesson's cell with its backticks taken off. */
 const plain = (cell: string): string => cell.replaceAll("`", "");
@@ -114,18 +114,18 @@ test("One request, twelve messages: what the lesson says the layers hold is in t
     const score = (a: TypedAnnotation): string => (a.probability ?? NaN).toFixed(2);
     const names = layer("turbo:entities").map((a) => ({ word: words(a).replace(/\s+/g, " "), at: span(a)[0], score: score(a) }));
     assert.equal(names.length, 416);
-    says("Of the 416 names, 402 are `Alice`. That step looks words up in a list of 7,342 cities, and `Alice` is on it, a city in Texas.");
+    says("The step `turbo-geo:names` looks words up in a list of 7,342 cities, and `Alice` is on it, a city in Texas. That's why 402 of its 416 names are `Alice`.");
     const alice = names.filter((n) => n.word.toLowerCase() === "alice");
     assert.equal(alice.length, 402);
-    says("so the step gives every name it finds there a **score** between 0 and 1: how often such a name was a place, in texts where people had marked the places.");
+    says("so the step gives every name from the list a **score** between 0 and 1: how often a name used in the same way was a place, in texts where people had marked the places.");
     assert.ok(names.every((n) => Number(n.score) > 0 && Number(n.score) < 1), "every name has a score between 0 and 1");
-    says("Nearly every `Alice` in the book scores 0.15, which is 15 names in 100, because it's also a first name and nothing next to it points to a place.");
+    says("Nearly every `Alice` in the book scores 0.15, because it's also a first name and nothing next to it points to a place. Of every 100 such names in those texts, 15 were places.");
     assert.equal(alice.filter((n) => n.score === "0.15").length, 401);
     // The count behind that score, as the reference gives it.
     const counted = /^\| also a first name, with no evidence \|.*\| (\d+) of (\d+) \| 0\.15 \|$/m.exec(new TextDecoder().decode(readFileSync("docs/grpc-analysis.md")));
     if (!counted) throw new Error("docs/grpc-analysis.md no longer has the count behind the score of a first name");
     assert.equal(Math.round((100 * Number(counted[1])) / Number(counted[2])), 15, counted[0]);
-    says("In *Alice, Texas* it scores 0.94.");
+    says("In *Alice, Texas* it would score 0.94.");
     for (const [said, scored] of [["Alice, Texas", "0.94"], ["Alice was beginning to get very tired.", "0.15"]] as const) {
       let found: string[] = [];
       for await (const { event } of client.analyzeDocumentProgressive({ docId: "lesson", text: said, steps: ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-geo:names"], typedResult: { view: 0, offsets: OffsetMode.UTF8 } })) {
@@ -281,22 +281,22 @@ test("Cancel a call and Give a call a deadline: the page shows the words the les
     says("Run the block a few times and you will probably see both the page's and the workbench's.");
     // Either party may get in first; the end names the one whose words it shows, and both are the lesson's.
     whoseWords(end);
-    // The lesson's own 50 ms, run as a reader runs it a few times: every end that came at the deadline quotes one
+    // The block's own deadline, run as a reader runs it a few times: every end that came at the deadline quotes one
     // of the two messages the lesson names, with its party; neither has to appear.
-    await menu(deadline, "Deadline").selectOption("50");
+    await menu(deadline, "Deadline").selectOption(String(DEADLINE));
     const heard: string[] = [];
     for (let i = 0; i < 12; i++) {
       await runStream(deadline);
-      const at50 = await endSentence(deadline);
-      if (at50.startsWith("All 12 events arrived, ")) heard.push("complete");
-      else heard.push(whoseWords(at50).words);
-      await agrees(deadline, 50);
+      const end = await endSentence(deadline);
+      if (end.startsWith("All 12 events arrived, ")) heard.push("complete");
+      else heard.push(whoseWords(end).words);
+      await agrees(deadline, DEADLINE);
     }
     assert.equal(heard.length, 12, heard.join(", "));
   });
 });
 
-test("Cancel a call: Pride and Prejudice is more than four times as long as the book, and its twelve events bring more than 50 MB", { skip: !BUNDLES }, async () => {
+test("Cancel a call and Give a call a deadline: Pride and Prejudice is more than four times as long as the book, its twelve events bring more than 50 MB, each step's event is several megabytes, and the third picture's count is this book's", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, { width: 1280, height: 900, reducedMotion: "reduce" }, async (_page, { whole }, _errors, stack) => {
     const pride = CATALOG.find((x) => x.title === "Pride and Prejudice")?.file ?? "";
     says("it is more than four times as long, and its twelve events bring more than 50 MB into your browser.");
@@ -306,12 +306,26 @@ test("Cancel a call: Pride and Prejudice is more than four times as long as the 
     const client = createClient(AnalysisService, createConnectTransport({ baseUrl: stack.url, useBinaryFormat: true }));
     let bytes = 0;
     let events = 0;
-    for await (const event of client.analyzeDocumentProgressive({ docId: "lesson", text: sampleText(pride), profile: PROFILE, model: MODEL })) {
-      bytes += toBinary(AnalyzeProgressiveEventSchema, event).length;
+    const copies: number[] = [];
+    const wrote = new Map([["started", "9 steps"]]);
+    for await (const message of client.analyzeDocumentProgressive({ docId: "lesson", text: sampleText(pride), profile: PROFILE, model: MODEL })) {
+      bytes += toBinary(AnalyzeProgressiveEventSchema, message).length;
       events++;
+      if (message.event.case !== "layersReady") continue;
+      const { completedStep, graph, layers } = message.event.value;
+      copies.push(graph.length);
+      wrote.set(completedStep, layers.map((l) => `${l.layer} ${l.items.toLocaleString("en-US")}`).join(", "));
     }
     assert.equal(events, 12);
     assert.ok(bytes > 50e6, `the twelve events carry ${bytes} bytes`);
+    // The deadline's block sends this book, and its picture is a run of it.
+    says("This block sends the longer book, *Pride and Prejudice*,");
+    assert.equal(SAMPLES[2], pride);
+    says("while it is busy reading an event of several megabytes, its timer has to wait.");
+    assert.equal(copies.length, 9);
+    assert.ok(Math.min(...copies) > 2e6, `the nine copies are ${copies.join(", ")} bytes`);
+    const labels = PICTURES[2].filled.filter(([, label]) => label);
+    assert.deepEqual(labels, labels.map(([row]) => [row, wrote.get(row)]), "what the third picture says beside its marks");
   });
 });
 
