@@ -1287,7 +1287,8 @@ In what a release holds:
   `$5000 and up`, `25 kg max`, `$5000+`), a price list's opening price
   (`from $5000`), and bounds in more words before an amount (`upwards of
   $5000`, `cheaper than $5000`, `menos de $5000`, `onder 25 kg`, `unter 25
-  kg`). The amount was an exact value (#5033, #5050).
+  kg`). The amount was an exact value (#5033, #5050). A negation turns the
+  bound after it round: `not at most $50` is more than $50 (#3903).
 - hailo: a run of up to 32 rows takes one pass through the model's
   contexts on a Hailo-8 and two on a Hailo-10H, which encodes each row
   twice. It took two or more, because HailoRT's scheduler starts on the

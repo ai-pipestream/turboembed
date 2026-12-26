@@ -319,6 +319,28 @@ fn a_bound_before_the_amount_counts_in_other_words() {
     ]);
 }
 
+/// A negation turns the bounds every reader shares as well (#3903).
+#[test]
+fn a_negation_turns_the_shared_bounds() {
+    #[rustfmt::skip]
+    check(&[
+        ("en", "not at most $50", &[("not at most $50", Gt, "50 USD")], ""),
+        ("en", "not maximum $50", &[("not maximum $50", Gt, "50 USD")], ""),
+        ("en", "not a maximum of $50", &[("not a maximum of $50", Gt, "50 USD")], ""),
+        ("en", "no minimum of 5 kg", &[("no minimum of 5 kg", Lt, "5 kg")], ""),
+        ("en", "not at least about $50", &[("not at least about $50", Lt, "~50 USD")], ""),
+        ("es", "no como máximo 5 kg", &[("no como máximo 5 kg", Gt, "5 kg")], ""),
+        ("es", "no un mínimo de $50", &[("no un mínimo de $50", Lt, "50 USD")], ""),
+        ("nl", "niet minstens 5 kg", &[("niet minstens 5 kg", Lt, "5 kg")], ""),
+        // The negation is counted once, and joins on its own line only.
+        ("en", "no more than $50", &[("no more than $50", Lte, "50 USD")], ""),
+        ("en", "not over $50", &[("not over $50", Lte, "50 USD")], ""),
+        ("en", "not\nat most $50", &[("at most $50", Lte, "50 USD")], "not"),
+        ("en", "no, at most $50", &[("at most $50", Lte, "50 USD")], "no"),
+        ("en", "not a maximum of effort", &[], "not maximum effort"),
+    ]);
+}
+
 #[test]
 fn words_before_the_amount_that_bound_nothing() {
     #[rustfmt::skip]

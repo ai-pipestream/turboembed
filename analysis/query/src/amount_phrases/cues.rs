@@ -161,7 +161,7 @@ fn ends_with(words: &[&str], phrase: &str) -> Option<usize> {
 pub(super) fn before(words: &[&str]) -> Option<(usize, Says)> {
     let (n, says) =
         BEFORE.iter().filter_map(|&(p, says)| Some((ends_with(words, p)?, says))).max_by_key(|&(n, _)| n)?;
-    let negated = words[..words.len() - n].last().is_some_and(|w| NEGATIONS.contains(w));
+    let negated = words[..words.len() - n].last().is_some_and(|w| is_negation(w));
     match says {
         _ if !negated => Some((n, says)),
         Says::Bound(op) => Some((n + 1, Says::Bound(turned(op)))),
@@ -171,7 +171,9 @@ pub(super) fn before(words: &[&str]) -> Option<(usize, Says)> {
     }
 }
 
-fn turned(op: QueryComparisonOp) -> QueryComparisonOp {
+/// The bound a negation before `op` states: `not at most $50` is more than
+/// $50.
+pub(super) fn turned(op: QueryComparisonOp) -> QueryComparisonOp {
     match op {
         Gt => Lte,
         Gte => Lt,
@@ -191,6 +193,10 @@ pub(super) fn after(words: &[&str]) -> Option<(usize, Says, Then)> {
             (n <= words.len() && phrase.split(' ').eq(words[..n].iter().copied())).then_some((n, says, then))
         })
         .max_by_key(|&(n, _, _)| n)
+}
+
+pub(super) fn is_negation(word: &str) -> bool {
+    NEGATIONS.contains(&word)
 }
 
 pub(super) fn opens_a_part(word: &str) -> bool {

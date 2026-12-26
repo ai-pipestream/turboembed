@@ -195,6 +195,11 @@ impl AmountReader<'_> {
         if let Some(at) = self.rough_before(start).filter(|&at| at >= floor) {
             (start, rough) = (at, true);
         }
+        if !matches!(op, QueryComparisonOp::Eq | QueryComparisonOp::Range)
+            && let Some(at) = self.negation_before(start).filter(|&at| at >= floor)
+        {
+            (start, op) = (at, cues::turned(op));
+        }
         if op == QueryComparisonOp::Eq
             && let Some((at, bound)) = self.bound_before(start, f.span.end).filter(|&(at, _)| at >= floor)
         {
@@ -213,6 +218,15 @@ impl AmountReader<'_> {
         }
     }
 
+    /// The negation right before the bound that starts at byte `at`, unless
+    /// that bound counts one already (`no more than`), and where it starts.
+    /// A bound a sign states (`not < $50`) takes no negation.
+    fn negation_before(&self, at: u32) -> Option<u32> {
+        let (cue, first) = self.words_behind(at, 1).pop()?;
+        let (span, word) = self.words_before(at, 1).pop()?;
+        (cue.start == at && !cues::is_negation(&first) && cues::is_negation(&word)).then_some(span.start)
+    }
+
     /// The bound the words before byte `at` state on the amount that ends
     /// at `end`, and where those words start.
     fn bound_before(&self, at: u32, end: u32) -> Option<(u32, QueryComparisonOp)> {
@@ -220,7 +234,11 @@ impl AmountReader<'_> {
         let strs: Vec<&str> = words.iter().map(|(_, w)| w.as_str()).collect();
         // The shared cues have been read right before the amount. Here
         // they stand before a rough word: `more than about $5000`.
-        let shared = comparison_cue(&strs[strs.len().saturating_sub(3)..]).map(|(n, cue)| (n, cue_op(cue)));
+        let shared = comparison_cue(&strs[strs.len().saturating_sub(3)..]).map(|(n, cue)| {
+            let cue_at = strs.len() - n;
+            let negated = cue_at > 0 && cues::is_negation(strs[cue_at - 1]) && !cues::is_negation(strs[cue_at]);
+            if negated { (n + 1, cues::turned(cue_op(cue))) } else { (n, cue_op(cue)) }
+        });
         let own = cues::before(&strs).and_then(|(n, says)| match says {
             Says::Bound(op) => Some((n, op)),
             Says::From => (!self.range_goes_on(end)).then_some((n, QueryComparisonOp::Gte)),
