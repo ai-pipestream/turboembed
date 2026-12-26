@@ -72,6 +72,9 @@ const PESOS: [Currency; 6] = [code(b"ARS"), code(b"CLP"), code(b"COP"), code(b"C
 pub(super) enum Mark {
     /// This currency and no other.
     Own(Currency),
+    /// This currency by its words, if these are not those of a thing (`$5
+    /// million US players`). So no other source gives it another.
+    Likely(Currency),
     /// One of those that share this sign.
     Shared(char),
     /// One of the [`PESOS`], as its words say.
@@ -139,29 +142,59 @@ pub(super) fn says_dollars(text: &str, span: Span, sign: char) -> bool {
     sign == '$' && (!text[span.range()].contains(sign) || starts_with_dollars(behind(text, span.end as usize)))
 }
 
-/// What each amount of `money` in `text` says. The first one of a range says
-/// what the words behind the second do (`$20 to $30 US`).
+/// What each amount of `money` in `text` says. One end of a range says what
+/// the other does (`$20 to $30 US`, `US$20-$30`).
 pub(super) fn marks(text: &str, money: &Money) -> Vec<Mark> {
     let mark = |(ix, span): (Ix<Money>, Span)| mark(text, span, money.currency[ix.get()]);
     let mut marks: Vec<Mark> = money.spans.iter().map(mark).collect();
+    let span = |i: usize| money.spans.get(Ix::new(i as u32));
+    let of_sign = |mark: Mark, sign: char| match mark {
+        Mark::Own(currency) | Mark::Likely(currency) => shares(sign, currency),
+        Mark::Pesos | Mark::Unread => sign == '$',
+        Mark::Shared(_) => false,
+    };
     for i in (1..marks.len()).rev() {
-        let span = |i: usize| money.spans.get(Ix::new(i as u32));
         if let Mark::Shared(sign) = marks[i - 1]
-            && !matches!(marks[i], Mark::Shared(_))
+            && of_sign(marks[i], sign)
             && text[span(i).range()].starts_with(sign)
             && is_range(text, span(i - 1), span(i))
         {
             marks[i - 1] = marks[i];
         }
     }
+    for i in 1..marks.len() {
+        if let Mark::Shared(sign) = marks[i]
+            && of_sign(marks[i - 1], sign)
+            && is_range(text, span(i - 1), span(i))
+        {
+            marks[i] = marks[i - 1];
+        }
+    }
     marks
 }
 
-/// Whether the amounts on `first` and `second` are the ends of a range.
+/// The verbs of a change of money, each without its end. `to` behind one has
+/// another currency (`She converted $100 to $136 Canadian`).
+const CHANGED: [&str; 4] = ["chang", "convert", "exchang", "swap"];
+
+/// The most bytes before an amount that are looked at for its verb.
+const SENTENCE: usize = 100;
+
+/// Whether the amounts on `first` and `second` are the ends of a range: `$20
+/// to $30`, `$20-$30` and `between $20 and $30`.
 fn is_range(text: &str, first: Span, second: Span) -> bool {
-    let between = text.get(first.end as usize..second.start as usize).unwrap_or_default().trim();
-    let both = || text[..first.start as usize].trim_end().ends_with("between");
-    matches!(between, "to" | "or" | "-" | "\u{2013}" | "\u{2014}") || between == "and" && both()
+    let between = text.get(first.end as usize..second.start as usize).unwrap_or_default();
+    let before = &text[..first.start as usize];
+    let near = &before[before.ceil_char_boundary(before.len().saturating_sub(SENTENCE))..];
+    match between {
+        "-" | "\u{2013}" => true,
+        " to " => {
+            let sentence = near.rsplit(['.', '\n']).next().unwrap_or_default().to_lowercase();
+            !CHANGED.iter().any(|verb| sentence.contains(verb))
+        }
+        " and " => near.trim_end().to_lowercase().ends_with("between"),
+        _ => false,
+    }
 }
 
 /// What the amount on `span` of `text` says, which was read as `currency`.
@@ -218,22 +251,25 @@ pub(super) struct Shown {
     said: Vec<(Span, Currency)>,
     /// The amounts with a bare sign, each with its row and its sign.
     bare: Vec<(Span, usize, char)>,
-    /// The rows of those that are another amount again, in another currency
-    /// (`C$50 million ($38 million)`), each with that currency.
-    again: HashSet<(usize, Currency)>,
+    /// The rows of those that are another amount again (`EUR 50 million ($65
+    /// million)`).
+    again: HashSet<usize>,
+    /// Those whose other amount has a currency with the same sign (`C$50
+    /// million ($38 million)`), each with that currency.
+    not_in: HashSet<(usize, Currency)>,
 }
 
 impl Shown {
     /// Reads the amounts of `money` in `text`, each with its mark.
     pub(super) fn of(text: &str, money: &Money, marks: &[Mark]) -> Shown {
-        let mut shown = Shown { said: Vec::new(), bare: Vec::new(), again: HashSet::new() };
+        let mut shown = Shown { said: Vec::new(), bare: Vec::new(), again: HashSet::new(), not_in: HashSet::new() };
         let mut amounts = Vec::with_capacity(marks.len());
         for (ix, span) in money.spans.iter() {
             amounts.push(Amount { span, row: Some(ix.get()) });
             match marks[ix.get()] {
                 Mark::Own(currency) => shown.said.push((span, currency)),
                 Mark::Shared(sign) => shown.bare.push((span, ix.get(), sign)),
-                Mark::Pesos | Mark::Unread => {}
+                Mark::Likely(_) | Mark::Pesos | Mark::Unread => {}
             }
         }
         if shown.bare.is_empty() {
@@ -249,8 +285,9 @@ impl Shown {
             let currencies = shown.currencies(same);
             for row in same.iter().filter_map(|a| a.row) {
                 if let Mark::Shared(sign) = marks[row] {
+                    shown.again.extend((!currencies.is_empty()).then_some(row));
                     let others = currencies.iter().filter(|&&c| shares(sign, c));
-                    shown.again.extend(others.map(|&currency| (row, currency)));
+                    shown.not_in.extend(others.map(|&currency| (row, currency)));
                 }
             }
         }
@@ -286,7 +323,7 @@ impl Shown {
         if currency == code(b"USD") {
             return Err(Undecided::OnlyUsDollars);
         }
-        if self.again.iter().any(|a| a.1 == currency) {
+        if self.not_in.iter().any(|a| a.1 == currency) {
             return Err(Undecided::SaidTwice);
         }
         let mut bare = self.bare.iter().filter(|b| b.2 == sign);
@@ -295,12 +332,12 @@ impl Shown {
 
     /// Whether the amount in `row` is another one again.
     pub(super) fn is_again(&self, row: usize) -> bool {
-        self.again.iter().any(|a| a.0 == row)
+        self.again.contains(&row)
     }
 
     /// Whether the amount in `row` is one of `currency` said again, and so
     /// not in this currency.
     pub(super) fn is_other_than(&self, row: usize, currency: Currency) -> bool {
-        self.again.contains(&(row, currency))
+        self.not_in.contains(&(row, currency))
     }
 }

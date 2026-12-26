@@ -57,6 +57,7 @@ fn each_open_amount_has_the_reason_of_its_text() {
         ("Australians in Perth paid US$90 and $6.", "open only-us-dollars"),
         ("Australians in Perth paid A$90 ($60).", "open said-twice"),
         ("Australians in Perth paid A$90 ($60). It has $5.", "open said-twice"),
+        ("Australians in Perth paid \u{20AC}50 million ($65 million).", "open said-twice"),
         ("A farmer in Perth paid A$90 for it and $5.", "open places"),
         ("Australians in Perth paid A$90 for it and $5, said the French in France.", "open places"),
         ("Australians in Perth paid A$90 for it and $5, said Canada.", "open other-country CA"),
@@ -93,6 +94,10 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
         ("$500 Mexican pesos", "MXN"),
         ("$20 New Taiwan dollars", "TWD"),
         ("$20 Singaporean dollars", "SGD"),
+        ("$20 US this year", "USD"),
+        ("$5 million US players", "open words"),
+        ("$5 million Australian players", "AUD"),
+        ("$20 NZ", "open words"),
         ("$500 pesos", "open words"),
         ("$20 euros", "open words"),
         ("$20 EUR", "open words"),
@@ -104,9 +109,11 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
         let text = format!("Australians in Perth paid A$90. The hat cost {words}.");
         assert_eq!(last(&text), want, "{words}");
     }
-    assert_eq!(amounts(home("AU"), "It has $20 American and Canadian hats."), ["AUD"]);
+    assert_eq!(amounts(home("AU"), "It has a $20 American and Canadian hat."), ["AUD"]);
     assert_eq!(amounts(home("AU"), "It cost $20 US and $30 Canadian."), ["USD", "CAD"]);
     assert_eq!(amounts(home("AU"), "It cost $20 to $30 US."), ["USD", "USD"]);
+    assert_eq!(amounts(home("AU"), "Oil is US$70-$80 a barrel."), ["USD", "USD"]);
+    assert_eq!(amounts(home("US"), "It cost $100 or $130 Canadian."), ["USD", "CAD"]);
     assert_eq!(amounts(home("MX"), "It cost $500 pesos and 50 dollars."), ["MXN", "open words"]);
 }
 

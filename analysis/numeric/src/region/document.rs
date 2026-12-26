@@ -258,7 +258,7 @@ impl Annotator for DocumentMoneyAnnotator {
                     sources.push_undecided(span, Undecided::Words);
                     continue;
                 }
-                Mark::Pesos => '$',
+                Mark::Likely(_) | Mark::Pesos => '$',
                 Mark::Shared(sign) => sign,
             };
             let at = signs.iter().position(|(of, _)| *of == sign).unwrap_or_else(|| {
@@ -267,8 +267,10 @@ impl Annotator for DocumentMoneyAnnotator {
             });
             let (ranked, why) = &signs[at].1;
             let dollars = says_dollars(text, span, sign);
-            let says = |d: &&Decision| {
-                if mark == Mark::Pesos { is_peso(d.currency) } else { !dollars || !is_peso(d.currency) }
+            let says = |d: &&Decision| match mark {
+                Mark::Likely(currency) => d.currency == currency,
+                Mark::Pesos => is_peso(d.currency),
+                _ => !dollars || !is_peso(d.currency),
             };
             // The home country is a fact, and the others are read from the
             // text.
@@ -277,7 +279,7 @@ impl Annotator for DocumentMoneyAnnotator {
             if let Some(decided) = ranked.iter().find(fits) {
                 money.currency[i] = decided.currency;
                 sources.push(span, decided.source, decided.confidence, decided.mentions);
-            } else if mark == Mark::Pesos || !ranked.is_empty() && !ranked.iter().any(|d| says(&d)) {
+            } else if !matches!(mark, Mark::Shared(_)) || !ranked.is_empty() && !ranked.iter().any(|d| says(&d)) {
                 sources.push_undecided(span, Undecided::Words);
             } else if shown.is_again(i) {
                 sources.push_undecided(span, Undecided::SaidTwice);

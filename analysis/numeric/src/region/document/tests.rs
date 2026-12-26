@@ -278,6 +278,36 @@ fn an_amount_that_is_said_again_is_in_another_currency() {
     assert_eq!(decided(guess, us, Some(evidence(Some("US"), &[]))), ["USD default 0 0", "USD written 1 0"]);
 }
 
+/// The last amount of `text` as its currency, or as why it has none.
+fn why(step: DocumentMoneyAnnotator, text: &str, evidence: Option<CountryEvidence>) -> String {
+    let doc = run(step, text, evidence);
+    let sources = doc.get::<MoneySources>().unwrap();
+    let of = |why: Undecided| match why.country() {
+        Some(country) => format!("{} {country}", why.name()),
+        None => why.name().to_owned(),
+    };
+    sources
+        .undecided
+        .last()
+        .unwrap()
+        .map_or_else(|| doc.get::<Money>().unwrap().currency.last().unwrap().to_string(), of)
+}
+
+/// A currency that the words can say is taken from a home or the text, and not
+/// from the words alone.
+#[test]
+fn a_currency_that_the_words_can_say_needs_another_source() {
+    let home = |code: &str, text: &str| why(step().with_home(Some(country(code))), text, None);
+    for (text, code) in [("It has $5 million US players.", "US"), ("It put $5 million in Canadian funds.", "CA")] {
+        assert_eq!(why(step(), text, nowhere()), "words", "{text}");
+        assert!(home(code, text).starts_with(code), "{text}");
+        assert_eq!([home("AU", text), home("DE", text)], ["words", "words"], "{text}");
+    }
+    let canada = || named(&[("CA", 2, 0)]);
+    assert_eq!(why(step(), "It cost C$5 and has $9 Canadian players.", canada()), "CAD");
+    assert_eq!(why(step(), "It cost C$5 and has $9 US players.", canada()), "words");
+}
+
 #[test]
 fn the_vote_needs_its_names_words_and_share() {
     let bar = VoteBar::default();

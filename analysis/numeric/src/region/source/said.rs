@@ -10,7 +10,8 @@ use crate::scan::boundary_before;
 
 /// The names before `dollars` that say whose they are, the longer first
 /// where one starts or ends with another.
-pub(super) const WHOSE_DOLLARS: [(&str, Currency); 34] = [
+pub(super) const WHOSE_DOLLARS: [(&str, Currency); 37] = [
+    ("AU", code(b"AUD")),
     ("Australian", code(b"AUD")),
     ("Aussie", code(b"AUD")),
     ("Bahamian", code(b"BSD")),
@@ -28,11 +29,13 @@ pub(super) const WHOSE_DOLLARS: [(&str, Currency); 34] = [
     ("Fijian", code(b"FJD")),
     ("Fiji", code(b"FJD")),
     ("Guyanese", code(b"GYD")),
+    ("HK", code(b"HKD")),
     ("Hong Kong", code(b"HKD")),
     ("Jamaican", code(b"JMD")),
     ("Kiwi", code(b"NZD")),
     ("Liberian", code(b"LRD")),
     ("Namibian", code(b"NAD")),
+    ("NZ", code(b"NZD")),
     ("New Zealand", code(b"NZD")),
     ("Singaporean", code(b"SGD")),
     ("Singapore", code(b"SGD")),
@@ -145,7 +148,7 @@ fn in_signs(text: &str, said: &mut Vec<(Span, Currency)>) {
 /// The end of the number that starts at `at`, with the word of its scale,
 /// and whether it is written as an amount is: with such a word, or with a
 /// point or a comma in it.
-fn number(text: &str, at: usize) -> (usize, bool) {
+pub(super) fn number(text: &str, at: usize) -> (usize, bool) {
     let bytes = text.as_bytes();
     let digit = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
     let mut end = at;
