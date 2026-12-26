@@ -10,13 +10,15 @@ use turbo_pii::{Extractor, PiiKind};
 /// The text with its address in brackets: a square with a word that puts
 /// something or somebody there, a word for an address, a flat or a postal
 /// code.
-const SQUARES: [&str; 21] = [
+const SQUARES: [&str; 23] = [
     "Biuro jest przy [pl. Zbawiciela 1].",
     "Spotkajmy si\u{119} na [pl. Bankowym 2] o godzinie 10",
     "Tramwaj jedzie z [pl. Defilad 1] do [pl. Unii Lubelskiej 2].",
     "Na [pl. Zbawiciela 1] jest kino.",
     "Adres: [pl. Wolno\u{15b}ci 7]",
     "Adres zamieszkania: [pl. Wolno\u{15b}ci 7]",
+    "Adres firmy: [pl. Bankowy 3/5], Warszawa",
+    "Nasz adres to [pl. Bankowy 2].",
     "Jan Kowalski, zam. [pl. Wolno\u{15b}ci 7]",
     "Siedziba: [pl. Bankowy 2], Warszawa",
     "[pl. Zbawiciela 1 m. 5]",
@@ -36,8 +38,9 @@ const SQUARES: [&str; 21] = [
 ];
 
 /// `pl.` before a name and a number in Hungarian sentences, the first three
-/// from Wikipedia, and a square that nothing else in the text shows.
-const EXAMPLES: [&str; 15] = [
+/// from Wikipedia, and a square that nothing else in the text shows: the
+/// number of a model has a slash or a hyphen as that of a house has.
+const EXAMPLES: [&str; 18] = [
     "a Boeing nagy rep\u{fc}l\u{151}g\u{e9}peivel (pl. Boeing 747) szemben",
     "m\u{e1}r elterjedtek voltak (pl. IBM 1130, HP 2100 sorozat)",
     "a korai processzorok, pl. Intel 4040 / 8080 / 8085",
@@ -54,6 +57,9 @@ const EXAMPLES: [&str; 15] = [
     "00-950 Warszawa\nIlyen pl. Apollo 11.",
     "pl. Zbawiciela 1",
     "Kino Luna, pl. Zbawiciela 1",
+    "Warszawa, pl. Bankowy 3/5",
+    "Lehet t\u{f6}bb is, pl. Windows 8/10",
+    "A c\u{ed}m m\u{e1}s, pl. Windows 10.",
 ];
 
 fn streets() -> turbo_pii::PiiDetector {

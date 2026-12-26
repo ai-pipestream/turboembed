@@ -1391,10 +1391,13 @@ to a trained head.
     is also `például` ("for example") in Hungarian (`pl. Boeing 747`), so a
     square written `pl.` needs one of these: right before it a word such as
     `przy`, `na`, `z` or `do`, one for where somebody lives or has a seat
-    (`zam.`, `Adres zamieszkania:`, `Siedziba:`) or a word for an address;
-    a flat; or a Polish postal code on its line or at the start of the next
-    (`00-950 Warszawa, pl. Bankowy 3/5`). `pl. Zbawiciela 1` alone is not
-    read; `plac` in full needs none of them.
+    (`zam.`, `Adres zamieszkania:`, `Siedziba:`), or a word for an address
+    there or one word further (`Adres firmy: pl. Bankowy 3/5`); a flat; or a
+    Polish postal code on its line or at the start of the next (`00-950
+    Warszawa, pl. Bankowy 3/5`). `pl. Zbawiciela 1` alone and `Warszawa, pl.
+    Bankowy 3/5` are not read, since the number of a model is written like
+    that of a house (`pl. Boeing 737-800`); `plac` in full needs none of
+    them.
   - Czech and Slovak: a name before or after `ulice` or `ulica`
     (`Hlavná ulica 12`). These need a postal code and a city after the number
     (`Václavské náměstí 1, 110 00 Praha`) or a word such as `adrese` before

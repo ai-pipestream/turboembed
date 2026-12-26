@@ -9,11 +9,13 @@
 //! address before the name; only `ulice` and `ulica` name a street
 //! without. A number of a house may have two parts (`1234/12`, `7/9`).
 
+use turbo_analysis_layers::PiiKind;
+
 use super::address::{capitalized, space};
 use super::street_abroad::{like_a_year, space_before, word, word_before};
 use super::street_north::{Code, called_an_address, counts_nothing, postal_code};
 use crate::text::on_end;
-use crate::window::{is_one_of, words_before};
+use crate::window::{default_labels, is_one_of, words_before};
 
 const MAX_NAME_WORDS: usize = 5;
 
@@ -293,8 +295,11 @@ pub(super) fn find(text: &str, start: usize, at: usize) -> Option<(usize, usize)
     // `pl. Boeing 747` is an example in Hungarian.
     let square = polish.is_some() && text[from..].get(..3).is_some_and(|kind| kind.eq_ignore_ascii_case("pl."));
     let shown = || {
-        let before = words_before(&text[..from], 1);
-        flat.is_some() || before.first().is_some_and(|w| is_one_of(w, &AT_A_SQUARE)) || code_near(text, from, end)
+        // `Adres firmy: pl. Bankowy 3/5` has a word between.
+        let before = words_before(&text[..from], 2);
+        let called = before.iter().any(|w| is_one_of(w, default_labels(PiiKind::StreetAddress)));
+        let at = before.last().is_some_and(|w| is_one_of(w, &AT_A_SQUARE));
+        flat.is_some() || at || called || code_near(text, from, end)
     };
     let sure = (sign == Sign::Street && (!square || shown())) || called_an_address(text, from);
     (coded || (sure && !counted())).then_some((from, end))
