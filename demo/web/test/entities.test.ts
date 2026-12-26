@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { finest, gather, kindSlots, layout, link, sentenceAt, together, type Mention } from "../src/viz/entities.js";
+import { readFileSync } from "node:fs";
+import { PLACE_SCORE, finest, gather, isDoubtful, kindSlots, layout, link, sentenceAt, together, type Mention } from "../src/viz/entities.js";
 
 const m = (text: string, kind: string, start: number, canonical = ""): Mention => ({ start, end: start + text.length, kind, canonical, text });
 
@@ -75,4 +76,21 @@ test("an unrelated node stays clear of the arrow and its label in the chapter gr
   const dx = at[4][0] - a, dy = at[4][1] - b;
   const t = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy)));
   assert.ok(Math.hypot(x - a - t * dx, y - b - t * dy) > 40);
+});
+
+test("a name that the place-name step doubts is of no entity, and the other mentions keep their positions", () => {
+  const all = [{ ...m("Paris", "location", 0), doubtful: true }, m("Paris", "location", 10), m("Oslo", "location", 20)];
+  const { entities, of } = gather(all);
+  assert.deepEqual(entities.map((e) => [e.name, e.mentions]), [["Paris", [1]], ["Oslo", [2]]]);
+  assert.deepEqual(of, [-1, 0, 1]);
+  assert.deepEqual(link([{ subject: 0, object: 2, kind: "near" }, { subject: 1, object: 2, kind: "near" }], of), [{ from: 0, to: 1, kind: "near", support: 1, score: undefined }]);
+  assert.deepEqual(together(all, of, [{ start: 0, end: 8 }, { start: 0, end: 30 }]), [{ from: 0, to: 1, count: 1 }]);
+});
+
+test("only a score of the place-name step below a place's is doubtful", () => {
+  const got = [0.01, 0.79, 0.8, 0.94, 0, undefined].map((p) => isDoubtful("turbo-geo:names", p));
+  assert.deepEqual(got, [true, true, false, false, false, false]);
+  assert.equal(isDoubtful("turbo:gliner", 0.3), false);
+  const crate = new TextDecoder().decode(readFileSync("analysis/layers/src/place_names.rs"));
+  assert.equal(Number(/const PLACE_SCORE: f64 = ([0-9.]+);/.exec(crate)?.[1]), PLACE_SCORE);
 });

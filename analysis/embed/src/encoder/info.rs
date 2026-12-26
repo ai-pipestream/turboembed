@@ -46,6 +46,11 @@ impl Precision {
     }
 }
 
+/// [`EncoderOptions::max_ranges`] for a caller that may put a range on
+/// every token of a run: the session's rows times the tokens of a row,
+/// whatever window the loaded artifact has.
+pub const RANGE_PER_TOKEN: u32 = u32::MAX;
+
 /// Where and how the model runs. A 0 is the default the field names.
 #[derive(Clone, Debug)]
 pub struct EncoderOptions {
@@ -55,8 +60,9 @@ pub struct EncoderOptions {
     pub max_batch: u32,
     /// Tokens per row, special tokens included; 0 is the model's max_seq.
     pub max_seq: u32,
-    /// Ranges per run; 0 is 16 per row, at most one per token. The
-    /// session holds memory for this many vectors.
+    /// Ranges per run; 0 is 16 per row, at most one per token, and
+    /// [`RANGE_PER_TOKEN`] is one per token. The session holds memory for
+    /// this many vectors.
     pub max_ranges: u32,
     /// The threads a CPU session computes on; 0 is the core's default
     /// (`TURBO_CPU_THREADS`, else one per processor). Another device
@@ -140,6 +146,7 @@ pub(super) fn session_desc_for(m: &turbo_model_info, o: &EncoderOptions) -> Resu
     let max_seq = if o.max_seq == 0 { m.max_seq } else { o.max_seq };
     let max_ranges = match o.max_ranges {
         0 => default_ranges(max_batch, max_seq).saturating_mul(o.layers.max(1)).min(max_batch.saturating_mul(max_seq)),
+        RANGE_PER_TOKEN => max_batch.saturating_mul(max_seq),
         n => n,
     };
     let desc = turbo_session_desc {

@@ -18,7 +18,7 @@
 //! A pass on a device that does not answer holds the device until it gives
 //! up, 10 s and more on a Hailo, and other models may share it. So a model
 //! that took long to fail is left alone for [`REST`] times as long, or until
-//! a call to it succeeds.
+//! a call to it succeeds and the calls after that one do too.
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};

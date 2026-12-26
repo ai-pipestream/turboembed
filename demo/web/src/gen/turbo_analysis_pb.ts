@@ -4288,7 +4288,8 @@ export type HeatmapBucketProto = Message<"turbo.result.v1.HeatmapBucketProto"> &
   end: number;
 
   /**
-   * Token/Entity/PiiDensity count distinct source items. Scored lanes use the
+   * Token/Entity/PiiDensity count distinct source items, EntityDensity
+   * without the names below 0.80 of the place-name step. Scored lanes use the
    * signed score with greatest absolute magnitude, ties to lowest item index.
    * Coverage is over the raw byte bin, before display-coordinate snapping.
    * An uncovered raw bin has score 0; scores are not length-weighted averages.
@@ -4299,7 +4300,8 @@ export type HeatmapBucketProto = Message<"turbo.result.v1.HeatmapBucketProto"> &
 
   /**
    * Distinct layer items overlapping the bucket, not fragment count. Multiple
-   * fragments of one item contribute once. Exact mode includes uncovered
+   * fragments of one item contribute once. EntityDensity leaves out the names
+   * below 0.80 of the place-name step, which it doubts. Exact mode includes uncovered
    * ranges; minimap mode retains every requested raw bin, including empty bins.
    *
    * @generated from field: uint32 count = 4;

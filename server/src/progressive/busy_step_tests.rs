@@ -28,7 +28,7 @@ use crate::{Serve, Server};
 const PATIENCE: Duration = Duration::from_secs(120);
 
 /// `bundle` served as `model` on the CPU with one session.
-async fn serve(bundle: PathBuf) -> Server {
+pub(super) async fn serve(bundle: PathBuf) -> Server {
     let runtime = crate::api::Runtime::create().unwrap();
     let cpu = (0..runtime.device_count().unwrap())
         .find(|&index| crate::api::field(&runtime.device_info(index).unwrap().backend) == "cpu")

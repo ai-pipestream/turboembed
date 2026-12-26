@@ -327,8 +327,29 @@ head reads follows from the request, by one rule:
   between two sentences belongs to, is below.
 - **The request does not run `turbo-tagger:words`** (the bundle has no
   split head, or the steps are named one by one without it). The same
-  steps read the search tokens and write `PosTags` (and its `xpos`
-  instance), `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`.
+  steps write `PosTags` (and its `xpos` instance),
+  `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`, a row a
+  search token. They read the punctuation too: each token is one word to
+  them, and each mark between the tokens (the rules below) another, so
+  `The detective followed Fogg, watched him and sent a telegram.` is
+  read with its comma and its full stop, as the heads were trained. No
+  `turbo:words` layer is written. The marks' own tags and lemmas are left
+  out, and the tree on the tokens is the parsed one without the marks, by
+  the rule for dependencies below. This read does not depend on the other
+  steps of the request, so a tag is the same with the dependency step and
+  without it.
+
+  Over the 21,865 words of the test part of UD English EWT r2.18 that are
+  no punctuation, read by the tokens alone and with the marks:
+
+  | Head | Bundle | Tokens alone | With the marks |
+  |---|---|---|---|
+  | Heads of the tree (UAS) | `turbo-en-ewt-deps-modernbert-base-lora16-1` | 0.9195 | 0.9399 |
+  | Heads and relations (LAS) | the same | 0.8882 | 0.9132 |
+  | Universal tags | `turbo-en-ewt-syntax-modernbert-base-1` | 0.9020 | 0.9219 |
+  | Language-specific tags | the same | 0.8944 | 0.9128 |
+  | Morphology, every feature right | the same | 0.9073 | 0.9243 |
+  | Lemmas | the same | 0.9459 | 0.9501 |
 
 The entity, span, relation, coreference and sentence steps read the
 tokens in both cases, and so does the split head itself. A sentence
@@ -337,7 +358,11 @@ rows either way, value for value, and costs no second encoder read; a
 sentence with a split word or a mark is read again by its words, which
 for running text is nearly every sentence. A request that runs the
 tagging steps beside the split step therefore reads such a sentence
-twice, once by its tokens and once by its words.
+twice, once by its tokens and once by its words. So does a request
+without the split step that runs a part-of-speech, morphology, lemma or
+dependency step beside an entity, span, relation, coreference or sentence
+step. Where only the first four kinds run, each sentence is read once for
+all of them.
 
 The marks follow three rules:
 
@@ -346,7 +371,10 @@ The marks follow three rules:
   punctuation or symbol character (Unicode general category `P*` or
   `S*`) is a mark, and a run of one repeated cluster is one mark: `...`,
   `--` and `!!` are a word each, and `."` is two. White space, controls,
-  format characters and a combining mark on its own are no word. A text
+  format characters and a combining mark on its own are no word. A gap
+  gives eight marks at most, its first four and its last four: a longer
+  row is the dot leaders of a table of contents, a ruled line or a row of
+  symbols, and no sentence's punctuation. A text
   with no token has no word. Search is unchanged: `turbo:tokens` holds
   the same tokens as before, and a reader of a token's words never meets
   a mark.
@@ -363,6 +391,21 @@ The marks follow three rules:
   token the search tokenizer cuts where a treebank does not (`U.S` and
   a full stop, where the treebank has `U.S.`) stays cut, and its
   trailing mark is a word of its own.
+
+A sentence may have any length, and a text with no sentence break in it,
+such as a page of JSON, is one sentence. The dependency step parses a
+sentence of up to 640 words, marks counted, in one go. A longer one is
+parsed in pieces of at most 640 words, so time and memory grow with the
+words and no faster. A piece ends after the last mark that ends a sentence
+(`.`, `!`, `?`) in its second half, else after the last comma, semicolon,
+colon, dash or closing bracket there, else at the limit; the last piece has
+at least 160 words. The root of the first piece is the root of the
+sentence, and the roots of the others hang from it as `parataxis` (as the
+best other relation on a head without that one), so every token still has
+its row and the sentence one root. An arc never crosses from one piece to
+another except those. The longest sentence in the 28 Universal
+Dependencies treebanks the heads are trained and measured on has 618
+words, so no figure in this document is of a sentence in pieces.
 
 Readers that index or display search tokens project the word-anchored
 layers onto `Tokens` when no token-anchored layer of the same kind is
@@ -385,8 +428,9 @@ present:
   the token's external or root governor, keeping the projected graph an
   acyclic forest for modality and negation scoping. A mark is no token
   and has no arc in the projection; a word whose head is a mark takes
-  the token of the nearest word above the mark that lies in one, and is
-  a root when there is none.
+  the token of the nearest word above the mark that lies in one. Where
+  there is none, the first token under the root mark is the root and the
+  others under it hang from that token, so a sentence keeps one root.
 - **Document window (`InspectDocumentWindow`)**: a one-word
   `turbo:tokens` item takes its word's `WordPosTags` tag and probability,
   a split token lists its words in order (`form/tag` joined by spaces, or
@@ -474,15 +518,20 @@ When the request runs `turbo-tagger:words`, the steps that read the words
 tokens, and one more read for the rest: the sentences holding a split
 word, each by its word forms, or under a whole-view head the view's
 words as one sequence. The second read is cached for the request like
-the first, so the four word-anchored steps share it.
+the first, so the word-anchored steps share it. Without
+`turbo-tagger:words` the same steps share the read of the sentences that
+hold a punctuation mark. It is a second read only when another head step
+of the request reads the tokens.
 
 The span, relation and coreference steps decode through the tagger
 crate's decoders (`SpanHead`, `RelationHead`, `CorefHead`) and open no
 encoder of their own, so adding a compatible head adds no encoder
-forward: `server/tests/progressive_heads_rows.rs` counts every row the
+forward beyond those two reads:
+`server/tests/progressive_heads_rows.rs` counts every row the
 process's encoders forward over a whole request
 (`turbo_analysis_embed::forwarded_rows`) and finds one head and every
-head equal. Steps run after the tokens they read; the relation and
+head equal, the dependency step's own read counted apart. Steps run
+after the tokens they read; the relation and
 coreference steps after the entities.
 
 `turbo-tagger:heads` in an explicit step list stands for every head step
@@ -669,7 +718,8 @@ dates without a `turbo:temporal` twin (such as `tomorrow` and
   score, conflicting cross-type predictions overlapping a rule span are
   suppressed, and disjoint learned or gazetteer entities (`person`,
   `organization`, `location`) pass through into the default `Entities`
-  layer. `RoundTripDocumentGraph`, `InspectDocumentGraph`,
+  layer. A name of `turbo-geo:names` with a score below 0.80 is in `places`
+  and not in the merged layer. `RoundTripDocumentGraph`, `InspectDocumentGraph`,
   `RoundTripTypedDocument`, `FormatDocument`, and `ProjectSearchDocument`
   round-trip and project all named `Entities` instances and
   `Evidence<Entities>` across `OFFSET_MODE_UTF8`, `OFFSET_MODE_UTF16`, and
@@ -734,7 +784,8 @@ loaded with `LoadBundle` and named by `turbo_pins::require` (set
 are the model-free stages above, then `turbo:subwords`, both model stages
 and `turbo:chunker`. In a request with `turbo:gliner`, GLiNER writes the
 default `Entities` and the place-name gazetteer (`turbo-geo:names`)
-writes the `places` instance beside it (`turbo_kserve::progressive::PLACES`);
+writes the `places` instance beside it (`turbo_kserve::progressive::PLACES`),
+the doubtful names with their low scores too;
 without GLiNER the gazetteer writes the default. Relations and the other
 readers of the default `Entities` read GLiNER's. The served graph is byte-identical to the graph
 `compile_analyzer_with_models` writes in process from the same packages,
@@ -775,6 +826,204 @@ layers bi-directionally back to `ViewId::SOURCE` at their default keys so
 1-to-1 `Ix<L>` alignment with `Vectors<Sentences>`, `Vectors<Chunks>`, and
 `SparseTerms<View>` is preserved across UTF-8, UTF-16, and Unicode code-point
 offset modes.
+
+The place-name step (`turbo-geo:names`, `turbo:entities`) finds the names
+of the bundled gazetteer, cities and towns, with no model. The names are
+also words, first names and single letters, so it writes only those that
+the text writes as names (`turbo_geo::NamePolicy::Prose`), each with a
+score, the entity's `probability` in a typed result: how often a name that
+a text uses like it is a place by the labels of three sets of English
+texts (LitBank, MASC and WNUT 2017).
+
+| what the text makes of the name | example | a place in | score |
+|---|---|---|---|
+| shown as a place | `in Paris`, `Reading, MA` | 503 of 534 | 0.94 |
+| more words than one | `New York` | 439 of 487 | 0.90 |
+| one word with a capital | *Oslo* | 631 of 792 | 0.80 |
+| also a word or a family name, with no evidence | `Reading is fun` | 109 of 492 | 0.22 |
+| the start of an organisation's name | `Boston Globe` | 23 of 124 | 0.19 |
+| also a first name, with no evidence | `Alice left` | 73 of 478 | 0.15 |
+| a person's name | `Lady Warwick` | 1 of 175 | 0.01 |
+
+Where a place's name is a part of an organisation's or a person's, the step
+writes both, the longer name as an entity of its own and the location inside
+it, under the names that the recognizers here use for them:
+
+| entity | example | the same words as a label | shares words with one | score |
+|---|---|---|---|---|
+| `organization` | `Glasgow School of Art` with *Glasgow* (0.19), `University of Leeds` with *Leeds* (0.80) | 109 of 142 | 136 of 142 | 0.77 |
+| `person` | `Lord Halifax` with *Halifax* (0.01), `Jack Lawton` with *Lawton* (0.01) | 99 of 175 | 174 of 175 | 0.57 |
+
+The score is the share with the same words. That of a person is low because
+the labels of MASC leave the title out (*Halifax* in `Lord Halifax`).
+Where a longer name starts and ends is a guess: `London School of
+Economics and Political Science` is cut short before *and*, `London School
+of Hygiene & Tropical Medicine` before the mark, and `President George
+Washington Bridge` gives the person `President George Washington`. Quotation
+marks and apostrophes at its end are no part of it.
+An entity's tokens are those that its name is in. In *London's bridges* the
+span is that of *London*, and its token is *London's*, which is one word to
+the tokenizer.
+**The step is no name finder**: it reports an organisation or a person only
+where the name of a gazetteer place stands inside theirs, so most of those in
+a text are missing. `turbo:gliner` or `turbo-tagger:entities` finds names of
+all kinds.
+
+A location of 0.80 or more (`turbo_geo::PLACE_SCORE`) is a place. The names
+below it, which are the doubtful places and every organisation and person,
+are for a caller that decides for itself, and the server's own readers that
+take an entity for sure leave them out: the entities that
+`turbo-namefind:rule-entities` merges, `turbo:concepts`,
+`turbo:zero-shot-relations`, `turbo-tagger:relations`, `turbo-tagger:coref`
+(where such a name is a chain by itself), the search projection, the
+entity lane of the heatmap, the TSV and CSV formats, which have no column
+for a score, and the ontology trainer. Do the same before you give the
+locations of a result to `turbo_geo::GeocodeAnnotator` and
+`turbo_geo::DocumentRegionAnnotator`: the two take every location at face value and do not look at its score, so the
+family name in `Kevin Windsor` would vote for Canada. The crate's
+`turbo_geo::NameAnnotator` writes only the names of 0.80 or more unless
+`with_both_readings` is called, as this step does. The rustdoc of that
+method lists the other readers in the crates that take every entity for
+certain, such as the entity linker.
+
+The scores say how sure the reading is and not which of the world's places
+of that name is meant. They come from English texts that the rules were
+written with, so on other texts the shares can be lower, and in other
+languages they are a guide only. In the short messages of WNUT 2017 the
+least sure of the places, one word with a capital, is one in 62 of 120
+(0.52), against 0.84 in LitBank and 0.85 in MASC.
+
+The counts in the two tables above can be repeated:
+`analysis/query/examples/place_name_scores.rs` reads the folders of the
+three sets and prints them.
+
+| texts | revision | place | person | organisation |
+|---|---|---|---|---|
+| LitBank, 100 texts | commit `3e50db0f` | *GPE*, *LOC*, *FAC* | *PER* | *ORG* |
+| MASC, 390 documents, without Twitter | 3.0.0 | `location` | `person` | `org` |
+| WNUT 2017, 5,690 messages | commit `e52a2d2a` | `location` | `person` | `group`, `corporation` |
+
+A place counts as one when a label of a place has all of its words inside.
+An organisation or a person has the same words as a label when the two spans
+are equal, and shares words when they have a character in common.
+
+A name is read as a place by these rules:
+
+- a name starts with a capital, and a name of one word has three letters
+  or more: `a nice day for reading` and `20 C` hold no place;
+- a name of one word that is also a common word or a common first or
+  family name (*Reading*, *Nice*, *Austin*, *Florence*) needs evidence:
+  - before it, a word such as `in`, `near` or `from`, `moved to`,
+    `welcome to`, `landed at` and the like, or `the city of`, `the port
+    of`, `the mayor of`;
+  - after it, a country or a US state (`Reading, MA`, `Denver
+    (Colorado)`), a word such as `police`, `airport` or `suburbs` (`the
+    Phoenix police`), or what a city is said to be (`Sofia is the capital
+    of Bulgaria`, `Alice is a city in Texas`);
+  - a place next to it in a list (`Boston, Austin and Phoenix`) or a route
+    (`the train from Rome to Florence was late`). After `and` a first name
+    counts where the list ends with it, and not where the sentence goes on:
+    `Boston and Alice went home` and `offices in Denver and Austin are open`
+    look the same, so *Austin* has a low score there;
+  - for a name that is a word and no first or family name, `went to`,
+    `visited` or `at` before it (`He went to Shanghai`, and not `She went
+    to Alice` or `He visited Castro`), when the name does not go on (`at
+    Mobile World Congress`) and nobody is looked, shouted or aimed at
+    (`They fired at Reading`, `good at Reading`);
+  - for eight large cities that are seldom a person's name (Houston,
+    Dallas, Denver, Sydney and the like), such evidence anywhere in the
+    text, unless it also gives the name to a person (`Whitney Houston`);
+- any other name of one word needs the same evidence at the start of a
+  sentence or after a mark when the text also writes the word in lower
+  case, in any language (`Tak for det. Mange tak!`);
+- a name that starts the name of an organisation is no place by itself
+  (score 0.19):
+  words with a capital follow it, one of them a word for a newspaper (one
+  of the first two), or for a school, a company or a public body (one of
+  the first three): `the New York Times`, `Columbia University`, `Dover
+  High School`, `the Boston Symphony Orchestra`. `New York City` and
+  `Marion County` keep theirs. Right after a word such as `in` only the
+  next word counts, so `In Detroit Ford Motor Company announced` has
+  Detroit and `in London University` has no place. A tab or more than one
+  space ends the name, and so does the name of the next field (`City:
+  London Company: Acme`). Over a line break the name goes on inside a
+  sentence, and not after a place by itself on its line or in its field,
+  or where the next line starts a sentence (`He lives in London`, then
+  `University fees rose`);
+- a name of one word right after a title or a first name on its line is a
+  person's and has the score 0.01 (`Lady Warwick`, `Mr. Ogden`, `Jack Lawton`), and wherever else
+  the text has it, it needs the evidence above, unless the text also shows
+  it as a place (`in Warwick`). It stays a place
+  - before a state or a country (`1 Science Dr Boston, MA`), but not before
+    a degree, which needs a ZIP Code to be a state (`Jack Ogden, MD`);
+  - when the title or first name ends a longer name or stands for an
+    office (`450 Harbor Dr. Chicago`, `Burger King London`, `Department of
+    Justice Boston`). *Mr.*, *Lady*, *Sir* and ten more titles end no such
+    name and count after any word (`In 2019 Mr. Ogden left`). The others,
+    and first names, count after a word in lower case, a mark, one of the
+    words that a sentence starts with, a date, a rank (`Prime Minister
+    Ogden`) or a job (`Coach Jack Lawton`), which
+    `analysis/geo/src/names/prose/person.rs` lists;
+  - after a first name that is also a word, in English or another language
+    (`Park Lane London`, `Von Hamburg bis Bremen`, and so `Ben Lawton`,
+    listed in `analysis/geo/src/names/prose/not_first_names.txt`), or a
+    place of the gazetteer (`the Sydney Melbourne route`);
+  - elsewhere in the text, when it is a city of 500,000 people or more
+    after a title or a first name alone (`Miss London smiled. London is
+    big.`, `The Hilton Berlin opened. Berlin grows.`). After both it is a
+    person's in all the text, at one mention (`Mr. Jack Oslo came. Oslo
+    left.`) or at two (`Jack Oslo came. Mr. Oslo left.`), and so the
+    second *Amsterdam* of `The Sir Albert Amsterdam opened. Amsterdam
+    grows.` is lost at 0.80. After *Queen*, *King*, *Lord*, *Prince* or
+    *Princess* and a first name such a city is a place there too, since
+    ships and inns have those names (`Queen Mary London`).
+
+  Hotels, shops and firms have first names, so after `Jack London wrote
+  it.` and no title a later *London* by itself is a place with 0.80,
+  though it may be the writer;
+- in a line with no capital at all, a name of one word needs the evidence
+  above, or `to` before it (`i moved to austin, texas`, `from london to
+  paris`). So does a name made of ordinary words (`i live in little rock`,
+  not `by the little rock`), since most lines of a paragraph with hard
+  line breaks have no capital either, and so does one that is also a
+  phrase of another language or a person's name (`terre haute`, `prince
+  george`). A name that starts with an article of Spanish or French, or is
+  a word of another language, needs it from English words: `i live in la
+  paz` has the city, and `vive en la paz` and `en paro` have none. Five
+  that Italian, German or Dutch write after their own `in` need a state or
+  a country (`nome, alaska`, not `i live in nome`; Alta, Potenza, Salto and
+  Tete are the others). Any
+  other name of more words is found as it is (`my sister lives in new
+  york`), but not after `a` (`a new york minute`). A common word needs more
+  than `in` or `from`, so `in nice weather` and `skills in reading` hold no
+  place, and `reading, pennsylvania` does. `the boston globe` is a
+  newspaper here as well;
+- a name also ends before a possessive `'s` (`Oslo's harbour`).
+
+A name that needs evidence and has none is doubtful, large city or not
+(`Sydney hosted the games`, `Mecca and Medina`), with the score 0.22, or
+0.15 when it is a first name. The step still takes a rare family name for
+the place where the text has no title or first name with it, and the place
+that starts the name of a team (`the Chicago Bulls`), which no common word
+gives away. A learned entity step tells those apart. A rule that lowers a score is kept narrow, since a person
+with the score of a place costs less than a city without it. More cases
+that the words do not settle:
+
+- a place after a first name has the score of a person where the place is
+  meant, as in the names of companies, ships and hospitals (`Elizabeth
+  Arden Warwick`, `Queen Mary Dover`) and in `I told Jack Warwick was cold`, and so is the
+  same name in the rest of a text that shows it as a place nowhere. In
+  such a text `through` is no evidence, so `we drove through Warwick` is
+  read as the person too;
+- a title makes a person of any place of one word (`Miss London Crowned`);
+- a headline that writes every word with a capital can look like the name
+  of an organisation (`Flights To London Post Record Delays`), and a place
+  before the word for a school or a company has the low score where the
+  school is just one in that place (`London School Closed By Snow`, `She is from
+  Boston School district`);
+- a line without capitals has the place in names that are most often one
+  (`rio grande`, `belo horizonte`, `st paul wrote letters`), and in `the
+  new london` and the like.
 
 Several steps match text as written and so read the cased view: the
 rule sentence step (`turbo-sentdetect:rules`), the place-name step
@@ -2114,8 +2363,8 @@ and detector lists, with a typed `PolicyError` naming the field.
   names a key registered with `--pii-encryption-key`. An `ff1` alphabet
   that cannot hold a character every value of the rule's kind has is
   refused when the policy loads: the digit alphabet on `email`, `url`,
-  `iban`, `bic`, `eth-address`, `aws-access-key`, `es-dni`, `es-nie` or
-  `github-token`, and the upper case alphabet on `github-token`. Any other
+  `iban`, `bic`, `eth-address`, `aws-access-key`, `es-dni`, `es-nie`,
+  `it-codice-fiscale` or `github-token`, and the upper case alphabet on `github-token`. Any other
   mention FF1 cannot take fails the rewrite. A server without the feature
   does not know either arm, so the
   policy is refused, or the entry masked and flagged under

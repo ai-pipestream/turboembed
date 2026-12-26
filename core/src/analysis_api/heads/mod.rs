@@ -409,7 +409,7 @@ impl BundleHeads {
             out.words = Some(split_sequences(t, &of(t.spec().word_pooling, t.taps()), sequences)?);
         }
         if let Some((p, _)) = deps {
-            out.dependencies = Some(parse_sequences(p, &of(p.spec().word_pooling, p.taps()))?);
+            out.dependencies = Some(parse_sequences(p, &of(p.spec().word_pooling, p.taps()), sequences)?);
         }
         if let Some((l, pos_tagger)) = lem {
             let (own, taps) = (l.spec().word_pooling, l.taps());

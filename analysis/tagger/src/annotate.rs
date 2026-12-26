@@ -17,6 +17,7 @@ use turbo_analysis::{Error, Execution, Ix, IxRange, Layer as _, ModelRef, Span, 
 use turbo_analysis_embed::EncoderOptions;
 use turbo_analysis_layers::{Entities, PosTags, Sentences, Subwords, Tag, Tokens};
 
+use crate::multi::{marked_words, read_marked, tags_on_tokens};
 use crate::words::WordEncoder;
 
 /// One head and the encoder that feeds it.
@@ -220,7 +221,9 @@ impl HeadRunner {
         Ok(out)
     }
 
-    /// The tag of every token of the view, by `head`'s labels.
+    /// The tag of every token of the view, by `head`'s labels. A sentence
+    /// is tagged with the punctuation its tokens leave out, as the head was
+    /// trained, and the marks' tags are left out (`multi/marks.rs`).
     pub fn pos_tags(
         &self,
         view: &View,
@@ -230,6 +233,16 @@ impl HeadRunner {
         tagset: &Arc<TagSet>,
     ) -> Result<PosTags, String> {
         let seqs = Self::sequences(view, tokens, sentences)?;
+        if let Some(marked) = marked_words(view, tokens)? {
+            let pooling = self.tagger.spec().word_pooling;
+            let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
+            let read = read_marked(&mut words, view, tokens, &marked, &seqs, subwords, &[pooling])?;
+            drop(words);
+            let decoded =
+                decode_with(&self.tagger, read.features(pooling)?, &read.forms, None).map_err(|e| e.to_string())?;
+            let (tags, prob) = tags_of(read.count, &read.seqs, &decoded).ok_or_else(|| outside("word"))?;
+            return Ok(tags_on_tokens(&marked, &tags, &prob, tagset));
+        }
         let decoded = self.decode_tokens(view, tokens, &seqs, subwords)?;
         pos_layer(tokens, &seqs, &decoded, tagset)
     }

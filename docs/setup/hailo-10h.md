@@ -53,7 +53,7 @@ files and a reboot are the whole firmware update.
    ```
    This installs `libhailort.so.5.5.0`, the headers and `hailortcli`. It
    installs no Python bindings (`hailo_platform`). The Rust
-   [DeBERTa capture tool](../hailo.md#gliner-small-v21-encoder)
+   [DeBERTa capture tool](../hailo.md#fitting-a-gliner-package-to-its-hef)
    runs with this installation. A script that still needs the bindings
    can have them in a virtual environment: `pip install .` in
    `hailort/libhailort/bindings/python/platform` of the same checkout

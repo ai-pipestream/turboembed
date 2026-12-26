@@ -58,6 +58,7 @@ pub use pii_plan::PiiPlan;
 pub use pii_risk::{
     PiiRisk, PiiRiskKind, PiiRiskLevel, PiiSeverity, PiiSeverityTable, PiiSuggestedRewrite, confidence_weight,
 };
+pub use place_names::{PLACE_NAMES, PLACE_SCORE, least_entity_score};
 pub use quality::{
     GrammarCategory, GrammarCheckWork, GrammarChecker, GrammarDiagnostic, GrammarDiagnostics,
     MAX_DIAGNOSTIC_REPLACEMENTS, MAX_RULE_ID_BYTES, QualityFlags, QualityMetrics, QualityPredicate, SpanQuality,
@@ -192,6 +193,7 @@ mod pii_candidates;
 mod pii_edits;
 mod pii_plan;
 mod pii_risk;
+mod place_names;
 mod predicate;
 mod project;
 mod quality;

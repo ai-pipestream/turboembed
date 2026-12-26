@@ -1,0 +1,24 @@
+MASKED	Visa *********2222, Amex **** ****** *0005, Diners **********5904, Maestro ************8453 and **************0126.
+Serials 356938035643809, 411111111111116 and 41111111111113 are no cards.
+
+MASK_ALL	Visa #############, Amex #################, Diners ##############, Maestro ################ and ##################.
+Serials 356938035643809, 411111111111116 and 41111111111113 are no cards.
+
+REWRITE	pseudonymize	OK	Visa CARD-1, Amex CARD-2, Diners CARD-3, Maestro CARD-4 and CARD-5.
+Serials 356938035643809, 411111111111116 and 41111111111113 are no cards.
+
+LABEL	pseudonymize	5	18	5	11	CARD-1
+LABEL	pseudonymize	25	42	18	24	CARD-2
+LABEL	pseudonymize	51	65	33	39	CARD-3
+LABEL	pseudonymize	75	91	49	55	CARD-4
+LABEL	pseudonymize	96	114	60	66	CARD-5
+REWRITE	hmac	OK	Visa CARD-dc5baaf61c5c8cad, Amex CARD-424d00cbff9beb2f, Diners CARD-61108ba662fc99ff, Maestro CARD-8b3eca26db3547c0 and CARD-c969f28e47bcc6dc.
+Serials 356938035643809, 411111111111116 and 41111111111113 are no cards.
+
+LABEL	hmac	5	18	5	26	CARD-dc5baaf61c5c8cad
+LABEL	hmac	25	42	33	54	CARD-424d00cbff9beb2f
+LABEL	hmac	51	65	63	84	CARD-61108ba662fc99ff
+LABEL	hmac	75	91	94	115	CARD-8b3eca26db3547c0
+LABEL	hmac	96	114	120	141	CARD-c969f28e47bcc6dc
+AUDIT	card	5	5	CARD-dc5baaf61c5c8cad, CARD-424d00cbff9beb2f, CARD-61108ba662fc99ff
+AUDIT_REPORT	card: 5 mentions, 5 distinct [CARD-dc5baaf61c5c8cad, CARD-424d00cbff9beb2f, CARD-61108ba662fc99ff]

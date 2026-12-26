@@ -301,7 +301,7 @@ async fn learned_sentences_word_splits_and_coreference_share_the_whole_view_read
         .add(GroupStep::<PosTags>::new(group.clone()))
         .add(GroupStep::<Words>::new(group.clone()))
         .add(SpanStep { group: group.clone() })
-        .step(Bound::new(CorefStep { group: group.clone() }).write(1, COREF_INSTANCE))
+        .step(Bound::new(CorefStep { group: group.clone(), least: 0.0 }).write(1, COREF_INSTANCE))
         .build()
         .unwrap();
     let mut docs = vec![Document::new(DOC)];

@@ -1,0 +1,847 @@
+{
+ "date": "2026-12-25",
+ "chips": {
+  "Hailo-10H": {
+   "board": "Raspberry Pi 5 Model B",
+   "hailort": "5.5.0",
+   "firmware": "5.5.0",
+   "compiler": "Dataflow Compiler 5.5.0",
+   "compiler_image": "sha256:bc8b5c1a2cec89c24769300e75dc7f6b87982d476ae655e4e345bfaa3c0dffcb"
+  },
+  "Hailo-8": {
+   "board": "Raspberry Pi Compute Module 5",
+   "hailort": "4.23.0",
+   "firmware": "4.23.0",
+   "compiler": "Dataflow Compiler 3.34.0",
+   "compiler_image": "sha256:5e2421674a6ecb87222330adb3580aa100ec0bf5e566eca905ea03c1c2638998"
+  }
+ },
+ "calibration": "default compiler optimization, --outliers split",
+ "corpus": "640 packed windows of Alice in Wonderland and the US Constitution, 512 for the fit, 64 to choose the epoch, 64 for the test",
+ "encoders": {
+  "small_v2_5_32_hailo10h": {
+   "checkpoint": "gliner-community/gliner_small-v2.5",
+   "revision": "f227d3cd637bd4e6757ae143935316d062393341",
+   "window": 32,
+   "chip": "Hailo-10H",
+   "hef_sha256": "1b897800613b21d92436c629f71821b14337177dc5863f3348a4cabcaabe057c",
+   "encoder_manifest_sha256": "6b0e95e15d74eaeba74aec150ed0480722d4e8870ea1f16c092b3a8ffd016e1c",
+   "gliner_json_sha256": "8a1d791d309a4fdc58265762abd5b1a43997e6de4b4586d803a04de77cd2fa83",
+   "contexts": 12,
+   "frames_per_second": 91.02,
+   "states": {
+    "windows": 640,
+    "tokens": 18141,
+    "token_cosine_mean": 0.9942,
+    "token_cosine_1_percent": 0.9862,
+    "token_cosine_lowest": 0.9715,
+    "window_cosine_lowest": 0.9839,
+    "relative_error": 0.1093
+   },
+   "states_sha256": "f94964850276aba88a14684979205e79366a371b6cae991789bb7e161fac9d81",
+   "fit": {
+    "train_windows": 512,
+    "validation_windows": 64,
+    "test_windows": 64,
+    "test_spans": {
+     "both": 52,
+     "hailo": 54,
+     "cpu": 59
+    }
+   },
+   "ten_texts": {
+    "encoder_ms": {
+     "hailo": {
+      "p50": 21.01,
+      "p95": 21.59,
+      "mean": 21.06
+     },
+     "cpu": {
+      "p50": 46.45,
+      "p95": 49.82,
+      "mean": 46.69
+     }
+    },
+    "whole_call_ms": {
+     "hailo": {
+      "p50": 54.24,
+      "p95": 68.09,
+      "mean": 57.03
+     },
+     "cpu": {
+      "p50": 80.88,
+      "p95": 83.94,
+      "mean": 81.26
+     }
+    },
+    "states": {
+     "count": 148,
+     "cosine_mean": 0.9935,
+     "cosine_lowest": 0.9851,
+     "largest_difference": 1.89
+    },
+    "largest_logit_difference": 3.524,
+    "entities": {
+     "both": 30,
+     "cpu_only": 0,
+     "hailo_only": 0
+    }
+   }
+  },
+  "small_v2_1_64_hailo10h": {
+   "checkpoint": "urchade/gliner_small-v2.1",
+   "revision": "4e091416cf7c3481db542c2a3d26156916f3a47f",
+   "window": 64,
+   "chip": "Hailo-10H",
+   "hef_sha256": "ed809a5068d2e40c2b3cceb806d42b474e1c6a94ba13cfd22ecb7acde636dac3",
+   "encoder_manifest_sha256": "d0c34eab926711db18c37331a73ab72b821a253a5246a99441a040f4f1ac0c68",
+   "gliner_json_sha256": "fe0d948c64269ee230f34159e1f9bf77137c5875f69c18091039cd90b96d9670",
+   "contexts": 12,
+   "frames_per_second": 88.21,
+   "states": {
+    "windows": 640,
+    "tokens": 33908,
+    "token_cosine_mean": 0.9926,
+    "token_cosine_1_percent": 0.9817,
+    "token_cosine_lowest": 0.9464,
+    "window_cosine_lowest": 0.9864,
+    "relative_error": 0.124
+   },
+   "states_sha256": "130fd4f23b0060d4e5793fc7866697a4400c8cbd0c101cd1d5374d0e46368f81",
+   "fit": {
+    "train_windows": 512,
+    "validation_windows": 64,
+    "test_windows": 64,
+    "test_spans": {
+     "both": 110,
+     "hailo": 113,
+     "cpu": 113
+    }
+   },
+   "ten_texts": {
+    "encoder_ms": {
+     "hailo": {
+      "p50": 23.94,
+      "p95": 24.04,
+      "mean": 23.84
+     },
+     "cpu": {
+      "p50": 51.62,
+      "p95": 56.21,
+      "mean": 52.24
+     }
+    },
+    "whole_call_ms": {
+     "hailo": {
+      "p50": 42.42,
+      "p95": 44.06,
+      "mean": 42.57
+     },
+     "cpu": {
+      "p50": 70.71,
+      "p95": 105.6,
+      "mean": 77.7
+     }
+    },
+    "states": {
+     "count": 154,
+     "cosine_mean": 0.9903,
+     "cosine_lowest": 0.964,
+     "largest_difference": 3.479
+    },
+    "largest_logit_difference": 7.053,
+    "entities": {
+     "both": 32,
+     "cpu_only": 0,
+     "hailo_only": 2
+    }
+   }
+  },
+  "multi_v2_1_32_hailo10h": {
+   "checkpoint": "urchade/gliner_multi-v2.1",
+   "revision": "443d26d654e0324125a96bebd8e796c14ff2efe6",
+   "window": 32,
+   "chip": "Hailo-10H",
+   "hef_sha256": "d0d20b08277825bda5950a459ca663b936782871e8d86d8afd332de4d662f8cc",
+   "encoder_manifest_sha256": "456b37325f1923afb0dce4be685674d3ed0743617ed639ec82eb19dfad44c79b",
+   "gliner_json_sha256": "93e2dc22da34088470a909ef72fed22c62b25a54cb82f799d966dea178c25689",
+   "contexts": 25,
+   "frames_per_second": 50.95,
+   "states": {
+    "windows": 640,
+    "tokens": 18850,
+    "token_cosine_mean": 0.983,
+    "token_cosine_1_percent": 0.9471,
+    "token_cosine_lowest": 0.6876,
+    "window_cosine_lowest": 0.9639,
+    "relative_error": 0.1858
+   },
+   "states_sha256": "e240801ae185c7e5209a466cbd9f8d9c3cc447e8cd59e1ec9dcc08ba39bcbfa9",
+   "fit": {
+    "train_windows": 512,
+    "validation_windows": 64,
+    "test_windows": 64,
+    "test_spans": {
+     "both": 46,
+     "hailo": 51,
+     "cpu": 51
+    }
+   },
+   "ten_texts": {
+    "encoder_ms": {
+     "hailo": {
+      "p50": 40.26,
+      "p95": 41.03,
+      "mean": 40.33
+     },
+     "cpu": {
+      "p50": 93.14,
+      "p95": 136.44,
+      "mean": 101.09
+     }
+    },
+    "whole_call_ms": {
+     "hailo": {
+      "p50": 52.04,
+      "p95": 53.56,
+      "mean": 52.16
+     },
+     "cpu": {
+      "p50": 104.06,
+      "p95": 106.74,
+      "mean": 104.37
+     }
+    },
+    "states": {
+     "count": 144,
+     "cosine_mean": 0.9826,
+     "cosine_lowest": 0.9013,
+     "largest_difference": 3.463
+    },
+    "largest_logit_difference": 5.061,
+    "entities": {
+     "both": 30,
+     "cpu_only": 1,
+     "hailo_only": 0
+    }
+   }
+  },
+  "small_v2_5_32_hailo8": {
+   "checkpoint": "gliner-community/gliner_small-v2.5",
+   "revision": "f227d3cd637bd4e6757ae143935316d062393341",
+   "window": 32,
+   "chip": "Hailo-8",
+   "hef_sha256": "4ca92e50395b99fc38621676da849dcc82a62929359a05c545a2d9af80cd23d4",
+   "encoder_manifest_sha256": "d4c87a528c6465e45a72f7b5981b3d68ea9a4db69b672f4bf3289a5f65f983f9",
+   "gliner_json_sha256": "8a1d791d309a4fdc58265762abd5b1a43997e6de4b4586d803a04de77cd2fa83",
+   "contexts": 8,
+   "frames_per_second": 16.58,
+   "frames_per_second_batch_8": 106.78,
+   "states": {
+    "windows": 640,
+    "tokens": 18141,
+    "token_cosine_mean": 0.9795,
+    "token_cosine_1_percent": 0.9539,
+    "token_cosine_lowest": 0.8796,
+    "window_cosine_lowest": 0.9665,
+    "relative_error": 0.2059
+   },
+   "states_sha256": "25719428364ddcf041968bc7e7308a32b075bc254751539a5afc361c0bd2e1bf",
+   "fit": {
+    "train_windows": 512,
+    "validation_windows": 64,
+    "test_windows": 64,
+    "test_spans": {
+     "both": 52,
+     "hailo": 54,
+     "cpu": 59
+    }
+   },
+   "ten_texts": {
+    "encoder_ms": {
+     "hailo": {
+      "p50": 60.24,
+      "p95": 60.27,
+      "mean": 60.24
+     },
+     "cpu": {
+      "p50": 45.47,
+      "p95": 54.75,
+      "mean": 46.3
+     }
+    },
+    "whole_call_ms": {
+     "hailo": {
+      "p50": 84.01,
+      "p95": 86.44,
+      "mean": 84.68
+     },
+     "cpu": {
+      "p50": 78.63,
+      "p95": 107.46,
+      "mean": 84.95
+     }
+    },
+    "states": {
+     "count": 148,
+     "cosine_mean": 0.979,
+     "cosine_lowest": 0.9575,
+     "largest_difference": 3.491
+    },
+    "largest_logit_difference": 5.977,
+    "entities": {
+     "both": 30,
+     "cpu_only": 0,
+     "hailo_only": 0
+    }
+   }
+  },
+  "small_v2_1_64_hailo8": {
+   "checkpoint": "urchade/gliner_small-v2.1",
+   "revision": "4e091416cf7c3481db542c2a3d26156916f3a47f",
+   "window": 64,
+   "chip": "Hailo-8",
+   "hef_sha256": "7b72d106c9987a0d5b1204c7c480dca77eecb01a7c97614c1108513bc333fba4",
+   "encoder_manifest_sha256": "50c537477edfa493d185d6c4a270dee90128b28833cba4165bf5d4ab89fdc116",
+   "gliner_json_sha256": "fe0d948c64269ee230f34159e1f9bf77137c5875f69c18091039cd90b96d9670",
+   "contexts": 8,
+   "frames_per_second": 13.19,
+   "frames_per_second_batch_8": 72.23,
+   "states": {
+    "windows": 640,
+    "tokens": 33908,
+    "token_cosine_mean": 0.9724,
+    "token_cosine_1_percent": 0.9345,
+    "token_cosine_lowest": 0.8576,
+    "window_cosine_lowest": 0.9567,
+    "relative_error": 0.2377
+   },
+   "states_sha256": "2478140ca9bedd5c0d64692c6b8c574f1b0606aee5c5d5773ab9642558d2d3f3",
+   "fit": {
+    "train_windows": 512,
+    "validation_windows": 64,
+    "test_windows": 64,
+    "test_spans": {
+     "both": 102,
+     "hailo": 113,
+     "cpu": 113
+    }
+   },
+   "ten_texts": {
+    "encoder_ms": {
+     "hailo": {
+      "p50": 75.61,
+      "p95": 75.65,
+      "mean": 75.61
+     },
+     "cpu": {
+      "p50": 50.37,
+      "p95": 69.07,
+      "mean": 54.06
+     }
+    },
+    "whole_call_ms": {
+     "hailo": {
+      "p50": 85.71,
+      "p95": 87.42,
+      "mean": 84.59
+     },
+     "cpu": {
+      "p50": 68.62,
+      "p95": 84.82,
+      "mean": 69.8
+     }
+    },
+    "states": {
+     "count": 154,
+     "cosine_mean": 0.9734,
+     "cosine_lowest": 0.9366,
+     "largest_difference": 4.784
+    },
+    "largest_logit_difference": 3.775,
+    "entities": {
+     "both": 31,
+     "cpu_only": 1,
+     "hailo_only": 1
+    }
+   }
+  },
+  "multi_v2_1_32_hailo8": {
+   "checkpoint": "urchade/gliner_multi-v2.1",
+   "revision": "443d26d654e0324125a96bebd8e796c14ff2efe6",
+   "window": 32,
+   "chip": "Hailo-8",
+   "hef_sha256": "08d2cec025ec442a3692870fec6d4129d35ff7921687bd2b3a107a3bcb888c7d",
+   "encoder_manifest_sha256": "ccc8145d84973c2f5ca42f863aea2e20bc8b91fce64795de25e70a497348bcfb",
+   "gliner_json_sha256": "93e2dc22da34088470a909ef72fed22c62b25a54cb82f799d966dea178c25689",
+   "contexts": 14,
+   "frames_per_second": 8.39,
+   "frames_per_second_batch_8": 51.82,
+   "states": {
+    "windows": 640,
+    "tokens": 18850,
+    "token_cosine_mean": 0.9702,
+    "token_cosine_1_percent": 0.9148,
+    "token_cosine_lowest": 0.6458,
+    "window_cosine_lowest": 0.9151,
+    "relative_error": 0.2473
+   },
+   "states_sha256": "c7fc535c51f403f26356368d057017ab1074242609c4b6a7084e30179f684411",
+   "fit": {
+    "train_windows": 512,
+    "validation_windows": 64,
+    "test_windows": 64,
+    "test_spans": {
+     "both": 47,
+     "hailo": 53,
+     "cpu": 51
+    }
+   },
+   "ten_texts": {
+    "encoder_ms": {
+     "hailo": {
+      "p50": 118.64,
+      "p95": 118.69,
+      "mean": 118.65
+     },
+     "cpu": {
+      "p50": 90.25,
+      "p95": 91.5,
+      "mean": 90.38
+     }
+    },
+    "whole_call_ms": {
+     "hailo": {
+      "p50": 126.26,
+      "p95": 127.0,
+      "mean": 126.17
+     },
+     "cpu": {
+      "p50": 101.74,
+      "p95": 117.06,
+      "mean": 103.78
+     }
+    },
+    "states": {
+     "count": 144,
+     "cosine_mean": 0.9712,
+     "cosine_lowest": 0.9004,
+     "largest_difference": 4.904
+    },
+    "largest_logit_difference": 5.845,
+    "entities": {
+     "both": 29,
+     "cpu_only": 2,
+     "hailo_only": 0
+    }
+   }
+  }
+ },
+ "before": {
+  "what": "the same windows on the HEFs before these, those of gliner-hailo-chapter.json and gliner-small-v25-hailo10h-chapter.json, compiled without --outliers split",
+  "states": {
+   "small_v2_5_32_hailo10h": {
+    "windows": 640,
+    "tokens": 18141,
+    "token_cosine_mean": 0.9824,
+    "token_cosine_1_percent": 0.9689,
+    "token_cosine_lowest": 0.948,
+    "window_cosine_lowest": 0.9714,
+    "relative_error": 0.1892,
+    "hef_sha256": "4f167c3620efde9d6743245ccf4ae3b00770c5c6077dd823513fdd475c9f1e17"
+   },
+   "small_v2_1_64_hailo10h": {
+    "windows": 640,
+    "tokens": 33908,
+    "token_cosine_mean": 0.901,
+    "token_cosine_1_percent": 0.7899,
+    "token_cosine_lowest": 0.2428,
+    "window_cosine_lowest": 0.8413,
+    "relative_error": 0.4441,
+    "hef_sha256": "ce4f86c269becc6539c50591a117def210a7d0a09f318bd8bb96515dd5aba462"
+   },
+   "small_v2_1_64_hailo8": {
+    "windows": 640,
+    "tokens": 33908,
+    "token_cosine_mean": 0.8009,
+    "token_cosine_1_percent": 0.6256,
+    "token_cosine_lowest": 0.4621,
+    "window_cosine_lowest": 0.6975,
+    "relative_error": 0.62,
+    "hef_sha256": "6b13115a51823927dff678b63df099902049769570742137bf5f2263a2553ca6"
+   }
+  }
+ },
+ "ten_texts": {
+  "what": "analysis/gliner/tests/hailo.rs: states of ten short texts against the CPU at F32, entities at threshold 0.5, and 50 runs of one window after warm-up; the CPU is the board's own",
+  "source": {
+   "Hailo-10H": "8aff07f06000de5362251587f6b0f5a346093743",
+   "Hailo-8": "13360f2c18a634258af51d1dfe61c392bb333869"
+  }
+ },
+ "chapter": {
+  "sample": "Pride and Prejudice, Chapter I",
+  "source_sha256": "a28d11d0a51026a9377f51bf90887a028b24ef686379ce80ff4d8cd4170a768b",
+  "offsets": "UTF-16, half-open in the original chapter",
+  "labels": [
+   "person",
+   "location"
+  ],
+  "threshold": 0.5,
+  "token_windows": true,
+  "max_batch": 8,
+  "quorum": 2,
+  "relations": {
+   "model": "fastino/gliner2-base-v1",
+   "device": "cpu",
+   "labels": [
+    "sibling of",
+    "spouse of",
+    "lives in"
+   ],
+   "threshold": 0.5,
+   "sentence_at_a_time": true
+  },
+  "execution": {
+   "board": "Raspberry Pi 5 Model B",
+   "accelerator": "Hailo-10H",
+   "hailort": "5.5.0",
+   "firmware": "5.5.0",
+   "source": "8aff07f06000de5362251587f6b0f5a346093743",
+   "server_sha256": "350aa2d4c935caf28817b77667cc3b6511caabf0257bd391dd4af71d1a51f39d",
+   "workbench_sha256": "223deec437ccc618e2befc2885a164a6c62547688fe103b0b0012c397056ceea"
+  },
+  "server_peak_memory_kb": {
+   "hailo": 5050320,
+   "cpu": 6898544
+  },
+  "timing": "Four runs one after the other per configuration, in ms. The medians leave the first out. browser_ms runs from the click on Analyze to the decoded graph.",
+  "measurements": {
+   "small_v2_1": {
+    "spans": {
+     "cpu": 47,
+     "hailo": 47,
+     "exact": 44,
+     "cpu_only": [
+      [
+       1836,
+       1839,
+       "person",
+       "him"
+      ],
+      [
+       1851,
+       1853,
+       "person",
+       "he"
+      ],
+      [
+       4518,
+       4531,
+       "person",
+       "her\ndaughters"
+      ]
+     ],
+     "hailo_only": [
+      [
+       855,
+       867,
+       "person",
+       "George Allen"
+      ],
+      [
+       2216,
+       2221,
+       "person",
+       "woman"
+      ],
+      [
+       3822,
+       3823,
+       "person",
+       "I"
+      ]
+     ]
+    },
+    "browser_ms": {
+     "cpu": [
+      1976.34,
+      1939.8,
+      1943.66,
+      1944.25
+     ],
+     "hailo": [
+      822.93,
+      738.92,
+      769.36,
+      765.18
+     ],
+     "cpu_median_warm": 1943.66,
+     "hailo_median_warm": 765.18
+    },
+    "gliner_ms": {
+     "cpu": [
+      1883.37,
+      1868.65,
+      1870.8,
+      1870.64
+     ],
+     "hailo": [
+      705.22,
+      676.65,
+      693.85,
+      681.69
+     ],
+     "cpu_median_warm": 1870.64,
+     "hailo_median_warm": 681.69
+    }
+   },
+   "small_v2_5": {
+    "spans": {
+     "cpu": 48,
+     "hailo": 46,
+     "exact": 45,
+     "cpu_only": [
+      [
+       749,
+       750,
+       "person",
+       "I"
+      ],
+      [
+       2158,
+       2159,
+       "person",
+       "I"
+      ],
+      [
+       2251,
+       2254,
+       "person",
+       "she"
+      ]
+     ],
+     "hailo_only": [
+      [
+       2791,
+       2802,
+       "person",
+       "him, if you"
+      ]
+     ]
+    },
+    "browser_ms": {
+     "cpu": [
+      3256.71,
+      3541.19,
+      3406.23,
+      3504.57
+     ],
+     "hailo": [
+      1735.97,
+      1686.42,
+      1692.54,
+      1704.67
+     ],
+     "cpu_median_warm": 3504.57,
+     "hailo_median_warm": 1692.54
+    },
+    "gliner_ms": {
+     "cpu": [
+      3048.79,
+      3350.69,
+      3104.05,
+      3430.9
+     ],
+     "hailo": [
+      1608.92,
+      1610.08,
+      1608.38,
+      1626.54
+     ],
+     "cpu_median_warm": 3350.69,
+     "hailo_median_warm": 1610.08
+    }
+   },
+   "multi_v2_1": {
+    "spans": {
+     "cpu": 57,
+     "hailo": 58,
+     "exact": 55,
+     "cpu_only": [
+      [
+       2931,
+       2934,
+       "person",
+       "you"
+      ],
+      [
+       3829,
+       3832,
+       "person",
+       "you"
+      ]
+     ],
+     "hailo_only": [
+      [
+       296,
+       298,
+       "person",
+       "he"
+      ],
+      [
+       1398,
+       1408,
+       "person",
+       "single man"
+      ],
+      [
+       3173,
+       3176,
+       "person",
+       "she"
+      ]
+     ]
+    },
+    "browser_ms": {
+     "cpu": [
+      4916.6,
+      4939.89,
+      5143.63,
+      5224.21
+     ],
+     "hailo": [
+      1120.67,
+      1103.06,
+      1362.57,
+      1128.03
+     ],
+     "cpu_median_warm": 5143.63,
+     "hailo_median_warm": 1128.03
+    },
+    "gliner_ms": {
+     "cpu": [
+      4832.4,
+      4871.02,
+      4804.78,
+      5159.21
+     ],
+     "hailo": [
+      1023.37,
+      1014.12,
+      1256.84,
+      1075.68
+     ],
+     "cpu_median_warm": 4871.02,
+     "hailo_median_warm": 1075.68
+    }
+   },
+   "all_three_2_of_3": {
+    "spans": {
+     "cpu": 49,
+     "hailo": 48,
+     "exact": 45,
+     "cpu_only": [
+      [
+       1561,
+       1565,
+       "person",
+       "wife"
+      ],
+      [
+       2158,
+       2159,
+       "person",
+       "I"
+      ],
+      [
+       2931,
+       2934,
+       "person",
+       "you"
+      ],
+      [
+       3829,
+       3832,
+       "person",
+       "you"
+      ]
+     ],
+     "hailo_only": [
+      [
+       1557,
+       1565,
+       "person",
+       "his wife"
+      ],
+      [
+       3173,
+       3176,
+       "person",
+       "she"
+      ],
+      [
+       3822,
+       3823,
+       "person",
+       "I"
+      ]
+     ]
+    },
+    "browser_ms": {
+     "cpu": [
+      16294.04,
+      16583.05,
+      16348.36,
+      16198.46
+     ],
+     "hailo": [
+      8100.47,
+      7905.71,
+      8285.93,
+      7936.66
+     ],
+     "cpu_median_warm": 16348.36,
+     "hailo_median_warm": 7936.66
+    },
+    "gliner_ms": {
+     "cpu": [
+      26877.73,
+      27532.67,
+      25705.92,
+      26739.33
+     ],
+     "hailo": [
+      6890.02,
+      6932.24,
+      6839.24,
+      7090.87
+     ],
+     "cpu_median_warm": 26739.33,
+     "hailo_median_warm": 6932.24
+    },
+    "edges": {
+     "cpu": [
+      "Jane spouse of Lizzy",
+      "Lady Lucas spouse of Sir William",
+      "Lizzy sibling of Jane",
+      "Lizzy sibling of Lydia",
+      "Mr. Bennet spouse of wife",
+      "man lives in neighbourhood"
+     ],
+     "hailo": [
+      "Jane spouse of Lizzy",
+      "Lady Lucas spouse of Sir William",
+      "Lizzy sibling of Jane",
+      "Lizzy sibling of Lydia",
+      "man lives in neighbourhood"
+     ]
+    },
+    "saved_graph": {
+     "reexport": "The server re-exported 53.2 KiB, 16 layers and 1 views: byte for byte the same.",
+     "reopened": "Opened document.graph: 16 layers, 1 views."
+    }
+   }
+  }
+ }
+}
