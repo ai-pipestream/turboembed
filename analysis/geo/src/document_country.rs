@@ -278,16 +278,12 @@ fn doubtful(text: &str, entities: &Entities, reading: &Reading, all: &mut AllNam
 }
 
 /// Whether `before` ends with the name of a place of `country` (`in Port
-/// Hedland`), and not with the family name of a person.
+/// Hedland`).
 fn ends_with_place(before: &str, country: RegionCode) -> bool {
     // The last three words can be the name, or the last two or one.
     let starts = before.char_indices().rev().map(|(at, _)| at);
     let starts = starts.filter(|&at| at == 0 || before[..at].ends_with(|c: char| !c.is_alphanumeric()));
-    starts.take(3).any(|at| {
-        before[at..].starts_with(char::is_uppercase)
-            && has_place(country, &before[at..])
-            && !is_behind_first_name(before, at)
-    })
+    starts.take(3).any(|at| before[at..].starts_with(char::is_uppercase) && has_place(country, &before[at..]))
 }
 
 /// Whether `country` has a place with this name that a text about it can mean:

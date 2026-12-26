@@ -528,7 +528,7 @@ fn the_evidence_and_the_sources_cross_the_document_graph() {
         "Perth, Queensland, Australian and Australia: $900.",
         "It cost A$5 and $7 and 7 euros.",
         "PERTH, March 4 (Reuters) - Orex of Perth asks $900.",
-        "PERTH, Australia - Orex, said Tony Windsor, asks $900.",
+        "PERTH, Australia - It rained in Auckland, Wellington and Hamilton.",
         "",
     ];
     for text in texts {

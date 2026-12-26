@@ -154,7 +154,7 @@ fn the_state_behind_a_city_is_american_or_one_of_the_text() {
         ("The shop in Edmond, OK 73034 asks $65.", "open other-country US"),
         ("The shop in Vancouver, WA, asks $65.", "open other-country US"),
         ("The shop in Port Angeles, WA, asks $65.", "open other-country US"),
-        ("The shop in Yakima, WA, asks $65.", "open other-country US"),
+        ("The shop in Port Moxville, WA, asks $65.", "open other-country US"),
         ("The shop is in Moline (IL). It asks $65.", "open other-country US"),
         // Behind a city, and not behind a person.
         ("The shop in Bethesda, MD, asks $65.", "open other-country US"),

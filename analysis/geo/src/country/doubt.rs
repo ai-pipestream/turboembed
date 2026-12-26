@@ -197,7 +197,7 @@ mod tests {
             // A member of parliament, a doctor, and a word.
             "Anna Doyle, MP, said",
             "Anna Doyle, MD, said",
-            "Anna Doyle, MD 5 times",
+            "Anna Doyle, MD 5 and 6",
             "It rains, OK?",
         ] {
             assert_eq!(found(text), [""; 0], "{text}");

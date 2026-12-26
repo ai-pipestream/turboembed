@@ -147,6 +147,7 @@ mod tests {
             " capital, ",
             " capital ",
             " port city of ",
+            " suburb of ",
             " old mining town of ",
             "'s largest city, ",
             "\u{2019}s capital, ",
