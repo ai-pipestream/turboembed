@@ -516,6 +516,19 @@ async fn an_undecided_amount_says_why() {
     s.stop().await;
 }
 
+/// The amounts of a stored graph are converted once.
+#[tokio::test]
+async fn a_second_conversion_of_a_stored_graph_is_refused() {
+    let (s, mut c) = serve(Some(RATES)).await;
+    let first = AnalyzePipelineRequest { money_conversion: into("USD"), ..request(REPORT, &[CONVERTED]) };
+    let (_, graph) = ask(&mut c, first).await;
+    let next =
+        AnalyzePipelineRequest { initial_graph: graph, money_conversion: into("EUR"), ..request("", &[CONVERTED]) };
+    let refused = c.analyze_document_progressive(next).await.expect_err("the amounts are converted");
+    assert!(refused.message().contains("both write turbo:money@converted"), "{refused:?}");
+    s.stop().await;
+}
+
 /// A second request on a stored graph reads the layers it has.
 #[tokio::test]
 async fn a_stored_graph_gives_the_next_request_its_layers() {
