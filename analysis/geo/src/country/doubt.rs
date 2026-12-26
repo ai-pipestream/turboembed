@@ -108,7 +108,8 @@ fn state_at(text: &str, at: usize) -> Option<Sign<'_>> {
     // No name of a city is longer.
     let before = &before[before.ceil_char_boundary(before.len().saturating_sub(64))..];
     let is_title = TITLES.contains(&form) && !is_zip_code(behind) && !is_in(before);
-    (!is_title).then_some(Sign { country, state: Some(form) })
+    // `Kent, WA 98032` is American in every text.
+    (!is_title).then_some(Sign { country, state: (!is_zip_code(behind)).then_some(form) })
 }
 
 /// Whether the name that ends `text` has `in` or `near` before it.

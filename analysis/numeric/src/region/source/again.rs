@@ -66,8 +66,6 @@ const WORTH: [&str; 6] = ["converts", "equal", "equals", "equivalent", "translat
 /// The words behind such an amount that go on with what is paid
 /// (`C$50 million, or $38 million in cash`, `$38 million before tax`).
 const PAID: [&str; 6] = ["after", "before", "by", "from", "in", "to"];
-/// What can stand between such an amount and the end of its bracket.
-const TAX: [&str; 2] = ["after tax", "before tax"];
 /// The words of a rate or of money, behind `at` and `in`.
 const MONEY: [&str; 5] = ["currency", "dollars", "money", "rate", "rates"];
 /// Those of the day of the rate.
@@ -105,7 +103,7 @@ fn more(text: &str, amounts: &[Amount]) -> Option<usize> {
     if let Some(open) = gap.rfind(['(', '[']) {
         let (before, inside) = (&gap[..open], &gap[open + 1..]);
         let inside = inside.strip_prefix("which ").unwrap_or(inside);
-        return (is_short(before) && joins(inside)).then(|| in_brackets(text, amounts)).flatten();
+        return (is_short(before) && joins(inside) && !has_empty_line(gap)).then(|| in_brackets(text, amounts));
     }
     let rest = &text[amounts[1].span.end as usize..];
     let trimmed = gap.trim();
@@ -137,34 +135,31 @@ fn gap<'t>(text: &'t str, amounts: &[Amount]) -> Option<&'t str> {
     text.get(first.span.end as usize..second.span.start as usize).filter(|gap| gap.len() <= LONGEST)
 }
 
-/// How many amounts are in the bracket that opens before the second of
-/// `amounts`, when it has these and nothing else (`(EUR 30 million, $38
-/// million)`), so that it closes behind the last one.
-fn in_brackets(text: &str, amounts: &[Amount]) -> Option<usize> {
-    let closes = |rest: &str| {
-        let words = rest.trim_start_matches([' ', ',']);
-        let rest = TAX.iter().find_map(|tax| words.strip_prefix(tax)).unwrap_or(rest);
-        rest.trim_start().starts_with([')', ']'])
-    };
-    for last in 1..amounts.len() {
-        let rest = &text[amounts[last].span.end as usize..];
-        if closes(rest) || of_money(rest).is_some_and(closes) {
-            return Some(last);
-        }
-        let gap = gap(text, &amounts[last..])?.trim();
-        let words = gap.trim_start_matches([',', ';', '/']).trim_start();
+/// How many amounts behind the first of `amounts` are in its bracket and say it
+/// again, whatever follows them there (`(EUR 30 million, $38 million in 2008)`).
+fn in_brackets(text: &str, amounts: &[Amount]) -> usize {
+    let mut last = 1;
+    while let Some(gap) = gap(text, &amounts[last..]) {
+        let words = gap.trim().trim_start_matches([',', ';', '/']).trim_start();
         let words = words.strip_prefix("and ").unwrap_or(words);
-        if gap != "and" && !joins(words) {
-            return None;
+        if gap.trim() != "and" && !joins(words) || has_empty_line(gap) {
+            break;
         }
+        last += 1;
     }
-    None
+    last
 }
 
-/// Whether `before` is nothing or some words of one sentence.
+fn has_empty_line(text: &str) -> bool {
+    let behind_first = text.split_once('\n').map_or("", |(_, rest)| rest);
+    behind_first.rsplit_once('\n').is_some_and(|(lines, _)| lines.split('\n').any(|line| line.trim().is_empty()))
+}
+
+/// Whether `before` is nothing or some words of one sentence. A line break
+/// is a space.
 fn is_short(before: &str) -> bool {
-    !before.contains(|c: char| !c.is_alphabetic() && !matches!(c, ' ' | '\u{A0}' | '-' | '\'' | '\u{2019}'))
-        && before.split_whitespace().count() <= MOST_WORDS
+    let of_words = |c: char| c.is_alphabetic() || c.is_whitespace() || matches!(c, '-' | '\'' | '\u{2019}');
+    before.chars().all(of_words) && before.split_whitespace().count() <= MOST_WORDS
 }
 
 /// Whether `words` say nothing but that the next amount is the same one.

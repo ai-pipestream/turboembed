@@ -85,7 +85,8 @@ pub enum Undecided {
     /// No amount with this sign says its currency. `€5` says nothing of a `$`.
     NoneWritten,
     /// Those that do say more than one. An amount in words (`100 million
-    /// Canadian dollars`) counts, and has no row.
+    /// Canadian dollars`) counts, and has no row. One that is not sure (`$5
+    /// million US players`) counts too.
     WrittenDisagree,
     /// They say US dollars only. A text that writes `US$` has another `$`.
     OnlyUsDollars,
@@ -100,7 +101,10 @@ pub enum Undecided {
     Places,
     /// The text or the caller can say a currency, by evidence weaker than the
     /// least source that was asked for. That evidence was not looked at, so a
-    /// lower one can still leave the amount undecided, for another reason.
+    /// lower one can still leave the amount undecided, for another reason. It
+    /// is the reason too, whatever the least source, where the other amounts
+    /// agree on a currency and the document has no
+    /// [`CountryEvidence`](crate::CountryEvidence) to look at.
     LeastSource,
 }
 

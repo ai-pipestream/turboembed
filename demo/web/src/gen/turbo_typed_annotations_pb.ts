@@ -2479,10 +2479,10 @@ export type CountryEvidenceAnnotation = Message<"turbo.result.v1.CountryEvidence
    * Whether the text has the credit of a news agency that writes for papers
    * of all countries (AFP, AP, Bloomberg, Dow Jones or Reuters): in the
    * dateline ("PERTH, March 4 (Reuters) -"), in a byline, on a line of its own,
-   * in a line of copyright or in a sign-off ("(Reporting by Jane Doe)"), among
-   * the first or, all but the dateline, the last twelve lines. Its
-   * bare $ is the US dollar in a story from any country, so the text of such a
-   * story decides no currency of one.
+   * in a line of copyright or in a sign-off ("(Reporting by Jane Doe; Editing
+   * by John Roe)"), among the first or, all but the dateline, the last twelve
+   * lines. Its bare $ is the US dollar in a story from any country, so the
+   * text of such a story decides no currency of one.
    *
    * @generated from field: bool international_agency = 2;
    */
@@ -2557,9 +2557,9 @@ export type CountryNameCounts = Message<"turbo.result.v1.CountryNameCounts"> & {
   leftOut: number;
 
   /**
-   * How many sentences have one or more of the sure names. A headline and a
-   * dateline are a sentence each. One sentence can name one place twice
-   * ("Canberra, the Australian capital").
+   * How many sentences have one or more of the sure names. A dateline is a
+   * sentence, and so is a headline with an empty line behind it. One sentence
+   * can name one place twice ("Canberra, the Australian capital").
    *
    * @generated from field: uint32 sentences = 5;
    */
@@ -7463,7 +7463,8 @@ export enum CurrencyUndecided {
 
   /**
    * Those that do say more than one. An amount in words (100 million Canadian
-   * dollars) counts, and has no annotation of its own.
+   * dollars) counts, and has no annotation of its own. One that is not sure
+   * ($5 million US players) counts too.
    *
    * @generated from enum value: CURRENCY_UNDECIDED_WRITTEN_DISAGREE = 7;
    */

@@ -1386,7 +1386,9 @@ In what a release holds:
   none. Each amount that stays undecided has the reason (`Undecided`). The
   dateline and the countries that a text names are
   guesses, used only when the caller asks. None of them changes how the digits
-  are read.
+  are read. `turbo_numeric::sentence` has a few rules for where a sentence ends,
+  for the steps of the country and the money. It is not the sentence step of the
+  pipeline, and it misses 6 ends in 100.
 - `turbo_numeric::DocumentMoneyConverter` converts amounts as of the date of
   publication the caller gives, or that of the document, and keeps the rate
   and its date (`turbo:money-rates`). It leaves out an amount whose currency is

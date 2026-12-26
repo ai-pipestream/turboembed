@@ -151,9 +151,57 @@ fn the_ends_of_a_range_are_in_one_currency() {
         ("It rose A$20 to $30 US.", ["AUD", "USD"]),
         ("It cost $20, then $30 US.", ["$", "USD"]),
         ("It cost $20 to $30.", ["$", "$"]),
+        // A line break is a space.
+        ("It cost $20 to\n$30 US.", ["USD", "USD"]),
+        ("It cost $20\r\nto $30 US.", ["USD", "USD"]),
+        ("It cost between\n$20 and\n$30 US.", ["USD", "USD"]),
+        // The dot of a short form ends no sentence, and an empty line does.
+        ("The bank converted Mr. Doe's $100 to $136 Canadian.", ["$", "CAD"]),
+        ("The bank changed 5.5 percent, i.e. $100 to $136 Canadian.", ["$", "CAD"]),
+        ("They were\nconverted\n$100 to $136 Canadian.", ["$", "CAD"]),
+        ("They have changed\n\n$100 to $136 Canadian.", ["CAD", "CAD"]),
+        ("They have changed! It is $100 to $136 Canadian.", ["CAD", "CAD"]),
+        ("It rained. They have changed. It is $100 to $136 Canadian.", ["CAD", "CAD"]),
+        // A rate of exchange.
+        ("The rate was US$1 to $1.30.", ["USD", "$"]),
+        ("RATE: US$1 to $1.30.", ["USD", "$"]),
+        ("The rate was US$1.00 to $1.30.", ["USD", "$"]),
+        ("A rate of 1 dollar to $1.30 Canadian.", ["$", "CAD"]),
+        ("At separate shops it cost US$1 to $1.30.", ["USD", "USD"]),
+        ("The rates rose from US$1 to $1.30.", ["USD", "USD"]),
+        ("At the exchange rate of $1.30 to $1 US it is dear.", ["$", "USD"]),
+        // A price, and no rate of exchange.
+        ("The rate fell from $1.35 to $1.30 US.", ["USD", "USD"]),
+        ("The rate was $100 to $136 Canadian.", ["CAD", "CAD"]),
+        ("The room rate is US$80 to $100 a night.", ["USD", "USD"]),
+        ("The bank cut its rate, and shares rose from US$20 to $30.", ["USD", "USD"]),
+        ("The rate was US$1 million to $2 million.", ["USD", "USD"]),
+        // Other words with a verb of change in them.
+        ("On the New York Stock Exchange, Orex rose from US$20 to $30.", ["USD", "USD"]),
+        ("The price is unchanged at US$20 to $30.", ["USD", "USD"]),
+        ("The convertible costs US$20 to $30 a day.", ["USD", "USD"]),
+        // A sentence that ends in a short form or a bracket, or with its line, is
+        // read on.
+        ("The plan changed in Jan. It costs $20 to $30 US.", ["$", "USD"]),
+        ("The plan has changed (again). It costs $20 to $30 US.", ["$", "USD"]),
+        ("Prices have changed\nTickets cost $20 to $30 US.", ["$", "USD"]),
+        // With a dash the range is on one line.
+        ("It cost US$70-\n$80.", ["USD", "$"]),
     ] {
         assert_eq!(marks(text), want, "{text}");
     }
+    let forms = "change changed changes changing convert converted converting converts exchanged exchanging \
+                 swap swapped swapping swaps Swapped";
+    for verb in forms.split_whitespace() {
+        assert_eq!(marks(&format!("They {verb} $100 to $136 Canadian.")), ["$", "CAD"], "{verb}");
+    }
+    assert_eq!(marks("On the stock exchange it rose $100 to $136 Canadian."), ["CAD", "CAD"]);
+    // The words are read from 100 bytes before the first amount on, and none
+    // of them in part.
+    let far = |word: &str, count| format!("The {word}{:count$}US$1 to $1.30.", "");
+    assert_eq!(marks(&far("rate", 96)), ["USD", "$"]);
+    assert_eq!(marks(&far("corporate", 96)), ["USD", "USD"]);
+    assert_eq!(marks(&far("rate", 97)), ["USD", "USD"]);
     assert_eq!(marks("It cost $10 to $20 to $30 US."), ["USD"; 3]);
     assert_eq!(marks("It cost US$10 to $20 to $30."), ["USD"; 3]);
 }
@@ -184,6 +232,14 @@ fn amounts_that_agree_say_the_currency_of_the_bare_ones() {
         ("Levy of $50,000. The levy of A$50,000 is new. $5 is not.", ""),
         ("5 Canadian dollars for one, $20 for two and C$50 for three.", "CAD"),
         ("US$50 for one and 60 Canadian dollars and $20.", ""),
+        // One that is not sure counts against the others, and alone it says
+        // nothing.
+        ("A$50, $7 million USD over five years and $20.", ""),
+        ("A$50, $7 million US players and $20.", ""),
+        ("A$50, $7 million Australian players and $20.", "AUD"),
+        ("A$50, $4,000 cad. It cost $20.", ""),
+        ("A$50, \u{A5}500 in CNY for it and $20.", "AUD"),
+        ("$7 million Canadian players and $20.", ""),
         // Words that are no amounts.
         ("The Australian dollar fell. It cost A$5 and $20.", "AUD"),
         ("The Australian dollar fell. It cost $20.", ""),
@@ -307,24 +363,33 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         " (about $38 million at the old rates)",
         " (about $38 million in its own currency)",
         " (about $38 million at the old bank rate)",
+        // Whatever follows it in the bracket.
+        " ($38 million for seniors)",
+        " ($38 million a year ago)",
+        " ($38 million in 2009)",
+        " ($38 million, at today's rate)",
+        " ($38 million at 5 shops at the going rate)",
+        " (or $38 million with a card)",
+        " (\u{20AC}30 million, $38 million in 2009)",
+        " ($38 million",
+        " an hour ($38 million an hour)",
+        // A line break is a space.
+        "\n($38 million)",
+        "\r\n($38 million)",
+        " (about\n$38 million)",
+        " deal\nin May ($38 million)",
+        " deal\nin\nMay ($38 million)",
+        " deal,\nworth $38 million,",
     ] {
         let text = deal(rest);
         assert_eq!(again(&text), ["$38 million not CAD"], "{text}");
         assert_eq!(dollars(&text), "", "the C is written: {text}");
     }
     for rest in [
-        // The bracket has more in it.
-        " ($38 million for seniors)",
-        " ($38 million a year ago)",
-        " ($38 million in 2009)",
-        " ($38 million in all)",
-        " ($38 million at 5 shops, at the going rate)",
-        " ($38 million at 5 shops at the going rate)",
-        " (or $38 million with a card)",
+        // Other words are before it in the bracket.
         " (in 1999 $38 million)",
         " (up from $38 million)",
         " (\u{20AC}30 million-$38 million)",
-        " ($38 million",
         // They are two amounts.
         " or $38 million,",
         ", or $38 million a day,",
@@ -342,6 +407,10 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         ", worth twice the $38 million,",
         // They are too far from each other.
         " deal with a rival ($38 million)",
+        // An empty line is between them.
+        "\n\n($38 million)",
+        " deal\r\n \r\n($38 million)",
+        " (about\n\n$38 million)",
         ". It rained ($38 million)",
         " equivalent equivalent equivalent equivalent equivalent equivalent to $38 million,",
     ] {
@@ -358,6 +427,10 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         ("It paid \u{20AC}5 (A$8, $6).", &["$6 not AUD"]),
         ("It paid C$5 ($4) for one and C$7 ($6) for two.", &["$4 not CAD", "$6 not CAD"]),
         ("It paid 5 GBP (6 pounds).", &["6 pounds not GBP"]),
+        ("It paid C$5 ($4 and $3, up from $2).", &["$4 not CAD", "$3 not CAD"]),
+        ("It paid C$5 ($4) and $3.", &["$4 not CAD"]),
+        ("It paid C$5 ($4\n\n$3).", &["$4 not CAD"]),
+        ("It paid C$5 ($4,\nabout\n$3).", &["$4 not CAD", "$3 not CAD"]),
     ] {
         assert_eq!(again(text), want, "{text}");
     }
@@ -478,7 +551,7 @@ fn a_text_without_an_end_is_not_read_for_each_amount() {
         assert!(looked[0] > 0 && looked[1] < 11 * looked[0], "{again}: {looked:?}");
     }
     // The words of a rate are near, and a cut in a letter is none.
-    let far = |word: &str| format!("It paid C$5 (about $4 at {word} rate) and $5.");
+    let far = |word: &str| format!("It paid C$5, about $4 at {word} rate, and $5.");
     assert_eq!(again(&far(&"x".repeat(43))), ["$4 not CAD"]);
     assert_eq!(again(&far(&"x".repeat(44))), [""; 0]);
     assert_eq!(again(&far(&"\u{E9}".repeat(30))), [""; 0]);

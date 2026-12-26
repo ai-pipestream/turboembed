@@ -54,9 +54,14 @@ fn each_open_amount_has_the_reason_of_its_text() {
         ("It cost $5 in Perth, Australia.", "open none-written"),
         ("It cost $5, said Australians in Perth, and then A$6.", "open bare-first"),
         ("Australians in Perth paid A$90, NZ$5 and $6.", "open written-disagree"),
+        // Another currency that is not sure.
+        ("Australians paid A$90 for it. Perth gets $7 million USD over five years and $3.", "open written-disagree"),
+        ("Australians paid A$90 for it. In Perth it cost $4,000 cad. It has $5.", "open written-disagree"),
         ("Australians in Perth paid US$90 and $6.", "open only-us-dollars"),
         ("Australians in Perth paid A$90 ($60).", "open said-twice"),
         ("Australians in Perth paid A$90 ($60). It has $5.", "open said-twice"),
+        ("Australians paid A$90\n($60). Perth has one.", "open said-twice"),
+        ("Australians paid A$90 an hour ($60 an hour in 2009). Perth has one.", "open said-twice"),
         ("Australians in Perth paid \u{20AC}50 million ($65 million).", "open said-twice"),
         ("Australians paid A$90 for it. Perth has one, France and the French two, and it cost $5.", "open places"),
         ("A farmer in Perth paid A$90 for it and $5.", "open places"),
@@ -117,6 +122,12 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
         ("$20 euros", "open words"),
         ("$20 EUR", "open words"),
         ("$20 Martian dollars", "open words"),
+        ("$9 US Weekly magazine", "open words"),
+        ("$4,000 CAD/CAM system", "open words"),
+        ("$4,000 cad/cam system", "AUD"),
+        ("$50 cad dollars", "CAD"),
+        ("$4,000 cad", "open words"),
+        ("$40,000 USD/year", "USD"),
         ("$20", "AUD"),
     ] {
         assert_eq!(amounts(home("AU"), &format!("The hat cost {words}.")), [want], "{words}");
@@ -128,7 +139,12 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
     assert_eq!(amounts(home("AU"), "It cost $20 US and $30 Canadian."), ["USD", "CAD"]);
     assert_eq!(amounts(home("AU"), "It cost $20 to $30 US."), ["USD", "USD"]);
     assert_eq!(amounts(home("AU"), "Oil is US$70-$80 a barrel."), ["USD", "USD"]);
+    assert_eq!(amounts(home("AU"), "It cost $20 to\n$30 US."), ["USD", "USD"]);
+    assert_eq!(amounts(home("AU"), "The rate was US$1 to $1.30."), ["USD", "AUD"]);
+    assert_eq!(amounts(home("AU"), "The room rate is US$80 to $100 a night."), ["USD", "USD"]);
+    assert_eq!(amounts(step(), "Rent: $900 USD\nFood: $300"), ["USD", "open only-us-dollars"]);
     assert_eq!(amounts(home("US"), "It cost $100 or $130 Canadian."), ["USD", "CAD"]);
+    assert_eq!(amounts(home("US"), "He paid $5 Australian\nShiraz is cheap."), ["open words"]);
     assert_eq!(amounts(home("MX"), "It cost $500 pesos and 50 dollars."), ["MXN", "open words"]);
 }
 
@@ -165,6 +181,11 @@ fn a_credit_of_an_agency_or_a_dateline_abroad_leaves_the_sign_open() {
         format!("Australian Federal Police (AFP) - {story}"),
         format!("(ASX: ORX, Reuters: ORX.AX) - {story}"),
         format!("Accounts payable (AP) - {story}"),
+        // The staff of any newsroom, and the credit of a picture.
+        format!("{story}\n(Reporting by Jane Doe in Perth and Ann Lee in\nSydney)"),
+        format!("{story}\n(Reporting by Jane Doe, AAP)"),
+        format!("{story}\n(Writing by hand is dying out.)"),
+        format!("{story}\nJane Doe/Reuters"),
     ] {
         assert_eq!(last(&text), "AUD", "{text}");
     }
@@ -195,6 +216,13 @@ fn the_state_behind_a_city_is_american_or_one_of_the_text() {
         ("The shop in Port Hedland, WA, asks $65.", "AUD"),
         ("The shop in Margaret River, WA, asks $65.", "AUD"),
         ("The shops of NSW, WA and Tasmania ask $65.", "AUD"),
+        ("The shop in Perth, WA 6004 asks $65.", "AUD"),
+        ("The shop in Perth, WA 6004, asks $65.", "AUD"),
+        ("The shop in Moxville, WA 98032 asks $65.", "open other-country US"),
+        ("The shop in Moxville, WA 60040, asks $65.", "open other-country US"),
+        ("The shop in Moxville, WA 98032-1234 asks $65.", "open other-country US"),
+        ("The shop in Perth, WA 600401 asks $65.", "AUD"),
+        ("The shop in Perth, WA 60040th asks $65.", "AUD"),
         // In brackets the letters are those of the words before them.
         ("Western Australia (WA) has two. It asks $65.", "AUD"),
         ("He has multiple sclerosis (MS). It asks $65.", "AUD"),

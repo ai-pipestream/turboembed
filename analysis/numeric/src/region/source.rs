@@ -18,6 +18,7 @@ use self::behind::{behind, said_behind, starts_with_dollars};
 use super::REGION_CONFIGS;
 use crate::money::{DOLLAR_PREFIXES, code};
 use crate::scan::{boundary_after, boundary_before};
+use crate::sentence::ends_sentence;
 
 /// The signs of more than one currency in the table of the countries.
 const SHARED_SIGNS: [char; 3] = ['$', '\u{00A3}', '\u{00A5}'];
@@ -175,28 +176,63 @@ pub(super) fn marks(text: &str, money: &Money) -> Vec<Mark> {
     marks
 }
 
-/// The verbs of a change of money, each without its end. `to` behind one has
-/// another currency (`She converted $100 to $136 Canadian`).
-const CHANGED: [&str; 4] = ["chang", "convert", "exchang", "swap"];
+/// The verbs of a change of money. `to` behind one has another currency (`She
+/// converted $100 to $136 Canadian`), and so it has behind `rate`
+/// with one dollar at either end (`a rate of US$1 to $1.30`). `exchange` is
+/// mostly a noun (`the New York Stock Exchange`).
+const CHANGED: [&str; 14] = [
+    "change",
+    "changed",
+    "changes",
+    "changing",
+    "convert",
+    "converted",
+    "converting",
+    "converts",
+    "exchanged",
+    "exchanging",
+    "swap",
+    "swapped",
+    "swapping",
+    "swaps",
+];
 
-/// The most bytes before an amount that are looked at for its verb.
+/// The most bytes before an amount that are looked at for one.
 const SENTENCE: usize = 100;
 
 /// Whether the amounts on `first` and `second` are the ends of a range: `$20
-/// to $30`, `$20-$30` and `between $20 and $30`.
+/// to $30`, `$20-$30` and `between $20 and $30`. A line break is a space.
 fn is_range(text: &str, first: Span, second: Span) -> bool {
     let between = text.get(first.end as usize..second.start as usize).unwrap_or_default();
-    let before = &text[..first.start as usize];
-    let near = &before[before.ceil_char_boundary(before.len().saturating_sub(SENTENCE))..];
-    match between {
-        "-" | "\u{2013}" => true,
-        " to " => {
-            let sentence = near.rsplit(['.', '\n']).next().unwrap_or_default().to_lowercase();
-            !CHANGED.iter().any(|verb| sentence.contains(verb))
+    if ["-", "\u{2013}"].contains(&between) {
+        return true;
+    }
+    let start = first.start as usize;
+    let mut from = text.ceil_char_boundary(start.saturating_sub(SENTENCE));
+    if text[..from].ends_with(char::is_alphanumeric) {
+        // No part of a word (`corporate`).
+        from = start - text[from..start].trim_start_matches(char::is_alphanumeric).len();
+    }
+    let near = &text[from..first.end as usize];
+    let before = &near[..start - from];
+    match between.trim() {
+        "to" => {
+            let marks = before.match_indices(['.', '!', '?', '\n']).map(|(at, _)| at + 1);
+            let start = marks.rev().find(|&at| ends_sentence(near, at)).unwrap_or(0);
+            let sentence = before[start..].to_lowercase();
+            let is_rate = is_one(&text[first.range()]) || is_one(&text[second.range()]);
+            let mut words = sentence.split(|c: char| !c.is_alphanumeric());
+            !words.any(|word| CHANGED.contains(&word) || is_rate && word == "rate")
         }
-        " and " => near.trim_end().to_lowercase().ends_with("between"),
+        "and" => before.trim_end().to_lowercase().ends_with("between"),
         _ => false,
     }
+}
+
+/// `US$1`, `$1.00` and `1 dollar`
+fn is_one(amount: &str) -> bool {
+    let number = amount.trim_start_matches(|c: char| !c.is_ascii_digit());
+    ["1", "1.00", "1 dollar"].contains(&number)
 }
 
 /// What the amount on `span` of `text` says, which was read as `currency`.
@@ -251,6 +287,8 @@ fn iso_code(text: &str, at: usize) -> Option<Currency> {
 pub(super) struct Shown {
     /// The amounts that say their currency, in the order of the text.
     said: Vec<(Span, Currency)>,
+    /// The currencies that others are [likely](Mark::Likely) in.
+    likely: HashSet<Currency>,
     /// The amounts with a bare sign, each with its row and its sign.
     bare: Vec<(Span, usize, char)>,
     /// The rows of those that are another amount again (`EUR 50 million ($65
@@ -264,14 +302,23 @@ pub(super) struct Shown {
 impl Shown {
     /// Reads the amounts of `money` in `text`, each with its mark.
     pub(super) fn of(text: &str, money: &Money, marks: &[Mark]) -> Shown {
-        let mut shown = Shown { said: Vec::new(), bare: Vec::new(), again: HashSet::new(), not_in: HashSet::new() };
+        let mut shown = Shown {
+            said: Vec::new(),
+            likely: HashSet::new(),
+            bare: Vec::new(),
+            again: HashSet::new(),
+            not_in: HashSet::new(),
+        };
         let mut amounts = Vec::with_capacity(marks.len());
         for (ix, span) in money.spans.iter() {
             amounts.push(Amount { span, row: Some(ix.get()) });
             match marks[ix.get()] {
                 Mark::Own(currency) => shown.said.push((span, currency)),
                 Mark::Shared(sign) => shown.bare.push((span, ix.get(), sign)),
-                Mark::Likely(_) | Mark::Pesos | Mark::Unread => {}
+                Mark::Likely(currency) => {
+                    shown.likely.insert(currency);
+                }
+                Mark::Pesos | Mark::Unread => {}
             }
         }
         if shown.bare.is_empty() {
@@ -311,15 +358,16 @@ impl Shown {
     /// there is none.
     ///
     /// A text says the currency with the first amount and leaves it out
-    /// behind it. So all that say one with this sign have to say the same,
-    /// and no bare amount comes before the first of them. One that is the
+    /// behind it. So all that say one with this sign, sure or not, have to say
+    /// the same, and no bare amount comes before the first of them. One that is the
     /// same amount again in another currency shows that the text does not
     /// leave this currency out. US dollars are none: a text that writes `US$`
     /// has a `$` that is something else.
     pub(super) fn carried(&self, sign: char) -> Result<Currency, Undecided> {
         let mut said = self.said.iter().filter(|s| shares(sign, s.1));
         let &(first, currency) = said.next().ok_or(Undecided::NoneWritten)?;
-        if said.any(|s| s.1 != currency) {
+        let mut likely = self.likely.iter().filter(|&&c| shares(sign, c));
+        if said.any(|s| s.1 != currency) || likely.any(|&c| c != currency) {
             return Err(Undecided::WrittenDisagree);
         }
         if currency == code(b"USD") {

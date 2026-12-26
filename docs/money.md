@@ -142,7 +142,7 @@ shows goes before what the text does:
 | `foreign-dateline` | the dateline gives the country with the city: `PERTH, Australia -` |
 | `home-country` | the home country has no currency with this sign |
 | `none-written` | no amount with this sign says its currency; `€5` says nothing of a `$` |
-| `written-disagree` | those that do say more than one; an amount in words (`100 million Canadian dollars`) counts, and has no row of its own |
+| `written-disagree` | those that do say more than one; an amount in words (`100 million Canadian dollars`) counts, and has no row of its own, and so does one that is not sure (`$5 million US players`) |
 | `only-us-dollars` | they say US dollars only |
 | `bare-first` | an amount with the bare sign comes before the first that says its currency |
 | `other-country` | the text shows a sign of another country with the sign; the reason has its code |
@@ -177,11 +177,22 @@ writes `50.000,25` says so with `with_notation`.
   `dollars` counts where its phrase ends (`$20 US.`, `$20 in USD,`, `$20 in US
   currency.`) or goes on with a word of a closed list
   (`analysis/numeric/src/region/source/behind.rs`): a function word or a word of
-  time, as in `$7.8 million US this year`. `in USD` and `in US currency` need the
-  end of the phrase.
+  time without a capital, `I`, or a day, as in `$7.8 million US this year`. `in
+  USD` and `in US currency` need the end of the phrase. That is an empty line,
+  the end of the text or a mark, a `/` before a unit too (`$40,000 USD/year`),
+  but no `/` before a capital and no `-` before a letter. One line break behind
+  the name is a space. Behind a code, `US` or `U.S.` it ends the phrase when a
+  capital or a digit follows, as in a list of prices (`Adults $20 US` and
+  `Children $10 US` on the next line). A code before `dollars` or `pesos` counts
+  too (`$50 MXN pesos`), and so do `aud`, `nzd` and `usd` in small letters.
+  `cad` is a kind of software too. It counts before `dollars`. At the end of its
+  phrase the amount is undecided, unless the home or the document says the
+  Canadian dollar. Before another word it says nothing (`a $4,000 cad program`,
+  and `$50 cad a day` too).
 
   Before another word the name can be the first word of a thing: `$5 million US
-  players`, `$3 billion in US money-market funds`, `a $4,000 CAD workstation`.
+  players`, `$3 billion in US money-market funds`, `a $4,000 CAD workstation`,
+  `the $9 US Weekly`, `a $5 million US/UK film`.
   Such a name decides no currency by itself, and keeps others away. The amount
   has the currency when the home or the document says the same one, and is
   undecided, with the reason `words`, when they say another or nothing. Behind
@@ -192,34 +203,62 @@ writes `50.000,25` says so with `with_notation`.
   further away (`$20 a month, in US dollars`).
 
   Both ends of a range have the currency of one: `$20 to $30 US`, `$20-$30 US`,
-  `between $20 and $30 US`, `US$70-$80`. `$100 or $130 Canadian` is no range, and
-  `to` is none behind `converted`, `changed`, `exchanged` or `swapped` in its
-  sentence.
+  `between $20 and $30 US`, `US$70-$80`. Those with `to` and `and` can go over a
+  line break, and one with a dash cannot. `$100 or $130 Canadian` is no range.
+  Nor is one with `to` when `converted`, `changed`, `exchanged`, `swapped` or
+  another form of these verbs is in its sentence and less than 100 bytes before
+  it. `exchange` is not among them, since it is mostly a noun (`the New York
+  Stock Exchange`), so `They exchange $100 to $136 Canadian` is read as a range.
+  With `rate` there it is none when either amount is one dollar (`The rate was
+  US$1 to $1.30`, `a rate of $1.30 to $1 US`).
+
+  With a home these are read wrong:
+
+  - `The plan changed in Jan. It costs $20 to $30 US.` with the home `AU` has
+    `$20` as Australian. The step does not see the end of the first sentence
+    (more on this under *document*), so it takes `changed` for the verb of the
+    range. The same goes for `The plan has changed (again).` and for a heading
+    without an empty line behind it.
+  - `$20` with `US dollars` on the next line has the currency of the home, and so
+    has the first amount of a list with `$50 USD` on one line and `$60 USD` on
+    the next.
 - **document.** The currency is written elsewhere in the text, and the countries
   the text names agree with it. In a text about Australia that writes
   `A$50,000` once, `$20,000` behind it is Australian too. Three things have to
   hold:
 
-  1. Every amount that says its currency says the same one, and none of a bare
-     sign comes before the first.
+  1. Every amount that says its currency says the same one, those that are not
+     sure too (`$7 million USD over five years`), and none of a bare sign comes
+     before the first.
   2. The text names the country of that currency in at least two sentences, and
      with more names than any other country has. What counts is its name, a
      region or a city of it, a nationality word, and the place of the dateline,
      each with a score of 0.80 or more. One sentence can name one place twice in
      many ways (`Perth, Australia`, `Canberra, the Australian capital`), so one
-     sentence is not enough, however many names it has. A headline and a
-     dateline are a sentence each. The name of a currency does not count: `1.05
-     Canadian dollars` says nothing of where a text is from. The East Caribbean
-     dollar has no country of its own, so it is never taken over.
+     sentence is not enough, however many names it has. A dateline is a
+     sentence, and so is a headline with an empty line behind it. The name of a
+     currency does not count: `1.05 Canadian dollars` says nothing of where a
+     text is from. The East Caribbean dollar has no country of its own, so it is
+     never taken over.
 
      The step finds the sentences with a few rules of its own
-     (`analysis/geo/src/sentences.rs`): a full stop, a question mark or an
-     exclamation mark that no small letter follows, and an empty line. A single
-     line break ends one only between two lines of three words or more, where
-     the first is shorter than 60 bytes and the second starts with no small
-     letter, so that an address is one sentence. It does not read
-     `turbo:sentences`: the currency of an amount must not change because a
-     request asks for that layer too.
+     (`analysis/numeric/src/sentence.rs`): a full stop, a question mark or an
+     exclamation mark with space and no small letter behind it, and an empty
+     line. One line break is a space, so an address is one sentence. This has a
+     cost for a text with one line break between its paragraphs: of 100 made-up
+     local stories 21 are decided in that form and 32 with empty lines (64 and
+     73 with a dateline), none of them wrong. The dot of a short form ends none:
+     a title (`Mr.`), a month (`Jan. 27`), a firm (`Orex Corp. Chairman Doe`), a
+     state (`Moline, Ill.`), and letters with dots (`U.S.`). Nor does a full
+     stop behind a closing bracket or quotation mark (`It rained (a lot). It`).
+     So 6 in 100 of the 95,314 ends of sentences that were marked by hand in
+     OntoNotes are not seen. For the names of a country that only leaves amounts
+     undecided. For the range of a text with a home it can give one the wrong
+     currency, as said above. The other way round, 6 in 1,000 sentences are cut
+     in two, most of them behind a question mark, an exclamation mark or the
+     number of a list: `“We love Perth!” Australian captain Jane Doe said`
+     counts as two. The step does not read `turbo:sentences`: the currency of an
+     amount must not change because a request asks for that layer too.
   3. The text shows no sign at all of another country whose currency has that
      sign.
 
@@ -228,11 +267,12 @@ writes `50.000,25` says so with `with_notation`.
   - a name of the kinds above, also one that scores less than 0.80, is part of
     a longer name (`Bank of America`, `the U.S. Treasury`) or stands before the
     name of a currency. `Georgia` is a sign of the United States too;
-  - a short form of a state or province behind a comma (`Moline, Ill.`,
-    `Moline, IL.`, `London, Ont.`), and not in brackets, where such letters are
-    those of other words (`multiple sclerosis (MS)`). `MP`, `MD` and `OK` stand behind the name of a person too or are a word, so they count
-    only before a ZIP code (`Edmond, OK 73034`), behind a name with `in` or
-    `near` (`in Bethesda, MD`), or behind a city of the table (`Tulsa, OK`);
+  - a short form of a state or province behind a comma (`Moline, Ill.`, `Moline,
+    IL.`, `London, Ont.`), and not in brackets, where such letters are those of
+    other words (`multiple sclerosis (MS)`). `MP`, `MD` and `OK` stand behind
+    the name of a person too or are a word, so they count only before a ZIP code
+    (`Edmond, OK 73034`), behind a name with `in` or `near` (`in Bethesda, MD`),
+    or behind a city of the table (`Tulsa, OK`);
   - `NZ`, `N.Z.`, `Kiwi`, `HK`, `H.K.`, `B.C.`, and a list of American names
     that are not in a table of places: `Washington`, `the Fed`, `Congress`,
     `Wall Street`, `the Pentagon`, `the States`, `New England`, `NYSE` and
@@ -252,8 +292,8 @@ writes `50.000,25` says so with `with_notation`.
     no name of Australia either, since it is a first name and a city of Canada
     too;
   - `WA` behind any name in a text about Australia (`Margaret River, WA`),
-    and `PA` before `to` and a word without a capital (`Jane Doe, PA to the
-    minister`);
+    but not before a ZIP code of five digits (`Kent, WA 98032`), and `PA`
+    before `to` and a word without a capital (`Jane Doe, PA to the minister`);
   - a part of the name of a region (`Columbia` in `British Columbia`).
 
   So `$` in a text about a firm in Melbourne and its rival in Denver stays
@@ -271,16 +311,18 @@ writes `50.000,25` says so with `with_notation`.
 
   This leaves most amounts of a foreign story undecided, which is what it is
   for: `Canadian retailer Orex of Ottawa rose to C$142.10. Delve added $3.20.`
-  names Canada in one sentence, as every such story does. It is still wrong where
-  a text names the foreign country in two and shows none of the signs above, as in
-  `Canadian retailer Orex rose to C$142.10. The firm is based in Ottawa. Delve
-  added $3.20.` In a test, a sentence with an Australian price went before each of
-  1,956 American texts with a bare `$` (news, web pages, reviews, letters and
-  tweets). With all of its names in that one sentence (`Australian miner Orex of
-  Perth`, `The Australian city of Perth`) 2 of the texts came out with
-  Australian amounts, and both name Australia elsewhere too. With `The
-  Canadian city of Toronto` it was 6. With the names in two sentences it was 317.
-  The shorter a text is, the fewer signs of its own country it has:
+  names Canada in one sentence, as every such story does. It is still wrong
+  where a text names the foreign country in two and shows none of the signs
+  above, as in `Canadian retailer Orex rose to C$142.10. The firm is based in
+  Ottawa. Delve added $3.20.` In a test, a sentence with an Australian price
+  went before each of 1,956 American texts with a bare `$` (news, web pages,
+  reviews, letters and tweets). With all of its names in that one sentence
+  (`Australian miner Orex of Perth`, `Orex Ltd. Chief Executive Jane Doe`, an
+  address in Perth) 2 of the texts came out with Australian amounts, and both
+  name Australia elsewhere too. With `The Canadian city of Toronto` it was 6.
+  With the names in two sentences it was 317, and also with a dateline before
+  the one sentence (`PERTH, March 4 - Australian miner`). The shorter a text is,
+  the fewer signs of its own country it has:
 
   | Length of the text | Texts | Read as Australian |
   |---|---|---|
@@ -303,17 +345,21 @@ writes `50.000,25` says so with `with_notation`.
   - the name before a dash at the start of a line (`REUTERS -`, `PERTH, Reuters
     -`) or between two behind a dateline (`PERTH, March 4 - Reuters -`);
   - a byline with the whole name (`By Jane Doe, Associated Press`, `By Jane Doe
-    for Reuters`, `Jane Doe, Reuters`), a line with nothing but the name
-    (`(Reuters)`, `- AP`), a line of copyright with the name right behind the
-    sign, the year or `by` (`Copyright 2011 The Associated Press.`), and a
-    sign-off (`(Reporting by Jane Doe; Editing by John Roe)`). These four count in
-    the last twelve lines too.
+    for Reuters`, `By Jane Doe / Reuters`, `Jane Doe, Reuters`), a line with
+    nothing but the name (`(Reuters)`, `- AP`), a line of copyright with the
+    name right behind the sign, the year or `by` (`Copyright 2011 The Associated
+    Press.`), and a sign-off in brackets, on one line or more, of two parts or
+    more with `;` between them, of which a later one is `editing by`
+    (`(Reporting by Jane Doe; Editing by John Roe)`, `(Writing by Jane Doe;
+    editing by John Roe)`). These four count in the last twelve lines too.
 
-  A name in a sentence is none, and neither is `By AP Herbert`. Nor are letters
-  that the words before them spell (`Australian Federal Police (AFP) -`), or the
-  code of a share (`Reuters: ORX.AX`). Agencies of one country, such as AAP, NZPA
-  and CP, write `$` for the dollar of that country and are not among them. A given
-  home country still decides.
+  No other sign-off is read, since any newsroom has one (`(Reporting by Jane
+  Doe, AAP)`, `(Editing by John Roe)`), and `Jane Doe/Reuters` is the credit of
+  a picture. A name in a sentence is none, and neither is `By AP Herbert`. Nor
+  are letters that the words before them spell (`Australian Federal Police (AFP)
+  -`), or the code of a share (`Reuters: ORX.AX`). Agencies of one country, such
+  as AAP, NZPA and CP, write `$` for the dollar of that country and are not
+  among them. A given home country still decides.
 
   Without a credit the text does not show who wrote it, and the rule above reads
   it as a local one. Of 31 made-up stories in the style of these agencies 18
@@ -330,13 +376,20 @@ writes `50.000,25` says so with `with_notation`.
   put before each of these 100, all are undecided, where 73 have the currency of
   their country behind a dateline without it.
 - **One amount in two currencies.** In `C$50 million ($38 million)` the second
-  amount is the first again, so it is not in Canadian dollars. The same goes
-  for `C$50 million, or about $38 million`, `A$50 = $33`, `A$50/$33`,
-  `A$50 (currently $33)` and the like. The document, the
-  dateline and the vote never give such an amount the currency of the first. A
-  given home country still decides it. The text also shows that it writes the
-  `C` where it means one, so the other bare amounts take no currency from that
-  one.
+  amount is the first again, so it is not in Canadian dollars. The same goes for
+  `C$50 million, or about $38 million`, `A$50 = $33`, `A$50/$33` and the like.
+  Without a bracket the phrase has to end behind the second amount or go on with
+  how it is paid: in `C$50 million, or about $38 million for the mine` the
+  document can make both Canadian. An amount that opens a bracket behind one in
+  another currency is always read so, whatever follows it there (`A$50 an hour
+  ($38 an hour in 2008)`): with three words and 48 bytes between the two at the
+  most, over a line break but no empty line, and with words such as `about` and
+  `currently` before it in the bracket. So it reads another price in the bracket
+  as the first one again: in `It costs A$50 ($20 for children). Lunch is $7.`
+  both `$20` and `$7` stay undecided. The document, the dateline and the vote
+  never give such an amount the currency of the first. A given home country
+  still decides it. The text also shows that it writes the `C` where it means
+  one, so the other bare amounts take no currency from that one.
 - **dateline.** `SYDNEY, Jan 27 -` says where a story was filed, and not whose
   money it counts in: a story from London can be about a firm in Texas. A
   dateline is a place with a date or an agency in brackets
