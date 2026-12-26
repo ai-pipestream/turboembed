@@ -25,7 +25,7 @@ fn everything() -> String {
          npa T220001293 nir 2 94 03 2A 123 456 92 siren 732 829 320 siret 732 829 320 00074 BIC: DEUTDEFF500 \
          cpf 529.982.247-25 cnpj 11.222.333/0001-81 SIN: 046 454 286 IMEI: 490154203237518 \
          vin 1FTFW1E51NFA00001 ups 1Z999AA10123456784 ein 12-3456789 site www.example.net/help \
-         tel +1 202-555-0143 ext 12 passport X12345678 DL D1234567 Springfield, IL 62704 \
+         tel +1 202-555-0143 ext 12 passport X12345678 US passport 538194027 DL D1234567 Springfield, IL 62704 \
          aged 41 at 8 Oak Lane born July 4, 1952 paid $1,250.00 in Cook County, Illinois, near Springfield, Illinois",
         "a".repeat(36)
     )
@@ -51,7 +51,7 @@ fn every_pack_is_in_order_and_finds_its_kinds_only() {
         (Pack::Network, &[Ipv4, Ipv6, Mac]),
         (Pack::Secrets, &[AwsAccessKey, UrlCredential, GithubToken, Jwt]),
         (Pack::Crypto, &[BtcAddress, EthAddress]),
-        (Pack::UsIdentity, &[UsSsn, UsItin, UsEin, UsPassport, UsDriversLicence, UsZip]),
+        (Pack::UsIdentity, &[UsSsn, UsItin, UsEin, UsPassport, UsDriversLicence, UsZip, PassportNumber]),
         (Pack::EuIdentity, &[UkNhs, DeSteuerId, EsDni, EsNie, EsCif, DePersonalausweis, FrNir, FrSiren, FrSiret, Bic]),
         (Pack::BrIdentity, &[BrCpf, BrCnpj]),
         (Pack::CaIdentity, &[CaSin]),
@@ -101,15 +101,7 @@ fn nested_identifiers_are_dropped_by_default_and_kept_in_parity() {
 
     let iban = "Please use IBAN DE56 2352 0016 5606 2427 58)";
     assert_found(&d, iban, &[(16, 43, "iban", "DE56235200165606242758")]);
-    assert_found(
-        &parity,
-        iban,
-        &[
-            (16, 43, "iban", "DE56235200165606242758"),
-            (21, 40, "card", "2352001656062427"),
-            (31, 43, "phone", "5606242758"),
-        ],
-    );
+    assert_found(&parity, iban, &[(16, 43, "iban", "DE56235200165606242758"), (21, 40, "card", "2352001656062427")]);
 
     let us_phone = "Call +1 617-555-0129 today.";
     assert_found(&d, us_phone, &[(5, 20, "phone", "+16175550129")]);
@@ -151,11 +143,11 @@ fn packs_join() {
 }
 
 #[test]
-fn an_imei_is_also_a_card_in_either_order() {
+fn an_imei_is_no_card_in_either_order() {
     for order in [[Pack::Payment, Pack::Device], [Pack::Device, Pack::Payment]] {
         let text = "IMEI: 490154203237518.";
         let d = joined(&order);
-        assert_found(&d, text, &[(6, 21, "imei", "490154203237518"), (6, 21, "card", "490154203237518")]);
+        assert_found(&d, text, &[(6, 21, "imei", "490154203237518")]);
         assert_eq!(mask_all(text, &layer(&d, text), '*').unwrap(), "IMEI: ***************.");
     }
 }
@@ -246,7 +238,8 @@ fn kind_ids_and_priorities() {
             "currency",
             "state",
             "county",
-            "city"
+            "city",
+            "passport-number"
         ]
     );
     for (i, r) in PiiKind::TABLE.iter().enumerate() {
@@ -420,7 +413,8 @@ fn layers_pass_their_check() {
 }
 
 /// Pinned under stable kind ids (#1901): a pack's configuration hash keys on
-/// kind ids, so adding a kind (or a pack) leaves every one of these unchanged.
+/// kind ids, so adding a kind (or a pack) leaves the hash of every pack that
+/// does not report the new kind unchanged.
 #[test]
 fn pack_config_hashes_are_pinned_on_kind_ids() {
     let hashes: Vec<(&str, u64)> =
@@ -433,14 +427,14 @@ fn pack_config_hashes_are_pinned_on_kind_ids() {
             ("network", 576834619351109183),
             ("secrets", 591634045867018468),
             ("crypto", 588546617215948105),
-            ("us-identity", 567965262774550560),
+            ("us-identity", 598575666491834400),
             ("eu-identity", 372598208369306011),
             ("br-identity", 600249775195443079),
             ("ca-identity", 587814459240793714),
             ("device", 598477406239679157),
             ("logistics", 599294178023009374),
             ("web", 594502895042755729),
-            ("all-structured", 11777157568047150422),
+            ("all-structured", 3907328325449741654),
             ("dates", 606945844798268029),
             ("money", 603119544333418324),
             ("places", 9144388598758258024),

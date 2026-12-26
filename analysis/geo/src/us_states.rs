@@ -4,7 +4,7 @@
 
 /// Every name and its code. No name is the start of another, so the
 /// order does not decide a match.
-pub(crate) static US_STATES: [(&str, &str); 57] = [
+pub static US_STATES: [(&str, &str); 57] = [
     ("Alabama", "AL"),
     ("Alaska", "AK"),
     ("Arizona", "AZ"),

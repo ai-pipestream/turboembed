@@ -2,8 +2,9 @@
 //! eleven bundled lists, or the caller's own words.
 //!
 //! YAKE checks the folded term, so a caller list holds folded forms; the
-//! bundled lists lowercase the term they are asked about, exactly
-//! `StopwordFilter.isStopword`.
+//! bundled lists lowercase the term they are asked about, as
+//! `StopwordFilter.isStopword` does, and read a French or Italian elision
+//! as its two words ([`StopwordList::contains`]).
 
 use std::fmt;
 use std::sync::Arc;
@@ -66,7 +67,12 @@ impl Stopwords {
     /// config hash.
     pub fn config_hash(&self) -> u64 {
         match self {
-            Stopwords::Bundled(language) => 0x11 | ((*language as u64) << 8),
+            Stopwords::Bundled(language) => {
+                // The two languages whose lookup reads an elision as its
+                // two words.
+                let elides = matches!(language, StopwordLanguage::French | StopwordLanguage::Italian);
+                0x11 | ((*language as u64) << 8) | (u64::from(elides) << 16)
+            }
             Stopwords::List(words) => {
                 let mut h = turbo_analysis::Fnv1a::with_seed(0x22);
                 for w in words.iter() {

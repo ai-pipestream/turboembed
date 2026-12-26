@@ -259,3 +259,14 @@ fn the_cased_view_is_built_only_for_a_step_that_reads_it() {
         assert_eq!(built(&fold_first, &["turbo-tokenize:uax29-untyped", reader]), [true, true], "{reader}");
     }
 }
+
+/// The gazetteer's names are also words, first names and letters, and the
+/// step leaves those out, whatever the chain before it folds.
+#[test]
+fn words_and_first_names_are_no_places() {
+    let text = "It was a nice day for reading. Alice took 20 C of the man\u{2019}s tea to Oslo\u{2019}s harbour. \
+                Nice! They live in Reading, near London.";
+    for norms in [&[][..], &["turbo:normalize:case-fold"][..], &["turbo:normalize:whitespace"][..]] {
+        assert_eq!(places_in(text, &analyzed_text(text, norms)), ["Oslo", "Reading", "London"], "{norms:?}");
+    }
+}

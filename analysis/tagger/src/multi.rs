@@ -3,6 +3,11 @@
 //! head asks for from that one read (`WordEncoder::token_features_pooled`),
 //! and decodes each output layer on the host.
 //!
+//! The heads of the token-anchored syntax layers (part of speech, morphology,
+//! lemmas, dependencies) read each sentence with the punctuation the tokens
+//! leave out (`multi/marks.rs`), and share that one read. Only beside a head
+//! that reads the tokens alone is a sentence with punctuation read twice.
+//!
 //! Without a sentence head (or when prior sentences are supplied), each layer
 //! matches its single-head annotator ([`crate::PosTagger`],
 //! [`crate::EntityTagger`], [`crate::DependencyParser`], [`crate::Lemmatizer`],
@@ -16,6 +21,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use turbo::bundle::Bundle;
+use turbo::head::run::slice_tapped;
 use turbo::head::{BiaffineParser, EditTreeLemmatizer, SentenceBoundary, TokenSplitter, TokenTagger};
 use turbo::manifest::{HeadSpec, LicenseClass, WordPooling};
 use turbo::status::Error as CoreError;
@@ -64,11 +70,6 @@ fn spec_taps(spec: &HeadSpec) -> usize {
 
 fn pooling_of(poolings: &[WordPooling], pooling: WordPooling) -> Result<usize, String> {
     poolings.iter().position(|&q| q == pooling).ok_or_else(|| "a pooling no head asked for".into())
-}
-
-fn slice_tapped(seq: &[f32], taps: usize, hidden: usize, r: &std::ops::Range<usize>) -> Vec<f32> {
-    let stride = seq.len() / taps;
-    (0..taps).flat_map(|t| seq[t * stride + r.start * hidden..t * stride + r.end * hidden].iter().copied()).collect()
 }
 
 impl Head {
@@ -188,6 +189,7 @@ pub struct Input<'a> {
     taps: usize,
     language: Option<&'a str>,
     whole: Option<Whole<'a>>,
+    marked: Option<(&'a Words, Box<Input<'a>>)>,
 }
 
 impl<'a> Input<'a> {
@@ -212,6 +214,7 @@ impl<'a> Input<'a> {
             taps: 1,
             language: None,
             whole: None,
+            marked: None,
         }
     }
 
@@ -241,7 +244,18 @@ impl<'a> Input<'a> {
             taps: 1,
             language: None,
             whole: None,
+            marked: None,
         }
+    }
+
+    /// Gives a token input the read of the same sentences with the marks the
+    /// tokens leave out: `words` is [`marked_words`] and `read` an input
+    /// [`of_words`](Input::of_words) over it. The token-anchored
+    /// layers that read the marks ([`HeadLayer::WITH_MARKS`]) are decoded
+    /// from `read` where there is one, and no other layer.
+    pub fn with_marks(mut self, words: &'a Words, read: Input<'a>) -> Input<'a> {
+        self.marked = Some((words, Box::new(read)));
+        self
     }
 
     /// Sets the number of encoder layer taps present in `features`.
@@ -266,8 +280,11 @@ impl<'a> Input<'a> {
 }
 
 mod layers;
+mod marks;
 mod word_layers;
 pub use layers::*;
+pub use marks::{READS_MARKS, marked_words};
+pub(crate) use marks::{lemmas_on_tokens, marked_input, read_marked, tags_on_tokens};
 pub use word_layers::{word_forms, word_sequences};
 
 pub(crate) fn wrong_head<T>() -> Result<T, String> {
@@ -412,15 +429,26 @@ impl<W: Outputs> MultiTask<W> {
         } else {
             None
         };
+        let marks = if W::WITH_MARKS.contains(&true) { marked_words(view, tokens)? } else { None };
         let Some(boundary) = boundary else {
             let seqs = HeadRunner::sequences(view, tokens, sentences)?;
             let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(marks) = marks.as_ref().filter(|_| !W::WITH_MARKS.contains(&false)) {
+                // No head reads the tokens alone.
+                let read = read_marked(&mut words, view, tokens, marks, &seqs, subwords, &self.poolings)?;
+                drop(words);
+                let read = Input { language: self.language.as_deref(), ..read };
+                let input = Input::new(view, tokens, seqs, Vec::new(), Arc::default()).with_marks(marks, read);
+                return W::write(&self.heads, &input);
+            }
             let read = words.token_features_pooled(view, tokens, &seqs, subwords, &self.poolings);
-            let (taps, features) = (words.taps(), read.map_err(|failure| failure.detail)?);
+            let (taps, features) = (words.taps(), Arc::new(read.map_err(|failure| failure.detail)?));
+            let marked = self.marked(&mut words, view, tokens, marks.as_ref(), &seqs, false, &features)?;
             drop(words);
             let input = Input {
                 language: self.language.as_deref(),
-                ..Input::new(view, tokens, seqs, self.poolings.clone(), Arc::new(features)).with_taps(taps)
+                marked,
+                ..Input::new(view, tokens, seqs, self.poolings.clone(), features).with_taps(taps)
             };
             return W::write(&self.heads, &input);
         };
@@ -431,19 +459,20 @@ impl<W: Outputs> MultiTask<W> {
         let whole_features = words
             .token_features_pooled(view, &all, &whole_seqs, subwords, &self.poolings)
             .map_err(|failure| failure.detail)?;
-        drop(words);
         let whole_forms = forms_of(view, &all, &whole_seqs);
         let p = pooling_of(&self.poolings, boundary.spec().word_pooling)?;
         let bf = tail_taps(&whole_features[p], taps, spec_taps(boundary.spec()));
         let ranges = sentence_ranges(boundary, &bf, &whole_forms).map_err(|e| e.to_string())?;
-        let seqs = ranges.iter().map(|r| whole_seqs[0][r.clone()].to_vec()).collect();
+        let seqs: Vec<Vec<usize>> = ranges.iter().map(|r| whole_seqs[0][r.clone()].to_vec()).collect();
         let forms = ranges.iter().map(|r| whole_forms[0][r.clone()].to_vec()).collect();
-        let features = Arc::new(
+        let features: Arc<Vec<Vec<Vec<f32>>>> = Arc::new(
             whole_features
                 .iter()
                 .map(|wf| ranges.iter().map(|r| slice_tapped(&wf[0], taps, hidden, r)).collect())
                 .collect(),
         );
+        let marked = self.marked(&mut words, view, tokens, marks.as_ref(), &seqs, true, &features)?;
+        drop(words);
         let whole = Some(Whole { seqs: whole_seqs, forms: whole_forms, features: whole_features });
         let input = Input {
             view,
@@ -457,8 +486,30 @@ impl<W: Outputs> MultiTask<W> {
             taps,
             language: self.language.as_deref(),
             whole,
+            marked,
         };
         W::write(&self.heads, &input)
+    }
+
+    /// The read with the marks the tokens leave out, beside the token read:
+    /// a sentence without a mark keeps the token read's `features`.
+    #[allow(clippy::too_many_arguments)]
+    fn marked<'a>(
+        &'a self,
+        encoder: &mut WordEncoder,
+        view: &'a View,
+        tokens: &'a Tokens,
+        words: Option<&'a Words>,
+        seqs: &[Vec<usize>],
+        whole: bool,
+        features: &[Vec<Vec<f32>>],
+    ) -> Result<Option<(&'a Words, Box<Input<'a>>)>, String> {
+        let Some(words) = words else { return Ok(None) };
+        let unmarked = |_: &mut WordEncoder, plain: &[usize]| {
+            Ok(features.iter().map(|per| plain.iter().map(|&s| per[s].clone()).collect()).collect())
+        };
+        let read = marked_input(encoder, view, tokens, words, seqs, &self.poolings, (!whole).then_some(unmarked))?;
+        Ok(Some((words, Box::new(Input { language: self.language.as_deref(), ..read }))))
     }
 }
 
@@ -482,8 +533,11 @@ impl<W: Outputs> Annotator for MultiTask<W> {
 
     fn config_hash(&self) -> u64 {
         let mut h = Fnv1a::new();
-        for head in &self.heads {
+        for (head, &with_marks) in self.heads.iter().zip(W::WITH_MARKS) {
             h.str(&head.spec().name);
+            if with_marks {
+                h.str(READS_MARKS);
+            }
         }
         if let Some(language) = &self.language {
             h.str(language);

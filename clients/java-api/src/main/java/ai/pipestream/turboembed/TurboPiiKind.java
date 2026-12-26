@@ -55,7 +55,8 @@ public enum TurboPiiKind {
     CURRENCY(42, "currency"),
     STATE(43, "state"),
     COUNTY(44, "county"),
-    CITY(45, "city");
+    CITY(45, "city"),
+    PASSPORT_NUMBER(46, "passport-number");
 
     /**
      * The numeric kind code of the first custom kind: code {@code CUSTOM_CODE_BASE + i} is entry

@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use turbo::head::run::parse_sequences_language;
 use turbo::head::{BiaffineParser, EditTreeLemmatizer};
 use turbo::manifest::{Adapter, Biaffine, Bilstm, Decode, HeadKind, HeadSpec, LemmaLookup, Scheme, WordPooling};
 use turbo_tagger::WordEncoder;
@@ -295,22 +296,18 @@ pub fn predict_parses_with_languages(
     features: &[Vec<f32>],
     languages: Option<&[Option<u32>]>,
 ) -> Result<Vec<Vec<String>>> {
-    let (mut arcs, mut heads, mut scores, mut rels, mut w) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Default::default());
     let mut out = Vec::with_capacity(part.len());
     for (i, (s, f)) in part.iter().zip(features).enumerate() {
-        let n = s.words.len();
-        let words: Vec<u32> = (0..n as u32).collect();
+        let words: Vec<&str> = s.words.iter().map(String::as_str).collect();
         let row = languages.and_then(|rows| rows[i]);
         let language = match (&parser.spec().language, row) {
             (Some(language), Some(row)) => Some(language.languages[row as usize].as_str()),
             _ => None,
         };
-        parser.arcs_language(f, &words, language, &mut arcs, &mut w).map_err(|e| Error(e.message))?;
-        parser.decode(&arcs, n, &mut heads).map_err(|e| Error(e.message))?;
-        parser.relations(&heads, &mut scores, &w).map_err(|e| Error(e.message))?;
-        parser.relation_labels(&scores, n, &mut rels).map_err(|e| Error(e.message))?;
-        out.push(heads.iter().zip(&rels).map(|(&h, &r)| deps_label(h, &parser.labels()[r as usize])).collect());
+        let parses = parse_sequences_language(parser, std::slice::from_ref(f), &[words], language);
+        let parse = parses.map_err(|e| Error(e.message))?.remove(0);
+        let labels = parse.heads.iter().zip(&parse.relations);
+        out.push(labels.map(|(&h, &r)| deps_label(h, &parser.labels()[r as usize])).collect());
     }
     Ok(out)
 }

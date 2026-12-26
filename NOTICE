@@ -150,7 +150,7 @@ Earth is in the public domain; made with Natural Earth.
 SCOWL and the US Census Bureau 1990 name files
 ------------------------------------------------------------------------
 
-The word list analysis/pii/src/tables/city_common_words.txt is the set of
+The word list analysis/geo/src/names/common_words.txt is the set of
 the bundled gazetteer's one-word place names that are lower-case words of
 SCOWL (Spell Checker Oriented Word Lists, http://wordlist.aspell.net/,
 release 2020.12.07, sizes 10 to 50) or among the 1,000 most frequent

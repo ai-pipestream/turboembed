@@ -1277,6 +1277,115 @@ In what a release holds:
 
 ### Fixed
 
+- PII: digits of the same length are told apart by layout, length and
+  label (docs/pii.md). A `phone` without `+` has to be grouped as a
+  numbering plan writes it or stand near a phone label, so the end of an
+  IBAN, a mistyped NHS number, an ISBN and a hardware address are no
+  phones; a `card` has to have a length its network issues, so an IMEI is
+  no card. An `imei` takes its label from its sentence
+  (`The IMEI of the phone is ...`), not only from the words right before
+  it. `call`, `contact`, `my number` and the words for a telephone and a
+  payment card in six other languages are labels too, and a labelled card
+  may have any length. On the external documents false phones go from 15 to
+  4 and false cards from 4 to 0, and both `imei` are found.
+- PII: `+44 (0)20 7946 0123` and `+49 (0)30 23125 123` are one `phone`
+  each. The mention used to end after `+44 (0)20 7946`, which left the
+  last digits in a masked text. The zero is part of the mention and not of
+  the normalized number.
+- PII: two phones written one after the other (`202 555 0143 202 555 0187`)
+  are two `phone` mentions, also when the first 13 to 19 digits pass Luhn
+  and used to be a `card`.
+- PII: ten digits grouped 3-3-4 that pass the NHS check are one kind when
+  the sentence says which: `My NHS number is 943 476 5919` is only
+  `uk-nhs` and `Call 333 123 4567` only `phone`. Both used to be both.
+- PII: version and section numbers (`version 1.2.3.4`, `section 3.4.5.6`)
+  are no `ipv4`, unless an IP label is near. On the external documents
+  false `ipv4` go from 3 to 0, and all 10 true ones are still found.
+- PII: digits right after `order`, `booking`, `invoice`, `ticket` or
+  `reference`, or the same word in six other languages, are no `phone` and
+  no `uk-nhs` (`Order 987 654 4321`), unless a phone label is near or
+  only a phone is written that way (`Order: 1-800-555-0199`).
+- PII: a `phone` with no phone word near it is also found in the usual
+  layouts of Australia (`1800 123 456`), Greece (`694 123 4567`,
+  `2310 123456`), India (`9876 543210`), Italy (`339 12 34 567`), Mexico
+  (`998 123 4567`) and Russia (`495 555 0123`), and ten or eleven digits with
+  no separator are one right after a phone word (`Call 2025550143`).
+  `Tel 9434765919` is therefore `phone` and no longer `uk-nhs`. No false
+  phone is added on the evaluation sets.
+- PII: `passport-number` takes its label in German, French, Spanish,
+  Italian, Portuguese and Dutch (`Meine Reisepassnummer ist ...`) and reads
+  the layouts of those countries, such as `C01X00T47`, `12AB34567` and
+  `YA1234567`. Before, only an English label and the layouts of the United
+  States, the United Kingdom and China were known.
+- PII: `street-address` also reads German, Dutch, French, Spanish, Catalan,
+  Portuguese and Italian addresses: `Lindenstraße 5`, `Hauptstr. 12`,
+  `12 rue de la Paix`, `Calle Mayor 15`, `Rua Augusta, 100`. Before, only
+  addresses with an English street word were found. An English name may also
+  stand before its number (`Baker Street 221B`).
+- PII: `us-passport` is reported only when the text next to the passport
+  label names the United States. Other labelled passport numbers get the
+  new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and
+  Java `TurboPiiKind`), with the same severity and masking. A policy,
+  allow list or label rule kept for `us-passport` has to name
+  `passport-number` as well, and a caller's own kind called
+  `passport-number` has to be renamed.
+- On a bundle without a token split head, the part-of-speech (`pos` and
+  `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
+  `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a
+  sentence with its commas and other punctuation, as their heads were
+  trained; they read the search tokens alone, which leave punctuation
+  out, and lists of verbs came out wrong. The layers are still on the
+  tokens, one row a token, and tags, lemmas and trees change. On UD
+  English EWT r2.18 test, over the words that are no punctuation, the
+  parser head of `turbo-en-ewt-deps-modernbert-base-lora16-1` goes from
+  UAS 0.9195 and LAS 0.8882 to 0.9399 and 0.9132, and the heads of
+  `turbo-en-ewt-syntax-modernbert-base-1` go from 0.9020 to 0.9219
+  (universal tags), 0.8944 to 0.9128 (`xpos`), 0.9073 to 0.9243
+  (morphology) and 0.9459 to 0.9501 (lemmas). These steps share one
+  encoder read. Beside an entity, span, relation, coreference or sentence
+  step, which read the tokens as before, the encoder reads the sentences
+  that hold punctuation a second time. `Words::project_dependencies` gives
+  a sentence whose root is a punctuation mark one root token instead of
+  several. A gap between two tokens gives eight marks at most, its first
+  four and its last four (`Words::MAX_GAP_MARKS`), on a bundle with a
+  split head too: each mark is a word a head reads, and the dot leaders
+  of a table of contents or a ruled line, 1,600 marks between two words,
+  cost the parser gigabytes.
+- The place-name step (`turbo-geo:names`, in `default-v1`) no longer takes
+  words, letters and first names for cities: `It was a nice day for
+  reading` gave Nice and Reading, and `20 C` gave Cordoba. A name needs a
+  capital and, in one word, three letters, and a common word or first name
+  needs evidence that it is a place (`in Reading`, `Reading, MA`); see
+  docs/grpc-analysis.md. A text all in lower case gives no place. Names
+  are found before a possessive too (`Oslo's harbour`). In
+  `turbo_geo`, `NameAnnotator::with_policy(NamePolicy::Prose)` and
+  `NameFinder::find_in_prose` do the same, and without them every match is
+  still given.
+- The dependency parser takes a sentence of any length, in the gRPC steps
+  and in the native API. Its time and memory grew with the cube of the
+  words: a sentence of 960 words took 2 GB, one of 2,400 stopped the
+  process, and a text without sentence breaks is one sentence. The tree
+  search now holds the scores once, with the same trees as before, and a
+  sentence of more than 640 words is parsed in pieces that end at a
+  punctuation mark where there is one; the roots of the later pieces hang
+  from the first one's root as `parataxis`. `parse_sequences` and
+  `parse_sequences_language` in `turbo::head::run` take the words' text
+  too.
+- Stems of French and Italian words written with an elided article or
+  pronoun (`l'éléphant`, `dell'università`), with either apostrophe, are
+  the stems of the words alone; they kept the elision, so a search for
+  `éléphant` did not find `l'éléphant`. The two languages use the
+  algorithms of Snowball 3.2.1, which also change about 70 of 43,000 other
+  French words (`française` now has the stem of `français`). An index
+  that holds French or Italian stems has to be built again. In both
+  languages `C'était`, `qu'il` and `c'è` are now stopwords, as two
+  stopwords joined by an apostrophe. Every other language keeps its stems
+  and stopwords.
+- docs/pii.md: the evaluation tables give what the tests measure. The
+  mixed set was described with 9 documents and 131 gold mentions and has
+  10 and 147, and the synthetic table counted 40 false mentions where the
+  test found 43. The tests now fail when a table or a count in the
+  document differs from the measurement.
 - hailo: a run of up to 32 rows takes one pass through the model's
   contexts on a Hailo-8 and two on a Hailo-10H, which encodes each row
   twice. It took two or more, because HailoRT's scheduler starts on the

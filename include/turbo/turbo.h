@@ -1106,6 +1106,7 @@ void    turbo_result_release(turbo_result *r);
 #define TURBO_PII_KIND_STATE              43
 #define TURBO_PII_KIND_COUNTY             44
 #define TURBO_PII_KIND_CITY               45
+#define TURBO_PII_KIND_PASSPORT_NUMBER    46
 
 /* The numeric kind of a custom PII kind is TURBO_PII_KIND_CUSTOM_BASE + i
  * for entry i of its layer's custom-kind table, the binary layer codec's

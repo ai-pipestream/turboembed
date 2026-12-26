@@ -154,6 +154,16 @@ impl HeadStep {
         matches!(self, HeadStep::Sentences | HeadStep::Coref)
     }
 
+    /// Whether the step's head reads the punctuation the tokens leave out
+    /// (`turbo_tagger::multi::HeadLayer::WITH_MARKS`): the heads trained on
+    /// a treebank's words.
+    pub(crate) const fn reads_marks(self) -> bool {
+        matches!(
+            self,
+            HeadStep::Pos | HeadStep::Xpos | HeadStep::Morphology | HeadStep::Lemmas | HeadStep::Dependencies
+        )
+    }
+
     /// The layer the step writes. The language-specific tag step writes
     /// the part-of-speech layer too, as its [`XPOS_INSTANCE`] instance.
     pub(crate) fn layer(self) -> &'static str {
