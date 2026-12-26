@@ -3253,8 +3253,8 @@ export type AnalyzePipelineRequest = Message<"turbo.result.v1.AnalyzePipelineReq
   /**
    * How turbo-numeric:document-money reads a sign of several currencies.
    * Refused without that step. Unset takes the amounts of the document as
-   * the only evidence, in a text that names one country with that sign or
-   * none.
+   * the only evidence, in a text that names the country of their currency in
+   * two places and shows no other country with that sign.
    *
    * @generated from field: optional turbo.result.v1.MoneyCurrency money_currency = 24;
    */
@@ -3291,8 +3291,9 @@ export type MoneyCurrency = Message<"turbo.result.v1.MoneyCurrency"> & {
    * The weakest evidence that decides a currency. Unset is
    * CURRENCY_SOURCE_DOCUMENT: written in the amount, given as home_country,
    * or written elsewhere in the document, where the places it names agree.
-   * CURRENCY_SOURCE_DATELINE and CURRENCY_SOURCE_VOTE let the text make a guess. The steps that find
-   * the countries of the text are added where the evidence reads them.
+   * CURRENCY_SOURCE_DATELINE and CURRENCY_SOURCE_VOTE let the text make a
+   * guess. The steps that find the countries of the text are added where the
+   * evidence reads them.
    *
    * @generated from field: turbo.result.v1.CurrencySource least_source = 2;
    */

@@ -1082,25 +1082,28 @@ In what a release holds:
   the names in a document to its country and its money (docs/money.md)
   (#5091). `DocumentCountryAnnotator` writes, beside the vote of
   `DocumentRegionAnnotator`, how many names spoke for each country, how many
-  doubtful ones it has beside them, and the country of the dateline as
-  `turbo:country-evidence`.
+  doubtful ones it has beside them, the country of the dateline, and whether
+  the dateline names an international news agency, as `turbo:country-evidence`.
 - `turbo_numeric::DocumentMoneyAnnotator` decides the currency of a bare `$`
   and says how (`turbo:money-sources`) (#5091): by the amount, by the home
   country the caller gives, or by the other amounts of the document (`A$50,000`
   once and `$20,000` behind it) when the text names the country of that
-  currency twice and shows no sign of another country with that sign. The dateline and the countries that a text names are guesses, used
-  only when the caller asks. None of them changes how the digits are read.
+  currency in two places and shows no sign of another country with that sign.
+  `US$` says nothing of a bare `$`, and a text of Reuters, AP, AFP, Bloomberg or
+  Dow Jones decides none. The dateline and the countries that a text names are
+  guesses, used only when the caller asks. None of them changes how the digits
+  are read.
 - `turbo_numeric::DocumentMoneyConverter` converts amounts as of the date of
   publication the caller gives, or that of the document, and keeps the rate
-  and its date (`turbo:money-rates`). It
-  leaves out an amount whose currency is a guess or the default, and counts
-  it, unless the caller asks for it (#5091).
-- The server runs these steps for a document (#5091, #5083). A conversion
-  reads the amounts of `turbo-numeric:document-money` also when the request
-  lists `turbo-numeric:money`:
+  and its date (`turbo:money-rates`). It leaves out an amount whose currency is
+  a guess or the default, unless the caller asks for it. Each amount that is
+  not converted is counted, by the reason (#5091).
+- The server runs these steps for a document (#5091, #5083):
   `turbo-geo:countries`, `turbo-geo:geocode`, `turbo-geo:document-country`,
   `turbo-numeric:document-money` and `turbo-numeric:converted-money`. A
-  request names the last one it wants. `AnalyzePipelineRequest.money_currency`
+  request names the last one it wants. A conversion reads the amounts of
+  `turbo-numeric:document-money` also when the request lists
+  `turbo-numeric:money`. `AnalyzePipelineRequest.money_currency`
   has the home country of the document and the weakest evidence that decides
   a currency, and `money_conversion` the target currency, the date of
   publication, the date for an undated document, and the evidence an amount
