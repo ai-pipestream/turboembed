@@ -108,6 +108,7 @@ fn a_doubtful_place_is_counted_once_and_not_in_the_name_of_a_person() {
     let person = ("Paris Hilton", "person", 0.9);
     assert_eq!(names("Paris Hilton left Madrid.", &[person, paris, madrid]), ["ES 0+1"]);
     assert_eq!(names("Madrid met Paris Hilton.", &[madrid, person, paris]), ["ES 0+1"]);
+    assert_eq!(names("It rained in Barcelona and Madrid.", &[("Barcelona", "location", 0.9), madrid]), ["ES 1+1"]);
     // One of less than a million people is a name first.
     assert_eq!(names("Paris Hilton left Oslo.", &[paris, ("Oslo", "location", 0.3)]), ["FR 0+1"]);
     assert_eq!(names("It rained in Oslo.", &[("Oslo", "location", 0.9)]), ["NO 1+0"]);

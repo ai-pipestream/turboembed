@@ -296,6 +296,7 @@ fn the_names_of_a_country_are_counted_once_each() {
     assert_eq!(names("The Pentagon and the White House."), ["US 0+2"]);
     assert_eq!(names("It rained in Perth, Australia, and in Queensland (Australia)."), ["AU 2+0"]);
     assert_eq!(names("It rained in Perth, Sydney and Melbourne."), ["AU 3+0"]);
+    assert_eq!(names("It rained in Sydney, Canada and Fiji."), ["AU 1+0", "CA 1+0", "FJ 1+0"]);
     assert_eq!(names("It rained, said Tony Windsor, Canada."), ["CA 1+0"]);
     // New Zealand has a Hamilton too, and the text says which one it means.
     assert_eq!(names("It rained in Auckland, Wellington and Hamilton."), ["NZ 2+0"]);
