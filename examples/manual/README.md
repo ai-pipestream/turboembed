@@ -237,10 +237,11 @@ also converts the amounts into `--target-currency`, at the rate of
 prints one row for each amount, with its currency, what decided it and
 what it comes to, and below them how often the text names each country,
 the date, the rate and how many amounts were converted. An amount whose
-currency the text does not say is `undecided`. The third step needs a
-server started with `--exchange-rates`. [`ecb-rates.csv`](ecb-rates.csv)
-is a small file of rates for the lesson, six days and nine currencies of
-the European Central Bank's reference rates; its record is in
+currency the text does not say is `undecided`, and a line below has the
+reason. The third step needs a server started with `--exchange-rates`.
+[`ecb-rates.csv`](ecb-rates.csv) is a small file of rates for the
+lesson, six days and nine currencies of the European Central Bank's
+reference rates; its record is in
 [docs/licences.md](../../docs/licences.md#ecb-euro-foreign-exchange-reference-rates).
 
 [`manual/examples/tiers.rs`](../../manual/examples/tiers.rs) is

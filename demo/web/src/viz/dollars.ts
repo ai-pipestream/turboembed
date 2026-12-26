@@ -38,8 +38,9 @@ export const DOLLARS: Readonly<Record<string, readonly string[]>> = {
   XCD: ["AG", "AI", "DM", "GD", "KN", "LC", "MS", "VC"],
 };
 
-/** The pesos among them. A text in English writes `$` for a dollar, so beside a dollar they do not count. */
+/** The pesos among them. */
 const PESOS: readonly string[] = ["ARS", "CLP", "COP", "CUP", "MXN", "UYU"];
+export const isPeso = (currency: string): boolean => PESOS.includes(currency);
 
 /** The six countries whose dollars the picture always has. */
 export const SIX: readonly string[] = ["US", "AU", "CA", "NZ", "SG", "HK"];
@@ -52,12 +53,6 @@ export const isDollar = (currency: string): boolean => currency in DOLLARS;
 
 /** The country that a currency is named after, whose code its own starts with. */
 export const homeOf = (currency: string): string => currency.slice(0, 2);
-
-/** Whether a text with amounts in the dollars `own` can mean the money of `country` with a bare `$`. */
-export function isRival(own: string, country: string): boolean {
-  const other = dollarOf(country);
-  return other !== undefined && other !== own && (!PESOS.includes(other) || PESOS.includes(own));
-}
 
 /** The letters that a text writes before the `$` of a currency, as the library reads them (DOLLAR_PREFIXES in analysis/numeric/src/money/tables.rs). */
 const LETTERS: Readonly<Record<string, string>> = { AUD: "A", CAD: "C", HKD: "HK", MXN: "MX", NZD: "NZ", SGD: "S", TWD: "NT", USD: "US" };

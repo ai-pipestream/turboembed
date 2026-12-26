@@ -85,6 +85,22 @@ test("an amount that stays undecided gets question marks, and no letter flies to
   });
 });
 
+test("what keeps an amount undecided is marked when the currencies are decided, and not before", async () => {
+  await onLesson(DESK, async (_page, { cafe, two, agency }) => {
+    /** The countries whose coin is marked so, and the look of the agency's name in the text. */
+    const against = async (block: Locator): Promise<string[]> => (await coins(block)).filter((c) => c.endsWith(" open")).concat(await picture(block).locator('.mo-agency[data-tone="open"]').allTextContents());
+    for (const [block, from, marked] of [[cafe, 2, []], [two, 3, ["United States $ 1 open"]], [agency, 3, ["Reuters"]]] as [Locator, number, string[]][]) {
+      await run(block);
+      for (let f = 0; f < (await frameCount(block)); f++) {
+        await seek(block, f);
+        assert.deepEqual(await against(block), f < from ? [] : marked, `frame ${f + 1}`);
+      }
+    }
+    await coin(two, "United States").hover();
+    assert.equal(await read(two), "The $ of the United States is the US dollar. The text names the country in one place, so $3.20 stays undecided.");
+  });
+});
+
 test("the amounts are converted row by row, after the date has gone from the text to the board", async () => {
   await onLesson(MOVING, async (_page, { converted }) => {
     const to = await before(converted, 0);

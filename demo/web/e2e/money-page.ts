@@ -96,7 +96,7 @@ export const shown = (block: Locator): Promise<Shown[]> =>
     return [...p.querySelectorAll(".mo-row[data-amount]")].map((row, i) => [marks[i].querySelector(".mo-slot")?.firstChild?.textContent ?? "", flaps(row, "mo-code"), flaps(row, "mo-field"), marks[i].getAttribute("data-tone") ?? ""] as Shown);
   });
 
-/** What the picture shows of each country: its name, what is on its coin, the number beside it, and `gold`, `assumed` or `any`. */
+/** What the picture shows of each country: its name, what is on its coin, the number beside it, and how the coin looks: `gold`, `open` for one that keeps an amount undecided, `assumed` or `any`. */
 export const coins = (block: Locator): Promise<string[]> =>
   picture(block).locator(".mo-coin").evaluateAll((all) => all.map((c) => [".mo-land", ".mo-face", ".mo-count"].map((part) => c.querySelector(part)?.textContent).concat(c.getAttribute("data-state") ?? "").filter(Boolean).join(" ")));
 

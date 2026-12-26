@@ -3,8 +3,7 @@
 // the server itself.
 
 import { readFileSync } from "node:fs";
-import type { Amount, Counted, MoneyDoc, Name, Rates, Span } from "../src/viz/moneydata.js";
-import { whyOf } from "../src/viz/moneywhy.js";
+import type { Amount, Counted, MoneyDoc, Name, Rates, Span, Why } from "../src/viz/moneydata.js";
 
 // build-web.sh runs the tests from the repository root.
 export const ARTICLE = new TextDecoder().decode(readFileSync("demo/static/samples/texts/flood_levy.txt"));
@@ -24,7 +23,7 @@ export function amount(text: string, words: string, sign: string, more: Partial<
   return { ...at(text, words), sign, currency: sign, source: "sign", confidence: 1, ...more };
 }
 export const written = (text: string, words: string, currency: string, more: Partial<Amount> = {}): Amount => amount(text, words, currency, { source: "written", ...more });
-export const open = (text: string, words: string): Amount => amount(text, words, "USD", { currency: "", source: "undecided", confidence: 0 });
+export const open = (text: string, words: string, why?: Why, other?: string): Amount => amount(text, words, "USD", { currency: "", source: "undecided", confidence: 0, ...(why ? { why } : {}), ...(other ? { other } : {}) });
 export const given = (text: string, words: string, currency: string, more: Partial<Amount> = {}): Amount => amount(text, words, "USD", { currency, source: "given", confidence: 0.9, ...more });
 export const carried = (text: string, words: string, currency: string, more: Partial<Amount> = {}): Amount => amount(text, words, "USD", { currency, source: "document", confidence: 0.8, ...more });
 
@@ -33,12 +32,8 @@ export const names = (text: string, ...its: [words: string, country: string][]):
 /** What a conversion says of itself. */
 export const rates = (target: string, from: Rates["from"], date: string, more: Partial<Rates> = {}): Rates => ({ target, from, date, converted: 0, withoutRate: 0, leftOut: 0, withoutDate: 0, ...more });
 
-/** A run on a text, with a reason for its undecided amounts where the answer shows one. */
-export function run(text: string, amounts: Amount[], more: Partial<MoneyDoc> = {}): MoneyDoc {
-  const doc: MoneyDoc = { text, step: "document", amounts, names: [], countries: [], agency: false, home: "", ...more };
-  const why = whyOf(doc);
-  return { ...doc, amounts: amounts.map((a) => (a.source === "undecided" && why ? { ...a, why } : a)) };
-}
+/** A run on a text. */
+export const run = (text: string, amounts: Amount[], more: Partial<MoneyDoc> = {}): MoneyDoc => ({ text, step: "document", amounts, names: [], countries: [], agency: false, home: "", ...more });
 
 const spans = (pattern: RegExp): Span[] => [...ARTICLE.matchAll(pattern)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
 const NAMED: Name[] = spans(/Queensland|Australia(?:ns?)?\b/g).map((s) => ({ ...s, country: "AU" }));
@@ -68,7 +63,7 @@ const DAY = "2026-12-24";
 
 /** The text about two countries. */
 export const twoCountries = (): MoneyDoc =>
-  run(TWO, [written(TWO, "C$142.10", "CAD", { converted: { value: "98.93", rate: "0.6961984116651478", day: DAY } }), open(TWO, "$3.20")], {
+  run(TWO, [written(TWO, "C$142.10", "CAD", { converted: { value: "98.93", rate: "0.6961984116651478", day: DAY } }), open(TWO, "$3.20", "OTHER_COUNTRY", "US")], {
     step: "converted",
     names: names(TWO, ["Canadian", "CA"], ["Toronto", "CA"], ["New York", "US"]),
     countries: [{ country: "CA", sure: 2, doubtful: 0 }, { country: "US", sure: 1, doubtful: 1 }],
@@ -79,7 +74,7 @@ const MINER = { converted: { value: "9.25", rate: "0.6516573239093346", day: DAY
 
 /** The story of the news agency, and the same with a home country. */
 export const agency = (): MoneyDoc =>
-  run(AGENCY, [written(AGENCY, "A$14.20", "AUD", MINER), open(AGENCY, "$118")], {
+  run(AGENCY, [written(AGENCY, "A$14.20", "AUD", MINER), open(AGENCY, "$118", "AGENCY")], {
     step: "converted",
     names: names(AGENCY, ["PERTH", "AU"], ["Australian", "AU"]),
     countries: [{ country: "AU", sure: 2, doubtful: 0 }],
@@ -92,6 +87,6 @@ export const agencyFrom = (home: string): MoneyDoc =>
 
 /** The cafe, as it is, with its home country, and with its date too. */
 export const cafe = (): MoneyDoc =>
-  run(CAFE, [open(CAFE, "$5")], { step: "converted", names: names(CAFE, ["Adelaide", "AU"]), countries: [{ country: "AU", sure: 1, doubtful: 0 }], rates: rates("USD", "none", "", { leftOut: 1 }) });
+  run(CAFE, [open(CAFE, "$5", "NONE_WRITTEN")], { step: "converted", names: names(CAFE, ["Adelaide", "AU"]), countries: [{ country: "AU", sure: 1, doubtful: 0 }], rates: rates("USD", "none", "", { leftOut: 1 }) });
 export const cafeAtHome = (): MoneyDoc => run(CAFE, [given(CAFE, "$5", "AUD")], { step: "converted", home: "AU", rates: rates("USD", "none", "", { withoutDate: 1 }) });
 export const cafeDated = (): MoneyDoc => run(CAFE, [given(CAFE, "$5", "AUD", { converted: { value: "3.26", rate: "0.6516573239093346", day: DAY } })], { step: "converted", home: "AU", rates: rates("USD", "publication", DAY, { converted: 1 }) });

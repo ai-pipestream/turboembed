@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { clipping, type Piece } from "../src/viz/clipping.js";
-import { countryLabel, countryName, currencyMany, currencyOne, dayShown, dollarOf, DOLLARS, homeOf, isDollar, isRival, lettersOf, rateShown, SIX } from "../src/viz/dollars.js";
+import { countryLabel, countryName, currencyMany, currencyOne, dayShown, dollarOf, DOLLARS, homeOf, isDollar, isPeso, lettersOf, rateShown, SIX } from "../src/viz/dollars.js";
 import { lettersBetween } from "../src/viz/drum.js";
 import { SAME_SIGN } from "../src/viz/moneystory.js";
 import { ARTICLE, at, byDocument, inDollars } from "./moneyfixture.js";
@@ -25,9 +25,7 @@ test("the countries with the sign $ are those of the library", () => {
   assert.deepEqual(DOLLARS, want);
   assert.equal(SAME_SIGN, 28);
   const pesos = /const PESOS: \[Currency; \d+\] = \[(.*?)\];/s.exec(source)![1].match(/[A-Z]{3}/g)!;
-  assert.deepEqual(Object.keys(DOLLARS).filter((code) => !isRival("AUD", DOLLARS[code][0])).sort(), [...pesos, "AUD"].sort());
-  assert.ok(isRival("CLP", "MX"), "beside a peso another peso counts");
-  assert.ok(!isRival("AUD", "DE") && !isRival("AUD", "KI"), "a country with another sign, and one with the same dollar");
+  assert.deepEqual(Object.keys(DOLLARS).filter(isPeso), pesos);
 });
 
 test("the letters before a $ are those that the library reads", () => {

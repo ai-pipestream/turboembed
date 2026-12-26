@@ -5,9 +5,8 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { AnalyzePipelineRequestSchema, type AnalyzePipelineRequest } from "../gen/turbo_analysis_pb.js";
-import { CurrencySource, LayerErrorKind, OffsetMode, type MoneyAnnotation, type TypedAnnotation, type TypedDocumentResult } from "../gen/turbo_typed_annotations_pb.js";
-import { bareSign, wordsAt, type Amount, type Counted, type MoneyDoc, type Name, type Rates, type Source, type Span, type Step } from "../viz/moneydata.js";
-import { whyOf } from "../viz/moneywhy.js";
+import { CurrencySource, CurrencyUndecided, LayerErrorKind, OffsetMode, type MoneyAnnotation, type TypedAnnotation, type TypedDocumentResult } from "../gen/turbo_typed_annotations_pb.js";
+import type { Amount, Counted, MoneyDoc, Name, Rates, Source, Span, Step } from "../viz/moneydata.js";
 import { annotationsOf, spanOf } from "./analysis.js";
 
 /** The steps of the block. They are rules, and need no model. */
@@ -56,6 +55,13 @@ const SOURCES: Partial<Record<CurrencySource, Source>> = {
   [CurrencySource.DEFAULT]: "undecided",
 };
 
+/** Why the server leaves an amount undecided. One of a newer server, which this page has no words for, is none. */
+function whyOf({ undecided, undecidedCountry }: MoneyAnnotation): Pick<Amount, "why" | "other"> {
+  if (!undecided || !(undecided in CurrencyUndecided)) return {};
+  const why = CurrencyUndecided[undecided] as Exclude<keyof typeof CurrencyUndecided, "UNSPECIFIED">;
+  return { why, ...(undecidedCountry ? { other: undecidedCountry } : {}) };
+}
+
 /** The amounts of a text: by the sign alone in `plain`, and with their evidence and what they come to in `full`, for a run that asks for it. */
 function amountsOf(plain: TypedDocumentResult, full: TypedDocumentResult | undefined, step: Step): Amount[] {
   const signs = moneyOf(plain, "");
@@ -73,12 +79,13 @@ function amountsOf(plain: TypedDocumentResult, full: TypedDocumentResult | undef
       currency: source === "undecided" ? "" : money.currency,
       source,
       confidence: money.currencyConfidence ?? 0,
+      ...whyOf(money),
       ...(to ? { converted: { value: to.plainAmount, rate: to.rate ?? "1", day: to.rateDate ?? "" } } : {}),
     };
   });
 }
 
-/** The countries that the text names, the most named first, and what its first line says. */
+/** The countries that the text names, the most named first, and whether it has the credit of an international news agency. */
 function evidenceOf(typed: TypedDocumentResult): { countries: Counted[]; agency: boolean } {
   const [a] = annotationsOf(typed, "turbo:country-evidence");
   if (a?.value.case !== "countryEvidence") throw new Error("the answer does not say which countries the text names");
@@ -95,24 +102,35 @@ function countryOf(a: TypedAnnotation, places: readonly TypedAnnotation[]): stri
   return place?.value.case === "place" ? place.value.value.countryCode : "";
 }
 
+/** From this score on a place counts (docs/money.md). The word for a people counts whatever its score. */
+export const SURE = 0.8;
+/** What stands between two names that can say one place, as in `Perth, Australia` and `the Australian city of Perth`: a few words, and no end of a sentence. */
+const NEAR = /^[\p{L} ,(['’-]{0,24}$/u;
+
+/** The `count` surest of some names. One that can say the same place as another comes after those that cannot. */
+function surest<T extends Span & { p: number }>(text: string, names: readonly T[], count: number): T[] {
+  const [taken, all] = [[] as T[], [...names].sort((x, y) => y.p - x.p)];
+  const near = (n: T): boolean => taken.some((t) => NEAR.test(text.slice(Math.min(n.end, t.end), Math.max(n.start, t.start))));
+  for (const n of all) if (taken.length < count && !near(n)) taken.push(n);
+  for (const n of all) if (taken.length < count && !taken.includes(n)) taken.push(n);
+  return taken;
+}
+
 /**
  * Where the text names each country. The answer counts the names and does
  * not say which they are, so these are the surest of each country, and
- * never more than it counts. `Perth, Australia` is one.
+ * never more than it counts.
  */
 function namesOf(typed: TypedDocumentResult, text: string, countries: readonly Counted[]): Name[] {
   const places = annotationsOf(typed, "turbo:locations");
   const all: (Name & { p: number })[] = [];
   for (const a of annotationsOf(typed, "turbo:entities")) {
-    const country = countryOf(a, places);
-    if (!country) continue;
-    const { start, end } = spanOf(a);
-    const last = all[all.length - 1];
-    if (last && start < last.end) continue;
-    if (last?.country === country && [",", "("].includes(text.slice(last.end, start).trim())) [last.end, last.p] = [end, Math.max(last.p, a.probability ?? 0)];
-    else all.push({ start, end, country, p: a.probability ?? 0 });
+    const [country, { start, end }, p = 0] = [countryOf(a, places), spanOf(a), a.probability];
+    const people = a.value.case === "entity" && a.value.value.kind === "nationality";
+    // The same words can be there twice, as the name of a city and of a region.
+    if (country && (people || p >= SURE) && !(start < (all[all.length - 1]?.end ?? 0))) all.push({ start, end, country, p });
   }
-  const its = countries.flatMap(({ country, sure }) => all.filter((n) => n.country === country).sort((x, y) => y.p - x.p).slice(0, sure));
+  const its = countries.flatMap(({ country, sure }) => surest(text, all.filter((n) => n.country === country), sure));
   return its.sort((x, y) => x.start - y.start).map(({ start, end, country }) => ({ start, end, country }));
 }
 
@@ -127,10 +145,10 @@ function ratesOf(typed: TypedDocumentResult): Rates {
   return { target: targetCurrency, from, date: date ?? "", converted, withoutRate, leftOut, withoutDate };
 }
 
-/** The news agencies that write for papers of all countries, as a dateline has them: `(Reuters) -`. The answer says that the dateline names one, and not where. */
-const AGENCY = /\((?:[^()]*[,/] ?)?(AFP|AP|Agence France-Presse|(?:The )?Associated Press|Bloomberg|Dow Jones|Reuters)\b[^()]*\)/di;
+/** The news agencies that write for papers of all countries, as a dateline has them: `(Reuters) -`. The answer says that the text has the credit of one, and not where. */
+const AGENCY = /[([](?:[^()[\]]*[,/] ?)?(AFP|AP|Agence France-Presse|(?:The )?Associated Press|Bloomberg|Dow Jones|Reuters)\b[^()[\]]*[)\]]/di;
 
-/** The place of the agency in a dateline that names one. */
+/** The place of the agency in a text that has its credit in brackets. */
 function agencyIn(text: string): Span | undefined {
   const [start, end] = AGENCY.exec(text)?.indices?.[1] ?? [];
   return start === undefined || end === undefined ? undefined : { start, end };
@@ -146,7 +164,7 @@ export function docOf(ask: Ask, text: string, plain: TypedDocumentResult, full?:
   const agencyAt = agency ? agencyIn(text) : undefined;
   const rates = step === "converted" ? ratesOf(full) : undefined;
   const [date] = rates?.from === "document" ? annotationsOf(full, "turbo:document-date") : [];
-  const doc: MoneyDoc = {
+  return {
     ...base,
     names: home ? [] : namesOf(full, text, countries),
     countries,
@@ -155,8 +173,4 @@ export function docOf(ask: Ask, text: string, plain: TypedDocumentResult, full?:
     ...(rates ? { rates } : {}),
     ...(date ? { dateAt: spanOf(date) } : {}),
   };
-  const why = whyOf(doc);
-  // The answer has no reason of its own for an undecided amount. What it says of the text shows one for most amounts with a bare $.
-  if (why) doc.amounts = doc.amounts.map((a, i) => (a.source === "undecided" && bareSign(wordsAt(doc, i)) === "$" ? { ...a, why } : a));
-  return doc;
 }

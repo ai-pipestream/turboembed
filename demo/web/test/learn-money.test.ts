@@ -7,9 +7,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { AnalyzeProgressiveEventSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../src/gen/turbo_analysis_pb.js";
-import { CurrencySource, LayerErrorKind, OffsetMode, TypedDocumentResultSchema } from "../src/gen/turbo_typed_annotations_pb.js";
+import { CurrencySource, CurrencyUndecided, LayerErrorKind, OffsetMode, TypedDocumentResultSchema } from "../src/gen/turbo_typed_annotations_pb.js";
 import type { Context } from "../src/learn/contract.js";
-import { docOf, moneyRequest, STEPS, type Ask } from "../src/learn/moneydoc.js";
+import { docOf, moneyRequest, STEPS, SURE, type Ask } from "../src/learn/moneydoc.js";
 import { askOf, CREDITS, HOMES, money, MOST_AMOUNTS, MOST_CHARS, TARGETS } from "../src/learn/runs/money.js";
 import { samples } from "../src/learn/sampletexts.js";
 import { DOLLARS } from "../src/viz/dollars.js";
@@ -18,6 +18,7 @@ import { settings } from "./bookfixture.js";
 import { AGENCY, ARTICLE, at, CAFE, TWO } from "./moneyfixture.js";
 
 const NONE = {} as Context;
+const MONEY = new TextDecoder().decode(readFileSync("docs/money.md"));
 const [SIGN, DOCUMENT, CONVERTED] = ["turbo-numeric:money", "turbo-numeric:document-money", "turbo-numeric:converted-money"];
 samples.load = async (path: string) => new Response(path === "catalog.json" ? "[]" : ARTICLE);
 
@@ -125,7 +126,7 @@ const full = (...more: object[]) =>
     layer("turbo:country-evidence", [on(TWO, TWO, { case: "countryEvidence", value: { internationalAgency: false, names: [{ countryCode: "US", sure: 1, doubtful: 1 }, { countryCode: "CA", sure: 2, doubtful: 0 }] } })]),
     layer("turbo:money", [
       amount(TWO, "C$142.10", "CAD", { currencySource: CurrencySource.WRITTEN, currencyConfidence: 1 }),
-      amount(TWO, "$3.20", "USD", { currencySource: CurrencySource.DEFAULT, currencyConfidence: 0 }),
+      amount(TWO, "$3.20", "USD", { currencySource: CurrencySource.DEFAULT, currencyConfidence: 0, undecided: CurrencyUndecided.OTHER_COUNTRY, undecidedCountry: "US" }),
     ]),
     layer("turbo:money", [amount(TWO, "C$142.10", "USD", { sourceCurrency: "CAD", plainAmount: "98.93", rate: "0.6961984116651478", rateDate: "2026-12-24" })], "converted"),
     layer("turbo:money-rates", [on(TWO, TWO, { case: "moneyRates", value: { targetCurrency: "USD", dateSource: "publication", date: "2026-12-24", converted: 1, leftOut: 1 } })]),
@@ -137,7 +138,7 @@ test("an answer is read into its amounts, its names, its countries and its rates
   assert.deepEqual(doc.amounts, [
     { ...at(TWO, "C$142.10"), sign: "CAD", currency: "CAD", source: "written", confidence: 1, converted: { value: "98.93", rate: "0.6961984116651478", day: "2026-12-24" } },
     // The server's field has USD here, and the page does not take it over.
-    { ...at(TWO, "$3.20"), sign: "USD", currency: "", source: "undecided", confidence: 0, why: "other" },
+    { ...at(TWO, "$3.20"), sign: "USD", currency: "", source: "undecided", confidence: 0, why: "OTHER_COUNTRY", other: "US" },
   ]);
   // As many names of each country as the server counts, the surest ones.
   assert.deepEqual(doc.names.map((n) => [cut(TWO, n), n.country]), [["Canadian", "CA"], ["Toronto", "CA"], ["New York", "US"]]);
@@ -150,24 +151,70 @@ test("an answer is read into its amounts, its names, its countries and its rates
   assert.deepEqual([plain.names, plain.countries, plain.rates], [[], [], undefined]);
 });
 
+test("the reasons are those of the documents, and one that the page has no words for is none", () => {
+  const why = (undecided?: number, more: object = {}) => {
+    const answer = typed(
+      layer("turbo:entities", []),
+      layer("turbo:locations", []),
+      layer("turbo:country-evidence", [on(CAFE, CAFE, { case: "countryEvidence", value: { names: [] } })]),
+      layer("turbo:money", [amount(CAFE, "$5", "USD", { currencySource: CurrencySource.DEFAULT, ...(undecided === undefined ? {} : { undecided }), ...more })]),
+    );
+    const [its] = docOf({ ...ASK, step: "document" }, CAFE, typed(layer("turbo:money", [amount(CAFE, "$5", "USD")])), answer).amounts;
+    return [its.why, its.other];
+  };
+  const names = Object.values(CurrencyUndecided).filter((v): v is number => typeof v === "number");
+  const found = names.map((v) => why(v)[0]);
+  const table = MONEY.split("| Reason | What is so |")[1].split("\n\n")[0];
+  const listed = [...table.matchAll(/^\| `([a-z-]+)` \|/gm)].map((m) => m[1].toUpperCase().replaceAll("-", "_"));
+  assert.deepEqual([found[0], found.slice(1)], [undefined, listed]);
+  assert.deepEqual([why(), why(99), why(CurrencyUndecided.OTHER_COUNTRY, { undecidedCountry: "NZ" })], [[undefined, undefined], [undefined, undefined], ["OTHER_COUNTRY", "NZ"]]);
+});
+
+/** The names of a Canadian text, each a word with its kind and its score; a city has no country of its own, as in a server's answer. */
+function namesIn(text: string, names: [words: string, kind: "city" | "region" | "people", score: number][]) {
+  let end = 0;
+  const all = names.map(([words, kind, probability]) => {
+    const start = text.indexOf(words, end);
+    end = start + words.length;
+    return { kind, probability, spans: [{ start, end }] };
+  });
+  return [
+    layer("turbo:entities", all.map(({ kind, probability, spans }) => ({ spans, probability, value: { case: "entity", value: { kind: kind === "people" ? "nationality" : "location", ...(kind === "city" ? {} : { countryCode: "CA" }) } } }))),
+    layer("turbo:locations", all.filter((n) => n.kind === "city").map(({ spans }) => ({ spans, value: { case: "place", value: { countryCode: "CA" } } }))),
+  ];
+}
+
+test("the marked names are the ones that count, and of two that say one place it is one", () => {
+  const marked = (text: string, sure: number, ...names: Parameters<typeof namesIn>[1]): string[] => {
+    const evidence = layer("turbo:country-evidence", [on(text, text, { case: "countryEvidence", value: { names: [{ countryCode: "CA", sure }] } })]);
+    const doc = docOf({ ...ASK, step: "document" }, text, typed(layer("turbo:money", [])), typed(...namesIn(text, names), evidence, layer("turbo:money", [])));
+    return doc.names.map((n) => `${n.start} ${cut(text, n)}`);
+  };
+  const city = "The Canadian city of Toronto has a tax of C$20. A Canadian pays $5.";
+  assert.deepEqual(marked(city, 2, ["Canadian", "people", 0.63], ["Toronto", "city", 0.94], ["Canadian", "people", 0.63]), ["21 Toronto", "50 Canadian"]);
+  // The places of a list are as near to each other, and each of them counts.
+  assert.deepEqual(marked("Quebec, Alberta and Ottawa pay C$5.", 3, ["Quebec", "region", 0.95], ["Alberta", "region", 0.95], ["Ottawa", "city", 0.8]), ["0 Quebec", "8 Alberta", "20 Ottawa"]);
+  // A word for a people counts, and a place with a low score does not.
+  assert.deepEqual(marked("Regina pays C$5, as all Canadians do.", 1, ["Regina", "city", SURE - 0.01], ["Canadians", "people", 0.63]), ["24 Canadians"]);
+  assert.match(MONEY, new RegExp(`A place counts\\s+with a score of ${SURE.toFixed(2)} or more`));
+});
+
 test("a name and its country behind it are one, and the date of the text is where it stands", () => {
-  const text = "Perth, Australia, January 27, 2011: Australians pay A$5.";
-  const place = (words: string) => on(text, words, { case: "entity", value: { kind: "location", countryCode: "AU" } }, { probability: 0.9 });
+  const text = "Ottawa, Canada, January 27, 2011: Canadians pay C$5.";
   const answer = typed(
-    layer("turbo:entities", [place("Perth"), place("Australia"), place("Australians")]),
-    layer("turbo:locations", []),
-    layer("turbo:country-evidence", [on(text, text, { case: "countryEvidence", value: { names: [{ countryCode: "AU", sure: 2 }] } })]),
+    ...namesIn(text, [["Ottawa", "city", 0.94], ["Canada", "region", 0.95], ["Canadians", "people", 0.63]]),
+    layer("turbo:country-evidence", [on(text, text, { case: "countryEvidence", value: { names: [{ countryCode: "CA", sure: 2 }] } })]),
     layer("turbo:document-date", [on(text, "January 27, 2011", { case: "documentDate", value: {} })]),
-    layer("turbo:money", [amount(text, "A$5", "AUD", { currencySource: CurrencySource.WRITTEN, currencyConfidence: 1 })]),
-    layer("turbo:money", [amount(text, "A$5", "USD", { plainAmount: "4.95", rate: "0.99", rateDate: "2011-01-27" })], "converted"),
+    layer("turbo:money", [amount(text, "C$5", "CAD", { currencySource: CurrencySource.WRITTEN, currencyConfidence: 1 })]),
+    layer("turbo:money", [amount(text, "C$5", "USD", { plainAmount: "4.95", rate: "0.99", rateDate: "2011-01-27" })], "converted"),
     layer("turbo:money-rates", [on(text, text, { case: "moneyRates", value: { targetCurrency: "USD", dateSource: "document", date: "2011-01-27", converted: 1 } })]),
   );
-  const doc = docOf({ ...ASK, published: "" }, text, typed(layer("turbo:money", [amount(text, "A$5", "AUD")])), answer);
-  assert.deepEqual(doc.names.map((n) => cut(text, n)), ["Perth, Australia", "Australians"]);
+  const doc = docOf({ ...ASK, published: "" }, text, typed(layer("turbo:money", [amount(text, "C$5", "CAD")])), answer);
+  assert.deepEqual(doc.names.map((n) => cut(text, n)), ["Canada", "Canadians"]);
   assert.equal(cut(text, doc.dateAt!), "January 27, 2011");
 });
 
-test("the agency of a dateline is found in it, by each of its names", () => {
+test("an agency in brackets is found in the text, by each of its names", () => {
   const evidence = (internationalAgency: boolean) => layer("turbo:country-evidence", [on(AGENCY, "PERTH", { case: "countryEvidence", value: { internationalAgency, names: [] } })]);
   const found = (text: string, agency = true) => {
     const doc = docOf({ ...ASK, step: "document" }, text, typed(layer("turbo:money", [])), typed(evidence(agency), layer("turbo:entities", []), layer("turbo:locations", []), layer("turbo:money", [])));
@@ -175,7 +222,8 @@ test("the agency of a dateline is found in it, by each of its names", () => {
   };
   for (const name of ["Reuters", "AP", "AFP", "Bloomberg", "Dow Jones", "Associated Press"]) assert.deepEqual(found(AGENCY.replace("Reuters", name)), [true, name]);
   assert.deepEqual(found("PERTH, Dec 24 (Orex/Reuters) - A story."), [true, "Reuters"]);
-  assert.deepEqual(found("PERTH, Dec 24, Reuters: A story."), [true, undefined], "the server says so, and the page does not know where");
+  assert.deepEqual(found("PERTH, Dec 24 [Reuters] - A story."), [true, "Reuters"]);
+  assert.deepEqual(found("By Jane Doe, Associated Press\nA story."), [true, undefined], "the server says so, and the page does not know where");
   assert.deepEqual(found(AGENCY, false), [false, undefined], "the page does not say so by itself");
 });
 

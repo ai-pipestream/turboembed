@@ -17,12 +17,11 @@ export interface Span {
 export type Source = "sign" | "written" | "given" | "document" | "undecided";
 
 /**
- * Why an amount stays undecided: the home country that the request gives
- * has money with another sign, the dateline names an international news
- * agency, no amount says whose dollars it means, the text shows another
- * country with a dollar, or it names the right one too seldom.
+ * Why an amount stays undecided: the names of `CurrencyUndecided` in the
+ * answer (server/proto/turbo_typed_annotations.proto). viz/moneywhy.ts
+ * says each of them in words.
  */
-export type Why = "home" | "agency" | "unwritten" | "other" | "names";
+export type Why = "WORDS" | "SAID_TWICE" | "AGENCY" | "FOREIGN_DATELINE" | "HOME_COUNTRY" | "NONE_WRITTEN" | "WRITTEN_DISAGREE" | "ONLY_US_DOLLARS" | "BARE_FIRST" | "OTHER_COUNTRY" | "PLACES" | "LEAST_SOURCE";
 
 export interface Amount extends Span {
   /** The currency that the sign alone is read as. */
@@ -31,8 +30,9 @@ export interface Amount extends Span {
   currency: string;
   source: Source;
   confidence: number;
-  /** For an undecided one, when the answer shows it. */
+  /** For an undecided one, and for `OTHER_COUNTRY` the code of that country. */
   why?: Why;
+  other?: string;
   /** What it is in the currency that the run asks for, at the rate of `day`. */
   converted?: { value: string; rate: string; day: string };
 }
@@ -70,7 +70,7 @@ export interface MoneyDoc {
   /** The names in the order of the text, and the countries they count for, the most named first. */
   names: Name[];
   countries: Counted[];
-  /** Whether the dateline names an international news agency, and where, when the page finds it there. */
+  /** Whether the text has the credit of an international news agency, and where, when the page finds it. */
   agency: boolean;
   agencyAt?: Span;
   /** The home country that the request gives; empty for none. */

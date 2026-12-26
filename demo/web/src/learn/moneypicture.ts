@@ -6,7 +6,9 @@
 // currency. The coin that both agree on turns to gold and sends its letter
 // back to the amounts, and the board turns row by row: to the currency,
 // then to the amount in the reader's own. An amount that stays undecided
-// has a question mark in all three places.
+// has a question mark in all three places, and what keeps it open is
+// marked where the picture has it: the coin of another country, or the
+// name of a news agency.
 //
 // What is seen at the end of a move is in its place from the start, and
 // what moves are copies. The picture is one stop of the Tab key.
@@ -54,6 +56,9 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
   const writes = new Set(writtenDollars(doc).map((i) => homeOf(amounts[i].currency)));
   // The dollar that the evidence settles on, or the one of the amounts themselves when no other is open.
   const won = new Set(amounts.filter((a, i) => a.currency && a.source !== "sign" && (!bare.length || bare.includes(i))).map((a) => homeOf(a.currency)));
+  // What keeps an amount undecided.
+  const against = new Set(amounts.map((a) => a.other));
+  const byAgency = amounts.some((a) => a.why === "AGENCY");
 
   // The text.
   const slots: (HTMLElement | undefined)[] = [];
@@ -158,6 +163,7 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
     root.dataset.stage = at;
     for (const s of STAGES) root.toggleAttribute(`data-${s}`, from(s) && (s !== "converted" || rates !== undefined));
     marks.forEach((m, k) => {
+      if ("agency" in m) markEls[k].dataset.tone = byAgency && from("decided") ? "open" : "";
       if (!("amount" in m)) return;
       markEls[k].dataset.tone = toneOf(m.amount);
       const slot = slots[m.amount];
@@ -166,7 +172,7 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
     for (const { country, root: coin, face, count } of coinEls) {
       const names = sureOf(doc, country);
       const assumed = country === "US" && from("signs") && !from("decided") && bare.some((i) => amounts[i].sign === "USD");
-      coin.dataset.state = at === "others" ? "any" : from("decided") && won.has(country) ? "gold" : assumed ? "assumed" : "";
+      coin.dataset.state = at === "others" ? "any" : assumed ? "assumed" : !from("decided") ? "" : won.has(country) ? "gold" : against.has(country) ? "open" : "";
       if (from("written") && writes.has(country)) face.textContent = `${lettersOf(dollarOf(country)!)}$`;
       else if (dollarOf(country)) face.textContent = "$";
       const home = from("home") && country === doc.home;
@@ -200,7 +206,11 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
     const copy = moves.pass(box, el("i", { class: "mo-was", "data-tone": tone, text: words }));
     moves.animate(copy, [{ opacity: 1 }, { opacity: 1 }], { duration: until });
   };
+  /** A ring that goes out from a mark of the text when it counts. */
+  const ring = (mark: Element, color: string, delay: number): void => moves.animate(mark, [{ boxShadow: `0 0 0 0 ${color}` }, { boxShadow: `0 0 0 11px color-mix(in srgb, ${color} 0%, transparent)` }], { delay, duration: 640, easing: "ease-out", fill: "none" });
   const pop = (what: Element, delay: number): void => moves.animate(what, [{ transform: "scale(0.4)" }, { transform: "scale(1.25)", offset: 0.6 }, { transform: "none" }], { delay, duration: 320, easing: "ease-out", fill: "none" });
+  /** Turns it to and fro, as one shakes a head, and up to `size` as large. */
+  const shake = (what: Element, delay: number, size: number): void => moves.animate(what, [{ transform: "none" }, { transform: `rotate(-16deg) scale(${size})`, offset: 0.25 }, { transform: `rotate(13deg) scale(${size})`, offset: 0.5 }, { transform: `rotate(-7deg) scale(${(1 + size) / 2})`, offset: 0.75 }, { transform: "none" }], { delay, duration: 640, fill: "none" });
   /** When the move `k` of `n` starts in `ms`, when each takes `takes`. */
   const start = (k: number, n: number, ms: number, takes: number): number => (Math.max(0, ms - takes) * k) / Math.max(1, n - 1);
   const markOf = (f: Focus): HTMLElement => markEls[marks.findIndex((m) => same(m, f))];
@@ -264,7 +274,7 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
         const coin = coinOf(homeOf(amounts[i].currency));
         if (!coin) return;
         const [mark, delay] = [markOf({ amount: i }), start(k, all.length, ms * 0.5, 0)];
-        moves.animate(mark, [{ transform: "none" }, { transform: "scale(1.18)" }, { transform: "none" }], { delay, duration: 420, fill: "none" });
+        ring(mark, "var(--mo-gold)", delay);
         send(el("span", { class: "mo-flies mo-writes", text: rowEls[i].words.textContent! }), mark, coin.disc, delay + 260, ms * 0.42, 0.5);
         if (k) return;
         const there = delay + 260 + ms * 0.42 * 0.96;
@@ -281,8 +291,11 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
         const glint = moves.pass(coin.disc, el("i", { class: "mo-glint" }));
         moves.animate(glint, [{ transform: "translateX(-130%) skewX(-18deg)", opacity: 1 }, { transform: "translateX(130%) skewX(-18deg)", opacity: 1 }], { delay: 760, duration: 520, fill: "none" });
       }
+      const open = coinEls.filter((c) => c.root.dataset.state === "open");
+      open.forEach((c) => shake(c.disc, 0, 1.08));
+      if (byAgency && doc.agencyAt) ring(markOf({ agency: 0 }), "var(--mo-faint)", 0);
       const takes = ms * 0.3;
-      const leaves = won.size ? 480 : 120;
+      const leaves = won.size ? 480 : open.length || byAgency ? 620 : 120;
       const there: Delays = (i) => {
         const k = bare.indexOf(i);
         if (k < 0) return 0;
@@ -292,9 +305,8 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
         const [slot, coin] = [slots[i], coinOf(homeOf(amounts[i].currency))];
         if (!slot) continue;
         keep(slot, was.slots[i], was.tones[i], there(i));
-        if (toneOf(i) === "open") {
-          moves.animate(slot, [{ transform: "none" }, { transform: "rotate(-16deg) scale(1.4)", offset: 0.25 }, { transform: "rotate(13deg) scale(1.4)", offset: 0.5 }, { transform: "rotate(-7deg) scale(1.2)", offset: 0.75 }, { transform: "none" }], { delay: there(i), duration: 640, fill: "none" });
-        } else if (coin) {
+        if (toneOf(i) === "open") shake(slot, there(i), 1.4);
+        else if (coin) {
           send(el("span", { class: "mo-letter", text: letterOf(i) }), coin.disc, slot, there(i) - takes * 0.94, takes, 0.9);
           pop(slot, there(i));
         }

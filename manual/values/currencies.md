@@ -84,7 +84,7 @@ amounts for Australian dollars too.
 It is careful with that. A bare `$` gets the currency of another amount
 only when three things are true:
 
-1. An amount before it says its currency, as `A$50,000` does.
+1. The first amount with a `$` says its currency, as `A$50,000` does.
 2. The text names the country of that currency in at least two places,
    and more often than any other country.
 3. Nothing in the text points to another country with a dollar of its
@@ -117,6 +117,10 @@ pub fn currency_of(money: &MoneyAnnotation) -> Option<&str> {
     (money.currency_source() != CurrencySource::Default).then_some(money.currency.as_str())
 }
 ```
+
+The answer also says why an amount is undecided, in the field
+`undecided`. The three short texts further down each have a different
+reason.
 
 ## The rate of the day
 
@@ -191,7 +195,8 @@ Adelaide is in Australia, so you would guess Australian dollars. The
 server doesn't guess. No amount in the text says whose dollars it means,
 and an American travel guide could give the price of that coffee in US
 dollars. So `$5` stays undecided, and an undecided amount is never
-converted.
+converted. The line below the table has the reason as the answer names
+it, `NONE_WRITTEN`.
 
 But you may know more than the text says. If you took it from the
 website of a paper in Adelaide, you know that the paper is Australian.
@@ -223,8 +228,9 @@ image: figures/money-two.webp
 `C$142.10` says that it's in Canadian dollars, and *Canadian* and
 *Toronto* are two places that name Canada. But *New York* points to the
 United States, which has a dollar of its own. So `$3.20` stays
-undecided. You may know that Apple's shares are traded in US dollars.
-The server knows nothing about companies.
+undecided, and the reason is `OTHER_COUNTRY`. You may know that Apple's
+shares are traded in US dollars. The server knows nothing about
+companies.
 
 And it can be wrong. Take out `In New York, ` and run it again. Now
 nothing in the text points to another country, and `$3.20` turns into
@@ -259,8 +265,9 @@ news agency. Papers all over the world print its stories, so its writers
 use a bare `$` for US dollars only and write `A$` for Australian ones.
 
 When the dateline names such an agency, the server doesn't take the
-currency of `A$14.20` for the rest, and `$118` stays undecided. It knows
-five of them: AFP, AP, Bloomberg, Dow Jones and Reuters.
+currency of `A$14.20` for the rest. `$118` stays undecided, and the
+reason is `AGENCY`. The server knows five of them: AFP, AP, Bloomberg,
+Dow Jones and Reuters.
 
 Now take out `(Reuters) ` and run it again. Nothing in the text shows
 any more that it comes from an agency. The server reads it like a story
@@ -296,6 +303,9 @@ The date is 2026-12-24, from the request. 1 AUD = 0.6516573239093346 USD
 converted 2, left out 0, without a date 0, without a rate 0
 ```
 
+Without `--home-country US`, the program doesn't convert `$118`, and it
+says why: `$118 is undecided: AGENCY`.
+
 The [money program](../examples/money.rs) shows how to fill in the
 request. The step is a name in `steps`, the home country is
 `money_currency.home_country`, and the date and the currency to convert
@@ -319,6 +329,6 @@ Try these:
 what else has a value in a text, and how the server reads the digits.
 
 For the details, [Money](../../docs/money.md#the-currency-of-a-bare-sign)
-has the whole rule with its exceptions, and
+has the whole rule with its exceptions and all twelve reasons, and
 [The country of a document and its money](../../docs/grpc-analysis.md#the-country-of-a-document-and-its-money)
 describes every field of the request and the answer.

@@ -3221,19 +3221,19 @@ function checkField(field3, value) {
   if (check3 === true) {
     return void 0;
   }
-  let reason;
+  let reason2;
   switch (field3.fieldKind) {
     case "list":
-      reason = `expected ${formatReflectList(field3)}, got ${formatVal(value)}`;
+      reason2 = `expected ${formatReflectList(field3)}, got ${formatVal(value)}`;
       break;
     case "map":
-      reason = `expected ${formatReflectMap(field3)}, got ${formatVal(value)}`;
+      reason2 = `expected ${formatReflectMap(field3)}, got ${formatVal(value)}`;
       break;
     default: {
-      reason = reasonSingular(field3, value, check3);
+      reason2 = reasonSingular(field3, value, check3);
     }
   }
-  return new FieldError(field3, reason);
+  return new FieldError(field3, reason2);
 }
 function checkListItem(field3, index, value) {
   const check3 = checkSingular(field3, value);
@@ -4479,7 +4479,7 @@ var init_codegenv2 = __esm({
 });
 
 // demo/web/src/gen/turbo_typed_annotations_pb.ts
-var file_turbo_typed_annotations, TypedAnnotationSchema, LayerWireStatus, LayerErrorKind, ProcessingStatus, PiiKindId;
+var file_turbo_typed_annotations, TypedAnnotationSchema, LayerWireStatus, LayerErrorKind, ProcessingStatus, CurrencyUndecided, PiiKindId;
 var init_turbo_typed_annotations_pb = __esm({
   "demo/web/src/gen/turbo_typed_annotations_pb.ts"() {
     "use strict";
@@ -4523,6 +4523,22 @@ var init_turbo_typed_annotations_pb = __esm({
       ProcessingStatus2[ProcessingStatus2["CANCELLED"] = 5] = "CANCELLED";
       return ProcessingStatus2;
     })(ProcessingStatus || {});
+    CurrencyUndecided = /* @__PURE__ */ ((CurrencyUndecided2) => {
+      CurrencyUndecided2[CurrencyUndecided2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
+      CurrencyUndecided2[CurrencyUndecided2["WORDS"] = 1] = "WORDS";
+      CurrencyUndecided2[CurrencyUndecided2["SAID_TWICE"] = 2] = "SAID_TWICE";
+      CurrencyUndecided2[CurrencyUndecided2["AGENCY"] = 3] = "AGENCY";
+      CurrencyUndecided2[CurrencyUndecided2["FOREIGN_DATELINE"] = 4] = "FOREIGN_DATELINE";
+      CurrencyUndecided2[CurrencyUndecided2["HOME_COUNTRY"] = 5] = "HOME_COUNTRY";
+      CurrencyUndecided2[CurrencyUndecided2["NONE_WRITTEN"] = 6] = "NONE_WRITTEN";
+      CurrencyUndecided2[CurrencyUndecided2["WRITTEN_DISAGREE"] = 7] = "WRITTEN_DISAGREE";
+      CurrencyUndecided2[CurrencyUndecided2["ONLY_US_DOLLARS"] = 8] = "ONLY_US_DOLLARS";
+      CurrencyUndecided2[CurrencyUndecided2["BARE_FIRST"] = 9] = "BARE_FIRST";
+      CurrencyUndecided2[CurrencyUndecided2["OTHER_COUNTRY"] = 10] = "OTHER_COUNTRY";
+      CurrencyUndecided2[CurrencyUndecided2["PLACES"] = 11] = "PLACES";
+      CurrencyUndecided2[CurrencyUndecided2["LEAST_SOURCE"] = 12] = "LEAST_SOURCE";
+      return CurrencyUndecided2;
+    })(CurrencyUndecided || {});
     PiiKindId = /* @__PURE__ */ ((PiiKindId2) => {
       PiiKindId2[PiiKindId2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
       PiiKindId2[PiiKindId2["JWT"] = 1] = "JWT";
@@ -6794,17 +6810,17 @@ var init_connect_error = __esm({
        * The original value will be used for the "cause" property for the new
        * ConnectError.
        */
-      static from(reason, code2 = Code.Unknown) {
-        if (reason instanceof _ConnectError) {
-          return reason;
+      static from(reason2, code2 = Code.Unknown) {
+        if (reason2 instanceof _ConnectError) {
+          return reason2;
         }
-        if (reason instanceof Error) {
-          if (reason.name == "AbortError" || reason.name == "TimeoutError") {
-            return new _ConnectError(reason.message, Code.Canceled);
+        if (reason2 instanceof Error) {
+          if (reason2.name == "AbortError" || reason2.name == "TimeoutError") {
+            return new _ConnectError(reason2.message, Code.Canceled);
           }
-          return new _ConnectError(reason.message, code2, void 0, void 0, reason);
+          return new _ConnectError(reason2.message, code2, void 0, void 0, reason2);
         }
-        return new _ConnectError(String(reason), code2, void 0, void 0, reason);
+        return new _ConnectError(String(reason2), code2, void 0, void 0, reason2);
       }
       static [Symbol.hasInstance](v) {
         if (!(v instanceof Error)) {
@@ -7801,8 +7817,8 @@ function setupSignal(opt) {
   const controller = createLinkedAbortController(opt.signal, signal);
   return [
     controller.signal,
-    function abort(reason) {
-      const e = controller.signal.aborted ? ConnectError.from(getAbortSignalReason(controller.signal), Code.Canceled) : ConnectError.from(reason);
+    function abort(reason2) {
+      const e = controller.signal.aborted ? ConnectError.from(getAbortSignalReason(controller.signal), Code.Canceled) : ConnectError.from(reason2);
       controller.abort(e);
       cleanup();
       return Promise.reject(e);
@@ -14787,8 +14803,8 @@ function boundariesSay(doc2) {
     return `${head2}: ${list5(all)}.`;
   }
   const cost = doc2.units.cut[0];
-  const reason = doc2.heading[0] ? "" : doc2.reasons[0];
-  const why = reason === "sentence" ? ", because the text is one paragraph" : reason === "paragraph" ? `, because a paragraph ends ${n3 === 2 ? "there" : "at each"}` : "";
+  const reason2 = doc2.heading[0] ? "" : doc2.reasons[0];
+  const why = reason2 === "sentence" ? ", because the text is one paragraph" : reason2 === "paragraph" ? `, because a paragraph ends ${n3 === 2 ? "there" : "at each"}` : "";
   return `${head2}. ${n3 === 2 ? "This text has one, and it costs" : "In this text each one costs"} ${cost}${why}.`;
 }
 function sentenceReads(doc2, i) {
@@ -21490,10 +21506,10 @@ function tokensToX(lane2, tokens2) {
 }
 
 // demo/web/src/learn/cutstrip.ts
-function reasonClass(reason, afterHeading) {
+function reasonClass(reason2, afterHeading) {
   if (afterHeading) return "reason-other";
-  if (reason === "paragraph") return "reason-paragraph";
-  if (reason === "sentence") return "reason-sentence";
+  if (reason2 === "paragraph") return "reason-paragraph";
+  if (reason2 === "sentence") return "reason-sentence";
   return "reason-other";
 }
 function drawSentences(g, lane2, tokens2, heading, row3) {
@@ -26930,11 +26946,11 @@ function drawModels(box6, read, ctx) {
   };
   let locked2 = false;
   const lock2 = () => {
-    const reason = signal.aborted ? "" : runOff(cards, queue.length);
-    why.textContent = reason;
+    const reason2 = signal.aborted ? "" : runOff(cards, queue.length);
+    why.textContent = reason2;
     const block = box6.closest(".turbo-block");
-    if (!block || locked2 === (reason !== "")) return;
-    locked2 = reason !== "";
+    if (!block || locked2 === (reason2 !== "")) return;
+    locked2 = reason2 !== "";
     const run6 = block.querySelector(".turbo-run");
     if (run6) {
       run6.disabled = locked2;
@@ -27399,14 +27415,11 @@ var DOLLARS = {
   XCD: ["AG", "AI", "DM", "GD", "KN", "LC", "MS", "VC"]
 };
 var PESOS = ["ARS", "CLP", "COP", "CUP", "MXN", "UYU"];
+var isPeso = (currency) => PESOS.includes(currency);
 var SIX = ["US", "AU", "CA", "NZ", "SG", "HK"];
 var dollarOf = (country) => Object.keys(DOLLARS).find((code2) => DOLLARS[code2].includes(country));
 var isDollar = (currency) => currency in DOLLARS;
 var homeOf = (currency) => currency.slice(0, 2);
-function isRival(own4, country) {
-  const other = dollarOf(country);
-  return other !== void 0 && other !== own4 && (!PESOS.includes(other) || PESOS.includes(own4));
-}
 var LETTERS = { AUD: "A", CAD: "C", HKD: "HK", MXN: "MX", NZD: "NZ", SGD: "S", TWD: "NT", USD: "US" };
 var lettersOf = (currency) => LETTERS[currency] ?? homeOf(currency);
 var CURRENCIES = {
@@ -27457,34 +27470,42 @@ var sureOf = (doc2, country) => doc2.countries.find((c) => c.country === country
 
 // demo/web/src/viz/moneywhy.ts
 var LEAST_NAMES = 2;
-function countryWritten(doc2) {
-  const all = new Set(writtenDollars(doc2).map((i) => homeOf(doc2.amounts[i].currency)));
-  return all.size === 1 ? [...all][0] : "";
+function byReason(doc2) {
+  const all = /* @__PURE__ */ new Map();
+  for (const i of undecided(doc2)) {
+    const { why = "", other = "" } = doc2.amounts[i];
+    const key4 = `${why} ${other}`;
+    all.set(key4, [...all.get(key4) ?? [], i]);
+  }
+  return [...all.values()];
 }
-function otherCountry(doc2) {
+function tooSeldom(doc2) {
   const [first3] = writtenDollars(doc2);
-  const own4 = first3 === void 0 ? "" : doc2.amounts[first3].currency;
-  return doc2.countries.find((c) => c.country !== homeOf(own4) && isRival(own4, c.country));
+  const own4 = first3 === void 0 ? "" : homeOf(doc2.amounts[first3].currency);
+  if (!dollarOf(own4)) return "the places in the text do not show whose dollars it means";
+  const sure = sureOf(doc2, own4);
+  if (sure < LEAST_NAMES) return sure ? `the text names ${countryName(own4)} in one place only` : `the text does not name ${countryName(own4)}`;
+  const other = doc2.countries.find((c) => c.country !== own4 && c.sure >= sure);
+  return other ? `the text names ${countryName(other.country)} ${other.sure > sure ? "more often than" : "as often as"} ${countryName(own4)}` : "the places in the text do not show whose dollars it means";
 }
-function whyOf(doc2) {
-  if (doc2.home) return "home";
-  if (doc2.agency) return "agency";
-  if (!writtenDollars(doc2).length) return "unwritten";
-  if (otherCountry(doc2)) return "other";
-  const own4 = countryWritten(doc2);
-  return own4 && sureOf(doc2, own4) < LEAST_NAMES ? "names" : void 0;
-}
-function because(doc2, i) {
-  const { why } = doc2.amounts[i];
+function because(doc2, [i]) {
+  const { why, other = "" } = doc2.amounts[i];
   if (!why) return "";
-  const other = otherCountry(doc2);
-  const own4 = countryWritten(doc2);
+  const dollars = bareSign(wordsAt(doc2, i)) === "$";
+  const [first3, second] = writtenDollars(doc2).filter((k, n3, all) => !n3 || doc2.amounts[k].currency !== doc2.amounts[all[0]].currency).map((k) => wordsAt(doc2, k));
   const says2 = {
-    home: () => `the money of ${countryName(doc2.home)} has another sign`,
-    agency: () => `${doc2.agencyAt ? `agencies such as ${cut3(doc2.text, doc2.agencyAt)}` : "international news agencies"} write $ for US dollars in stories from every country`,
-    unwritten: () => "no amount in the text says whose dollars it means",
-    other: () => other ? `the text also ${other.sure ? "names" : "has a sign of"} ${countryName(other.country)}, which has a dollar of its own` : "the text also has a sign of another country with a dollar",
-    names: () => own4 && sureOf(doc2, own4) ? `the text names ${countryName(own4)} in one place only` : "the text does not name the country of the dollars that it writes"
+    WORDS: () => "the words beside the number do not make clear which currency it is",
+    SAID_TWICE: () => "the text gives one amount in two currencies and names only one of them",
+    AGENCY: () => `${doc2.agencyAt ? `agencies such as ${cut3(doc2.text, doc2.agencyAt)}` : "international news agencies"} write $ for US dollars in stories from every country`,
+    FOREIGN_DATELINE: () => "the text starts with a city and its country, as papers do in stories for readers abroad",
+    HOME_COUNTRY: () => `the money of ${countryName(doc2.home)} has another sign`,
+    NONE_WRITTEN: () => `no amount in the text says ${dollars ? "whose dollars" : "which currency"} it means`,
+    WRITTEN_DISAGREE: () => `the text has amounts in different ${dollars ? "dollars" : "currencies with this sign"}${second ? `, such as ${first3} and ${second}` : ""}`,
+    ONLY_US_DOLLARS: () => `the text marks its US dollars${first3 ? `, as in ${first3}` : ""}, so a bare $ can be another dollar`,
+    BARE_FIRST: () => `the first amount with ${dollars ? "a $" : "this sign"} does not say ${dollars ? "whose dollars" : "which currency"} it means`,
+    OTHER_COUNTRY: () => `the text also ${sureOf(doc2, other) ? "names" : "has a sign of"} ${countryName(other)}, which has ${!dollars ? "money with the same sign" : `a ${isPeso(dollarOf(other) ?? "") ? "peso" : "dollar"} of its own`}`,
+    PLACES: () => tooSeldom(doc2),
+    LEAST_SOURCE: () => "the request takes only stronger evidence than there is"
   };
   return `, because ${says2[why]()}`;
 }
@@ -27500,7 +27521,8 @@ var MOST_NAMED = 2;
 function amountsOf(doc2, which) {
   if (which.length <= MOST_NAMED) return listed2(which.map((i) => wordsAt(doc2, i)));
   const signs2 = once3(which.map((i) => bareSign(wordsAt(doc2, i)))).filter(Boolean);
-  return `the ${words3(which.length)} amounts${signs2.length ? ` with a bare ${listed2(signs2)}` : ""}`;
+  const more = signs2.length > 0 && bareOnes(doc2).some((i) => !which.includes(i) && signs2.includes(bareSign(wordsAt(doc2, i))));
+  return `${more ? "" : "the "}${words3(which.length)} amounts${signs2.length ? ` with a bare ${listed2(signs2)}` : ""}`;
 }
 var currencies = (doc2, which, of2) => listed2(once3(which.map((i) => of2(doc2.amounts[i]))).map(currencyMany));
 function bySign(doc2) {
@@ -27526,7 +27548,7 @@ function namesOf3(doc2, country, sure) {
 var MOST_COUNTRIES = 3;
 function countriesSay(doc2) {
   const named11 = doc2.countries.filter((c) => c.sure > 0);
-  const agency = !doc2.agency ? "" : doc2.agencyAt ? ` Its dateline names ${quoted2(cut3(doc2.text, doc2.agencyAt))}, an international news agency.` : " Its dateline names an international news agency.";
+  const agency = doc2.agency ? ` It says that it comes from ${doc2.agencyAt ? `${quoted2(cut3(doc2.text, doc2.agencyAt))}, ` : ""}an international news agency.` : "";
   if (!named11.length) return `The text names no country.${agency}`;
   if (named11.length === 1) return `The text names ${countryName(named11[0].country)} ${namesOf3(doc2, named11[0].country, named11[0].sure)}. It names no other country.${agency}`;
   const shown4 = named11.slice(0, MOST_COUNTRIES);
@@ -27555,11 +27577,11 @@ function decided(doc2) {
   const { amounts } = doc2;
   const bare = bareOnes(doc2);
   const of2 = (source2) => bare.filter((i) => amounts[i].source === source2);
-  const [given, carried, open3] = [of2("given"), of2("document"), of2("undecided")];
+  const [given, carried] = [of2("given"), of2("document")];
   const says2 = [];
   if (given.length) says2.push(`So ${amountsOf(doc2, given)} ${areIn(given.length)} ${currencies(doc2, given, (a2) => a2.currency)}.`);
   if (carried.length) says2.push(`The names and ${wordsAt(doc2, writtenDollars(doc2)[0])} agree, so ${amountsOf(doc2, carried)} ${areIn(carried.length)} ${currencies(doc2, carried, (a2) => a2.currency)} too.`);
-  if (open3.length) says2.push(`${upper(amountsOf(doc2, open3))} ${open3.length === 1 ? "stays" : "stay"} undecided${because(doc2, open3[0])}.`);
+  for (const open3 of byReason(doc2)) says2.push(`${upper(amountsOf(doc2, open3))} ${open3.length === 1 ? "stays" : "stay"} undecided${because(doc2, open3)}.`);
   return says2.join(" ");
 }
 function told(doc2) {
@@ -27612,7 +27634,7 @@ function amountReads(doc2, i) {
       const country = homeOf(doc2.amounts[own4].currency);
       return `${is}, as ${wordsAt(doc2, own4)} is, because the text names ${countryName(country)} in ${words3(sureOf(doc2, country))} places and no other country with a dollar.`;
     },
-    undecided: () => `${its} is undecided${because(doc2, i)}.`
+    undecided: () => `${its} is undecided${because(doc2, [i])}.`
   };
   return `${by[a2.source]()}${becomes(doc2, a2)}`;
 }
@@ -27624,7 +27646,8 @@ function becomes({ rates }, a2) {
 }
 var MOST_MORE = 2;
 function coinsOf(doc2) {
-  const more = doc2.step === "sign" || doc2.home ? [doc2.home].filter(Boolean) : doc2.countries.filter((c) => c.sure > 0).map((c) => c.country);
+  const named11 = [...doc2.amounts.flatMap((a2) => a2.other ?? []), ...doc2.countries.filter((c) => c.sure > 0).map((c) => c.country)];
+  const more = doc2.step === "sign" || doc2.home ? [doc2.home].filter(Boolean) : once3(named11);
   return [...SIX, ...more.filter((c) => !SIX.includes(c)).slice(0, MOST_MORE)];
 }
 function coinReads(doc2, country) {
@@ -27633,8 +27656,11 @@ function coinReads(doc2, country) {
   if (doc2.step === "sign") return `${money2}${own4 === "USD" ? " This step reads every bare $ as one." : ""}`;
   if (doc2.home) return `${money2}${doc2.home === country ? " It is the home country that the request gives." : ""}`;
   const names3 = sureOf(doc2, country);
+  const sign2 = doc2.countries.some((c) => c.country === country && c.doubtful > 0);
   const written3 = writtenDollars(doc2).filter((i) => doc2.amounts[i].currency === own4);
-  return `${money2} The text ${names3 ? `names the country in ${times3(names3, "place")}` : "does not name the country"}${written3.length ? `, and writes ${wordsAt(doc2, written3[0])}` : ""}.`;
+  const open3 = undecided(doc2).filter((i) => doc2.amounts[i].other === country);
+  const so = open3.length ? `, so ${amountsOf(doc2, open3)} ${open3.length === 1 ? "stays" : "stay"} undecided` : "";
+  return `${money2} The text ${names3 ? `names the country in ${times3(names3, "place")}` : sign2 ? "has a sign of the country" : "does not name the country"}${written3.length ? `, and writes ${wordsAt(doc2, written3[0])}` : ""}${so}.`;
 }
 function reads3(doc2, at7) {
   if ("amount" in at7) return [amountReads(doc2, at7.amount)];
@@ -27693,11 +27719,16 @@ function cells2(doc2, i) {
   return [wordsAt(doc2, i), a2.currency || "undecided", ...doc2.rates ? [a2.converted ? grouped3(a2.converted.value) : "not converted"] : [], BY[a2.source], ...doc2.step === "sign" ? [] : [String(a2.confidence)]];
 }
 var counts2 = ({ converted, leftOut, withoutDate, withoutRate }) => `converted ${converted}, left out ${leftOut}, without a date ${withoutDate}, without a rate ${withoutRate}`;
+function reason(doc2, open3) {
+  const { why, other } = doc2.amounts[open3[0]];
+  return `The answer's reason for ${amountsOf(doc2, open3)}: ${why}${other ? `, with the country ${other}` : ""}.`;
+}
 function notes(doc2) {
   const named11 = doc2.countries.filter((c) => c.sure > 0).map(({ country, sure }) => `${countryLabel(country)} ${sure}`);
   const { rates } = doc2;
   return [
     ...named11.length ? [`Places in the text that name a country: ${named11.join(", ")}.`] : [],
+    ...byReason(doc2).filter(([i]) => doc2.amounts[i].why).map((open3) => reason(doc2, open3)),
     ...rates ? [...ratesOf(doc2).map(({ source: source2, rate, day }) => `Rate of ${dayShown(day)}: 1 ${source2} = ${rate} ${rates.target}.`), `The answer's counts: ${counts2(rates)}.`] : []
   ];
 }
@@ -27734,6 +27765,11 @@ var SOURCES = {
   [2 /* DOCUMENT */]: "document",
   [6 /* DEFAULT */]: "undecided"
 };
+function whyOf({ undecided: undecided2, undecidedCountry }) {
+  if (!undecided2 || !(undecided2 in CurrencyUndecided)) return {};
+  const why = CurrencyUndecided[undecided2];
+  return { why, ...undecidedCountry ? { other: undecidedCountry } : {} };
+}
 function amountsOf2(plain5, full, step) {
   const signs2 = moneyOf(plain5, "");
   if (!full) return signs2.map(({ start: start4, end: end2, money: money2 }) => ({ start: start4, end: end2, sign: money2.currency, currency: money2.currency, source: "sign", confidence: 1 }));
@@ -27750,6 +27786,7 @@ function amountsOf2(plain5, full, step) {
       currency: source2 === "undecided" ? "" : money2.currency,
       source: source2,
       confidence: money2.currencyConfidence ?? 0,
+      ...whyOf(money2),
       ...to2 ? { converted: { value: to2.plainAmount, rate: to2.rate ?? "1", day: to2.rateDate ?? "" } } : {}
     };
   });
@@ -27767,19 +27804,24 @@ function countryOf(a2, places) {
   const place6 = places.find((p) => spanOf(p).start === spanOf(a2).start && spanOf(p).end === spanOf(a2).end);
   return place6?.value.case === "place" ? place6.value.value.countryCode : "";
 }
+var SURE = 0.8;
+var NEAR2 = /^[\p{L} ,(['’-]{0,24}$/u;
+function surest(text, names3, count7) {
+  const [taken, all] = [[], [...names3].sort((x, y) => y.p - x.p)];
+  const near = (n3) => taken.some((t) => NEAR2.test(text.slice(Math.min(n3.end, t.end), Math.max(n3.start, t.start))));
+  for (const n3 of all) if (taken.length < count7 && !near(n3)) taken.push(n3);
+  for (const n3 of all) if (taken.length < count7 && !taken.includes(n3)) taken.push(n3);
+  return taken;
+}
 function namesOf4(typed2, text, countries) {
   const places = annotationsOf(typed2, "turbo:locations");
   const all = [];
   for (const a2 of annotationsOf(typed2, "turbo:entities")) {
-    const country = countryOf(a2, places);
-    if (!country) continue;
-    const { start: start4, end: end2 } = spanOf(a2);
-    const last4 = all[all.length - 1];
-    if (last4 && start4 < last4.end) continue;
-    if (last4?.country === country && [",", "("].includes(text.slice(last4.end, start4).trim())) [last4.end, last4.p] = [end2, Math.max(last4.p, a2.probability ?? 0)];
-    else all.push({ start: start4, end: end2, country, p: a2.probability ?? 0 });
+    const [country, { start: start4, end: end2 }, p = 0] = [countryOf(a2, places), spanOf(a2), a2.probability];
+    const people = a2.value.case === "entity" && a2.value.value.kind === "nationality";
+    if (country && (people || p >= SURE) && !(start4 < (all[all.length - 1]?.end ?? 0))) all.push({ start: start4, end: end2, country, p });
   }
-  const its = countries.flatMap(({ country, sure }) => all.filter((n3) => n3.country === country).sort((x, y) => y.p - x.p).slice(0, sure));
+  const its = countries.flatMap(({ country, sure }) => surest(text, all.filter((n3) => n3.country === country), sure));
   return its.sort((x, y) => x.start - y.start).map(({ start: start4, end: end2, country }) => ({ start: start4, end: end2, country }));
 }
 var FROM2 = ["publication", "document", "none"];
@@ -27791,7 +27833,7 @@ function ratesOf2(typed2) {
   if (!from2) throw new Error(`the date of the rates is from ${dateSource}, which the request does not give`);
   return { target: targetCurrency, from: from2, date: date ?? "", converted, withoutRate, leftOut, withoutDate };
 }
-var AGENCY = /\((?:[^()]*[,/] ?)?(AFP|AP|Agence France-Presse|(?:The )?Associated Press|Bloomberg|Dow Jones|Reuters)\b[^()]*\)/di;
+var AGENCY = /[([](?:[^()[\]]*[,/] ?)?(AFP|AP|Agence France-Presse|(?:The )?Associated Press|Bloomberg|Dow Jones|Reuters)\b[^()[\]]*[)\]]/di;
 function agencyIn(text) {
   const [start4, end2] = AGENCY.exec(text)?.indices?.[1] ?? [];
   return start4 === void 0 || end2 === void 0 ? void 0 : { start: start4, end: end2 };
@@ -27804,7 +27846,7 @@ function docOf2(ask3, text, plain5, full) {
   const agencyAt = agency ? agencyIn(text) : void 0;
   const rates = step === "converted" ? ratesOf2(full) : void 0;
   const [date] = rates?.from === "document" ? annotationsOf(full, "turbo:document-date") : [];
-  const doc2 = {
+  return {
     ...base2,
     names: home ? [] : namesOf4(full, text, countries),
     countries,
@@ -27813,9 +27855,6 @@ function docOf2(ask3, text, plain5, full) {
     ...rates ? { rates } : {},
     ...date ? { dateAt: spanOf(date) } : {}
   };
-  const why = whyOf(doc2);
-  if (why) doc2.amounts = doc2.amounts.map((a2, i) => a2.source === "undecided" && bareSign(wordsAt(doc2, i)) === "$" ? { ...a2, why } : a2);
-  return doc2;
 }
 
 // demo/web/src/learn/moneypicture.ts
@@ -27941,6 +27980,8 @@ function moneyPicture(doc2, narrow) {
   const its = ratesOf(doc2);
   const writes2 = new Set(writtenDollars(doc2).map((i) => homeOf(amounts[i].currency)));
   const won = new Set(amounts.filter((a2, i) => a2.currency && a2.source !== "sign" && (!bare.length || bare.includes(i))).map((a2) => homeOf(a2.currency)));
+  const against = new Set(amounts.map((a2) => a2.other));
+  const byAgency = amounts.some((a2) => a2.why === "AGENCY");
   const slots = [];
   const amountMark = (i, words4) => {
     const own4 = /^\p{L}+(?=[$£¥])/u.exec(words4)?.[0] ?? "";
@@ -28030,6 +28071,7 @@ function moneyPicture(doc2, narrow) {
     root.dataset.stage = at7;
     for (const s2 of STAGES) root.toggleAttribute(`data-${s2}`, from2(s2) && (s2 !== "converted" || rates !== void 0));
     marks2.forEach((m, k) => {
+      if ("agency" in m) markEls[k].dataset.tone = byAgency && from2("decided") ? "open" : "";
       if (!("amount" in m)) return;
       markEls[k].dataset.tone = toneOf(m.amount);
       const slot = slots[m.amount];
@@ -28038,7 +28080,7 @@ function moneyPicture(doc2, narrow) {
     for (const { country, root: coin, face, count: count7 } of coinEls) {
       const names3 = sureOf(doc2, country);
       const assumed = country === "US" && from2("signs") && !from2("decided") && bare.some((i) => amounts[i].sign === "USD");
-      coin.dataset.state = at7 === "others" ? "any" : from2("decided") && won.has(country) ? "gold" : assumed ? "assumed" : "";
+      coin.dataset.state = at7 === "others" ? "any" : assumed ? "assumed" : !from2("decided") ? "" : won.has(country) ? "gold" : against.has(country) ? "open" : "";
       if (from2("written") && writes2.has(country)) face.textContent = `${lettersOf(dollarOf(country))}$`;
       else if (dollarOf(country)) face.textContent = "$";
       const home = from2("home") && country === doc2.home;
@@ -28067,7 +28109,9 @@ function moneyPicture(doc2, narrow) {
     const copy2 = moves.pass(box6, el("i", { class: "mo-was", "data-tone": tone, text: words4 }));
     moves.animate(copy2, [{ opacity: 1 }, { opacity: 1 }], { duration: until });
   };
+  const ring = (mark2, color, delay2) => moves.animate(mark2, [{ boxShadow: `0 0 0 0 ${color}` }, { boxShadow: `0 0 0 11px color-mix(in srgb, ${color} 0%, transparent)` }], { delay: delay2, duration: 640, easing: "ease-out", fill: "none" });
   const pop = (what, delay2) => moves.animate(what, [{ transform: "scale(0.4)" }, { transform: "scale(1.25)", offset: 0.6 }, { transform: "none" }], { delay: delay2, duration: 320, easing: "ease-out", fill: "none" });
+  const shake = (what, delay2, size2) => moves.animate(what, [{ transform: "none" }, { transform: `rotate(-16deg) scale(${size2})`, offset: 0.25 }, { transform: `rotate(13deg) scale(${size2})`, offset: 0.5 }, { transform: `rotate(-7deg) scale(${(1 + size2) / 2})`, offset: 0.75 }, { transform: "none" }], { delay: delay2, duration: 640, fill: "none" });
   const start4 = (k, n3, ms2, takes) => Math.max(0, ms2 - takes) * k / Math.max(1, n3 - 1);
   const markOf2 = (f) => markEls[marks2.findIndex((m) => same5(m, f))];
   const coinOf = (country) => coinEls.find((c) => c.country === country);
@@ -28124,7 +28168,7 @@ function moneyPicture(doc2, narrow) {
         const coin = coinOf(homeOf(amounts[i].currency));
         if (!coin) return;
         const [mark2, delay2] = [markOf2({ amount: i }), start4(k, all.length, ms2 * 0.5, 0)];
-        moves.animate(mark2, [{ transform: "none" }, { transform: "scale(1.18)" }, { transform: "none" }], { delay: delay2, duration: 420, fill: "none" });
+        ring(mark2, "var(--mo-gold)", delay2);
         send(el("span", { class: "mo-flies mo-writes", text: rowEls[i].words.textContent }), mark2, coin.disc, delay2 + 260, ms2 * 0.42, 0.5);
         if (k) return;
         const there = delay2 + 260 + ms2 * 0.42 * 0.96;
@@ -28141,8 +28185,11 @@ function moneyPicture(doc2, narrow) {
         const glint = moves.pass(coin.disc, el("i", { class: "mo-glint" }));
         moves.animate(glint, [{ transform: "translateX(-130%) skewX(-18deg)", opacity: 1 }, { transform: "translateX(130%) skewX(-18deg)", opacity: 1 }], { delay: 760, duration: 520, fill: "none" });
       }
+      const open3 = coinEls.filter((c) => c.root.dataset.state === "open");
+      open3.forEach((c) => shake(c.disc, 0, 1.08));
+      if (byAgency && doc2.agencyAt) ring(markOf2({ agency: 0 }), "var(--mo-faint)", 0);
       const takes = ms2 * 0.3;
-      const leaves2 = won.size ? 480 : 120;
+      const leaves2 = won.size ? 480 : open3.length || byAgency ? 620 : 120;
       const there = (i) => {
         const k = bare.indexOf(i);
         if (k < 0) return 0;
@@ -28152,9 +28199,8 @@ function moneyPicture(doc2, narrow) {
         const [slot, coin] = [slots[i], coinOf(homeOf(amounts[i].currency))];
         if (!slot) continue;
         keep2(slot, was.slots[i], was.tones[i], there(i));
-        if (toneOf(i) === "open") {
-          moves.animate(slot, [{ transform: "none" }, { transform: "rotate(-16deg) scale(1.4)", offset: 0.25 }, { transform: "rotate(13deg) scale(1.4)", offset: 0.5 }, { transform: "rotate(-7deg) scale(1.2)", offset: 0.75 }, { transform: "none" }], { delay: there(i), duration: 640, fill: "none" });
-        } else if (coin) {
+        if (toneOf(i) === "open") shake(slot, there(i), 1.4);
+        else if (coin) {
           send(el("span", { class: "mo-letter", text: letterOf(i) }), coin.disc, slot, there(i) - takes * 0.94, takes, 0.9);
           pop(slot, there(i));
         }
@@ -35957,12 +36003,12 @@ function chance(n3, k) {
   }
   return Math.min(1, 2 * sum3 / 2 ** n3);
 }
-var SURE = 0.05;
+var SURE2 = 0.05;
 function versus({ copies }, copy2) {
   const [first3, other] = [copies[0].ms, copies[copy2].ms];
   const before2 = other.filter((ms2, i) => ms2 < first3[i]).length;
   const after2 = other.filter((ms2, i) => ms2 > first3[i]).length;
-  return { before: before2, after: after2, same: other.length - before2 - after2, sure: before2 + after2 > 0 && chance(before2 + after2, before2) <= SURE };
+  return { before: before2, after: after2, same: other.length - before2 - after2, sure: before2 + after2 > 0 && chance(before2 + after2, before2) <= SURE2 };
 }
 function axisOf2({ copies }) {
   const most2 = Math.max(...copies.flatMap((c) => c.ms));

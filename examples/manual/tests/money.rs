@@ -114,6 +114,15 @@ async fn row(at: &str, given: &Given, words: &str) -> String {
     rows[0].clone()
 }
 
+/// The reason that the program prints for the undecided amount `words`.
+async fn reason(at: &str, given: &Given, words: &str) -> String {
+    let out = printed(at, given).await;
+    let start = format!("{words} is undecided: ");
+    let its: Vec<&str> = out.lines().filter_map(|line| line.strip_prefix(&start)).collect();
+    assert_eq!(its.len(), 1, "one line for {words}:\n{out}");
+    its[0].to_owned()
+}
+
 /// The server's answer itself.
 async fn answer(at: &str, given: &Given) -> TypedDocumentResult {
     let settings = settings(at, given);
@@ -181,8 +190,12 @@ async fn the_program_prints_what_the_lesson_shows() {
         given
     };
     let last = blocks().pop().unwrap();
+    let plain: Given = given.iter().filter(|(key, _)| key != "home-country").cloned().collect();
     assert_eq!(sorted(given), sorted(with(&last, "home-country", "US")));
     says("This is the story from Perth, with its home country:");
+    assert_eq!(row(&at, &plain, "$118").await, "$118 undecided not converted DEFAULT 0");
+    let line = format!("$118 is undecided: {}", reason(&at, &plain, "$118").await);
+    says(&format!("Without `--home-country US`, the program doesn't convert `$118`, and it says why: `{line}`."));
     server.stop().await;
 }
 
@@ -258,7 +271,7 @@ async fn a_bare_dollar_needs_all_three_things() {
         of("Shares of Australian miner Orex rose 2 percent to A$14.20 in Perth. Iron ore rose to $118 a tonne.");
     assert_eq!(row(&at, &decided, "$118").await, "$118 AUD DOCUMENT 0.8");
     says("A bare `$` gets the currency of another amount only when three things are true:");
-    says("1. An amount before it says its currency, as `A$50,000` does.");
+    says("1. The first amount with a `$` says its currency, as `A$50,000` does.");
     let after =
         of("Iron ore rose to $118 a tonne. Shares of Australian miner Orex rose 2 percent to A$14.20 in Perth.");
     says(
@@ -272,8 +285,9 @@ async fn a_bare_dollar_needs_all_three_things() {
     says("3. Nothing in the text points to another country with a dollar of its own.");
     let other = of("Shares of Australian miner Orex rose 2 percent to A$14.20 in Perth. \
          In New York, iron ore rose to $118 a tonne.");
-    for text in [after, once, seldom, other] {
+    for (text, why) in [(after, "BARE_FIRST"), (once, "PLACES"), (seldom, "PLACES"), (other, "OTHER_COUNTRY US")] {
         assert_eq!(row(&at, &text, "$118").await, "$118 undecided DEFAULT 0", "{text:?}");
+        assert_eq!(reason(&at, &text, "$118").await, why, "{text:?}");
         // The field says USD all the same, and the program does not take it.
         let answer = answer(&at, &text).await;
         let amounts = money::amounts(&answer, "").unwrap();
@@ -282,6 +296,29 @@ async fn a_bare_dollar_needs_all_three_things() {
     }
     says("If one of them isn't true, the amount is **undecided**. That doesn't mean US dollars.");
     says("Even an undecided amount has `USD` in its field `currency`");
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn each_of_the_short_texts_has_a_reason_of_its_own() {
+    let (server, at) = served(Some(RATES)).await;
+    let short = &blocks()[3..];
+    let reasons = [
+        ("$5", "NONE_WRITTEN", "The line below the table has the reason as the answer names it, `NONE_WRITTEN`."),
+        ("$3.20", "OTHER_COUNTRY US", "So `$3.20` stays undecided, and the reason is `OTHER_COUNTRY`."),
+        ("$118", "AGENCY", "`$118` stays undecided, and the reason is `AGENCY`."),
+    ];
+    assert_eq!(short.len(), reasons.len());
+    for (given, (words, why, sentence)) in short.iter().zip(reasons) {
+        assert_eq!(reason(&at, given, words).await, why);
+        says(sentence);
+    }
+    says("The answer also says why an amount is undecided, in the field `undecided`.");
+    says("The three short texts further down each have a different reason.");
+    let docs = read("docs/money.md");
+    let table = docs.split_once("| Reason | What is so |").unwrap().1;
+    assert_eq!(table.lines().skip(2).take_while(|line| line.starts_with('|')).count(), 12);
+    says("has the whole rule with its exceptions and all twelve reasons");
     server.stop().await;
 }
 
@@ -403,7 +440,6 @@ async fn two_countries_leave_it_open_and_one_foreign_country_named_twice_is_take
     says("caption: A text that names Canada in two places and the United States in one, with a price");
     assert_eq!(row(&at, two, "C$142.10").await, "C$142.10 CAD 98.93 WRITTEN 1");
     assert_eq!(row(&at, two, "$3.20").await, "$3.20 undecided not converted DEFAULT 0");
-    says("So `$3.20` stays undecided.");
     let one = without(two, "In New York, ");
     assert_eq!(named(&at, &one).await, "CA 2");
     assert_eq!(row(&at, &one, "$3.20").await, "$3.20 CAD 2.23 DOCUMENT 0.8");
@@ -421,11 +457,12 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
     let its = "A$14.20 AUD 9.25 WRITTEN 1";
     assert_eq!(row(&at, story, "A$14.20").await, its);
     assert_eq!(row(&at, story, "$118").await, "$118 undecided not converted DEFAULT 0");
-    assert!(printed(&at, story).await.contains("Its dateline names an international news agency."));
+    let agency = "The text names AU in 2 places. It says that it comes from an international news agency.\n";
+    assert!(printed(&at, story).await.contains(agency));
     says("In the report, the A in `A$50,000` told you that the other dollars are Australian too.");
-    says("the server doesn't take the currency of `A$14.20` for the rest, and `$118` stays undecided");
+    says("When the dateline names such an agency, the server doesn't take the currency of `A$14.20` for the rest.");
     // The five agencies, and one that writes for Australian papers.
-    says("It knows five of them: AFP, AP, Bloomberg, Dow Jones and Reuters.");
+    says("The server knows five of them: AFP, AP, Bloomberg, Dow Jones and Reuters.");
     let text = &story.iter().find(|(key, _)| key == "text").unwrap().1;
     for (agency, want) in
         ["AFP", "AP", "Bloomberg", "Dow Jones", "Reuters"].map(|a| (a, "undecided")).into_iter().chain([("AAP", "AUD")])

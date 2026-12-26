@@ -218,7 +218,8 @@ test("the price of the coffee stays undecided, then has a currency, and then an 
       none,
     ]);
     assert.deepEqual([await shown(cafe), await board(cafe), await table(cafe)], [[OPEN], ["NO DATE"], [undecided("$5")]]);
-    assert.deepEqual(await notes(cafe), ["Places in the text that name a country: Australia 1.", "The answer's counts: converted 0, left out 1, without a date 0, without a rate 0."]);
+    assert.deepEqual(await notes(cafe), ["Places in the text that name a country: Australia 1.", "The answer's reason for $5: NONE_WRITTEN.", "The answer's counts: converted 0, left out 1, without a date 0, without a rate 0."]);
+    says("The line below the table has the reason as the answer names it, `NONE_WRITTEN`.");
 
     says("choose **Australia** in the menu and run it again. Now `$5` is in Australian dollars.");
     says("the counts under the table say so: *without a date 1*.");
@@ -232,7 +233,7 @@ test("the price of the coffee stays undecided, then has a currency, and then an 
     assert.deepEqual([(await narrations(cafe)).at(-1), await shown(cafe)], ["At that rate $5 comes to 3.26 US dollars.", [["A", "AUD", "3.26", "known"]]]);
     // A country whose money has another sign does not make a dollar of its own.
     await runWith(cafe, { home: "United Kingdom" });
-    assert.deepEqual([(await narrations(cafe))[2], await shown(cafe)], ["$5 stays undecided, because the money of the United Kingdom has another sign.", [OPEN]]);
+    assert.deepEqual([(await narrations(cafe))[2], await shown(cafe), (await notes(cafe))[0]], ["$5 stays undecided, because the money of the United Kingdom has another sign.", [OPEN], "The answer's reason for $5: HOME_COUNTRY."]);
   });
 });
 
@@ -250,25 +251,31 @@ test("a second country with a dollar keeps a price open, and without its name th
     ]);
     assert.deepEqual(await two.locator(".mo-mark.mo-name").allTextContents(), ["Canadian", "Toronto", "New York"]);
     assert.deepEqual([await shown(two), await table(two)], [[["C", "CAD", "98.93", "known"], OPEN], [["C$142.10", "CAD", "98.93", "the amount", "1"], undecided("$3.20")]]);
+    says("So `$3.20` stays undecided, and the reason is `OTHER_COUNTRY`.");
+    assert.deepEqual((await notes(two)).slice(0, 2), ["Places in the text that name a country: Canada 2, United States 1.", "The answer's reason for $3.20: OTHER_COUNTRY, with the country US."]);
     says("Take out `In New York, ` and run it again.");
     says("`$3.20` turns into Canadian dollars.");
     await runWith(two, { text: TWO.replace("In New York, ", "") });
+    assert.ok(!(await notes(two)).join().includes("reason"), "and no amount has a reason then");
     assert.deepEqual([(await narrations(two))[3], await shown(two)], ["The names and C$142.10 agree, so $3.20 is in Canadian dollars too.", [["C", "CAD", "98.93", "known"], ["C", "CAD", "2.23", "known"]]]);
   });
 });
 
-test("an agency's dateline keeps a price open, without it the server is wrong, and the home country puts it right", async () => {
+test("an agency in the dateline keeps a price open, without it the server is wrong, and the home country puts it right", async () => {
   await onLesson(DESK, async (_page, { agency }) => {
     await run(agency);
     assert.deepEqual(await narrations(agency), [
       "By the sign alone, $118 is in US dollars. What else does the text say?",
-      "The text names Australia in two places, with “PERTH” and “Australian”. It names no other country. Its dateline names “Reuters”, an international news agency.",
+      "The text names Australia in two places, with “PERTH” and “Australian”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
       "One amount says whose dollars it means: A$14.20.",
       "$118 stays undecided, because agencies such as Reuters write $ for US dollars in stories from every country.",
       "The request gives the date of publication, 24 December 2026. On that day one Australian dollar was 0.6517 US dollars.",
       "At that rate A$14.20 comes to 9.25 US dollars. $118 is not converted, because its currency is not known.",
     ]);
     assert.deepEqual([await shown(agency), await table(agency)], [[["A", "AUD", "9.25", "known"], OPEN], [["A$14.20", "AUD", "9.25", "the amount", "1"], undecided("$118")]]);
+
+    says("`$118` stays undecided, and the reason is `AGENCY`.");
+    assert.equal((await notes(agency))[1], "The answer's reason for $118: AGENCY.");
 
     says("Now take out `(Reuters) ` and run it again.");
     says("and `$118` turns into Australian dollars. That is wrong.");
@@ -285,6 +292,28 @@ test("an agency's dateline keeps a price open, without it the server is wrong, a
       await runWith(agency, { text, home: "United States" });
       assert.deepEqual((await table(agency)).map((r) => r.filter((_, i) => i !== 3)), rows.map((r) => r.filter((_, i) => i !== 3)));
       assert.deepEqual([await shown(agency), (await narrations(agency))[2]], [[["A", "AUD", "9.25", "known"], ["US", "USD", "118.00", "known"]], "So $118 is in US dollars."]);
+    }
+  });
+});
+
+test("each other reason that the server has for an undecided amount is told in words and by its name", async () => {
+  await onLesson(DESK, async (_page, { cafe }) => {
+    for (const [text, amount, why, name] of [
+      ["It costs $500 pesos.", "$500", "the words beside the number do not make clear which currency it is", "WORDS"],
+      ["The deal was worth C$50 million ($38 million).", "$38 million", "the text gives one amount in two currencies and names only one of them", "SAID_TWICE"],
+      ["PERTH, Australia (CNN) -- Australians in Sydney paid A$90 for it and $5.", "$5", "the text starts with a city and its country, as papers do in stories for readers abroad", "FOREIGN_DATELINE"],
+      ["Australians in Perth paid A$90, NZ$5 and $6.", "$6", "the text has amounts in different dollars, such as A$90 and NZ$5", "WRITTEN_DISAGREE"],
+      ["Australians in Perth paid US$90 and $6.", "$6", "the text marks its US dollars, as in US$90, so a bare $ can be another dollar", "ONLY_US_DOLLARS"],
+      ["It cost $5, said Australians in Perth, and then A$6.", "$5", "the first amount with a $ does not say whose dollars it means", "BARE_FIRST"],
+      ["A farmer in Perth paid A$90 for it and $5.", "$5", "the text names Australia in one place only", "PLACES"],
+      ["Australians in Perth paid A$90 for it and $5, said the French in France.", "$5", "the text names France as often as Australia", "PLACES"],
+      ["The hat is £20.", "£20", "no amount in the text says which currency it means", "NONE_WRITTEN"],
+    ]) {
+      await runWith(cafe, { text });
+      const told = (await narrations(cafe)).filter((s) => s.includes(" undecided"));
+      assert.deepEqual([told, (await notes(cafe)).filter((s) => s.includes("reason"))], [[`${amount} stays undecided, because ${why}.`], [`The answer's reason for ${amount}: ${name}.`]], text);
+      const n = (await table(cafe)).findIndex((row) => row[0] === amount);
+      assert.deepEqual([(await shown(cafe))[n], (await table(cafe))[n]], [OPEN, undecided(amount)]);
     }
   });
 });

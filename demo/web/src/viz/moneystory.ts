@@ -5,7 +5,7 @@
 
 import { countryLabel, countryName, currencyMany, currencyOne, dayShown, dollarOf, DOLLARS, homeOf, rateShown, SIX } from "./dollars.js";
 import { bareOnes, bareSign, cut, sureOf, undecided, wordsAt, writtenDollars, type Amount, type MoneyDoc, type Rates } from "./moneydata.js";
-import { because } from "./moneywhy.js";
+import { because, byReason } from "./moneywhy.js";
 import { grouped } from "./modelfinds.js";
 import { words } from "./piinames.js";
 import { count, listed, plain, quoted, type Sentence } from "./sentence.js";
@@ -36,11 +36,12 @@ const once = <T>(items: readonly T[]): T[] => [...new Set(items)];
 /** The most amounts that a sentence names one by one. */
 const MOST_NAMED = 2;
 
-/** `$5`, `$5 and $20`, or `the eight amounts with a bare $`, of the amounts `which`. */
+/** `$5`, `$5 and $20`, `the eight amounts with a bare $`, or `three amounts with a bare $` when there are more, of the amounts `which`. */
 function amountsOf(doc: MoneyDoc, which: readonly number[]): string {
   if (which.length <= MOST_NAMED) return listed(which.map((i) => wordsAt(doc, i)));
   const signs = once(which.map((i) => bareSign(wordsAt(doc, i)))).filter(Boolean);
-  return `the ${words(which.length)} amounts${signs.length ? ` with a bare ${listed(signs)}` : ""}`;
+  const more = signs.length > 0 && bareOnes(doc).some((i) => !which.includes(i) && signs.includes(bareSign(wordsAt(doc, i))));
+  return `${more ? "" : "the "}${words(which.length)} amounts${signs.length ? ` with a bare ${listed(signs)}` : ""}`;
 }
 
 /** The currencies of `which` in words, by what `of` reads of each: `US dollars and pounds sterling`. */
@@ -76,7 +77,7 @@ const MOST_COUNTRIES = 3;
 /** Which countries the text names, and how often. */
 function countriesSay(doc: MoneyDoc): string {
   const named = doc.countries.filter((c) => c.sure > 0);
-  const agency = !doc.agency ? "" : doc.agencyAt ? ` Its dateline names ${quoted(cut(doc.text, doc.agencyAt))}, an international news agency.` : " Its dateline names an international news agency.";
+  const agency = doc.agency ? ` It says that it comes from ${doc.agencyAt ? `${quoted(cut(doc.text, doc.agencyAt))}, ` : ""}an international news agency.` : "";
   if (!named.length) return `The text names no country.${agency}`;
   if (named.length === 1) return `The text names ${countryName(named[0].country)} ${namesOf(doc, named[0].country, named[0].sure)}. It names no other country.${agency}`;
   const shown = named.slice(0, MOST_COUNTRIES);
@@ -109,11 +110,11 @@ function decided(doc: MoneyDoc): string {
   const { amounts } = doc;
   const bare = bareOnes(doc);
   const of = (source: Amount["source"]): number[] => bare.filter((i) => amounts[i].source === source);
-  const [given, carried, open] = [of("given"), of("document"), of("undecided")];
+  const [given, carried] = [of("given"), of("document")];
   const says: string[] = [];
   if (given.length) says.push(`So ${amountsOf(doc, given)} ${areIn(given.length)} ${currencies(doc, given, (a) => a.currency)}.`);
   if (carried.length) says.push(`The names and ${wordsAt(doc, writtenDollars(doc)[0])} agree, so ${amountsOf(doc, carried)} ${areIn(carried.length)} ${currencies(doc, carried, (a) => a.currency)} too.`);
-  if (open.length) says.push(`${upper(amountsOf(doc, open))} ${open.length === 1 ? "stays" : "stay"} undecided${because(doc, open[0])}.`);
+  for (const open of byReason(doc)) says.push(`${upper(amountsOf(doc, open))} ${open.length === 1 ? "stays" : "stay"} undecided${because(doc, open)}.`);
   return says.join(" ");
 }
 
@@ -185,7 +186,7 @@ function amountReads(doc: MoneyDoc, i: number): string {
       const country = homeOf(doc.amounts[own].currency);
       return `${is}, as ${wordsAt(doc, own)} is, because the text names ${countryName(country)} in ${words(sureOf(doc, country))} places and no other country with a dollar.`;
     },
-    undecided: () => `${its} is undecided${because(doc, i)}.`,
+    undecided: () => `${its} is undecided${because(doc, [i])}.`,
   };
   return `${by[a.source]()}${becomes(doc, a)}`;
 }
@@ -201,10 +202,11 @@ function becomes({ rates }: MoneyDoc, a: Amount): string {
 /** What a reader can point at: an amount, in the text or on the board, a name, the date, the agency, a country's coin, or a rate. */
 export type Focus = { amount: number } | { name: number } | { date: 0 } | { agency: 0 } | { coin: number } | { rate: number };
 
-/** The coins of the picture: those of the six countries, and of up to `MOST_MORE` others that the text names. */
+/** The coins of the picture: those of the six countries, and of up to `MOST_MORE` others, first one that keeps an amount undecided and then those that the text names. */
 const MOST_MORE = 2;
 export function coinsOf(doc: MoneyDoc): string[] {
-  const more = doc.step === "sign" || doc.home ? [doc.home].filter(Boolean) : doc.countries.filter((c) => c.sure > 0).map((c) => c.country);
+  const named = [...doc.amounts.flatMap((a) => a.other ?? []), ...doc.countries.filter((c) => c.sure > 0).map((c) => c.country)];
+  const more = doc.step === "sign" || doc.home ? [doc.home].filter(Boolean) : once(named);
   return [...SIX, ...more.filter((c) => !SIX.includes(c)).slice(0, MOST_MORE)];
 }
 
@@ -215,8 +217,11 @@ function coinReads(doc: MoneyDoc, country: string): string {
   if (doc.step === "sign") return `${money}${own === "USD" ? " This step reads every bare $ as one." : ""}`;
   if (doc.home) return `${money}${doc.home === country ? " It is the home country that the request gives." : ""}`;
   const names = sureOf(doc, country);
+  const sign = doc.countries.some((c) => c.country === country && c.doubtful > 0);
   const written = writtenDollars(doc).filter((i) => doc.amounts[i].currency === own);
-  return `${money} The text ${names ? `names the country in ${times(names, "place")}` : "does not name the country"}${written.length ? `, and writes ${wordsAt(doc, written[0])}` : ""}.`;
+  const open = undecided(doc).filter((i) => doc.amounts[i].other === country);
+  const so = open.length ? `, so ${amountsOf(doc, open)} ${open.length === 1 ? "stays" : "stay"} undecided` : "";
+  return `${money} The text ${names ? `names the country in ${times(names, "place")}` : sign ? "has a sign of the country" : "does not name the country"}${written.length ? `, and writes ${wordsAt(doc, written[0])}` : ""}${so}.`;
 }
 
 export function reads(doc: MoneyDoc, at: Focus): Sentence {
@@ -297,12 +302,19 @@ export function cells(doc: MoneyDoc, i: number): string[] {
 /** What a conversion says that it did: its four counts add up to the amounts. */
 export const counts = ({ converted, leftOut, withoutDate, withoutRate }: Rates): string => `converted ${converted}, left out ${leftOut}, without a date ${withoutDate}, without a rate ${withoutRate}`;
 
-/** The lines under the table: what else the picture has numbers of, each as exact as the answer has it. */
+/** The answer's reason for some of the undecided amounts, by its name. */
+function reason(doc: MoneyDoc, open: readonly number[]): string {
+  const { why, other } = doc.amounts[open[0]];
+  return `The answer's reason for ${amountsOf(doc, open)}: ${why}${other ? `, with the country ${other}` : ""}.`;
+}
+
+/** The lines under the table: what else the picture has numbers of, and why an amount is undecided, each as the answer has it. */
 export function notes(doc: MoneyDoc): string[] {
   const named = doc.countries.filter((c) => c.sure > 0).map(({ country, sure }) => `${countryLabel(country)} ${sure}`);
   const { rates } = doc;
   return [
     ...(named.length ? [`Places in the text that name a country: ${named.join(", ")}.`] : []),
+    ...byReason(doc).filter(([i]) => doc.amounts[i].why).map((open) => reason(doc, open)),
     ...(rates ? [...ratesOf(doc).map(({ source, rate, day }) => `Rate of ${dayShown(day)}: 1 ${source} = ${rate} ${rates.target}.`), `The answer's counts: ${counts(rates)}.`] : []),
   ];
 }

@@ -12319,6 +12319,10 @@ table.fc-formats {
     text-underline-offset: 3px;
 }
 
+.mo-agency[data-tone="open"] {
+    background: var(--mo-hatch);
+}
+
 .mo-mark.lit {
     outline: 2px solid var(--link);
     outline-offset: 1px;
@@ -12491,7 +12495,7 @@ table.fc-formats {
     font: 600 0.85rem/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-.mo-coin[data-state="assumed"] .mo-disc {
+.mo-coin:is([data-state="assumed"], [data-state="open"]) .mo-disc {
     outline: 2px dashed var(--soft);
     outline-offset: 2px;
 }
@@ -12499,6 +12503,14 @@ table.fc-formats {
 .mo-coin[data-state="any"] .mo-disc {
     outline: 2px solid var(--soft);
     outline-offset: 2px;
+}
+
+/* What keeps an amount undecided is hatched as the amount is. */
+.mo-coin[data-state="open"] .mo-disc::after {
+    position: absolute;
+    inset: 0;
+    background: var(--mo-hatch);
+    content: "";
 }
 
 .mo-coin[data-state="gold"] .mo-disc {
@@ -12559,7 +12571,7 @@ table.fc-formats {
     text-align: center;
 }
 
-.mo-coin:is([data-state="gold"], .lit) .mo-land {
+.mo-coin:is([data-state="gold"], [data-state="open"], .lit) .mo-land {
     color: var(--ink);
     font-weight: 600;
 }
@@ -12822,7 +12834,7 @@ table.fc-formats {
         height: 40px;
     }
 
-    .mo-coin:is([data-state="any"], [data-state="assumed"], .lit) .mo-disc {
+    .mo-coin:is([data-state="any"], [data-state="assumed"], [data-state="open"], .lit) .mo-disc {
         outline-offset: 0;
     }
 

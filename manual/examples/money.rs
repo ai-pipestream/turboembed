@@ -63,6 +63,13 @@ pub fn currency_of(money: &MoneyAnnotation) -> Option<&str> {
     (money.currency_source() != CurrencySource::Default).then_some(money.currency.as_str())
 }
 
+/// Why an amount is undecided, by the name in the answer. `OTHER_COUNTRY` comes with the code of that country.
+pub fn reason(money: &MoneyAnnotation) -> Option<String> {
+    money.undecided?;
+    let name = money.undecided().as_str_name().trim_start_matches("CURRENCY_UNDECIDED_");
+    Some(format!("{name} {}", money.undecided_country()).trim_end().to_owned())
+}
+
 /// One amount: where it starts and ends in the text, in bytes, and what the server says of it.
 type Amount<'a> = (usize, usize, &'a MoneyAnnotation);
 
@@ -80,7 +87,7 @@ pub fn amounts<'a>(answer: &'a TypedDocumentResult, instance: &str) -> Result<Ve
     Ok(amounts.collect())
 }
 
-/// How often the text names each country, and whether its dateline names an international news agency.
+/// How often the text names each country, and whether it has the credit of an international news agency.
 pub fn evidence(answer: &TypedDocumentResult) -> Option<&CountryEvidenceAnnotation> {
     layer(answer, "turbo:country-evidence").ok()?.iter().find_map(|a| match &a.value {
         Some(Value::CountryEvidence(evidence)) => Some(evidence),
@@ -107,13 +114,16 @@ fn printed(text: &str, answer: &TypedDocumentResult) -> Result<String, String> {
     }
     // The first step does not say what decided a currency: it always goes by the sign.
     let decided = found.iter().any(|(_, _, money)| money.currency_source.is_some());
+    let mut notes: Vec<String> = evidence(answer).map(named).into_iter().collect();
     let mut rows = vec![vec!["amount".to_owned(), "currency".to_owned()]];
     rows[0].extend(rates.map(|rates| format!("in {}", rates.target_currency)));
     if decided {
         rows[0].extend(["decided by", "confidence"].map(str::to_owned));
     }
     for (start, end, money) in found {
-        let mut row = vec![text[start..end].to_owned(), currency_of(money).unwrap_or("undecided").to_owned()];
+        let words = &text[start..end];
+        notes.extend(reason(money).map(|why| format!("{words} is undecided: {why}")));
+        let mut row = vec![words.to_owned(), currency_of(money).unwrap_or("undecided").to_owned()];
         if rates.is_some() {
             let now = converted.iter().find(|(at, _, _)| *at == start);
             row.push(now.map_or("not converted".to_owned(), |(_, _, money)| money.plain_amount.clone()));
@@ -124,7 +134,6 @@ fn printed(text: &str, answer: &TypedDocumentResult) -> Result<String, String> {
         }
         rows.push(row);
     }
-    let mut notes: Vec<String> = evidence(answer).map(named).into_iter().collect();
     if let Some(rates) = rates {
         notes.push(date_and_rates(rates, &converted));
         let RatesOf { converted, left_out, without_date, without_rate, .. } = rates;
@@ -142,7 +151,8 @@ fn named(evidence: &CountryEvidenceAnnotation) -> String {
     let sure: Vec<String> =
         sure.map(|name| format!("{} in {}", name.country_code, count(name.sure as usize, "place"))).collect();
     let countries = if sure.is_empty() { "no country".to_owned() } else { sure.join(" and ") };
-    let agency = if evidence.international_agency { " Its dateline names an international news agency." } else { "" };
+    let agency =
+        if evidence.international_agency { " It says that it comes from an international news agency." } else { "" };
     format!("The text names {countries}.{agency}")
 }
 
