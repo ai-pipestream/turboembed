@@ -18,6 +18,7 @@ use self::behind::{behind, said_behind, starts_with_dollars};
 use super::REGION_CONFIGS;
 use crate::money::{DOLLAR_PREFIXES, code};
 use crate::scan::{boundary_after, boundary_before};
+use crate::sentence::ends_sentence;
 
 /// The signs of more than one currency in the table of the countries.
 const SHARED_SIGNS: [char; 3] = ['$', '\u{00A3}', '\u{00A5}'];
@@ -175,26 +176,33 @@ pub(super) fn marks(text: &str, money: &Money) -> Vec<Mark> {
     marks
 }
 
-/// The verbs of a change of money, each without its end. `to` behind one has
-/// another currency (`She converted $100 to $136 Canadian`).
+/// The verbs of a change of money, each without its end. `to` behind one, or
+/// behind `rate`, has another currency (`She converted $100 to $136 Canadian`,
+/// `a rate of US$1 to $1.30`).
 const CHANGED: [&str; 4] = ["chang", "convert", "exchang", "swap"];
 
-/// The most bytes before an amount that are looked at for its verb.
+/// The most bytes before an amount that are looked at for one.
 const SENTENCE: usize = 100;
 
 /// Whether the amounts on `first` and `second` are the ends of a range: `$20
-/// to $30`, `$20-$30` and `between $20 and $30`.
+/// to $30`, `$20-$30` and `between $20 and $30`. A line break is a space.
 fn is_range(text: &str, first: Span, second: Span) -> bool {
     let between = text.get(first.end as usize..second.start as usize).unwrap_or_default();
-    let before = &text[..first.start as usize];
-    let near = &before[before.ceil_char_boundary(before.len().saturating_sub(SENTENCE))..];
-    match between {
-        "-" | "\u{2013}" => true,
-        " to " => {
-            let sentence = near.rsplit(['.', '\n']).next().unwrap_or_default().to_lowercase();
-            !CHANGED.iter().any(|verb| sentence.contains(verb))
+    if ["-", "\u{2013}"].contains(&between) {
+        return true;
+    }
+    let from = text.ceil_char_boundary((first.start as usize).saturating_sub(SENTENCE));
+    let near = &text[from..first.end as usize];
+    let before = &near[..first.start as usize - from];
+    match between.trim() {
+        "to" => {
+            let marks = before.match_indices(['.', '!', '?', '\n']).map(|(at, _)| at + 1);
+            let start = marks.rev().find(|&at| ends_sentence(near, at)).unwrap_or(0);
+            let sentence = before[start..].to_lowercase();
+            let mut words = sentence.split(|c: char| !c.is_alphanumeric());
+            !CHANGED.iter().any(|verb| sentence.contains(verb)) && !words.any(|word| word == "rate")
         }
-        " and " => near.trim_end().to_lowercase().ends_with("between"),
+        "and" => before.trim_end().to_lowercase().ends_with("between"),
         _ => false,
     }
 }

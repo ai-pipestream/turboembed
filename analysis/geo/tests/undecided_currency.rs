@@ -133,6 +133,8 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
     assert_eq!(amounts(home("AU"), "It cost $20 US and $30 Canadian."), ["USD", "CAD"]);
     assert_eq!(amounts(home("AU"), "It cost $20 to $30 US."), ["USD", "USD"]);
     assert_eq!(amounts(home("AU"), "Oil is US$70-$80 a barrel."), ["USD", "USD"]);
+    assert_eq!(amounts(home("AU"), "It cost $20 to\n$30 US."), ["USD", "USD"]);
+    assert_eq!(amounts(home("AU"), "The rate was US$1 to $1.30."), ["USD", "AUD"]);
     assert_eq!(amounts(home("US"), "It cost $100 or $130 Canadian."), ["USD", "CAD"]);
     assert_eq!(amounts(home("US"), "He paid $5 Australian\nShiraz is cheap."), ["open words"]);
     assert_eq!(amounts(home("MX"), "It cost $500 pesos and 50 dollars."), ["MXN", "open words"]);

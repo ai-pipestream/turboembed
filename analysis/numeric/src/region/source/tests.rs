@@ -151,6 +151,22 @@ fn the_ends_of_a_range_are_in_one_currency() {
         ("It rose A$20 to $30 US.", ["AUD", "USD"]),
         ("It cost $20, then $30 US.", ["$", "USD"]),
         ("It cost $20 to $30.", ["$", "$"]),
+        // A line break is a space.
+        ("It cost $20 to\n$30 US.", ["USD", "USD"]),
+        ("It cost $20\r\nto $30 US.", ["USD", "USD"]),
+        ("It cost between\n$20 and\n$30 US.", ["USD", "USD"]),
+        // The dot of a short form ends no sentence, and an empty line does.
+        ("The bank converted Mr. Doe's $100 to $136 Canadian.", ["$", "CAD"]),
+        ("The bank changed 5.5 percent, i.e. $100 to $136 Canadian.", ["$", "CAD"]),
+        ("They were\nconverted\n$100 to $136 Canadian.", ["$", "CAD"]),
+        ("They have changed\n\n$100 to $136 Canadian.", ["CAD", "CAD"]),
+        ("They have changed! It is $100 to $136 Canadian.", ["CAD", "CAD"]),
+        ("It rained. They have changed. It is $100 to $136 Canadian.", ["CAD", "CAD"]),
+        // A rate of exchange.
+        ("The rate was US$1 to $1.30.", ["USD", "$"]),
+        ("RATE: US$1 to $1.30.", ["USD", "$"]),
+        ("At separate shops it cost US$1 to $1.30.", ["USD", "USD"]),
+        ("The rates rose from US$1 to $1.30.", ["USD", "USD"]),
     ] {
         assert_eq!(marks(text), want, "{text}");
     }
