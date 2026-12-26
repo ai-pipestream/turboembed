@@ -28,8 +28,9 @@ pub const NO_RATES: &str = "there is no table of exchange rates to convert with"
 /// a report whose dateline has no year, so give the day of publication where
 /// it is known. For a document with neither it is that of
 /// [`with_date_for_undated`](DocumentMoneyConverter::with_date_for_undated),
-/// and with none of the three no amount is converted, which the second layer
-/// records: a rate of today is wrong for an old document.
+/// and with none of the three no amount is converted. The second layer counts
+/// these in [`MoneyRates::without_date`]: a rate of today is wrong for an old
+/// document.
 ///
 /// An amount in the target currency already is kept as it is, at a rate of
 /// 1.
@@ -114,10 +115,8 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
     ) -> Result<(Money, MoneyRates), R::Error> {
         let as_of = self.date(document);
         let (mut converted, mut used) = (Money::new(money.spans.view()), MoneyRates::new(self.target, as_of));
-        let Some(date) = as_of.date() else { return Ok((converted, used)) };
         let mut amount = Decimal::default();
         let round = if self.minor_unit_rounding { minor_units(self.target).map(i32::from) } else { None };
-        let published = rates.published(date);
         for (i, span) in money.spans.iter() {
             let from = money.currency[i.get()];
             let own =
@@ -127,7 +126,11 @@ impl<R: FxRates + Send + Sync + 'static> DocumentMoneyConverter<R> {
                 used.left_out += 1;
                 continue;
             }
-            let (Some(rate), Some(published)) = (rates.rate(from, self.target, date)?, published) else {
+            let Some(date) = as_of.date() else {
+                used.without_date += 1;
+                continue;
+            };
+            let (Some(rate), Some(published)) = (rates.rate(from, self.target, date)?, rates.published(date)) else {
                 used.without_rate += 1;
                 continue;
             };

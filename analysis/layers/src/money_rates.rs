@@ -36,9 +36,12 @@ impl ConversionDate {
 /// document, with a row for each amount it converted.
 ///
 /// Row `i` is about amount `i` of [`CONVERTED_MONEY`], which has the
-/// converted amount and its currency. An amount without a row had no usable
-/// rate or no sure currency, and [`without_rate`](MoneyRates::without_rate)
-/// and [`left_out`](MoneyRates::left_out) count those.
+/// converted amount and its currency. Each amount without a row is counted
+/// once: in [`left_out`](MoneyRates::left_out) when it has no sure currency,
+/// else in [`without_date`](MoneyRates::without_date) when the document has no
+/// date to convert at, and else in
+/// [`without_rate`](MoneyRates::without_rate). So the rows and the three
+/// counts add up to the amounts of the document.
 #[derive(Clone, Debug)]
 pub struct MoneyRates {
     /// The currency the amounts are converted into.
@@ -51,6 +54,9 @@ pub struct MoneyRates {
     /// ([`CurrencySource`](crate::CurrencySource)) is weaker than the least
     /// the conversion takes.
     pub left_out: u32,
+    /// How many were not converted for want of a date: all but those left
+    /// out with [`ConversionDate::None`], and else none.
+    pub without_date: u32,
     /// The currency each amount was in. The amount itself is the one on the
     /// same span in the layer that was converted.
     pub from: Vec<Currency>,
@@ -71,6 +77,7 @@ impl MoneyRates {
             as_of,
             without_rate: 0,
             left_out: 0,
+            without_date: 0,
             from: Vec::new(),
             coefficient: Strs::default(),
             scale: Vec::new(),
@@ -119,6 +126,9 @@ impl Layer for MoneyRates {
         }
         if self.as_of == ConversionDate::None && (rows > 0 || self.without_rate > 0) {
             return Err("an amount converted without a date".into());
+        }
+        if self.as_of != ConversionDate::None && self.without_date > 0 {
+            return Err("an amount without a date where there is one".into());
         }
         for i in 0..rows {
             let digits = self.coefficient.get(i);
@@ -177,7 +187,10 @@ mod tests {
         assert!(refused(|r| r.push(r.target, rate("0"), day("2011-01-28"))).contains("over 0"));
         let mut none = MoneyRates::new(filled().target, ConversionDate::None);
         assert_eq!(none.check(), Ok(()));
+        none.without_date = 1;
+        assert_eq!(none.check(), Ok(()));
         none.without_rate = 1;
         assert!(none.check().is_err());
+        assert!(refused(|r| r.without_date = 1).contains("where there is one"));
     }
 }

@@ -4,12 +4,12 @@ mod money_common;
 
 use money_common::{cur, day, load};
 use turbo_analysis::export::{Codecs, DocumentGraph, export, import};
-use turbo_analysis::{Analyzer, Annotator, Document, Ix, Key, KeyId, Provenance};
+use turbo_analysis::{Analyzer, Annotator, Document, Ix, Key, KeyId, Provenance, View, ViewId};
 use turbo_analysis_layers::export::register_codecs;
 use turbo_analysis_layers::{CountryEvidence, CountryNames, CurrencySource, RegionCode};
 use turbo_numeric::{
-    CONVERTED_MONEY, ConversionDate, DocumentDateSelector, DocumentMoneyAnnotator, DocumentMoneyConverter, EcbRates,
-    Money, MoneyExtractor, MoneyRates, NO_RATES, TemporalExtractor,
+    CONVERTED_MONEY, ConversionDate, DocumentDate, DocumentDateSelector, DocumentMoneyAnnotator,
+    DocumentMoneyConverter, EcbRates, Money, MoneyExtractor, MoneyRates, NO_RATES, TemporalExtractor,
 };
 
 /// Friday 10 July and Monday 13 July 2026.
@@ -36,6 +36,12 @@ fn run(converter: Converter, text: &str) -> (Document, Result<(), turbo_analysis
 
 /// As [`run`], with the step that says what decided each currency.
 fn run_decided(money: DocumentMoneyAnnotator, converter: Converter, text: &str) -> (Vec<String>, u32) {
+    let (amounts, rates) = run_counted(money, converter, text);
+    assert_eq!(rates.without_date, 0);
+    (amounts, rates.left_out)
+}
+
+fn run_counted(money: DocumentMoneyAnnotator, converter: Converter, text: &str) -> (Vec<String>, MoneyRates) {
     let countries = Key::<CountryEvidence>::DEFAULT;
     let steps = Analyzer::builder().given(countries).add(TemporalExtractor::new()).add(DocumentDateSelector);
     let analyzer = steps.add(money).step(converter.bound()).build().unwrap();
@@ -47,12 +53,15 @@ fn run_decided(money: DocumentMoneyAnnotator, converter: Converter, text: &str) 
     analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     let (converted, rates) = (doc.get_key(&CONVERTED_MONEY).unwrap(), doc.get::<MoneyRates>().unwrap());
     let amounts = converted.spans.iter().map(|(ix, _)| converted.amount(ix).to_plain_string());
-    // The count crosses the document graph.
+    let counts = rates.rows() as u32 + rates.without_rate + rates.left_out + rates.without_date;
+    assert_eq!(counts as usize, doc.get::<Money>().unwrap().spans.len(), "each amount has one count: {text}");
+    // The counts cross the document graph.
     let mut codecs = Codecs::new();
     register_codecs(&mut codecs);
     let back = import(&export(&doc, &codecs).unwrap(), &codecs).unwrap();
-    assert_eq!(back.get::<MoneyRates>().unwrap().left_out, rates.left_out);
-    (amounts.collect(), rates.left_out)
+    let back = back.get::<MoneyRates>().unwrap();
+    assert_eq!((back.left_out, back.without_date), (rates.left_out, rates.without_date));
+    (amounts.collect(), rates.clone())
 }
 
 /// The converted amounts of `text` as `amount currency @ rate of day`, and
@@ -117,7 +126,15 @@ fn the_day_of_publication_goes_before_the_dates_of_the_text() {
 fn with_no_date_nothing_is_converted_and_the_record_shows_it() {
     let (rows, rates) = convert(to("USD"), "The bridge cost AUD 700.");
     assert!(rows.is_empty());
-    assert_eq!((rates.as_of, rates.without_rate), (ConversionDate::None, 0));
+    assert_eq!((rates.as_of, rates.without_rate, rates.without_date), (ConversionDate::None, 0, 1));
+    // One without a sure currency is not converted with a date either.
+    let text = "The bridge cost A$700, US$5, CHF 9 and $8.";
+    let money = || DocumentMoneyAnnotator::new().with_least_source(CurrencySource::Written);
+    let (rows, rates) = run_counted(money(), to("USD"), text);
+    assert_eq!((rows.len(), rates.without_date, rates.left_out, rates.without_rate), (0, 3, 1, 0));
+    let dated = to("USD").with_publication_date(Some(day("2026-07-13")));
+    let (rows, rates) = run_counted(money(), dated, text);
+    assert_eq!((rows.len(), rates.without_date, rates.left_out, rates.without_rate), (2, 0, 1, 1));
 }
 
 #[test]
@@ -148,6 +165,17 @@ fn without_a_table_of_rates_the_step_fails_and_the_others_run() {
 }
 
 #[test]
+fn amounts_of_another_view_are_refused() {
+    let doc = Document::new("The bridge cost AUD 700.");
+    let run = |view| {
+        let input = (doc.get::<View>().unwrap(), &Money::new(view), &DocumentDate::default(), None);
+        to("USD").annotate(input).map(|_| ())
+    };
+    assert!(run(ViewId::SOURCE).is_ok());
+    assert!(run(ViewId(1)).unwrap_err().to_string().contains("the amounts are in another view"));
+}
+
+#[test]
 fn an_amount_whose_currency_is_a_guess_is_left_out_unless_asked_for() {
     let money = DocumentMoneyAnnotator::new;
     let bare = "13 July 2026. The bridge cost $700 and 7 AUD.";
@@ -168,8 +196,8 @@ fn an_amount_whose_currency_is_a_guess_is_left_out_unless_asked_for() {
     // step, the amount says it or nothing does.
     let (rows, rates) = convert(to("AUD"), "13 July 2026. The bridge cost $700, 7 AUD and 700 dollars.");
     assert_eq!((rows, rates.left_out), (vec!["7 AUD @ 1 of 2026-07-13".into()], 2));
-    // A document without a date has no conversion to leave one out of.
-    assert_eq!(run_decided(money(), to("AUD"), "The bridge cost $700."), (vec![], 0));
+    // In a document without a date too.
+    assert_eq!(run_decided(money(), to("AUD"), "The bridge cost $700."), (vec![], 1));
 }
 
 #[test]
