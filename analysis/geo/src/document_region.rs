@@ -23,7 +23,9 @@ pub const REGION_MARGIN: f64 = 0.25;
 /// its money by what it says of its currency:
 ///
 /// 1. [`NameAnnotator`] writes the names of `names` that running text uses
-///    as places, into [`PLACES`].
+///    as places, into [`PLACES`], and the doubtful ones with a score below
+///    [`PLACE_SCORE`]. The next steps give a doubtful name no coordinates and
+///    no vote. It is still a sign that the text can be from another country.
 /// 2. [`CountryAnnotator`] adds the names of countries and regions and the
 ///    nationality words, and writes the default `turbo:entities`.
 /// 3. [`GeocodeAnnotator`] gives the places coordinates with `geocoder`, and
@@ -32,7 +34,8 @@ pub const REGION_MARGIN: f64 = 0.25;
 ///    names and nationality words.
 /// 5. [`DocumentMoneyAnnotator`] reads the amounts. One with a shared sign
 ///    (`$50`) gets the currency of the document's other amounts, when they
-///    say one, and is a US dollar without. The vote does not decide it:
+///    say one and the names of the text agree, and is a US dollar without. The
+///    vote does not decide it:
 ///    [`document_region_steps_with`] takes a step that asks for it, or that
 ///    knows the home country of the text.
 ///
@@ -59,7 +62,8 @@ pub const REGION_MARGIN: f64 = 0.25;
 /// )
 /// .build()?;
 ///
-/// let mut doc = Document::new("The Queensland government paid A$50,000 for a flag and $20 for a pole.");
+/// let text = "The Queensland government paid A$50,000 for an Australian flag and $20 for a pole.";
+/// let mut doc = Document::new(text);
 /// analyzer.run(std::slice::from_mut(&mut doc)).remove(0)?;
 /// assert_eq!(doc.get::<Regions>().unwrap().country[0].as_str(), "AU");
 /// assert_eq!(doc.get::<Money>().unwrap().currency[1].as_str(), "AUD");
@@ -87,7 +91,7 @@ where
 {
     /// A number from 0 to 1, so the steps take it.
     const OK: &str = "the score of a place is from 0 to 1";
-    let places = NameAnnotator::new(names).with_policy(NamePolicy::Prose);
+    let places = NameAnnotator::new(names).with_policy(NamePolicy::Prose).with_both_readings();
     let vote = DocumentRegionAnnotator::new().with_min_score(PLACE_SCORE).expect(OK).with_country_names();
     steps
         .step(Bound::new(places).write(0, PLACES.name))

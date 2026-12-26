@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CountryEvidence, CountryVote, CurrencySource, MoneySources};
+use crate::{CountryEvidence, CountryNames, CountryVote, CurrencySource, MoneySources};
 
 impl LayerCodec for MoneySources {
     fn export(&self, cx: &ExportCx) -> Result<Vec<u8>, ExportError> {
@@ -52,6 +52,12 @@ impl LayerCodec for CountryEvidence {
         if let Some(country) = self.dateline {
             w.str(country.as_str())?;
         }
+        w.usize(self.names.len())?;
+        for names in &self.names {
+            w.str(names.country.as_str())?;
+            w.u32(names.sure);
+            w.u32(names.doubtful);
+        }
         Ok(w.finish())
     }
 
@@ -69,6 +75,10 @@ impl LayerCodec for CountryEvidence {
             1 => Some(get_country(&mut r)?),
             tag => return Err(malformed(format!("a dateline tag of {tag}"))),
         };
+        for _ in 0..r.usize()? {
+            let (country, sure, doubtful) = (get_country(&mut r)?, r.u32()?, r.u32()?);
+            evidence.names.push(CountryNames { country, sure, doubtful });
+        }
         done(&r, "country evidence")?;
         Ok(evidence)
     }

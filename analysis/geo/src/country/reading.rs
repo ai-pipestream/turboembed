@@ -46,6 +46,11 @@ impl Reading {
         })
     }
 
+    /// All names, also those that say no country here.
+    pub(crate) fn names(&self) -> impl Iterator<Item = (Span, RegionCode)> + '_ {
+        self.0.iter().map(|(f, _)| (f.span, f.country))
+    }
+
     /// The towns with the name of a country, and the state of Georgia.
     pub(crate) fn towns(&self) -> impl Iterator<Item = (Span, RegionCode)> + '_ {
         self.0.iter().filter_map(|(f, used)| match used {

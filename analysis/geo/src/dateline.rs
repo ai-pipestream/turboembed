@@ -130,7 +130,7 @@ fn is_year(part: &str) -> bool {
 }
 
 /// The country of a state or a province, by its name or a short form of it.
-fn country_of_state(part: &str) -> Option<RegionCode> {
+pub(crate) fn country_of_state(part: &str) -> Option<RegionCode> {
     let is = |(name, short): &(&str, &str)| [*name, *short].contains(&part);
     if part == "D.C." || US_STATES.iter().any(is) || crate::country::is_short_state(part) {
         return RegionCode::new(*b"US");

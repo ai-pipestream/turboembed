@@ -29,7 +29,7 @@ pub use calibrated::{Calibrated, CalibratedRow};
 pub use categories::{Categories, CategoryRow, CategoryScope};
 pub use concepts::{ConceptCandidatePath, ConceptInputSource, ConceptOccurrence, Concepts};
 pub use containment::{Containment, ContainmentChain, ContainmentError, PlaceAncestor, PlaceAncestorRef};
-pub use country_evidence::{CountryEvidence, CountryVote};
+pub use country_evidence::{CountryEvidence, CountryNames, CountryVote};
 pub use date::{DAY_SECONDS, Date, DateTime, write_year};
 pub use dec::Dec;
 pub use discourse::{Quotation, Quotations, QuoteKind};

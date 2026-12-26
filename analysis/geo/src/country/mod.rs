@@ -26,6 +26,7 @@
 
 mod annotate;
 mod context;
+mod doubt;
 mod elsewhere;
 mod person;
 mod reading;
@@ -42,6 +43,7 @@ pub use annotate::{CountryAnnotator, NATIONALITY_TYPE};
 pub use score::NATIONALITY_WEIGHT;
 
 use crate::DEFAULT_LOCATION_TYPE;
+pub(crate) use doubt::signs;
 pub(crate) use elsewhere::is_short_state;
 pub(crate) use reading::{OnSpan, Reading, state_after};
 use scan::Found;

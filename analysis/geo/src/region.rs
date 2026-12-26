@@ -118,13 +118,13 @@ fn add_vote(weights: &mut Weights, country: RegionCode, weight: f64) {
     *weights.entry(country).or_insert(0.0) += weight;
 }
 
-fn add_flag_emoji_votes(text: &str, weights: &mut Weights, mut counted: impl FnMut(RegionCode, &str)) {
-    let mut chars = text.chars().peekable();
-    while let Some(first) = chars.next() {
+fn add_flag_emoji_votes(text: &str, weights: &mut Weights, mut counted: impl FnMut(RegionCode, &str, Span)) {
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, first)) = chars.next() {
         if !is_regional_indicator(first) {
             continue;
         }
-        let Some(&second) = chars.peek() else {
+        let Some(&(second_at, second)) = chars.peek() else {
             break;
         };
         if !is_regional_indicator(second) {
@@ -137,7 +137,8 @@ fn add_flag_emoji_votes(text: &str, weights: &mut Weights, mut counted: impl FnM
             && let Some(code) = RegionCode::new(bytes)
         {
             add_vote(weights, code, FLAG_EMOJI_CONFIDENCE);
-            counted(code, code.as_str());
+            let end = second_at + second.len_utf8();
+            counted(code, code.as_str(), Span::new(at as u32, end as u32));
         }
     }
 }
@@ -221,14 +222,21 @@ impl DocumentRegionAnnotator {
         ballot.winner(min_margin)
     }
 
-    /// The vote on the entities and flags of `view`. Calls `counted` with
-    /// each name that spoke for a country.
+    /// Whether the names of [`Reading`] count.
+    pub(crate) fn counts_country_names(&self) -> bool {
+        self.country_names
+    }
+
+    /// The vote on the entities and flags of `view`, with the names of its
+    /// `reading` if these count. Calls `counted` with each name that spoke for
+    /// a country, and where the text has it.
     pub(crate) fn vote(
         &self,
         view: &View,
         entities: &Entities,
         locations: &Locations,
-        mut counted: impl FnMut(RegionCode, &str),
+        reading: Option<&Reading>,
+        mut counted: impl FnMut(RegionCode, &str, Span),
     ) -> Result<Regions, Error> {
         let fail = |detail: String| Error::Annotator { annotator: Self::ID, detail };
         if entities.spans.view() != view.id() || locations.spans.view() != view.id() {
@@ -244,7 +252,6 @@ impl DocumentRegionAnnotator {
         let mut lower_buf = String::new();
         let mut name_scratch = CountryNameScratch::default();
         let text = view.text();
-        let reading = self.country_names.then(|| Reading::of(text));
 
         for (ix, span) in entities.spans.iter() {
             lower_buf.clear();
@@ -260,14 +267,14 @@ impl DocumentRegionAnnotator {
             if nationality {
                 if let Some(country) = country_of_nationality(surface) {
                     add_vote(&mut weights, country, NATIONALITY_WEIGHT);
-                    counted(country, surface);
+                    counted(country, surface, span);
                 }
                 continue;
             }
-            match reading.as_ref().map_or(OnSpan::None, |reading| reading.on(text, span)) {
+            match reading.map_or(OnSpan::None, |reading| reading.on(text, span)) {
                 OnSpan::Country(country) => {
                     add_vote(&mut weights, country, COUNTRY_NAME_CONFIDENCE);
-                    counted(country, surface);
+                    counted(country, surface, span);
                     continue;
                 }
                 OnSpan::Town(_) | OnSpan::Doubt => continue,
@@ -284,12 +291,12 @@ impl DocumentRegionAnnotator {
             let named = || Some((name_scratch.country_code_for_name(surface)?, COUNTRY_NAME_CONFIDENCE));
             if let Some((country, weight)) = resolved.or_else(named) {
                 add_vote(&mut weights, country, weight);
-                counted(country, surface);
+                counted(country, surface, span);
             }
         }
-        for (span, country) in reading.iter().flat_map(Reading::towns) {
+        for (span, country) in reading.into_iter().flat_map(Reading::towns) {
             add_vote(&mut weights, country, COUNTRY_NAME_CONFIDENCE);
-            counted(country, &text[span.range()]);
+            counted(country, &text[span.range()], span);
         }
 
         add_flag_emoji_votes(text, &mut weights, &mut counted);
@@ -323,7 +330,8 @@ impl Annotator for DocumentRegionAnnotator {
     type Writes = (Regions,);
 
     fn annotate(&self, (view, entities, locations): Refs<'_, Self>) -> Result<(Regions,), Error> {
-        self.vote(view, entities, locations, |_, _| {}).map(|ballot| (ballot,))
+        let reading = self.country_names.then(|| Reading::of(view.text()));
+        self.vote(view, entities, locations, reading.as_ref(), |_, _, _| {}).map(|ballot| (ballot,))
     }
 
     fn config_hash(&self) -> u64 {

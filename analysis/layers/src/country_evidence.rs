@@ -19,6 +19,22 @@ pub struct CountryEvidence {
     pub words: Vec<u32>,
     /// The country of the place in the dateline the text starts with.
     pub dateline: Option<RegionCode>,
+    /// The countries the text names in any way, each once, also those that
+    /// have no vote.
+    pub names: Vec<CountryNames>,
+}
+
+/// How often a text names one country.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct CountryNames {
+    pub country: RegionCode,
+    /// The names that say the text is about the country: those of the vote,
+    /// without one that names a currency (`Canadian dollars`), and the place
+    /// of the dateline.
+    pub sure: u32,
+    /// The other signs of it: the name of a currency, a part of a longer name
+    /// (`U.S. Treasury`), a name that can be a person's, a short form (`NZ`).
+    pub doubtful: u32,
 }
 
 /// One country of [`CountryEvidence`].
@@ -31,6 +47,11 @@ pub struct CountryVote {
 }
 
 impl CountryEvidence {
+    /// How many names say that the text is about `country`.
+    pub fn sure_names(&self, country: RegionCode) -> u32 {
+        self.names.iter().find(|n| n.country == country).map_or(0, |n| n.sure)
+    }
+
     pub fn push(&mut self, vote: CountryVote) {
         self.country.push(vote.country);
         self.share.push(vote.share);
@@ -73,6 +94,11 @@ impl Layer for CountryEvidence {
                 return Err(format!("country {i} has {} mentions of {} words", vote.mentions, vote.words));
             }
         }
+        for (i, names) in self.names.iter().enumerate() {
+            if names.sure == 0 && names.doubtful == 0 || self.names[..i].iter().any(|n| n.country == names.country) {
+                return Err(format!("the names of {} are none or in two rows", names.country));
+            }
+        }
         Ok(())
     }
 }
@@ -86,6 +112,7 @@ mod tests {
         for (country, share, mentions, words) in [("AU", 0.75, 3, 2), ("CA", 0.25, 1, 1)] {
             let country = RegionCode::parse(country).unwrap();
             evidence.push(CountryVote { country, share, mentions, words });
+            evidence.names.push(CountryNames { country, sure: mentions, doubtful: 1 });
         }
         evidence
     }
@@ -95,6 +122,8 @@ mod tests {
         assert_eq!((CountryEvidence::default().check(), CountryEvidence::default().len()), (Ok(()), 1));
         assert_eq!(filled().check(), Ok(()));
         assert_eq!(filled().votes().map(|v| v.mentions).collect::<Vec<_>>(), [3, 1]);
+        let sure = |code| filled().sure_names(RegionCode::parse(code).unwrap());
+        assert_eq!([sure("AU"), sure("CA"), sure("US")], [3, 1, 0]);
     }
 
     #[test]
@@ -109,5 +138,7 @@ mod tests {
         assert!(refused(|e| e.share[1] = f64::NAN).contains("outside (0, 1]"));
         assert!(refused(|e| e.words[0] = 4).contains("3 mentions of 4 words"));
         assert!(refused(|e| e.words[0] = 0).contains("0 words"));
+        assert!(refused(|e| (e.names[0].sure, e.names[0].doubtful) = (0, 0)).contains("names of AU"));
+        assert!(refused(|e| e.names[1].country = e.names[0].country).contains("in two rows"));
     }
 }

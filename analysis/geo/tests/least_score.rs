@@ -6,10 +6,10 @@ use std::sync::OnceLock;
 use turbo_analysis::{
     Analyzer, Annotator, Bound, Document, IxRange, Key, Provenance, Span, Spans, Tag, TagSet, ViewId,
 };
-use turbo_analysis_layers::{Entities, Regions, Tokens};
+use turbo_analysis_layers::{CountryEvidence, Entities, Regions, Tokens};
 use turbo_geo::{
-    BundledGazetteer, CountryAnnotator, DocumentRegionAnnotator, GeoEntityLinker, GeocodeAnnotator, Locations,
-    NATIONALITY_TYPE, PLACE_SCORE, PopulationPriorGeocoder,
+    BundledGazetteer, CountryAnnotator, DocumentCountryAnnotator, DocumentRegionAnnotator, GeoEntityLinker,
+    GeocodeAnnotator, Locations, NATIONALITY_TYPE, PLACE_SCORE, PopulationPriorGeocoder,
 };
 
 type Geocode = GeocodeAnnotator<PopulationPriorGeocoder<&'static BundledGazetteer>>;
@@ -88,6 +88,29 @@ fn each_step_leaves_out_a_location_under_the_least_score() {
     let vote = DocumentRegionAnnotator::new;
     assert_eq!(countries(vote(), CITIES, &CITY_SCORES), ["FR", "NO", "US"]);
     assert_eq!(countries(vote().with_min_score(PLACE_SCORE).unwrap(), CITIES, &CITY_SCORES), ["NO", "US"]);
+}
+
+/// The entities can be those of a model, which gives names of its own.
+#[test]
+fn a_doubtful_place_is_counted_once_and_not_in_the_name_of_a_person() {
+    let names = |text: &str, given: &[(&str, &str, f64)]| -> Vec<String> {
+        let mut doc = document(text, given);
+        let vote = DocumentRegionAnnotator::new().with_country_names().with_min_score(PLACE_SCORE).unwrap();
+        let steps = Analyzer::builder().given(Key::<Entities>::DEFAULT).add(geocode());
+        let analyzer = steps.add(DocumentCountryAnnotator::new(vote)).build().unwrap();
+        analyzer.run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
+        let names = &doc.get::<CountryEvidence>().unwrap().names;
+        names.iter().map(|n| format!("{} {}+{}", n.country, n.sure, n.doubtful)).collect()
+    };
+    let paris = ("Paris", "location", 0.3);
+    assert_eq!(names("Paris Hilton left Oslo.", &[paris, ("Oslo", "location", 0.3)]), ["FR 0+1", "NO 0+1"]);
+    let person = ("Paris Hilton", "person", 0.9);
+    assert_eq!(names("Paris Hilton left Oslo.", &[person, paris, ("Oslo", "location", 0.3)]), ["NO 0+1"]);
+    assert_eq!(names("Oslo met Paris Hilton.", &[("Oslo", "location", 0.3), person, paris]), ["NO 0+1"]);
+    // The step reads this one itself, and as two countries.
+    assert_eq!(names("It rained in Georgia.", &[("Georgia", "location", 0.3)]), ["GE 0+1", "US 0+1"]);
+    // This one is a city in Uruguay too.
+    assert_eq!(names("It rained in Florida.", &[("Florida", "location", 0.3)]), ["US 0+1"]);
 }
 
 #[test]
