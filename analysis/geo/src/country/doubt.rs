@@ -100,10 +100,13 @@ const TITLES: [&str; 3] = ["MD", "MP", "OK"];
 /// The short state at `at` behind a comma (`Moline, Ill.`) or in brackets
 /// (`Moline (IL)`), with a dot that ends its sentence or none (`Moline, IL.`).
 fn state_at(text: &str, at: usize) -> Option<Sign<'_>> {
+    let comma = text[..at].ends_with(", ");
+    let before = text[..at].strip_suffix(if comma { ", " } else { " (" })?;
     let word = text[at..].split(|c: char| !(c.is_ascii_alphabetic() || c == '.')).next()?;
     let behind = &text[at + word.len()..];
-    let in_brackets = || text[..at].strip_suffix(" (").filter(|_| behind.starts_with(')'));
-    let before = text[..at].strip_suffix(", ").or_else(in_brackets)?;
+    if !comma && !behind.starts_with(')') {
+        return None;
+    }
     let state = |state: &str| {
         // `Ann Lee, PA to the minister`
         let to = |rest: &str| rest.starts_with(|c: char| c.is_ascii_lowercase());
@@ -112,10 +115,9 @@ fn state_at(text: &str, at: usize) -> Option<Sign<'_>> {
     };
     let forms = [Some(word), word.strip_suffix('.')].into_iter().flatten();
     let (country, form) = forms.filter_map(|form| Some((state(form)?, form))).next()?;
-    let line = before.rfind('\n').map_or(0, |at| at + 1);
     // No name of a city is longer.
-    let start = before.ceil_char_boundary(before.len().saturating_sub(64).max(line));
-    let before = &before[start..];
+    let before = &before[before.ceil_char_boundary(before.len().saturating_sub(64))..];
+    let before = before.rsplit('\n').next().unwrap_or_default();
     let is_title = TITLES.contains(&form) && !is_zip_code(behind) && !is_in(before);
     (!is_title).then_some(Sign { country, state: Some(State { form, before }) })
 }
@@ -202,6 +204,14 @@ mod tests {
         ] {
             assert_eq!(found(text), [""; 0], "{text}");
         }
+    }
+
+    #[test]
+    fn a_long_line_is_read_quickly() {
+        let start = std::time::Instant::now();
+        assert_eq!(found(&"A.".repeat(500_000)), [""; 0]);
+        assert_eq!(found(&"Moline, IL and ".repeat(50_000)).len(), 50_000);
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     }
 
     #[test]
