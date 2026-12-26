@@ -2479,10 +2479,10 @@ export type CountryEvidenceAnnotation = Message<"turbo.result.v1.CountryEvidence
    * Whether the text has the credit of a news agency that writes for papers
    * of all countries (AFP, AP, Bloomberg, Dow Jones or Reuters): in the
    * dateline ("PERTH, March 4 (Reuters) -"), in a byline, on a line of its own,
-   * in a line of copyright or in a sign-off ("(Reporting by Jane Doe)"), among
-   * the first or, all but the dateline, the last twelve lines. Its
-   * bare $ is the US dollar in a story from any country, so the text of such a
-   * story decides no currency of one.
+   * in a line of copyright or in a sign-off ("(Reporting by Jane Doe; Editing
+   * by John Roe)"), among the first or, all but the dateline, the last twelve
+   * lines. Its bare $ is the US dollar in a story from any country, so the
+   * text of such a story decides no currency of one.
    *
    * @generated from field: bool international_agency = 2;
    */

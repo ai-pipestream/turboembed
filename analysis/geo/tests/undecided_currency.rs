@@ -173,6 +173,10 @@ fn a_credit_of_an_agency_or_a_dateline_abroad_leaves_the_sign_open() {
         format!("Australian Federal Police (AFP) - {story}"),
         format!("(ASX: ORX, Reuters: ORX.AX) - {story}"),
         format!("Accounts payable (AP) - {story}"),
+        // The staff of any newsroom, and the credit of a picture.
+        format!("{story}\n(Reporting by Jane Doe, AAP)"),
+        format!("{story}\n(Writing by hand is dying out.)"),
+        format!("{story}\nJane Doe/Reuters"),
     ] {
         assert_eq!(last(&text), "AUD", "{text}");
     }

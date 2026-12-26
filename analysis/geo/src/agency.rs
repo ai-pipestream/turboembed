@@ -25,14 +25,14 @@ const ROLES: [&str; 6] = ["Correspondent", "News", "Newswires", "Reporter", "Sta
 
 const DASHES: [&str; 4] = [" - ", " -- ", " \u{2013} ", " \u{2014} "];
 
-/// How a line starts that gives the names of all who worked on a story, as
-/// Reuters ends its own (`(Reporting by Jane Doe; Editing by John Roe)`).
-const SIGN_OFFS: [&str; 4] = ["(Additional reporting by ", "(Editing by ", "(Reporting by ", "(Writing by "];
+/// The two parts of the line that Reuters ends a story with (`(Reporting by Jane
+/// Doe; Editing by John Roe)`). One of them alone can be of any newsroom.
+const SIGN_OFF: [&str; 2] = ["(Reporting by ", "; Editing by "];
 
 /// Whether one of the first or last lines of `text` is a credit of one of the
 /// [`INTERNATIONAL`] agencies: its name in brackets or behind a comma after a
 /// dateline, a byline, a line with nothing else, a line of copyright, or a
-/// [sign-off](SIGN_OFFS). The dateline can be one that gives no country
+/// [sign-off](SIGN_OFF). The dateline can be one that gives no country
 /// (`PERTH, Australia (AP) -`), or have no place (`(Bloomberg) --`, `REUTERS -`).
 /// A name in a sentence is no credit.
 pub(crate) fn is_of_international_agency(text: &str) -> bool {
@@ -91,7 +91,7 @@ fn is_before_dash(line: &str) -> bool {
 /// Whether `line` is nothing but a credit.
 fn is_line_of_credit(line: &str) -> bool {
     let line = line.trim_start_matches(['-', '\u{2013}', '\u{2014}', ' ']);
-    if is_copyright(line) || SIGN_OFFS.iter().any(|start| line.starts_with(start)) {
+    if is_copyright(line) || line.starts_with(SIGN_OFF[0]) && line.contains(SIGN_OFF[1]) {
         return true;
     }
     let brackets = |open, close| line.strip_prefix(open).and_then(|line: &str| line.strip_suffix(close));
@@ -108,11 +108,13 @@ fn is_name(text: &str) -> bool {
         || is_international(text) && role && in_title_case(text)
 }
 
-/// `By Jane Doe, AP Business Writer`, `By Reuters` and `Jane Doe, Reuters`
+/// `By Jane Doe, AP Business Writer`, `By Reuters` and `Jane Doe, Reuters`.
+/// `Jane Doe/Reuters` is the credit of a picture.
 fn is_byline(line: &str) -> bool {
     let by = line.get(..3).filter(|by| by.eq_ignore_ascii_case("by "));
     let names = by.map_or(line, |by| &line[by.len()..]);
-    let (before, last) = names.rsplit_once([',', '|', '/']).unwrap_or(("", names));
+    let ends = |c: char| matches!(c, ',' | '|') || c == '/' && by.is_some();
+    let (before, last) = names.rsplit_once(ends).unwrap_or(("", names));
     let agency = [" of ", " for "].iter().find_map(|of| last.rsplit_once(of)).map_or(last, |(_, agency)| agency);
     let is_person = |name: &str| {
         let letters = name.chars().all(|c| c.is_alphabetic() || matches!(c, ' ' | '.' | '-' | '\'' | '\u{2019}'));
@@ -248,9 +250,7 @@ mod tests {
             "Jane Doe, Reuters",
             "Mary-Jane O'Doe, AP Business Writer",
             "(Reporting by Jane Doe; Editing by John Roe)",
-            "(Editing by Jane Doe)",
-            "(Additional reporting by Jane Doe in the city)",
-            "(Writing by Jane Doe)",
+            "(Reporting by Jane Doe in Perth; Writing by Ann Lee; Editing by John Roe)",
             "\u{2014} Reuters",
             "Copyright The Associated Press",
             "\u{a9} Reuters 2011",
@@ -287,7 +287,16 @@ mod tests {
             "Shares fell 5 percent, Reuters",
             "The last of all these good people, Reuters",
             "Jane Doe of Reuters",
+            // Those of any newsroom.
             "Reporting by Jane Doe",
+            "(Reporting by Jane Doe)",
+            "(Reporting by Jane Doe, AAP)",
+            "(Editing by Jane Doe)",
+            "Writing by Jane Doe; Editing by John Roe",
+            "(Reporting by phone is hard; editing by hand too)",
+            "(Writing by hand is dying out.)",
+            "Jane Doe/Reuters",
+            "Jane Doe / Reuters",
             "Copyright 2011 The Orex Press",
             "Copyright 2011 Orex and Reuters",
             "Copyright law, Reuters",
