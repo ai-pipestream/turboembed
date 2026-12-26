@@ -122,10 +122,14 @@ fn a_credit_of_an_agency_or_a_dateline_abroad_leaves_the_sign_open() {
         format!("By Jane Doe, Associated Press\n{story}"),
         format!("{story}\nCopyright 2011 The Associated Press."),
         format!("PERTH, March 4 [Reuters] - {story}"),
+        format!("PERTH, March 4 (Reuters) {story}"),
+        format!("PERTH, Australia (AP) {story}"),
+        format!("REUTERS - {story}"),
+        format!("{story}\n(Reporting by Jane Doe; Editing by John Roe)"),
     ] {
         assert_eq!(last(&text), "open agency", "{text}");
     }
-    for text in [format!("PERTH, Australia (CNN) -- {story}"), format!("PERTH, Australia \u{2014} {story}")] {
+    for text in [format!("PERTH, Australia (CNN) -- {story}"), format!("PERTH (Australia) - {story}")] {
         let doc = run_with(step(), &text);
         let evidence = doc.get::<CountryEvidence>().unwrap();
         assert_eq!((evidence.foreign_dateline, evidence.international_agency, evidence.dateline), (true, false, None));

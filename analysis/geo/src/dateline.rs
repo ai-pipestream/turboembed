@@ -54,12 +54,17 @@ pub(crate) fn dateline(text: &str) -> Option<Dateline> {
 }
 
 /// Whether `text` starts with a dateline that says the country, too (`PERTH,
-/// Australia (CNN) --`). A paper adds it for readers abroad. The place is in
-/// capitals, or a date or a bracket stands behind the two.
+/// Australia (CNN) --`, `PERTH (Australia) -`). A paper adds it for readers
+/// abroad. The place is in capitals, or a date or an agency stands behind the
+/// two. Without a dash the line goes on behind the bracket of the agency.
 pub(crate) fn is_for_readers_abroad(text: &str) -> bool {
     first_lines(text, CREDIT_LINES).any(|(_, line)| {
-        let head = end_of_head(line).and_then(|end| Head::of(&line[..end]));
-        head.is_some_and(|head| head.abroad && (head.sign || is_in_capitals(head.place)))
+        let abroad = |end: usize| Head::of(&line[..end]).filter(|head| head.abroad);
+        // `PERTH, AUSTRALIA: A GUIDE` is a heading.
+        let before_dash = end_of_head(line).is_some_and(|end| {
+            abroad(end).is_some_and(|head| head.sign || head.is_shown() && !line[end..].starts_with(':'))
+        });
+        before_dash || line.find(')').and_then(|end| abroad(end + 1)).is_some_and(|head| head.sign)
     })
 }
 
@@ -102,32 +107,34 @@ pub(crate) struct Head<'a> {
 impl<'a> Head<'a> {
     pub(crate) fn of(head: &'a str) -> Option<Head<'a>> {
         let mut head = head.trim_end();
-        let mut sign = false;
+        let (mut country, mut abroad, mut sign) = (None, false, false);
         if let Some((rest, agency)) = head.strip_suffix(')').and_then(|h| h.rsplit_once('(')) {
             if !agency.starts_with(char::is_uppercase) {
                 return None;
             }
-            (head, sign) = (rest.trim_end(), true);
+            // `PERTH (Australia) -`
+            abroad = is_country(agency);
+            (head, sign) = (rest.trim_end(), !abroad);
         }
-        let mut parts = head.split(',').map(str::trim);
+        let mut parts = head.split(',').map(str::trim).peekable();
         let mut place = parts.next()?;
         // `SYDNEY Jan 27 -`
         if let Some((name, _)) = place.split_once(' ').filter(|(_, rest)| is_date(rest)) {
             (place, sign) = (name, true);
         }
-        let (mut country, mut abroad) = (None, false);
-        for (i, part) in parts.enumerate() {
+        let mut is_first = true;
+        while let Some(part) = parts.next() {
             if is_date(part) || is_year(part) {
                 sign = true;
-            } else if i == 0
-                && let Some(of) = country_of_state(part)
-            {
-                country = Some(of);
+            } else if is_first && country_of_state(part).is_some() {
+                country = country_of_state(part);
             } else if !abroad && is_country(part) {
                 abroad = true;
-            } else {
+            } else if !is_first || !parts.peek().is_some_and(|next| is_country(next)) {
+                // `SYDNEY, New South Wales, Australia -`
                 return None;
             }
+            is_first = false;
         }
         let of_name = |c: char| c.is_alphabetic() || matches!(c, ' ' | '.' | '\'' | '\u{2019}' | '-');
         let words = place.split(' ').all(|word| word.starts_with(char::is_uppercase));
@@ -143,12 +150,14 @@ impl<'a> Head<'a> {
 }
 
 fn read(line: &str, start: usize) -> Option<Dateline> {
-    let Head { place, country, abroad, sign } = Head::of(&line[..end_of_head(line)?])?;
+    let end = end_of_head(line)?;
+    let Head { place, country, abroad, sign } = Head::of(&line[..end])?;
     // It stands alone, as the city or the state, and the table of cities has
     // it under a longer name.
     let country = country.or_else(|| RegionCode::new(*b"US").filter(|_| place.eq_ignore_ascii_case("washington")));
     let shown = sign || is_in_capitals(place) && (place.contains(' ') || country.is_some());
-    (!abroad && shown).then(|| Dateline { place: Span::new(start as u32, (start + place.len()) as u32), country })
+    let place = Span::new(start as u32, (start + place.len()) as u32);
+    (!abroad && shown).then_some(Dateline { place, country })
 }
 
 /// `Jan 27`, `Jan. 27`, `27 January`, `27 January 2011`, `Thursday`
@@ -236,6 +245,13 @@ mod tests {
             "PERTH, Australia (CNN) -- Shares fell.",
             "Perth, Australia (CNN) -- Shares fell.",
             "WELLINGTON, New Zealand, Jan 27 - Shares fell.",
+            "PERTH, Western Australia, Australia - Shares fell.",
+            "PERTH (Australia) - Shares fell.",
+            "Perth, May 5 (Australia) - Shares fell.",
+            "PERTH, Australia, May 5: Shares fell.",
+            // Without a dash behind the agency.
+            "PERTH, Australia (AP) Shares fell.",
+            "Perth, Australia (AP)\nShares fell.",
             "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\nPERTH, Australia \u{2014} Shares fell.",
         ] {
             assert!(is_for_readers_abroad(text), "{text}");
@@ -245,9 +261,14 @@ mod tests {
             "PERTH, March 4 - Shares fell.",
             "PERTH, Western Australia - Shares fell.",
             "Perth, Australia - a city by the sea",
+            "Perth (Australia) - a city by the sea",
             "PERTH, Australia",
+            "PERTH, AUSTRALIA: A GUIDE",
+            "PERTH (Australia) Shares fell.",
+            "Shares fell in Perth, Australia (AP) today.",
             "PERTH, Australian - Shares fell.",
             "PERTH, Australia, Fiji - Shares fell.",
+            "PERTH, May 5, Shares, Australia - Shares fell.",
             "The town of PERTH, Australia - Shares fell.",
             "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\nPERTH, Australia \u{2014} Shares fell.",
         ] {
