@@ -146,6 +146,8 @@ pub struct Heads {
     /// width to the span hidden width, without bias.
     fold: Projection,
     cuda: Option<(Gliner2Head, WorkPool<Gliner2Work>)>,
+    /// Buffers and threads of the calls that bring none of their own.
+    pub(super) work: WorkPool<Scratch>,
 }
 
 fn linear(f: &File, name: &str) -> Result<Linear, String> {
@@ -272,6 +274,7 @@ impl Heads {
             fold: fold(&last)?,
             last,
             cuda: None,
+            work: WorkPool::default(),
         };
         heads.check(pos.shape[1] as usize)?;
         heads.place_on(device)?;

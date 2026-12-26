@@ -116,4 +116,9 @@ fn gliner2_span_and_query_products_reuse_storage_including_tail_rows() {
     run();
     run();
     assert_eq!(allocations(run), 0, "warmed span/query projections must not allocate");
+    let of_a_call = || {
+        std::hint::black_box(heads.spans(&words, n));
+    };
+    of_a_call();
+    assert_eq!(allocations(of_a_call), 1, "a later call brings only the rows it returns");
 }
