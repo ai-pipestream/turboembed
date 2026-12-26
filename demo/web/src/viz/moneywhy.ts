@@ -25,7 +25,7 @@ function tooSeldom(doc: MoneyDoc): string {
   // Some dollars are those of several countries, and their code is of none.
   if (!dollarOf(own)) return "the places in the text do not show whose dollars it means";
   const sure = sureOf(doc, own);
-  if (sure < LEAST_NAMES) return sure ? `the text names ${countryName(own)} in one place only` : `the text does not name ${countryName(own)}`;
+  if (sure < LEAST_NAMES) return sure ? `the text names ${countryName(own)} only once` : `the text does not name ${countryName(own)}`;
   const other = doc.countries.find((c) => c.country !== own && c.sure >= sure);
   return other ? `the text names ${countryName(other.country)} ${other.sure > sure ? "more often than" : "as often as"} ${countryName(own)}` : "the places in the text do not show whose dollars it means";
 }

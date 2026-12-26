@@ -1,6 +1,6 @@
 ---
 title: The currency behind a dollar sign
-summary: See why a program takes the dollars in an Australian news report for US dollars, how the rest of the text puts that right, and what the amounts are worth in another currency.
+summary: See why a program takes the dollars in a news report about Australia for US dollars, how the rest of the text puts that right, and what the amounts are worth in another currency.
 time: 15 min
 ---
 
@@ -13,18 +13,20 @@ do Australia, Canada, Singapore and many other countries.
 
 You need a workbench.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. This lesson needs no model. Its second half needs
-exchange rates, so if you're about to start a server, take
-[the command further down](#the-rate-of-the-day).
+how to start one. This lesson needs no model, but the server doesn't
+start without one. If yours isn't running yet, make the model folder as
+shown there, and start the server with
+[the command further down](#the-rate-of-the-day). It also gives the
+server the exchange rates for the second half.
 
 The server finds nine amounts of money in the report. Click **Run** to
-see which currency each of them gets when it looks at the sign and at
-nothing else.
+see which currency each of them gets when the server looks at the sign
+and at nothing else.
 
 ```turbo run money
 sample: flood_levy.txt
 step: turbo-numeric:money
-caption: Nine amounts of money in a news report from Australia, eight of them read as US dollars because no letter stands before the sign.
+caption: Nine amounts of money in a news report about Australia, eight of them read as US dollars because no letter stands before the sign.
 image: figures/money-sign.webp
 ```
 
@@ -38,8 +40,9 @@ below it.
 ## Nine amounts, eight of them wrong
 
 `A$50,000` has an A in front, so it's in Australian dollars. The other
-eight have a **bare** `$`, one with no letter in front, and the step
-`turbo-numeric:money` reads every bare `$` as US dollars. The table
+eight have a **bare** `$`, one with no letter in front. The server works
+in **steps**, each with one job. The step that ran here,
+`turbo-numeric:money`, reads every bare `$` as US dollars. The table
 gives each currency by its **currency code**, three letters from the
 ISO 4217 standard: `AUD` for the Australian dollar, `USD` for the US
 dollar.
@@ -62,7 +65,7 @@ report:
 ```turbo run money
 sample: flood_levy.txt
 step: turbo-numeric:document-money
-caption: The report names Australia in six places and writes A$50,000 once, so the other eight amounts turn from US dollars into Australian dollars.
+caption: The report names Australia six times and writes A$50,000 once, so the other eight amounts turn from US dollars into Australian dollars.
 image: figures/money-evidence.webp
 ```
 
@@ -76,15 +79,15 @@ of countries, states and cities count, and so do words such as
 | Queensland | a state of Australia | 3 |
 | Australians, Australian | words for its people | 2 |
 
-That makes six places for Australia, and the text names no other
-country. Then the server looks for amounts that say whose dollars they
-are, and finds `A$50,000`. The two agree, so it takes the eight bare
-amounts for Australian dollars too.
+That makes six for Australia, and the text names no other country. Then
+the server looks for amounts that say whose dollars they are, and finds
+`A$50,000`. The two agree, so it takes the eight bare amounts for
+Australian dollars too.
 
 It is careful with that. A bare `$` gets the currency of another amount
 only when three things are true:
 
-1. The first amount with a `$` says its currency, as `A$50,000` does.
+1. The first amount in dollars says whose they are, as `A$50,000` does.
 2. The text names the country of that currency more than once, and more
    often than any other country.
 3. Nothing in the text points to another country with a dollar of its
@@ -92,6 +95,12 @@ only when three things are true:
 
 If one of them isn't true, the amount is **undecided**. That doesn't
 mean US dollars. It means that the text doesn't say.
+
+US dollars are the exception. The server never takes them over from
+another amount, because a text that writes `US$` usually does so when
+its bare `$` is another dollar. So by these rules no bare `$` in an
+American text comes out as US dollars, however long the text is. To get
+them, you say which country the text is from, as shown further down.
 
 The answer says for each amount what decided its currency:
 
@@ -102,25 +111,16 @@ The answer says for each amount what decided its currency:
 | `DOCUMENT` | 0.8 | the rest of the text, by the three rules |
 | `DEFAULT` | 0 | nothing: the amount is undecided |
 
-The confidence only puts the four in order. Nobody measured it, so 0.8
-doesn't mean that eight out of ten such amounts are right.
+The confidence only puts the sources in order. Nobody measured it, so
+0.8 doesn't mean that eight out of ten such amounts are right. Two
+weaker sources, `DATELINE` and `VOTE`, are guesses. The server makes
+them only when a request asks for them.
 
-A program has to look at the source before it uses the currency. Even an
-undecided amount has `USD` in its field `currency`, because that is how
-the server reads the sign alone. This is how the example program of this
-lesson does it:
-
-```rust source=manual/examples/money.rs item=currency_of
-/// The currency of an amount, or nothing for an undecided one. The field
-/// has USD for it too, and that is not what the text says.
-pub fn currency_of(money: &MoneyAnnotation) -> Option<&str> {
-    (money.currency_source() != CurrencySource::Default).then_some(money.currency.as_str())
-}
-```
-
-The answer also says why an amount is undecided, in the field
-`undecided`. The three short texts further down each have a different
-reason.
+A program has to look at the source before it uses the currency. An
+undecided `$` amount has `USD` in its field `currency` too, because that
+is how the server reads the sign alone. The answer also says why an
+amount is undecided, in the field `undecided`. The three short texts
+further down each have a different reason.
 
 ## The rate of the day
 
@@ -134,8 +134,9 @@ The server reads the rates from a file that you give it when it starts.
 There is a small one for this lesson, with six days and nine currencies
 from the
 [rates of the ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
-Stop your server and start it again at the repository root, with one
-more line than before:
+If your server is running without that file, stop it first. Then start
+it at the repository root with this command, which has one more line than
+the one in "Your first call":
 
 ```sh
 cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
@@ -165,17 +166,28 @@ digits of that, and `A$50,000` comes to 49,534.13 US dollars.
 For a reader in Seoul, choose **Korean won** in the menu and run it
 again. Now it is 55,087,396 won.
 
-In 2011 the two dollars were worth nearly the same, so the wrong
-currency would have done little harm here. That was luck. Go back to US
-dollars and type `2026-12-24` as the date of publication. On that day
-the same `A$50,000` was worth 32,582.87 US dollars.
+On 27 January 2011 the two dollars were worth nearly the same, so the
+wrong currency would have done little harm here. That was luck. Go back
+to US dollars, type `2026-12-24` as the date of publication and run it
+again. At the rate of that day the same `A$50,000` comes to 32,582.87 US
+dollars.
 
 So which day is the right one? The day on which the text was published.
 If you send that date along, as you just did, the server uses it.
-Otherwise it takes the first full date in the text, which works for a
-report that starts with its own date. If there is no date at all, it
-converts nothing. It never takes today's rate, because that would be
-wrong for an old text.
+Otherwise it takes the first full date in the text. That works for a
+report that starts with its own date. But a text that begins with *The
+floods of 27 January 2011 are history* gets the rates of 2011, even if
+it was written yesterday. So send the date of publication whenever you
+know it.
+
+If there is no date at all, the server converts nothing. It never takes
+today's rate, because that would be wrong for an old text.
+
+The ECB publishes no rates on weekends or on a few holidays. For such a
+day the server takes the last rate before it, up to seven days back. So
+26 December 2026, the Saturday after Christmas Day, gets the rate of 24
+December. If there is none in those seven days either, the amount is not
+converted.
 
 ## When the text doesn't say
 
@@ -194,9 +206,8 @@ image: figures/money-cafe.webp
 Adelaide is in Australia, so you would guess Australian dollars. The
 server doesn't guess. No dollar amount in the text says whose dollars it
 means, and an American travel guide could give the price of that coffee
-in US dollars. So `$5` stays undecided, and an undecided amount is never
-converted. The line below the table has the reason as the answer names
-it, `NONE_WRITTEN`.
+in US dollars. So `$5` stays undecided, and the server doesn't convert
+it. A line below the table gives the reason, `NONE_WRITTEN`.
 
 But you may know more than the text says. If you took it from the
 website of a paper in Adelaide, you know that the paper is Australian.
@@ -205,11 +216,11 @@ menu and run it again. Now `$5` is in Australian dollars.
 
 It still isn't converted. The text has no date, and the counts under the
 table say so: *without a date 1*. Type `2026-12-24` as the date of
-publication, and `$5` comes to 3.26 US dollars.
+publication and run it again, and `$5` comes to 3.26 US dollars.
 
-The server would rather leave an amount undecided than get it wrong, so
-short local texts often end like this one. Send the home country and the
-date of publication whenever you know them.
+The server would rather leave an amount undecided than get it wrong.
+Short local texts often end like this one, and so do American texts of
+any length.
 
 ## Two countries in one text
 
@@ -243,12 +254,13 @@ Australian company and its price in front of 1,956 American texts. In
 317 of them the American dollars came out as Australian ones. Of the 282
 texts with less than 500 characters it was 160, and of the 462 with
 5,000 or more it was 2. A long text gives its own country away. For a
-short one, send the home country.
+short one, and for any American one, send the home country.
 
-## News agencies write it the other way round
+## News agencies mean US dollars
 
 In the report, the A in `A$50,000` told you that the other dollars are
-Australian too. In this text the same letter tells you the opposite:
+Australian too. In the next text, which is made up as well, the same
+letter tells you the opposite:
 
 ```turbo run money
 text: PERTH, Dec 24 (Reuters) - Shares of miner Orex rose 2 percent to A$14.20. Iron ore, the main export of Australia, rose to $118 a tonne.
@@ -256,11 +268,11 @@ step: turbo-numeric:converted-money
 target-currency: USD
 home-country: none
 publication-date: 2026-12-24
-caption: A story from Perth in the style of a news agency, with a price in Australian dollars that is converted and a bare dollar sign that stays undecided because the dateline names the agency.
+caption: A story from Perth in the style of a news agency, with a price in Australian dollars that is converted and a bare dollar sign that stays undecided because the story names the agency at its start.
 image: figures/money-agency.webp
 ```
 
-A news story often starts with the place and the day it was sent from.
+A news story often starts with the place it was sent from and the day.
 That is its **dateline**. This one also names Reuters, an international
 news agency. Papers all over the world print its stories, so its writers
 use a bare `$` for US dollars only and write `A$` for Australian ones.
@@ -275,10 +287,11 @@ any more that it comes from an agency. The server reads it like a story
 from a local paper, and `$118` turns into Australian dollars. That is
 wrong.
 
-So once more: if you know who published a text, send the home country.
-For the stories of an international agency that is **United States**.
-Choose it and run the text once more, with the agency or without: `$118`
-is in US dollars, and `A$14.20` still says for itself that it isn't.
+For the stories of an international agency, the home country to send is
+**United States**, wherever the agency is from, because its bare `$` is
+the US dollar. Choose it and run the text once more, with the agency or
+without: `$118` is in US dollars, and `A$14.20` still says for itself
+that it isn't.
 
 ## Optional: run it from a terminal
 
@@ -307,12 +320,30 @@ converted 2, left out 0, without a date 0, without a rate 0
 Without `--home-country US`, the program doesn't convert `$118`, and it
 says why: `$118 is undecided: AGENCY`.
 
+The four counts in the last line add up to the number of amounts.
+*Left out* are the undecided ones. The other two are for amounts with a
+known currency: *without a date* when neither the request nor the text
+has one, and *without a rate* when the file has no rate for them on that
+day or in the seven days before it.
+
 The [money program](../examples/money.rs) shows how to fill in the
 request. The step is a name in `steps`, the home country is
 `money_currency.home_country`, and the date and the currency to convert
-into are in `money_conversion`. The four counts in the last line add up
-to the number of amounts, so a program can see when some of them were
-not converted, and why.
+into are in `money_conversion`. The program takes the currency of an
+amount only when something decided it:
+
+```rust source=manual/examples/money.rs item=currency_of
+/// The currency of an amount, or nothing for an undecided one. The field
+/// `currency` has one for it too, USD for a `$`, but the text does not say so.
+pub fn currency_of(money: &MoneyAnnotation) -> Option<&str> {
+    (money.currency_source() != CurrencySource::Default).then_some(money.currency.as_str())
+}
+```
+
+Both also have a field `least_source`, the weakest source that counts.
+In `money_currency` you can ask for the two guesses with it. In
+`money_conversion` you can have undecided amounts converted all the same,
+by their sign alone. The requests of this lesson leave it out.
 
 ## Where to go next
 

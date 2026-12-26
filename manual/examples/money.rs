@@ -58,7 +58,7 @@ pub fn request(text: &str, settings: &Settings) -> Result<AnalyzePipelineRequest
 }
 
 /// The currency of an amount, or nothing for an undecided one. The field
-/// has USD for it too, and that is not what the text says.
+/// `currency` has one for it too, USD for a `$`, but the text does not say so.
 pub fn currency_of(money: &MoneyAnnotation) -> Option<&str> {
     (money.currency_source() != CurrencySource::Default).then_some(money.currency.as_str())
 }
@@ -145,11 +145,11 @@ fn printed(text: &str, answer: &TypedDocumentResult) -> Result<String, String> {
     Ok(format!("{}{}{notes}", columns(&rows), if notes.is_empty() { "" } else { "\n" }))
 }
 
-/// Which countries the text names, and in how many places.
+/// Which countries the text names, and how often.
 fn named(evidence: &CountryEvidenceAnnotation) -> String {
     let sure = evidence.names.iter().filter(|name| name.sure > 0);
     let sure: Vec<String> =
-        sure.map(|name| format!("{} in {}", name.country_code, count(name.sure as usize, "place"))).collect();
+        sure.map(|name| format!("{} {}", name.country_code, count(name.sure as usize, "time"))).collect();
     let countries = if sure.is_empty() { "no country".to_owned() } else { sure.join(" and ") };
     let agency =
         if evidence.international_agency { " It says that it comes from an international news agency." } else { "" };

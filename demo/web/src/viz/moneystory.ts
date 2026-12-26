@@ -30,18 +30,24 @@ export const SAME_SIGN = Object.keys(DOLLARS).length;
 
 export const upper = (sentence: string): string => sentence.charAt(0).toUpperCase() + sentence.slice(1);
 const times = (n: number, noun: string): string => (n === 1 ? `one ${noun}` : `${words(n)} ${noun}s`);
+/** `once`, `twice` or `six times`. */
+const often = (n: number): string => (n === 1 ? "once" : n === 2 ? "twice" : `${words(n)} times`);
 const areIn = (n: number): string => (n === 1 ? "is in" : "are in");
 const once = <T>(items: readonly T[]): T[] => [...new Set(items)];
 
 /** The most amounts that a sentence names one by one. */
 const MOST_NAMED = 2;
 
-/** `$5`, `$5 and $20`, `the eight amounts with a bare $`, or `three amounts with a bare $` when there are more, of the amounts `which`. */
+/** `all nine amounts`, or `five of the nine amounts`. */
+const share = ({ amounts }: MoneyDoc, which: readonly number[]): string => (which.length === amounts.length ? `all ${words(which.length)} amounts` : `${words(which.length)} of the ${words(amounts.length)} amounts`);
+
+/** `$5`, `$5 and $20`, `the eight amounts with a bare $`, `three amounts with a bare $` when there are more, or their share of all when not every one is bare. */
 function amountsOf(doc: MoneyDoc, which: readonly number[]): string {
   if (which.length <= MOST_NAMED) return listed(which.map((i) => wordsAt(doc, i)));
-  const signs = once(which.map((i) => bareSign(wordsAt(doc, i)))).filter(Boolean);
-  const more = signs.length > 0 && bareOnes(doc).some((i) => !which.includes(i) && signs.includes(bareSign(wordsAt(doc, i))));
-  return `${more ? "" : "the "}${words(which.length)} amounts${signs.length ? ` with a bare ${listed(signs)}` : ""}`;
+  const signs = once(which.map((i) => bareSign(wordsAt(doc, i))));
+  if (!signs.every(Boolean)) return share(doc, which);
+  const more = bareOnes(doc).some((i) => !which.includes(i) && signs.includes(bareSign(wordsAt(doc, i))));
+  return `${more ? "" : "the "}${words(which.length)} amounts with a bare ${listed(signs)}`;
 }
 
 /** The currencies of `which` in words, by what `of` reads of each: `US dollars and pounds sterling`. */
@@ -62,13 +68,13 @@ function bySign(doc: MoneyDoc): Frame[] {
   return frames;
 }
 
-/** `in six places, with words such as “Queensland” and “Australians”`: how often the text names a country, and by which words. */
+/** `six times, with words such as “Queensland” and “Australians”`: how often the text names a country, and by which words. */
 function namesOf(doc: MoneyDoc, country: string, sure: number): string {
   const its = once(doc.names.filter((n) => n.country === country).map((n) => cut(doc.text, n)));
-  if (sure === 1) return `in one place${its.length === 1 ? `, with ${quoted(its[0])}` : ""}`;
-  if (its.length === 2) return `in ${words(sure)} places, with ${quoted(its[0])} and ${quoted(its[1])}`;
+  if (sure === 1) return `once${its.length === 1 ? `, with ${quoted(its[0])}` : ""}`;
+  if (its.length === 2) return `${often(sure)}, with ${quoted(its[0])} and ${quoted(its[1])}`;
   const others = its.filter((name) => name !== countryLabel(country));
-  return `in ${words(sure)} places${others.length > 1 ? `, with words such as ${quoted(others[0])} and ${quoted(others[1])}` : ""}`;
+  return `${often(sure)}${others.length > 1 ? `, with words such as ${quoted(others[0])} and ${quoted(others[1])}` : ""}`;
 }
 
 /** The most countries that a sentence names one by one. */
@@ -81,9 +87,9 @@ function countriesSay(doc: MoneyDoc): string {
   if (!named.length) return `The text names no country.${agency}`;
   if (named.length === 1) return `The text names ${countryName(named[0].country)} ${namesOf(doc, named[0].country, named[0].sure)}. It names no other country.${agency}`;
   const shown = named.slice(0, MOST_COUNTRIES);
-  const [first, ...rest] = shown.map(({ country, sure }, k) => `${countryName(country)} in ${words(sure)}${k ? "" : sure === 1 ? " place" : " places"}`);
+  const each = shown.map(({ country, sure }) => `${countryName(country)} ${often(sure)}`);
   const more = named.length - shown.length;
-  return `The text names ${listed([first, ...rest, ...(more ? [times(more, "more country").replace("countrys", "countries")] : [])])}.${agency}`;
+  return `The text names ${listed([...each, ...(more ? [times(more, "more country").replace("countrys", "countries")] : [])])}.${agency}`;
 }
 
 /** The frames in which the evidence decides the currencies. */
@@ -92,11 +98,10 @@ function byEvidence(doc: MoneyDoc): Frame[] {
   const bare = bareOnes(doc);
   const written = writtenDollars(doc);
   if (!bare.length) return [{ stage: "decided", says: [`${amounts.length === 1 ? `${wordsAt(doc, 0)} says its currency itself` : "Every amount says its currency itself"}, so there is nothing to decide.`] }];
-  const rest = amounts.length - bare.length;
-  const alone = bare.length <= MOST_NAMED ? amountsOf(doc, bare) : rest ? `${words(bare.length)} of the ${words(amounts.length)} amounts` : `all ${words(bare.length)} amounts`;
+  const alone = bare.length <= MOST_NAMED ? amountsOf(doc, bare) : share(doc, bare);
   const question = home ? "" : " What else does the text say?";
   const frames: Frame[] = [{ stage: "signs", says: [`By the sign alone, ${alone} ${areIn(bare.length)} ${currencies(doc, bare, (a) => a.sign)}.${question}`] }];
-  if (home) frames.push({ stage: "home", says: [`The request gives ${countryName(home)} as the home country, the country of its publisher.`] });
+  if (home) frames.push({ stage: "home", says: [`The request gives ${countryName(home)} as the home country.`] });
   else {
     frames.push({ stage: "names", says: [countriesSay(doc)] });
     if (written.length) frames.push({ stage: "written", says: [`${upper(times(written.length, "amount"))} ${written.length === 1 ? "says whose dollars it means" : "say whose dollars they mean"}: ${listed(once(written.map((i) => wordsAt(doc, i))).slice(0, MOST_COUNTRIES))}.`] });
@@ -136,29 +141,47 @@ export interface RateOf {
 export const ratesOf = ({ amounts, rates }: MoneyDoc): RateOf[] =>
   amounts.flatMap((a, i) => (a.converted && a.currency !== rates?.target && amounts.findIndex((b) => b.converted && b.currency === a.currency) === i ? [{ source: a.currency, rate: a.converted.rate, day: a.converted.day }] : []));
 
+/** What a conversion says of the amounts that it leaves as they are, beside others that it converts: a sentence for those with no known currency, and one for those without a rate. */
+function leaves(doc: MoneyDoc): string {
+  const says = (which: readonly number[], one: string, many: string): string => (which.length ? ` ${upper(amountsOf(doc, which))} ${which.length === 1 ? `is not converted, because ${one}` : `are not converted, because ${many}`}.` : "");
+  const without = doc.amounts.flatMap((a, i) => (a.source !== "undecided" && !a.converted ? [i] : []));
+  return says(undecided(doc), "its currency is not known", "their currencies are not known") + says(without, "the server has no rate for it on that day", "the server has no rate for them on that day");
+}
+
+/**
+ * Why a conversion converts nothing. An undecided amount is left out with
+ * any date and any rate, so its currency is named before the date when no
+ * amount has one, and by itself when others do.
+ */
+function convertsNothing(doc: MoneyDoc, { from, target }: Rates, date: string): string {
+  const { amounts } = doc;
+  const open = undecided(doc);
+  if (open.length === amounts.length) {
+    const unknown = `${open.length === 1 ? `The currency of ${wordsAt(doc, 0)} is not known` : "No amount has a known currency"}, so there is nothing to convert.`;
+    return from === "none" ? `${unknown} The text has no date either, and the request gives none.` : `${date} ${unknown}`;
+  }
+  const known = listed(once([...amounts.flatMap((a) => a.currency || []), target]).map(currencyMany));
+  const why = from === "none" ? "The text has no date and the request gives none, so the server converts nothing. Today's rate would be wrong for an old text." : `${date} For ${known} the server has no rate of that day or of the seven days before it, so it converts nothing.`;
+  return open.length ? `${why} ${upper(amountsOf(doc, open))} ${open.length === 1 ? "is left out in any case, because its currency is" : "are left out in any case, because their currencies are"} not known.` : why;
+}
+
 /** The frames of a conversion. */
 function converting(doc: MoneyDoc): Frame[] {
   const { rates, amounts } = doc;
   if (!rates) throw new Error("the run converts, and its answer has no rates");
   const target = currencyMany(rates.target);
-  if (rates.from === "none") return [{ stage: "rate", says: ["The text has no date and the request gives none, so the server converts nothing. Today's rate would be wrong for an old text."] }];
-  const day = dayShown(rates.date);
-  const from = rates.from === "document" ? `The text has its date, ${day}.` : `The request gives the date of publication, ${day}.`;
+  const date = rates.from === "none" ? "" : `${rates.from === "document" ? "The first full date in the text is" : "The request gives the date of publication,"} ${dayShown(rates.date)}.`;
+  const done = amounts.flatMap((a, i) => (a.converted ? [i] : []));
+  if (!done.length) return [{ stage: "rate", says: [convertsNothing(doc, rates, date)] }];
   const its = ratesOf(doc);
-  const open = undecided(doc);
-  if (!amounts.some((a) => a.converted)) {
-    const why = open.length === amounts.length ? "No amount has a known currency, so there is nothing to convert." : `The server's rates do not have that day for ${currencies(doc, amounts.flatMap((a, i) => (a.currency ? [i] : [])), (a) => a.currency)} and ${target}, so it converts nothing.`;
-    return [{ stage: "rate", says: [`${from} ${why}`] }];
-  }
-  if (!its.length) return [{ stage: "converted", says: [`${from} The amounts are in ${target} already, so the rate is 1 and they stay as they are.`] }];
+  if (!its.length) return [{ stage: "converted", says: [`${date} ${upper(amountsOf(doc, done))} ${areIn(done.length)} ${target} already, so ${done.length === 1 ? "it stays as it is" : "they stay as they are"}.${leaves(doc)}`] }];
   // The last day with a rate can be some days before the date, over a weekend.
   const when = its[0].day === rates.date ? "On that day" : `The last rate before it is of ${dayShown(its[0].day)}, when`;
   const each = its.map((r) => `one ${currencyOne(r.source)} was ${rateShown(r.rate)} ${target}`);
   const first = amounts.findIndex((a) => a.converted && a.currency !== rates.target);
-  const left = open.length ? ` ${upper(amountsOf(doc, open))} ${open.length === 1 ? "is" : "are"} not converted, because ${open.length === 1 ? "its currency is" : "their currencies are"} not known.` : "";
   return [
-    { stage: "rate", says: [`${from} ${when} ${listed(each)}.`] },
-    { stage: "converted", says: [`At that rate ${wordsAt(doc, first)} comes to ${grouped(amounts[first].converted!.value)} ${target}.${left}`] },
+    { stage: "rate", says: [`${date} ${when} ${listed(each)}.`] },
+    { stage: "converted", says: [`At that rate ${wordsAt(doc, first)} comes to ${grouped(amounts[first].converted!.value)} ${target}.${leaves(doc)}`] },
   ];
 }
 
@@ -184,7 +207,7 @@ function amountReads(doc: MoneyDoc, i: number): string {
     document: () => {
       const [own] = writtenDollars(doc);
       const country = homeOf(doc.amounts[own].currency);
-      return `${is}, as ${wordsAt(doc, own)} is, because the text names ${countryName(country)} in ${words(sureOf(doc, country))} places and no other country with a dollar.`;
+      return `${is}, as ${wordsAt(doc, own)} is, because the text names ${countryName(country)} ${often(sureOf(doc, country))} and no other country with a dollar.`;
     },
     undecided: () => `${its} is undecided${because(doc, [i])}.`,
   };
@@ -221,7 +244,7 @@ function coinReads(doc: MoneyDoc, country: string): string {
   const written = writtenDollars(doc).filter((i) => doc.amounts[i].currency === own);
   const open = undecided(doc).filter((i) => doc.amounts[i].other === country);
   const so = open.length ? `, so ${amountsOf(doc, open)} ${open.length === 1 ? "stays" : "stay"} undecided` : "";
-  return `${money} The text ${names ? `names the country in ${times(names, "place")}` : sign ? "has a sign of the country" : "does not name the country"}${written.length ? `, and writes ${wordsAt(doc, written[0])}` : ""}${so}.`;
+  return `${money} The text ${names ? `names the country ${often(names)}` : sign ? "has a sign of the country" : "does not name the country"}${written.length ? `, and writes ${wordsAt(doc, written[0])}` : ""}${so}.`;
 }
 
 export function reads(doc: MoneyDoc, at: Focus): Sentence {
@@ -229,7 +252,7 @@ export function reads(doc: MoneyDoc, at: Focus): Sentence {
   if ("name" in at) {
     const { country, ...span } = doc.names[at.name];
     const n = sureOf(doc, country);
-    return [`${quoted(cut(doc.text, span))} counts for ${countryName(country)}, which the text names in ${n === 1 ? "this place only" : times(n, "place")}.`];
+    return [`${quoted(cut(doc.text, span))} counts for ${countryName(country)}, which the text names ${n === 1 ? "only here" : often(n)}.`];
   }
   if ("coin" in at) return [coinReads(doc, coinsOf(doc)[at.coin])];
   if ("agency" in at) return [`${quoted(cut(doc.text, doc.agencyAt!))} is an international news agency. It writes $ for US dollars in stories from every country.`];
@@ -313,7 +336,7 @@ export function notes(doc: MoneyDoc): string[] {
   const named = doc.countries.filter((c) => c.sure > 0).map(({ country, sure }) => `${countryLabel(country)} ${sure}`);
   const { rates } = doc;
   return [
-    ...(named.length ? [`Places in the text that name a country: ${named.join(", ")}.`] : []),
+    ...(named.length ? [`How often the text names a country: ${named.join(", ")}.`] : []),
     ...byReason(doc).filter(([i]) => doc.amounts[i].why).map((open) => reason(doc, open)),
     ...(rates ? [...ratesOf(doc).map(({ source, rate, day }) => `Rate of ${dayShown(day)}: 1 ${source} = ${rate} ${rates.target}.`), `The answer's counts: ${counts(rates)}.`] : []),
   ];

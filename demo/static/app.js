@@ -4852,8 +4852,8 @@ function sending(box6, what) {
   return (sent5, total) => {
     bar5.max = Math.max(1, total);
     bar5.value = sent5;
-    const share4 = total ? Math.floor(100 * sent5 / total) : 100;
-    line2.textContent = sent5 < total ? `Uploading ${what}: ${size(sent5)} of ${size(total)} (${share4}%)` : `Sent ${size(total)} (${what}). The server is working on it\u2026`;
+    const share5 = total ? Math.floor(100 * sent5 / total) : 100;
+    line2.textContent = sent5 < total ? `Uploading ${what}: ${size(sent5)} of ${size(total)} (${share5}%)` : `Sent ${size(total)} (${what}). The server is working on it\u2026`;
   };
 }
 function failed(x) {
@@ -10797,8 +10797,8 @@ function n(v) {
   return String(Math.round(v * 100) / 100);
 }
 function ordered(i, count7) {
-  const share4 = count7 > 1 ? Math.round(100 * i / (count7 - 1)) : 50;
-  return `color-mix(in oklab, var(--seq-from), var(--seq-to) ${share4}%)`;
+  const share5 = count7 > 1 ? Math.round(100 * i / (count7 - 1)) : 50;
+  return `color-mix(in oklab, var(--seq-from), var(--seq-to) ${share5}%)`;
 }
 
 // demo/web/src/learn/figures/constellation.ts
@@ -14149,11 +14149,11 @@ function mixDot(a2, b, t, turning, was) {
   hue(a2.id, a2.hue, b.hue, u, turning, was);
   return { ...b, at: slerp(a2.at, b.at, e), size: lerp(a2.size, b.size, e), fill: lerp(a2.fill, b.fill, e), halo: lerp(a2.halo, b.halo, e), opacity: lerp(a2.opacity, b.opacity, e), lift: lerp(a2.lift, b.lift, e) };
 }
-function hue(id, from2, to2, share4, turning, was) {
-  if (from2 !== to2 && share4 < 1) turning.set(id, { was: from2, share: smooth(share4) });
+function hue(id, from2, to2, share5, turning, was) {
+  if (from2 !== to2 && share5 < 1) turning.set(id, { was: from2, share: smooth(share5) });
   else if (from2 === to2 && was.has(id)) {
     const before2 = was.get(id);
-    const now = before2.share + (1 - before2.share) * smooth(share4);
+    const now = before2.share + (1 - before2.share) * smooth(share5);
     if (now < 1) turning.set(id, { was: before2.was, share: now });
   }
 }
@@ -17807,11 +17807,11 @@ function globe(label, reduced) {
         }
         let [r, g, b, sum3] = [0, 0, 0, 0];
         for (let k = 0; k < sites.length; k++) {
-          const share4 = Math.exp(w.sharp * (cos[k] - top));
-          sum3 += share4;
-          r += share4 * sites[k].rgb[0];
-          g += share4 * sites[k].rgb[1];
-          b += share4 * sites[k].rgb[2];
+          const share5 = Math.exp(w.sharp * (cos[k] - top));
+          sum3 += share5;
+          r += share5 * sites[k].rgb[0];
+          g += share5 * sites[k].rgb[1];
+          b += share5 * sites[k].rgb[2];
         }
         const seam = sites.length > 1 && !pool ? Math.max(0, 1 - (top - second) / 0.014) : 0;
         const pale = c.dark ? 30 : 255;
@@ -18677,7 +18677,7 @@ function foundIn(doc2) {
   return { plain: all.filter((i) => whole4.has(doc2.words[i].folded)), stems: all.filter((i) => !doc2.words[i].stop && stems2.has(doc2.words[i].stem)) };
 }
 var sameWord = (a2, b) => a2.written.toLowerCase() === b.written.toLowerCase();
-function tally(words4, at7, often2 = false) {
+function tally(words4, at7, often3 = false) {
   const seen2 = /* @__PURE__ */ new Map();
   for (const i of at7) {
     const { written: written3 } = words4[i];
@@ -18690,7 +18690,7 @@ function tally(words4, at7, often2 = false) {
     }
   }
   const out = [...seen2.values()];
-  return often2 ? out.sort((a2, b) => b.times - a2.times) : out;
+  return often3 ? out.sort((a2, b) => b.times - a2.times) : out;
 }
 function example(doc2, groups4) {
   for (const group2 of groups4) {
@@ -18921,14 +18921,14 @@ function checkDial(text, checks2) {
       moves.animate(from2, [{ backgroundColor: "color-mix(in srgb, var(--hue-4) 60%, transparent)" }, {}], { duration: Math.max(each3 * 2, 420), delay: delay2, fill: "none" });
     });
     turning.push(
-      move(ms2, (share4) => {
-        const time = (share4 * ms2 - flight) / each3;
+      move(ms2, (share5) => {
+        const time = (share5 * ms2 - flight) / each3;
         const k = Math.min(steps2.length - 1, Math.floor(time));
         if (time <= 0) return its.set(0, 0, "0");
         const [last4, now] = [k > 0 ? steps2[k - 1].turned : 0, steps2[k].turned];
         const way = Math.min(1, time - k);
         const hand = last4 + (now - last4) * (1 - (1 - way) ** 3);
-        its.set(hand, Math.min(hand, check3.around * 0.3) * Math.min(1, (1 - share4) * 6), String(steps2[k].value));
+        its.set(hand, Math.min(hand, check3.around * 0.3) * Math.min(1, (1 - share5) * 6), String(steps2[k].value));
       }, () => root.isConnected, () => {
         turning = [];
         rest2(row3, num2);
@@ -20237,8 +20237,8 @@ function ease(t) {
   const u = Math.min(1, Math.max(0, t));
   return u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
 }
-function slotAt(place6, rank3, share4) {
-  return place6 + (rank3 - place6) * share4;
+function slotAt(place6, rank3, share5) {
+  return place6 + (rank3 - place6) * share5;
 }
 function columnAt(x, d, left = LEFT, right = RIGHT2) {
   if (d <= 0) return 0;
@@ -20729,18 +20729,18 @@ function tapeStage(s2, reduced) {
       sent5.ring.setAttribute("width", n(Math.max(2, Math.min(sent5.width - 1, b) - Math.max(1, a2))));
     }
   };
-  const setCompare = (c, share4) => {
+  const setCompare = (c, share5) => {
     const W6 = sent5?.width ?? 0;
     const end2 = c ? c.differs === null ? c.total : c.differs : 0;
-    const at7 = end2 * share4;
+    const at7 = end2 * share5;
     for (const d of [sent5, came6]) {
       if (!d) continue;
       d.cursor.setAttribute("x1", n(at7 / Math.max(1, c?.total ?? 1) * W6));
       d.cursor.setAttribute("x2", n(at7 / Math.max(1, c?.total ?? 1) * W6));
     }
     if (!c) return;
-    counter.textContent = countLine(c, Math.round(c.compared * share4));
-    const done = share4 >= 1;
+    counter.textContent = countLine(c, Math.round(c.compared * share5));
+    const done = share5 >= 1;
     verdictEl.replaceChildren(...done ? [c.differs === null ? tick() : "", verdict(c)] : []);
     verdictEl.classList.toggle("differs", done && c.differs !== null);
   };
@@ -27484,7 +27484,7 @@ function tooSeldom(doc2) {
   const own4 = first3 === void 0 ? "" : homeOf(doc2.amounts[first3].currency);
   if (!dollarOf(own4)) return "the places in the text do not show whose dollars it means";
   const sure = sureOf(doc2, own4);
-  if (sure < LEAST_NAMES) return sure ? `the text names ${countryName(own4)} in one place only` : `the text does not name ${countryName(own4)}`;
+  if (sure < LEAST_NAMES) return sure ? `the text names ${countryName(own4)} only once` : `the text does not name ${countryName(own4)}`;
   const other = doc2.countries.find((c) => c.country !== own4 && c.sure >= sure);
   return other ? `the text names ${countryName(other.country)} ${other.sure > sure ? "more often than" : "as often as"} ${countryName(own4)}` : "the places in the text do not show whose dollars it means";
 }
@@ -27515,14 +27515,17 @@ var STAGES = ["text", "found", "signs", "others", "names", "home", "written", "d
 var SAME_SIGN = Object.keys(DOLLARS).length;
 var upper = (sentence5) => sentence5.charAt(0).toUpperCase() + sentence5.slice(1);
 var times3 = (n3, noun) => n3 === 1 ? `one ${noun}` : `${words3(n3)} ${noun}s`;
+var often2 = (n3) => n3 === 1 ? "once" : n3 === 2 ? "twice" : `${words3(n3)} times`;
 var areIn = (n3) => n3 === 1 ? "is in" : "are in";
 var once3 = (items) => [...new Set(items)];
 var MOST_NAMED = 2;
+var share4 = ({ amounts }, which) => which.length === amounts.length ? `all ${words3(which.length)} amounts` : `${words3(which.length)} of the ${words3(amounts.length)} amounts`;
 function amountsOf(doc2, which) {
   if (which.length <= MOST_NAMED) return listed2(which.map((i) => wordsAt(doc2, i)));
-  const signs2 = once3(which.map((i) => bareSign(wordsAt(doc2, i)))).filter(Boolean);
-  const more = signs2.length > 0 && bareOnes(doc2).some((i) => !which.includes(i) && signs2.includes(bareSign(wordsAt(doc2, i))));
-  return `${more ? "" : "the "}${words3(which.length)} amounts${signs2.length ? ` with a bare ${listed2(signs2)}` : ""}`;
+  const signs2 = once3(which.map((i) => bareSign(wordsAt(doc2, i))));
+  if (!signs2.every(Boolean)) return share4(doc2, which);
+  const more = bareOnes(doc2).some((i) => !which.includes(i) && signs2.includes(bareSign(wordsAt(doc2, i))));
+  return `${more ? "" : "the "}${words3(which.length)} amounts with a bare ${listed2(signs2)}`;
 }
 var currencies = (doc2, which, of2) => listed2(once3(which.map((i) => of2(doc2.amounts[i]))).map(currencyMany));
 function bySign(doc2) {
@@ -27540,10 +27543,10 @@ function bySign(doc2) {
 }
 function namesOf3(doc2, country, sure) {
   const its = once3(doc2.names.filter((n3) => n3.country === country).map((n3) => cut3(doc2.text, n3)));
-  if (sure === 1) return `in one place${its.length === 1 ? `, with ${quoted2(its[0])}` : ""}`;
-  if (its.length === 2) return `in ${words3(sure)} places, with ${quoted2(its[0])} and ${quoted2(its[1])}`;
+  if (sure === 1) return `once${its.length === 1 ? `, with ${quoted2(its[0])}` : ""}`;
+  if (its.length === 2) return `${often2(sure)}, with ${quoted2(its[0])} and ${quoted2(its[1])}`;
   const others = its.filter((name) => name !== countryLabel(country));
-  return `in ${words3(sure)} places${others.length > 1 ? `, with words such as ${quoted2(others[0])} and ${quoted2(others[1])}` : ""}`;
+  return `${often2(sure)}${others.length > 1 ? `, with words such as ${quoted2(others[0])} and ${quoted2(others[1])}` : ""}`;
 }
 var MOST_COUNTRIES = 3;
 function countriesSay(doc2) {
@@ -27552,20 +27555,19 @@ function countriesSay(doc2) {
   if (!named11.length) return `The text names no country.${agency}`;
   if (named11.length === 1) return `The text names ${countryName(named11[0].country)} ${namesOf3(doc2, named11[0].country, named11[0].sure)}. It names no other country.${agency}`;
   const shown4 = named11.slice(0, MOST_COUNTRIES);
-  const [first3, ...rest2] = shown4.map(({ country, sure }, k) => `${countryName(country)} in ${words3(sure)}${k ? "" : sure === 1 ? " place" : " places"}`);
+  const each3 = shown4.map(({ country, sure }) => `${countryName(country)} ${often2(sure)}`);
   const more = named11.length - shown4.length;
-  return `The text names ${listed2([first3, ...rest2, ...more ? [times3(more, "more country").replace("countrys", "countries")] : []])}.${agency}`;
+  return `The text names ${listed2([...each3, ...more ? [times3(more, "more country").replace("countrys", "countries")] : []])}.${agency}`;
 }
 function byEvidence(doc2) {
   const { amounts, home } = doc2;
   const bare = bareOnes(doc2);
   const written3 = writtenDollars(doc2);
   if (!bare.length) return [{ stage: "decided", says: [`${amounts.length === 1 ? `${wordsAt(doc2, 0)} says its currency itself` : "Every amount says its currency itself"}, so there is nothing to decide.`] }];
-  const rest2 = amounts.length - bare.length;
-  const alone2 = bare.length <= MOST_NAMED ? amountsOf(doc2, bare) : rest2 ? `${words3(bare.length)} of the ${words3(amounts.length)} amounts` : `all ${words3(bare.length)} amounts`;
+  const alone2 = bare.length <= MOST_NAMED ? amountsOf(doc2, bare) : share4(doc2, bare);
   const question = home ? "" : " What else does the text say?";
   const frames = [{ stage: "signs", says: [`By the sign alone, ${alone2} ${areIn(bare.length)} ${currencies(doc2, bare, (a2) => a2.sign)}.${question}`] }];
-  if (home) frames.push({ stage: "home", says: [`The request gives ${countryName(home)} as the home country, the country of its publisher.`] });
+  if (home) frames.push({ stage: "home", says: [`The request gives ${countryName(home)} as the home country.`] });
   else {
     frames.push({ stage: "names", says: [countriesSay(doc2)] });
     if (written3.length) frames.push({ stage: "written", says: [`${upper(times3(written3.length, "amount"))} ${written3.length === 1 ? "says whose dollars it means" : "say whose dollars they mean"}: ${listed2(once3(written3.map((i) => wordsAt(doc2, i))).slice(0, MOST_COUNTRIES))}.`] });
@@ -27590,27 +27592,37 @@ function told(doc2) {
   return { stage: "decided", says: [`${all.length === 2 ? "Both" : `All ${words3(all.length)}`} amounts are in ${currencies(doc2, all, (a2) => a2.currency)}: ${wordsAt(doc2, own4)} says so, and the names in the text agree.`] };
 }
 var ratesOf = ({ amounts, rates }) => amounts.flatMap((a2, i) => a2.converted && a2.currency !== rates?.target && amounts.findIndex((b) => b.converted && b.currency === a2.currency) === i ? [{ source: a2.currency, rate: a2.converted.rate, day: a2.converted.day }] : []);
+function leaves2(doc2) {
+  const says2 = (which, one3, many2) => which.length ? ` ${upper(amountsOf(doc2, which))} ${which.length === 1 ? `is not converted, because ${one3}` : `are not converted, because ${many2}`}.` : "";
+  const without2 = doc2.amounts.flatMap((a2, i) => a2.source !== "undecided" && !a2.converted ? [i] : []);
+  return says2(undecided(doc2), "its currency is not known", "their currencies are not known") + says2(without2, "the server has no rate for it on that day", "the server has no rate for them on that day");
+}
+function convertsNothing(doc2, { from: from2, target }, date) {
+  const { amounts } = doc2;
+  const open3 = undecided(doc2);
+  if (open3.length === amounts.length) {
+    const unknown = `${open3.length === 1 ? `The currency of ${wordsAt(doc2, 0)} is not known` : "No amount has a known currency"}, so there is nothing to convert.`;
+    return from2 === "none" ? `${unknown} The text has no date either, and the request gives none.` : `${date} ${unknown}`;
+  }
+  const known3 = listed2(once3([...amounts.flatMap((a2) => a2.currency || []), target]).map(currencyMany));
+  const why = from2 === "none" ? "The text has no date and the request gives none, so the server converts nothing. Today's rate would be wrong for an old text." : `${date} For ${known3} the server has no rate of that day or of the seven days before it, so it converts nothing.`;
+  return open3.length ? `${why} ${upper(amountsOf(doc2, open3))} ${open3.length === 1 ? "is left out in any case, because its currency is" : "are left out in any case, because their currencies are"} not known.` : why;
+}
 function converting(doc2) {
   const { rates, amounts } = doc2;
   if (!rates) throw new Error("the run converts, and its answer has no rates");
   const target = currencyMany(rates.target);
-  if (rates.from === "none") return [{ stage: "rate", says: ["The text has no date and the request gives none, so the server converts nothing. Today's rate would be wrong for an old text."] }];
-  const day = dayShown(rates.date);
-  const from2 = rates.from === "document" ? `The text has its date, ${day}.` : `The request gives the date of publication, ${day}.`;
+  const date = rates.from === "none" ? "" : `${rates.from === "document" ? "The first full date in the text is" : "The request gives the date of publication,"} ${dayShown(rates.date)}.`;
+  const done = amounts.flatMap((a2, i) => a2.converted ? [i] : []);
+  if (!done.length) return [{ stage: "rate", says: [convertsNothing(doc2, rates, date)] }];
   const its = ratesOf(doc2);
-  const open3 = undecided(doc2);
-  if (!amounts.some((a2) => a2.converted)) {
-    const why = open3.length === amounts.length ? "No amount has a known currency, so there is nothing to convert." : `The server's rates do not have that day for ${currencies(doc2, amounts.flatMap((a2, i) => a2.currency ? [i] : []), (a2) => a2.currency)} and ${target}, so it converts nothing.`;
-    return [{ stage: "rate", says: [`${from2} ${why}`] }];
-  }
-  if (!its.length) return [{ stage: "converted", says: [`${from2} The amounts are in ${target} already, so the rate is 1 and they stay as they are.`] }];
+  if (!its.length) return [{ stage: "converted", says: [`${date} ${upper(amountsOf(doc2, done))} ${areIn(done.length)} ${target} already, so ${done.length === 1 ? "it stays as it is" : "they stay as they are"}.${leaves2(doc2)}`] }];
   const when2 = its[0].day === rates.date ? "On that day" : `The last rate before it is of ${dayShown(its[0].day)}, when`;
   const each3 = its.map((r) => `one ${currencyOne(r.source)} was ${rateShown(r.rate)} ${target}`);
   const first3 = amounts.findIndex((a2) => a2.converted && a2.currency !== rates.target);
-  const left = open3.length ? ` ${upper(amountsOf(doc2, open3))} ${open3.length === 1 ? "is" : "are"} not converted, because ${open3.length === 1 ? "its currency is" : "their currencies are"} not known.` : "";
   return [
-    { stage: "rate", says: [`${from2} ${when2} ${listed2(each3)}.`] },
-    { stage: "converted", says: [`At that rate ${wordsAt(doc2, first3)} comes to ${grouped3(amounts[first3].converted.value)} ${target}.${left}`] }
+    { stage: "rate", says: [`${date} ${when2} ${listed2(each3)}.`] },
+    { stage: "converted", says: [`At that rate ${wordsAt(doc2, first3)} comes to ${grouped3(amounts[first3].converted.value)} ${target}.${leaves2(doc2)}`] }
   ];
 }
 function story9(doc2) {
@@ -27632,7 +27644,7 @@ function amountReads(doc2, i) {
     document: () => {
       const [own4] = writtenDollars(doc2);
       const country = homeOf(doc2.amounts[own4].currency);
-      return `${is}, as ${wordsAt(doc2, own4)} is, because the text names ${countryName(country)} in ${words3(sureOf(doc2, country))} places and no other country with a dollar.`;
+      return `${is}, as ${wordsAt(doc2, own4)} is, because the text names ${countryName(country)} ${often2(sureOf(doc2, country))} and no other country with a dollar.`;
     },
     undecided: () => `${its} is undecided${because(doc2, [i])}.`
   };
@@ -27660,14 +27672,14 @@ function coinReads(doc2, country) {
   const written3 = writtenDollars(doc2).filter((i) => doc2.amounts[i].currency === own4);
   const open3 = undecided(doc2).filter((i) => doc2.amounts[i].other === country);
   const so = open3.length ? `, so ${amountsOf(doc2, open3)} ${open3.length === 1 ? "stays" : "stay"} undecided` : "";
-  return `${money2} The text ${names3 ? `names the country in ${times3(names3, "place")}` : sign2 ? "has a sign of the country" : "does not name the country"}${written3.length ? `, and writes ${wordsAt(doc2, written3[0])}` : ""}${so}.`;
+  return `${money2} The text ${names3 ? `names the country ${often2(names3)}` : sign2 ? "has a sign of the country" : "does not name the country"}${written3.length ? `, and writes ${wordsAt(doc2, written3[0])}` : ""}${so}.`;
 }
 function reads3(doc2, at7) {
   if ("amount" in at7) return [amountReads(doc2, at7.amount)];
   if ("name" in at7) {
     const { country, ...span5 } = doc2.names[at7.name];
     const n3 = sureOf(doc2, country);
-    return [`${quoted2(cut3(doc2.text, span5))} counts for ${countryName(country)}, which the text names in ${n3 === 1 ? "this place only" : times3(n3, "place")}.`];
+    return [`${quoted2(cut3(doc2.text, span5))} counts for ${countryName(country)}, which the text names ${n3 === 1 ? "only here" : often2(n3)}.`];
   }
   if ("coin" in at7) return [coinReads(doc2, coinsOf(doc2)[at7.coin])];
   if ("agency" in at7) return [`${quoted2(cut3(doc2.text, doc2.agencyAt))} is an international news agency. It writes $ for US dollars in stories from every country.`];
@@ -27727,7 +27739,7 @@ function notes(doc2) {
   const named11 = doc2.countries.filter((c) => c.sure > 0).map(({ country, sure }) => `${countryLabel(country)} ${sure}`);
   const { rates } = doc2;
   return [
-    ...named11.length ? [`Places in the text that name a country: ${named11.join(", ")}.`] : [],
+    ...named11.length ? [`How often the text names a country: ${named11.join(", ")}.`] : [],
     ...byReason(doc2).filter(([i]) => doc2.amounts[i].why).map((open3) => reason(doc2, open3)),
     ...rates ? [...ratesOf(doc2).map(({ source: source2, rate, day }) => `Rate of ${dayShown(day)}: 1 ${source2} = ${rate} ${rates.target}.`), `The answer's counts: ${counts2(rates)}.`] : []
   ];
@@ -28189,11 +28201,11 @@ function moneyPicture(doc2, narrow) {
       open3.forEach((c) => shake(c.disc, 0, 1.08));
       if (byAgency && doc2.agencyAt) ring(markOf2({ agency: 0 }), "var(--mo-faint)", 0);
       const takes = ms2 * 0.3;
-      const leaves2 = won.size ? 480 : open3.length || byAgency ? 620 : 120;
+      const leaves3 = won.size ? 480 : open3.length || byAgency ? 620 : 120;
       const there = (i) => {
         const k = bare.indexOf(i);
         if (k < 0) return 0;
-        return leaves2 + start4(k, bare.length, ms2 * 0.86 - leaves2, takes) + (toneOf(i) === "open" ? 0 : takes * 0.94);
+        return leaves3 + start4(k, bare.length, ms2 * 0.86 - leaves3, takes) + (toneOf(i) === "open" ? 0 : takes * 0.94);
       };
       for (const i of bare) {
         const [slot, coin] = [slots[i], coinOf(homeOf(amounts[i].currency))];
@@ -29091,11 +29103,11 @@ function wordsSays(doc2, f) {
   const punctLeft = left.filter(isPunct).length;
   const punctIn = f.c.chars.filter((ch, i) => on[i] && isPunct(ch)).length;
   const others = left.some((ch) => !space2(ch) && !isPunct(ch));
-  const share4 = punctIn === 0 ? "" : punctLeft > punctIn ? "most " : "some ";
+  const share5 = punctIn === 0 ? "" : punctLeft > punctIn ? "most " : "some ";
   let tail = "";
-  if (!others && spaces && punctLeft) tail = `: spaces and ${share4}punctuation are left out`;
+  if (!others && spaces && punctLeft) tail = `: spaces and ${share5}punctuation are left out`;
   else if (!others && spaces) tail = ": the spaces are left out";
-  else if (!others && punctLeft) tail = `: ${share4}punctuation is left out`;
+  else if (!others && punctLeft) tail = `: ${share5}punctuation is left out`;
   return `${head2} ${n3 === 1 ? "It covers" : "They cover"} ${k} of the ${total} characters${tail}.`;
 }
 function joinsOf(doc2, f) {
@@ -31549,17 +31561,17 @@ function treePicture(parse2) {
   let lifting = null;
   let rises = false;
   const moves = wordMoves();
-  const put3 = (what, a2, b, share4) => void (what.style.transform = `translate(${n(a2.x + (b.x - a2.x) * share4)}px, ${n(a2.y + (b.y - a2.y) * share4)}px)`);
+  const put3 = (what, a2, b, share5) => void (what.style.transform = `translate(${n(a2.x + (b.x - a2.x) * share5)}px, ${n(a2.y + (b.y - a2.y) * share5)}px)`);
   const pathOf2 = ([a2, b, c, d]) => `M${n(a2.x)} ${n(a2.y)}C${n(b.x)} ${n(b.y)} ${n(c.x)} ${n(c.y)} ${n(d.x)} ${n(d.y)}`;
   const pose = () => {
     if (!layout3) return;
     const { row: row3, line: line2, tree: tree3 } = layout3;
-    const share4 = climbed(deep, lift).map(pulled);
+    const share5 = climbed(deep, lift).map(pulled);
     words4.forEach((w, i) => {
-      put3(nodes[i], line2.words[i], tree3.words[i], share4[i]);
-      put3(labels2[i], line2.labels[i], tree3.labels[i], share4[i]);
-      labels2[i].style.opacity = n(Math.min(1, Math.abs(1 - 2 * share4[i]) ** 2));
-      const curve2 = between2(line2.arcs[i], tree3.arcs[i], w.head === null ? share4[i] : share4[w.head], share4[i]);
+      put3(nodes[i], line2.words[i], tree3.words[i], share5[i]);
+      put3(labels2[i], line2.labels[i], tree3.labels[i], share5[i]);
+      labels2[i].style.opacity = n(Math.min(1, Math.abs(1 - 2 * share5[i]) ** 2));
+      const curve2 = between2(line2.arcs[i], tree3.arcs[i], w.head === null ? share5[i] : share5[w.head], share5[i]);
       lines2[i].setAttribute("d", pathOf2(curve2));
       const { x, y } = curve2[3];
       tips[i].setAttribute("d", row3 ? `M${n(x - 3.5)} ${n(y - 6)}h7l-3.5 6.5z` : `M${n(x - 6)} ${n(y - 3.5)}v7l6.5 -3.5z`);
@@ -31650,8 +31662,8 @@ function treePicture(parse2) {
       mark2();
       frameAll();
       if (rises) {
-        const up = (share4) => {
-          lift = share4;
+        const up = (share5) => {
+          lift = share5;
           pose();
         };
         const there = () => {
@@ -31979,7 +31991,7 @@ function piiText(doc2) {
   const { masked } = doc2;
   const after2 = masked?.risk ?? doc2.risk;
   const scale2 = Math.max(doc2.risk.score, 12);
-  const share4 = (n3) => `${(100 * n3 / scale2).toFixed(3)}%`;
+  const share5 = (n3) => `${(100 * n3 / scale2).toFixed(3)}%`;
   const inPlace = !masked || all.every(alike);
   const wrong = frames.find((f) => f.wrong)?.wrong;
   const marks2 = [...doc2.found.flatMap((f) => f.label ? [{ span: f.label, name: "pi-label" }] : []), ...wrong ? [{ span: wrong, name: "pi-wrong" }] : []];
@@ -32021,7 +32033,7 @@ function piiText(doc2) {
   const letter = el("div", { class: "pi-letter" }, was.root, now?.root, scan);
   let sum3 = 0;
   const bars = rows5.map(({ risk }) => {
-    const bar5 = el("i", { class: "pi-bar", style: `left: ${share4(sum3)}; width: ${share4(risk.points)}` });
+    const bar5 = el("i", { class: "pi-bar", style: `left: ${share5(sum3)}; width: ${share5(risk.points)}` });
     sum3 += risk.points;
     return bar5;
   });
@@ -32032,7 +32044,7 @@ function piiText(doc2) {
   const level = el("span", { class: "pi-level", text: doc2.risk.level });
   const total = el("b", { class: "pi-points", text: points(doc2.risk.score) });
   const pin = el("i", { class: "pi-pin" });
-  const levels2 = LEVELS.map(([name, from2]) => el("i", { class: "pi-mark", style: `left: ${share4(from2)}`, "data-level": name, text: String(from2) }));
+  const levels2 = LEVELS.map(([name, from2]) => el("i", { class: "pi-mark", style: `left: ${share5(from2)}`, "data-level": name, text: String(from2) }));
   const totalRow2 = el("div", { class: "pi-row pi-total", "data-row": String(rows5.length) }, el("span", { class: "pi-name", text: "score" }), level, el("span", { class: "pi-track" }, levels2, pin), total);
   const list7 = el("div", { class: "pi-rows" }, rowEls, rows5.length ? totalRow2 : null);
   const root = el("div", { class: `pi-picture${masked ? " pi-masks" : ""}`, tabindex: "0", role: "group", "aria-label": "The text and the PII in it. Left and Right walk the pieces that were found, Up and Down the kinds and the score." }, el("div", { class: "pi-field", "aria-hidden": "true" }, letter, list7), masked && el("p", { class: "pi-spoken", text: `The new text: ${masked.text}` }));
@@ -32057,14 +32069,14 @@ function piiText(doc2) {
     rows5.forEach(({ kind }, k) => {
       const its = to2.kinds.find((r) => r.kind === kind)?.points ?? 0;
       const shown4 = Math.min(its, Math.max(0, at7 - from2));
-      bars[k].style.left = share4(from2);
-      bars[k].style.width = share4(shown4);
+      bars[k].style.left = share5(from2);
+      bars[k].style.width = share5(shown4);
       bars[k].classList.toggle("pi-none", shown4 === 0);
       pointsOf[k].textContent = points(shown4);
       pointsOf[k].classList.toggle("pi-none", shown4 === 0);
       from2 += its;
     });
-    pin.style.left = share4(at7);
+    pin.style.left = share5(at7);
     total.textContent = points(at7);
     const name = part6 < 1 ? [...LEVELS].reverse().find(([, least]) => at7 >= least)?.[0] ?? (at7 > 0 ? "low" : "none") : to2.level;
     level.textContent = name;
@@ -32532,7 +32544,7 @@ function quantView(doc2, dims2, reads8) {
       if (e.getAttribute(k) !== text2) e.setAttribute(k, text2);
     }
   };
-  const fade = (e, share4) => void (e.style.opacity = n(share4));
+  const fade = (e, share5) => void (e.style.opacity = n(share5));
   const layStrips = () => {
     const w = Math.max(0.7, width / n3 * 0.78);
     area.setAttribute("width", n(width));
@@ -32555,13 +32567,13 @@ function quantView(doc2, dims2, reads8) {
       mark2.setAttribute("d", `M${n(x - 3.5)} ${n(y)}h7l-3.5 ${up ? -6 : 6}z`);
     }
   };
-  const bar5 = (row3, i, value, share4) => {
-    const half2 = ROWS4[row3].h / 2 * share4;
-    const h = Math.max(share4 > 0 ? 0.6 : 0, Math.min(1, Math.abs(value)) * half2);
+  const bar5 = (row3, i, value, share5) => {
+    const half2 = ROWS4[row3].h / 2 * share5;
+    const h = Math.max(share5 > 0 ? 0.6 : 0, Math.min(1, Math.abs(value)) * half2);
     const y = ROWS4[row3].top + ROWS4[row3].h / 2;
     set3(bars[row3][i], { y: value >= 0 ? y - h : y, height: h });
   };
-  const swept = (i, share4) => smooth2(clamp2(share4 * 1.25 - i / n3 * 0.95) / 0.3 > 1 ? 1 : clamp2(share4 * 1.25 - i / n3 * 0.95) / 0.3);
+  const swept = (i, share5) => smooth2(clamp2(share5 * 1.25 - i / n3 * 0.95) / 0.3 > 1 ? 1 : clamp2(share5 * 1.25 - i / n3 * 0.95) / 0.3);
   const drawStrips = () => {
     dims2.forEach((d, i) => {
       bar5(0, i, d.value / largest, 1);
@@ -34937,12 +34949,12 @@ function timesOf(a2, b) {
 }
 var TICKS = 10;
 var JUMP = 0.42;
-function onTheWay(seconds, share4) {
-  if (share4 >= 1) return seconds;
-  if (share4 <= 0) return 0;
-  if (seconds > TICKS) return seconds * (share4 < 0.5 ? 4 * share4 ** 3 : 1 - (-2 * share4 + 2) ** 3 / 2);
+function onTheWay(seconds, share5) {
+  if (share5 >= 1) return seconds;
+  if (share5 <= 0) return 0;
+  if (seconds > TICKS) return seconds * (share5 < 0.5 ? 4 * share5 ** 3 : 1 - (-2 * share5 + 2) ** 3 / 2);
   const ticks = Math.max(1, Math.ceil(seconds - 0.05));
-  const at7 = share4 * ticks;
+  const at7 = share5 * ticks;
   const tick2 = Math.floor(at7);
   const from2 = tick2;
   const to2 = Math.min(seconds, tick2 + 1);
@@ -35159,7 +35171,7 @@ function watch4() {
 
 // demo/web/src/learn/watchrow.ts
 var DOWN2 = 0.2;
-var swinging = (far) => [0, 1, -0.72, 0.5, -0.32, 0.18, -0.08, 0].map((share4) => ({ transform: `rotate(${(share4 * far).toFixed(2)}deg)` }));
+var swinging = (far) => [0, 1, -0.72, 0.5, -0.32, 0.18, -0.08, 0].map((share5) => ({ transform: `rotate(${(share5 * far).toFixed(2)}deg)` }));
 function marked2(text, { start: start4, end: end2 }) {
   return [text.slice(0, start4), ...end2 > start4 ? [el("mark", { class: "tw-other", text: text.slice(start4, end2) })] : [], text.slice(end2)];
 }
@@ -35203,7 +35215,7 @@ function watchRow(doc2) {
     if (i === 0) return;
     const seconds = degrees * SECONDS_PER_DEGREE;
     const start4 = (from2 + down2) / ms2;
-    going.push(move(ms2, (share4) => put3(i, onTheWay(seconds, (share4 - start4) / (1 - start4))), () => root.isConnected));
+    going.push(move(ms2, (share5) => put3(i, onTheWay(seconds, (share5 - start4) / (1 - start4))), () => root.isConnected));
   };
   const show4 = (next, ms2) => {
     moves.stop();
@@ -36036,10 +36048,10 @@ function compared(doc2, copy2) {
   if (same6 === n3) return say2`${other} and ${first3} took the same time in all ${String(n3)} rounds, as far as this browser's clock can tell.`;
   const late = sure && after2 > before2;
   const [k, side] = late ? [after2, "after"] : [before2, "before"];
-  const often2 = k === n3 ? `all ${n3} rounds` : `${k} of ${n3} rounds${k ? `, the ${late ? "empty" : "filled"} squares` : ""}`;
+  const often3 = k === n3 ? `all ${n3} rounds` : `${k} of ${n3} rounds${k ? `, the ${late ? "empty" : "filled"} squares` : ""}`;
   const ties = same6 ? `, and in ${words3(same6)} they took the same time` : "";
   const coin = sure ? "A tossed coin hardly ever does that." : "A tossed coin can do that too, so these round trips don't tell the two copies apart.";
-  return say2`${other} was back ${side} ${first3} in ${often2}${ties}. ${coin}`;
+  return say2`${other} was back ${side} ${first3} in ${often3}${ties}. ${coin}`;
 }
 function story17(doc2) {
   const { copies } = doc2;
@@ -36112,14 +36124,14 @@ var PUFF_EVERY = 60;
 var PUFF_MS = 780;
 var DOT = 9;
 var PILE = 36;
-var away3 = (share4) => (1 - Math.cos(2 * Math.PI * Math.min(1, Math.max(0, share4)))) / 2;
+var away3 = (share5) => (1 - Math.cos(2 * Math.PI * Math.min(1, Math.max(0, share5)))) / 2;
 var figureOf = (what, value) => el("span", { class: "tr-mid" }, el("small", { text: what }), el("b", { text: value }));
 function trainLanes(doc2) {
   const { copies } = doc2;
   const n3 = copies[0].ms.length;
   const axis = axisOf2(doc2);
-  const share4 = (ms2) => Math.min(1, ms2 / axis.end);
-  const left = (ms2) => `${(100 * share4(ms2)).toFixed(3)}%`;
+  const share5 = (ms2) => Math.min(1, ms2 / axis.end);
+  const left = (ms2) => `${(100 * share5(ms2)).toFixed(3)}%`;
   const lanes = copies.map((c, i) => {
     const own4 = train2();
     const puffs = Array.from({ length: PUFFS }, () => el("i", { class: "tr-puff" }));
@@ -36186,7 +36198,7 @@ function trainLanes(doc2) {
   });
   const pile = () => rows5.forEach((r, i) => {
     const width = r.plot.clientWidth;
-    const up = piled(copies[i].ms.map((ms2) => share4(ms2) * width / DOT));
+    const up = piled(copies[i].ms.map((ms2) => share5(ms2) * width / DOT));
     const step2 = Math.min(DOT, (PILE - DOT) / 2 / Math.max(1, ...up.map(Math.abs)));
     r.dots.forEach((d, k) => d.style.setProperty("--up", `${(up[k] * step2).toFixed(1)}px`));
   });
@@ -36776,10 +36788,10 @@ function ledger(doc2, mentions) {
       for (const e of m.els) for (const r of e.getClientRects()) if (r.width > 0.5) m.frags.push({ x0: r.left - box6.left, x1: r.right - box6.left, y: r.bottom - box6.top - 1.4 });
     }
   };
-  const draw2 = (m, share4) => {
-    m.shown = share4;
+  const draw2 = (m, share5) => {
+    m.shown = share5;
     const total = m.frags.reduce((a2, f) => a2 + f.x1 - f.x0, 0);
-    let left = share4 * total;
+    let left = share5 * total;
     const ds = [];
     for (const f of m.frags) {
       const w = Math.min(f.x1 - f.x0, Math.max(0, left));
@@ -36868,8 +36880,8 @@ function ledger(doc2, mentions) {
     });
     const longest = Math.max(0, ...flights.map((f) => f.delay), ...fresh2.map((m) => markDelay.get(m) ?? 0));
     const total = longest + TRAVEL_MS;
-    const step = (share4) => {
-      const t = share4 * total;
+    const step = (share5) => {
+      const t = share5 * total;
       for (const f of flights) {
         const e = ease5(Math.min(1, Math.max(0, (t - f.delay) / TRAVEL_MS)));
         const s2 = f.scale + (1 - f.scale) * e;

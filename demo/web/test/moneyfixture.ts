@@ -10,6 +10,8 @@ export const ARTICLE = new TextDecoder().decode(readFileSync("demo/static/sample
 export const TWO = "Shares rose in Toronto. Canadian retailer Orex closed at C$142.10. In New York, Apple added $3.20.";
 export const AGENCY = "PERTH, Dec 24 (Reuters) - Shares of miner Orex rose 2 percent to A$14.20. Iron ore, the main export of Australia, rose to $118 a tonne.";
 export const CAFE = "The cafe on Rundle Street in Adelaide sells a flat white for $5.";
+/** An American text that writes `US$` once. */
+export const TEXAS = "The Texas grocer Orex raised prices in Dallas. Milk is US$3.10. Bread is $4.50. It has 40 shops in Texas and in Ohio.";
 
 /** The place of `words` in a text, the first one after `from`. */
 export function at(text: string, words: string, from = 0): Span {
@@ -84,6 +86,15 @@ export const agency = (): MoneyDoc =>
   });
 export const agencyFrom = (home: string): MoneyDoc =>
   run(AGENCY, [written(AGENCY, "A$14.20", "AUD", MINER), given(AGENCY, "$118", "USD", { converted: { value: "118.00", rate: "1", day: DAY } })], { step: "converted", home, rates: rates("USD", "publication", DAY, { converted: 2 }) });
+
+/** The American text in US dollars, which one of its amounts is in already. */
+export const texas = (): MoneyDoc =>
+  run(TEXAS, [written(TEXAS, "US$3.10", "USD", { converted: { value: "3.10", rate: "1", day: DAY } }), open(TEXAS, "$4.50", "ONLY_US_DOLLARS")], {
+    step: "converted",
+    names: names(TEXAS, ["Texas", "US"], ["Dallas", "US"], ["Ohio", "US"]),
+    countries: [{ country: "US", sure: 4, doubtful: 0 }],
+    rates: rates("USD", "publication", DAY, { converted: 1, leftOut: 1 }),
+  });
 
 /** The cafe, as it is, with its home country, and with its date too. */
 export const cafe = (): MoneyDoc =>

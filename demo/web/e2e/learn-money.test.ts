@@ -3,8 +3,8 @@
 // short texts, frame by frame and number by number, and that each change
 // that the lesson tells the reader to make has the effect that it says.
 // The numbers in the lesson's own words are held to the server in
-// examples/manual/tests/money.rs. How the picture moves is in
-// learn-money-picture.test.ts, and money-page.ts has what both share.
+// examples/manual/tests/money.rs and money/rates.rs. How the picture moves
+// is in learn-money-picture.test.ts, and money-page.ts has what both share.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -136,7 +136,7 @@ test("the rest of the report turns the eight into Australian dollars, each with 
     await run(evidence);
     assert.deepEqual(await narrations(evidence), [
       "By the sign alone, eight of the nine amounts are in US dollars. What else does the text say?",
-      "The text names Australia in six places, with words such as “Queensland” and “Australians”. It names no other country.",
+      "The text names Australia six times, with words such as “Queensland” and “Australians”. It names no other country.",
       "One amount says whose dollars it means: A$50,000.",
       "The names and A$50,000 agree, so the eight amounts with a bare $ are in Australian dollars too.",
     ]);
@@ -152,7 +152,7 @@ test("the rest of the report turns the eight into Australian dollars, each with 
       assert.deepEqual([await shown(evidence), await coins(evidence)], [amounts, its], `frame ${f + 1}`);
     }
     assert.deepEqual(await table(evidence), AMOUNTS.map((a, i) => [a, "AUD", i ? "the document" : "the amount", i ? "0.8" : "1"]));
-    assert.deepEqual(await notes(evidence), ["Places in the text that name a country: Australia 6."]);
+    assert.deepEqual(await notes(evidence), ["How often the text names a country: Australia 6."]);
     // The names that the picture marks are the ones that the lesson counts.
     const named = await evidence.locator(".mo-mark.mo-name").allTextContents();
     const counted = LESSON.table("What the rest of the text says", 0).map(([words, , times]) => [words.split(", ").reduce((n, w) => n + named.filter((m) => m === w).length, 0), Number(times)]);
@@ -168,7 +168,7 @@ test("the report in US dollars and in won at the rate of its day, and at the rat
     await run(block);
     assert.deepEqual(await narrations(block), [
       "All nine amounts are in Australian dollars: A$50,000 says so, and the names in the text agree.",
-      "The text has its date, 27 January 2011. On that day one Australian dollar was 0.9907 US dollars.",
+      "The first full date in the text is 27 January 2011. On that day one Australian dollar was 0.9907 US dollars.",
       "At that rate A$50,000 comes to 49,534.13 US dollars.",
     ]);
     const decided = nine<Shown>(["A", "AUD", "WRITTEN", "known"], ["A", "AUD", "DOCUMENT", "known"]);
@@ -182,7 +182,7 @@ test("the report in US dollars and in won at the rate of its day, and at the rat
     }
     assert.deepEqual(await table(block), converted(IN_DOLLARS));
     const counts = "The answer's counts: converted 9, left out 0, without a date 0, without a rate 0.";
-    assert.deepEqual(await notes(block), ["Places in the text that name a country: Australia 6.", "Rate of 27 January 2011: 1 AUD = 0.9906825568797400 USD.", counts]);
+    assert.deepEqual(await notes(block), ["How often the text names a country: Australia 6.", "Rate of 27 January 2011: 1 AUD = 0.9906825568797400 USD.", counts]);
 
     says("For a reader in Seoul, choose **Korean won** in the menu and run it again. Now it is 55,087,396 won.");
     await runWith(block, { target: "Korean won (KRW)" });
@@ -190,7 +190,7 @@ test("the report in US dollars and in won at the rate of its day, and at the rat
     assert.equal((await narrations(block)).at(-1), "At that rate A$50,000 comes to 55,087,396 Korean won.");
     assert.deepEqual(await block.locator(".mo-table th").allTextContents().then((all) => all.slice(0, 5)), ["amount", "currency", "in KRW", "decided by", "confidence"]);
 
-    says("Go back to US dollars and type `2026-12-24` as the date of publication. On that day the same `A$50,000` was worth 32,582.87 US dollars.");
+    says("Go back to US dollars, type `2026-12-24` as the date of publication and run it again. At the rate of that day the same `A$50,000` comes to 32,582.87 US dollars.");
     await runWith(block, { target: "US dollars (USD)", date: "2026-12-24" });
     assert.deepEqual((await narrations(block)).slice(1), ["The request gives the date of publication, 24 December 2026. On that day one Australian dollar was 0.6517 US dollars.", "At that rate A$50,000 comes to 32,582.87 US dollars."]);
     assert.equal((await table(block))[0][2], "32,582.87");
@@ -199,7 +199,37 @@ test("the report in US dollars and in won at the rate of its day, and at the rat
     await runWith(block, { target: "Euros (EUR)", date: "" });
     assert.equal((await table(block))[0][2], (50_000 / 1.3845).toLocaleString("en", { maximumFractionDigits: 2 }));
     await runWith(block, { target: "Australian dollars (AUD)" });
-    assert.deepEqual([await frameCount(block), (await narrations(block))[1], (await table(block))[0][2]], [2, "The text has its date, 27 January 2011. The amounts are in Australian dollars already, so the rate is 1 and they stay as they are.", "50,000.00"]);
+    assert.deepEqual([await frameCount(block), (await narrations(block))[1], (await table(block))[0][2]], [2, "The first full date in the text is 27 January 2011. All nine amounts are in Australian dollars already, so they stay as they are.", "50,000.00"]);
+  });
+});
+
+test("a day without a rate takes the last one before it, and eight days after the last one nothing is converted", async () => {
+  says("up to seven days back. So 26 December 2026, the Saturday after Christmas Day, gets the rate of 24 December.");
+  says("If there is none in those seven days either, the amount is not converted.");
+  await onLesson(DESK, async (_page, { converted: block }) => {
+    const last = "The last rate before it is of 24 December 2026, when one Australian dollar was 0.6517 US dollars.";
+    for (const [date, day] of [["2026-12-26", "26 December 2026"], ["2026-12-31", "31 December 2026"]]) {
+      await runWith(block, { date });
+      assert.equal((await narrations(block))[1], `The request gives the date of publication, ${day}. ${last}`);
+      assert.deepEqual([(await table(block))[0][2], (await notes(block))[1]], ["32,582.87", "Rate of 24 December 2026: 1 AUD = 0.6516573239093346 USD."]);
+      assert.deepEqual(await board(block), [`${date.slice(-2)} DEC 2026`, "1 AUD = 0.6517 USD"], "the board has the date of the text");
+    }
+    await runWith(block, { date: "2027-01-01" });
+    assert.equal((await narrations(block)).at(-1), "The request gives the date of publication, 1 January 2027. For Australian dollars and US dollars the server has no rate of that day or of the seven days before it, so it converts nothing.");
+    assert.deepEqual(await table(block), converted(AMOUNTS.map(() => "not converted")));
+    assert.deepEqual((await notes(block)).slice(1), ["The answer's counts: converted 0, left out 0, without a date 0, without a rate 9."]);
+  });
+});
+
+test("an older day at the start of a text gives a wrong rate, until the request has the date of publication", async () => {
+  const begins = "The floods of 27 January 2011 are history";
+  says(`But a text that begins with *${begins}* gets the rates of 2011, even if it was written yesterday.`);
+  await onLesson(DESK, async (_page, { cafe }) => {
+    await runWith(cafe, { text: `${begins}. Milk now costs A$3.10.` });
+    assert.deepEqual((await narrations(cafe)).slice(-2), ["The first full date in the text is 27 January 2011. On that day one Australian dollar was 0.9907 US dollars.", "At that rate A$3.10 comes to 3.07 US dollars."]);
+    says("So send the date of publication whenever you know it.");
+    await runWith(cafe, { date: "2026-12-24" });
+    assert.deepEqual((await narrations(cafe)).slice(-2), ["The request gives the date of publication, 24 December 2026. On that day one Australian dollar was 0.6517 US dollars.", "At that rate A$3.10 comes to 2.02 US dollars."]);
   });
 });
 
@@ -213,24 +243,27 @@ test("the price of the coffee stays undecided, then has a currency, and then an 
     await run(cafe);
     assert.deepEqual(await narrations(cafe), [
       "By the sign alone, $5 is in US dollars. What else does the text say?",
-      "The text names Australia in one place, with “Adelaide”. It names no other country.",
+      "The text names Australia once, with “Adelaide”. It names no other country.",
       "$5 stays undecided, because no dollar amount in the text says whose dollars it means.",
-      none,
+      "The currency of $5 is not known, so there is nothing to convert. The text has no date either, and the request gives none.",
     ]);
     assert.deepEqual([await shown(cafe), await board(cafe), await table(cafe)], [[OPEN], ["NO DATE"], [undecided("$5")]]);
-    assert.deepEqual(await notes(cafe), ["Places in the text that name a country: Australia 1.", "The answer's reason for $5: NONE_WRITTEN.", "The answer's counts: converted 0, left out 1, without a date 0, without a rate 0."]);
-    says("The line below the table has the reason as the answer names it, `NONE_WRITTEN`.");
+    assert.deepEqual(await notes(cafe), ["How often the text names a country: Australia 1.", "The answer's reason for $5: NONE_WRITTEN.", "The answer's counts: converted 0, left out 1, without a date 0, without a rate 0."]);
+    says("So `$5` stays undecided, and the server doesn't convert it. A line below the table gives the reason, `NONE_WRITTEN`.");
 
     says("choose **Australia** in the menu and run it again. Now `$5` is in Australian dollars.");
     says("the counts under the table say so: *without a date 1*.");
     await runWith(cafe, { home: "Australia" });
-    assert.deepEqual(await narrations(cafe), ["By the sign alone, $5 is in US dollars.", "The request gives Australia as the home country, the country of its publisher.", "So $5 is in Australian dollars.", none]);
+    assert.deepEqual(await narrations(cafe), ["By the sign alone, $5 is in US dollars.", "The request gives Australia as the home country.", "So $5 is in Australian dollars.", none]);
     assert.deepEqual([await shown(cafe), await table(cafe)], [[["A", "AUD", "GIVEN", "known"]], [["$5", "AUD", "not converted", "the home country", "0.9"]]]);
     assert.deepEqual(await notes(cafe), ["The answer's counts: converted 0, left out 0, without a date 1, without a rate 0."]);
 
-    says("Type `2026-12-24` as the date of publication, and `$5` comes to 3.26 US dollars.");
+    says("Type `2026-12-24` as the date of publication and run it again, and `$5` comes to 3.26 US dollars.");
     await runWith(cafe, { date: "2026-12-24" });
     assert.deepEqual([(await narrations(cafe)).at(-1), await shown(cafe)], ["At that rate $5 comes to 3.26 US dollars.", [["A", "AUD", "3.26", "known"]]]);
+    // With a date alone there is still no currency, and the page does not blame the date.
+    await runWith(cafe, { home: "Not given" });
+    assert.deepEqual([(await narrations(cafe)).at(-1), await shown(cafe)], ["The request gives the date of publication, 24 December 2026. The currency of $5 is not known, so there is nothing to convert.", [OPEN]]);
     // A country whose money has another sign does not make a dollar of its own.
     await runWith(cafe, { home: "United Kingdom" });
     assert.deepEqual([(await narrations(cafe))[2], await shown(cafe), (await notes(cafe))[0]], ["$5 stays undecided, because the money of the United Kingdom has another sign.", [OPEN], "The answer's reason for $5: HOME_COUNTRY."]);
@@ -243,7 +276,7 @@ test("a second country with a dollar keeps a price open, and without its name th
     await run(two);
     assert.deepEqual(await narrations(two), [
       "By the sign alone, $3.20 is in US dollars. What else does the text say?",
-      "The text names Canada in two places and the United States in one.",
+      "The text names Canada twice and the United States once.",
       "One amount says whose dollars it means: C$142.10.",
       "$3.20 stays undecided, because the text also names the United States, which has a dollar of its own.",
       "The request gives the date of publication, 24 December 2026. On that day one Canadian dollar was 0.6962 US dollars.",
@@ -252,7 +285,7 @@ test("a second country with a dollar keeps a price open, and without its name th
     assert.deepEqual(await two.locator(".mo-mark.mo-name").allTextContents(), ["Toronto", "Canadian", "New York"]);
     assert.deepEqual([await shown(two), await table(two)], [[["C", "CAD", "98.93", "known"], OPEN], [["C$142.10", "CAD", "98.93", "the amount", "1"], undecided("$3.20")]]);
     says("So `$3.20` stays undecided, and the reason is `OTHER_COUNTRY`.");
-    assert.deepEqual((await notes(two)).slice(0, 2), ["Places in the text that name a country: Canada 2, United States 1.", "The answer's reason for $3.20: OTHER_COUNTRY, with the country US."]);
+    assert.deepEqual((await notes(two)).slice(0, 2), ["How often the text names a country: Canada 2, United States 1.", "The answer's reason for $3.20: OTHER_COUNTRY, with the country US."]);
     says("Take out `In New York, ` and run it again.");
     says("`$3.20` turns into Canadian dollars.");
     await runWith(two, { text: TWO.replace("In New York, ", "") });
@@ -266,7 +299,7 @@ test("an agency in the dateline keeps a price open, without it the server is wro
     await run(agency);
     assert.deepEqual(await narrations(agency), [
       "By the sign alone, $118 is in US dollars. What else does the text say?",
-      "The text names Australia in two places, with “PERTH” and “Australia”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
+      "The text names Australia twice, with “PERTH” and “Australia”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
       "One amount says whose dollars it means: A$14.20.",
       "$118 stays undecided, because agencies such as Reuters write $ for US dollars in stories from every country.",
       "The request gives the date of publication, 24 December 2026. On that day one Australian dollar was 0.6517 US dollars.",
@@ -296,6 +329,27 @@ test("an agency in the dateline keeps a price open, without it the server is wro
   });
 });
 
+test("an amount in the currency of the reader stays as it is, and an undecided one is not called one of them", async () => {
+  await onLesson(DESK, async (_page, { cafe, two, agency }) => {
+    const texas = "The Texas grocer Orex raised prices in Dallas. Milk is US$3.10. Bread is $4.50. It has 40 shops in Texas and in Ohio.";
+    for (const [block, change, own, value, open, dollars] of [
+      [two, { target: "Canadian dollars (CAD)" }, "C$142.10", "142.10", "$3.20", "Canadian dollars"],
+      [agency, { target: "Australian dollars (AUD)" }, "A$14.20", "14.20", "$118", "Australian dollars"],
+      [cafe, { text: texas, date: "2026-12-24" }, "US$3.10", "3.10", "$4.50", "US dollars"],
+    ] as [Locator, Parameters<typeof runWith>[1], string, string, string, string][]) {
+      await runWith(block, change);
+      const last = `The request gives the date of publication, 24 December 2026. ${own} is in ${dollars} already, so it stays as it is. ${open} is not converted, because its currency is not known.`;
+      assert.equal((await narrations(block)).at(-1), last);
+      const [first, second] = await table(block);
+      assert.deepEqual([first[2], second, (await shown(block))[1]], [value, undecided(open), OPEN]);
+    }
+    // The bare sign of an American text needs the home country, too.
+    says("So by these rules no bare `$` in an American text comes out as US dollars, however long the text is. To get them, you say which country the text is from, as shown further down.");
+    await runWith(cafe, { home: "United States" });
+    assert.deepEqual([(await narrations(cafe)).at(-1), (await table(cafe))[1]], ["The request gives the date of publication, 24 December 2026. US$3.10 and $4.50 are in US dollars already, so they stay as they are.", ["$4.50", "USD", "4.50", "the home country", "0.9"]]);
+  });
+});
+
 test("each other reason that the server has for an undecided amount is told in words and by its name", async () => {
   await onLesson(DESK, async (_page, { cafe }) => {
     for (const [text, amount, why, name] of [
@@ -305,7 +359,7 @@ test("each other reason that the server has for an undecided amount is told in w
       ["Australians in Perth paid A$90, NZ$5 and $6.", "$6", "the text has amounts in different dollars, such as A$90 and NZ$5", "WRITTEN_DISAGREE"],
       ["Australians in Perth paid US$90 and $6.", "$6", "the text marks its US dollars, as in US$90, so a bare $ can be another dollar", "ONLY_US_DOLLARS"],
       ["It cost $5, said Australians in Perth, and then A$6.", "$5", "the first dollar amount in the text does not say whose dollars it means", "BARE_FIRST"],
-      ["A farmer in Perth paid A$90 for it and $5.", "$5", "the text names Australia in one place only", "PLACES"],
+      ["A farmer in Perth paid A$90 for it and $5.", "$5", "the text names Australia only once", "PLACES"],
       ["Australians in Perth paid A$90 for it and $5, said the French in France.", "$5", "the text names France as often as Australia", "PLACES"],
       ["The hat is £20.", "£20", "no amount with this sign says which currency it means", "NONE_WRITTEN"],
       ["The deal was worth €50 million. The bonus is $5 million.", "$5 million", "no dollar amount in the text says whose dollars it means", "NONE_WRITTEN"],

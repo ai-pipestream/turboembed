@@ -97,7 +97,7 @@ test("what keeps an amount undecided is marked when the currencies are decided, 
       }
     }
     await coin(two, "United States").hover();
-    assert.equal(await read(two), "The $ of the United States is the US dollar. The text names the country in one place, so $3.20 stays undecided.");
+    assert.equal(await read(two), "The $ of the United States is the US dollar. The text names the country once, so $3.20 stays undecided.");
   });
 });
 
@@ -147,14 +147,14 @@ test("pointing at anything in the picture says what the server says of it, and l
     await run(converted);
     await page.mouse.move(1, 1);
     assert.equal(await read(converted), IDLE);
-    const five = "$5 is in Australian dollars, as A$50,000 is, because the text names Australia in six places and no other country with a dollar. At 0.9907 it comes to 4.95 US dollars.";
+    const five = "$5 is in Australian dollars, as A$50,000 is, because the text names Australia six times and no other country with a dollar. At 0.9907 it comes to 4.95 US dollars.";
     for (const [at, want, its, row] of [
       [amountMark(converted, 8), five, { ...NONE, amounts: [8], rows: [8], coins: [1] }, [8]],
       [boardRow(converted, 8), five, { ...NONE, amounts: [8], rows: [8], coins: [1] }, [8]],
       [rowsOf(converted).nth(8), five, { ...NONE, amounts: [8], rows: [8], coins: [1] }, [8]],
       [amountMark(converted, 0), "A$50,000 is in Australian dollars: the amount says so itself. At 0.9907 it comes to 49,534.13 US dollars.", { ...NONE, amounts: [0], rows: [0], coins: [1] }, [0]],
-      [nameMark(converted, 1), "“Queensland” counts for Australia, which the text names in six places.", { ...NONE, names: [1], coins: [1] }, []],
-      [coin(converted, "Australia"), "The $ of Australia is the Australian dollar. The text names the country in six places, and writes A$50,000.", { amounts: upTo(9), names: upTo(6), rows: upTo(9), coins: [1] }, []],
+      [nameMark(converted, 1), "“Queensland” counts for Australia, which the text names six times.", { ...NONE, names: [1], coins: [1] }, []],
+      [coin(converted, "Australia"), "The $ of Australia is the Australian dollar. The text names the country six times, and writes A$50,000.", { amounts: upTo(9), names: upTo(6), rows: upTo(9), coins: [1] }, []],
       [coin(converted, "Canada"), "The $ of Canada is the Canadian dollar. The text does not name the country.", { ...NONE, coins: [2] }, []],
       [picture(converted).locator(".mo-mark.mo-date"), "“January 27, 2011” is the first full date in the text. The server converts at the rate of that day.", NONE, []],
       [picture(converted).locator(".mo-rate"), "The exact rate of 27 January 2011 is 0.9906825568797400 US dollars for one Australian dollar. The picture rounds it to 0.9907.", NONE, []],
