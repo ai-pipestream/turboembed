@@ -1,7 +1,8 @@
 // What the browser tests of any lesson share: opening a page that
 // records its errors, waiting until every block of the lesson is set up,
 // finding a block, pressing Run and waiting for the answer and for the
-// scroll to it to stop, the clock of a figure that moves, the tables the
+// scroll to it to stop, the clock of a figure that moves, or its moves by
+// hand, so that no test depends on how fast the machine is, the tables the
 // page draws, the calls the page sends (each by name, or one with its
 // bodies) and the answers it gets (as they come, or changed on the way),
 // the files it downloads, the order of its Tab stops, a block's Rust command run as a
@@ -141,6 +142,37 @@ export async function ticked(block: Locator, was: string, ms: number): Promise<s
   return (await counter(block).textContent()) ?? "";
 }
 
+/**
+ * Takes the step into the next frame, and from then on nothing on the
+ * page moves by itself: what comes back puts every move where it is `ms`
+ * after the step.
+ */
+export async function byHand(block: Locator): Promise<(ms: number) => Promise<void>> {
+  await block.evaluate((b) => {
+    const [page, stage] = [window as unknown as { toTime(ms: number): void }, b.querySelector(".turbo-stage") as Element];
+    let [now, id, waiting] = [0, 0, new Map<number, FrameRequestCallback>()];
+    window.requestAnimationFrame = (f) => (waiting.set(++id, f), id);
+    window.cancelAnimationFrame = (i) => void waiting.delete(i);
+    const refresh = (): void => {
+      const all = [...waiting.values()];
+      waiting = new Map();
+      for (const f of all) f(now);
+    };
+    b.querySelector<HTMLButtonElement>(".turbo-step")?.click();
+    const moves = document.getAnimations().filter((a) => stage.contains((a.effect as KeyframeEffect).target));
+    for (const a of moves) a.pause();
+    refresh();
+    page.toTime = (ms) => {
+      while (now < ms) {
+        now = Math.min(ms, now + 16);
+        refresh();
+      }
+      for (const a of moves) a.currentTime = ms;
+    };
+  });
+  return (ms) => block.evaluate((_, ms) => (window as unknown as { toTime(ms: number): void }).toTime(ms), ms);
+}
+
 /** The narration of every frame of a figure, in order, read by seeking each with the scrubber. */
 export async function narrations(block: Locator): Promise<string[]> {
   const said: string[] = [];
@@ -197,6 +229,12 @@ export function calls(page: Page, method: string): { count(): number; bodies: Ui
 /** The message a Connect call of one message carries: a streaming call's body has a 5-byte envelope in front of it, a unary call's none. */
 export function message(body: Uint8Array, streaming: boolean): Uint8Array {
   return streaming ? body.subarray(5, 5 + new DataView(body.buffer, body.byteOffset).getUint32(1)) : body;
+}
+
+/** The `AnalyzeDocumentProgressive` requests that the page sends from now on. */
+export function asked(page: Page): () => AnalyzePipelineRequest[] {
+  const { bodies } = calls(page, "turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive");
+  return () => bodies.map((b) => fromBinary(AnalyzePipelineRequestSchema, message(b, true)));
 }
 
 /**
