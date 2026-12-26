@@ -18,15 +18,18 @@ thread_local! {
 fn read(text: &str) -> (Money, Vec<Mark>) {
     let mut money = Money::new(ViewId::SOURCE);
     MoneyExtractor::default().scan(text, &mut money);
-    let marks = money.spans.iter().map(|(ix, span)| mark(text, span, money.currency[ix.get()])).collect();
+    let marks = super::marks(text, &money);
     (money, marks)
 }
 
-/// Each amount as its own currency or as the sign it shares.
+/// Each amount as its own currency, as the sign it shares, or as `pesos` or
+/// `other` for words that say no dollar.
 fn marks(text: &str) -> Vec<String> {
     let name = |mark| match mark {
         Mark::Own(currency) => currency.to_string(),
         Mark::Shared(sign) => sign.to_string(),
+        Mark::Pesos => "pesos".into(),
+        Mark::Unread => "other".into(),
     };
     read(text).1.into_iter().map(name).collect()
 }
@@ -63,7 +66,7 @@ fn an_amount_says_its_currency_or_shares_a_sign() {
         ("It cost AUD $50, or U.S. $50, or US $50.", &["AUD", "USD", "USD"]),
         // The code of the next amount, and codes of no dollar.
         ("They cost $50 AUD 60.", &["$", "AUD"]),
-        ("It cost $50 EUR.", &["$"]),
+        ("It cost $50 EUR.", &["other"]),
         ("The BUS $50 and the THE $50.", &["$", "$"]),
         ("It cost $50 AUDI.", &["$"]),
         ("It cost $50 AUD $60.", &["$", "AUD"]),
@@ -77,8 +80,8 @@ fn an_amount_says_its_currency_or_shares_a_sign() {
         ("It cost $5 Singapore dollars, or $6 New Zealand\ndollars.", &["SGD", "NZD"]),
         ("It cost $5 in Canadian ham, $6 Hong Kong time and $7 Canadian dollarized.", &["$"; 3]),
         ("It cost 50 dollars US, 50 dollars (AUD) or 50 dollars in Canadian dollars.", &["USD", "AUD", "CAD"]),
-        ("It cost 50 dollars, 20 dollars US made and 50 pounds AUD.", &["$", "$", "\u{A3}"]),
-        ("It cost \u{A3}5 Canadian dollars.", &["\u{A3}"]),
+        ("It cost 50 dollars, 20 dollars US made and 50 pounds AUD.", &["$", "$", "other"]),
+        ("It cost \u{A3}5 Canadian dollars.", &["other"]),
         // `US` in a line of capitals is `us`.
         ("JOIN US $50 OFF, or JOIN US $50 today. Join US $50 OFF.", &["$"; 3]),
         ("Buy US $50 bonds. It is U.S. $50 OFF.", &["USD", "USD"]),
@@ -86,11 +89,110 @@ fn an_amount_says_its_currency_or_shares_a_sign() {
         // Three capitals at the end of a word are no code.
         ("The part EVAUD $50 is old.", &["$"]),
         // Currencies that the table of the countries has no such sign for.
-        ("It cost $50 HKD, \u{A3}50 EGP or \u{A3}50 AUD.", &["HKD", "EGP", "\u{A3}"]),
+        ("It cost $50 HKD, \u{A3}50 EGP or \u{A3}50 AUD.", &["HKD", "EGP", "other"]),
     ];
     for (text, want) in cases {
         assert_eq!(marks(text), want, "{text}");
     }
+}
+
+/// Words that say another money than a dollar do so whether they are read or
+/// not.
+#[test]
+fn the_words_behind_an_amount_say_its_currency() {
+    for (words, want) in [
+        ("in USD", "USD"),
+        ("(in USD)", "USD"),
+        ("[USD]", "USD"),
+        ("[in US dollars]", "USD"),
+        ("us dollars", "USD"),
+        ("canadian dollars", "CAD"),
+        ("in US currency", "USD"),
+        ("in Canadian funds", "CAD"),
+        ("in Canadian funding", "$"),
+        ("US currency", "$"),
+        ("MXN", "MXN"),
+        ("pesos", "pesos"),
+        ("in pesos", "pesos"),
+        ("Pesos", "pesos"),
+        ("Mexican pesos", "MXN"),
+        ("Argentine pesos", "ARS"),
+        ("Argentinian pesos", "ARS"),
+        ("Chilean pesos", "CLP"),
+        ("Colombian pesos", "COP"),
+        ("Cuban pesos", "CUP"),
+        ("Uruguayan pesos", "UYU"),
+        ("Mexican hats", "$"),
+        ("Philippine pesos", "other"),
+        ("euros", "other"),
+        ("euro", "other"),
+        ("euro a day", "other"),
+        ("euro zone map", "$"),
+        ("Euro 2012 shirt", "$"),
+        ("Million Dollars", "$"),
+        ("pounds", "other"),
+        ("British pounds", "other"),
+        ("yen", "other"),
+        ("Martian dollars", "other"),
+        ("West Martian-dollars", "other"),
+        ("in Martian currency", "other"),
+        ("Martian currency", "$"),
+        ("in local currency", "$"),
+        ("old dollars", "$"),
+        ("Win Some More Big dollars", "$"),
+        ("ALL DAY", "$"),
+        ("European hats", "$"),
+        ("US and $30 Canadian", "USD"),
+        ("US and C$30", "USD"),
+        ("US plus 30 cents", "USD"),
+        ("American and Canadian hats", "$"),
+        ("US and DISC$", "$"),
+    ] {
+        assert_eq!(marks(&format!("It cost $20 {words}."))[0], want, "{words}");
+    }
+    assert_eq!(marks("It cost \u{A3}5 British pounds, \u{A3}5 pounds and \u{A3}5 pesos."), ["GBP", "\u{A3}", "other"]);
+    assert_eq!(marks("It cost \u{A5}5 yen or \u{A5}5 yuan."), ["\u{A5}", "\u{A5}"]);
+    // The code in front goes before the words behind.
+    assert_eq!(marks("It cost AUD $50 US."), ["AUD"]);
+}
+
+/// Each name of the table before `dollars`, behind an amount and in one.
+#[test]
+fn each_name_says_whose_dollars_they_are() {
+    let table = "AUD Australian, AUD Aussie, BSD Bahamian, BBD Barbadian, BBD Barbados, BZD Belize, BMD Bermudian, \
+                 BMD Bermuda, BND Brunei, CAD Canadian, KYD Cayman, KYD Cayman Islands, XCD East Caribbean, \
+                 XCD Eastern Caribbean, FJD Fijian, FJD Fiji, GYD Guyanese, HKD Hong Kong, JMD Jamaican, NZD Kiwi, \
+                 LRD Liberian, NAD Namibian, NZD New Zealand, SGD Singaporean, SGD Singapore, SRD Surinamese, \
+                 TWD Taiwanese, TWD New Taiwan, TWD Taiwan, TTD Trinidad and Tobago, USD U.S., USD US, \
+                 USD United States, USD American";
+    let rows: Vec<(&str, &str)> = table.split(", ").map(|row| row.split_once(' ').unwrap()).collect();
+    assert_eq!(rows.len(), said::WHOSE_DOLLARS.len());
+    for (currency, name) in rows {
+        assert_eq!(marks(&format!("It cost $20 {name} dollars.")), [currency], "{name}");
+        let said = said::others(&format!("It made 20 million {name} dollars."));
+        assert_eq!(said.iter().map(|s| s.1.as_str()).collect::<Vec<_>>(), [currency], "{name}");
+    }
+}
+
+#[test]
+fn the_first_amount_of_a_range_is_in_the_currency_of_the_second() {
+    for (text, want) in [
+        ("It cost $20 to $30 US.", ["USD", "USD"]),
+        ("It cost $20-$30 Canadian.", ["CAD", "CAD"]),
+        ("It cost $20 \u{2013} $30 (AUD).", ["AUD", "AUD"]),
+        ("It cost $20 or $30 US.", ["USD", "USD"]),
+        ("It cost between $20 and $30 US.", ["USD", "USD"]),
+        ("It cost $200 to $300 pesos.", ["pesos", "pesos"]),
+        ("It cost $20 and $30 US.", ["$", "USD"]),
+        ("It rose $20 to US$30.", ["$", "USD"]),
+        ("It rose \u{A3}20 to $30 US.", ["\u{A3}", "USD"]),
+        ("It rose A$20 to $30 US.", ["AUD", "USD"]),
+        ("It cost $20, then $30 US.", ["$", "USD"]),
+        ("It cost $20 to $30.", ["$", "$"]),
+    ] {
+        assert_eq!(marks(text), want, "{text}");
+    }
+    assert_eq!(marks("It cost $10 to $20 or $30 US."), ["USD"; 3]);
 }
 
 #[test]
@@ -186,7 +288,6 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         ", equivalent to $38 million,",
         ", which is $38 million,",
         ", or $38 million at the current rate,",
-        ", worth $38 million in U.S. money,",
         " or about $38 million,",
         " - $38 million -",
         " \u{2014} $38 million \u{2014}",
@@ -298,6 +399,15 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
     ] {
         assert_eq!(again(text), want, "{text}");
     }
+}
+
+/// An amount again with its own words is written, and the text has two
+/// currencies.
+#[test]
+fn an_amount_again_can_say_its_currency() {
+    let text = "It paid C$50 million, worth $38 million in U.S. money, for it, and $5.";
+    assert_eq!((marks(text), again(text)), (vec!["CAD".into(), "USD".into(), "$".into()], vec![]));
+    assert_eq!(dollars(text), "");
 }
 
 /// The text between two amounts that are one is of 48 bytes at the most.

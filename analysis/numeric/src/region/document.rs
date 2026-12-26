@@ -4,12 +4,12 @@
 #[cfg(test)]
 mod tests;
 
-use turbo_analysis::{Annotator, Error, Refs, View};
+use turbo_analysis::{Annotator, Error, Ix, Refs, View};
 use turbo_analysis_layers::{
     CountryEvidence, CountryVote, Currency, CurrencySource, Money, MoneySources, NumberNotation, RegionCode,
 };
 
-use super::source::{Mark, Shown, currency_in, is_from, is_peso, mark, says_dollars};
+use super::source::{Mark, Shown, currency_in, is_from, is_peso, marks, says_dollars};
 use crate::money::MoneyExtractor;
 
 /// How sure a currency is by what decided it, the vote aside, which has the
@@ -58,7 +58,9 @@ impl VoteBar {
 /// the strongest evidence there is, and what decided it as
 /// `turbo:money-sources` ([`CurrencySource`]):
 ///
-/// 1. The amount says it (`A$50`, `50 AUD`, `$50 AUD`).
+/// 1. The amount says it (`A$50`, `50 AUD`, `$50 AUD`, `$50 in US dollars`). One
+///    whose words say another money that is not read (`$20 euros`) is
+///    undecided, whatever else there is.
 /// 2. The home country of the text, which the caller gives
 ///    ([`with_home`](DocumentMoneyAnnotator::with_home)).
 /// 3. The other amounts of the document do, and its names agree. A text says
@@ -220,41 +222,43 @@ impl Annotator for DocumentMoneyAnnotator {
     fn annotate(&self, (view, evidence): Refs<'_, Self>) -> Result<(Money, MoneySources), Error> {
         let (mut money,) = self.extractor.annotate((view,))?;
         let text = view.text();
-        let marks: Vec<Mark> =
-            money.spans.iter().map(|(ix, span)| mark(text, span, money.currency[ix.get()])).collect();
+        let marks = marks(text, &money);
         let shown = Shown::of(text, &money, &marks);
         let mut signs: Vec<(char, Vec<Decision>)> = Vec::new();
         let mut sources = MoneySources::new(view.id());
         for (i, &mark) in marks.iter().enumerate() {
-            let decided = match mark {
+            let span = money.spans.get(Ix::new(i as u32));
+            let sign = match mark {
                 Mark::Own(currency) => {
-                    Decision { currency, source: CurrencySource::Written, confidence: WRITTEN, mentions: 0 }
+                    money.currency[i] = currency;
+                    sources.push(span, CurrencySource::Written, WRITTEN, 0);
+                    continue;
                 }
-                Mark::Shared(sign) => {
-                    let at = signs.iter().position(|(of, _)| *of == sign).unwrap_or_else(|| {
-                        signs.push((sign, self.ranked(sign, &shown, evidence)));
-                        signs.len() - 1
-                    });
-                    let span = money.spans.get(turbo_analysis::Ix::new(i as u32));
-                    let dollars = says_dollars(text, span, sign);
-                    // The home country is a fact, and the others are read
-                    // from the text.
-                    let fits = |d: &&Decision| {
-                        !(dollars && is_peso(d.currency))
-                            && (d.source == CurrencySource::Given || !shown.is_other_than(i, d.currency))
-                    };
-                    let usual = Decision {
-                        currency: money.currency[i],
-                        source: CurrencySource::Default,
-                        confidence: 0.0,
-                        mentions: 0,
-                    };
-                    signs[at].1.iter().find(fits).copied().unwrap_or(usual)
+                Mark::Unread => {
+                    sources.push(span, CurrencySource::Default, 0.0, 0);
+                    continue;
                 }
+                Mark::Pesos => '$',
+                Mark::Shared(sign) => sign,
             };
-            money.currency[i] = decided.currency;
-            let span = money.spans.get(turbo_analysis::Ix::new(i as u32));
-            sources.push(span, decided.source, decided.confidence, decided.mentions);
+            let at = signs.iter().position(|(of, _)| *of == sign).unwrap_or_else(|| {
+                signs.push((sign, self.ranked(sign, &shown, evidence)));
+                signs.len() - 1
+            });
+            let dollars = says_dollars(text, span, sign);
+            let says = |d: &&Decision| {
+                if mark == Mark::Pesos { is_peso(d.currency) } else { !dollars || !is_peso(d.currency) }
+            };
+            // The home country is a fact, and the others are read from the
+            // text.
+            let fits =
+                |d: &&Decision| says(d) && (d.source == CurrencySource::Given || !shown.is_other_than(i, d.currency));
+            if let Some(decided) = signs[at].1.iter().find(fits) {
+                money.currency[i] = decided.currency;
+                sources.push(span, decided.source, decided.confidence, decided.mentions);
+            } else {
+                sources.push(span, CurrencySource::Default, 0.0, 0);
+            }
         }
         Ok((money, sources))
     }

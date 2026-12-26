@@ -32,7 +32,7 @@ use crate::quantity::{DEFAULT_UNITS, QuantityExtractor, UnitError};
 /// Whether the amount on `span` of `text`, read as `currency`, says that it is
 /// in this one: `A$50` does, and `$50` does not.
 pub(crate) fn says_its_currency(text: &str, span: Span, currency: Currency) -> bool {
-    matches!(source::mark(text, span, currency), source::Mark::Own(_))
+    source::mark(text, span, currency) == source::Mark::Own(currency)
 }
 
 /// Resolves the [`NumberNotation`] for an ISO 3166-1 alpha-2 [`RegionCode`]
