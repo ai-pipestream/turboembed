@@ -206,6 +206,11 @@ fn the_last_day_of_a_barred_range_is_barred() {
         "desde hace 3 años hasta hoy",
         "desde hace un año hasta ayer",
         "desde las 9 hasta el viernes a las 11",
+        "desde las 9 hasta el viernes a mediodía",
+        "desde el lunes hasta el viernes a medianoche",
+        "desde el lunes hasta el viernes de mayo",
+        "desde enero hasta mayo de 2020 a las 9",
+        "hasta el viernes a mediodía",
     ] {
         for negation in ["nunca", "nunca más", "casi nunca", "jamás", "tampoco", "ni"] {
             let text = format!("{negation} {range}");
