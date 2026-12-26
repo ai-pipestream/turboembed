@@ -85,8 +85,8 @@ It is careful with that. A bare `$` gets the currency of another amount
 only when three things are true:
 
 1. The first amount with a `$` says its currency, as `A$50,000` does.
-2. The text names the country of that currency in at least two places,
-   and more often than any other country.
+2. The text names the country of that currency more than once, and more
+   often than any other country.
 3. Nothing in the text points to another country with a dollar of its
    own.
 
@@ -192,9 +192,9 @@ image: figures/money-cafe.webp
 ```
 
 Adelaide is in Australia, so you would guess Australian dollars. The
-server doesn't guess. No amount in the text says whose dollars it means,
-and an American travel guide could give the price of that coffee in US
-dollars. So `$5` stays undecided, and an undecided amount is never
+server doesn't guess. No dollar amount in the text says whose dollars it
+means, and an American travel guide could give the price of that coffee
+in US dollars. So `$5` stays undecided, and an undecided amount is never
 converted. The line below the table has the reason as the answer names
 it, `NONE_WRITTEN`.
 
@@ -216,26 +216,27 @@ date of publication whenever you know them.
 What if a text names two countries that both have a dollar?
 
 ```turbo run money
-text: Canadian retailer Orex rose to C$142.10 in Toronto. In New York, Apple added $3.20.
+text: Shares rose in Toronto. Canadian retailer Orex closed at C$142.10. In New York, Apple added $3.20.
 step: turbo-numeric:converted-money
 target-currency: USD
 home-country: none
 publication-date: 2026-12-24
-caption: A text that names Canada in two places and the United States in one, with a price in Canadian dollars that is converted and one with a bare sign that stays undecided.
+caption: A text that names Canada in two sentences and the United States in a third, with a price in Canadian dollars that is converted and one with a bare sign that stays undecided.
 image: figures/money-two.webp
 ```
 
-`C$142.10` says that it's in Canadian dollars, and *Canadian* and
-*Toronto* are two places that name Canada. But *New York* points to the
-United States, which has a dollar of its own. So `$3.20` stays
-undecided, and the reason is `OTHER_COUNTRY`. You may know that Apple's
-shares are traded in US dollars. The server knows nothing about
-companies.
+`C$142.10` says that it's in Canadian dollars, and two sentences name
+Canada, the first with *Toronto* and the second with *Canadian*. But
+*New York* points to the United States, which has a dollar of its own.
+So `$3.20` stays undecided, and the reason is `OTHER_COUNTRY`. You may
+know that Apple's shares are traded in US dollars. The server knows
+nothing about companies.
 
 And it can be wrong. Take out `In New York, ` and run it again. Now
 nothing in the text points to another country, and `$3.20` turns into
-Canadian dollars. A short text that names a foreign country twice and no
-other country has no protection against this mistake.
+Canadian dollars. A short text that names a foreign country in two
+sentences, and no other country at all, has no protection against this
+mistake.
 
 How often does it happen? In a test, the project put a sentence with an
 Australian company and its price in front of 1,956 American texts. In
@@ -250,7 +251,7 @@ In the report, the A in `A$50,000` told you that the other dollars are
 Australian too. In this text the same letter tells you the opposite:
 
 ```turbo run money
-text: PERTH, Dec 24 (Reuters) - Shares of Australian miner Orex rose 2 percent to A$14.20. Iron ore rose to $118 a tonne.
+text: PERTH, Dec 24 (Reuters) - Shares of miner Orex rose 2 percent to A$14.20. Iron ore, the main export of Australia, rose to $118 a tonne.
 step: turbo-numeric:converted-money
 target-currency: USD
 home-country: none
@@ -287,7 +288,7 @@ repository root. This is the story from Perth, with its home country:
 
 ```sh
 cargo run -p turbo-manual-examples --example money -- \
-    --text 'PERTH, Dec 24 (Reuters) - Shares of Australian miner Orex rose 2 percent to A$14.20. Iron ore rose to $118 a tonne.' \
+    --text 'PERTH, Dec 24 (Reuters) - Shares of miner Orex rose 2 percent to A$14.20. Iron ore, the main export of Australia, rose to $118 a tonne.' \
     --step turbo-numeric:converted-money \
     --target-currency USD \
     --home-country US \

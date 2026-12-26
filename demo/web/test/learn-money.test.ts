@@ -111,16 +111,16 @@ const full = (...more: object[]) =>
   typed(
     layer("turbo:entities", [on(TWO, "Toronto", { case: "entity", value: { kind: "city" } })], "places"),
     layer("turbo:entities", [
-      on(TWO, "Canadian", { case: "entity", value: { kind: "nationality", countryCode: "CA" } }, { probability: 0.9 }),
       on(TWO, "Toronto", { case: "entity", value: { kind: "city" } }, { probability: 0.95 }),
+      on(TWO, "Canadian", { case: "entity", value: { kind: "nationality", countryCode: "CA" } }, { probability: 0.9 }),
       on(TWO, "New York", { case: "entity", value: { kind: "city" } }, { probability: 0.95 }),
       // A name that the server is not sure of, and one of no country.
       on(TWO, "Orex", { case: "entity", value: { kind: "city" } }, { probability: 0.4 }),
       on(TWO, "Apple", { case: "entity", value: { kind: "organization" } }, { probability: 0.9 }),
     ]),
     layer("turbo:locations", [
-      on(TWO, "Orex", { case: "place", value: { countryCode: "US" } }),
       on(TWO, "Toronto", { case: "place", value: { countryCode: "CA" } }),
+      on(TWO, "Orex", { case: "place", value: { countryCode: "US" } }),
       on(TWO, "New York", { case: "place", value: { countryCode: "US" } }),
     ]),
     layer("turbo:country-evidence", [on(TWO, TWO, { case: "countryEvidence", value: { internationalAgency: false, names: [{ countryCode: "US", sure: 1, doubtful: 1 }, { countryCode: "CA", sure: 2, doubtful: 0 }] } })]),
@@ -141,7 +141,7 @@ test("an answer is read into its amounts, its names, its countries and its rates
     { ...at(TWO, "$3.20"), sign: "USD", currency: "", source: "undecided", confidence: 0, why: "OTHER_COUNTRY", other: "US" },
   ]);
   // As many names of each country as the server counts, the surest ones.
-  assert.deepEqual(doc.names.map((n) => [cut(TWO, n), n.country]), [["Canadian", "CA"], ["Toronto", "CA"], ["New York", "US"]]);
+  assert.deepEqual(doc.names.map((n) => [cut(TWO, n), n.country]), [["Toronto", "CA"], ["Canadian", "CA"], ["New York", "US"]]);
   assert.deepEqual(doc.countries.map((c) => [c.country, c.sure, c.doubtful]), [["CA", 2, 0], ["US", 1, 1]]);
   assert.deepEqual([doc.agency, doc.agencyAt, doc.home, doc.dateAt, doc.told], [false, undefined, "", undefined, undefined]);
   assert.deepEqual(doc.rates, { target: "USD", from: "publication", date: "2026-12-24", converted: 1, withoutRate: 0, leftOut: 1, withoutDate: 0 });

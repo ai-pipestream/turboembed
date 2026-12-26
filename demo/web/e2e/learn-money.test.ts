@@ -214,7 +214,7 @@ test("the price of the coffee stays undecided, then has a currency, and then an 
     assert.deepEqual(await narrations(cafe), [
       "By the sign alone, $5 is in US dollars. What else does the text say?",
       "The text names Australia in one place, with “Adelaide”. It names no other country.",
-      "$5 stays undecided, because no amount in the text says whose dollars it means.",
+      "$5 stays undecided, because no dollar amount in the text says whose dollars it means.",
       none,
     ]);
     assert.deepEqual([await shown(cafe), await board(cafe), await table(cafe)], [[OPEN], ["NO DATE"], [undecided("$5")]]);
@@ -238,7 +238,7 @@ test("the price of the coffee stays undecided, then has a currency, and then an 
 });
 
 test("a second country with a dollar keeps a price open, and without its name the server is wrong", async () => {
-  says("*Canadian* and *Toronto* are two places that name Canada.");
+  says("two sentences name Canada, the first with *Toronto* and the second with *Canadian*.");
   await onLesson(DESK, async (_page, { two }) => {
     await run(two);
     assert.deepEqual(await narrations(two), [
@@ -249,7 +249,7 @@ test("a second country with a dollar keeps a price open, and without its name th
       "The request gives the date of publication, 24 December 2026. On that day one Canadian dollar was 0.6962 US dollars.",
       "At that rate C$142.10 comes to 98.93 US dollars. $3.20 is not converted, because its currency is not known.",
     ]);
-    assert.deepEqual(await two.locator(".mo-mark.mo-name").allTextContents(), ["Canadian", "Toronto", "New York"]);
+    assert.deepEqual(await two.locator(".mo-mark.mo-name").allTextContents(), ["Toronto", "Canadian", "New York"]);
     assert.deepEqual([await shown(two), await table(two)], [[["C", "CAD", "98.93", "known"], OPEN], [["C$142.10", "CAD", "98.93", "the amount", "1"], undecided("$3.20")]]);
     says("So `$3.20` stays undecided, and the reason is `OTHER_COUNTRY`.");
     assert.deepEqual((await notes(two)).slice(0, 2), ["Places in the text that name a country: Canada 2, United States 1.", "The answer's reason for $3.20: OTHER_COUNTRY, with the country US."]);
@@ -266,7 +266,7 @@ test("an agency in the dateline keeps a price open, without it the server is wro
     await run(agency);
     assert.deepEqual(await narrations(agency), [
       "By the sign alone, $118 is in US dollars. What else does the text say?",
-      "The text names Australia in two places, with “PERTH” and “Australian”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
+      "The text names Australia in two places, with “PERTH” and “Australia”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
       "One amount says whose dollars it means: A$14.20.",
       "$118 stays undecided, because agencies such as Reuters write $ for US dollars in stories from every country.",
       "The request gives the date of publication, 24 December 2026. On that day one Australian dollar was 0.6517 US dollars.",
@@ -304,10 +304,11 @@ test("each other reason that the server has for an undecided amount is told in w
       ["PERTH, Australia (CNN) -- Australians in Sydney paid A$90 for it and $5.", "$5", "the text starts with a city and its country, as papers do in stories for readers abroad", "FOREIGN_DATELINE"],
       ["Australians in Perth paid A$90, NZ$5 and $6.", "$6", "the text has amounts in different dollars, such as A$90 and NZ$5", "WRITTEN_DISAGREE"],
       ["Australians in Perth paid US$90 and $6.", "$6", "the text marks its US dollars, as in US$90, so a bare $ can be another dollar", "ONLY_US_DOLLARS"],
-      ["It cost $5, said Australians in Perth, and then A$6.", "$5", "the first amount with a $ does not say whose dollars it means", "BARE_FIRST"],
+      ["It cost $5, said Australians in Perth, and then A$6.", "$5", "the first dollar amount in the text does not say whose dollars it means", "BARE_FIRST"],
       ["A farmer in Perth paid A$90 for it and $5.", "$5", "the text names Australia in one place only", "PLACES"],
       ["Australians in Perth paid A$90 for it and $5, said the French in France.", "$5", "the text names France as often as Australia", "PLACES"],
-      ["The hat is £20.", "£20", "no amount in the text says which currency it means", "NONE_WRITTEN"],
+      ["The hat is £20.", "£20", "no amount with this sign says which currency it means", "NONE_WRITTEN"],
+      ["The deal was worth €50 million. The bonus is $5 million.", "$5 million", "no dollar amount in the text says whose dollars it means", "NONE_WRITTEN"],
     ]) {
       await runWith(cafe, { text });
       const told = (await narrations(cafe)).filter((s) => s.includes(" undecided"));

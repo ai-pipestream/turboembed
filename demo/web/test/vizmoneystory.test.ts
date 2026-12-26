@@ -66,7 +66,7 @@ test("two countries with a dollar", () => {
 
 test("a story of a news agency, and the same with a home country", () => {
   assert.deepEqual(says(agency()).slice(1, 4), [
-    "The text names Australia in two places, with “PERTH” and “Australian”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
+    "The text names Australia in two places, with “PERTH” and “Australia”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
     "One amount says whose dollars it means: A$14.20.",
     "$118 stays undecided, because agencies such as Reuters write $ for US dollars in stories from every country.",
   ]);
@@ -82,7 +82,7 @@ test("a text that does not say, its home country, and its date", () => {
   assert.deepEqual(says(cafe()), [
     "By the sign alone, $5 is in US dollars. What else does the text say?",
     "The text names Australia in one place, with “Adelaide”. It names no other country.",
-    "$5 stays undecided, because no amount in the text says whose dollars it means.",
+    "$5 stays undecided, because no dollar amount in the text says whose dollars it means.",
     "The text has no date and the request gives none, so the server converts nothing. Today's rate would be wrong for an old text.",
   ]);
   assert.deepEqual(says(cafeAtHome()).slice(1), ["The request gives Australia as the home country, the country of its publisher.", "So $5 is in Australian dollars.", "The text has no date and the request gives none, so the server converts nothing. Today's rate would be wrong for an old text."]);
@@ -110,14 +110,14 @@ test("every reason of the answer is said in words, and a missing one is not made
     [says(its("AGENCY")), "international news agencies write $ for US dollars in stories from every country"],
     [says(its("FOREIGN_DATELINE")), "the text starts with a city and its country, as papers do in stories for readers abroad"],
     [says(its("HOME_COUNTRY"), { home: "DE" }), "the money of Germany has another sign"],
-    [says(its("NONE_WRITTEN")), "no amount in the text says whose dollars it means"],
-    [says(open(text, pound, "NONE_WRITTEN")), "no amount in the text says which currency it means"],
+    [says(its("NONE_WRITTEN")), "no dollar amount in the text says whose dollars it means"],
+    [says(open(text, pound, "NONE_WRITTEN")), "no amount with this sign says which currency it means"],
     [says(its("WRITTEN_DISAGREE"), {}, canadian, written(text, "A$6", "AUD"), canadian), "the text has amounts in different dollars, such as C$2 and A$6"],
     [says(its("WRITTEN_DISAGREE")), "the text has amounts in different dollars"],
     [says(open(text, pound, "WRITTEN_DISAGREE")), "the text has amounts in different currencies with this sign"],
     [says(its("ONLY_US_DOLLARS"), {}, american), "the text marks its US dollars, as in US$3, so a bare $ can be another dollar"],
     [says(its("ONLY_US_DOLLARS")), "the text marks its US dollars, so a bare $ can be another dollar"],
-    [says(its("BARE_FIRST")), "the first amount with a $ does not say whose dollars it means"],
+    [says(its("BARE_FIRST")), "the first dollar amount in the text does not say whose dollars it means"],
     [says(open(text, pound, "BARE_FIRST")), "the first amount with this sign does not say which currency it means"],
     [says(its("OTHER_COUNTRY", "US"), named(["CA", 2], ["US", 1])), "the text also names the United States, which has a dollar of its own"],
     [says(its("OTHER_COUNTRY", "US"), named(["CA", 2], ["US", 0])), "the text also has a sign of the United States, which has a dollar of its own"],
@@ -125,11 +125,12 @@ test("every reason of the answer is said in words, and a missing one is not made
     [says(open(text, pound, "OTHER_COUNTRY", "EG"), named(["EG", 1])), "the text also names Egypt, which has money with the same sign"],
     [says(its("PLACES"), {}, canadian), "the text does not name Canada"],
     [says(its("PLACES"), named(["CA", 1]), canadian), "the text names Canada in one place only"],
+    [says(its("PLACES"), named(["CA", 2]), canadian), "the places in the text do not show whose dollars it means"],
     [says(its("PLACES"), named(["CA", 2], ["DE", 2]), canadian), "the text names Germany as often as Canada"],
     [says(its("PLACES"), named(["DE", 3], ["CA", 2]), canadian), "the text names Germany more often than Canada"],
     [says(its("PLACES"), named(["AG", 2]), caribbean), "the places in the text do not show whose dollars it means"],
     [says(its("PLACES")), "the places in the text do not show whose dollars it means"],
-    [says(its("LEAST_SOURCE")), "the request takes only stronger evidence than there is"],
+    [says(its("LEAST_SOURCE")), "the request takes only stronger evidence, so the rest of the text was not looked at"],
   ]) assert.equal(said, `, because ${want}`);
   const none = run(text, [canadian, its(undefined)]);
   assert.equal(says(its(undefined)), "");
@@ -141,7 +142,7 @@ test("undecided amounts with one reason are told together, and those with anothe
   const text = "It costs $1, $2, $3 or $4 pesos, said Canada.";
   const doc = run(text, [...["$1", "$2", "$3"].map((words) => open(text, words, "NONE_WRITTEN")), open(text, "$4", "WORDS")], { countries: [{ country: "CA", sure: 1, doubtful: 0 }] });
   assert.deepEqual(undecided(doc), [0, 1, 2, 3]);
-  assert.equal(says(doc).pop(), "Three amounts with a bare $ stay undecided, because no amount in the text says whose dollars it means. $4 stays undecided, because the words beside the number do not make clear which currency it is.");
+  assert.equal(says(doc).pop(), "Three amounts with a bare $ stay undecided, because no dollar amount in the text says whose dollars it means. $4 stays undecided, because the words beside the number do not make clear which currency it is.");
   assert.deepEqual(notes(doc), ["Places in the text that name a country: Canada 1.", "The answer's reason for three amounts with a bare $: NONE_WRITTEN.", "The answer's reason for $4: WORDS."]);
 });
 

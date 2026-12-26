@@ -27499,13 +27499,13 @@ function because(doc2, [i]) {
     AGENCY: () => `${doc2.agencyAt ? `agencies such as ${cut3(doc2.text, doc2.agencyAt)}` : "international news agencies"} write $ for US dollars in stories from every country`,
     FOREIGN_DATELINE: () => "the text starts with a city and its country, as papers do in stories for readers abroad",
     HOME_COUNTRY: () => `the money of ${countryName(doc2.home)} has another sign`,
-    NONE_WRITTEN: () => `no amount in the text says ${dollars ? "whose dollars" : "which currency"} it means`,
+    NONE_WRITTEN: () => dollars ? "no dollar amount in the text says whose dollars it means" : "no amount with this sign says which currency it means",
     WRITTEN_DISAGREE: () => `the text has amounts in different ${dollars ? "dollars" : "currencies with this sign"}${second ? `, such as ${first3} and ${second}` : ""}`,
     ONLY_US_DOLLARS: () => `the text marks its US dollars${first3 ? `, as in ${first3}` : ""}, so a bare $ can be another dollar`,
-    BARE_FIRST: () => `the first amount with ${dollars ? "a $" : "this sign"} does not say ${dollars ? "whose dollars" : "which currency"} it means`,
+    BARE_FIRST: () => dollars ? "the first dollar amount in the text does not say whose dollars it means" : "the first amount with this sign does not say which currency it means",
     OTHER_COUNTRY: () => `the text also ${sureOf(doc2, other) ? "names" : "has a sign of"} ${countryName(other)}, which has ${!dollars ? "money with the same sign" : `a ${isPeso(dollarOf(other) ?? "") ? "peso" : "dollar"} of its own`}`,
     PLACES: () => tooSeldom(doc2),
-    LEAST_SOURCE: () => "the request takes only stronger evidence than there is"
+    LEAST_SOURCE: () => "the request takes only stronger evidence, so the rest of the text was not looked at"
   };
   return `, because ${says2[why]()}`;
 }

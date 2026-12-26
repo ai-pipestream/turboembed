@@ -176,7 +176,7 @@ test("pointing at anything in the picture says what the server says of it, and l
 test("an undecided amount says why it is undecided, and lights no coin", async () => {
   await onLesson(DESK, async (page, { cafe, two, agency }) => {
     for (const [block, n, want] of [
-      [cafe, 0, "$5 is undecided, because no amount in the text says whose dollars it means. So it is not converted."],
+      [cafe, 0, "$5 is undecided, because no dollar amount in the text says whose dollars it means. So it is not converted."],
       [two, 1, "$3.20 is undecided, because the text also names the United States, which has a dollar of its own. So it is not converted."],
       [agency, 1, "$118 is undecided, because agencies such as Reuters write $ for US dollars in stories from every country. So it is not converted."],
     ] as [Locator, number, string][]) {
@@ -285,7 +285,7 @@ for (const [name, size] of [["a desktop", DESK], ["a phone", PHONE]] as const) {
       assert.deepEqual(await outside(converted), []);
       await runWith(converted, { target: "Korean won (KRW)" });
       assert.deepEqual(await outside(converted), []);
-      await runWith(cafe, { text: "Perth and Sydney share the work. It costs A$12,345,678,901.23, and the bridge $98,765,432,109.87 more.", target: "Korean won (KRW)", date: "2026-12-24" });
+      await runWith(cafe, { text: "The work starts in Perth. A bank in Sydney pays A$12,345,678,901.23 for it, and $98,765,432,109.87 for the bridge.", target: "Korean won (KRW)", date: "2026-12-24" });
       assert.deepEqual([(await shown(cafe)).map((s) => s[3]), await outside(cafe)], [["known", "known"], []]);
       await runWith(agency, { text: "Japan's Sony and Canada's Orex of Ottawa, both big in Tokyo and Osaka, agreed on C$20 million. The bonus is $4 million." });
       assert.deepEqual([(await coins(agency)).length, await outside(agency)], [7, []]);

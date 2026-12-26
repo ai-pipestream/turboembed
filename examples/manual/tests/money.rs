@@ -267,24 +267,24 @@ async fn the_rest_of_the_report_shows_that_they_are_australian() {
 async fn a_bare_dollar_needs_all_three_things() {
     let (server, at) = served(None).await;
     let of = |text: &str| vec![("text".into(), text.into()), ("step".into(), money::STEPS[1].into())];
-    let decided =
-        of("Shares of Australian miner Orex rose 2 percent to A$14.20 in Perth. Iron ore rose to $118 a tonne.");
+    // Where a country is named more than once here, each name has a sentence of its own.
+    let decided = of("Shares of Australian miner Orex rose 2 percent to A$14.20. \
+         Iron ore, the main export of Australia, rose to $118 a tonne.");
     assert_eq!(row(&at, &decided, "$118").await, "$118 AUD DOCUMENT 0.8");
     says("A bare `$` gets the currency of another amount only when three things are true:");
     says("1. The first amount with a `$` says its currency, as `A$50,000` does.");
-    let after =
-        of("Iron ore rose to $118 a tonne. Shares of Australian miner Orex rose 2 percent to A$14.20 in Perth.");
-    says(
-        "2. The text names the country of that currency in at least two places, and more often than any other country.",
-    );
+    let after = of("Iron ore, the main export of Australia, rose to $118 a tonne. \
+         Shares of Australian miner Orex rose 2 percent to A$14.20.");
+    says("2. The text names the country of that currency more than once, and more often than any other country.");
     let once = of("Shares of Australian miner Orex rose 2 percent to A$14.20. Iron ore rose to $118 a tonne.");
     assert_eq!(named(&at, &once).await, "AU 1");
-    let seldom = of("Shares of Australian miner Orex rose 2 percent to A$14.20 in Perth. Germany buys its iron, \
-         and so do Berlin and Munich. Iron ore rose to $118 a tonne.");
+    let seldom = of("Shares of Australian miner Orex rose 2 percent to A$14.20. Australia sells its iron to Germany. \
+         Mills in Berlin want more of it. One in Munich has closed. Iron ore rose to $118 a tonne.");
     assert_eq!(named(&at, &seldom).await, "DE 3, AU 2");
     says("3. Nothing in the text points to another country with a dollar of its own.");
-    let other = of("Shares of Australian miner Orex rose 2 percent to A$14.20 in Perth. \
-         In New York, iron ore rose to $118 a tonne.");
+    let other = of("Shares of Australian miner Orex rose 2 percent to A$14.20. \
+         In New York, iron ore, the main export of Australia, rose to $118 a tonne.");
+    assert_eq!(named(&at, &other).await, "AU 2, US 1");
     for (text, why) in [(after, "BARE_FIRST"), (once, "PLACES"), (seldom, "PLACES"), (other, "OTHER_COUNTRY US")] {
         assert_eq!(row(&at, &text, "$118").await, "$118 undecided DEFAULT 0", "{text:?}");
         assert_eq!(reason(&at, &text, "$118").await, why, "{text:?}");
@@ -427,25 +427,31 @@ async fn a_text_that_does_not_say_stays_undecided() {
 }
 
 #[tokio::test]
-async fn two_countries_leave_it_open_and_one_foreign_country_named_twice_is_taken_for_its_own() {
+async fn two_countries_leave_it_open_and_a_foreign_one_in_two_sentences_is_taken_for_its_own() {
     let (server, at) = served(Some(RATES)).await;
     let two = &blocks()[4];
     assert_eq!(two, &with(two, "publication-date", DAY));
     assert_eq!(named(&at, two).await, "CA 2, US 1");
-    assert_eq!(names(&at, two, "CA").await, ["Canadian", "Toronto"]);
+    assert_eq!(names(&at, two, "CA").await, ["Toronto", "Canadian"]);
     assert_eq!(names(&at, two, "US").await, ["New York"]);
     says(
-        "`C$142.10` says that it's in Canadian dollars, and *Canadian* and *Toronto* are two places that name Canada. But *New York* points to the United States",
+        "`C$142.10` says that it's in Canadian dollars, and two sentences name Canada, the first with *Toronto* and the second with *Canadian*. But *New York* points to the United States",
     );
-    says("caption: A text that names Canada in two places and the United States in one, with a price");
+    says("caption: A text that names Canada in two sentences and the United States in a third, with a price");
+    let text = &two.iter().find(|(key, _)| key == "text").unwrap().1;
+    let sentences: Vec<&str> = text.split_inclusive(". ").collect();
+    assert_eq!(sentences.len(), 3);
+    for (sentence, name) in sentences.iter().zip(["Toronto", "Canadian", "New York"]) {
+        assert!(sentence.contains(name), "{sentence}");
+    }
     assert_eq!(row(&at, two, "C$142.10").await, "C$142.10 CAD 98.93 WRITTEN 1");
     assert_eq!(row(&at, two, "$3.20").await, "$3.20 undecided not converted DEFAULT 0");
     let one = without(two, "In New York, ");
     assert_eq!(named(&at, &one).await, "CA 2");
     assert_eq!(row(&at, &one, "$3.20").await, "$3.20 CAD 2.23 DOCUMENT 0.8");
     says(
-        "and `$3.20` turns into Canadian dollars. A short text that names a foreign country twice and no other country \
-          has no protection against this mistake.",
+        "and `$3.20` turns into Canadian dollars. A short text that names a foreign country in two sentences, and no \
+          other country at all, has no protection against this mistake.",
     );
     server.stop().await;
 }

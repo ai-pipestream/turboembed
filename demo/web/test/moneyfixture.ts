@@ -7,8 +7,8 @@ import type { Amount, Counted, MoneyDoc, Name, Rates, Span, Why } from "../src/v
 
 // build-web.sh runs the tests from the repository root.
 export const ARTICLE = new TextDecoder().decode(readFileSync("demo/static/samples/texts/flood_levy.txt"));
-export const TWO = "Canadian retailer Orex rose to C$142.10 in Toronto. In New York, Apple added $3.20.";
-export const AGENCY = "PERTH, Dec 24 (Reuters) - Shares of Australian miner Orex rose 2 percent to A$14.20. Iron ore rose to $118 a tonne.";
+export const TWO = "Shares rose in Toronto. Canadian retailer Orex closed at C$142.10. In New York, Apple added $3.20.";
+export const AGENCY = "PERTH, Dec 24 (Reuters) - Shares of miner Orex rose 2 percent to A$14.20. Iron ore, the main export of Australia, rose to $118 a tonne.";
 export const CAFE = "The cafe on Rundle Street in Adelaide sells a flat white for $5.";
 
 /** The place of `words` in a text, the first one after `from`. */
@@ -65,7 +65,7 @@ const DAY = "2026-12-24";
 export const twoCountries = (): MoneyDoc =>
   run(TWO, [written(TWO, "C$142.10", "CAD", { converted: { value: "98.93", rate: "0.6961984116651478", day: DAY } }), open(TWO, "$3.20", "OTHER_COUNTRY", "US")], {
     step: "converted",
-    names: names(TWO, ["Canadian", "CA"], ["Toronto", "CA"], ["New York", "US"]),
+    names: names(TWO, ["Toronto", "CA"], ["Canadian", "CA"], ["New York", "US"]),
     countries: [{ country: "CA", sure: 2, doubtful: 0 }, { country: "US", sure: 1, doubtful: 1 }],
     rates: rates("USD", "publication", DAY, { converted: 1, leftOut: 1 }),
   });
@@ -76,7 +76,7 @@ const MINER = { converted: { value: "9.25", rate: "0.6516573239093346", day: DAY
 export const agency = (): MoneyDoc =>
   run(AGENCY, [written(AGENCY, "A$14.20", "AUD", MINER), open(AGENCY, "$118", "AGENCY")], {
     step: "converted",
-    names: names(AGENCY, ["PERTH", "AU"], ["Australian", "AU"]),
+    names: names(AGENCY, ["PERTH", "AU"], ["Australia", "AU"]),
     countries: [{ country: "AU", sure: 2, doubtful: 0 }],
     agency: true,
     agencyAt: at(AGENCY, "Reuters"),
