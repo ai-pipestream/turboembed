@@ -57,6 +57,8 @@ fn each_open_amount_has_the_reason_of_its_text() {
         ("Australians in Perth paid US$90 and $6.", "open only-us-dollars"),
         ("Australians in Perth paid A$90 ($60).", "open said-twice"),
         ("Australians in Perth paid A$90 ($60). It has $5.", "open said-twice"),
+        ("Australians paid A$90\n($60). Perth has one.", "open said-twice"),
+        ("Australians paid A$90 an hour ($60 an hour in 2009). Perth has one.", "open said-twice"),
         ("Australians in Perth paid \u{20AC}50 million ($65 million).", "open said-twice"),
         ("Australians paid A$90 for it. Perth has one, France and the French two, and it cost $5.", "open places"),
         ("A farmer in Perth paid A$90 for it and $5.", "open places"),

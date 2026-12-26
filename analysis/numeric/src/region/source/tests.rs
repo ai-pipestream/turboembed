@@ -307,24 +307,32 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         " (about $38 million at the old rates)",
         " (about $38 million in its own currency)",
         " (about $38 million at the old bank rate)",
+        // Whatever follows it in the bracket.
+        " ($38 million for seniors)",
+        " ($38 million a year ago)",
+        " ($38 million in 2009)",
+        " ($38 million, at today's rate)",
+        " ($38 million at 5 shops at the going rate)",
+        " (or $38 million with a card)",
+        " (\u{20AC}30 million, $38 million in 2009)",
+        " ($38 million",
+        " an hour ($38 million an hour)",
+        // A line break is a space.
+        "\n($38 million)",
+        "\r\n($38 million)",
+        " (about\n$38 million)",
+        " deal\nin May ($38 million)",
+        " deal,\nworth $38 million,",
     ] {
         let text = deal(rest);
         assert_eq!(again(&text), ["$38 million not CAD"], "{text}");
         assert_eq!(dollars(&text), "", "the C is written: {text}");
     }
     for rest in [
-        // The bracket has more in it.
-        " ($38 million for seniors)",
-        " ($38 million a year ago)",
-        " ($38 million in 2009)",
-        " ($38 million in all)",
-        " ($38 million at 5 shops, at the going rate)",
-        " ($38 million at 5 shops at the going rate)",
-        " (or $38 million with a card)",
+        // Other words are before it in the bracket.
         " (in 1999 $38 million)",
         " (up from $38 million)",
         " (\u{20AC}30 million-$38 million)",
-        " ($38 million",
         // They are two amounts.
         " or $38 million,",
         ", or $38 million a day,",
@@ -358,6 +366,8 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         ("It paid \u{20AC}5 (A$8, $6).", &["$6 not AUD"]),
         ("It paid C$5 ($4) for one and C$7 ($6) for two.", &["$4 not CAD", "$6 not CAD"]),
         ("It paid 5 GBP (6 pounds).", &["6 pounds not GBP"]),
+        ("It paid C$5 ($4 and $3, up from $2).", &["$4 not CAD", "$3 not CAD"]),
+        ("It paid C$5 ($4) and $3.", &["$4 not CAD"]),
     ] {
         assert_eq!(again(text), want, "{text}");
     }
@@ -478,7 +488,7 @@ fn a_text_without_an_end_is_not_read_for_each_amount() {
         assert!(looked[0] > 0 && looked[1] < 11 * looked[0], "{again}: {looked:?}");
     }
     // The words of a rate are near, and a cut in a letter is none.
-    let far = |word: &str| format!("It paid C$5 (about $4 at {word} rate) and $5.");
+    let far = |word: &str| format!("It paid C$5, about $4 at {word} rate, and $5.");
     assert_eq!(again(&far(&"x".repeat(43))), ["$4 not CAD"]);
     assert_eq!(again(&far(&"x".repeat(44))), [""; 0]);
     assert_eq!(again(&far(&"\u{E9}".repeat(30))), [""; 0]);
