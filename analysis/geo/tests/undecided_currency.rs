@@ -203,6 +203,9 @@ fn the_state_behind_a_city_is_american_or_one_of_the_text() {
         ("The shop in Port Hedland, WA, asks $65.", "AUD"),
         ("The shop in Margaret River, WA, asks $65.", "AUD"),
         ("The shops of NSW, WA and Tasmania ask $65.", "AUD"),
+        ("The shop in Perth, WA 6004 asks $65.", "AUD"),
+        ("The shop in Perth, WA 6004, asks $65.", "AUD"),
+        ("The shop in Moxville, WA 98032 asks $65.", "open other-country US"),
         // In brackets the letters are those of the words before them.
         ("Western Australia (WA) has two. It asks $65.", "AUD"),
         ("He has multiple sclerosis (MS). It asks $65.", "AUD"),
