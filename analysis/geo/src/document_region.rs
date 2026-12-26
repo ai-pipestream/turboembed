@@ -34,7 +34,8 @@ pub const REGION_MARGIN: f64 = 0.25;
 ///    names and nationality words.
 /// 5. [`DocumentMoneyAnnotator`] reads the amounts. One with a shared sign
 ///    (`$50`) gets the currency of the document's other amounts, when they
-///    say one and the names of the text agree, and is a US dollar without. The
+///    say one and the names of the text agree, and is undecided without
+///    ([`CurrencySource::Default`](turbo_analysis_layers::CurrencySource)). The
 ///    vote does not decide it:
 ///    [`document_region_steps_with`] takes a step that asks for it, or that
 ///    knows the home country of the text.

@@ -1082,22 +1082,28 @@ In what a release holds:
   the names in a document to its country and its money (docs/money.md)
   (#5091). `DocumentCountryAnnotator` writes, beside the vote of
   `DocumentRegionAnnotator`, how many names spoke for each country, how many
-  doubtful ones it has beside them, the country of the dateline, and whether
-  the dateline names an international news agency, as `turbo:country-evidence`.
+  doubtful ones it has beside them, the country of the dateline, whether the
+  text has the credit of an international news agency, and whether its dateline is
+  one for readers abroad (`PERTH, Australia -`), as `turbo:country-evidence`.
 - `turbo_numeric::DocumentMoneyAnnotator` decides the currency of a bare `$`
   and says how (`turbo:money-sources`) (#5091): by the amount, by the home
   country the caller gives, or by the other amounts of the document (`A$50,000`
   once and `$20,000` behind it) when the text names the country of that
   currency in two places and shows no sign of another country with that sign.
-  `US$` says nothing of a bare `$`, and a text of Reuters, AP, AFP, Bloomberg or
-  Dow Jones decides none. The dateline and the countries that a text names are
+  `US$` says nothing of a bare `$`, and a text with the credit of Reuters, AP,
+  AFP, Bloomberg or Dow Jones, or with a dateline for readers abroad, decides
+  none. Each amount that stays undecided has the reason (`Undecided`). The
+  dateline and the countries that a text names are
   guesses, used only when the caller asks. None of them changes how the digits
   are read.
 - `turbo_numeric::DocumentMoneyConverter` converts amounts as of the date of
   publication the caller gives, or that of the document, and keeps the rate
   and its date (`turbo:money-rates`). It leaves out an amount whose currency is
   a guess or the default, unless the caller asks for it. Each amount that is
-  not converted is counted, by the reason (#5091).
+  not converted is counted, by the reason (#5091). A document graph with
+  `turbo:country-evidence`, `turbo:money-sources` or `turbo:money-rates` that an
+  unreleased build of this feature wrote is not read: these layers have more
+  fields now. Send its text again.
 - The server runs these steps for a document (#5091, #5083):
   `turbo-geo:countries`, `turbo-geo:geocode`, `turbo-geo:document-country`,
   `turbo-numeric:document-money` and `turbo-numeric:converted-money`. A
