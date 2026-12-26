@@ -2,7 +2,7 @@
 //! `AnalyzeDocumentProgressive` (issues `#1218`, `#1302`, `#1325`).
 
 use turbo_analysis::{Analyzer, Document, Key};
-use turbo_analysis_layers::Entities;
+use turbo_analysis_layers::{Entities, Money};
 use turbo_gliner::ExtractionSchema;
 use turbo_relation::ZeroShotRelationConfig;
 
@@ -290,7 +290,7 @@ fn compile_pipeline_with(
     query::with_question(&mut step_vec, query.as_ref());
     region::with_needed(&mut step_vec, initial_doc, evidence.reads_countries());
     if evidence.given && !step_vec.iter().any(|s| region::money::is_step(s)) {
-        return Err(region::money::unused());
+        return Err(region::money::unused(initial_doc.present(Key::<Money>::DEFAULT.id())));
     }
     let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
     let step_names = expanded.as_slice();

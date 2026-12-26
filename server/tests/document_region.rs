@@ -432,7 +432,28 @@ async fn a_conversion_beside_the_plain_money_step_reads_the_evidence() {
     let (_, graph) = ask(&mut c, request(shop, &[PLAIN])).await;
     let again = AnalyzePipelineRequest { initial_graph: graph, ..ask_for("", &[PLAIN, CONVERTED], None) };
     let refused = c.analyze_document_progressive(again).await.expect_err("two money steps");
-    assert!(refused.message().contains("both write turbo:money"), "{refused:?}");
+    let message = refused.message();
+    assert!(message.contains(PLAIN) && message.contains("both write turbo:money"), "{refused:?}");
+    assert!(!message.contains(MONEY), "a step the request does not have: {refused:?}");
+    s.stop().await;
+}
+
+/// The amounts of a stored graph have their currencies, and a home country
+/// cannot change them.
+#[tokio::test]
+async fn a_home_country_is_refused_for_the_amounts_of_a_stored_graph() {
+    let (s, mut c) = serve(Some(RATES)).await;
+    let (_, graph) = ask(&mut c, request("27 January 2011. The shop asks $50.", &["turbo-numeric:money"])).await;
+    for steps in [&[CONVERTED][..], &["turbo-numeric:money", CONVERTED]] {
+        let next = AnalyzePipelineRequest {
+            initial_graph: graph.clone(),
+            money_conversion: into("EUR"),
+            money_currency: home("AU"),
+            ..request("", steps)
+        };
+        let refused = c.analyze_document_progressive(next).await.expect_err("the amounts are read");
+        assert!(refused.message().contains("initial_graph has the amounts already"), "{steps:?} {refused:?}");
+    }
     s.stop().await;
 }
 

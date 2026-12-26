@@ -65,14 +65,13 @@ pub(super) fn reads_cased_view(name: &str) -> bool {
 ///
 /// A conversion reads the amounts with what decided their currency, so in its
 /// list the step for these takes the place of the plain money step, which
-/// writes the same layer and reads every `$` as a US dollar.
+/// writes the same layer and reads every `$` as a US dollar. With amounts in
+/// `doc` neither can run, and the list keeps the name the request has for the
+/// refusal.
 pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document, countries: bool) {
-    if steps.iter().any(|s| conversion::is_step(s)) {
-        if !steps.iter().any(|s| money::is_step(s))
-            && let Some(at) = steps.iter().position(|s| rule_entities::is_money_step(s))
-        {
-            steps[at] = DocumentMoneyAnnotator::ID;
-        }
+    let has = |key| doc.present(key);
+    let read = has(Key::<Money>::DEFAULT.id());
+    if !read && steps.iter().any(|s| conversion::is_step(s)) {
         steps.retain(|s| !rule_entities::is_money_step(s));
     }
     let mut need = |readers: fn(&str) -> bool, name: &'static str, writers: fn(&str) -> bool, given: bool| {
@@ -83,12 +82,11 @@ pub(super) fn with_needed(steps: &mut Vec<&str>, doc: &Document, countries: bool
             steps.insert(at, name);
         }
     };
-    let has = |key| doc.present(key);
     let converts = conversion::is_step;
     let of_entities = |s: &str| is_vote_step(s) || is_geocode_step(s);
     let of_tokens = |s: &str| is_countries_step(s);
     // From the last step back, since an added step can need one itself.
-    need(converts, DocumentMoneyAnnotator::ID, money::is_step, has(Key::<Money>::DEFAULT.id()));
+    need(converts, DocumentMoneyAnnotator::ID, money::is_step, read);
     need(converts, DocumentDateSelector::ID, is_document_date_step, has(Key::<DocumentDate>::DEFAULT.id()));
     let dated = has(Key::<Temporals>::DEFAULT.id()) || has(Key::<DocumentDate>::DEFAULT.id());
     need(converts, TemporalExtractor::ID, rule_entities::is_temporal_step, dated);

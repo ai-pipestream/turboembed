@@ -20,9 +20,15 @@ fn bad(message: impl Into<String>) -> Failure {
 }
 
 /// The refusal of `money_currency` in a request whose steps read no amount
-/// by it.
-pub(crate) fn unused() -> Failure {
-    bad("money_currency is set but no step of the request is turbo-numeric:document-money, which reads it")
+/// by it. `stored` says that the document has its amounts already, which no
+/// step reads again.
+pub(crate) fn unused(stored: bool) -> Failure {
+    bad(if stored {
+        "money_currency is set but initial_graph has the amounts already, with their currencies; send the text to read \
+         them again"
+    } else {
+        "money_currency is set but no step of the request is turbo-numeric:document-money, which reads it"
+    })
 }
 
 /// What a request says of the currency of its document.
