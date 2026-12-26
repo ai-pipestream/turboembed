@@ -147,9 +147,10 @@ every severity has a weight:
 
 It also matters how the server knows a piece. With a right check digit
 it counts 0.9, with a label 0.85, and with nothing but the format 0.75.
-The project chose these numbers, as it chose the weights. They aren't
-probabilities: each of those 9 phone numbers counted 0.75, although
-only 5 were right.
+A piece that the server knows by both a label and its check digit, such
+as an IMEI, counts 1. The project chose these numbers, as it chose the
+weights. They aren't probabilities: each of those 9 phone numbers
+counted 0.75, although only 5 were right.
 
 The server adds up the counts of a kind and works out its points:
 weight × log₂(1 + count). For the card that is 10 × log₂(1.9) = 9.26.

@@ -336,6 +336,21 @@ test("what the lesson tells the reader to change has the effect that it says", a
   });
 });
 
+test("a number known by its label and its check digit counts 1, and a country's own number has a name in words", async () => {
+  await onLesson(DESK, async (_page, { letter }) => {
+    LESSON.says("A piece that the server knows by both a label and its check digit, such as an IMEI, counts 1.");
+    await answerTo(letter, "My IMEI is 490154203237518.");
+    assert.deepEqual((await htmlTable(tableBox(letter)))[0], ["490154203237518", "imei", "label and check digit", "medium, 2", "1", "2.00"]);
+    // An example number that is nobody's (analysis/pii/tests/persons.rs).
+    await answerTo(letter, "Mitt personnummer är 811228-9874.");
+    assert.deepEqual((await narrations(letter)).slice(1), [
+      "The rules find one piece of PII: a Swedish personal identity number.",
+      "The Swedish personal identity number has a check digit, and it is right.",
+      "The Swedish personal identity number adds 10.00 points. The score is 10.00, and 9 or more is critical.",
+    ]);
+  });
+});
+
 test("a text too long to draw, or with too much PII in it, is refused in words", async () => {
   await onLesson(DESK, async (page, { letter }) => {
     const requests = asked(page);

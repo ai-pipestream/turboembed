@@ -18311,6 +18311,15 @@ var NAMES = {
   "fr-nir": plural2("a", "French social security number"),
   "fr-siren": plural2("a", "French company number"),
   "fr-siret": plural2("a", "French company site number"),
+  "pl-pesel": plural2("a", "Polish PESEL number"),
+  "se-personnummer": plural2("a", "Swedish personal identity number"),
+  "dk-cpr": plural2("a", "Danish CPR number"),
+  "no-fodselsnummer": plural2("a", "Norwegian national identity number"),
+  "fi-henkilotunnus": plural2("a", "Finnish personal identity code"),
+  "nl-bsn": plural2("a", "Dutch BSN"),
+  "it-codice-fiscale": plural2("an", "Italian fiscal code"),
+  // Slovakia has numbers of the same form, and the server has one kind for both.
+  "cz-rodne-cislo": plural2("a", "Czech or Slovak birth number"),
   "br-cpf": plural2("a", "Brazilian CPF"),
   "br-cnpj": plural2("a", "Brazilian company number"),
   bic: plural2("a", "BIC"),
@@ -18337,7 +18346,7 @@ var NAMES = {
 var of = (kind) => NAMES[kind] ?? ["a", kind, kind];
 var one = (kind) => of(kind)[1];
 var named = (kind, n3) => of(kind)[n3 === 1 ? 1 : 2];
-var CHECKS = { iban: "two check digits", "fr-nir": "two check digits", "br-cpf": "two check digits", "br-cnpj": "two check digits", "btc-address": "a checksum", "eth-address": "a checksum" };
+var CHECKS = { iban: "two check digits", "fr-nir": "two check digits", "no-fodselsnummer": "two check digits", "fi-henkilotunnus": "a check character", "it-codice-fiscale": "a check letter", "br-cpf": "two check digits", "br-cnpj": "two check digits", "btc-address": "a checksum", "eth-address": "a checksum" };
 var checkOf = (kind) => CHECKS[kind] ?? "a check digit";
 var NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 var words3 = (n3) => NUMBERS[n3] ?? String(n3);

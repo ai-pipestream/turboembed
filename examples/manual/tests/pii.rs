@@ -215,9 +215,10 @@ async fn the_points_come_from_the_lessons_formula() {
         row.split('|').nth(2).unwrap().trim().parse::<f32>().unwrap()
     };
     let said = says("With a right check digit it counts 0.9, with a label 0.85, and with nothing but the format 0.75.");
+    let both = says("A piece that the server knows by both a label and its check digit, such as an IMEI, counts 1.");
     says("weight × log₂(1 + count). For the card that is 10 × log₂(1.9) = 9.26.");
-    // The last sentence has what the table calls low.
-    let text = format!("{} I am aged 40, and my page is https://example.com/fogg today.", letter());
+    // The last sentence has what the table calls low, and an IMEI.
+    let text = letter() + " I am aged 40, my IMEI is 490154203237518, and my page is https://example.com/fogg today.";
     let risk = risk(&at, &text).await;
     let mut seen = Vec::new();
     for kind in &risk.kinds {
@@ -234,12 +235,15 @@ async fn the_points_come_from_the_lessons_formula() {
         "card 10 0.9",
         "email 2 0.75",
         "iban 5 0.9",
+        "imei 2 1",
         "passport-number 10 0.85",
         "phone 2 0.75",
         "street-address 2 0.75",
         "url 0.5 0.75",
     ];
-    assert_eq!(seen, all, "{said}");
+    assert_eq!(seen, all, "{said}\n{both}");
+    let by_both = |row: &str| row.starts_with("imei ") && row.contains("  label and check digit  ");
+    assert!(of(&at, &text, "off").await.lines().any(by_both), "{both}");
     assert!((risk.kinds.iter().map(|kind| kind.contribution).sum::<f32>() - risk.score).abs() < 1e-3);
 
     let said = says("It is medium from 3, high from 6 and critical from 9, so a single card number is enough");

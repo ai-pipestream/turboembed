@@ -31,6 +31,15 @@ export const NAMES: Readonly<Record<string, Name>> = {
   "fr-nir": plural("a", "French social security number"),
   "fr-siren": plural("a", "French company number"),
   "fr-siret": plural("a", "French company site number"),
+  "pl-pesel": plural("a", "Polish PESEL number"),
+  "se-personnummer": plural("a", "Swedish personal identity number"),
+  "dk-cpr": plural("a", "Danish CPR number"),
+  "no-fodselsnummer": plural("a", "Norwegian national identity number"),
+  "fi-henkilotunnus": plural("a", "Finnish personal identity code"),
+  "nl-bsn": plural("a", "Dutch BSN"),
+  "it-codice-fiscale": plural("an", "Italian fiscal code"),
+  // Slovakia has numbers of the same form, and the server has one kind for both.
+  "cz-rodne-cislo": plural("a", "Czech or Slovak birth number"),
   "br-cpf": plural("a", "Brazilian CPF"),
   "br-cnpj": plural("a", "Brazilian company number"),
   bic: plural("a", "BIC"),
@@ -63,8 +72,8 @@ export const one = (kind: string): string => of(kind)[1];
 /** `card number` for one of them, `card numbers` for more. */
 export const named = (kind: string, n: number): string => of(kind)[n === 1 ? 1 : 2];
 
-/** What proves a piece of most kinds is one check digit. These have two, or a checksum that is no digit. */
-const CHECKS: Readonly<Record<string, string>> = { iban: "two check digits", "fr-nir": "two check digits", "br-cpf": "two check digits", "br-cnpj": "two check digits", "btc-address": "a checksum", "eth-address": "a checksum" };
+/** What proves a piece of most kinds is one check digit. These have two, a character or a letter in its place, or a checksum that is no digit. */
+const CHECKS: Readonly<Record<string, string>> = { iban: "two check digits", "fr-nir": "two check digits", "no-fodselsnummer": "two check digits", "fi-henkilotunnus": "a check character", "it-codice-fiscale": "a check letter", "br-cpf": "two check digits", "br-cnpj": "two check digits", "btc-address": "a checksum", "eth-address": "a checksum" };
 
 /** `a check digit`, `two check digits`: what a piece of this kind is checked by. */
 export const checkOf = (kind: string): string => CHECKS[kind] ?? "a check digit";

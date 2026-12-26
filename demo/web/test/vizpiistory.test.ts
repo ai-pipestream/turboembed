@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NAMES, named, some } from "../src/viz/piinames.js";
+import { named, some } from "../src/viz/piinames.js";
 import { cells, foundReads, HEADINGS, keyFrom, LEVELS, maskCells, maskFoot, rowReads, rowsOf, scoreReads, story, stretches, WEIGHTS, type Focus, type PiiDoc, type Tier } from "../src/viz/piistory.js";
 import { plain } from "../src/viz/sentence.js";
 import { found, PLACEHOLDERS, LAST_FOUR, letter, LETTER, maskedLetter, NOTHING } from "./piifixture.js";
@@ -93,6 +93,9 @@ test("what a piece is checked by has its own name", () => {
   assert.equal(one("card"), "The card number has a check digit, and it is right.");
   assert.equal(one("iban"), "The IBAN has two check digits, and they are right.");
   assert.equal(one("btc-address"), "The Bitcoin address has a checksum, and it is right.");
+  assert.equal(one("no-fodselsnummer"), "The Norwegian national identity number has two check digits, and they are right.");
+  assert.equal(one("fi-henkilotunnus"), "The Finnish personal identity code has a check character, and it is right.");
+  assert.equal(one("it-codice-fiscale"), "The Italian fiscal code has a check letter, and it is right.");
   assert.equal(says(textWith("1 or 2", ["1", "card", "checksum", 5], ["2", "eth-address", "checksum", 5]))[2], "The card number and the Ethereum address have checksums, and they are right.");
 });
 
@@ -164,6 +167,8 @@ test("every piece has its reading", () => {
     "“7 Savile Row” is a street address. The server knows it by its format alone.",
   ]);
   assert.equal(plain(foundReads(maskedLetter("last-four", LAST_FOUR), 2)), "“4111 1111 1111 1111” is a card number. Its check digit is right. It becomes “**** **** **** 1111”.");
+  const both = textWith("Hetu: 131052-308T", ["131052-308T", "fi-henkilotunnus", "labelled-checksum", 10, "Hetu"]);
+  assert.equal(plain(foundReads(both, 0)), "“131052-308T” is a Finnish personal identity code. Its check character is right, and the label “Hetu” is there too.");
 });
 
 test("the table has every number of the picture", () => {
@@ -207,6 +212,9 @@ test("the keys walk the pieces", () => {
 
 test("the kinds in words", () => {
   assert.deepEqual([some("card", 1), some("card", 2), some("iban", 1), some("street-address", 3), some("city", 2), some("url-credential", 2)], ["a card number", "two card numbers", "an IBAN", "three street addresses", "two cities", "two passwords in a web address"]);
+  const persons = ["pl-pesel", "se-personnummer", "dk-cpr", "no-fodselsnummer", "fi-henkilotunnus", "nl-bsn", "it-codice-fiscale", "cz-rodne-cislo"];
+  assert.deepEqual(persons.map((kind) => some(kind, 1)), ["a Polish PESEL number", "a Swedish personal identity number", "a Danish CPR number", "a Norwegian national identity number", "a Finnish personal identity code", "a Dutch BSN", "an Italian fiscal code", "a Czech or Slovak birth number"]);
+  assert.deepEqual([some("nl-bsn", 2), named("fi-henkilotunnus", 2)], ["two Dutch BSNs", "Finnish personal identity codes"]);
+  // That every kind of the server has a name is held in learn-pii.test.ts.
   assert.equal(named("made-up", 2), "made-up");
-  assert.equal(Object.keys(NAMES).length, 46);
 });

@@ -13,6 +13,7 @@ import type { Context } from "../src/learn/contract.js";
 import { editsOf, findingsOf, policyOf, riskOf, sourceOf } from "../src/learn/piidoc.js";
 import { checks } from "../src/learn/runs/checks.js";
 import { maskOf, MOST_CHARS, pii, refusal } from "../src/learn/runs/pii.js";
+import { NAMES } from "../src/viz/piinames.js";
 import { MASKS } from "../src/viz/piistory.js";
 import { settings } from "./bookfixture.js";
 import { LETTER } from "./piifixture.js";
@@ -123,6 +124,13 @@ test("a finding has its kind, its place and how the server knows it, with the la
   assert.throws(() => findingsOf(typed("", [])), { message: "the answer has no turbo:pii layer" });
   const unsure = at([[0, 1]], { case: "pii", value: { kindRef: kind(PiiKindId.CARD) } });
   assert.throws(() => findingsOf(typed("", [{ id: "turbo:pii", annotations: [unsure] }])), { message: "a finding of the answer does not say how the server knows it" });
+});
+
+test("every kind that the server can report has a name in words, and no name is left over", () => {
+  const ids = Object.values(PiiKindId).filter((id): id is PiiKindId => typeof id === "number" && id !== PiiKindId.UNSPECIFIED);
+  const pieces = ids.map((id) => at([[0, 1]], { case: "pii", value: { kindRef: kind(id), confidence: PiiConfidenceTier.FORMAT } }));
+  const kinds = findingsOf(typed("", [{ id: "turbo:pii", annotations: pieces }])).map((f) => f.kind);
+  assert.deepEqual(Object.keys(NAMES).sort(), kinds.sort());
 });
 
 test("the score has its level and what each kind adds, and a rewritten place the pieces it covers", () => {
