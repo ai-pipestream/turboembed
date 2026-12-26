@@ -25,20 +25,47 @@ const ROLES: [&str; 6] = ["Correspondent", "News", "Newswires", "Reporter", "Sta
 
 const DASHES: [&str; 4] = [" - ", " -- ", " \u{2013} ", " \u{2014} "];
 
-/// The two parts of the line that Reuters ends a story with (`(Reporting by Jane
-/// Doe; Editing by John Roe)`). One of them alone can be of any newsroom.
-const SIGN_OFF: [&str; 2] = ["(Reporting by ", "; Editing by "];
-
 /// Whether one of the first or last lines of `text` is a credit of one of the
 /// [`INTERNATIONAL`] agencies: its name in brackets or behind a comma after a
 /// dateline, a byline, a line with nothing else, a line of copyright, or a
-/// [sign-off](SIGN_OFF). The dateline can be one that gives no country
+/// [sign-off](is_sign_off). The dateline can be one that gives no country
 /// (`PERTH, Australia (AP) -`), or have no place (`(Bloomberg) --`, `REUTERS -`).
 /// A name in a sentence is no credit.
 pub(crate) fn is_of_international_agency(text: &str) -> bool {
     let lines = || text.split('\n').map(str::trim).filter(|line| !line.is_empty());
     let at_the_start = |line: &str| has_bracket(line) || is_before_dash(line) || is_line_of_credit(line);
-    lines().take(CREDIT_LINES).any(at_the_start) || lines().rev().take(CREDIT_LINES).any(is_line_of_credit)
+    let first: Vec<&str> = lines().take(CREDIT_LINES).collect();
+    let mut last: Vec<&str> = lines().rev().take(CREDIT_LINES).collect();
+    last.reverse();
+    first.iter().any(|line| at_the_start(line))
+        || last.iter().any(|line| is_line_of_credit(line))
+        || [first, last].iter().any(|lines| (0..lines.len()).any(|at| is_sign_off(&lines[at..])))
+}
+
+/// Whether `lines` start with the bracket in two parts that Reuters ends a story
+/// with, on one line or more (`(Reporting by Jane Doe; Editing by John Roe)`,
+/// `(Writing by ...; editing by ...)`). One part alone can be of any newsroom.
+fn is_sign_off(lines: &[&str]) -> bool {
+    if !without_dash(lines[0]).starts_with('(') {
+        return false;
+    }
+    let close = lines.iter().position(|line| line.contains(')')).unwrap_or(0);
+    let all = lines[..=close].join(" ");
+    let inside = without_dash(&all)[1..].split(')').next().unwrap_or_default();
+    // What the person behind `by` did.
+    let work = |part: &str| {
+        let small = part.to_ascii_lowercase();
+        let (work, name) = small.split_once(" by ")?;
+        let is_name = part[part.len() - name.len()..].starts_with(char::is_uppercase);
+        let is_words = work.chars().all(|c| c.is_alphabetic() || c == ' ');
+        (is_name && is_words).then(|| work.trim().to_string())
+    };
+    let mut parts = inside.split(';').map(work);
+    parts.next().flatten().is_some() && parts.any(|work| work.as_deref() == Some("editing"))
+}
+
+fn without_dash(line: &str) -> &str {
+    line.trim_start_matches(['-', '\u{2013}', '\u{2014}', ' '])
 }
 
 /// `line` up to the most bytes of a dateline.
@@ -90,8 +117,8 @@ fn is_before_dash(line: &str) -> bool {
 
 /// Whether `line` is nothing but a credit.
 fn is_line_of_credit(line: &str) -> bool {
-    let line = line.trim_start_matches(['-', '\u{2013}', '\u{2014}', ' ']);
-    if is_copyright(line) || line.starts_with(SIGN_OFF[0]) && line.contains(SIGN_OFF[1]) {
+    let line = without_dash(line);
+    if is_copyright(line) {
         return true;
     }
     let brackets = |open, close| line.strip_prefix(open).and_then(|line: &str| line.strip_suffix(close));
@@ -251,6 +278,15 @@ mod tests {
             "Mary-Jane O'Doe, AP Business Writer",
             "(Reporting by Jane Doe; Editing by John Roe)",
             "(Reporting by Jane Doe in Perth; Writing by Ann Lee; Editing by John Roe)",
+            "(Reporting by Jane Doe; editing by John Roe)",
+            "(Writing by Jane Doe; Editing by John Roe)",
+            "(Additional reporting by Jane Doe; Editing by John Roe)",
+            "(Reporting By Jane Doe;Editing By John Roe)",
+            "\u{2014} (Reporting by Jane Doe; Editing by John Roe) (jane.doe@example.com)",
+            "(Reporting by Jane Doe in Perth and Ann Lee in Sydney; Editing\nby John Roe)",
+            "(Reporting by Jane Doe in Perth\nand Ann Lee in Sydney; Writing\nby Bob Poe; Editing by John Roe)",
+            // One that is cut.
+            "(Reporting by Jane Doe; Editing by John Roe",
             "\u{2014} Reuters",
             "Copyright The Associated Press",
             "\u{a9} Reuters 2011",
@@ -292,6 +328,12 @@ mod tests {
             "(Reporting by Jane Doe)",
             "(Reporting by Jane Doe, AAP)",
             "(Editing by Jane Doe)",
+            "(Editing by John Roe; Reporting by Jane Doe)",
+            "(Reporting by Jane Doe; Writing by John Roe)",
+            "(Reporting by Jane Doe) It rained; Editing by hand",
+            "(It cost 5; Editing by John Roe)",
+            "(In 2011 it was sold by Orex; Editing by John Roe)",
+            "(Reporting by Jane Doe\nand Ann Lee) It rained; Editing by John Roe",
             "Writing by Jane Doe; Editing by John Roe",
             "(Reporting by phone is hard; editing by hand too)",
             "(Writing by hand is dying out.)",

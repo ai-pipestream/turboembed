@@ -182,6 +182,7 @@ fn a_credit_of_an_agency_or_a_dateline_abroad_leaves_the_sign_open() {
         format!("(ASX: ORX, Reuters: ORX.AX) - {story}"),
         format!("Accounts payable (AP) - {story}"),
         // The staff of any newsroom, and the credit of a picture.
+        format!("{story}\n(Reporting by Jane Doe in Perth and Ann Lee in\nSydney)"),
         format!("{story}\n(Reporting by Jane Doe, AAP)"),
         format!("{story}\n(Writing by hand is dying out.)"),
         format!("{story}\nJane Doe/Reuters"),
@@ -218,6 +219,10 @@ fn the_state_behind_a_city_is_american_or_one_of_the_text() {
         ("The shop in Perth, WA 6004 asks $65.", "AUD"),
         ("The shop in Perth, WA 6004, asks $65.", "AUD"),
         ("The shop in Moxville, WA 98032 asks $65.", "open other-country US"),
+        ("The shop in Moxville, WA 60040, asks $65.", "open other-country US"),
+        ("The shop in Moxville, WA 98032-1234 asks $65.", "open other-country US"),
+        ("The shop in Perth, WA 600401 asks $65.", "AUD"),
+        ("The shop in Perth, WA 60040th asks $65.", "AUD"),
         // In brackets the letters are those of the words before them.
         ("Western Australia (WA) has two. It asks $65.", "AUD"),
         ("He has multiple sclerosis (MS). It asks $65.", "AUD"),
