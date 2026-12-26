@@ -10,6 +10,7 @@ use turbo_vector_index::{Metric, Normalization, QuantizedIndex, UNIT_TOLERANCE};
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::offsets::{OffsetMode, Offsetter};
+use crate::proto::result::query_structured_filter_proto::Payload as FilterPayloadProto;
 use crate::proto::result::{
     AnalyzeQueryResponse, QueryDenseResultProto, QueryFieldPlanProto, QueryOrdinalTermProto, QuerySpladeResultProto,
     QueryStructuredFilterProto, QueryVectorSliceProto,
@@ -114,8 +115,18 @@ fn check_filter(offsetter: &Offsetter, query: &str, f: &QueryStructuredFilterPro
     if QueryComparisonOp::parse(&f.comparison).is_none() {
         return Err(bad(format!("unknown filter comparison {:?}", f.comparison)));
     }
-    if f.payload.is_none() {
-        return Err(bad("QueryStructuredFilterProto.payload must be set"));
+    // A range of amounts has two ends, and every other comparison has one.
+    let (what, upper) = match &f.payload {
+        None => return Err(bad("QueryStructuredFilterProto.payload must be set")),
+        Some(FilterPayloadProto::Money(m)) => ("money", m.upper.as_ref().map(|u| u.amount_f64)),
+        Some(FilterPayloadProto::Quantity(q)) => ("quantity", q.upper.as_ref().map(|u| u.si_value_f64)),
+        Some(_) => return Ok(()),
+    };
+    if upper.is_some() != (f.comparison == QueryComparisonOp::Range.as_str()) {
+        return Err(bad(format!("filter {what}.upper must be set exactly when the comparison is \"range\"")));
+    }
+    if upper.is_some_and(|value| !value.is_finite()) {
+        return Err(bad(format!("filter {what}.upper must be finite")));
     }
     Ok(())
 }

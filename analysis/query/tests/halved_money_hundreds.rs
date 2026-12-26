@@ -234,7 +234,6 @@ fn a_count_of_its_own_before_the_money_keeps_the_rate() {
     let mut failures = Vec::new();
     for (language, query, surface, amount, code, free) in [
         ("en", "5 and 3 dollars and a half per hour", "3 dollars and a half per hour", "3.5", "USD", "5"),
-        ("en", "between 5 and 10 dollars and a half per hour", "10 dollars and a half per hour", "10.5", "USD", "5"),
         ("en", "2 - 3 dollars and a half per hour", "3 dollars and a half per hour", "3.5", "USD", "2"),
         ("en", "5-3 dollars and a half per hour", "3 dollars and a half per hour", "3.5", "USD", "5"),
         ("es", "5 y 3 euros y medio por hora", "3 euros y medio por hora", "3.5", "EUR", "5"),

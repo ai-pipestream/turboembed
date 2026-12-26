@@ -18,6 +18,7 @@
     rustdoc::invalid_html_tags
 )]
 
+mod amount_phrases;
 pub mod annotators;
 mod clock_window;
 mod day_window;
@@ -51,8 +52,9 @@ pub use model::{
 };
 pub use one_pass::{OnePassQueryAnalyzer, OnePassQueryBuilder};
 pub use one_pass_types::{
-    ConvertedMoneyValue, FieldQueryPlan, FieldQuerySpec, FieldTokenizerKind, OnePassQueryPlan, OrdinalQueryTerm,
-    QueryComparisonOp, QuerySynonymMatch, StructuredFilterPayload, StructuredFilterPlan,
+    ConvertedMoneyValue, FieldQueryPlan, FieldQuerySpec, FieldTokenizerKind, MoneyUpperBound, OnePassQueryPlan,
+    OrdinalQueryTerm, QuantityUpperBound, QueryComparisonOp, QuerySynonymMatch, StructuredFilterPayload,
+    StructuredFilterPlan,
 };
 pub use profile::{QueryAnalysisProfile, QueryProfileBuilder};
 pub use turbo_analysis::Span;

@@ -157,6 +157,56 @@ async fn the_call_keeps_one_analyzer_for_the_requests_of_one_profile() {
     assert_eq!(state.query_analyzers.len(), 2);
 }
 
+/// A range of amounts sends both ends and a rough amount its mark, and the
+/// round trip refuses an end that does not go with the comparison (#5032,
+/// #5034).
+#[tokio::test]
+async fn both_ends_and_the_rough_mark_go_over_the_wire() {
+    use crate::proto::result::query_structured_filter_proto::Payload;
+    use crate::results::Wire;
+
+    let state = Arc::new(State::new(Vec::new(), Vec::new()));
+    let query = "laptops $5000 to $7000 about 500 g to 2 kg";
+    let deadline = crate::deadline::Deadline::none();
+    let priority = crate::priority::Priority::Interactive;
+    let response = analyze_query(state, request(query), priority, deadline).await.unwrap();
+    let [money, weight] = &response.filters[..] else { panic!("{:?}", response.filters) };
+    assert_eq!((money.surface.as_str(), money.comparison.as_str()), ("$5000 to $7000", "range"));
+    let Some(Payload::Money(m)) = &money.payload else { panic!("{money:?}") };
+    let upper = m.upper.as_ref().unwrap();
+    assert_eq!((m.decimal_text.as_str(), upper.decimal_text.as_str()), ("5000", "7000"));
+    assert_eq!((m.amount_f64, upper.amount_f64, m.approximate), (5000.0, 7000.0, false));
+    assert_eq!((weight.surface.as_str(), weight.comparison.as_str()), ("about 500 g to 2 kg", "range"));
+    let Some(Payload::Quantity(q)) = &weight.payload else { panic!("{weight:?}") };
+    let upper = q.upper.as_ref().unwrap();
+    assert_eq!((q.written_unit.as_str(), upper.written_unit.as_str(), q.si_base_unit.as_str()), ("g", "kg", "kg"));
+    assert_eq!((q.si_plain_value.as_str(), upper.si_plain_value.as_str(), q.approximate), ("0.5", "2", true));
+    assert_eq!(AnalyzeQueryResponse::from_msg(&response.to_msg()).unwrap(), response);
+
+    let refused = |change: fn(&mut QueryStructuredFilterProto), needle: &str| {
+        let mut wrong = response.clone();
+        change(&mut wrong.filters[0]);
+        let err = AnalyzeQueryResponse::from_msg(&wrong).unwrap_err();
+        assert_eq!(err.code, TURBO_E_INVALID_ARGUMENT);
+        assert!(err.message.contains(needle), "{}", err.message);
+    };
+    refused(|f| f.comparison = "eq".into(), "money.upper must be set exactly when");
+    refused(
+        |f| {
+            let Some(Payload::Money(m)) = &mut f.payload else { unreachable!() };
+            m.upper = None;
+        },
+        "money.upper must be set exactly when",
+    );
+    refused(
+        |f| {
+            let Some(Payload::Money(m)) = &mut f.payload else { unreachable!() };
+            m.upper.as_mut().unwrap().amount_f64 = f64::NAN;
+        },
+        "money.upper must be finite",
+    );
+}
+
 #[test]
 fn dense_query_write_uses_model_default_when_bundle_is_unnormalized() {
     use crate::api::{Failure, TURBO_E_UNSUPPORTED_OPTION};

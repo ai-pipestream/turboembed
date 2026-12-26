@@ -167,7 +167,13 @@ fn plan_filter(
                 surface: src[span.range()].to_owned(),
                 comparison,
                 evidence: f.evidence.clone(),
-                payload: StructuredFilterPayload::Money { raw: m.clone(), amount_f64, ecb_converted },
+                payload: StructuredFilterPayload::Money {
+                    raw: m.clone(),
+                    amount_f64,
+                    ecb_converted,
+                    upper: None,
+                    approximate: false,
+                },
             })
         }
         FilterKind::Quantity(q) => {
@@ -184,6 +190,8 @@ fn plan_filter(
                     si_base_unit,
                     si_plain_value,
                     si_value_f64,
+                    upper: None,
+                    approximate: false,
                 },
             })
         }
@@ -341,7 +349,7 @@ pub(crate) fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u
     sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)
 }
 
-fn cue_op(cue: turbo_grammar::time::ComparisonCue) -> QueryComparisonOp {
+pub(crate) fn cue_op(cue: turbo_grammar::time::ComparisonCue) -> QueryComparisonOp {
     use turbo_grammar::time::ComparisonCue::{Gt, Gte, Lt, Lte};
     match cue {
         Gt => QueryComparisonOp::Gt,
@@ -492,7 +500,7 @@ pub(crate) fn widen_numeric_cue(
     (val_span, QueryComparisonOp::Eq)
 }
 
-fn convert_money_ecb(
+pub(crate) fn convert_money_ecb(
     m: &crate::model::MoneyFilter,
     raw_f64: f64,
     ecb: Option<(&EcbRates, Currency, Date)>,
@@ -516,7 +524,7 @@ fn convert_money_ecb(
     Some(ConvertedMoneyValue { currency: target, decimal_text, amount_f64 })
 }
 
-fn lookup_si_quantity(doc: &Document, val_span: Span, q: &QuantityFilter) -> (String, String, f64) {
+pub(crate) fn lookup_si_quantity(doc: &Document, val_span: Span, q: &QuantityFilter) -> (String, String, f64) {
     for key in [GRAMMAR_PERCENTS, Key::<Quantities>::DEFAULT] {
         let Some(layer) = doc.get_key(&key) else { continue };
         let view = layer.spans.view();

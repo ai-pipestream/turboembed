@@ -23,7 +23,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file turbo_analyze_query.proto.
  */
 export const file_turbo_analyze_query: GenFile = /*@__PURE__*/
-  fileDesc("Chl0dXJib19hbmFseXplX3F1ZXJ5LnByb3RvEg90dXJiby5yZXN1bHQudjEiUgoVUXVlcnlTeW5vbnltUnVsZVByb3RvEg8KB3RyaWdnZXIYASADKAkSEQoJZXhwYW5zaW9uGAIgAygJEhUKDWJpZGlyZWN0aW9uYWwYAyABKAgiqAIKFlF1ZXJ5RmllbGRQcm9maWxlUHJvdG8SDQoFZmllbGQYASABKAkSPAoJdG9rZW5pemVyGAIgASgOMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRUb2tlbml6ZXJQcm90bxI2Cgl0ZXJtX2Zvcm0YAyABKA4yIy50dXJiby5yZXN1bHQudjEuUXVlcnlUZXJtRm9ybVByb3RvEhAKCGxhbmd1YWdlGAQgASgJEhYKDmtlZXBfaW52aXNpYmxlGAUgASgIEiUKHWluY2x1ZGVfc3RvcHdvcmRzX2luX3Jlc2lkdWFsGAYgASgIEjgKCHN5bm9ueW1zGAcgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3lub255bVJ1bGVQcm90byKkAQoVUXVlcnlEZW5zZVRhcmdldFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRINCgVtb2RlbBgCIAEoCRIXCg9tYXRyeW9zaGthX2RpbXMYAyADKA0SGQoRdXNlX3Jlc2lkdWFsX3RleHQYBCABKAgSFwoPdHVyYm9xdWFudF9iaXRzGAUgASgNEhwKFHR1cmJvcXVhbnRfY2FsaWJyYXRlGAYgASgIIrkBChZRdWVyeVNwbGFkZVRhcmdldFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRINCgVtb2RlbBgCIAEoCRINCgV0b3BfaxgDIAEoDRINCgVmbG9vchgEIAEoAhITCgtpbXBhY3RfYml0cxgFIAEoDRIXCg9pbXBhY3RfY2xpcF9tYXgYBiABKAISFgoOZW1pdF90ZXJtX2tleXMYByABKAgSGQoRdXNlX3Jlc2lkdWFsX3RleHQYCCABKAgiigMKE0FuYWx5emVRdWVyeVJlcXVlc3QSDQoFcXVlcnkYASABKAkSLAoHb2Zmc2V0cxgCIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhgKEGRlZmF1bHRfbGFuZ3VhZ2UYAyABKAkSGgoScmVmZXJlbmNlX2RhdGVfaXNvGAQgASgJEj8KDmZpZWxkX3Byb2ZpbGVzGAUgAygLMicudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRQcm9maWxlUHJvdG8SPwoPZ2xvYmFsX3N5bm9ueW1zGAYgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3lub255bVJ1bGVQcm90bxI9Cg1kZW5zZV90YXJnZXRzGAcgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RGVuc2VUYXJnZXRQcm90bxI/Cg5zcGxhZGVfdGFyZ2V0cxgIIAMoCzInLnR1cmJvLnJlc3VsdC52MS5RdWVyeVNwbGFkZVRhcmdldFByb3RvIq4BChVRdWVyeU9yZGluYWxUZXJtUHJvdG8SDAoEdGVybRgBIAEoCRIPCgdvcmRpbmFsGAIgASgNEg8KB3Bvc19sZW4YAyABKA0SEgoKc3Bhbl9zdGFydBgEIAEoDRIQCghzcGFuX2VuZBgFIAEoDRIPCgdzdXJmYWNlGAYgASgJEhMKC2lzX3N0b3B3b3JkGAcgASgIEhkKEWNvdmVyZWRfYnlfZmlsdGVyGAggASgIIpsBChZRdWVyeVN5bm9ueW1NYXRjaFByb3RvEhUKDXN0YXJ0X29yZGluYWwYASABKA0SEwoLZW5kX29yZGluYWwYAiABKA0SDwoHcG9zX2xlbhgDIAEoDRISCgpzcGFuX3N0YXJ0GAQgASgNEhAKCHNwYW5fZW5kGAUgASgNEg8KB3N1cmZhY2UYBiABKAkSDQoFdGVybXMYByADKAkinAIKE1F1ZXJ5RmllbGRQbGFuUHJvdG8SDQoFZmllbGQYASABKAkSHAoUdG90YWxfdG9rZW5fb3JkaW5hbHMYAiABKA0SIQoZZW1wdHlfbm9ybWFsaXplZF9vcmRpbmFscxgDIAMoDRI6CgpibTI1X3Rlcm1zGAQgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5T3JkaW5hbFRlcm1Qcm90bxI+Cg5yZXNpZHVhbF90ZXJtcxgFIAMoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeU9yZGluYWxUZXJtUHJvdG8SOQoIc3lub255bXMYBiADKAsyJy50dXJiby5yZXN1bHQudjEuUXVlcnlTeW5vbnltTWF0Y2hQcm90byKIAgoYUXVlcnlUZW1wb3JhbEZpbHRlclByb3RvEiAKE3N0YXJ0X2Vwb2NoX3NlY29uZHMYASABKANIAIgBARIeChFlbmRfZXBvY2hfc2Vjb25kcxgCIAEoA0gBiAEBEhgKC2R1cmF0aW9uX21zGAMgASgDSAKIAQESEgoKdmFsdWVfdGV4dBgEIAEoCRIMCgRraW5kGAUgASgJEg0KBWdyYWluGAYgASgJEg4KBm9yaWdpbhgHIAEoCRIRCglhbWJpZ3VvdXMYCCABKAhCFgoUX3N0YXJ0X2Vwb2NoX3NlY29uZHNCFAoSX2VuZF9lcG9jaF9zZWNvbmRzQg4KDF9kdXJhdGlvbl9tcyLwAQoVUXVlcnlNb25leUZpbHRlclByb3RvEhAKCGN1cnJlbmN5GAEgASgJEhQKDGRlY2ltYWxfdGV4dBgCIAEoCRISCgphbW91bnRfZjY0GAMgASgBEgsKA3BlchgEIAEoCRIZCgxlY2JfY3VycmVuY3kYBSABKAlIAIgBARIdChBlY2JfZGVjaW1hbF90ZXh0GAYgASgJSAGIAQESGwoOZWNiX2Ftb3VudF9mNjQYByABKAFIAogBAUIPCg1fZWNiX2N1cnJlbmN5QhMKEV9lY2JfZGVjaW1hbF90ZXh0QhEKD19lY2JfYW1vdW50X2Y2NCKmAQoYUXVlcnlRdWFudGl0eUZpbHRlclByb3RvEhQKDHdyaXR0ZW5fdW5pdBgBIAEoCRIcChR3cml0dGVuX2RlY2ltYWxfdGV4dBgCIAEoCRIUCgxzaV9iYXNlX3VuaXQYAyABKAkSFgoOc2lfcGxhaW5fdmFsdWUYBCABKAkSFAoMc2lfdmFsdWVfZjY0GAUgASgBEhIKCmlzX3BlcmNlbnQYBiABKAgiowIKFVF1ZXJ5UGxhY2VGaWx0ZXJQcm90bxIOCgZzb3VyY2UYASABKAkSEQoJcmVjb3JkX2lkGAIgASgJEhYKDmNhbm9uaWNhbF9uYW1lGAMgASgJEhQKDGNvdW50cnlfY29kZRgEIAEoCRITCgtjb250YWlubWVudBgFIAMoCRISCgpzcGluZV9wYXRoGAYgASgJEhUKDWZlYXR1cmVfY2xhc3MYByABKAkSEAoIbGF0aXR1ZGUYCCABKAESEQoJbG9uZ2l0dWRlGAkgASgBEiwKBGJib3gYCiABKAsyHi50dXJiby5yZXN1bHQudjEuU2VhcmNoR2VvQmJveBISCgpwb3B1bGF0aW9uGAsgASgDEhIKCmNvbmZpZGVuY2UYDCABKAEiSQoYUXVlcnlHbG9zc2FyeUZpbHRlclByb3RvEgoKAmlkGAEgASgJEgwKBHRlcm0YAiABKAkSEwoLZW50cnlfaW5kZXgYAyABKA0itAEKFlF1ZXJ5RW50aXR5RmlsdGVyUHJvdG8SEwoLZW50aXR5X3R5cGUYASABKAkSDQoFc2NvcmUYAiABKAESEgoFa2JfaWQYAyABKAlIAIgBARIYCgtwcm92aWRlcl9pZBgEIAEoCUgBiAEBEhsKDmNhbm9uaWNhbF9uYW1lGAUgASgJSAKIAQFCCAoGX2tiX2lkQg4KDF9wcm92aWRlcl9pZEIRCg9fY2Fub25pY2FsX25hbWUiswQKGlF1ZXJ5U3RydWN0dXJlZEZpbHRlclByb3RvEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SGAoQdmFsdWVfc3Bhbl9zdGFydBgDIAEoDRIWCg52YWx1ZV9zcGFuX2VuZBgEIAEoDRIPCgdzdXJmYWNlGAUgASgJEhIKCmNvbXBhcmlzb24YBiABKAkSEAoIbGF5ZXJfaWQYByABKAkSEQoJYW5ub3RhdG9yGAggASgJEj0KCHRlbXBvcmFsGAkgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5VGVtcG9yYWxGaWx0ZXJQcm90b0gAEjcKBW1vbmV5GAogASgLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5TW9uZXlGaWx0ZXJQcm90b0gAEj0KCHF1YW50aXR5GAsgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5UXVhbnRpdHlGaWx0ZXJQcm90b0gAEjcKBXBsYWNlGAwgASgLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5UGxhY2VGaWx0ZXJQcm90b0gAEj0KCGdsb3NzYXJ5GA0gASgLMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5R2xvc3NhcnlGaWx0ZXJQcm90b0gAEjkKBmVudGl0eRgOIAEoCzInLnR1cmJvLnJlc3VsdC52MS5RdWVyeUVudGl0eUZpbHRlclByb3RvSABCCQoHcGF5bG9hZCKlAQoVUXVlcnlWZWN0b3JTbGljZVByb3RvEgsKA2RpbRgBIAEoDRIMCgRkYXRhGAIgASgMEhAKCGludl9ub3JtGAMgASgCEg4KBnNoYTI1NhgEIAEoDBIXCg90dXJib3F1YW50X2JpdHMYBSABKA0SHAoUdHVyYm9xdWFudF9jYWxpYnJhdGUYBiABKAgSGAoQdHVyYm9xdWFudF9jb2RlcxgHIAEoDCLGAQoVUXVlcnlEZW5zZVJlc3VsdFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRIoCgVtb2RlbBgCIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhI0CgRmdWxsGAMgASgLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5VmVjdG9yU2xpY2VQcm90bxI6CgptYXRyeW9zaGthGAQgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5VmVjdG9yU2xpY2VQcm90byLJAgoWUXVlcnlTcGxhZGVSZXN1bHRQcm90bxIRCgl0YXJnZXRfaWQYASABKAkSKAoFbW9kZWwYAiABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSDwoHdGVybV9pZBgDIAMoDRIOCgZ3ZWlnaHQYBCADKAISEAoIaGFzX3NwYW4YBSADKAgSEgoKc3Bhbl9zdGFydBgGIAMoDRIQCghzcGFuX2VuZBgHIAMoDRITCgtpbXBhY3RfYml0cxgIIAEoDRIOCgZpbXBhY3QYCSADKA0SFAoMaW1wYWN0X3NjYWxlGAogASgCEhcKD2ltcGFjdF9jbGlwX21heBgLIAEoAhIZChFsMV9yb3VuZGluZ19ib3VuZBgMIAEoARIXCg9kb3Rfc2xhY2tfYm91bmQYDSABKAESEQoJdGVybV9rZXlzGA4gAygJIs0DChRBbmFseXplUXVlcnlSZXNwb25zZRINCgVxdWVyeRgBIAEoCRIsCgdvZmZzZXRzGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSGQoRZGV0ZWN0ZWRfbGFuZ3VhZ2UYAyABKAkSFgoObGFuZ3VhZ2Vfc2NvcmUYBCABKAESNAoGZmllbGRzGAUgAygLMiQudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRQbGFuUHJvdG8SPAoHZmlsdGVycxgGIAMoCzIrLnR1cmJvLnJlc3VsdC52MS5RdWVyeVN0cnVjdHVyZWRGaWx0ZXJQcm90bxI+Cg5yZXNpZHVhbF90ZXJtcxgHIAMoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeU9yZGluYWxUZXJtUHJvdG8SEQoJZnJlZV90ZXh0GAggASgJEj0KDWRlbnNlX3Jlc3VsdHMYCSADKAsyJi50dXJiby5yZXN1bHQudjEuUXVlcnlEZW5zZVJlc3VsdFByb3RvEj8KDnNwbGFkZV9yZXN1bHRzGAogAygLMicudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3BsYWRlUmVzdWx0UHJvdG8qYAoYUXVlcnlGaWVsZFRva2VuaXplclByb3RvEh4KGlFVRVJZX0ZJRUxEX1RPS0VOSVpFUl9XT1JEEAASJAogUVVFUllfRklFTERfVE9LRU5JWkVSX1dISVRFU1BBQ0UQASqCAQoSUXVlcnlUZXJtRm9ybVByb3RvEhgKFFFVRVJZX1RFUk1fRk9STV9TVEVNEAASGgoWUVVFUllfVEVSTV9GT1JNX0ZPTERFRBABEhsKF1FVRVJZX1RFUk1fRk9STV9TVVJGQUNFEAISGQoVUVVFUllfVEVSTV9GT1JNX0xFTU1BEANiBnByb3RvMw", [file_turbo_typed_annotations, file_turbo_search_projection]);
+  fileDesc("Chl0dXJib19hbmFseXplX3F1ZXJ5LnByb3RvEg90dXJiby5yZXN1bHQudjEiUgoVUXVlcnlTeW5vbnltUnVsZVByb3RvEg8KB3RyaWdnZXIYASADKAkSEQoJZXhwYW5zaW9uGAIgAygJEhUKDWJpZGlyZWN0aW9uYWwYAyABKAgiqAIKFlF1ZXJ5RmllbGRQcm9maWxlUHJvdG8SDQoFZmllbGQYASABKAkSPAoJdG9rZW5pemVyGAIgASgOMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRUb2tlbml6ZXJQcm90bxI2Cgl0ZXJtX2Zvcm0YAyABKA4yIy50dXJiby5yZXN1bHQudjEuUXVlcnlUZXJtRm9ybVByb3RvEhAKCGxhbmd1YWdlGAQgASgJEhYKDmtlZXBfaW52aXNpYmxlGAUgASgIEiUKHWluY2x1ZGVfc3RvcHdvcmRzX2luX3Jlc2lkdWFsGAYgASgIEjgKCHN5bm9ueW1zGAcgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3lub255bVJ1bGVQcm90byKkAQoVUXVlcnlEZW5zZVRhcmdldFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRINCgVtb2RlbBgCIAEoCRIXCg9tYXRyeW9zaGthX2RpbXMYAyADKA0SGQoRdXNlX3Jlc2lkdWFsX3RleHQYBCABKAgSFwoPdHVyYm9xdWFudF9iaXRzGAUgASgNEhwKFHR1cmJvcXVhbnRfY2FsaWJyYXRlGAYgASgIIrkBChZRdWVyeVNwbGFkZVRhcmdldFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRINCgVtb2RlbBgCIAEoCRINCgV0b3BfaxgDIAEoDRINCgVmbG9vchgEIAEoAhITCgtpbXBhY3RfYml0cxgFIAEoDRIXCg9pbXBhY3RfY2xpcF9tYXgYBiABKAISFgoOZW1pdF90ZXJtX2tleXMYByABKAgSGQoRdXNlX3Jlc2lkdWFsX3RleHQYCCABKAgiigMKE0FuYWx5emVRdWVyeVJlcXVlc3QSDQoFcXVlcnkYASABKAkSLAoHb2Zmc2V0cxgCIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhgKEGRlZmF1bHRfbGFuZ3VhZ2UYAyABKAkSGgoScmVmZXJlbmNlX2RhdGVfaXNvGAQgASgJEj8KDmZpZWxkX3Byb2ZpbGVzGAUgAygLMicudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRQcm9maWxlUHJvdG8SPwoPZ2xvYmFsX3N5bm9ueW1zGAYgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3lub255bVJ1bGVQcm90bxI9Cg1kZW5zZV90YXJnZXRzGAcgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RGVuc2VUYXJnZXRQcm90bxI/Cg5zcGxhZGVfdGFyZ2V0cxgIIAMoCzInLnR1cmJvLnJlc3VsdC52MS5RdWVyeVNwbGFkZVRhcmdldFByb3RvIq4BChVRdWVyeU9yZGluYWxUZXJtUHJvdG8SDAoEdGVybRgBIAEoCRIPCgdvcmRpbmFsGAIgASgNEg8KB3Bvc19sZW4YAyABKA0SEgoKc3Bhbl9zdGFydBgEIAEoDRIQCghzcGFuX2VuZBgFIAEoDRIPCgdzdXJmYWNlGAYgASgJEhMKC2lzX3N0b3B3b3JkGAcgASgIEhkKEWNvdmVyZWRfYnlfZmlsdGVyGAggASgIIpsBChZRdWVyeVN5bm9ueW1NYXRjaFByb3RvEhUKDXN0YXJ0X29yZGluYWwYASABKA0SEwoLZW5kX29yZGluYWwYAiABKA0SDwoHcG9zX2xlbhgDIAEoDRISCgpzcGFuX3N0YXJ0GAQgASgNEhAKCHNwYW5fZW5kGAUgASgNEg8KB3N1cmZhY2UYBiABKAkSDQoFdGVybXMYByADKAkinAIKE1F1ZXJ5RmllbGRQbGFuUHJvdG8SDQoFZmllbGQYASABKAkSHAoUdG90YWxfdG9rZW5fb3JkaW5hbHMYAiABKA0SIQoZZW1wdHlfbm9ybWFsaXplZF9vcmRpbmFscxgDIAMoDRI6CgpibTI1X3Rlcm1zGAQgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5T3JkaW5hbFRlcm1Qcm90bxI+Cg5yZXNpZHVhbF90ZXJtcxgFIAMoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeU9yZGluYWxUZXJtUHJvdG8SOQoIc3lub255bXMYBiADKAsyJy50dXJiby5yZXN1bHQudjEuUXVlcnlTeW5vbnltTWF0Y2hQcm90byKIAgoYUXVlcnlUZW1wb3JhbEZpbHRlclByb3RvEiAKE3N0YXJ0X2Vwb2NoX3NlY29uZHMYASABKANIAIgBARIeChFlbmRfZXBvY2hfc2Vjb25kcxgCIAEoA0gBiAEBEhgKC2R1cmF0aW9uX21zGAMgASgDSAKIAQESEgoKdmFsdWVfdGV4dBgEIAEoCRIMCgRraW5kGAUgASgJEg0KBWdyYWluGAYgASgJEg4KBm9yaWdpbhgHIAEoCRIRCglhbWJpZ3VvdXMYCCABKAhCFgoUX3N0YXJ0X2Vwb2NoX3NlY29uZHNCFAoSX2VuZF9lcG9jaF9zZWNvbmRzQg4KDF9kdXJhdGlvbl9tcyKpAQoZUXVlcnlNb25leVVwcGVyQm91bmRQcm90bxIUCgxkZWNpbWFsX3RleHQYASABKAkSEgoKYW1vdW50X2Y2NBgCIAEoARIdChBlY2JfZGVjaW1hbF90ZXh0GAMgASgJSACIAQESGwoOZWNiX2Ftb3VudF9mNjQYBCABKAFIAYgBAUITChFfZWNiX2RlY2ltYWxfdGV4dEIRCg9fZWNiX2Ftb3VudF9mNjQiwAIKFVF1ZXJ5TW9uZXlGaWx0ZXJQcm90bxIQCghjdXJyZW5jeRgBIAEoCRIUCgxkZWNpbWFsX3RleHQYAiABKAkSEgoKYW1vdW50X2Y2NBgDIAEoARILCgNwZXIYBCABKAkSGQoMZWNiX2N1cnJlbmN5GAUgASgJSACIAQESHQoQZWNiX2RlY2ltYWxfdGV4dBgGIAEoCUgBiAEBEhsKDmVjYl9hbW91bnRfZjY0GAcgASgBSAKIAQESOQoFdXBwZXIYCCABKAsyKi50dXJiby5yZXN1bHQudjEuUXVlcnlNb25leVVwcGVyQm91bmRQcm90bxITCgthcHByb3hpbWF0ZRgJIAEoCEIPCg1fZWNiX2N1cnJlbmN5QhMKEV9lY2JfZGVjaW1hbF90ZXh0QhEKD19lY2JfYW1vdW50X2Y2NCKAAQocUXVlcnlRdWFudGl0eVVwcGVyQm91bmRQcm90bxIUCgx3cml0dGVuX3VuaXQYASABKAkSHAoUd3JpdHRlbl9kZWNpbWFsX3RleHQYAiABKAkSFgoOc2lfcGxhaW5fdmFsdWUYAyABKAkSFAoMc2lfdmFsdWVfZjY0GAQgASgBIvkBChhRdWVyeVF1YW50aXR5RmlsdGVyUHJvdG8SFAoMd3JpdHRlbl91bml0GAEgASgJEhwKFHdyaXR0ZW5fZGVjaW1hbF90ZXh0GAIgASgJEhQKDHNpX2Jhc2VfdW5pdBgDIAEoCRIWCg5zaV9wbGFpbl92YWx1ZRgEIAEoCRIUCgxzaV92YWx1ZV9mNjQYBSABKAESEgoKaXNfcGVyY2VudBgGIAEoCBI8CgV1cHBlchgHIAEoCzItLnR1cmJvLnJlc3VsdC52MS5RdWVyeVF1YW50aXR5VXBwZXJCb3VuZFByb3RvEhMKC2FwcHJveGltYXRlGAggASgIIqMCChVRdWVyeVBsYWNlRmlsdGVyUHJvdG8SDgoGc291cmNlGAEgASgJEhEKCXJlY29yZF9pZBgCIAEoCRIWCg5jYW5vbmljYWxfbmFtZRgDIAEoCRIUCgxjb3VudHJ5X2NvZGUYBCABKAkSEwoLY29udGFpbm1lbnQYBSADKAkSEgoKc3BpbmVfcGF0aBgGIAEoCRIVCg1mZWF0dXJlX2NsYXNzGAcgASgJEhAKCGxhdGl0dWRlGAggASgBEhEKCWxvbmdpdHVkZRgJIAEoARIsCgRiYm94GAogASgLMh4udHVyYm8ucmVzdWx0LnYxLlNlYXJjaEdlb0Jib3gSEgoKcG9wdWxhdGlvbhgLIAEoAxISCgpjb25maWRlbmNlGAwgASgBIkkKGFF1ZXJ5R2xvc3NhcnlGaWx0ZXJQcm90bxIKCgJpZBgBIAEoCRIMCgR0ZXJtGAIgASgJEhMKC2VudHJ5X2luZGV4GAMgASgNIrQBChZRdWVyeUVudGl0eUZpbHRlclByb3RvEhMKC2VudGl0eV90eXBlGAEgASgJEg0KBXNjb3JlGAIgASgBEhIKBWtiX2lkGAMgASgJSACIAQESGAoLcHJvdmlkZXJfaWQYBCABKAlIAYgBARIbCg5jYW5vbmljYWxfbmFtZRgFIAEoCUgCiAEBQggKBl9rYl9pZEIOCgxfcHJvdmlkZXJfaWRCEQoPX2Nhbm9uaWNhbF9uYW1lIrMEChpRdWVyeVN0cnVjdHVyZWRGaWx0ZXJQcm90bxISCgpzcGFuX3N0YXJ0GAEgASgNEhAKCHNwYW5fZW5kGAIgASgNEhgKEHZhbHVlX3NwYW5fc3RhcnQYAyABKA0SFgoOdmFsdWVfc3Bhbl9lbmQYBCABKA0SDwoHc3VyZmFjZRgFIAEoCRISCgpjb21wYXJpc29uGAYgASgJEhAKCGxheWVyX2lkGAcgASgJEhEKCWFubm90YXRvchgIIAEoCRI9Cgh0ZW1wb3JhbBgJIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5RdWVyeVRlbXBvcmFsRmlsdGVyUHJvdG9IABI3CgVtb25leRgKIAEoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeU1vbmV5RmlsdGVyUHJvdG9IABI9CghxdWFudGl0eRgLIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5RdWVyeVF1YW50aXR5RmlsdGVyUHJvdG9IABI3CgVwbGFjZRgMIAEoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeVBsYWNlRmlsdGVyUHJvdG9IABI9CghnbG9zc2FyeRgNIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5RdWVyeUdsb3NzYXJ5RmlsdGVyUHJvdG9IABI5CgZlbnRpdHkYDiABKAsyJy50dXJiby5yZXN1bHQudjEuUXVlcnlFbnRpdHlGaWx0ZXJQcm90b0gAQgkKB3BheWxvYWQipQEKFVF1ZXJ5VmVjdG9yU2xpY2VQcm90bxILCgNkaW0YASABKA0SDAoEZGF0YRgCIAEoDBIQCghpbnZfbm9ybRgDIAEoAhIOCgZzaGEyNTYYBCABKAwSFwoPdHVyYm9xdWFudF9iaXRzGAUgASgNEhwKFHR1cmJvcXVhbnRfY2FsaWJyYXRlGAYgASgIEhgKEHR1cmJvcXVhbnRfY29kZXMYByABKAwixgEKFVF1ZXJ5RGVuc2VSZXN1bHRQcm90bxIRCgl0YXJnZXRfaWQYASABKAkSKAoFbW9kZWwYAiABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSNAoEZnVsbBgDIAEoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeVZlY3RvclNsaWNlUHJvdG8SOgoKbWF0cnlvc2hrYRgEIAMoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeVZlY3RvclNsaWNlUHJvdG8iyQIKFlF1ZXJ5U3BsYWRlUmVzdWx0UHJvdG8SEQoJdGFyZ2V0X2lkGAEgASgJEigKBW1vZGVsGAIgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEg8KB3Rlcm1faWQYAyADKA0SDgoGd2VpZ2h0GAQgAygCEhAKCGhhc19zcGFuGAUgAygIEhIKCnNwYW5fc3RhcnQYBiADKA0SEAoIc3Bhbl9lbmQYByADKA0SEwoLaW1wYWN0X2JpdHMYCCABKA0SDgoGaW1wYWN0GAkgAygNEhQKDGltcGFjdF9zY2FsZRgKIAEoAhIXCg9pbXBhY3RfY2xpcF9tYXgYCyABKAISGQoRbDFfcm91bmRpbmdfYm91bmQYDCABKAESFwoPZG90X3NsYWNrX2JvdW5kGA0gASgBEhEKCXRlcm1fa2V5cxgOIAMoCSLNAwoUQW5hbHl6ZVF1ZXJ5UmVzcG9uc2USDQoFcXVlcnkYASABKAkSLAoHb2Zmc2V0cxgCIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhkKEWRldGVjdGVkX2xhbmd1YWdlGAMgASgJEhYKDmxhbmd1YWdlX3Njb3JlGAQgASgBEjQKBmZpZWxkcxgFIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5RdWVyeUZpZWxkUGxhblByb3RvEjwKB2ZpbHRlcnMYBiADKAsyKy50dXJiby5yZXN1bHQudjEuUXVlcnlTdHJ1Y3R1cmVkRmlsdGVyUHJvdG8SPgoOcmVzaWR1YWxfdGVybXMYByADKAsyJi50dXJiby5yZXN1bHQudjEuUXVlcnlPcmRpbmFsVGVybVByb3RvEhEKCWZyZWVfdGV4dBgIIAEoCRI9Cg1kZW5zZV9yZXN1bHRzGAkgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RGVuc2VSZXN1bHRQcm90bxI/Cg5zcGxhZGVfcmVzdWx0cxgKIAMoCzInLnR1cmJvLnJlc3VsdC52MS5RdWVyeVNwbGFkZVJlc3VsdFByb3RvKmAKGFF1ZXJ5RmllbGRUb2tlbml6ZXJQcm90bxIeChpRVUVSWV9GSUVMRF9UT0tFTklaRVJfV09SRBAAEiQKIFFVRVJZX0ZJRUxEX1RPS0VOSVpFUl9XSElURVNQQUNFEAEqggEKElF1ZXJ5VGVybUZvcm1Qcm90bxIYChRRVUVSWV9URVJNX0ZPUk1fU1RFTRAAEhoKFlFVRVJZX1RFUk1fRk9STV9GT0xERUQQARIbChdRVUVSWV9URVJNX0ZPUk1fU1VSRkFDRRACEhkKFVFVRVJZX1RFUk1fRk9STV9MRU1NQRADYgZwcm90bzM", [file_turbo_typed_annotations, file_turbo_search_projection]);
 
 /**
  * @generated from message turbo.result.v1.QuerySynonymRuleProto
@@ -459,6 +459,44 @@ export const QueryTemporalFilterProtoSchema: GenMessage<QueryTemporalFilterProto
   messageDesc(file_turbo_analyze_query, 8);
 
 /**
+ * The upper end of a money range. Its currency and rate are those of the
+ * filter it belongs to.
+ *
+ * @generated from message turbo.result.v1.QueryMoneyUpperBoundProto
+ */
+export type QueryMoneyUpperBoundProto = Message<"turbo.result.v1.QueryMoneyUpperBoundProto"> & {
+  /**
+   * @generated from field: string decimal_text = 1;
+   */
+  decimalText: string;
+
+  /**
+   * @generated from field: double amount_f64 = 2;
+   */
+  amountF64: number;
+
+  /**
+   * @generated from field: optional string ecb_decimal_text = 3;
+   */
+  ecbDecimalText?: string | undefined;
+
+  /**
+   * @generated from field: optional double ecb_amount_f64 = 4;
+   */
+  ecbAmountF64?: number | undefined;
+};
+
+/**
+ * Describes the message turbo.result.v1.QueryMoneyUpperBoundProto.
+ * Use `create(QueryMoneyUpperBoundProtoSchema)` to create a new message.
+ */
+export const QueryMoneyUpperBoundProtoSchema: GenMessage<QueryMoneyUpperBoundProto> = /*@__PURE__*/
+  messageDesc(file_turbo_analyze_query, 9);
+
+/**
+ * One amount of money, or the range from this amount to `upper`, both ends
+ * included, when QueryStructuredFilterProto.comparison is "range".
+ *
  * @generated from message turbo.result.v1.QueryMoneyFilterProto
  */
 export type QueryMoneyFilterProto = Message<"turbo.result.v1.QueryMoneyFilterProto"> & {
@@ -496,6 +534,21 @@ export type QueryMoneyFilterProto = Message<"turbo.result.v1.QueryMoneyFilterPro
    * @generated from field: optional double ecb_amount_f64 = 7;
    */
   ecbAmountF64?: number | undefined;
+
+  /**
+   * Set when and only when the comparison is "range".
+   *
+   * @generated from field: turbo.result.v1.QueryMoneyUpperBoundProto upper = 8;
+   */
+  upper?: QueryMoneyUpperBoundProto | undefined;
+
+  /**
+   * The query calls the amount a rough one ("about $5000", "$5000 or so").
+   * How far around it to look is the caller's choice.
+   *
+   * @generated from field: bool approximate = 9;
+   */
+  approximate: boolean;
 };
 
 /**
@@ -503,9 +556,47 @@ export type QueryMoneyFilterProto = Message<"turbo.result.v1.QueryMoneyFilterPro
  * Use `create(QueryMoneyFilterProtoSchema)` to create a new message.
  */
 export const QueryMoneyFilterProtoSchema: GenMessage<QueryMoneyFilterProto> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 9);
+  messageDesc(file_turbo_analyze_query, 10);
 
 /**
+ * The upper end of a quantity range. Its base unit is that of the filter it
+ * belongs to; its written unit can differ ("500 g to 2 kg").
+ *
+ * @generated from message turbo.result.v1.QueryQuantityUpperBoundProto
+ */
+export type QueryQuantityUpperBoundProto = Message<"turbo.result.v1.QueryQuantityUpperBoundProto"> & {
+  /**
+   * @generated from field: string written_unit = 1;
+   */
+  writtenUnit: string;
+
+  /**
+   * @generated from field: string written_decimal_text = 2;
+   */
+  writtenDecimalText: string;
+
+  /**
+   * @generated from field: string si_plain_value = 3;
+   */
+  siPlainValue: string;
+
+  /**
+   * @generated from field: double si_value_f64 = 4;
+   */
+  siValueF64: number;
+};
+
+/**
+ * Describes the message turbo.result.v1.QueryQuantityUpperBoundProto.
+ * Use `create(QueryQuantityUpperBoundProtoSchema)` to create a new message.
+ */
+export const QueryQuantityUpperBoundProtoSchema: GenMessage<QueryQuantityUpperBoundProto> = /*@__PURE__*/
+  messageDesc(file_turbo_analyze_query, 11);
+
+/**
+ * One quantity, or the range from this quantity to `upper`, both ends
+ * included, when QueryStructuredFilterProto.comparison is "range".
+ *
  * @generated from message turbo.result.v1.QueryQuantityFilterProto
  */
 export type QueryQuantityFilterProto = Message<"turbo.result.v1.QueryQuantityFilterProto"> & {
@@ -538,6 +629,20 @@ export type QueryQuantityFilterProto = Message<"turbo.result.v1.QueryQuantityFil
    * @generated from field: bool is_percent = 6;
    */
   isPercent: boolean;
+
+  /**
+   * Set when and only when the comparison is "range".
+   *
+   * @generated from field: turbo.result.v1.QueryQuantityUpperBoundProto upper = 7;
+   */
+  upper?: QueryQuantityUpperBoundProto | undefined;
+
+  /**
+   * The query calls the quantity a rough one ("about 25 kg", "~25 kg").
+   *
+   * @generated from field: bool approximate = 8;
+   */
+  approximate: boolean;
 };
 
 /**
@@ -545,7 +650,7 @@ export type QueryQuantityFilterProto = Message<"turbo.result.v1.QueryQuantityFil
  * Use `create(QueryQuantityFilterProtoSchema)` to create a new message.
  */
 export const QueryQuantityFilterProtoSchema: GenMessage<QueryQuantityFilterProto> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 10);
+  messageDesc(file_turbo_analyze_query, 12);
 
 /**
  * @generated from message turbo.result.v1.QueryPlaceFilterProto
@@ -617,7 +722,7 @@ export type QueryPlaceFilterProto = Message<"turbo.result.v1.QueryPlaceFilterPro
  * Use `create(QueryPlaceFilterProtoSchema)` to create a new message.
  */
 export const QueryPlaceFilterProtoSchema: GenMessage<QueryPlaceFilterProto> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 11);
+  messageDesc(file_turbo_analyze_query, 13);
 
 /**
  * @generated from message turbo.result.v1.QueryGlossaryFilterProto
@@ -644,7 +749,7 @@ export type QueryGlossaryFilterProto = Message<"turbo.result.v1.QueryGlossaryFil
  * Use `create(QueryGlossaryFilterProtoSchema)` to create a new message.
  */
 export const QueryGlossaryFilterProtoSchema: GenMessage<QueryGlossaryFilterProto> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 12);
+  messageDesc(file_turbo_analyze_query, 14);
 
 /**
  * @generated from message turbo.result.v1.QueryEntityFilterProto
@@ -681,7 +786,7 @@ export type QueryEntityFilterProto = Message<"turbo.result.v1.QueryEntityFilterP
  * Use `create(QueryEntityFilterProtoSchema)` to create a new message.
  */
 export const QueryEntityFilterProtoSchema: GenMessage<QueryEntityFilterProto> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 13);
+  messageDesc(file_turbo_analyze_query, 15);
 
 /**
  * @generated from message turbo.result.v1.QueryStructuredFilterProto
@@ -774,7 +879,7 @@ export type QueryStructuredFilterProto = Message<"turbo.result.v1.QueryStructure
  * Use `create(QueryStructuredFilterProtoSchema)` to create a new message.
  */
 export const QueryStructuredFilterProtoSchema: GenMessage<QueryStructuredFilterProto> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 14);
+  messageDesc(file_turbo_analyze_query, 16);
 
 /**
  * @generated from message turbo.result.v1.QueryVectorSliceProto
@@ -821,7 +926,7 @@ export type QueryVectorSliceProto = Message<"turbo.result.v1.QueryVectorSlicePro
  * Use `create(QueryVectorSliceProtoSchema)` to create a new message.
  */
 export const QueryVectorSliceProtoSchema: GenMessage<QueryVectorSliceProto> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 15);
+  messageDesc(file_turbo_analyze_query, 17);
 
 /**
  * @generated from message turbo.result.v1.QueryDenseResultProto
@@ -853,7 +958,7 @@ export type QueryDenseResultProto = Message<"turbo.result.v1.QueryDenseResultPro
  * Use `create(QueryDenseResultProtoSchema)` to create a new message.
  */
 export const QueryDenseResultProtoSchema: GenMessage<QueryDenseResultProto> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 16);
+  messageDesc(file_turbo_analyze_query, 18);
 
 /**
  * @generated from message turbo.result.v1.QuerySpladeResultProto
@@ -946,7 +1051,7 @@ export type QuerySpladeResultProto = Message<"turbo.result.v1.QuerySpladeResultP
  * Use `create(QuerySpladeResultProtoSchema)` to create a new message.
  */
 export const QuerySpladeResultProtoSchema: GenMessage<QuerySpladeResultProto> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 17);
+  messageDesc(file_turbo_analyze_query, 19);
 
 /**
  * @generated from message turbo.result.v1.AnalyzeQueryResponse
@@ -1008,7 +1113,7 @@ export type AnalyzeQueryResponse = Message<"turbo.result.v1.AnalyzeQueryResponse
  * Use `create(AnalyzeQueryResponseSchema)` to create a new message.
  */
 export const AnalyzeQueryResponseSchema: GenMessage<AnalyzeQueryResponse> = /*@__PURE__*/
-  messageDesc(file_turbo_analyze_query, 18);
+  messageDesc(file_turbo_analyze_query, 20);
 
 /**
  * @generated from enum turbo.result.v1.QueryFieldTokenizerProto

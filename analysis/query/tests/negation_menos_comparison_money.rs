@@ -13,7 +13,7 @@ use turbo_query::{
     Date, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
 };
 
-use QueryComparisonOp::{Eq, Gte, Lte};
+use QueryComparisonOp::{Eq, Gte, Lt, Lte};
 
 fn analyzer() -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -79,26 +79,26 @@ fn menos_de_money_keeps_the_count_after_it_a_count() {
     rows(&[
         (
             "piso menos de 200000 euros con 3 habitaciones",
-            &[("200000 euros", Eq, 200000.0, "EUR")],
-            "piso menos de 3 habitaciones",
+            &[("menos de 200000 euros", Lt, 200000.0, "EUR")],
+            "piso 3 habitaciones",
         ),
         (
             "piso menos de 800 euros 2 habitaciones madrid",
-            &[("800 euros", Eq, 800.0, "EUR")],
-            "piso menos de 2 habitaciones",
+            &[("menos de 800 euros", Lt, 800.0, "EUR")],
+            "piso 2 habitaciones",
         ),
         (
             "casa menos de 300000 euros con cuatro dormitorios",
-            &[("300000 euros", Eq, 300000.0, "EUR")],
-            "casa menos de cuatro dormitorios",
+            &[("menos de 300000 euros", Lt, 300000.0, "EUR")],
+            "casa cuatro dormitorios",
         ),
-        ("coche menos de 10000 euros 5 puertas", &[("10000 euros", Eq, 10000.0, "EUR")], "coche menos de 5 puertas"),
-        ("coche menos de 10000 euros y 5 puertas", &[("10000 euros", Eq, 10000.0, "EUR")], "coche menos de 5 puertas"),
-        ("hotel menos de 100€ 3 estrellas", &[("100€", Eq, 100.0, "EUR")], "hotel menos de 3 estrellas"),
-        ("hotel menos de €100 3 estrellas", &[("€100", Eq, 100.0, "EUR")], "hotel menos de 3 estrellas"),
-        ("zapatos menos de 50 euros 42", &[("50 euros", Eq, 50.0, "EUR")], "zapatos menos de 42"),
-        ("vino menos de 10 euros 90 puntos", &[("10 euros", Eq, 10.0, "EUR")], "vino menos de 90 puntos"),
-        ("vuelo menos de 200 euros 2 adultos", &[("200 euros", Eq, 200.0, "EUR")], "vuelo menos de 2 adultos"),
+        ("coche menos de 10000 euros 5 puertas", &[("menos de 10000 euros", Lt, 10000.0, "EUR")], "coche 5 puertas"),
+        ("coche menos de 10000 euros y 5 puertas", &[("menos de 10000 euros", Lt, 10000.0, "EUR")], "coche 5 puertas"),
+        ("hotel menos de 100€ 3 estrellas", &[("menos de 100€", Lt, 100.0, "EUR")], "hotel 3 estrellas"),
+        ("hotel menos de €100 3 estrellas", &[("menos de €100", Lt, 100.0, "EUR")], "hotel 3 estrellas"),
+        ("zapatos menos de 50 euros 42", &[("menos de 50 euros", Lt, 50.0, "EUR")], "zapatos 42"),
+        ("vino menos de 10 euros 90 puntos", &[("menos de 10 euros", Lt, 10.0, "EUR")], "vino 90 puntos"),
+        ("vuelo menos de 200 euros 2 adultos", &[("menos de 200 euros", Lt, 200.0, "EUR")], "vuelo 2 adultos"),
         ("piso al menos 900 euros con 2 baños", &[("al menos 900 euros", Gte, 900.0, "EUR")], "piso 2 baños"),
     ]);
     assert_eq!(
@@ -125,45 +125,45 @@ fn menos_de_money_in_its_other_spellings_keeps_the_count() {
     rows(&[
         (
             "piso menos de 200000 EUR con 3 habitaciones",
-            &[("200000 EUR", Eq, 200000.0, "EUR")],
-            "piso menos de 3 habitaciones",
+            &[("menos de 200000 EUR", Lt, 200000.0, "EUR")],
+            "piso 3 habitaciones",
         ),
         (
             "piso menos de EUR 200000 con 3 habitaciones",
-            &[("EUR 200000", Eq, 200000.0, "EUR")],
-            "piso menos de 3 habitaciones",
+            &[("menos de EUR 200000", Lt, 200000.0, "EUR")],
+            "piso 3 habitaciones",
         ),
-        ("hotel menos de $100 3 estrellas", &[("$100", Eq, 100.0, "USD")], "hotel menos de 3 estrellas"),
+        ("hotel menos de $100 3 estrellas", &[("menos de $100", Lt, 100.0, "USD")], "hotel 3 estrellas"),
         (
             "piso menos de 200.000 euros con 3 habitaciones",
-            &[("200.000 euros", Eq, 200000.0, "EUR")],
-            "piso menos de 3 habitaciones",
+            &[("menos de 200.000 euros", Lt, 200000.0, "EUR")],
+            "piso 3 habitaciones",
         ),
         (
             "piso menos de 200000€ con 3 habitaciones",
-            &[("200000€", Eq, 200000.0, "EUR")],
-            "piso menos de 3 habitaciones",
+            &[("menos de 200000€", Lt, 200000.0, "EUR")],
+            "piso 3 habitaciones",
         ),
         (
             "piso menos de 200000 euros con tres habitaciones",
-            &[("200000 euros", Eq, 200000.0, "EUR")],
-            "piso menos de tres habitaciones",
+            &[("menos de 200000 euros", Lt, 200000.0, "EUR")],
+            "piso tres habitaciones",
         ),
         (
             "piso menos que 200000 euros con 3 habitaciones",
-            &[("200000 euros", Eq, 200000.0, "EUR")],
-            "piso menos 3 habitaciones",
+            &[("menos que 200000 euros", Lt, 200000.0, "EUR")],
+            "piso 3 habitaciones",
         ),
-        ("menos del 50 euros 3", &[("50 euros", Eq, 50.0, "EUR")], "menos 3"),
+        ("menos del 50 euros 3", &[("menos del 50 euros", Lt, 50.0, "EUR")], "3"),
         (
             "MENOS DE 200000 EUROS CON 3 HABITACIONES",
-            &[("200000 EUROS", Eq, 200000.0, "EUR")],
-            "MENOS DE 3 HABITACIONES",
+            &[("MENOS DE 200000 EUROS", Lt, 200000.0, "EUR")],
+            "3 HABITACIONES",
         ),
         (
             "piso Menos de 200000 euros con 3 habitaciones",
-            &[("200000 euros", Eq, 200000.0, "EUR")],
-            "piso Menos de 3 habitaciones",
+            &[("Menos de 200000 euros", Lt, 200000.0, "EUR")],
+            "piso 3 habitaciones",
         ),
         (
             "piso menos de doscientos mil euros con 3 habitaciones",
@@ -171,7 +171,7 @@ fn menos_de_money_in_its_other_spellings_keeps_the_count() {
             "piso menos doscientos mil euros 3 habitaciones",
         ),
         ("piso menos de mil euros con 3 habitaciones", &[], "piso menos mil euros 3 habitaciones"),
-        ("menos de 5 euros 50", &[("5 euros", Eq, 5.0, "EUR")], "menos de 50"),
+        ("menos de 5 euros 50", &[("menos de 5 euros", Lt, 5.0, "EUR")], "50"),
     ]);
 }
 
@@ -187,7 +187,7 @@ fn a_menos_that_signs_nothing_switches_no_grammar_on() {
         ("cuanto menos 900 euros con 2 baños", &[("900 euros", Eq, 900.0, "EUR")], "cuanto menos 2 baños"),
         ("lo menos 200 euros 2 adultos", &[("200 euros", Eq, 200.0, "EUR")], "menos 2 adultos"),
         ("ni menos 200 euros 2 adultos", &[("200 euros", Eq, 200.0, "EUR")], "menos 2 adultos"),
-        ("más o menos 200 euros 2 adultos", &[("200 euros", Eq, 200.0, "EUR")], "menos 2 adultos"),
+        ("más o menos 200 euros 2 adultos", &[("más o menos 200 euros", Eq, 200.0, "EUR")], "2 adultos"),
         ("precio más menos 200 euros 2 adultos", &[("200 euros", Eq, 200.0, "EUR")], "precio menos 2 adultos"),
         ("precio mas menos 200 euros 2 adultos", &[("200 euros", Eq, 200.0, "EUR")], "precio mas menos 2 adultos"),
         ("precio más y menos 200 euros 2 adultos", &[("200 euros", Eq, 200.0, "EUR")], "precio menos 2 adultos"),
@@ -201,7 +201,11 @@ fn a_menos_that_signs_nothing_switches_no_grammar_on() {
             &[("200000 euros", Eq, 200000.0, "EUR")],
             "piso 3 habitaciones menos",
         ),
-        ("piso hasta 200000 euros con 3 habitaciones", &[("200000 euros", Eq, 200000.0, "EUR")], "piso 3 habitaciones"),
+        (
+            "piso hasta 200000 euros con 3 habitaciones",
+            &[("hasta 200000 euros", Lte, 200000.0, "EUR")],
+            "piso 3 habitaciones",
+        ),
         (
             "piso como máximo 200000 euros con 3 habitaciones",
             &[("como máximo 200000 euros", Lte, 200000.0, "EUR")],
@@ -226,13 +230,13 @@ fn signed_menos_money_and_named_cents_still_read_whole() {
         ("menos cinco euros", &[("menos cinco euros", Eq, -5.0, "EUR")], ""),
         ("menos un euro", &[("menos un euro", Eq, -1.0, "EUR")], ""),
         ("100 euros menos 20 euros", &[("100 euros", Eq, 100.0, "EUR"), ("menos 20 euros", Eq, -20.0, "EUR")], ""),
-        ("menos de 5 euros y 50 céntimos", &[("5 euros y 50 céntimos", Eq, 5.5, "EUR")], "menos de"),
+        ("menos de 5 euros y 50 céntimos", &[("menos de 5 euros y 50 céntimos", Lt, 5.5, "EUR")], ""),
         ("5 euros y 50 céntimos", &[("5 euros y 50 céntimos", Eq, 5.5, "EUR")], ""),
         ("al menos 5 euros y 50 céntimos", &[("al menos 5 euros y 50 céntimos", Gte, 5.5, "EUR")], ""),
         (
             "menos de 100 euros con 50 céntimos 3 estrellas",
-            &[("100 euros con 50 céntimos", Eq, 100.5, "EUR")],
-            "menos de 3 estrellas",
+            &[("menos de 100 euros con 50 céntimos", Lt, 100.5, "EUR")],
+            "3 estrellas",
         ),
         ("más\n\nmenos €5", &[("menos €5", Eq, -5.0, "EUR")], ""),
     ]);

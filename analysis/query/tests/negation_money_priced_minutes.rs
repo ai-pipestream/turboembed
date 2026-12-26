@@ -11,7 +11,7 @@ use turbo_query::{
     Date, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
 };
 
-use QueryComparisonOp::{Eq, Gte, Lte, Range};
+use QueryComparisonOp::{Eq, Gte, Lt, Lte, Range};
 
 /// Every filter of `query` as (surface, comparison, reading), with the
 /// free text. A reading is the amount for money, the SI value for a
@@ -247,27 +247,27 @@ fn dutch_a_maximum_in_any_currency_subtracts_nothing() {
         &[
             (
                 "hotel tot 200 CHF min CHF 50 per nacht",
-                &[("200 CHF", Eq, 200.0), ("min CHF 50", Gte, 50.0), nacht],
+                &[("tot 200 CHF", Lte, 200.0), ("min CHF 50", Gte, 50.0), nacht],
                 "hotel per",
             ),
             (
                 "hotel onder de 200 CHF min CHF 50 per nacht",
-                &[("200 CHF", Eq, 200.0), ("min CHF 50", Gte, 50.0), nacht],
+                &[("onder de 200 CHF", Lt, 200.0), ("min CHF 50", Gte, 50.0), nacht],
                 "hotel per",
             ),
             (
                 "hotel tot 200 CHF min 50 CHF per nacht",
-                &[("200 CHF", Eq, 200.0), ("min 50 CHF", Gte, 50.0), nacht],
+                &[("tot 200 CHF", Lte, 200.0), ("min 50 CHF", Gte, 50.0), nacht],
                 "hotel per",
             ),
             (
                 "hotel tot 200 canadese dollar min 50 canadese dollar per nacht",
-                &[("200 canadese dollar", Eq, 200.0), ("min 50 canadese dollar", Gte, 50.0), nacht],
+                &[("tot 200 canadese dollar", Lte, 200.0), ("min 50 canadese dollar", Gte, 50.0), nacht],
                 "hotel per",
             ),
             (
                 "huur tot 1500 gulden min €800 per maand",
-                &[("1500 gulden", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                &[("tot 1500 gulden", Lte, 1500.0), ("min €800 per maand", Gte, 800.0)],
                 "huur",
             ),
             (
