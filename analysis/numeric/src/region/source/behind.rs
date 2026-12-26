@@ -283,29 +283,37 @@ fn code_behind(all: &str, sign: char) -> Option<Mark> {
     let rest = without_in(all);
     let found = iso_code(rest, 0).or_else(|| in_small_letters(rest))?;
     let behind = &rest[3..];
-    if behind.trim_start().starts_with(|c: char| c.is_ascii_digit() || c == '$') {
+    let more = behind.trim_start();
+    let is_line = behind[..behind.len() - more.len()].contains('\n');
+    if more.starts_with('$') || !is_line && more.starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    let next = next(behind);
+    let next = next("USD", behind);
+    let named = if super::is_peso(found) { "pesos" } else { "dollars" };
+    let is_named = word(behind.trim_start()).eq_ignore_ascii_case(named);
+    // `a $4,000 cad program` and `a $4,000 cad/cam system`
+    let is_cad = found == code(b"CAD") && !rest.starts_with("CAD");
+    if is_cad && !is_named && (next != Next::End || behind.starts_with('/')) {
+        return None;
+    }
     if !shares(sign, found) {
         return (CODES.contains(&found) && next != Next::Thing).then_some(Mark::Unread);
     }
     // `$50 USD dollars` and `$50 MXN pesos`
-    let named = if super::is_peso(found) { "pesos" } else { "dollars" };
-    if sign == '$' && word(behind.trim_start()).eq_ignore_ascii_case(named) {
+    if sign == '$' && is_named {
         return Some(Mark::Own(found));
     }
     // `$5 CUP OF SOUP`
     if found == code(b"CUP") {
         return (next == Next::End).then_some(Mark::Likely(found));
     }
-    let is_sure = next == Next::End || next == Next::Follows && rest.len() == all.len();
+    let is_sure = !is_cad && (next == Next::End || next == Next::Follows && rest.len() == all.len());
     (is_sure || CODES.contains(&found)).then(|| sure(found, is_sure))
 }
 
-/// `$20 usd`, and not `a $4,000 cad/cam system`
+/// `$20 usd`
 fn in_small_letters(rest: &str) -> Option<Currency> {
-    let codes = ["aud", "nzd", "usd"];
+    let codes = ["aud", "cad", "nzd", "usd"];
     let code = codes.into_iter().find(|code| word(rest).eq_ignore_ascii_case(code))?;
     Currency::parse(&code.to_ascii_uppercase())
 }
@@ -326,7 +334,7 @@ fn whose(rest: &str, sign: char, of_a_thing: bool) -> Option<Mark> {
             return Some(sure(currency, !more));
         }
         if rest.starts_with("in ") && ["currency", "funds", "money"].contains(&word) {
-            return Some(sure(currency, word == "currency" && next(behind) == Next::End));
+            return Some(sure(currency, word == "currency" && next(word, behind) == Next::End));
         }
     }
     let is_word = |name: &str| {
@@ -337,9 +345,9 @@ fn whose(rest: &str, sign: char, of_a_thing: bool) -> Option<Mark> {
         // `$20 NZ` and `$20 Aussie` are no names of the country or its things
         // at the end of a phrase, and `$499 Fiji` can be one.
         let &(name, currency) = WHOSE_DOLLARS.iter().find(|(name, _)| is_word(name))?;
-        return (next(&rest[name.len()..]) != Next::Thing).then_some(Mark::Likely(currency));
+        return (next(name, &rest[name.len()..]) != Next::Thing).then_some(Mark::Likely(currency));
     };
-    let next = next(&rest[name.len()..]);
+    let next = next(name, &rest[name.len()..]);
     if of_people && of_a_thing {
         // `the $5 million Canadian was sold`, and not `a $40 Canadian ham`
         return (next != Next::Thing).then_some(Mark::Likely(currency));
@@ -347,11 +355,15 @@ fn whose(rest: &str, sign: char, of_a_thing: bool) -> Option<Mark> {
     Some(sure(currency, next != Next::Thing))
 }
 
-/// What `rest` goes on with behind the name of a currency.
-fn next(rest: &str) -> Next {
+/// What `rest` goes on with behind `name`, that of a currency.
+fn next(name: &str, rest: &str) -> Next {
     let near = rest.trim_start();
-    // One line break is a space.
-    if rest[..rest.len() - near.len()].matches('\n').count() > 1 {
+    let breaks = rest[..rest.len() - near.len()].matches('\n').count();
+    // One line break is a space, but not behind a code in a list of prices
+    // (`Adults $20 US\nChildren $10 US`).
+    let is_code = name.len() == 3 || ["US", "U.S."].contains(&name);
+    let is_line = is_code && near.starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit());
+    if breaks > 1 || breaks == 1 && is_line {
         return Next::End;
     }
     let rest = near;
@@ -360,13 +372,22 @@ fn next(rest: &str) -> Next {
     }
     let word = word(rest);
     if word.is_empty() {
-        // `CAD/CAM software`
-        let joined =
-            rest.strip_prefix(['/', '-', '\u{2013}']).is_some_and(|rest| rest.starts_with(char::is_alphabetic));
+        // `CAD/CAM software`, and not `$40,000 USD/year`, `$20 US/C$26` and
+        // `$20 USD/CAD $26`
+        let is_amount = |rest: &str| {
+            let sign = rest.trim_start_matches(|c: char| c.is_ascii_uppercase());
+            sign.trim_start().starts_with(SHARED_SIGNS)
+        };
+        let of_name = |rest: &str| rest.starts_with(char::is_uppercase) && !is_amount(rest);
+        let joined = rest.strip_prefix('/').is_some_and(of_name)
+            || rest.strip_prefix(['-', '\u{2013}']).is_some_and(|rest| rest.starts_with(char::is_alphabetic));
         let of_a_thing = joined || rest.starts_with(['$', '&', '%', '\u{00A3}', '\u{00A5}', '\u{20AC}']);
         return if of_a_thing { Next::Thing } else { Next::End };
     }
-    let follows = word == "I" || FOLLOWING.contains(&word) || DAYS.iter().any(|day| word.eq_ignore_ascii_case(day));
+    // `It paid $38 million U.S. The firm is big.`
+    let is_end = name.ends_with('.') && FOLLOWING.iter().any(|of| word.eq_ignore_ascii_case(of));
+    let follows =
+        word == "I" || is_end || FOLLOWING.contains(&word) || DAYS.iter().any(|day| word.eq_ignore_ascii_case(day));
     if follows && !rest[word.len()..].starts_with('-') { Next::Follows } else { Next::Thing }
 }
 
@@ -388,7 +409,7 @@ fn money(rest: &str, sign: char) -> Option<Mark> {
     }
     // `$20 euro`, and not `a $20 euro zone map`
     if word(rest) == "euro" {
-        return (next(&rest[4..]) != Next::Thing).then_some(Mark::Unread);
+        return (next("euro", &rest[4..]) != Next::Thing).then_some(Mark::Unread);
     }
     for names in 0..4 {
         let first = word(rest);

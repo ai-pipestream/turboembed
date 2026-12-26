@@ -57,7 +57,12 @@ fn the_words_behind_an_amount_say_its_currency() {
         ("usd", "USD"),
         ("Aud a day", "AUD"),
         ("nzd (used)", "NZD"),
-        ("cad!", "$"),
+        ("cad!", "CAD?"),
+        ("cad (used)", "CAD?"),
+        ("cad a day", "$"),
+        ("cad program", "$"),
+        ("cad dollars", "CAD"),
+        ("Cad dollars", "CAD"),
         ("USD dollars", "USD"),
         ("USD Dollars", "USD"),
         ("MXN pesos", "MXN"),
@@ -69,6 +74,12 @@ fn the_words_behind_an_amount_say_its_currency() {
         ("AU dollars", "AUD"),
         ("PHP", "other"),
         ("KRW a day", "other"),
+        // A unit, and another amount.
+        ("USD/year", "USD"),
+        ("US/kg", "USD"),
+        ("U.S./hour", "USD"),
+        ("US/C$26", "USD"),
+        ("EUR/year", "other"),
         ("CHF or $30", "other"),
     ] {
         assert_eq!(marks(&format!("It cost $20 {words}."))[0], want, "{words}");
@@ -81,6 +92,23 @@ fn the_words_behind_an_amount_say_its_currency() {
     assert_eq!(marks("It cost \u{A3}5 EGP dollars."), ["other"]);
     // The code in front goes before the words behind.
     assert_eq!(marks("It cost AUD $50 US."), ["AUD"]);
+}
+
+/// Each price of a list.
+#[test]
+fn a_code_ends_a_line_of_a_list() {
+    let list = |code: &str| marks(&format!("Adults $20 {code}\nChildren $10 {code}\nSeniors $15 {code}"));
+    for (code, want) in [("US", "USD"), ("U.S.", "USD"), ("CAD", "CAD"), ("cad", "CAD?")] {
+        assert_eq!(list(code), [want; 3], "{code}");
+    }
+    assert_eq!(marks("Rent: $900 USD\nFood: $300"), ["USD", "$"]);
+    // A name of the people, and an amount that starts with its sign.
+    assert_eq!(marks("Hat $20 Canadian\nScarf $10 Canadian"), ["CAD?", "CAD"]);
+    assert_eq!(marks("Hat $50 USD\n$60 USD"), ["$", "USD"]);
+    assert_eq!(marks("Hat $20 USD/CAD $26"), ["USD", "CAD"]);
+    // The code before a number is read with it, too.
+    assert_eq!(marks("Hat $50 USD\n2 for one"), ["USD", "USD"]);
+    assert_eq!(marks("Hat $50 USD 2 for one"), ["$", "USD"]);
 }
 
 /// The words that go on with a sentence behind a currency. The list is written
@@ -156,7 +184,19 @@ fn a_currency_before_another_word_is_not_sure() {
         ("It costs $20 US / or less.", "USD"),
         // A line break is a space, and an empty line ends the phrase.
         ("He paid $5 Australian\nShiraz is cheap.", "AUD?"),
-        ("Hat: $20 US\r\nScarf: none", "USD?"),
+        ("Hat: $20 CDN players", "CAD?"),
+        ("Hat: $20 US\r\nScarf: none", "USD"),
+        ("Hat: $20 U.S.\nScarf: none", "USD"),
+        ("Hat: $20 USD\nScarf: none", "USD"),
+        ("Hat: $20 usd\nScarf: none", "USD"),
+        ("Hat: $20 CDN\nScarf: none", "CAD"),
+        ("Hat: $20 US\n2 for one", "USD"),
+        ("Hat: $20 Canadian\n2 for one", "CAD?"),
+        ("Hat: $20 USD\nplayers", "USD?"),
+        // A sentence behind `U.S.`
+        ("It paid $38 million U.S. The firm is big.", "USD"),
+        ("It paid $38 million U.S. Treasury money.", "USD?"),
+        ("It paid $38 million US The firm.", "USD?"),
         ("Hat: $20 US\n\nScarf: none", "USD"),
         ("Hat: $20 US\r\n\r\nScarf: none", "USD"),
         ("Hat: $20 US\n", "USD"),

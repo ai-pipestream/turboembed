@@ -122,6 +122,9 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
         ("$9 US Weekly magazine", "open words"),
         ("$4,000 CAD/CAM system", "open words"),
         ("$4,000 cad/cam system", "AUD"),
+        ("$50 cad dollars", "CAD"),
+        ("$4,000 cad", "open words"),
+        ("$40,000 USD/year", "USD"),
         ("$20", "AUD"),
     ] {
         assert_eq!(amounts(home("AU"), &format!("The hat cost {words}.")), [want], "{words}");
