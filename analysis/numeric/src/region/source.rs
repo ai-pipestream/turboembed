@@ -177,9 +177,9 @@ pub(super) fn marks(text: &str, money: &Money) -> Vec<Mark> {
 }
 
 /// The verbs of a change of money. `to` behind one has another currency (`She
-/// converted $100 to $136 Canadian`), and so it has with one dollar behind
-/// `rate` (`a rate of US$1 to $1.30`). `exchange` is mostly a noun (`the New York
-/// Stock Exchange`).
+/// converted $100 to $136 Canadian`), and so it has behind `rate`
+/// with one dollar at either end (`a rate of US$1 to $1.30`). `exchange` is
+/// mostly a noun (`the New York Stock Exchange`).
 const CHANGED: [&str; 14] = [
     "change",
     "changed",
@@ -220,9 +220,9 @@ fn is_range(text: &str, first: Span, second: Span) -> bool {
             let marks = before.match_indices(['.', '!', '?', '\n']).map(|(at, _)| at + 1);
             let start = marks.rev().find(|&at| ends_sentence(near, at)).unwrap_or(0);
             let sentence = before[start..].to_lowercase();
-            let is_one = is_one(&text[first.range()]);
+            let is_rate = is_one(&text[first.range()]) || is_one(&text[second.range()]);
             let mut words = sentence.split(|c: char| !c.is_alphanumeric());
-            !words.any(|word| CHANGED.contains(&word) || is_one && word == "rate")
+            !words.any(|word| CHANGED.contains(&word) || is_rate && word == "rate")
         }
         "and" => before.trim_end().to_lowercase().ends_with("between"),
         _ => false,

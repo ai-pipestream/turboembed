@@ -169,7 +169,10 @@ fn the_ends_of_a_range_are_in_one_currency() {
         ("A rate of 1 dollar to $1.30 Canadian.", ["$", "CAD"]),
         ("At separate shops it cost US$1 to $1.30.", ["USD", "USD"]),
         ("The rates rose from US$1 to $1.30.", ["USD", "USD"]),
+        ("At the exchange rate of $1.30 to $1 US it is dear.", ["$", "USD"]),
         // A price, and no rate of exchange.
+        ("The rate fell from $1.35 to $1.30 US.", ["USD", "USD"]),
+        ("The rate was $100 to $136 Canadian.", ["CAD", "CAD"]),
         ("The room rate is US$80 to $100 a night.", ["USD", "USD"]),
         ("The bank cut its rate, and shares rose from US$20 to $30.", ["USD", "USD"]),
         ("The rate was US$1 million to $2 million.", ["USD", "USD"]),

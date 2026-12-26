@@ -209,8 +209,8 @@ writes `50.000,25` says so with `with_notation`.
   another form of these verbs is in its sentence and less than 100 bytes before
   it. `exchange` is not among them, since it is mostly a noun (`the New York
   Stock Exchange`), so `They exchange $100 to $136 Canadian` is read as a range.
-  With `rate` there it is none when the first amount is one dollar (`The rate
-  was US$1 to $1.30`).
+  With `rate` there it is none when either amount is one dollar (`The rate was
+  US$1 to $1.30`, `a rate of $1.30 to $1 US`).
 
   With a home these are read wrong:
 
