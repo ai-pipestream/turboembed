@@ -14,6 +14,7 @@ import type { TypedDocumentResult } from "../src/gen/turbo_typed_annotations_pb.
 import { calls, changed, message, outsideBlocks, widths } from "./lesson-page.js";
 import {
   analyses,
+  built,
   card,
   DESK,
   drop,
@@ -25,6 +26,7 @@ import {
   legal,
   LESSON,
   logBox,
+  logRows,
   MODELS,
   notNowButton,
   onFresh,
@@ -207,6 +209,23 @@ test("another question, then another sample: the model gets the new question fir
     assert.equal(await first.locator("table.ms-scores tbody tr").count(), 2);
     assert.deepEqual(await block.locator("p.ms-text .ms-no").allTextContents(), ["1", "2"]);
     assert.equal(MODELS[0].kind, "embeddings");
+  });
+});
+
+test("a sample with people in it: the list has an Alice and a Mary, and only Paris is a place, in the text, on the first card and in the table of the calls", async () => {
+  await onFresh(CATALOG_FILE, DESK, async (page, block) => {
+    LESSON.says("Change the sample. It is a box too, so every card can run on a sentence of your own.");
+    const answered = analyses(page);
+    await block.locator(".turbo-lines textarea").fill("Alice was beginning to get very tired of reading. Mary Ann left Paris.");
+    await runBlock(block);
+    // The server's answer has all three, two of them with a low score.
+    const [typed] = await answered.read();
+    const names = typed.layers.flatMap((l) => l.annotations).filter((a) => a.value.case === "entity" && a.value.value.tagset === "turbo-geo:names");
+    assert.deepEqual(names.map((a) => [typed.rawText.slice(a.spans[0].start, a.spans[0].end), a.probability]), [["Alice", 0.15], ["Mary", 0.15], ["Paris", 0.8]]);
+    // A mark has the name of its kind under it.
+    assert.deepEqual(await block.locator("p.ms-text .ms-spot").evaluateAll((ms) => ms.map((m) => [m.getAttribute("data-in"), m.textContent])), [["place", "Parisplace"]]);
+    assert.deepEqual(await built(block).locator("table.ms-found tr").evaluateAll((rs) => rs.map((r) => [...r.children].map((c) => c.textContent))), [["Sentences", "2"], ["Places", "Paris"], ["Dates", "none in this sample"], ["Money", "none in this sample"]]);
+    assert.equal((await logRows(block))[3][3], "2 sentences, 1 place, 0 dates, 0 amounts of money");
   });
 });
 

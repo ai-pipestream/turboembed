@@ -9,6 +9,7 @@
 import type { ModelInferResponse } from "../gen/open_inference_grpc_pb.js";
 import type { TypedAnnotation, TypedDocumentResult } from "../gen/turbo_typed_annotations_pb.js";
 import { cosine, vectorsOf } from "../vectors.js";
+import { isDoubtful } from "./entities.js";
 import type { Kind } from "./modelstory.js";
 import { PENN, RELATIONS } from "./modeltags.js";
 import { counted, group, listed } from "./streamstory.js";
@@ -136,13 +137,13 @@ function valueMarks(typed: TypedDocumentResult, kind: MarkKind, keep: (r: Annota
   return mentionsOf({ ...doc, annotations: doc.annotations.filter(keep) }).map((m) => ({ kind, start: m.start, end: m.end, written: m.written, item: `${m.written} ${read(m.annotations.map((r) => r.value))}` }));
 }
 
-/** Reads the answer of the built-in steps: each place once, by its bytes, whichever layers list it. */
+/** Reads the answer of the built-in steps: each place once, by its bytes, whichever layers list it. A name that the step doubts, by its score, is no place. */
 export function foundIn(typed: TypedDocumentResult): Found {
   const bytes = enc.encode(typed.rawText);
   const places = new Map<string, Mark>();
   for (const l of typed.layers.filter((x) => x.id === "turbo:entities")) {
     for (const a of l.annotations) {
-      if (a.value.case !== "entity" || a.value.value.tagset !== "turbo-geo:names" || a.value.value.kind !== "location") continue;
+      if (a.value.case !== "entity" || a.value.value.tagset !== "turbo-geo:names" || a.value.value.kind !== "location" || isDoubtful(a.value.value.tagset, a.probability)) continue;
       const s = placeOf(a, bytes);
       const written = spanDecoder.decode(bytes.subarray(s.start, s.end));
       places.set(`${s.start}..${s.end}`, { kind: "place", ...s, written, item: written });

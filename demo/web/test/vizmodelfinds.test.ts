@@ -107,6 +107,19 @@ test("a place is taken once however many layers list it, and only from the list 
   assert.deepEqual(foundIn(typed).marks.map((m) => m.written), ["Rome"]);
 });
 
+test("a name with a score below 0.80 is no place, and one without a score is", () => {
+  const places = (...scores: (number | undefined)[]): string[] => {
+    const names = [[0, 5], [6, 10], [11, 16], [17, 21]];
+    const typed = made("Alice Mary Paris Rome", { "turbo:sentences": [[0, 21]], "turbo:tokens": [[0, 5]], "turbo:entities": names.map(([start, end]) => [start, end, { case: "entity", value: { tagset: "turbo-geo:names", kind: "location" } }]) });
+    typed.layers[2].annotations.forEach((a, i) => (a.probability = scores[i]));
+    const found = foundIn(typed);
+    assert.equal(found.marks.map((m) => m.written).join(", ") || NONE, cells(found)[1], "the row has the names that are marked");
+    return [cells(found)[1], rowSays(found)[1]];
+  };
+  assert.deepEqual(places(0.15, 0.79, 0.8, undefined), ["Paris, Rome", "The list of cities has Paris and Rome."]);
+  assert.deepEqual(places(0.15, 0.15, 0.15, 0.15), [NONE, "The list of cities has no place in this sample."]);
+});
+
 test("a date says the day, month, quarter or year it was read as, and a length of time is no date", () => {
   const time = (kind: string, timex = ""): Value => ({ case: "time", value: { kind, grain: "day", timex } });
   const day = (iso: string): Value => ({ case: "temporal", value: { iso } });

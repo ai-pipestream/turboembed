@@ -24952,7 +24952,7 @@ function foundIn3(typed2) {
   const places = /* @__PURE__ */ new Map();
   for (const l of typed2.layers.filter((x) => x.id === "turbo:entities")) {
     for (const a2 of l.annotations) {
-      if (a2.value.case !== "entity" || a2.value.value.tagset !== "turbo-geo:names" || a2.value.value.kind !== "location") continue;
+      if (a2.value.case !== "entity" || a2.value.value.tagset !== "turbo-geo:names" || a2.value.value.kind !== "location" || isDoubtful(a2.value.value.tagset, a2.probability)) continue;
       const s2 = placeOf2(a2, bytes4);
       const written3 = spanDecoder.decode(bytes4.subarray(s2.start, s2.end));
       places.set(`${s2.start}..${s2.end}`, { kind: "place", ...s2, written: written3, item: written3 });

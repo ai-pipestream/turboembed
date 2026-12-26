@@ -5,8 +5,9 @@
 //! records no agreement, installs nothing, loads nothing and unloads
 //! nothing.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
+use turbo_analysis_layers::PLACE_SCORE;
 use turbo_client::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use turbo_client::proto::model_infer_request::InferInputTensor;
 use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
@@ -263,16 +264,15 @@ pub fn found_rows(answer: &DocumentGraphResponse) -> Result<String, String> {
     let count = layer(answer, "turbo:sentences")?.len();
 
     // A place is in two layers, the list of cities' and the merged one.
-    let mut places: Vec<(u32, u32)> = Vec::new();
+    // The list's step reports names that it doubts too, with a lower score.
+    let mut places = BTreeSet::new();
     for a in layer(answer, "turbo:entities")? {
-        if matches!(&a.value, Some(Value::Entity(e)) if e.tagset == "turbo-geo:names" && e.kind == "location") {
-            places.push(span(a)?);
+        let sure = a.probability.is_none_or(|score| score >= PLACE_SCORE);
+        if sure && matches!(&a.value, Some(Value::Entity(e)) if e.tagset == "turbo-geo:names" && e.kind == "location") {
+            places.insert(span(a)?);
         }
     }
-    places.sort_unstable();
-    places.dedup();
-    let places: Vec<String> =
-        places.into_iter().map(|p| written(answer, p).map(str::to_owned)).collect::<Result<_, _>>()?;
+    let places = places.into_iter().map(|p| Ok(written(answer, p)?.to_owned())).collect::<Result<_, String>>()?;
 
     // A range of days is a date too; a length of time or a repeating
     // time is not.

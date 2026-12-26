@@ -209,6 +209,22 @@ fn a_mention_is_taken_once_and_only_a_date_is_a_date() {
     assert_eq!(models::grouped("-100"), "-100");
 }
 
+#[test]
+fn a_name_with_a_low_score_is_no_place_and_one_without_a_score_is() {
+    let text = "Alice Mary Paris Rome";
+    let places = |scores: [Option<f64>; 4]| {
+        let city = EntityAnnotation { tagset: "turbo-geo:names".into(), kind: "location".into(), ..Default::default() };
+        let mut names = per_word(text, "turbo:entities", vec![Value::Entity(city); 4]);
+        for (name, score) in names.annotations.iter_mut().zip(scores) {
+            name.probability = score;
+        }
+        let rows = models::found_rows(&answer(text, 4, vec![names])).unwrap();
+        rows.lines().nth(1).unwrap().strip_prefix("places     ").unwrap().to_owned()
+    };
+    assert_eq!(places([Some(0.15), Some(0.79), Some(0.8), None]), "Paris, Rome");
+    assert_eq!(places([Some(0.15); 4]), "none in this sample");
+}
+
 /// The right Penn Treebank tag of each word of the lesson's sample,
 /// decided by hand, one sentence a line.
 const RIGHT_TAGS: &str = "NNP NNP VBD NNP IN CD NNP CD IN PRP$ NN NNP \

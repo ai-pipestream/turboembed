@@ -267,6 +267,9 @@ async fn a_row_that_finds_nothing_says_so_and_each_value_has_its_form() {
         "sentences  1\nplaces     London, London\ndates      5 pm on 3 May 2020 (2020-05-03T17)\n\
          money      $1,234.50 (1,234.50 USD)\n"
     );
+    // The list has an Alice and a Mary, and both are people here.
+    let out = found("Alice was beginning to get very tired of reading. Mary Ann left Paris.").await;
+    assert!(out.starts_with("sentences  2\nplaces     Paris\n"), "{out}");
     server.stop().await;
 }
 
