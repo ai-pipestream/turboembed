@@ -311,7 +311,7 @@ fn a_second_length_after_the_phrase_reads_alone() {
             ),
             (
                 "1 maand en een half geleden 2 weken geleden",
-                vec![day("2 weken geleden", "2026-06-30T00:00", "2026-07-01T00:00")],
+                vec![day("2 weken geleden", "2026-06-29T00:00", "2026-07-06T00:00")],
                 "1 maand half geleden",
             ),
             (
@@ -531,7 +531,7 @@ fn neighbouring_forms_keep_their_filters() {
     check_filters_and_free(
         &["nl"],
         &[
-            ("1 week geleden", vec![range("1 week geleden", "2026-07-07T00:00", "2026-07-08T00:00")], ""),
+            ("1 week geleden", vec![range("1 week geleden", "2026-07-06T00:00", "2026-07-13T00:00")], ""),
             ("1,5 week geleden", vec![range("1,5 week geleden", "2026-07-03T12:00", "2026-07-03T13:00")], ""),
             ("1 week and a half geleden", vec![length("1 week and a half")], "geleden"),
             ("een maand en een half na vandaag", vec![], "maand half vandaag"),

@@ -1,6 +1,7 @@
 //! Date-free clocks with an inline `Z` or numeric offset (`15:00-05:00`,
 //! `T07:30-0500`, `15:00Z`): one time at the written clock, found beside
-//! the calendar timestamps of the parent module.
+//! the calendar timestamps of the parent module. The `T` and the `Z` may
+//! be written in lowercase.
 
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Date, Relation};
@@ -82,7 +83,7 @@ fn clock_suffix(
 ) -> Option<(Option<Zone>, usize)> {
     let b = text.as_bytes();
     match b.get(clock_end) {
-        Some(b'Z') => {
+        Some(b'Z' | b'z') => {
             let end = clock_end + 1;
             (!identifier_at(text, end)).then_some((Some(Zone::Fixed(0)), end))
         }
@@ -156,10 +157,10 @@ pub(super) fn date_free_clocks<'a>(
         } else if b.get(clock_end).is_some_and(u8::is_ascii_digit) {
             continue;
         }
-        if hour > 23 || minute > 59 || second > 59 || !matches!(b.get(clock_end), Some(b'Z' | b'+' | b'-')) {
+        if hour > 23 || minute > 59 || second > 59 || !matches!(b.get(clock_end), Some(b'Z' | b'z' | b'+' | b'-')) {
             continue;
         }
-        let t_prefixed = start > 0 && b[start - 1] == b'T';
+        let t_prefixed = start > 0 && matches!(b[start - 1], b'T' | b't');
         let token_start = if t_prefixed { start - 1 } else { start };
         while let Some(&(_, end)) = dated.next_if(|&&(_, end)| end <= token_start) {
             previous_date_end = Some(end);
