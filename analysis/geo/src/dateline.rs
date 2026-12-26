@@ -39,6 +39,8 @@ pub(crate) struct Dateline {
     /// The country of the state or the province behind it (`MOLINE, Ill. -`,
     /// `VICTORIA, B.C. -`).
     pub(crate) country: Option<RegionCode>,
+    /// Where the dash or the colon behind it starts.
+    pub(crate) end: usize,
 }
 
 /// The dateline of `text`: a place, a date or an agency behind it, and then
@@ -157,7 +159,7 @@ fn read(line: &str, start: usize) -> Option<Dateline> {
     let country = country.or_else(|| RegionCode::new(*b"US").filter(|_| place.eq_ignore_ascii_case("washington")));
     let shown = sign || is_in_capitals(place) && (place.contains(' ') || country.is_some());
     let place = Span::new(start as u32, (start + place.len()) as u32);
-    (!abroad && shown).then_some(Dateline { place, country })
+    (!abroad && shown).then_some(Dateline { place, country, end: start + end })
 }
 
 /// `Jan 27`, `Jan. 27`, `27 January`, `27 January 2011`, `Thursday`

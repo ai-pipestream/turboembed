@@ -49,7 +49,7 @@ fn last(text: &str) -> String {
 
 #[test]
 fn each_open_amount_has_the_reason_of_its_text() {
-    let mine = "Australians in Perth paid A$90 for it.";
+    let mine = "Australians paid A$90 for it. Perth has one.";
     for (text, why) in [
         ("It cost $5 in Perth, Australia.", "open none-written"),
         ("It cost $5, said Australians in Perth, and then A$6.", "open bare-first"),
@@ -58,6 +58,7 @@ fn each_open_amount_has_the_reason_of_its_text() {
         ("Australians in Perth paid A$90 ($60).", "open said-twice"),
         ("Australians in Perth paid A$90 ($60). It has $5.", "open said-twice"),
         ("Australians in Perth paid \u{20AC}50 million ($65 million).", "open said-twice"),
+        ("Australians paid A$90 for it. Perth has one, France and the French two, and it cost $5.", "open places"),
         ("A farmer in Perth paid A$90 for it and $5.", "open places"),
         ("Australians in Perth paid A$90 for it and $5, said the French in France.", "open places"),
         ("Australians in Perth paid A$90 for it and $5, said Canada.", "open other-country CA"),
@@ -106,7 +107,7 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
     ] {
         assert_eq!(amounts(home("AU"), &format!("The hat cost {words}.")), [want], "{words}");
         // Nor do the other amounts of the text.
-        let text = format!("Australians in Perth paid A$90. The hat cost {words}.");
+        let text = format!("Australians in Perth paid A$90. In Sydney the hat cost {words}.");
         assert_eq!(last(&text), want, "{words}");
     }
     assert_eq!(amounts(home("AU"), "It has a $20 American and Canadian hat."), ["AUD"]);
@@ -120,7 +121,7 @@ fn the_home_decides_no_amount_whose_words_say_another_money() {
 /// A credit away from the dateline, too.
 #[test]
 fn a_credit_of_an_agency_or_a_dateline_abroad_leaves_the_sign_open() {
-    let story = "Shares of the Australian miner Orex rose to A$14.20. Iron ore rose to $118 in Perth.";
+    let story = "Shares of the Australian miner Orex rose to A$14.20. Iron ore in Perth rose to $118.";
     let summary = "Orex jumps\n* Shares up 2 percent\n* Deal with a mill\n* More to come\n";
     for text in [
         format!("{summary}PERTH, March 4 (Reuters) - {story}"),
@@ -157,7 +158,7 @@ fn a_credit_of_an_agency_or_a_dateline_abroad_leaves_the_sign_open() {
 
 #[test]
 fn the_state_behind_a_city_is_american_or_one_of_the_text() {
-    let bare = |rest: &str| last(&format!("Australian miner Orex of Perth paid A$90 for each. {rest}"));
+    let bare = |rest: &str| last(&format!("Australian miner Orex paid A$90 for each. Perth has one. {rest}"));
     for (rest, want) in [
         ("The shop is in Moline, IL. It asks $65.", "open other-country US"),
         ("The shop is in Plano, TX. It asks $65.", "open other-country US"),
@@ -195,10 +196,11 @@ fn the_state_behind_a_city_is_american_or_one_of_the_text() {
     assert_eq!(dateline("PERTH, WA, March 4 - It rained in Ohio and Texas."), "US");
     assert_eq!(dateline("VANCOUVER, WA, March 4 - It rained."), "US");
     assert_eq!(dateline("MOXVILLE, WA, March 4 - It rained."), "US");
+    assert_eq!(last("PERTH, WA, March 4 - It asked A$65 or $60, the Australian mayor of the city said."), "AUD");
     // The state says which Perth it is, too.
     let council = "The council of Perth, WA, paid A$90. In Sydney, Australia, it asked $65.";
     assert_eq!(last(council), "AUD");
-    let canadian = "Canadian miner Orex of Ottawa paid C$90. The shop in Perth, WA, asks $65.";
+    let canadian = "Canadian miner Orex paid C$90. Ottawa has one. The shop in Perth, WA, asks $65.";
     assert_eq!(last(canadian), "open other-country AU");
 }
 
@@ -206,7 +208,7 @@ fn the_state_behind_a_city_is_american_or_one_of_the_text() {
 /// from a million people on.
 #[test]
 fn a_name_in_doubt_counts_by_the_size_of_the_city() {
-    let text = |rest: &str| format!("Australians in Perth paid A$90 for it. {rest} It has $5.");
+    let text = |rest: &str| format!("Australians paid A$90 for it. Perth has one. {rest} It has $5.");
     let names = |text: &str| -> Vec<String> {
         let doc = run_with(step(), text);
         let names = &doc.get::<CountryEvidence>().unwrap().names;

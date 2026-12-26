@@ -67,7 +67,7 @@ impl VoteBar {
 ///    `A$50,000` once and writes `$20,000` behind it. The amounts have to say
 ///    the same currency, with none of a bare sign before the first. And
 ///    [`CountryEvidence`] in the document has to name the country of that
-///    currency in two places, more often than any other, and show no sign at
+///    currency in two sentences, more often than any other, and show no sign at
 ///    all of another country whose currency has the sign: in a text about a
 ///    firm in Melbourne and its rival in Denver, `$` can be either. Mexico and
 ///    the others with a peso do not count beside a dollar. US dollars are never
@@ -114,7 +114,7 @@ impl VoteBar {
 /// let text = "Australians with A$50,000 pay a levy. Those in Queensland with $20,000 do not.";
 /// let mut doc = Document::new(text);
 /// // `turbo-geo` has the step that finds the two names.
-/// let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0, left_out: 0 }];
+/// let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, sentences: 2, doubtful: 0, left_out: 0 }];
 /// doc.add(&countries, CountryEvidence { names, ..Default::default() }, Provenance::by("example"))?;
 /// analyzer.run(std::slice::from_mut(&mut doc)).remove(0)?;
 /// let currencies: Vec<&str> = doc.get::<Money>().unwrap().currency.iter().map(|c| c.as_str()).collect();

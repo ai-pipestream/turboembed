@@ -144,7 +144,7 @@ async fn the_strongest_evidence_of_the_level_decides_a_bare_sign() {
 /// not agree, and a home country goes before both.
 #[tokio::test]
 async fn the_other_amounts_decide_when_the_names_agree() {
-    const MILL: &str = "The Australian mill in Perth cost A$12 million. ";
+    const MILL: &str = "The Australian mill cost A$12 million. It is in Perth. ";
     let (s, mut c) = serve(None).await;
     for (rest, currency, want) in [
         ("The firm will spend $45 million.", None, "AUD (document 0.8)"),
@@ -160,8 +160,8 @@ async fn the_other_amounts_decide_when_the_names_agree() {
         let (doc, _) = ask(&mut c, request).await;
         assert_eq!(money(&doc, "")[1], format!("$45 million = 45000000 {want}"), "{text}");
     }
-    // One name of the country is in every story of a foreign firm.
-    let retailer = "Canadian retailer Orex rose to C$142.10. Delve added $3.20.";
+    // A sentence that names the country is in every story of a foreign firm.
+    let retailer = "Canadian retailer Orex of Ottawa rose to C$142.10. Delve added $3.20.";
     let (doc, _) = ask(&mut c, request(retailer, &[MONEY])).await;
     assert_eq!(money(&doc, "")[1], "$3.20 = 3.20 USD (default 0)");
     s.stop().await;
@@ -401,7 +401,7 @@ async fn a_folded_text_gives_the_same_answer() {
     assert_eq!(layer(&one, "turbo:money", "").native_view, Some(0));
     assert_eq!(layer(&one, "turbo:money-sources", "").native_view, Some(0));
     // The amounts wait for the countries, whatever the order of the list.
-    let late = request("The Australian mill in Perth cost A$12. A pole cost $5.", &[FOLD, MONEY, COUNTRY]);
+    let late = request("The Australian mill cost A$12. In Perth a pole cost $5.", &[FOLD, MONEY, COUNTRY]);
     let (doc, _) = ask(&mut c, late).await;
     assert_eq!(money(&doc, "")[1], "$5 = 5 AUD (document 0.8)");
     s.stop().await;
@@ -463,12 +463,12 @@ async fn a_home_country_is_refused_for_the_amounts_of_a_stored_graph() {
 async fn the_names_of_each_country_are_in_the_typed_result() {
     let (s, mut c) = serve(None).await;
     for (text, dateline, names, origin) in [
-        ("Australians in Perth paid A$40. The Fed asks $65.", None, vec!["AU 2+0-0", "US 0+1-0"], ""),
-        ("PERTH, March 4 (Reuters) - Orex rose to A$14 from $9.", Some("AU"), vec!["AU 1+0-0"], "agency"),
+        ("Australians in Perth paid A$40. Perth and the Fed ask $65.", None, vec!["AU 3/2+0-0", "US 0/0+1-0"], ""),
+        ("PERTH, March 4 (Reuters) - Orex rose to A$14 from $9.", Some("AU"), vec!["AU 1/1+0-0"], "agency"),
         (
-            "PERTH, Australia - It rained in Auckland, Wellington and Hamilton. It cost $9.",
+            "PERTH, Australia - It rained in Dunedin, Auckland, Wellington and Hamilton. It cost $9.",
             None,
-            vec!["AU 1+0-0", "CA 0+0-1", "NZ 2+0-0"],
+            vec!["AU 2/1+0-0", "CA 0/0+0-1", "NZ 3/1+0-0"],
             "abroad",
         ),
         ("The shop asks $65.", None, vec![], ""),
@@ -500,7 +500,7 @@ async fn an_undecided_amount_says_why() {
         ("PERTH, Australia - It cost $4.", None, "foreign_dateline"),
         ("It cost $4 pesos.", home("AU"), "words"),
         ("It cost $4.", home("DE"), "home_country"),
-        ("Australians in Perth paid A$5 and $4.", least(written), "least_source"),
+        ("PERTH (Reuters) - It cost A$5 and $4.", least(written), "least_source"),
     ] {
         let ask_for = AnalyzePipelineRequest {
             money_currency: currency.clone(),
@@ -550,7 +550,7 @@ async fn a_stored_graph_gives_the_next_request_its_layers() {
 /// the countries, what decided a currency, and entities of another step.
 #[tokio::test]
 async fn each_stored_layer_is_read() {
-    const TEXT: &str = "27 January 2011. The Australian mill in Perth cost A$12. A pole cost $5.";
+    const TEXT: &str = "27 January 2011. The Australian mill cost A$12. In Perth a pole cost $5.";
     let (s, mut c) = serve(Some(RATES)).await;
     let next = |graph, steps: &[&str], money_conversion| AnalyzePipelineRequest {
         initial_graph: graph,

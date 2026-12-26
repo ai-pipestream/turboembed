@@ -135,6 +135,7 @@ fn country_evidence(evidence: &CountryEvidence) -> CountryEvidenceAnnotation {
     let counts = |names: &turbo_analysis_layers::CountryNames| CountryNameCounts {
         country_code: names.country.as_str().to_owned(),
         sure: names.sure,
+        sentences: names.sentences,
         doubtful: names.doubtful,
         left_out: names.left_out,
     };

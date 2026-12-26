@@ -20,13 +20,13 @@ fn evidence(dateline: Option<&str>, votes: &[CountryVote]) -> CountryEvidence {
     votes.iter().for_each(|&v| evidence.push(v));
     evidence.names = votes.iter().map(|v| names(v.country.as_str(), v.mentions, 0)).collect();
     if let Some(country) = evidence.dateline.filter(|&country| evidence.sure_names(country) == 0) {
-        evidence.names.push(CountryNames { country, sure: 1, doubtful: 0, left_out: 0 });
+        evidence.names.push(CountryNames { country, sure: 1, sentences: 1, doubtful: 0, left_out: 0 });
     }
     evidence
 }
 
 fn names(code: &str, sure: u32, doubtful: u32) -> CountryNames {
-    CountryNames { country: country(code), sure, doubtful, left_out: 0 }
+    CountryNames { country: country(code), sure, sentences: sure, doubtful, left_out: 0 }
 }
 
 /// A text that names these countries, each so often for sure and in doubt.
@@ -291,6 +291,17 @@ fn why(step: DocumentMoneyAnnotator, text: &str, evidence: Option<CountryEvidenc
         .last()
         .unwrap()
         .map_or_else(|| doc.get::<Money>().unwrap().currency.last().unwrap().to_string(), of)
+}
+
+/// The names have to be in two sentences, however many there are.
+#[test]
+fn the_country_of_the_written_currency_is_in_two_sentences() {
+    let text = "It cost C$5 and $900.";
+    let of = |sure, sentences| {
+        let names = vec![CountryNames { sentences, ..names("CA", sure, 0) }];
+        why(step(), text, Some(CountryEvidence { names, ..Default::default() }))
+    };
+    assert_eq!([of(9, 1), of(2, 1), of(2, 2), of(9, 2)], ["places", "places", "CAD", "CAD"]);
 }
 
 /// A currency that the words can say is taken from a home or the text, and not

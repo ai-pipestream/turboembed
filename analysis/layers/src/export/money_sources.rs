@@ -79,6 +79,7 @@ impl LayerCodec for CountryEvidence {
         for names in &self.names {
             w.str(names.country.as_str())?;
             w.u32(names.sure);
+            w.u32(names.sentences);
             w.u32(names.doubtful);
             w.u32(names.left_out);
         }
@@ -107,8 +108,9 @@ impl LayerCodec for CountryEvidence {
         evidence.international_agency = flag("an agency")?;
         evidence.foreign_dateline = flag("a foreign dateline")?;
         for _ in 0..r.usize()? {
-            let (country, sure, doubtful, left_out) = (get_country(&mut r)?, r.u32()?, r.u32()?, r.u32()?);
-            evidence.names.push(CountryNames { country, sure, doubtful, left_out });
+            let (country, sure) = (get_country(&mut r)?, r.u32()?);
+            let (sentences, doubtful, left_out) = (r.u32()?, r.u32()?, r.u32()?);
+            evidence.names.push(CountryNames { country, sure, sentences, doubtful, left_out });
         }
         done(&r, "country evidence")?;
         Ok(evidence)

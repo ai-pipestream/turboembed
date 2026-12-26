@@ -16,7 +16,7 @@ pub enum CurrencySource {
     Given,
     /// Another amount of the document that says its currency, where the names
     /// of the text agree: `A$50` once, and `$20` behind it, in a text that
-    /// names Australia twice and no other country with a dollar.
+    /// names Australia in two sentences and no other country with a dollar.
     Document,
     /// The place in the dateline the text starts with (`SYDNEY, Jan 27 -`).
     /// A guess: it is where a story was filed, and not whose money the story
@@ -92,8 +92,8 @@ pub enum Undecided {
     /// The text names or has a sign of this country, which has another currency
     /// with the sign.
     OtherCountry(RegionCode),
-    /// The text names the country of the written currency less than twice, or
-    /// another one as often.
+    /// The text names the country of the written currency in less than two
+    /// sentences, or another one as often.
     Places,
     /// The text or the caller says a currency, and by evidence weaker than the
     /// least source that was asked for.

@@ -10,7 +10,7 @@ use crate::agency::is_of_international_agency;
 use crate::country::{OnSpan, Reading, Sign, country_with_state, is_behind_first_name, signs};
 use crate::dateline::{Dateline, dateline, is_for_readers_abroad};
 use crate::geocode::{DEFAULT_LOCATION_TYPE, Locations};
-use crate::one_place::{Kind, is_one};
+use crate::sentences::Sentences;
 use crate::{BundledGazetteer, DocumentRegionAnnotator, Gazetteer, GeoResolution, Geocoder, PopulationPriorGeocoder};
 
 /// Writes the ballot of a [`DocumentRegionAnnotator`] and, as
@@ -55,46 +55,42 @@ struct AllNames {
     of: BTreeMap<RegionCode, CountryNames>,
     /// Those with a vote, and the place of the dateline.
     voted: HashSet<Span>,
-    /// The cities among the sure ones, without a state or a country behind
-    /// them.
-    cities: Vec<(Span, RegionCode)>,
+    /// The sure ones in the order of the text, each with whether it is the
+    /// name of a city alone.
+    sure: Vec<(Span, RegionCode, bool)>,
 }
 
 impl AllNames {
-    /// The names with a vote, which are in no order. `Perth, Australia` is
-    /// one name, since it says one place.
+    /// The names with a vote, which are in no order.
     fn of_votes(text: &str, reading: &Reading, mut votes: Vec<(Span, RegionCode)>) -> AllNames {
         votes.sort_unstable();
         let mut all = AllNames::default();
-        // The name before, its country and its kind.
-        let mut last: Option<(Span, RegionCode, Kind)> = None;
+        let mut before: Option<(Span, RegionCode)> = None;
         for (span, country) in votes {
             all.voted.insert(span);
-            let what = reading.on(text, span);
-            if what == OnSpan::None && is_family_name(text, span) {
+            let is_city = reading.on(text, span) == OnSpan::None;
+            if is_city && is_family_name(text, span) {
                 all.row(country).left_out += 1;
                 continue;
             }
-            let kind = Kind::of(text, span, what);
-            let same = last.is_some_and(|(before, of, its_kind)| {
-                let one =
-                    |between: &str| is_one(its_kind, between, kind) && !(is_dash(between) && starts_line(text, before));
-                of == country && (span.start < before.end || one(&text[before.end as usize..span.start as usize]))
-            });
-            let before = last.replace((span, country, kind));
-            if same {
-                all.cities.pop_if(|(city, _)| before.is_some_and(|(before, ..)| city.end == before.end));
+            // A name in another one.
+            let last = before.replace((span, country));
+            if last.is_some_and(|(before, of)| of == country && span.start < before.end) {
                 continue;
             }
             // That of a currency says nothing of where the text is from.
             if names_currency(&text[span.end as usize..]) {
                 all.doubt(country);
-            } else {
-                all.row(country).sure += 1;
-                if what == OnSpan::None {
-                    all.cities.push((span, country));
-                }
+                continue;
             }
+            // `Victoria, Canada`
+            if let Some((city, of, alone)) = all.sure.last_mut()
+                && *of == country
+                && text[city.end as usize..span.start as usize].trim() == ","
+            {
+                *alone = false;
+            }
+            all.sure.push((span, country, is_city));
         }
         all
     }
@@ -103,17 +99,27 @@ impl AllNames {
     /// `Victoria` in a text about Australia is not the one in Canada.
     /// The place of the dateline stays, since the text is from there.
     fn without_places_of(&mut self, first: RegionCode, text: &str, dateline: Option<Span>) {
-        for (span, country) in std::mem::take(&mut self.cities) {
-            if Some(span) != dateline && country != first && has_place(first, &text[span.range()]) {
-                let row = self.row(country);
-                row.sure -= 1;
-                row.left_out += 1;
-            }
+        let is_other = |&mut (span, country, is_city): &mut (Span, RegionCode, bool)| {
+            is_city && Some(span) != dateline && country != first && has_place(first, &text[span.range()])
+        };
+        let others: Vec<_> = self.sure.extract_if(.., is_other).collect();
+        for (_, country, _) in others {
+            self.row(country).left_out += 1;
+        }
+    }
+
+    /// Counts the sure names and their sentences.
+    fn count(&mut self, sentences: &Sentences) {
+        let mut seen = HashSet::new();
+        for (span, country, _) in std::mem::take(&mut self.sure) {
+            let row = self.row(country);
+            row.sure += 1;
+            row.sentences += u32::from(seen.insert((country, sentences.at(span.start))));
         }
     }
 
     fn row(&mut self, country: RegionCode) -> &mut CountryNames {
-        self.of.entry(country).or_insert(CountryNames { country, sure: 0, doubtful: 0, left_out: 0 })
+        self.of.entry(country).or_insert(CountryNames { country, sure: 0, sentences: 0, doubtful: 0, left_out: 0 })
     }
 
     fn doubt(&mut self, country: RegionCode) {
@@ -122,9 +128,13 @@ impl AllNames {
 
     /// The one country with the most sure names.
     fn first(&self) -> Option<RegionCode> {
-        let most = self.of.values().map(|names| names.sure).max().filter(|&most| most > 0)?;
-        let mut first = self.of.values().filter(|names| names.sure == most);
-        first.next().filter(|_| first.next().is_none()).map(|names| names.country)
+        let mut names: BTreeMap<RegionCode, usize> = BTreeMap::new();
+        for (_, country, _) in &self.sure {
+            *names.entry(*country).or_default() += 1;
+        }
+        let most = names.values().copied().max()?;
+        let mut first = names.into_iter().filter(|&(_, sure)| sure == most);
+        first.next().filter(|_| first.next().is_none()).map(|(country, _)| country)
     }
 }
 
@@ -133,17 +143,6 @@ impl AllNames {
 fn is_family_name(text: &str, span: Span) -> bool {
     let is_large = || cities().resolve(text, &[span]).is_ok_and(|found| found.iter().any(is_large));
     is_behind_first_name(text, span.start as usize) && !is_large()
-}
-
-fn is_dash(between: &str) -> bool {
-    ["-", "\u{2013}", "\u{2014}"].contains(&between.trim())
-}
-
-/// Whether the name on `span` starts its line, so that a dash behind it is that
-/// of a dateline (`SYDNEY - Australia won.`).
-fn starts_line(text: &str, span: Span) -> bool {
-    let before = text[..span.start as usize].trim_end_matches([' ', '\t']);
-    before.is_empty() || before.ends_with('\n')
 }
 
 /// The words behind a country or its people that make a currency of the two
@@ -190,12 +189,13 @@ impl Annotator for DocumentCountryAnnotator {
         if let (Some(place), Some(country)) = (place, country)
             && all.voted.insert(place)
         {
-            all.row(country).sure += 1;
+            all.sure.push((place, country, false));
         }
         if let Some(first) = all.first() {
             all.without_places_of(first, text, place);
         }
         doubtful(text, entities, &reading, &mut all);
+        all.count(&Sentences::of(text, found.map(|found| found.end)));
         let mut evidence = CountryEvidence {
             dateline: country,
             international_agency: is_of_international_agency(text),

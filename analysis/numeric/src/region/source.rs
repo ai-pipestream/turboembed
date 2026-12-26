@@ -59,10 +59,11 @@ const OTHER_SIGNS: [([u8; 2], char, Currency); 18] = [
     (*b"VG", '$', code(b"USD")),
 ];
 
-/// How many names of its own country a currency needs to be that of the bare
-/// amounts. One name is in every story of a foreign firm (`Canadian retailer
-/// Orex rose to C$142.10. Delve added $3.20.`).
-const LEAST_NAMES: u32 = 2;
+/// How many sentences have to name the country of a currency for this to be
+/// that of the bare amounts. One is in every story with a foreign price
+/// (`Canadian retailer Orex of Ottawa rose to C$142.10. Delve added $3.20.`),
+/// and it can say one place in two names.
+const LEAST_SENTENCES: u32 = 2;
 
 /// The currencies with the sign `$` that are no dollars.
 const PESOS: [Currency; 6] = [code(b"ARS"), code(b"CLP"), code(b"COP"), code(b"CUP"), code(b"MXN"), code(b"UYU")];
@@ -115,8 +116,8 @@ fn is_rival(sign: char, own: Currency, country: RegionCode) -> bool {
 }
 
 /// The currency `own` when the names of a text speak for it with a bare
-/// `sign`: they name its country twice, that one more than any other, and in no
-/// way another with the sign.
+/// `sign`: they name its country in two sentences and more often than any
+/// other, and in no way another with the sign.
 pub(super) fn spoken_for(evidence: &CountryEvidence, sign: char, own: Currency) -> Result<Currency, Undecided> {
     // The code of a currency starts with that of its country (`AUD`, `EGP`).
     // One of several countries (`XCD`) has none.
@@ -127,8 +128,9 @@ pub(super) fn spoken_for(evidence: &CountryEvidence, sign: char, own: Currency) 
     if let Some(rival) = rivals.min_by_key(|n| (Reverse(n.sure), Reverse(n.doubtful), n.country)) {
         return Err(Undecided::OtherCountry(rival.country));
     }
-    let sure = evidence.sure_names(country);
-    if sure >= LEAST_NAMES && others().all(|n| n.sure < sure) { Ok(own) } else { Err(Undecided::Places) }
+    let own_names = evidence.names.iter().find(|n| n.country == country && n.sentences >= LEAST_SENTENCES);
+    let is_first = own_names.is_some_and(|own| others().all(|n| n.sure < own.sure));
+    if is_first { Ok(own) } else { Err(Undecided::Places) }
 }
 
 /// Whether `currency` has the sign `$` and is no dollar.

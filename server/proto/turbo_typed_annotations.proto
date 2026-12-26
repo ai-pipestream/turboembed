@@ -869,9 +869,9 @@ enum CurrencySource
   CURRENCY_SOURCE_WRITTEN = 1;
   // The home country in the request.
   CURRENCY_SOURCE_GIVEN = 3;
-  // The currency is written elsewhere in the document, and the places it
+  // The currency is written elsewhere in the document, and the countries it
   // names agree: A$50 once and $20 behind it, in a text that names Australia
-  // in two places and shows no other country with a dollar.
+  // in two sentences and shows no other country with a dollar.
   CURRENCY_SOURCE_DOCUMENT = 2;
   // The place in the dateline of the text. A guess: it is where a story was
   // filed, and not whose money the story counts in.
@@ -917,8 +917,8 @@ enum CurrencyUndecided
   // The text names, or has a sign of, another country whose currency has the
   // sign. MoneyAnnotation.undecided_country has its code.
   CURRENCY_UNDECIDED_OTHER_COUNTRY = 10;
-  // The text names the country of the written currency less than twice, or
-  // another one as often.
+  // The text names the country of the written currency in less than two
+  // sentences, or another one as often.
   CURRENCY_UNDECIDED_PLACES = 11;
   // The text or the request says a currency, by evidence weaker than
   // MoneyCurrency.least_source.
@@ -1008,9 +1008,9 @@ message CountryEvidenceAnnotation
   bool international_agency = 2;
   // The countries the text names in any way, each once: all with a vote and
   // all with another sign. A bare $ gets the currency written with another
-  // amount only when the country of that currency has two sure names or more,
-  // more than any other country has, and no other country with a dollar has a
-  // name here, sure or doubtful.
+  // amount only when the country of that currency has sure names in two
+  // sentences or more, more of them than any other country has, and no other
+  // country with a dollar has a name here, sure or doubtful.
   repeated CountryNameCounts names = 3;
   // Whether the dateline gives the country with the place ("PERTH, Australia
   // -"), which a paper does for readers in another country. The bare $ of such
@@ -1023,9 +1023,8 @@ message CountryNameCounts
 {
   // An ISO 3166-1 alpha-2 code.
   string country_code = 1;
-  // The places in the text that say it is about the country: a name with a
-  // vote, or the place of the dateline. "Perth, Australia" and "the Australian
-  // city of Perth" are one each.
+  // The names in the text that say it is about the country: those with a vote,
+  // and the place of the dateline.
   uint32 sure = 2;
   // The other signs of the country: the name of its currency, a part of a
   // longer name ("U.S. Treasury"), a name that can be a person's, a short
@@ -1036,6 +1035,10 @@ message CountryNameCounts
   // that the country with the most names has too ("Victoria" in a text about
   // Australia, for Canada). A row can have these only.
   uint32 left_out = 4;
+  // How many sentences have one or more of the sure names. A headline and a
+  // dateline are a sentence each. One sentence can name one place twice
+  // ("Canberra, the Australian capital").
+  uint32 sentences = 5;
 }
 
 message QuantityAnnotation
