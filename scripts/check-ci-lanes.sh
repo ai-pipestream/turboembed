@@ -13,6 +13,12 @@ change_output() {
 # API and abandoned in needs.
 if jq -e '( .["backends-macos"].result | . == "cancelled" or . == "abandoned" )
           and .["backends-macos-abandoned"].result == "success"
+          and .["backends-macos-abandoned"].outputs.abandoned == "true"' <<< "$results" >/dev/null; then
+  echo "backends-macos: no hosted macOS runner took the first attempt, so nothing ran;" \
+    "the retry 40 minutes later ended $(jq -r '.["backends-macos-retry"].result' <<< "$results")"
+fi
+if jq -e '( .["backends-macos"].result | . == "cancelled" or . == "abandoned" )
+          and .["backends-macos-abandoned"].result == "success"
           and .["backends-macos-abandoned"].outputs.abandoned == "true"
           and .["backends-macos-retry"].result == "success"' <<< "$results" >/dev/null; then
   results=$(jq '.["backends-macos"].result = .["backends-macos-retry"].result' <<< "$results")

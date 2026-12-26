@@ -1,7 +1,13 @@
 name: ci
 
 on:
+  # Ready pull requests into main: a reviewed change going straight to
+  # main, or the pull request from develop. A draft runs no job here. Pull requests into develop run
+  # only the compile check in compile.yml; develop itself runs every lane
+  # on each push (develop.yml starts this workflow there by hand).
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   # The merge queue's run on the queued pull requests stacked on main.
   merge_group:
   # Heavy and eval lanes skipped on the merge queue run here every hour,
@@ -17,7 +23,9 @@ permissions:
 
 concurrency:
   group: ci-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'schedule-' || '' }}${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to develop also cancels the run on the older commit: the
+  # newer run covers it (develop.yml).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -42,8 +50,9 @@ env:
 # path-selected Linux backend checks. The Windows and macOS lanes run only
 # on the hourly run, where a break opens a tracked issue: hosted Windows
 # and macOS runners are the slowest to come, and no merge waits on them.
-# PRs run lint and tree checks plus tests selected by scripts/pr-tests.py.
-# The hourly run on main covers every CI lane.
+# Ready PRs into main run lint and tree checks plus tests selected by
+# scripts/pr-tests.py. The hourly run on main and every push to develop
+# cover every CI lane.
 # TURBO_CI_MERGE reserves runners for merge_group setup, lint,
 # bench-throughput, gate-tests and check. Without it setup stays hosted
 # and the other jobs use TURBO_CI_LINUX, the pool for hourly jobs.
@@ -63,10 +72,15 @@ env:
 # the hourly run and same-repository pull requests, so any free runner
 # takes the next of these jobs. Pull request lint, bench-throughput and
 # gate-tests then leave hosted Ubuntu too.
+#
+# Every step that only fetches a tool ends after ten minutes. It takes
+# seconds, and a download that stalls would otherwise hold its machine for
+# the six hours GitHub allows a job (bench/tests/tree/ci_tool_limits.rs).
 jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
   shortcuts:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     permissions:
       contents: read
@@ -106,6 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
           targets: aarch64-unknown-linux-gnu
@@ -121,6 +136,8 @@ jobs:
           TEST_SCRATCH=$(mktemp -d /tmp/turbo-tree-scratch.XXXXXX)
           scripts/test-in-scratch.sh cargo test --locked -p turbo-bench -p turbo-pins --test tree --no-fail-fast
           rmdir "$TEST_SCRATCH"
+      - name: Hailo header downloads are tried again, failing tests are not
+        run: scripts/hailo-host-ci-test.sh
       - name: Hailo session fixture with each supported SDK's headers
         run: bash scripts/hailo-host-ci.sh
       - name: repository-wide limit and identifier checks
@@ -141,6 +158,7 @@ jobs:
           scripts/report-device-nightly-test.sh
           scripts/check-device-nightly-freshness-test.sh
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: queued review guard (offline)
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
       - name: approval gate rules (offline)
@@ -238,6 +256,7 @@ jobs:
       # The SHA-256 is pinned here, from the v1.70.0 release, and checked on
       # every run, cache hit or not. Bump the version and the hashes together.
       - uses: ./.github/actions/setup-buf
+        timeout-minutes: 10
         with:
           version: 1.70.0
           sha256: |
@@ -274,6 +293,7 @@ jobs:
       # The demo page's Connect-ES code (docs/demo.md) is committed; it must
       # be what the protos generate with the pins in demo/web/package-lock.json.
       - uses: actions/setup-node@v4
+        timeout-minutes: 10
         with:
           node-version: "24.16.0"
       - name: generated TypeScript matches server/proto
@@ -283,11 +303,13 @@ jobs:
       - name: demo page builds and matches demo/static/app.js
         run: bash scripts/build-web.sh --check
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: proto-stubs
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
           distribution: corretto
           java-version: "17"
@@ -296,11 +318,13 @@ jobs:
       # against Gradle's published checksums, the open-source cache
       # provider, and only main saves.
       - uses: gradle/actions/setup-gradle@v6
+        timeout-minutes: 10
         with:
           cache-provider: basic
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       # uv provides the build Python and the oldest one the wheel declares.
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: package proto archive and verify Java and Python client stubs against turbo-kserve
         run: |
           cargo build --locked -p turbo-kserve
@@ -343,6 +367,7 @@ jobs:
           grep -q "^Unexpected build info: turbo_kserve_build_info{version=\"[^\"]*\",commit=\"$commit\"} 1$" "$RUNNER_TEMP/release-server.err"
           if [ -n "$(ls -A "$scratch")" ]; then echo "check-release-server.sh left files in its temporary directory"; exit 1; fi
       - uses: actions/setup-go@v6
+        timeout-minutes: 10
         with:
           go-version: '1.25.x'
           cache: false
@@ -434,6 +459,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -470,11 +496,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: shard-${{ matrix.shard }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: the shard's crates
         env:
           SELECTED: ${{ needs.changes.outputs.packages || '[]' }}
@@ -484,6 +512,7 @@ jobs:
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/ci-test-shard.py | tee -a "$GITHUB_ENV"
         shell: bash
       - uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-nextest
       # nextest runs the shard's test binaries side by side, where cargo
@@ -550,6 +579,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -575,10 +605,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-nextest
       # The feature tests below get a temp directory of their own, as the
@@ -708,6 +740,7 @@ jobs:
   # Windows CUDA watches crate manifests and build scripts under analysis/,
   # server/, bundle/ and trainer/. The hourly build runs all three lanes.
   changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.pr.outputs.packages }}
@@ -726,6 +759,7 @@ jobs:
       # Fail before dispatching builds. Compile the existing line-limit tests
       # on their own so generator and data table exemptions stay identical.
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: rustfmt
       - name: Rust source length and formatting
@@ -736,6 +770,7 @@ jobs:
       # uv brings the Python of the two steps below: this job runs on any
       # runner of the shared pool, and a runner image need not carry one.
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: test the PR selection rules
         if: github.event_name == 'pull_request' || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/pr-tests-test.py
@@ -796,6 +831,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
@@ -859,6 +895,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       # The key backends-macos has by its own name: both attempts of the
@@ -872,8 +909,8 @@ jobs:
 
   # A hosted macOS job can wait for a runner that never comes and be
   # cancelled after 15 minutes with no step run (#2399, #3104). Then, and
-  # only then, the lane runs once more, and check takes the second
-  # attempt's result. A first attempt that got a runner keeps its result.
+  # only then, the lane runs once more, 40 minutes later, and check takes
+  # the second attempt's result. A first attempt that got a runner keeps its result.
   backends-macos-abandoned:
     needs: backends-macos
     # The Jobs API can report cancelled while needs reports abandoned.
@@ -892,6 +929,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci-runner-abandoned.sh backends-macos | tee -a "$GITHUB_OUTPUT"
+      # A shortage of hosted macOS runners lasts hours, and an attempt made
+      # right after an abandoned one seldom gets a runner (release.yml waits
+      # the same way).
+      - name: give the hosted macOS runners time to come back
+        if: steps.probe.outputs.abandoned == 'true'
+        run: sleep 2400
 
   # The steps are backends-macos's, line for line
   # (scripts/check-ci-lanes-test.sh compares them).
@@ -904,6 +947,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       # The key backends-macos has by its own name: both attempts of the
@@ -926,11 +970,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: java-jni
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
           distribution: corretto
           java-version: "21"
@@ -941,6 +987,7 @@ jobs:
       # Gradle step resolves through clients/gradle/central-mirror.init.gradle:
       # Maven Central rate-limits these runners (HTTP 429).
       - uses: gradle/actions/setup-gradle@v6
+        timeout-minutes: 10
         with:
           cache-provider: basic
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
@@ -957,6 +1004,7 @@ jobs:
         working-directory: clients
         run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-grpc:build
       - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
           distribution: corretto
           java-version: "25"
@@ -977,10 +1025,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-nextest
       # Model-free sentence conformance remains required. OpenNLP model
@@ -1007,6 +1057,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -1017,6 +1068,7 @@ jobs:
       - name: the potion-base-2M bundle, from its pinned files
         run: cargo run -q --release -p turbo-bundle -- make minishlab/potion-base-2M .potion/upstream .potion/bundle
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: Model2Vec at its pinned commit, in a Python 3.12 environment
         run: |
           uv venv --managed-python --python 3.12 "$RUNNER_TEMP/model2vec-golden"
@@ -1047,6 +1099,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: gate-tests
@@ -1069,7 +1122,8 @@ jobs:
   # passes. Every other run, and every pull request run that is not
   # cancelled, gets a runner here whatever its lanes concluded.
   check:
-    if: "!cancelled() || github.event_name != 'pull_request'"
+    # A draft runs no lane, so its check does not run either.
+    if: "(!cancelled() || github.event_name != 'pull_request') && !github.event.pull_request.draft"
     needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
     # Without TURBO_CI_POOL, keep the final result off the runners that
     # build PR test suites.
@@ -1081,11 +1135,13 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: bash scripts/check-ci-lanes.sh "$RESULTS" "$GITHUB_EVENT_NAME"
 
-  # On a failed hourly run on main, open or comment on a tracked issue.
+  # On a failed hourly run on main, or a failed full run on develop, open
+  # or comment on a tracked issue for that branch. A develop run cancelled
+  # by a newer push reports nothing.
   # Failures are treated as real breaks, never as flakes. A green run
   # closes the tracked issue with that run as its evidence.
   report-main-hourly:
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && (needs.check.result == 'failure' || needs.check.result == 'success')
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' && !cancelled()) && (needs.check.result == 'failure' || needs.check.result == 'success')
     needs: [check]
     runs-on: ubuntu-24.04
     permissions:
@@ -1099,9 +1155,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHECK_RESULT: ${{ needs.check.result }}
-        run: scripts/report-main-hourly.sh "$CHECK_RESULT"
+          BRANCH: ${{ github.ref_name }}
+        run: scripts/report-main-hourly.sh "$CHECK_RESULT" "$BRANCH"
       - name: file, comment on or close overdue nightly device suite issues
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/check-device-nightly-freshness.sh
@@ -1127,6 +1184,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -1172,6 +1230,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-shard-${{ matrix.shard }}
@@ -1206,6 +1265,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-fuzz
@@ -1230,6 +1290,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-core
@@ -1271,6 +1332,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2

@@ -5,8 +5,9 @@
 //! on the device by the range write (`turbo_embed_write_ranges`), its
 //! first piece under WORD_POOLING_FIRST, the mean of its pieces under
 //! WORD_POOLING_MEAN. A word the tokenizer gives no piece is read as the
-//! unknown piece; a word of more pieces than a row holds keeps the first
-//! row's worth. A head that mixes the encoder's last layers reads each
+//! unknown piece, or as the pad piece when the tokenizer has no unknown
+//! one; a word of more pieces than a row holds keeps the first row's
+//! worth. A head that mixes the encoder's last layers reads each
 //! word at each of them (`turbo_embed_write_layer_ranges`), as features
 //! `[taps, words, hidden]`. The session runs on the cpu backend.
 
@@ -230,13 +231,14 @@ impl Words {
         self.taps
     }
 
-    /// A word's pieces as a row holds them: the unknown piece for none,
-    /// the first row's worth of many.
+    /// A word's pieces as a row holds them: the unknown piece for none
+    /// (the pad piece when the tokenizer has no unknown one), the first
+    /// row's worth of many.
     fn pieces(&self, word: &str) -> Result<Vec<i32>> {
         let (mut ids, mut spans) = (Vec::new(), Vec::new());
         self.tokenizer.encode_spans(word, BARE, &mut ids, &mut spans)?;
         if ids.is_empty() {
-            ids.push(self.tokenizer.unk_id);
+            ids.push(self.tokenizer.empty_word_id());
         }
         ids.truncate(self.width);
         Ok(ids)
