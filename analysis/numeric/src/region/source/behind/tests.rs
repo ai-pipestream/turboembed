@@ -111,6 +111,7 @@ fn a_currency_before_another_word_is_not_sure() {
         ("He has $2 million in US dollars and euros.", "USD?"),
         ("He has $2 million in US dollars and a hat.", "USD?"),
         ("He has $2 million in US dollars for it.", "USD"),
+        ("He has $20 US dollars and a hat.", "USD"),
         ("It is a $20 US in-house test.", "USD?"),
         ("It costs $20 US & up.", "USD?"),
         ("It costs $20 NZ, he said.", "NZD?"),
