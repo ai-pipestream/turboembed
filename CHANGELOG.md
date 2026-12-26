@@ -1369,7 +1369,10 @@ In what a release holds:
   by their ending (`Storgatan 5`, `Østergade 12`, `Karl Johans gate 22`,
   `Hämeenkatu 12 A 4`), Polish ones after `ul.`, `al.` or `pl.` (`ul. Długa
   7 m. 4`), and Czech ones with a postal code or a word for an address
-  (`Václavské náměstí 1, 110 00 Praha`) (#5075).
+  (`Václavské náměstí 1, 110 00 Praha`) (#5075). A square written `pl.`
+  needs a sign of an address next to it (`przy pl. Zbawiciela 1`, `Adres
+  zamieszkania:`, a flat or a postal code), because `pl.` is "for example"
+  in Hungarian (`pl. Boeing 747`).
 - On a bundle without a token split head, the part-of-speech (`pos` and
   `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
   `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a

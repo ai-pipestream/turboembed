@@ -2,6 +2,8 @@
 //!
 //! Polish has the kind of street before the name, mostly shortened: `ul.
 //! Marszałkowska 12`, `al. Jerozolimskie 44`, `przy ul. Długiej 7 m. 4`.
+//! `pl.` is a square, and in Hungarian `például`, "for example" (`pl. Boeing
+//! 747`), so a square needs a sign of an address next to it.
 //! Czech often leaves it out, and `Vinohradská 12` alone could be anything,
 //! so a Czech address needs a postal code after the number or a word for an
 //! address before the name; only `ulice` and `ulica` name a street
@@ -33,6 +35,34 @@ const KINDS: [&str; 13] = [
     "aleje",
     "alejach",
     "alej\u{119}",
+];
+/// Words right before a square that is an address: where something is
+/// (`przy pl. Zbawiciela 1`), and where somebody lives or has a seat (`Adres
+/// zamieszkania: pl. Wolności 7`).
+const AT_A_SQUARE: [&str; 23] = [
+    "przy",
+    "na",
+    "w",
+    "we",
+    "z",
+    "ze",
+    "do",
+    "od",
+    "obok",
+    "ko\u{142}o",
+    "pod",
+    "nad",
+    "zam",
+    "zamieszka\u{142}y",
+    "zamieszka\u{142}a",
+    "zamieszkania",
+    "zameldowania",
+    "korespondencyjny",
+    "siedziba",
+    "siedziby",
+    "siedzib\u{105}",
+    "mieszka",
+    "mieszkam",
 ];
 /// Titles inside a Polish name (`ul. gen. Andersa 5`).
 const TITLES: [&str; 12] =
@@ -251,7 +281,8 @@ pub(super) fn find(text: &str, start: usize, at: usize) -> Option<(usize, usize)
     let number = house(text, start)?;
     let polish = polish(text, at);
     let (from, sign) = polish.map(|from| (from, Sign::Street)).or_else(|| czech(text, at))?;
-    let end = polish.and_then(|_| flat(text, number)).unwrap_or(number);
+    let flat = polish.and_then(|_| flat(text, number));
+    let end = flat.unwrap_or(number);
     let coded = match postal_code(text, end) {
         Some(Code::ThreeTwo | Code::TwoThree) => true,
         // `120 00` without its space: many countries write five digits.
@@ -259,6 +290,27 @@ pub(super) fn find(text: &str, start: usize, at: usize) -> Option<(usize, usize)
         _ => false,
     };
     let counted = || like_a_year(&text[start..number]) || !counts_nothing(text, end, &GOES_ON);
-    let sure = sign == Sign::Street || called_an_address(text, from);
+    // `pl. Boeing 747` is an example in Hungarian.
+    let square = polish.is_some() && text[from..].get(..3).is_some_and(|kind| kind.eq_ignore_ascii_case("pl."));
+    let shown = || {
+        let before = words_before(&text[..from], 1);
+        flat.is_some() || before.first().is_some_and(|w| is_one_of(w, &AT_A_SQUARE)) || code_near(text, from, end)
+    };
+    let sure = (sign == Sign::Street && (!square || shown())) || called_an_address(text, from);
     (coded || (sure && !counted())).then_some((from, end))
+}
+
+/// Whether a Polish postal code stands on the line before the address from
+/// `from` to `end` (`00-950 Warszawa, pl. Bankowy 3/5`) or starts the next
+/// line, as an address in lines has it.
+fn code_near(text: &str, from: usize, end: usize) -> bool {
+    let code = |b: &[u8]| matches!(b, [a, b, b'-', c, d, e, ..] if [a, b, c, d, e].iter().all(|x| x.is_ascii_digit()));
+    // A city and a comma stand between, so the code is not far.
+    let b = text.as_bytes();
+    let line = b[from.saturating_sub(48)..from].rsplit(|c| *c == b'\n').next().unwrap_or_default();
+    let alone = |i: usize| !(i > 0 && line[i - 1].is_ascii_digit()) && !line.get(i + 6).is_some_and(u8::is_ascii_digit);
+    let before = (0..line.len()).any(|i| code(&line[i..]) && alone(i));
+    let below = text[end..].strip_prefix(',').unwrap_or(&text[end..]);
+    let below = below.strip_prefix('\r').unwrap_or(below).strip_prefix('\n');
+    before || below.is_some_and(|l| code(l.as_bytes()))
 }

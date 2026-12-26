@@ -1387,7 +1387,14 @@ to a trained head.
     or `ulica`, `aleja` and `plac` in the cases a sentence uses, then one to
     four capitalized words, `i` between two of them, and the number (`ul.
     Długa 7 m. 4`, `al. Jerozolimskie 44`, `ul. 3 Maja 5`, `ul. Żwirki i
-    Wigury 5`). A flat after `m.` or `lok.` belongs to the address.
+    Wigury 5`). A flat after `m.` or `lok.` belongs to the address. `pl.`
+    is also `például` ("for example") in Hungarian (`pl. Boeing 747`), so a
+    square written `pl.` needs one of these: right before it a word such as
+    `przy`, `na`, `z` or `do`, one for where somebody lives or has a seat
+    (`zam.`, `Adres zamieszkania:`, `Siedziba:`) or a word for an address;
+    a flat; or a Polish postal code on its line or at the start of the next
+    (`00-950 Warszawa, pl. Bankowy 3/5`). `pl. Zbawiciela 1` alone is not
+    read; `plac` in full needs none of them.
   - Czech and Slovak: a name before or after `ulice` or `ulica`
     (`Hlavná ulica 12`). These need a postal code and a city after the number
     (`Václavské náměstí 1, 110 00 Praha`) or a word such as `adrese` before
