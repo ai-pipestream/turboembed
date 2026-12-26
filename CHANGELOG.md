@@ -1405,9 +1405,9 @@ In what a release holds:
   model failed too. `turbo-kserve` therefore answered 503 for that model
   until it was restarted. A run that fails now releases the configured
   model, which brings its frames back, and the next run configures it
-  again. While a Hailo-8 is silent each run on it fails after a second,
-  and the first one after it answers again works (docs/hailo.md,
-  Sessions) (#5022).
+  again. While a Hailo-8 is silent each run on it and each load fails after
+  a second, and the first one after it answers again works (docs/hailo.md,
+  Sessions) (#5022, #5070).
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over
@@ -1484,6 +1484,11 @@ In what a release holds:
   session gauges count their core encoder sessions, and queue depth
   counts documents charged to the device during package work
   (docs/kserve.md, docs/grpc.md) (#2916).
+- A GLiNER package with a HEF opens on a Hailo without `max_seq`: the
+  session takes the HEF's window, and GLiNER packs its windows to that
+  length. The load was refused with `TURBO_E_UNSUPPORTED_OPTION` when the
+  package's own sequence was longer than the HEF's (docs/gliner.md)
+  (#2923).
 - `/metrics` reports `turbo_kserve_device_poisoned_package_sessions`:
   the loaded GLiNER and GLiNER2 core encoder sessions on each device
   whose run lock was poisoned by a run that panicked. Such a session

@@ -99,8 +99,11 @@ and fails with the limit named.
 ## On a device and in the server
 
 `turbo-kserve` serves GLiREL packages (`glirel.json`) from a single `--model`
-`bundle=` path or `LoadBundle` across CPU, CUDA, Level Zero, Metal and Hailo
-when `encoder-bundle/` and `encoder-seal.json` are present. Legacy packages
+`bundle=` path or `LoadBundle` across CPU, CUDA, Level Zero and Metal
+when `encoder-bundle/` and `encoder-seal.json` are present. A Hailo also
+needs the encoder compiled to a HEF. No GLiREL encoder has one yet and none
+has run there, so `device=hailo[:N]` is refused with
+`TURBO_E_UNSUPPORTED_OPTION` naming the backend. Legacy packages
 without `encoder-bundle/` run on the CPU encoder at F32 (`device=cpu` or
 `device=select`) and refuse any explicit non-CPU device with
 `TURBO_E_UNSUPPORTED_OPTION`. See

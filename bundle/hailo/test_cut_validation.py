@@ -1,5 +1,8 @@
 """Run in the pinned DFC image: python -m unittest test_cut_validation."""
 
+import contextlib
+import inspect
+import io
 import json
 import os
 import sys
@@ -12,13 +15,15 @@ from unittest import mock
 import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
+from onnxsim import simplify
 from tokenizers import Tokenizer, models, pre_tokenizers
 
 import onnxruntime as ort
 
 import hef_compile
+import outliers
 from hef_compile import MASKED, SCORE_ROOM, bias_queries, check_cut, classifier_input, frames, hidden_output, with_score_room
-from test_outliers import Encoder, frames as random_frames, run
+from test_outliers import Encoder, feeds, frames as random_frames, run
 
 
 def graph(path, values, cut):
@@ -225,7 +230,7 @@ class CalibrationFrames(unittest.TestCase):
         encoder, count = Encoder().model(), 8
         scores = [n.input[0] for n in encoder.graph.node if n.op_type == "Softmax"]
         others = [o for n in encoder.graph.node for o in n.output if o not in scores]
-        got = run(encoder, scores + others, *with_score_room(*random_frames(count, 1)))
+        got = run(encoder, scores + others, feeds(*with_score_room(*random_frames(count, 1))))
         self.assertEqual(len(scores), 2)
         for x in got[len(scores):]:
             np.testing.assert_allclose(x[count:], x[:count], rtol=1e-4, atol=1e-4)
@@ -234,31 +239,37 @@ class CalibrationFrames(unittest.TestCase):
             np.testing.assert_allclose(best[count:], best[:count] - SCORE_ROOM, atol=1e-4)
 
 
-def attention_export(path, words, hidden=4):
-    """An export with one attention head over the word embeddings, reading
-    ids and a mask as a BERT export does."""
+def one_block_export(path, words, hidden=4, neurons=12):
+    """An export with one encoder block over the word embeddings, reading ids
+    and a mask as a BERT export does: an attention with one head, then a
+    feed-forward block with more neurons than --outliers split takes out."""
     rng = np.random.default_rng(3)
-    table = lambda name, value, kind=np.float32: numpy_helper.from_array(np.asarray(value, kind), name)
-    node = lambda op, inputs, output, **more: helper.make_node(op, inputs, [output], output, **more)
-    nodes = [
-        node("Gather", ["words", "input_ids"], "rows"),
-        node("Cast", ["attention_mask"], "kept", to=TensorProto.FLOAT),
-        node("Sub", ["one", "kept"], "dropped"),
-        node("Mul", ["dropped", "masked"], "flat"),
-        node("Unsqueeze", ["flat", "head_and_query"], "bias"),
-        node("Unsqueeze", ["rows", "head"], "values"),
-        node("MatMul", ["values", "query"], "queries"),
-        node("Transpose", ["values"], "keys", perm=[0, 1, 3, 2]),
-        node("MatMul", ["queries", "keys"], "scores"),
-        node("Add", ["scores", "bias"], "masked_scores"),
-        node("Softmax", ["masked_scores"], "shares", axis=-1),
-        node("MatMul", ["shares", "values"], "context"),
-        node("Squeeze", ["context", "head"], "mixed"),
-        node("Add", ["mixed", "rows"], "last_hidden_state"),
-    ]
-    tables = [table("words", rng.normal(0, 1, (words, hidden))), table("one", 1), table("masked", MASKED),
-              table("query", rng.normal(0, 1, (hidden, hidden))), table("head", [1], np.int64),
-              table("head_and_query", [1, 2], np.int64)]
+    nodes, tables = [], []
+
+    def table(name, value, kind=np.float32):
+        tables.append(numpy_helper.from_array(np.asarray(value, kind), name))
+        return name
+
+    def node(op, inputs, output, **more):
+        nodes.append(helper.make_node(op, inputs, [output], output, **more))
+        return output
+
+    def dense(x, name, *shape):
+        return node("MatMul", [x, table(name, rng.normal(0, 1, shape))], f"by_{name}")
+
+    rows = node("Gather", [table("words", rng.normal(0, 1, (words, hidden))), "input_ids"], "rows")
+    kept = node("Cast", ["attention_mask"], "kept", to=TensorProto.FLOAT)
+    dropped = node("Mul", [node("Sub", [table("one", 1), kept], "dropped"), table("masked", MASKED)], "flat")
+    bias = node("Unsqueeze", [dropped, table("head_and_query", [1, 2], np.int64)], "bias")
+    head = table("head", [1], np.int64)
+    q, k, v = (node("Unsqueeze", [dense(rows, name, hidden, hidden), head], f"one_{name}") for name in ("query", "key", "value"))
+    scores = node("MatMul", [q, node("Transpose", [k], "keys", perm=[0, 1, 3, 2])], "scores")
+    shares = node("Softmax", [node("Add", [scores, bias], "masked_scores")], "shares", axis=-1)
+    mixed = node("Squeeze", [node("MatMul", [shares, v], "context"), head], "mixed")
+    state = node("Add", [mixed, rows], "after_attention")
+    inner = node("Add", [dense(state, "first", hidden, neurons), table("first_bias", rng.normal(0, 1, neurons))], "neurons")
+    block = node("Add", [dense(node("Relu", [inner], "active"), "second", neurons, hidden), table("second_bias", rng.normal(0, 1, hidden))], "block")
+    node("Add", [block, state], "last_hidden_state")
     ids = [helper.make_tensor_value_info(n, TensorProto.INT64, [1, "seq"]) for n in ("input_ids", "attention_mask")]
     states = helper.make_tensor_value_info("last_hidden_state", TensorProto.FLOAT, [1, "seq", hidden])
     model = helper.make_model(helper.make_graph(nodes, "export", ids, [states], tables),
@@ -268,28 +279,39 @@ def attention_export(path, words, hidden=4):
     onnx.save(model, path)
 
 
+def at_16_bits(layers):
+    return [f"quantization_param({layer}, precision_mode=a16_w16)" for layer in layers]
+
+
 class WhatTheCompilerGets(unittest.TestCase):
     """The script from its arguments to its report, with stand-ins for the
     compiler's modules that keep what they are given."""
 
-    def test_the_compiler_gets_every_frame_twice_and_the_report_says_so(self):
-        self.addCleanup(Path("/tmp/cut.onnx").unlink, missing_ok=True)  # the script's own, left for its container
-        given = {}
+    def compile(self, *more, failures=()):
+        """What each run of the compiler was given, and the report's settings.
+        The first runs end with these failures."""
+        runs, failures = [], list(failures)
 
         class Runner:
             def __init__(self, hw_arch):
-                given["target"] = hw_arch
+                self.given = {"target": hw_arch}
+                runs.append(self.given)
 
             def translate_onnx_model(self, path, name, net_input_format):
-                pass
+                self.given["graph"] = onnx.load(path).graph
+
+            def get_hn_dict(self):
+                return {"layers": {f"encoder/{n.name}": {"original_names": [n.name]} for n in self.given["graph"].node}}
 
             def load_model_script(self, script):
-                given["script"] = script
+                self.given["script"] = script.splitlines()
 
             def optimize(self, inputs):
-                given.update(inputs)
+                self.given.update(inputs)
 
             def compile(self):
+                if failures:
+                    raise RuntimeError(failures.pop(0))
                 return b"a HEF"
 
         dims = SimpleNamespace(BATCH="b", WIDTH="w", CHANNELS="c", GROUPS="g")
@@ -301,25 +323,67 @@ class WhatTheCompilerGets(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             at = lambda name: str(Path(directory) / name)
-            attention_export(at("export.onnx"), 3)
+            one_block_export(at("export.onnx"), 3)
             tok = Tokenizer(models.WordLevel({"[PAD]": 0, "a": 1, "b": 2}, unk_token="[PAD]"))
             tok.pre_tokenizer = pre_tokenizers.Whitespace()
             tok.save(at("tokenizer.json"))
             Path(at("texts.jsonl")).write_text("".join(json.dumps({"text": t}) + "\n" for t in ("b a", "a a b", "b")))
             arguments = ["hef_compile.py", at("export.onnx"), at("model.hef"), at("report.json"), "--tokenizer", at("tokenizer.json"),
-                         "--calibration", at("texts.jsonl"), "--target", "hailo10h", "--seq", "4", "--heads", "1"]
+                         "--calibration", at("texts.jsonl"), "--target", "hailo10h", "--seq", "4", "--heads", "1", *more]
             with mock.patch.dict(sys.modules, modules), mock.patch.dict(os.environ), mock.patch.object(sys, "argv", arguments):
                 hef_compile.main()
             self.assertEqual(Path(at("model.hef")).read_bytes(), b"a HEF")
             settings = json.loads(Path(at("report.json")).read_text())["settings"]
+        self.assertEqual(settings[-len(runs[-1]["script"]):], runs[-1]["script"])
+        return runs, settings
+
+    def test_the_compiler_gets_every_frame_twice_and_the_report_says_so(self):
+        [given], settings = self.compile()
         rows, bias = given["encoder/input_layer1"], given["encoder/input_layer2"]
         self.assertEqual((rows.shape, bias.shape), ((6, 1, 4, 4), (6, 1, 1, 4)))
         np.testing.assert_array_equal(rows[3:], rows[:3])
         np.testing.assert_array_equal(bias[:3, 0, 0], [[0, 0, MASKED, MASKED], [0, 0, 0, MASKED], [0, MASKED, MASKED, MASKED]])
         np.testing.assert_array_equal(bias[3:], np.where(bias[:3] == 0, -SCORE_ROOM, MASKED))
-        self.assertIn("calibset_size=6)", given["script"])
-        for row in ("calibration_texts=3", f"score_room={SCORE_ROOM!r}", "bias_queries=1", "seq=4"):
+        self.assertIn("calibset_size=6)", given["script"][0])
+        self.assertEqual(given["script"], [line.format(calibset=6) for line in hef_compile.MODEL_SCRIPT])
+        for row in ("calibration_texts=3", f"score_room={SCORE_ROOM!r}", "bias_queries=1", "seq=4", "outliers=keep", "a16=", "compiler_optimization=default"):
             self.assertIn(row, settings)
+
+    @unittest.skipIf("gemm_fusion_backend" in inspect.signature(simplify).parameters,
+                     "this onnxsim writes a dense layer as a Gemm, the image's does not")
+    def test_a_split_reaches_the_graph_and_the_script_the_compiler_gets(self):
+        def small(graph):
+            return sorted(tuple(t.dims) for t in graph.initializer if outliers.NEURONS in t.dims and len(t.dims) == 2)
+
+        [plain], _ = self.compile()
+        [given], settings = self.compile("--outliers", "split")
+        self.assertEqual(small(plain["graph"]), [])
+        self.assertEqual(small(given["graph"]), [(4, outliers.NEURONS), (outliers.NEURONS, 4)])
+        # The normalizations, both residual adds, and the path's two tables and its add.
+        path = [n.name for n in given["graph"].node if n.op_type in ("MatMul", "Add") and "/outliers/" in n.name and not n.name.endswith("/in/Add")]
+        self.assertEqual(len(path), 3)
+        wide = ["{normalization*}", *(n.rpartition("/")[2] for n in [*path, "after_attention", "last_hidden_state"])]
+        self.assertCountEqual(given["script"][len(hef_compile.MODEL_SCRIPT):], at_16_bits(wide))
+        self.assertIn("outliers=split", settings)
+
+    def test_the_kinds_kept_at_16_bits_and_the_long_search_reach_the_script(self):
+        [given], settings = self.compile("--a16", "ew_add,normalization", "--compiler-optimization", "max")
+        self.assertEqual(given["script"][len(hef_compile.MODEL_SCRIPT):],
+                         [*at_16_bits(["{ew_add*}", "{normalization*}"]), "performance_param(compiler_optimization_level=max)"])
+        for row in ("a16=ew_add,normalization", "compiler_optimization=max", "outliers=keep"):
+            self.assertIn(row, settings)
+
+    def test_a_graph_without_a_context_order_is_compiled_again_in_buckets(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            (first, second), _ = self.compile("--compiler-optimization", "max", failures=[f"no: {hef_compile.PARTITION_ERROR}, sorry"])
+        self.assertIn("compiling again", said.getvalue())
+        self.assertEqual(second["script"], [*first["script"], hef_compile.CONTEXT_BUCKETS])
+        for tensor in "encoder/input_layer1", "encoder/input_layer2":
+            np.testing.assert_array_equal(second[tensor], first[tensor])
+
+    def test_any_other_failure_of_the_compiler_ends_the_script(self):
+        with self.assertRaisesRegex(RuntimeError, "out of memory"):
+            self.compile(failures=["out of memory"])
 
     def test_the_room_covers_the_lowest_scores_measured(self):
         # Over 899 words and short texts, no query's best score was more than

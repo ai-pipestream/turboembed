@@ -15,7 +15,7 @@
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
-use turbo_analysis_embed::encoder::{RunFailure, RunGate, SessionRunStatus, SessionRuns};
+use turbo_analysis_embed::encoder::{RANGE_PER_TOKEN, RunFailure, RunGate, SessionRunStatus, SessionRuns};
 use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
 
 use crate::{
@@ -100,9 +100,9 @@ impl Table {
 
     /// The captured bundle on the device `o` names, a run of up to
     /// `o.max_batch` rows (0 is one row) of up to `o.max_seq` tokens (0 is
-    /// the bundle's), and the encoder's shape as the CPU encoder takes it,
-    /// its longest sequence the session's. The core refuses a `max_batch`
-    /// or `max_seq` over the bundle's.
+    /// the loaded artifact's), and the encoder's shape as the CPU encoder
+    /// takes it, its longest sequence the session's. The core refuses a
+    /// `max_batch` or `max_seq` over the artifact's.
     pub(crate) fn open(
         snapshot: &BundleSnapshot,
         o: &EncoderOptions,
@@ -118,13 +118,14 @@ impl Table {
         };
         let mut eo = o.clone();
         eo.max_batch = o.max_batch.max(1);
-        let seq = match (o.max_seq, &bundle.manifest.embed) {
-            (0, Some(e)) => e.max_seq,
-            (s, _) => s,
-        };
         // A range a prompt or word, each a token of its row: at most the
-        // row's tokens, for each row of a run.
-        eo.max_ranges = ((MAX_LABELS + MAX_TOKENS) as u32).min(seq.max(1)).saturating_mul(eo.max_batch);
+        // row's tokens, for each row of a run. With no max_seq asked for
+        // the window is the artifact's, and a HEF's is shorter than the
+        // bundle's.
+        eo.max_ranges = match o.max_seq {
+            0 => RANGE_PER_TOKEN,
+            seq => ((MAX_LABELS + MAX_TOKENS) as u32).min(seq).saturating_mul(eo.max_batch),
+        };
         let encoder = Encoder::open_package_from_bundle(snapshot, &eo, verified)?;
         let info = encoder.info().clone();
         let artifact_sha256 = turbo::backend::cstr(&encoder.model_info().artifact_sha256);

@@ -23,7 +23,7 @@ fn bundle() -> PathBuf {
 }
 
 fn required() -> Option<&'static str> {
-    turbo_pins::device_required(&["cuda", "levelzero", "metal"])
+    turbo_pins::device_required(&["cuda", "levelzero", "metal", "hailo"])
 }
 
 fn options() -> EncoderOptions {
@@ -226,6 +226,53 @@ fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
     let external_err =
         Manifest::open_on(&pkg, &bundle(), &o).err().expect("external loader must check the native weights digest");
     assert!(external_err.contains("deberta weights SHA-256 mismatch"), "{external_err}");
+}
+
+/// On a Hailo (TURBO_TEST_DEVICE=hailo): a package without a HEF, and one
+/// whose HEFs are for other chips, are refused and run nowhere else. Each
+/// refusal says what every artifact lacks.
+#[test]
+#[ignore = "needs a Hailo; see docs/hailo.md"]
+fn a_package_without_a_hef_for_the_chip_is_refused() {
+    let o = options();
+    let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-no-hef-{}", std::process::id())));
+    let (native, _) = write_fixture_package(&pkg);
+    let weights = std::fs::read(pkg.join("encoder/weights.safetensors")).unwrap();
+    let source = (&*native.source_repository, &*native.source_revision, &*native.source_license);
+    turbo_bundle::deberta::write_core_bundle(&native.config, &weights, &spm(), source, &pkg).unwrap();
+    let refused = || {
+        let e = Manifest::open_package_on(&pkg, &o).err().expect("a package with no HEF for this chip");
+        assert_eq!(e.code, turbo::status::UNSUPPORTED_OPTION, "{e:?}");
+        println!("{}", e.message);
+        e.message
+    };
+    let none = refused();
+    assert!(none.contains("has no hailo"), "{none}");
+    let chip = none.split_once("the hailo backend on ").and_then(|(_, m)| m.split_once(" loads")).unwrap().0;
+
+    let core = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(core.join("manifest.json")).unwrap()).unwrap();
+    manifest.as_object_mut().unwrap().remove("files");
+    std::fs::create_dir(core.join("hailo")).unwrap();
+    let others: Vec<_> = ["hailo8", "hailo8l", "hailo10h"].into_iter().filter(|&t| t != chip).collect();
+    assert_eq!(others.len(), 2, "{chip}");
+    let weights = manifest["artifacts"][0]["name"].clone();
+    for target in &others {
+        let file = format!("hailo/{target}.hef");
+        std::fs::write(core.join(&file), target).unwrap();
+        manifest["artifacts"].as_array_mut().unwrap().push(serde_json::json!({
+            "name": format!("hef-{target}"), "format": "FORMAT_HEF", "files": [file], "backends": ["hailo"],
+            "target": target, "fixed_seq": 32, "fixed_batch": 1, "compute_dtype": "DTYPE_I8",
+            "graph_input": "INPUT_EMBEDDINGS", "graph_output": "OUTPUT_HIDDEN_STATES", "host_weights": weights,
+        }));
+    }
+    turbo_bundle::seal::seal_manifest(manifest, &core).unwrap();
+    turbo::deberta::package::write_package_seal(&pkg).unwrap();
+    let wrong = refused();
+    for target in others {
+        assert!(wrong.contains(&format!("hef-{target}: target {target} is not this device's {chip}")), "{wrong}");
+    }
 }
 
 fn flip_one_tensor_and_reseal(core_bundle: &Path, tensor_name: &str) {
