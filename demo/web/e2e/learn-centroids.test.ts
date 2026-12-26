@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Locator, type Page } from "playwright";
 import { counter, LESSON, LESSON_TEXT, lesson, marks, narration, open, run, scrolled, scrubber, seek, still, verdicts } from "./centroids-page.js";
-import { oneTableStop } from "./lesson-page.js";
+import { byHand, oneTableStop } from "./lesson-page.js";
 
 const BASE = process.env.TURBO_E2E_URL ?? "http://127.0.0.1:8080";
 const SHOTS = process.env.TURBO_E2E_SHOTS ?? "";
@@ -260,6 +260,14 @@ test("the temperature changes only the probabilities, and the threshold takes la
   }
 });
 
+// The counter changes at once. A new dot joins the globe on the first
+// animation frame with positive elapsed time, even after a seek.
+async function showNewSentences(first: Locator): Promise<void> {
+  await seek(first, FRAMES - 1);
+  const rows = await first.locator("table.turbo-verdicts tr:has(td)").count();
+  await first.locator('.turbo-globe svg g.dot[aria-label^="Text "]').nth(rows - 1).waitFor({ state: "attached" });
+}
+
 test("pointing at a row lights its dot, a dot reached with Tab reads its sentence, and the globe turns by drag and by keys", async () => {
   const browser = await chromium.launch();
   try {
@@ -268,7 +276,7 @@ test("pointing at a row lights its dot, a dot reached with Tab reads its sentenc
     const { first } = await lesson(page, BASE);
     await run(first);
     // On the last frame every new sentence has its dot.
-    await seek(first, FRAMES - 1);
+    await showNewSentences(first);
     const pointed = first.locator(".turbo-stage .turbo-pointed");
     // Where Run was pressed the mouse may have a row under it once the page has scrolled.
     await page.mouse.move(1, 1);
@@ -459,6 +467,38 @@ test("the k-means block plays a seed the reader types, refuses one that is not w
   }
 });
 
+test("a row chosen before its dot arrives stays lit as the dot comes in", async () => {
+  const browser = await chromium.launch();
+  try {
+    const errors: string[] = [];
+    const page = await open(browser, { width: 1280, height: 900 }, errors);
+    const { first } = await lesson(page, BASE);
+    await run(first);
+    await page.mouse.move(1, 1);
+    // Stop on the regions, then take the step that adds the first new sentence.
+    await seek(first, 5);
+    await still(first);
+    const advance = await byHand(first);
+    await first.locator("div.turbo-scroll:has(> table.turbo-verdicts)").focus();
+    await page.keyboard.press("ArrowDown");
+    const dot = first.locator('.turbo-globe svg g.dot[aria-label^="Text 1:"]');
+    const row = first.locator("table.turbo-verdicts tr:has(td)").first();
+    const line = first.locator(".turbo-stage .turbo-pointed");
+    const reads = (await line.textContent()) ?? "";
+    assert.ok(reads.startsWith('Text 1: "'));
+    assert.equal(await row.getAttribute("class"), "lit");
+    assert.equal(await dot.count(), 0);
+    await advance(32);
+    assert.equal(await dot.getAttribute("aria-label"), reads);
+    assert.equal(await first.locator(".turbo-globe svg g.dot.lit").count(), 1);
+    assert.ok(await dot.evaluate((g) => g.classList.contains("lit")));
+    assert.equal(await row.getAttribute("class"), "lit");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("the table of new sentences and the table of clusters are each one Tab stop whose arrow keys walk the rows, lighting each row's dot", async () => {
   const browser = await chromium.launch();
   try {
@@ -466,7 +506,7 @@ test("the table of new sentences and the table of clusters are each one Tab stop
     const page = await open(browser, { width: 1280, height: 900 }, errors);
     const { first, kmeans } = await lesson(page, BASE);
     await run(first);
-    await seek(first, FRAMES - 1);
+    await showNewSentences(first);
     const box = first.locator("div.turbo-scroll:has(> table.turbo-verdicts)");
     await oneTableStop(page, box, "new sentences");
     const line = first.locator(".turbo-stage .turbo-pointed");
