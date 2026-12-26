@@ -336,13 +336,13 @@ fn the_reason_is_the_servers_words_after_its_last_colon_and_a_difference_is_foun
 /// No test can change the processor: the rule is held on invented lengths.
 #[test]
 fn the_lessons_count_stands_in_for_this_machines_by_the_rule() {
-    assert_eq!(graph_size(11591, 37, 30), 11584);
-    assert_eq!(graph_size(11591, 37, 37), 11591);
-    assert_eq!(graph_size(11591, 37, 52), 11606);
+    assert_eq!(graph_size(11617, 37, 30), 11610);
+    assert_eq!(graph_size(11617, 37, 37), 11617);
+    assert_eq!(graph_size(11617, 37, 52), 11632);
     let out =
-        "Sent 11606 bytes. The server read 9 layers and 1 view and sent back 11606 bytes: every byte is the same.\n";
+        "Sent 11632 bytes. The server read 9 layers and 1 view and sent back 11632 bytes: every byte is the same.\n";
     assert_eq!(
-        as_the_lesson(out, 11606, 11591),
-        "Sent 11591 bytes. The server read 9 layers and 1 view and sent back 11591 bytes: every byte is the same.\n"
+        as_the_lesson(out, 11632, 11617),
+        "Sent 11617 bytes. The server read 9 layers and 1 view and sent back 11617 bytes: every byte is the same.\n"
     );
 }

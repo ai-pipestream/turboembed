@@ -121,7 +121,7 @@ beside the document, and send them back when you want to ask something
 new about it.
 
 The line over the first picture says how many bytes your graph has.
-On the machine this lesson was written on it is 11,591. Yours may be a
+On the machine this lesson was written on it is 11,617. Yours may be a
 few bytes longer or shorter, for a reason that comes up below. Every
 other number on this page is the same on every machine.
 
@@ -325,7 +325,7 @@ call, prints the layers and saves the graph in the file named by
 `--save`:
 
 ```text
-9 layers over 378 bytes of text: 207 annotations. The graph is 11591 bytes.
+9 layers over 378 bytes of text: 207 annotations. The graph is 11617 bytes.
 
 layer                           written by                    annotations  made from
 turbo:structure                 turbo-structure:blocks                  9  turbo:view
@@ -338,7 +338,7 @@ turbo:chunks                    turbo:chunker                           4  turbo
 turbo:levels                    turbo:level-builder                     7  turbo:view, turbo:sentences, turbo:chunks, turbo:structure
 turbo:embeddings<turbo:chunks>  turbo:chunk-vectors                     4  turbo:subwords, turbo:chunks
 
-Saved 11591 bytes as journey.graph.
+Saved 11617 bytes as journey.graph.
 ```
 
 `turbo:view` in the last column is the text itself. The count of the
@@ -354,7 +354,7 @@ cargo run -p turbo-manual-examples --example roundtrip -- \
 ```
 
 ```text
-Sent 11591 bytes. The server read 9 layers and 1 view and sent back 11591 bytes: every byte is the same.
+Sent 11617 bytes. The server read 9 layers and 1 view and sent back 11617 bytes: every byte is the same.
 ```
 
 The [export program](../examples/export.rs) reads the same file and

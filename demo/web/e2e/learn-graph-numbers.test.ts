@@ -222,10 +222,10 @@ test("the lesson's rule for the graph's size, held on invented lengths, since no
   const shorter = stated("bytes long, your graph is ", " bytes shorter.");
   assert.equal(graphSize(LESSON_TOTAL, LESSON_NAME, example), LESSON_TOTAL - shorter, "the lesson's own example");
   assert.equal(graphSize(LESSON_TOTAL, LESSON_NAME, LESSON_NAME), LESSON_TOTAL);
-  assert.equal(graphSize(11591, 37, 30), 11584);
-  assert.equal(graphSize(11591, 37, 52), 11606);
-  assert.equal(asTheLesson("The graph is 11606 bytes.\n\nSaved 11606 bytes as journey.graph.\n", 11606, 11591), "The graph is 11591 bytes.\n\nSaved 11591 bytes as journey.graph.\n");
-  assert.equal(asTheLesson("378 bytes of text", 11606, 11591), "378 bytes of text");
+  assert.equal(graphSize(11617, 37, 30), 11610);
+  assert.equal(graphSize(11617, 37, 52), 11632);
+  assert.equal(asTheLesson("The graph is 11632 bytes.\n\nSaved 11632 bytes as journey.graph.\n", 11632, 11617), "The graph is 11617 bytes.\n\nSaved 11617 bytes as journey.graph.\n");
+  assert.equal(asTheLesson("378 bytes of text", 11632, 11617), "378 bytes of text");
 });
 
 // ---------------------------------------------------------------------
@@ -379,7 +379,7 @@ test("Why it is called a graph: the chunks were made from the sentences, the sub
 test("The graph as bytes: the graph is the lesson's size by the lesson's rule for this machine's processor, sent and back byte for byte; the receipt's result_id is their SHA-256; a second run gives the same bytes", { skip: !BUNDLES }, async () => {
   await onLesson(async (page, { graph, roundtrip }, stack) => {
     const { complete, file } = await graphRun(page, graph);
-    says("The line over the first picture says how many bytes your graph has. On the machine this lesson was written on it is 11,591. Yours may be a few bytes longer or shorter, for a reason that comes up below.");
+    says("The line over the first picture says how many bytes your graph has. On the machine this lesson was written on it is 11,617. Yours may be a few bytes longer or shorter, for a reason that comes up below.");
     assert.equal(await lessonTotalFor(stack, complete.graph), LESSON_TOTAL);
     const n = grouped(file.length);
     assert.ok((await note(graph)).endsWith(`The graph is ${n} bytes.`), await note(graph));
@@ -710,7 +710,7 @@ test("Where to go next: pointing at a part of the strip shows where its bytes st
     await page.mouse.move(1, 1);
     // A byte in the third layer's record and one in the subwords' body are refused, each for its own reason; one in the tokens' body is taken.
     const reasons: string[] = [];
-    for (const at of [3300, 4500]) {
+    for (const at of [3300, 4526]) {
       await change(roundtrip).fill(String(at));
       await refused(roundtrip, errors);
       reasons.push((await roundtrip.locator(".tp-message").textContent()) ?? "");

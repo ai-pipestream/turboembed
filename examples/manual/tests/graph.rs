@@ -500,14 +500,14 @@ fn the_size_rule_moves_the_graph_by_the_difference_of_the_names() {
     );
     assert_eq!(graph_size(total, name, example), total - shorter, "the lesson's own example");
     assert_eq!(graph_size(total, name, name), total);
-    assert_eq!(graph_size(11591, 37, 30), 11584);
-    assert_eq!(graph_size(11591, 37, 52), 11606);
-    let out = "9 layers over 378 bytes of text: 207 annotations. The graph is 11584 bytes.\n\nSaved 11584 bytes as journey.graph.\n";
+    assert_eq!(graph_size(11617, 37, 30), 11610);
+    assert_eq!(graph_size(11617, 37, 52), 11632);
+    let out = "9 layers over 378 bytes of text: 207 annotations. The graph is 11610 bytes.\n\nSaved 11610 bytes as journey.graph.\n";
     assert_eq!(
-        as_the_lesson(out, 11584, 11591),
-        "9 layers over 378 bytes of text: 207 annotations. The graph is 11591 bytes.\n\nSaved 11591 bytes as journey.graph.\n"
+        as_the_lesson(out, 11610, 11617),
+        "9 layers over 378 bytes of text: 207 annotations. The graph is 11617 bytes.\n\nSaved 11617 bytes as journey.graph.\n"
     );
-    assert_eq!(as_the_lesson(out, 11591, 11591), out);
+    assert_eq!(as_the_lesson(out, 11617, 11617), out);
 }
 
 #[test]
