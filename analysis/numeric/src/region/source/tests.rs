@@ -34,10 +34,15 @@ fn marks(text: &str) -> Vec<String> {
     read(text).1.into_iter().map(name).collect()
 }
 
-/// The currency the amounts of `text` with one say a bare `$` is in, too.
+/// The currency the amounts of `text` with one say a bare `$` is in, too, and US
+/// dollars where they say these only.
 fn dollars(text: &str) -> String {
     let (money, marks) = read(text);
-    Shown::of(text, &money, &marks).carried('$').map_or(String::new(), |c| c.to_string())
+    match Shown::of(text, &money, &marks).carried('$') {
+        Ok(currency) => currency.to_string(),
+        Err(Undecided::OnlyUsDollars) => "USD".into(),
+        Err(_) => String::new(),
+    }
 }
 
 /// The bare amounts of `text` that are another one again, each with the
@@ -213,7 +218,7 @@ fn amounts_that_agree_say_the_currency_of_the_bare_ones() {
         ("EUR15 billion and $20.", ""),
         // `R$` is a sign of its own.
         ("R$50 and $20.", ""),
-        ("A$50 and A$60.", ""),
+        ("A$50 and A$60.", "AUD"),
         ("$50 and $60.", ""),
         // Two currencies, or a bare one before the first.
         ("A$50, NZ$60 and $20.", ""),
@@ -516,6 +521,6 @@ fn many_amounts_are_read_quickly() {
     let start = std::time::Instant::now();
     let (money, marks) = read(&text);
     let shown = Shown::of(&text, &money, &marks);
-    assert_eq!((shown.carried('$'), shown.again.len()), (None, 0));
+    assert_eq!((shown.carried('$'), shown.again.len()), (Err(Undecided::WrittenDisagree), 0));
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }

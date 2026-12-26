@@ -6,7 +6,7 @@ use std::any::TypeId;
 
 use turbo_analysis::{Annotator, Ix, Key, KeyId, Layer, Span};
 use turbo_analysis_layers::{
-    CONVERTED_MONEY, ConversionDate, CountryEvidence, Money, MoneyRates, MoneySources, RegionCode, Regions,
+    CONVERTED_MONEY, ConversionDate, CountryEvidence, Money, MoneyRates, MoneySources, RegionCode, Regions, Undecided,
 };
 use turbo_geo::{DocumentCountryAnnotator, REGION_MARGIN};
 use turbo_numeric::{DocumentMoneyAnnotator, DocumentMoneyConverter, EcbRates};
@@ -15,8 +15,8 @@ use super::{ProjectionCx, build_layer};
 use crate::progressive::currency_source_to_wire;
 use crate::proto::result::typed_annotation::Value;
 use crate::proto::result::{
-    CountryEvidenceAnnotation, CountryNameCounts, MoneyAnnotation, MoneyRatesAnnotation, RegionVote, TypedAnnotation,
-    TypedLayer,
+    CountryEvidenceAnnotation, CountryNameCounts, CurrencyUndecided, MoneyAnnotation, MoneyRatesAnnotation, RegionVote,
+    TypedAnnotation, TypedLayer,
 };
 
 pub(super) fn project_money_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> Option<TypedLayer> {
@@ -88,6 +88,7 @@ fn project_money(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
             let ix = Ix::new(i as u32);
             let source = source(l.spans.get(ix));
             let rate = rates.filter(|r| i < r.rows());
+            let undecided = source.and_then(|(s, at)| s.undecided[at]);
             TypedAnnotation {
                 spans: cx.project_spans(&l.spans, ix),
                 probability: None,
@@ -104,6 +105,8 @@ fn project_money(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
                     rate_date: rate.map(|r| r.published[i].to_string()),
                     currency_confidence: source.map(|(s, at)| s.confidence[at]),
                     currency_mentions: source.map(|(s, at)| s.mentions[at]).filter(|&names| names > 0),
+                    undecided: undecided.map(|why| undecided_to_wire(why) as i32),
+                    undecided_country: undecided.and_then(Undecided::country).map(|c| c.as_str().to_owned()),
                 })),
             }
         };
@@ -111,16 +114,35 @@ fn project_money(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
     })
 }
 
+fn undecided_to_wire(why: Undecided) -> CurrencyUndecided {
+    match why {
+        Undecided::Words => CurrencyUndecided::Words,
+        Undecided::SaidTwice => CurrencyUndecided::SaidTwice,
+        Undecided::Agency => CurrencyUndecided::Agency,
+        Undecided::ForeignDateline => CurrencyUndecided::ForeignDateline,
+        Undecided::HomeCountry => CurrencyUndecided::HomeCountry,
+        Undecided::NoneWritten => CurrencyUndecided::NoneWritten,
+        Undecided::WrittenDisagree => CurrencyUndecided::WrittenDisagree,
+        Undecided::OnlyUsDollars => CurrencyUndecided::OnlyUsDollars,
+        Undecided::BareFirst => CurrencyUndecided::BareFirst,
+        Undecided::OtherCountry(_) => CurrencyUndecided::OtherCountry,
+        Undecided::Places => CurrencyUndecided::Places,
+        Undecided::LeastSource => CurrencyUndecided::LeastSource,
+    }
+}
+
 fn country_evidence(evidence: &CountryEvidence) -> CountryEvidenceAnnotation {
     let counts = |names: &turbo_analysis_layers::CountryNames| CountryNameCounts {
         country_code: names.country.as_str().to_owned(),
         sure: names.sure,
         doubtful: names.doubtful,
+        left_out: names.left_out,
     };
     CountryEvidenceAnnotation {
         dateline_country: evidence.dateline.map(|country| country.as_str().to_owned()),
         international_agency: evidence.international_agency,
         names: evidence.names.iter().map(counts).collect(),
+        foreign_dateline: evidence.foreign_dateline,
     }
 }
 
@@ -139,5 +161,7 @@ fn money_rates(rates: &MoneyRates) -> MoneyRatesAnnotation {
         without_rate: rates.without_rate,
         left_out: rates.left_out,
         without_date: rates.without_date,
+        least_source: currency_source_to_wire(rates.least) as i32,
+        least_deciding_source: rates.least_deciding.map(|least| currency_source_to_wire(least) as i32),
     }
 }

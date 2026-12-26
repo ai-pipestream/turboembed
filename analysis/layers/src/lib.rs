@@ -47,7 +47,7 @@ pub use matches::Matches;
 pub use modality::{DeonticKind, EpistemicStatus, Modality, ModalityTag, Polarity as ModalityPolarity};
 pub use money::{CONVERTED_MONEY, Currency, Money, MoneyMention};
 pub use money_rates::{ConversionDate, MoneyRates};
-pub use money_sources::{CurrencySource, MoneySources};
+pub use money_sources::{CurrencySource, MoneySources, Undecided};
 pub use numbers::{DecimalRef, Multiplier, NumberMention, NumberNotation, Numbers, ScaleMarker};
 pub use ordinals::{OrdinalBase, OrdinalMention, Ordinals};
 pub use pii::{

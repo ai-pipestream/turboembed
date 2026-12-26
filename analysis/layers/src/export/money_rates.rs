@@ -1,6 +1,7 @@
+use super::money_sources::get_source;
 use super::temporal::{get_date, put_date};
 use super::*;
-use crate::{ConversionDate, MoneyRates};
+use crate::{ConversionDate, CurrencySource, MoneyRates};
 
 fn get_currency(r: &mut Reader<'_>) -> Result<Currency, ExportError> {
     let code = r.string()?;
@@ -23,6 +24,11 @@ impl LayerCodec for MoneyRates {
         w.u32(self.without_rate);
         w.u32(self.left_out);
         w.u32(self.without_date);
+        w.str(self.least.name())?;
+        w.u8(u8::from(self.least_deciding.is_some()));
+        if let Some(least) = self.least_deciding {
+            w.str(least.name())?;
+        }
         w.usize(self.rows())?;
         for from in &self.from {
             w.str(from.as_str())?;
@@ -45,10 +51,16 @@ impl LayerCodec for MoneyRates {
             3 => ConversionDate::Published(get_date(&mut r)?),
             tag => return Err(malformed(format!("a conversion date tag of {tag}"))),
         };
-        let mut rates = MoneyRates::new(target, as_of);
+        let mut rates = MoneyRates::new(target, as_of, CurrencySource::Default);
         rates.without_rate = r.u32()?;
         rates.left_out = r.u32()?;
         rates.without_date = r.u32()?;
+        rates.least = get_source(&mut r)?;
+        rates.least_deciding = match r.u8()? {
+            0 => None,
+            1 => Some(get_source(&mut r)?),
+            tag => return Err(malformed(format!("a tag of {tag} for a source"))),
+        };
         for _ in 0..r.usize()? {
             rates.from.push(get_currency(&mut r)?);
         }

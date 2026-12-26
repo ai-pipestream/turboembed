@@ -540,6 +540,7 @@ fn the_evidence_and_the_sources_cross_the_document_graph() {
         assert_eq!(back.get::<CountryEvidence>().unwrap(), doc.get::<CountryEvidence>().unwrap());
         let (a, b) = (doc.get::<MoneySources>().unwrap(), back.get::<MoneySources>().unwrap());
         assert_eq!((&a.source, &a.confidence, &a.mentions), (&b.source, &b.confidence, &b.mentions));
+        assert_eq!((&a.undecided, a.least), (&b.undecided, b.least));
         // A body that ends early or goes on is refused.
         for layer in ["turbo:country-evidence", "turbo:money-sources"] {
             let at = graph.layers.iter().position(|l| l.layer == layer).unwrap();

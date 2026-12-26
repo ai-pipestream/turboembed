@@ -61,6 +61,7 @@ fn run_counted(money: DocumentMoneyAnnotator, converter: Converter, text: &str) 
     let back = import(&export(&doc, &codecs).unwrap(), &codecs).unwrap();
     let back = back.get::<MoneyRates>().unwrap();
     assert_eq!((back.left_out, back.without_date), (rates.left_out, rates.without_date));
+    assert_eq!((back.least, back.least_deciding), (rates.least, rates.least_deciding));
     (amounts.collect(), rates.clone())
 }
 
@@ -196,6 +197,11 @@ fn an_amount_whose_currency_is_a_guess_is_left_out_unless_asked_for() {
     // step, the amount says it or nothing does.
     let (rows, rates) = convert(to("AUD"), "13 July 2026. The bridge cost $700, 7 AUD and 700 dollars.");
     assert_eq!((rows, rates.left_out), (vec!["7 AUD @ 1 of 2026-07-13".into()], 2));
+    assert_eq!((rates.least, rates.least_deciding), (CurrencySource::Document, None));
+    // The two that the caller asks for are in the record.
+    let (least, deciding) = (CurrencySource::Default, CurrencySource::Vote);
+    let rates = run_counted(money().with_least_source(deciding), to("AUD").with_least_source(least), bare).1;
+    assert_eq!((rates.least, rates.least_deciding), (least, Some(deciding)));
     // In a document without a date too.
     assert_eq!(run_decided(money(), to("AUD"), "The bridge cost $700."), (vec![], 1));
 }

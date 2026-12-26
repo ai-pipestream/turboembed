@@ -6,8 +6,8 @@ use tokio_stream::StreamExt as _;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;
 use turbo_kserve::proto::result::typed_annotation::Value;
 use turbo_kserve::proto::result::{
-    AnalyzePipelineRequest, CurrencySource, MoneyConversion, MoneyCurrency, MoneyRatesAnnotation, OffsetMode,
-    TypedAnnotation, TypedDocumentResult, TypedLayer, TypedResultOptions,
+    AnalyzePipelineRequest, CurrencySource, CurrencyUndecided, MoneyConversion, MoneyCurrency, MoneyRatesAnnotation,
+    OffsetMode, TypedAnnotation, TypedDocumentResult, TypedLayer, TypedResultOptions,
 };
 use turbo_kserve::results::typed::round_trip_typed_document;
 use turbo_kserve::{Serve, Server};
@@ -117,16 +117,21 @@ pub(crate) fn votes(doc: &TypedDocumentResult) -> Vec<String> {
 }
 
 /// What the text says of its country: the country of the dateline, the names of
-/// each as `country sure+doubtful`, and whether an international agency wrote
-/// it.
-pub(crate) fn evidence(doc: &TypedDocumentResult) -> (Option<String>, Vec<String>, bool) {
+/// each as `country sure+doubtful-left out`, and what it says of its origin.
+pub(crate) fn evidence(doc: &TypedDocumentResult) -> (Option<String>, Vec<String>, &'static str) {
     let [TypedAnnotation { value: Some(Value::CountryEvidence(e)), .. }] =
         &layer(doc, "turbo:country-evidence", "").annotations[..]
     else {
         panic!("no evidence")
     };
-    let names = e.names.iter().map(|n| format!("{} {}+{}", n.country_code, n.sure, n.doubtful));
-    (e.dateline_country.clone(), names.collect(), e.international_agency)
+    let names = e.names.iter().map(|n| format!("{} {}+{}-{}", n.country_code, n.sure, n.doubtful, n.left_out));
+    let origin = match (e.international_agency, e.foreign_dateline) {
+        (false, false) => "",
+        (true, false) => "agency",
+        (false, true) => "abroad",
+        (true, true) => "agency abroad",
+    };
+    (e.dateline_country.clone(), names.collect(), origin)
 }
 
 /// Each amount as `words = amount currency (source confidence mentions)`,
@@ -147,6 +152,18 @@ pub(crate) fn money(doc: &TypedDocumentResult, instance: &str) -> Vec<String> {
         out
     };
     layer(doc, "turbo:money", instance).annotations.iter().map(row).collect()
+}
+
+/// Why the currency of each undecided amount is open, with the other country.
+pub(crate) fn reasons(doc: &TypedDocumentResult, instance: &str) -> Vec<String> {
+    let row = |row: &TypedAnnotation| {
+        let Some(Value::Money(m)) = &row.value else { panic!("no amount: {row:?}") };
+        assert_eq!(m.undecided.is_some(), m.currency_source == Some(CurrencySource::Default as i32), "{m:?}");
+        let why = CurrencyUndecided::try_from(m.undecided?).unwrap().as_str_name();
+        let why = why.trim_start_matches("CURRENCY_UNDECIDED_").to_lowercase();
+        Some(m.undecided_country.as_ref().map_or(why.clone(), |country| format!("{why} {country}")))
+    };
+    layer(doc, "turbo:money", instance).annotations.iter().filter_map(row).collect()
 }
 
 pub(crate) fn converted(doc: &TypedDocumentResult) -> Vec<String> {

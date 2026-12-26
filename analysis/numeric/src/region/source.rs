@@ -7,10 +7,11 @@ mod said;
 #[cfg(test)]
 mod tests;
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 
 use turbo_analysis::{Ix, Span};
-use turbo_analysis_layers::{CountryEvidence, Currency, Money, RegionCode};
+use turbo_analysis_layers::{CountryEvidence, Currency, Money, RegionCode, Undecided};
 
 use self::again::{Amount, said_again};
 use self::behind::{behind, said_behind, starts_with_dollars};
@@ -110,18 +111,21 @@ fn is_rival(sign: char, own: Currency, country: RegionCode) -> bool {
     currency_in(sign, country).is_some_and(|other| other != own && (!is_peso(other) || is_peso(own)))
 }
 
-/// Whether the names of a text speak for the currency `own` with a bare
+/// The currency `own` when the names of a text speak for it with a bare
 /// `sign`: they name its country twice, that one more than any other, and in no
-/// way another with the sign. They never do for US dollars: a text that writes
-/// `US$` has a `$` that is something else.
-pub(super) fn is_from(evidence: &CountryEvidence, sign: char, own: Currency) -> bool {
+/// way another with the sign.
+pub(super) fn spoken_for(evidence: &CountryEvidence, sign: char, own: Currency) -> Result<Currency, Undecided> {
     // The code of a currency starts with that of its country (`AUD`, `EGP`).
     // One of several countries (`XCD`) has none.
-    let country = own.as_str().get(..2).and_then(|code| RegionCode::parse(code).ok());
-    let Some(country) = country.filter(|_| own != code(b"USD")) else { return false };
-    let sure = evidence.sure_names(country);
+    let country = own.as_str().get(..2).and_then(|code| RegionCode::parse(code).ok()).ok_or(Undecided::Places)?;
     let others = || evidence.names.iter().filter(|n| n.country != country && n.is_shown());
-    sure >= LEAST_NAMES && others().all(|n| n.sure < sure && !is_rival(sign, own, n.country))
+    let rivals = others().filter(|n| is_rival(sign, own, n.country));
+    // The one the text names most, and the first by its code.
+    if let Some(rival) = rivals.min_by_key(|n| (Reverse(n.sure), Reverse(n.doubtful), n.country)) {
+        return Err(Undecided::OtherCountry(rival.country));
+    }
+    let sure = evidence.sure_names(country);
+    if sure >= LEAST_NAMES && others().all(|n| n.sure < sure) { Ok(own) } else { Err(Undecided::Places) }
 }
 
 /// Whether `currency` has the sign `$` and is no dollar.
@@ -264,19 +268,34 @@ impl Shown {
         said.collect()
     }
 
-    /// The one currency that the bare amounts with `sign` are in, too.
+    /// The one currency that the bare amounts with `sign` are in, too, or why
+    /// there is none.
     ///
     /// A text says the currency with the first amount and leaves it out
     /// behind it. So all that say one with this sign have to say the same,
     /// and no bare amount comes before the first of them. One that is the
     /// same amount again in another currency shows that the text does not
-    /// leave this currency out.
-    pub(super) fn carried(&self, sign: char) -> Option<Currency> {
+    /// leave this currency out. US dollars are none: a text that writes `US$`
+    /// has a `$` that is something else.
+    pub(super) fn carried(&self, sign: char) -> Result<Currency, Undecided> {
         let mut said = self.said.iter().filter(|s| shares(sign, s.1));
-        let &(first, currency) = said.next()?;
+        let &(first, currency) = said.next().ok_or(Undecided::NoneWritten)?;
+        if said.any(|s| s.1 != currency) {
+            return Err(Undecided::WrittenDisagree);
+        }
+        if currency == code(b"USD") {
+            return Err(Undecided::OnlyUsDollars);
+        }
+        if self.again.iter().any(|a| a.1 == currency) {
+            return Err(Undecided::SaidTwice);
+        }
         let mut bare = self.bare.iter().filter(|b| b.2 == sign);
-        let agree = said.all(|s| s.1 == currency) && bare.next().is_some_and(|b| b.0.start > first.start);
-        (agree && !self.again.iter().any(|a| a.1 == currency)).then_some(currency)
+        if bare.next().is_some_and(|b| b.0.start < first.start) { Err(Undecided::BareFirst) } else { Ok(currency) }
+    }
+
+    /// Whether the amount in `row` is another one again.
+    pub(super) fn is_again(&self, row: usize) -> bool {
+        self.again.iter().any(|a| a.0 == row)
     }
 
     /// Whether the amount in `row` is one of `currency` said again, and so
