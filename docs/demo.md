@@ -1048,10 +1048,11 @@ with and without the flag.
 
 `scripts/e2e-web.sh` runs the page itself in a browser: it builds both
 binaries, starts the server on the CPU with `testdata/tiny-bert-bundle`
-at each tier and `testdata/tiny-modernbert-bundle`, starts the demo in
-front of it, and runs each file in `demo/web/e2e` under Node, one file
-at a time, with Playwright driving Chromium. Nothing is stubbed here
-either: every call the page makes goes through the demo to the server.
+at each tier, `testdata/tiny-modernbert-bundle` and the exchange rates of
+`examples/manual/ecb-rates.csv`, starts the demo in front of it, and
+runs each file in `demo/web/e2e` under Node, one file at a time, with
+Playwright driving Chromium. Nothing is stubbed here either: every call
+the page makes goes through the demo to the server.
 
 - Each tab at 1280 and 390 pixels wide, after the first thing a visitor
   does there (Embed, Run, Analyze, or the lists a tab reads when it

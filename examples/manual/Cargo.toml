@@ -128,6 +128,10 @@ name = "models"
 path = "../../manual/examples/models.rs"
 
 [[example]]
+name = "money"
+path = "../../manual/examples/money.rs"
+
+[[example]]
 name = "tiers"
 path = "../../manual/examples/tiers.rs"
 
@@ -152,6 +156,8 @@ turbo-analysis-layers = { path = "../../analysis/layers" }
 tokio = { version = "1", features = ["test-util"] }
 # The checks example's sums are held to the library's own check digits.
 turbo-pii = { path = "../../analysis/pii" }
+# The money example's server converts at the rates of the lesson's file.
+turbo-numeric = { path = "../../analysis/numeric" }
 turbo-kserve = { path = "../../server" }
 turbo-manual = { path = "../../turbo-manual" }
 # The library's own centroids, scoring and k-means trainer: the centroids

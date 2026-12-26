@@ -1,0 +1,383 @@
+// The lesson "The currency behind a dollar sign" in a real browser: what
+// each run sends, what the page says of the article and of the three
+// short texts, frame by frame and number by number, and that each change
+// that the lesson tells the reader to make has the effect that it says.
+// The numbers in the lesson's own words are held to the server in
+// examples/manual/tests/money.rs. How the picture moves is in
+// learn-money-picture.test.ts, and money-page.ts has what both share.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chromium, type Locator } from "playwright";
+import { asked, boxes, calls, counter, failedWith, firstScreen, frameCount, htmlTable, narrations, open, openLesson, options, outsideBlocks, press, run, seek, shownCommand, status, typedCommand, widths } from "./lesson-page.js";
+import { BASE, board, coins, CONVERTED, DESK, DOCUMENT, LESSON, notes, onLesson, PATH, rowsOf, runWith, shown, SIGN, tableBox, targets, textOf, type Shown } from "./money-page.js";
+import { Stack } from "./stack.js";
+
+const BIN = process.env.TURBO_E2E_BIN ?? "";
+const says = LESSON.says;
+const [CAFE, TWO, AGENCY] = [3, 4, 5].map(textOf);
+/** The report's amounts, in its order. */
+const AMOUNTS = ["A$50,000", "$50,000", "$50,000", "$100,000", "$100,000", "$60,000", "$1", "$100,000", "$5"];
+const nine = <T>(first: T, other: T): T[] => AMOUNTS.map((_, i) => (i ? other : first));
+/** The report's table with these in the column of the target currency. */
+const converted = (values: readonly string[]): string[][] => AMOUNTS.map((a, i) => [a, "AUD", values[i], i ? "the document" : "the amount", i ? "0.8" : "1"]);
+const IN_DOLLARS = ["49,534.13", "49,534.13", "49,534.13", "99,068.26", "99,068.26", "59,440.95", "0.99", "99,068.26", "4.95"];
+const IN_WON = ["55,087,396", "55,087,396", "55,087,396", "110,174,792", "110,174,792", "66,104,875", "1,102", "110,174,792", "5,509"];
+const table = (block: Locator): Promise<string[][]> => htmlTable(tableBox(block));
+const SIX = ["United States $", "Australia $", "Canada $", "New Zealand $", "Singapore $", "Hong Kong $"];
+
+test("the lesson has six blocks, and its command has the last one's text and a home country", () => {
+  assert.deepEqual(LESSON.runs.map((r) => [r.name, r.lines.get("step")?.[0], r.lines.get("sample")?.[0]]), [["money", SIGN, "flood_levy.txt"], ["money", DOCUMENT, "flood_levy.txt"], ["money", CONVERTED, "flood_levy.txt"], ...[0, 1, 2].map(() => ["money", CONVERTED, undefined])]);
+  const [command] = LESSON.fences("Optional: run it from a terminal", "sh").map((c) => options(c.replaceAll("\\\n", " ").split(" -- ")[1]));
+  assert.deepEqual(command, [["text", AGENCY], ["step", CONVERTED], ["target-currency", "USD"], ["home-country", "US"], ["publication-date", "2026-12-24"]]);
+});
+
+for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]] as [string, number, number][]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`every block of the lesson runs, with no error and no sideways scroll (${name}, ${colorScheme})`, async () => {
+      await onLesson({ width, height, colorScheme }, async (page, blocks) => {
+        assert.equal(await page.locator("article.lesson h1").textContent(), "The currency behind a dollar sign");
+        for (const block of Object.values(blocks) as Locator[]) await run(block);
+        const [wide, inner] = await widths(page);
+        assert.ok(wide <= inner, `the page is ${wide} px wide in a window of ${inner} px`);
+        assert.deepEqual(await outsideBlocks(page), []);
+      });
+    });
+  }
+}
+
+test("with no script each block shows its picture, loaded, over the lesson's caption", async () => {
+  const images = ["sign", "evidence", "converted", "cafe", "two", "agency"].map((n) => `figures/money-${n}.webp`);
+  assert.deepEqual(LESSON.runs.map((r) => r.lines.get("image")?.[0]), images);
+  const browser = await chromium.launch();
+  try {
+    const page = await (await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 900 } })).newPage();
+    await page.goto(`${BASE}${PATH}`);
+    const blocks = page.locator("figure.turbo-block");
+    assert.equal(await blocks.count(), images.length);
+    for (const [k, image] of images.entries()) {
+      const img = blocks.nth(k).locator(".turbo-fallback img");
+      await page.waitForFunction((e) => (e as HTMLImageElement).complete, await img.elementHandle());
+      assert.deepEqual([await img.getAttribute("src"), await img.getAttribute("alt"), await img.isVisible()], [`/learn/${image}`, LESSON.captions[k], true]);
+      assert.equal(await img.evaluate((e) => (e as HTMLImageElement).naturalWidth), 1340, "twice as wide as the picture on a desktop");
+      assert.equal(((await blocks.nth(k).locator(":scope > figcaption").textContent()) ?? "").trim(), LESSON.captions[k]);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the first Run button is on the first screen at 1280 by 800", async () => {
+  await onLesson({ width: 1280, height: 800 }, async (page, { signs }) => {
+    const at = await firstScreen(page, signs);
+    assert.equal(at.scrollY, 0);
+    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+  });
+});
+
+test("every run sends the text, and another currency is a new run on it, never one on what was converted before", async () => {
+  await onLesson(DESK, async (page, { signs, evidence, converted, cafe }) => {
+    const requests = asked(page);
+    /** What the requests since the last look ask for. */
+    let seen = 0;
+    const next = (): [string, string[], number][] => {
+      const all = requests().slice(seen);
+      seen += all.length;
+      return all.map((r) => [r.text.slice(0, 26), r.steps, r.initialGraph.length]);
+    };
+    const report = "Thursday, January 27, 2011";
+    await run(signs);
+    assert.deepEqual(next(), [[report, [SIGN], 0]]);
+    await run(evidence);
+    assert.deepEqual(next(), [[report, [SIGN], 0], [report, [DOCUMENT], 0]]);
+    await run(converted);
+    assert.deepEqual(next(), [[report, [SIGN], 0], [report, [CONVERTED], 0]]);
+    await runWith(converted, { target: "Korean won (KRW)" });
+    assert.deepEqual(next(), [[report, [SIGN], 0], [report, [CONVERTED], 0]]);
+    assert.equal(new Set(requests().map((r) => r.text)).size, 1, "the whole article, each time");
+    const { moneyConversion, moneyCurrency } = requests().at(-1)!;
+    assert.deepEqual([moneyConversion?.targetCurrency, moneyConversion?.publicationDate, moneyConversion?.roundToMinorUnit, moneyCurrency], ["KRW", "", true, undefined]);
+    await runWith(cafe, { home: "Australia", date: "2026-12-24" });
+    const [plain, full] = requests().slice(seen);
+    assert.deepEqual([plain.steps, plain.moneyCurrency, plain.moneyConversion], [[SIGN], undefined, undefined], "the signs alone know no home country");
+    assert.deepEqual([full.text, full.moneyCurrency?.homeCountry, full.moneyConversion?.publicationDate], [CAFE, "AU", "2026-12-24"]);
+  });
+});
+
+test("by the sign alone, eight of the report's nine amounts are in US dollars", async () => {
+  says("The server finds nine amounts of money in the report.");
+  says("`A$50,000` has an A in front, so it's in Australian dollars. The other eight have a **bare** `$`");
+  await onLesson(DESK, async (_page, { signs }) => {
+    await run(signs);
+    assert.equal(await counter(signs).textContent(), "Frame 4 of 4", "reduced motion opens on the last frame");
+    assert.deepEqual(await narrations(signs), [
+      "The server reads a text of 368 words.",
+      "It finds nine amounts of money.",
+      "It reads each amount by its sign. A$50,000 is in Australian dollars, and the eight amounts with a bare $ are in US dollars.",
+      "But the server knows 28 currencies with the sign $. Australia, Canada and New Zealand write their own dollars with it, and so do many other countries.",
+    ]);
+    const [unread, bySign] = [nine<Shown>(["A", "", "", ""], ["", "", "", ""]), nine<Shown>(["A", "AUD", "SIGN", "known"], ["US", "USD", "SIGN", "sign"])];
+    for (const [f, amounts, its] of [
+      [0, unread, SIX],
+      [1, unread, SIX],
+      [2, bySign, ["United States $ assumed", ...SIX.slice(1)]],
+      [3, bySign, SIX.map((c) => `${c} any`)],
+    ] as [number, Shown[], string[]][]) {
+      await seek(signs, f);
+      assert.deepEqual([await shown(signs), await coins(signs)], [amounts, its], `frame ${f + 1}`);
+    }
+    assert.deepEqual(await table(signs), AMOUNTS.map((a, i) => [a, i ? "USD" : "AUD", "the sign"]));
+    assert.deepEqual(await notes(signs), []);
+  });
+});
+
+test("the rest of the report turns the eight into Australian dollars, each with its reason", async () => {
+  await onLesson(DESK, async (_page, { evidence }) => {
+    await run(evidence);
+    assert.deepEqual(await narrations(evidence), [
+      "By the sign alone, eight of the nine amounts are in US dollars. What else does the text say?",
+      "The text names Australia in six places, with words such as “Queensland” and “Australians”. It names no other country.",
+      "One amount says whose dollars it means: A$50,000.",
+      "The names and A$50,000 agree, so the eight amounts with a bare $ are in Australian dollars too.",
+    ]);
+    const bySign = nine<Shown>(["A", "AUD", "WRITTEN", "known"], ["US", "USD", "SIGN", "sign"]);
+    const [us, , ...rest] = SIX;
+    for (const [f, amounts, its] of [
+      [0, bySign, [`${us} assumed`, "Australia $", ...rest]],
+      [1, bySign, [`${us} assumed`, "Australia $ 6", ...rest]],
+      [2, bySign, [`${us} assumed`, "Australia A$ 6", ...rest]],
+      [3, nine<Shown>(["A", "AUD", "WRITTEN", "known"], ["A", "AUD", "DOCUMENT", "known"]), [us, "Australia A$ 6 gold", ...rest]],
+    ] as [number, Shown[], string[]][]) {
+      await seek(evidence, f);
+      assert.deepEqual([await shown(evidence), await coins(evidence)], [amounts, its], `frame ${f + 1}`);
+    }
+    assert.deepEqual(await table(evidence), AMOUNTS.map((a, i) => [a, "AUD", i ? "the document" : "the amount", i ? "0.8" : "1"]));
+    assert.deepEqual(await notes(evidence), ["Places in the text that name a country: Australia 6."]);
+    // The names that the picture marks are the ones that the lesson counts.
+    const named = await evidence.locator(".mo-mark.mo-name").allTextContents();
+    const counted = LESSON.table("What the rest of the text says", 0).map(([words, , times]) => [words.split(", ").reduce((n, w) => n + named.filter((m) => m === w).length, 0), Number(times)]);
+    assert.deepEqual([counted, named.length], [[[1, 1], [3, 3], [2, 2]], 6]);
+    // The words and the numbers of the board and the table are those of the lesson's own table.
+    const sources = new Map(LESSON.table("What the rest of the text says", 1).map(([source, confidence]) => [source.replaceAll("`", ""), confidence]));
+    assert.deepEqual([sources.get("WRITTEN"), sources.get("DOCUMENT"), sources.get("GIVEN"), sources.get("DEFAULT")], ["1", "0.8", "0.9", "0"]);
+  });
+});
+
+test("the report in US dollars and in won at the rate of its day, and at the rate of another", async () => {
+  await onLesson(DESK, async (_page, { converted: block }) => {
+    await run(block);
+    assert.deepEqual(await narrations(block), [
+      "All nine amounts are in Australian dollars: A$50,000 says so, and the names in the text agree.",
+      "The text has its date, 27 January 2011. On that day one Australian dollar was 0.9907 US dollars.",
+      "At that rate A$50,000 comes to 49,534.13 US dollars.",
+    ]);
+    const decided = nine<Shown>(["A", "AUD", "WRITTEN", "known"], ["A", "AUD", "DOCUMENT", "known"]);
+    for (const [f, amounts, its] of [
+      [0, decided, ["", ""]],
+      [1, decided, ["27 JAN 2011", "1 AUD = 0.9907 USD"]],
+      [2, IN_DOLLARS.map((v): Shown => ["A", "AUD", v, "known"]), ["27 JAN 2011", "1 AUD = 0.9907 USD"]],
+    ] as [number, Shown[], string[]][]) {
+      await seek(block, f);
+      assert.deepEqual([await shown(block), await board(block)], [amounts, its], `frame ${f + 1}`);
+    }
+    assert.deepEqual(await table(block), converted(IN_DOLLARS));
+    const counts = "The answer's counts: converted 9, left out 0, without a date 0, without a rate 0.";
+    assert.deepEqual(await notes(block), ["Places in the text that name a country: Australia 6.", "Rate of 27 January 2011: 1 AUD = 0.9906825568797400 USD.", counts]);
+
+    says("For a reader in Seoul, choose **Korean won** in the menu and run it again. Now it is 55,087,396 won.");
+    await runWith(block, { target: "Korean won (KRW)" });
+    assert.deepEqual([await table(block), (await notes(block))[1]], [converted(IN_WON), "Rate of 27 January 2011: 1 AUD = 1101.747923438064 KRW."]);
+    assert.equal((await narrations(block)).at(-1), "At that rate A$50,000 comes to 55,087,396 Korean won.");
+    assert.deepEqual(await block.locator(".mo-table th").allTextContents().then((all) => all.slice(0, 5)), ["amount", "currency", "in KRW", "decided by", "confidence"]);
+
+    says("Go back to US dollars and type `2026-12-24` as the date of publication. On that day the same `A$50,000` was worth 32,582.87 US dollars.");
+    await runWith(block, { target: "US dollars (USD)", date: "2026-12-24" });
+    assert.deepEqual((await narrations(block)).slice(1), ["The request gives the date of publication, 24 December 2026. On that day one Australian dollar was 0.6517 US dollars.", "At that rate A$50,000 comes to 32,582.87 US dollars."]);
+    assert.equal((await table(block))[0][2], "32,582.87");
+
+    says("Convert the report into euros, and check `A$50,000` by hand. The ECB's rate on that day was 1.3845 Australian dollars for one euro.");
+    await runWith(block, { target: "Euros (EUR)", date: "" });
+    assert.equal((await table(block))[0][2], (50_000 / 1.3845).toLocaleString("en", { maximumFractionDigits: 2 }));
+    await runWith(block, { target: "Australian dollars (AUD)" });
+    assert.deepEqual([await frameCount(block), (await narrations(block))[1], (await table(block))[0][2]], [2, "The text has its date, 27 January 2011. The amounts are in Australian dollars already, so the rate is 1 and they stay as they are.", "50,000.00"]);
+  });
+});
+
+/** What the page shows of an amount that nothing decides: question marks, and never a currency. */
+const OPEN: Shown = ["?", "???", "UNDECIDED", "open"];
+const undecided = (amount: string): string[] => [amount, "undecided", "not converted", "nothing", "0"];
+
+test("the price of the coffee stays undecided, then has a currency, and then an amount in US dollars", async () => {
+  await onLesson(DESK, async (_page, { cafe }) => {
+    const none = "The text has no date and the request gives none, so the server converts nothing. Today's rate would be wrong for an old text.";
+    await run(cafe);
+    assert.deepEqual(await narrations(cafe), [
+      "By the sign alone, $5 is in US dollars. What else does the text say?",
+      "The text names Australia in one place, with “Adelaide”. It names no other country.",
+      "$5 stays undecided, because no amount in the text says whose dollars it means.",
+      none,
+    ]);
+    assert.deepEqual([await shown(cafe), await board(cafe), await table(cafe)], [[OPEN], ["NO DATE"], [undecided("$5")]]);
+    assert.deepEqual(await notes(cafe), ["Places in the text that name a country: Australia 1.", "The answer's counts: converted 0, left out 1, without a date 0, without a rate 0."]);
+
+    says("choose **Australia** in the menu and run it again. Now `$5` is in Australian dollars.");
+    says("the counts under the table say so: *without a date 1*.");
+    await runWith(cafe, { home: "Australia" });
+    assert.deepEqual(await narrations(cafe), ["By the sign alone, $5 is in US dollars.", "The request gives Australia as the home country, the country of its publisher.", "So $5 is in Australian dollars.", none]);
+    assert.deepEqual([await shown(cafe), await table(cafe)], [[["A", "AUD", "GIVEN", "known"]], [["$5", "AUD", "not converted", "the home country", "0.9"]]]);
+    assert.deepEqual(await notes(cafe), ["The answer's counts: converted 0, left out 0, without a date 1, without a rate 0."]);
+
+    says("Type `2026-12-24` as the date of publication, and `$5` comes to 3.26 US dollars.");
+    await runWith(cafe, { date: "2026-12-24" });
+    assert.deepEqual([(await narrations(cafe)).at(-1), await shown(cafe)], ["At that rate $5 comes to 3.26 US dollars.", [["A", "AUD", "3.26", "known"]]]);
+    // A country whose money has another sign does not make a dollar of its own.
+    await runWith(cafe, { home: "United Kingdom" });
+    assert.deepEqual([(await narrations(cafe))[2], await shown(cafe)], ["$5 stays undecided, because the money of the United Kingdom has another sign.", [OPEN]]);
+  });
+});
+
+test("a second country with a dollar keeps a price open, and without its name the server is wrong", async () => {
+  says("*Canadian* and *Toronto* are two places that name Canada.");
+  await onLesson(DESK, async (_page, { two }) => {
+    await run(two);
+    assert.deepEqual(await narrations(two), [
+      "By the sign alone, $3.20 is in US dollars. What else does the text say?",
+      "The text names Canada in two places and the United States in one.",
+      "One amount says whose dollars it means: C$142.10.",
+      "$3.20 stays undecided, because the text also names the United States, which has a dollar of its own.",
+      "The request gives the date of publication, 24 December 2026. On that day one Canadian dollar was 0.6962 US dollars.",
+      "At that rate C$142.10 comes to 98.93 US dollars. $3.20 is not converted, because its currency is not known.",
+    ]);
+    assert.deepEqual(await two.locator(".mo-mark.mo-name").allTextContents(), ["Canadian", "Toronto", "New York"]);
+    assert.deepEqual([await shown(two), await table(two)], [[["C", "CAD", "98.93", "known"], OPEN], [["C$142.10", "CAD", "98.93", "the amount", "1"], undecided("$3.20")]]);
+    says("Take out `In New York, ` and run it again.");
+    says("`$3.20` turns into Canadian dollars.");
+    await runWith(two, { text: TWO.replace("In New York, ", "") });
+    assert.deepEqual([(await narrations(two))[3], await shown(two)], ["The names and C$142.10 agree, so $3.20 is in Canadian dollars too.", [["C", "CAD", "98.93", "known"], ["C", "CAD", "2.23", "known"]]]);
+  });
+});
+
+test("an agency's dateline keeps a price open, without it the server is wrong, and the home country puts it right", async () => {
+  await onLesson(DESK, async (_page, { agency }) => {
+    await run(agency);
+    assert.deepEqual(await narrations(agency), [
+      "By the sign alone, $118 is in US dollars. What else does the text say?",
+      "The text names Australia in two places, with “PERTH” and “Australian”. It names no other country. Its dateline names “Reuters”, an international news agency.",
+      "One amount says whose dollars it means: A$14.20.",
+      "$118 stays undecided, because agencies such as Reuters write $ for US dollars in stories from every country.",
+      "The request gives the date of publication, 24 December 2026. On that day one Australian dollar was 0.6517 US dollars.",
+      "At that rate A$14.20 comes to 9.25 US dollars. $118 is not converted, because its currency is not known.",
+    ]);
+    assert.deepEqual([await shown(agency), await table(agency)], [[["A", "AUD", "9.25", "known"], OPEN], [["A$14.20", "AUD", "9.25", "the amount", "1"], undecided("$118")]]);
+
+    says("Now take out `(Reuters) ` and run it again.");
+    says("and `$118` turns into Australian dollars. That is wrong.");
+    const local = AGENCY.replace("(Reuters) ", "");
+    await runWith(agency, { text: local });
+    assert.deepEqual([(await narrations(agency))[3], (await shown(agency))[1]], ["The names and A$14.20 agree, so $118 is in Australian dollars too.", ["A", "AUD", "76.90", "known"]]);
+
+    says("Choose it and run the text once more, with the agency or without: `$118` is in US dollars, and `A$14.20` still says for itself that it isn't.");
+    // The lesson prints the same from a terminal.
+    const [printed] = LESSON.fences("Optional: run it from a terminal", "text");
+    const rows = printed.split("\n").slice(1, 3).map((line) => line.split(/ {2,}/));
+    assert.deepEqual(rows, [["A$14.20", "AUD", "9.25", "WRITTEN", "1"], ["$118", "USD", "118.00", "GIVEN", "0.9"]]);
+    for (const text of [local, AGENCY]) {
+      await runWith(agency, { text, home: "United States" });
+      assert.deepEqual((await table(agency)).map((r) => r.filter((_, i) => i !== 3)), rows.map((r) => r.filter((_, i) => i !== 3)));
+      assert.deepEqual([await shown(agency), (await narrations(agency))[2]], [[["A", "AUD", "9.25", "known"], ["US", "USD", "118.00", "known"]], "So $118 is in US dollars."]);
+    }
+  });
+});
+
+test("from the frame that decides on, no undecided amount looks like US dollars", async () => {
+  await onLesson(DESK, async (_page, { cafe, two, agency }) => {
+    for (const block of [cafe, two, agency]) {
+      await run(block);
+      const all = await narrations(block);
+      const from = all.findIndex((s) => s.includes(" stays undecided"));
+      assert.ok(from > 0);
+      for (let f = from; f < all.length; f++) {
+        await seek(block, f);
+        assert.deepEqual((await shown(block)).filter((s) => s[3] !== "known"), [OPEN], `frame ${f + 1}`);
+        assert.ok(!(await block.locator(".mo-row[data-amount]").last().textContent())?.includes("USD"));
+      }
+      assert.equal(await rowsOf(block).last().getAttribute("data-source"), "undecided");
+      assert.ok(!(await rowsOf(block).last().textContent())?.includes("USD"));
+    }
+  });
+});
+
+test("the page names the article's title, source, date and licence, and has all of its text", async () => {
+  await onLesson(DESK, async (page, { signs, evidence, converted, cafe }) => {
+    const [title, article, licence] = ["Australia announces levy bill to offset cost of Queensland floods", "https://en.wikinews.org/wiki/Australia_announces_levy_bill_to_offset_cost_of_Queensland_floods", "https://creativecommons.org/licenses/by/2.5/"];
+    for (const block of [signs, evidence, converted]) {
+      await run(block);
+      assert.equal(await block.locator(".mo-credit").textContent(), `The picture shows parts of the article “${title}”, Wikinews, 27 January 2011, CC BY 2.5.`);
+    }
+    says(`[${title}](${article}) from Wikinews, 27 January 2011, under the [CC BY 2.5](${licence}) licence.`);
+    for (const [words, href] of [[title, article], ["CC BY 2.5", licence]]) assert.equal(await page.locator("article.lesson > p a", { hasText: words }).getAttribute("href"), href);
+    const whole = signs.locator("details.mo-whole");
+    await whole.locator("summary").click();
+    const words = (await whole.locator("p").allTextContents()).join(" ").split(/\s+/).filter(Boolean);
+    assert.equal(words.length, 368);
+    for (const amount of AMOUNTS) assert.ok(words.join(" ").includes(amount));
+    // A text of the lesson's own has no such line.
+    await run(cafe);
+    assert.equal(await cafe.locator(".mo-credit, .mo-whole").count(), 0);
+  });
+});
+
+test("a server without rates is named by its flag, and the steps that convert nothing work there", async () => {
+  const stack = await Stack.start({ rates: false });
+  const browser = await chromium.launch();
+  try {
+    const page = await open(browser, DESK, []);
+    const find = await openLesson(page, stack.url, PATH, 6);
+    await run(find("money", 1));
+    assert.equal((await narrations(find("money", 1))).at(-1), "The names and A$50,000 agree, so the eight amounts with a bare $ are in Australian dollars too.");
+    for (const n of [2, 3]) {
+      await press(find("money", n));
+      assert.equal(await failedWith(find("money", n)).textContent(), "FAILED_PRECONDITION: this server has no exchange rates. Start it with --exchange-rates and a file of rates, as this lesson shows, and run this again");
+    }
+  } finally {
+    await browser.close();
+    await stack.close();
+  }
+});
+
+test("the command under each block prints what the page shows", async () => {
+  const stack = await Stack.start();
+  try {
+    await onLesson(DESK, async (_page, blocks) => {
+      const by = new Map([["WRITTEN", "the amount"], ["DOCUMENT", "the document"], ["GIVEN", "the home country"], ["DEFAULT", "nothing"]]);
+      await targets(blocks.converted).selectOption("KRW");
+      for (const block of Object.values(blocks) as Locator[]) {
+        await run(block);
+        const printed = await typedCommand(await shownCommand(block), "money", stack.grpc, BIN);
+        const [, ...rows] = printed.split("\n\n")[0].trimEnd().split("\n").map((line) => line.split(/ {2,}/));
+        // By the sign alone, the program has no column for what decided.
+        const shows = (await table(block)).map((r) => r.map((cell) => cell.replaceAll(",", "")).filter((cell) => cell !== "the sign"));
+        assert.deepEqual(rows.map((r) => r.map((cell) => by.get(cell) ?? cell.replaceAll(",", ""))), shows);
+      }
+    }, stack.url);
+  } finally {
+    await stack.close();
+  }
+});
+
+test("a text too long to send, a date that is none and a text without money are answered in words", async () => {
+  await onLesson(DESK, async (page, { cafe }) => {
+    const { count } = calls(page, "turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive");
+    await boxes(cafe).fill("a".repeat(6001));
+    await press(cafe);
+    const long = (await status(cafe).textContent()) ?? "";
+    assert.ok(long.includes("the text has 6001 characters, and this block takes at most 6000"), long);
+    assert.equal(count(), 0, "and it is not sent");
+    await runWith(cafe, { text: "There is no money here." });
+    assert.deepEqual([await narrations(cafe), await rowsOf(cafe).count()], [["The server reads a text of 5 words.", "It finds no amount of money."], 0]);
+    await boxes(cafe).fill(CAFE);
+    await cafe.locator(".turbo-lines input.turbo-line").fill("24 December");
+    await press(cafe);
+    assert.match((await failedWith(cafe).textContent()) ?? "", /^INVALID_ARGUMENT: .*publication_date must be a date such as 2011-01-27$/);
+  });
+});

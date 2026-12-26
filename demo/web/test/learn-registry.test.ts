@@ -92,3 +92,11 @@ test("run models is registered, calls the unary ListModelCatalog and reads a sam
   assert.equal(recipe.method.methodKind, "unary");
   assert.deepEqual(rows().find(([b]) => b === "run models"), ["run models", ["text", "question", "model"]]);
 });
+
+test("run money is registered, calls AnalyzeDocumentProgressive and reads a text, a step, a currency, a country and a date", () => {
+  const recipe = RUNS.money;
+  assert.ok(recipe, "run money has no recipe");
+  assert.equal(path(recipe.method), "/turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive");
+  assert.equal(recipe.method.methodKind, "server_streaming");
+  assert.deepEqual(rows().find(([b]) => b === "run money"), ["run money", ["sample", "step", "target-currency", "home-country", "publication-date", "text"]]);
+});

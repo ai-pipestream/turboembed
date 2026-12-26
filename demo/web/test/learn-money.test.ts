@@ -1,0 +1,226 @@
+// The calls behind `run money`, against a made-up server: what is sent,
+// how the amounts, the names, the evidence and the rates are read from an
+// answer, and what the block refuses or says instead of a picture.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { create } from "@bufbuild/protobuf";
+import { AnalyzeProgressiveEventSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../src/gen/turbo_analysis_pb.js";
+import { CurrencySource, LayerErrorKind, OffsetMode, TypedDocumentResultSchema } from "../src/gen/turbo_typed_annotations_pb.js";
+import type { Context } from "../src/learn/contract.js";
+import { docOf, moneyRequest, STEPS, type Ask } from "../src/learn/moneydoc.js";
+import { askOf, CREDITS, HOMES, money, MOST_AMOUNTS, MOST_CHARS, TARGETS } from "../src/learn/runs/money.js";
+import { samples } from "../src/learn/sampletexts.js";
+import { DOLLARS } from "../src/viz/dollars.js";
+import { cut } from "../src/viz/moneydata.js";
+import { settings } from "./bookfixture.js";
+import { AGENCY, ARTICLE, at, CAFE, TWO } from "./moneyfixture.js";
+
+const NONE = {} as Context;
+const [SIGN, DOCUMENT, CONVERTED] = ["turbo-numeric:money", "turbo-numeric:document-money", "turbo-numeric:converted-money"];
+samples.load = async (path: string) => new Response(path === "catalog.json" ? "[]" : ARTICLE);
+
+/** An answer with these layers. */
+const typed = (...layers: object[]) => create(TypedDocumentResultSchema, { layers } as never);
+/** An annotation on `words` of a text, or on a place of it. */
+const on = (text: string, words: string, value: object, more: object = {}) => ({ spans: [at(text, words)], value, ...more });
+const amount = (text: string, words: string, currency: string, more: object = {}) => on(text, words, { case: "money", value: { currency, ...more } });
+const layer = (id: string, annotations: object[], instance = "") => ({ id, instance, annotations });
+const event = (result: ReturnType<typeof typed>) => create(AnalyzeProgressiveEventSchema, { event: { case: "complete", value: { typed: result } } } as never) as AnalyzeProgressiveEvent;
+
+/** A context whose server answers every request with `answer`, and keeps the requests. */
+function answering(answer: (request: AnalyzePipelineRequest) => ReturnType<typeof typed> = () => typed()): { ctx: Context; asked: AnalyzePipelineRequest[] } {
+  const asked: AnalyzePipelineRequest[] = [];
+  const { signal } = new AbortController();
+  const analysis = {
+    async *analyzeDocumentProgressive(request: AnalyzePipelineRequest, options: { signal: AbortSignal }) {
+      assert.equal(options.signal, signal, "a run that is stopped stops every call");
+      asked.push(request);
+      yield event(answer(request));
+    },
+  };
+  return { ctx: { signal, clients: { analysis } } as unknown as Context, asked };
+}
+
+const requestOf = (values: Record<string, string[]>, ctx = NONE) => money.request(settings(values), ctx) as AnalyzePipelineRequest;
+
+test("the first step is one call, and asks for nothing else", async () => {
+  const { ctx, asked } = answering();
+  await money.ready!(settings({ sample: ["flood_levy.txt"] }), ctx);
+  const request = requestOf({ sample: ["flood_levy.txt"], step: [SIGN] }, ctx);
+  assert.deepEqual([request.text, request.steps, request.model], [ARTICLE, [SIGN], ""]);
+  assert.deepEqual([request.typedResult?.view, request.typedResult?.offsets], [0, OffsetMode.UTF16]);
+  assert.deepEqual([request.moneyConversion, request.moneyCurrency], [undefined, undefined]);
+  await money.call(request, ctx);
+  assert.deepEqual(asked, [request]);
+  assert.deepEqual([(money.calls as (r: AnalyzePipelineRequest) => number)(request), money.method.name, money.off(settings({}), NONE)], [1, "AnalyzeDocumentProgressive", ""]);
+  // A block without a step has the first one, and its own text.
+  assert.deepEqual([requestOf({ text: ["It costs $5.", "Or $6."] })].map((r) => [r.text, r.steps]), [["It costs $5.\nOr $6.", [SIGN]]]);
+});
+
+test("the other steps make a call for the signs too, and send the text in both", async () => {
+  const { ctx, asked } = answering();
+  const values = { text: [TWO], step: [CONVERTED], "target-currency": ["KRW"], "home-country": ["CA"], "publication-date": [" 2026-12-24 "] };
+  const request = requestOf(values, ctx);
+  await money.call(request, ctx);
+  assert.deepEqual(asked.map((r) => [r.text, r.steps]), [[TWO, [SIGN]], [TWO, [CONVERTED]]]);
+  assert.deepEqual([asked[0].moneyConversion, asked[0].moneyCurrency], [undefined, undefined], "the signs alone know no home country");
+  const { moneyConversion: conversion, moneyCurrency: currency } = asked[1];
+  assert.deepEqual([conversion?.targetCurrency, conversion?.publicationDate, conversion?.roundToMinorUnit, conversion?.dateForUndated, currency?.homeCountry], ["KRW", "2026-12-24", true, "", "CA"]);
+  assert.equal((money.calls as (r: AnalyzePipelineRequest) => number)(request), 2);
+  // Another currency is a new run on the text, never on a graph that has the amounts of the one before.
+  await money.call(requestOf({ ...values, "target-currency": ["USD"] }, ctx), ctx);
+  assert.deepEqual(asked.slice(2).map((r) => [r.text, r.initialGraph.length]), [[TWO, 0], [TWO, 0]]);
+  // Without a home country and a date the request has neither.
+  const plain = requestOf({ text: [CAFE], step: [CONVERTED], "home-country": ["none"] });
+  assert.deepEqual([plain.moneyCurrency, plain.moneyConversion?.targetCurrency, plain.moneyConversion?.publicationDate], [undefined, "USD", ""]);
+  const document = requestOf({ text: [CAFE], step: [DOCUMENT] });
+  assert.deepEqual([document.steps, document.moneyConversion], [[DOCUMENT], undefined]);
+});
+
+test("the reader picks what the step takes, and a wrong setting is named", () => {
+  const picks = (values: Record<string, string[]>) => money.picks!(settings(values), NONE);
+  const keys = (values: Record<string, string[]>) => picks(values).map((p) => p.key);
+  assert.deepEqual(keys({ sample: ["flood_levy.txt"], step: [SIGN] }), []);
+  assert.deepEqual(keys({ sample: ["flood_levy.txt"], step: [DOCUMENT] }), []);
+  assert.deepEqual(keys({ sample: ["flood_levy.txt"], step: [CONVERTED] }), ["target-currency", "publication-date"]);
+  assert.deepEqual(keys({ text: ["a"], step: [CONVERTED], "home-country": ["none"] }), ["text", "target-currency", "publication-date", "home-country"]);
+  const [, target, date, home] = picks({ text: ["a"], step: [CONVERTED], "target-currency": ["KRW"], "home-country": ["US"], "publication-date": ["2026-12-24"] });
+  if (target.kind !== "choice" || date.kind !== "line" || home.kind !== "choice") throw new Error("two menus and a line");
+  assert.deepEqual([target.now, target.options.map((o) => o.value)], ["KRW", [...TARGETS]]);
+  assert.deepEqual(target.options.slice(0, 4).map((o) => o.label), ["US dollars (USD)", "Korean won (KRW)", "Euros (EUR)", "Pounds sterling (GBP)"]);
+  assert.deepEqual([date.value, date.optional], ["2026-12-24", true]);
+  assert.deepEqual([home.now, home.options.map((o) => o.value)], ["US", [...HOMES]]);
+  assert.deepEqual(home.options.map((o) => o.label), ["Not given", "Australia", "Canada", "United Kingdom", "Hong Kong", "New Zealand", "Singapore", "United States"]);
+  assert.throws(() => askOf(settings({ step: ["turbo-numeric:numbers"] })), { message: `step is turbo-numeric:numbers, and it must be one of ${SIGN}, ${DOCUMENT}, ${CONVERTED}` });
+  assert.throws(() => askOf(settings({ "home-country": ["UK"] })), { message: "home-country is UK, and it must be one of none, AU, CA, GB, HK, NZ, SG, US" });
+  assert.throws(() => askOf(settings({ "target-currency": ["XYZ"] })), /^Error: target-currency is XYZ, and it must be one of USD, /);
+  // This letter is one character and two units of UTF-16.
+  const long = "𝑎".repeat(MOST_CHARS);
+  assert.ok(requestOf({ text: [long] }));
+  assert.throws(() => requestOf({ text: [`${long}𝑎`] }), { message: "the text has 6001 characters, and this block takes at most 6000" });
+});
+
+const ASK: Ask = { step: "converted", target: "USD", home: "", published: "2026-12-24" };
+const SIGNS = typed(layer("turbo:money", [amount(TWO, "C$142.10", "CAD"), amount(TWO, "$3.20", "USD")]));
+
+/** The answer to the text about two countries, as the server gives it. */
+const full = (...more: object[]) =>
+  typed(
+    layer("turbo:entities", [on(TWO, "Toronto", { case: "entity", value: { kind: "city" } })], "places"),
+    layer("turbo:entities", [
+      on(TWO, "Canadian", { case: "entity", value: { kind: "nationality", countryCode: "CA" } }, { probability: 0.9 }),
+      on(TWO, "Toronto", { case: "entity", value: { kind: "city" } }, { probability: 0.95 }),
+      on(TWO, "New York", { case: "entity", value: { kind: "city" } }, { probability: 0.95 }),
+      // A name that the server is not sure of, and one of no country.
+      on(TWO, "Orex", { case: "entity", value: { kind: "city" } }, { probability: 0.4 }),
+      on(TWO, "Apple", { case: "entity", value: { kind: "organization" } }, { probability: 0.9 }),
+    ]),
+    layer("turbo:locations", [
+      on(TWO, "Orex", { case: "place", value: { countryCode: "US" } }),
+      on(TWO, "Toronto", { case: "place", value: { countryCode: "CA" } }),
+      on(TWO, "New York", { case: "place", value: { countryCode: "US" } }),
+    ]),
+    layer("turbo:country-evidence", [on(TWO, TWO, { case: "countryEvidence", value: { internationalAgency: false, names: [{ countryCode: "US", sure: 1, doubtful: 1 }, { countryCode: "CA", sure: 2, doubtful: 0 }] } })]),
+    layer("turbo:money", [
+      amount(TWO, "C$142.10", "CAD", { currencySource: CurrencySource.WRITTEN, currencyConfidence: 1 }),
+      amount(TWO, "$3.20", "USD", { currencySource: CurrencySource.DEFAULT, currencyConfidence: 0 }),
+    ]),
+    layer("turbo:money", [amount(TWO, "C$142.10", "USD", { sourceCurrency: "CAD", plainAmount: "98.93", rate: "0.6961984116651478", rateDate: "2026-12-24" })], "converted"),
+    layer("turbo:money-rates", [on(TWO, TWO, { case: "moneyRates", value: { targetCurrency: "USD", dateSource: "publication", date: "2026-12-24", converted: 1, leftOut: 1 } })]),
+    ...more,
+  );
+
+test("an answer is read into its amounts, its names, its countries and its rates", () => {
+  const doc = docOf(ASK, TWO, SIGNS, full());
+  assert.deepEqual(doc.amounts, [
+    { ...at(TWO, "C$142.10"), sign: "CAD", currency: "CAD", source: "written", confidence: 1, converted: { value: "98.93", rate: "0.6961984116651478", day: "2026-12-24" } },
+    // The server's field has USD here, and the page does not take it over.
+    { ...at(TWO, "$3.20"), sign: "USD", currency: "", source: "undecided", confidence: 0, why: "other" },
+  ]);
+  // As many names of each country as the server counts, the surest ones.
+  assert.deepEqual(doc.names.map((n) => [cut(TWO, n), n.country]), [["Canadian", "CA"], ["Toronto", "CA"], ["New York", "US"]]);
+  assert.deepEqual(doc.countries.map((c) => [c.country, c.sure, c.doubtful]), [["CA", 2, 0], ["US", 1, 1]]);
+  assert.deepEqual([doc.agency, doc.agencyAt, doc.home, doc.dateAt, doc.told], [false, undefined, "", undefined, undefined]);
+  assert.deepEqual(doc.rates, { target: "USD", from: "publication", date: "2026-12-24", converted: 1, withoutRate: 0, leftOut: 1, withoutDate: 0 });
+  // The signs alone.
+  const plain = docOf({ ...ASK, step: "sign" }, TWO, SIGNS);
+  assert.deepEqual(plain.amounts.map((a) => [a.currency, a.source, a.confidence]), [["CAD", "sign", 1], ["USD", "sign", 1]]);
+  assert.deepEqual([plain.names, plain.countries, plain.rates], [[], [], undefined]);
+});
+
+test("a name and its country behind it are one, and the date of the text is where it stands", () => {
+  const text = "Perth, Australia, January 27, 2011: Australians pay A$5.";
+  const place = (words: string) => on(text, words, { case: "entity", value: { kind: "location", countryCode: "AU" } }, { probability: 0.9 });
+  const answer = typed(
+    layer("turbo:entities", [place("Perth"), place("Australia"), place("Australians")]),
+    layer("turbo:locations", []),
+    layer("turbo:country-evidence", [on(text, text, { case: "countryEvidence", value: { names: [{ countryCode: "AU", sure: 2 }] } })]),
+    layer("turbo:document-date", [on(text, "January 27, 2011", { case: "documentDate", value: {} })]),
+    layer("turbo:money", [amount(text, "A$5", "AUD", { currencySource: CurrencySource.WRITTEN, currencyConfidence: 1 })]),
+    layer("turbo:money", [amount(text, "A$5", "USD", { plainAmount: "4.95", rate: "0.99", rateDate: "2011-01-27" })], "converted"),
+    layer("turbo:money-rates", [on(text, text, { case: "moneyRates", value: { targetCurrency: "USD", dateSource: "document", date: "2011-01-27", converted: 1 } })]),
+  );
+  const doc = docOf({ ...ASK, published: "" }, text, typed(layer("turbo:money", [amount(text, "A$5", "AUD")])), answer);
+  assert.deepEqual(doc.names.map((n) => cut(text, n)), ["Perth, Australia", "Australians"]);
+  assert.equal(cut(text, doc.dateAt!), "January 27, 2011");
+});
+
+test("the agency of a dateline is found in it, by each of its names", () => {
+  const evidence = (internationalAgency: boolean) => layer("turbo:country-evidence", [on(AGENCY, "PERTH", { case: "countryEvidence", value: { internationalAgency, names: [] } })]);
+  const found = (text: string, agency = true) => {
+    const doc = docOf({ ...ASK, step: "document" }, text, typed(layer("turbo:money", [])), typed(evidence(agency), layer("turbo:entities", []), layer("turbo:locations", []), layer("turbo:money", [])));
+    return [doc.agency, doc.agencyAt && cut(text, doc.agencyAt)];
+  };
+  for (const name of ["Reuters", "AP", "AFP", "Bloomberg", "Dow Jones", "Associated Press"]) assert.deepEqual(found(AGENCY.replace("Reuters", name)), [true, name]);
+  assert.deepEqual(found("PERTH, Dec 24 (Orex/Reuters) - A story."), [true, "Reuters"]);
+  assert.deepEqual(found("PERTH, Dec 24, Reuters: A story."), [true, undefined], "the server says so, and the page does not know where");
+  assert.deepEqual(found(AGENCY, false), [false, undefined], "the page does not say so by itself");
+});
+
+test("with a home country the names decide nothing, and are not asked for", () => {
+  const answer = typed(layer("turbo:money", [amount(CAFE, "$5", "AUD", { currencySource: CurrencySource.GIVEN, currencyConfidence: 0.9 })]));
+  const doc = docOf({ step: "document", target: "USD", home: "AU", published: "" }, CAFE, typed(layer("turbo:money", [amount(CAFE, "$5", "USD")])), answer);
+  assert.deepEqual(doc.amounts.map((a) => [a.sign, a.currency, a.source]), [["USD", "AUD", "given"]]);
+  assert.deepEqual([doc.names, doc.countries, doc.agency, doc.home], [[], [], false, "AU"]);
+});
+
+test("a run on a server without rates fails, and the message names the flag", async () => {
+  const failed = typed(...full().layers.map((l) => (l.instance === "converted" ? { ...l, annotations: [], error: { kind: LayerErrorKind.UNCONFIGURED } } : l)));
+  const { ctx } = answering((request) => (request.steps[0] === SIGN ? SIGNS : failed));
+  await assert.rejects(Promise.resolve(money.call(requestOf({ text: [TWO], step: [CONVERTED] }, ctx), ctx)), /^ConnectError: \[failed_precondition\] this server has no exchange rates\. Start it with --exchange-rates /);
+});
+
+test("an answer that does not fit is an error", () => {
+  const unset = full();
+  assert.throws(() => docOf(ASK, TWO, typed()), { message: "the answer has no turbo:money layer" });
+  const guess = typed(...unset.layers.map((l) => (l.id === "turbo:money" && !l.instance ? layer("turbo:money", [amount(TWO, "$3.20", "CAD", { currencySource: CurrencySource.VOTE })]) : l)));
+  assert.throws(() => docOf(ASK, TWO, SIGNS, guess), { message: "the answer has a currency from evidence that the request did not ask for" });
+  assert.throws(() => docOf(ASK, TWO, SIGNS, typed(...unset.layers.filter((l) => l.id !== "turbo:country-evidence"))), { message: "the answer has no turbo:country-evidence layer" });
+  assert.throws(() => docOf(ASK, TWO, SIGNS, typed(...unset.layers.filter((l) => l.id !== "turbo:money-rates"))), { message: "the answer has no turbo:money-rates layer" });
+});
+
+test("a text with more amounts than the picture draws is refused in words", async () => {
+  const text = Array.from({ length: MOST_AMOUNTS + 1 }, (_, i) => `$${i + 100}`).join(" ");
+  const { ctx } = answering(() => typed(layer("turbo:money", text.split(" ").map((words) => amount(text, words, "USD")))));
+  const request = requestOf({ text: [text] }, ctx);
+  const answer = (await money.call(request, ctx)) as AnalyzeProgressiveEvent;
+  assert.throws(() => money.draw({} as HTMLElement, answer, request, ctx), { message: "the server finds 17 amounts, and this block draws at most 16" });
+});
+
+test("the request, the currencies and the credit are those of the lesson's files", () => {
+  assert.deepEqual(STEPS, { sign: SIGN, document: DOCUMENT, converted: CONVERTED });
+  assert.equal(moneyRequest("a", ASK).docId, "lesson");
+  const read = (path: string): string => new TextDecoder().decode(readFileSync(path));
+  // The euro is worth 1 in a file of the ECB, and has no column.
+  const [heads] = read("examples/manual/ecb-rates.csv").split("\n");
+  assert.deepEqual([...TARGETS].sort(), [...heads.split(",").slice(1), "EUR"].sort());
+  assert.deepEqual(HOMES.filter((home) => home !== "none" && !Object.values(DOLLARS).flat().includes(home)), ["GB"], "every other home has a dollar of its own");
+  // The page names the title, the source, the date and the licence as the licence record does, and the lesson links both.
+  const record = read("docs/licences.md").split("\n").find((row) => row.includes("flood_levy.txt")) ?? "";
+  const [, title, article] = /^\| Wikinews, \["([^"]+)"\]\(([^)]+)\), 27 January 2011 \|/.exec(record) ?? [];
+  const [, licence, terms] = /\| \[(CC [^\]]+)\]\(([^)]+)\), as the page states/.exec(record) ?? [];
+  assert.equal(CREDITS["flood_levy.txt"], `“${title}”, Wikinews, 27 January 2011, ${licence}`);
+  assert.ok(read("manual/values/currencies.md").replace(/\s+/g, " ").includes(`[${title}](${article}) from Wikinews, 27 January 2011, under the [${licence}](${terms}) licence.`));
+});

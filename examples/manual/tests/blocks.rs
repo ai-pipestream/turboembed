@@ -129,6 +129,10 @@ mod checks;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/pii.rs"]
 mod pii;
+// Run against a server in `tests/money.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/money.rs"]
+mod money;
 // Run against a server in `tests/copies.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/tiers.rs"]
@@ -139,7 +143,7 @@ mod tiers;
 mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 31] = [
+const RUN: [&str; 32] = [
     "blocks",
     "centroids",
     "checks",
@@ -153,6 +157,7 @@ const RUN: [&str; 31] = [
     "kmeans",
     "lemmas",
     "models",
+    "money",
     "nearest",
     "normalize",
     "offsets",
@@ -418,6 +423,7 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(parse::SETTINGS.map(str::to_owned).to_vec(), listed("parse"), "`run parse` in manual/blocks.md");
     assert_eq!(triples::SETTINGS.map(str::to_owned).to_vec(), listed("triples"), "`run triples` in manual/blocks.md");
     assert_eq!(checks::SETTINGS.map(str::to_owned).to_vec(), listed("checks"), "`run checks` in manual/blocks.md");
+    assert_eq!(money::SETTINGS.map(str::to_owned).to_vec(), listed("money"), "`run money` in manual/blocks.md");
     assert_eq!(pii::SETTINGS.map(str::to_owned).to_vec(), listed("pii"), "`run pii` in manual/blocks.md");
     assert_eq!(tiers::SETTINGS.map(str::to_owned).to_vec(), listed("tiers"), "`run tiers` in manual/blocks.md");
     assert_eq!(trips::SETTINGS.map(str::to_owned).to_vec(), listed("trips"), "`run trips` in manual/blocks.md");

@@ -1141,6 +1141,19 @@ In what a release holds:
   parser has a licence to agree to, so what the lesson says of it is
   tested only on a server that has it loaded
   (`TURBO_MANUAL_MODELS_SERVER`) (#4426).
+- The manual's lesson on the currency of a bare `$`
+  (`manual/values/currencies.md`). `run money` sends a text to
+  `AnalyzeDocumentProgressive` with `turbo-numeric:money`,
+  `turbo-numeric:document-money` or `turbo-numeric:converted-money` and
+  shows the currency of each amount of money in it, by the sign alone,
+  with the evidence of the text and of a home country, and converted at
+  the rate of the text's date. The picture sends the names in the text
+  to the coin of their country and the currency back to the amounts, and
+  an amount that stays undecided never looks like US dollars. It is a
+  Rust program too (`manual/examples/money.rs`). The lesson reads a
+  Wikinews report under CC BY 2.5, which is a new sample text
+  (`flood_levy.txt`), and comes with a small file of exchange rates
+  (`examples/manual/ecb-rates.csv`) (#5091).
 - The manual's lesson on PII (`manual/privacy/pii.md`). `run checks`
   sends a text to `AnalyzeDocumentProgressive` with `turbo-pii:pii` and
   plays the sum behind the check digit of each card number, IBAN and

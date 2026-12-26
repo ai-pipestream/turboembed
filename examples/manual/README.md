@@ -226,6 +226,23 @@ of the text it sent and, from a second call, the score of the new one.
 An answer about PII does not repeat the values, so the program takes
 them from the text it sent.
 
+[`manual/examples/money.rs`](../../manual/examples/money.rs) is
+`run money`: the sample text named by `--sample`, or the `--text`
+lines, joined by line breaks, goes to `AnalyzeDocumentProgressive` with
+the one step `--step` names. `turbo-numeric:money` reads the currency of
+each amount by its sign, `turbo-numeric:document-money` goes by the rest
+of the text or by `--home-country`, and `turbo-numeric:converted-money`
+also converts the amounts into `--target-currency`, at the rate of
+`--publication-date` or of the first full date in the text. The program
+prints one row for each amount, with its currency, what decided it and
+what it comes to, and below them how often the text names each country,
+the date, the rate and how many amounts were converted. An amount whose
+currency the text does not say is `undecided`. The third step needs a
+server started with `--exchange-rates`. [`ecb-rates.csv`](ecb-rates.csv)
+is a small file of rates for the lesson, six days and nine currencies of
+the European Central Bank's reference rates; its record is in
+[docs/licences.md](../../docs/licences.md#ecb-euro-foreign-exchange-reference-rates).
+
 [`manual/examples/tiers.rs`](../../manual/examples/tiers.rs) is
 `run tiers`: the sentences `--text` and `--other` go to `ModelInfer` in
 one call for each served name in `--models` (two to four, separated by

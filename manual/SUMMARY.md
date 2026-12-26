@@ -13,6 +13,7 @@
 - [Normalization in depth](text/normalization.md)
 - [Document structure](structure/blocks-and-tables.md)
 - [Numbers, dates, money and quantities](values/numbers-dates-money.md)
+- [The currency behind a dollar sign](values/currencies.md)
 
 # Vectors
 

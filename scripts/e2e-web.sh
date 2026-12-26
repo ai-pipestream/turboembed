@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the demo page in a real browser against the real server
 # (docs/demo.md, Tests): builds turbo-kserve and turbo-kserve-demo, starts
-# the server on the CPU with test bundles and the demo in front of it,
-# and runs every test file in demo/web/e2e with Playwright. Nothing is stubbed.
+# the server on the CPU with test bundles and the exchange rates of
+# manual/values/currencies.md, and the demo in front of it, and runs every
+# test file in demo/web/e2e with Playwright. Nothing is stubbed.
 #
 #   scripts/e2e-web.sh [SCREENSHOT_DIR]
 #
@@ -105,7 +106,7 @@ if [[ -n "$WORKBENCH" ]]; then
 fi
 "$DEBUG/turbo-kserve" --listen "127.0.0.1:$SERVER_PORT" \
   --vocabulary-dir "$WORK/vocabulary" --catalog-dir "$WORK/catalog" --training-dir "$WORK/training" \
-  --model "$BERT" \
+  --exchange-rates examples/manual/ecb-rates.csv --model "$BERT" \
   --model "name=tiny-bert-fastest,$BERT,precision=PRECISION_FASTEST" \
   --model "name=tiny-bert-exact,$BERT,precision=PRECISION_EXACT" \
   --model "bundle=testdata/tiny-modernbert-bundle,device=$DEVICE,sessions=1" ${PAGE[@]+"${PAGE[@]}"} >"$WORK/server.log" 2>&1 &

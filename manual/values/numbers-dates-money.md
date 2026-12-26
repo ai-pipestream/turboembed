@@ -148,7 +148,10 @@ currencies. The step gets it from what stands next to the number:
 - **the code** itself, as in `EUR 20` or `20 EUR`.
 
 A word can mean something else. In `3 pounds of flour` the pounds are a
-weight, and the step doesn't take them for money.
+weight, and the step doesn't take them for money. And a `$`
+doesn't always mean US dollars.
+[The currency behind a dollar sign](currencies.md) shows how the rest of
+a text can tell.
 
 ## Quantities: a number and a unit
 

@@ -12198,3 +12198,672 @@ table.fc-formats {
         background: Canvas;
     }
 }
+
+/* `run money`: a text as a cutting from a newspaper, a coin for each
+   country with a dollar, and a board of split flaps with a row for each
+   amount (learn/moneypicture.ts, learn/flaps.ts). Gold is a currency that
+   is decided, and the coin that a bare `$` turns out to be. What is
+   undecided is hatched, with a question mark. */
+.mo-picture {
+    --mo-paper: #fbf5e6;
+    --mo-print: #2c2721;
+    --mo-faint: #6d6455;
+    --mo-marker: #ffe693;
+    --mo-gold: #f2c14e;
+    --mo-gold-edge: #9c6c10;
+    --mo-gold-ink: #3f2b00;
+    --mo-silver: #dadfe4;
+    --mo-silver-edge: #8d97a2;
+    --mo-silver-ink: #4d5661;
+    --mo-name: #0063a0;
+    --least: 3.3rem;
+    --mo-hatch: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, currentColor 28%, transparent) 3px 4px);
+    border-radius: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+    .mo-picture {
+        --mo-paper: #2d2922;
+        --mo-print: #efe7d6;
+        --mo-faint: #b3a992;
+        --mo-marker: #5c4a17;
+        --mo-silver: #7c8690;
+        --mo-silver-edge: #4c555e;
+        --mo-silver-ink: #14171a;
+        --mo-name: #7cc4f2;
+    }
+}
+
+.mo-picture:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 5px;
+}
+
+.mo-stage {
+    position: relative;
+    display: grid;
+    grid-template: "paper board" auto "purse board" 1fr / minmax(0, 1fr) auto;
+    gap: 0.8rem 0.95rem;
+    align-items: start;
+    cursor: default;
+}
+
+/* Beside a long text the coins stand over the board, which leaves no room empty under it. */
+.mo-stage.mo-long {
+    grid-template: "paper purse" auto "paper board" 1fr / minmax(0, 1fr) auto;
+}
+
+.mo-stage.mo-long .mo-coins {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* A text without an amount has no board. */
+.mo-stage.mo-empty {
+    grid-template: "paper" auto "purse" auto / minmax(0, 1fr);
+}
+
+/* The cutting, with the edge that pinking shears leave. */
+.mo-paper {
+    --notch: 9px;
+    grid-area: paper;
+    padding: 0.85rem 0.9rem 0.65rem;
+    background: var(--mo-paper);
+    color: var(--mo-print);
+    font: 0.9rem/1.72 Georgia, "Times New Roman", serif;
+    mask:
+        conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / var(--notch) 51% repeat-x,
+        conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--notch) 51% repeat-x;
+}
+
+.mo-paper p {
+    margin: 0 0 0.3rem;
+    overflow-wrap: anywhere;
+}
+
+.mo-gap {
+    color: var(--mo-faint);
+}
+
+.mo-mark {
+    border-radius: 3px;
+    overflow-wrap: normal;
+    white-space: nowrap;
+}
+
+.mo-amount {
+    margin: 0 1px;
+    padding: 1px 2px 1px 1px;
+}
+
+.mo-picture[data-found] .mo-amount {
+    background: linear-gradient(var(--mo-marker), var(--mo-marker)) 0 0 / 100% 100% no-repeat;
+}
+
+.mo-picture .mo-amount[data-tone="open"] {
+    background: none;
+    outline: 1px dashed var(--mo-faint);
+    outline-offset: -1px;
+}
+
+.mo-name {
+    background: linear-gradient(var(--mo-name), var(--mo-name)) 0 100% / 0 2px no-repeat;
+}
+
+.mo-picture[data-names] .mo-name {
+    background-size: 100% 2px;
+}
+
+.mo-date,
+.mo-agency {
+    text-decoration: underline dotted 2px;
+    text-underline-offset: 3px;
+}
+
+.mo-mark.lit {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+}
+
+/* The place before a `$` for the letters that say whose it is. It is as
+   wide from the start as it gets, so no line of the text moves. */
+.mo-slot {
+    position: relative;
+    display: inline-block;
+    box-sizing: border-box;
+    min-width: 1.9em;
+    height: 1.55em;
+    margin-right: 1px;
+    border: 1px dashed transparent;
+    border-radius: 3px;
+    font: 700 0.7em/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-align: center;
+    vertical-align: 0.12em;
+}
+
+/* An empty one stands on the line as a full one does. */
+.mo-slot:empty::before {
+    content: "\200b";
+}
+
+.mo-picture[data-found] .mo-slot {
+    border-color: var(--mo-faint);
+}
+
+.mo-was {
+    position: absolute;
+    inset: -1px;
+    z-index: 1;
+    border: 1px dashed var(--mo-faint);
+    border-radius: 3px;
+    background: var(--mo-marker);
+    font-style: normal;
+    opacity: 0;
+}
+
+[data-tone="sign"] > .mo-slot,
+.mo-was[data-tone="sign"] {
+    color: var(--mo-faint);
+    font-weight: 500;
+}
+
+[data-tone="known"] > .mo-slot,
+.mo-letter {
+    border: 1px solid var(--mo-gold-edge);
+    background: var(--mo-gold);
+    color: var(--mo-gold-ink);
+}
+
+[data-tone="open"] > .mo-slot {
+    border: 1px dashed currentColor;
+    background: var(--mo-hatch);
+    color: var(--mo-print);
+}
+
+/* What is on its way from one thing to another. */
+.mo-sent {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 40;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+.mo-flies {
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--mo-marker);
+    box-shadow: 0 2px 7px rgb(0 0 0 / 35%);
+    color: var(--mo-print);
+    font: 0.86rem/1.35 Georgia, "Times New Roman", serif;
+}
+
+.mo-flies.mo-named {
+    background: var(--mo-name);
+    color: var(--page);
+}
+
+.mo-flies.mo-writes {
+    background: var(--mo-gold);
+    color: var(--mo-gold-ink);
+}
+
+.mo-flies.mo-dated {
+    background: #f3efe6;
+    color: #1c2024;
+}
+
+.mo-letter {
+    min-width: 1.9em;
+    border-radius: 3px;
+    box-shadow: 0 1px 5px rgb(0 0 0 / 35%);
+    font: 700 0.72rem/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-align: center;
+}
+
+/* The coins. */
+.mo-purse {
+    grid-area: purse;
+}
+
+/* As many beside each other as the picture asks for, or fewer when a wide board leaves less room. */
+.mo-coins {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(max(var(--least), 100% / (var(--across) + 0.5)), 1fr));
+    row-gap: 0.35rem;
+    padding-top: 0.45rem;
+}
+
+.mo-coin {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: 5px;
+    padding-bottom: 0.2rem;
+    border-radius: 6px;
+}
+
+.mo-top {
+    position: relative;
+    perspective: 260px;
+}
+
+.mo-disc {
+    --face: var(--mo-silver);
+    --rim: var(--mo-silver-edge);
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    overflow: hidden;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 32% 26%, rgb(255 255 255 / 55%), transparent 36%),
+        radial-gradient(circle, var(--face) 0 56%, var(--rim) 58% 61%, var(--face) 63% 82%, transparent 84%),
+        repeating-conic-gradient(var(--rim) 0 5deg, var(--face) 5deg 10deg);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+    color: var(--mo-silver-ink);
+}
+
+.mo-face {
+    font: 700 1.12rem/1 Georgia, "Times New Roman", serif;
+}
+
+.mo-disc > .mo-was {
+    inset: 21%;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: var(--face);
+    font: 700 1.12rem/1 Georgia, "Times New Roman", serif;
+}
+
+/* A country whose money has another sign: its code, on a plain piece. */
+.mo-other .mo-disc {
+    background: var(--panel);
+    box-shadow: inset 0 0 0 1.5px var(--soft);
+    color: var(--soft);
+}
+
+.mo-other .mo-face {
+    font: 600 0.85rem/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.mo-coin[data-state="assumed"] .mo-disc {
+    outline: 2px dashed var(--soft);
+    outline-offset: 2px;
+}
+
+.mo-coin[data-state="any"] .mo-disc {
+    outline: 2px solid var(--soft);
+    outline-offset: 2px;
+}
+
+.mo-coin[data-state="gold"] .mo-disc {
+    --face: var(--mo-gold);
+    --rim: var(--mo-gold-edge);
+    color: var(--mo-gold-ink);
+}
+
+.mo-coin.lit .mo-disc {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+.mo-glint {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 30%, rgb(255 255 255 / 85%) 50%, transparent 70%);
+    opacity: 0;
+}
+
+.mo-count {
+    position: absolute;
+    top: -7px;
+    left: calc(100% - 13px);
+    z-index: 2;
+    min-width: 20px;
+    padding: 0 6px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--page);
+    border-radius: 11px;
+    background: var(--mo-name);
+    color: var(--page);
+    font: 700 0.75rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-align: center;
+}
+
+.mo-count:empty {
+    visibility: hidden;
+}
+
+.mo-count.mo-step {
+    z-index: 3;
+    opacity: 0;
+}
+
+.mo-count.mo-home {
+    top: -14px;
+    right: -10px;
+    left: -10px;
+    width: fit-content;
+    margin-inline: auto;
+}
+
+.mo-land {
+    color: var(--soft);
+    font-size: 0.72rem;
+    line-height: 1.2;
+    text-align: center;
+}
+
+.mo-coin:is([data-state="gold"], .lit) .mo-land {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.mo-more {
+    margin: 0.35rem 0 0;
+    font-size: 0.82rem;
+    text-align: center;
+}
+
+.mo-picture:not([data-others]) .mo-more {
+    visibility: hidden;
+}
+
+/* The board is dark on a light page too, as such a board is. */
+.mo-board {
+    --mo-board: #121517;
+    --mo-cell: #272c31;
+    --mo-amber: #ffc757;
+    --mo-white: #f6f2e8;
+    --mo-dim: #a9b1ba;
+    --fl-w: min(0.86rem, 10.4rem / var(--field));
+    --fl-h: 1.36rem;
+    grid-area: board;
+    display: grid;
+    gap: 3px;
+    padding: 0.55rem 0.6rem 0.65rem;
+    border: 1px solid #3a4047;
+    border-radius: 8px;
+    background: var(--mo-board);
+    color: var(--mo-white);
+    font: 0.82rem/1.3 ui-monospace, "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+
+.mo-row {
+    display: grid;
+    grid-template-columns: minmax(4.1rem, 1fr) auto auto;
+    gap: 0 0.5rem;
+    align-items: center;
+    border-radius: 3px;
+}
+
+/* As wide as its words, since an amount from the text lands on its middle. */
+.mo-words {
+    justify-self: start;
+    white-space: nowrap;
+}
+
+.mo-row > .mo-words {
+    overflow: hidden;
+    max-width: 7.4rem;
+    text-overflow: ellipsis;
+}
+
+.mo-row.lit,
+.mo-rate.lit {
+    outline: 1.5px solid #8fc6ff;
+    outline-offset: 1px;
+}
+
+.mo-heads {
+    color: var(--mo-dim);
+    font: 0.68rem/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.mo-heads > :nth-child(2) {
+    width: calc(3 * var(--fl-w) + 2px);
+    white-space: nowrap;
+}
+
+.mo-head {
+    display: grid;
+    width: calc(var(--field) * var(--fl-w) + (var(--field) - 1) * 1px);
+}
+
+.mo-head > * {
+    grid-area: 1 / 1;
+}
+
+/* Clear of the word "currency", which is wider than three narrow cells. */
+.mo-head > :first-child {
+    padding-left: max(0px, 2.6rem - 3 * var(--fl-w));
+}
+
+.mo-head > :nth-child(2) {
+    text-align: right;
+    visibility: hidden;
+}
+
+.mo-picture[data-converted] .mo-head > :first-child {
+    visibility: hidden;
+}
+
+.mo-picture[data-converted] .mo-head > :nth-child(2) {
+    visibility: visible;
+}
+
+.mo-rates {
+    display: grid;
+    justify-items: start;
+    gap: 3px;
+    margin-bottom: 0.3rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid #3a4047;
+}
+
+.fl-row {
+    display: inline-grid;
+    grid-template-columns: repeat(var(--cells), var(--fl-w));
+    gap: 1px;
+    font-size: min(1em, var(--fl-w) * 1.5);
+}
+
+.fl-row.mo-rate {
+    --fl-w: min(0.72rem, 15.6rem / var(--cells));
+}
+
+.fl-cell {
+    position: relative;
+    height: var(--fl-h);
+    border-radius: 2px;
+    background: linear-gradient(#31373d 50%, var(--mo-cell) 50%);
+    font-weight: 600;
+    line-height: var(--fl-h);
+    text-align: center;
+    white-space: pre;
+}
+
+/* The gap between the halves. */
+.fl-cell::after {
+    position: absolute;
+    top: calc(50% - 0.5px);
+    right: 0;
+    left: 0;
+    z-index: 20;
+    height: 1px;
+    background: color-mix(in srgb, var(--mo-board) 50%, transparent);
+    content: "";
+}
+
+/* The halves are there only while they turn. */
+.fl-half {
+    opacity: 0;
+    position: absolute;
+    left: 0;
+    width: 100%;
+    height: 50%;
+    overflow: hidden;
+    background: var(--mo-cell);
+    font-style: normal;
+}
+
+.fl-top {
+    top: 0;
+    border-radius: 2px 2px 0 0;
+    background: #31373d;
+    transform-origin: 50% 100%;
+}
+
+/* With no height of its own a line stands on the upper edge with its middle, so the lower half of the letter shows. */
+.fl-low {
+    top: 50%;
+    border-radius: 0 0 2px 2px;
+    line-height: 0;
+    transform-origin: 50% 0;
+}
+
+:is(.fl-row, .fl-half)[data-tone="sign"] {
+    color: var(--mo-dim);
+}
+
+:is(.fl-row, .fl-half)[data-tone="known"] {
+    color: var(--mo-amber);
+}
+
+:is(.fl-row, .fl-half):is([data-tone="open"], [data-tone="rate"]) {
+    color: var(--mo-white);
+}
+
+.fl-row[data-tone="open"] > .fl-cell {
+    background: var(--mo-hatch), var(--mo-board);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.mo-credit {
+    margin: 0.6rem 0 0;
+    font-size: 0.85rem;
+    color: var(--soft);
+}
+
+.mo-whole {
+    margin-top: 0.35rem;
+    font-size: 0.92rem;
+}
+
+/* The nine amounts of the lesson's article, and the headings. */
+.mo-figure .st-scroll {
+    max-height: 23.5rem;
+}
+
+.mo-table {
+    font-variant-numeric: tabular-nums;
+}
+
+.mo-table :is(th, td) {
+    padding-inline: 0.55rem;
+}
+
+.mo-table tr[data-source="undecided"] > td {
+    font-style: italic;
+}
+
+.mo-note {
+    margin: 0.35rem 0 0;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+    .mo-stage,
+    .mo-stage.mo-long {
+        grid-template: "paper" auto "purse" auto "board" auto / minmax(0, 1fr);
+        gap: 0.6rem;
+    }
+
+    /* What happens in it happens on the board. */
+    .mo-stage.mo-told {
+        grid-template-areas: "board" "paper" "purse";
+    }
+
+    /* The board is as wide as the phone, so its cells share what the amounts leave of it. */
+    .mo-board {
+        container-type: inline-size;
+    }
+
+    .mo-row {
+        --fl-w: min(0.86rem, (100cqw - 5.3rem - (var(--field) + 1) * 1px) / (var(--field) + 3));
+    }
+
+    .mo-row > .mo-words {
+        max-width: 100%;
+    }
+
+    .mo-picture {
+        --least: 2.7rem;
+    }
+
+    .mo-stage.mo-long .mo-coins {
+        grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+    }
+
+    .mo-paper {
+        padding-inline: 0.75rem;
+        font-size: 0.88rem;
+        line-height: 1.66;
+    }
+
+    .mo-disc {
+        width: 40px;
+        height: 40px;
+    }
+
+    .mo-coin:is([data-state="any"], [data-state="assumed"], .lit) .mo-disc {
+        outline-offset: 0;
+    }
+
+    .mo-face,
+    .mo-disc > .mo-was {
+        font-size: 0.98rem;
+    }
+
+    .mo-land {
+        font-size: 0.66rem;
+    }
+}
+
+@media (forced-colors: active) {
+    .mo-paper,
+    .mo-disc,
+    .mo-count,
+    .mo-letter,
+    .mo-flies,
+    .fl-cell {
+        border: 1px solid;
+    }
+
+    .mo-picture[data-names] .mo-name {
+        text-decoration: underline 2px;
+    }
+
+    .mo-picture[data-found] .mo-amount,
+    [data-tone="known"] > .mo-slot,
+    .mo-coin[data-state="gold"] .mo-disc {
+        outline: 2px solid;
+    }
+
+    .mo-picture[data-found] .mo-amount[data-tone="open"] {
+        outline-style: dashed;
+    }
+
+    .mo-mark.lit,
+    .mo-row.lit,
+    .mo-rate.lit,
+    .mo-coin.lit .mo-disc {
+        outline: 2px solid Highlight;
+    }
+}

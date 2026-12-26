@@ -124,6 +124,8 @@ export interface StackOptions extends DemoOptions {
   standalone?: boolean;
   /** False starts the server without `--catalog-dir`, so it has no catalog; the default has one. */
   catalog?: boolean;
+  /** False starts the server without `--exchange-rates`; the default has the few rates of the lesson on currencies. */
+  rates?: boolean;
   /** Variables added to the server's environment, such as a proxy that nothing answers. */
   env?: Record<string, string>;
   /** The gRPC address of a server that is already running: only a demo is started, in front of it, and the other options of the server are not read. */
@@ -184,12 +186,14 @@ export class Stack {
     }
     for (const d of ["vocabulary", "catalog", "training"]) mkdirSync(`${s.work}/${d}`);
     s.serverPort = await freePort();
-    s.serverEnv = o.env ?? {};
+    // An empty variable is one that is not set, whatever the test's own environment has.
+    s.serverEnv = { ...(o.rates === false ? { TURBO_KSERVE_EXCHANGE_RATES: "" } : {}), ...o.env };
     const models = o.models ?? [`bundle=testdata/tiny-bert-bundle,device=${DEVICE},sessions=1`];
     s.serverArgs = [
       "--listen", `127.0.0.1:${s.serverPort}`,
       "--vocabulary-dir", `${s.work}/vocabulary`,
       ...(o.catalog === false ? [] : ["--catalog-dir", `${s.work}/catalog`]),
+      ...(o.rates === false ? [] : ["--exchange-rates", "examples/manual/ecb-rates.csv"]),
       "--training-dir", `${s.work}/training`,
       ...models.flatMap((m) => ["--model", m]),
       ...(o.admin ? ["--admin"] : []),

@@ -843,3 +843,31 @@ from the 2000 U.S. Census. A work of the United States government, in the
 public domain. Callers needing a table from a later Census pass their own
 prefixes (`ZipSafeHarbor::with_restricted`, or
 `PiiZipSafeHarborStrategy.restricted_prefixes` over gRPC).
+
+## ECB euro foreign exchange reference rates
+
+`examples/manual/ecb-rates.csv` (490 bytes, SHA-256
+`763c348cd976ed7afbdea3dd21f9f20c5c75c6767c4cdfd3359c858ed805c494`) has
+the rates that one lesson of the manual converts with, for six days (22
+to 24 December 2026 and 26 to 28 January 2011) and nine currencies: USD,
+JPY, GBP, AUD, CAD, HKD, KRW, NZD and SGD. Source: the European Central
+Bank,
+[euro foreign exchange reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html),
+their
+[history since 1999](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip)
+as it was on 25 December 2026. The change is that the other days and
+currencies are left out. The rates are as published.
+
+Terms: the ECB's
+[disclaimer and copyright](https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html),
+read on 25 December 2026. Information taken from its site may be used
+when it is reproduced accurately, the ECB is cited as the source and a
+change is stated. Who sells a document with it has to tell the buyers
+that it is free of charge on the ECB's site. The rates are published for
+information only, and the ECB advises against using them for
+transactions.
+
+No program has the file compiled in. The manual's lesson on the currency
+of a dollar sign names the ECB as the source. An operator who converts
+money gives the server a file of their own (docs/grpc.md,
+`--exchange-rates`).
