@@ -30,7 +30,7 @@ fn complete_fractions_keep_their_values_units_and_source_spans() {
     ] {
         let plan = planner.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
-        let StructuredFilterPayload::Quantity { raw, si_base_unit, si_plain_value, si_value_f64 } = &filter.payload
+        let StructuredFilterPayload::Quantity { raw, si_base_unit, si_plain_value, si_value_f64, .. } = &filter.payload
         else {
             panic!("{query}: {filter:?}");
         };

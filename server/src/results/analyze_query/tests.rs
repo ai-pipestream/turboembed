@@ -157,6 +157,125 @@ async fn the_call_keeps_one_analyzer_for_the_requests_of_one_profile() {
     assert_eq!(state.query_analyzers.len(), 2);
 }
 
+/// A range of amounts sends both ends and a rough amount its mark, and the
+/// round trip refuses an end that does not go with the comparison (#5032,
+/// #5034).
+#[tokio::test]
+async fn both_ends_and_the_rough_mark_go_over_the_wire() {
+    use crate::proto::result::query_structured_filter_proto::Payload;
+    use crate::results::Wire;
+
+    let state = Arc::new(State::new(Vec::new(), Vec::new()));
+    let query = "laptops $5000 to $7000 about 500 g to 2 kg";
+    let deadline = crate::deadline::Deadline::none();
+    let priority = crate::priority::Priority::Interactive;
+    let response = analyze_query(state, request(query), priority, deadline).await.unwrap();
+    let [money, weight] = &response.filters[..] else { panic!("{:?}", response.filters) };
+    assert_eq!((money.surface.as_str(), money.comparison.as_str()), ("$5000 to $7000", "range"));
+    let Some(Payload::Money(m)) = &money.payload else { panic!("{money:?}") };
+    let upper = m.upper.as_ref().unwrap();
+    assert_eq!((m.decimal_text.as_str(), upper.decimal_text.as_str()), ("5000", "7000"));
+    assert_eq!((m.amount_f64, upper.amount_f64, m.approximate), (5000.0, 7000.0, false));
+    assert_eq!((weight.surface.as_str(), weight.comparison.as_str()), ("about 500 g to 2 kg", "range"));
+    let Some(Payload::Quantity(q)) = &weight.payload else { panic!("{weight:?}") };
+    let upper = q.upper.as_ref().unwrap();
+    assert_eq!((q.written_unit.as_str(), upper.written_unit.as_str(), q.si_base_unit.as_str()), ("g", "kg", "kg"));
+    assert_eq!((q.si_plain_value.as_str(), upper.si_plain_value.as_str(), q.approximate), ("0.5", "2", true));
+    assert_eq!(AnalyzeQueryResponse::from_msg(&response.to_msg()).unwrap(), response);
+
+    let refused = |change: fn(&mut QueryStructuredFilterProto), needle: &str| {
+        let mut wrong = response.clone();
+        change(&mut wrong.filters[0]);
+        let err = AnalyzeQueryResponse::from_msg(&wrong).unwrap_err();
+        assert_eq!(err.code, TURBO_E_INVALID_ARGUMENT);
+        assert!(err.message.contains(needle), "{}", err.message);
+    };
+    refused(|f| f.comparison = "eq".into(), "money.upper must be set exactly when");
+    refused(
+        |f| {
+            let Some(Payload::Money(m)) = &mut f.payload else { unreachable!() };
+            m.upper = None;
+        },
+        "money.upper must be set exactly when",
+    );
+}
+
+/// The round trip holds the ends of a range to the parser's own rule: both
+/// are finite and the first is not above the second, by the exact decimals.
+#[tokio::test]
+async fn the_round_trip_refuses_a_range_with_wrong_ends() {
+    use crate::proto::result::query_structured_filter_proto::Payload;
+    use crate::results::Wire;
+
+    let state = Arc::new(State::new(Vec::new(), Vec::new()));
+    let deadline = crate::deadline::Deadline::none();
+    let priority = crate::priority::Priority::Interactive;
+    let query = request("laptops $5000 to $7000 about 500 g to 2 kg");
+    let response = analyze_query(state, query, priority, deadline).await.unwrap();
+    // The ends of the money range (0) or the quantity range (1).
+    let with_ends = |filter: usize, low: (&str, f64), high: (&str, f64)| {
+        let mut changed = response.clone();
+        match &mut changed.filters[filter].payload {
+            Some(Payload::Money(m)) => {
+                (m.decimal_text, m.amount_f64) = (low.0.into(), low.1);
+                let u = m.upper.as_mut().unwrap();
+                (u.decimal_text, u.amount_f64) = (high.0.into(), high.1);
+            }
+            Some(Payload::Quantity(q)) => {
+                (q.si_plain_value, q.si_value_f64) = (low.0.into(), low.1);
+                let u = q.upper.as_mut().unwrap();
+                (u.si_plain_value, u.si_value_f64) = (high.0.into(), high.1);
+            }
+            other => panic!("{other:?}"),
+        }
+        AnalyzeQueryResponse::from_msg(&changed).map(|back| assert_eq!(back, changed))
+    };
+    // Two decimals that round to one float.
+    let (below, above) = ("9007199254740992", "9007199254740993");
+    let same = 9_007_199_254_740_992.0;
+    for (filter, what) in [(0, "money"), (1, "quantity")] {
+        for (low, high) in [
+            (("0.5", 0.5), ("0.5", 0.5)),
+            (("0.50", 0.5), ("0.5", 0.5)),
+            (("-10", -10.0), ("-5", -5.0)),
+            ((below, same), (above, same)),
+        ] {
+            assert!(with_ends(filter, low, high).is_ok(), "{what} {low:?} {high:?}");
+        }
+        for (low, high, needle) in [
+            (("5000", 5000.0), ("4000", 4000.0), "must not end below its start"),
+            (("0.5", 0.5), ("0.4", 0.4), "must not end below its start"),
+            (("-5", -5.0), ("-10", -10.0), "must not end below its start"),
+            // Text order would take 9 to 10 for a range that goes down.
+            (("10", 10.0), ("9", 9.0), "must not end below its start"),
+            ((above, same), (below, same), "must not end below its start"),
+            // Decimals and floats that disagree.
+            (("5000", 5000.0), ("7000", 4000.0), "must not end below its start"),
+            (("5000", 5000.0), ("4000", 7000.0), "must not end below its start"),
+            (("5000", f64::NAN), ("7000", 7000.0), "must be finite"),
+            (("5000", f64::NEG_INFINITY), ("7000", 7000.0), "must be finite"),
+            (("5000", 5000.0), ("7000", f64::NAN), "must be finite"),
+            (("5000", 5000.0), ("7000", f64::INFINITY), "must be finite"),
+            (("", 5000.0), ("7000", 7000.0), "is not a decimal"),
+            (("5000", 5000.0), ("NaN", 7000.0), "is not a decimal"),
+        ] {
+            let err = with_ends(filter, low, high).unwrap_err();
+            assert_eq!(err.code, TURBO_E_INVALID_ARGUMENT);
+            assert!(err.message.contains(what) && err.message.contains(needle), "{what}: {}", err.message);
+        }
+    }
+    // The converted ends count too.
+    let mut converted = response.clone();
+    let Some(Payload::Money(m)) = &mut converted.filters[0].payload else { unreachable!() };
+    (m.ecb_currency, m.ecb_decimal_text, m.ecb_amount_f64) = (Some("EUR".into()), Some("4600".into()), Some(4600.0));
+    let u = m.upper.as_mut().unwrap();
+    (u.ecb_decimal_text, u.ecb_amount_f64) = (Some("6440".into()), Some(6440.0));
+    assert_eq!(AnalyzeQueryResponse::from_msg(&converted).unwrap(), converted);
+    let Some(Payload::Money(m)) = &mut converted.filters[0].payload else { unreachable!() };
+    m.ecb_amount_f64 = Some(f64::NAN);
+    assert!(AnalyzeQueryResponse::from_msg(&converted).unwrap_err().message.contains("money.ecb range ends"));
+}
+
 #[test]
 fn dense_query_write_uses_model_default_when_bundle_is_unnormalized() {
     use crate::api::{Failure, TURBO_E_UNSUPPORTED_OPTION};

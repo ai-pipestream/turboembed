@@ -772,6 +772,12 @@ In the gRPC services:
   spellcheck, corpus statistics and Voronoi centroids. A projection's
   amounts and dates are optional fields, absent rather than zero
   (#2524).
+- `AnalyzeQuery` reads a range of money or quantities as one filter with
+  comparison `range`: `between $5000 and $7000`, `10-25 kg`, `de 500 a 700
+  euros`. The upper end is in the new `upper` of `QueryMoneyFilterProto`
+  (8) and `QueryQuantityFilterProto` (7). A rough amount (`about $5000`,
+  `~25 kg`) sets the new `approximate` (9 and 8). Each of these was one or
+  two exact values before (#5032, #5034).
 - `CapabilitiesResponse.runtime_warnings` (5, `RuntimeLogEntry`) and
   `runtime_warnings_dropped` (6): what the runtime warned about (#2521).
 - `AnalyzePipelineRequest.typed_result` (18, `TypedResultOptions`): the
@@ -1277,6 +1283,12 @@ In what a release holds:
 
 ### Fixed
 
+- `AnalyzeQuery` reads a bound written after an amount (`$5000 or less`,
+  `$5000 and up`, `25 kg max`, `$5000+`), a price list's opening price
+  (`from $5000`), and bounds in more words before an amount (`upwards of
+  $5000`, `cheaper than $5000`, `menos de $5000`, `onder 25 kg`, `unter 25
+  kg`). The amount was an exact value (#5033, #5050). A negation turns the
+  bound after it round: `not at most $50` is more than $50 (#3903).
 - hailo: a run of up to 32 rows takes one pass through the model's
   contexts on a Hailo-8 and two on a Hailo-10H, which encodes each row
   twice. It took two or more, because HailoRT's scheduler starts on the

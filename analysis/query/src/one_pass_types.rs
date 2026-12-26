@@ -194,15 +194,67 @@ pub struct ConvertedMoneyValue {
     pub amount_f64: f64,
 }
 
+/// The upper end of a money range (`between $5000 and $7000`), read as the
+/// lower end is. Its currency and rate are those of the lower end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MoneyUpperBound {
+    /// The amount as written, exact.
+    pub raw: MoneyFilter,
+    /// The amount as an `f64` scalar.
+    pub amount_f64: f64,
+    /// The amount in the target currency, when rates are attached.
+    pub ecb_converted: Option<ConvertedMoneyValue>,
+}
+
+/// The upper end of a quantity range (`10 to 25 kg`). Its base unit is that
+/// of the lower end. Its written unit can differ (`500 g to 2 kg`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct QuantityUpperBound {
+    /// The value and unit as written, exact.
+    pub raw: QuantityFilter,
+    /// The value in the base unit, as plain decimal text.
+    pub si_plain_value: String,
+    /// The value in the base unit as an `f64` scalar.
+    pub si_value_f64: f64,
+}
+
 /// Typed filter payload in a [`StructuredFilterPlan`].
+///
+/// Money and quantities carry one amount, or two when the plan's
+/// comparison is [`QueryComparisonOp::Range`]: then `upper` is set and both
+/// ends belong to the range. `approximate` marks an amount the query calls
+/// a rough one (`about $5000`, `~25 kg`, `$5000 or so`); how far around it
+/// to look is the caller's choice.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StructuredFilterPayload {
     Temporal(TemporalFilter),
-    Money { raw: MoneyFilter, amount_f64: f64, ecb_converted: Option<ConvertedMoneyValue> },
-    Quantity { raw: QuantityFilter, si_base_unit: String, si_plain_value: String, si_value_f64: f64 },
-    Place { raw: PlaceFilter, bbox: Option<GeoBoundingBox>, spine_path: String },
+    Money {
+        raw: MoneyFilter,
+        amount_f64: f64,
+        ecb_converted: Option<ConvertedMoneyValue>,
+        upper: Option<MoneyUpperBound>,
+        approximate: bool,
+    },
+    Quantity {
+        raw: QuantityFilter,
+        si_base_unit: String,
+        si_plain_value: String,
+        si_value_f64: f64,
+        upper: Option<QuantityUpperBound>,
+        approximate: bool,
+    },
+    Place {
+        raw: PlaceFilter,
+        bbox: Option<GeoBoundingBox>,
+        spine_path: String,
+    },
     Glossary(GlossaryFilter),
-    Entity { raw: EntityFilter, kb_id: Option<String>, provider_id: Option<String>, canonical_name: Option<String> },
+    Entity {
+        raw: EntityFilter,
+        kb_id: Option<String>,
+        provider_id: Option<String>,
+        canonical_name: Option<String>,
+    },
 }
 
 /// A structured filter extracted in [`OnePassQueryPlan`], carrying both its

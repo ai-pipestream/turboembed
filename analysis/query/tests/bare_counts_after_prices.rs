@@ -53,11 +53,11 @@ fn spanish_counts_after_a_price_stay_counts() {
         &[
             (
                 "piso por menos de 200000 euros con 3 habitaciones",
-                "200000 euros",
-                QueryComparisonOp::Eq,
+                "menos de 200000 euros",
+                QueryComparisonOp::Lt,
                 200000.0,
                 "EUR",
-                "piso menos de 3 habitaciones",
+                "piso 3 habitaciones",
             ),
             (
                 "coche por 10000 euros 5 puertas",
@@ -71,19 +71,19 @@ fn spanish_counts_after_a_price_stay_counts() {
             // The currency word itself switches the grammar on.
             (
                 "hotel menos de 100 dolares 3 estrellas",
-                "100 dolares",
-                QueryComparisonOp::Eq,
+                "menos de 100 dolares",
+                QueryComparisonOp::Lt,
                 100.0,
                 "USD",
-                "hotel menos de 3 estrellas",
+                "hotel 3 estrellas",
             ),
             (
                 "hotel menos de 100 euros 3 estrellas por noche",
-                "100 euros",
-                QueryComparisonOp::Eq,
+                "menos de 100 euros",
+                QueryComparisonOp::Lt,
                 100.0,
                 "EUR",
-                "hotel menos de 3 estrellas noche",
+                "hotel 3 estrellas noche",
             ),
             (
                 "por lo menos 200 euros 2 adultos",

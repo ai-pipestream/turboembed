@@ -128,7 +128,7 @@ fn structured_filters_split_residual_terms_with_ecb_si_geo_and_kb_linking() {
     assert_eq!(plan.filters[0].surface, "over $5M");
     assert_eq!(plan.filters[0].comparison, QueryComparisonOp::Gt);
     match &plan.filters[0].payload {
-        StructuredFilterPayload::Money { raw, amount_f64, ecb_converted } => {
+        StructuredFilterPayload::Money { raw, amount_f64, ecb_converted, .. } => {
             assert_eq!(raw.currency.as_str(), "USD");
             assert!((*amount_f64 - 5_000_000.0).abs() < 1e-3);
             let conv = ecb_converted.as_ref().expect("ECB converted to EUR");
