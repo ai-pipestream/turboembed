@@ -194,9 +194,12 @@ fn of_money(rest: &str) -> Option<&str> {
         return Some(behind);
     }
     let words = words.strip_prefix("at ").or_else(|| words.strip_prefix("in "))?;
-    let end = words.find([',', ';', ')', ']', '(', '\n', '$']).unwrap_or(words.len()).min(LONGEST);
+    let near = &words[..words.floor_char_boundary(LONGEST)];
+    #[cfg(test)]
+    super::tests::BYTES.with(|count| count.set(count.get() + near.len()));
+    let end = near.find([',', ';', ')', ']', '(', '\n', '$']).unwrap_or(near.len());
     let mut at = 0;
-    for word in words.get(..end).unwrap_or_default().split_inclusive(' ') {
+    for word in near[..end].split_inclusive(' ') {
         let bare = word.trim_end().trim_end_matches('.');
         if MONEY.contains(&bare) {
             return Some(&words[at + bare.len()..]);

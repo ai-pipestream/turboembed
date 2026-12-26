@@ -204,6 +204,26 @@ fn a_name_that_means_something_else_is_no_sign_of_another_country() {
     }
 }
 
+/// Such a text writes `$` for US dollars, wherever it is from.
+#[test]
+fn a_text_of_an_international_agency_decides_no_bare_dollar() {
+    let story = "Shares of the Australian miner Orex rose to A$14.20. Iron ore rose to $118 in Perth.";
+    let amounts = |step: DocumentMoneyAnnotator, dateline: &str| {
+        let doc = run_with(&chain(Some(step)), &format!("{dateline}{story}"));
+        decided(&doc)[1].clone()
+    };
+    let step = DocumentMoneyAnnotator::new;
+    let guess = || step().with_least_source(CurrencySource::Vote);
+    for agency in ["PERTH, March 4 (Reuters) - ", "PERTH, Australia (AP) \u{2014} ", "(Bloomberg) -- "] {
+        assert_eq!(amounts(step(), agency), "USD default", "{agency}");
+        assert_eq!(amounts(guess(), agency), "USD default", "{agency}");
+        let home = step().with_home(RegionCode::parse("AU").ok());
+        assert_eq!(amounts(home, agency), "AUD given", "{agency}");
+    }
+    assert_eq!(amounts(step(), "PERTH, March 4 (AAP) - "), "AUD document");
+    assert!(run("(Bloomberg) -- It rained.").get::<CountryEvidence>().unwrap().international_agency);
+}
+
 /// A name that has no vote is a sign of another country, too.
 #[test]
 fn any_sign_of_another_country_leaves_the_bare_sign_open() {
@@ -485,6 +505,7 @@ fn the_evidence_and_the_sources_cross_the_document_graph() {
         "SYDNEY, Jan 27 - Farms in Queensland and in Perth, Australia, are sold. An Australian bank lent $900.",
         "Perth, Queensland, Australian and Australia: $900.",
         "It cost A$5 and $7 and 7 euros.",
+        "PERTH, March 4 (Reuters) - Orex of Perth asks $900.",
         "",
     ];
     for text in texts {

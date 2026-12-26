@@ -65,13 +65,14 @@ impl VoteBar {
 ///    `A$50,000` once and writes `$20,000` behind it. The amounts have to say
 ///    the same currency, with none of a bare sign before the first. And
 ///    [`CountryEvidence`] in the document has to name the country of that
-///    currency twice, more often than any other, and show no sign at all of
-///    another country whose currency has the sign: in a text about a firm in
-///    Melbourne and its rival in Denver, `$` can be either. Mexico and the
-///    others with a peso count for `US$` alone. With a home country given,
-///    the other amounts say nothing. A foreign price in a text about the
-///    country it is from is still read wrong, when the text shows no other
-///    country.
+///    currency in two places, more often than any other, and show no sign at
+///    all of another country whose currency has the sign: in a text about a
+///    firm in Melbourne and its rival in Denver, `$` can be either. Mexico and
+///    the others with a peso do not count beside a dollar. US dollars are never
+///    carried, since a text writes `US$` where its own `$` is another one.
+///    With a home country given, the other amounts say nothing. A foreign
+///    price in a text about the country it is from is still read wrong, when
+///    the text shows no other country.
 /// 4. The place in the dateline of the text.
 /// 5. The vote of the countries the text names, when it is strong
 ///    ([`VoteBar`]).
@@ -81,12 +82,17 @@ impl VoteBar {
 /// not leave out the `C` of its Canadian amounts, so 3 says nothing of the
 /// others. The other sources decide them as if it were not there.
 ///
+/// A text whose dateline names an international news agency
+/// ([`CountryEvidence::international_agency`]) writes `$` for US dollars
+/// wherever it is from, so 3 to 5 give no `$` of it a currency.
+///
 /// The caller says how far down this goes with
 /// [`with_least_source`](DocumentMoneyAnnotator::with_least_source). By
 /// itself it stops at 3, since the last two are guesses: a text names
 /// countries that it does not come from, and a dateline is where a story was
-/// filed. Without evidence a sign is read as
-/// [`MoneyExtractor`] reads it, `$` as US dollars.
+/// filed. Without evidence a sign has the currency that [`MoneyExtractor`]
+/// gives it, US dollars for `$`, and the source [`CurrencySource::Default`]: it
+/// is undecided, and not known to be US dollars.
 ///
 /// No evidence changes the digits. `$50,000` is fifty thousand in a text
 /// about Germany too, and the amounts and their spans are those of
@@ -181,7 +187,10 @@ impl DocumentMoneyAnnotator {
         };
         let of = |country| currency_in(sign, country);
         add(self.home.and_then(of), CurrencySource::Given, GIVEN, 0);
-        let Some(evidence) = evidence else { return ranked };
+        // Such an agency writes `$` for US dollars wherever a story is from,
+        // and a paper that prints it may not.
+        let of_agency = |evidence: &&CountryEvidence| sign == '$' && evidence.international_agency;
+        let Some(evidence) = evidence.filter(|e| !of_agency(e)) else { return ranked };
         let carried = shown.carried(sign).filter(|&own| self.home.is_none() && is_from(evidence, sign, own));
         add(carried, CurrencySource::Document, DOCUMENT, 0);
         add(evidence.dateline.and_then(of), CurrencySource::Dateline, DATELINE, 0);
@@ -225,7 +234,7 @@ impl Annotator for DocumentMoneyAnnotator {
                         signs.len() - 1
                     });
                     let span = money.spans.get(turbo_analysis::Ix::new(i as u32));
-                    let dollars = says_dollars(sign, &text[span.range()]);
+                    let dollars = says_dollars(text, span, sign);
                     // The home country is a fact, and the others are read
                     // from the text.
                     let fits = |d: &&Decision| {

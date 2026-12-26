@@ -10,6 +10,8 @@ use crate::MoneyExtractor;
 thread_local! {
     /// How many amounts were looked up for their currency.
     pub(super) static LOOKED_UP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many bytes were looked at for a number or for the words of a rate.
+    pub(super) static BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The amounts of `text` with their marks.
@@ -49,7 +51,7 @@ fn again(text: &str) -> Vec<String> {
 
 #[test]
 fn an_amount_says_its_currency_or_shares_a_sign() {
-    let cases: [(&str, &[&str]); 23] = [
+    let cases: [(&str, &[&str]); 30] = [
         ("It cost $50 and then -$1.2M.", &["$", "$"]),
         ("It cost US$50, A$50, NZ$ 50 or R$50.", &["USD", "AUD", "NZD", "BRL"]),
         ("It cost \u{A3}50, 70\u{A3} and \u{A5}50.", &["\u{A3}", "\u{A3}", "\u{A5}"]),
@@ -70,6 +72,13 @@ fn an_amount_says_its_currency_or_shares_a_sign() {
         ("It cost $40 Canadian, $5 Cdn a day or $6 (Australian).", &["CAD", "CAD", "AUD"]),
         ("It cost $40 CDN for one, $5 U.S. for two and $7 New Zealand.", &["CAD", "USD", "NZD"]),
         ("A $40 Canadian ham, a $5 Australian-made hat, $6 Canadians and $7 (Canadian law).", &["$"; 4]),
+        ("It cost $20 million US dollars, or $5 U.S. Dollars.", &["USD", "USD"]),
+        ("It cost $5 million in Canadian dollars, or $6 (in Hong Kong dollars).", &["CAD", "HKD"]),
+        ("It cost $5 Singapore dollars, or $6 New Zealand\ndollars.", &["SGD", "NZD"]),
+        ("It cost $5 in Canadian ham, $6 Hong Kong time and $7 Canadian dollarized.", &["$"; 3]),
+        ("It cost 50 dollars US, 50 dollars (AUD) or 50 dollars in Canadian dollars.", &["USD", "AUD", "CAD"]),
+        ("It cost 50 dollars, 20 dollars US made and 50 pounds AUD.", &["$", "$", "\u{A3}"]),
+        ("It cost \u{A3}5 Canadian dollars.", &["\u{A3}"]),
         // `US` in a line of capitals is `us`.
         ("JOIN US $50 OFF, or JOIN US $50 today. Join US $50 OFF.", &["$"; 3]),
         ("Buy US $50 bonds. It is U.S. $50 OFF.", &["USD", "USD"]),
@@ -159,6 +168,7 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         " (about $38 million)",
         " (then worth $38 million)",
         " (approx. $38 million)",
+        " (approx $38 million)",
         " (~$38 million)",
         " (= $38 million)",
         " (i.e. $38 million)",
@@ -216,6 +226,23 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         " equals $38 million,",
         " converts to $38 million,",
         " translates to about $38 million,",
+        " was about $38 million,",
+        " (almost $38 million)",
+        " (approximately $38 million)",
+        " (around $38 million)",
+        " (just $38 million)",
+        " (just over $38 million)",
+        " (a little less than $38 million)",
+        ", about $38 million by 2030",
+        ", about $38 million from a rival",
+        ", about $38 million after tax",
+        ", equal to $38 million,",
+        " (at about $38 million)",
+        " (about $38 million in new dollars)",
+        " (about $38 million in old money)",
+        " (about $38 million at the old rates)",
+        " (about $38 million in its own currency)",
+        " (about $38 million at the old bank rate)",
     ] {
         let text = deal(rest);
         assert_eq!(again(&text), ["$38 million not CAD"], "{text}");
@@ -324,15 +351,15 @@ fn a_sign_in_a_country_is_its_own_currency() {
 fn another_country_with_the_sign_is_a_rival() {
     let rival =
         |sign, own: &str, country| is_rival(sign, Currency::parse(own).unwrap(), RegionCode::parse(country).unwrap());
-    assert!(rival('$', "AUD", "US") && rival('$', "USD", "CA") && rival('$', "MXN", "US"));
+    assert!(rival('$', "AUD", "US") && rival('$', "MXN", "US") && rival('$', "MXN", "CL"));
     assert!(rival('\u{20A8}', "INR", "PK") && rival('\u{A3}', "GBP", "EG"));
     // Its own country, one with another sign, and one with a peso.
-    for (own, country) in [("AUD", "AU"), ("AUD", "KI"), ("AUD", "DE"), ("AUD", "BR"), ("AUD", "CL"), ("USD", "EC")] {
+    for (own, country) in [("AUD", "AU"), ("AUD", "KI"), ("AUD", "DE"), ("AUD", "BR"), ("AUD", "CL")] {
         assert!(!rival('$', own, country), "{own} {country}");
     }
     assert!(rival('$', "BBD", "BM") && rival('$', "BMD", "BB"));
     for peso in ["AR", "CL", "CO", "CU", "MX", "UY"] {
-        assert!(rival('$', "USD", peso) && !rival('$', "CAD", peso), "{peso}");
+        assert!(!rival('$', "CAD", peso), "{peso}");
     }
 }
 
@@ -348,6 +375,28 @@ fn a_run_of_amounts_is_read_once() {
     let run = |inside: &str| looked_up(&format!("A$1 ({})", vec![inside; 500].join(", ")));
     assert_eq!(run("$2"), (501, 500, 501));
     assert_eq!(run("$2, A$3, NZ$4"), (1501, 1000, 1501));
+}
+
+/// A number and the words of a rate are looked for near the amount.
+#[test]
+fn a_text_without_an_end_is_not_read_for_each_amount() {
+    let bytes = |text: &str| {
+        let (money, marks) = read(text);
+        BYTES.with(|count| count.set(0));
+        Shown::of(text, &money, &marks);
+        BYTES.with(|count| count.get())
+    };
+    for (first, again) in
+        [("", "5 dollars or about 4 dollars at x "), ("$5 ", "U.S.dollar"), ("$5 ", "\u{E9}US dollar ")]
+    {
+        let looked = [100, 1000].map(|times| bytes(&format!("{first}{}", again.repeat(times))));
+        assert!(looked[0] > 0 && looked[1] < 11 * looked[0], "{again}: {looked:?}");
+    }
+    // The words of a rate are near, and a cut in a letter is none.
+    let far = |word: &str| format!("It paid C$5 (about $4 at {word} rate) and $5.");
+    assert_eq!(again(&far(&"x".repeat(43))), ["$4 not CAD"]);
+    assert_eq!(again(&far(&"x".repeat(44))), [""; 0]);
+    assert_eq!(again(&far(&"\u{E9}".repeat(30))), [""; 0]);
 }
 
 /// A text of many amounts is read in time that grows with its length.

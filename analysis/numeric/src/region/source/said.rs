@@ -29,9 +29,21 @@ const WHOSE_DOLLARS: [(&str, Currency); 16] = [
     ("American", code(b"USD")),
 ];
 
+/// The currency of the name that `text` starts with, where that can be one
+/// before `dollars`, and the text behind it.
+pub(super) fn whose_dollars(text: &str) -> Option<(&str, Currency)> {
+    WHOSE_DOLLARS.iter().find_map(|&(name, currency)| {
+        let next = text.strip_prefix(name)?;
+        Some((next.strip_prefix([' ', '\u{A0}', '\n', '-'])?, currency))
+    })
+}
+
 /// The letters of the Canadian dollar with its sign, beside those of
 /// [`DOLLAR_PREFIXES`].
 const CANADIAN: [&str; 3] = ["CAN", "CDN", "Cdn"];
+
+/// The most bytes of a number that are looked at before its currency.
+const LONGEST: usize = 64;
 
 /// The words of a number that a currency follows.
 const SCALES: [&str; 7] = ["hundred", "thousand", "million", "billion", "trillion", "bn", "mn"];
@@ -57,7 +69,10 @@ fn in_words(text: &str, said: &mut Vec<(Span, Currency)>) {
         let Some(&(name, currency)) = found else { continue };
         let start = before.len() - name.len();
         let number = text[..start].trim_end();
-        let last = number.rsplit(char::is_whitespace).next().unwrap_or_default();
+        let near = &number[number.floor_char_boundary(number.len().saturating_sub(LONGEST))..];
+        #[cfg(test)]
+        super::tests::BYTES.with(|count| count.set(count.get() + near.len()));
+        let last = near.rsplit(char::is_whitespace).next().unwrap_or_default();
         if number.len() < start && (last.ends_with(|c: char| c.is_ascii_digit()) || SCALES.contains(&last)) {
             let end = at + word.len() + usize::from(text[at + word.len()..].starts_with('s'));
             said.push((span(number.len() - last.len(), end), currency));

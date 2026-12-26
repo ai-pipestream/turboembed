@@ -113,21 +113,21 @@ fn shares(sign: char, currency: Currency) -> bool {
 }
 
 /// Whether the text that shows a currency `own` with its amounts can mean the
-/// one of `country` with a bare `sign`. A peso is none for the dollar of one
-/// country, since a text in English writes `$` for a dollar. It is one for US
-/// dollars: a text that writes `US$` has a `$` that is something else.
+/// one of `country` with a bare `sign`. A peso is none for the dollar of a
+/// country, since a text in English writes `$` for a dollar.
 fn is_rival(sign: char, own: Currency, country: RegionCode) -> bool {
-    let counts = |other| !is_peso(other) || is_peso(own) || own == code(b"USD");
-    currency_in(sign, country).is_some_and(|other| other != own && counts(other))
+    currency_in(sign, country).is_some_and(|other| other != own && (!is_peso(other) || is_peso(own)))
 }
 
 /// Whether the names of a text speak for the currency `own` with a bare
 /// `sign`: they name its country twice, that one more than any other, and in no
-/// way another with the sign.
+/// way another with the sign. They never do for US dollars: a text that writes
+/// `US$` has a `$` that is something else.
 pub(super) fn is_from(evidence: &CountryEvidence, sign: char, own: Currency) -> bool {
     // The code of a currency starts with that of its country (`AUD`, `EGP`).
     // One of several countries (`XCD`) has none.
-    let Some(country) = own.as_str().get(..2).and_then(|code| RegionCode::parse(code).ok()) else { return false };
+    let country = own.as_str().get(..2).and_then(|code| RegionCode::parse(code).ok());
+    let Some(country) = country.filter(|_| own != code(b"USD")) else { return false };
     let sure = evidence.sure_names(country);
     let others = || evidence.names.iter().filter(|n| n.country != country);
     sure >= LEAST_NAMES && others().all(|n| n.sure < sure && !is_rival(sign, own, n.country))
@@ -138,10 +138,10 @@ pub(super) fn is_peso(currency: Currency) -> bool {
     PESOS.contains(&currency)
 }
 
-/// Whether `amount` with the shared sign `$` says `dollars`, so that no peso is
-/// meant.
-pub(super) fn says_dollars(sign: char, amount: &str) -> bool {
-    sign == '$' && !amount.contains(sign)
+/// Whether the amount on `span` of `text` with the shared sign `$` says
+/// `dollars` (`50 dollars`, `$50 dollars`), so that no peso is meant.
+pub(super) fn says_dollars(text: &str, span: Span, sign: char) -> bool {
+    sign == '$' && (!text[span.range()].contains(sign) || starts_with_dollars(behind(text, span.end as usize)))
 }
 
 /// What the amount on `span` of `text` says, which was read as `currency`.
@@ -153,16 +153,22 @@ pub(super) fn mark(text: &str, span: Span, currency: Currency) -> Mark {
             if before.is_some_and(char::is_alphabetic) {
                 return Mark::Own(currency);
             }
-            let end = span.end as usize;
-            let around = [code_before(text, span), code_behind(text, end), whose_behind(text, end)];
-            let own = around.into_iter().flatten().find(|&code| shares(c, code));
-            return own.map_or(Mark::Shared(c), Mark::Own);
+            let before = code_before(text, span).filter(|&code| shares(c, code));
+            return before.or_else(|| said_behind(text, span, c)).map_or(Mark::Shared(c), Mark::Own);
         }
         before = Some(c);
     }
     let last = amount.rsplit(char::is_whitespace).next().unwrap_or_default();
     let word = SHARED_WORDS.iter().find(|(word, _)| last.eq_ignore_ascii_case(word));
-    word.map_or(Mark::Own(currency), |&(_, sign)| Mark::Shared(sign))
+    let Some(&(_, sign)) = word else { return Mark::Own(currency) };
+    said_behind(text, span, sign).map_or(Mark::Shared(sign), Mark::Own)
+}
+
+/// The currency with `sign` that the words behind an amount say.
+fn said_behind(text: &str, span: Span, sign: char) -> Option<Currency> {
+    let end = span.end as usize;
+    let found = [code_behind(text, end), whose_behind(text, end)];
+    found.into_iter().flatten().find(|&code| shares(sign, code))
 }
 
 /// The code or the country right before the amount on `span` (`AUD $50`,
@@ -204,16 +210,29 @@ fn behind(text: &str, end: usize) -> &str {
     rest.strip_prefix('(').unwrap_or(rest)
 }
 
-/// Whose dollars the word behind an amount says they are (`$40 Canadian`,
-/// `$40 (Australian)`).
+/// Whose dollars the words behind an amount say they are (`$40 Canadian`,
+/// `$40 (Australian)`, `$40 US dollars`, `$40 in Hong Kong dollars`).
 fn whose_behind(text: &str, end: usize) -> Option<Currency> {
     let rest = behind(text, end);
+    let dollars = said::whose_dollars(rest.strip_prefix("in ").unwrap_or(rest));
+    if let Some((_, currency)) = dollars.filter(|(next, _)| starts_with_dollars(next)) {
+        return Some(currency);
+    }
     let &(name, currency) = WHOSE_BEHIND.iter().find(|(name, _)| {
         rest.strip_prefix(name).is_some_and(|next| !next.starts_with(|c: char| c.is_alphanumeric() || c == '-'))
     })?;
     let next = rest[name.len()..].trim_start();
-    let word = next.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    let word = word(next);
     (word.is_empty() && !next.starts_with(SHARED_SIGNS) || AFTER_WHOSE.contains(&word)).then_some(currency)
+}
+
+fn starts_with_dollars(text: &str) -> bool {
+    ["dollar", "dollars"].iter().any(|dollars| word(text).eq_ignore_ascii_case(dollars))
+}
+
+/// The word that `text` starts with, if any.
+fn word(text: &str) -> &str {
+    text.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default()
 }
 
 fn iso_code(text: &str, at: usize) -> Option<Currency> {

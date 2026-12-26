@@ -115,14 +115,12 @@ fn the_names_of_the_text_have_to_agree_with_the_currency_of_the_document() {
         assert_eq!(bare(text, named(rows)), "USD default 0 0", "{rows:?}");
     }
     assert_eq!(bare(text, None), "USD default 0 0");
-    // The amount in US dollars does not make the bare one Canadian, and each
-    // peso country is a rival of it.
-    let jets = "It cost US$5 and $900.";
-    assert_eq!(bare(jets, named(&[("US", 2, 0), ("DE", 1, 0)])), "USD document 0.8 0");
-    for rival in ["CA", "CL", "MX", "AR", "CO", "CU", "UY"] {
-        assert_eq!(bare(jets, named(&[("US", 2, 0), (rival, 0, 1)])), "USD default 0 0", "{rival}");
+    // A text that writes `US$` has a `$` that is something else.
+    for jets in ["It cost US$5 and $900.", "It cost 5 US dollars and $900.", "It cost $5 USD and $900."] {
+        for rows in [&[("US", 2, 0)][..], &[("US", 9, 0), ("DE", 1, 0)], &[("CA", 9, 0)], &[("CL", 2, 0)]] {
+            assert_eq!(bare(jets, named(rows)), "USD default 0 0", "{jets} {rows:?}");
+        }
     }
-    assert_eq!(bare(jets, named(&[("CL", 2, 0)])), "USD default 0 0");
     // Pesos themselves, and pounds.
     assert_eq!(bare("It cost MX$5 and $900.", named(&[("MX", 2, 0)])), "MXN document 0.8 0");
     assert_eq!(bare("It cost MX$5 and $900.", named(&[("MX", 2, 0), ("CL", 1, 0)])), "USD default 0 0");
@@ -214,13 +212,51 @@ fn a_home_decides_the_signs_of_its_own_currency() {
 /// where the home has another sign.
 #[test]
 fn a_home_goes_before_the_other_amounts() {
-    let text = "It cost US$5 and $900.";
-    let america = || named(&[("US", 2, 0)]);
-    assert_eq!(decided(step(), text, america()), ["USD written 1 0", "USD document 0.8 0"]);
-    let home = |code: &str| decided(step().with_home(Some(country(code))), text, america()).pop().unwrap();
+    let text = "It cost C$5 and $900.";
+    let canada = || named(&[("CA", 2, 0)]);
+    assert_eq!(decided(step(), text, canada()), ["CAD written 1 0", "CAD document 0.8 0"]);
+    let home = |code: &str| decided(step().with_home(Some(country(code))), text, canada()).pop().unwrap();
     assert_eq!(home("AU"), "AUD given 0.9 0");
-    assert_eq!(home("US"), "USD given 0.9 0");
+    assert_eq!(home("CA"), "CAD given 0.9 0");
     assert_eq!(home("DE"), "USD default 0 0");
+}
+
+/// The words behind an amount go before the home.
+#[test]
+fn the_words_behind_an_amount_go_before_the_home() {
+    let home = |code: &str, text: &str| decided(step().with_home(Some(country(code))), text, None);
+    assert_eq!(home("AU", "It cost $20 million US dollars."), ["USD written 1 0"]);
+    assert_eq!(home("AU", "It cost $5 million in Canadian dollars."), ["CAD written 1 0"]);
+    assert_eq!(home("AU", "It cost $5 million dollars."), ["AUD given 0.9 0"]);
+    for text in ["It cost $20,000 dollars.", "It cost $20,000 Dollars.", "It cost $20,000 (dollars)."] {
+        assert_eq!(home("MX", text), ["USD default 0 0"], "{text}");
+    }
+    assert_eq!(home("MX", "It cost $20,000 in all."), ["MXN given 0.9 0"]);
+}
+
+/// Its bare `$` is no other dollar than that of the United States, and its
+/// pounds are those of the text.
+#[test]
+fn a_text_of_an_international_agency_gives_a_dollar_no_country() {
+    let of = |country: &str, agency| {
+        let evidence = evidence(Some(country), &[vote(country, 1.0, 9, 4)]);
+        Some(CountryEvidence { international_agency: agency, ..evidence })
+    };
+    let last = |least, text, evidence| decided(step().with_least_source(least), text, evidence).pop().unwrap();
+    let text = "It cost C$5 and $900.";
+    for (least, without) in [
+        (CurrencySource::Document, "CAD document 0.8 0"),
+        (Dateline, "CAD document 0.8 0"),
+        (Vote, "CAD document 0.8 0"),
+    ] {
+        assert_eq!(last(least, text, of("CA", false)), without);
+        assert_eq!(last(least, text, of("CA", true)), "USD default 0 0");
+        assert_eq!(last(least, BARE, of("CA", true)), "USD default 0 0");
+        assert_eq!(last(least, "It cost 900 dollars.", of("CA", true)), "USD default 0 0");
+    }
+    assert_eq!(last(Vote, "It cost \u{A3}900.", of("EG", true)), "EGP dateline 0.7 0");
+    let home = step().with_home(Some(country("CA")));
+    assert_eq!(decided(home, text, of("CA", true)).pop().unwrap(), "CAD given 0.9 0");
 }
 
 /// Only that amount: the vote and the home decide the others.
