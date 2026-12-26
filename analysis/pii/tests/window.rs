@@ -144,7 +144,21 @@ fn kind_defaults_match_specification() {
         } else if matches!(kind, PiiKind::UsPassport | PiiKind::PassportNumber | PiiKind::UsDriversLicence) {
             assert_eq!(default_window(kind), 2, "{kind}");
             assert_eq!(default_policy(kind), LabelPolicy::Required, "{kind}");
-        } else if matches!(kind, PiiKind::Vin | PiiKind::TrackingNumber | PiiKind::UsEin | PiiKind::UsZip) {
+        } else if matches!(kind, PiiKind::DkCpr | PiiKind::NlBsn | PiiKind::PlPesel) {
+            assert_eq!(default_window(kind), 3, "{kind}");
+            assert_eq!(default_policy(kind), LabelPolicy::Required, "{kind}");
+        } else if matches!(
+            kind,
+            PiiKind::Vin
+                | PiiKind::TrackingNumber
+                | PiiKind::UsEin
+                | PiiKind::UsZip
+                | PiiKind::SePersonnummer
+                | PiiKind::NoFodselsnummer
+                | PiiKind::FiHenkilotunnus
+                | PiiKind::ItCodiceFiscale
+                | PiiKind::CzRodneCislo
+        ) {
             assert_eq!(default_window(kind), DEFAULT_WINDOW_WORDS, "{kind}");
             assert_eq!(default_policy(kind), LabelPolicy::Boosts, "{kind}");
         } else {

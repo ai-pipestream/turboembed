@@ -1059,6 +1059,24 @@ In what a release holds:
   restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
   (docs/entity-graph.md, Vocabulary capture and ontology training)
   (#4910).
+- PII: eight new kinds for the number a register gives a person, in the
+  `EuIdentity` pack: `pl-pesel`, `se-personnummer`, `dk-cpr`,
+  `no-fodselsnummer`, `fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale` and
+  `cz-rodne-cislo` (ids 47 to 54 in `PiiKindId`, `TURBO_PII_KIND_*` and Java
+  `TurboPiiKind`). All are critical and masked with their format kept. The
+  check digit has to fit (`dk-cpr` has none) and so does the birth date
+  (`nl-bsn` has none); `pl-pesel`, `dk-cpr` and `nl-bsn` need a word for the
+  number near it. In a text with several numbers each takes the word that
+  belongs to it, before it or after it
+  (`123456789 (passport), 44051401359 (PESEL)`), and digits after a word such
+  as `Serial` or `Batch` are none of these kinds unless they have their own
+  word too. The other kinds are found as before, but for a `phone` with no `+`
+  whose digits are those of such a number. In packs that have these kinds it
+  gives way, and stays in `turbo:pii-candidates` with the reason
+  `RulePrecedence`, whose comments in the C header, the proto and the Java
+  enum name this fourth use. The configuration hash of the `eu-identity` and
+  `all-structured` packs changes, and a caller's own kind with one of these
+  names has to be renamed (#5075).
 
 ### Changed
 
@@ -1329,6 +1347,32 @@ In what a release holds:
   allow list or label rule kept for `us-passport` has to name
   `passport-number` as well, and a caller's own kind called
   `passport-number` has to be renamed.
+- PII: the words for a phone, a passport, a payment card and an address are
+  labels in Polish, Swedish, Danish, Norwegian, Finnish and Czech too, in
+  the forms a sentence uses (`Mój numer paszportu to 123456789`,
+  `Passnummeret mitt er ...`, `Číslo mého pasu je ...`). Eight digits after
+  a passport label are a `passport-number` unless they are a date (#5075).
+- PII: a `phone` may have eight or nine digits right after a word for a
+  phone (`Tlf. 22 55 01 23`, `Telefon: 601 555 012`, `Puh. 09 555 0123`).
+  Such a number used to be missed. Where it passes the check of an
+  `fr-siren` or `aba-routing` it stays that kind (#5075).
+- PII: the search for the label of a number takes time in step with the
+  text where thousands of numbers are joined into one word with `_`, `'` or an
+  accent. It grew with the square of such text before, 19 seconds for 80 kB of
+  `021000021'`. What it finds is unchanged (#5075).
+- PII: a mention found with the new labels, streets and numbers of persons can
+  overlap one that the rules found before, where a text had only the one
+  (`736028/5163 22 55 01 23 (Telefon)`, `Kortnummer, CPR: 2105 070761-4285`).
+  The replacers join the two. One with `refusing_overlaps` returns
+  `RewriteError::Overlap` for such a text (#5075).
+- PII: `street-address` finds Swedish, Danish, Norwegian and Finnish streets
+  by their ending (`Storgatan 5`, `Østergade 12`, `Karl Johans gate 22`,
+  `Hämeenkatu 12 A 4`), Polish ones after `ul.`, `al.` or `pl.` (`ul. Długa
+  7 m. 4`), and Czech ones with a postal code or a word for an address
+  (`Václavské náměstí 1, 110 00 Praha`) (#5075). A square written `pl.`
+  needs a sign of an address next to it (`przy pl. Zbawiciela 1`, `Adres
+  zamieszkania:`, a flat or a postal code), because `pl.` is "for example"
+  in Hungarian (`pl. Boeing 747`).
 - On a bundle without a token split head, the part-of-speech (`pos` and
   `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
   `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a
@@ -1356,11 +1400,99 @@ In what a release holds:
   reading` gave Nice and Reading, and `20 C` gave Cordoba. A name needs a
   capital and, in one word, three letters, and a common word or first name
   needs evidence that it is a place (`in Reading`, `Reading, MA`); see
-  docs/grpc-analysis.md. A text all in lower case gives no place. Names
-  are found before a possessive too (`Oslo's harbour`). In
+  docs/grpc-analysis.md. Names are found before a possessive too (`Oslo's
+  harbour`). In
   `turbo_geo`, `NameAnnotator::with_policy(NamePolicy::Prose)` and
   `NameFinder::find_in_prose` do the same, and without them every match is
   still given.
+- The place-name step no longer takes the place that starts the name of a
+  newspaper, a school, a company or a public body for a place by itself:
+  `The New York Times` gave New York and `Columbia University` gave
+  Columbia (#5074). `New York City` and `Marion County` keep theirs, and
+  the names of teams (`the Chicago Bulls`) still give the place. In a list
+  of fields, a table and before a line that starts a new sentence the place
+  stays, and so does one after `in` when another name follows (`In Detroit
+  Ford Motor Company announced`).
+- The place-name step takes a name right after a title or a first name for a
+  person's, there and wherever else the text has it without evidence of a
+  place: `Lady Warwick`, `Mr. Ogden` and `Jack Lawton` gave the cities of
+  those names, and so did every later `Warwick` (#5074). A place stays
+  after a word that only looks like a title or a first name (`1 Science Dr`
+  and then `Boston, MA`, `Park Lane London`, `Von Hamburg bis Bremen`, `the
+  Sydney Melbourne route`), and so does a city of 500,000 people or more
+  in the text around a title or a first name and its name (`Miss London
+  smiled. London is big.`, `The Hilton Berlin opened. Berlin grows.`). A
+  text that has both for the same city, at one mention or at two, gives it
+  to the person everywhere (`Mr. Jack Oslo came. Oslo left.`), but for
+  *Queen*, *King*, *Lord*, *Prince* and *Princess* before a first name.
+- With `NamePolicy::Prose`, `turbo_geo` gives each place name a score, how
+  often a name that a text uses like it is a place in LitBank, MASC and
+  WNUT 2017 (`NameMatch::score`, and the entity's score of `NameAnnotator`),
+  and `NameFinder::find_in_prose` no longer drops the doubtful ones: the
+  start of an organisation's name (0.19), a person's (0.01), and a word or a
+  first name with nothing that shows a place (0.22 and 0.15). A place has
+  `PLACE_SCORE` (0.80) or more (#5074). `NameAnnotator` still writes the
+  places alone: `GeocodeAnnotator` and `DocumentRegionAnnotator` take every
+  location entity at face value and do not look at its score, so they need
+  names of `PLACE_SCORE` or more. `NameAnnotator::with_both_readings` or
+  `NameAnnotator::with_min_score` asks for the doubtful ones.
+  `NameMatch` is no longer `Eq`, `Ord` and `Hash`.
+- Where a place's name is a part of an organisation's or a person's name,
+  the place-name step reports both (#5074): `Glasgow School of Art` as an
+  `organization` with the location Glasgow, `University of Leeds` with
+  Leeds, `Lord Halifax` as a `person` with Halifax. An organisation has
+  the score 0.77 and a person 0.57, the share of them that the labels of the
+  same texts have with the same words. The step is no name finder: it does
+  not see an organisation or a person without a place in the name.
+  `NameAnnotator` writes them with `with_both_readings`, or with
+  `with_kinds` and a `with_min_score` below theirs, and `NameMatch` has a
+  `kind`.
+- The server's place-name step (`turbo-geo:names`) writes the doubtful names
+  too, each with its score as the entity's `probability`, so `Boston Globe`
+  gives Boston with 0.19 (#5074). A caller that wants the places alone keeps
+  the entities of 0.80 or more. The server's own readers do that: the merge
+  of `turbo-namefind:rule-entities`, concepts, relations, coreference, the
+  search projection, the TSV and CSV formats and the ontology trainer. In
+  the crates, `turbo_analysis_layers::least_entity_score` is the least score
+  of a layer and `Entities::is_below` tests an entity;
+  `ConsensusEntityMerger::with_least_score` and
+  `ZeroShotRelationConfig::min_entity_score` take one, and
+  `relations_with` and `resolve_with` of `turbo-tagger` take it with the
+  entities. The entity lane of `DocumentHeatmap` leaves them out as well.
+  The demo's entity view does not draw a doubtful name, its Analyze view
+  does not mark or list one, and both tell how many there are.
+- The entity tag set `turbo-geo:names` of `NameAnnotator::with_both_readings`
+  and of the server's step has three kinds, `location`, `organization` and
+  `person`, where it had `location` alone (#5074). `Analyzer::run_spliced`
+  refuses to join layers with unequal tag sets, so a document analyzed by an
+  earlier version cannot be the old one of an edit: analyze it again.
+- The place-name step reads more forms that show a place, for the names
+  that are also words or first names: `the city of Denver`, `Denver
+  (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,
+  `Welcome to Dallas`, `They landed at Houston`, and for a name that is no
+  common first name `He went to Shanghai` and `We visited Shanghai`
+  (#5072, #5074). `He visited Leo` and `He visited Castro` give none: Leo
+  is a first name, though the list of common names lacks it, and Castro a
+  family name.
+- A place in the possessive (`London's bridges`, with either apostrophe) has
+  the token it is in (#5074). The word tokenizer makes one token of
+  `London's`, and the place-name step gave `London` the tokens inside its
+  span, which are none. The typed result failed in `RoundTripTypedDocument`,
+  in a debug build of the server the request for it and `InspectDocumentGraph`
+  failed too, and `turbo-tagger:coref` wrote an error in place of its chains.
+  `New York's port` failed in every build after `turbo:normalize:whitespace`:
+  the entity had the token `New`, and an entity went back to the source view
+  only with the span of its tokens. The span is that of the name, as before,
+  and `project_layer` takes an entity that is a part of a token. The
+  coreference head keeps two names inside one token, such as the cities of
+  `Paris-Berlin` over the words of GLiNER, in chains of their own.
+- The place-name step finds places in a line without capitals (`i moved to
+  austin, texas last year`, `my sister lives in new york now`), where a
+  name of one word needs evidence of a place; `in nice weather` and
+  `skills in reading` still give none (#5074). A name made of ordinary
+  words, or that is a phrase of another language, needs evidence there too:
+  `i live in little rock` gives the city, and `sat down by the little rock`
+  and `vive en la paz` give none.
 - The dependency parser takes a sentence of any length, in the gRPC steps
   and in the native API. Its time and memory grew with the cube of the
   words: a sentence of 960 words took 2 GB, one of 2,400 stopped the

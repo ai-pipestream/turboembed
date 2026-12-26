@@ -185,6 +185,10 @@ analysed document handed downstream.
    `OFFSET_MODE_UTF16` and calls `String.substring` with the spans as
    they come; a Python client asks for `OFFSET_MODE_CODE_POINT` and
    slices the `str`.
+   The entities of `turbo-geo:names` hold doubtful place names too, and
+   the organisation or the person that a place's name is a part of:
+   `probability` is how sure each one is, and one of 0.80 or more is
+   a place ([grpc-analysis.md](grpc-analysis.md)).
 4. **Hand it on.** A server started with `--sink-endpoint` and
    `--sink-documents` forwards every completed document graph to a
    `TurboSinkService`, and with `--sink-typed-offsets` each item also

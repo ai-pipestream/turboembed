@@ -28,7 +28,7 @@ checksum is validated with it:
 | `rewrite::FormatRedactor`, `StaticReplacer`, `Sha256Tokenizer`, `MapReplacer`, `Truncate`, `Abbreviator`, `ZipSafeHarbor`, `AgeSafeHarbor`, `DateRewrite` | Template redaction, static replacement, unkeyed SHA-256 hex digest, lookup-table replacement, partial character retention, initials abbreviation, HIPAA Safe Harbor ZIP generalization, HIPAA Safe Harbor age aggregation, and date truncation, shifting, relative dates and Safe Harbor date years |
 | `rewrite::RewritePolicy`, `RewriteStrategy` | Composable per-`PiiKind` rewrite dispatcher with a default fallback strategy |
 | `rewrite::PiiAuditReport` | Redacted mention counts, suppressed counts, and keyed token summaries |
-| `checksum::luhn`, `mod97`, `mod11`, `icao9303`, `es`, `fr`, `bic`, `vin`, `parcel`, `verhoeff`, `damm`, `sha256`, `keccak`, `base58`, `bech32` | Checksum, national ID, and cryptographic validators |
+| `checksum::luhn`, `mod97`, `mod11`, `persons`, `icao9303`, `es`, `fr`, `bic`, `vin`, `parcel`, `verhoeff`, `damm`, `sha256`, `keccak`, `base58`, `bech32` | Checksum, national ID, and cryptographic validators |
 | `nemotron`, `NEMOTRON_TYPES`, `resolve_nemotron_kind`, `resolve_model_with_rules` | Mapping of all 55 `Nemotron-PII` entity types to `PiiKind` (15 built-ins, 40 custom kinds) and rule-overlap precedence |
 | `turbo_tagger::PiiTagger` | Neural `HEAD_TOKEN_TAGGER` (`SCHEME_BIO`) annotator writing `(Pii, PiiCandidates)` with calibrated `PiiScore` (`analysis/tagger/src/pii.rs`) |
 
@@ -71,7 +71,7 @@ not find (`ScannerError`).
 | `Secrets` | `secrets()` | secrets | `aws-access-key`, `github-token`, `jwt`, `url-credential` |
 | `Crypto` | `crypto()` | crypto | `btc-address`, `eth-address` |
 | `UsIdentity` | `usIdentity()` | US identity | `us-ssn`, `us-itin`, `us-ein`, `us-passport`, `passport-number`, `us-drivers-licence`, `us-zip` |
-| `EuIdentity` | `euIdentity()` | EU identity | `uk-nhs`, `de-steuer-id`, `es-dni`, `es-nie`, `es-cif`, `de-personalausweis`, `fr-nir`, `fr-siren`, `fr-siret`, `bic` |
+| `EuIdentity` | `euIdentity()` | EU identity | `uk-nhs`, `de-steuer-id`, `es-dni`, `es-nie`, `es-cif`, `de-personalausweis`, `fr-nir`, `fr-siren`, `fr-siret`, `bic`, `pl-pesel`, `se-personnummer`, `dk-cpr`, `no-fodselsnummer`, `fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale`, `cz-rodne-cislo` |
 | `BrIdentity` | `brIdentity()` | BR identity | `br-cpf`, `br-cnpj` |
 | `CaIdentity` | `caIdentity()` | CA identity | `ca-sin` |
 | `Device` | `device()` | device | `imei` |
@@ -106,7 +106,12 @@ kind and normalized form) appear once, the first found kept. By default,
 a mention strictly nested inside a longer mention (such as a phone or
 card inside a grouped IBAN, or an NHS number inside an international
 phone number) is dropped; `PiiDetector::keeping_nested` retains strictly
-nested mentions when requested. Mentions of different kinds may still share an exact
+nested mentions when requested. One case is kept by default: a mention that the
+second of the two rule passes adds (see [Numbers a register gives a
+person](#numbers-a-register-gives-a-person)) hides nothing of the first pass,
+and an added card, passport or street hides no person's number, so
+`Kortnummer, CPR: 2105 070761-4285` has a `card` and a `dk-cpr` inside it.
+Mentions of different kinds may still share an exact
 span or cross each other: `943 476 5919` with no label is both a valid NHS
 number and laid out like a phone, and `https://user:pass@example.com` has a URL credential
 crossing an e-mail address. `Pii::check` holds a layer to this order.
@@ -152,6 +157,14 @@ labelled 4 everywhere; 0 is unspecified and refused.
 | `fr-nir` | 15 characters without separators (`2A`/`2B` preserved) | checksum (mod 97 key `01..=97`) |
 | `fr-siren` | 9 digits without separators | checksum (Luhn) |
 | `fr-siret` | 14 digits without separators | checksum (Luhn or La Poste mod 5) |
+| `pl-pesel` | 11 digits | labelled checksum (weights 1, 3, 7, 9 mod 10) |
+| `se-personnummer` | 10 digits, no century; `+` before the last four when written | checksum (Luhn) |
+| `dk-cpr` | 10 digits | labelled (a birth date, no check) |
+| `no-fodselsnummer` | 11 digits | checksum (double mod 11) |
+| `fi-henkilotunnus` | 11 characters as written | checksum (mod 31) |
+| `nl-bsn` | 9 digits | labelled checksum (mod 11) |
+| `it-codice-fiscale` | 16 upper case characters, no spaces | checksum (mod 26) |
+| `cz-rodne-cislo` | 9 or 10 digits | checksum (mod 11); labelled for 9 digits, which have no check |
 | `br-cpf` | 11 digits without separators | checksum (double mod 11) |
 | `br-cnpj` | 14 characters without separators | checksum (double mod 11, numeric or compact/punctuated alphanumeric) |
 | `bic` | 8 or 11 uppercase characters after a `BIC`/`SWIFT` label | labelled (ISO 9362 + ISO 3166-1 alpha-2) |
@@ -206,15 +219,17 @@ tokens (`turbo_unicode::word_break`) before `span.start` or after
 `N` words of the candidate span:
 
 - **Per-kind defaults**: `window::default_labels(kind)` returns the built-in
-  label list for each of the 46 built-in kinds (`&[]` for
+  label list for each of the 54 built-in kinds (`&[]` for
   `PiiKind::Custom`). `window::default_window(kind)` is `1` for `ca-sin`,
   `imei`, and `bic`, `2` for `us-passport`, `passport-number` and
-  `us-drivers-licence`, and `window::DEFAULT_WINDOW_WORDS` (`4`) for every
-  other kind. `window::default_policy(kind)` is `LabelPolicy::Required` for
-  `ca-sin`, `imei`, `bic`, `us-passport`, `passport-number` and
-  `us-drivers-licence` (the last three with a window of `2` words), `LabelPolicy::Boosts` for `vin`,
-  `tracking-number`, `us-ein` and `us-zip` (a label raises the tier and
-  never drops a candidate), and `LabelPolicy::None` for the other 36
+  `us-drivers-licence`, `3` for `dk-cpr`, `nl-bsn` and `pl-pesel`, and
+  `window::DEFAULT_WINDOW_WORDS` (`4`) for every other kind. `window::default_policy(kind)` is `LabelPolicy::Required` for
+  `ca-sin`, `imei`, `bic`, `us-passport`, `passport-number`,
+  `us-drivers-licence` (these three with a window of `2` words), `dk-cpr`,
+  `nl-bsn` and `pl-pesel`, `LabelPolicy::Boosts` for `vin`, `tracking-number`,
+  `us-ein`, `us-zip`, `se-personnummer`, `no-fodselsnummer`,
+  `fi-henkilotunnus`, `it-codice-fiscale` and `cz-rodne-cislo` (a label
+  raises the tier and never drops a candidate), and `LabelPolicy::None` for the other 36
   built-in kinds and custom kinds, so existing detector outputs stay unchanged
   unless a caller opts in. When no caller override is configured
   on `ca-sin` or `bic`, `PiiDetector` uses
@@ -249,6 +264,10 @@ tokens (`turbo_unicode::word_break`) before `span.start` or after
   `N` words of `"Passport"`), the second number also matches the window.
   Callers can narrow the window for that kind with
   `PiiDetector::with_label_window(kind, 1)`.
+- A word may be of any length: base64, names joined with `_`, and a sentence
+  of Thai, which has no spaces, are one word each. Where such words start and
+  end is kept while a text is read (`analysis/pii/src/window/long_words.rs`), so
+  the work grows in step with the text.
 
 ## Evidence, detectors, scores and candidates
 
@@ -296,8 +315,10 @@ confidence tier, the audit report and every policy decision read them.
   inside an allowed span, naming the row whose rule it was; see Allow and
   deny lists),
   `NestedIn { mention }`, `RejectedByRule { reason }` (`LabelRequired`,
-  `Threshold`, or `RulePrecedence` when a candidate yields to a rule
-  or a bare Places city yields to an admitted person span) or
+  `Threshold`, or `RulePrecedence` when a candidate yields to a rule,
+  a bare Places city yields to an admitted person span, a phone to the number
+  of a person on its digits, or a card, passport number or street of the second
+  pass to the first pass's own) or
   `Repeats { mention }`. The layer has no value or normalized column by
   construction, so a suppressed candidate never carries text. `PiiAuditReport::with_candidates` counts suppressed
   candidates per kind from it, and `PiiCandidates::check_against` holds
@@ -328,7 +349,7 @@ Each kind has a severity, and each severity a weight:
 
 | Severity | Weight | Built-in kinds |
 | --- | --- | --- |
-| critical | 10 | jwt, aws-access-key, github-token, url-credential, card, us-ssn, us-itin, uk-nhs, de-steuer-id, es-dni, es-nie, de-personalausweis, fr-nir, br-cpf, ca-sin, us-passport, passport-number, us-drivers-licence |
+| critical | 10 | jwt, aws-access-key, github-token, url-credential, card, us-ssn, us-itin, uk-nhs, de-steuer-id, es-dni, es-nie, de-personalausweis, fr-nir, br-cpf, ca-sin, us-passport, passport-number, us-drivers-licence, pl-pesel, se-personnummer, dk-cpr, no-fodselsnummer, fi-henkilotunnus, nl-bsn, it-codice-fiscale, cz-rodne-cislo |
 | high | 5 | iban |
 | medium | 2 | email, phone, street-address, imei, mac, ipv4, ipv6, btc-address, eth-address, vin, every custom kind |
 | low | 0.5 | es-cif, fr-siren, fr-siret, br-cnpj, bic, aba-routing, us-ein, tracking-number, url, us-zip, phone-extension, age |
@@ -545,7 +566,9 @@ alignment maps both ways, the labels as a layer of it, and its
 `to_original` map a span either way through the alignment; overlapping mentions are coalesced by
 default into their union span under the kind of highest priority, while
 `refusing_overlaps` and invalid or empty spans are refused
-(`RewriteError`). `PiiAuditReport` counts mentions by kind, with keyed
+(`RewriteError`). A text whose mentions of the two rule passes overlap
+(`736028/5163 22 55 01 23 (Telefon)`) is refused in the same way.
+`PiiAuditReport` counts mentions by kind, with keyed
 tokens in place of values. `analysis/pii/tests/rewrite_audit.rs` checks,
 for every pack over every text of the `pii` input set, that no mention's
 covered text or normalized value appears in the report's `Display` or
@@ -954,6 +977,45 @@ out, how many there are, and the label near them.
   `Tel: 02079460958`, `My number is 2025550143`), with at most two words
   such as `number is` or `me at` between them. `contact` does not count
   there, nor do numbers no plan dials: a Unix time, or a date and an hour.
+  The words in Polish, Czech, Swedish, Danish, Norwegian and Finnish
+  (`telefonu`, `volejte`, `tfn`, `tlf`, `tlf.nr.`, `puhelin`) take the same
+  groups and digits together, but only right before the number (`Tlf. 4155
+  550 123`, `Tfn 0701234567`).
+- `phone` with eight or nine digits (`analysis/pii/src/scan/phone_short.rs`)
+  needs a phone label, or `mob.`, `gsm` or `komórka`, right before it, with at
+  most two words such as `numer`, `er` or `do mnie` between:
+  `Tel. 22 555 01 23` and `Zadzwoń do mnie: 601 555 012` (Poland),
+  `Mobil: 601 555 012` (Czech Republic), `Tlf. 22 55 01 23`,
+  `Mobil: 412 34 567` (Denmark and Norway), `Puh. 09 555 0123` (Finland),
+  `Telefon 08-12 34 56` (Sweden), `Teléfono: 612 345 678` (Spain). The digits
+  stand in the groups of the module's table or behind a trunk `0`, or together
+  (`Telefon 601555012`), but not together after an English word:
+  `Call 202555014` lacks a digit. Not read: dates in either order
+  (`Telefon 15032024`, `Fax 01-02-2024`) and two years (`2019-2020`), amounts
+  (`601 555 012,50`), and digits with another number right next to them.
+  A word after the digits that says what they count makes them none:
+  `Telefon 300 400 500 Euro` (`UNITS` in that module, 28 words). Before
+  another number the word belongs to that one, so `Tlf. 22 55 01 23 kr 50` and
+  `Tel. 601 555 012 EUR 50` are phones. A name that starts with such a word
+  costs the phone: `Tel. 601 555 012 MB Transport`, `Tel. 601 555 012 Dollar
+  Tree`.
+  Opening hours that start with 0 or 2 are told apart only where they are two
+  times with 00, 15, 30 or 45 minutes, the earlier one first, and are written
+  `08 00 16 00`, `0800-1600` or, from eight in the evening, `2000 2400`; pairs
+  with two separators (`09-12 13-15`) are none either. `Tel. 0800 1600`,
+  `Tel. 07 50 16 20` and `Tel. 20 00 24 00` are phones. After `TFN`, also
+  short for Australia's tax file number, a phone starts with 0, and after `GSM`
+  round groups (`GSM 2100 1900`) or a weight before the word (`80 gsm 212 245
+  301`) make it none. Only digits that no other rule reports are read, and a
+  phone ends before a date, an opening parenthesis and the next number, so
+  nine digits that pass the check of an `fr-siren` or an `aba-routing`, as
+  one number in ten does, keep that kind after `Telefon` too.
+- Ten or eleven digits with their only separator after the sixth
+  (`070761-4285`) are a `phone` where a phone is written like that, and give
+  way to the number of a person where the check and the words say it is one
+  and the detector looks for that kind
+  ([Numbers a register gives a person](#numbers-a-register-gives-a-person)).
+  The `Contact` pack does not, so there they stay a `phone`.
 - `phone` with a `+`: a trunk zero in parentheses after the calling code,
   as in `+44 (0)20 7946 0123` or `+49 (0)30 23125 123`, is part of the
   mention and left out of the normalized number (`+442079460123`), because
@@ -981,22 +1043,22 @@ out, how many there are, and the label near them.
   after a plain `Booking` or `Ticket` when they start with 0.
 - Not found without a phone label: numbers in other groups
   (`4155 550 123`, `55 55 50 12 34`, `1300 12 34 56`), numbers that start
-  with 1 (`123-456-7890`), numbers with nine digits, and ten digits with no
-  separator. Three real prefixes written 3-3-4 are left out as well. Mexico
+  with 1 (`123-456-7890`), numbers with eight or nine digits, and ten digits
+  with no separator. Three real prefixes written 3-3-4 are left out as well. Mexico
   and India assign 999, but the NHS keeps `999 000 0000` to `999 999 9999`
   for tests; 990 and 891 to 899 look like any batch number
   (`899-100-2000`). An order or reservation number and a phone right after
   that word look the same too (`Reservation: 212-555-0123`). A phone label
-  brings all of them back but the nine digits. The second of two numbers
-  with no separator after one label is not found
-  (`Call 2025550143 or 2025550187`).
+  brings all of them back. The second of two numbers after one label is not
+  found when it has no separator (`Call 2025550143 or 2025550187`) or eight
+  or nine digits (`Tel. 22 555 01 23, 22 555 01 24`).
 - `card`: the number of digits has to be one the network behind the first
   digits issues: Visa 13, 16 or 19 (18 in the former Switch ranges),
   American Express 15, Mastercard 16, JCB and Mir 16 to 19, Diners Club 14
   to 19. Maestro, Discover and UnionPay keep 13 to 19. So the IMEI
   `490154203237518` is no Visa number, with or without a label. With a
   card label in the word window (`card`, `Kreditkarte`, `carte
-  bancaire`, `American Express`) any 13 to 19 digits that pass Luhn are a card when no part of
+  bancaire`, `kortnummer`, `luottokortti`, `karty`, `American Express`) any 13 to 19 digits that pass Luhn are a card when no part of
   them has an issued length (`My card number is 34343434343434`). Fifteen
   digits with an `IMEI` label are no card, even when they start like an
   American Express number. Digits whose first ten or eleven end a group
@@ -1036,12 +1098,23 @@ has id 46.
   scanner limited to `passport-number` reports passports of the United
   States under it too. The label can also be `Reisepass`,
   `Reisepassnummer`, `Passnummer`, `passeport`, `pasaporte`, `passaporto`,
-  `passaporte`, `paspoort` or `paspoortnummer`. With any of these labels the
+  `passaporte`, `paspoort` or `paspoortnummer`, and in the languages below
+  `paszport`, `paszportu` and `paszportem` (Polish), `passnumret`,
+  `passnummeret`, `passnr` and `pass nr` (Swedish and Norwegian),
+  `pasnummer`, `pasnummeret`, `pasnr` and `pas nr` (Danish), `passin
+  numero`, `passini numero`, `passinumero` and `passinumeroni` (Finnish),
+  and `číslo pasu`, `mého pasu`, `cestovního pasu`, `cestovní pas`, `pas č.`
+  and `pas číslo` (Czech). `pass`, `pas`, `pasu` and `passi` alone are no
+  labels: they are words of English, German, French, Dutch, Polish and
+  Italian (`Je ne sais pas`, `Szerokość pasu`), so `Passi: 123456789` is not
+  found. With any of these labels the
   layouts of other countries are read too: one to three letters and then
   six or seven digits (`YA1234567`, `AAA123456`), France's `12AB34567`, and
   nine mixed letters and digits as in Germany and the Netherlands
   (`C01X00T47`), with one to three letters first, a digit last and five
-  digits or more. A Dutch number with fewer digits is missed, and so is a number more
+  digits or more. Eight digits, as Sweden, Norway and the Czech Republic
+  print them, need the label before them and must not be a date
+  (`Passport 20240315`). A Dutch number with fewer digits is missed, and so is a number more
   than two words from its label. Before this kind existed, all of
   these were `us-passport`: a caller who kept a policy, an allow list or a
   label rule for `us-passport` needs the same for `passport-number`.
@@ -1076,6 +1149,130 @@ section, and the seven real ZIP codes in the MASC letters are gold:
 values and 200 unlabelled ones per kind: all labelled ones found, no
 unlabelled one read as one of these kinds; the false mentions are other
 kinds on the same digits (Spanish CIFs, ABA numbers, cards).
+
+### Numbers a register gives a person
+
+The kinds `pl-pesel`, `se-personnummer`, `dk-cpr`, `no-fodselsnummer`,
+`fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale` and `cz-rodne-cislo`
+have ids 47 to 54 and are in the `EuIdentity` pack
+(`analysis/pii/src/scan/persons.rs`, checks in
+`analysis/pii/src/checksum/persons.rs`). Each needs its check to pass and,
+but for `nl-bsn`, a birth date that a calendar has.
+
+| Kind | Written | Without a word for it |
+|---|---|---|
+| `pl-pesel` | `44051401359` | not found: other numbers have eleven digits too |
+| `se-personnummer` | `811228-9874`, `19811228-9874`, `811228+9874` | found |
+| | `8112289874`, `198112289874`, `811228 9874`, a samordningsnummer (60 added to the day) | not found |
+| `dk-cpr` | `070761-4285`, `070761 4285`, `0707614285` | not found: it has no check |
+| `no-fodselsnummer` | `15044560191`, `150445 60191` | found, but for a D-number (40 added to the day) |
+| `fi-henkilotunnus` | `131052-308T`, also with the century signs from 2023 | found |
+| `nl-bsn` | `111222333`, `111.222.333`, `1112.22.333`, `111 222 333` | not found: one number in eleven passes the check |
+| `it-codice-fiscale` | `RSSMRA85T10A562S`, `RSS MRA 85T10 A562S`, in lower case too | found |
+| `cz-rodne-cislo` | `736028/5163` | found |
+| | `7360285163`, `010101/999` (before 1954, no check), 20 added to the month | not found |
+
+- The words are those of the language: `PESEL`; `personnummer`,
+  `personnumret`; `CPR`, `CPR-nummer`; `fødselsnummer`; `henkilötunnus`,
+  `hetu`; `BSN`, `burgerservicenummer`; `codice fiscale`; `rodné číslo`, `rč`,
+  `r.č.`, `rodného č.`. `personnummer` is a word of Swedish, Danish and
+  Norwegian, so the check and the length decide.
+- Digits that may be a date and a time (`240115-1430`), or a year, a month
+  and a serial number (`201201/1234`), need the word as well.
+- The nearest word in the sentence decides, first one before the number,
+  then one after it that does not belong to the next number (`811228-9874,
+  tel 070-123 45 67`). A word in parentheses right after the number comes
+  before both, and a word that follows another number and ends its part of the
+  sentence belongs to that one: in `123456789 (passport), 44051401359 (PESEL)`,
+  in `123456789 is my passport, 44051401359 is my PESEL` and in a table with
+  the word after the number, each number has its own. A word counts only for
+  digits that pass the check of its kind: `131052-308T is my hetu:
+  070761-4285 is my CPR` has both numbers, and `CPR 811228-9874` is the
+  Swedish number that it is without the word. After `Telefon` or `Order`
+  digits are none of these kinds; a Finnish number with a letter in it and an
+  Italian code are found all the same. A word for another number, such as `NHS`, `CPF`, `Steuer-ID`, `routing`, `tracking`,
+  `passport` or `card`, counts too: `CPR card no. 0707614285` is no
+  `dk-cpr`. It does not count where it only explains the word before it, or
+  stands beside it in a list or a table's head: `PESEL (tax id): 44051401359`,
+  `PESEL / passport: 44051401359 / AB1234567`. With a comma between them the
+  second word counts (`PESEL, passport: 44051401359` is no `pl-pesel`).
+- In a table with its head in the line above, the first number of a row takes
+  the word in the first cell of the head: `pesel,passport` over
+  `44051401359,AB1234567`, with commas, semicolons, tabs or `|`. This holds
+  for the row right below the head and the first column only. In other rows
+  and columns a number is found where it is found without a word. A comma with
+  four digits or more after it ends a number, also with separators in them
+  (`44051401359,601 555 012`, `8112289874,2024-12-05`). Up to three are read
+  as decimals, so a short cell hides a number without a sign
+  (`44051401359,34`), not one with a sign (`070761-4285,34`). After a
+  comma a number is read where it has six digits or more in a row, and needs
+  the same words as elsewhere: `nr,personnummer` over `1,8112289874` has one,
+  `1,8112289874` with no word near it has none, and `1,811228-9874` is found
+  without one. So a decimal fraction of eleven digits that passes the check of
+  a `no-fodselsnummer` is one (`x=12,01010750160`), as 0.03% of random ones do.
+  Quoted cells and the other separators have no limit on digits.
+- Right after a word for the number of a thing, a customer or a release
+  (`Serial`, `Part no.`, `Batch`, `Lot`, `SKU`, `ISBN`, `Token`, `Version`,
+  `Build`, `Model`, `Serienummer`, `Kundnummer`, `Faktura` and others in
+  `THINGS`, `analysis/pii/src/scan/persons.rs`) digits are none of these
+  kinds, unless they have their own word after them or beside that one:
+  `Kundenummer 070761-4285 (CPR)`, `CPR / kundenr.: 070761-4285`. With a comma
+  between them they are none (`Personnummer, serial 811228-9874`).
+- These kinds and the words in Polish, Czech and the northern languages are
+  the second of two passes, which only adds to the first
+  (`analysis/pii/src/hits.rs`). Every other kind is found as if there were no
+  second pass, so a word such as `CPR` or `BSN`, which are English words of
+  first aid and nursing too, takes no `uk-nhs`, `aba-routing`, `fr-siren`,
+  `de-steuer-id` or `tracking-number` away. One hit gives way: a `phone` with
+  no `+` whose digits are those of a person's number (`811228-9874`,
+  `CPR 070761-4285`). It stays in `turbo:pii-candidates`, rejected with
+  `RulePrecedence`. A phone with more digits than the number stays and is the
+  only mention (`BSN 0 111 222 333`), and where the two overlap both are
+  mentions (`736028/5163 22 55 01 23 (Telefon)`), so no digit under a mention
+  of the first pass is left under none. A card or a street of the second pass
+  hides neither a phone nor a person's number inside it
+  (`Kortnummer, CPR: 2105 070761-4285` has a `card` and a `dk-cpr`). Digits
+  that pass the checks of two kinds are reported as both, as one CPR number in
+  eleven is after `NHS patient, CPR`. An allow list is the one exception to
+  all this: a term that the second pass finds as a street,
+  `Gustav Adolfsgatan 5`, also allows a person's name inside it (see [Allow
+  and deny lists](#allow-and-deny-lists)). `analysis/pii/src/passes_tests.rs`
+  compares the two passes with the first over 20,000 lines of two and three
+  numbers with their words.
+- The second pass costs 7% of the time or less on log lines, prose and rows of
+  numbers of any length, and 11 to 16% on tables whose cells are nine to eleven
+  digits with commas between them and on log lines that each have a number of
+  eight digits, against the crate as it was before it. One text is worse:
+  `44051401359,` over and over takes 2.9 times as long (35 ms instead of 12 for
+  320 kB), because each number passes the check of a PESEL and is a candidate
+  whose words are read, where the first pass has none.
+- How often a real phone gives way: of 200,000 random numbers in the layout,
+  the check and the date pass for 9.1% as `nl-bsn` (nine digits), 3.7% as
+  `dk-cpr` (11% of those that start with 0), 2.3% as
+  `it-codice-fiscale`, 1.0% as `cz-rodne-cislo`, 0.7% as `pl-pesel`, 0.6% as
+  `se-personnummer`, 0.1% as `fi-henkilotunnus` and 0.06% as
+  `no-fodselsnummer`. The number also needs its layout and, but for the kinds
+  the table above says are found without one, its word. So near `CPR` or
+  `personnummer` 11% of ten digits that start with 0 and are written
+  together or after a six-digit area code (`Phone 0707614285 (CPR)`,
+  `CPR 070761 4285`) are a `dk-cpr`, and nine digits after a trunk 0 near
+  `BSN` stay a `phone`.
+- `pl-pesel`, `dk-cpr` and `nl-bsn` have `LabelPolicy::Required` with a
+  window of three words. A caller who wants them without a word sets
+  `with_label_policy(kind, LabelPolicy::None)`.
+- Not found: a Danish number without a word, which stays a `phone` where
+  its layout is one (`070761-4285`); PESEL numbers of people born before
+  1900 or after 2099; the tax code of an Italian company, which has eleven
+  digits; an Italian code with no letter after `F`, which looks like a hash,
+  or with no digit left; Norwegian numbers with 40 or 80 added to the
+  month, which hospitals and tests use. A century is not checked against
+  the serial number.
+
+In treebanks of 28 languages, 5 MB of other English text and the files of
+this repository, the eight kinds report nothing but one made up number,
+twice in one test file. None of those texts has real numbers of this kind,
+so this says that the rules are quiet, not how many numbers they find.
+`analysis/pii/tests/persons.rs` has the cases.
 
 ### Ages and street addresses
 
@@ -1162,7 +1359,64 @@ to a trained head.
     `Road`, `Avenue` or `Lane`. The number has a letter, or two or three
     digits at the end of the phrase, so `A Nightmare on Elm Street 2` and
     `Main Street 11 years ago` are no addresses.
+  - Swedish, Danish, Norwegian and Finnish
+    (`analysis/pii/src/scan/street_north.rs`): a capitalized name that ends
+    in `gatan`, `vägen`, `gränd`, `gade`, `vej`, `stræde`, `gata`, `gaten`,
+    `veien`, `katu`, `kuja`, `polku` or `esplanadi`, then the number
+    (`Storgatan 5`, `Østergade 12`, `Storgata 5`), or `gata`, `väg`, `vej`
+    or `vei` after a genitive (`Olof Palmes gata 5`). Words such as `Norra`,
+    `Vester`, `Gl.`, `S:t` or `Pieni` before the name belong to it, and so do
+    the first names of well-known persons streets are named after (`Birger
+    Jarlsgatan 5`, `John Ericssonsgatan 5`, `Niels Juelsgade 5`; `PERSONS` in
+    `analysis/pii/src/scan/street_north/words.rs`). Any other word before the name stays out
+    (`Stockholm Hornsgatan 5`). A Danish floor and
+    side (`14, 2. th`), a Finnish flat (`12 A 4`) and a Swedish `lgh 1102`
+    belong to the address. Endings that other words share need a postal
+    code in a layout of their country and a city, or a word such as
+    `Adress:`: `torget`, `plan`, `stigen`, `plads`, `pladsen`, `plass`,
+    `torv`, `bakken`, `tori`, `ranta` and more. A name in `-agata` or
+    `-igata` needs them too, because `Niigata 3` is a football result;
+    `Vasagata` and `Villagata` do not. `tie` needs a name in `-in` or with
+    `ä` or `ö`, a flat, or a postal code, because `Vakantie 5` is Dutch and
+    `Qualitätsgarantie 10` German. `Kongens gate 5` and `Olavs veg 5` need
+    `i`, `på` or `ved` before them or a postal code, because `Dallas gate 5`
+    is at an airport and `Morrisons veg 5` in a shop; `Karl Johans gate 22`
+    and `Olav Duuns veg 5` are taken without. Numbered roads (`Riksvägen
+    40`, `Ringvej 3`) are no addresses.
+  - Polish (`analysis/pii/src/scan/street_slavic.rs`): `ul.`, `al.`, `pl.`,
+    or `ulica`, `aleja` and `plac` in the cases a sentence uses, then one to
+    four capitalized words, `i` between two of them, and the number (`ul.
+    Długa 7 m. 4`, `al. Jerozolimskie 44`, `ul. 3 Maja 5`, `ul. Żwirki i
+    Wigury 5`). A flat after `m.` or `lok.` belongs to the address. `pl.`
+    is also `például` ("for example") in Hungarian (`pl. Boeing 747`), so a
+    square written `pl.` needs one of these: right before it a word such as
+    `przy`, `na`, `z` or `do`, one for where somebody lives or has a seat
+    (`zam.`, `Adres zamieszkania:`, `Siedziba:`), or a word for an address
+    there or one word further (`Adres firmy: pl. Bankowy 3/5`); a flat; or a
+    Polish postal code on its line or at the start of the next (`00-950
+    Warszawa, pl. Bankowy 3/5`). `pl. Zbawiciela 1` alone and `Warszawa, pl.
+    Bankowy 3/5` are not read, since the number of a model is written like
+    that of a house (`pl. Boeing 737-800`); `plac` in full needs none of
+    them.
+  - Czech and Slovak: a name before or after `ulice` or `ulica`
+    (`Hlavná ulica 12`). These need a postal code and a city after the number
+    (`Václavské náměstí 1, 110 00 Praha`) or a word such as `adrese` before
+    them: names with `náměstí`, `nám.`, `třída`, `tř.` or `nábřeží`, names of
+    one word in `á`, `í` or `ova` (`Vinohradská`, `Karlova`), and names of two
+    or three words after a preposition (`Na Příkopě 12`, `U Lužického
+    semináře 5`). The postal code has its space (`Karlova 12, 120 00 Praha
+    2`); five digits together, as many countries write them, are taken only
+    after a name with `náměstí` or one of the words like it, or in `á` or `í`
+    (`Vinohradská 12, 12000 Praha 2`, but not `Karlova 12, 12000 Praha 2` or
+    `Na Příkopě 12, 11000 Praha 1`). `Vinohradská 12` with neither is not
+    found, nor is any other name with both (`Jiřího z Poděbrad 5, 130 00 Praha 3`).
+  - After a northern, Polish or Czech number only a name, punctuation or one
+    of a list of words may follow (`Storgatan 5 är stängd`, `ul. Długa 7
+    tel. 22 555 01 23`, `Drottninggatan 5 klockan 10`). `Storgatan 12
+    personer` counts people, and an address before another word in lower
+    case is not found.
   - Not found: `Baker Street 5`, `Marktplatz 3` with no postal code,
+    `Stortorget 7` with no postal code, `Długa 7` without `ul.`,
     `Via Roma 12` with no sign of an address near it, and any name that is
     all lower case, except after `rue de la`, `rue du` and `rue des`.
   In 109,808 sentences of the UD treebanks German GSD, French GSD, Spanish
@@ -1172,12 +1426,21 @@ to a trained head.
   Montréal`). The Italian treebank is small and holds none. The last two
   forms, English names before a number and German prepositions, add nothing
   there, nor in 71 MB of English text (EWT, MASC and LitBank).
+  The Nordic, Polish and Czech forms add 18 mentions in UD treebanks of 28
+  languages and nothing in the English texts: Danish DDT 7, Swedish
+  Talbanken 4, Norwegian Bokmål 4, Finnish FTB 2 and Slovenian SSJ 1
+  (`ulica` is Slovenian too). All were read by hand, and each is an address.
+  In the Polish and Czech PUD treebanks, 1,000 sentences each of news and
+  Wikipedia, no rule for any kind reports anything. They hold next to no
+  addresses or numbers of persons, so this shows that the rules add no false
+  mention there, not how many they find.
 
 `age` is low severity and `street-address` medium; both are suggested a
 label rewrite and are masked keeping separators. Neither needs a label
 (`LabelPolicy::None`); `age`, `aged`, `address`, `street address`,
-`mailing address` and `home address` are their label phrases for the
-context window. In the mixed evaluation set, project-authored clinic
+`mailing address` and `home address`, and the word for an address in
+Polish, Swedish, Danish, Norwegian, Finnish and Czech, are their label
+phrases for the context window. In the mixed evaluation set, project-authored clinic
 intake memos (`intake-memos.txt`) carry seven ages and six addresses
 with near misses, and the two addresses in the MASC letters are gold:
 `age` 7/0/0, `street-address` 8/0/1 (the missed one is `P0 Box 1163`,
@@ -1615,7 +1878,9 @@ higher precision on person-heavy text can leave `city` out and keep
   inside a longer mention, so trailing groups of a grouped IBAN are not
   also reported as a phone or card and ten digits inside an
   international phone number are not also reported as an NHS number.
-  `PiiDetector::keeping_nested` retains strictly nested mentions.
+  `PiiDetector::keeping_nested` retains strictly nested mentions. A longer
+  mention of the second rule pass drops none of the first and no person's
+  number (`CPR-070761-4285-Østergade 12`).
 
 ## Allow and deny lists
 
@@ -1830,7 +2095,7 @@ text written by people.
 
 `precision_and_recall_on_human_written_text` scores the same pack on a
 mixed set of 10 documents (`49,093` UTF-8 bytes, `147` gold
-mentions across 30 of the 46 built-in kinds in
+mentions across 30 of the 54 built-in kinds in
 `analysis/pii/tests/data/human-eval/labels.tsv`; licences and SHA-256
 digests in `analysis/pii/tests/data/human-eval/README.md` and
 `docs/licences.md`). On its own, this mixed set is partial; the external partition below completes its licensed

@@ -1,71 +1,90 @@
-//! Which of a gazetteer's names in running text are places.
+//! Which of a gazetteer's names in running text are places, and how sure
+//! that is.
 //!
 //! A match key folds case and accents, so a gazetteer's names also match
 //! words (`nice`, `same`, `reading`), single letters (`s` in `the
 //! buyer’s`, `20 C`; the bundled table writes `S` for São Paulo and `C`
 //! for Córdoba) and first names (`Alice`, `David`). [`NamePolicy::Prose`]
-//! leaves them out by what the text itself shows, with no model:
+//! tells them apart by what the text itself shows, with no model. A name
+//! that is written as one (1 and 2 below) comes with a score, which is how
+//! often such a name is a place ([`score`]);
+//! [`PLACE_SCORE`](super::PLACE_SCORE) is the least one of a name that is
+//! read as a place.
 //!
 //! 1. A name is written as one: it does not start in lower case, and its
-//!    last word holds a capital (`Coeur d'Alene`).
+//!    last word holds a capital (`Coeur d'Alene`). A line without any
+//!    capital is read by rules of its own ([`no_capitals`]).
 //! 2. A name of one word has three letters or more.
 //! 3. A name of one word that is also a common English word or a common
 //!    first or family name ([`is_common_word_or_name`]), or a word of
 //!    another language ([`OTHER_LANGUAGES`]), needs evidence that it is a
-//!    place: one of [`PLACE_WORDS`] before it (`in Reading`), `to` after
-//!    one of [`TRAVEL`] (`moved to Austin`), a comma and a country or a US
-//!    state after it (`Reading, MA`), or a place next to it in a list or a
-//!    route (`Boston, Austin and Phoenix`, `from Nice to Reading`).
+//!    place: the words before it (`in Reading`, `moved to Austin`, `the
+//!    city of Denver`) or after it (`Reading, MA`, `Denver (Colorado)`,
+//!    `the Phoenix police`, `Sofia is the capital of Bulgaria`), as
+//!    [`evidence()`] reads them, or a place next to it in a list or a route
+//!    (`Boston, Austin and Phoenix`, `from Nice to Reading`). Some forms
+//!    hold people too (`went to Alice`), and count for a name that is no
+//!    first name (`went to Shanghai`).
 //! 4. So does any other name of one word where a sentence starts, or
 //!    after a mark, when the text also writes the word in lower case
 //!    (`Medan han sov` beside `medan`). Only sentences give words a
 //!    capital, so inside one the capital is enough (`till Medan`).
 //!
+//! 5. A name that starts the name of an organisation is no place by itself,
+//!    whatever stands before it (`in the New York Times`, `at Columbia
+//!    University`): the words of [`organisation`] tell. Such a name goes
+//!    on over a line break only inside a sentence, not in a list of fields.
+//!    The organisation is reported beside it ([`whole`]), and so is one
+//!    that the place ends (`University of Leeds`).
+//!
+//! 6. A name of one word right after a title or a first name is a
+//!    person's (`Lady Warwick`, `Jack Lawton`), and it needs evidence
+//!    wherever else the text has it (`Warwick laughed`). A text that shows
+//!    it as a place too (`in Paris` beside `Miss Paris`) keeps the others,
+//!    and a title or a first name alone says nothing of a large city
+//!    elsewhere (`Jack London`, `the Hilton Berlin`), but the two do, also
+//!    at two mentions (`Jack London` and `Mr. London`). A first name that is
+//!    a place as well (`Sydney`, `Florence`) makes no person of the name
+//!    after it (`the Sydney Melbourne route`). The person is reported
+//!    beside the place, from the title or the first name.
+//!
 //! A name also ends before a possessive `'s` (`Oslo's harbour`).
 //!
 //! A script without case has no such signs, and its names are read as
-//! they stand. A text all in lower case has no place.
+//! they stand.
 
 use turbo_glossary::Candidate;
 use turbo_glossary_layers::EntryIx;
 
+mod around;
+mod evidence;
+mod large;
+mod no_capitals;
+mod ordinary;
+mod organisation;
+mod person;
+mod score;
+mod whole;
+
+use around::{has, is_apostrophe, word_before};
+use evidence::{Evidence, evidence, region_after_person};
+use large::is_large;
+use no_capitals::{Lines, Name, foreign_word, name_of_words};
+use organisation::organisation_after;
+use person::{first_name_before, is_family_name, is_first_name, title_before, title_of_first_name};
+
 use super::NameFinder;
 use super::common_words::is_common_word_or_name;
-use crate::region::english_country;
-use crate::us_states::US_STATES;
-
-/// The words before a name that make a doubtful one a place: prepositions
-/// that a place follows far more often than a person. `at`, `to` and
-/// `of` are not among them (`looked at Alice`, `said to Mary`).
-const PLACE_WORDS: [&str; 13] =
-    ["in", "near", "from", "across", "outside", "throughout", "en", "à", "em", "nach", "aus", "naar", "uit"];
-
-/// The words before `to` that make the name after it a place (`moved to
-/// Austin`), which `to` alone does not (`said to Austin`).
-const TRAVEL: [&str; 18] = [
-    "drive",
-    "driving",
-    "drove",
-    "flew",
-    "flight",
-    "flights",
-    "fly",
-    "flying",
-    "move",
-    "moved",
-    "moving",
-    "relocated",
-    "sailed",
-    "train",
-    "traveled",
-    "traveling",
-    "travelled",
-    "trip",
-];
+pub(super) use score::{Chosen, Verdict, select};
 
 /// What stands between two places of a list or a route (`Boston, Austin
 /// and Phoenix`, `from Nice to Reading`).
 const LIST_GAPS: [&str; 8] = [", ", " and ", ", and ", " or ", " to ", " und ", " et ", " y "];
+
+/// Those of them that no new sentence starts after, as one does after `and`
+/// (`She lives in Boston and Alice in Rome`): a first name there is a place
+/// wherever the sentence goes on (`from Rome to Florence by train`).
+const SAME_SENTENCE: [&str; 2] = [" to ", " or "];
 
 /// The keys of the bundled table that are words of a language other than
 /// English and start many sentences in it (the Danish `hun`, the Finnish
@@ -78,6 +97,12 @@ const OTHER_LANGUAGES: [&str; 17] = [
     "van", "voi",
 ];
 
+/// The names of [`is_common_word_or_name`] that are first names too, and
+/// seldom a person's: texts with labelled names have them 58 times as
+/// places, once as a person and three times in an organisation's name.
+const SELDOM_PERSONS: [&str; 8] =
+    ["cleveland", "dallas", "denver", "geneva", "houston", "richmond", "santiago", "sydney"];
+
 /// Which of the names a [`NameFinder`] finds a step writes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NamePolicy {
@@ -85,18 +110,25 @@ pub enum NamePolicy {
     /// its case: for a list of names, or a gazetteer of a caller's own.
     #[default]
     All,
-    /// The names that running text writes and uses as places: capitals,
-    /// three letters or more, and evidence for a name that is also a word
-    /// or a person's (`Reading`, `Florence`).
+    /// The names that running text writes as names, with capitals and three
+    /// letters or more, each with a score from 0 to 1: how often a name that
+    /// a text uses like this one is a place. The score is
+    /// [`PLACE_SCORE`](super::PLACE_SCORE) or more for one that is read as a place, and lower
+    /// for the start of an organisation's name (`Columbia University`), a
+    /// person's (`Lady Warwick`), and a word or a first name that nothing
+    /// shows to be a place (`Reading is fun`). The organisation or the person
+    /// around such a name comes with it, as a name of another
+    /// [`NameKind`](super::NameKind). [`NameAnnotator`](super::NameAnnotator)
+    /// writes the places alone until a caller asks it for more.
     Prose,
 }
 
-/// Leaves the candidates that are places in running text. `lower` is a
-/// buffer.
-pub(super) fn keep_places(
+/// Says what the text makes of each candidate, which it puts in order: the
+/// verdict of candidate `i` is `verdicts[i]`. `lower` is a buffer.
+pub(super) fn read_names(
     finder: &NameFinder<'_>,
     text: &str,
-    candidates: &mut Vec<Candidate>,
+    candidates: &mut [Candidate],
     lower: &mut Vec<EntryIx>,
     verdicts: &mut Vec<Verdict>,
 ) {
@@ -109,74 +141,214 @@ pub(super) fn keep_places(
     lower.dedup();
     candidates.sort_unstable_by_key(|c| (c.span.start, c.span.end));
     verdicts.clear();
-    verdicts.extend(candidates.iter().map(|c| verdict(finder, text, c, lower)));
+    let mut lines = Lines::new(text);
+    verdicts.extend((0..candidates.len()).map(|i| {
+        let span = candidates[i].span;
+        if starts_lower(&text[span.range()]) && lines.no_capitals(span.start as usize) {
+            verdict_without_capitals(finder, text, &candidates[i])
+        } else {
+            verdict(finder, text, candidates, i, lower)
+        }
+    }));
+    refuse_inside_organisations(candidates, verdicts);
+    settle_elsewhere(finder, candidates, verdicts, lower);
     // A list says what its members are: a doubtful name next to a place
     // is one too, from the front and then from the back.
     let gap = |from: u32, to: u32| from < to && LIST_GAPS.contains(&&text[from as usize..to as usize]);
+    let is_doubtful = |v: Verdict| matches!(v, Verdict::Doubtful | Verdict::DoubtfulPerson | Verdict::ElsewherePerson);
     let mut end = 0;
     for (c, v) in candidates.iter().zip(verdicts.iter_mut()) {
-        let listed = || !text[end as usize..].starts_with(',') || ends_item(&text[c.span.end as usize..]);
-        if *v == Verdict::Doubtful && end > 0 && gap(end, c.span.start) && listed() {
-            *v = Verdict::Place;
+        // `In London, Alice went home`, `Boston and Alice agree`, `from London
+        // to Alice's house`
+        let (gap_on, after) = (&text[end as usize..], &text[c.span.end as usize..]);
+        let joined = match *v {
+            Verdict::Doubtful => !gap_on.starts_with(','),
+            _ => !after.starts_with(is_apostrophe) && SAME_SENTENCE.iter().any(|gap| gap_on.starts_with(gap)),
+        };
+        let listed = || joined || ends_item(after);
+        if is_doubtful(*v) && end > 0 && gap(end, c.span.start) && listed() {
+            *v = Verdict::Shown;
         }
-        if *v == Verdict::Place {
+        if v.is_place() {
             end = c.span.end;
         }
     }
     let mut start = 0;
     for (c, v) in candidates.iter().zip(verdicts.iter_mut()).rev() {
-        if *v == Verdict::Doubtful && gap(c.span.end, start) {
-            *v = Verdict::Place;
+        if is_doubtful(*v) && gap(c.span.end, start) {
+            *v = Verdict::Shown;
         }
-        if *v == Verdict::Place {
+        if v.is_place() {
             start = c.span.start;
         }
     }
-    let mut at = 0;
-    candidates.retain(|_| {
-        at += 1;
-        verdicts[at - 1] == Verdict::Place
-    });
 }
 
-/// What the text around a candidate says of it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Verdict {
-    /// A word, a letter or a first name.
-    No,
-    /// A name that is also a word or a person's, with no evidence.
-    Doubtful,
-    Place,
+/// Decides two kinds of names by what the text shows elsewhere. A name
+/// with a capital and nothing else is a place, but for one that the text
+/// gives to a person (`Lady Warwick`) and shows as a place nowhere (`in
+/// Warwick`), which needs evidence. A title or a first name does not give a
+/// large city to a person by itself, but the two do, at one mention or at
+/// two (`Jack London` and `Mr. London`). One of [`SELDOM_PERSONS`] is a place
+/// where the text shows it as one once (`She lives in Houston. Houston is
+/// hot.`). `entries` is a buffer.
+fn settle_elsewhere(
+    finder: &NameFinder<'_>,
+    candidates: &[Candidate],
+    verdicts: &mut [Verdict],
+    entries: &mut Vec<EntryIx>,
+) {
+    entries.clear();
+    let mut ends = [0; 4];
+    for (verdict, end) in
+        [Verdict::Person, Verdict::Shown, Verdict::LargeTitled, Verdict::LargeNamed].into_iter().zip(&mut ends)
+    {
+        let start = entries.len();
+        entries.extend(candidates.iter().zip(&*verdicts).filter(|(_, v)| **v == verdict).map(|(c, _)| c.entry));
+        entries[start..].sort_unstable();
+        *end = entries.len();
+    }
+    let [persons, places, titled, named] = [0..ends[0], ends[0]..ends[1], ends[1]..ends[2], ends[2]..ends[3]];
+    let [persons, places, titled, named] = [persons, places, titled, named].map(|r| &entries[r]);
+    let shown = |entries: &[EntryIx], c: &Candidate| entries.binary_search(&c.entry).is_ok();
+    let person = |c: &Candidate| shown(persons, c) || shown(titled, c) && shown(named, c);
+    for (c, v) in candidates.iter().zip(verdicts) {
+        *v = match *v {
+            Verdict::Written if person(c) && !shown(places, c) => Verdict::ElsewherePerson,
+            Verdict::Doubtful
+                if shown(places, c)
+                    && !person(c)
+                    && finder.key(c.entry).is_some_and(|key| has(&SELDOM_PERSONS, key)) =>
+            {
+                Verdict::Shown
+            }
+            v => v,
+        };
+    }
 }
 
-fn verdict(finder: &NameFinder<'_>, text: &str, c: &Candidate, lower: &[EntryIx]) -> Verdict {
+/// Leaves out the names inside one that starts an organisation's (`San` in
+/// `San Gabriel Valley Tribune`). `candidates` are in order of their start.
+fn refuse_inside_organisations(candidates: &[Candidate], verdicts: &mut [Verdict]) {
+    for (i, c) in candidates.iter().enumerate() {
+        if verdicts[i] != Verdict::Organisation {
+            continue;
+        }
+        let before = candidates[..i].iter().rev().take_while(|n| n.span.start >= c.span.start).count();
+        let after = candidates[i..].iter().take_while(|n| n.span.start < c.span.end).count();
+        for (n, v) in candidates[i - before..i + after].iter().zip(&mut verdicts[i - before..i + after]) {
+            if n.span.end <= c.span.end {
+                *v = Verdict::Organisation;
+            }
+        }
+    }
+}
+
+fn verdict(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usize, lower: &[EntryIx]) -> Verdict {
+    let c = &candidates[i];
     let name = &text[c.span.range()];
     let Some(key) = finder.key(c.entry) else { return Verdict::No };
     if starts_lower(name) || !capital_in_last_word(name, key) {
         return Verdict::No;
     }
+    if organisation_after(&text[..c.span.start as usize], &text[c.span.end as usize..]) {
+        return Verdict::Organisation;
+    }
     if key.contains(' ') || !name.starts_with(char::is_uppercase) {
-        return Verdict::Place;
+        return Verdict::Words;
     }
     if name.chars().nth(2).is_none() {
         return Verdict::No;
     }
-    let text_before = &text[..c.span.start as usize];
-    let before = word_before(text_before);
-    let doubtful = is_common_word_or_name(key)
-        || OTHER_LANGUAGES.binary_search(&key).is_ok()
-        || before.is_none() && lower.binary_search(&c.entry).is_ok();
-    let is = |words: &[&str], w: &str| words.iter().any(|p| p.eq_ignore_ascii_case(w));
-    let evidence = || {
-        before.is_some_and(|w| {
-            is(&PLACE_WORDS, w)
-                || w == "À"
-                || w.eq_ignore_ascii_case("to")
-                    && word_before(&text_before[..text_before.trim_end().len() - w.len()])
-                        .is_some_and(|v| is(&TRAVEL, v))
-        }) || region_after(&text[c.span.end as usize..])
+    let (before, after) = (&text[..c.span.start as usize], &text[c.span.end as usize..]);
+    let common = is_common_word_or_name(key) || OTHER_LANGUAGES.binary_search(&key).is_ok();
+    if !region_after_person(after) {
+        if first_name_before(before) && !place_before(finder, text, candidates, i) {
+            match title_of_first_name(before) {
+                _ if common || !is_large(key) => return Verdict::Person,
+                // `Sir Walter Raleigh`
+                Some(false) => return Verdict::Person,
+                // `Hilton Berlin`, `Jack London`
+                None => return Verdict::LargeNamed,
+                // `Queen Mary London`
+                Some(true) => {}
+            }
+        } else if title_before(before, name) {
+            return if common || !is_large(key) { Verdict::Person } else { Verdict::LargeTitled };
+        }
+    }
+    let first_name = common && is_first_name(key);
+    let persons = first_name && !has(&SELDOM_PERSONS, key);
+    let doubtful = common || word_before(before).is_none() && lower.binary_search(&c.entry).is_ok();
+    match evidence(before, after, !first_name) {
+        Evidence::Strong | Evidence::Sure => Verdict::Shown,
+        Evidence::Weak if !persons && !is_family_name(key) && !goes_on(before, name, after) => Verdict::Shown,
+        _ if !doubtful => Verdict::Written,
+        _ if persons => Verdict::DoubtfulPerson,
+        _ => Verdict::Doubtful,
+    }
+}
+
+/// Whether the name goes on after the gazetteer's (`Mobile World Congress`,
+/// `Bath & Body Works`). A capital says so only on the same line, and where
+/// not every word has one (`We Visited Phoenix Last Week`, `WE WENT TO
+/// PHOENIX LAST WEEK`); `I` has one anywhere.
+fn goes_on(before: &str, name: &str, after: &str) -> bool {
+    let Some(next) = after.strip_prefix(' ') else { return false };
+    if next.starts_with('&') {
+        return true;
+    }
+    let is_i = next.strip_prefix('I').is_some_and(|rest| !rest.starts_with(char::is_alphanumeric));
+    next.starts_with(char::is_uppercase) && !is_i && name.contains(char::is_lowercase) && !in_a_title(before)
+}
+
+/// Whether a line written with a capital at each word goes on at the end of
+/// `before`: its last word has one and is not the first of its sentence.
+fn in_a_title(before: &str) -> bool {
+    word_before(before).is_some_and(|word| {
+        let rest = before.trim_end().strip_suffix(word).unwrap_or("");
+        word.starts_with(char::is_uppercase) && word_before(rest).is_some()
+    })
+}
+
+/// As [`verdict`], for a name in lower case in a line without capitals.
+fn verdict_without_capitals(finder: &NameFinder<'_>, text: &str, c: &Candidate) -> Verdict {
+    let Some(key) = finder.key(c.entry) else { return Verdict::No };
+    let name = if key.contains(' ') {
+        name_of_words(key)
+    } else if text[c.span.range()].chars().nth(2).is_none() {
+        return Verdict::No;
+    } else if let Some(name) = foreign_word(key) {
+        name
+    } else if has(&SELDOM_PERSONS, key) {
+        Name::Word
+    } else if OTHER_LANGUAGES.binary_search(&key).is_ok() {
+        Name::CommonWord
+    } else if !is_common_word_or_name(key) {
+        Name::Word
+    } else if is_first_name(key) {
+        Name::Given
+    } else {
+        Name::CommonWord
     };
-    if !doubtful || evidence() { Verdict::Place } else { Verdict::Doubtful }
+    no_capitals::verdict(name, &text[..c.span.start as usize], &text[c.span.end as usize..])
+}
+
+/// Whether a name of the gazetteer ends right before candidate `i`: two
+/// places in a row (`the Sydney Melbourne route`, `Florence Rome Naples`)
+/// are no first and last name, though the first of them is one, too. With
+/// a title before them they are (`Mrs. Florence Melbourne`).
+fn place_before(finder: &NameFinder<'_>, text: &str, candidates: &[Candidate], i: usize) -> bool {
+    /// How many candidates before this one are looked at, more than end at
+    /// one word.
+    const LOOK_BACK: usize = 16;
+    let end = text[..candidates[i].span.start as usize].trim_end().len();
+    let mut near = candidates[..i].iter().rev().take(LOOK_BACK);
+    near.any(|n| {
+        n.span.end as usize == end
+            && finder.key(n.entry).is_some()
+            && !title_before(&text[..n.span.start as usize], &text[n.span.range()])
+    })
 }
 
 /// Whether a list goes on or ends at `after`, the text after a name: at
@@ -200,56 +372,6 @@ fn capital_in_last_word(name: &str, key: &str) -> bool {
     }
     let last = name.rsplit(|c: char| c.is_whitespace() || c == '-').next().unwrap_or(name);
     last.chars().any(|c| c.is_alphanumeric() && !c.is_lowercase())
-}
-
-/// The word before a name, `before` the text up to the name: `None` when
-/// a mark, a blank line or the start of the text stands there, as where a
-/// sentence starts.
-fn word_before(before: &str) -> Option<&str> {
-    let words = before.trim_end_matches(char::is_whitespace);
-    let gap = &before[words.len()..];
-    if gap.is_empty() || gap.matches('\n').count() > 1 || !words.ends_with(char::is_alphanumeric) {
-        return None;
-    }
-    let from = words
-        .char_indices()
-        .rfind(|&(_, c)| !(c.is_alphanumeric() || matches!(c, '\'' | '\u{2019}')))
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    Some(&words[from..])
-}
-
-/// Whether `after`, the text after a name, starts with a comma and a US
-/// state, its USPS code in capitals, or a country's English name (`, MA
-/// 01867`, `, Alabama`, `, Italy`, `, UK`).
-fn region_after(after: &str) -> bool {
-    /// The most words a state's or a country's name is read by.
-    const MAX_WORDS: usize = 4;
-    /// The most bytes looked at, more than those names take.
-    const MAX_BYTES: usize = 64;
-    let Some(rest) = after.trim_start_matches(' ').strip_prefix(',') else { return false };
-    let rest = rest.trim_start();
-    if !rest.starts_with(char::is_uppercase) {
-        return false;
-    }
-    let rest = &rest[..rest.floor_char_boundary(MAX_BYTES)];
-    let mut ends = [0; MAX_WORDS];
-    let mut words = 0;
-    for (i, c) in rest.char_indices().chain([(rest.len(), ' ')]) {
-        if c.is_alphanumeric() || matches!(c, '\'' | '\u{2019}' | '-') || !c.is_ascii() && !c.is_whitespace() {
-            continue;
-        }
-        ends[words] = i;
-        words += 1;
-        if c != ' ' || words == MAX_WORDS {
-            break;
-        }
-    }
-    ends[..words].iter().any(|&end| {
-        let name = &rest[..end];
-        matches!(name, "UK" | "USA" | "US")
-            || US_STATES.iter().any(|(state, code)| *code == name || state.eq_ignore_ascii_case(name))
-            || english_country(name).is_some()
-    })
 }
 
 #[cfg(test)]
@@ -294,19 +416,13 @@ mod tests {
     }
 
     #[test]
-    fn a_region_follows_a_comma() {
-        for after in [
-            ", MA",
-            ", MA 01867",
-            " , Alabama",
-            ", New South Wales, Australia",
-            ", United States of",
-            ", Côte d’Ivoire.",
-        ] {
-            assert_eq!(region_after(after), !after.contains("Wales"), "{after:?}");
-        }
-        for after in ["", ",", ", ", " MA", ", MADE", ", Ma", ", in Italy", "; Italy", ", 😀", ", M\u{301}A"] {
-            assert!(!region_after(after), "{after:?}");
-        }
+    fn the_names_inside_an_organisations_go_and_one_that_ends_after_it_stays() {
+        let at = |start, end| Candidate { span: turbo_analysis::Span::new(start, end), tokens: 1, entry: EntryIx(0) };
+        let candidates = [at(0, 3), at(0, 8), at(0, 12), at(4, 8), at(4, 12), at(9, 12)];
+        let mut verdicts = [Verdict::Written; 6];
+        verdicts[1] = Verdict::Organisation;
+        refuse_inside_organisations(&candidates, &mut verdicts);
+        let refused: Vec<bool> = verdicts.iter().map(|v| *v == Verdict::Organisation).collect();
+        assert_eq!(refused, [true, true, false, true, false, false]);
     }
 }

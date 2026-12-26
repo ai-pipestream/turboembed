@@ -58,7 +58,11 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
         sentences: Option<&Sentences>,
     ) -> Result<(Relations, Edges<Entities, Entities>), RelationError> {
         check_inputs(view, entities, sentences)?;
-        let n = entities.spans.len();
+        // Mention i is entity `rows[i]`; the doubtful entities are none.
+        let least = self.config.min_entity_score;
+        let rows: Vec<u32> =
+            (0..entities.spans.len()).filter(|&e| !entities.is_below(e, least)).map(|e| e as u32).collect();
+        let n = rows.len();
         let max = self.config.max_mentions.min(self.scorer.max_mentions());
         if n > max {
             let limit = if self.config.max_mentions <= self.scorer.max_mentions() {
@@ -68,13 +72,16 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
             };
             return Err(RelationError::OverLimit { limit, max, got: n });
         }
-        let kind = |i: usize| entities.kinds.label(entities.kind[i]);
-        let mentions: Vec<Mention<'_>> =
-            (0..n).map(|i| Mention { span: entities.spans.get(Ix::new(i as u32)), kind: kind(i) }).collect();
+        let tags: Vec<Tag> = rows.iter().map(|&e| entities.kind[e as usize]).collect();
+        let mentions: Vec<Mention<'_>> = rows
+            .iter()
+            .zip(&tags)
+            .map(|(&e, &tag)| Mention { span: entities.spans.get(Ix::new(e)), kind: entities.kinds.label(tag) })
+            .collect();
         let sentence = sentence_of(&mentions, sentences.filter(|_| self.config.within_sentence));
         let labels = &self.config.labels;
         let words = labels.len().div_ceil(64);
-        let kinds = Kinds::new(entities, labels, words)?;
+        let kinds = Kinds::new(&entities.kinds, &tags, labels, words)?;
         // Entities in text order put each sentence's mentions in one run;
         // otherwise every mention is scanned against every other.
         let mut run = vec![(0usize, n); n];
@@ -131,13 +138,13 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
         if let Some(s) = out.iter().find(|s| !(0.0..=1.0).contains(*s)) {
             return Err(RelationError::BadScorerOutput(format!("a score outside [0, 1]: {s}")));
         }
-        Ok(self.build_relations(entities.spans.view(), &mentions, &pairs, &kinds, &out))
+        Ok(self.build_relations(entities.spans.view(), (&mentions, &rows), &pairs, &kinds, &out))
     }
 
     fn build_relations(
         &self,
         view: turbo_analysis::ViewId,
-        mentions: &[Mention<'_>],
+        (mentions, rows): (&[Mention<'_>], &[u32]),
         pairs: &[(u32, u32)],
         kinds: &Kinds,
         out: &[f32],
@@ -178,8 +185,8 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
                 let (head, tail) = if label.symmetric { (h.min(t), h.max(t)) } else { (h, t) };
                 let (a, b) = (mentions[head as usize].span, mentions[tail as usize].span);
                 rel.spans.push(Span::new(a.start.min(b.start), a.end.max(b.end)));
-                rel.subject.push(Ix::new(head));
-                rel.object.push(Ix::new(tail));
+                rel.subject.push(Ix::new(rows[head as usize]));
+                rel.object.push(Ix::new(rows[tail as usize]));
                 rel.kind.push(Tag(l as u16));
                 rel.score.push(best);
             }
@@ -205,8 +212,9 @@ pub(super) struct Kinds {
 }
 
 impl Kinds {
-    fn new(entities: &Entities, labels: &[RelationLabel], words: usize) -> Result<Kinds, RelationError> {
-        let mut present: Vec<u16> = entities.kind.iter().map(|k| k.0).collect();
+    /// The sets of the mentions, whose kinds are `tags` of `kinds`.
+    fn new(kinds: &TagSet, tags: &[Tag], labels: &[RelationLabel], words: usize) -> Result<Kinds, RelationError> {
+        let mut present: Vec<u16> = tags.iter().map(|k| k.0).collect();
         present.sort_unstable();
         present.dedup();
         let size = present
@@ -216,8 +224,8 @@ impl Kinds {
         let (mut head, mut tail) = (vec![0u64; size], vec![0u64; size]);
         let mut symmetric = vec![0u64; words];
         let fits = |allowed: &Option<Vec<String>>, tag: Tag| {
-            let name = entities.kinds.label(tag);
-            let iri = entities.kinds.iri(tag);
+            let name = kinds.label(tag);
+            let iri = kinds.iri(tag);
             allowed.as_ref().is_none_or(|a| a.iter().any(|x| x == name || iri == Some(x.as_str())))
         };
         for (l, label) in labels.iter().enumerate() {
@@ -237,11 +245,11 @@ impl Kinds {
         }
         // Each mention's own copy of its kind's sets, so a pair test reads
         // them directly. Both sizes are bounded by the mentions.
-        let n = entities.kind.len();
+        let n = tags.len();
         n.checked_mul(words)
             .ok_or_else(|| RelationError::InvalidInput(format!("{n} mentions by {words} label words")))?;
         let (mut mh, mut mt) = (Vec::with_capacity(n * words), Vec::with_capacity(n * words));
-        for k in &entities.kind {
+        for k in tags {
             let u = present.binary_search(&k.0).unwrap_or(0) * words;
             mh.extend_from_slice(&head[u..u + words]);
             mt.extend_from_slice(&tail[u..u + words]);
@@ -353,6 +361,9 @@ fn config_hash(c: &ZeroShotRelationConfig, model: Option<ModelRef>, confirm: boo
     }
     if confirm {
         h.str("sentence-context-v2");
+    }
+    if c.min_entity_score != 0.0 {
+        h.str("min-entity-score").u64(c.min_entity_score.to_bits());
     }
     if c.labels.iter().any(|l| l.iri.is_some() || l.scheme.is_some()) {
         h.str("concepts-v1");

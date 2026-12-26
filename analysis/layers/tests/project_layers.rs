@@ -496,3 +496,44 @@ fn numeric_temporal_pii_sentiment_discourse_and_table_layers_project() {
     };
     assert!(unrelated.project_layer(&pc_bad, ViewId::SOURCE).is_err());
 }
+
+/// `London's` is one token, and the entity is the name in it. A phrase is of
+/// whole tokens.
+#[test]
+fn an_entity_that_is_a_part_of_a_token_projects_and_a_phrase_does_not() {
+    let src = "<p>New York's port</p>";
+    let mut doc = Document::new(src);
+    let mut b = ViewBuilder::new(src);
+    b.replace(3, "");
+    b.keep(18);
+    b.replace(22, "");
+    let (text, map) = b.finish();
+    let v0 = doc.get::<View>().unwrap().clone();
+    doc.add(&Key::<View>::named("child"), View::derived(&v0, text, map), Provenance::by("test")).unwrap();
+    let child = doc.get_key(&Key::<View>::named("child")).unwrap().id();
+    let tokens = Tokens { spans: spans_from(child, &[(0, 3), (4, 10), (11, 15)]), sentence: None };
+    doc.add(&Key::DEFAULT, tokens, Provenance::by("test")).unwrap();
+    let entity = |span: (u32, u32), tokens: IxRange<Tokens>| Entities {
+        spans: spans_from(child, &[span]),
+        tokens: vec![tokens],
+        kind: vec![Tag(0)],
+        kinds: TagSet::new("ner", &["X"]),
+        score: vec![1.0],
+    };
+    // `New York` in `New York's`, `York` in `York's`, and `New York's`.
+    for (span, tokens) in [((0, 8), IxRange::new(0, 2)), ((4, 8), IxRange::new(1, 2)), ((0, 10), IxRange::new(0, 2))] {
+        let out = doc.project_layer(&entity(span, tokens), ViewId::SOURCE).unwrap();
+        assert_eq!(out.spans.get(Ix::new(0)), Span::new(span.0 + 3, span.1 + 3));
+    }
+    // A first or a last token that has no part of the name.
+    for (span, tokens) in [((4, 8), IxRange::new(0, 2)), ((0, 8), IxRange::new(0, 3)), ((0, 3), IxRange::new(1, 2))] {
+        assert!(doc.project_layer(&entity(span, tokens), ViewId::SOURCE).is_err(), "{span:?} {tokens:?}");
+    }
+    let phrase = PhraseChunks {
+        spans: spans_from(child, &[(0, 8)]),
+        tokens: vec![IxRange::new(0, 2)],
+        kind: vec![Tag(0)],
+        kinds: TagSet::new("np", &["NP"]),
+    };
+    assert!(doc.project_layer(&phrase, ViewId::SOURCE).is_err());
+}

@@ -17,8 +17,13 @@
 //! 221B`) needs a letter or two digits, and the end of the phrase after
 //! them, because `Elm Street 2` is a film and `Main Street 11 years ago`
 //! counts years.
+//!
+//! Swedish, Danish, Norwegian and Finnish addresses are in
+//! [`super::street_north`], Polish and Czech ones in
+//! [`super::street_slavic`]. They are of the second pass ([`find_more`]).
 
 use super::address::{capitalized, space};
+use super::{street_north, street_slavic};
 use crate::text::{before, letter_or_digit, on_end, on_word_start};
 use crate::window::is_one_of;
 
@@ -134,7 +139,7 @@ fn postal_city(text: &str, at: usize) -> bool {
 }
 
 /// A year is no house number, unless a postal code follows.
-fn like_a_year(digits: &str) -> bool {
+pub(super) fn like_a_year(digits: &str) -> bool {
     digits.len() == 4 && (digits.starts_with("19") || digits.starts_with("20"))
 }
 
@@ -161,7 +166,7 @@ fn house(text: &str, start: usize) -> Option<usize> {
 }
 
 /// The word of letters, digits, `'` and single hyphens at `at`.
-fn word(text: &str, at: usize) -> Option<&str> {
+pub(super) fn word(text: &str, at: usize) -> Option<&str> {
     let rest = &text[at..];
     let mut end = 0;
     let mut joined = true;
@@ -179,7 +184,7 @@ fn word(text: &str, at: usize) -> Option<&str> {
 }
 
 /// Where such a word that ends at `end` starts.
-fn word_before(text: &str, end: usize) -> Option<usize> {
+pub(super) fn word_before(text: &str, end: usize) -> Option<usize> {
     let mut from = end;
     while let Some(c) = before(text, from) {
         if !(letter_or_digit(c) || matches!(c, '\'' | '\u{2019}' | '-')) {
@@ -191,7 +196,7 @@ fn word_before(text: &str, end: usize) -> Option<usize> {
 }
 
 /// The byte where one space that ends at `end` starts.
-fn space_before(text: &str, end: usize) -> Option<usize> {
+pub(super) fn space_before(text: &str, end: usize) -> Option<usize> {
     before(text, end).filter(|c| matches!(c, ' ' | '\u{a0}' | '\u{202f}')).map(|c| end - c.len_utf8())
 }
 
@@ -214,6 +219,35 @@ pub(super) fn find(text: &str, start: usize) -> Option<(usize, usize)> {
             .or_else(|| romance(text, at, end, postal))
     }?;
     Some((from, end))
+}
+
+/// The same in the languages of the second pass.
+pub(super) fn find_more(text: &str, start: usize) -> Option<(usize, usize)> {
+    let at = space_before(text, start).filter(|&at| !in_running_text(&text[..at]))?;
+    let north = house(text, start).and_then(|end| street_north::find(text, start, end, at));
+    north.or_else(|| street_slavic::find(text, start, at))
+}
+
+/// Whether `before` ends in two words in lower case, in one that starts the
+/// line, or in a digit. That is so before most numbers of a text (`the end of
+/// 2010`), and every northern or Slavic address has a capital or a full stop
+/// there.
+fn in_running_text(before: &str) -> bool {
+    let lower = |b: &[u8]| b.iter().rev().take_while(|c| c.is_ascii_lowercase()).count();
+    let b = before.as_bytes();
+    if b.last().is_some_and(u8::is_ascii_digit) {
+        return true;
+    }
+    let (head, word) = b.split_at(b.len() - lower(b));
+    match head {
+        _ if word.is_empty() => false,
+        [] | [.., b'\n'] => true,
+        [head @ .., b' '] => {
+            let first = lower(head);
+            first > 0 && matches!(head[..head.len() - first], [] | [.., b' ' | b'\n'])
+        }
+        _ => false,
+    }
 }
 
 /// `12 rue de la Paix`: the end of the name after the number.
@@ -433,4 +467,20 @@ fn plain_end(text: &str, end: usize, postal: bool) -> bool {
     postal
         || next
             .is_none_or(|w| (capitalized(w) && !w.starts_with(|c: char| c.is_ascii_digit())) || is_one_of(w, &GOES_ON))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_running_text;
+
+    #[test]
+    fn two_words_in_lower_case_or_one_that_starts_the_line() {
+        for text in ["end", "the end", "At the end of", "first line\nend", "Line\nthe end"] {
+            assert!(in_running_text(text), "{text}");
+        }
+        for text in ["", "End", "The end", "Kungsgatan", "ul. d\u{142}uga", "nr. end", "8 end", "Gatan  end", "line\n"]
+        {
+            assert!(!in_running_text(text), "{text}");
+        }
+    }
 }

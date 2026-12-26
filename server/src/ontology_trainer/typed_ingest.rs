@@ -95,7 +95,7 @@ pub(super) fn ingest_typed_document_result(
     for layer in typed.layers.iter().filter(|l| l.instance.is_empty()) {
         match layer.id.as_str() {
             "turbo:keywords" => ingest_wire_keywords(&mut writer, &ctx, &layer.annotations),
-            "turbo:entities" => ingest_wire_entities(&mut writer, &ctx, &layer.annotations),
+            "turbo:entities" => ingest_wire_entities(&mut writer, &ctx, typed, layer),
             "turbo:phrase-chunks" | "turbo:phrases" => ingest_wire_phrases(&mut writer, &ctx, &layer.annotations),
             "turbo:concepts" => ingest_wire_concept_tags(&mut writer, &ctx, &layer.annotations),
             _ => {}
@@ -131,13 +131,22 @@ fn ingest_wire_keywords(
     }
 }
 
+/// Records the entities of `layer`, without the names that the place-name
+/// step doubts, as from a document in memory.
 fn ingest_wire_entities(
     writer: &mut DocumentEvidenceWriter<'_>,
     ctx: &WireDocContext<'_>,
-    annotations: &[TypedAnnotation],
+    typed: &TypedDocumentResult,
+    layer: &TypedLayer,
 ) {
-    for ann in annotations {
+    let made = typed.provenance.iter().find(|p| p.layer == layer.id && p.instance == layer.instance);
+    let places = made.and_then(|p| typed.models.iter().find(|m| m.model_ref == p.model_ref));
+    let places = places.is_some_and(|m| m.annotator == turbo_analysis_layers::PLACE_NAMES);
+    for ann in &layer.annotations {
         let Some(AnnValue::Entity(ent)) = &ann.value else { continue };
+        if places && ann.probability.is_some_and(|p| p < turbo_analysis_layers::PLACE_SCORE) {
+            continue;
+        }
         let entity_kind = Some((ent.kind.as_str(), ann.probability.unwrap_or(0.85)));
         record_wire_candidate(writer, ctx, ann, CandidateSignals { entity_kind, ..Default::default() });
     }

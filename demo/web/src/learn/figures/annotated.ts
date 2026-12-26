@@ -3,7 +3,7 @@
 // clicked or focused to list everything annotated on it.
 
 import { el, table } from "../../dom.js";
-import { colourOf, found, leadOf, legend, painted, type Ann, type Seg } from "../../marks.js";
+import { colourOf, found, leadOf, legend, painted, unmarked, type Ann, type Seg } from "../../marks.js";
 
 // How many colours the stylesheet defines (--m0 to --m7).
 const COLOURS = 8;
@@ -59,7 +59,7 @@ export function annotated(segs: Seg[], filter: ReadonlySet<string>): HTMLElement
   }
   const key = swatches.length
     ? el("div", { class: "legend" }, swatches.map((s) => el("span", { class: "swatch", style: `--mark: ${colour(s.index)}` }, el("i", {}), ` ${s.name} `, el("span", { class: "muted", text: String(s.items) }))))
-    : el("p", { class: "muted", text: "Nothing is marked: pick a layer above to mark it in the text." });
+    : el("p", { class: "muted", text: unmarked(segs, filter) });
   return el("div", { class: "annotated" }, key, text, panel);
 }
 
