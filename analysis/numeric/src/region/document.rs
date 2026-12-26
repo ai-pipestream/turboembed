@@ -198,7 +198,7 @@ impl DocumentMoneyAnnotator {
         let spoken = |own| match evidence {
             _ if self.least < CurrencySource::Document => Err(Undecided::LeastSource),
             Some(evidence) => spoken_for(evidence, sign, own),
-            None => Err(Undecided::Places),
+            None => Err(Undecided::LeastSource),
         };
         let carried = match self.home {
             None => shown.carried(sign).and_then(spoken),
@@ -208,12 +208,14 @@ impl DocumentMoneyAnnotator {
         let why = carried.err().unwrap_or(Undecided::LeastSource);
         let Some(evidence) = evidence else { return (ranked, why) };
         // Such a text writes `$` for US dollars wherever the story is from, and
-        // a paper that prints it may not.
+        // a paper that prints it may not. With a home, or a least source above
+        // the text's own, the names are not asked, so the reason is not theirs.
+        let not_asked = self.home.is_some() || self.least < CurrencySource::Document;
         if sign == '$' && evidence.international_agency {
-            return (ranked, Undecided::Agency);
+            return (ranked, if not_asked { why } else { Undecided::Agency });
         }
         if sign == '$' && evidence.foreign_dateline {
-            return (ranked, Undecided::ForeignDateline);
+            return (ranked, if not_asked { why } else { Undecided::ForeignDateline });
         }
         let carried = carried.ok().filter(|_| self.home.is_none());
         add(carried, CurrencySource::Document, DOCUMENT, 0);

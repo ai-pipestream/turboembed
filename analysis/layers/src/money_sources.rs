@@ -66,11 +66,13 @@ impl CurrencySource {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Undecided {
     /// The words of the amount say another money than the text or the caller
-    /// does, or one that is not read (`$500 pesos`, `$20 euros`).
+    /// does, or one that is not read (`$500 pesos`, `$20 euros`), or can say a
+    /// currency and do not for sure (`$5 million US players`).
     Words,
     /// It is an amount again that the text has in another currency (`C$50
-    /// million ($38 million)`), or the text has such a pair, and so writes both
-    /// its currency and the bare sign.
+    /// million ($38 million)`, `€50 million ($65 million)`), or the text has
+    /// such a pair of two dollars, and so writes both its currency and the bare
+    /// sign.
     SaidTwice,
     /// The text has the credit of an international news agency
     /// ([`CountryEvidence::international_agency`](crate::CountryEvidence)).
@@ -80,9 +82,10 @@ pub enum Undecided {
     ForeignDateline,
     /// The home country that the caller gave has no currency with this sign.
     HomeCountry,
-    /// No amount of the text says its currency.
+    /// No amount with this sign says its currency. `€5` says nothing of a `$`.
     NoneWritten,
-    /// Those that do say more than one.
+    /// Those that do say more than one. An amount in words (`100 million
+    /// Canadian dollars`) counts, and has no row.
     WrittenDisagree,
     /// They say US dollars only. A text that writes `US$` has another `$`.
     OnlyUsDollars,
@@ -95,8 +98,9 @@ pub enum Undecided {
     /// The text names the country of the written currency in less than two
     /// sentences, or another one as often.
     Places,
-    /// The text or the caller says a currency, and by evidence weaker than the
-    /// least source that was asked for.
+    /// The text or the caller can say a currency, by evidence weaker than the
+    /// least source that was asked for. That evidence was not looked at, so a
+    /// lower one can still leave the amount undecided, for another reason.
     LeastSource,
 }
 

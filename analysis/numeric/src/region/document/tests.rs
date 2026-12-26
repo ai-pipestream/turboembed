@@ -304,6 +304,64 @@ fn the_country_of_the_written_currency_is_in_two_sentences() {
     assert_eq!([of(9, 1), of(2, 1), of(2, 2), of(9, 2)], ["places", "places", "CAD", "CAD"]);
 }
 
+/// A caller without the step that finds the countries is told what is true
+/// without it.
+#[test]
+fn an_amount_of_a_text_without_evidence_has_a_reason() {
+    for (text, want) in [
+        (BARE, "none-written"),
+        ("It cost US$5 and $900.", "only-us-dollars"),
+        ("It cost C$5, A$5 and $900.", "written-disagree"),
+        ("It cost $900, or C$5 and $900.", "bare-first"),
+        ("It cost $900 euros.", "words"),
+        ("It cost \u{20AC}5 ($6).", "said-twice"),
+        // It could be carried, and nobody looked at the names.
+        ("It cost C$5 and $900.", "least-source"),
+    ] {
+        assert_eq!(why(step(), text, None), want, "{text}");
+    }
+    assert_eq!(why(step(), "It cost C$5 and $900.", nowhere()), "places");
+}
+
+/// A home, or a least source above the text's own, leaves the names unread. So
+/// the reason is the same with and without them.
+#[test]
+fn the_credit_is_no_reason_where_the_names_are_not_asked() {
+    let of = |agency, foreign| {
+        let names = named(&[("CA", 2, 0), ("AU", 0, 1)]).unwrap();
+        Some(CountryEvidence { international_agency: agency, foreign_dateline: foreign, ..names })
+    };
+    let text = "It cost C$5 and $900.";
+    for evidence in [None, of(false, false), of(true, false), of(false, true), of(true, true)] {
+        let home = |code: &str| step().with_home(Some(country(code)));
+        assert_eq!(why(home("GB"), text, evidence.clone()), "home-country", "{evidence:?}");
+        assert_eq!(why(home("AU"), text, evidence.clone()), "AUD", "{evidence:?}");
+        for least in [CurrencySource::Written, CurrencySource::Given] {
+            assert_eq!(why(step().with_least_source(least), text, evidence.clone()), "least-source", "{evidence:?}");
+            assert_eq!(why(step().with_least_source(least), BARE, evidence.clone()), "none-written", "{evidence:?}");
+        }
+        let written = home("AU").with_least_source(CurrencySource::Written);
+        assert_eq!(why(written, text, evidence.clone()), "least-source", "{evidence:?}");
+    }
+    // With both the credit is the reason.
+    let why = |agency, foreign| why(step(), text, of(agency, foreign));
+    assert_eq!(why(true, true), "agency");
+    assert_eq!(
+        [why(true, false), why(false, true), why(false, false)],
+        ["agency", "foreign-dateline", "other-country AU"]
+    );
+}
+
+/// The one with the most names and signs, and of two with as many the first by
+/// its code.
+#[test]
+fn the_other_country_is_the_one_the_text_shows_most() {
+    let of = |rows: &[(&str, u32, u32)]| why(step(), "It cost C$5 and $900.", named(rows));
+    assert_eq!(of(&[("AU", 1, 0), ("CA", 9, 0), ("US", 0, 5)]), "other-country US");
+    assert_eq!(of(&[("AU", 1, 1), ("CA", 9, 0), ("US", 1, 0)]), "other-country AU");
+    assert_eq!(of(&[("AU", 0, 1), ("CA", 9, 0), ("US", 0, 1)]), "other-country AU");
+}
+
 /// A currency that the words can say is taken from a home or the text, and not
 /// from the words alone.
 #[test]

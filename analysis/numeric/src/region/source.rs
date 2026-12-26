@@ -125,7 +125,7 @@ pub(super) fn spoken_for(evidence: &CountryEvidence, sign: char, own: Currency) 
     let others = || evidence.names.iter().filter(|n| n.country != country && n.is_shown());
     let rivals = others().filter(|n| is_rival(sign, own, n.country));
     // The one the text names most, and the first by its code.
-    if let Some(rival) = rivals.min_by_key(|n| (Reverse(n.sure), Reverse(n.doubtful), n.country)) {
+    if let Some(rival) = rivals.min_by_key(|n| (Reverse(n.sure + n.doubtful), Reverse(n.sure), n.country)) {
         return Err(Undecided::OtherCountry(rival.country));
     }
     let own_names = evidence.names.iter().find(|n| n.country == country && n.sentences >= LEAST_SENTENCES);

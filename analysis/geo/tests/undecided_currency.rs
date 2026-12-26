@@ -69,8 +69,8 @@ fn each_open_amount_has_the_reason_of_its_text() {
         assert!(given.iter().any(|a| a == why), "{text} {given:?}");
     }
     assert_eq!(last(&format!("{mine} It has $5.")), "AUD");
-    // The country the text names most, the sure names first.
-    assert_eq!(last(&format!("{mine} It has $5. Fiji and Canada, NZ, NZ.")), "open other-country CA");
+    // The country with the most names and signs in the text.
+    assert_eq!(last(&format!("{mine} It has $5. Fiji and Canada, NZ, NZ.")), "open other-country NZ");
     assert_eq!(
         last(&format!("{mine} It has $5. The NZ and the U.S. Treasury, the Pentagon.")),
         "open other-country US"
@@ -81,6 +81,20 @@ fn each_open_amount_has_the_reason_of_its_text() {
     let one = step().with_least_source(CurrencySource::Written);
     assert_eq!(amounts(one, "It cost A$90 and $5."), ["AUD", "open least-source"]);
     assert_eq!(amounts(home("DE"), "It has $5."), ["open home-country"]);
+    // With both, that of the agency.
+    let both = format!("PERTH, Australia (Reuters) - {mine} It has $5.");
+    assert_eq!(amounts(step(), &both), ["AUD", "open agency"]);
+    // The credit and the dateline say nothing of the reason that a home or a
+    // least source above the text's own gives.
+    for head in ["PERTH, March 4 (Reuters) - ", "PERTH, Australia (CNN) -- ", ""] {
+        let text = format!("{head}{mine} It has $5.");
+        let high = step().with_least_source(CurrencySource::Given);
+        assert_eq!(amounts(home("GB"), &text), ["AUD", "open home-country"], "{head}");
+        assert_eq!(amounts(home("GB").with_least_source(CurrencySource::Vote), &text)[0], "AUD", "{head}");
+        assert_eq!(amounts(high, &text), ["AUD", "open least-source"], "{head}");
+        let written = home("AU").with_least_source(CurrencySource::Written);
+        assert_eq!(amounts(written, &text), ["AUD", "open least-source"], "{head}");
+    }
     assert_eq!(amounts(step(), "It has $5 pesos."), ["open words"]);
 }
 

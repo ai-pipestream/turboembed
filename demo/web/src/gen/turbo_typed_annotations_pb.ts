@@ -2478,8 +2478,9 @@ export type CountryEvidenceAnnotation = Message<"turbo.result.v1.CountryEvidence
   /**
    * Whether the text has the credit of a news agency that writes for papers
    * of all countries (AFP, AP, Bloomberg, Dow Jones or Reuters): in the
-   * dateline ("PERTH, March 4 (Reuters) -"), in a byline, on a line of its own
-   * or in a line of copyright, among the first or the last twelve lines. Its
+   * dateline ("PERTH, March 4 (Reuters) -"), in a byline, on a line of its own,
+   * in a line of copyright or in a sign-off ("(Reporting by Jane Doe)"), among
+   * the first or, all but the dateline, the last twelve lines. Its
    * bare $ is the US dollar in a story from any country, so the text of such a
    * story decides no currency of one.
    *
@@ -7414,7 +7415,8 @@ export enum CurrencyUndecided {
 
   /**
    * The words of the amount say another money than the text or the request
-   * does, or one that is not read: $500 pesos, $20 euros.
+   * does, or one that is not read ($500 pesos, $20 euros), or can say a
+   * currency and do not for sure ($5 million US players).
    *
    * @generated from enum value: CURRENCY_UNDECIDED_WORDS = 1;
    */
@@ -7422,8 +7424,8 @@ export enum CurrencyUndecided {
 
   /**
    * It is an amount again that the text has in another currency (C$50 million
-   * ($38 million)), or the text has such a pair, and so writes both its
-   * currency and the bare sign.
+   * ($38 million), EUR 50 million ($65 million)), or the text has such a pair of
+   * two dollars, and so writes both its currency and the bare sign.
    *
    * @generated from enum value: CURRENCY_UNDECIDED_SAID_TWICE = 2;
    */
@@ -7453,14 +7455,15 @@ export enum CurrencyUndecided {
   HOME_COUNTRY = 5,
 
   /**
-   * No amount of the text says its currency.
+   * No amount with this sign says its currency. EUR 5 says nothing of a $.
    *
    * @generated from enum value: CURRENCY_UNDECIDED_NONE_WRITTEN = 6;
    */
   NONE_WRITTEN = 6,
 
   /**
-   * Those that do say more than one.
+   * Those that do say more than one. An amount in words (100 million Canadian
+   * dollars) counts, and has no annotation of its own.
    *
    * @generated from enum value: CURRENCY_UNDECIDED_WRITTEN_DISAGREE = 7;
    */
@@ -7498,8 +7501,9 @@ export enum CurrencyUndecided {
   PLACES = 11,
 
   /**
-   * The text or the request says a currency, by evidence weaker than
-   * MoneyCurrency.least_source.
+   * The text or the request can say a currency, by evidence weaker than
+   * MoneyCurrency.least_source. That evidence was not looked at, so a lower
+   * least_source can still leave the amount undecided, for another reason.
    *
    * @generated from enum value: CURRENCY_UNDECIDED_LEAST_SOURCE = 12;
    */
