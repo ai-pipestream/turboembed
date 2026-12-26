@@ -67,7 +67,7 @@ impl VoteBar {
 ///    `A$50,000` once and writes `$20,000` behind it. The amounts have to say
 ///    the same currency, with none of a bare sign before the first. And
 ///    [`CountryEvidence`] in the document has to name the country of that
-///    currency in two places, more often than any other, and show no sign at
+///    currency in two sentences, more often than any other, and show no sign at
 ///    all of another country whose currency has the sign: in a text about a
 ///    firm in Melbourne and its rival in Denver, `$` can be either. Mexico and
 ///    the others with a peso do not count beside a dollar. US dollars are never
@@ -114,7 +114,7 @@ impl VoteBar {
 /// let text = "Australians with A$50,000 pay a levy. Those in Queensland with $20,000 do not.";
 /// let mut doc = Document::new(text);
 /// // `turbo-geo` has the step that finds the two names.
-/// let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, doubtful: 0, left_out: 0 }];
+/// let names = vec![CountryNames { country: RegionCode::parse("AU").unwrap(), sure: 2, sentences: 2, doubtful: 0, left_out: 0 }];
 /// doc.add(&countries, CountryEvidence { names, ..Default::default() }, Provenance::by("example"))?;
 /// analyzer.run(std::slice::from_mut(&mut doc)).remove(0)?;
 /// let currencies: Vec<&str> = doc.get::<Money>().unwrap().currency.iter().map(|c| c.as_str()).collect();
@@ -198,7 +198,7 @@ impl DocumentMoneyAnnotator {
         let spoken = |own| match evidence {
             _ if self.least < CurrencySource::Document => Err(Undecided::LeastSource),
             Some(evidence) => spoken_for(evidence, sign, own),
-            None => Err(Undecided::Places),
+            None => Err(Undecided::LeastSource),
         };
         let carried = match self.home {
             None => shown.carried(sign).and_then(spoken),
@@ -208,12 +208,14 @@ impl DocumentMoneyAnnotator {
         let why = carried.err().unwrap_or(Undecided::LeastSource);
         let Some(evidence) = evidence else { return (ranked, why) };
         // Such a text writes `$` for US dollars wherever the story is from, and
-        // a paper that prints it may not.
+        // a paper that prints it may not. With a home, or a least source above
+        // the text's own, the names are not asked, so the reason is not theirs.
+        let not_asked = self.home.is_some() || self.least < CurrencySource::Document;
         if sign == '$' && evidence.international_agency {
-            return (ranked, Undecided::Agency);
+            return (ranked, if not_asked { why } else { Undecided::Agency });
         }
         if sign == '$' && evidence.foreign_dateline {
-            return (ranked, Undecided::ForeignDateline);
+            return (ranked, if not_asked { why } else { Undecided::ForeignDateline });
         }
         let carried = carried.ok().filter(|_| self.home.is_none());
         add(carried, CurrencySource::Document, DOCUMENT, 0);
@@ -258,7 +260,7 @@ impl Annotator for DocumentMoneyAnnotator {
                     sources.push_undecided(span, Undecided::Words);
                     continue;
                 }
-                Mark::Pesos => '$',
+                Mark::Likely(_) | Mark::Pesos => '$',
                 Mark::Shared(sign) => sign,
             };
             let at = signs.iter().position(|(of, _)| *of == sign).unwrap_or_else(|| {
@@ -267,8 +269,10 @@ impl Annotator for DocumentMoneyAnnotator {
             });
             let (ranked, why) = &signs[at].1;
             let dollars = says_dollars(text, span, sign);
-            let says = |d: &&Decision| {
-                if mark == Mark::Pesos { is_peso(d.currency) } else { !dollars || !is_peso(d.currency) }
+            let says = |d: &&Decision| match mark {
+                Mark::Likely(currency) => d.currency == currency,
+                Mark::Pesos => is_peso(d.currency),
+                _ => !dollars || !is_peso(d.currency),
             };
             // The home country is a fact, and the others are read from the
             // text.
@@ -277,7 +281,7 @@ impl Annotator for DocumentMoneyAnnotator {
             if let Some(decided) = ranked.iter().find(fits) {
                 money.currency[i] = decided.currency;
                 sources.push(span, decided.source, decided.confidence, decided.mentions);
-            } else if mark == Mark::Pesos || !ranked.is_empty() && !ranked.iter().any(|d| says(&d)) {
+            } else if !matches!(mark, Mark::Shared(_)) || !ranked.is_empty() && !ranked.iter().any(|d| says(&d)) {
                 sources.push_undecided(span, Undecided::Words);
             } else if shown.is_again(i) {
                 sources.push_undecided(span, Undecided::SaidTwice);

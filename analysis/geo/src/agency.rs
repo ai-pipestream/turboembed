@@ -25,15 +25,19 @@ const ROLES: [&str; 6] = ["Correspondent", "News", "Newswires", "Reporter", "Sta
 
 const DASHES: [&str; 4] = [" - ", " -- ", " \u{2013} ", " \u{2014} "];
 
+/// How a line starts that gives the names of all who worked on a story, as
+/// Reuters ends its own (`(Reporting by Jane Doe; Editing by John Roe)`).
+const SIGN_OFFS: [&str; 4] = ["(Additional reporting by ", "(Editing by ", "(Reporting by ", "(Writing by "];
+
 /// Whether one of the first or last lines of `text` is a credit of one of the
-/// [`INTERNATIONAL`] agencies: its name in brackets before a dash or alone
-/// behind a dateline, a byline, a line with nothing else, or a line of
-/// copyright. The dateline can be one that gives no country (`PERTH, Australia
-/// (AP) -`), or have no place (`(Bloomberg) --`). A name in a sentence is no
-/// credit.
+/// [`INTERNATIONAL`] agencies: its name in brackets or behind a comma after a
+/// dateline, a byline, a line with nothing else, a line of copyright, or a
+/// [sign-off](SIGN_OFFS). The dateline can be one that gives no country
+/// (`PERTH, Australia (AP) -`), or have no place (`(Bloomberg) --`, `REUTERS -`).
+/// A name in a sentence is no credit.
 pub(crate) fn is_of_international_agency(text: &str) -> bool {
     let lines = || text.split('\n').map(str::trim).filter(|line| !line.is_empty());
-    let at_the_start = |line: &str| has_bracket(line) || is_between_dashes(line) || is_line_of_credit(line);
+    let at_the_start = |line: &str| has_bracket(line) || is_before_dash(line) || is_line_of_credit(line);
     lines().take(CREDIT_LINES).any(at_the_start) || lines().rev().take(CREDIT_LINES).any(is_line_of_credit)
 }
 
@@ -48,8 +52,9 @@ fn has_bracket(line: &str) -> bool {
         let open = if close == ")" { '(' } else { '[' };
         let Some((before, name)) = line[..end].rsplit_once(open) else { return false };
         let behind = line[end + 1..].trim_start();
-        let is_head = || before.is_empty() || Head::of(before).is_some_and(|head| head.is_shown());
-        (behind.starts_with(['-', '\u{2013}', '\u{2014}', ':']) || behind.is_empty() && is_head())
+        // Without a dash the sentence is behind the bracket.
+        let is_head = || Head::of(before).is_some_and(|head| head.is_shown());
+        (behind.starts_with(['-', '\u{2013}', '\u{2014}', ':']) || is_head())
             && !spell(before, name)
             && name.split([',', '/']).any(|name| is_international(name.trim()))
     })
@@ -67,61 +72,77 @@ fn spell(before: &str, name: &str) -> bool {
         && last_two.all(|letter| words.next().is_some_and(|word| word.as_bytes()[0].eq_ignore_ascii_case(&letter)))
 }
 
-/// `PERTH, March 4 - Reuters - Shares fell.`
-fn is_between_dashes(line: &str) -> bool {
+/// `PERTH, March 4 - Reuters - Shares fell.`, `PERTH, Reuters - Shares fell.` and
+/// `REUTERS - Shares fell.`
+fn is_before_dash(line: &str) -> bool {
     let line = cut(line);
     let dash = |from: usize| {
         let found = DASHES.iter().filter_map(|dash| Some((from + line[from..].find(dash)?, dash.len())));
         found.min().map(|(at, len)| (at, at + len))
     };
-    let Some((head, start)) = dash(0) else { return false };
-    let Some((end, _)) = dash(start) else { return false };
-    Head::of(&line[..head]).is_some_and(|head| head.is_shown()) && is_name(&line[start..end])
+    let Some((end, start)) = dash(0) else { return false };
+    let is_place = |head: &str| Head::of(head).is_some_and(|head| head.is_shown());
+    let head = &line[..end];
+    is_name(head)
+        || head.rsplit_once(", ").is_some_and(|(place, name)| is_place(place) && is_name(name))
+        || is_place(head) && dash(start).is_some_and(|(end, _)| is_name(&line[start..end]))
 }
 
 /// Whether `line` is nothing but a credit.
 fn is_line_of_credit(line: &str) -> bool {
     let line = line.trim_start_matches(['-', '\u{2013}', '\u{2014}', ' ']);
-    if line.len() > LONGEST {
-        return is_copyright(cut(line));
+    if is_copyright(line) || SIGN_OFFS.iter().any(|start| line.starts_with(start)) {
+        return true;
     }
     let brackets = |open, close| line.strip_prefix(open).and_then(|line: &str| line.strip_suffix(close));
     let alone = brackets('(', ')').or_else(|| brackets('[', ']')).unwrap_or(line);
-    is_name(alone) || is_byline(line) || is_copyright(line)
+    line.len() <= LONGEST && (is_name(alone) || is_byline(line))
 }
 
 /// Whether `text` is the name of an agency, with a role behind it or none.
 fn is_name(text: &str) -> bool {
     let text = text.trim();
-    let role = |text: &str| ROLES.iter().any(|role| text.ends_with(role));
+    let last = text.rsplit(' ').next().unwrap_or_default();
+    let role = ROLES.iter().any(|role| role.eq_ignore_ascii_case(last));
     INTERNATIONAL.iter().any(|name| name.eq_ignore_ascii_case(text) && text.starts_with(char::is_uppercase))
-        || is_international(text) && role(text) && in_title_case(text)
+        || is_international(text) && role && in_title_case(text)
 }
 
-/// `By Jane Doe, AP Business Writer`
+/// `By Jane Doe, AP Business Writer`, `By Reuters` and `Jane Doe, Reuters`
 fn is_byline(line: &str) -> bool {
     let by = line.get(..3).filter(|by| by.eq_ignore_ascii_case("by "));
-    let Some(names) = by.map(|by| &line[by.len()..]) else { return false };
-    let names = names.rsplit([',', '|', '/']).next().unwrap_or_default();
-    let agency = [" of ", " for "].iter().find_map(|of| names.rsplit_once(of)).map_or(names, |(_, agency)| agency);
-    is_international(agency.trim()) && in_title_case(agency) && !agency.ends_with('.')
+    let names = by.map_or(line, |by| &line[by.len()..]);
+    let (before, last) = names.rsplit_once([',', '|', '/']).unwrap_or(("", names));
+    let agency = [" of ", " for "].iter().find_map(|of| last.rsplit_once(of)).map_or(last, |(_, agency)| agency);
+    let is_person = |name: &str| {
+        let letters = name.chars().all(|c| c.is_alphabetic() || matches!(c, ' ' | '.' | '-' | '\'' | '\u{2019}'));
+        letters && in_title_case(name) && (2..=4).contains(&name.split_whitespace().count())
+    };
+    is_name(agency) && (by.is_some() || is_person(before))
 }
 
 fn in_title_case(text: &str) -> bool {
     text.split_whitespace().all(|word| word.starts_with(char::is_uppercase))
 }
 
-/// `Copyright 2011 The Associated Press. All rights reserved.`
+/// `Copyright 2011 The Associated Press. All rights reserved.`: an agency right
+/// behind the sign, the year or `by`.
 fn is_copyright(line: &str) -> bool {
-    let starts = |sign: &str| line.get(..sign.len()).is_some_and(|start| start.eq_ignore_ascii_case(sign));
-    let mut words = line.split(|c: char| !c.is_alphanumeric());
-    let year = words.any(|word| word.len() == 4 && word.bytes().all(|b| b.is_ascii_digit()));
-    let names = || {
-        let starts = line.char_indices().map(|(at, _)| at);
-        let mut starts = starts.filter(|&at| !line[..at].ends_with(char::is_alphanumeric));
-        starts.any(|at| is_international(&line[at..]))
+    let sign = |text: &str| {
+        let signs = ["copyright", "\u{a9}", "(c)"];
+        signs.iter().find(|s| text.get(..s.len()).is_some_and(|t| t.eq_ignore_ascii_case(s))).map(|sign| sign.len())
     };
-    ["copyright", "\u{a9}", "(c)"].into_iter().any(starts) && year && names()
+    let Some(mut at) = sign(line) else { return false };
+    loop {
+        let rest =
+            line[at..].trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, ' ' | ',' | '-' | '\u{2013}'));
+        let rest = rest.strip_prefix("by ").unwrap_or(rest);
+        at = line.len() - rest.len();
+        match sign(rest) {
+            Some(sign) => at += sign,
+            None => return is_international(rest),
+        }
+    }
 }
 
 /// Whether `text` starts with the name of an agency (`Dow Jones Newswires`).
@@ -161,6 +182,14 @@ mod tests {
             "RED SANDS (Reuters) - Shares fell.",
             "SYDNEY [Reuters] - Shares fell.",
             "SYDNEY, March 4 - Reuters - Shares fell.",
+            "SYDNEY, March 4 \u{2014} Reuters \u{2014} Shares fell.",
+            "REUTERS - Shares fell.",
+            "Reuters \u{2013} Shares fell.",
+            "SYDNEY, Reuters - Shares fell.",
+            "SYDNEY, March 4, Reuters - Shares fell.",
+            // The sentence follows without a dash.
+            "SYDNEY, March 4 (Reuters) Shares fell.",
+            "SYDNEY, Australia (AP) Shares fell.",
             "SYDNEY, March 4 (Reuters)\nShares fell.",
             "SYDNEY (Reuters)\nShares fell.",
             "Shares Fall\nBy A. Reporter\n\nSYDNEY (Reuters) - Shares fell.",
@@ -183,6 +212,9 @@ mod tests {
             "Shares of the firm fell (Reuters)\nThey rose again.",
             "SYDNEY, March 4 - Reuters rose - Shares fell.",
             "The firm said - Reuters - Shares fell.",
+            "The firm said, Reuters - Shares fell.",
+            "Sydney (Reuters) Shares fell.",
+            "Reuters shares - a review",
             "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\nSYDNEY (Reuters) - Shares fell.",
             // The letters are those of another name, or of a share.
             "Australian Federal Police (AFP) - Two were held.",
@@ -211,6 +243,17 @@ mod tests {
             "By Jane Doe, Associated Press",
             "BY JANE DOE, AP BUSINESS WRITER",
             "By Jane Doe | Bloomberg News",
+            "By Jane Doe / Reuters",
+            "By Jane Doe for Reuters",
+            "Jane Doe, Reuters",
+            "Mary-Jane O'Doe, AP Business Writer",
+            "(Reporting by Jane Doe; Editing by John Roe)",
+            "(Editing by Jane Doe)",
+            "(Additional reporting by Jane Doe in the city)",
+            "(Writing by Jane Doe)",
+            "\u{2014} Reuters",
+            "Copyright The Associated Press",
+            "\u{a9} Reuters 2011",
             "By Jane Doe of The Associated Press",
             "Copyright 2011 The Associated Press.",
             "Copyright (c) 2011 Thomson Reuters. All rights reserved. No part of this story may be printed again without a word from us.",
@@ -235,8 +278,19 @@ mod tests {
             "By Monday, Reuters had its office in the city",
             "By Monday, Reuters.",
             "Bylaws of Reuters",
-            "Copyright The Associated Press",
+            "By AP Herbert",
+            "By Jane Doe, AP Herbert",
+            "Shares, Reuters",
+            "Shares: Orex Rises, Reuters",
+            "Shares Of The Miner Orex Rise, Reuters",
+            "Reuters and its staff",
+            "Shares fell 5 percent, Reuters",
+            "The last of all these good people, Reuters",
+            "Jane Doe of Reuters",
+            "Reporting by Jane Doe",
             "Copyright 2011 The Orex Press",
+            "Copyright 2011 Orex and Reuters",
+            "Copyright law, Reuters",
             "Shares of 2011 at Reuters",
             "Reuters: ORX.AX",
         ] {

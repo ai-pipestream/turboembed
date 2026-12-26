@@ -56,15 +56,8 @@ const SIGNS: [(&str, [u8; 2]); 39] = [
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(crate) struct Sign<'a> {
     pub(crate) country: RegionCode,
-    pub(crate) state: Option<State<'a>>,
-}
-
-/// The short form of a state behind a name.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub(crate) struct State<'a> {
-    pub(crate) form: &'a str,
-    /// The text of the line that ends with the name.
-    pub(crate) before: &'a str,
+    /// The short form of a state behind a comma, where this is the sign.
+    pub(crate) state: Option<&'a str>,
 }
 
 /// The signs in `text`.
@@ -97,16 +90,13 @@ fn sign_at(text: &str, at: usize) -> Option<RegionCode> {
 /// Behind a city of the table they say nothing new.
 const TITLES: [&str; 3] = ["MD", "MP", "OK"];
 
-/// The short state at `at` behind a comma (`Moline, Ill.`) or in brackets
-/// (`Moline (IL)`), with a dot that ends its sentence or none (`Moline, IL.`).
+/// The short state at `at` behind a comma (`Moline, Ill.`), with a dot that ends
+/// its sentence or none (`Moline, IL.`). In brackets the letters are those of
+/// any words before them (`multiple sclerosis (MS)`).
 fn state_at(text: &str, at: usize) -> Option<Sign<'_>> {
-    let comma = text[..at].ends_with(", ");
-    let before = text[..at].strip_suffix(if comma { ", " } else { " (" })?;
+    let before = text[..at].strip_suffix(", ")?;
     let word = text[at..].split(|c: char| !(c.is_ascii_alphabetic() || c == '.')).next()?;
     let behind = &text[at + word.len()..];
-    if !comma && !behind.starts_with(')') {
-        return None;
-    }
     let state = |state: &str| {
         // `Ann Lee, PA to the minister`
         let to = |rest: &str| rest.starts_with(|c: char| c.is_ascii_lowercase());
@@ -117,9 +107,8 @@ fn state_at(text: &str, at: usize) -> Option<Sign<'_>> {
     let (country, form) = forms.filter_map(|form| Some((state(form)?, form))).next()?;
     // No name of a city is longer.
     let before = &before[before.ceil_char_boundary(before.len().saturating_sub(64))..];
-    let before = before.rsplit('\n').next().unwrap_or_default();
     let is_title = TITLES.contains(&form) && !is_zip_code(behind) && !is_in(before);
-    (!is_title).then_some(Sign { country, state: Some(State { form, before }) })
+    (!is_title).then_some(Sign { country, state: Some(form) })
 }
 
 /// Whether the name that ends `text` has `in` or `near` before it.
@@ -180,7 +169,6 @@ mod tests {
             ("Rush, OK 73034-12.", "US"),
             ("Rush, PA to Moline", "US"),
             ("Rush, PA told", "US"),
-            ("Rush (IL) asks", "US"),
             ("It is in Rush, MD.", "US"),
             ("It is near Port Rush, OK", "US"),
         ] {
@@ -201,6 +189,7 @@ mod tests {
             "Anna Doyle, MD, said",
             "Anna Doyle, MD 5 and 6",
             "It rains, OK?",
+            "Multiple sclerosis (MS) is hard. Rush (IL) asks.",
         ] {
             assert_eq!(found(text), [""; 0], "{text}");
         }

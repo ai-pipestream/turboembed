@@ -117,14 +117,15 @@ pub(crate) fn votes(doc: &TypedDocumentResult) -> Vec<String> {
 }
 
 /// What the text says of its country: the country of the dateline, the names of
-/// each as `country sure+doubtful-left out`, and what it says of its origin.
+/// each as `country sure/sentences+doubtful-left out`, and what it says of its origin.
 pub(crate) fn evidence(doc: &TypedDocumentResult) -> (Option<String>, Vec<String>, &'static str) {
     let [TypedAnnotation { value: Some(Value::CountryEvidence(e)), .. }] =
         &layer(doc, "turbo:country-evidence", "").annotations[..]
     else {
         panic!("no evidence")
     };
-    let names = e.names.iter().map(|n| format!("{} {}+{}-{}", n.country_code, n.sure, n.doubtful, n.left_out));
+    let names =
+        e.names.iter().map(|n| format!("{} {}/{}+{}-{}", n.country_code, n.sure, n.sentences, n.doubtful, n.left_out));
     let origin = match (e.international_agency, e.foreign_dateline) {
         (false, false) => "",
         (true, false) => "agency",

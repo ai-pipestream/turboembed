@@ -1,38 +1,199 @@
 //! What the words right behind an amount say of its currency.
 
+#[cfg(test)]
+mod tests;
+
 use turbo_analysis::Span;
 use turbo_analysis_layers::Currency;
 
-use super::said::whose_dollars;
+use super::said::{WHOSE_DOLLARS, number, whose_dollars};
 use super::{Mark, SHARED_SIGNS, iso_code, shares};
 use crate::money::code;
 
-/// The words behind an amount in dollars that say whose they are.
-const WHOSE: [(&str, Currency); 8] = [
-    ("Australian", code(b"AUD")),
-    ("American", code(b"USD")),
-    ("Canadian", code(b"CAD")),
-    ("CDN", code(b"CAD")),
-    ("Cdn", code(b"CAD")),
-    ("New Zealand", code(b"NZD")),
-    ("U.S.", code(b"USD")),
-    ("US", code(b"USD")),
+/// The words behind an amount in dollars that say whose they are, and whether
+/// each is also that of the people and the things of a country (`the $5
+/// million Canadian`, `a $40 Canadian ham`).
+const WHOSE: [(&str, bool, Currency); 8] = [
+    ("Australian", true, code(b"AUD")),
+    ("American", true, code(b"USD")),
+    ("Canadian", true, code(b"CAD")),
+    ("CDN", false, code(b"CAD")),
+    ("Cdn", false, code(b"CAD")),
+    ("New Zealand", true, code(b"NZD")),
+    ("U.S.", false, code(b"USD")),
+    ("US", false, code(b"USD")),
 ];
-/// The words that can follow one of them. Before any other it is the word
-/// of a thing (`a $40 Canadian ham`).
-const AFTER_WHOSE: [&str; 15] =
-    ["a", "an", "at", "by", "each", "for", "from", "in", "is", "on", "or", "per", "to", "was", "with"];
-/// Those that can when another amount is behind them.
-const BEFORE_AMOUNT: [&str; 3] = ["and ", "but ", "plus "];
+/// The words that make the amount behind them a part of what is said of a
+/// thing (`a $40 Canadian ham`).
+const OF_A_THING: [&str; 12] = ["a", "an", "her", "his", "its", "my", "our", "that", "the", "their", "this", "your"];
 
-/// The names before another money than dollars, with its word.
-const WHOSE_OTHERS: [(&str, &str, Currency); 8] = [
+/// The words that can follow the currency of an amount: those of the
+/// grammar and of a time. Before any other word it can be the first word of
+/// a thing (`$5 million US players`).
+const FOLLOWING: [&str; 143] = [
+    "a",
+    "about",
+    "above",
+    "after",
+    "again",
+    "against",
+    "ago",
+    "all",
+    "already",
+    "also",
+    "although",
+    "an",
+    "annually",
+    "any",
+    "apiece",
+    "are",
+    "around",
+    "as",
+    "at",
+    "back",
+    "because",
+    "before",
+    "below",
+    "between",
+    "both",
+    "by",
+    "can",
+    "compared",
+    "could",
+    "daily",
+    "despite",
+    "did",
+    "does",
+    "down",
+    "due",
+    "during",
+    "each",
+    "earlier",
+    "either",
+    "even",
+    "every",
+    "except",
+    "excluding",
+    "for",
+    "friday",
+    "from",
+    "had",
+    "has",
+    "have",
+    "he",
+    "her",
+    "here",
+    "his",
+    "how",
+    "i",
+    "if",
+    "in",
+    "including",
+    "into",
+    "is",
+    "it",
+    "its",
+    "just",
+    "last",
+    "later",
+    "less",
+    "may",
+    "might",
+    "monday",
+    "monthly",
+    "more",
+    "must",
+    "my",
+    "next",
+    "no",
+    "nor",
+    "not",
+    "now",
+    "of",
+    "off",
+    "on",
+    "once",
+    "only",
+    "our",
+    "out",
+    "over",
+    "per",
+    "rather",
+    "saturday",
+    "she",
+    "should",
+    "since",
+    "so",
+    "some",
+    "still",
+    "such",
+    "sunday",
+    "than",
+    "that",
+    "the",
+    "their",
+    "then",
+    "there",
+    "these",
+    "they",
+    "this",
+    "those",
+    "though",
+    "through",
+    "thursday",
+    "to",
+    "today",
+    "tomorrow",
+    "tonight",
+    "too",
+    "tuesday",
+    "under",
+    "unless",
+    "until",
+    "up",
+    "upon",
+    "was",
+    "we",
+    "wednesday",
+    "weekly",
+    "were",
+    "what",
+    "when",
+    "where",
+    "whether",
+    "which",
+    "while",
+    "who",
+    "whose",
+    "will",
+    "with",
+    "within",
+    "without",
+    "worth",
+    "would",
+    "yearly",
+    "yesterday",
+    "you",
+];
+/// Those that can when another amount is behind them.
+const BEFORE_AMOUNT: [&str; 4] = ["and ", "but ", "or ", "plus "];
+
+/// The words of another money than dollars with the name before each, or
+/// none for one that a single country has.
+const WHOSE_OTHERS: [(&str, &str, Currency); 15] = [
+    ("", "renminbi", code(b"CNY")),
+    ("", "yen", code(b"JPY")),
+    ("", "yuan", code(b"CNY")),
     ("Argentine", "pesos", code(b"ARS")),
     ("Argentinian", "pesos", code(b"ARS")),
     ("British", "pounds", code(b"GBP")),
     ("Chilean", "pesos", code(b"CLP")),
+    ("Chinese", "renminbi", code(b"CNY")),
+    ("Chinese", "yuan", code(b"CNY")),
     ("Colombian", "pesos", code(b"COP")),
     ("Cuban", "pesos", code(b"CUP")),
+    ("Egyptian", "pounds", code(b"EGP")),
+    ("Japanese", "yen", code(b"JPY")),
     ("Mexican", "pesos", code(b"MXN")),
     ("Uruguayan", "pesos", code(b"UYU")),
 ];
@@ -72,15 +233,37 @@ const CODES: [Currency; 14] = [
     code(b"USD"),
 ];
 
+/// What is behind the name or the code of a currency.
+#[derive(Copy, Clone, Debug, PartialEq)]
+enum Next {
+    /// The end of the phrase: a mark, the end of a line or of the text.
+    End,
+    /// Another amount, or one of the words that [follow](FOLLOWING) one.
+    Follows,
+    /// Any other word, which can be that of a thing.
+    Thing,
+}
+
 /// What the words behind the amount on `span` with `sign` say, if anything.
+///
+/// They say its currency when nothing but the end of the phrase or a word
+/// that no thing starts with is behind them. Where they can be a thing (`$5
+/// million US players`), the currency is only [likely](Mark::Likely).
 pub(super) fn said_behind(text: &str, span: Span, sign: char) -> Option<Mark> {
-    let rest = behind(text, span.end as usize);
-    let of_sign = |&currency: &Currency| shares(sign, currency);
-    let code = code_behind(rest);
-    if let Some(currency) = code.filter(of_sign).or_else(|| whose(rest).filter(of_sign)) {
-        return Some(Mark::Own(currency));
+    let mut rest = behind(text, span.end as usize);
+    // `$20-30 US`
+    if let Some(more) = rest.strip_prefix(['-', '\u{2013}'])
+        && more.starts_with(|c: char| c.is_ascii_digit())
+    {
+        rest = behind(more, number(more, 0).0);
     }
-    if code.is_some_and(|code| CODES.contains(&code)) { Some(Mark::Unread) } else { money(rest, sign) }
+    // `$20 dollars US`
+    if sign == '$' && starts_with_dollars(rest) {
+        rest = behind(rest, word(rest).len());
+    }
+    let before = text[..span.start as usize].trim_end().rsplit(|c: char| !c.is_alphanumeric()).next();
+    let of_a_thing = before.is_some_and(|word| OF_A_THING.iter().any(|of| word.eq_ignore_ascii_case(of)));
+    code_behind(rest, sign).or_else(|| whose(rest, sign, of_a_thing)).or_else(|| money(rest, sign))
 }
 
 /// The text behind an amount without a space and a bracket.
@@ -98,31 +281,98 @@ fn without_in(rest: &str) -> &str {
     rest.strip_prefix("in ").unwrap_or(rest)
 }
 
-/// The code that starts `rest` (`$50 AUD`, `$50 (AUD)`, `$50 in AUD`), and not
-/// the one of the next amount (`$50 AUD 60`).
-fn code_behind(rest: &str) -> Option<Currency> {
-    let rest = without_in(rest);
-    let found = iso_code(rest, 0)?;
-    let next = rest[3..].trim_start();
-    (!next.starts_with(|c: char| c.is_ascii_digit() || c == '$')).then_some(found)
+/// The currency `own` before `rest`, as sure as `rest` lets it be.
+fn sure(own: Currency, is_sure: bool) -> Mark {
+    if is_sure { Mark::Own(own) } else { Mark::Likely(own) }
+}
+
+/// What the code that starts `rest` says (`$50 AUD`, `$50 (AUD)`, `$50 in
+/// AUD`). One before a number is that of the next amount (`$50 AUD 60`).
+fn code_behind(all: &str, sign: char) -> Option<Mark> {
+    let rest = without_in(all);
+    let found = iso_code(rest, 0).or_else(|| in_small_letters(rest))?;
+    let behind = &rest[3..];
+    if behind.trim_start().starts_with(|c: char| c.is_ascii_digit() || c == '$') {
+        return None;
+    }
+    let next = next(behind);
+    if !shares(sign, found) {
+        return (CODES.contains(&found) && next != Next::Thing).then_some(Mark::Unread);
+    }
+    // `$5 CUP OF SOUP`
+    if found == code(b"CUP") {
+        return (next == Next::End).then_some(Mark::Likely(found));
+    }
+    let is_sure = next == Next::End || next == Next::Follows && rest.len() == all.len();
+    (is_sure || CODES.contains(&found)).then(|| sure(found, is_sure))
+}
+
+/// `$20 usd`
+fn in_small_letters(rest: &str) -> Option<Currency> {
+    let codes = ["aud", "cad", "nzd", "usd"];
+    let code = codes.into_iter().find(|code| word(rest).eq_ignore_ascii_case(code))?;
+    Currency::parse(&code.to_ascii_uppercase())
 }
 
 /// Whose dollars `rest` says they are (`$40 Canadian`, `$40 (Australian)`, `$40
-/// US dollars`, `$40 in Hong Kong dollars`, `$40 in US currency`).
-fn whose(rest: &str) -> Option<Currency> {
-    let of_dollars = |(next, _): &(&str, Currency)| {
-        starts_with_dollars(next) || rest.starts_with("in ") && ["currency", "funds", "money"].contains(&word(next))
-    };
-    if let Some((_, currency)) = whose_dollars(without_in(rest)).filter(of_dollars) {
-        return Some(currency);
+/// US dollars`, `$40 in Hong Kong dollars`, `$40 in US currency`). An amount that
+/// is said of a thing says so with `dollars` alone.
+fn whose(rest: &str, sign: char, of_a_thing: bool) -> Option<Mark> {
+    if sign != '$' {
+        return None;
     }
-    let &(name, currency) = WHOSE.iter().find(|(name, _)| {
-        rest.strip_prefix(name).is_some_and(|next| !next.starts_with(|c: char| c.is_alphanumeric() || c == '-'))
-    })?;
-    let next = rest[name.len()..].trim_start();
-    let word = word(next);
-    let amount = BEFORE_AMOUNT.iter().any(|and| next.strip_prefix(and).is_some_and(starts_with_amount));
-    (word.is_empty() && !next.starts_with(SHARED_SIGNS) || amount || AFTER_WHOSE.contains(&word)).then_some(currency)
+    if let Some((behind, currency)) = whose_dollars(without_in(rest)) {
+        let word = word(behind);
+        let behind = &behind[word.len()..];
+        if starts_with_dollars(word) {
+            // `$2 million in US dollars and euros`
+            let more = rest.starts_with("in ") && ["and", "or"].contains(&self::word(behind.trim_start()));
+            return Some(sure(currency, !more));
+        }
+        if rest.starts_with("in ") && ["currency", "funds", "money"].contains(&word) {
+            return Some(sure(currency, word == "currency" && next(behind) == Next::End));
+        }
+    }
+    let is_word = |name: &str| {
+        rest.strip_prefix(name)
+            .is_some_and(|next| !next.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '$')))
+    };
+    let Some(&(name, of_people, currency)) = WHOSE.iter().find(|(name, ..)| is_word(name)) else {
+        // `$20 NZ` and `$20 Aussie` are no names of the country or its things
+        // at the end of a phrase, and `$499 Fiji` can be one.
+        let &(name, currency) = WHOSE_DOLLARS.iter().find(|(name, _)| is_word(name))?;
+        return (next(&rest[name.len()..]) != Next::Thing).then_some(Mark::Likely(currency));
+    };
+    let next = next(&rest[name.len()..]);
+    if of_people && of_a_thing {
+        // `the $5 million Canadian was sold`, and not `a $40 Canadian ham`
+        return (next != Next::Thing).then_some(Mark::Likely(currency));
+    }
+    Some(sure(currency, next != Next::Thing))
+}
+
+/// What `rest` goes on with behind the name of a currency.
+fn next(rest: &str) -> Next {
+    let near = rest.trim_start_matches([' ', '\u{A0}']);
+    let wrapped = near.trim_start();
+    // A line that goes on starts with a small letter.
+    if near.is_empty() || near.starts_with(['\n', '\r']) && !wrapped.starts_with(char::is_lowercase) {
+        return Next::End;
+    }
+    let rest = wrapped;
+    if BEFORE_AMOUNT.iter().any(|and| rest.strip_prefix(and).is_some_and(starts_with_amount)) {
+        return Next::Follows;
+    }
+    let word = word(rest);
+    if word.is_empty() {
+        return if rest.starts_with(['$', '&', '%', '\u{00A3}', '\u{00A5}', '\u{20AC}']) {
+            Next::Thing
+        } else {
+            Next::End
+        };
+    }
+    let follows = FOLLOWING.iter().any(|of| word.eq_ignore_ascii_case(of)) && !rest[word.len()..].starts_with('-');
+    if follows { Next::Follows } else { Next::Thing }
 }
 
 /// `$30`, `US$30` and `30`
@@ -135,16 +385,15 @@ fn starts_with_amount(text: &str) -> bool {
 /// it (`$500 pesos`, `$500 Mexican pesos`, `$20 euros`, `$20 Martian dollars`).
 fn money(rest: &str, sign: char) -> Option<Mark> {
     let (all, mut rest) = (rest, without_in(rest));
-    let of = |currency: &&(&str, &str, Currency)| rest.starts_with(currency.0) && shares(sign, currency.2);
-    if let Some((name, pesos, currency)) = WHOSE_OTHERS.iter().find(of)
-        && word(rest[name.len()..].trim_start()) == *pesos
-    {
-        return Some(Mark::Own(*currency));
+    let of = |&&(name, money, currency): &&(&str, &str, Currency)| {
+        shares(sign, currency) && rest.strip_prefix(name).is_some_and(|rest| word(rest.trim_start()) == money)
+    };
+    if let Some(&(.., currency)) = WHOSE_OTHERS.iter().find(of) {
+        return Some(Mark::Own(currency));
     }
     // `$20 euro`, and not `a $20 euro zone map`
     if word(rest) == "euro" {
-        let next = word(rest[4..].trim_start());
-        return (next.is_empty() || AFTER_WHOSE.contains(&next)).then_some(Mark::Unread);
+        return (next(&rest[4..]) != Next::Thing).then_some(Mark::Unread);
     }
     for names in 0..4 {
         let first = word(rest);

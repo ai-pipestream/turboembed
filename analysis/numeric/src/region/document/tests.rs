@@ -20,13 +20,13 @@ fn evidence(dateline: Option<&str>, votes: &[CountryVote]) -> CountryEvidence {
     votes.iter().for_each(|&v| evidence.push(v));
     evidence.names = votes.iter().map(|v| names(v.country.as_str(), v.mentions, 0)).collect();
     if let Some(country) = evidence.dateline.filter(|&country| evidence.sure_names(country) == 0) {
-        evidence.names.push(CountryNames { country, sure: 1, doubtful: 0, left_out: 0 });
+        evidence.names.push(CountryNames { country, sure: 1, sentences: 1, doubtful: 0, left_out: 0 });
     }
     evidence
 }
 
 fn names(code: &str, sure: u32, doubtful: u32) -> CountryNames {
-    CountryNames { country: country(code), sure, doubtful, left_out: 0 }
+    CountryNames { country: country(code), sure, sentences: sure, doubtful, left_out: 0 }
 }
 
 /// A text that names these countries, each so often for sure and in doubt.
@@ -276,6 +276,105 @@ fn an_amount_that_is_said_again_is_in_another_currency() {
     let guess = step().with_least_source(Vote);
     assert_eq!(decided(guess.clone(), us, nowhere()), ["USD default 0 0", "USD written 1 0"]);
     assert_eq!(decided(guess, us, Some(evidence(Some("US"), &[]))), ["USD default 0 0", "USD written 1 0"]);
+}
+
+/// The last amount of `text` as its currency, or as why it has none.
+fn why(step: DocumentMoneyAnnotator, text: &str, evidence: Option<CountryEvidence>) -> String {
+    let doc = run(step, text, evidence);
+    let sources = doc.get::<MoneySources>().unwrap();
+    let of = |why: Undecided| match why.country() {
+        Some(country) => format!("{} {country}", why.name()),
+        None => why.name().to_owned(),
+    };
+    sources
+        .undecided
+        .last()
+        .unwrap()
+        .map_or_else(|| doc.get::<Money>().unwrap().currency.last().unwrap().to_string(), of)
+}
+
+/// The names have to be in two sentences, however many there are.
+#[test]
+fn the_country_of_the_written_currency_is_in_two_sentences() {
+    let text = "It cost C$5 and $900.";
+    let of = |sure, sentences| {
+        let names = vec![CountryNames { sentences, ..names("CA", sure, 0) }];
+        why(step(), text, Some(CountryEvidence { names, ..Default::default() }))
+    };
+    assert_eq!([of(9, 1), of(2, 1), of(2, 2), of(9, 2)], ["places", "places", "CAD", "CAD"]);
+}
+
+/// A caller without the step that finds the countries is told what is true
+/// without it.
+#[test]
+fn an_amount_of_a_text_without_evidence_has_a_reason() {
+    for (text, want) in [
+        (BARE, "none-written"),
+        ("It cost US$5 and $900.", "only-us-dollars"),
+        ("It cost C$5, A$5 and $900.", "written-disagree"),
+        ("It cost $900, or C$5 and $900.", "bare-first"),
+        ("It cost $900 euros.", "words"),
+        ("It cost \u{20AC}5 ($6).", "said-twice"),
+        // It could be carried, and nobody looked at the names.
+        ("It cost C$5 and $900.", "least-source"),
+    ] {
+        assert_eq!(why(step(), text, None), want, "{text}");
+    }
+    assert_eq!(why(step(), "It cost C$5 and $900.", nowhere()), "places");
+}
+
+/// A home, or a least source above the text's own, leaves the names unread. So
+/// the reason is the same with and without them.
+#[test]
+fn the_credit_is_no_reason_where_the_names_are_not_asked() {
+    let of = |agency, foreign| {
+        let names = named(&[("CA", 2, 0), ("AU", 0, 1)]).unwrap();
+        Some(CountryEvidence { international_agency: agency, foreign_dateline: foreign, ..names })
+    };
+    let text = "It cost C$5 and $900.";
+    for evidence in [None, of(false, false), of(true, false), of(false, true), of(true, true)] {
+        let home = |code: &str| step().with_home(Some(country(code)));
+        assert_eq!(why(home("GB"), text, evidence.clone()), "home-country", "{evidence:?}");
+        assert_eq!(why(home("AU"), text, evidence.clone()), "AUD", "{evidence:?}");
+        for least in [CurrencySource::Written, CurrencySource::Given] {
+            assert_eq!(why(step().with_least_source(least), text, evidence.clone()), "least-source", "{evidence:?}");
+            assert_eq!(why(step().with_least_source(least), BARE, evidence.clone()), "none-written", "{evidence:?}");
+        }
+        let written = home("AU").with_least_source(CurrencySource::Written);
+        assert_eq!(why(written, text, evidence.clone()), "least-source", "{evidence:?}");
+    }
+    // With both the credit is the reason.
+    let why = |agency, foreign| why(step(), text, of(agency, foreign));
+    assert_eq!(why(true, true), "agency");
+    assert_eq!(
+        [why(true, false), why(false, true), why(false, false)],
+        ["agency", "foreign-dateline", "other-country AU"]
+    );
+}
+
+/// The one with the most names and signs, and of two with as many the first by
+/// its code.
+#[test]
+fn the_other_country_is_the_one_the_text_shows_most() {
+    let of = |rows: &[(&str, u32, u32)]| why(step(), "It cost C$5 and $900.", named(rows));
+    assert_eq!(of(&[("AU", 1, 0), ("CA", 9, 0), ("US", 0, 5)]), "other-country US");
+    assert_eq!(of(&[("AU", 1, 1), ("CA", 9, 0), ("US", 1, 0)]), "other-country AU");
+    assert_eq!(of(&[("AU", 0, 1), ("CA", 9, 0), ("US", 0, 1)]), "other-country AU");
+}
+
+/// A currency that the words can say is taken from a home or the text, and not
+/// from the words alone.
+#[test]
+fn a_currency_that_the_words_can_say_needs_another_source() {
+    let home = |code: &str, text: &str| why(step().with_home(Some(country(code))), text, None);
+    for (text, code) in [("It has $5 million US players.", "US"), ("It put $5 million in Canadian funds.", "CA")] {
+        assert_eq!(why(step(), text, nowhere()), "words", "{text}");
+        assert!(home(code, text).starts_with(code), "{text}");
+        assert_eq!([home("AU", text), home("DE", text)], ["words", "words"], "{text}");
+    }
+    let canada = || named(&[("CA", 2, 0)]);
+    assert_eq!(why(step(), "It cost C$5 and has $9 Canadian players.", canada()), "CAD");
+    assert_eq!(why(step(), "It cost C$5 and has $9 US players.", canada()), "words");
 }
 
 #[test]

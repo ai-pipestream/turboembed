@@ -63,7 +63,7 @@ pub const REGION_MARGIN: f64 = 0.25;
 /// )
 /// .build()?;
 ///
-/// let text = "The Queensland government paid A$50,000 for an Australian flag and $20 for a pole.";
+/// let text = "The Queensland government paid A$50,000 for a flag. An Australian firm asks $20 for a pole.";
 /// let mut doc = Document::new(text);
 /// analyzer.run(std::slice::from_mut(&mut doc)).remove(0)?;
 /// assert_eq!(doc.get::<Regions>().unwrap().country[0].as_str(), "AU");

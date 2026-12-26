@@ -36,9 +36,11 @@ pub struct CountryEvidence {
 pub struct CountryNames {
     pub country: RegionCode,
     /// The names that say the text is about the country: those of the vote and
-    /// the place of the dateline. A place with its country behind it (`Perth,
-    /// Australia`, `the Australian city of Perth`) is one.
+    /// the place of the dateline.
     pub sure: u32,
+    /// How many sentences have one of these, a headline and a dateline each
+    /// being one. `Canberra, the Australian capital` is one place with two names.
+    pub sentences: u32,
     /// The other signs of it: the name of a currency, a part of a longer name
     /// (`U.S. Treasury`), a name that can be a person's, a short form (`NZ`).
     pub doubtful: u32,
@@ -117,6 +119,10 @@ impl Layer for CountryEvidence {
             if !names.is_shown() && names.left_out == 0 || self.names[..i].iter().any(|n| n.country == names.country) {
                 return Err(format!("the names of {} are none or in two rows", names.country));
             }
+            if names.sentences > names.sure || (names.sentences == 0) != (names.sure == 0) {
+                let (country, sure, sentences) = (names.country, names.sure, names.sentences);
+                return Err(format!("{country} has {sure} names in {sentences} sentences"));
+            }
         }
         Ok(())
     }
@@ -131,7 +137,7 @@ mod tests {
         for (country, share, mentions, words) in [("AU", 0.75, 3, 2), ("CA", 0.25, 1, 1)] {
             let country = RegionCode::parse(country).unwrap();
             evidence.push(CountryVote { country, share, mentions, words });
-            evidence.names.push(CountryNames { country, sure: mentions, doubtful: 1, left_out: 0 });
+            evidence.names.push(CountryNames { country, sure: mentions, sentences: 1, doubtful: 1, left_out: 0 });
         }
         evidence
     }
@@ -157,10 +163,15 @@ mod tests {
         assert!(refused(|e| e.share[1] = f64::NAN).contains("outside (0, 1]"));
         assert!(refused(|e| e.words[0] = 4).contains("3 mentions of 4 words"));
         assert!(refused(|e| e.words[0] = 0).contains("0 words"));
-        assert!(refused(|e| (e.names[0].sure, e.names[0].doubtful) = (0, 0)).contains("names of AU"));
+        assert!(
+            refused(|e| (e.names[0].sure, e.names[0].sentences, e.names[0].doubtful) = (0, 0, 0))
+                .contains("names of AU")
+        );
         let mut other = filled();
-        (other.names[0].sure, other.names[0].doubtful, other.names[0].left_out) = (0, 0, 1);
+        other.names[0] = CountryNames { sure: 0, sentences: 0, doubtful: 0, left_out: 1, ..other.names[0] };
         assert_eq!((other.check(), other.names[0].is_shown(), other.names[1].is_shown()), (Ok(()), false, true));
+        assert!(refused(|e| e.names[0].sentences = 0).contains("AU has 3 names in 0 sentences"));
+        assert!(refused(|e| e.names[0].sentences = 4).contains("AU has 3 names in 4 sentences"));
         assert!(refused(|e| e.names[1].country = e.names[0].country).contains("in two rows"));
     }
 }

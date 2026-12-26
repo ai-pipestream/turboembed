@@ -22,11 +22,12 @@ fn read(text: &str) -> (Money, Vec<Mark>) {
     (money, marks)
 }
 
-/// Each amount as its own currency, as the sign it shares, or as `pesos` or
-/// `other` for words that say no dollar.
-fn marks(text: &str) -> Vec<String> {
+/// Each amount as its own currency, as one with `?` that its words can say, as
+/// the sign it shares, or as `pesos` or `other` for words that say no dollar.
+pub(super) fn marks(text: &str) -> Vec<String> {
     let name = |mark| match mark {
         Mark::Own(currency) => currency.to_string(),
+        Mark::Likely(currency) => format!("{currency}?"),
         Mark::Shared(sign) => sign.to_string(),
         Mark::Pesos => "pesos".into(),
         Mark::Unread => "other".into(),
@@ -50,7 +51,7 @@ fn dollars(text: &str) -> String {
 fn again(text: &str) -> Vec<String> {
     let (money, marks) = read(text);
     let shown = Shown::of(text, &money, &marks);
-    let mut again: Vec<(usize, Currency)> = shown.again.iter().copied().collect();
+    let mut again: Vec<(usize, Currency)> = shown.not_in.iter().copied().collect();
     again.sort_unstable_by_key(|a| (a.0, a.1.to_string()));
     let words = |(ix, span): (turbo_analysis::Ix<Money>, Span)| (ix.get(), &text[span.range()]);
     let amounts: Vec<(usize, &str)> = money.spans.iter().map(words).collect();
@@ -79,13 +80,13 @@ fn an_amount_says_its_currency_or_shares_a_sign() {
         // Whose dollars they are, and not what a thing is.
         ("It cost $40 Canadian, $5 Cdn a day or $6 (Australian).", &["CAD", "CAD", "AUD"]),
         ("It cost $40 CDN for one, $5 U.S. for two and $7 New Zealand.", &["CAD", "USD", "NZD"]),
-        ("A $40 Canadian ham, a $5 Australian-made hat, $6 Canadians and $7 (Canadian law).", &["$"; 4]),
+        ("A $40 Canadian ham, a $5 Australian-made hat, $6 Canadians and $7 (US$6).", &["$", "$", "$", "$", "USD"]),
         ("It cost $20 million US dollars, or $5 U.S. Dollars.", &["USD", "USD"]),
         ("It cost $5 million in Canadian dollars, or $6 (in Hong Kong dollars).", &["CAD", "HKD"]),
         ("It cost $5 Singapore dollars, or $6 New Zealand\ndollars.", &["SGD", "NZD"]),
-        ("It cost $5 in Canadian ham, $6 Hong Kong time and $7 Canadian dollarized.", &["$"; 3]),
+        ("It cost $5 in Canadian ham, $6 Hong Kong time and $7 dollarized.", &["$"; 3]),
         ("It cost 50 dollars US, 50 dollars (AUD) or 50 dollars in Canadian dollars.", &["USD", "AUD", "CAD"]),
-        ("It cost 50 dollars, 20 dollars US made and 50 pounds AUD.", &["$", "$", "other"]),
+        ("It cost 50 dollars, 20 dollars US made and 50 pounds AUD.", &["$", "USD?", "other"]),
         ("It cost \u{A3}5 Canadian dollars.", &["other"]),
         // `US` in a line of capitals is `us`.
         ("JOIN US $50 OFF, or JOIN US $50 today. Join US $50 OFF.", &["$"; 3]),
@@ -101,70 +102,10 @@ fn an_amount_says_its_currency_or_shares_a_sign() {
     }
 }
 
-/// Words that say another money than a dollar do so whether they are read or
-/// not.
-#[test]
-fn the_words_behind_an_amount_say_its_currency() {
-    for (words, want) in [
-        ("in USD", "USD"),
-        ("(in USD)", "USD"),
-        ("[USD]", "USD"),
-        ("[in US dollars]", "USD"),
-        ("us dollars", "USD"),
-        ("canadian dollars", "CAD"),
-        ("in US currency", "USD"),
-        ("in Canadian funds", "CAD"),
-        ("in Canadian funding", "$"),
-        ("US currency", "$"),
-        ("MXN", "MXN"),
-        ("pesos", "pesos"),
-        ("in pesos", "pesos"),
-        ("Pesos", "pesos"),
-        ("Mexican pesos", "MXN"),
-        ("Argentine pesos", "ARS"),
-        ("Argentinian pesos", "ARS"),
-        ("Chilean pesos", "CLP"),
-        ("Colombian pesos", "COP"),
-        ("Cuban pesos", "CUP"),
-        ("Uruguayan pesos", "UYU"),
-        ("Mexican hats", "$"),
-        ("Philippine pesos", "other"),
-        ("euros", "other"),
-        ("euro", "other"),
-        ("euro a day", "other"),
-        ("euro zone map", "$"),
-        ("Euro 2012 shirt", "$"),
-        ("Million Dollars", "$"),
-        ("pounds", "other"),
-        ("British pounds", "other"),
-        ("yen", "other"),
-        ("Martian dollars", "other"),
-        ("West Martian-dollars", "other"),
-        ("in Martian currency", "other"),
-        ("Martian currency", "$"),
-        ("in local currency", "$"),
-        ("old dollars", "$"),
-        ("Win Some More Big dollars", "$"),
-        ("ALL DAY", "$"),
-        ("European hats", "$"),
-        ("US and $30 Canadian", "USD"),
-        ("US and C$30", "USD"),
-        ("US plus 30 cents", "USD"),
-        ("American and Canadian hats", "$"),
-        ("US and DISC$", "$"),
-    ] {
-        assert_eq!(marks(&format!("It cost $20 {words}."))[0], want, "{words}");
-    }
-    assert_eq!(marks("It cost \u{A3}5 British pounds, \u{A3}5 pounds and \u{A3}5 pesos."), ["GBP", "\u{A3}", "other"]);
-    assert_eq!(marks("It cost \u{A5}5 yen or \u{A5}5 yuan."), ["\u{A5}", "\u{A5}"]);
-    // The code in front goes before the words behind.
-    assert_eq!(marks("It cost AUD $50 US."), ["AUD"]);
-}
-
 /// Each name of the table before `dollars`, behind an amount and in one.
 #[test]
 fn each_name_says_whose_dollars_they_are() {
-    let table = "AUD Australian, AUD Aussie, BSD Bahamian, BBD Barbadian, BBD Barbados, BZD Belize, BMD Bermudian, \
+    let table = "AUD AU, HKD HK, NZD NZ, AUD Australian, AUD Aussie, BSD Bahamian, BBD Barbadian, BBD Barbados, BZD Belize, BMD Bermudian, \
                  BMD Bermuda, BND Brunei, CAD Canadian, KYD Cayman, KYD Cayman Islands, XCD East Caribbean, \
                  XCD Eastern Caribbean, FJD Fijian, FJD Fiji, GYD Guyanese, HKD Hong Kong, JMD Jamaican, NZD Kiwi, \
                  LRD Liberian, NAD Namibian, NZD New Zealand, SGD Singaporean, SGD Singapore, SRD Surinamese, \
@@ -180,14 +121,30 @@ fn each_name_says_whose_dollars_they_are() {
 }
 
 #[test]
-fn the_first_amount_of_a_range_is_in_the_currency_of_the_second() {
+fn the_ends_of_a_range_are_in_one_currency() {
     for (text, want) in [
         ("It cost $20 to $30 US.", ["USD", "USD"]),
         ("It cost $20-$30 Canadian.", ["CAD", "CAD"]),
-        ("It cost $20 \u{2013} $30 (AUD).", ["AUD", "AUD"]),
-        ("It cost $20 or $30 US.", ["USD", "USD"]),
+        ("It cost $20\u{2013}$30 (AUD).", ["AUD", "AUD"]),
+        ("Between $20 and $30 US.", ["USD", "USD"]),
+        ("It cost US$20-$30.", ["USD", "USD"]),
+        ("It cost A$20 to $30.", ["AUD", "AUD"]),
+        ("It cost between C$20 and $30.", ["CAD", "CAD"]),
+        ("It cost \u{A3}20 to US$30.", ["\u{A3}", "USD"]),
+        ("It cost US$20 to \u{A3}30.", ["USD", "\u{A3}"]),
+        // Two prices, and money that was changed.
+        ("It cost $20 or $30 US.", ["$", "USD"]),
+        ("It cost US$20 or $30.", ["USD", "$"]),
+        ("It cost $20 \u{2014} $30 Canadian \u{2014} there.", ["$", "CAD"]),
+        ("It cost $20 - $30 Canadian - there.", ["$", "CAD"]),
+        ("She converted $20 to $30 Canadian.", ["$", "CAD"]),
+        ("Changing her last $20 to $30 Canadian was dear.", ["$", "CAD"]),
+        ("He exchanged US$20 to $30.", ["USD", "$"]),
+        ("He swapped $20 to $30 Canadian.", ["$", "CAD"]),
+        ("It has changed. It cost $20 to $30 Canadian.", ["CAD", "CAD"]),
         ("It cost between $20 and $30 US.", ["USD", "USD"]),
         ("It cost $200 to $300 pesos.", ["pesos", "pesos"]),
+        ("It cost $200 to $300 US players.", ["USD?", "USD?"]),
         ("It cost $20 and $30 US.", ["$", "USD"]),
         ("It rose $20 to US$30.", ["$", "USD"]),
         ("It rose \u{A3}20 to $30 US.", ["\u{A3}", "USD"]),
@@ -197,7 +154,8 @@ fn the_first_amount_of_a_range_is_in_the_currency_of_the_second() {
     ] {
         assert_eq!(marks(text), want, "{text}");
     }
-    assert_eq!(marks("It cost $10 to $20 or $30 US."), ["USD"; 3]);
+    assert_eq!(marks("It cost $10 to $20 to $30 US."), ["USD"; 3]);
+    assert_eq!(marks("It cost US$10 to $20 to $30."), ["USD"; 3]);
 }
 
 #[test]
@@ -398,7 +356,6 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
         ("It paid AUD50 million, or $38 million, for it.", &["$38 million not AUD"]),
         ("It paid C$5 (US$4, $6).", &["$6 not CAD", "$6 not USD"]),
         ("It paid \u{20AC}5 (A$8, $6).", &["$6 not AUD"]),
-        ("It paid \u{20AC}5 ($6).", &[]),
         ("It paid C$5 ($4) for one and C$7 ($6) for two.", &["$4 not CAD", "$6 not CAD"]),
         ("It paid 5 GBP (6 pounds).", &["6 pounds not GBP"]),
     ] {
@@ -406,11 +363,24 @@ fn an_amount_that_is_another_one_again_is_not_in_its_currency() {
     }
 }
 
+/// An amount again has another currency, also when no other has its sign.
+#[test]
+fn an_amount_again_is_one_in_any_currency() {
+    let rows = |text: &str| {
+        let (money, marks) = read(text);
+        let shown = Shown::of(text, &money, &marks);
+        (0..marks.len()).filter(|&row| shown.is_again(row)).collect::<Vec<_>>()
+    };
+    assert_eq!(rows("It paid \u{20AC}5 ($6), C$5 ($4) and $7."), [1, 3]);
+    assert_eq!(rows("It paid 5 Canadian dollars ($4) and $7."), [0]);
+    assert_eq!((rows("It paid $5 (\u{A3}4)."), rows("It paid $5 ($4).")), (vec![], vec![]));
+}
+
 /// An amount again with its own words is written, and the text has two
 /// currencies.
 #[test]
 fn an_amount_again_can_say_its_currency() {
-    let text = "It paid C$50 million, worth $38 million in U.S. money, for it, and $5.";
+    let text = "It paid C$50 million, worth $38 million in U.S. dollars, for it, and $5.";
     assert_eq!((marks(text), again(text)), (vec!["CAD".into(), "USD".into(), "$".into()], vec![]));
     assert_eq!(dollars(text), "");
 }
@@ -485,7 +455,7 @@ fn a_run_of_amounts_is_read_once() {
         let (money, marks) = read(text);
         LOOKED_UP.with(|count| count.set(0));
         let shown = Shown::of(text, &money, &marks);
-        (money.spans.len(), shown.again.len(), LOOKED_UP.with(|count| count.get()))
+        (money.spans.len(), shown.not_in.len(), LOOKED_UP.with(|count| count.get()))
     };
     let run = |inside: &str| looked_up(&format!("A$1 ({})", vec![inside; 500].join(", ")));
     assert_eq!(run("$2"), (501, 500, 501));
@@ -521,6 +491,6 @@ fn many_amounts_are_read_quickly() {
     let start = std::time::Instant::now();
     let (money, marks) = read(&text);
     let shown = Shown::of(&text, &money, &marks);
-    assert_eq!((shown.carried('$'), shown.again.len()), (Err(Undecided::WrittenDisagree), 0));
+    assert_eq!((shown.carried('$'), shown.not_in.len()), (Err(Undecided::WrittenDisagree), 0));
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
