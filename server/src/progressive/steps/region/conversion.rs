@@ -57,7 +57,8 @@ pub(crate) fn resolve(
         "" => Ok(None),
         date => {
             let wrong = || bad(format!("money_conversion.{field} must be a date such as 2011-01-27"));
-            Date::parse(date).map(Some).ok_or_else(wrong)
+            // A sign is that of a year before the first or behind 9999.
+            Date::parse(date).filter(|_| !date.starts_with(['-', '+'])).map(Some).ok_or_else(wrong)
         }
     };
     let published = date("publication_date", &options.publication_date)?;
