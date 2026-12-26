@@ -165,11 +165,40 @@ fn the_ends_of_a_range_are_in_one_currency() {
         // A rate of exchange.
         ("The rate was US$1 to $1.30.", ["USD", "$"]),
         ("RATE: US$1 to $1.30.", ["USD", "$"]),
+        ("The rate was US$1.00 to $1.30.", ["USD", "$"]),
+        ("A rate of 1 dollar to $1.30 Canadian.", ["$", "CAD"]),
         ("At separate shops it cost US$1 to $1.30.", ["USD", "USD"]),
         ("The rates rose from US$1 to $1.30.", ["USD", "USD"]),
+        // A price, and no rate of exchange.
+        ("The room rate is US$80 to $100 a night.", ["USD", "USD"]),
+        ("The bank cut its rate, and shares rose from US$20 to $30.", ["USD", "USD"]),
+        ("The rate was US$1 million to $2 million.", ["USD", "USD"]),
+        // Other words with a verb of change in them.
+        ("On the New York Stock Exchange, Orex rose from US$20 to $30.", ["USD", "USD"]),
+        ("The price is unchanged at US$20 to $30.", ["USD", "USD"]),
+        ("The convertible costs US$20 to $30 a day.", ["USD", "USD"]),
+        // A sentence that ends in a short form or a bracket, or with its line, is
+        // read on.
+        ("The plan changed in Jan. It costs $20 to $30 US.", ["$", "USD"]),
+        ("The plan has changed (again). It costs $20 to $30 US.", ["$", "USD"]),
+        ("Prices have changed\nTickets cost $20 to $30 US.", ["$", "USD"]),
+        // With a dash the range is on one line.
+        ("It cost US$70-\n$80.", ["USD", "$"]),
     ] {
         assert_eq!(marks(text), want, "{text}");
     }
+    let forms = "change changed changes changing convert converted converting converts exchanged exchanging \
+                 swap swapped swapping swaps Swapped";
+    for verb in forms.split_whitespace() {
+        assert_eq!(marks(&format!("They {verb} $100 to $136 Canadian.")), ["$", "CAD"], "{verb}");
+    }
+    assert_eq!(marks("On the stock exchange it rose $100 to $136 Canadian."), ["CAD", "CAD"]);
+    // The words are read from 100 bytes before the first amount on, and none
+    // of them in part.
+    let far = |word: &str, count| format!("The {word}{:count$}US$1 to $1.30.", "");
+    assert_eq!(marks(&far("rate", 96)), ["USD", "$"]);
+    assert_eq!(marks(&far("corporate", 96)), ["USD", "USD"]);
+    assert_eq!(marks(&far("rate", 97)), ["USD", "USD"]);
     assert_eq!(marks("It cost $10 to $20 to $30 US."), ["USD"; 3]);
     assert_eq!(marks("It cost US$10 to $20 to $30."), ["USD"; 3]);
 }

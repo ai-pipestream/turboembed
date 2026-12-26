@@ -176,10 +176,26 @@ pub(super) fn marks(text: &str, money: &Money) -> Vec<Mark> {
     marks
 }
 
-/// The verbs of a change of money, each without its end. `to` behind one, or
-/// behind `rate`, has another currency (`She converted $100 to $136 Canadian`,
-/// `a rate of US$1 to $1.30`).
-const CHANGED: [&str; 4] = ["chang", "convert", "exchang", "swap"];
+/// The verbs of a change of money. `to` behind one has another currency (`She
+/// converted $100 to $136 Canadian`), and so it has with one dollar behind
+/// `rate` (`a rate of US$1 to $1.30`). `exchange` is mostly a noun (`the New York
+/// Stock Exchange`).
+const CHANGED: [&str; 14] = [
+    "change",
+    "changed",
+    "changes",
+    "changing",
+    "convert",
+    "converted",
+    "converting",
+    "converts",
+    "exchanged",
+    "exchanging",
+    "swap",
+    "swapped",
+    "swapping",
+    "swaps",
+];
 
 /// The most bytes before an amount that are looked at for one.
 const SENTENCE: usize = 100;
@@ -191,20 +207,32 @@ fn is_range(text: &str, first: Span, second: Span) -> bool {
     if ["-", "\u{2013}"].contains(&between) {
         return true;
     }
-    let from = text.ceil_char_boundary((first.start as usize).saturating_sub(SENTENCE));
+    let start = first.start as usize;
+    let mut from = text.ceil_char_boundary(start.saturating_sub(SENTENCE));
+    if text[..from].ends_with(char::is_alphanumeric) {
+        // No part of a word (`corporate`).
+        from = start - text[from..start].trim_start_matches(char::is_alphanumeric).len();
+    }
     let near = &text[from..first.end as usize];
-    let before = &near[..first.start as usize - from];
+    let before = &near[..start - from];
     match between.trim() {
         "to" => {
             let marks = before.match_indices(['.', '!', '?', '\n']).map(|(at, _)| at + 1);
             let start = marks.rev().find(|&at| ends_sentence(near, at)).unwrap_or(0);
             let sentence = before[start..].to_lowercase();
+            let is_one = is_one(&text[first.range()]);
             let mut words = sentence.split(|c: char| !c.is_alphanumeric());
-            !CHANGED.iter().any(|verb| sentence.contains(verb)) && !words.any(|word| word == "rate")
+            !words.any(|word| CHANGED.contains(&word) || is_one && word == "rate")
         }
         "and" => before.trim_end().to_lowercase().ends_with("between"),
         _ => false,
     }
+}
+
+/// `US$1`, `$1.00` and `1 dollar`
+fn is_one(amount: &str) -> bool {
+    let number = amount.trim_start_matches(|c: char| !c.is_ascii_digit());
+    ["1", "1.00", "1 dollar"].contains(&number)
 }
 
 /// What the amount on `span` of `text` says, which was read as `currency`.
