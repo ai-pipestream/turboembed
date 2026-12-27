@@ -353,13 +353,13 @@ export function readingOf(line: string): { seq: number; at: string; rest: string
 export const PARTIES: Record<string, string> = {
   "the operation timed out": "this page's own timer",
   "Connect deadline exceeded": "the workbench's timer",
+  "gRPC deadline exceeded": "the server",
 };
 
 /**
  * The words a deadline end quotes and whose they are: the end sentence
  * quotes the message that came with `deadline_exceeded` and names the
- * party it comes from; either the page's timer or the workbench's may
- * get in first.
+ * party it comes from; the page, the workbench or the server.
  */
 export function whoseWords(end: string): { words: string; party: string } {
   const m = /Its status is deadline_exceeded, and the message "([^"]*)" comes from ([^.]*)\./.exec(end);

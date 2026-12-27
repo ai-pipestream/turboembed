@@ -298,6 +298,8 @@ async fn stream_cancels_the_call_after_the_events_it_was_asked_for() {
     // The same server still answers a whole call.
     let steps = profile(&at).await;
     whole(&printed(&at, "alice_in_wonderland.txt", &[]).await, &steps);
+    // A terminal receipt at the requested count is already the end of the run.
+    whole(&printed(&at, "company.txt", &[("stop-after", "12")]).await, &steps);
     // A number past the stream's end: the call ends by itself.
     whole(&printed(&at, "company.txt", &[("stop-after", "99")]).await, &steps);
     server.stop().await;

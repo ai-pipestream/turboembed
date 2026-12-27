@@ -112,18 +112,19 @@ test("One request, twelve messages: what the lesson says the layers hold is in t
     // The names: most of them the girl's, which the list of cities has too, and a score that tells the six places from the rest.
     says("416 names, 6 of them places");
     const score = (a: TypedAnnotation): string => (a.probability ?? NaN).toFixed(2);
-    const names = layer("turbo:entities").map((a) => ({ word: words(a).replace(/\s+/g, " "), at: span(a)[0], score: score(a) }));
+    const names = layer("turbo:entities").map((a) => ({ kind: a.value.case === "entity" ? a.value.value.kind : "", word: words(a).replace(/\s+/g, " "), at: span(a)[0], score: score(a) }));
     assert.equal(names.length, 416);
     says("The step `turbo-geo:names` looks words up in a list of 7,342 cities, and `Alice` is on it, a city in Texas. That's why 402 of its 416 names are `Alice`.");
     const alice = names.filter((n) => n.word.toLowerCase() === "alice");
     assert.equal(alice.length, 402);
-    says("so the step gives every name from the list a **score** between 0 and 1: how often a name used in the same way was a place, in texts where people had marked the places.");
+    says("Look at the **score** on a location. It tells how often a name used in the same way was a place in texts where people had marked the places.");
     assert.ok(names.every((n) => Number(n.score) > 0 && Number(n.score) < 1), "every name has a score between 0 and 1");
-    says("Nearly every `Alice` in the book scores 0.15, because it's also a first name and nothing next to it points to a place. Of every 100 such names in those texts, 15 were places.");
+    says("Nearly every `Alice` in the book scores 0.15, because it's also a first name and nothing next to it points to a place. In the texts used to write the rules, 73 of 478 such names were places.");
     assert.equal(alice.filter((n) => n.score === "0.15").length, 401);
     // The count behind that score, as the reference gives it.
     const counted = /^\| also a first name, with no evidence \|.*\| (\d+) of (\d+) \| 0\.15 \|$/m.exec(new TextDecoder().decode(readFileSync("docs/grpc-analysis.md")));
     if (!counted) throw new Error("docs/grpc-analysis.md no longer has the count behind the score of a first name");
+    assert.deepEqual(counted.slice(1), ["73", "478"]);
     assert.equal(Math.round((100 * Number(counted[1])) / Number(counted[2])), 15, counted[0]);
     says("In *Alice, Texas* it would score 0.94.");
     for (const [said, scored] of [["Alice, Texas", "0.94"], ["Alice was beginning to get very tired.", "0.15"]] as const) {
@@ -133,8 +134,9 @@ test("One request, twelve messages: what the lesson says the layers hold is in t
       }
       assert.deepEqual(found, [scored], said);
     }
-    says("To keep the places, take the names that score 0.80 or more. This book has six. Five are in one sentence, in which Alice mixes up London, Paris and Rome. The sixth, Salt Lake City, is in the licence at the end of the file.");
-    const six = names.filter((n) => Number(n.score) >= 0.8).sort((a, b) => a.at - b.at);
+    says("To keep the places, take the locations that score 0.80 or more. This book has six such mentions. Five are in one sentence, in which Alice mixes up London, Paris and Rome. The sixth, Salt Lake City, is in the licence at the end of the file.");
+    assert.equal(names.find((n) => n.word.toLowerCase() === "miss alice")?.kind, "person");
+    const six = names.filter((n) => n.kind === "location" && Number(n.score) >= 0.8).sort((a, b) => a.at - b.at);
     assert.deepEqual(six.map((n) => n.word).sort(), ["London", "Paris", "Paris", "Rome", "Rome", "Salt Lake City"]);
     const mixed = layer("turbo:sentences").map(span).filter(([from, to]) => six.some((n) => n.at >= from && n.at < to));
     assert.deepEqual(mixed.map(([from, to]) => six.filter((n) => n.at >= from && n.at < to).length), [5, 1]);
@@ -208,18 +210,6 @@ test("Each step sends the whole document so far: its size when each stage has re
     const stageSteps = new Map(LESSON.table(STAGES).map(([stage, list]) => [stage, list.split(", ").map(plain)]));
     const sizes = LESSON.table(EARLY);
     assert.equal(sizes.length, 4);
-    for (const [when, size] of sizes) {
-      let row: EventRow | undefined;
-      const stage = /^both steps of stage (\d)$/.exec(when)?.[1];
-      if (stage !== undefined) {
-        // The later of the stage's two steps to arrive, whichever it is.
-        const need = stageSteps.get(stage) ?? [];
-        assert.equal(need.length, 2, `stage ${stage} has two steps`);
-        row = steps.find((_, i) => need.every((s) => steps.slice(0, i + 1).some((r) => r.step === s)));
-      } else if (when === "the last step") row = steps[steps.length - 1];
-      else throw new Error(`a row of the lesson's table this test does not know: ${when}`);
-      assert.equal(row?.doc, size, `the document so far when ${when} have reported (event ${row?.seq}, ${row?.step})`);
-    }
     // What the words and the subwords add: one call of the test's own, each step's copy against the copy before it.
     const client = createClient(AnalysisService, createConnectTransport({ baseUrl: stack.url, useBinaryFormat: true }));
     const added = new Map<string, number>();
@@ -239,24 +229,37 @@ test("Each step sends the whole document so far: its size when each stage has re
     assert.equal(tens(added.get("turbo:subwords") ?? 0), Number(words[4]), `the subwords add ${added.get("turbo:subwords")} bytes`);
     assert.ok(rows.some((r) => r.wrote === `turbo:tokens ${words[1]}`), `the lesson's ${words[1]} words`);
     assert.ok(rows.some((r) => r.wrote === `turbo:subwords ${words[3]}`), `the lesson's ${words[3]} subwords`);
-    // The sum of the nine copies depends on the order: the lesson gives its range, the caption this run's sum.
-    const range = /The nine copies add up to between ([\d.]+) and ([\d.]+) MB, for a book of ([\d.]+ KB)\./.exec(LESSON.prose);
-    if (!range) throw new Error("the lesson no longer gives the range of the copies' sum");
-    const [low, high] = [Number(range[1]) * 1e6, Number(range[2]) * 1e6];
-    // The two ends, to the half megabyte: the blocks and the sentences come first, and what is large then comes as late or as early as the plan lets it.
+    // The example table assumes stage order. Use the measured increments to replay it.
+    // A live run may already have some of the next stage when the last step of this one reports.
+    const bytesOf = (steps: string[]): number => steps.reduce((n, step) => n + (added.get(step) ?? NaN), 0);
+    const close = (bytes: number, cell: string): boolean => Math.abs(bytes - sizeOf(cell)) <= (cell.endsWith(" MB") ? 50_000 : 50);
+    for (const [when, size] of sizes) {
+      const stage = /^both steps of stage (\d)$/.exec(when)?.[1];
+      const through = when === "the last step" ? 4 : Number(stage);
+      assert.ok(Number.isInteger(through), when);
+      const reported = [...stageSteps].filter(([k]) => Number(k) <= through).flatMap(([, ids]) => ids);
+      assert.ok(close(bytesOf(reported), size), `${when}: ${bytesOf(reported)} bytes, expected ${size}`);
+    }
+    // The two first steps share the original graph's bytes, assigned to whichever reported first.
+    const seen: string[] = [];
+    for (const row of steps) {
+      seen.push(row.step);
+      if (stageSteps.get("0")?.every((s) => seen.includes(s))) assert.ok(close(bytesOf(seen), row.doc), `${row.step}: ${row.doc}, ${bytesOf(seen)} bytes`);
+    }
+    // Two example orders, not bounds on every schedule.
+    says("If the boundary costs come before the words and the names before the subwords, the nine copies add up to about 11 MB.");
+    says("Put the words before the costs and leave the names until last and it can take over 12 MB, for a book of 170.6 KB.");
     const sumOf = (order: string[]): number => order.reduce(([at, all], step) => [at + (added.get(step) ?? NaN), all + at + (added.get(step) ?? NaN)], [0, 0])[1];
     const [first, last] = [["turbo-structure:blocks", "turbo-sentdetect:rules"], ["turbo:chunker"]];
     const late = sumOf([...first, "turbo:structure-boundaries", "turbo-tokenize:uax29-untyped", "turbo-geo:names", "turbo:subwords", ...last, "turbo:level-builder", "turbo:chunk-vectors"]);
     const early = sumOf([...first, "turbo-tokenize:uax29-untyped", "turbo:structure-boundaries", "turbo:subwords", ...last, "turbo:chunk-vectors", "turbo:level-builder", "turbo-geo:names"]);
-    assert.deepEqual([Math.floor(late / 5e5) * 5e5, Math.ceil(early / 5e5) * 5e5], [low, high], `${late} and ${early} bytes`);
-    const sum = copies.reduce((s, c) => s + c, 0);
+    assert.equal(Math.round(late / 1e6), 11);
+    assert.ok(early > 12e6, String(early));
     assert.equal(copies.length, 9);
-    assert.ok(sum >= low && sum <= high, `the test's own call: the copies add up to ${sum} bytes`);
     const captionText = ((await caption(whole).textContent()) ?? "").trim();
     const shown = /add up to ([\d.]+ [KMG]B), for a text of ([\d.]+ KB)\./.exec(captionText);
     if (!shown) throw new Error(`the caption gives no sum: ${captionText}`);
-    assert.ok(sizeOf(shown[1]) >= low && sizeOf(shown[1]) <= high, `the caption's sum: ${shown[1]}`);
-    assert.equal(shown[2], range[3], "the size of the book");
+    assert.equal(shown[2], "170.6 KB");
     // The caption's sum is this run's: the nine copies of the table, as far as their one decimal says.
     const tableSum = steps.reduce((s, r) => s + sizeOf(r.doc), 0);
     assert.ok(Math.abs(tableSum - sizeOf(shown[1])) <= 0.5e6, `the table's copies add up to about ${tableSum} bytes and the caption says ${shown[1]}`);
@@ -271,18 +274,18 @@ test("Cancel a call and Give a call a deadline: the page shows the words the les
     assert.equal(await filled(cancel), 4);
     says("Four rows are filled and the rest stay empty.");
     assert.ok((await endSentence(cancel)).includes("The call ended with the status canceled,"));
-    says("The call ends with the status `deadline_exceeded`.");
+    says("When the deadline ends the call, the status is `deadline_exceeded`.");
     says("If that is the first to notice, the message is `the operation timed out`.");
-    says("The last frame of the picture says whose timer it was.");
+    says("The last frame of the picture tells you whose message reached the page.");
     await menu(deadline, "Deadline").selectOption("1");
     await runStream(deadline);
     const end = await endSentence(deadline);
     says("It keeps a timer too, and its message is `Connect deadline exceeded`.");
-    says("Run the block a few times and you will probably see both the page's and the workbench's.");
-    // Either party may get in first; the end names the one whose words it shows, and both are the lesson's.
+    says("Its message is `gRPC deadline exceeded`.");
+    // Check the source of the message that reached the page.
     whoseWords(end);
     // The block's own deadline, run as a reader runs it a few times: every end that came at the deadline quotes one
-    // of the two messages the lesson names, with its party; neither has to appear.
+    // of the messages the lesson names, with its source.
     await menu(deadline, "Deadline").selectOption(String(DEADLINE));
     const heard: string[] = [];
     for (let i = 0; i < 12; i++) {
@@ -393,6 +396,9 @@ test("Optional: run it from a terminal: the lesson's command passes what the blo
       [1, 2, 3, 4],
     );
     assert.match(last(cutLines), /^cancelled after 4 events, at \d+ ms$/);
+    const finished = (await typedCommand(`${command.trimEnd()} --stop-after 12`, "stream", stack.grpc, BIN)).split("\n");
+    assert.equal(printedEvents(finished).at(-1)?.kind, "receipt");
+    assert.match(last(finished), /^12 events in \d+ ms$/);
   });
 });
 
@@ -409,7 +415,7 @@ test("Where to go next: the two-sentence text gives twelve events, a cancel afte
       await runStream(cancel);
       assert.equal(await filled(cancel), after, `cancelled after event ${after}`);
     }
-    says("In the third block, choose a deadline of 1 ms. The call ends before the plan arrives, and no row fills.");
+    says("In the third block, choose a deadline of 1 ms. If the call ends before the plan arrives, no row fills.");
     await menu(deadline, "Deadline").selectOption("1");
     await runStream(deadline);
     assert.equal(await filled(deadline), 0);

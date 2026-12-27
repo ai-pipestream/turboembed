@@ -62,14 +62,18 @@ one above the other for a short text.
 
 The step `turbo-geo:names` looks words up in a list of 7,342 cities, and
 `Alice` is on it, a city in Texas. That's why 402 of its 416 names are
-`Alice`. A list can't tell the girl from the city, so the step gives
-every name from the list a **score** between 0 and 1: how often a name
-used in the same way was a place, in texts where people had marked the
-places. Nearly every `Alice` in the book scores 0.15, because it's also
-a first name and nothing next to it points to a place. Of every 100 such
-names in those texts, 15 were places. In *Alice, Texas* it would score
-0.94. To keep the places, take the names that score 0.80 or more. This
-book has six. Five are in one sentence, in which Alice mixes up London,
+`Alice`. A list can't tell the girl from the city. Look at the
+**score** on a location. It tells how often a name used in the same
+way was a place in texts where people had marked the places.
+
+Nearly every `Alice` in the book scores 0.15, because it's also a
+first name and nothing next to it points to a place. In the texts
+used to write the rules, 73 of 478 such names were places. That gives
+the group its score. It doesn't tell you how often Alice is a city in
+this book. In *Alice, Texas* it would score 0.94.
+
+To keep the places, take the locations that score 0.80 or more. This
+book has six such mentions. Five are in one sentence, in which Alice mixes up London,
 Paris and Rome. The sixth, Salt Lake City, is in the licence at the end
 of the file.
 
@@ -102,8 +106,8 @@ message AnalyzeProgressiveEvent
 The times in the picture are measured in your browser: how long after
 the page sent the call each event had arrived and been read. They change
 from run to run, so run it twice and compare. Don't take them for the
-speed of the server, though. Most of the time goes into your browser
-reading megabytes of events and drawing them. The
+speed of the server, though. Those times include the trip from the
+server and the work your browser does to read the messages. The
 [terminal section](#optional-run-it-from-a-terminal) near the end shows
 the same call without a browser.
 
@@ -133,8 +137,9 @@ although the plan lists it later.
 
 A step waits only for the layers it reads, not for a whole stage. No
 other step reads the names, so nothing waits for `turbo-geo:names`. The
-chunker starts as soon as the subwords are there, even if that step is
-still looking for names.
+chunker can start as soon as it has the blocks, the sentences, the
+boundary costs and the subwords, even if the server is still looking
+for names.
 
 Each `layers_ready` event also says how long its step ran on the server,
 in `duration_us`, a number of microseconds. The table under the picture
@@ -156,7 +161,9 @@ the last one, for the layers that are there by then. A `layers_ready`
 event doesn't bring only the new layer. It carries the whole document as
 it stands, so a program can draw the sentences of the book while the
 vectors are still being computed. The column **document so far** in the
-table under the picture is the size of that copy. For this book:
+table under the picture is the size of that copy. Here is one run
+with this book. If a step from a later stage reports early, its layer
+will already be in the copy you see.
 
 | When these have reported | The document so far |
 |---|---|
@@ -168,8 +175,11 @@ table under the picture is the size of that copy. For this book:
 Most of it is two layers: the 29,948 words add about 480 KB and the
 40,921 subwords about 820 KB.
 
-You pay for this in bandwidth. The nine copies add up to between 11 and
-12.5 MB, for a book of 170.6 KB. The sum depends on the order the steps
+You pay for this in bandwidth. Take two ways the steps could finish.
+If the boundary costs come before the words and the names before the
+subwords, the nine copies add up to about 11 MB. Put the words before
+the costs and leave the names until last and it can take over 12 MB,
+for a book of 170.6 KB. The sum depends on the order the steps
 report in, because every copy after a large layer carries that layer
 too. The line above the table gives the sum for your run. A program that
 only wants the finished document still receives all of them.
@@ -193,10 +203,11 @@ image: figures/stream-cancel.webp
 ```
 
 Four rows are filled and the rest stay empty. In the browser the call
-ends with the status `canceled`. The server notices that nobody is
-reading any more and starts no further step. A step that was already
-running finishes, but nothing more is sent: no `complete`, and no
-receipt, because nobody is there to read them.
+ends with the status `canceled`. The page stops reading, so you see no
+`complete` and no receipt. How much work did you save? You can't tell
+from those four rows. Once the server notices the cancellation it
+starts no further step. By then it may have sent more events, or
+even finished the book.
 
 You can cancel by hand as well. While a block runs, it has a **Stop**
 button beside **Run**. This book is usually done before you reach the
@@ -208,8 +219,8 @@ your browser. Choose it in the first block, and be quick.
 
 To cancel a call, somebody has to decide that it is time. With a
 **deadline** the caller decides in advance how long it is willing to
-wait. When the time is up the call ends, whether or not anybody is
-watching. This block sends the longer book, *Pride and Prejudice*,
+wait. When the time is up a timer can end the call.
+This block sends the longer book, *Pride and Prejudice*,
 because a fast machine is done with *Alice's Adventures in Wonderland*
 before the time is up.
 
@@ -230,28 +241,27 @@ ended as a solid one. The solid one usually comes later, often with a few
 more rows filled in between. A page does one thing at a time: while it
 is busy reading an event of several megabytes, its timer has to wait.
 
-The call ends with the status `deadline_exceeded`. Three programs watch
-that deadline, and the first to notice ends the call:
+If you get all twelve events and the call finishes normally, you may
+want to try a shorter time. When the deadline ends the call, the
+status is `deadline_exceeded`. Three programs watch the clock:
 
 - **This page.** Its client library starts a timer of its own. If that
   is the first to notice, the message is `the operation timed out`.
 - **The workbench**, which passes the call on to the server together
   with the deadline. It keeps a timer too, and its message is
   `Connect deadline exceeded`.
-- **The server.** When the time is up it starts no further step. It
-  waits for the steps that are running, sends a receipt with the status
-  `CANCELLED` that lists the steps that reported in time, and ends the
-  call with `DEADLINE_EXCEEDED`.
+- **The server.** Its message is `gRPC deadline exceeded`. If the
+  worker notices the deadline after the analysis returns, it first
+  sends a `CANCELLED` receipt. That receipt can list as few as zero
+  steps. If time is up before the worker starts, there is no receipt.
 
-The last frame of the picture says whose timer it was. Run the block a
-few times and you will probably see both the page's and the workbench's.
-The server's receipt never reaches this page, because the page and the
-workbench have given up by then. A program that talks to the server
-directly does read it, as you will see in the terminal section.
+The last frame of the picture tells you whose message reached the
+page. Try the block a few times. You may get the same message every
+time. If the page or workbench gives up first, it can miss a receipt
+that the server sends later.
 
-Whoever is first, the server stops working on an answer that nobody is
-waiting for. That is a good reason to give every call in your own
-programs a deadline.
+Give your own calls a deadline too. It limits how long you wait, and
+gives the server a chance to stop work you no longer need.
 
 ## Many documents on one call
 
@@ -265,12 +275,27 @@ the program asks for it, each as soon as it is done. There is one answer
 for each document, by default its vector, and no events for the steps.
 A document that fails gets a failure of its own, and the stream goes on.
 
-A browser cannot make that call, because a web page cannot keep sending
-on a request while it reads the answer. From a terminal it works:
-[the gRPC quickstart](../../docs/grpc-quickstart.md#3-analyzestream-with-grpcurl)
-has the command, and
-[the reference](../../docs/grpc-analysis.md#streaming-bulk-document-analysis)
-describes its messages and its limits.
+The workbench accepts only one request message per call. Try this
+in a terminal at the repository root, with the server still running
+and `grpcurl` installed. The field `text` takes bytes, so `grpcurl`
+expects base64. That's `QWxpY2U=` for *Alice*. Give the first document
+a model the server doesn't have.
+
+```sh
+grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto -d @ \
+    127.0.0.1:8081 turbo.result.v1.AnalysisService/AnalyzeStream <<'EOF'
+{"header":{"order":"ANALYZE_ORDER_INPUT"}}
+{"document":{"id":"a","model":"missing-model","text":"QWxpY2U="}}
+{"document":{"id":"b","model":"potion-base-8M","text":"QWxpY2U="}}
+EOF
+```
+
+Look for `failure` under `a` and `vectors` under `b`. You get the
+vector on the same call even though the first document failed.
+[The gRPC quickstart](../../docs/grpc-quickstart.md#3-analyzestream-with-grpcurl)
+tries a longer text too.
+[The reference](../../docs/grpc-analysis.md#streaming-bulk-document-analysis)
+describes the messages and their limits.
 
 ## Optional: run it from a terminal
 
@@ -316,12 +341,13 @@ with `0.0` took less than 0.05 ms. So the sentences of the whole book
 were there after 3 ms, and everything after 20.
 
 Add `--stop-after 4`, and the program cancels the call after the fourth
-event, as the second block does.
+event, as the second block does. Try `--stop-after 12` instead. By
+then you have the receipt and there is nothing left to cancel.
 
-Add `--deadline-ms 10`, and it shows what the page cannot: the server's
-own ending. This program's client library watches the clock only until
-the server starts to answer. After that it reads whatever the server
-sends, to the end:
+Leave off `--stop-after`. Add `--deadline-ms 10`. This program
+talks directly to the server. If the server starts to answer in time,
+you may see its cancellation receipt before the call ends. Here is
+one such run:
 
 ```text
     ms   #  event         step                          stage  run ms  wrote
@@ -338,7 +364,7 @@ the call ended with DEADLINE_EXCEEDED: gRPC deadline exceeded
 8 events in 12 ms
 ```
 
-The receipt comes after the 10 ms are over, because the server first
+In this run the receipt came after the 10 ms were over, because the server first
 waits for the steps that are running. It lists the steps that reported
 in time, here 6 of the 9. In your run it may be more or fewer. A step's
 line can come a little after the deadline too, like the two at 11 ms
@@ -357,8 +383,8 @@ Three things to try:
    is little to gain from streaming when the whole job is that short.
 2. In the second block, cancel after event 2, then after 6, then after
    8, and watch how many rows fill.
-3. In the third block, choose a deadline of 1 ms. The call ends before
-   the plan arrives, and no row fills.
+3. In the third block, choose a deadline of 1 ms. If the call ends before
+   the plan arrives, no row fills. How long did the page wait?
 
 The reference pages say more:
 
