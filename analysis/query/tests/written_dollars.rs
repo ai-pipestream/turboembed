@@ -81,6 +81,12 @@ fn product_codes_are_not_dollar_prices() {
         "part CDN$40_1 per hour",
         "part $A4４ per hour",
         "minus $A4０ and a half",
+        "jobs under $A1,２00",
+        "jobs under $A40.５０ per hour",
+        "jobs under $US４０.50",
+        "jobs under Cdn$٤٠.５０",
+        "jobs under CDN$4,0０0.50",
+        "minus $A4.０1 and a half",
         "minus $A４0 per hour",
         "part 7$_A40",
         "part 7$É40",
@@ -254,6 +260,9 @@ fn counts_years_and_signs_stay_on_their_own_side_of_a_price() {
         ("", "minus $A４０ million", "AUD", -40_000_000.0, ""),
         ("", "$A４０ and ５０ cents", "AUD", 40.5, ""),
         ("", "minus $A４０ and ５０ cents", "AUD", -40.5, ""),
+        ("", "minus $A４０ and 50 cents", "AUD", -40.5, ""),
+        ("", "minus $A40 and ５０ cents", "AUD", -40.5, ""),
+        ("", "minus CDN$٤٠ and ５０ cents", "CAD", -40.5, ""),
         ("books ", "minus $A40 and a half", "AUD", -40.5, "books"),
         ("", "negative $US40 and a half", "USD", -40.5, ""),
         ("tickets 2 ", "Cdn$40 and a half", "CAD", 40.5, "tickets 2"),
@@ -295,5 +304,29 @@ fn counts_years_and_signs_stay_on_their_own_side_of_a_price() {
                 assert!(plan.filters.iter().any(|f| &text[f.value_span.range()] == other), "{text}");
             }
         }
+    }
+}
+
+#[test]
+fn an_invalid_mixed_numeral_leaves_the_other_prices_alone() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for text in ["$US10 and $A1,２00 and CAD 20", "$US10 and $A40.５０ per hour and CAD 20"] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        let surfaces: Vec<_> = plan
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Money { .. }))
+            .map(|f| &text[f.value_span.range()])
+            .collect();
+        assert_eq!(surfaces, ["$US10", "CAD 20"], "{text}");
+        let other: Vec<_> = plain
+            .filters
+            .iter()
+            .filter(|f| matches!(f.kind, FilterKind::Money(_)))
+            .map(|f| f.surface.as_str())
+            .collect();
+        assert_eq!(other, surfaces, "{text}");
     }
 }
