@@ -256,12 +256,13 @@ impl Args {
         #[cfg(feature = "workbench")]
         let (mut preset, mut learn) = (learn::Flags::default(), None);
         let mut it: std::collections::VecDeque<_> = args.into_iter().collect();
-        loop {
+        while let Some(a) = {
             #[cfg(feature = "workbench")]
             if it.is_empty() && learn.is_none() {
                 learn = preset.expand(&mut it)?;
             }
-            let Some(a) = it.pop_front() else { break };
+            it.pop_front()
+        } {
             let (flag, inline) = match a.split_once('=') {
                 Some((f, v)) if f.starts_with("--") => (f.to_string(), Some(v.to_string())),
                 _ => (a.clone(), None),
