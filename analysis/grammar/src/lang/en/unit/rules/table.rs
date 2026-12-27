@@ -64,6 +64,7 @@ pub static RULES: &[Rule] = &[
     r("cur_nation", CUR, 0, &[node(NATION), node(CURW)], b_nation_money),
     r("cur_nation_dollar", CURP, 0, &[node(NATION), word("$")], b_nation_dollar),
     r("cur_a_dollar", CURP, 0, &[word("a"), glued_word("$")], b_regional_dollar),
+    r("cur_cdn_dollar", CURP, 0, &[word("cdn"), glued_word("$")], b_regional_dollar),
     r("cur_mx_dollar", CURP, 0, &[word("mx"), glued_word("$")], b_regional_dollar),
     r("cur_tw_dollar", CURP, 0, &[word("tw"), glued_word("$")], b_regional_dollar),
     r("cur_z_dollar", CURP, 0, &[word("z"), glued_word("$")], b_regional_dollar),

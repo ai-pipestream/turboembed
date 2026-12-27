@@ -159,7 +159,10 @@ pub(super) fn marks(text: &str, money: &Money) -> Vec<Mark> {
     for i in (1..marks.len()).rev() {
         if let Mark::Shared(sign) = marks[i - 1]
             && of_sign(marks[i], sign)
+            // A suffix labels both endpoints ($20 to $30 US). A prefix
+            // on the second amount belongs to it alone, even in $US30.
             && text[span(i).range()].starts_with(sign)
+            && crate::money::dollar_prefix(&text[span(i).range()]).is_none()
             && is_range(text, span(i - 1), span(i))
         {
             marks[i - 1] = marks[i];

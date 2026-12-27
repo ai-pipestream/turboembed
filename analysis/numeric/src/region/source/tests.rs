@@ -568,3 +568,25 @@ fn many_amounts_are_read_quickly() {
     assert_eq!((shown.carried('$'), shown.not_in.len()), (Err(Undecided::WrittenDisagree), 0));
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
+
+#[test]
+fn an_explicit_prefix_belongs_to_the_second_amount_only() {
+    for (second, iso) in [("$US30", "USD"), ("$A30", "AUD"), ("$CA３０", "CAD"), ("Cdn$30", "CAD")] {
+        for text in [
+            format!("It rose $20 to {second}."),
+            format!("It rose $20-{second}."),
+            format!("Between $20 and {second}."),
+        ] {
+            assert_eq!(marks(&text), ["$", iso], "{text}");
+        }
+    }
+    assert_eq!(marks("It cost $A20 to $30."), ["AUD", "AUD"]);
+}
+
+#[test]
+fn canadian_prices_following_a_us_price() {
+    for join in ["/", " and ", " or ", " plus "] {
+        let text = format!("It cost $20 US{join}Cdn$26.");
+        assert_eq!(marks(&text), ["USD", "CAD"], "{text}");
+    }
+}
