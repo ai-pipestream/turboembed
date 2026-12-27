@@ -115,6 +115,9 @@ mod stems;
 mod lemmas;
 // Run against a server in `tests/trees.rs`; here for its settings.
 #[allow(dead_code)]
+#[path = "../../../manual/examples/entities.rs"]
+mod entities;
+#[allow(dead_code)]
 #[path = "../../../manual/examples/parse.rs"]
 mod parse;
 // Run against a server in `tests/trees.rs`; here for its settings.
@@ -143,7 +146,7 @@ mod tiers;
 mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 32] = [
+const RUN: [&str; 33] = [
     "blocks",
     "centroids",
     "checks",
@@ -162,6 +165,7 @@ const RUN: [&str; 32] = [
     "normalize",
     "offsets",
     "pairs",
+    "entities",
     "parse",
     "pii",
     "quantize",
@@ -420,6 +424,11 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(context::SETTINGS.map(str::to_owned).to_vec(), listed("context"), "`run context` in manual/blocks.md");
     assert_eq!(stems::SETTINGS.map(str::to_owned).to_vec(), listed("stems"), "`run stems` in manual/blocks.md");
     assert_eq!(lemmas::SETTINGS.map(str::to_owned).to_vec(), listed("lemmas"), "`run lemmas` in manual/blocks.md");
+    assert_eq!(
+        entities::SETTINGS.map(str::to_owned).to_vec(),
+        listed("entities"),
+        "`run entities` in manual/blocks.md"
+    );
     assert_eq!(parse::SETTINGS.map(str::to_owned).to_vec(), listed("parse"), "`run parse` in manual/blocks.md");
     assert_eq!(triples::SETTINGS.map(str::to_owned).to_vec(), listed("triples"), "`run triples` in manual/blocks.md");
     assert_eq!(checks::SETTINGS.map(str::to_owned).to_vec(), listed("checks"), "`run checks` in manual/blocks.md");

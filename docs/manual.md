@@ -1009,3 +1009,47 @@ Checking the language:
 
 The block tree itself comes from `analysis/markdown-parser`, the parser
 that reads users' documents.
+
+## Checking Named entities three ways
+
+The rules run without a model. The other blocks check the loaded
+bundles separately. Each sends its own progressive analysis, with
+typed annotations. The page uses UTF-16 spans to mark the original
+text and joins names that occur in one sentence. It makes no second
+request for a graph. The program prints UTF-8 byte spans.
+
+For the model checks set `TURBO_E2E_GLINER_SMALL_21` to a local
+converted GLiNER small v2.1 package whose terms you have accepted and
+`TURBO_E2E_WNUT17_MINILM` to the tagger bundle below. The lesson
+installs neither model.
+
+The tagger uses the frozen `sentence-transformers/all-MiniLM-L6-v2`
+encoder from [the bundle recipe](../bundle/recipes/all-minilm-l6-v2.json)
+and [WNUT-17](../trainer/recipes/wnut17.md), Derczynski, Nichols, van
+Erp and Limsopatham (2017), CC BY 4.0. Follow those recipes to make
+the encoder and fetch the three recorded files. With the paths set
+as below, train and assemble a local copy in fresh directories.
+
+```sh
+cargo build --release -p turbo-trainer-recipes --bin turbo-train-head
+target/release/turbo-train-head train --corpus wnut17 --dir corpora/wnut17 \
+    --bundle all-minilm-l6-v2 --out runs/wnut17 --crf --threads 6 --commit "$(git rev-parse HEAD)"
+target/release/turbo-train-head assemble --bundle all-minilm-l6-v2 \
+    --run runs/wnut17 --out wnut17-minilm
+export TURBO_E2E_WNUT17_MINILM="$PWD/wnut17-minilm"
+```
+
+For the matching terminal check start the server with both models
+using these names. Set `TURBO_MANUAL_ENTITIES_SERVER` in the terminal
+that runs the examples.
+
+```sh
+turbo-kserve --listen 127.0.0.1:8081 \
+    --model "name=wnut17-minilm,bundle=$TURBO_E2E_WNUT17_MINILM,device=cpu,sessions=1" \
+    --model "name=gliner-small,bundle=$TURBO_E2E_GLINER_SMALL_21,device=cpu,sessions=1"
+```
+
+```sh
+TURBO_MANUAL_ENTITIES_SERVER=http://127.0.0.1:8081 \
+    cargo test -p turbo-manual-examples --test entities
+```
