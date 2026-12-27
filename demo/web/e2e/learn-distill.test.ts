@@ -38,7 +38,9 @@ test("distill MiniLM once, inspect the stages and cosines at two widths, then co
     const region = block.getByRole("region", { name: "Training stages" });
     const rows = region.locator("tbody tr");
     await rows.first().waitFor();
-    await rows.nth(2).waitFor();
+    // Walk to Kept as soon as it arrives. The first Embedding report can
+    // take a full batch on the CPU. It must leave Kept selected.
+    await rows.nth(1).waitFor();
     await region.press("Home");
     await region.press("ArrowDown");
     assert.equal(await rows.locator("th").nth(1).innerText(), "Kept");
@@ -48,6 +50,8 @@ test("distill MiniLM once, inspect the stages and cosines at two widths, then co
     assert.match(await status(block).innerText(), /Verified, used and removed table-/);
     assert.deepEqual(await rows.locator("th").allTextContents(), ["Admitted", "Kept", "Embedding", "Reduced", "Measured", "Sealed", "Loaded"]);
     assert.equal(await rows.nth(2).locator("td").innerText(), "29525 of 29525 rows");
+    assert.equal(await region.locator("tbody tr.lit th").innerText(), "Kept");
+    assert.match(await block.locator(".turbo-pointed").innerText(), /Kept/);
     await region.press("ArrowDown");
     assert.match(await block.locator(".turbo-pointed").innerText(), /Embedding/);
     await region.press("Escape");
