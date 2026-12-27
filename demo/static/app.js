@@ -32716,18 +32716,24 @@ var relations = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   lead: true,
   calls: () => 2,
-  off(_settings, ctx) {
-    if (!ctx.served || names3(ctx, entity).length && names3(ctx, relation).length) return "";
+  off(settings, ctx) {
+    if (!ctx.served) return "";
+    for (const [key4, step2] of [["model", entity], ["relation-model", relation]]) {
+      const fixed2 = settings.one(key4);
+      if (fixed2 !== void 0 && !names3(ctx, step2).includes(fixed2)) return `Load ${fixed2} for ${step2} on the server. Check the terms in Setting up.`;
+    }
+    if (names3(ctx, entity).length && names3(ctx, relation).length) return "";
     return "Load both an entity model for turbo:gliner and a relation model for turbo:zero-shot-relations. Check the terms in Setting up.";
   },
   picks(settings, ctx) {
     const options2 = (step2) => names3(ctx, step2).map((name) => ({ value: name, label: name }));
-    return [
+    const picks = [
       { kind: "lines", key: "text", label: "Text", values: settings.all("text"), whole: true },
-      { kind: "line", key: "labels", label: "Relation labels, separated by commas", value: settings.one("labels") ?? "" },
-      { kind: "choice", key: "model", label: "Entity model", options: options2(entity) },
-      { kind: "choice", key: "relation-model", label: "Relation model", options: options2(relation) }
+      { kind: "line", key: "labels", label: "Relation labels, separated by commas", value: settings.one("labels") ?? "" }
     ];
+    if (settings.one("model") === void 0) picks.push({ kind: "choice", key: "model", label: "Entity model", options: options2(entity) });
+    if (settings.one("relation-model") === void 0) picks.push({ kind: "choice", key: "relation-model", label: "Relation model", options: options2(relation) });
+    return picks;
   },
   request(settings, ctx) {
     const labels3 = (settings.one("labels") ?? "").split(",").map((name) => ({ name: name.trim() }));
