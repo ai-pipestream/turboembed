@@ -297,6 +297,9 @@ fn written_dollar_amounts_keep_the_whole_mark() {
     let parity = MoneyExtractor::default().with_opennlp_parity(true);
     let euro = MoneyExtractor::with_symbols([('€', cur("EUR"))], LatinUs).unwrap();
     for (surface, value, iso) in [
+        ("$A４０", "40", "AUD"),
+        ("$US٤٠", "40", "USD"),
+        ("CDN$４０", "40", "CAD"),
         ("$A40", "40", "AUD"),
         ("$US40", "40", "USD"),
         ("$US40 million", "40000000", "USD"),

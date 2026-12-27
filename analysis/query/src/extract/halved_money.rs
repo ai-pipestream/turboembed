@@ -335,6 +335,16 @@ fn is_whole_money_count(src: &str, toks: &[Span], first: usize, last: usize, tra
     if trailing_symbol {
         return !after_slash(last) && (is_whole_numeral(last_word) || with_lowercase(last_word, is_number_word));
     }
+    // The tokenizer leaves the regional letters attached to the
+    // numeral in "$A40". Only inspect a recognized money candidate.
+    if first == last
+        && src[..toks[first].start as usize].ends_with('$')
+        && let Some(i) = last_word.find(|c: char| c.is_ascii_digit())
+        && (1..=2).contains(&i)
+        && last_word[..i].bytes().all(|b| b.is_ascii_uppercase())
+    {
+        return is_whole_numeral(&last_word[i..]);
+    }
     if is_whole_numeral(last_word) {
         return !after_slash(last);
     }

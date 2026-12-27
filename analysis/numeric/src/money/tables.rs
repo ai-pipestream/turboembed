@@ -47,15 +47,17 @@ pub const DOLLAR_PREFIXES: [(&[u8], Currency); 14] = [
 
 /// Read the regional mark before a number. Reversed marks have the
 /// same letters as the ordinary ones, directly against the first digit.
-pub(crate) fn dollar_prefix(text: &[u8]) -> Option<(usize, Currency)> {
-    match text {
+pub(crate) fn dollar_prefix(text: &str) -> Option<(usize, Currency)> {
+    let bytes = text.as_bytes();
+    let digit = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit) || crate::scan::is_nd_at(text, i);
+    match bytes {
         [b'C', b'D', b'N', b'$', ..] | [b'C', b'A', b'N', b'$', ..] | [b'C', b'd', b'n', b'$', ..] => {
             Some((4, code(b"CAD")))
         }
-        [b'$', a @ b'A'..=b'Z', b @ b'A'..=b'Z', b'0'..=b'9', ..] => lookup(&[*a, *b, b'$']),
-        [b'$', a @ b'A'..=b'Z', b'0'..=b'9', ..] => lookup(&[*a, b'$']),
-        [_, b'$', ..] => lookup(&text[..2]),
-        [_, _, b'$', ..] => lookup(&text[..3]),
+        [b'$', a @ b'A'..=b'Z', b @ b'A'..=b'Z', ..] if digit(3) => lookup(&[*a, *b, b'$']),
+        [b'$', a @ b'A'..=b'Z', ..] if digit(2) => lookup(&[*a, b'$']),
+        [_, b'$', ..] => lookup(&bytes[..2]),
+        [_, _, b'$', ..] => lookup(&bytes[..3]),
         _ => None,
     }
 }

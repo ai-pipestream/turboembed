@@ -284,7 +284,7 @@ impl MoneyExtractor {
     /// starting at `i` when `$` is in the symbol table.
     fn dollar_prefix_at(&self, text: &str, i: usize) -> Option<(usize, Currency)> {
         self.symbol('$')?;
-        let (len, currency) = dollar_prefix(&text.as_bytes()[i..])?;
+        let (len, currency) = dollar_prefix(&text[i..])?;
         Some((i + len, currency))
     }
 

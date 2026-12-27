@@ -39,6 +39,7 @@ pub(in crate::lang) static NATIONS: &[Nation] = &[
     n("canada", Generic::Dollar, "cad"),
     dollar("c", "cad"),
     dollar("can", "cad"),
+    dollar("cdn", "cad"),
     dollar("ca", "cad"),
     n("singapore", Generic::Dollar, "sgd"),
     n("singaporean", Generic::Dollar, "sgd"),
