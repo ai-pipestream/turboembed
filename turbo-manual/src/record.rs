@@ -40,6 +40,7 @@ pub(super) fn run(manual: &Manual, kind: &str, command: &[&str]) -> Result<usize
                 "normalize" if matches!(kind, "--text" | "--recorded") => &["text", "query", "step", "normalize-query"],
                 "pairs" if matches!(kind, "--text" | "--recorded") => &["pair", "step"],
                 "stems" if matches!(kind, "--text" | "--recorded") => &["text", "query", "language"],
+                "tokens" if matches!(kind, "--text" | "--recorded") => &["text", "model"],
                 "views" if matches!(kind, "--text" | "--recorded") => &["text", "step", "fold"],
                 "offsets" if matches!(kind, "--text" | "--recorded") => &["text", "offsets"],
                 "values" if matches!(kind, "--values" | "--recorded") => &["text"],

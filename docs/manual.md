@@ -861,11 +861,12 @@ block shows its fallback.
 
 ## Recorded exercises
 
-Readers of the static book can replay 25 exercises without a server.
+Readers of the static book can replay 27 exercises without a server.
 
 - Nine embedding calls in **Your first call**, **Embeddings and
   similarity**, **Centroids** and **Clients and integration**.
 - Two exercises in **Views and offsets** and two in **Normalization**.
+- Both paragraphs in **Tokens, sentences and subwords**.
 - The four stem searches in **Stemming, lemmas and stopwords**.
 - Two in **Numbers, dates, money and quantities**.
 - Six in **The currency behind a dollar sign**.
@@ -934,7 +935,11 @@ runs even when all the vectors agree.
 
 ### Refresh the text exercises
 
-Start a local workbench. These exercises use rules and need no model.
+Start a local workbench with the two CPU Potion models as above.
+The English and Japanese paragraphs in Tokens, sentences and subwords
+use one model each. The recorder checks the server before and after
+each call. The recording itself names the bundle that split the text.
+The other eight text exercises use rules and need no model.
 In another terminal at the commit that built the server, run
 
 ```sh

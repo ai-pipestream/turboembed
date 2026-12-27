@@ -23,6 +23,8 @@ on:
       - demo/web/src/learn/runs/pairs.ts
       - demo/web/src/learn/normdoc.ts
       - manual/text/normalization.md
+      - demo/web/src/learn/runs/tokens.ts
+      - manual/text/tokens-sentences-subwords.md
       - demo/web/src/learn/recorded-stems.ts
       - demo/web/src/learn/runs/stems.ts
       - manual/text/stems-lemmas-stopwords.md
