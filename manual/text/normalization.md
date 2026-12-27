@@ -90,7 +90,7 @@ change a step makes is an **edit**.
 | `turbo:normalize:invisible` | deletes the soft hyphen, the zero width space and 24 other characters that draw nothing. It keeps the joiners that Persian, Hindi and many emoji need (U+200C and U+200D). | 2 | 213 | 1 |
 | `turbo:normalize:nfkc` | writes a letter and its accent as one character, `ﬁ` as `fi`, and the no-break space as a space | 5 | 208 | 4 |
 | `turbo:normalize:whitespace` | turns a run of spaces, or a line break, into one space, and a blank line into one line break. It deletes the spaces at the two ends. | 2 | 207 | 5 |
-| `turbo:normalize:case-fold` | turns capital letters into lower case | 12 | 207 | 6 |
+| `turbo:normalize:case-fold` | turns the telegram's capital letters into lower case | 12 | 207 | 6 |
 
 The bytes add up: a soft hyphen takes two and a zero width space three,
 so the first step leaves 5 fewer. The last one changes 12 letters and no
@@ -106,11 +106,18 @@ compatibility, which is what turns `ﬁ` into `fi`.
 After the last step the telegram says `phileas fogg`, in lower case.
 Your query is `Phileas Fogg`, and it is still found. That works because
 the query went through the same four steps, in a separate call.
+The page starts seven calls together, one for the telegram and one
+for each of the six queries. The time above the picture is how long
+you waited for the whole set. **Show the call** shows the telegram.
 
 Now set **Queries** to **Leave them as typed** and click **Run**.
 `Phileas Fogg` is found after `nfkc` and lost again after `case-fold`,
 so the last view has 5 of the 6. Set **Queries** back to **Normalize
 them too** before you go on.
+
+In a query, `\u{A}` stands for a line break. The picture writes
+a double space as `\u{20}\u{20}` so you can tell it from a single
+space.
 
 Queries that miss a step are a common bug in search systems. One program
 normalizes the documents, another one normalizes the queries, and one
@@ -136,6 +143,20 @@ frame of the picture does that:
 soft hyphen, the combining accent and the line break are all back.
 [Views and offsets](../start/views-and-offsets.md#map-a-word-back-to-your-text)
 shows how the mapping works.
+
+Two finds can take you back to the same letter. Try the text `🦉ß`
+with just `s` in the query box. The owl takes four bytes. The last
+step writes `ß` as `ss`, so the search finds `s` at both `4..5` and
+`5..6`. Each points back to the same `4..6` in the text you sent.
+The table shows the first match and `+1` for the other. Click
+**The lesson's own** above both boxes to restore the telegram and
+its queries.
+
+The range in the original covers the match. It can include more.
+For instance, `nfkc` rewrites the fullwidth letters `ＡＢ` as `AB`
+in one edit. Look for `a` after the four steps and the match is
+`0..1`, but it maps back to the whole edit, `0..6`. Keep that in
+mind if you plan to replace the text you found.
 
 ## The order matters
 
@@ -218,7 +239,7 @@ step for either.
 | keep a text, or show it | `turbo:normalize:nfc`, or no step at all |
 | find words and phrases in it | the four steps of this lesson, on the text and on the queries |
 | do that in a text where `10²` must not become `102` | the same, with `turbo:normalize:nfc` in place of `turbo:normalize:nfkc` |
-| make embeddings of it | the first three steps, on the text and on the queries. Leave `case-fold` out: some models read `Fix` and `fix` as different words, and the others fold capitals themselves. |
+| make embeddings of it | start with the text the model expects. Check how its tokenizer treats spaces, accents and case before adding steps. Some models read `Fix` and `fix` as different words. |
 | also find places, dates or amounts of money in it | the four steps, and after them, in the same request, the steps that find those ([Numbers, dates, money and quantities](../values/numbers-dates-money.md) has the ones for dates and money). They read the text as it was before `case-fold`, because capitals can matter: `CHF 20` is an amount of money, and `chf 20` isn't. |
 
 The steps go into the request as a list, in the order they run. Expand
@@ -327,7 +348,8 @@ cargo run -p turbo-manual-examples --example pairs -- \
   `turbo:normalize:nfc` in its place, and all six are found again.
 - Paste a paragraph from a PDF or a web page into the box, with a few
   words from it as queries, and see what was hiding in it. The block
-  takes up to 2,000 characters.
+  takes up to 2,000 Unicode code points after reading the escapes.
+  A letter and a separate accent count as two.
 
 The reference pages say more:
 

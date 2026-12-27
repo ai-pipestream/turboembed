@@ -243,6 +243,44 @@ async fn the_steps_that_find_places_dates_and_money_read_a_view_from_before_the_
 }
 
 #[tokio::test]
+async fn queries_with_different_whitespace_keep_their_own_rows() {
+    let (server, at) = served().await;
+    let settings = [
+        ("server", at.as_str()),
+        ("text", "a  b\na b"),
+        ("query", "a b"),
+        ("query", "a  b"),
+        ("query", "a\\u{A}b"),
+        ("step", NFC),
+    ];
+    let out = normalize::run(&Settings::of(&settings)).await.unwrap();
+    let labels: Vec<_> = out.lines().skip_while(|l| !l.starts_with("last view")).skip(1).collect();
+    assert_eq!(labels.len(), 3);
+    assert!(labels[0].ends_with("  a b"));
+    assert!(labels[1].ends_with("  a\\u{20}\\u{20}b"));
+    assert!(labels[2].ends_with("  a\\u{A}b"));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn both_matches_of_a_folded_letter_map_back_to_its_source_bytes() {
+    let (server, at) = served().await;
+    let settings = [
+        ("server", at.as_str()),
+        ("text", "🦉ß"),
+        ("query", "s"),
+        ("step", INVISIBLE),
+        ("step", NFKC),
+        ("step", SPACES),
+        ("step", FOLD),
+    ];
+    let out = normalize::run(&Settings::of(&settings)).await.unwrap();
+    let rows: Vec<_> = out.lines().rev().take(2).map(|row| row.split_whitespace().collect::<Vec<_>>()).collect();
+    assert_eq!(rows, [["5..6", "4..6", "s"], ["4..5", "4..6", "s"]]);
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn every_place_of_a_query_has_its_row_and_a_query_that_is_nowhere_says_so() {
     let (server, at) = served().await;
     let settings = [
@@ -265,7 +303,7 @@ async fn every_place_of_a_query_has_its_row_and_a_query_that_is_nowhere_says_so(
          2..6       4..8  file\n    \
          7..11      9..13  file\n\
          not found             zzz\n\
-         not found             \u{AD}\n"
+         not found             \\u{AD}\n"
     );
     server.stop().await;
 }

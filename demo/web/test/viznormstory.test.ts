@@ -125,7 +125,7 @@ test("the reading lines give a query's bytes in the view and in the text as sent
   assert.equal(plain(queryReads(lesson, 1, frames[0])), `"d\u00e9tective" isn't found in the text you sent. It is found after nfkc.`);
   assert.equal(plain(queryReads(lesson, 1, frames[3])), `"d\u00e9tective" is found at bytes 197 to 207 of this view. In the text you sent, that is bytes 206 to 217.`);
   assert.equal(plain(queryReads(lesson, 3, frames[5])), `"Phileas Fogg", normalized to "phileas fogg", is found at bytes 109 to 121 of this view. In the text you sent, that is bytes 113 to 126.`);
-  assert.equal(plain(queryReads(lesson, 4, frames[6])), `"mandat d'arrestation" is bytes 143 to 163 of the last view, and bytes 148 to 172 of the text you sent.`);
+  assert.equal(plain(queryReads(lesson, 4, frames[6])), `"mandat d'arrestation" is bytes 143 to 163 of the last view and maps back to bytes 148 to 172 of the text you sent.`);
 });
 
 test("a query that is found more than once has its first place, and how many more there are", () => {
@@ -150,11 +150,11 @@ test("each place of a query has a reading of its own, mapped back to its own byt
     '"fogg" is found at bytes 5 to 9 of this view, place 2 of 2. In the text you sent, that is bytes 7 to 13.',
   ]);
   assert.deepEqual(read(back), [
-    '"fogg" is bytes 0 to 4 of the last view, and bytes 0 to 6 of the text you sent, place 1 of 2.',
-    '"fogg" is bytes 5 to 9 of the last view, and bytes 7 to 13 of the text you sent, place 2 of 2.',
+    '"fogg" is bytes 0 to 4 of the last view and maps back to bytes 0 to 6 of the text you sent, place 1 of 2.',
+    '"fogg" is bytes 5 to 9 of the last view and maps back to bytes 7 to 13 of the text you sent, place 2 of 2.',
   ]);
   // The query itself has its first place, and a place that a frame does not have is read as the query.
-  const whole = '"fogg" is bytes 0 to 4 of the last view, and bytes 0 to 6 of the text you sent, and in 1 more place.';
+  const whole = '"fogg" is bytes 0 to 4 of the last view and maps back to bytes 0 to 6 of the text you sent, and in 1 more place.';
   assert.deepEqual([undefined, 7].map((hit) => plain(queryReads(doc, 0, back, hit))), [whole, whole]);
 });
 

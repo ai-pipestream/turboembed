@@ -95,6 +95,10 @@ export const normalize = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>
     alongside.set(answer, answers);
     return answer;
   },
+  calls(request) {
+    const want = asked.get(request);
+    return want?.same ? 1 + want.queries.length : 1;
+  },
   draw(box, answer, request) {
     const doc = docOf(request, answer, asked.get(request)?.queries ?? [], alongside.get(answer) ?? []);
     const note = el("p", { class: "turbo-note turbo-where", text: summaryLine(doc) });

@@ -26475,7 +26475,7 @@ function inferenceLine(ms2, { attempts, completed, retries }) {
 }
 function tripLine(ms2, calls = 1) {
   const took2 = Math.round(ms2) < 1e3 ? `${Math.max(1, Math.round(ms2))} ms` : elapsed(ms2);
-  return calls > 1 ? `${calls} calls, one after another, took ${took2}, measured in this browser.` : `Answered in ${took2}, measured in this browser: the round trip through the workbench.`;
+  return calls > 1 ? `${calls} calls took ${took2}, measured in this browser.` : `Answered in ${took2}, measured in this browser: the round trip through the workbench.`;
 }
 async function once2(recipe2, settings, ctx, name) {
   const request = recipe2.request(settings, ctx);
@@ -29475,7 +29475,14 @@ function foundIn4(doc2, k) {
 }
 var BACKWARD = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 var aside = (text) => BACKWARD.test(text) ? own3(text) : text;
-var legible = (query) => charsOf(query).map((ch) => labelled3(ch) || combining(ch) ? escaped(ch) : ch).join("");
+function legible(query) {
+  const chars2 = charsOf(query);
+  return chars2.map((ch, i) => {
+    const space3 = ch === " " && (i === 0 || i === chars2.length - 1 || chars2[i - 1] === " " || chars2[i + 1] === " ");
+    if (space3 || ch === "\n" || ch === "\\") return `\\u{${ch.codePointAt(0).toString(16).toUpperCase()}}`;
+    return labelled3(ch) || combining(ch) ? escaped(ch) : ch;
+  }).join("");
+}
 var inQuotes = (query) => `"${aside(legible(query))}"`;
 var quoted9 = (queries) => some2(queries.map(inQuotes), (k) => `${k} others`);
 function foundSays(doc2, k) {
@@ -29607,7 +29614,7 @@ function queryReads(doc2, i, frame2, hit) {
   const more = n3 === 1 ? "" : one3 ? `, place ${at7 + 1} of ${n3}` : `, and in ${n3 - 1} more ${n3 === 2 ? "place" : "places"}`;
   if (k === 0) return say2`${name} is found at ${bytesSaid(hits[at7])} of the text you sent${more}.`;
   const sent5 = frame2.back ? q2.sent[at7] : mapSpan(chainOf2(doc2.views), k, 0, hits[at7]);
-  if (frame2.back) return say2`${name} is ${bytesSaid(hits[at7])} of the last view, and ${bytesSaid(sent5)} of the text you sent${more}.`;
+  if (frame2.back) return say2`${name} is ${bytesSaid(hits[at7])} of the last view and maps back to ${bytesSaid(sent5)} of the text you sent${more}.`;
   return say2`${name} is found at ${bytesSaid(hits[at7])} of this view${more}. In the text you sent, ${n3 > 1 && !one3 ? "the first one is at" : "that is"} ${bytesSaid(sent5)}.`;
 }
 function hitCell(hits) {
@@ -30122,6 +30129,10 @@ var normalize2 = recipe({
     const [answer3, ...answers2] = await Promise.all([analyzed(request, ctx), ...same6 ? queries.map((q2) => analyzed(normRequest(q2, request.steps), ctx)) : []]);
     alongside2.set(answer3, answers2);
     return answer3;
+  },
+  calls(request) {
+    const want = asked4.get(request);
+    return want?.same ? 1 + want.queries.length : 1;
   },
   draw(box6, answer3, request) {
     const doc2 = docOf3(request, answer3, asked4.get(request)?.queries ?? [], alongside2.get(answer3) ?? []);
