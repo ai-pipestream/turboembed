@@ -6,7 +6,7 @@ import { el } from "../../dom.js";
 import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../../gen/open_inference_grpc_pb.js";
 import type { CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
 import { vectorsOf } from "../../vectors.js";
-import { recipe, type Context, type Settings } from "../contract.js";
+import { recipe, type Context, type Recipe, type Settings } from "../contract.js";
 import { requireDirections } from "../directions.js";
 import { where } from "../devices.js";
 import { similarity } from "../figures/similarity.js";
@@ -30,7 +30,7 @@ export function matched(texts: string[], vectors: number[][]): void {
   if (vectors.length !== texts.length) throw new Error(`the answer holds ${count(vectors.length, "vector")} for ${count(texts.length, "text")}`);
 }
 
-export const embed = recipe<ModelInferRequest, ModelInferResponse>({
+const embedding: Recipe<ModelInferRequest, ModelInferResponse> = {
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
     const [want, served] = [settings.one("model"), models(ctx.served)];
@@ -66,5 +66,19 @@ export const embed = recipe<ModelInferRequest, ModelInferResponse>({
     similarity(figure, texts, vectors);
     const on = where(ctx.served, request.modelName);
     box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure);
+  },
+};
+
+export const embed = recipe(embedding);
+
+// Same call, read as a check against the three terminal programs.
+export const clients = recipe<ModelInferRequest, ModelInferResponse>({
+  ...embedding,
+  draw(box, answer, request) {
+    const rows = request.inputs[0].contents!.bytesContents.length;
+    if (answer.outputs[0]?.datatype !== "FP32") throw new Error("Expected one FP32 vector per text.");
+    const [first] = vectorsOf(answer, rows);
+    const text = `${request.modelName} [${rows}, ${first.length}] first ${first[0].toFixed(6)}`;
+    box.replaceChildren(el("p", { class: "clients-result", text }));
   },
 });

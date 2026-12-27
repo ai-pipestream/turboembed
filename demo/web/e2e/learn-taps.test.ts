@@ -35,7 +35,8 @@ const LESSONS = [...new TextDecoder().decode(readFileSync("manual/SUMMARY.md")).
 // Only learn-answers.test.ts supplies the local reranker and answer model.
 // The catalog has its own admin listener and tab handoff check.
 // The training test taps its live stream on a separate admin server.
-const ELSEWHERE = ["models/train-static", "models/bundles-zoo-licences", "start/loading-models", "retrieval/rerank-and-answers"];
+// Clients prints one line, with no table or picture. Its test taps Run.
+const ELSEWHERE = ["integration/clients", "models/train-static", "models/bundles-zoo-licences", "start/loading-models", "retrieval/rerank-and-answers"];
 
 /** How many marks of a block's pictures are tapped. */
 const TAPS = 6;

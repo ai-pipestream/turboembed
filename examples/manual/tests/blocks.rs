@@ -15,6 +15,9 @@ use turbo_manual_examples::Settings;
 
 // An example is a program: its `main` is not called here, its `run` is.
 use distill::embed;
+#[allow(dead_code)]
+#[path = "../../../manual/examples/clients.rs"]
+mod clients;
 // Run against a server in `tests/centroids.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/centroids.rs"]
@@ -174,13 +177,14 @@ mod tiers;
 mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 43] = [
+const RUN: [&str; 44] = [
     "answers",
     "atlas",
     "blocks",
     "catalog",
     "centroids",
     "checks",
+    "clients",
     "context",
     "cosine",
     "cuts",
@@ -456,6 +460,7 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(salience::SETTINGS.map(str::to_owned).to_vec(), listed("salience"));
     assert_eq!(answers::SETTINGS.map(str::to_owned).to_vec(), listed("answers"));
     assert_eq!(drift::SETTINGS.map(str::to_owned).to_vec(), listed("drift"));
+    assert_eq!(clients::SETTINGS.map(str::to_owned).to_vec(), listed("clients"));
     assert_eq!(distill::SETTINGS.map(str::to_owned).to_vec(), listed("distill"));
     assert_eq!(catalog::SETTINGS.map(str::to_owned).to_vec(), listed("catalog"));
     assert_eq!(search::SETTINGS.map(str::to_owned).to_vec(), listed("search"));
@@ -543,4 +548,17 @@ fn every_run_block_has_its_example_and_every_example_its_block() {
         let lines = format!("name = \"{name}\"\npath = \"../../manual/examples/{name}.rs\"\n");
         assert!(target.starts_with(&lines), "the manifest's example for `{name}` is:\n{target}");
     }
+}
+
+#[tokio::test]
+async fn clients_report_shape_and_first_coordinate() {
+    let (server, at) = served().await;
+    let inputs = ["A red kite flew over the hill.", "Un café à Zürich."];
+    let client = RemoteClient::new(RemoteEndpointConfig::new(at.clone()));
+    let (values, _) = client.embed_texts("tiny-bert", &inputs, None, None, None).await.unwrap();
+    let settings = Settings::of(&[("server", &at), ("text", inputs[0]), ("text", inputs[1])]);
+    let out = clients::run(&settings).await.unwrap();
+    assert_eq!(out, format!("tiny-bert [2, 32] first {:.6}\n", values[0]));
+    assert!(clients::run(&Settings::of(&[("server", &at)])).await.is_err());
+    drop(server);
 }

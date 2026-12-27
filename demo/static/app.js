@@ -22549,7 +22549,7 @@ function matched(texts3, vectors) {
   const count8 = (n3, what) => `${n3} ${what}${n3 === 1 ? "" : "s"}`;
   if (vectors.length !== texts3.length) throw new Error(`the answer holds ${count8(vectors.length, "vector")} for ${count8(texts3.length, "text")}`);
 }
-var embed2 = recipe({
+var embedding = {
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
     const [want, served2] = [settings.one("model"), models6(ctx.served)];
@@ -22584,6 +22584,17 @@ var embed2 = recipe({
     similarity(figure30, texts3, vectors);
     const on = where(ctx.served, request.modelName);
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure30);
+  }
+};
+var embed2 = recipe(embedding);
+var clients = recipe({
+  ...embedding,
+  draw(box6, answer3, request) {
+    const rows6 = request.inputs[0].contents.bytesContents.length;
+    if (answer3.outputs[0]?.datatype !== "FP32") throw new Error("Expected one FP32 vector per text.");
+    const [first3] = vectorsOf(answer3, rows6);
+    const text = `${request.modelName} [${rows6}, ${first3.length}] first ${first3[0].toFixed(6)}`;
+    box6.replaceChildren(el("p", { class: "clients-result", text }));
   }
 });
 
@@ -27653,9 +27664,9 @@ var WRITE_PATHS = {
 var settled2 = /* @__PURE__ */ new WeakMap();
 var alongside = /* @__PURE__ */ new WeakMap();
 var sent3 = /* @__PURE__ */ new WeakMap();
-function rowsFor(clients) {
-  const rows6 = sent3.get(clients) ?? [];
-  sent3.set(clients, rows6);
+function rowsFor(clients2) {
+  const rows6 = sent3.get(clients2) ?? [];
+  sent3.set(clients2, rows6);
   return rows6;
 }
 function modelsRequest(settings) {
@@ -39693,7 +39704,7 @@ var widths = recipe({
 });
 
 // demo/web/src/learn/registry.ts
-var RUNS = { answers: answers2, atlas, blocks: blocks2, catalog: catalog3, centroids: centroids2, checks, context, cosine: cosine2, cuts, distill, drift, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, salience, search: search2, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
+var RUNS = { answers: answers2, atlas, blocks: blocks2, catalog: catalog3, centroids: centroids2, checks, clients, context, cosine: cosine2, cuts, distill, drift, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, salience, search: search2, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
 var FIGURES = { "centroid-circle": circle };
 
 // demo/web/src/learn/boot.ts

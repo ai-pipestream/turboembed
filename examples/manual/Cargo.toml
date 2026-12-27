@@ -234,3 +234,7 @@ path = "../../manual/examples/catalog.rs"
 [[example]]
 name = "distill"
 path = "../../manual/examples/distill.rs"
+
+[[example]]
+name = "clients"
+path = "../../manual/examples/clients.rs"
