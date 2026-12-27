@@ -221,9 +221,29 @@ fn at_origin(found: &Quantities, origin: &[u32]) -> Quantities {
     placed
 }
 
+/// The digits on either side of a decimal or grouping mark belong
+/// to one numeral. Dollars and cents can each use their own script.
+fn mixed_numeral(text: &str) -> bool {
+    let mut zero = None;
+    for c in text.chars() {
+        if let Some(digit) = turbo_unicode::java::digit(c) {
+            let block = c as u32 - u32::from(digit);
+            if *zero.get_or_insert(block) != block {
+                return true;
+            }
+        } else if !matches!(
+            c,
+            ',' | '.' | ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}' | '\u{66b}' | '\u{66c}' | '\'' | '’'
+        ) {
+            zero = None;
+        }
+    }
+    false
+}
+
 /// Merge dollar amounts written with non-ASCII digits in source order.
 /// Keep the entire price, including a negation, cents or a rate unit.
-/// As in the scanner, a single amount uses one digit block.
+/// As in the scanner, a single numeral uses one digit block.
 fn with_folded_dollars(text: &str, original: Money, folded: &Money, origin: &[u32]) -> Money {
     let mut out = Money::new(original.spans.view());
     let mut unchanged = original.spans.iter().peekable();
@@ -234,15 +254,18 @@ fn with_folded_dollars(text: &str, original: Money, folded: &Money, origin: &[u3
         let per = folded.per(ix).unwrap_or_default();
         let span = Span::new(origin[sp.start as usize], origin[sp.end as usize]);
         let raw = &text[span.range()];
-        let mut zeros = raw.chars().filter_map(|c| turbo_unicode::java::digit(c).map(|d| c as u32 - u32::from(d)));
-        let Some(zero) = zeros.next() else { continue };
-        if zero == u32::from(b'0') || !raw.contains('$') || zeros.any(|z| z != zero) {
+        if !raw.contains('$') || !raw.chars().any(|c| !c.is_ascii() && turbo_unicode::java::digit(c).is_some()) {
             continue;
         }
+        // Discard partial readings even if the complete numeral is
+        // invalid. Otherwise $A1,２00 can leave a price of one dollar.
         while let Some((j, prior)) = unchanged.next_if(|(_, s)| s.start < span.end) {
             if prior.end <= span.start {
                 copy(&mut out, j);
             }
+        }
+        if mixed_numeral(raw) {
+            continue;
         }
         let mut m = folded.get(ix);
         m.span = span;
