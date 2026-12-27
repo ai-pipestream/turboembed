@@ -37615,7 +37615,28 @@ function figure25(doc2) {
   const says2 = el("p", { class: "turbo-says tk-says", role: "status" });
   const line2 = el("p", { class: "tk-reads", "aria-live": "polite" });
   const close = el("div", { class: "tk-close" });
+  const idle = doc2.words.length ? "Point at a word to see where it is, or click the picture and move through the words with the arrow keys." : "";
+  const readingOf = (word, pieces5) => {
+    const wraps = pieces5 ? wrapReads(doc2, f, word, pic.wrapped()) : "";
+    return wordReads2(doc2, word, pieces5, f) + (wraps ? " " + wraps : "");
+  };
   const reading5 = el("div", { class: "tk-reading" }, line2, close);
+  const reserve = el("div", { class: "tk-reserve tk-line-room", "aria-hidden": "true" });
+  const sizeLines = () => {
+    if (reserve.parentElement) {
+      reserve.replaceChildren(...[idle, ...doc2.words.map((_, i) => readingOf(i, true))].map((s2) => el("p", {}, ...said3(s2))));
+    }
+  };
+  if (f.c.chars.length <= PICTURE_MOST) {
+    const tiles = el("div", { class: "tk-reserve tk-tile-room", "aria-hidden": "true" }, doc2.words.map((_, i) => closeUpOf(doc2, f, i)));
+    reading5.append(reserve, tiles);
+    sizeLines();
+  } else {
+    reading5.classList.add("tk-long");
+    reading5.tabIndex = 0;
+    reading5.setAttribute("role", "group");
+    reading5.setAttribute("aria-label", "The word and its subwords");
+  }
   const sentenceRows = sentenceTable(doc2);
   const sentences3 = el(
     "table",
@@ -37657,8 +37678,7 @@ function figure25(doc2) {
     const focus = reader ?? frame2.focus;
     pic.light(focus, reader === null ? frame2.marked : []);
     const pieces5 = frame2.rows.includes("pieces");
-    const wraps = focus !== null && pieces5 ? wrapReads(doc2, f, focus, pic.wrapped()) : "";
-    line2.replaceChildren(...said3(focus === null ? doc2.words.length ? "Point at a word to see where it is, or click the picture and move through the words with the arrow keys." : "" : `${wordReads2(doc2, focus, pieces5, f)}${wraps ? ` ${wraps}` : ""}`));
+    line2.replaceChildren(...said3(focus === null ? idle : readingOf(focus, pieces5)));
     keepInSight(line2, reader !== null);
     close.replaceChildren(focus !== null && pieces5 ? closeUpOf(doc2, f, focus) : "");
     for (const [k, tr] of wordRows) tr.classList.toggle("lit", k === focus);
@@ -37693,7 +37713,10 @@ function figure25(doc2) {
     render7();
   }
   pic.onPoint(point2);
-  pic.onLayout(() => render7());
+  pic.onLayout(() => {
+    sizeLines();
+    render7();
+  });
   return el(
     "div",
     { class: "tk-figure" },

@@ -153,6 +153,29 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const width of [360, 390, 1280]) {
     await page.setViewportSize({width, height: 850});
+    await page.goto(base + "text/tokens-sentences-subwords/");
+    for (const index of [0, 1]) {
+      const block = page.locator('figure[data-turbo-name="tokens"]').nth(index);
+      await page.mouse.move(1, 1);
+      await block.locator("button.turbo-run").click();
+      await block.locator("input[type=range]").first().press("End", {timeout: 3000});
+      await page.evaluate(() => document.fonts.ready);
+      const row = block.locator("table.tk-table").last().locator("tbody tr").first();
+      await row.evaluate((r) => r.scrollIntoView({block: "center", behavior: "instant"}));
+      const cell = await row.locator("th").boundingBox();
+      await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2);
+      const tops = await row.evaluate(async (r) => {
+        const positions = [];
+        for (let i = 0; i < 12; i++) {
+          await new Promise(requestAnimationFrame);
+          positions.push(r.getBoundingClientRect().top);
+        }
+        return positions;
+      });
+      assert.deepEqual(tops, Array(12).fill(cell.y), "a token close-up must not move the word under the pointer");
+      assert.ok(await row.evaluate((r) => r.classList.contains("lit")));
+      assert.match(await block.locator(".tk-reads").innerText(), /is word 1 of /);
+    }
     await page.goto(base + "values/numbers-dates-money/");
     await page.mouse.move(1, 1);
     const calendar = page.locator('figure[data-turbo-name="filters"]');
