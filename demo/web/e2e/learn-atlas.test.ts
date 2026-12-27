@@ -71,6 +71,12 @@ test("twelve chunks and four sections, term occurrences and the original cosines
       if (touch) await tenth.tap();
       else await tenth.press("Enter");
       assert.match(await result.locator(".info").first().innerText(), /Chunk 10 of 12.*Our train/);
+      const dotInView = await result.locator(".lit .mark").evaluate((e) => {
+        const pane = e.closest(".scroll")!.getBoundingClientRect();
+        const dot = e.getBoundingClientRect();
+        return dot.left >= pane.left && dot.right <= pane.right;
+      });
+      assert.ok(dotInView);
       if (touch) await buttons.nth(1).tap();
       else await buttons.nth(1).press("Enter");
       assert.equal(await result.locator(".dot").count(), 4);

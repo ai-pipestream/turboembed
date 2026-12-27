@@ -41,8 +41,17 @@ function levelView(text: string, reply: ProjectChunksResponse, level: number): H
   }, link);
   const keys = chunks.map((_, i) => {
     const b = el("button", { type: "button", text: String(i + 1), "aria-label": `Read chunk ${i + 1}` });
-    b.addEventListener("click", () => link.chunk(i));
-    b.addEventListener("focus", () => link.chunk(i));
+    const read = (): void => {
+      link.chunk(i);
+      const pane = map.querySelector<HTMLElement>(".scroll")!;
+      const dot = pane.querySelector(".lit .mark")!.getBoundingClientRect();
+      const view = pane.getBoundingClientRect();
+      if (dot.left < view.left || dot.right > view.right) {
+        pane.scrollLeft += (dot.left + dot.right - view.left - view.right) / 2;
+      }
+    };
+    b.addEventListener("click", read);
+    b.addEventListener("focus", read);
     return b;
   });
   link.on(({ chunk }) => keys.forEach((b, i) => b.setAttribute("aria-pressed", String(chunk === i))));

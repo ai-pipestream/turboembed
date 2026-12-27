@@ -32547,8 +32547,17 @@ function levelView(text, reply, level) {
   }, link2);
   const keys = chunks.map((_, i) => {
     const b = el("button", { type: "button", text: String(i + 1), "aria-label": `Read chunk ${i + 1}` });
-    b.addEventListener("click", () => link2.chunk(i));
-    b.addEventListener("focus", () => link2.chunk(i));
+    const read = () => {
+      link2.chunk(i);
+      const pane = map2.querySelector(".scroll");
+      const dot7 = pane.querySelector(".lit .mark").getBoundingClientRect();
+      const view2 = pane.getBoundingClientRect();
+      if (dot7.left < view2.left || dot7.right > view2.right) {
+        pane.scrollLeft += (dot7.left + dot7.right - view2.left - view2.right) / 2;
+      }
+    };
+    b.addEventListener("click", read);
+    b.addEventListener("focus", read);
     return b;
   });
   link2.on(({ chunk }) => keys.forEach((b, i) => b.setAttribute("aria-pressed", String(chunk === i))));
