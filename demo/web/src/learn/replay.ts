@@ -1,7 +1,7 @@
 // Static export only. The response lives in the same folder as the page.
 import { el } from "../dom.js";
 import { settingsOf } from "./contract.js";
-import { exercise, MODEL } from "./recording.js";
+import { exercise, MODEL, supported } from "./recording.js";
 
 async function recorded(index: number): Promise<Uint8Array> {
   const response = await fetch(`./embedding-${index}.pb`, { redirect: "error", mode: "same-origin" });
@@ -11,8 +11,10 @@ async function recorded(index: number): Promise<Uint8Array> {
 
 document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach((block, i) => {
   const name = block.dataset.turboName;
-  if (name !== "embed" && name !== "clients") return;
-  const lesson = exercise(name, settingsOf(block.attributes).all("text"));
+  if (!name || !supported(name)) return;
+  const settings = settingsOf(block.attributes);
+  if (settings.one("model") && settings.one("model") !== MODEL) return;
+  const lesson = exercise(name, { text: settings.all("text"), query: settings.all("query") });
   const run = el("button", { type: "button", class: "turbo-run", text: "Run" });
   const answer = el("div", { "aria-live": "polite" });
   const note = el("p", { class: "turbo-note", text: `Recorded with ${MODEL}, revision 1 on CPU. The inputs are fixed.` });

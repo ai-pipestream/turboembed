@@ -1,0 +1,15 @@
+model minishlab/potion-base-8M
+revision 1
+source bf8b056651a2c21b8d2565580b8569da283cab23
+sha256 246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb
+device CPU FP32
+server dcb47c553a31ddbbe6e889c0235a310cbbc1a434
+block nearest
+query A tall, well-dressed gentleman with fine manners and a calm face.
+text Mr. Fogg is a tall, handsome gentleman, always calm and perfectly dressed.
+text Passepartout is a cheerful French servant with tousled brown hair.
+text Sir Francis Cromarty is a brigadier-general on his way back to his brigade.
+text The Reverend Decimus Smith is a clergyman returning to his parish in Bombay.
+text A tax collector is travelling to his post at Goa.
+text The Mongolia is an iron steamer of 2,800 tons.
+text James Strand robbed the Bank of England and was arrested in Edinburgh.
