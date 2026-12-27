@@ -77,6 +77,11 @@ function figure(s: Story): HTMLElement {
   // The narration keeps the room of its longest sentence, so nothing under it moves between frames.
   const sayBox = el("div", { class: "vc-says" }, [...new Set(frames.map((f) => f.says))].map((t) => el("p", { class: "vc-ghost", "aria-hidden": "true", text: t })), says);
   const pointed = el("p", { class: "turbo-pointed vc-pointed", "aria-live": "polite", text: IDLE });
+  // Reserve the tallest row reading before the first hover or tap.
+  // Otherwise a wrapped reading can push that row out from under the pointer.
+  const readings = [IDLE, ...s.filters.map((f) => f.reads)].map((text) =>
+    el("p", { class: "vc-reserve", "aria-hidden": "true", text }),
+  );
   const stage = calendarStage(s, reduced);
 
   const rows = s.table.map((cells) => el("tr", {}, el("th", { scope: "row", text: cells[0] }), cells.slice(1).map((c, j) => el("td", { class: j === 0 || j >= 5 ? "cell" : undefined, text: c }))));
@@ -108,5 +113,5 @@ function figure(s: Story): HTMLElement {
   );
   const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The filters, one per row" }, s.table.length ? table : el("p", { class: "vc-none", text: "The server made no filter of this query." }));
   rowWalk(tableBox, rows, (k) => stage.point(k));
-  return el("div", { class: "vc-run" }, el("div", { class: "vc-figure turbo-stage" }, sayBox, stage.root, ticker, stage.legend, pointed), tableBox);
+  return el("div", { class: "vc-run" }, el("div", { class: "vc-figure turbo-stage" }, sayBox, stage.root, ticker, stage.legend, readings, pointed), tableBox);
 }
