@@ -126,7 +126,11 @@ pub async fn run(settings: &Settings) -> Answer {
         .await
         .map_err(|e| format!("create {index}: {e}"))?;
     let result: Answer = async {
-        let uploaded = client.index_documents(turbo_client::request_stream(docs)).await?.into_inner();
+        let uploaded = client
+            .index_documents(turbo_client::request_stream(docs))
+            .await
+            .map_err(|e| format!("upload unconfirmed, check collection {index} after the server finishes: {e}"))?
+            .into_inner();
         if uploaded.index_name != index || uploaded.indexed_documents as usize != texts.len() {
             return Err("incomplete index upload".into());
         }

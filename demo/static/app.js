@@ -33019,9 +33019,13 @@ var search2 = recipe({
     }
     try {
       signal.throwIfAborted();
-      const result2 = await ctx.put(TurboSearchService.method.indexDocuments, indexBody(indexName, docs), signal);
+      const result2 = await ctx.put(TurboSearchService.method.indexDocuments, indexBody(indexName, docs), AbortSignal.timeout(15e3)).catch((e) => {
+        ctx.unconfirmed?.(`Upload unconfirmed. Check Collections for ${indexName} after the server finishes.`);
+        throw new Error(`Upload failed for ${indexName}. ${String(e)}`);
+      });
       if (result2.indexName !== indexName || result2.indexedDocuments !== docs.length) throw new Error("Incomplete index upload.");
       indexed = true;
+      signal.throwIfAborted();
       const answer3 = await client2.search(request, { signal });
       if (answer3.resolvedIndex !== indexName) throw new Error("Unexpected search index.");
       const count8 = (n3, label) => `${n3} ${label}${n3 === 1 ? "" : "s"}`;

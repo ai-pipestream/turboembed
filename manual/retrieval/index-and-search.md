@@ -87,6 +87,7 @@ fresh one in memory.
    the words. `DeleteIndex` leaves those counts behind. We use
    `DeleteCollection` to remove them. If a run stops early
    we check whether the collection exists before removing it.
+   **Stop** waits for any upload in progress before cleanup.
    Wait for the receipt. If the connection breaks or you close
    the page or terminal, check **Search** and **Collections**
    for anything left over on your local workbench.

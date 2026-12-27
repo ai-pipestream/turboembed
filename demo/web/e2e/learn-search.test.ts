@@ -74,16 +74,24 @@ test("search explains both joins and cleans up after a stopped upload", { skip: 
       assert.deepEqual(errors, []);
       await page.route("**/upload/**/IndexDocuments", async (route) => {
         await block.locator("button.turbo-stop").click();
-        await route.abort().catch(() => {});
+        await route.continue();
       });
       await press(block);
       assert.equal(await status(block).innerText(), "Stopped.");
       assert.equal(await block.locator(".search-lesson").count(), 0);
-      assert.equal(collections.count(), 3);
+      assert.equal(collections.count(), 4);
       assert.deepEqual([create.count(), drop.count()], [4, 4]);
       await page.route("**/DeleteIndex", (route) => route.abort());
       await press(block);
       assert.match(await block.getByRole("alert").innerText(), /Could not confirm deletion of lesson-/);
+      await page.unroute("**/DeleteIndex");
+      await page.route("**/upload/**/IndexDocuments", async (route) => {
+        await route.fetch();
+        await route.abort();
+      });
+      await press(block);
+      assert.match(await block.getByRole("alert").last().innerText(), /Upload unconfirmed/);
+      assert.equal(collections.count(), 6);
       await page.close();
     }
   } finally { await browser.close(); await stack.close(); }

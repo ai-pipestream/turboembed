@@ -72,7 +72,7 @@ export const search = recipe<SearchRequest, SearchResponse>({
     signal.throwIfAborted();
     let indexed = false;
     // Wait for the creation receipt even on Stop. Use a fresh call to
-    // clean up, since the interrupted upload's signal is already aborted.
+    // clean up, since Stop aborts the search signal.
     try {
       await client.createIndex({ spec: { indexName, collectionName, space: { model: { id, revision, sha256 }, dim: bundle.widths[0] } } }, { timeoutMs: 15000 });
     } catch (e) {
@@ -81,9 +81,15 @@ export const search = recipe<SearchRequest, SearchResponse>({
     }
     try {
       signal.throwIfAborted();
-      const result = await ctx.put(TurboSearchService.method.indexDocuments, indexBody(indexName, docs), signal);
+      // Wait for the bounded upload too. An early abort can race the
+      // server adding the collection after the index has been deleted.
+      const result = await ctx.put(TurboSearchService.method.indexDocuments, indexBody(indexName, docs), AbortSignal.timeout(15000)).catch((e) => {
+        ctx.unconfirmed?.(`Upload unconfirmed. Check Collections for ${indexName} after the server finishes.`);
+        throw new Error(`Upload failed for ${indexName}. ${String(e)}`);
+      });
       if (result.indexName !== indexName || result.indexedDocuments !== docs.length) throw new Error("Incomplete index upload.");
       indexed = true;
+      signal.throwIfAborted();
       const answer = await client.search(request, { signal });
       if (answer.resolvedIndex !== indexName) throw new Error("Unexpected search index.");
       const count = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
