@@ -367,7 +367,7 @@ impl Args {
         #[cfg(not(feature = "full"))]
         lite::refuse_env(&env)?;
         #[cfg(feature = "workbench")]
-        let env = |key: &str| if learn.is_some() && !learn::inherit(key) { None } else { env(key) };
+        let env = |key: &str| if learn.is_some() && !learn::inherit(key, &preset) { None } else { env(key) };
         let from_env = |slot: Option<String>, k: &str| slot.or_else(|| env(k).filter(|v| !v.is_empty()));
         if listen.is_none()
             && let Some(v) = env(ENV_LISTEN).filter(|v| !v.is_empty())

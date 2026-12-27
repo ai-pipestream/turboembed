@@ -9,8 +9,11 @@ use crate::catalog::by_id;
 
 // Start with no deployment stores, exporters or release grants. Inherit
 // access controls and check all additional listeners for loopback.
-pub(super) fn inherit(key: &str) -> bool {
+pub(super) fn inherit(key: &str, flags: &Flags) -> bool {
     use super::*;
+    if key == ENV_PII_REQUIRE_RECORDED_POLICY {
+        return flags.seen.contains("--pii-grant");
+    }
     matches!(
         key,
         ENV_BEARER_TOKENS
@@ -27,7 +30,6 @@ pub(super) fn inherit(key: &str) -> bool {
             | ENV_HTTP_LISTEN
             | ENV_METRICS_LISTEN
             | ENV_PII_OUTPUT_ALLOW
-            | ENV_PII_REQUIRE_RECORDED_POLICY
             | ENV_MAX_MESSAGE_BYTES
             | ENV_MAX_STREAM_BYTES
     )
@@ -158,9 +160,8 @@ impl Learn {
     /// A prior acceptance in a shared catalog cannot authorize a preset model.
     pub fn check_models(&self, args: &Args, index: &turbo_zoo::Index) -> Result<(), String> {
         for model in &args.by_id {
-            let found = by_id::find(&model.id, index, &[])?;
-            if !matches!(found, by_id::Found::Bundle(a) if a.licences_to_accept(turbo_zoo::Policy::default()).is_empty())
-            {
+            let found = by_id::find(&model.id, index, turbo_bundle::catalogue::MODELS)?;
+            if !found.needs_no_acceptance()? {
                 return Err("--learn requires a teaching model without terms to accept".into());
             }
         }
@@ -226,6 +227,20 @@ mod tests {
     }
 
     #[test]
+    fn catalogue_models_follow_their_terms_before_fetch() {
+        let index = Index::builtin();
+        for id in ["potion-multilingual-128M", "minishlab/potion-base-2M", "potion-retrieval-32M"] {
+            let a = args(&format!("--learn --model id={id},device=cpu,sessions=1"));
+            let allowed = a.learn.as_ref().unwrap().check_models(&a, &index);
+            if id == "potion-retrieval-32M" {
+                assert!(allowed.unwrap_err().contains("terms to accept"));
+            } else {
+                allowed.unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn deployment_paths_and_prefetch_are_not_inherited() {
         let a = Args::parse_with(["--learn".into()], |k| match k {
             super::super::ENV_CATALOG_DATA | super::super::ENV_CONFIG | super::super::ENV_BUNDLE_DIR => {
@@ -242,12 +257,16 @@ mod tests {
     fn lessons_do_not_inherit_writers_or_exporters() {
         use super::super::*;
         let a = Args::parse_with(["--learn".into()], |key| match key {
+            ENV_PII_GRANTS => Some("audit:clear:email".into()),
+            ENV_PII_AUDIT_ENDPOINT => Some("http://127.0.0.1:9009".into()),
+            ENV_PII_REQUIRE_RECORDED_POLICY => Some("true".into()),
             ENV_ONTOLOGY_TRAINER_DIR | ENV_EXCHANGE_RATES | ENV_WORKBENCH_MANUAL_DIR => Some("outside".into()),
             ENV_ONTOLOGY_TRAINER_SINK | ENV_SINK_DOCUMENTS => Some("true".into()),
             ENV_SINK_ENDPOINT | "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" => Some("http://127.0.0.1:9005".into()),
             _ => None,
         })
         .unwrap();
+        assert!(a.pii_release.is_none());
         assert_eq!(a.ontology, OntologyConfig::default());
         assert!(a.sink.is_none() && a.otlp.is_none() && a.exchange_rates.is_none());
         let explicit = args("--learn --ontology-trainer-dir chosen --exchange-rates rates.csv");
@@ -258,7 +277,7 @@ mod tests {
     #[test]
     fn lessons_still_check_listeners_and_access_controls() {
         use super::super::*;
-        for name in [ENV_HTTP_LISTEN, ENV_METRICS_LISTEN, ENV_TLS_CLIENT_CA, ENV_PII_REQUIRE_RECORDED_POLICY] {
+        for name in [ENV_HTTP_LISTEN, ENV_METRICS_LISTEN, ENV_TLS_CLIENT_CA, ENV_PII_OUTPUT_ALLOW] {
             let why = Args::parse_with(["--learn".into()], |key| (key == name).then(|| "0.0.0.0:9999".into()));
             assert!(why.is_err(), "{name}");
         }

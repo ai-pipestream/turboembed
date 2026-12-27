@@ -550,7 +550,7 @@ Use this preset on a computer you trust. It enables `--admin` and
 vocabulary, training and catalog writes, including loading a bundle.
 The local catalog user is `learner`. The preset records no agreements
 and refuses `--accept-terms`. Even with an explicit catalog, startup
-by model id requires a bundle whose terms need no acceptance. All
+by model id requires a bundle or recipe whose terms need no acceptance. All
 listeners, including HTTP and metrics if enabled, must be on loopback.
 
 Explicit flags replace the corresponding defaults. For example,
@@ -560,10 +560,11 @@ entries. An explicit list of `--workbench-allow` methods replaces the
 preset list. If you specify a directory, the server uses that directory
 for the corresponding files. Of the server settings in the
 environment, the preset keeps only bearer tokens, TLS and workbench
-credentials, message and stream limits, HTTP and metrics listeners,
-the PII output limit and the recorded policy requirement. It ignores
-deployment settings such as stores, model lists, Drive sign-in, release
-grants, document sinks and trace exporters. To load your own table of
+credentials, message and stream limits, HTTP and metrics listeners
+and the PII output limit. It ignores deployment settings such as
+stores, model lists, Drive sign-in, release grants, document sinks
+and trace exporters. The recorded policy requirement from the environment
+applies only if you give an explicit `--pii-grant`. To load your own table of
 currency rates, pass `--exchange-rates` explicitly.
 
 Choose **Learn** in the workbench header, then **Your first call**.

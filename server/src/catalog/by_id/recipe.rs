@@ -81,7 +81,7 @@ fn sealable(id: &str, r: &Recipe) -> Result<(), String> {
 /// licence's text when its class needs acceptance, and the notice's
 /// `notice_terms`. Terms with no address to record are returned apart. A
 /// refused licence is an error.
-fn terms(r: &Recipe) -> Result<(LicenceClass, Vec<Requirement>, Option<String>), String> {
+pub(super) fn terms(r: &Recipe) -> Result<(LicenceClass, Vec<Requirement>, Option<String>), String> {
     let (licence, mut class) = turbo_bundle::licence::of(&r.manifest)?;
     if class == LicenceClass::Refused {
         return Err(turbo_bundle::licence::manifest_class(&r.manifest).err().unwrap_or_default());
