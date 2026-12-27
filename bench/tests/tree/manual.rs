@@ -316,3 +316,13 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
         );
     }
 }
+
+#[test]
+fn recorded_answers_fit_the_page_limit() {
+    let manual = turbo_manual::Manual::embedded(&Options::default()).unwrap();
+    for (path, bytes) in manual.recorded {
+        if path.ends_with(".pb") {
+            assert!((1..=65536).contains(&bytes.len()), "{path} must be at most 64 KiB and nonempty");
+        }
+    }
+}

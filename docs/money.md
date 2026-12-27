@@ -438,6 +438,9 @@ guess, and the answer has the amounts and their sources only.
 
 ## Rates
 
+For daily imports, corrections and rollback, see
+[A local history of euro reference rates](rate-history.md).
+
 `EcbRates` loads the ECB's history CSV from a path or from bytes the
 caller supplies; nothing is downloaded:
 
@@ -570,6 +573,9 @@ rather than a statistical sequence NER model:
   deterministic rule producer in `Evidence<Entities>`.
 
 ## Testing
+
+See [Checking the currency of each amount](currency-evaluation.md) for
+the policy comparison and the treatment of undecided amounts.
 
 `analysis/numeric/tests/money_extract.rs`,
 `analysis/numeric/tests/money_extract_fixes.rs`,

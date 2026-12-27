@@ -180,6 +180,10 @@ jobs:
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
       - name: runner work volume guards
         run: sh .github/runner/test-wipe-identity.sh
+      - name: offline exchange rate histories
+        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_rate_history.py
+      - name: per-amount currency evaluation
+        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_currency_eval.py
       - name: header compiles as C11 and C++17 with no padding
         run: |
           printf '#include <turbo/turbo.h>\n#include <turbo/turbo_backend.h>\n' > "$RUNNER_TEMP/h.c"
@@ -422,6 +426,12 @@ jobs:
       - name: headless Chromium for the pinned Playwright
         if: steps.page.outputs.run
         run: demo/web/node_modules/.bin/playwright install chromium-headless-shell
+      - name: replay the recorded CPU embeddings offline
+        if: steps.page.outputs.run
+        run: |
+          cargo run --locked -q -p turbo-manual -- record --embeddings --check
+          cargo run --locked -q -p turbo-manual -- export --recorded-embeddings "$RUNNER_TEMP/recorded" --base /book/
+          node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
       # The lessons of the manual are written about real models, so the
       # browser run checks what a lesson says on the model the lesson
       # names (demo/web/e2e/learn*.test.ts, docs/manual.md). Each model is

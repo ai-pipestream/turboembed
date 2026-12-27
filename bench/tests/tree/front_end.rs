@@ -7,7 +7,7 @@
 //! neither the demo nor the workbench routes anything under `/api/`.
 //! In the page (demo/web, issue #1361): the hand-written TypeScript
 //! names no JSON transport, the Connect transport is binary and POST
-//! only, and sample GETs read static assets.
+//! only, and sample and recorded-answer GETs read static assets.
 
 use std::path::Path;
 
@@ -158,7 +158,10 @@ pub fn web_violations(root: &Path) -> Vec<String> {
             }
             let sample_get = rel == "demo/web/src/samples.ts"
                 && line.trim() == r#"const response = await fetch("/samples/" + path);"#;
-            if line.contains("fetch(") && rel != WEB_UPLOAD && !sample_get {
+            let recording_get = rel == "demo/web/src/learn/replay.ts"
+                && line.trim()
+                    == r#"const response = await fetch(`./embedding-${index}.pb`, { redirect: "error", mode: "same-origin" });"#;
+            if line.contains("fetch(") && rel != WEB_UPLOAD && !sample_get && !recording_get {
                 found.push(format!("{rel}: fetch outside the upload module"));
             }
             if line.contains("XMLHttpRequest") && rel != WEB_UPLOAD {
@@ -285,6 +288,9 @@ fn each_web_check_fails_on_a_planted_violation() {
     };
     clean();
     assert_eq!(web_violations(&dir), Vec::<String>::new());
+    write("demo/web/src/learn/replay.ts", "const r = await fetch(url);");
+    assert_eq!(web_violations(&dir), ["demo/web/src/learn/replay.ts: fetch outside the upload module"]);
+    write("demo/web/src/learn/replay.ts", "");
     write("demo/web/src/tabs/a.ts", "const a = JSON.stringify(m);\n");
     assert_eq!(web_violations(&dir), ["demo/web/src/tabs/a.ts: JSON."]);
     clean();

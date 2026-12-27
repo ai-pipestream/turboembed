@@ -1,0 +1,68 @@
+// An exported site under a prefix, with the network otherwise unavailable.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+import { chromium } from "playwright";
+
+const root = resolve(process.argv[2]);
+const base = "http://127.0.0.1:3000/book/";
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  const problems = [];
+  const requests = [];
+  page.on("pageerror", (e) => problems.push(e.message));
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = request.url();
+    requests.push(url);
+    if (!url.startsWith(base) || request.method() !== "GET") {
+      problems.push(request.method() + " " + url);
+      return route.abort();
+    }
+    const path = resolve(root, url.slice(base.length) + (url.endsWith("/") ? "index.html" : ""));
+    assert.ok(path.startsWith(root + sep));
+    return route.fulfill({ path });
+  });
+  for (const [slug, kind, expected] of [
+    ["start/first-call", "embed", "0.400"],
+    ["vectors/embeddings-and-similarity", "embed", "0.565"],
+    ["integration/clients", "clients", "potion-base-8M [1, 256] first -0.081742"],
+  ]) {
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({width, height: 850});
+      await page.goto(base + slug + "/");
+      const block = page.locator(`figure[data-turbo-name="${kind}"]`);
+      assert.equal(await block.locator("input, select, textarea").count(), 0);
+      requests.length = 0;
+      await block.locator("button.turbo-run").click();
+      await block.locator(".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      assert.equal(requests.length, 1);
+      assert.ok(requests[0].endsWith(".pb"));
+      assert.equal(await block.getAttribute("data-turbo-live"), "on");
+    }
+  }
+  const site = base + "start/first-call/";
+  const bytes = await readFile(resolve(root, "start/first-call/embedding-1.pb"));
+  function corrupt(value) {
+    const pos = bytes.indexOf(value);
+    assert.notEqual(pos, -1);
+    const changed = Buffer.from(bytes);
+    changed[pos] ^= 1;
+    return changed;
+  }
+  for (const body of [bytes.subarray(0, bytes.length - 1), Buffer.alloc(65537),
+                      corrupt("cpu"), corrupt("246591f84bb8"), corrupt("vectors"), corrupt("DTYPE_F32")]) {
+    await page.route(site + "embedding-1.pb", (route) => route.fulfill({body}), {times: 1});
+    await page.goto(site);
+    const block = page.locator('figure[data-turbo-name="embed"]');
+    await block.locator("button.turbo-run").click();
+    await page.locator('[data-turbo-live="off"]').first().waitFor({timeout: 5000});
+    assert.equal(await block.locator("table.turbo-matrix").count(), 0);
+    assert.ok(await block.locator(".turbo-fallback").isVisible());
+  }
+  assert.deepEqual(problems, []);
+  console.log("Three CPU recordings replayed at both widths. Invalid responses kept the static figure.");
+} finally {
+  await browser.close();
+}
