@@ -279,6 +279,45 @@ async fn turbo_search_service_end_to_end() {
     );
     assert!(!nl_res.document_heat.is_empty());
 
+    assert!(nl_res.hits[0].attribution.as_ref().unwrap().join_contributions.is_empty());
+
+    // One BM25 score can have multiple matched spans. It contributes once.
+    let joined = client
+        .search(SearchRequest {
+            index_name: "active".into(),
+            query_ast: Some(QueryNode {
+                clause: Some(Clause::Join(JoinClause {
+                    children: vec![
+                        QueryNode {
+                            clause: Some(Clause::Term(TermClause {
+                                terms: vec!["neural".into(), "retrieval".into()],
+                                ..Default::default()
+                            })),
+                        },
+                        QueryNode {
+                            clause: Some(Clause::Phrase(PhraseClause {
+                                terms: vec!["neural".into(), "retrieval".into()],
+                                ..Default::default()
+                            })),
+                        },
+                    ],
+                    ..Default::default()
+                })),
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(joined.hits.len(), 2);
+    for hit in joined.hits {
+        let a = hit.attribution.unwrap();
+        let parts = &a.join_contributions;
+        assert_eq!(parts.contains_key(&1), hit.doc_id == "doc-1");
+        assert_eq!(a.signal_scores["bm25_term"], 2.0 * parts[&0] as f32);
+        assert_eq!(parts.values().sum::<f64>() as f32, hit.score);
+    }
+
     // Phrase query with slop = 0 vs slop = 1
     for (slop, want_hits) in [(0, 1), (1, 2)] {
         let pr = client
@@ -371,6 +410,11 @@ async fn turbo_search_service_end_to_end() {
         .unwrap()
         .into_inner();
     assert_eq!(compound_res.hits.len(), 1);
+    let hit = &compound_res.hits[0];
+    let parts = &hit.attribution.as_ref().unwrap().join_contributions;
+    assert_eq!(parts.len(), 4);
+    assert!(parts.values().all(|&p| p > 0.0 && p <= 1.0 / 61.0));
+    assert_eq!(parts.values().sum::<f64>() as f32, hit.score);
     let sources: Vec<&str> =
         compound_res.hits[0].attribution.as_ref().unwrap().matched_spans.iter().map(|s| s.source.as_str()).collect();
     for want in ["turboquant", "sparse", "maxsim", "filter"] {
