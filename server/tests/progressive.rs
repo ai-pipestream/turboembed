@@ -14,7 +14,7 @@ use turbo_analysis::export::{DocumentGraph, export, import};
 use turbo_analysis::{Document, Ix, Key, Provenance, Span, Spans, View, ViewBuilder, ViewId};
 use turbo_analysis_layers::{
     Abbreviations, Boundaries, DocumentDate, Money, Numbers, Pii, Quantities, Sentences, Stems, Structure, Temporals,
-    Terms, Tokens,
+    Terms, Times, Tokens,
 };
 use turbo_keywords::Keywords;
 use turbo_kserve::api::TURBO_E_INTERNAL;
