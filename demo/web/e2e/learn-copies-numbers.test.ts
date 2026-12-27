@@ -103,13 +103,34 @@ test("copies of one model can be mixed: no score of the lesson's five sentences 
   assert.ok(most > 0 && most <= 0.001, `a score changes by ${most}`);
 });
 
+/** Compare the terminal layout independently of the timings. The Rust tests in copies.rs check the exact verdicts. */
+function shape(out: string): string {
+  return out
+    .replace(/(\S+) and (\S+) took the same time in all \d+ rounds, as far as this program's clock can tell\. No round had a winner\./, "$1 was back before $2.")
+    .replace(/, and in \d+ they took the same time\. The sign test counts \d+ rounds?\b/, "")
+    .replace(/was back (before|after) (\S+) in (?:all|\d+ of) \d+ rounds\b/, "was back before $2")
+    .replace(/A tossed coin.*/, "")
+    .replace(/\d[\d.]*/g, "0")
+    .replace(/ {2,}/g, "  ")
+    .trimEnd();
+}
+
+test("the terminal comparison allows ties, including a clock with no winner", () => {
+  const normal = shape("b was back before a in 10 of 20 rounds. A tossed coin can do that too, so these round trips don't tell the two copies apart.");
+  for (const [ties, counted] of [[1, "19 rounds"], [19, "1 round"]]) {
+    const verdict = `b was back before a in 1 of 20 rounds, and in ${ties} they took the same time. The sign test counts ${counted}. A tossed coin can do that too, so these round trips don't tell the two copies apart.`;
+    assert.equal(shape(verdict), normal);
+    assert.notEqual(shape(verdict.replace("sign test", "other test")), normal);
+  }
+  assert.equal(shape("b and a took the same time in all 20 rounds, as far as this program's clock can tell. No round had a winner."), normal);
+});
+
 test("the commands of the lesson, and those its blocks show, print what the lesson prints but for the round trips", { skip: !BUNDLES }, async () => {
   const stack = await stackOf({ models: COPIES });
   const [commands, printed] = ["sh", "text"].map((language) => LESSON.fences("Optional: run it from a terminal", language));
   await onLesson(stack.url, DESK, async (_page, { tiers, trips }) => {
     for (const command of [commands[0].trimEnd(), await shownCommand(tiers)]) assert.equal(await typedCommand(command, "tiers", stack.grpc, BIN), printed[0]);
     // The round trips are the machine's, so this printout is held to the lesson's by its shape.
-    const shape = (out: string): string => out.replace(/\d[\d.]*/g, "0").replace(/ {2,}/g, "  ").replace(/A tossed coin.*/, "").replace(/was back (before|after) (\S+) in .*? rounds?\b/, "was back before $2").replace(/, and in \w+ they took the same time/, "").trimEnd();
     for (const command of [commands[1].trimEnd(), await shownCommand(trips)]) assert.equal(shape(await typedCommand(command, "trips", stack.grpc, BIN)), shape(printed[1]));
   });
 });
@@ -189,8 +210,11 @@ test("a float32 copy on a GPU is a fraction of a degree off, and a float16 copy 
   });
 });
 
-test("the model of the GPU half puts any two sentences fairly close together", { skip: !GPU }, async () => {
-  says("It puts any two sentences fairly close together: even `The cat sat on the mat.` is only 23.25° away.");
+test("the GPU comparison only makes a claim about these sentences", () => {
+  says("It puts these sentences fairly close together: even `The cat sat on the mat.` is only 23.25° away.");
+});
+
+test("the model of the GPU half puts these sentences fairly close together", { skip: !GPU }, async () => {
   const stack = await Stack.start({ running: GPU });
   try {
     const [cpu] = await vectors(stack.url, [TAGGERS[0]]);
