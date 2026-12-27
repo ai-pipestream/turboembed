@@ -1,0 +1,33 @@
+// Static export only. The response lives in the same folder as the page.
+import { el } from "../dom.js";
+import { settingsOf } from "./contract.js";
+import { exercise, MODEL } from "./recording.js";
+
+async function recorded(index: number): Promise<Uint8Array> {
+  const response = await fetch(`./embedding-${index}.pb`, { redirect: "error", mode: "same-origin" });
+  if (!response.ok) throw new Error("The recording is unavailable.");
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach((block, i) => {
+  const name = block.dataset.turboName;
+  if (name !== "embed" && name !== "clients") return;
+  const lesson = exercise(name, settingsOf(block.attributes).all("text"));
+  const run = el("button", { type: "button", class: "turbo-run", text: "Run" });
+  const answer = el("div", { "aria-live": "polite" });
+  const note = el("p", { class: "turbo-note", text: `Recorded with ${MODEL}, revision 1 on CPU. The inputs are fixed.` });
+  const panel = el("div", { class: "turbo-live" }, note, run, answer);
+  block.prepend(panel);
+  run.addEventListener("click", async () => {
+    run.disabled = true;
+    try {
+      lesson.draw(answer, await recorded(i + 1));
+      block.dataset.turboLive = "on";
+    } catch (e) {
+      block.dataset.turboLive = "off";
+      answer.textContent = e instanceof Error ? e.message : "The recording could not be read.";
+    } finally {
+      run.disabled = false;
+    }
+  });
+});

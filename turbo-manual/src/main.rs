@@ -5,13 +5,19 @@ use std::process::ExitCode;
 
 use turbo_manual::{MANUAL_DIR, Manual, Options, check_dir, export};
 
+mod record;
+
 const USAGE: &str = "\
 turbo-manual check [DIR] [--root ROOT]
     Check the manual in DIR (default: manual). Each problem is printed
     as FILE:LINE: what is wrong. ROOT is the repository the lessons link
     into and quote from (default: the folder that holds DIR).
 
-turbo-manual export OUT [--base PREFIX] [--manual DIR] [--repository URL]
+turbo-manual record --embeddings --server URL --server-commit SHA
+turbo-manual record --embeddings --check
+    Record the Potion CPU embedding blocks or verify them offline.
+
+turbo-manual export [--recorded-embeddings] OUT [--base PREFIX] [--manual DIR] [--repository URL]
     Write one HTML page per lesson, the index and the images into OUT.
     PREFIX is the address the pages will be served under (default: /).
     DIR reads the lessons from a folder; without it the lessons built
@@ -23,12 +29,13 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("check") => check(&args[1..]),
+        Some("record") => record::record(&args[1..]),
         Some("export") => write(&args[1..]),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
             return ExitCode::SUCCESS;
         }
-        _ => Err(Failure::Usage("give a command: check or export".into())),
+        _ => Err(Failure::Usage("give a command: check, record or export".into())),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -96,6 +103,8 @@ fn report(dir: &Path, problems: Vec<turbo_manual::Problem>) -> Result<(), Failur
 }
 
 fn write(args: &[String]) -> Result<(), Failure> {
+    let recorded = args.first().is_some_and(|s| s == "--recorded-embeddings");
+    let args = if recorded { &args[1..] } else { args };
     let (positional, values) = options(args, &["--base", "--manual", "--repository"])?;
     let [out] = positional.as_slice() else {
         return Err(Failure::Usage("export takes the folder to write into".into()));
@@ -114,7 +123,19 @@ fn write(args: &[String]) -> Result<(), Failure> {
     if let Some(repository) = &values[2] {
         options.repository = if repository.ends_with('/') { repository.clone() } else { format!("{repository}/") };
     }
-    let dir = values[1].as_ref().map(PathBuf::from);
+    let dir = if recorded {
+        if values[1].is_some()
+            || !options.base.starts_with('/')
+            || options.base.starts_with("//")
+            || options.base.contains(['\\', '?', '#'])
+        {
+            return Err(Failure::Usage("recorded embeddings need the source manual and a local base path".into()));
+        }
+        options.script = Some(format!("{}replay.js", options.base));
+        Some(PathBuf::from(MANUAL_DIR))
+    } else {
+        values[1].as_ref().map(PathBuf::from)
+    };
     let manual = match &dir {
         Some(dir) => Manual::from_dir(dir, &options),
         None => Manual::embedded(&options),
@@ -123,6 +144,9 @@ fn write(args: &[String]) -> Result<(), Failure> {
         Ok(manual) => manual,
         Err(problems) => return report(dir.as_deref().unwrap_or(Path::new(MANUAL_DIR)), problems),
     };
+    if recorded {
+        record::run(&manual, &["export", out])?;
+    }
     match export(&manual, &options, Path::new(out)) {
         Ok(written) => {
             println!("wrote {} files into {out}", written.len());
