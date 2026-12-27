@@ -3,9 +3,12 @@
 import argparse
 import datetime as dt
 import decimal
+import http.client
+import io
 import os
 import sqlite3
 import tempfile
+import zipfile
 import zlib
 from contextlib import closing
 from pathlib import Path
@@ -177,11 +180,54 @@ def activate(db, version):
         _activate(db, revision)
 
 
-def refresh(db, version, data, coverage):
+MAX_ARCHIVE = 8 * 1024 * 1024
+MAX_HISTORY = 32 * 1024 * 1024
+
+
+def download():
+    """Fetch only the ECB time series. Read the sole CSV member in memory."""
+    with closing(http.client.HTTPSConnection("www.ecb.europa.eu", timeout=30)) as server:
+        server.request("GET", "/stats/eurofxref/eurofxref-hist.zip")
+        reply = server.getresponse()
+        if reply.status != 200:
+            raise ValueError(f"ECB returned HTTP {reply.status}")
+        if reply.length is not None and reply.length > MAX_ARCHIVE:
+            raise ValueError("oversized ECB response")
+        data = reply.read(MAX_ARCHIVE + 1)
+        if len(data) > MAX_ARCHIVE or reply.length:
+            raise ValueError("oversized or incomplete ECB response")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            name = "eurofxref-hist.csv"
+            if archive.namelist() != [name]:
+                raise ValueError("unexpected ECB archive contents")
+            member = archive.getinfo(name)
+            if (member.file_size > MAX_HISTORY or member.flag_bits & 1
+                    or member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
+                raise ValueError("unsupported or oversized ECB file")
+            with archive.open(member) as stream:
+                raw = stream.read(MAX_HISTORY + 1)
+            if len(raw) != member.file_size:
+                raise ValueError("incomplete ECB history")
+            return raw.decode("ascii")
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as error:
+        raise ValueError("damaged ECB archive") from error
+
+
+def sync(db, version, coverage, through):
+    day(through)
+    refresh(db, version, download(), coverage, through)
+    if release(db, None)[1] != version:
+        raise ValueError("requested version is inactive after rollback or a later import")
+
+
+def refresh(db, version, data, coverage, through=None):
     if not (1 <= len(version) <= 128 and version.isascii()
             and all(c.isalnum() or c in "-._" for c in version)):
         raise ValueError("invalid version")
     codes, rows = parse(data, coverage)
+    if through is not None and max(rows) != through:
+        raise ValueError(f"expected history through {through}, got {max(rows)}")
     with db:
         db.execute("BEGIN IMMEDIATE")
         check_references(db)
@@ -262,6 +308,10 @@ def main():
     add.add_argument("version")
     add.add_argument("csv", type=Path)
     add.add_argument("coverage", type=Path)
+    daily = commands.add_parser("sync", help="fetch and check the ECB history")
+    daily.add_argument("version")
+    daily.add_argument("coverage", type=Path)
+    daily.add_argument("--through", required=True, help="expected latest reference date (YYYY-MM-DD)")
     commands.add_parser("activate").add_argument("version")
     commands.add_parser("status")
     write = commands.add_parser("export")
@@ -274,13 +324,15 @@ def main():
     quote.add_argument("--version")
     args = parser.parse_args()
     try:
-        if args.command != "refresh" and not args.database.is_file():
+        if args.command not in ("refresh", "sync") and not args.database.is_file():
             raise ValueError("missing history database")
-        mode = {"refresh": "rwc", "activate": "rw"}.get(args.command, "ro")
+        mode = {"refresh": "rwc", "sync": "rwc", "activate": "rw"}.get(args.command, "ro")
         with closing(connect(args.database, mode)) as db:
             if args.command == "refresh":
                 refresh(db, args.version, args.csv.read_text(encoding="ascii"),
                         args.coverage.read_text(encoding="ascii"))
+            elif args.command == "sync":
+                sync(db, args.version, args.coverage.read_text(encoding="ascii"), args.through)
             elif args.command == "activate":
                 activate(db, args.version)
             elif args.command == "export":
@@ -293,7 +345,7 @@ def main():
                 return 1 if result["reason"] else 0
             revision, version, imported, provider, base, codes = release(db, None)
             print(version, provider, base, codes, "through", max(history(db, revision)), "imported", imported)
-    except (ValueError, OSError, sqlite3.Error) as error:
+    except (ValueError, OSError, sqlite3.Error, http.client.HTTPException) as error:
         parser.error(str(error))
 
 

@@ -1,8 +1,10 @@
 """Operator-side reference history tests. All quote values here are invented."""
 
+import io
 import sqlite3
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -191,6 +193,65 @@ class History(unittest.TestCase):
         self.assertEqual(fx.release(self.db, None)[1], "first")
         self.assertEqual(self.quote()["source_quote"], "1.2000")
         self.assertRaises(ValueError, fx.connect, self.path)
+
+    @staticmethod
+    def archive(*files):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, text in files:
+                archive.writestr(name, text)
+        return out.getvalue()
+
+    def test_daily_download_and_retry(self):
+        data = self.archive(("eurofxref-hist.csv", SAMPLE.replace("1.2000", "1.2500")))
+        with patch("rate_history.http.client.HTTPSConnection") as connect:
+            server = connect.return_value
+            reply = server.getresponse.return_value
+            reply.length = None
+            reply.status = 200
+            reply.read.return_value = data
+            for _ in range(2):
+                fx.sync(self.db, "daily", CAL, "2026-07-10")
+            connect.assert_called_with("www.ecb.europa.eu", timeout=30)
+            server.request.assert_called_with("GET", "/stats/eurofxref/eurofxref-hist.zip")
+            self.assertEqual(server.close.call_count, 2)
+            self.assertEqual(self.quote()["source_quote"], "1.2500")
+            self.assertEqual(self.db.execute("select count(*) from releases").fetchone()[0], 2)
+            fx.activate(self.db, "first")
+            with self.assertRaisesRegex(ValueError, "inactive"):
+                fx.sync(self.db, "daily", CAL, "2026-07-10")
+            self.assertEqual(self.quote()["version"], "first")
+
+    def test_incomplete_daily_delivery_keeps_the_active_release(self):
+        name = "eurofxref-hist.csv"
+        good = self.archive((name, SAMPLE))
+        with patch("rate_history.http.client.HTTPSConnection") as connect:
+            reply = connect.return_value.getresponse.return_value
+            reply.length = None
+            for status, data, end in [
+                (302, good, "10"), (503, good, "10"), (200, good[:-4], "10"),
+                (200, good, "13"), (200, good, "09"),
+                (200, self.archive(("other.csv", SAMPLE)), "10"),
+                (200, self.archive((name, SAMPLE), ("extra", "")), "10"),
+                (200, self.archive((name, SAMPLE.partition("2026-07-09")[0])), "10"),
+            ]:
+                reply.status, reply.read.return_value = status, data
+                with self.subTest(status=status, end=end), self.assertRaises(ValueError):
+                    fx.sync(self.db, "daily", CAL, "2026-07-" + end)
+            reply.status, reply.read.return_value = 200, good
+            with patch.object(fx, "MAX_ARCHIVE", 3), self.assertRaises(ValueError):
+                fx.sync(self.db, "daily", CAL, "2026-07-10")
+            with patch.object(fx, "MAX_HISTORY", 10), self.assertRaises(ValueError):
+                fx.sync(self.db, "daily", CAL, "2026-07-10")
+            reply.length = 1
+            self.assertRaisesRegex(ValueError, "incomplete", fx.sync, self.db, "daily", CAL, "2026-07-10")
+            reply.length = fx.MAX_ARCHIVE + 1
+            self.assertRaisesRegex(ValueError, "oversized", fx.sync, self.db, "daily", CAL, "2026-07-10")
+            reply.length = None
+            reply.read.side_effect = TimeoutError()
+            self.assertRaises(TimeoutError, fx.sync, self.db, "daily", CAL, "2026-07-10")
+        self.assertEqual(self.quote()["version"], "first")
+        self.assertEqual(self.db.execute("select count(*) from releases").fetchone()[0], 1)
 
     def test_daily_extension_and_history_loss(self):
         late = "2026-07-13,1.2100,165.00,0.86,\n"

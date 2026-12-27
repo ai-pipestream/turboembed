@@ -1,7 +1,7 @@
 # A local history of euro reference rates
 
-Use this when you already receive ECB histories and want to reproduce a
-conversion after a correction. Python 3.10 or later with SQLite runs the
+Use this to keep a history of ECB quotes and reproduce a conversion
+after a correction. Python 3.10 or later with SQLite runs the
 import. The server still reads one ordinary CSV at startup. The lesson's
 fixed table stays fixed. A rate never identifies a dollar sign.
 
@@ -51,11 +51,37 @@ python3 scripts/rate_history.py rates.sqlite quote 2026-07-12 USD JPY --version 
 python3 scripts/rate_history.py rates.sqlite export july10-a.csv --version july10-a
 ```
 
-Schedule the refresh after delivery on each publication day. Use one
-writer. Verify the source before import. The tool does not download
-files. Compare the last reference day in the status line with the last
-expected fixing, including holidays. Alert on a mismatch or an import
-error. A recent import time alone says nothing about missing dates.
+### Daily refresh
+
+Use `refresh` for a local file. To retrieve the
+[ECB time series](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip)
+over HTTPS, run `sync` instead. For example, have your scheduler run this
+shell script after each expected publication, in the repository root.
+Supply the latest expected reference day in `FIXING`, a release name in
+`VERSION` and the path to the independent coverage file in `COVERAGE`.
+
+```sh
+set -eu
+python3 scripts/rate_history.py rates.sqlite sync "${VERSION:?}" "${COVERAGE:?}" --through "${FIXING:?}"
+python3 scripts/rate_history.py rates.sqlite export "${VERSION}.csv" --version "$VERSION"
+```
+
+Use one writer. Set the scheduler to report failure and limit total
+run time. Allow for holidays. A calendar based on today's date alone
+will give false alarms. The two-day example above illustrates the file
+format only. The download needs the coverage of the whole series.
+A change to the last day, columns or gaps needs a corresponding update
+to those expectations. If the file arrives late, retry with the same
+version. Give a correction its own version. An inactive version stays
+inactive on retry and `sync` reports an error.
+
+The download accepts only the named CSV in the ECB archive, without a
+redirect. The limits are 8 MiB for the archive, 32 MiB for the CSV and
+30 seconds per network operation. Parsing and the last-day check precede
+activation. A failed download, missing day or unexpected gap leaves the
+active release in place. Export and server restart are separate. Check
+the status and the exported version if either fails. The command installs
+no timer and the server makes no network requests for rates.
 
 The importer expects ASCII, unique three-letter uppercase quote codes,
 an implicit euro base, and positive plain decimals up to 64 characters.
