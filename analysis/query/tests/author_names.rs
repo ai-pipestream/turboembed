@@ -125,3 +125,27 @@ fn time_and_range_words_end_a_credit() {
         }
     }
 }
+
+#[test]
+fn articles_follow_each_credit_join() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for join in ["and", "or", "&"] {
+        for (second, terms) in
+            [("The New York Times", "New York Times"), ("the University of London", "University London")]
+        {
+            for (first, first_terms) in [("Alice", "Alice"), ("The Guardian", "Guardian")] {
+                let text = format!("articles published by {first} {join} {second} under 20 dollars");
+                let expected = format!("articles published {first_terms} {terms}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                assert_eq!(plan.free_text, expected, "{text}");
+                assert_eq!(plain.free_text, expected, "{text}");
+                assert_eq!(plan.filters.len(), 1, "{text}");
+                assert_eq!(plain.filters.len(), 1, "{text}");
+                assert_eq!(plain.filters[0].surface, "20 dollars");
+                assert_eq!(plan.filters[0].comparison, QueryComparisonOp::Lt);
+            }
+        }
+    }
+}

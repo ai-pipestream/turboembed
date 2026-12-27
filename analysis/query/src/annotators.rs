@@ -25,7 +25,7 @@ pub use crate::time_annotator::QueryTimeAnnotator;
 
 /// "Books by Alice" names a writer, "hotels by Paris" a location.
 /// A hit may be the surname or part of a publisher's name. Look back
-/// through up to five more words in joined credits, never across a location cue.
+/// through up to three short names, never across a location cue.
 fn in_credit(text: &str, starts: &[u32], ends: &[u32], i: usize, mut non_place: impl FnMut(usize) -> bool) -> bool {
     const CREDITS: &[&str] = &[
         "book",
@@ -58,15 +58,32 @@ fn in_credit(text: &str, starts: &[u32], ends: &[u32], i: usize, mut non_place: 
         if gap.is_empty() || gap.contains(['\n', '\r']) || (!joined && !gap.chars().all(char::is_whitespace)) {
             return None;
         }
-        Some(word)
+        Some((word, joined))
     };
-    for at in (i.saturating_sub(6)..i).rev() {
-        let Some(word) = previous(at) else { break };
+    // Count each name separately so an ampersand and a tokenized join
+    // leave the same room for the next publisher. Bound total work too.
+    let (mut joins, mut words) = (0, 1);
+    for at in (i.saturating_sub(21)..i).rev() {
+        let Some((word, ampersand)) = previous(at) else { break };
         if word.eq_ignore_ascii_case("by") {
             return at
                 .checked_sub(1)
                 .and_then(previous)
-                .is_some_and(|cue| CREDITS.iter().any(|credit| cue.eq_ignore_ascii_case(credit)));
+                .is_some_and(|(cue, joined)| !joined && CREDITS.iter().any(|credit| cue.eq_ignore_ascii_case(credit)));
+        }
+        let conjunction = word.eq_ignore_ascii_case("and") || word.eq_ignore_ascii_case("or");
+        if conjunction || ampersand {
+            joins += 1;
+            if joins > 2 {
+                break;
+            }
+            words = 0;
+        }
+        if !conjunction {
+            words += 1;
+            if words > 6 {
+                break;
+            }
         }
         // Initials and name particles can themselves be stopwords.
         if word.starts_with(char::is_uppercase)
@@ -77,13 +94,16 @@ fn in_credit(text: &str, starts: &[u32], ends: &[u32], i: usize, mut non_place: 
         // Keep an article only at the start of a publisher's name.
         if word.eq_ignore_ascii_case("the")
             && at > 0
-            && previous(at - 1).is_some_and(|w| with_lowercase(w, |l| matches!(l, "by" | "and" | "or")))
+            && previous(at - 1)
+                .is_some_and(|(w, joined)| joined || with_lowercase(w, |l| matches!(l, "by" | "and" | "or")))
         {
             continue;
         }
-        if with_lowercase(word, |w| matches!(w, "and" | "or" | "of"))
+        if (conjunction || word.eq_ignore_ascii_case("of"))
             && at > 0
-            && previous(at - 1).is_some_and(|w| w.starts_with(char::is_uppercase) && !w.eq_ignore_ascii_case("by"))
+            && previous(at - 1).is_some_and(|(w, joined)| {
+                !joined && w.starts_with(char::is_uppercase) && !w.eq_ignore_ascii_case("by")
+            })
         {
             continue;
         }
@@ -140,7 +160,7 @@ impl<G: Gazetteer> GazetteerCandidateAnnotator<G> {
         let min_lowercase_population = 50_000u64;
         let h = turbo_analysis::Fnv1a::new()
             .str(std::any::type_name::<G>())
-            .str("author-credits-v4")
+            .str("author-credits-v5")
             .u64(min_lowercase_population)
             .u64(gazetteer.fingerprint())
             .finish();
