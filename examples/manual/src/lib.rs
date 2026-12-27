@@ -151,9 +151,37 @@ pub async fn first_served(server: &str, task: &str) -> Result<String, Box<dyn Er
     Ok(model.ok_or_else(|| format!("the server at {server} serves no {task} model"))?.name)
 }
 
+/// Check the rows of a decoded embedding matrix before comparing angles.
+/// With a query first, the other rows are numbered from sentence 1.
+pub fn require_directions(numbers: &[f32], width: usize, query_first: bool) -> Result<(), String> {
+    if width == 0 {
+        return Err("the model returned no dimensions".into());
+    }
+    if let Some(i) = numbers.chunks(width).position(|row| row.iter().all(|x| *x == 0.0)) {
+        let which = match (query_first, i) {
+            (true, 0) => "the query".to_owned(),
+            (true, _) => format!("sentence {i}"),
+            _ => format!("sentence {}", i + 1),
+        };
+        return Err(format!(
+            "the model returned a zero vector for {which}. Its cosine is undefined. Edit that text or try another model."
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuse_a_zero_vector_before_comparing_directions() {
+        let rows = [1., 0., 0., -0., -1., 0.];
+        assert!(require_directions(&rows, 2, true).unwrap_err().contains("sentence 1"));
+        assert!(require_directions(&rows, 2, false).unwrap_err().contains("sentence 2"));
+        assert!(require_directions(&rows[2..], 2, true).unwrap_err().contains("the query"));
+        assert!(require_directions(&[1., 0., 0., 1.], 2, true).is_ok());
+    }
 
     fn parsed(args: &[&str]) -> Result<Settings, String> {
         Settings::parse(args.iter().map(|arg| (*arg).to_owned()))

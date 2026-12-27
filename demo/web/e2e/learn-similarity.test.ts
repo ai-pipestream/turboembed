@@ -11,6 +11,7 @@ import {
   boxes,
   clockButton,
   counter,
+  firstScreen,
   frameCount,
   htmlTable,
   lessonText,
@@ -121,24 +122,15 @@ test("each block's boxes hold the lesson's lines, and the block for a model not 
   });
 });
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await onLesson({ width: 1280, height: 800 }, async (page, { nearest }) => {
-    // The line that lists the server's devices is as long as the machine's own names, so it is taken out
-    // and given the room two lines of it need: what one processor's name takes at this width.
-    const devices = page.locator(".lesson-server");
-    await devices.waitFor();
-    const two = await devices.evaluate((d) => {
-      const line = parseFloat(getComputedStyle(d).lineHeight) || 22;
-      (d as HTMLElement).style.display = "none";
-      return 2 * line + 24;
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+  test(`the first Run button is on the first screen at ${width} by ${height}`, async () => {
+    await onLesson({ width, height }, async (page, { nearest }) => {
+      const at = await firstScreen(page, nearest);
+      assert.equal(at.scrollY, 0);
+      assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `Run ends at ${at.bottom}, with ${at.room} for the devices' line in a window ${at.high} px high`);
     });
-    const button = await nearest.locator("button.turbo-run").boundingBox();
-    if (!button) throw new Error("the first Run button has no box");
-    const [top, high] = await page.evaluate(() => [window.scrollY, window.innerHeight]);
-    assert.equal(top, 0);
-    assert.ok(button.y >= 0 && button.y + button.height + two <= high, `the first Run button runs from ${button.y} to ${button.y + button.height} px, with ${two} px for the devices' line, in a window ${high} px high`);
   });
-});
+}
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   for (const which of ["nearest", "cosine", "embed"] as const) {

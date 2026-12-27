@@ -7,6 +7,7 @@ import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, 
 import type { CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
 import { vectorsOf } from "../../vectors.js";
 import { recipe, type Context, type Settings } from "../contract.js";
+import { requireDirections } from "../directions.js";
 import { where } from "../devices.js";
 import { similarity } from "../figures/similarity.js";
 
@@ -61,6 +62,7 @@ export const embed = recipe<ModelInferRequest, ModelInferResponse>({
     const figure = el("div", {});
     const vectors = vectorsOf(answer);
     matched(texts, vectors);
+    requireDirections(vectors);
     similarity(figure, texts, vectors);
     const on = where(ctx.served, request.modelName);
     box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure);

@@ -11,10 +11,11 @@ import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, 
 import type { CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
 import { vectorsOf } from "../../vectors.js";
 import { unitOrZero } from "../../viz/nearest.js";
-import { NEAREST_HUE, QUERY_HUE, TEXT_HUE, f1, f3, nearPlan, nearScenes, quoted, type NearPlan } from "../../viz/neareststory.js";
+import { NEAREST_HUE, QUERY_HUE, TEXT_HUE, f1, f3, nearPlan, nearScenes, type NearPlan } from "../../viz/neareststory.js";
 import type { Link } from "../../viz/scene.js";
 import { clock, readingTimes } from "../clock.js";
 import { recipe, type Settings } from "../contract.js";
+import { requireDirections, vectorNote } from "../directions.js";
 import { where } from "../devices.js";
 import { globe, hueName } from "../globe.js";
 import { rowWalk } from "../rowwalk.js";
@@ -82,33 +83,12 @@ export const nearest = recipe<ModelInferRequest, ModelInferResponse>({
     const parts = sent.get(request);
     if (!parts) throw new Error("the request's sentences are not known");
     const raw = vectorsOf(answer, parts.texts.length + 1);
+    requireDirections(raw, true);
     const vectors = raw.map(unitOrZero);
     const p = nearPlan(parts.query, vectors[0], parts.texts, vectors.slice(1));
-    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: answered(request.modelName, where(ctx.served, request.modelName), parts, raw) }), figure(p));
+    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: vectorNote(request.modelName, where(ctx.served, request.modelName), raw) }), figure(p));
   },
 });
-
-/**
- * The note over the figure: the model, the vectors and their length. A
- * cosine is a plain sum of products only between vectors of length 1,
- * so the others are scaled here; a vector of zeros cannot be, and stays
- * zeros, with a cosine of 0 to every other.
- */
-export function answered(model: string, on: string, parts: { query: string; texts: string[] }, raw: number[][]): string {
-  const length = (v: number[]): number => Math.sqrt(v.reduce((s, x) => s + x * x, 0));
-  const zeros = raw.flatMap((v, i) => (length(v) === 0 ? [i] : []));
-  const rest = raw.filter((v) => length(v) > 0);
-  const scaled = rest.some((v) => Math.abs(length(v) - 1) > 1e-3);
-  const head = `${model} answered${on ? ` on ${on}` : ""}: ${raw.length} vectors of ${raw[0]?.length ?? 0} numbers each`;
-  if (!zeros.length) return `${head}${scaled ? ", scaled here to length 1" : ", each of length 1"}.`;
-  const which = (i: number): string => (i === 0 ? "The query" : `The sentence ${quoted(parts.texts[i - 1])}`);
-  const said =
-    zeros.length === 1
-      ? `${which(zeros[0])} came back as all zeros: the model found nothing in it to read, so its cosine to ${zeros[0] === 0 ? "every sentence" : "the query"} is 0.000.`
-      : `${zeros.length} sentences came back as all zeros: the model found nothing in them to read, so their cosines are 0.000.`;
-  const others = rest.length ? (scaled ? " The others are scaled here to length 1." : " The others are of length 1.") : "";
-  return `${head}. ${said}${others}`;
-}
 
 /** The globe with its clock and the ranking under it. */
 function figure(p: NearPlan): HTMLElement {

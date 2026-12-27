@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { ModelMetadataRequestSchema, ModelMetadataResponseSchema } from "../src/gen/open_inference_grpc_pb.js";
-import { boxes, htmlTable, lessonText, narration, narrations, offered, open, openLesson, pick, pointed, quoted, run, seek, shownCommand, typedCommand, type Find } from "./lesson-page.js";
+import { boxes, htmlTable, lessonText, narration, narrations, offered, open, openLesson, pick, pointed, press, quoted, run, seek, shownCommand, status, typedCommand, type Find } from "./lesson-page.js";
 import { Stack } from "./stack.js";
 
 // A folder of the real bundles the lessons name, each under its model's name.
@@ -109,7 +109,7 @@ test("the first block's ranking is the lesson's table, cell for cell, on potion-
     await run(nearest);
     assert.match(await note(nearest), /^potion-base-8M answered( on .*)?: 8 vectors of 256 numbers each, each of length 1\.$/);
     says("gets eight vectors back, each a list of 256 numbers.");
-    says("Every vector this model returns is **normalized**: it has length 1, which means that the squares of its 256 numbers add up to 1.");
+    says("Each of these eight vectors is **normalized**: it has length 1, which means that the squares of its 256 numbers add up to 1.");
     // One dimension is the angle from the top; the side is a summary of the rest.
     const width = Number(/: 8 vectors of (\d+) numbers each/.exec(await note(nearest))?.[1]);
     says(`Which side of the globe a dot is on is only a rough summary of the other ${width - 1} dimensions`);
@@ -126,7 +126,7 @@ test("the first block's ranking is the lesson's table, cell for cell, on potion-
     assert.deepEqual(circles, ["0.75", "0.5", "0.25", "0"]);
     const foggCosine = row(rows, "Mr. Fogg")[2];
     assert.equal(Number(foggCosine).toFixed(2), circles[0]);
-    says(`The Fogg sentence lands 41.6° away, on the ${circles[0]} circle: its cosine is ${foggCosine}.`);
+    says(`The Fogg sentence lands 41.6° away, just outside the ${circles[0]} circle: its cosine is ${foggCosine}.`);
     await seek(nearest, 1 + MONGOLIA);
     assert.match((await narration(nearest).textContent()) ?? "", /^"The Mongolia is an iron steamer of 2,800 tons\." lands 94\.3° from the query, beyond the widest circle: cosine -0\.076\.$/);
     says("The Mongolia lands 94.3° away, just beyond the widest one.");
@@ -398,4 +398,27 @@ test("ModelMetadata for potion-base-8M has the three properties the lesson quote
   } finally {
     await stack.close();
   }
+});
+
+test("an unknown text cannot win against a real negative score or appear in a cosine table", { skip: !BUNDLES }, async () => {
+  await onLesson(async (_page, { nearest, cosine, embed }) => {
+    const unknown = "フォッグ";
+    const ship = "The Mongolia is an iron steamer of 2,800 tons.";
+    const refuse = async (block: Locator, which: string) => {
+      await press(block);
+      assert.ok((await status(block).textContent())?.includes(`zero vector for ${which}. Its cosine is undefined.`));
+      assert.equal(await block.locator(".turbo-answer table, .turbo-answer svg").count(), 0);
+    };
+    await boxes(nearest).nth(1).fill(`${unknown}\n${ship}`);
+    await refuse(nearest, "sentence 1");
+    await boxes(nearest).nth(1).fill(ship);
+    await run(nearest);
+    assert.equal((await ranking(nearest))[0][2], "-0.076");
+    await boxes(nearest).first().fill(unknown);
+    await refuse(nearest, "the query");
+    for (const block of [cosine, embed]) {
+      await boxes(block).fill(`${ship}\n${unknown}`);
+      await refuse(block, "sentence 2");
+    }
+  });
 });
