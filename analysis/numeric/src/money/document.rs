@@ -172,14 +172,20 @@ impl<R: FxRates + Send + Sync + 'static> Annotator for DocumentMoneyConverter<R>
     }
 
     /// FNV-1a over the target code, the dates of the caller, the least
-    /// evidence and the rounding flag. The rates are data the caller loads
-    /// and are not part of it.
+    /// evidence, the rounding flag and the rate snapshot when known.
     fn config_hash(&self) -> u64 {
         let mut hash = turbo_analysis::Fnv1a::new();
         hash.str(self.target.as_str()).bool(self.minor_unit_rounding).str(self.least.name());
         for date in [self.published, self.undated] {
             hash.bool(date.is_some()).u64(date.map_or(0, |date| date.epoch_day() as u64));
         }
+        if let Some(key) = self.rates.as_ref().and_then(FxRates::snapshot_key) {
+            hash.str("rates").u64(key);
+        }
         hash.finish()
+    }
+
+    fn is_cacheable(&self) -> bool {
+        self.rates.as_ref().and_then(FxRates::snapshot_key).is_some()
     }
 }
