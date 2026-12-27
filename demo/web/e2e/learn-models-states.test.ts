@@ -114,7 +114,8 @@ test("a server with no catalog: the notice that says how to start one, no model 
     await refusedLines(page, errors, before, 1);
     assert.deepEqual(await notices(block).allTextContents(), ['This server has no model catalog, so there is nothing to install from this page. Start it as "Start a server with a catalog" below shows, then click Run again.']);
     assert.ok(LESSON.headings.includes("Start a server with a catalog"), "the section the notice names is a heading of the lesson");
-    LESSON.says("The page needs a server that was started with a model catalog.");
+    LESSON.says("To install models, [start a server with a catalog](#start-a-server-with-a-catalog).");
+    LESSON.says("A server can show its catalog with the **Install** button switched off.");
     assert.equal(await cards(block).count(), 0);
     const found = await built(block).locator("table.ms-found tr").evaluateAll((rs) => rs.map((r) => [...r.children].map((c) => c.textContent ?? "")));
     assert.deepEqual(found, LESSON.table("Before any download", 0).map((r) => r.slice(0, 2)));
