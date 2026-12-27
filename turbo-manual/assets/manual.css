@@ -13167,3 +13167,7 @@ table.fc-formats {
 .qa-lesson .turbo-matrix td:nth-child(2) { white-space: pre-wrap; }
 .qa-lesson mark { background: #ffe27a; color: #161616; }
 figure[data-turbo-name="drift"] .turbo-status { overflow-wrap: anywhere; }
+.catalog-read { overflow-wrap: anywhere; }
+.catalog-read table { width: 100%; table-layout: fixed; font-size: .9rem; }
+.catalog-read table :is(th,td) { white-space: normal; text-align: left; }
+.catalog-read tr > :first-child { width: 40%; }
