@@ -211,7 +211,10 @@ after(async () => {
 });
 
 for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
-  test(`on a phone a tap in ${path} reads what a mouse reads there, and the words are on the screen`, { skip: !BUNDLES }, async () => {
+  const title = path === "entities/relations"
+    ? "on a phone entities/relations explains why its graph is a still picture"
+    : `on a phone a tap in ${path} reads what a mouse reads there, and the words are on the screen`;
+  test(title, { skip: !BUNDLES }, async () => {
     const { stack, browser } = await start();
     let url = stack.url;
     if (path === "retrieval/index-and-search") {
@@ -234,6 +237,17 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     const blocks = page.locator("figure.turbo-block:has(button.turbo-run)");
     const count = await blocks.count();
     assert.ok(count > 0, "the lesson has a block to run");
+    // Only the server in learn-relations.test.ts has both models for the live graph.
+    if (path === "entities/relations") {
+      assert.equal(count, 1);
+      assert.ok(await blocks.first().locator("button.turbo-run").isDisabled());
+      assert.match(await blocks.first().innerText(), /No loaded model supports the open-span task/);
+      assert.match(await page.locator(".lesson-server").innerText(), /No loaded model supports the relation task/);
+      assert.ok(await blocks.first().locator("img").evaluate((e) => (e as HTMLImageElement).naturalWidth > 0));
+      assert.deepEqual(errors, []);
+      await page.context().close();
+      return;
+    }
     for (let n = 0; n < count; n++) {
       const name = `run ${await blocks.nth(n).getAttribute("data-turbo-name")}, block ${n + 1}`;
       const answer = blocks.nth(n).locator(".turbo-answer");
