@@ -6,7 +6,7 @@ import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequ
 import { LayerWireStatus, OffsetMode, type TypedDocumentResult } from "../../gen/turbo_typed_annotations_pb.js";
 import { gather, kindSlots, link, together, type Mention, type Relation } from "../../viz/entities.js";
 import { analyzed, finalOf, spanOf } from "../analysis.js";
-import { recipe, type Context } from "../contract.js";
+import { recipe, type Context, type Pick } from "../contract.js";
 import { constellation } from "../figures/constellation.js";
 import { textOf } from "../viewdoc.js";
 
@@ -82,18 +82,24 @@ export const relations = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>
   method: AnalysisService.method.analyzeDocumentProgressive,
   lead: true,
   calls: () => 2,
-  off(_settings, ctx) {
-    if (!ctx.served || (names(ctx, entity).length && names(ctx, relation).length)) return "";
+  off(settings, ctx) {
+    if (!ctx.served) return "";
+    for (const [key, step] of [["model", entity], ["relation-model", relation]]) {
+      const fixed = settings.one(key);
+      if (fixed !== undefined && !names(ctx, step).includes(fixed)) return `Load ${fixed} for ${step} on the server. Check the terms in Setting up.`;
+    }
+    if (names(ctx, entity).length && names(ctx, relation).length) return "";
     return "Load both an entity model for turbo:gliner and a relation model for turbo:zero-shot-relations. Check the terms in Setting up.";
   },
   picks(settings, ctx) {
     const options = (step: string) => names(ctx, step).map((name) => ({ value: name, label: name }));
-    return [
+    const picks: Pick[] = [
       { kind: "lines", key: "text", label: "Text", values: settings.all("text"), whole: true },
       { kind: "line", key: "labels", label: "Relation labels, separated by commas", value: settings.one("labels") ?? "" },
-      { kind: "choice", key: "model", label: "Entity model", options: options(entity) },
-      { kind: "choice", key: "relation-model", label: "Relation model", options: options(relation) },
     ];
+    if (settings.one("model") === undefined) picks.push({ kind: "choice", key: "model", label: "Entity model", options: options(entity) });
+    if (settings.one("relation-model") === undefined) picks.push({ kind: "choice", key: "relation-model", label: "Relation model", options: options(relation) });
+    return picks;
   },
   request(settings, ctx) {
     const labels = (settings.one("labels") ?? "").split(",").map((name) => ({ name: name.trim() }));
