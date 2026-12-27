@@ -1,0 +1,16 @@
+model none (text rules)
+device CPU
+request-response-sha256 fb95c2e072fafbb5df64a6f0af18a2d03db349df9b0488cdcabc163394ef03a1 430ea131a5ef80fa41038299646c19dee08284f6cac4ca7430b6e4144d0e1565
+server 015f2ca6a06b42667be3da1f39640eb40eef2445
+block pairs
+pair Việt Nam | Vie\u{323}\u{302}t Nam
+pair ８０日間 | 80日間
+pair 10² | 102
+pair Straße | STRASSE
+pair φως | ΦΩΣ
+pair İSTANBUL | istanbul
+pair résumé | resume
+pair l’Inde | l'Inde
+step turbo:normalize:nfc
+step turbo:normalize:nfkc
+step turbo:normalize:case-fold

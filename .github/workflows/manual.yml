@@ -19,6 +19,10 @@ on:
       - demo/web/src/learn/runs/views.ts
       - demo/web/src/learn/runs/offsets.ts
       - manual/start/views-and-offsets.md
+      - demo/web/src/learn/runs/normalize.ts
+      - demo/web/src/learn/runs/pairs.ts
+      - demo/web/src/learn/normdoc.ts
+      - manual/text/normalization.md
       - demo/web/src/learn/recorded-values.ts
       - demo/web/src/learn/runs/filters.ts
       - demo/web/src/learn/runs/values.ts

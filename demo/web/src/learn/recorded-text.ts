@@ -9,33 +9,60 @@ import { annotationsOf, spanOf, typedOf } from "./analysis.js";
 import type { Settings } from "./contract.js";
 import { recordedEvents } from "./recorded-events.js";
 import { offlineContext } from "./recording.js";
+import { pairDoc } from "../viz/pairstory.js";
+import { summaryLine } from "../viz/normstory.js";
+import { el } from "../dom.js";
+import { normalizedOf, normRequest } from "./normdoc.js";
+import { docOf, figure, normalize, queriesOf, sameSteps } from "./runs/normalize.js";
+import { pairs } from "./runs/pairs.js";
 import { offsets, unitOfMode } from "./runs/offsets.js";
 import { views } from "./runs/views.js";
 import { viewDoc } from "./viewdoc.js";
 
-export function textExercise(name: "views" | "offsets", settings: Settings) {
-  const recipe = name === "views" ? views : offsets;
+const recipes = { views, offsets, normalize, pairs };
+export type TextKind = keyof typeof recipes;
+
+export function isTextKind(name: string): name is TextKind {
+  return Object.hasOwn(recipes, name);
+}
+
+export function textExercise(name: TextKind, settings: Settings) {
+  const recipe = recipes[name];
   const context = offlineContext();
-  const request = recipe.request(settings, context);
-  if (!isMessage(request, AnalyzePipelineRequestSchema)) throw Error("Expected a document request.");
-  const id = new Sha256().update(toBinary(AnalyzePipelineRequestSchema, request)).hex();
+  const raw = recipe.request(settings, context);
+  if (!isMessage(raw, AnalyzePipelineRequestSchema)) throw Error("Expected a document request.");
+  const request = raw;
+  const queries = name === "normalize" ? queriesOf(settings) : [];
   const requests = [request];
-  async function decode(data: Uint8Array) {
-    const [event] = await recordedEvents(data, requests);
-    if (name === "views") {
+  if (name === "normalize" && sameSteps(settings)) {
+    requests.push(...queries.map((q) => normRequest(q, request.steps)));
+  }
+  const ids = requests.map((r) => new Sha256().update(toBinary(AnalyzePipelineRequestSchema, r)).hex());
+  async function read(data: Uint8Array) {
+    const [event, ...answers] = await recordedEvents(data, requests);
+    if (name === "normalize") return { event, doc: docOf(request, event, queries, answers) };
+    if (name === "pairs") {
+      pairDoc(normalizedOf(event, request.steps));
+    } else if (name === "views") {
       if (!viewDoc(event).words.length) throw Error("No words in the recorded view.");
     } else {
       const doc = typedOf(event);
       const spans = annotationsOf(doc, "turbo:tokens").map(spanOf);
       if (!wordsOf(counts(doc.rawText), unitOfMode(doc.offsets), spans)?.length) throw Error("Invalid recorded offsets.");
     }
-    return event;
+    return { event };
   }
   return {
-    requests, decode,
-    pair: (data: Uint8Array) => id + " " + new Sha256().update(data).hex(),
+    requests,
+    decode: async (data: Uint8Array) => (await read(data)).event,
+    pair: (data: Uint8Array) => [...ids, new Sha256().update(data).hex()].join(" "),
     async draw(box: HTMLElement, data: Uint8Array) {
-      recipe.draw(box, await decode(data), request, context);
+      const { event, doc } = await read(data);
+      if (doc) {
+        box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: summaryLine(doc) }), figure(doc));
+      } else {
+        recipe.draw(box, event, request, context);
+      }
     },
   };
 }

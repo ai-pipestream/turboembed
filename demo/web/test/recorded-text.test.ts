@@ -28,3 +28,21 @@ test("a recorded view has both source and normalized words", async () => {
   assert.equal(doc.words[0].sent, "Passe\u00adpar\u00adtout");
   await assert.rejects(read("yes").decode(answer), /view/);
 });
+
+test("the telegram carries all six query streams in order", async () => {
+  const source = new TextDecoder().decode(readFileSync("manual/text/normalization.md")).split("turbo run normalize\n")[1].split("caption:")[0];
+  const lines = (key: string) => source.split("\n").filter((s) => s.startsWith(key + ": ")).map((s) => s.slice(key.length + 2));
+  const query = lines("query");
+  const block = (queries: string[], same = "yes") => textExercise("normalize", settingsOf([], {
+    text: lines("text"), step: lines("step"), query: queries, "normalize-query": [same],
+  }));
+  const answer = readFileSync("manual/recorded/text/normalization/normalize-1.pb.gz");
+  const original = block(query);
+  assert.equal(original.requests.length, 7);
+  await original.decode(answer);
+  const reversed = block([...query].reverse());
+  assert.notEqual(reversed.pair(answer), original.pair(answer));
+  await assert.rejects(reversed.decode(answer), /Unexpected event/);
+  await assert.rejects(block(query.slice(1)).decode(answer), /Unexpected event/);
+  await assert.rejects(block(query, "no").decode(answer), /Extra recorded events/);
+});

@@ -1,0 +1,18 @@
+model none (text rules)
+device CPU
+request-response-sha256 8ad7381e97607c7462375d1cc9a6ea4568b16df24d26cdce5932d183e09e66cc bd0a1da72a7dfe52d5320fe9c02046f05d323227ef9e70e0919bfdedb3e4f194 dc86066c2104bf721bd8d708af70291e24eca3f152481ee8bd11fa3349af4913 11680a86e0136b007feb654133594b1e359fe6b7cd43bb9a916aac7281304ec1 52537fc42bf3dee190ef2dcb6bcabb9de1b9c94ba499905219f4b1a319575a43 31ac0420deaea87d031fbb2b88ab674a09d673ed32711fdb07852cd6cfe42971 ade7b7f973679eea6abac1fee526aa02612a249b8b35f76a6d30469f21e668b2 9db5df00fca24e593c4a0f69780c9c0108d68a3860d946cce0a74274ff8e6767
+server 015f2ca6a06b42667be3da1f39640eb40eef2445
+block normalize
+text Suez a\u{300} Londres. Rowan, directeur police, adminis\u{AD}tration centrale, Scotland place.
+text Je \u{FB01}le voleur de Banque, Phileas\u{A0}Fogg. Envoyez sans retard mandat \u{200B}
+text d'arrestation a\u{300} Bombay (Inde anglaise). Fix, de\u{301}tective.
+query administration
+query détective
+query file
+query Phileas Fogg
+query mandat d'arrestation
+query londres
+step turbo:normalize:invisible
+step turbo:normalize:nfkc
+step turbo:normalize:whitespace
+step turbo:normalize:case-fold
