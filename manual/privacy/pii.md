@@ -170,8 +170,13 @@ scores 1.61, which is low, but it belongs to somebody all the same.
 
 ## Mask it
 
-To **mask** a text is to cover the PII in it and leave the rest. This is
-the same letter once more:
+To **mask** a text is to cover the PII the server found and leave the
+rest. The server usually lets you see the result. If **Run** reports
+that it can't send masked text back, you can still find and score
+the pieces. On your own workbench, `--pii-output-allow rewritten-text`
+allows the server to return the rewritten text.
+
+Here is the same letter once more:
 
 ```turbo run pii
 text: Dear Sir, my servant left his shoes at the temple on Malabar Hill in Bombay. If you find them, please call +44 20 7946 0958 or write to fogg@example.com. The booking number is 4111 1111 1111 1112. You can charge the postage to card 4111 1111 1111 1111, or take it from IBAN GB82 WEST 1234 5698 7654 32. My passport number is 123456789. Phileas Fogg, 7 Savile Row, London
@@ -182,7 +187,8 @@ image: figures/pii-mask.webp
 
 Spaces stay, and so do characters such as + and @. You can still see
 that there was a phone number and an e-mail address, and even how long
-they were. The card keeps its last four digits, as on a receipt: Fogg can
+they were in bytes. Each byte of a masked letter gets a star, so
+the *ß* in *Lindenstraße* gets two. The card keeps its last four digits, as on a receipt: Fogg can
 tell which card it is. Keep those digits only where
 somebody needs them, because some companies ask for those four digits to
 check who is calling.
@@ -193,6 +199,7 @@ comes up twice, both places get `[CARD-1]`, and another card gets
 `[CARD-2]`. A language model can still follow which card a text is
 talking about, without ever seeing the number. The count starts again
 with every text, so `[CARD-1]` in the next letter can be another card.
+Where two pieces overlap, they share one placeholder.
 
 For the last frame the page sends the new text to the server once more,
 in a second call. The server finds nothing in it, and the score is 0. But

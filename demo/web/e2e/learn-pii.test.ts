@@ -167,8 +167,8 @@ test("each mask leaves what the lesson says of the letter", async () => {
   await onLesson(DESK, async (_page, { masked }) => {
     assert.equal(await mask(masked).inputValue(), "last-four");
     for (const [name, now, rule] of [
-      ["last-four", [...STARS.slice(0, 2), "**** **** **** 1111", ...STARS.slice(3)], "Every letter and digit of the PII becomes a star, but the last four digits of a card number stay."],
-      ["stars", STARS, "Every letter and digit of the PII becomes a star. Spaces stay, and so do characters such as + and @."],
+      ["last-four", [...STARS.slice(0, 2), "**** **** **** 1111", ...STARS.slice(3)], "Stars cover the letters and digits of the PII, but the last four digits of a card number stay."],
+      ["stars", STARS, "Stars cover the letters and digits of the PII. Spaces stay, and so do characters such as + and @."],
       ["placeholders", NAMED, "Each piece of PII becomes a placeholder: its kind and a number."],
     ] as [string, string[], string][]) {
       await mask(masked).selectOption(name);
@@ -333,6 +333,25 @@ test("what the lesson tells the reader to change has the effect that it says", a
     assert.deepEqual([await narrations(letter), await letter.locator(".turbo-answer table").count()], [["The text has 28 characters. The server reads it with a set of rules, and no model is needed.", "The rules find nothing in it, so the score is 0."], 0]);
     await answerTo(masked, "Az útlevelem száma 123456789");
     assert.deepEqual(await narrations(masked), ["The server finds nothing in the text, so it changes nothing."]);
+  });
+});
+
+test("one edit can cover several findings and one letter can take several stars", async () => {
+  await onLesson(DESK, async (page, { masked }) => {
+    await mask(masked).selectOption("placeholders");
+    await answerTo(masked, "http://foo:bar@example.com/123");
+    assert.equal(await letterOf(masked), "http://[URL-CREDENTIAL-1]/123");
+    assert.match((await narrations(masked))[1], /share one placeholder/);
+    await page.mouse.move(1, 1);
+    await picture(masked).focus();
+    for (let i = 0; i < 2; i++) {
+      await picture(masked).press("ArrowRight");
+      assert.match(await read(masked), /password in a web address.*e-mail address overlap.*together with “\[URL-CREDENTIAL-1\]”/);
+    }
+    await mask(masked).selectOption("stars");
+    await answerTo(masked, "Lindenstraße 5");
+    assert.equal(await letterOf(masked), "************* *");
+    assert.match((await narrations(masked))[1], /Each masked byte gets a star/);
   });
 });
 

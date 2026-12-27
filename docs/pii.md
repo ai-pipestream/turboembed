@@ -6,7 +6,7 @@ phone numbers, payment cards, IBANs, ABA routing numbers, network
 addresses, credentials, Bitcoin and Ethereum addresses, national
 identifiers, device identifiers, vehicle identification numbers, parcel
 tracking numbers, web addresses, passport numbers, US driver's licence
-and ZIP codes, and phone extensions. Each kind with a check digit or
+and ZIP codes, and phone extensions. Each kind with a check character or
 checksum is validated with it:
 
 | Type | Role |
@@ -195,10 +195,10 @@ labelled 4 everywhere; 0 is unspecified and refused.
 (`"labelled"`, `TURBO_PII_CONFIDENCE_LABELLED = 4`, `LABELLED(4)`) when a
 context label within the kind's word window names a format-only mention,
 `Checksum` (`"checksum"`, `TURBO_PII_CONFIDENCE_CHECKSUM = 2`, `CHECKSUM(2)`)
-when a check digit or checksum over the value passes without a context label,
+when a check character or checksum over the value passes without a context label,
 and `LabelledChecksum` (`"labelled-checksum"`,
 `TURBO_PII_CONFIDENCE_LABELLED_CHECKSUM = 3`, `LABELLED_CHECKSUM(3)`) when a
-context label names the kind and its check digit passes. The tier is
+context label names the kind and its checksum passes. The tier is
 never stored or set: `PiiConfidence::derive(facts)` reads it off the
 evidence, a passed `Checksum` fact and a `Label` fact being the two
 inputs of the table below, and nothing in detector policy reads the tier

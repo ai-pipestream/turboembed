@@ -204,8 +204,8 @@ function levelSays({ level }: Risk): string {
 }
 
 const RULE: Record<Masked["mask"], string> = {
-  stars: "Every letter and digit of the PII becomes a star. Spaces stay, and so do characters such as + and @.",
-  "last-four": "Every letter and digit of the PII becomes a star, but the last four digits of a card number stay.",
+  stars: "Stars cover the letters and digits of the PII. Spaces stay, and so do characters such as + and @.",
+  "last-four": "Stars cover the letters and digits of the PII, but the last four digits of a card number stay.",
   placeholders: "Each piece of PII becomes a placeholder: its kind and a number.",
 };
 
@@ -214,6 +214,7 @@ function repeated(doc: PiiDoc, { edits }: Masked): string {
   const first = edits.find((e) => edits.filter(({ now }) => now === e.now).length > 1);
   if (!first) return "";
   const n = edits.filter(({ now }) => now === first.now).length;
+  if (edits.some((e) => e.now === first.now && e.found.length > 1)) return ` ${first.now} stands in ${words(n)} places.`;
   return ` ${first.now} stands in ${words(n)} places, because the same ${one(doc.found[first.found[0]].kind)} was in ${n === 2 ? "both" : "each of them"}.`;
 }
 
@@ -227,10 +228,13 @@ function covered(doc: PiiDoc, { edits }: Masked): string {
 function masking(doc: PiiDoc, masked: Masked): Frame[] {
   const { found, risk } = doc;
   if (!found.length) return [{ stage: "found", says: ["The server finds nothing in the text, so it changes nothing."] }];
+  const overlap = masked.edits.some((e) => e.found.length > 1);
+  const rule = overlap && masked.mask === "placeholders" ? "Overlapping pieces share one placeholder." : RULE[masked.mask];
+  const bytes = masked.mask !== "placeholders" && masked.edits.some((e) => [...e.now].length > [...doc.text.slice(e.start, e.end)].length) ? " Each masked byte gets a star, so one letter can take several." : "";
   const again = masked.risk.kinds.length ? `It still finds ${listed(masked.risk.kinds.map((k) => some(k.kind, k.mentions)))}, and the score is ${points(masked.risk.score)}.` : "It finds nothing, and the score is 0.";
   return [
     { stage: "score", says: [`The server finds ${pieces(found.length)} in the text. The score is ${points(risk.score)}.`] },
-    { stage: "masked", says: [`${RULE[masked.mask]}${masked.mask === "placeholders" ? repeated(doc, masked) : masked.mask === "last-four" ? covered(doc, masked) : ""}`] },
+    { stage: "masked", says: [`${rule}${bytes}${masked.mask === "placeholders" ? repeated(doc, masked) : masked.mask === "last-four" ? covered(doc, masked) : ""}`] },
     { stage: "again", says: [`Now the server reads the new text. ${again}`] },
   ];
 }
@@ -249,6 +253,9 @@ export function foundReads(doc: PiiDoc, at: number): Sentence {
     "labelled-checksum": `${upper(itsCheck(f.kind, true))}, and ${label} is there too.`,
   };
   const edit = doc.masked?.edits.find((e) => e.found.includes(at));
+  if (edit && edit.found.length > 1) {
+    return say`In ${quoted(cut(doc.text, edit))}, ${theKinds(doc, edit.found)} overlap. The server replaces them together with ${quoted(edit.now)}.`;
+  }
   return say`${what} ${how[f.tier]}${edit ? ` It becomes ${quoted(edit.now.replace(/\s+/g, " "))}.` : ""}`;
 }
 
