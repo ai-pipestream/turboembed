@@ -134,12 +134,14 @@ impl Learn {
 
     /// Create private directories and refuse a name left by another start.
     pub fn prepare(&self) -> Result<(), String> {
-        let mut builder = std::fs::DirBuilder::new();
+        let builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let builder = {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
+            let mut private = builder;
+            private.mode(0o700);
+            private
+        };
         for dir in std::iter::once(&self.root).chain(&self.directories) {
             builder.create(dir).map_err(|e| format!("--learn: creating {}: {e}", dir.display()))?;
         }

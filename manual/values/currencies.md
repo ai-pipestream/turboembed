@@ -24,11 +24,10 @@ image: figures/money-sign.webp
 
 You need a workbench.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. This lesson needs no model. The command below
-keeps the one from the first lesson. If yours isn't running yet, make the model folder as
-shown there, and start the server with
-[the command further down](#the-rate-of-the-day). It also gives the
-server the exchange rates for the second half.
+how to start one. This lesson needs no model. You can keep the one
+from the first lesson. If your server isn't running yet, use
+[one of the commands further down](#the-rate-of-the-day). Both give
+the server the exchange rates for the second half.
 
 The report is
 [Australia announces levy bill to offset cost of Queensland floods](https://en.wikinews.org/wiki/Australia_announces_levy_bill_to_offset_cost_of_Queensland_floods)
@@ -135,9 +134,16 @@ The server reads the rates from a file that you give it when it starts.
 There is a small one for this lesson, with six days and nine currencies
 from the
 [rates of the ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
-If your server is running without that file, stop it first. Then start
-it at the repository root with this command, which has one more line than
-the one in "Your first call":
+If your server is running without that file, stop it first. Then
+start it at the repository root. If you used `--learn` in "Your first
+call", add the file like this:
+
+```sh
+cargo run --release -p turbo-kserve -- --learn --exchange-rates examples/manual/ecb-rates.csv
+```
+
+If you made the model folder in "Your first call", use the command
+for that bundle with one more line:
 
 ```sh
 cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
