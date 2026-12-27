@@ -80,16 +80,16 @@ async fn a_lesson_reads_with_no_script_run_and_no_server() {
     assert_eq!((lesson.status, lesson.kind.as_str()), (200, HTML));
     let text = &lesson.text;
     assert!(text.contains("<h1 id=\"your-first-call\">Your first call</h1>"), "{text}");
-    let exercise = text.find("id=\"compare-two-sentences\"").expect("browser exercise");
+    let exercise = text.find("<figure class=\"turbo-block\"").expect("browser exercise");
+    let scores = text.find("id=\"read-the-scores\"").expect("how to read the scores");
     let setup = text.find("id=\"start-a-local-workbench\"").expect("local setup");
     let rpc = text.find("grpcurl -plaintext").expect("optional command line example");
-    assert!(exercise < setup && setup < rpc);
+    assert!(exercise < scores && scores < setup && setup < rpc);
     assert!(text.contains("href=\"#start-a-local-workbench\""));
     assert!(text.contains("--workbench-listen 127.0.0.1:8080"));
     assert!(text.contains("data-need-kind=\"task\" data-need-name=\"embed\""), "what the lesson needs");
     // The live block is a figure that already says what it would run.
-    let block = text.find("<figure class=\"turbo-block\"").expect("the run block");
-    let block = &text[block..block + text[block..].find("</figure>").unwrap()];
+    let block = &text[exercise..exercise + text[exercise..].find("</figure>").unwrap()];
     assert!(block.contains("data-turbo-kind=\"run\"") && block.contains("data-turbo-name=\"embed\""), "{block}");
     assert!(block.contains("turbo-fallback") && block.contains("The cat sat on the mat."), "{block}");
     // All of that is in the page as served. The one script it names is
