@@ -337,6 +337,10 @@ test("with scripts off a lesson reads the same and shows what its block would se
     const fallback = page.locator("figure.turbo-block .turbo-fallback");
     assert.equal(await fallback.isVisible(), true);
     assert.match((await fallback.textContent()) ?? "", /turbo run embed\ntext: The cat sat on the mat\./);
+    const image = fallback.locator("img");
+    assert.equal(await image.isVisible(), true);
+    assert.match((await image.getAttribute("alt")) ?? "", /potion-base-8M.*0\.400.*1\.000/);
+    assert.ok(await image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0));
     // The block as a Rust program, closed under what the block would send, with its command.
     const example = page.locator("figure.turbo-block > details.turbo-example");
     assert.equal(await example.locator("summary").textContent(), "The same call in Rust");
@@ -584,6 +588,11 @@ test("Your first call says what its block shows, on the model the lesson names",
     assert.ok((await alpha(1)) < 0.1 && (await alpha(0)) > 0.8, `shades ${await alpha(1)} and ${await alpha(0)}`);
     // The command follows the reader's text, and a text with an apostrophe reaches the program whole.
     assert.equal((await typed((await shown.textContent()) ?? "", stack.grpc)).split("\n")[1], `1.000  ${apart}`);
+    // Reversing the roles changes the meaning but keeps the same bag of words.
+    await block.locator("textarea").fill("The cat sat on the mat.\nThe mat sat on the cat.");
+    await block.locator("button.turbo-run").click();
+    await block.locator("table.turbo-matrix").waitFor();
+    assert.deepEqual(await cells(page), [["1.000", "1.000"], ["1.000", "1.000"]]);
     await block.locator("textarea").fill("The cat's mat.");
     assert.equal((await shown.textContent()) ?? "", "cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.'");
     assert.equal(await typed((await shown.textContent()) ?? "", stack.grpc), "potion-base-8M: 1 vector of 256 numbers\n1.000\n");

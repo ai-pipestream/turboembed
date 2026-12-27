@@ -30,11 +30,12 @@ Click **Run**.
 ```turbo run embed
 text: The cat sat on the mat.
 text: A kitten rested on the rug.
-caption: Compare the cat sentence with the kitten sentence in the first row, second column.
+image: figures/first-call.png
+caption: With potion-base-8M, the cat and kitten sentences score 0.400 together and 1.000 each against itself.
 ```
 
-This page shows the sentences as text until the workbench can run
-them. Open the lesson in the workbench to click **Run**. You can also
+If you see a picture of the scores instead of a **Run** button, open
+the lesson in the workbench with JavaScript on. You can also
 paste the sentences into the **Embed** tab, one per line, and click
 **Embed**.
 
@@ -49,8 +50,9 @@ can give different scores.
 | 2. Kitten | 0.400 | 1.000 |
 
 Each cell shows **cosine similarity**, a measure of how closely two
-vectors point in the same direction. A score of 1 means they point the
-same way. A score near 0 means they point roughly at right angles.
+vectors point in the same direction. Scores range from -1 to 1. At 1
+the vectors point the same way, at 0 they point at right angles, and
+at -1 they point in opposite directions.
 
 Read across the first row. The first score is 1 because you're comparing
 the cat sentence with itself. That's why you see 1 down the diagonal.
