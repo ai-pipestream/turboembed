@@ -3,6 +3,7 @@ revision 1
 source bf8b056651a2c21b8d2565580b8569da283cab23
 sha256 246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb
 device CPU FP32
+request-response-sha256 f77fee22fc70f99bf3d2f77a0077f93f73968c4ee71eda3271d84e71ef9a5d9d 8925a107c66e4ef3eae883634dfdfc7cf9a1130541991e0c65b8ec568b48095e
 server dcb47c553a31ddbbe6e889c0235a310cbbc1a434
 block centroids
 example sea: The steamer Mongolia crossed the Red Sea to Aden.

@@ -3,7 +3,8 @@ revision 1
 source bf8b056651a2c21b8d2565580b8569da283cab23
 sha256 246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb
 device CPU FP32
-server e64945a4ac9763ff7ea81b2498d1afe4982f8afb
+request-response-sha256 114dd8855e3f4165e20f340e6581476633b5298e5c232790930eefd7e13ec620 fd039d318e4fe67ca2f0d134b464b546526791a298123d89c9eaa3146847c21a
+server dcb47c553a31ddbbe6e889c0235a310cbbc1a434
 block embed
 text The steamer reached the port at dawn.
 text The ship arrived in the harbour at sunrise.

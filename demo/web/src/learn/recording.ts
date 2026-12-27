@@ -1,6 +1,7 @@
 // Shared checks for the unary CPU embedding recording and its replay.
-import { fromBinary, isMessage } from "@bufbuild/protobuf";
+import { fromBinary, isMessage, toBinary } from "@bufbuild/protobuf";
 import { ModelInferRequestSchema, ModelInferResponseSchema } from "../gen/open_inference_grpc_pb.js";
+import { Sha256 } from "../sha256.js";
 import { vectorsOf } from "../vectors.js";
 import { settingsOf, type Clients, type Context } from "./contract.js";
 import { requireDirections } from "./directions.js";
@@ -31,8 +32,13 @@ export function exercise(name: string, values: Record<string, string[]>) {
   if (!isMessage(request, ModelInferRequestSchema)) throw new Error("Expected a ModelInfer request.");
   const count = request.inputs[0]?.contents?.bytesContents.length;
   if (!count) throw new Error("No text to embed.");
+  const requestId = new Sha256().update(toBinary(ModelInferRequestSchema, request)).hex();
   return {
     request,
+    // Keep a valid response for a different set of sentences out of this figure.
+    pair(data: Uint8Array) {
+      return requestId + " " + new Sha256().update(data).hex();
+    },
     decode(data: Uint8Array) {
       if (!data.length || data.length > LIMIT) throw new Error("Invalid recording size.");
       const reply = fromBinary(ModelInferResponseSchema, data);

@@ -3,6 +3,9 @@ import { el } from "../dom.js";
 import { settingsOf } from "./contract.js";
 import { exercise, MODEL, supported } from "./recording.js";
 
+// Export embeds the checked request and response digests in this script.
+declare const RECORDED_PAIRS: readonly string[];
+
 async function recorded(index: number): Promise<Uint8Array> {
   const response = await fetch(`./embedding-${index}.pb`, { redirect: "error", mode: "same-origin" });
   if (!response.ok) throw new Error("The recording is unavailable.");
@@ -24,7 +27,9 @@ document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach(
   run.addEventListener("click", async () => {
     run.disabled = true;
     try {
-      lesson.draw(answer, await recorded(i + 1));
+      const data = await recorded(i + 1);
+      if (!RECORDED_PAIRS.includes(lesson.pair(data))) throw new Error("The recording does not match this request.");
+      lesson.draw(answer, data);
       block.dataset.turboLive = "on";
     } catch (e) {
       block.dataset.turboLive = "off";
