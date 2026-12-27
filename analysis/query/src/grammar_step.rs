@@ -221,6 +221,39 @@ fn at_origin(found: &Quantities, origin: &[u32]) -> Quantities {
     placed
 }
 
+/// Merge rates written with non-ASCII digits into the original layer in
+/// source order. The complete rate replaces any partial reading at that
+/// position. As in the scanner, a single amount uses one digit block.
+fn with_folded_rates(text: &str, original: Money, folded: &Money, origin: &[u32]) -> Money {
+    let mut out = Money::new(original.spans.view());
+    let mut unchanged = original.spans.iter().peekable();
+    let copy = |out: &mut Money, ix| {
+        out.push_with_per(original.get(ix), original.per(ix).unwrap_or_default());
+    };
+    for (ix, sp) in folded.spans.iter() {
+        let Some(per) = folded.per(ix) else { continue };
+        let span = Span::new(origin[sp.start as usize], origin[sp.end as usize]);
+        let raw = &text[span.range()];
+        let mut zeros = raw.chars().filter_map(|c| turbo_unicode::java::digit(c).map(|d| c as u32 - u32::from(d)));
+        let Some(zero) = zeros.next() else { continue };
+        if zero == u32::from(b'0') || !raw.contains('$') || zeros.any(|z| z != zero) {
+            continue;
+        }
+        while let Some((j, prior)) = unchanged.next_if(|(_, s)| s.start < span.end) {
+            if prior.end <= span.start {
+                copy(&mut out, j);
+            }
+        }
+        let mut m = folded.get(ix);
+        m.span = span;
+        out.push_with_per(m, per);
+    }
+    for (ix, _) in unchanged {
+        copy(&mut out, ix);
+    }
+    out
+}
+
 /// The oldest age a query's `age N` or `aged N` states. Past it the
 /// number is something else (`age 2024 report`) and keeps its own reading.
 const OLDEST_AGE: f64 = 150.0;
@@ -306,26 +339,8 @@ impl Annotator for QueryGrammarAnnotator {
         if let Some((twin, origin)) = ascii_digits(view.text()) {
             let (amounts, folded) = inner.find_quantities_and_money(&twin, view.id())?;
             quantities = at_origin(&amounts, &origin);
-            // Recover the denominator of a price with non-ASCII digits.
-            // Keep the original byte range and require a single decimal
-            // digit block, just as in the numeric scanner.
             if full && twin.contains('$') {
-                for (ix, sp) in folded.spans.iter() {
-                    let Some(per) = folded.per(ix) else { continue };
-                    let span = Span::new(origin[sp.start as usize], origin[sp.end as usize]);
-                    let raw = &view.text()[span.range()];
-                    let mut zeros =
-                        raw.chars().filter_map(|c| turbo_unicode::java::digit(c).map(|d| c as u32 - u32::from(d)));
-                    if raw.contains('$')
-                        && let Some(z) = zeros.next()
-                        && z != u32::from(b'0')
-                        && zeros.all(|v| v == z)
-                    {
-                        let mut m = folded.get(ix);
-                        m.span = span;
-                        money.push_with_per(m, per);
-                    }
-                }
+                money = with_folded_rates(view.text(), money, &folded, &origin);
             }
         }
         Ok((numbers, query_quantities(view.text(), quantities, self.grammar, full), ordinals, money))
