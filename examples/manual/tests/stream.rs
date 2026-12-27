@@ -16,6 +16,10 @@ use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
 
+#[path = "stream/columns.rs"]
+mod columns;
+use columns::columns;
+
 // An example is a program: its `main` is not called here, its `run` is.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/stream.rs"]
@@ -79,36 +83,6 @@ fn events(out: &str) -> Vec<Line> {
     assert_eq!(lines[2], "    ms   #  event         step                          stage  run ms  wrote", "{out}");
     assert_eq!(lines[2], heads());
     columns(&lines[3..])
-}
-
-/// Event lines up to the first blank one, each held to its columns: the
-/// time, the number, the stage and the run time right-aligned, the event
-/// and the step left-aligned, two spaces apart, with no spaces at the end.
-fn columns(lines: &[&str]) -> Vec<Line> {
-    let mut read = Vec::new();
-    for line in lines.iter().take_while(|l| !l.is_empty()) {
-        assert_eq!(line.trim_end(), *line, "a trailing space: {line:?}");
-        let cell = |from: usize, to: usize| line.get(from..to.min(line.len())).unwrap_or("");
-        let ms = cell(0, 6);
-        assert_eq!(ms.len(), 6, "the time in {line:?}");
-        let ms = ms.trim_start().parse().unwrap_or_else(|_| panic!("the time in {line:?}"));
-        assert_eq!(&line[6..8], "  ", "{line:?}");
-        let sequence = cell(8, 10).trim_start().parse().unwrap_or_else(|_| panic!("the number in {line:?}"));
-        let event = cell(12, 24).trim_end().to_owned();
-        let (mut step, mut stage, mut ran, mut wrote) = (cell(26, line.len()).to_owned(), None, None, String::new());
-        if event == "layers_ready" || event == "step_failed" {
-            step = cell(26, 54).trim_end().to_owned();
-            assert!(!step.contains(' '), "{line:?}");
-            stage = Some(cell(56, 61).trim_start().parse().unwrap_or_else(|_| panic!("the stage in {line:?}")));
-            let time = cell(63, 69).trim_start();
-            let decimals = time.split_once('.').map(|(_, d)| d.len());
-            assert!(time.parse::<f64>().is_ok() && decimals == Some(1), "the run time in {line:?}");
-            ran = Some(time.to_owned());
-            wrote = cell(71, line.len()).to_owned();
-        }
-        read.push(Line { ms, sequence, event, step, stage, ran, wrote });
-    }
-    read
 }
 
 /// The steps of the profile `default-v1`, as `Capabilities` lists them.
