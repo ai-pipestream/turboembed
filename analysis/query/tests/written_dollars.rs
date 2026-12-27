@@ -104,6 +104,14 @@ fn product_codes_are_not_dollar_prices() {
         "jobs under $US1e２",
         "jobs under minus $A1 ２００",
         "jobs under minus $A40 and 5０ cents",
+        "jobs under minus $A40 AND 5０ CENTS",
+        "jobs under minus $A40 And 5０ cents",
+        "jobs under minus $A40 and 5０ Cents",
+        "jobs under minus $A1 200 ０００",
+        "jobs under minus $A1 200.５５",
+        "jobs under minus $A1 200 and 5０ cents",
+        "jobs under minus $A1,200 And 5０ cents",
+        "jobs under minus $A1'200 and 5０ cents",
         "jobs under $A1’２00",
         "jobs under $A40.５０ per hour",
         "jobs under $US４０.50",
@@ -351,5 +359,31 @@ fn an_invalid_mixed_numeral_leaves_the_other_prices_alone() {
             .map(|f| f.surface.as_str())
             .collect();
         assert_eq!(other, surfaces, "{text}");
+    }
+}
+
+#[test]
+fn a_following_count_is_separate_from_a_decimal_price_or_another_unit() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (surface, other, value) in [
+        ("minus $A40", "and 5０ centimeters", -40.0),
+        ("minus $A1.40", "２００ novels", -1.4),
+        ("$US40.50", "２００ pages", 40.5),
+        ("$US４０.５０", "200 pages", 40.5),
+        ("$US40.50", "２００ USD", 40.5),
+    ] {
+        let text = format!("books under {surface} {other}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        let price =
+            plan.filters.iter().find(|f| &text[f.value_span.range()] == surface).unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(price.comparison, QueryComparisonOp::Lt, "{text}");
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &price.payload else { panic!("{text}") };
+        assert_eq!(*amount_f64, value, "{text}");
+        assert!(
+            plain.filters.iter().any(|f| f.surface == surface && f.kind == FilterKind::Money(raw.clone())),
+            "{text}"
+        );
     }
 }
