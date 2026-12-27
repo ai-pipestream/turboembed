@@ -432,6 +432,12 @@ jobs:
           cargo run --locked -q -p turbo-manual -- record --embeddings --check
           cargo run --locked -q -p turbo-manual -- export --recorded-embeddings "$RUNNER_TEMP/recorded" --base /book/
           node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
+      - uses: actions/upload-artifact@v4
+        if: steps.page.outputs.run && github.event_name == 'pull_request'
+        with:
+          name: manual-${{ github.sha }}
+          path: ${{ runner.temp }}/recorded
+          if-no-files-found: error
       # The lessons of the manual are written about real models, so the
       # browser run checks what a lesson says on the model the lesson
       # names (demo/web/e2e/learn*.test.ts, docs/manual.md). Each model is

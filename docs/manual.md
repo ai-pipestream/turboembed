@@ -884,6 +884,16 @@ path. It uses the same pinned web packages as the workbench. After
 installing Playwright's Chromium, run the offline browser check with
 `node demo/web/record/check.mjs out` for the example above.
 
+The **manual** workflow saves this folder as an Actions artifact on
+each push to main and each release tag starting with `v`. It also runs
+on changes to the recorder on stacked branches. On a ready pull request
+into main, look for the artifact in **ci** when it tests the page.
+Download `manual-<commit>`, unpack the archive in an empty `book`
+directory and serve its parent. For example, run
+`python3 -m http.server 8000 --bind 127.0.0.1` in the parent and open
+`http://127.0.0.1:8000/book/`. These previews contain the three
+recorded exercises above. Building the archive publishes no website.
+
 ### Refresh the embedding answers
 
 Start the default server with `--learn` from a clean, known commit.
