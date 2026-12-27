@@ -151,23 +151,28 @@ when its answer is back. Where the train is in between is drawn, not
 measured. The page also makes one call at a time, so that no copy has to
 wait for the other, and every round starts with another copy.
 
-No two round trips take the same time, so a single one tells you little.
-The **median** is the middle of a copy's twenty: half of them took less
-time, and half took more. Your times will differ from the ones pictured
-here: our computer was running other programs as well.
+The same trip can take a different time each round. To find the
+**median**, put a copy's twenty times in order and average the two
+in the middle. Your times will differ from the ones pictured here.
 
-So which copy is faster? This page can't tell. Each one is back first in
-about half of the rounds, as if you had tossed a coin. With 20 rounds the
-page calls it a difference when one copy wins at least 15. A coin comes
-out that one-sided about once in 24 tries, so if it happens to you, run
-it again before you believe it. Some browsers, such as Firefox and
-Safari, let a page measure whole milliseconds only. Many rounds are a tie
-then, and a tie counts for neither copy.
+So which copy is faster? In the picture each is back first in about
+half the rounds, as if you had tossed a coin. The page uses the
+**sign test**. It counts the rounds with a winner and asks how often
+a fair coin would come out at least that far to either side. With
+20 rounds and no ties the page calls it a difference when one copy
+wins at least 15. A coin comes out that one-sided about once in 24
+tries. Run it again before you believe it.
 
-The reason is that you timed the trip and not the model. The model needs
-only microseconds for the sentence, and the round trip takes a thousand
-of them or more. Nearly all of that is the browser and the server passing
-messages along.
+A browser's clock can give two trips the same time. Leave those
+rounds out of the test. Say that 14 rounds were ties and the same
+copy won the other 6. Now you need only 6 tosses. All heads or all
+tails accounts for 2 of the 64 possible results. That's less than
+one chance in 20, the cutoff the page uses. If all 20 rounds tie,
+there's nothing to test.
+
+Remember what you timed. The model may need only microseconds for
+the sentence. The round trip also includes passing the messages
+between the browser and the server.
 
 ### Measure the model alone
 

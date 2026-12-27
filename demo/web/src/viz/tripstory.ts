@@ -58,7 +58,7 @@ export function chance(n: number, k: number): number {
   return Math.min(1, (2 * sum) / 2 ** n);
 }
 
-/** Below this a coin is not the reason: it would be as one-sided in one try of twenty. */
+/** The cutoff for the two-sided sign test on rounds with a winner. */
 const SURE = 0.05;
 
 /** In how many rounds a copy was back before the first one, after it, and in the same time. */
@@ -128,11 +128,11 @@ const rounds = (doc: TripDoc): number => doc.copies[0].ms.length;
 function compared(doc: TripDoc, copy: number): Sentence {
   const { before, after, same, sure } = versus(doc, copy);
   const [first, other, n] = [code(doc.copies[0].name), code(doc.copies[copy].name), rounds(doc)];
-  if (same === n) return say`${other} and ${first} took the same time in all ${String(n)} rounds, as far as this browser's clock can tell.`;
+  if (same === n) return say`${other} and ${first} took the same time in all ${String(n)} rounds, as far as this browser's clock can tell. No round had a winner.`;
   const late = sure && after > before;
   const [k, side] = late ? [after, "after"] : [before, "before"];
   const often = k === n ? `all ${n} rounds` : `${k} of ${n} rounds${k ? `, the ${late ? "empty" : "filled"} squares` : ""}`;
-  const ties = same ? `, and in ${words(same)} they took the same time` : "";
+  const ties = same ? `, and in ${words(same)} they took the same time. The sign test counts ${n - same} ${n - same === 1 ? "round" : "rounds"}` : "";
   const coin = sure ? "A tossed coin hardly ever does that." : "A tossed coin can do that too, so these round trips don't tell the two copies apart.";
   return say`${other} was back ${side} ${first} in ${often}${ties}. ${coin}`;
 }
