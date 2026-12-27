@@ -863,13 +863,16 @@ block shows its fallback.
 
 To replay the nine CPU embedding calls from **Your first call**,
 **Embeddings and similarity**, **Centroids** and **Clients and integration**,
-and the six exercises in **The currency behind a dollar sign** on a static site, build from the repository root with Node and the web
+the two exercises in **Numbers, dates, money and quantities** and the six in
+**The currency behind a dollar sign** on a static site, build from
+the repository root with Node and the web
 dependencies installed. Use an empty output folder.
 
 ```sh
 npm ci --prefix demo/web --ignore-scripts
 cargo run -p turbo-manual -- record --embeddings --check
 cargo run -p turbo-manual -- record --money --check
+cargo run -p turbo-manual -- record --values --check
 cargo run -p turbo-manual -- export --recorded out --base /book/
 ```
 
@@ -922,6 +925,22 @@ server's binary ModelInfer reply and is limited to 64 KiB. Run the
 offline checks before committing. Explain why any answer changed.
 Request timing and the order of protobuf map entries can vary between
 runs even when all the vectors agree.
+
+### Refresh the ledger and calendar
+
+Use the local workbench with the default query settings. Neither
+exercise needs a model. As with the embeddings, supply the commit
+that built the server. From that checkout, run
+
+```sh
+cargo run -p turbo-manual -- record --values --server http://127.0.0.1:8080 --server-commit "$(git rev-parse HEAD)"
+cargo run -p turbo-manual -- record --values --check
+```
+
+The ledger records a single stream in the format below. The calendar
+records a binary `AnalyzeQueryResponse`. Its request includes the
+lesson's reference day, 2 October 1872. In the static book the 80 days
+always end on 21 December 1872.
 
 ### Refresh the currency answers
 

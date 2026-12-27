@@ -269,6 +269,9 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-manual record --values` adds the ledger and calendar to the
+  offline exercises in the static manual (#4416).
+
 - `turbo-manual record --money` saves the six currency exercises.
   `export --recorded` includes them alongside the nine CPU embedding
   exercises in the offline book (#4416).

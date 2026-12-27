@@ -1,6 +1,9 @@
 import { toBinary } from "@bufbuild/protobuf";
 import { AnalyzeProgressiveEventSchema, type AnalyzePipelineRequest } from "../src/gen/turbo_analysis_pb.js";
-import { currencyExercise, MAX_STREAM } from "../src/learn/recorded-money.js";
+import { MAX_STREAM } from "../src/learn/recorded-events.js";
+import { ledgerExercise, calendarExercise } from "../src/learn/recorded-values.js";
+import { AnalyzeQueryResponseSchema, type AnalyzeQueryRequest } from "../src/gen/turbo_analyze_query_pb.js";
+import { currencyExercise } from "../src/learn/recorded-money.js";
 import { settingsOf } from "../src/learn/contract.js";
 
 import { createClient } from "@connectrpc/connect";
@@ -49,16 +52,29 @@ export async function capture(baseUrl: string) {
   };
 }
 
-export function currency(values: Record<string, string[]>) {
-  return currencyExercise(settingsOf([], values));
+export function rules(name: string, values: Record<string, string[]>) {
+  const settings = settingsOf([], values);
+  if (name === "values") return ledgerExercise(settings);
+  if (name === "filters") return calendarExercise(settings);
+  if (name === "money") return currencyExercise(settings);
+  throw Error("Unknown rule exercise.");
 }
 
-export async function events(baseUrl: string, requests: AnalyzePipelineRequest[]) {
+function analysisClient(baseUrl: string) {
   const transport = createConnectTransport({
     baseUrl, useBinaryFormat: true, useHttpGet: false,
     fetch: (input, init) => globalThis.fetch(input, { ...init, redirect: "error" }),
   });
-  const client = createClient(AnalysisService, transport);
+  return createClient(AnalysisService, transport);
+}
+
+export async function filters(baseUrl: string, query: AnalyzeQueryRequest) {
+  const answer = await analysisClient(baseUrl).analyzeQuery(query, { timeoutMs: 15000 });
+  return toBinary(AnalyzeQueryResponseSchema, answer);
+}
+
+export async function events(baseUrl: string, requests: AnalyzePipelineRequest[]) {
+  const client = analysisClient(baseUrl);
   const frames = new Uint8Array(MAX_STREAM);
   const view = new DataView(frames.buffer);
   let at = 0;
