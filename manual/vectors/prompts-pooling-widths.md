@@ -107,28 +107,15 @@ passages that lost the very words that tell them apart.
 Use a new local import of
 [Snowflake's arctic-embed-m-v1.5](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5).
 The run above used revision `e58a8f756156a1293d763f17e3aae643474e9b8a` on the CPU.
-Download the [checkpoint files at that revision](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/tree/e58a8f756156a1293d763f17e3aae643474e9b8a)
-into `arctic` at the repository root. Take the tokenizer and configuration
-files, including `1_Pooling`, and `model.safetensors`. The source and
-commit flags record where the files came from. They do not fetch them.
+From the repository root, give the setup script a directory for
+the [checkpoint files](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/tree/e58a8f756156a1293d763f17e3aae643474e9b8a)
+and a new directory for the bundle. It downloads about 436 MB,
+checks the files, imports the model with its prompt and declares
+256 as the shorter width from the model card. Then it verifies the
+bundle. Use the same name for the model when you start the workbench.
 
 ```sh
-cargo run --release -p turbo-bundle -- import \
-  --id snowflake-arctic-embed-m-v1.5 --license Apache-2.0 \
-  --source https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5 \
-  --commit e58a8f756156a1293d763f17e3aae643474e9b8a \
-  --pooling cls --normalize l2 \
-  --prefix-query 'Represent this sentence for searching relevant passages: ' \
-  arctic snowflake-arctic-embed-m-v1.5
-```
-
-The importer doesn't read the model card. In this new local bundle's
-`manifest.json`, add `output_dims` to `embed` with the list `[256]`.
-That width comes from the model card. Leave `dim` at 768. Check the
-bundle and start a workbench:
-
-```sh
-cargo run --release -p turbo-bundle -- verify snowflake-arctic-embed-m-v1.5
+bash scripts/lesson-widths.sh arctic snowflake-arctic-embed-m-v1.5
 cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --listen 127.0.0.1:8081 --workbench-listen 127.0.0.1:8080 \
   --model bundle=snowflake-arctic-embed-m-v1.5,device=cpu,sessions=1
