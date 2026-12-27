@@ -197,11 +197,11 @@ test("the cards the lesson does not have: a model for research only, whose insta
       const local = card(block, "tiny-research-only");
       await goButton(local).click();
       assert.deepEqual(await terms(local).locator(".ms-know-lines li").allTextContents(), [
-        "Not for commercial use. Many of these terms allow research only: read them at the address below.",
+        "Local only. Check the publisher's terms or the non-commercial licence below. Keep the files and any model you train on them on your machine.",
         "This is our reading. The licence's own text is what counts.",
         "It learned from A test corpus under research-only terms, which is under LicenseRef-RestrictedPublic.",
       ]);
-      LESSON.says("If you agree, the server fetches such a model from its publisher and it stays on your machine: you don't build it into something you sell, and you don't pass it on.");
+      LESSON.says("TurboEmbed keeps them on your machine and does not ship models you train on them.");
       // The page has no copy of these terms: their address stands in the text's place.
       assert.equal(await terms(local).locator(".ms-legal").count(), 0);
       const address = "https://127.0.0.1:9/tiny-research-only/terms";

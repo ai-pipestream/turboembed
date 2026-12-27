@@ -8791,7 +8791,7 @@ var init_licences = __esm({
       CLASS_SHARE_ALIKE: "Share-alike: you may use it, and what you share that is built from it carries the same licence. This project does not redistribute it.",
       CLASS_LGPL: "LGPL: you may use it; changes to it that you distribute are released under the LGPL.",
       CLASS_GPL: "GPL: software you distribute that includes it is released under the GPL.",
-      CLASS_LOCAL_ONLY: "Local only: restricted or non-commercial terms. It is fetched only from its publisher, stays on this machine, and no model trained on it is shipped. Not for commercial use."
+      CLASS_LOCAL_ONLY: "Local only. Check the publisher's terms or the non-commercial licence. The catalog fetches the files from the publisher and keeps them on this machine."
     };
   }
 });
@@ -25183,7 +25183,7 @@ function sameTerms(a2, b) {
 var PLAIN = {
   open: "Use it for anything, at work too. If you pass it on, keep its licence with it and say where it came from.",
   alike: "Use it for anything, at work too. If you pass on the model, or something you built from it, that goes out under the same licence, names its source and says what you changed.",
-  local: "Not for commercial use. Many of these terms allow research only: read them at the address below.",
+  local: "Local only. Check the publisher's terms or the non-commercial licence below. Keep the files and any model you train on them on your machine.",
   other: "Read the terms at the address below before you use it."
 };
 var KNOW = "What to know";

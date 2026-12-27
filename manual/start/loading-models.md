@@ -6,18 +6,8 @@ time: 15 min, plus the downloads
 
 # Loading models
 
-"Your first call" ran on one small model that you packaged by hand. A
-server can also fetch models itself, from a catalog: a list of models
-with their sizes and licences. This page installs four of them. Each
-has a card that says what the model does, how big it is and what its
-licence asks of you. You click, and the server downloads the files,
-checks every byte, loads the model and runs it on three sentences, so
-you can see what you got.
-
-The page needs a server that was started with a model catalog. If
-yours was started the way "Your first call" shows, stop it (Ctrl+C in
-its terminal), [start it with a catalog](#start-a-server-with-a-catalog)
-and come back. Click **Run**.
+What can the server find before you download a single model? Click
+**Run**. To install models, [start a server with a catalog](#start-a-server-with-a-catalog).
 
 ```turbo run models
 text: Phileas Fogg left London on 2 October 1872 with his servant Passepartout. He had bet £20,000 that he would be back in eighty days. In Bombay they boarded the train for Calcutta, and Fix, the detective, was still waiting for a warrant.
@@ -65,6 +55,12 @@ server can run GLiNER, and the catalog has it, but only as its authors
 publish it. It has to be converted before a server can load it, so it
 has no card on this page.
 [Native GLiNER span extraction](../../docs/gliner.md) has the steps.
+
+In "Your first call" you packaged a model by hand. The server can
+also fetch one from a catalog, a list of models with their sizes
+and licences. If you see a notice about buttons you can't use,
+[start a server with a catalog](#start-a-server-with-a-catalog)
+and click **Run** again.
 
 Under that card are four more, one for each model:
 
@@ -223,14 +219,13 @@ The catalog has three kinds of model.
   If you pass on the model, or something you built from it, that goes
   out under the same licence, names its source and says what you
   changed. The last two cards here are of this kind.
-- **Not for commercial use.** Some models learned from data whose
-  owner does not allow commercial use, and many of those terms allow
-  research only. If you agree, the server fetches such a model from
-  its publisher and it stays on your machine: you don't build it into
-  something you sell, and you don't pass it on. These terms differ
-  from one model to the next, so read them at the address on the card
-  before you agree. None of the four here is of this kind. The catalog
-  has 11 of them.
+- **Local only.** The catalog puts two kinds of material here. Some
+  publishers have their own terms, which you read and accept for that
+  source. Other entries have a non-commercial licence. In both cases
+  the server fetches the files from the publisher after you agree.
+  TurboEmbed keeps them on your machine and does not ship models you
+  train on them. Read the terms on the card before you agree.
+  None of the four here is of this kind. The catalog has 11 of them.
 
 These are our short summaries of the licences, written so that you know
 what you are agreeing to, and each card says so. The licence's own text
@@ -328,9 +323,13 @@ model's folder is.
 
 ## Start a server with a catalog
 
-Skip this section if **Run** above showed you the cards with their
-buttons. You need what "Your first call" needs: a checkout of the
-TurboEmbed repository, Rust with Cargo and an internet connection.
+Skip this section if you can already install and load models. Seeing
+the cards alone is not enough. A server can show its catalog with the
+**Install** button switched off.
+
+You need a checkout of the TurboEmbed repository, Rust with Cargo and
+an internet connection. If you started a server for "Your first call",
+stop it with Ctrl+C in its terminal before you use the same ports.
 
 From the repository root:
 
