@@ -41,6 +41,7 @@ test("search explains both joins and cleans up after a stopped upload", { skip: 
       const drop = calls(page, service + "DeleteIndex");
       await shownCommand(block);
       const panel = block.locator("details.turbo-call");
+      await panel.locator(".turbo-fields").waitFor();
       const name = (await panel.innerText()).match(/lesson-[a-f0-9]{32}/)![0];
       await run(block, ".search-lesson");
       assert.ok((await block.locator(".search-lesson").innerText()).includes(name));
