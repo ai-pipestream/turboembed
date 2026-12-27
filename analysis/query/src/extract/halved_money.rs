@@ -39,7 +39,7 @@ fn is_whole_numeral(word: &str) -> bool {
                 return false;
             }
             count += 1;
-        } else if matches!(c, ',' | '.' | ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}')
+        } else if matches!(c, ',' | '.' | ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}' | '\'' | '’' | '\u{66c}' | '，')
             && count > 0
             && *separator.get_or_insert(c) == c
         {
