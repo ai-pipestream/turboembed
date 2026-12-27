@@ -861,11 +861,12 @@ block shows its fallback.
 
 ## Recorded exercises
 
-Readers of the static book can replay 21 exercises without a server.
+Readers of the static book can replay 25 exercises without a server.
 
 - Nine embedding calls in **Your first call**, **Embeddings and
   similarity**, **Centroids** and **Clients and integration**.
 - Two exercises in **Views and offsets** and two in **Normalization**.
+- The four stem searches in **Stemming, lemmas and stopwords**.
 - Two in **Numbers, dates, money and quantities**.
 - Six in **The currency behind a dollar sign**.
 
@@ -931,7 +932,7 @@ offline checks before committing. Explain why any answer changed.
 Request timing and the order of protobuf map entries can vary between
 runs even when all the vectors agree.
 
-### Refresh Views and offsets and Normalization
+### Refresh the text exercises
 
 Start a local workbench. These exercises use rules and need no model.
 In another terminal at the commit that built the server, run
@@ -953,6 +954,13 @@ The note lists the seven request digests in order, then the digest of
 the compressed answer. With `normalize-query: no` the queries stay as
 typed and only the telegram goes to the server. The eight pairs of
 words fit in one call, with a bar between words.
+
+Each stem search asks the server twice in the same language, once
+for the text and once for the search. The file holds the two binary
+`AnalyzeQueryResponse` messages in that order. Each starts with its
+size as a protobuf varint. The note gives both request digests before
+the digest of the file. The last exercise in the chapter needs the
+English lemma model and keeps its still figure in this export.
 
 ### Refresh the ledger and calendar
 

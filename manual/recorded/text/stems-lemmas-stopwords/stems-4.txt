@@ -1,0 +1,8 @@
+model none (text rules)
+device CPU
+request-response-sha256 3393c1a0ffef373846374b7384a0ff80d2fc79c3a9c29c2c2109c733d13f023c 50d7a5b0fe69d42b2f0116c715a8307c877020210c306f8241ee2392de45ba5e 773bdb5a4d440cd2e43a2685f2057117aae3ca6f63a8f4e0e0faf9b69f2d4b6c
+server 015f2ca6a06b42667be3da1f39640eb40eef2445
+block stems
+text To be, or not to be, that is the question.
+query to be or not to be
+language en

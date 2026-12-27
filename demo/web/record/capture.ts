@@ -1,3 +1,5 @@
+import { BinaryWriter } from "@bufbuild/protobuf/wire";
+import { stemExercise } from "../src/learn/recorded-stems.js";
 import { toBinary } from "@bufbuild/protobuf";
 import { AnalyzeProgressiveEventSchema, type AnalyzePipelineRequest } from "../src/gen/turbo_analysis_pb.js";
 import { isTextKind, textExercise } from "../src/learn/recorded-text.js";
@@ -55,6 +57,7 @@ export async function capture(baseUrl: string) {
 
 export function rules(name: string, values: Record<string, string[]>) {
   const settings = settingsOf([], values);
+  if (name === "stems") return stemExercise(settings);
   if (isTextKind(name)) return textExercise(name, settings);
   if (name === "values") return ledgerExercise(settings);
   if (name === "filters") return calendarExercise(settings);
@@ -73,6 +76,12 @@ function analysisClient(baseUrl: string) {
 export async function filters(baseUrl: string, query: AnalyzeQueryRequest) {
   const answer = await analysisClient(baseUrl).analyzeQuery(query, { timeoutMs: 15000 });
   return toBinary(AnalyzeQueryResponseSchema, answer);
+}
+
+export async function stemReplies(baseUrl: string, queries: AnalyzeQueryRequest[]) {
+  const writer = new BinaryWriter();
+  for (const query of queries) writer.bytes(await filters(baseUrl, query));
+  return writer.finish();
 }
 
 export async function events(baseUrl: string, requests: AnalyzePipelineRequest[]) {
