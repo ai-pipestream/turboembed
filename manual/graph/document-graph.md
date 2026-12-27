@@ -330,7 +330,9 @@ holds everything, so the graph is the file to keep.
 
 Try the sentence about Kevin Windsor again. The graph and the brat
 file keep both readings of the second *Windsor*. In the TSV file,
-that word has `O`. A single tag on a word cannot hold both readings.
+that word has `O` because both scores fall below the cutoff of 0.80
+for this step. Even if both scored higher, the table has room for
+only one tag per word.
 
 ## Optional: run it from a terminal
 
