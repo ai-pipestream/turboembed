@@ -14,7 +14,7 @@ use turbo_analysis::export::{DocumentGraph, export, import};
 use turbo_analysis::{Document, Ix, Key, Provenance, Span, Spans, View, ViewBuilder, ViewId};
 use turbo_analysis_layers::{
     Abbreviations, Boundaries, DocumentDate, Money, Numbers, Pii, Quantities, Sentences, Stems, Structure, Temporals,
-    Terms, Tokens,
+    Terms, Times, Tokens,
 };
 use turbo_keywords::Keywords;
 use turbo_kserve::api::TURBO_E_INTERNAL;
@@ -419,4 +419,40 @@ fn default_steps_do_not_include_block5_opt_in_steps() {
     assert!(
         !DEFAULT_STEP_IDS.iter().any(|step| step.contains("sat") || step.contains("pii") || step.contains("numeric"))
     );
+}
+
+/// Both planning and running the pipeline use spawn_blocking. With a
+/// single worker the second request cannot complete while the dropped
+/// stream's analysis is still running (#5122).
+#[test]
+fn a_dropped_time_request_releases_the_worker_for_the_next_document() {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(1).build().unwrap();
+    runtime.block_on(async {
+        let (server, mut client) = serve().await;
+        let request = |text: String| AnalyzePipelineRequest {
+            doc_id: "time".into(),
+            text,
+            offsets: OffsetMode::Utf8 as i32,
+            steps: vec!["turbo-grammar:times".into()],
+            ..Default::default()
+        };
+        let mut stream = client.analyze_document_progressive(request("-".repeat(512))).await.unwrap().into_inner();
+        assert!(matches!(stream.message().await.unwrap().unwrap().event, Some(Event::Started(_))));
+        drop(stream);
+        let next = async {
+            let mut stream =
+                client.analyze_document_progressive(request("9am to 11am".into())).await.unwrap().into_inner();
+            while let Some(event) = stream.message().await.unwrap() {
+                if let Some(Event::Complete(done)) = event.event {
+                    let graph = DocumentGraph::from_bytes(&done.graph).unwrap();
+                    let doc = import(&graph, codecs()).unwrap();
+                    assert_eq!(doc.get::<Times>().unwrap().spans.len(), 1);
+                    return;
+                }
+            }
+            panic!("the next time request did not complete");
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), next).await.expect("time worker still busy");
+        server.stop().await;
+    });
 }
