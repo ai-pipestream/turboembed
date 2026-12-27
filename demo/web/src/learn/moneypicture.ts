@@ -144,7 +144,6 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
   const letterOf = (i: number): string => (toneOf(i) === "open" ? "?" : codeOf(i) && lettersOf(codeOf(i)));
   const fieldOf = (i: number): string => {
     if (!from("signs")) return "";
-    if (rates && from("rate") && amounts[i].excluded) return value(i);
     if (rates && from("converted")) return value(i).padStart(amounts[i].converted ? wide : 0);
     return BY[from("decided") || amounts[i].source === "written" ? amounts[i].source : "sign"];
   };

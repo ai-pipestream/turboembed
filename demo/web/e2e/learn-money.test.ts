@@ -506,6 +506,11 @@ test("the reader can choose a destination and restrict conversion without rewrit
     for (const row of rows.slice(1)) assert.deepEqual(row.slice(1), ["AUD", "not converted", "the document", "0.8"]);
     assert.match((await notes(report)).join(" "), /converted 1, left out 8, without a date 0, without a rate 0/);
     assert.match((await narrations(report)).join(" "), /below the chosen level/);
+    const cafe = find("money", 3);
+    await rule(cafe).selectOption("written");
+    await runWith(cafe, { home: "Australia", date: "2026-12-24" });
+    assert.equal((await shown(cafe))[0][2], "GIVEN", "the board still reads decided by");
+    assert.match((await notes(cafe)).join(" "), /converted 0, left out 1, without a date 0, without a rate 0/);
     await rule(agency).selectOption("written");
     await runWith(agency, { home: "United States" });
     assert.deepEqual((await table(agency))[1], ["$118", "USD", "not converted", "the home country", "0.9"]);

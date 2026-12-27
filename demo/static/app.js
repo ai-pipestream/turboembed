@@ -28461,7 +28461,6 @@ function moneyPicture(doc2, narrow) {
   const letterOf = (i) => toneOf(i) === "open" ? "?" : codeOf3(i) && lettersOf(codeOf3(i));
   const fieldOf = (i) => {
     if (!from2("signs")) return "";
-    if (rates && from2("rate") && amounts[i].excluded) return value(i);
     if (rates && from2("converted")) return value(i).padStart(amounts[i].converted ? wide2 : 0);
     return BY2[from2("decided") || amounts[i].source === "written" ? amounts[i].source : "sign"];
   };
