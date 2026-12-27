@@ -861,24 +861,26 @@ block shows its fallback.
 
 ## Recorded embeddings
 
-To replay the 9 CPU embedding calls from **Your first call**,
-**Embeddings and similarity**, **Centroids** and **Clients and integration** on a
-static site, build from the repository root with Node and the web
+To replay the nine CPU embedding calls from **Your first call**,
+**Embeddings and similarity**, **Centroids** and **Clients and integration**,
+and the six exercises in **The currency behind a dollar sign** on a static site, build from the repository root with Node and the web
 dependencies installed. Use an empty output folder.
 
 ```sh
 npm ci --prefix demo/web --ignore-scripts
 cargo run -p turbo-manual -- record --embeddings --check
-cargo run -p turbo-manual -- export --recorded-embeddings out --base /book/
+cargo run -p turbo-manual -- record --money --check
+cargo run -p turbo-manual -- export --recorded out --base /book/
 ```
 
 Serve `out` under `/book/`. Each of those buttons loads one local binary
 answer and draws it with the live lesson's code. The texts are fixed.
-The note names the model and device. A missing or unreadable recording
+The note names the device and any model. A missing or unreadable recording
 leaves the static example visible. The other exercises keep their
 figures. For other inputs, run `turbo-kserve --learn` and open
 [the live lessons](http://127.0.0.1:8080/learn/).
 
+Use `export --recorded-embeddings` for just the nine embedding blocks.
 The recorded export reads the source manual and accepts a local base
 path. It uses the same pinned web packages as the workbench. After
 installing Playwright's Chromium, run the offline browser check with
@@ -920,6 +922,36 @@ server's binary ModelInfer reply and is limited to 64 KiB. Run the
 offline checks before committing. Explain why any answer changed.
 Request timing and the order of protobuf map entries can vary between
 runs even when all the vectors agree.
+
+### Refresh the currency answers
+
+Follow [The rate of the day](../manual/values/currencies.md#the-rate-of-the-day)
+to start a local workbench with `examples/manual/ecb-rates.csv`. Use the
+address of its HTTP listener and the commit that built the running server.
+For example, from the same clean commit, run
+
+```sh
+cargo run -p turbo-manual -- record --money --server http://127.0.0.1:8080 --server-commit "$(git rev-parse HEAD)"
+cargo run -p turbo-manual -- record --money --check
+```
+
+The six blocks use CPU rules. The first asks for the signs alone.
+Each of the other five sends two requests, one for the signs and one
+for the document. Each file holds both streams when there are two.
+The figure shows their final results, as in the live lesson. It keeps
+the lesson's target currency even if your browser suggests another one.
+Check the prices and the undecided amounts against the lesson before
+committing. The recorder cannot verify the name of the loaded CSV.
+
+Serve each `.pb.gz` as a binary file with no HTTP content encoding.
+The page checks the saved bytes before decompressing them. The limit is
+64 KiB on disk and 256 KiB after decompression. Inside the gzip member
+each event has two little-endian unsigned 32-bit integers, the length
+of its protobuf in bytes and its arrival time in microseconds since
+the start of that call, followed by the binary `AnalyzeProgressiveEvent`.
+A receipt ends each call. Each note lists the digests of the requests
+in call order and then the digest of the whole saved file. Timings
+change when you record a new run.
 
 ## Writing rules
 

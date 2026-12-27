@@ -33,6 +33,7 @@ try {
     ["vectors/centroids", "centroids", "18 vectors of 256"],
     ["vectors/centroids", "centroids", "20 vectors of 256", 1],
     ["vectors/centroids", "kmeans", "24 vectors of 256"],
+    ...["the sign", "the document", "49,534.13", "undecided", "98.93", "9.25"].map((word, index) => ["values/currencies", "money", word, index]),
     ["integration/clients", "clients", "potion-base-8M [1, 256] first -0.081742"],
   ]) {
     for (const width of [390, 1280]) {
@@ -40,11 +41,30 @@ try {
       await page.goto(base + slug + "/");
       const figures = page.locator(`figure[data-turbo-name="${kind}"]`);
       const block = figures.nth(index);
-      assert.equal(await figures.count(), ["centroids", "nearest"].includes(kind) ? 2 : 1);
+      assert.equal(await figures.count(), kind === "money" ? 6 : ["centroids", "nearest"].includes(kind) ? 2 : 1);
       assert.equal(await block.locator("input, select, textarea").count(), 0);
       requests.length = 0;
       await block.locator("button.turbo-run").click();
-      await block.locator(".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      await block.locator(kind === "money" ? ".mo-table" : ".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      if (kind === "money") {
+        const table = block.locator(".mo-table tbody");
+        const rows = await table.locator("tr").evaluateAll((rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
+        if (index < 3) {
+          assert.equal(rows.length, 9);
+          assert.equal(rows[0][0], "A$50,000");
+          assert.equal(rows[0][1], "AUD");
+          assert.ok(rows.slice(1).every((r) => r[1] === (index ? "AUD" : "USD")));
+          assert.match(await block.locator(".mo-credit").innerText(), /Wikinews.*CC BY 2.5/);
+        } else {
+          assert.equal(rows.length, index === 3 ? 1 : 2);
+          assert.deepEqual(rows.at(-1), [["$5", "$3.20", "$118"][index - 3], "undecided", "not converted", "nothing", "0"]);
+        }
+        const slider = block.locator(".turbo-live input[type=range]").first();
+        await slider.press("End", {timeout: 3000});
+        assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
+        await slider.press("Home");
+        assert.equal(await slider.inputValue(), "0");
+      }
       if (["nearest", "cosine", "centroids", "kmeans"].includes(kind)) {
         const slider = block.locator(".turbo-live .turbo-clock input").first();
         await slider.press("End", {timeout: 3000});
@@ -65,7 +85,7 @@ try {
         assert.match(await block.locator(".turbo-live").innerText(), /0\.588/);
       }
       assert.equal(requests.length, 1);
-      assert.ok(requests[0].endsWith(".pb"));
+      assert.ok(requests[0].endsWith(kind === "money" ? ".pb.gz" : ".pb"));
       assert.equal(await block.getAttribute("data-turbo-live"), "on");
     }
   }
@@ -88,6 +108,17 @@ try {
     await block.locator("button.turbo-run").click();
     await page.locator('[data-turbo-live="off"]').first().waitFor({timeout: 5000});
     assert.equal(await block.locator("table.turbo-matrix").count(), 0);
+    assert.ok(await block.locator(".turbo-fallback").isVisible());
+  }
+  const money = base + "values/currencies/";
+  const wrong = await readFile(resolve(root, "values/currencies/money-6.pb.gz"));
+  for (const body of [wrong, wrong.subarray(0, 8), Buffer.alloc(65537)]) {
+    await page.route(money + "money-5.pb.gz", (route) => route.fulfill({body}), {times: 1});
+    await page.goto(money);
+    const block = page.locator('figure[data-turbo-name="money"]').nth(4);
+    await block.locator("button.turbo-run").click({timeout: 3000});
+    await block.locator(".turbo-live").getByText(/does not match|Invalid recording size/).waitFor({timeout: 3000});
+    assert.equal(await block.locator(".mo-table").count(), 0);
     assert.ok(await block.locator(".turbo-fallback").isVisible());
   }
   assert.deepEqual(problems, []);

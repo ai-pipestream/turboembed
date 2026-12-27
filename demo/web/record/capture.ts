@@ -1,3 +1,8 @@
+import { toBinary } from "@bufbuild/protobuf";
+import { AnalyzeProgressiveEventSchema, type AnalyzePipelineRequest } from "../src/gen/turbo_analysis_pb.js";
+import { currencyExercise, MAX_STREAM } from "../src/learn/recorded-money.js";
+import { settingsOf } from "../src/learn/contract.js";
+
 import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { GRPCInferenceService, type ModelInferRequest } from "../src/gen/open_inference_grpc_pb.js";
@@ -42,4 +47,32 @@ export async function capture(baseUrl: string) {
     if (!bytes) throw new Error("No ModelInfer response.");
     return new Uint8Array(await bytes);
   };
+}
+
+export function currency(values: Record<string, string[]>) {
+  return currencyExercise(settingsOf([], values));
+}
+
+export async function events(baseUrl: string, requests: AnalyzePipelineRequest[]) {
+  const transport = createConnectTransport({
+    baseUrl, useBinaryFormat: true, useHttpGet: false,
+    fetch: (input, init) => globalThis.fetch(input, { ...init, redirect: "error" }),
+  });
+  const client = createClient(AnalysisService, transport);
+  const frames = new Uint8Array(MAX_STREAM);
+  const view = new DataView(frames.buffer);
+  let at = 0;
+  for (const request of requests) {
+    const start = performance.now();
+    for await (const event of client.analyzeDocumentProgressive(request, { timeoutMs: 15000 })) {
+      const time = Math.round((performance.now() - start) * 1000);
+      const payload = toBinary(AnalyzeProgressiveEventSchema, event);
+      if (at + 8 + payload.length > MAX_STREAM) throw Error("Too many recorded bytes.");
+      view.setUint32(at, payload.length, true);
+      view.setUint32(at + 4, time, true);
+      frames.set(payload, at + 8);
+      at += 8 + payload.length;
+    }
+  }
+  return frames.subarray(0, at);
 }

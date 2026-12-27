@@ -132,7 +132,7 @@ function source(doc: MoneyDoc, credit: string): HTMLElement[] {
 let figures = 0;
 
 /** The figure: the narration, the picture, the clock, the reading line, then the table. */
-function figure(doc: MoneyDoc, credit?: string): HTMLElement {
+export function figure(doc: MoneyDoc, credit?: string): HTMLElement {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const id = `mo-${++figures}`;
   const frames = story(doc);

@@ -13,11 +13,11 @@ turbo-manual check [DIR] [--root ROOT]
     as FILE:LINE: what is wrong. ROOT is the repository the lessons link
     into and quote from (default: the folder that holds DIR).
 
-turbo-manual record --embeddings --server URL --server-commit SHA
-turbo-manual record --embeddings --check
-    Record the Potion CPU embedding blocks or verify them offline.
+turbo-manual record (--embeddings | --money) --server URL --server-commit SHA
+turbo-manual record (--embeddings | --money) --check
+    Record the selected CPU exercises or verify them offline.
 
-turbo-manual export [--recorded-embeddings] OUT [--base PREFIX] [--manual DIR] [--repository URL]
+turbo-manual export [--recorded-embeddings | --recorded] OUT [--base PREFIX] [--manual DIR] [--repository URL]
     Write one HTML page per lesson, the index and the images into OUT.
     PREFIX is the address the pages will be served under (default: /).
     DIR reads the lessons from a folder; without it the lessons built
@@ -103,7 +103,8 @@ fn report(dir: &Path, problems: Vec<turbo_manual::Problem>) -> Result<(), Failur
 }
 
 fn write(args: &[String]) -> Result<(), Failure> {
-    let recorded = args.first().is_some_and(|s| s == "--recorded-embeddings");
+    let kind = args.first().map(String::as_str).unwrap_or("");
+    let recorded = matches!(kind, "--recorded-embeddings" | "--recorded");
     let args = if recorded { &args[1..] } else { args };
     let (positional, values) = options(args, &["--base", "--manual", "--repository"])?;
     let [out] = positional.as_slice() else {
@@ -130,7 +131,7 @@ fn write(args: &[String]) -> Result<(), Failure> {
             || options.base.chars().any(char::is_control)
             || options.base.contains(['\\', '?', '#'])
         {
-            return Err(Failure::Usage("recorded embeddings need the source manual and a local base path".into()));
+            return Err(Failure::Usage("recorded exercises need the source manual and a local base path".into()));
         }
         options.script = Some(format!("{}replay.js", options.base));
         Some(PathBuf::from(MANUAL_DIR))
@@ -145,7 +146,11 @@ fn write(args: &[String]) -> Result<(), Failure> {
         Ok(manual) => manual,
         Err(problems) => return report(dir.as_deref().unwrap_or(Path::new(MANUAL_DIR)), problems),
     };
-    let extra = if recorded { record::run(&manual, &["export", out])? } else { 0 };
+    let extra = if recorded {
+        record::run(&manual, if kind == "--recorded" { "both" } else { "--embeddings" }, &["export", out])?
+    } else {
+        0
+    };
     match export(&manual, &options, Path::new(out)) {
         Ok(written) => {
             println!("wrote {} files into {out}", written.len() + extra);
