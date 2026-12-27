@@ -33848,6 +33848,7 @@ var drift = recipe({
 });
 
 // demo/web/src/learn/runs/catalog.ts
+init_esm2();
 init_esm();
 init_dom();
 init_turbo_training_pb();
@@ -33859,7 +33860,14 @@ var catalog3 = recipe({
   calls: () => 3,
   async ready(_, ctx) {
     if (ctx.source.kind !== "live" || access.has(ctx.clients)) return;
-    const reply = await ctx.clients.catalog.listLicenceAcceptances({}, { signal: ctx.signal });
+    const reply = await ctx.clients.catalog.listLicenceAcceptances({}, { signal: ctx.signal }).catch((error2) => {
+      if (error2 instanceof ConnectError && error2.code === Code.Unimplemented) return null;
+      throw error2;
+    });
+    if (!reply) {
+      access.set(ctx.clients, "Start the local server with --catalog-dir.");
+      return;
+    }
     access.set(ctx.clients, !reply.user ? "Set --workbench-user for the Models tab." : !reply.admin ? "Use a local server with --admin and --catalog-dir." : "");
   },
   off(_, ctx) {
@@ -33877,9 +33885,11 @@ var catalog3 = recipe({
     const c = ctx.clients.catalog;
     const opts = { signal: ctx.signal };
     const [cat2, reply, local] = await Promise.all([c.listModelCatalog({}, opts), c.describeModel(request, opts), c.listInstalledModels({}, opts)]);
-    const row3 = cat2.entries.find((e2) => e2.id === request.artifactId);
+    const [id, version] = request.artifactId.split("@");
+    const row3 = cat2.entries.find((item2) => item2.id === id);
     const e = reply.entry;
-    if (!row3 || !e || row3.id !== e.id || row3.version !== e.version || row3.licenceClass !== e.licenceClass || row3.licence !== e.licence) {
+    const pinned = version && (version.endsWith("-no-revision") || version.includes("-revision-"));
+    if (!row3 || !e || row3.id !== e.id || row3.version !== e.version && !(pinned && version === e.version) || row3.licenceClass !== e.licenceClass || row3.licence !== e.licence) {
       throw new Error("The catalog changed. Read it again.");
     }
     alongside3.set(reply, { entries: cat2.entries, files: local.models });

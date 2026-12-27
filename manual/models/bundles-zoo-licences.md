@@ -17,6 +17,11 @@ caption: The catalog describes Potion even on a server with nothing installed.
 image: figures/catalog-read.webp
 ```
 
+Try `minishlab-potion-base-8m@1`. The `@1` asks for version 1.
+The [catalog](../../docs/zoo.md#reference-forms-and-resolution) lists
+the latest revision. If you ask for an older revision, the answer
+above the list tells you whether that particular one is installed.
+
 ## Make one yourself
 
 A **recipe** says where to get the files, which versions to
