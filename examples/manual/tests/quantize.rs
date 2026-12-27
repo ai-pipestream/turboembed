@@ -165,3 +165,26 @@ async fn a_malformed_command_is_refused_before_any_call() {
     );
     assert_eq!(refused(&[nowhere, sample, text, text]).await, "--text is given twice: this block takes it once");
 }
+
+#[test]
+fn a_zero_vector_has_no_cosine() {
+    let ranges = Ranges { low: vec![-1.; 8], high: vec![1.; 8] };
+    let out = quantize::report(&[0.; 8], &[0; 8], &[0], &ranges);
+    assert!(out.contains("cosine is undefined"), "{out}");
+}
+
+#[tokio::test]
+async fn one_example_and_a_multiline_text_fit_in_the_heading() {
+    let (server, at) = served().await;
+    let out = quantize::run(&Settings::of(&[
+        ("server", &at),
+        ("sample", "company.txt"),
+        ("text", "a\ncat"),
+        ("calibrate", "1"),
+    ]))
+    .await
+    .unwrap();
+    assert!(out.starts_with(r#""a\u{A}cat": "#), "{out}");
+    assert!(out.contains("calibrated on 1 sentence of company.txt"), "{out}");
+    server.stop().await;
+}

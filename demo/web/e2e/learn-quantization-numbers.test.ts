@@ -302,10 +302,14 @@ test("what goes wrong when codes are compared as they are, or a query is quantiz
     const average = (by: (q: number, i: number) => number): string => (mean(orders.map((o, q) => found(o, order(sentences.map((_, i) => by(q, i)))))) / 10).toFixed(2);
     says("If you compare the codes as they are, the average recall of the five queries falls from 0.98 to 0.78.");
     assert.equal(average((q, i) => cosine(forms.int8[n + q], forms.int8[i])), "0.78");
-    says("If a query is quantized with other ranges, you get no error, only worse answers: with ranges taken from the five queries, the average recall is 0.72.");
-    const other = await ask.forms(QUERIES, rangesOf(forms.float32.slice(n)));
+    says("Read those query codes with the book's ranges by mistake and the average recall is 0.72.");
+    const own = rangesOf(forms.float32.slice(n));
+    const other = await ask.forms(QUERIES, own);
     const [read, rows] = [other.int8.map((c) => back(c, ranges)), forms.int8.slice(0, n).map((c) => back(c, ranges))];
     assert.equal(average((q, i) => cosine(read[q], rows[i])), "0.72");
+    const right = other.int8.map((c) => back(c, own));
+    says("Read each side with its own ranges and it's 0.98 on these five queries.");
+    assert.equal(average((q, i) => cosine(right[q], rows[i])), "0.98");
   });
 });
 
@@ -323,7 +327,7 @@ test("the bits that differ, and what the signs alone say", { skip: !BUNDLES }, a
     says("A number above zero becomes 1 and any other becomes 0");
     says("Write 1 for every bit that is 1 and -1 for every 0, and that vector has a cosine of 0.797 with the query's float32 vector. The int8 codes had 0.9988.");
     assert.equal(cosine(signs, value).toFixed(3), "0.797");
-    says("a processor handles 64 bits at a time, so a whole vector is done in four rounds");
+    says("The two vectors have 32 bytes each.");
     assert.equal(signs.length / 64, 4);
     says("The first eight bits, 00110001, are the first byte of the binary vector.");
     assert.equal(bits[0].toString(2).padStart(8, "0"), "00110001");

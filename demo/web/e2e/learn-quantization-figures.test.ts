@@ -415,7 +415,7 @@ test("a text of two sentences is searched and drawn as well: the cat is whole ag
       await menu(block, "Text").selectOption("company.txt");
       await run(block);
     }
-    assert.match(await noteOf(recall), /^Company relationships and 5 queries, .* The int8 ranges come from all the sentences\.$/);
+    assert.match(await noteOf(recall), /^Company relationships and 5 queries, .* The int8 ranges come from all the sentences\. The whole text fits in the result list\. Recall does not measure the order\.$/);
     assert.equal(await recall.locator(".rc-dial").isVisible(), false);
     const list = await results(recall);
     assert.deepEqual(list.map((r) => r[0]), [1, 2]);
@@ -723,11 +723,17 @@ test("a long query without a space leaves the page as wide as the window", { ski
 test("a query and a text in which the model finds nothing to read are told as such", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, DESK, async (_page, { recall, quantize }) => {
     await boxes(recall).fill("\u{1F431}");
+    await press(recall);
+    assert.match(await recall.innerText(), /Query 1 has a zero vector. Its cosine is undefined/);
+    assert.equal(await recall.locator(".rc-table").count(), 0);
+    await boxes(recall).fill("a cat\n😶");
+    await press(recall);
+    assert.match(await recall.innerText(), /Query 2 has a zero vector/);
+    await boxes(recall).fill("a cat");
     await run(recall);
-    assert.ok((await noteOf(recall)).endsWith(" The model found nothing to read in the query “\u{1F431}”: its vector is all zeros, and so are its cosines."), await noteOf(recall));
-    assert.match((await narrations(recall))[0], / Every cosine with this query is 0, so the list has the first 10 sentences\.$/);
     await lineBoxes(quantize).fill("\u{1F431}");
     await run(quantize);
+    assert.ok((await narrations(quantize)).some((line) => line.includes("cosine is undefined")));
     assert.ok((await noteOf(quantize)).endsWith(" The model found nothing to read in the text, so its vector is all zeros."), await noteOf(quantize));
   });
 });
@@ -757,5 +763,18 @@ test("nothing moves down when the grid says how many more there are, with the le
     }
     assert.ok(more.includes("") && more.some((m) => m !== ""), `some frames have more after place 100 and some have not: ${more.join(" | ")}`);
     assert.equal(new Set(tops).size, 1, tops.join(" "));
+  });
+});
+
+test("the search starts on screen on a phone and reports rows cut by the model", { skip: !BUNDLES }, async () => {
+  await onLesson(MODELS, PHONE, async (page, { recall, quantize }) => {
+    const at = await firstScreen(page, recall);
+    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, String(at.bottom));
+    await boxes(recall).fill("one ".repeat(600) + "dog");
+    await run(recall);
+    assert.match(await noteOf(recall), /cut to the model's token limit/);
+    await lineBoxes(quantize).fill("one ".repeat(600) + "dog");
+    await run(quantize);
+    assert.match(await noteOf(quantize), /cut the text to its token limit/);
   });
 });

@@ -15420,6 +15420,12 @@ var TOP = 10;
 function searchesOf(queries, texts3, forms, ranges) {
   const q2 = queries.length;
   const values2 = forms.int8.map((codes) => valuesOf2(codes, ranges));
+  for (let i = 0; i < forms.float32.length; i++) {
+    if (forms.float32[i].every((v) => v === 0) || values2[i].every((v) => v === 0)) {
+      const which = i < q2 ? `Query ${i + 1}` : `Sentence ${i - q2 + 1}`;
+      throw new Error(`${which} has a zero vector. Its cosine is undefined. Change the text or model and run again.`);
+    }
+  }
   return queries.map((query, k) => {
     const each3 = (into, score) => {
       for (let i = 0; i < texts3; i++) into[i] = score(q2 + i);
@@ -15476,7 +15482,6 @@ function candidatesSay(top, got, candidates) {
   if (got < top) return say2`${take2} ${got} of the ${top} ${got === 1 ? "is" : "are"} among them.`;
   return top === 1 ? say2`${take2} It is the right one.` : say2`${take2} ${top === 2 ? "Both" : say2`All ${top}`} are among them.`;
 }
-var empty = (s2) => s2.scores.float32.every((c) => c === 0);
 function saysAt(doc2, s2, step2, candidates) {
   const top = topOf(doc2);
   const got = found2(doc2, s2, step2, candidates);
@@ -15484,7 +15489,7 @@ function saysAt(doc2, s2, step2, candidates) {
   switch (step2) {
     case "float32":
       if (top === 1) return say2`The float32 vector of 1 sentence takes ${grouped(index.float32)} bytes. The list has nothing but that sentence.`;
-      return say2`The float32 vectors of ${sentences(doc2.sentences.length)} take ${grouped(index.float32)} bytes. ${empty(s2) ? `Every cosine with this query is 0, so the list has the first ${top} sentences.` : `The list has the ${top} nearest to the query.`}`;
+      return say2`The float32 vectors of ${sentences(doc2.sentences.length)} take ${grouped(index.float32)} bytes. The list has the ${top} nearest to the query.`;
     case "int8":
       return say2`As int8, each number takes one byte instead of four. The search ${got === top ? say2`still finds ${same2(top)}` : say2`finds ${got} of the ${top}`}.`;
     case "binary":
@@ -15550,15 +15555,10 @@ function readsAt(doc2, s2, i) {
   const place6 = (n3) => `place ${grouped(n3)}`;
   return say2`${start(doc2.sentences[i])} Its cosine is ${s2.scores.float32[i].toFixed(3)}, ${place6(s2.place.float32[i])} by float32. By int8 it is ${s2.scores.int8[i].toFixed(3)}, ${place6(s2.place.int8[i])}. ${s2.scores.binary[i]} of ${doc2.dim} bits differ, ${place6(s2.place.binary[i])} by binary.`;
 }
-function unread(of2) {
-  if (!of2.length) return "";
-  if (of2.length > 1) return ` The model found nothing to read in ${of2.length} of the queries: their vectors are all zeros, and so are their cosines.`;
-  return ` The model found nothing to read in the query \u201C${start(of2[0].query)}\u201D: its vector is all zeros, and so are its cosines.`;
-}
 function note5(doc2, model4, where2) {
   const queries = doc2.searches.length;
   const ranges = doc2.calibrated >= doc2.sentences.length ? "all the sentences" : sentences(doc2.calibrated);
-  return `${doc2.title} and ${queries} ${queries === 1 ? "query" : "queries"}, as vectors of ${doc2.dim} dimensions from ${model4}${where2 ? ` on ${where2}` : ""}. The int8 ranges come from ${ranges}.${unread(doc2.searches.filter(empty))}`;
+  return `${doc2.title} and ${queries} ${queries === 1 ? "query" : "queries"}, as vectors of ${doc2.dim} dimensions from ${model4}${where2 ? ` on ${where2}` : ""}. The int8 ranges come from ${ranges}.${doc2.sentences.length <= TOP ? " The whole text fits in the result list. Recall does not measure the order." : ""}`;
 }
 
 // demo/web/src/viz/streamstory.ts
@@ -26533,7 +26533,7 @@ function mount(block, recipe2, page2) {
   const showCommand = () => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
   const lineKeys = [];
   const given = {};
-  const empty2 = () => lineKeys.some((k) => !(chosen[k] ?? given[k]).length);
+  const empty = () => lineKeys.some((k) => !(chosen[k] ?? given[k]).length);
   let running4 = null;
   let revision = 0;
   const changed2 = (key4, values2) => {
@@ -26543,9 +26543,9 @@ function mount(block, recipe2, page2) {
     revision++;
     running4?.abort();
     answer3.replaceChildren();
-    run6.disabled = running4 !== null || empty2();
+    run6.disabled = running4 !== null || empty();
     status3.className = "turbo-status";
-    status3.textContent = empty2() ? "Write at least one line to run." : "Changed. Press Run.";
+    status3.textContent = empty() ? "Write at least one line to run." : "Changed. Press Run.";
   };
   const picks = [];
   const boxes = [];
@@ -26682,7 +26682,7 @@ function mount(block, recipe2, page2) {
       }
       open2.delete(mine);
       running4 = null;
-      run6.disabled = empty2();
+      run6.disabled = empty();
       stop6.hidden = true;
       block.removeAttribute("aria-busy");
       if (drew && call.open) showCall();
@@ -28900,8 +28900,8 @@ function pieces3(marks2, words4) {
       let word = null;
       for (let j = w; j < words4.length && words4[j].start <= m.lower.end; j++) {
         const s2 = words4[j];
-        const empty2 = m.lower.start === m.lower.end;
-        const inside4 = empty2 ? s2.start < m.lower.start && m.lower.start < s2.end : s2.start < m.lower.end && m.lower.start < s2.end;
+        const empty = m.lower.start === m.lower.end;
+        const inside4 = empty ? s2.start < m.lower.start && m.lower.start < s2.end : s2.start < m.lower.end && m.lower.start < s2.end;
         if (inside4) {
           word = j;
           break;
@@ -32559,12 +32559,14 @@ function quantStory(doc2, dims2 = dimensions(doc2)) {
   const told2 = follows(one3, doc2.samples.length);
   const out = dims2.filter((d) => d.side !== "inside");
   const worst = out.reduce((a2, b) => a2 && a2.off >= b.off ? a2 : b, null);
+  const back = readBack(dims2);
+  const missing3 = doc2.values.every((v) => v === 0) || back.every((v) => v === 0);
   const frames = [
     { part: "vector", dim: one3.at, says: say2`This is the vector of “${start(doc2.text)}”. It has ${n3} numbers, and in float32 each of them takes 4 bytes.` },
     { part: "range", dim: one3.at, says: told2.range },
     { part: "code", dim: one3.at, says: told2.code },
     { part: "back", dim: one3.at, says: told2.back },
-    { part: "codes", dim: one3.at, says: say2`Every dimension has a range of its own. Read back, the ${n3} codes give a vector whose cosine with the float32 vector is ${cosine(readBack(dims2), doc2.values).toFixed(4)}.` }
+    { part: "codes", dim: one3.at, says: missing3 ? say2`The cosine is undefined because one or both vectors are zero.` : say2`Every dimension has a range of its own. Read back, the ${n3} codes give a vector whose cosine with the float32 vector is ${cosine(back, doc2.values).toFixed(4)}.` }
   ];
   if (worst) {
     const name = `dimension ${worst.at + 1}`;
@@ -33012,7 +33014,7 @@ var quantize = recipe({
     if (!want || !calibration) throw new Error("this answer came without the ranges its codes were made with");
     const forms = formsOf(answer3, 1);
     const doc2 = { text: want.text, values: forms.float32[0], codes: forms.int8[0], bits: forms.binary[0], ranges: calibration.ranges, samples: calibration.vectors };
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: quantNote(doc2, request.modelName, where(ctx.served, request.modelName), sampleTitle(want.file)) }), figure20(doc2));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: quantNote(doc2, request.modelName, where(ctx.served, request.modelName), sampleTitle(want.file)) + (Number(answer3.parameters.truncated_rows?.parameterChoice.value ?? 0) > 0 ? " The model cut the text to its token limit." : "") }), figure20(doc2));
   }
 });
 var CHIPS = [
@@ -33356,6 +33358,7 @@ var joined2 = (parts3) => ({ float32: parts3.flatMap((p) => p.float32), int8: pa
 var recall3 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off: bookOff,
+  lead: true,
   ready: (settings) => loadSample(sampleFile(settings)),
   picks: (settings, ctx) => [...bookPicks(settings, ctx), { kind: "lines", key: "query", label: "The queries, one per line", values: settings.all("query") }],
   // The sentences and the ranges come from the server, so before the first run the request has the queries alone.
@@ -33377,7 +33380,8 @@ var recall3 = recipe({
     request.inputs = requests[0].inputs;
     const answers2 = [];
     for (const r of [request, ...requests.slice(1)]) answers2.push(await infer(r, ctx));
-    came3.set(answers2[0], { sentences: sentences3, calibration, forms: joined2(answers2.map((a2, i) => formsOf(a2, parts3[i].length))) });
+    const truncated = answers2.some((a2) => Number(a2.parameters.truncated_rows?.parameterChoice.value ?? 0) > 0);
+    came3.set(answers2[0], { sentences: sentences3, calibration, truncated, forms: joined2(answers2.map((a2, i) => formsOf(a2, parts3[i].length))) });
     return answers2[0];
   },
   draw(box6, answer3, request, ctx) {
@@ -33390,7 +33394,7 @@ var recall3 = recipe({
       calibrated: got.calibration.at.length,
       searches: searchesOf(want.queries, got.sentences.length, got.forms, got.calibration.ranges)
     };
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note5(doc2, request.modelName, where(ctx.served, request.modelName)) }), figure21(doc2, want.candidates));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note5(doc2, request.modelName, where(ctx.served, request.modelName)) + (got.truncated ? " Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit." : "") }), figure21(doc2, want.candidates));
   }
 });
 var figures13 = 0;
@@ -35629,7 +35633,7 @@ function tokenRows(doc2, f, label) {
   const drawnCells = pictureCells(f);
   const drawnCols = cols.slice(0, drawnCells + 1);
   const marksOf5 = { sentences: f.sentenceCells, words: f.wordCells, pieces: f.pieceCells };
-  const unread2 = new Set(f.unread);
+  const unread = new Set(f.unread);
   const countEls = ROWS3.map((key4) => {
     const value = el("b", { class: "tk-value", text: "0" });
     const word = el("span", { class: "tk-word", text: ROW_NAME[key4].many });
@@ -35648,7 +35652,7 @@ function tokenRows(doc2, f, label) {
     "p",
     { class: "turbo-legend tk-legend" },
     ROWS3.map((key4) => el("span", { class: "tk-row-key" }, el("i", { class: `tk-key ${key4} hue-${ROW_NAME[key4].hue}` }), ROW_NAME[key4].many)),
-    unread2.size ? el("span", { class: "tk-unread-key" }, el("i", { class: "tk-key unread" }), "a word no subword covers") : null
+    unread.size ? el("span", { class: "tk-unread-key" }, el("i", { class: "tk-key unread" }), "a word no subword covers") : null
   );
   const box6 = el("div", { class: "turbo-scroll tk-box" });
   const capped = drawnCells < total ? el("p", { class: "turbo-note tk-capped", text: `The picture shows the first ${drawnCells.toLocaleString("en-US")} characters. The tables below have every sentence and word.` }) : null;
@@ -35784,7 +35788,7 @@ function tokenRows(doc2, f, label) {
             const ends2 = part6[1] === to2;
             m = sentenceMark(p0, ends2 ? p1 : Math.min(p1, x1), y0, part6[0] === from2, ends2, k + 1);
           } else if (key4 === "words") {
-            m = unread2.has(k) ? s("rect", { class: "tk-band tk-none", x: n(p0 + 1.25), y: n(y0 + 3.5), width: n(Math.max(2, p1 - p0 - 2.5)), height: 8, rx: 4, style: `fill: url(#${id}-hatch)` }) : s("rect", { class: "tk-band", x: n(p0 + 1.25), y: n(y0 + 3.5), width: n(Math.max(2, p1 - p0 - 2.5)), height: 8, rx: 4 });
+            m = unread.has(k) ? s("rect", { class: "tk-band tk-none", x: n(p0 + 1.25), y: n(y0 + 3.5), width: n(Math.max(2, p1 - p0 - 2.5)), height: 8, rx: 4, style: `fill: url(#${id}-hatch)` }) : s("rect", { class: "tk-band", x: n(p0 + 1.25), y: n(y0 + 3.5), width: n(Math.max(2, p1 - p0 - 2.5)), height: 8, rx: 4 });
           } else {
             const ly = y0 + 3.5 + f.lanes[k] * ROWS_LOOK.lane;
             const [opens2, closes] = [part6[0] > from2, part6[1] < to2];

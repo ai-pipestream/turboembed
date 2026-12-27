@@ -69,7 +69,10 @@ async fn the_lessons_command_prints_the_sizes_and_a_row_for_every_query() {
                  int8                 32        44,576\n\
                  binary                4         5,572";
     assert_eq!(got[1], table);
-    assert_eq!(got[2], want[2]);
+    // This test bundle has a shorter token limit than Potion.
+    let warning =
+        "Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit.";
+    assert_eq!(got[2], format!("{warning}\n{}", want[2]));
     let queries = |part: &str| part.lines().map(|line| line[line.len().min(23)..].to_owned()).collect::<Vec<_>>();
     assert_eq!(queries(&got[3]), queries(&want[3]), "the queries in their order, then the average");
     // Each average is that of its column.
@@ -134,9 +137,10 @@ async fn a_text_of_two_sentences_is_found_whole_and_one_query_has_no_average() {
     let one = Settings::of(&[("server", &at), ("sample", "company.txt"), ("query", "who made the phone")]);
     let out = recall::run(&one).await.unwrap();
     assert!(out.starts_with("company.txt: 2 sentences, vectors of 32 dimensions from potion-base-8M\n\n"), "{out}");
-    let end = "\nrecall@2, with int8 calibrated on 2 sentences and 40 candidates for rescoring\n\n\
+    let end = "\nrecall@2, with int8 calibrated on 2 sentences and 2 candidates for rescoring\n\n\
                int8  binary  rescored  query\n\
                1.00    1.00      1.00  who made the phone\n";
+    assert!(out.contains("The whole text fits in the result list."));
     assert!(out.ends_with(end), "{out}");
     // A model that is not served is refused in the server's words.
     let why = refused(&[("server", &at), ("sample", "company.txt"), ("query", "a"), ("model", "nobody")]).await;
@@ -188,6 +192,7 @@ fn code(x: f32, ranges: &Ranges, d: usize) -> i8 {
 fn int8_codes_are_compared_by_the_values_they_stand_for() {
     let ranges = Ranges { low: vec![0.0, 0.0], high: vec![1.0, 1.0] };
     let forms = |rows: &[[f32; 2]]| Forms {
+        truncated: 0,
         float32: rows.iter().map(|row| row.to_vec()).collect(),
         int8: rows.iter().map(|row| (0..2).map(|d| code(row[d], &ranges, d)).collect()).collect(),
         binary: rows.iter().map(|row| vec![u8::from(row[0] > 0.0) << 7 | u8::from(row[1] > 0.0) << 6]).collect(),
@@ -220,8 +225,12 @@ fn the_hamming_distance_counts_the_bits_that_differ() {
 
 #[test]
 fn the_tables_have_the_bytes_and_the_shares() {
-    let forms =
-        Forms { float32: vec![vec![0.0; 256]; 1393], int8: vec![vec![0; 256]; 1393], binary: vec![vec![0; 32]; 1393] };
+    let forms = Forms {
+        truncated: 0,
+        float32: vec![vec![0.0; 256]; 1393],
+        int8: vec![vec![0; 256]; 1393],
+        binary: vec![vec![0; 32]; 1393],
+    };
     let (_, lesson) = lesson();
     assert!(lesson.contains(&format!("\n\n{}\n", sizes(&forms))), "{}", sizes(&forms));
     let of = |int8, binary, rescored| Found { wanted: 10, int8, binary, rescored };
@@ -238,4 +247,22 @@ fn half_a_hundredth_of_recall_is_rounded_up_as_on_the_page() {
     // 21 of 40, the average of four queries, is 0.525, and formatting it as it is gives 0.53 or 0.52 by the last bit.
     assert_eq!([share(21, 40), share(39, 40), share(1, 40)], ["0.53", "0.98", "0.03"]);
     assert_eq!([share(0, 10), share(9, 10), share(10, 10), share(2, 3)], ["0.00", "0.90", "1.00", "0.67"]);
+}
+
+#[tokio::test]
+async fn a_single_calibration_sentence_and_large_pool_are_named_as_used() {
+    let (server, at) = served().await;
+    let out = recall::run(&Settings::of(&[
+        ("server", &at),
+        ("sample", "company.txt"),
+        ("query", "a\ncat"),
+        ("candidates", "3000"),
+        ("calibrate", "1"),
+    ]))
+    .await
+    .unwrap();
+    assert!(out.contains("One calibration sentence gives every int8 dimension a constant value."), "{out}");
+    assert!(out.contains("calibrated on 1 sentence and 2 candidates"), "{out}");
+    assert!(out.ends_with("a\\u{A}cat\n"), "{out}");
+    server.stop().await;
 }

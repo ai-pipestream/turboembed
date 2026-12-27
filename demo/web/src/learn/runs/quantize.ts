@@ -70,7 +70,7 @@ export const quantize = recipe<ModelInferRequest, ModelInferResponse>({
     if (!want || !calibration) throw new Error("this answer came without the ranges its codes were made with");
     const forms = formsOf(answer, 1);
     const doc: QuantDoc = { text: want.text, values: forms.float32[0], codes: forms.int8[0], bits: forms.binary[0], ranges: calibration.ranges, samples: calibration.vectors };
-    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: quantNote(doc, request.modelName, where(ctx.served, request.modelName), sampleTitle(want.file)) }), figure(doc));
+    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: quantNote(doc, request.modelName, where(ctx.served, request.modelName), sampleTitle(want.file)) + (Number(answer.parameters.truncated_rows?.parameterChoice.value ?? 0) > 0 ? " The model cut the text to its token limit." : "") }), figure(doc));
   },
 });
 

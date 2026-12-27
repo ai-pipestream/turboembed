@@ -137,13 +137,9 @@ test("the line over the figure names the text, the model and the calibration", (
   assert.equal(note({ ...doc, calibrated: 1 }, "small", "").split(". ")[1], "The int8 ranges come from 1 sentence.");
 });
 
-test("a query in which the model finds nothing to read is told as one, and its list is not called the nearest", () => {
-  const none = search("🐱", falling.map(() => 0), falling.map(() => 0), falling.map(() => 8));
-  const base = "A Book and 1 query, as vectors of 16 dimensions from small. The int8 ranges come from 5 sentences.";
-  assert.equal(note({ ...doc, searches: [none] }, "small", ""), `${base} The model found nothing to read in the query “🐱”: its vector is all zeros, and so are its cosines.`);
-  assert.ok(note({ ...doc, searches: [cats, none, none] }, "small", "").endsWith(" The model found nothing to read in 2 of the queries: their vectors are all zeros, and so are their cosines."));
-  assert.equal(says(none, "float32", 11), "The float32 vectors of 12 sentences take 768 bytes. Every cosine with this query is 0, so the list has the first 10 sentences.");
-  assert.deepEqual(hitsAt(doc, none, "float32", 11).map((h) => h.sentence), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+test("all cosines can be zero for a valid direction", () => {
+  const orthogonal = search("x", falling.map(() => 0), falling.map(() => 0), falling.map(() => 8));
+  assert.ok(!note({ ...doc, searches: [orthogonal] }, "small", "").includes("nothing to read"));
 });
 
 test("a square is a power of two of bytes, so that the largest index has at most 1,500 of them", () => {
@@ -165,6 +161,10 @@ test("the scores are the cosine of the float32 vectors, the cosine of the values
   const vectors = texts.map(vectorOf);
   const ranges = rangesOf(vectors.slice(1, 4));
   const forms = { float32: vectors, int8: vectors.map((v) => int8Row(v, ranges)), binary: vectors.map(binaryRow) };
+  for (const i of [0, 1, 3]) {
+    const bad = forms.float32.map((v, k) => i === k ? new Float32Array(v.length) : v);
+    assert.throws(() => searchesOf(texts.slice(0, 2), 5, { ...forms, float32: bad }, ranges), i === 3 ? /Sentence 2 has a zero vector/ : /Query [12] has a zero vector/);
+  }
   const [first, second] = searchesOf(texts.slice(0, 2), 5, forms, ranges);
   assert.deepEqual([first.query, second.query, first.scores.float32.length], [texts[0], texts[1], 5]);
   const cosine = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
