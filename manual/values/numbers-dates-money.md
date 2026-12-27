@@ -151,7 +151,8 @@ A word can mean something else. In `3 pounds of flour` the pounds are a
 weight, and the step doesn't take them for money. And a `$`
 doesn't always mean US dollars. Try `In Sydney the fare is $40.`
 This step still gives you 40 USD. That's its default for a bare dollar
-sign. It never asked where Sydney was.
+sign. This step ignores Sydney. Click **The lesson's own** and then
+**Run** to bring the notice back.
 [The currency behind a dollar sign](currencies.md) shows how the rest of
 a text can tell.
 

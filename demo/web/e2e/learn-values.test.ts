@@ -184,8 +184,8 @@ test("with no script each block shows its picture, loaded, over the lesson's cap
   }
 });
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await onLesson({ width: 1280, height: 800 }, async (page, { values }) => {
+for (const [width, height] of [[1280, 800], [390, 844]]) test(`the first Run button is on the first screen at ${width} by ${height}`, async () => {
+  await onLesson({ width, height }, async (page, { values }) => {
     const at = await firstScreen(page, values);
     assert.equal(at.scrollY, 0);
     assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
