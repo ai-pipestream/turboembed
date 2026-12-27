@@ -224,6 +224,13 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    #[cfg(feature = "workbench")]
+    if let Some(learn) = &args.learn
+        && let Err(e) = learn.prepare()
+    {
+        eprintln!("turbo-kserve: {e}");
+        return ExitCode::FAILURE;
+    }
     // Before anything slow: a SIGHUP from here on waits for the reload loop.
     let hangups = hangups(args.reload.is_some());
     let catalog = match &args.catalog_dir {
@@ -236,6 +243,13 @@ async fn main() -> ExitCode {
         },
         None => None,
     };
+    #[cfg(feature = "workbench")]
+    if let (Some(learn), Some(catalog)) = (&args.learn, &catalog)
+        && let Err(e) = learn.check_models(&args, &catalog.index)
+    {
+        eprintln!("turbo-kserve: {e}");
+        return ExitCode::FAILURE;
+    }
     // Without a catalog, a load's licence check reads the zoo home's
     // acceptance file, as the by-id resolution does.
     let zoo_home = match catalog {

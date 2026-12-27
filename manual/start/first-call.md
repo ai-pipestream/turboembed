@@ -83,6 +83,22 @@ you'll need a checkout of the TurboEmbed repository, Rust with Cargo,
 and an internet connection for the initial downloads. This example
 runs on the CPU. The first build can take several minutes.
 
+For a first try, run this from the repository root.
+
+```sh
+cargo run --release -p turbo-kserve -- --learn
+```
+
+When the server says it is ready, open [Your first call](http://127.0.0.1:8080/learn/start/first-call).
+Choose `potion-base-8M` and click **Run**. You can skip the longer
+setup below. The [lesson preset](../../docs/demo.md#the-learn-area)
+enables local writes for later lessons. It puts the model and your
+work in a new temporary folder and prints its name. Stop the server
+with Ctrl-C.
+
+If you want to keep a bundle for later runs or just serve the model,
+use these two commands instead.
+
 From the repository root, download the [example model](../../docs/licences.md)
 and package it into a **bundle**, a folder containing the model weights,
 tokenizer and instructions for loading them. You only need to do this once.
