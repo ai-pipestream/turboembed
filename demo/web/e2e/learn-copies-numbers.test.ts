@@ -16,7 +16,7 @@ import { GRPCInferenceService } from "../src/gen/open_inference_grpc_pb.js";
 import { textsRequest } from "../src/learn/copies.js";
 import { vectorsOf } from "../src/vectors.js";
 import { apart, degreesOf } from "../src/viz/watch.js";
-import { DESK, FAST, LESSON, MODEL, onLesson, picture, stackOf, tableBox, TAGGERS, whereOf } from "./copies-page.js";
+import { answered, DESK, FAST, LESSON, MODEL, onLesson, picture, stackOf, tableBox, TAGGERS, whereOf } from "./copies-page.js";
 import { htmlTable, lessonText, lineBoxes, narrations, open, openLesson, pick, run, shownCommand, typedCommand } from "./lesson-page.js";
 import { Stack } from "./stack.js";
 
@@ -135,23 +135,48 @@ test("the commands of the lesson, and those its blocks show, print what the less
   });
 });
 
+async function checkTrips(trips: Locator): Promise<void> {
+  await run(trips);
+  const rows = await htmlTable(tableBox(trips).locator("table"));
+  for (const [name, ...times] of rows) {
+    const [median, shortest, longest] = times.slice(0, 3).map((time) => {
+      assert.match(time, /^(?:under )?\d+(?:\.\d{1,2})? ms$/);
+      // The page shows a zero clock reading as less than its shortest positive tick.
+      return time.startsWith("under ") ? 0 : parseFloat(time);
+    });
+    assert.ok(shortest <= median && median <= longest, `${name}: ${times.join(", ")}`);
+  }
+  const before = Number(rows[1][4].split(" of ")[0]);
+  const flags = await picture(trips).locator(".tr-flag.yes").count();
+  assert.equal(flags, before);
+  const last = (await narrations(trips)).at(-1) ?? "";
+  const same = await picture(trips).locator(".tr-flag.same").count();
+  if (same === 20) {
+    assert.equal(before, 0);
+    assert.match(last, /took the same time in all 20 rounds, as far as this browser's clock can tell\. No round had a winner\.$/);
+    return;
+  }
+  const rounds = last.includes("was back after") ? 20 - before - same : before;
+  assert.ok(last.includes(rounds === 20 ? "in all 20 rounds" : `in ${rounds} of 20 rounds`), last);
+}
+
 test("on the real server the trains' table and verdict fit together", { skip: !BUNDLES }, async () => {
   const { url } = await stackOf({ models: COPIES });
-  await onLesson(url, DESK, async (_page, { trips }) => {
-    await run(trips);
-    const rows = await htmlTable(tableBox(trips).locator("table"));
-    for (const [name, ...times] of rows) {
-      const [median, shortest, longest] = times.map(parseFloat);
-      assert.ok(shortest <= median && median <= longest, `${name}: ${times.join(", ")}`);
-    }
-    const before = Number(rows[1][4].split(" of ")[0]);
-    const flags = await picture(trips).locator(".tr-flag.yes").count();
-    assert.equal(flags, before);
-    const last = (await narrations(trips)).at(-1) ?? "";
-    const rounds = last.includes("was back after") ? 20 - before - (await picture(trips).locator(".tr-flag.same").count()) : before;
-    assert.ok(last.includes(rounds === 20 ? "in all 20 rounds" : `in ${rounds} of 20 rounds`), last);
-  });
+  await onLesson(url, DESK, (_page, { trips }) => checkTrips(trips));
 });
+
+for (const tied of [true, false]) {
+  test(tied ? "the clock gives all trips the same time" : "the first pair takes less than one tick", { skip: !BUNDLES }, async () => {
+    const { url } = await stackOf({ models: COPIES });
+    await onLesson(url, DESK, async (_page, { trips }) => {
+      await checkTrips(trips);
+      assert.equal(await picture(trips).locator(".tr-flag.same").count(), tied ? 20 : 1);
+      if (!tied) assert.equal((await htmlTable(tableBox(trips).locator("table")))[0][2], "under 2.0 ms");
+    }, async (page) => {
+      await answered(page, (name, n) => ({ ms: tied ? 2 : n === 1 ? 0 : name === MODEL ? 2 : 3 }));
+    });
+  });
+}
 
 test("three of the seven scores in Embeddings and similarity change by 0.001 with the int8 copy, and the order stays", { skip: !BUNDLES }, async () => {
   says(`choose \`${FAST}\` in the **Model** menu. Three of the seven scores in its first block change, each by 0.001, and the order stays the same.`);
