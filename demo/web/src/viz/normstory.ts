@@ -131,15 +131,19 @@ export const aside = (text: string): string => (BACKWARD.test(text) ? own(text) 
 
 /** A query as a reader can tell it from another: what nobody can see, and an accent apart from its letter, as the escape for it. */
 export function legible(query: string): string {
-  const chars = charsOf(query);
-  return chars.map((ch, i) => {
-    // HTML collapses runs of spaces and line breaks. Keep single spaces inside a phrase.
-    const space = ch === " " && (i === 0 || i === chars.length - 1 || chars[i - 1] === " " || chars[i + 1] === " ");
-    if (space || ch === "\n" || ch === "\\") return `\\u{${ch.codePointAt(0)!.toString(16).toUpperCase()}}`;
-    // A joiner can share a grapheme with the preceding letter. Show it in the query label too.
-    if (/\p{Cf}/u.test(ch)) return ch.replace(/\p{Cf}/gu, escaped);
-    return labelled(ch) || combining(ch) ? escaped(ch) : ch;
-  }).join("");
+  let out = "";
+  let at = 0;
+  for (const cell of charsOf(query)) {
+    // A joiner can attach even to a space or backslash. Escape each of
+    // them, but leave a mark on its letter when they share a cell.
+    for (const ch of cell) {
+      const space = ch === " " && (at === 0 || at === query.length - 1 || query[at - 1] === " " || query[at + 1] === " ");
+      if (space || ch === "\n" || ch === "\\") out += `\\u{${ch.codePointAt(0)!.toString(16).toUpperCase()}}`;
+      else out += labelled(ch) || (ch === cell && combining(ch)) ? escaped(ch) : ch;
+      at += ch.length;
+    }
+  }
+  return out;
 }
 
 const inQuotes = (query: string): string => `"${aside(legible(query))}"`;

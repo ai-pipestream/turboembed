@@ -473,3 +473,12 @@ test("U+FEFF stays in the source view and the edit that deletes it", async () =>
     assert.match(result.edits[0][2], /U\+FEFF/);
   });
 });
+
+test("a joiner cannot hide the space or backslash before it in either query list", async () => {
+  await onLesson(async (_page, { telegram }) => {
+    const queries = ["a \\u{200D}b", "a\\u{20}\\u{20}\\u{200D}b", "a\\u{A0}\\u{200D}b", "\\u{20}\\u{200D}b", "\\u{5C}\\u{200D}"];
+    const result = await ran(telegram, { text: "ab", queries, steps: [NFC] });
+    assert.deepEqual(await telegram.locator(".nz-q .nz-word").allInnerTexts(), queries);
+    assert.deepEqual([...result.bytes.keys()], queries);
+  });
+});

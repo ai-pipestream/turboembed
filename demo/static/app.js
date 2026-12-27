@@ -29491,13 +29491,17 @@ function foundIn4(doc2, k) {
 var BACKWARD = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 var aside = (text) => BACKWARD.test(text) ? own3(text) : text;
 function legible(query) {
-  const chars2 = charsOf(query);
-  return chars2.map((ch, i) => {
-    const space3 = ch === " " && (i === 0 || i === chars2.length - 1 || chars2[i - 1] === " " || chars2[i + 1] === " ");
-    if (space3 || ch === "\n" || ch === "\\") return `\\u{${ch.codePointAt(0).toString(16).toUpperCase()}}`;
-    if (/\p{Cf}/u.test(ch)) return ch.replace(/\p{Cf}/gu, escaped);
-    return labelled3(ch) || combining(ch) ? escaped(ch) : ch;
-  }).join("");
+  let out = "";
+  let at7 = 0;
+  for (const cell of charsOf(query)) {
+    for (const ch of cell) {
+      const space3 = ch === " " && (at7 === 0 || at7 === query.length - 1 || query[at7 - 1] === " " || query[at7 + 1] === " ");
+      if (space3 || ch === "\n" || ch === "\\") out += `\\u{${ch.codePointAt(0).toString(16).toUpperCase()}}`;
+      else out += labelled3(ch) || ch === cell && combining(ch) ? escaped(ch) : ch;
+      at7 += ch.length;
+    }
+  }
+  return out;
 }
 var inQuotes = (query) => `"${aside(legible(query))}"`;
 var quoted9 = (queries) => some2(queries.map(inQuotes), (k) => `${k} others`);
