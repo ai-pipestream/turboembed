@@ -197,6 +197,10 @@ fn digit(c: char) -> bool {
     turbo_unicode::java::digit(c).is_some()
 }
 
+fn space_group(c: char, tail: &str) -> bool {
+    matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') && tail.chars().take(4).take_while(|&c| digit(c)).count() == 3
+}
+
 /// The query with each decimal digit outside ASCII written as its ASCII
 /// twin (`３ kg` with a fullwidth three, `٣ kg` with an Arabic-Indic one),
 /// and for every byte of that text, and for its end, the byte of the
@@ -233,7 +237,7 @@ fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
                     // after Swiss grouping, as in 1'234,56.
                     c = '.';
                 }
-                if matches!(c, ',' | '.') {
+                if matches!(c, ',' | '.') || space_group(c, &text[next..]) {
                     price = next;
                 }
             }
@@ -358,11 +362,9 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
         if lead.chars().count() <= 3 {
             // Keep every space group, including a fraction attached to
             // the last. The scanner can end at the very first space.
-            while let Some(space) =
-                src[end..].chars().next().filter(|c| matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}'))
-            {
+            while let Some(space) = src[end..].chars().next() {
                 let group = &src[end + space.len_utf8()..];
-                if group.chars().take(4).take_while(|&c| digit(c)).count() != 3 {
+                if !space_group(space, group) {
                     break;
                 }
                 end = src.len() - group.trim_start_matches(digit).len();
