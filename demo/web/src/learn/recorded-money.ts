@@ -22,7 +22,7 @@ export function currencyExercise(settings: Settings) {
   const ids = requests.map((r) => new Sha256().update(toBinary(AnalyzePipelineRequestSchema, r)).hex());
 
   async function decode(data: Uint8Array) {
-    const [plain, full] = (await recordedEvents(data, text, requests.length)).map(typedOf);
+    const [plain, full] = (await recordedEvents(data, requests)).map(typedOf);
     if (full && ask.step === "converted") withRates(full);
     const doc = docOf(ask, text, plain, full);
     if (!doc.amounts.length || doc.amounts.length > MOST_AMOUNTS) throw Error("Invalid recorded amount count.");
