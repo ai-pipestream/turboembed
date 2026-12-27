@@ -151,8 +151,13 @@ async fn expected(at: &str, text: &[&str], max: u32) -> String {
     let target = (max / 2).max(1);
     let tokens: u32 = (0..r.starts.len()).map(|i| r.run(i, i + 1)).sum();
     let plural = |n: usize, w: &str| if n == 1 { format!("1 {w}") } else { format!("{n} {w}s") };
+    let limit = if r.chunks.iter().any(|c| c.4) {
+        format!("budget {max} (long sentences stay whole)")
+    } else {
+        format!("at most {max} a chunk")
+    };
     let mut out = format!(
-        "tiny-bert: {}, {}, at most {max} a chunk, target {target}\n\n",
+        "tiny-bert: {}, {}, {limit}, target {target}\n\n",
         plural(r.starts.len(), "sentence"),
         plural(tokens as usize, "token")
     );

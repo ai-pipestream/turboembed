@@ -2,11 +2,10 @@
 //! `AnalyzeDocumentProgressive`, as `cuts` sends it, then the table the
 //! optimizer fills, one entry per sentence, from the last sentence back.
 //! Each entry is the lowest cost of splitting the text from that sentence
-//! on, worked out by the library's own optimizer,
-//! `turbo_chunker::segment`, from the boundary costs and token counts in
+//! on, worked out once from the boundary costs and token counts in
 //! the answer. The chunks read off the table are held to the server's.
 
-use turbo_chunker::{Budget, Lengths, no_term, penalty, segment};
+use turbo_chunker::{Budget, Lengths, penalty};
 use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_client::proto::result::analyze_progressive_event::Event;
 use turbo_client::proto::result::typed_annotation::Value;
@@ -94,8 +93,13 @@ pub async fn run(settings: &Settings) -> Answer {
 
     let n = doc.boundary.len();
     let tokens: u32 = (0..n).map(|i| doc.lengths.run(i, i + 1)).sum();
+    let limit = if doc.chunks.iter().any(|c| c.3 > max) {
+        format!("budget {max} (long sentences stay whole)")
+    } else {
+        format!("at most {max} a chunk")
+    };
     let mut out = format!(
-        "{model}: {}, {}, at most {max} a chunk, target {}\n\n",
+        "{model}: {}, {}, {limit}, target {}\n\n",
         count(n, "sentence"),
         count(tokens as usize, "token"),
         budget.target,
@@ -150,33 +154,37 @@ pub struct Entry {
 }
 
 /// The table, entry i for sentence i, filled from the last sentence
-/// back. Each entry is `segment` run over the sentences from i to the
-/// end: its first chunk is the best one, its total the entry's.
+/// back. This is the recurrence in `turbo_chunker::segment` without
+/// a chunk term. Keep the first minimum and count even the losing plans.
 pub fn fill(boundary: &[i32], lengths: &Lengths, b: Budget) -> Vec<Entry> {
     let n = boundary.len();
-    let size = |i: usize, j: usize| u64::from(lengths.run(i, j)) + u64::from(b.overhead);
     let mut table: Vec<Entry> = Vec::with_capacity(n);
     for i in (0..n).rev() {
-        let chunks = segment(&boundary[i..], |s, e| lengths.run(i + s, i + e), b, no_term);
-        let total: i128 = chunks.iter().map(|c| c.cost).sum();
-        let first = &chunks[0];
-        let end = i + first.end;
-        let penalty = penalty(first.tokens, b);
-        // The ends that fit, as the optimizer takes them: one sentence
-        // always, then each longer chunk until one passes the maximum.
-        let fits: Vec<usize> = (i + 1..=n).take_while(|&j| j == i + 1 || size(i, j) <= u64::from(b.max)).collect();
-        // Entries are pushed last first: entry j sits at n - 1 - j.
-        let ways_from = |j: usize| if j == n { 1 } else { table[n - 1 - j].ways };
-        let ways = fits.iter().fold(0u128, |sum, &j| sum.saturating_add(ways_from(j)));
-        table.push(Entry {
-            candidates: fits.len(),
-            end,
-            boundary: first.cost - penalty,
-            penalty,
-            rest: total - first.cost,
-            total,
-            ways,
-        });
+        let mut candidates = 0;
+        let mut ways = 0u128;
+        let mut best = None;
+        for end in i + 1..=n {
+            let tokens = u64::from(lengths.run(i, end)) + u64::from(b.overhead);
+            if end > i + 1 && tokens > u64::from(b.max) {
+                break;
+            }
+            // Entries are pushed last first. The empty suffix has one plan.
+            let (boundary, rest, count) = if end == n {
+                (0, 0, 1)
+            } else {
+                let suffix = &table[n - 1 - end];
+                (i128::from(boundary[end - 1]), suffix.total, suffix.ways)
+            };
+            candidates += 1;
+            ways = ways.saturating_add(count);
+            let penalty = penalty(tokens, b);
+            let total = (boundary + penalty).saturating_add(rest);
+            if best.as_ref().is_none_or(|old: &Entry| total < old.total) {
+                best = Some(Entry { candidates, end, boundary, penalty, rest, total, ways });
+            }
+        }
+        let entry = best.expect("a single sentence is always a candidate");
+        table.push(Entry { candidates, ways, ..entry });
     }
     table.reverse();
     table

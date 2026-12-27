@@ -313,6 +313,13 @@ test("Change the budget: every budget the lesson names gives its splits, chunks 
       assert.equal(answer, `At a budget of ${max} the server ${does}, for a total of ${p.bestTotal}: the same as the page.`);
       return { greedy: p.greedy, best: p.best, greedyTotal: p.greedyTotal, total: p.bestTotal, says: narrated };
     };
+    await budget(cuts, 120);
+    const replay = await narrations(cuts);
+    assert.match(replay[1], /120 tokens.*target, 60 tokens/);
+    assert.match(replay[5], /page.*after sentences 4 and 12.*1141/);
+    assert.ok(!/server|3106/.test(replay[5]));
+    await askServer(cuts);
+    assert.match((await narrations(cuts))[5], /server.*after sentences 4 and 12.*1141/);
     // 60, then 59.
     assert.equal(sum(read.slice(0, 4).map((r) => r.tokens)), 60);
     const sixty = await at(60);
@@ -454,7 +461,7 @@ test("What exact does and doesn't mean: top-level sections are split separately,
     assert.ok(notes.chunks.length > 1 && notes.chunks[0].end > 1, "a chunk ends inside the table");
     const comments = await called(stack, "Some code follows.\n\n```rust\n// He bets first. Then he leaves.\nlet days = 80;\n// He wins. Nobody expected it.\nlet bet = 20000;\n```\n\nThat was it.\n", 16);
     assert.ok(comments.sentences.length > 3, `the code is ${comments.sentences.length - 2} sentences`);
-    says("Tables and code have no rule of their own. They stay whole as long as nothing in them reads as the end of a sentence.");
+    says("In these figures, a table or a block of code can be split where the server sees a sentence end.");
   });
 });
 
@@ -462,7 +469,7 @@ test("Where to go next: the story as one paragraph is split after 3, 7, 10 and 1
   await onLesson(MODELS, { width: 1280, height: 900 }, async (_page, { cuts }) => {
     const read = await sentences(cuts, ONE_LINE);
     assert.ok(read.slice(0, -1).every((r) => r.boundary === 1000 && r.because === "no paragraph ends there"), "every boundary costs 1000");
-    says("In a text typed as one paragraph every boundary costs 1000, and only the size penalties are left to decide.");
+    says("In a text typed as one paragraph every boundary costs 1000, so the size penalties decide between plans with the same number of splits.");
     says("Join the four paragraphs into one line, so that every boundary costs 1000.");
     const p = await plans(cuts);
     const sizes = p.best.map((c) => c.tokens);

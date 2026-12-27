@@ -106,7 +106,7 @@ function figure(box: HTMLElement, doc: CutDoc, start: Budget, covered: boolean, 
   let bestPlan = solve(doc.units, budget);
   /** What the second row shows: the page's calculation, or the server's chunks when it was asked and gave others. */
   let shownBest: Chunks = covered ? asChunks(bestPlan) : serverChunks(doc.chunks);
-  const frames: CutFrame[] = covered ? story(doc, budget, fillPlan, bestPlan) : serverStory(doc, budget);
+  let frames: CutFrame[] = covered ? story(doc, budget, fillPlan, bestPlan) : serverStory(doc, budget);
   let at = 0;
   let moved = false;
   const says = el("p", { class: "turbo-says turbo-cut-says", role: "status" });
@@ -201,6 +201,7 @@ function figure(box: HTMLElement, doc: CutDoc, start: Budget, covered: boolean, 
     lane.show(frames[at], ms(t));
   };
   let first = true;
+  const times = readingTimes(frames.map((f) => f.says), FRAME_MS, MOVE_MS);
   const ticker = clock(
     frames.length,
     (frame) => {
@@ -209,7 +210,7 @@ function figure(box: HTMLElement, doc: CutDoc, start: Budget, covered: boolean, 
       show(first ? 600 : MOVE_MS);
       first = false;
     },
-    { ms: FRAME_MS, times: readingTimes(frames.map((f) => f.says), FRAME_MS, MOVE_MS), label: "Chunking the text", reduced, autoplay: true },
+    { ms: FRAME_MS, times, label: "Chunking the text", reduced, autoplay: true },
   );
   const legend = el(
     "p",
@@ -238,6 +239,11 @@ function figure(box: HTMLElement, doc: CutDoc, start: Budget, covered: boolean, 
     bestPlan = solve(doc.units, budget);
     const k = known.get(max);
     shownBest = k && !agrees(bestPlan, k.chunks) ? serverChunks(k.chunks) : asChunks(bestPlan);
+    // Replay follows the plans on screen. Until an answer arrives, the
+    // page alone is responsible for the proposed cuts.
+    frames = story(doc, budget, fillPlan, bestPlan, !!k);
+    if (k && differs()) frames[frames.length - 1].says = k.says;
+    times.splice(0, times.length, ...readingTimes(frames.map((f) => f.says), FRAME_MS, MOVE_MS));
     if (value.value !== String(max)) value.value = String(max);
     if (slider.value !== String(max)) slider.value = String(max);
     ask.textContent = `Ask the server at ${max}`;
@@ -255,15 +261,14 @@ function figure(box: HTMLElement, doc: CutDoc, start: Budget, covered: boolean, 
     asking = null;
     setBudget(max);
     // The figure goes to its last frame, and the narration says what the budget did.
-    moved = true;
-    says.textContent = sliderSays(budget.max, fillPlan, bestPlan);
+    const summary = differs() ? asked.textContent : sliderSays(budget.max, fillPlan, bestPlan);
     const last = ticker.querySelector<HTMLInputElement>("input[type=range]");
     if (last && Number(last.value) !== frames.length - 1) {
       last.value = String(frames.length - 1);
       last.dispatchEvent(new Event("input"));
-      moved = true;
-      says.textContent = sliderSays(budget.max, fillPlan, bestPlan);
     }
+    moved = true;
+    says.textContent = summary;
     drawPlans(MOVE_MS);
     point(null);
   };
@@ -303,6 +308,8 @@ function figure(box: HTMLElement, doc: CutDoc, start: Budget, covered: boolean, 
       asking = null;
       if (Number(slider.value) === max) {
         setBudget(max);
+        if (moved && differs()) says.textContent = asked.textContent;
+        if (!moved) show(0);
         drawPlans(MOVE_MS);
       }
     } catch (e) {

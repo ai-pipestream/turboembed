@@ -181,12 +181,15 @@ function opening(doc: CutDoc, b: Budget): [string, string, string] {
       : `The text has ${n} sentences and ${tokens}. Each block is one sentence, and its width is its number of tokens.`;
   const length = b.max > all ? "The bar above the text ends in an arrow, because the budget is longer than the whole text." : "The bar above the text is that long.";
   const own = b.overhead > 0 ? ` The model adds ${b.overhead} ${b.overhead === 1 ? "token" : "tokens"} of its own to every chunk, so the sentences of a chunk may have ${Math.max(0, b.max - b.overhead)}.` : "";
-  const bar = `A chunk may have at most ${b.max} tokens: that is the budget. ${length} The mark on it is the target, ${b.target} ${b.target === 1 ? "token" : "tokens"}, the size that costs nothing.${own}`;
+  const limit = doc.tokens.some((t) => t + b.overhead > b.max)
+    ? `The budget is ${b.max} tokens. A longer sentence stays whole in a chunk of its own, over the budget.`
+    : `A chunk may have at most ${b.max} tokens: that is the budget.`;
+  const bar = `${limit} ${length} The mark on it is the target, ${b.target} ${b.target === 1 ? "token" : "tokens"}, the size that costs nothing.${own}`;
   return [text, bar, boundariesSay(doc)];
 }
 
 /** The six frames for a text the page's calculation covers: `fill` and `best` are greedy chunking and the lowest total at `b`. */
-export function story(doc: CutDoc, b: Budget, fill: Plan, best: Plan): CutFrame[] {
+export function story(doc: CutDoc, b: Budget, fill: Plan, best: Plan, confirmed = true): CutFrame[] {
   const [text, bar, boundaries] = opening(doc, b);
   const base = { bar: false, posts: false, fill: false, costs: false, best: false, server: false };
   return [
@@ -195,13 +198,14 @@ export function story(doc: CutDoc, b: Budget, fill: Plan, best: Plan): CutFrame[
     { ...base, bar: true, posts: true, says: boundaries },
     { ...base, bar: true, posts: true, fill: true, says: greedySays(fill) },
     { ...base, bar: true, posts: true, fill: true, costs: true, says: penaltySays(fill, b) },
-    { ...base, bar: true, posts: true, fill: true, costs: true, best: true, says: bestSays(fill, best) },
+    { ...base, bar: true, posts: true, fill: true, costs: true, best: true, says: bestSays(fill, best, confirmed) },
   ];
 }
 
 function greedySays(fill: Plan): string {
   const cuts = cutsOf(fill);
   const how = "Greedy chunking adds sentences to a chunk until the next one would not fit";
+  if (!cuts.length && fill.pieces[0]?.over) return "Greedy chunking keeps the sentence whole even though it is over the budget.";
   if (!cuts.length) return `${how}. This whole text fits in one chunk, so greedy chunking does not split it.`;
   const costs = closings(fill);
   const cost = cuts.length > MANY ? `Together those boundaries cost ${sum(costs)}.` : cuts.length === 1 ? `That boundary costs ${costs[0]}.` : `Those boundaries cost ${each(costs)}.`;
@@ -219,14 +223,16 @@ function penaltySays(fill: Plan, b: Budget): string {
   return `${head} ${penalties} With the boundary costs, the total is ${fill.total}.`;
 }
 
-function bestSays(fill: Plan, best: Plan): string {
-  if (same(fill, best)) return `The server makes the same chunks as greedy chunking here. No other way to split this text within the budget costs less than ${best.total}.`;
+function bestSays(fill: Plan, best: Plan, confirmed: boolean): string {
+  const who = confirmed ? "The server" : "The page";
+  const rule = best.pieces.some((p) => p.over) ? "keeping overlong sentences whole in their own chunks" : "within the budget";
+  if (same(fill, best)) return `${who} makes the same chunks as greedy chunking here. No other way to split this text ${rule} costs less than ${best.total}.`;
   const cuts = cutsOf(best);
   const costs = closings(best);
   const sizes = best.pieces.map((p) => p.size);
-  const end = "No other way to split this text within the budget costs less.";
-  if (cuts.length > MANY) return `The server splits the text ${splitsAt(cuts)}. The boundaries cost ${sum(costs)}, the size penalties add up to ${sum(sizes)}, and the total is ${best.total}. ${end}`;
-  return `The server splits the text ${splitsAt(cuts)}. ${cuts.length === 1 ? "The boundary costs" : "The boundaries cost"} ${each(costs)}, the size penalties are ${list(sizes)}, and the total is ${best.total}. ${end}`;
+  const end = `No other way to split this text ${rule} costs less.`;
+  if (cuts.length > MANY) return `${who} splits the text ${splitsAt(cuts)}. The boundaries cost ${sum(costs)}, the size penalties add up to ${sum(sizes)}, and the total is ${best.total}. ${end}`;
+  return `${who} splits the text ${splitsAt(cuts)}. ${cuts.length === 1 ? "The boundary costs" : "The boundaries cost"} ${each(costs)}, the size penalties are ${list(sizes)}, and the total is ${best.total}. ${end}`;
 }
 
 /** Why a figure shows only the server's chunks, when the text has several sections: the server splits each one separately. */
@@ -262,7 +268,7 @@ export function serverStory(doc: CutDoc, b: Budget): CutFrame[] {
 /** What the narration says once the reader moves the budget to `max`. */
 export function sliderSays(max: number, fill: Plan, best: Plan): string {
   const [bc, fc] = [cutsOf(best), cutsOf(fill)];
-  // The lowest total splits nothing only where the whole text fits, and then neither does greedy chunking.
+  if (!bc.length && best.pieces[0]?.over) return `The sentence exceeds the budget of ${max}. It stays whole, with a size penalty of ${best.total}.`;
   if (!bc.length) return `At a budget of ${max} the whole text fits in one chunk, with a size penalty of ${best.total}.`;
   const greedy = same(fill, best) ? "gives the same chunks" : fc.length ? `splits ${splitsAt(fc)}, for ${fill.total}` : `keeps the whole text in one chunk, for ${fill.total}`;
   return `At a budget of ${max}, optimal chunking splits ${splitsAt(bc)}, for a total of ${best.total}. Greedy chunking ${greedy}.`;

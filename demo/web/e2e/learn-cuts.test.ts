@@ -13,7 +13,7 @@ import { test } from "node:test";
 import { fromBinary } from "@bufbuild/protobuf";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { AnalyzePipelineRequestSchema } from "../src/gen/turbo_analysis_pb.js";
-import { boxes, calls, failedWith, lessonText, message, offered, open, openLesson, press, status, type Find, type Opened } from "./lesson-page.js";
+import { boxes, calls, failedWith, firstScreen, lessonText, message, offered, open, openLesson, press, status, type Find, type Opened } from "./lesson-page.js";
 
 const BASE = process.env.TURBO_E2E_URL ?? "http://127.0.0.1:8080";
 const PATH = "/learn/chunking/exact-cuts";
@@ -73,27 +73,17 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
   }
 }
 
-test("the first Run button is on the first screen at 1280 by 800, above the block's box", async () => {
-  await onLesson({ width: 1280, height: 800 }, async (page, { cuts }) => {
-    // The line that lists the server's devices is as long as the machine's own names, so it is taken out
-    // and given the room two lines of it need, as lesson 5's test does.
-    const devices = page.locator(".lesson-server");
-    await devices.waitFor();
-    const two = await devices.evaluate((d) => {
-      const line = parseFloat(getComputedStyle(d).lineHeight) || 22;
-      (d as HTMLElement).style.display = "none";
-      return 2 * line + 24;
+for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`the first Run is on the first screen at ${size.width}, above the box`, async () => {
+    await onLesson(size, async (page, { cuts }) => {
+      const at = await firstScreen(page, cuts);
+      assert.equal(at.scrollY, 0);
+      assert.ok(at.top >= 0 && at.bottom + at.room <= at.high);
+      const box = await boxes(cuts).boundingBox();
+      assert.ok(box && at.bottom <= box.y);
     });
-    const button = await cuts.locator("button.turbo-run").boundingBox();
-    if (!button) throw new Error("the first Run button has no box");
-    const [top, high] = await page.evaluate(() => [window.scrollY, window.innerHeight]);
-    assert.equal(top, 0);
-    assert.ok(button.y >= 0 && button.y + button.height + two <= high, `the first Run button runs from ${button.y} to ${button.y + button.height} px, with ${two} px for the devices' line, in a window ${high} px high`);
-    const box = await boxes(cuts).boundingBox();
-    if (!box) throw new Error("the box has no box");
-    assert.ok(button.y + button.height <= box.y, `the Run button ends at ${button.y + button.height} px and the box starts at ${box.y} px`);
   });
-});
+}
 
 test("each block's box holds the lesson's four paragraphs, one a line", async () => {
   await onLesson({ width: 1280, height: 900 }, async (_page, { cuts, solve }) => {
