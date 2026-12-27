@@ -33,3 +33,23 @@ async fn every_written_dollar_has_its_own_row_and_rate() {
     );
     s.stop().await;
 }
+
+#[tokio::test]
+async fn a_later_prefix_cannot_qualify_a_bare_price_for_written_only_conversion() {
+    let (s, mut c) = serve(Some("Date,USD,AUD,CAD\n2011-01-27,2,4,5\n")).await;
+    for (country, first) in [(home("CA"), "CAD (given 0.9)"), (None, "USD (default 0)")] {
+        let req = AnalyzePipelineRequest {
+            money_conversion: Some(super::MoneyConversion {
+                target_currency: "EUR".into(),
+                least_source: super::CurrencySource::Written as i32,
+                ..Default::default()
+            }),
+            money_currency: country,
+            ..request("27 January 2011\n\nIt rose $20 to $US30.", &[CONVERTED])
+        };
+        let (doc, _) = ask(&mut c, req).await;
+        assert_eq!(money(&doc, "")[0], format!("$20 = 20 {first}"));
+        assert_eq!(converted(&doc), ["$US30 = 15 EUR (written 1) from USD at 0.5 of 2011-01-27"]);
+    }
+    s.stop().await;
+}

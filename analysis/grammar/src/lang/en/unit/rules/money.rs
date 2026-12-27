@@ -80,6 +80,9 @@ pub(super) fn b_regional_dollar(_: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     let letters = ctx.raw(ctx.start + usize::from(reversed)).as_bytes();
+    if !reversed && matches!(letters, b"CDN" | b"Cdn") {
+        return coded("cad");
+    }
     let (_, iso) =
         turbo_numeric::money::DOLLAR_PREFIXES.iter().find(|(mark, _)| mark.strip_suffix(b"$") == Some(letters))?;
     currency(CurrencyUnit::Code(*iso))

@@ -52,6 +52,18 @@ fn product_codes_are_not_dollar_prices() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for text in [
+        "2024 catalog for part XCDN$40",
+        "2024 catalog for part _CDN$40",
+        "2024 catalog for part XUS$40",
+        "_$A40",
+        "(_$A40)",
+        "_CDN$40",
+        "(_Cdn$40)",
+        "_$A40 per hour",
+        "2024 catalog for part XCDN$40 per month",
+        "2024 catalog for my part _$A40",
+        "books under cdn$40 per month",
+        "books under cDn$40 per month",
         "part _CDN$40 per hour",
         "part _AU$40 per hour",
         "part $A40_1",
@@ -118,5 +130,57 @@ fn rates_in_two_digit_scripts_keep_their_positions() {
             assert_eq!(raw.currency.as_str(), if surface.starts_with('$') { "AUD" } else { "CAD" });
             assert_eq!(plain.filters[i].kind, FilterKind::Money(raw.clone()));
         }
+    }
+}
+
+#[test]
+fn a_service_acronym_stays_in_the_query() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for words in ["cloudflare CDN", "fast cdn"] {
+        let text = format!("{words} $40 per month");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.free_text, words);
+        assert_eq!(plain.free_text, words);
+        assert_eq!(plan.filters.len(), 1);
+        assert_eq!(plain.filters.len(), 1);
+        let StructuredFilterPayload::Money { raw, .. } = &plan.filters[0].payload else { panic!("{text}") };
+        assert_eq!((raw.currency.as_str(), raw.per_unit()), ("USD", Some("mo")));
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()));
+        assert_eq!(plain.filters[0].surface, "$40 per month");
+    }
+}
+
+#[test]
+fn a_numeric_window_keeps_the_entire_price() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (surface, iso) in [("CDN$40", "CAD"), ("Cdn$40", "CAD"), ("CAN$40", "CAD"), ("A$40", "AUD"), ("$A40", "AUD")] {
+        let text = format!("2024 catalog for job {surface}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.free_text, "catalog job", "{text}");
+        assert_eq!(plain.free_text, "catalog job", "{text}");
+        let prices: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Money { raw, .. } => {
+                    Some((&text[f.value_span.range()], raw.currency.as_str()))
+                }
+                _ => None,
+            })
+            .collect();
+        let plain_prices: Vec<_> = plain
+            .filters
+            .iter()
+            .filter_map(|f| match &f.kind {
+                FilterKind::Money(raw) => Some((f.surface.as_str(), raw.currency.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(prices, [(surface, iso)], "{text}");
+        assert_eq!(plain_prices, prices, "{text}");
     }
 }

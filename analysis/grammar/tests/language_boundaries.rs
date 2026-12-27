@@ -348,3 +348,17 @@ fn adjacent_days_use_the_named_calendar_boundary() {
         }
     }
 }
+
+#[test]
+fn cdn_is_a_currency_only_as_part_of_its_mark() {
+    let reader = GrammarAnnotator::english();
+    for (prefix, surface, iso) in
+        [("CDN ", "$40", "USD"), ("cdn ", "$40", "USD"), ("Cdn", "Cdn$40", "CAD"), ("CDN", "CDN$40", "CAD")]
+    {
+        let text = format!("fast {prefix}$40");
+        let amounts = reader.find(&text, ViewId::SOURCE).money;
+        assert_eq!(amounts.spans.len(), 1, "{text}");
+        let (i, sp) = amounts.spans.iter().next().unwrap();
+        assert_eq!((&text[sp.range()], amounts.currency[i.get()].as_str()), (surface, iso), "{text}");
+    }
+}

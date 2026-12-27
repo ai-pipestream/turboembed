@@ -356,22 +356,21 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
         let (starts, ends) = tokens.spans.columns();
         let n = starts.len();
         let mut d_wins: Vec<(usize, usize)> = Vec::new();
-        let (mut prev_d, mut ft, mut lt) = (usize::MAX, None, 0usize);
+        let (mut ft, mut lt) = (None, 0usize);
         for (k, (&s, &e)) in starts.iter().zip(ends).enumerate() {
             let tok = &text[s as usize..e as usize];
             if has_decimal_digit(tok) {
                 let lo = if k >= 2 && (ends[k - 1] - starts[k - 1]) <= 2 { k - 2 } else { k.saturating_sub(1) };
                 let hi = (k + 5).min(n);
+                // Merge overlapping windows even when only the prefix
+                // overlaps. Cutting CDN$40 at the 40 would leave $40.
                 if let Some(last) = d_wins.last_mut()
-                    && prev_d != usize::MAX
-                    && (k <= prev_d + 1 || k < last.1)
+                    && lo < last.1
                 {
                     last.1 = last.1.max(hi);
                 } else {
-                    let clamped_lo = d_wins.last().map_or(lo, |last| lo.max(last.1));
-                    d_wins.push((clamped_lo.min(k), hi));
+                    d_wins.push((lo, hi));
                 }
-                prev_d = k;
             }
             if crate::lang_model::is_temporal_cursor_token(tok)
                 && !turbo_grammar::engine::lexer::in_address(text, s as usize, e as usize)
@@ -417,6 +416,12 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 && self.money.symbols().iter().any(|&(sym, _)| sym == ch)
             {
                 lo = before.len() - ch.len_utf8();
+                // Include the leading boundary in e.g. (_$A40). Keep
+                // the extra context within the preceding gap to avoid re-reading earlier prices.
+                let gap_start = tok_lo.checked_sub(1).map_or(0, |i| ends[i] as usize);
+                if gap_start < lo && !turbo_numeric::scan::boundary_before(text, lo) {
+                    lo = gap_start;
+                }
             }
             let (off, sub_text) = (lo as u32, &text[lo..hi]);
             #[rustfmt::skip]
