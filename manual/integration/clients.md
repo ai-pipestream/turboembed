@@ -71,12 +71,14 @@ cargo run -p turbo-manual-examples --example clients -- \
 
 ### Python
 
-Build the stubs for both languages once. You'll need a JDK, `uv`
-and a shell such as Bash. The version here is for this local build.
+Build the stubs for both languages once. You need a JDK (17 or newer,
+I used 21), Bash, `sha256sum`, `unzip` and `uv`. The Python wheel needs
+Python 3.10 or newer. Here we use 3.10, as the packaging test does.
+The version on the first line is for this local build.
 
 ```sh
 bash scripts/package-proto-stubs.sh v0.1.0
-uv venv target/lesson-env
+uv venv --python 3.10 target/lesson-env
 py=target/lesson-env/bin/python
 uv pip install --python "$py" target/proto-stubs-dist/turboembed_proto-0.1.0-py3-none-any.whl
 ```
