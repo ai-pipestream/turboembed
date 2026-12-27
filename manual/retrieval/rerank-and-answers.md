@@ -89,13 +89,16 @@ on SQuAD 2.0, which has share-alike terms. Use both locally.
 
 Follow [the reference image instructions](../../docs/setup/bundles.md#the-reference-image)
 to make copies of the two recipes in `models/recipes` with
-your local image id. If you choose to use both models, follow
-the [acceptance instructions](../../docs/zoo.md#acceptance-file)
-first. From the repository root, run
+your local image id. For the reranker follow the
+[acceptance instructions](../../docs/zoo.md#acceptance-file)
+for MS MARCO. The [QA recipe](../../docs/extractive-qa.md)
+requires `--accept-terms` on each fetch, even with a recorded
+acceptance in the zoo. Read the terms above and run these
+commands only if you agree.
 
 ```sh
 cargo run -p turbo-bundle -- make models/recipes/ms-marco-minilm-l6-v2-rerank.json upstream-passages passages
-cargo run -p turbo-bundle -- make models/recipes/roberta-base-squad2.json upstream-answers answers
+cargo run -p turbo-bundle -- make --accept-terms models/recipes/roberta-base-squad2.json upstream-answers answers
 cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --listen 127.0.0.1:8081 --workbench-listen 127.0.0.1:8080 \
   --model name=passages,bundle=passages,device=cpu,sessions=1 \
