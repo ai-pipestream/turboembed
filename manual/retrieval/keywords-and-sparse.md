@@ -69,8 +69,13 @@ Look at three of them.
   never used the word. The reply gives its number and weight.
   We would need the model's vocabulary to print the word.
 
-The first piece in a row is how it appeared in the text. A
-piece can be part of a word. Use the same model on the other
+For a piece in the passage the table shows its first spelling.
+A piece can be part of a word. The number of hits counts places
+with the same vocabulary number. Here number 100 stands for
+`[UNK]`, a piece the model doesn't know. Several different
+characters can have that number. Point at the row to see them.
+
+Use the same model on the other
 side of a search. Number 3345 can mean something else in
 another vocabulary.
 
@@ -109,6 +114,12 @@ is local only under the [catalogue rules](../../docs/licences.md).
 Check the terms for MS MARCO before you use it. The script needs
 `jq` and an existing acceptance for the download. It checks
 the pinned files and imports the model on the CPU.
+
+To read the terms without accepting them, use
+`turbo-zoo accept LicenseRef-RestrictedPublic https://microsoft.github.io/msmarco/`.
+Follow the [acceptance instructions](../../docs/zoo.md#acceptance-file)
+if you decide to use the model. Use the same account and
+`TURBO_ZOO_HOME` for the zoo and the script.
 
 ```sh
 bash scripts/lesson-sparse.sh upstream-sparse opensearch-neural-sparse-encoding-v1

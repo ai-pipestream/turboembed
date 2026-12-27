@@ -107,7 +107,11 @@ pub async fn run(settings: &Settings) -> Answer {
     for e in entries.into_iter().take(12) {
         let word = match (e.span.as_ref(), e.occurrences.first()) {
             (None, None) => "[added]".to_owned(),
-            (Some(_), Some(span)) => cell(source(&text, span.start, span.end)?),
+            (Some(_), Some(span)) => {
+                let first = source(&text, span.start, span.end)?;
+                // In the pinned OpenSearch vocabulary, ID 100 groups unknown pieces.
+                if e.term_id == 100 { "[UNK]".to_owned() } else { cell(first) }
+            }
             _ => return Err("incomplete occurrence data".into()),
         };
         out.push_str(&format!("{}  {:.4}  {}  {}\n", e.term_id, e.weight, word, e.occurrences.len()));

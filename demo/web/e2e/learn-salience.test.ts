@@ -75,6 +75,18 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
         assert.match(result, /3345  1.6304  train  3/);
         assert.match(result, /5485  1.3319  \[added\]  0/);
       }
+      await boxes(block).fill("東京駅と汽車 時間 駅。");
+      await run(block, ".salience");
+      const unknown = rows.filter({ hasText: "[UNK]" });
+      assert.deepEqual(await unknown.locator("th,td").allTextContents(), ["100", "0.8348", "[UNK]", "4"]);
+      if (touch) await unknown.tap(); else await unknown.hover();
+      const marked = await block.locator("mark").allTextContents();
+      assert.equal(marked.length, 4);
+      assert.ok(new Set(marked).size > 1);
+      await boxes(block).fill("a".repeat(70) + " train. The express train left the station. The river was high.");
+      await run(block, ".salience");
+      assert.equal(await block.locator(".stream-name").filter({ hasText: "a".repeat(70) }).count(), 0);
+      assert.equal(await block.locator(".swatch").filter({ hasText: "a".repeat(70) }).count(), 1);
       const [wide, inner] = await widths(page);
       assert.ok(wide <= inner, String(wide));
       assert.deepEqual(errors, []);

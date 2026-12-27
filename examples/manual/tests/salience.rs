@@ -66,5 +66,11 @@ async fn sparse_weights_belong_to_the_passage_and_counts_to_chunks() {
     assert_eq!(chunks.len(), 3);
     assert!(chunks.iter().all(|s| s.contains("train 1")));
     assert_eq!(chunks.iter().map(|s| s.contains("express 1")).collect::<Vec<_>>(), [true, false, true]);
+    let at = format!("http://{}", s.local_addr());
+    let mixed =
+        salience::run(&Settings::of(&[("server", &at), ("mode", "sparse"), ("text", "東京駅と汽車 時間 駅。")]))
+            .await
+            .unwrap();
+    assert!(mixed.contains("100  0.8348  [UNK]  4"), "{mixed}");
     s.stop().await;
 }

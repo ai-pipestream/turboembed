@@ -12114,6 +12114,7 @@ function river(m, link2) {
     const thick = y(edges[t].lo[widest]) - y(edges[t].hi[widest]);
     if (thick >= 14 && m.chunks[widest]) {
       const c = m.chunks[widest];
+      if (x(c.end) - x(c.start) < 14 * [...term].length + 6) return p;
       svg.append(s("text", { x: n(x((c.start + c.end) / 2)), y: n((y(edges[t].lo[widest]) + y(edges[t].hi[widest])) / 2 + 4), class: "stream-name", "text-anchor": "middle" }, term));
     }
     return p;
@@ -32911,7 +32912,8 @@ var salience = recipe({
       if (all.some((e) => Boolean(e.span) !== Boolean(e.occurrences.length) || !Number.isFinite(e.weight) || e.weight <= 0)) throw new Error("Incomplete occurrence data or invalid term weight.");
       const rows6 = all.slice(0, 12).map((e) => {
         const first3 = e.occurrences[0];
-        return { cells: [String(e.termId), e.weight.toFixed(4), first3 ? text.slice(first3.start, first3.end) : "[added]", String(e.occurrences.length)], places: e.occurrences };
+        const piece2 = !first3 ? "[added]" : e.termId === 100 ? "[UNK]" : text.slice(first3.start, first3.end);
+        return { cells: [String(e.termId), e.weight.toFixed(4), piece2, String(e.occurrences.length)], places: e.occurrences };
       });
       const graph2 = graphs.get(event2);
       if (!graph2) throw new Error("Missing chunk projection.");

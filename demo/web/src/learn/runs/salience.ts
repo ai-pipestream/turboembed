@@ -130,7 +130,9 @@ export const salience = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>(
       if (all.some((e) => Boolean(e.span) !== Boolean(e.occurrences.length) || !Number.isFinite(e.weight) || e.weight <= 0)) throw new Error("Incomplete occurrence data or invalid term weight.");
       const rows = all.slice(0, 12).map((e) => {
         const first = e.occurrences[0];
-        return { cells: [String(e.termId), e.weight.toFixed(4), first ? text.slice(first.start, first.end) : "[added]", String(e.occurrences.length)], places: e.occurrences };
+        // ID 100 in the pinned vocabulary groups different unknown pieces.
+        const piece = !first ? "[added]" : e.termId === 100 ? "[UNK]" : text.slice(first.start, first.end);
+        return { cells: [String(e.termId), e.weight.toFixed(4), piece, String(e.occurrences.length)], places: e.occurrences };
       });
       const graph = graphs.get(event);
       if (!graph) throw new Error("Missing chunk projection.");
