@@ -39,7 +39,15 @@ test("search explains both joins and cleans up after a stopped upload", { skip: 
       assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, String(at.bottom));
       const create = calls(page, service + "CreateIndex");
       const drop = calls(page, service + "DeleteIndex");
+      await shownCommand(block);
+      const panel = block.locator("details.turbo-call");
+      const name = (await panel.innerText()).match(/lesson-[a-f0-9]{32}/)![0];
       await run(block, ".search-lesson");
+      assert.ok((await block.locator(".search-lesson").innerText()).includes(name));
+      await panel.locator("summary").click();
+      await shownCommand(block);
+      assert.ok((await panel.innerText()).includes(name));
+      await panel.locator("summary").click();
       assert.match(await block.innerText(), /3 documents, 3 chunks. Deleted lesson-[a-f0-9]{32}/);
       const rows = block.locator(".search-lesson tbody tr");
       const totals = rows.locator("td:last-child");
@@ -64,6 +72,7 @@ test("search explains both joins and cleans up after a stopped upload", { skip: 
       });
       await press(block);
       assert.equal(await status(block).innerText(), "Stopped.");
+      assert.equal(await block.locator(".search-lesson").count(), 0);
       assert.deepEqual([create.count(), drop.count()], [3, 3]);
       await page.route("**/DeleteIndex", (route) => route.abort());
       await press(block);

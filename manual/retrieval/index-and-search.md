@@ -38,7 +38,10 @@ a word is. All three have *red*, so the word gives the fox
 very little.
 
 Now look for the **phrase** *red kite*. The words have to come
-together, in that order. Only the first document gets an orange
+together, in that order, after the index has processed them.
+Try *Red, kites are there.* The comma drops out and *kites*
+and *kite* have the same stem. In our three original documents,
+only the first document gets an orange
 bar. Add its 0.24562 for the words and another 0.24562 for the
 phrase. The server adds before it rounds. We see 0.49125.
 

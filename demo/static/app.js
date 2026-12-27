@@ -26503,7 +26503,9 @@ async function once2(recipe2, settings, ctx, name) {
 function mount(block, recipe2, page2) {
   const chosen = {};
   const settings = () => settingsOf(block.attributes, chosen);
-  const context2 = (signal) => ({ ...page2.context, signal });
+  let indexName = recipe2.freshIndex?.();
+  let used = false;
+  const context2 = (signal) => ({ ...page2.context, signal, indexName });
   const never = new AbortController().signal;
   const why = [...page2.unmet];
   const own4 = recipe2.off(settings(), context2(never));
@@ -26549,6 +26551,10 @@ function mount(block, recipe2, page2) {
   let revision = 0;
   const changed2 = (key4, values2) => {
     chosen[key4] = values2;
+    if (used) {
+      indexName = recipe2.freshIndex?.();
+      used = false;
+    }
     showCommand();
     if (call.open) showCall();
     revision++;
@@ -26635,6 +26641,12 @@ function mount(block, recipe2, page2) {
     const mine = new AbortController();
     running4 = mine;
     open2.add(mine);
+    if (recipe2.freshIndex) {
+      if (used) indexName = recipe2.freshIndex();
+      used = true;
+      answer3.replaceChildren();
+      if (call.open) showCall();
+    }
     const ctx = context2(mine.signal);
     ctx.unconfirmed = (text) => answer3.before(el("p", { class: "turbo-error", role: "alert", text }));
     if (ctx.source.kind === "live") ctx.inference = { attempts: 0, retries: 0, completed: 0 };
@@ -32944,6 +32956,7 @@ function parts2(score, contributions) {
   if (![score, a2, b].every(Number.isFinite) || a2 < 0 || b < 0 || Math.fround(a2 + b) !== score) throw new Error("The returned parts do not explain the score.");
   return [a2, b];
 }
+var freshIndex = () => "lesson-" + [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 var search2 = recipe({
   method: TurboSearchService.method.search,
   lead: true,
@@ -32959,14 +32972,15 @@ var search2 = recipe({
     ] },
     { kind: "lines", key: "text", label: "One document per line", values: settings.all("text") }
   ],
-  request(settings) {
+  freshIndex,
+  request(settings, ctx) {
     const texts3 = settings.all("text");
     if (!texts3.length || texts3.length > 8 || texts3.some((s2) => !s2.trim() || [...s2].length > 240)) throw new Error("Give one to eight documents of up to 240 characters each.");
     const terms = (settings.one("query") ?? "").trim().toLowerCase().split(/\s+/);
     if (terms.length < 2 || terms.length > 5 || terms.some((s2) => !/^[a-z]+$/.test(s2))) throw new Error("Use two to five English words, letters only.");
     const how = settings.one("fusion") ?? "score";
     if (how !== "score" && how !== "rank") throw new Error("Choose score or rank.");
-    const indexName = "lesson-" + [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const indexName = ctx.indexName ?? freshIndex();
     const request = create(SearchRequestSchema, {
       indexName,
       topK: 5,
