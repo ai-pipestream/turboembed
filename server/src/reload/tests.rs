@@ -319,3 +319,15 @@ fn a_reload_after_the_server_began_to_stop_loads_nothing() {
     assert_eq!(crate::state::warm::PASSES.with(|p| p.get()), passes, "nothing was loaded or warmed");
     assert!(Arc::ptr_eq(&state.peek("m").unwrap().0, &m));
 }
+
+#[test]
+fn a_short_token_session_warms_on_reload() {
+    let file = File::new("short-token");
+    file.write(&[("m", TINY, 1, "")]);
+    let state = file.start(&[]);
+    file.write(&[("m", TINY, 2, r#","max_seq":1"#)]);
+    let passes = crate::state::warm::PASSES.with(|p| p.get());
+    state.reloader.as_ref().unwrap().reload(&state).unwrap();
+    assert_eq!(crate::state::warm::PASSES.with(|p| p.get()) - passes, 2);
+    assert_eq!(loaded(&state, "m").slots[0].info.max_seq, 1);
+}
