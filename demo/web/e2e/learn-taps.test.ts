@@ -333,7 +333,9 @@ test("the bar follows a table walked with the keys, clear of the row, and goes a
   assert.ok(await bar(page), "and comes back when the line is out of sight again");
 
   // Out of the figure, and with a new answer, there is nothing to read.
-  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  // With a compact font part of the answer may still be visible at the top of the page.
+  await answer.evaluate((a) => scrollBy({ top: Math.ceil(a.getBoundingClientRect().bottom) + 1, behavior: "instant" }));
+  assert.ok(await answer.evaluate((a) => a.getBoundingClientRect().bottom <= 0));
   await settled();
   assert.equal(await bar(page), null, "the figure has left the window");
   await second.scrollIntoViewIfNeeded();
