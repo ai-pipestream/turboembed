@@ -1053,3 +1053,20 @@ turbo-kserve --listen 127.0.0.1:8081 \
 TURBO_MANUAL_ENTITIES_SERVER=http://127.0.0.1:8081 \
     cargo test -p turbo-manual-examples --test entities
 ```
+
+### Checking the relations lesson
+
+Use the [two local packages](../manual/entities/relations.md#setting-up) with
+the names `gliner-small` and `relations` from the lesson. Review the terms
+before fetching either checkpoint. The tests do not install packages.
+Start the workbench from the commit under test as in the lesson. Point
+the browser check at that workbench and the terminal check at its gRPC
+listener. Both tests send the examples from the lesson.
+
+```sh
+TURBO_E2E_RELATIONS_URL=http://127.0.0.1:8080 bash scripts/e2e-web.sh
+TURBO_MANUAL_RELATIONS_SERVER=http://127.0.0.1:8081 \
+  cargo test --locked -p turbo-manual-examples --test relations
+```
+
+Without those variables the missing-model and request checks still run.

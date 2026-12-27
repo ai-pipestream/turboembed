@@ -33,7 +33,7 @@
 
 - [Named entities three ways](entities/three-ways.md)
 - [Dependency parsing](syntax/dependency-parsing.md)
-- [Relations and the entity graph]()
+- [Relations and the entity graph](entities/relations.md)
 - [Find, score and mask PII](privacy/pii.md)
 - [Keywords and sparse terms]()
 - [The document graph](graph/document-graph.md)
