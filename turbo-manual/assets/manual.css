@@ -12992,3 +12992,139 @@ table.fc-formats {
 .pooled-cuts li.paired { outline: 2px solid var(--link); outline-offset: -2px; }
 .pooled-result .turbo-matrix { width: 100%; }
 .pooled-result .turbo-matrix th[scope="row"] { white-space: normal; }
+
+.atlas-choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+.atlas-choose [aria-pressed="true"] {
+  font-weight: bold;
+  text-decoration: underline;
+}
+.atlas-level .chunked {
+  position: relative;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+.atlas-level .figure .info {
+  overflow-wrap: anywhere;
+}
+
+/* The workbench figures also run on a page with just the manual's
+   stylesheet. The canvas reads the ramp from the root at draw time. */
+:root {
+    --seq-from: #b9e1ed;
+    --seq-to: #124478;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --seq-from: #215180;
+        --seq-to: #c0f2fa;
+    }
+}
+.atlas-result {
+    --m0: #2a78d6;
+    --m1: #eb6834;
+    --m2: #1baf7a;
+    --m3: #eda100;
+    --m4: #e87ba4;
+    --m5: #008300;
+    --m6: #6250d6;
+    --m7: #e34948;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+.atlas-result button {
+    cursor: pointer;
+    color: var(--ink);
+    background: var(--panel);
+    border-radius: .4rem;
+    padding: .4rem .55rem;
+    border: 1px solid var(--line);
+}
+.atlas-result button:is(.on, [aria-pressed=true], :hover) { border-color: var(--link); }
+.atlas-level .figure { font-size: .875rem; }
+.atlas-level .scroll { overflow-x: auto; }
+.atlas-level svg.viz {
+    display: block;
+    width: 100%;
+    height: auto;
+    font: 12px system-ui, sans-serif;
+}
+.atlas-level svg text { fill: var(--ink); }
+.atlas-level svg .frame { fill: none; stroke: var(--line); }
+.atlas-level .trail { fill: none; stroke: var(--soft); stroke-width: 1.5; stroke-opacity: .6; }
+.atlas-level .region { opacity: .14; }
+.atlas-level .region :is(line,polygon) {
+    fill: var(--soft);
+    stroke: var(--soft);
+    stroke-width: 36;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+.atlas-level .hit { fill: transparent; }
+.atlas-level .dot, .atlas-level .stream { cursor: pointer; }
+.atlas-level .mark { stroke: var(--page); stroke-width: 1; pointer-events: none; }
+.atlas-level svg.viz:not(.over) { min-width: 560px; }
+.atlas-level .lit .mark { stroke: var(--ink); }
+.atlas-level .dim .dot:not(.lit) { opacity: .35; }
+.atlas-level :is(.label, .stream-name) {
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 3;
+    pointer-events: none;
+}
+.atlas-level .cut-line { stroke: var(--soft); stroke-dasharray: 3 3; }
+.atlas-level .stream.faded { opacity: .24; }
+.atlas-level .legend, .atlas-level .take, .atlas-index {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    align-items: center;
+    margin-top: .5rem;
+}
+.atlas-level .swatch i {
+    display: inline-block;
+    background: var(--mark);
+    width: .8em;
+    height: .8em;
+}
+.atlas-level .ramp-key i {
+    width: 3em;
+    background: linear-gradient(90deg, var(--seq-from), var(--seq-to));
+}
+.atlas-level .trail-key i { border-top: 2px solid var(--soft); height: .25em; }
+.atlas-level .block-key i { border: 2px solid var(--ink); }
+.atlas-level .chunked {
+    padding: .5em;
+    border: 1px solid var(--line);
+    line-height: 1.8;
+    white-space: pre-wrap;
+}
+.atlas-level .ck { box-shadow: inset 0 -3px var(--ck); }
+.atlas-level .ck.lit { background: color-mix(in srgb, var(--ck) 24%, transparent); }
+.atlas-level .ck sup { color: var(--soft); margin-right: .2em; }
+.atlas-level .matrix .grid {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    grid-template-rows: 18px auto;
+    width: max-content;
+    max-width: 100%;
+}
+.atlas-level .plot { position: relative; max-width: 100%; aspect-ratio: 1; cursor: crosshair; }
+.atlas-level .plot canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.atlas-level .matrix .over { position: absolute; inset: 0; height: 100%; pointer-events: none; }
+.atlas-level .matrix :is(.block, .cross-cell) {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+}
+.atlas-level .matrix .cross-cell { stroke: var(--m1); stroke-width: 3; }
+.atlas-level .cross-band { fill: var(--ink); fill-opacity: .14; }
+.atlas-level .ticks { position: relative; font-size: .75rem; max-width: 100%; }
+.atlas-level .ticks span { white-space: nowrap; position: absolute; line-height: 1; }
+.atlas-level .ticks.top span { transform: translateX(-50%); top: 2px; }
+.atlas-level .ticks.left span { transform: translateY(-50%); right: 4px; }

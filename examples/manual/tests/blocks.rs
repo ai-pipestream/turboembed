@@ -71,12 +71,15 @@ mod offsets;
 mod tokens;
 // Run against a server in `tests/stream.rs`; here for its settings.
 #[allow(dead_code)]
-#[path = "../../../manual/examples/stream.rs"]
-mod stream;
-// Run against a server in `tests/values.rs`; here for its settings.
+#[path = "../../../manual/examples/atlas.rs"]
+mod atlas;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/pooled.rs"]
 mod pooled;
+#[allow(dead_code)]
+#[path = "../../../manual/examples/stream.rs"]
+mod stream;
+// Run against a server in `tests/values.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/values.rs"]
 mod values;
@@ -152,7 +155,8 @@ mod tiers;
 mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 35] = [
+const RUN: [&str; 36] = [
+    "atlas",
     "blocks",
     "centroids",
     "checks",
@@ -418,6 +422,7 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(offsets::SETTINGS.map(str::to_owned).to_vec(), listed("offsets"), "`run offsets` in manual/blocks.md");
     assert_eq!(tokens::SETTINGS.map(str::to_owned).to_vec(), listed("tokens"), "`run tokens` in manual/blocks.md");
     assert_eq!(stream::SETTINGS.map(str::to_owned).to_vec(), listed("stream"), "`run stream` in manual/blocks.md");
+    assert_eq!(atlas::SETTINGS.map(str::to_owned).to_vec(), listed("atlas"), "`run atlas` in manual/blocks.md");
     assert_eq!(pooled::SETTINGS.map(str::to_owned).to_vec(), listed("pooled"), "`run pooled` in manual/blocks.md");
     assert_eq!(widths::SETTINGS.map(str::to_owned).to_vec(), listed("widths"), "`run widths` in manual/blocks.md");
     assert_eq!(values::SETTINGS.map(str::to_owned).to_vec(), listed("values"), "`run values` in manual/blocks.md");
