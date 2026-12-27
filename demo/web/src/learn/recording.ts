@@ -34,13 +34,17 @@ export function supported(name: string): name is keyof typeof recipes {
   return Object.hasOwn(recipes, name);
 }
 
-export function exercise(name: string, values: Record<string, string[]>) {
-  if (!supported(name) || !values.text?.length) throw new Error("Expected an embedding exercise.");
+export function offlineContext(): Context {
   const offline = new Proxy({} as Clients, { get() { throw new Error("A recording has no server."); } });
-  const context: Context = {
+  return {
     clients: offline, served: null, forwarded: null, signal: new AbortController().signal,
     source: { kind: "recorded", async bytes() { throw new Error("The reply is already loaded."); } },
   };
+}
+
+export function exercise(name: string, values: Record<string, string[]>) {
+  if (!supported(name) || !values.text?.length) throw new Error("Expected an embedding exercise.");
+  const context = offlineContext();
   if (values.model?.length > 1) throw new Error("Expected just one recording model.");
   const model = values.model?.[0] ?? DEFAULT;
   const { digest } = pin(model);

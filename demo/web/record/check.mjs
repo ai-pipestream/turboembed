@@ -33,6 +33,8 @@ try {
     ["vectors/centroids", "centroids", "18 vectors of 256"],
     ["vectors/centroids", "centroids", "20 vectors of 256", 1],
     ["vectors/centroids", "kmeans", "24 vectors of 256"],
+    ["values/numbers-dates-money", "values", "12 mentions in 414 bytes"],
+    ["values/numbers-dates-money", "filters", "1872-12-21"],
     ...["the sign", "the document", "49,534.13", "undecided", "98.93", "9.25"].map((word, index) => ["values/currencies", "money", word, index]),
     ["integration/clients", "clients", "potion-base-8M [1, 256] first -0.081742"],
   ]) {
@@ -45,7 +47,16 @@ try {
       assert.equal(await block.locator("input, select, textarea").count(), 0);
       requests.length = 0;
       await block.locator("button.turbo-run").click();
-      await block.locator(kind === "money" ? ".mo-table" : ".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      await block.locator(kind === "filters" ? ".vc-table" : kind === "money" ? ".mo-table" : ".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      if (kind === "values") {
+        assert.match(await block.locator(".turbo-where").innerText(), /13 numbers, 4 amounts of money, 3 quantities, 2 dates and 5 times.*1872-10-02/);
+      }
+      if (kind === "filters") {
+        const rows = await block.locator(".vc-table tr:has(td)").allInnerTexts();
+        assert.equal(rows.length, 2);
+        assert.match(rows[0], /over £10,000.*10000 GBP/);
+        assert.match(rows[1], /in 80 days.*1872-12-21/);
+      }
       if (kind === "money") {
         const table = block.locator(".mo-table tbody");
         const rows = await table.locator("tr").evaluateAll((rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
@@ -59,6 +70,8 @@ try {
           assert.equal(rows.length, index === 3 ? 1 : 2);
           assert.deepEqual(rows.at(-1), [["$5", "$3.20", "$118"][index - 3], "undecided", "not converted", "nothing", "0"]);
         }
+      }
+      if (["money", "values", "filters"].includes(kind)) {
         const slider = block.locator(".turbo-live input[type=range]").first();
         await slider.press("End", {timeout: 3000});
         assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
@@ -85,7 +98,7 @@ try {
         assert.match(await block.locator(".turbo-live").innerText(), /0\.588/);
       }
       assert.equal(requests.length, 1);
-      assert.ok(requests[0].endsWith(kind === "money" ? ".pb.gz" : ".pb"));
+      assert.ok(requests[0].endsWith(["money", "values"].includes(kind) ? ".pb.gz" : ".pb"));
       assert.equal(await block.getAttribute("data-turbo-live"), "on");
     }
   }

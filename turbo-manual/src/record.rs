@@ -1,4 +1,4 @@
-//! Record and check CPU embeddings and currency exercises using the same generated
+//! Record and check CPU exercises using the same generated
 //! clients and recipes as the workbench. Other blocks retain their figures.
 
 use super::{Failure, report};
@@ -9,16 +9,17 @@ use turbo_manual::{BlockKind, MANUAL_DIR, Manual, Options};
 
 pub(super) fn record(args: &[String]) -> Result<(), Failure> {
     let mode: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (kind, args) = mode.split_first().ok_or_else(|| Failure::Usage("choose --embeddings or --money".into()))?;
-    if !matches!(*kind, "--embeddings" | "--money") {
-        return Err(Failure::Usage("choose --embeddings or --money".into()));
+    let (kind, args) =
+        mode.split_first().ok_or_else(|| Failure::Usage("choose --embeddings, --money or --values".into()))?;
+    if !matches!(*kind, "--embeddings" | "--money" | "--values") {
+        return Err(Failure::Usage("choose --embeddings, --money or --values".into()));
     }
     let command: Vec<&str> = match args {
         ["--check"] => vec!["check"],
         ["--server", url, "--server-commit", commit] => vec!["record", url, commit],
         _ => {
             return Err(Failure::Usage(
-                "record expects --embeddings or --money and either --check or --server URL --server-commit SHA".into(),
+                "record expects --embeddings, --money or --values and either --check or --server URL --server-commit SHA".into(),
             ));
         }
     };
@@ -36,10 +37,14 @@ pub(super) fn run(manual: &Manual, kind: &str, command: &[&str]) -> Result<usize
         let runs = lesson.blocks.iter().filter(|b| b.kind == BlockKind::Run);
         for (i, block) in runs.enumerate() {
             let keys: &[&str] = match block.name.as_str() {
-                "money" if kind != "--embeddings" => {
+                "values" if matches!(kind, "--values" | "--recorded") => &["text"],
+                "filters" if matches!(kind, "--values" | "--recorded") => &["query", "today"],
+                "money" if matches!(kind, "--money" | "--recorded") => {
                     &["text", "sample", "step", "home-country", "target-currency", "publication-date", "convert-from"]
                 }
-                "embed" | "clients" | "nearest" | "cosine" | "centroids" | "kmeans" if kind != "--money" => {
+                "embed" | "clients" | "nearest" | "cosine" | "centroids" | "kmeans"
+                    if matches!(kind, "--embeddings" | "--recorded") =>
+                {
                     &["model", "text", "query", "example", "k", "seed", "restarts"]
                 }
                 _ => continue,

@@ -12,17 +12,18 @@ const [command, target, commit] = process.argv.slice(2);
 const entries = readFileSync(0, "utf8").trimEnd().split("\n").map((line) => {
   const [slug, index, name, ...fields] = line.split("\t");
   if (!/^[a-z0-9-]+\/[a-z0-9-]+$/.test(slug) || !/^[1-9][0-9]*$/.test(index)) throw Error("Invalid lesson path");
-  return { slug, name, fields, path: join(slug, (name === "money" ? "money-" : "embedding-") + index) };
+  const kind = ["money", "values", "filters"].includes(name) ? name : "embedding";
+  return { name, kind, fields, path: join(slug, kind + "-" + index) };
 });
 
 const scratch = await mkdtemp(join(tmpdir(), "turbo-recorder-"));
 try {
   const money = entries.some((entry) => entry.name === "money");
   const article = money ? await readFile("demo/static/samples/texts/flood_levy.txt", "utf8") : "";
-  const define = { RECORDED_FLOOD: JSON.stringify(article), RECORDED_MONEY: String(money) };
+  const define = { RECORDED_FLOOD: JSON.stringify(article), RECORDED_RULES: String(entries.some((entry) => entry.kind !== "embedding")) };
   const file = join(scratch, "record.mjs");
   await build({entryPoints: ["demo/web/record/capture.ts"], outfile: file, define, platform: "node", bundle: true, format: "esm"});
-  const { capture, exercise, description, currency, events } = await import(pathToFileURL(file).href);
+  const { capture, exercise, description, rules, events, filters } = await import(pathToFileURL(file).href);
   let infer;
   if (command === "record") {
     const url = new URL(target);
@@ -33,7 +34,7 @@ try {
     infer = await capture(target);
   }
   const answers = [];
-  for (const { name, fields, path } of entries) {
+  for (const { name, kind, fields, path } of entries) {
     const input = join("manual/recorded", path);
     const values = Object.create(null);
     for (const field of fields) {
@@ -41,13 +42,14 @@ try {
       if (at <= 0) throw Error("Missing setting name in " + path);
       (values[field.slice(0, at)] ??= []).push(field.slice(at + 1));
     }
-    const stream = name === "money";
-    const block = stream ? currency(values) : exercise(name, values);
+    const block = kind === "embedding" ? exercise(name, values) : rules(name, values);
+    const stream = "requests" in block;
     const suffix = stream ? ".pb.gz" : ".pb";
     const data = !infer ? await readFile(input + suffix)
-      : stream ? gzipSync(await events(target, block.requests)) : await infer(block.request);
+      : stream ? gzipSync(await events(target, block.requests)) : "query" in block ? await filters(target, block.query) : await infer(block.request);
     await block.decode(data);
-    const pin = stream ? "model none (currency rules)\ndevice CPU" : description(block.request.modelName);
+    const pin = kind === "embedding" ? description(block.request.modelName)
+      : kind === "money" ? "model none (currency rules)\ndevice CPU" : "model none (value rules)\ndevice CPU";
     const pair = block.pair(data);
     const note = (sha) => [pin, "request-response-sha256 " + pair, "server " + sha, "block " + name, ...fields, ""].join("\n");
     const metadata = infer ? note(commit) : await readFile(input + ".txt", "utf8");

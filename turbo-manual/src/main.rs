@@ -13,8 +13,8 @@ turbo-manual check [DIR] [--root ROOT]
     as FILE:LINE: what is wrong. ROOT is the repository the lessons link
     into and quote from (default: the folder that holds DIR).
 
-turbo-manual record (--embeddings | --money) --server URL --server-commit SHA
-turbo-manual record (--embeddings | --money) --check
+turbo-manual record (--embeddings | --money | --values) --server URL --server-commit SHA
+turbo-manual record (--embeddings | --money | --values) --check
     Record the selected CPU exercises or verify them offline.
 
 turbo-manual export [--recorded-embeddings | --recorded] OUT [--base PREFIX] [--manual DIR] [--repository URL]
@@ -147,7 +147,7 @@ fn write(args: &[String]) -> Result<(), Failure> {
         Err(problems) => return report(dir.as_deref().unwrap_or(Path::new(MANUAL_DIR)), problems),
     };
     let extra = if recorded {
-        record::run(&manual, if kind == "--recorded" { "both" } else { "--embeddings" }, &["export", out])?
+        record::run(&manual, if kind == "--recorded" { kind } else { "--embeddings" }, &["export", out])?
     } else {
         0
     };
