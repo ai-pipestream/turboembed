@@ -224,10 +224,10 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
                 // A grammar match can stop at the sign in a product
-                // code like 7$A40. A trailing dollar sign must end the
-                // word, as it does in the numeric reader.
+                // code like 7$A40. Check both edges so that a suffix such
+                // as the one in $A40_1 cannot leave a partial price.
                 use turbo_numeric::scan::{boundary_after, boundary_before};
-                let inside_code = surface.ends_with('$') && !boundary_after(doc.source(), span.end as usize)
+                let inside_code = surface.contains('$') && !boundary_after(doc.source(), span.end as usize)
                     || surface.starts_with('$') && !boundary_before(doc.source(), span.start as usize);
                 if (key.name == GRAMMAR_MONEY.name
                     && (inside_code || written_amounts::ends_in_priced_fraction(doc.source(), span)))

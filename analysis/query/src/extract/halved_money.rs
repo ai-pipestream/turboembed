@@ -23,7 +23,7 @@ use crate::one_pass_filters::source_word_spans;
 /// or grouped the Indian way with commas (`12,34,567`). Rejects decimals
 /// (`3.5`, `3.0`), mixed marks and multiplier-suffixed forms (`5M`, `5k`).
 fn is_whole_numeral(word: &str) -> bool {
-    if is_whole(word) {
+    if is_whole(word) || (!word.is_ascii() && word.chars().all(|c| turbo_unicode::java::digit(c).is_some())) {
         return true;
     }
     let Some(sep) = word.chars().find(|c| !c.is_ascii_digit()) else {
@@ -339,7 +339,7 @@ fn is_whole_money_count(src: &str, toks: &[Span], first: usize, last: usize, tra
     // numeral in "$A40". Only inspect a recognized money candidate.
     if first == last
         && src[..toks[first].start as usize].ends_with('$')
-        && let Some(i) = last_word.find(|c: char| c.is_ascii_digit())
+        && let Some(i) = last_word.find(|c: char| turbo_unicode::java::digit(c).is_some())
         && (1..=2).contains(&i)
         && last_word[..i].bytes().all(|b| b.is_ascii_uppercase())
     {
