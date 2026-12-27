@@ -374,3 +374,22 @@ fn a_reversed_dollar_mark_starts_an_amount() {
         assert_eq!(amounts.amount(i).to_plain_string(), "40");
     }
 }
+
+#[test]
+fn the_multiplier_stops_before_the_next_price() {
+    let reader = GrammarAnnotator::english();
+    for text in ["salary 100k $A40", "model 2m $US40", "salary 100k $A500"] {
+        let amounts = reader.find(text, ViewId::SOURCE).money;
+        assert_eq!(amounts.spans.len(), 1, "{text}");
+        let (_, sp) = amounts.spans.iter().next().unwrap();
+        assert_eq!(&text[sp.range()], text.split_whitespace().last().unwrap(), "{text}");
+    }
+}
+
+#[test]
+fn the_mark_on_a_non_ascii_price_cannot_label_a_year() {
+    let reader = GrammarAnnotator::english();
+    for text in ["books 2024 $A４０", "books 2024 $US٤٠"] {
+        assert!(reader.find(text, ViewId::SOURCE).money.spans.is_empty(), "{text}");
+    }
+}

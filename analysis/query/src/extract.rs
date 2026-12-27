@@ -213,6 +213,21 @@ pub(crate) fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
     Some(LanguageEvidence { best_code: best_code.to_owned(), best_score, rankings, spans, evidence })
 }
 
+/// An invalid price must not hide a year before it. Check the source
+/// edges here and when choosing between a price and a temporal filter.
+/// The grammar can stop at the sign in 7$A40. A numeric window can start
+/// at CDN in 型号CDN$40. The numeric reader allows a plain sign after a
+/// date (12/25$5), but a regional mark needs a word boundary.
+fn rejected_price(src: &str, span: Span, grammar: bool) -> bool {
+    use turbo_numeric::scan::{boundary_after, boundary_before};
+    let inside_code = src[span.range()].split_once('$').is_some_and(|(left, right)| {
+        let letter = |c: char| c.is_ascii_alphabetic();
+        (grammar || left.ends_with(letter) || right.starts_with(letter))
+            && (!boundary_after(src, span.end as usize) || !boundary_before(src, span.start as usize))
+    });
+    inside_code || (grammar && written_amounts::ends_in_priced_fraction(src, span))
+}
+
 fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
     for (priority, key) in [(0u8, Key::<Money>::DEFAULT), (1u8, GRAMMAR_MONEY)] {
@@ -223,21 +238,7 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             let view = money.spans.view();
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
-                // Check the original text on both sides. The grammar
-                // can stop at the sign in 7$A40, and a numeric window
-                // can start at CDN in 型号CDN$40 or at $ in _$A40.
-                use turbo_numeric::scan::{boundary_after, boundary_before};
-                // The numeric reader allows a plain sign after a date
-                // (12/25$5). Only regional marks need a word boundary.
-                let grammar = key.name == GRAMMAR_MONEY.name;
-                let inside_code = surface.split_once('$').is_some_and(|(left, right)| {
-                    let letter = |c: char| c.is_ascii_alphabetic();
-                    (grammar || left.ends_with(letter) || right.starts_with(letter))
-                        && (!boundary_after(doc.source(), span.end as usize)
-                            || !boundary_before(doc.source(), span.start as usize))
-                });
-                if inside_code
-                    || (grammar && written_amounts::ends_in_priced_fraction(doc.source(), span))
+                if rejected_price(doc.source(), span, key.name == GRAMMAR_MONEY.name)
                     || existing.iter().any(|f| f.span.overlaps(span))
                 {
                     continue;
