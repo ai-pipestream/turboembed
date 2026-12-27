@@ -50,7 +50,7 @@ async fn sparse_weights_belong_to_the_passage_and_counts_to_chunks() {
         eprintln!("skipped: set TURBO_MANUAL_SPARSE_BUNDLE to the local OpenSearch bundle");
         return;
     };
-    let s = serve(Path::new(&path)).await;
+    let s = serve(&turbo_pins::require(&path)).await;
     let got = run(&s, "sparse").await.unwrap();
     assert!(got.starts_with(&run(&s, "keywords").await.unwrap()));
     for expected in [
