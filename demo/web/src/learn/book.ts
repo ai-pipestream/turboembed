@@ -83,15 +83,30 @@ const PAUSE = 60;
  */
 export async function infer(request: ModelInferRequest, ctx: Context, took: (ms: number) => void = () => {}): Promise<ModelInferResponse> {
   for (let tried = 1; ; tried++) {
+    ctx.signal.throwIfAborted();
+    if (ctx.inference) {
+      ctx.inference.attempts++;
+      if (tried > 1) ctx.inference.retries++;
+    }
     try {
       const sent = performance.now();
       const answer = await ctx.clients.inference.modelInfer(request, { signal: ctx.signal });
-      took(performance.now() - sent);
+      const duration = performance.now() - sent;
+      if (ctx.inference) ctx.inference.completed++;
+      took(duration);
       return answer;
     } catch (e) {
       const busy = e instanceof ConnectError && e.code === Code.Unavailable && e.message.includes("TURBO_E_BUSY");
       if (!busy || tried >= TRIES || ctx.signal.aborted) throw e;
-      await new Promise((done) => setTimeout(done, PAUSE * tried));
+      await new Promise<void>((done) => {
+        const wake = () => {
+          clearTimeout(timer);
+          ctx.signal.removeEventListener("abort", wake);
+          done();
+        };
+        const timer = setTimeout(wake, PAUSE * tried);
+        ctx.signal.addEventListener("abort", wake, { once: true });
+      });
     }
   }
 }

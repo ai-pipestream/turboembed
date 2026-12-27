@@ -132,6 +132,14 @@ function reveal(answer: HTMLElement, from: HTMLElement = answer): void {
   scrollBy({ top: down, behavior: calm ? "auto" : "smooth" });
 }
 
+/** Wall time includes warmup, refused attempts and time spent waiting before a retry. */
+export function inferenceLine(ms: number, { attempts, completed, retries }: NonNullable<Context["inference"]>): string {
+  const time = Math.round(ms) < 1000 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
+  const calls = completed === 1 ? "call" : "calls";
+  const tried = attempts === 1 ? "attempt" : "attempts";
+  return `${completed} inference ${calls} completed in ${attempts} ${tried} (${retries} ${retries === 1 ? "retry" : "retries"}). Wall time in this browser was ${time}.`;
+}
+
 /** How the round trip is reported, so nobody reads it as the server's own time, nor the time of many calls as that of one. */
 export function tripLine(ms: number, calls = 1): string {
   // Under a second, tenths of a second would read "0.0 s".
@@ -303,6 +311,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     running = mine;
     open.add(mine);
     const ctx = context(mine.signal);
+    if (ctx.source.kind === "live") ctx.inference = { attempts: 0, retries: 0, completed: 0 };
     run.disabled = true;
     stop.hidden = false;
     block.setAttribute("aria-busy", "true");
@@ -341,7 +350,8 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         status.textContent = broken;
         status.className = "turbo-status turbo-error";
       } else {
-        status.textContent = ctx.source.kind === "live" ? tripLine(ms, recipe.calls?.(request)) : "A recorded answer: nothing was sent.";
+        if (ctx.source.kind === "recorded") status.textContent = "A recorded answer: nothing was sent.";
+        else status.textContent = ctx.inference?.attempts ? inferenceLine(ms, ctx.inference) : tripLine(ms, recipe.calls?.(request));
         drew = true;
       }
     } catch (e) {
@@ -350,12 +360,18 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         status.textContent = "Stopped.";
       } else {
         const failed = failure(e);
-        status.textContent = failed.text;
+        status.textContent = ctx.inference?.attempts && !(e instanceof ConnectError)
+          ? `This run failed. ${e instanceof Error ? e.message : String(e)}`
+          : failed.text;
         status.className = "turbo-status turbo-error";
         answer.replaceChildren(failed.status ? el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed.status })) : "");
       }
     } finally {
       clearInterval(tick);
+      if (submitted === revision && !drew && ctx.inference?.attempts) {
+        if (!status.classList.contains("turbo-error")) answer.replaceChildren();
+        status.textContent += ` ${inferenceLine(performance.now() - t0, ctx.inference)}`;
+      }
       open.delete(mine);
       running = null;
       run.disabled = empty();

@@ -157,6 +157,7 @@ test("a round trip is the answered call's alone, without the refused ones and th
     if (refuse-- > 0) throw new ConnectError(BUSY, Code.Unavailable);
     return real(request);
   };
+  ctx.inference = { attempts: 0, completed: 0, retries: 0 };
   const took: number[] = [];
   try {
     await paused(() => infer(formsRequest("small", ["a"], rangesOf([vectorOf("a")])), ctx, (ms) => took.push(ms)));
@@ -164,6 +165,7 @@ test("a round trip is the answered call's alone, without the refused ones and th
     performance.now = clock;
   }
   assert.deepEqual([took, now], [[7], 21]);
+  assert.deepEqual(ctx.inference, { attempts: 3, completed: 1, retries: 2 });
 });
 
 test("any other refusal is shown at once, and so is a busy model once the reader has pressed Stop", async () => {
@@ -176,7 +178,9 @@ test("any other refusal is shown at once, and so is a busy model once the reader
   }
   refuse(new ConnectError(BUSY, Code.Unavailable));
   stop.abort();
-  assert.deepEqual(await paused(() => assert.rejects(ask(), /TURBO_E_BUSY/)), []);
+  ctx.inference = { attempts: 0, completed: 0, retries: 0 };
+  assert.deepEqual(await paused(() => assert.rejects(ask(), /AbortError/)), []);
+  assert.equal(ctx.inference.attempts, 0);
 });
 
 const values = (p: Pick): string[] => (p.kind === "choice" ? p.options.map((o) => o.value) : []);

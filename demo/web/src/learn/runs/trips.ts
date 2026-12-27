@@ -84,11 +84,6 @@ export const tripsRun = recipe<ModelInferRequest, ModelInferResponse>({
     came.set(answer, ms);
     return answer;
   },
-  calls(request) {
-    const { names = [], rounds = 0 } = asked.get(request) ?? {};
-    // One more to each name than there are rounds: the call that is not counted.
-    return names.length * (rounds + 1);
-  },
   draw(box, answer, request, ctx) {
     const [want, ms] = [asked.get(request), came.get(answer)];
     if (!want || !ms) throw new Error("this answer has no round trips");

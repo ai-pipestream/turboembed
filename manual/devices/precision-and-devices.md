@@ -59,8 +59,8 @@ changes.
 The table under the picture also has the cosine of each angle, which is
 the score that a search compares. The two sentences score 0.912425 with
 the float32 copy and 0.912282 with the int8 copy. That's a difference of
-0.0001, and it can only change the order of two search results whose
-scores are almost equal.
+0.000143 for this pair. A close race can change order. Try the
+queries and documents you search to see how often that happens.
 
 Now change the second sentence and click **Run** again. `The cat sat on
 the mat.` is 85.26° away. At 90° the cosine is 0, so the model finds next
@@ -150,6 +150,12 @@ A train stands for one call. The page measures when a call leaves and
 when its answer is back. Where the train is in between is drawn, not
 measured. The page also makes one call at a time, so that no copy has to
 wait for the other, and every round starts with another copy.
+
+The page first sends one warmup call to each copy. That's 42 calls
+in all, 2 to warm up and 40 to measure. If the server is busy the
+page waits and tries again. One retry means 43 attempts for those
+42 answers. The wall time includes the wait and every attempt.
+The dots show only the successful trips in the measured rounds.
 
 The same trip can take a different time each round. To find the
 **median**, put a copy's twenty times in order and average the two
@@ -417,8 +423,8 @@ potion-base-8M       0.912425  24.16°
 potion-base-8M-fast  0.912282  24.18°
 ```
 
-The [trips program](../examples/trips.rs) times them. Its round trips are
-shorter than the page's, because there is no browser in between:
+The [trips program](../examples/trips.rs) times them. It calls the
+server directly. Compare its round trips with the page's:
 
 ```sh
 cargo run -p turbo-manual-examples --example trips -- \
@@ -449,9 +455,9 @@ potion-base-8M-fast was back before potion-base-8M in 10 of 20 rounds. A tossed 
   and choose `potion-base-8M-fast` in the **Model** menu. Three of the
   seven scores in its first block change, each by 0.001, and the order
   stays the same.
-- Serve a model of your own under two names, one of them with
-  `PRECISION_FASTEST`. You can then choose it in the **Models** menu of
-  each block here. How many degrees is it off?
+- Keep the two Potion copies running and serve another embedding
+  model under two names, one with `PRECISION_FASTEST`. Choose that
+  pair in the **Models** menu of the first block. How many degrees is it off?
 
 The reference pages say more:
 

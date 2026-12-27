@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Locator } from "playwright";
 import { byHand, DESK, FAST, int8, LESSON, lessonWith, MODEL, PHONE, picture, read, reading, rowsOf, tableBox, TAGGERS, withGpu, type Answer } from "./copies-page.js";
-import { clockButton, counter, htmlTable, litRows, narration, narrations, notePresses, oneTableStop, options, restingPointer, run, seek, shownCommand, status, tabStops, widths } from "./lesson-page.js";
+import { clockButton, counter, htmlTable, litRows, narration, narrations, notePresses, oneTableStop, options, press, restingPointer, run, seek, shownCommand, status, tabStops, widths } from "./lesson-page.js";
 
 const IDLE = "Point at a dot to see its round, or at a train to see all of its round trips.";
 const TEXT = (LESSON.runs[1].lines.get("text") ?? [])[0];
@@ -65,7 +65,7 @@ test("a run warms each copy up with a call that is not counted, and every round 
     ]);
     // The time of the run is that of every call, the two that are not counted too, and is not called a round trip.
     const all = [500, ...FIRST, 500, ...SECOND].reduce((sum, ms) => sum + ms, 0);
-    assert.equal(await status(trips).textContent(), `42 calls, one after another, took ${(all / 1000).toFixed(1)} s, measured in this browser.`);
+    assert.equal(await status(trips).textContent(), `42 inference calls completed in 42 attempts (0 retries). Wall time in this browser was ${(all / 1000).toFixed(1)} s.`);
     const command = await shownCommand(trips);
     assert.ok(command.startsWith("cargo run -p turbo-manual-examples --example trips -- "), command);
     assert.deepEqual(options(command.split(" -- ")[1]), [["models", `${MODEL}, ${FAST}`], ["text", TEXT], ["rounds", "20"]]);
@@ -81,9 +81,46 @@ test("a call that a busy server refuses is asked again, and its time and the pau
     await run(trips);
     assert.deepEqual(called.slice(0, 5).map(([name]) => name), [MODEL, FAST, MODEL, MODEL, FAST], "the refused call is made again before the next copy's");
     assert.equal(called.length, 2 + 40 + 1);
+    assert.equal(await status(trips).textContent(), "42 inference calls completed in 43 attempts (1 retry). Wall time in this browser was 1.1 s.");
     const [first] = await htmlTable(tableBox(trips).locator("table"));
     assert.deepEqual(first, [MODEL, "2.0 ms", "2.0 ms", "2.0 ms", ""]);
   }, (name, n) => (name === MODEL && n === 1 ? { busy: true, ms: 70 } : { ms: n ? 2 : 500 }), int8, /status of 503/);
+});
+
+test("a busy model can recover, run out of attempts or be stopped during a pause, with fresh counts on the next Run", async () => {
+  let busy = 2;
+  await withTrips(DESK, async (page, { trips }, called) => {
+    await run(trips);
+    assert.match((await status(trips).textContent()) ?? "", /^42 inference calls completed in 44 attempts \(2 retries\)/);
+    assert.equal(called.length, 44);
+    busy = Infinity;
+    await press(trips);
+    assert.match((await status(trips).textContent()) ?? "", /1 inference call completed in 9 attempts \(7 retries\)/);
+    assert.match(await trips.locator(".turbo-answer").innerText(), /TURBO_E_BUSY/);
+    assert.equal(called.length, 53);
+    // Cancel while the client is waiting to try again. Freeze the first retry until Stop.
+    await page.evaluate(() => {
+      const timer = window.setTimeout.bind(window);
+      window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+        if (ms === 60) {
+          document.body.dataset.waitingForRetry = "yes";
+          window.setTimeout = timer;
+          return timer(fn, 60_000, ...args);
+        }
+        return timer(fn, ms, ...args);
+      }) as typeof setTimeout;
+    });
+    await trips.locator("button.turbo-run").click();
+    await page.waitForFunction(() => document.body.dataset.waitingForRetry === "yes");
+    await trips.locator("button.turbo-stop").click();
+    await trips.locator(".turbo-status").filter({ hasText: "Stopped." }).waitFor();
+    assert.match((await status(trips).textContent()) ?? "", /^Stopped. 1 inference call completed in 2 attempts \(0 retries\)/);
+    assert.equal(called.length, 55);
+    busy = 0;
+    await run(trips);
+    assert.match((await status(trips).textContent()) ?? "", /^42 inference calls completed in 42 attempts \(0 retries\)/);
+    assert.equal(called.length, 97);
+  }, (name) => (name === FAST && busy-- > 0 ? { busy: true } : { ms: 2 }), int8, /status of 503/);
 });
 
 test("the frames show the first round, then all of them on one scale, the medians, and who was back first", async () => {
@@ -94,7 +131,7 @@ test("the frames show the first round, then all of them on one scale, the median
       "A train is one call: it takes the sentence to the server and brings the vector back.",
       `Round 1, slowed down about 1,300 times: ${MODEL} is back after 2.0 ms and ${FAST} after 1.0 ms.`,
       "Then 19 more rounds. Each round trip is a dot, and the further right it is, the longer the trip took.",
-      "The bar is a copy's median: half of its round trips took less time, and half took more.",
+      "The bar marks the median. Sort the times and take the middle one, or average the middle pair.",
       `${FAST} was back before ${MODEL} in 9 of 20 rounds, the filled squares. A tossed coin can do that too, so these round trips don't tell the two copies apart.`,
     ]);
     // The scale ends at 5 ms, two and a half medians, and a trip of 9 ms is drawn at its end with the time beside it.

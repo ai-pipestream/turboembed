@@ -19636,15 +19636,30 @@ var PAUSE = 60;
 async function infer(request, ctx, took2 = () => {
 }) {
   for (let tried = 1; ; tried++) {
+    ctx.signal.throwIfAborted();
+    if (ctx.inference) {
+      ctx.inference.attempts++;
+      if (tried > 1) ctx.inference.retries++;
+    }
     try {
       const sent5 = performance.now();
       const answer3 = await ctx.clients.inference.modelInfer(request, { signal: ctx.signal });
-      took2(performance.now() - sent5);
+      const duration = performance.now() - sent5;
+      if (ctx.inference) ctx.inference.completed++;
+      took2(duration);
       return answer3;
     } catch (e) {
       const busy2 = e instanceof ConnectError && e.code === Code.Unavailable && e.message.includes("TURBO_E_BUSY");
       if (!busy2 || tried >= TRIES || ctx.signal.aborted) throw e;
-      await new Promise((done) => setTimeout(done, PAUSE * tried));
+      await new Promise((done) => {
+        const wake = () => {
+          clearTimeout(timer);
+          ctx.signal.removeEventListener("abort", wake);
+          done();
+        };
+        const timer = setTimeout(wake, PAUSE * tried);
+        ctx.signal.addEventListener("abort", wake, { once: true });
+      });
     }
   }
 }
@@ -26452,6 +26467,12 @@ function reveal2(answer3, from2 = answer3) {
   const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   scrollBy({ top: down2, behavior: calm ? "auto" : "smooth" });
 }
+function inferenceLine(ms2, { attempts, completed, retries }) {
+  const time = Math.round(ms2) < 1e3 ? `${Math.max(1, Math.round(ms2))} ms` : elapsed(ms2);
+  const calls = completed === 1 ? "call" : "calls";
+  const tried = attempts === 1 ? "attempt" : "attempts";
+  return `${completed} inference ${calls} completed in ${attempts} ${tried} (${retries} ${retries === 1 ? "retry" : "retries"}). Wall time in this browser was ${time}.`;
+}
 function tripLine(ms2, calls = 1) {
   const took2 = Math.round(ms2) < 1e3 ? `${Math.max(1, Math.round(ms2))} ms` : elapsed(ms2);
   return calls > 1 ? `${calls} calls, one after another, took ${took2}, measured in this browser.` : `Answered in ${took2}, measured in this browser: the round trip through the workbench.`;
@@ -26588,6 +26609,7 @@ function mount(block, recipe2, page2) {
     running4 = mine;
     open2.add(mine);
     const ctx = context2(mine.signal);
+    if (ctx.source.kind === "live") ctx.inference = { attempts: 0, retries: 0, completed: 0 };
     run6.disabled = true;
     stop6.hidden = false;
     block.setAttribute("aria-busy", "true");
@@ -26623,7 +26645,8 @@ function mount(block, recipe2, page2) {
         status3.textContent = broken2;
         status3.className = "turbo-status turbo-error";
       } else {
-        status3.textContent = ctx.source.kind === "live" ? tripLine(ms2, recipe2.calls?.(request)) : "A recorded answer: nothing was sent.";
+        if (ctx.source.kind === "recorded") status3.textContent = "A recorded answer: nothing was sent.";
+        else status3.textContent = ctx.inference?.attempts ? inferenceLine(ms2, ctx.inference) : tripLine(ms2, recipe2.calls?.(request));
         drew = true;
       }
     } catch (e) {
@@ -26632,12 +26655,16 @@ function mount(block, recipe2, page2) {
         status3.textContent = "Stopped.";
       } else {
         const failed2 = failure2(e);
-        status3.textContent = failed2.text;
+        status3.textContent = ctx.inference?.attempts && !(e instanceof ConnectError) ? `This run failed. ${e instanceof Error ? e.message : String(e)}` : failed2.text;
         status3.className = "turbo-status turbo-error";
         answer3.replaceChildren(failed2.status ? el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed2.status })) : "");
       }
     } finally {
       clearInterval(tick2);
+      if (submitted === revision && !drew && ctx.inference?.attempts) {
+        if (!status3.classList.contains("turbo-error")) answer3.replaceChildren();
+        status3.textContent += ` ${inferenceLine(performance.now() - t0, ctx.inference)}`;
+      }
       open2.delete(mine);
       running4 = null;
       run6.disabled = empty2();
@@ -35468,7 +35495,6 @@ var tiers = recipe({
     came4.set(answers2[0], answers2);
     return answers2[0];
   },
-  calls: (request) => asked7.get(request)?.names.length ?? 1,
   draw(box6, answer3, request, ctx) {
     const [want, answers2] = [asked7.get(request), came4.get(answer3)];
     if (!want || !answers2) throw new Error("this answer has the first copy's vectors alone");
@@ -36204,7 +36230,7 @@ function story17(doc2) {
     { stage: "start", says: ["A train is one call: it takes the sentence to the server and brings the vector back."] },
     { stage: "race", says: say2`Round 1${slowest > 0 && slowest < RACE_MS / 2 ? `, slowed down about ${roughly(RACE_MS / slowest)} times` : ""}: ${back}.` },
     ...n3 > 1 ? [{ stage: "rest", says: say2`Then ${words3(n3 - 1)} more ${n3 === 2 ? "round" : "rounds"}. Each round trip is a dot, and the further right it is, the longer the trip took.` }] : [],
-    { stage: "median", says: ["The bar is a copy's median: half of its round trips took less time, and half took more."] },
+    { stage: "median", says: ["The bar marks the median. Sort the times and take the middle one, or average the middle pair."] },
     ...copies.slice(1).map((_, i) => ({ stage: "versus", copy: i + 1, says: compared(doc2, i + 1) }))
   ];
 }
@@ -36513,10 +36539,6 @@ var tripsRun = recipe({
     const { answer: answer3, ms: ms2 } = await trips(want, request, ctx);
     came5.set(answer3, ms2);
     return answer3;
-  },
-  calls(request) {
-    const { names: names3 = [], rounds: rounds2 = 0 } = asked8.get(request) ?? {};
-    return names3.length * (rounds2 + 1);
   },
   draw(box6, answer3, request, ctx) {
     const [want, ms2] = [asked8.get(request), came5.get(answer3)];
