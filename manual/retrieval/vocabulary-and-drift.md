@@ -46,7 +46,9 @@ to walk down the table.
    66.7%. Why does the report still name just one?
 
 The percentage counts **occurrences**. The list of outside
-terms gives each just once. And we keep comparing with the
+terms gives each stem just once. An empty list reads
+*(none)*. Try putting the word *none* on a line by itself.
+It should appear without brackets. We keep comparing with the
 original three words. Seeing *train* on the second line did
 nothing to put it in the baseline for the third.
 

@@ -172,7 +172,7 @@ pub async fn run(settings: &Settings) -> Answer {
             {
                 return Err("the report does not match the upload".into());
             }
-            let outside = if r.new_terms.is_empty() { "none".into() } else { r.new_terms.join(", ") };
+            let outside = if r.new_terms.is_empty() { "(none)".into() } else { r.new_terms.join(", ") };
             out.push_str(&format!("{}  {:.1}%  {}  {}\n", i + 1, 100.0 * r.oov_ratio, cell(&outside), cell(text)));
         }
         Ok(out)

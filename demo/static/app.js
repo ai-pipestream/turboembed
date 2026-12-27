@@ -33467,7 +33467,7 @@ function timeline(box6, terms) {
     const r = event2.report;
     if (!r || !(r.oovRatio >= 0 && r.oovRatio <= 1)) throw new Error("Invalid drift report.");
     const value = (100 * r.oovRatio).toFixed(1) + "%";
-    const terms2 = r.newTerms.join(", ") || "none";
+    const terms2 = r.newTerms.join(", ") || "(none)";
     const order = String(rows6.length + 1);
     const bar5 = el("div", { class: "signals", "aria-hidden": "true" }, el("span", { style: `width:${100 * r.oovRatio}%` }));
     const row3 = el("tr", {}, el("th", { scope: "row", text: order }), el("td", {}, text, bar5, "Outside terms: " + terms2), el("td", { text: value }));

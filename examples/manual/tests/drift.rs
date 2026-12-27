@@ -55,13 +55,15 @@ async fn reports_compare_each_upload_to_the_same_baseline_and_leave_the_readers_
         ("text", "red kite"),
         ("text", "red train"),
         ("text", "train train kite"),
+        ("text", "none"),
     ]);
     let (one, two) = tokio::join!(drift::run(&input), drift::run(&input));
     let (a, b) = (one.unwrap(), two.unwrap());
     for report in [&a, &b] {
-        assert!(report.contains("1  0.0%  none"));
+        assert!(report.contains("1  0.0%  (none)"));
         assert!(report.contains("2  50.0%  train"));
         assert!(report.contains("3  66.7%  train"));
+        assert!(report.contains("4  100.0%  none  none"));
     }
     assert_ne!(a.split("vocabulary ").last(), b.split("vocabulary ").last());
     let left = v.list_vocabularies(ListVocabulariesRequest {}).await.unwrap().into_inner().vocabularies;
