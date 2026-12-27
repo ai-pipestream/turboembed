@@ -60,7 +60,11 @@ test("one window and four independent rows compare exactly the same six pairs", 
       const original = await boxes(block).inputValue();
       await boxes(block).fill("One chunk.");
       await press(block);
-      assert.match(await block.innerText(), /two to eight/);
+      assert.equal(analysis.count(), 2);
+      assert.equal(project.count(), 1);
+      assert.equal(infer.count(), 1);
+      assert.match(await block.innerText(), /This run failed. Use a document that makes two to eight/);
+      assert.ok(!(await block.innerText()).includes("nothing was sent"));
       assert.equal(await block.locator(".pooled-result").count(), 0);
       await boxes(block).fill(original);
       await run(block, ".pooled-result");

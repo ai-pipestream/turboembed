@@ -61,7 +61,9 @@ async fn the_repeated_sentence_has_different_vectors_in_context() {
     assert_eq!(got.matches(" and ").count(), 6);
     let line = got.lines().find(|l| l.contains("2 and 4")).unwrap();
     assert!(line.contains("0.9776") && line.contains("1.0000"), "{got}");
-    let long = ("a ".repeat(40) + "cat. ").repeat(7);
+    let why = compare(&at, "The bank approved a loan.", "3").await.unwrap_err().to_string();
+    assert!(why.contains("shorten the sentences"), "{why}");
+    let long = ("The ".to_owned() + &"red ".repeat(40) + "cat. ").repeat(7);
     let why = compare(&at, &long, "50").await.unwrap_err().to_string();
     assert!(why.contains("one window"), "{why}");
     server.stop().await;

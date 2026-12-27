@@ -156,6 +156,7 @@ export function tripLine(ms: number, calls = 1): string {
 export async function once(recipe: Recipe, settings: Settings, ctx: Context, name: string): Promise<{ request: Message; reply: Message }> {
   const request = recipe.request(settings, ctx);
   const source = ctx.source;
+  if (source.kind === "live") ctx.started = true;
   const reply: Message = source.kind === "live" ? await recipe.call(request, ctx) : fromBinary(recipe.method.output, await source.bytes(name));
   return { request, reply };
 }
@@ -336,7 +337,9 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       if (submitted !== revision) return;
       if (recipe.watch && ctx.source.kind === "live") {
         // The block draws its call as it runs, and says itself how it ended.
-        const watching = recipe.watch(answer, recipe.request(settings(), ctx), settings(), ctx);
+        const request = recipe.request(settings(), ctx);
+        ctx.started = true;
+        const watching = recipe.watch(answer, request, settings(), ctx);
         // While it runs the buttons stay on the screen with it: the reader may want to press Stop.
         reveal(answer, run);
         const line = await watching;
@@ -369,7 +372,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         status.textContent = "Stopped.";
       } else {
         const failed = failure(e);
-        status.textContent = ctx.inference?.attempts && !(e instanceof ConnectError)
+        status.textContent = (ctx.started || ctx.inference?.attempts) && !(e instanceof ConnectError)
           ? `This run failed. ${e instanceof Error ? e.message : String(e)}`
           : failed.text;
         status.className = "turbo-status turbo-error";

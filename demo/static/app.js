@@ -26486,6 +26486,7 @@ function tripLine(ms2, calls = 1) {
 async function once2(recipe2, settings, ctx, name) {
   const request = recipe2.request(settings, ctx);
   const source2 = ctx.source;
+  if (source2.kind === "live") ctx.started = true;
   const reply = source2.kind === "live" ? await recipe2.call(request, ctx) : fromBinary(recipe2.method.output, await source2.bytes(name));
   return { request, reply };
 }
@@ -26639,7 +26640,9 @@ function mount(block, recipe2, page2) {
       await recipe2.ready?.(settings(), ctx);
       if (submitted !== revision) return;
       if (recipe2.watch && ctx.source.kind === "live") {
-        const watching2 = recipe2.watch(answer3, recipe2.request(settings(), ctx), settings(), ctx);
+        const request2 = recipe2.request(settings(), ctx);
+        ctx.started = true;
+        const watching2 = recipe2.watch(answer3, request2, settings(), ctx);
         reveal2(answer3, run6);
         const line2 = await watching2;
         if (submitted !== revision) return void answer3.replaceChildren();
@@ -26670,7 +26673,7 @@ function mount(block, recipe2, page2) {
         status3.textContent = "Stopped.";
       } else {
         const failed2 = failure2(e);
-        status3.textContent = ctx.inference?.attempts && !(e instanceof ConnectError) ? `This run failed. ${e instanceof Error ? e.message : String(e)}` : failed2.text;
+        status3.textContent = (ctx.started || ctx.inference?.attempts) && !(e instanceof ConnectError) ? `This run failed. ${e instanceof Error ? e.message : String(e)}` : failed2.text;
         status3.className = "turbo-status turbo-error";
         answer3.replaceChildren(failed2.status ? el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed2.status })) : "");
       }
