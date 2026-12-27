@@ -40,7 +40,11 @@ fn product_codes_are_not_dollar_prices() {
     for text in ["part XCDN$40", "part 7$A40", "part $A", "part CDN$"] {
         let plan = query.analyze(text).unwrap();
         let plain = profile.analyze(text).unwrap();
-        assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Money { .. })), "{text}");
-        assert!(!plain.filters.iter().any(|f| matches!(f.kind, FilterKind::Money(_))), "{text}");
+        assert!(
+            !plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Money { .. })),
+            "{text}: {:?}",
+            plan.filters
+        );
+        assert!(!plain.filters.iter().any(|f| matches!(f.kind, FilterKind::Money(_))), "{text}: {:?}", plain.filters);
     }
 }
