@@ -46,7 +46,7 @@ async fn different_questions_put_different_passages_first() {
     let models = [("passages", "rerank"), ("answers", "roberta-base-squad2")]
         .into_iter()
         .map(|(name, bundle)| {
-            let at = std::path::Path::new(&path).join(bundle);
+            let at = turbo_pins::require(std::path::Path::new(&path).join(bundle));
             ModelConfig::parse(&format!("name={name},bundle={},device=cpu,sessions=1", at.display())).unwrap()
         })
         .collect();
