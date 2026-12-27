@@ -51,7 +51,9 @@ test("compare licence classes before installation, then open the Models tab with
       const cli = await typedCommand(await shownCommand(block), "catalog", stack.grpc, process.env.TURBO_E2E_BIN!);
       assert.ok(cli.startsWith(id));
       assert.deepEqual(reads.map((c) => c.count()), [2, 2, 2]);
-      await block.getByRole("link", { name: "Open in the Models tab" }).click();
+      const link = block.getByRole("link", { name: "Open in the Models tab" });
+      assert.equal(await link.getAttribute("title"), "Opens the workbench's Models tab.");
+      await link.click();
       await page.locator("#models-catalog-load").click();
       await page.locator("#models-filter").fill("minishlab-potion-base-8m");
       const entry = page.locator("#models-catalog .entry:visible").filter({ hasText: "minishlab-potion-base-8m" });

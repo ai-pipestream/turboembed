@@ -26928,7 +26928,8 @@ function mount(block, recipe2, page2) {
   const home = document.querySelector("a.manual-workbench")?.getAttribute("href");
   const to2 = why.length || !home ? void 0 : recipe2.tab?.(settings(), context2(never));
   if (to2) {
-    const link2 = el("a", { href: `${home}#${to2.tab}`, title: `Opens the workbench's ${to2.label} tab with what this block holds, in place of what the tab held.`, text: `Open in the ${to2.label} tab` });
+    const title = Object.keys(to2.fields).length ? `Opens the workbench's ${to2.label} tab with what this block holds, in place of what the tab held.` : `Opens the workbench's ${to2.label} tab.`;
+    const link2 = el("a", { href: `${home}#${to2.tab}`, title, text: `Open in the ${to2.label} tab` });
     const warning = el("span", { role: "alert" });
     const handover = (event2) => {
       warning.textContent = "";
