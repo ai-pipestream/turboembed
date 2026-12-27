@@ -149,9 +149,9 @@ async fn values_prints_the_lessons_block_and_its_two_changes() {
     assert_eq!(
         head,
         "11 mentions in 390 bytes: 11 numbers, 4 amounts of money, 3 quantities, 0 dates and 4 times. \
-         The text has no date.",
+         No document date was selected.",
         "{}",
-        says("The line above the picture says that the text has no date, and the date column is empty.")
+        says("The line above the picture says that no document date was selected, and the date column is empty.")
     );
     let table = rows(&undated);
     let row = |written: &str| table.iter().find(|r| r[2] == written).unwrap_or_else(|| panic!("{undated}"));
@@ -189,7 +189,7 @@ async fn annotations_that_touch_are_two_mentions_and_none_prints_the_summary_alo
     assert_eq!(
         out,
         "2 mentions in 14 bytes: 2 numbers, 2 amounts of money, 0 quantities, 0 dates and 0 times. \
-         The text has no date.\n\n \
+         No document date was selected.\n\n \
          #  bytes  as written  number  money     quantity  date  time\n \
          1  0..7   £2,000      2000    2000 GBP\n \
          2  7..14  £3,000      3000    3000 GBP\n"
@@ -199,7 +199,7 @@ async fn annotations_that_touch_are_two_mentions_and_none_prints_the_summary_alo
     assert_eq!(
         none,
         "0 mentions in 17 bytes: 0 numbers, 0 amounts of money, 0 quantities, 0 dates and 0 times. \
-         The text has no date.\n"
+         No document date was selected.\n"
     );
     // One of each: the singular forms.
     let one = printed(&at, &["It cost £5."]).await.unwrap();
@@ -342,8 +342,9 @@ async fn the_answer_has_every_number_the_lesson_states() {
     let november = "London, 2 November 1872. She is due on 22 October.";
     let next = annotations(&at, november).await;
     let next = time(at_of(&next, november, "turbo:times", "22 October"));
-    let said =
-        says("This one takes the next 22 October after the document date, and it tells you that it had to guess");
+    let said = says(
+        "This one takes the first 22 October on or after the document date, and it tells you that it had to guess",
+    );
     assert_eq!(next.start, Some(-3067113600 + 365 * 86_400), "{said}");
     assert!(next.ambiguous, "{said}");
     let table: Vec<(&str, &str, &str)> = [day, eighty, night, hours, october]
@@ -377,7 +378,7 @@ async fn the_answer_has_every_number_the_lesson_states() {
         d.iso,
         "1872-10-02",
         "{}",
-        says("| `turbo-numeric:document-date` | the date of the text itself | 1872-10-02 |")
+        says("| `turbo-numeric:document-date` | the day to count from | 1872-10-02 |")
     );
 
     // The short texts the lesson writes out.
@@ -450,4 +451,38 @@ async fn values_refuses_a_setting_it_does_not_know_and_a_block_with_no_text() {
     assert_eq!(why, "the block has no text: give one or more --text 'line'");
     // An escape stands for its character.
     assert_eq!(values::unescaped("\\u{A3}5 \\u{zz}"), "£5 \\u{zz}");
+}
+
+#[tokio::test]
+async fn the_first_full_date_may_precede_the_dateline_and_a_month_cannot_replace_it() {
+    let (server, at) = served().await;
+    let bet = "The bet was made on 2 October 1872. London, 3 October 1872. The train leaves in 2 days.";
+    says(bet);
+    let got = printed(&at, &[bet]).await.unwrap();
+    assert!(got.contains("The document date is 1872-10-02."), "{got}");
+    assert!(got.lines().any(|line| line.contains("in 2 days") && line.ends_with("1872-10-04")), "{got}");
+
+    let fare = "In Sydney the fare is $40.";
+    says(fare);
+    let got = printed(&at, &["February 2020. In 2 days.", fare]).await.unwrap();
+    assert!(got.contains("No document date was selected."), "{got}");
+    assert!(got.contains("2020-02") && got.contains("no value") && got.contains("40 USD"), "{got}");
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_mention_that_crosses_lines_still_fits_one_row() {
+    let (server, at) = served().await;
+    let out = printed(&at, &["5,000.10", "GBP. 20", "kg. 2", "October 1872."]).await.unwrap();
+    assert_eq!(out.lines().count(), 6, "{out}");
+    for (range, text) in [("0..12", r"5,000.10\u{A}GBP"), ("14..19", r"20\u{A}kg"), ("21..35", r"2\u{A}October 1872")] {
+        assert!(out.lines().any(|l| l.contains(range) && l.contains(text)), "{out}");
+    }
+
+    let same_day = "13 March 2024. On 13 March.";
+    let all = annotations(&at, same_day).await;
+    let start = time(at_of(&all, same_day, "turbo:times", "13 March 2024")).start;
+    assert_eq!(start, Some(1_710_288_000));
+    assert_eq!(all.iter().filter(|r| r.0 == "turbo:times" && time(&r.3).start == start).count(), 2);
+    server.stop().await;
 }

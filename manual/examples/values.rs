@@ -11,7 +11,7 @@ use turbo_client::proto::result::typed_annotation::Value;
 use turbo_client::proto::result::{
     AnalyzePipelineRequest, DocumentGraphResponse, OffsetMode, TypedAnnotation, TypedDocumentResult, TypedResultOptions,
 };
-use turbo_manual_examples::{Answer, Settings, finish};
+use turbo_manual_examples::{Answer, Settings, finish, lines::cell};
 
 /// The block's settings, as `manual/blocks.md` lists them.
 pub const SETTINGS: [&str; 1] = ["text+"];
@@ -234,7 +234,7 @@ impl Doc {
         let counts: Vec<String> = Kind::ALL.iter().map(|&k| k.counted(self.count(k))).collect();
         let date = match &self.date {
             Some(iso) => format!("The document date is {iso}."),
-            None => "The text has no date.".into(),
+            None => "No document date was selected.".into(),
         };
         format!(
             "{} in {}: {}. {date}\n",
@@ -259,7 +259,7 @@ impl Doc {
             .enumerate()
             .map(|(i, m)| {
                 let written = self.text.get(m.start as usize..m.end as usize).unwrap_or_default();
-                let mut row = vec![(i + 1).to_string(), format!("{}..{}", m.start, m.end), written.to_owned()];
+                let mut row = vec![(i + 1).to_string(), format!("{}..{}", m.start, m.end), cell(written)];
                 row.extend(Kind::ALL.iter().map(|&k| m.cell(k)));
                 row
             })

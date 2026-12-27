@@ -45,7 +45,7 @@ Six steps share the work:
 | `turbo-numeric:money` | a number with a currency | 4 amounts of money |
 | `turbo-numeric:quantities` | a number with a unit, or a percentage | 3 quantities |
 | `turbo-numeric:temporal` | days, weeks, months, quarters and years | 2 dates |
-| `turbo-numeric:document-date` | the date of the text itself | 1872-10-02 |
+| `turbo-numeric:document-date` | the day to count from | 1872-10-02 |
 | `turbo-grammar:times` | dates, clock times and durations | 5 times |
 
 Everything a step finds becomes an **annotation**: where it is in the
@@ -138,7 +138,7 @@ add them up. That gives 40000 GBP, which in the novel is all the money
 Fogg has: he bets one half and travels on the other.
 
 The currency is a three-letter code from ISO 4217, the standard list of
-currencies. The step gets it from what stands next to the number:
+currencies. This step uses what stands next to the number:
 
 - **a sign** in front, as in `£20`, or right behind it, as in `20£`. `$`
   is read as USD, `€` as EUR, `£` as GBP and `¥` as JPY, and there are a
@@ -149,7 +149,9 @@ currencies. The step gets it from what stands next to the number:
 
 A word can mean something else. In `3 pounds of flour` the pounds are a
 weight, and the step doesn't take them for money. And a `$`
-doesn't always mean US dollars.
+doesn't always mean US dollars. Try `In Sydney the fare is $40.`
+This step still gives you 40 USD. That's its default for a bare dollar
+sign. It never asked where Sydney was.
 [The currency behind a dollar sign](currencies.md) shows how the rest of
 a text can tell.
 
@@ -182,6 +184,10 @@ pub const DEFAULT_UNITS: [&str; 37] = [
 left out on purpose. If the list had `in` for inches, `5 in the morning`
 would be five inches.
 
+Change `2,800 tons` to `2,800 t` and click **Run**. Row 6 becomes a
+quantity, and the line above the picture counts 4 of them. Go back to
+**The lesson's own** and run it again.
+
 ## Dates: 80 days from when?
 
 Two steps look for dates. The simpler one, `turbo-numeric:temporal`,
@@ -195,10 +201,22 @@ found two:
 
 So where does the server start? Not today: it never looks at the clock,
 so the same text gives you the same answer next year. It counts from the
-**document date**, the day the text was written. The step
+**document date**. Here that means a date picked from the text. The step
 `turbo-numeric:document-date` takes the first full date it finds, here
 the one in `London, 2 October 1872.`, and the picture stamps it on the
 notice.
+
+The first full date may have nothing to do with when the writer sat
+down to write. Try this in the first box:
+
+```text
+The bet was made on 2 October 1872. London, 3 October 1872. The train leaves in 2 days.
+```
+
+The server counts from the date of the bet and gets 4 October. A reader
+counting from the dateline would get 5 October. Check which date was
+picked before you use the answer. Click **The lesson's own** and then
+**Run** to go back to the notice.
 
 You can check the result by hand. October has 31 days, so 29 are left
 after the 2nd. November has 30, which makes 59. The other 21 are in
@@ -208,8 +226,8 @@ the 21st of December.
 
 What if there is no date to count from? Delete `London, 2 October 1872. `
 from the box, with the space after it, and click **Run**. The line above
-the picture says that the text has no date, and the date column is
-empty. `in 80 days` is still found, but as a time with no value. Click
+the picture says that no document date was selected, and the date
+column is empty. `in 80 days` is still found, but as a time with no value. Click
 **The lesson's own** above the box and then **Run** to get the date
 back.
 
@@ -254,12 +272,14 @@ them the unit `hr`. Both are right, and you use the one that suits your
 program.
 
 `22 October` doesn't say which year, so the simpler step left it out.
-This one takes the next 22 October after the document date, and it tells
+This one takes the first 22 October on or after the document date, and it tells
 you that it had to guess: in the `timex` the year stays `XXXX`, and
 `ambiguous` is set.
 
-None of these numbers has a time zone. They follow the calendar of the
-place where the text was written. Fogg forgot about that. He travelled
+These numbers have no time zone. The server doesn't look up London's
+offset from Greenwich or turn a clock in Bombay into London time. Keep
+the place with the time if you want to compare clocks. Fogg forgot
+about that. He travelled
 east, saw the sun rise once more than London did, and came home sure
 that he had lost his bet, because his diary was a day ahead.
 
@@ -307,7 +327,16 @@ Clear that box and click **Run**. Now only the money filter is left, and
 `free_text` is `bets end 80 days`. The server doesn't guess what day it
 is. It gives you the words back.
 
+Try `legs under 1,310 mi`. Point at the filter: the server has turned the
+miles into metres too, 2108240.64 of them. So a program can compare
+the value with distances in metres or kilometres. Restore both boxes
+with **The lesson's own** before you try the other queries.
+
 ## Optional: run it from a terminal
+
+An amount can start on one line and finish on another. In the tables
+below the programs write a line break as `\u{A}` and a tab as `\u{9}`.
+The byte positions still refer to the original text.
 
 Each example on this page is also a Rust program. If you have Rust and
 Cargo, leave the local server running and open another terminal at the
@@ -361,21 +390,15 @@ cargo run -p turbo-manual-examples --example filters -- \
 
 ## Where to go next
 
-Five things to try. The first is for the block at the top, the others
-are queries for the second one:
+Three more queries to try in the second block:
 
-1. Change `2,800 tons` to `2,800 t` and click **Run**. Row 6 becomes a
-   quantity, and the line above the picture counts 4 of them.
-2. `legs under 1,310 mi`. Point at the filter: the server has turned the
-   miles into metres too, 2108240.64 of them. So a program can compare
-   the value with distances in metres or kilometres.
-3. `arrivals between 2 October 1872 and 21 December 1872`. Both days are
+1. `arrivals between 2 October 1872 and 21 December 1872`. Both days are
    part of the range, so the calendar shows 81 days. The value is
    `(1872-10-02,1872-12-21,P80D)`, which is how TIMEX3 writes a start, an
    end and the 80 days between them.
-4. `regreso en 80 días`, which is Spanish for "back in 80 days". With
+2. `regreso en 80 días`, which is Spanish for "back in 80 days". With
    1872-10-02 as **Today** you get the same day, 21 December.
-5. `hotels in London under £200`. The server knows the names of cities
+3. `hotels in London under £200`. The server knows the names of cities
    too, so one of the two filters is a place, with its latitude and
    longitude.
 

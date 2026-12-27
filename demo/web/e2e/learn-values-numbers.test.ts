@@ -346,8 +346,8 @@ test("Dates: with the dateline deleted the text has no date, the date column is 
     assert.equal(dateline, "London, 2 October 1872. ");
     assert.ok(TEXT.startsWith(dateline));
     const got = await valuesOn(values, TEXT.slice(dateline.length));
-    says("The line above the picture says that the text has no date, and the date column is empty.");
-    assert.ok(got.note.endsWith(" The text has no date."), got.note);
+    says("The line above the picture says that no document date was selected, and the date column is empty.");
+    assert.ok(got.note.endsWith(" No document date was selected."), got.note);
     assert.equal(counted(got.note, "dates"), 0);
     assert.deepEqual(got.mentions.map((m) => m[6]), Array(got.mentions.length).fill(""));
     assert.equal(of(got.annotations, "document-date").length, 0);
@@ -403,7 +403,7 @@ test("Times: both tables cell for cell, the four starts and the lesson's arithme
     assert.equal(q.bytes, hr.bytes);
     assert.equal(q.written.length, 6);
     assert.equal(q.fields.get("unit"), "hr");
-    says("`22 October` doesn't say which year, so the simpler step left it out. This one takes the next 22 October after the document date, and it tells you that it had to guess: in the `timex` the year stays `XXXX`, and `ambiguous` is set.");
+    says("`22 October` doesn't say which year, so the simpler step left it out. This one takes the first 22 October on or after the document date, and it tells you that it had to guess: in the `timex` the year stays `XXXX`, and `ambiguous` is set.");
     assert.equal(of(all, "temporal").filter((r) => r.written === "22 October").length, 0, "the simpler step left it out");
     const oct22 = one(all, "times", "22 October");
     assert.equal(oct22.fields.get("timex"), "XXXX-10-22");
@@ -495,7 +495,7 @@ test("Optional: run it from a terminal: the values and filters programs print th
 // ---------------------------------------------------------------------
 // Where to go next
 
-test("Where to go next: 2,800 t gives row 6 a quantity and the summary counts 4", async () => {
+test("Quantities: 2,800 t gives row 6 a quantity and the summary counts 4", async () => {
   await onLesson(async (_page, { values }) => {
     says("Change `2,800 tons` to `2,800 t` and click **Run**. Row 6 becomes a quantity, and the line above the picture counts 4 of them.");
     assert.ok(TEXT.includes("2,800 tons"));
@@ -511,8 +511,8 @@ const listed = (start: string): string => new RegExp(` \\d\\. \`(${start}[^\`]*)
 
 test("Where to go next: miles are metres too, the between query is 81 days, the Spanish query is the same day, and a city is a place with its latitude and longitude", async () => {
   await onLesson(async (page, { filters }) => {
-    says("Five things to try. The first is for the block at the top, the others are queries for the second one:");
-    assert.deepEqual([...LESSON.prose.slice(LESSON.prose.indexOf("Five things to try.")).matchAll(/ (\d)\. [A-Z`]/g)].map((m) => m[1]), ["1", "2", "3", "4", "5"]);
+    says("Three more queries to try in the second block:");
+    assert.deepEqual([...LESSON.prose.slice(LESSON.prose.indexOf("Three more queries to try")).matchAll(/ (\d)\. [A-Z`]/g)].map((m) => m[1]), ["1", "2", "3"]);
     /** Runs the query and gives the filters' rows. */
     const asked = async (text: string): Promise<string[][]> => {
       await query(filters).fill(text);
@@ -527,7 +527,8 @@ test("Where to go next: miles are metres too, the between query is 81 days, the 
       return (await pointed(filters).textContent()) ?? "";
     };
 
-    const legs = await asked(listed("legs"));
+    says("Try `legs under 1,310 mi`.");
+    const legs = await asked("legs under 1,310 mi");
     assert.deepEqual(legs.map((r) => r.slice(2, 6)), [["under 1,310 mi", "lt", "quantity", "1310 mi"]]);
     says("Point at the filter: the server has turned the miles into metres too, 2108240.64 of them.");
     assert.ok((await reads(1)).endsWith(": a filter on a quantity, less than 1310 mi, which is 2108240.64 m."), await reads(1));
@@ -560,5 +561,22 @@ test("Where to go next: miles are metres too, the between query is 81 days, the 
     const [lat, lon] = (/It is at latitude (-?[\d.]+) and longitude (-?[\d.]+)\.$/.exec(place)?.slice(1) ?? []).map(Number);
     assert.ok(Math.abs(lat - 51.5) < 0.1 && Math.abs(lon + 0.12) < 0.1, place);
     assert.equal(await filters.locator(".vc-cal").count(), 0, "no filter on a day, so no calendar");
+  });
+});
+
+test("a historical date before the dateline, a month alone and the simple money step's default", async () => {
+  await onLesson(async (_page, { values }) => {
+    const bet = "The bet was made on 2 October 1872. London, 3 October 1872. The train leaves in 2 days.";
+    says(bet);
+    const full = await valuesOn(values, bet);
+    assert.equal(of(full.annotations, "document-date")[0].written, "2 October 1872");
+    assert.equal(full.mentions.find((row) => row[2] === "in 2 days")?.[6], "1872-10-04");
+    const fare = "In Sydney the fare is $40.";
+    says(fare);
+    const partial = await valuesOn(values, "February 2020. In 2 days. " + fare);
+    assert.ok(partial.note.endsWith("No document date was selected."), partial.note);
+    assert.equal(partial.mentions[0][6], "2020-02");
+    assert.equal(partial.mentions[1][7], "no value");
+    assert.equal(partial.mentions[2][4], "40 USD");
   });
 });

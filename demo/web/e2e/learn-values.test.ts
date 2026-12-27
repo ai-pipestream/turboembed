@@ -518,7 +518,7 @@ test("an empty box turns Run off, says what is missing and sends nothing, and Th
     await boxes(values).fill("Fogg paid £2,000 for an elephant.");
     assert.equal(await resets(values).isVisible(), true);
     await run(values);
-    assert.match(await note(values), /^1 mention in 34 bytes: 1 number, 1 amount of money, 0 quantities, 0 dates and 0 times\. The text has no date\.$/);
+    assert.match(await note(values), /^1 mention in 34 bytes: 1 number, 1 amount of money, 0 quantities, 0 dates and 0 times\. No document date was selected\.$/);
     await resets(values).click();
     assert.equal(await boxes(values).inputValue(), TEXT);
     assert.equal(await resets(values).isVisible(), false);

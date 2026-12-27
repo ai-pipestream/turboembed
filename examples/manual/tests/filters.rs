@@ -203,3 +203,12 @@ async fn filters_refuses_a_setting_it_does_not_know_and_a_block_with_no_query() 
     let why = filters::run(&Settings::of(&[nowhere, ("today", "1872-10-02")])).await.unwrap_err().to_string();
     assert_eq!(why, "the block has no query: give --query 'text'");
 }
+
+#[tokio::test]
+async fn a_multiline_filter_stays_on_one_row_with_original_byte_positions() {
+    let (server, at) = served().await;
+    let out = printed(&at, &[("query", "under 5\nkg")]).await.unwrap();
+    assert_eq!(out.lines().count(), 4, "{out}");
+    assert!(out.contains(r"0..10  under 5\u{A}kg"), "{out}");
+    server.stop().await;
+}

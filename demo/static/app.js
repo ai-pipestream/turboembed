@@ -24904,7 +24904,7 @@ function countsOf2(doc2) {
   return { numbers: k("number"), money: k("money"), quantities: k("quantity"), dates: k("temporal"), times: k("time") };
 }
 var bytesOf3 = (text) => enc.encode(text).length;
-var dateSays = (doc2) => doc2.date ? `The document date is ${doc2.date.iso}.` : "The text has no date.";
+var dateSays = (doc2) => doc2.date ? `The document date is ${doc2.date.iso}.` : "No document date was selected.";
 function summaryLine(doc2, mentions) {
   const c = countsOf2(doc2);
   const parts3 = [plural3(c.numbers, "number", "numbers"), plural3(c.money, "amount of money", "amounts of money"), plural3(c.quantities, "quantity", "quantities"), plural3(c.dates, "date", "dates"), plural3(c.times, "time", "times")];
@@ -24915,7 +24915,7 @@ function mentionsCaption(doc2, mentions) {
 }
 function annotationsCaption(doc2) {
   const k = plural3(doc2.annotations.length, "annotation", "annotations");
-  return doc2.date ? `${k} and the document date.` : `${k}. The text has no date.`;
+  return doc2.date ? `${k} and the document date.` : `${k}. No document date was selected.`;
 }
 var IDLE8 = "Point at a mention, or focus the text and use the arrow keys, to see what each step found there.";
 function mentionReads(m) {
@@ -24948,11 +24948,11 @@ function story8(doc2) {
   const numbersSays = numbers.length ? `The number step found ${plural3(numbers.length, "number", "numbers")}. ${plainish ? `It looks for digits and removes the thousands separators: ${said4(plainish)}.` : "It looks only at the digits."}` : "The number step found no number.";
   const money2 = of2("money");
   const moneyCount = kinds3("money");
-  const moneySays = moneyCount ? `${moneyCount} of the mentions ${moneyCount === 1 ? "is an amount" : "are amounts"} of money. A sign or a word names the currency: ${said4(money2[0])}.` : "No amount of money was found.";
+  const moneySays = moneyCount ? `${moneyCount} of the mentions ${moneyCount === 1 ? "is an amount" : "are amounts"} of money. The money step reads the currency this way: ${said4(money2[0])}.` : "No amount of money was found.";
   const quantities = of2("quantity");
   const quantityCount = kinds3("quantity");
   const quantitySays = quantityCount ? `${quantityCount} ${quantityCount === 1 ? "is a quantity" : "are quantities"}, a number with a unit from the server's list: ${said4(quantities.find((r) => written(doc2.text, r) !== valueText(r.value)) ?? quantities[0])}.` : "No quantity was found.";
-  let datesSays = "No full date was found, so the text has no date to count from.";
+  let datesSays = "No full date was found to count from.";
   if (doc2.date) {
     datesSays = `"${written(doc2.text, doc2.date)}" is the first full date, so it is the document date: ${doc2.date.iso}.`;
     const relative = of2("temporal").find((r) => r.value.origin === "RELATIVE");
@@ -24966,7 +24966,7 @@ function story8(doc2) {
     if (example2) timesSays += ` "${written(doc2.text, example2)}" is ${timeNoun(example2.value.kind)} ${example2.value.timex}.`;
     const none = times4.filter((r) => !r.value.timex).length;
     if (none) {
-      const because2 = doc2.date ? "" : ", because the text has no date";
+      const because2 = doc2.date ? "" : ", with no document date to count from";
       const head2 = none === times4.length ? none === 1 ? "It has" : `All ${none} have` : `${none} of them ${none === 1 ? "has" : "have"}`;
       timesSays += ` ${head2} no value${because2}.`;
     }
