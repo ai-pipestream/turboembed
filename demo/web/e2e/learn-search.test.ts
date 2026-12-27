@@ -7,7 +7,7 @@ import { Stack } from "./stack.js";
 const path = "/learn/retrieval/index-and-search";
 const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
 const service = "turbo.search.v1.TurboSearchService/";
-const allow = ["CreateIndex", "IndexDocuments", "DeleteIndex"].map((m) => "/" + service + m);
+const allow = ["CreateIndex", "IndexDocuments", "DeleteIndex", "DeleteCollection"].map((m) => "/" + service + m);
 
 test("a default workbench keeps the illustration and never creates an index", async () => {
   const browser = await chromium.launch();
@@ -38,6 +38,7 @@ test("search explains both joins and cleans up after a stopped upload", { skip: 
       const at = await firstScreen(page, block);
       assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, String(at.bottom));
       const create = calls(page, service + "CreateIndex");
+      const collections = calls(page, service + "DeleteCollection");
       const drop = calls(page, service + "DeleteIndex");
       await shownCommand(block);
       const panel = block.locator("details.turbo-call");
@@ -78,6 +79,7 @@ test("search explains both joins and cleans up after a stopped upload", { skip: 
       await press(block);
       assert.equal(await status(block).innerText(), "Stopped.");
       assert.equal(await block.locator(".search-lesson").count(), 0);
+      assert.equal(collections.count(), 3);
       assert.deepEqual([create.count(), drop.count()], [4, 4]);
       await page.route("**/DeleteIndex", (route) => route.abort());
       await press(block);

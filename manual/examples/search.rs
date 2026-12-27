@@ -3,9 +3,9 @@
 use std::hash::{BuildHasher, RandomState};
 use turbo_client::proto::result::{CapabilitiesRequest, analysis_service_client::AnalysisServiceClient};
 use turbo_client::proto::search::{
-    CreateIndexRequest, DeleteIndexRequest, FusionStrategy, IndexDocumentRequest, IndexSpec, JoinClause, ModelIdentity,
-    PhraseClause, QueryNode, SearchRequest, SearchResponse, SpaceSpec, TermClause, query_node::Clause,
-    turbo_search_service_client::TurboSearchServiceClient,
+    CreateIndexRequest, DeleteCollectionRequest, DeleteIndexRequest, FusionStrategy, IndexDocumentRequest, IndexSpec,
+    JoinClause, ListCollectionsRequest, ModelIdentity, PhraseClause, QueryNode, SearchRequest, SearchResponse,
+    SpaceSpec, TermClause, query_node::Clause, turbo_search_service_client::TurboSearchServiceClient,
 };
 use turbo_manual_examples::{Answer, Settings, finish, lines::cell};
 
@@ -100,7 +100,12 @@ pub async fn run(settings: &Settings) -> Answer {
         dim: *b.widths.first().ok_or("no width")?,
         ..Default::default()
     };
-    let spec = IndexSpec { index_name: index.clone(), space: Some(space), ..Default::default() };
+    let spec = IndexSpec {
+        index_name: index.clone(),
+        collection_name: index.clone(),
+        space: Some(space),
+        ..Default::default()
+    };
     let mut client = TurboSearchServiceClient::connect(settings.server()).await?;
     let docs: Vec<_> = texts
         .iter()
@@ -112,6 +117,10 @@ pub async fn run(settings: &Settings) -> Answer {
             ..Default::default()
         })
         .collect();
+    let in_use = client.list_collections(ListCollectionsRequest {}).await?.into_inner();
+    if in_use.collections.iter().any(|c| c.collection_name == index) {
+        return Err("a collection already uses that name, try again".into());
+    }
     client
         .create_index(CreateIndexRequest { spec: Some(spec), ..Default::default() })
         .await
@@ -131,8 +140,30 @@ pub async fn run(settings: &Settings) -> Answer {
         Ok(format!("{documents}, {chunks}\n{}", scores(&reply)?))
     }
     .await;
-    if let Err(e) = client.delete_index(DeleteIndexRequest { index_name: index.clone() }).await {
-        return Err(format!("could not confirm deletion of {index}: {e}").into());
+    // Deleting an index does not remove its collection of word counts.
+    let drop_index = client.delete_index(DeleteIndexRequest { index_name: index.clone() }).await;
+    let cleanup: Answer = async {
+        if result.is_ok()
+            || client
+                .list_collections(ListCollectionsRequest {})
+                .await?
+                .into_inner()
+                .collections
+                .iter()
+                .any(|c| c.collection_name == index)
+        {
+            client.delete_collection(DeleteCollectionRequest { collection_name: index.clone() }).await?;
+        }
+        Ok(String::new())
+    }
+    .await;
+    if drop_index.is_err() || cleanup.is_err() {
+        return Err(format!(
+            "could not confirm cleanup of {index}, check both index and collection: {:?} {:?}",
+            drop_index.err(),
+            cleanup.err()
+        )
+        .into());
     }
     Ok(format!("{}Deleted {index}.\n", result?))
 }

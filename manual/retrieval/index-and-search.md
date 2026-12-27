@@ -2,7 +2,7 @@
 title: Index and search
 summary: A short sentence wins on words alone. What brings another hit to the top?
 time: 10 min
-needs: task embed, write CreateIndex, write IndexDocuments, write DeleteIndex
+needs: task embed, write CreateIndex, write IndexDocuments, write DeleteIndex, write DeleteCollection
 ---
 
 # Index and search
@@ -71,7 +71,8 @@ An **index** lets the server look up a word and go straight
 to the chunks that have it. On each run the program makes a
 fresh one in memory.
 
-1. `CreateIndex` uses a new name. It takes the model identity
+1. `ListCollections` checks the new name is free.
+   `CreateIndex` uses it for both index and collection. It takes the model identity
    and width for the index from the first loaded embedding
    model. This search uses only words and phrases.
 2. `IndexDocuments` takes a stream with one message per
@@ -82,10 +83,13 @@ fresh one in memory.
    In the answer, `join_contributions` gives the part each
    child of the join added. A word can match several places,
    so adding up the scores on the places can count it twice.
-4. `DeleteIndex` tries to remove the new index even if the upload or
-   search fails. Wait for the receipt. If the connection breaks
-   or you close the page or terminal, check the **Search** tab on your
-   local workbench for a leftover index.
+4. Indexing also makes a **collection** that keeps counts of
+   the words. `DeleteIndex` leaves those counts behind. We use
+   `DeleteCollection` to remove them. If a run stops early
+   we check whether the collection exists before removing it.
+   Wait for the receipt. If the connection breaks or you close
+   the page or terminal, check **Search** and **Collections**
+   for anything left over on your local workbench.
 
 The command takes no index name from the reader. Here is how
 it makes one.
@@ -99,9 +103,9 @@ pub fn fresh_name() -> String {
 
 ## Setting up
 
-Use a separate local server for this lesson. The three permissions
+Use a separate local server for this lesson. The four permissions
 apply to every index on it. Anyone who can use this workbench can
-delete an index. Leave both listeners on the loopback address.
+delete an index or a collection. Leave both listeners on the loopback address.
 
 With [Potion](../start/first-call.md) in `potion-base-8M`, run
 this from the repository root.
@@ -112,7 +116,8 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --model bundle=potion-base-8M,device=cpu,sessions=1 \
   --workbench-allow /turbo.search.v1.TurboSearchService/CreateIndex \
   --workbench-allow /turbo.search.v1.TurboSearchService/IndexDocuments \
-  --workbench-allow /turbo.search.v1.TurboSearchService/DeleteIndex
+  --workbench-allow /turbo.search.v1.TurboSearchService/DeleteIndex \
+  --workbench-allow /turbo.search.v1.TurboSearchService/DeleteCollection
 ```
 
 ## Optional: run it from a terminal

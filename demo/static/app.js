@@ -32960,7 +32960,7 @@ var freshIndex = () => "lesson-" + [...crypto.getRandomValues(new Uint8Array(16)
 var search2 = recipe({
   method: TurboSearchService.method.search,
   lead: true,
-  calls: () => 4,
+  calls: () => 6,
   off(_settings, ctx) {
     return ctx.forwarded ? "" : "This workbench did not list the writes it allows.";
   },
@@ -33006,8 +33006,13 @@ var search2 = recipe({
     if (!ctx.put) throw new Error("The document upload bridge is unavailable.");
     const { signal } = ctx;
     signal.throwIfAborted();
+    const collectionName = indexName;
+    const exists = async () => (await client2.listCollections({}, { timeoutMs: 15e3 })).collections.some((c) => c.collectionName === collectionName);
+    if (await exists()) throw new Error("A collection already uses that name. Run again.");
+    signal.throwIfAborted();
+    let indexed = false;
     try {
-      await client2.createIndex({ spec: { indexName, space: { model: { id, revision, sha256 }, dim: bundle.widths[0] } } }, { timeoutMs: 15e3 });
+      await client2.createIndex({ spec: { indexName, collectionName, space: { model: { id, revision, sha256 }, dim: bundle.widths[0] } } }, { timeoutMs: 15e3 });
     } catch (e) {
       if (signal.aborted) ctx.unconfirmed?.(`Could not confirm creation of ${indexName}. Check the Search tab.`);
       throw new Error(`Could not confirm creation of ${indexName}. ${String(e)}`);
@@ -33016,17 +33021,28 @@ var search2 = recipe({
       signal.throwIfAborted();
       const result2 = await ctx.put(TurboSearchService.method.indexDocuments, indexBody(indexName, docs), signal);
       if (result2.indexName !== indexName || result2.indexedDocuments !== docs.length) throw new Error("Incomplete index upload.");
+      indexed = true;
       const answer3 = await client2.search(request, { signal });
       if (answer3.resolvedIndex !== indexName) throw new Error("Unexpected search index.");
       const count8 = (n3, label) => `${n3} ${label}${n3 === 1 ? "" : "s"}`;
       receipts.set(answer3, `${count8(result2.indexedDocuments, "document")}, ${count8(result2.indexedChunks, "chunk")}. Deleted ${indexName}.`);
       return answer3;
     } finally {
+      const failed2 = [];
       try {
         await client2.deleteIndex({ indexName }, { timeoutMs: 15e3 });
       } catch (e) {
-        if (signal.aborted) ctx.unconfirmed?.(`Could not confirm deletion of ${indexName}. Check the Search tab.`);
-        throw new Error(`Could not confirm deletion of ${indexName}. Check the Search tab. ${String(e)}`);
+        failed2.push(`index (${String(e)})`);
+      }
+      try {
+        if (indexed || await exists()) await client2.deleteCollection({ collectionName }, { timeoutMs: 15e3 });
+      } catch (e) {
+        failed2.push(`collection (${String(e)})`);
+      }
+      if (failed2.length) {
+        const message = `Could not confirm deletion of ${indexName}. Check Search and Collections. ${failed2.join(", ")}`;
+        if (signal.aborted) ctx.unconfirmed?.(message);
+        throw new Error(message);
       }
     }
   },

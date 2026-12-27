@@ -22,6 +22,7 @@ test("a failed create never authorizes deletion, Stop after creation always trie
       served: { bundles: [{ task: "TASK_EMBED", model: { id: "id" }, widths: [16] }] },
       put: async () => { throw new Error("unexpected upload"); },
       clients: { search: {
+        async listCollections() { return { collections: [] }; },
         async createIndex({ spec }: { spec: { indexName: string } }) {
           events.push(spec.indexName);
           if (fail) throw new Error("exists");

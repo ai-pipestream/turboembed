@@ -24,7 +24,7 @@ const freshIndex = () => "lesson-" + [...crypto.getRandomValues(new Uint8Array(1
 export const search = recipe<SearchRequest, SearchResponse>({
   method: TurboSearchService.method.search,
   lead: true,
-  calls: () => 4,
+  calls: () => 6,
   off(_settings, ctx) {
     return ctx.forwarded ? "" : "This workbench did not list the writes it allows.";
   },
@@ -66,10 +66,15 @@ export const search = recipe<SearchRequest, SearchResponse>({
     if (!ctx.put) throw new Error("The document upload bridge is unavailable.");
     const { signal } = ctx;
     signal.throwIfAborted();
+    const collectionName = indexName;
+    const exists = async () => (await client.listCollections({}, { timeoutMs: 15000 })).collections.some((c) => c.collectionName === collectionName);
+    if (await exists()) throw new Error("A collection already uses that name. Run again.");
+    signal.throwIfAborted();
+    let indexed = false;
     // Wait for the creation receipt even on Stop. Use a fresh call to
     // clean up, since the interrupted upload's signal is already aborted.
     try {
-      await client.createIndex({ spec: { indexName, space: { model: { id, revision, sha256 }, dim: bundle.widths[0] } } }, { timeoutMs: 15000 });
+      await client.createIndex({ spec: { indexName, collectionName, space: { model: { id, revision, sha256 }, dim: bundle.widths[0] } } }, { timeoutMs: 15000 });
     } catch (e) {
       if (signal.aborted) ctx.unconfirmed?.(`Could not confirm creation of ${indexName}. Check the Search tab.`);
       throw new Error(`Could not confirm creation of ${indexName}. ${String(e)}`);
@@ -78,17 +83,29 @@ export const search = recipe<SearchRequest, SearchResponse>({
       signal.throwIfAborted();
       const result = await ctx.put(TurboSearchService.method.indexDocuments, indexBody(indexName, docs), signal);
       if (result.indexName !== indexName || result.indexedDocuments !== docs.length) throw new Error("Incomplete index upload.");
+      indexed = true;
       const answer = await client.search(request, { signal });
       if (answer.resolvedIndex !== indexName) throw new Error("Unexpected search index.");
       const count = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
       receipts.set(answer, `${count(result.indexedDocuments, "document")}, ${count(result.indexedChunks, "chunk")}. Deleted ${indexName}.`);
       return answer;
     } finally {
+      // IndexDocuments also creates a collection. DeleteIndex leaves it behind.
+      const failed: string[] = [];
       try {
         await client.deleteIndex({ indexName }, { timeoutMs: 15000 });
       } catch (e) {
-        if (signal.aborted) ctx.unconfirmed?.(`Could not confirm deletion of ${indexName}. Check the Search tab.`);
-        throw new Error(`Could not confirm deletion of ${indexName}. Check the Search tab. ${String(e)}`);
+        failed.push(`index (${String(e)})`);
+      }
+      try {
+        if (indexed || await exists()) await client.deleteCollection({ collectionName }, { timeoutMs: 15000 });
+      } catch (e) {
+        failed.push(`collection (${String(e)})`);
+      }
+      if (failed.length) {
+        const message = `Could not confirm deletion of ${indexName}. Check Search and Collections. ${failed.join(", ")}`;
+        if (signal.aborted) ctx.unconfirmed?.(message);
+        throw new Error(message);
       }
     }
   },

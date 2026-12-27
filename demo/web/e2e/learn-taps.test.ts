@@ -209,7 +209,7 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     const { stack, browser } = await start();
     let url = stack.url;
     if (path === "retrieval/index-and-search") {
-      const allow = ["CreateIndex", "IndexDocuments", "DeleteIndex"].map((m) => "/turbo.search.v1.TurboSearchService/" + m);
+      const allow = ["CreateIndex", "IndexDocuments", "DeleteIndex", "DeleteCollection"].map((m) => "/turbo.search.v1.TurboSearchService/" + m);
       writer = await Stack.start({ models: [MODELS[0]], allow });
       url = writer.url;
     }

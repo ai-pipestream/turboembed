@@ -1,6 +1,6 @@
 //! Verify both joins and the lifetime of the index on a real listener.
 use turbo_client::proto::search::{
-    CreateIndexRequest, IndexSpec, ListIndexesRequest, ModelIdentity, SpaceSpec,
+    CreateIndexRequest, IndexSpec, ListCollectionsRequest, ListIndexesRequest, ModelIdentity, SpaceSpec,
     turbo_search_service_client::TurboSearchServiceClient,
 };
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
@@ -53,6 +53,7 @@ async fn each_join_leaves_the_readers_index_alone() {
         let left = client.list_indexes(ListIndexesRequest {}).await.unwrap().into_inner().indexes;
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].index_name, "lesson-reader");
+        assert!(client.list_collections(ListCollectionsRequest {}).await.unwrap().into_inner().collections.is_empty());
     }
     server.stop().await;
 }
