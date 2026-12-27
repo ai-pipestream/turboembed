@@ -246,7 +246,7 @@ impl Reloader {
         if let Some(id) = &w.settings.id {
             self.resolve(&mut config, &w.name, id)?;
         }
-        let series = old.and_then(|o| o.series());
+        let series = old.and_then(|o| o.series()).map(|s| Arc::new(s.replacement()));
         let m = Served::staged(w.name.clone(), config, Staged { batching: w.settings.batching.clone(), series });
         state.load_one(&m).map_err(Refusal::Load)?;
         crate::state::warm::warm(&m).map_err(Refusal::Load)?;

@@ -100,7 +100,12 @@ fn a_changed_model_swaps_while_a_held_session_finishes_on_the_old_load() {
     assert_eq!(new.slots.len(), 2);
     let warmed = crate::state::warm::PASSES.with(|p| p.get()) - passes;
     assert_eq!(warmed, 2, "each new session ran once before the swap");
-    assert!(Arc::ptr_eq(&new.series, &series), "the replacement keeps the model's series");
+    assert!(new.series.shares_series_with(&series), "the replacement keeps the model's series");
+    // Work on either side of the swap still counts under the same name.
+    series.ran(1, std::time::Duration::ZERO, false);
+    new.series.ran(1, std::time::Duration::ZERO, false);
+    let scrape = state.metrics.render(&state, crate::metrics::Format::Text);
+    assert!(scrape.lines().any(|line| line == r#"turbo_kserve_model_run_failures_total{model="m"} 2"#));
     // New calls get the new load at once, while the held one runs on.
     let fresh = new.take().unwrap();
     assert!(gone.upgrade().is_some(), "the old load lives while its session is held");
@@ -330,4 +335,32 @@ fn a_short_token_session_warms_on_reload() {
     state.reloader.as_ref().unwrap().reload(&state).unwrap();
     assert_eq!(crate::state::warm::PASSES.with(|p| p.get()) - passes, 2);
     assert_eq!(loaded(&state, "m").slots[0].info.max_seq, 1);
+}
+
+#[test]
+fn a_delayed_probe_of_the_old_load_cannot_settle_a_new_failure() {
+    let file = File::new("delayed-probe");
+    file.write(&[("m", TINY, 1, "")]);
+    let state = file.start(&[]);
+    let old = state.peek("m").unwrap().0;
+    let earlier = old.series().unwrap();
+    earlier.encoder_ran(false);
+    // A round has selected this load, but its worker has yet to start.
+    file.write(&[("m", TINY, 2, "")]);
+    state.reloader.as_ref().unwrap().reload(&state).unwrap();
+    let current = loaded(&state, "m");
+    assert_eq!(current.series.last_pass(), None);
+    // An old pass cannot supply the end time for a session on the new
+    // load given back without running.
+    let granted = std::time::Instant::now();
+    earlier.encoder_ran(true);
+    current.series.released(granted);
+    assert_eq!(current.series.last_pass(), Some(false));
+    state.ask(&old);
+    assert_eq!(current.series.last_pass(), Some(false));
+    earlier.encoder_ran(true);
+    assert_eq!(current.series.last_pass(), Some(false));
+    current.series.encoder_ran(true);
+    earlier.encoder_ran(false);
+    assert_eq!(current.series.last_pass(), Some(true));
 }
