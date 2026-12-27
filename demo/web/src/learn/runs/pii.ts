@@ -48,11 +48,13 @@ const again = new WeakMap<AnalyzeProgressiveEvent, AnalyzeProgressiveEvent>();
 
 export const pii = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   method: AnalysisService.method.analyzeDocumentProgressive,
-  // The steps are sets of rules, so they need no model.
-  off: () => "",
-  picks: (settings): Pick[] => [
+  // Older servers omit this limit. Keep handling a refusal at call time too.
+  off: (settings, ctx) => ctx.served?.piiRewrittenTextAllowed === false && maskOf(settings) !== "off"
+    ? "This server cannot return masked text. On your own workbench use --pii-output-allow rewritten-text."
+    : "",
+  picks: (settings, ctx): Pick[] => [
     { kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true },
-    { kind: "choice", key: "mask", label: "Replace the PII with", options: MASKS.map((value) => ({ value, label: NAMES[value] })), now: maskOf(settings) },
+    { kind: "choice", key: "mask", label: "Replace the PII with", options: MASKS.filter((value) => value === "off" || ctx.served?.piiRewrittenTextAllowed !== false).map((value) => ({ value, label: NAMES[value] })), now: maskOf(settings) },
   ],
   request(settings) {
     const [text, mask] = [textOf(settings), maskOf(settings)];

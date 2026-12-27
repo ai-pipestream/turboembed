@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { AnalyzeProgressiveEventSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../src/gen/turbo_analysis_pb.js";
+import { AnalyzeProgressiveEventSchema, CapabilitiesResponseSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../src/gen/turbo_analysis_pb.js";
 import { OffsetMode, PiiConfidenceTier, PiiKindId, PiiRiskLevel, PiiSeverity, TypedDocumentResultSchema } from "../src/gen/turbo_typed_annotations_pb.js";
 import type { Context } from "../src/learn/contract.js";
 import { editsOf, findingsOf, policyOf, riskOf, sourceOf } from "../src/learn/piidoc.js";
@@ -94,6 +94,16 @@ test("the reader picks the mask, and a block with no mask or a wrong one says so
   const long = "𝑎".repeat(MOST_CHARS);
   assert.ok(pii.request(settings({ text: [long] }), NONE));
   assert.throws(() => pii.request(settings({ text: [`${long}𝑎`] }), NONE), { message: "the text has 901 characters, and this block draws at most 900" });
+});
+
+test("only an explicit refusal disables the mask and leaves the findings block available", () => {
+  for (const allowed of [undefined, true, false]) {
+    const ctx = { ...NONE, served: create(CapabilitiesResponseSchema, allowed === undefined ? {} : { piiRewrittenTextAllowed: allowed }) };
+    assert.equal(pii.off(settings({}), ctx), "");
+    assert.equal(Boolean(pii.off(settings({ mask: ["stars"] }), ctx)), allowed === false);
+    const choice = pii.picks(settings({}), ctx).find((p) => p.kind === "choice");
+    assert.deepEqual(choice?.options.map((o) => o.value), allowed === false ? ["off"] : MASKS);
+  }
 });
 
 test("a server that keeps rewritten text to itself is told by its option, and any other failure as it is", () => {

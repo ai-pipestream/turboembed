@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Locator, type Page } from "playwright";
 import type { AnalyzePipelineRequest } from "../src/gen/turbo_analysis_pb.js";
-import { boxes, clockButton, counter, failedWith, htmlTable, litRows, narrations, oneTableStop, open, openLesson, options, pictureLeft, press, run, seek, shownCommand, status, tabStops, walkTable } from "./lesson-page.js";
+import { boxes, clockButton, counter, htmlTable, litRows, narrations, oneTableStop, open, openLesson, options, pictureLeft, run, seek, shownCommand, status, tabStops, walkTable } from "./lesson-page.js";
 import { answerTo, asked, byHand, DESK, FIND, LESSON, onLesson, PATH, PHONE, picture, read, reading, REWRITE, rowsOf, SCORE, tableBox, textOf } from "./pii-page.js";
 import { Stack } from "./stack.js";
 
@@ -401,8 +401,11 @@ test("a server that sends no masked text back is named by its option, and findin
     const find = await openLesson(page, stack.url, PATH, 4);
     await run(find("pii"));
     assert.deepEqual(await scoreOf(find("pii")), ["score", "critical", "27.61"]);
-    await press(find("pii", 1));
-    assert.equal(await failedWith(find("pii", 1)).textContent(), "FAILED_PRECONDITION: this server does not send masked text back. Start it with --pii-output-allow rewritten-text, and run this again");
+    assert.equal(await mask(find("pii")).count(), 0);
+    const blocked = find("pii", 1);
+    assert.equal(await blocked.getAttribute("data-turbo-live"), "off");
+    assert.ok(await blocked.locator("button.turbo-run").isDisabled());
+    assert.match(await blocked.locator(".turbo-off").innerText(), /--pii-output-allow rewritten-text/);
   } finally {
     await browser.close();
     await stack.close();

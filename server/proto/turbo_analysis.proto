@@ -212,6 +212,11 @@ message CapabilitiesResponse
 
   // Loaded ontology concept schemes available for turbo:concepts linking.
   repeated ConceptSchemeCapabilities concept_schemes = 10;
+
+  // Whether the server permits pii_output.rewritten_text on a request.
+  // Absent when the server does not report this limit. The server still
+  // checks every request, including those made after this response.
+  optional bool pii_rewritten_text_allowed = 11;
 }
 
 // Capability summary of one loaded ontology concept scheme.
