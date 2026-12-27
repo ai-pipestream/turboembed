@@ -1,0 +1,29 @@
+model minishlab/potion-multilingual-128M
+revision 1
+source 73908c3438cf03b6a01bcb9611d62b23d0726f08
+sha256 910ad62e2fffadd67a4069337e7ffa8ad7e2b69b7d491b477e412ab6a78e4e39
+device CPU FP32
+request-response-sha256 7af952da712824d673288159799d54f622286ffc69c214df35133f11b64a8114 384087be1ce44161fea9eb60d83ae74c432e44eee3e4b7f9048c276e3dab3578
+server dcb47c553a31ddbbe6e889c0235a310cbbc1a434
+block centroids
+model potion-multilingual-128M
+example sea: The steamer Mongolia crossed the Red Sea to Aden.
+example sea: A typhoon tossed the little pilot boat on the China Sea.
+example sea: The Rangoon dropped anchor in Hong Kong harbour.
+example sea: The sails filled and the schooner flew before the wind.
+example rail: The train left Bombay station at eight in the evening.
+example rail: The railway ended in the jungle, fifty miles short of Allahabad.
+example rail: A herd of buffalo stopped the train for three hours.
+example rail: The locomotive crossed the trembling bridge at full speed.
+example money: Phileas Fogg bet twenty thousand pounds at the Reform Club.
+example money: A thief had stolen fifty-five thousand pounds from the Bank of England.
+example money: The reward for catching the robber was two thousand pounds.
+example money: He packed the banknotes into a carpet bag.
+text Je parie vingt mille livres contre qui voudra que je ferai le tour de la terre en quatre-vingts jours ou moins, soit dix-neuf cent vingt heures ou cent quinze mille deux cents minutes.
+text Le train de Douvres part à huit heures quarante-cinq.
+text Der Dampfer Mongolia fuhr durch das Rote Meer nach Aden.
+text El tren salió de Bombay a las ocho de la tarde.
+text 列車は夜八時にボンベイを出発した。
+text 小船在中国海上遇到了台风。
+text Um ladrão roubou cinquenta e cinco mil libras do Banco de Inglaterra.
+text Они ехали на слоне Киуни через лес.

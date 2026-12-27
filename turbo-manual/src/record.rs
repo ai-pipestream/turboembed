@@ -34,11 +34,6 @@ pub(super) fn run(manual: &Manual, command: &[&str]) -> Result<usize, Failure> {
             if !matches!(block.name.as_str(), "embed" | "clients" | "nearest" | "cosine" | "centroids" | "kmeans") {
                 continue;
             }
-            if block.name == "centroids"
-                && block.settings.iter().any(|(k, v)| k == "model" && v == "potion-multilingual-128M")
-            {
-                continue;
-            }
             let mut fields = vec![lesson.slug.clone(), (i + 1).to_string(), block.name.clone()];
             for (key, value) in &block.settings {
                 if matches!(key.as_str(), "model" | "text" | "query" | "example" | "k" | "seed" | "restarts") {

@@ -861,7 +861,7 @@ block shows its fallback.
 
 ## Recorded embeddings
 
-To replay the eight CPU embedding calls from **Your first call**,
+To replay the 9 CPU embedding calls from **Your first call**,
 **Embeddings and similarity**, **Centroids** and **Clients and integration** on a
 static site, build from the repository root with Node and the web
 dependencies installed. Use an empty output folder.
@@ -892,7 +892,7 @@ Download `manual-<commit>`, unpack the archive in an empty `book`
 directory and serve its parent. For example, run
 `python3 -m http.server 8000 --bind 127.0.0.1` in the parent and open
 `http://127.0.0.1:8000/book/`. The preview includes the multilingual
-ranking. The multilingual centroid exercise keeps its static figure.
+ranking and centroid exercises.
 Building the archive publishes no website.
 
 ### Refresh the embedding answers
@@ -907,7 +907,7 @@ In another terminal at that same commit, run
 cargo run -p turbo-manual -- record --embeddings --server http://127.0.0.1:8080 --server-commit "$(git rev-parse HEAD)"
 ```
 
-This replaces the eight answers and their notes under
+This replaces the 9 responses and their notes under
 `manual/recorded/`. The recorder checks the CPU, precision, source
 revision and bundle digest against the server's capabilities. The
 operator supplies the server commit. The server does not attest to it.

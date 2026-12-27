@@ -16,7 +16,6 @@ document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach(
   const name = block.dataset.turboName;
   if (!name || !supported(name)) return;
   const settings = settingsOf(block.attributes);
-  if (name === "centroids" && settings.one("model") === "potion-multilingual-128M") return;
   const keys = ["model", "text", "query", "example", "k", "seed", "restarts"];
   const lesson = exercise(name, Object.fromEntries(keys.map((key) => [key, settings.all(key)])));
   const run = el("button", { type: "button", class: "turbo-run", text: "Run" });
