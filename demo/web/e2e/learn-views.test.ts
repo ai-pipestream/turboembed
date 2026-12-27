@@ -146,7 +146,7 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
         }
         // The lesson needs no model, so the page lists nothing as missing.
         assert.ok(!/^needs:/m.test(LESSON.text), "the lesson names no needs");
-        LESSON.says("This lesson needs no model.");
+        LESSON.says("No model is needed.");
         assert.equal(await page.locator(".need-why, ul.lesson-missing, .unmet").count(), 0);
       });
     });
