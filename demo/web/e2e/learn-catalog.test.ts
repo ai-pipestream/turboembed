@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
-import { calls, firstScreen, lineBoxes, open, openLesson, run, shownCommand, typedCommand, widths } from "./lesson-page.js";
+import { calls, firstScreen, lineBoxes, open, openLesson, press, run, shownCommand, typedCommand, widths } from "./lesson-page.js";
 import { Stack } from "./stack.js";
 
 const path = "/learn/models/bundles-zoo-licences";
@@ -51,6 +51,15 @@ test("compare licence classes before installation, then open the Models tab with
       const cli = await typedCommand(await shownCommand(block), "catalog", stack.grpc, process.env.TURBO_E2E_BIN!);
       assert.ok(cli.startsWith(id));
       assert.deepEqual(reads.map((c) => c.count()), [2, 2, 2]);
+      for (const version of ["1", "1-no-revision"]) {
+        const ref = "minishlab-potion-base-8m@" + version;
+        await lineBoxes(block).fill(ref);
+        await press(block);
+        assert.match(await block.innerText(), /minishlab-potion-base-8m version 1\. 4 files/);
+        const output = await typedCommand(await shownCommand(block), "catalog", stack.grpc, process.env.TURBO_E2E_BIN!);
+        assert.match(output, /^minishlab-potion-base-8m version 1: 4 files/);
+      }
+      assert.deepEqual(reads.map((c) => c.count()), [4, 4, 4]);
       const link = block.getByRole("link", { name: "Open in the Models tab" });
       assert.equal(await link.getAttribute("title"), "Opens the workbench's Models tab.");
       await link.click();
@@ -63,5 +72,19 @@ test("compare licence classes before installation, then open the Models tab with
       assert.deepEqual(errors, []);
       await page.close();
     }
+  } finally { await browser.close(); await stack.close(); }
+});
+
+test("the lesson can show the request even when the server has no catalog", async () => {
+  const stack = await Stack.start({ catalog: false, admin: true, allow, user: "lesson-reader" });
+  const browser = await chromium.launch();
+  try {
+    const page = await open(browser, { width: 390, height: 844 }, []);
+    const find = await openLesson(page, stack.url, path, 1);
+    const block = find("catalog");
+    assert.ok(await block.locator("button.turbo-run").isDisabled());
+    await shownCommand(block);
+    await block.locator(".turbo-call-body").getByText(/DescribeModel/).first().waitFor({timeout: 3000});
+    assert.match(await block.locator(".turbo-fields").innerText(), /minishlab-potion-base-8m/);
   } finally { await browser.close(); await stack.close(); }
 });

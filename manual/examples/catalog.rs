@@ -26,8 +26,11 @@ pub async fn run(settings: &Settings) -> Answer {
         .into_inner()
         .entry
         .ok_or("missing description")?;
-    let row = cat.entries.iter().find(|e| e.id == id).ok_or("no such catalog entry")?;
-    if row.version != chosen.version
+    let (bare, version) = id.split_once('@').unwrap_or((id, ""));
+    let row = cat.entries.iter().find(|e| e.id == bare).ok_or("no such catalog entry")?;
+    // The list shows the latest revision. A pinned description can be older.
+    let pinned = version.ends_with("-no-revision") || version.contains("-revision-");
+    if (row.version != chosen.version && !(pinned && version == chosen.version))
         || row.id != chosen.id
         || row.licence_class != chosen.licence_class
         || row.licence != chosen.licence
@@ -35,10 +38,10 @@ pub async fn run(settings: &Settings) -> Answer {
         return Err("catalog changed, read it again".into());
     }
     let files = client.list_installed_models(ListInstalledModelsRequest {}).await?.into_inner();
-    let local = files.models.iter().any(|m| m.id == id && m.version == chosen.version);
+    let local = files.models.iter().any(|m| m.id == chosen.id && m.version == chosen.version);
     let mut out = format!(
         "{} version {}: {} files, {} bytes, {}\n",
-        cell(id),
+        cell(&chosen.id),
         cell(&chosen.version),
         chosen.files.len(),
         chosen.total_bytes,

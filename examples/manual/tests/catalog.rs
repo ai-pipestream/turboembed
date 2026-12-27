@@ -41,5 +41,12 @@ async fn the_index_describes_a_permissive_bundle_and_a_share_alike_model_before_
         assert!(got.contains("minishlab-potion-base-8m  MIT  CLASS_PERMISSIVE"));
         assert!(got.contains("deepset-roberta-base-squad2  CC-BY-4.0  CLASS_SHARE_ALIKE"));
     }
+    let potion = "minishlab-potion-base-8m";
+    let call = |id: &str| Settings::of(&[("server", &at), ("artifact", id)]);
+    let bare = catalog::run(&call(potion)).await.unwrap();
+    for suffix in ["@1", "@1-no-revision"] {
+        assert_eq!(catalog::run(&call(&format!("{potion}{suffix}"))).await.unwrap(), bare);
+    }
+    assert!(catalog::run(&call(&format!("{potion}@99"))).await.is_err());
     server.stop().await;
 }

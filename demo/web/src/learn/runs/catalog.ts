@@ -1,4 +1,5 @@
 // Three reads. The existing Models tab owns each action that changes the server.
+import { Code, ConnectError } from "@connectrpc/connect";
 import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
 import { DescribeModelRequestSchema, TurboCatalogService, type CatalogEntry, type DescribeModelRequest, type DescribeModelResponse, type InstalledModel } from "../../gen/turbo_training_pb.js";
@@ -15,7 +16,14 @@ export const catalog = recipe<DescribeModelRequest, DescribeModelResponse>({
   calls: () => 3,
   async ready(_, ctx) {
     if (ctx.source.kind !== "live" || access.has(ctx.clients)) return;
-    const reply = await ctx.clients.catalog.listLicenceAcceptances({}, { signal: ctx.signal });
+    const reply = await ctx.clients.catalog.listLicenceAcceptances({}, { signal: ctx.signal }).catch((error: unknown) => {
+      if (error instanceof ConnectError && error.code === Code.Unimplemented) return null;
+      throw error;
+    });
+    if (!reply) {
+      access.set(ctx.clients, "Start the local server with --catalog-dir.");
+      return;
+    }
     access.set(ctx.clients, !reply.user ? "Set --workbench-user for the Models tab." : !reply.admin ? "Use a local server with --admin and --catalog-dir." : "");
   },
   off(_, ctx) {
@@ -33,9 +41,13 @@ export const catalog = recipe<DescribeModelRequest, DescribeModelResponse>({
     const c = ctx.clients.catalog;
     const opts = { signal: ctx.signal };
     const [cat, reply, local] = await Promise.all([c.listModelCatalog({}, opts), c.describeModel(request, opts), c.listInstalledModels({}, opts)]);
-    const row = cat.entries.find((e) => e.id === request.artifactId);
+    const [id, version] = request.artifactId.split("@");
+    const row = cat.entries.find((item) => item.id === id);
     const e = reply.entry;
-    if (!row || !e || row.id !== e.id || row.version !== e.version || row.licenceClass !== e.licenceClass || row.licence !== e.licence) {
+    // The list shows the latest revision. A pinned description can be older.
+    const pinned = version && (version.endsWith("-no-revision") || version.includes("-revision-"));
+    if (!row || !e || row.id !== e.id || (row.version !== e.version && !(pinned && version === e.version))
+        || row.licenceClass !== e.licenceClass || row.licence !== e.licence) {
       throw new Error("The catalog changed. Read it again.");
     }
     alongside.set(reply, { entries: cat.entries, files: local.models });
