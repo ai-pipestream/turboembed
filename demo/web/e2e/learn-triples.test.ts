@@ -277,7 +277,7 @@ test("the two orders of one event make the same row, a text with no row says so,
     assert.equal(await frameCount(story), 5, "no verb shares a subject here, so there is no frame for it");
     const none = await send(LEFT, LEFT);
     assert.ok(none.startsWith("Answered in "), none);
-    assert.equal(await story.locator(".turbo-answer").textContent(), "No verb here has both a subject and an object, so the table stays empty.");
+    assert.equal(await story.locator(".turbo-answer").textContent(), "None of the three patterns matched, so the table stays empty.");
     const many = await send(...Array<Written>(17).fill(SAW));
     assert.ok(many.includes("the text has 17 verbs with a subject and an object, and this block draws at most 16"), many);
     await send(...Array<Written>(16).fill(SAW));

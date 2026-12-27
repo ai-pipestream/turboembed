@@ -56,7 +56,7 @@ pub async fn run(settings: &Settings) -> Answer {
     settings.only(&SETTINGS)?;
     let rows = rows(&trees_of(settings).await?)?;
     if rows.is_empty() {
-        return Ok("No verb here has both a subject and an object.\n".to_owned());
+        return Ok("None of the three patterns matched.\n".to_owned());
     }
     let mut lines = vec![["who", "did", "what", "pattern"].map(str::to_owned).to_vec()];
     lines.extend(rows.into_iter().map(|row| vec![row.who, row.verb, row.what, row.pattern]));

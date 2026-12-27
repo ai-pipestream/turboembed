@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Locator } from "playwright";
 import { CAUGHT, DETECTIVE, MASTS, OLD, STORM, STORY, TELESCOPE, WAS_CAUGHT, type Written } from "../test/treefixture.js";
-import { boxes, htmlTable, narrations, run } from "./lesson-page.js";
+import { boxes, firstScreen, htmlTable, narrations, press, run } from "./lesson-page.js";
 import { LESSON, MODEL, onLesson, parsed, picture, stackOf, textOf, written, type Blocks } from "./trees-page.js";
 
 const SERVER = process.env.TURBO_MANUAL_MODELS_SERVER;
@@ -96,20 +96,35 @@ test("the sentences the lesson has the reader try answer as it says", { skip }, 
     await send(detective, "The screen is great but the battery died after two days.");
     assert.deepEqual([await arcOf(detective, "screen"), await arcOf(detective, "battery")], ["great nsubj", "died nsubj"]);
 
+    const passive = "Fogg was given a medal.";
+    await send(detective, passive);
+    assert.deepEqual([await arcOf(detective, "Fogg"), await arcOf(detective, "medal")], ["given nsubj:pass", "given obj"]);
+    await boxes(story).fill(passive);
+    await press(story);
+    assert.equal(await story.locator(".turbo-answer").textContent(), "None of the three patterns matched, so the table stays empty.");
     LESSON.says("Put `Fogg did not rob the bank.` in the box, and the row is *Fogg, rob, the bank*.");
     await send(story, "Fogg did not rob the bank.");
     assert.deepEqual(await triples(story), ["Fogg / rob / the bank"]);
     LESSON.says("You get the same kind of row from `The detective thought that Fogg robbed the bank.`");
     await send(story, "The detective thought that Fogg robbed the bank.");
     assert.deepEqual(await triples(story), ["Fogg / robbed / the bank"]);
-    LESSON.says("`Fogg bought the ship.` and `The ship was bought by Fogg.` give the same row");
+    LESSON.says("`Fogg bought the ship.` and `The ship was bought by Fogg.` give the same buyer and the same purchase.");
     await send(story, "Fogg bought the ship. The ship was bought by Fogg.");
     assert.deepEqual((await triples(story)).map((r) => r.toLowerCase()), ["fogg / bought / the ship", "fogg / bought / the ship"]);
     LESSON.says("- `The detective followed Fogg. Fogg followed the detective.` The two sentences from the top, and now they give you two different rows.");
     await send(story, "The detective followed Fogg. Fogg followed the detective.");
     assert.deepEqual(await triples(story), ["The detective / followed / Fogg", "Fogg / followed / the detective"]);
-    LESSON.says("- `The police caught the robber. The robber was caught by the police.` Two orders of the words, and the same row twice.");
+    LESSON.says("- `The police caught the robber. The robber was caught by the police.` Two orders of the words. Who caught whom stays the same.");
     await send(story, "The police caught the robber. The robber was caught by the police.");
     assert.deepEqual((await triples(story)).map((r) => r.toLowerCase()), ["the police / caught / the robber", "the police / caught / the robber"]);
+  });
+});
+
+test("the tuned parser is ready on the first screen of a phone", { skip }, async () => {
+  await onLesson((await stack()).url, { width: 390, height: 844, reducedMotion: "reduce" }, async (page, { detective }) => {
+    const at = await firstScreen(page, detective);
+    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high);
+    await run(detective);
+    assert.equal(await arcOf(detective, "detective"), "arrested nsubj");
   });
 });
