@@ -45,17 +45,17 @@ fn in_credit(text: &str, starts: &[u32], ends: &[u32], i: usize, mut non_place: 
         "published",
         "authored",
     ];
+    // The tokenizer keeps D.H together but splits D. H. into two tokens.
+    let initials =
+        |word: &str| word.split('.').all(|part| part.starts_with(char::is_uppercase) && part.chars().count() == 1);
     let previous = |k: usize| {
         let gap = text.get(ends[k] as usize..starts[k + 1] as usize)?;
         let word = text.get(starts[k] as usize..ends[k] as usize)?;
-        // A period belongs to a single initial. "Alice. London" starts
+        // A period can finish a sequence of initials. "Alice. London" starts
         // a new sentence and must keep its location.
-        let gap = if word.chars().count() == 1 && word.starts_with(char::is_uppercase) {
-            gap.strip_prefix('.').unwrap_or(gap)
-        } else {
-            gap
-        };
-        if gap.is_empty() || !gap.chars().all(|c| c.is_whitespace() && !matches!(c, '\n' | '\r')) {
+        let gap = if initials(word) { gap.strip_prefix('.').unwrap_or(gap) } else { gap };
+        let joined = word.starts_with(char::is_uppercase) && !word.eq_ignore_ascii_case("by") && gap.trim() == "&";
+        if gap.is_empty() || gap.contains(['\n', '\r']) || (!joined && !gap.chars().all(char::is_whitespace)) {
             return None;
         }
         Some(word)
@@ -70,11 +70,18 @@ fn in_credit(text: &str, starts: &[u32], ends: &[u32], i: usize, mut non_place: 
         }
         // Initials and name particles can themselves be stopwords.
         if word.starts_with(char::is_uppercase)
-            && (word.chars().count() == 1 || with_lowercase(word, |w| matches!(w, "los" | "las" | "la" | "van" | "de")))
+            && (initials(word) || with_lowercase(word, |w| matches!(w, "los" | "las" | "la" | "van" | "de")))
         {
             continue;
         }
-        if (word.eq_ignore_ascii_case("and") || word.eq_ignore_ascii_case("of"))
+        // Keep an article only at the start of a publisher's name.
+        if word.eq_ignore_ascii_case("the")
+            && at > 0
+            && previous(at - 1).is_some_and(|w| with_lowercase(w, |l| matches!(l, "by" | "and" | "or")))
+        {
+            continue;
+        }
+        if with_lowercase(word, |w| matches!(w, "and" | "or" | "of"))
             && at > 0
             && previous(at - 1).is_some_and(|w| w.starts_with(char::is_uppercase) && !w.eq_ignore_ascii_case("by"))
         {
@@ -84,7 +91,34 @@ fn in_credit(text: &str, starts: &[u32], ends: &[u32], i: usize, mut non_place: 
             || !word.chars().all(char::is_alphabetic)
             || non_place(at)
             || crate::lang_model::is_en_time_trigger(word)
-            || with_lowercase(word, |w| matches!(w, "inside" | "outside" | "around" | "within" | "across" | "via"))
+            || with_lowercase(word, |w| {
+                matches!(
+                    w,
+                    "inside"
+                        | "outside"
+                        | "around"
+                        | "within"
+                        | "across"
+                        | "via"
+                        | "toward"
+                        | "towards"
+                        | "throughout"
+                        | "along"
+                        | "alongside"
+                        | "beyond"
+                        | "beside"
+                        | "opposite"
+                        | "behind"
+                        | "above"
+                        | "below"
+                        | "beneath"
+                        | "underneath"
+                        | "among"
+                        | "against"
+                        | "off"
+                        | "past"
+                )
+            })
         {
             break;
         }
@@ -106,7 +140,7 @@ impl<G: Gazetteer> GazetteerCandidateAnnotator<G> {
         let min_lowercase_population = 50_000u64;
         let h = turbo_analysis::Fnv1a::new()
             .str(std::any::type_name::<G>())
-            .str("author-credits-v3")
+            .str("author-credits-v4")
             .u64(min_lowercase_population)
             .u64(gazetteer.fingerprint())
             .finish();
