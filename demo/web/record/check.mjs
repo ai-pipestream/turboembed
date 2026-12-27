@@ -102,6 +102,44 @@ try {
       assert.equal(await block.getAttribute("data-turbo-live"), "on");
     }
   }
+  // A growing reading line used to make a resting pointer continually
+  // enter and leave the row. Keyboard readings also need the answer box
+  // to stay visible when the line itself has scrolled away.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const width of [360, 390, 1280]) {
+    await page.setViewportSize({width, height: 850});
+    await page.goto(base + "values/numbers-dates-money/");
+    await page.mouse.move(1, 1);
+    const calendar = page.locator('figure[data-turbo-name="filters"]');
+    await calendar.locator("button.turbo-run").click({timeout: 3000});
+    const row = calendar.locator(".vc-table tr:has(td)").first();
+    await row.waitFor({timeout: 3000});
+    await row.evaluate((r) => r.scrollIntoView({block: "center"}));
+    const cell = await row.locator("td").first().boundingBox();
+    await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2);
+    const tops = await row.evaluate(async (r) => {
+      const positions = [];
+      for (let i = 0; i < 16; i++) {
+        await new Promise(requestAnimationFrame);
+        positions.push(r.getBoundingClientRect().top);
+      }
+      return positions;
+    });
+    assert.equal(new Set(tops).size, 1, "the filter row must stay under a resting pointer");
+    assert.equal(tops[0], cell.y);
+    assert.ok(await row.evaluate((r) => r.classList.contains("lit")));
+    await page.mouse.move(1, 1);
+    await page.setViewportSize({width, height: 170});
+    const scroller = calendar.locator(".turbo-scroll:has(.vc-table)");
+    await scroller.press("End", {timeout: 3000});
+    await calendar.locator(".vc-table tr.lit").waitFor({timeout: 3000});
+    await calendar.locator(".vc-table tr.lit").evaluate((r) => r.scrollIntoView({block: "start"}));
+    const bar = page.locator(".turbo-readbar.on");
+    await bar.waitFor({timeout: 3000});
+    assert.equal(await bar.innerText(), await calendar.locator(".vc-pointed").innerText());
+  }
+  await page.setViewportSize({width: 1280, height: 850});
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const site = base + "start/first-call/";
   const bytes = await readFile(resolve(root, "start/first-call/embedding-1.pb"));
   // Both responses hold two valid FP32 vectors from the same model.

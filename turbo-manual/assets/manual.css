@@ -5649,7 +5649,21 @@ table.vl-table {
     min-height: 0;
 }
 
+.vc-figure {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.vc-reserve {
+    visibility: hidden;
+    margin: 0.2rem 0 0;
+    font-size: 0.9rem;
+}
+
+.vc-reserve,
 .vc-pointed {
+    /* The narration, calendar, clock and legend take the first four rows. */
+    grid-area: 5 / 1;
     min-width: 0;
     overflow-wrap: anywhere;
 }

@@ -23338,6 +23338,9 @@ function figure9(s2) {
   const says2 = el("p", { class: "turbo-says vc-says-now", role: "status" });
   const sayBox = el("div", { class: "vc-says" }, [...new Set(frames.map((f) => f.says))].map((t) => el("p", { class: "vc-ghost", "aria-hidden": "true", text: t })), says2);
   const pointed = el("p", { class: "turbo-pointed vc-pointed", "aria-live": "polite", text: IDLE6 });
+  const readings5 = [IDLE6, ...s2.filters.map((f) => f.reads)].map(
+    (text) => el("p", { class: "vc-reserve", "aria-hidden": "true", text })
+  );
   const stage2 = calendarStage(s2, reduced);
   const rows6 = s2.table.map((cells8) => el("tr", {}, el("th", { scope: "row", text: cells8[0] }), cells8.slice(1).map((c, j) => el("td", { class: j === 0 || j >= 5 ? "cell" : void 0, text: c }))));
   const lightRows = (k) => rows6.forEach((r, i) => r.classList.toggle("lit", i === k));
@@ -23365,7 +23368,7 @@ function figure9(s2) {
   );
   const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The filters, one per row" }, s2.table.length ? table3 : el("p", { class: "vc-none", text: "The server made no filter of this query." }));
   rowWalk(tableBox, rows6, (k) => stage2.point(k));
-  return el("div", { class: "vc-run" }, el("div", { class: "vc-figure turbo-stage" }, sayBox, stage2.root, ticker, stage2.legend, pointed), tableBox);
+  return el("div", { class: "vc-run" }, el("div", { class: "vc-figure turbo-stage" }, sayBox, stage2.root, ticker, stage2.legend, readings5, pointed), tableBox);
 }
 
 // demo/web/src/learn/runs/graph.ts

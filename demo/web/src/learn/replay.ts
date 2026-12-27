@@ -44,7 +44,7 @@ document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach(
     : kind === "filters" ? calendarExercise(settings)
     : exercise(name, Object.fromEntries(keys.map((key) => [key, settings.all(key)])));
   const run = el("button", { type: "button", class: "turbo-run", text: "Run" });
-  const answer = el("div", { "aria-live": "polite" });
+  const answer = el("div", { class: "turbo-answer", "aria-live": "polite" });
   const note = el("p", { class: "turbo-note", text: "request" in lesson ? `Recorded with ${lesson.request.modelName}, revision 1 on CPU. The inputs are fixed.` : "Recorded on CPU with rules. The inputs are fixed." });
   const panel = el("div", { class: "turbo-live" }, note, run, answer);
   block.prepend(panel);
