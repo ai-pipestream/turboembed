@@ -194,6 +194,7 @@ async function together(answer: Locator, name: string): Promise<void> {
 
 /** The server and the browser of every test here, started by the first one. */
 let writer: Stack | undefined;
+let store: Stack | undefined;
 let shared: { stack: Stack; browser: Browser } | null = null;
 async function start(): Promise<{ stack: Stack; browser: Browser }> {
   shared ??= { stack: await Stack.start({ models: MODELS }), browser: await chromium.launch() };
@@ -203,6 +204,7 @@ after(async () => {
   await shared?.browser.close();
   await shared?.stack.close();
   await writer?.close();
+  await store?.close();
 });
 
 for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
@@ -213,6 +215,13 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
       const allow = ["CreateIndex", "IndexDocuments", "DeleteIndex", "DeleteCollection"].map((m) => "/turbo.search.v1.TurboSearchService/" + m);
       writer = await Stack.start({ models: [MODELS[0]], allow });
       url = writer.url;
+    } else if (path === "retrieval/vocabulary-and-drift") {
+      const allow = [
+        ...["CreateIndex", "IndexDocuments", "DeleteIndex", "SetCollection", "DeleteCollection"].map((m) => "/turbo.search.v1.TurboSearchService/" + m),
+        ...["LearnVocabulary", "DeleteVocabularyArtifact"].map((m) => "/turbo.vocabulary.v1.TurboVocabularyService/" + m),
+      ];
+      store = await Stack.start({ models: [MODELS[0]], allow, admin: true });
+      url = store.url;
     }
     const errors: string[] = [];
     const page = await open(browser, PHONE, errors);

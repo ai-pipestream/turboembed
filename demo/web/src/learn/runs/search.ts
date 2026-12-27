@@ -19,7 +19,7 @@ export function parts(score: number, contributions: Record<number, number> | und
   return [a, b];
 }
 
-const freshIndex = () => "lesson-" + [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const freshIndex = () => "lesson-" + [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export const search = recipe<SearchRequest, SearchResponse>({
   method: TurboSearchService.method.search,
