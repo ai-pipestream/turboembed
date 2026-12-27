@@ -312,6 +312,22 @@ fn invalid_group(src: &str, span: Span) -> bool {
             }))
 }
 
+/// "and" before the cents is optional. A longer word like
+/// "centimeters" belongs to another amount.
+fn mixed_minor(tail: &str) -> bool {
+    let word = |s: &str, prefix: &str| {
+        s.get(..prefix.len()).is_some_and(|w| w.eq_ignore_ascii_case(prefix))
+            && turbo_numeric::scan::boundary_after(s, prefix.len())
+    };
+    let mut rest = tail.trim_start();
+    if word(rest, "and") {
+        rest = rest[3..].trim_start();
+    }
+    let after = rest.trim_start_matches(digit);
+    let unit = after.trim_start();
+    (word(unit, "cent") || word(unit, "cents")) && mixed_numeral(&rest[..rest.len() - after.len()])
+}
+
 /// The cursor may have stopped before a malformed continuation that
 /// the grammar rejected. Never offer the remaining unsigned fragment.
 pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
@@ -325,20 +341,42 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
     let tail = &src[span.end as usize..];
     let Some(mark) = tail.chars().next() else { return false };
     if mark.is_whitespace() {
-        let next = tail.trim_start();
-        let minor =
-            next.strip_prefix("and").filter(|s| s.starts_with(char::is_whitespace)).map_or(next, str::trim_start);
-        let unit = minor.trim_start_matches(digit);
-        let count = &minor[..minor.len() - unit.len()];
-        if count.is_empty() {
-            return false;
+        // Only an integer can continue into more groups or take cents.
+        // In $40.50 200 pages, 200 is a separate count.
+        let Some((_, number)) = raw.split_once('$') else { return false };
+        let Some(start) = number.find(digit) else { return false };
+        let mut end = span.end as usize;
+        let lead = &number[start..];
+        if !lead.chars().all(digit) {
+            use turbo_analysis_layers::NumberNotation;
+            return mixed_minor(tail)
+                && [NumberNotation::LatinUs, NumberNotation::LatinEu].iter().any(|&style| {
+                    turbo_numeric::scan::parse(lead, 0, false, style, &mut String::new())
+                        .is_some_and(|n| n.numeral_end == lead.len() && n.scale == 0)
+                });
         }
-        if unit.trim_start().starts_with("cent") && mixed_numeral(count) {
-            return true;
+        if lead.chars().count() <= 3 {
+            // Keep every space group, including a fraction attached to
+            // the last. The scanner can end at the very first space.
+            while let Some(space) =
+                src[end..].chars().next().filter(|c| matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}'))
+            {
+                let group = &src[end + space.len_utf8()..];
+                if group.chars().take(4).take_while(|&c| digit(c)).count() != 3 {
+                    break;
+                }
+                end = src.len() - group.trim_start_matches(digit).len();
+            }
+            if end > span.end as usize {
+                if let Some(frac) = src[end..].strip_prefix(['.', ',', '\u{66b}']) {
+                    end = src.len() - frac.trim_start_matches(digit).len();
+                }
+                if mixed_numeral(&src[span.start as usize..end]) {
+                    return true;
+                }
+            }
         }
-        return minor.len() == next.len()
-            && count.chars().count() == 3
-            && mixed_numeral(&src[span.start as usize..src.len() - unit.len()]);
+        return mixed_minor(&src[end..]);
     }
     if !matches!(mark, ',' | '.' | 'e' | 'E') && price_separator(mark).is_none() {
         return false;
