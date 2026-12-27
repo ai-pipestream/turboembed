@@ -54,9 +54,15 @@ test("the watch reports each committed document before the next upload, and Stop
       const deletions = [search + "DeleteIndex", search + "DeleteCollection", vocab + "DeleteVocabularyArtifact"].map((m) => calls(page, m));
       const watch = calls(page, search + "WatchCollection");
       const rows = block.locator(".drift-lesson tbody tr");
+      const region = block.getByRole("region", { name: "Drift reports in arrival order" });
       const uploads: number[] = [];
       await page.route("**/upload/**/IndexDocuments", async (route) => {
         uploads.push(await rows.count());
+        if (!touch && uploads.length === 3) {
+          await region.focus();
+          await region.press("End");
+          assert.match(await block.locator(".turbo-pointed").innerText(), /Report 2\./);
+        }
         if (uploads.length === 7) await block.locator("button.turbo-stop").click();
         await route.continue();
       });
@@ -65,9 +71,8 @@ test("the watch reports each committed document before the next upload, and Stop
       assert.match(await status(block).innerText(), /Removed index and collection drift-.* and vocabulary vocab-/);
       assert.match(await block.innerText(), /Baseline: kite, blue, red/);
       assert.deepEqual(await rows.locator("td:last-child").allTextContents(), ["0.0%", "50.0%", "66.7%"]);
-      const region = block.getByRole("region", { name: "Drift reports in arrival order" });
       if (touch) await rows.last().tap();
-      else { await region.focus(); await region.press("End"); }
+      else await region.press("ArrowDown");
       assert.match(await block.locator(".turbo-pointed").innerText(), /Report 3. 66.7% outside. Terms: train/);
       assert.ok(await region.evaluate((e) => e.scrollWidth <= e.clientWidth));
       const [wide, inner] = await widths(page);

@@ -53,7 +53,7 @@ function timeline(box: HTMLElement, terms: string[]) {
   const title = terms.length ? "Baseline: " + terms.join(", ") : "One recorded report";
   const panel = el("div", { class: "search-lesson drift-lesson" }, el("p", { text: title }), line, scroll);
   box.replaceChildren(panel);
-  const walk = rowWalk(scroll, rows, (i) => {
+  rowWalk(scroll, rows, (i) => {
     rows.forEach((row, k) => row.classList.toggle("lit", i === k));
     readIn(line, i === null ? idle : notes[i], idle);
   });
@@ -68,7 +68,6 @@ function timeline(box: HTMLElement, terms: string[]) {
     notes.push(`Report ${order}. ${value} outside. Terms: ${terms}.`);
     rows.push(row);
     log.append(row);
-    walk.rows(rows);
   };
 }
 
