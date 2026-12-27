@@ -44,6 +44,8 @@ export interface Context {
   /** Aborted when the reader presses Stop or leaves the page. */
   signal: AbortSignal;
   source: Source;
+  /** ModelInfer traffic for this live Run only. Other calls, such as metadata, are separate. */
+  inference?: { attempts: number; retries: number; completed: number };
 }
 
 /** A `turbo figure NAME` block: draws into `box` from its settings. */

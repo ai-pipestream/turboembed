@@ -151,6 +151,12 @@ when its answer is back. Where the train is in between is drawn, not
 measured. The page also makes one call at a time, so that no copy has to
 wait for the other, and every round starts with another copy.
 
+The page first sends one warmup call to each copy. That's 42 calls
+in all, 2 to warm up and 40 to measure. If the server is busy the
+page waits and tries again. One retry means 43 attempts for those
+42 answers. The wall time includes the wait and every attempt.
+The dots show only the successful trips in the measured rounds.
+
 The same trip can take a different time each round. To find the
 **median**, put a copy's twenty times in order and average the two
 in the middle. Your times will differ from the ones pictured here.

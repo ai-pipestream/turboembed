@@ -67,7 +67,6 @@ export const tiers = recipe<ModelInferRequest, ModelInferResponse>({
     came.set(answers[0], answers);
     return answers[0];
   },
-  calls: (request) => asked.get(request)?.names.length ?? 1,
   draw(box, answer, request, ctx) {
     const [want, answers] = [asked.get(request), came.get(answer)];
     if (!want || !answers) throw new Error("this answer has the first copy's vectors alone");

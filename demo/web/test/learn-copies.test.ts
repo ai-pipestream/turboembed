@@ -110,11 +110,12 @@ test("every round of run trips starts with another copy, after one call to each 
   assert.deepEqual([0, 1, 2, 3].map((round) => turns(["a", "b", "c"], round)), [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 1, 2]]);
   const { ctx, inferred } = server(["small", "small-fast"]);
   const request = tripsRun.request(settings({ models: ["small, small-fast"], text: ["a watch"], rounds: ["3"] }), ctx) as ModelInferRequest;
+  ctx.inference = { attempts: 0, completed: 0, retries: 0 };
   await tripsRun.call(request, ctx);
   const [s, f] = ["small", "small-fast"];
   assert.deepEqual(inferred.map((r) => r.modelName), [s, f, s, f, f, s, s, f]);
   assert.ok(inferred.every((r) => textsOf(r).join() === "a watch"));
-  assert.equal(tripsRun.calls!(request), inferred.length, "the status line counts every call");
+  assert.deepEqual(ctx.inference, { attempts: inferred.length, completed: inferred.length, retries: 0 });
   assert.equal(tripsRun.method.name, "ModelInfer");
 });
 

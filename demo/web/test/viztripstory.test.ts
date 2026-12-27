@@ -42,7 +42,7 @@ test("two copies that take turns at being first", () => {
     "A train is one call: it takes the sentence to the server and brings the vector back.",
     "Round 1, slowed down about 1,700 times: a is back after 1.5 ms and b after 1.4 ms.",
     "Then 19 more rounds. Each round trip is a dot, and the further right it is, the longer the trip took.",
-    "The bar is a copy's median: half of its round trips took less time, and half took more.",
+    "The bar marks the median. Sort the times and take the middle one, or average the middle pair.",
     "b was back before a in 11 of 20 rounds, the filled squares. A tossed coin can do that too, so these round trips don't tell the two copies apart.",
   ]);
   assert.deepEqual(story(even).map((f) => f.stage), ["start", "race", "rest", "median", "versus"]);

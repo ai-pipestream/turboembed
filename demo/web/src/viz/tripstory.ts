@@ -1,7 +1,7 @@
 // What `run trips` says and plays: the round trips of the same sentence
 // to several served copies of a model, a number of rounds in which every
-// copy has its turn. One round trip says little, since no two take the
-// same time, so the figure has all of them, their medians, and how often
+// copy has its turn. One round trip says little, since the same
+// trip can vary, so the figure has all of them, their medians, and how often
 // a copy was back before the first one. The frames are data;
 // learn/trainlanes.ts draws them.
 
@@ -41,7 +41,7 @@ export function measured({ copies }: TripDoc, ms: number): string {
   return Number.isFinite(least) ? `under ${tripOf(least)}` : "0 ms";
 }
 
-/** The middle of `ms`: half of them are below it and half above. */
+/** The middle of `ms`: the average of the middle pair for an even count. */
 export function median(ms: readonly number[]): number {
   const all = [...ms].sort((a, b) => a - b);
   const half = all.length >> 1;
@@ -146,7 +146,7 @@ export function story(doc: TripDoc): Frame[] {
     { stage: "start", says: ["A train is one call: it takes the sentence to the server and brings the vector back."] },
     { stage: "race", says: say`Round 1${slowest > 0 && slowest < RACE_MS / 2 ? `, slowed down about ${roughly(RACE_MS / slowest)} times` : ""}: ${back}.` },
     ...(n > 1 ? [{ stage: "rest" as const, says: say`Then ${words(n - 1)} more ${n === 2 ? "round" : "rounds"}. Each round trip is a dot, and the further right it is, the longer the trip took.` }] : []),
-    { stage: "median", says: ["The bar is a copy's median: half of its round trips took less time, and half took more."] },
+    { stage: "median", says: ["The bar marks the median. Sort the times and take the middle one, or average the middle pair."] },
     ...copies.slice(1).map((_, i) => ({ stage: "versus" as const, copy: i + 1, says: compared(doc, i + 1) })),
   ];
 }

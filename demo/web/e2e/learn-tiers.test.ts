@@ -137,7 +137,7 @@ test("a run sends both sentences to each copy in one call, one copy after the ot
     assert.match(await whereOf(tiers), /^Both run on one device: CPU, .+\.$/);
     // The two calls took 1.64 and 12.4 ms by the page's clock, which stood still otherwise.
     // The time is that of both calls together, and is not called a round trip.
-    assert.equal(await status(tiers).textContent(), "2 calls, one after another, took 14 ms, measured in this browser.");
+    assert.equal(await status(tiers).textContent(), "2 inference calls completed in 2 attempts (0 retries). Wall time in this browser was 14 ms.");
     const command = await shownCommand(tiers);
     assert.ok(command.startsWith("cargo run -p turbo-manual-examples --example tiers -- "), command);
     assert.deepEqual(options(command.split(" -- ")[1]), [["models", `${MODEL}, ${FAST}`], ["text", TEXT], ["other", OTHER]]);
