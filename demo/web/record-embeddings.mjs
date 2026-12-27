@@ -9,9 +9,9 @@ import { pathToFileURL } from "node:url";
 
 const [command, target, commit] = process.argv.slice(2);
 const entries = readFileSync(0, "utf8").trimEnd().split("\n").map((line) => {
-  const [slug, index, name, ...texts] = line.split("\t");
+  const [slug, index, name, ...fields] = line.split("\t");
   if (!/^[a-z0-9-]+\/[a-z0-9-]+$/.test(slug) || !/^[1-9][0-9]*$/.test(index)) throw Error("Invalid lesson path");
-  return { slug, name, texts, path: join(slug, "embedding-" + index) };
+  return { slug, name, fields, path: join(slug, "embedding-" + index) };
 });
 
 const scratch = await mkdtemp(join(tmpdir(), "turbo-recorder-"));
@@ -29,12 +29,18 @@ try {
     infer = await capture(target);
   }
   const answers = [];
-  for (const { name, texts, path } of entries) {
+  for (const { name, fields, path } of entries) {
     const input = join("manual/recorded", path);
-    const block = exercise(name, texts);
+    const values = Object.create(null);
+    for (const field of fields) {
+      const at = field.indexOf(" ");
+      if (at <= 0) throw Error("Missing setting name in " + path);
+      (values[field.slice(0, at)] ??= []).push(field.slice(at + 1));
+    }
+    const block = exercise(name, values);
     const data = infer ? await infer(block.request) : await readFile(input + ".pb");
     block.decode(data);
-    const note = (sha) => [pin, "server " + sha, "block " + name, ...texts.map((s) => "text " + s), ""].join("\n");
+    const note = (sha) => [pin, "server " + sha, "block " + name, ...fields, ""].join("\n");
     const metadata = infer ? note(commit) : await readFile(input + ".txt", "utf8");
     const sha = /^server ([a-f0-9]{40})$/m.exec(metadata)?.[1];
     if (!sha || metadata !== note(sha)) throw Error("Stale recording for " + path);

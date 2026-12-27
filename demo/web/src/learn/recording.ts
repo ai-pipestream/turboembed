@@ -1,24 +1,36 @@
 // Shared checks for the unary CPU embedding recording and its replay.
-import { fromBinary } from "@bufbuild/protobuf";
-import { ModelInferResponseSchema } from "../gen/open_inference_grpc_pb.js";
+import { fromBinary, isMessage } from "@bufbuild/protobuf";
+import { ModelInferRequestSchema, ModelInferResponseSchema } from "../gen/open_inference_grpc_pb.js";
 import { vectorsOf } from "../vectors.js";
 import { settingsOf, type Clients, type Context } from "./contract.js";
 import { requireDirections } from "./directions.js";
 import { clients, embed } from "./runs/embed.js";
+import { centroids } from "./runs/centroids.js";
+import { kmeansRun } from "./runs/kmeans.js";
+import { nearest } from "./runs/nearest.js";
+import { cosine } from "./runs/cosine.js";
 
 export const MODEL = "potion-base-8M";
 export const DIGEST = "246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb";
 export const LIMIT = 64 * 1024;
 
-export function exercise(name: string, texts: string[]) {
-  const recipe = name === "embed" ? embed : name === "clients" ? clients : undefined;
-  if (!recipe || !texts.length) throw new Error("Expected an embedding exercise.");
+const recipes = { embed, clients, nearest, cosine, centroids, kmeans: kmeansRun };
+export function supported(name: string): name is keyof typeof recipes {
+  return Object.hasOwn(recipes, name);
+}
+
+export function exercise(name: string, values: Record<string, string[]>) {
+  if (!supported(name) || !values.text?.length) throw new Error("Expected an embedding exercise.");
   const offline = new Proxy({} as Clients, { get() { throw new Error("A recording has no server."); } });
   const context: Context = {
     clients: offline, served: null, forwarded: null, signal: new AbortController().signal,
     source: { kind: "recorded", async bytes() { throw new Error("The reply is already loaded."); } },
   };
-  const request = recipe.request(settingsOf([], { model: [MODEL], text: texts }), context);
+  const recipe = recipes[name];
+  const request = recipe.request(settingsOf([], { ...values, model: [MODEL] }), context);
+  if (!isMessage(request, ModelInferRequestSchema)) throw new Error("Expected a ModelInfer request.");
+  const count = request.inputs[0]?.contents?.bytesContents.length;
+  if (!count) throw new Error("No text to embed.");
   return {
     request,
     decode(data: Uint8Array) {
@@ -34,7 +46,7 @@ export function exercise(name: string, texts: string[]) {
           parameter("dtype") !== "DTYPE_F32" || parameter("manifest_sha256") !== DIGEST) {
         throw new Error("Expected a Potion revision 1 FP32 response.");
       }
-      const vectors = vectorsOf(reply, texts.length);
+      const vectors = vectorsOf(reply, count);
       if (vectors.some((v) => v.length !== 256 || !v.every(Number.isFinite))) throw new Error("Invalid recorded vector.");
       requireDirections(vectors);
       return reply;

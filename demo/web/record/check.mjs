@@ -27,16 +27,41 @@ try {
   for (const [slug, kind, expected] of [
     ["start/first-call", "embed", "0.400"],
     ["vectors/embeddings-and-similarity", "embed", "0.565"],
+    ["vectors/embeddings-and-similarity", "nearest", "8 vectors of 256"],
+    ["vectors/embeddings-and-similarity", "cosine", "2 vectors of 256"],
+    ["vectors/centroids", "centroids", "18 vectors of 256"],
+    ["vectors/centroids", "kmeans", "24 vectors of 256"],
     ["integration/clients", "clients", "potion-base-8M [1, 256] first -0.081742"],
   ]) {
     for (const width of [390, 1280]) {
       await page.setViewportSize({width, height: 850});
       await page.goto(base + slug + "/");
-      const block = page.locator(`figure[data-turbo-name="${kind}"]`);
+      const figures = page.locator(`figure[data-turbo-name="${kind}"]`);
+      const block = figures.first();
+      if (kind === "nearest" || kind === "centroids") {
+        assert.equal(await figures.count(), 2);
+        assert.equal(await figures.last().locator("button.turbo-run").count(), 0);
+      }
       assert.equal(await block.locator("input, select, textarea").count(), 0);
       requests.length = 0;
       await block.locator("button.turbo-run").click();
       await block.locator(".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      if (["nearest", "cosine", "centroids", "kmeans"].includes(kind)) {
+        const slider = block.locator(".turbo-live .turbo-clock input").first();
+        await slider.press("End", {timeout: 3000});
+        assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
+        if (kind === "nearest" || kind === "cosine") {
+          assert.match(await block.locator(".turbo-live").innerText(), /0\.748/);
+        } else {
+          assert.equal(await block.locator(".turbo-live .turbo-globe").isVisible(), true);
+        }
+        await slider.press("Home");
+        assert.equal(await slider.inputValue(), "0");
+      }
+      if (kind === "kmeans") {
+        await block.locator(".turbo-seed-many").click({timeout: 3000});
+        assert.match(await block.locator(".turbo-live").innerText(), /0\.588/);
+      }
       assert.equal(requests.length, 1);
       assert.ok(requests[0].endsWith(".pb"));
       assert.equal(await block.getAttribute("data-turbo-live"), "on");
@@ -62,7 +87,7 @@ try {
     assert.ok(await block.locator(".turbo-fallback").isVisible());
   }
   assert.deepEqual(problems, []);
-  console.log("Three CPU recordings replayed at both widths. Invalid responses kept the static figure.");
+  console.log("CPU recordings replayed at both widths. Invalid responses kept the static figure.");
 } finally {
   await browser.close();
 }

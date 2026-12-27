@@ -1,0 +1,25 @@
+model minishlab/potion-base-8M
+revision 1
+source bf8b056651a2c21b8d2565580b8569da283cab23
+sha256 246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb
+device CPU FP32
+server dcb47c553a31ddbbe6e889c0235a310cbbc1a434
+block centroids
+example sea: The steamer Mongolia crossed the Red Sea to Aden.
+example sea: A typhoon tossed the little pilot boat on the China Sea.
+example sea: The Rangoon dropped anchor in Hong Kong harbour.
+example sea: The sails filled and the schooner flew before the wind.
+example rail: The train left Bombay station at eight in the evening.
+example rail: The railway ended in the jungle, fifty miles short of Allahabad.
+example rail: A herd of buffalo stopped the train for three hours.
+example rail: The locomotive crossed the trembling bridge at full speed.
+example money: Phileas Fogg bet twenty thousand pounds at the Reform Club.
+example money: A thief had stolen fifty-five thousand pounds from the Bank of England.
+example money: The reward for catching the robber was two thousand pounds.
+example money: He packed the banknotes into a carpet bag.
+text Waves broke over the deck all night.
+text The train was attacked near Fort Kearney.
+text He won the wager with only seconds to spare.
+text Fogg bought the ship for sixty thousand dollars.
+text A sledge with sails carried them across the snow to Omaha.
+text They rode the elephant Kiouni through the forest.
