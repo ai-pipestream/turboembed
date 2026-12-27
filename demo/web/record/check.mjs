@@ -24,10 +24,11 @@ try {
     assert.ok(path.startsWith(root + sep));
     return route.fulfill({ path });
   });
-  for (const [slug, kind, expected] of [
+  for (const [slug, kind, expected, index = 0] of [
     ["start/first-call", "embed", "0.400"],
     ["vectors/embeddings-and-similarity", "embed", "0.565"],
     ["vectors/embeddings-and-similarity", "nearest", "8 vectors of 256"],
+    ["vectors/embeddings-and-similarity", "nearest", "potion-multilingual-128M answered", 1],
     ["vectors/embeddings-and-similarity", "cosine", "2 vectors of 256"],
     ["vectors/centroids", "centroids", "18 vectors of 256"],
     ["vectors/centroids", "kmeans", "24 vectors of 256"],
@@ -37,8 +38,8 @@ try {
       await page.setViewportSize({width, height: 850});
       await page.goto(base + slug + "/");
       const figures = page.locator(`figure[data-turbo-name="${kind}"]`);
-      const block = figures.first();
-      if (kind === "nearest" || kind === "centroids") {
+      const block = figures.nth(index);
+      if (kind === "centroids") {
         assert.equal(await figures.count(), 2);
         assert.equal(await figures.last().locator("button.turbo-run").count(), 0);
       }
@@ -51,7 +52,7 @@ try {
         await slider.press("End", {timeout: 3000});
         assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
         if (kind === "nearest" || kind === "cosine") {
-          assert.match(await block.locator(".turbo-live").innerText(), /0\.748/);
+          assert.match(await block.locator(".turbo-live").innerText(), index ? /0\.483/ : /0\.748/);
         } else {
           assert.equal(await block.locator(".turbo-live .turbo-globe").isVisible(), true);
         }
