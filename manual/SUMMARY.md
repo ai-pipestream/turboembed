@@ -19,7 +19,7 @@
 
 - [Embeddings and similarity](vectors/embeddings-and-similarity.md)
 - [Centroids](vectors/centroids.md)
-- [Prompts, pooling and vector widths]()
+- [Prompts, pooling and vector widths](vectors/prompts-pooling-widths.md)
 - [Quantization](vectors/quantization.md)
 - [Precision tiers and GPU acceleration](devices/precision-and-devices.md)
 

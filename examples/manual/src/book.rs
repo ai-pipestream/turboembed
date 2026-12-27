@@ -195,6 +195,11 @@ impl Model {
             outputs: outputs.iter().map(named).collect(),
             ..Default::default()
         };
+        self.send(request).await
+    }
+
+    /// Send a prepared inference request with the same busy retry as an ordinary embedding.
+    pub async fn send(&self, request: ModelInferRequest) -> Result<ModelInferResponse, Box<dyn Error>> {
         let client = GrpcInferenceServiceClient::connect(self.server.clone()).await?;
         let mut client = client.max_decoding_message_size(MAX_MESSAGE);
         let mut tried = 1;
@@ -211,7 +216,7 @@ impl Model {
 }
 
 /// The input `texts`.
-fn texts_input(texts: &[&str]) -> InferInputTensor {
+pub fn texts_input(texts: &[&str]) -> InferInputTensor {
     let bytes_contents = texts.iter().map(|text| text.as_bytes().to_vec()).collect();
     InferInputTensor {
         name: "texts".into(),

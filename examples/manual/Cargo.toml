@@ -194,3 +194,7 @@ turbo-scratch = { path = "../../analysis/scratch" }
 # The models example's server gets the built-in catalog index and a
 # transport that fetches nothing, so no test can download a model.
 turbo-zoo = { path = "../../analysis/zoo", default-features = false }
+
+[[example]]
+name = "widths"
+path = "../../manual/examples/widths.rs"

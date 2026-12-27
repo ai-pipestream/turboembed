@@ -12940,3 +12940,13 @@ table.fc-formats {
 @media (max-width: 600px) {
     [data-turbo-name="entities"] .entity-pan { display: block; font-size: 0.9em; }
 }
+
+/* Four comparisons in source order. The winning passages keep their outlines. */
+.widths-result { overflow-wrap: anywhere; }
+.widths-scroll { overflow-x: auto; padding: 0.4rem; }
+.widths-scroll table { width: 100%; }
+.widths-scroll th[scope="row"] { min-width: 10rem; white-space: normal; }
+.widths-scroll td.cell { white-space: nowrap; }
+.widths-scroll button { color: var(--link); background: none; border: 0; font: inherit; font-weight: 600; cursor: pointer; padding: 0.4rem; }
+.widths-scroll button[aria-pressed="true"] { color: var(--ink); text-decoration: underline; text-underline-offset: 0.3em; }
+.widths-read { border-left: 3px solid var(--link); padding-left: 0.8rem; }
