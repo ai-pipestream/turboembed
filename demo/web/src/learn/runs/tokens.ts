@@ -156,7 +156,8 @@ function figure(doc: TokenDoc): HTMLElement {
       reserve.replaceChildren(...[idle, ...doc.words.map((_, i) => readingOf(i, true))].map((s) => el("p", {}, ...said(s))));
     }
   };
-  if (f.c.chars.length <= PICTURE_MOST) {
+  const long = f.c.chars.length > PICTURE_MOST;
+  if (!long) {
     const tiles = el("div", { class: "tk-reserve tk-tile-room", "aria-hidden": "true" }, doc.words.map((_, i) => closeUpOf(doc, f, i)));
     reading.append(reserve, tiles);
     sizeLines();
@@ -208,6 +209,7 @@ function figure(doc: TokenDoc): HTMLElement {
   let at = 0;
   let picked: number | null = null;
   let hovered: number | null = null;
+  let displayed: number | null = null;
   const render = (): void => {
     const frame = frames[at];
     const reader = hovered ?? picked;
@@ -217,6 +219,12 @@ function figure(doc: TokenDoc): HTMLElement {
     line.replaceChildren(...said(focus === null ? idle : readingOf(focus, pieces)));
     keepInSight(line, reader !== null);
     close.replaceChildren(focus !== null && pieces ? closeUpOf(doc, f, focus) : "");
+    // Scrolling one close-up should never hide the start of the next.
+    if (long && focus !== displayed) {
+      reading.scrollTop = 0;
+      reading.scrollLeft = 0;
+      displayed = focus;
+    }
     for (const [k, tr] of wordRows) tr.classList.toggle("lit", k === focus);
   };
 
