@@ -6,6 +6,9 @@ fn written_dollars_are_one_price_filter() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for (surface, iso, value) in [
+        ("$A４０ and a half", "AUD", 40.5),
+        ("$A٤٠ per hour", "AUD", 40.0),
+        ("CDN$４０ per month", "CAD", 40.0),
         ("$A４０", "AUD", 40.0),
         ("$US٤٠", "USD", 40.0),
         ("CDN$４０", "CAD", 40.0),
@@ -49,6 +52,10 @@ fn product_codes_are_not_dollar_prices() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for text in [
+        "part $A40_1",
+        "part $US40_1",
+        "part CDN$40_1 per hour",
+        "part $A4４ per hour",
         "part 7$_A40",
         "part 7$É40",
         "part 9CDN$40",
@@ -70,17 +77,18 @@ fn product_codes_are_not_dollar_prices() {
 }
 
 #[test]
-fn every_reversed_dollar_rate_keeps_its_region() {
+fn every_regional_dollar_rate_keeps_its_region() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     for (mark, currency) in turbo_numeric::money::DOLLAR_PREFIXES {
         let letters = std::str::from_utf8(&mark[..mark.len() - 1]).unwrap();
-        let text = format!("jobs under ${letters}40 per hour");
-        let plan = query.analyze(&text).unwrap();
-        assert_eq!(plan.free_text, "jobs", "{text}");
-        assert_eq!(plan.filters.len(), 1, "{text}");
-        let price = &plan.filters[0];
-        let StructuredFilterPayload::Money { raw, .. } = &price.payload else { panic!("{text}") };
-        assert_eq!((raw.currency, raw.per_unit()), (currency, Some("h")), "{text}");
-        assert_eq!(price.comparison, QueryComparisonOp::Lt);
+        for text in [format!("jobs under ${letters}40 per hour"), format!("jobs under {letters}$40 per hour")] {
+            let plan = query.analyze(&text).unwrap();
+            assert_eq!(plan.free_text, "jobs", "{text}");
+            assert_eq!(plan.filters.len(), 1, "{text}");
+            let price = &plan.filters[0];
+            let StructuredFilterPayload::Money { raw, .. } = &price.payload else { panic!("{text}") };
+            assert_eq!((raw.currency, raw.per_unit()), (currency, Some("h")), "{text}");
+            assert_eq!(price.comparison, QueryComparisonOp::Lt);
+        }
     }
 }

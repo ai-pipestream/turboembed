@@ -295,7 +295,7 @@ impl Annotator for QueryGrammarAnnotator {
     fn annotate(&self, (view, tokens): Refs<'_, Self>) -> Result<Self::Writes, Error> {
         let inner = &*GRAMMARS[self.grammar];
         let full = crate::model::has_grammar_trigger(view.text(), tokens);
-        let (numbers, mut quantities, ordinals, money) = if full {
+        let (numbers, mut quantities, ordinals, mut money) = if full {
             inner.annotate((view,))?
         } else {
             let quantities = inner.find_quantities(view.text(), view.id())?;
@@ -304,7 +304,29 @@ impl Annotator for QueryGrammarAnnotator {
         // A quantity written with other decimal digits is read in the
         // query's ASCII twin and keeps its place in the query.
         if let Some((twin, origin)) = ascii_digits(view.text()) {
-            quantities = at_origin(&inner.find_quantities(&twin, view.id())?, &origin);
+            let (amounts, folded) = inner.find_quantities_and_money(&twin, view.id())?;
+            quantities = at_origin(&amounts, &origin);
+            // Recover the denominator of a price with non-ASCII digits.
+            // Keep the original byte range and require a single decimal
+            // digit block, just as in the numeric scanner.
+            if full && twin.contains('$') {
+                for (ix, sp) in folded.spans.iter() {
+                    let Some(per) = folded.per(ix) else { continue };
+                    let span = Span::new(origin[sp.start as usize], origin[sp.end as usize]);
+                    let raw = &view.text()[span.range()];
+                    let mut zeros =
+                        raw.chars().filter_map(|c| turbo_unicode::java::digit(c).map(|d| c as u32 - u32::from(d)));
+                    if raw.contains('$')
+                        && let Some(z) = zeros.next()
+                        && z != u32::from(b'0')
+                        && zeros.all(|v| v == z)
+                    {
+                        let mut m = folded.get(ix);
+                        m.span = span;
+                        money.push_with_per(m, per);
+                    }
+                }
+            }
         }
         Ok((numbers, query_quantities(view.text(), quantities, self.grammar, full), ordinals, money))
     }
