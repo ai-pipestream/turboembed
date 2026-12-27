@@ -30,6 +30,8 @@ export interface Amount extends Span {
   currency: string;
   source: Source;
   confidence: number;
+  /** Known currency, below the evidence requested for conversion. */
+  excluded?: boolean;
   /** For an undecided one, and for `OTHER_COUNTRY` the code of that country. */
   why?: Why;
   other?: string;

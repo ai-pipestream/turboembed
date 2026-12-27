@@ -157,11 +157,23 @@ caption: The nine amounts in US dollars at the rate of 27 January 2011, when one
 image: figures/money-converted.webp
 ```
 
+**Convert to** is for you. The live page may suggest a currency
+from the region in your browser language, or show your previous
+choice if your browser saved it. French alone gives no country.
+Even in Canada you might want euros. The examples still start in
+US dollars. Your choice says nothing about the dollars in the story.
+
 The report starts with its date, January 27, 2011, and the server takes
 the rates of that day. One euro was 1.3716 US dollars, and it was 1.3845
 Australian dollars. Divide the first by the second, and you have what
 one Australian dollar was worth: 0.9907 US dollars. The server keeps 16
 digits of that, and `A$50,000` comes to 49,534.13 US dollars.
+
+Try **Written only** under **Evidence for conversion**. The table
+still says Australian dollars nine times. Only the amount with the
+A gets converted. Eight are left out because of the rule you chose.
+A new rate file wouldn't change that. Set it back to **Include
+document evidence**.
 
 For a reader in Seoul, choose **Korean won** in the menu and run it
 again. Now it is 55,087,396 won.
@@ -218,9 +230,11 @@ It still isn't converted. The text has no date, and the counts under the
 table say so: *without a date 1*. Type `2026-12-24` as the date of
 publication and run it again, and `$5` comes to 3.26 US dollars.
 
-The server would rather leave an amount undecided than get it wrong.
-Short local texts often end like this one, and so do American texts of
-any length.
+Try **Written or supplied**. Your choice of Australia counts as
+evidence, so the server converts the price. Set **Home country**
+back to **Not given**. Now it leaves the price out. Count that omission
+when you add up the prices. An empty total doesn't mean the coffee
+was free.
 
 ## Two countries in one text
 
@@ -255,14 +269,20 @@ texts. In 317 of them the American dollars came out as Australian ones.
 With one such sentence it was only 2, because the second rule asks for
 two. The shorter the text, the more often it happens: of the 282 with
 less than 500 characters it was 160, and of the 462 with 5,000 or more
-it was 2. A long text gives its own country away. For a short one, and
-for any American one, send the home country.
+it was 2. This tests what happens when you put those sentences
+there. It tells you nothing about how often you get such a text.
 
-## News agencies mean US dollars
+A wrong answer here can get all the way into a total. Try **Written
+only** on the edited text. The Canadian price still gets converted.
+You can see what the server made of the other price without adding
+it in. One home country can't tell you which of two bare signs
+belongs to which country.
+
+## Who wrote the story?
 
 In the report, the A in `A$50,000` told you that the other dollars are
 Australian too. In the next text, which is made up as well, the same
-letter tells you the opposite:
+letter tells you very little about the second price:
 
 ```turbo run money
 text: PERTH, Dec 24 (Reuters) - Shares of miner Orex rose 2 percent to A$14.20. Iron ore, the main export of Australia, rose to $118 a tonne.
@@ -276,8 +296,8 @@ image: figures/money-agency.webp
 
 A news story often starts with the place it was sent from and the day.
 That is its **dateline**. This one also names Reuters, an international
-news agency. Papers all over the world print its stories, so its writers
-use a bare `$` for US dollars only and write `A$` for Australian ones.
+news agency. In this example the writer uses
+a bare `$` for US dollars and writes `A$` for Australian ones.
 
 When the dateline names such an agency, the server doesn't take the
 currency of `A$14.20` for the rest. `$118` stays undecided, and the
@@ -289,11 +309,20 @@ any more that it comes from an agency. The server reads it like a story
 from a local paper, and `$118` turns into Australian dollars. That is
 wrong.
 
-For the stories of an international agency, the home country to send is
-**United States**, wherever the agency is from, because its bare `$` is
-the US dollar. Choose it and run the text once more, with the agency or
-without: `$118` is in US dollars, and `A$14.20` still says for itself
-that it isn't.
+Of 31 made-up agency stories, 18 came out wrong without the credit.
+It can go the other way too. A local paper can end its own story with
+the same reporting and editing credits as an agency. Then a local
+price stays undecided. Those are two different problems. One changes
+the amount you report. The other leaves a gap.
+
+Ask who wrote the story and what that writer means by a bare dollar
+sign. An Australian site can reprint a story unchanged. Sending
+Australia just because the site is Australian gives you the wrong
+answer here, with a confidence of 0.9.
+
+For this writer, **United States** gives the right convention.
+Choose it and run the text once more, with the agency or without.
+`$118` is in US dollars, and `A$14.20` still says for itself that it isn't.
 
 ## Optional: run it from a terminal
 
@@ -345,7 +374,12 @@ pub fn currency_of(money: &MoneyAnnotation) -> Option<&str> {
 Both also have a field `least_source`, the weakest source that counts.
 In `money_currency` you can ask for the two guesses with it. In
 `money_conversion` you can have undecided amounts converted all the same,
-by their sign alone. The requests of this lesson leave it out.
+by their sign alone. The lesson skips that fallback.
+
+Use `--convert-from written` for explicit currencies or
+`--convert-from given` to include a home country you trust.
+Neither changes the source column. The default,
+`--convert-from document`, includes document evidence too.
 
 ## Where to go next
 

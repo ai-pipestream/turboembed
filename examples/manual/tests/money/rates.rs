@@ -186,7 +186,7 @@ async fn an_undecided_amount_is_converted_only_when_a_request_asks_for_it() {
     }
     says("So `$5` stays undecided, and the server doesn't convert it.");
     says("In `money_conversion` you can have undecided amounts converted all the same, by their sign alone.");
-    says("The requests of this lesson leave it out.");
+    says("The lesson skips that fallback.");
     server.stop().await;
 }
 
@@ -284,4 +284,19 @@ fn the_rates_have_their_record() {
     let all = "since 1999](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip)";
     assert!(record.contains(&format!("[history {all}")));
     says(&format!("The ECB has [all of them {all}"));
+}
+
+#[tokio::test]
+async fn a_stricter_conversion_keeps_the_evidence_and_counts_the_omissions() {
+    let (server, at) = served(Some(RATES)).await;
+    let strict = |given: &Given, rule| with(given, "convert-from", rule);
+    let report = strict(&blocks()[2], "written");
+    assert_eq!(row(&at, &report, "$5").await, "$5 AUD not converted DOCUMENT 0.8");
+    assert!(printed(&at, &report).await.contains("converted 1, left out 8, without a date 0, without a rate 0"));
+    let wire = with(&blocks()[5], "home-country", "US");
+    assert_eq!(row(&at, &strict(&wire, "written"), "$118").await, "$118 USD not converted GIVEN 0.9");
+    assert_eq!(row(&at, &strict(&wire, "given"), "$118").await, "$118 USD 118.00 GIVEN 0.9");
+    assert_eq!(row(&at, &strict(&wire, "given"), "A$14.20").await, "A$14.20 AUD 9.25 WRITTEN 1");
+    assert!(money::request("test", &settings(&at, &strict(&wire, "default"))).is_err());
+    server.stop().await;
 }

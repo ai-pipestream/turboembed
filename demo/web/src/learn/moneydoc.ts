@@ -15,6 +15,7 @@ export const STEPS: Record<Step, string> = { sign: "turbo-numeric:money", docume
 /** What a run asks for, by the settings of its block. */
 export interface Ask {
   step: Step;
+  rule?: "document" | "given" | "written";
   /** The currency to convert into, for a step that converts. */
   target: string;
   /** The home country, and the day of publication, as 2026-12-24; empty when they are not given. */
@@ -23,14 +24,15 @@ export interface Ask {
 }
 
 /** The request that finds the money in `text`, by the sign alone or as `ask` says. */
-export function moneyRequest(text: string, { step, target, home, published }: Ask): AnalyzePipelineRequest {
+export function moneyRequest(text: string, { step, target, home, published, rule }: Ask): AnalyzePipelineRequest {
+  const leastSource = rule === "written" ? CurrencySource.WRITTEN : rule === "given" ? CurrencySource.GIVEN : CurrencySource.UNSPECIFIED;
   return create(AnalyzePipelineRequestSchema, {
     docId: "lesson",
     text,
     // The server adds the steps that this one reads from.
     steps: [STEPS[step]],
     typedResult: { view: 0, offsets: OffsetMode.UTF16 },
-    ...(step === "converted" ? { moneyConversion: { targetCurrency: target, roundToMinorUnit: true, publicationDate: published } } : {}),
+    ...(step === "converted" ? { moneyConversion: { leastSource, targetCurrency: target, roundToMinorUnit: true, publicationDate: published } } : {}),
     ...(home ? { moneyCurrency: { homeCountry: home } } : {}),
   });
 }
@@ -149,6 +151,14 @@ function agencyIn(text: string): Span | undefined {
 export function docOf(ask: Ask, text: string, plain: TypedDocumentResult, full?: TypedDocumentResult): MoneyDoc {
   const { step, home } = ask;
   const base = { text, step, home, amounts: amountsOf(plain, full, step) };
+  if (step === "converted" && ask.rule && ask.rule !== "document") {
+    for (const a of base.amounts) {
+      if (a.source === "document" || (ask.rule === "written" && a.source === "given")) {
+        if (a.converted) throw new Error("The server converted an amount below the requested evidence level.");
+        a.excluded = true;
+      }
+    }
+  }
   if (!full) return { ...base, names: [], countries: [], agency: false };
   // With a home country the names decide no currency, and the server does not look for them.
   const { countries, agency } = home ? { countries: [], agency: false } : evidenceOf(full);

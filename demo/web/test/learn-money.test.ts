@@ -87,8 +87,8 @@ test("the reader picks what the step takes, and a wrong setting is named", () =>
   const keys = (values: Record<string, string[]>) => picks(values).map((p) => p.key);
   assert.deepEqual(keys({ sample: ["flood_levy.txt"], step: [SIGN] }), []);
   assert.deepEqual(keys({ sample: ["flood_levy.txt"], step: [DOCUMENT] }), []);
-  assert.deepEqual(keys({ sample: ["flood_levy.txt"], step: [CONVERTED] }), ["target-currency", "publication-date"]);
-  assert.deepEqual(keys({ text: ["a"], step: [CONVERTED], "home-country": ["none"] }), ["text", "target-currency", "publication-date", "home-country"]);
+  assert.deepEqual(keys({ sample: ["flood_levy.txt"], step: [CONVERTED] }), ["target-currency", "publication-date", "convert-from"]);
+  assert.deepEqual(keys({ text: ["a"], step: [CONVERTED], "home-country": ["none"] }), ["text", "target-currency", "publication-date", "home-country", "convert-from"]);
   const [, target, date, home] = picks({ text: ["a"], step: [CONVERTED], "target-currency": ["KRW"], "home-country": ["US"], "publication-date": ["2026-12-24"] });
   if (target.kind !== "choice" || date.kind !== "line" || home.kind !== "choice") throw new Error("two menus and a line");
   assert.deepEqual([target.now, target.options.map((o) => o.value)], ["KRW", [...TARGETS]]);
@@ -276,4 +276,16 @@ test("the request, the currencies and the credit are those of the lesson's files
   const [, licence, terms] = /\| \[(CC [^\]]+)\]\(([^)]+)\), as the page states/.exec(record) ?? [];
   assert.equal(CREDITS["flood_levy.txt"], `“${title}”, Wikinews, 27 January 2011, ${licence}`);
   assert.ok(read("manual/values/currencies.md").replace(/\s+/g, " ").includes(`[${title}](${article}) from Wikinews, 27 January 2011, under the [${licence}](${terms}) licence.`));
+});
+
+test("a browser region suggests a supported destination and never supplies a source", async () => {
+  const { suggestion } = await import("../src/learn/destination.js");
+  for (const locale of ["", "en", "en-001", "fr-CH", "fr-BE-invalid!", "zh-Hant"]) assert.equal(suggestion(locale, null, TARGETS), "");
+  assert.equal(suggestion("fr-CA", null, TARGETS), "browser suggests CAD");
+  assert.equal(suggestion("en-GB", "EUR", TARGETS), "previous choice EUR");
+  assert.equal(suggestion("ko-KR", "XYZ", TARGETS), "browser suggests KRW");
+  assert.equal(suggestion("de-DE", null, ["USD"]), "");
+  const req = requestOf({ step: [CONVERTED], text: [AGENCY], "convert-from": ["given"], "target-currency": ["CAD"] });
+  assert.equal(req.moneyConversion?.leastSource, CurrencySource.GIVEN);
+  assert.equal(req.moneyCurrency, undefined);
 });

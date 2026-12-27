@@ -317,7 +317,7 @@ test("an agency in the dateline keeps a price open, without it the server is wro
     await runWith(agency, { text: local });
     assert.deepEqual([(await narrations(agency))[3], (await shown(agency))[1]], ["The names and A$14.20 agree, so $118 is in Australian dollars too.", ["A", "AUD", "76.90", "known"]]);
 
-    says("Choose it and run the text once more, with the agency or without: `$118` is in US dollars, and `A$14.20` still says for itself that it isn't.");
+    says("Choose it and run the text once more, with the agency or without. `$118` is in US dollars, and `A$14.20` still says for itself that it isn't.");
     // The lesson prints the same from a terminal.
     const [printed] = LESSON.fences("Optional: run it from a terminal", "text");
     const rows = printed.split("\n").slice(1, 3).map((line) => line.split(/ {2,}/));
@@ -485,4 +485,40 @@ test("a text too long to send, a date that is none and a text without money are 
     await press(cafe);
     assert.match((await failedWith(cafe).textContent()) ?? "", /^INVALID_ARGUMENT: .*publication_date must be a date such as 2011-01-27$/);
   });
+});
+
+test("the reader can choose a destination and restrict conversion without rewriting the source", async () => {
+  const browser = await chromium.launch();
+  const errors: string[] = [];
+  try {
+    const page = await browser.newPage({ locale: "fr-CA", viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    page.on("pageerror", (e) => errors.push(e.message));
+    const find = await openLesson(page, BASE, PATH, 6);
+    const report = find("money", 2);
+    const agency = find("money", 5);
+    const rule = (block: Locator) => block.getByLabel("Evidence for conversion");
+    assert.equal(await report.getByLabel("Convert to (browser suggests CAD)").inputValue(), "USD");
+    assert.equal(await agency.getByLabel("Home country").inputValue(), "none");
+    await rule(report).selectOption("written");
+    await run(report);
+    const rows = await table(report);
+    assert.deepEqual(rows[0], converted(IN_DOLLARS)[0]);
+    for (const row of rows.slice(1)) assert.deepEqual(row.slice(1), ["AUD", "not converted", "the document", "0.8"]);
+    assert.match((await notes(report)).join(" "), /converted 1, left out 8, without a date 0, without a rate 0/);
+    assert.match((await narrations(report)).join(" "), /below the chosen level/);
+    await rule(agency).selectOption("written");
+    await runWith(agency, { home: "United States" });
+    assert.deepEqual((await table(agency))[1], ["$118", "USD", "not converted", "the home country", "0.9"]);
+    await rule(agency).selectOption("given");
+    await runWith(agency, { target: "Korean won (KRW)" });
+    assert.deepEqual((await table(agency)).map((r) => r[1]), ["AUD", "USD"]);
+    assert.ok((await table(agency)).every((r) => r[2] !== "not converted"));
+    const cmd = await shownCommand(agency);
+    assert.match(cmd, /--convert-from 'given'/);
+    assert.match(cmd, /--home-country 'US'/);
+    const again = await openLesson(page, BASE, PATH, 6);
+    assert.equal(await again("money", 5).getByLabel("Convert to (previous choice KRW)").inputValue(), "USD");
+    assert.equal(await again("money", 5).getByLabel("Home country").inputValue(), "none");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 });

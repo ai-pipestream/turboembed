@@ -12,6 +12,7 @@ import type { MoneyDoc, Step } from "../../viz/moneydata.js";
 import { cells, headings, notes, readings, reads, same, story, upper, type Focus } from "../../viz/moneystory.js";
 import { analyzed, typedOf } from "../analysis.js";
 import { recipe, type Pick, type Settings } from "../contract.js";
+import { destination } from "../destination.js";
 import { docOf, moneyRequest, STEPS, withRates, type Ask } from "../moneydoc.js";
 import { moneyPicture } from "../moneypicture.js";
 import { howOf, narrated } from "../narrated.js";
@@ -57,7 +58,8 @@ export function askOf(settings: Settings): Ask {
   const named = known(settings, "step", Object.values(STEPS), STEPS.sign);
   const step = (Object.keys(STEPS) as Step[]).find((s) => STEPS[s] === named)!;
   const home = known(settings, "home-country", HOMES, "none");
-  return { step, target: known(settings, "target-currency", TARGETS, "USD"), home: home === "none" ? "" : home, published: (settings.one("publication-date") ?? "").trim() };
+  const rule = known(settings, "convert-from", ["document", "given", "written"] as const, "document");
+  return { step, rule, target: known(settings, "target-currency", TARGETS, "USD"), home: home === "none" ? "" : home, published: (settings.one("publication-date") ?? "").trim() };
 }
 
 /** What a run asks for, by its request, and the signs read alone, by the answer that says more. */
@@ -69,16 +71,23 @@ export const money = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   // The steps are sets of rules, so they need no model.
   off: () => "",
   ready: async (settings) => void (sampleFile(settings) && (await loadSample(sampleFile(settings)))),
-  picks(settings): Pick[] {
-    const { step, target } = askOf(settings);
+  picks(settings, ctx): Pick[] {
+    const { step, target, rule } = askOf(settings);
     const home = settings.one("home-country");
     const picks: Pick[] = [];
     if (!sampleFile(settings)) picks.push({ kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true });
     if (step === "converted") {
-      picks.push({ kind: "choice", key: "target-currency", label: "Convert to", options: TARGETS.map((value) => ({ value, label: `${upper(currencyMany(value))} (${value})` })), now: target });
+      picks.push(destination(ctx.source?.kind === "live", TARGETS.map((value) => ({ value, label: `${upper(currencyMany(value))} (${value})` })), target));
       picks.push({ kind: "line", key: "publication-date", label: "Date of publication (may stay empty)", value: settings.one("publication-date") ?? "", optional: true });
     }
     if (home !== undefined) picks.push({ kind: "choice", key: "home-country", label: "Home country", options: HOMES.map((value) => ({ value, label: value === "none" ? "Not given" : countryLabel(value) })), now: home });
+    if (step === "converted") {
+      picks.push({ kind: "choice", key: "convert-from", label: "Evidence for conversion", now: rule, options: [
+        { value: "document", label: "Include document evidence" },
+        { value: "given", label: "Written or supplied" },
+        { value: "written", label: "Written only" },
+      ] });
+    }
     return picks;
   },
   request(settings) {
@@ -162,6 +171,6 @@ function figure(doc: MoneyDoc, credit?: string): HTMLElement {
     { class: "mo-figure" },
     el("div", { class: "turbo-stage mo-ground" }, told.says, view.root, told.clock, told.line),
     credit ? source(doc, credit) : null,
-    rowEls.length ? el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each amount, the currency that the server gives it, and what decided that." }), tableBox, notes(doc).map((text) => el("p", { class: "mo-note", text }))) : null,
+    rowEls.length ? el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each amount and what decided its currency. Confidence ranks the evidence. It does not measure the chance of being right." }), tableBox, notes(doc).map((text) => el("p", { class: "mo-note", text }))) : null,
   );
 }

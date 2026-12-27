@@ -163,7 +163,7 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
     says(
         "A news story often starts with the place it was sent from and the day. That is its **dateline**. This one also names Reuters, an international news agency.",
     );
-    says("so its writers use a bare `$` for US dollars only and write `A$` for Australian ones.");
+    says("In this example the writer uses a bare `$` for US dollars and writes `A$` for Australian ones.");
     let docs = flat(&read("docs/money.md"));
     assert!(
         docs.contains("Their bare `$` is the US dollar in a story from anywhere, and another dollar has its letters")
@@ -180,10 +180,12 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
         let home = with(&given, "home-country", "US");
         assert_eq!(row(&at, &home, "$118").await, "$118 USD 118.00 GIVEN 0.9", "{agency}");
     }
-    says(
-        "For the stories of an international agency, the home country to send is **United States**, wherever the agency is from, because its bare `$` is the US dollar.",
-    );
+    says("For this writer, **United States** gives the right convention.");
     assert!(docs.contains("a caller who has copy of an agency gives the home country `US`"));
+    says("Of 31 made-up agency stories, 18 came out wrong without the credit.");
+    assert!(docs.contains("Of 31 made-up stories in the style of these agencies 18 come out wrong without one"));
+    let host = with(story, "home-country", "AU");
+    assert_eq!(row(&at, &host, "$118").await, "$118 AUD 76.90 GIVEN 0.9");
     let local = without(story, "(Reuters) ");
     assert_eq!(row(&at, &local, "$118").await, "$118 AUD 76.90 DOCUMENT 0.8");
     says("Nothing in the text shows any more that it comes from an agency.");
@@ -194,7 +196,7 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
         assert_eq!(row(&at, &home, "A$14.20").await, its);
     }
     says(
-        "run the text once more, with the agency or without: `$118` is in US dollars, and `A$14.20` still says for itself that it isn't",
+        "run the text once more, with the agency or without. `$118` is in US dollars, and `A$14.20` still says for itself that it isn't",
     );
     server.stop().await;
 }
