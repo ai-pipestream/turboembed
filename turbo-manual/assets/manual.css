@@ -4612,7 +4612,42 @@ body.manual {
     margin: 0.4rem 0 0.2rem;
 }
 
-.tk-reads {
+.tk-reading:not(.tk-long) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    align-items: start;
+}
+
+.tk-reads,
+.tk-line-room {
+    grid-area: 1 / 1;
+}
+
+.tk-close,
+.tk-tile-room {
+    grid-area: 2 / 1;
+}
+
+.tk-reserve {
+    display: grid;
+    overflow: clip;
+    grid-template-columns: minmax(0, 1fr);
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.tk-reserve > * {
+    grid-area: 1 / 1;
+}
+
+.tk-reading.tk-long {
+    height: 16rem;
+    overflow: auto;
+}
+
+.tk-reads,
+.tk-reserve > p {
     min-height: 3em;
     margin: 0;
     font-size: 0.9rem;
