@@ -161,7 +161,7 @@ test("the light finds the pieces one after another, and the bars add up without 
 });
 
 test("each mask leaves what the lesson says of the letter", async () => {
-  LESSON.says("Spaces stay, and so do characters such as + and @. You can still see that there was a phone number and an e-mail address, and even how long they were. The card keeps its last four digits");
+  LESSON.says("Spaces stay, and so do characters such as + and @. You can still see that there was a phone number and an e-mail address, and even how long they were in bytes. Each byte of a masked letter gets a star, so the *ß* in *Lindenstraße* gets two. The card keeps its last four digits");
   LESSON.says("Now the card is `[CARD-1]`.");
   const last = "Now the server reads the new text. It finds nothing, and the score is 0.";
   await onLesson(DESK, async (_page, { masked }) => {
