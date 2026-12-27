@@ -324,6 +324,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     running = mine;
     open.add(mine);
     const ctx = context(mine.signal);
+    ctx.unconfirmed = (text) => answer.before(el("p", { class: "turbo-error", role: "alert", text }));
     if (ctx.source.kind === "live") ctx.inference = { attempts: 0, retries: 0, completed: 0 };
     run.disabled = true;
     stop.hidden = false;

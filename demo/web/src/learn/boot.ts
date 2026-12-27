@@ -9,6 +9,7 @@ import { spanDecoder } from "../viz/units.js";
 import { el } from "../dom.js";
 import type { CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import * as rpc from "../rpc.js";
+import { put } from "../upload.js";
 import { each, settingsOf, type Context } from "./contract.js";
 import { absentLines, deviceLines } from "./devices.js";
 import { down, loading as loadingLine, missing, type Need } from "./needs.js";
@@ -119,7 +120,7 @@ export async function start(asks = 0): Promise<void> {
     ),
   );
 
-  const context: Omit<Context, "signal"> = { clients: rpc, served, forwarded, source: { kind: "live" } };
+  const context: Omit<Context, "signal"> = { clients: rpc, put, served, forwarded, source: { kind: "live" } };
   const page: Page = { context, unmet };
   const bring = async (block: HTMLElement): Promise<void> => {
     const [kind, name] = [block.dataset.turboKind ?? "", block.dataset.turboName ?? ""];

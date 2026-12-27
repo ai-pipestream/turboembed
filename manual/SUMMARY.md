@@ -41,7 +41,7 @@
 
 # Search
 
-- [Index and search]()
+- [Index and search](retrieval/index-and-search.md)
 - [Reranking and extractive answers]()
 - [Vocabulary and drift]()
 

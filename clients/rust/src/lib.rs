@@ -69,6 +69,9 @@ pub use coalesce::{CoalesceConfig, EmbedCoalescer};
 pub use remote::RemoteTlsConfig;
 #[cfg(feature = "grpc")]
 pub use remote::{RemoteChannelPool, RemoteClient, RemoteEndpointConfig, RemotePriority, proto};
+/// Turn an iterator of messages into the request stream of a generated gRPC client.
+#[cfg(feature = "grpc")]
+pub use tokio_stream::iter as request_stream;
 
 /// Builder assembling an immutable, `Send + Sync` [`TurboClient`].
 #[derive(Default)]

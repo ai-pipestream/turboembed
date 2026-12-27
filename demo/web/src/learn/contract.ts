@@ -37,6 +37,8 @@ export type Source = { kind: "live" } | { kind: "recorded"; bytes(block: string)
 /** What a figure or a recipe may read. */
 export interface Context {
   clients: Clients;
+  /** Workbench bridge for client streams on a live page. */
+  put?: typeof import("../upload.js").put;
   /** What the server serves (`Capabilities`); null when it did not answer. */
   served: CapabilitiesResponse | null;
   /** The writes the bridge forwards (`Describe`); null when it did not say. */
@@ -46,6 +48,8 @@ export interface Context {
   source: Source;
   /** A live recipe has taken control and may already have sent a request. */
   started?: boolean;
+  /** A state change the reader should check even after Stop or an edit. */
+  unconfirmed?: (message: string) => void;
   /** ModelInfer traffic for this live Run only. Other calls, such as metadata, are separate. */
   inference?: { attempts: number; retries: number; completed: number };
 }
