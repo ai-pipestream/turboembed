@@ -80,7 +80,8 @@ export const search = recipe<SearchRequest, SearchResponse>({
       if (result.indexName !== indexName || result.indexedDocuments !== docs.length) throw new Error("Incomplete index upload.");
       const answer = await client.search(request, { signal });
       if (answer.resolvedIndex !== indexName) throw new Error("Unexpected search index.");
-      receipts.set(answer, `${result.indexedDocuments} documents, ${result.indexedChunks} chunks. Deleted ${indexName}.`);
+      const count = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
+      receipts.set(answer, `${count(result.indexedDocuments, "document")}, ${count(result.indexedChunks, "chunk")}. Deleted ${indexName}.`);
       return answer;
     } finally {
       try {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
-import { calls, firstScreen, open, openLesson, press, run, shownCommand, status, typedCommand, widths } from "./lesson-page.js";
+import { boxes, calls, firstScreen, open, openLesson, press, run, shownCommand, status, typedCommand, widths } from "./lesson-page.js";
 import { Stack } from "./stack.js";
 
 const path = "/learn/retrieval/index-and-search";
@@ -66,6 +66,10 @@ test("search explains both joins and cleans up after a stopped upload", { skip: 
       assert.deepEqual(await totals.allTextContents(), ["0.03252", "0.01639", "0.01587"]);
       const cli = await typedCommand(await shownCommand(block), "search", stack.grpc, process.env.TURBO_E2E_BIN!);
       assert.match(cli, /0.01613 \+ 0.01639 = 0.03252  doc-1/);
+      await boxes(block).fill("Red, kites are there.");
+      await run(block, ".search-lesson");
+      assert.match(await block.innerText(), /1 document, 1 chunk\. Deleted/);
+      assert.match(await rows.first().innerText(), /Phrase 0.01639/);
       assert.deepEqual(errors, []);
       await page.route("**/upload/**/IndexDocuments", async (route) => {
         await block.locator("button.turbo-stop").click();
@@ -74,7 +78,7 @@ test("search explains both joins and cleans up after a stopped upload", { skip: 
       await press(block);
       assert.equal(await status(block).innerText(), "Stopped.");
       assert.equal(await block.locator(".search-lesson").count(), 0);
-      assert.deepEqual([create.count(), drop.count()], [3, 3]);
+      assert.deepEqual([create.count(), drop.count()], [4, 4]);
       await page.route("**/DeleteIndex", (route) => route.abort());
       await press(block);
       assert.match(await block.getByRole("alert").innerText(), /Could not confirm deletion of lesson-/);

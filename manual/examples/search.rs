@@ -125,7 +125,10 @@ pub async fn run(settings: &Settings) -> Answer {
         if reply.resolved_index != index {
             return Err("unexpected index".into());
         }
-        Ok(format!("{} documents, {} chunks\n{}", uploaded.indexed_documents, uploaded.indexed_chunks, scores(&reply)?))
+        let count = |n, label: &str| format!("{n} {label}{}", if n == 1 { "" } else { "s" });
+        let documents = count(uploaded.indexed_documents, "document");
+        let chunks = count(uploaded.indexed_chunks, "chunk");
+        Ok(format!("{documents}, {chunks}\n{}", scores(&reply)?))
     }
     .await;
     if let Err(e) = client.delete_index(DeleteIndexRequest { index_name: index.clone() }).await {
