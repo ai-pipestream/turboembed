@@ -69,7 +69,8 @@ test("the watches and the table show the numbers of the lesson", { skip: !BUNDLE
     assert.equal(Math.round(24.16 / 6), 4);
     const cosines = (await htmlTable(tableBox(tiers).locator("table"))).map((row) => row[1]);
     assert.deepEqual(cosines, ["1.000000", "0.999964", "0.912425", "0.912282"]);
-    says("The two sentences score 0.912425 with the float32 copy and 0.912282 with the int8 copy. That's a difference of 0.0001,");
+    assert.equal((Number(cosines[2]) - Number(cosines[3])).toFixed(6), "0.000143");
+    says("The two sentences score 0.912425 with the float32 copy and 0.912282 with the int8 copy. That's a difference of 0.000143 for this pair.");
     for (const angle of ["0.49°", "24.16°"]) assert.ok(LESSON.captions[0].includes(angle), LESSON.captions[0]);
     // What the lesson's table says of the tiers is what the server says of the copies.
     assert.deepEqual(await picture(tiers).locator(".tw-runs").allTextContents(), ["CPU, float32", "CPU, int8", "sentence 2"]);
