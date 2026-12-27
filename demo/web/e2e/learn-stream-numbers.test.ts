@@ -345,7 +345,12 @@ function printedEvents(lines: string[]): Printed[] {
   return lines
     .slice(3)
     .filter((l) => /^\s*\d+\s+\d+\s+\w/.test(l))
-    .map((l) => ({ seq: Number(l.slice(6, 10)), kind: l.slice(12, 24).trim(), step: l.slice(26, 54).trim(), stage: l.slice(56, 61).trim(), wrote: l.slice(71).trim(), line: l }));
+    .map((line) => {
+      const seq = Number(line.slice(6, 10));
+      const kind = line.slice(12, 24).trim();
+      if (kind !== "layers_ready") return { seq, kind, step: line.slice(26), stage: "", wrote: "", line };
+      return { seq, kind, step: line.slice(26, 54).trim(), stage: line.slice(56, 61).trim(), wrote: line.slice(71).trim(), line };
+    });
 }
 
 test("Optional: run it from a terminal: the lesson's command passes what the block does, and prints what the lesson shows in all that does not vary, also with --stop-after 4", { skip: !BUNDLES }, async () => {
@@ -375,10 +380,20 @@ test("Optional: run it from a terminal: the lesson's command passes what the blo
     const key = (e: Printed): string => `${e.kind} | ${e.kind === "layers_ready" ? e.step : ""} | ${e.stage} | ${e.wrote}`;
     assert.deepEqual(got.map(key).sort(), want.map(key).sort());
     assert.deepEqual(
-      [got[0], got[10], got[11]].map((e) => e.line.slice(8)),
-      [want[0], want[10], want[11]].map((e) => e.line.slice(8)),
-      "the plan, the finished document and the receipt, but for the time",
+      [got[0], got[11]].map((e) => e.line.slice(8)),
+      [want[0], want[11]].map((e) => e.line.slice(8)),
+      "the plan and the receipt, but for the time",
     );
+    // The graph includes the device name. Compare the terminal with this server,
+    // and keep the byte count of the published run tied to its own example.
+    assert.equal(want[10].step, "9 layers, a document of 1870850 bytes");
+    const client = createClient(AnalysisService, createConnectTransport({ baseUrl: stack.url, useBinaryFormat: true }));
+    const completed: string[] = [];
+    for await (const { event } of client.analyzeDocumentProgressive({ docId: "lesson", text: sampleText(ALICE), profile: PROFILE, model: MODEL })) {
+      if (event.case === "complete") completed.push(event.value.layers.length + " layers, a document of " + event.value.graph.length + " bytes");
+    }
+    assert.deepEqual(completed, [got[10].step]);
+    assert.equal(got[10].line.slice(8, 26), want[10].line.slice(8, 26));
     const asRows = (es: Printed[]): EventRow[] => es.map((e, i) => ({ seq: e.seq, arrived: `${i} ms`, kind: e.kind, step: e.step, stage: e.stage, wrote: e.wrote, ran: "", doc: "", key: "", cells: new Map() }));
     inStageOrder(asRows(got), "the program's lines");
     inStageOrder(asRows(want), "the lesson's lines");

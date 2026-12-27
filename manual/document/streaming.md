@@ -313,7 +313,8 @@ The [stream program](../examples/stream.rs) reads the book from the
 repository's sample texts, makes the call, and prints a line the moment
 each event arrives. This is one run on a desktop computer with an AMD
 Ryzen 9 9950X3D. Your times will differ, and two steps of one stage may
-change places:
+change places. The document includes the name of the device that made
+the vectors, so even the byte count on the `complete` line can differ.
 
 ```text
 sent alice_in_wonderland.txt: 170566 bytes, profile default-v1, model potion-base-8M
