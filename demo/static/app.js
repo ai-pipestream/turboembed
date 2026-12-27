@@ -33459,7 +33459,7 @@ function timeline(box6, terms) {
   const title = terms.length ? "Baseline: " + terms.join(", ") : "One recorded report";
   const panel = el("div", { class: "search-lesson drift-lesson" }, el("p", { text: title }), line2, scroll2);
   box6.replaceChildren(panel);
-  const walk2 = rowWalk(scroll2, rows6, (i) => {
+  rowWalk(scroll2, rows6, (i) => {
     rows6.forEach((row3, k) => row3.classList.toggle("lit", i === k));
     readIn(line2, i === null ? idle : notes2[i], idle);
   });
@@ -33474,7 +33474,6 @@ function timeline(box6, terms) {
     notes2.push(`Report ${order}. ${value} outside. Terms: ${terms2}.`);
     rows6.push(row3);
     log.append(row3);
-    walk2.rows(rows6);
   };
 }
 async function reports(ctx, request, texts3, add2) {
