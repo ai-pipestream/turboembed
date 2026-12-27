@@ -73,13 +73,15 @@ for (const [name, width, height] of [
   }
 }
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await lesson({ width: 1280, height: 800 }, async (page, { english }) => {
-    const at = await firstScreen(page, english);
-    assert.equal(at.scrollY, 0);
-    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+  test(`the first Run button is on the first screen at ${width} by ${height}`, async () => {
+    await lesson({ width, height }, async (page, { english }) => {
+      const at = await firstScreen(page, english);
+      assert.equal(at.scrollY, 0);
+      assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+    });
   });
-});
+}
 
 test("a run sends the text and the search, both in the block's language", async () => {
   await lesson(DESK, async (page, { english }) => {
@@ -113,11 +115,24 @@ test("the four tables have the stems and stopwords that the server gives without
   });
 });
 
+test("before stemming, the search counts folded words in any order, including stopwords", async () => {
+  await lesson(DESK, async (_page, { english, french }) => {
+    await boxes(french).fill("café");
+    await lineBoxes(french).fill("cafe");
+    await run(french);
+    assert.match((await narrations(french))[0], /before stemming finds 1 of them/);
+    await boxes(english).fill("red train the train");
+    await lineBoxes(english).fill("train the red");
+    await run(english);
+    assert.match((await narrations(english))[0], /before stemming finds 4 of them/);
+  });
+});
+
 test("each story ends with what the lesson says the search finds", async () => {
   await lesson(DESK, async (_page, blocks) => {
     const story = async (block: Locator): Promise<string[]> => (await run(block), narrations(block));
     assert.deepEqual(await story(blocks.english), [
-      "The text has 38 words. A search for “travels” as it is written finds none of them.",
+      "The text has 38 words. A search for “travels” before stemming finds none of them.",
       "17 words are stopwords, such as “the”, “in” and “that”. They are in nearly every text, so finding one says little.",
       "The other 21 words go on in lower case.",
       "The English stemmer cuts endings off. It changes 11 of the 21: “traveller”, for one, becomes “travel”.",
@@ -131,7 +146,7 @@ test("each story ends with what the lesson says the search finds", async () => {
     LESSON.says("*Voyagé*, *voyageait* and *voyage* are filed under `voyag`. *Voyageurs*, the travellers, are not: the French rules stop at `voyageur`.");
     assert.ok((await htmlTable(blocks.french.locator(".st-table"))).some(([stem, words]) => stem === "voyageur" && words === "voyageurs"));
     const finnish = await story(blocks.finnish);
-    assert.equal(finnish[0], "The text has 15 words. A search for “juna” as it is written finds 1 of them.");
+    assert.equal(finnish[0], "The text has 15 words. A search for “juna” before stemming finds 1 of them.");
     assert.equal(finnish.at(-1), "The search takes the same steps and stays “juna”. Now it finds 9 words: juna, junan, junaa, junassa, junasta, junaan, junalla, junalta and junat.");
     LESSON.says("Compared as whole words, *juna* matches 1 of the 15. By its stem it matches 9. The other six are plurals");
     assert.deepEqual((await htmlTable(blocks.finnish.locator(".st-table"))).map((r) => [r[0], r[2]]), [["juna", "9"], ["jun", "6"]]);

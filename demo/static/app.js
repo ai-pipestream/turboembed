@@ -18708,7 +18708,7 @@ function story3(doc2) {
   const changed2 = words4.filter((w) => !w.stop && w.folded !== w.stem).length;
   const shown4 = example(doc2, groups4);
   const frames = [
-    { stage: "text", says: say2`The text has ${count2(words4.length, "word")}. A search for ${quoted2(doc2.query)} as it is written finds ${found3.plain.length ? `${found3.plain.length} of them` : "none of them"}.` },
+    { stage: "text", says: say2`The text has ${count2(words4.length, "word")}. A search for ${quoted2(doc2.query)} before stemming finds ${found3.plain.length ? `${found3.plain.length} of them` : "none of them"}.` },
     { stage: "stopwords", says: stopsSay(doc2, stops3) }
   ];
   if (rest2) {
@@ -18765,7 +18765,7 @@ function stemReads(doc2, stem, of2) {
   const found3 = at7.length === 1 ? say2`1 word of the text has it: ${all}.` : say2`${at7.length} words of the text have it: ${all}.`;
   if (!of2) return say2`The stem ${quoted2(stem)}. ${found3}`;
   const plain5 = doc2.words.filter((w) => w.folded === of2.folded).length;
-  return say2`${quoted2(of2.written)} has the stem ${quoted2(stem)}. ${found3}${at7.length > plain5 ? ` A search for the word as it is written finds ${plain5}.` : ""}`;
+  return say2`${quoted2(of2.written)} has the stem ${quoted2(stem)}. ${found3}${at7.length > plain5 ? ` A search for the word before stemming finds ${plain5}.` : ""}`;
 }
 var times = (all) => all.map((t) => t.times > 1 ? `${t.word} \xD7${t.times}` : t.word).join(", ");
 function rows2(doc2) {

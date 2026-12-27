@@ -259,8 +259,8 @@ fn the_model_is_what_the_lesson_says() {
     says("A simple rule that never looks at the sentence gets 95.0%");
     // The catalog has the totals alone. The record of a head trained on
     // the same words counts the new ones among them, for that head and
-    // for the same rule. Asked through a server, the lesson's own model
-    // gets 76% of them right.
+    // for the same rule.
+    says("A separate training run on the same texts gives a closer look");
     let said = says(
         "it gets three out of four of them right, and the simple rule fewer than two out of three. On all the others \
          the rule is slightly ahead",

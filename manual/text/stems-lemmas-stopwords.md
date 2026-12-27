@@ -1,18 +1,13 @@
 ---
 title: Stemming, lemmas and stopwords
-summary: Make a search for "travels" find "travelled" too. Watch a stemmer and a list of stopwords at work in English, French and Finnish, and a lemma model in English, and see where each one goes wrong.
+summary: Make a search for "travels" find "travelled" too.
 time: 15 min
 ---
 
 # Stemming, lemmas and stopwords
 
-Search the text below for the word *travels* and you find nothing. The
-text says *travel*, *traveller* and *travelled*. Click **Run** to see how
-a search engine finds all three.
-
-You need a workbench.
-[Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. Only the last example on this page needs a model.
+[Start a workbench](../start/first-call.md#start-a-local-workbench)
+and click **Run**. Only the last example needs a model.
 
 ```turbo run stems
 text: Phileas Fogg bet that he could travel around the world in eighty days. No traveller had ever travelled so fast. In London people were betting on him, and every day the papers counted the days of his journey.
@@ -22,11 +17,21 @@ caption: The words of a text lose their endings and are filed under their stems,
 image: figures/stems-travels.webp
 ```
 
+Before stemming, a search for *travels* finds nothing.
+The text says *travel*, *traveller* and *travelled*. How did the
+search find all three?
+
 Use **Back** and **Step** to go through the picture at your own pace.
 The cards at the end are a small search index. Each card has a stem at
 the top, which is what the rules leave of a word, and below it the words
 of the text with that stem. Point at a word to see its stem and what else
 is on its card.
+
+The first frame compares whole words. It ignores capital letters
+and, in some languages, accents. Try *cafe* against *café* with
+**French** selected. Even before stemming, the two match. If you
+enter several words, the picture counts every occurrence of any of
+them, in any order. At this point even words like *the* count.
 
 ## What a stemmer does
 
@@ -166,8 +171,9 @@ You can try these in the first example. Put `Tea is an import, and tea
 is important.` in the text box and search for *import*.
 
 Short words that are written together with the next one can get in the
-way too. The French and Italian rules take the common ones off, so
-*l'éléphant* and *éléphant* both get the stem `eleph`. The Portuguese
+way too. The French rules take the article off, so *l'éléphant*
+and *éléphant* both get the stem `eleph`. The Italian rules do the same
+for *l'elefante* and *elefante*. Their stem is `elef`. The Portuguese
 rules leave them on: *d'água*, "of water", gets the stem `d'agu` and
 *água* gets `agu`, so one doesn't find the other.
 
@@ -229,8 +235,11 @@ marked every word with its part of speech and its lemma. On its test set
 the model gets 95.6% right, punctuation marks included. A simple rule
 that never looks at the sentence gets 95.0%: give every word the edit it
 had most often in the training data, and leave a word you have never seen
-as it is. The model is better on the words that were not in the training
-data: it gets three out of four of them right, and the simple rule fewer
+as it is.
+
+A separate training run on the same texts gives a closer look at
+words missing from the training data. In that run the model was
+better on those words: it gets three out of four of them right, and the simple rule fewer
 than two out of three. On all the others the rule is slightly ahead, so
 some programs look a word up in a list first and ask a model only when it
 isn't there.
@@ -288,7 +297,7 @@ cargo run -p turbo-manual-examples --example stems -- \
 38 words: 17 stopwords, and 21 others with 16 stems
 
 search for "travels"
-  as it is written: nothing
+  before stemming: nothing
   by its stem: travel, traveller, travelled
 
 stem     words

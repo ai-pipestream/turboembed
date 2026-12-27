@@ -112,7 +112,7 @@ async fn each_search_finds_what_the_lesson_says() {
 
     says("*Voyagé*, *voyageait* and *voyage* are filed under `voyag`. *Voyageurs*, the travellers, are not");
     let french = printed(&at, &blocks[1], None).await;
-    let found = "search for \"voyages\"\n  as it is written: nothing\n  by its stem: voyagé, voyageait, voyage";
+    let found = "search for \"voyages\"\n  before stemming: nothing\n  by its stem: voyagé, voyageait, voyage";
     assert_eq!(head(&french), format!("29 words: 13 stopwords, and 16 others with 14 stems\n\n{found}"));
     assert!(
         french.contains("\nvoyageur ") && french.lines().any(|l| l.split_whitespace().eq(["voyageur", "voyageurs"]))
@@ -121,7 +121,7 @@ async fn each_search_finds_what_the_lesson_says() {
     // The search gets the rules of its language too: the English ones leave this word whole.
     let mut other = blocks[1].clone();
     other.iter_mut().filter(|(key, _)| key == "query").for_each(|pair| pair.1 = "voyageait".to_owned());
-    let found = "search for \"voyageait\"\n  as it is written: voyageait\n  by its stem: voyagé, voyageait, voyage";
+    let found = "search for \"voyageait\"\n  before stemming: voyageait\n  by its stem: voyagé, voyageait, voyage";
     assert!(head(&printed(&at, &other, None).await).ends_with(found));
 
     let said = says(
@@ -129,7 +129,7 @@ async fn each_search_finds_what_the_lesson_says() {
          the English list of stopwords either",
     );
     let french = printed(&at, &blocks[1], Some("en")).await;
-    let found = "search for \"voyages\"\n  as it is written: nothing\n  by its stem: voyagé, voyage";
+    let found = "search for \"voyages\"\n  before stemming: nothing\n  by its stem: voyagé, voyage";
     assert_eq!(head(&french), format!("29 words: 0 stopwords, and 29 others with 24 stems\n\n{found}"), "{said}");
     for word in ["il", "ne"] {
         assert!(french.contains(&format!("\n{word} ")), "{said}\n{french}");
@@ -141,7 +141,7 @@ async fn each_search_finds_what_the_lesson_says() {
     assert_eq!(
         finnish,
         "15 words: 0 stopwords, and 15 others with 2 stems\n\n\
-         search for \"juna\"\n  as it is written: juna\n  \
+         search for \"juna\"\n  before stemming: juna\n  \
          by its stem: juna, junan, junaa, junassa, junasta, junaan, junalla, junalta, junat\n\n\
          stem  words\n\
          juna  juna, junan, junaa, junassa, junasta, junaan, junalla, junalta, junat\n\
@@ -154,7 +154,7 @@ async fn each_search_finds_what_the_lesson_says() {
     assert_eq!(
         hamlet,
         "10 words: 9 stopwords, and 1 other with 1 stem\n\n\
-         search for \"to be or not to be\"\n  as it is written: to ×2, be ×2, or, not\n  \
+         search for \"to be or not to be\"\n  before stemming: to ×2, be ×2, or, not\n  \
          by its stem: nothing, because every word of the search is a stopword\n\n\
          stem      words\n\
          question  question\n",
@@ -193,9 +193,8 @@ async fn every_stem_in_the_lesson_is_the_servers() {
     assert_eq!(stems_of(&at, "money", "en").await, ["money"], "{said}");
     let said = says("so *l'éléphant* and *éléphant* both get the stem `eleph`.");
     assert_eq!(stems_of(&at, "l'éléphant éléphant", "fr").await, ["eleph"; 2], "{said}");
-    let said = says("The French and Italian rules take the common ones off,");
-    let [with, without] = stems_of(&at, "l'elefante elefante", "it").await.try_into().unwrap();
-    assert_eq!(with, without, "{said}");
+    let said = says("The Italian rules do the same for *l'elefante* and *elefante*. Their stem is `elef`.");
+    assert_eq!(stems_of(&at, "l'elefante elefante", "it").await, ["elef"; 2], "{said}");
     let said = says("*d'água*, \"of water\", gets the stem `d'agu` and *água* gets `agu`,");
     assert_eq!(stems_of(&at, "d'água água", "pt").await, ["d'agu", "agu"], "{said}");
 
@@ -211,7 +210,7 @@ async fn every_stem_in_the_lesson_is_the_servers() {
     let tea = [("text", "Tea is an import, and tea is important."), ("query", "import")];
     let tea = tea.map(|(key, value)| (key.to_owned(), value.to_owned()));
     let out = printed(&at, &tea, None).await;
-    assert!(head(&out).ends_with("as it is written: import\n  by its stem: import, important"), "{said}\n{out}");
+    assert!(head(&out).ends_with("before stemming: import\n  by its stem: import, important"), "{said}\n{out}");
     server.stop().await;
 }
 
@@ -319,7 +318,7 @@ fn a_printout_counts_the_words_it_lists() {
     assert_eq!(
         stems::printed("the Train", &text, &[word("the", "the", true), word("Train", "train", false)]),
         "7 words: 1 stopword, and 6 others with 3 stems\n\n\
-         search for \"the Train\"\n  as it is written: train\n  by its stem: trains ×2, train\n\n\
+         search for \"the Train\"\n  before stemming: train\n  by its stem: trains ×2, train\n\n\
          stem   words\n\
          train  trains ×2, train\n\
          pari   Paris ×2\n\
@@ -329,7 +328,7 @@ fn a_printout_counts_the_words_it_lists() {
     assert_eq!(
         out,
         "1 word: 0 stopwords, and 1 other with 1 stem\n\n\
-         search for \"bus\"\n  as it is written: nothing\n  by its stem: nothing\n\n\
+         search for \"bus\"\n  before stemming: nothing\n  by its stem: nothing\n\n\
          stem   words\ntrain  Trains\n"
     );
     let out = stems::printed("?!", &text[..1], &[]);

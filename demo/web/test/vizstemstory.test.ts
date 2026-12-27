@@ -70,7 +70,7 @@ test("a search finds the words written the same, or those with the same stem", (
 
 test("the story tells each step with its numbers", () => {
   assert.deepEqual(says(TRAVEL), [
-    "The text has 11 words. A search for “travels” as it is written finds none of them.",
+    "The text has 11 words. A search for “travels” before stemming finds none of them.",
     "4 words are stopwords: “No”, “had” and “did”. They are in nearly every text, so finding one says little.",
     "The other 7 words go on in lower case.",
     "The English stemmer cuts endings off. It changes 4 of the 7: “traveller”, for one, becomes “travel”.",
@@ -82,7 +82,7 @@ test("the story tells each step with its numbers", () => {
 
 test("one of anything is said in the singular", () => {
   assert.deepEqual(says(doc("(the) end", "ends=end")), [
-    "The text has 2 words. A search for “ends” as it is written finds none of them.",
+    "The text has 2 words. A search for “ends” before stemming finds none of them.",
     "1 word is a stopword, “the”. It is in nearly every text, so finding it says little.",
     "One word is left, and it goes on in lower case.",
     "The English stemmer finds no ending to cut off.",
@@ -139,7 +139,7 @@ test("the story says what is missing: no stopwords, no card, nothing left of the
   assert.equal(none[1], "None of the words is on the list of Finnish stopwords.");
   assert.equal(none.at(-1), "The search takes the same steps and stays “auto”. No card has that stem, so it finds nothing.");
   const hamlet = says(doc("(To) (be) question", "(to) (be)"));
-  assert.equal(hamlet[0], "The text has 3 words. A search for “to be” as it is written finds 2 of them.");
+  assert.equal(hamlet[0], "The text has 3 words. A search for “to be” before stemming finds 2 of them.");
   assert.equal(hamlet.at(-1), "Both words of the search are stopwords. With stopwords left out, there is nothing to look for, and the search finds nothing.");
   assert.match(says(doc("(to) (be) question", "(to) (be) (to)")).at(-1) ?? "", /^All 3 words of the search are stopwords\. /);
   assert.equal(says(doc("(to) go", "(to)")).at(-1), "The search is a stopword. With stopwords left out, there is nothing to look for, and the search finds nothing.");
@@ -157,7 +157,7 @@ test("words are named as the text writes them, in small letters where it does so
 });
 
 test("the reading line says what a word's stem brings together", () => {
-  assert.equal(plain(wordReads(TRAVEL, 1)), "“traveller” has the stem “travel”. 3 words of the text have it: traveller, travelled and travel. A search for the word as it is written finds 1.");
+  assert.equal(plain(wordReads(TRAVEL, 1)), "“traveller” has the stem “travel”. 3 words of the text have it: traveller, travelled and travel. A search for the word before stemming finds 1.");
   assert.equal(plain(wordReads(TRAVEL, 4)), "“eighty” has the stem “eighti”. 1 word of the text has it: eighty.");
   assert.equal(plain(wordReads(TRAVEL, 0)), "“No” is on the list of English stopwords. The text has it twice.");
   assert.equal(plain(wordReads(TRAVEL, 2)), "“had” is on the list of English stopwords. The text has it once.");

@@ -148,7 +148,7 @@ export function story(doc: StemDoc): Frame[] {
   const changed = words.filter((w) => !w.stop && w.folded !== w.stem).length;
   const shown = example(doc, groups);
   const frames: Frame[] = [
-    { stage: "text", says: say`The text has ${count(words.length, "word")}. A search for ${quoted(doc.query)} as it is written finds ${found.plain.length ? `${found.plain.length} of them` : "none of them"}.` },
+    { stage: "text", says: say`The text has ${count(words.length, "word")}. A search for ${quoted(doc.query)} before stemming finds ${found.plain.length ? `${found.plain.length} of them` : "none of them"}.` },
     { stage: "stopwords", says: stopsSay(doc, stops) },
   ];
   if (rest) {
@@ -218,7 +218,7 @@ export function stemReads(doc: StemDoc, stem: string, of?: Word): Sentence {
   const found = at.length === 1 ? say`1 word of the text has it: ${all}.` : say`${at.length} words of the text have it: ${all}.`;
   if (!of) return say`The stem ${quoted(stem)}. ${found}`;
   const plain = doc.words.filter((w) => w.folded === of.folded).length;
-  return say`${quoted(of.written)} has the stem ${quoted(stem)}. ${found}${at.length > plain ? ` A search for the word as it is written finds ${plain}.` : ""}`;
+  return say`${quoted(of.written)} has the stem ${quoted(stem)}. ${found}${at.length > plain ? ` A search for the word before stemming finds ${plain}.` : ""}`;
 }
 
 /** A row of the table: a stem, its words with how often each is in the text, and how many words that makes. */
