@@ -73,7 +73,8 @@ For a piece in the passage the table shows its first spelling.
 A piece can be part of a word. The number of hits counts places
 with the same vocabulary number. Here number 100 stands for
 `[UNK]`, a piece the model doesn't know. Several different
-characters can have that number. Point at the row to see them.
+characters can have that number. Try `東京駅と汽車 時間 駅。` and
+point at the row for ID 100. The four hits include two copies of *駅*.
 
 Use the same model on the other
 side of a search. Number 3345 can mean something else in
