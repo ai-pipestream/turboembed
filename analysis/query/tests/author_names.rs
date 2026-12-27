@@ -14,6 +14,21 @@ fn author_price_and_place_have_separate_spans() {
         ("books by Alice and Mary Ann under 20 dollars in Paris", "books Alice Mary Ann", true),
         ("books published by University of London under 20 dollars", "books published University London", false),
         ("books by Jane A Austin under 20 dollars", "books Jane Austin", false),
+        ("books by State University of New York under 20 dollars", "books State University New York", false),
+        ("books by Mary Ann and New York Press under 20 dollars", "books Mary Ann New York Press", false),
+        ("books by Alice Walker and Los Angeles Times under 20 dollars", "books Alice Walker Los Angeles Times", false),
+        ("books by Jane A. Austin under 20 dollars", "books Jane Austin", false),
+        ("books by D. H. Lawrence under 20 dollars", "books D H Lawrence", false),
+        ("books by D.H. Lawrence under 20 dollars", "books D.H Lawrence", false),
+        ("books by J.R.R. Austin under 20 dollars", "books J.R.R Austin", false),
+        ("books by Alice & Mary Ann under 20 dollars in Paris", "books Alice Mary Ann", true),
+        ("books by Alice or Mary Ann under 20 dollars in Paris", "books Alice Mary Ann", true),
+        ("books published by the University of London under 20 dollars", "books published University London", false),
+        ("articles published by The New York Times under 20 dollars", "articles published New York Times", false),
+        ("books by J. London under 20 dollars", "books J London", false),
+        ("books by A Austin under 20 dollars", "books Austin", false),
+        ("books by A J Austin under 20 dollars", "books J Austin", false),
+        ("books by Alice and A Austin under 20 dollars", "books Alice Austin", false),
         ("books by Jane Austin under 20 dollars", "books Jane Austin", false),
     ] {
         let plan = query.analyze(text).unwrap();
@@ -57,6 +72,13 @@ fn location_searches_keep_their_filters() {
         ("books by Alice WITHIN Paris", "Paris", "FR"),
         ("books by Alice near Berlin", "Berlin", "DE"),
         ("books by Alice about Paris", "Paris", "FR"),
+        ("books by Alice. London", "London", "GB"),
+        ("BOOKS BY ALICE ON PARIS", "PARIS", "FR"),
+        ("Books by Alice For London", "London", "GB"),
+        ("Books by Alice Inside London", "London", "GB"),
+        ("books by Alice Throughout London", "London", "GB"),
+        ("BOOKS BY ALICE TOWARDS PARIS", "PARIS", "FR"),
+        ("books by Alice Opposite London", "London", "GB"),
         ("books by Alice, London", "London", "GB"),
         ("books by Alice from New York", "New York", "US"),
     ] {
@@ -70,5 +92,60 @@ fn location_searches_keep_their_filters() {
         assert_eq!(&text[place.value_span.range()], city);
         assert_eq!(plain.filters[0].surface, city);
         assert_eq!(plain.filters[0].kind, FilterKind::Place(raw.clone()));
+    }
+}
+
+#[test]
+fn time_and_range_words_end_a_credit() {
+    use turbo_analysis_layers::Date;
+    let day = Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_reference_date(day).build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_reference_date(day).build().unwrap();
+    for (text, city) in [
+        ("books by Friday London", "London"),
+        ("books by Alice Friday Paris", "Paris"),
+        ("papers by Monday Paris", "Paris"),
+        ("articles by July Paris", "Paris"),
+        ("books by Christmas London", "London"),
+        ("BOOKS BY ALICE TODAY LONDON", "LONDON"),
+        ("BOOKS BY ALICE BETWEEN LONDON AND PARIS", "PARIS"),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        assert_eq!(plan.filters.len(), 2, "{text}");
+        assert_eq!(plain.filters.len(), 2, "{text}");
+        assert_eq!(&text[plan.filters[1].value_span.range()], city);
+        assert_eq!(plain.filters[1].surface, city);
+        assert!(matches!(plan.filters[1].payload, StructuredFilterPayload::Place { .. }));
+        assert!(matches!(plain.filters[1].kind, FilterKind::Place(_)));
+        if text.contains("BETWEEN") {
+            assert_eq!(plain.filters[0].surface, "LONDON");
+        } else {
+            assert!(matches!(plan.filters[0].payload, StructuredFilterPayload::Temporal { .. }));
+        }
+    }
+}
+
+#[test]
+fn articles_follow_each_credit_join() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for join in ["and", "or", "&"] {
+        for (second, terms) in
+            [("The New York Times", "New York Times"), ("the University of London", "University London")]
+        {
+            for (first, first_terms) in [("Alice", "Alice"), ("The Guardian", "Guardian")] {
+                let text = format!("articles published by {first} {join} {second} under 20 dollars");
+                let expected = format!("articles published {first_terms} {terms}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                assert_eq!(plan.free_text, expected, "{text}");
+                assert_eq!(plain.free_text, expected, "{text}");
+                assert_eq!(plan.filters.len(), 1, "{text}");
+                assert_eq!(plain.filters.len(), 1, "{text}");
+                assert_eq!(plain.filters[0].surface, "20 dollars");
+                assert_eq!(plan.filters[0].comparison, QueryComparisonOp::Lt);
+            }
+        }
     }
 }
