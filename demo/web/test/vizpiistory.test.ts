@@ -90,6 +90,9 @@ test("a number that is read in two ways counts twice", () => {
 
 test("what a piece is checked by has its own name", () => {
   const one = (kind: string): string => says(textWith("A 1 here", ["1", kind, "checksum", 5]))[2];
+  assert.equal(says(textWith("12345678Z", ["12345678Z", "es-dni", "checksum", 5]))[2], "The Spanish DNI has a check letter, and it is right.");
+  assert.match(says(textWith("12345678Z or 2", ["12345678Z", "es-dni", "checksum", 5], ["2", "es-nie", "checksum", 5]))[2], /have check letters/);
+  assert.match(says(textWith("1 or 12345678Z", ["1", "card", "checksum", 5], ["12345678Z", "es-dni", "checksum", 5]))[2], /have check characters/);
   assert.equal(one("card"), "The card number has a check digit, and it is right.");
   assert.equal(one("iban"), "The IBAN has two check digits, and they are right.");
   assert.equal(one("btc-address"), "The Bitcoin address has a checksum, and it is right.");

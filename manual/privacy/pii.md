@@ -6,21 +6,11 @@ time: 15 min
 
 # Find, score and mask PII
 
-*The card is 4111 1111 1111 1111. The booking number is 4111 1111 1111
-1112.* Both numbers have 16 digits, and only the last digit is
-different. The first is a card number. The second can't be one. How does
-a program know that?
+Two numbers differ by one digit. Why does the server report just one?
 
-It needs to know before a text goes anywhere: into a log, a search index
-or a prompt for a language model. A name, a phone number or a passport
-number leads to one person. Such data is called **PII**, personally
-identifiable information, and it shouldn't travel further than it has
-to.
-
-You need a workbench.
-[Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. This lesson works without a model. Click **Run** to
-see what the last digit gives away.
+Use made-up data. **Run** sends the original text to the
+[workbench](../start/first-call.md#start-a-local-workbench), even
+when you ask for a mask. You don't need a model.
 
 ```turbo run checks
 text: The card is 4111 1111 1111 1111. The booking number is 4111 1111 1111 1112.
@@ -32,8 +22,13 @@ Each digit moves the hand of its dial. The two hands turn in step, up to
 the very last digit. It takes the first hand to 0 and the second one a
 step too far.
 
-Nobody pays with this card, by the way. It is a number for testing, and
-all the other numbers on this page are test numbers or invented too.
+The first number passes the check. That doesn't tell you whether
+anyone has such a card. This one is a test number.
+
+Before a letter goes into a log, a search index or a prompt, you might
+want to cover a card number, a phone number or a name. Such details can
+identify a person. They are called **PII**, personally identifiable
+information.
 
 ## The check digit
 
@@ -93,7 +88,7 @@ times. The check of a card number lets one in ten through. The server
 also looks at the country and at the length, which is the same for all
 the IBANs of a country.
 
-The DNI has a letter for its check digit. Divide the number by 23, and
+The DNI ends in a check letter. Divide the number by 23, and
 what is left says which one of 23 letters it has to be.
 
 ## A whole letter
@@ -110,7 +105,7 @@ image: figures/pii-letter.webp
 
 The server finds six pieces, and it has three ways to know them:
 
-- **By the check digit.** The sums of the card number and the IBAN are
+- **By the check digits.** The sums of the card number and the IBAN are
   right, so the server needs no words around them. The booking number's
   sum is wrong, and it isn't reported.
 - **By a label.** 123456789 could be anything. The words *passport
@@ -188,7 +183,7 @@ image: figures/pii-mask.webp
 Spaces stay, and so do characters such as + and @. You can still see
 that there was a phone number and an e-mail address, and even how long
 they were. The card keeps its last four digits, as on a receipt: Fogg can
-tell which card it is, and nobody can pay with it. Keep them only where
+tell which card it is. Keep those digits only where
 somebody needs them, because some companies ask for those four digits to
 check who is calling.
 
@@ -200,8 +195,8 @@ talking about, without ever seeing the number. The count starts again
 with every text, so `[CARD-1]` in the next letter can be another card.
 
 For the last frame the page sends the new text to the server once more,
-in a second call. The server finds nothing in it, and the score is 0. Do
-the same in your own program before you pass a text on.
+in a second call. The server finds nothing in it, and the score is 0. But
+the same rules can miss the same piece twice.
 
 ## What the rules miss
 

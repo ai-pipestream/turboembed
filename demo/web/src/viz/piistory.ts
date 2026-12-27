@@ -13,7 +13,7 @@ export interface Span {
   end: number;
 }
 
-/** How the server knows a piece: by its format alone, by a label before it, by its check digit, or by both. */
+/** How the server knows a piece: by its format alone, by a label before it, by a checksum, or by both. */
 export type Tier = "format" | "labelled" | "checksum" | "labelled-checksum";
 
 export interface Found extends Span {
@@ -75,7 +75,12 @@ export const WEIGHTS: Record<Severity, number> = { low: 0.5, medium: 2, high: 5,
 export const LEVELS: readonly (readonly [Level, number])[] = [["medium", 3], ["high", 6], ["critical", 9]];
 
 /** How the server knows a piece, in the words of a table. */
-export const BY: Record<Tier, string> = { format: "format only", labelled: "label", checksum: "check digit", "labelled-checksum": "label and check digit" };
+export function knownBy({ tier, kind }: Found): string {
+  if (tier === "format") return "format only";
+  if (tier === "labelled") return "label";
+  return (tier === "labelled-checksum" ? "label and " : "") + checkOf(kind).replace(/^(a|two) /, "");
+}
+
 
 /** The rows under the text: one for each kind, in the order the text has them. */
 export interface Row {
@@ -140,7 +145,15 @@ function itsCheck(kind: string, right: boolean): string {
 
 /** What is said of the pieces `which`, whose check digits are right. */
 function checksOf(doc: PiiDoc, which: readonly number[]): string {
-  const own = which.length === 1 ? checkOf(doc.found[which[0]].kind) : which.some((i) => checkOf(doc.found[i].kind) === "a checksum") ? "checksums" : "check digits";
+  const checks = which.map((i) => checkOf(doc.found[i].kind));
+  let own = checks[0];
+  if (checks.length > 1) {
+    if (checks.includes("a checksum")) own = "checksums";
+    else if (checks.every((check) => check === "a check letter")) own = "check letters";
+    else if (checks.every((check) => /digits?$/.test(check))) own = "check digits";
+    else own = "check characters";
+  }
+
   return `${upper(theKinds(doc, which))} ${which.length === 1 ? "has" : "have"} ${own}, and ${own.startsWith("a ") ? "it is" : "they are"} right.`;
 }
 const CHECKED: readonly string[] = ["card", "iban", "es-dni"] satisfies Checked[];
@@ -293,7 +306,7 @@ export const MASK_HEADINGS = ["found", "kind", "becomes", "points"] as const;
 export const cells = (doc: PiiDoc, { kind, found, risk }: Row): string[] => [
   found.map((i) => cut(doc.text, doc.found[i])).join(", "),
   kind,
-  [...new Set(found.map((i) => BY[doc.found[i].tier]))].join(", "),
+  [...new Set(found.map((i) => knownBy(doc.found[i])))].join(", "),
   `${risk.severity}, ${WEIGHTS[risk.severity]}`,
   String(Number(risk.weighted.toFixed(2))),
   points(risk.points),

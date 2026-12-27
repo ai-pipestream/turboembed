@@ -72,8 +72,8 @@ export const one = (kind: string): string => of(kind)[1];
 /** `card number` for one of them, `card numbers` for more. */
 export const named = (kind: string, n: number): string => of(kind)[n === 1 ? 1 : 2];
 
-/** What proves a piece of most kinds is one check digit. These have two, a character or a letter in its place, or a checksum that is no digit. */
-const CHECKS: Readonly<Record<string, string>> = { iban: "two check digits", "fr-nir": "two check digits", "no-fodselsnummer": "two check digits", "fi-henkilotunnus": "a check character", "it-codice-fiscale": "a check letter", "br-cpf": "two check digits", "br-cnpj": "two check digits", "btc-address": "a checksum", "eth-address": "a checksum" };
+/** Exceptions to the usual single check digit. */
+const CHECKS: Readonly<Record<string, string>> = { "es-dni": "a check letter", "es-nie": "a check letter", "es-cif": "a check character", vin: "a check character", iban: "two check digits", "fr-nir": "two check digits", "no-fodselsnummer": "two check digits", "fi-henkilotunnus": "a check character", "it-codice-fiscale": "a check letter", "br-cpf": "two check digits", "br-cnpj": "two check digits", "btc-address": "a checksum", "eth-address": "a checksum" };
 
 /** `a check digit`, `two check digits`: what a piece of this kind is checked by. */
 export const checkOf = (kind: string): string => CHECKS[kind] ?? "a check digit";

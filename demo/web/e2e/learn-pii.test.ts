@@ -107,7 +107,7 @@ test("the letter's six pieces are named by how the server knows them, and their 
       [PIECES[0], "phone", "format only", "medium, 2", "0.75", "1.61"],
       [PIECES[1], "email", "format only", "medium, 2", "0.75", "1.61"],
       [PIECES[2], "card", "check digit", "critical, 10", "0.9", "9.26"],
-      [PIECES[3], "iban", "check digit", "high, 5", "0.9", "4.63"],
+      [PIECES[3], "iban", "check digits", "high, 5", "0.9", "4.63"],
       [PIECES[4], "passport-number", "label", "critical, 10", "0.85", "8.88"],
       [PIECES[5], "street-address", "format only", "medium, 2", "0.75", "1.61"],
       ["score", "critical", "27.61"],
@@ -346,7 +346,9 @@ test("an IMEI counts 1, the card and the IBAN count 0.9 with or without a word i
     assert.deepEqual(await row("My IMEI is 490154203237518."), ["490154203237518", "imei", "label and check digit", "medium, 2", "1", "2.00"]);
     LESSON.says("The card and the IBAN count 0.9 with or without a word in front of them.");
     for (const text of ["4111 1111 1111 1111", "card 4111 1111 1111 1111"]) assert.deepEqual(await row(text), ["4111 1111 1111 1111", "card", "check digit", "critical, 10", "0.9", "9.26"], text);
-    for (const text of ["GB82 WEST 1234 5698 7654 32", "IBAN GB82 WEST 1234 5698 7654 32"]) assert.deepEqual(await row(text), ["GB82 WEST 1234 5698 7654 32", "iban", "check digit", "high, 5", "0.9", "4.63"], text);
+    assert.deepEqual((await row("My DNI is 12345678Z.")).slice(0, 3), ["12345678Z", "es-dni", "check letter"]);
+    assert.equal(await letter.locator(".pi-by").innerText(), "check letter");
+    for (const text of ["GB82 WEST 1234 5698 7654 32", "IBAN GB82 WEST 1234 5698 7654 32"]) assert.deepEqual(await row(text), ["GB82 WEST 1234 5698 7654 32", "iban", "check digits", "high, 5", "0.9", "4.63"], text);
     // Here only the word makes a card of the number.
     assert.deepEqual(await row("The card is 490154203237518."), ["490154203237518", "card", "check digit", "critical, 10", "0.9", "9.26"]);
     // An example number that is nobody's (analysis/pii/tests/persons.rs).

@@ -146,13 +146,13 @@ async fn the_letter_is_scored_as_the_lesson_says() {
     let (server, at) = served().await;
     says("the points it adds, which come to 27.61, a critical score.");
     says("The server finds six pieces, and it has three ways to know them:");
-    let whole = "kind             found                        known by     points\n\
-                 phone            +44 20 7946 0958             format only  1.61\n\
-                 email            fogg@example.com             format only  1.61\n\
-                 card             4111 1111 1111 1111          check digit  9.26\n\
-                 iban             GB82 WEST 1234 5698 7654 32  check digit  4.63\n\
-                 passport-number  123456789                    label        8.88\n\
-                 street-address   7 Savile Row                 format only  1.61\n\n\
+    let whole = "kind             found                        known by      points\n\
+                 phone            +44 20 7946 0958             format only   1.61\n\
+                 email            fogg@example.com             format only   1.61\n\
+                 card             4111 1111 1111 1111          check digit   9.26\n\
+                 iban             GB82 WEST 1234 5698 7654 32  check digits  4.63\n\
+                 passport-number  123456789                    label         8.88\n\
+                 street-address   7 Savile Row                 format only   1.61\n\n\
                  score 27.61, critical\n";
     assert_eq!(of(&at, &letter(), "off").await, whole);
     says("(The rows add up to 27.60, because each of them is rounded.)");
@@ -235,6 +235,7 @@ async fn the_points_come_from_the_lessons_formula() {
     assert!((risk.kinds.iter().map(|kind| kind.contribution).sum::<f32>() - risk.score).abs() < 1e-3);
 
     // 2 × log₂(1 + 1) is 2.00, and log₂(1.9) times 10 and 5 is 9.26 and 4.63.
+    assert!(of(&at, "My DNI is 12345678Z.", "off").await.contains("es-dni  12345678Z  check letter"));
     let both = says("For some kinds, such as the IMEI, a label and a right check digit together count 1.");
     let word = says("The card and the IBAN count 0.9 with or without a word in front of them.");
     for (text, row) in [
@@ -242,8 +243,8 @@ async fn the_points_come_from_the_lessons_formula() {
         ("The card is 490154203237518.", "card  490154203237518  check digit  9.26"),
         ("My card is 4111 1111 1111 1111.", "card  4111 1111 1111 1111  check digit  9.26"),
         ("4111 1111 1111 1111", "card  4111 1111 1111 1111  check digit  9.26"),
-        ("My IBAN is GB82 WEST 1234 5698 7654 32.", "iban  GB82 WEST 1234 5698 7654 32  check digit  4.63"),
-        ("GB82 WEST 1234 5698 7654 32", "iban  GB82 WEST 1234 5698 7654 32  check digit  4.63"),
+        ("My IBAN is GB82 WEST 1234 5698 7654 32.", "iban  GB82 WEST 1234 5698 7654 32  check digits  4.63"),
+        ("GB82 WEST 1234 5698 7654 32", "iban  GB82 WEST 1234 5698 7654 32  check digits  4.63"),
     ] {
         let out = of(&at, text, "off").await;
         assert!(out.lines().any(|line| line == row), "{both}\n{word}\n{text}\n{out}");
@@ -538,7 +539,6 @@ fn the_numbers_of_the_test_documents_are_the_projects() {
 /// A setting that cannot be read is refused before any call is made.
 #[tokio::test]
 async fn a_command_that_cannot_run_says_why() {
-    // No server is at this address, and none is asked.
     let nowhere = ("server", "http://127.0.0.1:9");
     let of = |pairs: &[(&str, &str)]| Settings::of(&[&[nowhere], pairs].concat());
     let no_text = "the block has no text: give one or more --text 'line'";
@@ -556,7 +556,6 @@ async fn a_command_that_cannot_run_says_why() {
     assert!(pii::run(&of(&[("text", "a")])).await.is_err());
 
     let (server, at) = served().await;
-    // A text with no such number has an answer too.
     let none = vec![("text".to_owned(), "Call +44 20 7946 0958".to_owned())];
     let out = "No number in the text looks like a card number, an IBAN or a Spanish DNI.\n";
     assert_eq!(printed(&at, "checks", &none).await, out);

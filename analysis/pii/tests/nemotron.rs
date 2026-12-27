@@ -51,6 +51,13 @@ fn all_55_nemotron_types_are_sorted_unique_and_resolve_cleanly() {
     assert_eq!(customs.len(), 39, "39 Nemotron types map to CustomKinds");
     assert_eq!(custom_kinds.len(), 39);
     assert_eq!(nemotron_custom_kinds().len(), 39);
+    let description = format!(
+        "all {} `Nemotron-PII` entity types to `PiiKind` ({} built-ins, {} custom kinds)",
+        NEMOTRON_TYPES.len(),
+        builtins.len(),
+        customs.len()
+    );
+    assert!(include_str!("../../../docs/pii.md").contains(&description), "{description}");
 
     for kind in kinds {
         custom_kinds.check(kind).unwrap();

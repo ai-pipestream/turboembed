@@ -1,7 +1,7 @@
 //! The run block `checks` as a program: a text through the step of
 //! `AnalyzeDocumentProgressive` that finds PII. For each number with the
 //! form of a card number, an IBAN or a Spanish DNI it prints what the
-//! server calls it and the sum behind its check digit.
+//! server calls it and the sum behind its check character.
 
 use std::ops::Range;
 
@@ -54,7 +54,7 @@ fn called(text: &str, place: &Range<usize>, found: &[Found]) -> String {
 }
 
 /// The printout: two lines for each number, what the server calls it and
-/// how its check digit comes out.
+/// how its check character comes out.
 pub fn printed(text: &str, checks: &[Check], found: &[Found]) -> String {
     let lines = checks.iter().map(|Check { kind, place, counted, result, passes }| {
         let known = called(text, place, found);
