@@ -558,9 +558,13 @@ Explicit flags replace the corresponding defaults. For example,
 Giving `--model`, `--config` or `--bundle-dir` replaces both Potion
 entries. An explicit list of `--workbench-allow` methods replaces the
 preset list. If you specify a directory, the server uses that directory
-for the corresponding files. The preset ignores environment defaults
-for configuration files, models, bundle discovery, catalog index,
-store, data and prefetch.
+for the corresponding files. Of the server settings in the
+environment, the preset keeps only bearer tokens, TLS and workbench
+credentials, message and stream limits, HTTP and metrics listeners,
+the PII output limit and the recorded policy requirement. It ignores
+deployment settings such as stores, model lists, Drive sign-in, release
+grants, document sinks and trace exporters. To load your own table of
+currency rates, pass `--exchange-rates` explicitly.
 
 Choose **Learn** in the workbench header, then **Your first call**.
 You'll compare two sentences, change one and see how the score changes.

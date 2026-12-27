@@ -7,6 +7,32 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::Args;
 use crate::catalog::by_id;
 
+// Start with no deployment stores, exporters or release grants. Inherit
+// access controls and check all additional listeners for loopback.
+pub(super) fn inherit(key: &str) -> bool {
+    use super::*;
+    matches!(
+        key,
+        ENV_BEARER_TOKENS
+            | ENV_ADMIN_BEARER_TOKENS
+            | ENV_TLS_CERT
+            | ENV_TLS_KEY
+            | ENV_TLS_CLIENT_CA
+            | ENV_WORKBENCH_TOKEN
+            | ENV_WORKBENCH_TOKEN_FILE
+            | ENV_WORKBENCH_SERVER_TLS_CA
+            | ENV_WORKBENCH_SERVER_TLS_CERT
+            | ENV_WORKBENCH_SERVER_TLS_KEY
+            | ENV_WORKBENCH_SERVER_TLS_NAME
+            | ENV_HTTP_LISTEN
+            | ENV_METRICS_LISTEN
+            | ENV_PII_OUTPUT_ALLOW
+            | ENV_PII_REQUIRE_RECORDED_POLICY
+            | ENV_MAX_MESSAGE_BYTES
+            | ENV_MAX_STREAM_BYTES
+    )
+}
+
 const WRITES: &[&str] = &[
     "/turbo.result.v1.AnalysisService/LoadBundle",
     "/turbo.search.v1.TurboSearchService/CreateIndex",
@@ -208,5 +234,31 @@ mod tests {
         })
         .unwrap();
         assert!(a.catalog_data.is_none() && a.config_file.is_none() && !a.catalog_prefetch);
+    }
+
+    #[test]
+    fn lessons_do_not_inherit_writers_or_exporters() {
+        use super::super::*;
+        let a = Args::parse_with(["--learn".into()], |key| match key {
+            ENV_ONTOLOGY_TRAINER_DIR | ENV_EXCHANGE_RATES | ENV_WORKBENCH_MANUAL_DIR => Some("outside".into()),
+            ENV_ONTOLOGY_TRAINER_SINK | ENV_SINK_DOCUMENTS => Some("true".into()),
+            ENV_SINK_ENDPOINT | "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" => Some("http://127.0.0.1:9005".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(a.ontology, OntologyConfig::default());
+        assert!(a.sink.is_none() && a.otlp.is_none() && a.exchange_rates.is_none());
+        let explicit = args("--learn --ontology-trainer-dir chosen --exchange-rates rates.csv");
+        assert_eq!(explicit.ontology.dir, Some("chosen".into()));
+        assert_eq!(explicit.exchange_rates, Some("rates.csv".into()));
+    }
+
+    #[test]
+    fn lessons_still_check_listeners_and_access_controls() {
+        use super::super::*;
+        for name in [ENV_HTTP_LISTEN, ENV_METRICS_LISTEN, ENV_TLS_CLIENT_CA, ENV_PII_REQUIRE_RECORDED_POLICY] {
+            let why = Args::parse_with(["--learn".into()], |key| (key == name).then(|| "0.0.0.0:9999".into()));
+            assert!(why.is_err(), "{name}");
+        }
     }
 }

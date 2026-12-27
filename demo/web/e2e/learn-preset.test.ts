@@ -46,6 +46,7 @@ test("the local lesson preset runs the comparison and offers the CPU exercises",
       assert.deepEqual(off, extra.get(path) ?? [], path);
       if (off.length) seen.add(path);
       if (path === "start/first-call") {
+        assert.match(await page.locator("body").innerText(), /turbo-kserve -- --learn/);
         await blocks.first().locator("button.turbo-run").click();
         const matrix = await blocks.first().locator("table.turbo-matrix").innerText();
         assert.match(matrix, /0\.400/);

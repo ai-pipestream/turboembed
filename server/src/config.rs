@@ -365,28 +365,8 @@ impl Args {
         }
         #[cfg(not(feature = "full"))]
         lite::refuse_env(&env)?;
-        // A local lesson must not load the deployment's models or write
-        // to its store. Explicit flags still go through the usual parser.
         #[cfg(feature = "workbench")]
-        let env = |key: &str| {
-            if learn.is_some()
-                && matches!(
-                    key,
-                    ENV_CONFIG
-                        | ENV_MODELS
-                        | ENV_BUNDLE_DIR
-                        | ENV_BUNDLE_DEVICE
-                        | ENV_CATALOG_DATA
-                        | ENV_CATALOG_STORE
-                        | ENV_CATALOG_INDEX
-                        | ENV_CATALOG_PREFETCH
-                )
-            {
-                None
-            } else {
-                env(key)
-            }
-        };
+        let env = |key: &str| if learn.is_some() && !learn::inherit(key) { None } else { env(key) };
         let from_env = |slot: Option<String>, k: &str| slot.or_else(|| env(k).filter(|v| !v.is_empty()));
         if listen.is_none()
             && let Some(v) = env(ENV_LISTEN).filter(|v| !v.is_empty())

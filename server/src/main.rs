@@ -268,7 +268,13 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let drive = match turbo_kserve::catalog::DriveSignIn::from_vars(|k| std::env::var(k).ok()) {
+    let drive = match turbo_kserve::catalog::DriveSignIn::from_vars(|k| {
+        #[cfg(feature = "workbench")]
+        if args.learn.is_some() {
+            return None;
+        }
+        std::env::var(k).ok()
+    }) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("turbo-kserve: {e}");
