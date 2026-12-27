@@ -18,7 +18,7 @@ test("without MiniLM the cuts and both sets of scores remain readable", async ()
     const find = await openLesson(page, process.env.TURBO_E2E_URL!, path, 1);
     const block = find("pooled");
     assert.equal(await block.getAttribute("data-turbo-live"), "off");
-    assert.match(await block.innerText(), /all-minilm-l6-v2/);
+    assert.match(await block.innerText(), /Follow Setting up below to import MiniLM/);
     assert.ok(await block.locator("img").evaluate((e) => (e as HTMLImageElement).naturalWidth > 0));
     assert.deepEqual(errors, []);
   } finally {

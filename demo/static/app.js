@@ -32526,7 +32526,9 @@ function compared(items, together4, separate) {
 }
 var pooled = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
-  off: cutOff,
+  off(settings, ctx) {
+    return cutOff(settings, ctx) ? "This comparison needs all-minilm-l6-v2. Follow Setting up below to import MiniLM and start the workbench." : "";
+  },
   lead: true,
   picks: cutPicks,
   request(settings, ctx) {
