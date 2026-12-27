@@ -237,6 +237,14 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     for (let n = 0; n < count; n++) {
       const name = `run ${await blocks.nth(n).getAttribute("data-turbo-name")}, block ${n + 1}`;
       const answer = blocks.nth(n).locator(".turbo-answer");
+      // The first two pictures are live. This server has no GLiNER model for the third.
+      if (path === "entities/three-ways" && n === 2) {
+        const block = blocks.nth(n);
+        assert.ok(await block.locator("button.turbo-run").isDisabled());
+        assert.match(await block.locator(".turbo-off").innerText(), /GLiNER.*terms.*turbo:gliner/);
+        assert.equal(await block.locator("img").count(), 1);
+        continue;
+      }
       // A block for a GPU is off on this server. It draws what another block of its lesson draws without one, and that is tapped.
       if ((await blocks.nth(n).locator(".turbo-off").allTextContents()).join().includes("This server is built for the CPU alone.")) continue;
       // The optional model runs in learn-salience.test.ts under its own terms.

@@ -144,10 +144,11 @@ mod stems;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/lemmas.rs"]
 mod lemmas;
-// Run against a server in `tests/trees.rs`; here for its settings.
+// Run against a server in `tests/entities.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/entities.rs"]
 mod entities;
+// Run against a server in `tests/trees.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/parse.rs"]
 mod parse;
