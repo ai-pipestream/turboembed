@@ -11,6 +11,9 @@ fn author_price_and_place_have_separate_spans() {
         ("books by Mary Ann under 20 dollars in Paris", "books Mary Ann", true),
         ("books by Alice Walker under 20 dollars", "books Alice Walker", false),
         ("books by Paris Press under 20 dollars", "books Paris Press", false),
+        ("books by Alice and Mary Ann under 20 dollars in Paris", "books Alice Mary Ann", true),
+        ("books published by University of London under 20 dollars", "books published University London", false),
+        ("books by Jane A Austin under 20 dollars", "books Jane Austin", false),
         ("books by Jane Austin under 20 dollars", "books Jane Austin", false),
     ] {
         let plan = query.analyze(text).unwrap();
@@ -50,6 +53,8 @@ fn location_searches_keep_their_filters() {
         ("books in Mary, Turkmenistan", "Mary", "TM"),
         ("hotels by Paris", "Paris", "FR"),
         ("books by Alice in London", "London", "GB"),
+        ("books by Alice Within London", "London", "GB"),
+        ("books by Alice WITHIN Paris", "Paris", "FR"),
         ("books by Alice near Berlin", "Berlin", "DE"),
         ("books by Alice about Paris", "Paris", "FR"),
         ("books by Alice, London", "London", "GB"),

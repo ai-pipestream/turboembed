@@ -60,9 +60,17 @@ fn in_credit(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
                 .and_then(previous)
                 .is_some_and(|cue| CREDITS.iter().any(|credit| cue.eq_ignore_ascii_case(credit)));
         }
+        // Permit an internal connector in "Alice and Mary" or "University
+        // of London". A capital A between name words can be an initial.
+        if (word.eq_ignore_ascii_case("and") || word.eq_ignore_ascii_case("of") || word == "A")
+            && at > 0
+            && previous(at - 1).is_some_and(|w| w.starts_with(char::is_uppercase) && !w.eq_ignore_ascii_case("by"))
+        {
+            continue;
+        }
         if !word.starts_with(char::is_uppercase)
             || !word.chars().all(char::is_alphabetic)
-            || with_lowercase(word, |w| is_loc_preposition(w) || matches!(w, "about" | "outside" | "around"))
+            || with_lowercase(word, |w| is_loc_preposition(w) || matches!(w, "about" | "outside" | "around" | "within"))
         {
             break;
         }
@@ -84,7 +92,7 @@ impl<G: Gazetteer> GazetteerCandidateAnnotator<G> {
         let min_lowercase_population = 50_000u64;
         let h = turbo_analysis::Fnv1a::new()
             .str(std::any::type_name::<G>())
-            .str("author-credits")
+            .str("author-credits-v2")
             .u64(min_lowercase_population)
             .u64(gazetteer.fingerprint())
             .finish();
