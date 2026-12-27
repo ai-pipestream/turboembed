@@ -198,3 +198,7 @@ turbo-zoo = { path = "../../analysis/zoo", default-features = false }
 [[example]]
 name = "widths"
 path = "../../manual/examples/widths.rs"
+
+[[example]]
+name = "pooled"
+path = "../../manual/examples/pooled.rs"

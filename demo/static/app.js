@@ -5007,8 +5007,8 @@ function anyIs(any, descOrTypeName) {
     return false;
   }
   const want = typeof descOrTypeName == "string" ? descOrTypeName : descOrTypeName.typeName;
-  const got = typeUrlToName(any.typeUrl);
-  return want === got;
+  const got2 = typeUrlToName(any.typeUrl);
+  return want === got2;
 }
 function anyUnpack(any, registryOrMessageDesc) {
   if (any.typeUrl === "") {
@@ -9497,9 +9497,9 @@ async function run() {
   const ac = new AbortController();
   running2 = ac;
   const note6 = $("analyze-note");
-  const steps2 = $("analyze-steps");
+  const steps3 = $("analyze-steps");
   const layersBox = $("analyze-layers");
-  steps2.replaceChildren();
+  steps3.replaceChildren();
   layersBox.replaceChildren();
   $("analyze-window").replaceChildren();
   $("analyze-export-out").replaceChildren();
@@ -9559,11 +9559,11 @@ async function run() {
       const ms2 = (performance.now() - t0).toFixed(1);
       const e = ev.event;
       if (e.case === "started") {
-        steps2.append(el("li", { class: "muted", text: `started: ${e.value.stepIds.join(" \u2192 ")}` }));
+        steps3.append(el("li", { class: "muted", text: `started: ${e.value.stepIds.join(" \u2192 ")}` }));
       } else if (e.case === "layersReady") {
         const b = e.value;
         for (const l of b.layers) layers.set(`${l.layer}#${l.instance}`, l);
-        steps2.append(
+        steps3.append(
           el(
             "li",
             {},
@@ -9578,7 +9578,7 @@ async function run() {
       } else if (e.case === "stepFailed") {
         const f = e.value;
         failure3 ||= f.failure?.message || f.stepId;
-        steps2.append(
+        steps3.append(
           el("li", { class: "error", text: `${f.stepId} failed: ${f.failure?.message ?? ""}; skipped ${f.skippedDependents.join(", ") || "nothing"}` })
         );
       } else if (e.case === "complete") {
@@ -9587,7 +9587,7 @@ async function run() {
         source2 = e.value.sourceText;
         for (const l of e.value.layers) layers.set(`${l.layer}#${l.instance}`, l);
         layersBox.replaceChildren(layerRows(layers));
-        steps2.append(el("li", { class: "muted", text: `complete at ${ms2} ms, ${graph2.length} graph bytes` }));
+        steps3.append(el("li", { class: "muted", text: `complete at ${ms2} ms, ${graph2.length} graph bytes` }));
       }
     }
     if (failure3) say(note6, failure3, "error");
@@ -11180,8 +11180,8 @@ function nc(licence) {
 function nonCommercial(e) {
   return nc(e.licence) || e.trainedOn.some((s2) => nc(s2.licence));
 }
-function mismatch(f, got, sha256) {
-  if (BigInt(got) !== f.size) return `${f.path}: ${got} bytes arrived, the catalog lists ${f.size}`;
+function mismatch(f, got2, sha256) {
+  if (BigInt(got2) !== f.size) return `${f.path}: ${got2} bytes arrived, the catalog lists ${f.size}`;
   if (sha256 !== f.sha256) return `${f.path}: the bytes have SHA-256 ${sha256}, the catalog lists ${f.sha256}`;
   return "";
 }
@@ -11190,16 +11190,16 @@ function mismatch(f, got, sha256) {
 async function download2(e, f, status3, signal) {
   const parts3 = [];
   const hash = new Sha256();
-  let got = 0;
+  let got2 = 0;
   for await (const m of catalog.readModelFile({ artifactId: e.id, path: f.path, sha256: f.sha256 }, { signal })) {
     if (m.frame.case !== "data") continue;
     const bytes4 = new Uint8Array(m.frame.value);
     parts3.push(bytes4);
     hash.update(bytes4);
-    got += bytes4.length;
-    status3.textContent = `${e.id}/${f.path}: ${size(got)} of ${size(f.size)}`;
+    got2 += bytes4.length;
+    status3.textContent = `${e.id}/${f.path}: ${size(got2)} of ${size(f.size)}`;
   }
-  const wrong = mismatch(f, got, hash.hex());
+  const wrong = mismatch(f, got2, hash.hex());
   if (wrong) throw new Error(wrong);
   const url = URL.createObjectURL(new Blob(parts3, { type: "application/octet-stream" }));
   const a2 = document.createElement("a");
@@ -11590,9 +11590,9 @@ async function train(ev) {
     stopTraining();
     const ac = new AbortController();
     trainingRun = ac;
-    const steps2 = $("train-steps");
+    const steps3 = $("train-steps");
     const progress = bar(0, 1);
-    steps2.replaceChildren();
+    steps3.replaceChildren();
     $("train-progress").replaceChildren(progress);
     say($("train-note"), "Training\u2026", "busy");
     const t0 = performance.now();
@@ -11619,14 +11619,14 @@ async function train(ev) {
             p.quality ? `top-1 ${p.quality.staticTop1.toFixed(3)} (teacher ${p.quality.baseTop1.toFixed(3)}), rho ${p.quality.similaritySpearman.toFixed(3)}` : ""
           ].filter(Boolean);
           const line2 = el("li", {}, el("span", { class: "badge", text: ms2 }), ` ${TrainStage[p.stage]}${facts2.length ? `: ${facts2.join(", ")}` : ""}`);
-          if (p.stage === last4 && steps2.lastElementChild) steps2.lastElementChild.replaceWith(line2);
-          else steps2.append(line2);
+          if (p.stage === last4 && steps3.lastElementChild) steps3.lastElementChild.replaceWith(line2);
+          else steps3.append(line2);
           last4 = p.stage;
         } else if (u.update.case === "trained") {
           const t = u.update.value;
           progress.value = progress.max;
           const refused3 = t.refusedTerms.map((r) => `${r.term} (${r.reason})`).join(", ");
-          steps2.append(el("li", {}, el("span", { class: "badge", text: ms2 }), ` trained ${t.model?.name ?? ""}: ${t.model?.dims ?? 0} dims, ${t.model?.vocabSize ?? 0} words${t.addedTerms.length ? `, added ${t.addedTerms.join(" ")}` : ""}${refused3 ? `; refused ${refused3}` : ""}`));
+          steps3.append(el("li", {}, el("span", { class: "badge", text: ms2 }), ` trained ${t.model?.name ?? ""}: ${t.model?.dims ?? 0} dims, ${t.model?.vocabSize ?? 0} words${t.addedTerms.length ? `, added ${t.addedTerms.join(" ")}` : ""}${refused3 ? `; refused ${refused3}` : ""}`));
         }
       }
       await Promise.all([loadTraining(), refresh()]);
@@ -11825,10 +11825,10 @@ function similarityMatrix(m, link2) {
     if (!g) return;
     const css = getComputedStyle(document.documentElement);
     const [from2, to2] = [css.getPropertyValue("--seq-from"), css.getPropertyValue("--seq-to")];
-    const steps2 = Array.from({ length: 64 }, (_, i) => mix(from2, to2, i / 63));
+    const steps3 = Array.from({ length: 64 }, (_, i) => mix(from2, to2, i / 63));
     for (let a2 = 0; a2 < n3; a2++) {
       for (let b = 0; b < n3; b++) {
-        g.fillStyle = steps2[a2 === b ? 63 : Math.round(63 * share(cosineAt(m.upper, n3, a2, b), lo, hi))];
+        g.fillStyle = steps3[a2 === b ? 63 : Math.round(63 * share(cosineAt(m.upper, n3, a2, b), lo, hi))];
         g.fillRect(b * px, a2 * px, px, px);
       }
     }
@@ -12406,7 +12406,7 @@ async function render5() {
   const text = input("projection-query").value.trim();
   const out = $("projection-query-out");
   try {
-    const got = await answer(
+    const got2 = await answer(
       {
         graph: d.graph,
         offsets: 1 /* UTF16 */,
@@ -12421,17 +12421,17 @@ async function render5() {
       text
     );
     if (!mine()) return;
-    const r = got.r;
+    const r = got2.r;
     seen = { r, text: d.source, graph: d.graph };
     pairs = r.pairwise ? { items: r.pairwise.items, upper: r.pairwise.cosines } : null;
-    unpaired = got.noMatrix === void 0 ? null : explain(got.noMatrix).text;
+    unpaired = got2.noMatrix === void 0 ? null : explain(got2.noMatrix).text;
     clearTimeout(typed);
     const edited = input("projection-query").value.trim() !== text;
     spot = text && !edited ? placed(r, text) : null;
     show2(r, d.source);
     if (edited) await ask();
     else if (spot) say(out, `Embedded by ${spot.model} as a query and placed among the chunks.`);
-    else if (got.noQuery !== void 0) out.replaceChildren(failed(explain(got.noQuery)));
+    else if (got2.noQuery !== void 0) out.replaceChildren(failed(explain(got2.noQuery)));
     else if (text) await ask();
     else out.replaceChildren();
   } catch (e) {
@@ -13241,7 +13241,7 @@ async function fetchArtifact(id, signal) {
   const note6 = $("vocab-note");
   const parts3 = [];
   let name = id;
-  let got = 0;
+  let got2 = 0;
   try {
     for await (const c of vocabulary.downloadVocabulary({ artifactId: id }, { signal })) {
       const f = c.frame;
@@ -13249,12 +13249,12 @@ async function fetchArtifact(id, signal) {
       else if (f.case === "vocabulary") name = `${id}.vocabulary`;
       else if (f.case === "data") {
         parts3.push(f.value);
-        got += f.value.length;
-        say(note6, `Downloading ${name}: ${size(got)}\u2026`, "busy");
+        got2 += f.value.length;
+        say(note6, `Downloading ${name}: ${size(got2)}\u2026`, "busy");
       }
     }
     download(name, parts3, "application/octet-stream");
-    say(note6, `Downloaded ${name}, ${size(got)}.`);
+    say(note6, `Downloaded ${name}, ${size(got2)}.`);
   } catch (e) {
     say(note6, explain(e));
   }
@@ -14563,7 +14563,7 @@ var circle = (box6, settings) => {
     g.addEventListener("pointercancel", release);
     g.addEventListener("keydown", (e) => {
       const by = e.shiftKey ? 1 : 5;
-      const steps2 = {
+      const steps3 = {
         ArrowRight: (d) => d + by,
         ArrowUp: (d) => d + by,
         ArrowLeft: (d) => d - by,
@@ -14571,7 +14571,7 @@ var circle = (box6, settings) => {
         Home: () => 0,
         End: () => 180
       };
-      const step2 = steps2[e.key];
+      const step2 = steps3[e.key];
       if (!step2 || i >= angles.length) return;
       e.preventDefault();
       glide2?.stop();
@@ -15477,27 +15477,27 @@ var SCORED = {
 };
 var sentences = (n3) => `${grouped(n3)} ${n3 === 1 ? "sentence" : "sentences"}`;
 var same2 = (top) => top === 1 ? say2`the same sentence` : say2`the same ${top} sentences`;
-function candidatesSay(top, got, candidates) {
+function candidatesSay(top, got2, candidates) {
   const take2 = candidates > top ? say2`The search now takes ${candidates} candidates instead of ${top}.` : say2`The search takes only the ${candidates === 1 ? "candidate" : `${candidates} candidates`} it answers with.`;
-  if (got < top) return say2`${take2} ${got} of the ${top} ${got === 1 ? "is" : "are"} among them.`;
+  if (got2 < top) return say2`${take2} ${got2} of the ${top} ${got2 === 1 ? "is" : "are"} among them.`;
   return top === 1 ? say2`${take2} It is the right one.` : say2`${take2} ${top === 2 ? "Both" : say2`All ${top}`} are among them.`;
 }
 function saysAt(doc2, s2, step2, candidates) {
   const top = topOf(doc2);
-  const got = found2(doc2, s2, step2, candidates);
+  const got2 = found2(doc2, s2, step2, candidates);
   const { index } = sizes(doc2);
   switch (step2) {
     case "float32":
       if (top === 1) return say2`The float32 vector of 1 sentence takes ${grouped(index.float32)} bytes. The list has nothing but that sentence.`;
       return say2`The float32 vectors of ${sentences(doc2.sentences.length)} take ${grouped(index.float32)} bytes. The list has the ${top} nearest to the query.`;
     case "int8":
-      return say2`As int8, each number takes one byte instead of four. The search ${got === top ? say2`still finds ${same2(top)}` : say2`finds ${got} of the ${top}`}.`;
+      return say2`As int8, each number takes one byte instead of four. The search ${got2 === top ? say2`still finds ${same2(top)}` : say2`finds ${got2} of the ${top}`}.`;
     case "binary":
-      return say2`As binary, each number takes one bit. Only the grin is left, and the search ${got === top ? say2`still finds ${same2(top)}` : say2`finds ${got} of the ${top}`}.`;
+      return say2`As binary, each number takes one bit. Only the grin is left, and the search ${got2 === top ? say2`still finds ${same2(top)}` : say2`finds ${got2} of the ${top}`}.`;
     case "candidates":
-      return candidatesSay(top, got, candidates);
+      return candidatesSay(top, got2, candidates);
     case "rescored":
-      return say2`Rescoring compares the ${candidates === 1 ? "1 candidate again by its float32 vector" : `${candidates} candidates again by their float32 vectors`}, and finds ${got === top ? same2(top) : say2`${got} of the ${top}`}.`;
+      return say2`Rescoring compares the ${candidates === 1 ? "1 candidate again by its float32 vector" : `${candidates} candidates again by their float32 vectors`}, and finds ${got2 === top ? same2(top) : say2`${got2} of the ${top}`}.`;
   }
 }
 function saysLater(doc2, most2) {
@@ -15533,11 +15533,11 @@ function board(doc2, s2, candidates) {
 var recall2 = (of2, top) => (Math.round(100 * of2.reduce((a2, b) => a2 + b, 0) / (of2.length * top)) / 100).toFixed(2);
 function recallRows(doc2, candidates) {
   const top = topOf(doc2);
-  const steps2 = ["int8", "binary", "rescored"];
-  const counts3 = doc2.searches.map((s2) => steps2.map((step2) => found2(doc2, s2, step2, candidates)));
+  const steps3 = ["int8", "binary", "rescored"];
+  const counts3 = doc2.searches.map((s2) => steps3.map((step2) => found2(doc2, s2, step2, candidates)));
   return {
     rows: doc2.searches.map((s2, k) => [s2.query, ...counts3[k].map((n3) => recall2([n3], top))]),
-    average: counts3.length > 1 ? ["average", ...steps2.map((_, j) => recall2(counts3.map((c) => c[j]), top))] : null
+    average: counts3.length > 1 ? ["average", ...steps3.map((_, j) => recall2(counts3.map((c) => c[j]), top))] : null
   };
 }
 function nearestRows(doc2, s2) {
@@ -17027,17 +17027,17 @@ function viewDoc(event2) {
   };
   if (find2(0).len !== sourceBytes.length || find2(last4).len !== textBytes.length) throw new Error("the answer's mapping does not fit its texts");
   const made8 = typed2.views;
-  const steps2 = [];
+  const steps3 = [];
   for (let v = find2(last4); v.parent !== void 0; v = find2(v.parent)) {
-    steps2.unshift({ view: v.view, instance: v.instance, annotator: made8[v.view]?.annotator ?? "", edits: v.edits.length, bytes: v.len });
-    if (steps2.length > views2.length) throw new Error("the views of the answer do not form a tree");
+    steps3.unshift({ view: v.view, instance: v.instance, annotator: made8[v.view]?.annotator ?? "", edits: v.edits.length, bytes: v.len });
+    if (steps3.length > views2.length) throw new Error("the views of the answer do not form a tree");
   }
   const words4 = annotationsOf(typed2, "turbo:tokens").map((a2) => {
     const lower = spanOf(a2);
     const upper3 = mapSpan(views2, last4, 0, lower);
     return { text: cut2(textBytes, lower), lower, upper: upper3, sent: cut2(sourceBytes, upper3) };
   });
-  return { source: source2, text, views: views2, last: last4, steps: steps2, marks: marks(views2, 0, last4), words: words4 };
+  return { source: source2, text, views: views2, last: last4, steps: steps3, marks: marks(views2, 0, last4), words: words4 };
 }
 
 // demo/web/src/learn/runs/blocks.ts
@@ -17632,8 +17632,8 @@ function globe(label, reduced) {
   const circles = (crowd) => {
     const list7 = stage.rings ?? [];
     const reader = rotate([-view[0], -view[1], -view[2], view[3]], [0, 0, 1]);
-    const steps2 = 96;
-    const turns2 = Array.from({ length: steps2 + 1 }, (_, i) => i / steps2 * Math.PI * 2);
+    const steps3 = 96;
+    const turns2 = Array.from({ length: steps3 + 1 }, (_, i) => i / steps3 * Math.PI * 2);
     for (const r of list7) {
       const node = ringNode(r);
       node.g.style.opacity = n(r.opacity);
@@ -17790,9 +17790,9 @@ function globe(label, reduced) {
   const arc2 = (a2, b, drawn3) => {
     const out = ["", ""];
     let last4 = -1;
-    const steps2 = 28;
-    for (let i = 0; i <= steps2; i++) {
-      const p = project2(slerp(a2, b, drawn3 * i / steps2));
+    const steps3 = 28;
+    for (let i = 0; i <= steps3; i++) {
+      const p = project2(slerp(a2, b, drawn3 * i / steps3));
       const side = p.z >= 0 ? 0 : 1;
       out[side] += `${side === last4 ? "L" : "M"} ${n(p.x)} ${n(p.y)} `;
       if (last4 >= 0 && side !== last4) out[last4] += `L ${n(p.x)} ${n(p.y)} `;
@@ -18283,8 +18283,8 @@ function luhn(marks2) {
     const twice = Number(m.written) * 2;
     return { ...m, twice, counts: String(twice > 9 ? twice - 9 : twice) };
   });
-  const steps2 = read.map((m, i) => ({ mark: i, value: sum3 += Number(m.counts), turned: sum3 }));
-  return { marks: read, steps: steps2, result: sum3 };
+  const steps3 = read.map((m, i) => ({ mark: i, value: sum3 += Number(m.counts), turned: sum3 }));
+  return { marks: read, steps: steps3, result: sum3 };
 }
 function divided(marks2, order, by) {
   let [left, turned] = [0, 0];
@@ -18310,15 +18310,15 @@ function check2(text, num2, found3, hits = []) {
   if (num2.kind === "iban") {
     const read2 = marks2.map((m) => ({ ...m, counts: String(Number.parseInt(m.written, 36)) }));
     const order = [...inOrder.slice(4), ...inOrder.slice(0, 4)];
-    const steps3 = divided(read2, order, 97);
-    const ends3 = steps3[steps3.length - 1].value;
-    return { ...num2, written: written3, marks: read2, order, steps: steps3, around: 97, result: ends3, ends: ends3, wants: 1, passes: ends3 === 1, found: found3, others };
+    const steps4 = divided(read2, order, 97);
+    const ends3 = steps4[steps4.length - 1].value;
+    return { ...num2, written: written3, marks: read2, order, steps: steps4, around: 97, result: ends3, ends: ends3, wants: 1, passes: ends3 === 1, found: found3, others };
   }
   const read = marks2.map((m, i) => i < 8 ? m : { ...m, counts: "" });
-  const steps2 = divided(read, inOrder.slice(0, 8), 23);
-  const ends2 = steps2[steps2.length - 1].value;
+  const steps3 = divided(read, inOrder.slice(0, 8), 23);
+  const ends2 = steps3[steps3.length - 1].value;
   const wants = DNI_LETTERS.indexOf(marks2[8].written);
-  return { ...num2, written: written3, marks: read, order: inOrder, steps: steps2, around: 23, result: ends2, ends: ends2, wants, passes: ends2 === wants, found: found3, others };
+  return { ...num2, written: written3, marks: read, order: inOrder, steps: steps3, around: 23, result: ends2, ends: ends2, wants, passes: ends2 === wants, found: found3, others };
 }
 var KINDS4 = ["card", "iban", "es-dni"];
 var isNum = (h) => KINDS4.includes(h.kind);
@@ -18907,12 +18907,12 @@ function checkDial(text, checks2) {
   let turning = [];
   const moves = wordMoves();
   const rest2 = ({ check: check3, dial: its, stage }, num2) => {
-    const { steps: steps2 } = check3;
+    const { steps: steps3 } = check3;
     if (focus?.num === num2 && focus.mark !== null) {
       const { turned, value } = handAt(check3, focus.mark);
       return its.set(turned, 0, String(value));
     }
-    const end2 = steps2[steps2.length - 1];
+    const end2 = steps3[steps3.length - 1];
     if (ORDER2.indexOf(stage) < ORDER2.indexOf("turned")) return its.set(0, 0, "");
     its.set(end2.turned, stage === "told" && !check3.passes ? (check3.ends - check3.wants + check3.around) % check3.around : 0, String(check3.result));
   };
@@ -18926,13 +18926,13 @@ function checkDial(text, checks2) {
   };
   const turn3 = (row3, num2, ms2) => {
     const { check: check3, tiles, dial: its } = row3;
-    const { steps: steps2 } = check3;
+    const { steps: steps3 } = check3;
     const flight = ms2 * FLIGHT;
-    const each3 = (ms2 - flight) / steps2.length;
+    const each3 = (ms2 - flight) / steps3.length;
     const to2 = its.root.getBoundingClientRect();
     const field3 = root.getBoundingClientRect();
-    steps2.forEach((s2, k) => {
-      if (k > 0 && steps2[k - 1].mark === s2.mark) return;
+    steps3.forEach((s2, k) => {
+      if (k > 0 && steps3[k - 1].mark === s2.mark) return;
       const tile = tiles[s2.mark];
       const from2 = check3.kind === "es-dni" ? tile.querySelector(".cd-written") : tile.querySelector(".cd-counts");
       const box6 = from2.getBoundingClientRect();
@@ -18949,12 +18949,12 @@ function checkDial(text, checks2) {
     turning.push(
       move(ms2, (share5) => {
         const time = (share5 * ms2 - flight) / each3;
-        const k = Math.min(steps2.length - 1, Math.floor(time));
+        const k = Math.min(steps3.length - 1, Math.floor(time));
         if (time <= 0) return its.set(0, 0, "0");
-        const [last4, now] = [k > 0 ? steps2[k - 1].turned : 0, steps2[k].turned];
+        const [last4, now] = [k > 0 ? steps3[k - 1].turned : 0, steps3[k].turned];
         const way = Math.min(1, time - k);
         const hand = last4 + (now - last4) * (1 - (1 - way) ** 3);
-        its.set(hand, Math.min(hand, check3.around * 0.3) * Math.min(1, (1 - share5) * 6), String(steps2[k].value));
+        its.set(hand, Math.min(hand, check3.around * 0.3) * Math.min(1, (1 - share5) * 6), String(steps3[k].value));
       }, () => root.isConnected, () => {
         turning = [];
         rest2(row3, num2);
@@ -20059,8 +20059,8 @@ function compare(sent5, back) {
   if (sent5.length !== back.length) return { total: sent5.length, compared: Math.min(sent5.length, n3 + 1), differs: n3 };
   return { total: sent5.length, compared: n3, differs: null };
 }
-function countLine(c, compared2 = c.compared) {
-  return `${group(compared2)} of ${group(c.total)} bytes compared`;
+function countLine(c, compared3 = c.compared) {
+  return `${group(compared3)} of ${group(c.total)} bytes compared`;
 }
 function verdict(c) {
   return c.differs === null ? "the same, byte for byte" : `byte ${c.differs} differs`;
@@ -24764,8 +24764,8 @@ function layer(typed2, id) {
 function valueDoc(typed2) {
   const annotations = [];
   for (const c of LAYER_ORDER) {
-    const got = layer(typed2, LAYER_OF[c]).map(annotationOf).filter((r) => r !== null && r.value.case === c);
-    annotations.push(...got.sort((a2, b) => a2.start - b.start || b.end - a2.end));
+    const got2 = layer(typed2, LAYER_OF[c]).map(annotationOf).filter((r) => r !== null && r.value.case === c);
+    annotations.push(...got2.sort((a2, b) => a2.start - b.start || b.end - a2.end));
   }
   const dated = layer(typed2, DATE_LAYER).find((a2) => a2.value.case === "documentDate");
   let date = null;
@@ -27459,8 +27459,8 @@ var models9 = recipe({
     const acceptances = catalog3 && await read("ListLicenceAcceptances", () => calls.listLicenceAcceptances({}, with_), answers.agreements);
     const capabilities2 = await read("Capabilities", () => analysis2.capabilities({}, with_), (r) => answers.capabilities(r.bundles.length));
     const text = settled2.get(request)?.sample ?? "";
-    const steps2 = create(AnalyzePipelineRequestSchema, { docId: "lesson", text, steps: BUILT_IN_STEPS, typedResult: { view: 0, offsets: 0 /* UTF8 */ } });
-    const found3 = await read("AnalyzeDocumentProgressive", async () => foundIn3(typedOf(await analyzed(steps2, ctx))), answers.sample);
+    const steps3 = create(AnalyzePipelineRequestSchema, { docId: "lesson", text, steps: BUILT_IN_STEPS, typedResult: { view: 0, offsets: 0 /* UTF8 */ } });
+    const found3 = await read("AnalyzeDocumentProgressive", async () => foundIn3(typedOf(await analyzed(steps3, ctx))), answers.sample);
     const answer3 = catalog3 ?? create(ListModelCatalogResponseSchema);
     alongside.set(answer3, { catalog: catalog3, acceptances, capabilities: capabilities2, found: found3 });
     return answer3;
@@ -29690,15 +29690,15 @@ init_turbo_typed_annotations_pb();
 var NORMALIZE = "turbo:normalize";
 var MOST_STEPS = 8;
 function stepsOf2(settings) {
-  const steps2 = settings.all("step");
-  if (!steps2.length) throw new Error("there is no step: write one or more in the box, such as turbo:normalize:nfkc");
-  const other = steps2.find((s2) => s2 !== NORMALIZE && !s2.startsWith(`${NORMALIZE}:`));
+  const steps3 = settings.all("step");
+  if (!steps3.length) throw new Error("there is no step: write one or more in the box, such as turbo:normalize:nfkc");
+  const other = steps3.find((s2) => s2 !== NORMALIZE && !s2.startsWith(`${NORMALIZE}:`));
   if (other !== void 0) throw new Error(`"${other}" is not a normalization step. Their names start with ${NORMALIZE}, as in ${NORMALIZE}:nfkc`);
-  if (steps2.length > MOST_STEPS) throw new Error(`there are ${steps2.length} steps, and a call takes at most ${MOST_STEPS} normalization steps`);
-  return steps2;
+  if (steps3.length > MOST_STEPS) throw new Error(`there are ${steps3.length} steps, and a call takes at most ${MOST_STEPS} normalization steps`);
+  return steps3;
 }
-function normRequest(text, steps2) {
-  return create(AnalyzePipelineRequestSchema, { docId: "lesson", text, steps: [...steps2], typedResult: { view: steps2.length, offsets: 0 /* UTF8 */ } });
+function normRequest(text, steps3) {
+  return create(AnalyzePipelineRequestSchema, { docId: "lesson", text, steps: [...steps3], typedResult: { view: steps3.length, offsets: 0 /* UTF8 */ } });
 }
 function viewTexts(graph2) {
   const views2 = walkGraph(graph2).parts?.find((p) => p.name === "views")?.parts ?? [];
@@ -29708,13 +29708,13 @@ function viewTexts(graph2) {
     return spanDecoder.decode(graph2.subarray(text.at + 5, text.at + text.len));
   });
 }
-function normalizedOf(event2, steps2) {
+function normalizedOf(event2, steps3) {
   const mapping = typedOf(event2).mapping?.payload;
   if (mapping?.case !== "inline") throw new Error("the answer has no mapping between its views");
   const texts3 = viewTexts(finalOf(event2).graph);
-  if (texts3.length !== steps2.length + 1) throw new Error(`${steps2.length} steps were asked for, and the answer has ${texts3.length - 1} views`);
+  if (texts3.length !== steps3.length + 1) throw new Error(`${steps3.length} steps were asked for, and the answer has ${texts3.length - 1} views`);
   const edits2 = texts3.map((_, k) => decode(mapping.value.views.find((v) => v.view === k)?.edits ?? []));
-  return { steps: [...steps2], texts: texts3, edits: edits2.slice(1) };
+  return { steps: [...steps3], texts: texts3, edits: edits2.slice(1) };
 }
 
 // demo/web/src/learn/steptext.ts
@@ -31329,11 +31329,11 @@ var entities = recipe({
   request(settings, ctx) {
     const which = step(settings);
     const model4 = which === RULES ? "" : settings.one("model") ?? models11(settings, ctx)[0];
-    const steps2 = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", ...which === OPEN3 ? ["turbo:subwords"] : [], which];
+    const steps3 = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", ...which === OPEN3 ? ["turbo:subwords"] : [], which];
     const labels3 = (settings.one("labels") ?? "").split(",").map((label) => label.trim());
     if (which === OPEN3 && labels3.some((label) => !label)) throw new Error("Give a label on each side of a comma.");
     const openSpan = which === OPEN3 ? { labels: labels3, threshold: 0.5 } : void 0;
-    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: steps2, model: model4, openSpan, typedResult: { offsets: 1 /* UTF16 */ } });
+    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: steps3, model: model4, openSpan, typedResult: { offsets: 1 /* UTF16 */ } });
   },
   call: (request, ctx) => analyzed(request, ctx),
   draw(box6, answer3, request) {
@@ -31396,7 +31396,7 @@ function rootOf(words4) {
   if (roots.length !== 1) return null;
   const all = words4.every((_, i) => {
     let at7 = i;
-    for (let steps2 = 0; at7 !== null && steps2 <= words4.length; steps2++) at7 = words4[at7]?.head;
+    for (let steps3 = 0; at7 !== null && steps3 <= words4.length; steps3++) at7 = words4[at7]?.head;
     return at7 === null;
   });
   return all ? roots[0] : null;
@@ -32293,8 +32293,8 @@ function piiText(doc2) {
     if (!its.length) return () => 0;
     const end2 = its[its.length - 1];
     const way = end2.from + end2.right - end2.left;
-    const steps2 = its.flatMap((l) => [0, l.right - l.left].map((along) => ({ transform: `translate(${l.left + along}px, ${l.top}px)`, opacity: 1, offset: (l.from + along) / way })));
-    moves.animate(scan, steps2, { duration: ms2, fill: "none" });
+    const steps3 = its.flatMap((l) => [0, l.right - l.left].map((along) => ({ transform: `translate(${l.left + along}px, ${l.top}px)`, opacity: 1, offset: (l.from + along) / way })));
+    moves.animate(scan, steps3, { duration: ms2, fill: "none" });
     return (piece2) => {
       const all2 = piece2.querySelectorAll(".pi-word");
       const last4 = all2[all2.length - 1] ?? piece2;
@@ -32500,6 +32500,100 @@ function figure19(doc2) {
   );
 }
 
+// demo/web/src/learn/runs/pooled.ts
+init_dom();
+init_turbo_analysis_pb();
+var steps2 = ["turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo:structure-boundaries", "turbo:subwords", "turbo:chunker", "turbo:chunk-vectors"];
+var got = /* @__PURE__ */ new WeakMap();
+function compared(items, together4, separate) {
+  const n3 = items.length;
+  if (together4.length !== n3 * (n3 - 1) / 2 || separate.length !== n3 || !together4.every(Number.isFinite)) {
+    throw new Error("The server did not return all the pairs.");
+  }
+  if (separate.some((v) => !v.every(Number.isFinite) || v.length !== separate[0].length || v.every((x) => x === 0))) {
+    throw new Error("Each chunk needs a finite, nonzero vector.");
+  }
+  const pairs3 = [];
+  for (let a2 = 0; a2 < n3; a2++) {
+    for (let b = a2 + 1; b < n3; b++) {
+      pairs3.push({ a: a2, b, together: together4[pairs3.length], apart: cosine(separate[a2], separate[b]) });
+    }
+  }
+  return pairs3;
+}
+var pooled = recipe({
+  method: AnalysisService.method.analyzeDocumentProgressive,
+  off: cutOff,
+  lead: true,
+  picks: cutPicks,
+  request(settings, ctx) {
+    const request = cutRequest(settings, ctx);
+    request.profile = "";
+    request.steps = [...steps2];
+    request.typedResult.chunkText = true;
+    return request;
+  },
+  async call(request, ctx) {
+    const event2 = await analyzed(request, ctx);
+    const typed2 = typedOf(event2);
+    const pieces5 = annotationsOf(typed2, "turbo:subwords").length;
+    const chunks = [];
+    const items = [];
+    for (const [i, annotation] of annotationsOf(typed2, "turbo:chunks").entries()) {
+      if (annotation.value.case !== "chunk") throw new Error("Expected a chunk.");
+      const c = annotation.value.value;
+      if (c.level !== 0) continue;
+      if (c.overBudget || !c.text) throw new Error("Shorten the sentences to fit the chunk budget.");
+      chunks.push(c);
+      items.push(i);
+    }
+    if (items.length < 2 || items.length > 8) throw new Error("Use a document that makes two to eight chunks.");
+    const bundle = ctx.served?.bundles.find((b) => b.name === request.model);
+    if (!bundle || request.model !== "all-minilm-l6-v2" || pieces5 + 2 > bundle.contextLimit) {
+      throw new Error("Use all-minilm-l6-v2 and a document that fits in one window.");
+    }
+    const { pairwise } = await ctx.clients.analysis.projectChunks({ graph: finalOf(event2).graph, pairwise: { level: 0 } }, { signal: ctx.signal });
+    if (!pairwise || pairwise.items.length !== items.length || items.some((item2, i) => item2 !== pairwise.items[i])) {
+      throw new Error("Each chunk needs a nonzero vector.");
+    }
+    const separate = await embedded(request.model, chunks.map((c) => c.text), ctx);
+    got.set(event2, { chunks, pieces: pieces5, pairs: compared(items, pairwise.cosines, separate) });
+    return event2;
+  },
+  draw(box6, event2, request, ctx) {
+    const result2 = got.get(event2);
+    if (!result2) throw new Error("The comparison needs the live replies.");
+    const { pieces: pieces5, chunks, pairs: pairs3 } = result2;
+    const idle = "Point at a pair or walk the rows with the arrow keys to see the chunks.";
+    const reading5 = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
+    const blocks3 = chunks.map((c, i) => el("li", {}, el("strong", { text: String(i + 1) }), " ", c.text));
+    const rows6 = pairs3.map((p) => el(
+      "tr",
+      {},
+      el("th", { scope: "row", text: `${p.a + 1} and ${p.b + 1}` }),
+      ...[p.together, p.apart].map((score) => el("td", { class: "cell", text: score.toFixed(4), style: `background-color:rgba(65,157,161,${Math.max(0, score) * 0.32})` }))
+    ));
+    const head2 = el("thead", {}, el("tr", {}, ["Chunks", "Together", "Apart"].map((text) => el("th", { scope: "col", text }))));
+    const matrix2 = el("table", { class: "turbo-matrix", "aria-label": "Cosines of chunk pairs" }, head2, el("tbody", {}, rows6));
+    const scroll2 = el("div", { class: "turbo-scroll", tabindex: "0", role: "region", "aria-label": "Chunk pairs" }, matrix2);
+    rowWalk(scroll2, rows6, (k) => {
+      const p = k === null ? null : pairs3[k];
+      blocks3.forEach((b, i) => b.classList.toggle("paired", i === p?.a || i === p?.b));
+      rows6.forEach((r, i) => r.classList.toggle("lit", i === k));
+      readIn(reading5, p ? `Chunks ${p.a + 1} and ${p.b + 1}. Together ${p.together.toFixed(4)}, apart ${p.apart.toFixed(4)}.` : idle, idle);
+    });
+    const model4 = [request.model, where(ctx.served, request.model)].filter(Boolean).join(" on ");
+    box6.replaceChildren(el(
+      "div",
+      { class: "pooled-result" },
+      el("p", { class: "turbo-note", text: `${model4}. ${pieces5} pieces in one window, ${chunks.length} chunks.` }),
+      el("ol", { class: "pooled-cuts" }, blocks3),
+      reading5,
+      scroll2
+    ));
+  }
+});
+
 // demo/web/src/learn/runs/quantize.ts
 init_dom();
 init_open_inference_grpc_pb();
@@ -32545,11 +32639,11 @@ function follows(d, samples2) {
       back: say2`Read back, ${d.code} stands for that one value, ${f4(d.back)}. ${error2}`
     };
   }
-  const steps2 = `The range is divided into ${STEPS6} steps, numbered from ${LOWEST} up.`;
+  const steps3 = `The range is divided into ${STEPS6} steps, numbered from ${LOWEST} up.`;
   const inside4 = d.side === "inside";
   return {
     range: say2`${take2} In the ${grouped(samples2)} calibration sentences its lowest value is ${f4(d.low)} and its highest is ${f4(d.high)}. That is its range.`,
-    code: inside4 ? say2`${steps2} ${f4(d.value)} is in step ${d.code}, and that number is its int8 code.` : say2`${steps2} ${f4(d.value)} is ${d.side} all of them, so its int8 code is ${d.code}.`,
+    code: inside4 ? say2`${steps3} ${f4(d.value)} is in step ${d.code}, and that number is its int8 code.` : say2`${steps3} ${f4(d.value)} is ${d.side} all of them, so its int8 code is ${d.code}.`,
     back: say2`Read back, ${d.code} stands for ${inside4 ? "the middle of its step, " : ""}${f4(d.back)}. ${error2}`
   };
 }
@@ -33385,16 +33479,16 @@ var recall3 = recipe({
     return answers2[0];
   },
   draw(box6, answer3, request, ctx) {
-    const [want, got] = [asked6.get(request), came3.get(answer3)];
-    if (!want || !got) throw new Error("this answer has the first call's vectors alone");
+    const [want, got2] = [asked6.get(request), came3.get(answer3)];
+    if (!want || !got2) throw new Error("this answer has the first call's vectors alone");
     const doc2 = {
       title: sampleTitle(want.file),
-      sentences: got.sentences,
-      dim: got.forms.float32[0].length,
-      calibrated: got.calibration.at.length,
-      searches: searchesOf(want.queries, got.sentences.length, got.forms, got.calibration.ranges)
+      sentences: got2.sentences,
+      dim: got2.forms.float32[0].length,
+      calibrated: got2.calibration.at.length,
+      searches: searchesOf(want.queries, got2.sentences.length, got2.forms, got2.calibration.ranges)
     };
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note5(doc2, request.modelName, where(ctx.served, request.modelName)) + (got.truncated ? " Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit." : "") }), figure21(doc2, want.candidates));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note5(doc2, request.modelName, where(ctx.served, request.modelName)) + (got2.truncated ? " Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit." : "") }), figure21(doc2, want.candidates));
   }
 });
 var figures13 = 0;
@@ -33576,11 +33670,11 @@ function startSays(s2, i, n3, max) {
 function walkSays(s2, n3) {
   const head2 = "Now read the table from the front.";
   if (s2.pieces.length === 1) return `${head2} The best chunk from sentence 1 runs to the end of the text, so the text is not split, as on the server. ${s2.total} is the lowest total cost there is.`;
-  const steps2 = s2.pieces.slice(0, 6).map((p, k) => {
+  const steps3 = s2.pieces.slice(0, 6).map((p, k) => {
     const to2 = p.end === n3 ? "at the end of the text" : `after ${p.end}`;
     return k === 0 ? `The best chunk from sentence ${p.start + 1} ends ${to2}` : `from ${p.start + 1} ${to2}`;
   });
-  const list7 = s2.pieces.length > 6 ? `${steps2.join(", ")}, and so on to the end of the text` : `${steps2.slice(0, -1).join(", ")}, and ${steps2[steps2.length - 1]}`;
+  const list7 = s2.pieces.length > 6 ? `${steps3.join(", ")}, and so on to the end of the text` : `${steps3.slice(0, -1).join(", ")}, and ${steps3[steps3.length - 1]}`;
   return `${head2} ${list7}. Those are the server's chunks, and ${s2.total} is the lowest total cost there is.`;
 }
 function overLong(s2) {
@@ -33888,7 +33982,7 @@ function solveFigure(doc2, s2) {
     const { lane: lane2, rowH, bandH, cellY, w } = lay;
     const r = s2.rows[i];
     const count7 = r.tries.length;
-    const steps2 = [];
+    const steps3 = [];
     const lines2 = s("g", { class: "lines" });
     const bands = s("g", { class: "bands" });
     tries.replaceChildren(lines2, bands);
@@ -33927,7 +34021,7 @@ function solveFigure(doc2, s2) {
         lit.set(t.end, (lit.get(t.end) ?? false) || kept5);
       }
       const a2 = 0.08 + k * each3;
-      steps2.push((tt) => {
+      steps3.push((tt) => {
         const u = part4(tt, a2, a2 + 0.3);
         band.setAttribute("width", n(Math.max(0, (x1 - x0) * settle4(u))));
         g.style.opacity = n(settle4(u * 2));
@@ -33947,18 +34041,18 @@ function solveFigure(doc2, s2) {
       if (lit.has(j)) c.g.classList.add(lit.get(j) ? "source-kept" : "source");
     });
     rowName.textContent = `candidate chunks from sentence ${i + 1}`;
-    return steps2;
+    return steps3;
   }
   function drawFinal() {
     if (!lay) return [];
     const { lane: lane2, cellY } = lay;
     final.replaceChildren();
     const { bands, marks: marks2 } = drawChunks(final, lane2, chosen, TRY_TOP, cellY - 3);
-    const steps2 = [];
+    const steps3 = [];
     const each3 = Math.min(0.16, 0.6 / chosen.length);
     bands.forEach((b, k) => {
       const a2 = 0.05 + k * each3;
-      steps2.push((t) => {
+      steps3.push((t) => {
         const u = part4(t, a2, a2 + 0.3);
         b.style.opacity = n(settle4(u));
         b.style.transform = `translateY(${n((1 - settle4(u)) * -10)}px)`;
@@ -33967,7 +34061,7 @@ function solveFigure(doc2, s2) {
     marks2.forEach((m, k) => {
       m.setAttribute("pathLength", "1");
       const a2 = 0.05 + (k + 1) * each3;
-      steps2.push((t) => {
+      steps3.push((t) => {
         const u = part4(t, a2, a2 + 0.25);
         m.style.strokeDashoffset = n(1 - smooth3(u));
         m.style.opacity = u > 0 ? "1" : "0";
@@ -33983,32 +34077,32 @@ function solveFigure(doc2, s2) {
       const hop = s("path", { class: c.end < n3 ? "hop" : "hop last", d, pathLength: 1 });
       hops.append(hop);
       const at7 = 0.05 + k * each3;
-      steps2.push((t) => {
+      steps3.push((t) => {
         const u = part4(t, at7 + 0.1, at7 + 0.35);
         hop.style.strokeDashoffset = n(1 - smooth3(u));
         hop.style.opacity = u > 0 ? "1" : "0";
       });
     });
     rowName.textContent = "the chosen chunks";
-    return steps2;
+    return steps3;
   }
   function draw2(f, ms2, from2) {
     moving?.stop();
     if (!root) build(box6.clientWidth || 660);
-    const steps2 = [];
+    const steps3 = [];
     const ended = f.kind === "walk" || f.kind === "count";
     const wasEnded = from2 !== null && (from2.kind === "walk" || from2.kind === "count");
     if (cursor?.kind === "try" && (from2 === null || from2 !== f)) cursor = null;
     if (f.kind === "start") {
       final.replaceChildren();
-      steps2.push(...drawTries(f.start));
+      steps3.push(...drawTries(f.start));
       if (lay) show4(lay.lane.x[f.start], lay.lane.w[f.start]);
     } else {
       tries.replaceChildren();
       cells8.forEach((c) => c.g.classList.remove("source", "source-kept"));
       if (ended) {
         const fresh2 = drawFinal();
-        if (!wasEnded) steps2.push(...fresh2);
+        if (!wasEnded) steps3.push(...fresh2);
         else fresh2.forEach((step2) => step2(1));
       } else {
         final.replaceChildren();
@@ -34016,8 +34110,8 @@ function solveFigure(doc2, s2) {
       }
     }
     const grow = (t) => fillCells(f, part4(t, 0.72, 1), ended ? part4(t, 0.3, 0.6) : 0);
-    steps2.push(grow);
-    moving = move(ms2, (t) => steps2.forEach((step2) => step2(t)), () => box6.isConnected);
+    steps3.push(grow);
+    moving = move(ms2, (t) => steps3.forEach((step2) => step2(t)), () => box6.isConnected);
     drawCursor();
     read();
   }
@@ -34085,11 +34179,11 @@ function cutsLine(s2) {
   return `Split after ${cuts2.length === 1 ? "sentence" : "sentences"} ${listed10(cuts2)}: total cost ${s2.total}.`;
 }
 function countLine2(s2, ways) {
-  const compared2 = `${s2.priced} candidate ${s2.priced === 1 ? "chunk" : "chunks"} compared.`;
+  const compared3 = `${s2.priced} candidate ${s2.priced === 1 ? "chunk" : "chunks"} compared.`;
   const within3 = withinWords(s2);
-  if (ways === 1n) return `${compared2} One way to split the text ${within3}.`;
+  if (ways === 1n) return `${compared3} One way to split the text ${within3}.`;
   const count7 = ways > 1000000000000n ? "More than a million million" : grouped4(ways);
-  return `${compared2} ${count7} ways to split the text ${within3}.`;
+  return `${compared3} ${count7} ways to split the text ${within3}.`;
 }
 var solveRun = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
@@ -36241,7 +36335,7 @@ function piled(at7) {
 }
 var RACE_MS = 2600;
 var rounds = (doc2) => doc2.copies[0].ms.length;
-function compared(doc2, copy2) {
+function compared2(doc2, copy2) {
   const { before: before2, after: after2, same: same6, sure } = versus(doc2, copy2);
   const [first3, other, n3] = [code(doc2.copies[0].name), code(doc2.copies[copy2].name), rounds(doc2)];
   if (same6 === n3) return say2`${other} and ${first3} took the same time in all ${String(n3)} rounds, as far as this browser's clock can tell. No round had a winner.`;
@@ -36262,7 +36356,7 @@ function story17(doc2) {
     { stage: "race", says: say2`Round 1${slowest > 0 && slowest < RACE_MS / 2 ? `, slowed down about ${roughly(RACE_MS / slowest)} times` : ""}: ${back}.` },
     ...n3 > 1 ? [{ stage: "rest", says: say2`Then ${words3(n3 - 1)} more ${n3 === 2 ? "round" : "rounds"}. Each round trip is a dot, and the further right it is, the longer the trip took.` }] : [],
     { stage: "median", says: ["The bar marks the median. Sort the times and take the middle one, or average the middle pair."] },
-    ...copies.slice(1).map((_, i) => ({ stage: "versus", copy: i + 1, says: compared(doc2, i + 1) }))
+    ...copies.slice(1).map((_, i) => ({ stage: "versus", copy: i + 1, says: compared2(doc2, i + 1) }))
   ];
 }
 function reads6(doc2, focus) {
@@ -36547,8 +36641,8 @@ async function trips({ names: names3, text, rounds: rounds2 }, first3, ctx) {
   const ms2 = names3.map(() => new Array(rounds2).fill(0));
   for (let round = 0; round < rounds2; round++) {
     for (const i of turns(names3, round)) {
-      const got = await infer(requests[i], ctx, (took2) => ms2[i][round] = clocked(took2));
-      if (i === 0 && round === 0) answer3 = got;
+      const got2 = await infer(requests[i], ctx, (took2) => ms2[i][round] = clocked(took2));
+      if (i === 0 && round === 0) answer3 = got2;
     }
   }
   if (!answer3) throw new Error("there was no call");
@@ -37337,8 +37431,8 @@ function changesOf(doc2) {
 }
 function kindsOf2(changes) {
   const out = [];
-  const steps2 = [...new Set(changes.map((c) => c.step))].sort((a2, b) => a2 - b);
-  for (const step2 of steps2) for (const c of changes) if (c.step === step2 && !out.includes(c.kind)) out.push(c.kind);
+  const steps3 = [...new Set(changes.map((c) => c.step))].sort((a2, b) => a2 - b);
+  for (const step2 of steps3) for (const c of changes) if (c.step === step2 && !out.includes(c.kind)) out.push(c.kind);
   return out;
 }
 var stepOf2 = (kind, changes) => Math.min(...changes.filter((c) => c.kind === kind).map((c) => c.step));
@@ -37684,7 +37778,7 @@ function viewText(doc2, changes) {
     if (m) return { mark: Number(m.dataset.mark) };
     return null;
   };
-  const steps2 = walk(doc2);
+  const steps3 = walk(doc2);
   const same6 = (a2, b) => a2 === null || b === null ? a2 === b : "word" in a2 ? "word" in b && a2.word === b.word : "mark" in b && a2.mark === b.mark;
   for (const [side, body2] of [
     ["upper", upperText],
@@ -37704,18 +37798,18 @@ function viewText(doc2, changes) {
       if (f) tell(f, "pick");
     });
     body2.addEventListener("keydown", (e) => {
-      const total = steps2.length;
+      const total = steps3.length;
       if (e.key === "Escape") {
         e.preventDefault();
         tell(null, "pick");
         return;
       }
       if (!total) return;
-      const now = steps2.findIndex((f) => same6(f, lit));
+      const now = steps3.findIndex((f) => same6(f, lit));
       const keys = { ArrowRight: now + 1, ArrowLeft: now < 0 ? 0 : now - 1, Home: 0, End: total - 1 };
       if (!(e.key in keys)) return;
       e.preventDefault();
-      const next = steps2[Math.min(total - 1, Math.max(0, keys[e.key]))];
+      const next = steps3[Math.min(total - 1, Math.max(0, keys[e.key]))];
       tell(next, "pick");
       elementOf(side, next)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     });
@@ -38241,8 +38335,8 @@ var widths = recipe({
     const short3 = await ask3(docs, false, 256);
     const [question] = await ask3([query], true, 256);
     const mean2 = await ask3(docs, false, 768, true);
-    const [pooled] = await ask3([query], true, 768, true);
-    const columns = [passages.map((v) => cosine(plain5, v)), passages.map((v) => cosine(prompted, v)), short3.map((v) => cosine(question, v)), mean2.map((v) => cosine(pooled, v))];
+    const [pooled2] = await ask3([query], true, 768, true);
+    const columns = [passages.map((v) => cosine(plain5, v)), passages.map((v) => cosine(prompted, v)), short3.map((v) => cosine(question, v)), mean2.map((v) => cosine(pooled2, v))];
     results.set(answer3, { prefix: prefix2, columns });
     return answer3;
   },
@@ -38291,7 +38385,7 @@ var widths = recipe({
 });
 
 // demo/web/src/learn/registry.ts
-var RUNS = { blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, quantize, recall: recall3, roundtrip, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
+var RUNS = { blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, roundtrip, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
 var FIGURES = { "centroid-circle": circle };
 
 // demo/web/src/learn/boot.ts

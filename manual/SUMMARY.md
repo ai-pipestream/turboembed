@@ -26,7 +26,7 @@
 # Chunking
 
 - [Chunking as an exact optimization](chunking/exact-cuts.md)
-- [Single-pass chunk vectors]()
+- [Single-pass chunk vectors](chunking/single-pass-vectors.md)
 - [Chunk levels and the document map]()
 
 # Understanding a document

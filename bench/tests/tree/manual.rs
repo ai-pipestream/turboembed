@@ -266,6 +266,8 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
     let builder = |name: &str| {
         if name == "snowflake-arctic-embed-m-v1.5" {
             ("scripts/lesson-widths.sh".to_owned(), "bash scripts/lesson-widths.sh".to_owned())
+        } else if name == "all-minilm-l6-v2" {
+            ("scripts/lesson-pooled.sh".to_owned(), "bash scripts/lesson-pooled.sh".to_owned())
         } else {
             (format!("bundle/recipes/potion/{name}.json"), format!("make minishlab/{name}"))
         }
@@ -297,6 +299,9 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
             "a change to {name}'s recipe does not start the browser run:\n{trigger}"
         );
     }
+    // MiniLM's import uses the pinned files in the recipe as well as the script.
+    assert!(workflow.contains("hashFiles('bundle/recipes/all-minilm-l6-v2.json')"));
+    assert!(trigger.contains(r"|bundle/recipes/all-minilm-l6-v2\.json$|"));
     // docs/demo.md says what starts the run, the manual's parts included.
     let docs = read("docs/demo.md").replace('\n', " ");
     let start = docs.find("in the merge queue it runs when").expect("docs/demo.md says when the browser run starts");
