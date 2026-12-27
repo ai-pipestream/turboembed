@@ -10,6 +10,14 @@ if [[ -e "$bundle" ]]; then
     echo "Choose a new bundle directory. $bundle already exists." >&2
     exit 1
 fi
+if command -v sha256sum >/dev/null 2>&1; then
+    sum=(sha256sum)
+elif command -v shasum >/dev/null 2>&1; then
+    sum=(shasum -a 256)
+else
+    echo "Install sha256sum or shasum to check the model files." >&2
+    exit 1
+fi
 mkdir -p "$upstream/1_Pooling"
 # Check cached files too. A corrupt checkout fails before import.
 while read -r digest name; do
@@ -17,10 +25,10 @@ while read -r digest name; do
     if [[ ! -f "$file" ]]; then
         curl --fail --silent --show-error --location --retry 3 \
             "$source_url/resolve/$revision/$name" -o "$file.part"
-        printf '%s  %s\n' "$digest" "$file.part" | sha256sum -c -
+        printf '%s  %s\n' "$digest" "$file.part" | "${sum[@]}" -c -
         mv "$file.part" "$file"
     fi
-    printf '%s  %s\n' "$digest" "$file" | sha256sum -c -
+    printf '%s  %s\n' "$digest" "$file" | "${sum[@]}" -c -
 done <<'HASHES'
 4bf279dd9204db673304cab6e7db8448f427412a0d87f04c3e19f1de55dd98cd  1_Pooling/config.json
 d2dddc06af0aeeb7fd3289a3dee1ac76dce0c3df2467cadd26f5f731f8d7919b  config.json
@@ -47,7 +55,6 @@ if [[ $(grep -c '"dim": 768,' "$manifest") != 1 ]] || grep -q '"output_dims"' "$
     echo "Expected one 768-dimensional embedding with no declared cuts" >&2
     exit 1
 fi
-sed '/"dim": 768,/a\    "output_dims": [256],
-' "$manifest" > "$manifest.new"
+awk '{ print } /"dim": 768,/ { print "    \"output_dims\": [256]," }' "$manifest" > "$manifest.new"
 mv "$manifest.new" "$manifest"
 "${tool[@]}" verify "$bundle"

@@ -10,6 +10,7 @@ import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
 import { where } from "../devices.js";
 
+const MODEL = "snowflake-arctic-embed-m-v1.5";
 const labels = ["Plain 768", "Prompt 768", "Prompt 256", "Mean 768"];
 const plans = new WeakMap<ModelInferRequest, { query: string; docs: string[] }>();
 const results = new WeakMap<ModelInferResponse, { prefix: string; columns: number[][] }>();
@@ -41,7 +42,7 @@ export const widths = recipe<ModelInferRequest, ModelInferResponse>({
   lead: true,
   off(settings, ctx) {
     if (!ctx.served) return "";
-    const name = settings.one("model");
+    const name = settings.one("model") ?? MODEL;
     const b = ctx.served.bundles.find((v) => v.name === name && v.task === "TASK_EMBED");
     return b && b.widths[0] === 768 && b.widths.includes(256) && b.roles.includes("PROMPT_QUERY")
       ? "" : `Load ${name} with its query prompt and widths 768 and 256. The setup is below the example.`;
@@ -56,7 +57,7 @@ export const widths = recipe<ModelInferRequest, ModelInferResponse>({
     const query = settings.one("query") ?? "";
     const docs = settings.all("text");
     if (!query.trim() || docs.length < 2 || docs.length > 6 || docs.some((d) => !d.trim())) throw new Error("Give a question and two to six nonempty passages.");
-    const request = widthRequest(settings.one("model") ?? "", [query, ...docs], false, 768);
+    const request = widthRequest(settings.one("model") ?? MODEL, [query, ...docs], false, 768);
     plans.set(request, { query, docs });
     return request;
   },
