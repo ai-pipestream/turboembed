@@ -334,7 +334,7 @@ A recipe has six members, and may have four more:
 | `request` | The typed request the settings make. It is what is sent and what "Show the call" lists |
 | `call` | The one call, through `ctx.clients`, with `ctx.signal` so Stop ends it |
 | `draw` | How the answer is drawn into the block |
-| `calls` (optional) | For a block that makes many calls, one after another: how many a run makes, so that the block's status does not give their time as one round trip |
+| `calls` (optional) | How many calls a run makes, so a block that makes several calls does not give their time as one round trip |
 | `tab` (optional) | Which tab of the workbench takes the block further, and that tab's fields with what the block holds |
 | `ready` (optional) | Loads what the block's choices and its request are made of when that is not in its settings, such as a sample text the block names |
 | `watch` (optional) | For a block whose lesson is the call as it runs: makes the live call, draws while its messages arrive, and gives the line for the block's status when the call is over |
