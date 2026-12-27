@@ -35,6 +35,7 @@ function rows(answer: ModelInferResponse, n: number, width: number): Float32Arra
 
 export const widths = recipe<ModelInferRequest, ModelInferResponse>({
   method: GRPCInferenceService.method.modelInfer,
+  lead: true,
   off(settings, ctx) {
     if (!ctx.served) return "";
     const name = settings.one("model");

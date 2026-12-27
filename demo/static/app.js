@@ -26715,7 +26715,7 @@ function mount(block, recipe2, page2) {
     onward2 = el("p", { class: "turbo-open" }, link2, warning);
   }
   const controls = el("div", { class: "turbo-controls" }, picks, run6, stop6, status3);
-  const lead = lessonLines > LEAD_LINES;
+  const lead = recipe2.lead || lessonLines > LEAD_LINES;
   const live = el("div", { class: lead ? "turbo-live turbo-lead" : "turbo-live" }, lead ? [controls, ...boxes] : [...boxes, controls], off2, answer3, call, onward2);
   block.querySelector(".turbo-live")?.remove();
   const fallback = block.querySelector(".turbo-fallback");
@@ -38199,6 +38199,7 @@ function rows5(answer3, n3, width) {
 }
 var widths = recipe({
   method: GRPCInferenceService.method.modelInfer,
+  lead: true,
   off(settings, ctx) {
     if (!ctx.served) return "";
     const name = settings.one("model");
