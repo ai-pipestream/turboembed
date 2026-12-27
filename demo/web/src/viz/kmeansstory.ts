@@ -109,13 +109,17 @@ export function kscenes(p: KPlan, run: Run): Scene[] {
   );
 
   const centroidsAt = (centroids: number[][]): Vec3[] => centroids.map((c) => place(c, p.axes).at);
+  const describe = (j: number, size: number): string =>
+    size === 0
+      ? `${cellTag(j)} is empty. Its centroid restarts at a sentence the seed picks.`
+      : `The centroid of ${cellTag(j)}, a cluster of ${count(size, "sentence")}.`;
   let pins = run.picks.map((row, j) => pin(j, p.at[row].at, `The centroid of ${cellTag(j)}, at ${quoted(p.texts[row], 120)}`));
   run.passes.forEach((pass, at) => {
     const number = at + 1;
     const before = at === 0 ? run.start : run.passes[at - 1].centers;
     const moved = new Set(pass.moved);
     const placed = centroidsAt(pass.centers);
-    const after = pass.centers.map((_, j) => pin(j, placed[j], `The centroid of ${cellTag(j)}: the average of ${count(pass.counts[j], "sentence")}, normalized.`));
+    const after = pass.centers.map((_, j) => pin(j, placed[j], describe(j, pass.counts[j])));
     const lost = pass.counts.map((c, j) => (c === 0 ? cellTag(j) : "")).filter(Boolean);
     const restart = lost.length ? ` ${listed(lost)} took no sentence, so ${lost.length === 1 ? "its centroid starts" : "their centroids start"} again at a sentence the seed picks.` : "";
     if (at === 0) {
@@ -162,7 +166,7 @@ export function kscenes(p: KPlan, run: Run): Scene[] {
   out.push(
     scene(
       p.texts.map((_, i) => inCluster(i, run.assign[i], run.centers[run.assign[i]], 0)),
-      centroidsAt(run.centers).map((at, j) => pin(j, at, `The centroid of ${cellTag(j)}: the average of ${count(run.counts[j], "sentence")}, normalized.`)),
+      centroidsAt(run.centers).map((at, j) => pin(j, at, describe(j, run.counts[j]))),
       p.texts.map((_, i) => link(i, run.assign[i])),
       `${ending} ${sizes(run.counts)[0].toUpperCase()}${sizes(run.counts).slice(1)}; mean cosine ${f3(run.meanCosine)}: each sentence's cosine to its own centroid, averaged.`,
     ),

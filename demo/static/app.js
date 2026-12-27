@@ -23876,13 +23876,14 @@ function kscenes(p, run6) {
     )
   );
   const centroidsAt = (centroids3) => centroids3.map((c) => place3(c, p.axes).at);
+  const describe2 = (j, size2) => size2 === 0 ? `${cellTag(j)} is empty. Its centroid restarts at a sentence the seed picks.` : `The centroid of ${cellTag(j)}, a cluster of ${count4(size2, "sentence")}.`;
   let pins = run6.picks.map((row3, j) => pin(j, p.at[row3].at, `The centroid of ${cellTag(j)}, at ${quoted5(p.texts[row3], 120)}`));
   run6.passes.forEach((pass, at7) => {
     const number = at7 + 1;
     const before2 = at7 === 0 ? run6.start : run6.passes[at7 - 1].centers;
     const moved = new Set(pass.moved);
     const placed2 = centroidsAt(pass.centers);
-    const after2 = pass.centers.map((_, j) => pin(j, placed2[j], `The centroid of ${cellTag(j)}: the average of ${count4(pass.counts[j], "sentence")}, normalized.`));
+    const after2 = pass.centers.map((_, j) => pin(j, placed2[j], describe2(j, pass.counts[j])));
     const lost2 = pass.counts.map((c, j) => c === 0 ? cellTag(j) : "").filter(Boolean);
     const restart = lost2.length ? ` ${listed7(lost2)} took no sentence, so ${lost2.length === 1 ? "its centroid starts" : "their centroids start"} again at a sentence the seed picks.` : "";
     if (at7 === 0) {
@@ -23922,7 +23923,7 @@ function kscenes(p, run6) {
   out.push(
     scene(
       p.texts.map((_, i) => inCluster(i, run6.assign[i], run6.centers[run6.assign[i]], 0)),
-      centroidsAt(run6.centers).map((at7, j) => pin(j, at7, `The centroid of ${cellTag(j)}: the average of ${count4(run6.counts[j], "sentence")}, normalized.`)),
+      centroidsAt(run6.centers).map((at7, j) => pin(j, at7, describe2(j, run6.counts[j]))),
       p.texts.map((_, i) => link2(i, run6.assign[i])),
       `${ending2} ${sizes2(run6.counts)[0].toUpperCase()}${sizes2(run6.counts).slice(1)}; mean cosine ${f35(run6.meanCosine)}: each sentence's cosine to its own centroid, averaged.`
     )
