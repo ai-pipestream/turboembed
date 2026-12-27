@@ -1054,6 +1054,19 @@ TURBO_MANUAL_ENTITIES_SERVER=http://127.0.0.1:8081 \
     cargo test -p turbo-manual-examples --test entities
 ```
 
+## Checking the local preset
+
+Start `turbo-kserve --learn` with the default build. From another
+terminal, run the browser checks against that workbench.
+
+```sh
+TURBO_E2E_LEARN_URL=http://127.0.0.1:8080 bash scripts/e2e-web.sh
+```
+
+The preset check reads the lesson index, compares the enabled exercises
+with the CPU and model requirements, and runs the first comparison. It
+leaves the buttons that would change the catalog or train a model alone.
+
 ## Checking the relations lesson
 
 Use the [two local packages](../manual/entities/relations.md#setting-up) with

@@ -269,6 +269,10 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-kserve --learn` starts the local lesson workbench, serves
+  Potion on the CPU and keeps the catalog, vocabularies and training
+  runs in a private temporary folder (#5164).
+
 - The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
   (words cut where the case changes), and ModernBERT with
   `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no

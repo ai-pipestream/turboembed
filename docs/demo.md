@@ -531,6 +531,41 @@ and `TURBO_KSERVE_WORKBENCH_*` variables by name.
 
 ## The Learn area
 
+With the default build, run `turbo-kserve --learn` and open
+[the lessons](http://127.0.0.1:8080/learn/). The gRPC listener is at
+`127.0.0.1:8081`. The server prints the flags it added and the path to
+a new private folder under your temporary directory. It leaves your
+training runs, vocabularies and catalog there when you stop it. You
+can remove that folder once you are done with them.
+
+The server fetches the pinned Potion bundle into this folder on each
+fresh start. It serves the same weights twice on CPU, once at model
+precision and once at the fastest precision for the device. The first
+lesson uses `potion-base-8M`. The precision lesson compares it with
+`potion-base-8M-fast`. Lessons that call for more models, exchange
+rates or a GPU have their own setup instructions.
+
+Use this preset on a computer you trust. It enables `--admin` and
+`--zoo`. The workbench forwards the lessons' index, collection,
+vocabulary, training and catalog writes, including loading a bundle.
+The local catalog user is `learner`. The preset records no agreements
+and refuses `--accept-terms`. Even with an explicit catalog, startup
+by model id requires a bundle whose terms need no acceptance. All
+listeners, including HTTP and metrics if enabled, must be on loopback.
+
+Explicit flags replace the corresponding defaults. For example,
+`turbo-kserve --learn --workbench-listen 127.0.0.1:8090` moves the page.
+Giving `--model`, `--config` or `--bundle-dir` replaces both Potion
+entries. An explicit list of `--workbench-allow` methods replaces the
+preset list. If you specify a directory, the server uses that directory
+for the corresponding files. Of the server settings in the
+environment, the preset keeps only bearer tokens, TLS and workbench
+credentials, message and stream limits, HTTP and metrics listeners,
+the PII output limit and the recorded policy requirement. It ignores
+deployment settings such as stores, model lists, Drive sign-in, release
+grants, document sinks and trace exporters. To load your own table of
+currency rates, pass `--exchange-rates` explicitly.
+
 Choose **Learn** in the workbench header, then **Your first call**.
 You'll compare two sentences, change one and see how the score changes.
 Use **Workbench** at the top of any lesson to return to the tabs.
