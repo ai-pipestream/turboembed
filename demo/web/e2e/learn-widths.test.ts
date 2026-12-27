@@ -8,7 +8,7 @@ import { boxes, calls, firstScreen, lineBoxes, message, open, openLesson, press,
 import { Stack } from "./stack.js";
 
 const path = "/learn/vectors/prompts-pooling-widths";
-const bundle = process.env.TURBO_E2E_WIDTHS_BUNDLE;
+const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
 
 test("a workbench without the two widths explains what to load and shows the static comparison", async () => {
   const browser = await chromium.launch();
@@ -26,8 +26,8 @@ test("a workbench without the two widths explains what to load and shows the sta
   }
 });
 
-test("Snowflake on CPU: six inference requests, independent rankings, keyboard and ties", { skip: !bundle }, async () => {
-  const stack = await Stack.start({ models: [`bundle=${bundle},device=cpu,sessions=1`] });
+test("Snowflake on CPU: six inference requests, independent rankings, keyboard and ties", { skip: !BUNDLES }, async () => {
+  const stack = await Stack.start({ models: [`bundle=${BUNDLES}/snowflake-arctic-embed-m-v1.5,device=cpu,sessions=1`] });
   const browser = await chromium.launch();
   try {
     for (const [width, height] of [[1280, 800], [390, 844]]) {
@@ -67,11 +67,12 @@ test("Snowflake on CPU: six inference requests, independent rankings, keyboard a
       await run(block, ".widths-result");
       assert.equal(await block.locator(".widths-result td.best").count(), 8);
       assert.match(await block.locator(".widths-read").innerText(), /Tied/);
+      assert.deepEqual(errors, []);
       await boxes(block).fill("a ".repeat(540) + "ship\n" + "a ".repeat(540) + "train");
       await press(block);
       assert.match(await block.innerText(), /CAPACITY|too long|exceed/i);
       assert.equal(await block.locator(".widths-result").count(), 0);
-      assert.deepEqual(errors, []);
+      assert.deepEqual(errors, ["console: Failed to load resource: the server responded with a status of 400 (Bad Request)"]);
       await page.close();
     }
   } finally {
