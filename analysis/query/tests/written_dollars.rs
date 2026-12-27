@@ -32,3 +32,15 @@ fn written_dollars_are_one_price_filter() {
         assert_eq!(plain.free_text, "books");
     }
 }
+
+#[test]
+fn product_codes_are_not_dollar_prices() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for text in ["part XCDN$40", "part 7$A40", "part $A", "part CDN$"] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Money { .. })), "{text}");
+        assert!(!plain.filters.iter().any(|f| matches!(f.kind, FilterKind::Money(_))), "{text}");
+    }
+}

@@ -342,6 +342,7 @@ pub(crate) struct QueryCursorNumericAnnotator {
 
 impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
     const ID: &'static str = "turbo-numeric:cursor";
+    const VERSION: &'static str = turbo_numeric::MoneyExtractor::VERSION;
     type Reads = (turbo_analysis::View, turbo_analysis_layers::Tokens);
     type Writes = (turbo_analysis_layers::Money, turbo_analysis_layers::Quantities, turbo_analysis_layers::Temporals);
 

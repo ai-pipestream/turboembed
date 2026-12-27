@@ -238,6 +238,7 @@ impl RegionAwareMoneyAnnotator {
 
 impl Annotator for RegionAwareMoneyAnnotator {
     const ID: &'static str = "turbo-numeric:region-aware-money";
+    const VERSION: &'static str = MoneyExtractor::VERSION;
     type Reads = (View, Regions);
     type Writes = (Money,);
 

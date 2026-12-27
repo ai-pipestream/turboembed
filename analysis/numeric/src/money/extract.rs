@@ -377,6 +377,7 @@ fn skip_whitespace(text: &str, i: usize) -> usize {
 
 impl Annotator for MoneyExtractor {
     const ID: &'static str = "turbo-numeric:money";
+    const VERSION: &'static str = "1";
     type Reads = (View,);
     type Writes = (Money,);
 
@@ -410,8 +411,6 @@ impl Annotator for MoneyExtractor {
         });
         if self.opennlp_parity {
             h.fold_u64(1);
-        } else if self.symbol('$').is_some() {
-            h.str("regional-dollar-marks-v2");
         }
         h.finish()
     }
