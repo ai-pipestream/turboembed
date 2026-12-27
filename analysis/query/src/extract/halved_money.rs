@@ -227,6 +227,15 @@ fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
 fn amount_goes_on(src: &str, toks: &[Span], first: usize, signed: bool) -> bool {
     let word = |k: usize| &src[toks[k].range()];
     let signed = signed || with_lowercase(word(first), negation);
+    // A regional mark opens a new price even after a count or scale
+    // ("tickets 2 CDN$40 and a half"). Keep a negation with its amount.
+    if !signed && turbo_numeric::money::dollar_prefix(&src[toks[first].start as usize..]).is_some() {
+        return first.checked_sub(1).is_some_and(|prev| {
+            with_lowercase(word(prev), negation)
+                && is_space(&src[toks[prev].end as usize..toks[first].start as usize])
+                && amount_goes_on(src, toks, prev, true)
+        });
+    }
     if let Some(on) = scale_goes_on(src, toks, first) {
         return on;
     }
@@ -337,13 +346,15 @@ fn is_whole_money_count(src: &str, toks: &[Span], first: usize, last: usize, tra
     }
     // The tokenizer leaves the regional letters attached to the
     // numeral in "$A40". Only inspect a recognized money candidate.
-    if first == last
-        && src[..toks[first].start as usize].ends_with('$')
-        && let Some(i) = last_word.find(|c: char| turbo_unicode::java::digit(c).is_some())
-        && (1..=2).contains(&i)
-        && last_word[..i].bytes().all(|b| b.is_ascii_uppercase())
+    let start = toks[last].start as usize;
+    if let Some(before) = src[..start].strip_suffix('$')
+        && (first == last
+            || first + 1 == last
+                && with_lowercase(&src[toks[first].range()], negation)
+                && is_space(&before[toks[first].end as usize..]))
+        && let Some((len, _)) = turbo_numeric::money::dollar_prefix(&src[before.len()..])
     {
-        return is_whole_numeral(&last_word[i..]);
+        return last_word.get(len - 1..).is_some_and(is_whole_numeral);
     }
     if is_whole_numeral(last_word) {
         return !after_slash(last);

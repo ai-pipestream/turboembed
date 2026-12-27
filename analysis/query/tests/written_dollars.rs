@@ -225,3 +225,48 @@ fn a_number_before_a_regional_price_is_not_part_of_it() {
         }
     }
 }
+
+#[test]
+fn counts_years_and_signs_stay_on_their_own_side_of_a_price() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (prefix, surface, iso, value, rest) in [
+        ("salary 100k ", "$A40", "AUD", 40.0, "salary 100k"),
+        ("budget 5bn ", "$US40", "USD", 40.0, "budget 5bn"),
+        ("model 2m ", "$A40", "AUD", 40.0, "model"),
+        ("books 2024 ", "$A４０", "AUD", 40.0, "books"),
+        ("books 2024 ", "$US٤٠", "USD", 40.0, "books"),
+        ("16gb books 2024 ", "$４０", "USD", 40.0, "books"),
+        ("books ", "minus $A40 and a half", "AUD", -40.5, "books"),
+        ("", "negative $US40 and a half", "USD", -40.5, ""),
+        ("tickets 2 ", "Cdn$40 and a half", "CAD", 40.5, "tickets 2"),
+        ("tickets two ", "CAN$40 and a half", "CAD", 40.5, "tickets two"),
+        ("books 2024 ", "CDN$40 and a half", "CAD", 40.5, "books"),
+        ("tickets 2 ", "A$40 and a half", "AUD", 40.5, "tickets 2"),
+        ("three hundred and ", "CDN$5 and a half", "CAD", 5.5, "three hundred"),
+    ] {
+        let text = format!("{prefix}{surface}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.free_text, rest, "{text}");
+        assert_eq!(plain.free_text, rest, "{text}");
+        let prices: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Money { raw, amount_f64, .. } => {
+                    Some((&text[f.value_span.range()], raw.currency.as_str(), *amount_f64))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(prices, [(surface, iso, value)], "{text}");
+        assert!(plain.filters.iter().any(|f|matches!(&f.kind,FilterKind::Money(raw) if f.surface==surface && raw.currency.as_str()==iso && raw.decimal_text.parse::<f64>()==Ok(value))),"{text}");
+        for other in ["2024", "2m", "16gb"] {
+            if prefix.contains(other) {
+                assert!(plain.filters.iter().any(|f| f.surface == other), "{text}");
+                assert!(plan.filters.iter().any(|f| &text[f.value_span.range()] == other), "{text}");
+            }
+        }
+    }
+}

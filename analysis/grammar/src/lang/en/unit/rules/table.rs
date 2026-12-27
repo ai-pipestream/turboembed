@@ -82,7 +82,11 @@ pub static RULES: &[Rule] = &[
     r("cur_dollar_tw", CURP, 0, &[word("$"), glued_word("tw")], b_regional_dollar),
     r("cur_dollar_us", CURP, 0, &[word("$"), glued_word("us")], b_regional_dollar),
     r("cur_dollar_z", CURP, 0, &[word("$"), glued_word("z")], b_regional_dollar),
-    r("cur_before", CUR, 0, &[node(CURP)], |v, _| Some(v[0])),
+    // A reversed mark such as $US always introduces its own numeral.
+    // Never turn it into a suffix, even after a scale or multiplier.
+    r("cur_before", CUR, 0, &[node(CURP)], |v, ctx| {
+        (ctx.end == ctx.start + 1 || ctx.raw(ctx.start) != "$").then_some(v[0])
+    }),
     r("nation_hong_kong", NATION, 0, &[word("hong"), word("kong")], |_, _| nation_term("hong kong")),
     r("nation_new_zealand", NATION, 0, &[word("new"), word("zealand")], |_, _| nation_term("new zealand")),
     r("nation_new_taiwan", NATION, 0, &[word("new"), word("taiwan")], |_, _| nation_term("new taiwan")),
@@ -150,10 +154,10 @@ pub static RULES: &[Rule] = &[
     r("qty_neg_sign", QTY, 0, &[word("-"), node_if(QTY, unsigned)], b_negated),
     r("qty_neg_minus_sign", QTY, 0, &[word("\u{2212}"), node_if(QTY, unsigned)], b_negated),
     // Money.
-    r("money_after", MONEY, 0, &[node(NUM), node(CUR)], b_money_after),
+    r("money_after", MONEY, 0, &[node(NUM), node(CUR)], b_amount_unit),
     r("money_neg_sign", MONEY, 0, &[word("-"), glued_if(MONEY, unsigned)], b_negated),
     r("money_neg_minus_sign", MONEY, 0, &[word("\u{2212}"), glued_if(MONEY, unsigned)], b_negated),
-    r("money_hyphen", MONEY, 0, &[node(NUM), glued_word("-"), glued(CUR)], b_money_after),
+    r("money_hyphen", MONEY, 0, &[node(NUM), glued_word("-"), glued(CUR)], b_amount_unit),
     r("money_before", MONEY, 0, &[node(CURP), node(NUM)], b_unit_amount),
     r("money_neg_before", MONEY, 0, &[node(NEG_WORD), node(CURP), node_if(NUM, non_negative)], b_neg_unit_amount),
     r("money_multiplier", MONEY, 0, &[node(CURP), node(NUMERAL), glued(MULT)], b_unit_amount_multiplier),

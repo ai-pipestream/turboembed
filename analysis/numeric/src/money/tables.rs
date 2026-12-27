@@ -47,7 +47,9 @@ pub const DOLLAR_PREFIXES: [(&[u8], Currency); 14] = [
 
 /// Read the regional mark before a number. Reversed marks have the
 /// same letters as the ordinary ones, directly against the first digit.
-pub(crate) fn dollar_prefix(text: &str) -> Option<(usize, Currency)> {
+/// Returns the mark's byte length and currency. The caller checks
+/// the boundary before the mark and reads the number after it.
+pub fn dollar_prefix(text: &str) -> Option<(usize, Currency)> {
     let bytes = text.as_bytes();
     let digit = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit) || crate::scan::is_nd_at(text, i);
     match bytes {

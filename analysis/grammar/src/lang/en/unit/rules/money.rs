@@ -10,9 +10,15 @@ pub(super) fn coded(lower: &str) -> Option<Value> {
     currency(CurrencyUnit::Code(code(lower)?))
 }
 
-pub(super) fn b_money_word(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+pub(super) fn b_money_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, f) = term(&v[0]);
-    if f & NATION_ONLY != 0 {
+    // In "100k $A40" the $ cannot stand alone as a suffix on 100k.
+    // Check the source even when the grammar needs a separate pass
+    // to read the digits after the mark.
+    if f & NATION_ONLY != 0
+        || (ctx.raw(ctx.start) == "$"
+            && turbo_numeric::money::dollar_prefix(&ctx.text[ctx.lexeme(ctx.start).start as usize..]).is_some())
+    {
         return None;
     }
     Some(Value::Unit(MONEY_WORDS[i as usize].unit))
@@ -79,13 +85,8 @@ pub(super) fn b_regional_dollar(_: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     {
         return None;
     }
-    let letters = ctx.raw(ctx.start + usize::from(reversed)).as_bytes();
-    if !reversed && matches!(letters, b"CDN" | b"Cdn") {
-        return coded("cad");
-    }
-    let (_, iso) =
-        turbo_numeric::money::DOLLAR_PREFIXES.iter().find(|(mark, _)| mark.strip_suffix(b"$") == Some(letters))?;
-    currency(CurrencyUnit::Code(*iso))
+    let (_, iso) = turbo_numeric::money::dollar_prefix(&ctx.text[ctx.lexeme(ctx.start).start as usize..])?;
+    currency(CurrencyUnit::Code(iso))
 }
 
 pub(super) fn nation_term(word: &str) -> Option<Value> {
@@ -95,16 +96,4 @@ pub(super) fn nation_term(word: &str) -> Option<Value> {
 /// A code glued to `$` is a currency in any case: `cad$ 15`.
 pub(super) fn b_code_dollar(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     coded(CODES[term(&v[0]).0 as usize].0)
-}
-
-/// In "2024 $A40" neither the dollar sign nor the whole $A can
-/// follow 2024 as its currency. The chart already has the prefix
-/// of 40 when it looks left for a preceding number.
-pub(super) fn b_money_after(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    for at in ctx.end.saturating_sub(2)..ctx.end {
-        if ctx.raw(at) == "$" && ctx.nodes_at(at, CURP).any(|n| n.end as usize == at + 2) {
-            return None;
-        }
-    }
-    b_amount_unit(v, ctx)
 }
