@@ -600,7 +600,7 @@ test("Your first call says what its block shows, on the model the lesson names",
     await block.locator("table.turbo-matrix").waitFor();
     assert.deepEqual(await cells(page), [["1.000", "1.000"], ["1.000", "1.000"]]);
     await block.locator("textarea").fill("The cat's mat.");
-    assert.equal((await shown.textContent()) ?? "", "cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.'");
+    assert.equal((await shown.textContent()) ?? "", "cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.' --model 'potion-base-8M'");
     assert.equal(await typed((await shown.textContent()) ?? "", stack.grpc), "potion-base-8M: 1 vector of 256 numbers\n1.000\n");
     assert.deepEqual(errors, []);
   } finally {
