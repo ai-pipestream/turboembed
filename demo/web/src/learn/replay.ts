@@ -1,7 +1,7 @@
 // Static export only. The response lives in the same folder as the page.
 import { el } from "../dom.js";
 import { settingsOf } from "./contract.js";
-import { exercise, MODEL, supported } from "./recording.js";
+import { exercise, supported } from "./recording.js";
 
 // Export embeds the checked request and response digests in this script.
 declare const RECORDED_PAIRS: readonly string[];
@@ -16,12 +16,11 @@ document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach(
   const name = block.dataset.turboName;
   if (!name || !supported(name)) return;
   const settings = settingsOf(block.attributes);
-  if (settings.one("model") && settings.one("model") !== MODEL) return;
-  const keys = ["text", "query", "example", "k", "seed", "restarts"];
+  const keys = ["model", "text", "query", "example", "k", "seed", "restarts"];
   const lesson = exercise(name, Object.fromEntries(keys.map((key) => [key, settings.all(key)])));
   const run = el("button", { type: "button", class: "turbo-run", text: "Run" });
   const answer = el("div", { "aria-live": "polite" });
-  const note = el("p", { class: "turbo-note", text: `Recorded with ${MODEL}, revision 1 on CPU. The inputs are fixed.` });
+  const note = el("p", { class: "turbo-note", text: `Recorded with ${lesson.request.modelName}, revision 1 on CPU. The inputs are fixed.` });
   const panel = el("div", { class: "turbo-live" }, note, run, answer);
   block.prepend(panel);
   run.addEventListener("click", async () => {

@@ -861,7 +861,7 @@ block shows its fallback.
 
 ## Recorded embeddings
 
-To replay the seven CPU embedding calls from **Your first call**,
+To replay the 9 CPU embedding calls from **Your first call**,
 **Embeddings and similarity**, **Centroids** and **Clients and integration** on a
 static site, build from the repository root with Node and the web
 dependencies installed. Use an empty output folder.
@@ -891,19 +891,23 @@ into main, look for the artifact in **ci** when it tests the page.
 Download `manual-<commit>`, unpack the archive in an empty `book`
 directory and serve its parent. For example, run
 `python3 -m http.server 8000 --bind 127.0.0.1` in the parent and open
-`http://127.0.0.1:8000/book/`. These previews include the English ranking, cosine,
-centroid and k-means figures. Multilingual exercises keep their static figures. Building the archive publishes no website.
+`http://127.0.0.1:8000/book/`. The preview includes the multilingual
+ranking and centroid exercises.
+Building the archive publishes no website.
 
 ### Refresh the embedding answers
 
-Start the default server with `--learn` from a clean, known commit.
+Start the server with both Potion models on CPU from a clean, known
+commit. Follow [Match across languages](../manual/vectors/embeddings-and-similarity.md#optional-match-across-languages).
+The default `--learn` setup lacks the multilingual model. You need both
+models to refresh the recordings. Checking or serving them needs neither.
 In another terminal at that same commit, run
 
 ```sh
 cargo run -p turbo-manual -- record --embeddings --server http://127.0.0.1:8080 --server-commit "$(git rev-parse HEAD)"
 ```
 
-This replaces the seven answers and their notes under
+This replaces the 9 responses and their notes under
 `manual/recorded/`. The recorder checks the CPU, precision, source
 revision and bundle digest against the server's capabilities. The
 operator supplies the server commit. The server does not attest to it.

@@ -24,12 +24,14 @@ try {
     assert.ok(path.startsWith(root + sep));
     return route.fulfill({ path });
   });
-  for (const [slug, kind, expected] of [
+  for (const [slug, kind, expected, index = 0] of [
     ["start/first-call", "embed", "0.400"],
     ["vectors/embeddings-and-similarity", "embed", "0.565"],
     ["vectors/embeddings-and-similarity", "nearest", "8 vectors of 256"],
+    ["vectors/embeddings-and-similarity", "nearest", "potion-multilingual-128M answered", 1],
     ["vectors/embeddings-and-similarity", "cosine", "2 vectors of 256"],
     ["vectors/centroids", "centroids", "18 vectors of 256"],
+    ["vectors/centroids", "centroids", "20 vectors of 256", 1],
     ["vectors/centroids", "kmeans", "24 vectors of 256"],
     ["integration/clients", "clients", "potion-base-8M [1, 256] first -0.081742"],
   ]) {
@@ -37,11 +39,8 @@ try {
       await page.setViewportSize({width, height: 850});
       await page.goto(base + slug + "/");
       const figures = page.locator(`figure[data-turbo-name="${kind}"]`);
-      const block = figures.first();
-      if (kind === "nearest" || kind === "centroids") {
-        assert.equal(await figures.count(), 2);
-        assert.equal(await figures.last().locator("button.turbo-run").count(), 0);
-      }
+      const block = figures.nth(index);
+      assert.equal(await figures.count(), ["centroids", "nearest"].includes(kind) ? 2 : 1);
       assert.equal(await block.locator("input, select, textarea").count(), 0);
       requests.length = 0;
       await block.locator("button.turbo-run").click();
@@ -51,9 +50,12 @@ try {
         await slider.press("End", {timeout: 3000});
         assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
         if (kind === "nearest" || kind === "cosine") {
-          assert.match(await block.locator(".turbo-live").innerText(), /0\.748/);
+          assert.match(await block.locator(".turbo-live").innerText(), index ? /0\.483/ : /0\.748/);
         } else {
           assert.equal(await block.locator(".turbo-live .turbo-globe").isVisible(), true);
+          if (kind === "centroids") {
+            assert.match(await block.locator(".turbo-live").innerText(), index ? /0\.518/ : /0\.739/);
+          }
         }
         await slider.press("Home");
         assert.equal(await slider.inputValue(), "0");

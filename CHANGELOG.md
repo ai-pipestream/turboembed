@@ -269,7 +269,7 @@ commit before them must be regenerated where a line says
 
 ### Added
 
-- `turbo-manual record --embeddings` saves seven Potion responses from
+- `turbo-manual record --embeddings` saves 9 Potion responses from
   the CPU. With `export --recorded-embeddings`, readers can replay those
   calls in the static manual without a running model server (#5167).
 

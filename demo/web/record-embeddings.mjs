@@ -18,7 +18,7 @@ const scratch = await mkdtemp(join(tmpdir(), "turbo-recorder-"));
 try {
   const file = join(scratch, "record.mjs");
   await build({entryPoints: ["demo/web/record/capture.ts"], outfile: file, platform: "node", bundle: true, format: "esm"});
-  const { capture, exercise, pin } = await import(pathToFileURL(file).href);
+  const { capture, exercise, description } = await import(pathToFileURL(file).href);
   let infer;
   if (command === "record") {
     const url = new URL(target);
@@ -40,6 +40,7 @@ try {
     const block = exercise(name, values);
     const data = infer ? await infer(block.request) : await readFile(input + ".pb");
     block.decode(data);
+    const pin = description(block.request.modelName);
     const pair = block.pair(data);
     const note = (sha) => [pin, "request-response-sha256 " + pair, "server " + sha, "block " + name, ...fields, ""].join("\n");
     const metadata = infer ? note(commit) : await readFile(input + ".txt", "utf8");

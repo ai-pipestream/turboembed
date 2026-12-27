@@ -34,17 +34,10 @@ pub(super) fn run(manual: &Manual, command: &[&str]) -> Result<usize, Failure> {
             if !matches!(block.name.as_str(), "embed" | "clients" | "nearest" | "cosine" | "centroids" | "kmeans") {
                 continue;
             }
-            if matches!(block.name.as_str(), "nearest" | "centroids")
-                && block.settings.iter().any(|(k, v)| k == "model" && v == "potion-multilingual-128M")
-            {
-                continue;
-            }
             let mut fields = vec![lesson.slug.clone(), (i + 1).to_string(), block.name.clone()];
             for (key, value) in &block.settings {
-                if matches!(key.as_str(), "text" | "query" | "example" | "k" | "seed" | "restarts") {
+                if matches!(key.as_str(), "model" | "text" | "query" | "example" | "k" | "seed" | "restarts") {
                     fields.push(format!("{key} {value}"));
-                } else if key == "model" && value != "potion-base-8M" {
-                    return Err(Failure::Usage(format!("{} needs a different recording model", lesson.slug)));
                 }
             }
             if fields.len() == 3 || fields.iter().any(|s| s.contains(['\t', '\r', '\n'])) {
