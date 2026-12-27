@@ -185,19 +185,59 @@ fn ambiguous_storage(surface: &str) -> bool {
     )
 }
 
+fn price_separator(c: char) -> Option<char> {
+    match c {
+        '\'' | '’' | '\u{66c}' | '，' => Some(','),
+        '\u{66b}' | '．' => Some('.'),
+        _ => None,
+    }
+}
+
+fn digit(c: char) -> bool {
+    turbo_unicode::java::digit(c).is_some()
+}
+
 /// The query with each decimal digit outside ASCII written as its ASCII
 /// twin (`３ kg` with a fullwidth three, `٣ kg` with an Arabic-Indic one),
 /// and for every byte of that text, and for its end, the byte of the
 /// query it stands for. The grammar's lexer reads ASCII digits only.
-/// `None` when the query has no such digit.
+/// Also fold Swiss and Arabic separators between digits in a dollar
+/// price so that a word such as "minus" applies to the full amount.
 fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
     let twin = |c: char| if c.is_ascii() { None } else { turbo_unicode::java::digit(c) };
-    if text.is_ascii() || !text.chars().any(|c| twin(c).is_some()) {
+    let dollars = text.contains('$');
+    if !text.chars().any(|c| twin(c).is_some() || dollars && price_separator(c).is_some()) {
         return None;
     }
     let mut folded = String::with_capacity(text.len());
     let mut origin = Vec::with_capacity(text.len() + 1);
-    for (at, c) in text.char_indices() {
+    let mut price = usize::MAX;
+    let mut grouped = false;
+    for (at, mut c) in text.char_indices() {
+        if c == '$' {
+            grouped = false;
+            price = at + turbo_numeric::money::dollar_prefix(&text[at..]).map_or(1, |m| m.0);
+            if let Some(space) = text[price..].chars().next().filter(|c| c.is_whitespace()) {
+                price += space.len_utf8();
+            }
+        } else if at == price {
+            let next = at + c.len_utf8();
+            if digit(c) {
+                price = next;
+            } else if text[next..].starts_with(digit) && text[..at].ends_with(digit) {
+                if let Some(mark) = price_separator(c) {
+                    grouped |= mark == ',';
+                    c = mark;
+                } else if grouped && c == ',' {
+                    // The numeric scanner accepts either decimal mark
+                    // after Swiss grouping, as in 1'234,56.
+                    c = '.';
+                }
+                if matches!(c, ',' | '.') {
+                    price = next;
+                }
+            }
+        }
         let c = twin(c).map_or(c, |digit| char::from(b'0' + digit));
         origin.extend(std::iter::repeat_n(at as u32, c.len_utf8()));
         folded.push(c);
@@ -225,20 +265,87 @@ fn at_origin(found: &Quantities, origin: &[u32]) -> Quantities {
 /// to one numeral. Dollars and cents can each use their own script.
 fn mixed_numeral(text: &str) -> bool {
     let mut zero = None;
-    for c in text.chars() {
+    for (at, c) in text.char_indices() {
         if let Some(digit) = turbo_unicode::java::digit(c) {
             let block = c as u32 - u32::from(digit);
             if *zero.get_or_insert(block) != block {
                 return true;
             }
-        } else if !matches!(
-            c,
-            ',' | '.' | ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}' | '\u{66b}' | '\u{66c}' | '\'' | '’'
-        ) {
+        } else if c.is_whitespace() {
+            // A group of three continues the numeral. In "$40 50 cents"
+            // the shorter count begins a separate numeral.
+            if text[at + c.len_utf8()..].chars().take(4).take_while(|c| digit(*c)).count() != 3 {
+                zero = None;
+            }
+        } else if !matches!(c, ',' | '.' | 'e' | 'E' | '+' | '-') && price_separator(c).is_none() {
             zero = None;
         }
     }
     false
+}
+
+/// Validate a Swiss or Arabic separator on the original numeral.
+/// Turning an apostrophe into a comma must not turn 1'23 into 1.23.
+fn invalid_group(src: &str, span: Span) -> bool {
+    use turbo_analysis_layers::NumberNotation;
+    let Some((_, amount)) = src[span.range()].split_once('$') else { return false };
+    let Some(index) = amount.find(digit) else { return false };
+    let at = span.end as usize - amount.len() + index;
+    let text = &src[at..];
+    let mut end = 0;
+    let mut special = false;
+    for (i, c) in text.char_indices() {
+        let next = i + c.len_utf8();
+        if !digit(c) {
+            if (!matches!(c, ',' | '.') && price_separator(c).is_none()) || !text[next..].starts_with(digit) {
+                break;
+            }
+            special |= price_separator(c).is_some();
+        }
+        end = next;
+    }
+    special
+        && (at + end > span.end as usize
+            || [NumberNotation::LatinUs, NumberNotation::LatinEu].iter().all(|&style| {
+                turbo_numeric::scan::parse(&text[..end], 0, false, style, &mut String::new())
+                    .is_none_or(|n| n.numeral_end != end)
+            }))
+}
+
+/// The cursor may have stopped before a malformed continuation that
+/// the grammar rejected. Never offer the remaining unsigned fragment.
+pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
+    let raw = &src[span.range()];
+    if invalid_group(src, span) {
+        return true;
+    }
+    if !raw.contains('$') || !raw.ends_with(digit) {
+        return false;
+    }
+    let tail = &src[span.end as usize..];
+    let Some(mark) = tail.chars().next() else { return false };
+    if mark.is_whitespace() {
+        let next = tail.trim_start();
+        let minor =
+            next.strip_prefix("and").filter(|s| s.starts_with(char::is_whitespace)).map_or(next, str::trim_start);
+        let unit = minor.trim_start_matches(digit);
+        let count = &minor[..minor.len() - unit.len()];
+        if count.is_empty() {
+            return false;
+        }
+        if unit.trim_start().starts_with("cent") && mixed_numeral(count) {
+            return true;
+        }
+        return minor.len() == next.len()
+            && count.chars().count() == 3
+            && mixed_numeral(&src[span.start as usize..src.len() - unit.len()]);
+    }
+    if !matches!(mark, ',' | '.' | 'e' | 'E') && price_separator(mark).is_none() {
+        return false;
+    }
+    let digits = &tail[mark.len_utf8()..];
+    let after = digits.trim_start_matches(digit);
+    after.len() < digits.len() && mixed_numeral(&src[span.start as usize..src.len() - after.len()])
 }
 
 /// Merge dollar amounts written with non-ASCII digits in source order.
@@ -254,7 +361,7 @@ fn with_folded_dollars(text: &str, original: Money, folded: &Money, origin: &[u3
         let per = folded.per(ix).unwrap_or_default();
         let span = Span::new(origin[sp.start as usize], origin[sp.end as usize]);
         let raw = &text[span.range()];
-        if !raw.contains('$') || !raw.chars().any(|c| !c.is_ascii() && turbo_unicode::java::digit(c).is_some()) {
+        if !raw.contains('$') || !raw.chars().any(|c| (!c.is_ascii() && digit(c)) || price_separator(c).is_some()) {
             continue;
         }
         // Discard partial readings even if the complete numeral is

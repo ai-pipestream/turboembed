@@ -225,7 +225,9 @@ fn rejected_price(src: &str, span: Span, grammar: bool) -> bool {
         (grammar || left.ends_with(letter) || right.starts_with(letter))
             && (!boundary_after(src, span.end as usize) || !boundary_before(src, span.start as usize))
     });
-    inside_code || (grammar && written_amounts::ends_in_priced_fraction(src, span))
+    inside_code
+        || crate::grammar_step::invalid_price(src, span)
+        || (grammar && written_amounts::ends_in_priced_fraction(src, span))
 }
 
 fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
