@@ -56,7 +56,9 @@ function display(box: HTMLElement, doc: TypedDocumentResult): void {
     const slots = kindSlots(mentions.map((m) => m.kind), 8);
     const info = el("p", { class: "info", role: "status", text: "Point to a name or use Tab. A dotted line joins names in the same sentence." });
     const listeners: ((i: number | null) => void)[] = [];
-    const chart = constellation({ entities, mentions, edges, pairs, slots, text, sentences, chunks: [] }, info,
+    const listParallel = new Set(edges.map((e) => [Math.min(e.from, e.to), Math.max(e.from, e.to)].join("/"))).size < edges.length;
+    if (listParallel) report.append(el("p", { text: "Several arrows join the same two names. Read their labels and directions in the list below." }));
+    const chart = constellation({ listParallel, entities, mentions, edges, pairs, slots, text, sentences, chunks: [] }, info,
       (i) => listeners.forEach((fn) => fn(i)), (fn) => listeners.push(fn));
     chart.tabIndex = 0;
     chart.setAttribute("role", "group");

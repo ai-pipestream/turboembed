@@ -90,12 +90,22 @@ code units and the program reads UTF-8 bytes.
 
 ## Setting up
 
-Read the [catalog cards](../../docs/zoo.md) for
-`urchade-gliner-small-v2.1` and `fastino-gliner2-base-v1`.
+Use [the catalog](../../docs/zoo.md) to read the cards.
+
+```sh
+turbo-zoo show urchade-gliner-small-v2.1
+turbo-zoo show microsoft-deberta-v3-small-tokenizer
+turbo-zoo show fastino-gliner2-base-v1
+```
+
 Review the [training data terms](../../docs/licences.md)
 before deciding whether to accept them and fetch the files.
 These are local models. The page accepts no terms for you.
 
+The GLiNER small weights and `gliner_config.json` go with
+`config.json` and `spm.model` from the small DeBERTa tokenizer.
+GLiNER2 also needs the separate [publisher tokenizer](https://huggingface.co/fastino/gliner2-base-v1/blob/f9634218e53580c56edf0de97ca1a7d3f1c2354e/tokenizer.json)
+for the conversion used here. Pass it as `--upstream-tokenizer`.
 Use the [GLiNER package instructions](../../docs/gliner.md)
 and the [GLiNER2 conversion instructions](../../docs/gliner2-relations.md).
 I used revision `4e091416cf7c3481db542c2a3d26156916f3a47f` of

@@ -1054,7 +1054,7 @@ TURBO_MANUAL_ENTITIES_SERVER=http://127.0.0.1:8081 \
     cargo test -p turbo-manual-examples --test entities
 ```
 
-### Checking the relations lesson
+## Checking the relations lesson
 
 Use the [two local packages](../manual/entities/relations.md#setting-up) with
 the names `gliner-small` and `relations` from the lesson. Review the terms

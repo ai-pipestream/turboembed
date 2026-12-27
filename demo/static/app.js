@@ -10837,7 +10837,7 @@ function constellation(v, info, light, onLight) {
       "g",
       { class: "edge" },
       s("path", { d: `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`, "marker-end": "url(#arrow)" }),
-      s("text", { x: n((x1 + 2 * cx + x2) / 4), y: n((y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": "middle" }, e.kind),
+      v.listParallel && totals.get(key4) > 1 ? null : s("text", { x: n((x1 + 2 * cx + x2) / 4), y: n((y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": "middle" }, e.kind),
       s("title", {}, `${v.entities[e.from].name} ${e.kind} ${v.entities[e.to].name}${e.score === void 0 ? "" : `, score ${e.score.toFixed(3)}`}${e.support > 1 ? `, found ${e.support} times` : ""}`)
     );
     svg.append(g);
@@ -10846,12 +10846,13 @@ function constellation(v, info, light, onLight) {
   const nodes = v.entities.map((e, i) => {
     const [x, y] = at7[i];
     const r = size2(e);
+    const labelY = v.listParallel && y < H4 / 2 ? y - r - 6 : y + r + 13;
     const g = s(
       "g",
       { class: "node", tabindex: 0, role: "button", "aria-label": `${e.name}, ${e.kind}, ${count(e.mentions.length, "mention")}` },
       s("circle", { cx: n(x), cy: n(y), r: n(Math.max(r, 16)), class: "hit" }),
       s("circle", { cx: n(x), cy: n(y), r: n(r), class: "mark", style: `fill: var(--m${v.slots.get(e.kind) ?? KINDS - 1})` }),
-      s("text", { x: n(x), y: n(y + r + 13), class: "label", "text-anchor": "middle" }, short(e.name, 24))
+      s("text", { x: n(x), y: n(labelY), class: "label", "text-anchor": "middle" }, short(e.name, 24))
     );
     g.addEventListener("mouseenter", () => light(i));
     g.addEventListener("focus", () => light(i));
@@ -26561,6 +26562,7 @@ function mount(block, recipe2, page2) {
   let lessonLines = 0;
   for (const p of why.length ? [] : recipe2.picks(settings(), context2(never))) {
     if (p.kind === "choice") {
+      if (p.options.length === 1) chosen[p.key] = [p.options[0].value];
       if (p.options.length < 2) continue;
       const select5 = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
       select5.value = p.now ?? p.options[0].value;
@@ -32685,8 +32687,10 @@ function display(box6, doc2) {
     const slots = kindSlots(mentions.map((m) => m.kind), 8);
     const info = el("p", { class: "info", role: "status", text: "Point to a name or use Tab. A dotted line joins names in the same sentence." });
     const listeners3 = [];
+    const listParallel = new Set(edges.map((e) => [Math.min(e.from, e.to), Math.max(e.from, e.to)].join("/"))).size < edges.length;
+    if (listParallel) report.append(el("p", { text: "Several arrows join the same two names. Read their labels and directions in the list below." }));
     const chart = constellation(
-      { entities: entities2, mentions, edges, pairs: pairs3, slots, text, sentences: sentences3, chunks: [] },
+      { listParallel, entities: entities2, mentions, edges, pairs: pairs3, slots, text, sentences: sentences3, chunks: [] },
       info,
       (i) => listeners3.forEach((fn) => fn(i)),
       (fn) => listeners3.push(fn)
