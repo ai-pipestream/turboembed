@@ -263,6 +263,22 @@ async fn queries_with_different_whitespace_keep_their_own_rows() {
 }
 
 #[tokio::test]
+async fn the_queries_show_joiners_and_format_characters() {
+    let (server, at) = served().await;
+    let mut settings = vec![("server", at.as_str()), ("text", "ab"), ("step", INVISIBLE)];
+    let queries = ["ab", "a\\u{200D}b", "a\\u{200C}b", "a\\u{2060}b", "a\\u{202E}b"];
+    settings.extend(queries.map(|q| ("query", q)));
+    let out = normalize::run(&Settings::of(&settings)).await.unwrap();
+    let rows: Vec<_> = out.lines().skip_while(|l| !l.starts_with("last view")).skip(1).collect();
+    assert_eq!(rows.len(), queries.len());
+    for (i, row) in rows.iter().enumerate() {
+        assert!(row.ends_with(queries[i]), "{row}");
+        assert_eq!(row.starts_with("not found"), matches!(i, 1 | 2));
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn both_matches_of_a_folded_letter_map_back_to_its_source_bytes() {
     let (server, at) = served().await;
     let settings = [

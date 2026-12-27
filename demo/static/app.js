@@ -29480,6 +29480,7 @@ function legible(query) {
   return chars2.map((ch, i) => {
     const space3 = ch === " " && (i === 0 || i === chars2.length - 1 || chars2[i - 1] === " " || chars2[i + 1] === " ");
     if (space3 || ch === "\n" || ch === "\\") return `\\u{${ch.codePointAt(0).toString(16).toUpperCase()}}`;
+    if (/\p{Cf}/u.test(ch)) return ch.replace(/\p{Cf}/gu, escaped);
     return labelled3(ch) || combining(ch) ? escaped(ch) : ch;
   }).join("");
 }

@@ -2874,6 +2874,7 @@ dependencies = [
  "turbo-stem",
  "turbo-stopword",
  "turbo-tokenize",
+ "turbo-unicode",
  "turbo-zoo",
 ]
 

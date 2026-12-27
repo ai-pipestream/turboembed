@@ -439,6 +439,16 @@ test("single and repeated spaces and line breaks read differently in the list an
   });
 });
 
+test("a joiner inside a grapheme is visible in the query label", async () => {
+  await onLesson(async (_page, { telegram }) => {
+    const queries = ["ab", "a\\u{200D}b", "a\\u{200C}b", "a\\u{2060}b", "a\\u{202E}b"];
+    const result = await ran(telegram, { text: "ab", queries, steps: [INVISIBLE] });
+    assert.deepEqual(await telegram.locator(".nz-q .nz-word").allInnerTexts(), queries);
+    assert.deepEqual([...result.bytes.keys()], queries);
+    assert.deepEqual(result.found[1], [queries[0], queries[3], queries[4]]);
+  });
+});
+
 test("one compatibility edit can cover more than the letter that matched", async () => {
   await onLesson(async (_page, { telegram }) => {
     const result = await ran(telegram, { text: "ＡＢ", queries: ["a", "b"] });

@@ -10,6 +10,7 @@ use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_client::proto::result::analyze_progressive_event::Event;
 use turbo_client::proto::result::{AnalyzePipelineRequest, DocumentGraphResponse, OffsetMode, TypedResultOptions};
 use turbo_manual_examples::{Answer, Settings, finish};
+use turbo_unicode::{GeneralCategory, category::general_category};
 
 /// The block's settings, as `manual/blocks.md` lists them.
 pub const SETTINGS: [&str; 4] = ["normalize-query", "query+", "step+", "text+"];
@@ -178,7 +179,7 @@ fn query_label(query: &str) -> String {
     let mut after_space = false;
     while let Some(c) = chars.next() {
         let plain = c == ' ' && !label.is_empty() && !after_space && !matches!(chars.peek(), None | Some(' '));
-        if !plain && (c.is_whitespace() || c.is_control() || matches!(c, '\\' | '\u{ad}' | '\u{200b}' | '\u{feff}')) {
+        if !plain && (c.is_whitespace() || c.is_control() || c == '\\' || general_category(c) == GeneralCategory::Cf) {
             label.push_str(&format!("\\u{{{:X}}}", c as u32));
         } else {
             label.push(c);

@@ -136,6 +136,8 @@ export function legible(query: string): string {
     // HTML collapses runs of spaces and line breaks. Keep single spaces inside a phrase.
     const space = ch === " " && (i === 0 || i === chars.length - 1 || chars[i - 1] === " " || chars[i + 1] === " ");
     if (space || ch === "\n" || ch === "\\") return `\\u{${ch.codePointAt(0)!.toString(16).toUpperCase()}}`;
+    // A joiner can share a grapheme with the preceding letter. Show it in the query label too.
+    if (/\p{Cf}/u.test(ch)) return ch.replace(/\p{Cf}/gu, escaped);
     return labelled(ch) || combining(ch) ? escaped(ch) : ch;
   }).join("");
 }
