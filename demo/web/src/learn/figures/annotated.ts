@@ -8,8 +8,12 @@ import { colourOf, found, leadOf, legend, painted, unmarked, type Ann, type Seg 
 // How many colours the stylesheet defines (--m0 to --m7).
 const COLOURS = 8;
 
+export function colourSlot(index: number): number {
+  return index % COLOURS;
+}
+
 function colour(index: number): string {
-  return `var(--m${index % COLOURS})`;
+  return `var(--m${colourSlot(index)})`;
 }
 
 function tip(anns: Ann[]): string {
