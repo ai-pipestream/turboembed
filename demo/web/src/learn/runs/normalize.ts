@@ -121,7 +121,7 @@ function chips(text: string): HTMLElement {
 }
 
 /** The figure: the narration, the stage, the clock, the legend, the reading line, then the tables. */
-function figure(doc: NormDoc): HTMLElement {
+export function figure(doc: NormDoc): HTMLElement {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const frames = story(doc);
   const edits = editRows(doc);

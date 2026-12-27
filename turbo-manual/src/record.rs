@@ -37,6 +37,8 @@ pub(super) fn run(manual: &Manual, kind: &str, command: &[&str]) -> Result<usize
         let runs = lesson.blocks.iter().filter(|b| b.kind == BlockKind::Run);
         for (i, block) in runs.enumerate() {
             let keys: &[&str] = match block.name.as_str() {
+                "normalize" if matches!(kind, "--text" | "--recorded") => &["text", "query", "step", "normalize-query"],
+                "pairs" if matches!(kind, "--text" | "--recorded") => &["pair", "step"],
                 "views" if matches!(kind, "--text" | "--recorded") => &["text", "step", "fold"],
                 "offsets" if matches!(kind, "--text" | "--recorded") => &["text", "offsets"],
                 "values" if matches!(kind, "--values" | "--recorded") => &["text"],

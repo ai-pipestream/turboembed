@@ -1,6 +1,6 @@
 import { toBinary } from "@bufbuild/protobuf";
 import { AnalyzeProgressiveEventSchema, type AnalyzePipelineRequest } from "../src/gen/turbo_analysis_pb.js";
-import { textExercise } from "../src/learn/recorded-text.js";
+import { isTextKind, textExercise } from "../src/learn/recorded-text.js";
 import { MAX_STREAM } from "../src/learn/recorded-events.js";
 import { ledgerExercise, calendarExercise } from "../src/learn/recorded-values.js";
 import { AnalyzeQueryResponseSchema, type AnalyzeQueryRequest } from "../src/gen/turbo_analyze_query_pb.js";
@@ -55,7 +55,7 @@ export async function capture(baseUrl: string) {
 
 export function rules(name: string, values: Record<string, string[]>) {
   const settings = settingsOf([], values);
-  if (name === "views" || name === "offsets") return textExercise(name, settings);
+  if (isTextKind(name)) return textExercise(name, settings);
   if (name === "values") return ledgerExercise(settings);
   if (name === "filters") return calendarExercise(settings);
   if (name === "money") return currencyExercise(settings);

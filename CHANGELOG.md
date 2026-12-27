@@ -269,8 +269,8 @@ commit before them must be regenerated where a line says
 
 ### Added
 
-- `turbo-manual record --text` records both exercises in Views and
-  offsets for offline readers (#4416).
+- `turbo-manual record --text` records Views and offsets and
+  Normalization for offline readers (#4416).
 
 - `turbo-manual record --values` adds the ledger and calendar to the
   offline exercises in the static manual (#4416).

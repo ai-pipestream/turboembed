@@ -861,11 +861,11 @@ block shows its fallback.
 
 ## Recorded exercises
 
-Readers of the static book can replay 19 exercises without a server.
+Readers of the static book can replay 21 exercises without a server.
 
 - Nine embedding calls in **Your first call**, **Embeddings and
   similarity**, **Centroids** and **Clients and integration**.
-- Two exercises in **Views and offsets**.
+- Two exercises in **Views and offsets** and two in **Normalization**.
 - Two in **Numbers, dates, money and quantities**.
 - Six in **The currency behind a dollar sign**.
 
@@ -931,9 +931,9 @@ offline checks before committing. Explain why any answer changed.
 Request timing and the order of protobuf map entries can vary between
 runs even when all the vectors agree.
 
-### Refresh Views and offsets
+### Refresh Views and offsets and Normalization
 
-Start a local workbench. The two calls use rules and need no model.
+Start a local workbench. These exercises use rules and need no model.
 In another terminal at the commit that built the server, run
 
 ```sh
@@ -941,11 +941,18 @@ cargo run -p turbo-manual -- record --text --server http://127.0.0.1:8080 --serv
 cargo run -p turbo-manual -- record --text --check
 ```
 
-Each exercise records a single stream in the format below. The first
+In Views and offsets each exercise records a single stream. The first
 keeps the original and normalized texts and the mapping between them.
 The second asks the server for UTF-16 units. Its figure counts the
 same text in bytes and code points as well. A different unit or a
 different view needs a new recording.
+
+In Normalization the telegram goes through the steps first. Its six
+queries follow in order, each in its own stream with the same steps.
+The note lists the seven request digests in order, then the digest of
+the compressed answer. With `normalize-query: no` the queries stay as
+typed and only the telegram goes to the server. The eight pairs of
+words fit in one call, with a bar between words.
 
 ### Refresh the ledger and calendar
 
