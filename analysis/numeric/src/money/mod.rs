@@ -61,6 +61,13 @@ pub trait FxRates {
     /// What a lookup can fail with, besides having no rate.
     type Error: std::error::Error + From<ScaleRangeError> + Send + Sync + 'static;
 
+    /// A stable local cache key for an immutable snapshot, including
+    /// everything that can affect a lookup. A changing or opaque provider
+    /// leaves this unset. It is unsuitable as a release identifier.
+    fn snapshot_key(&self) -> Option<u64> {
+        None
+    }
+
     /// Target units per source unit as of `as_of`, or `None` when there
     /// is no usable rate for the pair on that date.
     fn rate(&self, from: Currency, to: Currency, as_of: Date) -> Result<Option<Decimal>, Self::Error>;
@@ -97,6 +104,10 @@ pub trait FxRates {
 
 impl<T: FxRates + ?Sized> FxRates for std::sync::Arc<T> {
     type Error = T::Error;
+
+    fn snapshot_key(&self) -> Option<u64> {
+        (**self).snapshot_key()
+    }
 
     fn rate(&self, from: Currency, to: Currency, as_of: Date) -> Result<Option<Decimal>, Self::Error> {
         (**self).rate(from, to, as_of)

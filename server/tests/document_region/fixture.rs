@@ -188,3 +188,35 @@ pub(crate) fn used(doc: &TypedDocumentResult) -> String {
     let [converted, no_rate, left_out, no_date] = counts;
     format!("{} {date} {}, {converted}/{no_rate}/{left_out}/{no_date}", r.target_currency, r.date_source)
 }
+
+/// A corrected history changes conversion provenance. The source
+/// evidence stays the same through a typed response round trip.
+#[tokio::test]
+async fn a_reissued_quote_changes_only_the_conversion() {
+    async fn response(csv: &str) -> TypedDocumentResult {
+        let (server, mut client) = serve(Some(csv)).await;
+        let req = AnalyzePipelineRequest {
+            money_conversion: into("EUR"),
+            ..request("27 January 2011. The bridge cost A$900.", &[super::CONVERTED])
+        };
+        let (doc, _) = ask(&mut client, req).await;
+        server.stop().await;
+        doc
+    }
+    let digest = |doc: &TypedDocumentResult, layer: &str, instance: &str| {
+        let entry = doc.provenance.iter().find(|p| p.layer == layer && p.instance == instance).unwrap();
+        assert_eq!(entry.provenance_digest.len(), 32);
+        entry.provenance_digest.clone()
+    };
+    let before = response(super::RATES).await;
+    let after = response(&super::RATES.replace("1.25", "2.5")).await;
+    let restored = response(super::RATES).await;
+    assert_eq!(converted(&before), ["A$900 = 720 EUR (written 1) from AUD at 0.8 of 2011-01-27"]);
+    assert_eq!(converted(&after), ["A$900 = 360 EUR (written 1) from AUD at 0.4 of 2011-01-27"]);
+    assert_eq!(converted(&before), converted(&restored));
+    assert_eq!(digest(&before, "turbo:money", ""), digest(&after, "turbo:money", ""));
+    for (id, instance) in [("turbo:money", "converted"), ("turbo:money-rates", "")] {
+        assert_ne!(digest(&before, id, instance), digest(&after, id, instance));
+        assert_eq!(digest(&before, id, instance), digest(&restored, id, instance));
+    }
+}
