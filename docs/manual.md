@@ -907,7 +907,11 @@ This replaces the seven answers and their notes under
 `manual/recorded/`. The recorder checks the CPU, precision, source
 revision and bundle digest against the server's capabilities. The
 operator supplies the server commit. The server does not attest to it.
-Each note holds that commit and the lesson texts. Each `.pb` holds the
+Each note holds that commit, the lesson inputs and the SHA-256 digests
+of the request and response. The offline check compares the digests.
+The page checks the pair again on replay so that a different answer
+with the same dimensions cannot take its place. This detects accidental
+mix-ups. It does not authenticate a site. Each `.pb` holds the
 server's binary ModelInfer reply and is limited to 64 KiB. Run the
 offline checks before committing. Explain why any answer changed.
 Request timing and the order of protobuf map entries can vary between

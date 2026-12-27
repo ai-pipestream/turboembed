@@ -40,14 +40,16 @@ try {
     const block = exercise(name, values);
     const data = infer ? await infer(block.request) : await readFile(input + ".pb");
     block.decode(data);
-    const note = (sha) => [pin, "server " + sha, "block " + name, ...fields, ""].join("\n");
+    const pair = block.pair(data);
+    const note = (sha) => [pin, "request-response-sha256 " + pair, "server " + sha, "block " + name, ...fields, ""].join("\n");
     const metadata = infer ? note(commit) : await readFile(input + ".txt", "utf8");
     const sha = /^server ([a-f0-9]{40})$/m.exec(metadata)?.[1];
     if (!sha || metadata !== note(sha)) throw Error("Stale recording for " + path);
-    answers.push({ path, data, metadata });
+    answers.push({ path, data, metadata, pair });
   }
   if (command === "export") {
     await build({entryPoints: ["demo/web/src/learn/replay.ts"], outfile: join(target, "replay.js"),
+                 define: { RECORDED_PAIRS: JSON.stringify(answers.map((a) => a.pair)) },
                  platform: "browser", target: "es2022", bundle: true, format: "esm", minify: true});
   }
   if (command === "record" || command === "export") {
