@@ -42,6 +42,7 @@ def iso(text, size=3):
 
 def labels(file):
     documents, spans, assignments = {}, {}, {}
+    currencies = defaultdict(set)
     for key, row in read(file, LABELS):
         split = row["split"]
         if split not in ("train", "calibration", "test", "stress"):
@@ -62,6 +63,10 @@ def labels(file):
             raise ValueError("span exceeds possible byte length")
         if any(row[field] in ("-", "?") for field in ("document", "family", "publisher", "rights")):
             raise ValueError("missing document provenance")
+        if row["currency"] != "?":
+            currencies[key[0]].add(row["currency"])
+            if row["mixed"] == "no" and len(currencies[key[0]]) > 1:
+                raise ValueError("multiple known currencies in a single-currency document")
         metadata = [row[name] for name in LABELS.split()[1:-3]]
         if documents.setdefault(key[0], metadata) != metadata or key in spans:
             raise ValueError("inconsistent document or duplicate amount")

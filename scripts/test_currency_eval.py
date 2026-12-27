@@ -84,6 +84,13 @@ class Evaluation(unittest.TestCase):
             self.assertEqual(stats["no-date"], 1)
             self.assertEqual(stats["converted"], 0)
 
+    def test_known_labels_must_agree_in_a_single_currency_document(self):
+        single = GOLD.replace("no yes synthetic", "no no synthetic")
+        self.assertRaises(ValueError, evaluate, single)
+        for value in ("AUD", "?"):
+            result = evaluate(single.replace("8 12 USD", "8 12 " + value))
+            self.assertEqual(result["test", "document", "mixed=no"]["amounts"], 4)
+
     def test_label_conflicts_and_leakage(self):
         for bad in [GOLD.replace("f2 test", "f1 train"),
                     GOLD.replace("test agency", "train local"),
