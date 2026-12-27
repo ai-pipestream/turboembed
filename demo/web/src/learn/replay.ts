@@ -4,16 +4,17 @@ import { settingsOf } from "./contract.js";
 import { exercise, supported } from "./recording.js";
 import { ledgerExercise, calendarExercise } from "./recorded-values.js";
 import { isTextKind, textExercise, type TextKind } from "./recorded-text.js";
+import { stemExercise } from "./recorded-stems.js";
 import { currencyExercise } from "./recorded-money.js";
 
 // Export embeds the checked request and response digests in this script.
 declare const RECORDED_PAIRS: readonly string[];
 declare const RECORDED_RULES: boolean;
 
-type Kind = "money" | "values" | "filters" | TextKind | "embedding";
+type Kind = "money" | "values" | "filters" | "stems" | TextKind | "embedding";
 
 async function recorded(index: number, kind: Kind): Promise<Uint8Array> {
-  const stream = kind !== "filters" && kind !== "embedding";
+  const stream = kind !== "filters" && kind !== "stems" && kind !== "embedding";
   const response = await fetch(`./${kind}-${index}.pb${stream ? ".gz" : ""}`, { redirect: "error", mode: "same-origin" });
   if (!response.ok) throw new Error("The recording is unavailable.");
   const reader = response.body?.getReader();
@@ -36,11 +37,12 @@ async function recorded(index: number, kind: Kind): Promise<Uint8Array> {
 document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach((block, i) => {
   const name = block.dataset.turboName;
   if (!name) return;
-  const kind = RECORDED_RULES && (name === "money" || name === "values" || name === "filters" || isTextKind(name)) ? name : "embedding";
+  const kind = RECORDED_RULES && (name === "money" || name === "values" || name === "filters" || name === "stems" || isTextKind(name)) ? name : "embedding";
   if (kind === "embedding" && !supported(name)) return;
   const settings = settingsOf(block.attributes);
   const keys = ["model", "text", "query", "example", "k", "seed", "restarts"];
   const lesson = kind === "money" ? currencyExercise(settings)
+    : kind === "stems" ? stemExercise(settings)
     : isTextKind(kind) ? textExercise(kind, settings)
     : kind === "values" ? ledgerExercise(settings)
     : kind === "filters" ? calendarExercise(settings)

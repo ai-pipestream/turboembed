@@ -33,6 +33,7 @@ try {
     ["vectors/centroids", "centroids", "18 vectors of 256"],
     ["vectors/centroids", "centroids", "20 vectors of 256", 1],
     ["vectors/centroids", "kmeans", "24 vectors of 256"],
+    ...["traveller", "voyageait", "junassa", "question"].map((word, index) => ["text/stems-lemmas-stopwords", "stems", word, index]),
     ["text/normalization", "normalize", "All 6 queries are found in the last view"],
     ["text/normalization", "pairs", "5 of the 8 pairs are equal after the last step"],
     ["start/views-and-offsets", "views", "217 bytes sent, a view of 201 bytes"],
@@ -47,11 +48,11 @@ try {
       await page.goto(base + slug + "/");
       const figures = page.locator(`figure[data-turbo-name="${kind}"]`);
       const block = figures.nth(index);
-      assert.equal(await figures.count(), kind === "money" ? 6 : ["centroids", "nearest"].includes(kind) ? 2 : 1);
+      assert.equal(await figures.count(), kind === "money" ? 6 : kind === "stems" ? 4 : ["centroids", "nearest"].includes(kind) ? 2 : 1);
       assert.equal(await block.locator("input, select, textarea").count(), 0);
       requests.length = 0;
       await block.locator("button.turbo-run").click();
-      await block.locator(kind === "filters" ? ".vc-table" : kind === "money" ? ".mo-table" : ".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      await block.locator(kind === "stems" ? ".st-table" : kind === "filters" ? ".vc-table" : kind === "money" ? ".mo-table" : ".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
       if (kind === "normalize" || kind === "pairs") {
         const table = block.getByRole("group", { name: kind === "normalize" ? "The queries, one per row" : "The pairs, one per row" });
         assert.equal(await table.locator("tbody tr").count(), kind === "normalize" ? 6 : 8);
@@ -96,10 +97,19 @@ try {
           assert.deepEqual(rows.at(-1), [["$5", "$3.20", "$118"][index - 3], "undecided", "not converted", "nothing", "0"]);
         }
       }
-      if (["money", "values", "filters", "views", "offsets", "normalize", "pairs"].includes(kind)) {
+      if (["money", "values", "filters", "stems", "views", "offsets", "normalize", "pairs"].includes(kind)) {
         const slider = block.locator(".turbo-live input[type=range]").first();
         await slider.press("End", {timeout: 3000});
         assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
+        if (kind === "stems") {
+          const sentence = await block.locator(".st-stage .vt-says").innerText();
+          assert.match(sentence, [
+            /3 words: travel, traveller and travelled/,
+            /3 words: voyagé, voyageait and voyage/,
+            /9 words: juna, junan, junaa/,
+            /All 6 words of the search are stopwords.*finds nothing/,
+          ][index]);
+        }
         await slider.press("Home");
         assert.equal(await slider.inputValue(), "0");
       }

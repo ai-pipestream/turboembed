@@ -23,6 +23,9 @@ on:
       - demo/web/src/learn/runs/pairs.ts
       - demo/web/src/learn/normdoc.ts
       - manual/text/normalization.md
+      - demo/web/src/learn/recorded-stems.ts
+      - demo/web/src/learn/runs/stems.ts
+      - manual/text/stems-lemmas-stopwords.md
       - demo/web/src/learn/recorded-values.ts
       - demo/web/src/learn/runs/filters.ts
       - demo/web/src/learn/runs/values.ts

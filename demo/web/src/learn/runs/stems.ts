@@ -48,10 +48,10 @@ export function languageOf(settings: Settings): string {
   return code;
 }
 
-const named = (code: string): string => LANGUAGES.find(([c]) => c === code)?.[1] ?? code;
+export const named = (code: string): string => LANGUAGES.find(([c]) => c === code)?.[1] ?? code;
 
 /** The request for one text: its words as the rules of `language` get them, and their stems. */
-function requestOf(query: string, language: string): AnalyzeQueryRequest {
+export function requestOf(query: string, language: string): AnalyzeQueryRequest {
   const field = (name: string, termForm: QueryTermFormProto) => ({ field: name, language, termForm });
   return create(AnalyzeQueryRequestSchema, { query, offsets: OffsetMode.UTF16, fieldProfiles: [field("folded", QueryTermFormProto.QUERY_TERM_FORM_FOLDED), field("stem", QueryTermFormProto.QUERY_TERM_FORM_STEM)] });
 }
@@ -106,7 +106,7 @@ export const stems = recipe<AnalyzeQueryRequest, AnalyzeQueryResponse>({
 let figures = 0;
 
 /** The figure: the narration, the picture, the clock, the reading line, then the table. */
-function figure(doc: StemDoc): HTMLElement {
+export function figure(doc: StemDoc): HTMLElement {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const id = `st-${++figures}`;
   const frames = story(doc);
