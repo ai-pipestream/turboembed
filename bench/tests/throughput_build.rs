@@ -108,8 +108,10 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// as `-$5`, `-3 million euros` and `-5 kg`. Find-times went from 1365 to 1372
 /// when a timestamp took a lowercase `t` (#3985): each repeat reads the two
 /// timestamps of `iso-timestamp-lowercase.txt` where it read one clock range.
+/// The four A$ prices per repeat add 17 en-units nodes for regional
+/// signs, currencies, amounts and multipliers (#5125).
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32711, 46858, 1372];
+const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32711, 46977, 1372];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]
