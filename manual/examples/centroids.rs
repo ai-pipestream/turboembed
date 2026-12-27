@@ -57,9 +57,12 @@ pub async fn run(settings: &Settings) -> Answer {
     let mut client = GrpcInferenceServiceClient::connect(server).await?;
     let answer = client.model_infer(request).await?.into_inner();
 
-    let (width, mut numbers) = numbers(&answer, examples.len(), texts.len())?;
+    let (width, numbers) = numbers(&answer, examples.len(), texts.len())?;
+    // Keep the directions in f64 like the browser. Rounding a normalized
+    // row back to f32 can break a tie before we compare the two scores.
+    let mut numbers: Vec<f64> = numbers.into_iter().map(f64::from).collect();
     directions(&mut numbers, width, examples.len())?;
-    let vectors: Vec<&[f32]> = numbers.chunks(width).collect();
+    let vectors: Vec<&[f64]> = numbers.chunks(width).collect();
     let (example_vectors, text_vectors) = vectors.split_at(examples.len());
 
     // The labels in the order each first appears, and each one's centroid:
@@ -72,7 +75,7 @@ pub async fn run(settings: &Settings) -> Answer {
     }
     let (mut counts, mut lengths, mut centroids) = (Vec::new(), Vec::new(), Vec::new());
     for label in &labels {
-        let own: Vec<&[f32]> =
+        let own: Vec<&[f64]> =
             examples.iter().zip(example_vectors).filter(|((l, _), _)| l == label).map(|(_, v)| *v).collect();
         let (length, normalized) = centroid(label, &own)?;
         counts.push(own.len());
@@ -103,19 +106,19 @@ pub async fn run(settings: &Settings) -> Answer {
 
 /// Give each input equal weight, even when the model does not normalize.
 /// Refuse a missing direction before it can affect an average or a label.
-pub fn directions(numbers: &mut [f32], width: usize, examples: usize) -> Result<(), String> {
+pub fn directions(numbers: &mut [f64], width: usize, examples: usize) -> Result<(), String> {
     if width == 0 {
         return Err("the model returned no dimensions".into());
     }
     for (i, row) in numbers.chunks_mut(width).enumerate() {
-        let norm = row.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>().sqrt();
+        let norm = row.iter().map(|&x| x.powi(2)).sum::<f64>().sqrt();
         if !norm.is_finite() || norm == 0.0 {
             let which =
                 if i < examples { format!("example {}", i + 1) } else { format!("new sentence {}", i + 1 - examples) };
             return Err(format!("the vector for {which} has no direction. Edit that text or try another model."));
         }
         for x in row {
-            *x = (f64::from(*x) / norm) as f32;
+            *x /= norm;
         }
     }
     Ok(())
@@ -137,13 +140,12 @@ pub fn example(line: &str) -> Result<(&str, &str), String> {
 }
 
 /// The average of some vectors: in each dimension, the sum of the numbers
-/// divided by how many vectors there are. Added up in f64, so a
-/// long list of small f32 numbers loses nothing on the way.
-pub fn mean(vectors: &[&[f32]]) -> Vec<f64> {
+/// divided by how many vectors there are.
+pub fn mean(vectors: &[&[f64]]) -> Vec<f64> {
     let mut sums = vec![0.0f64; vectors.first().map_or(0, |v| v.len())];
     for vector in vectors {
         for (sum, x) in sums.iter_mut().zip(vector.iter()) {
-            *sum += f64::from(*x);
+            *sum += *x;
         }
     }
     sums.iter().map(|sum| sum / vectors.len() as f64).collect()
@@ -153,7 +155,7 @@ pub fn mean(vectors: &[&[f32]]) -> Vec<f64> {
 /// length 1, and the length the average had before. Examples a model
 /// answers with zeros average to zeros, which point nowhere and cannot
 /// be normalized: that label is refused by name.
-pub fn centroid(label: &str, vectors: &[&[f32]]) -> Result<(f64, Vec<f64>), String> {
+pub fn centroid(label: &str, vectors: &[&[f64]]) -> Result<(f64, Vec<f64>), String> {
     let average = mean(vectors);
     let length = length(&average);
     if !length.is_finite() {
@@ -174,8 +176,8 @@ pub fn length(vector: &[f64]) -> f64 {
 
 /// The dot product of a text's vector with a centroid: the sum of the
 /// products of their numbers. With both of length 1 it is their cosine.
-pub fn dot(vector: &[f32], centroid: &[f64]) -> f64 {
-    vector.iter().zip(centroid).map(|(x, c)| f64::from(*x) * c).sum()
+pub fn dot(vector: &[f64], centroid: &[f64]) -> f64 {
+    vector.iter().zip(centroid).map(|(x, c)| *x * c).sum()
 }
 
 /// The nearest label, and its probability by the softmax of `cosines`
