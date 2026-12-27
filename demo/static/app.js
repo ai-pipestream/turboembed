@@ -33454,7 +33454,7 @@ function timeline(panel) {
   panel.append(line2, region);
   const rows6 = [];
   const notes2 = [];
-  const walk2 = rowWalk(region, rows6, (i) => {
+  rowWalk(region, rows6, (i) => {
     rows6.forEach((row3, j) => row3.classList.toggle("lit", i === j));
     readIn(line2, i === null ? idle : notes2[i], idle);
   });
@@ -33465,7 +33465,6 @@ function timeline(panel) {
       const row3 = el("tr", {}, el("th", { scope: "row", text: name }), el("td"));
       rows6.push(row3);
       body2.append(row3);
-      walk2.rows(rows6);
       previous = p.stage;
     }
     const i = rows6.length - 1;

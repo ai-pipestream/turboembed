@@ -14,9 +14,7 @@ use turbo_manual::{BlockKind, Manual, Options};
 use turbo_manual_examples::Settings;
 
 // An example is a program: its `main` is not called here, its `run` is.
-#[allow(dead_code)]
-#[path = "../../../manual/examples/embed.rs"]
-mod embed;
+use distill::embed;
 // Run against a server in `tests/centroids.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/centroids.rs"]

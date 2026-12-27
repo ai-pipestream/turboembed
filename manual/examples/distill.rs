@@ -9,7 +9,7 @@ use turbo_manual_examples::{Answer, Settings, finish};
 // Use the first lesson's call and cosine table on both models.
 #[allow(dead_code)]
 #[path = "embed.rs"]
-mod embed;
+pub(crate) mod embed;
 
 pub const SETTINGS: [&str; 2] = ["teacher", "text+"];
 

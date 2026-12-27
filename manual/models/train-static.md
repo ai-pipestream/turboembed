@@ -23,7 +23,7 @@ image: figures/training-stages.webp
 
 Look at **Kept**. How can we have 29,525 entries from three
 short sentences? We didn't train on those sentences at all.
-They are there to try the two models on afterwards.
+The teacher reads your lines before training and the table reads them afterwards.
 
 We start with a model called a **teacher**. Ours is MiniLM.
 It can give a word a different vector according to what comes
@@ -130,7 +130,7 @@ cargo run -p turbo-manual-examples --example distill -- \
 1. Change *Cats chase dogs* to *Dogs chase trains*. Do both
    scores move in the same direction?
 2. Pick the same three words and arrange them three ways.
-   Can you get three different scores from the teacher?
+   Do the two teacher scores differ while both table scores read 1.000?
 
 See [training over gRPC](../../docs/grpc-training.md) and
 [the bundle lesson](bundles-zoo-licences.md).

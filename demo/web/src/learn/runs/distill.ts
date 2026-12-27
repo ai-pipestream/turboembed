@@ -37,7 +37,7 @@ function timeline(panel: HTMLElement) {
   panel.append(line, region);
   const rows: HTMLElement[] = [];
   const notes: string[] = [];
-  const walk = rowWalk(region, rows, (i) => {
+  rowWalk(region, rows, (i) => {
     rows.forEach((row, j) => row.classList.toggle("lit", i === j));
     readIn(line, i === null ? idle : notes[i], idle);
   });
@@ -48,7 +48,6 @@ function timeline(panel: HTMLElement) {
       const row = el("tr", {}, el("th", { scope: "row", text: name }), el("td"));
       rows.push(row);
       body.append(row);
-      walk.rows(rows);
       previous = p.stage;
     }
     const i = rows.length - 1;
