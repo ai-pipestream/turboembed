@@ -103,6 +103,12 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
       // The need is met, and the page says what the server found.
       assert.equal(await page.locator("li.lesson-need.unmet").count(), 0);
       assert.match((await page.locator("details.lesson-hardware summary").textContent()) ?? "", /^This server found \d+ devices?: CPU: /);
+      // Leave two lines for the server's device names, however many it has here.
+      const run = await block.locator("button.turbo-run").boundingBox();
+      const devices = await page.locator(".lesson-server").boundingBox();
+      if (!run || !devices) throw new Error("Run or the device list is missing");
+      const screen = name === "desktop" ? 800 : height;
+      assert.ok(run.y >= 0 && run.y + run.height - devices.height + 70 <= screen, `Run ends at ${run.y + run.height}`);
       // The lesson's words are in the box, in place of the fallback.
       assert.equal(await block.locator("textarea").inputValue(), TEXTS);
       assert.equal(await block.locator(".turbo-fallback").isVisible(), false);
