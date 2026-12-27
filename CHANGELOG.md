@@ -269,6 +269,10 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-manual record --embeddings` saves three Potion responses from
+  the CPU. With `export --recorded-embeddings`, readers can replay those
+  calls in the static manual without a running model server (#5167).
+
 - `turbo-kserve --learn` starts the local lesson workbench, serves
   Potion on the CPU and keeps the catalog, vocabularies and training
   runs in a private temporary folder (#5164).
