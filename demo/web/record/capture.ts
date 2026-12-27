@@ -2,13 +2,12 @@ import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { GRPCInferenceService, type ModelInferRequest } from "../src/gen/open_inference_grpc_pb.js";
 import { AnalysisService, DeviceBackend, DeviceKind, Dtype } from "../src/gen/turbo_analysis_pb.js";
-import { MODEL } from "../src/learn/recording.js";
+import { MODEL, DIGEST as digest } from "../src/learn/recording.js";
 
 export { exercise } from "../src/learn/recording.js";
 
 const id = "minishlab/potion-base-8M";
 const revision = "bf8b056651a2c21b8d2565580b8569da283cab23";
-const digest = "246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb";
 export const pin = [`model ${id}`, "revision 1", `source ${revision}`, `sha256 ${digest}`, "device CPU FP32"].join("\n");
 
 export async function capture(baseUrl: string) {

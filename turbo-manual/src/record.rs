@@ -23,10 +23,10 @@ pub(super) fn record(args: &[String]) -> Result<(), Failure> {
         Ok(manual) => manual,
         Err(errors) => return report(root, errors),
     };
-    run(&manual, &command)
+    run(&manual, &command).map(|_| ())
 }
 
-pub(super) fn run(manual: &Manual, command: &[&str]) -> Result<(), Failure> {
+pub(super) fn run(manual: &Manual, command: &[&str]) -> Result<usize, Failure> {
     let mut list = String::new();
     for lesson in &manual.lessons {
         let runs = lesson.blocks.iter().filter(|b| b.kind == BlockKind::Run);
@@ -63,5 +63,6 @@ pub(super) fn run(manual: &Manual, command: &[&str]) -> Result<(), Failure> {
     if !status.success() || sent.is_err() {
         return Err(Failure::Usage("embedding recordings failed".into()));
     }
-    Ok(())
+    // One script and a binary answer with its note per listed block.
+    Ok(1 + 2 * list.lines().count())
 }

@@ -127,6 +127,7 @@ fn write(args: &[String]) -> Result<(), Failure> {
         if values[1].is_some()
             || !options.base.starts_with('/')
             || options.base.starts_with("//")
+            || options.base.chars().any(char::is_control)
             || options.base.contains(['\\', '?', '#'])
         {
             return Err(Failure::Usage("recorded embeddings need the source manual and a local base path".into()));
@@ -144,12 +145,10 @@ fn write(args: &[String]) -> Result<(), Failure> {
         Ok(manual) => manual,
         Err(problems) => return report(dir.as_deref().unwrap_or(Path::new(MANUAL_DIR)), problems),
     };
-    if recorded {
-        record::run(&manual, &["export", out])?;
-    }
+    let extra = if recorded { record::run(&manual, &["export", out])? } else { 0 };
     match export(&manual, &options, Path::new(out)) {
         Ok(written) => {
-            println!("wrote {} files into {out}", written.len());
+            println!("wrote {} files into {out}", written.len() + extra);
             Ok(())
         }
         Err(e) => Err(Failure::Usage(format!("cannot write into {out}: {e}"))),
@@ -175,6 +174,14 @@ mod tests {
     fn an_option_given_twice_is_refused() {
         let twice = options(&args(&["--root", "a", "--root", "b"]), &["--root"]).map(|_| ());
         assert_eq!(usage(twice), "--root is given twice");
+    }
+
+    #[test]
+    fn recorded_pages_keep_their_assets_on_the_same_site() {
+        for base in ["/\t/other/", "/\n/other/", "/\r/other/", "//other/", "/\\other/", "https://other/"] {
+            let why = usage(write(&args(&["--recorded-embeddings", "unused", "--base", base])));
+            assert!(why.contains("local base path"), "{base:?}: {why}");
+        }
     }
 
     #[test]

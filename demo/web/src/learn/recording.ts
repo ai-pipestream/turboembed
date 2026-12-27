@@ -7,6 +7,7 @@ import { requireDirections } from "./directions.js";
 import { clients, embed } from "./runs/embed.js";
 
 export const MODEL = "potion-base-8M";
+export const DIGEST = "246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb";
 export const LIMIT = 64 * 1024;
 
 export function exercise(name: string, texts: string[]) {
@@ -23,7 +24,14 @@ export function exercise(name: string, texts: string[]) {
     decode(data: Uint8Array) {
       if (!data.length || data.length > LIMIT) throw new Error("Invalid recording size.");
       const reply = fromBinary(ModelInferResponseSchema, data);
-      if (reply.modelName !== MODEL || reply.modelVersion !== "1" || reply.outputs[0]?.datatype !== "FP32") {
+      const parameter = (key: string) => {
+        const value = reply.parameters[key]?.parameterChoice;
+        return value?.case === "stringParam" ? value.value : undefined;
+      };
+      if (reply.modelName !== MODEL || reply.modelVersion !== "1" ||
+          reply.outputs[0]?.name !== "vectors" || reply.outputs[0].datatype !== "FP32" ||
+          parameter("backend") !== "cpu" || parameter("compute_dtype") !== "DTYPE_F32" ||
+          parameter("dtype") !== "DTYPE_F32" || parameter("manifest_sha256") !== DIGEST) {
         throw new Error("Expected a Potion revision 1 FP32 response.");
       }
       const vectors = vectorsOf(reply, texts.length);

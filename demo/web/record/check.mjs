@@ -44,7 +44,15 @@ try {
   }
   const site = base + "start/first-call/";
   const bytes = await readFile(resolve(root, "start/first-call/embedding-1.pb"));
-  for (const body of [bytes.subarray(0, bytes.length - 1), Buffer.alloc(65537)]) {
+  function corrupt(value) {
+    const pos = bytes.indexOf(value);
+    assert.notEqual(pos, -1);
+    const changed = Buffer.from(bytes);
+    changed[pos] ^= 1;
+    return changed;
+  }
+  for (const body of [bytes.subarray(0, bytes.length - 1), Buffer.alloc(65537),
+                      corrupt("cpu"), corrupt("246591f84bb8"), corrupt("vectors"), corrupt("DTYPE_F32")]) {
     await page.route(site + "embedding-1.pb", (route) => route.fulfill({body}), {times: 1});
     await page.goto(site);
     const block = page.locator('figure[data-turbo-name="embed"]');
