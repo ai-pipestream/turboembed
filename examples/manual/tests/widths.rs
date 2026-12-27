@@ -1,5 +1,5 @@
 //! Requests, refusal on a single-width model and the lesson's real comparison.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use turbo_client::proto::infer_parameter::ParameterChoice::{Int64Param, StringParam};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
@@ -59,7 +59,7 @@ async fn the_real_lesson_answers_when_its_bundle_is_installed() {
         eprintln!("skipped: set TURBO_E2E_WIDTHS_BUNDLE for the Snowflake comparison");
         return;
     };
-    let (server, at) = serve(&PathBuf::from(dir)).await;
+    let (server, at) = serve(&turbo_pins::require(dir)).await;
     let lesson = include_str!("../../../manual/vectors/prompts-pooling-widths.md");
     let body = lesson.split_once("```turbo run widths\n").unwrap().1.split_once("```").unwrap().0;
     let mut pairs = vec![("server", at.as_str())];
