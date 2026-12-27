@@ -35,7 +35,7 @@
 - [Dependency parsing](syntax/dependency-parsing.md)
 - [Relations and the entity graph](entities/relations.md)
 - [Find, score and mask PII](privacy/pii.md)
-- [Keywords and sparse terms]()
+- [Keywords and sparse terms](retrieval/keywords-and-sparse.md)
 - [The document graph](graph/document-graph.md)
 - [Streaming analysis](document/streaming.md)
 
