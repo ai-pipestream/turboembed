@@ -362,3 +362,15 @@ fn cdn_is_a_currency_only_as_part_of_its_mark() {
         assert_eq!((&text[sp.range()], amounts.currency[i.get()].as_str()), (surface, iso), "{text}");
     }
 }
+
+#[test]
+fn a_reversed_dollar_mark_starts_an_amount() {
+    let reader = GrammarAnnotator::english();
+    for text in ["books 2024 $A40", "tickets 2 $US40"] {
+        let amounts = reader.find(text, ViewId::SOURCE).money;
+        assert_eq!(amounts.spans.len(), 1, "{text}");
+        let (i, sp) = amounts.spans.iter().next().unwrap();
+        assert_eq!(&text[sp.range()], text.split_whitespace().last().unwrap(), "{text}");
+        assert_eq!(amounts.amount(i).to_plain_string(), "40");
+    }
+}

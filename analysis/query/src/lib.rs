@@ -416,12 +416,6 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 && self.money.symbols().iter().any(|&(sym, _)| sym == ch)
             {
                 lo = before.len() - ch.len_utf8();
-                // Include the leading boundary in e.g. (_$A40). Keep
-                // the extra context within the preceding gap to avoid re-reading earlier prices.
-                let gap_start = tok_lo.checked_sub(1).map_or(0, |i| ends[i] as usize);
-                if gap_start < lo && !turbo_numeric::scan::boundary_before(text, lo) {
-                    lo = gap_start;
-                }
             }
             let (off, sub_text) = (lo as u32, &text[lo..hi]);
             #[rustfmt::skip]
