@@ -60,13 +60,16 @@ error. A recent import time alone says nothing about missing dates.
 The importer expects ASCII, unique three-letter uppercase quote codes,
 an implicit euro base, and positive plain decimals up to 64 characters.
 An expected gap is empty or `N/A`. Dates and gaps must agree exactly
-with the coverage file. Keep the same columns, in the same order, and all
+with the coverage file. A day on which all expected quotes are absent
+still counts as a row. It prevents reuse of older quotes. Keep the same columns, in the same order, and all
 prior dates. To change the schema, backfill a separate database and
 check it before switching. The direct [CSV loader](money.md#rates)
 continues to accept its wider decimal syntax.
 
 SQLite records the changed rows and activates the release in one
-transaction. Retrying the same version and values leaves the active
+transaction. Status, quote and export open the database read-only.
+A checksum of each full history guards against an incomplete restore.
+It does not authenticate the source. Retrying the same version and values leaves the active
 version alone. An interrupted transaction leaves the previous version
 available. Export writes a temporary file in the destination directory
 and replaces the CSV only when complete. Use a separate output path

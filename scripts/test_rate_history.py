@@ -1,5 +1,6 @@
 """Operator-side reference history tests. All quote values here are invented."""
 
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -128,6 +129,52 @@ class History(unittest.TestCase):
         self.assertEqual(self.quote("2026-07-09", "GBP", "gap")["reason"], "missing-target")
         self.assertEqual(self.quote("2026-07-09", "GBP", "first")["target_quote"], "0.8500")
         self.assertEqual(self.quote("2026-07-09", "GBP")["target_quote"], "0.8500")
+
+    def test_explicit_all_gap_day_stops_lookup_in_a_single_series(self):
+        with self.subTest("single currency"):
+            db = fx.connect(self.root / "single.sqlite")
+            self.addCleanup(db.close)
+            history = "Date,RUB,\n2022-03-01,117.2010,\n2022-03-02,N/A,\n"
+            coverage = "RUB\n2022-03-01 -\n2022-03-02 - RUB\n"
+            fx.refresh(db, "v1", history, coverage)
+            for source, target, reason in [("EUR", "RUB", "missing-target"), ("RUB", "EUR", "missing-source")]:
+                row = fx.lookup(db, None, "2022-03-03", source, target)
+                self.assertEqual(row["reference"], "2022-03-02")
+                self.assertEqual(row["reason"], reason)
+                self.assertIsNone(row["rate"])
+            self.assertRaises(ValueError, fx.refresh, db, "partial", history, coverage.replace("- RUB", "-"))
+
+    def test_read_commands_and_wrong_database(self):
+        other = self.root / "unrelated.sqlite"
+        db = sqlite3.connect(other)
+        db.execute("CREATE TABLE unrelated(x)")
+        db.close()
+        original = other.read_bytes()
+        for mode in ("ro", "rw", "rwc"):
+            with self.assertRaises(ValueError):
+                fx.connect(other, mode)
+            self.assertEqual(other.read_bytes(), original)
+        db = fx.connect(self.path, "ro")
+        self.addCleanup(db.close)
+        self.assertEqual(fx.release(db, None)[1], "first")
+        with self.assertRaises(sqlite3.OperationalError):
+            db.execute("DELETE FROM changes")
+
+    def test_incomplete_restore_cannot_replace_a_good_export(self):
+        out = self.root / "pinned.csv"
+        fx.export(self.db, None, out)
+        self.store("second", SAMPLE.replace("1.2000", "1.2100"))
+        with self.db:
+            self.db.execute("DELETE FROM changes WHERE revision=2")
+        self.assertRaises(ValueError, fx.export, self.db, None, out)
+        self.assertRaises(ValueError, self.quote)
+        self.assertEqual(out.read_text(), SAMPLE)
+        self.assertEqual(self.quote(version="first")["source_quote"], "1.2000")
+        with self.db:
+            self.db.execute("DROP TABLE changes")
+        for mode in ("ro", "rw", "rwc"):
+            self.assertRaises(ValueError, fx.connect, self.path, mode)
+        self.assertEqual(out.read_text(), SAMPLE)
 
     def test_daily_extension_and_history_loss(self):
         late = "2026-07-13,1.2100,165.00,0.86,\n"

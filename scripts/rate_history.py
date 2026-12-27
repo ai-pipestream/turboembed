@@ -6,29 +6,50 @@ import decimal
 import os
 import sqlite3
 import tempfile
+import zlib
 from contextlib import closing
 from pathlib import Path
 
 
-def connect(path):
-    db = sqlite3.connect(path, timeout=15)
-    db.execute("PRAGMA foreign_keys=ON")
+def connect(path, mode="rwc"):
+    db = sqlite3.connect(path.resolve().as_uri() + "?mode=" + mode, timeout=15, uri=True)
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        objects = set(db.execute("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"))
+        app = db.execute("PRAGMA application_id").fetchone()[0]
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if not objects and not app and not version and mode == "rwc":
+            initialize(db)
+        elif (app, version) != (0x54454658, 1) or objects != {
+            ("table", name) for name in ("releases", "changes", "active")
+        }:
+            raise ValueError("not an intact rate history database")
+    except BaseException:
+        db.close()
+        raise
+    return db
+
+
+def initialize(db):
     db.executescript("""
-    CREATE TABLE IF NOT EXISTS releases (
+    BEGIN IMMEDIATE;
+    PRAGMA application_id=0x54454658;
+    PRAGMA user_version=1;
+    CREATE TABLE releases (
         revision INTEGER PRIMARY KEY, version TEXT NOT NULL UNIQUE,
         imported TEXT NOT NULL, provider TEXT NOT NULL, base TEXT NOT NULL,
-        codes TEXT NOT NULL
+        codes TEXT NOT NULL, checksum INTEGER NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS changes (
+    CREATE TABLE changes (
         reference TEXT NOT NULL, revision INTEGER NOT NULL REFERENCES releases,
         published TEXT, quotes TEXT NOT NULL, PRIMARY KEY(reference, revision)
     );
-    CREATE TABLE IF NOT EXISTS active (
+    CREATE TABLE active (
         singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
         revision INTEGER NOT NULL REFERENCES releases
     );
+    COMMIT;
     """)
-    return db
 
 
 def day(text):
@@ -67,7 +88,7 @@ def parse(data, coverage):
             raise ValueError("duplicate or future reference day")
         if published != "-" and not reference <= day(published) <= today:
             raise ValueError("publication before reference day or in the future")
-        if len(set(missing)) != len(missing) or not set(missing) < set(codes):
+        if len(set(missing)) != len(missing) or not set(missing) <= set(codes):
             raise ValueError("unexpected missing quote list")
         calendar[date] = (None if published == "-" else published, set(missing))
 
@@ -113,15 +134,28 @@ def release(db, version):
     return row
 
 
+def checksum(codes, rows):
+    # Detect incomplete restores, including a missing correction which
+    # would otherwise silently expose the previous value of that row.
+    value = zlib.crc32(codes.encode("ascii"))
+    for date, (published, quotes) in sorted(rows.items()):
+        value = zlib.crc32(f"{date} {published} {quotes}\n".encode("ascii"), value)
+    return value
+
+
 def history(db, revision):
     # Imports are complete and may add dates, never drop them. Each change
     # replaces one whole row, including its explicit gaps.
-    return {date: (published, quotes) for date, published, quotes in db.execute("""
+    rows = {date: (published, quotes) for date, published, quotes in db.execute("""
         SELECT reference, published, quotes FROM changes JOIN (
             SELECT reference, max(revision) AS revision FROM changes
             WHERE revision <= ? GROUP BY reference
         ) USING(reference,revision) ORDER BY reference DESC
     """, (revision,))}
+    codes, expected = db.execute("SELECT codes, checksum FROM releases WHERE revision=?", (revision,)).fetchone()
+    if not rows or checksum(codes, rows) != expected:
+        raise ValueError("incomplete or damaged history")
+    return rows
 
 
 def _activate(db, revision):
@@ -131,7 +165,9 @@ def _activate(db, revision):
 def activate(db, version):
     with db:
         db.execute("BEGIN IMMEDIATE")
-        _activate(db, release(db, version)[0])
+        revision = release(db, version)[0]
+        history(db, revision)
+        _activate(db, revision)
 
 
 def refresh(db, version, data, coverage):
@@ -152,8 +188,8 @@ def refresh(db, version, data, coverage):
             raise ValueError("currency schema changed or history shortened")
         now = dt.datetime.now(dt.timezone.utc).isoformat()
         revision = db.execute("""
-            INSERT INTO releases(version, imported, provider, base, codes) VALUES (?, ?, 'ECB', 'EUR', ?)
-        """, (version, now, codes)).lastrowid
+            INSERT INTO releases(version, imported, provider, base, codes, checksum) VALUES (?, ?, 'ECB', 'EUR', ?, ?)
+        """, (version, now, codes, checksum(codes, rows))).lastrowid
         db.executemany("INSERT INTO changes VALUES (?, ?, ?, ?)", (
             (date, revision, *values) for date, values in rows.items() if previous.get(date) != values
         ))
@@ -167,13 +203,11 @@ def lookup(db, version, requested, source, target):
     result = dict(requested=requested, source=code(source), target=code(target),
                   provider=provider, base=base, version=version, imported=imported,
                   published=None, reference=None, rate=None, reason=None)
-    row = db.execute("""
-        SELECT reference, published, quotes FROM changes WHERE revision <= ? AND reference <= ?
-        ORDER BY reference DESC, revision DESC LIMIT 1
-    """, (revision, requested)).fetchone()
-    if not row:
+    rows = history(db, revision)
+    reference = next((date for date in rows if date <= requested), None)
+    if reference is None:
         return dict(result, reason="no-prior-row")
-    reference, published, quotes = row
+    published, quotes = rows[reference]
     result.update(reference=reference, published=published)
     if (when - day(reference)).days > 7:
         return dict(result, reason="stale")
@@ -234,7 +268,8 @@ def main():
     try:
         if args.command != "refresh" and not args.database.is_file():
             raise ValueError("missing history database")
-        with closing(connect(args.database)) as db:
+        mode = {"refresh": "rwc", "activate": "rw"}.get(args.command, "ro")
+        with closing(connect(args.database, mode)) as db:
             if args.command == "refresh":
                 refresh(db, args.version, args.csv.read_text(encoding="ascii"),
                         args.coverage.read_text(encoding="ascii"))
