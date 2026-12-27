@@ -9188,8 +9188,11 @@ function found(segs) {
 // demo/web/src/learn/figures/annotated.ts
 init_dom();
 var COLOURS = 8;
+function colourSlot(index) {
+  return index % COLOURS;
+}
 function colour(index) {
-  return `var(--m${index % COLOURS})`;
+  return `var(--m${colourSlot(index)})`;
 }
 function tip(anns) {
   return anns.map((a2) => `${a2.layer}${a2.instance ? ` (${a2.instance})` : ""}${a2.label ? `: ${a2.label}` : ""}${a2.score ? ` ${a2.score.toFixed(3)}` : ""}`).join("\n");
@@ -31234,6 +31237,9 @@ function stretches(text, mentions) {
     return { text: text.slice(start4, end2), annotations };
   });
 }
+function entitySlots(segs) {
+  return new Map(legend(segs, /* @__PURE__ */ new Set()).map((s2) => [s2.name, colourSlot(s2.index)]));
+}
 var entities = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
@@ -31290,7 +31296,7 @@ var entities = recipe({
     }
     const sentences3 = annotationsOf(typed2, "turbo:sentences").map(spanOf);
     const pairs3 = together(mentions, of2, sentences3);
-    const slots = kindSlots(mentions.map((e) => e.kind), 8);
+    const slots = entitySlots(segs);
     const info = el("p", { class: "info", role: "status", text: "Focus a dot to read its name. A dotted line joins names in the same sentence." });
     const listeners3 = [];
     const chart = constellation(

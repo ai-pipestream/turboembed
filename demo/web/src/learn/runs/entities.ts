@@ -4,11 +4,11 @@ import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
 import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../../gen/turbo_analysis_pb.js";
 import { OffsetMode } from "../../gen/turbo_typed_annotations_pb.js";
-import type { Seg } from "../../marks.js";
-import { gather, kindSlots, together, type Mention } from "../../viz/entities.js";
+import { legend, type Seg } from "../../marks.js";
+import { gather, together, type Mention } from "../../viz/entities.js";
 import { analyzed, annotationsOf, spanOf, typedOf } from "../analysis.js";
 import { recipe, type Context, type Pick, type Settings } from "../contract.js";
-import { annotated, foundList } from "../figures/annotated.js";
+import { annotated, colourSlot, foundList } from "../figures/annotated.js";
 import { constellation } from "../figures/constellation.js";
 import { textOf } from "../viewdoc.js";
 
@@ -40,6 +40,11 @@ export function stretches(text: string, mentions: Mention[]): Seg[] {
     );
     return { text: text.slice(start, end), annotations };
   });
+}
+
+// Use the marks' reading order and wrap at the same palette boundary.
+export function entitySlots(segs: Seg[]): Map<string, number> {
+  return new Map(legend(segs, new Set()).map((s) => [s.name, colourSlot(s.index)]));
 }
 
 export const entities = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
@@ -98,7 +103,7 @@ export const entities = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>(
     }
     const sentences = annotationsOf(typed, "turbo:sentences").map(spanOf);
     const pairs = together(mentions, of, sentences);
-    const slots = kindSlots(mentions.map((e) => e.kind), 8);
+    const slots = entitySlots(segs);
     const info = el("p", { class: "info", role: "status", text: "Focus a dot to read its name. A dotted line joins names in the same sentence." });
     const listeners: ((i: number | null) => void)[] = [];
     const chart = constellation({ entities, mentions, edges: [], pairs, slots, text, sentences, chunks: [] }, info,
