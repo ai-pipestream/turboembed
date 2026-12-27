@@ -5,6 +5,8 @@ import { vectorsOf } from "../vectors.js";
 import { settingsOf, type Clients, type Context } from "./contract.js";
 import { requireDirections } from "./directions.js";
 import { clients, embed } from "./runs/embed.js";
+import { centroids } from "./runs/centroids.js";
+import { kmeansRun } from "./runs/kmeans.js";
 import { nearest } from "./runs/nearest.js";
 import { cosine } from "./runs/cosine.js";
 
@@ -12,7 +14,7 @@ export const MODEL = "potion-base-8M";
 export const DIGEST = "246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb";
 export const LIMIT = 64 * 1024;
 
-const recipes = { embed, clients, nearest, cosine };
+const recipes = { embed, clients, nearest, cosine, centroids, kmeans: kmeansRun };
 export function supported(name: string): name is keyof typeof recipes {
   return Object.hasOwn(recipes, name);
 }

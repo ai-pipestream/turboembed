@@ -1,0 +1,34 @@
+model minishlab/potion-base-8M
+revision 1
+source bf8b056651a2c21b8d2565580b8569da283cab23
+sha256 246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb
+device CPU FP32
+server dcb47c553a31ddbbe6e889c0235a310cbbc1a434
+block kmeans
+k 3
+seed 4
+restarts 50
+text The steamer Mongolia crossed the Red Sea to Aden.
+text A typhoon tossed the little pilot boat on the China Sea.
+text The Rangoon dropped anchor in Hong Kong harbour.
+text The sails filled and the schooner flew before the wind.
+text Waves broke over the deck all night.
+text The General Grant steamed across the Pacific Ocean.
+text The crew burned the masts and cabins to keep up steam.
+text Fog hid the coast as the ship neared the harbour.
+text The train left Bombay station at eight in the evening.
+text The railway ended in the jungle, fifty miles short of Allahabad.
+text A herd of buffalo stopped the train for three hours.
+text The locomotive crossed the trembling bridge at full speed.
+text The train was attacked near Fort Kearney.
+text The engine pulled its carriages across the plains of Nebraska.
+text He hired a special train from Liverpool to London.
+text Snow lay deep on the tracks through the Rocky Mountains.
+text Phileas Fogg bet twenty thousand pounds at the Reform Club.
+text A thief had stolen fifty-five thousand pounds from the Bank of England.
+text The reward for catching the robber was two thousand pounds.
+text He packed the banknotes into a carpet bag.
+text He won the wager with only seconds to spare.
+text The whist players staked their money against him.
+text The journey had cost him nineteen thousand pounds.
+text The judge set bail at a thousand pounds each.

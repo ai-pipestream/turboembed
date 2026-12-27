@@ -14,7 +14,8 @@ document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach(
   if (!name || !supported(name)) return;
   const settings = settingsOf(block.attributes);
   if (settings.one("model") && settings.one("model") !== MODEL) return;
-  const lesson = exercise(name, { text: settings.all("text"), query: settings.all("query") });
+  const keys = ["text", "query", "example", "k", "seed", "restarts"];
+  const lesson = exercise(name, Object.fromEntries(keys.map((key) => [key, settings.all(key)])));
   const run = el("button", { type: "button", class: "turbo-run", text: "Run" });
   const answer = el("div", { "aria-live": "polite" });
   const note = el("p", { class: "turbo-note", text: `Recorded with ${MODEL}, revision 1 on CPU. The inputs are fixed.` });
