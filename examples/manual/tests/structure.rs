@@ -328,6 +328,19 @@ async fn the_lesson_is_a_page_the_step_reads() {
     server.stop().await;
 }
 
+#[test]
+fn a_missing_direction_cannot_be_ranked_as_zero() {
+    let valid = vec![vec![1.], vec![-1.], vec![2.], vec![3.], vec![4.]];
+    context::check_vectors(&valid, 2).unwrap();
+    for (i, which) in [(0, "the question"), (1, "passage 1 by itself"), (4, "passage 2 in context")] {
+        for x in [0., f32::NAN, f32::INFINITY] {
+            let mut rows = valid.clone();
+            rows[i][0] = x;
+            assert!(context::check_vectors(&rows, 2).unwrap_err().contains(which));
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_context_program_ranks_the_lessons_passages_twice() {
     let (server, at) = served().await;
@@ -440,6 +453,10 @@ async fn a_passage_gets_the_headings_and_items_around_it() {
     let quoted = "> He took\n> the\ntrain.\n>\n> > And > 1\n> > boat.\n";
     let sent: Vec<String> = passages(&at, quoted, &folder).await.iter().map(in_context).collect();
     assert_eq!(sent, ["He took the train.", "He took the train. > And > 1 boat."]);
+    let repeated = "# Shirts\n\nShirts\n\n#Laundry\n========\n\nSocks";
+    let sent: Vec<_> = passages(&at, repeated, &folder).await.iter().map(in_context).collect();
+    assert_eq!(sent, ["Shirts > Shirts", "#Laundry > Socks"]);
+    assert!(passages(&at, "| Day | Ship |\n|---|---|\n", &folder).await.is_empty());
     // A page with one passage.
     let one = folder.file("one.graph");
     read(&at, "# Bag\n\ntwo shirts\n", &one).await;
@@ -500,7 +517,7 @@ async fn a_command_that_cannot_run_says_why() {
     let (out, _) = read(&at, "# Title\n\n## Part", &bare).await;
     assert!(out.starts_with("16 bytes, 4 blocks nested 3 deep, a graph of "), "{out}");
     let why = context_refuses(&[("server", &at), ("query", "a"), ("graph", &bare)]).await;
-    assert_eq!(why, "the page has no paragraph, no row of a table and no code to search");
+    assert_eq!(why, "the page has no paragraph, nonempty data row or code to search");
     let broken = folder.file("broken.graph");
     std::fs::write(&broken, "not a graph").unwrap();
     let why = context_refuses(&[("server", &at), ("query", "a"), ("graph", &broken)]).await;

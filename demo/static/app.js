@@ -17055,7 +17055,7 @@ var blocks2 = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off: () => "",
   ready: (settings) => loadSample(sampleFile(settings)),
-  picks: (settings) => [{ kind: "lines", key: "text", label: "The page, in Markdown. \\u{A} stands for a line break", values: textLines(pageText(settings)).map(unescaped), whole: true }],
+  picks: (settings) => [{ kind: "lines", key: "text", label: "The page, in Markdown. \\u{A} stands for a line break", values: textLines(pageText(settings)).map(unescaped), whole: true, lessonSource: true }],
   request(settings) {
     const request = create(AnalyzePipelineRequestSchema, { docId: "lesson", text: pageText(settings), steps: [STEP], typedResult: { view: 0, offsets: 0 /* UTF8 */ } });
     saves.set(request, settings.one("save") ?? "");
@@ -19229,7 +19229,7 @@ function passagesOf(page2) {
     const names3 = head2 ? cellsOf(page2, head2) : [];
     const cells8 = head2 ? cellsOf(page2, b).flatMap((text, i) => text ? [{ name: names3[i] ?? "", text }] : []) : [];
     if (!alone2 || head2 && !cells8.length) continue;
-    const around3 = pathOf(page2, b.i).slice(0, -1).map((x) => titleOf(page2, x)).filter((title) => title && title !== alone2);
+    const around3 = pathOf(page2, b.i).slice(0, -1).map((x) => namerOf(page2, x)).flatMap((title) => title && title.i !== b.i ? [wordsOf(page2, title)] : []).filter(Boolean);
     out.push({ block: b.i, alone: alone2, around: around3, cells: cells8 });
   }
   return out;
@@ -19573,7 +19573,7 @@ function passageReads(doc2, i, context2, scored2 = true) {
 function contextRows(doc2) {
   return doc2.passages.map((_, i) => i).sort((a2, b) => doc2.within[a2].place - doc2.within[b].place).map((i) => ({ passage: i, cells: [doc2.passages[i].alone, doc2.passages[i].around.join(JOIN), ...[doc2.alone[i], doc2.within[i]].flatMap((p) => [String(p.place), f33(p.cosine)])] }));
 }
-var NOTHING = "The page has no paragraph, no row of a table and no code, so there is nothing to search.";
+var NOTHING = "The page has no paragraph, nonempty data row or code, so there is nothing to search.";
 var tableSays2 = (doc2) => doc2.passages.length === 1 ? "The one passage of the page" : `The ${grouped(doc2.passages.length)} passages, in the order of the ranking in context`;
 var contextNote = (doc2, model4, where2) => `${grouped(doc2.passages.length)} ${doc2.passages.length === 1 ? "passage" : "passages"} from the graph, embedded by ${model4}${where2 ? ` on ${where2}` : ""}.`;
 
@@ -21109,7 +21109,13 @@ var context = recipe({
     const { text, stretches: stretches3 } = await wholePage(request, answer3, ctx);
     const passages = passagesOf(pageOfStretches(text, stretches3));
     const texts3 = passages.length ? [want.query, ...passages.map((p) => p.alone), ...passages.map(inContext)] : [];
-    const [query, ...rest2] = await embedded(want.model, texts3, ctx);
+    const vectors = texts3.length ? await embedded(want.model, texts3, ctx) : [];
+    const bad = vectors.findIndex((v) => !v.every(Number.isFinite) || v.every((x) => x === 0));
+    if (bad >= 0) {
+      const where2 = bad === 0 ? "the question" : `passage ${(bad - 1) % passages.length + 1} ${bad > passages.length ? "in context" : "by itself"}`;
+      throw new Error(`The vector for ${where2} has no usable direction. Its cosine is undefined. Edit ${bad === 0 ? "the question" : "the page and run both blocks again"}.`);
+    }
+    const [query, ...rest2] = vectors;
     const scores = rest2.map((v) => cosine(query, v));
     came.set(answer3, { query: want.query, passages, alone: ranked(scores.slice(0, passages.length)), within: ranked(scores.slice(passages.length)) });
     return answer3;
@@ -26598,6 +26604,15 @@ function mount(block, recipe2, page2) {
         read();
       });
       boxes.push(named4(p.label, reset2, box6));
+      const source2 = p.lessonSource ? block.closest("article.lesson")?.querySelector("template.lesson-markdown")?.content.textContent : null;
+      if (source2) {
+        const load3 = el("button", { type: "button", class: "turbo-source", text: "Use this lesson\u2019s Markdown" });
+        load3.addEventListener("click", () => {
+          box6.value = source2;
+          read();
+        });
+        boxes.push(load3);
+      }
     }
   }
   showCommand();

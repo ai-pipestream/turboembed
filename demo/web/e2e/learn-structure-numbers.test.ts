@@ -250,7 +250,7 @@ test("under a heading of level 3 the luggage becomes a part of the route", { ski
 test("the graph's size and the segment of the line, as the second call answers", { skip: !BUNDLES }, async () => {
   await lesson(async (_page, { blocks }, ask) => {
     const { graph, blocks: all } = await ask.blocks(PAGE);
-    says(`The second one sent only those ${grouped(graph.length)} bytes, to a call that reads a saved graph and runs no step, \`InspectDocumentWindow\`.`);
+    says(`The second block sends the ${grouped(graph.length)} bytes of the graph to \`InspectDocumentWindow\`.`);
     await run(blocks);
     assert.ok((await noteOf(blocks)).endsWith(`a document graph of ${grouped(graph.length)} bytes.`), await noteOf(blocks));
     const { segments, window } = await ask.window(graph);

@@ -45,7 +45,7 @@ export const blocks = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off: () => "",
   ready: (settings) => loadSample(sampleFile(settings)),
-  picks: (settings) => [{ kind: "lines", key: "text", label: "The page, in Markdown. \\u{A} stands for a line break", values: textLines(pageText(settings)).map(unescaped), whole: true }],
+  picks: (settings) => [{ kind: "lines", key: "text", label: "The page, in Markdown. \\u{A} stands for a line break", values: textLines(pageText(settings)).map(unescaped), whole: true, lessonSource: true }],
   request(settings) {
     const request = create(AnalyzePipelineRequestSchema, { docId: "lesson", text: pageText(settings), steps: [STEP], typedResult: { view: 0, offsets: OffsetMode.UTF8 } });
     saves.set(request, settings.one("save") ?? "");

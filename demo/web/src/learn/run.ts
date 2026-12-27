@@ -297,6 +297,15 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         read();
       });
       boxes.push(named(p.label, reset, box));
+      const source = p.lessonSource ? block.closest("article.lesson")?.querySelector<HTMLTemplateElement>("template.lesson-markdown")?.content.textContent : null;
+      if (source) {
+        const load = el("button", { type: "button", class: "turbo-source", text: "Use this lesson’s Markdown" });
+        load.addEventListener("click", () => {
+          box.value = source;
+          read();
+        });
+        boxes.push(load);
+      }
     }
   }
 
