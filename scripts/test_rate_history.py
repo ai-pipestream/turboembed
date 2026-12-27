@@ -145,15 +145,16 @@ class History(unittest.TestCase):
             self.assertRaises(ValueError, fx.refresh, db, "partial", history, coverage.replace("- RUB", "-"))
 
     def test_read_commands_and_wrong_database(self):
-        other = self.root / "unrelated.sqlite"
-        db = sqlite3.connect(other)
-        db.execute("CREATE TABLE unrelated(x)")
-        db.close()
-        original = other.read_bytes()
-        for mode in ("ro", "rw", "rwc"):
-            with self.assertRaises(ValueError):
-                fx.connect(other, mode)
-            self.assertEqual(other.read_bytes(), original)
+        for table in ("unrelated", "SQLiteArchive"):
+            other = self.root / f"{table}.sqlite"
+            db = sqlite3.connect(other)
+            db.execute(f"CREATE TABLE {table}(x)")
+            db.close()
+            original = other.read_bytes()
+            for mode in ("ro", "rw", "rwc"):
+                with self.assertRaises(ValueError):
+                    fx.connect(other, mode)
+                self.assertEqual(other.read_bytes(), original)
         db = fx.connect(self.path, "ro")
         self.addCleanup(db.close)
         self.assertEqual(fx.release(db, None)[1], "first")
@@ -175,6 +176,21 @@ class History(unittest.TestCase):
         for mode in ("ro", "rw", "rwc"):
             self.assertRaises(ValueError, fx.connect, self.path, mode)
         self.assertEqual(out.read_text(), SAMPLE)
+
+    def test_orphaned_changes_cannot_become_part_of_a_new_version(self):
+        self.store("b", SAMPLE.replace("1.2000", "1.2100"))
+        fx.activate(self.db, "first")
+        damaged = sqlite3.connect(self.path)
+        try:
+            damaged.execute("PRAGMA foreign_keys=OFF")
+            with damaged:
+                damaged.execute("DELETE FROM releases WHERE revision=2")
+        finally:
+            damaged.close()
+        self.assertRaises(ValueError, self.store, "c")
+        self.assertEqual(fx.release(self.db, None)[1], "first")
+        self.assertEqual(self.quote()["source_quote"], "1.2000")
+        self.assertRaises(ValueError, fx.connect, self.path)
 
     def test_daily_extension_and_history_loss(self):
         late = "2026-07-13,1.2100,165.00,0.86,\n"

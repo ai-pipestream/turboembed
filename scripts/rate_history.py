@@ -15,7 +15,7 @@ def connect(path, mode="rwc"):
     db = sqlite3.connect(path.resolve().as_uri() + "?mode=" + mode, timeout=15, uri=True)
     try:
         db.execute("PRAGMA foreign_keys=ON")
-        objects = set(db.execute("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"))
+        objects = set(db.execute("SELECT type, name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'"))
         app = db.execute("PRAGMA application_id").fetchone()[0]
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if not objects and not app and not version and mode == "rwc":
@@ -24,10 +24,16 @@ def connect(path, mode="rwc"):
             ("table", name) for name in ("releases", "changes", "active")
         }:
             raise ValueError("not an intact rate history database")
+        check_references(db)
     except BaseException:
         db.close()
         raise
     return db
+
+
+def check_references(db):
+    if db.execute("PRAGMA foreign_key_check").fetchone():
+        raise ValueError("incomplete release metadata")
 
 
 def initialize(db):
@@ -159,14 +165,15 @@ def history(db, revision):
 
 
 def _activate(db, revision):
+    history(db, revision)
     db.execute("INSERT OR REPLACE INTO active VALUES (1, ?)", (revision,))
 
 
 def activate(db, version):
     with db:
         db.execute("BEGIN IMMEDIATE")
+        check_references(db)
         revision = release(db, version)[0]
-        history(db, revision)
         _activate(db, revision)
 
 
@@ -177,6 +184,7 @@ def refresh(db, version, data, coverage):
     codes, rows = parse(data, coverage)
     with db:
         db.execute("BEGIN IMMEDIATE")
+        check_references(db)
         old = db.execute("SELECT revision, codes FROM releases WHERE version=?", (version,)).fetchone()
         if old:
             if codes != old[1] or rows != history(db, old[0]):
