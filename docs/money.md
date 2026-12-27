@@ -54,7 +54,10 @@ a mention goes on at its end:
 - **Symbol first** (`$1,234.56`, `-$5`, `$1.2M`, `$ 100`, `HK$50`, `US$50`):
   a symbol from the table, or a dollar-prefixed region symbol (`HK$`, `US$`,
   `CA$`, `C$`, `A$`, `AU$`, `NZ$`, `R$`, `S$`, `SG$`, `NT$`, `MX$`, `TW$`,
-  `Z$`) when `$` is in the symbol table. A single-character symbol is rejected
+  `Z$`) when `$` is in the symbol table. The same letters can come after
+  the sign when they touch the first digit (`$A40`, `$US40 million`). The
+  Canadian dollar can also be written `CDN$`, `Cdn$` or `CAN$`. Each is one
+  amount with a written currency. A single-character symbol is rejected
   when preceded by a letter (combining marks skipped). One `White_Space`
   character may follow the symbol. A minus before the symbol counts only
   where a minus may open a negative number (numbers.md), so the hyphen in

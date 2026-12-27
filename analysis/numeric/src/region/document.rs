@@ -238,6 +238,7 @@ struct Decision {
 
 impl Annotator for DocumentMoneyAnnotator {
     const ID: &'static str = "turbo-numeric:document-money";
+    const VERSION: &'static str = MoneyExtractor::VERSION;
     type Reads = (View, Option<CountryEvidence>);
     type Writes = (Money, MoneySources);
 

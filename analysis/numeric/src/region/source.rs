@@ -241,7 +241,10 @@ pub(super) fn mark(text: &str, span: Span, currency: Currency) -> Mark {
     let mut before = None;
     for c in amount.chars() {
         if SHARED_SIGNS.contains(&c) {
-            if before.is_some_and(char::is_alphabetic) {
+            // The extractor includes letters next to the sign only for
+            // a recognized regional mark, both A$40 and $A40.
+            let reversed = matches!(amount.trim_start_matches('-').as_bytes(), [b'$', b'A'..=b'Z', ..]);
+            if before.is_some_and(char::is_alphabetic) || reversed {
                 return Mark::Own(currency);
             }
             let before = code_before(text, span).filter(|&code| shares(c, code)).map(Mark::Own);

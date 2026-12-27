@@ -67,6 +67,22 @@ pub(super) fn b_nation_dollar(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     coded(r.code)
 }
 
+/// A reversed regional mark like `$A` in `$A40 per hour`. Use the same
+/// case, adjacency and currency table as the numeric reader.
+pub(super) fn b_reversed_dollar(_: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    let next = ctx.lexeme(ctx.after()?);
+    if next.kind != Kind::Numeral
+        || !next.glued
+        || !turbo_numeric::scan::boundary_before(ctx.text, ctx.lexeme(ctx.start).start as usize)
+    {
+        return None;
+    }
+    let letters = ctx.raw(ctx.start + 1).as_bytes();
+    let (_, iso) =
+        turbo_numeric::money::DOLLAR_PREFIXES.iter().find(|(mark, _)| mark.strip_suffix(b"$") == Some(letters))?;
+    currency(CurrencyUnit::Code(*iso))
+}
+
 pub(super) fn nation_term(word: &str) -> Option<Value> {
     Some(Value::Term { value: nation(word)? as i64, flags: 0 })
 }

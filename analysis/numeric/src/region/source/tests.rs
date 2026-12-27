@@ -60,8 +60,9 @@ fn again(text: &str) -> Vec<String> {
 
 #[test]
 fn an_amount_says_its_currency_or_shares_a_sign() {
-    let cases: [(&str, &[&str]); 30] = [
+    let cases: [(&str, &[&str]); 31] = [
         ("It cost $50 and then -$1.2M.", &["$", "$"]),
+        ("It cost $A40, -$US40 million, CDN$40 and $20.", &["AUD", "USD", "CAD", "$"]),
         ("It cost US$50, A$50, NZ$ 50 or R$50.", &["USD", "AUD", "NZD", "BRL"]),
         ("It cost \u{A3}50, 70\u{A3} and \u{A5}50.", &["\u{A3}", "\u{A3}", "\u{A5}"]),
         ("It cost 50 AUD and EUR 50.", &["AUD", "EUR"]),

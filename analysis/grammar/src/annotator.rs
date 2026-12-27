@@ -337,7 +337,7 @@ fn push_number(
 }
 
 impl Annotator for GrammarAnnotator {
-    const VERSION: &'static str = "3";
+    const VERSION: &'static str = "4";
     const ID: &'static str = "turbo-grammar:numbers";
     type Reads = (View,);
     type Writes = (Numbers, Quantities, Ordinals, Money);
