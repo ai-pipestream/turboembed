@@ -6,6 +6,13 @@ fn written_dollars_are_one_price_filter() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for (surface, iso, value) in [
+        ("minus $A４０", "AUD", -40.0),
+        ("minus $A４０ and a half", "AUD", -40.5),
+        ("minus $A０ and a half", "AUD", -0.5),
+        ("minus $A１,２００ and a half", "AUD", -1200.5),
+        ("minus Cdn$١,٢٠٠ and a half", "CAD", -1200.5),
+        ("minus $A４０k", "AUD", -40_000.0),
+        ("negative CDN$٤٠", "CAD", -40.0),
         ("$A４０ and a half", "AUD", 40.5),
         ("$A٤٠ per hour", "AUD", 40.0),
         ("CDN$４０ per month", "CAD", 40.0),
@@ -73,6 +80,8 @@ fn product_codes_are_not_dollar_prices() {
         "part $US40_1",
         "part CDN$40_1 per hour",
         "part $A4４ per hour",
+        "minus $A4０ and a half",
+        "minus $A４0 per hour",
         "part 7$_A40",
         "part 7$É40",
         "part 9CDN$40",
@@ -237,6 +246,14 @@ fn counts_years_and_signs_stay_on_their_own_side_of_a_price() {
         ("books 2024 ", "$A４０", "AUD", 40.0, "books"),
         ("books 2024 ", "$US٤٠", "USD", 40.0, "books"),
         ("16gb books 2024 ", "$４０", "USD", 40.0, "books"),
+        ("books ", "minus $A４０ and a half", "AUD", -40.5, "books"),
+        ("", "negative $US٤٠ and a half", "USD", -40.5, ""),
+        ("", "minus CDN$４０ and a half", "CAD", -40.5, ""),
+        ("", "minus $A４０", "AUD", -40.0, ""),
+        ("", "minus $A４０ per hour", "AUD", -40.0, ""),
+        ("", "minus $A４０ million", "AUD", -40_000_000.0, ""),
+        ("", "$A４０ and ５０ cents", "AUD", 40.5, ""),
+        ("", "minus $A４０ and ５０ cents", "AUD", -40.5, ""),
         ("books ", "minus $A40 and a half", "AUD", -40.5, "books"),
         ("", "negative $US40 and a half", "USD", -40.5, ""),
         ("tickets 2 ", "Cdn$40 and a half", "CAD", 40.5, "tickets 2"),
@@ -261,7 +278,17 @@ fn counts_years_and_signs_stay_on_their_own_side_of_a_price() {
             })
             .collect();
         assert_eq!(prices, [(surface, iso, value)], "{text}");
-        assert!(plain.filters.iter().any(|f|matches!(&f.kind,FilterKind::Money(raw) if f.surface==surface && raw.currency.as_str()==iso && raw.decimal_text.parse::<f64>()==Ok(value))),"{text}");
+        let values: Vec<_> = plain
+            .filters
+            .iter()
+            .filter_map(|f| match &f.kind {
+                FilterKind::Money(raw) => {
+                    Some((f.surface.as_str(), raw.currency.as_str(), raw.decimal_text.parse::<f64>().unwrap()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(values, prices, "{text}");
         for other in ["2024", "2m", "16gb"] {
             if prefix.contains(other) {
                 assert!(plain.filters.iter().any(|f| f.surface == other), "{text}");

@@ -23,27 +23,38 @@ use crate::one_pass_filters::source_word_spans;
 /// or grouped the Indian way with commas (`12,34,567`). Rejects decimals
 /// (`3.5`, `3.0`), mixed marks and multiplier-suffixed forms (`5M`, `5k`).
 fn is_whole_numeral(word: &str) -> bool {
-    if is_whole(word) || (!word.is_ascii() && word.chars().all(|c| turbo_unicode::java::digit(c).is_some())) {
+    if is_whole(word) {
         return true;
     }
-    let Some(sep) = word.chars().find(|c| !c.is_ascii_digit()) else {
-        return false;
-    };
-    if !matches!(sep, ',' | '.' | ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') {
+    // A group counts digits, not bytes. All digits of the numeral
+    // must come from one block, as in the numeric scanner.
+    let mut zero = None;
+    let mut separator = None;
+    let mut groups = Vec::new();
+    let mut count = 0;
+    for c in word.chars() {
+        if let Some(digit) = turbo_unicode::java::digit(c) {
+            let block = c as u32 - u32::from(digit);
+            if *zero.get_or_insert(block) != block {
+                return false;
+            }
+            count += 1;
+        } else if matches!(c, ',' | '.' | ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}')
+            && count > 0
+            && *separator.get_or_insert(c) == c
+        {
+            groups.push(count);
+            count = 0;
+        } else {
+            return false;
+        }
+    }
+    let Some((&first, middle)) = groups.split_first() else { return count > 0 };
+    if count != 3 {
         return false;
     }
-    let groups: Vec<&str> = word.split(sep).collect();
-    let Some((last, lead)) = groups.split_last() else {
-        return false;
-    };
-    let Some((first, middle)) = lead.split_first() else {
-        return false;
-    };
-    if last.len() != 3 || groups.iter().any(|g| !is_whole(g)) {
-        return false;
-    }
-    let threes = first.len() <= 3 && middle.iter().all(|g| g.len() == 3);
-    let indian = sep == ',' && first.len() <= 2 && middle.iter().all(|g| g.len() == 2);
+    let threes = first <= 3 && middle.iter().all(|&n| n == 3);
+    let indian = separator == Some(',') && first <= 2 && middle.iter().all(|&n| n == 2);
     threes || indian
 }
 

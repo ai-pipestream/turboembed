@@ -221,17 +221,17 @@ fn at_origin(found: &Quantities, origin: &[u32]) -> Quantities {
     placed
 }
 
-/// Merge rates written with non-ASCII digits into the original layer in
-/// source order. The complete rate replaces any partial reading at that
-/// position. As in the scanner, a single amount uses one digit block.
-fn with_folded_rates(text: &str, original: Money, folded: &Money, origin: &[u32]) -> Money {
+/// Merge dollar amounts written with non-ASCII digits in source order.
+/// Keep the entire price, including a negation, cents or a rate unit.
+/// As in the scanner, a single amount uses one digit block.
+fn with_folded_dollars(text: &str, original: Money, folded: &Money, origin: &[u32]) -> Money {
     let mut out = Money::new(original.spans.view());
     let mut unchanged = original.spans.iter().peekable();
     let copy = |out: &mut Money, ix| {
         out.push_with_per(original.get(ix), original.per(ix).unwrap_or_default());
     };
     for (ix, sp) in folded.spans.iter() {
-        let Some(per) = folded.per(ix) else { continue };
+        let per = folded.per(ix).unwrap_or_default();
         let span = Span::new(origin[sp.start as usize], origin[sp.end as usize]);
         let raw = &text[span.range()];
         let mut zeros = raw.chars().filter_map(|c| turbo_unicode::java::digit(c).map(|d| c as u32 - u32::from(d)));
@@ -340,7 +340,7 @@ impl Annotator for QueryGrammarAnnotator {
             let (amounts, folded) = inner.find_quantities_and_money(&twin, view.id())?;
             quantities = at_origin(&amounts, &origin);
             if full && twin.contains('$') {
-                money = with_folded_rates(view.text(), money, &folded, &origin);
+                money = with_folded_dollars(view.text(), money, &folded, &origin);
             }
         }
         Ok((numbers, query_quantities(view.text(), quantities, self.grammar, full), ordinals, money))
