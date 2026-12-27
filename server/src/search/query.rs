@@ -177,7 +177,13 @@ pub(crate) fn retrieve_candidates(
             narrowing_filters.push(eval_filter_clause(ix, fc));
         } else {
             let explain = req.natural_query.is_empty() && req.query_vector.is_empty() && rerank_query.is_none();
-            top_nodes.push(eval_node(ix, ast, cand_k, embedded_queries, explain.then_some(&mut contributions))?);
+            top_nodes.push(eval_node(
+                ix,
+                ast,
+                cand_k,
+                embedded_queries,
+                explain.then_some((top_k, &mut contributions)),
+            )?);
         }
     }
 
@@ -345,7 +351,7 @@ fn eval_node(
     node: &QueryNode,
     default_k: usize,
     embedded_queries: &HashMap<String, Vec<f32>>,
-    explain: Option<&mut Contributions>,
+    explain: Option<(usize, &mut Contributions)>,
 ) -> Result<ScoreMap> {
     let Some(clause) = &node.clause else {
         return Err(bad_arg("QueryNode.clause must be set"));
@@ -394,7 +400,7 @@ fn fuse_score_maps(
     op: JoinOperator,
     fusion: FusionStrategy,
     rrf_k: f64,
-    mut explain: Option<&mut Contributions>,
+    explain: Option<(usize, &mut Contributions)>,
 ) -> ScoreMap {
     let mut rank_maps: Vec<HashMap<u32, usize>> = Vec::new();
     if fusion == FusionStrategy::ReciprocalRank {
@@ -410,8 +416,12 @@ fn fuse_score_maps(
     candidates.sort_unstable();
     candidates.dedup();
 
+    let addend = |mi: usize, row: u32, score: f64| match fusion {
+        FusionStrategy::Score => score,
+        FusionStrategy::ReciprocalRank => 1.0 / (rrf_k + rank_maps[mi][&row] as f64),
+    };
     let mut out = ScoreMap::new();
-    for row in candidates {
+    for &row in &candidates {
         if op == JoinOperator::And && !maps.iter().all(|m| m.contains_key(&row)) {
             continue;
         }
@@ -419,21 +429,47 @@ fn fuse_score_maps(
         let mut all_spans = Vec::new();
         for (mi, m) in maps.iter().enumerate() {
             if let Some((s, spans)) = m.get(&row) {
-                let addend = match fusion {
-                    FusionStrategy::Score => *s,
-                    FusionStrategy::ReciprocalRank => {
-                        let r = rank_maps[mi][&row] as f64;
-                        1.0 / (rrf_k + r)
-                    }
-                };
-                fused += addend;
-                if let Some(parts) = explain.as_deref_mut() {
-                    parts.entry(row).or_default().insert(mi as u32, addend);
-                }
+                fused += addend(mi, row, *s);
                 all_spans.extend(spans.iter().cloned());
             }
         }
         out.insert(row, (fused, all_spans));
     }
+    // A filter can match the entire index. Reuse the candidate buffer and
+    // allocate breakdowns only for winners. No later filter or reranking
+    // applies when this join is the entire query.
+    if let Some((limit, parts)) = explain {
+        candidates.retain(|r| out.contains_key(r));
+        if candidates.len() > limit {
+            candidates.select_nth_unstable_by(limit, |a, b| out[b].0.total_cmp(&out[a].0).then_with(|| a.cmp(b)));
+            candidates.truncate(limit);
+        }
+        for row in candidates {
+            let scores = maps
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| m.get(&row).map(|(s, _)| (i as u32, addend(i, row, *s))))
+                .collect();
+            parts.insert(row, scores);
+        }
+    }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explain_only_the_winners_including_ties_at_the_cut() {
+        let hits: ScoreMap = (0..1000).map(|i| (i, (1.0, Vec::new()))).collect();
+        let sparse = ScoreMap::from([(3, (2.0, Vec::new()))]);
+        let mut parts = Contributions::new();
+        let joined =
+            fuse_score_maps(&[hits, sparse], JoinOperator::Or, FusionStrategy::Score, 60.0, Some((2, &mut parts)));
+        assert_eq!(joined.len(), 1000);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[&3], HashMap::from([(0, 1.0), (1, 2.0)]));
+        assert_eq!(parts[&0], HashMap::from([(0, 1.0)]));
+    }
 }
