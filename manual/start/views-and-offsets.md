@@ -1,19 +1,14 @@
 ---
 title: Views and offsets
-summary: See the normalized copy of your text that the server reads, and map a word in it back to its exact offsets in the text you sent.
+summary: Find a word in the normalized text and trace it back to the original.
 time: 15 min
 ---
 
 # Views and offsets
 
-The text below has the name Passepartout in it twice. It's twelve
-letters both times, but the server says that the first one is 16 bytes
-long and the second one 12. Both numbers are right. Click **Run** to
-see why.
-
-You need a workbench.
-[Your first call](first-call.md#start-a-local-workbench) shows how to
-start one. This lesson needs no model.
+Why does Passepartout take 16 bytes one time and 12 the next?
+[Start a workbench](first-call.md#start-a-local-workbench) and click
+**Run**. No model is needed.
 
 ```turbo run views
 text: Passe\u{AD}par\u{AD}tout packed the carpet bag, and Mr.\u{A0}Fogg \u{FB01}lled it with bank\u{AD}notes.
@@ -24,6 +19,10 @@ image: figures/views-text.webp
 ```
 
 ## What normalization changes
+
+The text above has the name Passepartout in it twice. It's twelve
+letters both times, but the server says that the first one is 16 bytes
+long and the second one 12. Both numbers are right.
 
 The three lines in the box are text as it really arrives: copied from
 a web page, taken out of a PDF, typed on a Japanese keyboard. Such
@@ -240,16 +239,18 @@ are the same, so code that mixes them up works fine until the first
 ```turbo run offsets
 offsets: utf16
 text: Fogg paid £2,000 for Kiouni 🐘. フォッグ氏は象を買った。
-caption: One line of text, one character to a cell, counted in UTF-8 bytes, UTF-16 units and code points, with the words the server found.
+caption: One line of text, one code point to a cell, counted in UTF-8 bytes, UTF-16 units and code points, with the words the server found.
 image: figures/offsets-ladder.webp
 ```
 
-The figure writes the line one character to a cell. Under each cell
-are the bytes the character takes in UTF-8, the units it takes in
-UTF-16, and one dot, because every character is one **code point**:
-one number in Unicode's list of characters. A cursor walks along the
-line with three counters. They agree for the first ten characters and
-then run apart:
+Each cell shows one **code point**, a number in Unicode's list of
+characters. A letter you see can take more than one cell. Write
+`é` as `e` followed by a combining acute accent and it takes two.
+
+Under each cell are the bytes the code point takes in UTF-8, the
+units it takes in UTF-16, and one dot for the code point itself.
+A cursor walks along the line with three counters. They agree for
+the first ten characters and then run apart:
 
 | character | UTF-8 bytes | UTF-16 units | code points |
 |---|---:|---:|---:|

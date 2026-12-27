@@ -13,6 +13,7 @@ import {
   boxes,
   clockButton,
   counter,
+  firstScreen,
   frameCount,
   htmlTable,
   lessonText,
@@ -152,24 +153,15 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
   }
 }
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await onLesson({ width: 1280, height: 800 }, async (page, { views }) => {
-    // The line that lists the server's devices is as long as the machine's own names, so it is taken out
-    // and given the room two lines of it need, as the similarity lesson's test does.
-    const devices = page.locator(".lesson-server");
-    await devices.waitFor();
-    const two = await devices.evaluate((d) => {
-      const line = parseFloat(getComputedStyle(d).lineHeight) || 22;
-      (d as HTMLElement).style.display = "none";
-      return 2 * line + 24;
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+  test(`the first Run button is on the first screen at ${width} by ${height}`, async () => {
+    await onLesson({ width, height }, async (page, { views }) => {
+      const at = await firstScreen(page, views);
+      assert.equal(at.scrollY, 0);
+      assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `Run ends at ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
     });
-    const button = await views.locator("button.turbo-run").boundingBox();
-    if (!button) throw new Error("the first Run button has no box");
-    const [top, high] = await page.evaluate(() => [window.scrollY, window.innerHeight]);
-    assert.equal(top, 0);
-    assert.ok(button.y >= 0 && button.y + button.height + two <= high, `the first Run button runs from ${button.y} to ${button.y + button.height} px, with ${two} px for the devices' line, in a window ${high} px high`);
   });
-});
+}
 
 test("each block's box holds the lesson's lines as the lesson writes them, escapes and all", async () => {
   await onLesson({ width: 1280, height: 900 }, async (_page, { views, offsets }) => {
