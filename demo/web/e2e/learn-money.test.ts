@@ -67,8 +67,8 @@ test("with no script each block shows its picture, loaded, over the lesson's cap
   }
 });
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await onLesson({ width: 1280, height: 800 }, async (page, { signs }) => {
+for (const [width, height] of [[1280, 800], [390, 844]]) test(`the first Run button fits at ${width} by ${height}`, async () => {
+  await onLesson({ width, height }, async (page, { signs }) => {
     const at = await firstScreen(page, signs);
     assert.equal(at.scrollY, 0);
     assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
@@ -302,7 +302,7 @@ test("an agency in the dateline keeps a price open, without it the server is wro
       "By the sign alone, $118 is in US dollars. What else does the text say?",
       "The text names Australia twice in two sentences, with “PERTH” and “Australia”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
       "One amount says whose dollars it means: A$14.20.",
-      "$118 stays undecided, because agencies such as Reuters write $ for US dollars in stories from every country.",
+      "$118 stays undecided, because agencies such as Reuters may use $ for US dollars even in a story about another country.",
       "The request gives the date of publication, 24 December 2026. On that day one Australian dollar was 0.6517 US dollars.",
       "At that rate A$14.20 comes to 9.25 US dollars. $118 is not converted, because its currency is not known.",
     ]);
@@ -345,7 +345,7 @@ test("an amount in the currency of the reader stays as it is, and an undecided o
       assert.deepEqual([first[2], second, (await shown(block))[1]], [value, undecided(open), OPEN]);
     }
     // The bare sign of an American text needs the home country, too.
-    says("So by these rules no bare `$` in an American text comes out as US dollars, however long the text is. To get them, you say which country the text is from, as shown further down.");
+    says("The server never carries US dollars over to a bare sign. Even a long list of American cities won't settle it.");
     await runWith(cafe, { home: "United States" });
     assert.deepEqual([(await narrations(cafe)).at(-1), (await table(cafe))[1]], ["The request gives the date of publication, 24 December 2026. US$3.10 and $4.50 are in US dollars already, so they stay as they are.", ["$4.50", "USD", "4.50", "the home country", "0.9"]]);
   });
@@ -509,8 +509,12 @@ test("the reader can choose a destination and restrict conversion without rewrit
     await rule(agency).selectOption("written");
     await runWith(agency, { home: "United States" });
     assert.deepEqual((await table(agency))[1], ["$118", "USD", "not converted", "the home country", "0.9"]);
+    assert.equal((await shown(agency))[1][2], "LEFT OUT");
+    await runWith(agency, { home: "Australia", target: "Pounds sterling (GBP)" });
+    assert.deepEqual((await shown(agency))[1].slice(1, 3), ["AUD", "LEFT OUT"]);
+    assert.match((await notes(agency)).join(" "), /converted 1, left out 1, without a date 0, without a rate 0/);
     await rule(agency).selectOption("given");
-    await runWith(agency, { target: "Korean won (KRW)" });
+    await runWith(agency, { home: "United States", target: "Korean won (KRW)" });
     assert.deepEqual((await table(agency)).map((r) => r[1]), ["AUD", "USD"]);
     assert.ok((await table(agency)).every((r) => r[2] !== "not converted"));
     const cmd = await shownCommand(agency);

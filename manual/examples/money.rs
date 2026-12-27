@@ -195,7 +195,10 @@ fn date_and_rates(rates: &RatesOf, converted: &[Amount]) -> String {
         _ => format!("The date is {}, from the text.", rates.date()),
     }];
     for (_, _, money) in converted {
-        let line = format!("1 {} = {} {}", money.source_currency(), money.rate(), rates.target_currency);
+        let mut line = format!("1 {} = {} {}", money.source_currency(), money.rate(), rates.target_currency);
+        if !money.rate_date().is_empty() && money.rate_date() != rates.date() {
+            line.push_str(&format!(" (rate of {})", money.rate_date()));
+        }
         if money.source_currency() != rates.target_currency && !lines.contains(&line) {
             lines.push(line);
         }

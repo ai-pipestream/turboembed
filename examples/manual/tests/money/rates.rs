@@ -122,6 +122,7 @@ async fn a_day_without_a_rate_takes_the_last_one_before_it() {
         let later = with(report, "publication-date", day);
         assert_eq!(rate_days(&at, &later).await, [DAY; 9], "{day}");
         assert_eq!(table(&at, &later).await, of, "{day}");
+        assert!(printed(&at, &later).await.contains(&format!("(rate of {DAY})")));
     }
     assert_eq!(weekday(Date::new(2026, 12, 26).unwrap()), 6, "a Saturday");
     says("The ECB publishes no rates on weekends or on a few holidays.");
@@ -161,7 +162,9 @@ async fn the_four_counts_add_up_to_the_number_of_amounts() {
     ] {
         assert_eq!(printed(&at, given).await.lines().last(), Some(want));
     }
-    says("*Left out* are the undecided ones. The other two are for amounts with a known currency:");
+    says(
+        "*Left out* counts undecided amounts and those below the evidence level you chose. The other two counts are for amounts that meet it:",
+    );
     says("*without a date* when neither the request nor the text has one,");
     says("and *without a rate* when the file has no rate for them on that day or in the seven days before it.");
     server.stop().await;
@@ -261,7 +264,7 @@ fn the_command_starts_a_server_that_needs_a_model() {
     let model = without.iter().position(|word| word == "--model").unwrap();
     without.drain(model..model + 2);
     assert_eq!(Args::parse_with(without, |_| None).unwrap_err(), "at least one --model is required");
-    says("This lesson needs no model, but the server doesn't start without one.");
+    says("This lesson needs no model. The command below keeps the one from the first lesson.");
     let make = "cargo run --release -p turbo-bundle -- make minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M";
     assert!(words(&first).join(" ").contains(make));
     says(

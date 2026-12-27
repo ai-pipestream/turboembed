@@ -42,7 +42,7 @@ export function because(doc: MoneyDoc, [i]: readonly number[]): string {
     WORDS: () => "the words beside the number do not make clear which currency it is",
     // The server can take another price in brackets for the same amount: A$50 ($20 for children).
     SAID_TWICE: () => "the text seems to give one amount in two currencies and names only one of them",
-    AGENCY: () => `${doc.agencyAt ? `agencies such as ${cut(doc.text, doc.agencyAt)}` : "international news agencies"} write $ for US dollars in stories from every country`,
+    AGENCY: () => `${doc.agencyAt ? `agencies such as ${cut(doc.text, doc.agencyAt)}` : "international news agencies"} may use $ for US dollars even in a story about another country`,
     FOREIGN_DATELINE: () => "the text starts with a city and its country, as papers do in stories for readers abroad",
     HOME_COUNTRY: () => `the money of ${countryName(doc.home)} has another sign`,
     NONE_WRITTEN: () => (dollars ? "no dollar amount in the text says whose dollars it means" : "no amount with this sign says which currency it means"),

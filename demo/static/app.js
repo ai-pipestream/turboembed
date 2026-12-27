@@ -27842,7 +27842,7 @@ function because(doc2, [i]) {
     WORDS: () => "the words beside the number do not make clear which currency it is",
     // The server can take another price in brackets for the same amount: A$50 ($20 for children).
     SAID_TWICE: () => "the text seems to give one amount in two currencies and names only one of them",
-    AGENCY: () => `${doc2.agencyAt ? `agencies such as ${cut3(doc2.text, doc2.agencyAt)}` : "international news agencies"} write $ for US dollars in stories from every country`,
+    AGENCY: () => `${doc2.agencyAt ? `agencies such as ${cut3(doc2.text, doc2.agencyAt)}` : "international news agencies"} may use $ for US dollars even in a story about another country`,
     FOREIGN_DATELINE: () => "the text starts with a city and its country, as papers do in stories for readers abroad",
     HOME_COUNTRY: () => `the money of ${countryName(doc2.home)} has another sign`,
     NONE_WRITTEN: () => dollars ? "no dollar amount in the text says whose dollars it means" : "no amount with this sign says which currency it means",
@@ -28035,8 +28035,8 @@ function reads3(doc2, at7) {
     return [`${quoted2(cut3(doc2.text, span5))} counts for ${countryName(country)}, which the text names ${counted3.sure === 1 ? "only here" : often2(counted3)}.`];
   }
   if ("coin" in at7) return [coinReads(doc2, coinsOf(doc2)[at7.coin])];
-  if ("agency" in at7) return [`${quoted2(cut3(doc2.text, doc2.agencyAt))} is an international news agency. It writes $ for US dollars in stories from every country.`];
-  if ("date" in at7) return [`${quoted2(cut3(doc2.text, doc2.dateAt))} is the first full date in the text. The server converts at the rate of that day.`];
+  if ("agency" in at7) return [`${quoted2(cut3(doc2.text, doc2.agencyAt))} is an international news agency. It may use $ for US dollars even in a story about another country.`];
+  if ("date" in at7) return [`${quoted2(cut3(doc2.text, doc2.dateAt))} is the first full date in the text. The server starts looking for a rate on that day.`];
   const { source: source2, rate, day } = ratesOf(doc2)[at7.rate];
   const target = doc2.rates.target;
   return [`The exact rate of ${dayShown(day)} is ${rate} ${currencyMany(target)} for one ${currencyOne(source2)}. The picture rounds it to ${rateShown(rate)}.`];
@@ -28417,6 +28417,7 @@ function moneyPicture(doc2, narrow) {
   const more = doc2.step === "sign" ? el("p", { class: "mo-more", text: `and ${SAME_SIGN - SIX.length} more currencies with the sign $` }) : null;
   const purse = el("div", { class: "mo-purse" }, el("div", { class: "mo-coins", style: `--across: ${coins.length > SIX.length ? 4 : SIX.length}` }, coinEls.map((c) => c.root)), more);
   const value = (i) => {
+    if (amounts[i].excluded) return "LEFT OUT";
     const { converted, currency } = amounts[i];
     return converted ? grouped3(converted.value) : !currency ? OPEN2 : rates?.from === "none" ? "NO DATE" : "NO RATE";
   };
@@ -28460,6 +28461,7 @@ function moneyPicture(doc2, narrow) {
   const letterOf = (i) => toneOf(i) === "open" ? "?" : codeOf3(i) && lettersOf(codeOf3(i));
   const fieldOf = (i) => {
     if (!from2("signs")) return "";
+    if (rates && from2("rate") && amounts[i].excluded) return value(i);
     if (rates && from2("converted")) return value(i).padStart(amounts[i].converted ? wide2 : 0);
     return BY2[from2("decided") || amounts[i].source === "written" ? amounts[i].source : "sign"];
   };

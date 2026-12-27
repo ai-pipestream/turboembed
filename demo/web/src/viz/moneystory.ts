@@ -262,8 +262,8 @@ export function reads(doc: MoneyDoc, at: Focus): Sentence {
     return [`${quoted(cut(doc.text, span))} counts for ${countryName(country)}, which the text names ${counted.sure === 1 ? "only here" : often(counted)}.`];
   }
   if ("coin" in at) return [coinReads(doc, coinsOf(doc)[at.coin])];
-  if ("agency" in at) return [`${quoted(cut(doc.text, doc.agencyAt!))} is an international news agency. It writes $ for US dollars in stories from every country.`];
-  if ("date" in at) return [`${quoted(cut(doc.text, doc.dateAt!))} is the first full date in the text. The server converts at the rate of that day.`];
+  if ("agency" in at) return [`${quoted(cut(doc.text, doc.agencyAt!))} is an international news agency. It may use $ for US dollars even in a story about another country.`];
+  if ("date" in at) return [`${quoted(cut(doc.text, doc.dateAt!))} is the first full date in the text. The server starts looking for a rate on that day.`];
   const { source, rate, day } = ratesOf(doc)[at.rate];
   const target = doc.rates!.target;
   return [`The exact rate of ${dayShown(day)} is ${rate} ${currencyMany(target)} for one ${currencyOne(source)}. The picture rounds it to ${rateShown(rate)}.`];

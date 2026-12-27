@@ -11,14 +11,6 @@ have to pay a new tax. How much is that in your own money? The sign
 won't tell you. The United States writes its dollars with a `$`, but so
 do Australia, Canada, Singapore and many other countries.
 
-You need a workbench.
-[Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. This lesson needs no model, but the server doesn't
-start without one. If yours isn't running yet, make the model folder as
-shown there, and start the server with
-[the command further down](#the-rate-of-the-day). It also gives the
-server the exchange rates for the second half.
-
 The server finds nine amounts of money in the report. Click **Run** to
 see which currency each of them gets when the server looks at the sign
 and at nothing else.
@@ -29,6 +21,14 @@ step: turbo-numeric:money
 caption: Nine amounts of money in a news report about Australia, eight of them read as US dollars because no letter stands before the sign.
 image: figures/money-sign.webp
 ```
+
+You need a workbench.
+[Your first call](../start/first-call.md#start-a-local-workbench) shows
+how to start one. This lesson needs no model. The command below
+keeps the one from the first lesson. If yours isn't running yet, make the model folder as
+shown there, and start the server with
+[the command further down](#the-rate-of-the-day). It also gives the
+server the exchange rates for the second half.
 
 The report is
 [Australia announces levy bill to offset cost of Queensland floods](https://en.wikinews.org/wiki/Australia_announces_levy_bill_to_offset_cost_of_Queensland_floods)
@@ -96,11 +96,12 @@ only when three things are true:
 If one of them isn't true, the amount is **undecided**. That doesn't
 mean US dollars. It means that the text doesn't say.
 
-US dollars are the exception. The server never takes them over from
-another amount, because a text that writes `US$` usually does so when
-its bare `$` is another dollar. So by these rules no bare `$` in an
-American text comes out as US dollars, however long the text is. To get
-them, you say which country the text is from, as shown further down.
+US dollars are the exception. An American shop writes `US$3` for milk
+and `$4` for bread. The server leaves the price of bread undecided.
+A Canadian shop might write the same prices and mean two different
+currencies. The server never carries US dollars over to a bare sign.
+Even a long list of American cities won't settle it.
+If you know what the writer means, give the home country as shown below.
 
 The answer says for each amount what decided its currency:
 
@@ -352,8 +353,8 @@ Without `--home-country US`, the program doesn't convert `$118`, and it
 says why: `$118 is undecided: AGENCY`.
 
 The four counts in the last line add up to the number of amounts.
-*Left out* are the undecided ones. The other two are for amounts with a
-known currency: *without a date* when neither the request nor the text
+*Left out* counts undecided amounts and those below the evidence level
+you chose. The other two counts are for amounts that meet it: *without a date* when neither the request nor the text
 has one, and *without a rate* when the file has no rate for them on that
 day or in the seven days before it.
 
