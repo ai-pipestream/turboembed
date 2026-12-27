@@ -230,3 +230,7 @@ path = "../../manual/examples/drift.rs"
 [[example]]
 name = "catalog"
 path = "../../manual/examples/catalog.rs"
+
+[[example]]
+name = "distill"
+path = "../../manual/examples/distill.rs"

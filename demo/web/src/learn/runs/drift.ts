@@ -8,11 +8,11 @@ import { TurboVocabularyService, VocabularyArtifactDescriptorSchema, type Vocabu
 import { recipe, type Context, type Settings } from "../contract.js";
 import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
-import { freshIndex } from "./search.js";
+import { freshName } from "./search.js";
 
 const limits = new WeakMap<Context["clients"], string>();
 const timeoutMs = 15000;
-const newName = () => freshIndex().replace(/^lesson-/, "drift-");
+const newName = () => freshName().replace(/^lesson-/, "drift-");
 
 export function learned(text: string, count: bigint): string[] {
   const terms = text.split("\n").slice(3).flatMap((line) => {
@@ -165,7 +165,7 @@ async function watch(box: HTMLElement, request: WatchCollectionRequest, settings
 export const drift = recipe<WatchCollectionRequest, CollectionEvent>({
   method: TurboSearchService.method.watchCollection,
   lead: true,
-  freshIndex: newName,
+  freshName: newName,
   async ready(_settings, ctx) {
     if (ctx.source.kind !== "live" || limits.has(ctx.clients)) return;
     const { limits: l } = await ctx.clients.vocabulary.listDictionaryFormats({}, { signal: ctx.signal, timeoutMs });
@@ -183,7 +183,7 @@ export const drift = recipe<WatchCollectionRequest, CollectionEvent>({
     for (const lines of [settings.all("seed"), settings.all("text")]) {
       if (!lines.length || lines.length > 5 || lines.some((s) => !s.trim() || !/^[A-Za-z ]{1,80}$/.test(s))) throw new Error("Use one to five lines of up to 80 English letters and spaces in each box.");
     }
-    return create(WatchCollectionRequestSchema, { collectionName: ctx.indexName ?? newName() });
+    return create(WatchCollectionRequestSchema, { collectionName: ctx.resourceName ?? newName() });
   },
   watch,
   async call() { throw new Error("Use a live watch for the complete stream."); },

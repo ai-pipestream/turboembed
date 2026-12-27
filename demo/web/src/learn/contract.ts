@@ -49,7 +49,7 @@ export interface Context {
   /** A live recipe has taken control and may already have sent a request. */
   started?: boolean;
   /** Generated for this block's next or most recent run, also shown in its call panel. */
-  indexName?: string;
+  resourceName?: string;
   /** A state change the reader should check even after Stop or an edit. */
   unconfirmed?: (message: string) => void;
   /** ModelInfer traffic for this live Run only. Other calls, such as metadata, are separate. */
@@ -83,7 +83,7 @@ export interface Recipe<In extends Message = Message, Out extends Message = Mess
   /** What the reader may change; a choice with one option is not shown. */
   picks(settings: Settings, ctx: Context): Pick[];
   /** The request the settings make: what is sent, and what "Show the call" lists. */
-  freshIndex?: () => string;
+  freshName?: () => string;
   request(settings: Settings, ctx: Context): In;
   /** The one call. */
   call(request: In, ctx: Context): Promise<Out>;

@@ -165,9 +165,9 @@ export async function once(recipe: Recipe, settings: Settings, ctx: Context, nam
 export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const chosen: Record<string, string[]> = {};
   const settings = (): Settings => settingsOf(block.attributes, chosen);
-  let indexName = recipe.freshIndex?.();
+  let resourceName = recipe.freshName?.();
   let used = false;
-  const context = (signal: AbortSignal): Context => ({ ...page.context, signal, indexName });
+  const context = (signal: AbortSignal): Context => ({ ...page.context, signal, resourceName });
   const never = new AbortController().signal;
 
   const why = [...page.unmet];
@@ -224,7 +224,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const changed = (key: string, values: string[]): void => {
     chosen[key] = values;
     if (used) {
-      indexName = recipe.freshIndex?.();
+      resourceName = recipe.freshName?.();
       used = false;
     }
     showCommand();
@@ -329,8 +329,8 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     const mine = new AbortController();
     running = mine;
     open.add(mine);
-    if (recipe.freshIndex) {
-      if (used) indexName = recipe.freshIndex();
+    if (recipe.freshName) {
+      if (used) resourceName = recipe.freshName();
       used = true;
       answer.replaceChildren();
       if (call.open) showCall();

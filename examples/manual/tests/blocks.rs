@@ -80,6 +80,9 @@ mod atlas;
 #[path = "../../../manual/examples/catalog.rs"]
 mod catalog;
 #[allow(dead_code)]
+#[path = "../../../manual/examples/distill.rs"]
+mod distill;
+#[allow(dead_code)]
 #[path = "../../../manual/examples/drift.rs"]
 mod drift;
 #[allow(dead_code)]
@@ -173,7 +176,7 @@ mod tiers;
 mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 42] = [
+const RUN: [&str; 43] = [
     "answers",
     "atlas",
     "blocks",
@@ -183,6 +186,7 @@ const RUN: [&str; 42] = [
     "context",
     "cosine",
     "cuts",
+    "distill",
     "drift",
     "embed",
     "export",
@@ -454,6 +458,7 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(salience::SETTINGS.map(str::to_owned).to_vec(), listed("salience"));
     assert_eq!(answers::SETTINGS.map(str::to_owned).to_vec(), listed("answers"));
     assert_eq!(drift::SETTINGS.map(str::to_owned).to_vec(), listed("drift"));
+    assert_eq!(distill::SETTINGS.map(str::to_owned).to_vec(), listed("distill"));
     assert_eq!(catalog::SETTINGS.map(str::to_owned).to_vec(), listed("catalog"));
     assert_eq!(search::SETTINGS.map(str::to_owned).to_vec(), listed("search"));
     assert_eq!(atlas::SETTINGS.map(str::to_owned).to_vec(), listed("atlas"), "`run atlas` in manual/blocks.md");
