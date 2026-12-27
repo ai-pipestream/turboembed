@@ -45,11 +45,24 @@ pub const DOLLAR_PREFIXES: [(&[u8], Currency); 14] = [
     (b"Z$", code(b"ZWL")),
 ];
 
-/// Returns the currency denoted by a dollar-prefixed region symbol (`HK$`,
-/// `US$`, `CA$`, `R$`, `A$`) starting at `prefix` (`1..=2` ASCII letters
-/// followed by `'$'`).
-pub(crate) fn dollar_prefix(prefix: &[u8]) -> Option<Currency> {
-    DOLLAR_PREFIXES.binary_search_by_key(&prefix, |&(p, _)| p).ok().map(|i| DOLLAR_PREFIXES[i].1)
+/// Read the regional mark before a number. Reversed marks have the
+/// same letters as the ordinary ones, directly against the first digit.
+pub(crate) fn dollar_prefix(text: &[u8]) -> Option<(usize, Currency)> {
+    match text {
+        [b'C', b'D', b'N', b'$', ..] | [b'C', b'A', b'N', b'$', ..] | [b'C', b'd', b'n', b'$', ..] => {
+            Some((4, code(b"CAD")))
+        }
+        [b'$', a @ b'A'..=b'Z', b @ b'A'..=b'Z', b'0'..=b'9', ..] => lookup(&[*a, *b, b'$']),
+        [b'$', a @ b'A'..=b'Z', b'0'..=b'9', ..] => lookup(&[*a, b'$']),
+        [_, b'$', ..] => lookup(&text[..2]),
+        [_, _, b'$', ..] => lookup(&text[..3]),
+        _ => None,
+    }
+}
+
+fn lookup(prefix: &[u8]) -> Option<(usize, Currency)> {
+    let i = DOLLAR_PREFIXES.binary_search_by_key(&prefix, |&(p, _)| p).ok()?;
+    Some((prefix.len(), DOLLAR_PREFIXES[i].1))
 }
 
 /// The default symbol table: each symbol mapped to the currency it most

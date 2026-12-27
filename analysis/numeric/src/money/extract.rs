@@ -284,16 +284,8 @@ impl MoneyExtractor {
     /// starting at `i` when `$` is in the symbol table.
     fn dollar_prefix_at(&self, text: &str, i: usize) -> Option<(usize, Currency)> {
         self.symbol('$')?;
-        let b = text.as_bytes();
-        for len in [3usize, 2] {
-            if let Some(slice) = b.get(i..i + len)
-                && slice.last() == Some(&b'$')
-                && let Some(currency) = dollar_prefix(slice)
-            {
-                return Some((i + len, currency));
-            }
-        }
-        None
+        let (len, currency) = dollar_prefix(&text.as_bytes()[i..])?;
+        Some((i + len, currency))
     }
 
     /// Whether the character before byte `index` (combining marks skipped) is
@@ -418,6 +410,8 @@ impl Annotator for MoneyExtractor {
         });
         if self.opennlp_parity {
             h.fold_u64(1);
+        } else if self.symbol('$').is_some() {
+            h.str("regional-dollar-marks-v2");
         }
         h.finish()
     }

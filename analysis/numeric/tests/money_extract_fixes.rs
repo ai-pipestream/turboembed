@@ -291,3 +291,32 @@ fn minor_unit_rounding_on_converted_amounts() {
     assert_eq!(bhd_conv.amount(Ix::new(0)).to_plain_string(), "0.451");
     assert_eq!(bhd_conv.scale[0], 3);
 }
+
+#[test]
+fn written_dollar_amounts_keep_the_whole_mark() {
+    let parity = MoneyExtractor::default().with_opennlp_parity(true);
+    let euro = MoneyExtractor::with_symbols([('€', cur("EUR"))], LatinUs).unwrap();
+    for (surface, value, iso) in [
+        ("$A40", "40", "AUD"),
+        ("$US40", "40", "USD"),
+        ("$US40 million", "40000000", "USD"),
+        ("CDN$40", "40", "CAD"),
+        ("-Cdn$1,234.50", "-1234.5", "CAD"),
+        ("CAN$1.5 million", "1500000", "CAD"),
+        ("-$NZ40.25", "-40.25", "NZD"),
+        ("A$40", "40", "AUD"),
+        ("US$40", "40", "USD"),
+        ("C$40", "40", "CAD"),
+    ] {
+        let text = format!("Café ({surface}), today.");
+        let m = single(&text);
+        assert_eq!(&text[m.span.range()], surface);
+        assert!(same(&dec(value), &m.amount), "{surface}: {}", m.amount);
+        assert_eq!(m.currency, cur(iso));
+        none(&parity, &text);
+        none(&euro, &text);
+    }
+    for text in ["XCDN$40", "7$A40", "CDN$", "$A", "$US", "$Q40", "$US40X", "$A 40"] {
+        none(&MoneyExtractor::default(), text);
+    }
+}
