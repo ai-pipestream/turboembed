@@ -161,10 +161,11 @@ Three things in the third row are worth a second look.
 - **A subword is not always inside one word.** `£2` starts before the
   word `20,000` does. The model's tokenizer split the text its own way,
   and the word step split it another way. The server lists a subword
-  with the first word it touches. A full stop that touches no word
-  goes with the word before it. What about the opening quote in
-  `“Fogg”.`? It goes with the first word. In `!!!` there's no word
-  to give any of the three marks to.
+  with the first word it touches. If it touches no word, it goes
+  with the word before it, or with the first word if there is none
+  before it. In `“Fogg”.` the opening quote and the full stop both
+  go with Fogg. In `!!!` there's no word to give any of the three
+  marks to.
 
 This is what the server sends for one subword:
 
