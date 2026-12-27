@@ -96,3 +96,15 @@ pub(super) fn nation_term(word: &str) -> Option<Value> {
 pub(super) fn b_code_dollar(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     coded(CODES[term(&v[0]).0 as usize].0)
 }
+
+/// In "2024 $A40" neither the dollar sign nor the whole $A can
+/// follow 2024 as its currency. The chart already has the prefix
+/// of 40 when it looks left for a preceding number.
+pub(super) fn b_money_after(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    for at in ctx.end.saturating_sub(2)..ctx.end {
+        if ctx.raw(at) == "$" && ctx.nodes_at(at, CURP).any(|n| n.end as usize == at + 2) {
+            return None;
+        }
+    }
+    b_amount_unit(v, ctx)
+}

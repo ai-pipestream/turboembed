@@ -59,6 +59,9 @@ fn product_codes_are_not_dollar_prices() {
         "(_$A40)",
         "_CDN$40",
         "(_Cdn$40)",
+        "part 型号CDN$40",
+        "part 型号Cdn$40",
+        "part 型号CDN$40 per hour",
         "_$A40 per hour",
         "2024 catalog for part XCDN$40 per month",
         "2024 catalog for my part _$A40",
@@ -182,5 +185,43 @@ fn a_numeric_window_keeps_the_entire_price() {
             .collect();
         assert_eq!(prices, [(surface, iso)], "{text}");
         assert_eq!(plain_prices, prices, "{text}");
+    }
+}
+
+#[test]
+fn a_number_before_a_regional_price_is_not_part_of_it() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (mark, expected) in turbo_numeric::money::DOLLAR_PREFIXES {
+        let letters = std::str::from_utf8(&mark[..mark.len() - 1]).unwrap();
+        for (words, remaining) in [("books 2024", "books"), ("tickets 2", "tickets 2")] {
+            for surface in [format!("${letters}40"), format!("{letters}$40"), format!("${letters}40 per hour")] {
+                let text = format!("{words} {surface}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                let prices: Vec<_> = plan
+                    .filters
+                    .iter()
+                    .filter_map(|f| match &f.payload {
+                        StructuredFilterPayload::Money { raw, amount_f64, .. } => {
+                            Some((&text[f.value_span.range()], raw.currency, *amount_f64))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(prices, [(surface.as_str(), expected, 40.0)], "{text}");
+                let other: Vec<_> = plain
+                    .filters
+                    .iter()
+                    .filter_map(|f| match &f.kind {
+                        FilterKind::Money(raw) => Some((f.surface.as_str(), raw.currency, raw.decimal_text.as_str())),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(other, [(surface.as_str(), expected, "40")], "{text}");
+                assert_eq!(plan.free_text, remaining, "{text}");
+                assert_eq!(plain.free_text, remaining, "{text}");
+            }
+        }
     }
 }
