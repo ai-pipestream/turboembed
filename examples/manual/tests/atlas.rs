@@ -48,7 +48,7 @@ async fn reading_the_same_story_with_and_without_headings() {
         eprintln!("skipped: set TURBO_E2E_LESSON_BUNDLES for the document map");
         return;
     };
-    let (server, at) = serve(&PathBuf::from(dir).join("potion-base-8M")).await;
+    let (server, at) = serve(&turbo_pins::require(PathBuf::from(dir).join("potion-base-8M"))).await;
     let why = atlas::run(&Settings::of(&[
         ("server", &at),
         ("model", "potion-base-8M"),
