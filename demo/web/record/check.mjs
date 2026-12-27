@@ -34,6 +34,8 @@ try {
     ["vectors/centroids", "centroids", "20 vectors of 256", 1],
     ["vectors/centroids", "kmeans", "24 vectors of 256"],
     ...["traveller", "voyageait", "junassa", "question"].map((word, index) => ["text/stems-lemmas-stopwords", "stems", word, index]),
+    ["text/tokens-sentences-subwords", "tokens", "3 sentences, 29 words and 51 subwords"],
+    ["text/tokens-sentences-subwords", "tokens", "2 sentences, 24 words and 27 subwords", 1],
     ["text/normalization", "normalize", "All 6 queries are found in the last view"],
     ["text/normalization", "pairs", "5 of the 8 pairs are equal after the last step"],
     ["start/views-and-offsets", "views", "217 bytes sent, a view of 201 bytes"],
@@ -48,7 +50,7 @@ try {
       await page.goto(base + slug + "/");
       const figures = page.locator(`figure[data-turbo-name="${kind}"]`);
       const block = figures.nth(index);
-      assert.equal(await figures.count(), kind === "money" ? 6 : kind === "stems" ? 4 : ["centroids", "nearest"].includes(kind) ? 2 : 1);
+      assert.equal(await figures.count(), kind === "money" ? 6 : kind === "stems" ? 4 : ["centroids", "nearest", "tokens"].includes(kind) ? 2 : 1);
       assert.equal(await block.locator("input, select, textarea").count(), 0);
       requests.length = 0;
       await block.locator("button.turbo-run").click();
@@ -61,6 +63,14 @@ try {
           ? ["0 of 6", "1 of 6", "4 of 6", "5 of 6", "6 of 6"]
           : ["0 of 8", "1 of 8", "3 of 8", "5 of 8"]);
         assert.match(await table.innerText(), kind === "normalize" ? /détective/ : /Straße/);
+      }
+      if (kind === "tokens") {
+        const model = index ? "potion-multilingual-128M" : "potion-base-8M";
+        assert.ok((await block.locator(".turbo-live > .turbo-note").innerText()).includes(model + ", revision 1 on CPU"));
+        const tables = block.locator("table.tk-table");
+        assert.equal(await tables.count(), 2);
+        assert.equal(await tables.last().locator("tbody tr").count(), index ? 24 : 29);
+        assert.match(await tables.last().innerText(), index ? /フォッグ/ : /Passepartout/);
       }
       if (kind === "views") {
         assert.match(await block.locator(".turbo-where").innerText(), /10 changes, 36 words/);
@@ -97,7 +107,7 @@ try {
           assert.deepEqual(rows.at(-1), [["$5", "$3.20", "$118"][index - 3], "undecided", "not converted", "nothing", "0"]);
         }
       }
-      if (["money", "values", "filters", "stems", "views", "offsets", "normalize", "pairs"].includes(kind)) {
+      if (["money", "values", "filters", "tokens", "stems", "views", "offsets", "normalize", "pairs"].includes(kind)) {
         const slider = block.locator(".turbo-live input[type=range]").first();
         await slider.press("End", {timeout: 3000});
         assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
@@ -133,7 +143,7 @@ try {
         assert.match(await block.locator(".turbo-live").innerText(), /0\.588/);
       }
       assert.equal(requests.length, 1);
-      assert.ok(requests[0].endsWith(["money", "values", "views", "offsets", "normalize", "pairs"].includes(kind) ? ".pb.gz" : ".pb"));
+      assert.ok(requests[0].endsWith(["money", "values", "tokens", "views", "offsets", "normalize", "pairs"].includes(kind) ? ".pb.gz" : ".pb"));
       assert.equal(await block.getAttribute("data-turbo-live"), "on");
     }
   }

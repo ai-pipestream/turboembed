@@ -12,7 +12,7 @@ const [command, target, commit] = process.argv.slice(2);
 const entries = readFileSync(0, "utf8").trimEnd().split("\n").map((line) => {
   const [slug, index, name, ...fields] = line.split("\t");
   if (!/^[a-z0-9-]+\/[a-z0-9-]+$/.test(slug) || !/^[1-9][0-9]*$/.test(index)) throw Error("Invalid lesson path");
-  const kind = ["money", "values", "filters", "views", "offsets", "normalize", "pairs", "stems"].includes(name) ? name : "embedding";
+  const kind = ["money", "values", "filters", "views", "offsets", "normalize", "pairs", "stems", "tokens"].includes(name) ? name : "embedding";
   return { name, kind, fields, path: join(slug, kind + "-" + index) };
 });
 
@@ -51,6 +51,7 @@ try {
       : "query" in block ? await filters(target, block.query) : await infer(block.request);
     await block.decode(data);
     const pin = kind === "embedding" ? description(block.request.modelName)
+      : kind === "tokens" ? description(block.requests[0].model)
       : ["views", "offsets", "normalize", "pairs", "stems"].includes(kind) ? "model none (text rules)\ndevice CPU"
       : kind === "money" ? "model none (currency rules)\ndevice CPU" : "model none (value rules)\ndevice CPU";
     const pair = block.pair(data);

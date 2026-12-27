@@ -8,7 +8,8 @@ import { wordsOf } from "../viz/offsetstory.js";
 import { annotationsOf, spanOf, typedOf } from "./analysis.js";
 import type { Settings } from "./contract.js";
 import { recordedEvents } from "./recorded-events.js";
-import { offlineContext } from "./recording.js";
+import { tokens, tokenDoc, PIECES } from "./runs/tokens.js";
+import { offlineContext, pin } from "./recording.js";
 import { pairDoc } from "../viz/pairstory.js";
 import { summaryLine } from "../viz/normstory.js";
 import { el } from "../dom.js";
@@ -19,7 +20,7 @@ import { offsets, unitOfMode } from "./runs/offsets.js";
 import { views } from "./runs/views.js";
 import { viewDoc } from "./viewdoc.js";
 
-const recipes = { views, offsets, normalize, pairs };
+const recipes = { views, offsets, normalize, pairs, tokens };
 export type TextKind = keyof typeof recipes;
 
 export function isTextKind(name: string): name is TextKind {
@@ -41,7 +42,16 @@ export function textExercise(name: TextKind, settings: Settings) {
   async function read(data: Uint8Array) {
     const [event, ...answers] = await recordedEvents(data, requests);
     if (name === "normalize") return { event, doc: docOf(request, event, queries, answers) };
-    if (name === "pairs") {
+    if (name === "tokens") {
+      const { id, digest } = pin(request.model);
+      const typed = typedOf(event);
+      const bundle = typed.models.find((m) => m.annotator === PIECES)?.bundle;
+      if (bundle?.id !== id || bundle.revision !== "1" || bundle.sha256 !== digest) {
+        throw Error("Unexpected recorded subword model.");
+      }
+      const doc = tokenDoc(event, request.model);
+      if (!doc.sentences.length || !doc.words.length || !doc.pieces.length) throw Error("Missing token rows.");
+    } else if (name === "pairs") {
       pairDoc(normalizedOf(event, request.steps));
     } else if (name === "views") {
       if (!viewDoc(event).words.length) throw Error("No words in the recorded view.");

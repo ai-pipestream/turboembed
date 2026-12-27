@@ -270,7 +270,8 @@ commit before them must be regenerated where a line says
 ### Added
 
 - `turbo-manual record --text` records Views and offsets,
-  Normalization and four stem searches for offline readers (#4416).
+  Normalization, two paragraphs with subwords and four stem searches
+  for offline readers (#4416).
 
 - `turbo-manual record --values` adds the ledger and calendar to the
   offline exercises in the static manual (#4416).

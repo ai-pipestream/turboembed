@@ -46,3 +46,12 @@ test("the telegram carries all six query streams in order", async () => {
   await assert.rejects(block(query.slice(1)).decode(answer), /Unexpected event/);
   await assert.rejects(block(query, "no").decode(answer), /Extra recorded events/);
 });
+
+test("the Japanese subwords name their own model, even with identical text and offsets", async () => {
+  const source = new TextDecoder().decode(readFileSync("manual/text/tokens-sentences-subwords.md"));
+  const text = source.split("turbo run tokens\n")[2].split("text: ")[1].split("\n")[0];
+  const answer = readFileSync("manual/recorded/text/tokens-sentences-subwords/tokens-2.pb.gz");
+  const block = (model: string) => textExercise("tokens", settingsOf([], { model: [model], text: [text] }));
+  await block("potion-multilingual-128M").decode(answer);
+  await assert.rejects(block("potion-base-8M").decode(answer), /subword model/);
+});

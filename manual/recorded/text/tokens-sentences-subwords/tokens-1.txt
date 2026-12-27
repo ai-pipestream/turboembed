@@ -1,0 +1,10 @@
+model minishlab/potion-base-8M
+revision 1
+source bf8b056651a2c21b8d2565580b8569da283cab23
+sha256 246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb
+device CPU FP32
+request-response-sha256 3518dfe34a1250060062ddb9d33c2baac456f418565dfc797a54fc1b5b23a3ee 169d630b536ba38ec0c06409ceb95c5d18c7fbbd91cb11bf867ff82220b4e630
+server 015f2ca6a06b42667be3da1f39640eb40eef2445
+block tokens
+model potion-base-8M
+text Mr. Phileas Fogg lived at No. 7, Saville Row. His new servant Passepartout carried the carpet bag with £20,000 in banknotes. The eighty-day journey began at 8.45 p.m.
