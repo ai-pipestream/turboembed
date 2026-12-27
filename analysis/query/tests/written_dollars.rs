@@ -52,6 +52,8 @@ fn product_codes_are_not_dollar_prices() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for text in [
+        "part _CDN$40 per hour",
+        "part _AU$40 per hour",
         "part $A40_1",
         "part $US40_1",
         "part CDN$40_1 per hour",
@@ -81,7 +83,11 @@ fn every_regional_dollar_rate_keeps_its_region() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     for (mark, currency) in turbo_numeric::money::DOLLAR_PREFIXES {
         let letters = std::str::from_utf8(&mark[..mark.len() - 1]).unwrap();
-        for text in [format!("jobs under ${letters}40 per hour"), format!("jobs under {letters}$40 per hour")] {
+        for text in [
+            format!("jobs under ${letters}40 per hour"),
+            format!("jobs under {letters}$40 per hour"),
+            format!("jobs under {letters}$ 40 per hour"),
+        ] {
             let plan = query.analyze(&text).unwrap();
             assert_eq!(plan.free_text, "jobs", "{text}");
             assert_eq!(plan.filters.len(), 1, "{text}");
@@ -89,6 +95,28 @@ fn every_regional_dollar_rate_keeps_its_region() {
             let StructuredFilterPayload::Money { raw, .. } = &price.payload else { panic!("{text}") };
             assert_eq!((raw.currency, raw.per_unit()), (currency, Some("h")), "{text}");
             assert_eq!(price.comparison, QueryComparisonOp::Lt);
+        }
+    }
+}
+
+#[test]
+fn rates_in_two_digit_scripts_keep_their_positions() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (first, second) in [("$A４０ per hour", "CDN$20 per hour"), ("CDN$20 per hour", "$A４０ per hour")] {
+        let text = format!("under {first} and {second}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters.len(), 2);
+        assert_eq!(plain.filters.len(), 2);
+        for (i, surface) in [first, second].into_iter().enumerate() {
+            let price = &plan.filters[i];
+            assert_eq!(&text[price.value_span.range()], surface);
+            assert_eq!(plain.filters[i].surface, surface);
+            let StructuredFilterPayload::Money { raw, .. } = &price.payload else { panic!("{text}") };
+            assert_eq!(raw.per_unit(), Some("h"));
+            assert_eq!(raw.currency.as_str(), if surface.starts_with('$') { "AUD" } else { "CAD" });
+            assert_eq!(plain.filters[i].kind, FilterKind::Money(raw.clone()));
         }
     }
 }

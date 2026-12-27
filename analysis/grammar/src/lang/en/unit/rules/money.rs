@@ -71,13 +71,15 @@ pub(super) fn b_nation_dollar(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 /// case, adjacency and currency table as the numeric reader.
 pub(super) fn b_regional_dollar(_: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let next = ctx.lexeme(ctx.after()?);
+    let reversed = ctx.raw(ctx.start) == "$";
+    let gap = &ctx.text[ctx.lexeme(ctx.start + 1).end as usize..next.start as usize];
     if next.kind != Kind::Numeral
-        || !next.glued
+        || !next.glued && (reversed || gap.chars().count() != 1 || !gap.starts_with(char::is_whitespace))
         || !turbo_numeric::scan::boundary_before(ctx.text, ctx.lexeme(ctx.start).start as usize)
     {
         return None;
     }
-    let letters = ctx.raw(ctx.start + usize::from(ctx.raw(ctx.start) == "$")).as_bytes();
+    let letters = ctx.raw(ctx.start + usize::from(reversed)).as_bytes();
     let (_, iso) =
         turbo_numeric::money::DOLLAR_PREFIXES.iter().find(|(mark, _)| mark.strip_suffix(b"$") == Some(letters))?;
     currency(CurrencyUnit::Code(*iso))
