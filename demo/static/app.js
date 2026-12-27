@@ -37596,7 +37596,8 @@ function figure25(doc2) {
       reserve.replaceChildren(...[idle, ...doc2.words.map((_, i) => readingOf(i, true))].map((s2) => el("p", {}, ...said3(s2))));
     }
   };
-  if (f.c.chars.length <= PICTURE_MOST) {
+  const long = f.c.chars.length > PICTURE_MOST;
+  if (!long) {
     const tiles = el("div", { class: "tk-reserve tk-tile-room", "aria-hidden": "true" }, doc2.words.map((_, i) => closeUpOf(doc2, f, i)));
     reading5.append(reserve, tiles);
     sizeLines();
@@ -37641,6 +37642,7 @@ function figure25(doc2) {
   let at7 = 0;
   let picked2 = null;
   let hovered = null;
+  let displayed = null;
   const render7 = () => {
     const frame2 = frames[at7];
     const reader = hovered ?? picked2;
@@ -37650,6 +37652,11 @@ function figure25(doc2) {
     line2.replaceChildren(...said3(focus === null ? idle : readingOf(focus, pieces5)));
     keepInSight(line2, reader !== null);
     close.replaceChildren(focus !== null && pieces5 ? closeUpOf(doc2, f, focus) : "");
+    if (long && focus !== displayed) {
+      reading5.scrollTop = 0;
+      reading5.scrollLeft = 0;
+      displayed = focus;
+    }
     for (const [k, tr] of wordRows) tr.classList.toggle("lit", k === focus);
   };
   let first3 = true;
