@@ -91,13 +91,17 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
   }
 }
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await withCopies({ width: 1280, height: 800 }, async (page, { tiers }) => {
-    const at = await firstScreen(page, tiers);
-    assert.equal(at.scrollY, 0);
-    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+for (const [width, height] of [[1280, 800], [390, 844]] as const) {
+  test(`the first Run button is on the first screen with the Models menu at ${width} by ${height}`, async () => {
+    await withCopies({ width, height }, async (page, { tiers }) => {
+      const button = await tiers.locator("button.turbo-run").boundingBox();
+      assert.ok(button && button.y >= 0 && button.y + button.height <= height, JSON.stringify(button));
+      const at = await firstScreen(page, tiers);
+      assert.equal(at.scrollY, 0);
+      assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+    }, lessons, withGpu);
   });
-});
+}
 
 test("a block says what the server lacks for it, and keeps its picture and the lesson's words", async () => {
   const { url } = await stackOf({ models: SMALL });

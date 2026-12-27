@@ -152,14 +152,14 @@ export function trainLanes(doc: TripDoc): TrainLanes {
   };
 
   /** The first round, each train on its way as long as its trip took, that many times slower. */
-  const race = (ms: number): void => {
-    const slowest = Math.max(...copies.map((c) => c.ms[0]));
-    const slower = Math.min(RACE_MS, ms) / slowest;
+  const race = (ms: number, slower: number): void => {
     going = move(
       ms,
       (done) => {
         const now = done * ms;
         copies.forEach((c, i) => {
+          // show() has already put a trip shorter than one clock tick at home.
+          if (c.ms[0] === 0) return;
           const lasts = c.ms[0] * slower;
           place(i, now / lasts, now, lasts);
           lanes[i].clock.textContent = tripOf(Math.min(c.ms[0], now / slower));
@@ -194,10 +194,12 @@ export function trainLanes(doc: TripDoc): TrainLanes {
     light();
     if (ms <= 0) return;
     if (next.stage === "race") {
-      race(ms);
-      // Its dots come down when the trains are back.
+      // A coarse clock can read zero for every trip. Those trains are already home.
       const slowest = Math.max(...copies.map((c) => c.ms[0]));
-      rows.forEach((r, i) => moves.animate(r.dots[0], drop(), { duration: 380, delay: (Math.min(RACE_MS, ms) * copies[i].ms[0]) / slowest, easing: "ease-in" }));
+      const slower = slowest > 0 ? Math.min(RACE_MS, ms) / slowest : 0;
+      if (slower) race(ms, slower);
+      // Its dots come down when the trains are back.
+      rows.forEach((r, i) => moves.animate(r.dots[0], drop(), { duration: 380, delay: slower * copies[i].ms[0], easing: "ease-in" }));
     }
     if (next.stage === "rest") {
       const each = (ms * 0.86) / Math.max(1, n - 1);

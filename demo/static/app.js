@@ -36382,14 +36382,13 @@ function trainLanes(doc2) {
     for (const f of flags) f.cells.forEach((c, r) => c.classList.toggle("lit", round === r));
     if (!going) clocks(round ?? Math.max(0, shown4() - 1));
   };
-  const race = (ms2) => {
-    const slowest = Math.max(...copies.map((c) => c.ms[0]));
-    const slower = Math.min(RACE_MS, ms2) / slowest;
+  const race = (ms2, slower) => {
     going = move(
       ms2,
       (done) => {
         const now = done * ms2;
         copies.forEach((c, i) => {
+          if (c.ms[0] === 0) return;
           const lasts = c.ms[0] * slower;
           place6(i, now / lasts, now, lasts);
           lanes[i].clock.textContent = tripOf(Math.min(c.ms[0], now / slower));
@@ -36421,9 +36420,10 @@ function trainLanes(doc2) {
     light();
     if (ms2 <= 0) return;
     if (next.stage === "race") {
-      race(ms2);
       const slowest = Math.max(...copies.map((c) => c.ms[0]));
-      rows5.forEach((r, i) => moves.animate(r.dots[0], drop(), { duration: 380, delay: Math.min(RACE_MS, ms2) * copies[i].ms[0] / slowest, easing: "ease-in" }));
+      const slower = slowest > 0 ? Math.min(RACE_MS, ms2) / slowest : 0;
+      if (slower) race(ms2, slower);
+      rows5.forEach((r, i) => moves.animate(r.dots[0], drop(), { duration: 380, delay: slower * copies[i].ms[0], easing: "ease-in" }));
     }
     if (next.stage === "rest") {
       const each3 = ms2 * 0.86 / Math.max(1, n3 - 1);

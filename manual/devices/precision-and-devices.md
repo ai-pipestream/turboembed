@@ -1,24 +1,14 @@
 ---
 title: Precision tiers and GPU acceleration
-summary: Serve one model twice, measure how far off the faster copy is and how much time it saves, then move the model to a GPU.
+summary: How much speed do you gain, and how far off is the answer?
 time: 20 min
 needs: task embed
 ---
 
 # Precision tiers and GPU acceleration
 
-Phileas Fogg's new servant, Passepartout, has an enormous silver watch.
-Fogg tells him: "You are four minutes too slow. No matter; it's enough to
-mention the error."
-
-A model can be a little off too. With fewer bits for each number that it
-computes with, or on a GPU, it can answer sooner, but the answer comes
-out slightly different. How far off is it, and how much time do you save?
-
-You need a workbench that serves the model `potion-base-8M` under two
-names, and [Serve one model twice](#serve-one-model-twice) has the
-command. The first copy computes in **float32**, with 4 bytes for each
-number, and the second in **int8**, with 1 byte. Click **Run**.
+[Serve `potion-base-8M` twice](#serve-one-model-twice), once in
+**float32** and once in **int8**. Click **Run**.
 
 ```turbo run tiers
 models: potion-base-8M, potion-base-8M-fast
@@ -28,12 +18,23 @@ caption: Three watches: the vector of the int8 copy is 0.49° from 12 o'clock, a
 image: figures/tiers-int8.webp
 ```
 
+Phileas Fogg's new servant, Passepartout, has an enormous silver watch.
+Fogg tells him: "You are four minutes too slow. No matter; it's enough to
+mention the error."
+
+A model can be a little off too. With fewer bits for each number that it
+computes with, or on a GPU, it can answer sooner, but the answer comes
+out slightly different. How far off is it, and how much time do you save?
+
 (Fogg says that in chapter 1 of Jules Verne's
 [*Around the World in Eighty Days*](https://www.gutenberg.org/ebooks/103),
 translated by George Makepeace Towle. The two sentences in the boxes are
 ours.)
 
 ## Read the watches
+
+The first copy computes in **float32**, with 4 bytes for each
+number, and the second in **int8**, with 1 byte.
 
 An embedding model turns a text into a **vector**, a list of numbers that
 points in some direction. The closer two directions are, the more alike
@@ -273,7 +274,9 @@ tokens. The model could take 8,192, but the server reserves the memory
 for the longest text when it starts, and that would be 4.2 GiB.
 
 When the server is ready, reload this page. The line under the title now
-lists your GPU too. Click **Run**.
+lists your GPU too. Click **Run**. Check the line above the watches.
+The first copy should run on the CPU and the other two on the GPU.
+A server can have a GPU and still run a model on the CPU.
 
 ```turbo run tiers
 models: tagger-cpu, tagger-gpu, tagger-gpu-fast
@@ -284,16 +287,17 @@ caption: Four watches: on an RTX 4080 SUPER the float32 copy is 0.000061° from 
 image: figures/tiers-gpu.webp
 ```
 
-The CPU's vector is 12 o'clock this time. `tagger-gpu` computes in
+Here is what we saw on the RTX 4080 SUPER. The CPU's vector is
+12 o'clock this time. `tagger-gpu` computes in
 float32 as well, and its vector is 0.000061° away: no hand moves for
-that. `tagger-gpu-fast` has `PRECISION_FASTEST`, and on a GPU that's
+that. `tagger-gpu-fast` has `PRECISION_FASTEST`, and on this card that's
 **float16**, with 2 bytes for each number. It is 0.10° away. The sentence
 with the coin is 7.01° away, 70 times as far. (On a CPU, a transformer
 computes in float32 at every tier.)
 
 That's less than the 24.16° you saw before, although the sentences are
 the same. ModernBERT learned to fill in words that are missing from a
-text, and not to say how alike two texts are. It puts any two sentences
+text, and not to say how alike two texts are. It puts these sentences
 fairly close together: even `The cat sat on the mat.` is only 23.25° away.
 So judge a copy by the angles that its own model gives, here 0.10°
 against 7.01°.
