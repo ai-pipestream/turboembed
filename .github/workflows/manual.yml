@@ -13,6 +13,11 @@ on:
       - manual/recorded/**
       - demo/web/record/**
       - demo/web/record-embeddings.mjs
+      - demo/web/src/learn/recorded-money.ts
+      - demo/web/src/learn/runs/money.ts
+      - demo/web/src/learn/moneydoc.ts
+      - demo/static/samples/texts/flood_levy.txt
+      - manual/values/currencies.md
       - demo/web/src/learn/recording.ts
       - demo/web/src/learn/replay.ts
       - turbo-manual/src/record.rs
@@ -36,7 +41,8 @@ jobs:
         run: |
           npm ci --prefix demo/web --ignore-scripts --no-audit --no-fund
           cargo run --locked -q -p turbo-manual -- record --embeddings --check
-          cargo run --locked -q -p turbo-manual -- export --recorded-embeddings "$RUNNER_TEMP/recorded" --base /book/
+          cargo run --locked -q -p turbo-manual -- record --money --check
+          cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/recorded" --base /book/
           demo/web/node_modules/.bin/playwright install chromium-headless-shell
           node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
       - uses: actions/upload-artifact@v4

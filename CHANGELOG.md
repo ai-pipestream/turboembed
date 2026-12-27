@@ -269,6 +269,10 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-manual record --money` saves the six currency exercises.
+  `export --recorded` includes them alongside the nine CPU embedding
+  exercises in the offline book (#4416).
+
 - `turbo-manual record --embeddings` saves 9 Potion responses from
   the CPU. With `export --recorded-embeddings`, readers can replay those
   calls in the static manual without a running model server (#5167).
