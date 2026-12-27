@@ -29299,7 +29299,7 @@ function story10(doc2, f = factsOf2(doc2)) {
     const says2 = f.unread.length === 1 ? `There is 1 word that no subword covers, ${name}. It never reaches the model.` : `There are ${f.unread.length} words that no subword covers, starting with ${name}. They never reach the model.`;
     push("unread", says2, { focus: first3 });
   }
-  push("end", `One text, split three ways: ${plural5(doc2.sentences.length, "sentence", "sentences")}, ${plural5(nW, "word", "words")} and ${plural5(nP, "subword", "subwords")}. A model's token limit counts the subwords.`, { focus: spelled });
+  push("end", `One text, split three ways: ${plural5(doc2.sentences.length, "sentence", "sentences")}, ${plural5(nW, "word", "words")} and ${plural5(nP, "subword", "subwords")}. A token the model drops can still count toward its limit.`, { focus: spelled });
   return out;
 }
 function sentenceTable(doc2) {

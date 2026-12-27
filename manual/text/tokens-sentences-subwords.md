@@ -1,6 +1,6 @@
 ---
 title: Tokens, sentences and subwords
-summary: Split one paragraph three ways, into sentences, words and the subwords a model reads, and line the three up.
+summary: Line up the sentences, words and subwords of one paragraph.
 time: 15 min
 needs: task embed
 ---
@@ -9,8 +9,7 @@ needs: task embed
 
 How long is a paragraph? A reader counts 3 sentences. A search engine
 counts 29 words. The model that turns it into a vector counts 51
-subwords, because it reads neither sentences nor words. Click **Run**
-to split one paragraph all three ways.
+subwords. Click **Run** to see where each one begins and ends.
 
 ```turbo run tokens
 model: potion-base-8M
@@ -42,9 +41,8 @@ arrow keys, and the line under the picture tells you about that word.
 Splitting a text into words or subwords is called **tokenization**,
 and what comes out are **tokens**. People use the name for both rows,
 which causes a lot of confusion. The tokens of a search engine are
-words. The tokens of a model are subwords, so when a model's
-documentation says that it reads up to 512 tokens, it means the bottom
-row.
+words. The bottom row shows the subwords that this model's tokenizer
+returned. Later we'll see what it left out.
 
 The three steps are separate. In the call under **Show the call** they
 are three names in `steps`: `turbo-sentdetect:rules` finds the
@@ -162,10 +160,11 @@ Three things in the third row are worth a second look.
   words different ids.
 - **A subword is not always inside one word.** `£2` starts before the
   word `20,000` does. The model's tokenizer split the text its own way,
-  and the word step split it another way. The server still tells you
-  which word a subword belongs to: the word it touches, and the first
-  of them when it touches two. A subword that touches no word, such as
-  a full stop, goes to the word before it.
+  and the word step split it another way. The server lists a subword
+  with the first word it touches. A full stop that touches no word
+  goes with the word before it. What about the opening quote in
+  `“Fogg”.`? It goes with the first word. In `!!!` there's no word
+  to give any of the three marks to.
 
 This is what the server sends for one subword:
 
@@ -179,7 +178,7 @@ message SubwordAnnotation
 ```
 
 `vocab_id` is the id, `token_index` is the word it belongs to, counted
-from 0, and `surface` is the text under its span. The span itself
+from 0 (absent when there are no words), and `surface` is the text under its span. The span itself
 comes with it, as it does with a sentence and a word. In the model's
 own vocabulary the subwords that continue a word are written `##ep`,
 `##art` and `##out`. That is how **WordPiece** writes them, the kind of
@@ -189,8 +188,8 @@ you sent.
 
 ## Why the number of subwords matters
 
-Every limit a model has is counted in subwords. The table under the
-picture counts each sentence both ways:
+The table under the picture counts the words and subwords of each
+sentence. Look at the third one. Eight words take fourteen subwords.
 
 | sentence | bytes | words | subwords |
 |---|---|---|---|
@@ -265,6 +264,12 @@ This model learned English, and its vocabulary has few Japanese
 subwords. A word that its tokenizer can't build from the vocabulary is
 **out of vocabulary**. The whole word becomes one unknown token,
 `[UNK]`, and this model drops it.
+
+The order matters. When you ask Potion to make a vector with
+`TRUNCATE_MODEL`, it first cuts long texts by character count. It
+then keeps the first 512 tokens, including the unknown ones, and
+only then drops `[UNK]`. So even a short bottom row doesn't tell
+you whether the whole text fit.
 
 The vocabulary does have `は`, and the first `は` of the text, after
 `氏`, is read. The second one stands straight after the name. This

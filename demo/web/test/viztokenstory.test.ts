@@ -70,7 +70,7 @@ export const C = doc(JA, "potion-base-8M", [[0, 57], [57, 105]], JA_WORDS, [
 ]);
 
 const says = (d: TokenDoc): [string, string][] => story(d).map((f) => [f.kind, plain(f.says)]);
-const END = "A model's token limit counts the subwords.";
+const END = "A token the model drops can still count toward its limit.";
 
 test("sample A plays nine frames, each sentence word for word", () => {
   assert.deepEqual(says(A), [

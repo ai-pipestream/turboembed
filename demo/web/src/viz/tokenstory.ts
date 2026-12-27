@@ -434,7 +434,7 @@ export function story(doc: TokenDoc, f: Facts = factsOf(doc)): TokenFrame[] {
     const says = f.unread.length === 1 ? `There is 1 word that no subword covers, ${name}. It never reaches the model.` : `There are ${f.unread.length} words that no subword covers, starting with ${name}. They never reach the model.`;
     push("unread", says, { focus: first });
   }
-  push("end", `One text, split three ways: ${plural(doc.sentences.length, "sentence", "sentences")}, ${plural(nW, "word", "words")} and ${plural(nP, "subword", "subwords")}. A model's token limit counts the subwords.`, { focus: spelled });
+  push("end", `One text, split three ways: ${plural(doc.sentences.length, "sentence", "sentences")}, ${plural(nW, "word", "words")} and ${plural(nP, "subword", "subwords")}. A token the model drops can still count toward its limit.`, { focus: spelled });
   return out;
 }
 
