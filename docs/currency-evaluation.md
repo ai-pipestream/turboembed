@@ -108,3 +108,47 @@ in a story as independent trials. For calibration use a separate split,
 then check predicted and observed frequencies on untouched data and
 report sample sizes by group. For now, retain evidence and abstentions
 in the output and review ambiguous prices before converting them.
+
+## Compare the policies on the server
+
+Run the [server comparison](../server/tests/document_region/stress.rs)
+from the repository root.
+
+```sh
+cargo test --locked -p turbo-kserve --test document_region stress::
+```
+
+The test specifies what the writer meant for 12 prices in 6 made-up
+stories. It runs each policy on the same texts and checks the original
+and converted layers at matching byte offsets. All 12 prices were
+found. The request supplies the publication date and converts to euros.
+The test table covers all the currencies on that day. Each decision
+therefore produces a conversion. The last column counts prices left
+out because the source was undecided.
+
+| Policy | Right source | Wrong source | Left out |
+|---|---:|---:|---:|
+| written | 5 | 0 | 7 |
+| origin | 10 | 1 | 1 |
+| host | 10 | 2 | 0 |
+| incorrect | 5 | 7 | 0 |
+| document | 5 | 2 | 5 |
+| dateline | 6 | 2 | 4 |
+| vote | 6 | 2 | 4 |
+
+In the wire story without a credit the US writer meant USD for
+`$118`. The Australian host and the document rule both led to AUD.
+After two sentences about Canada, the document rule treated a US
+`$3.20` as CAD. The reporting country corrected both. It also resolved
+the price after a written US amount and the local paper's price before
+an agency-style sign-off. The document rule had left those prices out.
+
+The Sydney and Dallas shops both use just the dollar sign. Giving
+Australia as the origin misprices Dallas. Giving the US host misprices
+Sydney. In the last story the origin is missing and the dateline helps.
+The incorrect setting supplies New Zealand throughout. Even then the
+server keeps all five written currencies.
+
+These cases give no estimate of how often a publisher, a host or a
+rule will be right on other stories. Keep them in the stress split,
+apart from the earlier wire and prefix experiments and independent labels.

@@ -8,6 +8,8 @@
 mod common;
 #[path = "document_region/fixture.rs"]
 mod fixture;
+#[path = "document_region/stress.rs"]
+mod stress;
 
 use turbo_kserve::proto::result::{
     AnalyzePipelineRequest, CurrencySource, LayerErrorKind, LayerWireStatus, MoneyConversion, MoneyCurrency,
