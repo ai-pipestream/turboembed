@@ -42,7 +42,7 @@
 # Search
 
 - [Index and search](retrieval/index-and-search.md)
-- [Reranking and extractive answers]()
+- [Reranking and extractive answers](retrieval/rerank-and-answers.md)
 - [Vocabulary and drift]()
 
 # Running it

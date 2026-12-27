@@ -218,3 +218,7 @@ path = "../../manual/examples/salience.rs"
 [[example]]
 name = "search"
 path = "../../manual/examples/search.rs"
+
+[[example]]
+name = "answers"
+path = "../../manual/examples/answers.rs"

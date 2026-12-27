@@ -71,6 +71,9 @@ mod offsets;
 mod tokens;
 // Run against a server in `tests/stream.rs`; here for its settings.
 #[allow(dead_code)]
+#[path = "../../../manual/examples/answers.rs"]
+mod answers;
+#[allow(dead_code)]
 #[path = "../../../manual/examples/atlas.rs"]
 mod atlas;
 #[allow(dead_code)]
@@ -164,7 +167,8 @@ mod tiers;
 mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 39] = [
+const RUN: [&str; 40] = [
+    "answers",
     "atlas",
     "blocks",
     "centroids",
@@ -440,6 +444,7 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
         "`run relations` in manual/blocks.md"
     );
     assert_eq!(salience::SETTINGS.map(str::to_owned).to_vec(), listed("salience"));
+    assert_eq!(answers::SETTINGS.map(str::to_owned).to_vec(), listed("answers"));
     assert_eq!(search::SETTINGS.map(str::to_owned).to_vec(), listed("search"));
     assert_eq!(atlas::SETTINGS.map(str::to_owned).to_vec(), listed("atlas"), "`run atlas` in manual/blocks.md");
     assert_eq!(pooled::SETTINGS.map(str::to_owned).to_vec(), listed("pooled"), "`run pooled` in manual/blocks.md");

@@ -4625,13 +4625,14 @@ var init_turbo_analyze_query_pb = __esm({
 });
 
 // demo/web/src/gen/turbo_rerank_highlight_pb.ts
-var file_turbo_rerank_highlight;
+var file_turbo_rerank_highlight, RerankAndHighlightRequestSchema;
 var init_turbo_rerank_highlight_pb = __esm({
   "demo/web/src/gen/turbo_rerank_highlight_pb.ts"() {
     "use strict";
     init_codegenv2();
     init_turbo_typed_annotations_pb();
     file_turbo_rerank_highlight = /* @__PURE__ */ fileDesc("Chx0dXJib19yZXJhbmtfaGlnaGxpZ2h0LnByb3RvEg90dXJiby5yZXN1bHQudjEiOAoUUmVyYW5rUGxhdHRTcGVjUHJvdG8SDQoFc2xvcGUYASABKAESEQoJaW50ZXJjZXB0GAIgASgBIjcKF1JlcmFua0lzb3RvbmljU3BlY1Byb3RvEg0KBXVwcGVyGAEgAygBEg0KBXZhbHVlGAIgAygBIvIBChpSZXJhbmtDYWxpYnJhdGlvblNwZWNQcm90bxIVCgt0ZW1wZXJhdHVyZRgBIAEoAUgAEjYKBXBsYXR0GAIgASgLMiUudHVyYm8ucmVzdWx0LnYxLlJlcmFua1BsYXR0U3BlY1Byb3RvSAASPAoIaXNvdG9uaWMYAyABKAsyKC50dXJiby5yZXN1bHQudjEuUmVyYW5rSXNvdG9uaWNTcGVjUHJvdG9IABIXCg10Y2FsX2FydGlmYWN0GAQgASgMSAASDgoGZG9tYWluGAUgASgJEhYKDmluZmVyZW5jZV9oYXNoGAYgASgEQgYKBGtpbmQiiAEKGVJlcmFua0NhbmRpZGF0ZUlucHV0UHJvdG8SDgoGZG9jX2lkGAEgASgJEgwKBHRleHQYAiABKAkSFQoNcGFyZW50X29mZnNldBgDIAEoBBIbChNzZW50ZW5jZV9zcGFuX3N0YXJ0GAQgAygNEhkKEXNlbnRlbmNlX3NwYW5fZW5kGAUgAygNIvgEChlSZXJhbmtBbmRIaWdobGlnaHRSZXF1ZXN0Eg0KBXF1ZXJ5GAEgASgJEhQKDHJlcmFua19tb2RlbBgCIAEoCRITCgtlbWJlZF9tb2RlbBgDIAEoCRIQCghxYV9tb2RlbBgEIAEoCRI+CgpjYW5kaWRhdGVzGAUgAygLMioudHVyYm8ucmVzdWx0LnYxLlJlcmFua0NhbmRpZGF0ZUlucHV0UHJvdG8SLAoHb2Zmc2V0cxgGIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEkAKC2NhbGlicmF0aW9uGAcgASgLMisudHVyYm8ucmVzdWx0LnYxLlJlcmFua0NhbGlicmF0aW9uU3BlY1Byb3RvEjwKDmhpZ2hsaWdodF9tb2RlGAggASgOMiQudHVyYm8ucmVzdWx0LnYxLlJlcmFua0hpZ2hsaWdodE1vZGUSFwoPaGlnaGxpZ2h0X3RvcF9rGAkgASgNEiIKGm1heF9zbmlwcGV0c19wZXJfY2FuZGlkYXRlGAogASgNEhAKCGxhbmd1YWdlGAsgASgJEhQKDHF1ZXJ5X3Rva2VucxgMIAEoDRISCgptYXhfdG9rZW5zGA0gASgNEg4KBnN0cmlkZRgOIAEoDRIZChFtYXhfYW5zd2VyX3Rva2VucxgPIAEoDRIeChFxYV9udWxsX3RocmVzaG9sZBgQIAEoAUgAiAEBEg0KBXRvcF9uGBEgASgNEiAKE2hpZ2hsaWdodF9taW5fc2NvcmUYEiABKAFIAYgBAUIUChJfcWFfbnVsbF90aHJlc2hvbGRCFgoUX2hpZ2hsaWdodF9taW5fc2NvcmUilgEKGlNlbWFudGljSGlnaGxpZ2h0U3BhblByb3RvEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SGQoRcGFyZW50X3NwYW5fc3RhcnQYAyABKAQSFwoPcGFyZW50X3NwYW5fZW5kGAQgASgEEg0KBXNjb3JlGAUgASgBEg8KB3N1cmZhY2UYBiABKAkitwIKFlJlcmFua2VkQ2FuZGlkYXRlUHJvdG8SEwoLaW5wdXRfaW5kZXgYASABKA0SDgoGZG9jX2lkGAIgASgJEhEKCXJhd19sb2dpdBgDIAEoAhIeChZjYWxpYnJhdGVkX3Byb2JhYmlsaXR5GAQgASgBEh4KEWNvbmZvcm1hbF9wX3ZhbHVlGAUgASgBSACIAQESPwoKaGlnaGxpZ2h0cxgGIAMoCzIrLnR1cmJvLnJlc3VsdC52MS5TZW1hbnRpY0hpZ2hsaWdodFNwYW5Qcm90bxIUCgxxYV9hYnN0YWluZWQYByABKAgSIAoTcWFfbnVsbF9wcm9iYWJpbGl0eRgIIAEoAUgBiAEBQhQKEl9jb25mb3JtYWxfcF92YWx1ZUIWChRfcWFfbnVsbF9wcm9iYWJpbGl0eSKuAgoaUmVyYW5rQW5kSGlnaGxpZ2h0UmVzcG9uc2USDQoFcXVlcnkYASABKAkSLwoMcmVyYW5rX21vZGVsGAIgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEjcKD2hpZ2hsaWdodF9tb2RlbBgDIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZkgAiAEBEiwKB29mZnNldHMYBCABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRI4CgdyZXN1bHRzGAUgAygLMicudHVyYm8ucmVzdWx0LnYxLlJlcmFua2VkQ2FuZGlkYXRlUHJvdG8SGwoTcmVyYW5rX2lucHV0X3Rva2VucxgGIAEoBEISChBfaGlnaGxpZ2h0X21vZGVsKs4BChNSZXJhbmtIaWdobGlnaHRNb2RlEh4KGlJFUkFOS19ISUdITElHSFRfTU9ERV9BVVRPEAASKAokUkVSQU5LX0hJR0hMSUdIVF9NT0RFX1NVQldPUkRfTUFYU0lNEAESJAogUkVSQU5LX0hJR0hMSUdIVF9NT0RFX1JBTkdFX1BPT0wQAhInCiNSRVJBTktfSElHSExJR0hUX01PREVfRVhUUkFDVElWRV9RQRADEh4KGlJFUkFOS19ISUdITElHSFRfTU9ERV9OT05FEARiBnByb3RvMw", [file_turbo_typed_annotations]);
+    RerankAndHighlightRequestSchema = /* @__PURE__ */ messageDesc(file_turbo_rerank_highlight, 4);
   }
 });
 
@@ -24574,7 +24575,7 @@ function figure12(doc2) {
   });
   const table3 = el("table", { class: "turbo-matrix vt-table lm-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS3.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
   const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The words, one per row" }, table3);
-  const readings4 = [...lanes.rows.map((_, row3) => ({ row: row3 })), ...lanes.stems.map((_, stem) => ({ stem })), ...lanes.lemmas.map((_, lemma) => ({ lemma }))];
+  const readings5 = [...lanes.rows.map((_, row3) => ({ row: row3 })), ...lanes.stems.map((_, stem) => ({ stem })), ...lanes.lemmas.map((_, lemma) => ({ lemma }))];
   const told2 = narrated(
     {
       frames,
@@ -24582,7 +24583,7 @@ function figure12(doc2) {
       moveMs: MOVE_MS11,
       label: "From the words to their stems and lemmas",
       idle: IDLE7,
-      readings: readings4.map((f) => reads2(lanes, f)),
+      readings: readings5.map((f) => reads2(lanes, f)),
       reads: (focus) => reads2(lanes, focus),
       show: (frame2, ms2) => view.show(frames[frame2], ms2),
       light(focus) {
@@ -30150,10 +30151,10 @@ function normalizeRequest(settings) {
   asked4.set(request, { queries: queriesOf(settings), same: sameSteps(settings) });
   return request;
 }
-function docOf3(request, answer3, queries, answers2) {
+function docOf3(request, answer3, queries, answers3) {
   return normDoc(
     normalizedOf(answer3, request.steps),
-    queries.map((typed2, i) => answers2[i] ? { typed: typed2, texts: normalizedOf(answers2[i], request.steps).texts } : { typed: typed2 })
+    queries.map((typed2, i) => answers3[i] ? { typed: typed2, texts: normalizedOf(answers3[i], request.steps).texts } : { typed: typed2 })
   );
 }
 var normalize2 = recipe({
@@ -30169,8 +30170,8 @@ var normalize2 = recipe({
   request: (settings) => normalizeRequest(settings),
   async call(request, ctx) {
     const { queries, same: same6 } = asked4.get(request) ?? { queries: [], same: false };
-    const [answer3, ...answers2] = await Promise.all([analyzed(request, ctx), ...same6 ? queries.map((q2) => analyzed(normRequest(q2, request.steps), ctx)) : []]);
-    alongside2.set(answer3, answers2);
+    const [answer3, ...answers3] = await Promise.all([analyzed(request, ctx), ...same6 ? queries.map((q2) => analyzed(normRequest(q2, request.steps), ctx)) : []]);
+    alongside2.set(answer3, answers3);
     return answer3;
   },
   calls(request) {
@@ -30199,7 +30200,7 @@ function figure15(doc2) {
   const edits2 = editRows(doc2);
   const stage = stepText(doc2, frames, !reduced);
   const last4 = doc2.views.length - 1;
-  const readings4 = [
+  const readings5 = [
     ...edits2.flatMap((e) => [0, e.view - 1, e.view, last4].map((view) => editReads(doc2, e, view))),
     ...frames.flatMap((f) => doc2.queries.flatMap((_, i) => [queryReads(doc2, i, f), queryReads(doc2, i, f, queryIn(doc2, i, f).length - 1)]))
   ];
@@ -30237,7 +30238,7 @@ function figure15(doc2) {
       moveMs: MOVE_MS14,
       label: "Normalizing the text",
       idle: IDLE10,
-      readings: readings4,
+      readings: readings5,
       reads: (focus, frame2) => "query" in focus ? queryReads(doc2, focus.query, frames[frame2], focus.hit) : editReads(doc2, edits2[focus.edit], frames[frame2].view),
       show: stage.show,
       light(focus, frame2) {
@@ -33059,11 +33060,11 @@ var search2 = recipe({
     const peak = Math.max(...answer3.hits.map((h) => h.score));
     const idle = "Point at a result or use the arrow keys to read its scores.";
     const line2 = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
-    const readings4 = [];
+    const readings5 = [];
     const rows6 = answer3.hits.map((h) => {
       const scores = parts2(h.score, h.attribution?.joinContributions);
       const labels3 = [`Words ${scores[0].toFixed(5)}`, `Phrase ${scores[1].toFixed(5)}`];
-      readings4.push(`${h.docId}. ${labels3.join(", ")}. Total ${h.score.toFixed(5)}.`);
+      readings5.push(`${h.docId}. ${labels3.join(", ")}. Total ${h.score.toFixed(5)}.`);
       const bar5 = el(
         "div",
         { class: "signals", "aria-hidden": "true" },
@@ -33085,10 +33086,123 @@ var search2 = recipe({
     );
     rowWalk(scroll2, rows6, (i) => {
       rows6.forEach((row3, k) => row3.classList.toggle("lit", i === k));
-      readIn(line2, i === null ? idle : readings4[i], idle);
+      readIn(line2, i === null ? idle : readings5[i], idle);
     });
     result2.append(line2, scroll2);
     box6.replaceChildren(result2);
+  }
+});
+
+// demo/web/src/learn/runs/answers.ts
+init_esm();
+init_dom();
+init_turbo_analysis_pb();
+init_turbo_analyze_query_pb();
+init_turbo_rerank_highlight_pb();
+init_turbo_typed_annotations_pb();
+var questions = /* @__PURE__ */ new WeakMap();
+function readings4(request, reply) {
+  if (reply.query !== request.query || reply.offsets !== 2 /* CODE_POINT */ || reply.results.length !== request.candidates.length) {
+    throw new Error("Wrong question, offsets or number of passages.");
+  }
+  const seen2 = /* @__PURE__ */ new Set();
+  return reply.results.map((r) => {
+    const i = r.inputIndex;
+    const p = request.candidates[i];
+    const score = r.calibratedProbability;
+    if (!p || p.docId !== r.docId || seen2.has(i) || !(score >= 0 && score <= 1)) throw new Error("Invalid passage or score.");
+    seen2.add(i);
+    const base2 = { id: p.docId, score };
+    if (r.qaAbstained && !r.highlights.length) return { ...base2, before: p.text, answer: "", after: "", label: "Abstained" };
+    if (r.qaAbstained || r.highlights.length !== 1) throw new Error("Expected an answer or an explicit abstention.");
+    const { spanStart: start4, spanEnd: end2, surface } = r.highlights[0];
+    const chars2 = [...p.text];
+    if (start4 >= end2 || end2 > chars2.length || chars2.slice(start4, end2).join("") !== surface) throw new Error("The answer does not match this passage.");
+    return { ...base2, before: chars2.slice(0, start4).join(""), answer: surface, after: chars2.slice(end2).join(""), label: `Answer ${start4}..${end2}` };
+  });
+}
+var answers2 = recipe({
+  method: AnalysisService.method.rerankAndHighlight,
+  lead: true,
+  off: () => "",
+  calls: () => 2,
+  picks(settings, ctx) {
+    const models15 = (task) => (ctx.served?.bundles ?? []).filter((b) => b.task === task).map((b) => ({ value: b.name, label: b.name }));
+    return [
+      { kind: "line", key: "query", label: "Question", value: settings.one("query") ?? "" },
+      { kind: "choice", key: "model", label: "Reranker", options: models15("TASK_RERANK") },
+      { kind: "choice", key: "qa-model", label: "Answer model", options: models15("TASK_EXTRACTIVE_QA") },
+      { kind: "lines", key: "text", label: "One passage per line", values: settings.all("text") }
+    ];
+  },
+  request(settings, ctx) {
+    const query = (settings.one("query") ?? "").trim();
+    const texts3 = settings.all("text");
+    if (!query || [...query].length > 48 || !texts3.length || texts3.length > 5 || texts3.some((t) => !t.trim() || [...t].length > 120)) {
+      throw new Error("Give a question up to 48 characters and one to five passages of up to 120 each.");
+    }
+    const first3 = (task) => ctx.served?.bundles.find((b) => b.task === task)?.name;
+    return create(RerankAndHighlightRequestSchema, {
+      query,
+      offsets: 2 /* CODE_POINT */,
+      rerankModel: settings.one("model") ?? first3("TASK_RERANK") ?? "passages",
+      qaModel: settings.one("qa-model") ?? first3("TASK_EXTRACTIVE_QA") ?? "answers",
+      highlightMode: 3 /* EXTRACTIVE_QA */,
+      highlightTopK: texts3.length,
+      maxSnippetsPerCandidate: 1,
+      candidates: texts3.map((text, i) => ({ docId: "p" + (i + 1), text }))
+    });
+  },
+  async call(request, ctx) {
+    const client2 = ctx.clients.analysis;
+    const { fields: fields2 } = await client2.analyzeQuery({
+      query: request.query,
+      offsets: 2 /* CODE_POINT */,
+      fieldProfiles: [{ field: "words", language: "en", termForm: 1 /* QUERY_TERM_FORM_FOLDED */ }]
+    }, { signal: ctx.signal });
+    const terms = fields2.find((f) => f.field === "words")?.bm25Terms;
+    if (!terms) throw new Error("Missing question terms.");
+    const reply = await client2.rerankAndHighlight(request, { signal: ctx.signal });
+    questions.set(reply, terms.map((t) => t.term).join(" "));
+    return reply;
+  },
+  draw(box6, reply, request) {
+    const items = readings4(request, reply);
+    const idle = "Point at a passage or use the arrow keys to read its answer.";
+    const line2 = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
+    const rows6 = items.map((item2) => {
+      const { id, before: before2, answer: answer3, after: after2, label, score } = item2;
+      const mark2 = answer3 ? el("mark", { text: answer3 }) : null;
+      const bar5 = el("div", { class: "signals", "aria-hidden": "true" }, el("span", { style: `width:${score * 100}%` }));
+      return el("tr", {}, el("th", { scope: "row", text: id }), el(
+        "td",
+        {},
+        before2,
+        mark2,
+        after2,
+        bar5,
+        el("strong", { text: label })
+      ), el("td", { text: score.toFixed(5) }));
+    });
+    const head2 = el("thead", {}, el("tr", {}, ["Input", "Passage", "Score"].map((text) => el("th", { scope: "col", text }))));
+    const scroll2 = el(
+      "div",
+      { class: "turbo-scroll", role: "region", tabindex: "0", "aria-label": "Reranked passages" },
+      el("table", { class: "turbo-matrix" }, head2, el("tbody", {}, rows6))
+    );
+    rowWalk(scroll2, rows6, (i) => {
+      rows6.forEach((row3, k) => row3.classList.toggle("lit", i === k));
+      const r = i === null ? void 0 : items[i];
+      readIn(line2, r ? `${r.id}. Score ${r.score.toFixed(5)}. ${r.label} ${r.answer}` : idle, idle);
+    });
+    const words4 = questions.get(reply);
+    box6.replaceChildren(el(
+      "div",
+      { class: "search-lesson qa-lesson" },
+      words4 === void 0 ? null : el("p", { text: "Folded words: " + words4 }),
+      line2,
+      scroll2
+    ));
   }
 });
 
@@ -34066,11 +34180,11 @@ var recall3 = recipe({
     const parts4 = batches([...want.queries, ...sentences3], await textsPerCall(request.modelName, ctx));
     const requests = parts4.map((texts3) => formsRequest(request.modelName, texts3, calibration.ranges));
     request.inputs = requests[0].inputs;
-    const answers2 = [];
-    for (const r of [request, ...requests.slice(1)]) answers2.push(await infer(r, ctx));
-    const truncated = answers2.some((a2) => Number(a2.parameters.truncated_rows?.parameterChoice.value ?? 0) > 0);
-    came3.set(answers2[0], { sentences: sentences3, calibration, truncated, forms: joined2(answers2.map((a2, i) => formsOf(a2, parts4[i].length))) });
-    return answers2[0];
+    const answers3 = [];
+    for (const r of [request, ...requests.slice(1)]) answers3.push(await infer(r, ctx));
+    const truncated = answers3.some((a2) => Number(a2.parameters.truncated_rows?.parameterChoice.value ?? 0) > 0);
+    came3.set(answers3[0], { sentences: sentences3, calibration, truncated, forms: joined2(answers3.map((a2, i) => formsOf(a2, parts4[i].length))) });
+    return answers3[0];
   },
   draw(box6, answer3, request, ctx) {
     const [want, got3] = [asked6.get(request), came3.get(answer3)];
@@ -36209,16 +36323,16 @@ var tiers = recipe({
   async call(request, ctx) {
     const want = asked7.get(request);
     if (!want) throw new Error("the request is not one this block made");
-    const answers2 = [];
-    for (const name of want.names) answers2.push(await infer(name === request.modelName ? request : textsRequest(name, want.texts), ctx));
-    came4.set(answers2[0], answers2);
-    return answers2[0];
+    const answers3 = [];
+    for (const name of want.names) answers3.push(await infer(name === request.modelName ? request : textsRequest(name, want.texts), ctx));
+    came4.set(answers3[0], answers3);
+    return answers3[0];
   },
   draw(box6, answer3, request, ctx) {
-    const [want, answers2] = [asked7.get(request), came4.get(answer3)];
-    if (!want || !answers2) throw new Error("this answer has the first copy's vectors alone");
+    const [want, answers3] = [asked7.get(request), came4.get(answer3)];
+    if (!want || !answers3) throw new Error("this answer has the first copy's vectors alone");
     const copies = want.names.map((name, i) => {
-      const [first3, second] = vectorsOf(answers2[i], 2);
+      const [first3, second] = vectorsOf(answers3[i], 2);
       return { name, ...runsOn(ctx.served, name), vectors: [first3, second] };
     });
     const other = copies.find((c) => c.vectors[0].length !== copies[0].vectors[0].length);
@@ -38979,7 +39093,7 @@ var widths = recipe({
 });
 
 // demo/web/src/learn/registry.ts
-var RUNS = { atlas, blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, salience, search: search2, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
+var RUNS = { answers: answers2, atlas, blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, salience, search: search2, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
 var FIGURES = { "centroid-circle": circle };
 
 // demo/web/src/learn/boot.ts
