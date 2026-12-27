@@ -45,7 +45,7 @@ async fn the_repeated_sentence_has_different_vectors_in_context() {
         eprintln!("skipped: set TURBO_E2E_LESSON_BUNDLES to run the MiniLM lesson");
         return;
     };
-    let (server, at) = serve(&PathBuf::from(dir).join("all-minilm-l6-v2")).await;
+    let (server, at) = serve(&turbo_pins::require(PathBuf::from(dir).join("all-minilm-l6-v2"))).await;
     let lesson = include_str!("../../../manual/chunking/single-pass-vectors.md");
     let settings = lesson.split_once("```turbo run pooled\n").unwrap().1.split_once("```").unwrap().0;
     let mut args = vec![("server", at.as_str())];
