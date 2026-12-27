@@ -36041,11 +36041,11 @@ var rounds = (doc2) => doc2.copies[0].ms.length;
 function compared(doc2, copy2) {
   const { before: before2, after: after2, same: same6, sure } = versus(doc2, copy2);
   const [first3, other, n3] = [code(doc2.copies[0].name), code(doc2.copies[copy2].name), rounds(doc2)];
-  if (same6 === n3) return say2`${other} and ${first3} took the same time in all ${String(n3)} rounds, as far as this browser's clock can tell.`;
+  if (same6 === n3) return say2`${other} and ${first3} took the same time in all ${String(n3)} rounds, as far as this browser's clock can tell. No round had a winner.`;
   const late = sure && after2 > before2;
   const [k, side] = late ? [after2, "after"] : [before2, "before"];
   const often3 = k === n3 ? `all ${n3} rounds` : `${k} of ${n3} rounds${k ? `, the ${late ? "empty" : "filled"} squares` : ""}`;
-  const ties = same6 ? `, and in ${words3(same6)} they took the same time` : "";
+  const ties = same6 ? `, and in ${words3(same6)} they took the same time. The sign test counts ${n3 - same6} ${n3 - same6 === 1 ? "round" : "rounds"}` : "";
   const coin = sure ? "A tossed coin hardly ever does that." : "A tossed coin can do that too, so these round trips don't tell the two copies apart.";
   return say2`${other} was back ${side} ${first3} in ${often3}${ties}. ${coin}`;
 }

@@ -108,14 +108,20 @@ pub fn verdict(first: &str, copy: &str, first_ms: &[f64], ms: &[f64]) -> String 
     let same = rounds - before - after;
     if same == rounds {
         return format!(
-            "{copy} and {first} took the same time in all {rounds} rounds, as far as this program's clock can tell."
+            "{copy} and {first} took the same time in all {rounds} rounds, as far as this program's clock can tell. No round had a winner."
         );
     }
     // One try of twenty is the usual bar.
     let sure = chance(before + after, before) <= 0.05;
     let (often, side) = if sure && after > before { (after, "after") } else { (before, "before") };
     let of = if often == rounds { format!("all {rounds} rounds") } else { format!("{often} of {rounds} rounds") };
-    let ties = if same > 0 { format!(", and in {same} they took the same time") } else { String::new() };
+    let ties = if same > 0 {
+        let decisive = before + after;
+        let unit = if decisive == 1 { "round" } else { "rounds" };
+        format!(", and in {same} they took the same time. The sign test counts {decisive} {unit}")
+    } else {
+        String::new()
+    };
     let coin = if sure {
         "A tossed coin hardly ever does that."
     } else {

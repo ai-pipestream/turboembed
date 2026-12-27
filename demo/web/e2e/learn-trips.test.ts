@@ -139,7 +139,7 @@ test("the frames show the first round, then all of them on one scale, the median
 });
 
 test("the page calls it a difference from 15 of 20 rounds on, and says when two trips took the same time", async () => {
-  LESSON.says("With 20 rounds the page calls it a difference when one copy wins at least 15.");
+  LESSON.says("With 20 rounds and no ties the page calls it a difference when one copy wins at least 15.");
   const [sure, coin] = ["A tossed coin hardly ever does that.", "A tossed coin can do that too, so these round trips don't tell the two copies apart."];
   /** In how many rounds the second copy is back first, in how many at the same time, and what the last frame says of it. */
   const runs: [before: number, same: number, says: string][] = [
@@ -147,8 +147,9 @@ test("the page calls it a difference from 15 of 20 rounds on, and says when two 
     [14, 0, `${FAST} was back before ${MODEL} in 14 of 20 rounds, the filled squares. ${coin}`],
     [5, 0, `${FAST} was back after ${MODEL} in 15 of 20 rounds, the empty squares. ${sure}`],
     [20, 0, `${FAST} was back before ${MODEL} in all 20 rounds. ${sure}`],
-    [9, 1, `${FAST} was back before ${MODEL} in 9 of 20 rounds, the filled squares, and in one they took the same time. ${coin}`],
-    [0, 20, `${FAST} and ${MODEL} took the same time in all 20 rounds, as far as this browser's clock can tell.`],
+    [9, 1, `${FAST} was back before ${MODEL} in 9 of 20 rounds, the filled squares, and in one they took the same time. The sign test counts 19 rounds. ${coin}`],
+    [6, 14, `${FAST} was back before ${MODEL} in 6 of 20 rounds, the filled squares, and in 14 they took the same time. The sign test counts 6 rounds. ${sure}`],
+    [0, 20, `${FAST} and ${MODEL} took the same time in all 20 rounds, as far as this browser's clock can tell. No round had a winner.`],
   ];
   let [before, same] = [0, 0];
   await withTrips(DESK, async (_page, { trips }) => {

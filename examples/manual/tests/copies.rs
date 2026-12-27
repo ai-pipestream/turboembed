@@ -218,7 +218,7 @@ fn every_round_starts_with_the_next_copy() {
 
 #[test]
 fn a_verdict_needs_more_rounds_than_a_coin_would_win() {
-    says("With 20 rounds the page calls it a difference when one copy wins at least 15.");
+    says("With 20 rounds and no ties the page calls it a difference when one copy wins at least 15.");
     says("A coin comes out that one-sided about once in 24 tries");
     assert!((1.0 / trips::chance(20, 15) - 24.0).abs() < 0.5);
     assert!(trips::chance(20, 15) <= 0.05 && trips::chance(20, 14) > 0.05);
@@ -239,11 +239,20 @@ fn a_verdict_needs_more_rounds_than_a_coin_would_win() {
     assert_eq!(said(&rounds(5, 15, 0)), format!("b was back after a in 15 of 20 rounds. {sure}"));
     assert_eq!(
         said(&rounds(8, 11, 1)),
-        format!("b was back before a in 8 of 20 rounds, and in 1 they took the same time. {coin}")
+        format!(
+            "b was back before a in 8 of 20 rounds, and in 1 they took the same time. The sign test counts 19 rounds. {coin}"
+        )
+    );
+    assert_eq!(trips::chance(6, 6), 2.0 / 64.0);
+    assert_eq!(
+        said(&rounds(6, 0, 14)),
+        format!(
+            "b was back before a in 6 of 20 rounds, and in 14 they took the same time. The sign test counts 6 rounds. {sure}"
+        )
     );
     assert_eq!(
-        said(&rounds(0, 0, 3)),
-        "b and a took the same time in all 3 rounds, as far as this program's clock can tell."
+        said(&rounds(0, 0, 20)),
+        "b and a took the same time in all 20 rounds, as far as this program's clock can tell. No round had a winner."
     );
     assert_eq!((trips::median(&[3.0, 1.0, 2.0]), trips::median(&[4.0, 1.0, 2.0, 3.0])), (2.0, 2.5));
 }

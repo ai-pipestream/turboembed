@@ -59,9 +59,9 @@ test("a copy that is always behind, and rounds in which the clock saw no differe
   const says = (a: number[], b: number[]): string => plain(story({ copies: [copy("a", a), copy("b", b)] }).at(-1)!.says);
   assert.equal(says(new Array<number>(10).fill(1), new Array<number>(10).fill(2)), "b was back after a in all 10 rounds. A tossed coin hardly ever does that.");
   assert.equal(says(new Array<number>(10).fill(1), [...new Array<number>(9).fill(2), 0.5]), "b was back after a in 9 of 10 rounds, the empty squares. A tossed coin hardly ever does that.");
-  assert.equal(says([1, 1, 1], [1, 2, 0.5]), "b was back before a in 1 of 3 rounds, the filled squares, and in one they took the same time. A tossed coin can do that too, so these round trips don't tell the two copies apart.");
+  assert.equal(says([1, 1, 1], [1, 2, 0.5]), "b was back before a in 1 of 3 rounds, the filled squares, and in one they took the same time. The sign test counts 2 rounds. A tossed coin can do that too, so these round trips don't tell the two copies apart.");
   assert.equal(says([1, 1], [2, 2]), "b was back before a in 0 of 2 rounds. A tossed coin can do that too, so these round trips don't tell the two copies apart.");
-  assert.equal(says([1, 1], [1, 1]), "b and a took the same time in all 2 rounds, as far as this browser's clock can tell.");
+  assert.equal(says([1, 1], [1, 1]), "b and a took the same time in all 2 rounds, as far as this browser's clock can tell. No round had a winner.");
 });
 
 test("a single round has no frame for the rest", () => {
