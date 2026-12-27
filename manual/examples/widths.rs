@@ -23,6 +23,7 @@ pub fn request(name: &str, texts: &[&str], prompt: bool, width: usize, mean: boo
     let role = if prompt { "PROMPT_QUERY" } else { "PROMPT_NONE" };
     let pooling = if mean { "POOLING_MEAN" } else { "POOLING_CLS" };
     let options = [
+        ("truncate", StringParam("TRUNCATE_NONE".into())),
         ("prompt_role", StringParam(role.into())),
         ("pooling", StringParam(pooling.into())),
         ("output_dim", Int64Param(width as i64)),

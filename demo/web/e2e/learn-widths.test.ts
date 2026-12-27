@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fromBinary } from "@bufbuild/protobuf";
 import { chromium } from "playwright";
 import { ModelInferRequestSchema } from "../src/gen/open_inference_grpc_pb.js";
-import { boxes, calls, firstScreen, lineBoxes, message, open, openLesson, run, status, widths } from "./lesson-page.js";
+import { boxes, calls, firstScreen, lineBoxes, message, open, openLesson, press, run, status, widths } from "./lesson-page.js";
 import { Stack } from "./stack.js";
 
 const path = "/learn/vectors/prompts-pooling-widths";
@@ -48,6 +48,7 @@ test("Snowflake on CPU: six inference requests, independent rankings, keyboard a
         const param = (k: string) => r.parameters[k].parameterChoice.value;
         assert.equal(param("prompt_role"), i % 2 ? "PROMPT_QUERY" : "PROMPT_NONE");
         assert.equal(param("pooling"), i < 4 ? "POOLING_CLS" : "POOLING_MEAN");
+        assert.equal(param("truncate"), "TRUNCATE_NONE");
         assert.equal(param("normalize"), "NORMALIZE_L2");
       }
       assert.match(await status(block).innerText(), /6 inference calls completed/);
@@ -56,6 +57,8 @@ test("Snowflake on CPU: six inference requests, independent rankings, keyboard a
       assert.ok(Math.abs(Number.parseFloat(ship[1]) - 0.4603) < 0.0002);
       const mean = block.getByRole("button", { name: "Mean 768" });
       await mean.press("Enter");
+      const fit = await block.locator(".widths-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollLeft === 0);
+      assert.ok(fit, "the passage and all four comparisons fit together");
       assert.match(await block.locator(".widths-read").innerText(), /train/);
       const [wide, inner] = await widths(page);
       assert.ok(wide <= inner, `${wide} > ${inner}`);
@@ -64,6 +67,10 @@ test("Snowflake on CPU: six inference requests, independent rankings, keyboard a
       await run(block, ".widths-result");
       assert.equal(await block.locator(".widths-result td.best").count(), 8);
       assert.match(await block.locator(".widths-read").innerText(), /Tied/);
+      await boxes(block).fill("a ".repeat(540) + "ship\n" + "a ".repeat(540) + "train");
+      await press(block);
+      assert.match(await block.innerText(), /CAPACITY|too long|exceed/i);
+      assert.equal(await block.locator(".widths-result").count(), 0);
       assert.deepEqual(errors, []);
       await page.close();
     }

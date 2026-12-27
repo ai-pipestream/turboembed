@@ -25,12 +25,16 @@ import { DETECTIVE, MASTS, OLD, STORY, TELESCOPE } from "../test/treefixture.js"
 const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
 const DEVICE = process.env.TURBO_E2E_DEVICE ?? "0";
 const MODELS = [`bundle=${BUNDLES}/potion-base-8M,device=${DEVICE},sessions=2`, `name=potion-base-8M-fast,bundle=${BUNDLES}/potion-base-8M,device=${DEVICE},sessions=1,precision=PRECISION_FASTEST`, `bundle=${BUNDLES}/potion-multilingual-128M,device=${DEVICE},sessions=2`, `bundle=testdata/tiny-bert-heads-bundle,device=${DEVICE},sessions=1`];
+const WIDTHS = process.env.TURBO_E2E_WIDTHS_BUNDLE;
+if (WIDTHS) MODELS.push(`bundle=${WIDTHS},device=cpu,sessions=1`);
 const PHONE = { width: 390, height: 844, touch: true, reducedMotion: "reduce" } as const;
 
 /** The lessons that are written, as manual/SUMMARY.md lists them. */
 const LESSONS = [...new TextDecoder().decode(readFileSync("manual/SUMMARY.md")).matchAll(/\]\(([^)]+)\.md\)/g)].map((m) => m[1]);
 /** The lessons this server cannot answer: "Loading models" needs a catalog, and its own tests tap it (learn-models-clicks.test.ts). */
 const ELSEWHERE = ["start/loading-models"];
+// The dedicated widths suite checks the unavailable-model page too.
+if (!WIDTHS) ELSEWHERE.push("vectors/prompts-pooling-widths");
 
 /** How many marks of a block's pictures are tapped. */
 const TAPS = 6;

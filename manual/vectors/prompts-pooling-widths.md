@@ -18,7 +18,7 @@ text: Fogg sailed from New York on the Henrietta.
 text: The train took Fogg across the United States.
 text: Passepartout packed two shirts.
 text: The Atlantic is an ocean.
-caption: Without a prompt the train comes first. The query prompt puts the ship first at both widths. Mean pooling puts the train back on top.
+caption: In the original example, without a prompt the train comes first. The query prompt puts the ship first at both widths. Mean pooling puts the train back on top.
 image: figures/prompt-widths.webp
 ```
 
@@ -97,14 +97,20 @@ pub fn scores(query: &[f32], docs: &[Vec<f32>]) -> Vec<String> {
 question and all the passages. The second sends just the question
 with the prompt. The last two columns need two calls each, one for
 the passages and one for the question. That's six calls after
-`ModelMetadata`. Each asks for `NORMALIZE_L2`.
+`ModelMetadata`. Each asks for `NORMALIZE_L2`. All six also ask for
+`TRUNCATE_NONE`. If a passage or the question with its prompt is too
+long, shorten it and run again. Otherwise we might compare two
+passages that lost the very words that tell them apart.
 
 ## Setting up
 
 Use a new local import of
 [Snowflake's arctic-embed-m-v1.5](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5).
-I used revision `e58a8f756156a1293d763f17e3aae643474e9b8a` on the CPU.
-From the repository root, with the checkpoint files in `arctic`:
+The run above used revision `e58a8f756156a1293d763f17e3aae643474e9b8a` on the CPU.
+Download the [checkpoint files at that revision](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/tree/e58a8f756156a1293d763f17e3aae643474e9b8a)
+into `arctic` at the repository root. Take the tokenizer and configuration
+files, including `1_Pooling`, and `model.safetensors`. The source and
+commit flags record where the files came from. They do not fetch them.
 
 ```sh
 cargo run --release -p turbo-bundle -- import \

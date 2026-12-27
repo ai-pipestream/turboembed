@@ -38186,6 +38186,7 @@ function widthRequest(modelName2, texts3, prompt, width, mean2 = false) {
       prompt_role: string(prompt ? "PROMPT_QUERY" : "PROMPT_NONE"),
       pooling: string(mean2 ? "POOLING_MEAN" : "POOLING_CLS"),
       output_dim: { parameterChoice: { case: "int64Param", value: BigInt(width) } },
+      truncate: string("TRUNCATE_NONE"),
       normalize: string("NORMALIZE_L2")
     }
   });
@@ -38258,20 +38259,29 @@ var widths = recipe({
       const winners = docs.filter((_, k) => columns[i][k] === top);
       read.textContent = `${labels2[i]}. ${winners.length > 1 ? "Tied for first" : "First"} at ${top.toFixed(4)}: ${winners.join(" / ")}`;
     }
-    const body2 = docs.map((text, i) => el("tr", {}, el("th", { scope: "row", text }), columns.map((col) => {
+    const body2 = docs.map((text, i) => el("tr", {}, el("th", { scope: "row", text }), columns.map((col, k) => {
       const rank3 = 1 + col.filter((s2) => s2 > col[i]).length;
-      return el("td", { class: rank3 === 1 ? "cell best" : "cell", text: `${col[i].toFixed(4)} (#${rank3})` });
+      return el("td", { "data-setting": labels2[k], class: rank3 === 1 ? "cell best" : "cell", text: `${col[i].toFixed(4)} (#${rank3})` });
     })));
     const head2 = el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Passage" }), buttons.map((b) => el("th", { scope: "col" }, b))));
     const matrix2 = el("table", { class: "turbo-matrix", "aria-label": "Cosines and places for each setting" }, head2, el("tbody", {}, body2));
     choose(1);
+    const idle = "Point at a passage or use the arrow keys to read its four places.";
+    const pointed = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
+    const scroll2 = el("div", { class: "widths-scroll", tabindex: "0", role: "region", "aria-label": "Choose a column to read its first passage" }, matrix2);
+    rowWalk(scroll2, body2, (i) => {
+      body2.forEach((r, k) => r.classList.toggle("lit", k === i));
+      const places = i === null ? idle : labels2.map((label, k) => label + " #" + (1 + columns[k].filter((v) => v > columns[k][i]).length)).join(", ");
+      readIn(pointed, i === null ? idle : "Passage " + (i + 1) + ". " + places + ".", idle);
+    });
     box6.replaceChildren(el(
       "div",
       { class: "widths-result" },
       el("p", { class: "turbo-note", text: [request.modelName, where(ctx.served, request.modelName)].filter(Boolean).join(" on ") }),
       el("p", {}, "With the prompt: ", el("strong", { text: prefix2 }), query),
       read,
-      el("div", { class: "widths-scroll", tabindex: "0", role: "region", "aria-label": "Choose a column to read its first passage" }, matrix2)
+      pointed,
+      scroll2
     ));
   }
 });

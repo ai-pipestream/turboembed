@@ -31,6 +31,7 @@ fn a_short_query_and_a_full_passage_use_different_parameters() {
         let option = |k: &str| request.parameters[k].parameter_choice.clone().unwrap();
         assert_eq!(option("prompt_role"), StringParam(role.into()));
         assert_eq!(option("pooling"), StringParam(pooling.into()));
+        assert_eq!(option("truncate"), StringParam("TRUNCATE_NONE".into()));
         assert_eq!(option("normalize"), StringParam("NORMALIZE_L2".into()));
         assert_eq!(option("output_dim"), Int64Param(width as i64));
     }
@@ -70,5 +71,12 @@ async fn the_real_lesson_answers_when_its_bundle_is_installed() {
     let ship = got.lines().find(|line| line.starts_with("Fogg sailed")).unwrap();
     let ranks: Vec<_> = ship.split_whitespace().filter(|word| word.starts_with("(#")).collect();
     assert_eq!(ranks, ["(#2)", "(#1)", "(#1)", "(#2)"], "{got}");
+    let long = "a ".repeat(540) + "ship";
+    for key in ["text", "query"] {
+        let mut too_long = pairs.clone();
+        too_long.iter_mut().find(|p| p.0 == key).unwrap().1 = long.as_str();
+        let why = widths::run(&Settings::of(&too_long)).await.unwrap_err().to_string();
+        assert!(why.contains("CAPACITY"), "{why}");
+    }
     server.stop().await;
 }

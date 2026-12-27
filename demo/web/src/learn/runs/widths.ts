@@ -6,6 +6,8 @@ import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, 
 import { cosine } from "../../vectors.js";
 import { floatsOf, infer, textsInput } from "../book.js";
 import { recipe } from "../contract.js";
+import { rowWalk } from "../rowwalk.js";
+import { readIn } from "../readbar.js";
 import { where } from "../devices.js";
 
 const labels = ["Plain 768", "Prompt 768", "Prompt 256", "Mean 768"];
@@ -20,6 +22,7 @@ export function widthRequest(modelName: string, texts: string[], prompt: boolean
       prompt_role: string(prompt ? "PROMPT_QUERY" : "PROMPT_NONE"),
       pooling: string(mean ? "POOLING_MEAN" : "POOLING_CLS"),
       output_dim: { parameterChoice: { case: "int64Param", value: BigInt(width) } },
+      truncate: string("TRUNCATE_NONE"),
       normalize: string("NORMALIZE_L2"),
     },
   });
@@ -96,16 +99,24 @@ export const widths = recipe<ModelInferRequest, ModelInferResponse>({
       const winners = docs.filter((_, k) => columns[i][k] === top);
       read.textContent = `${labels[i]}. ${winners.length > 1 ? "Tied for first" : "First"} at ${top.toFixed(4)}: ${winners.join(" / ")}`;
     }
-    const body = docs.map((text, i) => el("tr", {}, el("th", { scope: "row", text }), columns.map((col) => {
+    const body = docs.map((text, i) => el("tr", {}, el("th", { scope: "row", text }), columns.map((col, k) => {
       const rank = 1 + col.filter((s) => s > col[i]).length;
-      return el("td", { class: rank === 1 ? "cell best" : "cell", text: `${col[i].toFixed(4)} (#${rank})` });
+      return el("td", { "data-setting": labels[k], class: rank === 1 ? "cell best" : "cell", text: `${col[i].toFixed(4)} (#${rank})` });
     })));
     const head = el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Passage" }), buttons.map((b) => el("th", { scope: "col" }, b))));
     const matrix = el("table", { class: "turbo-matrix", "aria-label": "Cosines and places for each setting" }, head, el("tbody", {}, body));
     choose(1);
+    const idle = "Point at a passage or use the arrow keys to read its four places.";
+    const pointed = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
+    const scroll = el("div", { class: "widths-scroll", tabindex: "0", role: "region", "aria-label": "Choose a column to read its first passage" }, matrix);
+    rowWalk(scroll, body, (i) => {
+      body.forEach((r, k) => r.classList.toggle("lit", k === i));
+      const places = i === null ? idle : labels.map((label, k) => label + " #" + (1 + columns[k].filter((v) => v > columns[k][i]).length)).join(", ");
+      readIn(pointed, i === null ? idle : "Passage " + (i + 1) + ". " + places + ".", idle);
+    });
     box.replaceChildren(el("div", { class: "widths-result" },
       el("p", { class: "turbo-note", text: [request.modelName, where(ctx.served, request.modelName)].filter(Boolean).join(" on ") }),
       el("p", {}, "With the prompt: ", el("strong", { text: prefix }), query),
-      read, el("div", { class: "widths-scroll", tabindex: "0", role: "region", "aria-label": "Choose a column to read its first passage" }, matrix)));
+      read, pointed, scroll));
   },
 });
