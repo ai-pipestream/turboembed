@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Locator, type Page } from "playwright";
 import { counter, LESSON, LESSON_TEXT, lesson, marks, narration, open, run, scrolled, scrubber, seek, still, verdicts } from "./centroids-page.js";
-import { byHand, oneTableStop } from "./lesson-page.js";
+import { byHand, firstScreen, oneTableStop } from "./lesson-page.js";
 
 const BASE = process.env.TURBO_E2E_URL ?? "http://127.0.0.1:8080";
 const SHOTS = process.env.TURBO_E2E_SHOTS ?? "";
@@ -55,6 +55,21 @@ test("the centroids lesson opens with its three run blocks and its figure, and a
     assert.equal(await boxes.count(), 2);
     assert.equal((await boxes.nth(0).inputValue()).split("\n").length, 12);
     assert.equal((await boxes.nth(1).inputValue()).split("\n").length, 6);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the first Run button fits the phone screen", async () => {
+  const browser = await chromium.launch();
+  try {
+    const errors: string[] = [];
+    const page = await open(browser, { width: 390, height: 844 }, errors);
+    const { first } = await lesson(page, BASE);
+    const at = await firstScreen(page, first);
+    assert.equal(at.scrollY, 0);
+    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

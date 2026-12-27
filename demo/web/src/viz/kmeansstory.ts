@@ -133,7 +133,7 @@ export function kscenes(p: KPlan, run: Run): Scene[] {
           p.texts.map((_, i) => inCluster(i, pass.assign[i], pass.centers[pass.assign[i]], 0)),
           after,
           p.texts.map((_, i) => link(i, pass.assign[i])),
-          `Iteration 1, second half: each centroid moves to the average of its cluster's sentences, normalized to length 1. It is no longer any one sentence.${restart}`,
+          `Iteration 1, second half: each nonempty cluster gets the average of its sentences, normalized to length 1, as its new centroid.${restart}`,
         ),
       );
     } else if (pass.moved.length) {
@@ -155,7 +155,9 @@ export function kscenes(p: KPlan, run: Run): Scene[] {
   const ending = run.converged
     ? run.passes.length > 1
       ? `Iteration ${run.passes.length} changes nothing, so the run stops.`
-      : "With one centroid nothing can change, so the run stops."
+      : run.k === 1
+        ? "With one centroid nothing can change, so the run stops."
+        : "Every sentence stayed in the first cluster, so the run stops after one iteration."
     : `The run stops after ${run.passes.length} iterations, the most the trainer makes, with sentences still changing cluster.`;
   out.push(
     scene(

@@ -16,6 +16,7 @@ import { ModelInferRequestSchema, ModelInferResponseSchema } from "../src/gen/op
 import { TrainVoronoiCentroidsRequestSchema, VoronoiCentroidArtifactDescriptorSchema } from "../src/gen/turbo_vocabulary_pb.js";
 import { vectorsOf } from "../src/vectors.js";
 import { counter, fences, hiddenNumbers, lesson, LESSON_TEXT, markdownTable, narration, open, pick, PROSE, run, scrubber, seek, verdicts } from "./centroids-page.js";
+import { press, status } from "./lesson-page.js";
 import { Stack } from "./stack.js";
 
 // A folder of the real bundles the lessons name, each under its model's name.
@@ -282,10 +283,14 @@ test("the k-means block with seed 4 plays the run the lesson tells, and the seed
     const clusterBox = kmeans.locator(".turbo-seed-row input[type=number]").nth(1);
     const best = async (k: string): Promise<string> => {
       await clusterBox.fill(k);
-      await kmeans.locator("button.turbo-seed-run").click();
       return /the best mean cosine, (\d\.\d{3})/.exec(await compared(kmeans))?.[1] ?? "";
     };
     assert.equal(await best("4"), "0.625");
+    assert.match((await caption(kmeans).textContent()) ?? "", /clusters of \d+, \d+, \d+ and \d+/);
+    await clusterBox.fill("0");
+    await kmeans.locator("button.turbo-seed-many").click();
+    assert.match((await kmeans.locator(".turbo-seed-row .turbo-error").textContent()) ?? "", /Clusters is a whole number/);
+    assert.equal(await kmeans.locator(".turbo-seed").count(), 0);
     assert.equal(await best("2"), "0.513");
     says("The best mean cosine over the 50 seeds is 0.513 for two clusters, 0.588 for three and 0.625 for four.");
   });
@@ -377,4 +382,20 @@ test("the server's own trainer answers TrainVoronoiCentroids for the 24 sentence
     },
     { admin: true, allow: [TRAIN] },
   );
+});
+
+test("a zero vector names the example or the new sentence and leaves no prediction", { skip: !BUNDLES }, async () => {
+  await onLesson(async (_page, { first }) => {
+    const examples = first.locator("textarea").nth(0);
+    const texts = first.locator("textarea").nth(1);
+    await examples.fill("sea: boats\nsea: フォッグ\nrail: trains");
+    await texts.fill("boats");
+    await press(first);
+    assert.match((await status(first).textContent()) ?? "", /example 2 has no direction/);
+    await examples.fill("sea: boats\nrail: trains");
+    await texts.fill("フォッグ");
+    await press(first);
+    assert.match((await status(first).textContent()) ?? "", /new sentence 1 has no direction/);
+    assert.equal(await first.locator(".turbo-answer table").count(), 0);
+  });
 });

@@ -57,7 +57,8 @@ pub async fn run(settings: &Settings) -> Answer {
     let mut client = GrpcInferenceServiceClient::connect(server).await?;
     let answer = client.model_infer(request).await?.into_inner();
 
-    let (width, numbers) = numbers(&answer, examples.len(), texts.len())?;
+    let (width, mut numbers) = numbers(&answer, examples.len(), texts.len())?;
+    directions(&mut numbers, width, examples.len())?;
     let vectors: Vec<&[f32]> = numbers.chunks(width).collect();
     let (example_vectors, text_vectors) = vectors.split_at(examples.len());
 
@@ -87,7 +88,7 @@ pub async fn run(settings: &Settings) -> Answer {
     );
     out.push_str(&label_table(&labels, &counts, &lengths));
     if !texts.is_empty() {
-        // Each text's cosine with each centroid: the model's vectors have
+        // Each text's cosine with each centroid: the text vectors have
         // length 1, and so do the centroids, so a dot product is a cosine.
         let rows: Vec<(&str, Vec<f64>)> = texts
             .iter()
@@ -98,6 +99,26 @@ pub async fn run(settings: &Settings) -> Answer {
         out.push_str(&text_table(&labels, &rows));
     }
     Ok(out)
+}
+
+/// Give each input equal weight, even when the model does not normalize.
+/// Refuse a missing direction before it can affect an average or a label.
+pub fn directions(numbers: &mut [f32], width: usize, examples: usize) -> Result<(), String> {
+    if width == 0 {
+        return Err("the model returned no dimensions".into());
+    }
+    for (i, row) in numbers.chunks_mut(width).enumerate() {
+        let norm = row.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>().sqrt();
+        if !norm.is_finite() || norm == 0.0 {
+            let which =
+                if i < examples { format!("example {}", i + 1) } else { format!("new sentence {}", i + 1 - examples) };
+            return Err(format!("the vector for {which} has no direction. Edit that text or try another model."));
+        }
+        for x in row {
+            *x = (f64::from(*x) / norm) as f32;
+        }
+    }
+    Ok(())
 }
 
 /// An example line, `label: sentence`, as its label and its sentence.
@@ -206,6 +227,12 @@ pub fn text_table(labels: &[&str], rows: &[(&str, Vec<f64>)]) -> String {
         }
         let (best, probability) = winner(cosines);
         out.push_str(&format!("{probability:>11.3}  {:<w$}  {text}\n", labels[best]));
+    }
+    if rows.iter().any(|(_, scores)| {
+        let best = winner(scores).0;
+        scores.iter().filter(|score| **score == scores[best]).count() > 1
+    }) {
+        out.push_str("An exact tie goes to the first of the tied labels in the examples.\n");
     }
     out
 }

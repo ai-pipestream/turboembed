@@ -216,3 +216,10 @@ test("edge shapes give finite scenes: one label, one example per label, five lab
     for (let i = 0; i + 1 < frames.length; i++) assert.deepEqual(numbers(mix(arrived(frames[i]), frames[i + 1], 0.5)).filter((x) => !Number.isFinite(x)), [], what);
   }
 });
+
+test("repeated examples keep a unit average and an exact tie picks the first label", () => {
+  const examples = ["sea", "sea", "rail"].map((label) => ({ label, text: "boats" }));
+  const p = plan(examples, examples.map(() => [1, 0, 0]), ["boats"], [[1, 0, 0]]);
+  assert.equal(verdicts(p, 0.1, 0)[0].best, 0);
+  assert.ok(scenes(p, 0.1, 0).some((s) => s.says.includes("rounds to 1.000")));
+});

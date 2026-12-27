@@ -158,7 +158,9 @@ export function scenes(p: Plan, temperature: number, threshold: number): Scene[]
         links: chords(j, inTurn(size, 0, 0.6)),
         flash: [],
         wash: none,
-        says: `Add the ${count(size, "vector")} of ${c.label} and divide by ${size}. The average lies inside the globe: its length is ${f3(c.length)}, not 1, because the ${size} point in different directions.`,
+        says: f3(c.length) === "1.000"
+          ? `The ${size} vectors of ${c.label} point in the same or nearly the same direction. The length of their average rounds to 1.000.`
+          : `Add the ${count(size, "vector")} of ${c.label} and divide by ${size}. The average lies inside the globe: its length is ${f3(c.length)}, not 1, because the ${size} point in different directions.`,
       });
       out.push({
         face,
@@ -168,7 +170,7 @@ export function scenes(p: Plan, temperature: number, threshold: number): Scene[]
         links: [],
         flash: [],
         wash: none,
-        says: `Normalize the average: scale it back to length 1, and it is on the globe again. That point is the ${c.label} centroid.`,
+        says: `Normalize the average to length 1 to put it on the globe. That point is the ${c.label} centroid.`,
       });
       continue;
     }
