@@ -141,6 +141,10 @@ On the machine this lesson was written on it is 11,617. Yours may be a
 few bytes longer or shorter, for a reason that comes up below. Every
 other number on this page is the same on every machine.
 
+The browser keeps the graph in memory on this page. **Save journey.graph**
+downloads a copy. The next block uses the copy in memory, so there is
+no file to pick.
+
 The next block sends those bytes to `RoundTripDocumentGraph`. The
 server reads them, builds the document again, serializes it a second
 time and sends the result back. If anything were lost on the way, the
@@ -296,6 +300,12 @@ seven:
 | `tsv` | `.tsv` | one line per word, separated by tabs |
 | `warc` | `.warc` | a WARC/1.1 web archive |
 
+For `brat`, save both `journey.ann` and `journey.txt` in the same
+folder. The annotations count Unicode code points from the start of
+that exact text. The blank line between paragraphs counts too. The
+[brat format](https://brat.nlplab.org/standoff.html) keeps the text
+separate so you can read it without the marks.
+
 The `tsv` file has a line of column names and then 71 lines, one for
 each word:
 
@@ -318,11 +328,17 @@ the graph, and this table has no column for them. Every format here
 leaves something out, because each was made for one use. Only the graph
 holds everything, so the graph is the file to keep.
 
+Try the sentence about Kevin Windsor again. The graph and the brat
+file keep both readings of the second *Windsor*. In the TSV file,
+that word has `O`. A single tag on a word cannot hold both readings.
+
 ## Optional: run it from a terminal
 
 Each example on this page is also a Rust program. If you have Rust and
 Cargo, leave the local server running and open another terminal at the
-repository root.
+repository root. The first command replaces `journey.graph` if you
+already have a file of that name. Use a fresh name in all three
+commands if you want to keep it.
 
 ```sh
 cargo run -p turbo-manual-examples --example graph -- \

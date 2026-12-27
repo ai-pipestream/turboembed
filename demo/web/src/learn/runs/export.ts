@@ -7,12 +7,13 @@
 // for the page, with the layers that each of them needs.
 
 import { create } from "@bufbuild/protobuf";
-import { el } from "../../dom.js";
+import { download, el } from "../../dom.js";
 import { AnalysisService, FormatDocumentRequestSchema, type FormatDocumentRequest, type FormatDocumentResponse, type OutputFormatDescriptorProto } from "../../gen/turbo_analysis_pb.js";
 import { walkGraph, type Part } from "../../graphwire.js";
 import { group } from "../../viz/streamstory.js";
 import { recipe, type Pick as Box, type Settings } from "../contract.js";
-import { kept, watch } from "../desk.js";
+import { OffsetMode } from "../../gen/turbo_typed_annotations_pb.js";
+import { kept, sourceOf, watch } from "../desk.js";
 import { fileCard, formatsTable } from "../filecard.js";
 import { followCalls, graphName, keptGraph, staleWhenKept } from "./roundtrip.js";
 
@@ -194,7 +195,9 @@ const named = new WeakMap<FormatDocumentRequest, string>();
 /** The request a block's settings make: the kept graph and the format, for the document `lesson`. */
 export function exportRequest(settings: Settings, ctx: Parameters<typeof keptGraph>[1]): FormatDocumentRequest {
   const graph = keptGraph(settings, ctx);
-  const request = create(FormatDocumentRequestSchema, { docId: "lesson", graph, formatId: formatOf(settings) });
+  const formatId = formatOf(settings);
+  const offsets = formatId === "brat" ? OffsetMode.CODE_POINT : OffsetMode.UTF8;
+  const request = create(FormatDocumentRequestSchema, { docId: "lesson", graph, formatId, offsets });
   named.set(request, graphName(settings));
   return request;
 }
@@ -230,11 +233,16 @@ export const exportRun = recipe<FormatDocumentRequest, FormatDocumentResponse>({
     const descriptor = listed?.find((f) => f.formatId === answer.formatId);
     // A recorded answer was made from a graph that is not here.
     const fitting = listed && formatsFor(listed, request.graph.length ? layersIn(request.graph) : null);
+    const source = answer.formatId === "brat" ? sourceOf(request.graph) : undefined;
+    const txt = fileNameOf(graph, "txt");
+    const saveText = source === undefined ? null : el("button", { type: "button", class: "sc-save fc-source", text: `Save ${txt}` });
+    if (source !== undefined) saveText?.addEventListener("click", () => download(txt, [source], "text/plain;charset=utf-8"));
     const drawn = el(
       "div",
       { class: "fc-run" },
       el("p", { class: "turbo-note fc-note", text: noteOf(name, answer.content.length, linesIn(text), answer.mediaType) }),
       fileCard(answer, name, text, tableOf(answer.formatId, text), descriptor?.binary ?? false),
+      saveText ? el("p", { class: "turbo-note" }, "Keep the annotations beside their original text. ", saveText) : null,
       fitting ? formatsTable(formatRows(fitting), answer.formatId) : el("p", { class: "turbo-note", text: "The server did not list its formats." }),
     );
     box.replaceChildren(drawn);

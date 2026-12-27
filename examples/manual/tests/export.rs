@@ -144,6 +144,11 @@ async fn export_prints_the_lessons_block() {
         "the lesson's block under `export program` is the beginning of the program's output:\n{out}"
     );
     what_the_lesson_says_of_its_files(&at, &file, LESSON_MODEL).await;
+    let text = "東京🚃. I saw London. Café in New York.";
+    graph::run(&Settings::of(&[("server", &at), ("text", text), ("save", &file)])).await.unwrap();
+    let ann = printed(&at, &file, Some("brat")).await.unwrap();
+    assert!(ann.contains("location 11 17\tLondon"), "{ann}");
+    assert!(ann.contains("location 27 35\tNew York"), "{ann}");
     server.stop().await;
 }
 

@@ -7,11 +7,17 @@
 // The bytes live as long as the page: nothing is stored.
 
 const held = new Map<string, Uint8Array>();
+// Keep the exact input with its graph, even when the reader has
+// since run the block again under the same file name.
+const sources = new WeakMap<Uint8Array, string>();
+export const sourceOf = (bytes: Uint8Array): string | undefined => sources.get(bytes);
 const watchers = new Map<string, Set<() => void>>();
 
 /** Keeps `bytes` under `name`, in place of what was kept there, and tells who watches the name. */
-export function keep(name: string, bytes: Uint8Array): void {
-  held.set(name, bytes.slice());
+export function keep(name: string, bytes: Uint8Array, source?: string): void {
+  const copy = bytes.slice();
+  held.set(name, copy);
+  if (source !== undefined) sources.set(copy, source);
   for (const told of [...(watchers.get(name) ?? [])]) told();
 }
 

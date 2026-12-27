@@ -894,3 +894,24 @@ for (const touch of [false, true]) {
     }
   });
 }
+
+test("brat offsets count Unicode characters in the matching source file, and an empty file has no first line", { skip: !BUNDLES }, async () => {
+  await onLesson(async (_page, { graph, export: exp }) => {
+    const text = "東京🚃. I saw London. Café in New York.";
+    await boxes(graph).fill(text);
+    await run(graph);
+    await exp.locator("select").selectOption("brat");
+    await run(exp, ".fc-card");
+    const ann = dec.decode((await downloaded(exp.locator("button.fc-save"))).bytes);
+    assert.ok(ann.includes("location 11 17\tLondon"), ann);
+    assert.ok(ann.includes("location 27 35\tNew York"), ann);
+    const source = await downloaded(exp.locator("button.fc-source"));
+    assert.equal(source.name, "journey.txt");
+    assert.equal(dec.decode(source.bytes), text);
+    await boxes(graph).fill("A passing day.");
+    await run(graph);
+    await run(exp, ".fc-card");
+    assert.equal(await exp.locator(".fc-line").count(), 0);
+    assert.equal(dec.decode((await downloaded(exp.locator("button.fc-source"))).bytes), "A passing day.");
+  });
+});

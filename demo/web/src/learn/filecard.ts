@@ -35,7 +35,7 @@ function fileTable(name: string, records: string[][]): HTMLElement {
 /** The text of a file, its lines numbered from 1, in a box about sixteen lines tall. */
 function fileText(name: string, text: string): HTMLElement {
   const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
-  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  if (lines[lines.length - 1] === "") lines.pop();
   const body = el(
     "div",
     { class: "fc-lines" },
