@@ -13,8 +13,8 @@ turbo-manual check [DIR] [--root ROOT]
     as FILE:LINE: what is wrong. ROOT is the repository the lessons link
     into and quote from (default: the folder that holds DIR).
 
-turbo-manual record (--embeddings | --money | --values) --server URL --server-commit SHA
-turbo-manual record (--embeddings | --money | --values) --check
+turbo-manual record (--embeddings | --money | --values | --text) --server URL --server-commit SHA
+turbo-manual record (--embeddings | --money | --values | --text) --check
     Record the selected CPU exercises or verify them offline.
 
 turbo-manual export [--recorded-embeddings | --recorded] OUT [--base PREFIX] [--manual DIR] [--repository URL]

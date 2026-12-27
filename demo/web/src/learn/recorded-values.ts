@@ -20,7 +20,7 @@ function pairFor(bytes: Uint8Array) {
 export function ledgerExercise(settings: Settings) {
   const request = valuesRequest(settings);
   async function decode(data: Uint8Array) {
-    const [event] = await recordedEvents(data, request.text, 1);
+    const [event] = await recordedEvents(data, [request]);
     if (!mentionsOf(valueDoc(typedOf(event))).length) throw Error("Missing recorded values.");
     return event;
   }

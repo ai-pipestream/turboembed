@@ -1,7 +1,7 @@
 import { fromBinary } from "@bufbuild/protobuf";
-import { AnalyzeProgressiveEventSchema, type AnalyzeProgressiveEvent } from "../gen/turbo_analysis_pb.js";
+import { AnalyzeProgressiveEventSchema, type AnalyzeProgressiveEvent, type AnalyzePipelineRequest } from "../gen/turbo_analysis_pb.js";
 import { ProcessingStatus } from "../gen/turbo_typed_annotations_pb.js";
-import { typedOf } from "./analysis.js";
+import { finalOf, typedOf } from "./analysis.js";
 
 export const MAX_STREAM = 256 * 1024;
 
@@ -26,11 +26,11 @@ async function inflate(data: Uint8Array): Promise<Uint8Array> {
   }
 }
 
-export async function recordedEvents(data: Uint8Array, text: string, count: number) {
+export async function recordedEvents(data: Uint8Array, requests: readonly AnalyzePipelineRequest[]) {
   const bytes = await inflate(data);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let at = 0;
-  function call(): AnalyzeProgressiveEvent {
+  function call(request: AnalyzePipelineRequest): AnalyzeProgressiveEvent {
     let complete: AnalyzeProgressiveEvent | undefined;
     let last = 0;
     let expected = 0;
@@ -50,7 +50,13 @@ export async function recordedEvents(data: Uint8Array, text: string, count: numb
         continue;
       } else if (expected && seq === expected + 2 && part.case === "complete") {
         complete = event;
-      } else if (complete && part.case === "receipt" && part.value.status === ProcessingStatus.COMPLETE && typedOf(complete).rawText === text) {
+      } else if (complete && part.case === "receipt" && part.value.status === ProcessingStatus.COMPLETE) {
+        const typed = typedOf(complete);
+        const asked = request.typedResult;
+        if (!asked || typed.view !== asked.view || typed.offsets !== asked.offsets ||
+            finalOf(complete).sourceText !== request.text || (typed.view === 0 && typed.rawText !== request.text)) {
+          throw Error("Unexpected event for this text, view or offset unit.");
+        }
         return complete;
       } else {
         throw Error("Unexpected event in the recording.");
@@ -58,7 +64,7 @@ export async function recordedEvents(data: Uint8Array, text: string, count: numb
     }
     throw Error("Incomplete recording.");
   }
-  const results = Array.from({ length: count }, () => call());
+  const results = requests.map(call);
   if (at !== bytes.length) throw Error("Extra recorded events.");
   return results;
 }

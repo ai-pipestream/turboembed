@@ -33,6 +33,8 @@ try {
     ["vectors/centroids", "centroids", "18 vectors of 256"],
     ["vectors/centroids", "centroids", "20 vectors of 256", 1],
     ["vectors/centroids", "kmeans", "24 vectors of 256"],
+    ["start/views-and-offsets", "views", "217 bytes sent, a view of 201 bytes"],
+    ["start/views-and-offsets", "offsets", "14 words in 44 UTF-16 units"],
     ["values/numbers-dates-money", "values", "12 mentions in 414 bytes"],
     ["values/numbers-dates-money", "filters", "1872-12-21"],
     ...["the sign", "the document", "49,534.13", "undecided", "98.93", "9.25"].map((word, index) => ["values/currencies", "money", word, index]),
@@ -48,6 +50,18 @@ try {
       requests.length = 0;
       await block.locator("button.turbo-run").click();
       await block.locator(kind === "filters" ? ".vc-table" : kind === "money" ? ".mo-table" : ".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      if (kind === "views") {
+        assert.match(await block.locator(".turbo-where").innerText(), /10 changes, 36 words/);
+        assert.equal(await block.locator(".vt-table").count(), 2);
+      }
+      if (kind === "offsets") {
+        const table = block.locator(".turbo-offsets-table");
+        assert.equal(await table.locator("th.asked").textContent(), "UTF-16 units (from the server)");
+        const rows = await table.locator("tr:has(td)").evaluateAll((rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
+        assert.equal(rows.length, 14);
+        assert.deepEqual(rows[5], ["🐘", "29..33", "28..30", "28..29"]);
+        assert.deepEqual(rows[6], ["フォッグ", "35..47", "32..36", "31..35"]);
+      }
       if (kind === "values") {
         assert.match(await block.locator(".turbo-where").innerText(), /13 numbers, 4 amounts of money, 3 quantities, 2 dates and 5 times.*1872-10-02/);
       }
@@ -71,7 +85,7 @@ try {
           assert.deepEqual(rows.at(-1), [["$5", "$3.20", "$118"][index - 3], "undecided", "not converted", "nothing", "0"]);
         }
       }
-      if (["money", "values", "filters"].includes(kind)) {
+      if (["money", "values", "filters", "views", "offsets"].includes(kind)) {
         const slider = block.locator(".turbo-live input[type=range]").first();
         await slider.press("End", {timeout: 3000});
         assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
@@ -98,7 +112,7 @@ try {
         assert.match(await block.locator(".turbo-live").innerText(), /0\.588/);
       }
       assert.equal(requests.length, 1);
-      assert.ok(requests[0].endsWith(["money", "values"].includes(kind) ? ".pb.gz" : ".pb"));
+      assert.ok(requests[0].endsWith(["money", "values", "views", "offsets"].includes(kind) ? ".pb.gz" : ".pb"));
       assert.equal(await block.getAttribute("data-turbo-live"), "on");
     }
   }

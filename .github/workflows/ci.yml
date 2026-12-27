@@ -432,6 +432,7 @@ jobs:
           cargo run --locked -q -p turbo-manual -- record --embeddings --check
           cargo run --locked -q -p turbo-manual -- record --money --check
           cargo run --locked -q -p turbo-manual -- record --values --check
+          cargo run --locked -q -p turbo-manual -- record --text --check
           cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/recorded" --base /book/
           node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
       - uses: actions/upload-artifact@v4

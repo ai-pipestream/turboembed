@@ -859,18 +859,23 @@ The pages are plain HTML with one stylesheet. They follow the reader's
 light or dark setting, fit a phone's width, and need no script: a live
 block shows its fallback.
 
-## Recorded embeddings
+## Recorded exercises
 
-To replay the nine CPU embedding calls from **Your first call**,
-**Embeddings and similarity**, **Centroids** and **Clients and integration**,
-the two exercises in **Numbers, dates, money and quantities** and the six in
-**The currency behind a dollar sign** on a static site, build from
-the repository root with Node and the web
-dependencies installed. Use an empty output folder.
+Readers of the static book can replay 19 exercises without a server.
+
+- Nine embedding calls in **Your first call**, **Embeddings and
+  similarity**, **Centroids** and **Clients and integration**.
+- Two exercises in **Views and offsets**.
+- Two in **Numbers, dates, money and quantities**.
+- Six in **The currency behind a dollar sign**.
+
+To build the book, use Node in the repository root and an empty
+output folder.
 
 ```sh
 npm ci --prefix demo/web --ignore-scripts
 cargo run -p turbo-manual -- record --embeddings --check
+cargo run -p turbo-manual -- record --text --check
 cargo run -p turbo-manual -- record --money --check
 cargo run -p turbo-manual -- record --values --check
 cargo run -p turbo-manual -- export --recorded out --base /book/
@@ -925,6 +930,22 @@ server's binary ModelInfer reply and is limited to 64 KiB. Run the
 offline checks before committing. Explain why any answer changed.
 Request timing and the order of protobuf map entries can vary between
 runs even when all the vectors agree.
+
+### Refresh Views and offsets
+
+Start a local workbench. The two calls use rules and need no model.
+In another terminal at the commit that built the server, run
+
+```sh
+cargo run -p turbo-manual -- record --text --server http://127.0.0.1:8080 --server-commit "$(git rev-parse HEAD)"
+cargo run -p turbo-manual -- record --text --check
+```
+
+Each exercise records a single stream in the format below. The first
+keeps the original and normalized texts and the mapping between them.
+The second asks the server for UTF-16 units. Its figure counts the
+same text in bytes and code points as well. A different unit or a
+different view needs a new recording.
 
 ### Refresh the ledger and calendar
 
