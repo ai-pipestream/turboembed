@@ -335,6 +335,10 @@ test("a layer with doubtful names, or with persons and organizations, has names,
   assert.equal(says(alice), "3 annotations, each a name, 1 of them read as a place.");
   assert.deepEqual(details(alice), ["Alice: a location, with a score of only 0.15", "Mary: a location, with a score of only 0.15", "Paris: a location"]);
   const kevin = named("Kevin Windsor of the University of Leeds left Windsor for Leeds.", "turbo-geo:names", [[0, 13, "person", 0.57], [6, 13, "location", 0.01], [21, 40, "organization", 0.77], [35, 40, "location", 0.8], [46, 53, "location", 0.01], [46, 53, "person", 0.57], [58, 63, "location", 0.8]]);
+  assert.equal(kevin.lanes[0].rows, 2);
+  assert.deepEqual(kevin.lanes[0].items.map((it) => it.row), [0, 1, 0, 1, 0, 1, 0]);
+  const crossed = named("ABCDEF", "turbo-geo:names", [[2, 5, "person", 0.51], [0, 3, "location", 0.1], [3, 5, "location", 0.8], [5, 6, "person", 0.6]]);
+  assert.deepEqual(crossed.lanes[0].items.map((it) => [it.i, it.row]), [[0, 1], [1, 0], [2, 0], [3, 0]]);
   assert.equal(says(kevin), "7 annotations, each a name, 2 of them read as places.");
   assert.deepEqual(details(kevin).slice(0, 4), ["Kevin Windsor: a person, with a score of only 0.57", "Windsor: a location, with a score of only 0.01", "University of Leeds: an organization, with a score of only 0.77", "Leeds: a location"]);
   assert.equal(says(named("Alice was reading.", "turbo-geo:names", [[0, 5, "location", 0.15]])), "1 annotation, a name.");

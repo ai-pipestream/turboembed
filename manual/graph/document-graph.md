@@ -7,18 +7,11 @@ needs: task embed, profile default-v1
 
 # The document graph
 
-The earlier lessons asked the server about one thing at a time: the
-words of a text, its sentences, its chunks. In a real pipeline you want
-all of it together. You analyze a document once, store the result, and
-come back later for the parts you need. TurboEmbed has one object for
-that, the **document graph**. It holds the text and everything the
-server found in it, and you can save it to a file and load it again.
+What can you keep from one analysis of a document?
 
 You need a workbench with an embedding model loaded.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. The box below retells the journey in Jules Verne's
-*Around the World in Eighty Days*. Each line of the box is one paragraph,
-and a line that starts with `#` is a heading. If a **Model** menu
+how to start one. If a **Model** menu
 appears, choose `potion-base-8M` to follow the numbers in this lesson.
 Click **Run**.
 
@@ -34,6 +27,17 @@ text: From Calcutta he sailed to Hong Kong and Yokohama. He crossed the Pacific 
 caption: A text of six paragraphs and the nine layers of annotations the server made of it, one row each under a ruler of bytes, so that annotations one above the other are at the same place in the text.
 image: figures/graph-score.webp
 ```
+
+The earlier lessons asked the server about one thing at a time: the
+words of a text, its sentences, its chunks. In a real pipeline you want
+all of it together. You analyze a document once, store the result, and
+come back later for the parts you need. TurboEmbed has one object for
+that, the **document graph**. It holds the text and everything the
+server found in it, and you can save it to a file and load it again.
+
+The box above retells the journey in Jules Verne's
+*Around the World in Eighty Days*. Each line of the box is one paragraph,
+and a line that starts with `#` is a heading.
 
 ## Nine layers over one text
 
@@ -103,6 +107,18 @@ sentences 5, 6 and 7. A vector has the number of its chunk as its
 `target_index`. Follow the links and you get from a place name to the
 vector a search would compare. In graph terms, the annotations are the
 nodes and these links are the edges.
+
+Two annotations can cover the very same words. Try this in the first
+box and click **Run** again:
+
+> Kevin Windsor of the University of Leeds left Windsor for Leeds.
+
+Click `turbo:entities` to see the seven annotations. The second
+*Windsor* has two marks, one above the other. Point at each, or walk
+the rows of the table with the arrow keys. One reading is a place
+and the other a person. Both have low scores. Keep both readings if
+you want to see what the program considered. Click **The lesson's own**
+and run it again to go back to the journey.
 
 Each layer also records where it came from, which is called its
 **provenance**: the step that wrote it, the model that step used and

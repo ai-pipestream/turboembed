@@ -14992,7 +14992,7 @@ function lanesOf(input2) {
     const status3 = statusWords(fact.status);
     const typed2 = input2.typed.layers.filter((l) => l.id === fact.layer);
     const layer3 = typed2.find((l) => l.instance === fact.instance) ?? typed2[0];
-    const items = status3 ? [] : (layer3?.annotations ?? []).map((a2, i) => ({ i, start: a2.spans[0]?.start ?? 0, end: a2.spans[a2.spans.length - 1]?.end ?? 0, row: 0, value: a2.value, ...isDoubtful(fact.annotator, a2.probability) ? { lowScore: a2.probability } : {} }));
+    const items = status3 ? [] : (layer3?.annotations ?? []).map((a2, i) => ({ i, start: a2.spans[0]?.start ?? 0, end: a2.spans[a2.spans.length - 1]?.end ?? 0, row: 0, value: a2.value, ...kind === "entities" ? { score: a2.probability } : {}, ...isDoubtful(fact.annotator, a2.probability) ? { lowScore: a2.probability } : {} }));
     return { id: fact.layer, instance: fact.instance, kind, annotator: fact.annotator, version: fact.version, model: fact.model, count: fact.items, status: status3, reads: reads8.get(fact.layer) ?? [], rows: 1, items };
   });
   for (const lane2 of lanes) {
@@ -15000,6 +15000,14 @@ function lanesOf(input2) {
       const d = depths(lane2.items.map((it) => parentOf(it.value)));
       lane2.items.forEach((it, k) => it.row = d[k]);
       lane2.rows = Math.max(1, ...d.map((x) => x + 1));
+    } else if (lane2.kind === "entities") {
+      const ends2 = [];
+      for (const it of [...lane2.items].sort((a2, b) => a2.start - b.start || a2.i - b.i)) {
+        const free = ends2.findIndex((end2) => end2 <= it.start);
+        it.row = free < 0 ? ends2.length : free;
+        ends2[it.row] = it.end;
+      }
+      lane2.rows = Math.max(1, ends2.length);
     } else if (lane2.kind === "chunks") {
       const levels2 = [...new Set(lane2.items.map((it) => it.value.case === "chunk" ? it.value.value.level : 0))].sort((a2, b) => b - a2);
       lane2.items.forEach((it) => it.row = levels2.indexOf(it.value.case === "chunk" ? it.value.value.level : 0));
@@ -15259,7 +15267,8 @@ function itemReads(s2, r) {
       const head2 = `${v.case === "entity" ? "Entity" : "Subword"} ${r.i}, ${text}, ${bytesWords(it)}`;
       const toks = c.tokens.length && laneOf(s2, "tokens") >= 0 ? [`${numbered("token", "tokens", c.tokens)} (${quoted(s2, "tokens", c.tokens.filter((t) => s2.lanes[laneOf(s2, "tokens")].items[t]))})`] : [];
       const word = v.case === "subword" && !c.tokens.length ? ["in no word"] : [];
-      return head2 + tail([...toks, ...word, ...downWords(c)]);
+      const reading5 = v.case === "entity" && lane2.rows > 1 ? [`${v.value.kind}${it.score ? `, score ${it.score.toFixed(2)}` : ""}`] : [];
+      return head2 + tail([...reading5, ...toks, ...word, ...downWords(c)]);
     }
     case "token":
       return `Token ${r.i}, ${text}, ${bytesWords(it)}` + tail(downWords(c));

@@ -233,7 +233,7 @@ test("the lesson's rule for the graph's size, held on invented lengths, since no
 
 test("The opening: the block sends the six paragraphs of the account to potion-base-8M, the one model served, so no Model menu appears", { skip: !BUNDLES }, async () => {
   says("If a **Model** menu appears, choose `potion-base-8M` to follow the numbers in this lesson.");
-  says("The box below retells the journey in Jules Verne's *Around the World in Eighty Days*.");
+  says("The box above retells the journey in Jules Verne's *Around the World in Eighty Days*.");
   await onLesson(async (page, { graph }) => {
     assert.deepEqual(await offered(graph), [], "one embedding model served: no menu");
     const sent = calls(page, METHOD);
@@ -806,3 +806,91 @@ test("The graph in other formats: the jsonld file has the annotations of the sen
     assert.equal(counts.size, 9, "every layer of the nine");
   });
 });
+
+const WINDSOR = "Kevin Windsor of the University of Leeds left Windsor for Leeds.";
+for (const touch of [false, true]) {
+  test(`every overlapping entity is reachable by ${touch ? "touch" : "mouse"} and keyboard in the graph and table`, { skip: !BUNDLES }, async () => {
+    const stack = await Stack.start({ models: MODELS });
+    const browser = await chromium.launch();
+    try {
+      const errors: string[] = [];
+      const page = await open(browser, { width: touch ? 390 : 1280, height: touch ? 844 : 800, touch, reducedMotion: "reduce" }, errors);
+      const graph = (await openLesson(page, stack.url, PATH, 3))("graph");
+      says(WINDSOR);
+      await boxes(graph).fill(WINDSOR);
+      const { complete } = await graphRun(page, graph);
+      const all = layer(complete.typed, "turbo:entities");
+      assert.equal(all.length, 7);
+      const lane = graph.locator(".sc-track.sc-k-entities");
+      const ink = lane.locator(".sc-mark");
+      assert.equal(await ink.count(), all.length);
+      const rects = await ink.evaluateAll((ms) => ms.map((m) => m.getBoundingClientRect().toJSON()));
+      for (let i = 0; i < rects.length; i++) {
+        const a = rects[i];
+        for (const b of rects.slice(i + 1)) assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `mark ${i} is obscured`);
+      }
+      const name = graph.locator(".sc-label.sc-k-entities button");
+      if (touch) await name.tap();
+      else await name.click();
+      const table = itemsTable(graph);
+      const rows = table.locator("tbody tr");
+      assert.equal(await rows.count(), 7);
+      const selected = async (i: number) => {
+        assert.equal(await rows.nth(i).getAttribute("aria-selected"), "true", `row ${i}`);
+        assert.equal(await lane.locator(".sc-mark.lit").getAttribute("id"), await ink.nth(i).getAttribute("id"));
+        const a = all[i];
+        if (a.value.case !== "entity") throw new Error("Expected entity annotation");
+        const label = (await ink.nth(i).getAttribute("aria-label")) ?? "";
+        assert.ok(label.includes(`bytes ${a.spans[0].start} to ${a.spans[0].end}`), label);
+        assert.ok(label.includes(`${a.value.value.kind}, score ${a.probability?.toFixed(2)}`), label);
+        assert.ok((await rows.nth(i).innerText()).includes(a.value.value.kind));
+      };
+      for (const target of [ink, rows]) {
+        for (let i = 0; i < all.length; i++) {
+          const item = target.nth(i);
+          await item.evaluate((m) => m.scrollIntoView({ block: "center" }));
+          if (touch) {
+            const b = await item.boundingBox();
+            if (!b) throw new Error("Missing item");
+            await page.touchscreen.tap(b.x + Math.min(50, b.width / 2), b.y + b.height / 2);
+          } else await item.hover();
+          await selected(i);
+        }
+      }
+      await table.locator("..").focus();
+      for (let i = 0; i < all.length; i++) {
+        await page.keyboard.press(i ? "ArrowDown" : "Home");
+        await selected(i);
+      }
+      await graph.locator(".sc-score").focus();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Home");
+      const k = Number(await lane.getAttribute("data-lane"));
+      for (let i = 0; i < k; i++) await page.keyboard.press("ArrowDown");
+      for (let i = 0; i < all.length; i++) {
+        await page.keyboard.press(i ? "ArrowRight" : "Home");
+        await selected(i);
+      }
+      // Adjacent names with a single separator stay in one row.
+      await boxes(graph).fill("London Paris Rome York Leeds.");
+      const next = await graphRun(page, graph);
+      const names = layer(next.complete.typed, "turbo:entities");
+      assert.equal(names.length, 5);
+      assert.equal(await ink.count(), 5);
+      assert.deepEqual(await ink.evaluateAll((ms) => ms.map((m) => (m as HTMLElement).style.getPropertyValue("--row"))), Array(5).fill("0"));
+      for (let i = 0; i < names.length; i++) {
+        const m = ink.nth(i);
+        await m.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        const b = await m.boundingBox();
+        if (!b) throw new Error("Missing adjacent name");
+        if (touch) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+        else await m.hover();
+        assert.equal(await lane.locator(".lit").getAttribute("id"), await m.getAttribute("id"));
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+      await stack.close();
+    }
+  });
+}
