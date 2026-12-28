@@ -45,6 +45,8 @@ test("twelve chunks and four sections, term occurrences and the original cosines
       assert.match(await status(block).innerText(), /3 calls/);
       assert.equal(await result.locator(".matrix rect.block").count(), 4);
       assert.equal(await result.locator(".dot").count(), 12);
+      const labels = await result.locator("svg.viz text").evaluateAll((nodes) => nodes.map((e) => getComputedStyle(e).fontFamily));
+      assert.deepEqual([...new Set(labels)], [await block.evaluate((e) => getComputedStyle(e).fontFamily)]);
       assert.equal(await result.locator(".frame").evaluate((e) => getComputedStyle(e).fill), "none");
       assert.ok(await result.locator("canvas").evaluate((e) => {
         const c = e as HTMLCanvasElement;

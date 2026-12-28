@@ -13067,7 +13067,7 @@ table.fc-formats {
     display: block;
     width: 100%;
     height: auto;
-    font: 12px system-ui, sans-serif;
+    font: 12px var(--manual-sans);
 }
 .atlas-level svg text { fill: var(--ink); }
 .atlas-level svg .frame { fill: none; stroke: var(--line); }
