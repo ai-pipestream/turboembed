@@ -6,6 +6,8 @@ fn written_dollars_are_one_price_filter() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for (surface, iso, value) in [
+        ("minus $A1 200e2", "AUD", -120000.0),
+        ("minus $A1 200.50e2", "AUD", -120050.0),
         ("minus $A0.00 and 50 cents", "AUD", -0.5),
         ("$A1 23 cents", "AUD", 1.23),
         ("minus $A４０", "AUD", -40.0),
@@ -353,6 +355,8 @@ fn an_invalid_mixed_numeral_leaves_the_other_prices_alone() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for text in [
+        "$US10 and minus $A1 200e２ and CAD 20",
+        "$US10 and minus $A1\u{2009}200 ０００ and CAD 20",
         "$US10 and $A1,234,56 and CAD 20",
         "$US10 and minus $A1\u{2009}200'34 and CAD 20",
         "$US10 and minus $A1 200．５５ and CAD 20",
@@ -410,6 +414,12 @@ fn regional_letters_do_not_turn_following_counts_into_cents_or_thousands() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for (price, iso, amount, count) in [
+        ("$A40k", "AUD", 40000.0, "2"),
+        ("$A40M", "AUD", 40000000.0, "2"),
+        ("$A40bn", "AUD", 40000000000.0, "2"),
+        ("$A４０k", "AUD", 40000.0, "２"),
+        ("$A40", "AUD", 40.0, "two"),
+        ("minus CDN$40", "CAD", -40.0, "twenty-five"),
         ("$A40", "AUD", 40.0, "2"),
         ("$A40", "AUD", 40.0, "50"),
         ("$US40", "USD", 40.0, "2"),
@@ -430,7 +440,7 @@ fn regional_letters_do_not_turn_following_counts_into_cents_or_thousands() {
         assert_eq!((raw.currency.as_str(), *amount_f64), (iso, amount), "{text}");
         assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()));
         assert_eq!(plain.filters[0].surface, price);
-        assert_eq!(plan.free_text, format!("tickets {count}"), "{text}");
+        assert_eq!(plan.free_text, format!("tickets {}", count.replace('-', " ")), "{text}");
         assert_eq!(plain.free_text, plan.free_text);
     }
 }
@@ -459,6 +469,19 @@ fn malformed_prices_do_not_leave_unsigned_or_partial_filters() {
         "minus $A１\u{2009}２００，３００",
         "minus $A1\u{2009}200'300",
         "minus $A1 200'34",
+        "minus $A1\u{2009}200 ０００",
+        "minus CDN$1\u{2009}200 ０００",
+        "minus $US1\u{a0}200 ０００",
+        "minus $A1\u{202f}200 ０００",
+        "minus $A1\u{2009}200 000.５５",
+        "minus $A1\u{2009}200 000．５５",
+        "minus $A1e+２",
+        "minus $A1e-２",
+        "minus $A1\u{2009}200e+２",
+        "minus $A1 200e２",
+        "minus $A1 200e+２",
+        "minus $A1 200E-２",
+        "minus $A1 200.50e２",
         "minus $A1 200．５５",
         "minus CDN$1 200．５５",
         "minus $US1 200 000．５５",
@@ -518,13 +541,25 @@ fn negated_zero_never_makes_a_following_count_positive_cents() {
 fn a_separate_cent_price_does_not_turn_an_intervening_count_into_cents() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
-    for (price, value, count) in [("$A1", 1.0, "23"), ("minus $A1", -1.0, "23"), ("$A１", 1.0, "２３")] {
+    for (price, iso, value, count) in [
+        ("$A1", "AUD", 1.0, "23"),
+        ("minus $A1", "AUD", -1.0, "23"),
+        ("$A１", "AUD", 1.0, "２３"),
+        ("-$A0", "AUD", 0.0, "2"),
+        ("−$A0", "AUD", 0.0, "2"),
+        ("-$A０", "AUD", 0.0, "５０"),
+        ("-$US0", "USD", 0.0, "50"),
+        ("-$A0.00", "AUD", 0.0, "2"),
+        ("CDN$ 1", "CAD", 1.0, "23"),
+        ("A$ 1", "AUD", 1.0, "23"),
+        ("US$ 1", "USD", 1.0, "23"),
+    ] {
         for neighbors in [false, true] {
             let core = format!("jobs under {price} {count} and 50 cents");
             let text = if neighbors { format!("$US10 and {core} and CAD 20") } else { core };
             let plan = query.analyze(&text).unwrap();
             let plain = profile.analyze(&text).unwrap();
-            let mut expected = vec![(price, "AUD", value), ("50 cents", "USD", 0.5)];
+            let mut expected = vec![(price, iso, value), ("50 cents", "USD", 0.5)];
             if neighbors {
                 expected.insert(0, ("$US10", "USD", 10.0));
                 expected.push(("CAD 20", "CAD", 20.0));

@@ -202,24 +202,24 @@ const HOUR_WORDS: &[&str] = &[
 /// `15 dollars 50`, `c $ 100 and fifty`: a bare count of hundredths ends
 /// the sentence or a clause, or comes before `more`, `less`, `extra` or
 /// `each`, so `15 dollars 3 times` is no 15.03.
-pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Option<Value> {
     // Hundredths after money a negation word opens do not read the
     // amount back unsigned, as in [`b_major_minor`]: `minus $5 and
     // 50` keeps the signed `minus $5`.
     // Zero has no numeric sign. A match can therefore include the
     // negation itself, as in "minus $A0 2". Only named cents may join it.
     let negated = |p| matches!(ctx.word(p), "minus" | "negative") && crate::lang::en::rules::neg_word_opens(ctx, p);
-    if ctx.before().is_some_and(negated) || negated(ctx.start) {
+    if ctx.before().is_some_and(negated) || negated(ctx.start) || matches!(ctx.punct(ctx.start), Some('-' | '−')) {
         return None;
     }
-    // In "$A1 23 and 50 cents" the 23 is a separate count. Keep the
-    // same price as the numeric reader even when "cents" elsewhere
-    // activates the grammar. "$A1 and 23" and "$A1 23 cents" are explicit.
-    if ctx.is_punct(ctx.start, '$')
-        && turbo_numeric::money::dollar_prefix(&ctx.text[ctx.lexeme(ctx.start).start as usize..]).is_some()
-        && ctx.lexeme(ctx.end - 2).kind == Kind::Numeral
-        && ctx.lexeme(ctx.end - 1).kind == Kind::Numeral
-    {
+    // In "$A40k two" and "CDN$ 1 23" the last count is separate.
+    // An explicit "and" joins hundredths. Named cents have their own rule.
+    let regional = |i| turbo_numeric::money::dollar_prefix(&ctx.text[ctx.lexeme(i).start as usize..]).is_some();
+    if !joined && regional(ctx.start) {
+        return None;
+    }
+    // Do not restart at the dollar sign inside "CDN$40".
+    if ctx.is_punct(ctx.start, '$') && ctx.lexeme(ctx.start).glued && ctx.before().is_some_and(regional) {
         return None;
     }
     // A dozen count ends in its dozen word and counts items, never

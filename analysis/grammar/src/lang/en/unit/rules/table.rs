@@ -190,19 +190,22 @@ pub static RULES: &[Rule] = &[
     r("money_rate_slash", MONEY, 1, &[node(MONEY), word("/"), node_if(TIMEW, rate_time)], b_money_rate),
     r("money_rate_a", MONEY, 1, &[node(MONEY), word("a"), node_if(TIMEW, rate_time)], b_money_rate_a),
     r("money_rate_an", MONEY, 1, &[node(MONEY), word("an"), node_if(TIMEW, rate_time)], b_money_rate_a),
+    r("money_major_hundredths", MONEY, 0, &[node_if(MONEY, whole_major), node_if(NUM, hundredths)], |v, ctx| {
+        b_major_hundredths(v, ctx, false)
+    }),
     r(
-        "money_major_hundredths",
+        "money_major_and_hundredths",
         MONEY,
         0,
-        &[node_if(MONEY, whole_major), opt_word("and"), node_if(NUM, hundredths)],
-        b_major_hundredths,
+        &[node_if(MONEY, whole_major), word("and"), node_if(NUM, hundredths)],
+        |v, ctx| b_major_hundredths(v, ctx, true),
     ),
     r(
         "money_cny_fen_digit",
         MONEY,
         1,
         &[node_if(MONEY, cny_tenths), opt_word("and"), node_if(NUM, single_digit)],
-        b_major_hundredths,
+        |v, ctx| b_major_hundredths(v, ctx, false),
     ),
     // Ages.
     r("age_old", AGE, 0, &[node_if(NUM, positive), node_if(TIMEW, age_time), word("old")], b_age),

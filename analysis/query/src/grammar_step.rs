@@ -197,8 +197,12 @@ fn digit(c: char) -> bool {
     turbo_unicode::java::digit(c).is_some()
 }
 
+fn grouping_space(c: char) -> bool {
+    matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}')
+}
+
 fn space_group(c: char, tail: &str) -> bool {
-    matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') && tail.chars().take(4).take_while(|&c| digit(c)).count() == 3
+    grouping_space(c) && tail.chars().take(4).take_while(|&c| digit(c)).count() == 3
 }
 
 /// The query with each decimal digit outside ASCII written as its ASCII
@@ -368,7 +372,9 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
         let Some(start) = number.find(digit) else { return false };
         let mut end = span.end as usize;
         let lead = &number[start..];
-        if !lead.chars().all(digit) {
+        // The cursor may already have consumed some groups, stopping
+        // at the first ordinary space after a thin or nonbreaking space.
+        if !lead.chars().all(|c| digit(c) || grouping_space(c)) {
             use turbo_analysis_layers::NumberNotation;
             return mixed_minor(tail)
                 && [NumberNotation::LatinUs, NumberNotation::LatinEu].iter().any(|&style| {
@@ -379,7 +385,7 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
                     })
                 });
         }
-        if lead.chars().count() <= 3 {
+        if lead.chars().take_while(|&c| digit(c)).count() <= 3 {
             // Keep every space group, including a fraction attached to
             // the last. The scanner can end at the very first space.
             while let Some(space) = src[end..].chars().next() {
@@ -398,6 +404,12 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
                 }
                 if let Some(frac) = src[end..].strip_prefix(['.', ',']) {
                     end = src.len() - frac.trim_start_matches(digit).len();
+                }
+                if let Some(power) = src[end..].strip_prefix(['e', 'E']) {
+                    let digits = power.strip_prefix(['+', '-']).unwrap_or(power);
+                    if digits.starts_with(digit) {
+                        end = src.len() - digits.trim_start_matches(digit).len();
+                    }
                 }
                 if mixed_numeral(&src[span.start as usize..end]) {
                     return true;
