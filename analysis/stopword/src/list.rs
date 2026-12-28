@@ -63,7 +63,31 @@ impl StopwordList {
     /// Unicode normalization forms all count as different words. The crate
     /// documentation says why this is exactly what OpenNLP's
     /// case-insensitive lookup does for these lists.
+    ///
+    /// French and Italian add one rule OpenNLP does not have: a token of two
+    /// words joined by an apostrophe (U+0027 or U+2019) is a stopword when
+    /// both are. The lists hold the elided forms (`c`, `qu`, `dell`), so
+    /// `C'était` and `dov'è` are found and `l'éléphant` is not.
     pub fn contains(&self, token: &str) -> bool {
+        self.contains_word(token) || self.elides() && has_apostrophe(token) && self.contains_elided(token)
+    }
+
+    /// Whether the language writes an elided word onto the next one.
+    fn elides(&self) -> bool {
+        matches!(self.language, StopwordLanguage::French | StopwordLanguage::Italian)
+    }
+
+    /// Whether `token` is two words of the list with the first apostrophe
+    /// between them.
+    #[inline(never)]
+    fn contains_elided(&self, token: &str) -> bool {
+        token
+            .split_once(['\'', '\u{2019}'])
+            .is_some_and(|(elided, word)| self.contains_word(elided) && self.contains_word(word))
+    }
+
+    #[inline]
+    fn contains_word(&self, token: &str) -> bool {
         // Lowercased text has at least one byte per character and the input
         // at most four, so a token longer than this cannot lowercase to a
         // word of the list.
@@ -95,6 +119,13 @@ impl StopwordList {
     fn find(&self, lower: &[u8]) -> bool {
         self.words.binary_search_by(|w| w.as_bytes().cmp(lower)).is_ok()
     }
+}
+
+/// Whether `token` may hold an apostrophe: the byte of U+0027, or the first
+/// of the three of U+2019. Most tokens have neither, and are done here.
+#[inline]
+fn has_apostrophe(token: &str) -> bool {
+    token.bytes().any(|b| b == b'\'' || b == 0xe2)
 }
 
 #[cfg(test)]

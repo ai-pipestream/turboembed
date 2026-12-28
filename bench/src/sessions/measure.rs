@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use tonic::transport::Channel;
-use turbo::bundle::sha256_hex;
+use turbo::bundle::{Bundle, sha256_hex};
 use turbo::record::{self, BundleId, Device, Library, Machine, utc};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, Device as ServedOn, ModelConfig};
 use turbo_kserve::proto::ModelMetadataRequest;
@@ -24,7 +24,7 @@ use super::documents::documents;
 use super::{Host, MODE, Package, Run, SESSIONS_DIR, SESSIONS_RECORD_VERSION, SessionsRecord, Side, write};
 use crate::api::{Runtime, field};
 use crate::gpu_clock::Window;
-use crate::measure::{library_settings, percentile};
+use crate::measure::{library_settings, loaded_artifact, percentile};
 use crate::serving::Latency;
 use crate::throughput::CargoBuild;
 use crate::{BUILD_CHANGES, BUILD_COMMIT, Result, check_build, check_not_testdata, git};
@@ -119,10 +119,12 @@ fn subject(plan: &Plan) -> Result<Subject> {
     let model = rt.context(index)?.load(&bundle)?;
     let mi = model.info()?;
     let si = model.session(plan.max_batch.max(1), plan.max_seq, 0)?.info()?;
+    let manifest = Bundle::open(&bundle).map_err(|e| e.message)?.manifest;
+    let graph_input = loaded_artifact(&manifest, &field(&mi.artifact_sha256))?.graph_input;
     Ok(Subject {
         index,
         host_cpu,
-        settings: library_settings(&field(&d.backend), &si),
+        settings: library_settings(&field(&d.backend), &si, graph_input),
         d,
         encoder: BundleId {
             model_id: field(&mi.model_id),

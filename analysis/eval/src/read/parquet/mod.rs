@@ -1,11 +1,14 @@
-//! A Parquet reader for flat tables of string and integer columns, as
-//! the sets published on the Hugging Face hub are written (pyarrow's
-//! defaults): the footer, row groups, PLAIN and dictionary pages in data
-//! page versions 1 and 2, nulls by definition levels, and the SNAPPY,
-//! GZIP, ZSTD and UNCOMPRESSED codecs.
+//! A Parquet reader for tables of string and integer columns, and of
+//! lists of strings and lists of integers, as the sets published on the
+//! Hugging Face hub are written (pyarrow's defaults): the footer, row
+//! groups, PLAIN and dictionary pages in data page versions 1 and 2,
+//! nulls by definition levels, lists by repetition levels, and the
+//! SNAPPY, GZIP, ZSTD and UNCOMPRESSED codecs.
 //!
 //! A column is read by name, all row groups in order, into one buffer.
-//! Nested and repeated columns, other value encodings (the DELTA ones,
+//! A list column must have the three-level shape `parquet.thrift`'s
+//! `LogicalTypes.md` gives a LIST (the `list` module). Other nested and
+//! repeated columns, other value encodings (the DELTA ones,
 //! BYTE_STREAM_SPLIT) and other codecs (LZ4, LZ4_RAW, BROTLI, LZO) are
 //! refused with an error that names them. The format is Apache
 //! Parquet's `parquet.thrift` and `Encodings.md`.
@@ -17,9 +20,12 @@
 //! ([`Parquet::open_head`]).
 
 mod column;
+mod list;
 mod meta;
 mod snappy;
 mod thrift;
+
+pub use list::{IntLists, StringLists};
 
 use column::{Kind, Values, read_chunk};
 use meta::{ColumnMeta, FileMeta, FooterPrefix, Physical, Repetition, RowGroup};
@@ -208,9 +214,9 @@ impl<'a> Parquet<'a> {
         self.meta.num_rows as usize
     }
 
-    /// The top level column `name`: its index among the leaves and
-    /// whether it may be null.
-    fn leaf(&self, name: &str) -> Result<(usize, bool, Physical)> {
+    /// The top level element `name`: where it is in the schema and the
+    /// index among the leaves of its first leaf.
+    fn top(&self, name: &str) -> Result<(usize, usize)> {
         let schema = &self.meta.schema;
         let early = || format!("{}: the schema ends early", self.file);
         let root = schema.first().ok_or_else(|| format!("{}: the schema is empty", self.file))?;
@@ -218,10 +224,10 @@ impl<'a> Parquet<'a> {
         let mut at = 1;
         for _ in 0..root.num_children {
             let e = schema.get(at).ok_or_else(early)?;
+            if e.name == name {
+                return Ok((at, leaf));
+            }
             if e.is_group() {
-                if e.name == name {
-                    return Err(format!("{}: column {name} is nested, which is not read", self.file));
-                }
                 // Step over the group's subtree, counting its leaves by
                 // the same rule.
                 let mut pending = e.num_children;
@@ -236,18 +242,26 @@ impl<'a> Parquet<'a> {
                 }
                 continue;
             }
-            if e.name == name {
-                let optional = match e.repetition {
-                    Some(Repetition::Required) => false,
-                    Some(Repetition::Optional) => true,
-                    _ => return Err(format!("{}: column {name} is repeated, which is not read", self.file)),
-                };
-                return Ok((leaf, optional, e.physical.unwrap_or(Physical::Other(-1))));
-            }
             leaf += 1;
             at += 1;
         }
         Err(format!("{}: no column {name}", self.file))
+    }
+
+    /// The top level column `name`: its index among the leaves and
+    /// whether it may be null.
+    fn leaf(&self, name: &str) -> Result<(usize, bool, Physical)> {
+        let (at, leaf) = self.top(name)?;
+        let e = &self.meta.schema[at];
+        if e.is_group() {
+            return Err(format!("{}: column {name} is nested, which is not read", self.file));
+        }
+        let optional = match e.repetition {
+            Some(Repetition::Required) => false,
+            Some(Repetition::Optional) => true,
+            _ => return Err(format!("{}: column {name} is repeated, which is not read", self.file)),
+        };
+        Ok((leaf, optional, e.physical.unwrap_or(Physical::Other(-1))))
     }
 
     /// Every value of column `name`, across row groups in order.
@@ -279,25 +293,7 @@ impl<'a> Parquet<'a> {
         let Kind::Bytes { data, ends } = kind else {
             return Err(format!("{}: column {name} is not a BYTE_ARRAY column", self.file));
         };
-        let text = String::from_utf8(data).map_err(|e| {
-            // The first bad row is the one holding the first invalid byte,
-            // unless a row before it ends inside a character of the valid
-            // prefix.
-            let valid = e.utf8_error().valid_up_to();
-            let prefix = std::str::from_utf8(&e.as_bytes()[..valid]).expect("valid_up_to bytes are UTF-8");
-            let row = ends
-                .iter()
-                .take_while(|&&end| end <= valid)
-                .position(|&end| !prefix.is_char_boundary(end))
-                .unwrap_or_else(|| ends.partition_point(|&end| end <= valid));
-            format!("{}: column {name} row {row} is not UTF-8", self.file)
-        })?;
-        // Valid as a whole, each value must also start and end on a
-        // character boundary: a character split between two rows is
-        // valid in the buffer but in neither row.
-        if let Some(row) = ends.iter().position(|&end| !text.is_char_boundary(end)) {
-            return Err(format!("{}: column {name} row {row} is not UTF-8", self.file));
-        }
+        let text = utf8(data, &ends).map_err(|row| format!("{}: column {name} row {row} is not UTF-8", self.file))?;
         Ok(Strings { file: self.file.to_owned(), column: name.to_owned(), text, ends, nulls })
     }
 
@@ -308,6 +304,29 @@ impl<'a> Parquet<'a> {
             return Err(format!("{}: column {name} is not an INT32 or INT64 column", self.file));
         };
         Ok(Ints { file: self.file.to_owned(), column: name.to_owned(), values, nulls })
+    }
+}
+
+/// `data` as text, or the first value of it, each ending at its entry of
+/// `ends`, that is not UTF-8.
+fn utf8(data: Vec<u8>, ends: &[usize]) -> std::result::Result<String, usize> {
+    let text = String::from_utf8(data).map_err(|e| {
+        // The first bad value is the one holding the first invalid byte,
+        // unless a value before it ends inside a character of the valid
+        // prefix.
+        let valid = e.utf8_error().valid_up_to();
+        let prefix = std::str::from_utf8(&e.as_bytes()[..valid]).expect("valid_up_to bytes are UTF-8");
+        ends.iter()
+            .take_while(|&&end| end <= valid)
+            .position(|&end| !prefix.is_char_boundary(end))
+            .unwrap_or_else(|| ends.partition_point(|&end| end <= valid))
+    })?;
+    // Valid as a whole, each value must also start and end on a
+    // character boundary: a character split between two values is valid
+    // in the buffer but in neither value.
+    match ends.iter().position(|&end| !text.is_char_boundary(end)) {
+        Some(bad) => Err(bad),
+        None => Ok(text),
     }
 }
 

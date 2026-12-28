@@ -78,7 +78,11 @@ impl CatalogFlags {
         }
     }
 
-    pub(super) fn resolve(self, env: &impl Fn(&str) -> Option<String>) -> Result<ResolvedCatalog, String> {
+    pub(super) fn resolve(
+        self,
+        env: &impl Fn(&str) -> Option<String>,
+        has_zoo_home: impl FnOnce() -> bool,
+    ) -> Result<ResolvedCatalog, String> {
         let from_env = |slot: Option<String>, k: &str| slot.or_else(|| env(k).filter(|v| !v.is_empty()));
         let dir = from_env(self.dir, ENV_CATALOG_DIR);
         let index = from_env(self.index, ENV_CATALOG_INDEX);
@@ -106,11 +110,13 @@ impl CatalogFlags {
             ("--catalog-store", store.is_some()),
             ("--catalog-data", data.is_some()),
             ("--catalog-prefetch", prefetch),
-            ("--catalog-user", user.is_some()),
             ("--zoo", zoo),
         ];
         if let Some((flag, _)) = needs_dir.iter().find(|(_, set)| *set && dir.is_none()) {
             return Err(format!("{flag} needs --catalog-dir"));
+        }
+        if user.is_some() && dir.is_none() && !has_zoo_home() {
+            return Err("--catalog-user needs --catalog-dir or a zoo home".into());
         }
         if store.is_some() && data.is_some() {
             return Err("--catalog-store and --catalog-data are two stores; give one".into());
@@ -119,13 +125,13 @@ impl CatalogFlags {
     }
 }
 
-#[cfg(all(test, feature = "full"))]
+#[cfg(test)]
 mod tests {
     use super::super::Args;
     use super::ENV_CATALOG_USER;
 
     #[test]
-    fn catalog_user_comes_from_flag_or_env_and_requires_catalog_dir() {
+    fn catalog_user_needs_a_catalog_or_zoo_home() {
         let base = "--listen 127.0.0.1:0 --model bundle=/b/a,device=0,sessions=1";
         let parse = |s: &str| Args::parse_with(s.split_whitespace().map(String::from), |_| None);
         assert_eq!(parse(base).unwrap().catalog_user, None);
@@ -133,7 +139,10 @@ mod tests {
             parse(&format!("{base} --catalog-dir /z --catalog-user alice")).unwrap().catalog_user.as_deref(),
             Some("alice")
         );
-        assert_eq!(parse(&format!("{base} --catalog-user alice")).unwrap_err(), "--catalog-user needs --catalog-dir");
+        assert_eq!(
+            parse(&format!("{base} --catalog-user alice")).unwrap_err(),
+            "--catalog-user needs --catalog-dir or a zoo home"
+        );
         assert!(parse(&format!("{base} --catalog-dir /z --catalog-user=")).is_err());
         assert!(parse(&format!("{base} --catalog-dir /z --catalog-user a --catalog-user b")).is_err());
 
@@ -141,5 +150,32 @@ mod tests {
         let with_dir = format!("{base} --catalog-dir /z");
         let parsed = Args::parse_with(with_dir.split_whitespace().map(String::from), env).unwrap();
         assert_eq!(parsed.catalog_user.as_deref(), Some("bob"));
+        for home in ["TURBO_ZOO_HOME", "XDG_DATA_HOME", "HOME"] {
+            let parse = |extra: &str, value: &str| {
+                Args::parse_with(format!("{base} {extra}").split_whitespace().map(String::from), |k| {
+                    if k == home { Some(value.to_owned()) } else { env(k) }
+                })
+            };
+            assert!(parse("", "").is_err(), "{home}");
+            assert_eq!(parse("", "/z").unwrap().catalog_user.as_deref(), Some("bob"));
+            let explicit = parse("--catalog-user alice", "/z").unwrap();
+            assert_eq!(explicit.catalog_user.as_deref(), Some("alice"));
+            assert!(explicit.catalog_dir.is_none());
+            assert!(parse("--catalog-user bad\x01user", "/z").is_err());
+            assert_eq!(parse("--zoo", "/z").unwrap_err(), "--zoo needs --catalog-dir");
+            assert_eq!(parse("--catalog-index index", "/z").unwrap_err(), "--catalog-index needs --catalog-dir");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zoo_home_need_not_be_utf8() {
+        use std::os::unix::ffi::OsStringExt;
+        let args = ["--listen", "127.0.0.1:0", "--admin", "--catalog-user", "alice"];
+        let parsed = Args::parse_os(args.map(String::from), |key| {
+            (key == "TURBO_ZOO_HOME").then(|| std::ffi::OsString::from_vec(vec![0xff]))
+        })
+        .unwrap();
+        assert_eq!(parsed.catalog_user.as_deref(), Some("alice"));
     }
 }

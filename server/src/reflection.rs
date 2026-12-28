@@ -26,6 +26,8 @@ pub(crate) fn advertised_services(include_sink: bool) -> Vec<&'static str> {
         proto::health::health_server::SERVICE_NAME,
         #[cfg(feature = "full")]
         proto::vocabulary::turbo_vocabulary_service_server::SERVICE_NAME,
+        #[cfg(feature = "full")]
+        proto::ontology::turbo_ontology_trainer_service_server::SERVICE_NAME,
         proto::training::turbo_catalog_service_server::SERVICE_NAME,
         #[cfg(feature = "full")]
         proto::training::turbo_training_service_server::SERVICE_NAME,

@@ -1,6 +1,6 @@
 //! Generated gRPC message and service definitions for `turbo-kserve`.
 
-#![allow(clippy::all)]
+#![allow(clippy::all, rustdoc::invalid_html_tags)]
 
 tonic::include_proto!("inference");
 
@@ -46,6 +46,14 @@ pub mod audit {
 pub mod vocabulary {
     pub mod v1 {
         tonic::include_proto!("turbo.vocabulary.v1");
+    }
+    pub use v1::*;
+}
+
+/// Vocabulary evidence capture and SKOS ontology trainer (`turbo.ontology.v1`).
+pub mod ontology {
+    pub mod v1 {
+        tonic::include_proto!("turbo.ontology.v1");
     }
     pub use v1::*;
 }

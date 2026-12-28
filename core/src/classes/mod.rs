@@ -1,11 +1,14 @@
 //! Unicode L and N ranges used by tokenizer pre-tokenizers.
 //! Regenerate with bpe::tests::write_classes.
+mod cased;
+mod cased_differences;
 mod letters_a;
 mod letters_b;
 mod numbers;
 #[cfg(test)]
 pub(crate) mod tests;
 mod word;
+pub use cased::{is_lower_cased, is_upper_cased};
 /// First and last scalar of each Unicode letter run.
 pub const LETTERS: &[(u32, u32)] = &letter_ranges();
 /// First and last scalar of each Unicode number run.

@@ -34,6 +34,34 @@ _PROTOBUF_GENCODE_RE = re.compile(
 )
 # grpcio 1.85 dropped Python 3.9; the release job smoke-tests on this floor.
 REQUIRES_PYTHON = ">=3.10"
+# Core metadata 2.4 (PEP 639): the licence as an SPDX expression and each
+# licence file by its path under the wheel's .dist-info/licenses/. PyPI
+# refuses License-File under an older metadata version, and a License-File
+# whose path is not there (check_wheel.py holds both wheels to that).
+METADATA_VERSION = "2.4"
+# The repository's files each wheel carries, at .dist-info/licenses/<name>.
+LICENSE_FILES = ("LICENSE", "NOTICE")
+SOURCE_URL = "https://github.com/ai-pipestream/turboembed"
+# The stub wheel's project description; the client wheel's is README.md.
+STUB_DESCRIPTION = f"""# turboembed-proto
+
+The generated Protobuf and gRPC Python stubs for every turbo-kserve
+service (`turbo.*.v1`, the Open Inference Protocol and gRPC health),
+built from the protos of the turboembed release of the same version.
+
+```python
+import grpc
+from turboembed_proto import turbo_analysis_pb2, turbo_analysis_pb2_grpc
+
+with grpc.insecure_channel("localhost:8081") as channel:
+    stub = turbo_analysis_pb2_grpc.AnalysisServiceStub(channel)
+    caps = stub.Capabilities(turbo_analysis_pb2.CapabilitiesRequest())
+```
+
+Most callers want `turboembed`, the typed client library over these
+stubs, which requires this package of its own version. Both are
+described in clients/python/README.md at {SOURCE_URL}.
+"""
 
 _PRE_MAP = {
     "alpha": "a",
@@ -137,33 +165,32 @@ def write_dist_info(
     summary: str,
     requires: list[str],
     top_level: str,
-    description: str | None = None,
+    description: str,
 ) -> pathlib.Path:
     dist_info = tmp_path / f"{dist}-{pep_version}.dist-info"
     dist_info.mkdir(parents=True, exist_ok=True)
     licenses_dir = dist_info / "licenses"
     licenses_dir.mkdir(parents=True, exist_ok=True)
     repo_root = pathlib.Path(__file__).resolve().parents[2]
-    for lic_name in ("LICENSE", "NOTICE"):
+    for lic_name in LICENSE_FILES:
         lic_src = repo_root / lic_name
         if not lic_src.is_file():
             raise RuntimeError(f"missing repository {lic_name} at {lic_src}")
         shutil.copyfile(lic_src, licenses_dir / lic_name)
 
+    license_files = "".join(f"License-File: {lic_name}\n" for lic_name in LICENSE_FILES)
     requires_dist = "".join(f"Requires-Dist: {req}\n" for req in requires)
-    body = ""
-    if description is not None:
-        body = f"Description-Content-Type: text/markdown\n\n{description}"
     (dist_info / "METADATA").write_text(
-        f"Metadata-Version: 2.1\n"
+        f"Metadata-Version: {METADATA_VERSION}\n"
         f"Name: {name}\n"
         f"Version: {pep_version}\n"
         f"Summary: {summary}\n"
-        f"License: Apache-2.0\n"
-        f"License-File: licenses/LICENSE\n"
-        f"License-File: licenses/NOTICE\n"
+        f"License-Expression: Apache-2.0\n"
+        f"{license_files}"
         f"Requires-Python: {REQUIRES_PYTHON}\n"
-        f"{requires_dist}{body}",
+        f"Project-URL: Source, {SOURCE_URL}\n"
+        f"{requires_dist}"
+        f"Description-Content-Type: text/markdown\n\n{description}",
         encoding="utf-8",
     )
     (dist_info / "WHEEL").write_text(
@@ -229,6 +256,7 @@ def build_wheel(proto_dir: pathlib.Path, out_dir: pathlib.Path, version: str) ->
             "Generated Protobuf and gRPC Python client stubs for turboembed.",
             floors,
             PACKAGE_NAME,
+            STUB_DESCRIPTION,
         )
         write_wheel(tmp_path, dist_info, wheel_path)
 

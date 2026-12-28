@@ -191,9 +191,14 @@ pub(super) fn feet(v: &Value) -> bool {
 /// Money in a major unit, a whole amount or a yuan amount with tenths
 /// (`one kuai and five mao`), so a minor unit (`cents`, `fen`) can follow.
 pub(super) fn whole_major(v: &Value) -> bool {
+    signed_whole_major(v) && v.quantity().is_some_and(|q| !q.value().is_negative())
+}
+
+/// [`whole_major`] under either sign: `minus $5` and `minus 5 dollars`
+/// take their minor unit too (`minus $5 and 50 cents`).
+pub(super) fn signed_whole_major(v: &Value) -> bool {
     v.quantity().is_some_and(|q| {
-        !q.value().is_negative()
-            && matches!(q.unit(), Unit::Currency(c) if c.has_hundredths())
+        matches!(q.unit(), Unit::Currency(c) if c.has_hundredths())
             && (q.value().is_integer()
                 || (q.unit() == Unit::Currency(CurrencyUnit::Code(code("cny").expect("cny")))
                     && q.value().shift(1).is_some_and(|x| x.is_integer())))

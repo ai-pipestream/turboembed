@@ -53,33 +53,58 @@ fn sample() -> TagRecord {
 }
 
 #[test]
-fn a_record_is_named_for_its_machine_tier_model_and_commit() {
+fn a_record_is_named_for_its_machine_tier_call_size_model_and_commit() {
     let r = sample();
     check(&r).unwrap();
-    assert_eq!(file_name(&r), "x86-64-avx512.cpu.tag.bilstm-crf.model.cdcdcdcd.0123456789ab.json");
+    assert_eq!(file_name(&r), "x86-64-avx512.cpu.tag.bilstm-crf.model.s32.cdcdcdcd.0123456789ab.json");
+}
+
+/// Records that differ only in the sentences per call lie side by side in
+/// one directory.
+#[test]
+fn records_of_each_call_size_are_written_side_by_side() {
+    let dir =
+        turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("turbo-bench-tag-sizes-{}", std::process::id())));
+    let read = |p: &Path| -> TagRecord { serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap() };
+    let sizes = [1, 3, 32, 256];
+    let paths = sizes.map(|n| {
+        let r = TagRecord { sentences_per_call: n, ..sample() };
+        write(&r, dir.path()).unwrap_or_else(|e| panic!("{n} sentences per call: {e}"))
+    });
+    for (n, path) in sizes.iter().zip(&paths) {
+        assert_eq!(read(path).sentences_per_call, *n, "{}", path.display());
+    }
 }
 
 #[test]
-fn every_cpu_tier_and_its_weights_pass() {
-    for (precision, numerics, weights) in CPU_TIERS {
+fn every_tier_and_its_weights_pass() {
+    for (device, precision, numerics, weights) in TIERS {
         for w in weights {
             let mut r = sample();
+            r.device.backend = device.into();
+            r.tier.device = device.into();
             r.tier.precision = precision.into();
             r.tier.numerics = numerics.into();
             r.model.weights = (*w).into();
-            check(&r).unwrap_or_else(|e| panic!("{precision} {w}: {e}"));
+            check(&r).unwrap_or_else(|e| panic!("{device} {precision} {w}: {e}"));
         }
     }
 }
 
 #[test]
 fn check_refuses_what_a_measurement_cannot_give() {
-    let bad: [fn(&mut TagRecord); 12] = [
+    let bad: [fn(&mut TagRecord); 14] = [
         |r| r.library.pushed_to.clear(),
         |r| r.library.commit = "dirty".into(),
         |r| r.tier.numerics = "JvmParity".into(),
         |r| r.tier.precision = "fastest".into(),
         |r| r.tier.device = "cuda".into(),
+        |r| r.device.backend = "cuda".into(),
+        |r| {
+            r.device.backend = "metal".into();
+            r.tier = Tier { device: "metal".into(), precision: "fastest".into(), ..r.tier.clone() };
+            r.model.weights = "f16".into();
+        },
         |r| r.model.bundle_sha256 = "zz".into(),
         |r| r.correct = 101,
         |r| r.rounds = 0,

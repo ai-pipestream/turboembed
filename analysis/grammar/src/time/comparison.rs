@@ -195,7 +195,18 @@ pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
             return Some((1, cue));
         }
     }
-    None
+    dutch_cue(words)
+}
+
+/// The Dutch inclusive heads of [`comparison_cue`].
+pub(crate) fn dutch_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
+    match words {
+        [.., "ten", "minste"] => Some((2, ComparisonCue::Gte)),
+        [.., "ten", "hoogste"] => Some((2, ComparisonCue::Lte)),
+        [.., "minstens" | "minimaal"] => Some((1, ComparisonCue::Gte)),
+        [.., "hooguit" | "hoogstens" | "maximaal"] => Some((1, ComparisonCue::Lte)),
+        _ => None,
+    }
 }
 
 /// Byte offset of a standalone equals sign before a year. A glued
@@ -219,6 +230,27 @@ pub fn comparison_sign(text: &str, start: usize, end: usize) -> Option<(usize, R
         .filter(|&(_, relation)| relation != Relation::Before || comparison_suffix_len(&text[end..]) == 0)
 }
 
+/// The articles a sign or relation word may take before its time, in
+/// English and Spanish: the grammar's sign rules read one before a
+/// point and the query reads one before any time.
+pub(crate) const ARTICLES: [&str; 5] = ["the", "el", "la", "los", "las"];
+
+/// [`comparison_sign`] for a timestamp, also across one article on the
+/// same line (`> the 2026-07-14T15:00`, `>= el 2026-07-14T15:00`). A
+/// timestamp is read outside the chart, so it takes its article here, as
+/// [`is_time_comparison`] lets a sign rule take one.
+pub(crate) fn literal_sign(text: &str, start: usize, end: usize) -> Option<(usize, Relation)> {
+    comparison_sign(text, start, end).or_else(|| {
+        let before = &text[..start];
+        let head = before.trim_end_matches(horizontal_space);
+        if head.len() == before.len() {
+            return None;
+        }
+        let at = head.char_indices().rev().find(|&(_, c)| !c.is_alphanumeric()).map_or(0, |(i, c)| i + c.len_utf8());
+        ARTICLES.iter().any(|a| head[at..].eq_ignore_ascii_case(a)).then(|| comparison_sign(text, at, end))?
+    })
+}
+
 pub(crate) fn is_closing_or_quote(before: &str) -> bool {
     quote_prefix(before) || closes_bracket(before)
 }
@@ -234,7 +266,7 @@ pub(crate) fn is_time_comparison(ctx: &crate::engine::Ctx<'_>) -> bool {
     let operand = ctx.start + 1 + usize::from(equals);
     // The article belongs to the signed rule. A skipped address or
     // line break after it also separates the sign from the time.
-    let article = operand + 1 < ctx.end && matches!(ctx.word(operand), "el" | "la" | "los" | "las" | "the");
+    let article = operand + 1 < ctx.end && ARTICLES.contains(&ctx.word(operand));
     let time = operand + usize::from(article);
     if !(ctx.start..time).all(|i| space_gap(ctx.text, ctx.lexeme(i).end, ctx.lexeme(i + 1).start)) {
         return false;

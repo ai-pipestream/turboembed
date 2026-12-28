@@ -12,7 +12,7 @@ use self::verify::{
     check_invariants, verify_levels, verify_sentence_ixs, verify_sentence_ranges, verify_token_ixs, verify_token_ranges,
 };
 use crate::{
-    Chunks, Entities, LayoutBoxes, Levels, Money, Numbers, Ordinals, PhraseChunks, Phrases, Pii, Quantities,
+    Chunks, Concepts, Entities, LayoutBoxes, Levels, Money, Numbers, Ordinals, PhraseChunks, Phrases, Pii, Quantities,
     Quotations, Sentences, Structure, Subwords, Temporals, Times, Tokens,
 };
 
@@ -130,7 +130,24 @@ impl ProjectableLayer for Entities {
             score: self.score.clone(),
         };
         check_invariants(&out)?;
-        verify_token_ranges(doc, from, to, &out.spans, &out.tokens)?;
+        verify_token_ranges(doc, from, to, &out.spans, &out.tokens, false)?;
+        Ok(out)
+    }
+}
+
+impl ProjectableLayer for Concepts {
+    fn project_view(&self, doc: &Document, to: ViewId) -> Result<Self, Error> {
+        let out = Concepts {
+            spans: doc.project_spans_monotonic(&self.spans, to)?,
+            scheme_id: self.scheme_id.clone(),
+            concept_iri: self.concept_iri.clone(),
+            pref_label: self.pref_label.clone(),
+            score: self.score.clone(),
+            provider_id: self.provider_id.clone(),
+            candidate_path: self.candidate_path.clone(),
+            input_source: self.input_source.clone(),
+        };
+        check_invariants(&out)?;
         Ok(out)
     }
 }
@@ -145,7 +162,7 @@ impl ProjectableLayer for PhraseChunks {
             kinds: Arc::clone(&self.kinds),
         };
         check_invariants(&out)?;
-        verify_token_ranges(doc, from, to, &out.spans, &out.tokens)?;
+        verify_token_ranges(doc, from, to, &out.spans, &out.tokens, true)?;
         Ok(out)
     }
 }
@@ -162,7 +179,7 @@ impl ProjectableLayer for Phrases {
             parent: self.parent.clone(),
         };
         check_invariants(&out)?;
-        verify_token_ranges(doc, from, to, &out.spans, &out.tokens)?;
+        verify_token_ranges(doc, from, to, &out.spans, &out.tokens, true)?;
         Ok(out)
     }
 }

@@ -32,8 +32,11 @@ impl Manifest {
             return Err(invalid("qa: embed, static_embedding and projection are not allowed"));
         }
         let a = self.architecture.as_ref().ok_or_else(|| invalid("qa: architecture is required"))?;
-        if self.artifacts.len() != 1 || self.artifacts[0].format != Format::Safetensors {
-            return Err(invalid("qa: this CPU implementation requires one raw safetensors artifact"));
+        // Head::load reads the sole raw artifact even when the NPU runs
+        // the encoder. Its two classifier tensors are checked with the
+        // architecture, independently of the IR's position in the list.
+        if self.artifacts.iter().filter(|a| a.format == Format::Safetensors).count() != 1 {
+            return Err(invalid("qa: exactly one raw safetensors artifact must carry the span head"));
         }
         let c = self.classifier.as_ref().ok_or_else(|| invalid("qa: two-output token classifier is required"))?;
         if c.kind != ClassifierKind::Token || c.labels != ["start", "end"] {
@@ -55,6 +58,28 @@ impl Manifest {
             return Err(invalid("qa: tokenizer template must be start, $TEXT, end"));
         }
         for artifact in &self.artifacts {
+            match artifact.format {
+                Format::Safetensors => {}
+                Format::OpenvinoIr => {
+                    if artifact.backends != ["npu"]
+                        || artifact.graph_input != GraphInput::TokenIds
+                        || artifact.graph_output != GraphOutput::HiddenStates
+                    {
+                        return Err(invalid("qa: an NPU encoder must take token IDs and return hidden states"));
+                    }
+                    if artifact.fixed_seq < q.max_seq {
+                        return Err(invalid("qa.max_seq exceeds the NPU encoder's fixed_seq"));
+                    }
+                }
+                // A converted IR names its source export in produced_by.from.
+                Format::Onnx
+                    if artifact.backends.is_empty()
+                        && self.artifacts.iter().any(|ir| {
+                            ir.format == Format::OpenvinoIr
+                                && ir.produced_by.as_ref().is_some_and(|p| p.from == artifact.name)
+                        }) => {}
+                _ => return Err(invalid("qa: only raw weights, an NPU encoder and its ONNX source are allowed")),
+            }
             if artifact.tensor_names.contains_key(&TensorRole::PoolerWeight)
                 || artifact.tensor_names.contains_key(&TensorRole::PoolerBias)
             {

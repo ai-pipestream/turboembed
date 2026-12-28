@@ -1,12 +1,12 @@
 //! Optional English person/location checks. A second prompt can withdraw an
 //! existing checkpoint vote. It cannot add a vote or change its primary score.
 use crate::{
-    Candidate, ExtractionSchema, Model,
+    Candidate, ExtractionSchema, GlinerAnnotator, Model,
     heads::Work,
     window::{Refusal, pack_windows},
 };
 use std::collections::BTreeSet;
-use turbo_analysis::View;
+use turbo_analysis::{Annotator, Error, View};
 use turbo_analysis_layers::Tokens;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +52,7 @@ pub(super) fn verify(
     tokens: &Tokens,
     work: &mut Work,
     mentions: &mut Vec<Candidate>,
-) -> Result<(), Refusal> {
+) -> Result<(), Error> {
     let (starts, ends) = tokens.spans.columns();
     let text = view.text();
     let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
@@ -72,8 +72,8 @@ pub(super) fn verify(
         if !checks.contains(&Some(check)) {
             continue;
         }
-        let challenge = check.schema(primary)?;
-        let windows = pack_windows(model, &challenge, view, tokens, None)?;
+        let challenge = check.schema(primary).map_err(|e| GlinerAnnotator::refused(Refusal::Other(e)))?;
+        let windows = pack_windows(model, &challenge, view, tokens, None).map_err(GlinerAnnotator::refused)?;
         let mut selected = vec![false; windows.len()];
         for (c, _) in mentions.iter().zip(&checks).filter(|(_, k)| **k == Some(check)) {
             let wi = windows.partition_point(|w| w.tokens.end <= c.start);
@@ -81,7 +81,8 @@ pub(super) fn verify(
                 selected[wi] = true;
             }
         }
-        let confirmed: BTreeSet<_> = crate::output::predict(model, &challenge, &windows, work, Some(&selected))?
+        let confirmed: BTreeSet<_> = crate::output::predict(model, &challenge, &windows, work, Some(&selected))
+            .map_err(|f| f.into_error(GlinerAnnotator::ID))?
             .into_iter()
             .map(|c| (c.start, c.end, challenge.labels()[c.label].as_str()))
             .collect();

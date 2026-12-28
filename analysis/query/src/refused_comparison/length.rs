@@ -158,7 +158,7 @@ pub(super) fn is_unit(lower: &str) -> bool {
 #[rustfmt::skip]
 pub(crate) fn is_length_word(lower: &str) -> bool {
     !lower.chars().any(char::is_alphabetic)
-        || is_unit(lower)
+        || is_unit(&crate::lang_model::compose_es_accents(lower))
         || is_es_number_word(lower)
         || matches!(
             lower,
@@ -319,15 +319,17 @@ fn apply_trailing_fraction(r: Rat, unit: UnitKind, total: &mut Rat, refused_var:
 }
 
 /// Whether `text` evaluates to a length that the grammar refuses to move
-/// by: either a fraction of a variable calendar unit (`1.5 months`,
-/// `1.5 business days`) or fixed-length parts whose total comes to no
-/// whole number of seconds (`1.5 seconds`, `1.01 minutes and 1.5
-/// seconds`, `1 day and 1.5 seconds`, `a quarter second`).
+/// by or to open a window of: either a fraction of a variable calendar
+/// unit (`1.5 months`, `1.5 business days`), which moves nothing, or
+/// fixed-length parts whose total comes to no whole number of seconds
+/// (`1.5 seconds`, `1.01 minutes and 1.5 seconds`, `1 day and 1.5
+/// seconds`, `a quarter second`), which opens no window and moves a point
+/// only to the second it lands in.
 pub(super) fn is_refused_length(text: &str) -> bool {
     if !has_fraction(text) {
         return false;
     }
-    let atoms = tokenize_length(text);
+    let atoms = tokenize_length(&crate::lang_model::compose_es_accents(text));
     let mut cur_amount: Option<Rat> = None;
     let mut business_qual = false;
     let mut after_conj = false;

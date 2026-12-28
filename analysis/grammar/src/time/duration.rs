@@ -114,6 +114,26 @@ impl Duration {
         Some(out)
     }
 
+    /// The sum of two durations stated largest unit first, adding the
+    /// amounts where the two share a unit: `2 days and 3 days` under one
+    /// comparison head is 5 days. `None` when an amount overflows or
+    /// more than three units remain.
+    pub fn summed(&self, other: &Duration) -> Option<Duration> {
+        let mut out = *self;
+        for &(u, n) in other.parts() {
+            match out.parts[..usize::from(out.len)].iter().position(|&(v, _)| v == u) {
+                Some(i) => out.parts[i].1 = out.parts[i].1.checked_add(n)?,
+                None if out.len < 3 => {
+                    out.parts[usize::from(out.len)] = (u, n);
+                    out.len += 1;
+                }
+                None => return None,
+            }
+        }
+        out.parts[..usize::from(out.len)].sort_by_key(|&(u, _)| u);
+        Some(out)
+    }
+
     /// One move after another, as one move: amounts of the same unit add
     /// up and an amount that comes to nothing drops out, so `2 days ago`
     /// moved on by 3 days is 1 day. The parts of a move apply largest unit
@@ -252,6 +272,37 @@ impl Duration {
         None
     }
 
+    /// The length without the fraction of a second its fixed parts
+    /// (weeks, days and clock units) come to, and that fraction in
+    /// milliseconds, signed as the length is: `1.5 seconds ago` is 1
+    /// second back and 500 milliseconds more. Bounds are whole seconds,
+    /// so a point moved by it reads the whole second that holds the
+    /// instant (`1.5 seconds after 5pm` is 17:00:01 to 17:00:02).
+    pub fn subsecond(&self) -> Option<(Duration, i64)> {
+        let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
+        let mut millis = 0i64;
+        for &(unit, n) in self.parts().iter().filter(|&&(u, _)| fixed(u)) {
+            millis = millis.checked_add(unit.seconds().checked_mul(i64::from(n))?)?;
+        }
+        let rest = millis % 1000;
+        if rest == 0 {
+            return Some((*self, 0));
+        }
+        Some((self.then(&Duration::of(Unit::Second, i32::try_from(-rest).ok()?))?, rest))
+    }
+
+    /// [`Duration::exact`], keeping the fraction of a second
+    /// [`Duration::subsecond`] finds: `1.5 seconds` is itself, `1.5 days
+    /// and 0.5 seconds` is 36 hours and 0.5 seconds. A point moves by it
+    /// to an instant inside a second; a range has no such end.
+    pub fn exact_to_the_milli(&self) -> Option<Duration> {
+        let (whole, rest) = self.subsecond()?;
+        if rest == 0 {
+            return self.exact();
+        }
+        whole.exact()?.then(&Duration::of(Unit::Second, i32::try_from(rest).ok()?))
+    }
+
     /// [`Duration::exact`] for a move from a day or an instant. A fraction
     /// of a day or a week next to a part with no fixed length (a month, a
     /// year, a weekend, a working day) moves nothing, so `two months and
@@ -331,6 +382,11 @@ mod tests {
         assert_eq!(d(Unit::Weekend, 3).millis() / 1000, 518_400);
         assert_eq!(Duration::of(Unit::Second, 123_450).millis(), 123_450);
         assert!(d(Unit::Day, 1).plus(&d(Unit::Day, 2)).is_none());
+        assert_eq!(d(Unit::Day, 2).summed(&d(Unit::Day, 3)).unwrap().to_string(), "P5D");
+        assert_eq!(d(Unit::Hour, 1).summed(&d(Unit::Minute, 30)).unwrap().to_string(), "PT1H30M");
+        let week_days = d(Unit::Week, 1).summed(&d(Unit::Day, 2)).unwrap().summed(&d(Unit::Day, 3)).unwrap();
+        assert_eq!(week_days.to_string(), "P1W5D");
+        assert!(Duration::of(Unit::Day, i32::MAX).summed(&d(Unit::Day, 1)).is_none());
         let three = d(Unit::Year, 1).plus(&d(Unit::Month, 1)).unwrap().plus(&d(Unit::Day, 1)).unwrap();
         assert!(three.plus(&d(Unit::Hour, 1)).is_none());
         assert_eq!(d(Unit::Day, 2).negated().parts(), &[(Unit::Day, -2000)]);

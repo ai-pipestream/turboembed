@@ -16,7 +16,6 @@ use axum::response::{IntoResponse, Response};
 use bytes::{BufMut, Bytes, BytesMut};
 use futures_util::StreamExt;
 use tokio::sync::watch;
-use tonic::client::Grpc;
 use tonic::codec::Streaming;
 use tonic::codegen::http::uri::PathAndQuery;
 use tonic::metadata::{KeyAndValueRef, MetadataMap};
@@ -25,7 +24,7 @@ use tonic::{Code, Status};
 use crate::App;
 use crate::budget::Budget;
 use crate::codec::Raw;
-use crate::limits::{self, MAX_REPLY_BYTES, MAX_REQUEST_BYTES};
+use crate::limits;
 
 pub const UNARY: &str = "application/proto";
 pub const STREAM: &str = "application/connect+proto";
@@ -52,10 +51,12 @@ pub(crate) async fn call(State(app): State<App>, req: Request) -> Response {
 /// The path of the one call the demo answers itself (demo/proto).
 pub const DESCRIBE: &str = "/turbo.demo.v1.DemoService/Describe";
 
-/// `DemoService/Describe`: the write methods the demo forwards and whether
-/// it has a user, behind the same gate as a forwarded call. The request
-/// is empty and is not read; the reply is a `DescribeResponse`, encoded
-/// here: field 1 once per path, field 2 when there is a user.
+/// `DemoService/Describe`: the write methods the demo forwards, whether
+/// it has a user, and the message and stream limits the page's upload
+/// builder must stay under, behind the same gate as a forwarded call. The
+/// request is empty and is not read; the reply is a `DescribeResponse`,
+/// encoded here: field 1 once per path, field 2 when there is a user,
+/// fields 3 and 4 the limits the demo was built with.
 pub(crate) async fn describe(State(app): State<App>, headers: HeaderMap) -> Response {
     let mut reply = match protocol(&headers) {
         Some(Protocol::Unary) => match app.gate.check(&headers) {
@@ -69,6 +70,10 @@ pub(crate) async fn describe(State(app): State<App>, headers: HeaderMap) -> Resp
                 if app.user.is_some() {
                     out.put_slice(&[2 << 3, 1]);
                 }
+                out.put_u8(3 << 3);
+                crate::user::put_varint(&mut out, app.limits.max_request_bytes as u64);
+                out.put_u8(4 << 3);
+                crate::user::put_varint(&mut out, app.limits.max_stream_bytes);
                 ([(header::CONTENT_TYPE, UNARY)], out.freeze()).into_response()
             }
             Err((code, msg)) => refuse(Protocol::Unary, Refusal(code, msg)),
@@ -117,19 +122,25 @@ async fn forward(app: &App, req: Request) -> Response {
         Err(s) => return refuse(protocol, Refusal(s.code(), s.message().into())),
     };
     let response = async {
-        let mut request = match request(&parts.headers, protocol, body).await {
+        let Some(limit) = app.limits.connect_limit() else {
+            let msg = format!("the request stream is over {} bytes", app.limits.max_stream_bytes);
+            return refuse(protocol, Refusal(Code::ResourceExhausted, msg));
+        };
+        let mut request = match request(&parts.headers, protocol, body, limit).await {
             Ok(r) => r,
             Err(r) => return refuse(protocol, r),
         };
         if let Some(field) = user_field {
             match crate::user::set(request.get_ref(), field, app.user.as_deref()) {
+                Ok(m) if m.len() > limit => {
+                    let msg = format!("the request message is over {limit} bytes");
+                    return refuse(protocol, Refusal(Code::ResourceExhausted, msg));
+                }
                 Ok(m) => *request.get_mut() = m,
                 Err(m) => return refuse(protocol, Refusal(Code::InvalidArgument, format!("the request: {m}"))),
             }
         }
-        let mut grpc = Grpc::new(app.channel.clone())
-            .max_decoding_message_size(MAX_REPLY_BYTES)
-            .max_encoding_message_size(MAX_REQUEST_BYTES);
+        let mut grpc = app.grpc();
         if let Err(e) = grpc.ready().await {
             return refuse(protocol, Refusal(Code::Unavailable, format!("the server: {e}")));
         }
@@ -178,35 +189,43 @@ fn unsupported() -> Response {
 /// with the call's deadline. A body whose Content-Length or envelope says
 /// it is over the limit is refused before it is read. Compression is not
 /// offered, so a compressed request is refused.
-async fn request(headers: &HeaderMap, protocol: Protocol, body: Body) -> Result<tonic::Request<Bytes>, Refusal> {
+async fn request(
+    headers: &HeaderMap,
+    protocol: Protocol,
+    body: Body,
+    message_limit: usize,
+) -> Result<tonic::Request<Bytes>, Refusal> {
     let encoding = if protocol == Protocol::Unary { "content-encoding" } else { "connect-content-encoding" };
     if headers.get(encoding).is_some_and(|v| v.as_bytes() != b"identity") {
         return Err(Refusal(Code::Unimplemented, "the demo accepts no compressed requests".into()));
     }
     let enveloped = protocol == Protocol::Stream;
-    let limit = limits::body_limit(enveloped);
+    let limit = limits::body_limit(message_limit, enveloped);
     let length = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse().ok());
     limits::declared(length, limit).map_err(|m| Refusal(Code::ResourceExhausted, m))?;
-    let body = read(body, limit, enveloped).await?;
+    let body = read(body, limit, enveloped.then_some(message_limit)).await?;
     let message = if protocol == Protocol::Stream { unenvelope(body)? } else { body };
     Ok(tonic::Request::new(message))
 }
 
-/// The body up to `limit`; `enveloped`, refused once its envelope says the
-/// message is over the request limit.
-async fn read(body: Body, limit: usize, enveloped: bool) -> Result<Bytes, Refusal> {
+/// The body up to `limit`, refused once an envelope says its message
+/// is over `envelope_limit`.
+async fn read(body: Body, limit: usize, envelope_limit: Option<usize>) -> Result<Bytes, Refusal> {
     let mut out = BytesMut::new();
     let mut data = body.into_data_stream();
     while let Some(chunk) = data.next().await {
         let chunk = chunk.map_err(|e| Refusal(Code::InvalidArgument, format!("the request body: {e}")))?;
-        if out.len() + chunk.len() > limit {
+        if chunk.len() > limit - out.len() {
             return Err(Refusal(Code::ResourceExhausted, format!("the request is over {limit} bytes")));
         }
         let before = out.len();
         out.extend_from_slice(&chunk);
-        if enveloped && before < 5 && out.len() >= 5 {
+        if let Some(message_limit) = envelope_limit
+            && before < 5
+            && out.len() >= 5
+        {
             let length = u32::from_be_bytes([out[1], out[2], out[3], out[4]]);
-            limits::enveloped(length).map_err(|m| Refusal(Code::ResourceExhausted, m))?;
+            limits::enveloped(length, message_limit).map_err(|m| Refusal(Code::ResourceExhausted, m))?;
         }
     }
     Ok(out.freeze())
@@ -263,7 +282,10 @@ fn stream_reply(body: Body) -> Response {
 /// end-of-stream envelope with the call's status and trailers. When the
 /// page goes away the body is dropped, and with it the call to the server.
 /// When the demo stops the stream ends there, as `unavailable`: a stream
-/// with no end of its own would otherwise hold the stop.
+/// with no end of its own would otherwise hold the stop. A stop that begins
+/// while a read is under way can end the call to the server within that
+/// read, so an end is looked at again: once the stop has begun, it is the
+/// listener's.
 fn stream(messages: Streaming<Bytes>, budget: Budget, stopping: watch::Receiver<bool>) -> Response {
     let frames = futures_util::stream::unfold(Some((messages, stopping)), move |state| async move {
         let (mut messages, mut stopping) = state?;
@@ -282,6 +304,8 @@ fn stream(messages: Streaming<Bytes>, budget: Budget, stopping: watch::Receiver<
             },
             Err(s) => end(Some((s.code(), s.message())), s.metadata()),
         };
+        let stopped = *stopping.borrow();
+        let frame = if stopped { end(Some((Code::Unavailable, STOPPING)), &MetadataMap::new()) } else { frame };
         Some((Ok(frame), None))
     });
     stream_reply(Body::from_stream(frames))
@@ -316,7 +340,8 @@ fn end(status: Option<(Code, &str)>, meta: &MetadataMap) -> Bytes {
     envelope(2, format!("{{{}}}", parts.join(",")).as_bytes())
 }
 
-/// The server's `turbo-*` metadata (`turbo-code`, `turbo-field`), in order.
+/// All the server's ASCII `turbo-*` metadata, including `turbo-code`,
+/// `turbo-field` and repeated `turbo-licence` values, in order.
 pub(crate) fn turbo(meta: &MetadataMap) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for kv in meta.iter() {
@@ -413,5 +438,36 @@ mod tests {
         );
         assert_eq!(&end(None, &MetadataMap::new())[5..], b"{}");
         assert_eq!(http_status(Code::ResourceExhausted), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    /// The one frame of a stream whose call to the server fails in its first
+    /// read, with the listener's stop beginning in that same read or not.
+    async fn failed_in_a_read(stop_begins: bool) -> String {
+        let (stop, stopping) = watch::channel(false);
+        let mut reads = 0;
+        let body = Body::from_stream(futures_util::stream::poll_fn(move |_| {
+            reads += 1;
+            assert_eq!(reads, 1, "a failed call is not read again");
+            if stop_begins {
+                stop.send_replace(true);
+            }
+            std::task::Poll::Ready(Some(Err::<Bytes, _>(std::io::Error::other("the connection closed"))))
+        }));
+        let messages = Streaming::new_response(Raw, body, StatusCode::OK, None, None);
+        let budget = Budget::new(&HeaderMap::new(), tokio::time::Instant::now()).unwrap();
+        let reply = stream(messages, budget, stopping);
+        let bytes = axum::body::to_bytes(reply.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(bytes[0], 2, "one envelope, the end of the stream: {bytes:?}");
+        assert_eq!(u32::from_be_bytes(bytes[1..5].try_into().unwrap()) as usize, bytes.len() - 5);
+        String::from_utf8(bytes[5..].to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_call_the_stop_breaks_within_a_read_ends_with_the_listeners_message() {
+        let end = failed_in_a_read(true).await;
+        assert_eq!(end, r#"{"error":{"code":"unavailable","message":"the page's listener is stopping"}}"#);
+        // With no stop, the failure is the call's own.
+        let end = failed_in_a_read(false).await;
+        assert!(end.contains("the connection closed") && !end.contains(STOPPING), "{end}");
     }
 }

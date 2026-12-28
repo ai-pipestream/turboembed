@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use turbo::{TURBO_TASK_RERANK, turbo_rerank_options};
 use turbo_analysis::{ModelRef, Span};
-use turbo_analysis_embed::SourcePassage;
+use turbo_analysis_embed::rerank::one_zero;
+use turbo_analysis_embed::{CalibratedRerankScore, SourcePassage};
 
 use crate::api::{Failure, Result, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT, TURBO_E_UNSUPPORTED_OPTION, field};
 use crate::deadline::Deadline;
@@ -27,6 +28,37 @@ use crate::tasks::score_rerank_batches;
 
 fn bad(msg: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, msg)
+}
+
+/// Candidate `input_index`'s answer before highlights, its scores read
+/// through [`one_zero`]: a candidate the model scores `-0.0` answers
+/// `0.0`, so [`best_first`] ties it with one scored `0.0`.
+fn scored_candidate(
+    input_index: u32,
+    cand: &RerankCandidateInputProto,
+    cal: CalibratedRerankScore,
+) -> RerankedCandidateProto {
+    RerankedCandidateProto {
+        input_index,
+        doc_id: cand.doc_id.clone(),
+        raw_logit: one_zero(cal.raw_logit),
+        calibrated_probability: one_zero(cal.calibrated_probability),
+        conformal_p_value: cal.conformal_p_value,
+        highlights: Vec::new(),
+        qa_abstained: false,
+        qa_null_probability: None,
+    }
+}
+
+/// Orders `results` best first: by `calibrated_probability`, then
+/// `raw_logit`, both highest first, then input order.
+fn best_first(results: &mut [RerankedCandidateProto]) {
+    results.sort_by(|a, b| {
+        b.calibrated_probability
+            .total_cmp(&a.calibrated_probability)
+            .then_with(|| b.raw_logit.total_cmp(&a.raw_logit))
+            .then_with(|| a.input_index.cmp(&b.input_index))
+    });
 }
 
 pub(super) fn prepare_source_passage<'a>(
@@ -148,24 +180,9 @@ pub(crate) async fn rerank_and_highlight(
 
         let mut results = Vec::with_capacity(req_c.candidates.len());
         for (idx, (cand, &raw_logit)) in req_c.candidates.iter().zip(&scored.logits).enumerate() {
-            let cal = calibrator.score(raw_logit)?;
-            results.push(RerankedCandidateProto {
-                input_index: idx as u32,
-                doc_id: cand.doc_id.clone(),
-                raw_logit: cal.raw_logit,
-                calibrated_probability: cal.calibrated_probability,
-                conformal_p_value: cal.conformal_p_value,
-                highlights: Vec::new(),
-                qa_abstained: false,
-                qa_null_probability: None,
-            });
+            results.push(scored_candidate(idx as u32, cand, calibrator.score(raw_logit)?));
         }
-        results.sort_by(|a, b| {
-            b.calibrated_probability
-                .total_cmp(&a.calibrated_probability)
-                .then_with(|| b.raw_logit.total_cmp(&a.raw_logit))
-                .then_with(|| a.input_index.cmp(&b.input_index))
-        });
+        best_first(&mut results);
         if req_c.top_n > 0 {
             results.truncate(req_c.top_n as usize);
         }

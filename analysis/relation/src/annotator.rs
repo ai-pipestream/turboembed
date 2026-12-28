@@ -80,10 +80,12 @@ impl<A: WordOrTokenAnchor> MatchContext<'_, A> {
         {
             return false;
         }
-        if let (Some(want), Some(lemmas)) = (&pattern.pivot_lemma, self.lemmas)
-            && lemmas.lemma.get(self.words[pivot.get()].tokens.start.get()) != want
-        {
-            return false;
+        if let (Some(want), Some(lemmas)) = (&pattern.pivot_lemma, self.lemmas) {
+            // The pivot's token's lemma; a mark is in no token and has none.
+            let tokens = self.words[pivot.get()].tokens;
+            if tokens.is_empty() || lemmas.lemma.get(tokens.start.get()) != want {
+                return false;
+            }
         }
         true
     }

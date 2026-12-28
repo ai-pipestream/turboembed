@@ -97,6 +97,11 @@ fn token<'a>(text: &'a str, starts: &[u32], ends: &[u32], i: usize) -> &'a str {
     text.get(starts[i] as usize..ends[i] as usize).unwrap_or_default()
 }
 
+/// Only Spanish names can contain a decomposed accent.
+fn name_word_eq(token: &str, word: &str, spanish: bool) -> bool {
+    if spanish { word_eq(&crate::lang_model::compose_es_accents(token), word) } else { word_eq(token, word) }
+}
+
 /// Whether the holiday name on tokens `first..end` is the new year of
 /// another calendar (`chinese new year`, `año nuevo chino`), which is no
 /// holiday of the grammar's tables.
@@ -155,8 +160,9 @@ fn relative_next_to(text: &str, starts: &[u32], ends: &[u32], first: usize, end:
         "proximo", "proxima", "proximos", "proximas", "pasado", "pasada", "pasados", "pasadas",
         "ultimo", "ultima", "ultimos", "ultimas", "anterior", "anteriores", "siguiente", "siguientes",
     ];
-    let is =
-        |i: usize, words: &[&str]| i < starts.len() && words.iter().any(|w| word_eq(token(text, starts, ends, i), w));
+    let is = |i: usize, words: &[&str]| {
+        i < starts.len() && words.iter().any(|w| name_word_eq(token(text, starts, ends, i), w, true))
+    };
     let joined = |i: usize| {
         i + 1 < starts.len()
             && text.get(ends[i] as usize..starts[i + 1] as usize).is_some_and(|gap| gap.trim().is_empty())
@@ -197,7 +203,10 @@ pub(crate) fn in_holiday_name(text: &str, starts: &[u32], ends: &[u32], k: usize
             k.checked_sub(at).is_some_and(|first| {
                 let end = first + name.len();
                 end <= starts.len()
-                    && name.iter().enumerate().all(|(j, w)| word_eq(token(text, starts, ends, first + j), w))
+                    && name
+                        .iter()
+                        .enumerate()
+                        .all(|(j, w)| name_word_eq(token(text, starts, ends, first + j), w, spanish))
                     && !other_calendar(text, starts, ends, first, end, spanish)
                     && (!WEEKEND_ONLY.contains(name)
                         || joined_to_weekend(text, starts, ends, first, end, spanish)
@@ -229,7 +238,11 @@ pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u3
         && is(k - 1, "day")
         && !(k > 1 && QUANTIFIERS.iter().any(|w| is(k - 2, w)))
         && text[ends[k - 1] as usize..start as usize].trim().is_empty();
-    after_day || (bare && (is(after, "de") || is(after, "del")) && is(after + 1, "dia"))
+    after_day
+        || (bare
+            && (is(after, "de") || is(after, "del"))
+            && after + 1 < starts.len()
+            && name_word_eq(token(text, starts, ends, after + 1), "dia", true))
 }
 
 /// Whether token `k` stays in a time window for the phrase around it: a

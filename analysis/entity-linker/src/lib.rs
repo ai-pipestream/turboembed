@@ -34,6 +34,7 @@
 )]
 
 pub mod consolidate;
+mod context;
 mod fuzzy_index;
 pub use fuzzy_index::FuzzyLookupWork;
 pub mod kb;
@@ -47,14 +48,16 @@ pub mod scorer;
 pub mod similarity;
 mod snapshot;
 mod validate;
+pub mod vocabulary_capture;
 
 pub use consolidate::{ConsolidatorConfig, EntityConsolidator};
 pub use kb::{CatalogError, KbEntity, KnowledgeBase};
 pub use layer::{CandidateLink, LinkedEntities, LinkedEntityView, NilReason, codecs, register_codecs};
 pub use linker::EntityLinker;
 pub use ontology::{
-    Concept, ConceptEncoder, ConceptProviderOptions, ConceptScheme, LocalizedText, OntologyProvider, SchemeError,
-    SchemeFormat, SchemeReadOptions, read_scheme, read_scheme_path,
+    Concept, ConceptEncoder, ConceptInputSelection, ConceptProviderEntry, ConceptProviderOptions, ConceptScheme,
+    ConceptTagger, ConceptTaggerConfig, EmbeddedSlices, LocalizedText, OntologyProvider, SchemeError, SchemeFormat,
+    SchemeReadOptions, read_scheme, read_scheme_path,
 };
 pub use providers::{CatalogProvider, GazetteerProvider, GlossaryProvider, KbProvider, RawCandidate, WordNetProvider};
 pub use salience::{EntitySalienceAnnotator, SalienceConfig};

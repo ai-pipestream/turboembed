@@ -14,5 +14,6 @@ pub mod luhn;
 pub mod mod11;
 pub mod mod97;
 pub mod parcel;
+pub mod persons;
 pub mod verhoeff;
 pub mod vin;

@@ -1,12 +1,13 @@
 //! Multi-corpus open-span training records and independent zero-shot scoring.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use turbo::head::OpenSpanMatcher;
 use turbo::manifest::{LicenseClass, WordPooling};
 use turbo_tagger::WordEncoder;
 
-use crate::corpus::{Corpus, CorpusRecord, Counts, Task};
+use crate::corpus::{Corpus, CorpusRecord, Counts, Sentence, Task};
 use crate::eval::{Seen, bootstrap, evaluate};
 use crate::open_span::{
     dictionary_baseline, embed_label_names, entity_types, filter_sentences, predict_from_features,
@@ -34,6 +35,114 @@ pub fn read_corpora(ids: &str, dir: &Path, unrecorded: bool) -> Result<Vec<Corpu
         out.push(read_open_span_corpus(id, Path::new(dir), unrecorded)?);
     }
     Ok(out)
+}
+
+/// A sentence's text ignoring case, spacing and punctuation: its words run
+/// together with HTML character references (`&amp;`, `&#39;`) dropped,
+/// lowercased, keeping only letters and digits. So `New York .` and
+/// `new york`, or `-LRB- 1847 -RRB-` and `( 1847 )`, share a key. A
+/// sentence with no letter or digit has an empty key, which matches
+/// nothing.
+pub fn text_key(s: &Sentence) -> String {
+    const PTB_BRACKETS: [&str; 6] = ["-LRB-", "-RRB-", "-LSB-", "-RSB-", "-LCB-", "-RCB-"];
+    let mut key = String::new();
+    for word in s.words.iter().filter(|w| !PTB_BRACKETS.iter().any(|b| w.eq_ignore_ascii_case(b))) {
+        let mut rest = word.as_str();
+        while let Some(c) = rest.chars().next() {
+            if c == '&'
+                && let Some(len) = character_reference(rest)
+            {
+                rest = &rest[len..];
+                continue;
+            }
+            rest = &rest[c.len_utf8()..];
+            if c.is_alphanumeric() {
+                key.extend(c.to_lowercase());
+            }
+        }
+    }
+    key
+}
+
+/// The byte length of the HTML character reference that starts `s`
+/// (`&amp;`, `&#39;`, `&#x27;`), if one does.
+fn character_reference(s: &str) -> Option<usize> {
+    let body = s.get(1..)?;
+    let end = body.find(';').filter(|&n| (1..=8).contains(&n))?;
+    let name = &body[..end];
+    let named = name.chars().all(|c| c.is_ascii_alphabetic());
+    let decimal = name.strip_prefix('#').is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
+    let hex = name
+        .strip_prefix("#x")
+        .or_else(|| name.strip_prefix("#X"))
+        .is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_hexdigit()));
+    (named || decimal || hex).then_some(end + 2)
+}
+
+/// Removes from each corpus's train split the sentences whose text,
+/// ignoring case, spacing and punctuation ([`text_key`]), matches a dev or test
+/// sentence of any corpus in the mix, its own included, so a sentence
+/// that is scored is never trained on (Few-NERD and MultiCoNER are both
+/// Wikipedia, and MultiCoNER's published train repeats some of its own
+/// dev and test). Dev and test stay as published. Each count goes into
+/// the corpus record's `skipped` and `split`, and is returned in corpus
+/// order.
+pub fn remove_cross_split_matches(corpora: &mut [Corpus]) -> Vec<usize> {
+    let scored: HashSet<String> = corpora
+        .iter()
+        .flat_map(|c| c.splits.dev.iter().chain(&c.splits.test))
+        .map(text_key)
+        .filter(|k| !k.is_empty())
+        .collect();
+    let mut removed = Vec::with_capacity(corpora.len());
+    for corpus in corpora.iter_mut() {
+        let before = corpus.splits.train.len();
+        corpus.splits.train.retain(|s| !scored.contains(&text_key(s)));
+        let n = before - corpus.splits.train.len();
+        if n > 0 {
+            corpus.record.skipped += n;
+            corpus.record.train = Counts::of(&corpus.splits.train);
+            corpus.record.split.push_str(&format!(
+                "; {n} train sentences removed for matching, ignoring case, spacing and punctuation, a dev or test sentence \
+                 in the mix"
+            ));
+        }
+        removed.push(n);
+    }
+    removed
+}
+
+/// Removes from each corpus's dev and test splits the sentences whose
+/// text, ignoring case, spacing and punctuation, matches a train sentence of one of
+/// `trained_on`, the corpora the scored model was trained on as their
+/// publishers split them. `eval-gliner --leave-out-train-matches` uses it
+/// to score such a model on only the sentences it never saw, whichever
+/// corpora the evaluation itself reads. Each count is appended to the
+/// corpus record's `split` with the ids of `trained_on`, and the (dev,
+/// test) counts are returned in corpus order.
+pub fn remove_scored_train_matches(corpora: &mut [Corpus], trained_on: &[Corpus]) -> Vec<(usize, usize)> {
+    let trained: HashSet<String> =
+        trained_on.iter().flat_map(|c| &c.splits.train).map(text_key).filter(|k| !k.is_empty()).collect();
+    let ids: Vec<&str> = trained_on.iter().map(|c| c.record.id.as_str()).collect();
+    let ids = ids.join(",");
+    let mut removed = Vec::with_capacity(corpora.len());
+    for corpus in corpora.iter_mut() {
+        let (dev, test) = (corpus.splits.dev.len(), corpus.splits.test.len());
+        corpus.splits.dev.retain(|s| !trained.contains(&text_key(s)));
+        corpus.splits.test.retain(|s| !trained.contains(&text_key(s)));
+        let n = (dev - corpus.splits.dev.len(), test - corpus.splits.test.len());
+        if n != (0, 0) {
+            corpus.record.dev = Counts::of(&corpus.splits.dev);
+            corpus.record.test = Counts::of(&corpus.splits.test);
+            corpus.record.split.push_str(&format!(
+                "; {} dev and {} test sentences left out of scoring for matching, ignoring case, spacing and punctuation, a \
+                 published train sentence of {ids}",
+                n.0, n.1
+            ));
+        }
+        removed.push(n);
+    }
+    removed
 }
 
 /// Captures each corpus's full schema before any training truncation, plus

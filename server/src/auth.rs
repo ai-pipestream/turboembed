@@ -21,9 +21,13 @@ use tonic::codegen::http::{HeaderMap, Request, Response};
 /// and `FinishDriveSignIn` also require an admin token to match `Catalog::admin`.
 const ADMIN_METHODS: &[&str] = &[
     "/turbo.audit.v1.TurboAuditService/RecordPiiAccess",
+    "/turbo.ontology.v1.TurboOntologyTrainerService/ConfigureOntologyEvidence",
+    "/turbo.ontology.v1.TurboOntologyTrainerService/TrainOntology",
     "/turbo.result.v1.AnalysisService/LoadBundle",
+    "/turbo.result.v1.AnalysisService/LoadConceptScheme",
     "/turbo.result.v1.AnalysisService/ReloadConfig",
     "/turbo.result.v1.AnalysisService/UnloadBundle",
+    "/turbo.result.v1.AnalysisService/UnloadConceptScheme",
     "/turbo.search.v1.TurboSearchService/CreateIndex",
     "/turbo.search.v1.TurboSearchService/DeleteAlias",
     "/turbo.search.v1.TurboSearchService/DeleteCollection",
@@ -252,6 +256,9 @@ mod tests {
         "/inference.GRPCInferenceService/ServerLive",
         "/inference.GRPCInferenceService/ServerMetadata",
         "/inference.GRPCInferenceService/ServerReady",
+        "/turbo.ontology.v1.TurboOntologyTrainerService/GetOntologyRevision",
+        "/turbo.ontology.v1.TurboOntologyTrainerService/GetVocabularyEvidenceStatus",
+        "/turbo.ontology.v1.TurboOntologyTrainerService/ListOntologyRevisions",
         "/turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive",
         "/turbo.result.v1.AnalysisService/AnalyzeQuery",
         "/turbo.result.v1.AnalysisService/AnalyzeStream",

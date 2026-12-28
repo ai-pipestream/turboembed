@@ -1,7 +1,7 @@
 //! A half written before its year (`H1 2020`, `h2-2019`) reads as the same
-//! half written after it, alone and as either end of a range. A season,
-//! which has no bounds yet (#3931), gives no filter. Reference: Tuesday
-//! 2026-07-14.
+//! half written after it, alone and as either end of a range. A season
+//! with no year gives no filter; one with a year is bounded (#3931,
+//! season_year_bounds.rs). Reference: Tuesday 2026-07-14.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, OnePassQueryPlan, QueryComparisonOp, StructuredFilterPayload};
 
@@ -82,17 +82,61 @@ fn a_range_between_halves_before_their_years_is_one_range() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// A season alone or as a range bound gives no filter, never one with
-/// neither bound, and its words stay in the free text.
+/// A season with no year, alone or as a range bound, gives no filter,
+/// never one with neither bound, and its words stay in the free text.
+/// A season with a year is a bounded filter instead (season_year_bounds.rs).
 #[test]
-fn a_season_gives_no_filter() {
-    for lang in ["en", "es"] {
+fn a_bare_season_gives_no_filter() {
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
         let analyzer = analyzer(lang);
-        for query in ["summer 2020", "from summer 2020 to fall 2020", "from summer to fall"] {
+        for query in ["summer", "from summer to fall", "verano", "zomer", "van zomer tot herfst"] {
             let plan = analyzer.analyze(query).unwrap();
-            assert!(plan.filters.is_empty(), "{lang} {query:?}: {}", shown(&plan));
-            assert!(plan.free_text.contains("summer"), "{lang} {query:?}: {}", shown(&plan));
+            let content = |w: &&str| w.len() >= 4 && !matches!(*w, "from" | "desde" | "hasta" | "tot" | "van");
+            if !plan.filters.is_empty()
+                || !query.split_whitespace().filter(content).eq(plan.free_text.split_whitespace().filter(content))
+            {
+                misses.push(format!("{lang} {query:?}: {}", shown(&plan)));
+            }
         }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn only_the_seasons_own_year_is_unbound() {
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for query in ["verano\n\n2020", "midsummer 2020", "winter. 2020", "https://example.org/zomer 2020"] {
+            let plan = analyzer.analyze(query).unwrap();
+            let mut dates = plan.filters.iter().filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)));
+            let f = dates.next().unwrap_or_else(|| panic!("{lang} {query}: {}", shown(&plan)));
+            assert!(dates.next().is_none(), "{lang} {query}: {}", shown(&plan));
+            assert_eq!(f.surface, "2020", "{lang} {query}");
+            assert_eq!(&query[f.span.range()], "2020");
+        }
+    }
+}
+
+/// Under a Dutch default `zomer 2019` is a bounded season now, and the
+/// year of `2020` after `reports` still filters: only the season's own
+/// year is unbound. Under English or Spanish `zomer` is an unknown word
+/// and the guard still unbinds its `2019`.
+#[test]
+fn the_seasons_own_year_stays_unbound_next_to_reports() {
+    for lang in ["en", "es", "nl"] {
+        let plan = analyzer(lang).analyze("zomer 2019, reports 2020").unwrap();
+        let mut dates: Vec<_> =
+            plan.filters.iter().filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))).collect();
+        if lang == "nl" {
+            let season = dates.iter().find(|f| f.surface == "zomer 2019");
+            assert!(season.is_some(), "{lang}: {}", shown(&plan));
+            dates.retain(|f| f.surface != "zomer 2019");
+        } else {
+            assert!(plan.free_text.contains("zomer"), "{lang}: {}", shown(&plan));
+        }
+        let [year] = dates.as_slice() else { panic!("{lang}: {}", shown(&plan)) };
+        assert_eq!(year.surface, "2020", "{lang}");
     }
 }
 

@@ -254,6 +254,47 @@ fn discontinuous_entities_and_pii_preserve_items_and_normalized_values() {
     assert_eq!(pii[0].classification, TURBO_PII_CONFIDENCE_FORMAT);
 }
 
+#[test]
+fn a_mark_is_a_word_row_of_its_own_bytes_and_an_empty_token_range() {
+    // A letter of two bytes ahead of the full stop the tokens leave out.
+    let text = "Zo\u{00EB} left.";
+    let mut doc = Document::new(text.to_owned());
+    let tokens = Tokens { spans: spans(ViewId::SOURCE, &[(0, 4), (5, 9)]), sentence: None };
+    let split = [vec!["Zo\u{00EB}".to_owned()], vec!["left".to_owned()]];
+    let words = turbo_analysis_layers::Words::from_splits_and_marks(text, &tokens, &split).unwrap();
+    doc.add(&Key::DEFAULT, tokens, Provenance::by("test:tokens")).unwrap();
+    doc.add(&Key::DEFAULT, words, Provenance::by("test:words")).unwrap();
+    let result = extract_graph(&doc, Vec::new(), Origin::Analyzed, VALUES).unwrap();
+    let words = rows(&result, crate::analysis_api::TURBO_ANALYSIS_LAYER_WORDS, "");
+    assert_eq!(words.len(), 3);
+    assert_eq!((words[1].token_start, words[1].token_end), (1, 2));
+    let stop = words[2];
+    assert_eq!((stop.token_start, stop.token_end), (2, 2), "after the last token");
+    assert_eq!((stop.source_byte_start, stop.source_byte_end), (9, 10));
+    assert_eq!((stop.source_utf16_start, stop.source_utf16_end), (8, 9));
+    assert_eq!((stop.source_codepoint_start, stop.source_codepoint_end), (8, 9));
+    assert_eq!((stop.view_byte_start, stop.view_byte_end), (9, 10));
+    assert_eq!(stop.label_len, 0, "its form is its bytes");
+
+    // Two marks whose bytes are each other's: every range is in the
+    // tokens and every span in the text, and the rows are refused
+    // because a mark's bytes are not in the gap its range names.
+    let text = "Zo\u{00EB}, left.";
+    let mut doc = Document::new(text.to_owned());
+    let tokens = Tokens { spans: spans(ViewId::SOURCE, &[(0, 4), (6, 10)]), sentence: None };
+    let mut words = turbo_analysis_layers::Words::from_splits_and_marks(text, &tokens, &split).unwrap();
+    assert_eq!(words.check_against(text, &tokens), Ok(()));
+    let own = words.subspan.as_mut().unwrap();
+    own.swap(1, 3);
+    assert!(words.check_against(text, &tokens).unwrap_err().contains("gap before token 1"));
+    doc.add(&Key::DEFAULT, tokens, Provenance::by("test:tokens")).unwrap();
+    doc.add(&Key::DEFAULT, words, Provenance::by("test:words")).unwrap();
+    let Err(refused) = extract_graph(&doc, Vec::new(), Origin::Analyzed, VALUES) else {
+        panic!("a mark in another gap gave rows");
+    };
+    assert!(refused.to_string().contains("word 1 mark 10..11 is not in the gap before token 1"), "{refused}");
+}
+
 /// `doc` as graph bytes, the way a caller would hand them back.
 fn wire(doc: &Document) -> Vec<u8> {
     let mut codecs = turbo_analysis::Codecs::new();

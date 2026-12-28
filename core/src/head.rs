@@ -22,6 +22,7 @@ pub mod hash_embed;
 pub mod lemmatizer;
 pub mod open_span;
 pub mod parser;
+mod pieces;
 pub mod relation;
 pub mod run;
 pub mod span;
@@ -54,6 +55,8 @@ mod open_span_tests;
 #[cfg(test)]
 mod parser_tests;
 #[cfg(test)]
+mod pieces_tests;
+#[cfg(test)]
 mod relation_tests;
 #[cfg(test)]
 mod span_tests;
@@ -61,6 +64,8 @@ mod span_tests;
 mod split_tests;
 #[cfg(test)]
 mod tagger_tests;
+#[cfg(test)]
+mod tree_merge_tests;
 #[cfg(test)]
 mod tree_tests;
 
@@ -265,30 +270,27 @@ impl Head {
     }
 }
 
-/// The logistic sigmoid in F32, numerically stable at both tails: the
-/// branch keeps `exp` away from overflow for large negative inputs,
-/// where the one-branch form yields `1.0 / (1.0 + inf)` through an
-/// intermediate infinity (and `NaN` in further arithmetic). The
-/// exponential is the cpu backend's own (`turbo::cpu::exp`), not the C
-/// library's, whose bits differ between its versions: a head gives the
-/// same bits on every machine. That exponential is 0 under -80, which
-/// keeps the kernels off subnormals; the sigmoid's tail there is e^(x/2)
-/// squared, which is e^x / (1 + e^x) to F32 rounding and holds down to
-/// the smallest subnormal.
+/// The logistic sigmoid in F32, numerically stable at both tails:
+/// e^-|x| keeps `exp` away from overflow for large negative inputs,
+/// where `1 / (1 + e^-x)` alone goes through an infinity (and `NaN` in
+/// further arithmetic). The exponential is the cpu backend's own
+/// (`turbo::cpu::exp`), not the C library's, whose bits differ between
+/// its versions: a head gives the same bits on every machine. That
+/// exponential is 0 under -80, which keeps the kernels off subnormals;
+/// the sigmoid's tail there is e^(x/2) squared, which is e^x / (1 + e^x)
+/// to F32 rounding and holds down to the smallest subnormal. Each case is
+/// a choice of values, not a branch, so a loop of it vectorizes.
+#[inline(always)]
 pub fn sigmoid(x: f32) -> f32 {
-    if x >= 0.0 {
-        1.0 / (1.0 + crate::cpu::exp(-x))
-    } else if x >= -80.0 {
-        let e = crate::cpu::exp(x);
-        e / (1.0 + e)
-    } else {
-        let h = crate::cpu::exp(x / 2.0);
-        h * h
-    }
+    let (positive, tail) = (x >= 0.0, x < -80.0);
+    let e = crate::cpu::exp(if tail { x / 2.0 } else { -x.abs() });
+    let body = (if positive { 1.0 } else { e }) / (1.0 + e);
+    if tail { e * e } else { body }
 }
 
 /// The hyperbolic tangent in F32, `1 - 2 / (e^2x + 1)`, from the same
 /// exponential as [`sigmoid`] for the same reason; exact at both tails.
+#[inline(always)]
 pub fn tanh(x: f32) -> f32 {
     1.0 - 2.0 / (crate::cpu::exp(2.0 * x) + 1.0)
 }

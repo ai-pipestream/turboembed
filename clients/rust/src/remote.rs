@@ -61,6 +61,13 @@ pub mod proto {
         }
         pub use v1::*;
     }
+    /// Ontology vocabulary capture and SKOS revision training service.
+    pub mod ontology {
+        pub mod v1 {
+            tonic::include_proto!("turbo.ontology.v1");
+        }
+        pub use v1::*;
+    }
     /// Model catalog and static training services.
     pub mod training {
         pub mod v1 {

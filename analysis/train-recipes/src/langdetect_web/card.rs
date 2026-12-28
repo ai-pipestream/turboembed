@@ -393,6 +393,7 @@ impl WebLanguageCard {
                 file(&s.name, sentences_url, s.size, &s.sha256, &s.sha512)?,
                 file(&d.name, documents_url, d.size, &d.sha256, &d.sha512)?,
             ],
+            revisions: Default::default(),
         })
     }
 

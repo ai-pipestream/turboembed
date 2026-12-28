@@ -196,19 +196,27 @@ fn a_staged_hef_requires_matching_calibration_and_compiler_settings() {
     fs::create_dir_all(bundle.join("hailo")).unwrap();
     fs::write(bundle.join(&c.file), b"<hef>").unwrap();
     let path = bundle.join(format!("{}.report.json", c.file));
+    // The recipe's own settings, whichever it names: the wrong
+    // optimization below is the other one.
+    let flag = |name: &str| c.args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone());
+    let (right, wrong) = match flag("--compiler-optimization").as_deref() {
+        Some("max") => ("compiler_optimization=max", "compiler_optimization=default"),
+        _ => ("compiler_optimization=default", "compiler_optimization=max"),
+    };
     let mut report = json!({
         "tool": "hailo-dataflow-compiler",
         "tool_version": "3.34.0",
         "container": c.container,
         "reproducible": true,
         "settings": [
-            "hw_arch=hailo8", "seq=128", "heads=4", "compiler_optimization=max",
-            format!("calibration_sha256={}", other.sha256)
+            "hw_arch=hailo8", "seq=128", "heads=4", right,
+            format!("calibration_sha256={}", other.sha256),
+            format!("a16={}", flag("--a16").unwrap_or_default())
         ],
     });
     let write_report = |report: &Value| fs::write(&path, serde_json::to_vec(report).unwrap()).unwrap();
     let mut incomplete = report.clone();
-    incomplete["settings"].as_array_mut().unwrap().pop();
+    incomplete["settings"].as_array_mut().unwrap().remove(4);
     write_report(&incomplete);
     let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
     assert!(e.contains("calibration_sha256"), "{e}");
@@ -217,11 +225,16 @@ fn a_staged_hef_requires_matching_calibration_and_compiler_settings() {
     assert!(e.contains("calibration_sha256"), "{e}");
     assert!(path.is_file());
     report["settings"][4] = json!(format!("calibration_sha256={digest}"));
-    report["settings"][3] = json!("compiler_optimization=default");
+    report["settings"][3] = json!(wrong);
     write_report(&report);
     let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
     assert!(e.contains("compiler_optimization"), "{e}");
-    report["settings"][3] = json!("compiler_optimization=max");
+    report["settings"][3] = json!(right);
+    report["settings"][5] = json!("a16=ew_add");
+    write_report(&report);
+    let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
+    assert!(e.contains("a16"), "{e}");
+    report["settings"][5] = json!(format!("a16={}", flag("--a16").unwrap_or_default()));
     write_report(&report);
     seal::seal_staged(&mut r, &upstream, &bundle).unwrap();
     seal::verify(&bundle).unwrap();
@@ -277,7 +290,7 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         let rows = fs::read_to_string(r.dir.join(&calibration.path)).unwrap().lines().count();
         let mut report = json!({
             "tool": "hailo-dataflow-compiler",
-            "tool_version": if target == "hailo10h" { "5.4.0" } else { "3.34.0" },
+            "tool_version": if target == "hailo10h" { "5.5.0" } else { "3.34.0" },
             "reproducible": true,
             "container": artifact["produced_by"]["container"],
             "settings": [format!("hw_arch={target}"), format!("seq={seq}"), "heads=4", "masked=-100.0", "seed=0",
@@ -302,18 +315,22 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
             let kinds: Vec<&str> = kinds.iter().map(|k| k.as_str().unwrap()).collect();
             settings.push(json!(format!("a16={}", kinds.join(","))));
         }
+        if artifact["produced_by"]["outliers"] == "split" {
+            settings.push(json!("outliers=split"));
+        }
         settings.push(json!(format!("calibration_sha256={}", "0".repeat(64))));
         write(&report);
         let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
         assert!(e.contains("calibration_sha256"), "{e}");
         *report["settings"].as_array_mut().unwrap().last_mut().unwrap() = json!(format!("calibration_sha256={digest}"));
 
-        if artifact["produced_by"]["a16"].is_array() {
+        for key in ["a16", "outliers"].into_iter().filter(|k| !artifact["produced_by"][k].is_null()) {
             let mut missing = report.clone();
-            missing["settings"].as_array_mut().unwrap().retain(|v| !v.as_str().unwrap().starts_with("a16="));
+            let row = format!("{key}=");
+            missing["settings"].as_array_mut().unwrap().retain(|v| !v.as_str().unwrap().starts_with(&row));
             write(&missing);
             let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
-            assert!(e.contains("a16"), "{recipe_name}/{target}: {e}");
+            assert!(e.contains(key), "{recipe_name}/{target}: {e}");
             assert!(path.is_file());
         }
         write(&report);

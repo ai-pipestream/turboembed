@@ -211,6 +211,12 @@ impl GlirelRelations {
         self.encoder.with_encoder_run_for_test(execute);
     }
 
+    #[cfg(feature = "_test-session-run")]
+    #[doc(hidden)]
+    pub fn fail_encoder_for_test(&self, code: Option<i32>) {
+        self.encoder.fail_encoder_for_test(code);
+    }
+
     /// Activity and poison state of the core encoder sessions as one, when
     /// present: active when any session runs, poisoned when any is.
     pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {
@@ -230,6 +236,15 @@ impl GlirelRelations {
     pub fn with_sessions(mut self, sessions: u32) -> Result<Self, Error> {
         self.encoder.open_sessions(sessions)?;
         Ok(self)
+    }
+
+    /// The same model with `gate` in front of its core encoder sessions
+    /// ([`DebertaEncoder::set_run_gate`]): each call's encoder run asks it
+    /// for leave first, so the host bounds how long a call waits for a
+    /// session.
+    pub fn with_run_gate(mut self, gate: std::sync::Arc<dyn turbo_analysis_embed::encoder::RunGate>) -> Self {
+        self.encoder.set_run_gate(gate);
+        self
     }
 
     /// Full runtime and session placement read back after opening the encoder.
@@ -331,10 +346,11 @@ impl GlirelRelations {
         {
             return Ok(logits);
         }
-        let mut scratch = crate::Scratch::default();
         let (mut reps, mut logits) = (Vec::new(), Vec::new());
-        self.heads.entities_into(&pass.lstm, entities, &mut scratch, &mut reps);
-        self.heads.logits_into(&reps, pairs, &pass.types, &mut scratch, &mut logits);
+        self.heads.work.with(|scratch| {
+            self.heads.entities_into(&pass.lstm, entities, scratch, &mut reps);
+            self.heads.logits_into(&reps, pairs, &pass.types, scratch, &mut logits);
+        });
         Ok(logits)
     }
 
@@ -426,7 +442,7 @@ fn encode_prompt_rows(encoder: &impl EncoderStates, prompt: &Prompt<'_>) -> Resu
     let at: Vec<usize> =
         prompt.word_first.iter().flatten().copied().chain(prompt.labels.iter().flatten().copied()).collect();
     let mut data = Vec::new();
-    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::Scorer)?;
+    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::of_run)?;
     let e = c.hidden;
     let mut next = data.chunks_exact(e);
     let zero = vec![0.0; e];
@@ -449,15 +465,17 @@ pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) 
     if let Some((lstm, types)) = heads.try_run_pass(&rows, n, m).map_err(RelationError::Scorer)? {
         return Ok(Pass { prompt, lstm, types });
     }
-    let mut scratch = crate::Scratch::default();
     let (mut projected, mut lstm, mut types) = (Vec::new(), Vec::new(), Vec::new());
-    heads.project_into(&rows, n + 2 * m, &mut projected);
-    heads.try_lstm_into(&projected[..n * h], n, &mut scratch, &mut lstm).map_err(RelationError::Scorer)?;
-    let means: Vec<f32> = projected[n * h..]
-        .chunks_exact(2 * h)
-        .flat_map(|pair| pair[..h].iter().zip(&pair[h..]).map(|(a, b)| (a + b) / 2.0))
-        .collect();
-    heads.types_into(&means, m, &mut scratch, &mut types);
+    heads.work.with(|scratch| {
+        heads.project_into(&rows, n + 2 * m, scratch, &mut projected);
+        heads.try_lstm_into(&projected[..n * h], n, scratch, &mut lstm).map_err(RelationError::Scorer)?;
+        let means: Vec<f32> = projected[n * h..]
+            .chunks_exact(2 * h)
+            .flat_map(|pair| pair[..h].iter().zip(&pair[h..]).map(|(a, b)| (a + b) / 2.0))
+            .collect();
+        heads.types_into(&means, m, scratch, &mut types);
+        Ok(())
+    })?;
     Ok(Pass { prompt, lstm, types })
 }
 

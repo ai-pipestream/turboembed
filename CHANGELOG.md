@@ -269,6 +269,26 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
+  (words cut where the case changes), and ModernBERT with
+  `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no
+  SPECIAL_UNK when it has a SPECIAL_PAD and its file names no unknown
+  token, a byte its vocabulary lacks then being dropped as upstream drops
+  it and `turbo_tokenizer_info.unk_id` being -1. The catalogue adds IBM's
+  `granite-embedding-small-english-r2` and
+  `granite-embedding-97m-multilingual-r2`, both downloaded only after
+  `--accept-terms` (#5031, docs/bundle.md, docs/zoo.md).
+- `turbo-bundle make` builds the BGE v1.5 bundles (small, base, large)
+  with a second NPU graph, `openvino-embeddings-f16`, which starts at
+  word embeddings gathered on the host. A load still takes the token-id
+  graph unless it names the other (#4918, docs/npu.md).
+- `turbo_model_load_desc` loads a bundle with a `turbo_model_desc`,
+  whose `graph_input` chooses among the bundle's artifacts for the
+  device by where their graph starts (`TURBO_GRAPH_INPUT_TOKEN_IDS` or
+  `TURBO_GRAPH_INPUT_EMBEDDINGS`). On an npu device the
+  `TURBO_NPU_GRAPH_INPUT` variable makes the same choice for a load that
+  names none, so the MiniLM bundle's host-gather IR runs without
+  resealing it (#942, docs/npu.md).
 - The zoo index lists `minishlab-potion-base-8m`, the potion-base-8M
   static model as a sealed encoder bundle (`TYPE_ENCODER_BUNDLE`,
   `CLASS_PERMISSIVE`), its files published in this repository's
@@ -276,6 +296,17 @@ commit before them must be regenerated where a line says
   `--model id=potion-base-8M` now fetches that bundle instead of
   sealing the recipe from its upstream files (#4459, docs/zoo.md,
   docs/licences.md).
+- The zoo index lists the Spanish and Catalan word splitters,
+  `turbo-es-ancora-split-xlm-roberta-base-1` and
+  `turbo-ca-ancora-split-xlm-roberta-base-1`: one token split head each
+  over `FacebookAI/xlm-roberta-base`, trained on UD Spanish-AnCora and UD
+  Catalan-AnCora r2.16 (CC BY 4.0) and assembled with the encoder
+  (`KIND_HEAD`, `COMPONENT_TOKENIZER`, `CLASS_PERMISSIVE`), their files
+  published in this repository's releases. `WordSplitter::from_zoo_language`
+  opens them for `es` and `ca` with nothing to accept; they cut clitics
+  and contractions (`hacerse` into `hacer se`, `del` into `de el`). Test
+  accuracy 0.9982 (es) and 0.9987 (ca), level with the majority baseline
+  and ahead of it on words unseen in training (#1802, docs/licences.md).
 - `LoadBundleRequest.accept_licences` (field 15): the licences the
   person loading a bundle has read and accepts for that load; a refused
   load names each licence still to accept in `turbo-licence` metadata,
@@ -851,6 +882,14 @@ In what a release holds:
   the Java Maven stub artifact and the Python wheel, generated with
   pinned `protoc`, gRPC and protobuf versions (docs/release.md); this is
   the first tag to carry them (#1345, #1366).
+- `SHA256SUMS` over every asset of the release; their build provenance,
+  one SLSA attestation signed by the release workflow, as
+  `turboembed-v<version>-provenance.jsonl` and in the repository's
+  attestations; and `install.sh` (Linux, macOS) and `install.ps1`
+  (Windows), which check an archive against the manifest and, where the
+  GitHub CLI is installed, its provenance before unpacking it, with
+  `TURBO_INSTALL_REQUIRE_CHECKSUM` and `TURBO_INSTALL_REQUIRE_ATTESTATION`
+  to make either check mandatory (docs/setup/verify-downloads.md) (#4724).
 - `turboembed-<version>-py3-none-any.whl`, the Python client library
   over the gRPC API (`clients/python/turboembed`): typed embeddings
   (`ModelInfer`, split at the model's `max_batch`), reranking with
@@ -859,6 +898,12 @@ In what a release holds:
   tokens, TLS and mutual TLS, priority lanes and deadlines on every call.
   It requires `turboembed-proto` of the same version and runs no model in
   the Python process (#3733).
+- The release uploads both Python wheels to PyPI once the GitHub
+  release is published, `turboembed-proto` and then `turboembed`, through
+  trusted publishing, and checks that PyPI holds the bytes it built. The
+  wheels carry core metadata 2.4 (`License-Expression`, `License-File`
+  under `.dist-info/licenses/`), which PyPI requires for licence files,
+  and every build checks them as PyPI checks an upload (#4722).
 - The model zoo image, `server/Dockerfile.zoo`, with its docker compose
   file and RustFS, built from the tree; the release does not publish it
   (docs/zoo-container.md) (#1685, #1692).
@@ -1004,9 +1049,49 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- `turbo.ontology.v1.TurboOntologyTrainerService`: vocabulary evidence
+  captured from analyzed documents, with PII left out unless a permission
+  reference allows its kind, and SKOS ontology revisions with concept
+  embeddings trained over it, by call or every N documents.
+  `--ontology-trainer-sink` serves `TurboSinkService.StreamDocuments` to
+  feed the evidence store, and `--ontology-trainer-dir` keeps the store,
+  the trained revisions and the automatic training settings across
+  restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
+  (docs/entity-graph.md, Vocabulary capture and ontology training)
+  (#4910).
+- PII: eight new kinds for the number a register gives a person, in the
+  `EuIdentity` pack: `pl-pesel`, `se-personnummer`, `dk-cpr`,
+  `no-fodselsnummer`, `fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale` and
+  `cz-rodne-cislo` (ids 47 to 54 in `PiiKindId`, `TURBO_PII_KIND_*` and Java
+  `TurboPiiKind`). All are critical and masked with their format kept. The
+  check digit has to fit (`dk-cpr` has none) and so does the birth date
+  (`nl-bsn` has none); `pl-pesel`, `dk-cpr` and `nl-bsn` need a word for the
+  number near it. In a text with several numbers each takes the word that
+  belongs to it, before it or after it
+  (`123456789 (passport), 44051401359 (PESEL)`), and digits after a word such
+  as `Serial` or `Batch` are none of these kinds unless they have their own
+  word too. The other kinds are found as before, but for a `phone` with no `+`
+  whose digits are those of such a number. In packs that have these kinds it
+  gives way, and stays in `turbo:pii-candidates` with the reason
+  `RulePrecedence`, whose comments in the C header, the proto and the Java
+  enum name this fourth use. The configuration hash of the `eu-identity` and
+  `all-structured` packs changes, and a caller's own kind with one of these
+  names has to be renamed (#5075).
 
 ### Changed
 
+- `turbo-kserve`: `ModelReady`, `ServerReady`, `grpc.health.v1.Health` and
+  `/readyz` now also tell when a loaded model cannot run. After a call
+  whose forward pass failed or never started, the server makes a short pass
+  of its own within five seconds. While that fails, the model and the
+  server are not ready. The
+  server repeats its pass, less often on a device that is slow to fail,
+  and they are ready again once it succeeds. Before, these answers stayed
+  ready whatever the device did, so a deployment that acts on them now
+  also acts on a device that stopped answering (docs/kserve.md, A model
+  that is down) (#5022). In `turbo-analysis-embed`,
+  `SessionRuns::with_admitted_run` gives its closure a second argument,
+  which the closure tells how its forward pass ended.
 - TLS in the server, the demo and the zoo clients runs on the aws-lc-rs
   rustls provider; rustls 0.23.48 deprecated `ring`. `turbo-kserve`,
   `turbo-web` and `turbo-zoo-remote` build tonic with
@@ -1037,6 +1122,22 @@ In what a release holds:
   finds the word-anchored layer of the same id
   (docs/grpc-analysis.md, What a Universal Dependencies head reads)
   (#4476).
+- A bundle's token split head (`turbo-tagger:words`) also writes the
+  punctuation the search tokens leave out, so the Universal Dependencies
+  heads that read `turbo:words` tag and parse it:
+  `She didn't answer the second question.` is read as eight words, the
+  last a full stop with its own tag, lemma and `punct` arc. Each
+  punctuation mark or symbol outside the tokens is a mark, a word in no
+  token: its `WordAnnotation` has `token_start == token_end` (the token
+  it comes before) and its own bytes as span, `subspan` and form, and a
+  C API word row has the same empty token range. `turbo:tokens` and what
+  search indexes are unchanged, a token takes no lemma, tag or arc from
+  a mark, and `FormatDocument` `conllu` writes a row for each mark. A
+  caller that counted `turbo:words` rows, or the rows of the layers
+  anchored to them, now counts the marks too, and a sentence with
+  punctuation is read a second time by its words when a tagging step
+  runs beside the split step (docs/grpc-analysis.md, What a Universal
+  Dependencies head reads) (#4495).
 - `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
   its target with a size weight of 1,000, one sentence boundary, at
   every target; it was twice the target, which left the target with
@@ -1155,8 +1256,290 @@ In what a release holds:
   session's limit, and the device session gauges count each session
   (#3684).
 
+- `turbo-kserve`: a `turbo:gliner` or `turbo:zero-shot-relations` step
+  that finds every encoder session of its GLiNER, GLiNER2 or GLiREL
+  package taken waits in its call's `x-turbo-priority` lane, as an
+  embedding step waits for its model, where it used to wait with no
+  limit. The wait ends with `DEADLINE_EXCEEDED` when the call's
+  deadline passes and stops when the client goes away, and a step that
+  asks while 128 asks already wait fails at once. Such a package now
+  has the `turbo_kserve_model_session_requests_total`,
+  `turbo_kserve_model_queue_wait_seconds` and
+  `turbo_kserve_model_session_hold_seconds` series, and `/metrics` adds
+  `turbo_kserve_model_queue_depth`, the asks waiting in each lane of
+  every model (docs/gliner.md, Sessions and limits in the server;
+  docs/metrics.md) (#4725).
+- `turbo-kserve` refuses to start with `--max-message-bytes`
+  (`TURBO_KSERVE_MAX_MESSAGE_BYTES`) over 2 GiB, the most one protobuf
+  message may be. `--max-stream-bytes` counts the frames of a whole
+  call, each a message of its own, and may still be set past 2 GiB
+  (docs/grpc.md, #4787).
+
+- `turbo-kserve`: an `AnalyzeDocumentProgressive` step whose ask for a
+  session is refused because the model's queue is full now fails with
+  `TURBO_E_BUSY`, the code a unary call refused by the same queue gets,
+  where it reported `TURBO_E_INTERNAL`: the embedding steps,
+  `turbo:sat`, the `turbo-tagger:` head steps, `turbo:rerank`,
+  `turbo:extractive-qa`, `turbo:gliner` and `turbo:zero-shot-relations`.
+  The step's `AnalysisStepFailure` and each layer it could not write
+  carry the new error kind `LAYER_ERROR_KIND_BUSY` (16), and
+  `turbo_kserve_steps_total` counts the step under `TURBO_E_BUSY`. A
+  client generated before this reads the kind as an unknown number. A
+  document graph records such a failure as a new error record, which an
+  older reader refuses (docs/grpc.md, Flags; docs/gliner.md, Sessions
+  and limits in the server). In the library the same holds for an
+  annotator whose encoder run a run gate or session source refuses with
+  `BUSY`: it fails with `Error::Busy`, and `SchemaAnnotator` does too,
+  through the new `ExtractError::Busy` (docs/schema-extract.md, Layers)
+  (#4776).
+
 ### Fixed
 
+- PII: digits of the same length are told apart by layout, length and
+  label (docs/pii.md). A `phone` without `+` has to be grouped as a
+  numbering plan writes it or stand near a phone label, so the end of an
+  IBAN, a mistyped NHS number, an ISBN and a hardware address are no
+  phones; a `card` has to have a length its network issues, so an IMEI is
+  no card. An `imei` takes its label from its sentence
+  (`The IMEI of the phone is ...`), not only from the words right before
+  it. `call`, `contact`, `my number` and the words for a telephone and a
+  payment card in six other languages are labels too, and a labelled card
+  may have any length. On the external documents false phones go from 15 to
+  4 and false cards from 4 to 0, and both `imei` are found.
+- PII: `+44 (0)20 7946 0123` and `+49 (0)30 23125 123` are one `phone`
+  each. The mention used to end after `+44 (0)20 7946`, which left the
+  last digits in a masked text. The zero is part of the mention and not of
+  the normalized number.
+- PII: two phones written one after the other (`202 555 0143 202 555 0187`)
+  are two `phone` mentions, also when the first 13 to 19 digits pass Luhn
+  and used to be a `card`.
+- PII: ten digits grouped 3-3-4 that pass the NHS check are one kind when
+  the sentence says which: `My NHS number is 943 476 5919` is only
+  `uk-nhs` and `Call 333 123 4567` only `phone`. Both used to be both.
+- PII: version and section numbers (`version 1.2.3.4`, `section 3.4.5.6`)
+  are no `ipv4`, unless an IP label is near. On the external documents
+  false `ipv4` go from 3 to 0, and all 10 true ones are still found.
+- PII: digits right after `order`, `booking`, `invoice`, `ticket` or
+  `reference`, or the same word in six other languages, are no `phone` and
+  no `uk-nhs` (`Order 987 654 4321`), unless a phone label is near or
+  only a phone is written that way (`Order: 1-800-555-0199`).
+- PII: a `phone` with no phone word near it is also found in the usual
+  layouts of Australia (`1800 123 456`), Greece (`694 123 4567`,
+  `2310 123456`), India (`9876 543210`), Italy (`339 12 34 567`), Mexico
+  (`998 123 4567`) and Russia (`495 555 0123`), and ten or eleven digits with
+  no separator are one right after a phone word (`Call 2025550143`).
+  `Tel 9434765919` is therefore `phone` and no longer `uk-nhs`. No false
+  phone is added on the evaluation sets.
+- PII: `passport-number` takes its label in German, French, Spanish,
+  Italian, Portuguese and Dutch (`Meine Reisepassnummer ist ...`) and reads
+  the layouts of those countries, such as `C01X00T47`, `12AB34567` and
+  `YA1234567`. Before, only an English label and the layouts of the United
+  States, the United Kingdom and China were known.
+- PII: `street-address` also reads German, Dutch, French, Spanish, Catalan,
+  Portuguese and Italian addresses: `Lindenstraße 5`, `Hauptstr. 12`,
+  `12 rue de la Paix`, `Calle Mayor 15`, `Rua Augusta, 100`. Before, only
+  addresses with an English street word were found. An English name may also
+  stand before its number (`Baker Street 221B`).
+- PII: `us-passport` is reported only when the text next to the passport
+  label names the United States. Other labelled passport numbers get the
+  new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and
+  Java `TurboPiiKind`), with the same severity and masking. A policy,
+  allow list or label rule kept for `us-passport` has to name
+  `passport-number` as well, and a caller's own kind called
+  `passport-number` has to be renamed.
+- PII: the words for a phone, a passport, a payment card and an address are
+  labels in Polish, Swedish, Danish, Norwegian, Finnish and Czech too, in
+  the forms a sentence uses (`Mój numer paszportu to 123456789`,
+  `Passnummeret mitt er ...`, `Číslo mého pasu je ...`). Eight digits after
+  a passport label are a `passport-number` unless they are a date (#5075).
+- PII: a `phone` may have eight or nine digits right after a word for a
+  phone (`Tlf. 22 55 01 23`, `Telefon: 601 555 012`, `Puh. 09 555 0123`).
+  Such a number used to be missed. Where it passes the check of an
+  `fr-siren` or `aba-routing` it stays that kind (#5075).
+- PII: the search for the label of a number takes time in step with the
+  text where thousands of numbers are joined into one word with `_`, `'` or an
+  accent. It grew with the square of such text before, 19 seconds for 80 kB of
+  `021000021'`. What it finds is unchanged (#5075).
+- PII: a mention found with the new labels, streets and numbers of persons can
+  overlap one that the rules found before, where a text had only the one
+  (`736028/5163 22 55 01 23 (Telefon)`, `Kortnummer, CPR: 2105 070761-4285`).
+  The replacers join the two. One with `refusing_overlaps` returns
+  `RewriteError::Overlap` for such a text (#5075).
+- PII: `street-address` finds Swedish, Danish, Norwegian and Finnish streets
+  by their ending (`Storgatan 5`, `Østergade 12`, `Karl Johans gate 22`,
+  `Hämeenkatu 12 A 4`), Polish ones after `ul.`, `al.` or `pl.` (`ul. Długa
+  7 m. 4`), and Czech ones with a postal code or a word for an address
+  (`Václavské náměstí 1, 110 00 Praha`) (#5075). A square written `pl.`
+  needs a sign of an address next to it (`przy pl. Zbawiciela 1`, `Adres
+  zamieszkania:`, a flat or a postal code), because `pl.` is "for example"
+  in Hungarian (`pl. Boeing 747`).
+- On a bundle without a token split head, the part-of-speech (`pos` and
+  `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
+  `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a
+  sentence with its commas and other punctuation, as their heads were
+  trained; they read the search tokens alone, which leave punctuation
+  out, and lists of verbs came out wrong. The layers are still on the
+  tokens, one row a token, and tags, lemmas and trees change. On UD
+  English EWT r2.18 test, over the words that are no punctuation, the
+  parser head of `turbo-en-ewt-deps-modernbert-base-lora16-1` goes from
+  UAS 0.9195 and LAS 0.8882 to 0.9399 and 0.9132, and the heads of
+  `turbo-en-ewt-syntax-modernbert-base-1` go from 0.9020 to 0.9219
+  (universal tags), 0.8944 to 0.9128 (`xpos`), 0.9073 to 0.9243
+  (morphology) and 0.9459 to 0.9501 (lemmas). These steps share one
+  encoder read. Beside an entity, span, relation, coreference or sentence
+  step, which read the tokens as before, the encoder reads the sentences
+  that hold punctuation a second time. `Words::project_dependencies` gives
+  a sentence whose root is a punctuation mark one root token instead of
+  several. A gap between two tokens gives eight marks at most, its first
+  four and its last four (`Words::MAX_GAP_MARKS`), on a bundle with a
+  split head too: each mark is a word a head reads, and the dot leaders
+  of a table of contents or a ruled line, 1,600 marks between two words,
+  cost the parser gigabytes.
+- The place-name step (`turbo-geo:names`, in `default-v1`) no longer takes
+  words, letters and first names for cities: `It was a nice day for
+  reading` gave Nice and Reading, and `20 C` gave Cordoba. A name needs a
+  capital and, in one word, three letters, and a common word or first name
+  needs evidence that it is a place (`in Reading`, `Reading, MA`); see
+  docs/grpc-analysis.md. Names are found before a possessive too (`Oslo's
+  harbour`). In
+  `turbo_geo`, `NameAnnotator::with_policy(NamePolicy::Prose)` and
+  `NameFinder::find_in_prose` do the same, and without them every match is
+  still given.
+- The place-name step no longer takes the place that starts the name of a
+  newspaper, a school, a company or a public body for a place by itself:
+  `The New York Times` gave New York and `Columbia University` gave
+  Columbia (#5074). `New York City` and `Marion County` keep theirs, and
+  the names of teams (`the Chicago Bulls`) still give the place. In a list
+  of fields, a table and before a line that starts a new sentence the place
+  stays, and so does one after `in` when another name follows (`In Detroit
+  Ford Motor Company announced`).
+- The place-name step takes a name right after a title or a first name for a
+  person's, there and wherever else the text has it without evidence of a
+  place: `Lady Warwick`, `Mr. Ogden` and `Jack Lawton` gave the cities of
+  those names, and so did every later `Warwick` (#5074). A place stays
+  after a word that only looks like a title or a first name (`1 Science Dr`
+  and then `Boston, MA`, `Park Lane London`, `Von Hamburg bis Bremen`, `the
+  Sydney Melbourne route`), and so does a city of 500,000 people or more
+  in the text around a title or a first name and its name (`Miss London
+  smiled. London is big.`, `The Hilton Berlin opened. Berlin grows.`). A
+  text that has both for the same city, at one mention or at two, gives it
+  to the person everywhere (`Mr. Jack Oslo came. Oslo left.`), but for
+  *Queen*, *King*, *Lord*, *Prince* and *Princess* before a first name.
+- With `NamePolicy::Prose`, `turbo_geo` gives each place name a score, how
+  often a name that a text uses like it is a place in LitBank, MASC and
+  WNUT 2017 (`NameMatch::score`, and the entity's score of `NameAnnotator`),
+  and `NameFinder::find_in_prose` no longer drops the doubtful ones: the
+  start of an organisation's name (0.19), a person's (0.01), and a word or a
+  first name with nothing that shows a place (0.22 and 0.15). A place has
+  `PLACE_SCORE` (0.80) or more (#5074). `NameAnnotator` still writes the
+  places alone: `GeocodeAnnotator` and `DocumentRegionAnnotator` take every
+  location entity at face value and do not look at its score, so they need
+  names of `PLACE_SCORE` or more. `NameAnnotator::with_both_readings` or
+  `NameAnnotator::with_min_score` asks for the doubtful ones.
+  `NameMatch` is no longer `Eq`, `Ord` and `Hash`.
+- Where a place's name is a part of an organisation's or a person's name,
+  the place-name step reports both (#5074): `Glasgow School of Art` as an
+  `organization` with the location Glasgow, `University of Leeds` with
+  Leeds, `Lord Halifax` as a `person` with Halifax. An organisation has
+  the score 0.77 and a person 0.57, the share of them that the labels of the
+  same texts have with the same words. The step is no name finder: it does
+  not see an organisation or a person without a place in the name.
+  `NameAnnotator` writes them with `with_both_readings`, or with
+  `with_kinds` and a `with_min_score` below theirs, and `NameMatch` has a
+  `kind`.
+- The server's place-name step (`turbo-geo:names`) writes the doubtful names
+  too, each with its score as the entity's `probability`, so `Boston Globe`
+  gives Boston with 0.19 (#5074). A caller that wants the places alone keeps
+  the entities of 0.80 or more. The server's own readers do that: the merge
+  of `turbo-namefind:rule-entities`, concepts, relations, coreference, the
+  search projection, the TSV and CSV formats and the ontology trainer. In
+  the crates, `turbo_analysis_layers::least_entity_score` is the least score
+  of a layer and `Entities::is_below` tests an entity;
+  `ConsensusEntityMerger::with_least_score` and
+  `ZeroShotRelationConfig::min_entity_score` take one, and
+  `relations_with` and `resolve_with` of `turbo-tagger` take it with the
+  entities. The entity lane of `DocumentHeatmap` leaves them out as well.
+  The demo's entity view does not draw a doubtful name, its Analyze view
+  does not mark or list one, and both tell how many there are.
+- The entity tag set `turbo-geo:names` of `NameAnnotator::with_both_readings`
+  and of the server's step has three kinds, `location`, `organization` and
+  `person`, where it had `location` alone (#5074). `Analyzer::run_spliced`
+  refuses to join layers with unequal tag sets, so a document analyzed by an
+  earlier version cannot be the old one of an edit: analyze it again.
+- The place-name step reads more forms that show a place, for the names
+  that are also words or first names: `the city of Denver`, `Denver
+  (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,
+  `Welcome to Dallas`, `They landed at Houston`, and for a name that is no
+  common first name `He went to Shanghai` and `We visited Shanghai`
+  (#5072, #5074). `He visited Leo` and `He visited Castro` give none: Leo
+  is a first name, though the list of common names lacks it, and Castro a
+  family name.
+- A place in the possessive (`London's bridges`, with either apostrophe) has
+  the token it is in (#5074). The word tokenizer makes one token of
+  `London's`, and the place-name step gave `London` the tokens inside its
+  span, which are none. The typed result failed in `RoundTripTypedDocument`,
+  in a debug build of the server the request for it and `InspectDocumentGraph`
+  failed too, and `turbo-tagger:coref` wrote an error in place of its chains.
+  `New York's port` failed in every build after `turbo:normalize:whitespace`:
+  the entity had the token `New`, and an entity went back to the source view
+  only with the span of its tokens. The span is that of the name, as before,
+  and `project_layer` takes an entity that is a part of a token. The
+  coreference head keeps two names inside one token, such as the cities of
+  `Paris-Berlin` over the words of GLiNER, in chains of their own.
+- The place-name step finds places in a line without capitals (`i moved to
+  austin, texas last year`, `my sister lives in new york now`), where a
+  name of one word needs evidence of a place; `in nice weather` and
+  `skills in reading` still give none (#5074). A name made of ordinary
+  words, or that is a phrase of another language, needs evidence there too:
+  `i live in little rock` gives the city, and `sat down by the little rock`
+  and `vive en la paz` give none.
+- The dependency parser takes a sentence of any length, in the gRPC steps
+  and in the native API. Its time and memory grew with the cube of the
+  words: a sentence of 960 words took 2 GB, one of 2,400 stopped the
+  process, and a text without sentence breaks is one sentence. The tree
+  search now holds the scores once, with the same trees as before, and a
+  sentence of more than 640 words is parsed in pieces that end at a
+  punctuation mark where there is one; the roots of the later pieces hang
+  from the first one's root as `parataxis`. `parse_sequences` and
+  `parse_sequences_language` in `turbo::head::run` take the words' text
+  too.
+- Stems of French and Italian words written with an elided article or
+  pronoun (`l'éléphant`, `dell'università`), with either apostrophe, are
+  the stems of the words alone; they kept the elision, so a search for
+  `éléphant` did not find `l'éléphant`. The two languages use the
+  algorithms of Snowball 3.2.1, which also change about 70 of 43,000 other
+  French words (`française` now has the stem of `français`). An index
+  that holds French or Italian stems has to be built again. In both
+  languages `C'était`, `qu'il` and `c'è` are now stopwords, as two
+  stopwords joined by an apostrophe. Every other language keeps its stems
+  and stopwords.
+- docs/pii.md: the evaluation tables give what the tests measure. The
+  mixed set was described with 9 documents and 131 gold mentions and has
+  10 and 147, and the synthetic table counted 40 false mentions where the
+  test found 43. The tests now fail when a table or a count in the
+  document differs from the measurement.
+- hailo: a run of up to 32 rows takes one pass through the model's
+  contexts on a Hailo-8 and two on a Hailo-10H, which encodes each row
+  twice. It took two or more, because HailoRT's scheduler starts on the
+  first frame queued. On a Hailo-8 two rows now take 41% to 46% less time
+  and 32 rows 10% to 19% less. On a Hailo-10H, in a session opened for 64
+  rows as the server opens it, two rows take 4% to 22% less and other sizes
+  from 17% less to 5% more (256 tokens at 16 and 24 rows); in one opened for
+  two, two rows take 29% to 38% less. The two copies of a row on a Hailo-10H
+  now go in separate passes, where most shared one before. With HailoRT 4 the
+  backend sets `HAILO_DISABLE_IDLE_OPT=1` in the process's environment once it
+  finds a device, unless the caller set the variable. While two models made
+  from one HEF are loaded on a device, their runs start on the first frame
+  as before (docs/hailo.md, Rows a run) (#5000).
+- hailo: a frame that fails, times out or is refused on a Hailo device now
+  fails its own run and not the ones after it. Before, the session took no
+  more rows, and once HailoRT had refused a frame every new session of the
+  model failed too. `turbo-kserve` therefore answered 503 for that model
+  until it was restarted. A run that fails now releases the configured
+  model, which brings its frames back, and the next run configures it
+  again. While a Hailo-8 is silent each run on it and each load fails after
+  a second, and the first one after it answers again works (docs/hailo.md,
+  Sessions) (#5022, #5070).
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over
@@ -1233,6 +1616,11 @@ In what a release holds:
   session gauges count their core encoder sessions, and queue depth
   counts documents charged to the device during package work
   (docs/kserve.md, docs/grpc.md) (#2916).
+- A GLiNER package with a HEF opens on a Hailo without `max_seq`: the
+  session takes the HEF's window, and GLiNER packs its windows to that
+  length. The load was refused with `TURBO_E_UNSUPPORTED_OPTION` when the
+  package's own sequence was longer than the HEF's (docs/gliner.md)
+  (#2923).
 - `/metrics` reports `turbo_kserve_device_poisoned_package_sessions`:
   the loaded GLiNER and GLiNER2 core encoder sessions on each device
   whose run lock was poisoned by a run that panicked. Such a session

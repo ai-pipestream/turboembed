@@ -232,7 +232,9 @@ impl Model for Tagger<f32> {
     }
     fn score(&self, dev: &[Example]) -> Result<f64> {
         match self.spec().kind {
-            HeadKind::SentenceBoundary => score_boundary(&self.to_boundary()?, dev),
+            HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 => {
+                score_boundary(&self.to_boundary()?, dev)
+            }
             HeadKind::TokenSplit => score_split(&self.to_splitter()?, dev),
             _ => score(&self.to_token_tagger()?, dev),
         }

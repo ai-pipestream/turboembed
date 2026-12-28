@@ -40,6 +40,7 @@ mod upstream;
 pub mod user;
 
 pub use allow::Allow;
+pub use limits::Limits;
 pub use tls::Tls;
 pub use upstream::{ClientIdentity, UpstreamTls};
 
@@ -50,6 +51,7 @@ const STYLE: &str = include_str!("../../demo/static/style.css");
 #[derive(Clone)]
 struct App {
     channel: Channel,
+    limits: Limits,
     allow: Arc<Allow>,
     gate: Arc<gate::Gate>,
     learn: Arc<learn::Learn>,
@@ -60,9 +62,20 @@ struct App {
     deadline: watch::Receiver<bool>,
 }
 
+impl App {
+    /// Connect calls and uploads use the same per-message limits in both directions.
+    fn grpc(&self) -> tonic::client::Grpc<Channel> {
+        tonic::client::Grpc::new(self.channel.clone())
+            .max_decoding_message_size(self.limits.max_reply_bytes)
+            .max_encoding_message_size(self.limits.max_request_bytes)
+    }
+}
+
 /// How the demo is reached and what it forwards.
 #[derive(Debug, Clone, Default)]
 pub struct Options {
+    /// Message and stream limits, matching the server defaults unless supplied by the embedder.
+    pub limits: Limits,
     /// The methods forwarded.
     pub allow: Allow,
     /// A bearer token every call must carry. Required when the demo
@@ -126,6 +139,7 @@ impl Demo {
             stopping,
             deadline,
             channel: endpoint.connect_lazy(),
+            limits: options.limits,
             allow: Arc::new(options.allow),
             gate: Arc::new(gate),
             learn: Arc::new(learn),

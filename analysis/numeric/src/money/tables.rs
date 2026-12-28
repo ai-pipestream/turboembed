@@ -125,6 +125,14 @@ pub fn is_iso_currency(code: Currency) -> bool {
     ISO_CODES.binary_search(&code.code()).is_ok()
 }
 
+/// The codes a query reads as a currency in lowercase right after an
+/// amount (`500 usd`): codes that are no English word, so `top 10` and
+/// `ron` stay words. Every other code counts only in capitals.
+pub const LOWERCASE_ISO_CODES: [&str; 18] = [
+    "aud", "brl", "chf", "cny", "dkk", "eur", "gbp", "hkd", "inr", "jpy", "krw", "mxn", "nok", "nzd", "sek", "sgd",
+    "usd", "zar",
+];
+
 /// Whether `code` is an ISO 4217 testing (`XTS`) or no-currency (`XXX`)
 /// code. By default [`MoneyExtractor`](super::MoneyExtractor) refuses these
 /// codes as money mentions; [`MoneyExtractor::with_opennlp_parity`](super::MoneyExtractor::with_opennlp_parity)

@@ -10,7 +10,7 @@ use turbo_analysis::{
     Anchor, Annotator, Document, Error, Evidence, EvidenceStep, Execution, Fnv1a, IxRange, Key, Layer, ModelRef, Refs,
     Span, Spans, Support, Tag, TagConcept, TagSet, View,
 };
-use turbo_analysis_embed::EncoderOptions;
+use turbo_analysis_embed::{EncoderOptions, RunFailure};
 use turbo_analysis_layers::{Entities, Sentences, Tokens};
 use turbo_zoo::{Acceptances, UserId, Zoo};
 
@@ -312,22 +312,21 @@ impl BatchDriver for DebertaBatch<'_, '_> {
         let mut mentions = decode_windows(self.model, schema, &windows, scores, &mut self.work)
             .map_err(|detail| self.score_error(detail))?;
         if schema.verify_english_mentions {
-            crate::english_verify::verify(self.model, schema, view, tokens, &mut self.work, &mut mentions)
-                .map_err(GlinerAnnotator::refused)?;
+            crate::english_verify::verify(self.model, schema, view, tokens, &mut self.work, &mut mentions)?;
         }
         let (mut entities, mut decisions) = self.annotator.empty_outputs(view);
         append(tokens, 0, mentions, &mut entities, &mut decisions);
         Ok((entities, decisions))
     }
 
-    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
+    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, RunFailure> {
         // Centered windows propose candidates below the final threshold.
         let threshold = (!self.centered()).then(|| self.annotator.schema.threshold());
         self.model.score_batch_for(packed, &self.annotator.schema, threshold, &mut self.work)
     }
 
-    fn score_error(&mut self, detail: String) -> Error {
-        Error::Annotator { annotator: GlinerAnnotator::ID, detail }
+    fn score_error(&mut self, failure: RunFailure) -> Error {
+        failure.into_error(GlinerAnnotator::ID)
     }
 
     fn is_poisoned(&self) -> bool {
@@ -348,7 +347,7 @@ impl GlinerAnnotator {
         crate::window::pack_windows(model, &self.schema, view, tokens, sentences).map_err(Self::refused)
     }
 
-    fn refused(r: Refusal) -> Error {
+    pub(super) fn refused(r: Refusal) -> Error {
         match r {
             Refusal::Tokens { got } => Error::over_limit(Self::ID, "max_tokens", MAX_TOKENS, got),
             Refusal::Sequence { max, got } => Error::over_limit(Self::ID, "encoder max_sequence", max, got),
@@ -404,7 +403,7 @@ fn decode_windows(
     windows: &[Window],
     scored: Vec<Vec<Candidate>>,
     work: &mut crate::heads::Work,
-) -> Result<Vec<Candidate>, String> {
+) -> Result<Vec<Candidate>, RunFailure> {
     assert_eq!(windows.len(), scored.len(), "one candidate list per window");
     if model.window_policy != crate::hailo_projection::WindowPolicy::Direct && schema.token_windows && windows.len() > 1
     {
@@ -427,18 +426,19 @@ pub(super) fn predict(
     windows: &[Window],
     work: &mut crate::heads::Work,
     selected: Option<&[bool]>,
-) -> Result<Vec<Candidate>, String> {
-    let scored = windows
-        .iter()
-        .enumerate()
-        .map(|(i, w)| {
-            if selected.is_some_and(|s| !s[i]) {
-                Ok(Vec::new())
-            } else {
-                model.score_packed_with_work(&w.packed, schema, work)
-            }
-        })
-        .collect::<Result<_, _>>()?;
+) -> Result<Vec<Candidate>, RunFailure> {
+    let scored =
+        windows
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                if selected.is_some_and(|s| !s[i]) {
+                    Ok(Vec::new())
+                } else {
+                    model.score_window(&w.packed, schema, work)
+                }
+            })
+            .collect::<Result<_, _>>()?;
     decode_windows(model, schema, windows, scored, work)
 }
 

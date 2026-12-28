@@ -6,7 +6,7 @@ use crate::engine::rule::opt_separator;
 use crate::engine::{Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_word, word};
 use crate::value::Value;
 
-use super::super::{ADPOINT, DE, DUR, LRANGE, MODED, RANGE, SHIFT_LENGTH, TRANGE};
+use super::super::{ADPOINT, ART, DE, DUR, LRANGE, MODED, RANGE, SHIFT_LENGTH, TRANGE};
 use super::{en, rr};
 
 /// `más tarde de este mes` is its end; `más tarde de las diez`, after.
@@ -103,9 +103,21 @@ const NO_LESS_SINCE: &[Item] =
     &[word("no"), Item::GluedDash, word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)];
 const MENOS_DE_ANTES: &[Item] =
     &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
+/// `no antes de los próximos 3 días`: from the stretch on, as the query
+/// negates `antes`; `no después de` runs until the stretch's end.
+const NO_ANTES_ART_COUNTED: &[Item] = &[word("no"), word("antes"), node(DE), node(ART), node(RANGE)];
+const NO_DESPUES_ART_COUNTED: &[Item] = &[word("no"), word("despues"), node(DE), node(ART), node(RANGE)];
+
+const NO_A_PARTIR: &[Item] = &[word("no"), word("a"), word("partir"), node(DE), node(ADPOINT)];
+const NO_MAS_TARDE_DE: &[Item] = &[word("no"), word("mas"), word("tarde"), node(DE), node(ADPOINT)];
 
 pub(super) static RULES: &[Rule] = &[
     rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], en::b_before),
+    rr("moded_antes_counted", MODED, &[word("antes"), node(DE), node(RANGE)], en::b_before),
+    rr("moded_antes_art_counted", MODED, &[word("antes"), node(DE), node(ART), node(RANGE)], en::b_before),
+    rr("moded_no_antes", MODED, &[word("no"), word("antes"), node(DE), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_antes_counted", MODED, &[word("no"), word("antes"), node(DE), node(RANGE)], en::b_negated_before),
+    rr("moded_no_antes_art_counted", MODED, NO_ANTES_ART_COUNTED, en::b_negated_before),
     rr("moded_anterior", MODED, &[word("anterior"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_anterior_a", MODED, &[word("anterior"), word("a"), node(ADPOINT)], en::b_before),
     rr("moded_hasta", MODED, &[word("hasta"), node(ADPOINT)], en::b_before),
@@ -118,6 +130,11 @@ pub(super) static RULES: &[Rule] = &[
     // Include the shifted day itself for `no menos de`.
     rr("moded_no_less_after", MODED, NO_LESS_AFTER, en::b_no_less_after),
     rr("moded_despues", MODED, &[word("despues"), node(DE), node(ADPOINT)], en::b_after),
+    rr("moded_despues_counted", MODED, &[word("despues"), node(DE), node(RANGE)], en::b_after),
+    rr("moded_despues_art_counted", MODED, &[word("despues"), node(DE), node(ART), node(RANGE)], en::b_after),
+    rr("moded_no_despues", MODED, &[word("no"), word("despues"), node(DE), node(ADPOINT)], en::b_negated_after),
+    rr("moded_no_despues_counted", MODED, &[word("no"), word("despues"), node(DE), node(RANGE)], en::b_negated_after),
+    rr("moded_no_despues_art_counted", MODED, NO_DESPUES_ART_COUNTED, en::b_negated_after),
     // `más de 3 días después de hoy` bounds the day it lands on, and
     // `menos de 3 días después de hoy` is the days between the point and
     // the moved day, as in English, so `más de 3 días después` does not
@@ -191,6 +208,22 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_mas_tarde_que", MODED, &[word("mas"), word("tarde"), word("que"), node(ADPOINT)], en::b_after),
     rr("moded_desde", MODED, &[word("desde"), node(ADPOINT)], en::b_since),
     rr("moded_a_partir", MODED, &[word("a"), word("partir"), node(DE), node(ADPOINT)], en::b_since),
+    // The negated cues say in a document what the query reads in them.
+    rr("moded_no_desde", MODED, &[word("no"), word("desde"), node(ADPOINT)], en::b_negated_since),
+    rr("moded_no_a_partir", MODED, NO_A_PARTIR, en::b_negated_since),
+    rr("moded_no_hasta", MODED, &[word("no"), word("hasta"), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_mas_tarde_de", MODED, NO_MAS_TARDE_DE, en::b_negated_after),
+    rr("moded_no_posterior", MODED, &[word("no"), word("posterior"), node(DE), node(ADPOINT)], en::b_negated_after),
+    rr("moded_no_posterior_a", MODED, &[word("no"), word("posterior"), word("a"), node(ADPOINT)], en::b_negated_after),
+    rr(
+        "moded_no_posterior_al",
+        MODED,
+        &[word("no"), word("posterior"), word("al"), node(ADPOINT)],
+        en::b_negated_after,
+    ),
+    rr("moded_no_anterior", MODED, &[word("no"), word("anterior"), node(DE), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_anterior_a", MODED, &[word("no"), word("anterior"), word("a"), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_anterior_al", MODED, &[word("no"), word("anterior"), word("al"), node(ADPOINT)], en::b_negated_before),
     rr("moded_tan_pronto", MODED, &[word("tan"), word("pronto"), word("como"), node(ADPOINT)], en::b_since),
     rr(
         "moded_tan_temprano",

@@ -35,7 +35,7 @@ pub(super) fn score(
     windows: &[Window],
     work: &mut Work,
     scored: Vec<Vec<Candidate>>,
-) -> Result<Vec<Candidate>, String> {
+) -> Result<Vec<Candidate>, turbo_analysis_embed::RunFailure> {
     let Some(first) = windows.first() else { return Ok(vec![]) };
     let mut prefix = first.packed.clone();
     prefix.ids.truncate(prefix.words[0]);
@@ -105,7 +105,7 @@ pub(super) fn score(
             p.ids.extend_from_slice(word);
         }
         p.ids.push(model.config().eos_token);
-        for mut c in model.score_packed_with_work(&p, schema, work)? {
+        for mut c in model.score_window(&p, schema, work)? {
             if targets.contains(&(c.start, c.end)) {
                 c.start += left;
                 c.end += left;

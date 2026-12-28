@@ -33,8 +33,9 @@ fn banded_fixture(name: &str, lookahead: u32) -> Fixture {
 }
 
 /// Each backend of BANDED this machine lists, the CPU always, failing
-/// where one is in this build and lists no device (unless
-/// TURBO_TEST_REQUIRE_<BACKEND>=0 lets it skip), with the
+/// where one is in this build and lists no device, or Level Zero lists a
+/// GPU without 2D block reads first (unless TURBO_TEST_REQUIRE_<BACKEND>=0
+/// lets it skip; no other refusal does), with the
 /// precisions to run it at and the largest difference allowed at each:
 /// the CPU at its default, a device at MODEL (F32) and FASTEST (F16 where
 /// the model's widths allow it, docs/levelzero.md).
@@ -43,8 +44,8 @@ fn banded_devices() -> Vec<(&'static str, u32, f64)> {
     assert_eq!(unsafe { turbo_runtime_create(std::ptr::null(), &mut rt, &mut new_error()) }, 0);
     let mut out = vec![("cpu", TURBO_PRECISION_MODEL, 1e-5)];
     for b in BANDED.into_iter().filter(|&b| b != "cpu") {
-        if first_of(rt, b).is_none() {
-            skip_without_a_device(b);
+        if let Err(why) = first_runnable(rt, b) {
+            skip_without_a_device(b, &why);
             continue;
         }
         out.extend([(b, TURBO_PRECISION_MODEL, 1e-5), (b, TURBO_PRECISION_FASTEST, 5e-3)]);
@@ -53,16 +54,17 @@ fn banded_devices() -> Vec<(&'static str, u32, f64)> {
     out
 }
 
-/// What a test does where backend `b` lists no device: it fails if `b` is
-/// in this build, unless TURBO_TEST_REQUIRE_<BACKEND>=0 lets it skip, and
-/// a test that goes on without the device says so.
-fn skip_without_a_device(b: &str) {
+/// What a test does where backend `b` has no device that can run it, as
+/// `why` says: it fails if `b` is in this build, unless
+/// TURBO_TEST_REQUIRE_<BACKEND>=0 lets it skip, and a test that goes on
+/// without the device says so.
+fn skip_without_a_device(b: &str, why: &str) {
     assert!(
         !linked(b) || turbo_pins::device_skip_allowed(b),
-        "the {b} backend is in this build and lists no device; TURBO_TEST_REQUIRE_{}=0 lets the test skip",
+        "the {b} backend is in this build: {why}; TURBO_TEST_REQUIRE_{}=0 lets the test skip",
         b.to_uppercase()
     );
-    println!("{b}: skipped: no device");
+    println!("{b}: skipped: {why}");
 }
 
 /// A session on `backend` at `precision` over the fixture.
@@ -281,7 +283,7 @@ fn a_banded_artifact_is_skipped_unread_where_attention_takes_no_band() {
     let present = first_of(rt, b).is_some();
     unsafe { turbo_runtime_release(rt) };
     if !present {
-        return skip_without_a_device(b);
+        return skip_without_a_device(b, &format!("the {b} backend lists no device"));
     }
     let e = f.load_on(|rt| first_of(rt, b).unwrap()).err().unwrap();
     assert!(e.is(BUNDLE_NO_ARTIFACT, &first), "{e:?}");

@@ -1,7 +1,7 @@
 """The tensors a cut model may leave unused (#1607), on the key shapes of
 bare and masked-LM ModernBERT and of BERT checkpoints; no torch needed.
 
-    python3 -m unittest discover -s bundle/reference -p 'test_*.py'
+    python3 -m unittest discover -s bundle/reference -p test_cut.py
 """
 
 import unittest

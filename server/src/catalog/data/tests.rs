@@ -14,6 +14,39 @@ fn scratch(name: &str) -> Scratch {
     dir
 }
 
+#[cfg(feature = "full")]
+#[test]
+fn catalog_data_read_only_refuses_recipe_upstream_on_a_miss() {
+    use crate::catalog::Catalog;
+    use crate::catalog::by_id::{ById, UPSTREAM_FILE_CAP};
+
+    struct NoRequests;
+    impl Transport for NoRequests {
+        fn get(&self, _: &Url, _: u64) -> Result<Vec<u8>, String> {
+            panic!("a read-only data directory must not fetch upstream")
+        }
+    }
+
+    let (home, dir) = (scratch("recipe-home"), scratch("recipe-read-only"));
+    // Exercise the result of a failed write probe even when running as root.
+    let data = DataDir { root: dir.to_path_buf(), writable: false };
+    let catalog = Catalog::on_data(home.to_path_buf(), turbo_zoo::Index::builtin(), Arc::new(NoRequests), data);
+    let by = ById {
+        catalog: &catalog,
+        recipes: turbo_bundle::catalogue::MODELS,
+        upstream: &NoRequests,
+        user: None,
+        accept_terms: false,
+        upstream_cap: UPSTREAM_FILE_CAP,
+    };
+    let err = by.resolve("minishlab/potion-code-16M").unwrap_err();
+    let reason = format!(
+        "the data directory {} is read-only, so this server serves only the files it already holds",
+        dir.display()
+    );
+    assert!(err.contains(&reason), "{err}");
+}
+
 #[test]
 fn probe_passes_over_a_stale_probe_file() {
     let dir = scratch("probe");

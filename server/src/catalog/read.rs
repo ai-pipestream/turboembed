@@ -59,16 +59,21 @@ pub(super) fn resolve(
     id: &str,
 ) -> Result<(CatalogEntry, String), Status> {
     let want = sha256(1, sha)?;
-    let candidates = match id {
-        "" => catalog.index.list(),
-        id => std::slice::from_ref(catalog.index.get(id).map_err(zoo_status)?),
+    let found = if id.is_empty() {
+        catalog
+            .index
+            .latest()
+            .iter()
+            .chain(catalog.index.all_revisions())
+            .find_map(|a| a.files.iter().find(|f| f.sha256 == want).map(|f| (a, f)))
+    } else {
+        let a = catalog.index.get(id).map_err(zoo_status)?;
+        a.files.iter().find(|f| f.sha256 == want).map(|f| (a, f))
     };
-    let (a, f) = candidates
-        .iter()
-        .find_map(|a| a.files.iter().find(|f| f.sha256 == want).map(|f| (a, f)))
-        .ok_or_else(|| not_found(format!("the index pins no file at SHA-256 {want}")))?;
+    let (a, f) = found.ok_or_else(|| not_found(format!("the index pins no file at SHA-256 {want}")))?;
     let path = f.path.as_str().to_owned();
-    Ok((describe(catalog, user, a.id.as_str())?, path))
+    let target = a.reference().to_string();
+    Ok((describe(catalog, user, &target)?, path))
 }
 
 /// Admits the read, then streams the file: the catalog file first, then
@@ -129,12 +134,13 @@ fn open(
             format!("{id}/{path}: the server's index pins SHA-256 {}, the request {pin}", f.sha256),
         )));
     }
-    let local = catalog.cache().join(a.id.as_str()).join(f.path.as_str());
+    let local = catalog.cache().join(a.cache_dir_name().as_ref()).join(f.path.as_str());
     let installed = || fs::symlink_metadata(&local).is_ok_and(|m| m.is_file() && m.len() == f.size);
     if !installed()
         && let Some(through) = through
     {
-        through::fetch(catalog, user, a.id.as_str(), through)?;
+        let target = a.reference().to_string();
+        through::fetch(catalog, user, &target, through)?;
     }
     if !installed() {
         return Err(plain(Failure::new(

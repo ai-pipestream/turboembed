@@ -1,11 +1,8 @@
 //! A number beside a sign the money reader reads
-//! ([`turbo_numeric::money::DEFAULT_SYMBOLS`]: `$`, `€`, `£`, `¥`, `₹`,
-//! `₩`, `₽`, `₺`, `₪`, `฿`, `₫`) is a price and never the whole part of a
-//! following fractional length. Those eleven are the Unicode `Sc` signs
-//! the money reader maps to a currency; other `Sc` signs (`¢`, `₦`)
-//! price nothing. Suffix prices (`5$`, `5€`) stay separate the same way,
-//! while a bare number (`5 ½ hour ago`) still reads as a mixed-number
-//! length.
+//! ([`turbo_numeric::money::DEFAULT_SYMBOLS`], the eleven `Sc` signs it maps
+//! to a currency) is a price and never the whole part of a following spaced
+//! fractional length; other `Sc` signs (`¢`, `₦`) price nothing. A glyph
+//! glued to the number (`$5½`) is part of it and stays with the length.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -108,21 +105,38 @@ fn currency_prefix_and_suffix_keep_price_separate_in_spanish_and_dutch() {
 }
 
 #[test]
-fn bare_mixed_number_without_currency_still_reads_five_and_a_half_hours() {
+fn a_mixed_number_reads_five_and_a_half_hours_with_or_without_a_price_sign() {
     let five_half_ago = (Some(local("2026-07-13T18:30:00")), Some(local("2026-07-13T19:30:00")));
     for lang in ["en", "es", "nl"] {
         let a = analyzer(lang);
-        for query in ["5 ½ hour ago", "5 1/2 hour ago"] {
+        for query in ["5 ½ hour ago", "5 1/2 hour ago", "5½ hour ago"] {
             let (got, free) = kinds(&a, query);
             let want = vec![Kind::Temporal(query.into(), QueryComparisonOp::Range, five_half_ago.0, five_half_ago.1)];
             assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
         }
+        // A glyph glued to a priced whole is part of its number: the
+        // numeric money scan reads no vulgar fraction, and the grammar
+        // money reading of `$5½` as 5.5 yields to the length here.
+        for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
+            let query = format!("{sign}5½ hour ago");
+            let (got, free) = kinds(&a, &query);
+            let want =
+                vec![Kind::Temporal("5½ hour ago".into(), QueryComparisonOp::Range, five_half_ago.0, five_half_ago.1)];
+            assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+        }
+        let (got, free) = kinds(&a, "$5¾ hour ago");
+        let want = vec![Kind::Temporal(
+            "5¾ hour ago".into(),
+            QueryComparisonOp::Range,
+            Some(local("2026-07-13T18:15:00")),
+            Some(local("2026-07-13T19:15:00")),
+        )];
+        assert_eq!((got, free), (want, String::new()), "{lang} three quarters");
     }
 }
 
-/// A currency sign glued after a date or a clock opens the next amount
-/// (`7/4/2026€20`): it is no price sign of the number before it, so the
-/// date and the clock keep the reading they have beside a spaced price.
+/// A sign glued after a date or a clock opens the next amount (`7/4/2026€20`):
+/// the date and the clock keep the reading they have beside a spaced price.
 #[test]
 fn a_sign_that_opens_the_next_amount_leaves_the_time_before_it() {
     let a = analyzer("en");
@@ -177,9 +191,8 @@ fn every_sign_the_money_reader_reads_is_a_price_sign() {
     }
 }
 
-/// A sign the money reader does not read (`¢`, `₦`, `₱`, the fullwidth
-/// dollar) is no price sign: no price would take the number's place, so
-/// it stays the whole part of the length.
+/// A sign the money reader does not read (`¢`, `₦`, `₱`, the fullwidth dollar)
+/// is no price sign, so the number stays the whole part of the length.
 #[test]
 fn a_sign_the_money_reader_does_not_read_leaves_the_length_whole() {
     let five_half_ago = (Some(local("2026-07-13T18:30:00")), Some(local("2026-07-13T19:30:00")));
@@ -200,9 +213,8 @@ fn a_sign_the_money_reader_does_not_read_leaves_the_length_whole() {
     }
 }
 
-/// A sign right after a year, a date or a clock (`2024€`, `1/2€`,
-/// `10:30€`) is no price sign of it: the year, date or clock keeps the
-/// reading it has on its own.
+/// A sign right after a year, a date or a clock (`2024€`, `1/2€`, `10:30€`)
+/// is no price sign of it: the year, date or clock keeps its own reading.
 #[test]
 fn a_sign_after_a_year_date_or_clock_keeps_its_reading() {
     let year = (Some(local("2024-01-01T00:00:00")), Some(local("2025-01-01T00:00:00")));
@@ -232,9 +244,8 @@ fn a_sign_after_a_year_date_or_clock_keeps_its_reading() {
     }
 }
 
-/// A sign after a decimal amount prices it (`12.5€`, `5,50€`), and the
-/// clock after the price reads; a Dutch day and month joined by a dash
-/// (`5-10€`) stays the date.
+/// A sign after a decimal amount prices it (`12.5€`, `5,50€`); a Dutch day
+/// and month joined by a dash (`5-10€`) stays the date.
 #[test]
 fn a_sign_after_a_decimal_amount_prices_it_and_a_dutch_date_stays() {
     let three_pm = (Some(15 * 3600), Some(16 * 3600));
@@ -253,10 +264,9 @@ fn a_sign_after_a_decimal_amount_prices_it_and_a_dutch_date_stays() {
     assert_eq!((got, free), (want, String::new()));
 }
 
-/// A sign glued before a clock or a date (`€3pm`, `€10:30`, `€1/2/2026`,
-/// `€2.1.2026`) is no price sign of it: the clock or date keeps its
-/// reading without splitting off a partial price, while a bare four-digit
-/// or scaled amount (`€2024`, `€5m`) stays money.
+/// A sign glued before a clock or a date (`€3pm`, `€10:30`, `€1/2/2026`) is
+/// no price sign of it: it keeps its reading, while a bare four-digit or
+/// scaled amount (`€2024`, `€5m`) stays money.
 #[test]
 fn a_sign_before_a_date_or_clock_keeps_its_reading_while_a_bare_amount_stays_money() {
     let three_pm = (Some(15 * 3600), Some(16 * 3600));
@@ -292,9 +302,8 @@ fn a_sign_before_a_date_or_clock_keeps_its_reading_while_a_bare_amount_stays_mon
     }
 }
 
-/// Across one line break a bare whole number still joins the fraction
-/// after it, while a priced number stays apart; a paragraph break splits
-/// even a bare whole number from the fraction.
+/// Across one line break a bare whole still joins its fraction and a priced
+/// number stays apart; a paragraph break splits even a bare whole.
 #[test]
 fn line_and_paragraph_breaks_between_price_or_whole_and_fraction() {
     let half_ago = (Some(local("2026-07-13T23:30:00")), Some(local("2026-07-14T00:30:00")));
@@ -368,9 +377,8 @@ fn year_month_and_prefixed_ranges_are_not_partial_prices() {
     }
 }
 
-/// A sign after a bare year outside 1900..=2099 (`1492€`, `2100$`) is
-/// no price sign of it either: the grammars read four-digit years from
-/// 1000 to 2999, so each keeps the year reading it has on its own.
+/// A sign after a bare year outside 1900..=2099 (`1492€`, `2100$`) is no price
+/// sign either: the grammars read years from 1000 to 2999.
 #[test]
 fn a_sign_after_a_year_outside_1900_to_2099_keeps_its_year() {
     for lang in ["en", "es", "nl"] {
@@ -388,9 +396,8 @@ fn a_sign_after_a_year_outside_1900_to_2099_keeps_its_year() {
     }
 }
 
-/// A grouped prefix amount with two group marks (`€1,000,000`,
-/// `€1.000.000`) is one amount the money reader reads, so the price and
-/// the half hour after it stay apart for every price sign.
+/// A grouped prefix amount with two group marks (`€1,000,000`, `€1.000.000`)
+/// is one amount, so the price and the half hour after it stay apart.
 #[test]
 fn grouped_prefix_amounts_with_two_group_marks_stay_prices() {
     let half_ago = (Some(local("2026-07-13T23:30:00")), Some(local("2026-07-14T00:30:00")));
@@ -425,10 +432,8 @@ fn grouped_prefix_amounts_with_two_group_marks_stay_prices() {
     }
 }
 
-/// The price signs are exactly the `Sc` symbols the money reader maps
-/// to a currency. Every one of them has Unicode general category `Sc`,
-/// and `Sc` signs it does not read price nothing (covered by
-/// `a_sign_the_money_reader_does_not_read_leaves_the_length_whole`).
+/// The price signs are exactly the `Sc` symbols the money reader maps to a
+/// currency; `Sc` signs it does not read price nothing.
 #[test]
 fn price_signs_are_the_money_readers_sc_symbols() {
     for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
@@ -586,12 +591,8 @@ fn suffix_currency_signs_keep_leading_zero_hhmm_clocks() {
             for (digits, seconds) in [("0000", 0), ("0600", 21_600), ("0730", 27_000), ("0959", 35_940)] {
                 let query = format!("{digits}{sign}");
                 let (got, free) = kinds(&a, &query);
-                let want = vec![Kind::Temporal(
-                    digits.to_string(),
-                    QueryComparisonOp::Range,
-                    Some(seconds),
-                    Some(seconds + 60),
-                )];
+                let want =
+                    vec![Kind::Temporal(digits.into(), QueryComparisonOp::Range, Some(seconds), Some(seconds + 60))];
                 assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
             }
         }

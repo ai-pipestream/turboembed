@@ -196,6 +196,7 @@ async fn main() -> ExitCode {
         eprintln!("turbo-kserve-demo: the token crosses the network in the clear; use --tls-cert and --tls-key");
     }
     let options = Options {
+        limits: Default::default(),
         allow,
         token,
         origins: args.origins,

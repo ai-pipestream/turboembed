@@ -112,7 +112,7 @@ the run.
 
 The tokenizer is exposed through the same header (`encode`,
 `encode_pair`, `encode_spans`, `decode`, `count`). WordPiece, Unigram,
-byte-level BPE (GPT-2, Llama 3 and Qwen2 pre-tokenizer patterns) and
+byte-level BPE (GPT-2, Llama 3, Qwen2 and GPT-OSS pre-tokenizer patterns) and
 SentencePiece `.model` files are implemented in the library and checked
 against reference token ids ([tokenizer.md](docs/tokenizer.md)).
 
@@ -171,8 +171,9 @@ GLiREL and POS tagger checkpoints ([bundle.md](docs/bundle.md),
 Recipes in `bundle/recipes/`: embedding encoders all-MiniLM-L6-v2 (with
 static and NPU variants), bge-small-en-v1.5 and bge-base-en-v1.5 (with
 Hailo variants, and a static bge-base), bge-large-en-v1.5, bge-m3 (512
-and 8192 tokens), granite-embedding-30m-english and
-nomic-embed-text-v1.5; the token vector model colbertv2 and the sparse
+and 8192 tokens), granite-embedding-30m-english,
+granite-embedding-small-english-r2, granite-embedding-97m-multilingual-r2
+and nomic-embed-text-v1.5; the token vector model colbertv2 and the sparse
 opensearch-neural-sparse-encoding-v1; the rerankers bge-reranker-base
 and ms-marco-MiniLM-L6-v2; dslim/bert-base-NER, nli-MiniLM2-L6-H768 and
 roberta-base-squad2; the base encoders modernbert-base and
@@ -303,6 +304,7 @@ these services on one port ([grpc.md](docs/grpc.md),
 | `turbo.training.v1.TurboCatalogService` | `server/proto/turbo_training.proto` | the model zoo catalog, installed models, licence acceptance and streamed installs ([grpc-catalog.md](docs/grpc-catalog.md)) |
 | `turbo.training.v1.TurboTrainingService` | `server/proto/turbo_training.proto` | static models distilled from a served encoder and served once sealed, and classical components trained from streamed samples ([grpc-training.md](docs/grpc-training.md)) |
 | `turbo.vocabulary.v1.TurboVocabularyService` | `server/proto/turbo_vocabulary.proto` | dictionary import, corpus vocabulary learning and download ([grpc-vocabulary.md](docs/grpc-vocabulary.md)) |
+| `turbo.ontology.v1.TurboOntologyTrainerService` | `server/proto/turbo_ontology.proto` | vocabulary evidence captured from analyzed documents, and SKOS ontology revisions with concept embeddings trained over it ([entity-graph.md](docs/entity-graph.md)) |
 | `grpc.health.v1.Health` | `server/proto/health.proto` | standard gRPC health checks |
 
 With `--sink-endpoint`, the server is a client of
@@ -311,9 +313,10 @@ streams every document an analysis stream completes to the sink at that
 address through a bounded queue (`--sink-queue-items`,
 `--sink-queue-bytes`), with `--sink-documents` the complete graph of
 every progressive analysis too, and with `--sink-typed-offsets` each
-graph's typed projection. The receiving side of that service is in the
-`turbo-kserve` library for programs that embed the server and want to
-accept documents themselves; the `turbo-kserve` binary does not serve it
+graph's typed projection. With `--ontology-trainer-sink` the server
+serves that sink itself and captures vocabulary evidence from what
+arrives. The `turbo-kserve` library serves it for programs that embed the
+server and want to accept documents themselves
 ([grpc-sink.md](docs/grpc-sink.md)).
 
 Calls that change server state (bundle loading and unloading, index
@@ -387,6 +390,12 @@ Docker and need the reference image built first
 cargo run --release -p turbo-bundle -- make \
     minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M
 cargo build --release -p turbo-kserve             # add --features cuda for CUDA
+```
+
+Start the server. It prints `turbo-kserve: ready` once the bundle is
+loaded:
+
+```sh
 target/release/turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```
@@ -425,12 +434,21 @@ cargo test --workspace --exclude turbo
 CARGO_TARGET_DIR=target/core cargo test -p turbo
 ```
 
+These builds carry no debug data, which would make each test program
+about ten times larger. To step through one in a debugger, set
+`CARGO_PROFILE_DEV_DEBUG=2` for that build.
+
 ## Releases
 
 A `v<version>` tag on main builds five binary archives, a proto archive
 and generated client stubs, and publishes them as one GitHub release,
 each with its SHA-256 sum ([release.md](docs/release.md),
-[setup/release-archive.md](docs/setup/release-archive.md)):
+[setup/release-archive.md](docs/setup/release-archive.md)). The release
+also carries `SHA256SUMS` over every asset, their signed build
+provenance, and `install.sh` and `install.ps1`, which check an archive
+against the manifest and, where the GitHub CLI is installed, its
+provenance before they unpack it
+([setup/verify-downloads.md](docs/setup/verify-downloads.md)):
 
 | Archive | Backends | Contents |
 |---|---|---|
@@ -450,11 +468,13 @@ group); `docs/setup/intel-npu.md` has both. Without them the archive
 still runs on CPU.
 
 The release also carries the generated Java gRPC stubs
-(`ai.pipestream:turboembed-grpc`, a jar, sources jar and pom) and the
-Python stub wheel (`turboembed-proto`). The same tag pushes two server
-images to GHCR, `ghcr.io/ai-pipestream/turbo-kserve:<version>` (CPU,
-amd64 and arm64) and `:<version>-cuda` (CPU and CUDA, amd64)
-([release.md](docs/release.md), Images).
+(`ai.pipestream:turboembed-grpc`, a jar, sources jar and pom), the
+Python stub wheel (`turboembed-proto`) and the Python client library
+(`turboembed`); the two wheels are on PyPI as well. The same tag
+pushes two server images to GHCR,
+`ghcr.io/ai-pipestream/turbo-kserve:<version>` (CPU, amd64 and arm64)
+and `:<version>-cuda` (CPU and CUDA, amd64) ([release.md](docs/release.md),
+Images).
 
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md), and
 what a release may change is under Versions and compatibility in
@@ -516,8 +536,13 @@ The rules every change follows are in [AGENTS.md](AGENTS.md). Among
 them: no regex crate (pattern work goes through `turbo-matcher`), no
 external NLP dependencies, every Rust file at most 600 lines, model
 settings in the bundle rather than in code, and no result called working
-until it has run on the real device. Pull requests run formatting, Clippy, tree
-checks and Windows lint. CI tests the crates that own the changed files
+until it has run on the real device. A reviewed, green pull request
+merges straight into main; work that still needs testing together goes
+through the `develop` branch. A pull request into `develop`, draft or ready, runs only
+a compile check (`.github/workflows/compile.yml`); each push to `develop`
+runs the full suite below (`.github/workflows/develop.yml`). A ready pull
+request into main runs formatting, Clippy, tree checks and Windows lint,
+and a draft into main runs nothing. CI tests the crates that own the changed files
 and their affected consumers, including eligible doctests. It also runs
 the relevant feature, client and backend tests. Shared fixtures, workspace configuration and unclassified
 paths select the full set of Rust packages. The merge queue runs the
@@ -542,7 +567,7 @@ pages below are the reference.
 | Library and backends | [embeddings.md](docs/embeddings.md), [cpu.md](docs/cpu.md), [cuda.md](docs/cuda.md), [levelzero.md](docs/levelzero.md), [npu.md](docs/npu.md), [metal.md](docs/metal.md), [hailo.md](docs/hailo.md), [autotune.md](docs/autotune.md), [conformance.md](docs/conformance.md) |
 | Tasks and models | [reranking.md](docs/reranking.md), [extractive-qa.md](docs/extractive-qa.md), [static.md](docs/static.md), [deberta.md](docs/deberta.md), [tokenizer.md](docs/tokenizer.md) |
 | Bundles, zoo and benchmarks | [bundle.md](docs/bundle.md), [zoo.md](docs/zoo.md), [zoo-container.md](docs/zoo-container.md), [licences.md](docs/licences.md), [benchmarks.md](docs/benchmarks.md), [reference-inventory.md](docs/reference-inventory.md) |
-| Setup | [setup/README.md](docs/setup/README.md), [setup/cpu.md](docs/setup/cpu.md), [setup/cuda.md](docs/setup/cuda.md), [setup/intel-gpu.md](docs/setup/intel-gpu.md), [setup/intel-npu.md](docs/setup/intel-npu.md), [setup/apple-metal.md](docs/setup/apple-metal.md), [setup/hailo-8.md](docs/setup/hailo-8.md), [setup/hailo-10h.md](docs/setup/hailo-10h.md), [setup/bundles.md](docs/setup/bundles.md), [setup/release-archive.md](docs/setup/release-archive.md) |
+| Setup | [setup/README.md](docs/setup/README.md), [setup/cpu.md](docs/setup/cpu.md), [setup/cuda.md](docs/setup/cuda.md), [setup/intel-gpu.md](docs/setup/intel-gpu.md), [setup/intel-npu.md](docs/setup/intel-npu.md), [setup/apple-metal.md](docs/setup/apple-metal.md), [setup/hailo-8.md](docs/setup/hailo-8.md), [setup/hailo-10h.md](docs/setup/hailo-10h.md), [setup/bundles.md](docs/setup/bundles.md), [setup/release-archive.md](docs/setup/release-archive.md), [setup/verify-downloads.md](docs/setup/verify-downloads.md) |
 | Analysis model and text | [analysis.md](docs/analysis.md), [normalizers.md](docs/normalizers.md), [normalization-xray.md](docs/normalization-xray.md), [text-quality.md](docs/text-quality.md), [whitespace.md](docs/whitespace.md), [codepoint-lowercase.md](docs/codepoint-lowercase.md) |
 | Structure and segmentation | [tables.md](docs/tables.md), [structure-projection.md](docs/structure-projection.md), [structure-conformance.md](docs/structure-conformance.md), [segmentation.md](docs/segmentation.md), [lattice-prebuilt.md](docs/lattice-prebuilt.md), [unigram-chinese.md](docs/unigram-chinese.md), [langdetect.md](docs/langdetect.md) |
 | Syntax, entities and categorization | [liblinear.md](docs/liblinear.md), [crf-namefinder.md](docs/crf-namefinder.md), [dependency-parser.md](docs/dependency-parser.md), [feedforward-dependency-parser.md](docs/feedforward-dependency-parser.md), [doccat.md](docs/doccat.md), [sentiment.md](docs/sentiment.md), [coref.md](docs/coref.md) |

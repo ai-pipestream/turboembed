@@ -8,7 +8,7 @@
 //! served-models cap, and a model's series leave with its unload.
 
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::expo::{Expo, Kind, escaped};
 use super::hist::{BatchHist, LatencyHist};
@@ -66,6 +66,20 @@ struct Series {
     rows: BatchHist,
     /// The calls joined in each batch the model's batcher formed.
     joined: BatchHist,
+    /// Whether the last forward pass of a call succeeded, `None` when none
+    /// ran since the server's own. No series: the server's own passes start
+    /// from it (`state/down.rs`).
+    last_pass: Option<bool>,
+    /// When the last forward pass of a call ended.
+    last_end: Option<Instant>,
+}
+
+impl Series {
+    /// A call's forward pass ended, and succeeded or not.
+    fn ended(&mut self, ok: bool) {
+        self.last_pass = Some(ok);
+        self.last_end = Some(Instant::now());
+    }
 }
 
 /// One served model's series.
@@ -103,9 +117,18 @@ impl ModelMetrics {
         self.with(|s| s.asks[lane as usize][outcome] += 1);
     }
 
-    /// A session went back to its pool after `held`.
-    pub(crate) fn released(&self, held: Duration) {
-        self.with(|s| s.hold.observe(held.as_secs_f64()));
+    /// The session granted at `granted` went back to its pool. When no
+    /// forward pass of the model has ended since, the call that had it got
+    /// to none. A device can fail before one starts, as it takes the inputs
+    /// or makes the session larger, so the call counts as one whose pass
+    /// failed.
+    pub(crate) fn released(&self, granted: Instant) {
+        self.with(|s| {
+            s.hold.observe(granted.elapsed().as_secs_f64());
+            if s.last_end.is_none_or(|end| end < granted) {
+                s.last_pass = Some(false);
+            }
+        });
     }
 
     /// The model's batcher formed a batch of `calls` calls
@@ -120,18 +143,50 @@ impl ModelMetrics {
         self.with(|s| {
             s.device.observe(device.as_secs_f64());
             s.run_failures += u64::from(!ok);
+            s.ended(ok);
             if rows > 0 {
                 s.rows.observe(rows);
             }
         });
     }
+
+    /// A forward pass that the analysis library ran for a call, which no
+    /// series times or counts, succeeded or not.
+    pub(crate) fn encoder_ran(&self, ok: bool) {
+        self.with(|s| s.ended(ok));
+    }
+
+    /// Whether the last forward pass of a call succeeded, `None` when none
+    /// ran since the server's own.
+    pub(crate) fn last_pass(&self) -> Option<bool> {
+        self.with(|s| s.last_pass)
+    }
+
+    /// Forgets the last forward pass: the server's own one follows it.
+    pub(crate) fn forget_last_pass(&self) {
+        self.with(|s| s.last_pass = None);
+    }
+}
+
+/// One served model at a scrape: its name, its series, and the asks
+/// waiting in its interactive and bulk lanes right now.
+pub(super) struct Scraped {
+    pub(super) name: String,
+    series: std::sync::Arc<ModelMetrics>,
+    waiting: (usize, usize),
+}
+
+impl Scraped {
+    pub(super) fn new(name: &str, series: &std::sync::Arc<ModelMetrics>, waiting: (usize, usize)) -> Self {
+        Self { name: name.to_owned(), series: std::sync::Arc::clone(series), waiting }
+    }
 }
 
 /// Every model's series, family by family. `plain_rows` holds the batches
 /// that ran no model (`AnalyzeStream` document graphs).
-pub(super) fn render(out: &mut Expo, models: &[(String, std::sync::Arc<ModelMetrics>)], plain_rows: &BatchHist) {
+pub(super) fn render(out: &mut Expo, scraped: &[Scraped], plain_rows: &BatchHist) {
     let models: Vec<(String, &ModelMetrics)> =
-        models.iter().map(|(name, m)| (format!("model=\"{}\"", escaped(name)), &**m)).collect();
+        scraped.iter().map(|m| (format!("model=\"{}\"", escaped(&m.name)), &*m.series)).collect();
 
     out.family(
         "turbo_kserve_model_session_requests_total",
@@ -151,6 +206,18 @@ pub(super) fn render(out: &mut Expo, models: &[(String, std::sync::Arc<ModelMetr
                 }
             }
         });
+    }
+
+    out.family(
+        "turbo_kserve_model_queue_depth",
+        Kind::Gauge,
+        "Asks waiting for a session of the model right now, by priority lane.",
+    );
+    for ((label, _), m) in models.iter().zip(scraped) {
+        for (lane, waiting) in [(Lane::Interactive, m.waiting.0), (Lane::Bulk, m.waiting.1)] {
+            let labels = format!("{label},priority=\"{}\"", lane.name());
+            out.sample("turbo_kserve_model_queue_depth", &labels, waiting);
+        }
     }
 
     out.family(
@@ -235,8 +302,9 @@ mod tests {
     use super::*;
 
     fn rendered(models: &[(String, Arc<ModelMetrics>)]) -> String {
+        let scraped: Vec<Scraped> = models.iter().map(|(name, m)| Scraped::new(name, m, (0, 0))).collect();
         let mut out = Expo::new(Format::Text);
-        render(&mut out, models, &BatchHist::default());
+        render(&mut out, &scraped, &BatchHist::default());
         out.finish()
     }
 
@@ -247,7 +315,7 @@ mod tests {
         let (fast, slow) = (Arc::new(ModelMetrics::default()), Arc::new(ModelMetrics::default()));
         fast.granted(Lane::Interactive, Some(Duration::from_millis(2)));
         fast.ran(3, Duration::from_millis(40), true);
-        fast.released(Duration::from_millis(45));
+        fast.released(Instant::now() - Duration::from_millis(45));
         slow.refused(Lane::Direct, Refusal::Busy);
         slow.refused(Lane::Bulk, Refusal::Cancelled);
         slow.ran(1, Duration::from_secs(3), false);
@@ -271,9 +339,56 @@ mod tests {
         ] {
             assert!(out.lines().any(|l| l == line), "no {line} in\n{out}");
         }
-        // A lane nothing asked in has no series, and no model-less batch ran.
-        assert!(!out.contains("model=\"fast\",priority=\"bulk\""), "{out}");
+        // A lane nothing asked in has no ask or wait series, only its
+        // gauge of waiting asks, and no model-less batch ran.
+        let bulk: Vec<&str> = out.lines().filter(|l| l.contains("model=\"fast\",priority=\"bulk\"")).collect();
+        assert_eq!(bulk, ["turbo_kserve_model_queue_depth{model=\"fast\",priority=\"bulk\"} 0"], "{out}");
         assert!(!out.contains("model=\"\""), "{out}");
+    }
+
+    /// A session given back with no pass since it was granted leaves its
+    /// model in doubt, as a pass that failed does. A pass that succeeded
+    /// meanwhile, on whichever session, does not.
+    #[test]
+    fn a_session_given_back_without_a_pass_counts_as_a_failed_one() {
+        let m = ModelMetrics::default();
+        let later = || {
+            std::thread::sleep(Duration::from_millis(1));
+            Instant::now()
+        };
+        m.released(later());
+        assert_eq!(m.last_pass(), Some(false), "no pass ever ran");
+        let passes: [&dyn Fn(bool); 2] = [&|ok| m.ran(1, Duration::ZERO, ok), &|ok| m.encoder_ran(ok)];
+        for pass in passes {
+            for ok in [true, false] {
+                let granted = later();
+                pass(!ok);
+                pass(ok);
+                m.released(granted);
+                assert_eq!(m.last_pass(), Some(ok), "the last pass it made");
+            }
+            pass(true);
+            m.released(later());
+            assert_eq!(m.last_pass(), Some(false), "the last pass was an earlier call's");
+        }
+    }
+
+    /// The asks waiting in each lane are a gauge per model and lane, there
+    /// at zero too.
+    #[test]
+    fn the_waiting_asks_of_each_lane_are_a_gauge_per_model() {
+        let scraped = [Scraped::new("busy", &Arc::default(), (3, 1)), Scraped::new("quiet", &Arc::default(), (0, 0))];
+        let mut out = Expo::new(Format::Text);
+        render(&mut out, &scraped, &BatchHist::default());
+        let out = out.finish();
+        for line in [
+            "turbo_kserve_model_queue_depth{model=\"busy\",priority=\"interactive\"} 3",
+            "turbo_kserve_model_queue_depth{model=\"busy\",priority=\"bulk\"} 1",
+            "turbo_kserve_model_queue_depth{model=\"quiet\",priority=\"interactive\"} 0",
+            "turbo_kserve_model_queue_depth{model=\"quiet\",priority=\"bulk\"} 0",
+        ] {
+            assert!(out.lines().any(|l| l == line), "no {line} in\n{out}");
+        }
     }
 
     /// A stream batch's grant is counted at the take and its wait reported

@@ -119,6 +119,10 @@ pub enum HeadKind {
     /// are exactly `inside` and `last`, under SCHEME_TAGS.
     #[serde(rename = "HEAD_SENTENCE_BOUNDARY")]
     SentenceBoundary,
+    /// The same decoder, over Unicode 18 source-boundary V1 tokens.
+    /// This kind explicitly requires the punctuation-preserving source input contract.
+    #[serde(rename = "HEAD_SOURCE_SENTENCE_BOUNDARY_V1")]
+    SourceSentenceBoundaryV1,
     /// How each token splits into syntactic words (head/split.rs), as UD
     /// splits a multi-word token: `_` keeps it whole, any other label is
     /// two or more edit trees, one a word, each applied to the token.
@@ -146,10 +150,21 @@ pub enum HeadKind {
 }
 
 impl HeadKind {
+    /// Whether this head decodes sentence boundaries.
+    pub const fn is_sentence_boundary(self) -> bool {
+        matches!(self, Self::SentenceBoundary | Self::SourceSentenceBoundaryV1)
+    }
+
     /// Whether the head is a linear layer over each word's vector, as a
     /// token tagger is, its own kind deciding only how labels decode.
     pub fn scores_words(self) -> bool {
-        matches!(self, HeadKind::TokenTagger | HeadKind::SentenceBoundary | HeadKind::TokenSplit)
+        matches!(
+            self,
+            HeadKind::TokenTagger
+                | HeadKind::SentenceBoundary
+                | HeadKind::SourceSentenceBoundaryV1
+                | HeadKind::TokenSplit
+        )
     }
 }
 

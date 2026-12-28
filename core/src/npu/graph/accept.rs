@@ -100,7 +100,7 @@ pub(super) fn accept_tokens(
 }
 
 /// INPUT_EMBEDDINGS: `word_rows` `[batch, seq, hidden]` and `attn_bias`
-/// `[batch, heads, seq, seq]`, the cut hef_compile.py makes, kept at the
+/// `[batch, heads, seq, seq]`, the cut onnx_to_openvino_ir.py makes, kept at the
 /// batch the IR was reshaped to. Layouts are the packed ones the build
 /// flags name. The host writes FP32 or FP16, whichever the compiler kept.
 pub(super) fn accept_embeddings(

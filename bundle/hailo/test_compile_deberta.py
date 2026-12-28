@@ -1,391 +1,269 @@
-"""Check mixed-precision placement on the DFC's DeBERTa layer names."""
-import unittest
+"""Host tests for the DeBERTa compile. Run in the pinned DFC image: python -m unittest test_compile_deberta."""
+import contextlib
+import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from unittest.mock import MagicMock, patch
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest import mock
 
 import numpy as np
+import onnx
 
-from compile_deberta import (
-    attention_script, feed_forward_residual, check_position_operands, check_residual, compile_model,
-    feed_forward_script, prefix_path, segment_script,
-)
+import compile_deberta
+import outliers
+from compile_deberta import checked_graph, compile_model, feed_forward_script
 from hef_compile import MODEL_SCRIPT
+from test_outliers import Encoder, feeds, frames, parsed, run
 
 
-# The six-block Hailo-10H script. A twelve-block encoder adds one subtraction
-# after these projection lines; a six-block encoder must not.
-SMALL_CONTEXT = (
+CONTEXT = (
     "context_switch_param(auto_partition_to_buckets=true, berkitizer_min_size=16, "
     "berkitizer_bucket_size=64, slotter_chances=3)"
 )
-SEGMENT_CONTEXT = "context_switch_param(mode=enabled, slotter_chances=6)"
 
 
-def encoder(blocks):
+def encoder(first=0):
     layers = {}
-    for block in range(blocks):
-        for op in ("query", "intermediate/dense", "feed_forward/dense"):
-            name = f"encoder/conv{len(layers) + 1}"
-            sources = [f"/layers.{block}/{op}/{part}" for part in ("MatMul", "Add")]
-            layers[name] = {"type": "conv", "original_names": sources}
-    layers["encoder/softmax42"] = {"type": "softmax", "original_names": [f"/layers.{blocks - 1}/Softmax"]}
-    return layers
-
-
-def projection_lines(count):
-    return [
-        f"quantization_param(conv{i}, precision_mode=a16_w16)"
-        for i in range(1, 3 * count + 1) if i % 3 != 1
-    ]
-
-
-def six_blocks(start):
-    layers = {}
-    for block in range(start, start + 6):
-        for op in ("intermediate/dense", "feed_forward/dense"):
-            name = f"encoder/conv{len(layers) + 1}"
-            layers[name] = {
+    for block in range(first, first + 6):
+        for part, op in (("i", "intermediate/dense"), ("o", "feed_forward/dense")):
+            layers[f"encoder/{part}{block}"] = {
                 "type": "conv",
                 "original_names": [f"/layers.{block}/{op}/MatMul", f"/layers.{block}/{op}/Add"],
             }
-        layers[f"encoder/softmax{block}"] = {
-            "type": "softmax",
-            "original_names": [f"/layers.{block}/Softmax"],
+    return layers
+
+
+class CheckedGraph(unittest.TestCase):
+    """The graph the compiler gets, against the original encoder's states."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.model, self.path = Path(folder.name, "export.onnx"), Path(folder.name, "encoder.onnx")
+        model = Encoder(relative=True).model()
+        onnx.save(model, str(self.model))
+        texts = feeds(*frames(8, 1), relative=True)
+        self.frames = {key: np.concatenate([t[key] for t in texts]) for key in texts[0]}
+        [self.frames["reference"]] = run(model, [model.graph.output[0].name], texts)
+
+    def test_the_loud_neurons_get_layers_of_their_own(self):
+        self.assertEqual(checked_graph(self.model, self.frames, self.path), ([], []))
+        whole = {n.name for n in onnx.load(str(self.path)).graph.node}
+        wide, turned = checked_graph(self.model, self.frames, self.path, split=True)
+        split = {n.name for n in onnx.load(str(self.path)).graph.node}
+        self.assertEqual(sum("/outliers/" in n for n in whole), 0)
+        self.assertLessEqual({*wide, *turned}, split)
+        self.assertEqual(sum(n.endswith("/outliers/out/Add") for n in wide), 2)
+        # The states are turned down in front of both attentions and both blocks.
+        self.assertEqual(len(turned), 4)
+        self.assertEqual({n for n in split if n.endswith("/outliers/down/Mul")}, set(turned))
+
+    def test_a_split_that_changes_the_states_is_refused(self):
+        true_split = outliers.split
+
+        def halved(model, frames, **how):
+            graph, *names = true_split(model, frames, **how)
+            table = next(t for t in graph.graph.initializer if t.name.endswith("/outliers/out/table"))
+            table.CopyFrom(onnx.numpy_helper.from_array(onnx.numpy_helper.to_array(table) / 2, table.name))
+            return graph, *names
+
+        with mock.patch.object(outliers, "split", halved), self.assertRaisesRegex(ValueError, "frame 0: a token's state"):
+            checked_graph(self.model, self.frames, self.path, split=True)
+
+    def test_a_state_is_judged_by_its_length(self):
+        # In one value, 5e-5 of the length is rounding and 2e-4 another state.
+        state = self.frames["reference"][3, 2]
+        value, length = state[0], np.linalg.norm(state)
+        state[0] = value + 5e-5 * length
+        checked_graph(self.model, self.frames, self.path)
+        state[0] = value + 2e-4 * length
+        with self.assertRaisesRegex(ValueError, "frame 3: a token's state is 0.0002 of its length"):
+            checked_graph(self.model, self.frames, self.path)
+
+    def test_every_frame_needs_its_reference(self):
+        self.frames["reference"] = self.frames["reference"][:-1]
+        with self.assertRaisesRegex(ValueError, "one reference state tensor for every frame"):
+            checked_graph(self.model, self.frames, self.path)
+
+
+class WhatTheCompilerGets(unittest.TestCase):
+    """compile_model, with a stand-in for the compiler that keeps what it is given."""
+
+    def compile(self, target="hailo10h", **how):
+        given = {}
+
+        class Runner:
+            def __init__(self, hw_arch):
+                given["target"] = hw_arch
+
+            def translate_onnx_model(self, path, name, net_input_format):
+                given["graph"] = onnx.load(path).graph
+
+            def save_har(self, path):
+                pass
+
+            def infer_context(self, kind):
+                return contextlib.nullcontext()
+
+            def infer(self, context, inputs, batch_size):
+                return given["reference"][:, None]
+
+            def get_hn_dict(self):
+                return {"layers": parsed(given["graph"])[0]}
+
+            def load_model_script(self, script):
+                given["script"] = script.splitlines()
+
+            def optimize(self, inputs):
+                given.update(inputs)
+
+            def compile(self):
+                return b"a HEF"
+
+        dims = SimpleNamespace(BATCH="b", WIDTH="w", CHANNELS="c", GROUPS="g")
+        modules = {
+            "hailo_sdk_client": SimpleNamespace(ClientRunner=Runner, InferenceContext=SimpleNamespace(SDK_NATIVE="native")),
+            "hailo_sdk_client.exposed_definitions": SimpleNamespace(Dims=dims),
         }
-    return layers
+        model = Encoder(relative=True).model()
+        texts = feeds(*frames(8, 1), relative=True)
+        [given["reference"]] = run(model, [model.graph.output[0].name], texts)
+        inputs = {key: np.concatenate([t[key] for t in texts]) for key in texts[0]}
+        inputs["attn_bias"] = inputs["attn_bias"][:, None]
+
+        def one_head(model, frames, *more):
+            """The small encoder has one head and takes its bias without that axis."""
+            return checked_graph(model, {**frames, "attn_bias": frames["attn_bias"][:, 0]}, *more)
+
+        with (tempfile.TemporaryDirectory() as folder, mock.patch.dict(sys.modules, modules), mock.patch.dict(os.environ),
+              mock.patch.object(compile_deberta, "checked_graph", one_head)):
+            onnx.save(model, str(Path(folder, "export.onnx")))
+            np.savez(Path(folder, "frames.npz"), reference=given["reference"], **inputs)
+            compile_model(Path(folder, "export.onnx"), Path(folder, "frames.npz"), target, Path(folder, "build"), **how)
+            self.assertEqual(given["target"], target)
+            self.assertEqual(Path(folder, "build", "model.hef").read_bytes(), b"a HEF")
+            self.assertEqual(Path(folder, "build", "model.alls").read_text().splitlines(), given["script"])
+        return given
+
+    def test_a_split_reaches_the_script(self):
+        general = [line.format(calibset=8) for line in MODEL_SCRIPT]
+        self.assertEqual(self.compile()["script"], general)
+        given = self.compile(split=True)
+        self.assertEqual(given["script"][:len(general)], general)
+        *wide, states, last = given["script"][len(general):]
+        self.assertEqual(last, CONTEXT)
+        layers, makers = parsed(given["graph"])
+        turned = [f"/encoder/layer.{layer}/{first}/MatMul_output_0/outliers/down" for layer in range(2) for first in ("attention/self/query", "intermediate/dense")]
+        self.assertEqual(states, outliers.plain_states_line(layers, [f"{name}/Mul" for name in turned]))
+        self.assertEqual(len(wide), 16)  # test_outliers.py has their names
+        for name in turned:
+            self.assertIn(makers[name], states)
+            self.assertIn(f"quantization_param({makers[name]}, precision_mode=a16_w16)", wide)
+        self.assertTrue(all(line.endswith("precision_mode=a16_w16)") for line in wide))
+        # The compiler of the Hailo-8 refuses the last line.
+        self.assertEqual(self.compile(target="hailo8", split=True)["script"], given["script"][:-1])
+
+    def test_only_the_hailo_8_gets_a_state_without_its_average(self):
+        for target, centred in ("hailo8", True), ("hailo10h", False):
+            with mock.patch.object(outliers, "split", wraps=outliers.split) as cut:
+                self.compile(target=target, split=True)
+            self.assertEqual(cut.call_args.kwargs, {"down": True, "centred": centred})
 
 
-def shifted(blocks):
-    layers = {}
-    for i in blocks:
-        root = f"/layers.{i}/"
-        operand = f"encoder/conv{i}"
-        layers[operand] = {"type": "conv", "original_names": [root + "p2c/MatMul_1"],
-                           "quantization_params": {"signed_output": True}}
-        layers[f"encoder/shift{i}"] = {"type": "conv", "original_names": [root + "p2c/shifts.0/MatMul"]}
-        for j, suffix in enumerate(("", "_1", "_2")):
-            layers[f"encoder/matmul{3*i+j}"] = {
-                "type": "matmul", "original_names": [root + "MatMul" + suffix],
-                "input": ["lhs", operand if not j else "rhs"],
-            }
-    return layers
+class FeedForwardScript(unittest.TestCase):
+    def test_valid_script_preserves_recipe_order(self):
+        self.assertEqual(feed_forward_script(encoder()), [
+            f"quantization_param({part}{block}, precision_mode=a16_w16)"
+            for block in range(6) for part in ("i", "o")
+        ] + [CONTEXT])
 
-
-def norm_path():
-    layers = {}
-
-    def add(name, kind, source):
-        layers[f"encoder/{name}"] = {"type": kind, "original_names": [source],
-                                    "quantization_params": {"precision_mode": "a16_w16_a16"}}
-
-    add("words", "input_layer", "word_rows")
-    add("embedding", "normalization", "/embedding_norm/LayerNormalization")
-    add("mask", "ew_mult", "/Mul")
-    for block in range(6):
-        root = f"/layers.{block}/"
-        add(f"attention{block}", "ew_add", root + "output/Add")
-        add(f"norm{block}", "normalization", root + "output/LayerNorm/LayerNormalization")
-        add(f"ff{block}", "normalization", root + "feed_forward/LayerNorm/LayerNormalization")
-    return layers
-
-
-class AttentionScriptTest(unittest.TestCase):
-    def test_only_split_fixed_shifts_narrow_correction(self):
-        original = [line.format(calibset=128) for line in MODEL_SCRIPT]
-        for layers, stage in [(encoder(12), None), (six_blocks(6), "suffix"), (encoder(6), None)]:
-            self.assertEqual(attention_script(layers, stage, 128), (original, []))
-        self.assertEqual(attention_script(shifted(range(12)), None, 128)[0], original)
-        for stage, blocks in [("prefix", range(6)), ("suffix", range(6, 12))]:
-            layers = dict(reversed(list(shifted(blocks).items())))
-            lines, operands = attention_script(layers, stage, 128)
-            names = ", ".join(f"matmul{3*i+1}" for i in blocks)
-            self.assertEqual(lines, [line.replace("layers={matmul*}", f"layers=[{names}]") for line in original])
-            self.assertEqual(operands, [f"encoder/conv{i}" for i in blocks])
-            check_position_operands(layers, operands)
-            layers[operands[-1]]["quantization_params"]["signed_output"] = False
-            with self.assertRaisesRegex(ValueError, "signed"):
-                check_position_operands(layers, operands)
-
-    def test_block10_residual_requires_wide_inputs(self):
-        layers = {"encoder/ew_add5": {"type": "ew_add", "original_names": ["/layers.9/feed_forward/Add"]},
-                  "encoder/ew_add6": {"type": "ew_add", "original_names": ["/layers.9/output/Add"]}}
-        name = feed_forward_residual(layers, 10)
-        self.assertEqual(name, "encoder/ew_add5")
-        for params in ({}, {"precision_mode": "a8_w8_a16"}):
-            layers[name]["quantization_params"] = params
-            with self.assertRaisesRegex(ValueError, "16-bit"):
-                check_residual(layers, name)
-        layers[name]["quantization_params"] = {"precision_mode": "a16_w16_a16"}
-        check_residual(layers, name)
-        layers["encoder/ew_add7"] = layers[name]
-        with self.assertRaisesRegex(ValueError, "one block 10"):
-            feed_forward_residual(layers, 10)
-        with self.assertRaisesRegex(ValueError, "one block 10"):
-            feed_forward_residual({}, 10)
-        for target, stage, wide in [("hailo8", "prefix", True), ("hailo10h", None, False)]:
-            with self.assertRaisesRegex(ValueError, "requires wide"):
-                compile_model(None, None, target, None, wide, stage, residual_16=True)
-
-    def test_block12_residual_is_separate_from_block10(self):
-        layers = {"encoder/ew_add60": {"type": "ew_add", "original_names": ["/layers.9/feed_forward/Add"]},
-                  "encoder/ew_add89": {"type": "ew_add", "original_names": ["/layers.11/output/Add"]}}
-        with self.assertRaisesRegex(ValueError, "one block 12"):
-            feed_forward_residual(layers, 12)
-        layers["encoder/ew_add90"] = {"type": "ew_add", "original_names": ["/layers.11/feed_forward/Add"]}
-        self.assertEqual(feed_forward_residual(layers, 12), "encoder/ew_add90")
-        self.assertEqual(feed_forward_residual(layers, 10), "encoder/ew_add60")
-        for target, stage, wide in [("hailo8", "prefix", True), ("hailo10h", None, False)]:
-            with self.assertRaisesRegex(ValueError, "requires wide"):
-                compile_model(None, None, target, None, wide, stage, block12_residual_16=True)
-
-    def test_prefix_residuals_require_matching_graph_and_target(self):
-        for target, stage, wide in (("hailo8", "suffix", True), ("hailo8", "prefix", False),
-                                    ("hailo10h", None, False), ("hailo10h", "10h-prefix", False),
-                                    ("hailo8", "10h-prefix", True), ("hailo10h", "prefix", True)):
-            with self.subTest(target=target, stage=stage, wide=wide), self.assertRaises(ValueError):
-                compile_model(None, None, target, None, wide, stage, prefix_precision="residual")
-        with self.assertRaisesRegex(ValueError, "suffix"):
-            compile_model(None, None, "hailo10h", None, True, "10h-prefix", residual_16=True)
-        with self.assertRaisesRegex(ValueError, "first six"):
-            feed_forward_script(encoder(12), prefix=True)
-        with self.assertRaisesRegex(ValueError, "position operand"):
-            attention_script(shifted(range(6)), None, 128)
-        lines, operands = attention_script(shifted(range(6)), "10h-prefix", 128)
-        self.assertEqual(lines, [line.format(calibset=128) for line in MODEL_SCRIPT])
-        self.assertEqual(len(operands), 6)
-
-    def test_prefix_path_uses_source_operations(self):
-        layers = norm_path()
-        self.assertEqual(len(layers), 21)
-        self.assertEqual(prefix_path(layers | shifted(range(12)), "hailo10h"), list(layers))
-        self.assertEqual(prefix_path(layers, "hailo8"), [k for k in layers if k != "encoder/words"])
-        for name in layers:
-            with self.subTest(name=name):
-                with self.assertRaisesRegex(ValueError, "distinct"):
-                    prefix_path({k: v for k, v in layers.items() if k != name}, "hailo10h")
-                with self.assertRaisesRegex(ValueError, "duplicate"):
-                    prefix_path(layers | {"copy": layers[name]}, "hailo10h")
-        with self.assertRaisesRegex(ValueError, "prefix precision"):
-            compile_model(None, None, "hailo10h", None, True, prefix_precision="invalid")
-
-    def test_residuals_are_requested_and_checked_after_optimization(self):
-        with TemporaryDirectory() as tmp, patch("compile_deberta.translate") as translate:
-            root = Path(tmp)
-            zeros = np.zeros((1, 2, 4), dtype=np.float32)
-            np.savez(root / "frames.npz", word_rows=zeros, attn_bias=zeros.reshape(1, 2, 2, 2),
-                     token_live=zeros, reference=zeros)
-            for target, segment, layers, blocks, wide in (
-                ("hailo10h", None, encoder(12), range(12), (10, 12)),
-                ("hailo10h", None, encoder(12), range(12), (*range(1, 7), 10, 12)),
-                ("hailo10h", "10h-prefix", encoder(6), range(6), range(1, 7)),
-                ("hailo8", "prefix", six_blocks(0), range(6), range(1, 7)),
-                ("hailo8", "suffix", six_blocks(6), range(6, 12), (10, 12)),
-            ):
-                layers = {k.replace("conv", "dense"): v for k, v in layers.items()} | shifted(blocks)
-                for block in wide:
-                    layers[f"encoder/add{block}"] = {
-                        "type": "ew_add", "original_names": [f"/layers.{block - 1}/feed_forward/Add"],
-                        "quantization_params": {"precision_mode": "a16_w16_a16"},
-                    }
-                options = dict(residual_16=10 in wide, block12_residual_16=12 in wide,
-                               prefix_precision="residual" if 1 in wide else None)
-                path = norm_path() if segment in ("prefix", "10h-prefix") else {}
-                if path:
-                    layers.update(path)
-                    if target == "hailo8":
-                        path.pop("encoder/words")
-                    options["prefix_precision"] = "path"
-                for narrow in (*wide, *path, None):
-                    runner = translate.return_value = MagicMock()
-                    runner.infer.return_value = zeros[:, None]
-                    runner.get_hn_dict.return_value = {"layers": layers}
-                    runner.compile.return_value = b"test"
-                    out = root / f"{target}-{segment}-{len(wide)}-{narrow}"
-                    args = (root / "encoder.onnx", root / "frames.npz", target, out, True, segment)
-                    if narrow:
-                        name = narrow if narrow in path else f"encoder/add{narrow}"
-                        params = layers[name]["quantization_params"]
-                        params["precision_mode"] = "a8_w8_a16"
-                        with self.assertRaisesRegex(ValueError, f"16-bit .*{name}"):
-                            compile_model(*args, **options)
-                        runner.compile.assert_not_called()
-                        params["precision_mode"] = "a16_w16_a16"
-                    else:
-                        compile_model(*args, **options)
-                        runner.compile.assert_called_once()
-                    script = runner.load_model_script.call_args.args[0].splitlines()
-                    if segment == "prefix":
-                        self.assertFalse(any("quantization_param(words," in line for line in script))
-                    for name in path:
-                        directive = f"quantization_param({name.split('/')[-1]}, precision_mode=a16_w16)"
-                        self.assertEqual(script.count(directive), 1)
-                    for block in wide:
-                        self.assertEqual(script.count(f"quantization_param(add{block}, precision_mode=a16_w16)"), 1)
-
-    def test_reject_ambiguous_or_missing_products(self):
-        layers = shifted(range(6))
-        with self.assertRaisesRegex(ValueError, "position operand"):
-            attention_script(layers, "suffix", 128)
-        layers["encoder/duplicate"] = layers["encoder/matmul1"]
-        with self.assertRaisesRegex(ValueError, "duplicate"):
-            attention_script(layers, "prefix", 128)
-        del layers["encoder/duplicate"], layers["encoder/matmul1"]
-        with self.assertRaisesRegex(ValueError, "content scores"):
-            attention_script(layers, "prefix", 128)
-        layers["encoder/matmul0"]["input"].reverse()
-        with self.assertRaisesRegex(ValueError, "position operand"):
-            attention_script(layers, "prefix", 128)
-
-
-class FeedForwardTest(unittest.TestCase):
-    def test_projection_and_softmax_precision(self):
-        for count in (6, 12):
-            with self.subTest(blocks=count):
-                lines = feed_forward_script(encoder(count))
-                expected = projection_lines(count)
-                if count == 12:
-                    expected.append("quantization_param(ew_sub_softmax42, precision_mode=a16_w16)")
-                self.assertEqual(lines[:-1], expected)
-                self.assertEqual(lines[-1], SMALL_CONTEXT)
-                if count == 6:
-                    self.assertFalse(any("ew_sub_" in line for line in lines))
-
-    def test_other_block_counts_and_gaps_are_rejected(self):
-        for count in (0, 1, 5, 7, 8, 11, 13, 24):
-            with self.subTest(blocks=count):
-                with self.assertRaisesRegex(ValueError, "six or twelve"):
-                    feed_forward_script(encoder(count))
-        with self.assertRaisesRegex(ValueError, "six or twelve"):
-            feed_forward_script({})
-        gapped = encoder(6)
-        for layer in gapped.values():
-            layer["original_names"] = [s.replace("/layers.5/", "/layers.6/") for s in layer["original_names"]]
-        with self.assertRaisesRegex(ValueError, "six or twelve"):
-            feed_forward_script(gapped)
-        # A Hailo-8 suffix is blocks 6-11. It must not pass as the six-block 10H recipe.
-        suffix = encoder(6)
-        for layer in suffix.values():
-            renamed = []
-            for source in layer["original_names"]:
-                block, _, rest = source.removeprefix("/layers.").partition("/")
-                renamed.append(f"/layers.{int(block) + 6}/{rest}")
-            layer["original_names"] = renamed
-        with self.assertRaisesRegex(ValueError, "six or twelve"):
-            feed_forward_script(suffix)
-
-    def test_one_projection_cannot_stand_in_for_both(self):
-        for dropped in ("intermediate/dense", "feed_forward/dense"):
-            with self.subTest(dropped=dropped):
-                layers = encoder(12)
-                for name, layer in list(layers.items()):
-                    if any(f"/{dropped}/MatMul" in source for source in layer["original_names"]):
-                        del layers[name]
-                with self.assertRaisesRegex(ValueError, "two distinct"):
-                    feed_forward_script(layers)
-        add_only = encoder(6)
-        for layer in add_only.values():
-            if any(source.endswith("/feed_forward/dense/MatMul") for source in layer["original_names"]):
-                layer["original_names"] = [s for s in layer["original_names"] if not s.endswith("MatMul")]
-        with self.assertRaisesRegex(ValueError, "two distinct"):
-            feed_forward_script(add_only)
-
-    def test_missing_final_softmax_is_rejected(self):
-        layers = encoder(12)
-        del layers["encoder/softmax42"]
-        with self.assertRaisesRegex(ValueError, "final attention softmax"):
+    def test_duplicate_projection_does_not_hide_missing_projection(self):
+        layers = encoder()
+        layers["encoder/o5"] = layers["encoder/o4"].copy()
+        with self.assertRaisesRegex(ValueError, "duplicate feed-forward projection"):
             feed_forward_script(layers)
 
-    def test_final_subtraction_is_the_decomposed_block_eleven_softmax(self):
-        layers = encoder(12)
-        layers["encoder/softmax_early"] = {"type": "softmax", "original_names": ["/layers.0/Softmax"]}
-        layers["encoder/softmax_late"] = {"type": "softmax", "original_names": ["/layers.5/Softmax"]}
-        lines = feed_forward_script(layers)
-        widened = [line for line in lines if "ew_sub_" in line]
-        self.assertEqual(widened, ["quantization_param(ew_sub_softmax42, precision_mode=a16_w16)"])
-        self.assertNotIn("softmax_early", "".join(lines))
-        self.assertNotIn("softmax_late", "".join(lines))
-        # The layer may be named like the last softmax and still be the wrong block.
-        wrong = encoder(12)
-        wrong["encoder/softmax42"] = {"type": "softmax", "original_names": ["/layers.5/Softmax"]}
-        with self.assertRaisesRegex(ValueError, "final attention softmax"):
-            feed_forward_script(wrong)
-        nested = encoder(12)
-        nested["encoder/softmax42"]["original_names"] = ["/layers.11/attention/Softmax"]
-        with self.assertRaisesRegex(ValueError, "final attention softmax"):
-            feed_forward_script(nested)
-
-    def test_half_a_multilingual_encoder_cannot_pass_as_small(self):
-        layers = encoder(12)
-        for i in range(19, 37):
-            if i % 3 != 1:
-                del layers[f"encoder/conv{i}"]
-        with self.assertRaisesRegex(ValueError, "two distinct"):
+    def test_convolution_with_only_bias_does_not_count(self):
+        layers = encoder()
+        layers["encoder/o5"]["original_names"].pop(0)
+        with self.assertRaisesRegex(ValueError, "expected distinct feed-forward projections"):
             feed_forward_script(layers)
 
-    def test_duplicate_cannot_replace_a_missing_projection(self):
-        layers = encoder(6)
-        layers["encoder/conv18"] = layers["encoder/conv17"]
-        with self.assertRaisesRegex(ValueError, "duplicate"):
+    def test_shifted_block_numbers_are_not_the_original_six(self):
+        with self.assertRaisesRegex(ValueError, "expected distinct feed-forward projections"):
+            feed_forward_script(encoder(first=6))
+
+    def test_duplicate_script_layer_names_are_refused(self):
+        layers = encoder()
+        layers["other/i3"] = layers.pop("encoder/o5")
+        with self.assertRaisesRegex(ValueError, "expected distinct feed-forward projections"):
             feed_forward_script(layers)
 
+    def test_a_projection_of_a_seventh_block_is_refused(self):
+        # A larger encoder would otherwise get the six-block script and keep
+        # its later projections at the default precision without a word.
+        for extra in ("i6", "o6", "i11"):
+            block = int(extra[1:])
+            for first in (True, False):
+                with self.subTest(extra=extra, first=first):
+                    one = {f"encoder/{extra}": encoder(first=block)[f"encoder/{extra}"]}
+                    layers = one | encoder() if first else encoder() | one
+                    with self.assertRaisesRegex(ValueError, rf"unexpected \['/layers\.{block}/"):
+                        feed_forward_script(layers)
+        with self.assertRaisesRegex(ValueError, "found 24"):
+            feed_forward_script(encoder() | encoder(first=6))
 
-class SegmentTest(unittest.TestCase):
-    def test_only_suffix_widens_its_final_subtraction(self):
-        layers = {f"encoder/softmax{k + 1}": {"type": "softmax", "original_names": [f"/layers.{j}/Softmax"]}
-                  for k, j in enumerate(range(6, 12))}
-        layers["encoder/slice"] = {"type": "slice", "original_names": ["/layers.0/Slice"]}
-        layers["encoder/softmax_late"] = {"type": "softmax", "original_names": ["/layers.8/Softmax"]}
-        self.assertEqual(segment_script("suffix", layers), [
-            "quantization_param(ew_sub_softmax6, precision_mode=a16_w16)",
-            SEGMENT_CONTEXT,
-        ])
-        with self.assertRaisesRegex(ValueError, "prefix blocks"):
-            segment_script("prefix", layers)
-        with self.assertRaisesRegex(ValueError, "both feed-forward"):
-            segment_script("suffix", layers, wide=True)
-        del layers["encoder/softmax4"]
-        with self.assertRaisesRegex(ValueError, "suffix blocks"):
-            segment_script("suffix", layers)
+    def test_the_script_follows_block_order_whatever_the_graph_order(self):
+        expected = feed_forward_script(encoder())
+        backwards = dict(reversed(encoder().items()))
+        self.assertNotEqual(list(backwards), list(encoder()))
+        self.assertEqual(feed_forward_script(backwards), expected)
+        for layer in backwards.values():
+            layer["original_names"].reverse()
+        self.assertEqual(feed_forward_script(backwards), expected)
 
-    def test_prefix_does_not_widen_a_softmax_subtraction(self):
-        layers = {f"encoder/softmax{j}": {"type": "softmax", "original_names": [f"/layers.{j}/Softmax"]}
-                  for j in range(6)}
-        self.assertEqual(segment_script("prefix", layers), [SEGMENT_CONTEXT])
-        with self.assertRaisesRegex(ValueError, "suffix blocks"):
-            segment_script("suffix", layers)
+    def test_a_refusal_names_what_is_missing(self):
+        layers = encoder()
+        del layers["encoder/i2"]
+        layers["encoder/o4"]["type"] = "dense"
+        message = (r"missing \['/layers\.2/intermediate/dense/MatMul', "
+                   r"'/layers\.4/feed_forward/dense/MatMul'\], unexpected \[\], found 10")
+        with self.assertRaisesRegex(ValueError, message):
+            feed_forward_script(layers)
+        layers = encoder()
+        layers["other/i3"] = layers.pop("encoder/o5")
+        with self.assertRaisesRegex(ValueError, r"found 12, repeated layer names \['i3'\]"):
+            feed_forward_script(layers)
+        layers = encoder() | encoder(first=6)
+        del layers["encoder/o11"]
+        in_block_order = r"unexpected \['/layers\.6/feed_forward.*'/layers\.11/intermediate"
+        with self.assertRaisesRegex(ValueError, in_block_order):
+            feed_forward_script(layers)
 
-    def test_wide_stage_checks_both_projections_and_only_block_eleven(self):
-        suffix = six_blocks(6)
-        suffix["encoder/softmax_late"] = {"type": "softmax", "original_names": ["/layers.9/Softmax"]}
-        lines = segment_script("suffix", suffix, wide=True)
-        self.assertEqual(
-            [line for line in lines if "ew_sub_" in line],
-            ["quantization_param(ew_sub_softmax11, precision_mode=a16_w16)"],
-        )
-        self.assertEqual(len([line for line in lines if line.startswith("quantization_param(conv")]), 12)
-        self.assertEqual(lines[-1], SEGMENT_CONTEXT)
-        self.assertNotIn("softmax_late", "".join(lines))
-        self.assertNotIn("softmax6", "".join(lines))
-        del suffix["encoder/conv2"]
-        with self.assertRaisesRegex(ValueError, "both feed-forward"):
-            segment_script("suffix", suffix, wide=True)
-        prefix = six_blocks(0)
-        prefix_lines = segment_script("prefix", prefix, wide=True)
-        self.assertFalse(any("ew_sub_" in line for line in prefix_lines))
-        self.assertEqual(len([line for line in prefix_lines if "precision_mode=a16_w16" in line]), 12)
-        self.assertEqual(prefix_lines[-1], SEGMENT_CONTEXT)
+    def test_names_that_only_resemble_a_projection_are_ignored(self):
+        layers = encoder()
+        for index, name in enumerate((
+                "/layers.6/intermediate/dense/Add", "/layers.6/attention/dense/MatMul",
+                "/other/layers.6/intermediate/dense/MatMul", "/layers.x/feed_forward/dense/MatMul",
+                "/layers.6/feed_forward/dense/MatMul/extra")):
+            layers[f"encoder/other{index}"] = {"type": "conv", "original_names": [name]}
+        layers["encoder/dense6"] = {"type": "dense", "original_names": ["/layers.6/intermediate/dense/Add"]}
+        self.assertEqual(feed_forward_script(layers), feed_forward_script(encoder()))
 
-
-class TargetTest(unittest.TestCase):
-    def test_segment_and_mixed_precision_stay_on_their_devices(self):
-        with self.assertRaisesRegex(ValueError, "Hailo-8"):
-            compile_model(Path("model"), Path("frames"), "hailo10h", Path("out"), segment="suffix")
-        with self.assertRaisesRegex(ValueError, "Hailo-8"):
-            compile_model(Path("model"), Path("frames"), "hailo10h", Path("out"), True, "prefix")
-        with self.assertRaisesRegex(ValueError, "Hailo-10H"):
-            compile_model(Path("model"), Path("frames"), "hailo8", Path("out"), feed_forward_16=True)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_extra_exact_projections_are_refused_regardless_of_layer_type(self):
+        for layer_type in ("dense", "activation", "matmul"):
+            for block in (6, 11):
+                for first in (True, False):
+                    with self.subTest(layer_type=layer_type, block=block, first=first):
+                        source = f"/layers.{block}/intermediate/dense/MatMul"
+                        extra = {"encoder/extra": {"type": layer_type, "original_names": [source]}}
+                        layers = extra | encoder() if first else encoder() | extra
+                        with self.assertRaisesRegex(ValueError, rf"unexpected \['/layers\.{block}/"):
+                            feed_forward_script(layers)
+        later = encoder(first=6)
+        for layer in later.values():
+            layer["type"] = "dense"
+        with self.assertRaisesRegex(ValueError, "found 24"):
+            feed_forward_script(encoder() | later)

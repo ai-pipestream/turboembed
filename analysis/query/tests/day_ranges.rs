@@ -326,7 +326,8 @@ fn figures_after_a_non_date_word_read_no_range() {
             "ratio",
         ),
         ("reunión 15/06-20/07", vec![spanish_range("15/06-20/07", "2026-06-15T00:00", "2026-07-21T00:00")], "reunión"),
-        ("no 15/06 al 31/07", vec![spanish_range("15/06 al 31/07", "2026-06-15T00:00", "2026-08-01T00:00")], ""),
+        // A stray `no` no filter read stays in the free text (`#4238`).
+        ("no 15/06 al 31/07", vec![spanish_range("15/06 al 31/07", "2026-06-15T00:00", "2026-08-01T00:00")], "no"),
     ] {
         assert_eq!(spanish_filters(query), (filters, free.to_owned()), "{query}");
     }

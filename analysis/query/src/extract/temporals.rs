@@ -11,12 +11,87 @@ use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 
 use super::{ES_TIMES, NL_TIMES, evidence_for, joins_a_tm_range, select_non_overlapping, source_span_and_surface};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter, point_end_from_grain, resolve_temporal_value_range};
-use crate::one_pass_filters::source_word_spans;
+use crate::one_pass_filters::{source_word_spans, without_head};
 use crate::one_pass_temporal::{existing_temporal_op, is_unanchored, negate_temporal};
 use crate::one_pass_types::QueryComparisonOp;
 
-fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
+/// The season's own year is no filter of its own: do not let a different
+/// time layer substitute the entire year for `verano de 2020` or `zomer 2020`.
+fn season_year(src: &str, span: Span) -> bool {
+    use crate::lang_model::{compose_es_accents, with_lowercase};
+    if span.end - span.start != 4 || !src[span.range()].bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    fn previous(prefix: &str) -> Option<(&str, &str)> {
+        let trimmed = prefix.trim_end();
+        if trimmed.len() == prefix.len() || turbo_grammar::engine::paragraph_break_in(&prefix[trimmed.len()..]) {
+            return None;
+        }
+        let word = trimmed
+            .rsplit(|c: char| {
+                !c.is_alphanumeric() && c != '_' && !turbo_unicode::category::general_category(c).is_mark()
+            })
+            .next()?;
+        Some((&trimmed[..trimmed.len() - word.len()], word))
+    }
+    let Some((prefix, last)) = previous(&src[..span.start as usize]) else { return false };
+    let (before, season, link) = if with_lowercase(last, |w| matches!(w, "of" | "de" | "van")) {
+        let Some((before, word)) = previous(prefix) else { return false };
+        (before, word, Some(last))
+    } else {
+        (prefix, last, None)
+    };
+    with_lowercase(season, |w| turbo_grammar::lang::season_before_year(&compose_es_accents(w), link))
+        && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
+}
+
+/// Whether a money mention really starts at source offset `at`, in
+/// either money layer the document carries. The priced-minutes
+/// guard asks this before a code that is not in capitals may
+/// suppress minutes, so the call stays the money reader's own.
+fn money_starts_at(doc: &Document, at: usize) -> bool {
+    for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
+        if let Some(m) = doc.get_key(&key) {
+            let view = m.spans.view();
+            if m.spans.iter().any(|(_, raw)| doc.to_source(view, raw).start as usize == at) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether `f` is a season that takes only a part of `span`.
+fn season_inside(f: &QueryFilter, span: Span) -> bool {
+    matches!(&f.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Season)
+        && f.span != span
+        && span.contains(f.span)
+}
+
+/// The byte length of a mention without its leading comparison sign: a
+/// `<` or `>` with a glued or spaced `=`, or a one-character sign, and
+/// the horizontal space after it.
+fn unsigned_len(src: &str, span: Span) -> u32 {
+    let horizontal = |c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32);
+    let surface = &src[span.range()];
+    let rest = if let Some(after) = surface.strip_prefix(['<', '>']) {
+        after.trim_start_matches(horizontal).strip_prefix('=').unwrap_or(after)
+    } else if let Some(after) = surface.strip_prefix(['\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
+        after
+    } else {
+        surface
+    };
+    rest.trim_start_matches(horizontal).len() as u32
+}
+
+/// Whether a longer money or quantity reading covers the time mention at
+/// `span`. For a signed `length`, the leading sign goes to whichever
+/// reading wins, since a quantity widens over it too, so the sign does
+/// not decide which one wins: `≤ 3 dagen oud` is the age `3 dagen oud`,
+/// as `<= 3 dagen oud` is.
+fn is_subspan_of_money_or_quantity(doc: &Document, span: Span, length: bool) -> bool {
     let span_len = span.end.saturating_sub(span.start);
+    let value_len = if length { unsigned_len(doc.source(), span) } else { span_len };
     for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
         if let Some(m) = doc.get_key(&key) {
             let view = m.spans.view();
@@ -36,9 +111,16 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
             let view = q.spans.view();
             if q.spans.iter().any(|(ix, raw)| {
                 let s = doc.to_source(view, raw);
-                s.overlaps(span)
-                    && s.end.saturating_sub(s.start) > span_len
-                    && !joins_a_tm_range(doc.source(), s, q.get(ix).unit)
+                if !s.overlaps(span) {
+                    return false;
+                }
+                // A refused fraction still masks a date inside its amount
+                // (`1/0 m`). Its suffix must not hide a longer date starting
+                // before the numerator (`1/2/2026 meters`).
+                if let Some(full) = super::cut_physical_amount(doc.source(), s, q.unit(ix)) {
+                    return full.contains(span);
+                }
+                s.end.saturating_sub(s.start) > value_len && !joins_a_tm_range(doc.source(), s, q.unit(ix))
             }) {
                 return true;
             }
@@ -176,14 +258,14 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
             // when a malformed fractional tail prevents resolution.
             if raw_span.end - raw_span.start == 10
                 && turbo_analysis_layers::Date::parse(&doc.text(view)[raw_span.range()]).is_some()
-                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix('T')
+                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix(['T', 't'])
                 && tail.strip_prefix(':').unwrap_or(tail).starts_with(|c: char| c.is_ascii_digit())
             {
                 continue;
             }
             let mention = temporals.get(ix);
             let (span, surface) = source_span_and_surface(doc, view, raw_span);
-            if is_subspan_of_money_or_quantity(doc, span) {
+            if is_subspan_of_money_or_quantity(doc, span, false) {
                 continue;
             }
             let (start_epoch_seconds, end_epoch_seconds, grain) = resolve_temporal_value_range(mention.value);
@@ -222,11 +304,12 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
-                let m = times.get(ix);
+                let mut m = times.get(ix);
                 if m.kind == TimeKind::TimeZone {
                     continue;
                 }
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
+                let (span, surface) = without_head(span, surface, &mut m);
                 if m.kind == TimeKind::TimeRange && spanish_day_numbers(doc.source(), span) {
                     continue;
                 }
@@ -239,10 +322,16 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 {
                     continue;
                 }
+                // The 1200 of `max € 1200 min 60 m2` is a price.
+                if m.kind == TimeKind::Duration
+                    && super::min_after_price(doc.source(), span, |at| money_starts_at(doc, at))
+                {
+                    continue;
+                }
                 if m.kind == TimeKind::Time && ordinal_mark_follows(doc.source(), span) {
                     continue;
                 }
-                if is_subspan_of_money_or_quantity(doc, span) {
+                if is_subspan_of_money_or_quantity(doc, span, m.kind == TimeKind::Duration) {
                     continue;
                 }
                 let (start_epoch_seconds, end, start_inclusive, end_inclusive) = filter_bounds(&m);
@@ -265,15 +354,18 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
                 // A Spanish clock cue distinguishes `a las 14h` from the
                 // English duration on the same bytes. Keep bare `14h` a duration.
+                // `hrs` is an English unit too: the Spanish clock of `a las
+                // 15 hrs` stands over the English length on the same bytes.
                 let clock = time_key.name == ES_TIMES
                     && m.kind == TimeKind::Time
-                    && crate::spanish_clock::joined_hour(&surface)
-                    && doc.get::<Tokens>().filter(|t| t.spans.view() == view).is_some_and(|tokens| {
-                        let (starts, ends) = tokens.spans.columns();
-                        starts
-                            .binary_search(&raw_span.start)
-                            .is_ok_and(|i| crate::spanish_clock::hour_abbreviation(doc.text(view), starts, ends, i))
-                    });
+                    && (surface.get(surface.len().saturating_sub(4)..).is_some_and(|w| w.eq_ignore_ascii_case(" hrs"))
+                        || crate::spanish_clock::joined_hour(&surface)
+                            && doc.get::<Tokens>().filter(|t| t.spans.view() == view).is_some_and(|tokens| {
+                                let (starts, ends) = tokens.spans.columns();
+                                starts.binary_search(&raw_span.start).is_ok_and(|i| {
+                                    crate::spanish_clock::hour_abbreviation(doc.text(view), starts, ends, i)
+                                })
+                            }));
                 let priority = if clock || (dutch && dated && m.start.is_some()) { 0 } else { 2 };
                 let filter = TemporalFilter {
                     start_epoch_seconds,
@@ -300,6 +392,12 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     && !strict_window(&filter)
                     && is_unanchored(&filter)
                 {
+                    // `winter 2025` is English and Dutch: the English season
+                    // is no filter inside a Dutch phrase that dates none
+                    // (`tot eind winter 2025`).
+                    if dutch {
+                        candidates.retain(|(_, f)| !season_inside(f, span));
+                    }
                     continue;
                 }
                 candidates.push((
@@ -310,7 +408,10 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
         }
     }
 
-    candidates.retain(|(_, f)| !super::written_amounts::priced_partial_temporal(doc.source(), f));
+    candidates.retain(|(_, f)| {
+        !super::written_amounts::priced_partial_temporal(doc.source(), f)
+            && !matches!(&f.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Year && season_year(doc.source(), f.span))
+    });
     super::day_pairs::arbitrate(pairs, &mut candidates);
     let mut filters = select_non_overlapping(candidates);
     // A bare `to date` adds no filter, and neither does `year to date`
@@ -424,19 +525,42 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     // The grammar gives a date shifted by weeks, months or years day grain.
     let day_point = m.grain == TimeGrain::Day && m.kind == TimeKind::DateRange && m.duration_ms.is_none();
     let after_day = m.modifier.relation == Relation::After && day_point;
-    let until_day = day_point && m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Whole;
+    // A day said loosely is taken in like the day itself (`until around July 20`).
+    let until_day = day_point
+        && m.modifier.relation == Relation::Until
+        && matches!(m.modifier.portion, Portion::Whole | Portion::Approx);
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
     // A whole day's last included instant precedes the next midnight.
     let end = m.end.map(|e| if until_day { point_end_from_grain(e, TimeGrain::Day) } else { night(e) });
+    // A counted stretch that the grammar opened at one edge (`na komende
+    // 3 uur`) keeps its length, which no clock does: its edge is the end
+    // of a period whatever the unit, as a sign bounds it (`> komende 3
+    // uur`).
+    let stretch_edge = m.duration_ms.is_some()
+        && m.start.is_some() != m.end.is_some()
+        && matches!(m.kind, TimeKind::DateRange | TimeKind::DateTimeRange);
     let start_inclusive = match m.modifier.relation {
-        Relation::After => !after_an_instant(m),
+        Relation::After => stretch_edge || !after_an_instant(m),
         Relation::More => false,
         _ => true,
     };
     // A clock, `now` or a clock moved by days; not the start of a period.
-    let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
+    let at_a_clock = !stretch_edge && after_an_instant(m) && m.modifier.portion != Portion::Start;
     let up_to_now = m.modifier.relation == Relation::After && m.start.is_some() && m.end.is_some();
-    (start, end, start_inclusive, at_a_clock && (m.modifier.relation == Relation::Until || up_to_now))
+    // `until` a duration takes its length in (`<= 3 days` is at most 3
+    // days); `until` a counted clock window ends at the window's end,
+    // which the bound leaves out, as a closed window's did. The end of
+    // an instant the bound keeps (`as late as 2026-07-14T15:00`).
+    // `<=` before the start of a period is bound at that start, an
+    // instant, and takes it in: the upper mirror of `after` there, which
+    // leaves the same instant out.
+    let at_a_start = m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Start;
+    let end_inclusive = match (m.kind, m.modifier.relation) {
+        (TimeKind::Duration, Relation::Until) => true,
+        (TimeKind::DateTimeRange, Relation::Until) => m.duration_ms.is_none() && (at_a_clock || at_a_start),
+        _ => at_a_start || (at_a_clock && (m.modifier.relation == Relation::Until || up_to_now)),
+    };
+    (start, end, start_inclusive, end_inclusive)
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves

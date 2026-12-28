@@ -1,0 +1,18 @@
+# Authored regression documents; not natural-text data, training material, or a model evaluation.
+# id	language	gold UTF-8 bytes	gold UTF-16 units	gold Unicode scalars	source text
+# Each range is half-open. Inter-sentence whitespace is not owned by either sentence.
+ja-title	ja	0:42,42:72	0:14,14:24	0:14,14:24	彼は『坊っちゃん』を読んだ。翌日、感想を書いた。
+ja-nested	ja	0:66,66:96	0:22,22:32	0:22,22:32	「彼が『また明日』と言った」と彼女は話した。翌朝、二人は会った。
+ja-digit	ja	0:15,15:40	0:5,5:16	0:5,5:16	京都です。2027年に行きます。
+ja-digit-spaced	ja	0:15,16:41	0:5,6:17	0:5,6:17	京都です。 2027年に行きます。
+zh-title	zh	0:27,27:63	0:9,9:21	0:9,9:21	我读了《红楼梦》。第二天，我写了读书笔记。
+hi-danda	hi	0:47,48:143,144:185	0:17,18:55,56:71	0:17,18:55,56:71	मैंने किताब पढ़ी। फिर मैंने पूछा, “क्या तुमने भी पढ़ी?” उसने जवाब दिया।
+ur-full-stop	ur	0:31,32:66,67:94	0:17,18:37,38:53	0:17,18:37,38:53	میں نے کتاب پڑھی۔ کیا تم نے بھی پڑھی؟ اس نے جواب دیا۔
+ar-decimal	ar	0:40,41:63,64:89	0:22,23:35,36:50	0:22,23:35,36:50	بلغ السعر ٣٫٥ دولارات. هل هذا صحيح؟ نعم، هذا صحيح.
+de-short-form	de	0:32,33:55	0:32,33:55	0:32,33:55	Das ist z.B. ein gutes Beispiel. Danach geht es weiter.
+en-decimal	en	0:52,53:78	0:48,49:74	0:48,49:74	Dr. Smith paid $3.50 for a book titled “Spring”. She read it that evening.
+en-offsets	en	0:19,20:33	0:16,17:30	0:15,16:29	😀 Café closed. We went home.
+es-mark-pairs	es	0:19,20:42,43:65	0:17,18:38,39:59	0:17,18:38,39:59	¿Leíste el libro? Sí, lo terminé ayer. ¡Qué buena historia!
+ja-embedded-question	ja	0:39,39:63	0:13,13:21	0:13,13:21	彼女は「行く？」と聞いた。私はうなずいた。
+ja-fullwidth-decimal	ja	0:45,45:78	0:15,15:26	0:15,15:26	バージョン２．０を使用します．次に設定を変更します．
+zh-embedded-question	zh	0:54,54:87	0:18,18:29	0:18,18:29	“你要去吗？”是她问我的第一个问题。后来，我们谈起了旅行。

@@ -28,7 +28,13 @@ fn reads_profiles_with_plain_and_object_steps() {
                 ],
                 "required_bundles": ["TASK_EMBED", "head.pos"]
             },
-            {"name": "plain", "version": "2026-12", "steps": ["turbo:tokens"]}
+            {"name": "plain", "version": "2026-12", "steps": ["turbo:tokens"]},
+            {
+                "name": "ask",
+                "version": "1",
+                "steps": ["turbo:rerank", "turbo:extractive-qa"],
+                "required_bundles": ["TASK_RERANK", "TASK_EXTRACTIVE_QA"]
+            }
         ]
     }"#;
     let file = parse(json.as_bytes()).unwrap();
@@ -56,6 +62,7 @@ fn reads_profiles_with_plain_and_object_steps() {
     assert_eq!((plain.name.as_str(), plain.version.as_str()), ("plain", "2026-12"));
     assert_eq!((plain.model(ModelSlot::Model), plain.policy()), (None, None));
     assert!(plain.required_bundles.is_empty());
+    assert_eq!(file.profiles[2].required_bundles, ["TASK_RERANK", "TASK_EXTRACTIVE_QA"]);
 }
 
 #[test]
@@ -132,12 +139,16 @@ fn every_refusal_names_the_profile_entry_and_field() {
             "profiles[1].steps[1].model: `b` differs from `a`; the steps that read the request's `model`",
         ),
         (
-            p(r#"{"name":"x","version":"1","steps":["a"],"required_bundles":["TASK_RERANK"]}"#),
-            "profiles[1].required_bundles[0]: unknown capability `TASK_RERANK`",
+            p(r#"{"name":"x","version":"1","steps":["a"],"required_bundles":["TASK_EMBEDDING"]}"#),
+            "profiles[1].required_bundles[0]: unknown capability `TASK_EMBEDDING` (expected TASK_EMBED, TASK_RERANK,",
         ),
         (
             p(r#"{"name":"x","version":"1","steps":["a"],"required_bundles":["TASK_EMBED","TASK_EMBED"]}"#),
             "profiles[1].required_bundles[1]: `TASK_EMBED` is listed twice",
+        ),
+        (
+            p(r#"{"name":"x","version":"1","steps":["a"],"required_bundles":["TASK_RERANK","TASK_RERANK"]}"#),
+            "profiles[1].required_bundles[1]: `TASK_RERANK` is listed twice",
         ),
         (r#"{"profiles":{}}"#.to_string(), "expected an array"),
         (r#"{"profiles":[],"pipelines":[]}"#.to_string(), "expected `models`, `batching` or `profiles`"),

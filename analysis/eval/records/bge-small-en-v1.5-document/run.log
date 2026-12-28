@@ -1,0 +1,10 @@
+== bge-small-en-v1.5-document 2026-12-24T22:01:54Z 1546aa11b96fe37bb918130d07f738ca01fae901 load 55.22 44.28 44.73
+target/release/turbo-eval run --bundle <bundles>/bge-small-en-v1.5 --sets scifact,nfcorpus,arguana,qasper --cache <cache> --device cpu --out <records>/bge-small-en-v1.5-document --chunker document
+set arguana: 5 judgements name a document the set does not have and are kept, never retrieved
+set qasper: 21 judgements could not be placed in their document and are left out
+<records>/bge-small-en-v1.5-document/scifact.json
+<records>/bge-small-en-v1.5-document/nfcorpus.json
+<records>/bge-small-en-v1.5-document/arguana.json
+<records>/bge-small-en-v1.5-document/qasper.json
+wall 401.24 s maxrss 869956 KB
+exit 0 load 96.22 81.68 62.31

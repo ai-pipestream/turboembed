@@ -46,7 +46,9 @@ pub enum MonthRef {
     Rel(i8),
 }
 
-/// A season; Recognizers-Text leaves seasons unresolved.
+/// A season; Recognizers-Text leaves seasons unresolved, and so does
+/// this grammar while the text and the reference give it no year.
+/// docs/grammar.md documents the bounds a known year adds.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Season {
     Spring,
@@ -167,6 +169,13 @@ pub enum DateSpec {
     /// Day `day` of the reference's month moved by `months`: `the 15th
     /// day of next month`, `the 21st this month`.
     RelMonthDay {
+        months: i8,
+        day: u8,
+    },
+    /// As [`DateSpec::RelMonthDay`] where that month has the day; where it
+    /// has not, the day of an open month: `el 31 del ya pasado mes` read
+    /// in July.
+    RelMonthDayIfAny {
         months: i8,
         day: u8,
     },
@@ -314,6 +323,7 @@ impl DateSpec {
             | DateSpec::Holiday { .. }
             | DateSpec::HolidayNear { .. }
             | DateSpec::RelMonthDay { .. }
+            | DateSpec::RelMonthDayIfAny { .. }
             | DateSpec::CurrentDate
             | DateSpec::NextBusinessDay
             | DateSpec::ShiftedWeekday { .. } => TimeGrain::Day,

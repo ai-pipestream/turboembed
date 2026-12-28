@@ -13,12 +13,13 @@ use std::sync::Arc;
 
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Annotator, Bound, Edges, Error, Execution, Fnv1a, Groups, Layer as _, ModelRef, Refs, View};
+use turbo_analysis_embed::RunFailure;
 use turbo_analysis_layers::{
     Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Subwords, Tokens, WordDependencies, WordLemmas,
     WordPosTags, Words, XPOS_INSTANCE,
 };
 use turbo_relation::Relations;
-use turbo_tagger::multi::{Head, HeadLayer};
+use turbo_tagger::multi::{Head, HeadLayer, READS_MARKS, marked_words};
 use turbo_tagger::segment::decode_sentences;
 
 use super::group::GroupHead;
@@ -50,8 +51,11 @@ group_layer!(
     WordLemmas => Lemmas,
 );
 
-fn failed(id: &'static str) -> impl Fn(String) -> Error {
-    move |detail| Error::Annotator { annotator: id, detail }
+/// The step `id`'s error for a failure of its read or its decode:
+/// refused for now when the encoder's ask for a session was, else the
+/// step's own failure.
+fn failed(id: &'static str) -> impl Fn(RunFailure) -> Error {
+    move |failure| failure.into_error(id)
 }
 
 /// A step's configuration: its head, the encoder width, and the group's
@@ -73,8 +77,32 @@ impl GroupHead {
     }
 }
 
+/// The configuration of a step over the tokens: [`config`], and for a head
+/// that reads the punctuation beside them, that it does.
+fn token_config(group: &HeadGroup, step: HeadStep) -> u64 {
+    let config = config(group, step);
+    if step.reads_marks() { Fnv1a::new().u64(config).str(READS_MARKS).finish() } else { config }
+}
+
+/// The token-anchored layer `L` of the head of `step`, from the group's
+/// read of the tokens, or where the head reads the punctuation beside them
+/// (`HeadStep::reads_marks`) from the read that has it.
+fn on_tokens<L: HeadLayer>(
+    group: &HeadGroup,
+    step: HeadStep,
+    (view, tokens, subwords, sentences): (&View, &Tokens, Option<&Subwords>, Option<&Sentences>),
+) -> Result<L, RunFailure> {
+    let head = layer_head(group, step)?;
+    if step.reads_marks()
+        && let Some(words) = marked_words(view, tokens)?
+    {
+        return Ok(L::write(head, &group.marked_input(view, tokens, &words, sentences, subwords)?)?);
+    }
+    Ok(L::write(head, &group.input(view, tokens, sentences, subwords)?)?)
+}
+
 macro_rules! provenance {
-    ($step:expr) => {
+    ($step:expr $(, $least:ident)?) => {
         fn model(&self) -> Option<ModelRef> {
             Some(self.group.model.clone())
         }
@@ -84,12 +112,20 @@ macro_rules! provenance {
         }
 
         fn config_hash(&self) -> u64 {
-            config(&self.group, $step)
+            let config = token_config(&self.group, $step);
+            $(
+                if self.$least != 0.0 {
+                    return Fnv1a::new().u64(config).f64(self.$least).finish();
+                }
+            )?
+            config
         }
     };
 }
 
-/// A shared head step: layer `L` from its group's one encoder read.
+/// A shared head step: layer `L` from its group's one encoder read, with
+/// the punctuation the tokens leave out for a head trained on it
+/// (`HeadGroup::marked_input`).
 pub struct GroupStep<L: GroupLayer> {
     group: Arc<HeadGroup>,
     _layer: PhantomData<fn() -> L>,
@@ -113,12 +149,9 @@ impl<L: GroupLayer> Annotator for GroupStep<L> {
     type Reads = (View, Tokens, Option<Subwords>, Option<Sentences>);
     type Writes = (L,);
 
-    fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
-            let head = layer_head(&self.group, L::STEP)?;
-            L::write(head, &self.group.input(view, tokens, sentences, subwords)?)
-        };
-        run().map(|l| (l,)).map_err(failed(Self::ID))
+    fn annotate(&self, refs: Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        const { assert!(L::WITH_MARKS == L::STEP.reads_marks(), "the step and its layer read the same words") };
+        on_tokens(&self.group, L::STEP, refs).map(|l| (l,)).map_err(failed(Self::ID))
     }
 
     provenance!(L::STEP);
@@ -145,9 +178,9 @@ impl<L: GroupLayer> Annotator for WordStep<L> {
     type Writes = (L,);
 
     fn annotate(&self, (view, tokens, words, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<L, RunFailure> {
             let head = layer_head(&self.group, L::STEP)?;
-            L::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)
+            Ok(L::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)?)
         };
         run().map(|l| (l,)).map_err(failed(Self::ID))
     }
@@ -170,7 +203,7 @@ impl<L: GroupLayer> Annotator for WordStep<L> {
 /// The language-specific tag head's tags (#4477): the part-of-speech
 /// layer of a second tag head of the bundle, decoded as the universal
 /// one is from the same read. The step is bound to write the layer's
-/// [`XPOS_INSTANCE`] instance ([`add`]), so the default instance stays
+/// [`XPOS_INSTANCE`] instance (`add`), so the default instance stays
 /// the universal head's and no reader of it sees these tags.
 pub struct XposStep {
     pub group: Arc<HeadGroup>,
@@ -181,12 +214,8 @@ impl Annotator for XposStep {
     type Reads = (View, Tokens, Option<Subwords>, Option<Sentences>);
     type Writes = (PosTags,);
 
-    fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
-            let head = layer_head(&self.group, HeadStep::Xpos)?;
-            PosTags::write(head, &self.group.input(view, tokens, sentences, subwords)?)
-        };
-        run().map(|l| (l,)).map_err(failed(Self::ID))
+    fn annotate(&self, refs: Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        on_tokens(&self.group, HeadStep::Xpos, refs).map(|l| (l,)).map_err(failed(Self::ID))
     }
 
     provenance!(HeadStep::Xpos);
@@ -207,9 +236,9 @@ impl Annotator for WordXposStep {
     type Writes = (WordPosTags,);
 
     fn annotate(&self, (view, tokens, words, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<WordPosTags, RunFailure> {
             let head = layer_head(&self.group, HeadStep::Xpos)?;
-            WordPosTags::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)
+            Ok(WordPosTags::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)?)
         };
         run().map(|l| (l,)).map_err(failed(Self::ID))
     }
@@ -238,11 +267,15 @@ impl Annotator for SentenceStep {
     type Writes = (Sentences,);
 
     fn annotate(&self, (view, tokens, subwords): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<Sentences, RunFailure> {
             let Head::Sentence { boundary } = layer_head(&self.0, HeadStep::Sentences)? else {
                 return Err("the sentence step's head is not a sentence boundary head".into());
             };
-            self.0.whole(view, tokens, subwords, |input| decode_sentences(boundary, input))
+            if boundary.spec().kind == turbo::manifest::HeadKind::SourceSentenceBoundaryV1 {
+                self.0.source_sentences(view, tokens, subwords, |input| decode_sentences(boundary, input))
+            } else {
+                self.0.whole(view, tokens, subwords, |input| decode_sentences(boundary, input))
+            }
         };
         run().map(|s| (s,)).map_err(failed(Self::ID))
     }
@@ -271,11 +304,11 @@ impl Annotator for SpanStep {
     type Writes = (Entities,);
 
     fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<Entities, RunFailure> {
             let GroupHead::Span(head) = self.group.head(HeadStep::Spans)? else { return Err("not a span head".into()) };
             let input = self.group.input(view, tokens, sentences, subwords)?;
             let f = self.group.features_for(HeadStep::Spans, &input)?;
-            head.decode(view, tokens, &input.seqs, &f)
+            Ok(head.decode(view, tokens, &input.seqs, &f)?)
         };
         run().map(|e| (e,)).map_err(failed(Self::ID))
     }
@@ -287,6 +320,8 @@ impl Annotator for SpanStep {
 /// layer, a sentence at a time.
 pub struct RelationStep {
     pub group: Arc<HeadGroup>,
+    /// The least score an entity needs to be a mention.
+    pub least: f64,
 }
 
 impl Annotator for RelationStep {
@@ -295,26 +330,29 @@ impl Annotator for RelationStep {
     type Writes = (Relations, Edges<Entities, Entities>);
 
     fn annotate(&self, (view, tokens, entities, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<Self::Writes, RunFailure> {
             let GroupHead::Relation(head) = self.group.head(HeadStep::Relations)? else {
                 return Err("not a relation head".into());
             };
             let input = self.group.input(view, tokens, sentences, subwords)?;
             let f = self.group.features_for(HeadStep::Relations, &input)?;
-            head.relations_with(view, tokens, entities, input.seqs.clone(), |places, _| {
+            let made = head.relations_with(view, tokens, (entities, self.least), input.seqs.clone(), |places, _| {
                 Ok(places.iter().map(|&p| f[p].clone()).collect())
-            })
+            });
+            Ok(made?)
         };
         run().map_err(failed(Self::ID))
     }
 
-    provenance!(HeadStep::Relations);
+    provenance!(HeadStep::Relations, least);
 }
 
 /// The coreference head's chains and links over the default entity
 /// layer, from the group's whole-view read.
 pub struct CorefStep {
     pub group: Arc<HeadGroup>,
+    /// The least score an entity needs to be scored as a mention.
+    pub least: f64,
 }
 
 impl Annotator for CorefStep {
@@ -329,13 +367,13 @@ impl Annotator for CorefStep {
             };
             self.group.whole(view, tokens, subwords, |input| {
                 let f = self.group.features_for(HeadStep::Coref, input)?;
-                head.resolve_with(view, tokens, entities, |_, _| Ok(f))
+                head.resolve_with(view, tokens, (entities, self.least), |_, _| Ok(f))
             })
         };
         run().map_err(failed(Self::ID))
     }
 
-    provenance!(HeadStep::Coref);
+    provenance!(HeadStep::Coref, least);
 }
 
 /// `builder` with the step of `step` added over the plan's group.
@@ -355,8 +393,10 @@ pub(super) fn add(builder: Builder, step: HeadStep, plan: &Plan) -> Builder {
         HeadStep::Words => builder.add(GroupStep::<Words>::new(g())),
         HeadStep::Sentences => builder.add(SentenceStep(g())),
         HeadStep::Spans => builder.step(Bound::new(SpanStep { group: g() }).write(0, plan.spans)),
-        HeadStep::Relations => builder.add(RelationStep { group: g() }),
-        HeadStep::Coref => builder.step(Bound::new(CorefStep { group: g() }).write(1, COREF_INSTANCE)),
+        HeadStep::Relations => builder.add(RelationStep { group: g(), least: plan.least_entity_score }),
+        HeadStep::Coref => {
+            builder.step(Bound::new(CorefStep { group: g(), least: plan.least_entity_score }).write(1, COREF_INSTANCE))
+        }
         HeadStep::Xpos => builder.step(Bound::new(XposStep { group: g() }).write(0, XPOS_INSTANCE)),
     }
 }

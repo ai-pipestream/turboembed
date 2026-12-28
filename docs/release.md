@@ -4,7 +4,12 @@ A tag `v<version>` on `main` makes five binary archives, a proto archive,
 generated Java and Python client stub artifacts and the Python client
 library through
 `.github/workflows/release.yml` and publishes them as one GitHub release,
-each with its SHA-256:
+each with its SHA-256, together with a manifest of every asset's
+SHA-256, their build provenance and two installers that check both
+(Checksums, provenance and installers, below). After that, the release
+workflow uploads the two Python wheels to PyPI (PyPI, below).
+
+The GitHub release contains:
 
 - `turboembed-v<version>-linux-x86_64.tar.gz`: the cpu, cuda and npu backends.
 - `turboembed-v<version>-macos-arm64.tar.gz`: the metal and cpu backends,
@@ -31,13 +36,15 @@ each with its SHA-256:
   those floors from the generated code (`GRPC_GENERATED_VERSION` and the
   protobuf gencode version that grpcio-tools 1.85.0 bundles), and the
   smoke test installs the wheel on Python 3.10 with its dependencies
-  resolved to exactly those floors before calling the server.
+  resolved to exactly those floors before calling the server. It is on
+  PyPI as `turboembed-proto`.
 - `turboembed-<version>-py3-none-any.whl`: the Python client library over
   the gRPC API (`turboembed`, `clients/python/turboembed`): embeddings,
   reranking and document analysis with tokens, TLS, priority lanes and
   deadlines. It requires `turboembed-proto==<version>` and the same
   `grpcio` and `protobuf` floors, and is tested from the installed wheel
-  against real servers (`server/tests/python_client.rs`).
+  against real servers (`server/tests/python_client.rs`). It is on PyPI
+  as `turboembed`.
 
 The Java generator pins live in the clients' Gradle version catalog,
 `clients/gradle/libs.versions.toml` (`protobuf` for `protoc` and
@@ -83,7 +90,7 @@ protos by the `proto` CI job. Its pins are exact, in
 `@connectrpc/connect` and `@connectrpc/connect-web` 2.2.0. The page
 itself is bundled into `demo/static/app.js` by `scripts/build-web.sh`
 with TypeScript 7.0.2 and esbuild 0.28.2, pinned the same way and
-checked by the same job. Playwright 1.63.0, pinned beside them, is a
+checked by the same job. Playwright 1.66.1, pinned beside them, is a
 development dependency of the page's browser run only
 (`scripts/e2e-web.sh`); nothing built or released links it.
 
@@ -93,23 +100,67 @@ linked backend list, creates a runtime, and requires exactly one device with CPU
 kind and backend. A runtime warning or error fails the check, including a driver
 probe failure that would otherwise leave just the CPU in the list. Linux runs
 the probe in a stock Ubuntu 24.04 container with no host accelerator devices or
-drivers. A fresh Windows x86_64 runner downloads the ZIP and the test
-model from the build job. It compiles the C example against the extracted
-headers and import library and runs the packaged server without building
-TurboEmbed. The test model is excluded from release assets. Accelerator
-enumeration and inference on equipped hosts require separate hardware runs.
+drivers. A fresh Linux x86_64 runner and a fresh Windows x86_64 runner each
+download their archive and the test model from the build job. Each compiles
+the C example against the extracted headers and library, runs it on the CPU,
+and serves the Potion test model with the packaged server for one
+`ModelInfer` call and one chunking call, without building TurboEmbed. The
+Linux runner and the macOS build job run the example with the commands of
+[setup/release-archive.md](setup/release-archive.md), "A first run". The
+test model is excluded from release assets. Another job runs the README's
+quick start in a fresh clone of the tree as a reader does: the C example,
+the Potion bundle, the server and its two `grpcurl` calls
+(`bench/tests/tree/readme_quickstart.rs`). A tag publishes only once these
+pass. Accelerator enumeration and inference on equipped hosts require
+separate hardware runs.
 
 Running the workflow by hand (`workflow_dispatch`) is the dry run: it
 builds and checks the release archives and client stubs and keeps them,
-with their sums, as the run's artifacts, and publishes nothing. The
+with their sums, `SHA256SUMS`, their attested provenance and the
+installers, as the run's artifacts, and publishes nothing. The
 same dry run starts once a day on `main`; pull requests do not run it.
+When a dry run on `main`, daily or started by hand, has a lane that did
+not pass, `scripts/report-release-dry-run.sh` opens a tracked issue that
+names each such lane, or comments on the open one. The next dry run on
+`main` that passes closes it, naming the run and the commit.
 What changed in each release is in `CHANGELOG.md`; what a release may change
 is under Versions and compatibility, below.
 
 The same tag pushes two images of the gRPC server to GHCR (Images,
 below), alongside the proto archive and generated Java and Python client
-stub artifacts in the GitHub release (docs/grpc.md). The Rust crates are
-not published.
+stub artifacts in the GitHub release (docs/grpc.md). The Python wheels
+also go to PyPI; the Java stubs are not on Maven Central yet, and the
+Rust crates are not published.
+
+## Checksums, provenance and installers
+
+Beside the assets above, every library release carries:
+
+- `SHA256SUMS`: one `<sha256>  <name>` line, as `sha256sum` prints it,
+  for every asset the release publishes, the installers included.
+- `turboembed-v<version>-provenance.jsonl`: one SLSA build provenance
+  attestation whose subjects are `SHA256SUMS` and every asset it lists,
+  signed by this workflow's GitHub Actions identity through Sigstore. It
+  is the attestation's Sigstore bundle; GitHub also keeps the
+  attestation with the repository's attestations.
+- `install.sh` for Linux and macOS and `install.ps1` for Windows: each
+  downloads the machine's archive, checks it against `SHA256SUMS` and,
+  where the GitHub CLI is installed, its provenance with
+  `gh attestation verify`, and unpacks it only when no check fails.
+  Environment switches make either check mandatory.
+
+The workflow's `checksums` job writes `SHA256SUMS` after every build has
+passed, refusing an asset whose build job's `.sha256` does not match,
+and attests it with `actions/attest`. It then runs both installers on
+the files it made with both checks required, and shows that each
+refuses an archive with one byte changed: by its SHA-256 against the
+manifest, and by its provenance when the manifest is changed to match
+(`scripts/check-release-installers.sh`). The `publish` job checks every
+asset against `SHA256SUMS` once more and publishes exactly the assets it
+lists. The macOS and Windows jobs also run the installer for their own
+archive, `install.sh` under macOS's `/bin/sh` and `install.ps1` under
+Windows PowerShell 5.1. [setup/verify-downloads.md](setup/verify-downloads.md)
+shows how to use all of it, with the installers or by hand.
 
 ## What the Linux archive holds
 
@@ -180,7 +231,8 @@ are signed ad hoc and not notarized, so Gatekeeper refuses to run a
 marked copy. `curl` and `gh release download` leave no mark. No Apple
 Developer ID vouches for these files, and the SHA-256 beside the
 archive comes from the same release page, so it shows that the
-download is intact, not who built it. Running
+download is intact, not who built it; the build provenance shows which
+workflow and commit built it (setup/verify-downloads.md). Running
 `xattr -dr com.apple.quarantine .` in the extracted directory clears
 the mark and leaves the files as a `curl` download leaves them, trusting
 the release page alone; to rely on the source instead, build from the
@@ -215,6 +267,16 @@ SHA-256, serves the test bundle from the extracted archive until this
 health check answers, and builds the C example in the extracted
 directory with `-Wl,-rpath,@executable_path/lib` and embeds two texts
 on the cpu device. Nothing runs on the runner's GPU.
+
+GitHub's hosted Apple silicon runners are sometimes short. A job then
+waits for a runner that never comes and is cancelled with no runner and
+no step, so nothing was built or checked. The workflow then asks for the
+macOS build again, up to four attempts in all, and waits 40 minutes
+after each attempt that no runner took, so a run during such a shortage
+takes up to a few hours longer. An attempt that a runner took keeps its
+result. The `macos-arm64-check` job passes only when one attempt built
+and checked the archive. Its log lists each attempt with its result and
+whether a runner took it.
 
 ## What the Linux aarch64 archive holds
 
@@ -398,8 +460,9 @@ does not change the container listener or require a health override.
 The image's health check runs `turbo-kserve health`, one
 `grpc.health.v1.Health/Check` against `TURBO_KSERVE_LISTEN`: healthy once
 every bundle is loaded, unhealthy while loading (after a 120 second
-start period) and while draining. Kubernetes asks the same service
-itself (adjust these ports when changing the listener):
+start period), while draining, and while a model's device does not answer
+([kserve.md](kserve.md), A model that is down). Kubernetes asks the same
+service itself (adjust these ports when changing the listener):
 
 ```yaml
 startupProbe:
@@ -420,10 +483,20 @@ listener answers. The readiness probe turns false when the server
 drains on SIGTERM, so
 the endpoint leaves the service before the requests in flight finish;
 `terminationGracePeriodSeconds` should cover the longest request.
+On a device that has stopped answering, the process ends only once the
+forward pass there has failed, and that pass can be the server's own,
+with no request open.
+The readiness probe is also false while a model is down, and true again
+once the model's device answers. These probes restart nothing for that:
+a server whose device does not come back stays out of the service until
+somebody looks at it, so alert on a readiness that stays false.
 
 Each build in `release.yml` runs its image with
 `testdata/tiny-bert-bundle` mounted and waits for it to turn healthy;
 both environment and command-line port overrides are checked too.
+Its metrics listener must then answer one `turbo_kserve_build_info`
+sample naming the commit the run checked out
+(`scripts/check-kserve-build-info.sh`).
 The amd64 cpu image also embeds the bundle's reference texts over gRPC
 and checks them against its reference vectors
 (`server/tests/image_smoke.rs`). The cuda image is checked on its cpu
@@ -438,7 +511,11 @@ the cuda and npu backends in `turbo_version()`, that the macOS one
 links only system libraries and lists the metal backend in
 `turbo_version()`, that the Windows one lists cuda, npu and cpu
 in `turbo_version()` and loads without accelerator drivers, and that
-the header compiles as C11 and C++17.
+the header compiles as C11 and C++17. The `turbo-kserve` in each Linux,
+macOS and Windows archive and in each image serves a bundle on the cpu,
+and its `turbo_kserve_build_info` series (docs/metrics.md) must name the
+commit the run checked out, the one `BUILD` names
+(`scripts/check-release-server.sh`, `clients/python/archive_smoke.py`).
 
 What runs, and how fast, is what the records under `benchmarks/records/`
 say, each from a named machine at a named commit, measured by
@@ -528,6 +605,46 @@ publication failed does not count. After the script has written Latest
 it reads the releases again and writes once more when a higher release
 was published meanwhile: two releases published at the same time end
 with Latest on the higher one, in whichever order their jobs finish.
+
+## PyPI
+
+Once the GitHub release is published, the workflow's `pypi` job uploads
+the two Python wheels to PyPI, `turboembed-proto` first and then
+`turboembed`, which requires it, so a caller installs the client with
+`pip install turboembed==<version>`. The version is the tag's in PEP 440
+form: `v0.2.0` is `0.2.0`, and `v0.2.0-rc.1` is `0.2.0rc1`, a
+pre-release on PyPI too.
+
+The upload uses PyPI's trusted publishing: PyPI takes it from this
+repository's `release.yml`, run in the `pypi` environment, and no token
+is stored anywhere. Each of the two projects names that publisher on
+PyPI once (owner `ai-pipestream`, repository `turboembed`, workflow
+`release.yml`, environment `pypi`), as a pending publisher before its
+first upload. A release tagged before then still publishes its GitHub
+assets and fails only the `pypi` job; re-running that job once the
+publishers are in place uploads the wheels.
+
+`scripts/package-proto-stubs.sh` holds both wheels to the checks PyPI
+makes on upload (`clients/python/check_wheel.py`) before anything is
+installed from them: core metadata 2.4 that passes `packaging` 26.4,
+the release PyPI runs, the name and version in the file name matching
+the metadata, each `License-File` under `.dist-info/licenses/`, and a
+RECORD that lists every file with its hash. It then checks that the
+same script refuses a copy of each wheel with each of those faults
+(`clients/python/check_wheel_test.py`). The proto CI lane and the daily
+dry run make the same checks, so a wheel PyPI would refuse fails there
+and not at a tag.
+
+Before it uploads, the job takes exactly one wheel of each name from
+the build and checks both against the release's `SHA256SUMS`, so it
+uploads the bytes the release lists and attests. PyPI never takes the
+same file name twice, so `scripts/check-pypi-sums.sh --if-listed` then
+reads each wheel's SHA-256 from PyPI and stops the job, before either
+upload, when PyPI already holds that file name with other bytes. The
+upload skips a file PyPI already holds, which can then only be the same
+bytes, so a re-run finishes an upload that stopped between the two
+wheels. After it, the same script without the flag requires PyPI to
+list both wheels with the sums the GitHub release carries.
 
 ## Model, data and bundle releases
 

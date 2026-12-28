@@ -31,6 +31,9 @@ fn an_approximate_cue_with_an_article_does_not_rescue_a_fully_invalid_iso_date()
     for (text, free) in [
         ("cerca de 2026-13-01", "cerca 2026 13 01"),
         ("alrededor de 2026-13-01", "alrededor 2026 13 01"),
+        ("cerca del 2026-13-01", "cerca 2026 13 01"),
+        ("alrededor del 2026-13-01", "alrededor 2026 13 01"),
+        ("cerca del 2026-00-01", "cerca 2026 00 01"),
         ("cerca de la 2026-13-01", "cerca 2026 13 01"),
         ("alrededor de la 2026-13-01", "alrededor 2026 13 01"),
         ("cerca de las 2026-13-01", "cerca 2026 13 01"),
@@ -78,4 +81,27 @@ fn approximate_article_controls_keep_their_readings() {
     assert_eq!(document("de 2026-13-01"), vec!["de 2026-13-01".to_owned()]);
     assert_eq!(query("de 2026-13-01").0, Vec::<String>::new());
     assert_eq!(query("2026-13-01").0, Vec::<String>::new());
+}
+
+#[test]
+fn indefinite_articles_keep_only_resolvable_dates() {
+    for cue in ["cerca", "alrededor"] {
+        for article in ["un", "una", "unos", "unas"] {
+            let text = format!("{cue} de {article} 2026-13-01");
+            let free = if article == "unas" { format!("{cue} unas") } else { cue.to_owned() };
+            assert_eq!(query(&text), (vec![], format!("{free} 2026 13 01")), "{text}");
+            assert!(document(&text).is_empty(), "{text}");
+
+            let valid = format!("{cue} de {article} 2026-12-01");
+            assert_eq!(document(&valid), ["2026-12-01"], "{valid}");
+            assert_eq!(query(&valid), (vec!["2026-12-01".to_owned()], free), "{valid}");
+        }
+    }
+}
+
+#[test]
+fn a_valid_range_ending_in_an_iso_date_survives_the_guard() {
+    let text = "cerca de 2026-12-01 a 2026-12-03";
+    assert_eq!(document(text), ["de 2026-12-01 a 2026-12-03"]);
+    assert_eq!(query(text).0, ["cerca de 2026-12-01", "2026-12-03"]);
 }

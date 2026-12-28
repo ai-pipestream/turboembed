@@ -16,7 +16,6 @@ use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use tokio::sync::oneshot;
 use tonic::Code;
-use tonic::client::Grpc;
 use tonic::codegen::http::uri::PathAndQuery;
 use tonic::metadata::MetadataMap;
 
@@ -24,7 +23,6 @@ use crate::App;
 use crate::codec::Raw;
 use crate::connect::{UNARY, http_status, turbo};
 use crate::frames::{Frames, Kind, Refusal};
-use crate::limits::{MAX_REPLY_BYTES, MAX_REQUEST_BYTES, MAX_STREAM_BYTES};
 
 /// The one content type an upload takes.
 pub const OCTET_STREAM: &str = "application/octet-stream";
@@ -63,17 +61,15 @@ async fn forward(app: &App, req: Request) -> Result<Response, Failure> {
         _ => return Err(fail(Code::Unimplemented, format!("{path} is not an upload the demo forwards"))),
     }
     let length = parts.headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
-    if length.is_some_and(|n| n > MAX_STREAM_BYTES) {
-        return Err(Box::new((Refusal::too_large(), MetadataMap::new())));
+    if length.is_some_and(|n| n > app.limits.max_stream_bytes) {
+        return Err(Box::new((Refusal::too_large(app.limits.max_stream_bytes), MetadataMap::new())));
     }
-    let mut grpc = Grpc::new(app.channel.clone())
-        .max_decoding_message_size(MAX_REPLY_BYTES)
-        .max_encoding_message_size(MAX_REQUEST_BYTES);
+    let mut grpc = app.grpc();
     if let Err(e) = grpc.ready().await {
         return Err(fail(Code::Unavailable, format!("the server: {e}")));
     }
     let (refused, refusal) = oneshot::channel();
-    let messages = messages(Frames::new(body.into_data_stream(), Kind::of(&path)), refused);
+    let messages = messages(Frames::new(body.into_data_stream(), Kind::of(&path), app.limits), refused);
     let rpc = PathAndQuery::try_from(path).map_err(|e| fail(Code::Internal, e.to_string()))?;
     // A refusal of the body ends the call without ending its stream, so
     // the server never takes a cut-short upload as whole.
@@ -154,9 +150,10 @@ mod tests {
     #[test]
     fn errors_go_in_headers_with_the_mapped_status() {
         assert_eq!(percent("a 100% b\n\u{e9}"), "a 100%25 b%0A%C3%A9");
-        let r = refuse(&Refusal::too_large(), &MetadataMap::new());
+        let r = refuse(&Refusal::too_large(123), &MetadataMap::new());
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(r.headers()["grpc-status"], "8");
+        assert_eq!(r.headers()["grpc-message"], "the upload is over 123 bytes");
         let mut meta = MetadataMap::new();
         meta.insert("turbo-code", "256".parse().unwrap());
         let r = refuse(&Refusal::new(Code::InvalidArgument, "bad"), &meta);

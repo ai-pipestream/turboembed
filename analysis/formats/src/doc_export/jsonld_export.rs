@@ -10,6 +10,7 @@ use turbo_analysis_layers::{
 };
 use turbo_stopword_layers::Stopwords;
 
+use super::concepts_export::append_jsonld_concepts;
 use super::pii_export::append_jsonld_pii;
 pub use super::pii_export::{JSONLD_CONTEXT, JSONLD_CONTEXT_URI};
 use super::{DocumentFormatter, ExportOffsetMode, FormatExportError, OutputFormatDescriptor, get_bound_layer};
@@ -299,6 +300,7 @@ impl DocumentFormatter for JsonLdFormatter {
             sections.push(s);
         }
 
+        append_jsonld_concepts(doc, offsets, &mut sections)?;
         append_jsonld_pii(doc, offsets, detail, &mut sections)?;
 
         if let Some(chunks) = doc.get::<Chunks>() {

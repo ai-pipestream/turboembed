@@ -5,14 +5,14 @@
 use turbo::cpu::lstm as cpu_lstm;
 use turbo::device::Device;
 use turbo::device::gliner::LinearWeights;
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use turbo::device::glirel::Work as GlirelWork;
 use turbo::device::glirel::{GlirelHead, GlirelWeights};
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use turbo::status::DEVICE_NOT_FOUND;
 use turbo::status::{INVALID_ARGUMENT, INVALID_SHAPE, UNSUPPORTED};
 
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 const PARITY_BOUND: f32 = 1e-4;
 
 struct Rng(u64);
@@ -44,12 +44,12 @@ impl OwnedLinear {
         LinearWeights { weight: &self.w, bias: &self.b, out_dim: self.out_dim, in_dim: self.in_dim }
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     fn apply_one(&self, x: &[f32], relu: bool) -> Vec<f32> {
         self.apply_rows(x, 1, relu)
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     fn apply_rows(&self, x: &[f32], rows: usize, relu: bool) -> Vec<f32> {
         let mut out = vec![0.0f32; rows * self.out_dim];
         for r in 0..rows {
@@ -141,7 +141,7 @@ impl GlirelFx {
         }
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     fn cpu_ref(
         &self,
         rows: &[f32],
@@ -190,11 +190,13 @@ impl GlirelFx {
 #[test]
 fn glirel_head_refuses_unsupported_devices_and_bad_shapes() {
     let mut gr = GlirelFx::make(12, 8, 22);
-    for dev in [Device::Cpu, Device::LevelZero(0), Device::Metal(0)] {
+    for dev in [Device::Cpu, Device::Metal(0)] {
         assert_eq!(GlirelHead::new(dev, &gr.weights()).err().unwrap().code, UNSUPPORTED);
     }
     #[cfg(not(feature = "cuda"))]
     assert_eq!(GlirelHead::new(Device::Cuda(0), &gr.weights()).err().unwrap().code, UNSUPPORTED);
+    #[cfg(not(feature = "levelzero"))]
+    assert_eq!(GlirelHead::new(Device::LevelZero(0), &gr.weights()).err().unwrap().code, UNSUPPORTED);
     gr.ef.w[1] = f32::NAN;
     assert_eq!(GlirelHead::new(Device::Cpu, &gr.weights()).err().unwrap().code, INVALID_ARGUMENT);
     gr.ef.w[1] = 0.0;
@@ -203,19 +205,17 @@ fn glirel_head_refuses_unsupported_devices_and_bad_shapes() {
     assert_eq!(GlirelHead::new(Device::Cpu, &bad).err().unwrap().code, INVALID_SHAPE);
 }
 
-#[cfg(feature = "cuda")]
-#[test]
-fn cuda_glirel_matches_cpu_reference_within_1e_4() {
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
+fn check_glirel_matches_cpu_reference(dev: Device, missing: Device, backend: &str) {
     let gr = GlirelFx::make(44, 34, 55);
-    let headr = match GlirelHead::new(Device::Cuda(0), &gr.weights()) {
+    let headr = match GlirelHead::new(dev, &gr.weights()) {
         Ok(h) => h,
         Err(e) if e.code == DEVICE_NOT_FOUND => {
-            assert!(turbo_pins::device_skip_allowed("cuda"), "CUDA required: {}", e.message);
+            assert!(turbo_pins::device_skip_allowed(backend), "{backend} required: {}", e.message);
             return;
         }
-        Err(e) => panic!("unexpected CUDA error: {e}"),
+        Err(e) => panic!("unexpected {backend} error: {e}"),
     };
-    let dev = Device::Cuda(0);
     assert_eq!(headr.device(), dev);
     let mut wr = GlirelWork::default();
     let mut rng = Rng(66);
@@ -249,13 +249,25 @@ fn cuda_glirel_matches_cpu_reference_within_1e_4() {
         }
     }
     assert!(worstr <= PARITY_BOUND, "GLiREL max diff {worstr:e} > {PARITY_BOUND:e}");
-    assert_eq!(GlirelHead::new(Device::Cuda(99), &gr.weights()).err().unwrap().code, DEVICE_NOT_FOUND);
+    assert_eq!(GlirelHead::new(missing, &gr.weights()).err().unwrap().code, DEVICE_NOT_FOUND);
     let mut bad_rows = vec![0.1f32; 3 * 44];
     bad_rows[5] = f32::NAN;
     assert_eq!(
         headr.run_full(&bad_rows, 1, 1, &[0, 0], &[0, 0], &mut [0.0], &mut wr).unwrap_err().code,
         INVALID_ARGUMENT
     );
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_glirel_matches_cpu_reference_within_1e_4() {
+    check_glirel_matches_cpu_reference(Device::Cuda(0), Device::Cuda(99), "cuda");
+}
+
+#[cfg(feature = "levelzero")]
+#[test]
+fn levelzero_glirel_matches_cpu_reference_within_1e_4() {
+    check_glirel_matches_cpu_reference(Device::LevelZero(0), Device::LevelZero(99), "levelzero");
 }
 
 #[cfg(feature = "cuda")]

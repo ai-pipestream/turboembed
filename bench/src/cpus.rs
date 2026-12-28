@@ -136,6 +136,13 @@ pub fn library_threads(var: Option<&str>) -> Result<usize> {
     }
 }
 
+/// The `library.settings` of a record that opens no session, on `backend`:
+/// `var` (TURBO_CPU_THREADS) when set and the backend is the CPU, which
+/// is the one that reads it.
+pub fn thread_setting(backend: &str, var: Option<String>) -> Vec<String> {
+    var.filter(|_| backend == "cpu").map(|n| format!("{LIBRARY_VAR}={n}")).into_iter().collect()
+}
+
 /// Pin this process to `cpus` and set TURBO_CPU_THREADS to their count,
 /// then check the pin took: the processors this process may run on are
 /// exactly the list. Call it before any thread is started, which the
@@ -234,6 +241,12 @@ pub fn procedure(cpus: Option<&Cpus>, library: Option<usize>, image_env: &[Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_without_a_session_names_the_cpu_s_thread_count() {
+        assert_eq!(thread_setting("cpu", Some("8".into())), ["TURBO_CPU_THREADS=8"]);
+        assert!(thread_setting("cpu", None).is_empty() && thread_setting("cuda", Some("8".into())).is_empty());
+    }
 
     #[test]
     fn a_list_names_each_processor_once() {

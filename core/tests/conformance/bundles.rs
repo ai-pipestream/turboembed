@@ -100,8 +100,44 @@ fn npu_must_have_bert_weights_for_the_reference_encoder() {
     select("tokens", "npu", false, Some(testdata().join("tiny-modernbert-bundle")));
 }
 
+/// Derive the QA fixture from the sealed encoder. Preserve the source
+/// ONNX and the IR's conversion receipt together. An embeddings-input
+/// graph cannot represent the context segment's token type.
+fn qa_artifacts(m: &Value) -> Vec<Value> {
+    let all = m["artifacts"].as_array().unwrap();
+    let mut artifacts = vec![all[raw_artifact(m).unwrap()].clone()];
+    if let Some(ir) = all.iter().find(|a| {
+        a["format"] == "FORMAT_OPENVINO_IR"
+            && a["graph_input"] == "INPUT_TOKEN_IDS"
+            && a["graph_output"] == "OUTPUT_HIDDEN_STATES"
+            && a["backends"] == json!(["npu"])
+    }) {
+        if let Some(source) = ir["produced_by"]["from"].as_str() {
+            let export = all.iter().find(|a| a["name"] == source).expect("the IR's source export");
+            artifacts.push(export.clone());
+        }
+        artifacts.push(ir.clone());
+    }
+    artifacts
+}
+
+#[test]
+fn qa_keeps_the_token_id_ir_and_its_source_export() {
+    let raw = json!({"format": "FORMAT_SAFETENSORS"});
+    let export = json!({"name": "onnx-f32", "format": "FORMAT_ONNX"});
+    let ir = json!({
+        "format": "FORMAT_OPENVINO_IR", "backends": ["npu"], "graph_input": "INPUT_TOKEN_IDS",
+        "graph_output": "OUTPUT_HIDDEN_STATES", "produced_by": {"from": "onnx-f32"},
+        "fixed_seq": 128, "fixed_batch": 1, "files": ["model.xml", "model.bin"]
+    });
+    let mut embeddings = ir.clone();
+    embeddings["graph_input"] = "INPUT_EMBEDDINGS".into();
+    let source = json!({"artifacts": [embeddings, export, ir, raw]});
+    assert_eq!(qa_artifacts(&source), [raw, export, ir]);
+}
+
 /// An extractive QA bundle made from the BERT bundle `from`: its tokenizer,
-/// its single FORMAT_SAFETENSORS artifact with a seeded token head, and
+/// its raw encoder with a seeded token head, its NPU IR if present, and
 /// testdata/tiny-qa-reference's windowing and cases. Its reference file
 /// holds every window of every case and the head's start and end logits
 /// over the f64 encoder's states (common::PlainBert), which `lengths` and
@@ -119,11 +155,14 @@ impl QaBundle {
     pub fn from(from: &Path, root: &Path) -> QaBundle {
         let m = manifest_of(from);
         let hidden = m["architecture"]["hidden"].as_u64().unwrap() as usize;
-        // QA manifests accept exactly one artifact, even if the source
-        // offers the same backend several ways to run the encoder.
-        let mut weights = m["artifacts"][raw_artifact(&m).unwrap()].clone();
+        let mut artifacts = qa_artifacts(&m);
         let tokenizer = m["tokenizer"]["file"].as_str().unwrap_or_else(|| panic!("{}: tokenizer.file", from.display()));
-        let keep = weights["files"].as_array().unwrap();
+        let keep = |path: &Value| {
+            artifacts.iter().any(|a| {
+                a["files"].as_array().unwrap().contains(path)
+                    || a["produced_by"]["inputs"].as_array().is_some_and(|files| files.contains(path))
+            })
+        };
         let dir = root.join("target/qa-tests").join(format!(
             "named-{}-{}",
             std::process::id(),
@@ -134,7 +173,7 @@ impl QaBundle {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|f| f["path"] == tokenizer || keep.contains(&f["path"]))
+            .filter(|f| f["path"] == tokenizer || keep(&f["path"]))
             .cloned()
             .collect();
         for f in &files {
@@ -208,10 +247,11 @@ impl QaBundle {
         q["task"] = "TASK_EXTRACTIVE_QA".into();
         q["qa"] = spec["qa"].clone();
         q["classifier"] = json!({"kind": "CLASSIFIER_TOKEN", "labels": ["start", "end"]});
+        let weights = &mut artifacts[0];
         weights["files"].as_array_mut().unwrap().push("weights/head.safetensors".into());
         weights["tensor_names"]["classifier_weight"] = "qa_outputs.weight".into();
         weights["tensor_names"]["classifier_bias"] = "qa_outputs.bias".into();
-        q["artifacts"] = vec![weights].into();
+        q["artifacts"] = artifacts.into();
         let mut cases = spec["cases"].clone();
         for c in cases.as_array_mut().unwrap() {
             c["prompt_role"] = "PROMPT_NONE".into();

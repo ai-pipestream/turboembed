@@ -1,8 +1,11 @@
-//! Bounds are whole seconds, so a move by a length that comes to no
-//! whole number of seconds (`1.5 seconds ago`, `in 2.5 seconds`) is
-//! refused rather than truncated to the second before it: no time
-//! filter reads the length. A fraction of a minute or an hour that comes
-//! to whole seconds still reads exactly (`1.5 minutes ago` is 23:58:30).
+//! Bounds are whole seconds. A move by a length that comes to no whole
+//! number of seconds (`1.5 seconds ago`, `in 2.5 seconds`) reads the
+//! second that holds the moved instant, as `2026-07-14T00:00:01.5`
+//! reads 00:00:01: `1.5 seconds ago` is 23:59:58. A window of such a
+//! length (`within 1.5 seconds`, `less than 1.5 seconds ago`) has no end
+//! inside a second, so it is refused: no time filter reads the length. A
+//! fraction of a minute or an hour that comes to whole seconds reads
+//! exactly (`1.5 minutes ago` is 23:58:30).
 
 use turbo_analysis_layers::Origin;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -59,32 +62,67 @@ fn check_refused(languages: &[&str], want: &[(&str, &str)]) {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A window of a fraction of a second has no end inside a second, so it
+/// is refused: no time filter reads the length.
 #[test]
-fn a_fraction_of_a_second_is_refused() {
+fn a_window_of_a_fraction_of_a_second_is_refused() {
     check_refused(
         &["en", "es"],
         &[
-            ("1.5 seconds ago", "1.5 seconds"),
-            ("0.5 seconds ago", "0.5 seconds"),
-            ("in 2.5 seconds", "2.5 seconds"),
-            ("2.5 seconds from now", "2.5 seconds"),
-            ("1.5 seconds later", "1.5 seconds"),
-            ("more than 1.5 seconds ago", "1.5 seconds"),
             ("less than 1.5 seconds ago", "1.5 seconds"),
             ("within 1.5 seconds", "1.5 seconds"),
             ("next 1.5 seconds", "1.5 seconds"),
             ("last 1.5 seconds", "1.5 seconds"),
             ("for 1.5 seconds from 5pm", "1.5 seconds"),
-            ("in 1.001 minutes", "1.001 minutes"),
-            ("in 0.001 hours", "0.001 hours"),
-            ("0.001 hours ago", "0.001 hours"),
-            ("hace 1,5 segundos", "1,5 segundos"),
-            ("1.01 minutes and 1.5 seconds ago", "1.5 seconds"),
-            ("hace 1,01 minutos y 1,5 segundos", "1,5 segundos"),
-            ("en 2,5 segundos", "2,5 segundos"),
+            ("dentro de 1,5 segundos", "1,5 segundos"),
         ],
     );
-    check_refused(&["nl"], &[("1,5 seconde geleden", "1,5 seconde"), ("over 2,5 seconden", "2,5 seconden")]);
+    check_refused(&["nl"], &[("binnen 1,5 seconde", "1,5 seconde"), ("de komende 1,5 seconde", "1,5 seconde")]);
+}
+
+/// A span of a fraction of a second from a day has no end inside a
+/// second, so none is built: the length and the day read apart, as a
+/// head before them does, and no word is lost to the span. A lower head
+/// bounds the second the moved instant lands in, 0.001 days being 86.4
+/// seconds.
+#[test]
+fn a_span_of_a_fraction_of_a_second_reads_its_length_and_day_apart() {
+    use QueryComparisonOp::{Eq, Gte, Lt};
+    let tomorrow = Some(local("2026-07-15T00:00"));
+    let monday = Some(local("2026-07-20T00:00"));
+    let mut failures = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, want) in [
+            (
+                "0.5 seconds starting tomorrow",
+                vec![("0.5 seconds", Eq, None, None), ("starting tomorrow", Gte, tomorrow, None)],
+            ),
+            (
+                "less than 0.5 seconds starting tomorrow",
+                vec![("less than 0.5 seconds", Lt, None, None), ("starting tomorrow", Gte, tomorrow, None)],
+            ),
+            (
+                "0.001 days starting 2026-07-20",
+                vec![("0.001 days", Eq, None, None), ("starting 2026-07-20", Gte, monday, None)],
+            ),
+            (
+                "more than 0.5 seconds starting tomorrow",
+                vec![("more than 0.5 seconds starting tomorrow", Gte, tomorrow, None)],
+            ),
+            (
+                "more than 0.001 days starting 2026-07-20",
+                vec![("more than 0.001 days starting 2026-07-20", Gte, Some(local("2026-07-20T00:01:26")), None)],
+            ),
+        ] {
+            let want: Vec<Row> = want.into_iter().map(|(surface, op, a, b)| (surface.to_owned(), op, a, b)).collect();
+            let got = rows(&analyzer, query);
+            if got != (want.clone(), String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Each query is one filter over the whole query, in both profiles.
@@ -113,6 +151,36 @@ fn whole_seconds_still_read() {
         ("in 2 seconds", Range, Some("2026-07-14T00:00:02"), Some("2026-07-14T00:00:03")),
         ("2 seconds ago", Range, Some("2026-07-13T23:59:58"), Some("2026-07-13T23:59:59")),
     ]);
+}
+
+/// A move by a fraction of a second reads the second the moved instant
+/// falls in, never the second after it: `0.5 seconds ago` is the second
+/// before now, and `in 1.001 minutes`, 60.06 seconds on, is 00:01:00.
+#[test]
+fn a_fraction_of_a_second_reads_the_second_it_lands_in() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("1.5 seconds ago", Range, Some("2026-07-13T23:59:58"), Some("2026-07-13T23:59:59")),
+        ("0.5 seconds ago", Range, Some("2026-07-13T23:59:59"), Some("2026-07-14T00:00")),
+        ("in 2.5 seconds", Range, Some("2026-07-14T00:00:02"), Some("2026-07-14T00:00:03")),
+        ("2.5 seconds from now", Range, Some("2026-07-14T00:00:02"), Some("2026-07-14T00:00:03")),
+        ("1.5 seconds later", Range, Some("2026-07-14T00:00:01"), Some("2026-07-14T00:00:02")),
+        ("in 1.001 minutes", Range, Some("2026-07-14T00:01"), Some("2026-07-14T00:01:01")),
+        ("in 0.001 hours", Range, Some("2026-07-14T00:00:03"), Some("2026-07-14T00:00:04")),
+        ("0.001 hours ago", Range, Some("2026-07-13T23:59:56"), Some("2026-07-13T23:59:57")),
+        ("hace 1,5 segundos", Range, Some("2026-07-13T23:59:58"), Some("2026-07-13T23:59:59")),
+        ("1.01 minutes and 1.5 seconds ago", Range, Some("2026-07-13T23:58:57"), Some("2026-07-13T23:58:58")),
+        ("hace 1,01 minutos y 1,5 segundos", Range, Some("2026-07-13T23:58:57"), Some("2026-07-13T23:58:58")),
+        ("en 2,5 segundos", Range, Some("2026-07-14T00:00:02"), Some("2026-07-14T00:00:03")),
+    ]);
+    let analyzer = analyzer("nl");
+    for (query, start, end) in [
+        ("1,5 seconde geleden", "2026-07-13T23:59:58", "2026-07-13T23:59:59"),
+        ("over 2,5 seconden", "2026-07-14T00:00:02", "2026-07-14T00:00:03"),
+    ] {
+        let row = (query.to_owned(), Range, Some(local(start)), Some(local(end)));
+        assert_eq!(rows(&analyzer, query), (vec![row], String::new()), "nl {query:?}");
+    }
 }
 
 #[test]
@@ -157,7 +225,6 @@ fn an_implicit_start_day_uses_the_same_calendar_as_today() {
             (2024, 1, 31, "1 month", "2024-02-29T17:00"),
             (2023, 7, 14, "1 year", "2024-07-14T17:00"),
             (2026, 7, 14, "1 month", "2026-08-14T17:00"),
-            (2026, 7, 14, "1 month and 1.5 days", "2026-08-16T05:00"),
         ] {
             let analyzer = OnePassQueryAnalyzer::builder()
                 .with_default_language(language)
@@ -212,44 +279,25 @@ fn a_length_of_whole_seconds_moves_though_its_parts_are_not() {
 
 /// A comparison of a refused length is refused as a whole, like the
 /// length alone: no filter reads any part of it, and the free text keeps
-/// the comparison with the length, though `more`, `than`, `más`, `de`,
-/// `meer` and `dan` are stopwords. Without the comparison the caller
-/// would read a plain length where the user asked for a bound.
+/// the comparison with the length, though `less`, `than`, `menos`, `de`,
+/// `minder` and `dan` are stopwords. A strict upper head on a fraction of
+/// a second reads a window, which has no end inside a second; a month
+/// and a half moves no day; and `a partir de ahora` after a joined length
+/// moves it no more than after a whole one. Without the comparison the
+/// caller would read a plain length where the user asked for a bound.
 #[test]
 fn a_refused_comparison_stays_one_free_text_phrase() {
     let mut failures = Vec::new();
     for (language, query, free) in [
-        ("en", "more than 1.5 seconds ago", "more than 1.5 seconds ago"),
         ("en", "less than 1.5 seconds ago", "less than 1.5 seconds ago"),
-        ("en", "no more than 1.5 seconds ago", "no more than 1.5 seconds ago"),
-        ("en", "More Than 1.5 Seconds Ago", "More Than 1.5 Seconds Ago"),
-        ("en", "reports more than 1.5 seconds ago", "reports more than 1.5 seconds ago"),
-        ("en", "more than 1.01 minutes and 1.5 seconds ago", "more than 1.01 minutes 1.5 seconds ago"),
-        ("en", "more than 1.01 minutes and 1.5 seconds from now", "more than 1.01 minutes 1.5 seconds now"),
-        ("en", "in more than 1.01 minutes and 1.5 seconds", "more than 1.01 minutes 1.5 seconds"),
-        ("en", "more than 1.01 minutes and 1.5 seconds later", "more than 1.01 minutes 1.5 seconds later"),
-        ("en", "more than 1.5 seconds from now", "more than 1.5 seconds now"),
-        ("en", "more than 1.5 seconds later", "more than 1.5 seconds later"),
-        ("en", "more than half a second ago", "more than half second ago"),
-        ("en", "more than a quarter second ago", "more than quarter second ago"),
+        ("en", "Less Than 1.5 Seconds Ago", "Less Than 1.5 Seconds Ago"),
+        ("en", "reports less than 1.5 seconds ago", "reports less than 1.5 seconds ago"),
         ("en", "less than a quarter second ago", "less than quarter second ago"),
-        ("en", "at least a quarter second ago", "at least quarter second ago"),
-        ("en", "more than \u{00BD} second ago", "more than second ago"),
-        ("en", "in more than 1.5 seconds", "more than 1.5 seconds"),
         ("en", "more than 1.5 months ago", "more than 1.5 months ago"),
-        ("es", "hace más de 1,5 segundos", "hace más de 1,5 segundos"),
         ("es", "hace menos de 1,5 segundos", "hace menos de 1,5 segundos"),
-        ("es", "hace no más de 1,5 segundos", "hace no más de 1,5 segundos"),
         ("es", "hace más de 1,5 meses", "hace más de 1,5 meses"),
-        ("es", "en más de 1,01 minutos y 1,5 segundos", "más de 1,01 minutos 1,5 segundos"),
-        ("es", "más de 1,01 minutos y 1,5 segundos después", "más de 1,01 minutos 1,5 segundos después"),
         ("es", "más de 1,01 minutos y 1,5 segundos a partir de ahora", "más de 1,01 minutos 1,5 segundos partir ahora"),
-        ("nl", "meer dan 1,5 seconde geleden", "meer dan 1,5 seconde geleden"),
         ("nl", "minder dan 1,5 seconde geleden", "minder dan 1,5 seconde geleden"),
-        ("nl", "meer dan een kwart seconde geleden", "meer dan kwart seconde geleden"),
-        ("nl", "over meer dan 1,01 minuut en 1,5 seconde", "meer dan 1,01 minuut 1,5 seconde"),
-        ("nl", "meer dan 1,01 minuut en 1,5 seconde later", "meer dan 1,01 minuut 1,5 seconde later"),
-        ("nl", "meer dan 1,01 minuut en 1,5 seconde vanaf nu", "meer dan 1,01 minuut 1,5 seconde vanaf"),
     ] {
         let got = rows(&analyzer(language), query);
         if got != (Vec::new(), free.to_owned()) {
@@ -260,10 +308,11 @@ fn a_refused_comparison_stays_one_free_text_phrase() {
 }
 
 /// A comparison the grammar reads keeps its filter: a whole length, a
-/// fraction that comes to whole seconds, and a length that moves nothing.
+/// fraction that comes to whole seconds, an open bound on the second a
+/// fraction of a second lands in, and a length that moves nothing.
 #[test]
 fn a_comparison_of_a_length_that_reads_keeps_its_filter() {
-    use QueryComparisonOp::{Gt, Lt};
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
     let mut failures = Vec::new();
     for (language, query, op) in [
         ("en", "more than 2 seconds ago", Lt),
@@ -275,11 +324,34 @@ fn a_comparison_of_a_length_that_reads_keeps_its_filter() {
         ("en", "more than 1.01 minutes and 1.4 seconds from now", Gt),
         ("en", "more than 1.01 minutes and 1.4 seconds later", Gt),
         ("en", "more than 1.5 seconds", Gt),
+        ("en", "more than 1.5 seconds ago", Lt),
+        ("en", "no more than 1.5 seconds ago", Gte),
+        ("en", "More Than 1.5 Seconds Ago", Lt),
+        ("en", "more than 1.01 minutes and 1.5 seconds ago", Lt),
+        ("en", "more than 1.01 minutes and 1.5 seconds from now", Gt),
+        ("en", "in more than 1.01 minutes and 1.5 seconds", Gt),
+        ("en", "more than 1.01 minutes and 1.5 seconds later", Gt),
+        ("en", "more than 1.5 seconds from now", Gt),
+        ("en", "more than 1.5 seconds later", Gt),
+        ("en", "more than half a second ago", Lt),
+        ("en", "more than a quarter second ago", Lt),
+        ("en", "at least a quarter second ago", Lte),
+        ("en", "more than \u{00BD} second ago", Lt),
+        ("en", "in more than 1.5 seconds", Gt),
         ("es", "hace más de 2 segundos", Lt),
         ("es", "en más de 1,01 minutos y 1,4 segundos", Gt),
+        ("es", "hace más de 1,5 segundos", Lt),
+        ("es", "hace no más de 1,5 segundos", Gte),
+        ("es", "en más de 1,01 minutos y 1,5 segundos", Gt),
+        ("es", "más de 1,01 minutos y 1,5 segundos después", Gt),
         ("nl", "meer dan 2 seconden geleden", Lt),
         ("nl", "over meer dan 1,01 minuut en 1,4 seconde", Gt),
         ("nl", "meer dan 1,01 minuut en 1,4 seconde vanaf nu", Gt),
+        ("nl", "meer dan 1,5 seconde geleden", Lt),
+        ("nl", "meer dan een kwart seconde geleden", Lt),
+        ("nl", "over meer dan 1,01 minuut en 1,5 seconde", Gt),
+        ("nl", "meer dan 1,01 minuut en 1,5 seconde later", Gt),
+        ("nl", "meer dan 1,01 minuut en 1,5 seconde vanaf nu", Gt),
     ] {
         let (filters, free) = rows(&analyzer(language), query);
         let read: Vec<_> = filters.iter().map(|(surface, op, ..)| (surface.as_str(), *op)).collect();
@@ -291,27 +363,55 @@ fn a_comparison_of_a_length_that_reads_keeps_its_filter() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A mixed length whose clock total is not a whole second is refused as
-/// one phrase: neither its calendar prefix (`in 1 day`) nor its whole
-/// clock prefix (`1 minute`) survives as a partial filter.
+/// An open bound on a fraction of a second bounds the second the moved
+/// instant lands in, as the same bound on a whole length does: `more than
+/// 1.5 seconds ago` is before 23:59:58, as `more than 2 seconds ago` is.
 #[test]
-fn a_mixed_length_with_subsecond_part_leaves_no_partial_filter() {
+fn an_open_bound_bounds_the_second_a_fraction_lands_in() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
     let mut failures = Vec::new();
-    for (language, query) in [
-        ("en", "in 1 day and 1.5 seconds"),
-        ("en", "in 2 days and 1.5 seconds"),
-        ("en", "in 1 week and 1.5 seconds"),
-        ("en", "in 1 day and 0.5 seconds"),
-        ("en", "1 minute and 1.5 seconds ago"),
-        ("en", "1 day and 1.5 seconds ago"),
-        ("es", "en 1 día y 1,5 segundos"),
-        ("es", "hace 1 día y 1,5 segundos"),
-        ("nl", "over 1 dag en 1,5 seconde"),
-        ("nl", "1 dag en 1,5 seconde geleden"),
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, op, start, end) in [
+            ("more than 1.5 seconds ago", Lt, None, Some("2026-07-13T23:59:58")),
+            ("no more than 1.5 seconds ago", Gte, Some("2026-07-13T23:59:58"), None),
+            ("at least a quarter second ago", Lte, None, Some("2026-07-13T23:59:59")),
+            ("in more than 1.5 seconds", Gt, Some("2026-07-14T00:00:01"), None),
+        ] {
+            let row = (query.to_owned(), op, start.map(local), end.map(local));
+            let got = rows(&analyzer, query);
+            if got != (vec![row.clone()], String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want [{row:?}]"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A mixed length whose clock total is not a whole second moves as one
+/// length to the second it lands in: neither its calendar prefix (`in 1
+/// day`) nor its whole clock prefix (`1 minute`) is left as a partial
+/// filter.
+#[test]
+fn a_mixed_length_with_subsecond_part_moves_as_one_length() {
+    use QueryComparisonOp::Range;
+    let mut failures = Vec::new();
+    for (language, query, start, end) in [
+        ("en", "in 1 day and 1.5 seconds", "2026-07-15T00:00:01", "2026-07-15T00:00:02"),
+        ("en", "in 2 days and 1.5 seconds", "2026-07-16T00:00:01", "2026-07-16T00:00:02"),
+        ("en", "in 1 week and 1.5 seconds", "2026-07-21T00:00:01", "2026-07-21T00:00:02"),
+        ("en", "in 1 day and 0.5 seconds", "2026-07-15T00:00", "2026-07-15T00:00:01"),
+        ("en", "1 minute and 1.5 seconds ago", "2026-07-13T23:58:58", "2026-07-13T23:58:59"),
+        ("en", "1 day and 1.5 seconds ago", "2026-07-12T23:59:58", "2026-07-12T23:59:59"),
+        ("es", "en 1 día y 1,5 segundos", "2026-07-15T00:00:01", "2026-07-15T00:00:02"),
+        ("es", "hace 1 día y 1,5 segundos", "2026-07-12T23:59:58", "2026-07-12T23:59:59"),
+        ("nl", "over 1 dag en 1,5 seconde", "2026-07-15T00:00:01", "2026-07-15T00:00:02"),
+        ("nl", "1 dag en 1,5 seconde geleden", "2026-07-12T23:59:58", "2026-07-12T23:59:59"),
     ] {
-        let (filters, free) = rows(&analyzer(language), query);
-        if !filters.is_empty() {
-            failures.push(format!("{language} {query:?}: got partial filters {filters:?}, free {free:?}"));
+        let row = (query.to_owned(), Range, Some(local(start)), Some(local(end)));
+        let got = rows(&analyzer(language), query);
+        if got != (vec![row.clone()], String::new()) {
+            failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want [{row:?}]"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -351,41 +451,42 @@ fn whole_second_comparisons_and_foreign_prefixes_keep_their_filters() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// `después de` ties a length to what follows, as `after` does, so it is
-/// no move cue for a refused length: the Spanish phrase reads as its
-/// English twin, a duration before a meeting and a duration beside
-/// `después de hoy`. A bare `después` still refuses the move whole.
+/// `después de` ties a length to what follows, as `after` does: before a
+/// meeting it moves nothing, so the Spanish phrase reads as its English
+/// twin, a duration, and beside `después de hoy` it reads as the same
+/// phrase with whole seconds reads in Spanish. A bare `después` moves the
+/// length from now, as it does a whole one.
 #[test]
-fn despues_de_is_no_move_cue_for_a_refused_length() {
+fn despues_de_reads_a_fraction_as_its_twin() {
     let mut failures = Vec::new();
-    for (es, en, want) in [
+    for (es, (language, twin), want) in [
         (
             "1 minuto y 1,5 segundos después de la reunión",
-            "1 minute and 1.5 seconds after the meeting",
+            ("en", "1 minute and 1.5 seconds after the meeting"),
             &["1 minuto y 1,5 segundos"][..],
         ),
         (
             "más de 1,01 minutos y 1,5 segundos después de la reunión",
-            "more than 1.01 minutes and 1.5 seconds after the meeting",
+            ("en", "more than 1.01 minutes and 1.5 seconds after the meeting"),
             &["más de 1,01 minutos y 1,5 segundos"][..],
         ),
         (
             "1 minuto y 1,5 segundos después de hoy",
-            "1 minute and 1.5 seconds after today",
+            ("es", "1 minuto y 2 segundos después de hoy"),
             &["1 minuto y 1,5 segundos", "después de hoy"][..],
         ),
         (
             "2 días y 1,5 segundos después del lunes",
-            "2 days and 1.5 seconds after monday",
+            ("es", "2 días y 2 segundos después del lunes"),
             &["2 días y 1,5 segundos", "después del lunes"][..],
         ),
     ] {
         let bounds = |rows: &[Row]| rows.iter().map(|(_, op, a, b)| (*op, *a, *b)).collect::<Vec<_>>();
         let (got, _) = rows(&analyzer("es"), es);
-        let (twin, _) = rows(&analyzer("en"), en);
+        let (read, _) = rows(&analyzer(language), twin);
         let surfaces = got.iter().map(|(s, ..)| s.as_str()).collect::<Vec<_>>();
-        if surfaces != want || bounds(&got) != bounds(&twin) {
-            failures.push(format!("{es:?}: got {got:?}, want {want:?} read as {en:?}: {twin:?}"));
+        if surfaces != want || bounds(&got) != bounds(&read) {
+            failures.push(format!("{es:?}: got {got:?}, want {want:?} read as {language} {twin:?}: {read:?}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

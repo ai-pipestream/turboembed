@@ -23,7 +23,7 @@ use turbo_relation::gliner2::words::{self, Word};
 use crate::config_hash::config_hash;
 use crate::decode::{Corroborate, Extraction, FieldValue, decode};
 use crate::layer::{Records, source_code};
-use crate::model::Gliner2Extractor;
+use crate::model::{ExtractError, Gliner2Extractor};
 use crate::prompt::Prompt;
 use crate::schema::{ExtractionSchema, Source};
 use crate::window;
@@ -99,17 +99,31 @@ impl SchemaAnnotator {
         sentences: Option<&Sentences>,
         prompt: &Prompt<'_>,
         layers: &dyn Corroborate,
-    ) -> Result<Extraction, String> {
+    ) -> Result<Extraction, Error> {
         let mut out = Extraction { entities: vec![Vec::new(); self.schema.entities.len()], ..Extraction::default() };
-        for at in self.plan(view, tokens, sentences, prompt)? {
+        for at in self.plan(view, tokens, sentences, prompt).map_err(failed)? {
             let part = prompt.window(at.clone());
-            self.extractor.check(&part).map_err(|e| e.to_string())?;
-            let pass = self.extractor.pass_prompt(part).map_err(|e| e.to_string())?;
+            self.extractor.check(&part).map_err(model_error)?;
+            let pass = self.extractor.pass_prompt(part).map_err(model_error)?;
             let shifted = window::Shifted { layers, by: at.start };
-            window::merge(&mut out, decode(&pass, &self.schema, self.threshold, &shifted)?, at);
+            window::merge(&mut out, decode(&pass, &self.schema, self.threshold, &shifted).map_err(failed)?, at);
         }
         window::finish(&mut out, &self.schema);
         Ok(out)
+    }
+}
+
+/// The annotator's failure with `detail`.
+fn failed(detail: String) -> Error {
+    Error::Annotator { annotator: SchemaAnnotator::ID, detail }
+}
+
+/// The annotator's error for the model's: refused for now when the
+/// encoder's ask for a session was, else its failure in the model's words.
+fn model_error(e: ExtractError) -> Error {
+    match e {
+        ExtractError::Busy(_) => Error::Busy { annotator: SchemaAnnotator::ID },
+        e => failed(e.to_string()),
     }
 }
 
@@ -300,7 +314,7 @@ impl Annotator for SchemaAnnotator {
         &self,
         (view, tokens, glossary, pii, numbers, locations, sentences): Refs<'_, Self>,
     ) -> Result<Self::Writes, Error> {
-        let fail = |detail: String| Error::Annotator { annotator: Self::ID, detail };
+        let fail = failed;
         let id = view.id();
         if tokens.spans.view() != id
             || glossary.is_some_and(|l| l.spans.view() != id)
@@ -312,14 +326,14 @@ impl Annotator for SchemaAnnotator {
         }
         let layers = DocumentLayers { glossary, pii, numbers, locations };
         let words = prompt_words(view.text(), tokens).map_err(fail)?;
-        let prompt = self.extractor.build_words(view.text(), &self.schema, words).map_err(|e| fail(e.to_string()))?;
+        let prompt = self.extractor.build_words(view.text(), &self.schema, words).map_err(model_error)?;
         let out = match self.extractor.check(&prompt) {
             Ok(()) => {
-                let pass = self.extractor.pass_prompt(prompt).map_err(|e| fail(e.to_string()))?;
+                let pass = self.extractor.pass_prompt(prompt).map_err(model_error)?;
                 decode(&pass, &self.schema, self.threshold, &layers).map_err(fail)?
             }
-            Err(e) if window::too_long(&e) => self.windowed(view, tokens, sentences, &prompt, &layers).map_err(fail)?,
-            Err(e) => return Err(fail(e.to_string())),
+            Err(e) if window::too_long(&e) => self.windowed(view, tokens, sentences, &prompt, &layers)?,
+            Err(e) => return Err(model_error(e)),
         };
         let written = (
             entities(view, tokens, &self.schema, &out),

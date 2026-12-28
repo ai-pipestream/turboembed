@@ -132,13 +132,27 @@ fn a_fraction_that_would_leave_its_head_in_free_text_reads_nothing() {
         "menos de 1,5 días antes de hoy",
         "menos de hace 1,5 días",
         "minder dan 1,5 dag voor vandaag",
+    ]);
+}
+
+/// Dutch now consumes these heads with the whole move (see
+/// `dutch_negated_heads`). Other profiles must still not read a date.
+#[test]
+fn dutch_limits_without_a_dutch_grammar_do_not_strand_a_date() {
+    for query in [
         "minstens 1,5 dag na vandaag",
         "hoogstens 1,5 dag voor vandaag",
         "maximaal 1,5 dag na vandaag",
         "minimaal 1,5 dag na vandaag",
-    ]);
-    // The Dutch profile reads `1,5 dag` here as an age, as main does.
-    no_date(&["ten minste 1,5 dag na vandaag", "ten hoogste 1,5 dag na vandaag"]);
+        "ten minste 1,5 dag na vandaag",
+        "ten hoogste 1,5 dag na vandaag",
+        "hooguit 1,5 dag na vandaag",
+    ] {
+        for language in ["en", "es", "it", "pt"] {
+            let got = rows(&analyzer(language), query);
+            assert!(got.0.is_empty(), "{language} {query}: {got:?}");
+        }
+    }
 }
 
 #[test]
@@ -246,49 +260,51 @@ fn a_fraction_listed_after_another_time_phrase_still_moves() {
     }
 }
 
-/// muse's rows on #4007: a fraction of a day names an hour, not a day,
-/// so it bounds no day range. The range declines and each phrase reads
-/// on its own, as with `36 hours after today` in its place; before, the
-/// range took the whole query and read nothing. A move by whole days
-/// still bounds the range.
+/// muse's rows on #4007, as #4555 settles them: a fraction of a day
+/// that comes to a whole number of hours bounds a day range at the
+/// instant it lands on, so `between Monday and 1.5 days after today`
+/// reads the range to the end of that hour. A fraction that is no
+/// whole number of hours still bounds no range, and each phrase
+/// reads on its own, as with `36 hours after today` in its place. A
+/// move by whole days bounds the range as before.
 #[test]
-fn a_fraction_of_a_day_bounds_no_day_range() {
-    let after_today = (Some(local("2026-07-15T12:00")), Some(local("2026-07-15T13:00")));
-    let monday = (Some(local("2026-07-20T00:00")), Some(local("2026-07-21T00:00")));
-    let friday = (Some(local("2026-07-17T00:00")), Some(local("2026-07-18T00:00")));
-    let mut failures = missing(
+fn a_fraction_of_a_day_bounds_the_range_at_its_instant() {
+    use QueryComparisonOp::Range;
+    check(
         &PROFILES,
         &[
-            ("between Monday and 1.5 days after today", "Monday", monday),
-            ("between Monday and 1.5 days after today", "1.5 days after today", after_today),
-            ("from Monday to 1.5 days after today", "1.5 days after today", after_today),
-            ("Monday - 1.5 days after today", "Monday", monday),
-            ("Monday - 1.5 days after today", "1.5 days after today", after_today),
-            ("between 1.5 days after today and Friday", "1.5 days after today", after_today),
-            ("between 1.5 days after today and Friday", "Friday", friday),
+            ("between Monday and 1.5 days after today", Range, "2026-07-13T00:00", "2026-07-15T13:00"),
+            ("from Monday to 1.5 days after today", Range, "2026-07-13T00:00", "2026-07-15T13:00"),
+            ("Monday - 1.5 days after today", Range, "2026-07-13T00:00", "2026-07-15T13:00"),
+            ("between 1.5 days after today and Friday", Range, "2026-07-15T12:00", "2026-07-18T00:00"),
+            ("between Monday and 2 days after today", Range, "2026-07-13T00:00", "2026-07-17T00:00"),
         ],
     );
-    failures.extend(missing(
+    check(
         &["es"],
         &[
-            ("entre el lunes y 1,5 días después de hoy", "lunes", monday),
-            ("entre el lunes y 1,5 días después de hoy", "1,5 días después de hoy", after_today),
-            ("del lunes a 1,5 días después de hoy", "1,5 días después de hoy", after_today),
+            ("entre el lunes y 1,5 días después de hoy", Range, "2026-07-13T00:00", "2026-07-15T13:00"),
+            ("del lunes a 1,5 días después de hoy", Range, "2026-07-13T00:00", "2026-07-15T13:00"),
+            ("entre el lunes y 2 días después de hoy", Range, "2026-07-13T00:00", "2026-07-17T00:00"),
         ],
-    ));
-    failures.extend(missing(
+    );
+    check(
         &["nl"],
         &[
-            ("tussen maandag en 1,5 dag na vandaag", "maandag", monday),
-            ("tussen maandag en 1,5 dag na vandaag", "1,5 dag na vandaag", after_today),
-            ("van maandag tot 1,5 dag na vandaag", "maandag", monday),
+            ("tussen maandag en 1,5 dag na vandaag", Range, "2026-07-13T00:00", "2026-07-15T13:00"),
+            ("van maandag tot 1,5 dag na vandaag", Range, "2026-07-13T00:00", "2026-07-15T13:00"),
+            ("tussen maandag en 2 dagen na vandaag", Range, "2026-07-13T00:00", "2026-07-17T00:00"),
         ],
-    ));
+    );
+    let monday = (Some(local("2026-07-20T00:00")), Some(local("2026-07-21T00:00")));
+    let failures = missing(
+        &PROFILES,
+        &[
+            ("between Monday and 1.1 days after today", "Monday", monday),
+            ("between Monday and 36 hours after today", "Monday", monday),
+        ],
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    use QueryComparisonOp::Range;
-    check(&PROFILES, &[("between Monday and 2 days after today", Range, "2026-07-13T00:00", "2026-07-17T00:00")]);
-    check(&["es"], &[("entre el lunes y 2 días después de hoy", Range, "2026-07-13T00:00", "2026-07-17T00:00")]);
-    check(&["nl"], &[("tussen maandag en 2 dagen na vandaag", Range, "2026-07-13T00:00", "2026-07-17T00:00")]);
 }
 
 /// muse's rows on #4005: a strict upper head (`under`, `below`, `fewer

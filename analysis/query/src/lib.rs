@@ -22,8 +22,10 @@ pub mod annotators;
 mod clock_window;
 mod day_window;
 mod extract;
+mod glued_words;
 mod grammar_step;
 mod holiday_window;
+mod iso_move;
 mod lang_model;
 mod last_verb;
 pub mod model;
@@ -133,6 +135,7 @@ impl QueryTermAnnotator {
 
 impl turbo_analysis::Annotator for QueryTermAnnotator {
     const ID: &'static str = "turbo-query:terms";
+    const VERSION: &'static str = "1";
     type Reads = (turbo_analysis::View, turbo_analysis_layers::Tokens, turbo_analysis_layers::Language);
     type Writes = (
         turbo_analysis_layers::Terms,
@@ -378,12 +381,8 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
         // can never be completed, so anything else stays a word.
         let token_at = |i: usize| &text[starts[i] as usize..ends[i] as usize];
         let lowercase_iso_after_amount = |i: usize| {
-            const LOWERCASE_CODES: [&str; 18] = [
-                "aud", "brl", "chf", "cny", "dkk", "eur", "gbp", "hkd", "inr", "jpy", "krw", "mxn", "nok", "nzd",
-                "sek", "sgd", "usd", "zar",
-            ];
             let w = token_at(i);
-            if i == 0 || !LOWERCASE_CODES.contains(&w) {
+            if i == 0 || !turbo_numeric::money::LOWERCASE_ISO_CODES.contains(&w) {
                 return false;
             }
             let prev = token_at(i - 1);
@@ -402,10 +401,16 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
         for (tok_lo, tok_hi) in d_wins {
             let mut lo = starts[tok_lo] as usize;
             let hi = ends[tok_hi - 1] as usize;
-            if let Some(ch) = text[..lo].chars().next_back()
+            // A currency sign the tokenizer keeps no token for (`€ 1200`)
+            // joins the window across spaces alone; a paragraph break
+            // leaves it outside.
+            let before = text[..lo].trim_end();
+            if !before.is_empty()
+                && !turbo_grammar::engine::rule::gap_has_paragraph_break(&text[before.len()..lo])
+                && let Some(ch) = before.chars().next_back()
                 && self.money.symbols().iter().any(|&(sym, _)| sym == ch)
             {
-                lo -= ch.len_utf8();
+                lo = before.len() - ch.len_utf8();
             }
             let (off, sub_text) = (lo as u32, &text[lo..hi]);
             #[rustfmt::skip]
@@ -438,11 +443,17 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 let mut sm = turbo_analysis_layers::Money::new(view.id());
                 notation_fallback::scan_money(&self.money, self.secondary.as_ref().map(|s| &s.0), sub_text, &mut sm);
                 for (ix, sp) in sm.spans.iter() {
-                    let m = sm.get(ix);
-                    money.push_with_per(
-                        turbo_analysis_layers::MoneyMention { span: Span::new(sp.start + off, sp.end + off), ..m },
-                        sm.per.get(ix.get()),
-                    );
+                    let mut m = sm.get(ix);
+                    m.span = Span::new(sp.start + off, sp.end + off);
+                    // The query tokenizer drops a `-` token, so a window
+                    // can open right after the sign of its first amount.
+                    if !m.negative
+                        && let Some(at) = sign_before(text, m.span.start as usize)
+                    {
+                        m.span.start = at as u32;
+                        m.negative = m.coefficient.bytes().any(|b| b != b'0');
+                    }
+                    money.push_with_per(m, sm.per.get(ix.get()));
                 }
             }
             if sub_text.contains("hour") || sub_text.contains("min") || sub_text.contains("hr") {
@@ -452,11 +463,15 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 for (ix, sp) in found.spans.iter() {
                     // The numeric reader always emits percentages. Leave
                     // those to the language grammar even in a clock query.
-                    if !found.is_percent(ix) {
-                        clock.push(turbo_analysis_layers::QuantityMention {
-                            span: Span::new(sp.start + off, sp.end + off),
-                            ..found.get(ix)
-                        });
+                    // The 1200 of `max € 1200 min 60 m2` is a price, so the
+                    // `min` after it is no minutes.
+                    let span = Span::new(sp.start + off, sp.end + off);
+                    if !found.is_percent(ix)
+                        && !extract::min_after_price(text, span, |at| {
+                            money.spans.iter().any(|(_, m)| m.start as usize == at)
+                        })
+                    {
+                        clock.push(turbo_analysis_layers::QuantityMention { span, ..found.get(ix) });
                     }
                 }
             }
@@ -490,6 +505,17 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
             })
             .finish()
     }
+}
+
+/// Where the minus (`-` or U+2212) glued to the amount at byte `start`
+/// begins, when the scanner's own [`turbo_numeric::scan::sign_boundary_before`]
+/// lets one open there: `5%-10%`, `under-50 dollars` and `$5-$10` hold no
+/// sign, and neither does a run of dashes (`--5 dollars`).
+fn sign_before(text: &str, start: usize) -> Option<usize> {
+    let minus = ['-', '\u{2212}'];
+    let head = text.get(..start)?.strip_suffix(minus)?;
+    let opens = turbo_numeric::scan::sign_boundary_before(text, head.len());
+    (opens && !head.ends_with(minus)).then_some(head.len())
 }
 
 #[cfg(test)]

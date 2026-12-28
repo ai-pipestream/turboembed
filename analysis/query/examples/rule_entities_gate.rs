@@ -12,12 +12,18 @@
 //! # Score the rules and each peer file: {"id", "entities": [{"start", "end", "label"}]},
 //! # UTF-8 byte offsets into the exported text.
 //! cargo run --release -p turbo-query --example rule_entities_gate -- score --set masc --masc MASC-3.0.0 \
-//!     --peer spacy-trf=masc.spacy-trf.jsonl --out receipt.json
+//!     --peer served=masc.served.jsonl --peer spacy-trf=masc.spacy-trf.jsonl --base served --out receipt.json
 //! ```
+//!
+//! The `rules` row is this example's own library pipeline. The server's
+//! answer differs (its own date and clock resolution, UAX #29 words), so
+//! the served spans come from `turbo-kserve`'s `rule_entities_served`
+//! example as a peer file, and `--base served` measures every other
+//! system against them; without `--base` the base is `rules`.
 //!
 //! Every count is a document's set of distinct `(start, end, label)` spans,
 //! matched exactly. Intervals are paired bootstrap resamples of documents,
-//! the same draws for every system, of each peer's F1 minus the rules'.
+//! the same draws for every system, of each system's F1 minus the base's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -257,7 +263,12 @@ fn interval(base: &[Count], other: &[Count]) -> Value {
     json!({ "delta_f1": round(delta), "low": round(deltas[DRAWS / 40]), "high": round(deltas[DRAWS - 1 - DRAWS / 40]) })
 }
 
-fn score(set: &GoldSet, peers: &[(String, PathBuf)], dump: Option<&Path>) -> Result<Value, Fail> {
+/// The row every other system's interval is measured against.
+fn base_index(systems: &[(String, Vec<Spans>, Option<String>)], base: &str) -> Result<usize, Fail> {
+    systems.iter().position(|(name, _, _)| name == base).ok_or_else(|| format!("--base {base}: no such system").into())
+}
+
+fn score(set: &GoldSet, peers: &[(String, PathBuf)], base: &str, dump: Option<&Path>) -> Result<Value, Fail> {
     let texts: Vec<&str> = set.docs.iter().map(|(_, t, _)| t.as_str()).collect();
     let started = std::time::Instant::now();
     let rule = rules(&texts)?;
@@ -267,6 +278,7 @@ fn score(set: &GoldSet, peers: &[(String, PathBuf)], dump: Option<&Path>) -> Res
         let digest = turbo::bundle::sha256_hex(&std::fs::read(path)?);
         systems.push((name.clone(), peer(path, set)?, Some(digest)));
     }
+    let b = base_index(&systems, base)?;
     if let Some(dump) = dump {
         write_misses(set, &systems, dump)?;
     }
@@ -275,13 +287,13 @@ fn score(set: &GoldSet, peers: &[(String, PathBuf)], dump: Option<&Path>) -> Res
         kinds.push(None);
     }
     let mut rows = Vec::new();
-    for (name, pred, digest) in &systems {
+    for (i, (name, pred, digest)) in systems.iter().enumerate() {
         let mut by = serde_json::Map::new();
         for &kind in &kinds {
             let c = counts(set, pred, kind);
             let mut row = total(&c, 0..c.len()).json();
-            if name != "rules" {
-                row["vs_rules"] = interval(&counts(set, &systems[0].1, kind), &c);
+            if i != b {
+                row["vs_base"] = interval(&counts(set, &systems[b].1, kind), &c);
             }
             by.insert(kind.unwrap_or("micro").to_owned(), row);
         }
@@ -295,6 +307,7 @@ fn score(set: &GoldSet, peers: &[(String, PathBuf)], dump: Option<&Path>) -> Res
         "gold_spans": gold,
         "match": "exact UTF-8 byte span and type, distinct spans per document",
         "bootstrap": { "unit": "document", "draws": DRAWS, "seed": SEED, "interval": "2.5th to 97.5th percentile" },
+        "base": base,
         "rules_seconds": round(rule_seconds),
         "systems": rows,
     }))
@@ -342,7 +355,8 @@ fn main() -> Result<(), Fail> {
                     peers.push((name.to_owned(), PathBuf::from(file)));
                 }
             }
-            let receipt = score(&set, &peers, flag("--dump").as_deref().map(Path::new))?;
+            let base = flag("--base").unwrap_or_else(|| "rules".to_owned());
+            let receipt = score(&set, &peers, &base, flag("--dump").as_deref().map(Path::new))?;
             std::fs::write(&out, serde_json::to_string_pretty(&receipt)? + "\n")?;
             println!("{}", serde_json::to_string_pretty(&receipt["systems"])?);
         }
@@ -371,5 +385,31 @@ mod tests {
         }
         let max = serde_json::json!({ "start": u64::from(u32::MAX) });
         assert_eq!(offset(&max, "start").unwrap(), u32::MAX);
+    }
+
+    #[test]
+    fn the_base_is_the_named_system_and_an_unknown_name_is_refused() {
+        let row = |name: &str| (name.to_owned(), Vec::new(), None);
+        let systems = vec![row("rules"), row("served"), row("spacy-trf")];
+        assert_eq!(base_index(&systems, "rules").unwrap(), 0);
+        assert_eq!(base_index(&systems, "served").unwrap(), 1);
+        let err = base_index(&systems, "stanza").unwrap_err().to_string();
+        assert!(err.contains("--base stanza"), "{err}");
+    }
+
+    #[test]
+    fn intervals_are_measured_against_the_base() {
+        let set = reviewed_set().unwrap();
+        let gold: Vec<Spans> = set.docs.iter().map(|(_, _, g)| g.clone()).collect();
+        let empty = vec![Spans::new(); gold.len()];
+        let perfect = counts(&set, &gold, None);
+        let none = counts(&set, &empty, None);
+        let up = interval(&none, &perfect);
+        assert_eq!(
+            (up["delta_f1"].as_f64(), up["low"].as_f64(), up["high"].as_f64()),
+            (Some(1.0), Some(1.0), Some(1.0))
+        );
+        let down = interval(&perfect, &none);
+        assert_eq!(down["delta_f1"].as_f64(), Some(-1.0));
     }
 }

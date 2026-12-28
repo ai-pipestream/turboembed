@@ -20,6 +20,8 @@ mod batching;
 pub mod capabilities;
 pub mod catalog;
 mod ceiling;
+#[cfg(feature = "full")]
+pub mod concept_schemes;
 pub mod config;
 pub mod deadline;
 pub mod device;
@@ -38,6 +40,8 @@ mod kserve;
 mod lite;
 pub mod metrics;
 pub mod offsets;
+#[cfg(feature = "full")]
+pub mod ontology_trainer;
 pub mod otel;
 #[cfg(feature = "full")]
 pub mod pii_policy;
@@ -61,6 +65,7 @@ pub mod results;
 pub mod runtime_log;
 #[cfg(feature = "full")]
 pub mod search;
+mod serve_options;
 mod server_ops;
 mod shutdown;
 #[cfg(feature = "full")]
@@ -80,6 +85,7 @@ pub mod workbench;
 pub use crate::auth::AuthConfig;
 pub use crate::priority::{MAX_INTERACTIVE_BURST, MAX_QUEUE_DEPTH, PRIORITY_HEADER, Priority};
 pub use crate::reload::Reloaded;
+pub use crate::serve_options::Serve;
 pub use crate::shutdown::Stopped;
 pub use crate::state::Held;
 pub use crate::tls::TlsConfig;
@@ -88,7 +94,6 @@ pub use crate::tls::TlsConfig;
 pub mod proto;
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use tokio::net::TcpListener;
@@ -99,6 +104,8 @@ use tonic::transport::server::TcpIncoming;
 use crate::config::ModelConfig;
 use crate::proto::grpc_inference_service_server::GrpcInferenceServiceServer;
 use crate::proto::health::health_server::HealthServer;
+#[cfg(feature = "full")]
+use crate::proto::ontology::turbo_ontology_trainer_service_server::TurboOntologyTrainerServiceServer;
 use crate::proto::result::analysis_service_server::AnalysisServiceServer;
 #[cfg(feature = "full")]
 use crate::proto::search::turbo_search_service_server::TurboSearchServiceServer;
@@ -110,7 +117,7 @@ use crate::proto::training::turbo_training_service_server::TurboTrainingServiceS
 #[cfg(feature = "full")]
 use crate::proto::vocabulary::turbo_vocabulary_service_server::TurboVocabularyServiceServer;
 #[cfg(feature = "full")]
-use crate::sink::{SinkConfig, SinkForwarder, SinkReceiver};
+use crate::sink::SinkForwarder;
 use crate::state::State;
 
 /// How long [`Server::stop`] waits for calls in flight before cutting them.
@@ -128,6 +135,8 @@ pub struct Server {
     metrics_addr: Option<SocketAddr>,
     stop: Option<oneshot::Sender<()>>,
     task: JoinHandle<std::result::Result<(), tonic::transport::Error>>,
+    /// The server's own passes on models in doubt ([`state::down`]).
+    rounds: JoinHandle<()>,
     metrics_stop: Option<oneshot::Sender<()>>,
     metrics_task: Option<JoinHandle<()>>,
     http: Option<edge::Listener>,
@@ -135,113 +144,9 @@ pub struct Server {
     workbench: Option<turbo_web::Demo>,
     #[cfg(feature = "full")]
     sink: Option<Arc<SinkForwarder>>,
+    #[cfg(feature = "full")]
+    ontology: ontology_trainer::Keeper,
     tracer: Option<otel::TracerHandle>,
-}
-
-/// What the server serves beyond inference and analysis. `admin` is the
-/// explicit opt-in this listener needs before any client may add or remove
-/// bundles or vocabulary artifacts, record a licence acceptance or install
-/// a model. `vocabulary` is the vocabulary store's directory; without one
-/// the store holds nothing and refuses writes. `catalog` is the model
-/// catalog, which refuses every call when absent. `training` is the
-/// directory static models are trained into; without one only
-/// ListTeachers is served. `sink` forwards every
-/// document an analysis stream completes to a downstream TurboSinkService;
-/// `sink_receiver` serves that service here, handing it each accepted item.
-/// The light build has no field for what only a full-only service reads.
-#[derive(Debug, Clone, Default)]
-pub struct Serve {
-    pub admin: bool,
-    /// Whether to sync persisted search snapshots; the registry defaults to off.
-    #[cfg(feature = "full")]
-    pub search_snapshot_sync: Option<bool>,
-    /// Zoo mode, which needs a catalog: any user records their own
-    /// acceptance and installs, a read fetches a permitted artifact not yet
-    /// cached, and the server starts with no model (docs/grpc-catalog.md).
-    pub zoo: bool,
-    /// Installs every permissive artifact in the background at start,
-    /// which needs a catalog (docs/grpc-catalog.md, Prefetch).
-    pub prefetch: bool,
-    /// The start user whose recorded licence acceptances govern the
-    /// models the server loads itself: the binary gives `--catalog-user
-    /// USER`, else `$USER` when a catalog or a zoo home is configured, as
-    /// the by-id resolution reads it.
-    pub catalog_user: Option<String>,
-    /// Startup `--accept-terms`: records missing acceptable licences for
-    /// `--catalog-user`, else `$USER`, in the acceptance file, and admits
-    /// terms it cannot hold for this start only (docs/kserve.md, Licences
-    /// at load).
-    pub accept_terms: bool,
-    /// Without a catalog, the zoo home whose `acceptances.json` the
-    /// licence check of a load reads and `--accept-terms` records into, as
-    /// `--model id=` does: the binary gives `$TURBO_ZOO_HOME`, else the
-    /// default home (docs/zoo.md). None reads no acceptance file.
-    pub zoo_home: Option<PathBuf>,
-    #[cfg(feature = "full")]
-    pub vocabulary: Option<PathBuf>,
-    pub catalog: Option<catalog::Catalog>,
-    /// Google sign-in for users' Drive sources (docs/grpc-catalog.md).
-    pub drive: Option<catalog::DriveSignIn>,
-    #[cfg(feature = "full")]
-    pub training: Option<PathBuf>,
-    /// How long a TrainComponent upload may go without a message before
-    /// it is refused and the training slot freed (docs/grpc-training.md);
-    /// one minute when `None`.
-    #[cfg(feature = "full")]
-    pub upload_idle: Option<std::time::Duration>,
-    #[cfg(feature = "full")]
-    pub sink: Option<SinkConfig>,
-    #[cfg(feature = "full")]
-    pub sink_search_projection: Option<sink::SinkSearch>,
-    #[cfg(feature = "full")]
-    pub sink_receiver: Option<SinkReceiver>,
-    /// What a request's PiiOutputOptions may turn on
-    /// (`--pii-output-allow`, docs/grpc-analysis.md, PII output).
-    pub pii_output: results::disclosure::PiiOutputPolicy,
-    /// PII value release to granted services (`--pii-grant`, #1909); none
-    /// withholds every value.
-    #[cfg(feature = "full")]
-    pub pii_release: Option<release::ReleaseConfig>,
-    /// The encryption keys of the redaction policies' AES-256-GCM and FF1
-    /// arms on a server with no `pii_release` (#2111); with one, its
-    /// `encryption_keys` serve and this must be empty.
-    #[cfg(feature = "full")]
-    pub pii_encryption_keys: Vec<release::keys::TokenKeyFile>,
-    /// The most bytes one call's request may carry in all, frames
-    /// included; `config::DEFAULT_MAX_STREAM_BYTES` when `None`.
-    pub max_stream_bytes: Option<u64>,
-    pub tls: Option<TlsConfig>,
-    pub auth: Option<AuthConfig>,
-    pub metrics_listen: Option<SocketAddr>,
-    /// Where the external HTTP/JSON edge listens (`--http-listen`,
-    /// docs/http-json.md): the OpenAI-style routes, each an adapter over a
-    /// gRPC call, under this server's TLS and bearer tokens. Off when `None`.
-    pub http_listen: Option<SocketAddr>,
-    /// The browser workbench on a port of its own (`--workbench-listen`,
-    /// docs/demo.md): the page, and a Connect bridge that calls this
-    /// server's gRPC listener as any client does. Off when `None`.
-    #[cfg(feature = "workbench")]
-    pub workbench: Option<workbench::Workbench>,
-    /// Which models gather concurrent `ModelInfer` calls into one device
-    /// batch (`--batching`, docs/grpc.md, Request batching); none is no
-    /// batching.
-    pub batching: Vec<config::BatchingConfig>,
-    /// The encoded redaction policies `turbo-pii:redact` serves by name
-    /// (`--pii-policy`), converted at start: their key references resolve
-    /// through `pii_release`'s token keys or the encryption keys, their
-    /// dictionary references through the vocabulary store, and a bad
-    /// reference fails start.
-    #[cfg(feature = "full")]
-    pub pii_policies: pii_policy::PolicyFiles,
-    /// Optional OTLP trace export (`--otlp-endpoint` or `OTEL_EXPORTER_OTLP_*`); off when `None`.
-    pub otlp: Option<otel::OtlpConfig>,
-    /// The operator's analysis profiles (the config file's `profiles`,
-    /// #3523), served by `AnalyzeDocumentProgressive` by name once `load`
-    /// has checked each against the loaded models.
-    #[cfg(feature = "full")]
-    pub profiles: Vec<config::ProfileConfig>,
-    /// The `--config` file a reload reads again (SIGHUP, ReloadConfig).
-    pub reload: Option<config::Reload>,
 }
 
 impl Server {
@@ -267,7 +172,7 @@ impl Server {
             return Err("prefetch needs a model catalog".into());
         }
         if serve.catalog_user.is_some() && serve.catalog.is_none() && serve.zoo_home.is_none() {
-            return Err("catalog user needs a model catalog".into());
+            return Err("catalog user needs a model catalog or a zoo home".into());
         }
         if let Some(u) = &serve.catalog_user {
             u.parse::<turbo_zoo::UserId>().map_err(|_| config::refused("--catalog-user", u, "a user name"))?;
@@ -307,7 +212,9 @@ impl Server {
             resolver = resolver.named_only_encryption();
         }
         #[cfg(feature = "full")]
-        let sink_served = serve.sink_receiver.is_some();
+        let ontology_runtime = ontology_trainer::OntologyTrainerRuntime::open(serve.ontology_trainer_dir.as_ref())?;
+        #[cfg(feature = "full")]
+        let sink_served = serve.sink_receiver.is_some() || serve.ontology_trainer_sink;
         #[cfg(not(feature = "full"))]
         let sink_served = false;
         let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
@@ -323,7 +230,8 @@ impl Server {
                 pii_policy::NamedPolicies::from_files(&serve.pii_policies, &resolver)?,
                 resolver.shared(),
             )
-            .with_vocabulary(store.clone());
+            .with_vocabulary(store.clone())
+            .with_concept_schemes(concept_schemes::ConceptSchemes::from_specs(serve.concept_schemes)?);
         let state = Arc::new(state);
         #[cfg(feature = "full")]
         state.profiles.set_pending(serve.profiles);
@@ -371,7 +279,14 @@ impl Server {
         };
         #[cfg(feature = "workbench")]
         let workbench = match serve.workbench.take() {
-            Some(w) => Some(w.start(addr, serve.tls.as_ref()).await?),
+            Some(w) => {
+                let limits = turbo_web::Limits {
+                    max_request_bytes: max_message_bytes,
+                    max_reply_bytes,
+                    max_stream_bytes: ceiling,
+                };
+                Some(w.start(addr, serve.tls.as_ref(), limits).await?)
+            }
             None => None,
         };
         // The forwarder spawns its drain, so it starts after every step that
@@ -421,11 +336,29 @@ impl Server {
             .max_decoding_message_size(max_message_bytes)
             .max_encoding_message_size(max_reply_bytes);
         #[cfg(feature = "full")]
-        let receiver = serve.sink_receiver.map(|r| {
+        let effective_receiver = if serve.ontology_trainer_sink {
+            Some(ontology_trainer::OntologyTrainerRuntime::wrap_sink_receiver(
+                Arc::clone(&ontology_runtime),
+                Arc::clone(&state),
+                serve.sink_receiver,
+            ))
+        } else {
+            serve.sink_receiver
+        };
+        #[cfg(feature = "full")]
+        let receiver = effective_receiver.map(|r| {
             TurboSinkServiceServer::new(r)
                 .max_decoding_message_size(max_message_bytes)
                 .max_encoding_message_size(max_reply_bytes)
         });
+        #[cfg(feature = "full")]
+        let ontology = TurboOntologyTrainerServiceServer::new(ontology_trainer::OntologyTrainerService {
+            state: state.clone(),
+            runtime: Arc::clone(&ontology_runtime),
+            admin: serve.admin,
+        })
+        .max_decoding_message_size(max_message_bytes)
+        .max_encoding_message_size(max_reply_bytes);
         #[cfg(feature = "full")]
         let training = TurboTrainingServiceServer::new(training::TrainingService::new(
             state.clone(),
@@ -473,6 +406,7 @@ impl Server {
             .add_service(stream::input::marked(analysis))
             .add_service(search)
             .add_service(vocabulary)
+            .add_service(ontology)
             .add_service(training)
             .add_optional_service(receiver);
         #[cfg(not(feature = "full"))]
@@ -480,6 +414,7 @@ impl Server {
         let task = tokio::spawn(router.serve_with_incoming_shutdown(incoming, async {
             let _ = stopped.await;
         }));
+        let rounds = tokio::spawn(state::down::rounds(Arc::downgrade(&state), state::down::EVERY));
         Ok(Server {
             state,
             #[cfg(feature = "full")]
@@ -488,6 +423,7 @@ impl Server {
             metrics_addr,
             stop: Some(stop),
             task,
+            rounds,
             metrics_stop,
             metrics_task,
             http,
@@ -495,6 +431,8 @@ impl Server {
             workbench,
             #[cfg(feature = "full")]
             sink,
+            #[cfg(feature = "full")]
+            ontology: ontology_trainer::Keeper::start(ontology_runtime),
             tracer: tracer_handle,
         })
     }

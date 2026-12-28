@@ -201,6 +201,12 @@ impl Gliner2Relations {
         self.encoder.with_encoder_run_for_test(execute);
     }
 
+    #[cfg(feature = "_test-session-run")]
+    #[doc(hidden)]
+    pub fn fail_encoder_for_test(&self, code: Option<i32>) {
+        self.encoder.fail_encoder_for_test(code);
+    }
+
     /// Activity and poison state of the core encoder sessions as one, when
     /// present: active when any session runs, poisoned when any is.
     pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {
@@ -220,6 +226,15 @@ impl Gliner2Relations {
     pub fn with_sessions(mut self, sessions: u32) -> Result<Self, Error> {
         self.encoder.open_sessions(sessions)?;
         Ok(self)
+    }
+
+    /// The same model with `gate` in front of its core encoder sessions
+    /// ([`DebertaEncoder::set_run_gate`]): each call's encoder run asks it
+    /// for leave first, so the host bounds how long a call waits for a
+    /// session.
+    pub fn with_run_gate(mut self, gate: std::sync::Arc<dyn turbo_analysis_embed::encoder::RunGate>) -> Self {
+        self.encoder.set_run_gate(gate);
+        self
     }
 
     /// Full runtime and session placement read back after opening the encoder.
@@ -303,7 +318,7 @@ pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) 
     // label's [P] and two [R] markers.
     let at: Vec<usize> = prompt.word_first.iter().copied().chain(prompt.markers.iter().flatten().copied()).collect();
     let mut data = Vec::new();
-    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::Scorer)?;
+    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::of_run)?;
     let (d, n) = (c.hidden, prompt.word_first.len());
     let row = |i: usize| &data[i * d..(i + 1) * d];
     if heads.heads_device() != turbo::device::Device::Cpu {
@@ -323,20 +338,19 @@ pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) 
             return Ok(Pass { prompt, width: heads.max_width, labels });
         }
     }
-    let mut scratch = crate::Scratch::default();
-    let mut spans = heads::Spans::default();
-    heads.spans_into(&data[..n * d], n, &mut scratch, &mut spans);
-    let mut queries = Vec::new();
-    let labels = (0..prompt.markers.len())
-        .map(|l| {
+    let labels = heads.work.with(|scratch| {
+        let (mut spans, mut queries) = (heads::Spans::default(), Vec::new());
+        heads.spans_into(&data[..n * d], n, scratch, &mut spans);
+        let of_label = |l: usize| {
             let (p, h, tl) = (n + 3 * l, n + 3 * l + 1, n + 3 * l + 2);
             let count = heads.count(row(p));
-            heads.queries_of_into(&[row(h), row(tl)], count, &mut scratch, &mut queries);
+            heads.queries_of_into(&[row(h), row(tl)], count, scratch, &mut queries);
             let mut logits = Vec::new();
-            heads.logits_all_into(&spans, &queries, &mut scratch, &mut logits);
+            heads.logits_all_into(&spans, &queries, scratch, &mut logits);
             LabelScores { count, logits }
-        })
-        .collect();
+        };
+        (0..prompt.markers.len()).map(of_label).collect()
+    });
     Ok(Pass { prompt, width: heads.max_width, labels })
 }
 

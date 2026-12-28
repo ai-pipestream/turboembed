@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod private_docs;
+
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const PACKAGE: &str = "turbo-analysis-layers";
@@ -171,6 +173,21 @@ fn assert_top_doc_anchors(doc_root: &Path, expected: &[(&str, &[&str])], mode: &
     }
 }
 
+fn assert_private_top_doc_anchors(doc_root: &Path, expected: &[(&str, &[&str])]) {
+    for &(rel_path, anchors) in expected {
+        let html = private_docs::page(doc_root, rel_path);
+        let doc = top_docblock(&html, rel_path);
+        for anchor in anchors {
+            let expected = private_docs::snippet(doc_root, rel_path, anchor);
+            assert!(doc.contains(&expected), "(document-private-items) {rel_path} top-doc missing {expected}");
+        }
+        assert!(
+            !doc.contains("[<code>convert</code>]"),
+            "(document-private-items) {rel_path} top-doc contains unresolved [convert] bracket"
+        );
+    }
+}
+
 fn assert_target_fragments(doc_root: &Path, mode: &str) {
     for &(rel_path, fragments) in TARGET_FRAGMENTS {
         let html_path = doc_root.join(rel_path);
@@ -207,6 +224,6 @@ fn public_rustdoc_builds_cleanly_and_resolves_intra_doc_links() {
 
     let private_out = cfg.run(&["--all-features", "--document-private-items"]);
     assert_clean_doc(&private_out, "document-private-items");
-    assert_top_doc_anchors(&doc_root, PUBLIC_TOP_DOC_ANCHORS, "document-private-items");
-    assert_top_doc_anchors(&doc_root, PRIVATE_TOP_DOC_ANCHORS, "document-private-items");
+    assert_private_top_doc_anchors(&doc_root, PUBLIC_TOP_DOC_ANCHORS);
+    assert_private_top_doc_anchors(&doc_root, PRIVATE_TOP_DOC_ANCHORS);
 }

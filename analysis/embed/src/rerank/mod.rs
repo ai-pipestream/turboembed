@@ -5,7 +5,9 @@ use turbo_analysis::{Annotator, Bound, Error, Key, Layer, ModelRef, Refs, View};
 use turbo_analysis_layers::Levels;
 
 mod layer;
+mod order;
 pub use layer::{Reranked, Shortlist};
+pub use order::{Float, best_first, one_zero};
 
 pub struct RerankAnnotator {
     session: Mutex<Reranker>,
@@ -121,11 +123,10 @@ impl RerankAnnotator {
     fn finish(
         &self,
         shortlist: &Shortlist<Levels>,
-        scores: Vec<f32>,
+        mut scores: Vec<f32>,
         query_tokens: Option<turbo::turbo_row_tokens>,
     ) -> Result<(Reranked<Levels>,), Error> {
-        let mut order: Vec<usize> = (0..scores.len()).collect();
-        order.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
+        let order = best_first(&mut scores);
         let result = Reranked {
             source: shortlist.source,
             items: order.iter().map(|&i| shortlist.items[i]).collect(),

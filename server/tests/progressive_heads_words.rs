@@ -29,10 +29,11 @@ use turbo_analysis_layers::{
 use turbo_tagger::multi::{word_forms, word_sequences};
 use turbo_tagger::{DependencyParser, HeadRunner, Lemmatizer, WordEncoder};
 
-/// Three sentences, a contraction in the first alone, Unicode in two,
-/// each read in several windows of `MAX_SEQ`.
+/// Three sentences, a contraction in the first alone, a full stop after
+/// the first two and no punctuation in the third, Unicode in two, each
+/// read in several windows of `MAX_SEQ`.
 const DOC: &str = "Zoë didn't answer the second question. Ann met Bob in São Paulo by the river. \
-                   The quiet old dog slept by the river.";
+                   The quiet old dog slept by the river";
 
 fn syntax_bundle(name: &str) -> turbo_scratch::Scratch {
     bundle(name, |m| {
@@ -45,7 +46,9 @@ fn syntax_bundle(name: &str) -> turbo_scratch::Scratch {
 fn sentences_of<'a>(doc: &'a Document, sentences: &Sentences) -> (Vec<Vec<usize>>, Vec<Vec<&'a str>>) {
     let view = doc.require(&Key::<View>::DEFAULT).unwrap();
     let (tokens, words) = (doc.get::<Tokens>().unwrap(), doc.get::<Words>().unwrap());
-    let seqs = word_sequences(words, &HeadRunner::sequences(view, tokens, Some(sentences)).unwrap()).unwrap();
+    let seqs =
+        word_sequences(view.text(), tokens, words, &HeadRunner::sequences(view, tokens, Some(sentences)).unwrap())
+            .unwrap();
     let forms = word_forms(view, tokens, words, &seqs);
     (seqs, forms)
 }
@@ -112,8 +115,9 @@ async fn tagging_heads_read_the_split_words_as_a_trainer_reads_a_treebank() {
     let doc = document(complete);
     let sentences = doc.get::<Sentences>().unwrap();
     let (seqs, forms) = sentences_of(&doc, sentences);
-    assert_eq!(forms[0], ["Zoë", "did", "n't", "answer", "the", "second", "question"]);
-    assert_eq!(forms[1], ["Ann", "met", "Bob", "in", "São", "Paulo", "by", "the", "river"]);
+    assert_eq!(forms[0], ["Zoë", "did", "n't", "answer", "the", "second", "question", "."]);
+    assert_eq!(forms[1], ["Ann", "met", "Bob", "in", "São", "Paulo", "by", "the", "river", "."]);
+    assert_eq!(forms[2], ["The", "quiet", "old", "dog", "slept", "by", "the", "river"]);
     assert_eq!(seqs.len(), 3);
     let total: usize = seqs.iter().map(Vec::len).sum();
 
@@ -122,27 +126,29 @@ async fn tagging_heads_read_the_split_words_as_a_trainer_reads_a_treebank() {
     offsets_agree(complete, DOC);
 
     // Without the split step the same heads read the tokens, as before:
-    // `didn't` is one row, and the layers are the token-anchored ones.
+    // `didn't` is one row, the two full stops are none, and the layers
+    // are the token-anchored ones.
     let steps = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-tagger:pos", "turbo-tagger:lemmas"];
     let events = run(&mut client, request(DOC, "", &steps)).await;
     let on_tokens = document(harness::complete(&events));
     assert!(on_tokens.get::<Words>().is_none() && on_tokens.get::<WordPosTags>().is_none());
     let token_pos = on_tokens.get::<PosTags>().unwrap();
-    assert_eq!(token_pos.tags.len(), total - 1);
-    assert_eq!(on_tokens.get::<Lemmas>().unwrap().lemma.len(), total - 1);
+    assert_eq!(token_pos.tags.len(), total - 3);
+    assert_eq!(on_tokens.get::<Lemmas>().unwrap().lemma.len(), total - 3);
     assert!(on_tokens.get::<Dependencies<Tokens>>().is_none());
-    // The two sentences the split head leaves whole are read once: their
-    // words are their tokens, and the answers are the token read's bits.
-    let first = seqs[0].len();
-    assert_eq!(pos.tags[first..], token_pos.tags[first - 1..]);
-    assert_eq!(pos.prob.as_ref().unwrap()[first..], token_pos.prob.as_ref().unwrap()[first - 1..]);
+    // The sentence with no split and no mark is read once: its words are
+    // its tokens, and the answers are the token read's bits.
+    let ahead = seqs[0].len() + seqs[1].len();
+    assert_eq!(pos.tags[ahead..], token_pos.tags[ahead - 3..]);
+    assert_eq!(pos.prob.as_ref().unwrap()[ahead..], token_pos.prob.as_ref().unwrap()[ahead - 3..]);
     server.stop().await;
 }
 
-/// Four sentences, a contraction in the second and in the fourth: the
+/// Four sentences, each a paragraph, a contraction and a full stop in the
+/// second and in the fourth and no punctuation in the others: the
 /// sentences read again by their words are not the first ones.
-const LATER: &str = "Ann met Bob in São Paulo by the river. Zoë didn't answer the second question. \
-                     The quiet old dog slept by the river. Bob didn't walk the old dog.";
+const LATER: &str = "Ann met Bob in São Paulo by the river\n\nZoë didn't answer the second question.\n\n\
+                     The quiet old dog slept by the river\n\nBob didn't walk the old dog.";
 
 #[tokio::test]
 async fn a_split_in_a_later_sentence_is_read_at_its_own_sentence() {
@@ -154,7 +160,8 @@ async fn a_split_in_a_later_sentence_is_read_at_its_own_sentence() {
     let (seqs, forms) = sentences_of(&doc, doc.get::<Sentences>().unwrap());
     assert_eq!(seqs.len(), 4);
     assert_eq!(forms[1][..3], ["Zoë", "did", "n't"]);
-    assert_eq!(forms[3][..3], ["Bob", "did", "n't"]);
+    assert_eq!(forms[3], ["Bob", "did", "n't", "walk", "the", "old", "dog", "."]);
+    assert_eq!(forms[2], ["The", "quiet", "old", "dog", "slept", "by", "the", "river"]);
     // Sentences 1 and 3 are read again by their words and sentences 0
     // and 2 keep the token read: every row is the trainer's read of its
     // own sentence, whichever read it came from.

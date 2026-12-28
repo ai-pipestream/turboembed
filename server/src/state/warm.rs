@@ -6,8 +6,11 @@
 //! row; a GLiNER, GLiNER2 or GLiREL package runs one input as a call
 //! does, its encoder once on each encoder session and its heads over the
 //! last run's states. The passes are not counted in the model's series.
+//! The server's own pass on a model that may be down (`down.rs`) is the
+//! same one, on the sessions it serves with.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use turbo::{TURBO_TASK_EMBED, TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK, turbo_text_pair};
 
@@ -23,6 +26,8 @@ thread_local! {
     /// The passes `warm` ran on this thread, for the reload tests: one
     /// a bundle's session, one a package.
     pub(crate) static PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The sessions that were idle at the end of the last of them.
+    pub(crate) static IDLE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// One pass on each of `m`'s sessions, whichever kind of model it
@@ -33,6 +38,32 @@ pub(crate) fn warm(m: &Served) -> Result<(), LoadError> {
     }
     #[cfg(feature = "full")]
     warm_package(m)?;
+    Ok(())
+}
+
+/// The server's own pass on each session of `m`, which serves meanwhile:
+/// it takes a session once the call that has it is done, a bundle's one
+/// after another and a package's all together. `began` is when the last of
+/// these passes did, the wait for its session over.
+pub(super) fn own_pass(m: &Served, began: &mut Instant) -> Result<(), LoadError> {
+    // Before the pass: what a call finds meanwhile, on another session or
+    // on the load a reload has put in this one's place, is kept.
+    if let Some(series) = m.series() {
+        series.forget_last_pass();
+    }
+    if let Some(loaded) = m.loaded.get() {
+        for (index, slot) in loaded.slots.iter().enumerate() {
+            let _own = loaded.pool.own(index);
+            *began = Instant::now();
+            warm_one(&m.name, loaded, slot)?;
+        }
+    }
+    #[cfg(feature = "full")]
+    if let Some(lanes) = m.package_lanes.get() {
+        let _own = lanes.own_all();
+        *began = Instant::now();
+        warm_package(m)?;
+    }
     Ok(())
 }
 
@@ -55,7 +86,10 @@ fn warm_package(m: &Served) -> Result<(), LoadError> {
         fields: &[],
     })?;
     #[cfg(test)]
-    PASSES.with(|p| p.set(p.get() + 1));
+    {
+        PASSES.with(|p| p.set(p.get() + 1));
+        IDLE.set(m.package_lanes.get().map_or(0, |lanes| lanes.pool().idle_len()));
+    }
     Ok(())
 }
 
@@ -63,14 +97,23 @@ fn warm_package(m: &Served) -> Result<(), LoadError> {
 /// load failure of `model`.
 fn warm_loaded(model: &str, loaded: &Loaded) -> Result<(), LoadError> {
     for slot in &loaded.slots {
-        warm_slot(loaded, slot).map_err(|(call, failure)| LoadError {
-            model: model.to_owned(),
-            call,
-            failure,
-            fields: &[],
-        })?;
-        #[cfg(test)]
+        warm_one(model, loaded, slot)?;
+    }
+    Ok(())
+}
+
+/// One pass on `slot`, a failure named as a load failure of `model`.
+fn warm_one(model: &str, loaded: &Loaded, slot: &Slot) -> Result<(), LoadError> {
+    warm_slot(loaded, slot).map_err(|(call, failure)| LoadError {
+        model: model.to_owned(),
+        call,
+        failure,
+        fields: &[],
+    })?;
+    #[cfg(test)]
+    {
         PASSES.with(|p| p.set(p.get() + 1));
+        IDLE.set(loaded.idle_len());
     }
     Ok(())
 }
@@ -105,8 +148,9 @@ fn warm_slot(loaded: &Loaded, slot: &Slot) -> Step<()> {
             let windows = at("turbo_qa_windows", windows)?;
             let first = &windows[..windows.len().min(1)];
             let fill = qa.tokenizer.fill_id();
-            // SAFETY: the session is this load's own, which no request can
-            // reach before the swap, so nothing else writes it meanwhile.
+            // SAFETY: nothing else writes the session meanwhile. No request
+            // can reach a load before the swap, and an own pass has the
+            // session out of its pool.
             let run =
                 unsafe { turbo::qa::run_window_batch_observed(session.as_ptr(), fill, &qa.head, first, |_, _| {}) };
             at("turbo_session_run", run.map(drop).map_err(core))

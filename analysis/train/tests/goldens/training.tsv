@@ -1,0 +1,1465 @@
+postag-onepass-cutoff0-unsorted/edge/apostrophes	100	40373ce47fdf2455	149a22e8273177f7
+postag-onepass-cutoff0-unsorted/edge/arabic	100	402aa9a7b057b73e	604a0efec02cb457
+postag-onepass-cutoff0-unsorted/edge/chinese	refused
+postag-onepass-cutoff0-unsorted/edge/combining-marks	100	4021c0fef7262b0d	80e6c181b6461573
+postag-onepass-cutoff0-unsorted/edge/control-separators	100	3ffb696baae855e5	bb72b7894f7a6b66
+postag-onepass-cutoff0-unsorted/edge/crlf	100	4013012ee3871041	6e0f11f79b01d1db
+postag-onepass-cutoff0-unsorted/edge/ellipses	100	4030cbf7812b9454	870cc0133e2eeefa
+postag-onepass-cutoff0-unsorted/edge/emoji-flags	100	40160c39e576e298	5356b7a32d362701
+postag-onepass-cutoff0-unsorted/edge/emoji-keycap	100	401dee2c4c03cca9	96221434d0ce72ae
+postag-onepass-cutoff0-unsorted/edge/emoji-single	100	402545e8f5cdd151	c8ab30eef6a0869c
+postag-onepass-cutoff0-unsorted/edge/emoji-zwj	100	401b919fb4d08f25	64eaf394e9b48ea3
+postag-onepass-cutoff0-unsorted/edge/empty	refused
+postag-onepass-cutoff0-unsorted/edge/english-abbreviations	100	403bc39ad2644896	5dfe2d411de1da22
+postag-onepass-cutoff0-unsorted/edge/french	100	4048722960ff5325	915ab8fab3117d88
+postag-onepass-cutoff0-unsorted/edge/german	100	403d4b0a7c98c5c2	dfd0bafb46e24b75
+postag-onepass-cutoff0-unsorted/edge/greek-cyrillic	100	403eb9a673439d87	97911ff76a458eea
+postag-onepass-cutoff0-unsorted/edge/hebrew	100	4027c6e04fe95504	09fdfa40824c4ca8
+postag-onepass-cutoff0-unsorted/edge/hyphens-dashes	100	4044e53619871edf	3160fed45453ca7c
+postag-onepass-cutoff0-unsorted/edge/japanese	refused
+postag-onepass-cutoff0-unsorted/edge/korean	100	4012055dbfe8b206	a5b5d9aae902139f
+postag-onepass-cutoff0-unsorted/edge/leading-trailing	100	40118f4a5f30c333	5d00125abf40b1cb
+postag-onepass-cutoff0-unsorted/edge/line-separators	100	402e3b803b0ab432	4e3acddbc9609d0f
+postag-onepass-cutoff0-unsorted/edge/lone-cr	100	4000e5f07752611e	1f6059ff1be54ed9
+postag-onepass-cutoff0-unsorted/edge/long-word-emoji	refused
+postag-onepass-cutoff0-unsorted/edge/long-word	refused
+postag-onepass-cutoff0-unsorted/edge/no-break-spaces	100	4032f218466dcde6	3c9dd6c370c7b3d0
+postag-onepass-cutoff0-unsorted/edge/numbers	100	40487e42b306163e	02e3fc287fec84f6
+postag-onepass-cutoff0-unsorted/edge/quotes-brackets	100	404101b286d61006	c3d52093f8ff93da
+postag-onepass-cutoff0-unsorted/edge/spanish	100	4043d12342108a2d	daebc7f90ff1ea52
+postag-onepass-cutoff0-unsorted/edge/supplementary	100	40316b6fb1701105	836ec372a1ec35b0
+postag-onepass-cutoff0-unsorted/edge/tabs-spaces	refused
+postag-onepass-cutoff0-unsorted/edge/thai	100	4005f8e5195843ce	33652edda8e0a299
+postag-onepass-cutoff0-unsorted/edge/urls-emails	100	4032ef614cca1f3d	a17619f754516142
+postag-onepass-cutoff0-unsorted/edge/whitespace-only	refused
+postag-onepass-cutoff0-unsorted/en/abbreviations	100	4057e61a845f4edf	bfdbb850bf2695dc
+postag-onepass-cutoff0-unsorted/en/caps	100	4049e970cfe407f8	516b6cb6373deed0
+postag-onepass-cutoff0-unsorted/en/ellipsis	100	4045a6962d22dcfe	a139b00a38c1e69a
+postag-onepass-cutoff0-unsorted/en/emoji-split	100	403d07d11e32c0bb	e8864862f7289619
+postag-onepass-cutoff0-unsorted/en/emoji	100	404c084b5b781586	3ebf5961ecf01000
+postag-onepass-cutoff0-unsorted/en/list	100	404b9a2a7a24d730	3db362826b7f13e0
+postag-onepass-cutoff0-unsorted/en/numbers	100	404f7bdefde643f7	8dea99a4f6f099d9
+postag-onepass-cutoff0-unsorted/en/paragraphs	100	4058f0160337627a	3ca3636b63a8d6e1
+postag-onepass-cutoff0-unsorted/en/quotes	100	404e64cc72a0344a	0d4d59837448ac6a
+postag-onepass-cutoff0-unsorted/en/url	100	4047360407683502	b204b4d0f9abea81
+postag-onepass-cutoff0-unsorted/en/whitespace	100	40400e3fb3e4bbf8	702edc646834af9b
+postag-onepass-cutoff0-unsorted/multi/ar	100	4040160f9df971ca	1d428e9ca79d0d6e
+postag-onepass-cutoff0-unsorted/multi/de	100	404f8a82435154d5	8492d66f10159d41
+postag-onepass-cutoff0-unsorted/multi/es	100	404d75bfb83a977e	6d9698a3d340c2db
+postag-onepass-cutoff0-unsorted/multi/fr	100	405082040bbbd5ac	b3e779a004648d8a
+postag-onepass-cutoff0-unsorted/multi/it	100	404c60738c4dea20	9e7cc2f1f7f605fb
+postag-onepass-cutoff0-unsorted/multi/ja	refused
+postag-onepass-cutoff0-unsorted/multi/mixed	100	404710546d31ab21	1cdac5e65179f8f5
+postag-onepass-cutoff0-unsorted/multi/nl	100	404b66bf21ff9f1f	86dd1cefd32d17a1
+postag-onepass-cutoff0-unsorted/multi/pt	100	404e8bba4bb93381	c41a828c4620e8b7
+postag-onepass-cutoff0-unsorted/multi/ru	100	4047eb803e804733	8c494488355e0223
+postag-onepass-cutoff0-unsorted/multi/zh	refused
+postag-twopass-cutoff1/edge/apostrophes	100	40373ce47fdf2455	2111f9743e9e7282
+postag-twopass-cutoff1/edge/arabic	100	402aa9a7b057b73e	3fd8e62f032d98e4
+postag-twopass-cutoff1/edge/chinese	refused
+postag-twopass-cutoff1/edge/combining-marks	100	4021c0fef7262b0d	59ac488f75b3ba99
+postag-twopass-cutoff1/edge/control-separators	100	3ffb696baae855e5	bb72b7894f7a6b66
+postag-twopass-cutoff1/edge/crlf	100	4013012ee3871041	6ca6e3569e90de28
+postag-twopass-cutoff1/edge/ellipses	100	4030cbf7812b9454	6bf7202d5725b858
+postag-twopass-cutoff1/edge/emoji-flags	100	40160c39e576e298	b418719a6be203a8
+postag-twopass-cutoff1/edge/emoji-keycap	100	401dee2c4c03cca9	e9ee09154c1bf1bc
+postag-twopass-cutoff1/edge/emoji-single	100	402545e8f5cdd151	e0e48a67267b10e7
+postag-twopass-cutoff1/edge/emoji-zwj	100	401b919fb4d08f25	fcb147a3de8ee090
+postag-twopass-cutoff1/edge/empty	refused
+postag-twopass-cutoff1/edge/english-abbreviations	100	403bc39ad2644896	8d757ddfd48d2327
+postag-twopass-cutoff1/edge/french	100	4048722960ff5325	01c8d8c03eded0df
+postag-twopass-cutoff1/edge/german	100	403d4b0a7c98c5c2	bcef031e3841655e
+postag-twopass-cutoff1/edge/greek-cyrillic	100	403eb9a673439d87	84348ef65c3c24e2
+postag-twopass-cutoff1/edge/hebrew	100	4027c6e04fe95504	6ebf715053d06af9
+postag-twopass-cutoff1/edge/hyphens-dashes	100	4044e53619871edf	68b49fe42d19fadd
+postag-twopass-cutoff1/edge/japanese	refused
+postag-twopass-cutoff1/edge/korean	100	4012055dbfe8b206	c6e9002d3e986162
+postag-twopass-cutoff1/edge/leading-trailing	100	40118f4a5f30c333	5d00125abf40b1cb
+postag-twopass-cutoff1/edge/line-separators	100	402e3b803b0ab432	eb01cf5e30e04833
+postag-twopass-cutoff1/edge/lone-cr	100	4000e5f07752611e	1f6059ff1be54ed9
+postag-twopass-cutoff1/edge/long-word-emoji	refused
+postag-twopass-cutoff1/edge/long-word	refused
+postag-twopass-cutoff1/edge/no-break-spaces	100	4032f218466dcde6	eb3e54a3a42bb4aa
+postag-twopass-cutoff1/edge/numbers	100	40487e42b306163e	f149e63cfea1c5f8
+postag-twopass-cutoff1/edge/quotes-brackets	100	404101b286d61006	fdcd4cfa8f7291cb
+postag-twopass-cutoff1/edge/spanish	100	4043d12342108a2d	a25a1f9eea1f3537
+postag-twopass-cutoff1/edge/supplementary	100	40316b6fb1701105	5efa79c7f09a79ca
+postag-twopass-cutoff1/edge/tabs-spaces	refused
+postag-twopass-cutoff1/edge/thai	100	4005f8e5195843ce	33652edda8e0a299
+postag-twopass-cutoff1/edge/urls-emails	100	4032ef614cca1f3d	2f563d0792a697ff
+postag-twopass-cutoff1/edge/whitespace-only	refused
+postag-twopass-cutoff1/en/abbreviations	100	4057e61a845f4edf	d342ff34d5e2f2a0
+postag-twopass-cutoff1/en/caps	100	4049e970cfe407f8	7ec3124353431b01
+postag-twopass-cutoff1/en/ellipsis	100	4045a6962d22dcfe	4d0f4e597c7ccd39
+postag-twopass-cutoff1/en/emoji-split	100	403d07d11e32c0bb	bec30132f7205f7e
+postag-twopass-cutoff1/en/emoji	100	404c084b5b781586	939283391374a611
+postag-twopass-cutoff1/en/list	100	404b9a2a7a24d730	643464b6cb02d85f
+postag-twopass-cutoff1/en/numbers	100	404f7bdefde643f7	10c2a58d28d826a6
+postag-twopass-cutoff1/en/paragraphs	100	4058f0160337627a	0a3c97fe8b01b80c
+postag-twopass-cutoff1/en/quotes	100	404e64cc72a0344a	e627b3ab499042e3
+postag-twopass-cutoff1/en/url	100	4047360407683502	4da46791618ea193
+postag-twopass-cutoff1/en/whitespace	100	40400e3fb3e4bbf8	edd7a702b57eb170
+postag-twopass-cutoff1/multi/ar	100	4040160f9df971ca	fd030c00d64d5c5e
+postag-twopass-cutoff1/multi/de	100	404f8a82435154d5	ee8fb7181008f06c
+postag-twopass-cutoff1/multi/es	100	404d75bfb83a977e	75b1723e91ccd097
+postag-twopass-cutoff1/multi/fr	100	405082040bbbd5ac	303f2f362c69854d
+postag-twopass-cutoff1/multi/it	100	404c60738c4dea20	5dd26eceba8a4cbe
+postag-twopass-cutoff1/multi/ja	refused
+postag-twopass-cutoff1/multi/mixed	100	404710546d31ab21	a9a0988128ce1c74
+postag-twopass-cutoff1/multi/nl	100	404b66bf21ff9f1f	40db0f9151156c99
+postag-twopass-cutoff1/multi/pt	100	404e8bba4bb93381	8c398240f3afb42e
+postag-twopass-cutoff1/multi/ru	100	4047eb803e804733	501a5ff2f3aad3ce
+postag-twopass-cutoff1/multi/zh	refused
+postag-twopass-cutoff1/train/sentences	100	409259e232be0c0f	ccb514070aa1fd0c
+postag-twopass-cutoff1-gaussian/edge/apostrophes	100	4035674c4473ea13	e132ab8008f657a9
+postag-twopass-cutoff1-gaussian/edge/arabic	33	40287b9ecdb91a2b	2eba1268c76a4e2b
+postag-twopass-cutoff1-gaussian/edge/chinese	refused
+postag-twopass-cutoff1-gaussian/edge/combining-marks	30	40205084d0d2162a	147f5b1b6c8d5307
+postag-twopass-cutoff1-gaussian/edge/control-separators	32	3ff946a6efa760ea	54ecd5d629b6be20
+postag-twopass-cutoff1-gaussian/edge/crlf	71	40119b6bf19edbe1	4bf8cd538d3d316a
+postag-twopass-cutoff1-gaussian/edge/ellipses	88	402efc6ab3cc45dd	25b66eaa0c6f82aa
+postag-twopass-cutoff1-gaussian/edge/emoji-flags	30	4014467674cf7776	ca078a8f29005156
+postag-twopass-cutoff1-gaussian/edge/emoji-keycap	89	401b956243488ac0	87fbc1ff44fa6e12
+postag-twopass-cutoff1-gaussian/edge/emoji-single	33	40238c2507c0a32f	e080dc4905718c1c
+postag-twopass-cutoff1-gaussian/edge/emoji-zwj	29	4019597f05fd9281	d2400667e66a0d5f
+postag-twopass-cutoff1-gaussian/edge/empty	refused
+postag-twopass-cutoff1-gaussian/edge/english-abbreviations	57	40397e50bcbec205	6b2da45af6b7023f
+postag-twopass-cutoff1-gaussian/edge/french	81	4046758e6d7f1cb6	564e456bb4cc6214
+postag-twopass-cutoff1-gaussian/edge/german	32	403ae3cc955f59e2	720be2de36a837b2
+postag-twopass-cutoff1-gaussian/edge/greek-cyrillic	64	403c2dc82e920c07	75e8b486e4cf474e
+postag-twopass-cutoff1-gaussian/edge/hebrew	28	4025d483ef45ed0a	0af87e62616cabc7
+postag-twopass-cutoff1-gaussian/edge/hyphens-dashes	100	404332b994a13141	fe315ad9f539fbf7
+postag-twopass-cutoff1-gaussian/edge/japanese	refused
+postag-twopass-cutoff1-gaussian/edge/korean	40	4010986ef144ade1	c287f3048041a469
+postag-twopass-cutoff1-gaussian/edge/leading-trailing	28	401023d309b49db4	9671b06c0724d513
+postag-twopass-cutoff1-gaussian/edge/line-separators	100	402bce6b0745eb2e	c7ff336531bcfc6b
+postag-twopass-cutoff1-gaussian/edge/lone-cr	33	3fff3368d840da52	011f82d555707b51
+postag-twopass-cutoff1-gaussian/edge/long-word-emoji	refused
+postag-twopass-cutoff1-gaussian/edge/long-word	refused
+postag-twopass-cutoff1-gaussian/edge/no-break-spaces	68	403170f34e49a167	322998dc9c529115
+postag-twopass-cutoff1-gaussian/edge/numbers	64	4046798de7de42a8	cc5329704e4668f3
+postag-twopass-cutoff1-gaussian/edge/quotes-brackets	32	403f305e6f307c91	b70e4b74d5034e81
+postag-twopass-cutoff1-gaussian/edge/spanish	62	4042307cac7a6f1a	c8d5648dfe962cd6
+postag-twopass-cutoff1-gaussian/edge/supplementary	30	402ffe9e45ff0e85	6d6d2f6bc1a90e1e
+postag-twopass-cutoff1-gaussian/edge/tabs-spaces	refused
+postag-twopass-cutoff1-gaussian/edge/thai	28	40043671db34b262	a6df0ba064cad4c9
+postag-twopass-cutoff1-gaussian/edge/urls-emails	63	403169fedc129682	65761375a1130f77
+postag-twopass-cutoff1-gaussian/edge/whitespace-only	refused
+postag-twopass-cutoff1-gaussian/en/abbreviations	100	4055fecdfa4d8b65	e56855102cd61d2b
+postag-twopass-cutoff1-gaussian/en/caps	98	4047c5bdd2a8540a	8bec1af929f5d3f4
+postag-twopass-cutoff1-gaussian/en/ellipsis	86	4043f015584437ed	8f105fd614e798ed
+postag-twopass-cutoff1-gaussian/en/emoji-split	56	403a9e0afe63f5f7	12df5b234fc996e6
+postag-twopass-cutoff1-gaussian/en/emoji	100	4049c97f273c8035	c3129d8fc36defdb
+postag-twopass-cutoff1-gaussian/en/list	100	40498194ab57cec5	037758eee73714f9
+postag-twopass-cutoff1-gaussian/en/numbers	100	404cf15f4f907b6b	2b52faf10857b693
+postag-twopass-cutoff1-gaussian/en/paragraphs	100	4056f5af8b20d46e	3c824733bf55e122
+postag-twopass-cutoff1-gaussian/en/quotes	100	404bee174b8f08c5	215bdccfc2d3b40e
+postag-twopass-cutoff1-gaussian/en/url	97	40454e6c53c39722	cebd0ddfb452c3c2
+postag-twopass-cutoff1-gaussian/en/whitespace	100	403dc911c5b55cf4	20b781761782c824
+postag-twopass-cutoff1-gaussian/multi/ar	54	403d8621405f5eef	8015e4e6a88ffaa6
+postag-twopass-cutoff1-gaussian/multi/de	100	404cf0201c62ff4d	6dfa656e80d5f2a8
+postag-twopass-cutoff1-gaussian/multi/es	100	404b08ed39626991	cd80335904a486f3
+postag-twopass-cutoff1-gaussian/multi/fr	100	404e4d043380059e	a125764e3dabf34f
+postag-twopass-cutoff1-gaussian/multi/it	100	404a1931a36986a4	db91b98db3cd105e
+postag-twopass-cutoff1-gaussian/multi/ja	refused
+postag-twopass-cutoff1-gaussian/multi/mixed	90	4045353d60d9cd7f	23e242f663cf63c9
+postag-twopass-cutoff1-gaussian/multi/nl	73	404923f303d2f749	f1f8572b13a25e6a
+postag-twopass-cutoff1-gaussian/multi/pt	100	404c14383b3e183b	4b846c8364f0816d
+postag-twopass-cutoff1-gaussian/multi/ru	77	4045f41bc8111f5a	cb93d4672c61d95b
+postag-twopass-cutoff1-gaussian/multi/zh	refused
+postag-twopass-cutoff1-gaussian/train/sentences	100	409104df962ce8c4	93ad39ac20ee8eda
+postag-twopass-cutoff1-qn/edge/apostrophes	12	4039c9a4022b51ee	8fb11b4b94dc3c80
+postag-twopass-cutoff1-qn/edge/arabic	8	402df264edc4bc48	cedf76b6c6f0595f
+postag-twopass-cutoff1-qn/edge/chinese	refused
+postag-twopass-cutoff1-qn/edge/combining-marks	8	4023bf64093fe056	1d4b496d92fab2cd
+postag-twopass-cutoff1-qn/edge/control-separators	4	3ff1c17cce6d00f7	df1df0d41d0f7371
+postag-twopass-cutoff1-qn/edge/crlf	10	4014669dbec93c30	bbdccd41fbe0a23c
+postag-twopass-cutoff1-qn/edge/ellipses	8	403608bf3bc6f078	7e03dae4fef67bcf
+postag-twopass-cutoff1-qn/edge/emoji-flags	8	40167d93204a9c4c	c881ee40826d75e3
+postag-twopass-cutoff1-qn/edge/emoji-keycap	10	401cabc86a64e130	131032ac801bdc96
+postag-twopass-cutoff1-qn/edge/emoji-single	8	40269887f0a20827	59434973e5bf8c99
+postag-twopass-cutoff1-qn/edge/emoji-zwj	8	401b307cee881ef6	c703f62828db9440
+postag-twopass-cutoff1-qn/edge/empty	refused
+postag-twopass-cutoff1-qn/edge/english-abbreviations	10	403fad07fe4bb467	95c5b8a94c178abf
+postag-twopass-cutoff1-qn/edge/french	10	404eb12db2683100	9097f82df21df16a
+postag-twopass-cutoff1-qn/edge/german	9	4040c1c4633df35e	9f24ed11f355c998
+postag-twopass-cutoff1-qn/edge/greek-cyrillic	9	40423550ad6fbece	7b4deda3a56c8bd0
+postag-twopass-cutoff1-qn/edge/hebrew	6	402afa1d41cb4e0f	df36cb2ea4ebe239
+postag-twopass-cutoff1-qn/edge/hyphens-dashes	11	404a8dbfb7d15897	713f4d7b6f92777d
+postag-twopass-cutoff1-qn/edge/japanese	refused
+postag-twopass-cutoff1-qn/edge/korean	9	400eee568937dc15	7c804f5f4c4a339f
+postag-twopass-cutoff1-qn/edge/leading-trailing	9	4011c51fbf6a60b9	817bd33f5bf24ae1
+postag-twopass-cutoff1-qn/edge/line-separators	9	402fc3ab18e0420b	ae2de7f87f765e05
+postag-twopass-cutoff1-qn/edge/lone-cr	8	400c90443a76c412	b2f6ded2b6d80bdf
+postag-twopass-cutoff1-qn/edge/long-word-emoji	refused
+postag-twopass-cutoff1-qn/edge/long-word	refused
+postag-twopass-cutoff1-qn/edge/no-break-spaces	9	40370d34c889b72c	6b4063556dd599d5
+postag-twopass-cutoff1-qn/edge/numbers	8	404e2749dd0fc87c	52007778ede0b2ae
+postag-twopass-cutoff1-qn/edge/quotes-brackets	8	4044abcd2109d5b9	76c673fff0c7a851
+postag-twopass-cutoff1-qn/edge/spanish	10	4048b73d57bc071a	5db85eb86f8a3a2a
+postag-twopass-cutoff1-qn/edge/supplementary	5	4032f20a5ebe41d9	72c595046c69a926
+postag-twopass-cutoff1-qn/edge/tabs-spaces	refused
+postag-twopass-cutoff1-qn/edge/thai	6	4002b8ce66a7194a	fc5b8c565d2be413
+postag-twopass-cutoff1-qn/edge/urls-emails	9	4037c858e63c425a	e3dd7fc66d4b9716
+postag-twopass-cutoff1-qn/edge/whitespace-only	refused
+postag-twopass-cutoff1-qn/en/abbreviations	10	405f913475d9e54c	a14582d8683d1f8b
+postag-twopass-cutoff1-qn/en/caps	10	404ea09930fd623b	f0cb3a743e2b534d
+postag-twopass-cutoff1-qn/en/ellipsis	10	404af92d19a51f08	c13b4bc425a6a669
+postag-twopass-cutoff1-qn/en/emoji-split	9	4041a89393065174	d22fb6a190bf5e4d
+postag-twopass-cutoff1-qn/en/emoji	12	4051567a060336d1	5936a034be879c70
+postag-twopass-cutoff1-qn/en/list	13	405464fe3456eb72	4daacf9ad5d48599
+postag-twopass-cutoff1-qn/en/numbers	11	4054941a1cb22e10	d88aea96128f22b8
+postag-twopass-cutoff1-qn/en/paragraphs	14	406088411a0a2b4d	2239ef1837e69df8
+postag-twopass-cutoff1-qn/en/quotes	12	40535593b7431e64	69cb425547c82c54
+postag-twopass-cutoff1-qn/en/url	10	404d24dfebd572fe	f794b9be93011ed3
+postag-twopass-cutoff1-qn/en/whitespace	12	4046f3b925fda257	93d77ea8779104b9
+postag-twopass-cutoff1-qn/multi/ar	10	40437a4de618eef4	68dadc2f1f5a319b
+postag-twopass-cutoff1-qn/multi/de	8	4053f5a5100075b1	9edb60d2aba20680
+postag-twopass-cutoff1-qn/multi/es	10	4052667fa66f64b4	4dd316a656b0d97b
+postag-twopass-cutoff1-qn/multi/fr	11	40548e98eb38eddb	2a1257c815092783
+postag-twopass-cutoff1-qn/multi/it	10	405292e7dc47527d	82f83980cc9861b2
+postag-twopass-cutoff1-qn/multi/ja	refused
+postag-twopass-cutoff1-qn/multi/mixed	11	404c15e483dd7867	5285dc90f1a6209c
+postag-twopass-cutoff1-qn/multi/nl	9	4051a7bde31444f9	7f68da1815e3598f
+postag-twopass-cutoff1-qn/multi/pt	11	4053707d4d3e64a6	f685dc9bc44d4f0c
+postag-twopass-cutoff1-qn/multi/ru	11	404df4849264dbf7	9ac36747d9531c23
+postag-twopass-cutoff1-qn/multi/zh	refused
+postag-twopass-cutoff1-smoothing/edge/apostrophes	11	c03401f0589d003e	28bb3d63ebb003e0
+postag-twopass-cutoff1-smoothing/edge/arabic	9	c0174c64d58da0ae	13bdb547e0e8e6f3
+postag-twopass-cutoff1-smoothing/edge/chinese	refused
+postag-twopass-cutoff1-smoothing/edge/combining-marks	11	c01b566a8ecdf8be	a61690789f99a9ae
+postag-twopass-cutoff1-smoothing/edge/control-separators	7	c0027b9ca074c58d	8787e2fab0c6f288
+postag-twopass-cutoff1-smoothing/edge/crlf	14	c01aa144da498645	5235b9696c95700f
+postag-twopass-cutoff1-smoothing/edge/ellipses	8	c0041138b8133be2	30cb7b5f8baddc21
+postag-twopass-cutoff1-smoothing/edge/emoji-flags	10	c0163f5e49758126	7470538372b92e88
+postag-twopass-cutoff1-smoothing/edge/emoji-keycap	8	c0205efb7a10d153	5ddb1dcbe5a19181
+postag-twopass-cutoff1-smoothing/edge/emoji-single	8	c01f63b810fbc931	bd1c96da795f5d50
+postag-twopass-cutoff1-smoothing/edge/emoji-zwj	8	c01b689a0ed515b0	3848b87a8efc2ebf
+postag-twopass-cutoff1-smoothing/edge/empty	refused
+postag-twopass-cutoff1-smoothing/edge/english-abbreviations	10	c0298f19088ec645	d8114e9ce4e04a7f
+postag-twopass-cutoff1-smoothing/edge/french	12	40339563599284a9	8f8f163c2a141f13
+postag-twopass-cutoff1-smoothing/edge/german	10	c02a5b3f6ac8cb0c	c3373f1d970a3ba5
+postag-twopass-cutoff1-smoothing/edge/greek-cyrillic	10	401b9916b937ab25	94f0970d19ff7d92
+postag-twopass-cutoff1-smoothing/edge/hebrew	9	c0148e6dc9472a97	75a6615a7ac72296
+postag-twopass-cutoff1-smoothing/edge/hyphens-dashes	12	404067aef81a4244	30af00a3ccc235a5
+postag-twopass-cutoff1-smoothing/edge/japanese	refused
+postag-twopass-cutoff1-smoothing/edge/korean	8	c0161c88f94d14d3	6a413cf74880349f
+postag-twopass-cutoff1-smoothing/edge/leading-trailing	10	c011929984755a68	a41e13fe29dd47e9
+postag-twopass-cutoff1-smoothing/edge/line-separators	11	c0284b8f2271c4f8	368f54aba5c0dde9
+postag-twopass-cutoff1-smoothing/edge/lone-cr	15	c005a1018228ed21	c8bf17e140c488b7
+postag-twopass-cutoff1-smoothing/edge/long-word-emoji	refused
+postag-twopass-cutoff1-smoothing/edge/long-word	refused
+postag-twopass-cutoff1-smoothing/edge/no-break-spaces	11	c018463aa1fd92ea	f81d46dc1392b7ef
+postag-twopass-cutoff1-smoothing/edge/numbers	11	40385d8dba30a8aa	3a13d64a6456ec1b
+postag-twopass-cutoff1-smoothing/edge/quotes-brackets	11	401ea335fb6059dc	ae6d3dd77824e654
+postag-twopass-cutoff1-smoothing/edge/spanish	12	4031dfd2a778abbf	df808b2b5a975007
+postag-twopass-cutoff1-smoothing/edge/supplementary	9	c0293bc0ba5ae59e	23aa15bfbea92c93
+postag-twopass-cutoff1-smoothing/edge/tabs-spaces	refused
+postag-twopass-cutoff1-smoothing/edge/thai	8	c00a2fc95e81de00	7c4004f6ea8ccba7
+postag-twopass-cutoff1-smoothing/edge/urls-emails	12	3fdeebed22338e90	2ec24951ad03f9b7
+postag-twopass-cutoff1-smoothing/edge/whitespace-only	refused
+postag-twopass-cutoff1-smoothing/en/abbreviations	19	40376336120cc2cb	c977912919a3f89f
+postag-twopass-cutoff1-smoothing/en/caps	11	4021e41a50671af2	01721ab0a3605c04
+postag-twopass-cutoff1-smoothing/en/ellipsis	14	c02e101fa27f67fa	d16734afc5fe407c
+postag-twopass-cutoff1-smoothing/en/emoji-split	9	4031cac5bb19254f	fdb72ff1b590f22a
+postag-twopass-cutoff1-smoothing/en/emoji	13	bff2f801a5cc08b4	e30421aa54c84965
+postag-twopass-cutoff1-smoothing/en/list	24	c03f7e8e9cc2bc8a	a7e50b896bbae032
+postag-twopass-cutoff1-smoothing/en/numbers	16	404342ac64df10ec	1900de7578d48821
+postag-twopass-cutoff1-smoothing/en/paragraphs	15	403275ec6385a6ad	722bd8e7a915cd5b
+postag-twopass-cutoff1-smoothing/en/quotes	14	403256aec53650ed	c8ca3f415b013794
+postag-twopass-cutoff1-smoothing/en/url	15	4042a46e4872ebeb	01217e76760afd13
+postag-twopass-cutoff1-smoothing/en/whitespace	12	c03905f3d5bf4f93	39c221e1a4533c98
+postag-twopass-cutoff1-smoothing/multi/ar	12	c013346e8e96ebe5	dec733a7fa8a7699
+postag-twopass-cutoff1-smoothing/multi/de	12	405371d49f0d95cf	a286fb83d5567a74
+postag-twopass-cutoff1-smoothing/multi/es	13	40480c7e7bffef1e	4ab0808f3e91bedc
+postag-twopass-cutoff1-smoothing/multi/fr	14	403dca42317f71e6	9e026211d7b99943
+postag-twopass-cutoff1-smoothing/multi/it	18	403f7ace6a7aa8a1	62e43e9e2283aade
+postag-twopass-cutoff1-smoothing/multi/ja	refused
+postag-twopass-cutoff1-smoothing/multi/mixed	11	40070bb6ae20c13c	4b4a67a7e46f386e
+postag-twopass-cutoff1-smoothing/multi/nl	13	404596fe6400c4b3	853be1582db250d4
+postag-twopass-cutoff1-smoothing/multi/pt	13	403538a901610b78	6c68ea5d358a71c7
+postag-twopass-cutoff1-smoothing/multi/ru	13	4035a760f295a7c1	2bfe136ac83fffd3
+postag-twopass-cutoff1-smoothing/multi/zh	refused
+postag-twopass-cutoff1-smoothing/train/sentences	35	4085a5ff5395aac0	bed512c4251257ff
+postag-twopass-cutoff1-threads2/edge/apostrophes	100	40373ce47fdf2455	2111f9743e9e7282
+postag-twopass-cutoff1-threads2/edge/arabic	100	402aa9a7b057b73e	3fd8e62f032d98e4
+postag-twopass-cutoff1-threads2/edge/chinese	refused
+postag-twopass-cutoff1-threads2/edge/combining-marks	100	4021c0fef7262b0d	59ac488f75b3ba99
+postag-twopass-cutoff1-threads2/edge/control-separators	100	3ffb696baae855e5	bb72b7894f7a6b66
+postag-twopass-cutoff1-threads2/edge/crlf	100	4013012ee3871041	6ca6e3569e90de28
+postag-twopass-cutoff1-threads2/edge/ellipses	100	4030cbf7812b9454	6bf7202d5725b858
+postag-twopass-cutoff1-threads2/edge/emoji-flags	100	40160c39e576e298	b418719a6be203a8
+postag-twopass-cutoff1-threads2/edge/emoji-keycap	100	401dee2c4c03cca9	e9ee09154c1bf1bc
+postag-twopass-cutoff1-threads2/edge/emoji-single	100	402545e8f5cdd151	e0e48a67267b10e7
+postag-twopass-cutoff1-threads2/edge/emoji-zwj	100	401b919fb4d08f25	fcb147a3de8ee090
+postag-twopass-cutoff1-threads2/edge/empty	refused
+postag-twopass-cutoff1-threads2/edge/english-abbreviations	100	403bc39ad2644896	8d757ddfd48d2327
+postag-twopass-cutoff1-threads2/edge/french	100	4048722960ff5325	01c8d8c03eded0df
+postag-twopass-cutoff1-threads2/edge/german	100	403d4b0a7c98c5c2	bcef031e3841655e
+postag-twopass-cutoff1-threads2/edge/greek-cyrillic	100	403eb9a673439d87	84348ef65c3c24e2
+postag-twopass-cutoff1-threads2/edge/hebrew	100	4027c6e04fe95504	6ebf715053d06af9
+postag-twopass-cutoff1-threads2/edge/hyphens-dashes	100	4044e53619871edf	68b49fe42d19fadd
+postag-twopass-cutoff1-threads2/edge/japanese	refused
+postag-twopass-cutoff1-threads2/edge/korean	100	4012055dbfe8b206	c6e9002d3e986162
+postag-twopass-cutoff1-threads2/edge/leading-trailing	100	40118f4a5f30c333	5d00125abf40b1cb
+postag-twopass-cutoff1-threads2/edge/line-separators	100	402e3b803b0ab432	eb01cf5e30e04833
+postag-twopass-cutoff1-threads2/edge/lone-cr	100	4000e5f07752611e	1f6059ff1be54ed9
+postag-twopass-cutoff1-threads2/edge/long-word-emoji	refused
+postag-twopass-cutoff1-threads2/edge/long-word	refused
+postag-twopass-cutoff1-threads2/edge/no-break-spaces	100	4032f218466dcde6	eb3e54a3a42bb4aa
+postag-twopass-cutoff1-threads2/edge/numbers	100	40487e42b306163e	f149e63cfea1c5f8
+postag-twopass-cutoff1-threads2/edge/quotes-brackets	100	404101b286d61006	fdcd4cfa8f7291cb
+postag-twopass-cutoff1-threads2/edge/spanish	100	4043d12342108a2d	a25a1f9eea1f3537
+postag-twopass-cutoff1-threads2/edge/supplementary	100	40316b6fb1701105	5efa79c7f09a79ca
+postag-twopass-cutoff1-threads2/edge/tabs-spaces	refused
+postag-twopass-cutoff1-threads2/edge/thai	100	4005f8e5195843ce	33652edda8e0a299
+postag-twopass-cutoff1-threads2/edge/urls-emails	100	4032ef614cca1f3d	2f563d0792a697ff
+postag-twopass-cutoff1-threads2/edge/whitespace-only	refused
+postag-twopass-cutoff1-threads2/en/abbreviations	100	4057e61a845f4edf	d342ff34d5e2f2a0
+postag-twopass-cutoff1-threads2/en/caps	100	4049e970cfe407f8	7ec3124353431b01
+postag-twopass-cutoff1-threads2/en/ellipsis	100	4045a6962d22dcfe	4d0f4e597c7ccd39
+postag-twopass-cutoff1-threads2/en/emoji-split	100	403d07d11e32c0bb	bec30132f7205f7e
+postag-twopass-cutoff1-threads2/en/emoji	100	404c084b5b781586	939283391374a611
+postag-twopass-cutoff1-threads2/en/list	100	404b9a2a7a24d730	643464b6cb02d85f
+postag-twopass-cutoff1-threads2/en/numbers	100	404f7bdefde643f7	10c2a58d28d826a6
+postag-twopass-cutoff1-threads2/en/paragraphs	100	4058f0160337627a	0a3c97fe8b01b80c
+postag-twopass-cutoff1-threads2/en/quotes	100	404e64cc72a0344a	e627b3ab499042e3
+postag-twopass-cutoff1-threads2/en/url	100	4047360407683502	4da46791618ea193
+postag-twopass-cutoff1-threads2/en/whitespace	100	40400e3fb3e4bbf8	edd7a702b57eb170
+postag-twopass-cutoff1-threads2/multi/ar	100	4040160f9df971ca	fd030c00d64d5c5e
+postag-twopass-cutoff1-threads2/multi/de	100	404f8a82435154d5	ee8fb7181008f06c
+postag-twopass-cutoff1-threads2/multi/es	100	404d75bfb83a977e	75b1723e91ccd097
+postag-twopass-cutoff1-threads2/multi/fr	100	405082040bbbd5ac	303f2f362c69854d
+postag-twopass-cutoff1-threads2/multi/it	100	404c60738c4dea20	5dd26eceba8a4cbe
+postag-twopass-cutoff1-threads2/multi/ja	refused
+postag-twopass-cutoff1-threads2/multi/mixed	100	404710546d31ab21	a9a0988128ce1c74
+postag-twopass-cutoff1-threads2/multi/nl	100	404b66bf21ff9f1f	40db0f9151156c99
+postag-twopass-cutoff1-threads2/multi/pt	100	404e8bba4bb93381	8c398240f3afb42e
+postag-twopass-cutoff1-threads2/multi/ru	100	4047eb803e804733	501a5ff2f3aad3ce
+postag-twopass-cutoff1-threads2/multi/zh	refused
+realvalue-onepass-cutoff2/edge/apostrophes	refused
+realvalue-onepass-cutoff2/edge/arabic	refused
+realvalue-onepass-cutoff2/edge/chinese	refused
+realvalue-onepass-cutoff2/edge/combining-marks	refused
+realvalue-onepass-cutoff2/edge/control-separators	refused
+realvalue-onepass-cutoff2/edge/crlf	refused
+realvalue-onepass-cutoff2/edge/ellipses	refused
+realvalue-onepass-cutoff2/edge/emoji-flags	refused
+realvalue-onepass-cutoff2/edge/emoji-keycap	refused
+realvalue-onepass-cutoff2/edge/emoji-single	refused
+realvalue-onepass-cutoff2/edge/emoji-zwj	refused
+realvalue-onepass-cutoff2/edge/empty	refused
+realvalue-onepass-cutoff2/edge/english-abbreviations	refused
+realvalue-onepass-cutoff2/edge/french	refused
+realvalue-onepass-cutoff2/edge/german	refused
+realvalue-onepass-cutoff2/edge/greek-cyrillic	refused
+realvalue-onepass-cutoff2/edge/hebrew	refused
+realvalue-onepass-cutoff2/edge/hyphens-dashes	refused
+realvalue-onepass-cutoff2/edge/japanese	refused
+realvalue-onepass-cutoff2/edge/korean	refused
+realvalue-onepass-cutoff2/edge/leading-trailing	refused
+realvalue-onepass-cutoff2/edge/line-separators	refused
+realvalue-onepass-cutoff2/edge/lone-cr	refused
+realvalue-onepass-cutoff2/edge/long-word-emoji	refused
+realvalue-onepass-cutoff2/edge/long-word	refused
+realvalue-onepass-cutoff2/edge/no-break-spaces	refused
+realvalue-onepass-cutoff2/edge/numbers	refused
+realvalue-onepass-cutoff2/edge/quotes-brackets	refused
+realvalue-onepass-cutoff2/edge/spanish	refused
+realvalue-onepass-cutoff2/edge/supplementary	refused
+realvalue-onepass-cutoff2/edge/tabs-spaces	refused
+realvalue-onepass-cutoff2/edge/thai	refused
+realvalue-onepass-cutoff2/edge/urls-emails	refused
+realvalue-onepass-cutoff2/edge/whitespace-only	refused
+realvalue-onepass-cutoff2/en/abbreviations	refused
+realvalue-onepass-cutoff2/en/caps	refused
+realvalue-onepass-cutoff2/en/ellipsis	refused
+realvalue-onepass-cutoff2/en/emoji-split	refused
+realvalue-onepass-cutoff2/en/emoji	refused
+realvalue-onepass-cutoff2/en/list	100	3fce148a1a2726ce	6b8a77c5dac72fc5
+realvalue-onepass-cutoff2/en/numbers	refused
+realvalue-onepass-cutoff2/en/paragraphs	refused
+realvalue-onepass-cutoff2/en/quotes	refused
+realvalue-onepass-cutoff2/en/url	refused
+realvalue-onepass-cutoff2/en/whitespace	100	3fda9de9fec5df1e	43ea524a7a0faba6
+realvalue-onepass-cutoff2/multi/ar	refused
+realvalue-onepass-cutoff2/multi/de	refused
+realvalue-onepass-cutoff2/multi/es	refused
+realvalue-onepass-cutoff2/multi/fr	refused
+realvalue-onepass-cutoff2/multi/it	refused
+realvalue-onepass-cutoff2/multi/ja	refused
+realvalue-onepass-cutoff2/multi/mixed	refused
+realvalue-onepass-cutoff2/multi/nl	refused
+realvalue-onepass-cutoff2/multi/pt	refused
+realvalue-onepass-cutoff2/multi/ru	refused
+realvalue-onepass-cutoff2/multi/zh	refused
+realvalue-onepassrealvalue-cutoff1/edge/apostrophes	refused
+realvalue-onepassrealvalue-cutoff1/edge/arabic	refused
+realvalue-onepassrealvalue-cutoff1/edge/chinese	refused
+realvalue-onepassrealvalue-cutoff1/edge/combining-marks	refused
+realvalue-onepassrealvalue-cutoff1/edge/control-separators	refused
+realvalue-onepassrealvalue-cutoff1/edge/crlf	refused
+realvalue-onepassrealvalue-cutoff1/edge/ellipses	refused
+realvalue-onepassrealvalue-cutoff1/edge/emoji-flags	refused
+realvalue-onepassrealvalue-cutoff1/edge/emoji-keycap	refused
+realvalue-onepassrealvalue-cutoff1/edge/emoji-single	refused
+realvalue-onepassrealvalue-cutoff1/edge/emoji-zwj	refused
+realvalue-onepassrealvalue-cutoff1/edge/empty	refused
+realvalue-onepassrealvalue-cutoff1/edge/english-abbreviations	refused
+realvalue-onepassrealvalue-cutoff1/edge/french	refused
+realvalue-onepassrealvalue-cutoff1/edge/german	refused
+realvalue-onepassrealvalue-cutoff1/edge/greek-cyrillic	refused
+realvalue-onepassrealvalue-cutoff1/edge/hebrew	refused
+realvalue-onepassrealvalue-cutoff1/edge/hyphens-dashes	refused
+realvalue-onepassrealvalue-cutoff1/edge/japanese	refused
+realvalue-onepassrealvalue-cutoff1/edge/korean	refused
+realvalue-onepassrealvalue-cutoff1/edge/leading-trailing	refused
+realvalue-onepassrealvalue-cutoff1/edge/line-separators	refused
+realvalue-onepassrealvalue-cutoff1/edge/lone-cr	refused
+realvalue-onepassrealvalue-cutoff1/edge/long-word-emoji	refused
+realvalue-onepassrealvalue-cutoff1/edge/long-word	refused
+realvalue-onepassrealvalue-cutoff1/edge/no-break-spaces	refused
+realvalue-onepassrealvalue-cutoff1/edge/numbers	refused
+realvalue-onepassrealvalue-cutoff1/edge/quotes-brackets	refused
+realvalue-onepassrealvalue-cutoff1/edge/spanish	refused
+realvalue-onepassrealvalue-cutoff1/edge/supplementary	refused
+realvalue-onepassrealvalue-cutoff1/edge/tabs-spaces	refused
+realvalue-onepassrealvalue-cutoff1/edge/thai	refused
+realvalue-onepassrealvalue-cutoff1/edge/urls-emails	refused
+realvalue-onepassrealvalue-cutoff1/edge/whitespace-only	refused
+realvalue-onepassrealvalue-cutoff1/en/abbreviations	refused
+realvalue-onepassrealvalue-cutoff1/en/caps	refused
+realvalue-onepassrealvalue-cutoff1/en/ellipsis	refused
+realvalue-onepassrealvalue-cutoff1/en/emoji-split	refused
+realvalue-onepassrealvalue-cutoff1/en/emoji	refused
+realvalue-onepassrealvalue-cutoff1/en/list	100	40052afa23583d4f	7cc6e56641b1c72c
+realvalue-onepassrealvalue-cutoff1/en/numbers	refused
+realvalue-onepassrealvalue-cutoff1/en/paragraphs	refused
+realvalue-onepassrealvalue-cutoff1/en/quotes	refused
+realvalue-onepassrealvalue-cutoff1/en/url	refused
+realvalue-onepassrealvalue-cutoff1/en/whitespace	100	3ff0357fba54656a	f7aaec06631d536b
+realvalue-onepassrealvalue-cutoff1/multi/ar	refused
+realvalue-onepassrealvalue-cutoff1/multi/de	refused
+realvalue-onepassrealvalue-cutoff1/multi/es	refused
+realvalue-onepassrealvalue-cutoff1/multi/fr	refused
+realvalue-onepassrealvalue-cutoff1/multi/it	refused
+realvalue-onepassrealvalue-cutoff1/multi/ja	refused
+realvalue-onepassrealvalue-cutoff1/multi/mixed	refused
+realvalue-onepassrealvalue-cutoff1/multi/nl	refused
+realvalue-onepassrealvalue-cutoff1/multi/pt	refused
+realvalue-onepassrealvalue-cutoff1/multi/ru	refused
+realvalue-onepassrealvalue-cutoff1/multi/zh	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/apostrophes	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/arabic	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/chinese	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/combining-marks	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/control-separators	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/crlf	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/ellipses	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/emoji-flags	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/emoji-keycap	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/emoji-single	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/emoji-zwj	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/empty	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/english-abbreviations	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/french	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/german	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/greek-cyrillic	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/hebrew	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/hyphens-dashes	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/japanese	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/korean	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/leading-trailing	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/line-separators	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/lone-cr	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/long-word-emoji	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/long-word	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/no-break-spaces	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/numbers	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/quotes-brackets	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/spanish	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/supplementary	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/tabs-spaces	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/thai	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/urls-emails	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/edge/whitespace-only	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/abbreviations	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/caps	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/ellipsis	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/emoji-split	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/emoji	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/list	85	400415b3547dfe2c	ccdbf59b10f71b2d
+realvalue-onepassrealvalue-cutoff1-gaussian/en/numbers	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/paragraphs	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/quotes	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/url	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/en/whitespace	100	3fef50251410eb13	151ada3b134bb13a
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/ar	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/de	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/es	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/fr	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/it	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/ja	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/mixed	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/nl	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/pt	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/ru	refused
+realvalue-onepassrealvalue-cutoff1-gaussian/multi/zh	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/apostrophes	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/arabic	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/chinese	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/combining-marks	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/control-separators	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/crlf	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/ellipses	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/emoji-flags	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/emoji-keycap	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/emoji-single	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/emoji-zwj	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/empty	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/english-abbreviations	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/french	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/german	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/greek-cyrillic	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/hebrew	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/hyphens-dashes	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/japanese	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/korean	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/leading-trailing	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/line-separators	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/lone-cr	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/long-word-emoji	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/long-word	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/no-break-spaces	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/numbers	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/quotes-brackets	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/spanish	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/supplementary	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/tabs-spaces	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/thai	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/urls-emails	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/edge/whitespace-only	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/abbreviations	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/caps	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/ellipsis	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/emoji-split	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/emoji	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/list	11	3ffca3555f4e19fd	27017a2d5b45004b
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/numbers	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/paragraphs	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/quotes	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/url	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/en/whitespace	11	3fde2207074c7b00	8bdfea3f0feb8584
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/ar	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/de	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/es	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/fr	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/it	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/ja	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/mixed	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/nl	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/pt	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/ru	refused
+realvalue-onepassrealvalue-cutoff1-qn-plain/multi/zh	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/apostrophes	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/arabic	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/chinese	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/combining-marks	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/control-separators	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/crlf	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/ellipses	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/emoji-flags	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/emoji-keycap	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/emoji-single	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/emoji-zwj	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/empty	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/english-abbreviations	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/french	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/german	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/greek-cyrillic	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/hebrew	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/hyphens-dashes	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/japanese	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/korean	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/leading-trailing	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/line-separators	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/lone-cr	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/long-word-emoji	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/long-word	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/no-break-spaces	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/numbers	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/quotes-brackets	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/spanish	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/supplementary	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/tabs-spaces	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/thai	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/urls-emails	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/edge/whitespace-only	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/abbreviations	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/caps	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/ellipsis	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/emoji-split	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/emoji	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/list	100	bfa96386ea5088ff	97a2a0648c49b978
+realvalue-onepassrealvalue-cutoff3-unsorted/en/numbers	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/paragraphs	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/quotes	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/url	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/en/whitespace	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/ar	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/de	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/es	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/fr	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/it	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/ja	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/mixed	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/nl	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/pt	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/ru	refused
+realvalue-onepassrealvalue-cutoff3-unsorted/multi/zh	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/apostrophes	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/arabic	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/chinese	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/combining-marks	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/control-separators	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/crlf	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/ellipses	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/emoji-flags	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/emoji-keycap	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/emoji-single	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/emoji-zwj	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/empty	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/english-abbreviations	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/french	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/german	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/greek-cyrillic	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/hebrew	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/hyphens-dashes	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/japanese	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/korean	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/leading-trailing	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/line-separators	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/lone-cr	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/long-word-emoji	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/long-word	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/no-break-spaces	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/numbers	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/quotes-brackets	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/spanish	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/supplementary	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/tabs-spaces	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/thai	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/urls-emails	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/edge/whitespace-only	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/abbreviations	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/caps	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/ellipsis	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/emoji-split	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/emoji	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/list	11	400e7ea9e24d3be4	2ea7d4ac844a2d9a
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/numbers	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/paragraphs	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/quotes	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/url	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/en/whitespace	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/ar	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/de	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/es	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/fr	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/it	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/ja	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/mixed	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/nl	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/pt	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/ru	refused
+realvalue-onepassrealvalue-cutoff3-unsorted-qn-plain/multi/zh	refused
+realvalue-twopass-cutoff1/edge/apostrophes	refused
+realvalue-twopass-cutoff1/edge/arabic	refused
+realvalue-twopass-cutoff1/edge/chinese	refused
+realvalue-twopass-cutoff1/edge/combining-marks	refused
+realvalue-twopass-cutoff1/edge/control-separators	refused
+realvalue-twopass-cutoff1/edge/crlf	refused
+realvalue-twopass-cutoff1/edge/ellipses	refused
+realvalue-twopass-cutoff1/edge/emoji-flags	refused
+realvalue-twopass-cutoff1/edge/emoji-keycap	refused
+realvalue-twopass-cutoff1/edge/emoji-single	refused
+realvalue-twopass-cutoff1/edge/emoji-zwj	refused
+realvalue-twopass-cutoff1/edge/empty	refused
+realvalue-twopass-cutoff1/edge/english-abbreviations	refused
+realvalue-twopass-cutoff1/edge/french	refused
+realvalue-twopass-cutoff1/edge/german	refused
+realvalue-twopass-cutoff1/edge/greek-cyrillic	refused
+realvalue-twopass-cutoff1/edge/hebrew	refused
+realvalue-twopass-cutoff1/edge/hyphens-dashes	refused
+realvalue-twopass-cutoff1/edge/japanese	refused
+realvalue-twopass-cutoff1/edge/korean	refused
+realvalue-twopass-cutoff1/edge/leading-trailing	refused
+realvalue-twopass-cutoff1/edge/line-separators	refused
+realvalue-twopass-cutoff1/edge/lone-cr	refused
+realvalue-twopass-cutoff1/edge/long-word-emoji	refused
+realvalue-twopass-cutoff1/edge/long-word	refused
+realvalue-twopass-cutoff1/edge/no-break-spaces	refused
+realvalue-twopass-cutoff1/edge/numbers	refused
+realvalue-twopass-cutoff1/edge/quotes-brackets	refused
+realvalue-twopass-cutoff1/edge/spanish	refused
+realvalue-twopass-cutoff1/edge/supplementary	refused
+realvalue-twopass-cutoff1/edge/tabs-spaces	refused
+realvalue-twopass-cutoff1/edge/thai	refused
+realvalue-twopass-cutoff1/edge/urls-emails	refused
+realvalue-twopass-cutoff1/edge/whitespace-only	refused
+realvalue-twopass-cutoff1/en/abbreviations	refused
+realvalue-twopass-cutoff1/en/caps	refused
+realvalue-twopass-cutoff1/en/ellipsis	refused
+realvalue-twopass-cutoff1/en/emoji-split	refused
+realvalue-twopass-cutoff1/en/emoji	refused
+realvalue-twopass-cutoff1/en/list	100	40052afa23583d4f	7cc6e56641b1c72c
+realvalue-twopass-cutoff1/en/numbers	refused
+realvalue-twopass-cutoff1/en/paragraphs	refused
+realvalue-twopass-cutoff1/en/quotes	refused
+realvalue-twopass-cutoff1/en/url	refused
+realvalue-twopass-cutoff1/en/whitespace	100	3ff327f40ac0d4ef	2659098927ab41ca
+realvalue-twopass-cutoff1/multi/ar	refused
+realvalue-twopass-cutoff1/multi/de	refused
+realvalue-twopass-cutoff1/multi/es	refused
+realvalue-twopass-cutoff1/multi/fr	refused
+realvalue-twopass-cutoff1/multi/it	refused
+realvalue-twopass-cutoff1/multi/ja	refused
+realvalue-twopass-cutoff1/multi/mixed	refused
+realvalue-twopass-cutoff1/multi/nl	refused
+realvalue-twopass-cutoff1/multi/pt	refused
+realvalue-twopass-cutoff1/multi/ru	refused
+realvalue-twopass-cutoff1/multi/zh	refused
+realvalue-twopass-cutoff1-qn/edge/apostrophes	refused
+realvalue-twopass-cutoff1-qn/edge/arabic	refused
+realvalue-twopass-cutoff1-qn/edge/chinese	refused
+realvalue-twopass-cutoff1-qn/edge/combining-marks	refused
+realvalue-twopass-cutoff1-qn/edge/control-separators	refused
+realvalue-twopass-cutoff1-qn/edge/crlf	refused
+realvalue-twopass-cutoff1-qn/edge/ellipses	refused
+realvalue-twopass-cutoff1-qn/edge/emoji-flags	refused
+realvalue-twopass-cutoff1-qn/edge/emoji-keycap	refused
+realvalue-twopass-cutoff1-qn/edge/emoji-single	refused
+realvalue-twopass-cutoff1-qn/edge/emoji-zwj	refused
+realvalue-twopass-cutoff1-qn/edge/empty	refused
+realvalue-twopass-cutoff1-qn/edge/english-abbreviations	refused
+realvalue-twopass-cutoff1-qn/edge/french	refused
+realvalue-twopass-cutoff1-qn/edge/german	refused
+realvalue-twopass-cutoff1-qn/edge/greek-cyrillic	refused
+realvalue-twopass-cutoff1-qn/edge/hebrew	refused
+realvalue-twopass-cutoff1-qn/edge/hyphens-dashes	refused
+realvalue-twopass-cutoff1-qn/edge/japanese	refused
+realvalue-twopass-cutoff1-qn/edge/korean	refused
+realvalue-twopass-cutoff1-qn/edge/leading-trailing	refused
+realvalue-twopass-cutoff1-qn/edge/line-separators	refused
+realvalue-twopass-cutoff1-qn/edge/lone-cr	refused
+realvalue-twopass-cutoff1-qn/edge/long-word-emoji	refused
+realvalue-twopass-cutoff1-qn/edge/long-word	refused
+realvalue-twopass-cutoff1-qn/edge/no-break-spaces	refused
+realvalue-twopass-cutoff1-qn/edge/numbers	refused
+realvalue-twopass-cutoff1-qn/edge/quotes-brackets	refused
+realvalue-twopass-cutoff1-qn/edge/spanish	refused
+realvalue-twopass-cutoff1-qn/edge/supplementary	refused
+realvalue-twopass-cutoff1-qn/edge/tabs-spaces	refused
+realvalue-twopass-cutoff1-qn/edge/thai	refused
+realvalue-twopass-cutoff1-qn/edge/urls-emails	refused
+realvalue-twopass-cutoff1-qn/edge/whitespace-only	refused
+realvalue-twopass-cutoff1-qn/en/abbreviations	refused
+realvalue-twopass-cutoff1-qn/en/caps	refused
+realvalue-twopass-cutoff1-qn/en/ellipsis	refused
+realvalue-twopass-cutoff1-qn/en/emoji-split	refused
+realvalue-twopass-cutoff1-qn/en/emoji	refused
+realvalue-twopass-cutoff1-qn/en/list	10	4005ee0cd0d64d1f	a800b2f8ca62a716
+realvalue-twopass-cutoff1-qn/en/numbers	refused
+realvalue-twopass-cutoff1-qn/en/paragraphs	refused
+realvalue-twopass-cutoff1-qn/en/quotes	refused
+realvalue-twopass-cutoff1-qn/en/url	refused
+realvalue-twopass-cutoff1-qn/en/whitespace	7	3ff221b3396b5200	9c94aad8ef8ce44e
+realvalue-twopass-cutoff1-qn/multi/ar	refused
+realvalue-twopass-cutoff1-qn/multi/de	refused
+realvalue-twopass-cutoff1-qn/multi/es	refused
+realvalue-twopass-cutoff1-qn/multi/fr	refused
+realvalue-twopass-cutoff1-qn/multi/it	refused
+realvalue-twopass-cutoff1-qn/multi/ja	refused
+realvalue-twopass-cutoff1-qn/multi/mixed	refused
+realvalue-twopass-cutoff1-qn/multi/nl	refused
+realvalue-twopass-cutoff1-qn/multi/pt	refused
+realvalue-twopass-cutoff1-qn/multi/ru	refused
+realvalue-twopass-cutoff1-qn/multi/zh	refused
+sentdetect-onepass-cutoff1/edge/apostrophes	refused
+sentdetect-onepass-cutoff1/edge/arabic	100	3fefafcd6c40e50a	57f142db78192b92
+sentdetect-onepass-cutoff1/edge/chinese	refused
+sentdetect-onepass-cutoff1/edge/combining-marks	refused
+sentdetect-onepass-cutoff1/edge/control-separators	refused
+sentdetect-onepass-cutoff1/edge/crlf	refused
+sentdetect-onepass-cutoff1/edge/ellipses	100	40009ff6d9ad51ac	42d7fd7a63aa86b2
+sentdetect-onepass-cutoff1/edge/emoji-flags	refused
+sentdetect-onepass-cutoff1/edge/emoji-keycap	refused
+sentdetect-onepass-cutoff1/edge/emoji-single	refused
+sentdetect-onepass-cutoff1/edge/emoji-zwj	refused
+sentdetect-onepass-cutoff1/edge/empty	refused
+sentdetect-onepass-cutoff1/edge/english-abbreviations	100	4005a6bcb655e57a	bb5bde87c2d8a7fd
+sentdetect-onepass-cutoff1/edge/french	100	3fffe6e8620f3926	0e28b80b200117a1
+sentdetect-onepass-cutoff1/edge/german	100	3ffe3d99d087da3c	8994d337013cb3f2
+sentdetect-onepass-cutoff1/edge/greek-cyrillic	100	3ff84a6b1029905c	3cf7531fc9431fbe
+sentdetect-onepass-cutoff1/edge/hebrew	100	3fe9597123671da2	3b725d79892f52d6
+sentdetect-onepass-cutoff1/edge/hyphens-dashes	100	3fe8f40b5ed9812d	a07c8ccc28dc0d24
+sentdetect-onepass-cutoff1/edge/japanese	refused
+sentdetect-onepass-cutoff1/edge/korean	100	3ff09ebb4c3ee270	77ccbf22383309c5
+sentdetect-onepass-cutoff1/edge/leading-trailing	refused
+sentdetect-onepass-cutoff1/edge/line-separators	refused
+sentdetect-onepass-cutoff1/edge/lone-cr	refused
+sentdetect-onepass-cutoff1/edge/long-word-emoji	refused
+sentdetect-onepass-cutoff1/edge/long-word	refused
+sentdetect-onepass-cutoff1/edge/no-break-spaces	refused
+sentdetect-onepass-cutoff1/edge/numbers	100	4007c9fd2929038d	3193b7c11073c9e6
+sentdetect-onepass-cutoff1/edge/quotes-brackets	100	3ff62e42fefa39f0	a29b24ec6992629f
+sentdetect-onepass-cutoff1/edge/spanish	100	3ffec7f9ca06dd24	cdbd355122d52000
+sentdetect-onepass-cutoff1/edge/supplementary	100	3fe8f40b5ed9812d	a07c8ccc28dc0d24
+sentdetect-onepass-cutoff1/edge/tabs-spaces	refused
+sentdetect-onepass-cutoff1/edge/thai	refused
+sentdetect-onepass-cutoff1/edge/urls-emails	100	4016866a1529992c	00c51b1e45e3ebd0
+sentdetect-onepass-cutoff1/edge/whitespace-only	refused
+sentdetect-onepass-cutoff1/en/abbreviations	100	400d2f580068aa4b	8f43137170c1e47b
+sentdetect-onepass-cutoff1/en/caps	100	3ff75d9a7640f711	5abb866c46ae0395
+sentdetect-onepass-cutoff1/en/ellipsis	100	40032de5429d66a0	224ee80e1e98c0b6
+sentdetect-onepass-cutoff1/en/emoji-split	100	3ff452c2b151ea84	c103e780ffe209d6
+sentdetect-onepass-cutoff1/en/emoji	100	3ff7faa501c5d44e	6e73ead20a0e7a34
+sentdetect-onepass-cutoff1/en/list	100	400212ede893cc9a	506cbf20af84186c
+sentdetect-onepass-cutoff1/en/numbers	100	40119af1bfd4a994	2b80ff6d9135d6dc
+sentdetect-onepass-cutoff1/en/paragraphs	100	3ffc69c108b58e04	1267c86f79a65031
+sentdetect-onepass-cutoff1/en/quotes	100	4001570881308ec4	6ce4f47eaf53c797
+sentdetect-onepass-cutoff1/en/url	100	4012551dbe5b6272	c1f058a8993b91b7
+sentdetect-onepass-cutoff1/en/whitespace	refused
+sentdetect-onepass-cutoff1/multi/ar	100	3fea5d43523ea6d8	d80a12cba59f7ad3
+sentdetect-onepass-cutoff1/multi/de	100	3ff95b78a833016c	2612a3b38e135940
+sentdetect-onepass-cutoff1/multi/es	100	3ff6980069eafb63	a2936f91d6fee8cb
+sentdetect-onepass-cutoff1/multi/fr	100	3ff70ef590381b5d	bf29e2d511294f91
+sentdetect-onepass-cutoff1/multi/it	100	3ff5286836e9114b	7c613407c8bf2313
+sentdetect-onepass-cutoff1/multi/ja	refused
+sentdetect-onepass-cutoff1/multi/mixed	100	3ff791272ee9dd8f	89c048bf3c2ed04a
+sentdetect-onepass-cutoff1/multi/nl	100	3ff47461cd5d455a	1786671a8ad5fdfc
+sentdetect-onepass-cutoff1/multi/pt	100	3ff8bac458c88112	b60709e23ddc05af
+sentdetect-onepass-cutoff1/multi/ru	100	3ff1724b5ea1a836	573b6d9b055ee383
+sentdetect-onepass-cutoff1/multi/zh	refused
+sentdetect-onepass-cutoff1/train/sentences	100	4043cb31d17dfce5	c005c24e20e57c32
+sentdetect-onepass-cutoff1-qn-l1/edge/apostrophes	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/arabic	3	3fe4cf42a91e1246	c481221177376fbf
+sentdetect-onepass-cutoff1-qn-l1/edge/chinese	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/combining-marks	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/control-separators	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/crlf	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/ellipses	21	4012f2e7a592e8e9	26eb809c6975ea55
+sentdetect-onepass-cutoff1-qn-l1/edge/emoji-flags	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/emoji-keycap	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/emoji-single	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/emoji-zwj	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/empty	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/english-abbreviations	19	4008d43d0f327fa0	d254e7c6d041a9e3
+sentdetect-onepass-cutoff1-qn-l1/edge/french	26	4001b6234d6e7e7d	738415207e61feba
+sentdetect-onepass-cutoff1-qn-l1/edge/german	18	40064515d296a1ce	9eaaf1f774293a4d
+sentdetect-onepass-cutoff1-qn-l1/edge/greek-cyrillic	25	3ffcb7fc511041af	b8e3e208f44eb2b0
+sentdetect-onepass-cutoff1-qn-l1/edge/hebrew	4	3fe4ec6376e4db72	e6f95f73f4716d39
+sentdetect-onepass-cutoff1-qn-l1/edge/hyphens-dashes	3	3fe4fe14bed43a7a	88c87a186880df57
+sentdetect-onepass-cutoff1-qn-l1/edge/japanese	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/korean	10	3ff2c29823a7a3bc	d2dc861c592fbf41
+sentdetect-onepass-cutoff1-qn-l1/edge/leading-trailing	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/line-separators	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/lone-cr	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/long-word-emoji	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/long-word	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/no-break-spaces	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/numbers	13	4006e6db500f9cac	19d2287b3e0f47a1
+sentdetect-onepass-cutoff1-qn-l1/edge/quotes-brackets	4	3fe4fa09714c2316	da337240ec64fb47
+sentdetect-onepass-cutoff1-qn-l1/edge/spanish	13	4004815e420c7af8	d45ce0da29eac258
+sentdetect-onepass-cutoff1-qn-l1/edge/supplementary	3	3fe4fe14bed43a7a	88c87a186880df57
+sentdetect-onepass-cutoff1-qn-l1/edge/tabs-spaces	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/thai	refused
+sentdetect-onepass-cutoff1-qn-l1/edge/urls-emails	31	4013789e58a4cd0b	4ed12d16fb20cf85
+sentdetect-onepass-cutoff1-qn-l1/edge/whitespace-only	refused
+sentdetect-onepass-cutoff1-qn-l1/en/abbreviations	24	40103d514b057868	190539fb3d11cdc6
+sentdetect-onepass-cutoff1-qn-l1/en/caps	14	40006cff77f3c978	90cc66d675cc8993
+sentdetect-onepass-cutoff1-qn-l1/en/ellipsis	32	400ec8aa995b68d4	1d98e8ad1f305086
+sentdetect-onepass-cutoff1-qn-l1/en/emoji-split	12	3ff0206671efe521	0981b071dbe46158
+sentdetect-onepass-cutoff1-qn-l1/en/emoji	24	40019a1c9493f225	16a296a0b3b200db
+sentdetect-onepass-cutoff1-qn-l1/en/list	19	400a3428e8a1fc4e	0ccb9dbfc6622626
+sentdetect-onepass-cutoff1-qn-l1/en/numbers	11	400fc9f359b8c090	641cd097693e781f
+sentdetect-onepass-cutoff1-qn-l1/en/paragraphs	12	4004e06b65183bd8	423a1d04523f224c
+sentdetect-onepass-cutoff1-qn-l1/en/quotes	15	40016e8e14829e60	13bb57e6a49e5202
+sentdetect-onepass-cutoff1-qn-l1/en/url	15	40116ab53e766752	38953dabdf019a23
+sentdetect-onepass-cutoff1-qn-l1/en/whitespace	refused
+sentdetect-onepass-cutoff1-qn-l1/multi/ar	8	3ff8af0bdcef89ac	373cfd7efb0c979b
+sentdetect-onepass-cutoff1-qn-l1/multi/de	10	4003c191e6b65030	ae12825a3987aeb6
+sentdetect-onepass-cutoff1-qn-l1/multi/es	10	4002105c08b302ac	07e5f47f3d04d47a
+sentdetect-onepass-cutoff1-qn-l1/multi/fr	17	3ffcf653a6edbbec	4d3b6c69bd58156f
+sentdetect-onepass-cutoff1-qn-l1/multi/it	9	3ff6d518eb00a405	518edd72077673f3
+sentdetect-onepass-cutoff1-qn-l1/multi/ja	refused
+sentdetect-onepass-cutoff1-qn-l1/multi/mixed	9	3ffaa20d41fc8d0b	5abc122c0ea0bf5d
+sentdetect-onepass-cutoff1-qn-l1/multi/nl	15	3ffb291f7e0d6199	b5b732a04141eab7
+sentdetect-onepass-cutoff1-qn-l1/multi/pt	12	4000adac60984a2a	a5b6907362e85ad6
+sentdetect-onepass-cutoff1-qn-l1/multi/ru	13	40000cf52b5ea536	c2f6f0b33dab4480
+sentdetect-onepass-cutoff1-qn-l1/multi/zh	refused
+sentdetect-twopass-cutoff0-unsorted/edge/apostrophes	refused
+sentdetect-twopass-cutoff0-unsorted/edge/arabic	100	3fefafcd6c40e50a	57f142db78192b92
+sentdetect-twopass-cutoff0-unsorted/edge/chinese	refused
+sentdetect-twopass-cutoff0-unsorted/edge/combining-marks	refused
+sentdetect-twopass-cutoff0-unsorted/edge/control-separators	refused
+sentdetect-twopass-cutoff0-unsorted/edge/crlf	refused
+sentdetect-twopass-cutoff0-unsorted/edge/ellipses	100	40009ff6d9ad51ac	c4d8299a661e17c1
+sentdetect-twopass-cutoff0-unsorted/edge/emoji-flags	refused
+sentdetect-twopass-cutoff0-unsorted/edge/emoji-keycap	refused
+sentdetect-twopass-cutoff0-unsorted/edge/emoji-single	refused
+sentdetect-twopass-cutoff0-unsorted/edge/emoji-zwj	refused
+sentdetect-twopass-cutoff0-unsorted/edge/empty	refused
+sentdetect-twopass-cutoff0-unsorted/edge/english-abbreviations	100	4005a6bcb655e57a	7ea38f174e7ea5b7
+sentdetect-twopass-cutoff0-unsorted/edge/french	100	3fffe6e8620f3926	336365892ca6d317
+sentdetect-twopass-cutoff0-unsorted/edge/german	100	3ffe3d99d087da3c	fcb8ea095aee2be9
+sentdetect-twopass-cutoff0-unsorted/edge/greek-cyrillic	100	3ff84a6b1029905c	a0b6829ad7d58b13
+sentdetect-twopass-cutoff0-unsorted/edge/hebrew	100	3fe9597123671da2	3b725d79892f52d6
+sentdetect-twopass-cutoff0-unsorted/edge/hyphens-dashes	100	3fe8f40b5ed9812d	a07c8ccc28dc0d24
+sentdetect-twopass-cutoff0-unsorted/edge/japanese	refused
+sentdetect-twopass-cutoff0-unsorted/edge/korean	100	3ff09ebb4c3ee270	77ccbf22383309c5
+sentdetect-twopass-cutoff0-unsorted/edge/leading-trailing	refused
+sentdetect-twopass-cutoff0-unsorted/edge/line-separators	refused
+sentdetect-twopass-cutoff0-unsorted/edge/lone-cr	refused
+sentdetect-twopass-cutoff0-unsorted/edge/long-word-emoji	refused
+sentdetect-twopass-cutoff0-unsorted/edge/long-word	refused
+sentdetect-twopass-cutoff0-unsorted/edge/no-break-spaces	refused
+sentdetect-twopass-cutoff0-unsorted/edge/numbers	100	4007c9fd2929038d	908cc7242f28ac7f
+sentdetect-twopass-cutoff0-unsorted/edge/quotes-brackets	100	3ff62e42fefa39f0	a29b24ec6992629f
+sentdetect-twopass-cutoff0-unsorted/edge/spanish	100	3ffec7f9ca06dd24	4aada0bc6a950e81
+sentdetect-twopass-cutoff0-unsorted/edge/supplementary	100	3fe8f40b5ed9812d	a07c8ccc28dc0d24
+sentdetect-twopass-cutoff0-unsorted/edge/tabs-spaces	refused
+sentdetect-twopass-cutoff0-unsorted/edge/thai	refused
+sentdetect-twopass-cutoff0-unsorted/edge/urls-emails	100	4016866a1529992c	54ef3c06c7de9269
+sentdetect-twopass-cutoff0-unsorted/edge/whitespace-only	refused
+sentdetect-twopass-cutoff0-unsorted/en/abbreviations	100	400d2f580068aa4b	312808e86097536f
+sentdetect-twopass-cutoff0-unsorted/en/caps	100	3ff75d9a7640f711	0720ee827de2928b
+sentdetect-twopass-cutoff0-unsorted/en/ellipsis	100	40032de5429d66a0	f6d29f0b441f1a9d
+sentdetect-twopass-cutoff0-unsorted/en/emoji-split	100	3ff452c2b151ea84	c103e780ffe209d6
+sentdetect-twopass-cutoff0-unsorted/en/emoji	100	3ff7faa501c5d44e	6e673923af457de5
+sentdetect-twopass-cutoff0-unsorted/en/list	100	400212ede893cc9a	b3463e4ed58e2db2
+sentdetect-twopass-cutoff0-unsorted/en/numbers	100	40119af1bfd4a994	5825d91534ea0ad2
+sentdetect-twopass-cutoff0-unsorted/en/paragraphs	100	3ffc69c108b58e04	af2b734f89361281
+sentdetect-twopass-cutoff0-unsorted/en/quotes	100	4001570881308ec4	d8b2dfdadb8e9782
+sentdetect-twopass-cutoff0-unsorted/en/url	100	4012551dbe5b6272	616fc8d76d10c64d
+sentdetect-twopass-cutoff0-unsorted/en/whitespace	refused
+sentdetect-twopass-cutoff0-unsorted/multi/ar	100	3fea5d43523ea6d8	d80a12cba59f7ad3
+sentdetect-twopass-cutoff0-unsorted/multi/de	100	3ff95b78a833016c	479439127dd7b6bf
+sentdetect-twopass-cutoff0-unsorted/multi/es	100	3ff6980069eafb63	87ea15c4ec3e45b7
+sentdetect-twopass-cutoff0-unsorted/multi/fr	100	3ff70ef590381b5d	f047979d9fbca8af
+sentdetect-twopass-cutoff0-unsorted/multi/it	100	3ff5286836e9114b	7c613407c8bf2313
+sentdetect-twopass-cutoff0-unsorted/multi/ja	refused
+sentdetect-twopass-cutoff0-unsorted/multi/mixed	100	3ff791272ee9dd8f	ae5d01356437a3b0
+sentdetect-twopass-cutoff0-unsorted/multi/nl	100	3ff47461cd5d455a	1786671a8ad5fdfc
+sentdetect-twopass-cutoff0-unsorted/multi/pt	100	3ff8bac458c88112	d1b3947b241ed2cb
+sentdetect-twopass-cutoff0-unsorted/multi/ru	100	3ff1724b5ea1a836	573b6d9b055ee383
+sentdetect-twopass-cutoff0-unsorted/multi/zh	refused
+sentdetect-twopass-cutoff0-unsorted/train/sentences	100	4043cb31d17dfce5	9c117d8d7c40ed8d
+sentdetect-twopass-cutoff1/edge/apostrophes	refused
+sentdetect-twopass-cutoff1/edge/arabic	100	3fefafcd6c40e50a	57f142db78192b92
+sentdetect-twopass-cutoff1/edge/chinese	refused
+sentdetect-twopass-cutoff1/edge/combining-marks	refused
+sentdetect-twopass-cutoff1/edge/control-separators	refused
+sentdetect-twopass-cutoff1/edge/crlf	refused
+sentdetect-twopass-cutoff1/edge/ellipses	100	40009ff6d9ad51ac	42d7fd7a63aa86b2
+sentdetect-twopass-cutoff1/edge/emoji-flags	refused
+sentdetect-twopass-cutoff1/edge/emoji-keycap	refused
+sentdetect-twopass-cutoff1/edge/emoji-single	refused
+sentdetect-twopass-cutoff1/edge/emoji-zwj	refused
+sentdetect-twopass-cutoff1/edge/empty	refused
+sentdetect-twopass-cutoff1/edge/english-abbreviations	100	4005a6bcb655e57a	bb5bde87c2d8a7fd
+sentdetect-twopass-cutoff1/edge/french	100	3fffe6e8620f3926	0e28b80b200117a1
+sentdetect-twopass-cutoff1/edge/german	100	3ffe3d99d087da3c	8994d337013cb3f2
+sentdetect-twopass-cutoff1/edge/greek-cyrillic	100	3ff84a6b1029905c	3cf7531fc9431fbe
+sentdetect-twopass-cutoff1/edge/hebrew	100	3fe9597123671da2	3b725d79892f52d6
+sentdetect-twopass-cutoff1/edge/hyphens-dashes	100	3fe8f40b5ed9812d	a07c8ccc28dc0d24
+sentdetect-twopass-cutoff1/edge/japanese	refused
+sentdetect-twopass-cutoff1/edge/korean	100	3ff09ebb4c3ee270	77ccbf22383309c5
+sentdetect-twopass-cutoff1/edge/leading-trailing	refused
+sentdetect-twopass-cutoff1/edge/line-separators	refused
+sentdetect-twopass-cutoff1/edge/lone-cr	refused
+sentdetect-twopass-cutoff1/edge/long-word-emoji	refused
+sentdetect-twopass-cutoff1/edge/long-word	refused
+sentdetect-twopass-cutoff1/edge/no-break-spaces	refused
+sentdetect-twopass-cutoff1/edge/numbers	100	4007c9fd2929038d	3193b7c11073c9e6
+sentdetect-twopass-cutoff1/edge/quotes-brackets	100	3ff62e42fefa39f0	a29b24ec6992629f
+sentdetect-twopass-cutoff1/edge/spanish	100	3ffec7f9ca06dd24	cdbd355122d52000
+sentdetect-twopass-cutoff1/edge/supplementary	100	3fe8f40b5ed9812d	a07c8ccc28dc0d24
+sentdetect-twopass-cutoff1/edge/tabs-spaces	refused
+sentdetect-twopass-cutoff1/edge/thai	refused
+sentdetect-twopass-cutoff1/edge/urls-emails	100	4016866a1529992c	00c51b1e45e3ebd0
+sentdetect-twopass-cutoff1/edge/whitespace-only	refused
+sentdetect-twopass-cutoff1/en/abbreviations	100	400d2f580068aa4b	8f43137170c1e47b
+sentdetect-twopass-cutoff1/en/caps	100	3ff75d9a7640f711	5abb866c46ae0395
+sentdetect-twopass-cutoff1/en/ellipsis	100	40032de5429d66a0	224ee80e1e98c0b6
+sentdetect-twopass-cutoff1/en/emoji-split	100	3ff452c2b151ea84	c103e780ffe209d6
+sentdetect-twopass-cutoff1/en/emoji	100	3ff7faa501c5d44e	6e73ead20a0e7a34
+sentdetect-twopass-cutoff1/en/list	100	400212ede893cc9a	506cbf20af84186c
+sentdetect-twopass-cutoff1/en/numbers	100	40119af1bfd4a994	2b80ff6d9135d6dc
+sentdetect-twopass-cutoff1/en/paragraphs	100	3ffc69c108b58e04	1267c86f79a65031
+sentdetect-twopass-cutoff1/en/quotes	100	4001570881308ec4	6ce4f47eaf53c797
+sentdetect-twopass-cutoff1/en/url	100	4012551dbe5b6272	c1f058a8993b91b7
+sentdetect-twopass-cutoff1/en/whitespace	refused
+sentdetect-twopass-cutoff1/multi/ar	100	3fea5d43523ea6d8	d80a12cba59f7ad3
+sentdetect-twopass-cutoff1/multi/de	100	3ff95b78a833016c	2612a3b38e135940
+sentdetect-twopass-cutoff1/multi/es	100	3ff6980069eafb63	a2936f91d6fee8cb
+sentdetect-twopass-cutoff1/multi/fr	100	3ff70ef590381b5d	bf29e2d511294f91
+sentdetect-twopass-cutoff1/multi/it	100	3ff5286836e9114b	7c613407c8bf2313
+sentdetect-twopass-cutoff1/multi/ja	refused
+sentdetect-twopass-cutoff1/multi/mixed	100	3ff791272ee9dd8f	89c048bf3c2ed04a
+sentdetect-twopass-cutoff1/multi/nl	100	3ff47461cd5d455a	1786671a8ad5fdfc
+sentdetect-twopass-cutoff1/multi/pt	100	3ff8bac458c88112	b60709e23ddc05af
+sentdetect-twopass-cutoff1/multi/ru	100	3ff1724b5ea1a836	573b6d9b055ee383
+sentdetect-twopass-cutoff1/multi/zh	refused
+sentdetect-twopass-cutoff1/train/sentences	100	4043cb31d17dfce5	c005c24e20e57c32
+sentdetect-twopass-cutoff1-gaussian0.5/edge/apostrophes	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/arabic	15	3fe83149a122bcaf	00e3b9870620dbf0
+sentdetect-twopass-cutoff1-gaussian0.5/edge/chinese	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/combining-marks	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/control-separators	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/crlf	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/ellipses	100	3ffcaf36e295b735	3392b40577780e1e
+sentdetect-twopass-cutoff1-gaussian0.5/edge/emoji-flags	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/emoji-keycap	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/emoji-single	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/emoji-zwj	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/empty	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/english-abbreviations	90	40022e085a550896	0562d597a10bea58
+sentdetect-twopass-cutoff1-gaussian0.5/edge/french	64	3ffa4e3c9e481aa8	ca72116fa3cc10a3
+sentdetect-twopass-cutoff1-gaussian0.5/edge/german	71	3ff9a48171aa4783	767eb37af67b35cb
+sentdetect-twopass-cutoff1-gaussian0.5/edge/greek-cyrillic	58	3ff454d258414418	56218c409453cd8b
+sentdetect-twopass-cutoff1-gaussian0.5/edge/hebrew	16	3fe35aa14db563bf	de96efcb4c30bd3d
+sentdetect-twopass-cutoff1-gaussian0.5/edge/hyphens-dashes	17	3fe3aab176f5c64b	a0ca54b50cbbff92
+sentdetect-twopass-cutoff1-gaussian0.5/edge/japanese	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/korean	25	3fea06ec493a8128	bad952900f21da76
+sentdetect-twopass-cutoff1-gaussian0.5/edge/leading-trailing	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/line-separators	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/lone-cr	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/long-word-emoji	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/long-word	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/no-break-spaces	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/numbers	94	40033eb3278d3850	a177b925131adb38
+sentdetect-twopass-cutoff1-gaussian0.5/edge/quotes-brackets	13	3ff03f513d479651	fe92542469dc0d9e
+sentdetect-twopass-cutoff1-gaussian0.5/edge/spanish	36	3ff9bbeb27036740	d7bc86d8d7441464
+sentdetect-twopass-cutoff1-gaussian0.5/edge/supplementary	17	3fe3aab176f5c64b	a0ca54b50cbbff92
+sentdetect-twopass-cutoff1-gaussian0.5/edge/tabs-spaces	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/thai	refused
+sentdetect-twopass-cutoff1-gaussian0.5/edge/urls-emails	100	401227e02fe787a1	b0ba212370d165bf
+sentdetect-twopass-cutoff1-gaussian0.5/edge/whitespace-only	refused
+sentdetect-twopass-cutoff1-gaussian0.5/en/abbreviations	100	400909e2a953a6c4	82a650c076db9b18
+sentdetect-twopass-cutoff1-gaussian0.5/en/caps	64	3ff3ccbed6d2aa5c	d6d02cc864b9c8ab
+sentdetect-twopass-cutoff1-gaussian0.5/en/ellipsis	100	3fffdbd58460513c	345478ed02fbb76b
+sentdetect-twopass-cutoff1-gaussian0.5/en/emoji-split	28	3ff05ee4c1d8b68a	114bc946ed89ce06
+sentdetect-twopass-cutoff1-gaussian0.5/en/emoji	45	3ff37d0559b34e18	5d426e0a191cc4ba
+sentdetect-twopass-cutoff1-gaussian0.5/en/list	57	3ffd92787d6d0204	9b6d44d7842fe32c
+sentdetect-twopass-cutoff1-gaussian0.5/en/numbers	100	400c9e8a687b232e	4c8135211a8f3634
+sentdetect-twopass-cutoff1-gaussian0.5/en/paragraphs	61	3ff6dd051bc4d402	f19279bf6f7f2e9e
+sentdetect-twopass-cutoff1-gaussian0.5/en/quotes	44	3ffbf77e7c85e96e	7e6070495f458f3d
+sentdetect-twopass-cutoff1-gaussian0.5/en/url	100	400dbdcb977cd8a9	31412974ee680f04
+sentdetect-twopass-cutoff1-gaussian0.5/en/whitespace	refused
+sentdetect-twopass-cutoff1-gaussian0.5/multi/ar	17	3fe48b23eeb7a3c1	f1c040a1e5a34a2a
+sentdetect-twopass-cutoff1-gaussian0.5/multi/de	57	3ff58e6d9de8eb5e	0e80c01bf55c7ef0
+sentdetect-twopass-cutoff1-gaussian0.5/multi/es	54	3ff2f4c3fdfa679d	92d5f2766e15b589
+sentdetect-twopass-cutoff1-gaussian0.5/multi/fr	60	3ff339eed280e1c0	2c9e8cb21af65a09
+sentdetect-twopass-cutoff1-gaussian0.5/multi/it	48	3ff18727796d7126	a8ce79a932a10acb
+sentdetect-twopass-cutoff1-gaussian0.5/multi/ja	refused
+sentdetect-twopass-cutoff1-gaussian0.5/multi/mixed	32	3ff30a43cb73fc2a	6b442d39809b1eb4
+sentdetect-twopass-cutoff1-gaussian0.5/multi/nl	41	3ff0ac2cbbd756a2	5f6a3af973eb5596
+sentdetect-twopass-cutoff1-gaussian0.5/multi/pt	61	3ff466304d25745c	a4f28310602fb0bb
+sentdetect-twopass-cutoff1-gaussian0.5/multi/ru	44	3fec6b7875bc7589	1d2ce7c39455734d
+sentdetect-twopass-cutoff1-gaussian0.5/multi/zh	refused
+sentdetect-twopass-cutoff1-qn/train/sentences	17	4060fcb3d591e0d4	1ecacc73bba001f9
+sentdetect-twopass-cutoff1-qn-l2/edge/apostrophes	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/arabic	5	3fd365c5f2e29d1f	9661072e8ecd2eb5
+sentdetect-twopass-cutoff1-qn-l2/edge/chinese	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/combining-marks	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/control-separators	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/crlf	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/ellipses	9	4010f2c3a6e2000a	232352e3dce9ec9e
+sentdetect-twopass-cutoff1-qn-l2/edge/emoji-flags	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/emoji-keycap	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/emoji-single	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/emoji-zwj	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/empty	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/english-abbreviations	8	4003deb675026f51	1be1bcc272c24229
+sentdetect-twopass-cutoff1-qn-l2/edge/french	8	3ff96f9578a86979	2b54b6c5b08609a9
+sentdetect-twopass-cutoff1-qn-l2/edge/german	9	4000e9a9a702b46a	b4d36588215051a5
+sentdetect-twopass-cutoff1-qn-l2/edge/greek-cyrillic	9	3ff477069f12504a	afd7a5b8f98f0de1
+sentdetect-twopass-cutoff1-qn-l2/edge/hebrew	5	3fd6a593ba9683b6	87217355bbfcb79a
+sentdetect-twopass-cutoff1-qn-l2/edge/hyphens-dashes	5	3fd53b6b690fc6d1	19cd4ca9654bc699
+sentdetect-twopass-cutoff1-qn-l2/edge/japanese	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/korean	7	3fe859a71b88415f	de0237811b050b5f
+sentdetect-twopass-cutoff1-qn-l2/edge/leading-trailing	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/line-separators	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/lone-cr	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/long-word-emoji	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/long-word	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/no-break-spaces	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/numbers	9	40022b6c5d619cfb	87ababbe689ce332
+sentdetect-twopass-cutoff1-qn-l2/edge/quotes-brackets	5	3fd0fffc5c234446	16427464da00b057
+sentdetect-twopass-cutoff1-qn-l2/edge/spanish	7	3ffd65ee14448511	236a5cf07f64fc89
+sentdetect-twopass-cutoff1-qn-l2/edge/supplementary	5	3fd53b6b690fc6d1	19cd4ca9654bc699
+sentdetect-twopass-cutoff1-qn-l2/edge/tabs-spaces	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/thai	refused
+sentdetect-twopass-cutoff1-qn-l2/edge/urls-emails	12	4010b6e90c8e70da	fc2597666ce39cff
+sentdetect-twopass-cutoff1-qn-l2/edge/whitespace-only	refused
+sentdetect-twopass-cutoff1-qn-l2/en/abbreviations	11	400ba3c22f3898bc	331edc324115ca33
+sentdetect-twopass-cutoff1-qn-l2/en/caps	7	3ff77ef0ac746bb9	ab5ee3cab507b82d
+sentdetect-twopass-cutoff1-qn-l2/en/ellipsis	9	400acbfabd52a8ff	bcd90a6e8f629407
+sentdetect-twopass-cutoff1-qn-l2/en/emoji-split	7	3fe1874446056820	4e5cd9246c6a5833
+sentdetect-twopass-cutoff1-qn-l2/en/emoji	8	3ffa5618291fa6a8	97c0ca2be0fe8f2c
+sentdetect-twopass-cutoff1-qn-l2/en/list	10	400514b2460d03f5	8d6661a5fce4f675
+sentdetect-twopass-cutoff1-qn-l2/en/numbers	10	400abe378c8dae69	885b9f2907affcaa
+sentdetect-twopass-cutoff1-qn-l2/en/paragraphs	9	400158e7f0cbdea6	8b8aefa4385cdfca
+sentdetect-twopass-cutoff1-qn-l2/en/quotes	8	3ff8f98b6e66aae3	036056789ded792b
+sentdetect-twopass-cutoff1-qn-l2/en/url	10	400d47bfc5400f3e	fda06e3be6e25255
+sentdetect-twopass-cutoff1-qn-l2/en/whitespace	refused
+sentdetect-twopass-cutoff1-qn-l2/multi/ar	6	3ff2201683b51014	bc7cb7830796539d
+sentdetect-twopass-cutoff1-qn-l2/multi/de	8	3ffdb95d131314f0	527c8f88773a91fc
+sentdetect-twopass-cutoff1-qn-l2/multi/es	8	3ffad2630ce3c505	7ec71e95827c190c
+sentdetect-twopass-cutoff1-qn-l2/multi/fr	9	3ff4f8f31fc81046	9514489bca697509
+sentdetect-twopass-cutoff1-qn-l2/multi/it	9	3fedddd9749146ed	392389be47b8663e
+sentdetect-twopass-cutoff1-qn-l2/multi/ja	refused
+sentdetect-twopass-cutoff1-qn-l2/multi/mixed	7	3ff1b74955790f08	30e317c8d9b2475d
+sentdetect-twopass-cutoff1-qn-l2/multi/nl	7	3ff2db932ceae299	9153e26f4edde4c5
+sentdetect-twopass-cutoff1-qn-l2/multi/pt	7	3ff83f1fee864c86	52eb55e42a872cd9
+sentdetect-twopass-cutoff1-qn-l2/multi/ru	6	3ff833bdc94fb91c	0076b119b1e5801d
+sentdetect-twopass-cutoff1-qn-l2/multi/zh	refused
+sentdetect-twopass-cutoff1-qn-l2/train/sentences	28	4060dce92fe71991	7c78c5a16e6dbd97
+sentdetect-twopass-cutoff1-smoothing0.5/edge/apostrophes	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/arabic	9	3fefafcd6c40e50a	96bd589559967f97
+sentdetect-twopass-cutoff1-smoothing0.5/edge/chinese	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/combining-marks	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/control-separators	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/crlf	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/ellipses	48	3ff122bac496b838	0353a4c61cc880df
+sentdetect-twopass-cutoff1-smoothing0.5/edge/emoji-flags	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/emoji-keycap	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/emoji-single	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/emoji-zwj	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/empty	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/english-abbreviations	17	3ffcf450b5f93faf	9d599c74b6ba3d33
+sentdetect-twopass-cutoff1-smoothing0.5/edge/french	13	3ffc3487e23ada29	f599c34eb19e1553
+sentdetect-twopass-cutoff1-smoothing0.5/edge/german	20	3ff881ca9e7f6d6f	d51fdf418dd0d3ea
+sentdetect-twopass-cutoff1-smoothing0.5/edge/greek-cyrillic	17	3ff16897748966b4	9b2ac9ed6c3e30e4
+sentdetect-twopass-cutoff1-smoothing0.5/edge/hebrew	12	3fe9597123671da2	15a5457d656b59ec
+sentdetect-twopass-cutoff1-smoothing0.5/edge/hyphens-dashes	12	3fe8f40b5ed9812d	479b96b44c562290
+sentdetect-twopass-cutoff1-smoothing0.5/edge/japanese	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/korean	12	3fee12487410e12c	2494d32b5d4b7a0c
+sentdetect-twopass-cutoff1-smoothing0.5/edge/leading-trailing	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/line-separators	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/lone-cr	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/long-word-emoji	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/long-word	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/no-break-spaces	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/numbers	19	4003398409a71a52	f878cbac3eb4acc5
+sentdetect-twopass-cutoff1-smoothing0.5/edge/quotes-brackets	3	3ff62e42fefa39f0	4eb614c8a0bce9cb
+sentdetect-twopass-cutoff1-smoothing0.5/edge/spanish	23	3ffc90264a210a8c	735a101d2dacf3ce
+sentdetect-twopass-cutoff1-smoothing0.5/edge/supplementary	12	3fe8f40b5ed9812d	479b96b44c562290
+sentdetect-twopass-cutoff1-smoothing0.5/edge/tabs-spaces	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/thai	refused
+sentdetect-twopass-cutoff1-smoothing0.5/edge/urls-emails	18	40128290497d1803	b4ba233843a2ceef
+sentdetect-twopass-cutoff1-smoothing0.5/edge/whitespace-only	refused
+sentdetect-twopass-cutoff1-smoothing0.5/en/abbreviations	23	40002bbf2cac9987	e99ef09830d5af04
+sentdetect-twopass-cutoff1-smoothing0.5/en/caps	17	3ff2edf3767551e1	3bbd33715eb78bfd
+sentdetect-twopass-cutoff1-smoothing0.5/en/ellipsis	47	3ff89febd749a582	6ac0226fdd0d2f7c
+sentdetect-twopass-cutoff1-smoothing0.5/en/emoji-split	10	3ff18cfa5172a346	0fc2fb16bb4bfdf1
+sentdetect-twopass-cutoff1-smoothing0.5/en/emoji	17	3ff465438280904e	98a309ba15e39d6d
+sentdetect-twopass-cutoff1-smoothing0.5/en/list	14	3ff8d26c42ce2659	8f414a628ed883f8
+sentdetect-twopass-cutoff1-smoothing0.5/en/numbers	18	400a8d43690e1d4a	01284cef1a01677b
+sentdetect-twopass-cutoff1-smoothing0.5/en/paragraphs	31	3ff7717b5980a665	1a7faa425c0f58aa
+sentdetect-twopass-cutoff1-smoothing0.5/en/quotes	16	3ffdb5cb532c35e9	cbf215737ac14819
+sentdetect-twopass-cutoff1-smoothing0.5/en/url	19	400cb30d7e1360d2	23befe6a27d0544b
+sentdetect-twopass-cutoff1-smoothing0.5/en/whitespace	refused
+sentdetect-twopass-cutoff1-smoothing0.5/multi/ar	17	3fea5d43523ea6d8	056b87d45afcf963
+sentdetect-twopass-cutoff1-smoothing0.5/multi/de	21	3ff39fa9762a949f	da5ffb66aba139b1
+sentdetect-twopass-cutoff1-smoothing0.5/multi/es	23	3ff4d60290d9ae48	d397260627957748
+sentdetect-twopass-cutoff1-smoothing0.5/multi/fr	19	3ff16897748966b4	6004fd731a0688b3
+sentdetect-twopass-cutoff1-smoothing0.5/multi/it	16	3ff1406cff3465f3	c115ebb16bd463fd
+sentdetect-twopass-cutoff1-smoothing0.5/multi/ja	refused
+sentdetect-twopass-cutoff1-smoothing0.5/multi/mixed	13	3ff4cb5ecf0a9650	b70b485e18cd4a24
+sentdetect-twopass-cutoff1-smoothing0.5/multi/nl	13	3ff0df004e180159	4cd0ad7c64ab59a6
+sentdetect-twopass-cutoff1-smoothing0.5/multi/pt	15	3ff643d958e59714	ea76aec90e7f7c9b
+sentdetect-twopass-cutoff1-smoothing0.5/multi/ru	17	3fee7f9c1e980faa	7b8703ee715c33d4
+sentdetect-twopass-cutoff1-smoothing0.5/multi/zh	refused
+sentdetect-twopass-cutoff1-threads2/edge/apostrophes	refused
+sentdetect-twopass-cutoff1-threads2/edge/arabic	100	3fefafcd6c40e50a	57f142db78192b92
+sentdetect-twopass-cutoff1-threads2/edge/chinese	refused
+sentdetect-twopass-cutoff1-threads2/edge/combining-marks	refused
+sentdetect-twopass-cutoff1-threads2/edge/control-separators	refused
+sentdetect-twopass-cutoff1-threads2/edge/crlf	refused
+sentdetect-twopass-cutoff1-threads2/edge/ellipses	100	40009ff6d9ad51ac	42d7fd7a63aa86b2
+sentdetect-twopass-cutoff1-threads2/edge/emoji-flags	refused
+sentdetect-twopass-cutoff1-threads2/edge/emoji-keycap	refused
+sentdetect-twopass-cutoff1-threads2/edge/emoji-single	refused
+sentdetect-twopass-cutoff1-threads2/edge/emoji-zwj	refused
+sentdetect-twopass-cutoff1-threads2/edge/empty	refused
+sentdetect-twopass-cutoff1-threads2/edge/english-abbreviations	100	4005a6bcb655e57a	bb5bde87c2d8a7fd
+sentdetect-twopass-cutoff1-threads2/edge/french	100	3fffe6e8620f3926	0e28b80b200117a1
+sentdetect-twopass-cutoff1-threads2/edge/german	100	3ffe3d99d087da3c	8994d337013cb3f2
+sentdetect-twopass-cutoff1-threads2/edge/greek-cyrillic	100	3ff84a6b1029905c	3cf7531fc9431fbe
+sentdetect-twopass-cutoff1-threads2/edge/hebrew	100	3fe9597123671da2	3b725d79892f52d6
+sentdetect-twopass-cutoff1-threads2/edge/hyphens-dashes	100	3fe8f40b5ed9812d	a07c8ccc28dc0d24
+sentdetect-twopass-cutoff1-threads2/edge/japanese	refused
+sentdetect-twopass-cutoff1-threads2/edge/korean	100	3ff09ebb4c3ee270	77ccbf22383309c5
+sentdetect-twopass-cutoff1-threads2/edge/leading-trailing	refused
+sentdetect-twopass-cutoff1-threads2/edge/line-separators	refused
+sentdetect-twopass-cutoff1-threads2/edge/lone-cr	refused
+sentdetect-twopass-cutoff1-threads2/edge/long-word-emoji	refused
+sentdetect-twopass-cutoff1-threads2/edge/long-word	refused
+sentdetect-twopass-cutoff1-threads2/edge/no-break-spaces	refused
+sentdetect-twopass-cutoff1-threads2/edge/numbers	100	4007c9fd2929038d	3193b7c11073c9e6
+sentdetect-twopass-cutoff1-threads2/edge/quotes-brackets	100	3ff62e42fefa39f0	a29b24ec6992629f
+sentdetect-twopass-cutoff1-threads2/edge/spanish	100	3ffec7f9ca06dd24	cdbd355122d52000
+sentdetect-twopass-cutoff1-threads2/edge/supplementary	100	3fe8f40b5ed9812d	a07c8ccc28dc0d24
+sentdetect-twopass-cutoff1-threads2/edge/tabs-spaces	refused
+sentdetect-twopass-cutoff1-threads2/edge/thai	refused
+sentdetect-twopass-cutoff1-threads2/edge/urls-emails	100	4016866a1529992c	00c51b1e45e3ebd0
+sentdetect-twopass-cutoff1-threads2/edge/whitespace-only	refused
+sentdetect-twopass-cutoff1-threads2/en/abbreviations	100	400d2f580068aa4b	8f43137170c1e47b
+sentdetect-twopass-cutoff1-threads2/en/caps	100	3ff75d9a7640f711	5abb866c46ae0395
+sentdetect-twopass-cutoff1-threads2/en/ellipsis	100	40032de5429d66a0	224ee80e1e98c0b6
+sentdetect-twopass-cutoff1-threads2/en/emoji-split	100	3ff452c2b151ea84	c103e780ffe209d6
+sentdetect-twopass-cutoff1-threads2/en/emoji	100	3ff7faa501c5d44e	6e73ead20a0e7a34
+sentdetect-twopass-cutoff1-threads2/en/list	100	400212ede893cc9a	506cbf20af84186c
+sentdetect-twopass-cutoff1-threads2/en/numbers	100	40119af1bfd4a994	2b80ff6d9135d6dc
+sentdetect-twopass-cutoff1-threads2/en/paragraphs	100	3ffc69c108b58e04	1267c86f79a65031
+sentdetect-twopass-cutoff1-threads2/en/quotes	100	4001570881308ec4	6ce4f47eaf53c797
+sentdetect-twopass-cutoff1-threads2/en/url	100	4012551dbe5b6272	c1f058a8993b91b7
+sentdetect-twopass-cutoff1-threads2/en/whitespace	refused
+sentdetect-twopass-cutoff1-threads2/multi/ar	100	3fea5d43523ea6d8	d80a12cba59f7ad3
+sentdetect-twopass-cutoff1-threads2/multi/de	100	3ff95b78a833016c	2612a3b38e135940
+sentdetect-twopass-cutoff1-threads2/multi/es	100	3ff6980069eafb63	a2936f91d6fee8cb
+sentdetect-twopass-cutoff1-threads2/multi/fr	100	3ff70ef590381b5d	bf29e2d511294f91
+sentdetect-twopass-cutoff1-threads2/multi/it	100	3ff5286836e9114b	7c613407c8bf2313
+sentdetect-twopass-cutoff1-threads2/multi/ja	refused
+sentdetect-twopass-cutoff1-threads2/multi/mixed	100	3ff791272ee9dd8f	89c048bf3c2ed04a
+sentdetect-twopass-cutoff1-threads2/multi/nl	100	3ff47461cd5d455a	1786671a8ad5fdfc
+sentdetect-twopass-cutoff1-threads2/multi/pt	100	3ff8bac458c88112	b60709e23ddc05af
+sentdetect-twopass-cutoff1-threads2/multi/ru	100	3ff1724b5ea1a836	573b6d9b055ee383
+sentdetect-twopass-cutoff1-threads2/multi/zh	refused
+sentdetect-twopass-cutoff1-threads2/train/sentences	100	4043cb31d17dfce5	c005c24e20e57c32
+sentdetect-twopass-cutoff5/edge/apostrophes	refused
+sentdetect-twopass-cutoff5/edge/arabic	refused
+sentdetect-twopass-cutoff5/edge/chinese	refused
+sentdetect-twopass-cutoff5/edge/combining-marks	refused
+sentdetect-twopass-cutoff5/edge/control-separators	refused
+sentdetect-twopass-cutoff5/edge/crlf	refused
+sentdetect-twopass-cutoff5/edge/ellipses	100	bfeda3685ff91295	f77a764fe606b4a9
+sentdetect-twopass-cutoff5/edge/emoji-flags	refused
+sentdetect-twopass-cutoff5/edge/emoji-keycap	refused
+sentdetect-twopass-cutoff5/edge/emoji-single	refused
+sentdetect-twopass-cutoff5/edge/emoji-zwj	refused
+sentdetect-twopass-cutoff5/edge/empty	refused
+sentdetect-twopass-cutoff5/edge/english-abbreviations	100	bfd07edbaf3c0abf	91bb54d73c6fa06b
+sentdetect-twopass-cutoff5/edge/french	3	bfe2cf25fad8f1c6	b23ef513f6a8cab6
+sentdetect-twopass-cutoff5/edge/german	100	bfe1226184b3c534	d84e70eafd1f72c1
+sentdetect-twopass-cutoff5/edge/greek-cyrillic	3	bfdc8ff7c79a9a24	f5d60b2c2263280b
+sentdetect-twopass-cutoff5/edge/hebrew	refused
+sentdetect-twopass-cutoff5/edge/hyphens-dashes	refused
+sentdetect-twopass-cutoff5/edge/japanese	refused
+sentdetect-twopass-cutoff5/edge/korean	refused
+sentdetect-twopass-cutoff5/edge/leading-trailing	refused
+sentdetect-twopass-cutoff5/edge/line-separators	refused
+sentdetect-twopass-cutoff5/edge/lone-cr	refused
+sentdetect-twopass-cutoff5/edge/long-word-emoji	refused
+sentdetect-twopass-cutoff5/edge/long-word	refused
+sentdetect-twopass-cutoff5/edge/no-break-spaces	refused
+sentdetect-twopass-cutoff5/edge/numbers	3	bfedb804da84f6ac	f86963ae514c4030
+sentdetect-twopass-cutoff5/edge/quotes-brackets	refused
+sentdetect-twopass-cutoff5/edge/spanish	refused
+sentdetect-twopass-cutoff5/edge/supplementary	refused
+sentdetect-twopass-cutoff5/edge/tabs-spaces	refused
+sentdetect-twopass-cutoff5/edge/thai	refused
+sentdetect-twopass-cutoff5/edge/urls-emails	3	bff64081b88b6f3e	9676d889ff38f6d2
+sentdetect-twopass-cutoff5/edge/whitespace-only	refused
+sentdetect-twopass-cutoff5/en/abbreviations	100	bfc43d967af3bdde	6377de3cd653698e
+sentdetect-twopass-cutoff5/en/caps	3	bfdc8ff7c79a9a23	63a85f6c79134e0f
+sentdetect-twopass-cutoff5/en/ellipsis	100	bfe368955e996388	3d2abb89d1dfd0ac
+sentdetect-twopass-cutoff5/en/emoji-split	refused
+sentdetect-twopass-cutoff5/en/emoji	3	bfdc8ff7c79a9a24	f5d60b2c2263280b
+sentdetect-twopass-cutoff5/en/list	3	bfbe27076e2af2f1	f75bb697e6c1d4d0
+sentdetect-twopass-cutoff5/en/numbers	100	bfcaa92bd5a95e60	07bd9cb24d7e48fd
+sentdetect-twopass-cutoff5/en/paragraphs	3	bf951d38f0cf717e	ee343698f27ee567
+sentdetect-twopass-cutoff5/en/quotes	3	bfdc8ff7c79a9a24	33cbad85b075f933
+sentdetect-twopass-cutoff5/en/url	100	bfd7547a9874ea75	c61d914089e76358
+sentdetect-twopass-cutoff5/en/whitespace	refused
+sentdetect-twopass-cutoff5/multi/ar	refused
+sentdetect-twopass-cutoff5/multi/de	100	bfdf94be81a25d47	d141fea55f99df63
+sentdetect-twopass-cutoff5/multi/es	3	bfdc8ff7c79a9a24	f5d60b2c2263280b
+sentdetect-twopass-cutoff5/multi/fr	3	bfdc8ff7c79a9a24	f5d60b2c2263280b
+sentdetect-twopass-cutoff5/multi/it	refused
+sentdetect-twopass-cutoff5/multi/ja	refused
+sentdetect-twopass-cutoff5/multi/mixed	refused
+sentdetect-twopass-cutoff5/multi/nl	refused
+sentdetect-twopass-cutoff5/multi/pt	3	bfdc8ff7c79a9a23	63a85f6c79134e0f
+sentdetect-twopass-cutoff5/multi/ru	refused
+sentdetect-twopass-cutoff5/multi/zh	refused
+sentdetect-twopass-cutoff5-qn/edge/apostrophes	refused
+sentdetect-twopass-cutoff5-qn/edge/arabic	refused
+sentdetect-twopass-cutoff5-qn/edge/chinese	refused
+sentdetect-twopass-cutoff5-qn/edge/combining-marks	refused
+sentdetect-twopass-cutoff5-qn/edge/control-separators	refused
+sentdetect-twopass-cutoff5-qn/edge/crlf	refused
+sentdetect-twopass-cutoff5-qn/edge/ellipses	14	4014427bc104f365	723d3eb7c4036df9
+sentdetect-twopass-cutoff5-qn/edge/emoji-flags	refused
+sentdetect-twopass-cutoff5-qn/edge/emoji-keycap	refused
+sentdetect-twopass-cutoff5-qn/edge/emoji-single	refused
+sentdetect-twopass-cutoff5-qn/edge/emoji-zwj	refused
+sentdetect-twopass-cutoff5-qn/edge/empty	refused
+sentdetect-twopass-cutoff5-qn/edge/english-abbreviations	7	400d7244bc6d04bb	2601b570e3703a9e
+sentdetect-twopass-cutoff5-qn/edge/french	5	40087e1765f87163	7109b3525954bd6b
+sentdetect-twopass-cutoff5-qn/edge/german	6	400dd48d04ff44a0	306f8963803ec1fb
+sentdetect-twopass-cutoff5-qn/edge/greek-cyrillic	5	40077a2490b56f90	5001bdd3f9305b78
+sentdetect-twopass-cutoff5-qn/edge/hebrew	refused
+sentdetect-twopass-cutoff5-qn/edge/hyphens-dashes	refused
+sentdetect-twopass-cutoff5-qn/edge/japanese	refused
+sentdetect-twopass-cutoff5-qn/edge/korean	refused
+sentdetect-twopass-cutoff5-qn/edge/leading-trailing	refused
+sentdetect-twopass-cutoff5-qn/edge/line-separators	refused
+sentdetect-twopass-cutoff5-qn/edge/lone-cr	refused
+sentdetect-twopass-cutoff5-qn/edge/long-word-emoji	refused
+sentdetect-twopass-cutoff5-qn/edge/long-word	refused
+sentdetect-twopass-cutoff5-qn/edge/no-break-spaces	refused
+sentdetect-twopass-cutoff5-qn/edge/numbers	4	400ce9f1a27b0f82	ec80c76c738011e8
+sentdetect-twopass-cutoff5-qn/edge/quotes-brackets	refused
+sentdetect-twopass-cutoff5-qn/edge/spanish	refused
+sentdetect-twopass-cutoff5-qn/edge/supplementary	refused
+sentdetect-twopass-cutoff5-qn/edge/tabs-spaces	refused
+sentdetect-twopass-cutoff5-qn/edge/thai	refused
+sentdetect-twopass-cutoff5-qn/edge/urls-emails	5	4013ae0a3057c1f4	78bfba0396ed46ec
+sentdetect-twopass-cutoff5-qn/edge/whitespace-only	refused
+sentdetect-twopass-cutoff5-qn/en/abbreviations	8	4011d7379e140b36	17111cf75fb035f6
+sentdetect-twopass-cutoff5-qn/en/caps	5	4009ab018c6ea9d6	599080f9ca5558f6
+sentdetect-twopass-cutoff5-qn/en/ellipsis	7	400fb4eef71ee0ab	4b435335af36975c
+sentdetect-twopass-cutoff5-qn/en/emoji-split	refused
+sentdetect-twopass-cutoff5-qn/en/emoji	5	40077a2490b56f90	5001bdd3f9305b78
+sentdetect-twopass-cutoff5-qn/en/list	4	40188f8daca8dd49	48c8da2dab822b8a
+sentdetect-twopass-cutoff5-qn/en/numbers	9	4011d5b09a125465	d40333b7123fc705
+sentdetect-twopass-cutoff5-qn/en/paragraphs	3	40134056ca7490ae	ebf7ac67b78bb2b7
+sentdetect-twopass-cutoff5-qn/en/quotes	4	4005f32fce58173c	a4bbb085ee585514
+sentdetect-twopass-cutoff5-qn/en/url	6	4014aaa4b1365c0a	7a310f5d662feaa7
+sentdetect-twopass-cutoff5-qn/en/whitespace	refused
+sentdetect-twopass-cutoff5-qn/multi/ar	refused
+sentdetect-twopass-cutoff5-qn/multi/de	7	400c112a2c12a694	97e93cd975b42510
+sentdetect-twopass-cutoff5-qn/multi/es	5	40077a2490b56f90	5001bdd3f9305b78
+sentdetect-twopass-cutoff5-qn/multi/fr	5	40077a2490b56f90	5001bdd3f9305b78
+sentdetect-twopass-cutoff5-qn/multi/it	refused
+sentdetect-twopass-cutoff5-qn/multi/ja	refused
+sentdetect-twopass-cutoff5-qn/multi/mixed	refused
+sentdetect-twopass-cutoff5-qn/multi/nl	refused
+sentdetect-twopass-cutoff5-qn/multi/pt	5	4009ab018c6ea9d6	599080f9ca5558f6
+sentdetect-twopass-cutoff5-qn/multi/ru	refused
+sentdetect-twopass-cutoff5-qn/multi/zh	refused
+tokenize-onepass-cutoff2-unsorted/edge/apostrophes	refused
+tokenize-onepass-cutoff2-unsorted/edge/arabic	refused
+tokenize-onepass-cutoff2-unsorted/edge/chinese	refused
+tokenize-onepass-cutoff2-unsorted/edge/combining-marks	refused
+tokenize-onepass-cutoff2-unsorted/edge/control-separators	refused
+tokenize-onepass-cutoff2-unsorted/edge/crlf	refused
+tokenize-onepass-cutoff2-unsorted/edge/ellipses	refused
+tokenize-onepass-cutoff2-unsorted/edge/emoji-flags	refused
+tokenize-onepass-cutoff2-unsorted/edge/emoji-keycap	refused
+tokenize-onepass-cutoff2-unsorted/edge/emoji-single	refused
+tokenize-onepass-cutoff2-unsorted/edge/emoji-zwj	refused
+tokenize-onepass-cutoff2-unsorted/edge/empty	refused
+tokenize-onepass-cutoff2-unsorted/edge/english-abbreviations	refused
+tokenize-onepass-cutoff2-unsorted/edge/french	refused
+tokenize-onepass-cutoff2-unsorted/edge/german	refused
+tokenize-onepass-cutoff2-unsorted/edge/greek-cyrillic	refused
+tokenize-onepass-cutoff2-unsorted/edge/hebrew	refused
+tokenize-onepass-cutoff2-unsorted/edge/hyphens-dashes	refused
+tokenize-onepass-cutoff2-unsorted/edge/japanese	refused
+tokenize-onepass-cutoff2-unsorted/edge/korean	refused
+tokenize-onepass-cutoff2-unsorted/edge/leading-trailing	refused
+tokenize-onepass-cutoff2-unsorted/edge/line-separators	refused
+tokenize-onepass-cutoff2-unsorted/edge/lone-cr	refused
+tokenize-onepass-cutoff2-unsorted/edge/long-word-emoji	refused
+tokenize-onepass-cutoff2-unsorted/edge/long-word	refused
+tokenize-onepass-cutoff2-unsorted/edge/no-break-spaces	refused
+tokenize-onepass-cutoff2-unsorted/edge/numbers	refused
+tokenize-onepass-cutoff2-unsorted/edge/quotes-brackets	refused
+tokenize-onepass-cutoff2-unsorted/edge/spanish	refused
+tokenize-onepass-cutoff2-unsorted/edge/supplementary	refused
+tokenize-onepass-cutoff2-unsorted/edge/tabs-spaces	refused
+tokenize-onepass-cutoff2-unsorted/edge/thai	refused
+tokenize-onepass-cutoff2-unsorted/edge/urls-emails	refused
+tokenize-onepass-cutoff2-unsorted/edge/whitespace-only	refused
+tokenize-onepass-cutoff2-unsorted/en/abbreviations	refused
+tokenize-onepass-cutoff2-unsorted/en/caps	refused
+tokenize-onepass-cutoff2-unsorted/en/ellipsis	refused
+tokenize-onepass-cutoff2-unsorted/en/emoji-split	refused
+tokenize-onepass-cutoff2-unsorted/en/emoji	refused
+tokenize-onepass-cutoff2-unsorted/en/list	refused
+tokenize-onepass-cutoff2-unsorted/en/numbers	refused
+tokenize-onepass-cutoff2-unsorted/en/paragraphs	refused
+tokenize-onepass-cutoff2-unsorted/en/quotes	refused
+tokenize-onepass-cutoff2-unsorted/en/url	refused
+tokenize-onepass-cutoff2-unsorted/en/whitespace	refused
+tokenize-onepass-cutoff2-unsorted/multi/ar	refused
+tokenize-onepass-cutoff2-unsorted/multi/de	refused
+tokenize-onepass-cutoff2-unsorted/multi/es	refused
+tokenize-onepass-cutoff2-unsorted/multi/fr	refused
+tokenize-onepass-cutoff2-unsorted/multi/it	refused
+tokenize-onepass-cutoff2-unsorted/multi/ja	refused
+tokenize-onepass-cutoff2-unsorted/multi/mixed	refused
+tokenize-onepass-cutoff2-unsorted/multi/nl	refused
+tokenize-onepass-cutoff2-unsorted/multi/pt	refused
+tokenize-onepass-cutoff2-unsorted/multi/ru	refused
+tokenize-onepass-cutoff2-unsorted/multi/zh	refused
+tokenize-twopass-cutoff5/edge/apostrophes	refused
+tokenize-twopass-cutoff5/edge/arabic	refused
+tokenize-twopass-cutoff5/edge/chinese	refused
+tokenize-twopass-cutoff5/edge/combining-marks	refused
+tokenize-twopass-cutoff5/edge/control-separators	refused
+tokenize-twopass-cutoff5/edge/crlf	refused
+tokenize-twopass-cutoff5/edge/ellipses	refused
+tokenize-twopass-cutoff5/edge/emoji-flags	refused
+tokenize-twopass-cutoff5/edge/emoji-keycap	refused
+tokenize-twopass-cutoff5/edge/emoji-single	refused
+tokenize-twopass-cutoff5/edge/emoji-zwj	refused
+tokenize-twopass-cutoff5/edge/empty	refused
+tokenize-twopass-cutoff5/edge/english-abbreviations	refused
+tokenize-twopass-cutoff5/edge/french	refused
+tokenize-twopass-cutoff5/edge/german	refused
+tokenize-twopass-cutoff5/edge/greek-cyrillic	refused
+tokenize-twopass-cutoff5/edge/hebrew	refused
+tokenize-twopass-cutoff5/edge/hyphens-dashes	refused
+tokenize-twopass-cutoff5/edge/japanese	refused
+tokenize-twopass-cutoff5/edge/korean	refused
+tokenize-twopass-cutoff5/edge/leading-trailing	refused
+tokenize-twopass-cutoff5/edge/line-separators	refused
+tokenize-twopass-cutoff5/edge/lone-cr	refused
+tokenize-twopass-cutoff5/edge/long-word-emoji	refused
+tokenize-twopass-cutoff5/edge/long-word	refused
+tokenize-twopass-cutoff5/edge/no-break-spaces	refused
+tokenize-twopass-cutoff5/edge/numbers	refused
+tokenize-twopass-cutoff5/edge/quotes-brackets	refused
+tokenize-twopass-cutoff5/edge/spanish	refused
+tokenize-twopass-cutoff5/edge/supplementary	refused
+tokenize-twopass-cutoff5/edge/tabs-spaces	refused
+tokenize-twopass-cutoff5/edge/thai	refused
+tokenize-twopass-cutoff5/edge/urls-emails	refused
+tokenize-twopass-cutoff5/edge/whitespace-only	refused
+tokenize-twopass-cutoff5/en/abbreviations	refused
+tokenize-twopass-cutoff5/en/caps	refused
+tokenize-twopass-cutoff5/en/ellipsis	refused
+tokenize-twopass-cutoff5/en/emoji-split	refused
+tokenize-twopass-cutoff5/en/emoji	refused
+tokenize-twopass-cutoff5/en/list	refused
+tokenize-twopass-cutoff5/en/numbers	refused
+tokenize-twopass-cutoff5/en/paragraphs	refused
+tokenize-twopass-cutoff5/en/quotes	refused
+tokenize-twopass-cutoff5/en/url	refused
+tokenize-twopass-cutoff5/en/whitespace	refused
+tokenize-twopass-cutoff5/multi/ar	refused
+tokenize-twopass-cutoff5/multi/de	refused
+tokenize-twopass-cutoff5/multi/es	refused
+tokenize-twopass-cutoff5/multi/fr	refused
+tokenize-twopass-cutoff5/multi/it	refused
+tokenize-twopass-cutoff5/multi/ja	refused
+tokenize-twopass-cutoff5/multi/mixed	refused
+tokenize-twopass-cutoff5/multi/nl	refused
+tokenize-twopass-cutoff5/multi/pt	refused
+tokenize-twopass-cutoff5/multi/ru	refused
+tokenize-twopass-cutoff5/multi/zh	refused

@@ -77,7 +77,7 @@ pub(super) async fn start(
 /// size whose bytes verify, the test the zoo's fetch makes. Any other file
 /// is fetched again and written whole, so its bytes count.
 fn cached(cache: &std::path::Path, a: &Artifact, f: &turbo_zoo::File) -> bool {
-    let p = cache.join(a.id.as_str()).join(f.path.as_str());
+    let p = cache.join(a.cache_dir_name().as_ref()).join(f.path.as_str());
     match fs::symlink_metadata(&p) {
         Ok(m) if m.is_file() && m.len() == f.size => fs::read(&p).is_ok_and(|b| verify(a, f, &b).is_ok()),
         _ => false,
@@ -149,7 +149,7 @@ fn run(catalog: Catalog, user: UserId, id: String, tx: Tx, _slot: Slot, sources:
         let _ = tx.blocking_send(Ok(progress(InstallStage::Verified, 0, count, "", total)));
         Ok(InstalledModel {
             id: a.id.to_string(),
-            version: a.version.clone(),
+            version: a.display_version().into_owned(),
             dir: fetched.dir.to_string_lossy().into_owned(),
             files: fetched.files.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
             total_bytes: total,

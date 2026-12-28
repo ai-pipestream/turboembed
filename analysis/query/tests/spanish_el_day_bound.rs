@@ -45,6 +45,30 @@ fn clock(hour: u8) -> i64 {
 }
 
 #[test]
+fn dia_with_a_weekday_names_that_day_not_today() {
+    use QueryComparisonOp::{Gte, Range};
+    let monday = Some(day("2026-07-20"));
+    let tuesday = Some(day("2026-07-21"));
+    for language in ["es", "en", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, op, start, end) in [
+            ("el día lunes", Range, monday, tuesday),
+            ("del día lunes", Range, monday, tuesday),
+            ("desde el día lunes", Gte, monday, None),
+            ("comenzando el día lunes", Gte, monday, None),
+            ("empezando el día lunes", Gte, monday, None),
+            ("a partir del día lunes", Gte, monday, None),
+            ("desde el di\u{301}a miércoles", Gte, Some(day("2026-07-15")), None),
+            ("el día", Range, Some(day("2026-07-14")), Some(day("2026-07-15"))),
+        ] {
+            let want = vec![(query.to_owned(), op, start, end)];
+            assert_eq!(rows(&analyzer, query), (want, String::new()), "{language}: {query}");
+        }
+        assert_eq!(rows(&analyzer, "el día\n\nlunes").0.len(), 2);
+    }
+}
+
+#[test]
 fn el_and_a_bare_number_is_no_clock() {
     let mut wrong = Vec::new();
     for language in ["en", "es", "nl"] {

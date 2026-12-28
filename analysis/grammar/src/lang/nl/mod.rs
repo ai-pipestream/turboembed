@@ -178,5 +178,132 @@ pub(crate) fn keep(rules: &[Rule], output: Output, node: &Node, ctx: &Ctx<'_>) -
     }
 }
 
+/// Whether the lexeme at `i` is a count: digits or a number word.
+pub(crate) fn counts(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.lexeme(i).kind == crate::engine::Kind::Numeral
+        || DUTCH.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDRED | SCALE))
+}
+
+/// Whether the negation word at lexeme `at` opens a negation. `min`
+/// right after digits is minutes, never a sign: `10 min 5 euro` and
+/// `massage 30 min €45` are a length and an amount, and a dash glued
+/// between the digits and `min` says the same (`30-min €45`). After a
+/// number word it still negates (`twintig min 5 euro en een half`).
+/// In `plus of min` it is a tolerance, and beside a maximum in the
+/// same clause it is the minimum of that range (`min €20 max €50`,
+/// `max €50, min €20`), never a negative amount.
+pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
+    if ctx.word(at) != "min" {
+        return true;
+    }
+    // The words right before `min` are its context only in the same
+    // paragraph: digits or a tolerance in the paragraph before it
+    // make no minutes and no tolerance of a `min` that opens a new
+    // one, as `maximum_beside` already stops at the break.
+    let joined = ctx.joins_previous(at);
+    // The count of prefix money is no count of minutes, so a
+    // temperature after a price keeps its sign: `max €200 min 18
+    // graden` is -18 degrees, as in `max 200 euro min 18 graden`.
+    // The amount's kind is read only when digits stand where the
+    // minutes reading looks for them, as it decides nothing else.
+    let numeral = |i: usize| ctx.lexeme(i).kind == crate::engine::Kind::Numeral;
+    let digits_before = joined
+        && (at.checked_sub(1).is_some_and(numeral)
+            || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && numeral(at - 2));
+    let degrees = digits_before && amount_kind(ctx, at) == Some(SignedKind::Degrees);
+    let priced = |i: usize| degrees && i >= 1 && unit::money_token(ctx, i - 1);
+    let digits = |i: usize| numeral(i) && !priced(i);
+    let after_digits = joined
+        && (at.checked_sub(1).is_some_and(digits)
+            || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && digits(at - 2));
+    let tolerance = joined
+        && (at >= 1 && ctx.word(at - 1) == "plus"
+            || at >= 2
+                && ctx.joins_previous(at - 1)
+                && (matches!(ctx.word(at - 1), "of" | "en") || ctx.is_punct(at - 1, '/'))
+                && ctx.word(at - 2) == "plus");
+    // A bound word right before `min` bounds the signed amount
+    // itself: `max min 18 graden` is at most -18 and `minimaal min
+    // 5 graden` at least -5, whatever maximum stands elsewhere.
+    let bounded = joined
+        && at >= 1
+        && matches!(
+            ctx.word(at - 1),
+            "max" | "maximaal" | "maximum" | "hoogstens" | "hooguit" | "minimaal" | "minstens" | "minste"
+        );
+    !(after_digits || tolerance || !bounded && maximum_beside(ctx, at))
+}
+
+/// Whether a maximum word stands in the same clause as lexeme `at`,
+/// within a few lexemes on either side: the scan stops at a sentence
+/// end or a paragraph break, not at a comma or a slash. A signed
+/// scale (a temperature, an amount of money) keeps its sign beside
+/// a maximum of another kind, so `min 18 graden max 3 maanden`
+/// stays -18 degrees: only a maximum of the same kind makes `min`
+/// the minimum of its range. For any other amount a maximum beside
+/// it still does, so `min 100 m2 max 300000 euro` stays a minimum.
+/// Beside money, `tot 1500 euro` and `minder dan 100 euro` are a
+/// maximum too: `huur tot 1500 euro min €800` subtracts nothing, and
+/// so it is between any two currencies (`tot 1500 gulden min €800`).
+fn maximum_beside(ctx: &Ctx<'_>, at: usize) -> bool {
+    const MAXIMA: &[&str] = &["max", "maximaal", "maximum", "hoogstens", "hooguit"];
+    let sentence_end = |i: usize| ctx.punct(i).is_some_and(|c| matches!(c, '.' | ';' | '?' | '!'));
+    let forward = (at + 1..(at + 13).min(ctx.lexed.len())).take_while(|&i| ctx.joins_previous(i) && !sentence_end(i));
+    let backward = (at.saturating_sub(12)..at).rev().take_while(|&i| ctx.joins_previous(i + 1) && !sentence_end(i));
+    // The amount's own kind is read at most once, and only once a
+    // word that could cap it stands in the window: with no such
+    // word it decides nothing.
+    let kind = std::cell::OnceCell::new();
+    let kind_of = || *kind.get_or_init(|| amount_kind(ctx, at));
+    let caps = |i: usize| {
+        let w = ctx.word(i);
+        MAXIMA.contains(&w)
+            || (matches!(w, "tot" | "onder" | "beneden" | "minder" | "goedkoper")
+                || w == "meer" && i > 0 && ctx.joins_previous(i) && ctx.word(i - 1) == "niet")
+                && kind_of() == Some(SignedKind::Money)
+    };
+    forward.chain(backward).any(|i| {
+        caps(i) && {
+            let kind = kind_of();
+            kind.is_none() || amount_kind(ctx, i) == kind
+        }
+    })
+}
+
+/// The amounts a sign fits, which keep it beside a maximum of another
+/// kind.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SignedKind {
+    /// A temperature, in every scale and spelling (`gr`, `°`).
+    Degrees,
+    /// Money, in every currency.
+    Money,
+}
+
+/// The kind of the amount a bound word at lexeme `bound` opens, by
+/// its unit or currency in the unit lexicon: counts are skipped, in
+/// digits or words, and so is the country of a currency (`5 canadese
+/// dollar`). An amount of anything else has none, and neither has one
+/// that a clause end or another bound word cuts before its unit.
+fn amount_kind(ctx: &Ctx<'_>, bound: usize) -> Option<SignedKind> {
+    for i in bound + 1..(bound + 9).min(ctx.lexed.len()) {
+        match ctx.word(i) {
+            "en" | "een" | "half" | "halve" | "komma" | "de" | "dan" => continue,
+            "min" | "max" | "maximaal" | "maximum" | "minimaal" | "minstens" | "hoogstens" | "hooguit" => {
+                return None;
+            }
+            _ => {}
+        }
+        let kind = unit::signed_kind(ctx, i);
+        if kind.is_some() {
+            return kind;
+        }
+        if ctx.lexeme(i).kind == crate::engine::Kind::Punct || !counts(ctx, i) && !unit::country(ctx, i) {
+            return None;
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests;

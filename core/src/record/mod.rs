@@ -51,7 +51,8 @@ fn rows_mixed() -> String {
 /// (`verified-burst-32`, `verified-burst-1` or `verified-direct`), from its
 /// choices; a Hailo-8 session reports none. TURBO_NPU_GRAPH_INPUT is
 /// the loaded artifact's graph input (`INPUT_TOKEN_IDS` or
-/// `INPUT_EMBEDDINGS`), written by the bench from that artifact.
+/// `INPUT_EMBEDDINGS`), written by the bench from that artifact whether or
+/// not the variable of that name chose it.
 pub const LIBRARY_VARS: [(&str, &str); 27] = [
     ("cpu", "TURBO_CPU_THREADS"),
     ("cuda", "TURBO_CUDA_TILE"),

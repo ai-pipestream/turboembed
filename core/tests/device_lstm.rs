@@ -10,24 +10,45 @@
 //! but 0, the tests fail unless TURBO_TEST_DEVICE names a device of that
 //! backend, as in the other device tests; unset or 0, they ask nothing
 //! here. A named device that cannot make the LSTM fails the test; it never
-//! falls back to the CPU.
+//! falls back to the CPU. The npu and hailo backends have no device LSTM:
+//! named, the tests that need a device say they were skipped, so the whole
+//! suite runs with them named (a required GPU backend still refuses them).
 
 use turbo::cpu::lstm as cpu;
 use turbo::device::Device;
 use turbo::device::lstm::{Lstm, Weights, Work};
 use turbo::status::{INVALID_ARGUMENT, INVALID_SHAPE, UNSUPPORTED};
+use turbo_pins::OpDevice;
 
 /// The bound a device's states are held to, against the CPU's.
 const BOUND: f32 = 1e-5;
 
-fn device() -> Device {
+/// The device TURBO_TEST_DEVICE names (the CPU when it names none), or
+/// the backend it names when that backend has no device LSTM (the NPU,
+/// Hailo): a test then says so and runs nothing, never the LSTM on the CPU
+/// in its place.
+fn selected() -> Result<Device, &'static str> {
     let named = std::env::var("TURBO_TEST_DEVICE").ok();
     let required = turbo_pins::device_required(&["cuda", "levelzero", "metal"]);
-    turbo_pins::check_test_device(named.as_deref(), required).unwrap_or_else(|e| panic!("{e}"));
-    match named {
-        Some(name) => Device::parse(&name).unwrap_or_else(|e| panic!("TURBO_TEST_DEVICE={name}: {}", e.message)),
-        None => Device::Cpu,
+    match turbo_pins::op_test_device(named.as_deref(), required).unwrap_or_else(|e| panic!("{e}")) {
+        OpDevice::NotABackend(backend) => Err(backend),
+        OpDevice::Run(Some(name)) => {
+            Ok(Device::parse(name).unwrap_or_else(|e| panic!("TURBO_TEST_DEVICE={name}: {}", e.message)))
+        }
+        OpDevice::Run(None) => Ok(Device::Cpu),
     }
+}
+
+/// Whether TURBO_TEST_DEVICE names a backend with no device LSTM, saying
+/// so when it does.
+fn skipped() -> bool {
+    let Err(backend) = selected() else { return false };
+    println!("skipped: TURBO_TEST_DEVICE names the {backend} backend, which has no device LSTM");
+    true
+}
+
+fn device() -> Device {
+    selected().unwrap_or_else(|backend| panic!("the {backend} backend has no device LSTM; call skipped() first"))
 }
 
 /// A fixed stream of values in [-scale, scale), from a 64-bit LCG.
@@ -123,6 +144,9 @@ const BATCHES: [&[usize]; 7] =
 
 #[test]
 fn runs_match_the_cpu() {
+    if skipped() {
+        return;
+    }
     let mut worst = 0f32;
     for (i, &(input, hidden)) in SHAPES.iter().enumerate() {
         let m = Model::new(input, hidden, 11 + i as u64);
@@ -140,6 +164,9 @@ fn runs_match_the_cpu() {
 
 #[test]
 fn gathered_runs_match_the_cpu() {
+    if skipped() {
+        return;
+    }
     for (i, &(input, hidden)) in SHAPES.iter().enumerate() {
         let m = Model::new(input, hidden, 21 + i as u64);
         for (j, lengths) in BATCHES.iter().enumerate() {
@@ -153,6 +180,9 @@ fn gathered_runs_match_the_cpu() {
 
 #[test]
 fn refusals_match_the_cpu() {
+    if skipped() {
+        return;
+    }
     let m = Model::new(3, 2, 5);
     let (lstm, reference) = (m.on(device()), m.cpu());
     let x = Rng(9).values(5 * 3, 1.0);
@@ -214,6 +244,9 @@ fn a_device_not_built_in_is_refused() {
 /// LSTM's width or an index passes them, and never read past its values.
 #[test]
 fn a_table_of_another_width_is_refused_as_the_cpu_refuses_it() {
+    if skipped() {
+        return;
+    }
     let (narrow, wide) = (Model::new(3, 2, 7), Model::new(3, 4, 8));
     let (maker, reader, reference) = (narrow.on(device()), wide.on(device()), wide.cpu());
     // 4 rows of 16 for hidden 2: 2 rows of 32 for hidden 4.
@@ -244,6 +277,9 @@ fn a_table_of_another_width_is_refused_as_the_cpu_refuses_it() {
 /// lands).
 #[test]
 fn a_new_table_is_whole_for_the_first_run() {
+    if skipped() {
+        return;
+    }
     let m = Model::new(100, 128, 31);
     let lengths = [40, 20, 3, 1];
     let rows: usize = lengths.iter().sum();
@@ -273,6 +309,9 @@ const FASTEST_BOUND: f32 = 1e-2;
 /// run at MODEL.
 #[test]
 fn fastest_holds_f16_weights_and_stays_near_the_cpu() {
+    if skipped() {
+        return;
+    }
     use turbo::device::Precision;
     let m = Model::new(100, 128, 41);
     if device() == Device::Cpu {
@@ -310,6 +349,9 @@ fn fastest_holds_f16_weights_and_stays_near_the_cpu() {
 /// every run then refused for its gates; at MODEL the same weights build.
 #[test]
 fn fastest_refuses_a_weight_past_f16() {
+    if skipped() {
+        return;
+    }
     use turbo::device::Precision;
     let mut m = Model::new(3, 2, 51);
     m.u[1][5] = 70000.0;

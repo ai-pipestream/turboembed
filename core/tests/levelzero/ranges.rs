@@ -34,7 +34,7 @@ fn awkward_ranges(t: &Tokens) -> Vec<turbo_token_range> {
 #[test]
 fn ranges_pool_as_the_row_path_and_the_cpu_do() {
     let _t = turn();
-    let Some(_) = gpu_device("ranges_pool_as_the_row_path_and_the_cpu_do") else { return };
+    let Some(_) = encoder_gpu("ranges_pool_as_the_row_path_and_the_cpu_do") else { return };
     let dir = tiny_bundle();
     let (g, c) = (on_gpu(&dir), Loaded::load(&dir).unwrap());
     let cs = Session::create(c.m, None).unwrap();
@@ -91,7 +91,7 @@ fn ranges_pool_as_the_row_path_and_the_cpu_do() {
 #[test]
 fn max_ranges_past_max_batch_gives_that_many_vectors() {
     let _t = turn();
-    let Some(_) = gpu_device("max_ranges_past_max_batch_gives_that_many_vectors") else { return };
+    let Some(_) = encoder_gpu("max_ranges_past_max_batch_gives_that_many_vectors") else { return };
     let dir = tiny_bundle();
     let (g, c) = (on_gpu(&dir), Loaded::load(&dir).unwrap());
     let desc = turbo_session_desc { max_ranges: 8, ..session_desc(2, 0, TURBO_PRECISION_MODEL) };
@@ -121,7 +121,7 @@ fn max_ranges_past_max_batch_gives_that_many_vectors() {
 #[test]
 fn a_thread_count_is_refused_by_field_6() {
     let _t = turn();
-    let Some(_) = gpu_device("a_thread_count_is_refused_by_field_6") else { return };
+    let Some(_) = encoder_gpu("a_thread_count_is_refused_by_field_6") else { return };
     let g = on_gpu(&tiny_bundle());
     let desc = turbo_session_desc { cpu_threads: 1, ..session_desc(0, 0, 0) };
     let e = Session::create(g.m, Some(&desc)).err().unwrap();
@@ -140,7 +140,7 @@ fn a_thread_count_is_refused_by_field_6() {
 #[test]
 fn more_tokens_than_attention_holds_are_refused_by_field() {
     let _t = turn();
-    let Some(_) = gpu_device("more_tokens_than_attention_holds_are_refused_by_field") else { return };
+    let Some(_) = encoder_gpu("more_tokens_than_attention_holds_are_refused_by_field") else { return };
     let positions = 65536u64;
     let mut m = model_manifest();
     m["architecture"]["max_positions"] = json!(positions);

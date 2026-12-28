@@ -37,7 +37,7 @@ use revoke::{create_new, remove_by_rename_with, reserve};
 use revoke::{is_fresh_reservation, is_revoked_name, remove_by_rename};
 
 use turbo_zoo::{
-    Acceptance, Acceptances, Artifact, Blobs, File, LicenceClass, Policy, Requirement, Sha256, Shown, Sources,
+    Acceptance, Acceptances, Artifact, Blobs, File, Keep, LicenceClass, Policy, Requirement, Sha256, Shown, Sources,
     Transport, Url, UserId, ZooError,
 };
 
@@ -97,12 +97,25 @@ impl DataDir {
         self.root.join("private").join("acceptances")
     }
 
+    /// Applies to the index origin and to the separate recipe downloader.
+    pub(super) fn check_upstream(&self) -> Result<(), String> {
+        if self.writable {
+            return Ok(());
+        }
+        Err(format!(
+            "the data directory {} is read-only, so this server serves only the files it already holds",
+            self.root.display()
+        ))
+    }
+
     /// What the catalog fetches through: the store that suits each
     /// artifact's class, which keeps what `origin` serves. A server that
     /// cannot write the directory fetches nothing from `origin`.
     pub fn transport(&self, origin: Arc<dyn Transport + Send + Sync>) -> ByClass {
-        let origin: Arc<dyn Transport + Send + Sync> =
-            if self.writable { origin } else { Arc::new(ReadOnly(self.root.clone())) };
+        let origin: Arc<dyn Transport + Send + Sync> = match self.check_upstream() {
+            Ok(()) => origin,
+            Err(reason) => Arc::new(ReadOnly(reason)),
+        };
         let (public, private) = (format!("{}/public", self.root.display()), format!("{}/private", self.root.display()));
         ByClass {
             public: Sources::new().then_keep(public, self.public()).then("origin", origin.clone()),
@@ -394,17 +407,22 @@ impl Transport for ByClass {
     fn get_file(&self, artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
         if public(artifact) { self.public.get_file(artifact, file) } else { self.private.get_file(artifact, file) }
     }
+
+    /// A recipe's effective class already accounts for its notice. Only
+    /// permissive files are public; `Sources` skips local-only and refused
+    /// classes even on the private side.
+    fn keeper(&self, class: LicenceClass) -> Option<(&str, &(dyn Keep + Send + Sync))> {
+        let sources = if class == LicenceClass::Permissive { &self.public } else { &self.private };
+        sources.keeper(class)
+    }
 }
 
 /// The origin of a server whose data directory is read-only.
-struct ReadOnly(PathBuf);
+struct ReadOnly(String);
 
 impl Transport for ReadOnly {
     fn get(&self, _url: &Url, _size: u64) -> Result<Vec<u8>, String> {
-        Err(format!(
-            "the data directory {} is read-only, so this server serves only the files it already holds",
-            self.0.display()
-        ))
+        Err(self.0.clone())
     }
 }
 

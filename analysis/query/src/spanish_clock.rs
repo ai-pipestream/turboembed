@@ -5,7 +5,11 @@
 //! where the clause ends. They also decide whether `alrededor de` or
 //! `cerca de` opens an approximate time.
 
-use crate::lang_model::{is_es_number_word, signed_window_start, with_lowercase};
+mod approximate;
+
+pub(crate) use approximate::approximate_cue;
+
+use crate::lang_model::signed_window_start;
 
 /// Each adjoining pair of tokens must share a line with only space between them.
 pub(crate) fn horizontal_gaps(text: &str, starts: &[u32], ends: &[u32], mut gaps: std::ops::Range<usize>) -> bool {
@@ -233,24 +237,13 @@ fn token_in_address(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool 
     i < starts.len() && turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
 }
 
-/// Where the whitespace chunk holding token `i` starts. A window that must
-/// not read into the chunk stops here, so the grammar keeps the clock the
-/// document reads with the chunk skipped.
-fn address_chunk_start(text: &str, starts: &[u32], i: usize) -> usize {
-    let at = starts[i] as usize;
-    text[..at]
-        .rfind(|c: char| turbo_unicode::whitespace::is_whitespace(c as u32))
-        .map_or(0, |ws| ws + text[ws..].chars().next().map_or(0, char::len_utf8))
-}
-
 /// The token after a bare `la` or `las` hour, so a query window can show
 /// the grammar `2 personas` and `2, personas`. A colon clock (`2:00`) and
 /// a dotted clock (`14.45`) are already explicit and stay put. When the
 /// hour is the last token, a following `%` is still included. In a range
 /// (`entre las 2 y las 3 personas`) the word after the last bound decides
-/// every bound, so the window reads through to it. A follower inside a
-/// web-address chunk the document lexer skips binds nothing: the window
-/// stops before the chunk, as the document reads it.
+/// every bound, so the window reads through to it. Show the grammar a
+/// whole address chunk so it can skip it and see any actual noun beyond.
 pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], tok_hi: usize) -> Option<usize> {
     let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
     let is = |i: usize, w: &str| word(i).eq_ignore_ascii_case(w);
@@ -264,46 +257,54 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
         && (is(hour + 1, "y") || is(hour + 1, "a") || is(hour + 1, "hasta"))
         && (is(hour + 2, "la") || is(hour + 2, "las"))
         && is_bare_hour_token(word(hour + 3))
+        && !token_in_address(text, starts, ends, hour + 1)
+        && !token_in_address(text, starts, ends, hour + 3)
     {
         hour += 3;
     }
     let link = hour + 1;
-    let follower = spelled_minute_follower(text, starts, ends, hour);
-    let zone = follower.unwrap_or(link);
-    if let Some(end) = zone_end(text, starts, ends, zone)
+    let mut noun = if token_in_address(text, starts, ends, link) {
+        link
+    } else {
+        spelled_minute_follower(text, starts, ends, hour).unwrap_or(link)
+    };
+    while token_in_address(text, starts, ends, noun) {
+        noun += 1;
+    }
+    if let Some(end) = zone_end(text, starts, ends, noun)
         && end >= ends[tok_hi - 1] as usize
     {
         return Some(end);
     }
-    // A spelled percent is two tokens; the grammar needs both.
-    if link + 1 < ends.len() && is(link, "por") && (is(link + 1, "ciento") || is(link + 1, "cien")) {
-        return Some(ends[link + 1] as usize);
-    }
-    if link + 1 < ends.len() && is(link, "por") && is(link + 1, "favor") {
-        return Some(starts.get(link + 2).map_or(text.len(), |&start| start as usize));
-    }
-    if let Some(noun) = follower {
-        // A spelled percent after the minutes is two tokens; show both.
-        if noun + 1 >= tok_hi
-            && noun + 1 < ends.len()
-            && is(noun, "por")
-            && (is(noun + 1, "ciento") || is(noun + 1, "cien"))
-        {
+    // A spelled percent is two tokens. The grammar needs both.
+    if noun + 1 >= tok_hi && noun + 1 < ends.len() && is(noun, "por") {
+        if is(noun + 1, "ciento") || is(noun + 1, "cien") {
             return Some(ends[noun + 1] as usize);
         }
-        if noun < tok_hi {
-            return None;
+        if is(noun + 1, "favor") {
+            return Some(starts.get(noun + 2).map_or(text.len(), |&start| start as usize));
         }
-        if token_in_address(text, starts, ends, noun) {
-            return Some(address_chunk_start(text, starts, noun));
-        }
-        return Some(ends.get(noun).map_or(text.len(), |&e| e as usize));
     }
-    if link < tok_hi {
+    // A `por la <part>` beyond the follower is one composite or two
+    // singles: show the grammar the whole part so a join refused across
+    // a skipped address chunk leaves the bare clock standing (#4041).
+    if noun + 2 < ends.len()
+        && is(noun, "por")
+        && is(noun + 1, "la")
+        && crate::spanish_clock::is_day_part(word(noun + 2))
+    {
+        return Some(ends[noun + 2] as usize);
+    }
+    if noun < tok_hi {
         return None;
     }
-    if token_in_address(text, starts, ends, link) {
-        return Some(address_chunk_start(text, starts, link));
+    // `las dos buenas personas`: the noun past the adjectives decides.
+    let mut last = noun;
+    while last < noun + 3 && last + 1 < ends.len() && turbo_grammar::lang::spanish_count_adjective(word(last)) {
+        last += 1;
+    }
+    if last > link {
+        return Some(ends.get(last).map_or(text.len(), |&e| e as usize));
     }
     if let Some(end) = ends.get(link) {
         return Some(*end as usize);
@@ -322,7 +323,7 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
 /// y cinco`). The unsigned and signed windows both end a spelled
 /// minute phrase here, so a percent or counted noun after the minutes
 /// sits at the index this returns on either path.
-fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize) -> Option<usize> {
+pub(crate) fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize) -> Option<usize> {
     let is = |i: usize, w: &str| {
         starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(w))
     };
@@ -336,14 +337,15 @@ fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize
     Some(link + if long { 4 } else { 2 })
 }
 
-/// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`).
+/// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`, `quince`).
 pub(crate) fn is_bare_hour_token(tok: &str) -> bool {
     if tok.bytes().all(|b| b.is_ascii_digit()) {
-        return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 23);
+        return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 24);
     }
-    ["una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"]
+    ["una", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"]
         .iter()
         .any(|hour| tok.eq_ignore_ascii_case(hour))
+        || crate::lang_model::with_lowercase(tok, crate::clock_window::above_twelve)
 }
 
 /// The zone can end inside a query token, as in `Pacífico:reunión`.
@@ -425,6 +427,23 @@ pub(crate) fn glued_hour_unit(token: &str) -> bool {
     token.starts_with(|c: char| c.is_ascii_digit()) && hour_unit(token)
 }
 
+/// An hour and its minutes in one query token, the way the query
+/// tokenizer keeps `15h30` and `9h05`: one or two hour digits, `h`,
+/// exactly two minute digits, the hour at most 23 and the minutes at
+/// most 59, as the grammar's glued clock reads them. Opens the window
+/// the way `dotted_hour` does for `15.30`.
+pub(crate) fn glued_hm_hour(token: &str) -> bool {
+    let Some((h, m)) = token.split_once(['h', 'H']) else { return false };
+    if h.is_empty() || h.len() > 2 || m.len() != 2 || !h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let (h, m): (i64, i64) = match (h.parse(), m.parse()) {
+        (Ok(h), Ok(m)) => (h, m),
+        _ => return false,
+    };
+    h <= 23 && m <= 59
+}
+
 /// The `media` of a half past said with an hour unit: `2 h y media`,
 /// `2h y media`, `2 horas y media`. A `media` after a spelled or bare
 /// number opens nothing by itself: `dos y media personas` counts people.
@@ -473,31 +492,39 @@ pub(crate) fn clock_half(text: &str, starts: &[u32], ends: &[u32], i: usize, sol
 }
 
 /// Exclusive token index through the noun of `de` / `de la` after an
-/// hour-unit `y media`. `de la cirugía` has to reach the grammar or the
+/// hour-unit `y media`, or after the unit of whole hours bounded by
+/// `hasta` or `desde`. `de la cirugía` has to reach the grammar or the
 /// cut-off `de la` is read as a day part and the hours become a clock.
 /// `hi` is the window's exclusive end. The result is at least `hi`.
 pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
     let n = starts.len();
     let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or("");
-    let article = |k: usize| {
-        let t = token(k);
-        t.eq_ignore_ascii_case("el")
-            || t.eq_ignore_ascii_case("la")
-            || t.eq_ignore_ascii_case("los")
-            || t.eq_ignore_ascii_case("las")
+    let article = |k: usize| ["el", "la", "los", "las", "un", "una"].iter().any(|a| token(k).eq_ignore_ascii_case(a));
+    // The last word of the hours: `media`, or the unit of whole hours
+    // after `hasta` or `desde` (`hasta las 2 horas de la cirugía`).
+    let half = (lo..hi)
+        .rev()
+        .find(|&k| folded_word_eq(token(k), "media"))
+        .filter(|&media| media >= lo + 2 && token(media - 1).eq_ignore_ascii_case("y") && hour_unit(token(media - 2)));
+    let bound_unit = || {
+        (lo + 3..hi).rev().find(|&k| {
+            hour_unit(token(k))
+                && article(k - 2)
+                && (token(k - 3).eq_ignore_ascii_case("hasta") || token(k - 3).eq_ignore_ascii_case("desde"))
+        })
     };
-    let Some(media) = (lo..hi).rev().find(|&k| folded_word_eq(token(k), "media")) else {
-        return hi;
-    };
-    if media < lo + 2 || !token(media - 1).eq_ignore_ascii_case("y") || !hour_unit(token(media - 2)) {
-        return hi;
-    }
-    let mut k = media + 1;
+    let Some(last) = half.or_else(bound_unit) else { return hi };
+    let mut k = last + 1;
     if k >= n || !(token(k).eq_ignore_ascii_case("de") || token(k).eq_ignore_ascii_case("del")) {
         return hi;
     }
     k += 1;
     if k < n && article(k) {
+        k += 1;
+    }
+    // An ordinal belongs to the event noun after it (`de la segunda
+    // cirugía`), so the grammar sees the noun before choosing the reading.
+    while k < n && turbo_grammar::lang::es::is_ordinal_word(&crate::lang_model::compose_es_accents(token(k))) {
         k += 1;
     }
     if k < n {
@@ -549,51 +576,6 @@ pub(crate) fn hour_abbreviation(text: &str, starts: &[u32], ends: &[u32], i: usi
         && horizontal_gaps(text, starts, ends, hour - 2..i)
 }
 
-/// Whether `alrededor de` or `cerca de` at `i` opens an approximate time.
-/// The grammar reads the cue onto a bare clock, so three shapes keep the
-/// reading they have without it: a count (`cerca de las dos semanas`,
-/// `cerca de las 15 horas`), a choice of hours (`alrededor de las 3 o 4 de
-/// la tarde`) and the bound after a clock (`entre las 2 y alrededor de las
-/// 4`). The last two would give a query two filters with no time in common.
-pub(crate) fn approximate_cue(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
-    let n = starts.len();
-    let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
-    let word = |j: usize, w: &str| j < n && token(j).eq_ignore_ascii_case(w);
-    let any = |j: usize, words: &[&str]| words.iter().any(|w| word(j, w));
-    let number = |j: usize| {
-        j < n && (token(j).bytes().any(|b| b.is_ascii_digit()) || with_lowercase(token(j), is_es_number_word))
-    };
-    if !(any(i, &["alrededor", "cerca"]) && any(i + 1, &["de", "del"])) {
-        return false;
-    }
-    let amount = if any(i + 2, &["el", "la", "las", "los", "unos", "unas"]) { i + 3 } else { i + 2 };
-    let count = number(amount) && amount + 1 < n && COUNT_UNITS.iter().any(|u| folded_word_eq(token(amount + 1), u));
-    let choice = any(i + 2, &["la", "las"])
-        && number(i + 3)
-        && word(i + 4, "o")
-        && (number(i + 5) || any(i + 5, &["la", "las"]));
-    // The clock before the connector ends in its hour, a meridiem or a
-    // part of the day (`2 de la tarde`).
-    let clock_end = |j: usize| {
-        number(j)
-            || any(j, &["am", "pm", "media", "cuarto", "punto"])
-            || (word(j, "m") && j >= 1 && any(j - 1, &["a", "p"]))
-            || (j >= 2 && word(j - 1, "la") && word(j - 2, "de") && is_day_part(token(j)))
-    };
-    let second_bound = i >= 2 && any(i - 1, &["y", "a", "o"]) && clock_end(i - 2);
-    !count && !choice && !second_bound
-}
-
-fn is_day_part(token: &str) -> bool {
+pub(crate) fn is_day_part(token: &str) -> bool {
     ["mañana", "tarde", "noche", "madrugada"].iter().any(|part| folded_word_eq(token, part))
 }
-
-/// Units that count a number of periods, as the grammar reads them after
-/// a number: `las 15 horas` and `las 15 h` are each a count of hours.
-#[rustfmt::skip]
-const COUNT_UNITS: &[&str] = &[
-    "segundo", "segundos", "seg", "segs", "minuto", "minutos", "min", "mins", "hora", "horas", "h", "hr", "hrs",
-    "hs", "hra", "hras", "dia", "dias", "noche", "noches", "finde", "findes", "semana", "semanas", "quincena",
-    "quincenas", "mes", "meses", "trimestre", "trimestres", "semestre", "semestres", "año", "años", "anos",
-    "decada", "decadas", "decenio", "decenios",
-];

@@ -47,6 +47,13 @@ fn enum_name(v: impl Serialize) -> String {
 /// and attention for the band (runs_band). None is BUNDLE_NO_ARTIFACT,
 /// saying why each was skipped, before any file of an artifact is read.
 pub fn choose(m: &Manifest, backend: &str, formats: u32, arch: &str) -> Result<usize> {
+    choose_input(m, backend, formats, arch, None)
+}
+
+/// Rule 6 among the artifacts whose graph starts at `input`, or at either
+/// for None. An artifact that starts elsewhere is skipped with that reason
+/// and never stands in for the one asked for.
+pub fn choose_input(m: &Manifest, backend: &str, formats: u32, arch: &str, input: Option<GraphInput>) -> Result<usize> {
     // The family and the band are the manifest's, not an artifact's: the
     // backend runs every artifact's model or none. A static model has
     // neither, and a manifest without an architecture hands on no encoder.
@@ -66,6 +73,8 @@ pub fn choose(m: &Manifest, backend: &str, formats: u32, arch: &str) -> Result<u
             format!("{} is not a format this build hands a backend", enum_name(a.format))
         } else if let Err(e) = &runs {
             e.message.clone()
+        } else if let Some(want) = input.filter(|&want| want != a.graph_input) {
+            format!("graph_input {} is not the {} asked for", a.graph_input.name(), want.name())
         } else {
             return Ok(i);
         };
@@ -150,12 +159,13 @@ fn family(a: &Architecture) -> u32 {
         (Family::Bert, Activation::GeluErf, PositionEmbedding::Absolute) => TURBO_FAMILY_BERT,
         (Family::Roberta, Activation::GeluErf, PositionEmbedding::Absolute) => TURBO_FAMILY_ROBERTA,
         (Family::DebertaV2, Activation::GeluErf, PositionEmbedding::Relative) => TURBO_FAMILY_DEBERTA_V2,
-        (Family::Modernbert, Activation::GeluErf, PositionEmbedding::Rotary) => TURBO_FAMILY_MODERNBERT,
+        (Family::Modernbert, Activation::GeluErf | Activation::Silu, PositionEmbedding::Rotary) => {
+            TURBO_FAMILY_MODERNBERT
+        }
         (Family::NomicBert, Activation::Silu, PositionEmbedding::Rotary) => TURBO_FAMILY_NOMIC_BERT,
         (Family::Bert | Family::Roberta | Family::DebertaV2, Activation::Silu, _)
         | (Family::Bert | Family::Roberta, _, PositionEmbedding::Relative | PositionEmbedding::Rotary)
         | (Family::DebertaV2, _, PositionEmbedding::Absolute | PositionEmbedding::Rotary)
-        | (Family::Modernbert, Activation::Silu, _)
         | (Family::NomicBert, Activation::GeluErf, _)
         | (Family::Modernbert | Family::NomicBert, _, PositionEmbedding::Absolute | PositionEmbedding::Relative) => {
             unreachable!("validate_positions pairs each family with its activation and position embedding")
@@ -257,10 +267,19 @@ impl Weights {
                 let hef = bundle.read_verified_aligned(&art.files[0])?;
                 (Some(hef), None, if art.graph_input == GraphInput::Embeddings { host } else { None })
             }
-            Format::HefPair | Format::OpenvinoIr => {
+            Format::HefPair => {
                 let first = bundle.read_verified_aligned(&art.files[0])?;
                 let second = bundle.read_verified_aligned(&art.files[1])?;
                 (Some(first), Some(second), if art.graph_input == GraphInput::Embeddings { host } else { None })
+            }
+            Format::OpenvinoIr => {
+                let xml = bundle.read_verified_aligned(&art.files[0])?;
+                #[cfg(feature = "npu")]
+                if m.qa.is_some() && a.family == Family::Bert {
+                    crate::npu::check_bert_qa_inputs(&xml)?;
+                }
+                let bin = bundle.read_verified_aligned(&art.files[1])?;
+                (Some(xml), Some(bin), if art.graph_input == GraphInput::Embeddings { host } else { None })
             }
             f => return Err(Error::new(INTERNAL, format!("artifact {:?}: the core hands on no {f:?}", art.name))),
         };

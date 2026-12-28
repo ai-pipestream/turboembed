@@ -92,6 +92,7 @@ pub enum ErrorRecord {
     Pipeline(String),
     Annotator { annotator: String, detail: String },
     OverLimit { annotator: String, limit: String, max: usize, got: usize },
+    Busy { annotator: String },
     Skipped(String),
     Offset { unit: crate::offsets::OffsetUnit, at: u32, reason: crate::offsets::OffsetError },
     Source(crate::bytes::SourceError),

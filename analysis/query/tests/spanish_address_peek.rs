@@ -3,8 +3,8 @@
 //! skips. The document never lexes the chunk, so the clock in `hoy a las
 //! dos https://x.example/personas` survives; the query tokenizer cuts the
 //! chunk into tokens, and a window that showed the grammar one of them
-//! lost the clock. The window now stops before the chunk, and a spelled
-//! hour before it counts as standing at the clause end.
+//! lost the clock. Only whole chunks are shown to the grammar so it can
+//! skip the address and see any actual noun beyond it.
 
 use turbo_analysis::ViewId;
 use turbo_grammar::TimeAnnotator;
@@ -57,7 +57,7 @@ fn assert_parity(rows: &[&str]) {
 /// spells a count noun (`personas://x`) used to refuse the clock the
 /// document keeps.
 #[test]
-fn a_bare_hour_window_stops_before_a_skipped_address_chunk() {
+fn a_bare_hour_window_skips_the_whole_address_chunk() {
     assert_parity(&[
         "hoy a las dos https://x.example/personas",
         "hoy a las dos y media https://x.example/personas",
@@ -94,34 +94,6 @@ fn an_address_chunk_does_not_change_the_clock_controls() {
         "hoy > las 2 en punto https://x.example/x",
         "hoy > las 2 p m https://x.example/x",
     ]);
-}
-
-/// A bare hour with no anchor opens no query window at all, with an
-/// address chunk after it exactly as with a counted noun (`a las 2
-/// personas`) or free text: the trigger gate, not the peek, bounds the
-/// query path here. The document grammar skips the chunk and still reads
-/// the clock; those rows stay listed against the issue.
-#[test]
-fn an_unanchored_bare_hour_before_an_address_opens_no_query_window() {
-    let analyzer = on_2026_07_14();
-    for row in [
-        "a las 2 https://x.example/personas",
-        "a las 2 https://x.example/en punto",
-        "a las 2 https://x.example/y media",
-        "a las 2 https://x.example/menos diez",
-    ] {
-        assert_eq!(query_surfaces(&analyzer, row), query_surfaces(&analyzer, "a las 2 personas"), "{row}");
-    }
-    assert_eq!(query_surfaces(&analyzer, "a las 2 https://x.example/personas y mañana"), ["mañana"]);
-    for (row, mentions) in [
-        ("a las 2 https://x.example/personas", &["2"][..]),
-        ("a las 2 https://x.example/en punto", &["2"][..]),
-        ("a las 2 https://x.example/y media", &["2"][..]),
-        ("a las 2 https://x.example/menos diez", &["2"][..]),
-        ("a las 2 https://x.example/personas y mañana", &["2", "mañana"][..]),
-    ] {
-        assert_eq!(document_mentions(row), mentions, "{row}");
-    }
 }
 
 /// A clock kept before a chunk carries the checked bounds, in naive

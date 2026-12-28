@@ -5,11 +5,13 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use turbo_zoo::{
-    Acceptances, Artifact, Home, Index, Licence, LicenceClass, LocalOnlyReason, Policy, Requirement, Sha256, Sha512,
-    Sources, UserId, Zoo, ZooError,
+    Acceptances, Home, Index, Licence, LicenceClass, Policy, Requirement, Sha256, Sha512, Sources, UserId, Zoo,
+    ZooError,
 };
 
 mod import_cmd;
+mod project_cmd;
+mod score_cmd;
 mod search_cmd;
 
 const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
@@ -18,7 +20,14 @@ const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
                        search ids, titles and descriptions with facet counts,
                        filters (--component, --language, --class, --task, --device),
                        paging (--limit, --offset), --all-revisions and --json
-  show <id>            one artifact: licences, training data, files
+  show <ref> [--card <README.md>]
+                       one artifact or revision (<id>, <id>@<version>,
+                       <id>@<version>-revision-<date>, <id>@<version>-no-revision),
+                       with its computed card quality score and weighted parts
+  scores [--json]      computed card quality score of every entry in the index
+  card <ref> [--card <README.md>]
+                       render or update the Hugging Face model card Markdown with
+                       its computed card quality score section
   accept <licence> [<terms>] [--yes]
                        show the text of a licence (SPDX id, as `show` prints it), and
                        for local-only terms what they allow, and, with --yes after you
@@ -27,7 +36,13 @@ const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
   revoke <licence> [<terms>]
                        withdraw an acceptance
   accepted             the licences you have accepted
-  fetch <id>           fetch and verify an artifact; prints its local files
+  fetch <ref>          fetch and verify an artifact or revision; prints its local files
+  init [--dir <dir>]   create turbo-zoo.yaml and an empty turbo-zoo.lock.json
+  add <ref>...         resolve, pin in turbo-zoo.yaml and turbo-zoo.lock.json, and fetch
+  lock [--upgrade]     resolve turbo-zoo.yaml into turbo-zoo.lock.json (--upgrade moves
+                       unpinned entries to the newest revision the index lists)
+  sync [--lock <file>] restore and verify every file in turbo-zoo.lock.json from the
+                       lock alone, refusing on any digest mismatch
   hash <file>...       size, SHA-256 and SHA-512 of files, for an index entry
   index                the index in its canonical form, to start an index file from
   import-bundle <bundle-dir> --id <id> --base <url> --license-terms <url> [...]
@@ -77,56 +92,6 @@ fn acceptable(licence: &str, verb: &str) -> Result<Licence, String> {
         return Err(format!("{licence} is {}: there is nothing to {verb}", LicenceClass::Permissive));
     }
     Ok(licence)
-}
-
-fn show_artifact(a: &Artifact) {
-    println!("id: {}\nkind: {}\nformat: {}\nversion: {}", a.id, a.kind, a.format, a.version);
-    if let Some(title) = &a.title {
-        println!("title: {title}");
-    }
-    if let Some(desc) = &a.description {
-        println!("description: {desc}");
-    }
-    if let Some(c) = a.component {
-        println!("component: {c}");
-    }
-    if let Some(l) = &a.language {
-        println!("language: {l}");
-    }
-    if let Some(tier) = a.device_tier {
-        println!("device_tier: {tier}");
-    }
-    println!("class: {}", a.class);
-    if let Some(b) = &a.bundle {
-        println!("type: {} of {} revision {} for {}", a.model_type, b.model, b.revision, b.task);
-    }
-    println!("license: {} ({})", a.license, a.license_terms);
-    for t in &a.trained_on {
-        println!("trained on: {} under {} ({})", t.name, t.license, t.license_terms);
-    }
-    if let Some(attr) = &a.attribution {
-        println!("attribution: {attr}");
-    }
-    for r in a.licences_to_accept(Policy::default()) {
-        println!("accept first: {} {}", r.licence, r.text);
-    }
-    if let Some(o) = &a.origin {
-        println!("origin: {o} (every file's address lies under it; redirects are followed over HTTPS only)");
-    }
-    let mut reasons: Vec<LocalOnlyReason> = Vec::new();
-    for reason in a.licences().filter_map(Licence::local_only) {
-        if !reasons.contains(&reason) {
-            println!("local only: {}", reason.terms());
-            println!("local only: {}", reason.policy());
-            reasons.push(reason);
-        }
-    }
-    for f in &a.files {
-        println!("file: {} {} bytes sha256 {} from {}", f.path, f.size, f.sha256, f.url);
-        for u in &f.also {
-            println!("file: {} also from {u}", f.path);
-        }
-    }
 }
 
 fn accept_cmd(accept_path: &Path, licence: &str, rest: &[&str]) -> Result<(), String> {
@@ -203,10 +168,9 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             Ok(())
         }
         ["search", rest @ ..] => search_cmd::run(&index, rest),
-        ["show", id] => {
-            show_artifact(index.get(id).map_err(e)?);
-            Ok(())
-        }
+        ["show", rest @ ..] => score_cmd::show(&index, rest),
+        ["scores", rest @ ..] => score_cmd::scores(&index, rest),
+        ["card", rest @ ..] => score_cmd::card(&index, rest),
         ["accept", licence, rest @ ..] => accept_cmd(&home()?.acceptances(), licence, rest),
         ["revoke", licence, rest @ ..] if rest.len() <= 1 => revoke_cmd(&home()?.acceptances(), licence, rest),
         ["accepted"] => {
@@ -229,6 +193,10 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             }
             Ok(())
         }
+        ["init", rest @ ..] => project_cmd::init(rest),
+        ["add", rest @ ..] => project_cmd::add(&index, rest),
+        ["lock", rest @ ..] => project_cmd::lock(&index, rest),
+        ["sync", rest @ ..] => project_cmd::sync(rest),
         ["index"] => {
             print!("{}", Index::to_canonical_json(&Index::written(&text).map_err(e)?));
             Ok(())

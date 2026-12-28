@@ -21,7 +21,9 @@ const AMOUNT_WORDS: &[&str] = &["few", "some", "several", "couple", "half", "all
 const UNIT_LETTERS: &[&str] = &["h", "d", "w", "y"];
 
 /// `2 weeks starting May 20th`, `for 3 days from today`, and `for 2
-/// hours starting tomorrow`, which runs from tomorrow's 00:00.
+/// hours starting tomorrow`, which runs from tomorrow's 00:00. A span of
+/// a fraction of a second has no end inside a second, so none is built
+/// and `0.5 seconds starting tomorrow` reads its length and its day apart.
 pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     for_range(v, c, false)
 }
@@ -31,7 +33,7 @@ pub(super) fn b_for_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
-    let length = duration_of(c, &v[0])?;
+    let length = duration_of(c, &v[0]).filter(|d| d.millis() % i64::from(MILLI) == 0)?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() || (clock_only && !matches!(point.time, TimeOfDay::Clock(_))) {
         return None;
@@ -185,9 +187,11 @@ pub(in crate::lang) fn moves_only_a_tail(v: &[Value], c: &Ctx<'_>, forward: bool
 }
 
 /// Whether the length `v[0]` has a fraction with no fixed length: of a
-/// month, a year, a weekend or a working day (`1.5 years`).
+/// month, a year, a weekend or a working day (`1.5 years`). A fraction
+/// of a second has one (`0.5 - 1.5 secs after 5pm` moves no tail, as `1
+/// - 2 secs after 5pm` does not).
 pub(in crate::lang) fn has_no_exact_length(v: &[Value], c: &Ctx<'_>) -> bool {
-    duration_of(c, &v[0]).is_some_and(|d| d.exact().is_none())
+    duration_of(c, &v[0]).is_some_and(|d| d.exact_to_the_milli().is_none())
 }
 
 /// Whether lexeme `i` ends a duration: a unit that follows an amount, or
@@ -227,10 +231,10 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
 /// Where a length from `point` starts. A start with no time of day begins
 /// at its first instant: a week, month, quarter, year or any other period
 /// on its first day, and a length in hours, minutes or seconds at that
-/// day's 00:00. A season or a fiscal year has no dates to start on, so it
-/// is refused and its words read on their own. Any length from a part of
-/// a day runs from the start of that part (`tomorrow morning` at 08:00,
-/// `tonight` at 20:00); a part of anything but a day is refused. A part
+/// day's 00:00. A length never starts on a season or a fiscal year, so
+/// that start is refused and its words read on their own. Any length from
+/// a part of a day runs from the start of that part (`tomorrow morning` at
+/// 08:00, `tonight` at 20:00); a part of anything but a day is refused. A part
 /// with no date has no day to count from, so only a length that ends
 /// within 24 hours starts there (`2 hours starting in the morning`, not
 /// `2 days starting in the morning`). The start is shown to the finest
@@ -239,6 +243,9 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
 /// from `now` runs from the reference instant, so a length in working
 /// days, which counts whole days, or a length that is no whole number of
 /// seconds is refused there. A start at a clock time is the point itself.
+/// A day or a part of one starts on a whole second whatever the length:
+/// a move by a fraction of a second from it reads the second it lands
+/// in, and a window of one has no end to read.
 pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
     let within_a_day = (1..86_400_000).contains(&length.millis());
     let hour = match point.time {
@@ -263,9 +270,6 @@ pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
         TimeOfDay::None if length.parts().iter().any(|(unit, _)| unit.is_clock()) => 0,
         _ => return Some(point),
     };
-    if length.millis() % i64::from(MILLI) != 0 {
-        return None;
-    }
     let shown = match length.finest() {
         Some(Unit::Minute) => Shown::Minute,
         Some(Unit::Second) => Shown::Second,

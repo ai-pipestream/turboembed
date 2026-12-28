@@ -1,6 +1,6 @@
 //! A C program linked against libturbo, from the runtime to the embedding.
 
-use std::process::Command;
+use crate::c_link::c_program;
 
 use crate::common::*;
 use crate::{compile, run};
@@ -200,7 +200,7 @@ fn a_c_program_loads_a_model_tokenizes_and_embeds() {
     let text = "Café naïve RÉSUMÉ, 东京 🙂";
     let tiny = tiny_bundle();
     std::fs::write(d.join("text.txt"), text).unwrap();
-    let out = run(Command::new(&program).arg(&f.dir).arg(d.join("text.txt")).arg(&model.dir).arg(&tiny));
+    let out = run(c_program(&program).arg(&f.dir).arg(d.join("text.txt")).arg(&model.dir).arg(&tiny));
     // The same two vectors through the library from Rust.
     let l = Loaded::load(&tiny).unwrap();
     let s = Session::create(l.m, Some(&session_desc(4, 0, TURBO_PRECISION_EXACT))).unwrap();

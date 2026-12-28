@@ -91,3 +91,44 @@ fn every_bundled_word_is_found_in_its_case_folds() {
         }
     }
 }
+
+/// `c'`, `qu'` and `dov'` are words of the French and Italian lists, so a
+/// token that writes one onto another stopword is a stopword too.
+#[test]
+fn an_elision_of_two_stopwords_is_a_stopword_in_french_and_italian() {
+    let french = StopwordList::bundled(StopwordLanguage::French);
+    let italian = StopwordList::bundled(StopwordLanguage::Italian);
+    let find = |list: &StopwordList, word: &str, want: bool| {
+        for form in [word.to_owned(), word.replace('\'', "\u{2019}"), word.to_uppercase()] {
+            assert_eq!(list.contains(&form), want, "{:?} {form}", list.language());
+        }
+    };
+    for yes in ["c'était", "qu'il", "n'avait", "d'un", "j'ai", "était"] {
+        find(french, yes, true);
+    }
+    // The list leaves out `est`, which is also "east".
+    for no in
+        ["l'est", "l'éléphant", "c'éléphant", "aujourd'hui", "était'éléphant", "l'", "'l", "'", "l''est", "c'est'il"]
+    {
+        find(french, no, false);
+    }
+    // Other marks that share the first bytes of U+2019 are no apostrophe.
+    for mark in ['\u{2018}', '\u{2032}', '\u{2026}', '\u{20AC}'] {
+        find(french, &format!("c{mark}était"), false);
+    }
+    for yes in ["dov'è", "c'è", "dell'una", "l'ho"] {
+        find(italian, yes, true);
+    }
+    for no in ["un'opera", "dell'università", "po'"] {
+        find(italian, no, false);
+    }
+    // No other list reads an apostrophe as two words.
+    for language in StopwordLanguage::ALL {
+        if matches!(language, StopwordLanguage::French | StopwordLanguage::Italian) {
+            continue;
+        }
+        let list = StopwordList::bundled(language);
+        let word = list.words()[0];
+        assert!(list.contains(word) && !list.contains(&format!("{word}\u{2019}{word}")), "{language:?}");
+    }
+}

@@ -1,21 +1,22 @@
-MASKED	Passport No. ********* and passport ********* on file; driver license ********, DL: ****-****-****, licence number **********.
+MASKED	US passport no. ********* and passport ********* on file; driver license ********, DL: ****-****-****, licence number **********.
 
-MASK_ALL	Passport No. ######### and passport ######### on file; driver license ########, DL: ##############, licence number ##########.
+MASK_ALL	US passport no. ######### and passport ######### on file; driver license ########, DL: ##############, licence number ##########.
 
-REWRITE	pseudonymize	OK	Passport No. US-PASSPORT-1 and passport US-PASSPORT-2 on file; driver license US-DRIVERS-LICENCE-1, DL: US-DRIVERS-LICENCE-2, licence number US-DRIVERS-LICENCE-3.
+REWRITE	pseudonymize	OK	US passport no. US-PASSPORT-1 and passport PASSPORT-NUMBER-1 on file; driver license US-DRIVERS-LICENCE-1, DL: US-DRIVERS-LICENCE-2, licence number US-DRIVERS-LICENCE-3.
 
-LABEL	pseudonymize	13	22	13	26	US-PASSPORT-1
-LABEL	pseudonymize	36	45	40	53	US-PASSPORT-2
-LABEL	pseudonymize	70	78	78	98	US-DRIVERS-LICENCE-1
-LABEL	pseudonymize	84	98	104	124	US-DRIVERS-LICENCE-2
-LABEL	pseudonymize	115	125	141	161	US-DRIVERS-LICENCE-3
-REWRITE	hmac	OK	Passport No. US-PASSPORT-5ce76974cb7e2439 and passport US-PASSPORT-6d11769ad42a4450 on file; driver license US-DRIVERS-LICENCE-0998b2fe65bc06e7, DL: US-DRIVERS-LICENCE-fc7602552f8f248e, licence number US-DRIVERS-LICENCE-bbe14171a2547302.
+LABEL	pseudonymize	16	25	16	29	US-PASSPORT-1
+LABEL	pseudonymize	39	48	43	60	PASSPORT-NUMBER-1
+LABEL	pseudonymize	73	81	85	105	US-DRIVERS-LICENCE-1
+LABEL	pseudonymize	87	101	111	131	US-DRIVERS-LICENCE-2
+LABEL	pseudonymize	118	128	148	168	US-DRIVERS-LICENCE-3
+REWRITE	hmac	OK	US passport no. US-PASSPORT-5ce76974cb7e2439 and passport PASSPORT-NUMBER-67671a2a547d4eb4 on file; driver license US-DRIVERS-LICENCE-0998b2fe65bc06e7, DL: US-DRIVERS-LICENCE-fc7602552f8f248e, licence number US-DRIVERS-LICENCE-bbe14171a2547302.
 
-LABEL	hmac	13	22	13	41	US-PASSPORT-5ce76974cb7e2439
-LABEL	hmac	36	45	55	83	US-PASSPORT-6d11769ad42a4450
-LABEL	hmac	70	78	108	143	US-DRIVERS-LICENCE-0998b2fe65bc06e7
-LABEL	hmac	84	98	149	184	US-DRIVERS-LICENCE-fc7602552f8f248e
-LABEL	hmac	115	125	201	236	US-DRIVERS-LICENCE-bbe14171a2547302
+LABEL	hmac	16	25	16	44	US-PASSPORT-5ce76974cb7e2439
+LABEL	hmac	39	48	58	90	PASSPORT-NUMBER-67671a2a547d4eb4
+LABEL	hmac	73	81	115	150	US-DRIVERS-LICENCE-0998b2fe65bc06e7
+LABEL	hmac	87	101	156	191	US-DRIVERS-LICENCE-fc7602552f8f248e
+LABEL	hmac	118	128	208	243	US-DRIVERS-LICENCE-bbe14171a2547302
+AUDIT	passport-number	1	1	PASSPORT-NUMBER-67671a2a547d4eb4
 AUDIT	us-drivers-licence	3	3	US-DRIVERS-LICENCE-0998b2fe65bc06e7, US-DRIVERS-LICENCE-fc7602552f8f248e, US-DRIVERS-LICENCE-bbe14171a2547302
-AUDIT	us-passport	2	2	US-PASSPORT-5ce76974cb7e2439, US-PASSPORT-6d11769ad42a4450
-AUDIT_REPORT	us-drivers-licence: 3 mentions, 3 distinct [US-DRIVERS-LICENCE-0998b2fe65bc06e7, US-DRIVERS-LICENCE-fc7602552f8f248e, US-DRIVERS-LICENCE-bbe14171a2547302]\nus-passport: 2 mentions, 2 distinct [US-PASSPORT-5ce76974cb7e2439, US-PASSPORT-6d11769ad42a4450]
+AUDIT	us-passport	1	1	US-PASSPORT-5ce76974cb7e2439
+AUDIT_REPORT	passport-number: 1 mentions, 1 distinct [PASSPORT-NUMBER-67671a2a547d4eb4]\nus-drivers-licence: 3 mentions, 3 distinct [US-DRIVERS-LICENCE-0998b2fe65bc06e7, US-DRIVERS-LICENCE-fc7602552f8f248e, US-DRIVERS-LICENCE-bbe14171a2547302]\nus-passport: 1 mentions, 1 distinct [US-PASSPORT-5ce76974cb7e2439]

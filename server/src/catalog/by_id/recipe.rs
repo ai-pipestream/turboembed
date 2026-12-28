@@ -9,11 +9,10 @@
 //! the recipe pins the SHA-256 of every file it fetches, the weights among
 //! them, so another recipe or other weights never share a directory. It is
 //! made in a directory of its own beside it (`.partial.<pid>.<n>`, see
-//! `work.rs`), each pinned upstream file read from `--catalog-store`
-//! (`blobs/sha256/<hex>`) first when one is configured and the model's
-//! class allows redistribution, or fetched from its pinned address on a
-//! miss or bad blob (with the verified download kept in the store), checked
-//! against its pin, the bundle staged, referenced,
+//! `work.rs`), each pinned upstream file read from `--catalog-store` or
+//! the appropriate side of `--catalog-data` first when configured and
+//! the model's class allows redistribution. On a miss or bad blob the
+//! verified download is kept in the store. The bundle is staged, referenced,
 //! sealed and verified, and only then renamed into place whole. A start
 //! that finds the directory verifies it with the bundle tool's own check
 //! and fetches nothing.
@@ -184,6 +183,9 @@ fn fetch_file(
 }
 
 fn from_upstream(by: &ById<'_>, url: &str) -> Result<Vec<u8>, String> {
+    if let Some(data) = &by.catalog.data {
+        data.check_upstream()?;
+    }
     let cap = by.upstream_cap;
     let at: Url = url.parse()?;
     let bytes =

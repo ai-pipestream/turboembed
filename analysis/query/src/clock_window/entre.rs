@@ -16,7 +16,7 @@ fn is_day_ordinal(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let token = token_at(text, starts, ends, k);
     !token.eq_ignore_ascii_case("segundo")
         && with_lowercase(token, |w| !w.ends_with(['a', 's']))
-        && turbo_grammar::lang::es::is_ordinal_word(token)
+        && turbo_grammar::lang::es::is_ordinal_word(&crate::lang_model::compose_es_accents(token))
 }
 
 /// A day of the month in one token: digits, a number word through

@@ -131,6 +131,10 @@ pub enum TimexTime {
     Clock { hour: u8, minute: u8, second: u8, shown: Shown },
     /// `TMO`.
     Part(Part),
+    /// `T17:00:01.5`: an instant `seconds` after midnight and `milli`
+    /// thousandths of a second more, as a clock moved by a fraction of a
+    /// second names one. Its bounds are the whole second that holds it.
+    Fraction { seconds: u32, milli: u16 },
 }
 
 impl TimexTime {
@@ -141,6 +145,15 @@ impl TimexTime {
             minute: (seconds / 60 % 60) as u8,
             second: (seconds % 60) as u8,
             shown: Shown::Second,
+        }
+    }
+
+    /// A time `millis` after midnight: written to the second when it is
+    /// a whole one, with its fraction otherwise.
+    pub fn millis(millis: u32) -> TimexTime {
+        match (millis / 1000, (millis % 1000) as u16) {
+            (seconds, 0) => TimexTime::seconds(seconds),
+            (seconds, milli) => TimexTime::Fraction { seconds, milli },
         }
     }
 }
@@ -160,6 +173,10 @@ impl fmt::Display for TimexTime {
                 Ok(())
             }
             TimexTime::Part(p) => write!(f, "T{}", p.code()),
+            TimexTime::Fraction { seconds, milli } => {
+                let digits = format!("{milli:03}");
+                write!(f, "{}.{}", TimexTime::seconds(seconds), digits.trim_end_matches('0'))
+            }
         }
     }
 }
@@ -241,6 +258,9 @@ mod tests {
         assert_eq!(p(TimexDate::Weekday(1), clock(Shown::Second)), "XXXX-WXX-1T07:56:30");
         assert_eq!(p(TimexDate::year(2016), TimexTime::Part(Part::Evening)), "2016TEV");
         assert_eq!(TimexTime::seconds(41_400).to_string(), "T11:30:00");
+        assert_eq!(TimexTime::millis(61_201_500).to_string(), "T17:00:01.5");
+        assert_eq!(TimexTime::millis(61_201_050).to_string(), "T17:00:01.05");
+        assert_eq!(TimexTime::millis(61_201_000).to_string(), "T17:00:01");
     }
 
     #[test]

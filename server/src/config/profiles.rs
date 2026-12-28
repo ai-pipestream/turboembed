@@ -88,9 +88,11 @@ fn reserved(name: &str) -> bool {
 }
 
 /// The capabilities `required_bundles` may list: the ones the built-in
-/// profiles list, and a bundle head's `head.*` requirement.
+/// profiles list, the tasks of the query steps, and a bundle head's
+/// `head.*` requirement.
 fn known_requirement(r: &str) -> bool {
     matches!(r, "TASK_EMBED" | "embed.sparse" | crate::progressive::heads::ANY_HEAD)
+        || crate::progressive::is_query_requirement(r)
         || crate::progressive::heads::HeadStep::of_requirement(r).is_some()
 }
 
@@ -135,7 +137,7 @@ pub fn check_list(profiles: &[ProfileConfig]) -> Result<(), String> {
         for (i, r) in p.required_bundles.iter().enumerate() {
             if !known_requirement(r) {
                 return Err(here(format!(
-                    ".required_bundles[{i}]: unknown capability `{r}` (expected TASK_EMBED, embed.sparse, head.any or a head.* requirement)"
+                    ".required_bundles[{i}]: unknown capability `{r}` (expected TASK_EMBED, TASK_RERANK, TASK_EXTRACTIVE_QA, embed.sparse, head.any or a head.* requirement)"
                 )));
             }
             if p.required_bundles[..i].contains(r) {

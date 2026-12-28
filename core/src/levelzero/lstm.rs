@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use super::gpu::{self, Arg, Context, Fail, Kernel};
-use crate::status::{DEVICE_NOT_FOUND, DEVICE_UNAVAILABLE, Error, INVALID_ARGUMENT, Result};
+use crate::status::{DEVICE_NOT_FOUND, DEVICE_UNAVAILABLE, Error, INVALID_ARGUMENT, Result, UNSUPPORTED};
 
 const TILE: u32 = 16;
 
@@ -67,6 +67,9 @@ fn context(ordinal: u32) -> Result<Arc<Ctx>> {
         let message = format!("lstm: levelzero device {ordinal}: {} are listed", d.devices.len());
         return Err(Error::new(DEVICE_NOT_FOUND, message));
     };
+    if let Err(why) = &dev.block_io {
+        return Err(Error::new(UNSUPPORTED, why.clone()));
+    }
     let mut raw = std::ptr::null_mut();
     unsafe { gpu::create(d, dev, ordinal, None, std::ptr::null_mut(), &mut raw) }.map_err(error)?;
     let c = ManuallyDrop::new(unsafe { Box::from_raw(raw as *mut Context) });
@@ -104,11 +107,15 @@ fn injected() -> Result<()> {
 
 /// `r`, after waiting for what the queue holds when it is an error; a
 /// queue that cannot be waited for loses the context.
-fn settle<T>(ctx: &Ctx, q: &mut gpu::Queue, r: Result<T>) -> Result<T> {
-    if r.is_err() && ctx.c.sync(q).is_err() {
-        ctx.lost.store(true, Ordering::Relaxed);
+pub(super) fn settle_queue<T>(c: &gpu::Context, lost: &AtomicBool, q: &mut gpu::Queue, r: Result<T>) -> Result<T> {
+    if r.is_err() && c.sync(q).is_err() {
+        lost.store(true, Ordering::Relaxed);
     }
     r
+}
+
+fn settle<T>(ctx: &Ctx, q: &mut gpu::Queue, r: Result<T>) -> Result<T> {
+    settle_queue(&ctx.c, &ctx.lost, q, r)
 }
 
 /// Device memory of one context, freed with it.

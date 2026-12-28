@@ -85,7 +85,7 @@ impl VectorAnnotator {
         })();
         if let Err(e) = result {
             for slot in out.iter_mut().filter(|x| x.is_ok()) {
-                *slot = Err(fail(e.to_string()));
+                *slot = Err(crate::run_error(caller, &e));
             }
         }
         out

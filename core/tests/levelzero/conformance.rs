@@ -58,7 +58,7 @@ fn largest_shape_on(dir: &std::path::Path, gs: &Session, cs: &Session, floor: f6
 #[test]
 fn a_row_at_fastest_gives_the_same_bits_alone_and_among_others() {
     let _t = turn();
-    let Some(_) = gpu_device("a_row_at_fastest_gives_the_same_bits_alone_and_among_others") else { return };
+    let Some(_) = encoder_gpu("a_row_at_fastest_gives_the_same_bits_alone_and_among_others") else { return };
     let g = on_gpu(&tiny_bundle());
     turbo::levelzero::use_choices(Some("linear=own"));
     let s = Session::create(g.m, Some(&session_desc(0, 0, TURBO_PRECISION_FASTEST)));
@@ -95,7 +95,7 @@ fn a_row_at_fastest_gives_the_same_bits_alone_and_among_others() {
 #[test]
 fn a_full_batch_at_fastest_matches_the_cpu() {
     let _t = turn();
-    let Some(_) = gpu_device("a_full_batch_at_fastest_matches_the_cpu") else { return };
+    let Some(_) = encoder_gpu("a_full_batch_at_fastest_matches_the_cpu") else { return };
     let dir = tiny_bundle();
     let (g, c) = (on_gpu(&dir), Loaded::load(&dir).unwrap());
     let gs = Session::create(g.m, Some(&session_desc(0, 0, TURBO_PRECISION_FASTEST))).unwrap();
@@ -127,7 +127,7 @@ fn a_full_batch_at_fastest_matches_the_cpu() {
 #[test]
 fn each_linear_kernel_matches_the_cpu_and_is_reported() {
     let _t = turn();
-    let Some(_) = gpu_device("each_linear_kernel_matches_the_cpu_and_is_reported") else { return };
+    let Some(_) = encoder_gpu("each_linear_kernel_matches_the_cpu_and_is_reported") else { return };
     let dir = tiny_bundle();
     let (g, c) = (on_gpu(&dir), Loaded::load(&dir).unwrap());
     let cs = Session::create(c.m, None).unwrap();
@@ -176,10 +176,50 @@ fn each_linear_kernel_matches_the_cpu_and_is_reported() {
     assert_eq!(e.code, INVALID_ARGUMENT, "{e:?}");
 }
 
+/// A tuned session opens on a shared device, however small its tuning
+/// budget. Beside another session's runs a variant's times are often
+/// apart, and a budget of 2 ms leaves nothing to time it again with: the
+/// session then keeps the kernels it had and reports them as its default.
+/// Without oneDNN there is one path, and nothing is timed.
+#[test]
+fn a_tuned_session_opens_when_its_budget_runs_out() {
+    let _t = turn();
+    let Some(_) = encoder_gpu("a_tuned_session_opens_when_its_budget_runs_out") else { return };
+    let dir = tiny_bundle();
+    let (g, other) = (on_gpu(&dir), on_gpu(&dir));
+    let busy = Session::create(other.m, None).unwrap();
+    let i = busy.info();
+    let t = Tokens::new(&vec![vec![1; i.max_seq as usize]; i.max_batch as usize], 0);
+    let m = g.m as usize;
+    let opened = std::thread::scope(|scope| {
+        let tuned = scope.spawn(move || {
+            let open = |n: usize| {
+                let mut d = session_desc(0, 0, [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST][n % 2]);
+                (d.tuning, d.tuning_budget_ms) = (TURBO_AUTOTUNE_RETUNE, 2);
+                Session::create(m as *mut turbo_model, Some(&d)).map(|s| s.info())
+            };
+            (0..600).map(open).collect::<Vec<_>>()
+        });
+        while !tuned.is_finished() {
+            busy.write_tokens(&t.batch(), None).unwrap();
+            busy.run().unwrap();
+        }
+        tuned.join().unwrap()
+    });
+    let refused: Vec<_> = opened.iter().filter_map(|o| o.as_ref().err()).collect();
+    assert!(refused.is_empty(), "{} of {} sessions refused, the first: {:?}", refused.len(), opened.len(), refused[0]);
+    let lines: &[&str] =
+        if cfg!(feature = "levelzero-onednn") { &["linear=own;forced=", "linear=onednn;forced="] } else { &[""] };
+    for i in opened.iter().flatten() {
+        assert!([TURBO_TUNED_DEFAULT, TURBO_TUNED_MEASURED].contains(&i.tuned), "tuned {}", i.tuned);
+        assert!(lines.contains(&field(&i.choices).as_str()), "{}", field(&i.choices));
+    }
+}
+
 #[test]
 fn the_largest_shape_matches_the_cpu() {
     let _t = turn();
-    let Some(_) = gpu_device("the_largest_shape_matches_the_cpu") else { return };
+    let Some(_) = encoder_gpu("the_largest_shape_matches_the_cpu") else { return };
     largest_shape_matches_the_cpu(&tiny_bundle());
 }
 
@@ -188,7 +228,7 @@ fn the_largest_shape_matches_the_cpu() {
 fn the_largest_shape_of_a_real_bundle_matches_the_cpu() {
     let _t = turn();
     let dir = required_bundle();
-    let Some(_) = gpu_device("the_largest_shape_of_a_real_bundle_matches_the_cpu") else { return };
+    let Some(_) = encoder_gpu("the_largest_shape_of_a_real_bundle_matches_the_cpu") else { return };
     largest_shape_matches_the_cpu(&dir);
 }
 
@@ -204,7 +244,7 @@ fn reference_cases_match_upstream(dir: &std::path::Path) {
 #[test]
 fn the_reference_cases_match_upstream() {
     let _t = turn();
-    let Some(_) = gpu_device("the_reference_cases_match_upstream") else { return };
+    let Some(_) = encoder_gpu("the_reference_cases_match_upstream") else { return };
     reference_cases_match_upstream(&tiny_bundle());
 }
 
@@ -213,7 +253,7 @@ fn the_reference_cases_match_upstream() {
 fn the_reference_cases_of_a_real_bundle_match_upstream() {
     let _t = turn();
     let dir = required_bundle();
-    let Some(_) = gpu_device("the_reference_cases_of_a_real_bundle_match_upstream") else { return };
+    let Some(_) = encoder_gpu("the_reference_cases_of_a_real_bundle_match_upstream") else { return };
     reference_cases_match_upstream(&dir);
 }
 
@@ -226,7 +266,7 @@ fn the_reference_cases_of_a_real_bundle_match_upstream() {
 fn the_profile_of_a_real_bundle() {
     let _t = turn();
     let dir = required_bundle();
-    let Some(_) = gpu_device("the_profile_of_a_real_bundle") else { return };
+    let Some(_) = encoder_gpu("the_profile_of_a_real_bundle") else { return };
     // The log's lines, kept to check the profile names oneDNN's work.
     static LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     unsafe extern "C" fn say(_: *mut c_void, level: u32, m: turbo_text) {

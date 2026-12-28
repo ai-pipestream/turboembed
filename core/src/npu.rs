@@ -30,6 +30,17 @@ use crate::{
     TURBO_DEVICE_NPU, TURBO_DTYPE_F16, TURBO_PRECISION_EXACT, turbo_device_info, turbo_error, turbo_log_fn, write_str,
 };
 
+/// BERT QA sends segment 1 for context tokens. Check the selected graph
+/// before compilation, even when a cached native blob is available.
+pub(crate) fn check_bert_qa_inputs(xml: &[u8]) -> crate::status::Result<()> {
+    use crate::status::invalid;
+    let io = ir::interface(xml).map_err(|e| invalid(format!("qa: {e}")))?;
+    if !io.inputs.iter().any(|port| port.name == "token_type_ids") {
+        return Err(invalid("qa: the BERT NPU encoder requires a token_type_ids input for context tokens"));
+    }
+    Ok(())
+}
+
 pub static BACKEND: turbo_backend = turbo_backend {
     struct_size: size_of::<turbo_backend>() as u32,
     reserved: 0,

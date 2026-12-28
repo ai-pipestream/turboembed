@@ -54,11 +54,12 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
 /// decimal form does: the same comparisons and bounds, and either no
 /// filter or the decimal form's filters, the one holding the count
 /// running with its cue to the end of the query. That is one filter over
-/// the whole query, except in a range from another day by a fraction of a
-/// day: a fraction bounds no day range (#4007), so `de hoy a 1 y media
-/// semanas después de ayer` reads `hoy` on its own, as `de hoy a 1,5
+/// the whole query, including in a range from another day by a fraction
+/// of a week: a whole-hour fraction bounds the day range at its instant
+/// (#4555), so `de hoy a 1 y media semanas después de ayer` reads the
+/// full range to the end of the hour it lands in, as `de hoy a 1,5
 /// semanas después de ayer` does, while one and a half fortnights are
-/// three whole weeks and bound the range.
+/// three whole weeks and bound the range to the end of their day.
 #[test]
 fn a_count_and_a_half_before_a_cue_reads_as_its_decimal() {
     let mut failures = Vec::new();

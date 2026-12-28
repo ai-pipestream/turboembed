@@ -100,8 +100,10 @@ pub fn merge_shards(index_name: &str, raw: &[u8], mut read: impl FnMut(&str) -> 
     let shards = by_shard.keys().map(|shard_rel| read(shard_rel)).collect::<Result<Vec<_>>>()?;
 
     let mut merged: BTreeMap<String, Tensor<'_>> = BTreeMap::new();
+    let mut storages = 0u64;
     for ((shard_rel, wanted), bytes) in by_shard.iter().zip(&shards) {
-        let tensors = load_shard(shard_rel, bytes)?;
+        let (tensors, stored) = load_shard(shard_rel, bytes)?;
+        storages += stored;
         // A stale index paired with newer shards must not silently drop or
         // invent tensors: the shard holds exactly the names the index gives it.
         let unmapped: Vec<&String> = tensors.keys().filter(|name| !wanted.contains(name.as_str())).collect();
@@ -114,29 +116,21 @@ pub fn merge_shards(index_name: &str, raw: &[u8], mut read: impl FnMut(&str) -> 
         merged.extend(tensors);
     }
 
+    // `huggingface_hub` and `transformers` count each storage once, at its
+    // full size, however many keys read it (tied weights) or however little
+    // of it a key reads (a view); older writers counted every tensor's own
+    // bytes. Safetensors shards share no bytes, so for them both agree.
     if let Some(total) = index.metadata.and_then(|m| m.total_size) {
-        let (distinct, every) = counted_bytes(&merged);
-        if total != distinct && total != every {
-            let shared =
-                if distinct == every { String::new() } else { format!(" ({every} counting shared storage twice)") };
+        let every: u64 = merged.values().map(|t| t.data.len() as u64).sum();
+        if total != storages && total != every {
+            let own = if storages == every { String::new() } else { format!(" ({every} counting every tensor's own)") };
             return Err(format!(
-                "{index_name}: metadata total_size {total} does not match merged tensor bytes {distinct}{shared}"
+                "{index_name}: metadata total_size {total} does not match merged tensor bytes {storages}{own}"
             ));
         }
     }
 
     Ok(Merged { bytes: super::to_safetensors(&merged, |k| Some(k.to_owned())), tied: super::ties(&merged) })
-}
-
-/// The merged tensors' bytes counted two ways: each distinct slice once,
-/// as `huggingface_hub` and `transformers` write `total_size` (tied
-/// weights, two keys over one torch storage, borrow the same bytes and
-/// count once), and every tensor's own bytes, as older writers did.
-/// Safetensors shards never share bytes, so for them both agree.
-fn counted_bytes(merged: &BTreeMap<String, Tensor<'_>>) -> (u64, u64) {
-    let slices: BTreeSet<(usize, usize)> = merged.values().map(|t| (t.data.as_ptr() as usize, t.data.len())).collect();
-    let distinct = slices.iter().map(|&(_, len)| len as u64).sum();
-    (distinct, merged.values().map(|t| t.data.len() as u64).sum())
 }
 
 /// Reads `shard_rel` from `dir`. `check_rel` has already rejected `..`,
@@ -150,10 +144,11 @@ fn read_shard_bytes(dir: &Path, shard_rel: &str) -> Result<Vec<u8>> {
     fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Every tensor of one shard, a PyTorch zip or a safetensors file.
-fn load_shard<'a>(shard_rel: &str, bytes: &'a [u8]) -> Result<BTreeMap<String, Tensor<'a>>> {
+/// Every tensor of one shard, a PyTorch zip or a safetensors file, and the
+/// bytes of its storages, each once.
+fn load_shard<'a>(shard_rel: &str, bytes: &'a [u8]) -> Result<(BTreeMap<String, Tensor<'a>>, u64)> {
     if bytes.starts_with(b"PK\x03\x04") {
-        return super::read(bytes).map_err(|e| format!("{shard_rel}: {e}"));
+        return super::read_storages(bytes).map_err(|e| format!("{shard_rel}: {e}"));
     }
     if !shard_rel.ends_with(".safetensors") {
         return Err(format!("{shard_rel}: unsupported shard format (expected .safetensors or PyTorch zip)"));
@@ -170,5 +165,6 @@ fn load_shard<'a>(shard_rel: &str, bytes: &'a [u8]) -> Result<BTreeMap<String, T
         let shape = shape.map_err(|_| format!("{shard_rel}: tensor {name:?} has a dimension past usize"))?;
         out.insert(name.to_owned(), Tensor { dtype: entry.dtype, shape, data: entry.data });
     }
-    Ok(out)
+    let stored = out.values().map(|t| t.data.len() as u64).sum();
+    Ok((out, stored))
 }

@@ -24,7 +24,7 @@ pub struct Models {
     pub relations: Option<(std::sync::Arc<turbo_relation::Gliner2Relations>, ZeroShotRelationConfig)>,
 }
 
-/// [`compile_analyzer`] with the model steps resolved against `models`: the
+/// [`super::compile_analyzer`] with the model steps resolved against `models`: the
 /// in-process form of a served request that names a GLiNER and a GLiNER2
 /// package. A model step without its model, or a model without its step,
 /// is refused as the served request refuses it.

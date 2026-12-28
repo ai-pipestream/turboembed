@@ -41,7 +41,10 @@ impl Annotator for Gliner2Relations {
             }
         }
         let prompt = super::prompt::build_words(&self.tokenizer, &self.specials, text, &labels, words);
-        let pass = self.pass_prompt(prompt).map_err(|e| fail(e.to_string()))?;
+        let pass = self.pass_prompt(prompt).map_err(|e| match e {
+            crate::RelationError::Busy(_) => Error::Busy { annotator: Self::ID },
+            e => fail(e.to_string()),
+        })?;
         let extracted = super::decode(&pass, self.config.threshold).map_err(|e| fail(e.to_string()))?;
         let len = view.text().len();
         let clip = |found: super::Found| {

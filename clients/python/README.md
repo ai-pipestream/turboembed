@@ -1,7 +1,7 @@
 # Python clients
 
-Two wheels, both built from this directory by `build_wheel.py` and
-attached to every release (docs/release.md):
+Two wheels, both built from this directory by `build_wheel.py`,
+attached to every release and uploaded to PyPI (docs/release.md):
 
 - `turboembed`: the client library. Typed calls for embeddings,
   reranking and document analysis over the `turbo-kserve` gRPC API, with
@@ -17,7 +17,14 @@ gRPC.
 
 ## Install
 
-Take both wheels from the release the server runs, and install them
+Install the version of the server you call from PyPI; it brings the
+stub wheel of the same version with it:
+
+```sh
+pip install turboembed==<version>
+```
+
+Or take both wheels from the release's assets and install them
 together:
 
 ```sh

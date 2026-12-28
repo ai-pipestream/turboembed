@@ -239,13 +239,13 @@ async fn startup_gates_non_commercial_glirel_packages_on_catalog_and_catalog_use
     assert!(kserve.server_ready(ServerReadyRequest {}).await.unwrap().into_inner().ready);
     accepted.stop().await;
 
-    // 6. CLI config validation: --catalog-user needs --catalog-dir.
+    // 6. Without a catalog or a zoo home there is no acceptance file.
     let cli_err = config::Args::parse_with(
         ["--listen", "127.0.0.1:0", "--admin", "--catalog-user", "alice"].map(String::from),
         |_| None,
     )
     .unwrap_err();
-    assert!(cli_err.contains("--catalog-user needs --catalog-dir"), "{cli_err}");
+    assert!(cli_err.contains("--catalog-user needs --catalog-dir or a zoo home"), "{cli_err}");
 }
 
 #[tokio::test]
@@ -393,16 +393,17 @@ async fn startup_accept_terms_composes_with_catalog_user_for_glirel_and_bundles(
     assert_eq!(parsed.catalog_user.as_deref(), Some("alice"));
 }
 
-/// The binary's start with `args`, `$USER` set to `user` and no
-/// `--catalog-user`: the stderr up to its ready line, and whether it got
-/// there (a load refusal exits before it).
+/// The binary's start with `args`, `$USER` set to `user` and an isolated
+/// zoo home: stderr up to the ready line and whether it got there.
 #[cfg(unix)]
-fn start_as(user: &str, args: &[&str]) -> (bool, String) {
+fn start_as(user: &str, home: &std::path::Path, args: &[&str]) -> (bool, String) {
     use std::io::{BufRead, BufReader};
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_turbo-kserve"))
         .args(["--listen", "127.0.0.1:0"])
         .args(args)
         .env("USER", user)
+        .env("TURBO_ZOO_HOME", home)
+        .env_remove("TURBO_KSERVE_CATALOG_DIR")
         .env_remove("USERNAME")
         .env_remove("TURBO_KSERVE_CATALOG_USER")
         .stderr(std::process::Stdio::piped())
@@ -443,11 +444,18 @@ fn the_start_user_defaults_to_user_for_the_load_gate_as_for_by_id() {
     let model = format!("bundle={},device=cpu,sessions=1", nc_pkg.display());
     let args = ["--catalog-dir", home.to_str().unwrap(), "--model", &model];
 
-    let (ready, said) = start_as("alice", &args);
+    let (ready, said) = start_as("alice", &home, &args);
     assert!(ready, "alice accepted CC-BY-NC-SA-4.0, so the start serves: {said}");
-    let (ready, said) = start_as("bob", &args);
+    let (ready, said) = start_as("bob", &home, &args);
     assert!(!ready, "bob did not accept it: {said}");
     assert!(said.contains("bob has not accepted it"), "{said}");
+
+    // With only the zoo home, the explicit user overrides the process
+    // user in both directions. Choosing a user never accepts terms.
+    let (ready, said) = start_as("bob", &home, &["--model", &model, "--catalog-user", "alice"]);
+    assert!(ready, "the zoo home records alice's acceptance: {said}");
+    let (ready, said) = start_as("alice", &home, &["--model", &model, "--catalog-user", "bob"]);
+    assert!(!ready && said.contains("bob has not accepted it"), "{said}");
 }
 
 /// A licence whose terms have no single address (`LicenseRef-RestrictedPublic`,

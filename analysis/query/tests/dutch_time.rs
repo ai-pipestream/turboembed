@@ -268,3 +268,85 @@ fn dutch_vanaf_accepts_an_opening_hour_or_an_hour_range() {
         assert_eq!(time.duration_ms, Some(7_200_000));
     }
 }
+
+/// A glyph glued to a priced whole before a Dutch unit reads as the bare
+/// glued form does: the whole 5.5-unit shift, in both query APIs. A
+/// spaced glyph after a price keeps its split reading instead.
+#[test]
+fn dutch_glued_fraction_after_a_price_sign_reads_the_whole_shift() {
+    use turbo_query::{FilterKind, QueryAnalysisProfile};
+    let reference = Date::new(2026, 7, 14).unwrap();
+    let plan_api =
+        OnePassQueryAnalyzer::builder().with_default_language("nl").with_reference_date(reference).build().unwrap();
+    let profile_api =
+        QueryAnalysisProfile::builder().with_default_language("nl").with_reference_date(reference).build().unwrap();
+    let local = |s: &str| DateTime::parse(s).unwrap().local_seconds();
+    let uur = (Some(local("2026-07-13T18:30:00")), Some(local("2026-07-13T19:30:00")));
+    let dag = (Some(local("2026-07-08T12:00:00")), Some(local("2026-07-08T13:00:00")));
+    for (query, surface, value, bounds) in [
+        ("5½ uur geleden", "5½ uur geleden", "2026-07-13T18:30:00", uur),
+        ("€5½ uur geleden", "5½ uur geleden", "2026-07-13T18:30:00", uur),
+        ("$5½ uur geleden", "5½ uur geleden", "2026-07-13T18:30:00", uur),
+        ("5½ dag geleden", "5½ dag geleden", "2026-07-08T12:00:00", dag),
+        ("€5½ dag geleden", "5½ dag geleden", "2026-07-08T12:00:00", dag),
+        ("€5½ dagen geleden", "5½ dagen geleden", "2026-07-08T12:00:00", dag),
+        (
+            "€5½ minuten geleden",
+            "5½ minuten geleden",
+            "2026-07-13T23:54:30",
+            (Some(local("2026-07-13T23:54:30")), Some(local("2026-07-13T23:55:30"))),
+        ),
+        (
+            "5½ weken geleden",
+            "5½ weken geleden",
+            "2026-06-05T12:00:00",
+            (Some(local("2026-06-05T12:00:00")), Some(local("2026-06-05T13:00:00"))),
+        ),
+        (
+            "$5½ weken geleden",
+            "5½ weken geleden",
+            "2026-06-05T12:00:00",
+            (Some(local("2026-06-05T12:00:00")), Some(local("2026-06-05T13:00:00"))),
+        ),
+    ] {
+        let plan = plan_api.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("plan {query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("plan {query}: {filter:?}") };
+        assert_eq!(filter.surface, surface, "plan {query}");
+        assert_eq!(time.value_text, value, "plan {query}");
+        assert_eq!((time.start_epoch_seconds, time.end_epoch_seconds), bounds, "plan {query}");
+        assert_eq!(plan.free_text, "", "plan {query}");
+        let analysis = profile_api.analyze(query).unwrap();
+        let [filter] = analysis.filters.as_slice() else { panic!("profile {query}: {:?}", analysis.filters) };
+        let FilterKind::Temporal(time) = &filter.kind else { panic!("profile {query}: {filter:?}") };
+        assert_eq!((filter.surface.as_str(), time.value_text.as_str()), (surface, value), "profile {query}");
+        assert_eq!(analysis.free_text, "", "profile {query}");
+    }
+    for query in ["5½ uur", "€5½ uur"] {
+        let plan = plan_api.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("plan {query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("plan {query}: {filter:?}") };
+        assert_eq!((filter.surface.as_str(), time.value_text.as_str()), ("5½ uur", "PT5.5H"), "plan {query}");
+        assert_eq!(time.duration_ms, Some(19_800_000), "plan {query}");
+        let analysis = profile_api.analyze(query).unwrap();
+        let [filter] = analysis.filters.as_slice() else { panic!("profile {query}: {:?}", analysis.filters) };
+        let FilterKind::Temporal(time) = &filter.kind else { panic!("profile {query}: {filter:?}") };
+        assert_eq!((filter.surface.as_str(), time.value_text.as_str()), ("5½ uur", "PT5.5H"), "profile {query}");
+    }
+    // Spaced controls: the price is closed before a separate fraction.
+    for (query, surface, value) in [
+        ("€5 ½ uur geleden", "½ uur geleden", "2026-07-13T23:30:00"),
+        ("€5 ½ dag geleden", "½ dag geleden", "2026-07-13T12:00:00"),
+    ] {
+        let plan = plan_api.analyze(query).unwrap();
+        let [price, shift] = plan.filters.as_slice() else { panic!("plan {query}: {:?}", plan.filters) };
+        assert!(matches!(price.payload, StructuredFilterPayload::Money { amount_f64: 5.0, .. }), "plan {query}");
+        let StructuredFilterPayload::Temporal(time) = &shift.payload else { panic!("plan {query}: {shift:?}") };
+        assert_eq!((shift.surface.as_str(), time.value_text.as_str()), (surface, value), "plan {query}");
+        assert_eq!(plan.free_text, "", "plan {query}");
+        let analysis = profile_api.analyze(query).unwrap();
+        assert_eq!(analysis.filters.len(), 2, "profile {query}: {:?}", analysis.filters);
+        assert!(matches!(analysis.filters[0].kind, FilterKind::Money(_)), "profile {query}");
+        assert_eq!(analysis.free_text, "", "profile {query}");
+    }
+}

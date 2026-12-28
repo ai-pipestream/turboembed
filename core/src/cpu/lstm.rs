@@ -14,9 +14,15 @@
 //!
 //! Each output is one chain of products and gates over its own sequence's
 //! rows, so a sequence's states do not depend on the others in the batch.
+//! That is what lets a run spread over threads and give the same bits on
+//! any number of them: a task is one direction over some of the
+//! sequences. The threads are the process's, one run's at a time: a run
+//! that finds them taken, or too small to gain, stays on its caller's.
 
-use super::kernels::{Matrix, Mode};
-use crate::head::{sigmoid, tanh};
+use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
+
+use super::kernels::{Isa, Matrix, Mode, lstm_gates};
+use super::pool::{Pool, SPIN_BATCH};
 use crate::status::{Error, INVALID_ARGUMENT, INVALID_SHAPE, OUT_OF_MEMORY, Result, invalid};
 
 /// One direction's recurrent weights and its place in the stacked input
@@ -35,6 +41,9 @@ pub struct Lstm {
     projection: Matrix,
     bias: Vec<f32>,
     directions: Vec<Direction>,
+    isa: Isa,
+    /// The threads a run may use, its caller's among them.
+    threads: usize,
 }
 
 /// One direction's weights as an upstream LSTM holds them: W
@@ -55,13 +64,51 @@ pub struct Weights<'a> {
 pub struct Work {
     /// [rows, directions * 4 * hidden] input projections.
     projected: Vec<f32>,
-    /// [batch, 4 * hidden] recurrent products of one step.
-    step: Vec<f32>,
-    /// [batch, hidden] each sequence's state and cell, in batch order.
-    state: Vec<f32>,
-    cell: Vec<f32>,
+    /// [directions * batch, 6 * hidden] what the tasks compute in: for a
+    /// task of n sequences, the recurrent products of one step [n, 4 *
+    /// hidden], then their states and their cells [n, hidden].
+    scratch: Vec<f32>,
     /// Each sequence's first row.
     starts: Vec<usize>,
+    /// The sequences of each part of the batch: part p holds those from
+    /// parts[p] up to parts[p + 1].
+    parts: Vec<usize>,
+}
+
+/// A task's work below which another thread costs more than it saves, in
+/// the units of `Lstm::row_work`: tens of microseconds.
+const TASK_WORK: usize = 1 << 21;
+
+/// The sequences a part has at least, unless the batch has fewer: the
+/// recurrent product computes several rows in the time of one.
+const PART_SEQUENCES: usize = 4;
+
+/// Where a refused value was found, in the order one thread meets them:
+/// its direction, step and sequence.
+type At = (usize, usize, usize);
+
+/// The output rows and `Work::scratch`: a task writes its own direction's
+/// columns of its own sequences' rows, and its own scratch rows.
+struct Out {
+    rows: *mut f32,
+    scratch: *mut f32,
+}
+
+// SAFETY: each float behind the pointers is written by one task only
+// (Lstm::recur), and a task runs on one thread (Pool::run).
+unsafe impl Sync for Out {}
+
+/// The process's threads for these runs, made by the first run that needs
+/// them; None while another run has them.
+fn pool(threads: usize) -> Option<MutexGuard<'static, Pool>> {
+    static POOL: OnceLock<Mutex<Pool>> = OnceLock::new();
+    match POOL.get_or_init(|| Mutex::new(Pool::with_spin(threads, SPIN_BATCH))).try_lock() {
+        Ok(pool) => Some(pool),
+        // A pool is between jobs whenever a caller can panic: a panic in
+        // a job aborts the process.
+        Err(TryLockError::Poisoned(pool)) => Some(pool.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
 }
 
 /// A run refused for what the caller passed; the weights are not at fault.
@@ -85,7 +132,9 @@ fn grow(v: &mut Vec<f32>, n: usize) -> Result<&mut [f32]> {
 
 impl Lstm {
     /// The directions in `dirs`, over inputs `input` wide with states
-    /// `hidden` wide. Every weight must be finite and of its shape.
+    /// `hidden` wide. Every weight must be finite and of its shape. Its
+    /// runs use up to TURBO_CPU_THREADS threads, or one per processor when
+    /// that is not set; a value it cannot be is refused.
     pub fn new(input: usize, hidden: usize, dirs: &[Weights<'_>]) -> Result<Lstm> {
         let gates = hidden.checked_mul(4).filter(|_| input > 0 && hidden > 0);
         let Some(gates) = gates else {
@@ -117,7 +166,9 @@ impl Lstm {
                 .push(Direction { reverse: d.reverse, recurrent: Matrix::from_rows(&[d.u], hidden).map_err(oom)? });
         }
         let bias = dirs.iter().flat_map(|d| d.b.iter().copied()).collect();
-        Ok(Lstm { input, hidden, projection, bias, directions })
+        let threads = super::threads(0, std::env::var("TURBO_CPU_THREADS").ok().as_deref())
+            .map_err(|r| Error::new(r.code, r.message))?;
+        Ok(Lstm { input, hidden, projection, bias, directions, isa: Isa::detect(), threads })
     }
 
     pub fn input(&self) -> usize {
@@ -150,6 +201,17 @@ impl Lstm {
     /// size, with INVALID_SHAPE; a workspace that cannot grow, with
     /// OUT_OF_MEMORY.
     pub fn run(&self, x: &[f32], lengths: &[usize], out: &mut [f32], w: &mut Work) -> Result<()> {
+        self.run_on(self.workers(lengths).as_deref_mut(), x, lengths, out, w)
+    }
+
+    fn run_on(
+        &self,
+        mut pool: Option<&mut Pool>,
+        x: &[f32],
+        lengths: &[usize],
+        out: &mut [f32],
+        w: &mut Work,
+    ) -> Result<()> {
         let rows = self.rows(lengths, out)?;
         if Some(x.len()) != rows.checked_mul(self.input) {
             let message = format!("lstm: {} input values for {rows} rows of {}", x.len(), self.input);
@@ -164,9 +226,9 @@ impl Lstm {
         let dg = self.projected_width();
         let mut projected = std::mem::take(&mut w.projected);
         let result = grow(&mut projected, rows * dg).and_then(|p| {
-            self.projection.apply(x, self.input, rows, Some(&self.bias), p, dg, Mode::Plain);
+            self.projection.apply_on(pool.as_deref_mut(), x, self.input, rows, Some(&self.bias), p, dg, Mode::Plain);
             let p = &*p;
-            self.recur(|r| &p[r * dg..][..dg], lengths, out, w)
+            self.recur(pool, |r| &p[r * dg..][..dg], lengths, out, w)
         });
         w.projected = projected;
         result
@@ -194,6 +256,18 @@ impl Lstm {
         out: &mut [f32],
         w: &mut Work,
     ) -> Result<()> {
+        self.run_gathered_on(self.workers(lengths).as_deref_mut(), table, index, lengths, out, w)
+    }
+
+    fn run_gathered_on(
+        &self,
+        pool: Option<&mut Pool>,
+        table: &[f32],
+        index: &[usize],
+        lengths: &[usize],
+        out: &mut [f32],
+        w: &mut Work,
+    ) -> Result<()> {
         let (rows, pw) = (self.rows(lengths, out)?, self.projected_width());
         let distinct = table.len() / pw;
         if !table.len().is_multiple_of(pw) || index.len() != rows || index.iter().any(|&i| i >= distinct) {
@@ -207,7 +281,7 @@ impl Lstm {
         if rows == 0 {
             return Ok(());
         }
-        self.recur(|r| &table[index[r] * pw..][..pw], lengths, out, w)
+        self.recur(pool, |r| &table[index[r] * pw..][..pw], lengths, out, w)
     }
 
     /// The rows of `lengths`, checked, and `out` checked against them.
@@ -224,62 +298,148 @@ impl Lstm {
         Ok(rows)
     }
 
+    /// What a row costs in one direction: its multiply-adds, and its gates
+    /// at what they cost beside those.
+    fn row_work(&self) -> usize {
+        (4 * self.hidden).saturating_mul(self.hidden + 32)
+    }
+
+    /// The threads for a run over `lengths` (not checked yet), when it is
+    /// large enough for two and no other run has them.
+    fn workers(&self, lengths: &[usize]) -> Option<MutexGuard<'static, Pool>> {
+        let rows = lengths.iter().fold(0usize, |a, &n| a.saturating_add(n));
+        let work = rows.saturating_mul(self.row_work()).saturating_mul(self.directions.len());
+        let tasks = self.directions.len().max(lengths.len().div_ceil(PART_SEQUENCES));
+        (self.threads > 1 && tasks > 1 && work >= 2 * TASK_WORK).then(|| pool(self.threads)).flatten()
+    }
+
+    /// Splits the sequences of `lengths`, `rows` in all, into `parts`:
+    /// consecutive runs of sequences, so each is sorted as the batch is,
+    /// of about as many rows each.
+    fn split(&self, threads: usize, lengths: &[usize], rows: usize, parts: &mut Vec<usize>) {
+        let most = if threads > 1 { (2 * threads).div_ceil(self.directions.len()) } else { 1 };
+        let gain = rows.saturating_mul(self.row_work()) / TASK_WORK;
+        let count = gain.min(most).min(lengths.len().div_ceil(PART_SEQUENCES)).max(1);
+        parts.clear();
+        parts.push(0);
+        let mut before = 0;
+        for (s, &n) in lengths.iter().enumerate() {
+            // `before` rows lie ahead of sequence s: a part ends there
+            // once it and the parts ahead of it have their share.
+            let (first, p) = (parts[parts.len() - 1], parts.len());
+            if p < count && s - first >= PART_SEQUENCES && before as u128 * count as u128 >= rows as u128 * p as u128 {
+                parts.push(s);
+            }
+            before += n;
+        }
+        parts.push(lengths.len());
+    }
+
     /// The recurrences over checked, nonempty `lengths`; `projected(r)` is
-    /// row r's projections of every direction.
+    /// row r's projections of every direction. A task is one direction
+    /// over one part of the batch.
     fn recur<'a>(
         &self,
-        projected: impl Fn(usize) -> &'a [f32],
+        pool: Option<&mut Pool>,
+        projected: impl Fn(usize) -> &'a [f32] + Sync,
         lengths: &[usize],
         out: &mut [f32],
         w: &mut Work,
     ) -> Result<()> {
-        let (h, g) = (self.hidden, 4 * self.hidden);
-        let batch = lengths.len();
+        let (batch, directions) = (lengths.len(), self.directions.len());
         w.starts.clear();
         w.starts.extend(lengths.iter().scan(0, |a, &n| Some(std::mem::replace(a, *a + n))));
-        grow(&mut w.step, batch * g)?;
-        grow(&mut w.state, batch * h)?;
-        grow(&mut w.cell, batch * h)?;
-        let width = self.width();
-        for (k, d) in self.directions.iter().enumerate() {
-            w.state[..batch * h].fill(0.0);
-            w.cell[..batch * h].fill(0.0);
-            let mut active = batch;
-            for t in 0..lengths[0] {
-                while lengths[active - 1] <= t {
-                    active -= 1;
+        let rows = w.starts[batch - 1] + lengths[batch - 1];
+        self.split(pool.as_ref().map_or(1, |p| p.threads()), lengths, rows, &mut w.parts);
+        let scratch = grow(&mut w.scratch, directions * batch * 6 * self.hidden)?;
+        let to = Out { rows: out.as_mut_ptr(), scratch: scratch.as_mut_ptr() };
+        let (starts, parts) = (&w.starts[..], &w.parts[..]);
+        let refused: Mutex<Option<(At, Error)>> = Mutex::new(None);
+        let task = |n: usize, _: usize| {
+            let (k, p) = (n / (parts.len() - 1), n % (parts.len() - 1));
+            // SAFETY: `to` holds what this function borrowed mutably, and
+            // no other task has this direction and part.
+            let done = unsafe { self.part(k, parts[p]..parts[p + 1], &projected, lengths, starts, &to) };
+            if let Err((at, e)) = done {
+                let mut first = refused.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                // The refusal one thread would meet first, on any number.
+                if first.as_ref().is_none_or(|(held, _)| at < *held) {
+                    *first = Some((at, e));
                 }
-                let at = |s: usize| {
-                    let (start, n) = (w.starts[s], lengths[s]);
-                    start + if d.reverse { n - 1 - t } else { t }
-                };
-                // Each step's gates: the input projection, plus the
-                // recurrent product added onto it after the first step.
-                for s in 0..active {
-                    w.step[s * g..][..g].copy_from_slice(&projected(at(s))[k * g..][..g]);
+            }
+        };
+        let tasks = directions * (parts.len() - 1);
+        match pool {
+            Some(pool) => pool.run(tasks, &task),
+            None => (0..tasks).for_each(|n| task(n, 0)),
+        }
+        match refused.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
+            Some((_, e)) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// Direction `k` over the sequences `part` of the batch.
+    ///
+    /// # Safety
+    /// `to.rows` is valid for the batch's rows of `width` floats and
+    /// `to.scratch` for [directions * batch, 6 * hidden]; nothing else
+    /// reads or writes direction k's columns of the part's rows, or
+    /// scratch rows k * batch + part, meanwhile.
+    unsafe fn part<'a>(
+        &self,
+        k: usize,
+        part: std::ops::Range<usize>,
+        projected: &impl Fn(usize) -> &'a [f32],
+        lengths: &[usize],
+        starts: &[usize],
+        to: &Out,
+    ) -> std::result::Result<(), (At, Error)> {
+        let (h, g, width, d) = (self.hidden, 4 * self.hidden, self.width(), &self.directions[k]);
+        let (n, first) = (part.len(), part.start);
+        // SAFETY: the caller's scratch rows of this direction and part.
+        let scratch =
+            unsafe { std::slice::from_raw_parts_mut(to.scratch.add((k * lengths.len() + first) * 6 * h), n * 6 * h) };
+        let (step, states) = scratch.split_at_mut(n * g);
+        states.fill(0.0);
+        let (state, cell) = states.split_at_mut(n * h);
+        let (lengths, starts) = (&lengths[part.clone()], &starts[part]);
+        let mut active = n;
+        for t in 0..lengths[0] {
+            while lengths[active - 1] <= t {
+                active -= 1;
+            }
+            let at = |s: usize| starts[s] + if d.reverse { lengths[s] - 1 - t } else { t };
+            // Each step's gates: the input projection, plus the recurrent
+            // product added onto it after the first step.
+            for s in 0..active {
+                step[s * g..][..g].copy_from_slice(&projected(at(s))[k * g..][..g]);
+            }
+            if t > 0 {
+                d.recurrent.apply(state, h, active, None, step, g, Mode::Residual);
+            }
+            for s in 0..active {
+                let refuse =
+                    |what| ((k, t, first + s), argument(format!("lstm: {what} is not finite at row {}", at(s))));
+                let sums = &step[s * g..][..g];
+                // A gate past f32's range would saturate to a finite
+                // state; refuse it as a non-finite state is refused.
+                if !finite(sums) {
+                    return Err(refuse("a gate"));
                 }
-                if t > 0 {
-                    d.recurrent.apply(&w.state, h, active, None, &mut w.step, g, Mode::Residual);
+                let (state, cell) = (&mut state[s * h..][..h], &mut cell[s * h..][..h]);
+                lstm_gates(self.isa, sums, state, cell);
+                if !finite(state) {
+                    return Err(refuse("a state"));
                 }
-                for s in 0..active {
-                    let gs = &w.step[s * g..][..g];
-                    // A gate past f32's range would saturate to a finite
-                    // state; refuse it as a non-finite state is refused.
-                    if !finite(gs) {
-                        return Err(argument(format!("lstm: a gate is not finite at row {}", at(s))));
-                    }
-                    let (state, cell) = (&mut w.state[s * h..][..h], &mut w.cell[s * h..][..h]);
-                    for j in 0..h {
-                        let c = sigmoid(gs[h + j]) * cell[j] + sigmoid(gs[j]) * tanh(gs[2 * h + j]);
-                        (cell[j], state[j]) = (c, sigmoid(gs[3 * h + j]) * tanh(c));
-                    }
-                    if !finite(state) {
-                        return Err(argument(format!("lstm: a state is not finite at row {}", at(s))));
-                    }
-                    out[at(s) * width + k * h..][..h].copy_from_slice(state);
-                }
+                // SAFETY: this direction's columns of a row of this part.
+                unsafe { to.rows.add(at(s) * width + k * h).copy_from_nonoverlapping(state.as_ptr(), h) };
             }
         }
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "lstm_tests.rs"]
+mod tests;

@@ -112,8 +112,8 @@ us-identifiers-memos	1834	1874	url	https://portal.example.com/vendors?id=42
 us-identifiers-memos	1898	1935	url	http://status.example.org:8080/health
 us-identifiers-memos	1958	1978	url	www.example.net/help
 us-identifiers-memos	1983	2019	url	HTTPS://Docs.Example.com/Guide#intro
-us-identifiers-memos	2215	2224	us-passport	X38194027
-us-identifiers-memos	2263	2272	us-passport	538194027
+us-identifiers-memos	2215	2224	passport-number	X38194027
+us-identifiers-memos	2263	2272	passport-number	538194027
 us-identifiers-memos	2378	2386	us-drivers-licence	D7302146
 us-identifiers-memos	2398	2412	us-drivers-licence	4813-2069-5527
 us-identifiers-memos	2490	2495	us-zip	62704

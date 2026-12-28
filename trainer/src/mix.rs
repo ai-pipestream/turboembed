@@ -250,7 +250,9 @@ impl Model for MixTagger<f32> {
     fn score(&self, dev: &[MixExample]) -> Result<f64> {
         let mixed = mixed(self, dev)?;
         match self.tagger.spec().kind {
-            HeadKind::SentenceBoundary => fit::score_boundary(&self.tagger.to_boundary()?, &mixed),
+            HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 => {
+                fit::score_boundary(&self.tagger.to_boundary()?, &mixed)
+            }
             HeadKind::TokenSplit => fit::score_split(&self.tagger.to_splitter()?, &mixed),
             _ => fit::score(&self.tagger.to_token_tagger()?, &mixed),
         }

@@ -113,7 +113,7 @@ impl Runtime {
         once_with(cell, Runtime::create)
     }
 
-    #[cfg(all(test, feature = "npu"))]
+    #[cfg(test)]
     pub(crate) unsafe fn with_test_backends(backends: &[&'static turbo::backend::turbo_backend]) -> Result<Runtime> {
         let rt = unsafe { turbo::runtime_with_test_backends(backends) }
             .map_err(|e| Failure::new(e.code, e.field, e.message))?;

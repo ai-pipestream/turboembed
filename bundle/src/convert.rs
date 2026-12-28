@@ -10,7 +10,9 @@
 //!   `produced_by.inputs` names;
 //! - the raw weights as safetensors, from an upstream PyTorch checkpoint
 //!   (`pytorch_model.bin`) for a model that ships no safetensors file, in
-//!   the reference container: every tensor as stored, and nothing else;
+//!   the reference container: every tensor as stored, a tied key with its
+//!   own bytes, and nothing else but the tied aliases the recipe leaves
+//!   out;
 //! - a static-shape OpenVINO IR (two files, the xml then its weights)
 //!   from the upstream F32 export, for the npu backend, in the reference
 //!   container: the Intel NPU driver's compiler builds the graph from it
@@ -20,12 +22,13 @@
 //! files or the checkpoint; it loads the HEF, the IR and the safetensors.
 //! In the recipe an F16 file's and an IR's `produced_by` names only
 //! `from`, with optional `calibration` for an embeddings IR. A HEF names `from`,
-//! `container` and `inputs`, and may name `compiler_optimization` and
-//! `a16`, and
-//! the weights' names `upstream` (the checkpoint's upstream path, fetched
-//! and not carried) and may name `dtype` and `container`. The rest comes
-//! from the run: what the container reports, the container itself, the
-//! files and settings, and whether a second run gave the same bytes.
+//! `container` and `inputs`, and may name `compiler_optimization`, `a16`
+//! and `outliers`, and the weights' names `upstream` (the checkpoint's
+//! upstream path, fetched and not carried) and may name `dtype`,
+//! `container` and `tied_left_out` (tied aliases the bundle never reads,
+//! left out). The rest comes from the run: what the container reports, the
+//! container itself, the files and settings, and whether a second run gave
+//! the same bytes.
 
 use std::fs;
 use std::path::Path;
@@ -126,19 +129,19 @@ pub fn conversions(recipe: &Recipe) -> Result<Vec<Conversion>> {
         keys.sort_unstable();
         let (hef, weights) = (a["format"] == "FORMAT_HEF", a["format"] == "FORMAT_SAFETENSORS");
         if hef {
-            keys.retain(|k| *k != "compiler_optimization" && *k != "a16");
+            keys.retain(|k| !["compiler_optimization", "a16", "outliers"].contains(k));
         } else if a["format"] == "FORMAT_OPENVINO_IR" && a["graph_input"] == "INPUT_EMBEDDINGS" {
             keys.retain(|k| *k != "calibration");
         } else if weights {
-            keys.retain(|k| *k != "dtype" && *k != "container");
+            keys.retain(|k| !["dtype", "container", "tied_left_out"].contains(k));
         }
         let (named, names) = if hef {
             (
                 &["container", "from", "inputs"][..],
-                "from, container and inputs, and optionally compiler_optimization and a16",
+                "from, container and inputs, and optionally compiler_optimization, a16 and outliers",
             )
         } else if weights {
-            (&["upstream"][..], "upstream, and optionally dtype and container")
+            (&["upstream"][..], "upstream, and optionally dtype, container and tied_left_out")
         } else {
             (&["from"][..], "only from")
         };
@@ -219,13 +222,18 @@ fn weights_conversion(recipe: &Recipe, a: &Value, name: &str, pb: &Value) -> Res
             Some(c.to_owned())
         }
     };
-    let args = match pb.get("dtype") {
+    let mut args = match pb.get("dtype") {
         None => Vec::new(),
         Some(d) if d.as_str() == Some("DTYPE_F32") => vec!["float32".to_owned()],
         Some(d) => {
             return Err(refuse(&format!("produced_by.dtype {d} is not DTYPE_F32, the one cast the conversion makes")));
         }
     };
+    let left_out = tied_left_out(a, pb).map_err(|e| refuse(&e))?;
+    if !left_out.is_empty() && path.ends_with(".safetensors") {
+        return Err(refuse("produced_by.tied_left_out names tied keys, which a safetensors file does not hold"));
+    }
+    args.extend(left_out.into_iter().map(|k| format!("tied_left_out={k}")));
     Ok(Conversion {
         name: name.to_owned(),
         file: one_file(a, name)?,
@@ -238,6 +246,29 @@ fn weights_conversion(recipe: &Recipe, a: &Value, name: &str, pb: &Value) -> Res
         inputs: Vec::new(),
         args,
     })
+}
+
+/// `produced_by.tied_left_out`: keys of the checkpoint tied to another
+/// key (one storage), which the weights leave out rather than write with
+/// their own copy of its bytes, as `turbo-bundle import` leaves out an
+/// alias the bundle never reads. Distinct names, none of them one
+/// `tensor_names` reads; bin_to_safetensors.py checks that each is tied
+/// to a key it writes.
+fn tied_left_out(a: &Value, pb: &Value) -> Result<Vec<String>> {
+    let Some(v) = pb.get("tied_left_out") else { return Ok(Vec::new()) };
+    let list = "produced_by.tied_left_out is a list of tensor names";
+    let mut out: Vec<String> = Vec::new();
+    for n in v.as_array().filter(|n| !n.is_empty()).ok_or(list)? {
+        let n = n.as_str().filter(|n| !n.is_empty()).ok_or(list)?;
+        if out.iter().any(|k| k == n) {
+            return Err(format!("produced_by.tied_left_out names {n} twice"));
+        }
+        if a["tensor_names"].as_object().is_some_and(|t| t.values().any(|p| crate::import::covers(p, n))) {
+            return Err(format!("produced_by.tied_left_out names {n}, which tensor_names reads"));
+        }
+        out.push(n.to_owned());
+    }
+    Ok(out)
 }
 
 /// An embeddings cut names its staged calibration file. Older recipes
@@ -341,6 +372,9 @@ fn ir_conversion(
 /// instead of the first that fits. `produced_by.a16` lists layer kinds the
 /// compiler keeps at 16-bit activations and weights (`ew_add`,
 /// `normalization`, `layer_normalization`, `softmax`, `matmul`, `conv`).
+/// `produced_by.outliers` "split" gives the few loudest neurons of each
+/// feed-forward block layers of their own, at 16 bits, so that they do not
+/// set the 8-bit ranges of the others (bundle/hailo/outliers.py).
 fn hef_conversion(
     recipe: &Recipe,
     a: &Value,
@@ -402,6 +436,11 @@ fn hef_conversion(
             }
         }
     };
+    let outliers = match pb.get("outliers") {
+        None => None,
+        Some(v) if v == "split" => Some("split"),
+        Some(v) => return Err(refuse(&format!("produced_by.outliers is \"split\" or absent, not {v}"))),
+    };
     let mut args = vec![
         "--tokenizer".into(),
         format!("/bundle/{tokenizer}"),
@@ -419,6 +458,9 @@ fn hef_conversion(
     }
     if let Some(k) = a16 {
         args.extend(["--a16".into(), k]);
+    }
+    if let Some(o) = outliers {
+        args.extend(["--outliers".into(), o.into()]);
     }
     Ok(Conversion {
         name: name.to_owned(),

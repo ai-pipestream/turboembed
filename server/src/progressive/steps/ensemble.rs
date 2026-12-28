@@ -49,7 +49,7 @@ pub(super) fn resolve(
     let mut hashes = HashSet::from([checkpoint(first)?]);
     let mut models = vec![first.clone()];
     for name in &spec.additional_models {
-        let model = super::gliner::open(state, name)?;
+        let model = super::gliner::open(state, name, first.scope().clone())?;
         if !hashes.insert(checkpoint(&model)?) {
             return Err(super::bad(format!("duplicate entity voter: {name}")));
         }

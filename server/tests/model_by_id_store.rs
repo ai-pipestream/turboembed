@@ -1,4 +1,4 @@
-//! `--model id=<catalogue recipe>` with `--catalog-store`: redistributable
+//! `--model id=<catalogue recipe>` with `--catalog-store` or `--catalog-data`: redistributable
 //! recipes read their pinned upstream files from `<store>/blobs/sha256/<hex>`
 //! first, verify each file's SHA-256 against the recipe's pin, fall back to
 //! upstream only on a miss or bad blob (keeping the verified download in the
@@ -181,18 +181,21 @@ fn answer_s3(mut conn: TcpStream, gets: &AtomicUsize, puts: &AtomicUsize, object
 
 async fn infer_from_cli_flags(
     home: &Path,
-    store_url: &str,
+    [store_flag, location]: [&str; 2],
     recipes: &[(&str, &str)],
     upstream: &(dyn Transport + Sync),
 ) -> (String, Vec<u8>) {
     let home_arg = home.to_string_lossy().into_owned();
     let model_arg = format!("id={MODEL},device=cpu,sessions=1");
-    let flags =
-        ["--listen", "127.0.0.1:0", "--catalog-dir", &home_arg, "--catalog-store", store_url, "--model", &model_arg];
+    let flags = ["--listen", "127.0.0.1:0", "--catalog-dir", &home_arg, store_flag, location, "--model", &model_arg];
     let mut args = Args::parse_with(flags.map(String::from), |_| None).unwrap();
-    let cat =
-        Catalog::http(PathBuf::from(args.catalog_dir.as_deref().unwrap()), None, args.catalog_store.as_deref(), None)
-            .unwrap();
+    let cat = Catalog::http(
+        PathBuf::from(args.catalog_dir.as_deref().unwrap()),
+        None,
+        args.catalog_store.as_deref(),
+        args.catalog_data.as_deref().map(Path::new),
+    )
+    .unwrap();
     let name = args.by_id[0].name.clone();
     by(&cat, recipes, upstream, Some("alice"), false).resolve_all(&mut args.models, &args.by_id).unwrap();
     let bundle = args.models[0].bundle.clone();
@@ -226,7 +229,7 @@ async fn infer_from_cli_flags(
 }
 
 #[tokio::test]
-async fn an_air_gapped_host_seals_and_serves_a_recipe_from_a_file_catalog_store_with_zero_upstream_requests() {
+async fn catalog_data_and_file_store_seal_and_serve_a_recipe_with_zero_upstream_requests() {
     let (home, store, baseline_home) = (scratch("airgap-home"), scratch("airgap-store"), scratch("airgap-ref"));
     let (files, recipe) = repository(|_| {});
     let recipes = [(MODEL, recipe.as_str())];
@@ -236,8 +239,16 @@ async fn an_air_gapped_host_seals_and_serves_a_recipe_from_a_file_catalog_store_
     // connections may reach it when the store holds the three pinned blobs.
     let dead_upstream = Loopback::serve(HashMap::new());
     let counting_upstream = ToLoopback::new(HF, &dead_upstream);
-    let (dir, got) = infer_from_cli_flags(&home, &file_store_url(&store), &recipes, &counting_upstream).await;
+    let flags = ["--catalog-store", &file_store_url(&store)];
+    let (dir, got) = infer_from_cli_flags(&home, flags, &recipes, &counting_upstream).await;
     assert_eq!(dead_upstream.gets(), 0, "air-gapped seal made zero upstream HTTP requests");
+    turbo_bundle::seal::verify(Path::new(&dir)).unwrap();
+
+    let (data_home, data) = (scratch("data-offline-home"), scratch("data-offline"));
+    seed_blobs(&data.join("public"), &files);
+    let flags = ["--catalog-data", data.to_str().unwrap()];
+    let (dir, from_data) = infer_from_cli_flags(&data_home, flags, &recipes, &counting_upstream).await;
+    assert_eq!(dead_upstream.gets(), 0);
     turbo_bundle::seal::verify(Path::new(&dir)).unwrap();
 
     // Vectors match a normal upstream seal byte-for-byte.
@@ -246,6 +257,71 @@ async fn an_air_gapped_host_seals_and_serves_a_recipe_from_a_file_catalog_store_
     let (_, want) =
         serve_and_embed(&by(&ref_cat, &recipes, &ToLoopback::new(HF, &ref_server), None, false), MODEL).await;
     assert_eq!(got, want);
+    assert_eq!(from_data, want);
+}
+
+#[tokio::test]
+async fn catalog_data_fills_a_public_miss_with_the_verified_download() {
+    let (home, data) = (scratch("data-miss-home"), scratch("data-miss"));
+    let (mut files, recipe) = repository(|_| {});
+    let server = Loopback::serve(files.clone());
+    let weights = files.remove(&format!("/{MODEL}/resolve/{COMMIT}/model.safetensors")).unwrap();
+    seed_blobs(&data.join("public"), &files);
+    let flags = ["--catalog-data", data.to_str().unwrap()];
+    let recipes = [(MODEL, recipe.as_str())];
+    let (dir, _) = infer_from_cli_flags(&home, flags, &recipes, &ToLoopback::new(HF, &server)).await;
+    turbo_bundle::seal::verify(Path::new(&dir)).unwrap();
+    assert_eq!(server.gets(), 1);
+    assert_eq!(read(&data.join("public/blobs/sha256").join(Sha256::of(&weights).to_string())), weights);
+    assert!(!data.join("private/blobs").exists());
+}
+
+#[test]
+fn catalog_data_keeps_accept_first_files_private() {
+    let (home, data) = (scratch("data-terms-home"), scratch("data-terms"));
+    let cat = Catalog::http(home.to_path_buf(), None, None, Some(&data)).unwrap();
+    let (files, share) = repository(|r| r["manifest"]["model"]["license"] = "CC-BY-SA-4.0".into());
+    let server = Loopback::serve(files.clone());
+    let online = ToLoopback::new(HF, &server);
+    let recipes = [(MODEL, share.as_str())];
+    let err = by(&cat, &recipes, &online, Some("alice"), false).resolve(MODEL).unwrap_err();
+    assert!(err.contains("has not accepted CC-BY-SA-4.0"), "{err}");
+    assert_eq!(server.gets(), 0);
+    assert!(!home.join(BUNDLES).exists());
+
+    // Even when public has identical files, share-alike must fill private.
+    seed_blobs(&data.join("public"), &files);
+    by(&cat, &recipes, &online, Some("alice"), true).resolve(MODEL).unwrap();
+    assert_eq!(server.gets(), 3);
+    for bytes in files.values() {
+        assert_eq!(read(&Blobs::new(data.join("private")).path(&Sha256::of(bytes))), *bytes);
+    }
+    let other = scratch("data-terms-other");
+    let other_cat = Catalog::http(other.to_path_buf(), None, None, Some(&data)).unwrap();
+    by(&other_cat, &recipes, &online, Some("alice"), false).resolve(MODEL).unwrap();
+    assert_eq!(server.gets(), 3, "uses the shared acceptance and private files");
+}
+
+#[test]
+fn catalog_data_skips_both_stores_when_a_notice_makes_a_recipe_local_only() {
+    let (home, data) = (scratch("data-local-home"), scratch("data-local"));
+    let cat = Catalog::http(home.to_path_buf(), None, None, Some(&data)).unwrap();
+    let (mut files, notice) = repository(|r| r["notice"] = "Per-start notice.".into());
+    let server = Loopback::serve(files.clone());
+    let online = ToLoopback::new(HF, &server);
+    let weights = files.remove(&format!("/{MODEL}/resolve/{COMMIT}/model.safetensors")).unwrap();
+    for side in ["public", "private"] {
+        seed_blobs(&data.join(side), &files);
+    }
+    let recipes = [(MODEL, notice.as_str())];
+    let err = by(&cat, &recipes, &online, Some("alice"), false).resolve(MODEL).unwrap_err();
+    assert!(err.contains("--accept-terms"), "{err}");
+    assert_eq!(server.gets(), 0);
+    by(&cat, &recipes, &online, Some("alice"), true).resolve(MODEL).unwrap();
+    assert_eq!(server.gets(), 3);
+    for side in ["public", "private"] {
+        assert!(!Blobs::new(data.join(side)).path(&Sha256::of(&weights)).exists());
+    }
 }
 
 #[tokio::test]
@@ -259,7 +335,8 @@ async fn a_keeper_store_writes_back_verified_recipe_blobs_so_a_second_home_seals
 
     // First node: empty store, fetches upstream once and writes all three
     // verified blobs into blobs/sha256/<hex>.
-    let (_, first) = infer_from_cli_flags(&home1, &store_url, &recipes, &online).await;
+    let flags = ["--catalog-store", &store_url];
+    let (_, first) = infer_from_cli_flags(&home1, flags, &recipes, &online).await;
     assert_eq!(server.gets(), 3);
     let blobs = Blobs::new(&store);
     for bytes in files.values() {
@@ -269,7 +346,7 @@ async fn a_keeper_store_writes_back_verified_recipe_blobs_so_a_second_home_seals
 
     // Second node: fresh zoo home, unreachable upstream, seals from the store.
     let offline = Unreachable::default();
-    let (dir2, second) = infer_from_cli_flags(&home2, &store_url, &recipes, &offline).await;
+    let (dir2, second) = infer_from_cli_flags(&home2, flags, &recipes, &offline).await;
     assert_eq!(offline.0.load(Ordering::SeqCst), 0);
     assert_eq!(second, first);
     turbo_bundle::seal::verify(Path::new(&dir2)).unwrap();

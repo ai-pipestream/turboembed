@@ -262,7 +262,7 @@ pub(crate) fn load_tensors(
         .iter()
         .find(|h| h.name == name)
         .ok_or_else(|| Error::new(INVALID_ARGUMENT, format!("the bundle has no head {name:?}")))?;
-    if spec.kind != kind {
+    if spec.kind != kind && !(kind.is_sentence_boundary() && spec.kind.is_sentence_boundary()) {
         return Err(invalid(format!("head {name:?} is {:?}, not {kind:?}", spec.kind)));
     }
     let a = m.architecture.as_ref().ok_or_else(|| invalid("manifest.json: heads: requires an architecture"))?;

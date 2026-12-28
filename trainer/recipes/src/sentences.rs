@@ -3,6 +3,8 @@
 //! sentence's required `# text`), exact-offset sentence span
 //! scoring, and the newline and rule-based sentence splitter baselines.
 
+mod projection;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::Path;

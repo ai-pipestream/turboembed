@@ -170,7 +170,7 @@ JSON
         esac
         shift 2
       done
-      if [ "$state" != open ] || [ "$search" != 'main hourly CI failed in:title' ]; then
+      if [ "$state" != open ] || [ "$search" != "$([ "${TEST_BRANCH:-main}" = develop ] && echo develop || echo 'main hourly') CI failed in:title" ]; then
         echo "gh: unexpected issue search: --state $state --search $search" >&2
         return 1
       fi
@@ -309,11 +309,40 @@ for result in cancelled skipped ''; do
   fi
 done
 
-# The job runs on both aggregate results and hands the result over.
+# A full run on develop reports under its own title and asks for the
+# breaking pull request to be reverted. It never takes main's tracked
+# issue: the stubbed search lists only main's, so a green develop run
+# closes nothing.
+report="$(TEST_BRANCH=develop FIXTURE=mixed bash "$here/report-main-hourly.sh" failure develop)"
+for line in 'The full CI run on develop failed at `0000000000000000000000000000000000000000`.' \
+    '- Failed lanes: build, fuzz, test (shard 1/4)' \
+    'Treat this as a real break. Find the pull request that caused it and revert its merge on develop (AGENTS.md, "The develop branch"); do not dismiss it without a cause.'; do
+  if ! grep -Fxq -- "$line" <<<"$report"; then
+    printf 'a failed develop run did not report the line:\n%s\nreported:\n%s\n' "$line" "$report" >&2
+    exit 1
+  fi
+done
+report="$(TEST_BRANCH=develop OPEN_ISSUE=3248 bash "$here/report-main-hourly.sh" success develop)"
+if [ "$report" != 'no open hourly CI issue' ]; then
+  printf 'a green develop run touched main'"'"'s issue:\n%s\n' "$report" >&2
+  exit 1
+fi
+# Any other branch has no tracked issue, and neither has an empty one: a
+# job that lost its branch must not report into main's issue.
+for branch in feature ''; do
+  if FIXTURE=mixed bash "$here/report-main-hourly.sh" failure "$branch" >/dev/null 2>&1 ||
+    OPEN_ISSUE=3248 bash "$here/report-main-hourly.sh" success "$branch" >/dev/null 2>&1; then
+    echo "expected the reporter to refuse the branch '${branch}'" >&2
+    exit 1
+  fi
+done
+
+# The job runs on both aggregate results and hands the result and the
+# branch over.
 awk '$0 == "  report-main-hourly:" { job = 1 }
      job && index($0, "(needs.check.result == '"'failure'"' || needs.check.result == '"'success'"')") { cond = 1 }
      job && $0 == "          CHECK_RESULT: ${{ needs.check.result }}" { env = 1 }
-     job && $0 == "        run: scripts/report-main-hourly.sh \"$CHECK_RESULT\"" { run = 1 }
+     job && $0 == "        run: scripts/report-main-hourly.sh \"$CHECK_RESULT\" \"$BRANCH\"" { run = 1 }
      job && /^  [a-z]/ && $0 != "  report-main-hourly:" { exit }
      END { exit !(cond && env && run) }' "$here/../.github/workflows/ci.yml"
 

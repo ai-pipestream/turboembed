@@ -12,13 +12,21 @@ use turbo::status::UNSUPPORTED;
 
 const MODEL_BOUND: f32 = 1e-5;
 
-fn test_device() -> Device {
+/// The device TURBO_TEST_DEVICE names (the CPU when it names none), or
+/// None, having said so, when it names a backend with no device LSTM (the NPU,
+/// Hailo); the test then runs nothing, never the CPU in its place.
+fn test_device() -> Option<Device> {
     let named = std::env::var("TURBO_TEST_DEVICE").ok();
     let required = turbo_pins::device_required(&["cuda", "levelzero", "metal"]);
-    turbo_pins::check_test_device(named.as_deref(), required).unwrap_or_else(|e| panic!("{e}"));
-    match named {
-        Some(name) => Device::parse(&name).unwrap_or_else(|e| panic!("TURBO_TEST_DEVICE={name}: {}", e.message)),
-        None => Device::Cpu,
+    match turbo_pins::op_test_device(named.as_deref(), required).unwrap_or_else(|e| panic!("{e}")) {
+        turbo_pins::OpDevice::NotABackend(backend) => {
+            println!("skipped: TURBO_TEST_DEVICE names the {backend} backend, which has no device LSTM");
+            None
+        }
+        turbo_pins::OpDevice::Run(Some(name)) => {
+            Some(Device::parse(name).unwrap_or_else(|e| panic!("TURBO_TEST_DEVICE={name}: {}", e.message)))
+        }
+        turbo_pins::OpDevice::Run(None) => Some(Device::Cpu),
     }
 }
 
@@ -81,7 +89,7 @@ fn max_diff(a: &[f32], b: &[f32]) -> f32 {
 
 #[test]
 fn word_bilstm_adapter_matches_cpu_single_and_batched() {
-    let dev = test_device();
+    let Some(dev) = test_device() else { return };
     for (seed, hidden, bh, layers, pooling) in [(11, 32, 16, 1, WordPooling::First), (23, 64, 32, 2, WordPooling::Mean)]
     {
         let spec = bilstm_spec(bh, layers, pooling);

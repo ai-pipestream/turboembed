@@ -14,8 +14,8 @@ use crate::lang_model::{is_es_number_word, with_lowercase};
 pub(crate) fn numeral_after_siglo(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
     let siglo = |i: usize| with_lowercase(token(i), |w| w == "siglo");
-    let ordinal = |i: usize| turbo_grammar::lang::es::is_ordinal_word(token(i));
-    let number = |i: usize| turbo_grammar::lang::es::is_number_word(token(i));
+    let ordinal = |i: usize| turbo_grammar::lang::es::is_ordinal_word(&crate::lang_model::compose_es_accents(token(i)));
+    let number = |i: usize| turbo_grammar::lang::es::is_number_word(&crate::lang_model::compose_es_accents(token(i)));
     k > 0
         && (siglo(k - 1) && (roman_letters(token(k)) || ordinal(k) || number(k))
             || k > 1 && siglo(k - 2) && ordinal(k - 1) && ordinal(k))

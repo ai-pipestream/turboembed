@@ -22,6 +22,9 @@ Two more pages cover what every machine shares:
   (`scripts/setup/bundle-tool.sh`).
 - [release-archive.md](release-archive.md): using the prebuilt Linux or
   macOS library and server instead of building.
+- [verify-downloads.md](verify-downloads.md): checking a release
+  download against `SHA256SUMS` and its build provenance, with
+  `install.sh`, `install.ps1` or by hand.
 
 ## The check scripts
 

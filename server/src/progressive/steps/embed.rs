@@ -87,6 +87,7 @@ pub(crate) fn served_encoder_options(loaded: &Loaded) -> EncoderOptions {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct EmbedContext {
     pub(super) served: Arc<Served>,
     pub(super) loaded: Arc<Loaded>,
@@ -116,6 +117,10 @@ impl EmbedContext {
 
     pub(super) fn sat_annotator(&self) -> Result<Arc<SatAnnotator>, Failure> {
         self.served.progressive.sat_annotator(&self.loaded, &self.encoder_options())
+    }
+
+    pub(super) fn concept_encoder(&self) -> Result<turbo_entity_linker::ConceptEncoder, Failure> {
+        self.served.progressive.concept_encoder(&self.loaded, &self.encoder_options())
     }
 
     pub(super) fn head_group(&self, steps: &[(HeadStep, Option<&str>)], who: &str) -> Result<Arc<HeadGroup>, Failure> {
@@ -227,12 +232,28 @@ pub(super) fn resolve_embed_context(
             .filter(|name| !other_model || *name != "turbo:subwords")
             .any(super::step_needs_embed);
 
-    let (who, kind) = match profile_name {
-        "" => ("pipeline".to_string(), "pipeline"),
-        name => (format!("profile '{name}'"), "profile"),
-    };
+    let who = super::who(profile_name);
+    let kind = if profile_name.is_empty() { "pipeline" } else { "profile" };
     let model = model_name.trim();
+    let optional_embed = step_names.iter().copied().any(super::concepts::is_concepts_step);
     if !needs_embed {
+        if optional_embed {
+            let needs = Needs { who, sparse: false, heads: Vec::new(), any_head: false };
+            if !model.is_empty() && !other_model {
+                let Some(st) = state else {
+                    return Err(crate::state::not_found(model));
+                };
+                let (served, loaded) = named_model(st, model, &needs)?;
+                return Ok(Some(EmbedContext { served, loaded, scope }));
+            }
+            if let Some(st) = state
+                && st.listing().iter().any(|m| m.loaded.get().is_some_and(|l| l.task == TURBO_TASK_EMBED))
+            {
+                let (served, loaded) = select_served(st, &needs)?;
+                return Ok(Some(EmbedContext { served, loaded, scope }));
+            }
+            return Ok(None);
+        }
         if !model.is_empty() && !other_model {
             refuse_unused_model(state, model, &who, kind)?;
         }

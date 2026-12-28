@@ -1,9 +1,11 @@
 //! `less than` or `more than` a length the grammar cannot move a day by
 //! exactly (`less than 1.5 months after today`, a fraction of a month, a
-//! year or a working day, or days that come to no whole second) is
-//! refused as a whole: the query keeps the phrase as free text and reads
-//! no bound from the day after `after` or `before`. Both default profiles
-//! read it the same way, and the whole lengths next to it still read.
+//! year or a working day) is refused as a whole: the query keeps the
+//! phrase as free text and reads no bound from the day after `after` or
+//! `before`. So is `less than` days that come to no whole second, a
+//! window with no end inside a second, while `more than` them bounds the
+//! second the moved instant lands in. Both default profiles read it the
+//! same way, and the whole lengths next to it still read.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -72,7 +74,6 @@ fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
             ("less than 1.5 business days after today", "1.5 business days", "today"),
             ("less than 1 month and 1.5 years after today", "1 month", "today"),
             ("less than 0.001 days after today", "0.001 days", "today"),
-            ("more than 0.001 days after today", "0.001 days", "today"),
             // Free text splits a written date into its numbers.
             ("less than 1.5 months after 2026-07-01", "1.5 months", "2026 07 01"),
             ("less than 1.5 months after the 2026-07-01", "1.5 months", "2026 07 01"),
@@ -147,12 +148,18 @@ fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
 }
 
 /// A whole length still moves the day, a bare relation still bounds it,
-/// and a comparison that is no length of time keeps its own filter.
+/// a comparison that is no length of time keeps its own filter, and
+/// `more than` days that come to no whole second bound the second the
+/// moved instant lands in, 86.4 seconds on for 0.001 days.
 #[test]
 fn neighbouring_forms_keep_their_filters() {
-    use QueryComparisonOp::{Gte, Lt, Range};
+    use QueryComparisonOp::{Gt, Gte, Lt, Range};
     let tomorrow = Some(local("2026-07-15T00:00"));
-    let want: [(&str, Vec<Row>); 7] = [
+    let want: [(&str, Vec<Row>); 8] = [
+        (
+            "more than 0.001 days after today",
+            vec![("more than 0.001 days after today".into(), Gt, Some(local("2026-07-14T00:01:26")), None)],
+        ),
         (
             "less than 3 months after today",
             vec![("less than 3 months after today".into(), Range, tomorrow, Some(local("2026-10-14T00:00")))],
@@ -426,6 +433,16 @@ fn a_length_after_a_moved_day_moves_it_or_is_refused() {
     let after_moved = |query: &str| (query.to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-16T00:00")), None);
     let want = [
         ("more than 3 days after 2 days ago", vec![after_moved("more than 3 days after 2 days ago")]),
+        // The same span in hours bounds the moved instant, where whole days keep the day.
+        (
+            "more than 72 hours after 2 days ago",
+            vec![(
+                "more than 72 hours after 2 days ago".to_owned(),
+                QueryComparisonOp::Gt,
+                Some(local("2026-07-15T00:00")),
+                None,
+            )],
+        ),
         ("más de 3 días después de hace 2 días", vec![after_moved("más de 3 días después de hace 2 días")]),
     ];
     check_rows(&["en", "es", "nl"], &want);

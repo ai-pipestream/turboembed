@@ -1,0 +1,58 @@
+id	split	lang	group	text	reject	readings	residual
+e01	known	en	inverted	july 31 to 2	*	-	july 31 2
+s01	known	es	inverted	del 31 al 2 de julio	*	-	31 2 julio
+n01	known	nl	inverted	van 31 tot 2 juli	*	-	31 2 juli
+e02	known	en	year	july 31 to july 2 2026	*	-	july 31 july 2 2026
+s02	known	es	year	del 31 al 2 de julio de 2026	*	-	31 2 julio 2026
+s03	known	es	spelled	del treinta y uno al dos de julio	*	-	treinta dos julio
+n03	known	nl	spelled	van twintig tot vijf mei	*	-	twintig vijf mei
+e04	known	en	clock	july 31 to 2 pm	-	july 31=07-31;2 pm=14:00/60	-
+e05	known	en	forward	july 2 to 31	-	*=2026-07-02..2026-07-31	-
+s05	known	es	forward	del 2 al 31 de julio	-	*=2026-07-02..2026-07-31	-
+n05	known	nl	forward	van 2 tot 31 juli	-	*=2026-07-02..2026-07-31	-
+e06	known	en	cross-month	july 31 to august 2	-	*=2026-07-31..2026-08-02	-
+s06	known	es	cross-month	del 31 de julio al 2 de agosto	-	*=2026-07-31..2026-08-02	-
+n06	known	nl	cross-month	van 31 juli tot 2 augustus	-	*=2026-07-31..2026-08-02	-
+s07	known	es	mixed	jul 31 a 2	*	-	jul 31 2
+e11	held	en	ordinary	walnut desk lamps	-	-	walnut desk lamps
+s11	held	es	ordinary	lámparas verdes	-	-	lámparas verdes
+n11	held	nl	ordinary	blauwe fietstassen	-	-	blauwe fietstassen
+e12	held	en	ordinary	camera model 31 series 2	-	-	camera model 31 series 2
+s12	held	es	ordinary	cámara modelo 31 serie 2	-	-	cámara modelo 31 serie 2
+n12	held	nl	ordinary	camera model 31 serie 2	-	-	camera model 31 serie 2
+e13	held	en	price	backpacks under $83	-	under $83~$83=Lt:83 USD	backpacks
+s13	held	es	price	mochilas 83 euros	-	83 euros=Eq:83 EUR	mochilas
+n13	held	nl	price	rugtassen 83 euro	-	83 euro=Eq:83 EUR	rugtassen
+e14	held	en	quantity	gravel 17 kg	-	17 kg=Eq:17 kg	gravel
+s14	held	es	quantity	grava 17 kg	-	17 kg=Eq:17 kg	grava
+n14	held	nl	quantity	grind 17 kg	-	17 kg=Eq:17 kg	grind
+e15	held	en	date	café tickets July 23	-	July 23=07-23	café tickets
+s15	held	es	date	café entradas 23 de julio	-	23 de julio=07-23	café entradas
+n15	held	nl	date	café kaarten 23 juli	-	23 juli=07-23	café kaarten
+e16	held	en	clock	concert 18:47	-	18:47=18:47/1	concert
+s16	held	es	clock	concierto 18:47	-	18:47=18:47/1	concierto
+n16	held	nl	clock	concertkaartjes 18:47	-	18:47=18:47/1	concertkaartjes
+e17	held	en	inverted	picnic July 27 to 9	July 27 to 9	-	picnic July 27 9
+s17	held	es	inverted	pícnic del 27 al 9 de julio	del 27 al 9 de julio	-	pícnic 27 9 julio
+n17	held	nl	inverted	picknick van 27 tot 9 juli	van 27 tot 9 juli	-	picknick 27 9 juli
+e18	held	en	forward	picnic July 21 to 28	-	July 21 to 28=2026-07-21..2026-07-28	picnic
+s18	held	es	forward	pícnic del 21 al 28 de julio	-	del 21 al 28 de julio=2026-07-21..2026-07-28	pícnic
+n18	held	nl	forward	picknick van 21 tot 28 juli	-	van 21 tot 28 juli=2026-07-21..2026-07-28	picknick
+e19	held	en	cross-month	trains July 29 to August 6	-	July 29 to August 6=2026-07-29..2026-08-06	trains
+s19	held	es	cross-month	trenes del 29 de julio al 6 de agosto	-	del 29 de julio al 6 de agosto=2026-07-29..2026-08-06	trenes
+n19	held	nl	cross-month	treinen van 29 juli tot 6 augustus	-	van 29 juli tot 6 augustus=2026-07-29..2026-08-06	treinen
+e20	held	en	year	festival July 26 to 7 in 2028	July 26 to 7 in 2028	-	festival July 26 7 2028
+s20	held	es	year	festival del 26 al 7 de julio de 2028	del 26 al 7 de julio de 2028	-	festival 26 7 julio 2028
+n20	held	nl	year	festival van 26 tot 7 juli 2028	van 26 tot 7 juli 2028	-	festival 26 7 juli 2028
+e21	held	en	spelled	fair July twenty to five	July twenty to five	-	fair July twenty five
+s21	held	es	spelled	feria del veinte al cinco de julio	del veinte al cinco de julio	-	feria veinte cinco julio
+n21	held	nl	spelled	beurs van twintig tot vijf juli	van twintig tot vijf juli	-	beurs twintig vijf juli
+e22	held	en	adjacent	café July 28 to 6; 18:47	July 28 to 6	18:47=18:47/1	café July 28 6
+s22	held	es	adjacent	café del 28 al 6 de julio; 18:47	del 28 al 6 de julio	18:47=18:47/1	café 28 6 julio
+n22	held	nl	adjacent	café van 28 tot 6 juli; 18:47	van 28 tot 6 juli	18:47=18:47/1	café 28 6 juli
+e23	held	en	adjacent	café July 28 to 6; August 19	July 28 to 6	August 19=08-19	café July 28 6
+s23	held	es	adjacent	café del 28 al 6 de julio; 19 de agosto	del 28 al 6 de julio	19 de agosto=08-19	café 28 6 julio
+n23	held	nl	adjacent	café van 28 tot 6 juli; 19 augustus	van 28 tot 6 juli	19 augustus=08-19	café 28 6 juli
+s24	held	es	mixed	vuelos jul 27 a 9	jul 27 a 9	-	vuelos jul 27 9
+n24	held	nl	shared-month	vluchten december 27 tot 9	december 27 tot 9	-	vluchten december 27 9
+e24	held	en	shared-month	flights december 27 to 9	december 27 to 9	-	flights december 27 9

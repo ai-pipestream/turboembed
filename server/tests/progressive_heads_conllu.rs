@@ -58,7 +58,7 @@ async fn a_split_head_beside_tagging_heads_leaves_no_conllu_column_empty() {
     // The heads read the split head's words, so the rows are the words:
     // `did` and `n't` under a range line for `didn't`.
     let forms: Vec<&str> = words.iter().map(|r| r[1]).collect();
-    assert_eq!(forms, ["She", "did", "n't", "answer", "the", "second", "question"], "{text}");
+    assert_eq!(forms, ["She", "did", "n't", "answer", "the", "second", "question", "."], "{text}");
     assert!(text.contains("2-3\tdidn't\t_\t_\t_\t_\t_\t_\t_\t_\n"), "{text}");
     for row in &words {
         // LEMMA, UPOS, FEATS, HEAD and DEPREL: the five columns the

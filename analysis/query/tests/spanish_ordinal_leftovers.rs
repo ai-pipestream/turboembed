@@ -45,6 +45,32 @@ fn read(analyzer: &OnePassQueryAnalyzer, query: &str) -> (TemporalRows, String) 
 }
 
 #[test]
+fn spanish_years_and_quarters_form_one_inclusive_range() {
+    for lang in ["es", "en", "nl"] {
+        let analyzer = analyzer(lang);
+        for (phrase, start, end) in [
+            ("del 2019 al 2020", "2019-01-01", "2021-01-01"),
+            ("de 2019 a 2020", "2019-01-01", "2021-01-01"),
+            ("entre 2019 y 2020", "2019-01-01", "2021-01-01"),
+            ("desde 2019 hasta 2020", "2019-01-01", "2021-01-01"),
+            ("del T1 2020 al T2 2020", "2020-01-01", "2020-07-01"),
+            ("entre t4 2019 y t1 2020", "2019-10-01", "2020-04-01"),
+            ("T3 2020", "2020-07-01", "2020-10-01"),
+            ("2020 T3", "2020-07-01", "2020-10-01"),
+        ] {
+            for prefix in ["", "informes "] {
+                let query = format!("{prefix}{phrase}");
+                let want = vec![(phrase.to_owned(), QueryComparisonOp::Range, day(start).0, day(end).0)];
+                assert_eq!(read(&analyzer, &query), (want, prefix.trim().into()), "{lang} {query}");
+            }
+        }
+        for query in ["2019 y 2020", "de 2019 a\n\n2020"] {
+            assert_eq!(read(&analyzer, query).0.len(), 2, "{lang} {query}");
+        }
+    }
+}
+
+#[test]
 fn digit_a_is_the_ordinal_never_a_clock() {
     use QueryComparisonOp::Range;
     let es = analyzer("es");

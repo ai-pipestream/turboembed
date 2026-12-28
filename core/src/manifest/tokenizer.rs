@@ -108,9 +108,11 @@ pub struct Bpe {
 }
 
 /// The pattern that cuts a byte-level BPE's text into words. GPT-2's is
-/// the ByteLevel pre-tokenizer's own; Llama-3's and Qwen2's are a Split
-/// before a ByteLevel that splits nothing, and differ only in digits:
-/// Llama-3 takes runs of up to three, Qwen2 one at a time.
+/// the ByteLevel pre-tokenizer's own; Llama-3's, Qwen2's and GPT-OSS's
+/// are a Split before a ByteLevel that splits nothing. Llama-3's and
+/// Qwen2's differ only in digits: Llama-3 takes runs of up to three,
+/// Qwen2 one at a time. GPT-OSS's (OpenAI's o200k) also cuts words where
+/// the case changes and keeps a contraction with its word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum BpePattern {
     #[default]
@@ -120,6 +122,8 @@ pub enum BpePattern {
     Llama3,
     #[serde(rename = "BPE_PATTERN_QWEN2")]
     Qwen2,
+    #[serde(rename = "BPE_PATTERN_O200K")]
+    O200k,
 }
 
 impl BpePattern {

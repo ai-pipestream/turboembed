@@ -239,12 +239,13 @@ fn money_and_a_half_leaves_a_half_past_an_hour() {
 #[test]
 fn money_and_a_half_reads_no_end_of_a_count_after_a_minus_sign() {
     // A minus sign after a hundred goes on into the count, as a dash does,
-    // so no reading takes the half; a minus sign alone signs the money.
+    // so no reading takes the half; one glued to the money signs it.
     for text in ["hundred \u{2212} 5 dollars and a half", "hundred \u{2212}5 dollars and a half"] {
         let got = found(text);
         assert!(got.iter().all(|m| !m.contains(".5")), "{text}: {got:?}");
     }
-    check("\u{2212} 5 dollars and a half", &["\u{2212} 5 dollars and a half = -5.5 Dollar"]);
+    check("\u{2212}5 dollars and a half", &["\u{2212}5 dollars and a half = -5.5 Dollar"]);
+    check("\u{2212} 5 dollars and a half", &["5 dollars and a half = 5.5 Dollar"]);
 }
 
 #[test]

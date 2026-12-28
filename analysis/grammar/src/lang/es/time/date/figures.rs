@@ -202,8 +202,20 @@ pub(super) fn b_day_de_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, DateSpec::Cal { year: YearRef::Any, month, day, weekday: 0 })
 }
 
-/// `9 de 8 de 1971`, `17 del 11`: a month in digits after `de`.
+fn year_at(c: &Ctx<'_>, i: usize) -> bool {
+    i < c.lexed.len() && c.word(i).len() == 4 && c.word(i).bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `9 de 8 de 1971`, `17 del 11`: a month in digits after `de`. After
+/// `la` or `las` the first number is an hour, so `a las 6 del 1` is six
+/// on the first and `a las 6 de 2 dosis` counts doses, unless a `de`
+/// goes on to the year (`las 6 de 8 de 1971`).
 pub(super) fn b_day_of_month_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if crate::lang::es::time::after_article(c)
+        && !c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && year_at(c, a + 1))
+    {
+        return None;
+    }
     let m = en::small(v.last()?)?;
     ((1..=12).contains(&m)).then(|| en::md(c, m, term(&v[0]).0))?
 }

@@ -9,7 +9,7 @@ use super::Analyzer;
 use crate::doc::{Document, Status};
 use crate::error::Error;
 use crate::layer::KeyId;
-use run::{ProgressiveRun, StepOutcome, mark_stored};
+use run::{ProgressiveRun, StepOutcome, fail_panicked_step, mark_stored};
 
 /// Timing and output inventory for a single completed [`Step`](crate::annotate::Step) in
 /// [`Analyzer::run_progressive`].
@@ -34,9 +34,9 @@ pub struct StepEvent<'a> {
     /// cascaded `Status::Skipped` dependent outputs whose producers have
     /// settled, so their provenance references are present).
     pub docs: &'a [Document],
-    /// First error this step's store gave across the batch, if the step
-    /// failed: a failed annotation's, or the refusal of a store that left
-    /// the layer as it was.
+    /// First error this step failed with across the batch, if it failed:
+    /// a failed annotation's, the panic of a `compute` that raised one, or
+    /// the refusal of a store that left the layer as it was.
     pub failure: Option<Error>,
     /// Downstream step IDs whose required inputs were unavailable on every
     /// document and that this step's failure stopped on at least one of
@@ -65,7 +65,13 @@ impl Analyzer {
     ///
     /// When a step completes:
     /// 1. Its outputs are stored onto `docs` immediately.
-    /// 2. If its store gave an error on any document, each unstarted
+    /// 2. If its `compute` raised a panic the step did not catch itself (a
+    ///    hand-written [`Step`](crate::Step), an
+    ///    [`EvidenceStep`](crate::evidence::EvidenceStep)), the run catches
+    ///    it and every document takes the panic as its error for the step,
+    ///    as the DAG scheduler's catch does for the same step on a pool
+    ///    worker: the run cannot wait forever on a step that never sends.
+    /// 3. If its store gave an error on any document, each unstarted
     ///    downstream step that can run on no document, and that the error
     ///    stops on at least one of them, has its ID reported in
     ///    [`StepEvent::skipped_dependents`]. One document's failure is enough
@@ -77,8 +83,8 @@ impl Analyzer {
     ///    emits no event. Its outputs are marked `Status::Skipped` when
     ///    its other producers settle, so snapshots reference layers that
     ///    are present. Supplied outputs keep their status.
-    /// 3. `on_step` is invoked with the [`StepEvent`].
-    /// 4. If `cancel` is not set, any downstream steps whose `reads()` are now
+    /// 4. `on_step` is invoked with the [`StepEvent`].
+    /// 5. If `cancel` is not set, any downstream steps whose `reads()` are now
     ///    satisfied are spawned immediately.
     ///
     /// Setting `cancel` to `true` stops any unstarted steps from being spawned,
@@ -126,7 +132,10 @@ impl Analyzer {
                 let written = step.writes();
                 stored.clear();
                 stored.resize_with(docs.len(), || Ok(()));
-                run.store_step(step_ix, Some(out), docs, &mut stored);
+                match out {
+                    Ok(out) => run.store_step(step_ix, Some(out), docs, &mut stored),
+                    Err(panic) => fail_panicked_step(step.as_ref(), panic, docs, &mut stored),
+                }
                 mark_stored(docs, &written);
 
                 debug_assert!(!run.deferred_skips[step_ix], "a step skipped for a failure is never run");

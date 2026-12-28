@@ -5,7 +5,7 @@ use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
 use crate::engine::{Build, Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
-use crate::lang::en::time::range::{self as en, signed_bound};
+use crate::lang::en::time::range::{self as en, signed_bound, signed_gt_lt};
 use crate::lang::en::time::{date_of, r, term, tval};
 use crate::time::spec::{DateSpec, TimeValue, YearRef};
 use crate::value::Value;
@@ -17,11 +17,13 @@ use super::{
 
 mod bare;
 mod bounds;
+mod clock_cue;
 mod hour_bounds;
 mod invalid_iso;
 
 use bare::{b_bare_range, b_mday_point_range, b_point_mday_range};
 pub(super) use bounds::{desde_range_reservation, tail_range_reservation};
+pub(super) use clock_cue::takes_clock_cue;
 
 pub(super) use hour_bounds::both_hour_bounds;
 use hour_bounds::{b_hour_bound, b_lrange, b_trange, unit_follows};
@@ -29,6 +31,11 @@ pub(super) use invalid_iso::cued_invalid_iso;
 
 mod counted;
 mod signed;
+
+fn b_declined_tail(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::engine::Grammar;
+    en::declined_tail(v, c, super::SPANISH_TIMES.lexicon(), UNIT)
+}
 
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
@@ -47,6 +54,46 @@ fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_date_moded(v, c)
+}
+
+/// In `desde hoy hasta las 6` the day also supplies the start. A lone
+/// `hoy hasta las 6` still modifies only the upper clock. A moved clock
+/// uses the first reading of its hour, just as it does on its own.
+fn b_day_until_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::lang::en::time::{emit, plain};
+    use crate::time::duration::{Duration, Unit};
+    use crate::time::spec::{Clock, Meridiem, Point, Range, TimeOfDay};
+
+    let date @ DateSpec::Rel { grain: TimeGrain::Day, .. } = date_of(c, &v[0])? else { return None };
+    let Point { date: DateSpec::None, time: TimeOfDay::Clock(clock), shift } = plain(c, v.last()?)? else {
+        return None;
+    };
+    if !shift.parts().iter().all(|(unit, _)| unit.is_clock()) {
+        return None;
+    }
+    // Do not take a prefix of a clock with its own date, as in
+    // `desde hoy hasta las 3 del lunes`.
+    let hasta = (c.start + 2..c.end).find(|&i| c.word(i) == "hasta")?;
+    if !super::bare_hour_stands(c)
+        || c.nodes_at(hasta + 1, ADPOINT).any(|n| {
+            let longer = Ctx { end: n.end as usize, ..*c };
+            longer.end > c.end
+                && plain(c, &n.value).is_some_and(|p| p.date != DateSpec::None)
+                && !longer.has_paragraph_break()
+                && !longer.has_skipped_address()
+        })
+    {
+        return None;
+    }
+    let (hours, _) = clock.hours();
+    let seconds = clock.seconds_at(hours[0]);
+    let length = Duration::units(Unit::Second, seconds as i32)?.then(&shift)?;
+    if length.millis() <= 0 {
+        return None;
+    }
+    let midnight = Clock::new(0, 0, 0, clock.shown, Meridiem::Day)?;
+    let start = Point { time: TimeOfDay::Clock(midnight), ..Point::date(date) };
+    emit(c, TimeValue::range(Range::For { start, length }))
 }
 
 /// The children with the connector and articles left out: the values
@@ -154,8 +201,10 @@ fn not_weekend(c: &Ctx<'_>) -> bool {
 /// open year does not run to a bare year (`31-dic-1994` is one date).
 fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (a, b) = (date_of(c, &v[0]), date_of(c, v.last()?));
-    if let (Some(DateSpec::Cal { year: YearRef::Any, day: 1.., .. }), Some(DateSpec::Cal { month: 0, day: 0, .. })) =
-        (a, b)
+    if let (
+        Some(DateSpec::Cal { year: YearRef::Any, day: 1.., .. }),
+        Some(DateSpec::Cal { month: 0, day: 0, weekday: 0, .. }),
+    ) = (a, b)
     {
         return None;
     }
@@ -167,6 +216,37 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_range(v, c)
+}
+
+const HEADS: en::Heads = en::Heads {
+    joins: &["a", "al", "hasta", "-", "\u{2013}"],
+    nouns: &[
+        "principios",
+        "comienzos",
+        "inicios",
+        "inicio",
+        "mediados",
+        "medianos",
+        "finales",
+        "fines",
+        "fin",
+        "final",
+        "ultimos",
+    ],
+    links: &["de", "del", "el", "la"],
+    bounds: &["antes", "hasta", "despues", "desde", "partir", "tardar", "tarde"],
+};
+
+/// `2016 o anterior`, `mañana o antes`: the suffix stays on the line of
+/// its point and ends the clause, and leaves a range or a portion whole
+/// (`del 1 al 5 de julio`, `finales de julio`).
+fn b_o_anterior(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !crate::time::comparison::horizontal_gaps(c, c.start)
+        || c.after().is_some_and(|a| c.lexeme(a).kind != crate::engine::Kind::Punct)
+    {
+        return None;
+    }
+    en::until_first(v, c, &HEADS)
 }
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
@@ -219,9 +299,27 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("dpoint_hol", DPOINT, &[node(HOL)], en::b_point),
     rr("dpoint_dt", DPOINT, &[node(DT)], en::b_point),
     rr("dpoint_dtp", DPOINT, &[node(DTP)], en::b_point),
+    // A dotted clock with no article takes its cue the way `después de
+    // 15:30` does: `después de 3.30`, `hasta 3.30`. Only a dotted raw
+    // reaches here as a clock; a plain decimal reaches no reading, since
+    // a DPOINT stands only in a range or after a cue, and only where
+    // the figure ends its phrase (`desde 3.30 euros` is a price). After
+    // an article the dotted hour stays on the bare path, which asks where
+    // the clause ends (`> las 15.00 personas` counts, as that rule already
+    // holds), and a masculine article keeps its named-clock reading only.
+    rr("dpoint_dot", DPOINT, &[node(BARE)], |v, c| {
+        if !c.raw(c.start).contains('.')
+            || c.before().is_some_and(|p| matches!(c.word(p), "el" | "los" | "del" | "al" | "la" | "las"))
+            || !super::phrase_end::dotted_point_stands(c)
+        {
+            return None;
+        }
+        en::b_point(v, c)
+    }),
     rr("dpoint_clock", DPOINT, &[node(CLOCK)], en::b_point),
     rr("dpoint_partd", DPOINT, &[node(PARTD)], en::b_point),
     rr("dpoint_edge", DPOINT, &[node(MODED)], en::b_edge_point),
+    rr("range_moded", RANGE, &[node(MODED)], en::b_range_moded),
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
     // A shorter range must not skip the article in "el 15 hasta las 20".
     rr("tpoint_bare", TPOINT, &[node(BARE)], |v, c| {
@@ -248,6 +346,8 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("atpoint_hora", ATPOINT, &[node(ART), node(DIG), word("hora")], b_hour_bound),
     rr("atpoint_horas", ATPOINT, &[node(ART), node(DIG), word("horas")], b_hour_bound),
     rr("atpoint_h", ATPOINT, &[node(ART), node(DIG), word("h")], b_hour_bound),
+    rr("atpoint_hrs", ATPOINT, &[node(ART), node(DIG), word("hrs")], b_hour_bound),
+    rr("atpoint_hs", ATPOINT, &[node(ART), node(DIG), word("hs")], b_hour_bound),
     // Date ranges.
     rr("range", RANGE, &[node(DPOINT), node(TO), node(ADPOINT)], b_bare_range),
     // A bare day beside a full date: `del 5 al 15/06`, `del 15/06 al 31`.
@@ -261,6 +361,7 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("range_desde_point_mday", RANGE, &[word("desde"), node(DPOINT), node(TO), node(MDAY)], b_point_mday_range),
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range_day_until_clock", RANGE, &[word("desde"), node(DATE), word("hasta"), node(ADPOINT)], b_day_until_clock),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     // `despues` and `antes` open a day range as `desde` does: `despues
     // del lunes hasta el viernes` is the Monday to Friday range.
@@ -415,6 +516,8 @@ static AFTER_STARTING: &[Rule] = &[
     rr("moded_y_despues", MODED, &[node(DPOINT), word("y"), word("despues")], en::b_since_after),
     rr("moded_o_despues", MODED, &[node(DPOINT), word("o"), word("despues")], en::b_since_after),
     rr("moded_o_posterior", MODED, &[node(DPOINT), word("o"), word("posterior")], en::b_since_after),
+    rr("moded_o_anterior", MODED, &[node(DPOINT), word("o"), word("anterior")], b_o_anterior),
+    rr("moded_o_antes", MODED, &[node(DPOINT), word("o"), word("antes")], b_o_anterior),
     rr("moded_alrededor", MODED, &[word("alrededor"), node(DE), node(ADPOINT)], b_approx),
     rr("moded_cerca", MODED, &[word("cerca"), node(DE), node(ADPOINT)], b_approx),
     rr("moded_date", MODED, &[node(DATE), node(MODED)], b_date_moded),
@@ -464,4 +567,26 @@ static AFTER_STARTING: &[Rule] = &[
     ),
     rr("moded_fin_de_dia", MODED, &[word("fin"), word("de"), word("dia")], en::b_end_of_day),
     rr("moded_el_fin_de_dia", MODED, &[word("el"), word("fin"), word("de"), word("dia")], en::b_end_of_day),
+    // The tail of a declined `dentro de` conjunction goes with it.
+    rr(
+        "range_within_declined_from",
+        RANGE,
+        &[node(RANGE), opt_word(","), word("desde"), node(ADPOINT)],
+        b_declined_tail,
+    ),
+    rr(
+        "range_within_declined_from_partir",
+        RANGE,
+        &[node(RANGE), opt_word(","), word("a"), word("partir"), word("de"), node(ADPOINT)],
+        b_declined_tail,
+    ),
+    rr("range_within_declined_and", RANGE, &[node(RANGE), opt_word(","), word("y"), node(DUR)], b_declined_tail),
 ];
+
+/// Spanish relation words that bound an extended timestamp, which
+/// [`crate::time::iso`] reads outside the chart: `antes de`, also
+/// written `antes del`, as the chart's `moded_antes` reads it before a
+/// point (#4730). A `no` before the phrase leaves the timestamp
+/// unsigned.
+pub(crate) static ISO_RELATIONS: &[(&[&str], Relation)] =
+    &[(&["antes", "de"], Relation::Before), (&["antes", "del"], Relation::Before)];

@@ -280,6 +280,10 @@ async fn main() -> ExitCode {
         #[cfg(feature = "full")]
         training: args.training_dir.map(PathBuf::from),
         #[cfg(feature = "full")]
+        ontology_trainer_sink: args.ontology.sink,
+        #[cfg(feature = "full")]
+        ontology_trainer_dir: args.ontology.dir,
+        #[cfg(feature = "full")]
         sink: args.sink,
         #[cfg(feature = "full")]
         sink_search_projection: args.sink_search_projection,
