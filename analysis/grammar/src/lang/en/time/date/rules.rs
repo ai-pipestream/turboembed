@@ -21,10 +21,10 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
     // `a second` names a length. An ordinal before a period names that period.
     rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| {
-        (!heads_en_period(c) && !a_second(c)).then(|| b_mday_ordinal(v, c))?
+        (!heads_en_period(c) && !a_second(c) && !a_2nd(c)).then(|| b_mday_ordinal(v, c))?
     }),
     rr("mday_suffix", MDAY, &[node(DIG), glued(ORD_SUFFIX)], |v, c| {
-        (!heads_en_period(c)).then(|| b_mday_suffix(v, c))?
+        (!heads_en_period(c) && !a_2nd(c)).then(|| b_mday_suffix(v, c))?
     }),
     rr("mday_spelled", MDAY, &[node(INT)], b_mday_spelled),
     // A month and a day.
@@ -269,6 +269,18 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("period_season", PERIOD, &[node(SEASON)], b_season),
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], b_rel_season),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("of"), node(YEAR)], b_season_year),
+    rr(
+        "period_winter_years",
+        PERIOD,
+        &[node(SEASON), opt_word("of"), node(YEAR), node(SEP), node(YEAR)],
+        b_winter_years,
+    ),
+    rr(
+        "period_winter_years_en_dash",
+        PERIOD,
+        &[node(SEASON), opt_word("of"), node(YEAR), word("\u{2013}"), node(YEAR)],
+        b_winter_years,
+    ),
     rr("period_fiscal_year", PERIOD, &[word("fiscal"), word("year")], b_other_year),
     rr("period_school_year", PERIOD, &[word("school"), word("year")], b_other_year),
     rr("period_fiscal_year_n", PERIOD, &[word("fiscal"), word("year"), node(YEAR)], b_other_year_n),

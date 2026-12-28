@@ -140,7 +140,8 @@ fn counters(page: &str, model: &str) -> Result<(u64, u64)> {
 }
 
 /// The record's file name: machine, backend, mode, model and commit.
-/// The machine is named as an embed record names it.
+/// The machine is named as an embed record names it, and the graph as a
+/// range record names it.
 pub fn file_name(r: &ServingRecord) -> String {
     let mut machine = slug(&r.machine.arch);
     if r.device.kind == "DEVICE_CPU" {
@@ -149,8 +150,9 @@ pub fn file_name(r: &ServingRecord) -> String {
     let mut model = slug(r.bundle.model_id.rsplit('/').next().unwrap_or(""));
     model.truncate(32);
     format!(
-        "{machine}.{}.serving.{}.{}-{}.{}.json",
+        "{machine}.{}{}.serving.{}.{}-{}.{}.json",
         slug(&r.device.backend),
+        crate::measure::graph_suffix(&r.library.settings),
         slug(&r.mode),
         model.trim_end_matches('-'),
         r.bundle.manifest_sha256.get(..8).unwrap_or(""),

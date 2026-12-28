@@ -19,9 +19,9 @@ use crate::results::{MAX_GRAPH_BYTES, over};
 
 const DEFAULT_DOC_ID: &str = "doc";
 
-/// Returns the cached standard [`FormatterRegistry`] containing all 7 built-in
-/// document formatters (`brat`, `conllu`, `csv`, `jsonld`, `markdown`, `tsv`,
-/// `warc`).
+/// Returns the cached standard [`FormatterRegistry`] containing all 9 built-in
+/// document formatters (`brat`, `concepts-csv`, `concepts-jsonl`, `conllu`,
+/// `csv`, `jsonld`, `markdown`, `tsv`, `warc`).
 pub fn registry() -> &'static FormatterRegistry {
     static REGISTRY: OnceLock<FormatterRegistry> = OnceLock::new();
     REGISTRY.get_or_init(FormatterRegistry::standard)

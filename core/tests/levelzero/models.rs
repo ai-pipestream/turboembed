@@ -23,7 +23,7 @@ fn wide_enough(name: &str, eps: f64, seed: u32) -> Fixture {
 #[test]
 fn models_of_one_width_and_different_epsilon_share_a_context() {
     let _t = turn();
-    let Some(_) = gpu_device("models_of_one_width_and_different_epsilon_share_a_context") else { return };
+    let Some(_) = encoder_gpu("models_of_one_width_and_different_epsilon_share_a_context") else { return };
     let (fa, fb) = (wide_enough("levelzero-eps-a", 1e-12, 3), wide_enough("levelzero-eps-b", 1.0, 3));
     let a = fa.load_on(gpu).unwrap();
     fb.write();
@@ -60,7 +60,7 @@ fn models_of_one_width_and_different_epsilon_share_a_context() {
 #[test]
 fn fastest_sessions_made_at_once_leave_nothing_allocated() {
     let _t = turn();
-    let Some(_) = gpu_device("fastest_sessions_made_at_once_leave_nothing_allocated") else { return };
+    let Some(_) = encoder_gpu("fastest_sessions_made_at_once_leave_nothing_allocated") else { return };
     for round in 0..8 {
         let live = turbo::levelzero::live_allocations();
         {
@@ -96,7 +96,7 @@ fn fastest_sessions_made_at_once_leave_nothing_allocated() {
 #[test]
 fn half_weights_compute_in_f32_from_one_shared_copy() {
     let _t = turn();
-    let Some(_) = gpu_device("half_weights_compute_in_f32_from_one_shared_copy") else { return };
+    let Some(_) = encoder_gpu("half_weights_compute_in_f32_from_one_shared_copy") else { return };
     for (dtype, narrow) in [("F16", to_f16 as fn(f32) -> u16), ("BF16", to_bf16)] {
         let (n, w): (Vec<Tensor>, Vec<Tensor>) = tiny_weights(0)
             .into_iter()
@@ -164,7 +164,7 @@ unsafe extern "C" fn collect_warning(user_data: *mut c_void, level: u32, message
 #[test]
 fn fastest_falls_back_to_f32_when_a_linear_weight_overflows_f16() {
     let _t = turn();
-    let Some(_) = gpu_device("fastest_falls_back_to_f32_when_a_linear_weight_overflows_f16") else { return };
+    let Some(_) = encoder_gpu("fastest_falls_back_to_f32_when_a_linear_weight_overflows_f16") else { return };
     for (case, dtype, weight, want_dtype) in [
         ("ordinary", "BF16", 0.03_f32, TURBO_DTYPE_F16),
         ("rounds-down", "F32", 65_505.0, TURBO_DTYPE_F16),
@@ -273,7 +273,7 @@ fn to_bf16(x: f32) -> u16 {
 #[test]
 fn sessions_on_one_context_run_from_many_threads() {
     let _t = turn();
-    let Some(_) = gpu_device("sessions_on_one_context_run_from_many_threads") else { return };
+    let Some(_) = encoder_gpu("sessions_on_one_context_run_from_many_threads") else { return };
     let l = on_gpu(&tiny_bundle());
     let want: Vec<Vec<Vec<f32>>> = {
         let s = Session::create(l.m, None).unwrap();
@@ -297,7 +297,7 @@ fn sessions_on_one_context_run_from_many_threads() {
 #[test]
 fn an_output_dim_is_cut_then_normalized_on_the_device() {
     let _t = turn();
-    let Some(_) = gpu_device("an_output_dim_is_cut_then_normalized_on_the_device") else { return };
+    let Some(_) = encoder_gpu("an_output_dim_is_cut_then_normalized_on_the_device") else { return };
     let mut f = Fixture::new("levelzero-output-dims", {
         let mut m = model_manifest();
         m["embed"]["output_dims"] = json!([4]);
@@ -325,7 +325,7 @@ fn an_output_dim_is_cut_then_normalized_on_the_device() {
 #[test]
 fn a_failed_append_waits_for_what_came_before_and_replaces_the_queue() {
     let _t = turn();
-    let Some(_) = gpu_device("a_failed_append_waits_for_what_came_before_and_replaces_the_queue") else { return };
+    let Some(_) = encoder_gpu("a_failed_append_waits_for_what_came_before_and_replaces_the_queue") else { return };
     turbo::levelzero::append_failure_recovers().unwrap();
 }
 

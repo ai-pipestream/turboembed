@@ -363,5 +363,7 @@ fn raw_weights_are_not_an_artifact_for_npu() {
     assert!(f.is(BUNDLE_NO_ARTIFACT, "npu"), "{f:?}");
 }
 
+#[path = "npu/graph_input.rs"]
+mod graph_input;
 #[path = "npu/sessions.rs"]
 mod sessions;

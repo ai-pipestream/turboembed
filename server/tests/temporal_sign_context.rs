@@ -113,6 +113,9 @@ async fn temporal_signs_in_original_source() {
         ("en", "status > the\n2016", &[("2016", Plain, "range")]),
         ("es", "fecha > http://x.example/y el lunes", &[("lunes", Plain, "range")]),
         ("en", "status \u{2265} http://x.example/y 2016", &[("2016", Plain, "range")]),
+        // Nor does a sign after a weekday bind the clock past an address.
+        ("en", "monday > http://x.example/y 3pm", &[("monday", Plain, "range"), ("3pm", Plain, "range")]),
+        ("es", "lunes < las www.x.example 15:00", &[("lunes", Plain, "range"), ("15:00", Plain, "range")]),
         // A skipped address chunk does not bridge two times into one
         // mention; the controls without a skipped chunk keep their rows.
         (

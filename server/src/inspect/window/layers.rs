@@ -3,8 +3,8 @@ use std::any::TypeId;
 
 use turbo_analysis::{Document, Ix, Key, KeyId, Layer, Span, ViewId};
 use turbo_analysis_layers::{
-    Abbreviations, Boilerplate, Chunks, Entities, LanguageSpans, Numbers, Pii, PiiConfidence, Sentences, Structure,
-    Subwords, Tokens, Words,
+    Abbreviations, Boilerplate, Chunks, Concepts, Entities, LanguageSpans, Numbers, Pii, PiiConfidence, Sentences,
+    Structure, Subwords, Tokens, Words,
 };
 
 use super::words::{collect_tokens, collect_words};
@@ -139,6 +139,22 @@ fn collect_domain_layer(
             let label = entities.kinds.label(entities.kind[i]).to_owned();
             let score = entities.score.get(i).copied().unwrap_or(1.0);
             push_clipped_item(clipped, &entities.spans, i, window, (Entities::ID, instance), label, score)?;
+        }
+    } else if ty == TypeId::of::<Concepts>()
+        && filter.allows(Concepts::ID, instance)
+        && let Some(concepts) = doc.get_key(&Key::<Concepts>::named(instance))
+        && concepts.spans.view() == view
+    {
+        for (ix, row) in concepts.iter() {
+            push_clipped_item(
+                clipped,
+                &concepts.spans,
+                ix.get(),
+                window,
+                (Concepts::ID, instance),
+                row.pref_label.to_owned(),
+                row.score,
+            )?;
         }
     } else if ty == TypeId::of::<Chunks>()
         && filter.allows(Chunks::ID, instance)

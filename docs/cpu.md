@@ -49,6 +49,18 @@ The vectors do not depend on the count: no sum is split between tasks,
 and each output is computed in one fixed order whichever thread takes
 it, so a batch gives the same bits on any number of threads.
 
+## The heads' LSTMs
+
+The LSTMs of the sequence taggers and the entity and relation heads
+(`turbo::cpu::lstm`) run on threads of their own, one set per process,
+made by the first run that needs them: `TURBO_CPU_THREADS`, read when an
+LSTM is loaded, or one per processor. `turbo_session_desc.cpu_threads`
+does not set them. A run splits its batch by direction and by groups of
+sequences, and its states are the same bits on any number of threads. One
+run has the threads at a time: a run that finds them taken, or that is
+too small to gain (a sentence or two), stays on its caller's thread, so
+callers that already run side by side do not wait for each other.
+
 ## Late pooling
 
 After `turbo_embed_write_ranges`, a run encodes every row once, as for

@@ -243,21 +243,36 @@ fn the_command_adds_a_bundle_to_an_index_file_and_replaces_it_by_id() {
     assert!(ok && out.contains("tiny\tCLASS_PERMISSIVE\t4 files"), "{out}{err}");
     let (ok, _, err) = run(fixed, "tiny-static", &["--into", file, "--language", "en"]);
     assert!(ok, "{err}");
-    // The same id again replaces the entry where it was.
+    // Re-importing the identical bundle by id is idempotent; replacing its
+    // published files in place without --revision is refused.
+    let (ok, _, err) = run(bert, "tiny", &["--into", file]);
+    assert!(ok, "{err}");
     let (ok, _, err) = run(fixed, "tiny", &["--into", file]);
+    assert!(!ok && err.contains("publish a revision"), "{err}");
+    // Publishing the replacement as a dated revision with a reason succeeds
+    // while keeping the original release accessible at tiny@1-no-revision.
+    let (ok, _, err) = run(
+        fixed,
+        "tiny",
+        &["--into", file, "--revision", "2026-05-01", "--reason", "Re-seal tiny with static encoder."],
+    );
     assert!(ok, "{err}");
     let index = Index::parse(&fs::read(file).unwrap()).unwrap();
     let listed: Vec<(&str, &str)> =
-        index.list().iter().map(|a| (a.id.as_str(), a.bundle.as_ref().unwrap().model.as_str())).collect();
+        index.latest().iter().map(|a| (a.id.as_str(), a.bundle.as_ref().unwrap().model.as_str())).collect();
     assert_eq!(
         listed,
         [("tiny", "turbo-testdata/tiny-bert-static-16"), ("tiny-static", "turbo-testdata/tiny-bert-static-16")]
     );
+    assert_eq!(index.get("tiny@1-no-revision").unwrap().bundle.as_ref().unwrap().model, "turboembed/tiny-bert");
     assert_eq!(index.get("tiny-static").unwrap().language.as_ref().unwrap().as_str(), "en");
 
     // The index file reads back through the command, and `index` prints it.
     let (ok, shown, err) = zoo(&home, &["--index", file, "show", "tiny"]);
     assert!(ok && shown.contains("type: TYPE_ENCODER_BUNDLE of turbo-testdata/tiny-bert-static-16"), "{shown}{err}");
+    assert!(shown.contains("revision: 2026-05-01 (Re-seal tiny with static encoder.)"), "{shown}");
+    let (ok, shown_orig, err) = zoo(&home, &["--index", file, "show", "tiny@1-no-revision"]);
+    assert!(ok && shown_orig.contains("type: TYPE_ENCODER_BUNDLE of turboembed/tiny-bert"), "{shown_orig}{err}");
     let (ok, printed, _) = zoo(&home, &["--index", file, "index"]);
     assert!(ok);
     assert_eq!(printed, fs::read_to_string(file).unwrap());
@@ -268,6 +283,71 @@ fn the_command_adds_a_bundle_to_an_index_file_and_replaces_it_by_id() {
     }
     let (ok, _, err) = zoo(&home, &["import-bundle", bert, "--id", "tiny"]);
     assert!(!ok && err.contains("--base is required"), "{err}");
+
+    // A revision cannot silently alter licence, training-data provenance,
+    // origin, language, or explicit --version on an existing artifact id.
+    let before = fs::read_to_string(file).unwrap();
+    let (ok, _, err) = run(
+        fixed,
+        "tiny",
+        &[
+            "--into",
+            file,
+            "--trained-on",
+            "UD_English-GUM",
+            "CC-BY-NC-SA-4.0",
+            "https://example.org/gum/LICENSE",
+            "--origin",
+            "https://models.example.org/bundles",
+            "--revision",
+            "2026-06-01",
+            "--reason",
+            "Re-trained on non-commercial data.",
+        ],
+    );
+    assert!(!ok && err.contains("changes licence, training data, class, attribution or origin"), "{err}");
+    assert_eq!(fs::read_to_string(file).unwrap(), before);
+
+    let mit_bundle = copy_of_tiny_bert("mit-rev");
+    let manifest_text = fs::read_to_string(mit_bundle.join("manifest.json")).unwrap();
+    fs::write(mit_bundle.join("manifest.json"), manifest_text.replacen(r#""Apache-2.0""#, r#""MIT""#, 1)).unwrap();
+    let (ok, _, err) = run(
+        mit_bundle.to_str().unwrap(),
+        "tiny",
+        &["--into", file, "--revision", "2026-06-02", "--reason", "Re-seal under MIT."],
+    );
+    assert!(!ok && err.contains("changes licence, training data, class, attribution or origin"), "{err}");
+
+    let (ok, _, err) = zoo(
+        &home,
+        &[
+            "import-hf",
+            "owner/repo",
+            "af146a9213260f30554ba972a9c79d6053b84ad0",
+            "--id",
+            "tiny",
+            "--kind",
+            "KIND_MODEL",
+            "--format",
+            "FORMAT_BUNDLE",
+            "--license",
+            "Apache-2.0",
+            "--license-terms",
+            "https://models.example.org/bundles/tiny/LICENSE",
+            "--attribution",
+            "Example attribution for tiny.",
+            "--version",
+            "2",
+            "--into",
+            file,
+            "--revision",
+            "2026-06-03",
+            "--reason",
+            "Mismatched explicit version.",
+        ],
+    );
+    assert!(!ok && err.contains("differs from published version"), "{err}");
+    assert_eq!(fs::read_to_string(file).unwrap(), before);
 }
 
 /// An index of one entry the zoo refuses (a no-derivatives licence) and

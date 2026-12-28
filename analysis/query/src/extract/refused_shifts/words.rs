@@ -95,10 +95,72 @@ pub(crate) fn is_unit(lower: &str) -> bool {
     is_clock_unit(lower) || is_day_unit(lower)
 }
 
+/// `lower` as the accent fold of a folding grammar reads it: every
+/// combining mark in U+0300..=U+036F drops, except a tilde after `n`,
+/// which composes to `ñ`, and a letter written with its accent loses it
+/// (`dág` and `da\u{301}g` are `dag`, `día` is `dia`); `ñ` stays a letter
+/// of its own. The unit lists hold folded spellings, so a unit matches
+/// the way the lexer read it whether its accent is composed or not; a
+/// mark never cuts the word before the check.
+pub(super) fn fold_word(lower: &str) -> std::borrow::Cow<'_, str> {
+    if lower.is_ascii() {
+        return lower.into();
+    }
+    let mut folded = String::with_capacity(lower.len());
+    for c in lower.chars() {
+        if ('\u{300}'..='\u{36f}').contains(&c) {
+            if c == '\u{303}' && folded.ends_with('n') {
+                folded.pop();
+                folded.push('ñ');
+            }
+            continue;
+        }
+        folded.push(turbo_grammar::engine::fold(c));
+    }
+    folded.into()
+}
+
+/// `test` on `token` in lowercase after [`fold_word`]: the words of a
+/// half tail match as the lexer read them (`én` as `en`, `hálf` as
+/// `half`, `gele\u{301}den` as `geleden`).
+pub(super) fn with_folded<R>(token: &str, test: impl FnOnce(&str) -> R) -> R {
+    with_lowercase(token, |lower| test(&fold_word(lower)))
+}
+
+#[test]
+fn a_unit_matches_in_every_accented_spelling() {
+    // Composed and combining accents fold alike; `ñ` is a letter.
+    for (word, folded) in [
+        ("dág", "dag"),
+        ("da\u{301}g", "dag"),
+        ("däg", "dag"),
+        ("da\u{308}g", "dag"),
+        ("d\u{300}ag", "dag"),
+        ("día", "dia"),
+        ("di\u{301}a", "dia"),
+        ("año", "año"),
+        ("an\u{303}o", "año"),
+        ("ano", "ano"),
+        ("én", "en"),
+        ("gele\u{301}den", "geleden"),
+        ("week", "week"),
+    ] {
+        assert_eq!(fold_word(word), folded, "{word:?}");
+    }
+    for unit in ["día", "días", "años", "década", "décadas", "hábil", "hábiles", "wéék", "máánden", "jáár"]
+    {
+        assert!(is_day_unit(unit), "{unit:?}");
+    }
+    for unit in ["úur", "u\u{301}ur", "minúten", "hóra"] {
+        assert!(is_clock_unit(unit) && !is_day_unit(unit), "{unit:?}");
+    }
+    assert!(!is_unit("ano") && !is_unit("dagé") && !is_unit("ñia"));
+}
+
 #[rustfmt::skip]
 fn is_clock_unit(lower: &str) -> bool {
     matches!(
-        lower,
+        fold_word(lower).as_ref(),
         "second" | "seconds" | "sec" | "secs" | "minute" | "minutes" | "min" | "mins" | "hour" | "hours" | "hr" | "hrs"
             | "night" | "nights" | "segundo" | "segundos" | "seg" | "segs" | "minuto" | "minutos" | "hora" | "horas"
             | "hra" | "hras" | "hs" | "seconde" | "seconden" | "minuut" | "minuten" | "kwartier" | "kwartieren" | "uur" | "uren"
@@ -187,11 +249,11 @@ pub(super) fn ends_in_limit(words: &[&str]) -> bool {
 #[rustfmt::skip]
 pub(super) fn is_day_unit(lower: &str) -> bool {
     matches!(
-        crate::lang_model::compose_es_accents(lower).as_ref(),
+        fold_word(lower).as_ref(),
         "day" | "days" | "week" | "weeks" | "wk" | "wks" | "fortnight" | "fortnights" | "weekend" | "weekends" | "weekday" | "weekdays"
-            | "month" | "months" | "quarter" | "quarters" | "year" | "years" | "yr" | "yrs" | "decade" | "decades" | "día" | "días" | "dia" | "dias"
+            | "month" | "months" | "quarter" | "quarters" | "year" | "years" | "yr" | "yrs" | "decade" | "decades" | "dia" | "dias"
             | "noche" | "noches" | "semana" | "semanas" | "quincena" | "quincenas" | "finde" | "findes" | "mes" | "meses" | "trimestre" | "trimestres" | "semestre" | "semestres"
-            | "año" | "años" | "anos" | "década" | "décadas" | "decada" | "decadas" | "decenio" | "decenios" | "hábil" | "hábiles" | "habil" | "habiles"
+            | "año" | "años" | "anos" | "decada" | "decadas" | "decenio" | "decenios" | "habil" | "habiles"
             | "laborable" | "laborables" | "laboral" | "laborales" | "dag" | "dagen" | "etmaal" | "nacht" | "nachten" | "werkdag" | "werkdagen" | "weekdag" | "weekdagen"
             | "weken" | "weekenden" | "maand" | "maanden" | "mnd" | "kwartaal" | "kwartalen" | "jaar" | "jaren" | "jr" | "decennium" | "decennia"
     )
@@ -250,13 +312,14 @@ pub(super) fn has_bare_rule(relation: &str) -> bool {
 
 /// Strips a trailing fractional tail (`and a quarter`, `and [a] half`,
 /// `y cuarto`, `y media`, `y medio`, `en [een] half`, `en een kwart`)
-/// from the end of a length before the relation.
+/// from the end of a length before the relation. Each word matches
+/// as the lexer folded it (`én een hálf`, `y me\u{301}dia`).
 pub(super) fn strip_trailing_fraction(src: &str, toks: &[Span], end: usize) -> (usize, bool) {
     let word = |k: usize| &src[toks[k].range()];
     if end >= 3 {
-        let three = with_lowercase(word(end - 3), |a| {
-            with_lowercase(word(end - 2), |b| {
-                with_lowercase(word(end - 1), |c| {
+        let three = with_folded(word(end - 3), |a| {
+            with_folded(word(end - 2), |b| {
+                with_folded(word(end - 1), |c| {
                     matches!((a, b, c), ("and", "a", "half" | "quarter") | ("en", "een", "half" | "kwart"))
                 })
             })
@@ -266,8 +329,8 @@ pub(super) fn strip_trailing_fraction(src: &str, toks: &[Span], end: usize) -> (
         }
     }
     if end >= 2 {
-        let two = with_lowercase(word(end - 2), |a| {
-            with_lowercase(word(end - 1), |b| {
+        let two = with_folded(word(end - 2), |a| {
+            with_folded(word(end - 1), |b| {
                 matches!((a, b), ("and", "half") | ("y", "media" | "medio" | "cuarto") | ("en", "half"))
             })
         });

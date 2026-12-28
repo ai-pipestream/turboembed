@@ -42,7 +42,7 @@ const fn stream(m: Method) -> Method {
 }
 
 /// Every method the demo knows.
-pub const METHODS: [Method; 83] = [
+pub const METHODS: [Method; 90] = [
     read("/inference.GRPCInferenceService/ServerLive"),
     read("/inference.GRPCInferenceService/ServerReady"),
     read("/inference.GRPCInferenceService/ModelReady"),
@@ -51,7 +51,9 @@ pub const METHODS: [Method; 83] = [
     read("/inference.GRPCInferenceService/ModelInfer"),
     read("/turbo.result.v1.AnalysisService/Capabilities"),
     write("/turbo.result.v1.AnalysisService/LoadBundle"),
+    write("/turbo.result.v1.AnalysisService/LoadConceptScheme"),
     write("/turbo.result.v1.AnalysisService/UnloadBundle"),
+    write("/turbo.result.v1.AnalysisService/UnloadConceptScheme"),
     write("/turbo.result.v1.AnalysisService/ReloadConfig"),
     read("/turbo.result.v1.AnalysisService/RoundTripSparseTerms"),
     read("/turbo.result.v1.AnalysisService/RoundTripTokenVectors"),
@@ -124,6 +126,11 @@ pub const METHODS: [Method; 83] = [
     read("/turbo.vocabulary.v1.TurboVocabularyService/ListCorpusStatistics"),
     upload("/turbo.vocabulary.v1.TurboVocabularyService/TrainVoronoiCentroids"),
     read("/turbo.vocabulary.v1.TurboVocabularyService/ListVoronoiCentroids"),
+    write("/turbo.ontology.v1.TurboOntologyTrainerService/ConfigureOntologyEvidence"),
+    read("/turbo.ontology.v1.TurboOntologyTrainerService/GetVocabularyEvidenceStatus"),
+    write("/turbo.ontology.v1.TurboOntologyTrainerService/TrainOntology"),
+    read("/turbo.ontology.v1.TurboOntologyTrainerService/ListOntologyRevisions"),
+    read("/turbo.ontology.v1.TurboOntologyTrainerService/GetOntologyRevision"),
     upload("/turbo.search.v1.TurboSearchService/IndexDocuments"),
     upload("/turbo.sink.v1.TurboSinkService/StreamDocuments"),
 ];

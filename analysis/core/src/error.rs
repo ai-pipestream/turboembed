@@ -36,6 +36,10 @@ pub enum Error {
     /// An annotator's input over one of its limits: a static limit name
     /// and two counts, never document text.
     OverLimit { annotator: &'static str, limit: &'static str, max: usize, got: usize },
+    /// An annotator's model had no session free and no room left to wait
+    /// for one: refused for now, with nothing wrong in the input or the
+    /// model, so the same call may be made again. A name only.
+    Busy { annotator: &'static str },
     /// Not a failure: the annotator declined this document, for this
     /// reason. Its outputs are recorded as skipped, so "skipped" is never
     /// mistaken for "found nothing", and steps that need them are skipped
@@ -70,6 +74,7 @@ impl fmt::Display for Error {
             Error::OverLimit { annotator, limit, max, got } => {
                 write!(f, "{annotator}: over its {limit} {max}, got {got}")
             }
+            Error::Busy { annotator } => write!(f, "{annotator}: no session is free and no more may wait for one"),
             Error::Skipped(why) => write!(f, "skipped: {why}"),
             Error::Offset { unit, at, reason: OffsetError::PastEnd { len } } => {
                 write!(f, "{unit} {at} is past the end of the view, which is {len} long")

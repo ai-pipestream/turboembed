@@ -8,8 +8,9 @@ mod tuples;
 pub use step::{AnchorUse, Locality, Step};
 pub(crate) use tuples::made_on_own;
 
+use crate::contain::catch_unwind;
 use std::any::Any;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
 
 use crate::doc::{Document, Status};
 use crate::error::Error;

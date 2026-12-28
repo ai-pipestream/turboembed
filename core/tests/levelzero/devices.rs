@@ -194,7 +194,7 @@ fn runtimes_on_many_threads_list_the_same_devices() {
 #[test]
 fn embed_is_offered_in_f32_and_f16_as_sessions_run_it() {
     let _t = turn();
-    let Some(_) = gpu_device("embed_is_offered_in_f32_and_f16_as_sessions_run_it") else { return };
+    let Some(_) = encoder_gpu("embed_is_offered_in_f32_and_f16_as_sessions_run_it") else { return };
     let l = on_gpu(&tiny_bundle());
     for p in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST, TURBO_PRECISION_EXACT] {
         let mut cap: turbo_capability = unsafe { std::mem::zeroed() };
@@ -229,12 +229,27 @@ fn arch_of(l: &Loaded) -> [c_char; 32] {
 #[test]
 fn selection_picks_the_gpu() {
     let _t = turn();
-    let Some(dev) = gpu_device("selection_picks_the_gpu") else { return };
+    let Some(dev) = encoder_gpu("selection_picks_the_gpu") else { return };
     let rt = Rt::new();
     let mut pick = 99u32;
-    let mut reason = [0 as c_char; 256];
-    let rc = unsafe { turbo_runtime_select(rt.0, TURBO_TASK_EMBED, &mut pick, reason.as_mut_ptr(), 256, null_err()) };
+    let mut reason = [0 as c_char; TURBO_ERROR_MESSAGE_LEN];
+    let rc = unsafe {
+        turbo_runtime_select(rt.0, TURBO_TASK_EMBED, &mut pick, reason.as_mut_ptr(), reason.len() as u32, null_err())
+    };
     assert_eq!(rc, 0, "{}", field(&reason));
     assert_eq!(pick, dev, "{}", field(&reason));
     assert!(field(&reason).contains("(levelzero "), "{}", field(&reason));
+}
+
+/// Only Level Zero's refusal of a GPU without 2D block reads lets a device
+/// test skip a listed device: an UNSUPPORTED cell for any other reason, or
+/// the same words from another backend, does not, so the test runs and
+/// fails with the real error.
+#[test]
+fn only_the_block_reads_refusal_lets_a_listed_device_be_skipped() {
+    let refusal =
+        format!("the encoder's kernels read with {}; this GPU's IP is 12.70", turbo::levelzero::NO_BLOCK_READS);
+    assert!(lacks_block_reads("levelzero", &refusal));
+    assert!(!lacks_block_reads("levelzero", "the device's driver gives no f16 support"));
+    assert!(!lacks_block_reads("cuda", &refusal));
 }

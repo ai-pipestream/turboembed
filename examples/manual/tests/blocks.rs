@@ -1,6 +1,9 @@
 //! Every run block's example, run against a real server in this
 //! process, and the examples held to `manual/blocks.md`: a run block
 //! has an example, and an example is some run block's.
+//!
+//! It's a rule that if your change breaks a lesson's example, you update
+//! the lesson in the same pull request (docs/manual.md).
 
 use std::path::{Path, PathBuf};
 

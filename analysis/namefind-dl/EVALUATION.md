@@ -137,10 +137,13 @@ for deterministic software tests, not a trained NER checkpoint or peer result.
 `tests/device.rs` runs the finder on a device and on the CPU with the same
 dslim/bert-base-NER bundle, at both decodings, and requires the same names
 with the same types from every text, each name's probability within 1e-4 of
-the CPU's at f32 and within 1e-2 at f16 and bf16. `TURBO_TEST_DEVICE` names
-the device (a backend name or a device index) and `TURBO_TEST_PRECISION`
-its tier (`model` by default); the test fails when the finder runs on the
-CPU instead:
+the CPU's at f32, within 1e-2 at f16 and bf16 and within 5e-2 at i8, which is
+a Hailo HEF. The texts have letters outside ASCII, a combining mark, emoji,
+punctuation, no name at all, and a name across the end of a chunk; the device
+reads them in one call and each in a call of its own. `TURBO_TEST_DEVICE`
+names the device (a backend name or a device index) and
+`TURBO_TEST_PRECISION` its tier (`model` by default); the test fails when the
+finder runs on the CPU instead:
 
 ```sh
 TURBO_NER_BUNDLE=local-input/dslim-bundle TURBO_TEST_DEVICE=levelzero \
@@ -149,4 +152,13 @@ cargo test --release -p turbo-namefind-dl --features turbo/levelzero --test devi
 ```
 
 Build with the feature of the backend named (`turbo/levelzero`,
-`turbo/cuda`, `turbo/metal`).
+`turbo/cuda`, `turbo/metal`, `turbo/hailo`). A HEF takes one length, so a
+Hailo needs `TURBO_TEST_MAX_SEQ=128` too.
+
+`examples/device_timing.rs` prints a call's wall time, the CPU time the host
+spends in it and the resident memory, on a device or on `cpu`:
+
+```sh
+cargo run --release -p turbo-namefind-dl --features turbo/hailo --example device_timing \
+  -- local-input/dslim-bundle hailo 128 100
+```

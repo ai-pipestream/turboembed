@@ -50,6 +50,7 @@ produced_by report path, then --seq N --batch B, and optionally
 --max-opset N (default 11). --cut embeddings --heads N selects the cut.
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -240,7 +241,7 @@ def refuse_above(xml_path, cap):
 
 
 # The bias a dropped key gets. exp(-100) underflows to 0 in the softmax.
-# The same value the Hailo backend writes (core/hailo/embed.cpp).
+# The same value the Hailo backend writes (core/hailo/frames.cpp).
 MASKED = -100.0
 
 # How far the ONNX cut may be from the export on a kept position, in f32,
@@ -273,9 +274,28 @@ def _word_gather(graph):
     return found[0]
 
 
+def _is_scores(made, consts, name):
+    """Whether tensor `name` is a layer's attention scores: the MatMul of
+    query and key, scaled (Div or Mul by a constant) before the mask is
+    added, as the BGE exports have it, or not, where the query was scaled,
+    as MiniLM's was."""
+    node = made.get(name)
+    if node is None:
+        return False
+    if node.op_type == "MatMul":
+        return True
+    if node.op_type not in ("Div", "Mul"):
+        return False
+    # A constant over the product is no scaling: only a Mul may have it first.
+    orders = [tuple(node.input)] + ([tuple(node.input)[::-1]] if node.op_type == "Mul" else [])
+    return any(p in made and made[p].op_type == "MatMul" and c in consts for p, c in orders)
+
+
 def _attention_bias(graph):
     """The tensor every attention Softmax adds to its scores."""
     made = _producers(graph)
+    consts = {t.name for t in graph.initializer}
+    consts.update(o for n in graph.node if n.op_type == "Constant" for o in n.output)
     biases = set()
     softmaxes = [n for n in graph.node if n.op_type == "Softmax"]
     if not softmaxes:
@@ -284,7 +304,7 @@ def _attention_bias(graph):
         add = made.get(sm.input[0]) if sm.input else None
         if add is None or add.op_type != "Add":
             sys.exit(f"onnx_to_openvino_ir: Softmax {sm.name} does not read an Add of the scores and a bias")
-        scores = [i for i in add.input if i in made and made[i].op_type == "MatMul"]
+        scores = [i for i in add.input if _is_scores(made, consts, i)]
         others = [i for i in add.input if i not in scores]
         if len(scores) != 1 or len(others) != 1:
             sys.exit(f"onnx_to_openvino_ir: Add {add.name} before a Softmax is not scores plus one bias")
@@ -494,6 +514,21 @@ def _compile_saved(xml_path, bin_path):
     return ov.compile_model(model, "CPU", CHECK_COMPILE)
 
 
+@contextlib.contextmanager
+def _scratch_onnx(model):
+    """The path of `model` saved as a file, for as long as the block runs.
+
+    convert_model writes the file's name into the IR, so the name is always
+    the same: two runs of one conversion give the same bytes.
+    """
+    import onnx
+
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "cut.onnx")
+        onnx.save(model, path)
+        yield path
+
+
 def _convert(src, seq, batch, cut, heads, tokenizer, calibration):
     """The model to lower, and the extra produced_by settings for a cut.
 
@@ -520,22 +555,15 @@ def _convert(src, seq, batch, cut, heads, tokenizer, calibration):
     if not tokenizer or not calibration:
         sys.exit("onnx_to_openvino_ir: --cut embeddings needs --tokenizer and --calibration")
 
-    import onnx
-
     cut_model, table = cut_embeddings(src, seq, heads)
     cases = [_synthetic_case(table, seq), *_calibration_cases(table, seq, tokenizer, calibration)]
     hidden = int(table.shape[1])
     # The source is mounted read-only. The cut file is a scratch copy.
-    fd, cut_path = tempfile.mkstemp(suffix=".onnx")
-    os.close(fd)
-    try:
-        onnx.save(cut_model, cut_path)
+    with _scratch_onnx(cut_model) as cut_path:
         part_c = ov.compile_model(ov.convert_model(cut_path), "CPU", CHECK_COMPILE)
         onnx_worst, onnx_where = _check_cases(src, part_c, table, seq, heads, cases)
         _fail_if(onnx_worst, onnx_where, ONNX_CUT_TOLERANCE, "the ONNX cut")
         model = ov.convert_model(cut_path)
-    finally:
-        os.remove(cut_path)
     shapes = {}
     seen = set()
     for inp in model.inputs:

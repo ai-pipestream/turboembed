@@ -136,15 +136,19 @@ fn a_plural_ordinal_is_no_day() {
     );
 }
 
+/// `a second` before or after a point is the one-second move (#4059);
+/// elsewhere it stays an ordinal and names no filter.
 #[test]
-fn a_second_after_an_article_is_no_day() {
+fn a_second_before_a_point_is_a_move() {
+    let after = |q: &'static str| want(q, vec![(q, Range, tod("17:00:01"), tod("17:00:02"))], "");
     check(
         &["en", "es"],
         &[
-            want("a second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
-            want("a second before 5pm", vec![("before 5pm", Lt, None, tod("17:00:00"))], "second"),
-            want("A second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
-            want("a-second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
+            after("a second after 5pm"),
+            after("A second after 5pm"),
+            after("a-second after 5pm"),
+            want("a second before 5pm", vec![("a second before 5pm", Range, tod("16:59:59"), tod("17:00:00"))], ""),
+            want("a second opinion", vec![], "second opinion"),
         ],
     );
 }

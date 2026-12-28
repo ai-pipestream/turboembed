@@ -59,6 +59,11 @@ pub struct Recipe {
     /// relative to.
     #[serde(skip)]
     pub dir: std::path::PathBuf,
+    /// Set on the catalogue's recipe of a model, made by name: it has no
+    /// directory, and each `local` file is the catalogue's copy
+    /// (`catalogue::LOCAL`).
+    #[serde(skip)]
+    pub by_name: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,15 +108,30 @@ impl Recipe {
     /// The recipe at `path`, or, when no file is there, the catalogue's
     /// recipe for the model id `path` names (crate::catalogue).
     pub fn load(path: &Path) -> Result<Recipe> {
-        let bytes = match fs::read(path) {
-            Ok(b) => b,
+        let (bytes, by_name) = match fs::read(path) {
+            Ok(b) => (b, false),
             Err(e) => match path.to_str().and_then(crate::catalogue::recipe) {
-                Some(json) => json.as_bytes().to_vec(),
+                Some(json) => (json.as_bytes().to_vec(), true),
                 None => return Err(format!("{}: {e}, and no model of the catalogue has that id", path.display())),
             },
         };
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        Recipe::parse_in(&path.display().to_string(), &bytes, dir)
+        let mut r = Recipe::parse_in(&path.display().to_string(), &bytes, dir)?;
+        r.by_name = by_name;
+        Ok(r)
+    }
+
+    /// The bytes of the `local` file `l`: the file beside the recipe, or,
+    /// for a recipe made by name, the catalogue's copy of it. Staging
+    /// checks them against the recipe's pin either way.
+    pub fn local_bytes(&self, l: &Local) -> Result<std::borrow::Cow<'static, [u8]>> {
+        if self.by_name {
+            return crate::catalogue::local(&l.path).map(std::borrow::Cow::Borrowed).ok_or_else(|| {
+                format!("local {}: a recipe made by name reads only the files the catalogue carries", l.path)
+            });
+        }
+        let from = self.dir.join(&l.path);
+        fs::read(&from).map(std::borrow::Cow::Owned).map_err(|e| format!("local {}: {e}", from.display()))
     }
 
     /// The recipe whose text is `bytes`, held to every rule [`Recipe::load`]

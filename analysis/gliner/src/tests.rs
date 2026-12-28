@@ -40,7 +40,7 @@ fn real_checkpoint_heads_match_upstream_python() {
     let expected: Vec<f32> = serde_json::from_value(reference["logits"].clone()).unwrap();
     assert_eq!(scores.len(), expected.len());
     for (a, b) in scores.iter().zip(expected) {
-        assert!((a - b).abs() < 1e-5, "{a} != {b}");
+        assert!((a - b).abs() < 1e-7, "{a} != {b}");
     }
 }
 #[test]
@@ -178,5 +178,5 @@ fn head_workspace_retains_buffers_and_resets_recurrent_state() {
         heads.score(&states, width, &[0, 1], short, 3).unwrap()
     );
     assert_eq!(heads.score_with_work(&states, width, &[0, 1], &words, 3, &mut work).unwrap(), expected);
-    assert_eq!(work.allocations(), allocations, "all 9 head buffers retained after warm-up");
+    assert_eq!(work.allocations(), allocations, "all 11 head buffers retained after warm-up");
 }

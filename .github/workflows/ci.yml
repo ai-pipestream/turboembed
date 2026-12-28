@@ -1,7 +1,13 @@
 name: ci
 
 on:
+  # Ready pull requests into main: a reviewed change going straight to
+  # main, or the pull request from develop. A draft runs no job here. Pull requests into develop run
+  # only the compile check in compile.yml; develop itself runs every lane
+  # on each push (develop.yml starts this workflow there by hand).
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   # The merge queue's run on the queued pull requests stacked on main.
   merge_group:
   # Heavy and eval lanes skipped on the merge queue run here every hour,
@@ -17,7 +23,9 @@ permissions:
 
 concurrency:
   group: ci-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'schedule-' || '' }}${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to develop also cancels the run on the older commit: the
+  # newer run covers it (develop.yml).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -42,8 +50,9 @@ env:
 # path-selected Linux backend checks. The Windows and macOS lanes run only
 # on the hourly run, where a break opens a tracked issue: hosted Windows
 # and macOS runners are the slowest to come, and no merge waits on them.
-# PRs run lint and tree checks plus tests selected by scripts/pr-tests.py.
-# The hourly run on main covers every CI lane.
+# Ready PRs into main run lint and tree checks plus tests selected by
+# scripts/pr-tests.py. The hourly run on main and every push to develop
+# cover every CI lane.
 # TURBO_CI_MERGE reserves runners for merge_group setup, lint,
 # bench-throughput, gate-tests and check. Without it setup stays hosted
 # and the other jobs use TURBO_CI_LINUX, the pool for hourly jobs.
@@ -55,13 +64,24 @@ env:
 # a browser's libraries, the CUDA toolkit and clang 20: in the queue and the
 # hourly run they go to the runners named by TURBO_CI_LINUX_FULL, set once
 # those hosts run the image that carries them (.github/runner/README.md).
-# java-jni and static-parity (Docker), pull request lint and proto,
-# and fork pull requests stay hosted.
+# Pull request proto and backends-linux, and fork pull requests, stay
+# hosted. java-jni, parity and static-parity follow the test lanes' pools.
+# TURBO_CI_POOL, when set, names one shared pool ahead of all of the
+# above for changes, shortcuts, lint, bench-throughput, gate-tests, check,
+# test, fuzz, features, java-jni, parity and static-parity, in the queue,
+# the hourly run and same-repository pull requests, so any free runner
+# takes the next of these jobs. Pull request lint, bench-throughput and
+# gate-tests then leave hosted Ubuntu too.
+#
+# Every step that only fetches a tool ends after ten minutes. It takes
+# seconds, and a download that stalls would otherwise hold its machine for
+# the six hours GitHub allows a job (bench/tests/tree/ci_tool_limits.rs).
 jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
   shortcuts:
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       actions: read
@@ -97,10 +117,11 @@ jobs:
   lint:
     needs: [changes, shortcuts]
     if: "!contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'lint')"
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
           targets: aarch64-unknown-linux-gnu
@@ -110,6 +131,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       # The checks themselves, as a machine runs them (docs/ci-shortcuts.md).
       # GitHub's hosted Ubuntu carries pwsh, so there install.ps1 is tested too.
       - name: lint checks
@@ -143,6 +165,7 @@ jobs:
       # The SHA-256 is pinned here, from the v1.70.0 release, and checked on
       # every run, cache hit or not. Bump the version and the hashes together.
       - uses: ./.github/actions/setup-buf
+        timeout-minutes: 10
         with:
           version: 1.70.0
           sha256: |
@@ -179,6 +202,7 @@ jobs:
       # The demo page's Connect-ES code (docs/demo.md) is committed; it must
       # be what the protos generate with the pins in demo/web/package-lock.json.
       - uses: actions/setup-node@v4
+        timeout-minutes: 10
         with:
           node-version: "24.16.0"
       - name: generated TypeScript matches server/proto
@@ -188,24 +212,28 @@ jobs:
       - name: demo page builds and matches demo/static/app.js
         run: bash scripts/build-web.sh --check
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: proto-stubs
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: "17"
       # The stub packaging builds :turboembed-grpc with the clients' Gradle
       # wrapper (#2478), cached as in java-jni: the wrapper jar checked
       # against Gradle's published checksums, the open-source cache
       # provider, and only main saves.
       - uses: gradle/actions/setup-gradle@v6
+        timeout-minutes: 10
         with:
           cache-provider: basic
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       # uv provides the build Python and the oldest one the wheel declares.
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: package proto archive and verify Java and Python client stubs against turbo-kserve
         run: |
           cargo build --locked -p turbo-kserve
@@ -248,6 +276,7 @@ jobs:
           grep -q "^Unexpected build info: turbo_kserve_build_info{version=\"[^\"]*\",commit=\"$commit\"} 1$" "$RUNNER_TEMP/release-server.err"
           if [ -n "$(ls -A "$scratch")" ]; then echo "check-release-server.sh left files in its temporary directory"; exit 1; fi
       - uses: actions/setup-go@v6
+        timeout-minutes: 10
         with:
           go-version: '1.25.x'
           cache: false
@@ -335,10 +364,11 @@ jobs:
   bench-throughput:
     needs: changes
     if: github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-bench')
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -367,7 +397,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && needs.changes.outputs.shards == '[1]' && 'changed crate tests' || format('test (shard {0}/4)', matrix.shard) }}
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.ordinary == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -375,11 +405,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: shard-${{ matrix.shard }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: the shard's crates
         env:
           SELECTED: ${{ needs.changes.outputs.packages || '[]' }}
@@ -389,6 +421,7 @@ jobs:
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/ci-test-shard.py | tee -a "$GITHUB_ENV"
         shell: bash
       - uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-nextest
       # nextest runs the shard's test binaries side by side, where cargo
@@ -414,6 +447,8 @@ jobs:
       # and cut.py need only the image's torch, safetensors and numpy, at
       # the pins of its requirements.txt; the round trip also runs
       # turbo-bundle import, and the script on the recipe it derives.
+      # onnx_to_openvino_ir.py's test takes onnx, the protobuf it reads
+      # models with, and openvino instead.
       - name: bundle reference script tests
         if: contains(format(' {0} ', env.PACKAGES), ' -p turbo-bundle ')
         run: |
@@ -425,6 +460,9 @@ jobs:
               --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
               $pins python -B -m unittest discover -s bundle/reference -p "$t"
           done
+          pins=$(grep -E '^(onnx|openvino|numpy|protobuf)==' bundle/reference/requirements.txt | sed 's/^/--with /')
+          uv run --no-project --isolated --managed-python --python 3.12 \
+            $pins python -B -m unittest discover -s bundle/reference -p test_onnx_to_openvino_ir.py
       - name: no test leaves files in the temp directory
         run: |
           left=$(ls -A "$TEST_SCRATCH")
@@ -446,10 +484,11 @@ jobs:
     name: test (turbo-fuzz)
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-fuzz')
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -464,7 +503,7 @@ jobs:
   features:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.features == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     env:
       CORE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo') }}
       SERVER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-kserve') }}
@@ -475,10 +514,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-nextest
       # The feature tests below get a temp directory of their own, as the
@@ -608,7 +649,8 @@ jobs:
   # Windows CUDA watches crate manifests and build scripts under analysis/,
   # server/, bundle/ and trainer/. The hourly build runs all three lanes.
   changes:
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.pr.outputs.packages }}
       shards: ${{ steps.pr.outputs.shards }}
@@ -626,6 +668,7 @@ jobs:
       # Fail before dispatching builds. Compile the existing line-limit tests
       # on their own so generator and data table exemptions stay identical.
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: rustfmt
       - name: Rust source length and formatting
@@ -633,9 +676,13 @@ jobs:
           CARGO_MANIFEST_DIR="$GITHUB_WORKSPACE/bench" rustc --edition=2024 --test bench/tests/tree/line_limit.rs -o "$RUNNER_TEMP/line-limit"
           "$RUNNER_TEMP/line-limit"
           cargo fmt --all --check
+      # uv brings the Python of the two steps below: this job runs on any
+      # runner of the shared pool, and a runner image need not carry one.
+      - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
       - name: test the PR selection rules
         if: github.event_name == 'pull_request' || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        run: python3 scripts/pr-tests-test.py
+        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/pr-tests-test.py
       - name: select PR tests
         id: pr
         if: github.event_name == 'pull_request'
@@ -643,7 +690,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          python3 scripts/pr-tests.py "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/pr-tests"
+          uv run --no-project --isolated --managed-python --python 3.13 scripts/pr-tests.py "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/pr-tests"
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/pr-tests"
       - name: check whether the PR changes this workflow
         id: workflow
@@ -717,6 +764,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
@@ -759,6 +807,11 @@ jobs:
         run: |
           cargo clippy --locked -p turbo --features levelzero --all-targets -- -D warnings
           cargo test --locked -p turbo --features levelzero --lib levelzero::
+      - name: clippy (cuda, levelzero)
+        env:
+          TURBO_CUDA_ROOT: /usr/local/cuda-${{ env.CUDA_VERSION }}
+          TURBO_CLANG: clang-20
+        run: cargo clippy --locked -p turbo --features cuda,levelzero --all-targets -- -D warnings
 
   # An eval lane: only the hourly run on main (and a start by hand) runs it.
   # Pull requests and the merge queue never wait for a hosted macOS runner,
@@ -775,6 +828,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       # The key backends-macos has by its own name: both attempts of the
@@ -788,8 +842,8 @@ jobs:
 
   # A hosted macOS job can wait for a runner that never comes and be
   # cancelled after 15 minutes with no step run (#2399, #3104). Then, and
-  # only then, the lane runs once more, and check takes the second
-  # attempt's result. A first attempt that got a runner keeps its result.
+  # only then, the lane runs once more, 40 minutes later, and check takes
+  # the second attempt's result. A first attempt that got a runner keeps its result.
   backends-macos-abandoned:
     needs: backends-macos
     # The Jobs API can report cancelled while needs reports abandoned.
@@ -808,6 +862,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci-runner-abandoned.sh backends-macos | tee -a "$GITHUB_OUTPUT"
+      # A shortage of hosted macOS runners lasts hours, and an attempt made
+      # right after an abandoned one seldom gets a runner (release.yml waits
+      # the same way).
+      - name: give the hosted macOS runners time to come back
+        if: steps.probe.outputs.abandoned == 'true'
+        run: sleep 2400
 
   # The steps are backends-macos's, line for line
   # (scripts/check-ci-lanes-test.sh compares them).
@@ -820,6 +880,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       # The key backends-macos has by its own name: both attempts of the
@@ -838,17 +899,19 @@ jobs:
   java-jni:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'java')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: java-jni
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: "21"
       # Validates clients/gradle/wrapper/gradle-wrapper.jar against Gradle's
       # published checksums and caches the wrapper distribution and the
@@ -857,6 +920,7 @@ jobs:
       # Gradle step resolves through clients/gradle/central-mirror.init.gradle:
       # Maven Central rate-limits these runners (HTTP 429).
       - uses: gradle/actions/setup-gradle@v6
+        timeout-minutes: 10
         with:
           cache-provider: basic
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
@@ -872,9 +936,10 @@ jobs:
       - name: the gRPC stub module builds
         working-directory: clients
         run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-grpc:build
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
+        timeout-minutes: 10
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: "25"
       - name: shared API, conformance, JNI, LangChain4j, Spring AI and Panama tests on Java 25
         working-directory: clients
@@ -889,14 +954,16 @@ jobs:
   parity:
     # PRs touching sentdetect run its conformance test in the owning crate.
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
+        timeout-minutes: 10
         with:
           tool: cargo-nextest
       # Model-free sentence conformance remains required. OpenNLP model
@@ -909,18 +976,21 @@ jobs:
   # smallest potion model, is fetched at its recipe's pinned commit, and
   # turbo-bundle checks every file's SHA-256 before it uses it; the cache
   # is keyed by the recipe, so it changes only with those digests. The
-  # golden image is built from bundle/model2vec-golden, whose base is
-  # pinned by digest and whose packages are pinned by version and commit;
-  # its layers are cached by content, so a run rebuilds it only when one of
-  # those files changes. The goldens are made from the repository's
-  # tokenizer texts, with no network in the container.
+  # goldens come from bundle/model2vec-golden/golden.py in a virtual
+  # environment of uv's managed Python 3.12, holding the packages that
+  # bundle/model2vec-golden/requirements.txt pins by version and commit,
+  # the same ones the golden image installs. No Docker is needed, so the
+  # lane runs on the self-hosted runners, whose job containers get no
+  # Docker socket. The goldens are made from the repository's tokenizer
+  # texts, with the Hugging Face hub set offline.
   static-parity:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'static')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -930,23 +1000,20 @@ jobs:
           key: potion-base-2M-${{ hashFiles('bundle/recipes/potion/potion-base-2M.json') }}
       - name: the potion-base-2M bundle, from its pinned files
         run: cargo run -q --release -p turbo-bundle -- make minishlab/potion-base-2M .potion/upstream .potion/bundle
-      - uses: docker/setup-buildx-action@v3
-      - name: the Model2Vec golden image
-        uses: docker/build-push-action@v6
-        with:
-          context: bundle/model2vec-golden
-          load: true
-          tags: turbo-model2vec-golden
-          cache-from: type=gha,scope=model2vec-golden
-          cache-to: type=gha,scope=model2vec-golden,mode=max
+      - uses: astral-sh/setup-uv@v7
+        timeout-minutes: 10
+      - name: Model2Vec at its pinned commit, in a Python 3.12 environment
+        run: |
+          uv venv --managed-python --python 3.12 "$RUNNER_TEMP/model2vec-golden"
+          uv pip install --python "$RUNNER_TEMP/model2vec-golden" -r bundle/model2vec-golden/requirements.txt
       - name: Model2Vec's ids and vectors for the tokenizer texts
+        env:
+          HF_HUB_OFFLINE: "1"
         run: |
           mkdir -p .potion/golden
           cp testdata/tokenizer-texts.jsonl .potion/golden/texts.jsonl
-          docker run --rm --network none --user "$(id -u):$(id -g)" \
-            --mount type=bind,src="$PWD/.potion/upstream",dst=/model,readonly \
-            --mount type=bind,src="$PWD/.potion/golden",dst=/golden \
-            turbo-model2vec-golden /model /golden/texts.jsonl /golden/out
+          "$RUNNER_TEMP/model2vec-golden/bin/python" -I bundle/model2vec-golden/golden.py \
+            .potion/upstream .potion/golden/texts.jsonl .potion/golden/out
       # The core's tests build in a target directory of their own (#358,
       # the features lane).
       - name: parity with Model2Vec, to the bit
@@ -961,10 +1028,11 @@ jobs:
     needs: [changes, shortcuts]
     # Workflow PRs exercise the queue test job before merge.
     if: "(github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true') && !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'gate-tests')"
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: gate-tests
@@ -979,10 +1047,12 @@ jobs:
   # passes. Every other run, and every pull request run that is not
   # cancelled, gets a runner here whatever its lanes concluded.
   check:
-    if: "!cancelled() || github.event_name != 'pull_request'"
+    # A draft runs no lane, so its check does not run either.
+    if: "(!cancelled() || github.event_name != 'pull_request') && !github.event.pull_request.draft"
     needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
-    # Keep the final result off the runners that build PR test suites.
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    # Without TURBO_CI_POOL, keep the final result off the runners that
+    # build PR test suites.
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - name: every required lane passed
@@ -990,11 +1060,13 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: bash scripts/check-ci-lanes.sh "$RESULTS" "$GITHUB_EVENT_NAME"
 
-  # On a failed hourly run on main, open or comment on a tracked issue.
+  # On a failed hourly run on main, or a failed full run on develop, open
+  # or comment on a tracked issue for that branch. A develop run cancelled
+  # by a newer push reports nothing.
   # Failures are treated as real breaks, never as flakes. A green run
   # closes the tracked issue with that run as its evidence.
   report-main-hourly:
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && (needs.check.result == 'failure' || needs.check.result == 'success')
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' && !cancelled()) && (needs.check.result == 'failure' || needs.check.result == 'success')
     needs: [check]
     runs-on: ubuntu-24.04
     permissions:
@@ -1008,9 +1080,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHECK_RESULT: ${{ needs.check.result }}
-        run: scripts/report-main-hourly.sh "$CHECK_RESULT"
+          BRANCH: ${{ github.ref_name }}
+        run: scripts/report-main-hourly.sh "$CHECK_RESULT" "$BRANCH"
       - name: file, comment on or close overdue nightly device suite issues
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/check-device-nightly-freshness.sh
@@ -1036,6 +1109,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -1081,6 +1155,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-shard-${{ matrix.shard }}
@@ -1115,6 +1190,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-fuzz
@@ -1139,6 +1215,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-core
@@ -1180,6 +1257,7 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2

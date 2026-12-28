@@ -90,7 +90,7 @@ protos by the `proto` CI job. Its pins are exact, in
 `@connectrpc/connect` and `@connectrpc/connect-web` 2.2.0. The page
 itself is bundled into `demo/static/app.js` by `scripts/build-web.sh`
 with TypeScript 7.0.2 and esbuild 0.28.2, pinned the same way and
-checked by the same job. Playwright 1.63.0, pinned beside them, is a
+checked by the same job. Playwright 1.66.1, pinned beside them, is a
 development dependency of the page's browser run only
 (`scripts/e2e-web.sh`); nothing built or released links it.
 
@@ -100,11 +100,19 @@ linked backend list, creates a runtime, and requires exactly one device with CPU
 kind and backend. A runtime warning or error fails the check, including a driver
 probe failure that would otherwise leave just the CPU in the list. Linux runs
 the probe in a stock Ubuntu 24.04 container with no host accelerator devices or
-drivers. A fresh Windows x86_64 runner downloads the ZIP and the test
-model from the build job. It compiles the C example against the extracted
-headers and import library and runs the packaged server without building
-TurboEmbed. The test model is excluded from release assets. Accelerator
-enumeration and inference on equipped hosts require separate hardware runs.
+drivers. A fresh Linux x86_64 runner and a fresh Windows x86_64 runner each
+download their archive and the test model from the build job. Each compiles
+the C example against the extracted headers and library, runs it on the CPU,
+and serves the Potion test model with the packaged server for one
+`ModelInfer` call and one chunking call, without building TurboEmbed. The
+Linux runner and the macOS build job run the example with the commands of
+[setup/release-archive.md](setup/release-archive.md), "A first run". The
+test model is excluded from release assets. Another job runs the README's
+quick start in a fresh clone of the tree as a reader does: the C example,
+the Potion bundle, the server and its two `grpcurl` calls
+(`bench/tests/tree/readme_quickstart.rs`). A tag publishes only once these
+pass. Accelerator enumeration and inference on equipped hosts require
+separate hardware runs.
 
 Running the workflow by hand (`workflow_dispatch`) is the dry run: it
 builds and checks the release archives and client stubs and keeps them,
@@ -259,6 +267,16 @@ SHA-256, serves the test bundle from the extracted archive until this
 health check answers, and builds the C example in the extracted
 directory with `-Wl,-rpath,@executable_path/lib` and embeds two texts
 on the cpu device. Nothing runs on the runner's GPU.
+
+GitHub's hosted Apple silicon runners are sometimes short. A job then
+waits for a runner that never comes and is cancelled with no runner and
+no step, so nothing was built or checked. The workflow then asks for the
+macOS build again, up to four attempts in all, and waits 40 minutes
+after each attempt that no runner took, so a run during such a shortage
+takes up to a few hours longer. An attempt that a runner took keeps its
+result. The `macos-arm64-check` job passes only when one attempt built
+and checked the archive. Its log lists each attempt with its result and
+whether a runner took it.
 
 ## What the Linux aarch64 archive holds
 
@@ -442,8 +460,9 @@ does not change the container listener or require a health override.
 The image's health check runs `turbo-kserve health`, one
 `grpc.health.v1.Health/Check` against `TURBO_KSERVE_LISTEN`: healthy once
 every bundle is loaded, unhealthy while loading (after a 120 second
-start period) and while draining. Kubernetes asks the same service
-itself (adjust these ports when changing the listener):
+start period), while draining, and while a model's device does not answer
+([kserve.md](kserve.md), A model that is down). Kubernetes asks the same
+service itself (adjust these ports when changing the listener):
 
 ```yaml
 startupProbe:
@@ -464,6 +483,13 @@ listener answers. The readiness probe turns false when the server
 drains on SIGTERM, so
 the endpoint leaves the service before the requests in flight finish;
 `terminationGracePeriodSeconds` should cover the longest request.
+On a device that has stopped answering, the process ends only once the
+forward pass there has failed, and that pass can be the server's own,
+with no request open.
+The readiness probe is also false while a model is down, and true again
+once the model's device answers. These probes restart nothing for that:
+a server whose device does not come back stays out of the service until
+somebody looks at it, so alert on a readiness that stays false.
 
 Each build in `release.yml` runs its image with
 `testdata/tiny-bert-bundle` mounted and waits for it to turn healthy;

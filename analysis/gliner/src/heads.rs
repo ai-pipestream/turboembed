@@ -2,9 +2,10 @@
 //! every linear layer is one packed product (turbo::cpu::Matrix) over all
 //! the rows it applies to. The BiLSTM is turbo::device::lstm (#859, #2610):
 //! on a GPU session it runs on that accelerator, and on the CPU through the
-//! packed CPU kernels. Spans go through
-//! out_project and label scoring in blocks of SPANS rows, all buffers come
-//! from one workspace retained across windows and documents.
+//! packed CPU kernels. out_project's first layer runs once a word, not once
+//! a span (PairLayer). Spans then go through the rest of out_project and
+//! label scoring in blocks of SPANS rows. All buffers come from one
+//! workspace retained across windows and documents.
 use std::sync::{Mutex, PoisonError};
 
 use crate::{Candidate, Config};
@@ -49,12 +50,8 @@ impl Dense {
         }
         Ok(Self { w: Matrix::from_rows(&[w], k).map_err(memory)?, raw: w.to_vec(), b, n, k })
     }
-    pub(crate) fn run(&self, x: &[f32], rows: usize, y: &mut Vec<f32>) -> Result<(), String> {
-        let y = size(y, rows, self.n);
-        self.w.apply(x, self.k, rows, Some(&self.b), y, self.n, Mode::Plain);
-        finite(y, "head activation")
-    }
-    pub(crate) fn run_with_workers(
+    /// Large products are split over the workers, small ones stay here.
+    pub(crate) fn run(
         &self,
         x: &[f32],
         rows: usize,
@@ -71,18 +68,7 @@ pub(crate) struct Mlp {
     pub(crate) last: Dense,
 }
 impl Mlp {
-    pub(crate) fn run(&self, x: &[f32], rows: usize, mid: &mut Vec<f32>, y: &mut Vec<f32>) -> Result<(), String> {
-        self.first.run(x, rows, mid)?;
-        mid.iter_mut().for_each(|v| *v = v.max(0.0));
-        self.last.run(mid, rows, y)
-    }
-}
-pub(crate) enum OutputHead {
-    Mlp(Mlp),
-    Linear(Dense),
-}
-impl OutputHead {
-    fn run(
+    pub(crate) fn run(
         &self,
         x: &[f32],
         rows: usize,
@@ -90,14 +76,87 @@ impl OutputHead {
         y: &mut Vec<f32>,
         workers: &mut MatrixWorkers,
     ) -> Result<(), String> {
-        match self {
-            Self::Mlp(head) => {
-                head.first.run_with_workers(x, rows, mid, workers)?;
-                mid.iter_mut().for_each(|v| *v = v.max(0.0));
-                head.last.run_with_workers(mid, rows, y, workers)
-            }
-            Self::Linear(head) => head.run_with_workers(x, rows, y, workers),
+        self.first.run(x, rows, mid, workers)?;
+        mid.iter_mut().for_each(|v| *v = v.max(0.0));
+        self.last.run(mid, rows, y, workers)
+    }
+}
+
+/// out_project's first layer. A span's input is the boundary rows of its
+/// first and last word side by side, so the product is the sum of one over
+/// each: `run` takes both once a word, and `add` gives a span the sum of
+/// its two rows. A product over the spans' own rows would take every word
+/// up to 2 * max_width times.
+pub(crate) struct PairLayer {
+    start: Matrix,
+    end: Matrix,
+    /// The bias, which the start rows carry, and the end rows' zeros.
+    pub(crate) b: Vec<f32>,
+    zeros: Vec<f32>,
+    /// The whole weight [n, 2 d], for a head on an accelerator.
+    pub(crate) raw: Vec<f32>,
+    pub(crate) n: usize,
+    pub(crate) d: usize,
+}
+impl PairLayer {
+    pub(crate) fn new(raw: Vec<f32>, b: Vec<f32>, n: usize, d: usize) -> Result<Self, String> {
+        if n == 0 || d == 0 || raw.len() != n * 2 * d || b.len() != n {
+            return Err("gliner head shape mismatch".into());
         }
+        let half = |at: usize| {
+            let rows: Vec<&[f32]> = raw.chunks_exact(2 * d).map(|row| &row[at..at + d]).collect();
+            Matrix::from_rows(&rows, d).map_err(memory)
+        };
+        Ok(Self { start: half(0)?, end: half(d)?, zeros: vec![0.0; n], raw, b, n, d })
+    }
+    pub(crate) fn run(
+        &self,
+        (starts, ends): (&[f32], &[f32]),
+        words: usize,
+        firsts: &mut Vec<f32>,
+        lasts: &mut Vec<f32>,
+        workers: &mut MatrixWorkers,
+    ) -> Result<(), String> {
+        let (firsts, lasts) = (size(firsts, words, self.n), size(lasts, words, self.n));
+        workers.apply(&self.start, starts, self.d, words, &self.b, firsts, self.n);
+        workers.apply(&self.end, ends, self.d, words, &self.zeros, lasts, self.n);
+        finite(firsts, "head activation")?;
+        finite(lasts, "head activation")
+    }
+    fn add(&self, spans: &[(usize, usize)], firsts: &[f32], lasts: &[f32], y: &mut Vec<f32>) -> Result<(), String> {
+        let n = self.n;
+        let y = size(y, spans.len(), n);
+        for (&(i, j), row) in spans.iter().zip(y.chunks_exact_mut(n)) {
+            let (first, last) = (&firsts[i * n..(i + 1) * n], &lasts[j * n..(j + 1) * n]);
+            row.iter_mut().zip(first).zip(last).for_each(|((y, a), b)| *y = a + b);
+        }
+        // Two finite rows can still add up to an infinity.
+        finite(y, "head activation")
+    }
+}
+
+/// out_project: one layer, or an MLP.
+pub(crate) struct OutputHead {
+    pub(crate) first: PairLayer,
+    pub(crate) last: Option<Dense>,
+}
+impl OutputHead {
+    /// The rows y of `spans`, each its first and last word, from the rows
+    /// `first.run` made of the words.
+    pub(crate) fn run(
+        &self,
+        spans: &[(usize, usize)],
+        (firsts, lasts): (&[f32], &[f32]),
+        mid: &mut Vec<f32>,
+        y: &mut Vec<f32>,
+        workers: &mut MatrixWorkers,
+    ) -> Result<(), String> {
+        let Some(last) = &self.last else {
+            return self.first.add(spans, firsts, lasts, y);
+        };
+        self.first.add(spans, firsts, lasts, mid)?;
+        mid.iter_mut().for_each(|v| *v = v.max(0.0));
+        last.run(mid, spans.len(), y, workers)
     }
 }
 
@@ -107,9 +166,16 @@ pub(crate) enum PromptHead {
 }
 
 impl PromptHead {
-    fn run(&self, x: &[f32], rows: usize, mid: &mut Vec<f32>, y: &mut Vec<f32>) -> Result<(), String> {
+    fn run(
+        &self,
+        x: &[f32],
+        rows: usize,
+        mid: &mut Vec<f32>,
+        y: &mut Vec<f32>,
+        workers: &mut MatrixWorkers,
+    ) -> Result<(), String> {
         match self {
-            Self::Mlp(head) => head.run(x, rows, mid, y),
+            Self::Mlp(head) => head.run(x, rows, mid, y, workers),
             Self::Identity => {
                 y.clear();
                 y.extend_from_slice(x);
@@ -136,6 +202,9 @@ pub(crate) struct Work {
     pub(crate) words: Vec<f32>,
     pub(crate) starts: Vec<f32>,
     pub(crate) ends: Vec<f32>,
+    /// PairLayer's rows of the words.
+    pub(crate) firsts: Vec<f32>,
+    pub(crate) lasts: Vec<f32>,
     pub(crate) spans: Vec<f32>,
     pub(crate) logits: Vec<f32>,
     pub(crate) pairs_i32: Vec<i32>,
@@ -208,13 +277,18 @@ impl Heads {
                 out: Box::new(mlp("scorer.out_mlp")?),
             }
         } else {
+            let pair = |s: &str| -> Result<PairLayer, String> {
+                let ((w, shape), (b, _)) = (tensor(&format!("{s}.weight"))?, tensor(&format!("{s}.bias"))?);
+                PairLayer::new(w, b, shape[0], shape[1] / 2)
+            };
+            let out = "span_rep_layer.span_rep_layer.out_project";
             SpanHead::Marker {
                 start: Box::new(mlp("span_rep_layer.span_rep_layer.project_start")?),
                 end: Box::new(mlp("span_rep_layer.span_rep_layer.project_end")?),
                 span: if c.out_project_mlp {
-                    OutputHead::Mlp(mlp("span_rep_layer.span_rep_layer.out_project")?)
+                    OutputHead { first: pair(&format!("{out}.0"))?, last: Some(linear(&format!("{out}.3"))?) }
                 } else {
-                    OutputHead::Linear(linear("span_rep_layer.span_rep_layer.out_project")?)
+                    OutputHead { first: pair(out)?, last: None }
                 },
             }
         };
@@ -310,8 +384,8 @@ impl Heads {
         for &i in prompts.iter().chain(words) {
             w.x.extend_from_slice(&states[i * width..(i + 1) * width]);
         }
-        self.projection.run(&w.x, labels + n, &mut w.projected)?;
-        self.prompt.run(&w.projected[..labels * d], labels, &mut w.mid, &mut w.prompts)?;
+        self.projection.run(&w.x, labels + n, &mut w.projected, &mut w.workers)?;
+        self.prompt.run(&w.projected[..labels * d], labels, &mut w.mid, &mut w.prompts, &mut w.workers)?;
         let scorer = Matrix::from_rows(&[&w.prompts], d).map_err(memory)?;
         let projected = std::mem::take(&mut w.projected);
         let result = self.words(&projected[labels * d..], n, w);
@@ -323,21 +397,17 @@ impl Heads {
             return self.score_token(&words, &prompts, max_width, w);
         }
         let SpanHead::Marker { start, end, span } = &self.head else { unreachable!() };
-        start.run(&w.words, n, &mut w.mid, &mut w.starts)?;
-        end.run(&w.words, n, &mut w.mid, &mut w.ends)?;
+        start.run(&w.words, n, &mut w.mid, &mut w.starts, &mut w.workers)?;
+        end.run(&w.words, n, &mut w.mid, &mut w.ends, &mut w.workers)?;
         // out_project reads relu([start, end]).
         w.starts.iter_mut().chain(w.ends.iter_mut()).for_each(|v| *v = v.max(0.0));
         let pairs: Vec<(usize, usize)> = (0..n).flat_map(|i| (i..n.min(i + max_width)).map(move |j| (i, j))).collect();
         let mut out = Vec::new();
         out.try_reserve_exact(pairs.len() * labels)
             .map_err(|_| memory(pairs.len() * labels * size_of::<Candidate>()))?;
+        span.first.run((&w.starts, &w.ends), n, &mut w.firsts, &mut w.lasts, &mut w.workers)?;
         for block in pairs.chunks(SPANS) {
-            w.x.clear();
-            for &(i, j) in block {
-                w.x.extend_from_slice(&w.starts[i * d..(i + 1) * d]);
-                w.x.extend_from_slice(&w.ends[j * d..(j + 1) * d]);
-            }
-            span.run(&w.x, block.len(), &mut w.mid, &mut w.spans, &mut w.workers)?;
+            span.run(block, (&w.firsts, &w.lasts), &mut w.mid, &mut w.spans, &mut w.workers)?;
             let logits = size(&mut w.logits, block.len(), labels);
             scorer.apply(&w.spans, d, block.len(), None, logits, labels, Mode::Plain);
             finite(logits, "span score")?;
@@ -358,8 +428,8 @@ impl Heads {
     ) -> Result<Vec<Candidate>, String> {
         let SpanHead::Token { proj_token, proj_label, out: output } = &self.head else { unreachable!() };
         let (d, labels, n) = (self.hidden, prompts.len() / self.hidden, words.len() / self.hidden);
-        proj_token.run(words, n, &mut w.starts)?;
-        proj_label.run(prompts, labels, &mut w.ends)?;
+        proj_token.run(words, n, &mut w.starts, &mut w.workers)?;
+        proj_label.run(prompts, labels, &mut w.ends, &mut w.workers)?;
         w.x.clear();
         for i in 0..n {
             let token = &w.starts[i * 2 * d..(i + 1) * 2 * d];
@@ -370,7 +440,7 @@ impl Heads {
                 w.x.extend(token[d..].iter().zip(&prompt[d..]).map(|(a, b)| a * b));
             }
         }
-        output.run(&w.x, n * labels, &mut w.mid, &mut w.logits)?;
+        output.run(&w.x, n * labels, &mut w.mid, &mut w.logits, &mut w.workers)?;
         finite(&w.logits, "token score")?;
         let pair_count = (0..n).map(|start| n.min(start + max_width) - start).sum::<usize>();
         let mut out = Vec::new();
@@ -429,7 +499,7 @@ mod lstm_tests;
 
 #[cfg(test)]
 impl Work {
-    pub(crate) fn allocations(&self) -> [(usize, usize); 9] {
+    pub(crate) fn allocations(&self) -> [(usize, usize); 11] {
         [
             &self.x,
             &self.projected,
@@ -438,6 +508,8 @@ impl Work {
             &self.words,
             &self.starts,
             &self.ends,
+            &self.firsts,
+            &self.lasts,
             &self.spans,
             &self.logits,
         ]

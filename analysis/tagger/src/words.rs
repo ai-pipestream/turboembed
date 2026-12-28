@@ -8,8 +8,9 @@
 //!
 //! Each word is tokenized on its own, without special tokens, so a piece
 //! never spans two words. A word the tokenizer gives no piece is read as
-//! the unknown piece; a word of more pieces than a row holds keeps the
-//! first row's worth. A sequence whose pieces fit one row,
+//! the unknown piece, or as the pad piece when the tokenizer has no
+//! unknown one (`Tokenizer::empty_word_id`); a word of more pieces than a
+//! row holds keeps the first row's worth. A sequence whose pieces fit one row,
 //! `[template start] pieces [template end]`, is read in one; a longer one
 //! in windows of whole words, each starting about half a row after the
 //! last, and each word's features come from the window where it has the
@@ -34,7 +35,7 @@ use turbo::status::{Error, INVALID_ARGUMENT, Result};
 use turbo::tokenizer::{Encode, Tokenizer};
 use turbo::turbo_token_range;
 use turbo_analysis::{Execution, Ix, Layer as _, View};
-use turbo_analysis_embed::{Encoder, EncoderOptions, Rows};
+use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, RunFailure};
 use turbo_analysis_layers::{Subwords, Tokens};
 
 pub use crate::words_taps::TapLimits;
@@ -198,13 +199,15 @@ impl WordEncoder {
         subwords: Option<&Subwords>,
         pooling: WordPooling,
     ) -> std::result::Result<Vec<Vec<f32>>, String> {
-        let mut out = self.token_features_pooled(view, tokens, sequences, subwords, &[pooling])?;
+        let mut out =
+            self.token_features_pooled(view, tokens, sequences, subwords, &[pooling]).map_err(|f| f.detail)?;
         Ok(out.pop().expect("one pooling"))
     }
 
     /// As [`token_features`](Self::token_features), the features of every
     /// pooling in `poolings` from one read of each window: `out[p]` is
-    /// `poolings[p]`'s.
+    /// `poolings[p]`'s. The failure says whether the encoder's ask for a
+    /// session was only refused for now.
     pub fn token_features_pooled(
         &mut self,
         view: &View,
@@ -212,7 +215,7 @@ impl WordEncoder {
         sequences: &[Vec<usize>],
         subwords: Option<&Subwords>,
         poolings: &[WordPooling],
-    ) -> std::result::Result<Vec<Vec<Vec<f32>>>, String> {
+    ) -> std::result::Result<Vec<Vec<Vec<f32>>>, RunFailure> {
         let sub = match subwords {
             Some(s) if self.reads(view, s, tokens)? => Some(s),
             _ => None,
@@ -232,7 +235,7 @@ impl WordEncoder {
             }
             pieces.push(words);
         }
-        self.features_of(&pieces, poolings).map(|raw| self.pack(raw, poolings.len())).map_err(|e| e.to_string())
+        self.features_of(&pieces, poolings).map(|raw| self.pack(raw, poolings.len())).map_err(|e| RunFailure::of(&e))
     }
 
     /// Configures `(taps, alone)` for the next feature extraction call.
@@ -241,11 +244,12 @@ impl WordEncoder {
         self.alone = alone;
     }
 
-    /// A word's pieces as a row holds them: the unknown piece for none,
-    /// the first row's worth of many.
+    /// A word's pieces as a row holds them: the unknown piece for none
+    /// (the pad piece when the tokenizer has no unknown one), the first
+    /// row's worth of many.
     fn bounded(&self, mut ids: Vec<i32>) -> Vec<i32> {
         if ids.is_empty() {
-            ids.push(self.tokenizer.unk_id);
+            ids.push(self.tokenizer.empty_word_id());
         }
         ids.truncate(self.width);
         ids

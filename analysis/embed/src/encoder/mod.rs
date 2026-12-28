@@ -12,9 +12,11 @@ use turbo::status::{
 use turbo::*;
 use turbo_analysis::Execution;
 
+mod failure;
 mod info;
 mod session_run;
-pub use info::{Device, EncoderInfo, EncoderOptions, Precision, SessionPlacement};
+pub use failure::{RunFailure, run_error};
+pub use info::{Device, EncoderInfo, EncoderOptions, Precision, RANGE_PER_TOKEN, SessionPlacement};
 use info::{build_encoder_info, dtype_name, session_desc_for};
 pub use session_run::{Admitted, RunGate, SessionRun, SessionRunStatus, SessionRuns};
 
@@ -22,6 +24,11 @@ pub use session_run::{Admitted, RunGate, SessionRun, SessionRunStatus, SessionRu
 pub trait PooledSession {
     /// Raw session handle valid for the lifetime of this guard.
     fn as_ptr(&self) -> *mut turbo_session;
+
+    /// A forward pass on this session has ended, and succeeded or not: with
+    /// it a host can tell a device that no longer answers. Nothing by
+    /// default.
+    fn ran(&self, _ok: bool) {}
 }
 
 /// Source of pooled `turbo_session` handles on an already-loaded `turbo_model`.
@@ -288,11 +295,13 @@ impl Encoder {
     }
 
     /// Where the F32 span and relation head ops (`turbo::device::{gliner,
-    /// gliner2, glirel}`) run beside this session: on CUDA when this session
-    /// runs on CUDA, or on the CPU for backends without device head kernels.
+    /// gliner2, glirel}`) run beside this session: on CUDA or Level Zero when
+    /// this session runs on one of them, or on the CPU for backends without
+    /// device head kernels.
     pub fn device_heads_target(&self) -> turbo::device::Device {
         match self.info.execution.backend.as_str() {
             "cuda" => turbo::device::Device::Cuda(self.device.ordinal),
+            "levelzero" => turbo::device::Device::LevelZero(self.device.ordinal),
             _ => turbo::device::Device::Cpu,
         }
     }

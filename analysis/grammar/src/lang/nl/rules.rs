@@ -10,8 +10,8 @@ use crate::dec::Dec;
 use crate::engine::{Ctx, Grammar, Item, Rule, exact, glued, glued_if, glued_word, node, node_if, opt_word, word};
 use crate::lang::en::rules::{
     after_currency, b_caret, b_digit_fraction, b_digit_word, b_end_minus_one, b_fraction_of_scale, b_minus, b_mixed,
-    b_more_digits, b_neg_sign, b_neg_word, b_numeral_int, b_numeral_scale, b_percent_after, b_percent_before, b_plus,
-    b_point, b_same, b_scale, b_scale_and_fraction, b_scale_plus_fraction, b_sign_minus, b_sign_plus, b_ten_power,
+    b_more_digits, b_neg_sign, b_numeral_int, b_numeral_scale, b_percent_after, b_percent_before, b_plus, b_point,
+    b_same, b_scale, b_scale_and_fraction, b_scale_plus_fraction, b_sign_minus, b_sign_plus, b_ten_power,
     b_times_ten_power, b_vulgar, billions, digit_proper_fraction, digits_non_negative, digits_only, fraction, int,
     integer, is_num, is_ten, non_negative, non_negative_integer, not_integer, num, ord, positive, positive_fraction,
     positive_integer, pow10, proper_fraction, relative, spelled_only, spelled_positive_fraction, suffix, sum_unless,
@@ -120,6 +120,12 @@ fn before_multiplier(ctx: &Ctx<'_>, grain: i8) -> bool {
 }
 
 // Integers.
+
+/// `min 5`, `negatief 5`, where [`super::negation_opens`] lets the word
+/// negate: in `10 min 5 euro` the `min` is minutes.
+fn b_neg_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    super::negation_opens(ctx, ctx.start).then(|| crate::lang::en::rules::b_neg_word(v, ctx))?
+}
 
 fn b_word_int(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     int(Dec::from_i64(term(&v[0]).0), 0, SPELLED)

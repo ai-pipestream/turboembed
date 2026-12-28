@@ -32,14 +32,15 @@ pub(super) fn check(d: &turbo_backend_model) -> Result<(), (i32, String)> {
         let msg = format!("tensor_count {}: this family's encoder of {} layers has {count}", d.tensor_count, d.layers);
         return Err((INVALID_ARGUMENT, msg));
     }
-    let (act, norm) = if modern {
-        (TURBO_ACTIVATION_GELU_ERF, TURBO_NORM_LAYER_NO_BIAS)
+    // ModernBERT's gate is GELU or SiLU; nomic-bert's SiLU.
+    let (acts, norm): (&[u32], _) = if modern {
+        (&[TURBO_ACTIVATION_GELU_ERF, TURBO_ACTIVATION_SILU], TURBO_NORM_LAYER_NO_BIAS)
     } else {
-        (TURBO_ACTIVATION_SILU, TURBO_NORM_LAYER)
+        (&[TURBO_ACTIVATION_SILU], TURBO_NORM_LAYER)
     };
-    if (d.mlp, d.activation, d.norm) != (TURBO_MLP_GATED, act, norm) {
+    if d.mlp != TURBO_MLP_GATED || !acts.contains(&d.activation) || d.norm != norm {
         let msg = format!(
-            "mlp {}, activation {}, norm {}: the cpu runs this family with {TURBO_MLP_GATED}, {act}, {norm}",
+            "mlp {}, activation {}, norm {}: the cpu runs this family with {TURBO_MLP_GATED}, one of {acts:?}, {norm}",
             d.mlp, d.activation, d.norm
         );
         return Err((UNSUPPORTED, msg));

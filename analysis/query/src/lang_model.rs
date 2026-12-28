@@ -97,7 +97,8 @@ pub(crate) fn is_grammar_trigger(lower: &str) -> bool {
             | "céntimos" | "dolar" | "dolares" | "dozen" | "dólar" | "dólares" | "eight" | "eighteen"
             | "eighth" | "eighty" | "eleven" | "fifteen" | "fifth" | "fifty" | "first" | "five"
             | "forty" | "four" | "fourteen" | "fourth" | "gulden" | "guldens" | "half" | "hundred"
-            | "million" | "minus" | "nine" | "nineteen" | "ninety" | "once" | "one" | "pair" | "per"
+            | "menos" | "million" | "minus" | "negatief" | "negative" | "nine" | "nineteen" | "ninety"
+            | "once" | "one" | "pair" | "per"
             | "por" | "quarter" | "second" | "seven" | "seventeen" | "seventy" | "six" | "sixteen"
             | "sixty" | "ten" | "tenth" | "third" | "thirteen" | "thirty" | "thousand" | "three"
             | "trillion" | "twelve" | "twentieth" | "twenty" | "twice" | "two" | "uren" | "uur"
@@ -212,10 +213,11 @@ pub(crate) fn is_es_month(lower: &str, sole_english: bool) -> bool {
 
 #[rustfmt::skip]
 pub(crate) const COMMON_EN_TIME_PHRASES: &[&str] = &[
-    "last friday", "last monday", "last month", "last night", "last quarter", "last saturday", "last sunday",
+    "at present", "at the minute", "at the moment", "at the present time", "at this time", "last friday",
+    "last monday", "last month", "last night", "last quarter", "last saturday", "last sunday",
     "last thursday", "last tuesday", "last wednesday", "last week", "last weekend", "last year", "next friday",
     "next monday", "next month", "next quarter", "next saturday", "next sunday", "next thursday", "next tuesday",
-    "next wednesday", "next week", "next weekend", "next year", "now", "this afternoon", "this evening", "this friday",
+    "next wednesday", "next week", "next weekend", "next year", "now", "right now", "this afternoon", "this evening", "this friday",
     "this monday", "this month", "this morning", "this night", "this quarter", "this saturday", "this sunday",
     "this thursday", "this tuesday", "this wednesday", "this week", "this weekend", "this year", "today", "tomorrow",
     "tomorrow afternoon", "tomorrow evening", "tomorrow morning", "tomorrow night", "tonight", "yesterday",
@@ -300,6 +302,15 @@ pub(crate) fn joined_negation(token: &str) -> Option<usize> {
     }
 }
 
+/// Whether a word reads as a temporal negation cue: English `no` and
+/// `not`, and Dutch `niet`. The negation attachment only consumes the cue
+/// when it forms a negated comparison head; a stray cue that no filter
+/// read stays in the residual terms and the free text instead of dropping
+/// as a stopword (`#4238`).
+pub(crate) fn is_negation_word(word: &str) -> bool {
+    word.eq_ignore_ascii_case("no") || word.eq_ignore_ascii_case("not") || word.eq_ignore_ascii_case("niet")
+}
+
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
     with_lowercase(word, |word| {
         if is_despues(word) || crate::move_head::is_mas(word) {
@@ -351,7 +362,11 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
 }
 
 mod business_day;
+mod second_article;
+mod vague_length;
 pub(crate) use business_day::is_es_business_day_qualifier;
+pub(crate) use second_article::second_article_start;
+use vague_length::clock_unit_follows;
 
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
@@ -377,7 +392,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         return true;
     }
     // Keep words joined by an invisible separator in the window only
-    // when they form a comparison, alone or with a neighbouring word.
+    // when they form a comparison, alone or with a neighbouring word,
+    // or end in the than link the grammar guard reads on its own.
     if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
         let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
         let after = text.get(e..).unwrap_or_default().split_whitespace().next();
@@ -388,7 +404,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     with_lowercase(tok, |lower| {
         matches!(
             lower,
-            "a" | "after" | "ago" | "al" | "an" | "and" | "around" | "as" | "at" | "before" | "beginning" | "between"
+            "a" | "about" | "after" | "ago" | "al" | "an" | "and" | "around" | "as" | "at" | "before" | "beginning" | "between"
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
@@ -406,6 +422,10 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
                 | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
+                // The tail of a length, carried into the window so the
+                // grammar reads what follows its last part: `10 years
+                // old`, `5 years, respectively`, Dutch `3 dagen daarna`.
+                | "old" | "respectively" | "daarna"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
             // `date` only as the end of `to date`: `current date format`
             // and `due date` stay search words.
@@ -417,9 +437,16 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                     .next_back()
                     .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
+            // A vague amount heads a clock length in the window, so the move_anchor guard sees the amount
+            // (`few hours after today to tomorrow`, #4768). Before a day unit it stays outside: anchored
+            // day windows take whole counts, so a vague-headed day length must not swallow an independent date
+            // (`between 1.5 and a few business days from today` keeps
+            // `from today`) or finish an ambiguous mixed range (`from
+            // 5.12 until a few days ago` stays declined).
+            || (matches!(lower, "few" | "several") && clock_unit_follows(text, e))
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
-            || is_es_ordinal_ctx(lower)
+            || is_es_ordinal_ctx(lower) || turbo_grammar::lang::es::describes_day_period(&text[..s], lower, &text[e..])
     })
 }
 

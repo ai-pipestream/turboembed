@@ -75,13 +75,19 @@ fn joined_no_later_than_keeps_the_upper_bound() {
         ("No\u{2060}Later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
         ("no\u{2060}later than tomorrow", QueryComparisonOp::Lt, None, local("2026-07-16T00:00"), Relation::Before),
     ]);
-    // Only the exact cue joins: another two-letter word glued the same way
-    // leaves the clock unflipped.
+    // Only the exact cue joins: another two-letter word glued the same
+    // way leaves the clock unflipped, and the glued word stays in the
+    // free text. The spaced form reads the bound after 3pm.
     let analyzer = on_2026_07_14();
+    assert_eq!(
+        row(&analyzer, "xx later than 3pm"),
+        ("later than 3pm".into(), QueryComparisonOp::Gt, THREE_PM, None, Relation::After)
+    );
     assert_eq!(
         row(&analyzer, "xx\u{2060}later than 3pm"),
         ("3pm".into(), QueryComparisonOp::Range, THREE_PM, Some(57_600), Relation::None)
     );
+    assert_eq!(analyzer.analyze("xx\u{2060}later than 3pm").unwrap().free_text, "xx\u{2060}later");
     // The hyphen and `than` are glued to `later`: a space on either side of
     // the hyphen leaves the clock alone.
     for query in ["no-later -than 3pm", "no-later- than 3pm"] {

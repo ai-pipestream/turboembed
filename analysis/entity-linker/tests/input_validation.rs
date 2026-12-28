@@ -248,3 +248,40 @@ fn annotate_handles_discontinuous_entity_fragments_without_gap_pollution_and_val
         "Vectors<Entities> with 2 rows for 1 entity must be refused"
     );
 }
+
+/// An entity over no token, outside every sentence, has the words of its
+/// token window around it and none at a window of 0. The whole document is
+/// not its local context.
+#[test]
+fn an_entity_over_no_token_has_no_local_context_at_a_window_of_zero() {
+    let kb = KnowledgeBase::from_entities(
+        "energy",
+        vec![
+            KbEntity::new("E_ROOF", "Rooftop solar panel")
+                .with_alias("panel", 2.0)
+                .with_description("photovoltaic electricity rooftop")
+                .with_prior(0.5),
+            KbEntity::new("E_WALL", "Acoustic wall panel")
+                .with_alias("panel", 2.0)
+                .with_description("studio foam interior")
+                .with_prior(0.5),
+        ],
+    )
+    .unwrap();
+    let doc = Document::new("photovoltaic electricity panel");
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let toks = tokens(&[(0, 12), (13, 24), (25, 30)]);
+    let context = |window: usize, range: IxRange<Tokens>| {
+        let config = LinkerConfig { context_window_tokens: window, ..LinkerConfig::default() };
+        let linker = EntityLinker::new().with_config(config).add_provider(CatalogProvider::new(kb.clone()));
+        let linked = run(&linker, view, &entities(&[(25, 30)], range), None, Some(&toks)).unwrap();
+        let mut scores: Vec<_> = linked.candidates[0].iter().map(|c| (c.kb_id.clone(), c.context_score)).collect();
+        scores.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(scores.len(), 2);
+        scores
+    };
+    // Over its own token alone the entity has no word around it.
+    let none = context(0, IxRange::new(2, 3));
+    assert_eq!(context(0, IxRange::new(2, 2)), none);
+    assert_ne!(context(1, IxRange::new(2, 2)), none, "a window of 1 holds `electricity`");
+}

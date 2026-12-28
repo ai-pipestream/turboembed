@@ -219,11 +219,14 @@ pub(crate) fn invalid(field: u32, m: impl Into<String>) -> Status {
 /// A zoo error as the status it is answered with.
 pub(crate) fn zoo_status(e: ZooError) -> Status {
     let code = match &e {
+        ZooError::InvalidReference(_) => TURBO_E_INVALID_ARGUMENT,
         ZooError::NotFound(_) => TURBO_E_BUNDLE_NOT_FOUND,
         ZooError::Integrity { .. } | ZooError::Bundle { .. } => TURBO_E_BUNDLE_INTEGRITY,
         ZooError::Index(_)
         | ZooError::Acceptances(_)
         | ZooError::Holders(_)
+        | ZooError::Project(_)
+        | ZooError::Lock(_)
         | ZooError::Import { .. }
         | ZooError::Refused { .. }
         | ZooError::NotAccepted { .. }
@@ -285,7 +288,7 @@ impl TurboCatalogService for CatalogService {
     ) -> Reply<ListInstalledModelsResponse> {
         let catalog = self.catalog()?;
         let models = blocking(move || {
-            Ok(catalog.index.list().iter().filter_map(|a| entry::installed(&catalog.cache(), a)).collect())
+            Ok(catalog.index.all_revisions().iter().filter_map(|a| entry::installed(&catalog.cache(), a)).collect())
         })
         .await?;
         Ok(Response::new(ListInstalledModelsResponse { models }))

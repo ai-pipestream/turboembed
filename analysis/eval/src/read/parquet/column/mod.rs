@@ -1,6 +1,6 @@
 //! Decoding one column chunk's pages into values: dictionary pages, data
-//! pages of both versions, definition levels in the RLE and bit packed
-//! hybrid, and values PLAIN or as dictionary indices.
+//! pages of both versions, repetition and definition levels in the RLE
+//! and bit packed hybrid, and values PLAIN or as dictionary indices.
 
 #[cfg(test)]
 mod tests;
@@ -43,7 +43,7 @@ impl Values {
         self.nulls.len()
     }
 
-    fn push_null(&mut self) {
+    pub(super) fn push_null(&mut self) {
         match &mut self.kind {
             Kind::Bytes { data, ends } => ends.push(data.len()),
             Kind::Ints(v) => v.push(0),
@@ -52,7 +52,7 @@ impl Values {
     }
 
     /// Value `i` of a dictionary, appended.
-    fn push_from(&mut self, dict: &Values, i: usize) -> Result<()> {
+    pub(super) fn push_from(&mut self, dict: &Values, i: usize) -> Result<()> {
         if i >= dict.len() {
             return Err(format!("dictionary index {i} past the dictionary's {} values", dict.len()));
         }
@@ -217,10 +217,90 @@ fn decompress(codec: Codec, src: &[u8], want: usize) -> Result<Cow<'_, [u8]>> {
     Ok(out)
 }
 
+/// The highest repetition and definition levels of a column: 0 and 0
+/// for a required top level column, 0 and 1 for an optional one, and 1
+/// and 1 to 3 for a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Levels {
+    pub max_rep: u32,
+    pub max_def: u32,
+}
+
+impl Levels {
+    /// The bits a level up to `max` takes in the RLE and bit packed hybrid.
+    pub(super) fn width(max: u32) -> u32 {
+        32 - max.leading_zeros()
+    }
+}
+
+/// The repetition and definition level of every value of a repeated
+/// column, in order, nulls and empty lists included.
+#[derive(Debug, Default)]
+pub struct LevelLog {
+    pub reps: Vec<u32>,
+    pub defs: Vec<u32>,
+}
+
 /// Appends the values of the column chunk `meta` in `file` to `out`.
 /// `optional` says whether the column has definition levels (a top level
 /// optional column, maximum level 1).
 pub fn read_chunk(file: &[u8], meta: &ColumnMeta, optional: bool, out: &mut Values) -> Result<()> {
+    read_levels(file, meta, Levels { max_rep: 0, max_def: u32::from(optional) }, out, &mut LevelLog::default())
+}
+
+/// The levels of one page, the hybrid runs at the start of `buf` after
+/// their length in 4 bytes, as a version 1 page has them; and the bytes
+/// after them.
+fn prefixed<'a>(buf: &'a [u8], max: u32, count: usize, what: &str) -> Result<(Vec<u32>, &'a [u8])> {
+    let n = buf.get(..4).ok_or_else(|| format!("no {what} levels"))?;
+    let n = u32::from_le_bytes([n[0], n[1], n[2], n[3]]) as usize;
+    let end = 4usize.checked_add(n).ok_or_else(|| format!("{what} levels run past the page"))?;
+    let levels = buf.get(4..end).ok_or_else(|| format!("{what} levels run past the page"))?;
+    Ok((rle_hybrid(levels, Levels::width(max), count)?, &buf[end..]))
+}
+
+/// Appends one page's levels to `log` and its values to `out`. A flat
+/// column's values go in as they are, a null wherever the definition
+/// level is 0. A repeated column's go in one for each level, a null
+/// standing in wherever the level is below the maximum, and `log` keeps
+/// the levels that tell null lists, empty lists and null elements apart.
+#[allow(clippy::too_many_arguments)]
+fn page_levels(
+    levels: Levels,
+    reps: Option<Vec<u32>>,
+    defs: Option<Vec<u32>>,
+    meta: &ColumnMeta,
+    encoding: Encoding,
+    num_values: usize,
+    values: &[u8],
+    dict: Option<&Values>,
+    out: &mut Values,
+    log: &mut LevelLog,
+) -> Result<()> {
+    if levels.max_rep == 0 {
+        return page_values(meta.physical, encoding, defs, num_values, values, dict, out);
+    }
+    let reps = reps.ok_or("no repetition levels")?;
+    let defs = defs.ok_or("no definition levels")?;
+    if let Some(l) = reps.iter().find(|&&l| l > levels.max_rep) {
+        return Err(format!("a repetition level of {l} in a column whose maximum is {}", levels.max_rep));
+    }
+    if let Some(l) = defs.iter().find(|&&l| l > levels.max_def) {
+        return Err(format!("a definition level of {l} in a column whose maximum is {}", levels.max_def));
+    }
+    let present = defs.iter().map(|&l| u32::from(l == levels.max_def)).collect();
+    page_values(meta.physical, encoding, Some(present), num_values, values, dict, out)?;
+    log.reps.extend(reps);
+    log.defs.extend(defs);
+    Ok(())
+}
+
+/// Appends the values of the column chunk `meta` in `file` to `out`, and
+/// for a repeated column its levels to `log`.
+pub fn read_levels(file: &[u8], meta: &ColumnMeta, levels: Levels, out: &mut Values, log: &mut LevelLog) -> Result<()> {
+    if levels.max_rep == 0 && levels.max_def > 1 {
+        return Err(format!("a flat column with a maximum definition level of {}", levels.max_def));
+    }
     let start = match meta.dictionary_page_offset {
         Some(d) if d > 0 && d < meta.data_page_offset => d,
         _ => meta.data_page_offset,
@@ -266,38 +346,48 @@ pub fn read_chunk(file: &[u8], meta: &ColumnMeta, optional: bool, out: &mut Valu
                 }
                 dict = Some(d);
             }
-            PageKind::Data { num_values, encoding, def_encoding } => {
+            PageKind::Data { num_values, encoding, def_encoding, rep_encoding } => {
                 check_count(num_values)?;
                 let raw = decompress(meta.codec, body, h.uncompressed_size).map_err(page)?;
-                let (defs, values) = if optional {
+                let mut rest = &raw[..];
+                let mut reps = None;
+                if levels.max_rep > 0 {
+                    if rep_encoding != Encoding::Rle {
+                        return Err(page(format!("repetition levels in {rep_encoding}")));
+                    }
+                    let (l, r) = prefixed(rest, levels.max_rep, num_values, "repetition").map_err(page)?;
+                    (reps, rest) = (Some(l), r);
+                }
+                let mut defs = None;
+                if levels.max_def > 0 {
                     if def_encoding != Encoding::Rle {
                         return Err(page(format!("definition levels in {def_encoding}")));
                     }
-                    let n = raw.get(..4).ok_or_else(|| page("no definition levels".into()))?;
-                    let n = u32::from_le_bytes([n[0], n[1], n[2], n[3]]) as usize;
-                    let end =
-                        4usize.checked_add(n).ok_or_else(|| page("definition levels run past the page".into()))?;
-                    let levels = raw.get(4..end).ok_or_else(|| page("definition levels run past the page".into()))?;
-                    (Some(rle_hybrid(levels, 1, num_values).map_err(page)?), &raw[end..])
-                } else {
-                    (None, &raw[..])
-                };
-                page_values(meta.physical, encoding, defs, num_values, values, dict.as_ref(), out).map_err(page)?;
+                    let (l, r) = prefixed(rest, levels.max_def, num_values, "definition").map_err(page)?;
+                    (defs, rest) = (Some(l), r);
+                }
+                page_levels(levels, reps, defs, meta, encoding, num_values, rest, dict.as_ref(), out, log)
+                    .map_err(page)?;
                 seen += num_values as u64;
             }
             PageKind::DataV2 { num_values, encoding, def_len, rep_len, compressed } => {
                 check_count(num_values)?;
-                if rep_len != 0 {
+                if levels.max_rep == 0 && rep_len != 0 {
                     return Err(page("repetition levels in a flat column".into()));
                 }
-                if !optional && def_len != 0 {
+                if levels.max_def == 0 && def_len != 0 {
                     return Err(page("definition levels in a required column".into()));
                 }
-                let levels = body.get(..def_len).ok_or_else(|| page("definition levels run past the page".into()))?;
-                let defs = if optional { Some(rle_hybrid(levels, 1, num_values).map_err(page)?) } else { None };
-                let rest = &body[def_len..];
+                let past = || page("levels run past the page".into());
+                let levels_end = rep_len.checked_add(def_len).ok_or_else(past)?;
+                let rep_bytes = body.get(..rep_len).ok_or_else(past)?;
+                let def_bytes = body.get(rep_len..levels_end).ok_or_else(past)?;
+                let hybrid = |b: &[u8], max: u32| rle_hybrid(b, Levels::width(max), num_values).map_err(page);
+                let reps = if levels.max_rep > 0 { Some(hybrid(rep_bytes, levels.max_rep)?) } else { None };
+                let defs = if levels.max_def > 0 { Some(hybrid(def_bytes, levels.max_def)?) } else { None };
+                let rest = &body[levels_end..];
                 let want =
-                    h.uncompressed_size.checked_sub(def_len).ok_or_else(|| page("levels past its size".into()))?;
+                    h.uncompressed_size.checked_sub(levels_end).ok_or_else(|| page("levels past its size".into()))?;
                 let raw = if compressed {
                     decompress(meta.codec, rest, want).map_err(page)?
                 } else if rest.len() == want {
@@ -305,7 +395,8 @@ pub fn read_chunk(file: &[u8], meta: &ColumnMeta, optional: bool, out: &mut Valu
                 } else {
                     return Err(page(format!("an uncompressed page of {} bytes, its header says {want}", rest.len())));
                 };
-                page_values(meta.physical, encoding, defs, num_values, &raw, dict.as_ref(), out).map_err(page)?;
+                page_levels(levels, reps, defs, meta, encoding, num_values, &raw, dict.as_ref(), out, log)
+                    .map_err(page)?;
                 seen += num_values as u64;
             }
             PageKind::Skipped => {}

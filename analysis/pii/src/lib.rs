@@ -54,3 +54,6 @@ pub use turbo_analysis_layers::{
     PiiRisk, PiiRiskKind, PiiRiskLevel, PiiSeverity, PiiSeverityTable, PiiSuggestedRewrite, confidence_weight,
 };
 pub use window::LabelPolicy;
+
+#[cfg(test)]
+mod passes_tests;

@@ -17,9 +17,6 @@ unset CARGO_ENCODED_RUSTFLAGS
 step() {
   if [[ -n ${GITHUB_ACTIONS:-} ]]; then echo "::endgroup::"; echo "::group::$1"; else echo "== $1"; fi
 }
-uvpy() {
-  uv run --no-project --isolated --managed-python --python 3.13 "$@"
-}
 
 # Run both tree suites once, including on the combined queue commit.
 step "repository tree checks"
@@ -28,10 +25,15 @@ TEST_SCRATCH=$(mktemp -d /tmp/turbo-tree-scratch.XXXXXX)
 scripts/test-in-scratch.sh cargo test --locked -p turbo-bench -p turbo-pins --test tree --no-fail-fast
 rmdir "$TEST_SCRATCH"
 unset TEST_SCRATCH
+step "Hailo header downloads are tried again, failing tests are not"
+scripts/hailo-host-ci-test.sh
 step "Hailo session fixture with each supported SDK's headers"
 bash scripts/hailo-host-ci.sh
 step "repository-wide limit and identifier checks"
 cargo test --locked -p turbo-analysis --test known_limits --test legacy_layer_ids --test legacy_model_ids
+step "zoo card quality scores"
+cargo run --locked -p turbo-zoo -- scores
+cargo test --locked -p turbo-zoo --test card_scores
 step "Hourly failure report names failed lanes"
 scripts/report-main-hourly-test.sh
 step "Release dry run report names the lanes that did not pass"
@@ -43,17 +45,21 @@ scripts/device-real-suite-test.sh
 scripts/report-device-nightly-test.sh
 scripts/check-device-nightly-freshness-test.sh
 step "queued review guard (offline)"
-uvpy python -B -m unittest discover -s scripts -p test_queued_review.py
+uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
 step "approval gate rules (offline)"
-uvpy python -B -m unittest discover -s scripts -p test_approval_gate.py
+uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_approval_gate.py
+step "pull request hand-off rules (offline)"
+uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_pr_handoff.py
+step "auto-queue rules (offline)"
+uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_auto_queue.py
 step "release publishing marks pre-releases and the latest release"
-uvpy scripts/publish-release-test.sh
+uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
 step "release requires PyPI's copy of each wheel to be the one it built"
-uvpy scripts/check-pypi-sums-test.sh
+uv run --no-project --isolated --managed-python --python 3.13 scripts/check-pypi-sums-test.sh
 step "the release manifest and installers install and refuse as they should"
 TURBO_TEST_REQUIRE_PWSH=${TURBO_TEST_REQUIRE_PWSH:-0} scripts/install-test.sh
 step "runner supervisor removes its registration"
-uvpy scripts/runner-supervise-test.sh
+uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
 step "runner work volume guards"
 sh .github/runner/test-wipe-identity.sh
 step "header compiles as C11 and C++17 with no padding"

@@ -1,8 +1,9 @@
 //! The patterns that cut a byte-level BPE's text into words, matched by
 //! hand as upstream's regular expressions match them: GPT-2's, and the
-//! Split pattern Llama-3 and Qwen2 put before their ByteLevel step.
+//! Split patterns Llama-3, Qwen2 and GPT-OSS put before their ByteLevel
+//! step.
 
-use crate::classes::{LETTERS, NUMBERS};
+use crate::classes::{LETTERS, NUMBERS, is_lower_cased, is_upper_cased};
 use crate::manifest::BpePattern;
 
 /// Llama-3's Split pattern, as its tokenizer file writes it.
@@ -12,15 +13,32 @@ pub const LLAMA3: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+
 pub const QWEN2: &str =
     r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
 
+/// GPT-OSS's Split pattern (OpenAI's o200k), as its tokenizer file
+/// writes it: words cut where the case changes, with their contraction.
+pub const O200K: &str = r"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+";
+
+/// The regular expression of the Split a tokenizer file puts before its
+/// ByteLevel step for `p`, or none for GPT-2's, which is the ByteLevel
+/// step's own.
+pub fn split_regex(p: BpePattern) -> Option<&'static str> {
+    match p {
+        BpePattern::Gpt2 => None,
+        BpePattern::Llama3 => Some(LLAMA3),
+        BpePattern::Qwen2 => Some(QWEN2),
+        BpePattern::O200k => Some(O200K),
+    }
+}
+
 /// `word(start, end)` for each match of `p`'s pattern in `s`. Only
-/// GPT-2's matcher is made for each caller's `word`: the other two take
-/// it as `dyn`, which costs them nothing measurable, where a copy of each
+/// GPT-2's matcher is made for each caller's `word`: the others take it
+/// as `dyn`, which costs them nothing measurable, where a copy of each
 /// beside GPT-2's in every caller made GPT-2's path about 8% slower.
 pub(crate) fn words(p: BpePattern, s: &str, mut word: impl FnMut(usize, usize)) {
     match p {
         BpePattern::Gpt2 => split(s, word),
         BpePattern::Llama3 => split_digits(s, 3, &mut word as &mut dyn FnMut(usize, usize)),
         BpePattern::Qwen2 => split_digits(s, 1, &mut word as &mut dyn FnMut(usize, usize)),
+        BpePattern::O200k => split_cased(s, &mut word as &mut dyn FnMut(usize, usize)),
     }
 }
 
@@ -209,19 +227,114 @@ pub fn split_digits(s: &str, digits: usize, mut word: impl FnMut(usize, usize)) 
             }
         }
         if end == i {
-            // Whitespace: up to its last line break; else up to the last
-            // before a character that is not, unless that leaves none.
-            let ws = run(s, i, Class::Space);
-            end = match s[i..ws].rfind(['\r', '\n']) {
-                Some(at) => i + at + 1,
-                None if ws < b.len() => {
-                    let last = s[..ws].chars().next_back().expect("a run of one at least").len_utf8();
-                    if ws - last > i { ws - last } else { ws }
-                }
-                None => ws,
-            };
+            end = spaces(s, i);
         }
         word(i, end);
         i = end;
     }
+}
+
+/// `\s*[\r\n]+|\s+(?!\S)|\s+` at `i`, a whitespace character: up to
+/// the run's last line break; else up to the last whitespace before a
+/// character that is not, unless that leaves none.
+fn spaces(s: &str, i: usize) -> usize {
+    let ws = run(s, i, Class::Space);
+    match s[i..ws].rfind(['\r', '\n']) {
+        Some(at) => i + at + 1,
+        None if ws < s.len() => {
+            let last = s[..ws].chars().next_back().expect("a run of one at least").len_utf8();
+            if ws - last > i { ws - last } else { ws }
+        }
+        None => ws,
+    }
+}
+
+/// GPT-OSS's pattern, [`O200K`], as upstream matches it: the first
+/// alternative that matches at each place, each quantifier as long as the
+/// rest of its alternative lets it be. Letters go in words cut where the
+/// case changes: an optional character that is no letter, number or line
+/// break, then uppercase-class letters and lowercase-class ones (marks,
+/// modifier and other letters are in both classes), then a contraction in
+/// any case; numbers go in runs of up to three; others take an optional
+/// space before them and the line breaks and slashes after them.
+pub fn split_cased(s: &str, mut word: impl FnMut(usize, usize)) {
+    let mut i = 0;
+    while i < s.len() {
+        let c = s[i..].chars().next().expect("inside the text");
+        let end = led(s, i, c, upper_then_lower)
+            .or_else(|| led(s, i, c, upper_then_any_lower))
+            .or_else(|| digits(s, i, c))
+            .or_else(|| others(s, i, c))
+            .unwrap_or_else(|| spaces(s, i));
+        word(i, end);
+        i = end;
+    }
+}
+
+/// `[^\r\n\p{L}\p{N}]?` then `rest`: with the character `c` at `i` when
+/// it may lead and `rest` matches after it, else `rest` at `i`.
+fn led(s: &str, i: usize, c: char, rest: fn(&str, usize) -> Option<usize>) -> Option<usize> {
+    let leads = !matches!(class(c), Class::Letter | Class::Number) && c != '\r' && c != '\n';
+    leads.then(|| rest(s, i + c.len_utf8())).flatten().or_else(|| rest(s, i))
+}
+
+/// The end of the run from `i` of the characters `k` takes.
+fn run_of(s: &str, mut i: usize, k: fn(char) -> bool) -> usize {
+    while let Some(c) = s[i..].chars().next().filter(|&c| k(c)) {
+        i += c.len_utf8();
+    }
+    i
+}
+
+/// `U*W+C?` at `j` (U the uppercase class, W the lowercase, C a
+/// contraction): the most U that still leaves a W after it, then every W.
+fn upper_then_lower(s: &str, j: usize) -> Option<usize> {
+    let mut at = run_of(s, j, is_upper_cased);
+    loop {
+        if s[at..].chars().next().is_some_and(is_lower_cased) {
+            return Some(with_contraction(s, run_of(s, at, is_lower_cased)));
+        }
+        if at == j {
+            return None;
+        }
+        at -= s[j..at].chars().next_back().expect("inside the run").len_utf8();
+    }
+}
+
+/// `U+W*C?` at `j`.
+fn upper_then_any_lower(s: &str, j: usize) -> Option<usize> {
+    let upper = run_of(s, j, is_upper_cased);
+    (upper > j).then(|| with_contraction(s, run_of(s, upper, is_lower_cased)))
+}
+
+/// `end`, or the end of the contraction that starts there.
+fn with_contraction(s: &str, end: usize) -> usize {
+    match s[end..].strip_prefix('\'') {
+        Some(rest) if contraction(rest) > 0 => end + 1 + contraction(rest),
+        _ => end,
+    }
+}
+
+/// `\p{N}{1,3}` at `i`.
+fn digits(s: &str, i: usize, c: char) -> Option<usize> {
+    (class(c) == Class::Number).then(|| {
+        s[i..]
+            .char_indices()
+            .take_while(|&(_, d)| class(d) == Class::Number)
+            .take(3)
+            .last()
+            .map_or(i, |(at, d)| i + at + d.len_utf8())
+    })
+}
+
+/// ` ?[^\s\p{L}\p{N}]+[\r\n/]*` at `i`.
+fn others(s: &str, i: usize, c: char) -> Option<usize> {
+    let j = if c == ' ' { i + 1 } else { i };
+    s[j..].chars().next().filter(|&d| class(d) == Class::Other).map(|_| {
+        let mut end = run(s, j, Class::Other);
+        while matches!(s.as_bytes().get(end), Some(b'\r' | b'\n' | b'/')) {
+            end += 1;
+        }
+        end
+    })
 }

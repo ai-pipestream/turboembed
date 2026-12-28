@@ -263,7 +263,7 @@ async fn consensus_merge_with_gliner_and_tagger_corroborates_rule_dates_and_keep
     assert!(corroborated_score > 0.0, "expected positive GLiNER corroboration score, got {corroborated_score}");
     assert_eq!(ev.raw_of(date_idx), Some(corroborated_score));
     let places_layer = gliner_doc.get_key(&Key::<Entities>::named(PLACES)).unwrap();
-    assert_eq!(entity_rows(gliner_text, places_layer), [("Paris", "location", 0.0)]);
+    assert_eq!(entity_rows(gliner_text, places_layer), [("Paris", "location", 0.80)]);
     let gliner_bytes: Vec<(u32, u32, &str)> = (0..merged.spans.len())
         .map(|i| {
             let sp = merged.spans.get(Ix::new(i as u32));
@@ -294,7 +294,7 @@ async fn consensus_merge_with_gliner_and_tagger_corroborates_rule_dates_and_keep
     assert_eq!(
         entity_rows(gliner_text, fb_doc.get_key(&Key::<Entities>::DEFAULT).unwrap()),
         [
-            ("Paris", "location", 0.0),
+            ("Paris", "location", 0.80),
             ("May 15, 2026", DATE_ENTITY, 0.0),
             ("5pm", TIME_ENTITY, 0.0),
             ("$5", MONEY_ENTITY, 0.0),

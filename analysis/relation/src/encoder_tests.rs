@@ -103,7 +103,7 @@ fn a_lower_max_seq_is_the_session_and_over_the_bundle_is_refused() {
     assert_eq!(out.len(), 2 * encoder.config().hidden);
     let too_long = vec![101u32; 17];
     let err = encoder.states(&too_long, &[0], &mut out).unwrap_err();
-    assert!(err.contains("17 tokens over max_seq 16"), "{err}");
+    assert!(err.detail.contains("17 tokens over max_seq 16"), "{err}");
 }
 
 /// A row of exactly `max_sequence` is accepted. One token past it is
@@ -127,7 +127,7 @@ fn over_long_ids_with_no_positions_are_refused() {
     let mut kept = vec![3.5f32, 4.5];
     let too_long = vec![101u32; 17];
     let err = encoder.states(&too_long, &[], &mut kept).unwrap_err();
-    assert!(err.contains("17 tokens over max_seq 16"), "{err}");
+    assert!(err.detail.contains("17 tokens over max_seq 16"), "{err}");
     assert_eq!(kept, vec![3.5, 4.5], "a refusal leaves the caller's buffer");
     let after = match &encoder {
         DebertaEncoder::Table(t) => t.runs.with_run(|run| (run.rows.len(), run.ranges.clone())),
@@ -148,9 +148,53 @@ fn over_long_ids_with_no_positions_are_refused() {
     let mut cpu_kept = vec![1.0f32];
     let cpu_long = vec![101u32; limit + 1];
     let cpu_err = cpu.states(&cpu_long, &[], &mut cpu_kept).unwrap_err();
-    assert!(cpu_err.contains("max_sequence"), "{cpu_err}");
+    assert!(cpu_err.detail.contains("max_sequence"), "{cpu_err}");
     assert_eq!(cpu_kept, vec![1.0], "the CPU refusal leaves the caller's buffer");
     let cpu_exact = vec![101u32; limit];
     cpu.states(&cpu_exact, &[], &mut cpu_kept).unwrap();
     assert!(cpu_kept.is_empty(), "a full CPU row with no positions yields no states");
+}
+
+/// A gate with no leave to give: every ask is refused with `code`.
+struct Shut(i32);
+
+impl RunGate for Shut {
+    fn admit(&self) -> Result<Box<dyn turbo_analysis_embed::encoder::Admitted + '_>, Error> {
+        Err(Error::new(self.0, "the bulk queue is full"))
+    }
+}
+
+/// A run the gate refuses with `BUSY` is refused for now, through the
+/// scorer's error to the annotator's, where a server may pass it on. Any
+/// other refusal is a failure. Neither changes the caller's buffer.
+#[test]
+fn a_run_the_gate_refuses_for_now_is_busy_up_to_the_annotator() {
+    use crate::RelationError;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
+    let options = EncoderOptions { device: Device::Cpu, cpu_threads: 1, ..Default::default() };
+    let refused = |code: i32| {
+        let mut encoder = DebertaEncoder::open_status(&dir, &options).unwrap();
+        encoder.set_run_gate(std::sync::Arc::new(Shut(code)));
+        let mut kept = vec![3.5f32];
+        let failure = encoder.states(&[101, 2003, 102], &[0, 2], &mut kept).unwrap_err();
+        assert_eq!(kept, [3.5], "a refusal leaves the caller's buffer");
+        assert_eq!(failure.detail, "DeBERTa encoder bundle: no session for the run: the bulk queue is full");
+        failure
+    };
+    const ID: &str = "turbo:zero-shot-relations";
+
+    let busy = refused(turbo::status::BUSY);
+    assert!(busy.busy);
+    let scorer = RelationError::of_run(busy);
+    assert!(matches!(&scorer, RelationError::Busy(detail) if detail.ends_with("the bulk queue is full")), "{scorer}");
+    assert_eq!(scorer.into_error(ID), turbo_analysis::Error::Busy { annotator: ID });
+
+    let ended = refused(turbo::status::INVALID_STATE);
+    assert!(!ended.busy);
+    let scorer = RelationError::of_run(ended);
+    assert!(matches!(scorer, RelationError::Scorer(_)), "{scorer}");
+    let detail = "the scorer failed: DeBERTa encoder bundle: no session for the run: the bulk queue is full".to_owned();
+    assert_eq!(scorer.into_error(ID), turbo_analysis::Error::Annotator { annotator: ID, detail });
+    let over = RelationError::OverLimit { limit: "max_pairs", max: 4, got: 5 };
+    assert_eq!(over.into_error(ID), turbo_analysis::Error::over_limit(ID, "max_pairs", 4, 5));
 }

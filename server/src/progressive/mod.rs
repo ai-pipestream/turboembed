@@ -4,11 +4,15 @@
 //! streams [`AnalyzeProgressiveEvent`] messages with strictly increasing 1-based
 //! sequence numbers as each branch completes.
 
+#[cfg(all(test, feature = "full"))]
+pub(crate) mod busy_step_tests;
 pub(crate) mod cache;
 mod config;
 pub(crate) mod configured;
 #[cfg(test)]
 mod deadline_receipt_tests;
+#[cfg(all(test, feature = "full"))]
+mod doubtful_relation_tests;
 mod failure;
 mod input;
 mod normalize;

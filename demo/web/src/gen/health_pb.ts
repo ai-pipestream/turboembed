@@ -119,4 +119,3 @@ export const Health: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_health, 0);
-

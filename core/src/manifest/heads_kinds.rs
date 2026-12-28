@@ -228,8 +228,13 @@ impl HeadSpec {
         }
         match self.kind {
             HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 if self.labels != BOUNDARY_LABELS => {
+                let kind = if self.kind == HeadKind::SourceSentenceBoundaryV1 {
+                    "HEAD_SOURCE_SENTENCE_BOUNDARY_V1"
+                } else {
+                    "HEAD_SENTENCE_BOUNDARY"
+                };
                 Err(invalid(format!(
-                    "manifest.json: {}: {:?}; a HEAD_SENTENCE_BOUNDARY's labels are {BOUNDARY_LABELS:?}",
+                    "manifest.json: {}: {:?}; a {kind}'s labels are {BOUNDARY_LABELS:?}",
                     at("labels"),
                     self.labels
                 )))

@@ -139,6 +139,7 @@ fn struct_layouts_match_the_header() {
         turbo_backend_embed_rows, turbo_backend_run, turbo_backend_session_desc, turbo_backend_tuning,
     };
     let session_fields: &[(&str, &str, usize)] = &[
+        ("turbo_model_desc", "graph_input", offset_of!(turbo_model_desc, graph_input)),
         ("turbo_session_desc", "max_batch", offset_of!(turbo_session_desc, max_batch)),
         ("turbo_session_desc", "max_seq", offset_of!(turbo_session_desc, max_seq)),
         ("turbo_session_desc", "precision", offset_of!(turbo_session_desc, precision)),
@@ -343,6 +344,7 @@ fn struct_layouts_match_the_header() {
         ("turbo_model_info", size_of::<turbo_model_info>()),
         ("turbo_backend_tensor", size_of::<turbo_backend_tensor>()),
         ("turbo_backend_model", size_of::<turbo_backend_model>()),
+        ("turbo_model_desc", size_of::<turbo_model_desc>()),
         ("turbo_session_desc", size_of::<turbo_session_desc>()),
         ("turbo_embed_options", size_of::<turbo_embed_options>()),
         ("turbo_token_batch", size_of::<turbo_token_batch>()),

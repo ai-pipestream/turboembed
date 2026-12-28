@@ -15,7 +15,7 @@
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
-use turbo_analysis_embed::encoder::{RunGate, SessionRunStatus, SessionRuns};
+use turbo_analysis_embed::encoder::{RANGE_PER_TOKEN, RunFailure, RunGate, SessionRunStatus, SessionRuns};
 use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
 
 use crate::{
@@ -45,7 +45,7 @@ pub(crate) struct Table {
     pub(crate) heads_target: turbo::device::Device,
     /// Test only: how many more runs succeed before every later one fails
     /// with a status.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "_test-session-run"))]
     fault: std::sync::Mutex<Option<(usize, i32)>>,
 }
 
@@ -58,7 +58,13 @@ struct Run {
 impl Table {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
-        self.runs.with_admitted_run(|_| execute()).expect("leave to take a run");
+        self.runs.with_admitted_run(|_, _| execute()).expect("leave to take a run");
+    }
+
+    /// Every encoder run from now on fails with `code`, or runs again.
+    #[cfg(feature = "_test-session-run")]
+    pub(crate) fn fail_encoder_for_test(&self, code: Option<i32>) {
+        *self.fault.lock().unwrap() = code.map(|code| (0, code));
     }
 
     /// `gate` in front of every call's run from now on (`RunGate`).
@@ -94,9 +100,9 @@ impl Table {
 
     /// The captured bundle on the device `o` names, a run of up to
     /// `o.max_batch` rows (0 is one row) of up to `o.max_seq` tokens (0 is
-    /// the bundle's), and the encoder's shape as the CPU encoder takes it,
-    /// its longest sequence the session's. The core refuses a `max_batch`
-    /// or `max_seq` over the bundle's.
+    /// the loaded artifact's), and the encoder's shape as the CPU encoder
+    /// takes it, its longest sequence the session's. The core refuses a
+    /// `max_batch` or `max_seq` over the artifact's.
     pub(crate) fn open(
         snapshot: &BundleSnapshot,
         o: &EncoderOptions,
@@ -112,13 +118,14 @@ impl Table {
         };
         let mut eo = o.clone();
         eo.max_batch = o.max_batch.max(1);
-        let seq = match (o.max_seq, &bundle.manifest.embed) {
-            (0, Some(e)) => e.max_seq,
-            (s, _) => s,
-        };
         // A range a prompt or word, each a token of its row: at most the
-        // row's tokens, for each row of a run.
-        eo.max_ranges = ((MAX_LABELS + MAX_TOKENS) as u32).min(seq.max(1)).saturating_mul(eo.max_batch);
+        // row's tokens, for each row of a run. With no max_seq asked for
+        // the window is the artifact's, and a HEF's is shorter than the
+        // bundle's.
+        eo.max_ranges = match o.max_seq {
+            0 => RANGE_PER_TOKEN,
+            seq => ((MAX_LABELS + MAX_TOKENS) as u32).min(seq).saturating_mul(eo.max_batch),
+        };
         let encoder = Encoder::open_package_from_bundle(snapshot, &eo, verified)?;
         let info = encoder.info().clone();
         let artifact_sha256 = turbo::backend::cstr(&encoder.model_info().artifact_sha256);
@@ -159,7 +166,7 @@ impl Table {
                 compute_dtype,
                 lstm_target,
                 heads_target,
-                #[cfg(test)]
+                #[cfg(any(test, feature = "_test-session-run"))]
                 fault: Default::default(),
             },
             config,
@@ -170,20 +177,24 @@ impl Table {
     /// one input after another, [prompts + words, hidden] each, from one
     /// run of a row an input. At most `max_batch` inputs. A row longer
     /// than the session stride is an error before this call changes the
-    /// run or `out`, and so is a run gate's refusal.
-    pub(crate) fn states(&self, packed: &[&PackedInput], out: &mut Vec<f32>) -> Result<(), String> {
+    /// run or `out`, and so is a run gate's refusal, which says whether
+    /// it was only for now.
+    pub(crate) fn states(&self, packed: &[&PackedInput], out: &mut Vec<f32>) -> Result<(), RunFailure> {
         if packed.len() > self.max_batch {
-            return Err(format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch));
+            let over = format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch);
+            return Err(over.into());
         }
-        let ran = self.runs.with_admitted_run(|run| {
+        let ran = self.runs.with_admitted_run(|run, ran| {
             fill(run, packed)?;
-            self.encode(run, out).map_err(|e| e.message)?;
+            let encoded = self.encode(run, out);
+            ran(encoded.is_ok());
+            encoded.map_err(|e| e.message)?;
             if out.len() != run.ranges.len() * self.width {
-                return Err("gliner encoder bundle: the run returned the wrong number of states".into());
+                return Err(String::from("gliner encoder bundle: the run returned the wrong number of states"));
             }
             Ok(())
         });
-        ran.map_err(|refused| format!("gliner encoder bundle: no session for the run: {}", refused.message))?
+        Ok(ran.map_err(|refused| RunFailure::refused("gliner encoder bundle", &refused))??)
     }
 
     /// The states of `p`'s prompts then its words, as [`states`](Self::states)
@@ -206,7 +217,7 @@ impl Table {
 
     /// `run`'s rows and ranges through its session into `out`.
     fn encode(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), turbo::status::Error> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "_test-session-run"))]
         if let Some((left, code)) = self.fault.lock().unwrap().as_mut() {
             if *left == 0 {
                 return Err(turbo::status::Error::new(*code, "an injected run failure"));

@@ -240,11 +240,14 @@ All nine potion models agree with `StaticModel` at main's commit
 
 CI runs this check on every pull request (the `static-parity` lane of
 `.github/workflows/ci.yml`): it makes the potion-base-2M bundle from the
-recipe's pinned files, builds the golden image (its base pinned by
-digest), writes the goldens for `testdata/tokenizer-texts.jsonl` with no
-network, and runs `static_parity` against them. The model files are
+recipe's pinned files, installs the packages of
+`bundle/model2vec-golden/requirements.txt` (the image's own, pinned by
+version and commit) into a Python 3.12 environment made by uv, writes the
+goldens for `testdata/tokenizer-texts.jsonl` with `golden.py` and the
+Hugging Face hub offline, and runs `static_parity` against them. It needs
+no Docker, so it runs on the self-hosted runners. The model files are
 cached under a key made from the recipe, so they are fetched again only
-when its digests change, and the image's layers are cached by content.
+when its digests change.
 
 ## The bundle
 

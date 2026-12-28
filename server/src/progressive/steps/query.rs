@@ -18,7 +18,7 @@ use turbo_analysis_embed::{Answers, Question, Reranked};
 use turbo_analysis_layers::Chunks;
 
 use super::super::cache::{CallScope, ScopedAnnotator, current_scope};
-use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT, field};
+use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_BUSY, TURBO_E_INVALID_ARGUMENT, field};
 use crate::deadline::Deadline;
 use crate::proto::result::PipelineQuery;
 use crate::results::MAX_RERANK_ITEMS;
@@ -208,10 +208,15 @@ impl Annotator for QuestionStep {
     }
 }
 
-/// A session of `target`'s model in the call's priority lane.
+/// A session of `target`'s model in the call's priority lane. An ask the
+/// lane refuses because no more may wait is refused for now, apart from
+/// the step's own failures.
 fn take(target: &Target, id: &'static str) -> Result<crate::priority::Held, Error> {
     let (priority, cancel) = current_scope();
-    target.loaded.acquire_blocking(priority, cancel.as_deref()).map_err(|f| failure(id, f.message))
+    target.loaded.acquire_blocking(priority, cancel.as_deref()).map_err(|f| match f.code {
+        TURBO_E_BUSY => Error::Busy { annotator: id },
+        _ => failure(id, f.message),
+    })
 }
 
 /// Orders the level 0 chunks by the rerank model's raw score against the

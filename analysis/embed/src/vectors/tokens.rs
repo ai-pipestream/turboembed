@@ -232,7 +232,7 @@ impl VectorAnnotator {
         st.plan.placed.sort_by_key(|x| x.window);
 
         if let Err(e) = self.run_tokens(st, inputs, &mut raw_states) {
-            let err = Error::Annotator { annotator, detail: e.to_string() };
+            let err = crate::run_error(annotator, &e);
             drop(guard);
             return raw_states.into_iter().map(|r| r.and(Err(err.clone()))).collect();
         }

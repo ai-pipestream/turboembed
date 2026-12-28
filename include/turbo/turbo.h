@@ -332,7 +332,9 @@ typedef struct turbo_capability {
  * page faults). setenv is not safe while another thread is in getenv or
  * setenv, so that call must not race one; to have nothing written, set
  * EnableRecoverablePageFaults yourself, or NEOReadDebugKeys to anything
- * but 1. */
+ * but 1. With the hailo backend on HailoRT 4, the first call that finds a
+ * device may set HAILO_DISABLE_IDLE_OPT=1 in the same way (docs/hailo.md,
+ * sessions), unless you have set it, to 0 for HailoRT's own behaviour. */
 int32_t turbo_runtime_create(const turbo_runtime_desc *desc, turbo_runtime **out, turbo_error *err);
 void    turbo_runtime_release(turbo_runtime *rt);
 
@@ -447,6 +449,29 @@ typedef struct turbo_model_info {
  * 6), is TURBO_E_BUNDLE_NO_ARTIFACT, saying why each was skipped, before
  * any artifact's file is read. */
 int32_t turbo_model_load(turbo_context *ctx, turbo_text bundle_path, turbo_model **out, turbo_error *err);
+
+/* turbo_model_desc.graph_input: where the graph of the artifact to load
+ * starts, by the manifest's graph_input. */
+#define TURBO_GRAPH_INPUT_DEFAULT    0   /* on an npu device the TURBO_NPU_GRAPH_INPUT variable,
+                                            INPUT_TOKEN_IDS or INPUT_EMBEDDINGS, when it is set;
+                                            else the first artifact the device can load */
+#define TURBO_GRAPH_INPUT_TOKEN_IDS  1   /* INPUT_TOKEN_IDS: the device looks the tokens up */
+#define TURBO_GRAPH_INPUT_EMBEDDINGS 2   /* INPUT_EMBEDDINGS: the host gathers the word rows */
+
+/* Fields are numbered from 1 for turbo_error.field. 0 in every field, or
+ * desc NULL, is what turbo_model_load does. */
+typedef struct turbo_model_desc {
+    uint32_t struct_size;
+    uint32_t graph_input;   /* 1: TURBO_GRAPH_INPUT_*. A bundle whose artifacts for this
+                               device all start elsewhere is TURBO_E_BUNDLE_NO_ARTIFACT,
+                               naming each; none is loaded in its place. Any other value
+                               is TURBO_E_INVALID_ARGUMENT naming this field */
+} turbo_model_desc;
+
+/* turbo_model_load, with a choice among the bundle's artifacts for this
+ * device. */
+int32_t turbo_model_load_desc(turbo_context *ctx, turbo_text bundle_path, const turbo_model_desc *desc,
+                              turbo_model **out, turbo_error *err);
 void    turbo_model_release(turbo_model *m);
 int32_t turbo_model_get_info(turbo_model *m, turbo_model_info *out, turbo_error *err);
 
@@ -460,7 +485,7 @@ typedef struct turbo_tokenizer_info {
     int32_t  pad_id;    /* or -1 */
     int32_t  bos_id;
     int32_t  eos_id;
-    int32_t  unk_id;
+    int32_t  unk_id;    /* or -1: a bpe tokenizer may have none */
     char     kind[32];  /* wordpiece, bpe, unigram, sentencepiece */
     char     sha256[72];            /* hex, of the tokenizer file */
     char     manifest_sha256[72];   /* hex, of manifest.json */
@@ -1013,8 +1038,9 @@ void    turbo_result_release(turbo_result *r);
 #define TURBO_PII_REJECT_LABEL_REQUIRED 1
 #define TURBO_PII_REJECT_THRESHOLD      2
 /* A candidate that yielded to the other side's reading of its span.
- * Three uses share this reason: the third is told apart by its rule
- * detector and missing score. The first two are both scored model
+ * Four uses share this reason: the third and the fourth are told apart
+ * from the others by their rule detector and missing score, and from
+ * each other by their kind. The first two are both scored model
  * candidates, and the answer does not always separate them: the
  * first overlapped a rule mention when it was decided, but that
  * mention can itself end allow-suppressed, leaving no overlapping
@@ -1028,7 +1054,10 @@ void    turbo_result_release(turbo_result *r);
  * rule found (an unscored rule row that no following state or
  * preceding city label anchors) that lies inside a person span of
  * the model: the city yields to that person candidate, which can
- * itself end allow-suppressed. */
+ * itself end allow-suppressed. Fourth, a phone whose digits are those of
+ * a person's number that a rule found, and a payment card, a passport
+ * number or a street of the second pass where the first has its own
+ * reading of that kind. */
 #define TURBO_PII_REJECT_RULE_PRECEDENCE 3
 
 /* Stable PII kind ids, the same numbers as the Rust kind registry, the
@@ -1081,6 +1110,15 @@ void    turbo_result_release(turbo_result *r);
 #define TURBO_PII_KIND_STATE              43
 #define TURBO_PII_KIND_COUNTY             44
 #define TURBO_PII_KIND_CITY               45
+#define TURBO_PII_KIND_PASSPORT_NUMBER    46
+#define TURBO_PII_KIND_PL_PESEL           47
+#define TURBO_PII_KIND_SE_PERSONNUMMER    48
+#define TURBO_PII_KIND_DK_CPR             49
+#define TURBO_PII_KIND_NO_FODSELSNUMMER   50
+#define TURBO_PII_KIND_FI_HENKILOTUNNUS   51
+#define TURBO_PII_KIND_NL_BSN             52
+#define TURBO_PII_KIND_IT_CODICE_FISCALE  53
+#define TURBO_PII_KIND_CZ_RODNE_CISLO     54
 
 /* The numeric kind of a custom PII kind is TURBO_PII_KIND_CUSTOM_BASE + i
  * for entry i of its layer's custom-kind table, the binary layer codec's

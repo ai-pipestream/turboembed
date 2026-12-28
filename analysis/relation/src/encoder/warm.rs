@@ -8,12 +8,12 @@ use std::cell::RefCell;
 use turbo::deberta::Config;
 use turbo::status::{Error, INTERNAL};
 
-use super::{DebertaEncoder, EncoderStates, Run, Table};
+use super::{DebertaEncoder, EncoderStates, Run, RunFailure, Table};
 
 impl Table {
     /// `run`'s row and ranges through its session into `out`.
     pub(super) fn encode(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), Error> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "_test-session-run"))]
         self.fault.next()?;
         run.encoder.run_ranges(&run.rows, &run.ranges, out)
     }
@@ -28,7 +28,7 @@ impl DebertaEncoder {
     pub fn warm(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), Error> {
         let t = match self {
             DebertaEncoder::Cpu(e) => {
-                return EncoderStates::states(&**e, ids, at, out).map_err(|m| Error::new(INTERNAL, m));
+                return EncoderStates::states(&**e, ids, at, out).map_err(|m| Error::new(INTERNAL, m.detail));
             }
             DebertaEncoder::Table(t) => t,
         };
@@ -73,25 +73,25 @@ impl EncoderStates for EverySession<'_> {
         self.encoder.config()
     }
 
-    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), String> {
+    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), RunFailure> {
         self.encoder.warm(ids, at, out).map_err(|e| {
             let message = e.message.clone();
             self.failed.replace(Some(e));
-            message
+            message.into()
         })
     }
 }
 
 /// Test only: how many more encoder runs succeed before every later one
 /// fails with a status.
-#[cfg(test)]
+#[cfg(any(test, feature = "_test-session-run"))]
 #[derive(Default)]
 pub(super) struct Fault(std::sync::Mutex<Option<(usize, i32)>>);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "_test-session-run"))]
 impl Fault {
-    pub(super) fn after(&self, runs: usize, code: i32) {
-        *self.0.lock().unwrap() = Some((runs, code));
+    pub(super) fn set(&self, fault: Option<(usize, i32)>) {
+        *self.0.lock().unwrap() = fault;
     }
 
     fn next(&self) -> Result<(), Error> {

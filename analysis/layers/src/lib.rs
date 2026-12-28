@@ -27,6 +27,7 @@ pub use abbreviations::{AbbreviationForm, Abbreviations, DEFINITION, MENTION, ab
 pub use boilerplate::{Boilerplate, BoilerplateKind, Covered};
 pub use calibrated::{Calibrated, CalibratedRow};
 pub use categories::{Categories, CategoryRow, CategoryScope};
+pub use concepts::{ConceptCandidatePath, ConceptInputSource, ConceptOccurrence, Concepts};
 pub use containment::{Containment, ContainmentChain, ContainmentError, PlaceAncestor, PlaceAncestorRef};
 pub use date::{DAY_SECONDS, Date, DateTime, write_year};
 pub use dec::Dec;
@@ -57,6 +58,7 @@ pub use pii_plan::PiiPlan;
 pub use pii_risk::{
     PiiRisk, PiiRiskKind, PiiRiskLevel, PiiSeverity, PiiSeverityTable, PiiSuggestedRewrite, confidence_weight,
 };
+pub use place_names::{PLACE_NAMES, PLACE_SCORE, least_entity_score};
 pub use quality::{
     GrammarCategory, GrammarCheckWork, GrammarChecker, GrammarDiagnostic, GrammarDiagnostics,
     MAX_DIAGNOSTIC_REPLACEMENTS, MAX_RULE_ID_BYTES, QualityFlags, QualityMetrics, QualityPredicate, SpanQuality,
@@ -162,6 +164,9 @@ mod categories;
 #[cfg(test)]
 mod categories_tests;
 mod columns;
+mod concepts;
+#[cfg(test)]
+mod concepts_tests;
 mod containment;
 #[cfg(test)]
 mod core_tests;
@@ -188,6 +193,7 @@ mod pii_candidates;
 mod pii_edits;
 mod pii_plan;
 mod pii_risk;
+mod place_names;
 mod predicate;
 mod project;
 mod quality;

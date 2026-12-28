@@ -43,7 +43,7 @@ for downstream indexing and ontology concept linking
 | Intel Core Ultra NPU (AI Boost) | `npu` | `npu` | OpenVINO IR | [intel-npu.md](setup/intel-npu.md) |
 | Apple silicon Mac (M1 and later) | `metal` | `metal` | safetensors | [apple-metal.md](setup/apple-metal.md) |
 | Raspberry Pi 5 with Hailo-10H | `hailo` | `hailo` | HEF | [hailo-10h.md](setup/hailo-10h.md) |
-| Hailo-8 / Hailo-8L board (Hailo-8L HEFs are not built) | `hailo` | `hailo` | HEF | [hailo-8.md](setup/hailo-8.md) |
+| Hailo-8 / Hailo-8L board | `hailo` | `hailo` | HEF | [hailo-8.md](setup/hailo-8.md) |
 
 Backends combine in one build (`--features cuda,levelzero`), and the
 library lists every device it finds, accelerators first, then the CPU.

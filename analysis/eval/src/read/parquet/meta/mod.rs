@@ -142,6 +142,9 @@ pub struct SchemaElement {
     /// `None` for the root.
     pub repetition: Option<Repetition>,
     pub num_children: usize,
+    /// Whether the element is annotated as a list, by its converted type
+    /// or its logical type.
+    pub list: bool,
 }
 
 impl SchemaElement {
@@ -287,7 +290,7 @@ impl FooterPrefix {
 }
 
 fn schema_element(c: &mut Compact) -> Result<SchemaElement> {
-    let mut e = SchemaElement { name: String::new(), physical: None, repetition: None, num_children: 0 };
+    let mut e = SchemaElement { name: String::new(), physical: None, repetition: None, num_children: 0, list: false };
     let mut named = false;
     c.read_struct(|c, id, _| {
         match id {
@@ -305,6 +308,13 @@ fn schema_element(c: &mut Compact) -> Result<SchemaElement> {
                 named = true;
             }
             5 => e.num_children = usize_count("a child count", c.i64()?)?,
+            // converted_type, of which LIST is 3.
+            6 => e.list |= c.i32()? == 3,
+            // logicalType, a union of which LIST is field 3.
+            10 => c.read_struct(|_, id, _| {
+                e.list |= id == 3;
+                Ok(false)
+            })?,
             _ => return Ok(false),
         }
         Ok(true)

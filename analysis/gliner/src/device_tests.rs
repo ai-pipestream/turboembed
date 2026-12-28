@@ -98,7 +98,7 @@ fn the_rows_of_one_run_are_the_rows_run_alone() {
     four.runs.with_run(|run| assert_eq!(run.rows.len(), 4, "the four inputs were one run"));
 
     let e = one.states(&packed, &mut Vec::new()).unwrap_err();
-    assert!(e.contains("4 rows over max_batch 1"), "{e}");
+    assert!(e.detail.contains("4 rows over max_batch 1"), "{e}");
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn a_limit_over_the_bundles_is_refused_and_a_lower_one_is_the_sessions() {
     assert_eq!(config.max_sequence, 64, "the session's sequence is the encoder's longest");
     assert_eq!((lower.model_max_seq, lower.placement.max_seq), (128, 64));
     let err = lower.states(&[&input(80, 0)], &mut Vec::new()).unwrap_err();
-    assert!(err.contains("84 tokens over max_seq 64"), "{err}");
+    assert!(err.detail.contains("84 tokens over max_seq 64"), "{err}");
 }
 
 /// The rows and the first row's ids, so a refusal can be checked against
@@ -154,7 +154,7 @@ fn an_exact_stride_is_accepted_and_a_later_over_long_row_changes_nothing() {
     let before = run_snapshot(&loaded);
 
     let err = loaded.states(&[&short, &one_past], &mut out).unwrap_err();
-    assert!(err.contains("65 tokens over max_seq 64"), "{err}");
+    assert!(err.detail.contains("65 tokens over max_seq 64"), "{err}");
     assert_eq!(out, kept, "the caller's buffer stays");
     assert_eq!(run_snapshot(&loaded), before, "the run stays, with no earlier row of this call pushed");
     assert!(loaded.session_statuses().iter().all(|s| !s.active && !s.poisoned));
@@ -365,6 +365,42 @@ fn a_failed_warm_run_is_returned_with_the_cores_status() {
         let err = failing(sessions, runs, turbo::status::DEVICE_UNAVAILABLE).warm().unwrap_err();
         assert_eq!(err.code, turbo::status::DEVICE_UNAVAILABLE, "{sessions} sessions, run {runs} failed: {err:?}");
     }
+}
+
+/// A gate that gives leave to every ask and keeps what each leave is told of
+/// its encoder run.
+#[derive(Default)]
+struct Hearing(std::sync::Mutex<Vec<bool>>);
+
+struct Leave<'a>(&'a Hearing);
+
+impl turbo_analysis_embed::encoder::Admitted for Leave<'_> {
+    fn ran(&self, ok: bool) {
+        self.0.0.lock().unwrap().push(ok);
+    }
+}
+
+impl turbo_analysis_embed::encoder::RunGate for Hearing {
+    fn admit(&self) -> Result<Box<dyn turbo_analysis_embed::encoder::Admitted + '_>, turbo::status::Error> {
+        Ok(Box::new(Leave(self)))
+    }
+}
+
+/// A call's leave is told how its encoder run ended, and nothing when the
+/// call never runs one. The warming pass has no leave, so nobody hears it.
+#[test]
+fn a_calls_leave_hears_how_its_encoder_run_ended() {
+    let gate = Arc::new(Hearing::default());
+    let model = failing(2, 3, turbo::status::DEVICE_UNAVAILABLE).with_run_gate(gate.clone());
+    let heard = || std::mem::take(&mut *gate.0.lock().unwrap());
+    let crate::Backend::Table(table, _) = &model.encoder else { panic!("a core bundle") };
+    model.warm().unwrap();
+    let (one, long) = (input(3, 7), input(200, 7));
+    assert!(table.states(&[&long], &mut Vec::new()).is_err(), "a row over the session's stride");
+    assert_eq!(heard(), [false; 0], "no call has run");
+    table.states(&[&one], &mut Vec::new()).unwrap();
+    assert!(table.states(&[&one], &mut Vec::new()).is_err() && model.warm().is_err());
+    assert_eq!(heard(), [true, false]);
 }
 
 /// The pass gives the core bundle's heads the threshold a served call

@@ -10,6 +10,8 @@ reports, and the `turbo-train-head` command (#1518, stage R1b).
 | `wnut17` | WNUT-17 (CC BY 4.0, default-tier training under #1524) | BIO, six types kept separate from MASC | size and SHA-256 of each file | publisher train/dev/test, canonical `emerging.test.annotated`; [recipe and limits](wnut17.md) |
 | `germeval2014-outer`, `germeval2014-inner` | GermEval 2014 corrected 2022-04-28 (CC BY 4.0) | separate outer and inner BIO heads, 12 types each | size and SHA-256 of each file | publisher train/dev/test; [recipe and limits](germeval.md) |
 | `multiconer2-en` | MultiCoNER v2 English (CC BY-SA 4.0: heads trained on it are share-alike, download only after the user accepts, never in a default bundle; docs/licences.md) | BIO, 33 types in 6 groups | size and SHA-256 of each file | the release's own train, dev and test |
+| `crossner-ai`, `crossner-literature`, `crossner-music`, `crossner-politics`, `crossner-science` | CrossNER at commit `2e7ba2a7`, one corpus a domain (MIT repository over Wikipedia text: CC BY-SA 4.0, share-alike, as Re-DocRED; docs/licences.md) | BIO for `train-gliner` mixes; a sentence with a `location`, `country`, `scientist`, `researcher` or `misc` span is removed whole, so the release bar's held-out kinds are not trained as negatives under any name, and the record counts the removals per rule | size and SHA-256 of each domain's train file (`crossner::DOMAINS`) | train only, 316 of the 700 sentences kept; the publisher dev and test files are not read, so a mix's dev score is that of its other corpora |
+| `fewnerd` | Few-NERD supervised, the Hugging Face mirror `DFKI-SLT/few-nerd` at `205f3e9c` (CC BY-SA 4.0, share-alike; docs/licences.md) | BIO for `train-gliner` mixes: 31 labels, current ones where their guideline takes the fine type and new ones with guidelines in `records/open-span-guidelines-fewnerd-v1.json`; a sentence with a span of a held-out kind under any name is removed whole, and the record counts the removals per rule | size and SHA-256 of the train Parquet file (`fewnerd::TRAIN`) | train only, 70,006 of 131,767 sentences kept; validation and test are not read |
 | `litbank` | LitBank (`dbamman/litbank` at `3e50db0f`, CC BY 4.0 over public-domain Project Gutenberg works) | coref (`coref` on `turboembed:coref`, `HEAD_COREF_RANKER`) | size and SHA-256 of all 100 `coref/conll/*.conll` files (`litbank::pins`) | sorted 80/10/10 work split (`turbo_train_recipes::litbank::SPLIT`) |
 | `re-docred` | Re-DocRED at commit `ccfb54f5` (CC BY-SA 4.0, share-alike, as MultiCoNER: Wikipedia documents, MIT annotations; docs/licences.md) | relations between a document's entities, `relation` on `turboembed:relations` | size and SHA-256 of each file and the repository's `LICENSE` | the release's own train, dev and test; counts are of documents |
 | `ud-en-ewt-upos`, `ud-en-ewt-xpos`, `ud-en-ewt-feats` | UD English EWT r2.18 (commit `b7711cce`), one corpus a column, read as syntactic words (CC BY-SA 4.0: share-alike, as MultiCoNER) | tags, heads `upos` on `turboembed:pos`, `xpos`, `feats` | size and SHA-256 of each file (`ud::EN_EWT`) | the release's own train, dev and test; the test file is the one the spaCy, Stanza and Trankit peer records score |
@@ -97,6 +99,7 @@ turbo-train-head assemble --bundle <encoder bundle> --run <run dir> [--run <run 
 turbo-train-head export   --corpus <id> --dir <corpus dir> --out <test words.conllu>
 turbo-train-head peer     --corpus <id> --dir <corpus dir> --peer <name and version> --predictions <peer.conllu>
     --out <new dir> [--column upos|xpos|feats|lemma|deps|bio] [--map FROM=TO,..] [--commit <sha>]
+turbo-train-head check-sentences --corpus <masc-pos|ud-*> --dir <corpus dir>
 turbo-train-head train-sentences --corpus <masc-pos|ud-*> --dir <corpus dir> --bundle <encoder bundle> --out <new dir>
     [as train]
 turbo-train-head summarize <dir> ... [--peer <dir> ...] [--format md|json] [--out <new dir>] [--check]
@@ -219,6 +222,29 @@ commonest training words (the token itself when unseen). A treebank
 whose training split has no split that frequent is refused: English
 EWT's are its contractions, and Spanish or Catalan AnCora and Italian
 MarkIT hold the fused forms the head is for.
+
+Before training, run `check-sentences` with the same corpus and directory.
+It verifies the release pins and checks train, dev and test against the
+V1 source units without a bundle or output directory. Standard output
+gives the original split sizes. Standard error lists every unsupported
+edge with its split, document and sentence numbers (one-based, in reader
+order), document byte offset (zero-based UTF-8) and up to 24 Unicode
+scalars on either side. The snippets can contain corpus text. Keep
+the log under the same access restrictions as the data.
+
+An edge shared by consecutive sentences counts once. Any unsupported
+edge makes both commands exit 2. Training prints the first 20 examples
+and counts the rest, even with `--max-train`. A reader error, such as
+missing UD `# text`, still stops the read before projection. The
+`--unrecorded-corpus` switch permits unpinned fixtures only when
+explicitly supplied and never relaxes the projection check.
+
+With the pinned releases, MASC 3.0.0 projects all 31,342 sentences
+returned by its reader across 390 documents. The reader's one skipped
+sample matches the [existing receipt](records/sentences-1725/masc-pos.json).
+English EWT r2.18 has 38 unsupported edges across 27 documents, with
+27 edges in train, seven in dev and four in test. Training on that
+treebank remains blocked. Projection counts measure representability only.
 
 `train-sentences` trains the sentence boundary head (`sentences` on
 `turboembed:sentences`, #1725) on multi-sentence MASC (`masc-pos`) or

@@ -14,6 +14,7 @@
 
 namespace turbo_hailo {
 
+struct Configured;
 struct FrameBuffers;
 
 // HailoRT requires each in-place stream buffer to be aligned separately.
@@ -27,7 +28,7 @@ constexpr size_t FRAME_BYTE_LIMIT = size_t{96} << 20;
 
 /* Each submitted job gets a distinct ticket. The owner here is independent of the
  * session, model, VDevice and SDK callback object (which shutdown may discard).
- * Only frame memory is kept: its destruction cannot wait on an SDK job. */
+ * Its frame memory is all that is released here: that cannot wait on an SDK job. */
 class FrameReservations {
   public:
     FrameReservations(size_t max_jobs, size_t max_bytes) : jobs_(max_jobs), max_bytes_(max_bytes) {}
@@ -101,6 +102,10 @@ class FrameReservations {
         return retired_;
     }
 
+    /* Keeps for good a model whose frames HailoRT gave up: it uses the model when
+     * one comes back. Takes no memory. */
+    void keep(std::unique_ptr<Configured> model);
+
   private:
     struct Job {
         std::shared_ptr<FrameBuffers> buffers;
@@ -114,6 +119,7 @@ class FrameReservations {
     uint64_t last_ = 0;
     size_t active_ = 0, used_ = 0;
     uint32_t retired_ = 0;
+    std::unique_ptr<Configured> kept_; // the first of a list
 };
 
 // The backend holds its device registry lock during lookup and enumeration.

@@ -1238,7 +1238,7 @@ build wrote, in the target directory `cargo metadata` names, so
 run needs a headless Chromium the pinned Playwright can launch; after
 `npm ci --prefix demo/web`,
 `demo/web/node_modules/.bin/playwright install chromium-headless-shell`
-fetches one. Playwright 1.63.0 is pinned exactly in
+fetches one. Playwright 1.66.1 is pinned exactly in
 `demo/web/package.json` as a development dependency of this run alone:
 the page's bundle, the demo and the library do not use it.
 

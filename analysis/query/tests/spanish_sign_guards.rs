@@ -125,7 +125,8 @@ fn leading_combining_mark_before_spanish_article_agrees_with_grammar() {
         ("despu\u{e9}s de \u{0301}las 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "despu\u{e9}s de las", "despu\u{e9}s"),
         ("> \u{0301}l\u{00e1}s 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "l\u{00e1}s", "l\u{00e1}s"),
         ("> \u{0301}la\u{0301}s 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "la\u{0301}s", "la\u{0301}s"),
-        ("no \u{0301}antes de las 3 de la tarde", &[("antes de las 3 de la tarde", Lt, "T15", None, Some(54_000), Before)], "", ""),
+        // The accent blocks the negation, and the stray `no` stays free (`#4238`).
+        ("no \u{0301}antes de las 3 de la tarde", &[("antes de las 3 de la tarde", Lt, "T15", None, Some(54_000), Before)], "no", "no"),
         // Genuine accented forms keep the comparison bound in both layers.
         ("> la\u{0301}s 15:00", &[("> la\u{0301}s 15:00", Gt, "T15:00", Some(54_000), None, After)], "", ""),
         ("> l\u{00e1}s 15:00", &[("> l\u{00e1}s 15:00", Gt, "T15:00", Some(54_000), None, After)], "", ""),

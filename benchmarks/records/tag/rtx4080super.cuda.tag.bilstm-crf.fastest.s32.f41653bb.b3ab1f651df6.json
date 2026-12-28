@@ -1,0 +1,84 @@
+{
+  "record_version": 1,
+  "recorded_at": "2026-12-24T12:21:08Z",
+  "machine": {
+    "arch": "rtx4080super",
+    "host_cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "os": "linux"
+  },
+  "device": {
+    "backend": "cuda",
+    "kind": "DEVICE_GPU",
+    "name": "NVIDIA GeForce RTX 4080 SUPER",
+    "vendor": "NVIDIA",
+    "driver_version": "620.73.04, CUDA 13.5",
+    "runtime_version": "12.4",
+    "memory_total": 16769024000
+  },
+  "library": {
+    "version": "0.1.0",
+    "build": "0.1.0 cuda cpu",
+    "commit": "b3ab1f651df6adc03383b654221e5e99d2ac55e9",
+    "pushed_to": [
+      "origin/ai-pipestream/impossible-named-dates-4313-3783",
+      "origin/claude/2596-candidate-checks",
+      "origin/claude/2596-shared-names-split",
+      "origin/claude/4932-cross-split-dedup",
+      "origin/claude/4932-crossner",
+      "origin/claude/4932-fewnerd",
+      "origin/claude/4932-parquet-lists",
+      "origin/claude/938-hailo8l",
+      "origin/claude/hailo10h-all-550",
+      "origin/claude/project-thread-82kpt9",
+      "origin/claude/project-thread-9z9rso",
+      "origin/combined-1223",
+      "origin/gh-readonly-queue/main/pr-4905-e0520b99d343a26b7c308f2afb7245257e5fc7f5",
+      "origin/kimi/4050-joined-than-head",
+      "origin/kimi/4059-second-move",
+      "origin/kimi/4292-joined-cue-free-text",
+      "origin/krickert-work/project-thread-2stmoh",
+      "origin/krickert-work/project-thread-76l45z",
+      "origin/main",
+      "origin/muse/4531-holiday-weekend-relative",
+      "origin/muse/4540-cue-fractional-clock",
+      "origin/muse/4559-negation-symbol-money"
+    ],
+    "settings": []
+  },
+  "procedure": "the tool ran unpinned, one call at a time",
+  "command": "cargo run --release -p turbo-bench --features postag,cuda -- tag --model <bundle> --corpus <dir>/en_ewt-ud-test.conllu --device cuda --precision fastest --sentences-per-call 32 --rounds 30",
+  "model": {
+    "id": "turbo:BilstmPOSModel",
+    "revision": "TURBO-BLPT-2",
+    "sha256": "c1c2542a36b84dfe62df49b8a92aa054cbb1716729d705fff8ff5e2f57549b23",
+    "source_sha256": "f41653bb78af04167815d243bd06109b9e8c1b98274334402d864c028a3c553c",
+    "bundle_sha256": "7e1a9b4e3c8125ad0d9bd4fbccd091474dcd4e89d3ee81204b4521d13c21d50c",
+    "weights": "f16",
+    "tags": 17
+  },
+  "tier": {
+    "device": "cuda",
+    "precision": "fastest",
+    "numerics": "Packed",
+    "config_hash": "5a33b69183d00b8b"
+  },
+  "corpus": {
+    "file": "en_ewt-ud-test.conllu",
+    "sha256": "fa024f43dc5da3c5ac02563bc9bd0e974f46cbb1560823976a8f342a37dc494a",
+    "sentences": 2077,
+    "words": 25094
+  },
+  "sentences_per_call": 32,
+  "rounds": 30,
+  "correct": 23815,
+  "cold": {
+    "words_per_second": 321222.26980975847,
+    "call_p50_ms": 1.110719,
+    "call_p99_ms": 2.495393
+  },
+  "warm": {
+    "words_per_second": 446782.9102243031,
+    "call_p50_ms": 0.811294,
+    "call_p99_ms": 1.6914090000000002
+  }
+}

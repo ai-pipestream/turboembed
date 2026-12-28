@@ -49,6 +49,24 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
     same("hoy a las 3%", "hoy");
     same("hoy a las 3 por ciento", "hoy");
     assert_eq!(surfaces(&analyzer, "hoy a las 3 por favor"), surfaces(&analyzer, "hoy a las 3"));
+    // A listed adjective before the noun leaves the count a count.
+    same("hoy a las dos buenas personas", "hoy");
+    same("hoy a las 2 buenas personas", "hoy");
+    same("a las dos buenas personas", "personas");
+    same("a las dos primeras personas", "personas");
+    same("a las tres grandes ciudades", "ciudades");
+    same("a las dos pequeñas cajas", "cajas");
+    same("a las dos pequen\u{0303}as cajas", "cajas");
+    same("a las dos jo\u{0301}venes estudiantes", "estudiantes");
+    same("a las dos BUENAS personas", "personas");
+    same("lunes a las 3 nuevas tiendas", "lunes");
+    same("mañana a las cinco pequeñas tareas", "mañana");
+    same("a las dos primeras buenas personas", "personas");
+    same("a las tres primeras grandes nuevas ciudades", "ciudades");
+    same("hoy a las dos y media buenas personas", "hoy");
+    same("lunes a las dos menos diez buenas personas", "lunes");
+    same("entre las 2 y las 3 buenas personas", "personas");
+    same("hoy entre las 2 y las 3 buenas personas", "hoy");
 
     let keeps_clock = |query: &str| {
         let got = surfaces(&analyzer, query);
@@ -64,6 +82,39 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
         assert_eq!(surfaces(&analyzer, &format!("{phrase}, personas")), [phrase]);
     }
     keeps_clock("lunes a las dos puedes llamarme");
+    // A verb between the hour and the noun starts a clause, and an
+    // adjective form that is also a verb form is not listed.
+    for query in [
+        "a las tres tienes personas",
+        "hoy a las tres tienes personas",
+        "a las tres necesitas sillas",
+        "a las tres necesitas buenas sillas",
+        "a las tres ultimas tareas",
+        "a las dos últimas veces",
+        "a las dos buenas",
+        "a las dos buenas tardes",
+        "a las dos buenas, personas",
+        "a las dos grandes y buenas personas",
+        "a las dos buenas buenas buenas buenas personas",
+        "a la una buenas personas",
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let clocks: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(time) => Some((f.surface.as_str(), time.start_epoch_seconds)),
+                _ => None,
+            })
+            .collect();
+        let want = match query {
+            "hoy a las tres tienes personas" => ("hoy a las tres", Some(1_783_998_000)),
+            q if q.contains("tres") => ("tres", Some(10_800)),
+            q if q.contains("una") => ("una", Some(3_600)),
+            _ => ("dos", Some(7_200)),
+        };
+        assert_eq!(clocks, [want], "{query}");
+    }
     keeps_clock("hoy a las 2 puedes llamarme");
     keeps_clock("hoy a las 2 gatas");
     keeps_clock("hoy a las 2 llamas");

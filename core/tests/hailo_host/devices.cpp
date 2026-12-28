@@ -1,27 +1,39 @@
 /* SPDX-License-Identifier: Apache-2.0
  * A host fixture for the backend's device registry. HailoRT's scan and
  * VDevice creation are stubbed, so contexts open without a board and the
- * test can see which frame table each physical device reaches. */
+ * test can see which frame table each physical device reaches, which chip the
+ * release of its failed runs asks, and in which order all of it goes. */
 #include "backend.cpp"
+#include "threads.h"
 
 #include <cassert>
+#include <string_view>
 
 namespace {
 const char *const scanned[] = {"0000:01:00.0", "0000:02:00.0", "0000:03:00.0"};
 // The second device is a Hailo-15H; the scan identifies them in order.
 const hailo_device_architecture_t architectures[] = {HAILO_ARCH_HAILO8, HAILO_ARCH_HAILO15H, HAILO_ARCH_HAILO8L};
 unsigned opened, closed, identified;
-bool service; // hailo_init_vdevice_params turns on the multi-process service
+unsigned library = 5; // HailoRT's major version, as hailo_get_library_version gives it
+size_t found = sizeof scanned / sizeof scanned[0];
+bool service;  // hailo_init_vdevice_params turns on the multi-process service
+bool nameless; // a vdevice cannot tell its device
+alignas(hailort::Device) unsigned char chips[3][sizeof(hailort::Device)];
+hailort::Device *chip(unsigned ordinal) { return reinterpret_cast<hailort::Device *>(chips[ordinal]); }
 
 struct HostVDevice final : hailort::VDevice {
-    explicit HostVDevice(const hailo_vdevice_params_t &params) : VDevice(params) {}
+    unsigned ordinal = 0;
+    explicit HostVDevice(const hailo_vdevice_params_t &params) : VDevice(params) {
+        while (std::string_view(params.device_ids->id) != scanned[ordinal]) ++ordinal;
+    }
     ~HostVDevice() override { ++closed; }
     hailort::Expected<hailort::ConfiguredNetworkGroupVector> configure(hailort::Hef &,
                                                                        const hailort::NetworkGroupsParamsMap &) override {
         return hailort::make_unexpected(HAILO_NOT_IMPLEMENTED);
     }
     hailort::Expected<std::vector<std::reference_wrapper<hailort::Device>>> get_physical_devices() const override {
-        return hailort::make_unexpected(HAILO_NOT_IMPLEMENTED);
+        if (nameless) return hailort::make_unexpected(HAILO_NOT_IMPLEMENTED);
+        return std::vector<std::reference_wrapper<hailort::Device>>{*chip(ordinal)};
     }
     hailort::Expected<std::vector<std::string>> get_physical_devices_ids() const override {
         return hailort::make_unexpected(HAILO_NOT_IMPLEMENTED);
@@ -38,12 +50,11 @@ struct HostVDevice final : hailort::VDevice {
 
 extern "C" {
 hailo_status hailo_get_library_version(hailo_version_t *version) {
-    *version = {5, 1, 1};
+    *version = {library, 1, 1};
     return HAILO_SUCCESS;
 }
 const char *hailo_get_status_message(hailo_status) { return "host fixture"; }
 hailo_status hailo_scan_devices(hailo_scan_devices_params_t *, hailo_device_id_t *ids, size_t *count) {
-    const size_t found = sizeof scanned / sizeof scanned[0];
     if (*count < found) {
         *count = found;
         return HAILO_INSUFFICIENT_BUFFER;
@@ -98,6 +109,9 @@ Expected<std::unique_ptr<VDevice>> VDevice::create(const hailo_vdevice_params_t 
     ++opened;
     return std::unique_ptr<VDevice>(new HostVDevice(params));
 }
+// No chip answers, and HailoRT is done at once with a model it is to stop.
+Expected<hailo_core_information_t> Device::core_identify() { return make_unexpected(HAILO_DRIVER_TIMEOUT); }
+hailo_status ConfiguredInferModel::shutdown() { return HAILO_SUCCESS; }
 } // namespace hailort
 
 static void *open_context(uint32_t ordinal) {
@@ -107,17 +121,69 @@ static void *open_context(uint32_t ordinal) {
     return context;
 }
 
-static FrameReservations &frames_of(void *context) { return static_cast<Context *>(context)->device->frames; }
-static bool reclaims(void *context) { return static_cast<Context *>(context)->device->reclaims_refusals; }
+static std::string refused_context(uint32_t ordinal) {
+    void *context = nullptr;
+    turbo_error err{};
+    assert(context_create(ordinal, nullptr, nullptr, &context, &err) == TURBO_E_DEVICE_UNAVAILABLE && !context);
+    return err.message;
+}
 
-int main() {
+static DeviceEntry &device_of(void *context) { return *static_cast<Context *>(context)->device; }
+static FrameReservations &frames_of(void *context) { return device_of(context).frames; }
+static bool reclaims(void *context) { return device_of(context).reclaims_refusals; }
+static hailort::Device *asks(void *context) { return device_of(context).release->chip_; }
+
+// A device that cannot be told or has no thread for its failed runs opens no
+// context, and opens one as soon as it can.
+static void refused_contexts() {
+    nameless = true;
+    assert(refused_context(0) == "hailo device 0000:01:00.0: opening its VDevice: host fixture (7)");
+    nameless = false;
+    threads_left = 0;
+    assert(refused_context(1).rfind("hailo device 0000:02:00.0: a thread for it: no thread left", 0) == 0);
+    threads_left = PLENTY;
+    assert(opened == 2 && closed == 2);
+    for (const uint32_t ordinal : {0u, 1u}) context_release(open_context(ordinal));
+    assert(opened == 4 && closed == 4);
+    opened = closed = 0;
+}
+
+// What failed runs left on a silent device goes before the vdevice does.
+static void failed_runs_go_first() {
+    void *context = open_context(0);
+    static bool gone;
+    auto failed = std::make_unique<turbo_hailo::Configured>();
+    failed->model.m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [](hailort::ConfiguredInferModelBase *) {
+        assert(!closed);
+        gone = true;
+    });
+    device_of(context).release->start(std::move(failed));
+    assert(!gone);
+    context_release(context);
+    assert(gone && closed == 1);
+    opened = closed = 0;
+}
+
+// devices [HAILORT WANTED [none]]: HailoRT's major version, what HAILO_DISABLE_IDLE_OPT
+// is to be once the devices are listed, and whether the scan finds none.
+int main(int argc, char **argv) {
+    const char *const idle = "HAILO_DISABLE_IDLE_OPT";
+    if (argc > 1) library = unsigned(std::atoi(argv[1]));
+    if (argc > 3) found = 0;
+    const std::string given = std::getenv(idle) ? std::getenv(idle) : "";
     uint32_t devices = 0;
     turbo_error err{};
-    assert(device_count(&devices, &err) == TURBO_OK && devices == 3);
+    assert(device_count(&devices, &err) == TURBO_OK && devices == found);
+    assert((std::getenv(idle) ? std::getenv(idle) : "") == std::string(argc > 2 ? argv[2] : given));
+    if (!found) return 0;
+    refused_contexts();
+    failed_runs_go_first();
     void *a = open_context(0), *b = open_context(1), *c = open_context(2), *second_a = open_context(0);
     assert(opened == 3 && &frames_of(a) == &frames_of(second_a));
-    // Only a local Hailo-8 family device gives a queue-full refusal back.
+    // Only a local Hailo-8 family device gives a queue-full refusal back, and is
+    // asked whether it answers.
     assert(reclaims(a) && !reclaims(b) && reclaims(c) && reclaims(second_a));
+    assert(asks(a) == chip(0) && !asks(b) && asks(c) == chip(2));
 
     // Three overlapping 48 MiB windows, one per device, then a second on the first.
     const auto buffers = std::make_shared<turbo_hailo::FrameBuffers>();
@@ -138,8 +204,8 @@ int main() {
     c = open_context(2);
     service = false;
     assert(opened == 4 && &frames_of(c) == before && frames_of(c).pending(ticket));
-    // Behind the multi-process service even a Hailo-8L keeps it.
-    assert(!reclaims(c));
+    // Behind the multi-process service even a Hailo-8L keeps it, and is not asked.
+    assert(!reclaims(c) && !asks(c));
     frames_of(c).complete(ticket);
     assert(turbo_hailo_retired_frames() == 0);
     for (void *context : {a, b, c, second_a}) context_release(context);

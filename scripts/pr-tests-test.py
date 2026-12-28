@@ -37,6 +37,8 @@ CRATES = {
     "analysis/pins": "turbo-pins",
     "analysis/goldens-tool": "turbo-goldens-tool",
     "analysis/hunspell": "turbo-hunspell",
+    "analysis/coref": "turbo-coref",
+    "analysis/geo": "turbo-geo",
     "turbo-manual": "turbo-manual",
     "analysis/phrase-chunker": "turbo-phrase-chunker",
     "trainer": "turbo-trainer",
@@ -284,6 +286,7 @@ class PullRequestTests(unittest.TestCase):
         ("analysis/normalize/tests/data/WordBreakTest-18.0.0.txt",
          ["turbo-normalize", "turbo-tokenize"], []),
         ("analysis/hunspell/tests/snapshot-pairs.txt", ["turbo-goldens-tool", "turbo-hunspell"], []),
+        ("analysis/coref/src/lexicon/first-names-en.txt", ["turbo-coref", "turbo-geo"], []),
         ("manual/start/first-call.md", ["turbo-manual"], []),
         ("manual/examples/embed.rs", ["turbo-manual", "turbo-manual-examples"], []),
     ]

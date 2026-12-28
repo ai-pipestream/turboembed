@@ -115,9 +115,9 @@ fn window_side(op: QueryComparisonOp, t: &TemporalFilter) -> Option<QueryCompari
 /// shared cue table reads: `ten minste`, `minstens`, `minimaal`, `ten
 /// hoogste`, `hoogstens`, `hooguit`, `maximaal`. `niet` before one
 /// negates the length as `not` negates `at most 3 hours`: `niet hooguit
-/// 3 uur` is longer than three hours. After `niet`, a length under `meer
-/// dan`, `minder dan`, `langer dan` or `korter dan` keeps its own head
-/// and leaves `niet` unread, as before.
+/// 3 uur` is longer than three hours. The grammar reads `niet meer dan`,
+/// `niet minder dan`, `niet langer dan` and `niet korter dan` before a
+/// length as one head, so no `niet` is left to join here.
 fn opens_with_dutch_inclusive_head(phrase: &str) -> bool {
     let mut words = phrase.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty());
     let (Some(first), second) = (words.next(), words.next()) else { return false };
@@ -145,4 +145,40 @@ pub(super) fn dutch_gap(gap: &str, phrase: &str, separator_before_gap: bool) -> 
     let rest = &phrase[head.len()..];
     let link = rest.strip_prefix('-').unwrap_or_else(|| rest.trim_start_matches(sep));
     link.split(|c: char| !c.is_alphabetic()).next().is_some_and(|w| w.eq_ignore_ascii_case("dan"))
+}
+
+/// `on or after` and `on or before` a length take the length itself in
+/// (`on or before the 24 hours` is at most 24 hours), and a negation
+/// before them asks for the rest (`not on or before the 24 hours` is more
+/// than 24 hours).
+pub(crate) fn include_the_length(
+    src: &str,
+    toks: &[Span],
+    span: Span,
+    op: QueryComparisonOp,
+    mut t: TemporalFilter,
+) -> (Span, QueryComparisonOp, TemporalFilter) {
+    let (included, negated) = match op {
+        QueryComparisonOp::Gt => (QueryComparisonOp::Gte, QueryComparisonOp::Lt),
+        QueryComparisonOp::Lt => (QueryComparisonOp::Lte, QueryComparisonOp::Gt),
+        _ => return (span, op, t),
+    };
+    let relation = src[span.range()].split_whitespace().next().unwrap_or_default();
+    let (Some((_, or)), Some((on, word)), first) = crate::one_pass_filters::prev_tokens(src, toks, span.start) else {
+        return (span, op, t);
+    };
+    if t.kind != TimeKind::Duration
+        || !["after", "before"].iter().any(|w| relation.eq_ignore_ascii_case(w))
+        || !or.eq_ignore_ascii_case("or")
+        || !["on", "at"].iter().any(|w| word.eq_ignore_ascii_case(w))
+    {
+        return (span, op, t);
+    }
+    let (start, op) = match first {
+        Some((not, word)) if word.eq_ignore_ascii_case("not") => (not.start, negated),
+        _ => (on.start, included),
+    };
+    t.start_inclusive = op != QueryComparisonOp::Gt;
+    t.end_inclusive = op == QueryComparisonOp::Lte;
+    (Span::new(start, span.end), op, t)
 }

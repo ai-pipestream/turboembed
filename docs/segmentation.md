@@ -56,6 +56,57 @@ wtpsplit's overlapping windows, moves each cut to a grapheme cluster boundary,
 and writes `Sentences` (`turbo:sentences`) (with `Scored` also writing
 `Confidence<Sentences>`).
 
+### Opt-in contextual quote checks for Japanese and Chinese
+
+For the native analysis library, use
+`turbo_sat::QuoteContextDetector::open(tag, bundle, &options)` with an explicit
+SaT bundle and a Japanese or Chinese language tag, then add the detector to
+an `Analyzer`. Configured native pipelines can register
+`SatQuoteContextProvider` and use the step name `sat-quote-context`, with the
+bundle directory as its location and a required `language` option. Device
+and precision use the same options as `sat` (CPU by default). This is not a
+server preset. If the bundle cannot be opened or scoring fails, the selected
+step returns an error rather than running another detector.
+
+The step starts with the regular rule spans. It considers a cut only where a
+matched quote containing final question or exclamation punctuation is
+immediately followed by Han, Hiragana or Katakana text. The quotes it reads
+are the corner brackets `「」` and `『』` and the curly quotes `“”` and `‘’`,
+for either language, and the text inside the quote may be in any script.
+Other closers, such as the title marks `《》` and `〈〉` or fullwidth straight
+quotes, are not read, so the rules alone decide there. It gives the document
+to the selected model, with its normal window and threshold, rather than
+feeding it already separated spans. A cut can be removed when the exact
+quote endpoint was scored and the model places the punctuation, closer, and
+following text in one sentence. The step neither adds model cuts nor changes
+plain rules, ordinary SaT, non-CJK policies, whitespace-separated cuts, or
+paragraph boundaries. The seam between adjacent quotes is outside this mode:
+a closing mark followed by an opening mark can be two separate turns or two
+quotes governed by one clause. Keep these authored contrasts for future work:
+
+| Text | Expected source UTF-8 spans | Current source UTF-8 spans |
+| --- | --- | --- |
+| `「行く？」「行きます。」彼女は笑った。` | `[0, 15), [15, 36), [36, 57)` | `[0, 36), [36, 57)` |
+| `「行く？」「行きます。」を続けて読み上げた。` | `[0, 66)` | `[0, 36), [36, 66)` |
+
+For a future turn scorer, evaluate both cut positions with the whole clause,
+not just the pair of marks. Require native-reviewed positive and negative
+examples of speaker changes, coordinated quotations, and following
+attribution before choosing a decision rule.
+
+The focused integration test uses the explicit native entry point on CPU:
+
+```sh
+TURBO_TEST_SAT_BUNDLE=/path/to/sealed/sat-3l \
+TURBO_TEST_QUOTE_DOCUMENTS=/path/to/document-boundaries.tsv \
+cargo test --locked -p turbo-sat --test quote_context -- --include-ignored --nocapture
+```
+
+Use the sealed SaT-3L artifact with the manifest recorded by the test and the
+frozen `document-boundaries.tsv` from the authored document evaluation. This
+test records standalone, embedded, and nested quote witnesses; it is not a
+trained-model result on natural documents or a default-rules fix.
+
 ## Tokenization (`turbo-tokenize` and `turbo-tokenize-layers`)
 
 `turbo-tokenize` (`analysis/tokenize/`) segments a `View` (or each sentence in

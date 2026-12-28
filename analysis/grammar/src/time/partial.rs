@@ -34,8 +34,12 @@ pub(crate) fn reads_part(parser: &Parser, text: &str, node: u32, value: &TimeVal
         return false;
     }
     let joins = |i: usize| i < lexed.len() && matches!(lexed.word(i), "and" | "y" | "en");
+    // A length under a comparison head of its own (`and at least 3 hours`)
+    // adds nothing to the one before it.
     let length_at = |i: usize| {
-        chart.starting_at(i).any(|(_, n)| matches!(parser.times().get(&n.value), Some(TimeValue::Duration { .. })))
+        chart.starting_at(i).any(|(_, n)| {
+            matches!(parser.times().get(&n.value), Some(TimeValue::Duration { modifier, .. }) if modifier.is_none())
+        })
     };
     // Whether a time phrase that is no length ends just before lexeme
     // `i`. After a length, a count or no time at all the join may start a

@@ -28,6 +28,7 @@ mod tasks;
 
 use std::path::PathBuf;
 use std::ptr;
+use std::sync::MutexGuard;
 use turbo_scratch::Scratch;
 
 use common::configured_bundle as named_bundle;
@@ -85,6 +86,12 @@ fn device_backend() -> String {
     backend.to_owned()
 }
 
+/// The checks that load a model take turns on every device but the CPU,
+/// where they run together.
+fn turn() -> Option<MutexGuard<'static, ()>> {
+    (device_backend() != "cpu").then(device_turn)
+}
+
 #[test]
 fn required_backend_checks_the_resolved_device() {
     let devices = ["npu", "cpu", "levelzero", "npu"];
@@ -113,12 +120,14 @@ fn precision() -> u32 {
 
 #[test]
 fn every_reference_case_matches_upstream() {
+    let _turn = turn();
     conformance::check(&bundle(), device, precision());
 }
 
-/// The sealed tiny ModernBERT and nomic-bert (#1461) on the device, when
-/// its backend runs those families; a backend that does not is held to
-/// refusing them by core/tests/rotary_load.rs.
+/// The sealed tiny ModernBERT, its SiLU-gated twin, and nomic-bert
+/// (#1461) on the device, when its backend runs those families; a
+/// backend that does not is held to refusing them by
+/// core/tests/rotary_load.rs.
 #[test]
 fn the_rotary_bundles_match_upstream() {
     let backend = device_backend();
@@ -126,7 +135,8 @@ fn the_rotary_bundles_match_upstream() {
         eprintln!("skipped: the {backend} backend runs no rotary family");
         return;
     }
-    for name in ["tiny-modernbert-bundle", "tiny-nomic-bundle"] {
+    let _turn = turn();
+    for name in ["tiny-modernbert-bundle", "tiny-modernbert-silu-bundle", "tiny-nomic-bundle"] {
         conformance::check(&testdata().join(name), device, precision());
     }
 }
@@ -146,6 +156,7 @@ fn a_fixed_shape_refuses_the_cases_it_cannot_hold() {
         eprintln!("skipped: the {backend} backend does not load FORMAT_SAFETENSORS");
         return;
     }
+    let _turn = turn();
     let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-conformance-{}-fixed", std::process::id())));
     for f in ["tokenizer.json", "reference/reference.safetensors", "weights/model.safetensors"] {
         std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
@@ -162,5 +173,6 @@ fn a_fixed_shape_refuses_the_cases_it_cannot_hold() {
 #[test]
 #[ignore = "needs a real bundle directory in TURBO_TEST_BUNDLE"]
 fn a_real_bundle_matches_its_reference() {
+    let _turn = turn();
     conformance::check(&required_bundle(), device, precision());
 }

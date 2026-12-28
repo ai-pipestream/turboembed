@@ -86,6 +86,8 @@ pub struct Heads {
     pair_last: Linear,
     prompt: [Projection; 2],
     cuda: Option<(GlirelHead, WorkPool<GlirelWork>)>,
+    /// Buffers and threads of the calls that bring none of their own.
+    pub(super) work: WorkPool<Scratch>,
 }
 
 impl Heads {
@@ -125,6 +127,7 @@ impl Heads {
             lstm,
             raw_lstm,
             lstm_pool: WorkPool::default(),
+            work: WorkPool::default(),
             start: mlp(f, &format!("{m}.span_marker.project_start"))?,
             end: mlp(f, &format!("{m}.span_marker.project_end"))?,
             entity_first: [columns(&entity, 0, h)?, columns(&entity, h, h)?],

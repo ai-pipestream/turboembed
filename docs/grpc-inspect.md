@@ -94,7 +94,10 @@ counts and primary items belong to the raw bin; display projection does not
 resample or reaggregate them.
 
 `count` counts distinct overlapping source items. Multiple fragments of one
-item contribute once. Token, entity and PII density all use that count as the
+item contribute once. The entity lane leaves out the names that the
+place-name step (`turbo-geo:names`) doubts, those with a score below 0.80:
+they add to no count and are no `primary_item`, which is still an index in
+the whole layer. Token, entity and PII density all use that count as the
 score and the lowest item index as `primary_item`. Scored lanes choose the
 score with greatest absolute magnitude, preserving its sign; ties choose the
 lowest original item index. Uncovered raw bins have score/count 0 and no
@@ -104,7 +107,7 @@ come directly from shared segment scores.
 | Kind | Shared item/coverage semantics |
 |---|---|
 | `TokenDensity` | Number of covering tokens. |
-| `EntityDensity` | Number of covering entities. |
+| `EntityDensity` | Number of covering entities, without the names that the place-name step doubts. |
 | `PiiDensity` | Number of covering PII mentions. |
 | `SentimentPolarity` | Positive minus negative when both labels exist; otherwise a signed best score for exact positive/pos or negative/neg labels. Other labels contribute no sentiment item. |
 | `IncivilityScore` | Maximum of the six abuse scores for sentence, chunk or structure-block targets. |
@@ -240,9 +243,18 @@ text is the caller's own and is not returned.
 ## ListOutputFormats and FormatDocument
 
 `ListOutputFormats({})` returns descriptors sorted by `format_id` for
-`brat`, `conllu`, `csv`, `jsonld`, `markdown`, `tsv` and `warc`.
+`brat`, `concepts-csv`, `concepts-jsonl`, `conllu`, `csv`, `jsonld`,
+`markdown`, `tsv` and `warc`.
 Use each descriptor's media type, extension, required layers, `binary`
 and `lossless` fields instead of guessing from the ID.
+
+`jsonld` includes `"turbo:concepts"` under `"layers"` whenever the graph
+carries `turbo:concepts`, setting `"@id"` on each `turbo:ConceptTag` entry to
+the canonical concept IRI alongside projected `start`, `end`, `fragments`,
+`text`, `schemeId`, `prefLabel`, `score`, `providerId`, `candidatePath`, and
+`inputSource` in the requested `offsets` mode. `concepts-jsonl` and
+`concepts-csv` require `turbo:concepts` on the graph and export one LF-delimited
+JSON object or one RFC 4180 CRLF CSV row per linked concept occurrence.
 
 `FormatDocument` takes the graph, `format_id`, `offsets`, and an optional
 `doc_id`. IDs are trimmed; an empty document ID becomes `doc`. Empty or

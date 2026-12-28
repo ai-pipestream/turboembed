@@ -118,5 +118,6 @@ pub fn recipe(base: &Path, o: &Options, work: &Path) -> Result<Recipe> {
         sparse: None,
         matryoshka: None,
         dir: PathBuf::from(work),
+        by_name: false,
     })
 }

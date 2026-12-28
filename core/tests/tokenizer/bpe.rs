@@ -276,6 +276,103 @@ fn a_raw_token_inside_a_normalized_one_is_taken_first() {
     assert_eq!(ids(&ours), ids(&theirs));
 }
 
+/// The tokenizer file with the pieces of bytes 0, 1 and 0x7f renamed so
+/// that no text reaches them, as GPT-OSS's tokenizer cut down for
+/// granite-embedding-97m-multilingual-r2 lacks some control bytes, and
+/// the manifest with no SPECIAL_UNK. No merge holds those pieces: the
+/// test texts that have the bytes are not in the corpus.
+fn without_bytes(variant: &str) -> (serde_json::Value, Scratch) {
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(tokenizer_json()).unwrap()).unwrap();
+    assert!(json["model"]["unk_token"].is_null());
+    let chars = turbo::bpe::byte_chars();
+    let v = json["model"]["vocab"].as_object_mut().unwrap();
+    for b in [0u8, 1, 0x7f] {
+        let id = v.remove(&chars[b as usize].to_string()).unwrap();
+        v.insert(format!("\u{e000}gone{b}"), id);
+    }
+    // "<unk>" stays a token of the file, with no role.
+    let mut m = manifest_bpe();
+    m["tokenizer"]["special_tokens"].as_array_mut().unwrap().retain(|s| s["role"] != "SPECIAL_UNK");
+    m["tokenizer"]["added_tokens"] = json!([{ "content": "<unk>", "id": 3, "special": true }]);
+    let path = Scratch::at(std::env::temp_dir().join(format!("turbo-bpe-{variant}-{}.json", std::process::id())));
+    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    (m, path)
+}
+
+/// With no unknown token a byte the vocabulary lacks is dropped, as
+/// upstream drops it, and the info's unk_id is -1.
+#[test]
+fn a_bpe_without_an_unknown_token_drops_the_bytes_it_lacks() {
+    let (m, path) = without_bytes("no-unk");
+    check("no-unk", m.clone(), &path);
+    let f = fixture("no-unk-info", m, &path);
+    let tok = core_tokenizer(&f);
+    let mut up = upstream_at(&path);
+    up.with_truncation(None).unwrap();
+    let ids = |t: &[(i32, [u32; 2])]| t.iter().map(|x| x.0).collect::<Vec<_>>();
+    // The bytes alone give the template's tokens only; inside a word
+    // the pieces either side still merge across the gap, as upstream
+    // merges them.
+    for text in ["\u{0}\u{1}\u{7f}", "!\u{0}!! ?\u{1}??", "\u{1}the\u{7f}"] {
+        let (ours, theirs) = both_spans(&tok, &up, text);
+        assert_eq!(ids(&ours), ids(&theirs), "{text:?}");
+    }
+    assert_eq!(ids(&both_spans(&tok, &up, "\u{0}\u{1}\u{7f}").0), [0, 2]);
+    assert_eq!(f.open().unwrap().info().unk_id, -1);
+    std::fs::remove_file(path).unwrap();
+}
+
+/// With no unknown token the rows are filled with the pad token, so a
+/// manifest with neither is refused.
+#[test]
+fn a_bpe_without_an_unknown_token_needs_a_pad_token() {
+    let (mut m, path) = without_bytes("no-unk-no-pad");
+    m["tokenizer"]["special_tokens"].as_array_mut().unwrap().retain(|s| s["role"] != "SPECIAL_PAD");
+    m["tokenizer"]["added_tokens"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "content": "<pad>", "id": 1, "special": true }));
+    let e = fixture("no-unk-no-pad", m, &path).open().unwrap_err();
+    assert!(e.message.contains("a bpe tokenizer with no SPECIAL_UNK token needs a SPECIAL_PAD token"), "{e:?}");
+    std::fs::remove_file(path).unwrap();
+}
+
+/// A file that names an unknown token needs it in the manifest: the core
+/// would drop the byte upstream writes as that token.
+#[test]
+fn a_file_with_an_unknown_token_needs_a_special_unk() {
+    let (m, path) = without_bytes("unk-named");
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    json["model"]["unk_token"] = json!("<unk>");
+    let mut f = fixture("unk-named", m, &path);
+    std::fs::write(f.dir.join("tokenizer.json"), serde_json::to_vec(&json).unwrap()).unwrap();
+    f.list("tokenizer.json");
+    let e = f.open().unwrap_err();
+    assert!(e.message.contains("model.unk_token is \"<unk>\", and manifest.json has no SPECIAL_UNK"), "{e:?}");
+    std::fs::remove_file(path).unwrap();
+}
+
+/// A null file token drops missing bytes upstream, so a manifest unknown
+/// token cannot stand in for it when the vocabulary lacks byte pieces.
+#[test]
+fn a_file_without_an_unknown_token_refuses_a_special_unk_when_bytes_are_missing() {
+    let (mut m, path) = without_bytes("unk-null-special");
+    m["tokenizer"]["special_tokens"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "role": "SPECIAL_UNK", "content": "<unk>", "id": 3 }));
+    m["tokenizer"]["added_tokens"] = json!([]);
+    let f = fixture("unk-null-special", m, &path);
+    f.write();
+    let bundle = turbo::bundle::Bundle::open(&f.dir).unwrap();
+    let e = match turbo::tokenizer::Tokenizer::load(&bundle) {
+        Ok(_) => panic!("a manifest unknown token was accepted with a null file token"),
+        Err(e) => e.to_string(),
+    };
+    assert!(e.contains("model.unk_token is null"), "{e}");
+    std::fs::remove_file(path).unwrap();
+}
+
 /// GPT-2's and RoBERTa's own tokenizer files, from the directory
 /// TURBO_BPE_FILES names: gpt2/tokenizer.json and
 /// roberta-base/tokenizer.json.

@@ -10,7 +10,7 @@ use turbo_analysis::{
     Anchor, Annotator, Document, Error, Evidence, EvidenceStep, Execution, Fnv1a, IxRange, Key, Layer, ModelRef, Refs,
     Span, Spans, Support, Tag, TagConcept, TagSet, View,
 };
-use turbo_analysis_embed::EncoderOptions;
+use turbo_analysis_embed::{EncoderOptions, RunFailure};
 use turbo_analysis_layers::{Entities, Sentences, Tokens};
 use turbo_zoo::{Acceptances, UserId, Zoo};
 
@@ -273,7 +273,7 @@ impl BatchDriver for DebertaBatch<'_, '_> {
         acc
     }
 
-    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
+    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, RunFailure> {
         self.model.score_batch_for(
             packed,
             &self.annotator.schema,
@@ -282,8 +282,8 @@ impl BatchDriver for DebertaBatch<'_, '_> {
         )
     }
 
-    fn score_error(&mut self, detail: String) -> Error {
-        Error::Annotator { annotator: GlinerAnnotator::ID, detail }
+    fn score_error(&mut self, failure: RunFailure) -> Error {
+        failure.into_error(GlinerAnnotator::ID)
     }
 
     fn is_poisoned(&self) -> bool {

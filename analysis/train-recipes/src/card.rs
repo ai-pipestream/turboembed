@@ -467,6 +467,7 @@ impl ModelCard {
                 also: Vec::new(),
                 download: None,
             }],
+            revisions: Default::default(),
         })
     }
 

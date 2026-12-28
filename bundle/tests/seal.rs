@@ -87,7 +87,7 @@ const HEF: &[u8] = b"a compiled Hailo graph, as far as sealing is concerned";
 
 /// What the HEF compile reports, in the form hef_compile.py writes it.
 fn reported_hef() -> Value {
-    json!({ "tool": "hailo-dataflow-compiler", "tool_version": "5.4.0", "settings": ["hw_arch=hailo10h", "seq=128"] })
+    json!({ "tool": "hailo-dataflow-compiler", "tool_version": "5.5.0", "settings": ["hw_arch=hailo10h", "seq=128"] })
 }
 
 /// What the IR conversion reports, in the form onnx_to_openvino_ir.py writes it.
@@ -130,8 +130,8 @@ fn converted(r: &Recipe, bundle: &Path) -> Vec<(String, Value)> {
 
 const CONTAINER: &str = "turbo-reference@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// Stage, put the reference in, and seal: everything `make` does after the
-/// container has run.
+/// Stage, put the reference in, drop the local files only a conversion
+/// read, and seal: everything `make` does after the container has run.
 fn sealed(name: &str, edit: impl FnOnce(&mut Recipe)) -> (PathBuf, Result<(), String>) {
     let d = scratch(name).until_exit();
     let mut r = Recipe::load(&tiny_recipe(&d)).unwrap();
@@ -146,6 +146,7 @@ fn sealed(name: &str, edit: impl FnOnce(&mut Recipe)) -> (PathBuf, Result<(), St
     .unwrap();
     let pb = reference::produced_by(&reported(), CONTAINER).unwrap();
     let made = converted(&r, &bundle);
+    seal::drop_unnamed_local(&r, &bundle).unwrap();
     let out = seal::seal(&r, &bundle, pb, made);
     (bundle, out)
 }

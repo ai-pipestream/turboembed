@@ -6,8 +6,8 @@
 use turbo_analysis_layers::{Date, DateTime, TimeGrain};
 
 use super::super::calendar::{
-    holiday, iso_week_start, monday, month_end, month_start, month_week_start, nth_weekday, quarter_start,
-    weekday_of_week,
+    holiday, iso_week_start, monday, month_end, month_start, month_week_start, nth_weekday, quarter_start, season_span,
+    season_year, weekday_of_week,
 };
 use super::super::duration::{Duration, Unit};
 use super::super::spec::{DateSpec, Holiday, HolidayOrRel, MonthRef, YearRef};
@@ -25,8 +25,8 @@ pub enum DateTimex {
 }
 
 /// A period of days, `start` included and `end` not, or none when the
-/// text names a day that does not exist (`Feb 30`) or a period
-/// Recognizers-Text leaves unresolved (a season).
+/// text names a day that does not exist (`Feb 30`) or a period with no
+/// year to bound it (a season without its year).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Dated {
     pub timex: DateTimex,
@@ -148,8 +148,7 @@ pub(super) fn shift_business_days(mut date: Date, n: i64) -> Option<Date> {
 fn month_plus(year: i32, month: u8, n: i32) -> Option<(i32, u8)> {
     let count = i64::from(year) * 12 + i64::from(month) - 1 + i64::from(n);
     let y = i32::try_from(count.div_euclid(12)).ok()?;
-    let m = (count.rem_euclid(12) + 1) as u8;
-    Some((y, m))
+    Some((y, (count.rem_euclid(12) + 1) as u8))
 }
 
 /// The years the past and the future readings of a month of an open year
@@ -393,10 +392,11 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
             let at = |(y, m): (i32, u8)| Some(day(nth_weekday(y, m, weekday, n)?, timex));
             Some(Choice { past: at(ms[0])?, future: at(ms[1])? })
         }
-        DateSpec::RelMonthDay { months, day } => {
+        DateSpec::RelMonthDay { months, day } | DateSpec::RelMonthDayIfAny { months, day } => {
             let (y, m) = month_plus(ry, today.month(), i32::from(months))?;
             Some(Choice::one(match Date::new(y, m, day) {
                 Some(d) => concrete_day(d),
+                None if matches!(spec, DateSpec::RelMonthDayIfAny { .. }) => return cal(YearRef::Any, 0, day, 0, now),
                 None => unresolved(TimexDate::Ymd { year: TimexYear::Year(y), month: Some(m), day: Some(day) }),
             }))
         }
@@ -415,7 +415,9 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
             .contains(&half)
             .then(|| if nearest { nearest_half(half, now) } else { periods(year, (half - 1) * 6 + 1, 6, now) })?,
         DateSpec::Season { year, season } => {
-            Some(Choice::one(unresolved(TimexDate::Season { year: year.year(ry), season })))
+            let ty = season_year(year, season, today);
+            let span = ty.and_then(|y| season_span(y, season));
+            Some(Choice::one(Dated { timex: DateTimex::Date(TimexDate::Season { year: ty, season }), span }))
         }
         DateSpec::OtherYear { kind, year } => {
             Some(Choice::one(unresolved(TimexDate::OtherYear { kind, year: year.year(ry) })))
