@@ -181,8 +181,8 @@ fn digit_a_clock(surface: &str) -> bool {
 /// Words after which `<digits>a` is the a.m. clock, in English (`at 5a`,
 /// `from 7a`, `opens 7a`) and in Spanish (`a las 5a`, `desde las 7a`).
 const CLOCK_CUES: &[&str] = &[
-    "a", "after", "around", "at", "before", "by", "closes", "desde", "from", "hasta", "las", "opens", "since", "till",
-    "to", "until",
+    "a", "after", "around", "at", "before", "by", "closes", "desde", "from", "hasta", "las", "opens", "since", "til",
+    "till", "to", "until",
 ];
 
 /// Whether a clock cue stands right before `span` on the same line: a
@@ -447,11 +447,11 @@ fn is_phrase(text: &str, phrase: &[&[&str]]) -> bool {
         && words.next().is_none()
 }
 
-/// `to date` or `till date` read alone: the reference day as an upper
+/// `to date`, `till date` or `til date` read alone: the reference day as an upper
 /// bound with no start said. `May to date` and `from May 5 to date` are
 /// one filter each, and keep theirs.
 fn bare_to_date(src: &str, filter: &QueryFilter) -> bool {
-    is_phrase(&src[filter.span.range()], &[&["to", "till"], &["date"]])
+    is_phrase(&src[filter.span.range()], &[&["to", "till", "til"], &["date"]])
 }
 
 /// `year to date` after another year of some kind: `last fiscal year to
