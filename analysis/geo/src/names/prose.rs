@@ -182,6 +182,46 @@ pub(super) fn read_names(
             start = c.span.start;
         }
     }
+    // A distance between two large cities can settle a pair even when
+    // neither name starts out as a place. Do this last so it says nothing
+    // about other mentions. Keep two likely first names doubtful.
+    for (i, pair) in candidates.windows(2).enumerate() {
+        use Verdict::{Doubtful, DoubtfulPerson, Written};
+        let (left, right) = (&pair[0], &pair[1]);
+        let eligible = matches!(
+            (verdicts[i], verdicts[i + 1]),
+            (Doubtful | Written, Doubtful | DoubtfulPerson) | (DoubtfulPerson, Doubtful)
+        );
+        if eligible
+            && left.entry != right.entry
+            && text.get(left.span.end as usize..right.span.start as usize) == Some(" and ")
+            && distance_apart(&text[right.span.end as usize..])
+            && text[..left.span.start as usize]
+                .trim_end()
+                .chars()
+                .next_back()
+                .is_none_or(|c| matches!(c, '.' | '?' | '!' | ':'))
+            && pair.iter().all(|c| {
+                text[c.span.range()].starts_with(char::is_uppercase) && finder.key(c.entry).is_some_and(is_large)
+            })
+        {
+            if verdicts[i] != Written {
+                verdicts[i] = Verdict::Shown;
+            }
+            verdicts[i + 1] = Verdict::Shown;
+        }
+    }
+}
+
+/// A distance at the end of a sentence. People can be years apart or far
+/// apart on a question.
+fn distance_apart(after: &str) -> bool {
+    let Some(rest) = after.strip_prefix(" are ").or_else(|| after.strip_prefix(" lie ")) else { return false };
+    let Some((first, tail)) = rest.split_once(' ') else { return false };
+    let numbered = !first.is_empty() && first.bytes().all(|b| b.is_ascii_digit());
+    let Some((unit, apart)) = (if numbered { tail.split_once(' ') } else { Some((first, tail)) }) else { return false };
+    (matches!(unit, "km" | "kilometres" | "kilometers" | "miles") || !numbered && unit == "far")
+        && apart.strip_prefix("apart").is_some_and(|s| s.is_empty() || s.starts_with(['.', '!', '?']))
 }
 
 /// Decides two kinds of names by what the text shows elsewhere. A name
