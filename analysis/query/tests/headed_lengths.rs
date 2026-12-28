@@ -309,7 +309,7 @@ fn joined_spanish_comparisons_bound_the_day_moved_from_today() {
         let profile =
             QueryAnalysisProfile::builder().with_default_language(lang).with_reference_date(day).build().unwrap();
         for first in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}", "–", "֊", "〰"] {
-            for last in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}"] {
+            for last in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}", "–", "֊", "〰"] {
                 for (cue, length, op, start, end) in [
                     ("más", "3 días", Lt, None, at("2026-07-18T00:00")),
                     ("menos", "3 días", Gte, at("2026-07-17T00:00"), None),
@@ -337,12 +337,15 @@ fn joined_spanish_comparisons_bound_the_day_moved_from_today() {
                         "{lang} {text}"
                     );
                     assert_eq!(plan.free_text, "", "{lang} {text}");
+                    assert!(plan.residual_terms.is_empty(), "{lang} {text}: {:?}", plan.residual_terms);
                     let other = profile.analyze(&text).unwrap();
                     let [p] = other.filters.as_slice() else { panic!("{lang} {text}: {:?}", other.filters) };
                     let turbo_query::FilterKind::Temporal(v) = &p.kind else { panic!("{text}") };
                     assert_eq!((&p.surface, &text[p.span.range()]), (&text, text.as_str()), "{lang} {text}");
                     assert_eq!((v.start_epoch_seconds, v.end_epoch_seconds), (start, end), "{lang} {text}");
                     assert_eq!(other.free_text, "", "{lang} {text}");
+                    assert!(other.residual_terms.is_empty(), "{lang} {text}: {:?}", other.residual_terms);
+                    assert!(other.terms.iter().all(|t| t.covered_by_filter), "{lang} {text}");
                 }
             }
         }

@@ -440,7 +440,7 @@ fn a_spanish_length_keeps_its_head_beside_what_follows() {
 fn joined_spanish_heads_reach_the_day_moved_from_today() {
     use Relation::{After, Since};
     for first in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}", "–", "֊", "〰"] {
-        for last in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}"] {
+        for last in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}", "–", "֊", "〰"] {
             for (length, day) in [("3 días", "*2026-07-17"), ("una semana", "*2026-07-21")] {
                 let more = format!("más{last}de {length} desde hoy");
                 let less = format!("no{first}menos{last}de {length} desde hoy");

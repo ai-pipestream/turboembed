@@ -103,7 +103,7 @@ const LESS_AFTER: &[Item] = &[word("menos"), opt_separator(), opt_glued_word("-"
 // The query negates "más de" outside the move, as for the spaced form.
 #[rustfmt::skip]
 const NO_LESS_SINCE: &[Item] = &[
-    word("no"), opt_separator(), Item::GluedDash, word("menos"), opt_separator(), opt_glued_word("-"), word("de"),
+    word("no"), opt_separator(), Item::GluedDash, word("menos"), opt_separator(), Item::GluedDash, word("de"),
     node(SHIFT_LENGTH), word("desde"), node(ADPOINT),
 ];
 const MENOS_DE_ANTES: &[Item] =
@@ -176,15 +176,7 @@ pub(super) static RULES: &[Rule] = &[
     rr(
         "moded_more_since",
         MODED,
-        &[
-            word("mas"),
-            opt_separator(),
-            opt_glued_word("-"),
-            word("de"),
-            node(SHIFT_LENGTH),
-            word("desde"),
-            node(ADPOINT),
-        ],
+        &[word("mas"), opt_separator(), Item::GluedDash, word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
         en::b_more_after,
     ),
     rr("moded_no_less_since", MODED, NO_LESS_SINCE, en::b_no_less_after),

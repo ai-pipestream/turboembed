@@ -296,7 +296,7 @@ pub(crate) fn joined_negation(token: &str) -> Option<usize> {
     }
     match crate::one_pass_filters::cue_parts(token).as_slice() {
         [(0, cue), (at, relation)] if cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") => {
-            is_negatable_relation(relation).then_some(*at)
+            is_negatable_relation(relation).then_some(*at).or_else(|| crate::move_head::joined_no_mas(token))
         }
         _ => crate::move_head::joined_no_mas(token),
     }

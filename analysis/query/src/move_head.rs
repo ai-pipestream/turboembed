@@ -54,11 +54,14 @@ pub(crate) fn joined_no_mas(token: &str) -> Option<usize> {
     }
     let rest =
         token[2..].strip_prefix(|c| CUE_SEPARATORS.contains(&c) || turbo_grammar::engine::lexer::comparison_dash(c))?;
-    let head = match rest.split_once(CUE_SEPARATORS) {
-        Some((word, link)) if link.eq_ignore_ascii_case("de") => word,
-        _ => rest,
+    let mut parts =
+        rest.split(|c: char| CUE_SEPARATORS.contains(&c) || turbo_grammar::engine::lexer::comparison_dash(c));
+    let head = parts.next().unwrap_or_default();
+    let link_ok = match parts.next() {
+        None => true,
+        Some(link) => link.eq_ignore_ascii_case("de") && parts.next().is_none(),
     };
-    with_lowercase(head, is_mas).then_some(token.len() - rest.len())
+    (link_ok && with_lowercase(head, is_mas)).then_some(token.len() - rest.len())
 }
 
 /// Whether `words`, lowercased and oldest first, are a negated head
