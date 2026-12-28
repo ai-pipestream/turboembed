@@ -65,7 +65,7 @@ pub(super) fn counts_unit(c: &Ctx<'_>) -> bool {
     }
     let opener = matches!(before, Some("from" | "between"));
     let calendar_link = matches!(c.word(end), "until" | "through" | "thru" | "till" | "til");
-    let explicit = opener || matches!(before, Some("on" | "by" | "until" | "till")) || calendar_link;
+    let explicit = opener || matches!(before, Some("on" | "by" | "until" | "till" | "til")) || calendar_link;
     let date_comment = dash && before == Some("on");
     // dot_md has already verified that both fields are ASCII digits.
     let Some((whole, part)) = c.raw(c.start).split_once('.') else { return false };

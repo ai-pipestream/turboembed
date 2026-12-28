@@ -30,6 +30,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_since_counted", MODED, &[word("since"), opt_word("the"), node(RANGE)], b_since),
     rr("moded_until_counted", MODED, &[word("until"), opt_word("the"), node(RANGE)], b_until),
     rr("moded_till_counted", MODED, &[word("till"), opt_word("the"), node(RANGE)], b_until),
+    rr("moded_til_counted", MODED, &[word("til"), opt_word("the"), node(RANGE)], b_until),
     rr("moded_ge_counted", MODED, &[word(">"), word("="), opt_word("the"), node(RANGE)], |v, c| {
         signed_bound(v, c, b_since)
     }),
