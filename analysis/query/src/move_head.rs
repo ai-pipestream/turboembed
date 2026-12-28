@@ -44,6 +44,23 @@ pub(crate) fn is_mas(lower: &str) -> bool {
     matches!(lower, "mas" | "más" | "ma\u{0301}s")
 }
 
+/// UAX #29 can keep a dash (U+058A) inside `no-más`, or join
+/// all three words of `no más de` with WORD JOINER or BOM. The grammar
+/// reads the move from `más` and the query applies the leading `no`.
+pub(crate) fn joined_no_mas(token: &str) -> Option<usize> {
+    use crate::one_pass_filters::CUE_SEPARATORS;
+    if !token.get(..2)?.eq_ignore_ascii_case("no") {
+        return None;
+    }
+    let rest =
+        token[2..].strip_prefix(|c| CUE_SEPARATORS.contains(&c) || turbo_grammar::engine::lexer::comparison_dash(c))?;
+    let head = match rest.split_once(CUE_SEPARATORS) {
+        Some((word, link)) if link.eq_ignore_ascii_case("de") => word,
+        _ => rest,
+    };
+    with_lowercase(head, is_mas).then_some(token.len() - rest.len())
+}
+
 /// Whether `words`, lowercased and oldest first, are a negated head
 /// the grammar reads after a move word: a negated cue of the shared
 /// table (`not over`, `no more than`), or the negated Spanish link `no

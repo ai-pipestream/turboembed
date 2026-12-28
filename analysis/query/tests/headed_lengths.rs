@@ -295,3 +295,56 @@ fn a_headed_length_loses_nothing_around_it() {
         ],
     );
 }
+
+/// The joined head belongs to one bound on the moved day. Check both
+/// APIs, including the source spans after the accent and separator (#4923).
+#[test]
+fn joined_spanish_comparisons_bound_the_day_moved_from_today() {
+    use QueryComparisonOp::{Gte, Lt};
+    let day = Date::new(2026, 7, 14).unwrap();
+    let at = |date| Some(turbo_query::DateTime::parse(date).unwrap().local_seconds());
+    for lang in ["en", "es", "nl"] {
+        let query =
+            OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(day).build().unwrap();
+        let profile =
+            QueryAnalysisProfile::builder().with_default_language(lang).with_reference_date(day).build().unwrap();
+        for first in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}", "–", "֊", "〰"] {
+            for last in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}"] {
+                for (cue, length, op, start, end) in [
+                    ("más", "3 días", Lt, None, at("2026-07-18T00:00")),
+                    ("menos", "3 días", Gte, at("2026-07-17T00:00"), None),
+                    ("MA\u{301}S", "tres días", Lt, None, at("2026-07-18T00:00")),
+                    ("más", "una semana", Lt, None, at("2026-07-22T00:00")),
+                    ("menos", "una semana", Gte, at("2026-07-21T00:00"), None),
+                    ("más", "3 horas", QueryComparisonOp::Lte, None, at("2026-07-14T03:00")),
+                    ("menos", "3 horas", Gte, at("2026-07-14T03:00"), None),
+                ] {
+                    let text = format!("no{first}{cue}{last}de {length} desde hoy");
+                    let plan = query.analyze(&text).unwrap();
+                    let [f] = plan.filters.as_slice() else { panic!("{lang} {text}: {:?}", plan.filters) };
+                    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{text}") };
+                    assert_eq!((&f.surface, &text[f.span.range()]), (&text, text.as_str()), "{lang} {text}");
+                    // Only a fully spaced "no menos de" keeps the negation in the value.
+                    let value = if cue == "menos" && first == " " && last == " " {
+                        &text
+                    } else {
+                        &text["no".len() + first.len()..]
+                    };
+                    assert_eq!(&text[f.value_span.range()], value, "{lang} {text}");
+                    assert_eq!(
+                        (f.comparison, t.start_epoch_seconds, t.end_epoch_seconds),
+                        (op, start, end),
+                        "{lang} {text}"
+                    );
+                    assert_eq!(plan.free_text, "", "{lang} {text}");
+                    let other = profile.analyze(&text).unwrap();
+                    let [p] = other.filters.as_slice() else { panic!("{lang} {text}: {:?}", other.filters) };
+                    let turbo_query::FilterKind::Temporal(v) = &p.kind else { panic!("{text}") };
+                    assert_eq!((&p.surface, &text[p.span.range()]), (&text, text.as_str()), "{lang} {text}");
+                    assert_eq!((v.start_epoch_seconds, v.end_epoch_seconds), (start, end), "{lang} {text}");
+                    assert_eq!(other.free_text, "", "{lang} {text}");
+                }
+            }
+        }
+    }
+}
