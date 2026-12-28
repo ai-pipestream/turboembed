@@ -121,6 +121,10 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --model name=relations,bundle=new-gliner2,device=cpu,sessions=1
 ```
 
+When you see `turbo-kserve: ready`, open
+`http://127.0.0.1:8080/learn/entities/relations`
+and click **Run** above the passage.
+
 ## Optional: run it from a terminal
 
 ```sh
