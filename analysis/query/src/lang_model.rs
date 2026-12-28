@@ -289,16 +289,16 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
 }
 
 /// Byte offset of the relation when UAX #29 retains a negation and
-/// its relation in one token across WORD JOINER or BOM characters.
+/// its relation in one token across a separator or dash.
 pub(crate) fn joined_negation(token: &str) -> Option<usize> {
     if !token.contains(crate::one_pass_filters::CUE_SEPARATORS) {
-        return None;
+        return crate::move_head::joined_no_mas(token);
     }
     match crate::one_pass_filters::cue_parts(token).as_slice() {
         [(0, cue), (at, relation)] if cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") => {
-            is_negatable_relation(relation).then_some(*at)
+            is_negatable_relation(relation).then_some(*at).or_else(|| crate::move_head::joined_no_mas(token))
         }
-        _ => None,
+        _ => crate::move_head::joined_no_mas(token),
     }
 }
 

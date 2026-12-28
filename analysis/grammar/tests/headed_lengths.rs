@@ -432,3 +432,54 @@ fn a_spanish_length_keeps_its_head_beside_what_follows() {
         ],
     );
 }
+
+/// A joined comparison must reach the moved day. Like the spaced form,
+/// "más de" leaves the outer negation to the query, while "no menos de"
+/// states the inclusive lower bound in the grammar itself (#4923).
+#[test]
+fn joined_spanish_heads_reach_the_day_moved_from_today() {
+    use Relation::{After, Since};
+    for first in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}", "–", "֊", "〰"] {
+        for last in [" ", "-", "\u{200b}", "\u{2060}", "\u{feff}", "–", "֊", "〰"] {
+            for (length, day) in [("3 días", "*2026-07-17"), ("una semana", "*2026-07-21")] {
+                let more = format!("más{last}de {length} desde hoy");
+                let less = format!("no{first}menos{last}de {length} desde hoy");
+                check(
+                    spanish(),
+                    &[(&format!("no{first}{more}"), &[(&more, After, day)]), (&less, &[(&less, Since, day)])],
+                );
+            }
+        }
+    }
+}
+
+/// A real range takes the day. A fractional month cannot move it.
+#[test]
+fn a_joined_spanish_head_stays_on_the_length_when_nothing_moves() {
+    use Relation::{None as Plain, Since, Until};
+    check(
+        spanish(),
+        &[
+            (
+                "no-más-de 3 días desde hoy hasta el viernes",
+                &[
+                    ("no-más-de 3 días", Until, "P3D"),
+                    ("desde hoy hasta el viernes", Plain, "*(2026-07-14,2026-07-17,P3D)"),
+                ],
+            ),
+            (
+                "no-menos-de 1,5 meses desde hoy",
+                &[("no-menos-de 1,5 meses", Since, "P1.5M"), ("desde hoy", Since, "*2026-07-14")],
+            ),
+        ],
+    );
+}
+
+/// A hyphen must touch each word. A separator beside it is not a letter.
+#[test]
+fn loose_hyphens_do_not_join_a_spanish_move() {
+    for head in ["no más- de", "no más -de", "no más\u{2060}-de", "no menos- de", "no menos -de"] {
+        let text = format!("{head} 3 días desde hoy");
+        check(spanish(), &[(&text, &[("3 días desde hoy", Relation::None, "*2026-07-17")])]);
+    }
+}
