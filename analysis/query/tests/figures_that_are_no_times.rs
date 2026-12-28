@@ -421,3 +421,90 @@ fn the_before_a_number_and_any_time_unit_is_a_length() {
         ],
     );
 }
+
+/// A currency code after the number keeps "before the" from bounding
+/// the year (#4967). The document still reads the bare year.
+#[test]
+fn a_currency_after_the_number_keeps_the_price() {
+    use turbo_analysis_layers::Currency;
+    use turbo_numeric::money::{LOWERCASE_ISO_CODES, is_iso_currency, is_test_currency};
+
+    let paths = Paths::new("en");
+    let mut misses = Vec::new();
+    let mut count = 0;
+    let mut check_code = |code: &str| {
+        count += 1;
+        let text = format!("before the 2000 {code} limit");
+        let iso = code.to_ascii_uppercase();
+        let got = (paths.one_pass(&text), paths.profile(&text), paths.document(&text));
+        let want = (
+            (vec![format!("2000 {code}|Eq|2000 {iso}")], "limit".to_owned()),
+            (vec![format!("2000 {code}|2000 {iso}")], "limit".to_owned()),
+            vec!["2000|None|2000".to_owned()],
+        );
+        if got != want {
+            misses.push(format!("{text:?}: {got:?}"));
+        }
+    };
+    for a in b'A'..=b'Z' {
+        for b in b'A'..=b'Z' {
+            for c in b'A'..=b'Z' {
+                let currency = Currency::new([a, b, c]).unwrap();
+                if is_iso_currency(currency) && !is_test_currency(currency) {
+                    check_code(currency.as_str());
+                }
+            }
+        }
+    }
+    for code in LOWERCASE_ISO_CODES {
+        check_code(code);
+    }
+    assert_eq!(count, 231 + 18);
+    assert!(misses.is_empty(), "{} wrong:\n{}", misses.len(), misses.join("\n"));
+}
+/// The word after an ambiguous code is context only. A line break,
+/// punctuation or another word keeps the noun out of the phrase.
+#[test]
+fn an_ambiguous_code_needs_a_price_noun() {
+    let paths = Paths::new("en");
+    for (tail, free) in [
+        ("TOP", "TOP"),
+        ("TOP\nlimit", "TOP limit"),
+        ("TOP, limit", "TOP limit"),
+        ("TOP limit.example", "TOP limit.example"),
+        ("SIT exam", "SIT exam"),
+        ("STD report", "STD report"),
+        ("TOP 10 list", "TOP 10 list"),
+        ("top limit", "top limit"),
+        ("XTS limit", "XTS limit"),
+        ("XXX limit", "XXX limit"),
+    ] {
+        let text = format!("before the 2000 {tail}");
+        assert_eq!(paths.one_pass(&text), owned((&["before the 2000|Lt|2000"], free)), "{text:?}");
+        assert_eq!(paths.profile(&text), owned((&["before the 2000|2000"], free)), "{text:?}");
+        assert_eq!(paths.document(&text), ["before the 2000|Before|2000"], "{text:?}");
+    }
+    check(
+        "en",
+        &[
+            (
+                "after the 1500 SIT fees",
+                (&["1500 SIT|Eq|1500 SIT"], "fees"),
+                (&["1500 SIT|1500 SIT"], "fees"),
+                &["1500|None|1500"],
+            ),
+            (
+                "before the 2000 TOP\u{a0}BUDGET",
+                (&["2000 TOP|Eq|2000 TOP"], "BUDGET"),
+                (&["2000 TOP|2000 TOP"], "BUDGET"),
+                &["2000|None|2000"],
+            ),
+            (
+                "before the 2000 STD limit tomorrow",
+                (&["2000 STD|Eq|2000 STD", "tomorrow|Range|2026-07-15"], "limit"),
+                (&["2000 STD|2000 STD", "tomorrow|2026-07-15"], "limit"),
+                &["2000|None|2000", "tomorrow|None|2026-07-15"],
+            ),
+        ],
+    );
+}

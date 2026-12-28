@@ -151,10 +151,32 @@ fn money_code(raw: &str) -> bool {
     use turbo_numeric::money::{LOWERCASE_ISO_CODES, is_iso_currency, is_test_currency};
     let &[a, b, c] = raw.as_bytes() else { return false };
     let capitals = [a, b, c].iter().all(u8::is_ascii_uppercase);
-    !matches!(raw, "TOP" | "STD" | "SIT")
+    !ambiguous_code(raw)
         && (capitals || LOWERCASE_ISO_CODES.contains(&raw))
         && turbo_analysis_layers::Currency::new([a, b, c].map(|x| x.to_ascii_uppercase()))
             .is_some_and(|code| is_iso_currency(code) && !is_test_currency(code))
+}
+
+fn ambiguous_code(raw: &str) -> bool {
+    matches!(raw, "TOP" | "STD" | "SIT")
+}
+
+/// A price noun distinguishes `the 2000 TOP limit` from `the 2020 TOP 10`.
+/// The query shows the grammar this extra word only in that case. Check
+/// the text after the word too, so the start of a domain or email
+/// address cannot supply the noun when a tokenizer splits it.
+pub fn currency_with_noun(code: &str, noun: &str, rest: &str) -> bool {
+    if !ambiguous_code(code)
+        || rest.starts_with(['@', '_', '/'])
+        || rest.starts_with(char::is_alphanumeric)
+        || rest.strip_prefix('.').is_some_and(|s| s.starts_with(char::is_alphanumeric))
+    {
+        return false;
+    }
+    let singular = noun.strip_suffix(['s', 'S']).unwrap_or(noun);
+    ["limit", "fee", "price", "budget", "cap", "cost", "charge", "payment", "fine"]
+        .iter()
+        .any(|word| singular.eq_ignore_ascii_case(word))
 }
 
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
