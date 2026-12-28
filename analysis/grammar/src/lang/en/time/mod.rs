@@ -121,7 +121,7 @@ pub(crate) const TONIGHT: u8 = 1 << 5;
 /// Relation words that bound an extended timestamp, which
 /// [`crate::time::iso`] reads outside the chart: each phrase with the
 /// relation the chart's point rules and the query give it (#4730).
-/// `until`, `till` and `by` bound an instant as `before`, as
+/// `until`, `till`, `til` and `by` bound an instant as `before`, as
 /// [`range::b_before`] reads them before a point; `as late as` is the
 /// `until` bound an instant takes. A negation cue before a phrase
 /// leaves the timestamp unsigned.
@@ -137,6 +137,7 @@ pub(crate) static ISO_RELATIONS: &[(&[&str], turbo_analysis_layers::Relation)] =
     (&["since"], turbo_analysis_layers::Relation::Since),
     (&["until"], turbo_analysis_layers::Relation::Before),
     (&["till"], turbo_analysis_layers::Relation::Before),
+    (&["til"], turbo_analysis_layers::Relation::Before),
     (&["by"], turbo_analysis_layers::Relation::Before),
 ];
 
@@ -255,8 +256,8 @@ impl Grammar for EnglishTimes {
 
 /// Words that make a bare `may` a month: `in May`, `since May`.
 const MONTH_CUES: &[&str] = &[
-    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "thru", "early",
-    "late", "mid", "next", "last",
+    "in", "of", "since", "until", "till", "til", "from", "to", "by", "before", "after", "during", "through", "thru",
+    "early", "late", "mid", "next", "last",
 ];
 
 /// Words after which `this may` is a month: the end of a clause.

@@ -235,7 +235,7 @@ pub(super) fn is_exact_word(lower: &str) -> bool {
 pub(super) fn ends_in_limit(words: &[&str]) -> bool {
     matches!(
         words,
-        [.., "until" | "till" | "by" | "hasta" | "máximo" | "maximo" | "mínimo" | "minimo"]
+        [.., "until" | "till" | "til" | "by" | "hasta" | "máximo" | "maximo" | "mínimo" | "minimo"]
             | [.., "between" | "entre" | "tussen"]
             | [.., "tot" | "uiterlijk"]
             | [.., "op", "zijn", "minst" | "hoogst"]
