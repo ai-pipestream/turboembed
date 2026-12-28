@@ -114,29 +114,41 @@ fn in_credit(text: &str, starts: &[u32], ends: &[u32], i: usize, mut non_place: 
             || with_lowercase(word, |w| {
                 matches!(
                     w,
-                    "inside"
-                        | "outside"
-                        | "around"
-                        | "within"
+                    "above"
+                        | "aboard"
                         | "across"
-                        | "via"
-                        | "toward"
-                        | "towards"
-                        | "throughout"
+                        | "against"
                         | "along"
                         | "alongside"
-                        | "beyond"
-                        | "beside"
-                        | "opposite"
+                        | "amid"
+                        | "amidst"
+                        | "among"
+                        | "amongst"
+                        | "around"
+                        | "astride"
+                        | "atop"
                         | "behind"
-                        | "above"
                         | "below"
                         | "beneath"
-                        | "underneath"
-                        | "among"
-                        | "against"
+                        | "beside"
+                        | "beyond"
+                        | "inside"
+                        | "nearby"
                         | "off"
+                        | "onto"
+                        | "opposite"
+                        | "outside"
                         | "past"
+                        | "round"
+                        | "surrounding"
+                        | "throughout"
+                        | "toward"
+                        | "towards"
+                        | "underneath"
+                        | "upon"
+                        | "via"
+                        | "within"
+                        | "without"
                 )
             })
         {
@@ -160,7 +172,7 @@ impl<G: Gazetteer> GazetteerCandidateAnnotator<G> {
         let min_lowercase_population = 50_000u64;
         let h = turbo_analysis::Fnv1a::new()
             .str(std::any::type_name::<G>())
-            .str("author-credits-v5")
+            .str("author-credits-v6")
             .u64(min_lowercase_population)
             .u64(gazetteer.fingerprint())
             .finish();

@@ -149,3 +149,52 @@ fn articles_follow_each_credit_join() {
         }
     }
 }
+
+#[test]
+fn spatial_prepositions_end_a_credit_in_any_case() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for cue in [
+        "nearby",
+        "round",
+        "onto",
+        "upon",
+        "without",
+        "surrounding",
+        "aboard",
+        "amid",
+        "amidst",
+        "amongst",
+        "astride",
+        "atop",
+    ] {
+        let mut chars = cue.chars();
+        let cap = format!("{}{}", chars.next().unwrap().to_uppercase(), chars.as_str());
+        let up = cue.to_uppercase();
+        for word in [cue, cap.as_str(), up.as_str()] {
+            for city in ["London", "Paris"] {
+                let text = format!("books by Alice {word} {city}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                assert_eq!(plan.filters.len(), 1, "{text}");
+                assert_eq!(plain.filters.len(), 1, "{text}");
+                let StructuredFilterPayload::Place { raw, .. } = &plan.filters[0].payload else {
+                    panic!("{text}: expected place, got {:?}", plan.filters[0])
+                };
+                assert_eq!(raw.canonical_name.as_str(), city, "{text}");
+                assert_eq!(&text[plan.filters[0].value_span.range()], city);
+                assert_eq!(plain.filters[0].surface, city);
+                assert!(plan.free_text.contains("Alice"), "{text}");
+            }
+        }
+    }
+    let text = "books by Alice Nearby New York under 20 dollars";
+    let plan = query.analyze(text).unwrap();
+    let plain = profile.analyze(text).unwrap();
+    assert_eq!(plan.filters.len(), 2, "{text}");
+    assert_eq!(plain.filters.len(), 2, "{text}");
+    let StructuredFilterPayload::Place { raw, .. } = &plan.filters[0].payload else { panic!("{text}") };
+    assert_eq!(raw.canonical_name.as_str(), "New York", "{text}");
+    assert_eq!(&text[plan.filters[0].value_span.range()], "New York");
+    assert!(plan.free_text.contains("Alice"), "{text}");
+}
