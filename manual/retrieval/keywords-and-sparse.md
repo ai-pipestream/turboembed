@@ -129,6 +129,10 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --model bundle=opensearch-neural-sparse-encoding-v1,device=cpu,sessions=1
 ```
 
+When you see `turbo-kserve: ready`, open
+`http://127.0.0.1:8080/learn/retrieval/keywords-and-sparse`
+and click **Run** under “What would you put in an index?” to try the sparse model.
+
 ## Optional: run it from a terminal
 
 ```sh
