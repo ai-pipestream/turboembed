@@ -85,3 +85,7 @@ pub(in crate::lang) use named::{
 
 mod rules;
 pub(super) use rules::RULES;
+
+fn range_connector(word: &str) -> bool {
+    matches!(word, "to" | "-" | "–" | "~" | "through" | "thru" | "till" | "til" | "until" | "and")
+}

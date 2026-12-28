@@ -42,6 +42,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     // Days.
     rr("date_md", DATE, &[node(MD)], b_same),
     rr("date_wd", DATE, &[node(WD)], b_same),
+    rr("date_the_wd", DATE, &[word("the"), node(DATE)], weekdays::b_article_wd),
+    rr("date_a_wd", DATE, &[word("a"), node(DATE)], weekdays::b_article_wd),
     rr("date_dom", DATE, &[node(DOM)], b_same),
     rr("date_md_year", DATE, &[node(MD), opt_word(","), opt_word("of"), opt_word("in"), node(YEAR)], b_md_year),
     rr("date_mdy_slash", DATE, &[node(DIG), glued_word("/"), glued(DIG), glued_word("/"), glued(DIG)], |v, c| {
@@ -133,6 +135,47 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     ),
     rr("date_last_weekday", DATE, &[word("last"), node(WEEKDAY), word("of"), node(MONTHD)], b_last_weekday),
     rr("date_last_weekday_rel", DATE, &[word("last"), node(WEEKDAY), word("of"), node(PERIOD)], b_last_weekday),
+    // "First Monday in June" and "first Monday of June" name the same day.
+    rr("date_nth_weekday_in", DATE, &[node(ORD), node(WEEKDAY), word("in"), node(MONTHD)], b_nth_weekday),
+    rr(
+        "date_the_nth_weekday_in",
+        DATE,
+        &[word("the"), node(ORD), node(WEEKDAY), word("in"), node(MONTHD)],
+        b_nth_weekday,
+    ),
+    rr("date_last_weekday_in", DATE, &[word("last"), node(WEEKDAY), word("in"), node(MONTHD)], b_last_weekday),
+    rr(
+        "date_the_last_weekday_of",
+        DATE,
+        &[word("the"), word("last"), node(WEEKDAY), word("of"), node(MONTHD)],
+        b_last_weekday,
+    ),
+    rr(
+        "date_the_last_weekday_in",
+        DATE,
+        &[word("the"), word("last"), node(WEEKDAY), word("in"), node(MONTHD)],
+        b_last_weekday,
+    ),
+    rr("date_nth_weekday_in_rel", DATE, &[node(ORD), node(WEEKDAY), word("in"), node(PERIOD)], b_nth_weekday),
+    rr(
+        "date_the_nth_weekday_in_rel",
+        DATE,
+        &[word("the"), node(ORD), node(WEEKDAY), word("in"), node(PERIOD)],
+        b_nth_weekday,
+    ),
+    rr("date_last_weekday_in_rel", DATE, &[word("last"), node(WEEKDAY), word("in"), node(PERIOD)], b_last_weekday),
+    rr(
+        "date_the_last_weekday_of_rel",
+        DATE,
+        &[word("the"), word("last"), node(WEEKDAY), word("of"), node(PERIOD)],
+        b_last_weekday,
+    ),
+    rr(
+        "date_the_last_weekday_in_rel",
+        DATE,
+        &[word("the"), word("last"), node(WEEKDAY), word("in"), node(PERIOD)],
+        b_last_weekday,
+    ),
     rr(
         "date_nth_week_weekday",
         DATE,
