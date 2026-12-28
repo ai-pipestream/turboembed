@@ -515,3 +515,72 @@ fn confirmation_caps_the_alternative_before_decoding_and_respects_kept_spans() {
     let kept = Candidate { start: 0, end: 2, label: 0, logit: 3.0, score: 1.0 / (1.0 + (-3.0_f32).exp()) };
     assert_eq!(rescore(vec![prior, kept.clone()]), [Candidate { start: 4, end: 6, ..kept }]);
 }
+
+#[test]
+fn calendar_prompt_does_not_repack_an_unrelated_large_token() {
+    let large = "\u{a0}x".repeat(11);
+    let doc = document(&[&large, "met", "before", "Ada"], None);
+    let view = doc.get::<View>().unwrap();
+    let tokens = doc.get::<Tokens>().unwrap();
+    let schema = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.0, Decode::Nested)
+        .unwrap()
+        .with_token_windows(true);
+    let model = boundaries::model_with_sequence(32);
+    let plain = GlinerAnnotator::new(model.clone(), schema.clone());
+    let checked = GlinerAnnotator::new(model, schema.with_english_mention_verification(true).unwrap());
+    let (all, _) = plain.annotate((view, tokens, None)).unwrap();
+    assert!(all.tokens.iter().any(|t| t.start.get() == 3));
+    let (verified, _) = checked.annotate((view, tokens, None)).unwrap();
+    assert!(verified.tokens.iter().any(|t| t.start.get() == 0));
+
+    // A challenged name that cannot fit even alone must give a real
+    // size error, never an unverified vote or a silent withdrawal.
+    let doc = document(&["before", &large], None);
+    let input = (doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap(), None);
+    assert!(plain.annotate(input).is_ok());
+    assert!(matches!(checked.annotate(input), Err(turbo_analysis::Error::OverLimit { max: 32, got: 34, .. })));
+}
+
+#[test]
+fn calendar_checks_the_whole_name_when_the_longer_prompt_moves_a_boundary() {
+    let words = ["before", "Ada", "Lovelace"];
+    let doc = document(&words, None);
+    let view = doc.get::<View>().unwrap();
+    let tokens = doc.get::<Tokens>().unwrap();
+    let schema = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.0, Decode::Nested)
+        .unwrap()
+        .with_token_windows(true);
+    let run = |size, verify| {
+        let encoder = turbo::deberta::Encoder::from_safetensors(
+            turbo::deberta::Config {
+                heads: 4,
+                intermediate: 64,
+                vocabulary: 30522,
+                max_sequence: size,
+                max_relative_positions: 512,
+                ..ec()
+            },
+            include_bytes!("../../../testdata/tiny-deberta-bundle/weights/model.safetensors"),
+        )
+        .unwrap();
+        let model = Model::new(
+            encoder,
+            Config { entity_token: 30000, separator_token: 30001, cls_token: 101, eos_token: 102, ..config() },
+            include_bytes!("../tests/fixtures/heads.safetensors"),
+            include_bytes!("../../../testdata/sentencepiece/unigram-identity.model"),
+            boundaries::model().identity().clone(),
+        )
+        .unwrap();
+        let a = GlinerAnnotator::new(
+            std::sync::Arc::new(model),
+            schema.clone().with_english_mention_verification(verify).unwrap(),
+        );
+        let (e, _) = a.annotate((view, tokens, None)).unwrap();
+        e.tokens.iter().enumerate().find_map(|(i, t)| {
+            (t.start.get() == 1 && t.end.get() == 3 && e.kinds.label(e.kind[i]) == "person").then_some(e.score[i])
+        })
+    };
+    let original = run(25, false).expect("primary name");
+    assert_eq!(run(29, true), Some(original));
+    assert_eq!(run(25, true), Some(original));
+}

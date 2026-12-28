@@ -3,7 +3,8 @@
 use crate::{
     Candidate, ExtractionSchema, GlinerAnnotator, Model,
     heads::Work,
-    window::{Refusal, pack_windows},
+    packing::Packer,
+    window::{Refusal, Window, pack_windows},
 };
 use std::collections::BTreeSet;
 use turbo_analysis::{Annotator, Error, View};
@@ -50,6 +51,7 @@ pub(super) fn verify(
     primary: &ExtractionSchema,
     view: &View,
     tokens: &Tokens,
+    primary_windows: &[Window],
     work: &mut Work,
     mentions: &mut Vec<Candidate>,
 ) -> Result<(), Error> {
@@ -73,6 +75,11 @@ pub(super) fn verify(
             continue;
         }
         let challenge = check.schema(primary).map_err(|e| GlinerAnnotator::refused(Refusal::Other(e)))?;
+        if check == Check::Calendar {
+            let targets = mentions.iter().enumerate().filter(|(i, _)| checks[*i] == Some(check));
+            verify_calendar(model, &challenge, primary_windows, targets, work, &mut keep)?;
+            continue;
+        }
         let windows = pack_windows(model, &challenge, view, tokens, None).map_err(GlinerAnnotator::refused)?;
         let mut selected = vec![false; windows.len()];
         for (c, _) in mentions.iter().zip(&checks).filter(|(_, k)| **k == Some(check)) {
@@ -92,6 +99,76 @@ pub(super) fn verify(
     }
     let mut keep = keep.into_iter();
     mentions.retain(|_| keep.next() == Some(true));
+    Ok(())
+}
+
+/// Adding "date" leaves less room for text. Reuse the primary token pieces,
+/// keeping each challenged name whole and its cue when it fits. A token
+/// elsewhere in the document need not fit the longer prompt.
+fn verify_calendar<'a>(
+    model: &Model,
+    challenge: &ExtractionSchema,
+    windows: &[Window],
+    targets: impl Iterator<Item = (usize, &'a Candidate)>,
+    work: &mut Work,
+    keep: &mut [bool],
+) -> Result<(), Error> {
+    let max = model.encoder_config().max_sequence;
+    let prefix =
+        Packer::new(&model.tokenizer).prefix(model.config(), max, challenge).map_err(GlinerAnnotator::refused)?;
+    let budget = max - prefix.ids.len() - 1;
+    let mut pieces = Vec::new();
+    for w in windows {
+        let p = &w.packed;
+        for (i, &start) in p.words.iter().enumerate() {
+            let end = p.words.get(i + 1).copied().unwrap_or(p.ids.len() - 1);
+            pieces.push(&p.ids[start..end]);
+        }
+    }
+    let mut targets: Vec<_> = targets.collect();
+    targets.sort_unstable_by_key(|(_, c)| (c.start, std::cmp::Reverse(c.end)));
+    let mut current = 0..0;
+    let mut confirmed = BTreeSet::new();
+    for (i, c) in targets {
+        let mut used: usize = pieces[c.start..c.end].iter().map(|p| p.len()).sum();
+        // A shorter nested name may leave room for its cue even when
+        // the longer name at this position used the entire budget.
+        let missing_cue = c.start == current.start && used + pieces[c.start - 1].len() <= budget;
+        if missing_cue || c.end > current.end {
+            if used > budget {
+                return Err(GlinerAnnotator::refused(Refusal::Sequence { max, got: prefix.ids.len() + used + 1 }));
+            }
+            current = c.start..c.end;
+            // Take the immediately preceding cue first, then fill the window
+            // with nearby context. Never step over a token that does not fit.
+            while current.len() < crate::schema::MAX_TOKENS {
+                let before = current.start.checked_sub(1).filter(|&j| used + pieces[j].len() <= budget);
+                let after = pieces.get(current.end).filter(|p| used + p.len() <= budget);
+                if let Some(j) = before.filter(|_| after.is_none() || c.start - current.start <= current.end - c.end) {
+                    current.start = j;
+                    used += pieces[j].len();
+                } else if let Some(p) = after {
+                    current.end += 1;
+                    used += p.len();
+                } else {
+                    break;
+                }
+            }
+            let mut packed = prefix.clone();
+            for word in &pieces[current.clone()] {
+                packed.words.push(packed.ids.len());
+                packed.ids.extend_from_slice(word);
+            }
+            packed.ids.push(model.config().eos_token);
+            let window = Window { tokens: current.clone(), packed };
+            confirmed.clear();
+            let votes = crate::output::predict(model, challenge, &[window], work, None)
+                .map_err(|f| f.into_error(GlinerAnnotator::ID))?;
+            confirmed.extend(votes.into_iter().map(|v| (v.start, v.end, v.label)));
+        }
+        // The calendar prompt appends one label, retaining the primary indices.
+        keep[i] = confirmed.contains(&(c.start, c.end, c.label));
+    }
     Ok(())
 }
 

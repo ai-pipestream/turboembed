@@ -312,7 +312,7 @@ impl BatchDriver for DebertaBatch<'_, '_> {
         let mut mentions = decode_windows(self.model, schema, &windows, scores, &mut self.work)
             .map_err(|detail| self.score_error(detail))?;
         if schema.verify_english_mentions {
-            crate::english_verify::verify(self.model, schema, view, tokens, &mut self.work, &mut mentions)?;
+            crate::english_verify::verify(self.model, schema, view, tokens, &windows, &mut self.work, &mut mentions)?;
         }
         let (mut entities, mut decisions) = self.annotator.empty_outputs(view);
         append(tokens, 0, mentions, &mut entities, &mut decisions);
