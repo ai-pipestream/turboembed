@@ -86,7 +86,11 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
 ```
 
 The [loading lesson](../start/loading-models.md) explains
-the switches. Open this lesson on that workbench.
+the switches.
+
+When you see `turbo-kserve: ready`, open
+`http://127.0.0.1:8080/learn/models/bundles-zoo-licences`
+and click **Run** to read the catalog.
 
 ## Install a copy from the zoo
 
