@@ -501,7 +501,19 @@ pub(crate) fn has_grammar_trigger(text: &str, tokens: &turbo_analysis_layers::To
     let mut prev_article = false;
     for (idx, (&s, &e)) in starts.iter().zip(ends).enumerate() {
         if let Some(tok) = text.get(s as usize..e as usize) {
-            if tok.len() > 9 || !tok.chars().any(char::is_alphabetic) {
+            // The tokenizer keeps A40 together in $A40. Only a suffix
+            // after the digits (as in $A40k) can be a glued unit here.
+            let (tok, too_long) = if s > 0
+                && text.as_bytes()[s as usize - 1] == b'$'
+                && let Some((len, _)) = turbo_numeric::money::dollar_prefix(&text[s as usize - 1..])
+            {
+                let amount = tok.get(len - 1..).unwrap_or(tok);
+                // Count each decimal digit once, including fullwidth digits.
+                (amount, amount.chars().take(10).count() > 9)
+            } else {
+                (tok, tok.len() > 9)
+            };
+            if too_long || !tok.chars().any(char::is_alphabetic) {
                 prev_rel = false;
                 prev_article = false;
                 continue;

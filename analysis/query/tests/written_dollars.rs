@@ -28,6 +28,10 @@ fn written_dollars_are_one_price_filter() {
         ("minus $A０ and a half", "AUD", -0.5),
         ("minus $A１,２００ and a half", "AUD", -1200.5),
         ("minus Cdn$١,٢٠٠ and a half", "CAD", -1200.5),
+        ("minus $A1 200．55", "AUD", -1200.55),
+        ("minus $A１，２００．５０", "AUD", -1200.50),
+        ("minus $A40.00 and ５０ cents", "AUD", -40.5),
+        ("$US１００k", "USD", 100_000.0),
         ("minus $A４０k", "AUD", -40_000.0),
         ("negative CDN$٤٠", "CAD", -40.0),
         ("$A４０ and a half", "AUD", 40.5),
@@ -346,7 +350,14 @@ fn counts_years_and_signs_stay_on_their_own_side_of_a_price() {
 fn an_invalid_mixed_numeral_leaves_the_other_prices_alone() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
-    for text in ["$US10 and $A1,２00 and CAD 20", "$US10 and $A40.５０ per hour and CAD 20"] {
+    for text in [
+        "$US10 and $A1,234,56 and CAD 20",
+        "$US10 and minus $A1\u{2009}200'34 and CAD 20",
+        "$US10 and minus $A1 200．５５ and CAD 20",
+        "$US10 and minus $A40.00 and 5０ cents and CAD 20",
+        "$US10 and $A1,２00 and CAD 20",
+        "$US10 and $A40.５０ per hour and CAD 20",
+    ] {
         let plan = query.analyze(text).unwrap();
         let plain = profile.analyze(text).unwrap();
         let surfaces: Vec<_> = plan
@@ -390,4 +401,85 @@ fn a_following_count_is_separate_from_a_decimal_price_or_another_unit() {
             "{text}"
         );
     }
+}
+
+#[test]
+fn regional_letters_do_not_turn_following_counts_into_cents_or_thousands() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (price, iso, amount, count) in [
+        ("$A40", "AUD", 40.0, "2"),
+        ("$A40", "AUD", 40.0, "50"),
+        ("$US40", "USD", 40.0, "2"),
+        ("$US100", "USD", 100.0, "200"),
+        ("$US１００", "USD", 100.0, "２００"),
+        ("US$40", "USD", 40.0, "2"),
+        ("A$40", "AUD", 40.0, "2"),
+        ("CDN$40", "CAD", 40.0, "2"),
+    ] {
+        let text = format!("tickets {price} {count}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters.len(), 1, "{text}");
+        assert_eq!(plain.filters.len(), 1, "{text}");
+        let f = &plan.filters[0];
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &f.payload else { panic!("{text}") };
+        assert_eq!(&text[f.value_span.range()], price, "{text}");
+        assert_eq!((raw.currency.as_str(), *amount_f64), (iso, amount), "{text}");
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()));
+        assert_eq!(plain.filters[0].surface, price);
+        assert_eq!(plan.free_text, format!("tickets {count}"), "{text}");
+        assert_eq!(plain.free_text, plan.free_text);
+    }
+}
+
+#[test]
+fn malformed_prices_do_not_leave_unsigned_or_partial_filters() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    let mut bad = vec![];
+    for price in [
+        "$A1,234,56",
+        "$A1.2.3",
+        "minus $A1.2.3",
+        "minus CDN$1,234,56",
+        "$A1 200．55",
+        "$A1\u{2009}23",
+        "$A1\u{2009}2345",
+        "$US1,23",
+        "$A5,50",
+        "minus $A1\u{2009}200'34",
+        "minus CDN$1\u{2009}200'34",
+        "minus $A1\u{2009}200\u{66c}300",
+        "minus $A1\u{a0}200’300",
+        "minus $A1\u{202f}200\u{66c}300",
+        "minus $A١\u{2009}٢٠٠\u{66c}٣٠٠",
+        "minus $A１\u{2009}２００，３００",
+        "minus $A1\u{2009}200'300",
+        "minus $A1 200'34",
+        "minus $A1 200．５５",
+        "minus CDN$1 200．５５",
+        "minus $US1 200 000．５５",
+        "minus $A40.00 and 5０ cents",
+        "minus $A40.0 and 5０ cents",
+        "minus $A40.00 5０ cents",
+        "minus CDN$40.00 and 5０ cents",
+        "minus $US40.00 and 5０ cents",
+        "minus $A４０.００ and 5０ cents",
+        "minus $A40 and 5.０ cents",
+        "minus $A40 5.０ cents",
+        "minus CDN$40 and 5.０ cents",
+        "minus $US40 and 5,０0 cents",
+        "minus $A４０ and 5.０ cents",
+    ] {
+        let text = format!("jobs under {price}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        let one = plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Money { .. }));
+        let two = plain.filters.iter().any(|f| matches!(f.kind, FilterKind::Money(_)));
+        if one || two {
+            bad.push((price, one, two));
+        }
+    }
+    assert!(bad.is_empty(), "unexpected money (price, one-pass, profile): {bad:?}");
 }

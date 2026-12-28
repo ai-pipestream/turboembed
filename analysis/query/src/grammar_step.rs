@@ -217,9 +217,11 @@ fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
     let mut origin = Vec::with_capacity(text.len() + 1);
     let mut price = usize::MAX;
     let mut grouped = false;
+    let mut spaced = false;
     for (at, mut c) in text.char_indices() {
         if c == '$' {
             grouped = false;
+            spaced = false;
             price = at + turbo_numeric::money::dollar_prefix(&text[at..]).map_or(1, |m| m.0);
             if let Some(space) = text[price..].chars().next().filter(|c| c.is_whitespace()) {
                 price += space.len_utf8();
@@ -229,7 +231,10 @@ fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
             if digit(c) {
                 price = next;
             } else if text[next..].starts_with(digit) && text[..at].ends_with(digit) {
-                if let Some(mark) = price_separator(c) {
+                // A second grouping style cannot become a decimal comma
+                // after a space group, as in 1 200'34.
+                spaced |= space_group(c, &text[next..]);
+                if let Some(mark) = price_separator(c).filter(|&mark| !spaced || mark != ',') {
                     grouped |= mark == ',';
                     c = mark;
                 } else if grouped && c == ',' {
@@ -301,19 +306,25 @@ fn invalid_group(src: &str, span: Span) -> bool {
     for (i, c) in text.char_indices() {
         let next = i + c.len_utf8();
         if !digit(c) {
-            if (!matches!(c, ',' | '.') && price_separator(c).is_none()) || !text[next..].starts_with(digit) {
+            let grouping_space = matches!(c, '\u{a0}' | '\u{2009}' | '\u{202f}');
+            let separator = grouping_space || price_separator(c).is_some();
+            if (!matches!(c, ',' | '.') && !separator) || !text[next..].starts_with(digit) {
                 break;
             }
-            special |= price_separator(c).is_some();
+            special |= separator;
         }
         end = next;
     }
+    // Even ordinary punctuation can leave a truncated grammar match
+    // (for example, a price of one in "minus $A1.2.3").
+    if at + end > span.end as usize {
+        return true;
+    }
     special
-        && (at + end > span.end as usize
-            || [NumberNotation::LatinUs, NumberNotation::LatinEu].iter().all(|&style| {
-                turbo_numeric::scan::parse(&text[..end], 0, false, style, &mut String::new())
-                    .is_none_or(|n| n.numeral_end != end)
-            }))
+        && [NumberNotation::LatinUs, NumberNotation::LatinEu].iter().all(|&style| {
+            turbo_numeric::scan::parse(&text[..end], 0, false, style, &mut String::new())
+                .is_none_or(|n| n.numeral_end != end)
+        })
 }
 
 /// "and" before the cents is optional. A longer word like
@@ -327,7 +338,13 @@ fn mixed_minor(tail: &str) -> bool {
     if word(rest, "and") {
         rest = rest[3..].trim_start();
     }
-    let after = rest.trim_start_matches(digit);
+    let mut after = rest.trim_start_matches(digit);
+    if after.len() < rest.len()
+        && let Some(frac) = after.strip_prefix(['.', ',', '．', '\u{66b}'])
+        && frac.starts_with(digit)
+    {
+        after = frac.trim_start_matches(digit);
+    }
     let unit = after.trim_start();
     (word(unit, "cent") || word(unit, "cents")) && mixed_numeral(&rest[..rest.len() - after.len()])
 }
@@ -355,8 +372,11 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
             use turbo_analysis_layers::NumberNotation;
             return mixed_minor(tail)
                 && [NumberNotation::LatinUs, NumberNotation::LatinEu].iter().any(|&style| {
-                    turbo_numeric::scan::parse(lead, 0, false, style, &mut String::new())
-                        .is_some_and(|n| n.numeral_end == lead.len() && n.scale == 0)
+                    // 40.00 can take cents just as 40 can.
+                    let mut digits = String::new();
+                    turbo_numeric::scan::parse(lead, 0, false, style, &mut digits).is_some_and(|n| {
+                        n.numeral_end == lead.len() && digits.bytes().rev().take(n.scale as usize).all(|b| b == b'0')
+                    })
                 });
         }
         if lead.chars().count() <= 3 {
@@ -370,7 +390,13 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
                 end = src.len() - group.trim_start_matches(digit).len();
             }
             if end > span.end as usize {
-                if let Some(frac) = src[end..].strip_prefix(['.', ',', '\u{66b}']) {
+                if let Some(mark) = src[end..].chars().next()
+                    && price_separator(mark).is_some()
+                    && src[end + mark.len_utf8()..].starts_with(digit)
+                {
+                    return true;
+                }
+                if let Some(frac) = src[end..].strip_prefix(['.', ',']) {
                     end = src.len() - frac.trim_start_matches(digit).len();
                 }
                 if mixed_numeral(&src[span.start as usize..end]) {
@@ -385,7 +411,8 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
     }
     let digits = &tail[mark.len_utf8()..];
     let after = digits.trim_start_matches(digit);
-    after.len() < digits.len() && mixed_numeral(&src[span.start as usize..src.len() - after.len()])
+    after.len() < digits.len()
+        && (price_separator(mark).is_some() || mixed_numeral(&src[span.start as usize..src.len() - after.len()]))
 }
 
 /// Merge dollar amounts written with non-ASCII digits in source order.
