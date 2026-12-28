@@ -6,6 +6,8 @@ fn written_dollars_are_one_price_filter() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for (surface, iso, value) in [
+        ("minus $A0.00 and 50 cents", "AUD", -0.5),
+        ("$A1 23 cents", "AUD", 1.23),
         ("minus $A４０", "AUD", -40.0),
         ("minus $A1'234.56", "AUD", -1234.56),
         ("minus $A1'234,56", "AUD", -1234.56),
@@ -482,4 +484,62 @@ fn malformed_prices_do_not_leave_unsigned_or_partial_filters() {
         }
     }
     assert!(bad.is_empty(), "unexpected money (price, one-pass, profile): {bad:?}");
+}
+
+#[test]
+fn negated_zero_never_makes_a_following_count_positive_cents() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (price, iso, count) in [
+        ("minus $A0", "AUD", "2"),
+        ("minus $US0", "USD", "50"),
+        ("minus $A0.00", "AUD", "2"),
+        ("negative $MX0.0", "MXN", "2"),
+        ("minus $A０", "AUD", "５０"),
+    ] {
+        let text = format!("jobs under {price} {count}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters.len(), 1, "{text}");
+        assert_eq!(plain.filters.len(), 1, "{text}");
+        let f = &plan.filters[0];
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &f.payload else { panic!("{text}") };
+        assert_eq!((raw.currency.as_str(), *amount_f64), (iso, 0.0), "{text}");
+        assert_eq!(&text[f.value_span.range()], price, "{text}");
+        assert_eq!(f.comparison, QueryComparisonOp::Lt);
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()));
+        assert_eq!(plain.filters[0].surface, price);
+        assert_eq!(plan.free_text, format!("jobs {count}"), "{text}");
+        assert_eq!(plain.free_text, plan.free_text);
+    }
+}
+
+#[test]
+fn a_separate_cent_price_does_not_turn_an_intervening_count_into_cents() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (price, value, count) in [("$A1", 1.0, "23"), ("minus $A1", -1.0, "23"), ("$A１", 1.0, "２３")] {
+        for neighbors in [false, true] {
+            let core = format!("jobs under {price} {count} and 50 cents");
+            let text = if neighbors { format!("$US10 and {core} and CAD 20") } else { core };
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let mut expected = vec![(price, "AUD", value), ("50 cents", "USD", 0.5)];
+            if neighbors {
+                expected.insert(0, ("$US10", "USD", 10.0));
+                expected.push(("CAD 20", "CAD", 20.0));
+            }
+            assert_eq!(plan.filters.len(), expected.len(), "{text}: {:?}", plan.filters);
+            assert_eq!(plain.filters.len(), expected.len(), "{text}");
+            for ((f, other), (surface, iso, amount)) in plan.filters.iter().zip(&plain.filters).zip(expected) {
+                let StructuredFilterPayload::Money { raw, amount_f64, .. } = &f.payload else { panic!("{text}") };
+                assert_eq!((raw.currency.as_str(), *amount_f64), (iso, amount), "{text}");
+                assert_eq!(&text[f.value_span.range()], surface, "{text}");
+                assert_eq!(other.kind, FilterKind::Money(raw.clone()));
+                assert_eq!(other.surface, surface);
+            }
+            assert_eq!(plan.free_text, format!("jobs {count}"), "{text}");
+            assert_eq!(plain.free_text, plan.free_text);
+        }
+    }
 }
