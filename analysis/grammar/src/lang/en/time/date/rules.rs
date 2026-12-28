@@ -42,25 +42,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     // Days.
     rr("date_md", DATE, &[node(MD)], b_same),
     rr("date_wd", DATE, &[node(WD)], b_same),
-    // Take the whole date, including the month and day in "the Monday,
-    // August 10". A weekday must start it. "This Monday" already has a
-    // determiner and "the sun" names no weekday.
-    rr("date_the_wd", DATE, &[word("the"), node(DATE)], |v, c| {
-        if !c.joins_previous(c.start) || !weekdays::weekday_article(c, c.before()?) {
-            return None;
-        }
-        let wd = Ctx { start: c.start + 1, ..*c };
-        if matches!(date_of(c, &v[0]), Some(DateSpec::Cal { month: 1.., day: 1.., .. })) {
-            // A month and day disambiguate "Sun, August 16".
-            c.nodes_at(wd.start, WEEKDAY).next()?;
-        } else {
-            if c.word(wd.start) == "this" || super::super::starts_ambiguous(&wd, WEEKDAY) {
-                return None;
-            }
-            c.nodes_at(wd.start, WD).find(|n| n.end as usize == c.end && n.value == v[0])?;
-        }
-        b_same(v, c)
-    }),
+    rr("date_the_wd", DATE, &[word("the"), node(DATE)], weekdays::b_article_wd),
+    rr("date_a_wd", DATE, &[word("a"), node(DATE)], weekdays::b_article_wd),
     rr("date_dom", DATE, &[node(DOM)], b_same),
     rr("date_md_year", DATE, &[node(MD), opt_word(","), opt_word("of"), opt_word("in"), node(YEAR)], b_md_year),
     rr("date_mdy_slash", DATE, &[node(DIG), glued_word("/"), glued(DIG), glued_word("/"), glued(DIG)], |v, c| {

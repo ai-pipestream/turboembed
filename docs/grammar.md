@@ -274,9 +274,9 @@ the fingerprint; they say when a reading arrived.
 The rules follow the conventions of the Recognizers-Text specifications
 where they choose a reading:
 
-- With today 2026-07-14, `the day after Monday` and `the day after the
-  Monday` both name July 21. The article also stays with a weekday
-  counted within a month. The first Monday in June is June 7, 2027,
+- With today 2026-07-14, `the day after Monday`, `the day after a Monday`
+  and `the day after the Monday` all name July 21. The article stays with
+  a weekday counted within a month. The first Monday in June is June 7, 2027,
   so `the day after the first Monday in June` names June 8, as does
   `the day after the first Monday of June`.
   A date beside the weekday pins it down. `The day after the Monday
