@@ -482,8 +482,13 @@ where they choose a reading:
   are amounts).
 - In English, a number after a relation word and `the` is a length
   before any time unit, also an abbreviated one (`before the 2000 mins`,
-  `after the 1500 nights`, `since the 1500 secs`), and a year before any
-  other word (`before the 2012 summit`).
+  `after the 1500 nights`, `since the 1500 secs`). A currency code keeps
+  the amount in a query (`before the 2000 sek limit`). Three codes also
+  have common readings as words or initials. The year keeps its bound
+  in `since the 2020 TOP 10 list`, `after the 2021 STD report` and
+  `after the 2020 SIT exam`. A price noun on the same line makes these
+  codes currencies too (`before the 2000 TOP limit`, `after the 1500 SIT
+  fee`). An event keeps its year (`before the 2012 summit`).
 - Business-day shifts skip Saturdays and Sundays, and weekday amounts
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.
