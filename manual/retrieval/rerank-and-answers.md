@@ -105,6 +105,10 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --model name=answers,bundle=answers,device=cpu,sessions=1
 ```
 
+When you see `turbo-kserve: ready`, open
+`http://127.0.0.1:8080/learn/retrieval/rerank-and-answers`
+and click **Run** to see which passage answers the question.
+
 ## Optional: run it from a terminal
 
 ```sh
