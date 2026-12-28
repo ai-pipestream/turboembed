@@ -84,6 +84,10 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --model bundle=all-minilm-l6-v2,device=cpu,sessions=1
 ```
 
+When you see `turbo-kserve: ready`, open
+`http://127.0.0.1:8080/learn/chunking/single-pass-vectors`
+and click **Run** at the top of the lesson.
+
 ## Optional: run it from a terminal
 
 The [pooled program](../examples/pooled.rs) prints both columns.
