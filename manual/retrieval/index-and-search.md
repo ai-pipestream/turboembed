@@ -121,6 +121,10 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --workbench-allow /turbo.search.v1.TurboSearchService/DeleteCollection
 ```
 
+When you see `turbo-kserve: ready`, open
+`http://127.0.0.1:8080/learn/retrieval/index-and-search`
+and click **Run** to create the example index and search it.
+
 ## Optional: run it from a terminal
 
 ```sh
