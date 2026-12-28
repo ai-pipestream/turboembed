@@ -552,9 +552,27 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
 #[path = "clock_window/tests.rs"]
 mod tests;
 
+/// The last token omits the period in `p. m.` and the closing parenthesis
+/// in `Monday (August 10)`. Give the grammar the same punctuation it sees
+/// in the document, leaving a parenthesis around the whole query outside.
+pub(crate) fn closing_punctuation(text: &str, lo: usize, hi: usize, spanish: bool) -> usize {
+    let tail = &text[hi..];
+    if tail.starts_with('.') && meridiem_ends_at(text, hi) {
+        return hi + 1;
+    }
+    if !spanish
+        && let Some(rest) = tail.trim_start_matches([' ', '\t']).strip_prefix(')')
+        && let Some((_, inside)) = text[lo..hi].rsplit_once('(')
+        && !inside.contains(')')
+    {
+        return text.len() - rest.len();
+    }
+    hi
+}
+
 /// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
 /// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
-pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
+fn meridiem_ends_at(text: &str, at: usize) -> bool {
     let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
     head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
 }
