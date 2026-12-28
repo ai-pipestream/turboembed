@@ -16,7 +16,7 @@ use crate::extract::{ES_TIMES, NL_TIMES};
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::move_head::is_mas;
-use crate::one_pass_temporal::enrich_temporal;
+use crate::one_pass_temporal::{enrich_temporal, is_article_word};
 use crate::one_pass_types::QueryComparisonOp;
 
 /// The byte of `surface` its length starts at and what its head states,
@@ -124,17 +124,19 @@ pub(crate) fn restore_heads(doc: &Document, filters: &mut Vec<QueryFilter>) {
     }
 }
 
-/// Gives a length after `the` the relation word before the article (`after
-/// the 2000 mins`), as the one-pass plan reads it. The article makes the
-/// number a length and no year, and without its relation the query profile
-/// would ask for exactly 2000 minutes. A head that another value ends in
-/// stays that value's.
+/// Give a length after an article its comparison, as the one-pass plan
+/// does. "After the 2000 mins" and "hasta las 14 semanas" would otherwise
+/// ask for an exact length. A cue that ends another value stays with it.
 pub(crate) fn add_article_heads(doc: &Document, filters: &mut [QueryFilter]) {
     let src = doc.source();
-    let the = |f: &QueryFilter| src[..f.span.start as usize].trim_end_matches(same_line_gap_char).ends_with(['e', 'E']);
+    let article_end = |f: &QueryFilter| {
+        src[..f.span.start as usize]
+            .trim_end_matches(same_line_gap_char)
+            .ends_with(['e', 'E', 's', 'S', 'a', 'A', 'l', 'L'])
+    };
     let plain = |f: &QueryFilter| {
         matches!(&f.kind, FilterKind::Temporal(t)
-            if t.kind == TimeKind::Duration && t.modifier.relation == Relation::None && the(f))
+            if t.kind == TimeKind::Duration && t.modifier.relation == Relation::None && article_end(f))
     };
     if !filters.iter().any(plain) {
         return;
@@ -144,7 +146,7 @@ pub(crate) fn add_article_heads(doc: &Document, filters: &mut [QueryFilter]) {
         let f = &filters[i];
         let FilterKind::Temporal(t) = &f.kind else { continue };
         let article = prev_tokens(src, &toks, f.span.start).0;
-        if !plain(f) || !article.is_some_and(|(_, word)| word.eq_ignore_ascii_case("the")) {
+        if !plain(f) || !article.is_some_and(|(span, _)| is_article_word(src, span)) {
             continue;
         }
         let free = cue_start(src, &toks, filters, f.span);
