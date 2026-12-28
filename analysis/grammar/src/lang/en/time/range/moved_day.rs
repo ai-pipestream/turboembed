@@ -584,6 +584,7 @@ pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> 
 }
 
 pub(in crate::lang) fn b_more_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, c.start)?;
     shifted(c, v, true, true)
 }
 
@@ -591,8 +592,7 @@ pub(in crate::lang) fn b_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> 
     shifted(c, v, false, false)
 }
 
-/// `less than 3 hours after today`, `less-than 3 hours after today`; the
-/// word after a hyphen must touch it, as `past_cue_hyphen` enforces, so
+/// A hyphen must touch both words, as in `less-than 3 hours after today`.
 /// `less- than` is no cue.
 pub(in crate::lang) fn b_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     past_cue_hyphen(c, c.start)?;
