@@ -278,3 +278,31 @@ pub(in crate::lang) fn b_year_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
     emit_date(c, cal(full_year(&v[0])?, 0, 0, 0)?)
 }
+
+/// Either end of "from the Monday to the Friday" or "between the Monday
+/// and the Friday" can take an article. The chart fills from the right,
+/// so look up the earlier weekday in the lexicon.
+pub(super) fn weekday_article(c: &Ctx<'_>, before: usize) -> bool {
+    let cue = c.word(before);
+    if matches!(cue, "after" | "before" | "from") {
+        return true;
+    }
+    if cue == "between" {
+        return c.after().is_some_and(|i| c.joins_previous(i) && range_connector(c.word(i)));
+    }
+    if !range_connector(cue) || !c.joins_previous(before) {
+        return false;
+    }
+    let mut start = before - 1;
+    if !ENGLISH_TIMES.lexicon().lookup(c.word(start)).iter().any(|e| e.dim == WEEKDAY) {
+        return false;
+    }
+    // "Monday and the Friday show" has no range opener.
+    if cue != "and" {
+        return true;
+    }
+    if c.joins_previous(start) && c.word(start - 1) == "the" {
+        start -= 1;
+    }
+    c.joins_previous(start) && c.word(start - 1) == "between"
+}

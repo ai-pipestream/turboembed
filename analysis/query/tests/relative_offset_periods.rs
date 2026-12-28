@@ -263,3 +263,48 @@ fn a_weekday_with_this_keeps_its_own_article_out() {
     let [filter] = plan.filters.as_slice() else { panic!("{text}: {:?}", plan.filters) };
     assert_eq!(&text[filter.value_span.range()], "this Monday");
 }
+
+/// A range that starts with "from the Monday" still needs its other
+/// end. The article on either day does not change the range.
+#[test]
+fn weekday_articles_keep_both_ends_of_the_range() {
+    let grammar = TimeAnnotator::english();
+    for (head, join) in [("from", "to"), ("from", "through"), ("from", "until"), ("between", "and")] {
+        for monday in ["Monday", "the Monday"] {
+            for friday in ["Friday", "the Friday"] {
+                let text = format!("{head} {monday} {join} {friday}");
+                period(&text, &text, "2026-07-13T00:00", "2026-07-18T00:00", TimeGrain::Day, "");
+                let times = grammar.find(&text, ViewId::SOURCE, Some(DateTime::midnight(reference())));
+                let dates: Vec<_> = times
+                    .spans
+                    .iter()
+                    .map(|(ix, span)| {
+                        let time = times.get(ix);
+                        (&text[span.range()], time.start, time.end)
+                    })
+                    .collect();
+                assert_eq!(
+                    dates,
+                    [(text.as_str(), Some(local("2026-07-13T00:00")), Some(local("2026-07-17T00:00")))],
+                    "{text}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_conjunction_alone_does_not_open_a_weekday_range() {
+    let text = "Monday and the Friday show";
+    let times = TimeAnnotator::english().find(text, ViewId::SOURCE, Some(DateTime::midnight(reference())));
+    let surfaces: Vec<_> = times.spans.iter().map(|(_, span)| &text[span.range()]).collect();
+    assert_eq!(surfaces, ["Monday", "Friday"]);
+    period(
+        "between Monday and the sun rose",
+        "Monday",
+        "2026-07-20T00:00",
+        "2026-07-21T00:00",
+        TimeGrain::Day,
+        "sun rose",
+    );
+}

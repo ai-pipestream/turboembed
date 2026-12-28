@@ -279,6 +279,9 @@ where they choose a reading:
   counted within a month. The first Monday in June is June 7, 2027,
   so `the day after the first Monday in June` names June 8, as does
   `the day after the first Monday of June`.
+  A date beside the weekday pins it down. `The day after the Monday
+  (August 10)` names August 11. In a range, `from the Monday to the
+  Friday` covers July 13 through 17, just as `from Monday to Friday` does.
 - A clock with no `am` or `pm` reads in both halves of the day; the first
   is preferred. A weekday or a day of an unnamed year reads before and
   after the reference; the later reading is preferred. A decade without

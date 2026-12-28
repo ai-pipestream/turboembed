@@ -45,8 +45,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     // Take the whole date, including the month and day in "the Monday,
     // August 10". A weekday must start it. "This Monday" already has a
     // determiner and "the sun" names no weekday.
-    rr("date_the_moved_wd", DATE, &[word("the"), node(DATE)], |v, c| {
-        if !matches!(c.word(c.before()?), "after" | "before" | "from") || !c.joins_previous(c.start) {
+    rr("date_the_wd", DATE, &[word("the"), node(DATE)], |v, c| {
+        if !c.joins_previous(c.start) || !weekdays::weekday_article(c, c.before()?) {
             return None;
         }
         let wd = Ctx { start: c.start + 1, ..*c };
