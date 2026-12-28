@@ -164,6 +164,24 @@ test("the story plays by itself, Pause, Step, Back and the scrubber move it a fr
   });
 });
 
+test("a word printed smaller in the text leaves it without a jump", async () => {
+  await lesson({ width: 390, height: 844, reducedMotion: "no-preference" }, async (page, { english }) => {
+    // Give the text and the padded chips different type sizes, whatever the browser font.
+    await page.addStyleTag({ content: ".st-picture .st-text { font-size: 0.7rem }" });
+    await lineBoxes(english).fill("travels every day");
+    await run(english);
+    if ((await clockButton(english, "play").textContent()) === "Pause") await clockButton(english, "play").click();
+    await seek(english, 1);
+    const text = await letters(english, ".st-text .st-w:not(.st-stop)");
+    await setOff(english);
+    const leaving = await letters(english, ".st-row .st-chip");
+    assert.ok(far(leaving, text) < 1.5, `out of the smaller text: ${far(leaving, text)} px`);
+    await arrive(english);
+    const chips = await letters(english, ".st-row .st-chip");
+    assert.ok(chips.every((chip, i) => chip.high > text[i].high * 1.2), "the words grow on the way to their chips");
+  });
+});
+
 test("each word comes from where it was, its letters fall from where they stood, and the search lands on its cards", async () => {
   await lesson({ width: 1280, height: 1000, reducedMotion: "no-preference" }, async (_page, { english }) => {
     await lineBoxes(english).fill("travels every day");
