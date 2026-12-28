@@ -68,7 +68,7 @@ export type Pick =
 export interface Recipe<In extends Message = Message, Out extends Message = Message> {
   /** The method the block calls. */
   method: DescMethod;
-  /** Put Run before the inputs when the initial comparison wraps on a phone. */
+  /** Set to true to put Run before the inputs at every screen width. */
   lead?: boolean;
   /** Why the block cannot run against this server, or "" when it can. */
   off(settings: Settings, ctx: Context): string;
