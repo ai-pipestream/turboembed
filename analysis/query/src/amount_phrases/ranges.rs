@@ -173,7 +173,7 @@ impl AmountReader<'_> {
             let mut lows = Vec::new();
             if !scale.is_empty() {
                 let gap = if text[..text.len() - scale.len()].ends_with(gap_char) { " " } else { "" };
-                lows.extend(self.amount(&format!("{first_text}{gap}{scale}"))?);
+                lows.extend(self.amount(&format!("{first_text}{gap}{scale}"))?.filter(|low| !not_below(low, &high)));
             }
             lows.push(first.payload.clone());
             for payload in lows {
@@ -305,7 +305,7 @@ impl AmountReader<'_> {
     /// The number that ends at byte `end`: digits with their marks and a
     /// scale letter (`10`, `1.500`, `5k`), digits in groups of three (`1
     /// 000`), or number words (`five hundred`).
-    fn number_before(&self, end: u32) -> Option<Span> {
+    pub(super) fn number_before(&self, end: u32) -> Option<Span> {
         let run = |end: usize| {
             let head = self.src[..end].trim_end_matches(is_number_char);
             (head.len() < end && self.src[head.len()..].starts_with(char::is_numeric)).then_some(head.len())
@@ -453,7 +453,7 @@ fn with_unit_of(number: &str, amount: &str) -> Vec<String> {
     let rest = &amount[front.unwrap_or(0)..];
     let digits = if front.is_some() { number_len(rest) } else { 0 };
     let unit = without_half(&rest[digits..]);
-    if front_text.contains(is_dash) || unit.contains(char::is_numeric) {
+    if front_text.contains(is_dash) || unit.split(gap_char).any(|part| part.starts_with(char::is_numeric)) {
         return Vec::new();
     }
     let mut tails: Vec<&str> = Vec::new();
@@ -538,7 +538,10 @@ fn both(
 ) -> Option<StructuredFilterPayload> {
     use StructuredFilterPayload::{Money, Quantity};
     let finite = |end: &StructuredFilterPayload| match end {
-        Money { amount_f64: value, .. } | Quantity { si_value_f64: value, .. } => value.is_finite(),
+        Money { amount_f64: value, ecb_converted, .. } => {
+            value.is_finite() && ecb_converted.as_ref().is_none_or(|c| c.amount_f64.is_finite())
+        }
+        Quantity { si_value_f64: value, .. } => value.is_finite(),
         _ => false,
     };
     if !finite(&low) || !finite(&high) {

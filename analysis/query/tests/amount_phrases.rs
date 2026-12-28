@@ -394,3 +394,103 @@ fn an_amount_beyond_f64_ends_no_range() {
         assert!(plan.filters.iter().all(|f| f.comparison != Range), "{:?}", plan.filters);
     }
 }
+
+#[test]
+fn negated_within_of_keeps_the_distance_amount_exact() {
+    #[rustfmt::skip]
+    check(&[
+        ("en", "not within $5000 of the asking price", &[("$5000", Eq, "5000 USD")], "not within asking price"),
+        ("en", "not within 10 km of the airport", &[("10 km", Eq, "10 km")], "not within airport"),
+        ("en", "not within $5000", &[("not within $5000", Gt, "5000 USD")], ""),
+        ("en", "within $5000 of the asking price", &[("$5000", Eq, "5000 USD")], "within asking price"),
+    ]);
+}
+
+#[test]
+fn a_shared_scale_does_not_collapse_equal_ends_to_the_scaled_point() {
+    #[rustfmt::skip]
+    check(&[
+        ("en", "$1 to 1 million", &[("$1 to 1 million", Range, "1 USD..1000000 USD")], ""),
+        ("en", "from $1 to 1 million", &[("from $1 to 1 million", Range, "1 USD..1000000 USD")], ""),
+        ("en", "between $1 and 1 million", &[("between $1 and 1 million", Range, "1 USD..1000000 USD")], ""),
+        ("en", "$1-1k", &[("$1-1k", Range, "1 USD..1000 USD")], ""),
+        ("en", "$5-5k", &[("$5-5k", Range, "5 USD..5000 USD")], ""),
+        ("en", "$1 to $1 million", &[("$1 to $1 million", Range, "1 USD..1000000 USD")], ""),
+        ("en", "$1-$1k", &[("$1-$1k", Range, "1 USD..1000 USD")], ""),
+        ("en", "$5 to $10 million", &[("$5 to $10 million", Range, "5000000 USD..10000000 USD")], ""),
+        ("en", "$20-20/hour", &[("$20-20/hour", Range, "20 USD/h..20 USD/h")], ""),
+    ]);
+}
+
+#[test]
+fn exponent_unit_symbols_share_their_unit_across_a_range() {
+    #[rustfmt::skip]
+    check(&[
+        ("en", "apartments 50 to 80 m2", &[("50 to 80 m2", Range, "50 m²..80 m²")], "apartments"),
+        ("en", "apartments between 50 and 80 m²", &[("between 50 and 80 m²", Range, "50 m²..80 m²")], "apartments"),
+        ("en", "apartments 50-80 m2", &[("50-80 m2", Range, "50 m²..80 m²")], "apartments"),
+        ("en", "50 to 80 cm³", &[("50 to 80 cm³", Range, "50 cm³..80 cm³")], ""),
+        ("es", "pisos desde 50 hasta 80 m2", &[("desde 50 hasta 80 m2", Range, "50 m²..80 m²")], "pisos"),
+        ("nl", "woningen van 50 tot 80 m2", &[("van 50 tot 80 m2", Range, "50 m²..80 m²")], "woningen"),
+        ("de", "wohnungen von 50 bis 80 m2", &[("von 50 bis 80 m2", Range, "50 m²..80 m²")], "wohnungen"),
+        ("en", "apartments from 50 up to 80 m2", &[("from 50 up to 80 m2", Range, "50 m²..80 m²")], "apartments"),
+    ]);
+    let plan = analyzer("en").analyze("6 to 8 ft 2 in").unwrap();
+    assert!(plan.filters.iter().all(|f| f.comparison != Range), "{:?}", plan.filters);
+}
+
+#[test]
+fn a_rejected_range_joiner_after_an_upper_word_leaves_an_exact_value() {
+    #[rustfmt::skip]
+    check(&[
+        ("es", "desde $7000 hasta $5000", &[("$7000", Eq, "7000 USD"), ("$5000", Eq, "5000 USD")], ""),
+        ("nl", "van €7000 tot €5000", &[("€7000", Eq, "7000 EUR"), ("€5000", Eq, "5000 EUR")], ""),
+        ("de", "ab 25 kg bis 10 kg", &[("25 kg", Eq, "25 kg"), ("10 kg", Eq, "10 kg")], "ab"),
+        ("en", "from $7000 up to $5000", &[("$7000", Eq, "7000 USD"), ("$5000", Eq, "5000 USD")], "up to"),
+        ("es", "desde 25 hasta 10 kg", &[("10 kg", Eq, "10 kg")], "25"),
+        ("es", "desde 7000 hasta 5000 euros", &[("5000 euros", Eq, "5000 EUR")], "7000"),
+        ("nl", "van 25 tot 10 kg", &[("10 kg", Eq, "10 kg")], "25"),
+        ("de", "von 25 bis 10 kg", &[("10 kg", Eq, "10 kg")], "25"),
+        ("en", "from 25 up to 10 kg", &[("10 kg", Eq, "10 kg")], "25 up to"),
+        ("en", "from $7000 to $5000", &[("$7000", Eq, "7000 USD"), ("$5000", Eq, "5000 USD")], ""),
+        ("en", "min €50 up to €100", &[("min €50", Gte, "50 EUR"), ("up to €100", Lte, "100 EUR")], ""),
+        ("en", "min €50 tot €100", &[("min €50", Gte, "50 EUR"), ("tot €100", Lte, "100 EUR")], ""),
+    ]);
+}
+
+#[test]
+fn negations_joined_by_an_invisible_mark_or_hyphen_turn_the_bound() {
+    #[rustfmt::skip]
+    check(&[
+        ("en", "not\u{2060}at most $50", &[("not\u{2060}at most $50", Gt, "50 USD")], ""),
+        ("en", "no\u{2060}minimum of 5 kg", &[("no\u{2060}minimum of 5 kg", Lt, "5 kg")], ""),
+        ("en", "not\u{feff}at most $50", &[("not\u{feff}at most $50", Gt, "50 USD")], ""),
+        ("en", "not\u{200b}maximum $50", &[("not\u{200b}maximum $50", Gt, "50 USD")], ""),
+        ("es", "no-más de $5000", &[("no-más de $5000", Lte, "5000 USD")], ""),
+        ("nl", "niet-meer dan 25 kg", &[("niet-meer dan 25 kg", Lte, "25 kg")], ""),
+        ("es", "no-menos de $5000", &[("no-menos de $5000", Gte, "5000 USD")], ""),
+        ("es", "no más de $5000", &[("no más de $5000", Lte, "5000 USD")], ""),
+        ("en", "not\nat most $50", &[("at most $50", Lte, "50 USD")], "not"),
+    ]);
+}
+
+#[test]
+fn a_non_finite_converted_end_and_del_before_a_compared_amount() {
+    let rates = turbo_numeric::EcbRates::parse("Date,USD,JPY,\n2026-07-14,1.0,100.0,\n").unwrap();
+    let jpy = Currency::parse("JPY").unwrap();
+    let ecb_analyzer = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_ecb_rates(std::sync::Arc::new(rates), jpy, None)
+        .build()
+        .unwrap();
+    let query = format!("$1 to $1{}", "0".repeat(308));
+    let plan = ecb_analyzer.analyze(&query).unwrap();
+    assert!(plan.filters.iter().all(|f| f.comparison != Range), "{:?}", plan.filters);
+    #[rustfmt::skip]
+    check(&[
+        ("es", "20 euros o más del 5%", &[("20 euros", Eq, "20 EUR"), ("más del 5%", Gt, "5 %")], ""),
+        ("es", "20 euros o menos del 5%", &[("20 euros", Eq, "20 EUR"), ("menos del 5%", Lt, "5 %")], ""),
+        ("it", "20 euro o più del 5%", &[("20 euro", Eq, "20 EUR"), ("più del 5%", Gt, "5 %")], ""),
+        ("es", "20 euros o más de 5%", &[("20 euros", Eq, "20 EUR"), ("más de 5%", Gt, "5 %")], ""),
+    ]);
+}

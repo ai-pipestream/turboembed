@@ -12,9 +12,9 @@ pub(super) enum Says {
     /// A lower bound that a price list opens with (`from $5000`). It is no
     /// bound where a range goes on behind the amount.
     From,
-    /// An upper bound that is a distance when `of` follows the amount
-    /// (`within $5000 of the asking price`).
-    Within,
+    /// An upper bound (`Lte`) or its negation (`Gt`) that is a distance when
+    /// `of` follows the amount (`within $5000 of the asking price`).
+    Within(QueryComparisonOp),
     Rough,
 }
 
@@ -28,7 +28,7 @@ const BEFORE: &[(&str, Says)] = &[
     ("shorter than", Says::Bound(Lt)), ("narrower than", Says::Bound(Lt)),
     ("as low as", Says::Bound(Gte)), ("as little as", Says::Bound(Gte)),
     ("as high as", Says::Bound(Lte)), ("as much as", Says::Bound(Lte)),
-    ("within", Says::Within),
+    ("within", Says::Within(Lte)),
     ("from", Says::From), ("starting at", Says::From), ("starting from", Says::From),
     ("starts at", Says::From), ("starts from", Says::From),
     ("about", Says::Rough), ("around", Says::Rough), ("roughly", Says::Rough), ("approximately", Says::Rough),
@@ -79,7 +79,7 @@ pub(super) enum Then {
     Close,
 }
 
-const COMPARED: Then = Then::AnyBut(&["than", "expensive", "de", "que", "dan", "als", "di"]);
+const COMPARED: Then = Then::AnyBut(&["than", "expensive", "de", "del", "que", "dan", "als", "di"]);
 
 /// Phrases behind the amount.
 #[rustfmt::skip]
@@ -165,7 +165,7 @@ pub(super) fn before(words: &[&str]) -> Option<(usize, Says)> {
     match says {
         _ if !negated => Some((n, says)),
         Says::Bound(op) => Some((n + 1, Says::Bound(turned(op)))),
-        Says::Within => Some((n + 1, Says::Bound(Gt))),
+        Says::Within(op) => Some((n + 1, Says::Within(turned(op)))),
         // `not from $5000`, `no unos 25 kg` state no bound of their own.
         Says::From | Says::Rough => None,
     }
@@ -251,7 +251,7 @@ mod tests {
             ("laptops upwards of", Some((2, Says::Bound(Gt)))), ("as low as", Some((3, Says::Bound(Gte)))),
             ("más o menos", Some((3, Says::Rough))), ("a partir de", Some((3, Says::From))),
             ("no más de", Some((3, Says::Bound(Lte)))), ("nunca más de", Some((3, Says::Bound(Lte)))), ("nunca desde", None), ("niet minder dan", Some((3, Says::Bound(Gte)))),
-            ("not within", Some((2, Says::Bound(Gt)))), ("not from", None), ("plus", None), ("beyond the", None),
+            ("not within", Some((2, Says::Within(Gt)))), ("within", Some((1, Says::Within(Lte)))), ("not from", None), ("plus", None), ("beyond the", None),
         ];
         for (text, want) in cases {
             let words: Vec<&str> = text.split(' ').collect();
