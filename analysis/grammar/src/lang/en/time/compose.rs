@@ -508,7 +508,7 @@ pub(super) fn query_rule(rule: &Rule) -> Rule {
         "moded_through" | "moded_thru" | "moded_up_to" => range::b_through_period,
         _ => return *rule,
     };
-    Rule { build, ..*rule }
+    Rule { build, weight: if rule.name == "moded_til" { 0 } else { rule.weight }, ..*rule }
 }
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {

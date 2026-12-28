@@ -27,6 +27,8 @@ fn the_article_rules_leave_the_year_to_date_alone() {
         ("by the year to date", vec![("year to date", Plain, year, today)]),
         ("before the year to date", vec![("before the year", Before, None, year), to_date]),
         ("until the year to date", vec![("until the year", Before, None, year), to_date]),
+        ("till the year to date", vec![("till the year", Before, None, year), to_date]),
+        ("til the year to date", vec![("til the year", Before, None, year), to_date]),
         ("prior to the year to date", vec![("prior to the year", Before, None, year), to_date]),
     ] {
         let rows = english.find(text, ViewId::SOURCE, now);

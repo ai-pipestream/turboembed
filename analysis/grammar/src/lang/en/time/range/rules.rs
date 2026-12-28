@@ -422,7 +422,9 @@ static AFTER_COUNTED: &[Rule] = &[
     rr("moded_no_later_than", MODED, negated::NO_LATER_THAN, |v, c| article_bound(v, c, b_no_later_than)),
     rr("moded_until", MODED, &[word("until"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
     rr("moded_till", MODED, &[word("till"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
-    rr("moded_til", MODED, &[word("til"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
+    // "til the year" ties "year to date" at twelve bytes. Give it the
+    // same precedence that "till the year" gets from its extra letter.
+    r("moded_til", MODED, 1, &[word("til"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
     // A query reads these as `until` before a period named from the
     // reference; the document grammar has no bound for them.
     rr("moded_through", MODED, &[word("through"), node(DPOINT)], b_query_only),
