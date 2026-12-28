@@ -11,6 +11,7 @@ try {
   const page = await browser.newPage({ serviceWorkers: "block" });
   const problems = [];
   const requests = [];
+  let substitute;
   page.on("pageerror", (e) => problems.push(e.message));
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -20,6 +21,7 @@ try {
       problems.push(request.method() + " " + url);
       return route.abort();
     }
+    if (url === substitute?.url) return route.fulfill({body: substitute.body});
     const path = resolve(root, url.slice(base.length) + (url.endsWith("/") ? "index.html" : ""));
     assert.ok(path.startsWith(root + sep));
     return route.fulfill({ path });
@@ -100,27 +102,60 @@ try {
     changed[pos] ^= 1;
     return changed;
   }
-  for (const body of [swapped, bytes.subarray(0, bytes.length - 1), Buffer.alloc(65537),
-                      corrupt("cpu"), corrupt("246591f84bb8"), corrupt("vectors"), corrupt("DTYPE_F32")]) {
-    await page.route(site + "embedding-1.pb", (route) => route.fulfill({body}), {times: 1});
-    await page.goto(site);
-    const block = page.locator('figure[data-turbo-name="embed"]');
-    await block.locator("button.turbo-run").click();
-    await page.locator('[data-turbo-live="off"]').first().waitFor({timeout: 5000});
-    assert.equal(await block.locator("table.turbo-matrix").count(), 0);
-    assert.ok(await block.locator(".turbo-fallback").isVisible());
+  // The export must reject substituted bytes before decompression. Observe
+  // the real decoder instead of matching an engine's error message.
+  await page.addInitScript(() => {
+    window.inflations = 0;
+    window.DecompressionStream = class extends DecompressionStream {
+      constructor(format) {
+        super(format);
+        window.inflations++;
+      }
+    };
+  });
+
+  // Fail on the selected figure, then retry it without reloading. Each failure
+  // after the first must clear the table left by the previous successful Run.
+  async function checkRetry(block, url, bodies, table, expected, timeout) {
+    const run = block.getByRole("button", {name: "Run", exact: true});
+    const fallback = block.locator(".turbo-fallback");
+    for (const body of bodies) {
+      requests.length = 0;
+      const before = await page.evaluate(() => window.inflations);
+      substitute = {url, body};
+      await run.click({timeout});
+      await block.locator(':scope[data-turbo-live="off"]').waitFor({timeout});
+      substitute = undefined;
+      assert.deepEqual(requests, [url]);
+      assert.equal(await page.evaluate(() => window.inflations), before, "decompressed a rejected recording");
+      const error = block.locator('.turbo-live > [aria-live="polite"]');
+      assert.ok(await error.isVisible());
+      assert.match(await error.innerText(), /\S/);
+      assert.equal(await block.locator(table).count(), 0);
+      assert.ok(await fallback.isVisible());
+      assert.ok(await run.isEnabled());
+
+      requests.length = 0;
+      await run.click({timeout});
+      await block.locator(table).getByText(expected, {exact: false}).first().waitFor({timeout});
+      assert.deepEqual(requests, [url]);
+      assert.equal(await block.getAttribute("data-turbo-live"), "on");
+      assert.ok(await fallback.isHidden());
+    }
   }
+  await page.goto(site);
+  await checkRetry(page.locator('figure[data-turbo-name="embed"]'), site + "embedding-1.pb",
+    [swapped, bytes.subarray(0, bytes.length - 1), Buffer.alloc(65537),
+     corrupt("cpu"), corrupt("246591f84bb8"), corrupt("vectors"), corrupt("DTYPE_F32")],
+    "table.turbo-matrix", "0.400", 5000);
+
   const money = base + "values/currencies/";
   const wrong = await readFile(resolve(root, "values/currencies/money-6.pb.gz"));
-  for (const body of [wrong, wrong.subarray(0, 8), Buffer.alloc(65537)]) {
-    await page.route(money + "money-5.pb.gz", (route) => route.fulfill({body}), {times: 1});
-    await page.goto(money);
-    const block = page.locator('figure[data-turbo-name="money"]').nth(4);
-    await block.locator("button.turbo-run").click({timeout: 3000});
-    await block.locator(".turbo-live").getByText(/does not match|Invalid recording size/).waitFor({timeout: 3000});
-    assert.equal(await block.locator(".mo-table").count(), 0);
-    assert.ok(await block.locator(".turbo-fallback").isVisible());
-  }
+  await page.goto(money);
+  const invalid = [wrong, wrong.subarray(0, 8), Buffer.alloc(65537)];
+  await checkRetry(page.locator('figure[data-turbo-name="money"]').nth(4), money + "money-5.pb.gz",
+    invalid, ".mo-table", "98.93", 3000);
+  assert.equal(await page.evaluate(() => window.inflations), invalid.length, "each valid currency retry decompresses once");
   assert.deepEqual(problems, []);
   console.log("CPU recordings replayed at both widths. Invalid responses kept the static figure.");
 } finally {
