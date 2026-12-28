@@ -59,6 +59,18 @@ fn is_amount(payload: &StructuredFilterPayload) -> bool {
     matches!(payload, StructuredFilterPayload::Money { .. } | StructuredFilterPayload::Quantity { .. })
 }
 
+/// Two ends that can be one range: one currency and rate, or one base unit.
+fn same_domain(a: &StructuredFilterPayload, b: &StructuredFilterPayload) -> bool {
+    use StructuredFilterPayload::{Money, Quantity};
+    match (a, b) {
+        (Money { raw: a, .. }, Money { raw: b, .. }) => {
+            a.currency == b.currency && (a.per == b.per || a.per.is_none() || b.per.is_none())
+        }
+        (Quantity { si_base_unit: a, .. }, Quantity { si_base_unit: b, .. }) => a == b,
+        _ => false,
+    }
+}
+
 /// Whether the filter owns its words, so no phrase of another amount may
 /// take them in.
 fn is_value(payload: &StructuredFilterPayload) -> bool {
@@ -109,8 +121,14 @@ impl AmountReader<'_> {
         let idx = self.toks.partition_point(|t| t.start < end);
         for t in self.toks[..idx].iter().rev() {
             let t_end = t.end.min(end);
+            let gap = &self.src[t_end as usize..next as usize];
+            // One glued `-` joins a negation to the cue after it (`no-más de`).
+            let hyphen_negation = !words.is_empty()
+                && gap == "-"
+                && t_end == t.end
+                && cues::is_negation(&normal(&self.src[t.start as usize..t_end as usize]));
             if words.len() >= n
-                || !self.src[t_end as usize..next as usize].chars().all(gap_char)
+                || !(hyphen_negation || gap.chars().all(gap_char))
                 || in_address(self.src, t.start as usize, t.end as usize)
             {
                 break;
@@ -190,9 +208,7 @@ impl AmountReader<'_> {
     /// Takes in the phrase before amount `i`.
     fn read_before(&self, filters: &mut [StructuredFilterPlan], i: usize) {
         let floor = owned_before(filters, i);
-        let f = &mut filters[i];
-        let mut start = f.span.start;
-        let mut op = f.comparison;
+        let (mut start, mut op) = (filters[i].span.start, filters[i].comparison);
         let mut rough = false;
         if let Some(at) = self.rough_before(start).filter(|&at| at >= floor) {
             (start, rough) = (at, true);
@@ -203,16 +219,15 @@ impl AmountReader<'_> {
             (start, op) = (at, cues::turned(op));
         }
         if op == QueryComparisonOp::Eq
-            && let Some((at, bound)) = self.bound_before(start, f.span.end).filter(|&(at, _)| at >= floor)
+            && let Some((at, bound)) =
+                self.bound_before(filters, i, start, filters[i].span.end).filter(|&(at, _)| at >= floor)
         {
             (start, op) = (at, bound);
-            if let Some(at) = self.negation_before(start).filter(|&at| at >= floor) {
-                (start, op) = (at, cues::turned(op));
-            }
             if let Some(at) = self.rough_before(start).filter(|&at| at >= floor && !rough) {
                 (start, rough) = (at, true);
             }
         }
+        let f = &mut filters[i];
         if start < f.span.start {
             f.span = Span::new(start, f.span.end);
             f.surface = self.src[f.span.range()].to_owned();
@@ -238,7 +253,13 @@ impl AmountReader<'_> {
 
     /// The bound the words before byte `at` state on the amount that ends
     /// at `end`, and where those words start.
-    fn bound_before(&self, at: u32, end: u32) -> Option<(u32, QueryComparisonOp)> {
+    fn bound_before(
+        &self,
+        filters: &[StructuredFilterPlan],
+        i: usize,
+        at: u32,
+        end: u32,
+    ) -> Option<(u32, QueryComparisonOp)> {
         let words = self.words_before(at, 4);
         let strs: Vec<&str> = words.iter().map(|(_, w)| w.as_str()).collect();
         // The shared cues have been read right before the amount. Here
@@ -250,7 +271,7 @@ impl AmountReader<'_> {
         });
         let own = cues::before(&strs).and_then(|(n, says)| match says {
             Says::Bound(op) => Some((n, op)),
-            Says::From => (!self.range_goes_on(end)).then_some((n, QueryComparisonOp::Gte)),
+            Says::From => (!self.range_goes_on(filters, i, end)).then_some((n, QueryComparisonOp::Gte)),
             Says::Within(op) => {
                 let next = self.words_behind(end, 1);
                 (!next.first().is_some_and(|(_, w)| w == "of")).then_some((n, op))
@@ -262,40 +283,49 @@ impl AmountReader<'_> {
     }
 
     /// After a failed range, `hasta`, `tot`, `bis` or `up to` following an
-    /// `Eq` amount or a bare number reads `Eq` on its amount as `to` does
-    /// (`desde $7000 hasta $5000`), not `Lte`. Bounds already held (`min €50`)
-    /// keep a following `Lte` (`min €50 tot €100`).
+    /// `Eq` amount of the same domain or an opened bare number that lends a
+    /// unit reads `Eq` on its amount as `to` does (`desde $7000 hasta $5000`),
+    /// not `Lte`. Bounds already held (`min €50`) and unrelated numbers or
+    /// amounts (`iphone 15`, `$1000` before `up to 2 kg`) keep their `Lte`.
     fn drop_rejected_joiner_bounds(&self, filters: &mut [StructuredFilterPlan]) {
         for i in 0..filters.len() {
             let f = &filters[i];
             if f.comparison != QueryComparisonOp::Lte || !is_amount(&f.payload) {
                 continue;
             }
-            let words = self.words_before(f.value_span.start, 2);
-            let (join_start, join_end) = match words.as_slice() {
-                [.., (span, word)] if matches!(word.as_str(), "hasta" | "tot" | "bis") => (span.start, span.end),
-                [up, (span, word)] if up.1 == "up" && word == "to" => (up.0.start, span.end),
+            let amount_start = self.rough_before(f.value_span.start).unwrap_or(f.value_span.start);
+            let words = self.words_before(amount_start, 2);
+            let (join_start, join_end, join_word) = match words.as_slice() {
+                [.., (span, word)] if matches!(word.as_str(), "hasta" | "tot" | "bis") => {
+                    (span.start, span.end, word.as_str())
+                }
+                [up, (span, word)] if up.1 == "up" && word == "to" => (up.0.start, span.end, "to"),
                 _ => continue,
             };
-            if !self.src[join_end as usize..f.value_span.start as usize].chars().all(gap_char) {
+            if !self.src[join_end as usize..amount_start as usize].chars().all(gap_char) {
                 continue;
             }
             let prev_value = filters[..i].iter().filter(|g| is_value(&g.payload)).max_by_key(|g| g.span.end);
-            let ok = match prev_value {
-                Some(g) => {
-                    g.comparison == QueryComparisonOp::Eq
-                        && is_amount(&g.payload)
-                        && self.src[g.span.end as usize..join_start as usize].chars().all(gap_char)
-                }
+            let adjacent =
+                prev_value.filter(|g| self.src[g.span.end as usize..join_start as usize].chars().all(gap_char));
+            let ok = match adjacent {
+                Some(g) => g.comparison == QueryComparisonOp::Eq && same_domain(&g.payload, &f.payload),
                 None => {
+                    let floor = prev_value.map_or(0, |g| g.span.end);
                     let head = self.src[..join_start as usize].trim_end_matches(gap_char);
-                    self.number_before(head.len() as u32).is_some_and(|n| n.end as usize == head.len())
+                    let join = cues::join(join_word);
+                    self.number_before(head.len() as u32).is_some_and(|n| {
+                        n.start >= floor
+                            && n.end as usize == head.len()
+                            && join.as_ref().is_some_and(|j| self.opener(j, n.start).is_some())
+                            && !ranges::with_unit_of(&self.src[n.range()], &self.src[f.value_span.range()]).is_empty()
+                    })
                 }
             };
             if ok {
                 let f = &mut filters[i];
                 f.comparison = QueryComparisonOp::Eq;
-                f.span = f.value_span;
+                f.span = Span::new(amount_start, f.value_span.end);
                 f.surface = self.src[f.span.range()].to_owned();
             }
         }
@@ -303,19 +333,30 @@ impl AmountReader<'_> {
 
     /// Whether the amount that ends at `end` is the first end of a range
     /// no filter holds: `$7000 to $5000`, `10 kg to $25`.
-    fn range_goes_on(&self, end: u32) -> bool {
+    fn range_goes_on(&self, filters: &[StructuredFilterPlan], i: usize, end: u32) -> bool {
         let rest = self.src[end as usize..].trim_start_matches(gap_char);
         let number = |s: &str| {
             s.trim_start_matches(gap_char).starts_with(|c: char| c.is_numeric() || ranges::is_currency_sign(c))
         };
+        // The next amount's own words (`USD 5000`, `-5 °C`, `about $5000`)
+        // follow the joiner across a same-line gap only.
+        let next_amount = filters[i + 1..]
+            .iter()
+            .find(|g| is_amount(&g.payload))
+            .map(|g| self.rough_before(g.value_span.start).unwrap_or(g.value_span.start));
+        let at_next = |from: u32| {
+            next_amount.is_some_and(|s| from <= s && self.src[from as usize..s as usize].chars().all(gap_char))
+        };
         if let Some(after) = rest.strip_prefix(ranges::is_dash) {
-            return number(after);
+            let from = (self.src.len() - after.len()) as u32;
+            return number(after) || at_next(from);
         }
         let words = self.words_behind(end, 3);
         let up_to = usize::from(words.first().is_some_and(|(_, w)| w == "up"));
         words.get(up_to).is_some_and(|(span, w)| {
             cues::join(w).is_some_and(|j| !j.sure)
                 && (number(&self.src[span.end as usize..])
+                    || at_next(span.end)
                     || words.get(up_to + 1).is_some_and(|(_, w)| crate::extract::is_number_word(w)))
         })
     }

@@ -122,9 +122,14 @@ impl AmountReader<'_> {
                 return Ok(None);
             }
         }
+        let mut lows = Vec::new();
         for text in with_unit_of(&self.src[number.range()], second_text) {
-            let Some(payload) = self.amount(&text)? else { continue };
-            let low = End { payload, span: number };
+            lows.extend(self.amount(&text)?);
+        }
+        // Prefer a lower tail over a scaled tail that ties the upper end.
+        let start = lows.iter().position(|low| !not_below(low, &second.payload)).unwrap_or(0);
+        for payload in &lows[start..] {
+            let low = End { payload: payload.clone(), span: number };
             let high = End { payload: second.payload.clone(), span: second.value_span };
             if let Some(range) = self.range(filters, &joined, low, high, second) {
                 return Ok(Some(range));
@@ -289,7 +294,7 @@ impl AmountReader<'_> {
 
     /// Where the word that opens a range before byte `at` starts. A rough
     /// word may stand between the two: `between about $5000 and $7000`.
-    fn opener(&self, join: &Join, at: u32) -> Option<u32> {
+    pub(super) fn opener(&self, join: &Join, at: u32) -> Option<u32> {
         [Some(at), self.rough_before(at)].into_iter().flatten().find_map(|at| {
             let words = self.words_before(at, 2);
             // Dutch counts with an article here: `tussen de 10 en 25 kg`.
@@ -447,7 +452,7 @@ fn end_group(text: &str) -> bool {
 /// so `10` of `10 to 25 million dollars` reads `10 million dollars` before
 /// `10 dollars`. A half after the unit is the amount's own (`10 dollars
 /// and a half`). An amount in two parts (`6 ft 2 in`) lends no unit.
-fn with_unit_of(number: &str, amount: &str) -> Vec<String> {
+pub(super) fn with_unit_of(number: &str, amount: &str) -> Vec<String> {
     let front = amount.find(char::is_numeric);
     let front_text = front.map_or("", |at| &amount[..at]);
     let rest = &amount[front.unwrap_or(0)..];
