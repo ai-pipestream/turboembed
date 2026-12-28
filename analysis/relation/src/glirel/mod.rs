@@ -346,10 +346,11 @@ impl GlirelRelations {
         {
             return Ok(logits);
         }
-        let mut scratch = crate::Scratch::default();
         let (mut reps, mut logits) = (Vec::new(), Vec::new());
-        self.heads.entities_into(&pass.lstm, entities, &mut scratch, &mut reps);
-        self.heads.logits_into(&reps, pairs, &pass.types, &mut scratch, &mut logits);
+        self.heads.work.with(|scratch| {
+            self.heads.entities_into(&pass.lstm, entities, scratch, &mut reps);
+            self.heads.logits_into(&reps, pairs, &pass.types, scratch, &mut logits);
+        });
         Ok(logits)
     }
 
@@ -464,15 +465,17 @@ pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) 
     if let Some((lstm, types)) = heads.try_run_pass(&rows, n, m).map_err(RelationError::Scorer)? {
         return Ok(Pass { prompt, lstm, types });
     }
-    let mut scratch = crate::Scratch::default();
     let (mut projected, mut lstm, mut types) = (Vec::new(), Vec::new(), Vec::new());
-    heads.project_into(&rows, n + 2 * m, &mut projected);
-    heads.try_lstm_into(&projected[..n * h], n, &mut scratch, &mut lstm).map_err(RelationError::Scorer)?;
-    let means: Vec<f32> = projected[n * h..]
-        .chunks_exact(2 * h)
-        .flat_map(|pair| pair[..h].iter().zip(&pair[h..]).map(|(a, b)| (a + b) / 2.0))
-        .collect();
-    heads.types_into(&means, m, &mut scratch, &mut types);
+    heads.work.with(|scratch| {
+        heads.project_into(&rows, n + 2 * m, scratch, &mut projected);
+        heads.try_lstm_into(&projected[..n * h], n, scratch, &mut lstm).map_err(RelationError::Scorer)?;
+        let means: Vec<f32> = projected[n * h..]
+            .chunks_exact(2 * h)
+            .flat_map(|pair| pair[..h].iter().zip(&pair[h..]).map(|(a, b)| (a + b) / 2.0))
+            .collect();
+        heads.types_into(&means, m, scratch, &mut types);
+        Ok(())
+    })?;
     Ok(Pass { prompt, lstm, types })
 }
 

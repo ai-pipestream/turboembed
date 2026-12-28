@@ -165,12 +165,21 @@ pub(in crate::lang) fn b_point(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 
 // Exponents.
 
-pub(in crate::lang) fn b_plus(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
-    Some(Value::Term { value: 1, flags: 0 })
+// Only an exponent consumes SIGN, always followed by a glued numeral.
+// Seed its last sign there and prepend the others as the chart fills
+// from right to left. Each position then starts at most one SIGN.
+// Extending every prefix instead stored every substring of a dash run.
+fn final_sign(c: &Ctx<'_>, value: i64) -> Option<Value> {
+    let next = c.lexeme(c.after()?);
+    (next.glued && next.kind == Kind::Numeral).then_some(Value::Term { value, flags: 0 })
 }
 
-pub(in crate::lang) fn b_minus(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
-    Some(Value::Term { value: -1, flags: 0 })
+pub(in crate::lang) fn b_plus(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    final_sign(c, 1)
+}
+
+pub(in crate::lang) fn b_minus(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    final_sign(c, -1)
 }
 
 pub(in crate::lang) fn b_sign_plus(v: &[Value], _: &Ctx<'_>) -> Option<Value> {

@@ -41,7 +41,7 @@ impl Heads {
     /// position table (the count head never predicts that many).
     pub fn queries_of(&self, fields: &[&[f32]], k: usize) -> Vec<f32> {
         let mut out = Vec::new();
-        self.queries_of_into(fields, k, &mut Scratch::default(), &mut out);
+        self.work.with(|scratch| self.queries_of_into(fields, k, scratch, &mut out));
         out
     }
 
@@ -86,12 +86,12 @@ impl Heads {
         }
         // Every instance's fields through the out-projector at once, so its
         // weights are read once per task.
-        let [a, b, ..] = &mut scratch.buffers;
-        self.out_projector[0].rows_into(&cats, n * k, a);
+        let Scratch { buffers: [a, b, ..], workers, .. } = scratch;
+        self.out_projector[0].rows_into(&cats, n * k, workers, a);
         relu(a);
-        self.out_projector[1].rows_into(a, n * k, b);
+        self.out_projector[1].rows_into(a, n * k, workers, b);
         relu(b);
-        self.out_projector[2].rows_into(b, n * k, out);
+        self.out_projector[2].rows_into(b, n * k, workers, out);
     }
 
     /// The span layer's hidden rows for every span of the `n` word vectors
@@ -102,7 +102,7 @@ impl Heads {
     /// When `words` is not `n` rows of the model width.
     pub fn spans(&self, words: &[f32], n: usize) -> Spans {
         let mut out = Spans::default();
-        self.spans_into(words, n, &mut Scratch::default(), &mut out);
+        self.work.with(|scratch| self.spans_into(words, n, scratch, &mut out));
         out
     }
 
@@ -111,13 +111,13 @@ impl Heads {
         assert_eq!(Some(words.len()), n.checked_mul(self.width), "word rows of the model width");
         let w = self.max_width;
         let hidden = self.first_bias.len();
-        let [tmp, projected, start, end, ..] = &mut scratch.buffers;
-        mlp_into(&self.start, words, n, tmp, projected);
+        let Scratch { buffers: [tmp, projected, start, end, ..], workers, .. } = scratch;
+        mlp_into(&self.start, words, n, workers, tmp, projected);
         relu(projected);
-        self.first_start.rows_into(projected, n, start);
-        mlp_into(&self.end, words, n, tmp, projected);
+        self.first_start.rows_into(projected, n, workers, start);
+        mlp_into(&self.end, words, n, workers, tmp, projected);
         relu(projected);
-        self.first_end.rows_into(projected, n, end);
+        self.first_end.rows_into(projected, n, workers, end);
         out.rows.resize(n * w * hidden, 0.0);
         out.rows.fill(0.0);
         for i in 0..n {
@@ -149,7 +149,7 @@ impl Heads {
     /// came from heads of another span width.
     pub fn logits_all(&self, spans: &Spans, queries: &[f32]) -> Vec<f32> {
         let mut out = Vec::new();
-        self.logits_all_into(spans, queries, &mut Scratch::default(), &mut out);
+        self.work.with(|scratch| self.logits_all_into(spans, queries, scratch, &mut out));
         out
     }
 
@@ -159,8 +159,8 @@ impl Heads {
         assert!(queries.len().is_multiple_of(d), "queries of the model width");
         assert!(h == self.last.in_dim && spans.width == self.max_width, "spans from these heads");
         let q = queries.len() / d;
-        let [folded, bias, ..] = &mut scratch.buffers;
-        self.fold.rows_into(queries, q, folded);
+        let Scratch { buffers: [folded, bias, ..], workers, .. } = scratch;
+        self.fold.rows_into(queries, q, workers, folded);
         bias.clear();
         bias.extend(queries.chunks_exact(d).map(|x| dot(x, self.last.bias())));
         let size = spans.n * spans.width;

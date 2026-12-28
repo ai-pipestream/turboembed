@@ -18,15 +18,28 @@
 //! the sentences holding a split or a mark are read a second time. Over
 //! the whole view one split or mark changes the one sequence, which is
 //! read again whole.
+//!
+//! Without a split head the same steps read words too
+//! ([`HeadGroup::marked_input`]): each token is one, and so is each mark.
+//! Where the group has no other head the tokens are not read beside them:
+//! a sentence with a mark is read by its words and any other by its
+//! tokens, each once.
 
 use std::sync::{Arc, PoisonError};
 
 use turbo_analysis::{Fnv1a, Key, View};
 use turbo_analysis_embed::RunFailure;
 use turbo_analysis_layers::{Sentences, Subwords, Tokens, Words};
+use turbo_tagger::annotate::HeadRunner;
 use turbo_tagger::multi::{Input, word_forms, word_sequences};
 
 use super::{Cached, Features, HeadGroup};
+
+/// The tokens of each sentence with no features read for them.
+fn unread<'a>(view: &'a View, tokens: &'a Tokens, sentences: Option<&Sentences>) -> Result<Input<'a>, String> {
+    let seqs = HeadRunner::sequences(view, tokens, sentences)?;
+    Ok(Input::new(view, tokens, seqs, Vec::new(), Features::default()))
+}
 
 impl HeadGroup {
     /// The words of each sentence as the word-anchored heads read them:
@@ -44,24 +57,52 @@ impl HeadGroup {
             return Err("the words index another token layer than the one read".into());
         }
         words.check_against(view.text(), tokens)?;
-        let on_tokens = self.input(view, tokens, sentences, subwords)?;
+        // A group of these steps alone reads each sentence once, here.
+        let on_tokens = if self.reads_tokens() {
+            self.input(view, tokens, sentences, subwords)?
+        } else {
+            unread(view, tokens, sentences)?
+        };
         let seqs = word_sequences(view.text(), tokens, words, &on_tokens.seqs)?;
         let forms = word_forms(view, tokens, words, &seqs);
         let changed: Vec<usize> = (0..seqs.len()).filter(|&s| forms[s] != on_tokens.forms[s]).collect();
-        let features = if changed.is_empty() {
+        let features = if changed.is_empty() && self.reads_tokens() {
             on_tokens.shared_features()
         } else {
-            self.read_words(&on_tokens, &seqs, &forms, &changed)?
+            self.read_words(&on_tokens, subwords, &seqs, &forms, &changed)?
         };
         Ok(Input::of_words(view, tokens, words, seqs, self.poolings.clone(), features).with_taps(self.taps))
     }
 
+    /// Whether a head of the group reads the tokens themselves. A head that
+    /// reads the whole view does.
+    fn reads_tokens(&self) -> bool {
+        self.heads.iter().any(|(step, _)| !step.reads_marks())
+    }
+
+    /// The tokens' sentences for the word-reading steps of a request
+    /// without a split head: each to be read with the marks its tokens
+    /// leave out, `words` those of `turbo_tagger::multi::marked_words`.
+    pub(crate) fn marked_input<'a>(
+        &self,
+        view: &'a View,
+        tokens: &'a Tokens,
+        words: &'a Words,
+        sentences: Option<&Sentences>,
+        subwords: Option<&Subwords>,
+    ) -> Result<Input<'a>, RunFailure> {
+        let read = self.word_input(view, tokens, words, sentences, subwords)?;
+        Ok(unread(view, tokens, sentences)?.with_marks(words, read))
+    }
+
     /// The features of `forms`, each sequence's words: the `changed`
     /// sequences read by their words (the whole view as one sequence when
-    /// the group reads it so), the others the token read's.
+    /// the group reads it so), the others the token read's, or where the
+    /// group makes none read by their tokens here.
     fn read_words(
         &self,
         on_tokens: &Input<'_>,
+        subwords: Option<&Subwords>,
         seqs: &[Vec<usize>],
         forms: &[Vec<&str>],
         changed: &[usize],
@@ -101,6 +142,13 @@ impl HeadGroup {
         encoder.set_taps(self.taps, self.alone);
         let before = encoder.rows();
         let fresh = encoder.features_pooled(&read, &self.poolings).map_err(|e| RunFailure::of(&e))?;
+        let plain: Vec<usize> = (0..seqs.len()).filter(|s| !changed.contains(s)).collect();
+        let by_tokens = if self.reads_tokens() || plain.is_empty() {
+            None
+        } else {
+            let plain: Vec<Vec<usize>> = plain.iter().map(|&s| on_tokens.seqs[s].clone()).collect();
+            Some(encoder.token_features_pooled(on_tokens.view, on_tokens.tokens, &plain, subwords, &self.poolings)?)
+        };
         self.rows.fetch_add(encoder.rows() - before, std::sync::atomic::Ordering::Relaxed);
         drop(encoder);
         let features: Vec<Vec<Vec<f32>>> = if self.whole {
@@ -113,9 +161,18 @@ impl HeadGroup {
             }
             self.slices(&fresh, &ranges)
         } else {
+            let mut by_tokens = by_tokens.map(Vec::into_iter);
             let mut out = Vec::with_capacity(self.poolings.len());
             for (&pooling, fresh) in self.poolings.iter().zip(fresh) {
-                let mut per = on_tokens.features(pooling)?.to_vec();
+                let mut per = vec![Vec::new(); seqs.len()];
+                match by_tokens.as_mut().and_then(Iterator::next) {
+                    Some(own) => plain.iter().zip(own).for_each(|(&s, f)| per[s] = f),
+                    None if plain.is_empty() => {}
+                    None => {
+                        let shared = on_tokens.features(pooling)?;
+                        plain.iter().for_each(|&s| per[s] = shared[s].clone());
+                    }
+                }
                 for (&s, f) in changed.iter().zip(fresh) {
                     per[s] = f;
                 }

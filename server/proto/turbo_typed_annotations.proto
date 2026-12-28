@@ -1081,6 +1081,15 @@ enum PiiKindId
   PII_KIND_ID_STATE = 43;
   PII_KIND_ID_COUNTY = 44;
   PII_KIND_ID_CITY = 45;
+  PII_KIND_ID_PASSPORT_NUMBER = 46;
+  PII_KIND_ID_PL_PESEL = 47;
+  PII_KIND_ID_SE_PERSONNUMMER = 48;
+  PII_KIND_ID_DK_CPR = 49;
+  PII_KIND_ID_NO_FODSELSNUMMER = 50;
+  PII_KIND_ID_FI_HENKILOTUNNUS = 51;
+  PII_KIND_ID_NL_BSN = 52;
+  PII_KIND_ID_IT_CODICE_FISCALE = 53;
+  PII_KIND_ID_CZ_RODNE_CISLO = 54;
 }
 
 // How much the text supports a mention's kind: the same numbers as the C
@@ -1395,8 +1404,9 @@ enum PiiRejectReason
   PII_REJECT_REASON_LABEL_REQUIRED = 1;
   PII_REJECT_REASON_THRESHOLD = 2;
   // A candidate that yielded to the other side's reading of its span.
-  // Three uses share this reason: the third is told apart by its rule
-  // detector and missing score. The first two are both scored model
+  // Four uses share this reason: the third and the fourth are told apart
+  // from the others by their rule detector and missing score, and from
+  // each other by their kind. The first two are both scored model
   // candidates, and the answer does not always separate them: the
   // first overlapped a rule mention when it was decided, but that
   // mention can itself end allow-suppressed, leaving no overlapping
@@ -1410,7 +1420,10 @@ enum PiiRejectReason
   // rule found (an unscored rule row that no following state or
   // preceding city label anchors) that lies
   // inside a person span of the model: the city yields to that person
-  // candidate, which can itself end allow-suppressed.
+  // candidate, which can itself end allow-suppressed. Fourth, a phone
+  // whose digits are those of a person's number that a rule found, and a
+  // payment card, a passport number or a street of the second pass where
+  // the first has its own reading of that kind.
   PII_REJECT_REASON_RULE_PRECEDENCE = 3;
 }
 

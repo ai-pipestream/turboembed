@@ -254,7 +254,7 @@ fn run_glirel_staged_once(
         };
         rows.extend_from_slice(row);
     }
-    heads.project_into(&rows, n_words + 2 * m, &mut bufs.projected);
+    heads.project_into(&rows, n_words + 2 * m, &mut bufs.scratch, &mut bufs.projected);
     let means: Vec<f32> = bufs.projected[n_words * h..]
         .chunks_exact(2 * h)
         .flat_map(|pair| pair[..h].iter().zip(&pair[h..]).map(|(a, b)| (a + b) / 2.0))

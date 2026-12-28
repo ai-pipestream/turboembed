@@ -412,8 +412,8 @@ pub static RULES: &[Rule] = &[
     // Exponents.
     r("sign_plus", SIGN, 0, &[word("+")], b_plus),
     r("sign_minus", SIGN, 0, &[word("-")], b_minus),
-    r("sign_more_plus", SIGN, 0, &[node(SIGN), glued_word("+")], b_sign_plus),
-    r("sign_more_minus", SIGN, 0, &[node(SIGN), glued_word("-")], b_sign_minus),
+    r("sign_more_plus", SIGN, 0, &[word("+"), glued(SIGN)], b_sign_plus),
+    r("sign_more_minus", SIGN, 0, &[word("-"), glued(SIGN)], b_sign_minus),
     r("pow_e", NUM, 0, &[node(NUMERAL), glued_word("e"), glued_if(NUMERAL, integer)], b_ten_power),
     r("pow_e_signed", NUM, 0, &[node(NUMERAL), glued_word("e"), glued(SIGN), glued_if(NUMERAL, integer)], b_ten_power),
     r("pow_caret", NUM, 0, &[node(NUMERAL), glued_word("^"), glued_if(NUMERAL, integer)], b_caret),

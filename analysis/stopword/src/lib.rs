@@ -17,7 +17,9 @@
 //!
 //! It follows OpenNLP at commit `cdf33c653d5d61d5af7d37ffee189a83bd8392ea`
 //! of the OpenNLP fork, run on JDK 21; `README.md` describes the JVM
-//! goldens the tests compare with.
+//! goldens the tests compare with. One rule goes beyond it: in French and
+//! Italian, a token of two words joined by an apostrophe is a stopword when
+//! both words are in the list ([`StopwordList::contains`]).
 //!
 //! # What OpenNLP does that may surprise
 //!

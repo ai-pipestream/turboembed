@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::io::Write;
 
 use turbo_analysis::{Document, Ix, Key, Span};
-use turbo_analysis_layers::{Entities, Lemmas, PosTags, Sentences, Stems, Terms, Tokens};
+use turbo_analysis_layers::{Entities, Lemmas, PosTags, Sentences, Stems, Terms, Tokens, least_entity_score};
 use turbo_stopword_layers::Stopwords;
 
 use super::{
@@ -180,8 +180,14 @@ fn collect_token_rows(doc: &Document, offsets: ExportOffsetMode) -> Result<Vec<T
     let mut bio_tags = vec!["O".to_owned(); tok_len];
     if let Some(ents) = entities {
         let ent_view = ents.spans.view();
+        // The table has no column for a score, so a name that the
+        // place-name step doubts has no tag.
+        let least = least_entity_score(doc, Key::<Entities>::DEFAULT.id());
         for (e_ix, _span) in ents.spans.iter() {
             let row = e_ix.get();
+            if ents.is_below(row, least) {
+                continue;
+            }
             let label = ents.kinds.label(ents.kind[row]);
             let range = ents.tokens[row];
             let start_t = range.start.get();

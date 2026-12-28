@@ -489,3 +489,32 @@ fn conllu_projects_child_view_multiword_subspans_across_offset_modes() {
     assert!(cp_out.contains("2\tdo\t_\t_\t_\t_\t_\t_\t_\tTokenRangeCp=6:8\n"));
     assert!(cp_out.contains("3\tn't\t_\t_\t_\t_\t_\t_\t_\tTokenRangeCp=8:11\n"));
 }
+
+/// The token tables have no column for an entity's score, so a name that the
+/// place-name step doubts is no entity there. The formats with a score have
+/// every name.
+#[test]
+fn the_token_tables_leave_out_a_doubtful_place_name() {
+    let text = "Boston Globe Paris";
+    for (step, boston) in [(turbo_analysis_layers::PLACE_NAMES, "O"), ("test:names", "B-location")] {
+        let mut doc = Document::new(text);
+        let mut spans = Spans::<Tokens>::new(ViewId::SOURCE);
+        for (a, b) in [(0, 6), (7, 12), (13, 18)] {
+            spans.push(Span::new(a, b));
+        }
+        doc.add(&Key::DEFAULT, Tokens { spans, sentence: None }, Provenance::by("test")).unwrap();
+        let mut spans = Spans::<Entities>::new(ViewId::SOURCE);
+        for (a, b) in [(0, 6), (13, 18)] {
+            spans.push(Span::new(a, b));
+        }
+        let kinds = TagSet::new("names", &["location"]);
+        let (tokens, kind) = (vec![IxRange::new(0, 1), IxRange::new(2, 3)], vec![kinds.tag("location").unwrap(); 2]);
+        let entities = Entities { spans, tokens, kind, kinds, score: vec![0.19, 0.80] };
+        doc.add(&Key::DEFAULT, entities, Provenance::by(step)).unwrap();
+        let tsv = TsvFormatter.format_to_string("doc", &doc, ExportOffsetMode::Utf8).unwrap();
+        let tags: Vec<&str> = tsv.lines().skip(1).map(|line| line.split('\t').nth(8).unwrap()).collect();
+        assert_eq!(tags, [boston, "O", "B-location"], "{step}");
+        let brat = BratFormatter.format_to_string("doc", &doc, ExportOffsetMode::Utf8).unwrap();
+        assert!(brat.contains("Confidence T1 0.19") && brat.contains("Confidence T2 0.80"), "{step}: {brat}");
+    }
+}
