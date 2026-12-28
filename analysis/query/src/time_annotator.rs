@@ -397,12 +397,7 @@ impl QueryTimeAnnotator {
             if text.as_bytes()[byte_hi - 1].is_ascii_digit() {
                 byte_hi += turbo_grammar::time::meridiem_suffix_len(&text[byte_hi..]);
             }
-            // The closing period of a dotted meridiem belongs to the
-            // clock, as the document span keeps it (`p. m.`); the window
-            // can end right after the m, so the period is added here.
-            if text.as_bytes().get(byte_hi) == Some(&b'.') && crate::clock_window::meridiem_ends_at(text, byte_hi) {
-                byte_hi += 1;
-            }
+            byte_hi = crate::clock_window::closing_punctuation(text, byte_lo, byte_hi, self.is_spanish);
             // Joined time relations can be negated after parsing, so the grammar
             // gets the relation alone, unless a comparison or negated head needs it.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
@@ -554,10 +549,12 @@ impl QueryTimeAnnotator {
                 day_pairs::rebase(times, shift as u32, view.id())
             };
             let window = Span::new(offset, parse_end as u32);
-            let mut sub = crate::extract::find_counted_ranges(text, tokens, window, |s| {
-                crate::move_head::find_comparisons(s, find)
-            });
+            let parse = |w| {
+                crate::extract::find_counted_ranges(text, tokens, w, |s| crate::move_head::find_comparisons(s, find))
+            };
+            let mut sub = parse(window);
             if !self.is_spanish {
+                sub = peeks::leading_bound_before_after(text, tokens, tok_hi, window, &sub, parse).unwrap_or(sub);
                 sub = crate::possessive::separate_duration(text, starts, ends, window, &sub, find).unwrap_or(sub);
             }
             let mut reuse = false;

@@ -21,18 +21,20 @@ pub(crate) fn include_impossible_pair(text: &str, starts: &[u32], ends: &[u32], 
     lo
 }
 
-/// Let the English grammar inspect the next word after `or earlier` or
-/// `or later`. After a day its month cannot hold (`April 31 kg`, with
-/// an ordinal ending or on day 30 too) also show the unit, even when it
-/// is a trailing sign such as `%` outside Tokens: the range can end on
-/// April.
+/// Let the English grammar inspect the next word after a suffix
+/// such as `or earlier` or `and later`. After an impossible day
+/// (`April 31 kg`, with an ordinal ending or on day 30 too) also show
+/// the unit, even when it is a trailing sign such as `%` outside Tokens:
+/// the range can end on April.
 pub(crate) fn peek_after_english_pair(head: &str, tail: &str, has_next_token: bool) -> bool {
     with_lowercase(head, |head| {
         turbo_grammar::lang::impossible_month_day(head, tail)
             || has_next_token
-                && head == "or"
+                && matches!(head, "or" | "and")
                 && with_lowercase(tail, |s| {
-                    matches!(s, "earlier" | "later") || crate::lang_model::glued_bound_suffix(s)
+                    s == "later"
+                        || (head == "and" && s == "greater")
+                        || (head == "or" && (s == "earlier" || crate::lang_model::glued_bound_suffix(s)))
                 })
     })
 }

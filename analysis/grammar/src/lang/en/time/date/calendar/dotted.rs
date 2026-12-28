@@ -2,10 +2,6 @@
 
 use super::*;
 
-fn range_connector(word: &str) -> bool {
-    matches!(word, "to" | "-" | "–" | "~" | "through" | "thru" | "till" | "til" | "until" | "and")
-}
-
 /// Whether the decimal that ends at `c.end` counts a unit: `1.5 days`, or
 /// the lower end of a counted range, `1.5 to 3 days`, `1.5 - 3 days`,
 /// `between 1.5 and 3 days`.
