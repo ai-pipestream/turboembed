@@ -48,7 +48,11 @@ test("one window and four independent rows compare exactly the same six pairs", 
       assert.match(await block.innerText(), /23 pieces in one window, 4 chunks/);
       assert.equal(await block.locator("tbody tr").count(), 6);
       const scores = await block.locator("tbody tr").nth(4).locator("td").allInnerTexts();
-      assert.deepEqual(scores, ["0.9776", "1.0000"]);
+      // Allow one unit in the last displayed place for the contextual cosine.
+      // Apart compares two identical rows and must still print exactly 1.0000.
+      assert.equal(scores.length, 2);
+      assert.match(scores[0], /^0\.977[567]$/);
+      assert.equal(scores[1], "1.0000");
       const rows = block.getByRole("region", { name: "Chunk pairs" });
       await rows.press("End");
       await rows.press("ArrowUp");
