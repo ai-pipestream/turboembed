@@ -4,6 +4,7 @@ Use the frames written by export_deberta.py --frames. Every calibration
 example is checked against the original encoder before quantization.
 """
 import argparse
+import json
 import os
 from pathlib import Path
 import re

@@ -1,5 +1,6 @@
 """Host tests for the DeBERTa compile. Run in the pinned DFC image: python -m unittest test_compile_deberta."""
 import contextlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -47,6 +48,15 @@ class CheckedGraph(unittest.TestCase):
         texts = feeds(*frames(8, 1), relative=True)
         self.frames = {key: np.concatenate([t[key] for t in texts]) for key in texts[0]}
         [self.frames["reference"]] = run(model, [model.graph.output[0].name], texts)
+
+    def test_suffix_writes_drift_for_every_reference_frame(self):
+        self.assertEqual(checked_graph(self.model, self.frames, self.path, segment="suffix"), ([], []))
+        rows = json.loads(self.path.with_name("ort-drift.json").read_text())
+        self.assertEqual(len(rows), len(self.frames["reference"]))
+        for maximum, relative, outside in rows:
+            self.assertGreaterEqual(maximum, 0)
+            self.assertLess(relative, 1e-4)
+            self.assertEqual(outside, 0)
 
     def test_the_loud_neurons_get_layers_of_their_own(self):
         self.assertEqual(checked_graph(self.model, self.frames, self.path), ([], []))

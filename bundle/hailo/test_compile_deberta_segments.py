@@ -2,6 +2,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -169,6 +170,7 @@ class AttentionScriptTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "prefix precision"):
             compile_model(None, None, "hailo10h", None, True, prefix_precision="invalid")
 
+    @patch.dict("sys.modules", hailo_sdk_client=SimpleNamespace(InferenceContext=SimpleNamespace(SDK_NATIVE="native")))
     def test_residuals_are_requested_and_checked_after_optimization(self):
         with (TemporaryDirectory() as tmp, patch("compile_deberta.translate") as translate,
               patch("compile_deberta.checked_graph", return_value=([], []))):
@@ -241,6 +243,7 @@ class AttentionScriptTest(unittest.TestCase):
 
 
 class FeedForwardTest(unittest.TestCase):
+    @patch.dict("sys.modules", hailo_sdk_client=SimpleNamespace(InferenceContext=SimpleNamespace(SDK_NATIVE="native")))
     def test_compiler_widens_the_multilingual_softmax_without_fixed_shifts(self):
         with (TemporaryDirectory() as tmp, patch("compile_deberta.translate") as translate,
               patch("compile_deberta.checked_graph", return_value=([], []))):
