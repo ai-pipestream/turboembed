@@ -6,6 +6,7 @@ mod duration_value;
 
 use bounds::{BoundaryKind, anchors_nothing, apply_boundary, duration_suffix, names_bare_unit};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
+pub(crate) use duration_value::is_article_word;
 use turbo_analysis::Span;
 use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeGrain, TimeKind};
 
