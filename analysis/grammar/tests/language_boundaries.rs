@@ -393,3 +393,43 @@ fn the_mark_on_a_non_ascii_price_cannot_label_a_year() {
         assert!(reader.find(text, ViewId::SOURCE).money.spans.is_empty(), "{text}");
     }
 }
+
+fn check_en_units(cases: &[(&str, &[(&str, f64)])]) {
+    for &(text, want) in cases {
+        let mut parser = Parser::new(&ENGLISH_UNITS);
+        parser.parse(text);
+        let mut matches = Vec::new();
+        parser.select(text, Output::Quantity, &mut matches);
+        let got: Vec<(String, f64)> = matches
+            .iter()
+            .filter_map(|m| match m.value {
+                Value::Quantity(q) => Some((text[m.start as usize..m.end as usize].to_owned(), q.value().to_f64())),
+                _ => None,
+            })
+            .collect();
+        let want: Vec<(String, f64)> = want.iter().map(|&(s, a)| (s.to_owned(), a)).collect();
+        assert_eq!(got, want, "{text}");
+    }
+}
+
+#[test]
+fn zero_with_a_negation_keeps_its_sign_until_the_minor_unit_is_known() {
+    check_en_units(&[
+        ("minus $A0 2", &[("minus $A0", 0.0)]),
+        ("minus $US0 50", &[("minus $US0", 0.0)]),
+        ("minus $A0.00 2", &[("minus $A0.00", 0.0)]),
+        ("negative $MX0 and 50", &[("negative $MX0", 0.0)]),
+        ("minus $0 and 50", &[("minus $0", 0.0)]),
+        ("minus $A0.00 and 50 cents", &[("minus $A0.00 and 50 cents", -0.5)]),
+    ]);
+}
+
+#[test]
+fn a_count_after_a_regional_dollar_price_does_not_invent_cents() {
+    check_en_units(&[
+        ("$A1 23 and 50 cents", &[("$A1", 1.0), ("50 cents", 50.0)]),
+        ("$US40 2 each", &[("$US40", 40.0)]),
+        ("$A1 23 cents", &[("$A1 23 cents", 1.23)]),
+        ("$A1 and 23", &[("$A1 and 23", 1.23)]),
+    ]);
+}
