@@ -554,10 +554,12 @@ impl QueryTimeAnnotator {
                 day_pairs::rebase(times, shift as u32, view.id())
             };
             let window = Span::new(offset, parse_end as u32);
-            let mut sub = crate::extract::find_counted_ranges(text, tokens, window, |s| {
-                crate::move_head::find_comparisons(s, find)
-            });
+            let parse = |w| {
+                crate::extract::find_counted_ranges(text, tokens, w, |s| crate::move_head::find_comparisons(s, find))
+            };
+            let mut sub = parse(window);
             if !self.is_spanish {
+                sub = peeks::leading_bound_before_after(text, tokens, tok_hi, window, &sub, parse).unwrap_or(sub);
                 sub = crate::possessive::separate_duration(text, starts, ends, window, &sub, find).unwrap_or(sub);
             }
             let mut reuse = false;
