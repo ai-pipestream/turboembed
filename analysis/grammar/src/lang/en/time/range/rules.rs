@@ -422,6 +422,7 @@ static AFTER_COUNTED: &[Rule] = &[
     rr("moded_no_later_than", MODED, negated::NO_LATER_THAN, |v, c| article_bound(v, c, b_no_later_than)),
     rr("moded_until", MODED, &[word("until"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
     rr("moded_till", MODED, &[word("till"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
+    rr("moded_til", MODED, &[word("til"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
     // A query reads these as `until` before a period named from the
     // reference; the document grammar has no bound for them.
     rr("moded_through", MODED, &[word("through"), node(DPOINT)], b_query_only),
@@ -564,28 +565,13 @@ static AFTER_COUNTED: &[Rule] = &[
     ),
     rr("moded_the_eod_date", MODED, &[word("the"), word("eod"), opt_word("on"), node(DPOINT)], b_end_of_day_date),
     rr("moded_eod_date", MODED, &[word("eod"), opt_word("on"), node(DPOINT)], b_end_of_day_date),
-    rr("moded_till_date", MODED, &[word("till"), word("date")], |_, c| {
-        emit(
-            c,
-            TimeValue::Point {
-                point: Point::date(DateSpec::CurrentDate),
-                modifier: Modifier::relation(Relation::Before),
-                clip: false,
-            },
-        )
-    }),
-    rr("moded_to_date", MODED, &[word("to"), word("date")], |_, c| {
+    rr("moded_till_date", MODED, &[word("till"), word("date")], before_today),
+    rr("moded_til_date", MODED, &[word("til"), word("date")], before_today),
+    rr("moded_to_date", MODED, &[word("to"), word("date")], |v, c| {
         if !super::super::context::adverbial_to_date(c) {
             return None;
         }
-        emit(
-            c,
-            TimeValue::Point {
-                point: Point::date(DateSpec::CurrentDate),
-                modifier: Modifier::relation(Relation::Before),
-                clip: false,
-            },
-        )
+        before_today(v, c)
     }),
     rr("moded_end_of_unit", MODED, &[word("end"), word("of"), node(UNIT)], b_end_of_unit),
     rr(
@@ -596,3 +582,14 @@ static AFTER_COUNTED: &[Rule] = &[
     ),
     rr("moded_eoy", MODED, &[word("eoy")], b_eoy),
 ];
+
+fn before_today(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    emit(
+        c,
+        TimeValue::Point {
+            point: Point::date(DateSpec::CurrentDate),
+            modifier: Modifier::relation(Relation::Before),
+            clip: false,
+        },
+    )
+}

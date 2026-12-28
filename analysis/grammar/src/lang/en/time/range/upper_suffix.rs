@@ -26,7 +26,7 @@ const HEADS: Heads = Heads {
     joins: &["early", "mid", "late", "to", "through", "thru", "-", "\u{2013}", "~"],
     nouns: &["beginning", "start", "middle", "end"],
     links: &["of", "the"],
-    bounds: &["before", "after", "since", "until", "till", "by"],
+    bounds: &["before", "after", "since", "until", "till", "til", "by"],
 };
 
 fn day_number(c: &Ctx<'_>, i: usize) -> bool {
