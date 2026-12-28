@@ -1,6 +1,45 @@
 //! The word beside a window that the grammar is shown as context only.
 
+use turbo_analysis::Span;
+use turbo_analysis_layers::{Times, Tokens};
+
 use crate::spanish_clock::{folded_word_eq, glued_hm_hour};
+
+/// A query keeps "3pm and after appointments" as a lower bound, where
+/// the document grammar reads "after appointments" as prose. Only ask
+/// for the longer reading when the suffix left something in front of
+/// its point. Keep that reading if it reaches back across the point,
+/// as in "before 3pm and after growth" or "2010 to 2015 or after growth".
+pub(super) fn leading_bound_before_after(
+    text: &str,
+    tokens: &Tokens,
+    hi: usize,
+    window: Span,
+    times: &Times,
+    parse: impl Fn(Span) -> Times,
+) -> Option<Times> {
+    let (starts, ends) = tokens.spans.columns();
+    let word = |i| token_at(text, starts, ends, i);
+    if hi < 3
+        || hi >= starts.len()
+        || window.end != ends[hi - 1]
+        || !word(hi - 1).eq_ignore_ascii_case("after")
+        || !(word(hi - 2).eq_ignore_ascii_case("and") || word(hi - 2).eq_ignore_ascii_case("or"))
+    {
+        return None;
+    }
+    let (lo, end) = times.spans.columns();
+    let &point = lo.last()?;
+    if point == 0 || *end.last()? + window.start != window.end {
+        return None;
+    }
+    let longer = parse(Span::new(window.start, ends[hi]));
+    // A final period in "3 p.m." belongs to the clock but lies outside its last token.
+    let point_end = ends[hi - 3]..=starts[hi - 2];
+    let owns_point =
+        longer.spans.iter().any(|(_, span)| span.start < point && point_end.contains(&(span.end + window.start)));
+    owns_point.then_some(longer)
+}
 
 /// Show the grammar the word or sign after an English window that ends
 /// in `the` and an amount (`after the 1500 meters`, `by the 1/2 inch`,
