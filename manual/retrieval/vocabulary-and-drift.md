@@ -116,6 +116,10 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --workbench-allow /turbo.vocabulary.v1.TurboVocabularyService/DeleteVocabularyArtifact
 ```
 
+When you see `turbo-kserve: ready`, open
+`http://127.0.0.1:8080/learn/retrieval/vocabulary-and-drift`
+and click **Run** to see which words fall outside the vocabulary.
+
 Wait while the example removes the index, the collection and
 the vocabulary. **Stop** lets a write finish before cleanup.
 If you lose the connection or close the program, check
