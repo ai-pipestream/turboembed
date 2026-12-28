@@ -3,7 +3,7 @@
 //! repository. One model is kept in an OCI registry as well (#2213):
 //! each of its files lists the blob of its own SHA-256 as a third.
 
-use turbo_zoo::{Index, LicenceClass, Transport, Url};
+use turbo_zoo::{Index, LicenceClass, Url};
 
 /// Each artifact published on Hugging Face and the commit of its
 /// repository, `pipestream-ai/<id>`, that holds the indexed files.
@@ -55,7 +55,7 @@ fn no_other_artifact_lists_a_further_location() {
 struct HuggingFaceOnly(turbo_zoo::Http);
 
 #[cfg(feature = "http")]
-impl Transport for HuggingFaceOnly {
+impl turbo_zoo::Transport for HuggingFaceOnly {
     fn get(&self, url: &Url, size: u64) -> Result<Vec<u8>, String> {
         if !url.as_str().starts_with("https://huggingface.co/") {
             return Err("blocked: only huggingface.co is reachable in this test".into());
