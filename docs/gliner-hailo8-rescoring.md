@@ -49,8 +49,11 @@ The boards agreed on all 36 mentions and all six directed edges. Eleven
 mentions had two votes and 25 had three. The workbench opened both saved
 graphs. The files can differ in device and execution metadata.
 
-All six edges match the original CPU graph and the 10H graph. The
-matched-window CPU also found `Mr. Bennet → spouse of → wife`.
+All six edges match the [original CPU graph](receipts/gliner-multi-v21-hailo10h/cpu-chapter-i.graph)
+and the [centered 10H graph](receipts/gliner-multi-v21-hailo10h/centered-s64-chapter-i.graph).
+The [earlier 10H run](receipts/gliner-multi-v21-hailo10h/hailo-chapter-i.graph)
+found five edges. The [matched-window CPU](receipts/gliner-multi-v21-hailo10h/cpu-s64-chapter-i.graph)
+also found `Mr. Bennet → spouse of → wife`.
 Against the original CPU there were 33 exact mentions and three extra
 typed spans. “Michaelmas” (1214-1224) was labeled as a location. The CPU
 labeled it as a person. Two additional mentions were “I” at 2480-2481
@@ -113,8 +116,8 @@ the graph rose from 40.74 to 57.08 s on the Pi 5 and from 41.00 to
 
 All 33 mentions occur in the original CPU graph. Against the CPU graph
 using the same window sizes, 32 of 33 match and the CPU has one more
-edge. Against the 10H graph, 32 of 33 mentions and all six edges match.
-These CPU and 10H comparisons use the saved reference graphs above.
+edge. Against the [centered 10H graph](receipts/gliner-multi-v21-hailo10h/centered-s64-chapter-i.graph),
+32 of 33 mentions and all six edges match.
 
 Open the [Pi 5 graph](receipts/gliner-multi-v21-hailo8/pi5-verified-chapter-i.graph)
 or the [Compute Module 5 graph](receipts/gliner-multi-v21-hailo8/cm5-verified-chapter-i.graph)

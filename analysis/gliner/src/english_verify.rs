@@ -127,40 +127,40 @@ fn verify_calendar<'a>(
     }
     let mut targets: Vec<_> = targets.collect();
     targets.sort_unstable_by_key(|(_, c)| (c.start, std::cmp::Reverse(c.end)));
-    let mut current = 0..0;
+    let mut scored = 0..0;
     let mut confirmed = BTreeSet::new();
     for (i, c) in targets {
         let mut used: usize = pieces[c.start..c.end].iter().map(|p| p.len()).sum();
-        // A shorter nested name may leave room for its cue even when
-        // the longer name at this position used the entire budget.
-        let missing_cue = c.start == current.start && used + pieces[c.start - 1].len() <= budget;
-        if missing_cue || c.end > current.end {
-            if used > budget {
-                return Err(GlinerAnnotator::refused(Refusal::Sequence { max, got: prefix.ids.len() + used + 1 }));
+        if used > budget {
+            return Err(GlinerAnnotator::refused(Refusal::Sequence { max, got: prefix.ids.len() + used + 1 }));
+        }
+        let mut current = c.start..c.end;
+        // Take the immediately preceding cue first, then fill the window
+        // with nearby context. Never step over a token that does not fit.
+        while current.len() < crate::schema::MAX_TOKENS {
+            let before = current.start.checked_sub(1).filter(|&j| used + pieces[j].len() <= budget);
+            let after = pieces.get(current.end).filter(|p| used + p.len() <= budget);
+            if let Some(j) = before.filter(|_| after.is_none() || c.start - current.start <= current.end - c.end) {
+                current.start = j;
+                used += pieces[j].len();
+            } else if let Some(p) = after {
+                current.end += 1;
+                used += p.len();
+            } else {
+                break;
             }
-            current = c.start..c.end;
-            // Take the immediately preceding cue first, then fill the window
-            // with nearby context. Never step over a token that does not fit.
-            while current.len() < crate::schema::MAX_TOKENS {
-                let before = current.start.checked_sub(1).filter(|&j| used + pieces[j].len() <= budget);
-                let after = pieces.get(current.end).filter(|p| used + p.len() <= budget);
-                if let Some(j) = before.filter(|_| after.is_none() || c.start - current.start <= current.end - c.end) {
-                    current.start = j;
-                    used += pieces[j].len();
-                } else if let Some(p) = after {
-                    current.end += 1;
-                    used += p.len();
-                } else {
-                    break;
-                }
-            }
+        }
+        // A previous window can contain this name but give it different
+        // context. Share predictions only for identical token ranges.
+        if current != scored {
+            scored = current.clone();
             let mut packed = prefix.clone();
             for word in &pieces[current.clone()] {
                 packed.words.push(packed.ids.len());
                 packed.ids.extend_from_slice(word);
             }
             packed.ids.push(model.config().eos_token);
-            let window = Window { tokens: current.clone(), packed };
+            let window = Window { tokens: current, packed };
             confirmed.clear();
             let votes = crate::output::predict(model, challenge, &[window], work, None)
                 .map_err(|f| f.into_error(GlinerAnnotator::ID))?;

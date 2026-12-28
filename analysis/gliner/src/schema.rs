@@ -96,6 +96,9 @@ impl ExtractionSchema {
     }
 
     /// Allow the document annotator to pack tokens across sentence boundaries.
+    /// Disabling token windows also disables English mention verification.
+    /// To restore both, enable token windows first, then call
+    /// [`Self::with_english_mention_verification`].
     pub fn with_token_windows(mut self, enabled: bool) -> Self {
         self.token_windows = enabled;
         if !enabled {

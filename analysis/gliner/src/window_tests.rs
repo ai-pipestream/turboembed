@@ -584,3 +584,17 @@ fn calendar_checks_the_whole_name_when_the_longer_prompt_moves_a_boundary() {
     assert_eq!(run(29, true), Some(original));
     assert_eq!(run(25, true), Some(original));
 }
+
+#[test]
+fn another_calendar_check_cannot_change_the_vote_for_may() {
+    use crate::hailo_projection::WindowPolicy::Direct;
+    // The fixture gives "with" and "before" identical pieces. Only the
+    // latter asks for a second check on Ada, whose window includes May.
+    let may = |first, check| {
+        let words = [first, "Ada", "after", "May", "in", "Rome"];
+        fixture_mentions(&words, 22, Direct, check).into_iter().find(|m| (m.0, m.1) == (3, 4))
+    };
+    let vote = may("with", true).expect("May alone");
+    assert_eq!(may("before", false), Some(vote.clone()));
+    assert_eq!(may("before", true), Some(vote));
+}
