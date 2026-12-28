@@ -52,6 +52,31 @@ fn complete_phone_spans() {
 }
 
 #[test]
+fn a_trunk_zero_in_parentheses_is_part_of_the_number_and_not_dialled() {
+    for (phone, norm) in [
+        ("+44 (0)20 7946 0123", "+442079460123"),
+        ("+44 (0) 20 7946 0123", "+442079460123"),
+        ("+44(0)20 7946 0123", "+442079460123"),
+        ("+44 (0)7700 900123", "+447700900123"),
+        ("+49 (0)30 23125 123", "+493023125123"),
+        ("+49 (0) 30-23125123", "+493023125123"),
+        ("+33 (0)1 99 00 12 34", "+33199001234"),
+        ("+31 (0)20 123 4567", "+31201234567"),
+        // Italian numbers keep their zero when dialled from abroad.
+        ("+39 (0)55 5012 3456", "+3905550123456"),
+    ] {
+        for prefix in ["", "Call: ", "Stra\u{df}e, caf\u{e9} \u{feff}"] {
+            for suffix in ["", ".", " today", ")"] {
+                assert_whole(&phones(), prefix, phone, suffix, norm);
+            }
+        }
+    }
+    // Without the other digits it is no number.
+    assert_none(&phones(), "+44 (0)");
+    assert_none(&phones(), "+44 (0) and 20");
+}
+
+#[test]
 fn adjacent_phones() {
     for (phone, norm) in FORMATS {
         let text = format!("{phone}(415) 555-0124");

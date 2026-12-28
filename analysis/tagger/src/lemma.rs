@@ -23,6 +23,7 @@ use turbo_analysis_embed::EncoderOptions;
 use turbo_analysis_layers::{Lemmas, Sentences, Strs, Subwords, Tokens};
 
 use crate::annotate::{HeadRunner, find_head, forms_of, model_ref, open_words, outside, refuse, tail_taps};
+use crate::multi::{READS_MARKS, lemmas_on_tokens, marked_words, read_marked};
 use crate::words::WordEncoder;
 
 pub use turbo::head::run::LemmaDictionary;
@@ -151,7 +152,10 @@ impl Lemmatizer {
     }
 
     /// The lemma layer over every token of the view, the pieces from
-    /// `subwords` when the encoder reads them (`WordEncoder::reads`).
+    /// `subwords` when the encoder reads them (`WordEncoder::reads`). A
+    /// sentence is read with the punctuation its tokens leave out, as the
+    /// head was trained, and the marks' lemmas are left out
+    /// (`multi/marks.rs`).
     pub fn lemmas(
         &self,
         view: &View,
@@ -161,6 +165,20 @@ impl Lemmatizer {
     ) -> Result<Lemmas, String> {
         let seqs = HeadRunner::sequences(view, tokens, sentences)?;
         let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(marked) = marked_words(view, tokens)? {
+            let mut read = None;
+            let mut features = |poolings: &[WordPooling]| -> Result<Vec<Vec<Vec<f32>>>, String> {
+                let input = read_marked(&mut words, view, tokens, &marked, &seqs, subwords, poolings)?;
+                let of = poolings.iter().map(|&p| input.features(p).map(<[_]>::to_vec)).collect();
+                read = Some(input);
+                of
+            };
+            let (head, pos) = self.features(&mut features)?;
+            drop(words);
+            let read = read.expect("features reads once");
+            let lemmas = self.lemmas_of(&head, pos.as_deref(), &read.forms).map_err(|e| e.to_string())?;
+            return Ok(lemmas_on_tokens(&marked, &lemma_strs(read.count, "word", &read.seqs, lemmas)?));
+        }
         let mut read = |poolings: &[WordPooling]| words.token_features_pooled(view, tokens, &seqs, subwords, poolings);
         let (head, pos) = self.features(&mut read).map_err(|failure| failure.detail)?;
         drop(words);
@@ -194,6 +212,7 @@ impl Annotator for Lemmatizer {
             .u64(self.width as u64)
             .u64(self.dictionary.is_some() as u64)
             .str(dictionary)
+            .str(READS_MARKS)
             .finish()
     }
 }

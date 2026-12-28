@@ -443,3 +443,45 @@ fn consensus_propagates_concept_iris_and_separates_same_name_labels_across_schem
     assert_eq!(u_ev.iri_of(2), Some("http://example.org/iec#Pump"));
     assert_eq!(u_ev.scheme_of(2), Some("iec-61987"));
 }
+
+/// A recognizer that reports what it doubts with a low score gives the
+/// merged layer the rest of its entities, under every policy, and its own
+/// layer keeps all.
+#[test]
+fn an_input_with_a_least_score_gives_no_entity_and_no_vote_below_it() {
+    let policies = [
+        EntityMergePolicy::RawUnion,
+        EntityMergePolicy::PriorityFallback,
+        EntityMergePolicy::Consensus { min_votes: NonZeroU32::MIN, overlap_rule: FilterRule::HighestScore },
+    ];
+    for policy in policies {
+        let inputs = NAMES.map(Key::<Entities>::named).to_vec();
+        let plain = ConsensusEntityMerger::new(inputs, Key::DEFAULT, policy);
+        let same = ConsensusEntityMerger::new(plain.inputs.clone(), Key::DEFAULT, policy)
+            .with_least_score(&Key::named("crf"), 0.0);
+        assert_eq!(Step::config_hash(&plain), Step::config_hash(&same));
+        // 0.85 is the score of the second entity of `crf`, 0.7 of the first.
+        let least = same.with_least_score(&Key::named("crf"), 0.85);
+        assert_ne!(Step::config_hash(&plain), Step::config_hash(&least));
+        let other = ConsensusEntityMerger::new(plain.inputs.clone(), Key::DEFAULT, policy)
+            .with_least_score(&Key::named("crf"), 0.7);
+        assert_ne!(Step::config_hash(&other), Step::config_hash(&least));
+        let votes = |merger: &ConsensusEntityMerger| -> Vec<(u32, u32)> {
+            let (_, evidence) = merger.build(&document()).unwrap();
+            let mut votes: Vec<(u32, u32)> = evidence.support.iter().map(|s| (s.layer, s.start)).collect();
+            votes.sort_unstable();
+            votes
+        };
+        let without: Vec<(u32, u32)> = votes(&plain).into_iter().filter(|&v| v != (2, 0)).collect();
+        assert!(votes(&plain).contains(&(2, 0)), "{policy:?}");
+        assert_eq!(votes(&least), without, "{policy:?}");
+        // A recognizer without scores writes 0, which is below no least score.
+        let named = ConsensusEntityMerger::new(least.inputs.clone(), Key::DEFAULT, policy)
+            .with_least_score(&Key::named("dictionary"), 0.9);
+        assert_eq!(votes(&named), votes(&plain), "{policy:?}");
+        // The least score of a second input leaves that of the first.
+        let both = least.with_least_score(&Key::named("dictionary"), 0.9);
+        assert_eq!(both.least_scores.iter().filter(|&&s| s > 0.0).count(), 2);
+        assert_eq!(votes(&both), without, "{policy:?}");
+    }
+}

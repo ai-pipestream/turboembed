@@ -12,7 +12,8 @@ import type { ViewInfo } from "../gen/turbo_typed_annotations_pb.js";
 import { busy } from "../act.js";
 import { $, download, el, failed, heatKey, options, reveal, say, table } from "../dom.js";
 import { doc, hasVectors, onDoc, presentLayers, setDoc } from "../doc.js";
-import { layerKey, layerName } from "../marks.js";
+import { layerKey, layerName, withDoubt } from "../marks.js";
+import { PLACE_SCORE } from "../viz/entities.js";
 import { annotated, foundList } from "../learn/figures/annotated.js";
 import { analysis, explain } from "../rpc.js";
 import { bundles, onCapabilities, onReachable, onServed, reachable } from "../state.js";
@@ -221,7 +222,8 @@ async function showWindow(): Promise<void> {
       });
       return b;
     });
-    const list = foundList(w.segments);
+    const { segs, doubtful } = withDoubt(w.segments, shape);
+    const list = foundList(segs);
     $("analyze-found").replaceChildren(...(list ? [list] : []));
     const nav = el("div", { class: "nav" });
     const prev = el("button", { type: "button", text: "\u2190 page" });
@@ -237,7 +239,10 @@ async function showWindow(): Promise<void> {
       s ? el("p", { class: "muted", text: `${s.totalBytes} bytes, ${s.totalUnits} UTF-16 units, ${s.viewCount} views, ${s.layerCount} layers. Pick layer instances to filter text annotations.` }) : "",
       el("div", { class: "chips" }, chips),
       nav,
-      annotated(w.segments, filter),
+      doubtful
+        ? el("p", { class: "muted", text: `${doubtful} ${doubtful === 1 ? "name" : "names"} on this page ${doubtful === 1 ? "is" : "are"} not marked or listed, with a score below ${PLACE_SCORE.toFixed(2)}: doubtful places, and organisations and persons around a place. The layer's own table has each with its score.` })
+        : "",
+      annotated(segs, filter),
       el("h3", { text: "Heatmap" }),
       heatKey("One row per layer, the document from start to end in 96 steps. Stronger colour is more items or a higher score in that step, relative to the row's greatest."),
       lanesView(heat),

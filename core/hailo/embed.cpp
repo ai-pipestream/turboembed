@@ -267,6 +267,9 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
                     std::vector<Model *> &loaded, FrameReservations &frames, Release &release, Execution mode,
                     bool reclaims_refusals, std::unique_ptr<Model> &out) {
     std::lock_guard<std::recursive_mutex> g(runs);
+    // As for a run and a new session: HailoRT gets no call for the device before
+    // its last failed run is over.
+    if (Failure f = release.over()) return f;
     std::unique_ptr<Model> m(new Model(runs, loaded, frames, release));
     m->desc_ = desc;
     m->mode_ = mode;

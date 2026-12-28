@@ -58,7 +58,7 @@ enum Fault {
 static std::atomic<Fault> fault;
 static std::atomic<uint32_t> at;
 static uint32_t submitted, waited;
-static unsigned configures, configure_failures;
+static unsigned configures, configure_failures, hefs_read;
 struct StatusFormattingError {};
 
 // The first allocation to fail on this thread, counted from now on, or -1 for
@@ -405,6 +405,7 @@ struct Host final : VDevice {
 };
 Expected<std::shared_ptr<InferModel>> VDevice::create_infer_model(const std::string &, const std::string &) { std::abort(); }
 Expected<std::shared_ptr<InferModel>> VDevice::create_infer_model(const MemoryView hef, const std::string &) {
+    ++hefs_read;
     return std::shared_ptr<InferModel>(new Source(hefs[std::string(static_cast<const char *>(hef.m_data), hef.m_size)]));
 }
 Expected<std::shared_ptr<InferModel>> VDevice::create_infer_model(std::shared_ptr<Buffer>, const std::string &) { std::abort(); }
@@ -719,7 +720,7 @@ static void silence(Execution mode, uint32_t rows, int frame, unsigned first, ha
     // Where there is no asking, the waits are for nothing.
     bench.release->wait_ = in_process ? 1min : 2ms;
     no_answer = says_nothing;
-    const auto before = configures;
+    const auto before = configures, read = hefs_read;
     if (frame < 0) tell(true, false);
     fails(*session, rows, goes_silent, std::max(frame, 0), "frame ");
     assert(bench.frames.active_ > 0 && !model->configured_);
@@ -734,8 +735,8 @@ static void silence(Execution mode, uint32_t rows, int frame, unsigned first, ha
         assert(says(Session::create(*model, rows, 1, 0, no_session), why) && !no_session);
         for (const auto *h : {&hef, &other, &third}) assert(says(bench.load(*h, no_model), why) && !no_model);
     }
-    // Each asks once.
-    assert(questions == (in_process ? 1 + 2 * 8 : 0) && configures == before);
+    // Each asks once, and a load before it gives HailoRT the HEF.
+    assert(questions == (in_process ? 1 + 2 * 8 : 0) && configures == before && hefs_read == read);
     bench.release->wait_ = 1min;
     if (!in_process) {
         // HailoRT gives the frames up, and they come back in the middle of the

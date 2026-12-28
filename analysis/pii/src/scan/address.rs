@@ -6,9 +6,11 @@
 //! boxes (`PO Box 123`, `P.O. Box 123`, `Post Office Box 123`). The
 //! mention runs from the house number, or the box words, to the last
 //! piece found, so a city, state and ZIP after a comma stay outside it.
+//! Addresses of other countries are in [`super::street_abroad`].
 
 use turbo_analysis_layers::{PiiEvidence, PiiKind};
 
+use super::street_abroad;
 use crate::hits::Hits;
 use crate::tables::street_suffixes::STREET_SUFFIXES;
 use crate::text::{after, letter_or_digit, on_end, on_number_start, on_word_start};
@@ -123,19 +125,27 @@ pub(crate) fn scan(text: &str, hits: &mut Hits) {
     let mut i = 0;
     while i < b.len() {
         let c = b[i];
-        let found = if c.is_ascii_digit() && on_number_start(text, i) {
-            street(text, i)
+        let number = c.is_ascii_digit() && on_number_start(text, i);
+        let found = if number {
+            street(text, i).map(|end| (i, end)).or_else(|| street_abroad::find(text, i))
         } else if matches!(c, b'P' | b'p') && on_word_start(text, i) {
-            po_box(text, i)
+            po_box(text, i).map(|end| (i, end))
         } else {
             None
         };
         match found {
-            Some(end) => {
-                hits.add_text(text, i, end, PiiKind::StreetAddress, PiiEvidence::Shape);
+            Some((start, end)) => {
+                hits.add_text(text, start, end, PiiKind::StreetAddress, PiiEvidence::Shape);
                 i = end;
             }
-            None => i += 1,
+            None => {
+                if number && let Some((start, end)) = street_abroad::find_more(text, i) {
+                    hits.add_more(start, end, PiiKind::StreetAddress, PiiEvidence::Shape, |s| {
+                        s.push_str(&text[start..end]);
+                    });
+                }
+                i += 1;
+            }
         }
     }
 }
@@ -157,7 +167,7 @@ fn word_end(text: &str, at: usize) -> Option<usize> {
 /// The byte after one horizontal space (`' '`, `'\t'`, `U+00A0` or
 /// `U+202F`) at `at`, never a line break, so an address does not run on
 /// into the next line.
-fn space(b: &[u8], at: usize) -> Option<usize> {
+pub(super) fn space(b: &[u8], at: usize) -> Option<usize> {
     match b.get(at..) {
         Some([b' ' | b'\t', ..]) => Some(at + 1),
         Some([0xC2, 0xA0, ..]) => Some(at + 2),
@@ -172,7 +182,7 @@ fn is_ordinal(w: &str) -> bool {
     (1..=3).contains(&digits) && ["st", "nd", "rd", "th"].iter().any(|t| tail.eq_ignore_ascii_case(t))
 }
 
-fn capitalized(w: &str) -> bool {
+pub(super) fn capitalized(w: &str) -> bool {
     w.chars().next().is_some_and(char::is_uppercase)
 }
 

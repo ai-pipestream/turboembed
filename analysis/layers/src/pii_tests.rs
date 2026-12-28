@@ -24,7 +24,7 @@ fn layer(custom: CustomKinds) -> Pii {
 
 #[test]
 fn kinds_have_stable_ids_names_and_priorities() {
-    assert_eq!(PiiKind::TABLE.len(), 45);
+    assert_eq!(PiiKind::TABLE.len(), 54);
     for (i, row) in PiiKind::TABLE.iter().enumerate() {
         assert_eq!(usize::from(row.id), i + 1, "ids are 1.. in table order");
         assert_eq!(row.kind.builtin_id(), Some(row.id));
@@ -61,13 +61,22 @@ fn kinds_have_stable_ids_names_and_priorities() {
         (PiiKind::State, 43),
         (PiiKind::County, 44),
         (PiiKind::City, 45),
+        (PiiKind::PassportNumber, 46),
+        (PiiKind::PlPesel, 47),
+        (PiiKind::SePersonnummer, 48),
+        (PiiKind::DkCpr, 49),
+        (PiiKind::NoFodselsnummer, 50),
+        (PiiKind::FiHenkilotunnus, 51),
+        (PiiKind::NlBsn, 52),
+        (PiiKind::ItCodiceFiscale, 53),
+        (PiiKind::CzRodneCislo, 54),
     ];
     for (kind, id) in pinned {
         assert_eq!(kind.builtin_id(), Some(id), "{kind}");
         assert_eq!(kind.bit(), 1u128 << id, "{kind}");
     }
     assert_eq!(PiiKind::from_id(0), None);
-    assert_eq!(PiiKind::from_id(46), None);
+    assert_eq!(PiiKind::from_id(55), None);
     assert_eq!(PiiKind::parse("EMAIL"), None);
     assert!(PiiKind::Imei.priority() < PiiKind::Card.priority());
 }
@@ -267,7 +276,7 @@ fn custom_kind_tables_validate_at_construction() {
     assert_eq!(t.from_code(a.code()), Ok(a));
     assert_eq!(t.from_code(5), Ok(PiiKind::Email));
     assert_eq!(t.from_code(0), Err(KindError::UnknownCode(0)));
-    assert_eq!(t.from_code(46), Err(KindError::UnknownCode(46)));
+    assert_eq!(t.from_code(55), Err(KindError::UnknownCode(55)));
     assert_eq!(t.from_code(CUSTOM_CODE_BASE + 9), Err(KindError::UnknownCode(CUSTOM_CODE_BASE + 9)));
     let other = CustomKinds::from_names(["other", "account-number"]).unwrap();
     assert_eq!(other.translate(&t, a), Some(PiiKind::Custom(CustomKindId::new(1))));

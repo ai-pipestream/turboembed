@@ -2,7 +2,7 @@ MASKED	Customer record
 email: ********.***@*******.***
 phone: +** ** **** ****
 card: ****-****-****-1111
-iban: **** **** **** **** **** **
+iban: **** **** **** **** **54 32
 ip: ***.*.***.*
 
 MASK_ALL	Customer record
@@ -12,11 +12,33 @@ card: ###################
 iban: ###########################
 ip: ###########
 
-REWRITE	pseudonymize	OVERLAP	
-REWRITE	hmac	OVERLAP	
+REWRITE	pseudonymize	OK	Customer record
+email: EMAIL-1
+phone: PHONE-1
+card: CARD-1
+iban: IBAN-1
+ip: IPV4-1
+
+LABEL	pseudonymize	23	47	23	30	EMAIL-1
+LABEL	pseudonymize	55	71	38	45	PHONE-1
+LABEL	pseudonymize	78	97	52	58	CARD-1
+LABEL	pseudonymize	104	131	65	71	IBAN-1
+LABEL	pseudonymize	136	147	76	82	IPV4-1
+REWRITE	hmac	OK	Customer record
+email: EMAIL-d3e16aedafe95883
+phone: PHONE-76a7c210ec139369
+card: CARD-f04eb250c58c67b2
+iban: IBAN-dabbf6affb27d778
+ip: IPV4-16869a831dca3b36
+
+LABEL	hmac	23	47	23	45	EMAIL-d3e16aedafe95883
+LABEL	hmac	55	71	53	75	PHONE-76a7c210ec139369
+LABEL	hmac	78	97	82	103	CARD-f04eb250c58c67b2
+LABEL	hmac	104	131	110	131	IBAN-dabbf6affb27d778
+LABEL	hmac	136	147	136	157	IPV4-16869a831dca3b36
 AUDIT	card	1	1	CARD-f04eb250c58c67b2
 AUDIT	email	1	1	EMAIL-d3e16aedafe95883
 AUDIT	iban	1	1	IBAN-dabbf6affb27d778
 AUDIT	ipv4	1	1	IPV4-16869a831dca3b36
-AUDIT	phone	2	2	PHONE-76a7c210ec139369, PHONE-166e908f4e3a1a6f
-AUDIT_REPORT	card: 1 mentions, 1 distinct [CARD-f04eb250c58c67b2]\nemail: 1 mentions, 1 distinct [EMAIL-d3e16aedafe95883]\niban: 1 mentions, 1 distinct [IBAN-dabbf6affb27d778]\nipv4: 1 mentions, 1 distinct [IPV4-16869a831dca3b36]\nphone: 2 mentions, 2 distinct [PHONE-76a7c210ec139369, PHONE-166e908f4e3a1a6f]
+AUDIT	phone	1	1	PHONE-76a7c210ec139369
+AUDIT_REPORT	card: 1 mentions, 1 distinct [CARD-f04eb250c58c67b2]\nemail: 1 mentions, 1 distinct [EMAIL-d3e16aedafe95883]\niban: 1 mentions, 1 distinct [IBAN-dabbf6affb27d778]\nipv4: 1 mentions, 1 distinct [IPV4-16869a831dca3b36]\nphone: 1 mentions, 1 distinct [PHONE-76a7c210ec139369]

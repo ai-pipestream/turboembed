@@ -24,9 +24,9 @@ use super::national::on_number_end;
 use super::us_labelled::STATES;
 use crate::hits::Hits;
 use crate::tables::us_counties::{SUFFIXES, county};
-use crate::tables::us_states::US_STATES;
 use crate::text::{before, name_char, on_end, on_name_end, on_name_start};
 use crate::window::find_any_label;
+use turbo_geo::US_STATES;
 
 /// The labels a code is read after, longest first.
 const LABELS: [&[u8]; 2] = [b"state of residence", b"state"];

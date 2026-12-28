@@ -26,11 +26,10 @@
 //! gazetteer's name of the place.
 
 use turbo_analysis_layers::{PiiEvidence, PiiKind};
-use turbo_geo::{BundledGazetteer, Entry, Gazetteer};
+use turbo_geo::{BundledGazetteer, Entry, Gazetteer, US_STATES};
 
 use super::state::{name_at, zip_end};
 use crate::hits::Hits;
-use crate::tables::us_states::US_STATES;
 use crate::text::{name_char, on_end, on_name_end, on_name_start, on_word_start, whitespace};
 
 /// The most words a city name holds.

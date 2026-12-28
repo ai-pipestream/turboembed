@@ -22,6 +22,7 @@ pub mod hash_embed;
 pub mod lemmatizer;
 pub mod open_span;
 pub mod parser;
+mod pieces;
 pub mod relation;
 pub mod run;
 pub mod span;
@@ -54,6 +55,8 @@ mod open_span_tests;
 #[cfg(test)]
 mod parser_tests;
 #[cfg(test)]
+mod pieces_tests;
+#[cfg(test)]
 mod relation_tests;
 #[cfg(test)]
 mod span_tests;
@@ -61,6 +64,8 @@ mod span_tests;
 mod split_tests;
 #[cfg(test)]
 mod tagger_tests;
+#[cfg(test)]
+mod tree_merge_tests;
 #[cfg(test)]
 mod tree_tests;
 

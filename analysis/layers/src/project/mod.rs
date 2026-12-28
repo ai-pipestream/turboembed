@@ -130,7 +130,7 @@ impl ProjectableLayer for Entities {
             score: self.score.clone(),
         };
         check_invariants(&out)?;
-        verify_token_ranges(doc, from, to, &out.spans, &out.tokens)?;
+        verify_token_ranges(doc, from, to, &out.spans, &out.tokens, false)?;
         Ok(out)
     }
 }
@@ -162,7 +162,7 @@ impl ProjectableLayer for PhraseChunks {
             kinds: Arc::clone(&self.kinds),
         };
         check_invariants(&out)?;
-        verify_token_ranges(doc, from, to, &out.spans, &out.tokens)?;
+        verify_token_ranges(doc, from, to, &out.spans, &out.tokens, true)?;
         Ok(out)
     }
 }
@@ -179,7 +179,7 @@ impl ProjectableLayer for Phrases {
             parent: self.parent.clone(),
         };
         check_invariants(&out)?;
-        verify_token_ranges(doc, from, to, &out.spans, &out.tokens)?;
+        verify_token_ranges(doc, from, to, &out.spans, &out.tokens, true)?;
         Ok(out)
     }
 }

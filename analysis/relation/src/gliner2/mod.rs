@@ -338,20 +338,19 @@ pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) 
             return Ok(Pass { prompt, width: heads.max_width, labels });
         }
     }
-    let mut scratch = crate::Scratch::default();
-    let mut spans = heads::Spans::default();
-    heads.spans_into(&data[..n * d], n, &mut scratch, &mut spans);
-    let mut queries = Vec::new();
-    let labels = (0..prompt.markers.len())
-        .map(|l| {
+    let labels = heads.work.with(|scratch| {
+        let (mut spans, mut queries) = (heads::Spans::default(), Vec::new());
+        heads.spans_into(&data[..n * d], n, scratch, &mut spans);
+        let of_label = |l: usize| {
             let (p, h, tl) = (n + 3 * l, n + 3 * l + 1, n + 3 * l + 2);
             let count = heads.count(row(p));
-            heads.queries_of_into(&[row(h), row(tl)], count, &mut scratch, &mut queries);
+            heads.queries_of_into(&[row(h), row(tl)], count, scratch, &mut queries);
             let mut logits = Vec::new();
-            heads.logits_all_into(&spans, &queries, &mut scratch, &mut logits);
+            heads.logits_all_into(&spans, &queries, scratch, &mut logits);
             LabelScores { count, logits }
-        })
-        .collect();
+        };
+        (0..prompt.markers.len()).map(of_label).collect()
+    });
     Ok(Pass { prompt, width: heads.max_width, labels })
 }
 

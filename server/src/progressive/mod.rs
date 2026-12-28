@@ -11,6 +11,8 @@ mod config;
 pub(crate) mod configured;
 #[cfg(test)]
 mod deadline_receipt_tests;
+#[cfg(all(test, feature = "full"))]
+mod doubtful_relation_tests;
 mod failure;
 mod input;
 mod normalize;
