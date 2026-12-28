@@ -454,3 +454,64 @@ fn document_wide_verification_keeps_batch_order_across_a_refused_input() {
         assert_eq!(decisions.logits, scores.logits);
     }
 }
+
+#[test]
+fn centered_withdraws_mentions_from_a_short_source_window() {
+    use crate::hailo_projection::WindowPolicy::{Centered, Direct};
+    // The final two words score above 0.49339 alone. With the left context
+    // restored, every score in the four-word window falls below 0.493382.
+    let doc = document(&["a"; 6], None);
+    let input = (doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap(), None);
+    let schema = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.493386, Decode::Flat)
+        .unwrap()
+        .with_token_windows(true);
+    let run = |policy| {
+        let mut model = boundaries::model_with_sequence(17);
+        std::sync::Arc::get_mut(&mut model).unwrap().window_policy = policy;
+        let (entities, _) = GlinerAnnotator::new(model, schema.clone()).annotate(input).unwrap();
+        entities.tokens.iter().map(|t| (t.start.get(), t.end.get())).collect::<Vec<_>>()
+    };
+    assert_eq!(run(Direct), [(4, 5), (5, 6)]);
+    assert!(run(Centered).is_empty());
+}
+
+#[test]
+fn confirmation_caps_the_alternative_before_decoding_and_respects_kept_spans() {
+    use crate::{hailo_projection::WindowPolicy, heads::Work};
+    let mut model = boundaries::model_with_sequence(17);
+    std::sync::Arc::get_mut(&mut model).unwrap().window_policy = WindowPolicy::ConfirmTies;
+    let schema = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.4, Decode::Flat)
+        .unwrap()
+        .with_token_windows(true);
+    let words = ["a"; 6];
+    let doc = document(&words, None);
+    let windows =
+        pack_windows(&model, &schema, doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap(), None).unwrap();
+    assert_eq!(windows.iter().map(|w| w.tokens.clone()).collect::<Vec<_>>(), [0..4, 4..6]);
+
+    // For word 4, both 2..6 and 3..6 have one word of context on the
+    // shorter side. Put the first-pass score between their real scores.
+    // Dropping the confirmation entirely would then be wrong too.
+    let location = |left| {
+        let p = model.pack(&words[left..], &schema).unwrap();
+        model
+            .score_packed(&p, &schema)
+            .unwrap()
+            .into_iter()
+            .find(|c| (c.start + left, c.end + left, c.label) == (4, 5, 1))
+            .unwrap()
+    };
+    let owner = location(2);
+    let alternative = location(3);
+    let logit = (owner.logit + alternative.logit) / 2.0;
+    let prior = Candidate { start: 0, end: 1, label: 1, logit, score: 1.0 / (1.0 + (-logit).exp()) };
+    assert!(owner.score < prior.score && prior.score < alternative.score);
+    let rescore =
+        |tail| crate::centered::score(&model, &schema, &windows, &mut Work::default(), vec![vec![], tail]).unwrap();
+    assert_eq!(rescore(vec![prior.clone()]), [Candidate { start: 4, end: 5, ..prior.clone() }]);
+
+    // Keeping a confident two-word person must also exclude the otherwise
+    // accepted one-word location inside it, even in the confirmation pass.
+    let kept = Candidate { start: 0, end: 2, label: 0, logit: 3.0, score: 1.0 / (1.0 + (-3.0_f32).exp()) };
+    assert_eq!(rescore(vec![prior, kept.clone()]), [Candidate { start: 4, end: 6, ..kept }]);
+}
