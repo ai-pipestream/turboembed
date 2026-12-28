@@ -22,6 +22,9 @@ caption: In the original example, without a prompt the train comes first. The qu
 image: figures/prompt-widths.webp
 ```
 
+We wrote the question and the four passages for this lesson, drawing on
+Jules Verne's [*Around the World in Eighty Days*](https://www.gutenberg.org/ebooks/103).
+
 ## What changed?
 
 Read down a column. Each number is the cosine between the question
@@ -120,6 +123,10 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --listen 127.0.0.1:8081 --workbench-listen 127.0.0.1:8080 \
   --model bundle=snowflake-arctic-embed-m-v1.5,device=cpu,sessions=1
 ```
+
+When you see `turbo-kserve: ready`, open
+`http://127.0.0.1:8080/learn/vectors/prompts-pooling-widths`
+and click **Run** at the top of the lesson.
 
 ## Optional: run it from a terminal
 
