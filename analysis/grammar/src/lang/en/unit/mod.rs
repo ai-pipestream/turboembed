@@ -162,21 +162,28 @@ fn ambiguous_code(raw: &str) -> bool {
 }
 
 /// A price noun distinguishes `the 2000 TOP limit` from `the 2020 TOP 10`.
-/// The query shows the grammar this extra word only in that case. Check
-/// the text after the word too, so the start of a domain or email
-/// address cannot supply the noun when a tokenizer splits it.
+/// The query shows the grammar this extra word only in that case. The query
+/// token and the grammar lexeme can cut the noun differently (`limit:value`
+/// is one token but two lexemes), so read its leading letters as the word
+/// and check what follows that word for a domain or email tail.
 pub fn currency_with_noun(code: &str, noun: &str, rest: &str) -> bool {
-    if !ambiguous_code(code)
-        || rest.starts_with(['@', '_', '/'])
-        || rest.starts_with(char::is_alphanumeric)
-        || rest.strip_prefix('.').is_some_and(|s| s.starts_with(char::is_alphanumeric))
+    if !ambiguous_code(code) {
+        return false;
+    }
+    let len = noun.find(|c: char| !c.is_alphabetic()).unwrap_or(noun.len());
+    let word = &noun[..len];
+    let tail = if len < noun.len() { &noun[len..] } else { rest };
+    let dot_tail = tail.strip_prefix('.').map(|s| if s.is_empty() { rest } else { s });
+    if tail.starts_with(['@', '_', '/'])
+        || tail.starts_with(char::is_alphanumeric)
+        || dot_tail.is_some_and(|s| s.starts_with(char::is_alphanumeric))
     {
         return false;
     }
-    let singular = noun.strip_suffix(['s', 'S']).unwrap_or(noun);
+    let singular = word.strip_suffix(['s', 'S']).unwrap_or(word);
     ["limit", "fee", "price", "budget", "cap", "cost", "charge", "payment", "fine"]
         .iter()
-        .any(|word| singular.eq_ignore_ascii_case(word))
+        .any(|w| singular.eq_ignore_ascii_case(w))
 }
 
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();

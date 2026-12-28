@@ -462,6 +462,7 @@ fn a_currency_after_the_number_keeps_the_price() {
     assert_eq!(count, 231 + 18);
     assert!(misses.is_empty(), "{} wrong:\n{}", misses.len(), misses.join("\n"));
 }
+
 /// The word after an ambiguous code is context only. A line break,
 /// punctuation or another word keeps the noun out of the phrase.
 #[test]
@@ -504,6 +505,44 @@ fn an_ambiguous_code_needs_a_price_noun() {
                 (&["2000 STD|Eq|2000 STD", "tomorrow|Range|2026-07-15"], "limit"),
                 (&["2000 STD|2000 STD", "tomorrow|2026-07-15"], "limit"),
                 &["2000|None|2000", "tomorrow|None|2026-07-15"],
+            ),
+        ],
+    );
+}
+
+/// A noun tail that the query tokenizer keeps in one word token but the
+/// grammar lexer cuts at still reads the same price as SEK (#4967).
+#[test]
+fn a_price_noun_with_a_glued_tail_keeps_the_paths_together() {
+    let paths = Paths::new("en");
+    for code in ["TOP", "STD", "SIT"] {
+        for tail in
+            ["limit's", "limit:value", "limit\u{2019}s", "limit·value", "limit\u{ad}value", "limit\u{200d}value"]
+        {
+            let text = format!("before the 2000 {code} {tail}");
+            assert_eq!(
+                paths.one_pass(&text),
+                (vec![format!("2000 {code}|Eq|2000 {code}")], tail.to_owned()),
+                "{text:?}"
+            );
+            assert_eq!(paths.profile(&text), (vec![format!("2000 {code}|2000 {code}")], tail.to_owned()), "{text:?}");
+            assert_eq!(paths.document(&text), ["2000|None|2000"], "{text:?}");
+        }
+    }
+    check(
+        "en",
+        &[
+            (
+                "before the 2000 TOP limit.",
+                (&["2000 TOP|Eq|2000 TOP"], "limit"),
+                (&["2000 TOP|2000 TOP"], "limit"),
+                &["2000|None|2000"],
+            ),
+            (
+                "before the 2000 TOP limit,",
+                (&["2000 TOP|Eq|2000 TOP"], "limit"),
+                (&["2000 TOP|2000 TOP"], "limit"),
+                &["2000|None|2000"],
             ),
         ],
     );
