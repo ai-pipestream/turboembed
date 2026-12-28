@@ -182,6 +182,15 @@ fn a_move_from_a_weekday_with_an_article_is_one_day() {
         ("the day after the monday", "2026-07-21"),
         ("the day before the friday", "2026-07-16"),
         ("2 days after the monday", "2026-07-22"),
+        ("the day after the Monday July 20", "2026-07-21"),
+        ("the day after the Monday August 10", "2026-08-11"),
+        ("2 days before the Monday, August 10, 2026", "2026-08-08"),
+        ("2 days from the Monday - August 10", "2026-08-12"),
+        ("the day before the Friday July 31", "2026-07-30"),
+        ("the day after the Sun, August 16, 2026", "2026-08-17"),
+        ("the day after the Monday (August 10)", "2026-08-11"),
+        ("the day after Monday (August 10)", "2026-08-11"),
+        ("the day after the Sun (August 16 )", "2026-08-17"),
         ("2 weeks from the Friday", "2026-07-31"),
         ("the day after the first monday in june", "2027-06-08"),
         ("the day after the first monday of june", "2027-06-08"),
@@ -240,4 +249,17 @@ fn the_weekday_keeps_the_surrounding_words_and_the_sun_is_no_weekday() {
     assert_eq!(surfaces, ["2 days"]);
     let (row, free) = one_pass(text);
     assert_eq!((row.0.as_str(), row.1, free.as_str()), ("2 days", QueryComparisonOp::Eq, "sun rose"));
+}
+
+/// A determiner already belongs to "this Monday". The extra "the"
+/// does not become part of that date.
+#[test]
+fn a_weekday_with_this_keeps_its_own_article_out() {
+    let text = "from the this Monday";
+    let times = TimeAnnotator::english().find(text, ViewId::SOURCE, Some(DateTime::midnight(reference())));
+    let surfaces: Vec<_> = times.spans.iter().map(|(_, span)| &text[span.range()]).collect();
+    assert_eq!(surfaces, ["this Monday"]);
+    let plan = OnePassQueryAnalyzer::builder().with_reference_date(reference()).build().unwrap().analyze(text).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{text}: {:?}", plan.filters) };
+    assert_eq!(&text[filter.value_span.range()], "this Monday");
 }

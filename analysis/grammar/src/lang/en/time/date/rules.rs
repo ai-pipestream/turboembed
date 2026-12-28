@@ -42,14 +42,24 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     // Days.
     rr("date_md", DATE, &[node(MD)], b_same),
     rr("date_wd", DATE, &[node(WD)], b_same),
-    // A move needs the whole date after its preposition, including
-    // the article in "the day before the Friday". Keep "the sun" out.
-    rr("date_the_moved_wd", DATE, &[word("the"), node(WD)], |v, c| {
+    // Take the whole date, including the month and day in "the Monday,
+    // August 10". A weekday must start it. "This Monday" already has a
+    // determiner and "the sun" names no weekday.
+    rr("date_the_moved_wd", DATE, &[word("the"), node(DATE)], |v, c| {
         if !matches!(c.word(c.before()?), "after" | "before" | "from") || !c.joins_previous(c.start) {
             return None;
         }
         let wd = Ctx { start: c.start + 1, ..*c };
-        (!super::super::starts_ambiguous(&wd, WEEKDAY)).then(|| b_same(v, c))?
+        if matches!(date_of(c, &v[0]), Some(DateSpec::Cal { month: 1.., day: 1.., .. })) {
+            // A month and day disambiguate "Sun, August 16".
+            c.nodes_at(wd.start, WEEKDAY).next()?;
+        } else {
+            if c.word(wd.start) == "this" || super::super::starts_ambiguous(&wd, WEEKDAY) {
+                return None;
+            }
+            c.nodes_at(wd.start, WD).find(|n| n.end as usize == c.end && n.value == v[0])?;
+        }
+        b_same(v, c)
     }),
     rr("date_dom", DATE, &[node(DOM)], b_same),
     rr("date_md_year", DATE, &[node(MD), opt_word(","), opt_word("of"), opt_word("in"), node(YEAR)], b_md_year),
