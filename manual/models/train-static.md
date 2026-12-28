@@ -108,6 +108,10 @@ cargo run --release -p turbo-kserve --bin turbo-kserve -- \
   --workbench-allow /turbo.training.v1.TurboTrainingService/DeleteStaticModel
 ```
 
+When you see `turbo-kserve: ready`, open
+`http://127.0.0.1:8080/learn/models/train-static`
+and click **Run** to train the model and compare it with its teacher.
+
 `ListTeachers` gives the names we can train from. We check
 the finished bundle with `ListStaticModels`. The two calls
 to `ModelInfer` use the teacher and the new model in that
