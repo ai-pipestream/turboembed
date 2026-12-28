@@ -84,6 +84,7 @@ fn cli_init_add_sync_from_lock_alone_and_tamper_detection() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(stdout(&out).contains("modernbert-base@1-no-revision"), "{}", stdout(&out));
     assert!(stdout(&out).contains("companion of polarity-head"), "{}", stdout(&out));
+    assert!(stderr(&out).is_empty(), "{}", stderr(&out));
     assert_eq!(fs::read(home_1.join("artifacts/modernbert-base/tokenizer.json")).unwrap(), enc.tokenizer);
 
     // 3. Copy ONLY turbo-zoo.lock.json and pass an empty zoo.json to prove `sync` restores strictly from lock alone!
@@ -237,4 +238,51 @@ fn cli_lock_upgrade_frozen_accept_terms_and_shippable_only() {
     let frozen_fail = run_zoo(&home, &["sync", "--dir", proj.to_str().unwrap(), "--frozen", "--offline"]);
     assert!(!frozen_fail.status.success());
     assert!(stderr(&frozen_fail).contains("out of sync"), "{}", stderr(&frozen_fail));
+}
+
+#[test]
+fn add_and_lock_warn_once_per_unbundled_head_without_an_encoder() {
+    let root = scratch("cli-missing-encoder");
+    let home = root.join("home");
+    let project = root.join("project");
+    let dir = project.to_str().unwrap();
+    assert!(run_zoo(&home, &["init", "--dir", dir]).status.success());
+    let path = root.join("index.json");
+    let index = path.to_str().unwrap();
+    let enc = BundleFixture::make("answerdotai/ModernBERT-base", "1", "Apache-2.0", "cli");
+    let mut catalog: serde_json::Value = serde_json::from_str(&catalog_with_bundle_head_and_lexicon(&enc)).unwrap();
+    let entries = catalog["artifacts"].as_array_mut().unwrap();
+    // A tokenizer is a model companion too, but cannot run the head.
+    entries.remove(0);
+    let mut tokenizer = entries[1].clone();
+    tokenizer["id"] = "modernbert-base-tokenizer".into();
+    tokenizer["kind"] = "KIND_MODEL".into();
+    tokenizer["component"] = "COMPONENT_TOKENIZER".into();
+    entries.push(tokenizer);
+    let mut bundled = entries[0].clone();
+    bundled["id"] = "bundled-head".into();
+    bundled["files"][0]["path"] = "manifest.json".into();
+    entries.push(bundled);
+    let mut second = entries[0].clone();
+    second["id"] = "other-head".into();
+    second["trained_on"] = serde_json::json!([]);
+    entries.push(second);
+    fs::write(&path, serde_json::to_vec(&catalog).unwrap()).unwrap();
+
+    for args in
+        [&["add", "polarity-head", "other-head", "bundled-head", "--no-fetch"][..], &["lock"], &["lock", "--upgrade"]]
+    {
+        let out = run_zoo(&home, &[&["--index", index][..], args, &["--dir", dir]].concat());
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+        assert!(stdout(&out).contains("modernbert-base-tokenizer@1-no-revision"), "{}", stdout(&out));
+        assert!(!stdout(&out).contains("warning"));
+        assert_eq!(
+            stderr(&out).lines().collect::<Vec<_>>(),
+            [
+                "warning: other-head: no base encoder in the index (trained_on: none)",
+                "warning: polarity-head: no base encoder in the index (trained_on: MASC 3.0.0, answerdotai/ModernBERT-base)",
+            ],
+            "{args:?}"
+        );
+    }
 }

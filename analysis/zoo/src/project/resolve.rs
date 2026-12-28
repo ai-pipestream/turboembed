@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::error::ZooError;
-use crate::index::{Artifact, ArtifactId, ArtifactRef, Component, Format, Index, Kind, MANIFEST};
+use crate::index::{Artifact, ArtifactId, ArtifactRef, Component, File, Format, Index, Kind, MANIFEST};
 
 use super::lock::{LockedArtifact, Lockfile};
 use super::yaml::Project;
@@ -36,7 +36,7 @@ impl Index {
             }
         };
 
-        if artifact.kind == Kind::Head && !has_bundle_manifest(artifact) {
+        if artifact.kind == Kind::Head && !has_bundle_manifest(&artifact.files) {
             for t in &artifact.trained_on {
                 if let Some(enc) = self.find_base_encoder(&artifact.id, &t.name)? {
                     push_unique(enc);
@@ -132,18 +132,36 @@ impl Index {
     }
 }
 
-fn has_bundle_manifest(a: &Artifact) -> bool {
-    a.files.iter().any(|f| f.path.as_str() == MANIFEST)
+fn has_bundle_manifest(files: &[File]) -> bool {
+    files.iter().any(|f| f.path.as_str() == MANIFEST)
 }
 
 fn is_standalone_tokenizer(a: &Artifact) -> bool {
-    a.format == Format::Sentencepiece
-        || a.component == Some(Component::Tokenizer)
-        || a.id.as_str().ends_with("-tokenizer")
+    tokenizer(a.format, a.component, &a.id)
+}
+
+fn tokenizer(format: Format, component: Option<Component>, id: &ArtifactId) -> bool {
+    format == Format::Sentencepiece || component == Some(Component::Tokenizer) || id.as_str().ends_with("-tokenizer")
+}
+
+impl Lockfile {
+    /// Heads with neither a bundled manifest nor a base encoder among their
+    /// direct companions. A standalone tokenizer can also be a model.
+    pub fn heads_without_encoder(&self) -> impl Iterator<Item = &LockedArtifact> {
+        let covered: BTreeSet<_> = self
+            .entries()
+            .iter()
+            .filter(|a| a.kind == Kind::Model && !tokenizer(a.format, a.component, &a.id))
+            .flat_map(|a| &a.dependency_of)
+            .collect();
+        self.entries()
+            .iter()
+            .filter(move |a| a.kind == Kind::Head && !has_bundle_manifest(&a.files) && !covered.contains(&a.id))
+    }
 }
 
 fn has_complete_tokenizer(a: &Artifact) -> bool {
-    if !matches!(a.kind, Kind::Model | Kind::Head) || is_standalone_tokenizer(a) || has_bundle_manifest(a) {
+    if !matches!(a.kind, Kind::Model | Kind::Head) || is_standalone_tokenizer(a) || has_bundle_manifest(&a.files) {
         return true;
     }
     if a.files.iter().any(|f| matches!(f.path.as_str(), "tokenizer.json" | "vocab.json")) {

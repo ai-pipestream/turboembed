@@ -131,6 +131,11 @@ fn load_optional_lock(path: &Path) -> Result<Option<Lockfile>, String> {
 }
 
 fn print_locked(lock: &Lockfile) {
+    for head in lock.heads_without_encoder() {
+        let names = head.trained_on.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ");
+        let names = if names.is_empty() { "none" } else { &names };
+        eprintln!("warning: {}: no base encoder in the index (trained_on: {names})", head.id);
+    }
     for e in lock.entries() {
         if e.dependency_of.is_empty() {
             println!("{}\t{}\t{} files", e.pinned_ref(), e.class, e.files.len());
