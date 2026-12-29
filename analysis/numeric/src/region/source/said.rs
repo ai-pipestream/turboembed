@@ -5,7 +5,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::Currency;
 
-use crate::money::{DOLLAR_PREFIXES, code};
+use crate::money::code;
 use crate::scan::boundary_before;
 
 /// The names before `dollars` that say whose they are, the longer first
@@ -60,10 +60,6 @@ pub(super) fn whose_dollars(text: &str) -> Option<(&str, Currency)> {
     })
 }
 
-/// The letters of the Canadian dollar with its sign, beside those of
-/// [`DOLLAR_PREFIXES`].
-const CANADIAN: [&str; 3] = ["CAN", "CDN", "Cdn"];
-
 /// The most bytes of a number that are looked at before its currency.
 const LONGEST: usize = 64;
 
@@ -75,7 +71,6 @@ pub(super) fn others(text: &str) -> Vec<(Span, Currency)> {
     let mut said = Vec::new();
     in_words(text, &mut said);
     in_codes(text, &mut said);
-    in_signs(text, &mut said);
     said
 }
 
@@ -119,28 +114,6 @@ fn in_codes(text: &str, said: &mut Vec<(Span, Currency)>) {
             if amount {
                 said.push((span(at, end), currency));
             }
-        }
-    }
-}
-
-/// The amounts with the letters behind the sign (`$A40`), and those with
-/// three letters before it (`CDN$40`).
-fn in_signs(text: &str, said: &mut Vec<(Span, Currency)>) {
-    for (at, sign) in text.match_indices('$') {
-        let (before, behind) = (&text[..at], &text[at + sign.len()..]);
-        let digit = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
-        let start = CANADIAN.iter().find(|name| before.ends_with(*name)).map(|name| at - name.len());
-        if let Some(start) = start.filter(|&start| digit(behind) && boundary_before(text, start)) {
-            said.push((span(start, number(text, at + 1).0), code(b"CAD")));
-            continue;
-        }
-        let letters = behind.bytes().take_while(u8::is_ascii_uppercase).count();
-        if letters == 0 || !digit(&behind[letters..]) || !boundary_before(text, at) {
-            continue;
-        }
-        let named = |prefix: &[u8]| prefix.strip_suffix(b"$") == Some(&behind.as_bytes()[..letters]);
-        if let Some(&(_, currency)) = DOLLAR_PREFIXES.iter().find(|(prefix, _)| named(prefix)) {
-            said.push((span(at, number(text, at + 1 + letters).0), currency));
         }
     }
 }

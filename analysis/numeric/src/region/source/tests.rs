@@ -60,8 +60,9 @@ fn again(text: &str) -> Vec<String> {
 
 #[test]
 fn an_amount_says_its_currency_or_shares_a_sign() {
-    let cases: [(&str, &[&str]); 30] = [
+    let cases: [(&str, &[&str]); 31] = [
         ("It cost $50 and then -$1.2M.", &["$", "$"]),
+        ("It cost $A40, -$US40 million, CDN$40 and $20.", &["AUD", "USD", "CAD", "$"]),
         ("It cost US$50, A$50, NZ$ 50 or R$50.", &["USD", "AUD", "NZD", "BRL"]),
         ("It cost \u{A3}50, 70\u{A3} and \u{A5}50.", &["\u{A3}", "\u{A3}", "\u{A5}"]),
         ("It cost 50 AUD and EUR 50.", &["AUD", "EUR"]),
@@ -566,4 +567,26 @@ fn many_amounts_are_read_quickly() {
     let shown = Shown::of(&text, &money, &marks);
     assert_eq!((shown.carried('$'), shown.not_in.len()), (Err(Undecided::WrittenDisagree), 0));
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}
+
+#[test]
+fn an_explicit_prefix_belongs_to_the_second_amount_only() {
+    for (second, iso) in [("$US30", "USD"), ("$A30", "AUD"), ("$CA３０", "CAD"), ("Cdn$30", "CAD")] {
+        for text in [
+            format!("It rose $20 to {second}."),
+            format!("It rose $20-{second}."),
+            format!("Between $20 and {second}."),
+        ] {
+            assert_eq!(marks(&text), ["$", iso], "{text}");
+        }
+    }
+    assert_eq!(marks("It cost $A20 to $30."), ["AUD", "AUD"]);
+}
+
+#[test]
+fn canadian_prices_following_a_us_price() {
+    for join in ["/", " and ", " or ", " plus "] {
+        let text = format!("It cost $20 US{join}Cdn$26.");
+        assert_eq!(marks(&text), ["USD", "CAD"], "{text}");
+    }
 }

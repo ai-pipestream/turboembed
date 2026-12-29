@@ -376,7 +376,7 @@ fn next(name: &str, rest: &str) -> Next {
         // `$20 USD/CAD $26`
         let is_amount = |rest: &str| {
             let sign = rest.trim_start_matches(|c: char| c.is_ascii_uppercase());
-            sign.trim_start().starts_with(SHARED_SIGNS)
+            sign.trim_start().starts_with(SHARED_SIGNS) || crate::money::dollar_prefix(rest).is_some()
         };
         let of_name = |rest: &str| rest.starts_with(char::is_uppercase) && !is_amount(rest);
         let joined = rest.strip_prefix('/').is_some_and(of_name)
@@ -394,7 +394,9 @@ fn next(name: &str, rest: &str) -> Next {
 /// `$30`, `US$30` and `30`
 fn starts_with_amount(text: &str) -> bool {
     let sign = text.trim_start_matches(|c: char| c.is_ascii_uppercase());
-    sign.starts_with(SHARED_SIGNS) && text.len() - sign.len() < 4 || text.starts_with(|c: char| c.is_ascii_digit())
+    sign.starts_with(SHARED_SIGNS) && text.len() - sign.len() < 4
+        || crate::money::dollar_prefix(text).is_some()
+        || text.starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// What a word of money says behind an amount with `sign`, and the names before

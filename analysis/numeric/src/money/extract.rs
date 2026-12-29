@@ -284,16 +284,8 @@ impl MoneyExtractor {
     /// starting at `i` when `$` is in the symbol table.
     fn dollar_prefix_at(&self, text: &str, i: usize) -> Option<(usize, Currency)> {
         self.symbol('$')?;
-        let b = text.as_bytes();
-        for len in [3usize, 2] {
-            if let Some(slice) = b.get(i..i + len)
-                && slice.last() == Some(&b'$')
-                && let Some(currency) = dollar_prefix(slice)
-            {
-                return Some((i + len, currency));
-            }
-        }
-        None
+        let (len, currency) = dollar_prefix(&text[i..])?;
+        Some((i + len, currency))
     }
 
     /// Whether the character before byte `index` (combining marks skipped) is
@@ -385,6 +377,7 @@ fn skip_whitespace(text: &str, i: usize) -> usize {
 
 impl Annotator for MoneyExtractor {
     const ID: &'static str = "turbo-numeric:money";
+    const VERSION: &'static str = "1";
     type Reads = (View,);
     type Writes = (Money,);
 

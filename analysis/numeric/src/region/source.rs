@@ -159,7 +159,10 @@ pub(super) fn marks(text: &str, money: &Money) -> Vec<Mark> {
     for i in (1..marks.len()).rev() {
         if let Mark::Shared(sign) = marks[i - 1]
             && of_sign(marks[i], sign)
+            // A suffix labels both endpoints ($20 to $30 US). A prefix
+            // on the second amount belongs to it alone, even in $US30.
             && text[span(i).range()].starts_with(sign)
+            && crate::money::dollar_prefix(&text[span(i).range()]).is_none()
             && is_range(text, span(i - 1), span(i))
         {
             marks[i - 1] = marks[i];
@@ -241,7 +244,10 @@ pub(super) fn mark(text: &str, span: Span, currency: Currency) -> Mark {
     let mut before = None;
     for c in amount.chars() {
         if SHARED_SIGNS.contains(&c) {
-            if before.is_some_and(char::is_alphabetic) {
+            // The extractor includes letters next to the sign only for
+            // a recognized regional mark, both A$40 and $A40.
+            let reversed = matches!(amount.trim_start_matches('-').as_bytes(), [b'$', b'A'..=b'Z', ..]);
+            if before.is_some_and(char::is_alphabetic) || reversed {
                 return Mark::Own(currency);
             }
             let before = code_before(text, span).filter(|&code| shares(c, code)).map(Mark::Own);

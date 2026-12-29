@@ -63,7 +63,30 @@ pub static RULES: &[Rule] = &[
     r("cur_code_dollar", CURP, 0, &[node(CODE), glued_word("$")], b_code_dollar),
     r("cur_nation", CUR, 0, &[node(NATION), node(CURW)], b_nation_money),
     r("cur_nation_dollar", CURP, 0, &[node(NATION), word("$")], b_nation_dollar),
-    r("cur_before", CUR, 0, &[node(CURP)], |v, _| Some(v[0])),
+    r("cur_a_dollar", CURP, 0, &[word("a"), glued_word("$")], b_regional_dollar),
+    r("cur_cdn_dollar", CURP, 0, &[word("cdn"), glued_word("$")], b_regional_dollar),
+    r("cur_mx_dollar", CURP, 0, &[word("mx"), glued_word("$")], b_regional_dollar),
+    r("cur_tw_dollar", CURP, 0, &[word("tw"), glued_word("$")], b_regional_dollar),
+    r("cur_z_dollar", CURP, 0, &[word("z"), glued_word("$")], b_regional_dollar),
+    r("cur_dollar_a", CURP, 0, &[word("$"), glued_word("a")], b_regional_dollar),
+    r("cur_dollar_au", CURP, 0, &[word("$"), glued_word("au")], b_regional_dollar),
+    r("cur_dollar_c", CURP, 0, &[word("$"), glued_word("c")], b_regional_dollar),
+    r("cur_dollar_ca", CURP, 0, &[word("$"), glued_word("ca")], b_regional_dollar),
+    r("cur_dollar_hk", CURP, 0, &[word("$"), glued_word("hk")], b_regional_dollar),
+    r("cur_dollar_mx", CURP, 0, &[word("$"), glued_word("mx")], b_regional_dollar),
+    r("cur_dollar_nt", CURP, 0, &[word("$"), glued_word("nt")], b_regional_dollar),
+    r("cur_dollar_nz", CURP, 0, &[word("$"), glued_word("nz")], b_regional_dollar),
+    r("cur_dollar_r", CURP, 0, &[word("$"), glued_word("r")], b_regional_dollar),
+    r("cur_dollar_s", CURP, 0, &[word("$"), glued_word("s")], b_regional_dollar),
+    r("cur_dollar_sg", CURP, 0, &[word("$"), glued_word("sg")], b_regional_dollar),
+    r("cur_dollar_tw", CURP, 0, &[word("$"), glued_word("tw")], b_regional_dollar),
+    r("cur_dollar_us", CURP, 0, &[word("$"), glued_word("us")], b_regional_dollar),
+    r("cur_dollar_z", CURP, 0, &[word("$"), glued_word("z")], b_regional_dollar),
+    // A reversed mark such as $US always introduces its own numeral.
+    // Never turn it into a suffix, even after a scale or multiplier.
+    r("cur_before", CUR, 0, &[node(CURP)], |v, ctx| {
+        (ctx.end == ctx.start + 1 || ctx.raw(ctx.start) != "$").then_some(v[0])
+    }),
     r("nation_hong_kong", NATION, 0, &[word("hong"), word("kong")], |_, _| nation_term("hong kong")),
     r("nation_new_zealand", NATION, 0, &[word("new"), word("zealand")], |_, _| nation_term("new zealand")),
     r("nation_new_taiwan", NATION, 0, &[word("new"), word("taiwan")], |_, _| nation_term("new taiwan")),
@@ -167,19 +190,22 @@ pub static RULES: &[Rule] = &[
     r("money_rate_slash", MONEY, 1, &[node(MONEY), word("/"), node_if(TIMEW, rate_time)], b_money_rate),
     r("money_rate_a", MONEY, 1, &[node(MONEY), word("a"), node_if(TIMEW, rate_time)], b_money_rate_a),
     r("money_rate_an", MONEY, 1, &[node(MONEY), word("an"), node_if(TIMEW, rate_time)], b_money_rate_a),
+    r("money_major_hundredths", MONEY, 0, &[node_if(MONEY, whole_major), node_if(NUM, hundredths)], |v, ctx| {
+        b_major_hundredths(v, ctx, false)
+    }),
     r(
-        "money_major_hundredths",
+        "money_major_and_hundredths",
         MONEY,
         0,
-        &[node_if(MONEY, whole_major), opt_word("and"), node_if(NUM, hundredths)],
-        b_major_hundredths,
+        &[node_if(MONEY, whole_major), word("and"), node_if(NUM, hundredths)],
+        |v, ctx| b_major_hundredths(v, ctx, true),
     ),
     r(
         "money_cny_fen_digit",
         MONEY,
         1,
         &[node_if(MONEY, cny_tenths), opt_word("and"), node_if(NUM, single_digit)],
-        b_major_hundredths,
+        |v, ctx| b_major_hundredths(v, ctx, false),
     ),
     // Ages.
     r("age_old", AGE, 0, &[node_if(NUM, positive), node_if(TIMEW, age_time), word("old")], b_age),
