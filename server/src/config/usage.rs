@@ -58,7 +58,7 @@ a flag on the command line replaces its variable"
 #[cfg(feature = "workbench")]
 macro_rules! workbench {
     () => {
-        "[--workbench-listen ADDR:PORT [--workbench-allow METHOD ...] [--workbench-token-file PATH] [--workbench-user NAME] \
+        "[--learn] [--workbench-listen ADDR:PORT [--workbench-allow METHOD ...] [--workbench-token-file PATH] [--workbench-user NAME] \
 [--workbench-server-tls-ca PATH [--workbench-server-tls-cert PATH --workbench-server-tls-key PATH] [--workbench-server-tls-name NAME]] \
 [--workbench-manual-dir DIR]] "
     };

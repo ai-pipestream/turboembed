@@ -220,11 +220,11 @@ fn the_fields_that_the_lesson_names_are_in_the_schema() {
     says("why an amount is undecided, in the field `undecided`.");
 }
 
-/// The words after `turbo-kserve --` of the first command of `page` that starts a server, and where it is.
-fn start(page: &str) -> (usize, String) {
-    let (before, command) =
-        page.split_once("```sh\ncargo run --release -p turbo-kserve -- ").expect("a server's start");
-    (before.len(), command.split("```").next().unwrap().to_owned())
+/// The arguments and position of server command n, counting from zero.
+fn start(page: &str, n: usize) -> (usize, String) {
+    let (at, prefix) =
+        page.match_indices("```sh\ncargo run --release -p turbo-kserve -- ").nth(n).expect("a server's start");
+    (at, page[at + prefix.len()..].split("```").next().unwrap().to_owned())
 }
 
 /// The steps that find the money run without rates. The one that converts says how to get them.
@@ -234,7 +234,7 @@ async fn a_server_without_rates_says_so() {
     let why = money::run(&settings(&at, &blocks()[2])).await.unwrap_err().to_string();
     assert_eq!(why, "the server has no exchange rates: start it with --exchange-rates and a file of rates");
     // The lesson starts a server with its rates before the first conversion.
-    assert!(start(&lesson()).0 < lesson().find("step: turbo-numeric:converted-money").unwrap());
+    assert!(start(&lesson(), 1).0 < lesson().find("step: turbo-numeric:converted-money").unwrap());
     says("There is a small one for this lesson, with six days and nine currencies");
     says("The file of this lesson has only six days.");
     let file = read(RATES);
@@ -242,15 +242,19 @@ async fn a_server_without_rates_says_so() {
     server.stop().await;
 }
 
-/// The lesson's command is that of the first lesson with the rates, and it loads the model that the first lesson makes.
+/// Both startup paths keep the first lesson's models and add the same file of rates.
 #[test]
-fn the_command_starts_a_server_that_needs_a_model() {
+fn both_commands_start_a_server_with_rates() {
     let first = read("manual/start/first-call.md");
-    let (command, before) = (start(&lesson()).1, start(&first).1);
+    let (quick, preset) = (start(&lesson(), 0).1, start(&first, 0).1);
+    assert_eq!(preset, "--learn\n");
+    assert_eq!(quick, format!("{} --exchange-rates {RATES}\n", preset.trim_end()));
+    let args = Args::parse_with(quick.split_whitespace().map(str::to_owned), |_| None).unwrap();
+    assert_eq!(args.models.len(), 2);
+    assert_eq!(args.exchange_rates, Some(RATES.into()));
+    let (command, before) = (start(&lesson(), 1).1, start(&first, 1).1);
     assert_eq!(command, format!("{} \\\n    --exchange-rates {RATES}\n", before.trim_end()));
-    says(
-        "Then start it at the repository root with this command, which has one more line than the one in \"Your first call\":",
-    );
+    says("If you made the model folder in \"Your first call\", use the command for that bundle with one more line:");
     assert!(before.ends_with("--workbench-listen 127.0.0.1:8080\n"), "{before}");
     says("open `http://127.0.0.1:8080/learn/values/currencies`");
     // The server reads it, and refuses it without the model.
@@ -264,12 +268,10 @@ fn the_command_starts_a_server_that_needs_a_model() {
     let model = without.iter().position(|word| word == "--model").unwrap();
     without.drain(model..model + 2);
     assert_eq!(Args::parse_with(without, |_| None).unwrap_err(), "at least one --model is required");
-    says("This lesson needs no model. The command below keeps the one from the first lesson.");
+    says("This lesson needs no model. You can keep the one from the first lesson.");
     let make = "cargo run --release -p turbo-bundle -- make minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M";
     assert!(words(&first).join(" ").contains(make));
-    says(
-        "make the model folder as shown there, and start the server with [the command further down](#the-rate-of-the-day).",
-    );
+    says("If your server isn't running yet, use [one of the commands further down](#the-rate-of-the-day).");
     // The whole file of the ECB goes to the same flag.
     says("start the server with `--exchange-rates eurofxref-hist.csv`");
     assert!(read("docs/grpc-analysis.md").contains("--exchange-rates eurofxref-hist.csv"));

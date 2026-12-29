@@ -23,6 +23,8 @@ pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--config",
     "--exchange-rates",
     "--http-listen",
+    #[cfg(feature = "workbench")]
+    "--learn",
     "--listen",
     "--max-message-bytes",
     "--max-stream-bytes",
@@ -158,6 +160,12 @@ mod tests {
         // every flag the parser matches is in KNOWN_FLAGS so a near-miss
         // typo of it is named.
         let mut parsed_flags = Vec::new();
+        #[cfg(feature = "workbench")]
+        {
+            // The preset is consumed before the regular flag match.
+            parsed_flags.push("--learn".to_owned());
+            assert_eq!(err(&["--learnz=secret"]), "unknown argument --learnz=... (the value is not shown)");
+        }
         for src in [
             include_str!("../config.rs"),
             include_str!("auth.rs"),
@@ -178,8 +186,10 @@ mod tests {
         parsed_flags.sort();
         assert_eq!(parsed_flags, KNOWN_FLAGS);
         for flag in &parsed_flags {
-            let e = err(&[flag]);
-            assert!(!e.starts_with("unknown argument"), "{flag}: {e}");
+            match Args::parse_with([flag.clone()], |_| None) {
+                Ok(_) => assert_eq!(flag, "--learn"),
+                Err(e) => assert!(!e.starts_with("unknown argument"), "{flag}: {e}"),
+            }
             let typo = format!("{flag}z");
             assert_eq!(err(&[&typo]), format!("unknown argument {typo}"));
         }
