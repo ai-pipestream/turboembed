@@ -61,6 +61,7 @@ fn modified_before(c: &Ctx<'_>) -> bool {
                     | "before"
                     | "until"
                     | "till"
+                    | "til"
                     | "by"
                     | "prior"
                     | "antes"

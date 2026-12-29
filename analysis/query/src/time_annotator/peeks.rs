@@ -1,6 +1,45 @@
 //! The word beside a window that the grammar is shown as context only.
 
+use turbo_analysis::Span;
+use turbo_analysis_layers::{Times, Tokens};
+
 use crate::spanish_clock::{folded_word_eq, glued_hm_hour};
+
+/// A query keeps "3pm and after appointments" as a lower bound, where
+/// the document grammar reads "after appointments" as prose. Only ask
+/// for the longer reading when the suffix left something in front of
+/// its point. Keep that reading if it reaches back across the point,
+/// as in "before 3pm and after growth" or "2010 to 2015 or after growth".
+pub(super) fn leading_bound_before_after(
+    text: &str,
+    tokens: &Tokens,
+    hi: usize,
+    window: Span,
+    times: &Times,
+    parse: impl Fn(Span) -> Times,
+) -> Option<Times> {
+    let (starts, ends) = tokens.spans.columns();
+    let word = |i| token_at(text, starts, ends, i);
+    if hi < 3
+        || hi >= starts.len()
+        || window.end != ends[hi - 1]
+        || !word(hi - 1).eq_ignore_ascii_case("after")
+        || !(word(hi - 2).eq_ignore_ascii_case("and") || word(hi - 2).eq_ignore_ascii_case("or"))
+    {
+        return None;
+    }
+    let (lo, end) = times.spans.columns();
+    let &point = lo.last()?;
+    if point == 0 || *end.last()? + window.start != window.end {
+        return None;
+    }
+    let longer = parse(Span::new(window.start, ends[hi]));
+    // A final period in "3 p.m." belongs to the clock but lies outside its last token.
+    let point_end = ends[hi - 3]..=starts[hi - 2];
+    let owns_point =
+        longer.spans.iter().any(|(_, span)| span.start < point && point_end.contains(&(span.end + window.start)));
+    owns_point.then_some(longer)
+}
 
 /// Show the grammar the word or sign after an English window that ends
 /// in `the` and an amount (`after the 1500 meters`, `by the 1/2 inch`,
@@ -11,14 +50,14 @@ use crate::spanish_clock::{folded_word_eq, glued_hm_hour};
 /// a space, or at the end of the text; a word must follow a space. What
 /// follows is context only, as in the other peeks; a line break or a web
 /// address keeps it out.
-pub(super) fn after_article_amount(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+pub(super) fn after_article_amount(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> Option<usize> {
     let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
-    let Some(article) = (lo..hi).rev().find(|&i| token(i).chars().any(char::is_alphabetic)) else { return false };
+    let article = (lo..hi).rev().find(|&i| token(i).chars().any(char::is_alphabetic))?;
     if article + 1 >= hi
         || !token(article).eq_ignore_ascii_case("the")
         || !token(article + 1).starts_with(|c: char| c.is_ascii_digit())
     {
-        return false;
+        return None;
     }
     let gap = &text[ends[hi - 1] as usize..starts.get(hi).map_or(text.len(), |&s| s as usize)];
     let sign = gap.trim_start().starts_with(['%', '\u{b0}', '\u{ba}', '$', '\u{20ac}', '\u{a3}', '\u{a5}']);
@@ -27,7 +66,15 @@ pub(super) fn after_article_amount(text: &str, starts: &[u32], ends: &[u32], lo:
         && gap.chars().all(char::is_whitespace)
         && token(hi).starts_with(char::is_alphabetic)
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize);
-    (sign || word) && !gap.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
+    if !(sign || word) || gap.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)) {
+        return None;
+    }
+    // An ambiguous code needs the noun after it: `2000 TOP limit`.
+    let extra = word
+        && hi + 1 < starts.len()
+        && turbo_grammar::lang::en::currency_with_noun(token(hi), token(hi + 1), &text[ends[hi + 1] as usize..])
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, hi..hi + 1);
+    Some(ends.get(hi + usize::from(extra)).map_or(text.len(), |&end| end as usize))
 }
 
 /// Show the grammar whether a duration after a dotted date is followed

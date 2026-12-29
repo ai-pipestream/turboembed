@@ -88,7 +88,59 @@ pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: us
         let (s, e) = (starts[i] as usize, ends[i] as usize);
         token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
     };
-    let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
+    let dash_at = |k: usize| {
+        k > 0
+            && k + 1 < starts.len()
+            && ends[k - 1] == starts[k]
+            && ends[k] == starts[k + 1]
+            && crate::one_pass_temporal::comparison_dash_gap(&text[starts[k] as usize..ends[k] as usize])
+    };
+    let no_before = |m: usize| {
+        if m >= 1 && word(m - 1, "no") {
+            Some(m - 1)
+        } else if m >= 2 && dash_at(m - 1) && word(m - 2, "no") {
+            Some(m - 2)
+        } else {
+            None
+        }
+    };
+    if dash_at(lo) {
+        if word(lo + 1, "de") {
+            if token_joins_to(text, starts, ends, lo - 1, &["no", "menos"]) {
+                return lo - 1;
+            }
+            if word(lo - 1, "menos") {
+                return no_before(lo - 1).unwrap_or(lo - 1);
+            }
+        }
+        if word(lo - 1, "no") && (word(lo + 1, "menos") || token_joins_to(text, starts, ends, lo + 1, &["menos", "de"]))
+        {
+            return lo - 1;
+        }
+    }
+    if lo >= 2 && word(lo, "de") && dash_at(lo - 1) {
+        let m = lo - 2;
+        if token_joins_to(text, starts, ends, m, &["no", "menos"]) {
+            return m;
+        }
+        if word(m, "menos")
+            && let Some(neg) = no_before(m)
+        {
+            return neg;
+        }
+        let tok = &text[starts[m] as usize..ends[m] as usize];
+        let mas = crate::move_head::is_mas(&tok.to_lowercase())
+            || crate::lang_model::joined_negation(tok)
+                .is_some_and(|at| crate::move_head::is_mas(&tok[at..].to_lowercase()));
+        if mas {
+            return no_before(m).unwrap_or(m);
+        }
+    }
+    let head = if lo > 0 && (word(lo, "de") || token_joins_to(text, starts, ends, lo - 1, &["menos", "de"])) {
+        lo - 1
+    } else {
+        lo
+    };
     if token_joins_to(text, starts, ends, head, &["no", "menos", "de"]) {
         return head;
     }

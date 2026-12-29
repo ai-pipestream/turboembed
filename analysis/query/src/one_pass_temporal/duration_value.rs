@@ -22,6 +22,6 @@ pub(super) fn duration_value_start(src: &str, toks: &[Span], span: Span, relatio
 
 /// Whether a token is one of the articles a sign or relation word takes
 /// before its time (`the`, `el`, `la`, `los`, `las`).
-fn is_article_word(src: &str, token: Span) -> bool {
+pub(crate) fn is_article_word(src: &str, token: Span) -> bool {
     with_lowercase(&src[token.range()], |w| matches!(w, "the" | "el" | "la" | "los" | "las"))
 }

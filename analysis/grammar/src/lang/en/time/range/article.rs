@@ -52,8 +52,19 @@ fn article_names_no_time(c: &Ctx<'_>) -> bool {
             c.joins_previous(next)
                 && (c.punct(next) == Some('%')
                     || time_unit(next)
+                    || (point.len() == 1 && price_after_number(c, next))
                     || crate::lang::en::unit::unit_after_number(c.word(next), c.raw(next)))
         })
+}
+
+/// `TOP`, `STD` and `SIT` alone leave a year in place. A price noun
+/// on the same line makes them currency codes (#4967).
+fn price_after_number(c: &Ctx<'_>, code: usize) -> bool {
+    let Some(noun) = c.lexed.lexemes.get(code + 1) else { return false };
+    crate::lang::en::currency_with_noun(c.raw(code), c.raw(code + 1), &c.text[noun.end as usize..])
+        && !c.lexeme(code).glued
+        && !noun.glued
+        && crate::time::comparison::horizontal_gaps(&Ctx { end: code + 2, ..*c }, code - 1)
 }
 
 /// Whether the article rules leave the point alone: [`the_year_to_date`],

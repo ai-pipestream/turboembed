@@ -9,6 +9,7 @@ pub(crate) mod time;
 pub(crate) mod unit;
 
 pub use time::{ENGLISH_TIMES, EnglishTimes, PICKS_DAY, VERB_CUES, holiday_name_dash, holiday_weekday, picks_day};
+pub use unit::currency_with_noun;
 
 use std::sync::OnceLock;
 

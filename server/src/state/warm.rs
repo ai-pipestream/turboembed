@@ -18,7 +18,7 @@ use super::{LoadError, Loaded, Served, Slot};
 use crate::api::{self, Failure};
 use crate::infer::view;
 
-/// The text every warming pass reads.
+/// The usual input of a warming pass.
 const WARM: &[u8] = b"warm";
 
 #[cfg(test)]
@@ -129,7 +129,17 @@ fn warm_slot(loaded: &Loaded, slot: &Slot) -> Step<()> {
     match loaded.task {
         TURBO_TASK_EMBED => {
             let opts = at("turbo_embed_write_text", crate::infer::options(&HashMap::new()))?;
-            at("turbo_embed_write_text", session.write_text(&[view(WARM)], &opts))?;
+            match session.write_text(&[view(WARM)], &opts) {
+                // A session can serve token rows even when the text and
+                // its special tokens do not fit. Run one unmasked token
+                // from the vocabulary on this same session and device.
+                Err(e) if e.code == api::TURBO_E_CAPACITY => {
+                    let (id, mask) = (0, 1);
+                    let row = crate::kserve::token_batch(1, 1, &id, &mask, std::ptr::null());
+                    at("turbo_embed_write_tokens", session.write_tokens(&row, &opts))?;
+                }
+                other => at("turbo_embed_write_text", other)?,
+            }
             at("turbo_session_run", session.run().map(drop))
         }
         TURBO_TASK_RERANK => {
