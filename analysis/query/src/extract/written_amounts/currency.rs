@@ -26,24 +26,27 @@ fn is_amount(src: &str, start: usize, end: usize) -> bool {
     })
 }
 
-/// A reversed dollar mark ends in one or two letters instead of the sign.
-/// Let the money scanner decide which letters can price the next digit.
-fn price_sign_before(src: &str, start: usize) -> Option<char> {
-    let before = src.get(..start)?;
-    let last = before.chars().next_back()?;
+/// Return the sign and the start of its number. In `$US5` the tokenizer
+/// hands us `US5`, while the fraction reader backs up to just the `5`.
+fn price_prefix(src: &str, start: usize) -> Option<(char, usize)> {
+    let last = src.get(..start)?.chars().next_back()?;
+    if last == '$' && src.as_bytes().get(start).is_some_and(u8::is_ascii_uppercase) {
+        let at = start - 1;
+        let (len, _) = turbo_numeric::money::dollar_prefix(&src[at..])?;
+        return turbo_numeric::scan::boundary_before(src, at).then_some(('$', at + len));
+    }
     if is_price_sign(last) {
-        return Some(last);
+        return Some((last, start));
     }
-    if !last.is_ascii_uppercase() {
-        return None;
-    }
-    for len in [2, 3] {
-        let at = start.checked_sub(len)?;
-        if src.as_bytes()[at] == b'$'
-            && turbo_numeric::scan::boundary_before(src, at)
-            && turbo_numeric::money::dollar_prefix(&src[at..]).is_some_and(|(n, _)| n == len)
-        {
-            return Some('$');
+    if last.is_ascii_uppercase() {
+        for len in [2, 3] {
+            let at = start.checked_sub(len)?;
+            if src.as_bytes()[at] == b'$'
+                && turbo_numeric::scan::boundary_before(src, at)
+                && turbo_numeric::money::dollar_prefix(&src[at..]).is_some_and(|(n, _)| n == len)
+            {
+                return Some(('$', start));
+            }
         }
     }
     None
@@ -55,8 +58,8 @@ fn price_sign_before(src: &str, start: usize) -> Option<char> {
 /// (`€3pm`, `€10:30`, `€1/2/2026`, `€2.1.2026`) leaves it the reading
 /// it has alone.
 fn prefix_amount(src: &str, start: usize, end: usize) -> bool {
-    let Some(sign) = price_sign_before(src, start) else { return false };
-    if !is_amount(src, start, end) {
+    let Some((sign, start)) = price_prefix(src, start) else { return false };
+    if start >= end || !is_amount(src, start, end) {
         return false;
     }
     let tail = &src[end..];
