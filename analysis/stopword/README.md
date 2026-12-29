@@ -5,7 +5,7 @@ Multilingual stopword flagging (`StopwordList`, `StopwordLanguage`, `StopwordAnn
 ## Features
 
 - **Bundled multilingual stopword tables (`StopwordList`, `StopwordLanguage`, `analysis/stopword/src/lib.rs`, `analysis/stopword/src/list.rs`, `analysis/stopword/data/`)**: Curated stopword sets for eleven languages compiled into sorted slices at build time.
-- **Allocation-free case-insensitive lookup (`StopwordList::contains`)**: Lowercases each token into a stack buffer and binary-searches the sorted stopword slice with no heap allocation and no hashing.
+- **Allocation-free case-insensitive lookup (`StopwordList::contains`)**: Lowercases each token into a stack buffer and binary-searches the sorted stopword slice with no heap allocation and no hashing. In French and Italian a token of two stopwords joined by an apostrophe is one too (`C'était`, `dov'è`).
 - **Document pipeline integration (`StopwordAnnotator`, `Stopwords`, `analysis/stopword/src/annotate.rs`)**: Implements `Annotator` (`StopwordAnnotator`) reading `Tokens` (and optional `Language`) to write the `Stopwords` (`turbo:stopwords`) per-token flag layer on `Document` without removing tokens.
 
 ## Testing, Accuracy, and Speed

@@ -40,9 +40,13 @@ fn specials() -> Specials {
     Specials { cls: 101, sep: 102, rel: 30000 }
 }
 
-fn cuda_linked() -> bool {
+fn linked(backend: &str) -> bool {
     let v = unsafe { std::ffi::CStr::from_ptr(turbo::turbo_version()) }.to_string_lossy();
-    v.split(' ').any(|w| w == "cuda")
+    v.split(' ').any(|w| w == backend)
+}
+
+fn cuda_linked() -> bool {
+    linked("cuda")
 }
 
 fn open_cuda_encoder() -> Option<DebertaEncoder> {
@@ -67,7 +71,9 @@ fn open_cuda_encoder() -> Option<DebertaEncoder> {
 fn cpu_refusals_and_atomic_place_on_hold() {
     let bytes = reduced_heads_file();
     assert!(load_heads(&bytes, (Device::Cpu, Precision::Fastest), Device::Cpu).is_err());
-    assert!(load_heads(&bytes, (Device::Cpu, Precision::Model), Device::LevelZero(0)).is_err());
+    if !linked("levelzero") {
+        assert!(load_heads(&bytes, (Device::Cpu, Precision::Model), Device::LevelZero(0)).is_err());
+    }
     assert!(load_heads(&bytes, (Device::Cpu, Precision::Model), Device::Metal(0)).is_err());
 
     let mut heads = load_heads(&bytes, (Device::Cpu, Precision::Model), Device::Cpu).unwrap();
@@ -75,7 +81,7 @@ fn cpu_refusals_and_atomic_place_on_hold() {
     assert_eq!(heads.lstm_target(), (Device::Cpu, Precision::Model));
     assert_eq!(heads.heads_device(), Device::Cpu);
 
-    assert!(heads.place_on((Device::Cpu, Precision::Model), Device::LevelZero(0)).is_err());
+    assert!(heads.place_on((Device::Cpu, Precision::Model), Device::Metal(0)).is_err());
     assert_eq!(heads.lstm_target(), (Device::Cpu, Precision::Model));
     assert_eq!(heads.heads_device(), Device::Cpu);
 

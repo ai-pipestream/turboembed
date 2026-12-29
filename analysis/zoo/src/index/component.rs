@@ -60,7 +60,7 @@ impl Index {
     /// needing acceptance or kept local) and in index order within a class.
     pub fn find(&self, language: &str, component: Component) -> impl Iterator<Item = &Artifact> + '_ {
         let mut found: Vec<&Artifact> = self
-            .artifacts
+            .latest
             .iter()
             .filter(|a| a.component == Some(component) && a.language.as_ref().is_some_and(|l| l.as_str() == language))
             .collect();

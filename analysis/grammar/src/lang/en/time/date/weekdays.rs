@@ -216,8 +216,21 @@ pub(in crate::lang) fn b_year_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, cal(full_year(&v[0])?, term(&v[1]).0, 0, 0)?)
 }
 
-/// `2015-3`, `2015-12`.
+/// `2015-3`, `2015-12`. A day glued on by a dash (`2015-12-03`,
+/// `2015-12-03T15:00`) makes a full date, which reads the day, so the year
+/// and month alone would only add nodes the day outranks. A year glued on
+/// instead starts the second month of a span (`2024-01-2024-06`), which
+/// needs this one.
 pub(in crate::lang) fn b_ym_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let touches = |i: usize| i < c.lexed.len() && c.lexeme(i - 1).end == c.lexeme(i).start;
+    if c.after().is_some_and(|next| {
+        touches(next)
+            && c.word(next) == "-"
+            && touches(next + 1)
+            && matches!(c.word(next + 1).bytes().take_while(u8::is_ascii_digit).count(), 1..=2)
+    }) {
+        return None;
+    }
     let m = small(&v[2])?;
     ((1..=12).contains(&m)).then(|| emit_date(c, cal(year_digits(&v[0])?, m, 0, 0)?))?
 }
@@ -251,13 +264,68 @@ pub(in crate::lang) fn b_period_year_spelled(v: &[Value], c: &Ctx<'_>) -> Option
 }
 
 pub(in crate::lang) fn b_year_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    // Both English and Dutch accept `=2019`. A comparison or another
+    // English, Spanish and Dutch accept `=2019`. A comparison or another
     // operator owns its equals sign, even when the comparison is refused.
+    // A dash glued after the year opens a dashed date, quarter or range
+    // that reads without the `=` (`=2026-Q3` is the quarter, not the
+    // year up to an open quarter).
     if c.is_punct(c.start, '=')
-        && crate::time::year_equality_prefix(&c.text[..c.lexeme(c.start + 1).start as usize])
-            != Some(c.lexeme(c.start).start as usize)
+        && (c.after().is_some_and(|a| c.lexeme(a).glued && matches!(c.punct(a), Some('-' | '\u{2013}')))
+            || crate::time::year_equality_prefix(&c.text[..c.lexeme(c.start + 1).start as usize])
+                != Some(c.lexeme(c.start).start as usize))
     {
         return None;
     }
     emit_date(c, cal(full_year(&v[0])?, 0, 0, 0)?)
+}
+
+/// Either end of "from the Monday to the Friday" or "between the Monday
+/// and the Friday" can take an article. The chart fills from the right,
+/// so look up the earlier weekday in the lexicon.
+fn weekday_article(c: &Ctx<'_>, before: usize) -> bool {
+    let cue = c.word(before);
+    if matches!(cue, "after" | "before" | "from") {
+        return true;
+    }
+    if cue == "between" {
+        return c.after().is_some_and(|i| c.joins_previous(i) && range_connector(c.word(i)));
+    }
+    if !range_connector(cue) || !c.joins_previous(before) {
+        return false;
+    }
+    let mut start = before - 1;
+    if !ENGLISH_TIMES.lexicon().lookup(c.word(start)).iter().any(|e| e.dim == WEEKDAY) {
+        return false;
+    }
+    // "Monday and the Friday show" has no range opener.
+    if cue != "and" {
+        return true;
+    }
+    if c.joins_previous(start) && matches!(c.word(start - 1), "the" | "a") {
+        start -= 1;
+    }
+    c.joins_previous(start) && c.word(start - 1) == "between"
+}
+
+/// Keep the date beside its weekday in "the Monday, August 10". "This
+/// Monday" already has a determiner and "the sun" names no weekday.
+pub(super) fn b_article_wd(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !c.joins_previous(c.start) || !weekday_article(c, c.before()?) {
+        return None;
+    }
+    let wd = Ctx { start: c.start + 1, ..*c };
+    if c.word(c.start) == "a" {
+        // "A Monday" starts directly with the weekday, unlike "the next Monday".
+        c.nodes_at(wd.start, WEEKDAY).next()?;
+    }
+    if matches!(date_of(c, &v[0]), Some(DateSpec::Cal { month: 1.., day: 1.., .. })) {
+        // A month and day disambiguate "Sun, August 16".
+        c.nodes_at(wd.start, WEEKDAY).next()?;
+    } else {
+        if c.word(wd.start) == "this" || super::super::starts_ambiguous(&wd, WEEKDAY) {
+            return None;
+        }
+        c.nodes_at(wd.start, WD).find(|n| n.end as usize == c.end && n.value == v[0])?;
+    }
+    b_same(v, c)
 }

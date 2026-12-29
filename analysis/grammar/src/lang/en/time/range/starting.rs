@@ -31,7 +31,7 @@ use turbo_analysis_layers::{Modifier, Relation};
 use crate::engine::{Ctx, Rule, node, opt_word, word};
 use crate::time::comparison::horizontal_gaps;
 use crate::time::duration::{MILLI, Unit};
-use crate::time::spec::{DateSpec, Point, TimeOfDay, YearRef};
+use crate::time::spec::{DateSpec, Point, Range, TimeOfDay, YearRef};
 use crate::time::{ComparisonCue, TimeValue};
 use crate::value::Value;
 
@@ -66,6 +66,12 @@ fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // day either, but it is the reference instant, which the length
     // moves.
     if matches!(point.date, DateSpec::None) && point.time != TimeOfDay::Now {
+        return None;
+    }
+    // A length never starts on a season or a fiscal year, as in
+    // [`length_start`]: the head stays on the length and the start reads
+    // on its own.
+    if matches!(point.date, DateSpec::Season { .. } | DateSpec::OtherYear { .. }) {
         return None;
     }
     let date = match point.date {
@@ -164,6 +170,33 @@ fn cuts_a_refined_day(v: &[Value], c: &Ctx<'_>, point: Point) -> bool {
                 })
             })
     })
+}
+
+/// Whether the day `base` that ends the match goes on past it, on the
+/// same line or below a line break, as a longer date or as that day with
+/// its time: `december 25,` over `2027`, `labor day` before `weekend`,
+/// `viernes` before `por la mañana`, `vrijdag` before `om 10 uur`,
+/// `friday` before `from 9 to 5`. A head would bind the day alone and
+/// leave the rest a filter of its own. Words that no longer date takes in
+/// (`christmas on sale`) and a new paragraph cut nothing. Every language
+/// keeps its own node classes, so the longer date is known by its value.
+pub(super) fn cuts_a_longer_date(base: &Value, c: &Ctx<'_>) -> bool {
+    let is_dated = |value: &Value| match c.time_of(value) {
+        Some(TimeValue::Point { point, .. }) => point.date != DateSpec::None,
+        Some(TimeValue::Range { range: Range::Between { start, .. } | Range::For { start, .. }, .. }) => {
+            start.date.is_day() && start.time != TimeOfDay::None
+        }
+        _ => false,
+    };
+    c.joins_previous(c.end)
+        && (c.start..c.end).any(|pos| {
+            let nodes = || c.chart.starting_at(pos).map(|(_, n)| (n.end as usize, &n.value));
+            nodes().any(|(end, value)| end == c.end && value == base)
+                && nodes().any(|(end, value)| {
+                    let longer = Ctx { start: pos, end, ..*c };
+                    end > c.end && is_dated(value) && !longer.has_paragraph_break() && !longer.has_skipped_address()
+                })
+        })
 }
 
 /// Whether `date` names the day `year`/`month`/`day`/`weekday` more

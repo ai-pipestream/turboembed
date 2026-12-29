@@ -432,7 +432,7 @@ fn config_hash(o: &SatOptions, threshold: f64, block: u32, stride: u32) -> u64 {
 }
 
 mod provider;
-pub use provider::SatProvider;
+pub use provider::{SatProvider, SatQuoteContextProvider};
 
 #[cfg(test)]
 mod tests {

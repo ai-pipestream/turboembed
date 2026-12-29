@@ -4,12 +4,16 @@
 //! step's catch around its predicate, and a step no catch covers.
 
 use std::any::Any;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::ThreadId;
+use std::time::Duration;
 
 use turbo_analysis::annotate::AnchorUse;
+use turbo_analysis::evidence::{EvidenceStep, Evidenced};
 use turbo_analysis::{
-    Analyzer, ConditionalAnnotator, Document, Error, Key, KeyId, Provenance, Step, panic_is_contained,
+    Analyzer, ConditionalAnnotator, Document, Error, Key, KeyId, Layer, Provenance, Span, Status, Step, ViewId,
+    panic_is_contained,
 };
 use turbo_analysis_layers::{Language, Strs};
 
@@ -156,4 +160,141 @@ fn a_predicate_that_panics_for_the_provenance_is_contained_and_fails_the_documen
     let (result, seen) = hooked(|| conditional.run_one(&mut doc));
     assert!(matches!(&result, Err(e) if e.to_string().contains("panicked")), "{result:?}");
     assert!(!seen.is_empty() && seen.iter().all(|&(contained, _)| contained), "{seen:?}");
+}
+
+/// Runs the progressive run on its own thread with a watchdog: a run that
+/// waits forever on a step that never sends fails the test here instead
+/// of hanging it (#4836).
+fn with_watchdog<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || tx.send(work()));
+    rx.recv_timeout(Duration::from_secs(30)).expect("the progressive run hung: a step never sent its outcome")
+}
+
+/// The progressive run's own catch, on its scoped thread: the step has
+/// none, so without this catch the run would wait forever on a sender
+/// that never comes, with `inflight` stuck above zero (#4836).
+#[test]
+fn a_step_that_panics_in_the_progressive_run_is_contained() {
+    let me = std::thread::current().id();
+    let ((first, first_docs, second), seen) = hooked(|| {
+        with_watchdog(move || {
+            let analyzer = Analyzer::builder().step(ByHand { panics: true }).build().unwrap();
+            let cancel = AtomicBool::new(false);
+            let mut docs = two_documents();
+            let first = analyzer.run_progressive(&mut docs, &cancel, |_| {});
+            // The run came back, so its channel and inflight count are
+            // gone with it. A second run on the same analyzer must come
+            // back too, with the same documents' error.
+            let first_docs = docs;
+            let mut docs = two_documents();
+            let second = analyzer.run_progressive(&mut docs, &cancel, |_| {});
+            (first, first_docs, second)
+        })
+    });
+    assert!(panicked(&first), "{first:?}");
+    assert!(panicked(&second), "{second:?}");
+    for doc in &first_docs {
+        assert!(
+            matches!(doc.status(language_key().id()), Some(Status::Failed(_))),
+            "the panic is not the document's error for the step's layer"
+        );
+    }
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen.iter().all(|&(contained, _)| contained), "a caught panic was reported as not contained: {seen:?}");
+    assert!(seen.iter().all(|&(_, thread)| thread != me), "the step ran on the calling thread");
+    assert!(!panic_is_contained());
+}
+
+/// The same panic, raised inside an `EvidenceStep` by the layer it builds
+/// evidence for: the step has no catch of its own either, and the run
+/// still cannot hang (#4836).
+struct PanicEvidence;
+
+impl Layer for PanicEvidence {
+    const ID: &'static str = "test:panic-evidence";
+    fn len(&self) -> usize {
+        1
+    }
+    fn check(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl Evidenced for PanicEvidence {
+    fn evidence_spans(
+        &self,
+        _: &Document,
+        _: &Provenance,
+        _: &mut Vec<u32>,
+        _: &mut Vec<Span>,
+    ) -> Result<ViewId, Error> {
+        panic!("{MARK}an evidence step with no catch of its own");
+    }
+    fn raw_scores(&self, _: &Provenance, _: &mut Vec<(u32, f64)>) {}
+}
+
+/// Writes `PanicEvidence`, so the analyzer takes the `EvidenceStep` that
+/// reads it and the progressive run drives the panic on its own thread.
+struct ProducePanicEvidence;
+
+impl Step for ProducePanicEvidence {
+    fn id(&self) -> &'static str {
+        "test:produce-panic-evidence"
+    }
+    fn reads(&self) -> Vec<KeyId> {
+        Vec::new()
+    }
+    fn required(&self) -> Vec<bool> {
+        Vec::new()
+    }
+    fn writes(&self) -> Vec<KeyId> {
+        vec![Key::<PanicEvidence>::DEFAULT.id()]
+    }
+    fn anchors(&self) -> Vec<AnchorUse> {
+        vec![AnchorUse::None]
+    }
+    fn compute(&self, _: &[Document]) -> Box<dyn Any + Send> {
+        Box::new(())
+    }
+    fn store(&self, _: Box<dyn Any + Send>, docs: &mut [Document], status: &mut [Result<(), Error>]) {
+        for (doc, status) in docs.iter_mut().zip(status) {
+            let stored = doc.add(&Key::<PanicEvidence>::DEFAULT, PanicEvidence, Provenance::by(self.id()));
+            if status.is_ok() {
+                *status = stored;
+            }
+        }
+    }
+}
+
+#[test]
+fn an_evidence_step_that_panics_in_the_progressive_run_is_contained() {
+    let me = std::thread::current().id();
+    let ((results, docs), seen) = hooked(|| {
+        with_watchdog(move || {
+            let step = EvidenceStep::new(Key::<PanicEvidence>::DEFAULT);
+            let out = step.output();
+            let analyzer = Analyzer::builder().step(ProducePanicEvidence).step(step).build().unwrap();
+            let mut docs = two_documents();
+            let cancel = AtomicBool::new(false);
+            let results = analyzer.run_progressive(&mut docs, &cancel, |ev| {
+                if ev.timing.step_id == EvidenceStep::<PanicEvidence>::ID {
+                    assert!(ev.failure.is_some(), "the panic is not the step event's failure");
+                }
+            });
+            (results, (docs, out))
+        })
+    });
+    assert!(panicked(&results), "{results:?}");
+    let (docs, out) = docs;
+    for doc in &docs {
+        assert!(
+            matches!(doc.status(out.id()), Some(Status::Failed(_))),
+            "the panic is not the document's error for the evidence layer"
+        );
+    }
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].0, "the caught panic was reported as not contained: {seen:?}");
+    assert_ne!(seen[0].1, me, "the step ran on the calling thread");
+    assert!(!panic_is_contained());
 }

@@ -30,7 +30,8 @@ impl Heads {
     }
 
     /// Uploads all GLiNER2 head weights onto `device` when `device` is a
-    /// supported GPU (`Device::Cuda`), or clears device state on `Device::Cpu`.
+    /// supported GPU (`Device::Cuda` or `Device::LevelZero`), or clears device
+    /// state on `Device::Cpu`.
     pub fn place_on(&mut self, device: Device) -> Result<(), String> {
         if device == Device::Cpu {
             self.cuda = None;

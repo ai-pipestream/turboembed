@@ -99,6 +99,11 @@ pub struct ZeroShotRelationConfig {
     /// The most candidate pairs a document may send the scorer, which
     /// bounds its output at this many pairs times the labels.
     pub max_pairs: usize,
+    /// The least score an entity needs to be a mention
+    /// ([`Entities::is_below`](turbo_analysis_layers::Entities::is_below)),
+    /// for entities of a recognizer that reports what it doubts with a low
+    /// score. 0 takes every entity.
+    pub min_entity_score: f64,
 }
 
 impl ZeroShotRelationConfig {
@@ -112,6 +117,7 @@ impl ZeroShotRelationConfig {
             max_labels: 64,
             max_mentions: 512,
             max_pairs: 1 << 16,
+            min_entity_score: 0.0,
         }
     }
 }
@@ -302,6 +308,9 @@ pub(crate) fn check(config: &ZeroShotRelationConfig, scorer: &dyn RelationScorer
     let unit = |t: f64| (0.0..=1.0).contains(&t);
     if !unit(config.threshold) {
         return Err(RelationError::BadThreshold { label: None, threshold: config.threshold });
+    }
+    if !unit(config.min_entity_score) {
+        return Err(RelationError::BadThreshold { label: None, threshold: config.min_entity_score });
     }
     for (i, l) in labels.iter().enumerate() {
         if l.name.trim().is_empty() {

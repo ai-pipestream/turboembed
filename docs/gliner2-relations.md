@@ -153,14 +153,15 @@ requiring tensor-for-tensor equality with `encoder/`. A missing backend
 artifact returns `TURBO_E_UNSUPPORTED_OPTION` naming the backend; any
 weight mismatch is refused as invalid. Only the rows the heads read come
 back from the device, as one-token ranges of the range write: each word's
-first subword and the label markers. On CUDA, `count_pred`, the
+first subword and the label markers. On CUDA and Level Zero, `count_pred`, the
 `count_lstm_v2` GRU and two-layer query transformer, boundary MLPs and
 factored span scoring execute on that GPU (`turbo::device::gliner2`,
 `recurrent_device()`, `heads_device()`,
-`docs/receipts/device-heads-2924/README.md`), cutting a 257-word, 16-label
-pass on an RTX 4080 SUPER from 87.8 ms to 13.9 ms at p50 (largest scaled
-logit difference 9.4e-6 against the CPU encoder). On Level Zero, Metal and
-Hailo the heads stay on the host. `execution()` names where the encoder ran.
+`docs/receipts/device-heads-2924/README.md`,
+`docs/receipts/device-heads-2924/b70-levelzero.md`), cutting a 257-word,
+16-label pass on an RTX 4080 SUPER from 87.8 ms to 13.9 ms at p50 (largest
+scaled logit difference 9.4e-6 against the CPU encoder). On Metal and Hailo
+the heads stay on the host. `execution()` names where the encoder ran.
 `DebertaEncoder::open_bound` and `Gliner2Relations::load_with` remain
 available when passing an external conformance bundle built from
 `bundle/recipes/gliner2-base-v1-encoder.json`.
@@ -243,10 +244,16 @@ storage. Retain them between calls to reuse projection capacity. A span
 output can start as `heads::Spans::default()`; fill it with `spans_into`
 before scoring it. The allocating methods remain available.
 
-The ordinary relation pass reuses scratch and query storage across labels.
-Its projections use `turbo::cpu::Matrix`, including partial tiles, without
-padded input copies. The `reused_head_buffers` test checks warmed span and
-logit execution, including empty and shorter inputs. Recurrent and attention
-temporaries in query construction remain local allocations, and returned
-per-label scores still own their storage. This change does not claim an
-allocation-free end-to-end encoder request.
+The ordinary relation pass reuses scratch and query storage across labels,
+and it and the allocating methods leave their scratch to the next call. A
+projection of at least 8 Mi multiply-adds is split over up to four threads,
+fewer when `TURBO_CPU_THREADS` says so. On a Raspberry Pi 5 (stage_profile,
+medians of 20) that takes the span projections of 65 words from 76.5 to 26.4
+ms and a call with their 4 labels from 417 to 371 ms, and a call with 257
+words and 16 labels from 1,968 to 1,757 ms. Its projections use
+`turbo::cpu::Matrix`, including partial tiles, without padded input copies.
+The `reused_head_buffers` test checks warmed span and logit execution,
+including empty and shorter inputs. Recurrent and attention temporaries in
+query construction remain local allocations, and returned per-label scores
+still own their storage. This change does not claim an allocation-free
+end-to-end encoder request.

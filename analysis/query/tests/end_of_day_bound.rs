@@ -258,6 +258,22 @@ fn joined_negated_heads_keep_their_reading_in_a_query() {
     }
 }
 
+/// A negated comparative head the shared cue table does not know, without
+/// its `than` link, keeps the reading its siblings have: the query sees one
+/// moved-day-end filter, exactly as `no fewer` reads. `lower` is a
+/// cue-table sibling of `less` and `fewer`, so its unrecognized head
+/// stays with the duration the same way, spaced or joined.
+#[test]
+fn unrecognized_negated_heads_stay_beside_a_moved_day_end_in_a_query() {
+    let want =
+        (QueryComparisonOp::Range, Some(local("2026-07-17T23:59:59")), Some(local("2026-07-18T00:00")), Some(1_000));
+    for head in ["no fewer", "no lower", "no\u{2060}lower", "no\u{feff}lower", "no\u{200b}lower", "no-lower"] {
+        let query = format!("{head} 3 days after the end of the day");
+        assert_eq!(surfaces(&query), ["3 days after the end of the day".to_string()], "{query:?}");
+        assert_eq!(row(&query), want, "{query:?}");
+    }
+}
+
 /// Words joined in one token that form no comparator cue keep the
 /// reading they have without the joined admission: the joined token
 /// does not pull its neighbours into one window. A word joiner and a

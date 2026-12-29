@@ -1168,7 +1168,7 @@ Both precisions run the same compiled F16 graph, so the two are the same
 work measured twice. The host pools the ranges from the hidden states
 the device hands back (docs/npu.md), and they cost the same as the row
 to within 0.24 percent. A row per chunk is two compiled frames for one
-and takes 98 percent longer than the ranges. A range over a whole row
+and takes 98 to 99 percent longer than the ranges. A range over a whole row
 gave the row's vector to the bit, and the lowest cosine of a chunk's
 range vector to its chunk row's was 0.79.
 
@@ -1233,8 +1233,9 @@ then the words tagged as the corpus does and two speeds, each words per
 second with the p50 and p99 of a call's time: cold, the first pass of a
 tagger loaded just before it, and warm, the median of `--rounds` passes
 (3 by default) after it, every call of them in the percentiles. The
-name is machine, backend, precision, the source file's hash and the
-commit: `x86-64.cpu.tag.bilstm-crf.<precision>.<source8>.<commit12>.json`.
+name is machine, backend, precision, the sentences per call, the source
+file's hash and the commit:
+`x86-64.cpu.tag.bilstm-crf.<precision>.s<n>.<source8>.<commit12>.json`.
 
 ## Throughput records
 

@@ -247,3 +247,17 @@ fn an_allow_list_changes_the_detector_config_hash_from_before_2812() {
     // Without an allow list nothing resolves differently, so the hash stays.
     assert_eq!(PiiDetector::pack(Pack::Places).config_hash(), 0x7ee764fb451e3568);
 }
+
+/// The head's name inside a street that the second pass of the rules finds is
+/// part of that street, as it is inside one of the first.
+#[test]
+fn a_name_in_a_street_of_either_pass_is_nested_in_it() {
+    let rules = PiiDetector::pack(Pack::AllStructured);
+    for (text, name) in [("Karl Johans gate 22", "Karl"), ("12 Marston Street, Oxford", "Marston")] {
+        let (mentions, rows) = resolve(Some(&rules), None, text, &[(name, "last-name", 0.9)]);
+        assert!(mentions.iter().all(|(_, kind)| kind != "last-name"), "{text}: {mentions:?}");
+        assert!(mentions.iter().any(|(_, kind)| kind == "street-address"), "{text}: {mentions:?}");
+        let nested = |d: &PiiDisposition| matches!(d, PiiDisposition::NestedIn { .. });
+        assert!(rows.iter().any(|(covered, _, d)| covered == name && nested(d)), "{text}: {rows:?}");
+    }
+}

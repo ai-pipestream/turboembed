@@ -15,6 +15,8 @@ fn impossible_day_keeps_the_month_and_year_in_free_text() {
     let (one, doc) = profiles();
     for (query, free) in [
         ("31 de abril de 2026", "31 abril 2026"),
+        ("abril 31 de 2026", "abril 31 2026"),
+        ("junio 31 de 2026", "junio 31 2026"),
         ("antes del 31 de abril de 2026", "31 abril 2026"),
         ("31 de set. de 2026", "31 set 2026"),
         ("31 de set de 2026", "31 set 2026"),

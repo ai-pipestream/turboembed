@@ -4,8 +4,11 @@
 
 import { LayerWireStatus, type ViewInfo } from "./gen/turbo_typed_annotations_pb.js";
 
-/** `vectors`: whether the graph holds chunk or sentence vectors, so a panel knows before it asks. */
-export type Doc = { graph: Uint8Array; views: ViewInfo[]; source: string; vectors: boolean };
+/**
+ * `vectors`: whether the graph holds chunk or sentence vectors, so a panel knows before it asks.
+ * `layers`: default-instance layer IDs that completed (`LayerWireStatus.OK`) on the graph.
+ */
+export type Doc = { graph: Uint8Array; views: ViewInfo[]; source: string; vectors: boolean; layers: Set<string> };
 
 /** The layers ProjectChunks places and compares: vectors over the chunks, else over the sentences. */
 const PLACED = ["turbo:embeddings<turbo:chunks>", "turbo:embeddings<turbo:sentences>"];
@@ -17,6 +20,18 @@ const PLACED = ["turbo:embeddings<turbo:chunks>", "turbo:embeddings<turbo:senten
  */
 export function hasVectors(layers: { layer: string; instance: string; status: LayerWireStatus; items: number }[]): boolean {
   return layers.some((l) => PLACED.includes(l.layer) && l.instance === "" && l.status === LayerWireStatus.OK && l.items > 0);
+}
+
+/**
+ * Default-instance layer IDs that completed (`LayerWireStatus.OK`) on a
+ * graph, matching the layers `FormatDocument` checks against `requiredLayers`.
+ */
+export function presentLayers(layers: { layer: string; instance: string; status: LayerWireStatus }[]): Set<string> {
+  const out = new Set<string>();
+  for (const l of layers) {
+    if (l.instance === "" && l.status === LayerWireStatus.OK) out.add(l.layer);
+  }
+  return out;
 }
 
 let current: Doc | null = null;

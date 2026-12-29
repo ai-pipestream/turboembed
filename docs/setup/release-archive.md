@@ -109,31 +109,27 @@ On Linux:
 ```
 cd turboembed-v<version>-linux-x86_64
 cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o embed
-./embed "$src/testdata/tiny-bert-bundle" 0 model
+./embed "$src/testdata/tiny-bert-bundle" cpu model
 ```
 
-On a Mac, build the example and list the devices:
+On a Mac:
 
 ```
 cd turboembed-v<version>-macos-arm64
 cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
-./embed "$src/testdata/tiny-bert-bundle" 4294967295 model
+./embed "$src/testdata/tiny-bert-bundle" cpu model
 ```
-
-The last command prints the device list and then reports an invalid
-device index. Use the number on the line ending in `(aarch64)` to run
-on the CPU. For example, if that line starts with `device 1:`:
-
-```
-./embed "$src/testdata/tiny-bert-bundle" 1 model
-```
-
-On macOS 14 or later, you can also run the test bundle on the GPU.
-Use the index on the GPU line, such as `device 0: Apple M2 (m2)`.
 
 The example prints the library's version and backends, one line per
-device, the session's limits, and `2 vectors of 32 values` with their
-dot product. On a machine with no accelerator, device 0 is the CPU.
+device, the CPU device it selected, the session's limits, and
+`2 vectors of 32 values` with their dot product. `cpu` selects the
+device the runtime reports as a CPU on the cpu backend, wherever it is
+in the list, where a GPU or an NPU can come before it.
+To run on another device, pass the number on its line in place of
+`cpu`. On macOS 14 or later, the GPU line, such as
+`device 0: Apple M2 (m2)`, runs the test bundle on the GPU. The test
+bundle carries no NPU artifact, so an NPU's number fails with
+`TURBO_E_BUNDLE_NO_ARTIFACT`.
 
 The server runs from the same directory, on the same bundle:
 

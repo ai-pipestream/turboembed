@@ -416,6 +416,24 @@ fn every_row_of_a_full_batch_keeps_its_own_vector() {
     }
 }
 
+/// A text's vector does not depend on what it is batched with. A dropped key
+/// can keep a small share of the attention at 8 bits, so what a frame holds
+/// past its text must not come from the longer ones beside it. "7" changed so
+/// on the NER HEF, "thanks" on MiniLM's and the last on BGE-small's 256-token
+/// one.
+#[test]
+#[ignore = "needs a Hailo device and TURBO_TEST_BUNDLE with a HEF for it"]
+fn a_short_text_keeps_its_vector_beside_a_long_one() {
+    let l = on_hailo();
+    let s = Session::create(l.m, Some(&session_desc(2, 0, TURBO_PRECISION_MODEL))).unwrap();
+    let long = "The harbor master wrote down every ship that came in. ".repeat(9);
+    let changed: Vec<_> = ["7", "thanks", "how much", "Ada Lovelace", "Marie Curie was born in Warsaw."]
+        .into_iter()
+        .filter(|t| s.embed(&[t], None).unwrap()[0] != s.embed(&[t, &long], None).unwrap()[0])
+        .collect();
+    assert!(changed.is_empty(), "another vector beside a long text: {changed:?}");
+}
+
 /// Separately loaded models on one vdevice take turns, so concurrent callers
 /// cannot abort each other's streams. Both compute the same vectors.
 #[test]
@@ -451,6 +469,35 @@ fn separate_models_on_one_vdevice_take_turns() {
             t.join().unwrap();
         }
     });
+}
+
+/// A run has the device wait for the frames of its pass, by a number HailoRT
+/// keeps for all models made from one HEF. One that left a number behind would
+/// leave the frames of a shorter run in the queue until they time out: the next
+/// on its own model, one on a second model loaded since, or the first after
+/// that one is gone.
+#[test]
+#[ignore = "needs a Hailo device and TURBO_TEST_BUNDLE with a HEF for it"]
+fn runs_of_any_size_follow_one_another() {
+    let texts: Vec<String> = (0..40).map(|i| format!("sentence number {i} about item {}", i * 7 % 13)).collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let open = |l: &Loaded| Session::create(l.m, Some(&session_desc(40, 0, TURBO_PRECISION_MODEL))).unwrap();
+    let first = on_hailo();
+    let session = open(&first);
+    let alone: Vec<_> = texts.iter().map(|t| session.embed(&[*t], None).unwrap().remove(0)).collect();
+    let in_turn = |sessions: &[&Session]| {
+        for (i, rows) in [8, 1, 1, 8, 1, 3, 2, 31, 1, 32, 33, 5, 40, 1].into_iter().enumerate() {
+            let on = i % sessions.len();
+            assert_eq!(sessions[on].embed(&texts[..rows], None).unwrap(), alone[..rows], "{rows} rows on model {on}");
+        }
+    };
+    in_turn(&[&session]);
+    let second = on_hailo();
+    let other = open(&second);
+    in_turn(&[&other, &session]);
+    drop(other);
+    drop(second);
+    in_turn(&[&session]);
 }
 
 /// The HEF computes token type 0 only: rows with another type are refused,

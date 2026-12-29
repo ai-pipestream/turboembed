@@ -67,8 +67,12 @@ published MiniLM model. Real bundles, and how to make one, are in
 The server serves `grpc.health.v1.Health` (`Check` and `Watch`):
 `NOT_SERVING` while bundles load and while it drains, `SERVING` once every
 model's sessions exist, which is when the Open Inference Protocol's
-`ServerReady` turns true ([grpc.md](grpc.md)). A Kubernetes probe or a
-load balancer asks it:
+`ServerReady` turns true ([grpc.md](grpc.md)). Once a call has failed on a
+model's device and the device does not answer the server either, it is
+`NOT_SERVING` too, and `SERVING` again when the device is back
+([kserve.md](kserve.md), A model that is down). Only a call starts this: a
+server nobody calls does not notice. A Kubernetes probe or a load balancer
+asks it:
 
 ```
 grpcurl -plaintext localhost:8081 grpc.health.v1.Health/Check
@@ -181,6 +185,10 @@ analysed document handed downstream.
    `OFFSET_MODE_UTF16` and calls `String.substring` with the spans as
    they come; a Python client asks for `OFFSET_MODE_CODE_POINT` and
    slices the `str`.
+   The entities of `turbo-geo:names` hold doubtful place names too, and
+   the organisation or the person that a place's name is a part of:
+   `probability` is how sure each one is, and one of 0.80 or more is
+   a place ([grpc-analysis.md](grpc-analysis.md)).
 4. **Hand it on.** A server started with `--sink-endpoint` and
    `--sink-documents` forwards every completed document graph to a
    `TurboSinkService`, and with `--sink-typed-offsets` each item also

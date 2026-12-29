@@ -13,10 +13,12 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 
 use model_by_id_support::*;
-use turbo_zoo::import::{BundleImport, Described};
+use turbo_zoo::import::{BundleImport, Described, add_revision_to, add_to};
 use turbo_zoo::{Acceptances, Index, Licence, Offline, Requirement, TrainingData, UserId};
 
 const BASE: &str = "https://example.org";
+const BERT_FILES: [&str; 4] =
+    ["manifest.json", "reference/reference.safetensors", "tokenizer.json", "weights/model.safetensors"];
 const FILES: [&str; 5] = [
     "manifest.json",
     "quality/texts.jsonl",
@@ -111,4 +113,69 @@ fn a_bundle_trained_on_share_alike_data_is_refused_before_any_request_unless_acc
     let e = by(&cat, &[], &net, Some("bob"), false).resolve("tiny-static-sa").unwrap_err();
     assert!(e.contains("bob has not accepted"), "{e}");
     assert_eq!(server.gets(), FILES.len(), "the cache serves both starts");
+}
+
+#[tokio::test]
+async fn server_zoo_loader_resolves_latest_dated_and_original_revisions_without_cache_collision() {
+    let home = home("revisions");
+    let bert_dir = testdata("tiny-bert-bundle");
+    let static_dir = testdata("tiny-static-bundle");
+    let make_spec = |sub: &str| BundleImport {
+        id: "tiny-rev".parse().unwrap(),
+        base: format!("{BASE}/tiny-rev/{sub}").parse().unwrap(),
+        described: Described {
+            license_terms: "https://example.org/LICENSE".parse().unwrap(),
+            trained_on: Vec::new(),
+            attribution: Some("Example attribution.".into()),
+            origin: None,
+            component: None,
+            language: None,
+        },
+    };
+    let orig_entry = turbo_zoo::import::bundle(&bert_dir, make_spec("v0")).unwrap();
+    let rev_entry = turbo_zoo::import::bundle(&static_dir, make_spec("2026-05-01")).unwrap();
+    let empty = Index::to_canonical_json(&[]);
+    let with_orig = add_to(empty.as_bytes(), orig_entry).unwrap();
+    let with_rev = add_revision_to(
+        with_orig.as_bytes(),
+        rev_entry,
+        "2026-05-01".parse().unwrap(),
+        "Switch tiny-rev bundle to static table.",
+    )
+    .unwrap();
+    let index = Index::parse(with_rev.as_bytes()).unwrap();
+
+    let mut served_files = HashMap::new();
+    for f in BERT_FILES {
+        served_files.insert(format!("/tiny-rev/v0/{f}"), read(&bert_dir.join(f)));
+    }
+    for f in FILES {
+        served_files.insert(format!("/tiny-rev/2026-05-01/{f}"), read(&static_dir.join(f)));
+    }
+
+    let server = Loopback::serve(served_files);
+    let net = Unreachable::default();
+    let online = catalog(&home, index.clone(), ToLoopback::new(BASE, &server));
+
+    // 1. `@1-no-revision` fetches and serves the original tiny-bert bundle in `artifacts/tiny-rev`.
+    let (orig_cached, orig_vec) = serve_and_embed(&by(&online, &[], &net, None, false), "tiny-rev@1-no-revision").await;
+    assert_eq!(orig_cached, home.join("artifacts").join("tiny-rev").to_string_lossy());
+    assert_eq!(server.gets(), BERT_FILES.len());
+
+    // 2. `@1` resolves to the latest revision (`2026-05-01`) in `artifacts/tiny-rev@revision-2026-05-01`
+    //    without overwriting `artifacts/tiny-rev`.
+    let (rev_cached, rev_vec) = serve_and_embed(&by(&online, &[], &net, None, false), "tiny-rev@1").await;
+    assert_eq!(rev_cached, home.join("artifacts").join("tiny-rev@revision-2026-05-01").to_string_lossy());
+    assert_eq!(server.gets(), BERT_FILES.len() + FILES.len());
+    assert_ne!(orig_vec, rev_vec, "original BERT and revised static bundle produce distinct embeddings");
+    drop(server);
+
+    // 3. Offline starts serve all three reference forms (`@1`, `@1-revision-2026-05-01`, `@1-no-revision`) from cache.
+    let offline = catalog(&home, index, Offline);
+    let (d_dated, v_dated) =
+        serve_and_embed(&by(&offline, &[], &net, None, false), "tiny-rev@1-revision-2026-05-01").await;
+    assert_eq!((d_dated, v_dated), (rev_cached, rev_vec));
+    let (d_orig_again, v_orig_again) =
+        serve_and_embed(&by(&offline, &[], &net, None, false), "tiny-rev@1-no-revision").await;
+    assert_eq!((d_orig_again, v_orig_again), (orig_cached, orig_vec));
 }

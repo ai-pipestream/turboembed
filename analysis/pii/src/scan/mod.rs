@@ -12,6 +12,7 @@ mod city_person;
 mod county;
 mod crypto;
 mod date;
+mod dotted;
 mod email;
 mod es_de;
 mod extension;
@@ -24,9 +25,16 @@ mod logistics;
 mod money;
 mod national;
 mod network;
+mod persons;
 mod phone;
+mod phone_layout;
+mod phone_short;
+mod reference;
 mod secrets;
 mod state;
+mod street_abroad;
+mod street_north;
+mod street_slavic;
 mod url;
 mod us;
 mod us_labelled;
@@ -38,6 +46,7 @@ use std::sync::Arc;
 use turbo_analysis_layers::{CustomKinds, PiiKind, PiiKinds};
 
 use crate::hits::{Hits, PiiSink};
+use crate::window::WindowConfig;
 
 /// One OpenNLP extractor class, or a caller-defined extractor named by
 /// the caller.
@@ -55,9 +64,11 @@ pub enum Extractor {
     /// `CryptoPiiExtractor`: Bitcoin and Ethereum addresses.
     Crypto,
     /// `UsIdentityPiiExtractor`: SSNs, ITINs and EINs, and labelled
-    /// passport, driver's licence and ZIP codes.
+    /// passport (with or without its country), driver's licence and ZIP
+    /// codes.
     UsIdentity,
-    /// `EuIdentityPiiExtractor`: European national and business identifiers.
+    /// `EuIdentityPiiExtractor`: European national and business
+    /// identifiers, the numbers a register gives a person among them.
     EuIdentity,
     /// `BrIdentityPiiExtractor`: Brazilian CPF and CNPJ identifiers.
     BrIdentity,
@@ -72,8 +83,8 @@ pub enum Extractor {
     Web,
     /// `PhoneExtensionPiiExtractor`: extensions after a phone number.
     PhoneExtension,
-    /// `UsAddressPiiExtractor`: United States street addresses and post
-    /// office boxes.
+    /// `UsAddressPiiExtractor`: street addresses of the United States and
+    /// other countries, and post office boxes.
     UsAddress,
     /// `AgePiiExtractor`: ages in years.
     Age,
@@ -102,9 +113,12 @@ impl Extractor {
             Extractor::Network => PiiKinds::of(&[Ipv4, Ipv6, Mac]),
             Extractor::Secrets => PiiKinds::of(&[AwsAccessKey, GithubToken, Jwt, UrlCredential]),
             Extractor::Crypto => PiiKinds::of(&[BtcAddress, EthAddress]),
-            Extractor::UsIdentity => PiiKinds::of(&[UsSsn, UsItin, UsEin, UsPassport, UsDriversLicence, UsZip]),
+            Extractor::UsIdentity => {
+                PiiKinds::of(&[UsSsn, UsItin, UsEin, UsPassport, UsDriversLicence, UsZip, PassportNumber])
+            }
             Extractor::EuIdentity => {
                 PiiKinds::of(&[UkNhs, DeSteuerId, EsDni, EsNie, EsCif, DePersonalausweis, FrNir, FrSiren, FrSiret, Bic])
+                    .union(persons::KINDS)
             }
             Extractor::BrIdentity => PiiKinds::of(&[BrCpf, BrCnpj]),
             Extractor::CaIdentity => PiiKinds::of(&[CaSin]),
@@ -205,6 +219,9 @@ impl Extractor {
         }
     }
 }
+
+/// The kinds that are the number a register gives a person.
+pub(crate) const PERSON_NUMBERS: PiiKinds = persons::KINDS;
 
 /// The version the built-in scanners and deny lists record on their
 /// mentions: this crate's.
@@ -470,6 +487,17 @@ impl Scanner {
             Extractor::City => city::scan(text, hits),
             Extractor::Custom(_) => {}
         }
+    }
+}
+
+/// Runs what comes last in the second pass, over `scanners` that have run:
+/// phones of eight and nine digits where nothing else was found.
+pub(crate) fn scan_last(scanners: &[Scanner], text: &str, window: &WindowConfig, hits: &mut Hits) {
+    let finds = |extractor: Extractor, kind: PiiKind| {
+        scanners.iter().any(|s| s.extractor() == extractor && s.kinds().contains(kind))
+    };
+    if finds(Extractor::Cursor, PiiKind::Phone) {
+        phone_short::scan(text, window, finds(Extractor::PhoneExtension, PiiKind::PhoneExtension), hits);
     }
 }
 

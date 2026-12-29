@@ -4,6 +4,11 @@
 //! commit OpenNLP's Java classes were generated from, by the Snowball
 //! compiler's Rust backend changed to work on UTF-16 code units as the Java
 //! backend does; `snowball/README.md` in this crate says how and why.
+//!
+//! French and Italian are the exception: their sources are those of Snowball
+//! release 3.2.1, which take off an elided article or pronoun, so
+//! `l'éléphant` and `éléphant` have one stem. Those algorithms know only the
+//! apostrophe U+0027, and U+2019 is read as that for the two languages.
 
 use std::num::NonZeroU32;
 
@@ -138,6 +143,20 @@ impl SnowballAlgorithm {
         SnowballAlgorithm::ALL.into_iter().find(|a| a.java_name() == name)
     }
 
+    /// The Snowball release whose algorithm this is, where it is not the
+    /// commit OpenNLP's classes were generated from.
+    pub(crate) const fn release(self) -> Option<&'static str> {
+        match self {
+            SnowballAlgorithm::French | SnowballAlgorithm::Italian => Some("3.2.1"),
+            _ => None,
+        }
+    }
+
+    /// Whether the algorithm takes off an elided word and its apostrophe.
+    const fn elides(self) -> bool {
+        matches!(self, SnowballAlgorithm::French | SnowballAlgorithm::Italian)
+    }
+
     /// The generated stemmer's entry point.
     fn program(self) -> fn(&mut SnowballEnv) -> bool {
         use algorithms::*;
@@ -207,6 +226,13 @@ impl Stemmer for SnowballStemmer {
         let mut buf = std::mem::take(out);
         buf.clear();
         buf.extend_from_slice(word);
+        if self.algorithm.elides() {
+            for u in &mut buf {
+                if *u == 0x2019 {
+                    *u = u16::from(b'\'');
+                }
+            }
+        }
         let mut env = SnowballEnv::new(buf);
         let program = self.algorithm.program();
         for _ in 0..self.repeat.get() {

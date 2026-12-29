@@ -32,6 +32,11 @@ fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::and_half_of_own_unit(v, c, super::SPANISH_TIMES.lexicon(), UNIT)
 }
 
+/// A sum under a Spanish comparison head, stated in Spanish unit words.
+fn b_dur_sum(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::dur_sum_of_own_words(v, c, en::HeadWords::Spanish, super::SPANISH_TIMES.lexicon(), UNIT)
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -82,6 +87,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("amount_media", AMOUNT, &[word("media")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
     rr("amount_medio", AMOUNT, &[word("medio")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
     rr("dur", DUR, &[node(AMOUNT), node(UNIT)], b_dur),
+    // In "las 3 primeras semanas" the ordinal belongs to the length.
+    rr("dur_primeras", DUR, &[node(AMOUNT), word("primeras"), node(UNIT)], |v, c| {
+        (c.before().is_some_and(|i| c.word(i) == "las")
+            && crate::lang::en::time::term(&v[1]).1 & PLURAL != 0
+            && crate::time::comparison::horizontal_gaps(c, c.start - 1))
+        .then(|| b_dur(v, c))?
+    }),
     rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], b_dur_h),
     rr("dur_todo_el", DUR, &[word("todo"), word("el"), node(UNIT)], en::b_dur_one),
     rr("dur_toda_la", DUR, &[word("toda"), word("la"), node(UNIT)], en::b_dur_one),
@@ -93,13 +105,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("shift_more", SHIFT_LENGTH, &[word("mas"), word("de"), node(SHIFT_LENGTH)], en::b_more),
     rr("shift_less", SHIFT_LENGTH, &[word("menos"), word("de"), node(SHIFT_LENGTH)], en::b_less),
     rr("shift_zero", SHIFT_LENGTH, &[node(NUM), node(UNIT)], en::b_zero_shift),
-    rr(
-        "shift_sum",
-        SHIFT_LENGTH,
-        &[node(SHIFT_LENGTH), opt_word(","), opt_word("y"), node(SHIFT_LENGTH)],
-        en::b_dur_sum,
-    ),
-    rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("y"), node(DUR)], en::b_dur_sum),
+    rr("shift_sum", SHIFT_LENGTH, &[node(SHIFT_LENGTH), opt_word(","), opt_word("y"), node(SHIFT_LENGTH)], b_dur_sum),
+    rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("y"), node(DUR)], b_dur_sum),
     rr("dur_and_half", DUR, &[node(DUR), word("y"), word("media")], b_dur_and_half),
     rr("dur_and_half_m", DUR, &[node(DUR), word("y"), word("medio")], b_dur_and_half),
     rr("dur_and_quarter", DUR, &[node(DUR), word("y"), word("cuarto")], en::b_dur_and_quarter),

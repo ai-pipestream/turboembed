@@ -6,7 +6,7 @@
 //!   digits, bare or as three groups split by one space or hyphen, paired
 //!   with `social insurance number`, `social insurance no` or `SIN`.
 //! - IMEIs, `DevicePiiExtractor`: fifteen digits, split by spaces or by
-//!   hyphens (not both), paired with `IMEI`.
+//!   hyphens (not both), paired with `IMEI` in the same sentence.
 
 use turbo_analysis_layers::{ChecksumAlgorithm, PiiEvidence, PiiKind};
 

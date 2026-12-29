@@ -60,6 +60,17 @@ class AttentionBias(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ir._attention_bias(graph)
 
+    def test_a_constant_divided_by_the_scores_is_not_scaled_scores(self):
+        graph = attention("Div")
+        graph.node[2].input[:] = ["root", "product"]
+        with self.assertRaises(SystemExit):
+            ir._attention_bias(graph)
+
+    def test_a_constant_times_the_scores_is_scaled_scores(self):
+        graph = attention("Mul")
+        graph.node[2].input[:] = ["root", "product"]
+        self.assertEqual(ir._attention_bias(graph), "mask")
+
 
 class Reproducible(unittest.TestCase):
     def test_a_graph_converted_twice_is_the_same_ir(self):

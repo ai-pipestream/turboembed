@@ -151,3 +151,48 @@ fn the_split_patterns_cut_where_upstream_does() {
         }
     }
 }
+
+/// GPT-OSS's pattern, matched by hand, cuts text where the regular
+/// expression does: on case changes in every letter category, marks,
+/// contractions in any case, slashes after line breaks, and random strings
+/// of the characters that tell its alternatives apart.
+#[test]
+fn the_cased_pattern_cuts_where_upstream_does() {
+    // Lu, Ll, Lt (ǅ), Lm (ʰ), Lo (日 א), Mn and Mc marks, numbers, others.
+    let alphabet: Vec<char> =
+        "aAzZéÉ\u{1c5}\u{2b0}日א\u{301}\u{903}\u{17f}'sStTrReEvVmMlLdD 19①٣!?/.-\t\r\n\u{a0}\u{3000}😀_"
+            .chars()
+            .collect();
+    let mut texts: Vec<String> = [
+        "HelloWorld HELLOworld HELLO helloWORLD iPhone McDonald's DON'T it's IT'S they're WE'VE",
+        "'s 'S 'ſ 'st x'll X'LL a'd A'D 'K ''s",
+        "ǅungla ǅUNGLA ʰa aʰ Aʰb 日本語Abc אבגabc",
+        "a\u{301}b \u{301}c \u{301} A\u{301}B ka\u{903}x",
+        "12345 1234567 ① ②③④⑤ ١٢٣٤ x1y22z333",
+        "!!! ... ?!\n\n\n --- ,abc .def 'ghi /path/to \n/x \r\n// \tjkl \u{3000}mno",
+        "end.\n/next a!\r\n//b ;\n\n/ x?\n/\n/y",
+        "  hello   world\t\ttab \n\n line\r\n crlf \n  \n  ",
+        "trailing   ",
+        "   ",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+    for _ in 0..4000 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        let len = 1 + (x % 12) as usize;
+        let mut s = String::new();
+        for k in 0..len {
+            s.push(alphabet[((x >> (k * 5)) % alphabet.len() as u64) as usize]);
+        }
+        texts.push(s);
+    }
+    let theirs = upstream_words(O200K);
+    for text in &texts {
+        let mut ours = Vec::new();
+        split_cased(text, |a, b| ours.push((a, b)));
+        assert_eq!(ours, theirs(text), "{text:?}");
+    }
+}

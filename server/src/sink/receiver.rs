@@ -35,6 +35,12 @@ impl SinkReceiver {
     pub fn new(on_item: impl Fn(DocumentSinkItem) + Send + Sync + 'static) -> SinkReceiver {
         SinkReceiver { on_item: Arc::new(on_item) }
     }
+
+    /// Hands an already-validated item directly to `on_item` (used when chaining
+    /// internal sink listeners such as [`crate::ontology_trainer::OntologyTrainerRuntime`]).
+    pub(crate) fn deliver(&self, item: DocumentSinkItem) {
+        (self.on_item)(item);
+    }
 }
 
 /// Why `item` is not accepted after an item of sequence `last`, if it is

@@ -22,7 +22,7 @@ pub enum CacheStatus {
 }
 
 /// One cached file: verified, absent, or there with other bytes.
-pub(super) enum Local {
+pub(crate) enum Local {
     Verified,
     Missing,
     Mismatch(ZooError),
@@ -30,7 +30,7 @@ pub(super) enum Local {
 
 /// The file at `local`, checked against `file`. A symlink, or anything
 /// but a plain file, is an error: the zoo writes only plain files.
-pub(super) fn local_file(artifact: &Artifact, file: &File, local: &Path) -> Result<Local, ZooError> {
+pub(crate) fn local_file(artifact: &Artifact, file: &File, local: &Path) -> Result<Local, ZooError> {
     let io = |message: String| ZooError::Io { path: local.to_path_buf(), message };
     // A stat or a read can meet a file another writer is replacing; on
     // Windows that is a short-lived access denied (`denied_again`).
@@ -62,7 +62,7 @@ pub(super) fn local_file(artifact: &Artifact, file: &File, local: &Path) -> Resu
 /// Whether `<cache>/<id>` and the directories of `path` under it are all
 /// there, each a plain directory. A symlink or a non-directory on the way
 /// is an error, as in `make_dirs`; nothing is made.
-pub(super) fn dirs_exist(cache: &Path, id: &str, path: &str) -> Result<bool, ZooError> {
+pub(crate) fn dirs_exist(cache: &Path, id: &str, path: &str) -> Result<bool, ZooError> {
     let mut dir = cache.to_path_buf();
     if !dir.is_dir() {
         return Ok(false);
@@ -95,12 +95,13 @@ impl Zoo<'_> {
     /// [`Zoo::fetch`].
     pub fn cache_status(&self, id: &str) -> Result<CacheStatus, ZooError> {
         let a = self.index.get(id)?;
+        let cache_dir = a.cache_dir_name();
         for f in &a.files {
             let file = || f.path.to_string();
-            if !dirs_exist(&self.cache, a.id.as_str(), f.path.as_str())? {
+            if !dirs_exist(&self.cache, cache_dir.as_ref(), f.path.as_str())? {
                 return Ok(CacheStatus::Missing { file: file() });
             }
-            match local_file(a, f, &self.cache.join(a.id.as_str()).join(f.path.as_str()))? {
+            match local_file(a, f, &self.cache.join(cache_dir.as_ref()).join(f.path.as_str()))? {
                 Local::Verified => {}
                 Local::Missing => return Ok(CacheStatus::Missing { file: file() }),
                 Local::Mismatch(reason) => return Ok(CacheStatus::Corrupt { file: file(), reason }),
@@ -109,7 +110,7 @@ impl Zoo<'_> {
         // As in a fetch: a bundle is held only when its manifest, verified
         // above as the entry's file, describes the entry.
         if a.model_type == ModelType::EncoderBundle {
-            let manifest = self.cache.join(a.id.as_str()).join(MANIFEST);
+            let manifest = self.cache.join(cache_dir.as_ref()).join(MANIFEST);
             let bytes = match denied_again(|| fs::read(&manifest)) {
                 Ok(bytes) => bytes,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

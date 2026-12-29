@@ -99,8 +99,11 @@ and fails with the limit named.
 ## On a device and in the server
 
 `turbo-kserve` serves GLiREL packages (`glirel.json`) from a single `--model`
-`bundle=` path or `LoadBundle` across CPU, CUDA, Level Zero, Metal and Hailo
-when `encoder-bundle/` and `encoder-seal.json` are present. Legacy packages
+`bundle=` path or `LoadBundle` across CPU, CUDA, Level Zero and Metal
+when `encoder-bundle/` and `encoder-seal.json` are present. A Hailo also
+needs the encoder compiled to a HEF. No GLiREL encoder has one yet and none
+has run there, so `device=hailo[:N]` is refused with
+`TURBO_E_UNSUPPORTED_OPTION` naming the backend. Legacy packages
 without `encoder-bundle/` run on the CPU encoder at F32 (`device=cpu` or
 `device=select`) and refuse any explicit non-CPU device with
 `TURBO_E_UNSUPPORTED_OPTION`. See
@@ -150,14 +153,15 @@ naming the backend; any weight mismatch is refused as invalid.
 available when passing an external conformance core bundle (such as one
 built from `bundle/recipes/glirel-large-v0-encoder.json`). Only the rows
 the heads read come back from the device, as one-token ranges of the range
-write: each word's first subword and the label markers. On CUDA, projection,
+write: each word's first subword and the label markers. On CUDA and Level Zero, projection,
 the word-level BiLSTM, prompt MLP, entity `SpanMarkerV1` and factored
 pair-by-label scoring execute on that GPU (`turbo::device::glirel`,
 `recurrent_device()`, `heads_device()`,
-`docs/receipts/device-heads-2924/README.md`), cutting a 257-word, 32-entity
-(992-pair), 16-label extraction on an RTX 4080 SUPER from 61.5 ms to 20.1 ms
-at p50 (largest scaled logit difference 6.6e-6 against the CPU encoder). On
-Level Zero and Metal the word BiLSTM runs on that GPU through
+`docs/receipts/device-heads-2924/README.md`,
+`docs/receipts/device-heads-2924/b70-levelzero.md`), cutting a 257-word,
+32-entity (992-pair), 16-label extraction on an RTX 4080 SUPER from 61.5 ms to
+20.1 ms at p50 (largest scaled logit difference 6.6e-6 against the CPU
+encoder). On Metal the word BiLSTM runs on that GPU through
 `turbo::device::lstm` while projections and pair scoring stay on the host.
 `execution()` names where the encoder ran.
 
@@ -213,7 +217,10 @@ reuse its capacity. Scratch belongs to the caller, so concurrent requests
 use separate scratch while sharing immutable heads. The allocating methods
 remain available for callers that want an owned result immediately.
 
-The ordinary relation pass reuses scratch across its head stages. The
+The ordinary relation pass reuses scratch across its head stages, and it and
+the allocating methods leave it to the next call. A projection of at least
+8 Mi multiply-adds is split over up to four threads, fewer when
+`TURBO_CPU_THREADS` says so. The
 `reused_head_buffers` test checks warmed LSTM, entity and pair-logit calls
 with changing row counts, including empty inputs. This is an allocation
 check on the stored reduced reference fixture, not a throughput claim for

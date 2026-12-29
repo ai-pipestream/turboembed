@@ -15,6 +15,8 @@
 mod lexicon;
 mod rules;
 
+pub(crate) use rules::is_currency_sign;
+
 use std::sync::OnceLock;
 
 use crate::dec::Dec;
@@ -60,7 +62,10 @@ pub(crate) const CURP: Dim = Dim(NUMBER_DIMS + 13);
 pub(crate) const QTY: Dim = Dim(NUMBER_DIMS + 14);
 pub(crate) const MONEY: Dim = Dim(NUMBER_DIMS + 15);
 pub(crate) const AGE: Dim = Dim(NUMBER_DIMS + 16);
-const DIMS: u16 = NUMBER_DIMS + 17;
+/// A digit number alone after a spaced minus: `- 5.5`. It goes to the
+/// numbers output and no unit rule takes it.
+pub(crate) const PLAIN_NEG: Dim = Dim(NUMBER_DIMS + 17);
+const DIMS: u16 = NUMBER_DIMS + 18;
 
 // Flags on unit words.
 /// A word with a common other sense: a unit only after a number.
@@ -109,6 +114,78 @@ pub struct EnglishUnits {
 /// The one instance; its lexicon and rules are put together on first use.
 pub static ENGLISH_UNITS: EnglishUnits = EnglishUnits { lexicon: OnceLock::new() };
 
+/// Whether `word`, in the lexer's lookup form, names an English measure
+/// or currency unit: the guard the signed-year bound reads (`> 2016 km`).
+pub(crate) fn measure_unit_word(word: &str) -> bool {
+    word.len() >= 2
+        && (lexicon::UNITS.iter().any(|w| w.word == word && crate::unit::is_measure(w.unit))
+            || lexicon::MONEY.iter().any(|w| w.word == word))
+}
+
+/// Whether a word or sign right after a number names a unit there, as
+/// this grammar reads it: a unit of measure (one that is only lowercase
+/// when written so), a money word or sign other than one read only after
+/// a country (`won`), a currency code (an ambiguous one such as `try`
+/// only in capitals), a time word, a temperature scale, a degree or a
+/// percent word; or a code the money reader takes after an amount (see
+/// [`money_code`]). `word` is the lexer's lookup form and `raw` the text
+/// as written.
+pub(crate) fn unit_after_number(word: &str, raw: &str) -> bool {
+    money_code(raw)
+        || ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| match e.dim {
+            UWORD => e.flags & LOWER == 0 || !raw.chars().any(char::is_uppercase),
+            CURW => e.flags & NATION_ONLY == 0,
+            CODE => e.flags & AMBIG == 0 || !raw.chars().any(char::is_lowercase),
+            MCODE | TIMEW | TSCALE | DEG | super::PCT_WORD => true,
+            _ => false,
+        })
+}
+
+/// Whether `raw` is an ISO 4217 code that the money reader takes right
+/// after an amount: any code it knows in capitals (`XCD`, `XAU`, `LVL`),
+/// other than a testing code, or one of the few it also reads in
+/// lowercase (`sek`, `usd`). Capitals with another common sense that the
+/// unit grammar does not list (`the 2020 TOP 10`, `the 2021 STD report`)
+/// are no code here.
+fn money_code(raw: &str) -> bool {
+    use turbo_numeric::money::{LOWERCASE_ISO_CODES, is_iso_currency, is_test_currency};
+    let &[a, b, c] = raw.as_bytes() else { return false };
+    let capitals = [a, b, c].iter().all(u8::is_ascii_uppercase);
+    !ambiguous_code(raw)
+        && (capitals || LOWERCASE_ISO_CODES.contains(&raw))
+        && turbo_analysis_layers::Currency::new([a, b, c].map(|x| x.to_ascii_uppercase()))
+            .is_some_and(|code| is_iso_currency(code) && !is_test_currency(code))
+}
+
+fn ambiguous_code(raw: &str) -> bool {
+    matches!(raw, "TOP" | "STD" | "SIT")
+}
+
+/// A price noun distinguishes `the 2000 TOP limit` from `the 2020 TOP 10`.
+/// The query shows the grammar this extra word only in that case. The query
+/// token and the grammar lexeme can cut the noun differently (`limit:value`
+/// is one token but two lexemes), so read its leading letters as the word
+/// and check what follows that word for a domain or email tail.
+pub fn currency_with_noun(code: &str, noun: &str, rest: &str) -> bool {
+    if !ambiguous_code(code) {
+        return false;
+    }
+    let len = noun.find(|c: char| !c.is_alphabetic()).unwrap_or(noun.len());
+    let word = &noun[..len];
+    let tail = if len < noun.len() { &noun[len..] } else { rest };
+    let dot_tail = tail.strip_prefix('.').map(|s| if s.is_empty() { rest } else { s });
+    if tail.starts_with(['@', '_', '/'])
+        || tail.starts_with(char::is_alphanumeric)
+        || dot_tail.is_some_and(|s| s.starts_with(char::is_alphanumeric))
+    {
+        return false;
+    }
+    let singular = word.strip_suffix(['s', 'S']).unwrap_or(word);
+    ["limit", "fee", "price", "budget", "cap", "cost", "charge", "payment", "fine"]
+        .iter()
+        .any(|w| singular.eq_ignore_ascii_case(w))
+}
+
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl Grammar for EnglishUnits {
@@ -125,7 +202,7 @@ impl Grammar for EnglishUnits {
     }
 
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::concat_rules(&RULES, &[ENGLISH.rules(), rules::RULES])
+        crate::lang::signed_amount::unit_rules(&RULES, ENGLISH.rules(), rules::RULES, PLAIN_NEG)
     }
 
     fn dims(&self) -> u16 {
@@ -147,6 +224,7 @@ impl Grammar for EnglishUnits {
     fn output(&self, dim: Dim) -> Option<Output> {
         match dim {
             UNIT | CUR | QTY | MONEY | AGE => Some(Output::Quantity),
+            PLAIN_NEG => Some(Output::Number),
             _ => ENGLISH.output(dim),
         }
     }

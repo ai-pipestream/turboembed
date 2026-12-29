@@ -19,9 +19,9 @@ const TRUSTED_BOUND: f64 = 1e6;
 
 /// The widest [`spread`] of a sentence's weights and emissions whose
 /// marginals [`scaled`] computes. A state's share of its step is at least
-/// `exp(-SCALED_SPREAD)` divided by the tag count, forward and backward, so
-/// a product of the two stays far above f64's smallest normal number
-/// (`exp(-708)`) and no path that counts is lost.
+/// `exp(-SCALED_SPREAD)` divided by the square of the tag count, forward and
+/// backward, so a product of the two stays far above f64's smallest normal
+/// number (`exp(-708)`) and no path that counts is lost.
 const SCALED_SPREAD: f64 = 300.0;
 
 /// The largest absolute value of `rows`, for [`trusted`]; infinite if one

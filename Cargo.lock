@@ -2422,10 +2422,12 @@ dependencies = [
  "turbo-geo",
  "turbo-glossary",
  "turbo-glossary-layers",
+ "turbo-keywords",
  "turbo-matcher",
  "turbo-maxent",
  "turbo-namefind",
  "turbo-normalize",
+ "turbo-phrase-chunker",
  "turbo-pins",
  "turbo-sentdetect",
  "turbo-tokenize",
@@ -2663,6 +2665,7 @@ dependencies = [
  "serde_json",
  "turbo-analysis",
  "turbo-analysis-layers",
+ "turbo-numeric",
  "turbo-unicode",
 ]
 
@@ -2759,6 +2762,7 @@ dependencies = [
  "turbo-normalize",
  "turbo-normalize-layers",
  "turbo-numeric",
+ "turbo-phrase-chunker",
  "turbo-pii",
  "turbo-pins",
  "turbo-postag",

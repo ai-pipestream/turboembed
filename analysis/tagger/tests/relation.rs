@@ -7,12 +7,13 @@ mod common;
 
 use common::*;
 use serde_json::{Value, json};
+use turbo::bundle::Bundle;
 use turbo::head::relation::{Mention, RelationWork};
 use turbo::manifest::WordPooling;
 use turbo_analysis::{Annotator, Document, Ix, IxRange, Key, Layer, Span, Spans, Tag, TagSet, View, ViewId};
 use turbo_analysis_embed::EncoderOptions;
 use turbo_analysis_layers::{Entities, Sentences, Tokens};
-use turbo_tagger::{RelationTagger, SpanTagger, WordEncoder};
+use turbo_tagger::{RelationHead, RelationTagger, SpanTagger, WordEncoder};
 
 fn relation_head(types: &[&str]) -> Value {
     let dim = if types.is_empty() { 0 } else { 3 };
@@ -146,4 +147,31 @@ fn fewer_than_two_mentions_write_nothing_and_other_kinds_are_refused() {
     let ents = entities(&toks, &[(0, 1, 0), (4, 5, 1), (10, 11, 2)]);
     let (layer, edges) = tagger.annotate((view, &toks, &ents, None, None)).unwrap();
     assert_eq!((layer.len(), edges.len()), (0, 0));
+}
+
+/// Of two results over the same entities, the one with a least score has no
+/// relation of the entity below it, and the others as they were.
+#[test]
+fn an_entity_below_the_least_score_is_no_mention() {
+    let dir = bundle("relations-least", |m| m["heads"] = json!([relation_head(&["PER", "LOC"])]));
+    let doc = Document::new(TEXT);
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let toks = tokens(TEXT);
+    let mut ents = entities(&toks, &FOUND);
+    let bundle = Bundle::open(&dir).unwrap();
+    let head = RelationHead::load(&bundle, &bundle.manifest.heads[0]).unwrap();
+    let words: Vec<&str> = TEXT.split(' ').collect();
+    let rows = |ents: &Entities, least: f64| -> Vec<(usize, usize, u16)> {
+        let all = vec![(0..words.len()).collect()];
+        let word_features = |_: &[usize], _: &[Vec<usize>]| Ok(vec![features(&dir, &words)]);
+        let (r, _) = head.relations_with(view, &toks, (ents, least), all, word_features).unwrap();
+        (0..r.len()).map(|i| (r.subject[i].get(), r.object[i].get(), r.kind[i].0)).collect()
+    };
+    let every = rows(&ents, 0.0);
+    let doubtful = every[0].0;
+    ents.score[doubtful] = 0.3;
+    assert_eq!(rows(&ents, 0.0), every);
+    assert_eq!(rows(&ents, 0.3), every);
+    let sure: Vec<_> = every.iter().copied().filter(|r| r.0 != doubtful && r.1 != doubtful).collect();
+    assert_eq!(rows(&ents, 0.8), sure);
 }

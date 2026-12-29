@@ -19,9 +19,9 @@ use std::collections::{HashMap, HashSet};
 
 use turbo_analysis::{Document, Key, KeyId, Layer, View, ViewId};
 use turbo_analysis_layers::{
-    Aspects, Boilerplate, Categories, Chunks, Containment, Dependencies, DocumentDate, Entities, Lemmas, Modality,
-    Money, MorphFeatures, Pii, PosTags, Quantities, Sentences, SpanQuality, Stems, Temporals, TextQuality, Times,
-    TokenGraph, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
+    Aspects, Boilerplate, Categories, Chunks, Concepts, Containment, Dependencies, DocumentDate, Entities, Lemmas,
+    Modality, Money, MorphFeatures, Pii, PosTags, Quantities, Sentences, SpanQuality, Stems, Temporals, TextQuality,
+    Times, TokenGraph, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
 };
 use turbo_entity_linker::LinkedEntities;
 use turbo_geo::Locations;
@@ -77,6 +77,7 @@ fn own_views(doc: &Document) -> HashMap<KeyId, ViewId> {
     own::<Lemmas>(doc, &mut views);
     own::<WordLemmas>(doc, &mut views);
     own::<Entities>(doc, &mut views);
+    own::<Concepts>(doc, &mut views);
     own::<LinkedEntities>(doc, &mut views);
     own::<Dependencies>(doc, &mut views);
     own::<WordDependencies>(doc, &mut views);

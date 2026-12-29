@@ -19,16 +19,34 @@ use turbo_trainer_recipes::{Error, Result, safetensors};
 
 use super::{Args, Opts, RESAMPLES, encoder_record, finish, options, saved_any};
 
+pub(super) fn check(corpus_id: &str, dir: &Path, unrecorded: bool) -> Result<()> {
+    let corpus = read(corpus_id, dir, unrecorded)?;
+    println!("{} recorded={}, reader skipped={}", corpus.record.id, corpus.record.recorded, corpus.record.skipped);
+    for (split, docs) in [("train", &corpus.train), ("dev", &corpus.dev), ("test", &corpus.test)] {
+        let sentences: usize = docs.iter().map(|d| d.sentences.len()).sum();
+        println!("{split}: {} documents, {sentences} sentences", docs.len());
+    }
+    corpus.into_source_boundary_v1(|detail| eprintln!("{detail}"))?;
+    println!("source boundary V1: 0 unsupported edges");
+    Ok(())
+}
+
 pub(super) fn train(argv: &[String], corpus_id: &str, dir: &Path, unrecorded: bool, mut a: Args) -> Result<()> {
     let Opts { bundle, mut out, device, precision, pooling, crf, bilstm, hash, c, max_train, commit } =
         options(&mut a)?;
     a.done()?;
 
     let t = Instant::now();
-    let mut corpus = read(corpus_id, dir, unrecorded)?;
-    for docs in [&mut corpus.train, &mut corpus.dev, &mut corpus.test] {
-        *docs = std::mem::take(docs).into_iter().map(|d| d.into_source_boundary_v1()).collect::<Result<Vec<_>>>()?;
-    }
+    const PREVIEW: usize = 20;
+    let mut shown = 0;
+    let corpus = read(corpus_id, dir, unrecorded)?.into_source_boundary_v1(|detail| {
+        if shown < PREVIEW {
+            eprintln!("{detail}");
+        } else if shown == PREVIEW {
+            eprintln!("Showing only the first {PREVIEW} edges. Run check-sentences for the full list.");
+        }
+        shown += 1;
+    })?;
     let class = corpus.record.class()?;
     let mut train_s: Vec<_> = corpus.train.iter().flat_map(|d| d.train_passages(SENTENCES_PER_DOCUMENT)).collect();
     if max_train > 0 && max_train < train_s.len() {

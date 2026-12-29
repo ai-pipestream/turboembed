@@ -42,6 +42,8 @@ const TUSSEN_GEREKEND: &[Item] = &[
     word("vanaf"),
     node(DPOINT),
 ];
+const NIET_NA_DE: &[Item] = &[word("niet"), word("na"), word("de"), node(RANGE)];
+const NIET_NA_HET: &[Item] = &[word("niet"), word("na"), word("het"), node(RANGE)];
 const COUNTS_GELEDEN: &[Item] = &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("geleden")];
 const TUSSEN_GELEDEN: &[Item] = &[word("tussen"), node(AMOUNT), word("en"), node(AMOUNT), node(UNIT), word("geleden")];
 
@@ -156,4 +158,10 @@ pub(in super::super) const RULES: &[Rule] = &[
     r("moded_until_counted_het", MODED, 0, &[word("tot"), word("het"), node(RANGE)], until_counted),
     r("moded_after_counted_de", MODED, 0, &[word("na"), word("de"), node(RANGE)], after_counted),
     r("moded_after_counted_het", MODED, 0, &[word("na"), word("het"), node(RANGE)], after_counted),
+    // A negated relation word bounds the stretch as the query negates the
+    // word: `niet na de afgelopen 3 dagen` runs until the stretch's end.
+    r("moded_not_before_counted", MODED, 0, &[word("niet"), word("voor"), node(RANGE)], en::b_negated_before),
+    r("moded_not_after_counted", MODED, 0, &[word("niet"), word("na"), node(RANGE)], en::b_negated_after),
+    r("moded_not_after_counted_de", MODED, 0, NIET_NA_DE, en::b_negated_after),
+    r("moded_not_after_counted_het", MODED, 0, NIET_NA_HET, en::b_negated_after),
 ];

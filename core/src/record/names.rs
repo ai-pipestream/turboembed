@@ -126,9 +126,10 @@ mod name_limit_tests {
         let input = |r: &Record| setting(r, "TURBO_NPU_GRAPH_INPUT").map(str::to_owned);
         let (name, tokens) = embedded()
             .iter()
-            .find_map(|(n, r)| r.as_ref().ok().map(|r| (n, r)).filter(|(_, r)| input(r).is_some()))
-            .expect("a committed npu record");
-        assert_eq!(input(tokens).as_deref(), Some("INPUT_TOKEN_IDS"));
+            .find_map(|(n, r)| {
+                r.as_ref().ok().map(|r| (n, r)).filter(|(_, r)| input(r).as_deref() == Some("INPUT_TOKEN_IDS"))
+            })
+            .expect("a committed npu record of the token-id graph");
         let mut rows = tokens.clone();
         for s in &mut rows.library.settings {
             if s.starts_with("TURBO_NPU_GRAPH_INPUT=") {

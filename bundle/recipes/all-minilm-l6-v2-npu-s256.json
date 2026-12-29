@@ -232,6 +232,7 @@
           "inputs": [
             "calibration/hailo8-texts.jsonl"
           ],
+          "compiler_optimization": "max",
           "a16": [
             "normalization"
           ]

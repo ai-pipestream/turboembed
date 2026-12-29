@@ -1,12 +1,14 @@
 //! Built-in first-party [`turbo_analysis::Annotator`] step registration for
 //! `AnalyzeDocumentProgressive` (issues `#1218`, `#1302`, `#1325`).
 
-use turbo_analysis::{Analyzer, Document};
+use turbo_analysis::{Analyzer, Document, Key};
+use turbo_analysis_layers::Entities;
 use turbo_gliner::ExtractionSchema;
 use turbo_relation::ZeroShotRelationConfig;
 
 mod block5;
 mod builtin;
+mod concepts;
 pub mod heads;
 mod norm;
 mod query;
@@ -18,7 +20,7 @@ pub(super) use norm::is_normalizer_step;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::Redaction;
-use crate::proto::result::{ChunkBudget, PipelineQuery, VocabularyBinding};
+use crate::proto::result::{ChunkBudget, ConceptLinkingOptions, PipelineQuery, VocabularyBinding};
 use crate::state::State;
 use crate::vocabulary::ResolvedVocabulary;
 
@@ -119,6 +121,7 @@ pub(crate) struct StepOptions<'a> {
     pub(crate) chunk_budget: Option<&'a ChunkBudget>,
     /// The query, and the models, of the query steps (#3523).
     pub(crate) query: Option<&'a PipelineQuery>,
+    pub(crate) concepts: Option<&'a ConceptLinkingOptions>,
     pub(crate) scope: super::cache::CallScope,
 }
 
@@ -159,6 +162,7 @@ pub(crate) fn compile_analyzer_with_state(
         vocabulary,
         chunk_budget,
         query,
+        concepts,
         scope,
     } = options;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
@@ -173,6 +177,7 @@ pub(crate) fn compile_analyzer_with_state(
     }
     let query = query::resolve(state, &step_vec, query, scope.clone(), profile_name)?;
     query::check_required(state, required_bundles, query.as_ref(), profile_name)?;
+    let concepts_plan = concepts::resolve_plan(state, &step_vec, concepts)?;
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
         let schema = open_span.ok_or_else(|| bad("turbo:gliner requires open_span labels"))?;
@@ -202,7 +207,7 @@ pub(crate) fn compile_analyzer_with_state(
         step_names: &step_vec,
         other_model: gliner.is_some(),
     };
-    let embed_cx = resolve_embed_context(request, scope)?;
+    let embed_cx = resolve_embed_context(request, scope.clone())?;
     let vocab = block5::resolve_vocabulary(
         state,
         model_name,
@@ -210,7 +215,7 @@ pub(crate) fn compile_analyzer_with_state(
         embed_cx.as_ref().map(|cx| &*cx.loaded),
         vocabulary,
     )?;
-    let models = Steps { embed_cx, gliner, voters, relation, query };
+    let models = Steps { embed_cx, gliner, voters, relation, query, concepts: concepts_plan, scope };
     compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, chunk_budget), &vocab)
 }
 
@@ -222,6 +227,8 @@ pub(super) struct Steps {
     voters: Option<ensemble::Voters>,
     relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
     query: Option<query::QueryPlan>,
+    concepts: Option<concepts::ResolvedConceptsPlan>,
+    scope: super::cache::CallScope,
 }
 
 pub(crate) fn compile_pipeline(
@@ -236,6 +243,18 @@ pub(crate) fn compile_pipeline(
     compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, None), vocabulary)
 }
 
+/// The least score a default entity needs for a step that takes each for
+/// sure: a place's where the place-name step writes the default entities, in
+/// this run or in the one that made `initial_doc`, since it reports the names
+/// it doubts as well.
+pub(super) fn least_entity_score(initial_doc: &Document, step_names: &[&str], geo_instance: &str) -> f64 {
+    let default = Key::<Entities>::DEFAULT;
+    if geo_instance == default.name && step_names.iter().copied().any(rule_entities::is_geo_step) {
+        return turbo_analysis_layers::PLACE_SCORE;
+    }
+    turbo_analysis_layers::least_entity_score(initial_doc, default.id())
+}
+
 fn compile_pipeline_with(
     initial_doc: &Document,
     step_names: &[&str],
@@ -243,7 +262,7 @@ fn compile_pipeline_with(
     (profile_name, redaction, chunk_budget): (&str, Option<&Redaction>, Option<&ChunkBudget>),
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    let Steps { embed_cx, gliner, voters, relation, query } = models;
+    let Steps { embed_cx, gliner, voters, relation, query, concepts, scope } = models;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -255,15 +274,20 @@ fn compile_pipeline_with(
     let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
     let step_names = expanded.as_slice();
     let who = who(profile_name);
-    let head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
+    let mut head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
     let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
+    let geo_instance = rule_entities::Plan::geo_instance(rule_plan.as_ref(), gliner.is_some());
+    let least = least_entity_score(initial_doc, step_names, geo_instance);
+    if let Some(plan) = &mut head_plan {
+        plan.least_entity_score = least;
+    }
     // The cased branch is built only for a step that reads cased text.
     let has_cased_reader =
         step_names.iter().any(|&s| builtin::reads_cased_view(s) || rule_entities::reads_cased_view(s));
     let mut norm = norm::NormState::new(step_names, has_cased_reader)?;
     let learned_sentences = head_plan.as_ref().is_some_and(|p| p.learned_sentences);
 
-    let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc);
+    let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc, step_names);
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
@@ -276,7 +300,8 @@ fn compile_pipeline_with(
         }
         if name == "turbo:zero-shot-relations" {
             let (model, config) = relation.as_ref().expect("relation step resolved");
-            builder = relations::add(builder, model.clone(), config.clone())?;
+            let config = ZeroShotRelationConfig { min_entity_score: least, ..config.clone() };
+            builder = relations::add(builder, model.clone(), config)?;
             continue;
         }
         match norm.add_step(builder, name) {
@@ -291,7 +316,31 @@ fn compile_pipeline_with(
             builder = plan.add_step(builder, norm.cased_norm_view);
             continue;
         }
-        let (builder_q, handled_q) = query::add_step(builder, name, query.as_ref());
+        let (builder_pc, handled_pc) = concepts::add_phrase_chunks_step(builder, name);
+        if handled_pc {
+            builder = builder_pc;
+            continue;
+        }
+        if concepts::is_concepts_step(name) {
+            let plan = concepts.as_ref().ok_or_else(|| {
+                Failure::new(
+                    TURBO_E_INVALID_ARGUMENT,
+                    concepts::CONCEPTS_FIELD,
+                    "turbo:concepts requires concepts options naming scheme_ids and inputs",
+                )
+            })?;
+            builder = concepts::add_concepts_step(
+                builder_pc,
+                initial_doc,
+                step_names,
+                plan,
+                embed_cx.as_ref(),
+                norm.active_norm_view,
+                scope.clone(),
+            );
+            continue;
+        }
+        let (builder_q, handled_q) = query::add_step(builder_pc, name, query.as_ref());
         if handled_q {
             builder = builder_q;
             continue;
@@ -317,13 +366,7 @@ fn compile_pipeline_with(
             builder = next_builder;
             continue;
         }
-        let text_cx = builtin::BuiltinTextCx {
-            initial_doc,
-            norm: &norm,
-            step_names,
-            learned_sentences,
-            geo_instance: rule_entities::Plan::geo_instance(rule_plan.as_ref(), gliner.is_some()),
-        };
+        let text_cx = builtin::BuiltinTextCx { initial_doc, norm: &norm, step_names, learned_sentences, geo_instance };
         builder = builtin::add_builtin_text_step(next_builder, name, &text_cx)?;
     }
 

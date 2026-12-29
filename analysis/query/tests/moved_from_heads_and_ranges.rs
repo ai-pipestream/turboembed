@@ -180,19 +180,22 @@ fn a_dutch_point_that_starts_a_range_is_not_moved() {
             ("3 uur voor 17:00 t/m 19:00", vec![length("3 uur", Eq), clocks("17:00 t/m 19:00")], ""),
             ("3 uur na 17:00 tot 19:00", vec![length("3 uur", Eq), clocks("17:00 tot 19:00")], ""),
             ("30 minuten na 17:00 tot 19:00", vec![length("30 minuten", Eq), clocks("17:00 tot 19:00")], ""),
+            // A day that anchors a move starts no range (#4558): the
+            // moved point and the end bound read on their own. A
+            // clock that starts one still does, as the rows above do.
             (
                 "3 uur voor vandaag tot morgen",
                 vec![
-                    length("3 uur", Eq),
-                    row("vandaag tot morgen", Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
+                    row("3 uur voor vandaag", Range, at("2026-07-13T21:00"), at("2026-07-13T22:00")),
+                    row("tot morgen", Lt, None, at("2026-07-16T00:00")),
                 ],
                 "",
             ),
             (
                 "3 uur na vandaag tot morgen",
                 vec![
-                    length("3 uur", Eq),
-                    row("vandaag tot morgen", Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
+                    row("3 uur na vandaag", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+                    row("tot morgen", Lt, None, at("2026-07-16T00:00")),
                 ],
                 "",
             ),
@@ -210,7 +213,6 @@ fn a_dutch_point_that_starts_a_range_is_not_moved() {
 #[test]
 fn til_and_thru_keep_the_range_after_from() {
     let clocks = |s: &str| row(s, Range, tod("17:00"), tod("19:00"));
-    let days = |s: &str| row(s, Range, at("2026-07-14T00:00"), at("2026-07-16T00:00"));
     check(
         "en",
         &[
@@ -218,8 +220,26 @@ fn til_and_thru_keep_the_range_after_from() {
             ("3 hours from 5pm till 7pm", vec![length("3 hours", Eq), clocks("from 5pm till 7pm")], ""),
             ("3 hours from 5pm thru 7pm", vec![length("3 hours", Eq), clocks("from 5pm thru 7pm")], ""),
             ("3 hours from 5pm through 7pm", vec![length("3 hours", Eq), clocks("from 5pm through 7pm")], ""),
-            ("3 hours from today til tomorrow", vec![length("3 hours", Eq), days("from today til tomorrow")], ""),
-            ("3 hours from today thru tomorrow", vec![length("3 hours", Eq), days("from today thru tomorrow")], ""),
+            // A day range after `from` is the move anchor shape of
+            // #4558 with every connector, so the moved point and the
+            // end bound read on their own, as with `to`. (Changed pin:
+            // these rows once kept the range from the anchor day.)
+            (
+                "3 hours from today til tomorrow",
+                vec![
+                    row("3 hours from today", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+                    row("til tomorrow", Lt, None, at("2026-07-16T00:00")),
+                ],
+                "",
+            ),
+            (
+                "3 hours from today thru tomorrow",
+                vec![
+                    row("3 hours from today", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+                    row("thru tomorrow", Lt, None, at("2026-07-16T00:00")),
+                ],
+                "",
+            ),
             // A trailing connector still keeps the point from moving.
             ("3 hours from 5pm til", vec![length("3 hours", Eq), row("from 5pm", Gte, tod("17:00"), None)], "til"),
             ("3 hours from 5pm till", vec![length("3 hours", Eq), row("from 5pm", Gte, tod("17:00"), None)], "till"),
@@ -327,8 +347,8 @@ fn binnen_and_dentro_de_keep_their_window() {
 /// Dutch `niet minder dan N voor` bounds the moved point as `na` does,
 /// a day continued by a clock included, so the move does not take `3 uur
 /// voor morgen om 9 uur` and leave the whole head behind. `niet korter
-/// dan` has no such rule, so there the length keeps its comparison and
-/// the point its bound (`niet` was not read there).
+/// dan` bounds no move, so there the length keeps its comparison, `niet`
+/// included, and the point its bound.
 #[test]
 fn a_negated_dutch_head_is_not_left_behind() {
     let nine = at("2026-07-15T09:00");
@@ -338,8 +358,8 @@ fn a_negated_dutch_head_is_not_left_behind() {
             one("niet minder dan 3 uur voor morgen om 9 uur", Lte, None, at("2026-07-15T06:00")),
             (
                 "niet korter dan 3 uur voor morgen om 9 uur",
-                vec![length("korter dan 3 uur", Lt), row("voor morgen om 9 uur", Lt, None, nine)],
-                "niet",
+                vec![length("niet korter dan 3 uur", Gte), row("voor morgen om 9 uur", Lt, None, nine)],
+                "",
             ),
             one("niet minder dan 3 uur na morgen om 9 uur", Gte, at("2026-07-15T12:00"), None),
             one("3 uur voor morgen om 9 uur", Range, at("2026-07-15T06:00"), at("2026-07-15T07:00")),

@@ -17,10 +17,11 @@ use crate::proto::result::{
     CapabilitiesResponse, ChunkLevelsResult, DocumentGraphRequest, DocumentGraphResponse, DocumentWindowRequest,
     DocumentWindowResponse, ExtractionResult, FormatDocumentRequest, FormatDocumentResponse,
     InspectDocumentGraphRequest, ListOutputFormatsRequest, ListOutputFormatsResponse, LoadBundleRequest,
-    LoadBundleResponse, MultiResVectorsResult, ProjectChunksRequest, ProjectChunksResponse,
-    ProjectSearchDocumentRequest, RecordsResult, ReloadConfigRequest, ReloadConfigResponse, RerankAndHighlightRequest,
-    RerankAndHighlightResponse, RerankScoresResult, SearchDocumentProjection, SparseTermsResult, TokenVectorsResult,
-    TypedDocumentResult, UnloadBundleRequest, UnloadBundleResponse,
+    LoadBundleResponse, LoadConceptSchemeRequest, LoadConceptSchemeResponse, MultiResVectorsResult,
+    ProjectChunksRequest, ProjectChunksResponse, ProjectSearchDocumentRequest, RecordsResult, ReloadConfigRequest,
+    ReloadConfigResponse, RerankAndHighlightRequest, RerankAndHighlightResponse, RerankScoresResult,
+    SearchDocumentProjection, SparseTermsResult, TokenVectorsResult, TypedDocumentResult, UnloadBundleRequest,
+    UnloadBundleResponse, UnloadConceptSchemeRequest, UnloadConceptSchemeResponse,
 };
 use crate::results::Wire;
 use crate::results::{
@@ -79,6 +80,30 @@ impl AnalysisService for Analysis {
 
     async fn unload_bundle(&self, req: Request<UnloadBundleRequest>) -> Reply<UnloadBundleResponse> {
         crate::admin::unload_bundle(&self.state, self.admin, req.into_inner())
+    }
+
+    async fn load_concept_scheme(&self, req: Request<LoadConceptSchemeRequest>) -> Reply<LoadConceptSchemeResponse> {
+        if !self.admin {
+            return Err(crate::admin::not_admin("LoadConceptScheme"));
+        }
+        let req = req.into_inner();
+        let registry = Arc::clone(&self.state.concept_schemes);
+        let caps = tokio::task::spawn_blocking(move || registry.load_request(req))
+            .await
+            .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("load_concept_scheme task failed: {e}"))))?
+            .map_err(plain)?;
+        Ok(Response::new(LoadConceptSchemeResponse { capabilities: Some(caps) }))
+    }
+
+    async fn unload_concept_scheme(
+        &self,
+        req: Request<UnloadConceptSchemeRequest>,
+    ) -> Reply<UnloadConceptSchemeResponse> {
+        if !self.admin {
+            return Err(crate::admin::not_admin("UnloadConceptScheme"));
+        }
+        self.state.concept_schemes.unload(&req.get_ref().name).map_err(plain)?;
+        Ok(Response::new(UnloadConceptSchemeResponse {}))
     }
 
     async fn reload_config(&self, _: Request<ReloadConfigRequest>) -> Reply<ReloadConfigResponse> {

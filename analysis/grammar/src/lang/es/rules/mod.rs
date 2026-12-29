@@ -21,7 +21,7 @@ use crate::lang::es::lexicon::{ANY_DIGIT, CIEN, ELEVEN, NOUN, TWELVE};
 use crate::lang::es::{
     AVO, CLOSED, DEN, DIGSEQ, DOZEN, FRAC_WORD, HUNDREDS, INT, NEG_WORD, NUM, NUMERAL, ONE_PART, ORD, ORD_HUND,
     ORD_SCALE, ORD_SUFFIX, ORD_TENS, ORD_WORD, PCT, REL, REL_WORD, SCALE, SIGN, SIMPLE, SPANISH, TEEN, TENS, TO_END,
-    UNIT, VULGAR, counts,
+    UNIT, VULGAR, menos_negates,
 };
 
 mod builders;

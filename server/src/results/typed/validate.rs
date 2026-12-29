@@ -5,6 +5,7 @@
 //! envelope's identities, provenance and view chain (issue #1907).
 
 mod annotation;
+mod concepts;
 mod envelope;
 mod evidence;
 mod outcome;

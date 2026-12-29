@@ -60,8 +60,9 @@ fn gated(
 /// no user's sources are read.
 pub(super) fn prefetch(catalog: &Catalog, gates: &Fetching) {
     let user: UserId = "prefetch".parse().expect("a valid user name");
-    for a in catalog.index.list().iter().filter(|a| a.class == LicenceClass::Permissive) {
-        match gated(catalog, &user, a.id.as_str(), gates, || Ok(catalog.transport.clone())) {
+    for a in catalog.index.latest().iter().filter(|a| a.class == LicenceClass::Permissive) {
+        let target = a.reference().to_string();
+        match gated(catalog, &user, &target, gates, || Ok(catalog.transport.clone())) {
             Ok(()) => eprintln!("turbo-kserve: prefetch: {} installed", a.id),
             Err(e) => eprintln!("turbo-kserve: prefetch: {}: {}", a.id, e.message()),
         }

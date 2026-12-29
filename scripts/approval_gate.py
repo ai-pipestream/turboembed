@@ -14,7 +14,8 @@ head hold.
 
 One agent is one reviewer, whatever it signs as (`reviewer_key`): every
 kimi-* name is kimi, fable / krick / krick-1 are krick, claude-opus is opus,
-and a Codex lane (codex-astra-..., codex-iris, sage) is one reviewer per lane.
+argon and carbon are one reviewer, and a Codex lane (codex-astra-...,
+codex-iris, sage) is one reviewer per lane.
 Only the reviewers in REVIEWERS can add a PASS, one for each agent. A BLOCK
 from any trusted author holds until a later PASS under the same name
 withdraws it (`instance_key`): another instance of the same agent cannot.
@@ -124,6 +125,8 @@ REVIEWERS = frozenset({
     "antigravity", "argon", "carbon", "codex", "cursor", "grok", "kimi", "krick", "merge-mager", "muse", "opus",
 })
 KRICK_NAMES = frozenset({"fable", "krick", "krick-1", "krick fable", "krick-1 fable"})
+# Names that sign for the same agent as another name in REVIEWERS.
+SAME_REVIEWER = {"carbon": "argon"}
 CODEX_LANES = frozenset({"astra", "iris", "sage"})
 # Its PASS counts on a head carrying its own commits, as one of the two.
 OWN_COMMIT_PASS = frozenset({"krick"})
@@ -234,7 +237,7 @@ def reviewer_key(name: str) -> str:
         return f"codex-{tokens[1]}" if len(tokens) > 1 and tokens[1] in CODEX_LANES else "codex"
     for family in sorted(REVIEWERS, key=len, reverse=True):
         if n == family or n.startswith((family + "-", family + " ", family + "_")):
-            return family
+            return SAME_REVIEWER.get(family, family)
     return n
 
 
@@ -368,6 +371,12 @@ def non_quoted_lines(body: str):
 
 
 def parse_verdicts(body: str):
+    """(PASS or BLOCK, the name it is signed with, the commit it is on) for
+    each verdict. The name is the verdict line's bracket or else the ROLE
+    line's. On a BLOCK, a bracket that names no reviewer gives way to a ROLE
+    line above it: in `VERDICT: BLOCK (FAIL)` the bracket is a result, not a
+    name. On a PASS it stays the name, so `PASS (pending CI)` or a PASS signed
+    with a name outside AGENTS.md counts for nobody and withdraws nothing."""
     role = None
     head_sha = None
     for line in non_quoted_lines(body):
@@ -381,7 +390,10 @@ def parse_verdicts(body: str):
             continue
         vm = VERDICT_LINE_RE.match(line)
         if vm:
-            rev = (vm.group(2) or role or "").strip()
+            bracket = vm.group(2)
+            if vm.group(1).upper() == "BLOCK" and bracket and role and not counts_as_reviewer(reviewer_key(bracket)):
+                bracket = None
+            rev = (bracket or role or "").strip()
             sha = (vm.group(3) or head_sha or "").lower()
             if rev and sha:
                 yield vm.group(1).upper(), rev, sha

@@ -10,6 +10,7 @@ use crate::engine::{Ctx, Grammar, Item, Rule, glued, node, opt_word, word};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::lexicon::rel;
 use crate::lang::en::time::{clock_of, r, term};
+use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, Shown};
 use crate::value::Value;
 
@@ -23,6 +24,22 @@ pub(super) static COMPARISONS: &[Rule] = crate::lang::en::time::compared::before
     ["hoogstens"],
     ["hooguit"],
     ["maximaal"],
+);
+
+/// The same heads and the negated comparisons before a length nothing
+/// moves: `niet meer dan 3 dagen`, `hooguit 3 uur`.
+pub(super) static LENGTHS: &[Rule] = crate::lang::en::time::compared::length::lengths!(
+    negated: ["niet", "meer", "dan"],
+        ["niet", "langer", "dan"],
+        ["niet", "minder", "dan"],
+        ["niet", "korter", "dan"];
+    plain: ["ten", "minste"],
+        ["minstens"],
+        ["minimaal"],
+        ["ten", "hoogste"],
+        ["hoogstens"],
+        ["hooguit"],
+        ["maximaal"],
 );
 
 fn non_genitive_part(v: &Value) -> Option<crate::time::spec::Part> {
@@ -96,6 +113,14 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_in", DT, &[word("over"), node(DUR)], en::b_in),
     rr("dt_in_in", DT, &[word("in"), node(DUR)], en::b_in),
     rr("dt_later", DT, &[node(DUR), word("later")], en::b_later),
+    // `daarna` moves a length stated in days or longer from now (`3
+    // dagen daarna`); a clock length keeps its plain reading.
+    rr("dt_daarna", DT, &[node(DUR), word("daarna")], |v, c| match c.time_of(&v[0]) {
+        Some(TimeValue::Duration { length, .. }) if !length.parts().iter().any(|(unit, _)| unit.is_clock()) => {
+            en::b_later(v, c)
+        }
+        _ => None,
+    }),
     rr("dt_from_now", DT, &[node(DUR), word("vanaf"), word("nu")], en::b_later),
     rr("dt_ago", DT, &[node(DUR), word("geleden")], en::b_ago),
     rr("dt_zero_from_now", DT, &[node(SHIFT_LENGTH), word("vanaf"), word("nu")], en::b_later),

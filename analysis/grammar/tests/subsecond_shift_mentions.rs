@@ -5,7 +5,7 @@
 //! Whole-second twins keep their exact starts.
 
 use turbo_analysis::{Layer, ViewId};
-use turbo_analysis_layers::DateTime;
+use turbo_analysis_layers::{DateTime, Relation};
 use turbo_grammar::TimeAnnotator;
 
 fn reference() -> DateTime {
@@ -118,5 +118,31 @@ fn whole_second_twins_keep_their_exact_starts() {
     ];
     for (annotator, text, start) in cases {
         assert_eq!(mentions(annotator, text), vec![(text.to_string(), Some(*start))], "{text}");
+    }
+}
+
+/// `more than` such a length is an open bound on the second the moved
+/// instant is in, over the whole phrase, and its TIMEX keeps the half.
+#[test]
+fn more_than_a_subsecond_move_of_a_day_bounds_the_second_it_lands_in() {
+    let now = reference().local_seconds();
+    let (after, before) = ((Some(now + 1), None), (None, Some(now - 2)));
+    let (en, es, nl) = (TimeAnnotator::english(), TimeAnnotator::spanish(), TimeAnnotator::dutch());
+    for (annotator, text, relation, bounds, timex) in [
+        (&en, "more than 1.5 seconds after today", Relation::After, after, "2026-07-14T00:00:01.5"),
+        (&en, "more than 1.5 seconds before today", Relation::Before, before, "2026-07-13T23:59:58.5"),
+        (&es, "más de 1,5 segundos después de hoy", Relation::After, after, "2026-07-14T00:00:01.5"),
+        (&es, "más de 1,5 segundos antes de hoy", Relation::Before, before, "2026-07-13T23:59:58.5"),
+        (&nl, "meer dan 1,5 seconde na vandaag", Relation::After, after, "2026-07-14T00:00:01.5"),
+        (&nl, "meer dan 1,5 seconde voor vandaag", Relation::Before, before, "2026-07-13T23:59:58.5"),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, Some(reference()));
+        let got: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(ix, span)| (&text[span.range()], times.get(ix)))
+            .map(|(surface, m)| (surface, m.modifier.relation, (m.start, m.end), m.timex))
+            .collect();
+        assert_eq!(got, [(text, relation, bounds, timex)], "{text}");
     }
 }

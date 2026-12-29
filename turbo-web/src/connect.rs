@@ -282,7 +282,10 @@ fn stream_reply(body: Body) -> Response {
 /// end-of-stream envelope with the call's status and trailers. When the
 /// page goes away the body is dropped, and with it the call to the server.
 /// When the demo stops the stream ends there, as `unavailable`: a stream
-/// with no end of its own would otherwise hold the stop.
+/// with no end of its own would otherwise hold the stop. A stop that begins
+/// while a read is under way can end the call to the server within that
+/// read, so an end is looked at again: once the stop has begun, it is the
+/// listener's.
 fn stream(messages: Streaming<Bytes>, budget: Budget, stopping: watch::Receiver<bool>) -> Response {
     let frames = futures_util::stream::unfold(Some((messages, stopping)), move |state| async move {
         let (mut messages, mut stopping) = state?;
@@ -301,6 +304,8 @@ fn stream(messages: Streaming<Bytes>, budget: Budget, stopping: watch::Receiver<
             },
             Err(s) => end(Some((s.code(), s.message())), s.metadata()),
         };
+        let stopped = *stopping.borrow();
+        let frame = if stopped { end(Some((Code::Unavailable, STOPPING)), &MetadataMap::new()) } else { frame };
         Some((Ok(frame), None))
     });
     stream_reply(Body::from_stream(frames))
@@ -433,5 +438,36 @@ mod tests {
         );
         assert_eq!(&end(None, &MetadataMap::new())[5..], b"{}");
         assert_eq!(http_status(Code::ResourceExhausted), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    /// The one frame of a stream whose call to the server fails in its first
+    /// read, with the listener's stop beginning in that same read or not.
+    async fn failed_in_a_read(stop_begins: bool) -> String {
+        let (stop, stopping) = watch::channel(false);
+        let mut reads = 0;
+        let body = Body::from_stream(futures_util::stream::poll_fn(move |_| {
+            reads += 1;
+            assert_eq!(reads, 1, "a failed call is not read again");
+            if stop_begins {
+                stop.send_replace(true);
+            }
+            std::task::Poll::Ready(Some(Err::<Bytes, _>(std::io::Error::other("the connection closed"))))
+        }));
+        let messages = Streaming::new_response(Raw, body, StatusCode::OK, None, None);
+        let budget = Budget::new(&HeaderMap::new(), tokio::time::Instant::now()).unwrap();
+        let reply = stream(messages, budget, stopping);
+        let bytes = axum::body::to_bytes(reply.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(bytes[0], 2, "one envelope, the end of the stream: {bytes:?}");
+        assert_eq!(u32::from_be_bytes(bytes[1..5].try_into().unwrap()) as usize, bytes.len() - 5);
+        String::from_utf8(bytes[5..].to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_call_the_stop_breaks_within_a_read_ends_with_the_listeners_message() {
+        let end = failed_in_a_read(true).await;
+        assert_eq!(end, r#"{"error":{"code":"unavailable","message":"the page's listener is stopping"}}"#);
+        // With no stop, the failure is the call's own.
+        let end = failed_in_a_read(false).await;
+        assert!(end.contains("the connection closed") && !end.contains(STOPPING), "{end}");
     }
 }

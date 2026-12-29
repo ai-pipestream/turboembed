@@ -458,4 +458,3 @@ export enum RerankHighlightMode {
  */
 export const RerankHighlightModeSchema: GenEnum<RerankHighlightMode> = /*@__PURE__*/
   enumDesc(file_turbo_rerank_highlight, 0);
-

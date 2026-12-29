@@ -23,6 +23,7 @@ use turbo_grammar::engine::paragraph_break_in;
 pub(super) use self::currency::drop_cut_priced_ranges;
 pub(crate) use self::currency::{
     ends_in_priced_fraction, follows_bare_priced_fraction, follows_priced_amount, is_currency_adjacent, is_price_sign,
+    min_after_price,
 };
 use self::filters::is_unit_start;
 pub(super) use self::filters::{
@@ -280,7 +281,7 @@ pub(super) fn amount_ending_at(src: &str, toks: &[Span], unit: usize, end: usize
 /// A written cardinal or article that counts a unit: `one`, `a`, `twenty`,
 /// `hundred`, `dos`, `doscientos`, `una`, `een`, `twintig`.
 #[rustfmt::skip]
-pub(super) fn is_number_word(lower: &str) -> bool {
+pub(crate) fn is_number_word(lower: &str) -> bool {
     let base = lower.rsplit('-').next().unwrap_or(lower);
     crate::lang_model::is_es_number_word(base)
         || matches!(

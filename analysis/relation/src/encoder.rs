@@ -27,7 +27,7 @@ use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
 pub use turbo_analysis_embed::encoder::{Admitted, RunFailure, RunGate};
-use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
+use turbo_analysis_embed::encoder::{RANGE_PER_TOKEN, SessionRunStatus, SessionRuns};
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
 mod warm;
@@ -80,7 +80,7 @@ pub struct Table {
     compute_dtype: u32,
     lstm_target: (turbo::device::Device, turbo::device::Precision),
     heads_target: turbo::device::Device,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "_test-session-run"))]
     fault: warm::Fault,
 }
 
@@ -116,13 +116,11 @@ impl DebertaEncoder {
     ) -> Result<DebertaEncoder, Error> {
         let bundle = snapshot.bundle();
         let model_max_seq = shape(bundle, None).map_err(invalid)?.max_sequence;
-        let seq = match (o.max_seq, &bundle.manifest.embed) {
-            (0, Some(e)) => e.max_seq,
-            (s, _) => s,
-        };
         let mut eo = o.clone();
         eo.max_batch = 1;
-        eo.max_ranges = seq.max(1);
+        // A token a range, over the window the session runs: a HEF's is
+        // shorter than its bundle's.
+        eo.max_ranges = RANGE_PER_TOKEN;
         let encoder = turbo_analysis_embed::Encoder::open_package_from_bundle(snapshot, &eo, verified)?;
         let info = encoder.info().clone();
         let config = shape(bundle, Some(info.max_seq)).map_err(invalid)?;
@@ -144,7 +142,7 @@ impl DebertaEncoder {
             compute_dtype,
             lstm_target,
             heads_target,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "_test-session-run"))]
             fault: warm::Fault::default(),
         })))
     }
@@ -246,7 +244,16 @@ impl DebertaEncoder {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
         match self {
-            Self::Table(table) => table.runs.with_admitted_run(|_| execute()).expect("leave to take a run"),
+            Self::Table(table) => table.runs.with_admitted_run(|_, _| execute()).expect("leave to take a run"),
+            Self::Cpu(_) => panic!("test requires a core encoder session"),
+        }
+    }
+
+    /// Every encoder run from now on fails with `code`, or runs again.
+    #[cfg(feature = "_test-session-run")]
+    pub(crate) fn fail_encoder_for_test(&self, code: Option<i32>) {
+        match self {
+            Self::Table(table) => table.fault.set(code.map(|code| (0, code))),
             Self::Cpu(_) => panic!("test requires a core encoder session"),
         }
     }
@@ -345,9 +352,11 @@ impl EncoderStates for DebertaEncoder {
             out.clear();
             return Ok(());
         }
-        let ran = t.runs.with_admitted_run(|run| {
+        let ran = t.runs.with_admitted_run(|run, ran| {
             run.fill(ids, at);
-            t.encode(run, out).map_err(|e| e.message)?;
+            let encoded = t.encode(run, out);
+            ran(encoded.is_ok());
+            encoded.map_err(|e| e.message)?;
             if out.len() != at.len() * t.config.hidden {
                 return Err(String::from("DeBERTa encoder bundle: the run returned the wrong number of states"));
             }

@@ -39,22 +39,28 @@ bool Frame::resize(size_t bytes, size_t allocation) {
     return true;
 }
 
-/* Row row's frame: each token's word row, quantized as it is written, the
- * pad id's row past the written length, and the bias from the mask. */
+/* Row row's frame: each token's word row, quantized as it is written, and
+ * the bias from the mask. Past the row's last kept token the frame repeats
+ * its first word row, never the ids that pad the row to the batch's longest:
+ * a dropped key can keep a small share of an 8-bit softmax, so a text's
+ * vector would depend on what it is batched with. hef_compile.py calibrates
+ * on the same rows. */
 void Session::fill(Slot &slot, uint32_t row) {
     auto &frames = *slot.buffers;
     const ModelDesc &d = model_->desc();
     const Stream &rs = model_->rows(), &bs = model_->bias();
     const int32_t *ids = &ids_[(size_t)row * max_seq_];
     const int32_t *mask = &mask_[(size_t)row * max_seq_];
-    for (uint32_t t = 0; t < rows_.seq; t++) {
+    uint32_t end = rows_.seq;
+    while (end > 1 && !mask[end - 1]) end--;
+    for (uint32_t t = 0; t < end; t++) {
         const float *w = d.word_table + (size_t)ids[t] * d.hidden;
         for (uint32_t h = 0; h < d.hidden; h++) put(rs, frames.rows.data(), (size_t)t * d.hidden + h, w[h]);
     }
-    // Padding repeats the first word row. Copy its quantized bytes, as a
-    // short request can leave most of a fixed window unused.
+    // Copy the first row's quantized bytes, as a short text can leave most
+    // of a fixed window unused.
     const size_t row_bytes = (size_t)d.hidden * rs.element_bytes;
-    for (uint32_t t = rows_.seq; t < d.seq; ++t)
+    for (uint32_t t = end; t < d.seq; ++t)
         std::memcpy(frames.rows.data() + t * row_bytes, frames.rows.data(), row_bytes);
     if (d.token_live) {
         const Stream &ls = model_->live();

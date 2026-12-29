@@ -122,6 +122,7 @@ mod store;
 mod suppression;
 mod table;
 mod text;
+mod us_states;
 mod user;
 
 pub use bundled::{BUNDLED_TABLE, BUNDLED_TABLE_NAME, BundledGazetteer};
@@ -148,7 +149,10 @@ pub use linker::{
     GeoEntityLinker, GeoHashBinningScorer, LinkedCandidate, LinkerWeights, PRIMARY_LINK_LABEL, ProvinceProximityScorer,
     ProvinceSignal, encode_geohash, jaro_similarity, jaro_winkler, normalized_levenshtein, shared_geohash_prefix_len,
 };
-pub use names::{NameAnnotator, NameFinder, NameImageError, NameMatch, NameScratch};
+pub use names::{
+    NameAnnotator, NameFinder, NameImageError, NameKind, NameMatch, NamePolicy, NameScratch, PLACE_SCORE,
+    is_common_word_or_name, least_entity_score,
+};
 pub use overlay::{EmptyOverlay, OverlayGazetteer};
 pub use overture::{OVERTURE_SOURCE, OvertureGazetteer};
 pub use profiles::{Neighbor, Place, PlaceProfiles, ProfileError, Similarity};
@@ -157,4 +161,5 @@ pub use snapshot::{SnapshotError, SnapshotKind};
 pub use store::{Attribute, CapacityError, Entry};
 pub use suppression::{Suppression, SuppressionError};
 pub use turbo_analysis_layers::{MarginError, RegionVote, Regions, VoteError};
+pub use us_states::US_STATES;
 pub use user::UserGazetteer;

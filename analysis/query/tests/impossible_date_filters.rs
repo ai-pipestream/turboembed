@@ -355,7 +355,16 @@ fn impossible_calendar_values_stay_free_in_both_profiles() {
         (&english, &en, "2026-02-30 or earlier", "2026 02 30 earlier"),
         (&english, &en, "2026-02-30 onwards", "2026 02 30 onwards"),
         (&english, &en, "before Feb 30", "Feb 30"),
+        (&english, &en, "between Feb 30 and Feb 31", "Feb 30 Feb 31"),
+        (&english, &en, "April 31 2026", "April 31 2026"),
+        (&english, &en, "around April 31", "around April 31"),
+        (&english, &en, "before June 31, 2026", "June 31 2026"),
+        (&english, &en, "Apr. 31st 2026", "Apr 31st 2026"),
+        (&english, &en, "31 April 2026", "31 April 2026"),
+        (&english, &en, "31st of September 2026", "31st September 2026"),
+        (&english, &en, "February 29 2026", "February 29 2026"),
         (&english, &en, "between 2026-02-30 and 2026-02-31", "2026 02 30 2026 02 31"),
+        (&spanish, &es, "31 de abril de 2026", "31 abril 2026"),
         (&spanish, &es, "30 de febrero de 2026", "30 febrero 2026"),
         (&spanish, &es, "2026-02-30 o anterior", "2026 02 30 anterior"),
         (&spanish, &es, "alrededor de 2026-02-29", "alrededor 2026 02 29"),
@@ -368,6 +377,87 @@ fn impossible_calendar_values_stay_free_in_both_profiles() {
         assert_eq!(plan.free_text, free, "{query}");
         let doc = profile.analyze(query).unwrap();
         assert!(doc.filters.is_empty(), "{query}: {:?}", doc.filters);
+        assert_eq!(doc.free_text, free, "{query}");
+    }
+}
+
+#[test]
+fn named_days_keep_only_independent_bounds_in_both_profiles() {
+    let one = on_2026_07_14();
+    let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    let midnight = |s| Some(DateTime::midnight(Date::parse(s).unwrap()).local_seconds());
+    // No surface override means the filter covers the entire query.
+    for (query, kept, free, start, end) in [
+        ("between April 31 and May 2", Some("May 2"), "April 31", "2027-05-02", "2027-05-03"),
+        ("café April 31 and May 2", Some("May 2"), "café April 31", "2027-05-02", "2027-05-03"),
+        ("between April 29 and April 31", Some("April 29"), "April 31", "2027-04-29", "2027-04-30"),
+        ("between April 29 and Apr. 31", Some("April 29"), "Apr 31", "2027-04-29", "2027-04-30"),
+        ("between Feb 30 and June 2", Some("June 2"), "Feb 30", "2027-06-02", "2027-06-03"),
+        ("between Feb 28 and Feb 29 2026", Some("Feb 28"), "Feb 29 2026", "2027-02-28", "2027-03-01"),
+        ("31 April 2026 to June 3", Some("June 3"), "31 April 2026", "2027-06-03", "2027-06-04"),
+        ("April 31, 2026 to June 3", Some("June 3"), "April 31 2026", "2027-06-03", "2027-06-04"),
+        ("April 31 and 2026", Some("2026"), "April 31", "2026-01-01", "2027-01-01"),
+        ("April 31 2026-05-02", Some("2026-05-02"), "April 31", "2026-05-02", "2026-05-03"),
+        ("between Feb 26 and Feb 28", None, "", "2026-02-26", "2026-03-01"),
+        ("April 29 2026", None, "", "2026-04-29", "2026-04-30"),
+        ("around April 29", None, "", "2027-04-29", "2027-04-30"),
+        ("between April 29 and May 2", None, "", "2026-04-29", "2026-05-03"),
+        ("April", None, "", "2027-04-01", "2027-05-01"),
+        ("April 2026", None, "", "2026-04-01", "2026-05-01"),
+        ("2026", None, "", "2026-01-01", "2027-01-01"),
+        ("May 31 2026", None, "", "2026-05-31", "2026-06-01"),
+        ("Feb 29", None, "", "2028-02-29", "2028-03-01"),
+        ("Feb 29 2028", None, "", "2028-02-29", "2028-03-01"),
+    ] {
+        let surface = kept.unwrap_or(query);
+        let plan = one.analyze(query).unwrap();
+        let doc = profile.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let [d] = doc.filters.as_slice() else { panic!("{query}: {:?}", doc.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        let FilterKind::Temporal(other) = &d.kind else { panic!("{query}: {d:?}") };
+        assert_eq!(f.comparison, QueryComparisonOp::Range, "{query}");
+        for (span, text, time) in [(f.span, &f.surface, t), (d.span, &d.surface, other)] {
+            assert_eq!(&query[span.range()], surface, "{query}");
+            assert_eq!(text, surface, "{query}");
+            assert_eq!((time.start_epoch_seconds, time.end_epoch_seconds), (midnight(start), midnight(end)), "{query}");
+            let relation = if query.starts_with("around") { Relation::Approx } else { Relation::None };
+            assert_eq!(time.modifier.relation, relation, "{query}");
+        }
+        assert_eq!(plan.free_text, free, "{query}");
+        assert_eq!(doc.free_text, free, "{query}");
+        let residual: Vec<_> = doc.free_text_spans.iter().map(|s| &query[s.range()]).collect();
+        assert_eq!(residual.join(" "), free, "{query}");
+    }
+}
+
+#[test]
+fn named_months_do_not_claim_numbers_already_used_elsewhere() {
+    let one = on_2026_07_14();
+    let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    for (query, surfaces, free) in [
+        ("April 31 kg", &["April", "31 kg"][..], ""),
+        ("April 31 days", &["April", "31 days"], ""),
+        ("Feb 30 days", &["Feb", "30 days"], ""),
+        ("between March and April 31 kg", &["between March and April", "31 kg"], ""),
+        ("between March and April 31%", &["between March and April", "31%"], ""),
+        ("between March and April 31 May 2026", &["between March and April", "31 May 2026"], ""),
+        ("April 31 USD", &["April", "31 USD"], ""),
+        ("April 31.5", &["April"], "31.5"),
+        ("10:31 April", &["10:31", "April"], ""),
+        ("April 31 May 2026", &["April", "31 May 2026"], ""),
+        ("May 31 April", &["May 31", "April"], ""),
+        ("May 30 Feb", &["May 30", "Feb"], ""),
+        ("April 31 at 10:31", &["10:31"], "April 31"),
+        ("April 31 and 3 kg", &["3 kg"], "April 31"),
+    ] {
+        let plan = one.analyze(query).unwrap();
+        let doc = profile.analyze(query).unwrap();
+        let spans: Vec<_> = plan.filters.iter().map(|f| &query[f.span.range()]).collect();
+        let other: Vec<_> = doc.filters.iter().map(|f| &query[f.span.range()]).collect();
+        assert_eq!(spans, surfaces, "{query}");
+        assert_eq!(other, surfaces, "{query}");
+        assert_eq!(plan.free_text, free, "{query}");
         assert_eq!(doc.free_text, free, "{query}");
     }
 }
