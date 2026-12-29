@@ -350,32 +350,34 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   }
 }
 
-test(
-  "the first Run button is on the first screen at 1280 by 800, and each block's box holds the lesson's text",
-  { skip: !BUNDLES },
-  async () => {
-    await onLesson(
-      MODELS,
-      { width: 1280, height: 800 },
-      async (page, { english, japanese }) => {
-        for (const [block, text] of [
-          [english, PARAGRAPH],
-          [japanese, JAPANESE],
-        ] as [Locator, string][]) {
-          assert.equal(await block.getAttribute("data-turbo-live"), "on");
-          assert.equal(await boxes(block).count(), 1);
-          assert.equal(await boxes(block).inputValue(), text);
-        }
-        const at = await firstScreen(page, english);
-        assert.equal(at.scrollY, 0);
-        assert.ok(
-          at.top >= 0 && at.bottom + at.room <= at.high,
-          `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`,
-        );
-      },
-    );
-  },
-);
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+  test(
+    `the first Run button is on the first screen at ${width} by ${height}, and each block's box holds the lesson's text`,
+    { skip: !BUNDLES },
+    async () => {
+      await onLesson(
+        MODELS,
+        { width, height },
+        async (page, { english, japanese }) => {
+          for (const [block, text] of [
+            [english, PARAGRAPH],
+            [japanese, JAPANESE],
+          ] as [Locator, string][]) {
+            assert.equal(await block.getAttribute("data-turbo-live"), "on");
+            assert.equal(await boxes(block).count(), 1);
+            assert.equal(await boxes(block).inputValue(), text);
+          }
+          const at = await firstScreen(page, english);
+          assert.equal(at.scrollY, 0);
+          assert.ok(
+            at.top >= 0 && at.bottom + at.room <= at.high,
+            `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`,
+          );
+        },
+      );
+    },
+  );
+}
 
 // ---------------------------------------------------------------------
 // The frames.
@@ -414,7 +416,7 @@ for (const s of SAMPLES) {
           // The last frame names the three counts the note states.
           assert.equal(
             said[said.length - 1],
-            `One text, split three ways: ${n.sentences} sentences, ${n.words} words and ${n.pieces} subwords. A model's token limit counts the subwords.`,
+            `One text, split three ways: ${n.sentences} sentences, ${n.words} words and ${n.pieces} subwords. A token the model drops can still count toward its limit.`,
           );
         },
       );

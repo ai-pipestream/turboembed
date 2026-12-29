@@ -111,7 +111,7 @@ test(
         );
         assert.deepEqual(await counts(english), [3, 29, 51]);
         says(
-          "A reader counts 3 sentences. A search engine counts 29 words. The model that turns it into a vector counts 51 subwords,",
+          "A reader counts 3 sentences. A search engine counts 29 words. The model that turns it into a vector counts 51 subwords.",
         );
         assert.ok(
           LESSON.captions[0].includes(
@@ -451,9 +451,13 @@ test(
               `the subword at bytes ${p.start} to ${p.end} of "${cutOf.text.slice(0, 12)}" belongs to ${touched >= 0 ? "the first word it touches" : "the word before it"}`,
             );
           }
-        says(
-          "The server still tells you which word a subword belongs to: the word it touches, and the first of them when it touches two. A subword that touches no word, such as a full stop, goes to the word before it.",
-        );
+        const quoted = await cutBy(stack, MODEL, "“Fogg”.");
+        assert.equal(quoted.pieces[0].start, 0);
+        assert.equal(quoted.pieces[0].word, 0);
+        const alone = await cutBy(stack, MODEL, "!!!");
+        assert.deepEqual(alone.pieces.map((p) => p.word), [undefined, undefined, undefined]);
+        says("The server lists a subword with the first word it touches.");
+        says("In `!!!` there's no word to give any of the three marks to.");
       },
     );
   },

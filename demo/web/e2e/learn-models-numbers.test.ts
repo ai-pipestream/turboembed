@@ -126,7 +126,7 @@ test("the lesson's table of the four cards is the catalog's and the cards': titl
   });
 });
 
-test("the catalog has 54 entries, the four take 1.77 GiB, each of the last three is close to 600 MiB, 11 entries are not for commercial use and none of the four, and the first card names 7,342 cities", async () => {
+test("the catalog has 54 entries, the four take 1.77 GiB, each of the last three is close to 600 MiB, 11 entries are local only and none of the four, and the first card names 7,342 cities", async () => {
   await onCatalog(async (_page, block, entries) => {
     says("The catalog has 54 entries, and these four are 1.77 GiB together.");
     assert.equal(entries.length, 54);

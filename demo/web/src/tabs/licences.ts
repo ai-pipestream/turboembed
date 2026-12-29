@@ -29,7 +29,7 @@ const NOTICES: Record<string, string> = {
   CLASS_SHARE_ALIKE: "Share-alike: you may use it, and what you share that is built from it carries the same licence. This project does not redistribute it.",
   CLASS_LGPL: "LGPL: you may use it; changes to it that you distribute are released under the LGPL.",
   CLASS_GPL: "GPL: software you distribute that includes it is released under the GPL.",
-  CLASS_LOCAL_ONLY: "Local only: restricted or non-commercial terms. It is fetched only from its publisher, stays on this machine, and no model trained on it is shipped. Not for commercial use.",
+  CLASS_LOCAL_ONLY: "Local only. Check the publisher's terms or the non-commercial licence. The catalog fetches the files from the publisher and keeps them on this machine.",
 };
 
 /** The SHA-256 of the terms text as the page shows it. */

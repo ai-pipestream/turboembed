@@ -255,7 +255,7 @@ test("nothing moves from one frame to the next but the words that fly, nor when 
 });
 
 test("a word reads its stem and what a search for it finds, in the text, on a card, by the keys and from the table", async () => {
-  const OF_TRAVELLER = "“traveller” has the stem “travel”. 3 words of the text have it: travel, traveller and travelled. A search for the word as it is written finds 1.";
+  const OF_TRAVELLER = "“traveller” has the stem “travel”. 3 words of the text have it: travel, traveller and travelled. A search for the word before stemming finds 1.";
   await lesson(DESK, async (page, { english }) => {
     await run(english);
     await page.mouse.move(1, 1);

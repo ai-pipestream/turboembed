@@ -147,7 +147,7 @@ test("the opening: Passepartout is 16 bytes as sent the first time and 12 the se
     const [first, second] = names.sort((a, b) => spanIn(a[2]).start - spanIn(b[2]).start);
     assert.deepEqual([width(first[2]), width(second[2])], [16, 12]);
     assert.deepEqual([width(first[1]), width(second[1])], [12, 12]);
-    says("The text below has the name Passepartout in it twice. It's twelve letters both times, but the server says that the first one is 16 bytes long and the second one 12.");
+    says("The text above has the name Passepartout in it twice. It's twelve letters both times, but the server says that the first one is 16 bytes long and the second one 12.");
     assert.equal([..."Passepartout"].length, 12);
     says("With its two soft hyphens, the first word of this text is 16 bytes long and is not equal to `Passepartout`, so a search for the name would not find it.");
     says("In the view it is the same 12 bytes as the `Passepartout` at the end of the second line.");

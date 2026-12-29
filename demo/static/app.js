@@ -8791,7 +8791,7 @@ var init_licences = __esm({
       CLASS_SHARE_ALIKE: "Share-alike: you may use it, and what you share that is built from it carries the same licence. This project does not redistribute it.",
       CLASS_LGPL: "LGPL: you may use it; changes to it that you distribute are released under the LGPL.",
       CLASS_GPL: "GPL: software you distribute that includes it is released under the GPL.",
-      CLASS_LOCAL_ONLY: "Local only: restricted or non-commercial terms. It is fetched only from its publisher, stays on this machine, and no model trained on it is shipped. Not for commercial use."
+      CLASS_LOCAL_ONLY: "Local only. Check the publisher's terms or the non-commercial licence. The catalog fetches the files from the publisher and keeps them on this machine."
     };
   }
 });
@@ -18708,7 +18708,7 @@ function story3(doc2) {
   const changed2 = words4.filter((w) => !w.stop && w.folded !== w.stem).length;
   const shown4 = example(doc2, groups4);
   const frames = [
-    { stage: "text", says: say2`The text has ${count2(words4.length, "word")}. A search for ${quoted2(doc2.query)} as it is written finds ${found3.plain.length ? `${found3.plain.length} of them` : "none of them"}.` },
+    { stage: "text", says: say2`The text has ${count2(words4.length, "word")}. A search for ${quoted2(doc2.query)} before stemming finds ${found3.plain.length ? `${found3.plain.length} of them` : "none of them"}.` },
     { stage: "stopwords", says: stopsSay(doc2, stops3) }
   ];
   if (rest2) {
@@ -18765,7 +18765,7 @@ function stemReads(doc2, stem, of2) {
   const found3 = at7.length === 1 ? say2`1 word of the text has it: ${all}.` : say2`${at7.length} words of the text have it: ${all}.`;
   if (!of2) return say2`The stem ${quoted2(stem)}. ${found3}`;
   const plain5 = doc2.words.filter((w) => w.folded === of2.folded).length;
-  return say2`${quoted2(of2.written)} has the stem ${quoted2(stem)}. ${found3}${at7.length > plain5 ? ` A search for the word as it is written finds ${plain5}.` : ""}`;
+  return say2`${quoted2(of2.written)} has the stem ${quoted2(stem)}. ${found3}${at7.length > plain5 ? ` A search for the word before stemming finds ${plain5}.` : ""}`;
 }
 var times = (all) => all.map((t) => t.times > 1 ? `${t.word} \xD7${t.times}` : t.word).join(", ");
 function rows2(doc2) {
@@ -25198,7 +25198,7 @@ function sameTerms(a2, b) {
 var PLAIN = {
   open: "Use it for anything, at work too. If you pass it on, keep its licence with it and say where it came from.",
   alike: "Use it for anything, at work too. If you pass on the model, or something you built from it, that goes out under the same licence, names its source and says what you changed.",
-  local: "Not for commercial use. Many of these terms allow research only: read them at the address below.",
+  local: "Local only. Check the publisher's terms or the non-commercial licence below. Keep the files and any model you train on them on your machine.",
   other: "Read the terms at the address below before you use it."
 };
 var KNOW = "What to know";
@@ -29326,7 +29326,7 @@ function story10(doc2, f = factsOf2(doc2)) {
     const says2 = f.unread.length === 1 ? `There is 1 word that no subword covers, ${name}. It never reaches the model.` : `There are ${f.unread.length} words that no subword covers, starting with ${name}. They never reach the model.`;
     push("unread", says2, { focus: first3 });
   }
-  push("end", `One text, split three ways: ${plural5(doc2.sentences.length, "sentence", "sentences")}, ${plural5(nW, "word", "words")} and ${plural5(nP, "subword", "subwords")}. A model's token limit counts the subwords.`, { focus: spelled });
+  push("end", `One text, split three ways: ${plural5(doc2.sentences.length, "sentence", "sentences")}, ${plural5(nW, "word", "words")} and ${plural5(nP, "subword", "subwords")}. A token the model drops can still count toward its limit.`, { focus: spelled });
   return out;
 }
 function sentenceTable(doc2) {

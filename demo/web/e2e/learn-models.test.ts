@@ -119,20 +119,22 @@ test("with no script the block shows its picture, loaded, over the lesson's capt
   }
 });
 
-test("the Run button is on the first screen at 1280 by 800", async () => {
-  const browser = await chromium.launch();
-  try {
-    const errors: string[] = [];
-    const page = await open(browser, { width: 1280, height: 800 }, errors);
-    const find = await openLesson(page, BASE, PATH, 1);
-    const at = await firstScreen(page, find("models"));
-    assert.equal(at.scrollY, 0);
-    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-  }
-});
+for (const [width, height] of [[1280, 800], [390, 844]]) {
+  test(`the Run button is on the first screen at ${width} by ${height}`, async () => {
+    const browser = await chromium.launch();
+    try {
+      const errors: string[] = [];
+      const page = await open(browser, { width, height }, errors);
+      const find = await openLesson(page, BASE, PATH, 1);
+      const at = await firstScreen(page, find("models"));
+      assert.equal(at.scrollY, 0);
+      assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}
 
 // ---------------------------------------------------------------------
 // Run

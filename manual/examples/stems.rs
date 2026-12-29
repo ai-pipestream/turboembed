@@ -1,6 +1,6 @@
 //! The run block `stems` as a program: a text and a search, each through
 //! `AnalyzeQuery` in the same language. It prints what the search finds
-//! in the text as it is written and by its stem, then the stems of the
+//! before stemming and by stem, then the stems of the
 //! text, each with the words that have it.
 
 use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
@@ -136,7 +136,7 @@ pub fn printed(query: &str, text: &[Word], search: &[Word]) -> String {
     let sizes = [(text.len(), "word"), (stopwords, "stopword"), (stems.len(), "stem")].map(|(n, noun)| count(n, noun));
     let mut out = format!("{}: {}, and {others} with {}\n\n", sizes[0], sizes[1], sizes[2]);
     out.push_str(&format!("search for \"{query}\"\n"));
-    out.push_str(&format!("  as it is written: {}\n", found(text.iter().filter(whole).collect())));
+    out.push_str(&format!("  before stemming: {}\n", found(text.iter().filter(whole).collect())));
     out.push_str(&format!("  by its stem: {by_stem}\n\n"));
     let mut rows = vec![vec!["stem".to_owned(), "words".to_owned()]];
     rows.extend(stems.iter().map(|(stem, words)| vec![(*stem).to_owned(), listed(words)]));

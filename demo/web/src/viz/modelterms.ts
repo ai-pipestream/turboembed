@@ -42,7 +42,7 @@ export function sameTerms(a: LicenceTerms, b: LicenceTerms): boolean {
 const PLAIN: Record<TermsClass, string> = {
   open: "Use it for anything, at work too. If you pass it on, keep its licence with it and say where it came from.",
   alike: "Use it for anything, at work too. If you pass on the model, or something you built from it, that goes out under the same licence, names its source and says what you changed.",
-  local: "Not for commercial use. Many of these terms allow research only: read them at the address below.",
+  local: "Local only. Check the publisher's terms or the non-commercial licence below. Keep the files and any model you train on them on your machine.",
   other: "Read the terms at the address below before you use it.",
 };
 

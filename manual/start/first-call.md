@@ -8,37 +8,29 @@ needs: task embed
 # Your first call
 
 Would a search for a cat on a mat also find a kitten on a rug?
-Let's see how closely an embedding model connects those two ideas.
+
+In the workbench, choose `potion-base-8M` if it's on the **Model** menu,
+or use the model you have. Click **Run**. If you need a workbench,
+[start one here](#start-a-local-workbench).
+
+```turbo run embed
+text: The cat sat on the mat.
+text: A kitten rested on the rug.
+image: figures/first-call.png
+caption: With potion-base-8M, the original pair scores 0.400 and each sentence scores 1.000 against itself.
+```
+
+If you see a picture of the scores instead of a **Run** button, open
+the lesson in the workbench with JavaScript on. You can also
+paste the sentences into the **Embed** tab, one per line, and click
+**Embed**.
+
+## Read the scores
 
 An **embedding** is a list of numbers that represents a piece of text.
 That list is also called a **vector**. TurboEmbed gives you one vector
 per sentence in this example. The workbench, TurboEmbed's page in your
 browser, compares the vectors for you.
-
-## Compare two sentences
-
-If you already have a workbench with an embedding model loaded, all you
-need is a browser. Otherwise, [start a local workbench](#start-a-local-workbench)
-and come back here.
-
-In the workbench, choose **Learn**, then **Your first call**. If you're
-already there, the example is ready below. If a **Model** menu appears,
-choose `potion-base-8M` to follow the example or try another model.
-With just one model, the workbench selects it for you.
-Click **Run**.
-
-```turbo run embed
-text: The cat sat on the mat.
-text: A kitten rested on the rug.
-caption: Compare the cat sentence with the kitten sentence in the first row, second column.
-```
-
-This page shows the sentences as text until the workbench can run
-them. Open the lesson in the workbench to click **Run**. You can also
-paste the sentences into the **Embed** tab, one per line, and click
-**Embed**.
-
-## Read the scores
 
 With `potion-base-8M`, you should see a table like this. Other models
 can give different scores.
@@ -49,8 +41,9 @@ can give different scores.
 | 2. Kitten | 0.400 | 1.000 |
 
 Each cell shows **cosine similarity**, a measure of how closely two
-vectors point in the same direction. A score of 1 means they point the
-same way. A score near 0 means they point roughly at right angles.
+vectors point in the same direction. Scores range from -1 to 1. At 1
+the vectors point the same way, at 0 they point at right angles, and
+at -1 they point in opposite directions.
 
 Read across the first row. The first score is 1 because you're comparing
 the cat sentence with itself. That's why you see 1 down the diagonal.
@@ -109,7 +102,7 @@ cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
 
 Wait for `turbo-kserve: ready` and leave the server running. Open
 `http://127.0.0.1:8080` in your browser and choose **Learn**, then
-**Your first call**, to do [Compare two sentences](#compare-two-sentences).
+**Your first call**. Click **Run** to compare the two sentences.
 Port 8080 serves the workbench. Port 8081 accepts gRPC calls from
 programs.
 

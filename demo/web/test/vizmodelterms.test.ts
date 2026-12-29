@@ -41,7 +41,7 @@ test("what to know: the class in plain words, and that they are our reading", ()
   const all = entries();
   const open = "Use it for anything, at work too. If you pass it on, keep its licence with it and say where it came from.";
   const alike = "Use it for anything, at work too. If you pass on the model, or something you built from it, that goes out under the same licence, names its source and says what you changed.";
-  const local = "Not for commercial use. Many of these terms allow research only: read them at the address below.";
+  const local = "Local only. Check the publisher's terms or the non-commercial licence below. Keep the files and any model you train on them on your machine.";
   assert.deepEqual(all.map((e) => knowLines(e)[0]), [open, open, alike, alike, alike, local]);
   for (const e of all) assert.deepEqual(knowLines(e).slice(1), ["This is our reading. The licence's own text is what counts."]);
   assert.equal(OUR_READING, knowLines(all[0])[1]);
