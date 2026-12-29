@@ -7085,12 +7085,12 @@ var init_async_iterable = __esm({
       }
       function resume(n3, v) {
         try {
-          step(g[n3](v));
+          step2(g[n3](v));
         } catch (e) {
           settle5(q2[0][3], e);
         }
       }
-      function step(r) {
+      function step2(r) {
         r.value instanceof __await ? Promise.resolve(r.value.v).then(fulfill, reject) : settle5(q2[0][2], r);
       }
       function fulfill(value) {
@@ -7267,12 +7267,12 @@ var init_promise_client = __esm({
       }
       function resume(n3, v) {
         try {
-          step(g[n3](v));
+          step2(g[n3](v));
         } catch (e) {
           settle5(q2[0][3], e);
         }
       }
-      function step(r) {
+      function step2(r) {
         r.value instanceof __await2 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle5(q2[0][2], r);
       }
       function fulfill(value) {
@@ -8051,12 +8051,12 @@ var init_connect_transport = __esm({
       }
       function resume(n3, v) {
         try {
-          step(g[n3](v));
+          step2(g[n3](v));
         } catch (e) {
           settle5(q2[0][3], e);
         }
       }
-      function step(r) {
+      function step2(r) {
         r.value instanceof __await3 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle5(q2[0][2], r);
       }
       function fulfill(value) {
@@ -8819,10 +8819,10 @@ init_turbo_analysis_pb();
 init_dom();
 init_turbo_typed_annotations_pb();
 var checked = () => Array.from($("ensemble-members").querySelectorAll("input:checked"), (e) => e.value);
-function checkpoints(models14) {
+function checkpoints(models15) {
   const unique2 = /* @__PURE__ */ new Map();
   const accelerated = (m) => Number((m.execution?.parts?.encoder?.backend ?? m.execution?.backend ?? 0 /* UNSPECIFIED */) > 1 /* CPU */);
-  for (const model4 of models14.filter((m) => m.task === "TASK_OPEN_SPAN")) {
+  for (const model4 of models15.filter((m) => m.task === "TASK_OPEN_SPAN")) {
     const hash = model4.checkpointSha256;
     if (!hash) continue;
     const previous = unique2.get(hash);
@@ -8830,11 +8830,11 @@ function checkpoints(models14) {
   }
   return [...unique2.values()];
 }
-function members(primary, models14) {
+function members(primary, models15) {
   const previous = new Set(checked());
   const toggle = input("ensemble-enable");
-  const choices = checkpoints(models14);
-  const hash = models14.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
+  const choices = checkpoints(models15);
+  const hash = models15.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
   $("ensemble-picker").hidden = !choices.length;
   toggle.disabled = choices.length < 2;
   $("ensemble-hint").hidden = choices.length !== 1;
@@ -8951,7 +8951,7 @@ function gather(mentions) {
   });
   const ordered3 = [...groups4.values()].sort((a2, b) => b.length - a2.length || a2[0] - b[0]);
   const of2 = new Array(mentions.length).fill(-1);
-  const entities = ordered3.map((members2, e) => {
+  const entities2 = ordered3.map((members2, e) => {
     for (const i of members2) of2[i] = e;
     const first3 = mentions[members2[0]];
     const counts3 = /* @__PURE__ */ new Map();
@@ -8959,7 +8959,7 @@ function gather(mentions) {
     const common = [...counts3].sort((a2, b) => b[1] - a2[1])[0][0];
     return { name: first3.canonical || common, kind: first3.kind, mentions: members2 };
   });
-  return { entities, of: of2 };
+  return { entities: entities2, of: of2 };
 }
 function link(relations, of2) {
   const edges = /* @__PURE__ */ new Map();
@@ -8983,8 +8983,8 @@ function layout(n3, edges, w, h, pad2 = 40) {
   const ry = h / 2 - pad2;
   const at7 = Array.from({ length: n3 }, (_, i) => [w / 2 + rx * Math.cos(2 * Math.PI * i / n3 - Math.PI / 2), h / 2 + ry * Math.sin(2 * Math.PI * i / n3 - Math.PI / 2)]);
   const ideal = 0.8 * Math.sqrt(rx * ry * 4 / n3);
-  for (let step = 0; step < 200; step++) {
-    const heat = (1 - step / 200) * ideal * 0.5;
+  for (let step2 = 0; step2 < 200; step2++) {
+    const heat = (1 - step2 / 200) * ideal * 0.5;
     const move2 = at7.map(() => [0, 0]);
     for (let i = 0; i < n3; i++) {
       for (let j = i + 1; j < n3; j++) {
@@ -9021,7 +9021,7 @@ function layout(n3, edges, w, h, pad2 = 40) {
     }
   }
   const gap = Math.min(64, ideal);
-  for (let step = 0; step < 40; step++) {
+  for (let step2 = 0; step2 < 40; step2++) {
     for (let i = 0; i < n3; i++) {
       for (let j = i + 1; j < n3; j++) {
         const dx = at7[i][0] - at7[j][0] || 0.5 - (i * 7 + j) % 2;
@@ -9188,19 +9188,23 @@ function found(segs) {
 // demo/web/src/learn/figures/annotated.ts
 init_dom();
 var COLOURS = 8;
+function colourSlot(index) {
+  return index % COLOURS;
+}
 function colour(index) {
-  return `var(--m${index % COLOURS})`;
+  return `var(--m${colourSlot(index)})`;
 }
 function tip(anns) {
   return anns.map((a2) => `${a2.layer}${a2.instance ? ` (${a2.instance})` : ""}${a2.label ? `: ${a2.label}` : ""}${a2.score ? ` ${a2.score.toFixed(3)}` : ""}`).join("\n");
 }
-function inspect(text, anns) {
+function inspect(text, anns, labelsOnly) {
+  if (labelsOnly) return [el("p", {}, el("strong", { text }), " is marked ", anns.map((a2) => a2.label).join(", "), ".")];
   return [
     el("p", {}, el("span", { class: "quote", text })),
     table(["layer", "instance", "label", "score", "item"], anns.map((a2) => [a2.layer, a2.instance, a2.label, a2.score ? a2.score.toFixed(3) : "", String(a2.item)]))
   ];
 }
-function annotated(segs, filter2) {
+function annotated(segs, filter2, labelsOnly = false) {
   const any = leadOf(segs);
   const swatches = legend(segs, filter2);
   const index = new Map(swatches.map((s2) => [s2.key, s2.index]));
@@ -9222,7 +9226,7 @@ function annotated(segs, filter2) {
       picked2?.classList.remove("picked");
       picked2 = mark2;
       mark2.classList.add("picked");
-      panel.replaceChildren(...inspect(s2.text, s2.annotations));
+      panel.replaceChildren(...inspect(s2.text, s2.annotations, labelsOnly));
     };
     mark2.addEventListener("click", show4);
     mark2.addEventListener("focus", show4);
@@ -9736,8 +9740,8 @@ function groups() {
 }
 function modelOptions() {
   const required = profiles.get(select("analyze-profile").value) ?? [];
-  const models14 = analyzeModels(served, required);
-  options(select("analyze-model"), ["", ...models14], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models14]);
+  const models15 = analyzeModels(served, required);
+  options(select("analyze-model"), ["", ...models15], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models15]);
 }
 function init2() {
   const go2 = $("analyze-run");
@@ -10928,9 +10932,9 @@ var picker = () => $("entities-layer");
 var keyOf2 = (l) => `${l.id}#${l.instance}`;
 var nameOf = (l) => `${l.id}${l.instance ? ` (${l.instance})` : ""}`;
 var has = (l, kind) => l.status === 1 /* OK */ && l.annotations.some((a2) => a2.value.case === kind);
-function indexesEntities(l, entities) {
-  if (!l.indexesLayer.length) return entities.id === "turbo:entities" && !entities.instance;
-  return l.indexesLayer.some((b) => b.layer === entities.id && b.instance === entities.instance);
+function indexesEntities(l, entities2) {
+  if (!l.indexesLayer.length) return entities2.id === "turbo:entities" && !entities2.instance;
+  return l.indexesLayer.some((b) => b.layer === entities2.id && b.instance === entities2.instance);
 }
 function annotatorOf(r, l) {
   const made8 = r.provenance.find((p) => p.layer === l.id && p.instance === l.instance);
@@ -10940,13 +10944,13 @@ function drawn(r, l) {
   const annotator = annotatorOf(r, l);
   return l.annotations.filter((a2) => !isDoubtful(annotator, a2.probability)).length;
 }
-function relationsOf(r, entities) {
+function relationsOf(r, entities2) {
   const out = [];
-  for (const l of r.layers.filter((x) => has(x, "relation") && indexesEntities(x, entities))) {
+  for (const l of r.layers.filter((x) => has(x, "relation") && indexesEntities(x, entities2))) {
     for (const a2 of l.annotations) if (a2.value.case === "relation") out.push({ subject: a2.value.value.subjectEntity, object: a2.value.value.objectEntity, kind: a2.value.value.kind, score: a2.probability });
   }
   if (out.length) return out;
-  for (const l of r.layers.filter((x) => has(x, "edge") && x.indexesLayer.length > 0 && indexesEntities(x, entities))) {
+  for (const l of r.layers.filter((x) => has(x, "edge") && x.indexesLayer.length > 0 && indexesEntities(x, entities2))) {
     for (const a2 of l.annotations) if (a2.value.case === "edge") out.push({ subject: a2.value.value.fromIndex, object: a2.value.value.toIndex, kind: a2.value.value.kind, score: a2.value.value.score });
   }
   return out;
@@ -10973,13 +10977,13 @@ function show(r) {
   const left = mentions.length - sure;
   const all = gather(mentions);
   const edgesAll = link(relationsOf(r, layer3), all.of);
-  const entities = all.entities.slice(0, MOST);
+  const entities2 = all.entities.slice(0, MOST);
   const edges = edgesAll.filter((e) => e.from < MOST && e.to < MOST);
   const slots = kindSlots(all.entities.map((e) => e.kind), KINDS);
   const spansOf2 = (kind) => r.layers.filter((l) => has(l, kind)).flatMap((l) => l.annotations.flatMap((a2) => a2.spans.length ? [{ start: a2.spans[0].start, end: a2.spans[a2.spans.length - 1].end }] : []));
   const sentences3 = spansOf2("sentence");
   const pairs3 = together(mentions, all.of, sentences3).filter((p) => p.from < MOST && p.to < MOST);
-  const seen2 = { entities, mentions, edges, pairs: pairs3, slots, text: r.rawText, sentences: sentences3, chunks: finest(spansOf2("chunk")) };
+  const seen2 = { entities: entities2, mentions, edges, pairs: pairs3, slots, text: r.rawText, sentences: sentences3, chunks: finest(spansOf2("chunk")) };
   const listeners3 = [];
   const light = (e) => listeners3.forEach((l) => l(e));
   const onLight = (l) => void listeners3.push(l);
@@ -11881,8 +11885,8 @@ function similarityMatrix(m, link2) {
   plot.addEventListener("mouseleave", leave);
   plot.addEventListener("blur", leave);
   plot.addEventListener("keydown", (e) => {
-    const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-    const d = step[e.key];
+    const step2 = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    const d = step2[e.key];
     if (!d) return;
     e.preventDefault();
     const [row3, col] = at7 ?? [0, 0];
@@ -12195,10 +12199,10 @@ function seismograph(m, link2) {
     pick(best2);
   });
   pad2.addEventListener("keydown", (ev) => {
-    const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
+    const step2 = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+    if (!step2) return;
     ev.preventDefault();
-    pick(Math.max(0, Math.min(m.gaps.length - 1, picked2 + step)));
+    pick(Math.max(0, Math.min(m.gaps.length - 1, picked2 + step2)));
   });
   pad2.addEventListener("mouseleave", () => link2.chunk(null));
   const cuts2 = m.gaps.filter((g) => g.cut).length;
@@ -13810,7 +13814,7 @@ function loading(asking2) {
   const still = "The server is still loading its models.";
   return asking2 ? `${still} The Run button will be available when the required models are ready.` : `${still} Refresh this page once the models have loaded.`;
 }
-var headStep = (step) => step.startsWith("turbo-tagger:") || step === "turbo:gliner" || step === "turbo:zero-shot-relations";
+var headStep = (step2) => step2.startsWith("turbo-tagger:") || step2 === "turbo:gliner" || step2 === "turbo:zero-shot-relations";
 function model(requirement) {
   if (requirement === "TASK_EMBED") return "an embedding model (TASK_EMBED)";
   if (requirement.startsWith("TASK_")) return `a model with the ${requirement.slice(5).toLowerCase().replaceAll("_", " ")} task (${requirement})`;
@@ -14258,10 +14262,10 @@ function share2(elapsed2, ms2) {
   if (!(ms2 > 0)) return 1;
   return Math.min(1, Math.max(0, elapsed2 / ms2));
 }
-function move(ms2, step, alive = () => true, done = () => {
+function move(ms2, step2, alive = () => true, done = () => {
 }) {
   if (!(ms2 > 0)) {
-    step(1);
+    step2(1);
     done();
     return { stop() {
     } };
@@ -14272,7 +14276,7 @@ function move(ms2, step, alive = () => true, done = () => {
     if (!alive()) return;
     if (start4 < 0) start4 = now;
     const at7 = share2(now - start4, ms2);
-    step(at7);
+    step2(at7);
     if (at7 < 1) handle = requestAnimationFrame(tick2);
     else done();
   };
@@ -14570,14 +14574,14 @@ var circle = (box6, settings) => {
         Home: () => 0,
         End: () => 180
       };
-      const step = steps2[e.key];
-      if (!step || i >= angles.length) return;
+      const step2 = steps2[e.key];
+      if (!step2 || i >= angles.length) return;
       e.preventDefault();
       glide2?.stop();
       glide2 = null;
       angles = angles.map(whole);
       grown.fill(1);
-      angles[i] = whole(step(angles[i]));
+      angles[i] = whole(step2(angles[i]));
       render7();
     });
   }
@@ -15431,26 +15435,26 @@ function sizes(doc2) {
   return { vector, index: { float32: vector.float32 * n3, int8: vector.int8 * n3, binary: vector.binary * n3 } };
 }
 var STEPS = ["float32", "int8", "binary", "candidates", "rescored"];
-function orderAt(s2, step, candidates) {
-  if (step === "float32" || step === "int8") return s2.order[step];
-  if (step === "rescored") return rescored(s2.order.binary, candidates, s2.scores.float32);
+function orderAt(s2, step2, candidates) {
+  if (step2 === "float32" || step2 === "int8") return s2.order[step2];
+  if (step2 === "rescored") return rescored(s2.order.binary, candidates, s2.scores.float32);
   return s2.order.binary;
 }
-function found2(doc2, s2, step, candidates) {
+function found2(doc2, s2, step2, candidates) {
   const top = topOf(doc2);
-  const from2 = step === "candidates" ? candidates : top;
-  return orderAt(s2, step, candidates).slice(0, from2).filter((i) => s2.place.float32[i] <= top).length;
+  const from2 = step2 === "candidates" ? candidates : top;
+  return orderAt(s2, step2, candidates).slice(0, from2).filter((i) => s2.place.float32[i] <= top).length;
 }
-function hitsAt(doc2, s2, step, candidates) {
+function hitsAt(doc2, s2, step2, candidates) {
   const top = topOf(doc2);
   const wanted = (i) => s2.place.float32[i] <= top;
-  const rows5 = step === "candidates" ? s2.order.binary.filter(wanted) : orderAt(s2, step, candidates).slice(0, top);
+  const rows5 = step2 === "candidates" ? s2.order.binary.filter(wanted) : orderAt(s2, step2, candidates).slice(0, top);
   const score = (i) => {
-    if (step === "float32" || step === "rescored") return s2.scores.float32[i].toFixed(3);
-    if (step === "int8") return s2.scores.int8[i].toFixed(3);
-    return String(step === "binary" ? s2.scores.binary[i] : s2.place.binary[i]);
+    if (step2 === "float32" || step2 === "rescored") return s2.scores.float32[i].toFixed(3);
+    if (step2 === "int8") return s2.scores.int8[i].toFixed(3);
+    return String(step2 === "binary" ? s2.scores.binary[i] : s2.place.binary[i]);
   };
-  return rows5.map((i) => ({ sentence: i, place: s2.place.float32[i], wanted: wanted(i), taken: step !== "candidates" || s2.place.binary[i] <= candidates, score: score(i) }));
+  return rows5.map((i) => ({ sentence: i, place: s2.place.float32[i], wanted: wanted(i), taken: step2 !== "candidates" || s2.place.binary[i] <= candidates, score: score(i) }));
 }
 var SCORED = {
   float32: "cosine",
@@ -15467,11 +15471,11 @@ function candidatesSay(top, got, candidates) {
   return top === 1 ? say2`${take2} It is the right one.` : say2`${take2} ${top === 2 ? "Both" : say2`All ${top}`} are among them.`;
 }
 var empty = (s2) => s2.scores.float32.every((c) => c === 0);
-function saysAt(doc2, s2, step, candidates) {
+function saysAt(doc2, s2, step2, candidates) {
   const top = topOf(doc2);
-  const got = found2(doc2, s2, step, candidates);
+  const got = found2(doc2, s2, step2, candidates);
   const { index } = sizes(doc2);
-  switch (step) {
+  switch (step2) {
     case "float32":
       if (top === 1) return say2`The float32 vector of 1 sentence takes ${grouped(index.float32)} bytes. The list has nothing but that sentence.`;
       return say2`The float32 vectors of ${sentences(doc2.sentences.length)} take ${grouped(index.float32)} bytes. ${empty(s2) ? `Every cosine with this query is 0, so the list has the first ${top} sentences.` : `The list has the ${top} nearest to the query.`}`;
@@ -15500,14 +15504,14 @@ function squaresOf(doc2) {
   const squares = (bytes4) => Math.ceil(bytes4 / unit4);
   return { unit: unit4, index: { float32: squares(index.float32), int8: squares(index.int8), binary: squares(index.binary) }, read: (candidates) => squares(candidates * vector.float32) };
 }
-function colouredAt({ index, read }, step, candidates) {
-  if (step === "float32" || step === "int8") return index[step];
-  return step === "rescored" ? Math.min(index.float32, index.binary + read(candidates)) : index.binary;
+function colouredAt({ index, read }, step2, candidates) {
+  if (step2 === "float32" || step2 === "int8") return index[step2];
+  return step2 === "rescored" ? Math.min(index.float32, index.binary + read(candidates)) : index.binary;
 }
 function board(doc2, s2, candidates) {
   const { index, vector } = sizes(doc2);
   const top = topOf(doc2);
-  const row3 = (step, name, bytes4) => ({ step, name, bytes: bytes4, found: `finds ${found2(doc2, s2, step, candidates)} of ${top}` });
+  const row3 = (step2, name, bytes4) => ({ step: step2, name, bytes: bytes4, found: `finds ${found2(doc2, s2, step2, candidates)} of ${top}` });
   return [
     row3("float32", "float32", grouped(index.float32)),
     row3("int8", "int8", grouped(index.int8)),
@@ -15519,7 +15523,7 @@ var recall2 = (of2, top) => (Math.round(100 * of2.reduce((a2, b) => a2 + b, 0) /
 function recallRows(doc2, candidates) {
   const top = topOf(doc2);
   const steps2 = ["int8", "binary", "rescored"];
-  const counts3 = doc2.searches.map((s2) => steps2.map((step) => found2(doc2, s2, step, candidates)));
+  const counts3 = doc2.searches.map((s2) => steps2.map((step2) => found2(doc2, s2, step2, candidates)));
   return {
     rows: doc2.searches.map((s2, k) => [s2.query, ...counts3[k].map((n3) => recall2([n3], top))]),
     average: counts3.length > 1 ? ["average", ...steps2.map((_, j) => recall2(counts3.map((c) => c[j]), top))] : null
@@ -15590,15 +15594,15 @@ var STEPS2 = steps();
 function axisOf(maxMs) {
   const max = Math.max(4, Number.isFinite(maxMs) ? maxMs : 4);
   let best2 = null;
-  for (const step2 of STEPS2) {
-    const end3 = Math.ceil(max / step2 - 1e-9) * step2;
-    const parts3 = Math.round(end3 / step2);
+  for (const step3 of STEPS2) {
+    const end3 = Math.ceil(max / step3 - 1e-9) * step3;
+    const parts3 = Math.round(end3 / step3);
     if (parts3 < 3 || parts3 > 5) continue;
-    if (!best2 || end3 < best2.end || end3 === best2.end && step2 > best2.step) best2 = { end: end3, step: step2 };
+    if (!best2 || end3 < best2.end || end3 === best2.end && step3 > best2.step) best2 = { end: end3, step: step3 };
   }
-  const { end: end2, step } = best2 ?? { end: max, step: max };
+  const { end: end2, step: step2 } = best2 ?? { end: max, step: max };
   const ticks = [];
-  for (let i = 0; i * step <= end2 + 1e-9; i++) ticks.push(i * step);
+  for (let i = 0; i * step2 <= end2 + 1e-9; i++) ticks.push(i * step2);
   return { end: end2, ticks };
 }
 function planOf(run6, k = run6.arrivals.length) {
@@ -15680,9 +15684,9 @@ function endSays(run6) {
     if (total === null) return `The call ended after ${ms(end2.at)}. ${noPlan}`;
     if (left) return `The server ended the call after ${counted(n3, "event")}, ${ms(end2.at)} after the page sent it: ${never}.`;
     let out = `All ${group(n3)} events arrived, the last one after ${ms(end2.at)}.`;
-    const step = run6.arrivals.find((a2) => a2.kind === "layers_ready" || a2.kind === "step_failed");
+    const step2 = run6.arrivals.find((a2) => a2.kind === "layers_ready" || a2.kind === "step_failed");
     const whole4 = run6.arrivals.find((a2) => a2.kind === "complete");
-    if (step && whole4) out += ` The first step reported after ${ms(step.at)}, ${step.at <= whole4.at / 2 ? "long before" : "before"} the finished document at ${ms(whole4.at)}.`;
+    if (step2 && whole4) out += ` The first step reported after ${ms(step2.at)}, ${step2.at <= whole4.at / 2 ? "long before" : "before"} the finished document at ${ms(whole4.at)}.`;
     if (run6.sent.deadline !== void 0) out += inTime(run6) ? ` The deadline of ${ms(run6.sent.deadline)} was never reached.` : ` That is past the deadline of ${ms(run6.sent.deadline)}: the last events were already on their way when the time was up.`;
     if (run6.sent.cancelAfter !== void 0 && run6.sent.cancelAfter > n3) out += ` The page was to cancel the call after event ${group(run6.sent.cancelAfter)}, and there was none.`;
     return out;
@@ -15741,10 +15745,10 @@ function rowsOf(run6, k = run6.arrivals.length) {
   const seen2 = run6.arrivals.slice(0, k);
   const plan2 = planOf(run6, k);
   const skipped = skippedOf(seen2);
-  const row3 = (key4, name, kind, step, promised2 = true) => ({ key: key4, name, kind, step, skipped: step !== void 0 && skipped.has(step), promised: promised2 });
+  const row3 = (key4, name, kind, step2, promised2 = true) => ({ key: key4, name, kind, step: step2, skipped: step2 !== void 0 && skipped.has(step2), promised: promised2 });
   const rows5 = [row3("started", "started", "started")];
   if (plan2) {
-    for (const step of plan2) rows5.push(row3(`step:${step}`, step, "step", step));
+    for (const step2 of plan2) rows5.push(row3(`step:${step2}`, step2, "step", step2));
     rows5.push(row3("complete", "complete", "complete"), row3("receipt", "receipt", "receipt"));
   }
   seen2.forEach((a2, i) => {
@@ -15980,8 +15984,8 @@ function blockReads(page2, i) {
   way.forEach((x, k) => {
     const words4 = calledOf(page2, x);
     const again2 = way.slice(k + 1).some((y) => calledOf(page2, y) === words4);
-    const step = words4 && !again2 ? say2`${kindWords(x.kind)} ${code(short2(words4, QUOTED))}` : say2`${kindWords(x.kind)}`;
-    out = k ? say2`${out} \u203a ${step}` : step;
+    const step2 = words4 && !again2 ? say2`${kindWords(x.kind)} ${code(short2(words4, QUOTED))}` : say2`${kindWords(x.kind)}`;
+    out = k ? say2`${out} \u203a ${step2}` : step2;
   });
   return say2`${out}: bytes ${grouped(b.start)} to ${grouped(b.end)}.`;
 }
@@ -16223,10 +16227,10 @@ function clock(frames, draw2, options2 = {}) {
   const play = el("button", { type: "button", class: "turbo-play", text: "Play" });
   play.hidden = reduced || state.frames < 2;
   const back = el("button", { type: "button", class: "turbo-back", text: "Back" });
-  const step = el("button", { type: "button", class: "turbo-step", text: "Step" });
+  const step2 = el("button", { type: "button", class: "turbo-step", text: "Step" });
   const scrub = el("input", { type: "range", min: "0", max: String(state.frames - 1), step: "1", "aria-label": `${options2.label ?? "Figure"}: frame` });
   const says2 = el("span", { class: "turbo-frame", role: "status" });
-  const root = el("div", { class: "turbo-clock" }, play, back, step, scrub, says2);
+  const root = el("div", { class: "turbo-clock" }, play, back, step2, scrub, says2);
   let timer = null;
   const stays = (frame2) => options2.times?.[frame2] ?? options2.ms ?? 700;
   const show4 = (next) => {
@@ -16237,7 +16241,7 @@ function clock(frames, draw2, options2 = {}) {
     says2.textContent = reading2(state);
     scrub.setAttribute("aria-valuetext", reading2(state));
     back.disabled = state.frame === 0;
-    step.disabled = state.frame === state.frames - 1;
+    step2.disabled = state.frame === state.frames - 1;
     if (state.playing && (timer === null || moved)) {
       if (timer !== null) clearTimeout(timer);
       timer = setTimeout(() => {
@@ -16253,7 +16257,7 @@ function clock(frames, draw2, options2 = {}) {
   };
   play.addEventListener("click", () => show4(press(state, state.playing ? "pause" : "play")));
   back.addEventListener("click", () => show4(press(state, "back")));
-  step.addEventListener("click", () => show4(press(state, "step")));
+  step2.addEventListener("click", () => show4(press(state, "step")));
   scrub.addEventListener("input", () => show4(press(state, { seek: Number(scrub.value) })));
   draw2(state.frame);
   show4(state);
@@ -17381,8 +17385,8 @@ var SIDES = [
   [0.8, 0.8],
   [-0.8, 0.8]
 ];
-function at2(d, side, step) {
-  const e = step * OUT;
+function at2(d, side, step2) {
+  const e = step2 * OUT;
   return { dx: side[0] * (d.r + GAP + d.w / 2 + e), dy: side[1] * (d.r + GAP + d.h / 2 + e) };
 }
 var overlaps2 = (a2, b) => a2.x0 < b.x1 && b.x0 < a2.x1 && a2.y0 < b.y1 && b.y0 < a2.y1;
@@ -17396,9 +17400,9 @@ function placeTags(dots, bounds, taken = []) {
   return dots.map((d, i) => {
     if (d.w <= 0) return null;
     let best2 = null;
-    for (let step = 0; step < STEPS3; step++) {
+    for (let step2 = 0; step2 < STEPS3; step2++) {
       for (const side of SIDES) {
-        const { dx, dy } = at2(d, side, step);
+        const { dx, dy } = at2(d, side, step2);
         const box6 = { x0: d.x + dx - d.w / 2, y0: d.y + dy - d.h / 2, x1: d.x + dx + d.w / 2, y1: d.y + dy + d.h / 2 };
         let crowd = 0;
         for (const p of placed2) if (overlaps2(box6, p)) crowd++;
@@ -17410,7 +17414,7 @@ function placeTags(dots, bounds, taken = []) {
           else if (Math.hypot(d.x + dx - o.x, d.y + dy - o.y) < own4 && Math.hypot(o.x - d.x, o.y - d.y) > 1) crowd += 0.75;
         }
         if (bounds && (box6.x0 < bounds.x0 || box6.y0 < bounds.y0 || box6.x1 > bounds.x1 || box6.y1 > bounds.y1)) crowd += 0.5;
-        if (!best2 || crowd < best2.crowd) best2 = { place: { dx, dy, far: step > 0 }, box: box6, crowd };
+        if (!best2 || crowd < best2.crowd) best2 = { place: { dx, dy, far: step2 > 0 }, box: box6, crowd };
         if (crowd === 0) break;
       }
       if (best2 && best2.crowd === 0) break;
@@ -18616,7 +18620,7 @@ function dial2(around3, names3, wants) {
 }
 
 // demo/web/src/learn/picturewalk.ts
-function pictureWalk(root, under, step, read) {
+function pictureWalk(root, under, step2, read) {
   let walked = null;
   let clicked = null;
   pointIn(root, (e) => read(under(e), "over"), () => read(null, "over"), (e) => {
@@ -18626,7 +18630,7 @@ function pictureWalk(root, under, step, read) {
   root.addEventListener("click", (e) => void (clicked = under(e)));
   root.addEventListener("keydown", (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    const to2 = step(clicked ?? walked, e.key);
+    const to2 = step2(clicked ?? walked, e.key);
     if (to2 === void 0) return;
     e.preventDefault();
     walked = to2;
@@ -19176,9 +19180,9 @@ init_turbo_typed_annotations_pb();
 
 // demo/web/src/viz/context.ts
 var kindOf4 = (label) => label.replace(/(?!^)([A-Z])/g, "_$1").toLowerCase();
-function pageOfStretches(text, stretches2) {
+function pageOfStretches(text, stretches3) {
   const found3 = /* @__PURE__ */ new Map();
-  for (const s2 of stretches2)
+  for (const s2 of stretches3)
     s2.around.forEach(({ label, item: item2 }, k) => {
       const b = found3.get(item2);
       if (b) [b.start, b.end] = [Math.min(b.start, s2.start), Math.max(b.end, s2.end)];
@@ -21092,8 +21096,8 @@ var context = recipe({
     const want = asked2.get(request);
     if (!want) throw new Error("the request is not one this block made");
     const answer3 = await ctx.clients.analysis.inspectDocumentWindow(request, { signal: ctx.signal });
-    const { text, stretches: stretches2 } = await wholePage(request, answer3, ctx);
-    const passages = passagesOf(pageOfStretches(text, stretches2));
+    const { text, stretches: stretches3 } = await wholePage(request, answer3, ctx);
+    const passages = passagesOf(pageOfStretches(text, stretches3));
     const texts3 = passages.length ? [want.query, ...passages.map((p) => p.alone), ...passages.map(inContext)] : [];
     const [query, ...rest2] = await embedded(want.model, texts3, ctx);
     const scores = rest2.map((v) => cosine(query, v));
@@ -24388,9 +24392,9 @@ function lemmaLanes(doc2, lanes, label) {
     });
   };
   const read = (ms2) => {
-    const step = ms2 * READING / Math.max(1, boxes.length);
-    boxes.forEach((box6, i) => moves.animate(box6, [{ backgroundColor: "transparent" }, { backgroundColor: "color-mix(in srgb, var(--hue-4) 45%, transparent)", offset: 0.25 }, { backgroundColor: "transparent" }], { delay: i * step, duration: ms2 * (1 - READING) }));
-    words4.forEach((w, row3) => moves.animate(w.lastElementChild, [{ opacity: 0, transform: "scale(0.4)" }, { opacity: 1, transform: "scale(1.25)", offset: 0.6 }, { opacity: 1, transform: "none" }], { delay: inText[row3] * step + 60, duration: ms2 * (1 - READING) }));
+    const step2 = ms2 * READING / Math.max(1, boxes.length);
+    boxes.forEach((box6, i) => moves.animate(box6, [{ backgroundColor: "transparent" }, { backgroundColor: "color-mix(in srgb, var(--hue-4) 45%, transparent)", offset: 0.25 }, { backgroundColor: "transparent" }], { delay: i * step2, duration: ms2 * (1 - READING) }));
+    words4.forEach((w, row3) => moves.animate(w.lastElementChild, [{ opacity: 0, transform: "scale(0.4)" }, { opacity: 1, transform: "scale(1.25)", offset: 0.6 }, { opacity: 1, transform: "none" }], { delay: inText[row3] * step2 + 60, duration: ms2 * (1 - READING) }));
   };
   const under = (e) => {
     const at7 = e.target?.closest?.("[data-word], [data-row], [data-stem], [data-lemma]");
@@ -24945,7 +24949,7 @@ function story8(doc2) {
   }
   const timeLit = mentions.flatMap((m, k) => m.annotations.some((r) => r.value.case === "time") ? [k] : []);
   const all = mentions.length === 1 ? "1 mention, beside its value. Point at it to read what each step found there." : `${mentions.length} mentions, each beside its value. Point at one to read what each step found there.`;
-  const frame2 = (step, says2, arrived2, entering, more = {}) => ({ step, says: says2, numbers: step !== "text", arrived: arrived2, entering, lit: [], stamp: false, ...more });
+  const frame2 = (step2, says2, arrived2, entering, more = {}) => ({ step: step2, says: says2, numbers: step2 !== "text", arrived: arrived2, entering, lit: [], stamp: false, ...more });
   return [
     frame2("text", `The text as it was sent: ${plural3(bytes4, "byte", "bytes")}. To a program these are letters and digits.`, [], null),
     frame2("numbers", numbersSays, ["number"], "number"),
@@ -25332,14 +25336,14 @@ function readModel(value, line2) {
 }
 function readModels(values2) {
   if (!values2.length) throw new Error("This block has no model line. It needs one for each card.");
-  const models14 = [];
+  const models15 = [];
   values2.forEach((v, i) => {
     const model4 = readModel(v, i + 1);
-    const before2 = models14.findIndex((m) => m.id === model4.id);
+    const before2 = models15.findIndex((m) => m.id === model4.id);
     if (before2 >= 0) throw new Error(`Model line ${i + 1} names ${model4.id} again. Model line ${before2 + 1} has it already: name each model once.`);
-    models14.push(model4);
+    models15.push(model4);
   });
-  return models14;
+  return models15;
 }
 function sampleOf(lines2) {
   const said4 = lines2.map((l) => l.trim()).filter(Boolean);
@@ -27386,10 +27390,10 @@ function rowsFor(clients) {
   return rows5;
 }
 function modelsRequest(settings) {
-  const models14 = readModels(settings.all("model"));
+  const models15 = readModels(settings.all("model"));
   const sample2 = sampleOf(settings.all("text"));
   const request = create(ListModelCatalogRequestSchema);
-  settled2.set(request, { models: models14, sample: sample2, question: (settings.one("question") ?? "").trim() });
+  settled2.set(request, { models: models15, sample: sample2, question: (settings.one("question") ?? "").trim() });
   return request;
 }
 function noCatalog(e) {
@@ -27765,7 +27769,7 @@ function keyFrom2(doc2, from2, key4) {
   if (key4 === "Escape") return from2 === null ? void 0 : null;
   const marks2 = marksOf2(doc2);
   const down2 = [...coinsOf(doc2).map((_, coin) => ({ coin })), ...ratesOf(doc2).map((_, rate) => ({ rate })), ...doc2.amounts.map((_, amount) => ({ amount }))];
-  const along = (all, step) => all[Math.min(all.length - 1, Math.max(0, all.findIndex((f) => same5(f, from2)) + step))];
+  const along = (all, step2) => all[Math.min(all.length - 1, Math.max(0, all.findIndex((f) => same5(f, from2)) + step2))];
   switch (key4) {
     case "ArrowRight":
       return along(marks2, 1);
@@ -27784,7 +27788,7 @@ function keyFrom2(doc2, from2, key4) {
   }
 }
 var BY = { sign: "the sign", written: "the amount", given: "the home country", document: "the document", undecided: "nothing" };
-var headings = ({ step, rates }) => ["amount", "currency", ...rates ? [`in ${rates.target}`] : [], "decided by", ...step === "sign" ? [] : ["confidence"]];
+var headings = ({ step: step2, rates }) => ["amount", "currency", ...rates ? [`in ${rates.target}`] : [], "decided by", ...step2 === "sign" ? [] : ["confidence"]];
 function cells2(doc2, i) {
   const a2 = doc2.amounts[i];
   return [wordsAt(doc2, i), a2.currency || "undecided", ...doc2.rates ? [a2.converted ? grouped3(a2.converted.value) : "not converted"] : [], BY[a2.source], ...doc2.step === "sign" ? [] : [String(a2.confidence)]];
@@ -27810,14 +27814,14 @@ init_esm2();
 init_turbo_analysis_pb();
 init_turbo_typed_annotations_pb();
 var STEPS5 = { sign: "turbo-numeric:money", document: "turbo-numeric:document-money", converted: "turbo-numeric:converted-money" };
-function moneyRequest(text, { step, target, home, published }) {
+function moneyRequest(text, { step: step2, target, home, published }) {
   return create(AnalyzePipelineRequestSchema, {
     docId: "lesson",
     text,
     // The server adds the steps that this one reads from.
-    steps: [STEPS5[step]],
+    steps: [STEPS5[step2]],
     typedResult: { view: 0, offsets: 1 /* UTF16 */ },
-    ...step === "converted" ? { moneyConversion: { targetCurrency: target, roundToMinorUnit: true, publicationDate: published } } : {},
+    ...step2 === "converted" ? { moneyConversion: { targetCurrency: target, roundToMinorUnit: true, publicationDate: published } } : {},
     ...home ? { moneyCurrency: { homeCountry: home } } : {}
   });
 }
@@ -27841,10 +27845,10 @@ function whyOf({ undecided: undecided2, undecidedCountry }) {
   const why = CurrencyUndecided[undecided2];
   return { why, ...undecidedCountry ? { other: undecidedCountry } : {} };
 }
-function amountsOf2(plain5, full, step) {
+function amountsOf2(plain5, full, step2) {
   const signs2 = moneyOf(plain5, "");
   if (!full) return signs2.map(({ start: start4, end: end2, money: money2 }) => ({ start: start4, end: end2, sign: money2.currency, currency: money2.currency, source: "sign", confidence: 1 }));
-  const converted = step === "converted" ? moneyOf(full, "converted") : [];
+  const converted = step2 === "converted" ? moneyOf(full, "converted") : [];
   return moneyOf(full, "").map(({ start: start4, end: end2, money: money2 }) => {
     const source2 = SOURCES[money2.currencySource ?? 0 /* UNSPECIFIED */];
     if (!source2) throw new Error("the answer has a currency from evidence that the request did not ask for");
@@ -27903,12 +27907,12 @@ function agencyIn(text) {
   return start4 === void 0 || end2 === void 0 ? void 0 : { start: start4, end: end2 };
 }
 function docOf2(ask3, text, plain5, full) {
-  const { step, home } = ask3;
-  const base2 = { text, step, home, amounts: amountsOf2(plain5, full, step) };
+  const { step: step2, home } = ask3;
+  const base2 = { text, step: step2, home, amounts: amountsOf2(plain5, full, step2) };
   if (!full) return { ...base2, names: [], countries: [], agency: false };
   const { countries, agency } = home ? { countries: [], agency: false } : evidenceOf(full);
   const agencyAt = agency ? agencyIn(text) : void 0;
-  const rates = step === "converted" ? ratesOf2(full) : void 0;
+  const rates = step2 === "converted" ? ratesOf2(full) : void 0;
   const [date] = rates?.from === "document" ? annotationsOf(full, "turbo:document-date") : [];
   return {
     ...base2,
@@ -28216,8 +28220,8 @@ function moneyPicture(doc2, narrow) {
         times4.forEach((t, k) => {
           moves.animate(disc, [{ transform: "none" }, { transform: "scale(1.12)" }, { transform: "none" }], { delay: t, duration: 220, fill: "none" });
           if (k === times4.length - 1) return moves.animate(count7, [{ opacity: 0 }, { opacity: 1, transform: "scale(1.3)", offset: 0.01 }, { opacity: 1, transform: "none" }], { delay: t, duration: 260 });
-          const step = moves.pass(count7.parentElement, el("i", { class: "mo-count mo-step", text: String(k + 1) }));
-          moves.animate(step, [{ opacity: 1, transform: "scale(1.3)" }, { opacity: 1, transform: "none", offset: 0.3 }, { opacity: 1, transform: "none" }], { delay: t, duration: times4[k + 1] - t, fill: "none" });
+          const step2 = moves.pass(count7.parentElement, el("i", { class: "mo-count mo-step", text: String(k + 1) }));
+          moves.animate(step2, [{ opacity: 1, transform: "scale(1.3)" }, { opacity: 1, transform: "none", offset: 0.3 }, { opacity: 1, transform: "none" }], { delay: t, duration: times4[k + 1] - t, fill: "none" });
         });
       }
       return () => 0;
@@ -28338,9 +28342,9 @@ function known2(settings, key4, values2, without2) {
 }
 function askOf(settings) {
   const named11 = known2(settings, "step", Object.values(STEPS5), STEPS5.sign);
-  const step = Object.keys(STEPS5).find((s2) => STEPS5[s2] === named11);
+  const step2 = Object.keys(STEPS5).find((s2) => STEPS5[s2] === named11);
   const home = known2(settings, "home-country", HOMES, "none");
-  return { step, target: known2(settings, "target-currency", TARGETS, "USD"), home: home === "none" ? "" : home, published: (settings.one("publication-date") ?? "").trim() };
+  return { step: step2, target: known2(settings, "target-currency", TARGETS, "USD"), home: home === "none" ? "" : home, published: (settings.one("publication-date") ?? "").trim() };
 }
 var asks = /* @__PURE__ */ new WeakMap();
 var signs = /* @__PURE__ */ new WeakMap();
@@ -28350,11 +28354,11 @@ var money = recipe({
   off: () => "",
   ready: async (settings) => void (sampleFile(settings) && await loadSample(sampleFile(settings))),
   picks(settings) {
-    const { step, target } = askOf(settings);
+    const { step: step2, target } = askOf(settings);
     const home = settings.one("home-country");
     const picks = [];
     if (!sampleFile(settings)) picks.push({ kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true });
-    if (step === "converted") {
+    if (step2 === "converted") {
       picks.push({ kind: "choice", key: "target-currency", label: "Convert to", options: TARGETS.map((value) => ({ value, label: `${upper(currencyMany(value))} (${value})` })), now: target });
       picks.push({ kind: "line", key: "publication-date", label: "Date of publication (may stay empty)", value: settings.one("publication-date") ?? "", optional: true });
     }
@@ -29441,8 +29445,8 @@ function normDoc(text, queries) {
     same: queries.some((q2) => q2.texts !== void 0)
   };
 }
-function shortName2(step) {
-  return step === "" ? "as sent" : step.split(":").pop() ?? step;
+function shortName2(step2) {
+  return step2 === "" ? "as sent" : step2.split(":").pop() ?? step2;
 }
 var stepCode = (v) => code(shortName2(v.step));
 function hides(text) {
@@ -29553,15 +29557,15 @@ var said2 = (text) => list6(things(text));
 var bytesSaid = (s2) => s2.end > s2.start ? `bytes ${s2.start} to ${s2.end}` : `byte ${s2.start}`;
 var many = (text) => things(text).length > 1 || /^[0-9]/.test(said2(text));
 function editReads(doc2, e, now) {
-  const step = code(e.name);
+  const step2 = code(e.name);
   if (now === 0 && e.had !== "") {
     const there = `At ${bytesSaid(e.sent)}, the text you sent has ${said2(e.had)}`;
     if (e.had !== e.was) return [`${there}. The steps ${e.became === "" ? "delete all of it" : `make ${said2(e.became)} of ${many(e.had) ? "them" : "it"}`}.`];
     const it = many(e.had) ? "them" : "it";
-    return e.became === "" ? say2`${there}, and ${step} deletes ${it}.` : say2`${there}, and ${step} changes ${it} to ${said2(e.became)}.`;
+    return e.became === "" ? say2`${there}, and ${step2} deletes ${it}.` : say2`${there}, and ${step2} changes ${it} to ${said2(e.became)}.`;
   }
   const done = now >= e.view;
-  const does = e.became === "" ? say2`${step} ${done ? "deleted" : "deletes"} ${said2(e.was)}.` : e.was === "" ? say2`${step} ${done ? "added" : "adds"} ${said2(e.became)}.` : say2`${step} ${done ? "changed" : "changes"} ${said2(e.was)} to ${said2(e.became)}.`;
+  const does = e.became === "" ? say2`${step2} ${done ? "deleted" : "deletes"} ${said2(e.was)}.` : e.was === "" ? say2`${step2} ${done ? "added" : "adds"} ${said2(e.became)}.` : say2`${step2} ${done ? "changed" : "changes"} ${said2(e.was)} to ${said2(e.became)}.`;
   const several = many(done && e.became !== "" ? e.became : e.was);
   if (done && e.became === "") return say2`${does} ${several ? "They were" : "It was"} at ${bytesSaid(e.sent)} of the text you sent.`;
   return say2`${does} ${several ? "They are" : "It is"} at ${bytesSaid(editIn(doc2, e, now))} of this view, and ${several ? "were" : "was"} at ${bytesSaid(e.sent)} of the text you sent.`;
@@ -30956,12 +30960,12 @@ function pairStory(doc2) {
     const now = equalIn(doc2, k);
     const came6 = now.filter((i) => doc2.pairs[i].equalAt === k);
     const before2 = now.length - came6.length;
-    const step = code(doc2.names[k]);
+    const step2 = code(doc2.names[k]);
     const last4 = k === doc2.names.length - 1;
     const rest2 = n3 - now.length;
     const others = !last4 || !rest2 ? "" : now.length ? rest2 === 1 ? " The other pair stays different." : ` The other ${rest2} pairs stay different.` : "";
-    if (!came6.length) frames.push({ view: k, says: say2`The step ${step} makes no ${before2 ? "other " : ""}pair equal. It is still ${now.length} of ${n3}.${others}` });
-    else frames.push({ view: k, says: say2`The step ${step} makes ${came6.length}${before2 ? " more" : ""} ${came6.length === 1 ? "pair" : "pairs"} equal: ${bothSaid(came6.map((i) => doc2.pairs[i]))}. That makes ${now.length} of ${n3}.${others}` });
+    if (!came6.length) frames.push({ view: k, says: say2`The step ${step2} makes no ${before2 ? "other " : ""}pair equal. It is still ${now.length} of ${n3}.${others}` });
+    else frames.push({ view: k, says: say2`The step ${step2} makes ${came6.length}${before2 ? " more" : ""} ${came6.length === 1 ? "pair" : "pairs"} equal: ${bothSaid(came6.map((i) => doc2.pairs[i]))}. That makes ${now.length} of ${n3}.${others}` });
   }
   return frames;
 }
@@ -31227,6 +31231,115 @@ function figure17(doc2) {
   );
 }
 
+// demo/web/src/learn/runs/entities.ts
+init_esm();
+init_dom();
+init_turbo_analysis_pb();
+init_turbo_typed_annotations_pb();
+var RULES = "turbo-namefind:rule-entities";
+var OPEN3 = "turbo:gliner";
+var HEAD2 = "turbo-tagger:entities";
+function step(settings) {
+  switch (settings.one("method")) {
+    case "rules":
+      return RULES;
+    case "head":
+      return HEAD2;
+    case "open":
+      return OPEN3;
+    default:
+      throw new Error("Choose rules, head or open.");
+  }
+}
+function models11(settings, ctx) {
+  return (ctx.served?.bundles ?? []).filter((b) => b.headSteps.includes(step(settings))).map((b) => b.name);
+}
+function stretches(text, mentions) {
+  const ends2 = [.../* @__PURE__ */ new Set([0, text.length, ...mentions.flatMap((m) => [m.start, m.end])])].sort((a2, b) => a2 - b);
+  return ends2.slice(1).map((end2, i) => {
+    const start4 = ends2[i];
+    const annotations = mentions.flatMap(
+      (m, item2) => m.start <= start4 && end2 <= m.end ? [{ layer: "turbo:entities", instance: "", item: item2, label: m.kind, score: 0 }] : []
+    );
+    return { text: text.slice(start4, end2), annotations };
+  });
+}
+function entitySlots(segs) {
+  return new Map(legend(segs, /* @__PURE__ */ new Set()).map((s2) => [s2.name, colourSlot(s2.index)]));
+}
+var entities = recipe({
+  method: AnalysisService.method.analyzeDocumentProgressive,
+  off(settings, ctx) {
+    const which = step(settings);
+    if (!ctx.served || which === RULES) return "";
+    const want = settings.one("model");
+    const names3 = models11(settings, ctx);
+    if (want ? names3.includes(want) : names3.length) return "";
+    const needs3 = which === HEAD2 ? "an entity tagger" : "a GLiNER package after checking and accepting its terms";
+    return `Load ${needs3} for ${which} on the server. This lesson downloads nothing.`;
+  },
+  picks(settings, ctx) {
+    const picks = [{ kind: "lines", key: "text", label: "Text", values: settings.all("text"), whole: true }];
+    if (step(settings) === OPEN3) picks.push({ kind: "line", key: "labels", label: "Labels, separated by commas", value: settings.one("labels") ?? "" });
+    if (step(settings) !== RULES && !settings.one("model")) picks.push({ kind: "choice", key: "model", label: "Model", options: models11(settings, ctx).map((name) => ({ value: name, label: name })) });
+    return picks;
+  },
+  request(settings, ctx) {
+    const which = step(settings);
+    const model4 = which === RULES ? "" : settings.one("model") ?? models11(settings, ctx)[0];
+    const steps2 = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", ...which === OPEN3 ? ["turbo:subwords"] : [], which];
+    const labels2 = (settings.one("labels") ?? "").split(",").map((label) => label.trim());
+    if (which === OPEN3 && labels2.some((label) => !label)) throw new Error("Give a label on each side of a comma.");
+    const openSpan = which === OPEN3 ? { labels: labels2, threshold: 0.5 } : void 0;
+    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: steps2, model: model4, openSpan, typedResult: { offsets: 1 /* UTF16 */ } });
+  },
+  call: (request, ctx) => analyzed(request, ctx),
+  draw(box6, answer3, request) {
+    const typed2 = typedOf(answer3);
+    const text = typed2.rawText;
+    const mentions = annotationsOf(typed2, "turbo:entities").map((a2) => {
+      if (a2.value.case !== "entity") throw new Error("Expected an entity.");
+      const { start: start4, end: end2 } = spanOf(a2);
+      if (start4 >= end2 || end2 > text.length) throw new Error("An entity lies outside the text.");
+      const { kind, canonical } = a2.value.value;
+      return { start: start4, end: end2, text: text.slice(start4, end2), kind, canonical };
+    });
+    const source2 = request.model || RULES;
+    const count7 = mentions.length;
+    const note6 = el("p", { class: "turbo-note", text: count7 ? `${source2} found ${count7} ${count7 === 1 ? "mention" : "mentions"}.` : `${source2} found no mentions.` });
+    if (count7 > 100) throw new Error("This figure shows at most 100 mentions. Try a shorter text.");
+    if (!count7) {
+      box6.replaceChildren(note6, el("p", { class: "doc", text }));
+      return;
+    }
+    const segs = stretches(text, mentions);
+    box6.replaceChildren(note6, annotated(segs, /* @__PURE__ */ new Set(), true));
+    const list7 = foundList(segs);
+    if (list7) box6.append(list7);
+    const { entities: entities2, of: of2 } = gather(mentions);
+    if (entities2.length > 16) {
+      box6.append(el("p", { text: "More than 16 names. Try a shorter text to see the constellation." }));
+      return;
+    }
+    const sentences3 = annotationsOf(typed2, "turbo:sentences").map(spanOf);
+    const pairs3 = together(mentions, of2, sentences3);
+    const slots = entitySlots(segs);
+    const info = el("p", { class: "info", role: "status", text: "Focus a dot to read its name. A dotted line joins names in the same sentence." });
+    const listeners3 = [];
+    const chart = constellation(
+      { entities: entities2, mentions, edges: [], pairs: pairs3, slots, text, sentences: sentences3, chunks: [] },
+      info,
+      (i) => listeners3.forEach((fn) => fn(i)),
+      (fn) => listeners3.push(fn)
+    );
+    chart.tabIndex = 0;
+    chart.setAttribute("role", "group");
+    chart.setAttribute("aria-label", "Names in the same sentence");
+    const hint = el("p", { class: "entity-pan", text: "Scroll the picture sideways to see every name." });
+    box6.append(hint, el("div", { class: "figure" }, chart), info);
+  }
+});
+
 // demo/web/src/learn/runs/parse.ts
 init_dom();
 init_turbo_analysis_pb();
@@ -31385,20 +31498,20 @@ init_turbo_analysis_pb();
 init_turbo_typed_annotations_pb();
 var [PARSE, TAGS2] = ["turbo-tagger:dependencies", "turbo-tagger:pos"];
 var stepsOf3 = (tags) => ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", PARSE, ...tags ? [TAGS2] : []];
-var models11 = (ctx) => (ctx.served?.bundles ?? []).filter((b) => b.headSteps.includes(PARSE)).map((b) => ({ name: b.name, tags: b.headSteps.includes(TAGS2) }));
+var models12 = (ctx) => (ctx.served?.bundles ?? []).filter((b) => b.headSteps.includes(PARSE)).map((b) => ({ name: b.name, tags: b.headSteps.includes(TAGS2) }));
 function parserOff(settings, ctx) {
   if (!ctx.served) return "";
   const want = settings.one("model");
-  if (want && !models11(ctx).some((m) => m.name === want)) return `The server does not serve the model ${want}, or it is no parser. Load it in the workbench's Models tab.`;
+  if (want && !models12(ctx).some((m) => m.name === want)) return `The server does not serve the model ${want}, or it is no parser. Load it in the workbench's Models tab.`;
   return unmet({ kind: "step", name: PARSE }, ctx.served, null);
 }
 var parserPicks = (settings, ctx) => [
   { kind: "lines", key: "text", label: "The text, in English", values: settings.all("text"), whole: true },
-  ...settings.one("model") ? [] : [{ kind: "choice", key: "model", label: "Model", options: models11(ctx).map(({ name }) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) }]
+  ...settings.one("model") ? [] : [{ kind: "choice", key: "model", label: "Model", options: models12(ctx).map(({ name }) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) }]
 ];
 function parserRequest(settings, ctx) {
-  const model4 = settings.one("model") ?? models11(ctx)[0]?.name ?? "";
-  const tags = models11(ctx).some((m) => m.name === model4 && m.tags);
+  const model4 = settings.one("model") ?? models12(ctx)[0]?.name ?? "";
+  const tags = models12(ctx).some((m) => m.name === model4 && m.tags);
   return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: stepsOf3(tags), model: model4, typedResult: { view: 0, offsets: 1 /* UTF16 */ } });
 }
 function parsesOf(typed2) {
@@ -31525,11 +31638,11 @@ function columnOf(words4, widths, room, tagged) {
   const left = most(high) * REACH3 + 20;
   const long = words4.map((_, i) => widths.words[i] + 8 + widths.labels[i]);
   const indent = Math.max(8, Math.min(INDENT, ...words4.map((_, i) => deep[i] ? (room - 12 - NAME[1] - long[i]) / deep[i] : INDENT)));
-  const step = LINE2 + (tagged ? TAG : 0);
+  const step2 = LINE2 + (tagged ? TAG : 0);
   const line2 = { words: [], labels: [], arcs: [] };
   const tree3 = { words: [], labels: [], arcs: [] };
   words4.forEach((w, i) => {
-    const y = i * step + (LINE2 - WORD) / 2;
+    const y = i * step2 + (LINE2 - WORD) / 2;
     const middle = y + WORD / 2;
     const [flat, moved] = [left, 12 + deep[i] * indent];
     line2.words.push(at4(flat, y));
@@ -31542,14 +31655,14 @@ function columnOf(words4, widths, room, tagged) {
       tree3.arcs.push(straight(at4(0, middle), at4(moved - 4, middle)));
       return;
     }
-    const top = w.head * step + (LINE2 - WORD) / 2;
+    const top = w.head * step2 + (LINE2 - WORD) / 2;
     const [a2, b] = [top + WORD / 2 + port.from[i], middle + port.to[i]];
     const out = flat - 4 - high[i] * REACH3 / 0.75;
     line2.arcs.push([at4(flat - 4, a2), at4(out, a2), at4(out, b), at4(flat - 5, b)]);
     const stem = 12 + deep[w.head] * indent + 7;
     tree3.arcs.push([at4(stem, i > w.head ? top + WORD : top), at4(stem, middle), at4(stem, middle), at4(moved - 4, middle)]);
   });
-  return { row: false, gap: GAP3[0], width: room, height: words4.length * step, line: line2, tree: tree3 };
+  return { row: false, gap: GAP3[0], width: room, height: words4.length * step2, line: line2, tree: tree3 };
 }
 function straight(a2, b) {
   const part6 = (t) => at4(a2.x + (b.x - a2.x) * t, a2.y + (b.y - a2.y) * t);
@@ -31952,7 +32065,7 @@ function scoreReads({ risk, masked }) {
   if (masked) return [`The text scores ${which(risk)}. The new text scores ${which(masked.risk)}.`];
   return [`The score is ${which(risk)}. A score is ${listed2(LEVELS.map(([name, from2]) => `${name} from ${from2}`))}.`];
 }
-function stretches(doc2) {
+function stretches2(doc2) {
   const places = doc2.masked ? doc2.masked.edits : doc2.found.map((f, i) => ({ start: f.start, end: f.end, now: doc2.text.slice(f.start, f.end), found: [i] }));
   const out = [];
   let from2 = 0;
@@ -32027,7 +32140,7 @@ function marked(word, marks2) {
 var alike = ({ text, now }) => [...text].length === [...now].length;
 function piiText(doc2) {
   const rows5 = rowsOf6(doc2);
-  const all = stretches(doc2);
+  const all = stretches2(doc2);
   const frames = story14(doc2);
   const { masked } = doc2;
   const after2 = masked?.risk ?? doc2.risk;
@@ -32355,15 +32468,15 @@ var LOWEST = -128;
 var HIGHEST = 127;
 function dimensionOf(doc2, at7) {
   const [value, low, high, code2] = [doc2.values[at7], doc2.ranges.low[at7], doc2.ranges.high[at7], doc2.codes[at7]];
-  const step = stepOf(low, high);
+  const step2 = stepOf(low, high);
   const back = valueOf(code2, low, high);
   return {
     at: at7,
     value,
     low,
     high,
-    step,
-    index: Math.floor(Math.fround(Math.fround(value - low) / step)),
+    step: step2,
+    index: Math.floor(Math.fround(Math.fround(value - low) / step2)),
     code: code2,
     back,
     off: Math.abs(back - value),
@@ -32456,13 +32569,13 @@ function rulerMap(d, width) {
   const at7 = (v) => ((v - d.low) / d.step - first3) * w;
   const cells8 = [];
   for (let k = 0; k < CLOSE; k++) {
-    const step = first3 + k;
-    const kind = step < 0 ? "below" : step >= STEPS6 ? "above" : "step";
+    const step2 = first3 + k;
+    const kind = step2 < 0 ? "below" : step2 >= STEPS6 ? "above" : "step";
     const last4 = cells8[cells8.length - 1];
     if (kind !== "step" && last4?.kind === kind) last4.w += w;
-    else cells8.push({ x: k * w, w, code: kind === "below" ? -128 : kind === "above" ? 127 : step - 128, kind });
+    else cells8.push({ x: k * w, w, code: kind === "below" ? -128 : kind === "above" ? 127 : step2 - 128, kind });
   }
-  const edge2 = (step) => x(d.low + step * d.step);
+  const edge2 = (step2) => x(d.low + step2 * d.step);
   return {
     ...ends2,
     window: { from: edge2(Math.max(0, first3)), to: edge2(Math.min(STEPS6, first3 + CLOSE)) },
@@ -32933,7 +33046,7 @@ init_dom();
 init_open_inference_grpc_pb();
 
 // demo/web/src/viz/cat.ts
-var HEAD2 = [0.92, 0.78];
+var HEAD3 = [0.92, 0.78];
 var EAR = [
   [0.88, -0.14],
   [0.84, -1.06],
@@ -32988,7 +33101,7 @@ var TAIL_FROM = BODY + HAUNCH.x + HAUNCH.r;
 var TAIL_LEFT = Math.min(...TAIL.map((p) => p[0])) - TAIL_R;
 function at5(x, y) {
   const ax = Math.abs(x);
-  if (inEllipse(x, y, 0, 0, HEAD2[0], HEAD2[1]) || inTriangle(ax, y, EAR)) {
+  if (inEllipse(x, y, 0, 0, HEAD3[0], HEAD3[1]) || inTriangle(ax, y, EAR)) {
     const eye = Math.hypot((ax - EYE.x) / EYE.narrow, y - EYE.y);
     if (eye < EYE.r) {
       const pupil = Math.abs(ax - EYE.x) < 0.075 && eye < 0.19;
@@ -33260,7 +33373,7 @@ function figure21(doc2, candidates) {
   const slid = el("output", { text: String(taken) });
   const dial3 = el("label", { class: "rc-dial" }, "Candidates ", slider, slid);
   dial3.hidden = most2 < 2 * top;
-  const frames = STEPS.map((step) => ({ says: saysAt(doc2, search2, step, taken) }));
+  const frames = STEPS.map((step2) => ({ says: saysAt(doc2, search2, step2, taken) }));
   let grid = placeGrid(search2.order.float32.slice(0, top), n3);
   const recalls = el("table", { class: "turbo-matrix rc-table rc-recalls", "aria-labelledby": `${id}-recall` });
   const nearest3 = el("table", { class: "turbo-matrix rc-table rc-nearest", "aria-labelledby": `${id}-nearest` });
@@ -33274,13 +33387,13 @@ function figure21(doc2, candidates) {
   let at7 = 0;
   const draw2 = (frame2, ms2) => {
     at7 = frame2;
-    const step = STEPS[frame2];
-    const order = orderAt(search2, step, taken);
+    const step2 = STEPS[frame2];
+    const order = orderAt(search2, step2, taken);
     const places = placesIn(order.concat(search2.order.binary.slice(order.length)));
-    cat2.show(colouredAt(squares, step, taken), ms2);
+    cat2.show(colouredAt(squares, step2, taken), ms2);
     tabs.show(Math.min(frame2, 3));
-    list7.show(hitsAt(doc2, search2, step, taken), SCORED[step], ms2);
-    grid.show(search2.order.float32.slice(0, top).map((i) => places[i]), step === "candidates" || step === "rescored" ? taken : top, ms2);
+    list7.show(hitsAt(doc2, search2, step2, taken), SCORED[step2], ms2);
+    grid.show(search2.order.float32.slice(0, top).map((i) => places[i]), step2 === "candidates" || step2 === "rescored" ? taken : top, ms2);
   };
   const told2 = narrated(
     {
@@ -33317,7 +33430,7 @@ function figure21(doc2, candidates) {
     nearest3.replaceChildren(head2(["#", "sentence", "cosine", "place by int8", "bits that differ", "place by binary"]), el("tbody", {}, nearestEls));
   };
   const changed2 = (ms2) => {
-    STEPS.forEach((step, k) => frames[k] = { says: saysAt(doc2, search2, step, taken) });
+    STEPS.forEach((step2, k) => frames[k] = { says: saysAt(doc2, search2, step2, taken) });
     tabs.fill(board(doc2, search2, taken));
     fill2();
     recallWalk.rows(recallEls);
@@ -33850,7 +33963,7 @@ function solveFigure(doc2, s2) {
       if (ended) {
         const fresh2 = drawFinal();
         if (!wasEnded) steps2.push(...fresh2);
-        else fresh2.forEach((step) => step(1));
+        else fresh2.forEach((step2) => step2(1));
       } else {
         final.replaceChildren();
         rowName.textContent = "";
@@ -33858,7 +33971,7 @@ function solveFigure(doc2, s2) {
     }
     const grow = (t) => fillCells(f, part4(t, 0.72, 1), ended ? part4(t, 0.3, 0.6) : 0);
     steps2.push(grow);
-    moving = move(ms2, (t) => steps2.forEach((step) => step(t)), () => box6.isConnected);
+    moving = move(ms2, (t) => steps2.forEach((step2) => step2(t)), () => box6.isConnected);
     drawCursor();
     read();
   }
@@ -34832,7 +34945,7 @@ function timeline(run6, reduced) {
 var PROFILE2 = "default-v1";
 var CANCEL_AFTER = [2, 4, 6, 8];
 var DEADLINES = [1, 20, 50, 100, 200, 1e3];
-function models12(served2) {
+function models13(served2) {
   return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
 }
 var named9 = (v) => /^\d+$/.test(v) ? group(Number(v)) : v;
@@ -34863,7 +34976,7 @@ function endOf(e, cancelled2, stopped2, deadline) {
 var stream = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models12(ctx.served)];
+    const [want, served2] = [settings.one("model"), models13(ctx.served)];
     if (!ctx.served) return "";
     if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
     if (!served2.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
@@ -34873,7 +34986,7 @@ var stream = recipe({
   picks(settings, ctx) {
     const picks = [samplePick(sampleFile(settings))];
     if (!settings.one("model")) {
-      picks.push({ kind: "choice", key: "model", label: "Model", options: models12(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) });
+      picks.push({ kind: "choice", key: "model", label: "Model", options: models13(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) });
     }
     const after2 = settings.one("stop-after");
     if (after2 !== void 0) picks.push(choiceOf("stop-after", "Cancel", after2, CANCEL_AFTER, (v) => `after event ${named9(v)}`));
@@ -34884,7 +34997,7 @@ var stream = recipe({
   request(settings, ctx) {
     countOf2(settings, "stop-after");
     countOf2(settings, "deadline-ms");
-    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: sampleText(sampleFile(settings)), profile: PROFILE2, model: settings.one("model") ?? models12(ctx.served)[0] ?? "" });
+    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: sampleText(sampleFile(settings)), profile: PROFILE2, model: settings.one("model") ?? models13(ctx.served)[0] ?? "" });
   },
   call: (request, ctx) => analyzed(request, ctx),
   draw(box6, answer3) {
@@ -35297,7 +35410,7 @@ function watchRow(doc2) {
     const i = Number(at7.getAttribute("data-watch"));
     return i < last4 || root.classList.contains("tw-second") ? { copy: watches[i].copy, second: watches[i].second } : null;
   };
-  const step = (from2, key4) => {
+  const step2 = (from2, key4) => {
     const most2 = root.classList.contains("tw-second") ? last4 : last4 - 1;
     const here = from2 === null ? -1 : from2.second ? last4 : from2.copy;
     const go2 = (i) => {
@@ -35311,7 +35424,7 @@ function watchRow(doc2) {
     if (key4 === "Escape") return from2 ? null : void 0;
     return void 0;
   };
-  pictureWalk(root, under, step, (to2, by) => tell(to2, by));
+  pictureWalk(root, under, step2, (to2, by) => tell(to2, by));
   let greeted = false;
   return {
     root,
@@ -35843,14 +35956,14 @@ function tokenRows(doc2, f, label) {
 // demo/web/src/learn/runs/tokens.ts
 var SENTENCES = "turbo-sentdetect:rules";
 var PIECES = "turbo:subwords";
-function models13(served2) {
+function models14(served2) {
   return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
 }
 function modelOf(settings, ctx) {
-  return settings.one("model") ?? models13(ctx.served)[0] ?? "";
+  return settings.one("model") ?? models14(ctx.served)[0] ?? "";
 }
 function modelPick2(settings, ctx) {
-  const served2 = models13(ctx.served);
+  const served2 = models14(ctx.served);
   const own4 = settings.one("model");
   const order = own4 && served2.includes(own4) ? [own4, ...served2.filter((m) => m !== own4)] : served2;
   return { kind: "choice", key: "model", label: "Model", options: order.map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) };
@@ -35858,7 +35971,7 @@ function modelPick2(settings, ctx) {
 var tokens = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off(settings, ctx) {
-    const [want, served2] = [settings.one("model"), models13(ctx.served)];
+    const [want, served2] = [settings.one("model"), models14(ctx.served)];
     if (!ctx.served) return "";
     if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
     return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
@@ -36067,9 +36180,9 @@ function axisOf2({ copies }) {
   const reach2 = Math.min(most2, 2.5 * Math.max(...copies.map((c) => median(c.ms))));
   if (!(reach2 > 0)) return { end: 1, ticks: [0, 1] };
   const unit4 = 10 ** Math.floor(Math.log10(reach2 / 4));
-  const step = [1, 2, 5, 10].map((s2) => s2 * unit4).find((s2) => reach2 / s2 <= 5) ?? 10 * unit4;
-  const count7 = Math.ceil(reach2 / step - 1e-9);
-  return { end: count7 * step, ticks: Array.from({ length: count7 + 1 }, (_, i) => Number((i * step).toPrecision(6))) };
+  const step2 = [1, 2, 5, 10].map((s2) => s2 * unit4).find((s2) => reach2 / s2 <= 5) ?? 10 * unit4;
+  const count7 = Math.ceil(reach2 / step2 - 1e-9);
+  return { end: count7 * step2, ticks: Array.from({ length: count7 + 1 }, (_, i) => Number((i * step2).toPrecision(6))) };
 }
 function piled(at7) {
   const out = [];
@@ -36239,8 +36352,8 @@ function trainLanes(doc2) {
   const pile = () => rows5.forEach((r, i) => {
     const width = r.plot.clientWidth;
     const up = piled(copies[i].ms.map((ms2) => share5(ms2) * width / DOT));
-    const step2 = Math.min(DOT, (PILE - DOT) / 2 / Math.max(1, ...up.map(Math.abs)));
-    r.dots.forEach((d, k) => d.style.setProperty("--up", `${(up[k] * step2).toFixed(1)}px`));
+    const step3 = Math.min(DOT, (PILE - DOT) / 2 / Math.max(1, ...up.map(Math.abs)));
+    r.dots.forEach((d, k) => d.style.setProperty("--up", `${(up[k] * step3).toFixed(1)}px`));
   });
   const light = () => {
     const round = focus !== null && "round" in focus ? focus.round : null;
@@ -36336,7 +36449,7 @@ function trainLanes(doc2) {
     const round = hit === rows5[copy2].root && e instanceof MouseEvent ? nearest3(copy2, e) : null;
     return round === null ? { copy: copy2 } : { round };
   };
-  const step = (from2, key4) => {
+  const step2 = (from2, key4) => {
     if (!shown4()) return void 0;
     const last4 = shown4() - 1;
     const round = from2 !== null && "round" in from2 ? from2.round : null;
@@ -36350,7 +36463,7 @@ function trainLanes(doc2) {
     if (key4 === "Escape") return from2 ? null : void 0;
     return void 0;
   };
-  pictureWalk(root, under, step, (to2, by) => tell(to2, by));
+  pictureWalk(root, under, step2, (to2, by) => tell(to2, by));
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(pile).observe(line2);
   return {
     root,
@@ -36916,7 +37029,7 @@ function ledger(doc2, mentions) {
     });
     const longest = Math.max(0, ...flights.map((f) => f.delay), ...fresh2.map((m) => markDelay.get(m) ?? 0));
     const total = longest + TRAVEL_MS;
-    const step = (share5) => {
+    const step2 = (share5) => {
       const t = share5 * total;
       for (const f of flights) {
         const e = ease5(Math.min(1, Math.max(0, (t - f.delay) / TRAVEL_MS)));
@@ -36932,8 +37045,8 @@ function ledger(doc2, mentions) {
       for (const f of flights) place6(f.r, true);
       for (const m of fresh2) draw2(m, 1);
     };
-    step(0);
-    moving = move(total, step, () => root.isConnected, () => {
+    step2(0);
+    moving = move(total, step2, () => root.isConnected, () => {
       finish2();
       finish2 = () => {
       };
@@ -37171,25 +37284,25 @@ function changesOf(doc2) {
   doc2.marks.forEach((m, at7) => {
     if (m.kind === "equal") return;
     const [sent5, view] = [slice2(up, m.upper), slice2(low, m.lower)];
-    const step = Math.max(0, doc2.steps.findIndex((s2) => m.by.includes(s2.view)));
-    out.push({ at: at7, upper: m.upper, lower: m.lower, sent: sent5, view, kind: kindOf6(sent5, view, m.by.some((v) => folds.has(v))), step });
+    const step2 = Math.max(0, doc2.steps.findIndex((s2) => m.by.includes(s2.view)));
+    out.push({ at: at7, upper: m.upper, lower: m.lower, sent: sent5, view, kind: kindOf6(sent5, view, m.by.some((v) => folds.has(v))), step: step2 });
   });
   return out;
 }
 function kindsOf2(changes) {
   const out = [];
   const steps2 = [...new Set(changes.map((c) => c.step))].sort((a2, b) => a2 - b);
-  for (const step of steps2) for (const c of changes) if (c.step === step && !out.includes(c.kind)) out.push(c.kind);
+  for (const step2 of steps2) for (const c of changes) if (c.step === step2 && !out.includes(c.kind)) out.push(c.kind);
   return out;
 }
 var stepOf2 = (kind, changes) => Math.min(...changes.filter((c) => c.kind === kind).map((c) => c.step));
 var ORDINALS2 = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 var ordinal2 = (k) => ORDINALS2[k] ?? `number ${k + 1}`;
-function madeLater(doc2, step, total) {
-  if (step <= 0) return "";
-  const name = doc2.steps[step]?.annotator || doc2.steps[step]?.instance || "";
-  const from2 = step === 1 ? "the normalized copy" : `the copy the ${ordinal2(step - 1)} step made`;
-  return ` The ${ordinal2(step)} step${name ? `, ${name},` : ""} made ${total === 1 ? "it" : "them"} from ${from2}.`;
+function madeLater(doc2, step2, total) {
+  if (step2 <= 0) return "";
+  const name = doc2.steps[step2]?.annotator || doc2.steps[step2]?.instance || "";
+  const from2 = step2 === 1 ? "the normalized copy" : `the copy the ${ordinal2(step2 - 1)} step made`;
+  return ` The ${ordinal2(step2)} step${name ? `, ${name},` : ""} made ${total === 1 ? "it" : "them"} from ${from2}.`;
 }
 function bytesWords2(s2) {
   return `bytes ${s2.start} to ${s2.end}`;
@@ -37468,8 +37581,8 @@ function viewText(doc2, changes) {
     follow2 = requestAnimationFrame(tick2);
   };
   const setDelays = (list7, ms2) => {
-    const step = list7.length > 1 ? Math.min(STEP_MS, STAGGER_MS2 / (list7.length - 1)) : 0;
-    list7.forEach((m, k) => m.el.style.setProperty("--delay", `${Math.round(ms2 > 0 ? k * step : 0)}ms`));
+    const step2 = list7.length > 1 ? Math.min(STEP_MS, STAGGER_MS2 / (list7.length - 1)) : 0;
+    list7.forEach((m, k) => m.el.style.setProperty("--delay", `${Math.round(ms2 > 0 ? k * step2 : 0)}ms`));
   };
   const show4 = (next, ms2) => {
     const before2 = frame2;
@@ -37760,7 +37873,7 @@ function wordCard(host, options2 = {}) {
     }
     root2.append(links, rowGroups[1], rowGroups[0], ghosts);
     const lengths = joinLines.map((l) => Math.hypot(Number(l.getAttribute("x2")) - Number(l.getAttribute("x1")), y1 - y0));
-    const step = (t) => {
+    const step2 = (t) => {
       const arrive = kept5 ? 1 : part5(t, 0, 0.32);
       rowGroups[0].style.opacity = n(arrive);
       rowGroups[0].setAttribute("transform", `translate(0 ${n((1 - arrive) * -8)})`);
@@ -37793,7 +37906,7 @@ function wordCard(host, options2 = {}) {
       }
     };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    moving = move(animate && !reduced ? MOVE_MS27 : 0, step, () => root2.isConnected);
+    moving = move(animate && !reduced ? MOVE_MS27 : 0, step2, () => root2.isConnected);
   };
   new ResizeObserver(() => {
     if (Math.abs(widthNow() - drawnWidth) > 1) draw2(shown4?.doc ?? null, shown4?.focus ?? null, shown4?.part ?? "both", false);
@@ -38015,7 +38128,7 @@ function figure29(doc2, changes) {
 }
 
 // demo/web/src/learn/registry.ts
-var RUNS = { blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, quantize, recall: recall3, roundtrip, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views };
+var RUNS = { blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, quantize, recall: recall3, roundtrip, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views };
 var FIGURES = { "centroid-circle": circle };
 
 // demo/web/src/learn/boot.ts
@@ -38140,10 +38253,10 @@ async function start3() {
   tabs.forEach((b, i) => {
     b.addEventListener("click", () => go(b.dataset.tab ?? "embed"));
     b.addEventListener("keydown", (ev) => {
-      const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
-      if (!step) return;
+      const step2 = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+      if (!step2) return;
       ev.preventDefault();
-      const next = tabs[(i + step + tabs.length) % tabs.length];
+      const next = tabs[(i + step2 + tabs.length) % tabs.length];
       next.focus();
       go(next.dataset.tab ?? "embed");
     });

@@ -80,6 +80,10 @@ name = "lemmas"
 path = "../../manual/examples/lemmas.rs"
 
 [[example]]
+name = "entities"
+path = "../../manual/examples/entities.rs"
+
+[[example]]
 name = "parse"
 path = "../../manual/examples/parse.rs"
 

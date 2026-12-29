@@ -31,7 +31,7 @@
 
 # Understanding a document
 
-- [Named entities three ways]()
+- [Named entities three ways](entities/three-ways.md)
 - [Dependency parsing](syntax/dependency-parsing.md)
 - [Relations and the entity graph]()
 - [Find, score and mask PII](privacy/pii.md)
