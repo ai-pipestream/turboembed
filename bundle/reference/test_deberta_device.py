@@ -127,8 +127,13 @@ class DeviceTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             check(other, digest(other / "cpu.json"), output, "cpu", **self.held_out())
 
-    def npu(self, *, devices="NPU.0", built=npu.CompilerType.PLUGIN, blobs=(b"default", b"accurate")):
-        """A core whose NPU answers with the CPU's rows and records how it was asked to compile."""
+    def npu(self, *, devices="NPU.0", built=npu.CompilerType.PLUGIN, blob=None):
+        """A core whose NPU answers with the CPU's rows and records how it was asked to compile.
+
+        `blob` gives the bytes a compile exports for its options. Without one
+        the compiler builds another blob in accuracy mode, whatever the clock.
+        """
+        blob = blob or (lambda options: b"accurate" if hint.execution_mode in options else b"default")
         real = ov.Core()
         core = MagicMock(wraps=real)
         core.available_devices = ["CPU", "NPU.0"]
@@ -143,7 +148,7 @@ class DeviceTest(unittest.TestCase):
             model = MagicMock(side_effect=real.compile_model(graph, "CPU", F32))
             model.get_property.side_effect = lambda key: {
                 "EXECUTION_DEVICES": devices, npu.compiler_version: 34, npu.compiler_type: built}[key]
-            model.export_model.return_value = Blob(blobs[hint.execution_mode in options])
+            model.export_model.return_value = Blob(blob(options))
             return model
         core.compile_model.side_effect = compile_model
         return core, asked
@@ -175,15 +180,14 @@ class DeviceTest(unittest.TestCase):
                 self.assertNotEqual(report["default_mode_blob_sha256"], report["blob_sha256"])
                 self.assertEqual(report["inside"], 2)
 
-    def test_turbo_is_asked_of_the_measured_compile_and_recorded(self):
+    def test_turbo_is_asked_of_both_compared_compiles_and_recorded(self):
         report, asked = self.on_npu("plugin", turbo=True)
-        self.assertEqual([options.get(npu.turbo) for options in asked], [None, True])
+        self.assertEqual([options.get(npu.turbo) for options in asked], [True, True])
         self.assertIs(report["turbo"], True)
         plain, asked = self.on_npu("plugin")
         self.assertEqual([npu.turbo in options for options in asked], [False, False])
         self.assertNotIn("turbo", plain)
-        # The mode changes the clock and not the blob, and only an NPU has it.
-        self.assertEqual(plain["blob_sha256"], report["blob_sha256"])
+        # Only an NPU has the mode.
         output = self.output()
         with self.assertRaisesRegex(ValueError, "turbo is a mode of the NPU"):
             check(self.stream, digest(self.stream / "cpu.json"), output, "cpu", turbo=True)
@@ -206,7 +210,14 @@ class DeviceTest(unittest.TestCase):
 
     def test_a_compiler_that_ignores_the_marks_is_refused(self):
         with self.assertRaisesRegex(ValueError, "ignored the precision marks"):
-            self.on_npu("plugin", blobs=(b"same", b"same"))
+            self.on_npu("plugin", blob=lambda options: b"same")
+        self.assertEqual(self.report["status"], "failed")
+        self.assertNotIn("texts", self.report)
+
+    def test_a_blob_changed_by_turbo_does_not_hide_ignored_marks(self):
+        # This compiler writes the turbo request into its blob and does not read the marks.
+        with self.assertRaisesRegex(ValueError, "ignored the precision marks"):
+            self.on_npu("plugin", turbo=True, blob=lambda options: b"turbo" if npu.turbo in options else b"same")
         self.assertEqual(self.report["status"], "failed")
         self.assertNotIn("texts", self.report)
 

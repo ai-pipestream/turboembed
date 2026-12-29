@@ -55,7 +55,7 @@ def frames(encode, pieces, texts, label_sets, seq):
         for label in label_sets[turn % len(label_sets)]:
             prompted += [entity, *encode(label)]
         prompted.append(separator)
-        room = (seq >> turn % 3) - 1
+        room = (seq >> (turn % 3)) - 1
         words = WORD.findall(text)
         for word in words[len(words) // 4:]:
             word = encode(word)

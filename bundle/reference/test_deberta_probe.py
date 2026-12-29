@@ -16,6 +16,7 @@ from pathlib import Path
 import platform
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import openvino as ov
@@ -701,10 +702,10 @@ class StagedReplayTest(Export):
 class RunTest(Export):
     """`run` from the export to the verdict, on a recorded NPU host whose frames the CPU plugin runs."""
 
-    def run_probe(self, host):
+    def run_probe(self, host, layers_per_stage=None):
         report = {"cpu_sha256": self.sha}
         try:
-            run(host, self.root, report)
+            run(host, self.root, report, layers_per_stage)
         finally:
             self.report = report
         return report
@@ -770,6 +771,36 @@ class RunTest(Export):
         self.assertNotIn("cached", self.report)
         accurate = {**FRESH, "EXECUTION_MODE_HINT": hint.ExecutionMode.ACCURACY}
         self.assertEqual(host.loads, [("compile", "NPU", FRESH), ("compile", "NPU", accurate)])
+
+    def split(self, name):
+        """The export in two stages, its marked layer `name` in the first, marked there if `name` is given."""
+        first = first_stage()
+        if name is not None:
+            node = next(node for node in first.get_ordered_ops() if node.get_type_name() == "Add")
+            node.set_friendly_name(name)
+            first = save_marked(ov.Core(), first, [name], self.root / "stage.xml")
+        return patch("bundle.reference.deberta_probe.split_encoder", return_value=[first, last_stage()])
+
+    def test_marked_stages_compile_in_accuracy_mode(self):
+        name = self.mark()
+        host = MarkReadingHost(default_graph=graph(2, drifted))
+        with self.split(name) as split:
+            report = self.run_probe(host, layers_per_stage=1)
+        self.assertEqual(split.call_args.args[1], 1)
+        accurate = {**FRESH, "EXECUTION_MODE_HINT": hint.ExecutionMode.ACCURACY}
+        self.assertEqual(host.loads, [("compile", "NPU", FRESH)] * 2 + [("compile", "NPU", accurate)] * 2
+                         + [("import", "NPU", DRIVER)] * 2 + [("compile", "CPU", HOST_CPU)])
+        self.assertEqual(host.marks, [[name], []] * 2)
+        self.assertEqual((report["status"], report["default_mode"]["marked_stages"]), ("measured", [True, False]))
+
+    def test_a_split_that_loses_the_marks_is_refused(self):
+        # Its stages would run in F16 with nothing left to compare.
+        self.mark()
+        host = MarkReadingHost(default_graph=graph(2, drifted))
+        with self.split(None), self.assertRaisesRegex(ValueError, "the split stages lost precision marks"):
+            self.run_probe(host, layers_per_stage=1)
+        self.assertEqual(self.report["stage"], "split")
+        self.assertEqual(host.loads, [])
 
     def test_blob_on_another_device_than_the_fresh_compile(self):
         host = RecordedHost(imported={**IMPORTED_MODEL, "EXECUTION_DEVICES": "NPU.1"})

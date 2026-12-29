@@ -173,8 +173,8 @@ def compile_fresh(core, graph, mode=None):
     return core.compile_model(graph, "NPU", FRESH if mode is None else {**FRESH, hint.execution_mode: mode})
 
 
-def import_blob(core, blob, mode=None):
-    """A reimported blob. It keeps the mode it was compiled with, so `mode` is not passed on."""
+def import_blob(core, blob, _mode=None):
+    """A reimported blob. It keeps the mode it was compiled with, so `_mode` is not passed on."""
     return core.import_model(blob, "NPU", DRIVER)
 
 
@@ -253,6 +253,8 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
     if layers_per_stage is not None:
         report.update(stage="split", layers_per_stage=layers_per_stage)
         stages = split_encoder(candidate, layers_per_stage)
+        if {name for stage in stages for name in precise_layers(stage)} != set(precise_layers(candidate)):
+            raise ValueError("the split stages lost precision marks")
     del candidate
     default = None
     if marked:

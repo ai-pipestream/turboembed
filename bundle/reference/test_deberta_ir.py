@@ -13,7 +13,9 @@ from bundle.reference.deberta_ir import digest, export, metrics
 from bundle.reference.deberta_kernels import rebuild_kernels
 from bundle.reference.deberta_probe import read_export, measure
 from bundle.reference.deberta_relative_shift import relative_shift
+from bundle.reference.deberta_rows import precise_layers
 from bundle.reference.deberta_stages import StagedEncoder, finite_mask, split_encoder
+from bundle.reference.deberta_stream import save_marked
 
 BUNDLE = Path(__file__).resolve().parents[2] / "testdata/tiny-deberta-bundle"
 
@@ -73,6 +75,21 @@ class DebertaIrTest(unittest.TestCase):
                     metrics(expected, output[0, :len(expected)])
                 for receipt in receipts:
                     self.assertGreaterEqual(receipt["max_inference_ms"], 0)
+
+    def test_every_stage_keeps_its_marks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "s64"
+            export(BUNDLE, out, 64)
+            core = ov.Core()
+            graph, _ = read_export(core, out, digest(out / "cpu.json"), {})
+            # One layer of each encoder layer, and so of each stage.
+            names = [f"/encoder/layer.{layer}/attention/self/query_proj/MatMul" for layer in range(2)]
+            marked = save_marked(core, graph, names, Path(tmp) / "marked.xml")
+            for candidate in (marked, finite_mask(marked)):
+                self.assertEqual([precise_layers(stage) for stage in split_encoder(candidate, 1)],
+                                 [[name] for name in names])
+            # The split works on a copy.
+            self.assertEqual(sorted(precise_layers(marked)), names)
 
     def test_mask_survives_half_precision_and_preserves_reference(self):
         with tempfile.TemporaryDirectory() as tmp:

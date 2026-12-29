@@ -74,14 +74,14 @@ def on_npu(core, graph, compiler, report, turbo=False):
     marked = len(precise_layers(graph))
     if len(precise_layers(candidate)) != marked:
         raise ValueError("the masked copy lost its precision marks")
+    if turbo:
+        # Asked of both compiles below, so that the marks are the only difference between their blobs.
+        report["turbo"] = config[npu.turbo] = True
     default = None
     if marked:
         report.update(precise_layers=marked, execution_mode="ACCURACY")
         default = report["default_mode_blob_sha256"] = _blob(core.compile_model(candidate, "NPU", config))
         config[hint.execution_mode] = hint.ExecutionMode.ACCURACY
-    if turbo:
-        # Set on the measured compile alone: the default-mode blob above is only compared by digest.
-        report["turbo"] = config[npu.turbo] = True
     model, report["compile_ms"] = timed(lambda: core.compile_model(candidate, "NPU", config))
     devices = model.get_property("EXECUTION_DEVICES")
     devices = report["devices"] = [devices] if isinstance(devices, str) else list(devices)

@@ -824,8 +824,9 @@ compile time. A text outside the limits fails the run after the report
 is written. On the NPU it also refuses a blob built by the other
 compiler, any execution device but the one NPU, and a marked export
 whose accuracy-mode blob is the default-mode blob.
-`--turbo` asks the driver for the NPU's turbo mode for the measured
-compile, and the report records that it was asked.
+`--turbo` asks the driver for the NPU's turbo mode, for both of the
+compiles whose blobs are compared, and the report records that it was
+asked.
 
 The fourteen texts are the files of `bundle/reference/held_out/texts`,
 and `bundle/reference/held_out/gliner.frames` is what

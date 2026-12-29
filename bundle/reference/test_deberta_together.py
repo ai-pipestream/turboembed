@@ -137,7 +137,7 @@ class TogetherTest(unittest.TestCase):
         self.assertEqual([options[npu.compiler_type] for _, options in (plain, accurate)], [npu.CompilerType.PLUGIN] * 2)
         self.assertEqual([options.get(hint.execution_mode) for _, options in (plain, accurate)],
                          [None, hint.ExecutionMode.ACCURACY])
-        self.assertEqual([options.get(npu.turbo) for _, options in (plain, accurate)], [None, True])
+        self.assertEqual([options.get(npu.turbo) for _, options in (plain, accurate)], [True, True])
         lanes = report["lanes"]
         self.assertIs(lanes["npu"]["turbo"], True)
         self.assertEqual((lanes["npu"]["compiler"], lanes["npu"]["precise_layers"]), (str(npu.CompilerType.PLUGIN), 24))
