@@ -1256,7 +1256,8 @@ steps that check the generated code and the bundle. On a pull request
 and in the merge queue it runs when `demo/`, `turbo-web/`, `server/`,
 the manual (`manual/`, `turbo-manual/`, `examples/manual/`), the two
 test bundles, the recipes of the lessons' models (potion-base-8M and
-potion-multilingual-128M), `scripts/e2e-web.sh`,
+potion-multilingual-128M), `scripts/lesson-widths.sh` for
+snowflake-arctic-embed-m-v1.5, `scripts/e2e-web.sh`,
 `scripts/build-web.sh` or the workflow changed; the hourly run always
 runs it.
 

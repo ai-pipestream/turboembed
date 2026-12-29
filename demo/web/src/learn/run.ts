@@ -425,7 +425,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     onward = el("p", { class: "turbo-open" }, link, warning);
   }
   const controls = el("div", { class: "turbo-controls" }, picks, run, stop, status);
-  const lead = lessonLines > LEAD_LINES;
+  const lead = recipe.lead || lessonLines > LEAD_LINES;
   const live = el("div", { class: lead ? "turbo-live turbo-lead" : "turbo-live" }, lead ? [controls, ...boxes] : [...boxes, controls], off, answer, call, onward);
   block.querySelector(".turbo-live")?.remove();
   // The lesson's own words for the block stay above it while it is off;

@@ -274,10 +274,12 @@ are loaded (`ServerReady`). From the answers it does three things.
    measured it (or, for a block that makes many calls, how many there
    were and how long they took together), the answer as the block's
    recipe draws it, and "Show the call". A call that fails shows its
-   gRPC status and the server's message. A block whose boxes show more
-   than six rows of text has Run above them, so the button is on the
-   screen the block starts on; a line too long for the box counts as the
-   rows it wraps to. A box is as tall as the text it holds, up to twelve
+   gRPC status and the server's message. Run goes above the boxes when the
+   lesson starts with more than six rows of text. The page counts each
+   single-line input as one row and estimates one row per 90 characters
+   of each line in a text area, rounding up. A recipe can set `lead: true`
+   to put Run first on every screen, as the widths lesson does because
+   its passages wrap sooner on a phone. A box is as tall as the text it holds, up to twelve
    rows, also on a narrow page that wraps the text sooner. When an answer
    is drawn partly below the screen, the page scrolls just far enough to
    show it, and never past the answer's first line.
@@ -324,7 +326,7 @@ programs and their build targets differ.
 
 ### A run recipe
 
-A recipe has six members, and may have four more:
+A recipe has six members, and may have five more:
 
 | Member | What it answers |
 |---|---|
@@ -338,6 +340,7 @@ A recipe has six members, and may have four more:
 | `tab` (optional) | Which tab of the workbench takes the block further, and that tab's fields with what the block holds |
 | `ready` (optional) | Loads what the block's choices and its request are made of when that is not in its settings, such as a sample text the block names |
 | `watch` (optional) | For a block whose lesson is the call as it runs: makes the live call, draws while its messages arrive, and gives the line for the block's status when the call is over |
+| `lead` (optional) | Set to `true` to put Run above the boxes at every screen width, even for a short example |
 
 A box with a line for each value trims the lines and leaves blank ones
 out, as a lesson's settings do. A box that is one text is different:

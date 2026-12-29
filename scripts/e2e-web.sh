@@ -19,6 +19,8 @@
 # manual's lessons are written about, each under its model's name
 # (potion-base-8M, made as manual/start/first-call.md says, and
 # potion-multilingual-128M, made as manual/vectors/centroids.md says).
+# Include snowflake-arctic-embed-m-v1.5 with its query prompt and 256
+# declared as in manual/vectors/prompts-pooling-widths.md.
 # With it the lessons are also run on those models and held to what they
 # say; without it that check is skipped.
 # TURBO_MANUAL_MODELS_SERVER is the gRPC address of a running server that

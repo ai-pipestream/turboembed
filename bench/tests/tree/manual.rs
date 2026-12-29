@@ -261,14 +261,23 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
         made < workflow.find("bash scripts/e2e-web.sh").unwrap(),
         "the browser run starts before the bundles exist"
     );
+    // An imported checkpoint has its pins in the script that builds
+    // the bundle. The Potion recipes carry their own file digests.
+    let builder = |name: &str| {
+        if name == "snowflake-arctic-embed-m-v1.5" {
+            ("scripts/lesson-widths.sh".to_owned(), "bash scripts/lesson-widths.sh".to_owned())
+        } else {
+            (format!("bundle/recipes/potion/{name}.json"), format!("make minishlab/{name}"))
+        }
+    };
     for name in &served {
-        let make = format!("make minishlab/{name} .lessons/upstream/{name} .lessons/bundles/{name}");
-        assert!(workflow.contains(&make), "ci.yml does not make {name}, which a lesson test serves");
-        assert!(
-            workflow.contains(&format!("hashFiles('bundle/recipes/potion/{name}.json')")),
-            "the cache is not keyed by {name}'s recipe"
-        );
-        assert!(workspace().join(format!("bundle/recipes/potion/{name}.json")).is_file(), "{name} has no recipe");
+        let (recipe, command) = builder(name);
+        let make = format!("{command} .lessons/upstream/{name} .lessons/bundles/{name}");
+        let at =
+            workflow.find(&make).unwrap_or_else(|| panic!("ci.yml does not make {name}, which a lesson test serves"));
+        assert!(at < workflow.find("bash scripts/e2e-web.sh").unwrap(), "{name} is built after the tests");
+        assert!(workflow.contains(&format!("hashFiles('{recipe}')")), "the cache is not keyed by {name}'s recipe");
+        assert!(workspace().join(recipe).is_file(), "{name} has no recipe");
     }
     // A lesson, the renderer or a recipe that changes starts the browser run.
     let trigger =
@@ -282,7 +291,7 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
         );
     }
     for name in &served {
-        let recipe = format!("bundle/recipes/potion/{name}\\.json$");
+        let recipe = format!("{}$", builder(name).0.replace('.', "\\."));
         assert!(
             trigger.contains(&format!("|{recipe}|")),
             "a change to {name}'s recipe does not start the browser run:\n{trigger}"

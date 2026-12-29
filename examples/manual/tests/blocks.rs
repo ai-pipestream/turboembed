@@ -77,6 +77,9 @@ mod stream;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/values.rs"]
 mod values;
+#[allow(dead_code)]
+#[path = "../../../manual/examples/widths.rs"]
+mod widths;
 // Run against a server in `tests/filters.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/filters.rs"]
@@ -147,7 +150,7 @@ mod tiers;
 mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 33] = [
+const RUN: [&str; 34] = [
     "blocks",
     "centroids",
     "checks",
@@ -181,6 +184,7 @@ const RUN: [&str; 33] = [
     "trips",
     "values",
     "views",
+    "widths",
 ];
 
 fn root() -> PathBuf {
@@ -411,6 +415,7 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(offsets::SETTINGS.map(str::to_owned).to_vec(), listed("offsets"), "`run offsets` in manual/blocks.md");
     assert_eq!(tokens::SETTINGS.map(str::to_owned).to_vec(), listed("tokens"), "`run tokens` in manual/blocks.md");
     assert_eq!(stream::SETTINGS.map(str::to_owned).to_vec(), listed("stream"), "`run stream` in manual/blocks.md");
+    assert_eq!(widths::SETTINGS.map(str::to_owned).to_vec(), listed("widths"), "`run widths` in manual/blocks.md");
     assert_eq!(values::SETTINGS.map(str::to_owned).to_vec(), listed("values"), "`run values` in manual/blocks.md");
     assert_eq!(filters::SETTINGS.map(str::to_owned).to_vec(), listed("filters"), "`run filters` in manual/blocks.md");
     assert_eq!(graph::SETTINGS.map(str::to_owned).to_vec(), listed("graph"), "`run graph` in manual/blocks.md");
