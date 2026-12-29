@@ -7,7 +7,7 @@
 //! The label is the served name, so the label set is bounded by the
 //! served-models cap, and a model's series leave with its unload.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use super::expo::{Expo, Kind, escaped};
@@ -66,15 +66,20 @@ struct Series {
     rows: BatchHist,
     /// The calls joined in each batch the model's batcher formed.
     joined: BatchHist,
-    /// Whether the last forward pass of a call succeeded, `None` when none
-    /// ran since the server's own. No series: the server's own passes start
-    /// from it (`state/down.rs`).
+}
+
+/// Observations belong to one load. Calls and probes on an old load
+/// can still finish after a reload has swapped in its replacement.
+#[derive(Default)]
+struct Pass {
+    /// Whether the last forward pass of a call succeeded, or none since
+    /// the server's own pass (`state/down.rs`).
     last_pass: Option<bool>,
     /// When the last forward pass of a call ended.
     last_end: Option<Instant>,
 }
 
-impl Series {
+impl Pass {
     /// A call's forward pass ended, and succeeded or not.
     fn ended(&mut self, ok: bool) {
         self.last_pass = Some(ok);
@@ -85,10 +90,25 @@ impl Series {
 /// One served model's series.
 #[derive(Default)]
 pub(crate) struct ModelMetrics {
-    series: Mutex<Series>,
+    series: Arc<Mutex<Series>>,
+    pass: Mutex<Pass>,
 }
 
 impl ModelMetrics {
+    /// Keep cumulative measurements for the served name across a reload.
+    pub(crate) fn replacement(&self) -> Self {
+        Self { series: Arc::clone(&self.series), pass: Mutex::default() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shares_series_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.series, &other.series)
+    }
+
+    fn pass(&self) -> MutexGuard<'_, Pass> {
+        self.pass.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn with<R>(&self, f: impl FnOnce(&mut Series) -> R) -> R {
         f(&mut self.series.lock().unwrap_or_else(|e| e.into_inner()))
     }
@@ -123,12 +143,13 @@ impl ModelMetrics {
     /// or makes the session larger, so the call counts as one whose pass
     /// failed.
     pub(crate) fn released(&self, granted: Instant) {
-        self.with(|s| {
-            s.hold.observe(granted.elapsed().as_secs_f64());
-            if s.last_end.is_none_or(|end| end < granted) {
-                s.last_pass = Some(false);
+        {
+            let mut pass = self.pass();
+            if pass.last_end.is_none_or(|end| end < granted) {
+                pass.last_pass = Some(false);
             }
-        });
+        }
+        self.with(|s| s.hold.observe(granted.elapsed().as_secs_f64()));
     }
 
     /// The model's batcher formed a batch of `calls` calls
@@ -140,10 +161,10 @@ impl ModelMetrics {
     /// One forward pass over `rows` rows took `device` and succeeded or
     /// not.
     pub(crate) fn ran(&self, rows: usize, device: Duration, ok: bool) {
+        self.pass().ended(ok);
         self.with(|s| {
             s.device.observe(device.as_secs_f64());
             s.run_failures += u64::from(!ok);
-            s.ended(ok);
             if rows > 0 {
                 s.rows.observe(rows);
             }
@@ -153,18 +174,18 @@ impl ModelMetrics {
     /// A forward pass that the analysis library ran for a call, which no
     /// series times or counts, succeeded or not.
     pub(crate) fn encoder_ran(&self, ok: bool) {
-        self.with(|s| s.ended(ok));
+        self.pass().ended(ok);
     }
 
     /// Whether the last forward pass of a call succeeded, `None` when none
     /// ran since the server's own.
     pub(crate) fn last_pass(&self) -> Option<bool> {
-        self.with(|s| s.last_pass)
+        self.pass().last_pass
     }
 
     /// Forgets the last forward pass: the server's own one follows it.
     pub(crate) fn forget_last_pass(&self) {
-        self.with(|s| s.last_pass = None);
+        self.pass().last_pass = None;
     }
 }
 
@@ -172,13 +193,13 @@ impl ModelMetrics {
 /// waiting in its interactive and bulk lanes right now.
 pub(super) struct Scraped {
     pub(super) name: String,
-    series: std::sync::Arc<ModelMetrics>,
+    series: Arc<ModelMetrics>,
     waiting: (usize, usize),
 }
 
 impl Scraped {
-    pub(super) fn new(name: &str, series: &std::sync::Arc<ModelMetrics>, waiting: (usize, usize)) -> Self {
-        Self { name: name.to_owned(), series: std::sync::Arc::clone(series), waiting }
+    pub(super) fn new(name: &str, series: &Arc<ModelMetrics>, waiting: (usize, usize)) -> Self {
+        Self { name: name.to_owned(), series: Arc::clone(series), waiting }
     }
 }
 
@@ -296,8 +317,6 @@ pub(super) fn render(out: &mut Expo, scraped: &[Scraped], plain_rows: &BatchHist
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::super::expo::Format;
     use super::*;
 
