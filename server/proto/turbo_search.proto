@@ -393,7 +393,16 @@ message MatchedSpan
 message ChunkAttribution
 {
   repeated MatchedSpan matched_spans = 1;
+  // Sum of matched-span scores by source. Several spans can carry the
+  // same clause score. These totals need not add up to SearchHit.score.
   map<string, float> signal_scores = 2;
+
+  // Actual addends of a top-level JoinClause, keyed by zero-based child
+  // position. Only when query_ast is the sole query and there is no
+  // reranker. A nonmatching child is absent. Empty on older servers and
+  // for other query shapes. Score fusion uses each matching child's
+  // score. Reciprocal-rank fusion uses 1 / (k + rank), with ranks from 1.
+  map<uint32, double> join_contributions = 3;
 }
 
 message SearchHit

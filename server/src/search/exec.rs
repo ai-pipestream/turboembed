@@ -388,7 +388,15 @@ pub(crate) async fn run_search(
         drop(held);
         let ix = ix_lock.read().unwrap_or_else(|e| e.into_inner());
         apply_rerank_scores(&ix, &req.rerank_bundle, &mut ranked, &logits);
-        Ok(materialize_search_response(resolved_index, &ix, &req, ranked, analyzed_query_terms, extracted_filters))
+        Ok(materialize_search_response(
+            resolved_index,
+            &ix,
+            &req,
+            ranked,
+            analyzed_query_terms,
+            extracted_filters,
+            Default::default(),
+        ))
     })
     .await
     .map_err(|e| task_failed("search rerank", e))?
