@@ -438,6 +438,9 @@ guess, and the answer has the amounts and their sources only.
 
 ## Rates
 
+For daily imports, corrections and rollback, see
+[A local history of euro reference rates](rate-history.md).
+
 `EcbRates` loads the ECB's history CSV from a path or from bytes the
 caller supplies; nothing is downloaded:
 
