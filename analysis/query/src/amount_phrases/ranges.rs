@@ -13,8 +13,9 @@ use turbo_analysis::{Error, Span};
 use turbo_numeric::money::Decimal;
 use turbo_unicode::category::{GeneralCategory, general_category};
 
-use super::cues::{self, Join};
-use super::{AmountReader, gap_char, is_amount, mark_rough, owned_before};
+use super::cues::{self, Join, Says};
+use super::units::{shared_scale, with_unit_of};
+use super::{AmountReader, gap_char, is_amount, mark_rough, owned_before, same_unit};
 use crate::extract::is_number_word;
 use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::{convert_money_ecb, lookup_si_quantity};
@@ -124,7 +125,9 @@ impl AmountReader<'_> {
         }
         let mut lows = Vec::new();
         for text in with_unit_of(&self.src[number.range()], second_text) {
-            lows.extend(self.amount(&text)?);
+            // A tail that leaves out part of the unit (`miles` of `10
+            // nautical miles`) names another one.
+            lows.extend(self.amount(&text)?.filter(|low| same_unit(low, &second.payload)));
         }
         // Prefer a lower tail over a scaled tail that ties the upper end.
         let start = lows.iter().position(|low| !not_below(low, &second.payload)).unwrap_or(0);
@@ -167,9 +170,10 @@ impl AmountReader<'_> {
             if tail.is_empty() && !sure && joined.dash != Some(true) && !self.closes(number.end) {
                 continue;
             }
-            let Some(high) =
-                with_unit_of(text, first_text).into_iter().find_map(|t| self.amount(&t).transpose()).transpose()?
-            else {
+            // The second number can name the unit too (`10 m2-25 m2`).
+            let own = (!tail.is_empty()).then(|| text.to_owned());
+            let mut texts = own.into_iter().chain(with_unit_of(text, first_text));
+            let Some(high) = texts.find_map(|t| self.amount(&t).transpose()).transpose()? else {
                 continue;
             };
             // `$5-7k` is 5k to 7k: the scale and the rate behind the
@@ -296,10 +300,21 @@ impl AmountReader<'_> {
     /// word may stand between the two: `between about $5000 and $7000`.
     pub(super) fn opener(&self, join: &Join, at: u32) -> Option<u32> {
         [Some(at), self.rough_before(at)].into_iter().flatten().find_map(|at| {
-            let words = self.words_before(at, 2);
+            let words = self.words_before(at, 4);
+            // All of a longer phrase that names a first end: `starting at
+            // $10 up to $20`, `a partir de 10 hasta 25 kg`.
+            let strs: Vec<&str> = words.iter().map(|(_, w)| w.as_str()).collect();
+            if !join.sure
+                && let Some((n, Says::From)) = cues::before(&strs)
+                && n > 1
+            {
+                return Some(words[words.len() - n].0.start);
+            }
             // Dutch counts with an article here: `tussen de 10 en 25 kg`.
             let words = match words.as_slice() {
-                [(_, first), (_, article)] if first == "tussen" && article == "de" => &words[..1],
+                [before @ .., (_, first), (_, article)] if first == "tussen" && article == "de" => {
+                    &words[..=before.len()]
+                }
                 all => all,
             };
             let (span, word) = words.last()?;
@@ -447,52 +462,6 @@ fn end_group(text: &str) -> bool {
     digits == 3
 }
 
-/// `number` written with what stands around the number of `amount`: its
-/// sign or code in front, and from its unit words the longest tail first,
-/// so `10` of `10 to 25 million dollars` reads `10 million dollars` before
-/// `10 dollars`. A half after the unit is the amount's own (`10 dollars
-/// and a half`). An amount in two parts (`6 ft 2 in`) lends no unit.
-pub(super) fn with_unit_of(number: &str, amount: &str) -> Vec<String> {
-    let front = amount.find(char::is_numeric);
-    let front_text = front.map_or("", |at| &amount[..at]);
-    let rest = &amount[front.unwrap_or(0)..];
-    let digits = if front.is_some() { number_len(rest) } else { 0 };
-    let unit = without_half(&rest[digits..]);
-    if front_text.contains(is_dash) || unit.split(gap_char).any(|part| part.starts_with(char::is_numeric)) {
-        return Vec::new();
-    }
-    let mut tails: Vec<&str> = Vec::new();
-    if front.is_some() {
-        tails.push(&unit);
-    }
-    // Every later word boundary: past number words or a scale.
-    let mut at = 0;
-    while let Some(gap) = unit[at..].find(gap_char) {
-        at += gap;
-        tails.push(&unit[at..]);
-        at += unit[at..].len() - unit[at..].trim_start_matches(gap_char).len();
-    }
-    if !front_text.is_empty() {
-        tails.push("");
-    }
-    tails.dedup();
-    tails.into_iter().map(|tail| format!("{front_text}{number}{tail}")).collect()
-}
-
-/// The scale word of `second` that `first`, a sign and a bare number,
-/// leaves out: the `million` of `$5 to $10 million`.
-fn shared_scale<'a>(first: &str, second: &'a str) -> Option<&'a str> {
-    #[rustfmt::skip]
-    const SCALES: &[&str] = &[
-        "thousand", "million", "billion", "trillion", "millones", "duizend", "miljoen", "miljard", "millionen",
-        "milliarden", "millions", "milliards", "milioni", "miliardi",
-    ];
-    if !first.ends_with(char::is_numeric) {
-        return None;
-    }
-    second.split(gap_char).skip(1).find(|word| SCALES.contains(&super::normal(word).as_str()))
-}
-
 /// Whether amount `a` is as high as `b` or higher.
 fn not_below(a: &StructuredFilterPayload, b: &StructuredFilterPayload) -> bool {
     use StructuredFilterPayload::{Money, Quantity};
@@ -500,37 +469,6 @@ fn not_below(a: &StructuredFilterPayload, b: &StructuredFilterPayload) -> bool {
         (Money { raw: a, .. }, Money { raw: b, .. }) => ascending(&b.decimal_text, &a.decimal_text),
         (Quantity { si_plain_value: a, .. }, Quantity { si_plain_value: b, .. }) => ascending(b, a),
         _ => false,
-    }
-}
-
-/// The bytes of the number `text` starts with: its digits and marks, more
-/// digits in groups of three, and a fraction after a space (`3 1/2`).
-fn number_len(text: &str) -> usize {
-    let run = |s: &str| {
-        s.len() - s.trim_start_matches(|c: char| c.is_numeric() || matches!(c, '.' | ',' | '/' | '\u{2044}')).len()
-    };
-    let mut len = run(text);
-    loop {
-        let rest = &text[len..];
-        let next = rest.trim_start_matches(gap_char);
-        let part = &next[..run(next)];
-        let group = part.len() == 3 && part.bytes().all(|b| b.is_ascii_digit());
-        let fraction = part.contains(['/', '\u{2044}']) || part.starts_with(|c: char| !c.is_ascii_digit());
-        if next.len() == rest.len() || part.is_empty() || !(group || fraction) {
-            return len;
-        }
-        len = text.len() - next.len() + part.len();
-    }
-}
-
-/// `unit` with no half after it: ` dollars per hour` of ` dollars and a
-/// half per hour`.
-fn without_half(unit: &str) -> String {
-    const HALVES: &[&str] = &[" and a half", " and half", " y medio", " y media", " en een half", " en half"];
-    let lower = unit.to_ascii_lowercase();
-    match HALVES.iter().find_map(|half| Some((lower.find(half)?, half.len()))) {
-        Some((at, len)) => [&unit[..at], &unit[at + len..]].concat(),
-        None => unit.to_owned(),
     }
 }
 

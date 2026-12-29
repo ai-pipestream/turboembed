@@ -166,3 +166,69 @@ fn hyphenated_negations_before_from_and_rough_words_cancel_them() {
         ("nl", "niet-meer dan 25 kg", &[("niet-meer dan 25 kg", Lte, "25 kg")], ""),
     ]);
 }
+
+/// An end with no unit takes all of a unit of two words. With a part of it
+/// (`10 miles` of `10 nautical miles`) a range went up that goes down.
+#[test]
+fn a_unit_of_two_words_is_lent_whole() {
+    #[rustfmt::skip]
+    check(&[
+        ("en", "10 to 10 square kilometers", &[("10 to 10 square kilometers", Range, "10 km²..10 km²")], ""),
+        ("en", "1 to 1 square kilometer", &[("1 to 1 square kilometer", Range, "1 km²..1 km²")], ""),
+        ("en", "10 to 10 cubic kilometers", &[("10 to 10 cubic kilometers", Range, "10 km³..10 km³")], ""),
+        ("en", "10 to 10 square miles", &[("10 to 10 square miles", Range, "10 mi²..10 mi²")], ""),
+        ("nl", "10 tot 10 vierkante kilometer", &[("10 tot 10 vierkante kilometer", Range, "10 km²..10 km²")], ""),
+        ("en", "10 to 10 metric tons", &[("10 to 10 metric tons", Range, "10 t..10 t")], ""),
+        ("en", "ten to ten metric tons", &[("ten to ten metric tons", Range, "10 t..10 t")], ""),
+        ("en", "10 to 10 long tons", &[("10 to 10 long tons", Range, "10 long tn..10 long tn")], ""),
+        ("en", "10 to 10 nautical miles", &[("10 to 10 nautical miles", Range, "10 nmi..10 nmi")], ""),
+        ("en", "10.5 to 10 metric tons", &[("10 metric tons", Eq, "10 t")], "10.5"),
+        ("en", "11 to 10 nautical miles", &[("10 nautical miles", Eq, "10 nmi")], "11"),
+        ("en", "from 11 up to 10 nautical miles", &[("10 nautical miles", Eq, "10 nmi")], "11 up to"),
+        ("en", "eleven to ten nautical miles", &[("ten nautical miles", Eq, "10 nmi")], "eleven"),
+        ("en", "10 m2-25 m2", &[("10 m2-25 m2", Range, "10 m²..25 m²")], ""),
+        // Number and scale words are no part of the unit.
+        ("en", "five to ten nautical miles", &[("five to ten nautical miles", Range, "5 nmi..10 nmi")], ""),
+        ("en", "5 to 10 thousand metric tons", &[("5 to 10 thousand metric tons", Range, "5000 t..10000 t")], ""),
+        ("en", "1 to 1 million kg", &[("1 to 1 million kg", Range, "1 kg..1000000 kg")], ""),
+    ]);
+}
+
+/// The words behind the second end of a range that goes down count, as
+/// they do after `to` and `a`.
+#[test]
+fn a_rejected_range_keeps_the_words_behind_it() {
+    #[rustfmt::skip]
+    check(&[
+        ("es", "desde $7000 hasta $5000 más o menos", &[("$7000", Eq, "7000 USD"), ("$5000 más o menos", Eq, "~5000 USD")], ""),
+        ("es", "desde 25 hasta 10 kg más o menos", &[("10 kg más o menos", Eq, "~10 kg")], "25"),
+        ("en", "from $7000 up to $5000 or so", &[("$7000", Eq, "7000 USD"), ("$5000 or so", Eq, "~5000 USD")], "up to"),
+        ("nl", "van €7000 tot €5000 of zo", &[("€7000", Eq, "7000 EUR"), ("€5000 of zo", Eq, "~5000 EUR")], ""),
+        ("es", "desde $7000 hasta $5000 o menos", &[("$7000", Eq, "7000 USD"), ("$5000 o menos", Lte, "5000 USD")], ""),
+        ("en", "from $7000 up to $5000 or less", &[("$7000", Eq, "7000 USD"), ("$5000 or less", Lte, "5000 USD")], "up to"),
+        ("en", "from $7000 up to $5000 max", &[("$7000", Eq, "7000 USD"), ("$5000 max", Lte, "5000 USD")], "up to"),
+        ("es", "desde 25 hasta 10 kg como máximo", &[("10 kg como máximo", Lte, "10 kg")], "25"),
+        ("en", "from $7000 up to $5000+", &[("$7000", Eq, "7000 USD"), ("$5000+", Gte, "5000 USD")], "up to"),
+        ("es", "desde $7000 hasta $5000 o más", &[("$7000", Eq, "7000 USD"), ("$5000 o más", Gte, "5000 USD")], ""),
+        ("en", "iphone 15 up to $500 or so", &[("up to $500 or so", Lte, "~500 USD")], "iphone 15"),
+    ]);
+}
+
+/// Every phrase that names a first end opens a range, with all its words.
+#[test]
+fn a_range_takes_in_the_whole_opener() {
+    #[rustfmt::skip]
+    check(&[
+        ("de", "ab 25 bis 10 kg", &[("10 kg", Eq, "10 kg")], "ab 25"),
+        ("de", "ab 10 bis €20", &[("ab 10 bis €20", Range, "10 EUR..20 EUR")], ""),
+        ("de", "ab 10 kg bis 25 kg", &[("ab 10 kg bis 25 kg", Range, "10 kg..25 kg")], ""),
+        ("de", "ab 10-25 kg", &[("ab 10-25 kg", Range, "10 kg..25 kg")], ""),
+        ("de", "Laptop ab €500", &[("ab €500", Gte, "500 EUR")], "Laptop"),
+        ("en", "starting at $10 up to $20", &[("starting at $10 up to $20", Range, "10 USD..20 USD")], ""),
+        ("en", "starting from 10 to 25 kg", &[("starting from 10 to 25 kg", Range, "10 kg..25 kg")], ""),
+        ("es", "a partir de 10 hasta 25 kg", &[("a partir de 10 hasta 25 kg", Range, "10 kg..25 kg")], ""),
+        ("fr", "à partir de 10 à 25 kg", &[("à partir de 10 à 25 kg", Range, "10 kg..25 kg")], ""),
+        ("nl", "tussen de 10 en 25 kg", &[("tussen de 10 en 25 kg", Range, "10 kg..25 kg")], ""),
+        ("nl", "pakket tussen de 10 en 25 kg", &[("tussen de 10 en 25 kg", Range, "10 kg..25 kg")], "pakket"),
+    ]);
+}

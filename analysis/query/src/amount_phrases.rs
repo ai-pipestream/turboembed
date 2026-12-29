@@ -7,6 +7,7 @@
 
 mod cues;
 mod ranges;
+mod units;
 
 use turbo_analysis::{Error, Span};
 use turbo_grammar::engine::lexer::in_address;
@@ -36,10 +37,10 @@ pub(crate) fn read_amount_phrases(r: &AmountReader<'_>, filters: &mut Vec<Struct
     for i in 0..filters.len() {
         if is_amount(&filters[i].payload) {
             r.read_before(filters, i);
+            r.drop_rejected_joiner_bound(filters, i);
             r.read_behind(filters, i);
         }
     }
-    r.drop_rejected_joiner_bounds(filters);
     // A place in the words of a phrase (`Como` of `25 kg como máximo`) is
     // no place.
     let phrases: Vec<(Span, Span)> =
@@ -69,6 +70,16 @@ fn same_domain(a: &StructuredFilterPayload, b: &StructuredFilterPayload) -> bool
         (Quantity { si_base_unit: a, .. }, Quantity { si_base_unit: b, .. }) => a == b,
         _ => false,
     }
+}
+
+/// Whether both amounts are in one written unit and [`same_domain`].
+fn same_unit(a: &StructuredFilterPayload, b: &StructuredFilterPayload) -> bool {
+    use StructuredFilterPayload::Quantity;
+    let units_match = match (a, b) {
+        (Quantity { raw: a, .. }, Quantity { raw: b, .. }) => a.unit == b.unit,
+        _ => true,
+    };
+    units_match && same_domain(a, b)
 }
 
 /// Whether the filter owns its words, so no phrase of another amount may
@@ -287,47 +298,45 @@ impl AmountReader<'_> {
     /// unit reads `Eq` on its amount as `to` does (`desde $7000 hasta $5000`),
     /// not `Lte`. Bounds already held (`min €50`) and unrelated numbers or
     /// amounts (`iphone 15`, `$1000` before `up to 2 kg`) keep their `Lte`.
-    fn drop_rejected_joiner_bounds(&self, filters: &mut [StructuredFilterPlan]) {
-        for i in 0..filters.len() {
-            let f = &filters[i];
-            if f.comparison != QueryComparisonOp::Lte || !is_amount(&f.payload) {
-                continue;
+    /// The words behind amount `i` are read after this.
+    fn drop_rejected_joiner_bound(&self, filters: &mut [StructuredFilterPlan], i: usize) {
+        let f = &filters[i];
+        if f.comparison != QueryComparisonOp::Lte || !is_amount(&f.payload) {
+            return;
+        }
+        let amount_start = self.rough_before(f.value_span.start).unwrap_or(f.value_span.start);
+        let words = self.words_before(amount_start, 2);
+        let (join_start, join_end, join_word) = match words.as_slice() {
+            [.., (span, word)] if matches!(word.as_str(), "hasta" | "tot" | "bis") => {
+                (span.start, span.end, word.as_str())
             }
-            let amount_start = self.rough_before(f.value_span.start).unwrap_or(f.value_span.start);
-            let words = self.words_before(amount_start, 2);
-            let (join_start, join_end, join_word) = match words.as_slice() {
-                [.., (span, word)] if matches!(word.as_str(), "hasta" | "tot" | "bis") => {
-                    (span.start, span.end, word.as_str())
-                }
-                [up, (span, word)] if up.1 == "up" && word == "to" => (up.0.start, span.end, "to"),
-                _ => continue,
-            };
-            if !self.src[join_end as usize..amount_start as usize].chars().all(gap_char) {
-                continue;
+            [up, (span, word)] if up.1 == "up" && word == "to" => (up.0.start, span.end, "to"),
+            _ => return,
+        };
+        if !self.src[join_end as usize..amount_start as usize].chars().all(gap_char) {
+            return;
+        }
+        let prev_value = filters[..i].iter().filter(|g| is_value(&g.payload)).max_by_key(|g| g.span.end);
+        let adjacent = prev_value.filter(|g| self.src[g.span.end as usize..join_start as usize].chars().all(gap_char));
+        let ok = match adjacent {
+            Some(g) => g.comparison == QueryComparisonOp::Eq && same_domain(&g.payload, &f.payload),
+            None => {
+                let floor = prev_value.map_or(0, |g| g.span.end);
+                let head = self.src[..join_start as usize].trim_end_matches(gap_char);
+                let join = cues::join(join_word);
+                self.number_before(head.len() as u32).is_some_and(|n| {
+                    n.start >= floor
+                        && n.end as usize == head.len()
+                        && join.as_ref().is_some_and(|j| self.opener(j, n.start).is_some())
+                        && !units::with_unit_of(&self.src[n.range()], &self.src[f.value_span.range()]).is_empty()
+                })
             }
-            let prev_value = filters[..i].iter().filter(|g| is_value(&g.payload)).max_by_key(|g| g.span.end);
-            let adjacent =
-                prev_value.filter(|g| self.src[g.span.end as usize..join_start as usize].chars().all(gap_char));
-            let ok = match adjacent {
-                Some(g) => g.comparison == QueryComparisonOp::Eq && same_domain(&g.payload, &f.payload),
-                None => {
-                    let floor = prev_value.map_or(0, |g| g.span.end);
-                    let head = self.src[..join_start as usize].trim_end_matches(gap_char);
-                    let join = cues::join(join_word);
-                    self.number_before(head.len() as u32).is_some_and(|n| {
-                        n.start >= floor
-                            && n.end as usize == head.len()
-                            && join.as_ref().is_some_and(|j| self.opener(j, n.start).is_some())
-                            && !ranges::with_unit_of(&self.src[n.range()], &self.src[f.value_span.range()]).is_empty()
-                    })
-                }
-            };
-            if ok {
-                let f = &mut filters[i];
-                f.comparison = QueryComparisonOp::Eq;
-                f.span = Span::new(amount_start, f.value_span.end);
-                f.surface = self.src[f.span.range()].to_owned();
-            }
+        };
+        if ok {
+            let f = &mut filters[i];
+            f.comparison = QueryComparisonOp::Eq;
+            f.span = Span::new(amount_start, f.value_span.end);
+            f.surface = self.src[f.span.range()].to_owned();
         }
     }
 

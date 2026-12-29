@@ -215,7 +215,8 @@ pub(super) struct Join {
 
 pub(super) const DASH: Join = Join {
     openers: &[
-        "between", "from", "entre", "de", "desde", "tussen", "van", "vanaf", "zwischen", "von", "tra", "fra", "da",
+        "between", "from", "entre", "de", "desde", "tussen", "van", "vanaf", "zwischen", "von", "ab", "tra", "fra",
+        "da",
     ],
     alone: true,
     sure: false,
@@ -232,7 +233,7 @@ pub(super) fn join(word: &str) -> Option<Join> {
         "und" => (&["zwischen"], false, true),
         "hasta" => (&["desde", "de"], true, false),
         "tot" => (&["van", "vanaf"], true, false),
-        "bis" => (&["von"], true, false),
+        "bis" => (&["von", "ab"], true, false),
         "a" => (&["de", "desde", "entre", "da"], false, false),
         "à" => (&["de"], false, false),
         _ => return None,
