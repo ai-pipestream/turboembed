@@ -2292,10 +2292,10 @@ function base64Decode(base64Str) {
   return written3 == size2 ? bytes4 : bytes4.subarray(0, written3);
 }
 function setFromBase64(bytes4, base64Str) {
-  const table2 = getDecodeTable();
+  const table3 = getDecodeTable();
   let bytePos = 0, groupPos = 0, b, p = 0;
   for (let i = 0; i < base64Str.length; i++) {
-    b = table2[base64Str.charCodeAt(i)];
+    b = table3[base64Str.charCodeAt(i)];
     if (b === void 0) {
       switch (base64Str[i]) {
         // @ts-ignore TS7029: Fallthrough case in switch -- ignore instead of expect-error for compiler settings without noFallthroughCasesInSwitch: true
@@ -2341,31 +2341,31 @@ function base64Encode(bytes4, encoding = "std") {
   if (nativeToBase64) {
     return nativeToBase64.call(bytes4, toBase64OptionsMap[encoding]);
   }
-  const table2 = getEncodeTable(encoding);
+  const table3 = getEncodeTable(encoding);
   const pad2 = encoding == "std";
   let base64 = "", groupPos = 0, b, p = 0;
   for (let i = 0; i < bytes4.length; i++) {
     b = bytes4[i];
     switch (groupPos) {
       case 0:
-        base64 += table2[b >> 2];
+        base64 += table3[b >> 2];
         p = (b & 3) << 4;
         groupPos = 1;
         break;
       case 1:
-        base64 += table2[p | b >> 4];
+        base64 += table3[p | b >> 4];
         p = (b & 15) << 2;
         groupPos = 2;
         break;
       case 2:
-        base64 += table2[p | b >> 6];
-        base64 += table2[b & 63];
+        base64 += table3[p | b >> 6];
+        base64 += table3[b & 63];
         groupPos = 0;
         break;
     }
   }
   if (groupPos) {
-    base64 += table2[p];
+    base64 += table3[p];
     if (pad2) {
       base64 += "=";
       if (groupPos == 1)
@@ -8801,13 +8801,13 @@ init_turbo_typed_annotations_pb();
 
 // demo/web/src/tabs/analyze-models.ts
 function analyzeModels(served2, required) {
-  return served2.filter((model4) => {
-    if (model4.task === "TASK_OPEN_SPAN") return true;
-    if (model4.task !== "TASK_EMBED") return false;
-    if (!required.includes("TASK_EMBED")) return !!(model4.vocabulary?.stopwords || model4.vocabulary?.glossary);
-    if (required.includes("head.any") && !model4.headSteps.length) return false;
-    return !required.includes("embed.sparse") || model4.sparseEmbeddings !== false;
-  }).map((model4) => model4.name);
+  return served2.filter((model5) => {
+    if (model5.task === "TASK_OPEN_SPAN") return true;
+    if (model5.task !== "TASK_EMBED") return false;
+    if (!required.includes("TASK_EMBED")) return !!(model5.vocabulary?.stopwords || model5.vocabulary?.glossary);
+    if (required.includes("head.any") && !model5.headSteps.length) return false;
+    return !required.includes("embed.sparse") || model5.sparseEmbeddings !== false;
+  }).map((model5) => model5.name);
 }
 function analyzeFormats(formats, present) {
   if (!present) return formats;
@@ -8822,11 +8822,11 @@ var checked = () => Array.from($("ensemble-members").querySelectorAll("input:che
 function checkpoints(models15) {
   const unique2 = /* @__PURE__ */ new Map();
   const accelerated = (m) => Number((m.execution?.parts?.encoder?.backend ?? m.execution?.backend ?? 0 /* UNSPECIFIED */) > 1 /* CPU */);
-  for (const model4 of models15.filter((m) => m.task === "TASK_OPEN_SPAN")) {
-    const hash = model4.checkpointSha256;
+  for (const model5 of models15.filter((m) => m.task === "TASK_OPEN_SPAN")) {
+    const hash = model5.checkpointSha256;
     if (!hash) continue;
     const previous = unique2.get(hash);
-    if (!previous || accelerated(model4) > accelerated(previous) || accelerated(model4) === accelerated(previous) && model4.contextLimit > previous.contextLimit) unique2.set(hash, model4);
+    if (!previous || accelerated(model5) > accelerated(previous) || accelerated(model5) === accelerated(previous) && model5.contextLimit > previous.contextLimit) unique2.set(hash, model5);
   }
   return [...unique2.values()];
 }
@@ -8954,9 +8954,9 @@ function gather(mentions) {
   const entities2 = ordered3.map((members2, e) => {
     for (const i of members2) of2[i] = e;
     const first3 = mentions[members2[0]];
-    const counts3 = /* @__PURE__ */ new Map();
-    for (const i of members2) counts3.set(mentions[i].text, (counts3.get(mentions[i].text) ?? 0) + 1);
-    const common = [...counts3].sort((a2, b) => b[1] - a2[1])[0][0];
+    const counts4 = /* @__PURE__ */ new Map();
+    for (const i of members2) counts4.set(mentions[i].text, (counts4.get(mentions[i].text) ?? 0) + 1);
+    const common = [...counts4].sort((a2, b) => b[1] - a2[1])[0][0];
     return { name: first3.canonical || common, kind: first3.kind, mentions: members2 };
   });
   return { entities: entities2, of: of2 };
@@ -9518,8 +9518,8 @@ async function run() {
   say(note6, "Analyzing\u2026", "busy");
   try {
     if (!document.getElementById("analyze-text").value.trim()) throw new Error("Enter a document first.");
-    const model4 = select("analyze-model").value;
-    const open3 = openSpanModels.has(model4);
+    const model5 = select("analyze-model").value;
+    const open3 = openSpanModels.has(model5);
     const relationModel = open3 && relationModels.size ? select("analyze-relation-model").value : "";
     const labels3 = $("analyze-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
     const relationLabels = $("analyze-relation-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
@@ -9547,7 +9547,7 @@ async function run() {
       docId: "page",
       text: document.getElementById("analyze-text").value,
       profile: open3 ? "" : select("analyze-profile").value,
-      model: model4,
+      model: model5,
       relationModel,
       offsets: 1 /* UTF16 */,
       steps: pipelineSteps,
@@ -9768,9 +9768,9 @@ function init2() {
     groups();
   });
   $("ensemble-enable").addEventListener("change", () => {
-    const model4 = select("analyze-model");
-    if ($("ensemble-enable").checked && !openSpanModels.has(model4.value)) {
-      model4.value = checkpoints(served)[0]?.name ?? "";
+    const model5 = select("analyze-model");
+    if ($("ensemble-enable").checked && !openSpanModels.has(model5.value)) {
+      model5.value = checkpoints(served)[0]?.name ?? "";
     }
     groups();
   });
@@ -10269,7 +10269,7 @@ function simTable(labels3, sim, name = "Cosine similarity") {
     paint();
   });
   paint();
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "sim" },
     el("tr", {}, el("th", {}), labels3.map((_, j) => el("th", { text: `#${j + 1}` }))),
@@ -10282,7 +10282,7 @@ function simTable(labels3, sim, name = "Cosine similarity") {
     el("span", { class: "muted", text: "outlined: each row's best match" })
   );
   const rows6 = () => [["", ...labels3.map((l) => l.full)], ...sim.map((row3, i) => [labels3[i].full, ...row3.map((x) => x.toFixed(6))])];
-  return el("div", {}, scale2, table2, take(name, rows6));
+  return el("div", {}, scale2, table3, take(name, rows6));
 }
 
 // demo/web/src/short.ts
@@ -11000,11 +11000,11 @@ function show(r) {
   );
   const relationLayer = r.layers.find((l) => l.id === "turbo:relations" && l.status === 1 /* OK */ && indexesEntities(l, layer3));
   const provenance2 = relationLayer && r.provenance.find((p) => p.layer === relationLayer.id && p.instance === relationLayer.instance);
-  const model4 = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
+  const model5 = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
   const votes = comparison(r);
   box3().replaceChildren(
     el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(sure, "mention")} in ${nameOf(layer3)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}${left ? ` ${count(left, "name is", "names are")} not drawn, with a score below ${PLACE_SCORE.toFixed(2)}: doubtful places, and organisations and persons around a place. The layer's own table has each with its score.` : ""}` }),
-    ...model4?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model4.bundle.id}${model4.execution?.device ? " \xB7 " + model4.execution.device + " encoder" : ""}` })] : [],
+    ...model5?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model5.bundle.id}${model5.execution?.device ? " \xB7 " + model5.execution.device + " encoder" : ""}` })] : [],
     el("h3", { text: "Entity constellation" }),
     el("div", { class: "figure" }, constellation(seen2, info, light, onLight), legend2),
     ...votes ? [votes] : [],
@@ -12117,6 +12117,7 @@ function river(m, link2) {
     const thick = y(edges[t].lo[widest]) - y(edges[t].hi[widest]);
     if (thick >= 14 && m.chunks[widest]) {
       const c = m.chunks[widest];
+      if (x(c.end) - x(c.start) < 14 * [...term].length + 6) return p;
       svg.append(s("text", { x: n(x((c.start + c.end) / 2)), y: n((y(edges[t].lo[widest]) + y(edges[t].hi[widest])) / 2 + 4), class: "stream-name", "text-anchor": "middle" }, term));
     }
     return p;
@@ -12305,7 +12306,7 @@ function show2(r, text) {
   const cosines = new Map((r.projection?.points ?? []).map((q2) => [q2.item, q2.adjacentCosine]));
   const parts3 = [];
   if (chunks.some((c) => !c.empty)) {
-    const model4 = r.projection?.model;
+    const model5 = r.projection?.model;
     const toQuery = spot ? chunks.map((c) => c.empty ? void 0 : spot.byItem.get(c.item)) : [];
     const close = nearest(toQuery, Math.min(CLOSEST, Math.max(1, Math.floor(toQuery.filter((c) => c !== void 0).length / 2))));
     const reader = chunkText(
@@ -12321,7 +12322,7 @@ function show2(r, text) {
     follow(reader, link2);
     parts3.push(
       el("h3", { text: "Meaning map" }),
-      el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model4 ? `${model4.id}@${model4.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
+      el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model5 ? `${model5.id}@${model5.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
       el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named11[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
     );
     if (spot && close.length) {
@@ -12650,8 +12651,8 @@ async function createIndex(ev) {
   const note6 = $("search-create-note");
   const name = input("search-create-name").value.trim();
   const bundle = caps?.bundles.find((b) => b.name === select2("search-create-bundle").value);
-  const model4 = bundle?.model;
-  if (!name || !bundle || !model4) {
+  const model5 = bundle?.model;
+  if (!name || !bundle || !model5) {
     say(note6, "Name the index and pick an embedding bundle.", "error");
     return;
   }
@@ -12660,7 +12661,7 @@ async function createIndex(ev) {
       await search.createIndex({
         spec: {
           indexName: name,
-          space: { model: { id: model4.id, revision: model4.revision, sha256: model4.sha256 }, dim: bundle.widths[0] ?? 0, normalization: 1 /* UNIT */ },
+          space: { model: { id: model5.id, revision: model5.revision, sha256: model5.sha256 }, dim: bundle.widths[0] ?? 0, normalization: 1 /* UNIT */ },
           metric: 0 /* COSINE */,
           storage: 0 /* FLAT_F32 */,
           embedBundle: bundle.name,
@@ -12843,46 +12844,46 @@ function role(bundle, r) {
   const b = caps2?.bundles.find((x) => x.name === bundle);
   return b?.roles.includes(r) ? { prompt_role: param2({ case: "stringParam", value: r }) } : {};
 }
-async function embed(model4, query, passages) {
+async function embed(model5, query, passages) {
   const out = $("sem-sim");
-  const q2 = await inference.modelInfer({ modelName: model4, parameters: role(model4, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
-  const p = await inference.modelInfer({ modelName: model4, parameters: role(model4, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
+  const q2 = await inference.modelInfer({ modelName: model5, parameters: role(model5, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
+  const p = await inference.modelInfer({ modelName: model5, parameters: role(model5, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
   const qv = vectorsOf(q2, 1)[0];
   const pv = vectorsOf(p, passages.length);
   const sim = matrix(pv);
   const k = Math.max(1, parseInt(input("sem-k").value, 10) || 3);
   const near = pv.map((v, i) => ({ i, s: cosine(qv, v) })).sort((a2, b) => b.s - a2.s);
   out.replaceChildren(
-    el("h3", { text: `Nearest neighbours (${model4})` }),
+    el("h3", { text: `Nearest neighbours (${model5})` }),
     table(["rank", "passage", "cosine"], near.slice(0, k).map((n3, r) => [String(r + 1), el("span", { class: "quote", title: passages[n3.i], text: `#${n3.i + 1} ${short(passages[n3.i], 60)}` }), n3.s.toFixed(4)])),
-    take(`Nearest neighbours ${model4}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n3, r) => [String(r + 1), String(n3.i + 1), passages[n3.i], n3.s.toFixed(6)])]),
+    take(`Nearest neighbours ${model5}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n3, r) => [String(r + 1), String(n3.i + 1), passages[n3.i], n3.s.toFixed(6)])]),
     el("h3", { text: "Passage similarity" }),
-    simTable(passages.map((t) => ({ short: short(t, 22), full: t })), sim, `Passage similarity ${model4}`)
+    simTable(passages.map((t) => ({ short: short(t, 22), full: t })), sim, `Passage similarity ${model5}`)
   );
 }
-async function rerank(model4, query, passages) {
-  const meta = await inference.modelMetadata({ name: model4 });
+async function rerank(model5, query, passages) {
+  const meta = await inference.modelMetadata({ name: model5 });
   const limits2 = ["model_info.max_batch", "session_info.max_batch"].map((k) => parseInt(meta.properties[k] ?? "", 10)).filter((n3) => n3 > 0);
   const batch = limits2.length ? Math.min(...limits2) : passages.length;
   const logits = [];
   for (let at7 = 0; at7 < passages.length; at7 += batch) {
     const part6 = passages.slice(at7, at7 + batch);
-    const r = await inference.modelInfer({ modelName: model4, inputs: [texts("query", [query]), texts("passages", part6)] });
+    const r = await inference.modelInfer({ modelName: model5, inputs: [texts("query", [query]), texts("passages", part6)] });
     const { dv } = output(r, "scores");
     part6.forEach((_, i) => logits.push(dv.getFloat32(i * 4, true)));
   }
   const scored2 = logits.map((s2, i) => ({ i, s: s2 })).sort((a2, b) => b.s - a2.s);
   $("sem-rerank-out").replaceChildren(
-    el("h3", { text: `Reranked (${model4})` }),
+    el("h3", { text: `Reranked (${model5})` }),
     el("p", { class: "muted", text: "Relevance logits from the cross-encoder, one per (query, passage) pair; higher is more relevant." }),
     table(["rank", "passage", "logit", "sigmoid"], scored2.map((x, r) => [String(r + 1), el("span", { class: "quote", title: passages[x.i], text: `#${x.i + 1} ${short(passages[x.i], 60)}` }), x.s.toFixed(4), (1 / (1 + Math.exp(-x.s))).toFixed(4)])),
-    take(`Reranked ${model4}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored2.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
+    take(`Reranked ${model5}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored2.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
   );
 }
-async function answer2(model4, question, context2) {
+async function answer2(model5, question, context2) {
   const topK = Math.max(1, parseInt(input("sem-topk").value, 10) || 3);
   const r = await inference.modelInfer({
-    modelName: model4,
+    modelName: model5,
     parameters: { top_k: param2({ case: "int64Param", value: BigInt(topK) }) },
     inputs: [texts("question", [question]), texts("context", [context2])]
   });
@@ -12900,7 +12901,7 @@ async function answer2(model4, question, context2) {
   const abstained = p.abstained?.parameterChoice.case === "boolParam" && p.abstained.parameterChoice.value;
   const nullP = p.null_probability?.parameterChoice.case === "doubleParam" ? p.null_probability.parameterChoice.value : NaN;
   $("sem-qa-out").replaceChildren(
-    el("h3", { text: `Answers (${model4})` }),
+    el("h3", { text: `Answers (${model5})` }),
     el("p", { class: abstained ? "error" : "muted", text: `${abstained ? "The model abstains: no answer clears the null score." : "Spans in the passages, as UTF-8 byte offsets."}${Number.isNaN(nullP) ? "" : ` No-answer probability ${nullP.toFixed(4)}.`}` }),
     rows6.length ? table(["#", "answer", "bytes", "score", "probability"], rows6) : el("p", { class: "muted", text: "No span." })
   );
@@ -14444,13 +14445,13 @@ var circle = (box6, settings) => {
   const button = (text) => el("button", { type: "button", text });
   const [close, round, apart3, add2, remove2, back] = ["Close together", "All the way round", "Opposite", "Add a point", "Remove a point", "The lesson's own"].map(button);
   const body2 = el("tbody");
-  const table2 = el("table", { class: "turbo-matrix turbo-circle-table" }, el("caption", { text: "Each point, their average and the centroid: angles in degrees" }), el("thead", {}, el("tr", {}, ["", "angle", "x", "y", "length"].map((h) => el("th", { scope: "col", text: h })))), body2);
+  const table3 = el("table", { class: "turbo-matrix turbo-circle-table" }, el("caption", { text: "Each point, their average and the centroid: angles in degrees" }), el("thead", {}, el("tr", {}, ["", "angle", "x", "y", "length"].map((h) => el("th", { scope: "col", text: h })))), body2);
   box6.append(
     el(
       "div",
       { class: "turbo-circle-figure" },
       el("div", { class: "turbo-stage" }, says2, el("div", { class: "turbo-circle" }, svg), el("div", { class: "turbo-controls turbo-circle-buttons" }, close, round, apart3, add2, remove2, back)),
-      el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The points and their average, as numbers" }, table2)
+      el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The points and their average, as numbers" }, table3)
     )
   );
   const nodes = [];
@@ -15589,10 +15590,10 @@ var recall2 = (of2, top) => (Math.round(100 * of2.reduce((a2, b) => a2 + b, 0) /
 function recallRows(doc2, candidates) {
   const top = topOf(doc2);
   const steps3 = ["int8", "binary", "rescored"];
-  const counts3 = doc2.searches.map((s2) => steps3.map((step2) => found2(doc2, s2, step2, candidates)));
+  const counts4 = doc2.searches.map((s2) => steps3.map((step2) => found2(doc2, s2, step2, candidates)));
   return {
-    rows: doc2.searches.map((s2, k) => [s2.query, ...counts3[k].map((n3) => recall2([n3], top))]),
-    average: counts3.length > 1 ? ["average", ...steps3.map((_, j) => recall2(counts3.map((c) => c[j]), top))] : null
+    rows: doc2.searches.map((s2, k) => [s2.query, ...counts4[k].map((n3) => recall2([n3], top))]),
+    average: counts4.length > 1 ? ["average", ...steps3.map((_, j) => recall2(counts4.map((c) => c[j]), top))] : null
   };
 }
 function nearestRows(doc2, s2) {
@@ -15610,10 +15611,10 @@ function readsAt(doc2, s2, i) {
   const place6 = (n3) => `place ${grouped(n3)}`;
   return say2`${start(doc2.sentences[i])} Its cosine is ${s2.scores.float32[i].toFixed(3)}, ${place6(s2.place.float32[i])} by float32. By int8 it is ${s2.scores.int8[i].toFixed(3)}, ${place6(s2.place.int8[i])}. ${s2.scores.binary[i]} of ${doc2.dim} bits differ, ${place6(s2.place.binary[i])} by binary.`;
 }
-function note5(doc2, model4, where2) {
+function note5(doc2, model5, where2) {
   const queries = doc2.searches.length;
   const ranges = doc2.calibrated >= doc2.sentences.length ? "all the sentences" : sentences(doc2.calibrated);
-  return `${doc2.title} and ${queries} ${queries === 1 ? "query" : "queries"}, as vectors of ${doc2.dim} dimensions from ${model4}${where2 ? ` on ${where2}` : ""}. The int8 ranges come from ${ranges}.${doc2.sentences.length <= TOP ? " The whole text fits in the result list. Recall does not measure the order." : ""}`;
+  return `${doc2.title} and ${queries} ${queries === 1 ? "query" : "queries"}, as vectors of ${doc2.dim} dimensions from ${model5}${where2 ? ` on ${where2}` : ""}. The int8 ranges come from ${ranges}.${doc2.sentences.length <= TOP ? " The whole text fits in the result list. Recall does not measure the order." : ""}`;
 }
 
 // demo/web/src/viz/streamstory.ts
@@ -17106,8 +17107,8 @@ function figure2(page2) {
       el("td", { text })
     );
   });
-  const table2 = el("table", { class: "turbo-matrix pl-rows", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
-  const tableBox = el("div", { class: "turbo-scroll pl-scroll", tabindex: "0", role: "group", "aria-label": "The blocks, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix pl-rows", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
+  const tableBox = el("div", { class: "turbo-scroll pl-scroll", tabindex: "0", role: "group", "aria-label": "The blocks, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -18234,7 +18235,7 @@ function figure3(p) {
     el("span", {}, el("i", { class: "turbo-swatch big" }), "a new sentence"),
     el("span", {}, el("i", { class: "turbo-swatch hollow" }), "below the threshold")
   );
-  const scroll2 = (label, table2) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table2);
+  const scroll2 = (label, table3) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table3);
   const textsBox = scroll2("The new sentences and their labels", texts3);
   rowWalk(
     textsBox,
@@ -18523,16 +18524,16 @@ function story2(checks2) {
   return frames;
 }
 function markReads(c, at7) {
-  const { written: written3, counts: counts3, twice } = c.marks[at7];
+  const { written: written3, counts: counts4, twice } = c.marks[at7];
   const its = c.steps.filter((s2) => s2.mark === at7);
   const after2 = its.length ? its[its.length - 1].value : 0;
   if (c.kind === "card") {
     const right = c.marks.length - at7;
-    if (right === 1) return say2`${quoted2(written3)} is the check digit. It takes the sum from ${after2 - Number(counts3)} to ${after2}.`;
-    const adds = twice === void 0 ? `adds ${counts3}` : twice > 9 ? `counts double, ${twice}, which is 1 + ${twice - 10} = ${counts3}` : `counts double, ${twice}`;
+    if (right === 1) return say2`${quoted2(written3)} is the check digit. It takes the sum from ${after2 - Number(counts4)} to ${after2}.`;
+    const adds = twice === void 0 ? `adds ${counts4}` : twice > 9 ? `counts double, ${twice}, which is 1 + ${twice - 10} = ${counts4}` : `counts double, ${twice}`;
     return say2`${quoted2(written3)} is digit ${right} from the right and ${adds}. The sum so far is ${after2}.`;
   }
-  if (c.kind === "iban") return say2`${quoted2(written3)}${/\d/.test(written3) ? "" : ` stands for ${counts3}`}: after it, ${after2} is left.`;
+  if (c.kind === "iban") return say2`${quoted2(written3)}${/\d/.test(written3) ? "" : ` stands for ${counts4}`}: after it, ${after2} is left.`;
   if (at7 < 8) return say2`${quoted2(written3)}: after it, ${after2} is left.`;
   return say2`${quoted2(written3)} is the letter at ${c.wants} on the dial, and ${c.ends} is what the division leaves.`;
 }
@@ -18895,8 +18896,8 @@ var mark = (ok) => s("svg", { class: "cd-sign", viewBox: "0 0 16 16", "aria-hidd
 function rowOf(text, check3, num2, from2) {
   const tiles = check3.marks.map((m, i) => {
     const twice = m.twice === void 0 ? null : el("i", { class: "cd-times", text: "\xD72" });
-    const counts3 = el("b", { class: "cd-counts" }, (m.twice ?? 0) > 9 ? el("span", { class: "cd-long", text: String(m.twice) }) : null, el("span", { class: "cd-short", text: m.counts }));
-    return el("span", { class: `cd-mark${twice ? " cd-double" : ""}${/\d/.test(m.written) ? "" : " cd-letter"}`, "data-mark": String(i) }, el("b", { class: "cd-written", text: m.written }), twice, counts3);
+    const counts4 = el("b", { class: "cd-counts" }, (m.twice ?? 0) > 9 ? el("span", { class: "cd-long", text: String(m.twice) }) : null, el("span", { class: "cd-short", text: m.counts }));
+    return el("span", { class: `cd-mark${twice ? " cd-double" : ""}${/\d/.test(m.written) ? "" : " cd-letter"}`, "data-mark": String(i) }, el("b", { class: "cd-written", text: m.written }), twice, counts4);
   });
   const groups4 = Array.from({ length: Math.max(...check3.marks.map((m) => m.group)) + 1 }, (_, g) => el("span", { class: "cd-group" }, tiles.filter((_t, i) => check3.marks[i].group === g)));
   const told2 = el("p", { class: "cd-told", "data-end": check3.found ? "right" : "wrong" }, mark(check3.found), el("span", {}, worded(toldOf(check3))));
@@ -18976,10 +18977,10 @@ function checkDial(text, checks2) {
     const all = row3.check.kind === "card" ? [...row3.tiles].reverse() : row3.check.order.map((i) => row3.tiles[i]);
     all.forEach((tile, k) => {
       const delay2 = ms2 * 0.55 * k / Math.max(1, all.length - 1);
-      const [times4, counts3] = [tile.querySelector(".cd-times"), tile.querySelector(".cd-counts")];
+      const [times4, counts4] = [tile.querySelector(".cd-times"), tile.querySelector(".cd-counts")];
       if (times4) moves.animate(times4, [{ opacity: 0, transform: "scale(0.2)" }, { opacity: 1, transform: "translateY(-1px) scale(1.4)", offset: 0.6 }, { opacity: 1, transform: "none" }], { delay: delay2, duration: ms2 * 0.3 });
       const from2 = times4 ? "scale(0.3)" : "translateY(-26px)";
-      moves.animate(counts3, [{ opacity: 0, transform: from2 }, { opacity: 1, offset: 0.4 }, { opacity: 1, transform: "none" }], { delay: delay2 + ms2 * (times4 ? 0.12 : 0.06), duration: ms2 * 0.34, easing: TRAVEL });
+      moves.animate(counts4, [{ opacity: 0, transform: from2 }, { opacity: 1, offset: 0.4 }, { opacity: 1, transform: "none" }], { delay: delay2 + ms2 * (times4 ? 0.12 : 0.06), duration: ms2 * 0.34, easing: TRAVEL });
     });
   };
   const flip = (row3, ms2) => {
@@ -19164,8 +19165,8 @@ function figure4(text, all) {
     const [number, ...rest2] = row(c);
     return el("tr", {}, el("th", { scope: "row", text: number }), rest2.map((cell) => el("td", { text: cell })));
   });
-  const table2 = el("table", { class: "turbo-matrix vt-table cd-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS2.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
-  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The numbers, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix vt-table cd-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS2.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
+  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The numbers, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -19586,7 +19587,7 @@ function contextRows(doc2) {
 }
 var NOTHING = "The page has no paragraph, nonempty data row or code, so there is nothing to search.";
 var tableSays2 = (doc2) => doc2.passages.length === 1 ? "The one passage of the page" : `The ${grouped(doc2.passages.length)} passages, in the order of the ranking in context`;
-var contextNote = (doc2, model4, where2) => `${grouped(doc2.passages.length)} ${doc2.passages.length === 1 ? "passage" : "passages"} from the graph, embedded by ${model4}${where2 ? ` on ${where2}` : ""}.`;
+var contextNote = (doc2, model5, where2) => `${grouped(doc2.passages.length)} ${doc2.passages.length === 1 ? "passage" : "passages"} from the graph, embedded by ${model5}${where2 ? ` on ${where2}` : ""}.`;
 
 // demo/web/src/learn/book.ts
 init_esm();
@@ -19677,25 +19678,25 @@ async function infer(request, ctx, took2 = () => {
 var splits = /* @__PURE__ */ new Map();
 var calibrations = /* @__PURE__ */ new Map();
 var limits = /* @__PURE__ */ new Map();
-var keyOf4 = (file, model4, size2) => [file, model4, size2].join("\n");
-var known = (file, model4, size2) => ({
+var keyOf4 = (file, model5, size2) => [file, model5, size2].join("\n");
+var known = (file, model5, size2) => ({
   sentences: splits.get(file),
-  calibration: calibrations.get(keyOf4(file, model4, size2)),
-  perCall: limits.get(model4) ?? MOST_TEXTS
+  calibration: calibrations.get(keyOf4(file, model5, size2)),
+  perCall: limits.get(model5) ?? MOST_TEXTS
 });
-async function textsPerCall(model4, ctx) {
-  const before2 = limits.get(model4);
+async function textsPerCall(model5, ctx) {
+  const before2 = limits.get(model5);
   if (before2) return before2;
-  const { properties } = await ctx.clients.inference.modelMetadata({ name: model4 }, { signal: ctx.signal });
+  const { properties } = await ctx.clients.inference.modelMetadata({ name: model5 }, { signal: ctx.signal });
   const takes = parseInt(properties["session_info.max_batch"] ?? "", 10);
   const most2 = takes > 0 ? Math.min(takes, MOST_TEXTS) : MOST_TEXTS;
-  limits.set(model4, most2);
+  limits.set(model5, most2);
   return most2;
 }
-function formsRequest(model4, texts3, ranges) {
+function formsRequest(model5, texts3, ranges) {
   const inputs = [textsInput(texts3)];
   if (ranges) inputs.push({ name: "int8_ranges", datatype: "FP32", shape: [2n, BigInt(ranges.low.length)], contents: { fp32Contents: rangeTable(ranges) } });
-  return create(ModelInferRequestSchema, { modelName: model4, inputs, outputs: [{ name: FLOAT32 }, { name: INT8 }, { name: BINARY }] });
+  return create(ModelInferRequestSchema, { modelName: model5, inputs, outputs: [{ name: FLOAT32 }, { name: INT8 }, { name: BINARY }] });
 }
 function textsInput(texts3) {
   const encoder = new TextEncoder();
@@ -19729,10 +19730,10 @@ function formsOf(answer3, rows6) {
 function batches(texts3, most2) {
   return Array.from({ length: Math.ceil(texts3.length / most2) }, (_, i) => texts3.slice(i * most2, (i + 1) * most2));
 }
-async function embedded(model4, texts3, ctx) {
+async function embedded(model5, texts3, ctx) {
   const out = [];
-  for (const some3 of batches(texts3, await textsPerCall(model4, ctx))) {
-    const answer3 = await infer(create(ModelInferRequestSchema, { modelName: model4, inputs: [textsInput(some3)] }), ctx);
+  for (const some3 of batches(texts3, await textsPerCall(model5, ctx))) {
+    const answer3 = await infer(create(ModelInferRequestSchema, { modelName: model5, inputs: [textsInput(some3)] }), ctx);
     out.push(...floatsOf(answer3, some3.length));
   }
   return out;
@@ -19750,13 +19751,13 @@ async function sentencesOf(file, ctx) {
   splits.set(file, sentences3);
   return sentences3;
 }
-async function calibrationOf(file, model4, size2, ctx) {
-  const key4 = keyOf4(file, model4, size2);
+async function calibrationOf(file, model5, size2, ctx) {
+  const key4 = keyOf4(file, model5, size2);
   const before2 = calibrations.get(key4);
   if (before2) return before2;
   const sentences3 = await sentencesOf(file, ctx);
   const at7 = evenly(sentences3.length, size2);
-  const vectors = await embedded(model4, at7.map((i) => sentences3[i]), ctx);
+  const vectors = await embedded(model5, at7.map((i) => sentences3[i]), ctx);
   const calibration = { at: at7, vectors, ranges: rangesOf(vectors) };
   calibrations.set(key4, calibration);
   return calibration;
@@ -19769,15 +19770,15 @@ init_dom();
 var EASING = "cubic-bezier(0.65, 0, 0.35, 1)";
 var LEAVE = 0.4;
 var COME = 0.35;
-function leaving(table2, stays) {
-  const copy2 = table2.cloneNode(true);
+function leaving(table3, stays) {
+  const copy2 = table3.cloneNode(true);
   copy2.className = "turbo-leaving";
   copy2.setAttribute("aria-hidden", "true");
   copy2.querySelectorAll("thead tr").forEach((tr) => tr.style.visibility = "hidden");
   copy2.querySelectorAll("tbody tr").forEach((tr, k) => tr.style.visibility = stays[k] ? "hidden" : "");
   return copy2;
 }
-function listMoves(root, table2, body2) {
+function listMoves(root, table3, body2) {
   let shown4 = [];
   let ghost = null;
   let settled3 = 0;
@@ -19786,7 +19787,7 @@ function listMoves(root, table2, body2) {
     const next = new Set(rows6.map((r) => r.key));
     const stays = shown4.map((r) => next.has(r.key));
     ghost?.remove();
-    ghost = ms2 > 0 && stays.includes(false) ? leaving(table2, stays) : null;
+    ghost = ms2 > 0 && stays.includes(false) ? leaving(table3, stays) : null;
     shown4 = rows6;
     body2.replaceChildren(...rows6.map((r) => r.tr));
     clearTimeout(settled3);
@@ -19810,13 +19811,13 @@ function listMoves(root, table2, body2) {
 var barOf = (cosine3) => `${(100 * Math.min(1, Math.max(0, cosine3))).toFixed(1)}%`;
 function contextList(passages, rows6, followed3, label) {
   const body2 = el("tbody", {});
-  const table2 = el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "cx-place", text: "#" }), el("th", { scope: "col", text: "passage" }), el("th", { scope: "col", class: "cx-score", text: "cosine" }))), body2);
-  const root = el("div", { class: "cx-list", tabindex: "0", role: "group", "aria-label": label, style: `--rows: ${rows6}` }, table2);
+  const table3 = el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "cx-place", text: "#" }), el("th", { scope: "col", text: "passage" }), el("th", { scope: "col", class: "cx-score", text: "cosine" }))), body2);
+  const root = el("div", { class: "cx-list", tabindex: "0", role: "group", "aria-label": label, style: `--rows: ${rows6}` }, table3);
   let tell = () => {
   };
   let shown4 = [];
   let before2 = false;
-  const put3 = listMoves(root, table2, body2);
+  const put3 = listMoves(root, table3, body2);
   const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown4[i].row.passage, by));
   const rowOf5 = (row3, context2) => {
     if (row3 === "gap") return el("tr", { class: "cx-gap" }, el("td", { class: "cx-place", text: "\u22EE" }), el("td", {}), el("td", {}));
@@ -21062,14 +21063,14 @@ function figure5(s2) {
     },
     { ms: FRAME_MS4, times: readingTimes(frames.map((f) => f.says), FRAME_MS4, MOVE_MS4), label: "The bytes", reduced, autoplay: true }
   );
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "turbo-matrix tp-table" },
     el("caption", { text: "The parts of the graph, one per row." }),
     el("tr", {}, TABLE_HEAD2.map((h) => el("th", { scope: "col", text: h }))),
     rows6
   );
-  const tableBox = el("div", { class: "turbo-scroll tp-table-box", tabindex: "0", role: "group", "aria-label": "The parts of the graph, one per row" }, table2);
+  const tableBox = el("div", { class: "turbo-scroll tp-table-box", tabindex: "0", role: "group", "aria-label": "The parts of the graph, one per row" }, table3);
   rowWalk(tableBox, rows6, (k, by) => (by === "tap" ? stage.hold : stage.point)(k === null ? null : { segment: k }));
   const fields2 = el("details", { class: "tp-fields" }, el("summary", { text: "Every field of the graph" }));
   let filled2 = false;
@@ -21152,8 +21153,8 @@ function figure6(doc2) {
     el("tr", {}, ["passage", "context"].map((h) => el("th", { scope: "col", rowspan: "2", text: h })), ["by itself", "in context"].map((h) => el("th", { scope: "colgroup", colspan: "2", text: h }))),
     el("tr", {}, ["place", "cosine", "place", "cosine"].map((h) => el("th", { scope: "col", text: h })))
   ];
-  const table2 = el("table", { class: "turbo-matrix cx-table", "aria-labelledby": `${id}-t` }, el("thead", {}, head2), el("tbody", {}, rowEls));
-  const tableBox = el("div", { class: "turbo-scroll cx-scroll", tabindex: "0", role: "group", "aria-label": "The passages, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix cx-table", "aria-labelledby": `${id}-t` }, el("thead", {}, head2), el("tbody", {}, rowEls));
+  const tableBox = el("div", { class: "turbo-scroll cx-scroll", tabindex: "0", role: "group", "aria-label": "The passages, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -21249,9 +21250,9 @@ function requireDirections(raw, queryFirst = false) {
   const which = queryFirst && i === 0 ? "the query" : `sentence ${queryFirst ? i : i + 1}`;
   throw new Error(`the model returned a zero vector for ${which}. Its cosine is undefined. Edit that text or try another model.`);
 }
-function vectorNote(model4, on, raw) {
+function vectorNote(model5, on, raw) {
   const scaled2 = raw.some((v) => Math.abs(length(v) - 1) > 1e-3);
-  const head2 = `${model4} answered${on ? ` on ${on}` : ""}: ${raw.length} vectors of ${raw[0].length} numbers each`;
+  const head2 = `${model5} answered${on ? ` on ${on}` : ""}: ${raw.length} vectors of ${raw[0].length} numbers each`;
   return `${head2}${scaled2 ? ", scaled here to length 1" : ", each of length 1"}.`;
 }
 
@@ -21384,7 +21385,7 @@ function figure7(s2) {
     el("span", {}, el("i", { class: "turbo-swatch", style: "background: var(--hue-3); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%)" }), "marks where a product is negative"),
     el("span", {}, el("i", { class: "turbo-swatch line" }), "the total so far")
   );
-  const scroll2 = (label, table2) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table2);
+  const scroll2 = (label, table3) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table3);
   const topsBox = scroll2("The largest and the most negative products", tops);
   const places = [...largest, ...lowest];
   rowWalk(
@@ -22036,8 +22037,8 @@ var made3 = /* @__PURE__ */ new WeakMap();
 function agrees(plan2, chunks) {
   return plan2.pieces.length === chunks.length && plan2.pieces.every((p, k) => p.start === chunks[k].start && p.end === chunks[k].end && p.cost === chunks[k].cost);
 }
-function highest(served2, model4) {
-  const limit = served2?.bundles.find((b) => b.name === model4)?.contextLimit ?? 0;
+function highest(served2, model5) {
+  const limit = served2?.bundles.find((b) => b.name === model5)?.contextLimit ?? 0;
   return limit > 0 ? Math.max(LOW, Math.min(HIGH, limit)) : HIGH;
 }
 function askedSays(max, server, page2) {
@@ -22108,9 +22109,9 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
     const head2 = el("thead");
     const body2 = el("tbody");
     const foot = el("tfoot");
-    const table2 = el("table", { class: "turbo-matrix turbo-cut-table" }, caption, head2, body2, foot);
+    const table3 = el("table", { class: "turbo-matrix turbo-cut-table" }, caption, head2, body2, foot);
     let rows6 = [];
-    const root2 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": `${row3 === "fill" ? "Greedy chunking" : covered3 ? "Optimal chunking" : "The server's chunks"}, chunk by chunk` }, table2);
+    const root2 = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": `${row3 === "fill" ? "Greedy chunking" : covered3 ? "Optimal chunking" : "The server's chunks"}, chunk by chunk` }, table3);
     const walk2 = rowWalk(root2, [], (k) => aim(k === null ? null : { kind: "chunk", row: row3, k }));
     return {
       root: root2,
@@ -22400,8 +22401,8 @@ function fileTable(name, records) {
       cells8.map((c, j) => el("td", { class: j === entity2 && c && c !== "O" ? "fc-marked" : void 0 }, j === entity2 && c && c !== "O" ? el("b", { text: c }) : c))
     )
   );
-  const table2 = el("table", { class: "turbo-matrix fc-table" }, el("caption", { text: `${name}, one row per line.` }), el("tr", {}, head2.map((h) => el("th", { scope: "col", text: h }))), rows6);
-  const box6 = el("div", { class: "turbo-scroll fc-box", tabindex: "0", role: "group", "aria-label": `${name}, one row per line` }, table2);
+  const table3 = el("table", { class: "turbo-matrix fc-table" }, el("caption", { text: `${name}, one row per line.` }), el("tr", {}, head2.map((h) => el("th", { scope: "col", text: h }))), rows6);
+  const box6 = el("div", { class: "turbo-scroll fc-box", tabindex: "0", role: "group", "aria-label": `${name}, one row per line` }, table3);
   rowWalk(box6, rows6, (k) => rows6.forEach((r, i) => r.classList.toggle("lit", i === k)));
   return box6;
 }
@@ -22426,8 +22427,8 @@ function formatsTable(rows6, shown4) {
   const trs = rows6.map(
     (cells8) => el("tr", { "aria-current": cells8[0] === shown4 ? "true" : void 0, class: cells8[0] === shown4 ? "fc-current" : void 0 }, el("th", { scope: "row", text: cells8[0] }), cells8.slice(1).map((c) => el("td", { text: c })))
   );
-  const table2 = el("table", { class: "turbo-matrix fc-formats" }, el("caption", { text: "The formats this graph can be written to, one per row." }), el("tr", {}, FORMATS_HEAD.map((h) => el("th", { scope: "col", text: h }))), trs);
-  const box6 = el("div", { class: "turbo-scroll fc-formats-box", tabindex: "0", role: "group", "aria-label": "The formats this graph can be written to, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix fc-formats" }, el("caption", { text: "The formats this graph can be written to, one per row." }), el("tr", {}, FORMATS_HEAD.map((h) => el("th", { scope: "col", text: h }))), trs);
+  const box6 = el("div", { class: "turbo-scroll fc-formats-box", tabindex: "0", role: "group", "aria-label": "The formats this graph can be written to, one per row" }, table3);
   rowWalk(box6, trs, (k) => trs.forEach((r, i) => r.classList.toggle("lit", i === k)));
   return box6;
 }
@@ -23138,14 +23139,14 @@ function figure9(s2) {
     },
     { ms: FRAME_MS8, times: readingTimes(frames.map((f) => f.says), FRAME_MS8, MOVE_MS8, 0), label: "Filters on a calendar", reduced, autoplay: true }
   );
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "turbo-matrix vc-table" },
     el("caption", { text: "The filters, one per row." }),
     el("tr", {}, TABLE_HEAD.map((h) => el("th", { scope: "col", text: h }))),
     rows6
   );
-  const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The filters, one per row" }, s2.table.length ? table2 : el("p", { class: "vc-none", text: "The server made no filter of this query." }));
+  const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The filters, one per row" }, s2.table.length ? table3 : el("p", { class: "vc-none", text: "The server made no filter of this query." }));
   rowWalk(tableBox, rows6, (k) => stage.point(k));
   return el("div", { class: "vc-run" }, el("div", { class: "vc-figure turbo-stage" }, sayBox, stage.root, ticker, stage.legend, pointed), tableBox);
 }
@@ -23823,7 +23824,7 @@ function kmeans(rows6, k, seed, maxIters = 25) {
   let converged = false;
   for (let it = 0; it < iters; it++) {
     const moved = [];
-    const counts4 = new Array(k).fill(0);
+    const counts5 = new Array(k).fill(0);
     const sums = Array.from({ length: k }, () => new Array(dim).fill(0));
     for (let i = 0; i < n3; i++) {
       const row3 = unitRows[i];
@@ -23840,27 +23841,27 @@ function kmeans(rows6, k, seed, maxIters = 25) {
         assign[i] = best2;
         moved.push(i);
       }
-      counts4[best2]++;
+      counts5[best2]++;
       const sum3 = sums[best2];
       for (let d = 0; d < dim; d++) sum3[d] += row3[d];
     }
     for (let c = 0; c < k; c++) {
-      if (counts4[c] === 0) centers[c] = unitRows[rng.below(n3)].slice();
+      if (counts5[c] === 0) centers[c] = unitRows[rng.below(n3)].slice();
       else {
         const norm2 = Math.sqrt(dot5(sums[c], sums[c]));
         if (norm2 > 1e-12) centers[c] = sums[c].map((x) => x / norm2);
       }
     }
-    passes.push({ assign: assign.slice(), moved, counts: counts4, centers: centers.map((c) => c.slice()) });
+    passes.push({ assign: assign.slice(), moved, counts: counts5, centers: centers.map((c) => c.slice()) });
     if (!moved.length) {
       converged = true;
       break;
     }
   }
-  const counts3 = new Array(k).fill(0);
+  const counts4 = new Array(k).fill(0);
   let cosSum = 0;
   for (let i = 0; i < n3; i++) {
-    counts3[assign[i]]++;
+    counts4[assign[i]]++;
     cosSum += dot5(unitRows[i], centers[assign[i]]);
   }
   return {
@@ -23871,7 +23872,7 @@ function kmeans(rows6, k, seed, maxIters = 25) {
     passes,
     assign: assign.slice(),
     centers: centers.map((c) => c.slice()),
-    counts: counts3,
+    counts: counts4,
     meanCosine: cosSum / n3,
     converged
   };
@@ -23918,7 +23919,7 @@ function kscenes(p, run6) {
   });
   const pin = (j, at7, reads8) => ({ id: `k${j}`, at: at7, reach: 1, hue: cellHue(j), opacity: 1, spoke: 0, label: cellTag(j), reads: reads8 });
   const link2 = (i, cluster) => ({ id: `l${i}-${cluster}`, dot: `d${i}`, pin: `k${cluster}`, hue: cellHue(cluster), opacity: 0.55, drawn: 1, kind: "arc" });
-  const sizes2 = (counts3) => counts3.length === 1 ? `one cluster of ${counts3[0]}` : `clusters of ${listed7(counts3.map(String))}`;
+  const sizes2 = (counts4) => counts4.length === 1 ? `one cluster of ${counts4[0]}` : `clusters of ${listed7(counts4.map(String))}`;
   const out = [];
   const turns2 = inTurn(n3);
   out.push(
@@ -24095,7 +24096,7 @@ function figure11(p, k0, first3, restarts) {
     ball.point(id);
     point2(id);
   };
-  const table2 = (run6) => {
+  const table3 = (run6) => {
     rows6 = new Array(p.texts.length);
     const body2 = [];
     const order = [];
@@ -24141,7 +24142,7 @@ function figure11(p, k0, first3, restarts) {
       { ms: FRAME_MS10, times: readingTimes(frames.map((f) => f.says), FRAME_MS10, MOVE_MS10), label: "k-means on a globe", reduced, autoplay: true }
     );
     ticker.replaceChildren(next);
-    clusters.replaceChildren(table2(run6));
+    clusters.replaceChildren(table3(run6));
     mark2();
   };
   let bars = [];
@@ -24573,8 +24574,8 @@ function figure12(doc2) {
     const [word, ...rest2] = cells(w);
     return el("tr", {}, el("th", { scope: "row", text: word }), rest2.map((text) => el("td", { text })));
   });
-  const table2 = el("table", { class: "turbo-matrix vt-table lm-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS3.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
-  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The words, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix vt-table lm-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS3.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
+  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The words, one per row" }, table3);
   const readings4 = [...lanes.rows.map((_, row3) => ({ row: row3 })), ...lanes.stems.map((_, stem) => ({ stem })), ...lanes.lemmas.map((_, lemma) => ({ lemma }))];
   const told2 = narrated(
     {
@@ -24773,10 +24774,10 @@ function layer(typed2, id) {
   return one3 ? one3.annotations : [];
 }
 function valueDoc(typed2) {
-  const annotations = [];
+  const annotations2 = [];
   for (const c of LAYER_ORDER) {
     const got3 = layer(typed2, LAYER_OF[c]).map(annotationOf).filter((r) => r !== null && r.value.case === c);
-    annotations.push(...got3.sort((a2, b) => a2.start - b.start || b.end - a2.end));
+    annotations2.push(...got3.sort((a2, b) => a2.start - b.start || b.end - a2.end));
   }
   const dated = layer(typed2, DATE_LAYER).find((a2) => a2.value.case === "documentDate");
   let date = null;
@@ -24784,7 +24785,7 @@ function valueDoc(typed2) {
     const d = dated.value.value;
     date = { start: dated.spans[0]?.start ?? 0, end: dated.spans[0]?.end ?? 0, year: d.year, month: d.month, day: d.day, iso: d.iso };
   }
-  return { text: typed2.rawText, annotations, date };
+  return { text: typed2.rawText, annotations: annotations2, date };
 }
 function valueText(v) {
   switch (v.case) {
@@ -24805,8 +24806,8 @@ function kindOfValue(v) {
   if (v.case === "time") return v.kind === "date" || v.kind === "daterange" ? "date" : "time";
   return v.case;
 }
-function sorted2(annotations) {
-  return annotations.map((r, k) => ({ r, k })).sort((a2, b) => a2.r.start - b.r.start || b.r.end - a2.r.end || a2.k - b.k).map((x) => x.r);
+function sorted2(annotations2) {
+  return annotations2.map((r, k) => ({ r, k })).sort((a2, b) => a2.r.start - b.r.start || b.r.end - a2.r.end || a2.k - b.k).map((x) => x.r);
 }
 function mentionsOf(doc2) {
   const out = [];
@@ -24823,8 +24824,8 @@ function mentionsOf(doc2) {
   }
   return out;
 }
-function kindOf5(annotations) {
-  const has2 = (k) => annotations.some((r) => r.value.case !== "number" && kindOfValue(r.value) === k);
+function kindOf5(annotations2) {
+  const has2 = (k) => annotations2.some((r) => r.value.case !== "number" && kindOfValue(r.value) === k);
   return ["money", "quantity", "date", "time"].find(has2) ?? "number";
 }
 function kindsOf(mentions) {
@@ -25373,10 +25374,10 @@ function readModels(values2) {
   if (!values2.length) throw new Error("This block has no model line. It needs one for each card.");
   const models15 = [];
   values2.forEach((v, i) => {
-    const model4 = readModel(v, i + 1);
-    const before2 = models15.findIndex((m) => m.id === model4.id);
-    if (before2 >= 0) throw new Error(`Model line ${i + 1} names ${model4.id} again. Model line ${before2 + 1} has it already: name each model once.`);
-    models15.push(model4);
+    const model5 = readModel(v, i + 1);
+    const before2 = models15.findIndex((m) => m.id === model5.id);
+    if (before2 >= 0) throw new Error(`Model line ${i + 1} names ${model5.id} again. Model line ${before2 + 1} has it already: name each model once.`);
+    models15.push(model5);
   });
   return models15;
 }
@@ -26892,7 +26893,7 @@ function drawSample(found3) {
   }
   const rows6 = rowsOf4(found3);
   const walk2 = [];
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "ms-found" },
     el(
@@ -26916,7 +26917,7 @@ function drawSample(found3) {
     )
   );
   const title = named3(el("h3", { class: "ms-title", text: BUILT_IN }));
-  const box6 = el("div", { class: "ms-found-box", tabindex: "0", role: "group", "aria-label": FOUND_NAME }, table2);
+  const box6 = el("div", { class: "ms-found-box", tabindex: "0", role: "group", "aria-label": FOUND_NAME }, table3);
   const read = el("p", { class: "ms-sr", role: "status" });
   const card2 = el(
     "article",
@@ -27030,10 +27031,10 @@ function drawModels(box6, read, ctx) {
   };
   const entries = new Map((read.catalog?.entries ?? []).map((e) => [e.id, e]));
   let agreed = agreementsOf(read.acceptances);
-  const cards = (read.catalog ? read.models : []).map((model4) => {
-    const entry = entries.get(model4.id);
-    const device = deviceOf(bundles2.find((b) => b.name === model4.name)?.execution);
-    return { model: model4, entry, missing: missingOf(entry, agreed), installed: entry?.installed ?? false, doing: { kind: "idle" }, device };
+  const cards = (read.catalog ? read.models : []).map((model5) => {
+    const entry = entries.get(model5.id);
+    const device = deviceOf(bundles2.find((b) => b.name === model5.name)?.execution);
+    return { model: model5, entry, missing: missingOf(entry, agreed), installed: entry?.installed ?? false, doing: { kind: "idle" }, device };
   });
   const agreedNow = (all) => {
     agreed = all;
@@ -28458,8 +28459,8 @@ function figure13(doc2, credit) {
     return el("tr", { "data-source": a2.source }, el("th", { scope: "row", text: amount }), rest2.map((text) => el("td", { text })));
   });
   const heads = headings(doc2);
-  const table2 = el("table", { class: "turbo-matrix vt-table mo-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
-  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The amounts, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix vt-table mo-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
+  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The amounts, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -28671,7 +28672,7 @@ function figure14(p) {
     );
     return { i, row: row3 };
   });
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "turbo-matrix turbo-verdicts turbo-nearest-table" },
     el("caption", { text: "Each sentence, nearest first: its cosine to the query and the angle between the two." }),
@@ -28702,7 +28703,7 @@ function figure14(p) {
     el("span", {}, swatch3(NEAREST_HUE, "big"), "the nearest"),
     el("span", {}, el("i", { class: "turbo-swatch ring" }), "a circle of equal cosine")
   );
-  const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The sentences, nearest first" }, table2);
+  const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The sentences, nearest first" }, table3);
   rowWalk(
     tableBox,
     rows6.map((r) => r.row),
@@ -30942,7 +30943,7 @@ function figure16(c, words4, unit4) {
     keepInSight(pointed, true);
   };
   const light = (k) => rowsOf7.forEach((r, i) => r.classList.toggle("lit", i === k));
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "turbo-matrix turbo-offsets-table" },
     el("caption", { text: `${words4.length} word${words4.length === 1 ? "" : "s"}. The server counted in ${UNIT_NAME[unit4].long}; the other two columns are the page's count of the same places.` }),
@@ -30970,7 +30971,7 @@ function figure16(c, words4, unit4) {
     { ms: FRAME_MS15, times: readingTimes(frames.map((f) => f.says), FRAME_MS15, MOVE_MS15), label: "Three counts of one text", reduced, autoplay: true }
   );
   pointed.textContent = readsAt2(c, words4, frames[at7].cursor);
-  const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Every word in the three units" }, table2);
+  const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Every word in the three units" }, table3);
   rowWalk(tableBox, rowsOf7, (k, by) => {
     if (k !== null) return on(k);
     if (by === "over") return keepInSight(pointed, false);
@@ -31255,14 +31256,14 @@ function figure17(doc2) {
       el("td", { text: p.equalAt < 0 ? "never" : doc2.names[p.equalAt] })
     )
   );
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "turbo-matrix vt-table nz-table", "aria-labelledby": id },
     el("thead", {}, el("tr", {}, ["left", "right", ...doc2.names, "equal since"].map((h) => el("th", { scope: "col", text: h })))),
     el("tbody", {}, rowEls),
     el("tfoot", {}, el("tr", {}, el("th", { scope: "row", text: "equal" }), el("td", {}), doc2.names.map((_, k) => el("td", { class: "num", text: `${equalIn(doc2, k).length} of ${doc2.pairs.length}` })), el("td", {})))
   );
-  const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The pairs, one per row" }, table2);
+  const tableBox = el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The pairs, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -31322,10 +31323,10 @@ function stretches(text, mentions) {
   const ends2 = [.../* @__PURE__ */ new Set([0, text.length, ...mentions.flatMap((m) => [m.start, m.end])])].sort((a2, b) => a2 - b);
   return ends2.slice(1).map((end2, i) => {
     const start4 = ends2[i];
-    const annotations = mentions.flatMap(
+    const annotations2 = mentions.flatMap(
       (m, item2) => m.start <= start4 && end2 <= m.end ? [{ layer: "turbo:entities", instance: "", item: item2, label: m.kind, score: 0 }] : []
     );
-    return { text: text.slice(start4, end2), annotations };
+    return { text: text.slice(start4, end2), annotations: annotations2 };
   });
 }
 function entitySlots(segs) {
@@ -31350,12 +31351,12 @@ var entities = recipe({
   },
   request(settings, ctx) {
     const which = step(settings);
-    const model4 = which === RULES ? "" : settings.one("model") ?? models11(settings, ctx)[0];
+    const model5 = which === RULES ? "" : settings.one("model") ?? models11(settings, ctx)[0];
     const steps3 = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", ...which === OPEN3 ? ["turbo:subwords"] : [], which];
     const labels3 = (settings.one("labels") ?? "").split(",").map((label) => label.trim());
     if (which === OPEN3 && labels3.some((label) => !label)) throw new Error("Give a label on each side of a comma.");
     const openSpan = which === OPEN3 ? { labels: labels3, threshold: 0.5 } : void 0;
-    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: steps3, model: model4, openSpan, typedResult: { offsets: 1 /* UTF16 */ } });
+    return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: steps3, model: model5, openSpan, typedResult: { offsets: 1 /* UTF16 */ } });
   },
   call: (request, ctx) => analyzed(request, ctx),
   draw(box6, answer3, request) {
@@ -31574,9 +31575,9 @@ var parserPicks = (settings, ctx) => [
   ...settings.one("model") ? [] : [{ kind: "choice", key: "model", label: "Model", options: models12(ctx).map(({ name }) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") })) }]
 ];
 function parserRequest(settings, ctx) {
-  const model4 = settings.one("model") ?? models12(ctx)[0]?.name ?? "";
-  const tags = models12(ctx).some((m) => m.name === model4 && m.tags);
-  return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: stepsOf3(tags), model: model4, typedResult: { view: 0, offsets: 1 /* UTF16 */ } });
+  const model5 = settings.one("model") ?? models12(ctx)[0]?.name ?? "";
+  const tags = models12(ctx).some((m) => m.name === model5 && m.tags);
+  return create(AnalyzePipelineRequestSchema, { docId: "lesson", text: textOf3(settings), steps: stepsOf3(tags), model: model5, typedResult: { view: 0, offsets: 1 /* UTF16 */ } });
 }
 function parsesOf(typed2) {
   const text = typed2.rawText;
@@ -31942,8 +31943,8 @@ function figure18(sentence5) {
     const [number, word, ...rest2] = cells3(sentence5, i, tagged);
     return el("tr", {}, el("td", { class: "num", text: number }), el("th", { scope: "row", text: word }), rest2.map((text) => el("td", { text })));
   });
-  const table2 = el("table", { class: "turbo-matrix vt-table dp-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, headings2(tagged).map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
-  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The words, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix vt-table dp-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, headings2(tagged).map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
+  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The words, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -32509,8 +32510,8 @@ function figure19(doc2) {
   const heads = masked ? MASK_HEADINGS : HEADINGS4;
   const [level, score] = masked ? maskFoot(doc2, masked.risk) : [doc2.risk.level, points(doc2.risk.score)];
   const foot = !rows6.length ? null : el("tfoot", {}, el("tr", {}, el("th", { scope: "row", text: "score" }), el("td", { colspan: String(heads.length - 2), text: level }), el("td", { text: score })));
-  const table2 = el("table", { class: `turbo-matrix vt-table pi-table${masked ? " pi-becomes" : ""}`, "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls), foot);
-  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": masked ? "The places, one per row" : "The kinds, one per row" }, table2);
+  const table3 = el("table", { class: `turbo-matrix vt-table pi-table${masked ? " pi-becomes" : ""}`, "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls), foot);
+  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": masked ? "The places, one per row" : "The kinds, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -32797,6 +32798,152 @@ var relations = recipe({
   }
 });
 
+// demo/web/src/learn/runs/salience.ts
+init_esm();
+init_dom();
+init_turbo_analysis_pb();
+init_turbo_typed_annotations_pb();
+var model4 = "opensearch-neural-sparse-encoding-v1";
+var graphs = /* @__PURE__ */ new WeakMap();
+function annotations(doc2, id) {
+  const layer3 = layerOf(doc2, id);
+  if (!layer3 || layer3.status !== 1 /* OK */) throw new Error(`Missing or incomplete ${id}.`);
+  return layer3.annotations;
+}
+function table2(text, title, headings3, entries) {
+  const heading = el("h3", { text: title });
+  if (!entries.length) return el("div", {}, heading, "No entries in this passage.");
+  const passage = el("p", { class: "turbo-note", text });
+  const idle = "Point at a row or use the arrow keys to find its words.";
+  const reading5 = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
+  const rows6 = entries.map((r) => el("tr", {}, r.cells.map((text2, i) => i ? el("td", { text: text2 }) : el("th", { scope: "row", text: text2 }))));
+  const head2 = el("thead", {}, el("tr", {}, headings3.map((text2) => el("th", { scope: "col", text: text2 }))));
+  const scroll2 = el(
+    "div",
+    { class: "turbo-scroll", tabindex: "0", role: "region", "aria-label": title },
+    el("table", { class: "turbo-matrix" }, head2, el("tbody", {}, rows6))
+  );
+  rowWalk(scroll2, rows6, (k) => {
+    rows6.forEach((r, i) => r.classList.toggle("lit", i === k));
+    const row3 = k === null ? void 0 : entries[k];
+    let from2 = 0;
+    passage.replaceChildren();
+    for (const p of row3?.places ?? []) {
+      passage.append(text.slice(from2, p.start), el("mark", { text: text.slice(p.start, p.end) }));
+      from2 = p.end;
+    }
+    passage.append(text.slice(from2));
+    readIn(reading5, row3 ? row3.cells.join(", ") + (row3.places.length ? "." : ". The model added this term. It has no source span.") : idle, idle);
+  });
+  return el("div", {}, heading, passage, reading5, scroll2);
+}
+function counts3(text, reply) {
+  const chunks = reply.projection?.points.filter((p) => p.level === 0) ?? [];
+  if (!chunks.length) throw new Error("No chunks to draw.");
+  const stacks = chunks.map((p) => {
+    const s2 = reply.chunkTermStacks.find((stack) => stack.unit === p.item);
+    if (!s2 || s2.otherTermCount) throw new Error("Incomplete chunk counts. Try a shorter passage.");
+    return s2.segments;
+  });
+  const places = /* @__PURE__ */ new Map();
+  for (const s2 of stacks.flat()) {
+    if (s2.occStart.length !== s2.frequency || s2.occEnd.length !== s2.frequency) throw new Error("Missing occurrences.");
+    if (!places.has(s2.term)) places.set(s2.term, []);
+    s2.occStart.forEach((a2, i) => places.get(s2.term).push([a2, s2.occEnd[i]]));
+  }
+  const terms = [...places.keys()].sort((a2, b) => places.get(b).length - places.get(a2).length).slice(0, 8);
+  if (!terms.length) return el("p", { text: "No words to draw." });
+  const weights = terms.map((t) => stacks.map((s2) => s2.find((x) => x.term === t)?.frequency ?? 0));
+  const link2 = linker();
+  return el(
+    "div",
+    { class: "atlas-level" },
+    el("h3", { text: "Word counts by chunk" }),
+    river({ terms, weights, chunks, length: text.length, occurrences: (t) => places.get(t).length }, link2),
+    chunkText(text, chunks, link2, (t) => places.get(t) ?? [])
+  );
+}
+var salience = recipe({
+  method: AnalysisService.method.analyzeDocumentProgressive,
+  lead: true,
+  off(settings, ctx) {
+    if (settings.one("mode") !== "sparse" || ctx.served?.bundles.some((b) => b.name === model4 && b.sparseEmbeddings)) return "";
+    return "The comparison needs the local OpenSearch sparse model. See Setting up below. You can run the keywords above without it.";
+  },
+  picks(settings) {
+    return [
+      { kind: "lines", key: "text", label: "Passage", values: settings.all("text"), whole: true },
+      ...settings.one("mode") === "sparse" ? [{ kind: "choice", key: "model", label: "Model", options: [{ value: model4, label: model4 }] }] : []
+    ];
+  },
+  request(settings) {
+    const text = textOf3(settings);
+    if (!text.trim() || [...text].length > 600) throw new Error("Use 1 to 600 characters.");
+    const mode = settings.one("mode") ?? "keywords";
+    if (mode !== "keywords" && mode !== "sparse") throw new Error("Choose keywords or sparse.");
+    const sparse = mode === "sparse";
+    if (settings.one("model") && (!sparse || settings.one("model") !== model4)) throw new Error("Unexpected model.");
+    const steps3 = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-stem:terms", "turbo-keywords:yake"];
+    if (sparse) {
+      steps3.unshift("turbo-structure:blocks");
+      steps3.push("turbo:structure-boundaries", "turbo:subwords", "turbo:chunker", "turbo:sparse", "turbo:level-builder", "turbo:chunk-vectors");
+    }
+    return create(AnalyzePipelineRequestSchema, {
+      docId: "lesson",
+      text,
+      steps: steps3,
+      model: sparse ? model4 : "",
+      typedResult: { offsets: 1 /* UTF16 */ },
+      ...sparse ? { chunkBudget: { maxTokens: 12 } } : {}
+    });
+  },
+  calls: (r) => r.model ? 2 : 1,
+  async call(request, ctx) {
+    const event2 = await analyzed(request, ctx);
+    if (request.model) {
+      if (annotations(typedOf(event2), "turbo:subwords").length > 510) throw new Error("Use at most 510 pieces.");
+      graphs.set(event2, await ctx.clients.analysis.projectChunks({
+        graph: finalOf(event2).graph,
+        pcaDims: 2,
+        maxStackSegments: 256,
+        offsets: 1 /* UTF16 */
+      }, { signal: ctx.signal }));
+    }
+    return event2;
+  },
+  draw(box6, event2, request) {
+    const doc2 = typedOf(event2);
+    const { text } = request;
+    const keywords = annotations(doc2, "turbo:keywords").map((a2) => {
+      if (a2.value.case !== "keyword" || !Number.isFinite(a2.value.value.score)) throw new Error("Expected a keyword and score.");
+      return { cells: [a2.value.value.phrase, a2.value.value.score.toFixed(4)], places: [spanOf(a2)] };
+    });
+    const result2 = el("div", { class: "salience atlas-result" });
+    const phrases2 = table2(text, "YAKE in reading order", ["Phrase", "Score"], keywords);
+    if (request.model) {
+      const layers = annotations(doc2, "turbo:sparse-terms<turbo:view>");
+      const value = layers[0]?.value;
+      if (layers.length !== 1 || value?.case !== "sparseTerms") throw new Error("Expected one document.");
+      const all = [...value.value.entries].sort((a2, b) => b.weight - a2.weight || a2.termId - b.termId);
+      if (all.some((e) => Boolean(e.span) !== Boolean(e.occurrences.length) || !Number.isFinite(e.weight) || e.weight <= 0)) throw new Error("Incomplete occurrence data or invalid term weight.");
+      const rows6 = all.slice(0, 12).map((e) => {
+        const first3 = e.occurrences[0];
+        const piece2 = !first3 ? "[added]" : e.termId === 100 ? "[UNK]" : text.slice(first3.start, first3.end);
+        return { cells: [String(e.termId), e.weight.toFixed(4), piece2, String(e.occurrences.length)], places: e.occurrences };
+      });
+      const graph2 = graphs.get(event2);
+      if (!graph2) throw new Error("Missing chunk projection.");
+      result2.append(
+        el("p", { class: "turbo-note", text: `${request.model}. ${all.length} terms, ${all.filter((e) => !e.span).length} added.` }),
+        table2(text, "Highest weights (up to 12)", ["ID", "Weight", "First piece", "Hits"], rows6),
+        counts3(text, graph2)
+      );
+    }
+    result2.append(phrases2);
+    box6.replaceChildren(result2);
+  }
+});
+
 // demo/web/src/learn/runs/pooled.ts
 init_dom();
 init_turbo_analysis_pb();
@@ -32881,11 +33028,11 @@ var pooled = recipe({
       rows6.forEach((r, i) => r.classList.toggle("lit", i === k));
       readIn(reading5, p ? `Chunks ${p.a + 1} and ${p.b + 1}. Together ${p.together.toFixed(4)}, apart ${p.apart.toFixed(4)}.` : idle, idle);
     });
-    const model4 = [request.model, where(ctx.served, request.model)].filter(Boolean).join(" on ");
+    const model5 = [request.model, where(ctx.served, request.model)].filter(Boolean).join(" on ");
     box6.replaceChildren(el(
       "div",
       { class: "pooled-result" },
-      el("p", { class: "turbo-note", text: `${model4}. ${pieces5} pieces in one window, ${chunks.length} chunks.` }),
+      el("p", { class: "turbo-note", text: `${model5}. ${pieces5} pieces in one window, ${chunks.length} chunks.` }),
       el("ol", { class: "pooled-cuts" }, blocks3),
       reading5,
       scroll2
@@ -32982,9 +33129,9 @@ function tableSays3(dims2) {
   const marked3 = out === 0 ? "No value is outside its range." : out === 1 ? "The value marked \u25B2 or \u25BC is outside its range." : `The ${out} values marked \u25B2 or \u25BC are outside their range.`;
   return `Every dimension of the vector. ${marked3}`;
 }
-function quantNote(doc2, model4, where2, book) {
+function quantNote(doc2, model5, where2, book) {
   const count8 = doc2.samples.length;
-  return `One vector of ${doc2.values.length} dimensions from ${model4}${where2 ? ` on ${where2}` : ""}. The ranges for int8 come from ${count8 === 1 ? "one sentence" : `${grouped(count8)} sentences`} of ${book}.${doc2.values.every((v) => v === 0) ? " The model found nothing to read in the text, so its vector is all zeros." : ""}`;
+  return `One vector of ${doc2.values.length} dimensions from ${model5}${where2 ? ` on ${where2}` : ""}. The ranges for int8 come from ${count8 === 1 ? "one sentence" : `${grouped(count8)} sentences`} of ${book}.${doc2.values.every((v) => v === 0) ? " The model found nothing to read in the text, so its vector is all zeros." : ""}`;
 }
 
 // demo/web/src/learn/quantview.ts
@@ -33387,8 +33534,8 @@ var quantize = recipe({
   // The ranges come from the server, so before the first run the request has none.
   request(settings, ctx) {
     const want = textOf7(settings);
-    const model4 = settings.one("model") ?? models3(ctx)[0] ?? "";
-    const request = formsRequest(model4, [want.text], known(want.file, model4, want.calibrate).calibration?.ranges);
+    const model5 = settings.one("model") ?? models3(ctx)[0] ?? "";
+    const request = formsRequest(model5, [want.text], known(want.file, model5, want.calibrate).calibration?.ranges);
     asked5.set(request, want);
     return request;
   },
@@ -33441,8 +33588,8 @@ function figure20(doc2) {
     const [name, value, ...rest2] = quantRow(d);
     return el("tr", { class: mark2(d) ? "qz-past" : void 0 }, el("th", { scope: "row", class: "num", text: name }), el("td", { class: "num", text: value + mark2(d) }), rest2.map((v) => el("td", { class: "num", text: v })));
   });
-  const table2 = el("table", { class: "turbo-matrix rc-table qz-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS5.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
-  const tableBox = el("div", { class: "turbo-scroll qz-scroll", tabindex: "0", role: "group", "aria-label": "The dimensions, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix rc-table qz-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS5.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
+  const tableBox = el("div", { class: "turbo-scroll qz-scroll", tabindex: "0", role: "group", "aria-label": "The dimensions, one per row" }, table3);
   let [move2, coming] = [0, 0];
   const told2 = narrated(
     {
@@ -33621,12 +33768,12 @@ var rowClass = (hit) => [hit.wanted ? "wanted" : "", hit.taken ? "" : "rc-out"].
 function hitList(text, label) {
   const scoredEl = el("th", { scope: "col", class: "rc-score" });
   const body2 = el("tbody", {});
-  const table2 = el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "rc-place" }, el("abbr", { title: "place by float32", text: "#" })), el("th", { scope: "col", text: "sentence" }), scoredEl)), body2);
-  const root = el("div", { class: "rc-list", tabindex: "0", role: "group", "aria-label": label }, table2);
+  const table3 = el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "rc-place" }, el("abbr", { title: "place by float32", text: "#" })), el("th", { scope: "col", text: "sentence" }), scoredEl)), body2);
+  const root = el("div", { class: "rc-list", tabindex: "0", role: "group", "aria-label": label }, table3);
   let tell = () => {
   };
   let shown4 = [];
-  const put3 = listMoves(root, table2, body2);
+  const put3 = listMoves(root, table3, body2);
   const walk2 = rowWalk(root, [], (i, by) => tell(i === null ? null : shown4[i].hit.sentence, by));
   return {
     root,
@@ -33757,9 +33904,9 @@ var recall3 = recipe({
   // The sentences and the ranges come from the server, so before the first run the request has the queries alone.
   request(settings, ctx) {
     const want = askedOf(settings);
-    const model4 = settings.one("model") ?? models3(ctx)[0] ?? "";
-    const before2 = known(want.file, model4, want.calibrate);
-    const request = formsRequest(model4, [...want.queries, ...before2.sentences ?? []].slice(0, before2.perCall), before2.calibration?.ranges);
+    const model5 = settings.one("model") ?? models3(ctx)[0] ?? "";
+    const before2 = known(want.file, model5, want.calibrate);
+    const request = formsRequest(model5, [...want.queries, ...before2.sentences ?? []].slice(0, before2.perCall), before2.calibration?.ranges);
     asked6.set(request, want);
     return request;
   },
@@ -34507,7 +34654,7 @@ var solveRun = recipe({
   }
 });
 var swatch = (cls) => el("i", { class: `turbo-swatch ${cls}` });
-var scroll = (label, table2) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table2);
+var scroll = (label, table3) => el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": label }, table3);
 function figure22(doc2, s2, ways, max) {
   const n3 = doc2.tokens.length;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -34535,7 +34682,7 @@ function figure22(doc2, s2, ways, max) {
     body2.append(tr);
   }
   const head2 = ["from sentence", "candidates", "best end", "boundary", "penalty", "rest", "total"];
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "turbo-matrix turbo-solve-table" },
     el("caption", { text: `The table at a budget of ${max}, in the order it was filled: last sentence first.` }),
@@ -34579,7 +34726,7 @@ function figure22(doc2, s2, ways, max) {
   );
   const legend2 = el("div", { class: "turbo-solve-legends" }, filling, reading5);
   const posts = el("p", { class: "turbo-legend turbo-cut-legend" }, postKeys(doc2.reasons, doc2.heading));
-  const tableBox = scroll("The table of lowest costs", table2);
+  const tableBox = scroll("The table of lowest costs", table3);
   const order = [...rows6.keys()];
   rowWalk(tableBox, order.map((i) => rows6.get(i)), (k) => pic.point(k === null ? null : order[k]));
   return el(
@@ -34602,7 +34749,7 @@ function serverOnly(doc2, max) {
       el("td", { class: "cell", text: String(c.cost) })
     )
   );
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "turbo-matrix turbo-solve-table" },
     el("caption", { text: `The server's chunks at a budget of ${max}: total cost ${doc2.total}.` }),
@@ -34613,7 +34760,7 @@ function serverOnly(doc2, max) {
     "div",
     { class: "turbo-solve" },
     el("div", { class: "turbo-stage" }, el("p", { class: "turbo-says turbo-solve-says", role: "status", text: serverOnlySays(doc2) }), serverFigure(doc2), el("p", { class: "turbo-legend turbo-cut-legend" }, postKeys(doc2.reasons, doc2.heading), el("span", {}, swatch("solve-cut"), "the text is split here"))),
-    scroll("The server's chunks", table2)
+    scroll("The server's chunks", table3)
   );
 }
 
@@ -34866,14 +35013,14 @@ function figure23(doc2) {
   const line2 = (r, cls) => el("tr", { class: cls }, el("th", { scope: "row", text: r.stem }), el("td", { text: r.words }), el("td", { class: "num", text: String(r.count) }));
   const rowEls = rows2(doc2).map((r) => line2(r));
   const stops3 = stopRow(doc2);
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "turbo-matrix vt-table st-table", "aria-labelledby": `${id}-t` },
     el("thead", {}, el("tr", {}, ["stem", "words of the text", "count"].map((h) => el("th", { scope: "col", text: h })))),
     el("tbody", {}, rowEls),
     stops3.count ? el("tfoot", {}, line2(stops3)) : null
   );
-  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The stems, one per row" }, table2);
+  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The stems, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -35015,10 +35162,10 @@ function timeline(run6, reduced) {
   );
   let ticker = waiting;
   const caption = el("p", { class: "turbo-note tl-caption" });
-  const table2 = el("table", { class: "turbo-matrix tl-table" });
-  const scroll2 = el("div", { class: "turbo-scroll tl-scroll", tabindex: "0", role: "group", "aria-label": "Every event of the call" }, table2);
+  const table3 = el("table", { class: "turbo-matrix tl-table" });
+  const scroll2 = el("div", { class: "turbo-scroll tl-scroll", tabindex: "0", role: "group", "aria-label": "Every event of the call" }, table3);
   const walk2 = rowWalk(scroll2, [], (i, by) => {
-    const key4 = i === null ? void 0 : table2.querySelectorAll("tr[data-key]")[i]?.dataset.key;
+    const key4 = i === null ? void 0 : table3.querySelectorAll("tr[data-key]")[i]?.dataset.key;
     const at7 = key4 === void 0 ? -1 : rows6.findIndex((x) => x.key === key4);
     (by === "tap" ? choose : point2)(at7 >= 0 ? at7 : null);
   });
@@ -35231,7 +35378,7 @@ function timeline(run6, reduced) {
     const r = pointed ?? chosen;
     readIn(reads8, r !== null && r < rows6.length ? rowSays(run6, rows6, r, atEnd && run6.end !== null) : idle, idle);
     const key4 = r !== null ? rows6[r]?.key : void 0;
-    for (const tr of table2.querySelectorAll("tr[data-key]")) tr.classList.toggle("lit", tr.dataset.key === key4);
+    for (const tr of table3.querySelectorAll("tr[data-key]")) tr.classList.toggle("lit", tr.dataset.key === key4);
   };
   const point2 = (r) => {
     if (r === pointed) return;
@@ -35288,7 +35435,7 @@ function timeline(run6, reduced) {
         el("td", { class: "cell", text: r.doc })
       );
     });
-    table2.replaceChildren(el("thead", {}, head3), el("tbody", {}, body2));
+    table3.replaceChildren(el("thead", {}, head3), el("tbody", {}, body2));
     walk2.rows(body2);
   };
   let frames = [];
@@ -35942,14 +36089,14 @@ function figure24(doc2) {
   const n3 = doc2.copies.length;
   const rowEls = lines2.map((l) => el("tr", {}, el("th", { scope: "row" }, el("code", { text: doc2.copies[l.copy].name })), cells5(l).map((text) => el("td", { class: "cell", text }))));
   const heads = groups3(doc2).map((head2) => el("tr", { class: "tw-group" }, el("th", { scope: "rowgroup", colspan: String(HEADINGS6.length) }, worded(head2))));
-  const table2 = el(
+  const table3 = el(
     "table",
     { class: "turbo-matrix vt-table tw-table", "aria-labelledby": `${id}-t` },
     el("thead", {}, el("tr", {}, HEADINGS6.map((h) => el("th", { scope: "col", text: h })))),
     el("tbody", {}, heads[0], rowEls.slice(0, n3)),
     el("tbody", {}, heads[1], rowEls.slice(n3))
   );
-  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The copies, one per row" }, table2);
+  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The copies, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -36040,7 +36187,7 @@ function tokenRows(doc2, f, label) {
     c.value.textContent = String(v);
     c.word.textContent = v === 1 ? ROW_NAME[c.key].one : ROW_NAME[c.key].many;
   };
-  const counts3 = el("div", { class: "tk-counts", "aria-hidden": "true" }, countEls.map((c) => c.item));
+  const counts4 = el("div", { class: "tk-counts", "aria-hidden": "true" }, countEls.map((c) => c.item));
   const legend2 = el(
     "p",
     { class: "turbo-legend tk-legend" },
@@ -36049,7 +36196,7 @@ function tokenRows(doc2, f, label) {
   );
   const box6 = el("div", { class: "turbo-scroll tk-box" });
   const capped = drawnCells < total ? el("p", { class: "turbo-note tk-capped", text: `The picture shows the first ${drawnCells.toLocaleString("en-US")} characters. The tables below have every sentence and word.` }) : null;
-  const root = el("div", { class: "tk-wrap" }, counts3, legend2, box6, capped);
+  const root = el("div", { class: "tk-wrap" }, counts4, legend2, box6, capped);
   let shown4 = [];
   let rings = [];
   let faint = false;
@@ -36980,8 +37127,8 @@ function figure26(doc2) {
   const view = trainLanes(doc2);
   const rowEls = copies.map((c, i) => el("tr", {}, el("th", { scope: "row" }, el("code", { text: c.name })), cells6(doc2, i).map((text) => el("td", { class: "cell", text }))));
   const heads = [...HEADINGS7.map((h) => el("th", { scope: "col", text: h })), el("th", { scope: "col" }, worded(say2`back before ${code(copies[0].name)}`))];
-  const table2 = el("table", { class: "turbo-matrix vt-table tr-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, heads)), el("tbody", {}, rowEls));
-  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The copies, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix vt-table tr-table", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, heads)), el("tbody", {}, rowEls));
+  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "The copies, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -37116,8 +37263,8 @@ function tripleRows(parses, triples2, label) {
     return { who: cell("who"), verb: cell("verb"), what: cell("what") };
   });
   const rows6 = cells8.map((c, k) => el("div", { class: `svo-row svo-${triples2[k].how}`, "data-row": String(k) }, c.who, c.verb, c.what));
-  const table2 = el("div", { class: "svo-table", "aria-hidden": "true" }, el("div", { class: "svo-row svo-heads" }, ["who", "did", "what"].map((h) => el("span", { text: h }))), rows6);
-  const root = el("div", { class: "svo-picture", tabindex: "0", role: "group", "aria-label": label }, text, table2);
+  const table3 = el("div", { class: "svo-table", "aria-hidden": "true" }, el("div", { class: "svo-row svo-heads" }, ["who", "did", "what"].map((h) => el("span", { text: h }))), rows6);
+  const root = el("div", { class: "svo-picture", tabindex: "0", role: "group", "aria-label": label }, text, table3);
   let frame2 = { stage: "text", rows: [], says: [] };
   let at7 = null;
   let tell = () => {
@@ -37208,8 +37355,8 @@ function figure27(parses, found3) {
   const frames = story18(parses, found3);
   const view = tripleRows(parses, found3, "The text, and a table of who did what. Up and Down walk the rows.");
   const rowEls = found3.map((t) => el("tr", {}, cells7(parses, t).map((text, k) => k === 0 ? el("td", { class: "num", text }) : k === 1 ? el("th", { scope: "row", text }) : el("td", { text }))));
-  const table2 = el("table", { class: "turbo-matrix vt-table svo-numbers", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS8.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
-  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "Who did what, one per row" }, table2);
+  const table3 = el("table", { class: "turbo-matrix vt-table svo-numbers", "aria-labelledby": `${id}-t` }, el("thead", {}, el("tr", {}, HEADINGS8.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, rowEls));
+  const tableBox = el("div", { class: "turbo-scroll st-scroll", tabindex: "0", role: "group", "aria-label": "Who did what, one per row" }, table3);
   const told2 = narrated(
     {
       frames,
@@ -37620,7 +37767,7 @@ function figure28(doc2, mentions) {
       })
     )
   );
-  const annotations = annotationRows(doc2, mentions);
+  const annotations2 = annotationRows(doc2, mentions);
   const annotationEls = [];
   const annotationTable = el(
     "table",
@@ -37629,7 +37776,7 @@ function figure28(doc2, mentions) {
     el(
       "tbody",
       {},
-      annotations.map((r) => {
+      annotations2.map((r) => {
         const tr = el("tr", {}, el("th", { scope: "row" }, el("code", { text: r.layer })), el("td", { class: "num", text: r.bytes }), el("td", { class: "vl-written", text: r.written }), el("td", { class: "vl-fields" }, el("code", { text: r.fields })));
         annotationEls.push(tr);
         return tr;
@@ -37637,7 +37784,7 @@ function figure28(doc2, mentions) {
     )
   );
   const mentionsBox = mentions.length ? el("div", { class: "turbo-scroll vl-scroll", tabindex: "0", role: "group", "aria-label": "The mentions, one per row" }, mentionTable) : null;
-  const annotationsBox = annotations.length ? el("div", { class: "turbo-scroll vl-scroll", tabindex: "0", role: "group", "aria-label": "The annotations, one per row" }, annotationTable) : null;
+  const annotationsBox = annotations2.length ? el("div", { class: "turbo-scroll vl-scroll", tabindex: "0", role: "group", "aria-label": "The annotations, one per row" }, annotationTable) : null;
   const tables = el(
     "div",
     { class: "vt-tables" },
@@ -37661,7 +37808,7 @@ function figure28(doc2, mentions) {
     keepInSight(line2, focus !== null);
     mentionRows.forEach((tr, k) => tr.classList.toggle("lit", focus === k));
     annotationEls.forEach((tr, k) => {
-      const mention = annotations[k].mention;
+      const mention = annotations2[k].mention;
       const here = k === cursor && (mention < 0 || mention === focus);
       tr.classList.toggle("vl-kin", focus !== null && mention === focus);
       tr.classList.toggle("lit", here);
@@ -37701,7 +37848,7 @@ function figure28(doc2, mentions) {
   stage.onPoint(point2);
   function pointAnnotation(i, how2) {
     cursor = i;
-    point2(i === null || annotations[i].mention < 0 ? null : annotations[i].mention, how2);
+    point2(i === null || annotations2[i].mention < 0 ? null : annotations2[i].mention, how2);
   }
   const parts3 = { "vt-says-box": saysBox, "vl-stage": stage.root, "turbo-clock": ticker, "vl-legend": legend2, "vt-reads-box": lineBox };
   return el("div", { class: "vl-figure" }, el("div", { class: "turbo-stage vl-box" }, ORDER8.map((part6) => parts3[part6])), tables);
@@ -38685,7 +38832,7 @@ var widths = recipe({
 });
 
 // demo/web/src/learn/registry.ts
-var RUNS = { atlas, blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
+var RUNS = { atlas, blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, salience, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
 var FIGURES = { "centroid-circle": circle };
 
 // demo/web/src/learn/boot.ts

@@ -240,6 +240,8 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
       }
       // A block for a GPU is off on this server. It draws what another block of its lesson draws without one, and that is tapped.
       if ((await blocks.nth(n).locator(".turbo-off").allTextContents()).join().includes("This server is built for the CPU alone.")) continue;
+      // The optional model runs in learn-salience.test.ts under its own terms.
+      if (path === "retrieval/keywords-and-sparse" && n === 1 && (await blocks.nth(n).locator(".turbo-off").allTextContents()).join().includes("local OpenSearch sparse model")) continue;
       // On a busy machine a short deadline passes before there is much to read, so a block with a deadline gets the longest it offers.
       const deadline = blocks.nth(n).locator("label.turbo-pick", { hasText: "Deadline" }).locator("select");
       if (await deadline.count()) await deadline.selectOption({ index: (await deadline.locator("option").count()) - 1 });
