@@ -1,0 +1,97 @@
+// An exported site under a prefix, with the network otherwise unavailable.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+import { chromium } from "playwright";
+
+const root = resolve(process.argv[2]);
+const base = "http://127.0.0.1:3000/book/";
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  const problems = [];
+  const requests = [];
+  page.on("pageerror", (e) => problems.push(e.message));
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = request.url();
+    requests.push(url);
+    if (!url.startsWith(base) || request.method() !== "GET") {
+      problems.push(request.method() + " " + url);
+      return route.abort();
+    }
+    const path = resolve(root, url.slice(base.length) + (url.endsWith("/") ? "index.html" : ""));
+    assert.ok(path.startsWith(root + sep));
+    return route.fulfill({ path });
+  });
+  for (const [slug, kind, expected, index = 0] of [
+    ["start/first-call", "embed", "0.400"],
+    ["vectors/embeddings-and-similarity", "embed", "0.565"],
+    ["vectors/embeddings-and-similarity", "nearest", "8 vectors of 256"],
+    ["vectors/embeddings-and-similarity", "nearest", "potion-multilingual-128M answered", 1],
+    ["vectors/embeddings-and-similarity", "cosine", "2 vectors of 256"],
+    ["vectors/centroids", "centroids", "18 vectors of 256"],
+    ["vectors/centroids", "centroids", "20 vectors of 256", 1],
+    ["vectors/centroids", "kmeans", "24 vectors of 256"],
+    ["integration/clients", "clients", "potion-base-8M [1, 256] first -0.081742"],
+  ]) {
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({width, height: 850});
+      await page.goto(base + slug + "/");
+      const figures = page.locator(`figure[data-turbo-name="${kind}"]`);
+      const block = figures.nth(index);
+      assert.equal(await figures.count(), ["centroids", "nearest"].includes(kind) ? 2 : 1);
+      assert.equal(await block.locator("input, select, textarea").count(), 0);
+      requests.length = 0;
+      await block.locator("button.turbo-run").click();
+      await block.locator(".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      if (["nearest", "cosine", "centroids", "kmeans"].includes(kind)) {
+        const slider = block.locator(".turbo-live .turbo-clock input").first();
+        await slider.press("End", {timeout: 3000});
+        assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
+        if (kind === "nearest" || kind === "cosine") {
+          assert.match(await block.locator(".turbo-live").innerText(), index ? /0\.483/ : /0\.748/);
+        } else {
+          assert.equal(await block.locator(".turbo-live .turbo-globe").isVisible(), true);
+          if (kind === "centroids") {
+            assert.match(await block.locator(".turbo-live").innerText(), index ? /0\.518/ : /0\.739/);
+          }
+        }
+        await slider.press("Home");
+        assert.equal(await slider.inputValue(), "0");
+      }
+      if (kind === "kmeans") {
+        await block.locator(".turbo-seed-many").click({timeout: 3000});
+        assert.match(await block.locator(".turbo-live").innerText(), /0\.588/);
+      }
+      assert.equal(requests.length, 1);
+      assert.ok(requests[0].endsWith(".pb"));
+      assert.equal(await block.getAttribute("data-turbo-live"), "on");
+    }
+  }
+  const site = base + "start/first-call/";
+  const bytes = await readFile(resolve(root, "start/first-call/embedding-1.pb"));
+  // Both responses hold two valid FP32 vectors from the same model.
+  const swapped = await readFile(resolve(root, "vectors/embeddings-and-similarity/embedding-2.pb"));
+  function corrupt(value) {
+    const pos = bytes.indexOf(value);
+    assert.notEqual(pos, -1);
+    const changed = Buffer.from(bytes);
+    changed[pos] ^= 1;
+    return changed;
+  }
+  for (const body of [swapped, bytes.subarray(0, bytes.length - 1), Buffer.alloc(65537),
+                      corrupt("cpu"), corrupt("246591f84bb8"), corrupt("vectors"), corrupt("DTYPE_F32")]) {
+    await page.route(site + "embedding-1.pb", (route) => route.fulfill({body}), {times: 1});
+    await page.goto(site);
+    const block = page.locator('figure[data-turbo-name="embed"]');
+    await block.locator("button.turbo-run").click();
+    await page.locator('[data-turbo-live="off"]').first().waitFor({timeout: 5000});
+    assert.equal(await block.locator("table.turbo-matrix").count(), 0);
+    assert.ok(await block.locator(".turbo-fallback").isVisible());
+  }
+  assert.deepEqual(problems, []);
+  console.log("CPU recordings replayed at both widths. Invalid responses kept the static figure.");
+} finally {
+  await browser.close();
+}

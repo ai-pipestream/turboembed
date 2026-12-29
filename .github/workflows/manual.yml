@@ -1,0 +1,46 @@
+name: manual
+
+# A ready PR into main exports the book in ci.yml. Keep a preview for
+# changes to the recorder on a lesson branch too, before the stack lands.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches-ignore: [main, develop]
+    paths:
+      - .github/workflows/manual.yml
+      - manual/recorded/**
+      - demo/web/record/**
+      - demo/web/record-embeddings.mjs
+      - demo/web/src/learn/recording.ts
+      - demo/web/src/learn/replay.ts
+      - turbo-manual/src/record.rs
+
+permissions:
+  contents: read
+
+jobs:
+  manual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.16.0"
+      - name: Build the manual with the recorded CPU calls
+        run: |
+          npm ci --prefix demo/web --ignore-scripts --no-audit --no-fund
+          cargo run --locked -q -p turbo-manual -- record --embeddings --check
+          cargo run --locked -q -p turbo-manual -- export --recorded-embeddings "$RUNNER_TEMP/recorded" --base /book/
+          demo/web/node_modules/.bin/playwright install chromium-headless-shell
+          node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manual-${{ github.sha }}
+          path: ${{ runner.temp }}/recorded
+          if-no-files-found: error
