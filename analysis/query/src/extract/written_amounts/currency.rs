@@ -26,12 +26,36 @@ fn is_amount(src: &str, start: usize, end: usize) -> bool {
     })
 }
 
+/// A reversed dollar mark ends in one or two letters instead of the sign.
+/// Let the money scanner decide which letters can price the next digit.
+fn price_sign_before(src: &str, start: usize) -> Option<char> {
+    let before = src.get(..start)?;
+    let last = before.chars().next_back()?;
+    if is_price_sign(last) {
+        return Some(last);
+    }
+    if !last.is_ascii_uppercase() {
+        return None;
+    }
+    for len in [2, 3] {
+        let at = start.checked_sub(len)?;
+        if src.as_bytes()[at] == b'$'
+            && turbo_numeric::scan::boundary_before(src, at)
+            && turbo_numeric::money::dollar_prefix(&src[at..]).is_some_and(|(n, _)| n == len)
+        {
+            return Some('$');
+        }
+    }
+    None
+}
+
 /// Whether the token at `start..end` is an amount a sign before it can
 /// price: an amount (`5`, `12.5`, `1,000,000`, `2024`) that opens no
 /// date or clock (`1/2/2026`, `10:30`). A sign before any other token
 /// (`€3pm`, `€10:30`, `€1/2/2026`, `€2.1.2026`) leaves it the reading
 /// it has alone.
 fn prefix_amount(src: &str, start: usize, end: usize) -> bool {
+    let Some(sign) = price_sign_before(src, start) else { return false };
     if !is_amount(src, start, end) {
         return false;
     }
@@ -42,7 +66,7 @@ fn prefix_amount(src: &str, start: usize, end: usize) -> bool {
     // Keep the existing dollar price outside the time window in
     // `$10-12 ½ hour ago`. Other signs keep the full temporal range.
     // Neither case should split a year-month or a three-field date.
-    if !src[..start].ends_with('$') || is_year(&src[start..end]) {
+    if sign != '$' || is_year(&src[start..end]) {
         return false;
     }
     let rest = right.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -77,7 +101,7 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
 /// digit right behind it opens the next amount (`7/4/2026€20`, `3pm€5`).
 pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool {
     let mut after = src.get(end..).unwrap_or_default().chars();
-    (src.get(..start).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign) && prefix_amount(src, start, end))
+    prefix_amount(src, start, end)
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))
@@ -277,8 +301,7 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
     if at == end {
         return None;
     }
-    let prefix =
-        src.get(..at).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign) && prefix_amount(src, at, end);
+    let prefix = prefix_amount(src, at, end);
     let suffix = suffix_sign.is_some() && plain_amount(src, at, end);
     if !(prefix || suffix) {
         return None;

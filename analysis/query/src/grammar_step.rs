@@ -396,19 +396,28 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
                 end = src.len() - group.trim_start_matches(digit).len();
             }
             if end > span.end as usize {
-                if let Some(mark) = src[end..].chars().next()
-                    && price_separator(mark).is_some()
-                    && src[end + mark.len_utf8()..].starts_with(digit)
+                if let Some(frac) = src[end..].strip_prefix(['.', ','])
+                    && frac.starts_with(digit)
                 {
-                    return true;
-                }
-                if let Some(frac) = src[end..].strip_prefix(['.', ',']) {
                     end = src.len() - frac.trim_start_matches(digit).len();
                 }
                 if let Some(power) = src[end..].strip_prefix(['e', 'E']) {
                     let digits = power.strip_prefix(['+', '-']).unwrap_or(power);
                     if digits.starts_with(digit) {
                         end = src.len() - digits.trim_start_matches(digit).len();
+                    }
+                }
+                // A second decimal or exponent, or another separator after
+                // either, invalidates the whole price, not just the last group.
+                if let Some(mark) = src[end..].chars().next() {
+                    let rest = &src[end + mark.len_utf8()..];
+                    let more_digits = match mark {
+                        'e' | 'E' => rest.strip_prefix(['+', '-']).unwrap_or(rest).starts_with(digit),
+                        '.' | ',' => rest.starts_with(digit),
+                        _ => price_separator(mark).is_some() && rest.starts_with(digit),
+                    };
+                    if more_digits {
+                        return true;
                     }
                 }
                 if mixed_numeral(&src[span.start as usize..end]) {

@@ -449,3 +449,20 @@ fn a_count_after_a_regional_dollar_price_does_not_invent_cents() {
         ("$A1 and 23", &[("$A1 and 23", 1.23)]),
     ]);
 }
+
+#[test]
+fn a_regional_prefix_can_take_explicit_hundredths_but_a_multiplier_cannot() {
+    check_en_units(&[
+        ("A$1 and 23", &[("A$1 and 23", 1.23)]),
+        ("US$1 and 23", &[("US$1 and 23", 1.23)]),
+        ("CDN$1 and 23", &[("CDN$1 and 23", 1.23)]),
+        ("-CDN$0 and 50", &[("-CDN$0 and 50", -0.5)]),
+        ("-A$0 and 50", &[("-A$0 and 50", -0.5)]),
+        ("two hundred dollars and 23", &[("two hundred dollars and 23", 200.23)]),
+        ("$A40k and twenty-three", &[("$A40k", 40000.0)]),
+        ("$A40k and 2", &[("$A40k", 40000.0)]),
+        ("A$40k and 2", &[("A$40k", 40000.0)]),
+        ("$A40M and 2", &[("$A40M", 40000000.0)]),
+        ("$A40bn and 2", &[("$A40bn", 40000000000.0)]),
+    ]);
+}

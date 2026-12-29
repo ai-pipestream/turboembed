@@ -229,8 +229,23 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Op
     }
     let (major, n) = (qty(&v[0]), num(&v[1]));
     let sign = |i: usize| ctx.punct(i).is_some_and(is_currency_sign);
-    // `5 $10` is 5 and $10, not 5.10.
-    if (ctx.start + 2..ctx.end).any(|i| ctx.lexeme(i).kind == Kind::Numeral && ctx.lexeme(i).glued && sign(i - 1)) {
+    // "$A40k and 2" ends the price at the multiplier. Only look at
+    // the end of the major amount: "two hundred dollars and 23" can
+    // still name cents, and the count of hundredths can be several words.
+    if joined
+        && let Some(and) = (ctx.start + 1..ctx.end).rfind(|&i| ctx.word(i) == "and")
+        && ENGLISH_UNITS.lexicon().lookup(ctx.word(and - 1)).iter().any(|e| matches!(e.dim, MULT | SCALE))
+    {
+        return None;
+    }
+    // `5 $10` is 5 and $10, not 5.10. In `A$1 and 23` the sign
+    // belongs to the opening regional mark, not to a second amount.
+    if (ctx.start + 2..ctx.end).any(|i| {
+        ctx.lexeme(i).kind == Kind::Numeral
+            && ctx.lexeme(i).glued
+            && sign(i - 1)
+            && !(i == ctx.start + 2 && regional(ctx.start))
+    }) {
         return None;
     }
     let ends = match ctx.after() {
