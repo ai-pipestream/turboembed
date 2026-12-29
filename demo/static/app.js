@@ -14850,10 +14850,11 @@ function opening(doc2, b) {
   const text = n3 === 1 ? `The text is one sentence with ${tokens2}. The block's width is its number of tokens.` : `The text has ${n3} sentences and ${tokens2}. Each block is one sentence, and its width is its number of tokens.`;
   const length2 = b.max > all ? "The bar above the text ends in an arrow, because the budget is longer than the whole text." : "The bar above the text is that long.";
   const own4 = b.overhead > 0 ? ` The model adds ${b.overhead} ${b.overhead === 1 ? "token" : "tokens"} of its own to every chunk, so the sentences of a chunk may have ${Math.max(0, b.max - b.overhead)}.` : "";
-  const bar5 = `A chunk may have at most ${b.max} tokens: that is the budget. ${length2} The mark on it is the target, ${b.target} ${b.target === 1 ? "token" : "tokens"}, the size that costs nothing.${own4}`;
+  const limit = doc2.tokens.some((t) => t + b.overhead > b.max) ? `The budget is ${b.max} tokens. A longer sentence stays whole in a chunk of its own, over the budget.` : `A chunk may have at most ${b.max} tokens: that is the budget.`;
+  const bar5 = `${limit} ${length2} The mark on it is the target, ${b.target} ${b.target === 1 ? "token" : "tokens"}, the size that costs nothing.${own4}`;
   return [text, bar5, boundariesSay(doc2)];
 }
-function story(doc2, b, fill2, best2) {
+function story(doc2, b, fill2, best2, confirmed2 = true) {
   const [text, bar5, boundaries] = opening(doc2, b);
   const base2 = { bar: false, posts: false, fill: false, costs: false, best: false, server: false };
   return [
@@ -14862,12 +14863,13 @@ function story(doc2, b, fill2, best2) {
     { ...base2, bar: true, posts: true, says: boundaries },
     { ...base2, bar: true, posts: true, fill: true, says: greedySays(fill2) },
     { ...base2, bar: true, posts: true, fill: true, costs: true, says: penaltySays(fill2, b) },
-    { ...base2, bar: true, posts: true, fill: true, costs: true, best: true, says: bestSays(fill2, best2) }
+    { ...base2, bar: true, posts: true, fill: true, costs: true, best: true, says: bestSays(fill2, best2, confirmed2) }
   ];
 }
 function greedySays(fill2) {
   const cuts2 = cutsOf(fill2);
   const how = "Greedy chunking adds sentences to a chunk until the next one would not fit";
+  if (!cuts2.length && fill2.pieces[0]?.over) return "Greedy chunking keeps the sentence whole even though it is over the budget.";
   if (!cuts2.length) return `${how}. This whole text fits in one chunk, so greedy chunking does not split it.`;
   const costs = closings(fill2);
   const cost = cuts2.length > MANY ? `Together those boundaries cost ${sum(costs)}.` : cuts2.length === 1 ? `That boundary costs ${costs[0]}.` : `Those boundaries cost ${each2(costs)}.`;
@@ -14880,14 +14882,16 @@ function penaltySays(fill2, b) {
   const penalties = p.length > MANY ? `The penalties of these ${p.length} chunks add up to ${sum(p.map((c) => c.size))}.` : `These chunks have ${list5(p.map((c) => c.tokens))} tokens, so their penalties are ${list5(p.map((c) => c.size))}.`;
   return `${head2} ${penalties} With the boundary costs, the total is ${fill2.total}.`;
 }
-function bestSays(fill2, best2) {
-  if (same(fill2, best2)) return `The server makes the same chunks as greedy chunking here. No other way to split this text within the budget costs less than ${best2.total}.`;
+function bestSays(fill2, best2, confirmed2) {
+  const who2 = confirmed2 ? "The server" : "The page";
+  const rule = best2.pieces.some((p) => p.over) ? "keeping overlong sentences whole in their own chunks" : "within the budget";
+  if (same(fill2, best2)) return `${who2} makes the same chunks as greedy chunking here. No other way to split this text ${rule} costs less than ${best2.total}.`;
   const cuts2 = cutsOf(best2);
   const costs = closings(best2);
   const sizes2 = best2.pieces.map((p) => p.size);
-  const end2 = "No other way to split this text within the budget costs less.";
-  if (cuts2.length > MANY) return `The server splits the text ${splitsAt(cuts2)}. The boundaries cost ${sum(costs)}, the size penalties add up to ${sum(sizes2)}, and the total is ${best2.total}. ${end2}`;
-  return `The server splits the text ${splitsAt(cuts2)}. ${cuts2.length === 1 ? "The boundary costs" : "The boundaries cost"} ${each2(costs)}, the size penalties are ${list5(sizes2)}, and the total is ${best2.total}. ${end2}`;
+  const end2 = `No other way to split this text ${rule} costs less.`;
+  if (cuts2.length > MANY) return `${who2} splits the text ${splitsAt(cuts2)}. The boundaries cost ${sum(costs)}, the size penalties add up to ${sum(sizes2)}, and the total is ${best2.total}. ${end2}`;
+  return `${who2} splits the text ${splitsAt(cuts2)}. ${cuts2.length === 1 ? "The boundary costs" : "The boundaries cost"} ${each2(costs)}, the size penalties are ${list5(sizes2)}, and the total is ${best2.total}. ${end2}`;
 }
 var SECTIONS_ONLY = "This text has more than one section. The server splits each section separately, so this figure shows only the server's chunks.";
 var UNMATCHED_ONLY = "The page's own calculation does not give the server's chunks for this text, so this figure shows only the server's.";
@@ -14912,6 +14916,7 @@ function serverStory(doc2, b) {
 }
 function sliderSays(max, fill2, best2) {
   const [bc, fc] = [cutsOf(best2), cutsOf(fill2)];
+  if (!bc.length && best2.pieces[0]?.over) return `The sentence exceeds the budget of ${max}. It stays whole, with a size penalty of ${best2.total}.`;
   if (!bc.length) return `At a budget of ${max} the whole text fits in one chunk, with a size penalty of ${best2.total}.`;
   const greedy = same(fill2, best2) ? "gives the same chunks" : fc.length ? `splits ${splitsAt(fc)}, for ${fill2.total}` : `keeps the whole text in one chunk, for ${fill2.total}`;
   return `At a budget of ${max}, optimal chunking splits ${splitsAt(bc)}, for a total of ${best2.total}. Greedy chunking ${greedy}.`;
@@ -22058,7 +22063,7 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
   let fillPlan = fill(doc2.units, budget);
   let bestPlan = solve(doc2.units, budget);
   let shownBest = covered3 ? asChunks(bestPlan) : serverChunks(doc2.chunks);
-  const frames = covered3 ? story(doc2, budget, fillPlan, bestPlan) : serverStory(doc2, budget);
+  let frames = covered3 ? story(doc2, budget, fillPlan, bestPlan) : serverStory(doc2, budget);
   let at7 = 0;
   let moved = false;
   const says2 = el("p", { class: "turbo-says turbo-cut-says", role: "status" });
@@ -22142,6 +22147,7 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
     lane2.show(frames[at7], ms2(t));
   };
   let first3 = true;
+  const times4 = readingTimes(frames.map((f) => f.says), FRAME_MS7, MOVE_MS7);
   const ticker = clock(
     frames.length,
     (frame2) => {
@@ -22150,7 +22156,7 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
       show4(first3 ? 600 : MOVE_MS7);
       first3 = false;
     },
-    { ms: FRAME_MS7, times: readingTimes(frames.map((f) => f.says), FRAME_MS7, MOVE_MS7), label: "Chunking the text", reduced, autoplay: true }
+    { ms: FRAME_MS7, times: times4, label: "Chunking the text", reduced, autoplay: true }
   );
   const legend2 = el(
     "p",
@@ -22175,6 +22181,9 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
     bestPlan = solve(doc2.units, budget);
     const k = known3.get(max);
     shownBest = k && !agrees(bestPlan, k.chunks) ? serverChunks(k.chunks) : asChunks(bestPlan);
+    frames = story(doc2, budget, fillPlan, bestPlan, !!k);
+    if (k && differs2()) frames[frames.length - 1].says = k.says;
+    times4.splice(0, times4.length, ...readingTimes(frames.map((f) => f.says), FRAME_MS7, MOVE_MS7));
     if (value.value !== String(max)) value.value = String(max);
     if (slider.value !== String(max)) slider.value = String(max);
     ask3.textContent = `Ask the server at ${max}`;
@@ -22190,15 +22199,14 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
     asking2?.abort();
     asking2 = null;
     setBudget(max);
-    moved = true;
-    says2.textContent = sliderSays(budget.max, fillPlan, bestPlan);
+    const summary2 = differs2() ? asked9.textContent : sliderSays(budget.max, fillPlan, bestPlan);
     const last4 = ticker.querySelector("input[type=range]");
     if (last4 && Number(last4.value) !== frames.length - 1) {
       last4.value = String(frames.length - 1);
       last4.dispatchEvent(new Event("input"));
-      moved = true;
-      says2.textContent = sliderSays(budget.max, fillPlan, bestPlan);
     }
+    moved = true;
+    says2.textContent = summary2;
     drawPlans(MOVE_MS7);
     point2(null);
   };
@@ -22234,6 +22242,8 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
       asking2 = null;
       if (Number(slider.value) === max) {
         setBudget(max);
+        if (moved && differs2()) says2.textContent = asked9.textContent;
+        if (!moved) show4(0);
         drawPlans(MOVE_MS7);
       }
     } catch (e) {

@@ -160,8 +160,13 @@ fn expected(r: &Read, max: u32) -> (String, bool) {
         (0..7).map(|c| rows.iter().map(|r| r[c].len()).fold(head[c].len().max(4), usize::max)).collect();
     let tokens: u32 = (0..n).map(|i| size(i, i + 1) - r.overhead).sum();
     let plural = |n: usize, w: &str| if n == 1 { format!("1 {w}") } else { format!("{n} {w}s") };
+    let limit = if (0..n).any(|i| size(i, i + 1) > max) {
+        format!("budget {max} (long sentences stay whole)")
+    } else {
+        format!("at most {max} a chunk")
+    };
     let mut out = format!(
-        "tiny-bert: {}, {}, at most {max} a chunk, target {target}\n\n",
+        "tiny-bert: {}, {}, {limit}, target {target}\n\n",
         plural(n, "sentence"),
         plural(tokens as usize, "token")
     );
@@ -324,4 +329,24 @@ fn the_count_of_ways_saturates() {
     assert_eq!(table[199].ways, 1);
     assert_eq!(table[150].ways, 1 << 49);
     assert!(table[170].ways < solve::MANY && table[150].ways > solve::MANY);
+}
+
+#[test]
+fn each_row_matches_the_optimizer_even_on_ties_and_long_sentences() {
+    use turbo_chunker::{no_term, segment};
+    let tokens = [9, 3, 5, 1, 11, 2, 2, 2];
+    let lengths = Lengths::of(&tokens).unwrap();
+    for boundary in [[0; 8], [400, 1000, 0, 0, 400, 0, 0, 0]] {
+        for max in 1..=36 {
+            for size_weight in [0, 1000] {
+                let b = Budget { max, target: (max / 2).max(1), size_weight, overhead: 2 };
+                let table = solve::fill(&boundary, &lengths, b);
+                for (i, row) in table.iter().enumerate() {
+                    let plan = segment(&boundary[i..], |s, e| lengths.run(i + s, i + e), b, no_term);
+                    assert_eq!(row.end, i + plan[0].end);
+                    assert_eq!(row.total, plan.iter().map(|c| c.cost).sum::<i128>());
+                }
+            }
+        }
+    }
 }

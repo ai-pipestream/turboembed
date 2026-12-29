@@ -7,23 +7,12 @@ needs: task embed, profile default-v1
 
 # Chunking as an exact optimization
 
-An embedding model turns a passage into one vector, as
-[Embeddings and similarity](../vectors/embeddings-and-similarity.md)
-shows. One vector for a whole book says little about any page of it. So
-a long text is split into **chunks** first, and each chunk gets a
-vector of its own. A search can then return the passage that answers a
-question, and not the whole book.
-
-Where should the splits go? Many programs fill a chunk to its limit and
-start the next one wherever that happens to be, even in the middle of a
-paragraph. TurboEmbed puts a cost on every possible split and finds the
-chunks with the lowest total.
+Where should a long text be split into **chunks** for search?
+Watch two ways to split the same story.
 
 You need a workbench with an embedding model loaded.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. The box below holds the start of Jules Verne's *Around
-the World in Eighty Days*, retold in four paragraphs, one on each line.
-If a **Model** menu appears, choose `potion-base-8M` to follow the
+how to start one. If a **Model** menu appears, choose `potion-base-8M` to follow the
 numbers in this lesson. Click **Run**.
 
 ```turbo run cuts
@@ -41,6 +30,21 @@ workbench can run it. Open the lesson in the workbench to click
 **Run**.
 
 ## Watch both ways to split the text
+
+An embedding model turns a passage into one vector, as
+[Embeddings and similarity](../vectors/embeddings-and-similarity.md)
+shows. One vector for a whole book says little about any page of it. So
+a long text is split into **chunks** first, and each chunk gets a
+vector of its own. A search can then return the passage that answers a
+question, and not the whole book.
+
+Many programs fill a chunk to its limit and
+start the next one wherever that happens to be, even in the middle of a
+paragraph. TurboEmbed puts a cost on every possible split and finds the
+chunks with the lowest total.
+
+The box above holds the start of Jules Verne's *Around
+the World in Eighty Days*, retold in four paragraphs, one on each line.
 
 The server finds 17 sentences in the text, counts the tokens of each
 one, and returns chunks of at most 64 tokens. A **token** is a word or
@@ -125,9 +129,9 @@ next to each other, and next to the size penalty.
 
 ## The size penalty
 
-If boundaries were the only cost, the server would split the text as
-rarely as the budget allows, and it wouldn't mind a chunk of one short
-sentence next to a chunk filled to the limit. So every chunk also has a
+Two splits between paragraphs cost 800, less than one split in the
+middle of a paragraph. But the boundary costs alone wouldn't mind a
+chunk of one short sentence next to a chunk filled to the limit. So every chunk also has a
 **size penalty**.
 
 The budget has a maximum and a **target**. The target is half the
@@ -315,17 +319,17 @@ texts, so here is what goes into them:
 - **Structure, not meaning.** The chunker sees sentences, paragraphs,
   headings and sections. It doesn't know that the third paragraph is
   about Fix. In a text typed as one paragraph every boundary costs 1000,
-  and only the size penalties are left to decide.
+  so the size penalties decide between plans with the same number of splits.
 - **Every top-level section starts a new chunk.** A section is top-level
   when its heading isn't under another heading, and text before the
   first heading counts as one too. The server splits each of them
   separately and never puts two into one chunk, however short they are.
   For a text with more than one, the two figures show only the server's
   chunks, because the page's calculation covers a single section.
-- **A sentence is never split.** One that is longer than the budget is a
-  chunk of its own, and the answer marks it `over_budget`. Tables and
-  code have no rule of their own. They stay whole as long as nothing in
-  them reads as the end of a sentence.
+- **This request keeps sentences whole.** One that is longer than the budget is a
+  chunk of its own, and the answer marks it `over_budget`. Other requests can use clause cuts
+  to split a long sentence. In these figures, a table or a block
+  of code can be split where the server sees a sentence end.
 
 You can change more than the maximum. `chunk_budget` takes `max_tokens`,
 `target_tokens` and `size_weight`, and this lesson set only the first.

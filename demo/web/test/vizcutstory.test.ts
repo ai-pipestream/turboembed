@@ -210,3 +210,14 @@ test("the tokens a model adds to every chunk are read off the server's first chu
   assert.equal(overheadOf(units, []), 0, "no chunk, nothing to read");
   assert.equal(overheadOf(units, [chunk(0, 2, 15)]), 0, "never under 0");
 });
+
+test("an overlong sentence stays whole without fitting the budget", () => {
+  const d = doc([82], ["paragraph"], [1000]);
+  const { b, fill: f, best } = at(d, 64);
+  const said = story(d, b, f, best).map((frame) => frame.says);
+  assert.match(said[1], /over the budget/);
+  assert.match(said[3], /over the budget/);
+  assert.match(said[5], /keeping overlong sentences whole/);
+  assert.ok(!/fits in|within the budget/.test(said.join(" ")));
+  assert.match(sliderSays(64, f, best), /exceeds the budget of 64/);
+});

@@ -1,5 +1,5 @@
 //! The run block `cuts` as a program: the text through
-//! `AnalyzeDocumentProgressive`, which splits it into chunks of at most
+//! `AnalyzeDocumentProgressive`, which splits it with a budget of
 //! `max-tokens` tokens, then the answer's graph through `ProjectChunks`,
 //! which also gives the chunks that greedy chunking makes of the same
 //! text. It prints both, chunk by chunk: the cost of the boundary the
@@ -73,8 +73,13 @@ pub async fn run(settings: &Settings) -> Answer {
     let doc = Doc::read(answer.typed.as_ref().ok_or("the answer has no typed projection")?)?;
 
     let target = (max / 2).max(1);
+    let limit = if doc.chunks.iter().any(|c| c.over) {
+        format!("budget {max} (long sentences stay whole)")
+    } else {
+        format!("at most {max} a chunk")
+    };
     let mut out = format!(
-        "{model}: {}, {}, at most {max} a chunk, target {target}\n\n",
+        "{model}: {}, {}, {limit}, target {target}\n\n",
         count(doc.starts.len(), "sentence"),
         count(doc.tokens() as usize, "token"),
     );
