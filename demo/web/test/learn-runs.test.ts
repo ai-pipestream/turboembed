@@ -9,8 +9,9 @@ import assert from "node:assert/strict";
 import type { Context, Settings } from "../src/learn/contract.js";
 import { DIAL_STEP, THRESHOLD, TEMPERATURE, between, dial, temperatureAt } from "../src/learn/runs/centroids.js";
 import { compare, whole } from "../src/learn/runs/kmeans.js";
-import { answered as cosineNote, cosine, paired, topsCaption } from "../src/learn/runs/cosine.js";
-import { answered as nearestNote, nearest, sentences } from "../src/learn/runs/nearest.js";
+import { requireDirections, vectorNote } from "../src/learn/directions.js";
+import { cosine, paired, topsCaption } from "../src/learn/runs/cosine.js";
+import { nearest, sentences } from "../src/learn/runs/nearest.js";
 import { HIGH, LOW, cuts, failedSays, highest } from "../src/learn/runs/cuts.js";
 import { countLine, cutsLine, solveRun } from "../src/learn/runs/solve.js";
 import { cutOff, cutPicks, cutRequest } from "../src/learn/cutdoc.js";
@@ -417,23 +418,17 @@ test("run tokens names the model from the answer's own record of the pieces, els
   assert.equal(tokensModelName(tokensCreate(TokensTypedSchema, {}), "potion-multilingual-128M"), "potion-multilingual-128M");
 });
 
-test("the notes over the answers say which vectors came back as zeros, and never that a vector of zeros was scaled", () => {
+test("a zero vector cannot be ranked above a real negative score or compared with another vector", () => {
   const one = [0.6, 0.8];
   const zero = [0, 0];
   const long = [3, 4];
-  const parts = { query: "A gentleman.", texts: ["Mr. Fogg.", "\u200b", "The Mongolia."] };
-  assert.equal(nearestNote("m", "", parts, [one, one, one, one]), "m answered: 4 vectors of 2 numbers each, each of length 1.");
-  assert.equal(nearestNote("m", "CPU", parts, [one, long, one, one]), "m answered on CPU: 4 vectors of 2 numbers each, scaled here to length 1.");
-  const said = nearestNote("m", "", parts, [one, one, zero, one]);
-  assert.equal(said, `m answered: 4 vectors of 2 numbers each. The sentence "\u200b" came back as all zeros: the model found nothing in it to read, so its cosine to the query is 0.000. The others are of length 1.`);
-  assert.ok(!said.includes("scaled"), said);
-  assert.equal(nearestNote("m", "", parts, [zero, long, one, one]), "m answered: 4 vectors of 2 numbers each. The query came back as all zeros: the model found nothing in it to read, so its cosine to every sentence is 0.000. The others are scaled here to length 1.");
-  assert.match(nearestNote("m", "", parts, [one, zero, zero, one]), /: 4 vectors of 2 numbers each\. 2 sentences came back as all zeros: the model found nothing in them to read, so their cosines are 0\.000\. The others are of length 1\.$/);
-  assert.equal(cosineNote("m", "", [one, one]), "m answered: 2 vectors of 2 numbers each, each of length 1.");
-  assert.equal(cosineNote("m", "", [long, one]), "m answered: 2 vectors of 2 numbers each, scaled here to length 1.");
-  assert.equal(cosineNote("m", "", [one, zero]), "m answered: 2 vectors of 2 numbers each. Sentence 2 came back as all zeros: the model found nothing in it to read. So every product is 0, and the cosine is 0.000. The other is of length 1.");
-  assert.equal(cosineNote("m", "", [zero, long]), "m answered: 2 vectors of 2 numbers each. Sentence 1 came back as all zeros: the model found nothing in it to read. So every product is 0, and the cosine is 0.000. The other is scaled here to length 1.");
-  assert.equal(cosineNote("m", "", [zero, zero]), "m answered: 2 vectors of 2 numbers each. Both sentences came back as all zeros: the model found nothing in them to read. So every product is 0, and the cosine is 0.000.");
+  assert.equal(vectorNote("m", "", [one, one]), "m answered: 2 vectors of 2 numbers each, each of length 1.");
+  assert.equal(vectorNote("m", "CPU", [one, long]), "m answered on CPU: 2 vectors of 2 numbers each, scaled here to length 1.");
+  requireDirections([one, [-0.6, -0.8], [0.8, -0.6]], true);
+  assert.throws(() => requireDirections([zero, one], true), /zero vector for the query/);
+  assert.throws(() => requireDirections([one, zero, [-0.6, -0.8]], true), /zero vector for sentence 1/);
+  assert.throws(() => requireDirections([one, zero]), /zero vector for sentence 2/);
+  assert.throws(() => requireDirections([zero, zero]), /zero vector for sentence 1/);
 });
 
 test("the caption of the table of products says what the table holds", () => {

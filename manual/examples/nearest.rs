@@ -5,7 +5,7 @@
 use turbo_client::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use turbo_client::proto::model_infer_request::InferInputTensor;
 use turbo_client::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
-use turbo_manual_examples::{Answer, Settings, finish, first_served};
+use turbo_manual_examples::{Answer, Settings, finish, first_served, require_directions};
 
 /// The block's settings, as `manual/blocks.md` lists them: `text+` may
 /// repeat, `model` and `query` may not.
@@ -54,6 +54,7 @@ pub async fn run(settings: &Settings) -> Answer {
     let answer = client.model_infer(request).await?.into_inner();
 
     let (width, numbers) = numbers(&answer, sentences.len())?;
+    require_directions(&numbers, width, true)?;
     let vectors: Vec<Vec<f64>> = numbers.chunks(width).map(unit).collect();
     let (query_vector, text_vectors) = vectors.split_first().ok_or("the answer holds no vector")?;
 
@@ -83,9 +84,8 @@ pub fn f3(x: f64) -> String {
     if text == "-0.000" { "0.000".to_owned() } else { text }
 }
 
-/// A vector scaled to length 1, in f64. A vector of zeros points
-/// nowhere and stays zeros, so its cosine with any vector is 0, as the
-/// page draws it.
+/// Scale a nonzero vector to length 1. The program refuses a row
+/// of zeros before calling this helper, which would leave it unchanged.
 pub fn unit(vector: &[f32]) -> Vec<f64> {
     let length = vector.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>().sqrt();
     if length == 0.0 {

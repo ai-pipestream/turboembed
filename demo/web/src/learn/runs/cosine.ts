@@ -10,12 +10,12 @@ import { el } from "../../dom.js";
 import { GRPCInferenceService, ModelInferRequestSchema, type ModelInferRequest, type ModelInferResponse } from "../../gen/open_inference_grpc_pb.js";
 import type { CapabilitiesResponse } from "../../gen/turbo_analysis_pb.js";
 import { vectorsOf } from "../../vectors.js";
-import { length } from "../../viz/centroids.js";
 import { unitOrZero } from "../../viz/nearest.js";
 import { sum, type Sum } from "../../viz/sum.js";
 import { f3, placesOf, story } from "../../viz/sumstory.js";
 import { clock, readingTimes } from "../clock.js";
 import { recipe, type Context, type Settings } from "../contract.js";
+import { requireDirections, vectorNote } from "../directions.js";
 import { where } from "../devices.js";
 import { rowWalk } from "../rowwalk.js";
 import { readIn } from "../readbar.js";
@@ -74,29 +74,11 @@ export const cosine = recipe<ModelInferRequest, ModelInferResponse>({
     if (sent !== 2) paired([]);
     const raw = vectorsOf(answer);
     paired(raw);
-    // A vector of zeros stays zeros, as the program leaves it: every product is 0.
+    requireDirections(raw);
     const [a, b] = raw.map(unitOrZero);
-    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: answered(request.modelName, where(ctx.served, request.modelName), raw) }), figure(sum(a, b)));
+    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: vectorNote(request.modelName, where(ctx.served, request.modelName), raw) }), figure(sum(a, b)));
   },
 });
-
-/**
- * The note over the figure: the model, the two vectors and their length.
- * A cosine is a plain sum of products only between vectors of length 1,
- * so a vector of another length is scaled here; a vector of zeros cannot
- * be, and stays zeros.
- */
-export function answered(model: string, on: string, raw: number[][]): string {
-  const head = `${model} answered${on ? ` on ${on}` : ""}: 2 vectors of ${raw[0]?.length ?? 0} numbers each`;
-  const zeros = raw.flatMap((v, i) => (length(v) === 0 ? [i + 1] : []));
-  const rest = raw.filter((v) => length(v) > 0);
-  const scaled = rest.some((v) => Math.abs(length(v) - 1) > 1e-3);
-  if (!zeros.length) return `${head}${scaled ? ", scaled here to length 1" : ", each of length 1"}.`;
-  const which = zeros.length === 2 ? "Both sentences" : `Sentence ${zeros[0]}`;
-  const them = zeros.length === 2 ? "them" : "it";
-  const other = rest.length ? (scaled ? " The other is scaled here to length 1." : " The other is of length 1.") : "";
-  return `${head}. ${which} came back as all zeros: the model found nothing in ${them} to read. So every product is 0, and the cosine is 0.000.${other}`;
-}
 
 /** What the table of products holds: the largest and the most negative, as many of each as there are, up to five. */
 export function topsCaption(largest: number, lowest: number): string {

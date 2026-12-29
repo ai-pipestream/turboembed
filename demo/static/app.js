@@ -13858,11 +13858,11 @@ function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
   if (need.kind === "write") {
     const whole4 = name.replace(/^\//, "");
     const is = (path3) => whole4.includes("/") ? path3 === `/${whole4}` : path3.endsWith(`/${whole4}`);
-    const answered3 = served2.methods.find(is);
-    if (served2.methods.length && !answered3) return `This server cannot run ${whole4}. The running build does not include that call.`;
-    const sent5 = (path3) => answered3 ? path3 === answered3 : is(path3);
+    const answered = served2.methods.find(is);
+    if (served2.methods.length && !answered) return `This server cannot run ${whole4}. The running build does not include that call.`;
+    const sent5 = (path3) => answered ? path3 === answered : is(path3);
     if (forwarded && !forwarded.some(sent5)) {
-      const path3 = (answered3 ?? whole4).replace(/^\//, "");
+      const path3 = (answered ?? whole4).replace(/^\//, "");
       return `The workbench does not forward ${whole4}, a call that changes the server. Start the server with --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
     }
     return "";
@@ -21199,6 +21199,19 @@ function camera(at7, longitude) {
   return { face: onGlobe(best2 * Math.PI / 180, longitude), up: POLE, lean: best2 };
 }
 
+// demo/web/src/learn/directions.ts
+function requireDirections(raw, queryFirst = false) {
+  const i = raw.findIndex((v) => v.every((x) => x === 0));
+  if (i < 0) return;
+  const which = queryFirst && i === 0 ? "the query" : `sentence ${queryFirst ? i : i + 1}`;
+  throw new Error(`the model returned a zero vector for ${which}. Its cosine is undefined. Edit that text or try another model.`);
+}
+function vectorNote(model4, on, raw) {
+  const scaled2 = raw.some((v) => Math.abs(length(v) - 1) > 1e-3);
+  const head2 = `${model4} answered${on ? ` on ${on}` : ""}: ${raw.length} vectors of ${raw[0].length} numbers each`;
+  return `${head2}${scaled2 ? ", scaled here to length 1" : ", each of length 1"}.`;
+}
+
 // demo/web/src/learn/runs/cosine.ts
 var FRAME_MS6 = 2600;
 var MOVE_MS6 = 1200;
@@ -21242,21 +21255,11 @@ var cosine2 = recipe({
     if (sent5 !== 2) paired([]);
     const raw = vectorsOf(answer3);
     paired(raw);
+    requireDirections(raw);
     const [a2, b] = raw.map(unitOrZero);
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: answered(request.modelName, where(ctx.served, request.modelName), raw) }), figure7(sum2(a2, b)));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: vectorNote(request.modelName, where(ctx.served, request.modelName), raw) }), figure7(sum2(a2, b)));
   }
 });
-function answered(model4, on, raw) {
-  const head2 = `${model4} answered${on ? ` on ${on}` : ""}: 2 vectors of ${raw[0]?.length ?? 0} numbers each`;
-  const zeros = raw.flatMap((v, i) => length(v) === 0 ? [i + 1] : []);
-  const rest2 = raw.filter((v) => length(v) > 0);
-  const scaled2 = rest2.some((v) => Math.abs(length(v) - 1) > 1e-3);
-  if (!zeros.length) return `${head2}${scaled2 ? ", scaled here to length 1" : ", each of length 1"}.`;
-  const which = zeros.length === 2 ? "Both sentences" : `Sentence ${zeros[0]}`;
-  const them = zeros.length === 2 ? "them" : "it";
-  const other = rest2.length ? scaled2 ? " The other is scaled here to length 1." : " The other is of length 1." : "";
-  return `${head2}. ${which} came back as all zeros: the model found nothing in ${them} to read. So every product is 0, and the cosine is 0.000.${other}`;
-}
 function topsCaption(largest, lowest) {
   const words4 = ["no", "one", "two", "three", "four", "five"];
   const count7 = (k, one3, many2) => k === 1 ? one3 : `The ${words4[k] ?? k} ${many2}`;
@@ -22322,6 +22325,7 @@ var embed2 = recipe({
     const figure30 = el("div", {});
     const vectors = vectorsOf(answer3);
     matched(texts3, vectors);
+    requireDirections(vectors);
     similarity(figure30, texts3, vectors);
     const on = where(ctx.served, request.modelName);
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure30);
@@ -25598,8 +25602,8 @@ function atAddress(message) {
 }
 function fetchFault(message, file) {
   const what = file || "a file";
-  const answered3 = /http status: (\d{3})/.exec(message);
-  if (answered3) return `The server could not download ${what}: its address answered ${answered3[1]}.`;
+  const answered = /http status: (\d{3})/.exec(message);
+  if (answered) return `The server could not download ${what}: its address answered ${answered[1]}.`;
   if (/timeout: (?!resolve|connect)/i.test(message)) return `The server could not download ${what}: its address stopped answering.`;
   if (/host not found|failed to lookup address|connection failed|connection refused|timeout: (?:resolve|connect)|network is unreachable|no route to host/i.test(message)) return `The server could not reach the address of ${what}. Check that this machine is online.`;
   return `The server could not download ${what}.`;
@@ -28548,23 +28552,12 @@ var nearest2 = recipe({
     const parts3 = sent4.get(request);
     if (!parts3) throw new Error("the request's sentences are not known");
     const raw = vectorsOf(answer3, parts3.texts.length + 1);
+    requireDirections(raw, true);
     const vectors = raw.map(unitOrZero);
     const p = nearPlan(parts3.query, vectors[0], parts3.texts, vectors.slice(1));
-    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: answered2(request.modelName, where(ctx.served, request.modelName), parts3, raw) }), figure14(p));
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: vectorNote(request.modelName, where(ctx.served, request.modelName), raw) }), figure14(p));
   }
 });
-function answered2(model4, on, parts3, raw) {
-  const length2 = (v) => Math.sqrt(v.reduce((s2, x) => s2 + x * x, 0));
-  const zeros = raw.flatMap((v, i) => length2(v) === 0 ? [i] : []);
-  const rest2 = raw.filter((v) => length2(v) > 0);
-  const scaled2 = rest2.some((v) => Math.abs(length2(v) - 1) > 1e-3);
-  const head2 = `${model4} answered${on ? ` on ${on}` : ""}: ${raw.length} vectors of ${raw[0]?.length ?? 0} numbers each`;
-  if (!zeros.length) return `${head2}${scaled2 ? ", scaled here to length 1" : ", each of length 1"}.`;
-  const which = (i) => i === 0 ? "The query" : `The sentence ${quoted7(parts3.texts[i - 1])}`;
-  const said4 = zeros.length === 1 ? `${which(zeros[0])} came back as all zeros: the model found nothing in it to read, so its cosine to ${zeros[0] === 0 ? "every sentence" : "the query"} is 0.000.` : `${zeros.length} sentences came back as all zeros: the model found nothing in them to read, so their cosines are 0.000.`;
-  const others = rest2.length ? scaled2 ? " The others are scaled here to length 1." : " The others are of length 1." : "";
-  return `${head2}. ${said4}${others}`;
-}
 function figure14(p) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const frames = nearScenes(p);

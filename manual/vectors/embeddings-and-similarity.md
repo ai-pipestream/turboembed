@@ -1,6 +1,6 @@
 ---
 title: Embeddings and similarity
-summary: Rank sentences by how closely they match a description, then watch one similarity score being added up from 256 numbers.
+summary: Which passenger best fits the detective's description?
 time: 15 min
 needs: task embed
 ---
@@ -12,20 +12,9 @@ description of the man who robbed the Bank of England. The steamer
 Mongolia is coming in, and Fix must pick one passenger out of the
 crowd. Which one fits the description best?
 
-An **embedding model** answers that with arithmetic. It turns a
-sentence into a list of numbers, called an **embedding** or a
-**vector**, and sentences that say similar things get similar vectors.
-One score compares two vectors: the **cosine similarity**. It is 1 when
-they point the same way, and near 0 when the sentences have nothing in
-common.
-
-You need a workbench with an embedding model loaded.
-[Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. The first box below holds the description. The
-second holds seven sentences about the Mongolia and the people in Jules
-Verne's *Around the World in Eighty Days*, written for this lesson. If a
-**Model** menu appears, choose `potion-base-8M` to follow the numbers in
-this lesson. Click **Run**.
+[Start a workbench](../start/first-call.md#start-a-local-workbench).
+If a **Model** menu appears, choose `potion-base-8M` to follow the
+numbers in this lesson. Click **Run**.
 
 ```turbo run nearest
 query: A tall, well-dressed gentleman with fine manners and a calm face.
@@ -45,12 +34,18 @@ them. Open the lesson in the workbench to click **Run**.
 
 ## Watch the sentences land
 
+The first box holds the description. The second holds seven sentences
+written for this lesson about Jules Verne's *Around the World in
+Eighty Days*. An **embedding model** turns each sentence into a list
+of numbers, called an **embedding** or a **vector**. One score compares
+the directions of two vectors, the **cosine similarity**.
+
 The workbench sends all eight sentences to the model in one call and
 gets eight vectors back, each a list of 256 numbers. Then it plays what
 those numbers say. Use **Pause**, **Back** and **Step** to go through
 it one frame at a time. Drag the globe to turn it.
 
-Why a globe? Every vector this model returns is **normalized**: it has
+Why a globe? Each of these eight vectors is **normalized**: it has
 length 1, which means that the squares of its 256 numbers add up to 1.
 So only the direction differs from one sentence to the next, and a
 direction is a point on the surface of a ball. Each of the 256 numbers
@@ -63,7 +58,7 @@ can draw.
 2. **The circles.** Every point on a circle has the same cosine to the
    query: 0.75, 0.5, 0.25 and, on the widest, 0.
 3. **The sentences.** Each one drops onto the globe at its own angle
-   from the top. The Fogg sentence lands 41.6° away, on the 0.75
+   from the top. The Fogg sentence lands 41.6° away, just outside the 0.75
    circle: its cosine is 0.748. The Mongolia lands 94.3° away, just
    beyond the widest one.
 4. **The ranking.** The dots are numbered, nearest first.
@@ -106,10 +101,15 @@ One word puts him there. `cheerful` says what a man is like, as
 clergyman's 0.174. Put the word back before you go on.
 
 The Mongolia is last at -0.076. A small negative cosine doesn't mean
-the opposite of the description. It means unrelated: with this model,
-sentences that have nothing to do with each other land near a right
-angle, a little to either side of 0, and you'll rarely see a cosine
-anywhere near -1.
+the opposite of the description. Here the two directions are close to a right
+angle. A score near zero by itself doesn't tell you whether the
+sentences are related.
+
+What if the model returns nothing but zeros? A zero vector has no
+direction, so its cosine is undefined. Try replacing one passenger's
+sentence with `フォッグ` on the English model. The example tells you
+which text to change and leaves the ranking blank. Put the sentence
+back before you go on.
 
 Now look at rank 5. In Verne's story James Strand is the robber. His
 sentence scores 0.071, because it says what he did and nothing about
@@ -216,7 +216,7 @@ then only a dot product, with no lengths to divide by.
 
 A score is only useful if you know what moves it. This example
 compares one sentence with four others: the same event in other words,
-the same words with `not` added, the same words in another order, and
+a denial, the same words in another order, and
 a sentence about something else. Predict the order of the four scores,
 then click **Run**.
 
@@ -226,6 +226,7 @@ text: The ship arrived in the harbour at sunrise.
 text: The steamer did not reach the port at dawn.
 text: At dawn the port reached the steamer.
 text: The judge fined them three hundred pounds.
+image: figures/similarity-matrix.png
 caption: The cosine between every pair of five sentences, with the first row comparing the first sentence with the other four.
 ```
 
@@ -237,10 +238,10 @@ and -0.091.
   which words are used alike: on their own, `port` and `harbour` score
   0.567, and `dawn` and `sunrise` 0.450.
 - **With `not`, 0.931.** The third sentence says the opposite of the
-  first and is almost as close to it as a copy would be. Nearly all of
-  its words are the same, and one small word moves the vector very
-  little. A high cosine means two texts are about the same thing. It
-  doesn't mean they agree.
+  first and is almost as close to it as a copy would be. Look at
+  what changed. `reached` became `did not reach`. The score compares
+  the two sentences, so it can't tell us what `not` alone did. A high
+  cosine doesn't mean the sentences agree.
 - **Another order, 1.000.** A port can't reach a steamer, but the
   fourth sentence has exactly the words of the first, and this model
   gives it the same vector. `potion-base-8M` looks up a row of
@@ -327,9 +328,10 @@ another.
 
 Now go back to the first example on this page. Paste Verne's French
 description as its query, choose `potion-base-8M` and click **Run**.
-Passepartout is first at 0.238 and Mr. Fogg second at 0.149. A model
-that learned English only can't read the description, and ranks by the
-few subwords it knows.
+Passepartout is first at 0.238 and Mr. Fogg second at 0.149. The
+English model can split the French words into subwords. That doesn't
+mean it learned to put a French description near the English sentence
+that matches it.
 
 ## Optional: run it from a terminal
 
@@ -416,11 +418,13 @@ are the three facts this lesson used:
 "model_info.pooling": "POOLING_MEAN",
 ```
 
-`dim` is the number of dimensions, 256. `NORMALIZE_L2` says every
-vector is normalized to length 1, which is why the sum of products is
+`dim` is the number of dimensions, 256. `NORMALIZE_L2` scales
+each nonzero vector to length 1, which is why the sum of products is
 already the cosine. `POOLING_MEAN` says a sentence's vector is an
-average, which is called **mean pooling** and is why word order didn't
-matter above.
+average, called **mean pooling**. Word order made no difference here
+because this model looks up the same vector for a subword wherever
+it appears. Other models can use the surrounding words before taking
+the average.
 
 ## Where TurboEmbed uses the cosine
 
