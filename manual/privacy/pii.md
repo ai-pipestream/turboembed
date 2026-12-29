@@ -171,9 +171,9 @@ scores 1.61, which is low, but it belongs to somebody all the same.
 ## Mask it
 
 To **mask** a text is to cover the PII the server found and leave the
-rest. The server usually lets you see the result. If **Run** reports
-that it can't send masked text back, you can still find and score
-the pieces. On your own workbench, `--pii-output-allow rewritten-text`
+rest. If the server reports that it cannot return the result,
+**Run** stays off here. On older servers you may only find out when
+you click it. You can still find and score the pieces above. On your own workbench, `--pii-output-allow rewritten-text`
 allows the server to return the rewritten text.
 
 Here is the same letter once more:

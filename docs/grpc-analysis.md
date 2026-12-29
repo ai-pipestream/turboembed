@@ -2095,6 +2095,10 @@ instance of any layer under either is projected unmeasured.
   A token or ciphertext names its key in `key_id` and `key_version`, the
   identity (id, version) of a `PiiPolicyKeyRef`.
 
+A client can check `CapabilitiesResponse.pii_rewritten_text_allowed`
+before offering a mask. False rules out a request for rewritten text.
+An absent field leaves the policy unknown. The server checks every call.
+
 The server caps the options with `--pii-output-allow`
 (`TURBO_KSERVE_PII_OUTPUT_ALLOW`): `none`, or a comma-separated list of
 `rewritten-text`, `full-text`, `detail`, and the value forms `token`,
