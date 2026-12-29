@@ -435,7 +435,7 @@ export async function pictureLeft(page: Page, picture: Locator, box: Locator, ro
   const want = await pointedRow(page, rows, last, line);
   // In a low window the last row is out of sight while the picture is in it, so End has to scroll.
   const size = page.viewportSize() ?? { width: 1280, height: 900 };
-  await page.setViewportSize({ width: size.width, height: 480 });
+  await page.setViewportSize({ width: size.width, height: 320 });
   await picture.evaluate((p) => p.scrollIntoView({ block: "start", behavior: "instant" }));
   const at = await picture.boundingBox();
   if (!at) throw new Error(`the picture over the ${name} table has no box`);

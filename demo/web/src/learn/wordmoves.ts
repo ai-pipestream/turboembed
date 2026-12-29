@@ -78,10 +78,15 @@ export function wordMoves(): WordMoves {
     pass,
     stop,
     travel(pieces, ms, copies) {
-      const all = pieces.map(({ piece, was }) => ({ piece, was, to: firstBox(piece) }));
-      all.forEach(({ piece, was, to }, k) => {
+      const all = pieces.map(({ piece, was }) => ({ piece, was, to: firstBox(piece), box: piece.getBoundingClientRect() }));
+      all.forEach(({ piece, was, to, box }, k) => {
         if (!was) return;
-        const back = `translate(${was.left - to.left}px, ${was.top - to.top}px) scale(${to.height ? was.height / to.height : 1})`;
+        // Scaling from the box corner scales its padding too. Align the
+        // first letters even when the two fonts have different heights.
+        const scale = to.height ? was.height / to.height : 1;
+        const x = was.left - to.left + (1 - scale) * (to.left - box.left);
+        const y = was.top - to.top + (1 - scale) * (to.top - box.top);
+        const back = `translate(${x}px, ${y}px) scale(${scale})`;
         animate(piece, [{ transform: back, opacity: copies ? 0 : 1 }, { opacity: 1, offset: 0.12 }, { transform: "none" }], { ...turn(k, all.length, ms), easing: TRAVEL });
       });
     },
@@ -90,8 +95,13 @@ export function wordMoves(): WordMoves {
       let k = 0;
       for (const cut of word.querySelectorAll<HTMLElement>(".st-cut")) {
         const copy = pass(word, el("span", { class: "st-falling" }, [...(cut.textContent ?? "")].map((letter) => el("span", { text: letter }))));
-        copy.style.left = `${cut.offsetLeft}px`;
-        copy.style.top = `${cut.offsetTop}px`;
+        // Match the ink in the line, including the line height of the
+        // absolutely positioned copy. offsetTop rounds to whole pixels.
+        copy.style.left = copy.style.top = "0";
+        const from = firstBox(cut);
+        const at = firstBox(copy);
+        copy.style.left = `${from.left - at.left}px`;
+        copy.style.top = `${from.top - at.top}px`;
         animate(cut, [{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], { duration: ms, delay });
         for (const letter of copy.children) {
           const swing = ((seed * 7 + k * 5) % 9) - 4;

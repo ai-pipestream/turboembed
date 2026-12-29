@@ -19073,10 +19073,13 @@ function wordMoves() {
     pass,
     stop: stop6,
     travel(pieces5, ms2, copies) {
-      const all = pieces5.map(({ piece: piece2, was }) => ({ piece: piece2, was, to: firstBox(piece2) }));
-      all.forEach(({ piece: piece2, was, to: to2 }, k) => {
+      const all = pieces5.map(({ piece: piece2, was }) => ({ piece: piece2, was, to: firstBox(piece2), box: piece2.getBoundingClientRect() }));
+      all.forEach(({ piece: piece2, was, to: to2, box: box6 }, k) => {
         if (!was) return;
-        const back = `translate(${was.left - to2.left}px, ${was.top - to2.top}px) scale(${to2.height ? was.height / to2.height : 1})`;
+        const scale2 = to2.height ? was.height / to2.height : 1;
+        const x = was.left - to2.left + (1 - scale2) * (to2.left - box6.left);
+        const y = was.top - to2.top + (1 - scale2) * (to2.top - box6.top);
+        const back = `translate(${x}px, ${y}px) scale(${scale2})`;
         animate(piece2, [{ transform: back, opacity: copies ? 0 : 1 }, { opacity: 1, offset: 0.12 }, { transform: "none" }], { ...turn2(k, all.length, ms2), easing: TRAVEL });
       });
     },
@@ -19085,8 +19088,11 @@ function wordMoves() {
       let k = 0;
       for (const cut5 of word.querySelectorAll(".st-cut")) {
         const copy2 = pass(word, el("span", { class: "st-falling" }, [...cut5.textContent ?? ""].map((letter) => el("span", { text: letter }))));
-        copy2.style.left = `${cut5.offsetLeft}px`;
-        copy2.style.top = `${cut5.offsetTop}px`;
+        copy2.style.left = copy2.style.top = "0";
+        const from2 = firstBox(cut5);
+        const at7 = firstBox(copy2);
+        copy2.style.left = `${from2.left - at7.left}px`;
+        copy2.style.top = `${from2.top - at7.top}px`;
         animate(cut5, [{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], { duration: ms2, delay: delay2 });
         for (const letter of copy2.children) {
           const swing = (seed * 7 + k * 5) % 9 - 4;
