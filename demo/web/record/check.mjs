@@ -35,6 +35,13 @@ try {
     ["vectors/centroids", "centroids", "18 vectors of 256"],
     ["vectors/centroids", "centroids", "20 vectors of 256", 1],
     ["vectors/centroids", "kmeans", "24 vectors of 256"],
+    ...["traveller", "voyageait", "junassa", "question"].map((word, index) => ["text/stems-lemmas-stopwords", "stems", word, index]),
+    ["text/tokens-sentences-subwords", "tokens", "3 sentences, 29 words and 51 subwords"],
+    ["text/tokens-sentences-subwords", "tokens", "2 sentences, 24 words and 27 subwords", 1],
+    ["text/normalization", "normalize", "All 6 queries are found in the last view"],
+    ["text/normalization", "pairs", "5 of the 8 pairs are equal after the last step"],
+    ["start/views-and-offsets", "views", "217 bytes sent, a view of 201 bytes"],
+    ["start/views-and-offsets", "offsets", "14 words in 44 UTF-16 units"],
     ["values/numbers-dates-money", "values", "12 mentions in 414 bytes"],
     ["values/numbers-dates-money", "filters", "1872-12-21"],
     ...["the sign", "the document", "49,534.13", "undecided", "98.93", "9.25"].map((word, index) => ["values/currencies", "money", word, index]),
@@ -45,11 +52,40 @@ try {
       await page.goto(base + slug + "/");
       const figures = page.locator(`figure[data-turbo-name="${kind}"]`);
       const block = figures.nth(index);
-      assert.equal(await figures.count(), kind === "money" ? 6 : ["centroids", "nearest"].includes(kind) ? 2 : 1);
+      assert.equal(await figures.count(), kind === "money" ? 6 : kind === "stems" ? 4 : ["centroids", "nearest", "tokens"].includes(kind) ? 2 : 1);
       assert.equal(await block.locator("input, select, textarea").count(), 0);
       requests.length = 0;
       await block.locator("button.turbo-run").click();
-      await block.locator(kind === "filters" ? ".vc-table" : kind === "money" ? ".mo-table" : ".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      await block.locator(kind === "stems" ? ".st-table" : kind === "filters" ? ".vc-table" : kind === "money" ? ".mo-table" : ".turbo-live").getByText(expected, {exact: false}).first().waitFor({timeout: 5000});
+      if (kind === "normalize" || kind === "pairs") {
+        const table = block.getByRole("group", { name: kind === "normalize" ? "The queries, one per row" : "The pairs, one per row" });
+        assert.equal(await table.locator("tbody tr").count(), kind === "normalize" ? 6 : 8);
+        const totals = await table.locator("tfoot tr").first().locator("td.num").allTextContents();
+        assert.deepEqual(totals, kind === "normalize"
+          ? ["0 of 6", "1 of 6", "4 of 6", "5 of 6", "6 of 6"]
+          : ["0 of 8", "1 of 8", "3 of 8", "5 of 8"]);
+        assert.match(await table.innerText(), kind === "normalize" ? /détective/ : /Straße/);
+      }
+      if (kind === "tokens") {
+        const model = index ? "potion-multilingual-128M" : "potion-base-8M";
+        assert.ok((await block.locator(".turbo-live > .turbo-note").innerText()).includes(model + ", revision 1 on CPU"));
+        const tables = block.locator("table.tk-table");
+        assert.equal(await tables.count(), 2);
+        assert.equal(await tables.last().locator("tbody tr").count(), index ? 24 : 29);
+        assert.match(await tables.last().innerText(), index ? /フォッグ/ : /Passepartout/);
+      }
+      if (kind === "views") {
+        assert.match(await block.locator(".turbo-where").innerText(), /10 changes, 36 words/);
+        assert.equal(await block.locator(".vt-table").count(), 2);
+      }
+      if (kind === "offsets") {
+        const table = block.locator(".turbo-offsets-table");
+        assert.equal(await table.locator("th.asked").textContent(), "UTF-16 units (from the server)");
+        const rows = await table.locator("tr:has(td)").evaluateAll((rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
+        assert.equal(rows.length, 14);
+        assert.deepEqual(rows[5], ["🐘", "29..33", "28..30", "28..29"]);
+        assert.deepEqual(rows[6], ["フォッグ", "35..47", "32..36", "31..35"]);
+      }
       if (kind === "values") {
         assert.match(await block.locator(".turbo-where").innerText(), /13 numbers, 4 amounts of money, 3 quantities, 2 dates and 5 times.*1872-10-02/);
       }
@@ -85,10 +121,19 @@ try {
           assert.deepEqual(rows.at(-1), [["$5", "$3.20", "$118"][index - 3], "undecided", "not converted", "nothing", "0"]);
         }
       }
-      if (["money", "values", "filters"].includes(kind)) {
+      if (["money", "values", "filters", "tokens", "stems", "views", "offsets", "normalize", "pairs"].includes(kind)) {
         const slider = block.locator(".turbo-live input[type=range]").first();
         await slider.press("End", {timeout: 3000});
         assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
+        if (kind === "stems") {
+          const sentence = await block.locator(".st-stage .vt-says").innerText();
+          assert.match(sentence, [
+            /3 words: travel, traveller and travelled/,
+            /3 words: voyagé, voyageait and voyage/,
+            /9 words: juna, junan, junaa/,
+            /All 6 words of the search are stopwords.*finds nothing/,
+          ][index]);
+        }
         await slider.press("Home");
         assert.equal(await slider.inputValue(), "0");
       }
@@ -112,7 +157,7 @@ try {
         assert.match(await block.locator(".turbo-live").innerText(), /0\.588/);
       }
       assert.equal(requests.length, 1);
-      assert.ok(requests[0].endsWith(["money", "values"].includes(kind) ? ".pb.gz" : ".pb"));
+      assert.ok(requests[0].endsWith(["money", "values", "tokens", "views", "offsets", "normalize", "pairs"].includes(kind) ? ".pb.gz" : ".pb"));
       assert.equal(await block.getAttribute("data-turbo-live"), "on");
     }
   }
@@ -122,6 +167,29 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const width of [360, 390, 1280]) {
     await page.setViewportSize({width, height: 850});
+    await page.goto(base + "text/tokens-sentences-subwords/");
+    for (const index of [0, 1]) {
+      const block = page.locator('figure[data-turbo-name="tokens"]').nth(index);
+      await page.mouse.move(1, 1);
+      await block.locator("button.turbo-run").click();
+      await block.locator("input[type=range]").first().press("End", {timeout: 3000});
+      await page.evaluate(() => document.fonts.ready);
+      const row = block.locator("table.tk-table").last().locator("tbody tr").first();
+      await row.evaluate((r) => r.scrollIntoView({block: "center", behavior: "instant"}));
+      const cell = await row.locator("th").boundingBox();
+      await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2);
+      const tops = await row.evaluate(async (r) => {
+        const positions = [];
+        for (let i = 0; i < 12; i++) {
+          await new Promise(requestAnimationFrame);
+          positions.push(r.getBoundingClientRect().top);
+        }
+        return positions;
+      });
+      assert.deepEqual(tops, Array(12).fill(cell.y), "a token close-up must not move the word under the pointer");
+      assert.ok(await row.evaluate((r) => r.classList.contains("lit")));
+      assert.match(await block.locator(".tk-reads").innerText(), /is word 1 of /);
+    }
     await page.goto(base + "values/numbers-dates-money/");
     await page.mouse.move(1, 1);
     const calendar = page.locator('figure[data-turbo-name="filters"]');

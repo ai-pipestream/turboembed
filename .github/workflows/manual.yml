@@ -14,6 +14,20 @@ on:
       - demo/web/record/**
       - demo/web/record-embeddings.mjs
       - demo/web/src/learn/recorded-events.ts
+      - demo/web/src/learn/recorded-text.ts
+      - demo/web/src/learn/viewdoc.ts
+      - demo/web/src/learn/runs/views.ts
+      - demo/web/src/learn/runs/offsets.ts
+      - manual/start/views-and-offsets.md
+      - demo/web/src/learn/runs/normalize.ts
+      - demo/web/src/learn/runs/pairs.ts
+      - demo/web/src/learn/normdoc.ts
+      - manual/text/normalization.md
+      - demo/web/src/learn/runs/tokens.ts
+      - manual/text/tokens-sentences-subwords.md
+      - demo/web/src/learn/recorded-stems.ts
+      - demo/web/src/learn/runs/stems.ts
+      - manual/text/stems-lemmas-stopwords.md
       - demo/web/src/learn/recorded-values.ts
       - demo/web/src/learn/runs/filters.ts
       - demo/web/src/learn/runs/values.ts
@@ -48,6 +62,7 @@ jobs:
           cargo run --locked -q -p turbo-manual -- record --embeddings --check
           cargo run --locked -q -p turbo-manual -- record --money --check
           cargo run --locked -q -p turbo-manual -- record --values --check
+          cargo run --locked -q -p turbo-manual -- record --text --check
           cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/recorded" --base /book/
           demo/web/node_modules/.bin/playwright install chromium-headless-shell
           node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"

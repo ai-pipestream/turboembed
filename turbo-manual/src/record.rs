@@ -10,16 +10,16 @@ use turbo_manual::{BlockKind, MANUAL_DIR, Manual, Options};
 pub(super) fn record(args: &[String]) -> Result<(), Failure> {
     let mode: Vec<&str> = args.iter().map(String::as_str).collect();
     let (kind, args) =
-        mode.split_first().ok_or_else(|| Failure::Usage("choose --embeddings, --money or --values".into()))?;
-    if !matches!(*kind, "--embeddings" | "--money" | "--values") {
-        return Err(Failure::Usage("choose --embeddings, --money or --values".into()));
+        mode.split_first().ok_or_else(|| Failure::Usage("choose --embeddings, --money, --values or --text".into()))?;
+    if !matches!(*kind, "--embeddings" | "--money" | "--values" | "--text") {
+        return Err(Failure::Usage("choose --embeddings, --money, --values or --text".into()));
     }
     let command: Vec<&str> = match args {
         ["--check"] => vec!["check"],
         ["--server", url, "--server-commit", commit] => vec!["record", url, commit],
         _ => {
             return Err(Failure::Usage(
-                "record expects --embeddings, --money or --values and either --check or --server URL --server-commit SHA".into(),
+                "record expects --embeddings, --money, --values or --text and either --check or --server URL --server-commit SHA".into(),
             ));
         }
     };
@@ -37,6 +37,12 @@ pub(super) fn run(manual: &Manual, kind: &str, command: &[&str]) -> Result<usize
         let runs = lesson.blocks.iter().filter(|b| b.kind == BlockKind::Run);
         for (i, block) in runs.enumerate() {
             let keys: &[&str] = match block.name.as_str() {
+                "normalize" if matches!(kind, "--text" | "--recorded") => &["text", "query", "step", "normalize-query"],
+                "pairs" if matches!(kind, "--text" | "--recorded") => &["pair", "step"],
+                "stems" if matches!(kind, "--text" | "--recorded") => &["text", "query", "language"],
+                "tokens" if matches!(kind, "--text" | "--recorded") => &["text", "model"],
+                "views" if matches!(kind, "--text" | "--recorded") => &["text", "step", "fold"],
+                "offsets" if matches!(kind, "--text" | "--recorded") => &["text", "offsets"],
                 "values" if matches!(kind, "--values" | "--recorded") => &["text"],
                 "filters" if matches!(kind, "--values" | "--recorded") => &["query", "today"],
                 "money" if matches!(kind, "--money" | "--recorded") => {

@@ -862,18 +862,25 @@ The pages are plain HTML with one stylesheet. They follow the reader's
 light or dark setting, fit a phone's width, and need no script: a live
 block shows its fallback.
 
-## Recorded embeddings
+## Recorded exercises
 
-To replay the nine CPU embedding calls from **Your first call**,
-**Embeddings and similarity**, **Centroids** and **Clients and integration**,
-the two exercises in **Numbers, dates, money and quantities** and the six in
-**The currency behind a dollar sign** on a static site, build from
-the repository root with Node and the web
-dependencies installed. Use an empty output folder.
+Readers of the static book can replay 27 exercises without a server.
+
+- Nine embedding calls in **Your first call**, **Embeddings and
+  similarity**, **Centroids** and **Clients and integration**.
+- Two exercises in **Views and offsets** and two in **Normalization**.
+- Both paragraphs in **Tokens, sentences and subwords**.
+- The four stem searches in **Stemming, lemmas and stopwords**.
+- Two in **Numbers, dates, money and quantities**.
+- Six in **The currency behind a dollar sign**.
+
+To build the book, use Node in the repository root and an empty
+output folder.
 
 ```sh
 npm ci --prefix demo/web --ignore-scripts
 cargo run -p turbo-manual -- record --embeddings --check
+cargo run -p turbo-manual -- record --text --check
 cargo run -p turbo-manual -- record --money --check
 cargo run -p turbo-manual -- record --values --check
 cargo run -p turbo-manual -- export --recorded out --base /book/
@@ -928,6 +935,40 @@ server's binary ModelInfer reply and is limited to 64 KiB. Run the
 offline checks before committing. Explain why any answer changed.
 Request timing and the order of protobuf map entries can vary between
 runs even when all the vectors agree.
+
+### Refresh the text exercises
+
+Start a local workbench with the two CPU Potion models as above.
+The English and Japanese paragraphs in Tokens, sentences and subwords
+use one model each. The recorder checks the server before and after
+each call. The recording itself names the bundle that split the text.
+The other eight text exercises use rules and need no model.
+In another terminal at the commit that built the server, run
+
+```sh
+cargo run -p turbo-manual -- record --text --server http://127.0.0.1:8080 --server-commit "$(git rev-parse HEAD)"
+cargo run -p turbo-manual -- record --text --check
+```
+
+In Views and offsets each exercise records a single stream. The first
+keeps the original and normalized texts and the mapping between them.
+The second asks the server for UTF-16 units. Its figure counts the
+same text in bytes and code points as well. A different unit or a
+different view needs a new recording.
+
+In Normalization the telegram goes through the steps first. Its six
+queries follow in order, each in its own stream with the same steps.
+The note lists the seven request digests in order, then the digest of
+the compressed answer. With `normalize-query: no` the queries stay as
+typed and only the telegram goes to the server. The eight pairs of
+words fit in one call, with a bar between words.
+
+Each stem search asks the server twice in the same language, once
+for the text and once for the search. The file holds the two binary
+`AnalyzeQueryResponse` messages in that order. Each starts with its
+size as a protobuf varint. The note gives both request digests before
+the digest of the file. The last exercise in the chapter needs the
+English lemma model and keeps its still figure in this export.
 
 ### Refresh the ledger and calendar
 

@@ -1617,3 +1617,32 @@ test(
     );
   },
 );
+
+test(
+  "a new reading starts at the top after scrolling a long text's close-up",
+  { skip: !BUNDLES },
+  async () => {
+    await onLesson(
+      MODELS,
+      { width: 360, height: 840, reducedMotion: "reduce" },
+      async (page, { english }) => {
+        const text =
+          "antidisestablishmentarianism floccinaucinihilipilification " +
+          "a complicated word for a small disagreement ".repeat(27) + ".";
+        await boxes(english).fill(text);
+        await run(english);
+        await english.locator('input[type="range"]').first().press("End");
+        const panel = english.locator(".tk-reading");
+        await page.mouse.move(1, 1);
+        await panel.evaluate((el) => {
+          window.scrollBy(0, el.getBoundingClientRect().top - 145);
+          el.scrollTop = 120;
+        });
+        assert.ok(await panel.evaluate((el) => el.scrollTop > 0));
+        await wordRows(english).first().locator("th").hover();
+        assert.match(await reads(english).innerText(), /antidisestablishmentarianism/);
+        assert.equal(await panel.evaluate((el) => el.scrollTop), 0);
+      },
+    );
+  },
+);

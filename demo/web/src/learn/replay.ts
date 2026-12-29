@@ -3,16 +3,18 @@ import { el } from "../dom.js";
 import { settingsOf } from "./contract.js";
 import { exercise, supported } from "./recording.js";
 import { ledgerExercise, calendarExercise } from "./recorded-values.js";
+import { isTextKind, textExercise, type TextKind } from "./recorded-text.js";
+import { stemExercise } from "./recorded-stems.js";
 import { currencyExercise } from "./recorded-money.js";
 
 // Export embeds the checked request and response digests in this script.
 declare const RECORDED_PAIRS: readonly string[];
 declare const RECORDED_RULES: boolean;
 
-type Kind = "money" | "values" | "filters" | "embedding";
+type Kind = "money" | "values" | "filters" | "stems" | TextKind | "embedding";
 
 async function recorded(index: number, kind: Kind): Promise<Uint8Array> {
-  const stream = kind === "money" || kind === "values";
+  const stream = kind !== "filters" && kind !== "stems" && kind !== "embedding";
   const response = await fetch(`./${kind}-${index}.pb${stream ? ".gz" : ""}`, { redirect: "error", mode: "same-origin" });
   if (!response.ok) throw new Error("The recording is unavailable.");
   const reader = response.body?.getReader();
@@ -35,17 +37,20 @@ async function recorded(index: number, kind: Kind): Promise<Uint8Array> {
 document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach((block, i) => {
   const name = block.dataset.turboName;
   if (!name) return;
-  const kind = RECORDED_RULES && (name === "money" || name === "values" || name === "filters") ? name : "embedding";
+  const kind = RECORDED_RULES && (name === "money" || name === "values" || name === "filters" || name === "stems" || isTextKind(name)) ? name : "embedding";
   if (kind === "embedding" && !supported(name)) return;
   const settings = settingsOf(block.attributes);
   const keys = ["model", "text", "query", "example", "k", "seed", "restarts"];
   const lesson = kind === "money" ? currencyExercise(settings)
+    : kind === "stems" ? stemExercise(settings)
+    : isTextKind(kind) ? textExercise(kind, settings)
     : kind === "values" ? ledgerExercise(settings)
     : kind === "filters" ? calendarExercise(settings)
     : exercise(name, Object.fromEntries(keys.map((key) => [key, settings.all(key)])));
   const run = el("button", { type: "button", class: "turbo-run", text: "Run" });
   const answer = el("div", { class: "turbo-answer", "aria-live": "polite" });
-  const note = el("p", { class: "turbo-note", text: "request" in lesson ? `Recorded with ${lesson.request.modelName}, revision 1 on CPU. The inputs are fixed.` : "Recorded on CPU with rules. The inputs are fixed." });
+  const model = "request" in lesson ? lesson.request.modelName : "requests" in lesson ? lesson.requests[0].model : "";
+  const note = el("p", { class: "turbo-note", text: model ? `Recorded with ${model}, revision 1 on CPU. The inputs are fixed.` : "Recorded on CPU with rules. The inputs are fixed." });
   const panel = el("div", { class: "turbo-live" }, note, run, answer);
   block.prepend(panel);
   run.addEventListener("click", async () => {

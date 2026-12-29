@@ -9,7 +9,7 @@ import { AnalysisService, AnalyzePipelineRequestSchema, type AnalyzePipelineRequ
 import { OffsetMode, type TypedAnnotation, type TypedDocumentResult } from "../../gen/turbo_typed_annotations_pb.js";
 import { analyzed, annotationsOf, typedOf } from "../analysis.js";
 import { clock, readingTimes } from "../clock.js";
-import { closeUp, factsOf, ISOLATE, noteOf, plain, sentenceTable, story, subwordsOf, wordReads, wordTable, wrapReads, type Facts, type TokenDoc } from "../../viz/tokenstory.js";
+import { closeUp, factsOf, ISOLATE, noteOf, PICTURE_MOST, plain, sentenceTable, story, subwordsOf, wordReads, wordTable, wrapReads, type Facts, type TokenDoc } from "../../viz/tokenstory.js";
 import { tokenRows, type How } from "../tokenrows.js";
 import { recipe, type Context, type Pick, type Settings } from "../contract.js";
 import { where } from "../devices.js";
@@ -142,7 +142,33 @@ function figure(doc: TokenDoc): HTMLElement {
   const says = el("p", { class: "turbo-says tk-says", role: "status" });
   const line = el("p", { class: "tk-reads", "aria-live": "polite" });
   const close = el("div", { class: "tk-close" });
+  const idle = doc.words.length ? "Point at a word to see where it is, or click the picture and move through the words with the arrow keys." : "";
+  const readingOf = (word: number, pieces: boolean) => {
+    const wraps = pieces ? wrapReads(doc, f, word, pic.wrapped()) : "";
+    return wordReads(doc, word, pieces, f) + (wraps ? " " + wraps : "");
+  };
+  // Let the browser fit both the lines and the tiles before a pointer
+  // enters the table. A new line break can change the reading too.
   const reading = el("div", { class: "tk-reading" }, line, close);
+  const reserve = el("div", { class: "tk-reserve tk-line-room", "aria-hidden": "true" });
+  const sizeLines = () => {
+    if (reserve.parentElement) {
+      reserve.replaceChildren(...[idle, ...doc.words.map((_, i) => readingOf(i, true))].map((s) => el("p", {}, ...said(s))));
+    }
+  };
+  const long = f.c.chars.length > PICTURE_MOST;
+  if (!long) {
+    const tiles = el("div", { class: "tk-reserve tk-tile-room", "aria-hidden": "true" }, doc.words.map((_, i) => closeUpOf(doc, f, i)));
+    reading.append(reserve, tiles);
+    sizeLines();
+  } else {
+    // A pasted book can have many thousands of words. Keep a scrollable
+    // panel here instead of building a close-up for every word.
+    reading.classList.add("tk-long");
+    reading.tabIndex = 0;
+    reading.setAttribute("role", "group");
+    reading.setAttribute("aria-label", "The word and its subwords");
+  }
 
   // The tables: each sentence counted both ways, and each word with the pieces the server lists with it.
   const sentenceRows = sentenceTable(doc);
@@ -183,16 +209,22 @@ function figure(doc: TokenDoc): HTMLElement {
   let at = 0;
   let picked: number | null = null;
   let hovered: number | null = null;
+  let displayed: number | null = null;
   const render = (): void => {
     const frame = frames[at];
     const reader = hovered ?? picked;
     const focus = reader ?? frame.focus;
     pic.light(focus, reader === null ? frame.marked : []);
     const pieces = frame.rows.includes("pieces");
-    const wraps = focus !== null && pieces ? wrapReads(doc, f, focus, pic.wrapped()) : "";
-    line.replaceChildren(...said(focus === null ? (doc.words.length ? "Point at a word to see where it is, or click the picture and move through the words with the arrow keys." : "") : `${wordReads(doc, focus, pieces, f)}${wraps ? ` ${wraps}` : ""}`));
+    line.replaceChildren(...said(focus === null ? idle : readingOf(focus, pieces)));
     keepInSight(line, reader !== null);
     close.replaceChildren(focus !== null && pieces ? closeUpOf(doc, f, focus) : "");
+    // Scrolling one close-up should never hide the start of the next.
+    if (long && focus !== displayed) {
+      reading.scrollTop = 0;
+      reading.scrollLeft = 0;
+      displayed = focus;
+    }
     for (const [k, tr] of wordRows) tr.classList.toggle("lit", k === focus);
   };
 
@@ -230,7 +262,10 @@ function figure(doc: TokenDoc): HTMLElement {
   }
   pic.onPoint(point);
   // A new layout can draw a piece in two parts, or in one again: the reading line says which.
-  pic.onLayout(() => render());
+  pic.onLayout(() => {
+    sizeLines();
+    render();
+  });
 
   return el(
     "div",

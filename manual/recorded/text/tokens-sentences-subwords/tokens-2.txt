@@ -1,0 +1,10 @@
+model minishlab/potion-multilingual-128M
+revision 1
+source 73908c3438cf03b6a01bcb9611d62b23d0726f08
+sha256 910ad62e2fffadd67a4069337e7ffa8ad7e2b69b7d491b477e412ab6a78e4e39
+device CPU FP32
+request-response-sha256 a5be015fa3673cee5a8ed593e73130826fe5435d5b308684a1420113fead2549 6316112c7e09c128024a39ec57f699a65e8c9e48b2e0ee7e28a0c2c7c5062824
+server 015f2ca6a06b42667be3da1f39640eb40eef2445
+block tokens
+model potion-multilingual-128M
+text フォッグ氏は八十日間で世界を一周した。パスパルトゥーは彼の後を追った。

@@ -1,0 +1,8 @@
+model none (text rules)
+device CPU
+request-response-sha256 12e7c17f7c1c3e72716241d6958deb3910ba996c0233bfca686f201f25c4e30a b116e2a6dadbfb8eeaead63a5ab06fb7141e8235308ddf6c98781ada1e037ad7 9ba4bddf494ade0fcb83392ff4e331efeacd65b62a5d4b3d73081d37a64cd973
+server 015f2ca6a06b42667be3da1f39640eb40eef2445
+block stems
+text Avait-il voyagé ? Il ne voyageait pas, il décrivait une circonférence. Trois voyageurs, Passepartout compris, avaient disparu. Il avait accompli en quatre-vingts jours ce voyage autour du monde !
+query voyages
+language fr
