@@ -1,24 +1,14 @@
 ---
 title: Precision tiers and GPU acceleration
-summary: Serve one model twice, measure how far off the faster copy is and how much time it saves, then move the model to a GPU.
+summary: How much speed do you gain, and how far off is the answer?
 time: 20 min
 needs: task embed
 ---
 
 # Precision tiers and GPU acceleration
 
-Phileas Fogg's new servant, Passepartout, has an enormous silver watch.
-Fogg tells him: "You are four minutes too slow. No matter; it's enough to
-mention the error."
-
-A model can be a little off too. With fewer bits for each number that it
-computes with, or on a GPU, it can answer sooner, but the answer comes
-out slightly different. How far off is it, and how much time do you save?
-
-You need a workbench that serves the model `potion-base-8M` under two
-names, and [Serve one model twice](#serve-one-model-twice) has the
-command. The first copy computes in **float32**, with 4 bytes for each
-number, and the second in **int8**, with 1 byte. Click **Run**.
+[Serve `potion-base-8M` twice](#serve-one-model-twice), once in
+**float32** and once in **int8**. Click **Run**.
 
 ```turbo run tiers
 models: potion-base-8M, potion-base-8M-fast
@@ -28,12 +18,23 @@ caption: Three watches: the vector of the int8 copy is 0.49° from 12 o'clock, a
 image: figures/tiers-int8.webp
 ```
 
+Phileas Fogg's new servant, Passepartout, has an enormous silver watch.
+Fogg tells him: "You are four minutes too slow. No matter; it's enough to
+mention the error."
+
+A model can be a little off too. With fewer bits for each number that it
+computes with, or on a GPU, it can answer sooner, but the answer comes
+out slightly different. How far off is it, and how much time do you save?
+
 (Fogg says that in chapter 1 of Jules Verne's
 [*Around the World in Eighty Days*](https://www.gutenberg.org/ebooks/103),
 translated by George Makepeace Towle. The two sentences in the boxes are
 ours.)
 
 ## Read the watches
+
+The first copy computes in **float32**, with 4 bytes for each
+number, and the second in **int8**, with 1 byte.
 
 An embedding model turns a text into a **vector**, a list of numbers that
 points in some direction. The closer two directions are, the more alike
@@ -59,8 +60,8 @@ changes.
 The table under the picture also has the cosine of each angle, which is
 the score that a search compares. The two sentences score 0.912425 with
 the float32 copy and 0.912282 with the int8 copy. That's a difference of
-0.0001, and it can only change the order of two search results whose
-scores are almost equal.
+0.000143 for this pair. A close race can change order. Try the
+queries and documents you search to see how often that happens.
 
 Now change the second sentence and click **Run** again. `The cat sat on
 the mat.` is 85.26° away. At 90° the cosine is 0, so the model finds next
@@ -273,7 +274,9 @@ tokens. The model could take 8,192, but the server reserves the memory
 for the longest text when it starts, and that would be 4.2 GiB.
 
 When the server is ready, reload this page. The line under the title now
-lists your GPU too. Click **Run**.
+lists your GPU too. Click **Run**. Check the line above the watches.
+The first copy should run on the CPU and the other two on the GPU.
+A server can have a GPU and still run a model on the CPU.
 
 ```turbo run tiers
 models: tagger-cpu, tagger-gpu, tagger-gpu-fast
@@ -284,16 +287,17 @@ caption: Four watches: on an RTX 4080 SUPER the float32 copy is 0.000061° from 
 image: figures/tiers-gpu.webp
 ```
 
-The CPU's vector is 12 o'clock this time. `tagger-gpu` computes in
+Here is what we saw on the RTX 4080 SUPER. The CPU's vector is
+12 o'clock this time. `tagger-gpu` computes in
 float32 as well, and its vector is 0.000061° away: no hand moves for
-that. `tagger-gpu-fast` has `PRECISION_FASTEST`, and on a GPU that's
+that. `tagger-gpu-fast` has `PRECISION_FASTEST`, and on this card that's
 **float16**, with 2 bytes for each number. It is 0.10° away. The sentence
 with the coin is 7.01° away, 70 times as far. (On a CPU, a transformer
 computes in float32 at every tier.)
 
 That's less than the 24.16° you saw before, although the sentences are
 the same. ModernBERT learned to fill in words that are missing from a
-text, and not to say how alike two texts are. It puts any two sentences
+text, and not to say how alike two texts are. It puts these sentences
 fairly close together: even `The cat sat on the mat.` is only 23.25° away.
 So judge a copy by the angles that its own model gives, here 0.10°
 against 7.01°.
@@ -423,8 +427,8 @@ potion-base-8M       0.912425  24.16°
 potion-base-8M-fast  0.912282  24.18°
 ```
 
-The [trips program](../examples/trips.rs) times them. Its round trips are
-shorter than the page's, because there is no browser in between:
+The [trips program](../examples/trips.rs) times them. It calls the
+server directly. Compare its round trips with the page's:
 
 ```sh
 cargo run -p turbo-manual-examples --example trips -- \
@@ -455,9 +459,9 @@ potion-base-8M-fast was back before potion-base-8M in 10 of 20 rounds. A tossed 
   and choose `potion-base-8M-fast` in the **Model** menu. Three of the
   seven scores in its first block change, each by 0.001, and the order
   stays the same.
-- Serve a model of your own under two names, one of them with
-  `PRECISION_FASTEST`. You can then choose it in the **Models** menu of
-  each block here. How many degrees is it off?
+- Keep the two Potion copies running and serve another embedding
+  model under two names, one with `PRECISION_FASTEST`. Choose that
+  pair in the **Models** menu of the first block. How many degrees is it off?
 
 The reference pages say more:
 

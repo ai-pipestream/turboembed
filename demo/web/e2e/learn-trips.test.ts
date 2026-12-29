@@ -203,6 +203,25 @@ test("the page calls it a difference from 15 of 20 rounds on, and says when two 
   });
 });
 
+for (const other of [0, 2]) {
+  test(`a clock reading zero on the first trip leaves that train home while the other takes ${other} ms`, async () => {
+    await withTrips({ ...DESK, reducedMotion: "no-preference" }, async (_page, { trips }) => {
+      await run(trips);
+      if ((await clockButton(trips, "play").textContent()) === "Pause") await clockButton(trips, "play").click();
+      await seek(trips, 0);
+      const to = await byHand(trips);
+      await to(650);
+      assert.equal(await stage(trips), "race");
+      const now = await trains(trips);
+      assert.deepEqual(now.map((t) => t.back), [true, other === 0]);
+      assert.deepEqual(now.map((t) => Math.round(t.at * 100)), [0, other === 0 ? 0 : 50]);
+      await to(3200);
+      assert.ok((await trains(trips)).every((t) => t.at === 0 && t.back));
+      assert.ok(!/NaN|Infinity/.test(await picture(trips).innerHTML()));
+    }, (name) => ({ ms: name === MODEL ? 0 : other }));
+  });
+}
+
 for (const [name, size] of [["at a desk", DESK], ["on a phone", PHONE]] as const) {
   test(`in the first round each train is back after its own round trip, all slowed down alike, ${name}`, async () => {
     await withTrips({ ...size, reducedMotion: "no-preference" }, async (page, { trips }) => {

@@ -16,7 +16,7 @@ import { GRPCInferenceService } from "../src/gen/open_inference_grpc_pb.js";
 import { textsRequest } from "../src/learn/copies.js";
 import { vectorsOf } from "../src/vectors.js";
 import { apart, degreesOf } from "../src/viz/watch.js";
-import { DESK, FAST, LESSON, MODEL, onLesson, picture, stackOf, tableBox, TAGGERS, whereOf } from "./copies-page.js";
+import { answered, DESK, FAST, LESSON, MODEL, onLesson, picture, stackOf, tableBox, TAGGERS, whereOf } from "./copies-page.js";
 import { htmlTable, lessonText, lineBoxes, narrations, open, openLesson, pick, run, shownCommand, typedCommand } from "./lesson-page.js";
 import { Stack } from "./stack.js";
 
@@ -69,7 +69,8 @@ test("the watches and the table show the numbers of the lesson", { skip: !BUNDLE
     assert.equal(Math.round(24.16 / 6), 4);
     const cosines = (await htmlTable(tableBox(tiers).locator("table"))).map((row) => row[1]);
     assert.deepEqual(cosines, ["1.000000", "0.999964", "0.912425", "0.912282"]);
-    says("The two sentences score 0.912425 with the float32 copy and 0.912282 with the int8 copy. That's a difference of 0.0001,");
+    assert.equal((Number(cosines[2]) - Number(cosines[3])).toFixed(6), "0.000143");
+    says("The two sentences score 0.912425 with the float32 copy and 0.912282 with the int8 copy. That's a difference of 0.000143 for this pair.");
     for (const angle of ["0.49°", "24.16°"]) assert.ok(LESSON.captions[0].includes(angle), LESSON.captions[0]);
     // What the lesson's table says of the tiers is what the server says of the copies.
     assert.deepEqual(await picture(tiers).locator(".tw-runs").allTextContents(), ["CPU, float32", "CPU, int8", "sentence 2"]);
@@ -102,34 +103,80 @@ test("copies of one model can be mixed: no score of the lesson's five sentences 
   assert.ok(most > 0 && most <= 0.001, `a score changes by ${most}`);
 });
 
+/** Compare the terminal layout independently of the timings. The Rust tests in copies.rs check the exact verdicts. */
+function shape(out: string): string {
+  return out
+    .replace(/(\S+) and (\S+) took the same time in all \d+ rounds, as far as this program's clock can tell\. No round had a winner\./, "$1 was back before $2.")
+    .replace(/, and in \d+ they took the same time\. The sign test counts \d+ rounds?\b/, "")
+    .replace(/was back (before|after) (\S+) in (?:all|\d+ of) \d+ rounds\b/, "was back before $2")
+    .replace(/A tossed coin.*/, "")
+    .replace(/\d[\d.]*/g, "0")
+    .replace(/ {2,}/g, "  ")
+    .trimEnd();
+}
+
+test("the terminal comparison allows ties, including a clock with no winner", () => {
+  const normal = shape("b was back before a in 10 of 20 rounds. A tossed coin can do that too, so these round trips don't tell the two copies apart.");
+  for (const [ties, counted] of [[1, "19 rounds"], [19, "1 round"]]) {
+    const verdict = `b was back before a in 1 of 20 rounds, and in ${ties} they took the same time. The sign test counts ${counted}. A tossed coin can do that too, so these round trips don't tell the two copies apart.`;
+    assert.equal(shape(verdict), normal);
+    assert.notEqual(shape(verdict.replace("sign test", "other test")), normal);
+  }
+  assert.equal(shape("b and a took the same time in all 20 rounds, as far as this program's clock can tell. No round had a winner."), normal);
+});
+
 test("the commands of the lesson, and those its blocks show, print what the lesson prints but for the round trips", { skip: !BUNDLES }, async () => {
   const stack = await stackOf({ models: COPIES });
   const [commands, printed] = ["sh", "text"].map((language) => LESSON.fences("Optional: run it from a terminal", language));
   await onLesson(stack.url, DESK, async (_page, { tiers, trips }) => {
     for (const command of [commands[0].trimEnd(), await shownCommand(tiers)]) assert.equal(await typedCommand(command, "tiers", stack.grpc, BIN), printed[0]);
     // The round trips are the machine's, so this printout is held to the lesson's by its shape.
-    const shape = (out: string): string => out.replace(/\d[\d.]*/g, "0").replace(/ {2,}/g, "  ").replace(/A tossed coin.*/, "").replace(/was back (before|after) (\S+) in .*? rounds?\b/, "was back before $2").replace(/, and in \w+ they took the same time/, "").trimEnd();
     for (const command of [commands[1].trimEnd(), await shownCommand(trips)]) assert.equal(shape(await typedCommand(command, "trips", stack.grpc, BIN)), shape(printed[1]));
   });
 });
 
+async function checkTrips(trips: Locator): Promise<void> {
+  await run(trips);
+  const rows = await htmlTable(tableBox(trips).locator("table"));
+  for (const [name, ...times] of rows) {
+    const [median, shortest, longest] = times.slice(0, 3).map((time) => {
+      assert.match(time, /^(?:under )?\d+(?:\.\d{1,2})? ms$/);
+      // The page shows a zero clock reading as less than its shortest positive tick.
+      return time.startsWith("under ") ? 0 : parseFloat(time);
+    });
+    assert.ok(shortest <= median && median <= longest, `${name}: ${times.join(", ")}`);
+  }
+  const before = Number(rows[1][4].split(" of ")[0]);
+  const flags = await picture(trips).locator(".tr-flag.yes").count();
+  assert.equal(flags, before);
+  const last = (await narrations(trips)).at(-1) ?? "";
+  const same = await picture(trips).locator(".tr-flag.same").count();
+  if (same === 20) {
+    assert.equal(before, 0);
+    assert.match(last, /took the same time in all 20 rounds, as far as this browser's clock can tell\. No round had a winner\.$/);
+    return;
+  }
+  const rounds = last.includes("was back after") ? 20 - before - same : before;
+  assert.ok(last.includes(rounds === 20 ? "in all 20 rounds" : `in ${rounds} of 20 rounds`), last);
+}
+
 test("on the real server the trains' table and verdict fit together", { skip: !BUNDLES }, async () => {
   const { url } = await stackOf({ models: COPIES });
-  await onLesson(url, DESK, async (_page, { trips }) => {
-    await run(trips);
-    const rows = await htmlTable(tableBox(trips).locator("table"));
-    for (const [name, ...times] of rows) {
-      const [median, shortest, longest] = times.map(parseFloat);
-      assert.ok(shortest <= median && median <= longest, `${name}: ${times.join(", ")}`);
-    }
-    const before = Number(rows[1][4].split(" of ")[0]);
-    const flags = await picture(trips).locator(".tr-flag.yes").count();
-    assert.equal(flags, before);
-    const last = (await narrations(trips)).at(-1) ?? "";
-    const rounds = last.includes("was back after") ? 20 - before - (await picture(trips).locator(".tr-flag.same").count()) : before;
-    assert.ok(last.includes(rounds === 20 ? "in all 20 rounds" : `in ${rounds} of 20 rounds`), last);
-  });
+  await onLesson(url, DESK, (_page, { trips }) => checkTrips(trips));
 });
+
+for (const tied of [true, false]) {
+  test(tied ? "the clock gives all trips the same time" : "the first pair takes less than one tick", { skip: !BUNDLES }, async () => {
+    const { url } = await stackOf({ models: COPIES });
+    await onLesson(url, DESK, async (_page, { trips }) => {
+      await checkTrips(trips);
+      assert.equal(await picture(trips).locator(".tr-flag.same").count(), tied ? 20 : 1);
+      if (!tied) assert.equal((await htmlTable(tableBox(trips).locator("table")))[0][2], "under 2.0 ms");
+    }, async (page) => {
+      await answered(page, (name, n) => ({ ms: tied ? 2 : n === 1 ? 0 : name === MODEL ? 2 : 3 }));
+    });
+  });
+}
 
 test("three of the seven scores in Embeddings and similarity change by 0.001 with the int8 copy, and the order stays", { skip: !BUNDLES }, async () => {
   says(`choose \`${FAST}\` in the **Model** menu. Three of the seven scores in its first block change, each by 0.001, and the order stays the same.`);
@@ -188,8 +235,11 @@ test("a float32 copy on a GPU is a fraction of a degree off, and a float16 copy 
   });
 });
 
-test("the model of the GPU half puts any two sentences fairly close together", { skip: !GPU }, async () => {
-  says("It puts any two sentences fairly close together: even `The cat sat on the mat.` is only 23.25° away.");
+test("the GPU comparison only makes a claim about these sentences", () => {
+  says("It puts these sentences fairly close together: even `The cat sat on the mat.` is only 23.25° away.");
+});
+
+test("the model of the GPU half puts these sentences fairly close together", { skip: !GPU }, async () => {
   const stack = await Stack.start({ running: GPU });
   try {
     const [cpu] = await vectors(stack.url, [TAGGERS[0]]);
