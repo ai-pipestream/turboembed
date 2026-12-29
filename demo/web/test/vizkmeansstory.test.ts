@@ -135,3 +135,15 @@ test("listed joins one, two and three items", () => {
   assert.equal(listed(["a", "b"]), "a and b");
   assert.equal(listed(["a", "b", "c"]), "a, b and c");
 });
+
+test("duplicate inputs can stop after one pass with more than one centroid", () => {
+  const same = [rows[0], rows[0], rows[0]];
+  const run = kmeans(same, 3, 4);
+  assert.deepEqual(run.counts, [3, 0, 0]);
+  const frames = kscenes(kplan(["hello", "hello", "hello"], same), run);
+  assert.match(frames.at(-1)!.says, /stayed in the first cluster/);
+  for (const frame of frames.slice(-2)) {
+    assert.match(frame.pins[0].reads, /cluster of 3 sentences/);
+    for (const pin of frame.pins.slice(1)) assert.match(pin.reads, /is empty. Its centroid restarts/);
+  }
+});

@@ -214,28 +214,35 @@ function figure(p: KPlan, k0: number, first: number, restarts: number): HTMLElem
     return /^\d+$/.test(box.value.trim()) && Number.isSafeInteger(value) ? value : null;
   };
   const strip = el("div", { class: "turbo-seeds" });
-  const replay = (): void => {
+  const clearComparison = (): void => {
+    strip.replaceChildren();
+    strip.classList.remove("risen");
+    bars = [];
+  };
+  clusterBox.addEventListener("input", clearComparison);
+  const replay = (compareOnly = false): boolean => {
     const [seed, want] = [numberIn(seedBox), numberIn(clusterBox)];
     const fits = want !== null && want >= 1 && want <= most;
     bad.textContent = seed === null ? " A seed is a whole number, 0 or more." : fits ? "" : ` Clusters is a whole number from 1 to ${most}.`;
-    if (seed === null || !fits) return;
+    if (seed === null || !fits) return false;
+    if (compareOnly && want === k && seed === current) return true;
     if (want !== k) {
       // Another number of clusters: the seeds compared were for the old one.
       k = want;
       key();
-      strip.replaceChildren();
-      strip.classList.remove("risen");
-      bars = [];
+      clearComparison();
     }
     play(seed, false);
+    return true;
   };
-  again.addEventListener("click", replay);
+  again.addEventListener("click", () => replay());
   for (const box of [seedBox, clusterBox]) box.addEventListener("keydown", (e) => e.key === "Enter" && replay());
 
   // Many seeds side by side: a bar for each, as tall as its mean cosine.
   const many = el("button", { type: "button", class: "turbo-seed-many", text: `Compare seeds 1 to ${restarts}` });
   const mark = (): void => bars.forEach((b) => b.bar.classList.toggle("now", b.seed === current));
   many.addEventListener("click", () => {
+    if (!replay(true)) return;
     const { outcomes, best, reach } = compare(p.rows, k, restarts);
     const least = Math.min(...outcomes.map((o) => o.meanCosine));
     const span = Math.max(best - least, 1e-9);

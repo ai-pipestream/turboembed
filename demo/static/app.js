@@ -17291,7 +17291,7 @@ function scenes(p, temperature, threshold) {
         links: chords(j, inTurn(size2, 0, 0.6)),
         flash: [],
         wash: none,
-        says: `Add the ${count3(size2, "vector")} of ${c.label} and divide by ${size2}. The average lies inside the globe: its length is ${f3(c.length)}, not 1, because the ${size2} point in different directions.`
+        says: f3(c.length) === "1.000" ? `The ${size2} vectors of ${c.label} point in the same or nearly the same direction. The length of their average rounds to 1.000.` : `Add the ${count3(size2, "vector")} of ${c.label} and divide by ${size2}. The average lies inside the globe: its length is ${f3(c.length)}, not 1, because the ${size2} point in different directions.`
       });
       out.push({
         face,
@@ -17301,7 +17301,7 @@ function scenes(p, temperature, threshold) {
         links: [],
         flash: [],
         wash: none,
-        says: `Normalize the average: scale it back to length 1, and it is on the globe again. That point is the ${c.label} centroid.`
+        says: `Normalize the average to length 1 to put it on the globe. That point is the ${c.label} centroid.`
       });
       continue;
     }
@@ -18057,7 +18057,14 @@ var centroids2 = recipe({
     const { examples, texts: texts3 } = parts3;
     const raw = vectorsOf(answer3, examples.length + texts3.length);
     const scaled2 = raw.some((v) => Math.abs(length(v) - 1) > 1e-3);
-    const vectors = raw.map(unit2);
+    const vectors = raw.map((v, i) => {
+      const norm2 = length(v);
+      if (!Number.isFinite(norm2) || norm2 === 0) {
+        const which = i < examples.length ? `example ${i + 1}` : `new sentence ${i + 1 - examples.length}`;
+        throw new Error(`the vector for ${which} has no direction. Edit that text or try another model.`);
+      }
+      return unit2(v);
+    });
     const p = plan(examples, vectors.slice(0, examples.length), texts3, vectors.slice(examples.length));
     const on = where(ctx.served, request.modelName);
     box6.replaceChildren(
@@ -18116,7 +18123,7 @@ function figure3(p) {
   const texts3 = el(
     "table",
     { class: "turbo-matrix turbo-verdicts" },
-    el("caption", { text: "Each new sentence: its cosine to every centroid, its label, and that label's softmax probability." }),
+    el("caption", { text: "The probability is for the nearest label, even below the threshold. An exact tie goes to the first of the tied labels in the examples." }),
     el("tr", {}, el("th", { scope: "col", text: "new sentence" }), p.cents.map((c, j) => el("th", { scope: "col" }, swatch3(j), c.label)), el("th", { scope: "col", text: "label" }), probabilityHead),
     rows5.map((r) => r.row)
   );
@@ -23884,13 +23891,14 @@ function kscenes(p, run6) {
     )
   );
   const centroidsAt = (centroids3) => centroids3.map((c) => place3(c, p.axes).at);
+  const describe2 = (j, size2) => size2 === 0 ? `${cellTag(j)} is empty. Its centroid restarts at a sentence the seed picks.` : `The centroid of ${cellTag(j)}, a cluster of ${count4(size2, "sentence")}.`;
   let pins = run6.picks.map((row3, j) => pin(j, p.at[row3].at, `The centroid of ${cellTag(j)}, at ${quoted5(p.texts[row3], 120)}`));
   run6.passes.forEach((pass, at7) => {
     const number = at7 + 1;
     const before2 = at7 === 0 ? run6.start : run6.passes[at7 - 1].centers;
     const moved = new Set(pass.moved);
     const placed2 = centroidsAt(pass.centers);
-    const after2 = pass.centers.map((_, j) => pin(j, placed2[j], `The centroid of ${cellTag(j)}: the average of ${count4(pass.counts[j], "sentence")}, normalized.`));
+    const after2 = pass.centers.map((_, j) => pin(j, placed2[j], describe2(j, pass.counts[j])));
     const lost2 = pass.counts.map((c, j) => c === 0 ? cellTag(j) : "").filter(Boolean);
     const restart = lost2.length ? ` ${listed7(lost2)} took no sentence, so ${lost2.length === 1 ? "its centroid starts" : "their centroids start"} again at a sentence the seed picks.` : "";
     if (at7 === 0) {
@@ -23908,7 +23916,7 @@ function kscenes(p, run6) {
           p.texts.map((_, i) => inCluster(i, pass.assign[i], pass.centers[pass.assign[i]], 0)),
           after2,
           p.texts.map((_, i) => link2(i, pass.assign[i])),
-          `Iteration 1, second half: each centroid moves to the average of its cluster's sentences, normalized to length 1. It is no longer any one sentence.${restart}`
+          `Iteration 1, second half: each nonempty cluster gets the average of its sentences, normalized to length 1, as its new centroid.${restart}`
         )
       );
     } else if (pass.moved.length) {
@@ -23926,11 +23934,11 @@ function kscenes(p, run6) {
     }
     pins = after2;
   });
-  const ending2 = run6.converged ? run6.passes.length > 1 ? `Iteration ${run6.passes.length} changes nothing, so the run stops.` : "With one centroid nothing can change, so the run stops." : `The run stops after ${run6.passes.length} iterations, the most the trainer makes, with sentences still changing cluster.`;
+  const ending2 = run6.converged ? run6.passes.length > 1 ? `Iteration ${run6.passes.length} changes nothing, so the run stops.` : run6.k === 1 ? "With one centroid nothing can change, so the run stops." : "Every sentence stayed in the first cluster, so the run stops after one iteration." : `The run stops after ${run6.passes.length} iterations, the most the trainer makes, with sentences still changing cluster.`;
   out.push(
     scene(
       p.texts.map((_, i) => inCluster(i, run6.assign[i], run6.centers[run6.assign[i]], 0)),
-      centroidsAt(run6.centers).map((at7, j) => pin(j, at7, `The centroid of ${cellTag(j)}: the average of ${count4(run6.counts[j], "sentence")}, normalized.`)),
+      centroidsAt(run6.centers).map((at7, j) => pin(j, at7, describe2(j, run6.counts[j]))),
       p.texts.map((_, i) => link2(i, run6.assign[i])),
       `${ending2} ${sizes2(run6.counts)[0].toUpperCase()}${sizes2(run6.counts).slice(1)}; mean cosine ${f35(run6.meanCosine)}: each sentence's cosine to its own centroid, averaged.`
     )
@@ -24098,25 +24106,32 @@ function figure11(p, k0, first3, restarts) {
     return /^\d+$/.test(box6.value.trim()) && Number.isSafeInteger(value) ? value : null;
   };
   const strip3 = el("div", { class: "turbo-seeds" });
-  const replay = () => {
+  const clearComparison = () => {
+    strip3.replaceChildren();
+    strip3.classList.remove("risen");
+    bars = [];
+  };
+  clusterBox.addEventListener("input", clearComparison);
+  const replay = (compareOnly = false) => {
     const [seed, want] = [numberIn(seedBox), numberIn(clusterBox)];
     const fits2 = want !== null && want >= 1 && want <= most2;
     bad.textContent = seed === null ? " A seed is a whole number, 0 or more." : fits2 ? "" : ` Clusters is a whole number from 1 to ${most2}.`;
-    if (seed === null || !fits2) return;
+    if (seed === null || !fits2) return false;
+    if (compareOnly && want === k && seed === current4) return true;
     if (want !== k) {
       k = want;
       key4();
-      strip3.replaceChildren();
-      strip3.classList.remove("risen");
-      bars = [];
+      clearComparison();
     }
     play(seed, false);
+    return true;
   };
-  again2.addEventListener("click", replay);
+  again2.addEventListener("click", () => replay());
   for (const box6 of [seedBox, clusterBox]) box6.addEventListener("keydown", (e) => e.key === "Enter" && replay());
   const many2 = el("button", { type: "button", class: "turbo-seed-many", text: `Compare seeds 1 to ${restarts}` });
   const mark2 = () => bars.forEach((b) => b.bar.classList.toggle("now", b.seed === current4));
   many2.addEventListener("click", () => {
+    if (!replay(true)) return;
     const { outcomes, best: best2, reach: reach2 } = compare2(p.rows, k, restarts);
     const least = Math.min(...outcomes.map((o) => o.meanCosine));
     const span5 = Math.max(best2 - least, 1e-9);

@@ -127,6 +127,29 @@ fn the_mean_is_taken_per_dimension_and_its_length_is_pythagoras() {
     assert_eq!(centroids::dot(&[2.0, -1.0], &[0.5, 3.0]), -2.0);
 }
 
+#[test]
+fn a_tie_survives_normalizing_the_input_rows() {
+    let mut rows = [1., 0., 7., 24., 32., 24.];
+    centroids::directions(&mut rows, 2, 2).unwrap();
+    let (_, sea) = centroids::centroid("sea", &[&rows[..2]]).unwrap();
+    let (_, rail) = centroids::centroid("rail", &[&rows[2..4]]).unwrap();
+    let scores = [centroids::dot(&rows[4..], &sea), centroids::dot(&rows[4..], &rail)];
+    assert_eq!(scores, [0.8, 0.8]);
+    assert_eq!(centroids::winner(&scores), (0, 0.5));
+}
+
+#[test]
+fn scale_every_input_and_identify_missing_directions() {
+    let mut inputs = [3., 4., 0., -2., 9., 0.];
+    centroids::directions(&mut inputs, 2, 2).unwrap();
+    assert_eq!(inputs, [0.6, 0.8, 0., -1., 1., 0.]);
+    for bad in [0., f64::NAN, f64::INFINITY] {
+        let mut rows = [1., 0., bad, 0., 0., 1.];
+        assert!(centroids::directions(&mut rows, 2, 2).unwrap_err().contains("example 2"));
+        assert!(centroids::directions(&mut rows, 2, 1).unwrap_err().contains("new sentence 1"));
+    }
+}
+
 /// A model may answer zeros for a text with nothing in it to embed. A
 /// label whose examples average to zeros is refused by name, never NaN.
 #[test]
@@ -155,6 +178,9 @@ fn the_probability_is_a_softmax_at_temperature_a_tenth_and_a_tie_goes_first() {
     assert_eq!(best, 1);
     assert!((probability - 1.0 / (2.0 + (-3.0f64).exp())).abs() < 1e-12, "{probability}");
     assert_eq!(centroids::winner(&[0.4, 0.4]), (0, 0.5));
+    let tied = centroids::text_table(&["sea", "rail"], &[("boats", vec![1.0, 1.0])]);
+    assert!(tied.lines().any(|line| line.split_whitespace().eq(["1.000", "1.000", "0.500", "sea", "boats"])));
+    assert!(tied.contains("An exact tie goes to the first of the tied labels"));
     assert_eq!(centroids::winner(&[0.9]), (0, 1.0));
     // Far apart cosines do not overflow: the winner takes all.
     assert_eq!(centroids::winner(&[-1.0, 1.0]).0, 1);

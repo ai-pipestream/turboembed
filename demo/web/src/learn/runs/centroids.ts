@@ -98,7 +98,14 @@ export const centroids = recipe<ModelInferRequest, ModelInferResponse>({
     const raw = vectorsOf(answer, examples.length + texts.length);
     // A cosine is a plain sum of products only between vectors of length 1.
     const scaled = raw.some((v) => Math.abs(length(v) - 1) > 1e-3);
-    const vectors = raw.map(unit);
+    const vectors = raw.map((v, i) => {
+      const norm = length(v);
+      if (!Number.isFinite(norm) || norm === 0) {
+        const which = i < examples.length ? `example ${i + 1}` : `new sentence ${i + 1 - examples.length}`;
+        throw new Error(`the vector for ${which} has no direction. Edit that text or try another model.`);
+      }
+      return unit(v);
+    });
     const p = plan(examples, vectors.slice(0, examples.length), texts, vectors.slice(examples.length));
     const on = where(ctx.served, request.modelName);
     box.replaceChildren(
@@ -162,7 +169,7 @@ function figure(p: Plan): HTMLElement {
   const texts = el(
     "table",
     { class: "turbo-matrix turbo-verdicts" },
-    el("caption", { text: "Each new sentence: its cosine to every centroid, its label, and that label's softmax probability." }),
+    el("caption", { text: "The probability is for the nearest label, even below the threshold. An exact tie goes to the first of the tied labels in the examples." }),
     el("tr", {}, el("th", { scope: "col", text: "new sentence" }), p.cents.map((c, j) => el("th", { scope: "col" }, swatch(j), c.label)), el("th", { scope: "col", text: "label" }), probabilityHead),
     rows.map((r) => r.row),
   );

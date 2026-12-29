@@ -1,6 +1,6 @@
 ---
 title: Centroids
-summary: Average a few example sentences into one point per label, then label new sentences by the point they land nearest.
+summary: Label a sentence by the examples it comes closest to.
 time: 20 min
 needs: task embed
 ---
@@ -12,19 +12,8 @@ for every mile out of a carpet bag full of banknotes. Show a program
 four sentences about the sea, four about the railway and four about
 money. Can it tell which of the three a new sentence is about?
 
-It can, and all it needs is an average. An **embedding model** turns a
-sentence into a list of numbers, called a **vector**, and sentences
-that say similar things get vectors that point in similar directions. A
-**centroid** is the average of several vectors: one point that stands
-for the whole group. A new sentence gets the label of the centroid its
-vector points closest to. This is **few-shot classification**: a few
-examples per label, and no training.
-
-You need a workbench with an embedding model loaded.
-[Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. The examples below retell Jules Verne's *Around the
-World in Eighty Days*, each as a label, a colon and a sentence. The six
-sentences under them have no label yet. If a **Model** menu appears,
+[Start a workbench](../start/first-call.md#start-a-local-workbench).
+If a **Model** menu appears,
 choose `potion-base-8M` to follow the numbers in this lesson. Click
 **Run**.
 
@@ -57,10 +46,26 @@ click **Run**.
 
 ## Watch the averages form
 
+An **embedding model** turns a sentence into a list of numbers,
+called a **vector**, and sentences
+that say similar things get vectors that point in similar directions. A
+**centroid** is the average of several vectors: one point that stands
+for the whole group. A new sentence gets the label of the centroid its
+vector points closest to. This is **few-shot classification**: a few
+examples per label, and no training.
+
+The examples above retell Jules Verne's *Around the
+World in Eighty Days*, each as a label, a colon and a sentence. The six
+sentences under them have no label yet.
+
 The workbench sends all eighteen sentences to the model in one call,
 gets eighteen vectors back, and plays what it does with them. Use
 **Pause**, **Back** and **Step** to go through it one frame at a time.
 Drag the globe to turn it.
+
+A vector of zeros has no direction. If you get one, the page
+and the program tell you which example or new sentence to change.
+Try replacing it, or choose a model that knows its words.
 
 Why a globe? The page **normalizes** every vector: it scales each one
 to length 1 and leaves its direction as it was. A direction is a point
@@ -92,7 +97,12 @@ its dot.
 
 ## Read the scores
 
-The first table under the globe has a row for each new sentence. With
+The first table under the globe has a row for each new sentence.
+An exact tie goes to the first of the tied labels in the examples.
+Even when the table shows **no label**, the probability belongs to
+the nearest label. The threshold decides whether to use it.
+
+With
 `potion-base-8M` it reads:
 
 | New sentence | sea | rail | money | label | probability |
@@ -327,10 +337,11 @@ cosine.
 
 Set **Clusters** to 4, click **Play** and compare the seeds again. Then
 do the same with 2. The best mean cosine over the 50 seeds is 0.513
-for two clusters, 0.588 for three and 0.625 for four. It rises with
-every cluster you add, because each centroid has fewer sentences to
-stand for, and it would reach 1 with one cluster per sentence. So the
-mean cosine can't choose k for you. Compare runs that have the same k,
+for two clusters, 0.588 for three and 0.625 for four. The best score rose
+each time here. It can also stay put or fall. Each seed gives one
+start and the trainer stops after at most 25 iterations. If every
+sentence is the same, one cluster already scores 1. So the mean
+cosine can't choose k for you. Compare runs that have the same k,
 and read the sentences to decide whether a split means something.
 
 The page does these sums in your browser, step for step as the
@@ -550,7 +561,8 @@ the other calls of this service.
   classifier heads and label centroids".
 - **Semantic chunking.** `CohesiveChunker` splits a document so that
   the sentences of a chunk stay close to their centroid. It adds a cost
-  to every chunk: its number of sentences times `1 - length`, where
+  to each chunk. Before rounding, it is the weight you choose times
+  the number of sentences with vectors times `1 - length`, where
   `length` is that of their average, as in the circle above. It is an
   option, and the default chunker doesn't use it. The sums are in
   [cohesion.rs](../../analysis/chunker/src/cohesion.rs).
