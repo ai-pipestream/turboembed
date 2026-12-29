@@ -8,6 +8,8 @@
 mod common;
 #[path = "document_region/fixture.rs"]
 mod fixture;
+#[path = "document_region/stress.rs"]
+mod stress;
 #[path = "document_region/written_dollars.rs"]
 mod written_dollars;
 

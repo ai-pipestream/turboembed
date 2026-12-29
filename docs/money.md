@@ -574,6 +574,9 @@ rather than a statistical sequence NER model:
 
 ## Testing
 
+See [Checking the currency of each amount](currency-evaluation.md) for
+the policy comparison and the treatment of undecided amounts.
+
 `analysis/numeric/tests/money_extract.rs`,
 `analysis/numeric/tests/money_extract_fixes.rs`,
 `analysis/numeric/tests/money_convert.rs`,
