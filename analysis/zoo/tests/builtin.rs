@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use turbo_zoo::{Http, Index, Licence, LicenceClass, Policy};
+use turbo_zoo::{Index, Licence, LicenceClass, Policy};
 
 #[path = "builtin/checkpoints.rs"]
 mod checkpoints;
@@ -266,7 +266,7 @@ fn every_builtin_artifact_fetches_and_verifies() {
     acc.accept(&user, Licence::CcBySa30, 0).unwrap();
     let index = Index::builtin();
     let ids: Vec<String> = index.list().iter().map(|a| a.id.to_string()).collect();
-    let transport = Http::new();
+    let transport = turbo_zoo::Http::new();
     let zoo = turbo_zoo::Zoo::new(index, cache.to_path_buf(), Policy::default(), &transport);
     for id in &ids {
         let f = zoo.fetch(id, &user, &acc).unwrap();

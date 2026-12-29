@@ -184,7 +184,11 @@ fn a_replaced_package_counts_on_in_the_series_of_the_one_it_replaces() {
         let r = state.reloader.as_ref().unwrap().reload(&state).unwrap();
         assert_eq!(r.replaced, [name]);
         let after = state.peek(name).unwrap().0;
-        assert!(Arc::ptr_eq(&before.series().unwrap(), &after.series().unwrap()), "{name}: one series");
+        let (old, new) = (before.series().unwrap(), after.series().unwrap());
+        assert!(old.shares_series_with(&new), "{name}: one series");
+        new.encoder_ran(false);
+        state.ask(&before);
+        assert_eq!(new.last_pass(), Some(false), "{name}: only the old load was probed");
         let lanes = |m: &Served| Arc::clone(m.package_lanes.get().expect("a package's lanes"));
         assert!(!Arc::ptr_eq(&lanes(&before), &lanes(&after)), "{name}: the new sessions have their own lanes");
         assert_eq!(counts(), (1.0, 1.0, 0.0), "{name}: the swap reset nothing");

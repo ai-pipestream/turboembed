@@ -519,6 +519,11 @@ are locked transitively beside the requested entry:
   including its weights, config, and `tokenizer.json`). Assembled head
   bundles that already carry `manifest.json`, `tokenizer.json`, and
   `weights/model.safetensors` need no external encoder entry.
+  If the index has no matching encoder for a head without a manifest,
+  `add` and `lock` print one warning to stderr for that head, listing
+  its `trained_on` names. A tokenizer alone cannot run the head. The
+  commands still succeed so you can supply the encoder separately.
+  `sync` restores only the files listed in the lock.
 - **Standalone tokenizers**: a `KIND_MODEL` or `KIND_HEAD` entry without
   an embedded complete tokenizer (`tokenizer.json`, `vocab.json`, or
   `spm.model` paired with `config.json`) pulls in any matching

@@ -282,21 +282,30 @@ fn a_raw_token_inside_a_normalized_one_is_taken_first() {
 /// the manifest with no SPECIAL_UNK. No merge holds those pieces: the
 /// test texts that have the bytes are not in the corpus.
 fn without_bytes(variant: &str) -> (serde_json::Value, Scratch) {
-    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(tokenizer_json()).unwrap()).unwrap();
-    assert!(json["model"]["unk_token"].is_null());
-    let chars = turbo::bpe::byte_chars();
-    let v = json["model"]["vocab"].as_object_mut().unwrap();
-    for b in [0u8, 1, 0x7f] {
-        let id = v.remove(&chars[b as usize].to_string()).unwrap();
-        v.insert(format!("\u{e000}gone{b}"), id);
-    }
+    let json = missing_pieces(&[0, 1, 0x7f]);
     // "<unk>" stays a token of the file, with no role.
     let mut m = manifest_bpe();
     m["tokenizer"]["special_tokens"].as_array_mut().unwrap().retain(|s| s["role"] != "SPECIAL_UNK");
     m["tokenizer"]["added_tokens"] = json!([{ "content": "<unk>", "id": 3, "special": true }]);
+    (m, write_bpe(variant, &json))
+}
+
+fn missing_pieces(bytes: &[u8]) -> serde_json::Value {
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(tokenizer_json()).unwrap()).unwrap();
+    assert!(json["model"]["unk_token"].is_null());
+    let chars = turbo::bpe::byte_chars();
+    let v = json["model"]["vocab"].as_object_mut().unwrap();
+    for &b in bytes {
+        let id = v.remove(&chars[b as usize].to_string()).unwrap();
+        v.insert(format!("\u{e000}gone{b}"), id);
+    }
+    json
+}
+
+fn write_bpe(variant: &str, json: &serde_json::Value) -> Scratch {
     let path = Scratch::at(std::env::temp_dir().join(format!("turbo-bpe-{variant}-{}.json", std::process::id())));
-    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
-    (m, path)
+    std::fs::write(&path, serde_json::to_vec(json).unwrap()).unwrap();
+    path
 }
 
 /// With no unknown token a byte the vocabulary lacks is dropped, as
@@ -371,6 +380,38 @@ fn a_file_without_an_unknown_token_refuses_a_special_unk_when_bytes_are_missing(
     };
     assert!(e.contains("model.unk_token is null"), "{e}");
     std::fs::remove_file(path).unwrap();
+}
+
+/// ModernBERT names [UNK] in the manifest and no unknown token in the file.
+/// The only byte pieces missing are those that cannot occur in UTF-8.
+#[test]
+fn a_manifest_unk_is_harmless_when_only_impossible_bytes_are_missing() {
+    let absent: Vec<u8> = [0xc0, 0xc1].into_iter().chain(0xf5..=0xff).collect();
+    let path = write_bpe("utf8-only", &missing_pieces(&absent));
+    let f = fixture("utf8-only", manifest_bpe(), &path);
+    let tok = core_tokenizer(&f);
+    let up = upstream_at(&path);
+    for text in ["\0\u{7f}\u{80}\u{7ff}", "\u{800}\u{d7ff}\u{e000}\u{ffff}", "\u{10000}\u{10ffff}"] {
+        let (ours, theirs) = both_spans(&tok, &up, text);
+        assert_eq!(ours, theirs, "{text:?}");
+    }
+}
+
+/// A continuation byte is reachable too, even though it never starts a character.
+#[test]
+fn a_manifest_unk_is_refused_for_missing_utf8_leads_and_continuations() {
+    for byte in [0x80, 0xbf, 0xc2, 0xdf, 0xe0, 0xef, 0xf0, 0xf4] {
+        let mut json = missing_pieces(&[byte]);
+        // Keep a merge that used the missing piece from failing first.
+        json["model"]["merges"] = json!([]);
+        let name = format!("missing-{byte:x}");
+        let path = write_bpe(&name, &json);
+        let f = fixture(&name, manifest_bpe(), &path);
+        f.write();
+        let bundle = turbo::bundle::Bundle::open(&f.dir).unwrap();
+        let err = turbo::tokenizer::Tokenizer::load(&bundle).err().expect("accepted a missing UTF-8 byte");
+        assert!(err.to_string().contains("model.unk_token is null"), "{byte:x}: {err}");
+    }
 }
 
 /// GPT-2's and RoBERTa's own tokenizer files, from the directory

@@ -34,7 +34,7 @@ const TINY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/tiny-bert-b
 const PATIENCE: Duration = Duration::from_secs(120);
 
 /// Whether the device of test `N` answers no forward pass now.
-static GONE: [AtomicBool; 7] = [const { AtomicBool::new(false) }; 7];
+static GONE: [AtomicBool; 8] = [const { AtomicBool::new(false) }; 8];
 /// The device of the test about one that takes long to fail, and how long.
 const SLOW: usize = 4;
 const LONG: Duration = Duration::from_millis(50);
@@ -527,6 +527,45 @@ async fn a_package_is_down_while_its_encoder_cannot_run() {
         keeps_what_a_call_finds_meanwhile(&server, &served, leave);
         // Both sessions went back to the package's lanes.
         assert_eq!(lanes.own_all().len(), 2);
+    }
+    server.stop().await;
+}
+
+/// The probe text takes three tokens. Even a session too short for it
+/// serves a caller's token, and a probe must run on that session too.
+#[tokio::test]
+async fn a_short_token_session_can_answer_the_probe() {
+    let models = (1..=4).map(|n| ModelConfig { max_seq: n, ..model(&format!("m{n}"), TINY, 1) }).collect();
+    let server = serve::<7>(models).await;
+    let ch = channel(&server).await;
+    for n in 1..=4 {
+        let name = format!("m{n}");
+        let token = |key: &str, value| InferInputTensor {
+            name: key.into(),
+            datatype: "INT32".into(),
+            shape: vec![1, 1],
+            contents: Some(InferTensorContents { int_contents: vec![value], ..Default::default() }),
+            ..Default::default()
+        };
+        let req = ModelInferRequest {
+            model_name: name.clone(),
+            inputs: vec![token("ids", 101), token("mask", 1)],
+            ..Default::default()
+        };
+        let mut client = GrpcInferenceServiceClient::new(ch.clone());
+        client.model_infer(req.clone()).await.unwrap();
+        assert_eq!(call(&ch, &name).await.unwrap_err().code(), Code::OutOfRange);
+        assert_eq!(ask(&server, &name), 1, "max_seq {n}");
+        assert!(ready(&server, &ch, &name).await && ready(&server, &ch, "").await);
+
+        GONE[7].store(true, Ordering::SeqCst);
+        assert_eq!(client.model_infer(req.clone()).await.unwrap_err().code(), Code::Internal);
+        ask(&server, &name);
+        assert!(!ready(&server, &ch, &name).await && !ready(&server, &ch, "").await);
+        GONE[7].store(false, Ordering::SeqCst);
+        assert_eq!(ask(&server, &name), 1);
+        assert!(ready(&server, &ch, &name).await && ready(&server, &ch, "").await);
+        client.model_infer(req).await.unwrap();
     }
     server.stop().await;
 }

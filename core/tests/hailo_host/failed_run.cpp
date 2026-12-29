@@ -890,15 +890,37 @@ static void no_memory_to_be_had(Execution mode, bool beside) {
             no_memory = no_memory_when_late = no_memory_in_run = 0;
             set(none, 0);
             if (failed) assert(!model->configured_ && (!beside || bool(twin->configured_) == (mode == Execution::Direct10H)));
-            // A frame HailoRT never got holds its place.
-            assert(bench.kept() == 0 && bench.frames.active_ <= !after_a_failure);
+            assert(bench.kept() == 0 && bench.frames.active_ == 0);
             assert(!run(*session, 5) && !run(*twins, 5));
         }
     }
 }
 
+// No callback can come for a frame we never sent. Fail more often than
+// the device has room for, then run on the same device without a fault.
+static void no_memory_for_callback() {
+    Bench bench(Execution::Standard);
+    const std::string hef = "a hef";
+    auto model = bench.load(hef);
+    for (size_t i = 0; i < 2 * FRAME_LIMIT; ++i) {
+        auto session = open(*model, 1);
+        no_memory_in_run = 1;
+        try {
+            (void)run(*session, 1);
+            assert(false && "callback allocation should fail");
+        } catch (const std::bad_alloc &) {
+        }
+        no_memory = no_memory_in_run = 0;
+        session.reset();
+        assert(!submitted && !bench.frames.active_ && !bench.frames.retired() && !bench.frames.used_);
+    }
+    auto session = open(*model, 1);
+    assert(!run(*session, 1) && submitted == 1);
+}
+
 int main() {
     alarm(300); // Something waits for a device that says nothing.
+    no_memory_for_callback();
     struct Mode {
         Execution mode;
         uint32_t copies;

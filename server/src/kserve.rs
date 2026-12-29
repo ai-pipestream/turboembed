@@ -78,7 +78,13 @@ fn copy_rows(src: &[u8], dst: *mut u8) {
     }
 }
 
-fn token_batch(batch: u32, seq: u32, ids: *const i32, mask: *const i32, types: *const i32) -> turbo_token_batch {
+pub(crate) fn token_batch(
+    batch: u32,
+    seq: u32,
+    ids: *const i32,
+    mask: *const i32,
+    types: *const i32,
+) -> turbo_token_batch {
     turbo_token_batch {
         struct_size: size_of::<turbo_token_batch>() as u32,
         batch,
