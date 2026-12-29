@@ -75,7 +75,13 @@ export const context = recipe<DocumentWindowRequest, DocumentWindowResponse>({
     const passages = passagesOf(pageOfStretches(text, stretches));
     // A page with nothing to search needs no vectors.
     const texts = passages.length ? [want.query, ...passages.map((p) => p.alone), ...passages.map(inContext)] : [];
-    const [query, ...rest] = await embedded(want.model, texts, ctx);
+    const vectors = texts.length ? await embedded(want.model, texts, ctx) : [];
+    const bad = vectors.findIndex((v) => !v.every(Number.isFinite) || v.every((x) => x === 0));
+    if (bad >= 0) {
+      const where = bad === 0 ? "the question" : `passage ${((bad - 1) % passages.length) + 1} ${bad > passages.length ? "in context" : "by itself"}`;
+      throw new Error(`The vector for ${where} has no usable direction. Its cosine is undefined. Edit ${bad === 0 ? "the question" : "the page and run both blocks again"}.`);
+    }
+    const [query, ...rest] = vectors;
     const scores = rest.map((v) => cosine(query, v));
     came.set(answer, { query: want.query, passages, alone: ranked(scores.slice(0, passages.length)), within: ranked(scores.slice(passages.length)) });
     return answer;

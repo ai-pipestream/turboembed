@@ -38,7 +38,7 @@ pub async fn run(settings: &Settings) -> Answer {
     let page = page_of(&settings.server(), graph).await?;
     let passages = page.passages();
     if passages.is_empty() {
-        return Err("the page has no paragraph, no row of a table and no code to search".into());
+        return Err("the page has no paragraph, nonempty data row or code to search".into());
     }
     let within: Vec<String> = passages.iter().map(in_context).collect();
 
@@ -48,6 +48,7 @@ pub async fn run(settings: &Settings) -> Answer {
     texts.extend(within.iter().map(String::as_str));
     let model = Model::of(settings).await?;
     let vectors = model.vectors(&texts).await?;
+    check_vectors(&vectors, passages.len())?;
     let scores: Vec<f64> = vectors[1..].iter().map(|v| cosine(wide(&vectors[0]), wide(v))).collect();
     let (by_itself, in_context) = scores.split_at(passages.len());
 
@@ -167,11 +168,11 @@ impl Page {
             }
             let mut around: Vec<String> = Vec::new();
             let mut up = block.parent;
-            while let Some(number) = up {
+            while let Some(parent) = up {
                 // The first paragraph of an item is what the item is
                 // called, and does not go in front of itself.
-                around.extend(self.title(number).filter(|title| *title != text));
-                up = self.blocks[&number].parent;
+                around.extend(self.title(parent, number));
+                up = self.blocks[&parent].parent;
             }
             around.reverse();
             passages.push(Passage { text, around, named });
@@ -181,10 +182,10 @@ impl Page {
 
     /// What a block is called by what is in it: a section by its
     /// heading, an item or a quote by its first paragraph.
-    fn title(&self, number: usize) -> Option<String> {
+    fn title(&self, number: usize, passage: usize) -> Option<String> {
         let title = match self.blocks[&number].kind.as_str() {
             "Section" => heading(&self.unquoted(self.first(number, "Heading")?)),
-            "ListItem" | "Quote" => self.text(self.first(number, "Paragraph")?),
+            "ListItem" | "Quote" => self.text(self.first(number, "Paragraph").filter(|&i| i != passage)?),
             _ => return None,
         };
         Some(title).filter(|title| !title.is_empty())
@@ -248,6 +249,9 @@ fn without_marks(line: &str, quotes: usize) -> &str {
 /// The words of a heading without its marks: `## The route` is The
 /// route, and so is a line with a line of dashes under it.
 pub fn heading(text: &str) -> String {
+    if let Some((words, _)) = text.trim_end().rsplit_once('\n') {
+        return one_line(words);
+    }
     let words = match text.trim_start().strip_prefix('#') {
         Some(rest) => {
             let rest = rest.trim_start_matches('#').trim();
@@ -255,7 +259,7 @@ pub fn heading(text: &str) -> String {
             let open = rest.trim_end_matches('#');
             if open.is_empty() || open.ends_with([' ', '\t']) { open } else { rest }
         }
-        None => text.trim_end().rsplit_once('\n').map_or(text, |(words, _)| words),
+        None => text,
     };
     one_line(words)
 }
@@ -269,6 +273,27 @@ pub fn places(scores: &[f64]) -> Vec<usize> {
         places[score] = place + 1;
     }
     places
+}
+
+/// The question comes first, then the passages by themselves, then in context.
+/// Refuse the comparison before a missing direction can outrank a negative cosine.
+pub fn check_vectors(vectors: &[Vec<f32>], passages: usize) -> Result<(), String> {
+    if passages == 0 || vectors.len() != 1 + 2 * passages {
+        return Err("expected the question and two vectors per passage".to_owned());
+    }
+    for (i, v) in vectors.iter().enumerate() {
+        if v.iter().all(|x| x.is_finite()) && v.iter().any(|&x| x != 0.) {
+            continue;
+        }
+        let which = if i == 0 {
+            "the question".to_owned()
+        } else {
+            let form = if i > passages { "in context" } else { "by itself" };
+            format!("passage {} {form}", (i - 1) % passages + 1)
+        };
+        return Err(format!("The vector for {which} has no usable direction. Its cosine is undefined."));
+    }
+    Ok(())
 }
 
 /// A cosine with three decimals. One that rounds to zero has no minus sign.

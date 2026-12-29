@@ -130,7 +130,21 @@ const BACKWARD = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=
 export const aside = (text: string): string => (BACKWARD.test(text) ? own(text) : text);
 
 /** A query as a reader can tell it from another: what nobody can see, and an accent apart from its letter, as the escape for it. */
-export const legible = (query: string): string => charsOf(query).map((ch) => (labelled(ch) || combining(ch) ? escaped(ch) : ch)).join("");
+export function legible(query: string): string {
+  let out = "";
+  let at = 0;
+  for (const cell of charsOf(query)) {
+    // A joiner can attach even to a space or backslash. Escape each of
+    // them, but leave a mark on its letter when they share a cell.
+    for (const ch of cell) {
+      const space = ch === " " && (at === 0 || at === query.length - 1 || query[at - 1] === " " || query[at + 1] === " ");
+      if (space || ch === "\n" || ch === "\\") out += `\\u{${ch.codePointAt(0)!.toString(16).toUpperCase()}}`;
+      else out += labelled(ch) || (ch === cell && combining(ch)) ? escaped(ch) : ch;
+      at += ch.length;
+    }
+  }
+  return out;
+}
 
 const inQuotes = (query: string): string => `"${aside(legible(query))}"`;
 /** Queries in quotes: up to three, or two and how many others. */
@@ -327,7 +341,7 @@ export function queryReads(doc: NormDoc, i: number, frame: NormFrame, hit?: numb
   const more = n === 1 ? "" : one ? `, place ${at + 1} of ${n}` : `, and in ${n - 1} more ${n === 2 ? "place" : "places"}`;
   if (k === 0) return say`${name} is found at ${bytesSaid(hits[at])} of the text you sent${more}.`;
   const sent = frame.back ? q.sent[at] : mapSpan(chainOf(doc.views), k, 0, hits[at]);
-  if (frame.back) return say`${name} is ${bytesSaid(hits[at])} of the last view, and ${bytesSaid(sent)} of the text you sent${more}.`;
+  if (frame.back) return say`${name} is ${bytesSaid(hits[at])} of the last view and maps back to ${bytesSaid(sent)} of the text you sent${more}.`;
   return say`${name} is found at ${bytesSaid(hits[at])} of this view${more}. In the text you sent, ${n > 1 && !one ? "the first one is at" : "that is"} ${bytesSaid(sent)}.`;
 }
 

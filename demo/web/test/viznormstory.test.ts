@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { markedIn, queryIn, sameFocus, smallestAt } from "../src/viz/normplaces.js";
-import { editIn, editReads, editRows, editsCaption, foundIn, hides, hitCell, hitsOf, queriesCaption, queryReads, said, shortName, standings, story, summaryLine } from "../src/viz/normstory.js";
+import { editIn, editReads, editRows, editsCaption, foundIn, hides, hitCell, hitsOf, legible, queriesCaption, queryReads, said, shortName, standings, story, summaryLine } from "../src/viz/normstory.js";
 import { code, plain, say } from "../src/viz/sentence.js";
 import { docOf, SPACES_FIRST, TELEGRAM, type Answered } from "./normfixture.js";
 
@@ -125,7 +125,7 @@ test("the reading lines give a query's bytes in the view and in the text as sent
   assert.equal(plain(queryReads(lesson, 1, frames[0])), `"d\u00e9tective" isn't found in the text you sent. It is found after nfkc.`);
   assert.equal(plain(queryReads(lesson, 1, frames[3])), `"d\u00e9tective" is found at bytes 197 to 207 of this view. In the text you sent, that is bytes 206 to 217.`);
   assert.equal(plain(queryReads(lesson, 3, frames[5])), `"Phileas Fogg", normalized to "phileas fogg", is found at bytes 109 to 121 of this view. In the text you sent, that is bytes 113 to 126.`);
-  assert.equal(plain(queryReads(lesson, 4, frames[6])), `"mandat d'arrestation" is bytes 143 to 163 of the last view, and bytes 148 to 172 of the text you sent.`);
+  assert.equal(plain(queryReads(lesson, 4, frames[6])), `"mandat d'arrestation" is bytes 143 to 163 of the last view and maps back to bytes 148 to 172 of the text you sent.`);
 });
 
 test("a query that is found more than once has its first place, and how many more there are", () => {
@@ -150,11 +150,11 @@ test("each place of a query has a reading of its own, mapped back to its own byt
     '"fogg" is found at bytes 5 to 9 of this view, place 2 of 2. In the text you sent, that is bytes 7 to 13.',
   ]);
   assert.deepEqual(read(back), [
-    '"fogg" is bytes 0 to 4 of the last view, and bytes 0 to 6 of the text you sent, place 1 of 2.',
-    '"fogg" is bytes 5 to 9 of the last view, and bytes 7 to 13 of the text you sent, place 2 of 2.',
+    '"fogg" is bytes 0 to 4 of the last view and maps back to bytes 0 to 6 of the text you sent, place 1 of 2.',
+    '"fogg" is bytes 5 to 9 of the last view and maps back to bytes 7 to 13 of the text you sent, place 2 of 2.',
   ]);
   // The query itself has its first place, and a place that a frame does not have is read as the query.
-  const whole = '"fogg" is bytes 0 to 4 of the last view, and bytes 0 to 6 of the text you sent, and in 1 more place.';
+  const whole = '"fogg" is bytes 0 to 4 of the last view and maps back to bytes 0 to 6 of the text you sent, and in 1 more place.';
   assert.deepEqual([undefined, 7].map((hit) => plain(queryReads(doc, 0, back, hit))), [whole, whole]);
 });
 
@@ -265,4 +265,20 @@ test("the smallest marked place under the pointer is the one read", () => {
   // A query that is part of one drawn character is read by pointing at that character.
   const couple = same("\u{1F468}\u200d\u{1F469} a", "\u{1F468}");
   assert.deepEqual(smallestAt(markedIn(couple, story(couple)[0]), { start: 0, end: 11 }), { query: 0, hit: 0 });
+});
+
+test("each space and backslash keeps its own label before a joiner", () => {
+  for (const mark of ["\u200D", "\u200C"]) {
+    const joiner = mark === "\u200D" ? "\\u{200D}" : "\\u{200C}";
+    for (const space of ["\u00A0", "\u202F", "\u3000"]) {
+      assert.equal(legible("a" + space + mark + "b"), "a\\u{" + space.codePointAt(0)!.toString(16).toUpperCase() + "}" + joiner + "b");
+    }
+    assert.equal(legible("a " + mark + "b"), "a " + joiner + "b");
+    assert.equal(legible("a  " + mark + "b"), "a\\u{20}\\u{20}" + joiner + "b");
+    assert.equal(legible(" " + mark), "\\u{20}" + joiner);
+    assert.equal(legible("\\" + mark), "\\u{5C}" + joiner);
+  }
+  assert.equal(legible("दुनिया क्\u200Dष"), "दुनिया क्\\u{200D}ष");
+  assert.equal(legible("🚀  \u200D"), "🚀\\u{20}\\u{20}\\u{200D}");
+  assert.equal(legible("e\u0301"), "e\\u{301}");
 });

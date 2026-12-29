@@ -171,7 +171,7 @@ test("each step makes the edits its row describes, and each view is the one befo
     assert.deepEqual([bytes("\u00ad"), bytes("\u200b"), bytes(all.texts[0]) - bytes(all.texts[1])], [2, 3, 5]);
     says("writes a letter and its accent as one character, `\ufb01` as `fi`, and the no-break space as a space");
     assert.deepEqual(written(NFKC, 1), [["a\u0300", "\u00e0"], ["\ufb01", "fi"], ["\u00a0", " "], ["a\u0300", "\u00e0"], ["e\u0301", "\u00e9"]]);
-    says("turns capital letters into lower case");
+    says("turns the telegram's capital letters into lower case");
     says("The last one changes 12 letters and no length, since `S` is one byte and so is `s`.");
     assert.equal(by(FOLD).length, 12);
     assert.equal(bytes(all.texts[3]), bytes(all.texts[4]));
@@ -306,8 +306,8 @@ test("turbo:normalize does the three in one step and keeps the line breaks, and 
     const folded = await ran(telegram, { steps: ["turbo:normalize", SPACES, FOLD] });
     assert.equal(folded.found[3].length, 6);
     assert.equal(folded.texts[3], "suez \u00e0 londres. rowan, directeur police, administration centrale, scotland place. je file voleur de banque, phileas fogg. envoyez sans retard mandat d'arrestation \u00e0 bombay (inde anglaise). fix, d\u00e9tective.");
-    // Two paragraphs, the first on two lines: an escape makes the blank line, which a box would leave out.
-    const paragraphs = { text: "First paragraph,\nwrapped.\\u{A}\nSecond paragraph.", queries: ["paragraph, wrapped"] };
+    // Paste a real blank line between paragraphs. The text box preserves it.
+    const paragraphs = { text: "First paragraph,\nwrapped.\n\nSecond paragraph.", queries: ["paragraph, wrapped"] };
     const joined = await ran(telegram, { ...paragraphs, steps: ["turbo:normalize", SPACES] });
     assert.deepEqual(joined.texts.slice(1), ["First paragraph,\nwrapped.\nSecond paragraph.", "First paragraph, wrapped. Second paragraph."]);
     says("For a text with wrapped lines and paragraphs, name the three steps yourself.");
@@ -429,11 +429,56 @@ test("the lesson's two commands and the two the blocks show, typed into a shell,
   }
 });
 
+test("single and repeated spaces and line breaks read differently in the list and table", async () => {
+  await onLesson(async (_page, { telegram }) => {
+    const result = await ran(telegram, { text: "a  b\na b", queries: ["a b", "a  b", "a\\u{A}b"], steps: [NFC] });
+    const labels = ["a b", "a\\u{20}\\u{20}b", "a\\u{A}b"];
+    assert.deepEqual(await telegram.locator(".nz-q .nz-word").allInnerTexts(), labels);
+    assert.deepEqual([...result.bytes.keys()], labels);
+    assert.deepEqual([...result.bytes.values()], [["5..8", "5..8"], ["0..4", "0..4"], ["", ""]]);
+  });
+});
+
+test("a joiner inside a grapheme is visible in the query label", async () => {
+  await onLesson(async (_page, { telegram }) => {
+    const queries = ["ab", "a\\u{200D}b", "a\\u{200C}b", "a\\u{2060}b", "a\\u{202E}b"];
+    const result = await ran(telegram, { text: "ab", queries, steps: [INVISIBLE] });
+    assert.deepEqual(await telegram.locator(".nz-q .nz-word").allInnerTexts(), queries);
+    assert.deepEqual([...result.bytes.keys()], queries);
+    assert.deepEqual(result.found[1], [queries[0], queries[3], queries[4]]);
+  });
+});
+
+test("one compatibility edit can cover more than the letter that matched", async () => {
+  await onLesson(async (_page, { telegram }) => {
+    const result = await ran(telegram, { text: "ＡＢ", queries: ["a", "b"] });
+    assert.deepEqual([...result.bytes.values()], [["0..1", "0..6"], ["1..2", "0..6"]]);
+  });
+});
+
+test("both s matches after the owl point back to the same source letter", async () => {
+  await onLesson(async (_page, { telegram }) => {
+    says("The table shows the first match and `+1` for the other.");
+    const result = await ran(telegram, { text: "🦉ß", queries: ["s"] });
+    assert.equal(result.texts.at(-1), "🦉ss");
+    assert.deepEqual(result.bytes.get("s"), ["4..5 +1", "4..6 +1"]);
+  });
+});
+
 test("U+FEFF stays in the source view and the edit that deletes it", async () => {
   await onLesson(async (_page, { telegram }) => {
     const result = await ran(telegram, { text: "\\u{FEFF}🚢 Fogg", queries: ["Fogg"], steps: [INVISIBLE] });
     assert.deepEqual(result.texts, ["\ufeff🚢 Fogg", "🚢 Fogg"]);
     assert.deepEqual(result.bytes.get("Fogg"), ["5..9", "8..12"]);
     assert.match(result.edits[0][2], /U\+FEFF/);
+  });
+});
+
+test("a joiner cannot hide the space or backslash before it in either query list", async () => {
+  await onLesson(async (_page, { telegram }) => {
+    const queries = ["a \\u{200D}b", "a\\u{20}\\u{20}\\u{200D}b", "a\\u{A0}\\u{200D}b", "\\u{20}\\u{200D}b", "\\u{5C}\\u{200D}"];
+    const result = await ran(telegram, { text: "ab", queries, steps: [NFC] });
+    assert.deepEqual(await telegram.locator(".nz-q .nz-word").allInnerTexts(), queries);
+    assert.deepEqual([...result.bytes.keys()], queries);
   });
 });

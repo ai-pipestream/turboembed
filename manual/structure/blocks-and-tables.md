@@ -2,7 +2,6 @@
 title: Document structure
 summary: A line like "two shirts" says little by itself. Let the server turn a page into a tree of headings, lists and tables, and use the tree to help a search find that line.
 time: 15 min
-needs: task embed
 ---
 
 # Document structure
@@ -12,7 +11,7 @@ what are they for? The line doesn't say, but the page does: the line is
 part of the item `Mr. Fogg's carpet bag`, and that is under the heading
 `The luggage`. Click **Run** to see how a program can find that out.
 
-You need a workbench with `potion-base-8M` loaded.
+The first block needs no model. For the search, load `potion-base-8M`.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
 how to start one.
 
@@ -146,6 +145,11 @@ caption: The passages of the page ranked against a question: with its headings a
 image: figures/structure-context.webp
 ```
 
+A cosine needs two vectors with a direction. Try `😶` as the question.
+This model gives it a vector of zeros, so the block tells you why
+it can't rank the passages. Click **The lesson's own** above the
+question and run the second block again.
+
 The page lists four things that are in the bag, each on a line of its
 own. When every passage is embedded by itself, those four lines come
 last, from 11th to 14th place. You can't blame the model, because the
@@ -158,8 +162,8 @@ now gets this for `two shirts`:
 
 `Around the World in Eighty Days > The luggage > Mr. Fogg's carpet bag > two shirts`
 
-The `>` only separates the parts. A line break or a colon would do as
-well. The [context program](../examples/context.rs) puts these texts
+The `>` separates the parts. You could try a line break or a
+colon too. That may change the scores. The [context program](../examples/context.rs) puts these texts
 together in its function `passages`. (People who build search call such
 a context a contextual chunk header.)
 
@@ -197,16 +201,16 @@ goes up to 0.388, and still it only comes 3rd. The rows of the table are
 about nothing but the trip, and now that each of them says so, two of
 them come first.
 
-- **It helps short lines the most**, such as the items of a list, the
-  rows of a table and the answers in an FAQ. A full paragraph usually
-  says what it is about, and context can even move it down.
+- **It can help a short line**, as it did for the shirts. A paragraph
+  may already say what it is about, and adding context can move it
+  down.
 - **Only the part that has to do with the question helps.** For the
   question about the bag, that is `Mr. Fogg's carpet bag`. The title of
   the page says nothing about a bag. Delete the first line of the page,
   `# Around the World in Eighty Days`, and run both blocks again with
   the first question: `two shirts` goes from 0.677 up to 0.787. If all
   your pages have the same words in the title, leave them out.
-- **It makes every text longer.** That takes more time, and a model
+- **It takes room when you add it.** That takes more time, and a model
   reads only a limited number of tokens. `potion-base-8M` takes 512, and
   the server drops the rest without an error. With the context in front,
   it's the end of the passage that is lost.
@@ -214,12 +218,20 @@ them come first.
 Try it on your own pages, with questions whose answers you know, before
 you decide.
 
+This lesson is a page too. Go back to the first block, click **Use this
+lesson’s Markdown** and run it. Find `A page is a tree` in the table. What
+kind of block is the example with the Run button? Click **The lesson's
+own** and run the first block again to get Fogg's page back.
+
 ## The page was read only once
 
 The server's answer also comes as a **document graph**, one file that has
 the text and its blocks. The first block kept it under the name
-`fogg.graph`. The second one sent only those 3,260 bytes, to a call that
-reads a saved graph and runs no step, `InspectDocumentWindow`.
+`fogg.graph`. The second block sends the 3,260 bytes of the graph to
+`InspectDocumentWindow`. That call runs no analysis step. To get the
+vectors the block then sends the question and both versions of each
+passage to `ModelInfer`. That's 29 texts for this page. The count of
+inference calls depends on how many the model takes at a time.
 
 It returns the text in short segments, each with the blocks around it,
 the outermost first. For the segment `two shirts` they are Section 0,

@@ -119,7 +119,7 @@ export function contextRows(doc: ContextDoc): { passage: number; cells: string[]
 }
 
 /** What the block says of a page that has nothing to search. */
-export const NOTHING = "The page has no paragraph, no row of a table and no code, so there is nothing to search.";
+export const NOTHING = "The page has no paragraph, nonempty data row or code, so there is nothing to search.";
 
 /** The caption over the table. */
 export const tableSays = (doc: ContextDoc): string => (doc.passages.length === 1 ? "The one passage of the page" : `The ${grouped(doc.passages.length)} passages, in the order of the ranking in context`);

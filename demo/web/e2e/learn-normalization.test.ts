@@ -195,13 +195,15 @@ test("with no script each block shows its picture, loaded, over the lesson's cap
   }
 });
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await onLesson({ width: 1280, height: 800 }, async (page, { telegram }) => {
-    const at = await firstScreen(page, telegram);
-    assert.equal(at.scrollY, 0);
-    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+for (const [width, height] of [[1280, 800], [390, 844]] as const) {
+  test(`the first Run button is on the first screen at ${width} by ${height}`, async () => {
+    await onLesson({ width, height }, async (page, { telegram }) => {
+      const at = await firstScreen(page, telegram);
+      assert.equal(at.scrollY, 0);
+      assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+    });
   });
-});
+}
 
 test("the block's boxes hold the lesson's text with its escapes, its queries and its steps, and the queries are normalized too", async () => {
   await onLesson(STILL, async (_page, { telegram }) => {
@@ -222,7 +224,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test(`Run answers with the bytes, the views, the edits and the queries found, and ${FRAMES} frames (${reducedMotion === "reduce" ? "reduced motion" : "with motion"})`, async () => {
     await onLesson({ width: 1280, height: 800, reducedMotion }, async (_page, { telegram }) => {
       await run(telegram);
-      assert.match((await status(telegram).textContent()) ?? "", /^Answered in \d+(\.\d+)? m?s, measured in this browser: the round trip through the workbench\.$/);
+      assert.match((await status(telegram).textContent()) ?? "", /^7 calls took \d+(\.\d+)? m?s, measured in this browser\.$/);
       const edits = EDITS.reduce((a, b) => a + b, 0);
       assert.equal(await note(telegram), `The server answered: ${BYTES[0]} bytes sent, ${STEPS.length} views made with ${edits} edits. All ${QUERIES.length} queries are found in the last view.`);
       assert.equal(await frameCount(telegram), FRAMES);
@@ -485,7 +487,7 @@ test("the sheet is one Tab stop whose arrow keys walk the marked places in the o
     const inText = table.map((r) => r).sort((a, b) => Number(a[6].split("..")[0]) - Number(b[6].split("..")[0]));
     assert.deepEqual(
       back,
-      inText.map((r) => `"${r[0]}"${r[0] === r[0].toLowerCase() ? "" : `, normalized to "${r[0].toLowerCase()}",`} is ${bytes(r[5])} of the last view, and ${bytes(r[6])} of the text you sent.`),
+      inText.map((r) => `"${r[0]}"${r[0] === r[0].toLowerCase() ? "" : `, normalized to "${r[0].toLowerCase()}",`} is ${bytes(r[5])} of the last view and maps back to ${bytes(r[6])} of the text you sent.`),
     );
     await page.keyboard.press("ArrowLeft");
     assert.equal(await line(telegram), all[all.length - 2]);
@@ -583,7 +585,7 @@ test("a query that is chosen stays read from frame to frame, a click on it stops
       '"Phileas Fogg" is found at bytes 109 to 121 of this view. In the text you sent, that is bytes 113 to 126.',
       '"Phileas Fogg" is found at bytes 109 to 121 of this view. In the text you sent, that is bytes 113 to 126.',
       '"Phileas Fogg", normalized to "phileas fogg", is found at bytes 109 to 121 of this view. In the text you sent, that is bytes 113 to 126.',
-      '"Phileas Fogg", normalized to "phileas fogg", is bytes 109 to 121 of the last view, and bytes 113 to 126 of the text you sent.',
+      '"Phileas Fogg", normalized to "phileas fogg", is bytes 109 to 121 of the last view and maps back to bytes 113 to 126 of the text you sent.',
     ]);
     await seek(telegram, 2);
     await clockButton(telegram, "play").click();
@@ -630,6 +632,7 @@ test("Leave them as typed sends the text alone, and a query that a step takes aw
     const sent = calls(page, METHOD);
     await run(telegram);
     assert.equal(sent.count(), 1);
+    assert.match((await status(telegram).textContent()) ?? "", /^Answered in /);
     assert.equal(await telegram.locator(".vt-caption").first().textContent(), "Where each query is in each view, in bytes. The queries were looked for as you typed them.");
     await seek(telegram, 5);
     const now = await shows(telegram);

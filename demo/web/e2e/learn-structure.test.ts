@@ -10,12 +10,13 @@
 // learn-structure-numbers.test.ts.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fromBinary } from "@bufbuild/protobuf";
 import type { Locator, Page } from "playwright";
 import { AnalyzePipelineRequestSchema } from "../src/gen/turbo_analysis_pb.js";
-import { boxes, calls, firstScreen, htmlTable, message, narration, narrations, outsideBlocks, press, resets, run, sent, shownCommand, status, widths, type Opened } from "./lesson-page.js";
-import { ANALYZE, card, cards, cardWords, cut, direct, LESSON, MODEL, noteOf, onLesson, PAGE, read, SAMPLE, STEP, wayTo, type Block, type Blocks } from "./structure-page.js";
+import { boxes, calls, firstScreen, htmlTable, message, narration, narrations, openLesson, outsideBlocks, press, resets, run, sent, shownCommand, status, widths, type Opened } from "./lesson-page.js";
+import { ANALYZE, card, cards, cardWords, cut, direct, LESSON, MODEL, noteOf, onLesson, PAGE, PATH, read, SAMPLE, STEP, wayTo, type Block, type Blocks } from "./structure-page.js";
 
 const BASE = process.env.TURBO_E2E_URL ?? "http://127.0.0.1:8080";
 const DESK = { width: 1280, height: 900, reducedMotion: "reduce" } as const;
@@ -65,11 +66,27 @@ for (const [name, width, height] of [
   }
 }
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await lesson({ width: 1280, height: 800 }, async (page, { blocks }) => {
-    const at = await firstScreen(page, blocks);
-    assert.equal(at.scrollY, 0);
-    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+for (const [width, height] of [[1280, 800], [390, 844]] as const) {
+  test(`the first Run button is on the first screen at ${width} by ${height}`, async () => {
+    await lesson({ width, height }, async (page, { blocks }) => {
+      const at = await firstScreen(page, blocks);
+      assert.equal(at.scrollY, 0);
+      assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+    });
+  });
+}
+
+test("the first block can inspect its own Markdown and restore the sample", async () => {
+  await lesson(DESK, async (page, { blocks }) => {
+    const source = new TextDecoder().decode(readFileSync("manual/structure/blocks-and-tables.md")).trimEnd();
+    const asked = calls(page, ANALYZE);
+    await blocks.getByRole("button", { name: "Use this lesson’s Markdown" }).click();
+    assert.equal(await boxes(blocks).inputValue(), source);
+    await run(blocks);
+    assert.equal(fromBinary(AnalyzePipelineRequestSchema, message(asked.bodies[0], true)).text, source);
+    assert.ok((await tableOf(blocks)).some((r) => r.includes("# Document structure")));
+    await resets(blocks).first().click();
+    assert.equal(await boxes(blocks).inputValue(), PAGE);
   });
 });
 
@@ -241,5 +258,16 @@ test("without the lesson's model the second block is off with the reason, and sh
     await press(blocks);
     await page.waitForTimeout(200);
     assert.equal(await context.locator(".turbo-answer svg, .turbo-answer table").count(), 0);
+  });
+});
+
+test("the first block runs even with no embedding model advertised", async () => {
+  await lesson(DESK, async (page, { blocks, context }) => {
+    await page.route("**/Capabilities", (route) => route.fulfill({ status: 200, contentType: "application/proto", body: "" }));
+    await openLesson(page, BASE, PATH, 2);
+    assert.equal(await blocks.getAttribute("data-turbo-live"), "on");
+    assert.equal(await context.getAttribute("data-turbo-live"), "off");
+    await run(blocks);
+    assert.equal((await tableOf(blocks)).length, 56);
   });
 });

@@ -158,3 +158,17 @@ fn the_index_is_read() {
     refused("# P\n- [](a.md)\n", 2, "no title");
     refused("# P\n- [A](a.md)\n- [B](a.md)\n", 3, "`a.md` is listed twice");
 }
+
+#[test]
+fn only_a_blocks_exercise_carries_its_escaped_source() {
+    let registry = Registry::parse(
+        "| Block | Settings | What the reader gets |\n|---|---|---|\n| `run blocks` | `sample` | Blocks. |\n",
+    )
+    .unwrap();
+    let text = "---\ntitle: T\n---\n# T\n\n```turbo run blocks\nsample: a\n```\n\n```\n</template><i>&\n```\n";
+    let page = render("part/t.md", text, &registry, &Options::default()).unwrap();
+    let (_, source) = page.html.split_once(r#"<template class="lesson-markdown">"#).unwrap();
+    assert!(source.contains("&lt;/template&gt;&lt;i&gt;&amp;"));
+    assert_eq!(source.matches("</template>").count(), 1);
+    assert!(!lesson("# T").unwrap().html.contains("lesson-markdown"));
+}

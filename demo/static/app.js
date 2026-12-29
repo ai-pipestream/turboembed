@@ -17058,7 +17058,7 @@ var blocks2 = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
   off: () => "",
   ready: (settings) => loadSample(sampleFile(settings)),
-  picks: (settings) => [{ kind: "lines", key: "text", label: "The page, in Markdown. \\u{A} stands for a line break", values: textLines(pageText(settings)).map(unescaped), whole: true }],
+  picks: (settings) => [{ kind: "lines", key: "text", label: "The page, in Markdown. \\u{A} stands for a line break", values: textLines(pageText(settings)).map(unescaped), whole: true, lessonSource: true }],
   request(settings) {
     const request = create(AnalyzePipelineRequestSchema, { docId: "lesson", text: pageText(settings), steps: [STEP], typedResult: { view: 0, offsets: 0 /* UTF8 */ } });
     saves.set(request, settings.one("save") ?? "");
@@ -19232,7 +19232,7 @@ function passagesOf(page2) {
     const names3 = head2 ? cellsOf(page2, head2) : [];
     const cells8 = head2 ? cellsOf(page2, b).flatMap((text, i) => text ? [{ name: names3[i] ?? "", text }] : []) : [];
     if (!alone2 || head2 && !cells8.length) continue;
-    const around3 = pathOf(page2, b.i).slice(0, -1).map((x) => titleOf(page2, x)).filter((title) => title && title !== alone2);
+    const around3 = pathOf(page2, b.i).slice(0, -1).map((x) => namerOf(page2, x)).flatMap((title) => title && title.i !== b.i ? [wordsOf(page2, title)] : []).filter(Boolean);
     out.push({ block: b.i, alone: alone2, around: around3, cells: cells8 });
   }
   return out;
@@ -19576,7 +19576,7 @@ function passageReads(doc2, i, context2, scored2 = true) {
 function contextRows(doc2) {
   return doc2.passages.map((_, i) => i).sort((a2, b) => doc2.within[a2].place - doc2.within[b].place).map((i) => ({ passage: i, cells: [doc2.passages[i].alone, doc2.passages[i].around.join(JOIN), ...[doc2.alone[i], doc2.within[i]].flatMap((p) => [String(p.place), f33(p.cosine)])] }));
 }
-var NOTHING = "The page has no paragraph, no row of a table and no code, so there is nothing to search.";
+var NOTHING = "The page has no paragraph, nonempty data row or code, so there is nothing to search.";
 var tableSays2 = (doc2) => doc2.passages.length === 1 ? "The one passage of the page" : `The ${grouped(doc2.passages.length)} passages, in the order of the ranking in context`;
 var contextNote = (doc2, model4, where2) => `${grouped(doc2.passages.length)} ${doc2.passages.length === 1 ? "passage" : "passages"} from the graph, embedded by ${model4}${where2 ? ` on ${where2}` : ""}.`;
 
@@ -21112,7 +21112,13 @@ var context = recipe({
     const { text, stretches: stretches3 } = await wholePage(request, answer3, ctx);
     const passages = passagesOf(pageOfStretches(text, stretches3));
     const texts3 = passages.length ? [want.query, ...passages.map((p) => p.alone), ...passages.map(inContext)] : [];
-    const [query, ...rest2] = await embedded(want.model, texts3, ctx);
+    const vectors = texts3.length ? await embedded(want.model, texts3, ctx) : [];
+    const bad = vectors.findIndex((v) => !v.every(Number.isFinite) || v.every((x) => x === 0));
+    if (bad >= 0) {
+      const where2 = bad === 0 ? "the question" : `passage ${(bad - 1) % passages.length + 1} ${bad > passages.length ? "in context" : "by itself"}`;
+      throw new Error(`The vector for ${where2} has no usable direction. Its cosine is undefined. Edit ${bad === 0 ? "the question" : "the page and run both blocks again"}.`);
+    }
+    const [query, ...rest2] = vectors;
     const scores = rest2.map((v) => cosine(query, v));
     came.set(answer3, { query: want.query, passages, alone: ranked(scores.slice(0, passages.length)), within: ranked(scores.slice(passages.length)) });
     return answer3;
@@ -24901,7 +24907,7 @@ function countsOf2(doc2) {
   return { numbers: k("number"), money: k("money"), quantities: k("quantity"), dates: k("temporal"), times: k("time") };
 }
 var bytesOf3 = (text) => enc.encode(text).length;
-var dateSays = (doc2) => doc2.date ? `The document date is ${doc2.date.iso}.` : "The text has no date.";
+var dateSays = (doc2) => doc2.date ? `The document date is ${doc2.date.iso}.` : "No document date was selected.";
 function summaryLine(doc2, mentions) {
   const c = countsOf2(doc2);
   const parts3 = [plural3(c.numbers, "number", "numbers"), plural3(c.money, "amount of money", "amounts of money"), plural3(c.quantities, "quantity", "quantities"), plural3(c.dates, "date", "dates"), plural3(c.times, "time", "times")];
@@ -24912,7 +24918,7 @@ function mentionsCaption(doc2, mentions) {
 }
 function annotationsCaption(doc2) {
   const k = plural3(doc2.annotations.length, "annotation", "annotations");
-  return doc2.date ? `${k} and the document date.` : `${k}. The text has no date.`;
+  return doc2.date ? `${k} and the document date.` : `${k}. No document date was selected.`;
 }
 var IDLE8 = "Point at a mention, or focus the text and use the arrow keys, to see what each step found there.";
 function mentionReads(m) {
@@ -24945,11 +24951,11 @@ function story8(doc2) {
   const numbersSays = numbers.length ? `The number step found ${plural3(numbers.length, "number", "numbers")}. ${plainish ? `It looks for digits and removes the thousands separators: ${said4(plainish)}.` : "It looks only at the digits."}` : "The number step found no number.";
   const money2 = of2("money");
   const moneyCount = kinds3("money");
-  const moneySays = moneyCount ? `${moneyCount} of the mentions ${moneyCount === 1 ? "is an amount" : "are amounts"} of money. A sign or a word names the currency: ${said4(money2[0])}.` : "No amount of money was found.";
+  const moneySays = moneyCount ? `${moneyCount} of the mentions ${moneyCount === 1 ? "is an amount" : "are amounts"} of money. The money step reads the currency this way: ${said4(money2[0])}.` : "No amount of money was found.";
   const quantities = of2("quantity");
   const quantityCount = kinds3("quantity");
   const quantitySays = quantityCount ? `${quantityCount} ${quantityCount === 1 ? "is a quantity" : "are quantities"}, a number with a unit from the server's list: ${said4(quantities.find((r) => written(doc2.text, r) !== valueText(r.value)) ?? quantities[0])}.` : "No quantity was found.";
-  let datesSays = "No full date was found, so the text has no date to count from.";
+  let datesSays = "No full date was found to count from.";
   if (doc2.date) {
     datesSays = `"${written(doc2.text, doc2.date)}" is the first full date, so it is the document date: ${doc2.date.iso}.`;
     const relative = of2("temporal").find((r) => r.value.origin === "RELATIVE");
@@ -24963,7 +24969,7 @@ function story8(doc2) {
     if (example2) timesSays += ` "${written(doc2.text, example2)}" is ${timeNoun(example2.value.kind)} ${example2.value.timex}.`;
     const none = times4.filter((r) => !r.value.timex).length;
     if (none) {
-      const because2 = doc2.date ? "" : ", because the text has no date";
+      const because2 = doc2.date ? "" : ", with no document date to count from";
       const head2 = none === times4.length ? none === 1 ? "It has" : `All ${none} have` : `${none} of them ${none === 1 ? "has" : "have"}`;
       timesSays += ` ${head2} no value${because2}.`;
     }
@@ -26478,7 +26484,7 @@ function inferenceLine(ms2, { attempts, completed, retries }) {
 }
 function tripLine(ms2, calls = 1) {
   const took2 = Math.round(ms2) < 1e3 ? `${Math.max(1, Math.round(ms2))} ms` : elapsed(ms2);
-  return calls > 1 ? `${calls} calls, one after another, took ${took2}, measured in this browser.` : `Answered in ${took2}, measured in this browser: the round trip through the workbench.`;
+  return calls > 1 ? `${calls} calls took ${took2}, measured in this browser.` : `Answered in ${took2}, measured in this browser: the round trip through the workbench.`;
 }
 async function once2(recipe2, settings, ctx, name) {
   const request = recipe2.request(settings, ctx);
@@ -26601,6 +26607,15 @@ function mount(block, recipe2, page2) {
         read();
       });
       boxes.push(named4(p.label, reset2, box6));
+      const source2 = p.lessonSource ? block.closest("article.lesson")?.querySelector("template.lesson-markdown")?.content.textContent : null;
+      if (source2) {
+        const load3 = el("button", { type: "button", class: "turbo-source", text: "Use this lesson\u2019s Markdown" });
+        load3.addEventListener("click", () => {
+          box6.value = source2;
+          read();
+        });
+        boxes.push(load3);
+      }
     }
   }
   showCommand();
@@ -29478,7 +29493,19 @@ function foundIn4(doc2, k) {
 }
 var BACKWARD = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 var aside = (text) => BACKWARD.test(text) ? own3(text) : text;
-var legible = (query) => charsOf(query).map((ch) => labelled3(ch) || combining(ch) ? escaped(ch) : ch).join("");
+function legible(query) {
+  let out = "";
+  let at7 = 0;
+  for (const cell of charsOf(query)) {
+    for (const ch of cell) {
+      const space3 = ch === " " && (at7 === 0 || at7 === query.length - 1 || query[at7 - 1] === " " || query[at7 + 1] === " ");
+      if (space3 || ch === "\n" || ch === "\\") out += `\\u{${ch.codePointAt(0).toString(16).toUpperCase()}}`;
+      else out += labelled3(ch) || ch === cell && combining(ch) ? escaped(ch) : ch;
+      at7 += ch.length;
+    }
+  }
+  return out;
+}
 var inQuotes = (query) => `"${aside(legible(query))}"`;
 var quoted9 = (queries) => some2(queries.map(inQuotes), (k) => `${k} others`);
 function foundSays(doc2, k) {
@@ -29610,7 +29637,7 @@ function queryReads(doc2, i, frame2, hit) {
   const more = n3 === 1 ? "" : one3 ? `, place ${at7 + 1} of ${n3}` : `, and in ${n3 - 1} more ${n3 === 2 ? "place" : "places"}`;
   if (k === 0) return say2`${name} is found at ${bytesSaid(hits[at7])} of the text you sent${more}.`;
   const sent5 = frame2.back ? q2.sent[at7] : mapSpan(chainOf2(doc2.views), k, 0, hits[at7]);
-  if (frame2.back) return say2`${name} is ${bytesSaid(hits[at7])} of the last view, and ${bytesSaid(sent5)} of the text you sent${more}.`;
+  if (frame2.back) return say2`${name} is ${bytesSaid(hits[at7])} of the last view and maps back to ${bytesSaid(sent5)} of the text you sent${more}.`;
   return say2`${name} is found at ${bytesSaid(hits[at7])} of this view${more}. In the text you sent, ${n3 > 1 && !one3 ? "the first one is at" : "that is"} ${bytesSaid(sent5)}.`;
 }
 function hitCell(hits) {
@@ -30125,6 +30152,10 @@ var normalize2 = recipe({
     const [answer3, ...answers2] = await Promise.all([analyzed(request, ctx), ...same6 ? queries.map((q2) => analyzed(normRequest(q2, request.steps), ctx)) : []]);
     alongside2.set(answer3, answers2);
     return answer3;
+  },
+  calls(request) {
+    const want = asked4.get(request);
+    return want?.same ? 1 + want.queries.length : 1;
   },
   draw(box6, answer3, request) {
     const doc2 = docOf3(request, answer3, asked4.get(request)?.queries ?? [], alongside2.get(answer3) ?? []);

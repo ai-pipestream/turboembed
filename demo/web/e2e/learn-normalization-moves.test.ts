@@ -121,12 +121,12 @@ test("a query found in several places has a mark for each: its row lights them a
     assert.equal(await block.locator(".nz-band.nz-hit").count(), 3);
     await block.locator("ul.nz-queries > li.nz-q").first().hover();
     assert.deepEqual(await lit(), [0, 1, 2]);
-    assert.equal(await line(block), '"aden" is bytes 0 to 4 of the last view, and bytes 0 to 4 of the text you sent, and in 2 more places.');
+    assert.equal(await line(block), '"aden" is bytes 0 to 4 of the last view and maps back to bytes 0 to 4 of the text you sent, and in 2 more places.');
     await page.mouse.move(1, 1);
     for (const [k, bytes] of [[0, "0 to 4"], [1, "6 to 10"], [2, "12 to 16"]] as [number, string][]) {
       const at = (await block.locator(".nz-band.nz-hit").nth(k).boundingBox())!;
       await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
-      assert.equal(await line(block), `"aden" is bytes ${bytes} of the last view, and bytes ${bytes} of the text you sent, place ${k + 1} of 3.`);
+      assert.equal(await line(block), `"aden" is bytes ${bytes} of the last view and maps back to bytes ${bytes} of the text you sent, place ${k + 1} of 3.`);
       assert.deepEqual(await lit(), [k]);
       assert.equal(await block.locator("ul.nz-queries > li.nz-q.lit").count(), 1, "its query is lit too");
     }

@@ -60,7 +60,7 @@ export type Pick =
   /** `now` is the option chosen at first: the first one when it is left out. */
   | { kind: "choice"; key: string; label: string; options: { value: string; label: string }[]; now?: string }
   /** A box with a value on each line. With `whole` it is one text, sent just as it stands, for a recipe that reads the escapes of its lines. */
-  | { kind: "lines"; key: string; label: string; values: string[]; whole?: boolean }
+  | { kind: "lines"; key: string; label: string; values: string[]; whole?: boolean; lessonSource?: boolean }
   /** One line of the reader's own, such as a query or a date; an `optional` one may be left empty for a run. */
   | { kind: "line"; key: string; label: string; value: string; optional?: boolean };
 
@@ -76,7 +76,7 @@ export interface Recipe<In extends Message = Message, Out extends Message = Mess
   request(settings: Settings, ctx: Context): In;
   /** The one call. */
   call(request: In, ctx: Context): Promise<Out>;
-  /** For a block that makes many calls, one after another: how many a run makes. Its time is then theirs together, and not one round trip. */
+  /** For a block that makes many calls: how many a successful run made. Its time is then theirs together, and not one round trip. */
   calls?(request: In): number;
   /** Draws `answer` into `box`. */
   draw(box: HTMLElement, answer: Out, request: In, ctx: Context): void;

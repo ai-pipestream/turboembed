@@ -235,7 +235,7 @@ test("the annotations table has 28 rows, the layers in order with the document d
 const SAYS_LESSON = [
   "The text as it was sent: 414 bytes. To a program these are letters and digits.",
   'The number step found 13 numbers. It looks for digits and removes the thousands separators: "20,000" is 20000.',
-  '4 of the mentions are amounts of money. A sign or a word names the currency: "£20,000" is 20000 GBP.',
+  '4 of the mentions are amounts of money. The money step reads the currency this way: "£20,000" is 20000 GBP.',
   '3 are quantities, a number with a unit from the server\'s list: "1,310 mi" is 1310 mi.',
   '"2 October 1872" is the first full date, so it is the document date: 1872-10-02. "in 80 days" is counted from it: 1872-12-21.',
   'The time step made 5 annotations. "tonight at 8.45 p.m." is the moment 1872-10-02T20:45.',
@@ -259,10 +259,10 @@ test("every frame's sentence without the dateline", () => {
   assert.deepEqual(story(NO_DATE).map((f) => f.says), [
     "The text as it was sent: 390 bytes. To a program these are letters and digits.",
     'The number step found 11 numbers. It looks for digits and removes the thousands separators: "20,000" is 20000.',
-    '4 of the mentions are amounts of money. A sign or a word names the currency: "£20,000" is 20000 GBP.',
+    '4 of the mentions are amounts of money. The money step reads the currency this way: "£20,000" is 20000 GBP.',
     '3 are quantities, a number with a unit from the server\'s list: "1,310 mi" is 1310 mi.',
-    "No full date was found, so the text has no date to count from.",
-    'The time step made 4 annotations. "138 hr" is the length of time PT138H. 3 of them have no value, because the text has no date.',
+    "No full date was found to count from.",
+    'The time step made 4 annotations. "138 hr" is the length of time PT138H. 3 of them have no value, with no document date to count from.',
     "11 mentions, each beside its value. Point at one to read what each step found there.",
   ]);
   assert.ok(story(NO_DATE).every((f) => !f.stamp));
@@ -286,9 +286,9 @@ test("an answer with no annotation is one frame, and its lines say so", () => {
   const frames = story(empty);
   assert.equal(frames.length, 1);
   assert.equal(frames[0].says, "The server found no number, amount, quantity, date or time in this text.");
-  assert.equal(summaryLine(empty, []), "0 mentions in 12 bytes: 0 numbers, 0 amounts of money, 0 quantities, 0 dates and 0 times. The text has no date.");
+  assert.equal(summaryLine(empty, []), "0 mentions in 12 bytes: 0 numbers, 0 amounts of money, 0 quantities, 0 dates and 0 times. No document date was selected.");
   assert.equal(mentionsCaption(empty, []), "0 mentions in 12 bytes.");
-  assert.equal(annotationsCaption(empty), "0 annotations. The text has no date.");
+  assert.equal(annotationsCaption(empty), "0 annotations. No document date was selected.");
 });
 
 test("the singular and zero forms", () => {
@@ -299,12 +299,12 @@ test("the singular and zero forms", () => {
     "The number step found 1 number. It looks only at the digits.",
     "No amount of money was found.",
     "No quantity was found.",
-    "No full date was found, so the text has no date to count from.",
+    "No full date was found to count from.",
     "The time step found nothing.",
     "1 mention, beside its value. Point at it to read what each step found there.",
   ]);
-  assert.equal(summaryLine(one, mentionsOf(one)), "1 mention in 5 bytes: 1 number, 0 amounts of money, 0 quantities, 0 dates and 0 times. The text has no date.");
-  assert.equal(annotationsCaption(one), "1 annotation. The text has no date.");
+  assert.equal(summaryLine(one, mentionsOf(one)), "1 mention in 5 bytes: 1 number, 0 amounts of money, 0 quantities, 0 dates and 0 times. No document date was selected.");
+  assert.equal(annotationsCaption(one), "1 annotation. No document date was selected.");
   // "£2 for 3 kg tonight": one of each, the time with no value.
   const text = "£2 for 3 kg tonight";
   const each: ValueDoc = {
@@ -320,9 +320,9 @@ test("the singular and zero forms", () => {
   };
   const says = story(each).map((f) => f.says);
   assert.equal(says[1], "The number step found 2 numbers. It looks only at the digits.");
-  assert.equal(says[2], '1 of the mentions is an amount of money. A sign or a word names the currency: "£2" is 2 GBP.');
+  assert.equal(says[2], '1 of the mentions is an amount of money. The money step reads the currency this way: "£2" is 2 GBP.');
   assert.equal(says[3], '1 is a quantity, a number with a unit from the server\'s list: "3 kg" is 3 kg.');
-  assert.equal(says[5], "The time step made 1 annotation. It has no value, because the text has no date.");
+  assert.equal(says[5], "The time step made 1 annotation. It has no value, with no document date to count from.");
   assert.equal(says[6], "3 mentions, each beside its value. Point at one to read what each step found there.");
   assert.equal(mentionReads(mentionsOf(each)[2]), '"tonight" at bytes 13 to 20: a time with no value.');
 });
@@ -339,11 +339,11 @@ test("the reading line of mentions 1, 4, 7 and 9, and while nothing is pointed a
 
 test("the summary lines and the captions", () => {
   assert.equal(summaryLine(LESSON, mentionsOf(LESSON)), "12 mentions in 414 bytes: 13 numbers, 4 amounts of money, 3 quantities, 2 dates and 5 times. The document date is 1872-10-02.");
-  assert.equal(summaryLine(NO_DATE, mentionsOf(NO_DATE)), "11 mentions in 390 bytes: 11 numbers, 4 amounts of money, 3 quantities, 0 dates and 4 times. The text has no date.");
+  assert.equal(summaryLine(NO_DATE, mentionsOf(NO_DATE)), "11 mentions in 390 bytes: 11 numbers, 4 amounts of money, 3 quantities, 0 dates and 4 times. No document date was selected.");
   assert.equal(summaryLine(TONS, mentionsOf(TONS)), "12 mentions in 411 bytes: 13 numbers, 4 amounts of money, 4 quantities, 2 dates and 5 times. The document date is 1872-10-02.");
   assert.equal(mentionsCaption(LESSON, mentionsOf(LESSON)), "12 mentions in 414 bytes.");
   assert.equal(annotationsCaption(LESSON), "27 annotations and the document date.");
-  assert.equal(annotationsCaption(NO_DATE), "22 annotations. The text has no date.");
+  assert.equal(annotationsCaption(NO_DATE), "22 annotations. No document date was selected.");
 });
 
 test("valueDoc reads the typed answer: the layers by id, the 64-bit numbers as text, the flags, and the date", () => {

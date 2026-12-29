@@ -48,6 +48,20 @@ pub fn count(n: usize, noun: &str) -> String {
     if n == 1 { format!("1 {noun}") } else { format!("{n} {noun}s") }
 }
 
+/// Keep a mention that crosses a line or tab in one table cell. The
+/// byte range still refers to the text sent to the server.
+pub fn cell(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\\') {
+            out.push_str(&format!("\\u{{{:X}}}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Rows of cells as lines: every column as wide as its widest cell and
 /// two spaces from the next, no line ending in a space.
 pub fn columns(rows: &[Vec<String>]) -> String {

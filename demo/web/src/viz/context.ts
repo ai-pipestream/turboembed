@@ -4,7 +4,7 @@
 // blocks come from `InspectDocumentWindow`, which gives a text in
 // stretches, each with the blocks around it (server/proto/turbo_analysis.proto).
 
-import { childrenOf, pageOf, pathOf, textOf, titleOf, wordsOf, type Block, type BlockIn, type Page } from "./blocktree.js";
+import { childrenOf, pageOf, pathOf, textOf, namerOf, wordsOf, type Block, type BlockIn, type Page } from "./blocktree.js";
 import { oneLine } from "./recallstory.js";
 
 /** One stretch of the text and the blocks around it, the outermost first. */
@@ -93,9 +93,10 @@ export function passagesOf(page: Page): Passage[] {
     if (!alone || (head && !cells.length)) continue;
     const around = pathOf(page, b.i)
       .slice(0, -1)
-      .map((x) => titleOf(page, x))
+      .map((x) => namerOf(page, x))
       // The first paragraph of an item is its title, and does not go in front of itself.
-      .filter((title) => title && title !== alone);
+      .flatMap((title) => title && title.i !== b.i ? [wordsOf(page, title)] : [])
+      .filter(Boolean);
     out.push({ block: b.i, alone, around, cells });
   }
   return out;

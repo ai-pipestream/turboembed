@@ -10,6 +10,7 @@ use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_client::proto::result::analyze_progressive_event::Event;
 use turbo_client::proto::result::{AnalyzePipelineRequest, DocumentGraphResponse, OffsetMode, TypedResultOptions};
 use turbo_manual_examples::{Answer, Settings, finish};
+use turbo_unicode::{GeneralCategory, category::general_category};
 
 /// The block's settings, as `manual/blocks.md` lists them.
 pub const SETTINGS: [&str; 4] = ["normalize-query", "query+", "step+", "text+"];
@@ -171,6 +172,23 @@ pub fn places(text: &str, query: &str) -> Vec<Span> {
     text.match_indices(query).map(|(at, found)| Span::new(at as u32, (at + found.len()) as u32)).collect()
 }
 
+/// Keep the query on one line and show whitespace that a table can hide.
+fn query_label(query: &str) -> String {
+    let mut label = String::new();
+    let mut chars = query.chars().peekable();
+    let mut after_space = false;
+    while let Some(c) = chars.next() {
+        let plain = c == ' ' && !label.is_empty() && !after_space && !matches!(chars.peek(), None | Some(' '));
+        if !plain && (c.is_whitespace() || c.is_control() || c == '\\' || general_category(c) == GeneralCategory::Cf) {
+            label.push_str(&format!("\\u{{{:X}}}", c as u32));
+        } else {
+            label.push(c);
+        }
+        after_space = c == ' ';
+    }
+    label
+}
+
 /// The program's printout. `sought[q][v]` is what query `q` is in view `v`.
 fn printed(
     steps: &[String],
@@ -205,11 +223,11 @@ fn printed(
     for (query, forms) in queries.iter().zip(sought) {
         let found = places(text(last), &forms[last]);
         if found.is_empty() {
-            rows.push(["not found".to_owned(), String::new(), query.clone()]);
+            rows.push(["not found".to_owned(), String::new(), query_label(query)]);
         }
         for span in found {
             let sent = alignments.iter().rev().fold(span, |s, alignment| alignment.span_to_parent(s));
-            rows.push([range(span), range(sent), query.clone()]);
+            rows.push([range(span), range(sent), query_label(query)]);
         }
     }
     out.push('\n');

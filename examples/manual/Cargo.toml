@@ -144,6 +144,8 @@ name = "trips"
 path = "../../manual/examples/trips.rs"
 
 [dependencies]
+# Show invisible format characters in the normalization example.
+turbo-unicode = { path = "../../analysis/unicode" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 # The generated gRPC stubs alone: no in-process inference.
 turbo-client = { path = "../../clients/rust", default-features = false, features = ["grpc"] }

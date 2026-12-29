@@ -144,7 +144,7 @@ export function inferenceLine(ms: number, { attempts, completed, retries }: NonN
 export function tripLine(ms: number, calls = 1): string {
   // Under a second, tenths of a second would read "0.0 s".
   const took = Math.round(ms) < 1000 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
-  return calls > 1 ? `${calls} calls, one after another, took ${took}, measured in this browser.` : `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
+  return calls > 1 ? `${calls} calls took ${took}, measured in this browser.` : `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
 }
 
 /**
@@ -297,6 +297,15 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         read();
       });
       boxes.push(named(p.label, reset, box));
+      const source = p.lessonSource ? block.closest("article.lesson")?.querySelector<HTMLTemplateElement>("template.lesson-markdown")?.content.textContent : null;
+      if (source) {
+        const load = el("button", { type: "button", class: "turbo-source", text: "Use this lesson’s Markdown" });
+        load.addEventListener("click", () => {
+          box.value = source;
+          read();
+        });
+        boxes.push(load);
+      }
     }
   }
 

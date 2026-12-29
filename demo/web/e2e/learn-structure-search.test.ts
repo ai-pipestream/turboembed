@@ -46,7 +46,7 @@ test("the second block asks for the first one, and sends nothing before that has
     await run(blocks);
     assert.deepEqual(asked, ["AnalyzeDocumentProgressive"]);
     // The graph is read again, and the page is not analyzed a second time.
-    LESSON.says("The second one sent only those 3,260 bytes, to a call that reads a saved graph and runs no step, `InspectDocumentWindow`.");
+    LESSON.says("The second block sends the 3,260 bytes of the graph to `InspectDocumentWindow`.");
     asked.length = 0;
     await run(context);
     assert.deepEqual(asked, ["InspectDocumentWindow", "ModelMetadata", "ModelInfer"]);
@@ -269,13 +269,20 @@ test("a passage in a quote has what is quoted around it in front, and a row with
   });
 });
 
-test("a page that has only a heading has no passage, and the block says so", { skip: !BUNDLES }, async () => {
+test("matching words in a heading and a passage are still two blocks", { skip: !BUNDLES }, async () => {
+  await lesson(DESK, async (_page, blocks) => {
+    await both(blocks, "# Shirts\n\nShirts\n\n#Laundry\n========\n\nSocks");
+    assert.deepEqual((await tableOf(blocks.context)).map((r) => r.slice(0, 2)).sort(), [["Shirts", "Shirts"], ["Socks", "#Laundry"]]);
+  });
+});
+
+for (const text of ["# Nothing but a title", "| Ship | Days |\n|---|---|"]) test("no passage to search in " + text, { skip: !BUNDLES }, async () => {
   await lesson(DESK, async (page, { blocks, context }) => {
-    await boxes(blocks).fill("# Nothing but a title");
+    await boxes(blocks).fill(text);
     await run(blocks);
     const asked = sent(page);
     await press(context);
-    assert.equal(await noteOf(context), "The page has no paragraph, no row of a table and no code, so there is nothing to search.");
+    assert.equal(await noteOf(context), "The page has no paragraph, nonempty data row or code, so there is nothing to search.");
     assert.equal(await context.locator(".cx-list").count(), 0);
     assert.equal(asked.includes("ModelInfer"), false, "nothing is embedded");
   });
@@ -299,6 +306,27 @@ test("a long page comes back in more than one window, and every line of it is ra
     assert.equal(table.length, 700);
     assert.deepEqual(table.map((r) => r[0]).sort(), items.map((i) => i.slice(2)).sort(), "no line is cut where a window ends");
     assert.ok(table.every((r) => r[1] === "The well"));
+  });
+});
+
+test("a zero vector cannot win a ranking, and the reader can correct the question or page", { skip: !BUNDLES }, async () => {
+  await lesson(DESK, async (_page, blocks) => {
+    const { context } = blocks;
+    await both(blocks);
+    await lineBoxes(context).fill("😶");
+    await press(context);
+    assert.match((await status(context).textContent()) ?? "", /vector for the question has no usable direction. Its cosine is undefined/);
+    assert.equal(await context.locator(".cx-table").count(), 0);
+    await lineBoxes(context).fill("Tea");
+    await run(context);
+    assert.ok((await passages(context)).length > 0);
+    await boxes(blocks.blocks).fill("# Tea\n\n😶");
+    await run(blocks.blocks);
+    await press(context);
+    assert.match((await status(context).textContent()) ?? "", /vector for passage 1 by itself has no usable direction/);
+    assert.equal(await context.locator(".cx-table").count(), 0);
+    await both(blocks, "# Tea\n\nTea and cake.");
+    assert.equal((await passages(context))[0].text, "Tea and cake.");
   });
 });
 

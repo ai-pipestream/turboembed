@@ -1,6 +1,6 @@
 // The frames of `run values`: a text read by five steps that each find
 // one kind of value (numbers, amounts of money, quantities, dates,
-// times) and one that finds the date of the text itself. Annotations
+// times) and one that finds the day to count from. Annotations
 // that overlap make one mention; each mention has one kind, its mark
 // and its row in the ledger. The story brings the kinds in one step at
 // a time, in the order the lesson tells them. Frames, tables and the
@@ -406,7 +406,7 @@ export function countsOf(doc: ValueDoc): Counts {
 const bytesOf = (text: string): number => enc.encode(text).length;
 
 /** The sentence about the text's date that ends the summary line. */
-const dateSays = (doc: ValueDoc): string => (doc.date ? `The document date is ${doc.date.iso}.` : "The text has no date.");
+const dateSays = (doc: ValueDoc): string => (doc.date ? `The document date is ${doc.date.iso}.` : "No document date was selected.");
 
 /** The block's note: `12 mentions in 414 bytes: 13 numbers, ... and 5 times. The document date is 1872-10-02.` */
 export function summaryLine(doc: ValueDoc, mentions: Mention[]): string {
@@ -423,7 +423,7 @@ export function mentionsCaption(doc: ValueDoc, mentions: Mention[]): string {
 /** The caption over the annotations table. */
 export function annotationsCaption(doc: ValueDoc): string {
   const k = plural(doc.annotations.length, "annotation", "annotations");
-  return doc.date ? `${k} and the document date.` : `${k}. The text has no date.`;
+  return doc.date ? `${k} and the document date.` : `${k}. No document date was selected.`;
 }
 
 /** What the reading line says while nothing is pointed at. */
@@ -497,7 +497,7 @@ export function story(doc: ValueDoc): ValueFrame[] {
   const money = of("money");
   const moneyCount = kinds("money");
   const moneySays = moneyCount
-    ? `${moneyCount} of the mentions ${moneyCount === 1 ? "is an amount" : "are amounts"} of money. A sign or a word names the currency: ${said(money[0])}.`
+    ? `${moneyCount} of the mentions ${moneyCount === 1 ? "is an amount" : "are amounts"} of money. The money step reads the currency this way: ${said(money[0])}.`
     : "No amount of money was found.";
 
   const quantities = of("quantity");
@@ -506,7 +506,7 @@ export function story(doc: ValueDoc): ValueFrame[] {
     ? `${quantityCount} ${quantityCount === 1 ? "is a quantity" : "are quantities"}, a number with a unit from the server's list: ${said(quantities.find((r) => written(doc.text, r) !== valueText(r.value)) ?? quantities[0])}.`
     : "No quantity was found.";
 
-  let datesSays = "No full date was found, so the text has no date to count from.";
+  let datesSays = "No full date was found to count from.";
   if (doc.date) {
     datesSays = `"${written(doc.text, doc.date)}" is the first full date, so it is the document date: ${doc.date.iso}.`;
     const relative = of("temporal").find((r) => r.value.origin === "RELATIVE");
@@ -521,7 +521,7 @@ export function story(doc: ValueDoc): ValueFrame[] {
     if (example) timesSays += ` "${written(doc.text, example)}" is ${timeNoun(example.value.kind)} ${example.value.timex}.`;
     const none = times.filter((r) => !r.value.timex).length;
     if (none) {
-      const because = doc.date ? "" : ", because the text has no date";
+      const because = doc.date ? "" : ", with no document date to count from";
       const head = none === times.length ? (none === 1 ? "It has" : `All ${none} have`) : `${none} of them ${none === 1 ? "has" : "have"}`;
       timesSays += ` ${head} no value${because}.`;
     }

@@ -7,7 +7,7 @@
 use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_client::proto::result::query_structured_filter_proto::Payload;
 use turbo_client::proto::result::{AnalyzeQueryRequest, AnalyzeQueryResponse, QueryStructuredFilterProto};
-use turbo_manual_examples::{Answer, Settings, finish};
+use turbo_manual_examples::{Answer, Settings, finish, lines::cell};
 
 /// The block's settings, as `manual/blocks.md` lists them.
 pub const SETTINGS: [&str; 2] = ["query", "today"];
@@ -60,7 +60,7 @@ pub fn row(n: usize, f: &QueryStructuredFilterProto) -> Vec<String> {
     vec![
         n.to_string(),
         format!("{}..{}", f.span_start, f.span_end),
-        f.surface.clone(),
+        cell(&f.surface),
         f.comparison.clone(),
         kind,
         value,
@@ -79,7 +79,7 @@ pub fn summary(answer: &AnalyzeQueryResponse) -> String {
     let free = if answer.free_text.is_empty() {
         "No free text.".to_owned()
     } else {
-        format!("Free text: {}", answer.free_text)
+        format!("Free text: {}", cell(&answer.free_text))
     };
     format!("{filters} {free}\n")
 }
