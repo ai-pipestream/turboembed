@@ -35,6 +35,8 @@ pub const MAX_STALENESS_DAYS: i64 = 7;
 /// the source quote, rounded once to 16 significant digits, half to even.
 #[derive(Clone, Debug)]
 pub struct EcbRates {
+    /// Computed once at load, even if many documents use this table.
+    snapshot_key: u64,
     /// The currency of each quote column, in header order.
     currencies: Vec<Currency>,
     /// Each row's date, sorted, with the index of its quotes.
@@ -179,7 +181,9 @@ impl EcbRates {
         };
         let currencies = currency_columns(header)?;
         let columns = currencies.len() + 1;
-        let mut rates = EcbRates { currencies, dates: Vec::new(), quotes: Vec::new(), digits: String::new() };
+        let snapshot_key = turbo_analysis::Fnv1a::new().str("ecb-csv").str(text).finish();
+        let mut rates =
+            EcbRates { snapshot_key, currencies, dates: Vec::new(), quotes: Vec::new(), digits: String::new() };
         let mut by_date = BTreeMap::new();
         let mut cells = Vec::new();
         for line in lines {
@@ -277,6 +281,10 @@ impl EcbRates {
 
 impl FxRates for EcbRates {
     type Error = ScaleRangeError;
+
+    fn snapshot_key(&self) -> Option<u64> {
+        Some(self.snapshot_key)
+    }
 
     /// The target quote divided by the source quote, to 16 digits; exactly
     /// 1 when the two currencies are the same.

@@ -103,6 +103,21 @@ per release. Keep the version with your conversion record. Start the
 server with `--exchange-rates july10-a.csv` in addition to its usual
 flags. Activation, export and restarting the server are separate steps.
 
+## What the document records
+
+The document converter includes a fingerprint of the loaded CSV bytes
+in its configuration key. A correction on the same reference day changes
+the processing provenance of both the converted amounts and the rates.
+Loading the same bytes again restores the original key. Even a change
+of line endings can change the key.
+
+Keep the release name and the file. The fingerprint is a local cache key.
+It cannot authenticate the file or identify a release by name. Two
+releases can export identical bytes. The older fixed-date and dated
+converters keep their existing configuration keys and always recompute
+during incremental analysis. A custom rate provider can opt into reuse
+by supplying a stable snapshot key for an immutable table.
+
 ## Reproduce a conversion
 
 Use the article's publication date when available. The quote command

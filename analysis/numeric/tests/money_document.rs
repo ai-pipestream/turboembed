@@ -251,3 +251,40 @@ fn the_configuration_hash_has_every_option() {
     hashes.dedup();
     assert_eq!(hashes.len(), all.len());
 }
+
+/// A new export may correct a past day even when its date stays put.
+#[test]
+fn a_corrected_history_changes_the_document_conversion_provenance() {
+    use std::sync::Arc;
+    let pipeline = |csv: &str| {
+        let rates = Arc::new(load(csv));
+        Analyzer::builder()
+            .add(TemporalExtractor::new())
+            .add(DocumentDateSelector)
+            .add(MoneyExtractor::default())
+            .step(DocumentMoneyConverter::new(Some(rates), cur("USD")).bound())
+            .build()
+            .unwrap()
+    };
+    let amount = |doc: &Document| doc.get_key(&CONVERTED_MONEY).unwrap().amount(Ix::new(0)).to_plain_string();
+    let mut doc = Document::new("Sunday, 12 July 2026. The bridge cost AUD 900.");
+    pipeline(RATES).analyze_incremental(&mut doc).unwrap();
+    assert_eq!(amount(&doc), "600");
+    let provenance = |doc: &Document| {
+        [CONVERTED_MONEY.id(), Key::<MoneyRates>::DEFAULT.id()].map(|key| doc.provenance_digest(key).unwrap())
+    };
+    let first = provenance(&doc);
+    pipeline(RATES).analyze_incremental(&mut doc).unwrap();
+    assert_eq!(provenance(&doc), first);
+    let corrected = RATES.replace("1.2000", "1.5000");
+    pipeline(&corrected).analyze_incremental(&mut doc).unwrap();
+    assert_eq!(amount(&doc), "750");
+
+    assert_eq!(doc.get::<MoneyRates>().unwrap().rate(0).to_plain_string(), "0.8333333333333333");
+    for (before, after) in first.into_iter().zip(provenance(&doc)) {
+        assert_ne!(before, after);
+    }
+    pipeline(RATES).analyze_incremental(&mut doc).unwrap();
+    assert_eq!(amount(&doc), "600");
+    assert_eq!(provenance(&doc), first);
+}

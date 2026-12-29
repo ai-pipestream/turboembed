@@ -365,3 +365,16 @@ fn the_extended_pack_converts_as_of_the_dateline() {
     let q = doc.get::<turbo_numeric::Quantities>().unwrap();
     assert_eq!((q.len(), q.unit(Ix::new(0))), (1, "kg"));
 }
+
+#[test]
+fn only_a_converter_whose_key_includes_the_table_can_be_cached() {
+    use turbo_numeric::DocumentMoneyConverter;
+    let rates = Arc::new(load(FIXTURE));
+    let usd = cur("USD");
+    assert!(!MoneyConverter::new(rates.clone(), usd, day("2026-07-10")).is_cacheable());
+    assert!(!DatedMoneyConverter::new(rates.clone(), usd).is_cacheable());
+    assert!(DocumentMoneyConverter::new(Some(rates), usd).is_cacheable());
+    let opaque = Arc::new(Scripted { answer: Ok(None), calls: AtomicU32::new(0) });
+    assert!(!DocumentMoneyConverter::new(Some(opaque), usd).is_cacheable());
+    assert!(!DocumentMoneyConverter::<EcbRates>::new(None, usd).is_cacheable());
+}
