@@ -11,7 +11,7 @@ import { checks } from "./runs/checks.js";
 import { context } from "./runs/context.js";
 import { cosine } from "./runs/cosine.js";
 import { cuts } from "./runs/cuts.js";
-import { embed } from "./runs/embed.js";
+import { clients, embed } from "./runs/embed.js";
 import { exportRun } from "./runs/export.js";
 import { filters } from "./runs/filters.js";
 import { graph } from "./runs/graph.js";
@@ -49,7 +49,7 @@ import { values } from "./runs/values.js";
 import { views } from "./runs/views.js";
 import { widths } from "./runs/widths.js";
 
-export const RUNS: Record<string, Recipe> = { answers, atlas, blocks, catalog, centroids, checks, context, cosine, cuts, distill, drift, embed, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models, money, nearest, normalize, offsets, pairs, parse, pii, pooled, quantize, recall, relations, roundtrip, salience, search, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
+export const RUNS: Record<string, Recipe> = { answers, atlas, blocks, catalog, centroids, checks, clients, context, cosine, cuts, distill, drift, embed, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models, money, nearest, normalize, offsets, pairs, parse, pii, pooled, quantize, recall, relations, roundtrip, salience, search, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
 
 export const FIGURES: Record<string, Figure> = { "centroid-circle": circle };
 

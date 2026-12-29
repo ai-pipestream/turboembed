@@ -142,11 +142,14 @@ if [[ -n "$SMOKE_ADDR" ]]; then
   javac --release 17 -encoding UTF-8 \
     -cp "$OUT_DIR/$JAR_NAME:$RUNTIME_CP" \
     -d "$JAVA_SMOKE_CLASSES" \
+    "$ROOT/clients/java/src/test/java/ai/pipestream/turboembed/EmbeddingSmoke.java" \
     "$ROOT/clients/java/src/test/java/ai/pipestream/turboembed/ClientSmoke.java" \
     "$ROOT/clients/java/src/test/java/ai/pipestream/turboembed/DocumentSmoke.java" \
     "$ROOT/examples/docling/clients/java/DoclingClient.java"
   java -cp "$JAVA_SMOKE_CLASSES:$OUT_DIR/$JAR_NAME:$RUNTIME_CP" \
     ai.pipestream.turboembed.ClientSmoke "$SMOKE_ADDR"
+  java -cp "$JAVA_SMOKE_CLASSES:$OUT_DIR/$JAR_NAME:$RUNTIME_CP" \
+    ai.pipestream.turboembed.EmbeddingSmoke "$SMOKE_ADDR" tiny-bert-bundle "A red kite flew over the hill."
   # One document's typed annotations through InspectDocumentGraph, every
   # span checked in UTF-16 units against the Java string.
   java -cp "$JAVA_SMOKE_CLASSES:$OUT_DIR/$JAR_NAME:$RUNTIME_CP" \
@@ -188,6 +191,7 @@ PY
   (cd "$WORK_DIR" && "$SMOKE_VENV_DIR/bin/python" "$ROOT/clients/python/smoke_test.py" "$SMOKE_ADDR")
   (cd "$WORK_DIR" && "$SMOKE_VENV_DIR/bin/python" "$ROOT/clients/python/document_smoke.py" "$SMOKE_ADDR")
   (cd "$WORK_DIR" && "$SMOKE_VENV_DIR/bin/python" "$ROOT/clients/python/quickstart_smoke.py" "$SMOKE_ADDR" "tiny-bert-bundle")
+  (cd "$WORK_DIR" && "$SMOKE_VENV_DIR/bin/python" "$ROOT/clients/python/embedding_smoke.py" "$SMOKE_ADDR" "tiny-bert-bundle" "A red kite flew over the hill.")
   (cd "$WORK_DIR" && "$SMOKE_VENV_DIR/bin/python" "$ROOT/examples/docling/clients/python/docling_client.py" \
     "$SMOKE_ADDR" "$DOCLING_DATA/report.seed.graph" "$DOCLING_DATA/report.server.expected.txt")
 
