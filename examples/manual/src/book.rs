@@ -122,6 +122,7 @@ impl Ranges {
 /// The vectors of some texts in three forms, one row for each text.
 #[derive(Debug, Default, PartialEq)]
 pub struct Forms {
+    pub truncated: usize,
     pub float32: Vec<Vec<f32>>,
     pub int8: Vec<Vec<i8>>,
     pub binary: Vec<Vec<u8>>,
@@ -171,6 +172,11 @@ impl Model {
         let mut out = Forms::default();
         for texts in texts.chunks(self.per_call) {
             let answer = self.infer(vec![texts_input(texts), ranges_input(ranges)], &FORMS).await?;
+            if let Some(turbo_client::proto::infer_parameter::ParameterChoice::Int64Param(n)) =
+                answer.parameters.get("truncated_rows").and_then(|p| p.parameter_choice.as_ref())
+            {
+                out.truncated += usize::try_from(*n)?;
+            }
             out.float32.extend(floats(&answer, texts.len())?);
             let codes = rows(&answer, FORMS[1], "INT8", texts.len())?;
             out.int8.extend(codes.into_iter().map(|row| row.iter().map(|&b| b.cast_signed()).collect::<Vec<i8>>()));
@@ -260,8 +266,8 @@ fn rows<'a>(answer: &'a ModelInferResponse, name: &str, datatype: &str, texts: u
     Ok(raw.chunks_exact(raw.len() / texts).collect())
 }
 
-/// The cosine of two vectors. A vector of zeros points nowhere, so its
-/// cosine with any other is 0.
+/// The cosine for two directions. Zero is a fallback for a missing
+/// direction. Check for that case before reporting a score.
 pub fn cosine(a: impl IntoIterator<Item = f64>, b: impl IntoIterator<Item = f64>) -> f64 {
     let (mut dot, mut aa, mut bb) = (0.0, 0.0, 0.0);
     for (x, y) in a.into_iter().zip(b) {

@@ -48,6 +48,7 @@ interface Came {
   sentences: string[];
   calibration: Calibration;
   forms: Forms;
+  truncated: boolean;
 }
 
 const asked = new WeakMap<ModelInferRequest, Asked>();
@@ -67,6 +68,7 @@ const joined = (parts: readonly Forms[]): Forms => ({ float32: parts.flatMap((p)
 export const recall = recipe<ModelInferRequest, ModelInferResponse>({
   method: GRPCInferenceService.method.modelInfer,
   off: bookOff,
+  lead: true,
   ready: (settings) => loadSample(sampleFile(settings)),
   picks: (settings, ctx) => [...bookPicks(settings, ctx), { kind: "lines", key: "query", label: "The queries, one per line", values: settings.all("query") }],
   // The sentences and the ranges come from the server, so before the first run the request has the queries alone.
@@ -90,7 +92,8 @@ export const recall = recipe<ModelInferRequest, ModelInferResponse>({
     // One call after another: a server has few sessions of a model, and this run holds one of them at a time.
     const answers: ModelInferResponse[] = [];
     for (const r of [request, ...requests.slice(1)]) answers.push(await infer(r, ctx));
-    came.set(answers[0], { sentences, calibration, forms: joined(answers.map((a, i) => formsOf(a, parts[i].length))) });
+    const truncated = answers.some((a) => Number(a.parameters.truncated_rows?.parameterChoice.value ?? 0) > 0);
+    came.set(answers[0], { sentences, calibration, truncated, forms: joined(answers.map((a, i) => formsOf(a, parts[i].length))) });
     return answers[0];
   },
   draw(box, answer, request, ctx) {
@@ -103,7 +106,7 @@ export const recall = recipe<ModelInferRequest, ModelInferResponse>({
       calibrated: got.calibration.at.length,
       searches: searchesOf(want.queries, got.sentences.length, got.forms, got.calibration.ranges),
     };
-    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note(doc, request.modelName, where(ctx.served, request.modelName)) }), figure(doc, want.candidates));
+    box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: note(doc, request.modelName, where(ctx.served, request.modelName)) + (got.truncated ? " Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit." : "") }), figure(doc, want.candidates));
   },
 });
 

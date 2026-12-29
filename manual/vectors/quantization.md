@@ -7,12 +7,9 @@ needs: task embed
 
 # Quantization
 
-*Alice's Adventures in Wonderland* has a cat that can disappear. It goes
-slowly, tail first, until only the grin is left. **Quantization** does
-the same to vectors: it stores their numbers in fewer bits, so that
-millions of vectors fit in memory. You'll take away three quarters of
-the bytes, then almost all of the rest, and search the book again after
-each step. Is the cat still found?
+The Cheshire Cat disappears until only the grin is left.
+**Quantization** takes bytes away from a vector. With only a 32nd
+of the bytes left, can you still find the cat in *Alice*?
 
 You need a workbench with `potion-base-8M` loaded.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
@@ -111,6 +108,12 @@ sentence for the cat is `(Dinah was the cat.)`. Dinah is Alice's cat at
 home, and she never disappears. int8 finds her too, and that counts as a
 success.
 
+Recall here measures agreement with the full vectors. It says nothing
+about whether a reader liked those ten answers or which came first.
+We count positions in the book. The same sentence in two places counts
+twice. When scores tie, the earlier position wins. Even a tie at the
+edge of the candidate list can change what gets rescored.
+
 ## Get the rest back by rescoring
 
 The four sentences that binary misses haven't gone far. The furthest is
@@ -183,10 +186,9 @@ pub fn int8_row(x: &[f32], ranges: &[f32], out: &mut [u8]) {
 its step, counted from 0. `clamp` keeps that number between 0 and 255,
 and subtracting 128 makes it fit into a signed byte.
 
-The Python library sentence-transformers makes the same codes with
-`quantize_embeddings` since version 5.7, if you give it the same
-`ranges`. Older versions round differently, so don't mix their codes with
-these.
+The [embedding reference](../../docs/embeddings.md) names the
+sentence-transformers revision used to check `quantize_embeddings`.
+Check the ranges and rounding rule before mixing codes from two programs.
 
 A value can also be outside its range. In dimension 105 the query has
 0.1152, and none of the 100 sentences has more than 0.0861 there. Such a
@@ -229,11 +231,12 @@ Two more things matter:
 
 - **Take the sentences from the texts you search.** The more other texts
   differ from yours, the more of your values fall outside their ranges.
-- **Keep the ranges with the index**, and use the same ones for every
-  query. If a query is quantized with other ranges, you get no error,
-  only worse answers: with ranges taken from the five queries, the
-  average recall is 0.72. And if you change the ranges, make all the
-  codes of the index again.
+- **Read each code with the ranges that made it.** Try making a second
+  set of ranges from the five queries and using it to encode the
+  queries alone. Read those query codes with the book's ranges by
+  mistake and the average recall is 0.72. Read each side with its
+  own ranges and it's 0.98 on these five queries. Keep the ranges
+  with the codes. Changing a range changes what the old codes mean.
 
 ## How a float becomes a bit
 
@@ -244,8 +247,8 @@ in which they differ, which is their **Hamming distance**.
 query in 71 of 256 bits. The median sentence of the book differs in 124,
 about as many as if you had tossed a coin for each bit.
 
-Counting them is fast, because a processor handles 64 bits at a time, so
-a whole vector is done in four rounds. In the
+The two vectors have 32 bytes each. For each pair of bytes, `^`
+marks the bits that differ and `count_ones` counts them. In the
 [recall program](../examples/recall.rs) it is one line:
 
 ```rust source=manual/examples/recall.rs item=hamming
@@ -265,12 +268,13 @@ grin," Alice thinks, "but a grin without a cat!"
 | Your index | Use |
 |---|---|
 | fits in memory | float32. For one book there's no reason to use anything else. |
-| is up to four times too large | int8, with ranges from your own texts. The search loses almost nothing. |
+| is up to four times too large | int8, with ranges from your own texts. Measure what you lose on your queries. |
 | is larger than that | binary in memory and float32 on a disk, with rescoring |
 
-Binary does better with longer vectors, because there are more signs to
-compare. The vectors here have 256 numbers, and many models make 768 or
-1,024.
+A longer vector gives binary more signs to compare. Only a test
+on your model can tell you whether that helps. Watch for long inputs
+too. A sentence or a query that exceeds the token limit can lose
+its ending. The search compares only the parts that fit.
 
 The sizes in this lesson are those of the vectors alone. A vector
 database needs some more memory for each of them, to find the nearest

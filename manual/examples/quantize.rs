@@ -37,11 +37,13 @@ pub async fn run(settings: &Settings) -> Answer {
     // One call, one run of the model, three forms of the same vector.
     let forms = model.forms(&[text], &ranges).await?;
     let (vector, codes, bits) = (&forms.float32[0], &forms.int8[0], &forms.binary[0]);
+    let text = turbo_manual_examples::lines::cell(text);
+    let note = if forms.truncated > 0 { "The model cut the text to its token limit.\n" } else { "" };
     Ok(format!(
-        "\"{text}\": {} dimensions from {}\nint8 calibrated on {} sentences of {file}\n\n{}",
+        "{note}\"{text}\": {} dimensions from {}\nint8 calibrated on {} of {file}\n\n{}",
         vector.len(),
         model.name,
-        sample.len(),
+        turbo_manual_examples::lines::count(sample.len(), "sentence"),
         report(vector, codes, bits, &ranges),
     ))
 }
@@ -60,8 +62,13 @@ pub fn report(vector: &[f32], codes: &[i8], bits: &[u8], ranges: &Ranges) -> Str
             out.push_str(&dimensions(&outside, vector, codes, bits, ranges));
         }
     }
-    let back = cosine(wide(vector), ranges.values(codes));
-    out.push_str(&format!("\ncosine with the int8 codes read back: {back:.4}\n"));
+    let values = ranges.values(codes);
+    if vector.iter().all(|x| *x == 0.) || values.iter().all(|x| *x == 0.) {
+        out.push_str("\nThe cosine is undefined because one or both vectors are zero.\n");
+    } else {
+        let back = cosine(wide(vector), values);
+        out.push_str(&format!("\ncosine with the int8 codes read back: {back:.4}\n"));
+    }
     out
 }
 

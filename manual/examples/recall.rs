@@ -48,17 +48,39 @@ pub async fn run(settings: &Settings) -> Answer {
     let index = model.forms(&texts, &ranges).await?;
     let asked = model.forms(&queries, &ranges).await?;
 
-    let found: Vec<Found> =
-        (0..queries.len()).map(|q| search(&index, &asked, q, &ranges, candidates as usize)).collect();
+    for (kind, forms) in [("query", &asked), ("sentence", &index)] {
+        for (i, row) in forms.float32.iter().enumerate() {
+            if row.iter().all(|v| *v == 0.) || ranges.values(&forms.int8[i]).iter().all(|v| *v == 0.) {
+                return Err(format!(
+                    "{kind} {} has a zero vector. Its cosine is undefined. Change the text or model and run again.",
+                    i + 1
+                )
+                .into());
+            }
+        }
+    }
+    let candidates = (candidates as usize).min(texts.len());
+    let mut note = String::new();
+    if index.truncated + asked.truncated > 0 {
+        note.push_str("Some sentences or queries were cut to the model's token limit. The search compares only the parts that fit.\n");
+    }
+    if texts.len() <= NEAREST {
+        note.push_str("The whole text fits in the result list. Recall does not measure the order.\n");
+    }
+    if sample.len() == 1 {
+        note.push_str("One calibration sentence gives every int8 dimension a constant value.\n");
+    }
+    let found: Vec<Found> = (0..queries.len()).map(|q| search(&index, &asked, q, &ranges, candidates)).collect();
     let width = index.float32[0].len();
     Ok(format!(
         "{file}: {} sentences, vectors of {width} dimensions from {}\n\n{}\n\
-         recall@{}, with int8 calibrated on {} sentences and {candidates} candidates for rescoring\n\n{}",
+         {note}recall@{}, with int8 calibrated on {} and {} for rescoring\n\n{}",
         grouped(texts.len()),
         model.name,
         sizes(&index),
         NEAREST.min(texts.len()),
-        sample.len(),
+        turbo_manual_examples::lines::count(sample.len(), "sentence"),
+        turbo_manual_examples::lines::count(candidates, "candidate"),
         report(&queries, &found),
     ))
 }
@@ -137,7 +159,7 @@ pub fn report(queries: &[&str], found: &[Found]) -> String {
         let sum = |count: fn(&Found) -> usize| of.iter().map(count).sum::<usize>();
         let wanted = sum(|f| f.wanted);
         let shares = [sum(|f| f.int8), sum(|f| f.binary), sum(|f| f.rescored)].map(|n| recall(n, wanted));
-        shares.into_iter().chain([name.to_owned()]).collect::<Vec<String>>()
+        shares.into_iter().chain([turbo_manual_examples::lines::cell(name)]).collect::<Vec<String>>()
     };
     let mut rows: Vec<Vec<String>> = found.chunks(1).zip(queries).map(|(one, query)| row(one, query)).collect();
     if found.len() > 1 {

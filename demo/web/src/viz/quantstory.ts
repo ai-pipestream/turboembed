@@ -118,12 +118,14 @@ export function quantStory(doc: QuantDoc, dims: readonly Dimension[] = dimension
   const told = follows(one, doc.samples.length);
   const out = dims.filter((d) => d.side !== "inside");
   const worst = out.reduce<Dimension | null>((a, b) => (a && a.off >= b.off ? a : b), null);
+  const back = readBack(dims);
+  const missing = doc.values.every((v) => v === 0) || back.every((v) => v === 0);
   const frames: QuantFrame[] = [
     { part: "vector", dim: one.at, says: say`This is the vector of “${start(doc.text)}”. It has ${n} numbers, and in float32 each of them takes 4 bytes.` },
     { part: "range", dim: one.at, says: told.range },
     { part: "code", dim: one.at, says: told.code },
     { part: "back", dim: one.at, says: told.back },
-    { part: "codes", dim: one.at, says: say`Every dimension has a range of its own. Read back, the ${n} codes give a vector whose cosine with the float32 vector is ${cosine(readBack(dims), doc.values).toFixed(4)}.` },
+    { part: "codes", dim: one.at, says: missing ? say`The cosine is undefined because one or both vectors are zero.` : say`Every dimension has a range of its own. Read back, the ${n} codes give a vector whose cosine with the float32 vector is ${cosine(back, doc.values).toFixed(4)}.` },
   ];
   if (worst) {
     const name = `dimension ${worst.at + 1}`;

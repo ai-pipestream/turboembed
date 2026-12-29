@@ -36,6 +36,12 @@ export interface RecallDoc {
 export function searchesOf(queries: readonly string[], texts: number, forms: Forms, ranges: Ranges): Search[] {
   const q = queries.length;
   const values = forms.int8.map((codes) => valuesOf(codes, ranges));
+  for (let i = 0; i < forms.float32.length; i++) {
+    if (forms.float32[i].every((v) => v === 0) || values[i].every((v) => v === 0)) {
+      const which = i < q ? `Query ${i + 1}` : `Sentence ${i - q + 1}`;
+      throw new Error(`${which} has a zero vector. Its cosine is undefined. Change the text or model and run again.`);
+    }
+  }
   return queries.map((query, k) => {
     const each = <A extends { [i: number]: number }>(into: A, score: (row: number) => number): A => {
       for (let i = 0; i < texts; i++) into[i] = score(q + i);
@@ -128,9 +134,6 @@ function candidatesSay(top: number, got: number, candidates: number): Sentence {
   return top === 1 ? say`${take} It is the right one.` : say`${take} ${top === 2 ? "Both" : say`All ${top}`} are among them.`;
 }
 
-/** Whether the model found nothing to read in a query: its vector is all zeros, and so is every cosine. */
-const empty = (s: Search): boolean => s.scores.float32.every((c) => c === 0);
-
 /** What the figure says over a frame. */
 export function saysAt(doc: RecallDoc, s: Search, step: Step, candidates: number): Sentence {
   const top = topOf(doc);
@@ -139,7 +142,7 @@ export function saysAt(doc: RecallDoc, s: Search, step: Step, candidates: number
   switch (step) {
     case "float32":
       if (top === 1) return say`The float32 vector of 1 sentence takes ${grouped(index.float32)} bytes. The list has nothing but that sentence.`;
-      return say`The float32 vectors of ${sentences(doc.sentences.length)} take ${grouped(index.float32)} bytes. ${empty(s) ? `Every cosine with this query is 0, so the list has the first ${top} sentences.` : `The list has the ${top} nearest to the query.`}`;
+      return say`The float32 vectors of ${sentences(doc.sentences.length)} take ${grouped(index.float32)} bytes. The list has the ${top} nearest to the query.`;
     case "int8":
       return say`As int8, each number takes one byte instead of four. The search ${got === top ? say`still finds ${same(top)}` : say`finds ${got} of the ${top}`}.`;
     case "binary":
@@ -242,16 +245,9 @@ export function readsAt(doc: RecallDoc, s: Search, i: number): Sentence {
   return say`${start(doc.sentences[i])} Its cosine is ${s.scores.float32[i].toFixed(3)}, ${place(s.place.float32[i])} by float32. By int8 it is ${s.scores.int8[i].toFixed(3)}, ${place(s.place.int8[i])}. ${s.scores.binary[i]} of ${doc.dim} bits differ, ${place(s.place.binary[i])} by binary.`;
 }
 
-/** What the line over the figure says of queries in which the model found nothing to read. */
-function unread(of: readonly Search[]): string {
-  if (!of.length) return "";
-  if (of.length > 1) return ` The model found nothing to read in ${of.length} of the queries: their vectors are all zeros, and so are their cosines.`;
-  return ` The model found nothing to read in the query “${start(of[0].query)}”: its vector is all zeros, and so are its cosines.`;
-}
-
 /** The line over the figure. */
 export function note(doc: RecallDoc, model: string, where: string): string {
   const queries = doc.searches.length;
   const ranges = doc.calibrated >= doc.sentences.length ? "all the sentences" : sentences(doc.calibrated);
-  return `${doc.title} and ${queries} ${queries === 1 ? "query" : "queries"}, as vectors of ${doc.dim} dimensions from ${model}${where ? ` on ${where}` : ""}. The int8 ranges come from ${ranges}.${unread(doc.searches.filter(empty))}`;
+  return `${doc.title} and ${queries} ${queries === 1 ? "query" : "queries"}, as vectors of ${doc.dim} dimensions from ${model}${where ? ` on ${where}` : ""}. The int8 ranges come from ${ranges}.${doc.sentences.length <= TOP ? " The whole text fits in the result list. Recall does not measure the order." : ""}`;
 }
