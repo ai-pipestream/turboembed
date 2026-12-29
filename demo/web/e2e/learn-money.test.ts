@@ -67,8 +67,8 @@ test("with no script each block shows its picture, loaded, over the lesson's cap
   }
 });
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await onLesson({ width: 1280, height: 800 }, async (page, { signs }) => {
+for (const [width, height] of [[1280, 800], [390, 844]]) test(`the first Run button fits at ${width} by ${height}`, async () => {
+  await onLesson({ width, height }, async (page, { signs }) => {
     const at = await firstScreen(page, signs);
     assert.equal(at.scrollY, 0);
     assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
@@ -302,7 +302,7 @@ test("an agency in the dateline keeps a price open, without it the server is wro
       "By the sign alone, $118 is in US dollars. What else does the text say?",
       "The text names Australia twice in two sentences, with “PERTH” and “Australia”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
       "One amount says whose dollars it means: A$14.20.",
-      "$118 stays undecided, because agencies such as Reuters write $ for US dollars in stories from every country.",
+      "$118 stays undecided, because agencies such as Reuters may use $ for US dollars even in a story about another country.",
       "The request gives the date of publication, 24 December 2026. On that day one Australian dollar was 0.6517 US dollars.",
       "At that rate A$14.20 comes to 9.25 US dollars. $118 is not converted, because its currency is not known.",
     ]);
@@ -317,7 +317,7 @@ test("an agency in the dateline keeps a price open, without it the server is wro
     await runWith(agency, { text: local });
     assert.deepEqual([(await narrations(agency))[3], (await shown(agency))[1]], ["The names and A$14.20 agree, so $118 is in Australian dollars too.", ["A", "AUD", "76.90", "known"]]);
 
-    says("Choose it and run the text once more, with the agency or without: `$118` is in US dollars, and `A$14.20` still says for itself that it isn't.");
+    says("Choose it and run the text once more, with the agency or without. `$118` is in US dollars, and `A$14.20` still says for itself that it isn't.");
     // The lesson prints the same from a terminal.
     const [printed] = LESSON.fences("Optional: run it from a terminal", "text");
     const rows = printed.split("\n").slice(1, 3).map((line) => line.split(/ {2,}/));
@@ -345,7 +345,7 @@ test("an amount in the currency of the reader stays as it is, and an undecided o
       assert.deepEqual([first[2], second, (await shown(block))[1]], [value, undecided(open), OPEN]);
     }
     // The bare sign of an American text needs the home country, too.
-    says("So by these rules no bare `$` in an American text comes out as US dollars, however long the text is. To get them, you say which country the text is from, as shown further down.");
+    says("The server never carries US dollars over to a bare sign. Even a long list of American cities won't settle it.");
     await runWith(cafe, { home: "United States" });
     assert.deepEqual([(await narrations(cafe)).at(-1), (await table(cafe))[1]], ["The request gives the date of publication, 24 December 2026. US$3.10 and $4.50 are in US dollars already, so they stay as they are.", ["$4.50", "USD", "4.50", "the home country", "0.9"]]);
   });
@@ -485,4 +485,49 @@ test("a text too long to send, a date that is none and a text without money are 
     await press(cafe);
     assert.match((await failedWith(cafe).textContent()) ?? "", /^INVALID_ARGUMENT: .*publication_date must be a date such as 2011-01-27$/);
   });
+});
+
+test("the reader can choose a destination and restrict conversion without rewriting the source", async () => {
+  const browser = await chromium.launch();
+  const errors: string[] = [];
+  try {
+    const page = await browser.newPage({ locale: "fr-CA", viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    page.on("pageerror", (e) => errors.push(e.message));
+    const find = await openLesson(page, BASE, PATH, 6);
+    const report = find("money", 2);
+    const agency = find("money", 5);
+    const rule = (block: Locator) => block.getByLabel("Evidence for conversion");
+    assert.equal(await report.getByLabel("Convert to (browser suggests CAD)").inputValue(), "USD");
+    assert.equal(await agency.getByLabel("Home country").inputValue(), "none");
+    await rule(report).selectOption("written");
+    await run(report);
+    const rows = await table(report);
+    assert.deepEqual(rows[0], converted(IN_DOLLARS)[0]);
+    for (const row of rows.slice(1)) assert.deepEqual(row.slice(1), ["AUD", "not converted", "the document", "0.8"]);
+    assert.match((await notes(report)).join(" "), /converted 1, left out 8, without a date 0, without a rate 0/);
+    assert.match((await narrations(report)).join(" "), /below the chosen level/);
+    const cafe = find("money", 3);
+    await rule(cafe).selectOption("written");
+    await runWith(cafe, { home: "Australia", date: "2026-12-24" });
+    assert.equal((await shown(cafe))[0][2], "GIVEN", "the board still reads decided by");
+    assert.match((await notes(cafe)).join(" "), /converted 0, left out 1, without a date 0, without a rate 0/);
+    await rule(agency).selectOption("written");
+    await runWith(agency, { home: "United States" });
+    assert.deepEqual((await table(agency))[1], ["$118", "USD", "not converted", "the home country", "0.9"]);
+    assert.equal((await shown(agency))[1][2], "LEFT OUT");
+    await runWith(agency, { home: "Australia", target: "Pounds sterling (GBP)" });
+    assert.deepEqual((await shown(agency))[1].slice(1, 3), ["AUD", "LEFT OUT"]);
+    assert.match((await notes(agency)).join(" "), /converted 1, left out 1, without a date 0, without a rate 0/);
+    await rule(agency).selectOption("given");
+    await runWith(agency, { home: "United States", target: "Korean won (KRW)" });
+    assert.deepEqual((await table(agency)).map((r) => r[1]), ["AUD", "USD"]);
+    assert.ok((await table(agency)).every((r) => r[2] !== "not converted"));
+    const cmd = await shownCommand(agency);
+    assert.match(cmd, /--convert-from 'given'/);
+    assert.match(cmd, /--home-country 'US'/);
+    const again = await openLesson(page, BASE, PATH, 6);
+    assert.equal(await again("money", 5).getByLabel("Convert to (previous choice KRW)").inputValue(), "USD");
+    assert.equal(await again("money", 5).getByLabel("Home country").inputValue(), "none");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 });

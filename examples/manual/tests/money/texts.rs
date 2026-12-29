@@ -63,15 +63,11 @@ async fn no_bare_dollar_of_an_american_text_comes_out_in_us_dollars() {
         assert_eq!(reason(&at, &long, "$100").await, why);
         assert_eq!(rows(table(&at, &with(&long, "home-country", "US")).await), ["USD GIVEN 0.9"; 100]);
     }
-    says(
-        "US dollars are the exception. The server never takes them over from another amount, because a text that writes `US$` usually does so when its bare `$` is another dollar.",
-    );
-    assert!(flat(&read("docs/money.md")).contains("**US dollars are never taken over.** A text that writes `US$38,990` does so because its own `$` is another dollar"));
-    says(
-        "So by these rules no bare `$` in an American text comes out as US dollars, however long the text is. To get them, you say which country the text is from, as shown further down.",
-    );
-    says("Short local texts often end like this one, and so do American texts of any length.");
-    says("For a short one, and for any American one, send the home country.");
+    says("The server leaves the price of bread undecided.");
+    says("The server never carries US dollars over to a bare sign.");
+    says("Even a long list of American cities won't settle it.");
+    says("If you know what the writer means, give the home country as shown below.");
+    assert!(flat(&read("docs/money.md")).contains("**US dollars are never taken over.**"));
     server.stop().await;
 }
 
@@ -163,7 +159,7 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
     says(
         "A news story often starts with the place it was sent from and the day. That is its **dateline**. This one also names Reuters, an international news agency.",
     );
-    says("so its writers use a bare `$` for US dollars only and write `A$` for Australian ones.");
+    says("In this example the writer uses a bare `$` for US dollars and writes `A$` for Australian ones.");
     let docs = flat(&read("docs/money.md"));
     assert!(
         docs.contains("Their bare `$` is the US dollar in a story from anywhere, and another dollar has its letters")
@@ -180,10 +176,12 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
         let home = with(&given, "home-country", "US");
         assert_eq!(row(&at, &home, "$118").await, "$118 USD 118.00 GIVEN 0.9", "{agency}");
     }
-    says(
-        "For the stories of an international agency, the home country to send is **United States**, wherever the agency is from, because its bare `$` is the US dollar.",
-    );
+    says("For this writer, **United States** gives the right convention.");
     assert!(docs.contains("a caller who has copy of an agency gives the home country `US`"));
+    says("Of 31 made-up agency stories, 18 came out wrong without the credit.");
+    assert!(docs.contains("Of 31 made-up stories in the style of these agencies 18 come out wrong without one"));
+    let host = with(story, "home-country", "AU");
+    assert_eq!(row(&at, &host, "$118").await, "$118 AUD 76.90 GIVEN 0.9");
     let local = without(story, "(Reuters) ");
     assert_eq!(row(&at, &local, "$118").await, "$118 AUD 76.90 DOCUMENT 0.8");
     says("Nothing in the text shows any more that it comes from an agency.");
@@ -194,7 +192,7 @@ async fn a_dateline_with_an_agency_leaves_the_bare_dollar_open() {
         assert_eq!(row(&at, &home, "A$14.20").await, its);
     }
     says(
-        "run the text once more, with the agency or without: `$118` is in US dollars, and `A$14.20` still says for itself that it isn't",
+        "run the text once more, with the agency or without. `$118` is in US dollars, and `A$14.20` still says for itself that it isn't",
     );
     server.stop().await;
 }

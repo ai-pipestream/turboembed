@@ -17,7 +17,8 @@ use turbo_manual_examples::samples::sample;
 use turbo_manual_examples::{Answer, Settings, finish};
 
 /// The block's settings, as `manual/blocks.md` lists them.
-pub const SETTINGS: [&str; 6] = ["home-country", "publication-date", "sample", "step", "target-currency", "text+"];
+pub const SETTINGS: [&str; 7] =
+    ["convert-from", "home-country", "publication-date", "sample", "step", "target-currency", "text+"];
 
 /// The steps of the block, each with what the one before it does.
 pub const STEPS: [&str; 3] = ["turbo-numeric:money", "turbo-numeric:document-money", "turbo-numeric:converted-money"];
@@ -30,8 +31,10 @@ async fn main() {
 pub async fn run(settings: &Settings) -> Answer {
     settings.only(&SETTINGS)?;
     let text = if settings.one("sample").is_some() { sample(settings)?.1 } else { text_of(settings)? };
-    let answer = analyzed(&settings.server(), request(&text, settings)?).await?;
-    Ok(printed(&text, &answer)?)
+    let request = request(&text, settings)?;
+    let rule = request.money_conversion.as_ref().map(|c| c.least_source()).unwrap_or_default();
+    let answer = analyzed(&settings.server(), request).await?;
+    Ok(printed(&text, &answer, rule)?)
 }
 
 /// Asks for one step. The server adds the ones that it reads from.
@@ -40,6 +43,14 @@ pub fn request(text: &str, settings: &Settings) -> Result<AnalyzePipelineRequest
     if !STEPS.contains(&step) {
         return Err(format!("--step `{step}` is not one of {}", STEPS.join(", ")));
     }
+    let rule = match settings.one("convert-from") {
+        None => CurrencySource::Unspecified,
+        Some(_) if step != STEPS[2] => return Err("--convert-from needs the conversion step".into()),
+        Some("document") => CurrencySource::Document,
+        Some("given") => CurrencySource::Given,
+        Some("written") => CurrencySource::Written,
+        Some(_) => return Err("--convert-from takes document, given or written".into()),
+    };
     let home = settings.one("home-country").filter(|country| *country != "none");
     Ok(AnalyzePipelineRequest {
         doc_id: "lesson".into(),
@@ -51,6 +62,7 @@ pub fn request(text: &str, settings: &Settings) -> Result<AnalyzePipelineRequest
             target_currency: settings.one("target-currency").unwrap_or("USD").into(),
             publication_date: settings.one("publication-date").unwrap_or_default().into(),
             round_to_minor_unit: true,
+            least_source: rule as i32,
             ..Default::default()
         }),
         ..Default::default()
@@ -104,7 +116,7 @@ pub fn rates(answer: &TypedDocumentResult) -> Option<&RatesOf> {
 }
 
 /// A line for each amount, and under them what the server went by.
-fn printed(text: &str, answer: &TypedDocumentResult) -> Result<String, String> {
+fn printed(text: &str, answer: &TypedDocumentResult, rule: CurrencySource) -> Result<String, String> {
     let (found, rates) = (amounts(answer, "")?, rates(answer));
     // A server without rates answers with the amounts, and says of this layer why it is empty.
     let converts = answer.layers.iter().any(|layer| layer.instance == "converted");
@@ -126,6 +138,17 @@ fn printed(text: &str, answer: &TypedDocumentResult) -> Result<String, String> {
         let mut row = vec![words.to_owned(), currency_of(money).unwrap_or("undecided").to_owned()];
         if rates.is_some() {
             let now = converted.iter().find(|(at, _, _)| *at == start);
+            let excluded = matches!(
+                (rule, money.currency_source()),
+                (CurrencySource::Written, CurrencySource::Given | CurrencySource::Document)
+                    | (CurrencySource::Given, CurrencySource::Document)
+            );
+            if excluded {
+                if now.is_some() {
+                    return Err("The server converted an amount below the requested evidence level.".into());
+                }
+                notes.push(format!("{words} falls below the chosen evidence level."));
+            }
             row.push(now.map_or("not converted".to_owned(), |(_, _, money)| money.plain_amount.clone()));
         }
         if decided {
@@ -172,7 +195,10 @@ fn date_and_rates(rates: &RatesOf, converted: &[Amount]) -> String {
         _ => format!("The date is {}, from the text.", rates.date()),
     }];
     for (_, _, money) in converted {
-        let line = format!("1 {} = {} {}", money.source_currency(), money.rate(), rates.target_currency);
+        let mut line = format!("1 {} = {} {}", money.source_currency(), money.rate(), rates.target_currency);
+        if !money.rate_date().is_empty() && money.rate_date() != rates.date() {
+            line.push_str(&format!(" (rate of {})", money.rate_date()));
+        }
         if money.source_currency() != rates.target_currency && !lines.contains(&line) {
             lines.push(line);
         }

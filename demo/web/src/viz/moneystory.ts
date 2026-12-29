@@ -145,8 +145,9 @@ export const ratesOf = ({ amounts, rates }: MoneyDoc): RateOf[] =>
 /** What a conversion says of the amounts that it leaves as they are, beside others that it converts: a sentence for those with no known currency, and one for those without a rate. */
 function leaves(doc: MoneyDoc): string {
   const says = (which: readonly number[], one: string, many: string): string => (which.length ? ` ${upper(amountsOf(doc, which))} ${which.length === 1 ? `is not converted, because ${one}` : `are not converted, because ${many}`}.` : "");
-  const without = doc.amounts.flatMap((a, i) => (a.source !== "undecided" && !a.converted ? [i] : []));
-  return says(undecided(doc), "its currency is not known", "their currencies are not known") + says(without, "the server has no rate for it on that day", "the server has no rate for them on that day");
+  const without = doc.amounts.flatMap((a, i) => (a.source !== "undecided" && !a.excluded && !a.converted ? [i] : []));
+  const excluded = doc.amounts.flatMap((a, i) => a.excluded ? [i] : []);
+  return says(excluded, "its evidence falls below the chosen level", "their evidence falls below the chosen level") + says(undecided(doc), "its currency is not known", "their currencies are not known") + says(without, "the server has no rate for it on that day", "the server has no rate for them on that day");
 }
 
 /**
@@ -160,6 +161,11 @@ function convertsNothing(doc: MoneyDoc, { from, target }: Rates, date: string): 
   if (open.length === amounts.length) {
     const unknown = `${open.length === 1 ? `The currency of ${wordsAt(doc, 0)} is not known` : "No amount has a known currency"}, so there is nothing to convert.`;
     return from === "none" ? `${unknown} The text has no date either, and the request gives none.` : `${date} ${unknown}`;
+  }
+  const eligible = amounts.filter((a) => !a.excluded && a.currency);
+  if (!eligible.length) return "Nothing meets the chosen evidence level." + leaves(doc);
+  if (amounts.some((a) => a.excluded)) {
+    return from === "none" ? "The amounts that meet the chosen evidence level have no date." : date + leaves(doc);
   }
   const known = listed(once([...amounts.flatMap((a) => a.currency || []), target]).map(currencyMany));
   const why = from === "none" ? "The text has no date and the request gives none, so the server converts nothing. Today's rate would be wrong for an old text." : `${date} For ${known} the server has no rate of that day or of the seven days before it, so it converts nothing.`;
@@ -219,6 +225,7 @@ function amountReads(doc: MoneyDoc, i: number): string {
 function becomes({ rates }: MoneyDoc, a: Amount): string {
   if (!rates) return "";
   if (a.converted) return a.currency === rates.target ? "" : ` At ${rateShown(a.converted.rate)} it comes to ${grouped(a.converted.value)} ${currencyMany(rates.target)}.`;
+  if (a.excluded) return " It falls below the chosen evidence level, so it is not converted.";
   if (a.source === "undecided") return " So it is not converted.";
   return rates.from === "none" ? " Without a date it is not converted." : " The server has no rate for it on that day.";
 }
@@ -255,8 +262,8 @@ export function reads(doc: MoneyDoc, at: Focus): Sentence {
     return [`${quoted(cut(doc.text, span))} counts for ${countryName(country)}, which the text names ${counted.sure === 1 ? "only here" : often(counted)}.`];
   }
   if ("coin" in at) return [coinReads(doc, coinsOf(doc)[at.coin])];
-  if ("agency" in at) return [`${quoted(cut(doc.text, doc.agencyAt!))} is an international news agency. It writes $ for US dollars in stories from every country.`];
-  if ("date" in at) return [`${quoted(cut(doc.text, doc.dateAt!))} is the first full date in the text. The server converts at the rate of that day.`];
+  if ("agency" in at) return [`${quoted(cut(doc.text, doc.agencyAt!))} is an international news agency. It may use $ for US dollars even in a story about another country.`];
+  if ("date" in at) return [`${quoted(cut(doc.text, doc.dateAt!))} is the first full date in the text. The server starts looking for a rate on that day.`];
   const { source, rate, day } = ratesOf(doc)[at.rate];
   const target = doc.rates!.target;
   return [`The exact rate of ${dayShown(day)} is ${rate} ${currencyMany(target)} for one ${currencyOne(source)}. The picture rounds it to ${rateShown(rate)}.`];
@@ -336,6 +343,7 @@ export function notes(doc: MoneyDoc): string[] {
   const named = doc.countries.filter((c) => c.sure > 0).map(({ country, sure, sentences }) => `${countryLabel(country)} ${sure} in ${count(sentences, "sentence")}`);
   const { rates } = doc;
   return [
+    ...(doc.amounts.some((a) => a.excluded) ? [`Below the chosen evidence level: ${amountsOf(doc, doc.amounts.flatMap((a, i) => a.excluded ? [i] : []))}.`] : []),
     ...(named.length ? [`How often the text names a country: ${named.join(", ")}.`] : []),
     ...byReason(doc).filter(([i]) => doc.amounts[i].why).map((open) => reason(doc, open)),
     ...(rates ? [...ratesOf(doc).map(({ source, rate, day }) => `Rate of ${dayShown(day)}: 1 ${source} = ${rate} ${rates.target}.`), `The answer's counts: ${counts(rates)}.`] : []),

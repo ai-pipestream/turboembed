@@ -156,7 +156,7 @@ test("pointing at anything in the picture says what the server says of it, and l
       [nameMark(converted, 1), "“Queensland” counts for Australia, which the text names six times in four sentences.", { ...NONE, names: [1], coins: [1] }, []],
       [coin(converted, "Australia"), "The $ of Australia is the Australian dollar. The text names the country six times in four sentences, and writes A$50,000.", { amounts: upTo(9), names: upTo(6), rows: upTo(9), coins: [1] }, []],
       [coin(converted, "Canada"), "The $ of Canada is the Canadian dollar. The text does not name the country.", { ...NONE, coins: [2] }, []],
-      [picture(converted).locator(".mo-mark.mo-date"), "“January 27, 2011” is the first full date in the text. The server converts at the rate of that day.", NONE, []],
+      [picture(converted).locator(".mo-mark.mo-date"), "“January 27, 2011” is the first full date in the text. The server starts looking for a rate on that day.", NONE, []],
       [picture(converted).locator(".mo-rate"), "The exact rate of 27 January 2011 is 0.9906825568797400 US dollars for one Australian dollar. The picture rounds it to 0.9907.", NONE, []],
     ] as [Locator, string, typeof NONE, number[]][]) {
       await at.hover();
@@ -178,7 +178,7 @@ test("an undecided amount says why it is undecided, and lights no coin", async (
     for (const [block, n, want] of [
       [cafe, 0, "$5 is undecided, because no dollar amount in the text says whose dollars it means. So it is not converted."],
       [two, 1, "$3.20 is undecided, because the text also names the United States, which has a dollar of its own. So it is not converted."],
-      [agency, 1, "$118 is undecided, because agencies such as Reuters write $ for US dollars in stories from every country. So it is not converted."],
+      [agency, 1, "$118 is undecided, because agencies such as Reuters may use $ for US dollars even in a story about another country. So it is not converted."],
     ] as [Locator, number, string][]) {
       await run(block);
       for (const at of [amountMark(block, n), boardRow(block, n), rowsOf(block).nth(n)]) {
@@ -188,7 +188,7 @@ test("an undecided amount says why it is undecided, and lights no coin", async (
       }
     }
     await picture(agency).locator(".mo-mark.mo-agency").hover();
-    assert.equal(await read(agency), "“Reuters” is an international news agency. It writes $ for US dollars in stories from every country.");
+    assert.equal(await read(agency), "“Reuters” is an international news agency. It may use $ for US dollars even in a story about another country.");
   });
 });
 

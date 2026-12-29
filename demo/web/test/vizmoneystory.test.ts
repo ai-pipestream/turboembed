@@ -68,14 +68,14 @@ test("a story of a news agency, and the same with a home country", () => {
   assert.deepEqual(says(agency()).slice(1, 4), [
     "The text names Australia twice in two sentences, with “PERTH” and “Australia”. It names no other country. It says that it comes from “Reuters”, an international news agency.",
     "One amount says whose dollars it means: A$14.20.",
-    "$118 stays undecided, because agencies such as Reuters write $ for US dollars in stories from every country.",
+    "$118 stays undecided, because agencies such as Reuters may use $ for US dollars even in a story about another country.",
   ]);
   assert.deepEqual(says(agencyFrom("US")).slice(0, 3), ["By the sign alone, $118 is in US dollars.", "The request gives the United States as the home country.", "So $118 is in US dollars."]);
   assert.equal(stages(agencyFrom("US")), "signs home decided rate converted");
   // An agency that the page does not find in the text is still one.
   const unseen = { ...agency(), agencyAt: undefined };
   assert.match(says(unseen)[1], / The server takes it for a story of an international news agency\.$/);
-  assert.match(says(unseen)[3], /because international news agencies write \$ for US dollars/);
+  assert.match(says(unseen)[3], /because international news agencies may use \$ for US dollars/);
 });
 
 test("a text that does not say, its home country, and its date", () => {
@@ -152,7 +152,7 @@ test("every reason of the answer is said in words, and a missing one is not made
   for (const [said, want] of [
     [says(its("WORDS")), "the words beside the number do not make clear which currency it is"],
     [says(its("SAID_TWICE")), "the text seems to give one amount in two currencies and names only one of them"],
-    [says(its("AGENCY")), "international news agencies write $ for US dollars in stories from every country"],
+    [says(its("AGENCY")), "international news agencies may use $ for US dollars even in a story about another country"],
     [says(its("FOREIGN_DATELINE")), "the text starts with a city and its country, as papers do in stories for readers abroad"],
     [says(its("HOME_COUNTRY"), { home: "DE" }), "the money of Germany has another sign"],
     [says(its("NONE_WRITTEN")), "no dollar amount in the text says whose dollars it means"],
@@ -237,9 +237,9 @@ test("what is read of an amount, a name, a coin, the date, the agency and a rate
   assert.equal(read(doc, { name: 1 }), "“Queensland” counts for Australia, which the text names six times in four sentences.");
   assert.equal(read(doc, { coin: 1 }), "The $ of Australia is the Australian dollar. The text names the country six times in four sentences, and writes A$50,000.");
   assert.equal(read(doc, { coin: 0 }), "The $ of the United States is the US dollar. The text does not name the country.");
-  assert.equal(read(doc, { date: 0 }), "“January 27, 2011” is the first full date in the text. The server converts at the rate of that day.");
+  assert.equal(read(doc, { date: 0 }), "“January 27, 2011” is the first full date in the text. The server starts looking for a rate on that day.");
   assert.equal(read(doc, { rate: 0 }), "The exact rate of 27 January 2011 is 0.9906825568797400 US dollars for one Australian dollar. The picture rounds it to 0.9907.");
-  assert.equal(read(agency(), { agency: 0 }), "“Reuters” is an international news agency. It writes $ for US dollars in stories from every country.");
+  assert.equal(read(agency(), { agency: 0 }), "“Reuters” is an international news agency. It may use $ for US dollars even in a story about another country.");
   assert.equal(read(cafe(), { name: 0 }), "“Adelaide” counts for Australia, which the text names only here.");
   assert.equal(read(cafeAtHome(), { amount: 0 }), "$5 is in Australian dollars, because the request gives Australia as the home country. Without a date it is not converted.");
   assert.equal(read(cafeAtHome(), { coin: 1 }), "The $ of Australia is the Australian dollar. It is the home country that the request gives.");

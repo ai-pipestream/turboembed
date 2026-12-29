@@ -96,6 +96,7 @@ export function moneyPicture(doc: MoneyDoc, narrow: boolean): MoneyPicture {
 
   // The board.
   const value = (i: number): string => {
+    if (amounts[i].excluded) return "LEFT OUT";
     const { converted, currency } = amounts[i];
     return converted ? grouped(converted.value) : !currency ? OPEN : rates?.from === "none" ? "NO DATE" : "NO RATE";
   };

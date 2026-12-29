@@ -98,5 +98,5 @@ test("run money is registered, calls AnalyzeDocumentProgressive and reads a text
   assert.ok(recipe, "run money has no recipe");
   assert.equal(path(recipe.method), "/turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive");
   assert.equal(recipe.method.methodKind, "server_streaming");
-  assert.deepEqual(rows().find(([b]) => b === "run money"), ["run money", ["sample", "step", "target-currency", "home-country", "publication-date", "text"]]);
+  assert.deepEqual(rows().find(([b]) => b === "run money"), ["run money", ["convert-from", "sample", "step", "target-currency", "home-country", "publication-date", "text"]]);
 });

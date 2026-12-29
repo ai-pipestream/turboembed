@@ -26797,7 +26797,10 @@ function mount(block, recipe2, page2) {
       const select5 = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
       select5.value = p.now ?? p.options[0].value;
       chosen[p.key] = [select5.value];
-      select5.addEventListener("change", () => changed2(p.key, [select5.value]));
+      select5.addEventListener("change", () => {
+        changed2(p.key, [select5.value]);
+        p.onChoice?.(select5.value);
+      });
       picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select5));
     } else if (p.kind === "line") {
       if (!p.optional) lineKeys.push(p.key);
@@ -27842,7 +27845,7 @@ function because(doc2, [i]) {
     WORDS: () => "the words beside the number do not make clear which currency it is",
     // The server can take another price in brackets for the same amount: A$50 ($20 for children).
     SAID_TWICE: () => "the text seems to give one amount in two currencies and names only one of them",
-    AGENCY: () => `${doc2.agencyAt ? `agencies such as ${cut3(doc2.text, doc2.agencyAt)}` : "international news agencies"} write $ for US dollars in stories from every country`,
+    AGENCY: () => `${doc2.agencyAt ? `agencies such as ${cut3(doc2.text, doc2.agencyAt)}` : "international news agencies"} may use $ for US dollars even in a story about another country`,
     FOREIGN_DATELINE: () => "the text starts with a city and its country, as papers do in stories for readers abroad",
     HOME_COUNTRY: () => `the money of ${countryName(doc2.home)} has another sign`,
     NONE_WRITTEN: () => dollars ? "no dollar amount in the text says whose dollars it means" : "no amount with this sign says which currency it means",
@@ -27941,8 +27944,9 @@ function told(doc2) {
 var ratesOf = ({ amounts, rates }) => amounts.flatMap((a2, i) => a2.converted && a2.currency !== rates?.target && amounts.findIndex((b) => b.converted && b.currency === a2.currency) === i ? [{ source: a2.currency, rate: a2.converted.rate, day: a2.converted.day }] : []);
 function leaves2(doc2) {
   const says2 = (which, one3, many2) => which.length ? ` ${upper(amountsOf(doc2, which))} ${which.length === 1 ? `is not converted, because ${one3}` : `are not converted, because ${many2}`}.` : "";
-  const without2 = doc2.amounts.flatMap((a2, i) => a2.source !== "undecided" && !a2.converted ? [i] : []);
-  return says2(undecided(doc2), "its currency is not known", "their currencies are not known") + says2(without2, "the server has no rate for it on that day", "the server has no rate for them on that day");
+  const without2 = doc2.amounts.flatMap((a2, i) => a2.source !== "undecided" && !a2.excluded && !a2.converted ? [i] : []);
+  const excluded = doc2.amounts.flatMap((a2, i) => a2.excluded ? [i] : []);
+  return says2(excluded, "its evidence falls below the chosen level", "their evidence falls below the chosen level") + says2(undecided(doc2), "its currency is not known", "their currencies are not known") + says2(without2, "the server has no rate for it on that day", "the server has no rate for them on that day");
 }
 function convertsNothing(doc2, { from: from2, target }, date) {
   const { amounts } = doc2;
@@ -27950,6 +27954,11 @@ function convertsNothing(doc2, { from: from2, target }, date) {
   if (open3.length === amounts.length) {
     const unknown = `${open3.length === 1 ? `The currency of ${wordsAt(doc2, 0)} is not known` : "No amount has a known currency"}, so there is nothing to convert.`;
     return from2 === "none" ? `${unknown} The text has no date either, and the request gives none.` : `${date} ${unknown}`;
+  }
+  const eligible = amounts.filter((a2) => !a2.excluded && a2.currency);
+  if (!eligible.length) return "Nothing meets the chosen evidence level." + leaves2(doc2);
+  if (amounts.some((a2) => a2.excluded)) {
+    return from2 === "none" ? "The amounts that meet the chosen evidence level have no date." : date + leaves2(doc2);
   }
   const known3 = listed2(once3([...amounts.flatMap((a2) => a2.currency || []), target]).map(currencyMany));
   const why = from2 === "none" ? "The text has no date and the request gives none, so the server converts nothing. Today's rate would be wrong for an old text." : `${date} For ${known3} the server has no rate of that day or of the seven days before it, so it converts nothing.`;
@@ -28000,6 +28009,7 @@ function amountReads(doc2, i) {
 function becomes({ rates }, a2) {
   if (!rates) return "";
   if (a2.converted) return a2.currency === rates.target ? "" : ` At ${rateShown(a2.converted.rate)} it comes to ${grouped3(a2.converted.value)} ${currencyMany(rates.target)}.`;
+  if (a2.excluded) return " It falls below the chosen evidence level, so it is not converted.";
   if (a2.source === "undecided") return " So it is not converted.";
   return rates.from === "none" ? " Without a date it is not converted." : " The server has no rate for it on that day.";
 }
@@ -28028,8 +28038,8 @@ function reads3(doc2, at7) {
     return [`${quoted2(cut3(doc2.text, span5))} counts for ${countryName(country)}, which the text names ${counted3.sure === 1 ? "only here" : often2(counted3)}.`];
   }
   if ("coin" in at7) return [coinReads(doc2, coinsOf(doc2)[at7.coin])];
-  if ("agency" in at7) return [`${quoted2(cut3(doc2.text, doc2.agencyAt))} is an international news agency. It writes $ for US dollars in stories from every country.`];
-  if ("date" in at7) return [`${quoted2(cut3(doc2.text, doc2.dateAt))} is the first full date in the text. The server converts at the rate of that day.`];
+  if ("agency" in at7) return [`${quoted2(cut3(doc2.text, doc2.agencyAt))} is an international news agency. It may use $ for US dollars even in a story about another country.`];
+  if ("date" in at7) return [`${quoted2(cut3(doc2.text, doc2.dateAt))} is the first full date in the text. The server starts looking for a rate on that day.`];
   const { source: source2, rate, day } = ratesOf(doc2)[at7.rate];
   const target = doc2.rates.target;
   return [`The exact rate of ${dayShown(day)} is ${rate} ${currencyMany(target)} for one ${currencyOne(source2)}. The picture rounds it to ${rateShown(rate)}.`];
@@ -28085,10 +28095,48 @@ function notes(doc2) {
   const named11 = doc2.countries.filter((c) => c.sure > 0).map(({ country, sure, sentences: sentences3 }) => `${countryLabel(country)} ${sure} in ${count2(sentences3, "sentence")}`);
   const { rates } = doc2;
   return [
+    ...doc2.amounts.some((a2) => a2.excluded) ? [`Below the chosen evidence level: ${amountsOf(doc2, doc2.amounts.flatMap((a2, i) => a2.excluded ? [i] : []))}.`] : [],
     ...named11.length ? [`How often the text names a country: ${named11.join(", ")}.`] : [],
     ...byReason(doc2).filter(([i]) => doc2.amounts[i].why).map((open3) => reason(doc2, open3)),
     ...rates ? [...ratesOf(doc2).map(({ source: source2, rate, day }) => `Rate of ${dayShown(day)}: 1 ${source2} = ${rate} ${rates.target}.`), `The answer's counts: ${counts2(rates)}.`] : []
   ];
+}
+
+// demo/web/src/learn/destination.ts
+init_keep();
+var KEY = "lesson-convert-to";
+var BY_REGION = /* @__PURE__ */ new Map([
+  ["US", "USD"],
+  ["KR", "KRW"],
+  ["GB", "GBP"],
+  ["JP", "JPY"],
+  ["AU", "AUD"],
+  ["CA", "CAD"],
+  ["HK", "HKD"],
+  ["NZ", "NZD"],
+  ["SG", "SGD"]
+]);
+for (const country of "AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK".split(" ")) BY_REGION.set(country, "EUR");
+function suggestion(locale, saved, supported) {
+  if (saved && supported.includes(saved)) return `previous choice ${saved}`;
+  try {
+    const { region } = new Intl.Locale(locale);
+    const code2 = region && BY_REGION.get(region);
+    if (code2 && supported.includes(code2)) return `browser suggests ${code2}`;
+  } catch {
+  }
+  return "";
+}
+function destination(live, options2, now) {
+  const hint = live ? suggestion(navigator.language, recall(KEY), options2.map((o) => o.value)) : "";
+  return {
+    kind: "choice",
+    key: "target-currency",
+    label: hint ? `Convert to (${hint})` : "Convert to",
+    options: options2,
+    now,
+    onChoice: live ? (value) => remember(KEY, value) : void 0
+  };
 }
 
 // demo/web/src/learn/moneydoc.ts
@@ -28097,14 +28145,15 @@ init_esm2();
 init_turbo_analysis_pb();
 init_turbo_typed_annotations_pb();
 var STEPS5 = { sign: "turbo-numeric:money", document: "turbo-numeric:document-money", converted: "turbo-numeric:converted-money" };
-function moneyRequest(text, { step: step2, target, home, published }) {
+function moneyRequest(text, { step: step2, target, home, published, rule }) {
+  const leastSource = rule === "written" ? 1 /* WRITTEN */ : rule === "given" ? 3 /* GIVEN */ : 0 /* UNSPECIFIED */;
   return create(AnalyzePipelineRequestSchema, {
     docId: "lesson",
     text,
     // The server adds the steps that this one reads from.
     steps: [STEPS5[step2]],
     typedResult: { view: 0, offsets: 1 /* UTF16 */ },
-    ...step2 === "converted" ? { moneyConversion: { targetCurrency: target, roundToMinorUnit: true, publicationDate: published } } : {},
+    ...step2 === "converted" ? { moneyConversion: { leastSource, targetCurrency: target, roundToMinorUnit: true, publicationDate: published } } : {},
     ...home ? { moneyCurrency: { homeCountry: home } } : {}
   });
 }
@@ -28192,6 +28241,14 @@ function agencyIn(text) {
 function docOf2(ask3, text, plain5, full) {
   const { step: step2, home } = ask3;
   const base2 = { text, step: step2, home, amounts: amountsOf2(plain5, full, step2) };
+  if (step2 === "converted" && ask3.rule && ask3.rule !== "document") {
+    for (const a2 of base2.amounts) {
+      if (a2.source === "document" || ask3.rule === "written" && a2.source === "given") {
+        if (a2.converted) throw new Error("The server converted an amount below the requested evidence level.");
+        a2.excluded = true;
+      }
+    }
+  }
   if (!full) return { ...base2, names: [], countries: [], agency: false };
   const { countries, agency } = home ? { countries: [], agency: false } : evidenceOf(full);
   const agencyAt = agency ? agencyIn(text) : void 0;
@@ -28363,6 +28420,7 @@ function moneyPicture(doc2, narrow) {
   const more = doc2.step === "sign" ? el("p", { class: "mo-more", text: `and ${SAME_SIGN - SIX.length} more currencies with the sign $` }) : null;
   const purse = el("div", { class: "mo-purse" }, el("div", { class: "mo-coins", style: `--across: ${coins.length > SIX.length ? 4 : SIX.length}` }, coinEls.map((c) => c.root)), more);
   const value = (i) => {
+    if (amounts[i].excluded) return "LEFT OUT";
     const { converted, currency } = amounts[i];
     return converted ? grouped3(converted.value) : !currency ? OPEN2 : rates?.from === "none" ? "NO DATE" : "NO RATE";
   };
@@ -28627,7 +28685,8 @@ function askOf(settings) {
   const named11 = known2(settings, "step", Object.values(STEPS5), STEPS5.sign);
   const step2 = Object.keys(STEPS5).find((s2) => STEPS5[s2] === named11);
   const home = known2(settings, "home-country", HOMES, "none");
-  return { step: step2, target: known2(settings, "target-currency", TARGETS, "USD"), home: home === "none" ? "" : home, published: (settings.one("publication-date") ?? "").trim() };
+  const rule = known2(settings, "convert-from", ["document", "given", "written"], "document");
+  return { step: step2, rule, target: known2(settings, "target-currency", TARGETS, "USD"), home: home === "none" ? "" : home, published: (settings.one("publication-date") ?? "").trim() };
 }
 var asks = /* @__PURE__ */ new WeakMap();
 var signs = /* @__PURE__ */ new WeakMap();
@@ -28636,16 +28695,23 @@ var money = recipe({
   // The steps are sets of rules, so they need no model.
   off: () => "",
   ready: async (settings) => void (sampleFile(settings) && await loadSample(sampleFile(settings))),
-  picks(settings) {
-    const { step: step2, target } = askOf(settings);
+  picks(settings, ctx) {
+    const { step: step2, target, rule } = askOf(settings);
     const home = settings.one("home-country");
     const picks = [];
     if (!sampleFile(settings)) picks.push({ kind: "lines", key: "text", label: "The text", values: settings.all("text"), whole: true });
     if (step2 === "converted") {
-      picks.push({ kind: "choice", key: "target-currency", label: "Convert to", options: TARGETS.map((value) => ({ value, label: `${upper(currencyMany(value))} (${value})` })), now: target });
+      picks.push(destination(ctx.source?.kind === "live", TARGETS.map((value) => ({ value, label: `${upper(currencyMany(value))} (${value})` })), target));
       picks.push({ kind: "line", key: "publication-date", label: "Date of publication (may stay empty)", value: settings.one("publication-date") ?? "", optional: true });
     }
     if (home !== void 0) picks.push({ kind: "choice", key: "home-country", label: "Home country", options: HOMES.map((value) => ({ value, label: value === "none" ? "Not given" : countryLabel(value) })), now: home });
+    if (step2 === "converted") {
+      picks.push({ kind: "choice", key: "convert-from", label: "Evidence for conversion", now: rule, options: [
+        { value: "document", label: "Include document evidence" },
+        { value: "given", label: "Written or supplied" },
+        { value: "written", label: "Written only" }
+      ] });
+    }
     return picks;
   },
   request(settings) {
@@ -28719,7 +28785,7 @@ function figure13(doc2, credit) {
     { class: "mo-figure" },
     el("div", { class: "turbo-stage mo-ground" }, told2.says, view.root, told2.clock, told2.line),
     credit ? source(doc2, credit) : null,
-    rowEls.length ? el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each amount, the currency that the server gives it, and what decided that." }), tableBox, notes(doc2).map((text) => el("p", { class: "mo-note", text }))) : null
+    rowEls.length ? el("div", { class: "vt-tables" }, el("p", { class: "vt-caption", id: `${id}-t`, text: "Each amount and what decided its currency. Confidence ranks the evidence. It does not measure the chance of being right." }), tableBox, notes(doc2).map((text) => el("p", { class: "mo-note", text }))) : null
   );
 }
 

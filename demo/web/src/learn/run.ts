@@ -255,7 +255,10 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       const select = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
       select.value = p.now ?? p.options[0].value;
       chosen[p.key] = [select.value];
-      select.addEventListener("change", () => changed(p.key, [select.value]));
+      select.addEventListener("change", () => {
+        changed(p.key, [select.value]);
+        p.onChoice?.(select.value);
+      });
       picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select));
     } else if (p.kind === "line") {
       // One line, sent as typed; a box left blank is a setting not given, which an optional box allows.
