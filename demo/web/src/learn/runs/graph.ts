@@ -84,7 +84,7 @@ export const graph = recipe<AnalyzePipelineRequest, AnalyzeProgressiveEvent>({
     if (!s.lanes.length) throw new Error("The server's answer has no layer.");
     const save = made.get(request)?.one("save");
     // The bytes are kept for the blocks after this one, as a program writes the file its --save names.
-    if (save) keep(save, final.graph);
+    if (save) keep(save, final.graph, request.text);
     const button = save ? el("button", { type: "button", class: "sc-save", text: `Save ${save}` }) : null;
     button?.addEventListener("click", () => download(save!, [final.graph.slice()], "application/octet-stream"));
     box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: s.summary }), figure(s, button));

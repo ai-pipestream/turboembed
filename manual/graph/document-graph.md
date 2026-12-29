@@ -7,18 +7,11 @@ needs: task embed, profile default-v1
 
 # The document graph
 
-The earlier lessons asked the server about one thing at a time: the
-words of a text, its sentences, its chunks. In a real pipeline you want
-all of it together. You analyze a document once, store the result, and
-come back later for the parts you need. TurboEmbed has one object for
-that, the **document graph**. It holds the text and everything the
-server found in it, and you can save it to a file and load it again.
+What can you keep from one analysis of a document?
 
 You need a workbench with an embedding model loaded.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one. The box below retells the journey in Jules Verne's
-*Around the World in Eighty Days*. Each line of the box is one paragraph,
-and a line that starts with `#` is a heading. If a **Model** menu
+how to start one. If a **Model** menu
 appears, choose `potion-base-8M` to follow the numbers in this lesson.
 Click **Run**.
 
@@ -34,6 +27,17 @@ text: From Calcutta he sailed to Hong Kong and Yokohama. He crossed the Pacific 
 caption: A text of six paragraphs and the nine layers of annotations the server made of it, one row each under a ruler of bytes, so that annotations one above the other are at the same place in the text.
 image: figures/graph-score.webp
 ```
+
+The earlier lessons asked the server about one thing at a time: the
+words of a text, its sentences, its chunks. In a real pipeline you want
+all of it together. You analyze a document once, store the result, and
+come back later for the parts you need. TurboEmbed has one object for
+that, the **document graph**. It holds the text and everything the
+server found in it, and you can save it to a file and load it again.
+
+The box above retells the journey in Jules Verne's
+*Around the World in Eighty Days*. Each line of the box is one paragraph,
+and a line that starts with `#` is a heading.
 
 ## Nine layers over one text
 
@@ -104,6 +108,18 @@ sentences 5, 6 and 7. A vector has the number of its chunk as its
 vector a search would compare. In graph terms, the annotations are the
 nodes and these links are the edges.
 
+Two annotations can cover the very same words. Try this in the first
+box and click **Run** again:
+
+> Kevin Windsor of the University of Leeds left Windsor for Leeds.
+
+Click `turbo:entities` to see the seven annotations. The second
+*Windsor* has two marks, one above the other. Point at each, or walk
+the rows of the table with the arrow keys. One reading is a place
+and the other a person. Both have low scores. Keep both readings if
+you want to see what the program considered. Click **The lesson's own**
+and run it again to go back to the journey.
+
 Each layer also records where it came from, which is called its
 **provenance**: the step that wrote it, the model that step used and
 the layers it read. The chunks were made from the sentences, the
@@ -124,6 +140,10 @@ The line over the first picture says how many bytes your graph has.
 On the machine this lesson was written on it is 11,617. Yours may be a
 few bytes longer or shorter, for a reason that comes up below. Every
 other number on this page is the same on every machine.
+
+The browser keeps the graph in memory on this page. **Save journey.graph**
+downloads a copy. The next block uses the copy in memory, so there is
+no file to pick.
 
 The next block sends those bytes to `RoundTripDocumentGraph`. The
 server reads them, builds the document again, serializes it a second
@@ -280,6 +300,12 @@ seven:
 | `tsv` | `.tsv` | one line per word, separated by tabs |
 | `warc` | `.warc` | a WARC/1.1 web archive |
 
+For `brat`, save both `journey.ann` and `journey.txt` in the same
+folder. The annotations count Unicode code points from the start of
+that exact text. The blank line between paragraphs counts too. The
+[brat format](https://brat.nlplab.org/standoff.html) keeps the text
+separate so you can read it without the marks.
+
 The `tsv` file has a line of column names and then 71 lines, one for
 each word:
 
@@ -302,11 +328,19 @@ the graph, and this table has no column for them. Every format here
 leaves something out, because each was made for one use. Only the graph
 holds everything, so the graph is the file to keep.
 
+Try the sentence about Kevin Windsor again. The graph and the brat
+file keep both readings of the second *Windsor*. In the TSV file,
+that word has `O` because both scores fall below the cutoff of 0.80
+for this step. Even if both scored higher, the table has room for
+only one tag per word.
+
 ## Optional: run it from a terminal
 
 Each example on this page is also a Rust program. If you have Rust and
 Cargo, leave the local server running and open another terminal at the
-repository root.
+repository root. The first command replaces `journey.graph` if you
+already have a file of that name. Use a fresh name in all three
+commands if you want to keep it.
 
 ```sh
 cargo run -p turbo-manual-examples --example graph -- \

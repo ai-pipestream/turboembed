@@ -4,8 +4,8 @@
 //! file's media type, its size in bytes and in lines, and then the file
 //! itself as text.
 
-use turbo_client::proto::result::FormatDocumentRequest;
 use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
+use turbo_client::proto::result::{FormatDocumentRequest, OffsetMode};
 use turbo_manual_examples::{Answer, Settings, finish};
 
 /// The block's settings, as `manual/blocks.md` lists them.
@@ -24,8 +24,14 @@ pub async fn run(settings: &Settings) -> Answer {
     let name = settings.one("graph").ok_or("the block has no graph: give --graph FILE")?;
     let graph = read_graph(name)?;
     let format = settings.one("format").map(str::trim).unwrap_or(FORMAT);
-    let request =
-        FormatDocumentRequest { doc_id: "lesson".into(), graph, format_id: format.to_owned(), ..Default::default() };
+    let offsets = if format == "brat" { OffsetMode::CodePoint } else { OffsetMode::Utf8 };
+    let request = FormatDocumentRequest {
+        doc_id: "lesson".into(),
+        graph,
+        format_id: format.to_owned(),
+        offsets: offsets as i32,
+        ..Default::default()
+    };
     let mut client = AnalysisServiceClient::connect(settings.server()).await?;
     let answer = match client.format_document(request).await {
         Ok(answer) => answer.into_inner(),

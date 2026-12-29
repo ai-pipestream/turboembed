@@ -8715,7 +8715,7 @@ function address(text) {
   return el("a", { href: text, target: "_blank", rel: "noopener noreferrer", text });
 }
 function termsBlock(e, t, w, accepted) {
-  const sources = e.trainedOn.map((s2) => `${s2.name} (${s2.licence})`).join(", ");
+  const sources2 = e.trainedOn.map((s2) => `${s2.name} (${s2.licence})`).join(", ");
   const facts2 = el(
     "dl",
     {},
@@ -8724,7 +8724,7 @@ function termsBlock(e, t, w, accepted) {
     el("dt", { text: "Terms" }),
     el("dd", {}, address(t.text)),
     e.attribution ? [el("dt", { text: "Attribution" }), el("dd", { text: e.attribution })] : null,
-    sources ? [el("dt", { text: "Trained on" }), el("dd", { text: sources })] : null
+    sources2 ? [el("dt", { text: "Trained on" }), el("dd", { text: sources2 })] : null
   );
   const notice = el("p", { class: "muted", text: NOTICES[e.licenceClass] ?? "" });
   const body2 = [facts2, notice];
@@ -12691,10 +12691,10 @@ async function runSearch(ev) {
         topK: Math.max(1, parseInt(input("search-k").value, 10) || 10),
         rerankBundle: select2("search-rerank").value
       });
-      const sources = [];
+      const sources2 = [];
       const colour2 = (source2) => {
-        if (!sources.includes(source2)) sources.push(source2);
-        return `var(--m${sources.indexOf(source2) % 8})`;
+        if (!sources2.includes(source2)) sources2.push(source2);
+        return `var(--m${sources2.indexOf(source2) % 8})`;
       };
       const hits = r.hits.map((h, i) => {
         const a2 = h.attribution;
@@ -12714,7 +12714,7 @@ async function runSearch(ev) {
           rest2.length ? el("p", { class: "muted", text: `matched the whole passage: ${[...new Set(rest2)].join("; ")}` }) : null
         );
       });
-      const key4 = sources.length ? el("div", { class: "legend" }, el("span", { class: "muted", text: "matched by" }), sources.map((x) => el("span", { class: "swatch", style: `--mark: ${colour2(x)}` }, el("i", {}), ` ${x}`))) : null;
+      const key4 = sources2.length ? el("div", { class: "legend" }, el("span", { class: "muted", text: "matched by" }), sources2.map((x) => el("span", { class: "swatch", style: `--mark: ${colour2(x)}` }, el("i", {}), ` ${x}`))) : null;
       out.replaceChildren(
         el("p", { class: "muted", text: `${r.hits.length} hits in ${r.resolvedIndex}; query terms: ${r.analyzedQueryTerms.join(" ") || "none"}` }),
         key4 ?? "",
@@ -14995,7 +14995,7 @@ function lanesOf(input2) {
     const status3 = statusWords(fact.status);
     const typed2 = input2.typed.layers.filter((l) => l.id === fact.layer);
     const layer3 = typed2.find((l) => l.instance === fact.instance) ?? typed2[0];
-    const items = status3 ? [] : (layer3?.annotations ?? []).map((a2, i) => ({ i, start: a2.spans[0]?.start ?? 0, end: a2.spans[a2.spans.length - 1]?.end ?? 0, row: 0, value: a2.value, ...isDoubtful(fact.annotator, a2.probability) ? { lowScore: a2.probability } : {} }));
+    const items = status3 ? [] : (layer3?.annotations ?? []).map((a2, i) => ({ i, start: a2.spans[0]?.start ?? 0, end: a2.spans[a2.spans.length - 1]?.end ?? 0, row: 0, value: a2.value, ...kind === "entities" ? { score: a2.probability } : {}, ...isDoubtful(fact.annotator, a2.probability) ? { lowScore: a2.probability } : {} }));
     return { id: fact.layer, instance: fact.instance, kind, annotator: fact.annotator, version: fact.version, model: fact.model, count: fact.items, status: status3, reads: reads8.get(fact.layer) ?? [], rows: 1, items };
   });
   for (const lane2 of lanes) {
@@ -15003,6 +15003,14 @@ function lanesOf(input2) {
       const d = depths(lane2.items.map((it) => parentOf(it.value)));
       lane2.items.forEach((it, k) => it.row = d[k]);
       lane2.rows = Math.max(1, ...d.map((x) => x + 1));
+    } else if (lane2.kind === "entities") {
+      const ends2 = [];
+      for (const it of [...lane2.items].sort((a2, b) => a2.start - b.start || a2.i - b.i)) {
+        const free = ends2.findIndex((end2) => end2 <= it.start);
+        it.row = free < 0 ? ends2.length : free;
+        ends2[it.row] = it.end;
+      }
+      lane2.rows = Math.max(1, ends2.length);
     } else if (lane2.kind === "chunks") {
       const levels2 = [...new Set(lane2.items.map((it) => it.value.case === "chunk" ? it.value.value.level : 0))].sort((a2, b) => b - a2);
       lane2.items.forEach((it) => it.row = levels2.indexOf(it.value.case === "chunk" ? it.value.value.level : 0));
@@ -15102,8 +15110,8 @@ function framesOf(s2) {
   const index = new Map(s2.lanes.map((l, k) => [l.id, k]));
   const frames = [{ says: `The text as it was sent: ${grouped(s2.utf8.length)} bytes. Every layer is a list of annotations on these bytes.`, lanes: 0, adding: null, sources: [], fromText: false }];
   s2.lanes.forEach((lane2, k) => {
-    const sources = lane2.reads.map((r) => index.get(r)).filter((x) => x !== void 0 && x < k);
-    frames.push({ says: laneSays(lane2), lanes: k + 1, adding: k, sources, fromText: lane2.reads.includes("turbo:view") });
+    const sources2 = lane2.reads.map((r) => index.get(r)).filter((x) => x !== void 0 && x < k);
+    frames.push({ says: laneSays(lane2), lanes: k + 1, adding: k, sources: sources2, fromText: lane2.reads.includes("turbo:view") });
   });
   frames.push({ says: `${plural(s2.lanes.length, "layer", "layers")} over one text: ${plural(s2.total, "annotation", "annotations")}. ${IDLE}`, lanes: s2.lanes.length, adding: null, sources: [], fromText: false });
   return frames;
@@ -15262,7 +15270,8 @@ function itemReads(s2, r) {
       const head2 = `${v.case === "entity" ? "Entity" : "Subword"} ${r.i}, ${text}, ${bytesWords(it)}`;
       const toks = c.tokens.length && laneOf(s2, "tokens") >= 0 ? [`${numbered("token", "tokens", c.tokens)} (${quoted(s2, "tokens", c.tokens.filter((t) => s2.lanes[laneOf(s2, "tokens")].items[t]))})`] : [];
       const word = v.case === "subword" && !c.tokens.length ? ["in no word"] : [];
-      return head2 + tail([...toks, ...word, ...downWords(c)]);
+      const reading5 = v.case === "entity" && lane2.rows > 1 ? [`${v.value.kind}${it.score ? `, score ${it.score.toFixed(2)}` : ""}`] : [];
+      return head2 + tail([...reading5, ...toks, ...word, ...downWords(c)]);
     }
     case "token":
       return `Token ${r.i}, ${text}, ${bytesWords(it)}` + tail(downWords(c));
@@ -16165,9 +16174,13 @@ function spanOf(a2) {
 
 // demo/web/src/learn/desk.ts
 var held = /* @__PURE__ */ new Map();
+var sources = /* @__PURE__ */ new WeakMap();
+var sourceOf = (bytes4) => sources.get(bytes4);
 var watchers2 = /* @__PURE__ */ new Map();
-function keep(name, bytes4) {
-  held.set(name, bytes4.slice());
+function keep(name, bytes4, source2) {
+  const copy2 = bytes4.slice();
+  held.set(name, copy2);
+  if (source2 !== void 0) sources.set(copy2, source2);
   for (const told2 of [...watchers2.get(name) ?? []]) told2();
 }
 function kept3(name) {
@@ -19099,7 +19112,7 @@ function unitsOf(text) {
   }
   return (byte2) => at7.get(byte2) ?? units;
 }
-function sourceOf(edits2, at7) {
+function sourceOf2(edits2, at7) {
   let shift = 0;
   for (const { start: start4, end: end2, now } of edits2) if (at7 + shift >= start4) shift += end2 - start4 - now.length;
   return at7 + shift;
@@ -22357,6 +22370,7 @@ var embed2 = recipe({
 init_esm();
 init_dom();
 init_turbo_analysis_pb();
+init_turbo_typed_annotations_pb();
 
 // demo/web/src/learn/filecard.ts
 init_dom();
@@ -22379,7 +22393,7 @@ function fileTable(name, records) {
 }
 function fileText(name, text) {
   const lines2 = text.split("\n").map((l) => l.endsWith("\r") ? l.slice(0, -1) : l);
-  if (lines2.length > 1 && lines2[lines2.length - 1] === "") lines2.pop();
+  if (lines2[lines2.length - 1] === "") lines2.pop();
   const body2 = el(
     "div",
     { class: "fc-lines" },
@@ -22527,7 +22541,9 @@ function followFormats(name) {
 var named2 = /* @__PURE__ */ new WeakMap();
 function exportRequest(settings, ctx) {
   const graph2 = keptGraph(settings, ctx);
-  const request = create(FormatDocumentRequestSchema, { docId: "lesson", graph: graph2, formatId: formatOf(settings) });
+  const formatId = formatOf(settings);
+  const offsets2 = formatId === "brat" ? 2 /* CODE_POINT */ : 0 /* UTF8 */;
+  const request = create(FormatDocumentRequestSchema, { docId: "lesson", graph: graph2, formatId, offsets: offsets2 });
   named2.set(request, graphName(settings));
   return request;
 }
@@ -22559,11 +22575,16 @@ var exportRun = recipe({
     const text = textOf4(answer3.content);
     const descriptor = listed6?.find((f) => f.formatId === answer3.formatId);
     const fitting = listed6 && formatsFor(listed6, request.graph.length ? layersIn(request.graph) : null);
+    const source2 = answer3.formatId === "brat" ? sourceOf(request.graph) : void 0;
+    const txt = fileNameOf(graph2, "txt");
+    const saveText = source2 === void 0 ? null : el("button", { type: "button", class: "sc-save fc-source", text: `Save ${txt}` });
+    if (source2 !== void 0) saveText?.addEventListener("click", () => download(txt, [source2], "text/plain;charset=utf-8"));
     const drawn3 = el(
       "div",
       { class: "fc-run" },
       el("p", { class: "turbo-note fc-note", text: noteOf2(name, answer3.content.length, linesIn(text), answer3.mediaType) }),
       fileCard(answer3, name, text, tableOf2(answer3.formatId, text), descriptor?.binary ?? false),
+      saveText ? el("p", { class: "turbo-note" }, "Keep the annotations beside their original text. ", saveText) : null,
       fitting ? formatsTable(formatRows(fitting), answer3.formatId) : el("p", { class: "turbo-note", text: "The server did not list its formats." })
     );
     box6.replaceChildren(drawn3);
@@ -23432,11 +23453,11 @@ function scoreStage(s2) {
     }
     return null;
   };
-  const drawBend = (adding, sources, fromText) => {
+  const drawBend = (adding, sources2, fromText) => {
     bend.replaceChildren();
-    if (adding === null || !sources.length && !fromText) return;
+    if (adding === null || !sources2.length && !fromText) return;
     const mid = (k) => topIn(k, labelEls[k]) + Math.min(labelEls[k].offsetHeight, 22) / 2;
-    const ys = sources.map(mid);
+    const ys = sources2.map(mid);
     if (fromText) ys.unshift(rulerRow.offsetTop - lanesBox.offsetTop + rulerRow.offsetHeight / 2);
     const y1 = mid(adding);
     const top = Math.min(...ys);
@@ -23593,7 +23614,7 @@ var graph = recipe({
     const s2 = scoreOf(inputOf(final, request.text));
     if (!s2.lanes.length) throw new Error("The server's answer has no layer.");
     const save = made5.get(request)?.one("save");
-    if (save) keep(save, final.graph);
+    if (save) keep(save, final.graph, request.text);
     const button = save ? el("button", { type: "button", class: "sc-save", text: `Save ${save}` }) : null;
     button?.addEventListener("click", () => download(save, [final.graph.slice()], "application/octet-stream"));
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: s2.summary }), figure10(s2, button));
@@ -32409,7 +32430,7 @@ function docOf4(answer3, request) {
   const edits2 = editsOf(typed2, text);
   const places = found3.map(({ kind, tier: tier2, start: start4, end: end2, label }, i) => {
     const edit = edits2.find((e) => e.found.includes(i));
-    const words4 = label && { label: { start: sourceOf(edits2, label.start), end: sourceOf(edits2, label.end) } };
+    const words4 = label && { label: { start: sourceOf2(edits2, label.start), end: sourceOf2(edits2, label.end) } };
     return { kind, tier: tier2, start: edit?.start ?? start4, end: edit?.end ?? end2, ...words4 };
   });
   return { text, found: places, risk, masked: { mask, text: typed2.rawText || text, edits: edits2, risk: riskOf(typedOf(second)) } };

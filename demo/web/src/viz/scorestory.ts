@@ -56,6 +56,8 @@ export interface Item {
   shades?: number[];
   /** The score of a doubtful name (`isDoubtful` of entities.ts); no other item has it. */
   lowScore?: number;
+  /** The reported score, for distinguishing overlapping readings. */
+  score?: number;
 }
 
 export interface Lane {
@@ -190,7 +192,7 @@ function lanesOf(input: ScoreInput): Lane[] {
     const layer = typed.find((l) => l.instance === fact.instance) ?? typed[0];
     const items: Item[] = status
       ? []
-      : (layer?.annotations ?? []).map((a, i) => ({ i, start: a.spans[0]?.start ?? 0, end: a.spans[a.spans.length - 1]?.end ?? 0, row: 0, value: a.value, ...(isDoubtful(fact.annotator, a.probability) ? { lowScore: a.probability } : {}) }));
+      : (layer?.annotations ?? []).map((a, i) => ({ i, start: a.spans[0]?.start ?? 0, end: a.spans[a.spans.length - 1]?.end ?? 0, row: 0, value: a.value, ...(kind === "entities" ? { score: a.probability } : {}), ...(isDoubtful(fact.annotator, a.probability) ? { lowScore: a.probability } : {}) }));
     return { id: fact.layer, instance: fact.instance, kind, annotator: fact.annotator, version: fact.version, model: fact.model, count: fact.items, status, reads: reads.get(fact.layer) ?? [], rows: 1, items };
   });
   for (const lane of lanes) {
@@ -198,6 +200,16 @@ function lanesOf(input: ScoreInput): Lane[] {
       const d = depths(lane.items.map((it) => parentOf(it.value)));
       lane.items.forEach((it, k) => (it.row = d[k]));
       lane.rows = Math.max(1, ...d.map((x) => x + 1));
+    } else if (lane.kind === "entities") {
+      // Lay out half-open spans in start order without renumbering the
+      // annotations. Equal spans also need separate pointer targets.
+      const ends: number[] = [];
+      for (const it of [...lane.items].sort((a, b) => a.start - b.start || a.i - b.i)) {
+        const free = ends.findIndex((end) => end <= it.start);
+        it.row = free < 0 ? ends.length : free;
+        ends[it.row] = it.end;
+      }
+      lane.rows = Math.max(1, ends.length);
     } else if (lane.kind === "chunks") {
       // One sub-row per level, the parent on top.
       const levels = [...new Set(lane.items.map((it) => (it.value.case === "chunk" ? it.value.value.level : 0)))].sort((a, b) => b - a);
@@ -533,7 +545,8 @@ export function itemReads(s: Score, r: Ref): string {
       const head = `${v.case === "entity" ? "Entity" : "Subword"} ${r.i}, ${text}, ${bytesWords(it)}`;
       const toks = c.tokens.length && laneOf(s, "tokens") >= 0 ? [`${numbered("token", "tokens", c.tokens)} (${quoted(s, "tokens", c.tokens.filter((t) => s.lanes[laneOf(s, "tokens")].items[t]))})`] : [];
       const word = v.case === "subword" && !c.tokens.length ? ["in no word"] : [];
-      return head + tail([...toks, ...word, ...downWords(c)]);
+      const reading = v.case === "entity" && lane.rows > 1 ? [`${v.value.kind}${it.score ? `, score ${it.score.toFixed(2)}` : ""}`] : [];
+      return head + tail([...reading, ...toks, ...word, ...downWords(c)]);
     }
     case "token":
       return `Token ${r.i}, ${text}, ${bytesWords(it)}` + tail(downWords(c));
