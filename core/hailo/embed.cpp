@@ -680,15 +680,22 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         // after its channels stopped (HAILO_STREAM_ABORT) or refused before
         // transfer (HAILO_STREAM_NOT_ACTIVATED). Any other status, or no
         // callback, may leave a transfer live, so the buffers stay charged.
-        s.busy = true;
-        s.completion->store(HAILO_UNINITIALIZED);
-        std::function<void(const hailort::AsyncInferCompletionInfo &)> callback =
-            [frames = &model_->frames(), ticket = s.ticket, completion = s.completion,
-             with_device](const hailort::AsyncInferCompletionInfo &info) {
+        std::function<void(const hailort::AsyncInferCompletionInfo &)> callback;
+        try {
+            callback = [frames = &model_->frames(), ticket = s.ticket, completion = s.completion,
+                        with_device](const hailort::AsyncInferCompletionInfo &info) {
                 if (frame_released(info.status)) frames->complete(ticket);
                 completion->store(info.status);
                 --*with_device;
             };
+        } catch (...) {
+            // Allocating the callback failed before HailoRT saw the frame.
+            model_->frames().complete(s.ticket);
+            s.ticket = 0;
+            throw;
+        }
+        s.busy = true;
+        s.completion->store(HAILO_UNINITIALIZED);
         ++*with_device;
         auto job = cm.run_async(*s.bindings, std::move(callback));
         if (!job) {

@@ -119,18 +119,30 @@ pub(super) fn counts_above_twelve(c: &Ctx<'_>, i: usize) -> bool {
 /// horas de vida`).
 pub(super) fn counted_word(c: &Ctx<'_>, i: usize) -> bool {
     let word = word_at(c, i);
-    let hour = matches!(word, "hora" | "horas" | "hra" | "hras" | "hr" | "hrs" | "hs");
     let before_a_noun = matches!(
         word,
         "mejores" | "peores" | "mayores" | "menores" | "principales" | "grandes" | "nuevas" | "otras" | "restantes"
     );
-    before_a_noun
-        || matches!(word, "mañanas" | "mananas" | "tardes" | "madrugadas")
+    before_a_noun || word == "ultimas" || bare_count(c, i) || (hour_word(word) && super::counted_after(c, i))
+}
+
+fn hour_word(word: &str) -> bool {
+    matches!(word, "hora" | "horas" | "hra" | "hras" | "hr" | "hrs" | "hs")
+}
+
+/// Counts shared by digits and words. The hour rules need the whole
+/// phrase to decide "las 8 horas de Madrid" or a range ending in hours.
+/// "Ultimas" can be a verb in "a las tres ultimas tareas". For an
+/// adjective such as "mejores", the noun after it decides the reading.
+pub(super) fn bare_count(c: &Ctx<'_>, i: usize) -> bool {
+    let word = word_at(c, i);
+    if hour_word(word) || word == "ultimas" {
+        return false;
+    }
+    matches!(word, "mañanas" | "mananas" | "tardes" | "madrugadas")
         || (word.ends_with("as") && is_amount_unit_word(word))
-        || (hour && super::counted_after(c, i))
         || SPANISH_TIMES.lexicon().lookup(word).iter().any(|e| match e.dim {
-            UNIT => !hour,
-            SCALE => true,
+            UNIT | SCALE => true,
             ORD_WORD | REL_WORD => word.ends_with('s'),
             _ => false,
         })
