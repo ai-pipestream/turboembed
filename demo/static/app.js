@@ -7155,14 +7155,14 @@ function createClientStreamingFn(transport2, method) {
     const response = await transport2.stream(method, options2 === null || options2 === void 0 ? void 0 : options2.signal, options2 === null || options2 === void 0 ? void 0 : options2.timeoutMs, options2 === null || options2 === void 0 ? void 0 : options2.headers, request, options2 === null || options2 === void 0 ? void 0 : options2.contextValues);
     (_d = options2 === null || options2 === void 0 ? void 0 : options2.onHeader) === null || _d === void 0 ? void 0 : _d.call(options2, response.header);
     let singleMessage;
-    let count7 = 0;
+    let count8 = 0;
     try {
       for (var _f = true, _g = __asyncValues2(response.message), _h; _h = await _g.next(), _a = _h.done, !_a; _f = true) {
         _c = _h.value;
         _f = false;
         const message = _c;
         singleMessage = message;
-        count7++;
+        count8++;
       }
     } catch (e_1_1) {
       e_1 = { error: e_1_1 };
@@ -7176,7 +7176,7 @@ function createClientStreamingFn(transport2, method) {
     if (!singleMessage) {
       throw new ConnectError("protocol error: missing response message", Code.Unimplemented);
     }
-    if (count7 > 1) {
+    if (count8 > 1) {
       throw new ConnectError("protocol error: received extra messages for client streaming method", Code.Unimplemented);
     }
     (_e = options2 === null || options2 === void 0 ? void 0 : options2.onTrailer) === null || _e === void 0 ? void 0 : _e.call(options2, response.trailer);
@@ -10707,15 +10707,15 @@ function spread(chunks) {
   for (const c of chunks) for (const t of new Set(c.map((x) => x.term))) seen2.set(t, (seen2.get(t) ?? 0) + 1);
   return seen2;
 }
-function telling(here, there, listedIn, count7) {
-  const rare = count7 > 1 ? Math.log(count7 / Math.max(1, listedIn)) : 1;
+function telling(here, there, listedIn, count8) {
+  const rare = count8 > 1 ? Math.log(count8 / Math.max(1, listedIn)) : 1;
   return here * Math.log(here / there) * rare;
 }
-function distinctive(chunk, chunkTotal, doc2, docTotal, k, listed12 = /* @__PURE__ */ new Map(), count7 = 1) {
+function distinctive(chunk, chunkTotal, doc2, docTotal, k, listed12 = /* @__PURE__ */ new Map(), count8 = 1) {
   if (!chunk.length || chunkTotal <= 0 || docTotal <= 0) return [];
   const shares = new Map(doc2.map((t) => [t.term, t.weight / docTotal]));
   const floor = doc2.length ? Math.min(...doc2.map((t) => t.weight / docTotal)) : 1;
-  return chunk.map((t) => ({ term: t.term, score: telling(t.weight / chunkTotal, shares.get(t.term) ?? floor, listed12.get(t.term) ?? 1, count7) })).filter((t) => t.score > 0).sort((a2, b) => b.score - a2.score || (a2.term < b.term ? -1 : 1)).slice(0, k).map((t) => t.term);
+  return chunk.map((t) => ({ term: t.term, score: telling(t.weight / chunkTotal, shares.get(t.term) ?? floor, listed12.get(t.term) ?? 1, count8) })).filter((t) => t.score > 0).sort((a2, b) => b.score - a2.score || (a2.term < b.term ? -1 : 1)).slice(0, k).map((t) => t.term);
 }
 function riverTerms(doc2, docTotal, chunks, k, uneven) {
   let picked2;
@@ -10800,8 +10800,8 @@ function figure(w, h, label) {
 function n(v) {
   return String(Math.round(v * 100) / 100);
 }
-function ordered(i, count7) {
-  const share5 = count7 > 1 ? Math.round(100 * i / (count7 - 1)) : 50;
+function ordered(i, count8) {
+  const share5 = count8 > 1 ? Math.round(100 * i / (count8 - 1)) : 50;
   return `color-mix(in oklab, var(--seq-from), var(--seq-to) ${share5}%)`;
 }
 
@@ -11159,9 +11159,9 @@ function matches(e, kind, text) {
   return words(text).every((w) => hay.includes(w));
 }
 function kinds(entries) {
-  const count7 = /* @__PURE__ */ new Map();
-  for (const e of entries) count7.set(e.kind, (count7.get(e.kind) ?? 0) + 1);
-  return [...count7];
+  const count8 = /* @__PURE__ */ new Map();
+  for (const e of entries) count8.set(e.kind, (count8.get(e.kind) ?? 0) + 1);
+  return [...count8];
 }
 
 // demo/web/src/tabs/models.ts
@@ -11421,7 +11421,7 @@ function catalogTable(entries, w) {
   if (!entries.length) return el("p", { class: "muted", text: "The catalog lists nothing." });
   const rows6 = entries.map((e) => entryRow(e, w));
   const list7 = el("div", { class: "catalog" }, rows6);
-  const count7 = el("span", { class: "muted", id: "models-count", role: "status" });
+  const count8 = el("span", { class: "muted", id: "models-count", role: "status" });
   const box6 = el("input", { id: "models-filter", type: "search", placeholder: "filter by name, purpose, kind, language or licence", autocomplete: "off", "aria-label": "Filter the catalog" });
   box6.value = filterText;
   if (filterKind && !entries.some((e) => e.kind === filterKind)) filterKind = "";
@@ -11445,7 +11445,7 @@ function catalogTable(entries, w) {
       chip.classList.toggle("on", k === filterKind);
       chip.setAttribute("aria-pressed", String(k === filterKind));
     }
-    count7.textContent = shown4 === entries.length ? `${entries.length} entries` : `${shown4} of ${entries.length} entries`;
+    count8.textContent = shown4 === entries.length ? `${entries.length} entries` : `${shown4} of ${entries.length} entries`;
     list7.hidden = shown4 === 0;
     none.hidden = shown4 !== 0;
   }
@@ -11454,7 +11454,7 @@ function catalogTable(entries, w) {
     apply2();
   });
   apply2();
-  return el("div", {}, el("div", { class: "row filter" }, box6, count7), el("div", { class: "chips" }, chips3.map(([, c]) => c)), list7, none);
+  return el("div", {}, el("div", { class: "row filter" }, box6, count8), el("div", { class: "chips" }, chips3.map(([, c]) => c)), list7, none);
 }
 function saveButtons(e, w) {
   if (!w.user || e.missingTerms.length > 0) return null;
@@ -11810,6 +11810,50 @@ function follow(box6, link2) {
   });
 }
 
+// demo/web/src/learn/pointing.ts
+var last3 = /* @__PURE__ */ new Map();
+var latest2 = "";
+if (typeof document !== "undefined") {
+  const note6 = (e) => {
+    last3.set(e.pointerType, [e.clientX, e.clientY]);
+    latest2 = e.pointerType;
+  };
+  document.addEventListener("pointermove", note6, true);
+  document.addEventListener("pointerdown", note6, true);
+}
+function resting(at7, x, y) {
+  return at7 !== void 0 && at7[0] === x && at7[1] === y;
+}
+var rests = (e) => resting(last3.get(e.pointerType), e.clientX, e.clientY);
+var lastPlace = () => last3.get(latest2);
+var byFinger = () => latest2 === "touch";
+var stray = (e) => e.pointerType === "touch" || latest2 === "touch" && rests(e);
+var taps = 0;
+var tapsRead = () => taps;
+function onTap(part6, read) {
+  let press2 = null;
+  part6.addEventListener("pointerdown", (e) => void (press2 = e.pointerType === "mouse" ? null : e));
+  part6.addEventListener("pointercancel", () => void (press2 = null));
+  part6.addEventListener("click", () => {
+    const tap = press2;
+    press2 = null;
+    if (!tap) return;
+    taps++;
+    read(tap);
+  });
+}
+function listen(part6, over, read, leave, tap) {
+  part6.addEventListener(over, (e) => stray(e) || read(e));
+  part6.addEventListener("pointerleave", (e) => stray(e) || leave());
+  if (tap) onTap(part6, tap);
+}
+function pointAt(part6, read, leave, tap = read) {
+  listen(part6, "pointerenter", read, leave, tap);
+}
+function pointIn(area, read, leave, tap = read) {
+  listen(area, "pointermove", read, leave, tap);
+}
+
 // demo/web/src/learn/figures/matrix.ts
 init_dom();
 var SIDE = 520;
@@ -11877,11 +11921,13 @@ function similarityMatrix(m, link2) {
   };
   const plot = el("div", { class: "plot", tabindex: "0", role: "application", "aria-label": "Similarity matrix: the arrow keys move from cell to cell", style: `width: ${side}px` }, canvas);
   plot.append(over);
-  plot.addEventListener("mousemove", (e) => {
+  const point2 = (e) => {
     const box6 = plot.getBoundingClientRect();
     const to2 = (v, size2) => Math.min(n3 - 1, Math.max(0, Math.floor(v / size2 * n3)));
     show4(to2(e.clientY - box6.top, box6.height), to2(e.clientX - box6.left, box6.width));
-  });
+  };
+  plot.addEventListener("mousemove", point2);
+  onTap(plot, point2);
   plot.addEventListener("mouseleave", leave);
   plot.addEventListener("blur", leave);
   plot.addEventListener("keydown", (e) => {
@@ -11973,18 +12019,23 @@ function meaningMap(m, link2) {
     const label = `${p.i + 1}${few && names3.length ? ` \xB7 ${names3.slice(0, 2).join(", ")}` : ""}`;
     const cos = near[p.i];
     const warm = cos === void 0 ? 0 : share(cos, lo, hi);
+    const hit = m.indexed ? Math.min(18, ...placed2.filter((q2) => q2.i !== p.i).map((q2) => {
+      const [u, v] = at7.get(q2.i);
+      return Math.hypot(x - u, y - v) / 2;
+    })) : 18;
     const g = s(
       "g",
       { class: "dot", tabindex: 0, role: "button", "aria-label": `Chunk ${p.i + 1} of ${m.chunks.length}${names3.length ? `: ${names3.join(", ")}` : ""}${cos === void 0 ? "" : `, cosine to the query ${cos.toFixed(3)}`}` },
       // A target larger than the mark.
-      s("circle", { cx: n(x), cy: n(y), r: 18, class: "hit" }),
+      s("circle", { cx: n(x), cy: n(y), r: n(hit), class: "hit" }),
       // The glow: wider and stronger the closer the chunk is to the query.
       cos === void 0 ? null : s("circle", { cx: n(x), cy: n(y), r: n(r + 3 + 9 * warm), class: "glow", "fill-opacity": n(0.12 + 0.6 * warm) }),
-      s("circle", { cx: n(x), cy: n(y), r: n(r), class: "mark", style: `fill: ${ordered(p.i, m.chunks.length)}` }),
-      s("text", { x: n(x + (left ? -r - 5 : r + 5)), y: n(y + 4), class: "label", "text-anchor": left ? "end" : "start" }, label)
+      s("circle", { cx: n(x), cy: n(y), r: n(Math.min(r, Math.max(2, hit * 0.85))), class: "mark", style: `fill: ${ordered(p.i, m.chunks.length)}` }),
+      m.indexed && placed2.length > 6 ? null : s("text", { x: n(x + (left ? -r - 5 : r + 5)), y: n(y + 4), class: "label", "text-anchor": left ? "end" : "start" }, label)
     );
     const point2 = () => link2.chunk(p.i);
     g.addEventListener("mouseenter", point2);
+    if (m.indexed) g.addEventListener("click", point2);
     g.addEventListener("focus", point2);
     g.addEventListener("mouseleave", () => link2.chunk(null));
     g.addEventListener("blur", () => link2.chunk(null));
@@ -12011,7 +12062,7 @@ function meaningMap(m, link2) {
     const c = m.chunks[f.chunk];
     const cos = m.toNext(f.chunk);
     const names3 = m.terms(f.chunk);
-    info.textContent = `Chunk ${f.chunk + 1} of ${m.chunks.length}, characters ${c.start} to ${c.end}${names3.length ? `, told apart by ${names3.join(", ")}` : ""}${cos === void 0 ? "" : `, cosine to the next ${cos.toFixed(3)}`}${near[f.chunk] === void 0 ? "" : `, cosine to the query ${near[f.chunk].toFixed(3)}`}: ${short(m.text.slice(c.start, c.end), 140)}`;
+    info.textContent = `Chunk ${f.chunk + 1} of ${m.chunks.length}, UTF-16 [${c.start}, ${c.end})${names3.length ? `, told apart by ${names3.join(", ")}` : ""}${cos === void 0 ? "" : `, cosine to the next ${cos.toFixed(3)}`}${near[f.chunk] === void 0 ? "" : `, cosine to the query ${near[f.chunk].toFixed(3)}`}: ${short(m.text.slice(c.start, c.end), 140)}`;
   });
   const others = m.units.length - m.chunks.length;
   const legend2 = el(
@@ -13920,8 +13971,8 @@ function angleAt(x, y) {
   return wrap(Math.atan2(y, x) * 180 / Math.PI);
 }
 function together2(n3) {
-  const count7 = Math.max(1, n3);
-  return Array.from({ length: count7 }, (_, i) => 70 + 40 * (i + 0.5) / count7);
+  const count8 = Math.max(1, n3);
+  return Array.from({ length: count8 }, (_, i) => 70 + 40 * (i + 0.5) / count8);
 }
 function around(n3) {
   return Array.from({ length: Math.max(1, n3) }, (_, i) => wrap(90 + 360 * i / Math.max(1, n3)));
@@ -14251,10 +14302,10 @@ function mix2(from2, to2, t) {
     turning
   };
 }
-function inTurn(count7, from2 = 0, to2 = 1) {
-  if (count7 < 1) return [];
-  const each3 = (to2 - from2) / (1 + (count7 - 1) * 0.5);
-  return Array.from({ length: count7 }, (_, i) => [from2 + i * each3 * 0.5, from2 + i * each3 * 0.5 + each3]);
+function inTurn(count8, from2 = 0, to2 = 1) {
+  if (count8 < 1) return [];
+  const each3 = (to2 - from2) / (1 + (count8 - 1) * 0.5);
+  return Array.from({ length: count8 }, (_, i) => [from2 + i * each3 * 0.5, from2 + i * each3 * 0.5 + each3]);
 }
 
 // demo/web/src/learn/tween.ts
@@ -15099,10 +15150,10 @@ function madeFrom(lane2) {
 }
 function laneSays(lane2) {
   const what = whatItemIs(lane2);
-  const count7 = plural(lane2.count, "annotation", "annotations");
+  const count8 = plural(lane2.count, "annotation", "annotations");
   const places = what === "a name" ? placesIn2(lane2) : 0;
   const some3 = places ? `, ${grouped(places)} of them read as ${places === 1 ? "a place" : "places"}` : "";
-  const items = !what ? `${count7}.` : lane2.count === 1 ? `${count7}, ${what}.` : `${count7}, each ${what}${some3}.`;
+  const items = !what ? `${count8}.` : lane2.count === 1 ? `${count8}, ${what}.` : `${count8}, each ${what}${some3}.`;
   const first3 = lane2.status ? `The step ${lane2.annotator} did not write the layer ${lane2.id}: its status is ${lane2.status}, and its row is empty.` : `The step ${lane2.annotator} wrote the layer ${lane2.id}: ${items}`;
   return lane2.reads.length ? `${first3} It was made from ${madeFrom(lane2)}.` : first3;
 }
@@ -16220,13 +16271,13 @@ var wordsOf2 = (sentence5) => sentence5.split(/\s+/).filter(Boolean);
 function fresh(sentence5, before2) {
   const had = /* @__PURE__ */ new Map();
   for (const word of wordsOf2(before2)) had.set(word, (had.get(word) ?? 0) + 1);
-  let count7 = 0;
+  let count8 = 0;
   for (const word of wordsOf2(sentence5)) {
     const left = had.get(word) ?? 0;
     if (left > 0) had.set(word, left - 1);
-    else count7 += 1;
+    else count8 += 1;
   }
-  return count7;
+  return count8;
 }
 function readingTimes(sentences3, present, move2, opening3 = move2) {
   return sentences3.map((sentence5, k) => Math.max(present, (k > 0 ? move2 : opening3) + MS_PER_WORD * fresh(sentence5, k > 0 ? sentences3[k - 1] : "")));
@@ -16277,50 +16328,6 @@ function clock(frames, draw2, options2 = {}) {
   return root;
 }
 
-// demo/web/src/learn/pointing.ts
-var last3 = /* @__PURE__ */ new Map();
-var latest2 = "";
-if (typeof document !== "undefined") {
-  const note6 = (e) => {
-    last3.set(e.pointerType, [e.clientX, e.clientY]);
-    latest2 = e.pointerType;
-  };
-  document.addEventListener("pointermove", note6, true);
-  document.addEventListener("pointerdown", note6, true);
-}
-function resting(at7, x, y) {
-  return at7 !== void 0 && at7[0] === x && at7[1] === y;
-}
-var rests = (e) => resting(last3.get(e.pointerType), e.clientX, e.clientY);
-var lastPlace = () => last3.get(latest2);
-var byFinger = () => latest2 === "touch";
-var stray = (e) => e.pointerType === "touch" || latest2 === "touch" && rests(e);
-var taps = 0;
-var tapsRead = () => taps;
-function onTap(part6, read) {
-  let press2 = null;
-  part6.addEventListener("pointerdown", (e) => void (press2 = e.pointerType === "mouse" ? null : e));
-  part6.addEventListener("pointercancel", () => void (press2 = null));
-  part6.addEventListener("click", () => {
-    const tap = press2;
-    press2 = null;
-    if (!tap) return;
-    taps++;
-    read(tap);
-  });
-}
-function listen(part6, over, read, leave, tap) {
-  part6.addEventListener(over, (e) => stray(e) || read(e));
-  part6.addEventListener("pointerleave", (e) => stray(e) || leave());
-  if (tap) onTap(part6, tap);
-}
-function pointAt(part6, read, leave, tap = read) {
-  listen(part6, "pointerenter", read, leave, tap);
-}
-function pointIn(area, read, leave, tap = read) {
-  listen(area, "pointermove", read, leave, tap);
-}
-
 // demo/web/src/learn/rowwalk.ts
 var walking = null;
 var walkedRow = () => walking?.row();
@@ -16333,18 +16340,18 @@ if (typeof document !== "undefined") {
   document.addEventListener("pointerenter", scrolled, true);
   document.addEventListener("pointerleave", scrolled, true);
 }
-function walkKey(count7, at7, key4) {
+function walkKey(count8, at7, key4) {
   if (key4 === "Escape") return at7 === null ? void 0 : null;
-  if (count7 <= 0) return void 0;
+  if (count8 <= 0) return void 0;
   switch (key4) {
     case "ArrowDown":
-      return at7 === null ? 0 : Math.min(count7 - 1, at7 + 1);
+      return at7 === null ? 0 : Math.min(count8 - 1, at7 + 1);
     case "ArrowUp":
       return at7 === null ? 0 : Math.max(0, at7 - 1);
     case "Home":
       return 0;
     case "End":
-      return count7 - 1;
+      return count8 - 1;
     default:
       return void 0;
   }
@@ -19424,8 +19431,8 @@ function otherOf(p) {
   if (p.case === "entity") return ["entity", p.value.canonicalName ?? p.value.entityType];
   return ["unknown", ""];
 }
-function summaryOf(count7, freeText) {
-  const head2 = count7 === 0 ? "No filter." : count7 === 1 ? "1 filter." : `${count7} filters.`;
+function summaryOf(count8, freeText) {
+  const head2 = count8 === 0 ? "No filter." : count8 === 1 ? "1 filter." : `${count8} filters.`;
   return `${head2} ${freeText ? `Free text: ${freeText}` : "No free text."}`;
 }
 var rowOf2 = (f) => [String(f.n), `${f.span[0]}..${f.span[1]}`, f.surface, f.comparison, f.kindName, f.shownValue, f.from, f.until];
@@ -20174,9 +20181,9 @@ function sum2(a2, b, groups4 = 8) {
   const order = products.map((_, i) => i).sort((i, j) => products[j] - products[i] || i - j);
   return { a: a2, b, products, cosine: cosine3, positive, negative, groups: grouped2(products, groups4), order, half: halfOf(products, order, cosine3) };
 }
-function grouped2(products, count7) {
+function grouped2(products, count8) {
   const d = products.length;
-  const n3 = Math.max(1, Math.min(Math.floor(count7), d));
+  const n3 = Math.max(1, Math.min(Math.floor(count8), d));
   const size2 = Math.floor(d / n3);
   const out = [];
   let total = 0;
@@ -20858,12 +20865,12 @@ function tapeStage(s2, reduced) {
     }
   };
   sentHolder.addEventListener("keydown", (e) => {
-    const count7 = t.pieces.length;
+    const count8 = t.pieces.length;
     let next;
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = walked === null ? 0 : Math.min(count7 - 1, walked + 1);
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = walked === null ? 0 : Math.min(count8 - 1, walked + 1);
     else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = walked === null ? 0 : Math.max(0, walked - 1);
     else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = count7 - 1;
+    else if (e.key === "End") next = count8 - 1;
     else if (e.key === "Escape") next = walked === null && held2 === null ? void 0 : null;
     if (next === void 0) return;
     e.preventDefault();
@@ -21297,10 +21304,10 @@ var cosine2 = recipe({
 });
 function topsCaption(largest, lowest) {
   const words4 = ["no", "one", "two", "three", "four", "five"];
-  const count7 = (k, one3, many2) => k === 1 ? one3 : `The ${words4[k] ?? k} ${many2}`;
-  if (largest && lowest) return `${count7(largest, "The largest product", "largest products")} and ${count7(lowest, "the most negative", "most negative").replace(/^The/, "the")}.`;
-  if (largest) return `${count7(largest, "The largest product", "largest products")}. No product is negative.`;
-  if (lowest) return `${count7(lowest, "The most negative product", "most negative products")}. No product is positive.`;
+  const count8 = (k, one3, many2) => k === 1 ? one3 : `The ${words4[k] ?? k} ${many2}`;
+  if (largest && lowest) return `${count8(largest, "The largest product", "largest products")} and ${count8(lowest, "the most negative", "most negative").replace(/^The/, "the")}.`;
+  if (largest) return `${count8(largest, "The largest product", "largest products")}. No product is negative.`;
+  if (lowest) return `${count8(lowest, "The most negative product", "most negative products")}. No product is positive.`;
   return "Every product is 0.";
 }
 var bar4 = (cls) => el("i", { class: `turbo-swatch bar ${cls}` });
@@ -22070,10 +22077,10 @@ var cuts = recipe({
     const best2 = solve(doc2.units, budget);
     const covered3 = doc2.parents <= 1 && agrees(best2, doc2.chunks);
     const on = where(ctx.served, request.model);
-    const count7 = (k, one3, many2) => `${k} ${k === 1 ? one3 : many2}`;
+    const count8 = (k, one3, many2) => `${k} ${k === 1 ? one3 : many2}`;
     const note6 = el("p", {
       class: "turbo-note turbo-where",
-      text: `${request.model} answered${on ? ` on ${on}` : ""}: ${count7(doc2.sentences.length, "sentence", "sentences")}, ${count7(tokensOf(doc2), "token", "tokens")}, ${count7(doc2.chunks.length, "chunk", "chunks")} at a budget of ${max}.`
+      text: `${request.model} answered${on ? ` on ${on}` : ""}: ${count8(doc2.sentences.length, "sentence", "sentences")}, ${count8(tokensOf(doc2), "token", "tokens")}, ${count8(doc2.chunks.length, "chunk", "chunks")} at a budget of ${max}.`
     });
     box6.replaceChildren(note6, figure8(box6, doc2, budget, covered3, request, ctx));
   }
@@ -22331,8 +22338,8 @@ function model3(settings, ctx) {
   return settings.one("model") ?? models6(ctx.served)[0] ?? "";
 }
 function matched(texts3, vectors) {
-  const count7 = (n3, what) => `${n3} ${what}${n3 === 1 ? "" : "s"}`;
-  if (vectors.length !== texts3.length) throw new Error(`the answer holds ${count7(vectors.length, "vector")} for ${count7(texts3.length, "text")}`);
+  const count8 = (n3, what) => `${n3} ${what}${n3 === 1 ? "" : "s"}`;
+  if (vectors.length !== texts3.length) throw new Error(`the answer holds ${count8(vectors.length, "vector")} for ${count8(texts3.length, "text")}`);
 }
 var embed2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
@@ -22819,13 +22826,13 @@ function calendarStage(s2, reduced) {
     tell(k, line2);
   };
   queryBox.addEventListener("keydown", (e) => {
-    const count7 = s2.filters.length;
-    if (!count7) return;
+    const count8 = s2.filters.length;
+    if (!count8) return;
     let next;
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = lit === null ? 0 : Math.min(count7 - 1, lit + 1);
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = lit === null ? 0 : Math.min(count8 - 1, lit + 1);
     else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = lit === null ? 0 : Math.max(0, lit - 1);
     else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = count7 - 1;
+    else if (e.key === "End") next = count8 - 1;
     else if (e.key === "Escape") next = lit === null ? void 0 : null;
     if (next === void 0) return;
     e.preventDefault();
@@ -25078,13 +25085,13 @@ function rowsOf4(found3) {
 var NAMED2 = 5;
 function rowSays2(found3) {
   const names3 = [...new Set(found3.marks.filter((m) => m.kind === "place").map((m) => m.written))];
-  const count7 = (kind) => found3.marks.filter((m) => m.kind === kind).length;
+  const count8 = (kind) => found3.marks.filter((m) => m.kind === kind).length;
   const shown4 = names3.length > NAMED2 ? [...names3.slice(0, NAMED2), `${names3.length - NAMED2} more`] : names3;
   return [
     `The rules find ${counted(found3.sentences.length, "sentence")}.`,
     names3.length ? `The list of cities has ${listed3(shown4)}.` : "The list of cities has no place in this sample.",
-    `The rules read ${count7("date") ? counted(count7("date"), "date") : "no date"}.`,
-    `The rules read ${count7("money") ? counted(count7("money"), "amount of money", "amounts of money") : "no amount of money"}.`
+    `The rules read ${count8("date") ? counted(count8("date"), "date") : "no date"}.`,
+    `The rules read ${count8("money") ? counted(count8("money"), "amount of money", "amounts of money") : "no amount of money"}.`
   ];
 }
 function markReads2(found3, mark2) {
@@ -27071,7 +27078,7 @@ function drawModels(box6, read, ctx) {
     const now = view(counting2.c).now;
     if (now.textContent !== text) now.replaceChildren(...whole3(text));
   };
-  const count7 = (c, text) => {
+  const count8 = (c, text) => {
     counting2 = { c, t0: performance.now(), line: text };
     tick2();
     timer ??= setInterval(tick2, TICK_MS);
@@ -27192,7 +27199,7 @@ function drawModels(box6, read, ctx) {
     let bytes4 = 0n;
     const moved = () => {
       drawBars(c, bars, about.verified);
-      count7(c, (ms2) => filesLine(bars, e.files, ms2));
+      count8(c, (ms2) => filesLine(bars, e.files, ms2));
     };
     moved();
     try {
@@ -27289,7 +27296,7 @@ function drawModels(box6, read, ctx) {
     }
     c.doing = { kind: "trying" };
     v.result.replaceChildren();
-    count7(c, (ms2) => tryingLine(ms2, first3));
+    count8(c, (ms2) => tryingLine(ms2, first3));
     say3(says.trying(title(c)));
     refresh3(c);
     let ended;
@@ -27342,7 +27349,7 @@ function drawModels(box6, read, ctx) {
         return refresh3(c);
       }
       c.doing = { kind: "loading" };
-      count7(c, loadingLine);
+      count8(c, loadingLine);
       say3(says.loading(title(c), c.model.name));
       refresh3(c);
       await load3(c);
@@ -28112,9 +28119,9 @@ function moneyPicture(doc2, narrow) {
   const coinEls = coins.map((country, k) => {
     const face = el("b", { class: "mo-face", text: dollarOf(country) ? "$" : country });
     const disc = el("span", { class: "mo-disc" }, face);
-    const count7 = el("i", { class: "mo-count" });
-    const root2 = el("div", { class: `mo-coin${dollarOf(country) ? "" : " mo-other"}`, "data-coin": String(k) }, el("span", { class: "mo-top" }, disc, count7), el("span", { class: "mo-land", text: countryLabel(country) }));
-    return { country, root: root2, disc, face, count: count7 };
+    const count8 = el("i", { class: "mo-count" });
+    const root2 = el("div", { class: `mo-coin${dollarOf(country) ? "" : " mo-other"}`, "data-coin": String(k) }, el("span", { class: "mo-top" }, disc, count8), el("span", { class: "mo-land", text: countryLabel(country) }));
+    return { country, root: root2, disc, face, count: count8 };
   });
   const more = doc2.step === "sign" ? el("p", { class: "mo-more", text: `and ${SAME_SIGN - SIX.length} more currencies with the sign $` }) : null;
   const purse = el("div", { class: "mo-purse" }, el("div", { class: "mo-coins", style: `--across: ${coins.length > SIX.length ? 4 : SIX.length}` }, coinEls.map((c) => c.root)), more);
@@ -28184,15 +28191,15 @@ function moneyPicture(doc2, narrow) {
       const slot = slots[m.amount];
       if (slot) slot.textContent = slot.dataset.own || letterOf(m.amount);
     });
-    for (const { country, root: coin, face, count: count7 } of coinEls) {
+    for (const { country, root: coin, face, count: count8 } of coinEls) {
       const { sure } = countedOf(doc2, country);
       const assumed = country === "US" && from2("signs") && !from2("decided") && bare.some((i) => amounts[i].sign === "USD");
       coin.dataset.state = at7 === "others" ? "any" : assumed ? "assumed" : !from2("decided") ? "" : won.has(country) ? "gold" : against.has(country) ? "open" : "";
       if (from2("written") && writes2.has(country)) face.textContent = `${lettersOf(dollarOf(country))}$`;
       else if (dollarOf(country)) face.textContent = "$";
       const home = from2("home") && country === doc2.home;
-      count7.classList.toggle("mo-home", home);
-      count7.textContent = home ? "home" : from2("names") && sure ? String(sure) : "";
+      count8.classList.toggle("mo-home", home);
+      count8.textContent = home ? "home" : from2("names") && sure ? String(sure) : "";
     }
   };
   const texts3 = () => [
@@ -28255,11 +28262,11 @@ function moneyPicture(doc2, narrow) {
         arrivals.set(n3.country, [...arrivals.get(n3.country) ?? [], delay2 + 120 + takes * 0.96]);
       });
       for (const [country, times4] of arrivals) {
-        const { count: count7, disc } = coinOf(country);
+        const { count: count8, disc } = coinOf(country);
         times4.forEach((t, k) => {
           moves.animate(disc, [{ transform: "none" }, { transform: "scale(1.12)" }, { transform: "none" }], { delay: t, duration: 220, fill: "none" });
-          if (k === times4.length - 1) return moves.animate(count7, [{ opacity: 0 }, { opacity: 1, transform: "scale(1.3)", offset: 0.01 }, { opacity: 1, transform: "none" }], { delay: t, duration: 260 });
-          const step2 = moves.pass(count7.parentElement, el("i", { class: "mo-count mo-step", text: String(k + 1) }));
+          if (k === times4.length - 1) return moves.animate(count8, [{ opacity: 0 }, { opacity: 1, transform: "scale(1.3)", offset: 0.01 }, { opacity: 1, transform: "none" }], { delay: t, duration: 260 });
+          const step2 = moves.pass(count8.parentElement, el("i", { class: "mo-count mo-step", text: String(k + 1) }));
           moves.animate(step2, [{ opacity: 1, transform: "scale(1.3)" }, { opacity: 1, transform: "none", offset: 0.3 }, { opacity: 1, transform: "none" }], { delay: t, duration: times4[k + 1] - t, fill: "none" });
         });
       }
@@ -28854,9 +28861,9 @@ function kindSays(kind, changes) {
   }
   if (kind === "compatible") {
     const gs2 = groups2(changes, (c) => `${c.sent}\0${c.view}`).map((g) => `${sentName(g.first.sent)} with ${viewName2(g.first.view)}`);
-    const count7 = changes.flatMap((c) => chars(c.sent)).filter((c) => c.normalize("NFKC") !== c).length;
+    const count8 = changes.flatMap((c) => chars(c.sent)).filter((c) => c.normalize("NFKC") !== c).length;
     const one3 = total === 1 && chars(changes[0].view).length === 1;
-    return `${plural4(count7, "compatibility character was", "compatibility characters were")} replaced with ${one3 ? "a plain character" : "plain characters"}: ${some2(gs2, (k) => plural4(k, "other", "others"))}.`;
+    return `${plural4(count8, "compatibility character was", "compatibility characters were")} replaced with ${one3 ? "a plain character" : "plain characters"}: ${some2(gs2, (k) => plural4(k, "other", "others"))}.`;
   }
   if (kind === "case") {
     return total === 1 ? "1 capital letter became a small letter." : `${total} capital letters became small letters.`;
@@ -29335,9 +29342,9 @@ function story10(doc2, f = factsOf2(doc2)) {
     let says2;
     if (marks2.length === 1) says2 = names3.length ? `The one after ${names3[0]} ends no sentence.` : "It ends no sentence.";
     else {
-      const count7 = idle.length === 1 ? "1 of them ends no sentence" : `${idle.length} of them end no sentence`;
+      const count8 = idle.length === 1 ? "1 of them ends no sentence" : `${idle.length} of them end no sentence`;
       const which = names3.length === 1 ? `the one after ${names3[0]}` : `the ones after ${listed9(names3, 4, 3)}`;
-      says2 = names3.length ? `${count7}: ${some3 ? "among them " : ""}${which}.` : `${count7}.`;
+      says2 = names3.length ? `${count8}: ${some3 ? "among them " : ""}${which}.` : `${count8}.`;
     }
     push("stops", says2);
   }
@@ -29534,9 +29541,9 @@ function foundOf(found3, n3) {
 function story11(doc2) {
   const [source2, n3] = [doc2.views[0], doc2.queries.length];
   const at0 = foundIn4(doc2, 0).length;
-  const count7 = `${foundOf(at0, n3)} found in it.`;
+  const count8 = `${foundOf(at0, n3)} found in it.`;
   const how = BACKWARD.test(source2.text) ? "one character after another in the order of its bytes" : "as a screen shows it";
-  const frames = [{ view: 0, labels: false, back: false, says: [`This is the text you sent, ${how}. ${count7}`] }];
+  const frames = [{ view: 0, labels: false, back: false, says: [`This is the text you sent, ${how}. ${count8}`] }];
   if (hides(source2.text)) {
     const edits2 = editRows(doc2);
     const marked3 = edits2.filter((e) => !onlyCase(e)).length;
@@ -29822,9 +29829,9 @@ function stepText(doc2, frames, motion) {
     const row3 = el("li", { class: "nz-q", "data-q": String(i) }, el("i", { class: "nz-tick", "aria-hidden": "true" }), el("span", { class: "nz-word", text: legible(q2.typed) }), el("span", { class: "nz-when" }, since, room));
     return { row: row3, since };
   });
-  const count7 = el("b", { class: "nz-count" });
+  const count8 = el("b", { class: "nz-count" });
   const list7 = el("ul", { class: "nz-queries", "aria-label": "The queries" }, queryEls.map((q2) => q2.row));
-  const finds = el("div", { class: "nz-finds" }, el("p", { class: "nz-tally" }, "Queries found: ", count7), list7);
+  const finds = el("div", { class: "nz-finds" }, el("p", { class: "nz-tally" }, "Queries found: ", count8), list7);
   const root = el("div", { class: "nz-stage still" }, rail.root, sheet, finds);
   const widths2 = /* @__PURE__ */ new Map();
   let line2 = 30;
@@ -29925,14 +29932,14 @@ function stepText(doc2, frames, motion) {
     const wanted = /* @__PURE__ */ new Set();
     for (const m of marked3) {
       const key4 = bandKey(m.focus);
-      const count8 = nth.get(key4) ?? 0;
-      nth.set(key4, count8 + 1);
+      const count9 = nth.get(key4) ?? 0;
+      nth.set(key4, count9 + 1);
       const cls = "query" in m.focus ? "nz-hit" : view === 0 ? "nz-edit nz-will" : "nz-edit";
       stripsFor(m.span).forEach((strip3, k) => {
-        const id = `${key4}.${count8}/${k}`;
+        const id = `${key4}.${count9}/${k}`;
         wanted.add(id);
         const old = bandEls.get(id);
-        const e = bandEl(key4, cls, strip3, count8, old);
+        const e = bandEl(key4, cls, strip3, count9, old);
         if (old) return;
         if (!still) e.classList.add("new");
         bandEls.set(id, e);
@@ -29974,7 +29981,7 @@ function stepText(doc2, frames, motion) {
       since.textContent = s2.says;
     });
     const found3 = frame2.back ? doc2.queries.filter((q2) => q2.sent.length).length : foundIn4(doc2, frame2.view).length;
-    count7.textContent = `${found3} of ${doc2.queries.length}`;
+    count8.textContent = `${found3} of ${doc2.queries.length}`;
   };
   let due;
   let fresh2 = true;
@@ -30610,7 +30617,7 @@ var LADDER = {
   band: 18
 };
 function ladder(cells8, rows6, breaks, counters, label, reads8) {
-  const count7 = cells8.length;
+  const count8 = cells8.length;
   const box6 = el("div", { class: "turbo-scroll turbo-ladder-box" });
   const counterEls = counters.map((c) => {
     const value = el("b", { class: "value", text: "0" });
@@ -30648,7 +30655,7 @@ function ladder(cells8, rows6, breaks, counters, label, reads8) {
     root.classList.toggle("narrow", narrow);
     const left = narrow ? 2 : LADDER.names;
     const room = width - left - 4;
-    const size2 = Math.max(LADDER.small, Math.min(LADDER.big, Math.floor(room / Math.max(1, Math.min(count7, 18)))));
+    const size2 = Math.max(LADDER.small, Math.min(LADDER.big, Math.floor(room / Math.max(1, Math.min(count8, 18)))));
     const per = Math.max(4, Math.floor(room / size2));
     const ls = lines(cells8, breaks, per);
     const heights = rows6.map((r) => r.shape === "band" ? LADDER.band : r.numbered ? LADDER.numbered : LADDER.row);
@@ -30667,7 +30674,7 @@ function ladder(cells8, rows6, breaks, counters, label, reads8) {
       const [a2, b] = ls[line2];
       return a2 + Math.max(0, Math.min(b - a2, Math.floor((x - left) / size2)));
     };
-    const fig = s("svg", { class: "turbo-ladder", viewBox: `0 0 ${width} ${H4}`, width, height: H4, tabindex: "0", role: "slider", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": count7 });
+    const fig = s("svg", { class: "turbo-ladder", viewBox: `0 0 ${width} ${H4}`, width, height: H4, tabindex: "0", role: "slider", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": count8 });
     figure30 = fig;
     valueAt(place6);
     cellEls = [];
@@ -30764,7 +30771,7 @@ function ladder(cells8, rows6, breaks, counters, label, reads8) {
     if (reads8) figure30?.setAttribute("aria-valuetext", reads8(at7));
   }
   const go2 = (at7, ms2, byReader) => {
-    const next = Math.max(0, Math.min(count7, at7));
+    const next = Math.max(0, Math.min(count8, at7));
     const [a2, b] = [spotOf(place6), spotOf(next)];
     place6 = next;
     theirs = byReader;
@@ -30810,10 +30817,10 @@ function ladder(cells8, rows6, breaks, counters, label, reads8) {
       const starts = band ? band.items.map((i) => i.from) : [];
       const word = e.ctrlKey || e.altKey;
       let next = null;
-      if (e.key === "ArrowRight") next = word ? starts.find((s2) => s2 > place6) ?? count7 : place6 + 1;
+      if (e.key === "ArrowRight") next = word ? starts.find((s2) => s2 > place6) ?? count8 : place6 + 1;
       else if (e.key === "ArrowLeft") next = word ? [...starts].reverse().find((s2) => s2 < place6) ?? 0 : place6 - 1;
       else if (e.key === "Home") next = 0;
-      else if (e.key === "End") next = count7;
+      else if (e.key === "End") next = count8;
       if (next === null) return;
       e.preventDefault();
       go2(next, 220, true);
@@ -31360,10 +31367,10 @@ var entities = recipe({
       return { start: start4, end: end2, text: text.slice(start4, end2), kind, canonical };
     });
     const source2 = request.model || RULES;
-    const count7 = mentions.length;
-    const note6 = el("p", { class: "turbo-note", text: count7 ? `${source2} found ${count7} ${count7 === 1 ? "mention" : "mentions"}.` : `${source2} found no mentions.` });
-    if (count7 > 100) throw new Error("This figure shows at most 100 mentions. Try a shorter text.");
-    if (!count7) {
+    const count8 = mentions.length;
+    const note6 = el("p", { class: "turbo-note", text: count8 ? `${source2} found ${count8} ${count8 === 1 ? "mention" : "mentions"}.` : `${source2} found no mentions.` });
+    if (count8 > 100) throw new Error("This figure shows at most 100 mentions. Try a shorter text.");
+    if (!count8) {
       box6.replaceChildren(note6, el("p", { class: "doc", text }));
       return;
     }
@@ -32513,6 +32520,133 @@ function figure19(doc2) {
   );
 }
 
+// demo/web/src/learn/runs/atlas.ts
+init_dom();
+init_turbo_analysis_pb();
+init_turbo_typed_annotations_pb();
+var replies = /* @__PURE__ */ new WeakMap();
+var count6 = /* @__PURE__ */ new WeakMap();
+function levelView(text, reply, level) {
+  const points2 = reply.projection.points;
+  const chunks = points2.filter((p) => p.level === level);
+  const units = points2.filter((p) => p.level >= level);
+  const n3 = chunks.length;
+  const upper3 = reply.pairwise.cosines;
+  const doc2 = reply.documentTermStack;
+  const stacks = chunks.map((p) => reply.chunkTermStacks.find((s2) => s2.unit === p.item));
+  const listed12 = spread(stacks.map((s2) => s2.segments));
+  const names3 = stacks.map((s2) => distinctive(s2.segments, s2.totalWeight, doc2.segments, doc2.totalWeight, 3, listed12, n3));
+  const terms = riverTerms(doc2.segments, doc2.totalWeight, stacks.map((s2) => ({ terms: s2.segments, total: s2.totalWeight })), 8, false);
+  const weights = terms.map((t) => stacks.map((s2) => s2.segments.find((x) => x.term === t)?.weight ?? 0));
+  const link2 = linker();
+  const marks2 = (term) => {
+    const segment = doc2.segments.find((d) => d.term === term);
+    return segment?.occStart.map((a2, i) => [a2, segment.occEnd[i]]) ?? [];
+  };
+  const reader = chunkText(text, chunks, link2, marks2);
+  follow(reader, link2);
+  const map2 = meaningMap({
+    units,
+    chunks,
+    text,
+    indexed: true,
+    third: false,
+    variance: reply.projection.explainedVariance,
+    terms: (i) => names3[i],
+    toNext: (i) => i + 1 < n3 ? cosineAt(upper3, n3, i, i + 1) : void 0
+  }, link2);
+  const keys = chunks.map((_, i) => {
+    const b = el("button", { type: "button", text: String(i + 1), "aria-label": `Read chunk ${i + 1}` });
+    const read = () => {
+      link2.chunk(i);
+      const pane = map2.querySelector(".scroll");
+      const dot7 = pane.querySelector(".lit .mark").getBoundingClientRect();
+      const view2 = pane.getBoundingClientRect();
+      if (dot7.left < view2.left || dot7.right > view2.right) {
+        pane.scrollLeft += (dot7.left + dot7.right - view2.left - view2.right) / 2;
+      }
+    };
+    b.addEventListener("click", read);
+    b.addEventListener("focus", read);
+    return b;
+  });
+  link2.on(({ chunk }) => keys.forEach((b, i) => b.setAttribute("aria-pressed", String(chunk === i))));
+  map2.querySelector(".info")?.before(el("div", { class: "atlas-index" }, "Read chunk", ...keys));
+  const view = el(
+    "div",
+    { class: "atlas-level" },
+    el("h3", { text: `Meaning map, level ${level}` }),
+    map2,
+    el("h3", { text: "Term river" }),
+    river({ terms, weights, chunks, length: text.length, occurrences: (term) => marks2(term).length }, link2),
+    reader,
+    el("h3", { text: "Similarity matrix" }),
+    similarityMatrix({ chunks, rows: chunks.map((_, i) => i), upper: upper3, groups: regions(units, chunks).map((g) => g.members), text }, link2)
+  );
+  return view;
+}
+var atlas = recipe({
+  method: AnalysisService.method.analyzeDocumentProgressive,
+  lead: true,
+  off: cutOff,
+  picks: cutPicks,
+  request: (settings, ctx) => cutRequest(settings, ctx),
+  calls: (request) => count6.get(request) ?? 1,
+  async call(request, ctx) {
+    const event2 = await analyzed(request, ctx);
+    const graph2 = finalOf(event2).graph;
+    const levels2 = [];
+    let last4 = 0;
+    for (let level = 0; level <= last4; level++) {
+      const reply = await ctx.clients.analysis.projectChunks({
+        graph: graph2,
+        offsets: 1 /* UTF16 */,
+        pcaDims: 2,
+        maxStackSegments: 256,
+        pairwise: { level, maxItems: 64 }
+      }, { signal: ctx.signal });
+      const points2 = reply.projection?.points ?? [];
+      if (level === 0) {
+        const top = Math.max(0, ...points2.map((p) => p.level));
+        last4 = top && points2.filter((p) => p.level === top).length === 1 ? top - 1 : top;
+      }
+      const chunks = points2.filter((p) => p.level === level);
+      const pairs3 = reply.pairwise;
+      const n3 = chunks.length;
+      if (n3 < 2 || n3 > 64) throw new Error("Use a document that gives two to 64 chunks at each level being compared.");
+      if (!pairs3 || pairs3.items.length !== n3 || chunks.some((p, i) => p.empty || p.item !== pairs3.items[i]) || pairs3.cosines.length !== n3 * (n3 - 1) / 2 || !pairs3.cosines.every(Number.isFinite)) {
+        throw new Error("Each chunk needs a nonzero vector and a score against every other chunk.");
+      }
+      if (!reply.documentTermStack?.segments.length || chunks.some((p) => !reply.chunkTermStacks.some((s2) => s2.unit === p.item && !s2.otherTermCount))) {
+        throw new Error("Use words the term river can count and at most 256 distinct terms per chunk.");
+      }
+      levels2.push(reply);
+    }
+    count6.set(request, levels2.length + 1);
+    replies.set(event2, levels2);
+    return event2;
+  },
+  draw(box6, event2, request) {
+    const levels2 = replies.get(event2);
+    if (!levels2) throw new Error("The map needs the live projection.");
+    const panel = el("div", {});
+    const buttons = levels2.map((reply, level) => {
+      const n3 = reply.pairwise.items.length;
+      const button = el("button", { type: "button", text: `Level ${level} (${n3} chunks)` });
+      button.addEventListener("click", () => show4(level));
+      return button;
+    });
+    const show4 = (level) => {
+      buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(level === i)));
+      panel.replaceChildren(levelView(request.text, levels2[level], level));
+    };
+    const controls = el("div", { class: "atlas-choose" }, ...buttons);
+    if (levels2.length === 1) controls.append("Only level zero has pairs here. Try two headings on lines starting with # and a space.");
+    box6.replaceChildren(el("div", { class: "atlas-result" }, controls, panel));
+    show4(0);
+  }
+});
+
 // demo/web/src/learn/runs/pooled.ts
 init_dom();
 init_turbo_analysis_pb();
@@ -32679,10 +32813,10 @@ function quantStory(doc2, dims2 = dimensions(doc2)) {
   ];
   if (worst) {
     const name = `dimension ${worst.at + 1}`;
-    const count7 = out.length === 1 ? `1 of the ${n3} values is outside its range, in ${name}` : `${out.length} of the ${n3} values are outside their range. The worst is ${name}`;
+    const count8 = out.length === 1 ? `1 of the ${n3} values is outside its range, in ${name}` : `${out.length} of the ${n3} values are outside their range. The worst is ${name}`;
     const end2 = worst.side === "above" ? say2`is above ${f4(worst.high)}, so it gets the highest code, ${HIGHEST}` : say2`is below ${f4(worst.low)}, so it gets the lowest code, ${LOWEST}`;
     const how = single(worst) ? say2`is ${worst.side} ${f4(worst.low)}, the one value of its range` : end2;
-    frames.push({ part: "outside", dim: worst.at, says: say2`${count7}: ${f4(worst.value)} ${how}, and reads back as ${f4(worst.back)}.` });
+    frames.push({ part: "outside", dim: worst.at, says: say2`${count8}: ${f4(worst.value)} ${how}, and reads back as ${f4(worst.back)}.` });
   }
   frames.push({ part: "bits", dim: one3.at, says: say2`Binary gives each number one bit: 1 when it is above zero, and 0 when it isn't. The ${n3} bits take ${grouped(Math.ceil(n3 / 8))} bytes.` });
   return frames;
@@ -32699,8 +32833,8 @@ function tableSays3(dims2) {
   return `Every dimension of the vector. ${marked3}`;
 }
 function quantNote(doc2, model4, where2, book) {
-  const count7 = doc2.samples.length;
-  return `One vector of ${doc2.values.length} dimensions from ${model4}${where2 ? ` on ${where2}` : ""}. The ranges for int8 come from ${count7 === 1 ? "one sentence" : `${grouped(count7)} sentences`} of ${book}.${doc2.values.every((v) => v === 0) ? " The model found nothing to read in the text, so its vector is all zeros." : ""}`;
+  const count8 = doc2.samples.length;
+  return `One vector of ${doc2.values.length} dimensions from ${model4}${where2 ? ` on ${where2}` : ""}. The ranges for int8 come from ${count8 === 1 ? "one sentence" : `${grouped(count8)} sentences`} of ${book}.${doc2.values.every((v) => v === 0) ? " The model found nothing to read in the text, so its vector is all zeros." : ""}`;
 }
 
 // demo/web/src/learn/quantview.ts
@@ -32737,7 +32871,7 @@ function rulerMap(d, width) {
     ring: at7(d.back)
   };
 }
-var dotSize = (count7, width, room) => Math.min(4.4, Math.max(1.1, Math.sqrt(width * room / Math.max(1, count7)) / 4.4));
+var dotSize = (count8, width, room) => Math.min(4.4, Math.max(1.1, Math.sqrt(width * room / Math.max(1, count8)) / 4.4));
 function piles(xs, r, room) {
   const wide2 = 2 * r + 0.8;
   const high = /* @__PURE__ */ new Map();
@@ -33284,21 +33418,21 @@ function filled(pitch) {
   return out;
 }
 var sooner = (a2, b) => a2.order - b.order || Math.abs(a2.x) - Math.abs(b.x) || a2.j - b.j || a2.i - b.i;
-function cat(count7, grin) {
-  if (count7 < 1) return { squares: [], cols: 0, rows: 0 };
-  const about = Math.sqrt(AREA / count7);
+function cat(count8, grin) {
+  if (count8 < 1) return { squares: [], cols: 0, rows: 0 };
+  const about = Math.sqrt(AREA / count8);
   let [low, high] = [about / 2, about * 2];
-  while (filled(low).length < count7) low /= 2;
+  while (filled(low).length < count8) low /= 2;
   for (let k = 0; k < 16; k++) {
     const middle = (low + high) / 2;
-    if (filled(middle).length >= count7) low = middle;
+    if (filled(middle).length >= count8) low = middle;
     else high = middle;
   }
   const all = filled(low);
-  const smile = all.map((s2) => ({ ...s2, order: offSmile(s2.x, s2.y) })).sort(sooner).slice(0, Math.min(grin, count7));
+  const smile = all.map((s2) => ({ ...s2, order: offSmile(s2.x, s2.y) })).sort(sooner).slice(0, Math.min(grin, count8));
   const taken = new Set(smile.map((s2) => `${s2.i} ${s2.j}`));
   const rest2 = all.filter((s2) => !taken.has(`${s2.i} ${s2.j}`)).sort(sooner);
-  const kept5 = [...smile.map((s2) => ({ ...s2, part: "grin" })), ...rest2].slice(0, count7);
+  const kept5 = [...smile.map((s2) => ({ ...s2, part: "grin" })), ...rest2].slice(0, count8);
   const [left, top] = [Math.min(...kept5.map((s2) => s2.i)), Math.min(...kept5.map((s2) => s2.j))];
   return {
     squares: kept5.map((s2) => ({ col: s2.i - left, row: s2.j - top, part: s2.part })),
@@ -33315,17 +33449,17 @@ function catView(total, grin, label) {
   const root = s("svg", { class: "rc-cat", viewBox: `0 0 ${drawing.cols} ${drawing.rows}`, role: "img", "aria-label": label(0) }, ...squares);
   let shown4 = 0;
   let moving = null;
-  const set3 = (count7) => {
-    for (let i = Math.min(shown4, count7); i < Math.max(shown4, count7); i++) squares[i].classList.toggle("on", i < count7);
-    shown4 = count7;
+  const set3 = (count8) => {
+    for (let i = Math.min(shown4, count8); i < Math.max(shown4, count8); i++) squares[i].classList.toggle("on", i < count8);
+    shown4 = count8;
   };
   return {
     root,
-    show(count7, ms2) {
+    show(count8, ms2) {
       moving?.stop();
-      root.setAttribute("aria-label", label(count7));
+      root.setAttribute("aria-label", label(count8));
       const from2 = shown4;
-      moving = move(count7 === from2 ? 0 : ms2, (t) => set3(Math.round(from2 + (count7 - from2) * ease3(t))), () => root.isConnected);
+      moving = move(count8 === from2 ? 0 : ms2, (t) => set3(Math.round(from2 + (count8 - from2) * ease3(t))), () => root.isConnected);
     }
   };
 }
@@ -33735,9 +33869,9 @@ function cellSays(s2, i, n3, filled2) {
   if (i < filled2) return `The entry for sentence ${i + 1} is not filled in yet.`;
   const row3 = s2.rows[i];
   const kept5 = row3.tries[row3.kept];
-  const count7 = `${row3.tries.length} candidate ${row3.tries.length === 1 ? "chunk" : "chunks"}`;
+  const count8 = `${row3.tries.length} candidate ${row3.tries.length === 1 ? "chunk" : "chunks"}`;
   const where2 = kept5.end === n3 ? "runs to the end of the text" : `ends after sentence ${kept5.end}`;
-  return `From sentence ${i + 1}: ${count7}. The best ${where2}: ${sumOf(kept5)}.`;
+  return `From sentence ${i + 1}: ${count8}. The best ${where2}: ${sumOf(kept5)}.`;
 }
 function agrees2(s2, chunks) {
   return s2.pieces.length === chunks.length && s2.pieces.every((p, k) => p.start === chunks[k].start && p.end === chunks[k].end && p.cost === chunks[k].cost);
@@ -33996,14 +34130,14 @@ function solveFigure(doc2, s2) {
     if (!lay) return [];
     const { lane: lane2, rowH, bandH, cellY, w } = lay;
     const r = s2.rows[i];
-    const count7 = r.tries.length;
+    const count8 = r.tries.length;
     const steps3 = [];
     const lines2 = s("g", { class: "lines" });
     const bands = s("g", { class: "bands" });
     tries.replaceChildren(lines2, bands);
     const x0 = lane2.x[i];
     const room = w - 2 * PAD4;
-    const each3 = Math.min(0.13, 0.42 / count7);
+    const each3 = Math.min(0.13, 0.42 / count8);
     const lit = /* @__PURE__ */ new Map();
     r.tries.forEach((t, k) => {
       const kept5 = k === r.kept;
@@ -34197,8 +34331,8 @@ function countLine2(s2, ways) {
   const compared3 = `${s2.priced} candidate ${s2.priced === 1 ? "chunk" : "chunks"} compared.`;
   const within3 = withinWords(s2);
   if (ways === 1n) return `${compared3} One way to split the text ${within3}.`;
-  const count7 = ways > 1000000000000n ? "More than a million million" : grouped4(ways);
-  return `${compared3} ${count7} ways to split the text ${within3}.`;
+  const count8 = ways > 1000000000000n ? "More than a million million" : grouped4(ways);
+  return `${compared3} ${count8} ways to split the text ${within3}.`;
 }
 var solveRun = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,
@@ -36069,18 +36203,18 @@ function tokenRows(doc2, f, label) {
       if (w !== null) tell(w, "pick");
     });
     fig.addEventListener("keydown", (e) => {
-      const count7 = doc2.words.length;
+      const count8 = doc2.words.length;
       if (e.key === "Escape") {
         e.preventDefault();
         tell(null, "drop");
         return;
       }
-      if (!count7) return;
+      if (!count8) return;
       const now = lit ?? -1;
-      const keys = { ArrowRight: now + 1, ArrowLeft: now < 0 ? 0 : now - 1, Home: 0, End: count7 - 1 };
+      const keys = { ArrowRight: now + 1, ArrowLeft: now < 0 ? 0 : now - 1, Home: 0, End: count8 - 1 };
       if (!(e.key in keys)) return;
       e.preventDefault();
-      tell(Math.min(count7 - 1, Math.max(0, keys[e.key])), "pick");
+      tell(Math.min(count8 - 1, Math.max(0, keys[e.key])), "pick");
     });
   };
   new ResizeObserver(() => {
@@ -36336,8 +36470,8 @@ function axisOf2({ copies }) {
   if (!(reach2 > 0)) return { end: 1, ticks: [0, 1] };
   const unit4 = 10 ** Math.floor(Math.log10(reach2 / 4));
   const step2 = [1, 2, 5, 10].map((s2) => s2 * unit4).find((s2) => reach2 / s2 <= 5) ?? 10 * unit4;
-  const count7 = Math.ceil(reach2 / step2 - 1e-9);
-  return { end: count7 * step2, ticks: Array.from({ length: count7 + 1 }, (_, i) => Number((i * step2).toPrecision(6))) };
+  const count8 = Math.ceil(reach2 / step2 - 1e-9);
+  return { end: count8 * step2, ticks: Array.from({ length: count8 + 1 }, (_, i) => Number((i * step2).toPrecision(6))) };
 }
 function piled(at7) {
   const out = [];
@@ -37651,7 +37785,7 @@ function viewText(doc2, changes) {
   lowerText.setAttribute("aria-label", "The view the server read. The left and right arrow keys move over its words.");
   const upper3 = el("section", { class: "vt-panel vt-upper" }, head2("The text you sent", doc2.source), upperText);
   const lower = el("section", { class: "vt-panel vt-lower" }, lowerHead, lowerText);
-  const figures21 = ++count6;
+  const figures21 = ++count7;
   const ribbon = s("svg", { class: "vt-ribbon", "aria-hidden": "true" });
   const root = el("div", { class: "vt-pair still" }, upper3, lower);
   root.append(ribbon);
@@ -37851,7 +37985,7 @@ function viewText(doc2, changes) {
     }
   };
 }
-var count6 = 0;
+var count7 = 0;
 
 // demo/web/src/learn/wordcard.ts
 init_dom();
@@ -37913,9 +38047,9 @@ function cellOf(c, cell, withParts, hue2 = "") {
     code2.append(s("tspan", { x: mid, dy: 0 }, "U+"), s("tspan", { x: mid, dy: 10 }, cell.code.slice(2)));
   } else code2.textContent = cell.code;
   g.append(code2);
-  const count7 = cell.end - cell.start;
-  const w = count7 * PIP + (count7 - 1) * 2;
-  for (let k = 0; k < count7; k++) g.append(s("rect", { class: "pip", x: n(mid - w / 2 + k * (PIP + 2)), y: parts3.pips, width: PIP, height: PIP, rx: 0.8 }));
+  const count8 = cell.end - cell.start;
+  const w = count8 * PIP + (count8 - 1) * 2;
+  for (let k = 0; k < count8; k++) g.append(s("rect", { class: "pip", x: n(mid - w / 2 + k * (PIP + 2)), y: parts3.pips, width: PIP, height: PIP, rx: 0.8 }));
   return g;
 }
 function rulerOf(c, row3, y) {
@@ -38401,7 +38535,7 @@ var widths = recipe({
 });
 
 // demo/web/src/learn/registry.ts
-var RUNS = { blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, roundtrip, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
+var RUNS = { atlas, blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, roundtrip, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
 var FIGURES = { "centroid-circle": circle };
 
 // demo/web/src/learn/boot.ts
