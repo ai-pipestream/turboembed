@@ -160,7 +160,7 @@ pub fn web_violations(root: &Path) -> Vec<String> {
                 && line.trim() == r#"const response = await fetch("/samples/" + path);"#;
             let recording_get = rel == "demo/web/src/learn/replay.ts"
                 && line.trim()
-                    == r#"const response = await fetch(`./embedding-${index}.pb`, { redirect: "error", mode: "same-origin" });"#;
+                    == r#"const response = await fetch(stream ? `./money-${index}.pb.gz` : `./embedding-${index}.pb`, { redirect: "error", mode: "same-origin" });"#;
             if line.contains("fetch(") && rel != WEB_UPLOAD && !sample_get && !recording_get {
                 found.push(format!("{rel}: fetch outside the upload module"));
             }

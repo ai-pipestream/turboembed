@@ -1,4 +1,4 @@
-//! Record and check the CPU embedding exercises using the same generated
+//! Record and check CPU embeddings and currency exercises using the same generated
 //! clients and recipes as the workbench. Other blocks retain their figures.
 
 use super::{Failure, report};
@@ -9,12 +9,16 @@ use turbo_manual::{BlockKind, MANUAL_DIR, Manual, Options};
 
 pub(super) fn record(args: &[String]) -> Result<(), Failure> {
     let mode: Vec<&str> = args.iter().map(String::as_str).collect();
-    let command: Vec<&str> = match mode.as_slice() {
-        ["--embeddings", "--check"] => vec!["check"],
-        ["--embeddings", "--server", url, "--server-commit", commit] => vec!["record", url, commit],
+    let (kind, args) = mode.split_first().ok_or_else(|| Failure::Usage("choose --embeddings or --money".into()))?;
+    if !matches!(*kind, "--embeddings" | "--money") {
+        return Err(Failure::Usage("choose --embeddings or --money".into()));
+    }
+    let command: Vec<&str> = match args {
+        ["--check"] => vec!["check"],
+        ["--server", url, "--server-commit", commit] => vec!["record", url, commit],
         _ => {
             return Err(Failure::Usage(
-                "record expects --embeddings and either --check or --server URL --server-commit SHA".into(),
+                "record expects --embeddings or --money and either --check or --server URL --server-commit SHA".into(),
             ));
         }
     };
@@ -23,32 +27,38 @@ pub(super) fn record(args: &[String]) -> Result<(), Failure> {
         Ok(manual) => manual,
         Err(errors) => return report(root, errors),
     };
-    run(&manual, &command).map(|_| ())
+    run(&manual, kind, &command).map(|_| ())
 }
 
-pub(super) fn run(manual: &Manual, command: &[&str]) -> Result<usize, Failure> {
+pub(super) fn run(manual: &Manual, kind: &str, command: &[&str]) -> Result<usize, Failure> {
     let mut list = String::new();
     for lesson in &manual.lessons {
         let runs = lesson.blocks.iter().filter(|b| b.kind == BlockKind::Run);
         for (i, block) in runs.enumerate() {
-            if !matches!(block.name.as_str(), "embed" | "clients" | "nearest" | "cosine" | "centroids" | "kmeans") {
-                continue;
-            }
+            let keys: &[&str] = match block.name.as_str() {
+                "money" if kind != "--embeddings" => {
+                    &["text", "sample", "step", "home-country", "target-currency", "publication-date", "convert-from"]
+                }
+                "embed" | "clients" | "nearest" | "cosine" | "centroids" | "kmeans" if kind != "--money" => {
+                    &["model", "text", "query", "example", "k", "seed", "restarts"]
+                }
+                _ => continue,
+            };
             let mut fields = vec![lesson.slug.clone(), (i + 1).to_string(), block.name.clone()];
             for (key, value) in &block.settings {
-                if matches!(key.as_str(), "model" | "text" | "query" | "example" | "k" | "seed" | "restarts") {
+                if keys.contains(&key.as_str()) {
                     fields.push(format!("{key} {value}"));
                 }
             }
             if fields.len() == 3 || fields.iter().any(|s| s.contains(['\t', '\r', '\n'])) {
-                return Err(Failure::Usage(format!("unsupported embedding settings in {}", lesson.slug)));
+                return Err(Failure::Usage(format!("unsupported recording settings in {}", lesson.slug)));
             }
             list.push_str(&fields.join("\t"));
             list.push('\n');
         }
     }
     if list.is_empty() {
-        return Err(Failure::Usage("no embedding exercises to record".into()));
+        return Err(Failure::Usage("no matching exercises to record".into()));
     }
     let mut child = Command::new("node")
         .arg("demo/web/record-embeddings.mjs")
@@ -59,7 +69,7 @@ pub(super) fn run(manual: &Manual, command: &[&str]) -> Result<usize, Failure> {
     let sent = child.stdin.take().unwrap().write_all(list.as_bytes());
     let status = child.wait().map_err(|e| Failure::Usage(format!("waiting for the recorder: {e}")))?;
     if !status.success() || sent.is_err() {
-        return Err(Failure::Usage("embedding recordings failed".into()));
+        return Err(Failure::Usage("recordings failed".into()));
     }
     // One script and a binary answer with its note per listed block.
     Ok(1 + 2 * list.lines().count())

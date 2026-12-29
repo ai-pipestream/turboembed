@@ -426,11 +426,12 @@ jobs:
       - name: headless Chromium for the pinned Playwright
         if: steps.page.outputs.run
         run: demo/web/node_modules/.bin/playwright install chromium-headless-shell
-      - name: replay the recorded CPU embeddings offline
+      - name: replay the recorded CPU exercises offline
         if: steps.page.outputs.run
         run: |
           cargo run --locked -q -p turbo-manual -- record --embeddings --check
-          cargo run --locked -q -p turbo-manual -- export --recorded-embeddings "$RUNNER_TEMP/recorded" --base /book/
+          cargo run --locked -q -p turbo-manual -- record --money --check
+          cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/recorded" --base /book/
           node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
       - uses: actions/upload-artifact@v4
         if: steps.page.outputs.run && github.event_name == 'pull_request'
