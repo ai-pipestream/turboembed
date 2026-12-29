@@ -57,6 +57,18 @@ try {
           assert.equal(rows[0][1], "AUD");
           assert.ok(rows.slice(1).every((r) => r[1] === (index ? "AUD" : "USD")));
           assert.match(await block.locator(".mo-credit").innerText(), /Wikinews.*CC BY 2.5/);
+          if (index === 2) {
+            // Keep the explanation in sight when the last amount is far below it.
+            await page.setViewportSize({width, height: 360});
+            await block.locator(".turbo-scroll:has(.mo-table)").press("End", {timeout: 3000});
+            const last = table.locator("tr.lit");
+            await last.waitFor({timeout: 3000});
+            assert.equal(await last.locator("th").innerText(), "$5");
+            await last.evaluate((row) => row.scrollIntoView({block: "center", behavior: "instant"}));
+            const bar = page.locator(".turbo-readbar.on");
+            await bar.waitFor({timeout: 3000});
+            assert.equal(await bar.innerText(), await block.locator(".vt-reads").innerText());
+          }
         } else {
           assert.equal(rows.length, index === 3 ? 1 : 2);
           assert.deepEqual(rows.at(-1), [["$5", "$3.20", "$118"][index - 3], "undecided", "not converted", "nothing", "0"]);
@@ -66,18 +78,6 @@ try {
         assert.equal(await slider.inputValue(), await slider.getAttribute("max"));
         await slider.press("Home");
         assert.equal(await slider.inputValue(), "0");
-        if (index === 2) {
-          // Keep the explanation in sight when the last amount is far below it.
-          await page.setViewportSize({width, height: 360});
-          await block.locator(".turbo-scroll:has(.mo-table)").press("End", {timeout: 3000});
-          const last = table.locator("tr.lit");
-          await last.waitFor({timeout: 3000});
-          assert.equal(await last.locator("th").innerText(), "$5");
-          await last.evaluate((row) => row.scrollIntoView({block: "center", behavior: "instant"}));
-          const bar = page.locator(".turbo-readbar.on");
-          await bar.waitFor({timeout: 3000});
-          assert.equal(await bar.innerText(), await block.locator(".vt-reads").innerText());
-        }
       }
       if (["nearest", "cosine", "centroids", "kmeans"].includes(kind)) {
         const slider = block.locator(".turbo-live .turbo-clock input").first();
