@@ -420,7 +420,10 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const home = document.querySelector("a.manual-workbench")?.getAttribute("href");
   const to = why.length || !home ? undefined : recipe.tab?.(settings(), context(never));
   if (to) {
-    const link = el("a", { href: `${home}#${to.tab}`, title: `Opens the workbench's ${to.label} tab with what this block holds, in place of what the tab held.`, text: `Open in the ${to.label} tab` });
+    const title = Object.keys(to.fields).length
+      ? `Opens the workbench's ${to.label} tab with what this block holds, in place of what the tab held.`
+      : `Opens the workbench's ${to.label} tab.`;
+    const link = el("a", { href: `${home}#${to.tab}`, title, text: `Open in the ${to.label} tab` });
     const warning = el("span", { role: "alert" });
     const handover = (event: MouseEvent): void => {
       warning.textContent = "";
