@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { settingsOf } from "../src/learn/contract.js";
-import { currencyExercise, MAX_STREAM } from "../src/learn/recorded-money.js";
+import { MAX_STREAM } from "../src/learn/recorded-events.js";
+import { currencyExercise } from "../src/learn/recorded-money.js";
 
 const text = "Shares rose in Toronto. Canadian retailer Orex closed at C$142.10. In New York, Apple added $3.20.";
 const exercise = currencyExercise(settingsOf([], {

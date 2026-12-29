@@ -13,6 +13,11 @@ on:
       - manual/recorded/**
       - demo/web/record/**
       - demo/web/record-embeddings.mjs
+      - demo/web/src/learn/recorded-events.ts
+      - demo/web/src/learn/recorded-values.ts
+      - demo/web/src/learn/runs/filters.ts
+      - demo/web/src/learn/runs/values.ts
+      - manual/values/numbers-dates-money.md
       - demo/web/src/learn/recorded-money.ts
       - demo/web/src/learn/runs/money.ts
       - demo/web/src/learn/moneydoc.ts
@@ -42,6 +47,7 @@ jobs:
           npm ci --prefix demo/web --ignore-scripts --no-audit --no-fund
           cargo run --locked -q -p turbo-manual -- record --embeddings --check
           cargo run --locked -q -p turbo-manual -- record --money --check
+          cargo run --locked -q -p turbo-manual -- record --values --check
           cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/recorded" --base /book/
           demo/web/node_modules/.bin/playwright install chromium-headless-shell
           node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
