@@ -83,6 +83,9 @@ mod relations;
 #[path = "../../../manual/examples/salience.rs"]
 mod salience;
 #[allow(dead_code)]
+#[path = "../../../manual/examples/search.rs"]
+mod search;
+#[allow(dead_code)]
 #[path = "../../../manual/examples/stream.rs"]
 mod stream;
 // Run against a server in `tests/values.rs`; here for its settings.
@@ -162,7 +165,7 @@ mod tiers;
 mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 38] = [
+const RUN: [&str; 39] = [
     "atlas",
     "blocks",
     "centroids",
@@ -191,6 +194,7 @@ const RUN: [&str; 38] = [
     "relations",
     "roundtrip",
     "salience",
+    "search",
     "solve",
     "stems",
     "stream",
@@ -437,6 +441,7 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
         "`run relations` in manual/blocks.md"
     );
     assert_eq!(salience::SETTINGS.map(str::to_owned).to_vec(), listed("salience"));
+    assert_eq!(search::SETTINGS.map(str::to_owned).to_vec(), listed("search"));
     assert_eq!(atlas::SETTINGS.map(str::to_owned).to_vec(), listed("atlas"), "`run atlas` in manual/blocks.md");
     assert_eq!(pooled::SETTINGS.map(str::to_owned).to_vec(), listed("pooled"), "`run pooled` in manual/blocks.md");
     assert_eq!(widths::SETTINGS.map(str::to_owned).to_vec(), listed("widths"), "`run widths` in manual/blocks.md");

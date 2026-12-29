@@ -165,7 +165,9 @@ export async function once(recipe: Recipe, settings: Settings, ctx: Context, nam
 export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const chosen: Record<string, string[]> = {};
   const settings = (): Settings => settingsOf(block.attributes, chosen);
-  const context = (signal: AbortSignal): Context => ({ ...page.context, signal });
+  let indexName = recipe.freshIndex?.();
+  let used = false;
+  const context = (signal: AbortSignal): Context => ({ ...page.context, signal, indexName });
   const never = new AbortController().signal;
 
   const why = [...page.unmet];
@@ -221,6 +223,10 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   let revision = 0;
   const changed = (key: string, values: string[]): void => {
     chosen[key] = values;
+    if (used) {
+      indexName = recipe.freshIndex?.();
+      used = false;
+    }
     showCommand();
     if (call.open) showCall();
     // A recorded response or an already resolved call can still arrive
@@ -323,7 +329,14 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     const mine = new AbortController();
     running = mine;
     open.add(mine);
+    if (recipe.freshIndex) {
+      if (used) indexName = recipe.freshIndex();
+      used = true;
+      answer.replaceChildren();
+      if (call.open) showCall();
+    }
     const ctx = context(mine.signal);
+    ctx.unconfirmed = (text) => answer.before(el("p", { class: "turbo-error", role: "alert", text }));
     if (ctx.source.kind === "live") ctx.inference = { attempts: 0, retries: 0, completed: 0 };
     run.disabled = true;
     stop.hidden = false;

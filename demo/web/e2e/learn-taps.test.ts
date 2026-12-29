@@ -192,6 +192,7 @@ async function together(answer: Locator, name: string): Promise<void> {
 }
 
 /** The server and the browser of every test here, started by the first one. */
+let writer: Stack | undefined;
 let shared: { stack: Stack; browser: Browser } | null = null;
 async function start(): Promise<{ stack: Stack; browser: Browser }> {
   shared ??= { stack: await Stack.start({ models: MODELS }), browser: await chromium.launch() };
@@ -200,6 +201,7 @@ async function start(): Promise<{ stack: Stack; browser: Browser }> {
 after(async () => {
   await shared?.browser.close();
   await shared?.stack.close();
+  await writer?.close();
 });
 
 for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
@@ -208,10 +210,16 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     : `on a phone a tap in ${path} reads what a mouse reads there, and the words are on the screen`;
   test(title, { skip: !BUNDLES }, async () => {
     const { stack, browser } = await start();
+    let url = stack.url;
+    if (path === "retrieval/index-and-search") {
+      const allow = ["CreateIndex", "IndexDocuments", "DeleteIndex", "DeleteCollection"].map((m) => "/turbo.search.v1.TurboSearchService/" + m);
+      writer = await Stack.start({ models: [MODELS[0]], allow });
+      url = writer.url;
+    }
     const errors: string[] = [];
     const page = await open(browser, PHONE, errors);
     if (TREES === `/learn/${path}`) await withTrees(page, [DETECTIVE, TELESCOPE, MASTS, OLD, ...STORY]);
-    await page.goto(`${stack.url}/learn/${path}`);
+    await page.goto(`${url}/learn/${path}`);
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>("figure.turbo-block")].every((b) => b.dataset.turboLive));
     const blocks = page.locator("figure.turbo-block:has(button.turbo-run)");
     const count = await blocks.count();

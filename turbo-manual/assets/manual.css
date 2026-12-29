@@ -13141,3 +13141,26 @@ table.fc-formats {
 .atlas-level .ticks span { white-space: nowrap; position: absolute; line-height: 1; }
 .atlas-level .ticks.top span { transform: translateX(-50%); top: 2px; }
 .atlas-level .ticks.left span { transform: translateY(-50%); right: 4px; }
+
+/* The longest bar is the whole score of the first hit. */
+.search-lesson { overflow-wrap: anywhere; }
+.search-lesson .turbo-matrix { width: 100%; }
+.search-lesson .turbo-matrix :is(th,td):not(:nth-child(2)) { white-space: nowrap; overflow-wrap: normal; }
+@media (max-width: 500px) {
+    .search-lesson .turbo-matrix :is(th,td) { font-size: .8rem; padding-inline: .2rem; }
+    .search-lesson .signal-key { font-size: .75rem; }
+}
+.search-lesson .turbo-matrix td:nth-child(2) { width: 100%; white-space: normal; text-align: left; }
+.search-lesson .signals, .search-lesson .signal-key { display: flex; }
+.search-lesson .signals { height: .85rem; margin: .45rem 0; background: var(--line); }
+.search-lesson .signal-key { gap: .2rem 1rem; flex-wrap: wrap; font-size: .85rem; }
+.search-lesson .signal-key span { white-space: nowrap; }
+.search-lesson .signal-key span::before {
+    content: "";
+    display: inline-block;
+    width: .65rem;
+    height: .65rem;
+    margin-right: .3rem;
+}
+.search-lesson .signals span:first-child, .search-lesson .signal-key span:first-child::before { background: #3284d8; }
+.search-lesson .signals span:last-child, .search-lesson .signal-key span:last-child::before { background: #de6925; }
