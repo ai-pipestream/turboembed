@@ -173,7 +173,7 @@ async fn parse_picks_a_model_that_parses_and_prints_a_row_for_each_word() {
     // A text without a word has no tree to print, and no row.
     let none = Settings::of(&[("server", at.as_str()), ("text", "?!")]);
     assert_eq!(parse::run(&none).await.unwrap_err().to_string(), "the text has no word in it");
-    assert_eq!(triples::run(&none).await.unwrap(), "No verb here has both a subject and an object.\n");
+    assert_eq!(triples::run(&none).await.unwrap(), "None of the three patterns matched.\n");
     server.stop().await;
 }
 
@@ -362,8 +362,7 @@ fn the_model_is_what_the_lesson_says() {
     let scores = model.attribution.as_deref().expect("the catalog says what the model was trained on");
     assert!(scores.contains("(deps): test accuracy 0.9134 (baseline 0.3322,"), "{said}: {scores}");
     says("attaches every word the way it was attached most often in the training data, gets 33.");
-    // Out of 20 words, 0.0866 of them are 1.7.
-    says("In a sentence of 20 words, expect the parser to get one or two wrong.");
+    says("Those are averages over a test set.");
     // The head was trained on the train file of the treebank, whose size is in the records of the same recipe.
     let said = says("The model was trained on 12,544 of its sentences.");
     let record = std::fs::read_to_string(root().join("trainer/recipes/records/ewt-1523/deps.json")).unwrap();
@@ -421,7 +420,9 @@ fn the_sums_of_the_lesson_are_right() {
         "Two words can make two trees. Nine words can make 43,046,721, and for twenty words the number has 25 digits.",
     );
     assert_eq!((9u64.pow(8), 20u128.pow(19).to_string().len()), (43_046_721, 25), "{said}");
-    says("In the first sentence of this page that is nine scores for each of nine words, 81 in all.");
+    says(
+        "For the nine words in the first picture, count eight possible heads and one way to be the root for each word, 81 scores in all. That leaves out the full stop.",
+    );
     assert_eq!(written(&[DETECTIVE]).words.len(), 9);
 }
 
@@ -521,8 +522,12 @@ async fn the_lessons_model_answers_as_the_lesson_shows() {
     let medal: Vec<_> = rows("Fogg was given a medal by the queen.").await.iter().map(cells).collect();
     assert_eq!(medal, [["the queen", "given", "fogg"].map(str::to_owned)], "{said}");
 
+    let passive = of("Fogg was given a medal.");
+    assert_eq!(triples::run(&passive).await.unwrap(), "None of the three patterns matched.\n");
+
     // What a parser is good for.
-    let said = says("`Fogg bought the ship.` and `The ship was bought by Fogg.` give the same row");
+    let said =
+        says("`Fogg bought the ship.` and `The ship was bought by Fogg.` give the same buyer and the same purchase.");
     let [a, b] = &rows("Fogg bought the ship. The ship was bought by Fogg.").await[..] else { panic!("{said}") };
     assert_eq!((cells(a), cells(a)), (cells(b), ["fogg", "bought", "the ship"].map(str::to_owned)), "{said}");
     let said = says(
@@ -544,7 +549,7 @@ async fn the_lessons_model_answers_as_the_lesson_shows() {
     let [a, b] = &rows("The detective followed Fogg. Fogg followed the detective.").await[..] else { panic!("{said}") };
     assert_eq!((a.who.as_str(), a.what.as_str()), ("The detective", "Fogg"), "{said}");
     assert_eq!((b.who.as_str(), b.what.as_str()), ("Fogg", "the detective"), "{said}");
-    let said = says("Two orders of the words, and the same row twice.");
+    let said = says("Two orders of the words. Who caught whom stays the same.");
     let [a, b] = &rows("The police caught the robber. The robber was caught by the police.").await[..] else {
         panic!("{said}")
     };

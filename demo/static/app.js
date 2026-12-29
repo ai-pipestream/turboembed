@@ -36745,7 +36745,7 @@ var FRAME_MS27 = 4e3;
 var MOVE_MS25 = 1900;
 var MOST_ROWS4 = 16;
 var MOST_WORDS2 = 250;
-var NONE6 = "No verb here has both a subject and an object, so the table stays empty.";
+var NONE6 = "None of the three patterns matched, so the table stays empty.";
 var IDLE20 = "Point at a row to see the arcs it was made from.";
 var triples = recipe({
   method: AnalysisService.method.analyzeDocumentProgressive,

@@ -7,18 +7,9 @@ needs: step turbo-tagger:dependencies
 
 # Dependency parsing
 
-*The detective followed Fogg. Fogg followed the detective.* The same
-four words tell two different stories. A search for the words finds
-both. The small model from
-[Embeddings and similarity](../vectors/embeddings-and-similarity.md),
-which compares texts by their meaning, gives the pair 1.000, the score
-of a text and its own copy.
+Who arrested whom?
 
-To know who followed whom, a program has to find out how the words of a
-sentence belong together. A model that does this is called a
-**dependency parser**.
-
-You need a workbench with the parser from the card **Dependencies** in
+Use the card **Dependencies** in
 [Loading models](../start/loading-models.md). It is 574.0 MiB, and first
 you agree to the licence of its training data. If a **Model** menu
 appears, choose `turbo-en-ewt-deps-modernbert-base-lora16-1`. Then click
@@ -30,10 +21,22 @@ caption: The sentence hangs from its verb, arrested, whose subject is the detect
 image: figures/parse-detective.webp
 ```
 
-Who arrested him? The word right in front of *arrested* is *Fogg*, and
-he is the one who was arrested. A program that only looks at neighbours
-blames the wrong person. The parser finds the *detective*, with three
-words in between.
+*The detective followed Fogg. Fogg followed the detective.* The same
+four words tell two different stories.
+A search for the words finds both sentences.
+The small model from
+[Embeddings and similarity](../vectors/embeddings-and-similarity.md),
+which averages the vectors of the words, gives the pair 1.000, the
+score of a text and its own copy. The words stayed the same when their
+order changed.
+
+To know who followed whom, a program has to find out how the words of a
+sentence belong together. A model that does this is called a
+**dependency parser**.
+
+Who arrested him? The word right in front of *arrested* is *Fogg*.
+The parser finds the subject, *detective*, with three words between it
+and *arrested*.
 
 Use **Back** and **Step** to go through the picture at your own pace. On
 a narrow screen, and for a long sentence, the words stand one to a line,
@@ -166,6 +169,11 @@ Some verbs would need a step of their own.
 `Fogg was given a medal by the queen.` makes the row *the queen, given,
 Fogg*, and nobody who reads it would guess the medal.
 
+Leave out *by the queen*. In *Fogg was given a medal.*, the parser
+finds a subject and an object. But none of the three patterns gives
+a row, because the sentence is passive and doesn't say who gave the
+medal.
+
 And *him* is still *him*. That it stands for Phileas Fogg is not in any
 tree. Finding the name behind a pronoun is a step of its own, called
 **coreference resolution**.
@@ -173,9 +181,11 @@ tree. Finding the name behind a pronoun is a step of its own, called
 ## How the parser decides
 
 The parser gives a score to every pair of words: how well would this one
-do as the head of that one? It also scores each word as the root. In the
-first sentence of this page that is nine scores for each of nine words,
-81 in all.
+do as the head of that one? It also scores each word as the root. For the nine
+words in the first picture, count eight possible heads and one way to
+be the root for each word, 81 scores in all. That leaves out the full
+stop. The [parser reads it too](../../docs/grpc-analysis.md) and
+leaves it out of the tree you get back.
 
 It isn't enough to take the best head for each word. Here is a sentence
 of two words, *They won*, with scores that are made up to keep the sums
@@ -223,8 +233,9 @@ compared by their **labelled attachment score** (LAS), the share of words
 that get the right head and the right relation. On the test set of the
 English Web Treebank this one gets 91 of 100, punctuation marks included.
 A rule that never looks at the sentence, and attaches every word the way
-it was attached most often in the training data, gets 33. In a sentence
-of 20 words, expect the parser to get one or two wrong.
+it was attached most often in the training data, gets 33. Those are
+averages over a test set. In a single sentence several mistakes can go
+together, or the whole tree can be right.
 
 There is always a tree with the highest sum, so the parser always gives
 you one, and nothing in the answer says how sure it is. It was trained on
@@ -240,8 +251,9 @@ to the row.
 
 Use one when the answer depends on how the words of a sentence belong
 together. `Fogg bought the ship.` and `The ship was bought by Fogg.` give
-the same row, so you can collect from the news who bought what, whether
-the writer made the sentence active or passive. In
+the same buyer and the same purchase. The capital letter on *The*
+moves and the arcs change. You can still collect who bought what,
+whether the sentence is active or passive. In
 `The screen is great but the battery died after two days.`, *screen* is
 the subject of *great* and *battery* is the subject of *died*, so a
 program that reads reviews knows which of the two the praise is about.
@@ -250,10 +262,9 @@ Other questions need less. To find the people and places in a text, use a
 model for named entities. To find texts about a topic, search for words
 or compare embeddings. Neither has to know which word hangs from which.
 
-A parser also takes longer than a search for words, because it runs a
-neural network over every sentence. On a desktop processor without a
-graphics card, the six sentences of the story took about 40 milliseconds,
-the way to the server and back included.
+The parser runs a neural network over every sentence. Run the six
+sentences of the story again and look beside **Run** for the time it
+took. That includes the trip to the server and back.
 
 ## Optional: run it from a terminal
 
@@ -351,7 +362,7 @@ Try these in the story example:
 - `The detective followed Fogg. Fogg followed the detective.` The two
   sentences from the top, and now they give you two different rows.
 - `The police caught the robber. The robber was caught by the police.`
-  Two orders of the words, and the same row twice.
+  Two orders of the words. Who caught whom stays the same.
 - A few sentences about a book or a film you know. Which verbs give no
   row? A passive without *by* gives none, and neither does *decided to
   buy the ship*, because *buy* has no subject of its own.

@@ -74,7 +74,7 @@ for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone",
   for (const colorScheme of ["light", "dark"] as const)
     test(`the lesson opens with its four run blocks, no error and no sideways scroll (${name}, ${colorScheme})`, async () => {
       await lesson({ ...size, colorScheme, reducedMotion: "reduce" }, TREES, async (page, blocks) => {
-        if (name === "desktop") {
+        {
           const { top, bottom, room, scrollY, high } = await firstScreen(page, blocks.detective);
           assert.equal(scrollY, 0);
           assert.ok(top > 0 && bottom + room <= high, `the first Run button ends at ${bottom} px, with ${room} px for the line about the devices, in a window of ${high} px`);

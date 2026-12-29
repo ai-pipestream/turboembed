@@ -23,7 +23,7 @@ export const MOST_ROWS = 16;
 export const MOST_WORDS = 250;
 
 /** What the block says of a text that gives no row. */
-export const NONE = "No verb here has both a subject and an object, so the table stays empty.";
+export const NONE = "None of the three patterns matched, so the table stays empty.";
 
 /** What the reading line says while nothing is chosen. */
 export const IDLE = "Point at a row to see the arcs it was made from.";
