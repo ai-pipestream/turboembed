@@ -36,7 +36,7 @@ document.querySelectorAll<HTMLElement>('figure[data-turbo-kind="run"]').forEach(
   const keys = ["model", "text", "query", "example", "k", "seed", "restarts"];
   const lesson = stream ? currencyExercise(settings) : exercise(name, Object.fromEntries(keys.map((key) => [key, settings.all(key)])));
   const run = el("button", { type: "button", class: "turbo-run", text: "Run" });
-  const answer = el("div", { "aria-live": "polite" });
+  const answer = el("div", { class: "turbo-answer", "aria-live": "polite" });
   const note = el("p", { class: "turbo-note", text: "request" in lesson ? `Recorded with ${lesson.request.modelName}, revision 1 on CPU. The inputs are fixed.` : "Recorded on CPU with currency rules. The text, dates and currency settings are fixed." });
   const panel = el("div", { class: "turbo-live" }, note, run, answer);
   block.prepend(panel);
