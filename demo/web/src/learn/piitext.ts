@@ -11,7 +11,7 @@
 
 import { el } from "../dom.js";
 import { one } from "../viz/piinames.js";
-import { BY, keyFrom, LEVELS, points, rowsOf, story, stretches, type Focus, type Frame, type PiiDoc, type Risk, type Span, type Stage, type Stretch } from "../viz/piistory.js";
+import { keyFrom, knownBy, LEVELS, points, rowsOf, story, stretches, type Focus, type Frame, type PiiDoc, type Risk, type Span, type Stage, type Stretch } from "../viz/piistory.js";
 import { pictureWalk } from "./picturewalk.js";
 import type { By } from "./rowwalk.js";
 import { move, type Move } from "./tween.js";
@@ -114,7 +114,7 @@ export function piiText(doc: PiiDoc): PiiText {
   });
   const pointsOf = rows.map(({ risk }) => el("b", { class: "pi-points", text: points(risk.points) }));
   const rowEls = rows.map((r, k) =>
-    el("div", { class: "pi-row", "data-row": String(k), "data-tier": doc.found[r.found[0]].tier }, el("span", { class: "pi-name", text: `${one(r.kind)}${r.found.length > 1 ? ` ×${r.found.length}` : ""}` }), el("span", { class: "pi-by", text: [...new Set(r.found.map((i) => BY[doc.found[i].tier]))].join(", ") }), el("span", { class: "pi-track" }, bars[k]), pointsOf[k]),
+    el("div", { class: "pi-row", "data-row": String(k), "data-tier": doc.found[r.found[0]].tier }, el("span", { class: "pi-name", text: `${one(r.kind)}${r.found.length > 1 ? ` ×${r.found.length}` : ""}` }), el("span", { class: "pi-by", text: [...new Set(r.found.map((i) => knownBy(doc.found[i])))].join(", ") }), el("span", { class: "pi-track" }, bars[k]), pointsOf[k]),
   );
   const level = el("span", { class: "pi-level", text: doc.risk.level });
   const total = el("b", { class: "pi-points", text: points(doc.risk.score) });

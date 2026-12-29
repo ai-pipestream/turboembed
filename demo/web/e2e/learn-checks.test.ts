@@ -51,8 +51,8 @@ for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]
   }
 }
 
-test("the first Run button is on the first screen at 1280 by 800", async () => {
-  await onLesson({ width: 1280, height: 800 }, async (page, { cards }) => {
+for (const size of [{ width: 1280, height: 800 }, PHONE]) test(`the first Run button fits at ${size.width}`, async () => {
+  await onLesson(size, async (page, { cards }) => {
     const at = await firstScreen(page, cards);
     assert.equal(at.scrollY, 0);
     assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);

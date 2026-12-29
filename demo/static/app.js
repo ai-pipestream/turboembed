@@ -18404,7 +18404,7 @@ var NAMES = {
 var of = (kind) => NAMES[kind] ?? ["a", kind, kind];
 var one = (kind) => of(kind)[1];
 var named = (kind, n3) => of(kind)[n3 === 1 ? 1 : 2];
-var CHECKS = { iban: "two check digits", "fr-nir": "two check digits", "no-fodselsnummer": "two check digits", "fi-henkilotunnus": "a check character", "it-codice-fiscale": "a check letter", "br-cpf": "two check digits", "br-cnpj": "two check digits", "btc-address": "a checksum", "eth-address": "a checksum" };
+var CHECKS = { "es-dni": "a check letter", "es-nie": "a check letter", "es-cif": "a check character", vin: "a check character", iban: "two check digits", "fr-nir": "two check digits", "no-fodselsnummer": "two check digits", "fi-henkilotunnus": "a check character", "it-codice-fiscale": "a check letter", "br-cpf": "two check digits", "br-cnpj": "two check digits", "btc-address": "a checksum", "eth-address": "a checksum" };
 var checkOf = (kind) => CHECKS[kind] ?? "a check digit";
 var NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 var words3 = (n3) => NUMBERS[n3] ?? String(n3);
@@ -32010,7 +32010,11 @@ init_turbo_analysis_pb();
 var MASKS = ["off", "stars", "last-four", "placeholders"];
 var WEIGHTS = { low: 0.5, medium: 2, high: 5, critical: 10 };
 var LEVELS = [["medium", 3], ["high", 6], ["critical", 9]];
-var BY3 = { format: "format only", labelled: "label", checksum: "check digit", "labelled-checksum": "label and check digit" };
+function knownBy({ tier: tier2, kind }) {
+  if (tier2 === "format") return "format only";
+  if (tier2 === "labelled") return "label";
+  return (tier2 === "labelled-checksum" ? "label and " : "") + checkOf(kind).replace(/^(a|two) /, "");
+}
 function rowsOf6(doc2) {
   return [...new Set(doc2.found.map((f) => f.kind))].map((kind) => {
     const risk = doc2.risk.kinds.find((k) => k.kind === kind);
@@ -32036,7 +32040,14 @@ function itsCheck(kind, right) {
   return `its ${checkOf(kind).replace(/^(a|two) /, "")} ${right ? many2 ? "are right" : "is right" : many2 ? "don't fit" : "doesn't fit"}`;
 }
 function checksOf(doc2, which) {
-  const own4 = which.length === 1 ? checkOf(doc2.found[which[0]].kind) : which.some((i) => checkOf(doc2.found[i].kind) === "a checksum") ? "checksums" : "check digits";
+  const checks2 = which.map((i) => checkOf(doc2.found[i].kind));
+  let own4 = checks2[0];
+  if (checks2.length > 1) {
+    if (checks2.includes("a checksum")) own4 = "checksums";
+    else if (checks2.every((check3) => check3 === "a check letter")) own4 = "check letters";
+    else if (checks2.every((check3) => /digits?$/.test(check3))) own4 = "check digits";
+    else own4 = "check characters";
+  }
   return `${upper2(theKinds(doc2, which))} ${which.length === 1 ? "has" : "have"} ${own4}, and ${own4.startsWith("a ") ? "it is" : "they are"} right.`;
 }
 var CHECKED2 = ["card", "iban", "es-dni"];
@@ -32079,14 +32090,15 @@ function levelSays({ level }) {
   return from2 ? `and ${from2[1]} or more is ${level}` : `and less than ${LEVELS[0][1]} is low`;
 }
 var RULE = {
-  stars: "Every letter and digit of the PII becomes a star. Spaces stay, and so do characters such as + and @.",
-  "last-four": "Every letter and digit of the PII becomes a star, but the last four digits of a card number stay.",
+  stars: "Stars cover the letters and digits of the PII. Spaces stay, and so do characters such as + and @.",
+  "last-four": "Stars cover the letters and digits of the PII, but the last four digits of a card number stay.",
   placeholders: "Each piece of PII becomes a placeholder: its kind and a number."
 };
 function repeated(doc2, { edits: edits2 }) {
   const first3 = edits2.find((e) => edits2.filter(({ now }) => now === e.now).length > 1);
   if (!first3) return "";
   const n3 = edits2.filter(({ now }) => now === first3.now).length;
+  if (edits2.some((e) => e.now === first3.now && e.found.length > 1)) return ` ${first3.now} stands in ${words3(n3)} places.`;
   return ` ${first3.now} stands in ${words3(n3)} places, because the same ${one(doc2.found[first3.found[0]].kind)} was in ${n3 === 2 ? "both" : "each of them"}.`;
 }
 function covered2(doc2, { edits: edits2 }) {
@@ -32096,10 +32108,13 @@ function covered2(doc2, { edits: edits2 }) {
 function masking(doc2, masked) {
   const { found: found3, risk } = doc2;
   if (!found3.length) return [{ stage: "found", says: ["The server finds nothing in the text, so it changes nothing."] }];
+  const overlap2 = masked.edits.some((e) => e.found.length > 1);
+  const rule = overlap2 && masked.mask === "placeholders" ? "Overlapping pieces share one placeholder." : RULE[masked.mask];
+  const bytes4 = masked.mask !== "placeholders" && masked.edits.some((e) => [...e.now].length > [...doc2.text.slice(e.start, e.end)].length) ? " Each masked byte gets a star, so one letter can take several." : "";
   const again2 = masked.risk.kinds.length ? `It still finds ${listed2(masked.risk.kinds.map((k) => some(k.kind, k.mentions)))}, and the score is ${points(masked.risk.score)}.` : "It finds nothing, and the score is 0.";
   return [
     { stage: "score", says: [`The server finds ${pieces4(found3.length)} in the text. The score is ${points(risk.score)}.`] },
-    { stage: "masked", says: [`${RULE[masked.mask]}${masked.mask === "placeholders" ? repeated(doc2, masked) : masked.mask === "last-four" ? covered2(doc2, masked) : ""}`] },
+    { stage: "masked", says: [`${rule}${bytes4}${masked.mask === "placeholders" ? repeated(doc2, masked) : masked.mask === "last-four" ? covered2(doc2, masked) : ""}`] },
     { stage: "again", says: [`Now the server reads the new text. ${again2}`] }
   ];
 }
@@ -32115,6 +32130,9 @@ function foundReads(doc2, at7) {
     "labelled-checksum": `${upper2(itsCheck(f.kind, true))}, and ${label} is there too.`
   };
   const edit = doc2.masked?.edits.find((e) => e.found.includes(at7));
+  if (edit && edit.found.length > 1) {
+    return say2`In ${quoted2(cut4(doc2.text, edit))}, ${theKinds(doc2, edit.found)} overlap. The server replaces them together with ${quoted2(edit.now)}.`;
+  }
   return say2`${what} ${how[f.tier]}${edit ? ` It becomes ${quoted2(edit.now.replace(/\s+/g, " "))}.` : ""}`;
 }
 function rowReads({ masked }, { kind, found: found3, risk }) {
@@ -32154,7 +32172,7 @@ var MASK_HEADINGS = ["found", "kind", "becomes", "points"];
 var cells4 = (doc2, { kind, found: found3, risk }) => [
   found3.map((i) => cut4(doc2.text, doc2.found[i])).join(", "),
   kind,
-  [...new Set(found3.map((i) => BY3[doc2.found[i].tier]))].join(", "),
+  [...new Set(found3.map((i) => knownBy(doc2.found[i])))].join(", "),
   `${risk.severity}, ${WEIGHTS[risk.severity]}`,
   String(Number(risk.weighted.toFixed(2))),
   points(risk.points)
@@ -32257,7 +32275,7 @@ function piiText(doc2) {
   });
   const pointsOf = rows6.map(({ risk }) => el("b", { class: "pi-points", text: points(risk.points) }));
   const rowEls = rows6.map(
-    (r, k) => el("div", { class: "pi-row", "data-row": String(k), "data-tier": doc2.found[r.found[0]].tier }, el("span", { class: "pi-name", text: `${one(r.kind)}${r.found.length > 1 ? ` \xD7${r.found.length}` : ""}` }), el("span", { class: "pi-by", text: [...new Set(r.found.map((i) => BY3[doc2.found[i].tier]))].join(", ") }), el("span", { class: "pi-track" }, bars[k]), pointsOf[k])
+    (r, k) => el("div", { class: "pi-row", "data-row": String(k), "data-tier": doc2.found[r.found[0]].tier }, el("span", { class: "pi-name", text: `${one(r.kind)}${r.found.length > 1 ? ` \xD7${r.found.length}` : ""}` }), el("span", { class: "pi-by", text: [...new Set(r.found.map((i) => knownBy(doc2.found[i])))].join(", ") }), el("span", { class: "pi-track" }, bars[k]), pointsOf[k])
   );
   const level = el("span", { class: "pi-level", text: doc2.risk.level });
   const total = el("b", { class: "pi-points", text: points(doc2.risk.score) });

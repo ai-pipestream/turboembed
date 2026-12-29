@@ -1,5 +1,5 @@
 // `turbo run checks`: one analysis that finds the PII of a text, for the
-// kinds of number whose check digits can be done by hand: card numbers
+// kinds of number whose checks can be done by hand: card numbers
 // (Luhn), IBANs (divided by 97) and the Spanish DNI (divided by 23). The
 // sums are done on the page (viz/checkdigits.ts), to be shown step by
 // step; what counts as a number is the server's answer.

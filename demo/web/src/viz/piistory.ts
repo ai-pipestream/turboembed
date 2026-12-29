@@ -13,7 +13,7 @@ export interface Span {
   end: number;
 }
 
-/** How the server knows a piece: by its format alone, by a label before it, by its check digit, or by both. */
+/** How the server knows a piece: by its format alone, by a label before it, by a checksum, or by both. */
 export type Tier = "format" | "labelled" | "checksum" | "labelled-checksum";
 
 export interface Found extends Span {
@@ -75,7 +75,12 @@ export const WEIGHTS: Record<Severity, number> = { low: 0.5, medium: 2, high: 5,
 export const LEVELS: readonly (readonly [Level, number])[] = [["medium", 3], ["high", 6], ["critical", 9]];
 
 /** How the server knows a piece, in the words of a table. */
-export const BY: Record<Tier, string> = { format: "format only", labelled: "label", checksum: "check digit", "labelled-checksum": "label and check digit" };
+export function knownBy({ tier, kind }: Found): string {
+  if (tier === "format") return "format only";
+  if (tier === "labelled") return "label";
+  return (tier === "labelled-checksum" ? "label and " : "") + checkOf(kind).replace(/^(a|two) /, "");
+}
+
 
 /** The rows under the text: one for each kind, in the order the text has them. */
 export interface Row {
@@ -140,7 +145,15 @@ function itsCheck(kind: string, right: boolean): string {
 
 /** What is said of the pieces `which`, whose check digits are right. */
 function checksOf(doc: PiiDoc, which: readonly number[]): string {
-  const own = which.length === 1 ? checkOf(doc.found[which[0]].kind) : which.some((i) => checkOf(doc.found[i].kind) === "a checksum") ? "checksums" : "check digits";
+  const checks = which.map((i) => checkOf(doc.found[i].kind));
+  let own = checks[0];
+  if (checks.length > 1) {
+    if (checks.includes("a checksum")) own = "checksums";
+    else if (checks.every((check) => check === "a check letter")) own = "check letters";
+    else if (checks.every((check) => /digits?$/.test(check))) own = "check digits";
+    else own = "check characters";
+  }
+
   return `${upper(theKinds(doc, which))} ${which.length === 1 ? "has" : "have"} ${own}, and ${own.startsWith("a ") ? "it is" : "they are"} right.`;
 }
 const CHECKED: readonly string[] = ["card", "iban", "es-dni"] satisfies Checked[];
@@ -191,8 +204,8 @@ function levelSays({ level }: Risk): string {
 }
 
 const RULE: Record<Masked["mask"], string> = {
-  stars: "Every letter and digit of the PII becomes a star. Spaces stay, and so do characters such as + and @.",
-  "last-four": "Every letter and digit of the PII becomes a star, but the last four digits of a card number stay.",
+  stars: "Stars cover the letters and digits of the PII. Spaces stay, and so do characters such as + and @.",
+  "last-four": "Stars cover the letters and digits of the PII, but the last four digits of a card number stay.",
   placeholders: "Each piece of PII becomes a placeholder: its kind and a number.",
 };
 
@@ -201,6 +214,7 @@ function repeated(doc: PiiDoc, { edits }: Masked): string {
   const first = edits.find((e) => edits.filter(({ now }) => now === e.now).length > 1);
   if (!first) return "";
   const n = edits.filter(({ now }) => now === first.now).length;
+  if (edits.some((e) => e.now === first.now && e.found.length > 1)) return ` ${first.now} stands in ${words(n)} places.`;
   return ` ${first.now} stands in ${words(n)} places, because the same ${one(doc.found[first.found[0]].kind)} was in ${n === 2 ? "both" : "each of them"}.`;
 }
 
@@ -214,10 +228,13 @@ function covered(doc: PiiDoc, { edits }: Masked): string {
 function masking(doc: PiiDoc, masked: Masked): Frame[] {
   const { found, risk } = doc;
   if (!found.length) return [{ stage: "found", says: ["The server finds nothing in the text, so it changes nothing."] }];
+  const overlap = masked.edits.some((e) => e.found.length > 1);
+  const rule = overlap && masked.mask === "placeholders" ? "Overlapping pieces share one placeholder." : RULE[masked.mask];
+  const bytes = masked.mask !== "placeholders" && masked.edits.some((e) => [...e.now].length > [...doc.text.slice(e.start, e.end)].length) ? " Each masked byte gets a star, so one letter can take several." : "";
   const again = masked.risk.kinds.length ? `It still finds ${listed(masked.risk.kinds.map((k) => some(k.kind, k.mentions)))}, and the score is ${points(masked.risk.score)}.` : "It finds nothing, and the score is 0.";
   return [
     { stage: "score", says: [`The server finds ${pieces(found.length)} in the text. The score is ${points(risk.score)}.`] },
-    { stage: "masked", says: [`${RULE[masked.mask]}${masked.mask === "placeholders" ? repeated(doc, masked) : masked.mask === "last-four" ? covered(doc, masked) : ""}`] },
+    { stage: "masked", says: [`${rule}${bytes}${masked.mask === "placeholders" ? repeated(doc, masked) : masked.mask === "last-four" ? covered(doc, masked) : ""}`] },
     { stage: "again", says: [`Now the server reads the new text. ${again}`] },
   ];
 }
@@ -236,6 +253,9 @@ export function foundReads(doc: PiiDoc, at: number): Sentence {
     "labelled-checksum": `${upper(itsCheck(f.kind, true))}, and ${label} is there too.`,
   };
   const edit = doc.masked?.edits.find((e) => e.found.includes(at));
+  if (edit && edit.found.length > 1) {
+    return say`In ${quoted(cut(doc.text, edit))}, ${theKinds(doc, edit.found)} overlap. The server replaces them together with ${quoted(edit.now)}.`;
+  }
   return say`${what} ${how[f.tier]}${edit ? ` It becomes ${quoted(edit.now.replace(/\s+/g, " "))}.` : ""}`;
 }
 
@@ -293,7 +313,7 @@ export const MASK_HEADINGS = ["found", "kind", "becomes", "points"] as const;
 export const cells = (doc: PiiDoc, { kind, found, risk }: Row): string[] => [
   found.map((i) => cut(doc.text, doc.found[i])).join(", "),
   kind,
-  [...new Set(found.map((i) => BY[doc.found[i].tier]))].join(", "),
+  [...new Set(found.map((i) => knownBy(doc.found[i])))].join(", "),
   `${risk.severity}, ${WEIGHTS[risk.severity]}`,
   String(Number(risk.weighted.toFixed(2))),
   points(risk.points),

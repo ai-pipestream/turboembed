@@ -29,14 +29,14 @@ test("the letter's story", () => {
 test("the letter with its PII masked", () => {
   assert.deepEqual(says(maskedLetter("last-four", LAST_FOUR)), [
     "The server finds six pieces of PII in the text. The score is 27.61.",
-    "Every letter and digit of the PII becomes a star, but the last four digits of a card number stay.",
+    "Stars cover the letters and digits of the PII, but the last four digits of a card number stay.",
     "Now the server reads the new text. It finds nothing, and the score is 0.",
   ]);
   assert.equal(says(maskedLetter("placeholders", PLACEHOLDERS))[1], "Each piece of PII becomes a placeholder: its kind and a number.");
   assert.equal(says(maskedLetter("placeholders", ["[PHONE-1]", "[EMAIL-1]", "[CARD-1]", "[CARD-1]", "[A-1]", "[B-1]"]))[1], "Each piece of PII becomes a placeholder: its kind and a number. [CARD-1] stands in two places, because the same card number was in both.");
   assert.match(says(maskedLetter("placeholders", ["[PHONE-1]", "[EMAIL-1]", "[EMAIL-1]", "[EMAIL-1]", "[A-1]", "[B-1]"]))[1], / \[EMAIL-1\] stands in three places, because the same e-mail address was in each of them\.$/);
   // Two pieces with the same stars are not the same piece.
-  assert.equal(says(maskedLetter("stars", ["****", "****", "*", "*", "*", "*"]))[1], "Every letter and digit of the PII becomes a star. Spaces stay, and so do characters such as + and @.");
+  assert.equal(says(maskedLetter("stars", ["****", "****", "*", "*", "*", "*"]))[1], "Stars cover the letters and digits of the PII. Spaces stay, and so do characters such as + and @.");
   const still = maskedLetter("stars", LAST_FOUR);
   still.masked!.risk = { score: 1.6147099, level: "low", kinds: [{ kind: "email", severity: "medium", mentions: 1, weighted: 0.75, points: 1.6147099 }] };
   assert.equal(says(still)[2], "Now the server reads the new text. It still finds an e-mail address, and the score is 1.61.");
@@ -90,6 +90,9 @@ test("a number that is read in two ways counts twice", () => {
 
 test("what a piece is checked by has its own name", () => {
   const one = (kind: string): string => says(textWith("A 1 here", ["1", kind, "checksum", 5]))[2];
+  assert.equal(says(textWith("12345678Z", ["12345678Z", "es-dni", "checksum", 5]))[2], "The Spanish DNI has a check letter, and it is right.");
+  assert.match(says(textWith("12345678Z or 2", ["12345678Z", "es-dni", "checksum", 5], ["2", "es-nie", "checksum", 5]))[2], /have check letters/);
+  assert.match(says(textWith("1 or 12345678Z", ["1", "card", "checksum", 5], ["12345678Z", "es-dni", "checksum", 5]))[2], /have check characters/);
   assert.equal(one("card"), "The card number has a check digit, and it is right.");
   assert.equal(one("iban"), "The IBAN has two check digits, and they are right.");
   assert.equal(one("btc-address"), "The Bitcoin address has a checksum, and it is right.");
@@ -119,7 +122,7 @@ test("a card number that something else covers keeps no digit", () => {
   const doc = textWith("Card 4111 1111 1111 1111 12/27", ["4111 1111 1111 1111", "card", "checksum", 9.26], ["1111 1111 12", "phone", "format", 1.61]);
   const now = "**** **** **** **** **";
   const masked = { ...doc, masked: { mask: "last-four" as const, text: `Card ${now}/27`, edits: [{ start: 5, end: 27, now, found: [0, 1] }], risk: { score: 0, level: "none" as const, kinds: [] } } };
-  assert.equal(says(masked)[1], "Every letter and digit of the PII becomes a star, but the last four digits of a card number stay. Here the card number and the phone number overlap, so every digit in them becomes a star.");
+  assert.equal(says(masked)[1], "Stars cover the letters and digits of the PII, but the last four digits of a card number stay. Here the card number and the phone number overlap, so every digit in them becomes a star.");
   assert.deepEqual(stretches(masked).map((s) => s.now), ["Card ", now, "/27"]);
 });
 

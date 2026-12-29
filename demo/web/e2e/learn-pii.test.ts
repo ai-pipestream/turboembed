@@ -107,7 +107,7 @@ test("the letter's six pieces are named by how the server knows them, and their 
       [PIECES[0], "phone", "format only", "medium, 2", "0.75", "1.61"],
       [PIECES[1], "email", "format only", "medium, 2", "0.75", "1.61"],
       [PIECES[2], "card", "check digit", "critical, 10", "0.9", "9.26"],
-      [PIECES[3], "iban", "check digit", "high, 5", "0.9", "4.63"],
+      [PIECES[3], "iban", "check digits", "high, 5", "0.9", "4.63"],
       [PIECES[4], "passport-number", "label", "critical, 10", "0.85", "8.88"],
       [PIECES[5], "street-address", "format only", "medium, 2", "0.75", "1.61"],
       ["score", "critical", "27.61"],
@@ -161,14 +161,14 @@ test("the light finds the pieces one after another, and the bars add up without 
 });
 
 test("each mask leaves what the lesson says of the letter", async () => {
-  LESSON.says("Spaces stay, and so do characters such as + and @. You can still see that there was a phone number and an e-mail address, and even how long they were. The card keeps its last four digits");
+  LESSON.says("Spaces stay, and so do characters such as + and @. You can still see that there was a phone number and an e-mail address, and even how long they were in bytes. Each byte of a masked letter gets a star, so the *ß* in *Lindenstraße* gets two. The card keeps its last four digits");
   LESSON.says("Now the card is `[CARD-1]`.");
   const last = "Now the server reads the new text. It finds nothing, and the score is 0.";
   await onLesson(DESK, async (_page, { masked }) => {
     assert.equal(await mask(masked).inputValue(), "last-four");
     for (const [name, now, rule] of [
-      ["last-four", [...STARS.slice(0, 2), "**** **** **** 1111", ...STARS.slice(3)], "Every letter and digit of the PII becomes a star, but the last four digits of a card number stay."],
-      ["stars", STARS, "Every letter and digit of the PII becomes a star. Spaces stay, and so do characters such as + and @."],
+      ["last-four", [...STARS.slice(0, 2), "**** **** **** 1111", ...STARS.slice(3)], "Stars cover the letters and digits of the PII, but the last four digits of a card number stay."],
+      ["stars", STARS, "Stars cover the letters and digits of the PII. Spaces stay, and so do characters such as + and @."],
       ["placeholders", NAMED, "Each piece of PII becomes a placeholder: its kind and a number."],
     ] as [string, string[], string][]) {
       await mask(masked).selectOption(name);
@@ -336,6 +336,25 @@ test("what the lesson tells the reader to change has the effect that it says", a
   });
 });
 
+test("one edit can cover several findings and one letter can take several stars", async () => {
+  await onLesson(DESK, async (page, { masked }) => {
+    await mask(masked).selectOption("placeholders");
+    await answerTo(masked, "http://foo:bar@example.com/123");
+    assert.equal(await letterOf(masked), "http://[URL-CREDENTIAL-1]/123");
+    assert.match((await narrations(masked))[1], /share one placeholder/);
+    await page.mouse.move(1, 1);
+    await picture(masked).focus();
+    for (let i = 0; i < 2; i++) {
+      await picture(masked).press("ArrowRight");
+      assert.match(await read(masked), /password in a web address.*e-mail address overlap.*together with “\[URL-CREDENTIAL-1\]”/);
+    }
+    await mask(masked).selectOption("stars");
+    await answerTo(masked, "Lindenstraße 5");
+    assert.equal(await letterOf(masked), "************* *");
+    assert.match((await narrations(masked))[1], /Each masked byte gets a star/);
+  });
+});
+
 test("an IMEI counts 1, the card and the IBAN count 0.9 with or without a word in front of them, and a country's own number has a name in words", async () => {
   await onLesson(DESK, async (_page, { letter }) => {
     const row = async (text: string): Promise<string[]> => {
@@ -346,7 +365,9 @@ test("an IMEI counts 1, the card and the IBAN count 0.9 with or without a word i
     assert.deepEqual(await row("My IMEI is 490154203237518."), ["490154203237518", "imei", "label and check digit", "medium, 2", "1", "2.00"]);
     LESSON.says("The card and the IBAN count 0.9 with or without a word in front of them.");
     for (const text of ["4111 1111 1111 1111", "card 4111 1111 1111 1111"]) assert.deepEqual(await row(text), ["4111 1111 1111 1111", "card", "check digit", "critical, 10", "0.9", "9.26"], text);
-    for (const text of ["GB82 WEST 1234 5698 7654 32", "IBAN GB82 WEST 1234 5698 7654 32"]) assert.deepEqual(await row(text), ["GB82 WEST 1234 5698 7654 32", "iban", "check digit", "high, 5", "0.9", "4.63"], text);
+    assert.deepEqual((await row("My DNI is 12345678Z.")).slice(0, 3), ["12345678Z", "es-dni", "check letter"]);
+    assert.equal(await letter.locator(".pi-by").innerText(), "check letter");
+    for (const text of ["GB82 WEST 1234 5698 7654 32", "IBAN GB82 WEST 1234 5698 7654 32"]) assert.deepEqual(await row(text), ["GB82 WEST 1234 5698 7654 32", "iban", "check digits", "high, 5", "0.9", "4.63"], text);
     // Here only the word makes a card of the number.
     assert.deepEqual(await row("The card is 490154203237518."), ["490154203237518", "card", "check digit", "critical, 10", "0.9", "9.26"]);
     // An example number that is nobody's (analysis/pii/tests/persons.rs).

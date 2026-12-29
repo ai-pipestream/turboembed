@@ -132,7 +132,7 @@ pub fn printed(text: &str, found: &[Found], risk: &PiiRiskAnnotation) -> String 
     for kind in kinds {
         let its: Vec<&Found> = found.iter().filter(|f| f.kind == kind).collect();
         let values: Vec<&str> = its.iter().map(|f| &text[f.place.clone()]).collect();
-        let mut by: Vec<&str> = its.iter().map(|f| known_by(f.known_by)).collect();
+        let mut by: Vec<String> = its.iter().map(|f| known_by(f.known_by, kind)).collect();
         by.dedup();
         let adds = risk.kinds.iter().find(|k| name(k.kind.as_ref()) == kind).map_or(0.0, |k| k.contribution);
         rows.push(vec![kind.to_owned(), values.join(", "), by.join(", "), points(adds)]);
@@ -141,12 +141,19 @@ pub fn printed(text: &str, found: &[Found], risk: &PiiRiskAnnotation) -> String 
     format!("{table}\nscore {}\n", score(risk))
 }
 
-fn known_by(tier: PiiConfidenceTier) -> &'static str {
+fn known_by(tier: PiiConfidenceTier, kind: &str) -> String {
+    let check = match kind {
+        "es-dni" | "es-nie" | "it-codice-fiscale" => "check letter",
+        "es-cif" | "vin" | "fi-henkilotunnus" => "check character",
+        "iban" | "fr-nir" | "no-fodselsnummer" | "br-cpf" | "br-cnpj" => "check digits",
+        "btc-address" | "eth-address" => "checksum",
+        _ => "check digit",
+    };
     match tier {
-        PiiConfidenceTier::Format => "format only",
-        PiiConfidenceTier::Labelled => "label",
-        PiiConfidenceTier::Checksum => "check digit",
-        PiiConfidenceTier::LabelledChecksum => "label and check digit",
-        PiiConfidenceTier::Unspecified => "not said",
+        PiiConfidenceTier::Format => "format only".into(),
+        PiiConfidenceTier::Labelled => "label".into(),
+        PiiConfidenceTier::Checksum => check.into(),
+        PiiConfidenceTier::LabelledChecksum => format!("label and {check}"),
+        PiiConfidenceTier::Unspecified => "not said".into(),
     }
 }
