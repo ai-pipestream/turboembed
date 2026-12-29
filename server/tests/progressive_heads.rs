@@ -112,6 +112,8 @@ fn request(doc_id: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineReques
         query: None,
         pipestream_document: Vec::new(),
         concepts: None,
+        money_conversion: None,
+        money_currency: None,
     }
 }
 

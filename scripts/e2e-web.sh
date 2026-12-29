@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the demo page in a real browser against the real server
 # (docs/demo.md, Tests): builds turbo-kserve and turbo-kserve-demo, starts
-# the server on the CPU with test bundles and the demo in front of it,
-# and runs every test file in demo/web/e2e with Playwright. Nothing is stubbed.
+# the server on the CPU with test bundles and the exchange rates of
+# manual/values/currencies.md, and the demo in front of it, and runs every
+# test file in demo/web/e2e with Playwright. Nothing is stubbed.
 #
 #   scripts/e2e-web.sh [SCREENSHOT_DIR]
 #
@@ -16,9 +17,19 @@
 # its server, or a second page on one server, still starts a demo.
 # TURBO_E2E_LESSON_BUNDLES names a folder of the real bundles the
 # manual's lessons are written about, each under its model's name
-# (potion-base-8M, made as manual/start/first-call.md says). With it the
-# lessons are also run on those models and held to what they say;
-# without it that check is skipped.
+# (potion-base-8M, made as manual/start/first-call.md says, and
+# potion-multilingual-128M, made as manual/vectors/centroids.md says).
+# With it the lessons are also run on those models and held to what they
+# say; without it that check is skipped.
+# TURBO_MANUAL_MODELS_SERVER is the gRPC address of a running server that
+# has the models of manual/start/loading-models.md. Somebody has to agree
+# to the licences of some of them, which no test does, so the lessons
+# that use those are held to what they say on that server, and skipped
+# without.
+# TURBO_MANUAL_GPU_SERVER is the gRPC address of a running server on a
+# machine with a GPU, started with the command for one in
+# manual/devices/precision-and-devices.md. That lesson's half about a GPU
+# is held to what it says there, and skipped without.
 # Needs Node, npm and a headless Chromium that the pinned Playwright can
 # launch: after `npm ci --prefix demo/web`,
 # `demo/web/node_modules/.bin/playwright install chromium-headless-shell`
@@ -95,7 +106,7 @@ if [[ -n "$WORKBENCH" ]]; then
 fi
 "$DEBUG/turbo-kserve" --listen "127.0.0.1:$SERVER_PORT" \
   --vocabulary-dir "$WORK/vocabulary" --catalog-dir "$WORK/catalog" --training-dir "$WORK/training" \
-  --model "$BERT" \
+  --exchange-rates examples/manual/ecb-rates.csv --model "$BERT" \
   --model "name=tiny-bert-fastest,$BERT,precision=PRECISION_FASTEST" \
   --model "name=tiny-bert-exact,$BERT,precision=PRECISION_EXACT" \
   --model "bundle=testdata/tiny-modernbert-bundle,device=$DEVICE,sessions=1" ${PAGE[@]+"${PAGE[@]}"} >"$WORK/server.log" 2>&1 &

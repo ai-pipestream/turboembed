@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{Annotator, Document, Error, Fnv1a, Key, KeyId, Layer, ProjectableLayer, Provenance, View};
-use turbo_analysis_layers::{Entities, Money, PLACE_SCORE, Quantities, Temporals, Times, Tokens};
+use turbo_analysis_layers::{Entities, Money, NATIONALITY_TYPE, PLACE_SCORE, Quantities, Temporals, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 use turbo_namefind::{
     ConsensusEntityMerger, EntityMergePolicy, RuleEntitiesAnnotator, RuleEntityProjector, RuleEntitySource,
@@ -25,7 +25,7 @@ use turbo_numeric::temporal::TemporalExtractor;
 use self::times::{NormalizedTimesStep, ResolvedTimes, resolved_rule_times};
 use super::super::normalize::{NormalizedSourceStep, check_required_inputs};
 use super::heads::{HeadStep, SPANS_INSTANCE};
-use super::{PLACES, bad};
+use super::{PLACES, bad, region};
 use crate::api::Failure;
 
 /// Canonical step identifier for deterministic rule entity projection.
@@ -74,7 +74,7 @@ pub(super) fn is_geo_step(name: &str) -> bool {
     matches!(name, "turbo-geo:names" | "turbo:entities")
 }
 
-fn is_tokenizer_step(name: &str) -> bool {
+pub(super) fn is_tokenizer_step(name: &str) -> bool {
     matches!(name, "turbo-tokenize:uax29-untyped" | "turbo:tokens" | "turbo-tokenize:gliner-words")
 }
 
@@ -340,6 +340,8 @@ pub(super) struct Plan {
     has_tagger_entities: bool,
     has_tagger_spans: bool,
     has_geo: bool,
+    /// Whether the country step passes on the place names with its own.
+    has_countries: bool,
     consensus: bool,
 }
 
@@ -369,8 +371,8 @@ impl Plan {
             ));
         }
 
-        let auto_money =
-            !initial_doc.present(Key::<Money>::DEFAULT.id()) && !step_names.iter().copied().any(is_money_step);
+        let auto_money = !initial_doc.present(Key::<Money>::DEFAULT.id())
+            && !step_names.iter().any(|s| is_money_step(s) || region::money::is_step(s));
         let auto_quantities = !initial_doc.present(Key::<Quantities>::DEFAULT.id())
             && !step_names.iter().copied().any(is_quantities_step);
         let auto_temporal =
@@ -382,7 +384,8 @@ impl Plan {
         let has_tagger_entities = step_names.iter().any(|s| HeadStep::parse(s) == Some(HeadStep::Entities));
         let has_tagger_spans = step_names.iter().any(|s| HeadStep::parse(s) == Some(HeadStep::Spans));
         let has_geo = step_names.iter().copied().any(is_geo_step);
-        let consensus = has_gliner || has_tagger_entities || has_tagger_spans || has_geo;
+        let has_countries = region::has_countries(step_names);
+        let consensus = has_gliner || has_tagger_entities || has_tagger_spans || has_geo || has_countries;
 
         Ok(Some(Self {
             auto_money,
@@ -393,6 +396,7 @@ impl Plan {
             has_tagger_entities,
             has_tagger_spans,
             has_geo,
+            has_countries,
             consensus,
         }))
     }
@@ -440,16 +444,20 @@ impl Plan {
             (self.has_gliner, GLINER_ENTITIES_INSTANCE),
             (self.has_tagger_entities, TAGGER_ENTITIES_INSTANCE),
             (self.has_tagger_spans, SPANS_INSTANCE),
-            (self.has_geo, PLACES),
+            (self.has_geo && !self.has_countries, PLACES),
+            (self.has_countries, region::COUNTRIES),
         ] {
             if present {
                 inputs.push(Key::named(name));
             }
         }
         // The merged layer takes the names that are read as places. Those
-        // the place-name step doubts stay in its own instance.
+        // the place-name step doubts stay in its own instance, and so do the
+        // nationality words of the country step, which are no places.
         let merger = ConsensusEntityMerger::new(inputs, Key::DEFAULT, EntityMergePolicy::PriorityFallback)
-            .with_least_score(&Key::named(PLACES), PLACE_SCORE);
+            .with_least_score(&Key::named(PLACES), PLACE_SCORE)
+            .with_least_score(&Key::named(region::COUNTRIES), PLACE_SCORE)
+            .without_type(&Key::named(region::COUNTRIES), NATIONALITY_TYPE);
         builder.step(merger)
     }
 }

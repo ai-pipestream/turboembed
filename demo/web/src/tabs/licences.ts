@@ -80,14 +80,19 @@ export function termsBlock(e: CatalogEntry, t: LicenceTerms, w: Who, accepted: (
   return el("details", {}, el("summary", { text: `${t.licence} terms to accept` }), body);
 }
 
-/** Record the acceptance of `t` as shown on `e`'s page. */
-export async function accept(e: CatalogEntry, t: LicenceTerms): Promise<string> {
-  const r = await catalog.recordLicenceAcceptance({
+/** The fields of the `RecordLicenceAcceptance` that records `t` as shown on `e`'s page (the bridge adds the user). */
+export function acceptance(e: CatalogEntry, t: LicenceTerms): { licence: string; terms: string; artifactId: string; textSha256: string } {
+  return {
     licence: t.licence,
     terms: t.licence.startsWith("LicenseRef-") ? t.text : "",
     artifactId: e.id,
     textSha256: textSha256(t.text),
-  });
+  };
+}
+
+/** Record the acceptance of `t` as shown on `e`'s page. */
+export async function accept(e: CatalogEntry, t: LicenceTerms): Promise<string> {
+  const r = await catalog.recordLicenceAcceptance(acceptance(e, t));
   return `${r.user} accepted ${r.accepted?.licence ?? t.licence} at ${when(r.acceptedAt)}.`;
 }
 

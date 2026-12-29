@@ -17,9 +17,166 @@ use turbo_manual_examples::Settings;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/embed.rs"]
 mod embed;
+// Run against a server in `tests/centroids.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/centroids.rs"]
+mod centroids;
+// Run against a server in `tests/kmeans.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/kmeans.rs"]
+mod kmeans;
+// Run against a server in `tests/nearest.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/nearest.rs"]
+mod nearest;
+// Run against a server in `tests/cosine.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/cosine.rs"]
+mod cosine;
+// Run against a server in `tests/cuts.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/cuts.rs"]
+mod cuts;
+// Run against a server in `tests/solve.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/solve.rs"]
+mod solve;
+// Run against a server in `tests/views.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/views.rs"]
+mod views;
+// Run against a server in `tests/normalize.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/normalize.rs"]
+mod normalize;
+// Run against a server in `tests/pairs.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/pairs.rs"]
+mod pairs;
+// Run against a server in `tests/recall.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/recall.rs"]
+mod recall;
+// Run against a server in `tests/quantize.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/quantize.rs"]
+mod quantize;
+// Run against a server in `tests/offsets.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/offsets.rs"]
+mod offsets;
+// Run against a server in `tests/tokens.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/tokens.rs"]
+mod tokens;
+// Run against a server in `tests/stream.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/stream.rs"]
+mod stream;
+// Run against a server in `tests/values.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/values.rs"]
+mod values;
+// Run against a server in `tests/filters.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/filters.rs"]
+mod filters;
+// Run against a server in `tests/graph.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/graph.rs"]
+mod graph;
+// Run against a server in `tests/roundtrip.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/roundtrip.rs"]
+mod roundtrip;
+// Run against a server in `tests/export.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/export.rs"]
+mod export;
+// Run against a server in `tests/models.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/models.rs"]
+mod models;
+// Run against a server in `tests/structure.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/blocks.rs"]
+mod blocks;
+// Run against a server in `tests/structure.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/context.rs"]
+mod context;
+// Run against a server in `tests/stems.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/stems.rs"]
+mod stems;
+// Run against a server in `tests/lemmas.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/lemmas.rs"]
+mod lemmas;
+// Run against a server in `tests/trees.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/parse.rs"]
+mod parse;
+// Run against a server in `tests/trees.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/triples.rs"]
+mod triples;
+// Run against a server in `tests/pii.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/checks.rs"]
+mod checks;
+// Run against a server in `tests/pii.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/pii.rs"]
+mod pii;
+// Run against a server in `tests/money.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/money.rs"]
+mod money;
+// Run against a server in `tests/copies.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/tiers.rs"]
+mod tiers;
+// Run against a server in `tests/copies.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/trips.rs"]
+mod trips;
 
-/// The examples this file runs.
-const RUN: [&str; 1] = ["embed"];
+/// The examples this crate's tests run.
+const RUN: [&str; 32] = [
+    "blocks",
+    "centroids",
+    "checks",
+    "context",
+    "cosine",
+    "cuts",
+    "embed",
+    "export",
+    "filters",
+    "graph",
+    "kmeans",
+    "lemmas",
+    "models",
+    "money",
+    "nearest",
+    "normalize",
+    "offsets",
+    "pairs",
+    "parse",
+    "pii",
+    "quantize",
+    "recall",
+    "roundtrip",
+    "solve",
+    "stems",
+    "stream",
+    "tiers",
+    "tokens",
+    "triples",
+    "trips",
+    "values",
+    "views",
+];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -223,6 +380,53 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
         names
     };
     assert_eq!(embed::SETTINGS.map(str::to_owned).to_vec(), listed("embed"), "`run embed` in manual/blocks.md");
+    assert_eq!(
+        centroids::SETTINGS.map(str::to_owned).to_vec(),
+        listed("centroids"),
+        "`run centroids` in manual/blocks.md"
+    );
+    assert_eq!(kmeans::SETTINGS.map(str::to_owned).to_vec(), listed("kmeans"), "`run kmeans` in manual/blocks.md");
+    assert_eq!(nearest::SETTINGS.map(str::to_owned).to_vec(), listed("nearest"), "`run nearest` in manual/blocks.md");
+    assert_eq!(cosine::SETTINGS.map(str::to_owned).to_vec(), listed("cosine"), "`run cosine` in manual/blocks.md");
+    assert_eq!(cuts::SETTINGS.map(str::to_owned).to_vec(), listed("cuts"), "`run cuts` in manual/blocks.md");
+    assert_eq!(solve::SETTINGS.map(str::to_owned).to_vec(), listed("solve"), "`run solve` in manual/blocks.md");
+    assert_eq!(views::SETTINGS.map(str::to_owned).to_vec(), listed("views"), "`run views` in manual/blocks.md");
+    assert_eq!(
+        normalize::SETTINGS.map(str::to_owned).to_vec(),
+        listed("normalize"),
+        "`run normalize` in manual/blocks.md"
+    );
+    assert_eq!(pairs::SETTINGS.map(str::to_owned).to_vec(), listed("pairs"), "`run pairs` in manual/blocks.md");
+    assert_eq!(recall::SETTINGS.map(str::to_owned).to_vec(), listed("recall"), "`run recall` in manual/blocks.md");
+    assert_eq!(
+        quantize::SETTINGS.map(str::to_owned).to_vec(),
+        listed("quantize"),
+        "`run quantize` in manual/blocks.md"
+    );
+    assert_eq!(offsets::SETTINGS.map(str::to_owned).to_vec(), listed("offsets"), "`run offsets` in manual/blocks.md");
+    assert_eq!(tokens::SETTINGS.map(str::to_owned).to_vec(), listed("tokens"), "`run tokens` in manual/blocks.md");
+    assert_eq!(stream::SETTINGS.map(str::to_owned).to_vec(), listed("stream"), "`run stream` in manual/blocks.md");
+    assert_eq!(values::SETTINGS.map(str::to_owned).to_vec(), listed("values"), "`run values` in manual/blocks.md");
+    assert_eq!(filters::SETTINGS.map(str::to_owned).to_vec(), listed("filters"), "`run filters` in manual/blocks.md");
+    assert_eq!(graph::SETTINGS.map(str::to_owned).to_vec(), listed("graph"), "`run graph` in manual/blocks.md");
+    assert_eq!(
+        roundtrip::SETTINGS.map(str::to_owned).to_vec(),
+        listed("roundtrip"),
+        "`run roundtrip` in manual/blocks.md"
+    );
+    assert_eq!(export::SETTINGS.map(str::to_owned).to_vec(), listed("export"), "`run export` in manual/blocks.md");
+    assert_eq!(models::SETTINGS.map(str::to_owned).to_vec(), listed("models"), "`run models` in manual/blocks.md");
+    assert_eq!(blocks::SETTINGS.map(str::to_owned).to_vec(), listed("blocks"), "`run blocks` in manual/blocks.md");
+    assert_eq!(context::SETTINGS.map(str::to_owned).to_vec(), listed("context"), "`run context` in manual/blocks.md");
+    assert_eq!(stems::SETTINGS.map(str::to_owned).to_vec(), listed("stems"), "`run stems` in manual/blocks.md");
+    assert_eq!(lemmas::SETTINGS.map(str::to_owned).to_vec(), listed("lemmas"), "`run lemmas` in manual/blocks.md");
+    assert_eq!(parse::SETTINGS.map(str::to_owned).to_vec(), listed("parse"), "`run parse` in manual/blocks.md");
+    assert_eq!(triples::SETTINGS.map(str::to_owned).to_vec(), listed("triples"), "`run triples` in manual/blocks.md");
+    assert_eq!(checks::SETTINGS.map(str::to_owned).to_vec(), listed("checks"), "`run checks` in manual/blocks.md");
+    assert_eq!(money::SETTINGS.map(str::to_owned).to_vec(), listed("money"), "`run money` in manual/blocks.md");
+    assert_eq!(pii::SETTINGS.map(str::to_owned).to_vec(), listed("pii"), "`run pii` in manual/blocks.md");
+    assert_eq!(tiers::SETTINGS.map(str::to_owned).to_vec(), listed("tiers"), "`run tiers` in manual/blocks.md");
+    assert_eq!(trips::SETTINGS.map(str::to_owned).to_vec(), listed("trips"), "`run trips` in manual/blocks.md");
 }
 
 /// The command a lesson page shows under a block is typed into a shell,
@@ -261,7 +465,7 @@ fn every_run_block_has_its_example_and_every_example_its_block() {
     assert!(!blocks.is_empty(), "manual/blocks.md lists no run block");
     let mut run = RUN.to_vec();
     run.sort_unstable();
-    assert_eq!(run, blocks, "the examples this file runs are not the run blocks of manual/blocks.md");
+    assert_eq!(run, blocks, "the examples these tests run are not the run blocks of manual/blocks.md");
     // The sources, beside the lessons.
     let mut files: Vec<String> = std::fs::read_dir(root().join("manual/examples"))
         .unwrap()

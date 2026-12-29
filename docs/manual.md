@@ -271,9 +271,16 @@ are loaded (`ServerReady`). From the answers it does three things.
 3. **It brings each block to life.** A `turbo run` block gets its
    settings in boxes the reader may change, a Run button, a Stop button
    while the call is open, the time the round trip took as the browser
-   measured it, the answer as the block's recipe draws it, and "Show the
-   call". A call that fails shows its gRPC status and the server's
-   message.
+   measured it (or, for a block that makes many calls, how many there
+   were and how long they took together), the answer as the block's
+   recipe draws it, and "Show the call". A call that fails shows its
+   gRPC status and the server's message. A block whose boxes show more
+   than six rows of text has Run above them, so the button is on the
+   screen the block starts on; a line too long for the box counts as the
+   rows it wraps to. A box is as tall as the text it holds, up to twelve
+   rows, also on a narrow page that wraps the text sooner. When an answer
+   is drawn partly below the screen, the page scrolls just far enough to
+   show it, and never past the answer's first line.
 
 A block whose recipe names a tab ends with a link, such as "Open in the
 Embed tab". Following it opens that tab with the block's texts as the
@@ -317,17 +324,62 @@ programs and their build targets differ.
 
 ### A run recipe
 
-A recipe has six members, and may have a seventh:
+A recipe has six members, and may have four more:
 
 | Member | What it answers |
 |---|---|
 | `method` | Which method the block calls, from the generated service |
 | `off` | Why the block cannot run against this server, or nothing |
-| `picks` | What the reader may change: a choice among what the server offers, or the lesson's lines of text |
+| `picks` | What the reader may change: a choice among what the server offers, of which the first is chosen or the one `now` names, the lesson's lines of text, or one line such as a query or a date, which may be marked `optional` when a run may leave it empty |
 | `request` | The typed request the settings make. It is what is sent and what "Show the call" lists |
 | `call` | The one call, through `ctx.clients`, with `ctx.signal` so Stop ends it |
 | `draw` | How the answer is drawn into the block |
+| `calls` (optional) | For a block that makes many calls, one after another: how many a run makes, so that the block's status does not give their time as one round trip |
 | `tab` (optional) | Which tab of the workbench takes the block further, and that tab's fields with what the block holds |
+| `ready` (optional) | Loads what the block's choices and its request are made of when that is not in its settings, such as a sample text the block names |
+| `watch` (optional) | For a block whose lesson is the call as it runs: makes the live call, draws while its messages arrive, and gives the line for the block's status when the call is over |
+
+A box with a line for each value trims the lines and leaves blank ones
+out, as a lesson's settings do. A box that is one text is different:
+the spaces at the ends of its lines and its blank lines can be what the
+reader pasted it for. A recipe that reads the escapes in its text
+(`unescaped` in `demo/web/src/learn/viewdoc.ts`) marks the pick
+`whole`, and the text is then sent just as it stands in the box. In the
+command under "Show the call" a blank line is `\u{A}` at the end of the
+line before it, because a program takes no blank setting.
+
+A block may call a method that streams its answer, as
+`AnalyzeDocumentProgressive` does. Its `call` reads the stream to its
+end and returns the final message, which is the one message the block
+draws and a recorded answer holds: `analyzed` in
+`demo/web/src/learn/analysis.ts` does that for an analysis, and gives
+the layers of its typed answer by their ids. A `draw` may make a
+further call only from a control of its own that says so, such as the
+**Ask the server** button of `run cuts`.
+
+A request is built at once, so a recipe whose request needs something
+the block's settings do not hold, as `run stream` needs the text of a
+sample it only names, loads it in `ready`. The page awaits `ready`
+once before it brings the block up, and again before each run and
+each look at the call, with the settings as they are then. A recipe
+whose `ready` failed says why in `off`.
+
+A block that shows a stream as it arrives has `watch` in place of
+`call` and `draw` for a live server: `run stream` draws each event of
+`AnalyzeDocumentProgressive` on a time axis the moment it is read.
+`watch` gets the block's settings as well as the request, because a
+deadline or a cancel is no field of the request. It draws the
+figure's frame before its first `await`, so that the page can scroll
+to it. While the call runs the page scrolls only as far as keeps the
+block's buttons on the screen, because the reader may want to press
+Stop, and it brings the whole figure into view when the call is over.
+`watch` ends its call when `ctx.signal` is aborted, keeps nothing of a
+message beyond the numbers it draws, and resolves with one line for
+the block's status however the call ended: by itself, by the reader's
+Stop, or by an end the block asked for. It rejects only for a failure
+the block does not show, and the page then reports the call as failed.
+`call` and `draw` stay: a recorded answer is one final message, and
+they draw it.
 
 `demo/web/src/learn/runs/embed.ts` is the whole of `run embed` in one
 short file, and the place to start from. A `draw` that throws is
@@ -363,6 +415,86 @@ A new program also gets its name in `RUN` in
 that holds them to `manual/blocks.md`, and a test that starts a server
 in the process, calls `run`, and holds what it prints against the same
 answer fetched another way.
+
+### A block that saves for a later block
+
+Some lessons are two calls, where the second takes what the first
+returned: a document graph, or the ranges of a set of vectors. On the
+page the first block keeps the bytes and the later block sends them
+(`demo/web/src/learn/desk.ts`).
+
+- The first block has the setting `save: NAME`. After each run that
+  completed, its recipe calls `keep(NAME, bytes)` and shows a button
+  **Save NAME**, which downloads the same bytes as a file of that
+  name.
+- The later block has a setting that names its input, such as
+  `graph: NAME` or `ranges: NAME`. Its request takes `kept(NAME)`.
+  When nothing is kept under the name, the run fails before anything
+  is sent, with the sentence that `missing(NAME)` gives, and "Show the
+  call" shows the same sentence in place of a request.
+- A later block that has drawn an answer watches the name (`watch`).
+  When the first block runs again, the answer gets one line that says
+  so, and the line goes with the block's next run.
+- The bytes live as long as the page. Nothing is stored in the
+  browser, and a page loaded again starts with nothing kept.
+
+The two programs do the same with a file. The first writes the file
+that its `--save` names. The second reads the file named by its own
+flag, and when the file is not there it says to run the first program.
+A recorded answer needs nothing kept: `call` and `draw` serve it as
+they serve any other.
+
+### A block that changes the server
+
+Every run block but one only reads. `run models`, in the lesson
+"Loading models", records an agreement to licence terms, installs
+files and loads models. A block that changes the server keeps these
+rules on top of the others:
+
+- **Run** itself changes nothing. It reads, and draws what there is.
+  Each change is a button of its own with a label that says what the
+  click does, such as **Install** or **I agree: install**. No change
+  is made by a timer, by a default or by opening the page.
+- A click that records an agreement comes after the terms, never
+  before them. A card that needs one has the button **Read the
+  terms**, which sends nothing. It opens the agreement: what to know
+  in a few plain lines, the licence's text in a box that scrolls where
+  the repository has that text (`demo/web/src/learn/licencetexts.ts`),
+  a link to the text at its publisher's address, and the sentence that
+  says what the click records and for whom. Under them are **I agree:
+  install** and **Not now**, which closes the agreement with nothing
+  recorded. The plain lines are the project's reading and say so; the
+  lesson says that the licence's text is what counts.
+- One card works at a time. A click on a second card puts it in line,
+  and the card says that it waits. Run and the boxes are off until
+  every card is done, because a run draws all the cards anew, and the
+  line under the cards says so.
+- The change ends in something to look at. When a model is loaded, the
+  page tries it on the block's sample and the card shows the answer.
+- The page sends only calls the server was told to forward
+  (`--workbench-allow METHOD`, one for each), and the bridge writes
+  the user itself (`--workbench-user`). A button whose call is not
+  forwarded is drawn and switched off, and one sentence above the
+  cards names the calls that are off. A server that knows no user, or
+  that does not install, gets such a sentence too. The block is never
+  hidden: the reader sees what the page would do.
+- A failure is one plain sentence on its card: what went wrong and how
+  it leaves the model, such as "The model is not installed."
+  (`demo/web/src/viz/modelfaults.ts`). The server's own words are
+  under it, behind "What the server said".
+- Every call the page makes is a row in a table on the block, so that
+  the reader can see that the page did what the lesson says and
+  nothing more. The row is there from the moment the call goes out,
+  and gets its answer when the call is over: an install can take
+  minutes. The table is closed at first, and its line counts the
+  calls.
+- The lesson gives the whole command that starts a server on which
+  the buttons work, with each flag explained, and keeps both
+  addresses on `127.0.0.1`.
+- The block's tests never fetch from the network and never record an
+  agreement to real terms: the browser tests run against a catalog of
+  the repository's small test bundles in a `file://` store
+  (`scripts/e2e-web.sh`), and the program's tests only read.
 
 ### A figure
 
@@ -404,6 +536,114 @@ A block that shows one of these in a lesson is a new row of
 `manual/blocks.md` with its recipe or figure, added with the first
 lesson that needs it.
 
+### A figure that moves
+
+The centroids lesson (`manual/vectors/centroids.md`) is the first with
+figures that move, and later lessons build theirs the same way. A
+figure that moves is a short list of **frames**. Each frame is a whole
+picture with one sentence that says what just happened, numbers
+included. The reader can stop on any frame and have everything needed
+to understand it.
+
+A frame is data, never drawing code. A **story** is a function from the
+answer to its frames, with no DOM, tested under Node. The page tweens
+from one frame to the next, so no frame says how to get to it.
+
+| Piece | Module | What it is |
+|---|---|---|
+| The frames' words | `viz/scene.ts` | `Scene`: dots, pins, links between them, rings (each the circle of points at one cosine to a point), a wash of colour on the ground and where the camera looks. `mix(from, to, t)` is every picture in between: a mark that is in both frames travels, one that is new arrives, one that is gone leaves, and a mark with a `when` window does so in its own part of the move |
+| Points on a ball | `viz/sphere.ts` | Vectors of length 1 are points on a sphere. `frame` picks the three directions a globe keeps, `place` puts a vector on it and says how much of it was kept, and the quaternions turn the camera |
+| A story | `viz/centroidstory.ts`, `viz/kmeansstory.ts`, `viz/neareststory.ts`, `viz/sumstory.ts`, `viz/cutstory.ts`, `viz/solvestory.ts`, `viz/viewstory.ts`, `viz/offsetstory.ts`, `viz/tokenstory.ts`, `viz/streamstory.ts`, `viz/valuestory.ts`, `viz/calendarstory.ts`, `viz/scorestory.ts`, `viz/tapestory.ts`, `viz/normstory.ts`, `viz/pairstory.ts`, `viz/recallstory.ts`, `viz/quantstory.ts`, `viz/blockstory.ts`, `viz/contextstory.ts`, `viz/stemstory.ts`, `viz/lemmastory.ts`, `viz/depstory.ts`, `viz/triplestory.ts`, `viz/checkstory.ts`, `viz/piistory.ts`, `viz/tierstory.ts`, `viz/tripstory.ts`, `viz/moneystory.ts` | The frames of `run centroids`, `run kmeans`, `run nearest`, `run cosine`, `run cuts`, `run solve`, `run views`, `run offsets`, `run tokens`, `run stream`, `run values`, `run filters`, `run graph`, `run roundtrip`, `run normalize`, `run pairs`, `run recall`, `run quantize`, `run blocks`, `run context`, `run stems`, `run lemmas`, `run parse`, `run triples`, `run checks`, `run pii`, `run tiers`, `run trips` and `run money`. `viz/valuestory.ts` also joins overlapping annotations into mentions and makes both tables of `run values`. `viz/calendarstory.ts` also makes the chips and the table of `run filters`, and holds the calendar's day arithmetic: whole days from 1970-01-01, with no `Date` and no time zone |
+| The sums | `viz/centroids.ts`, `viz/kmeans.ts`, `viz/circle.ts`, `viz/nearest.ts`, `viz/sum.ts`, `viz/cuts.ts`, `viz/codes.ts`, `viz/checkdigits.ts`, `viz/watch.ts` | Averages, softmax probabilities, k-means, a ranking, one cosine as its products, the cost of splitting a text into chunks, the ranges, the values and the bits of small vectors, the check digits of card numbers, IBANs and the Spanish DNI, and the angle between two vectors, apart from any picture. `viz/kmeans.ts` gives the clusters the server's trainer gives for the same seed (`analysis/embed/tests/voronoi_golden.rs`), and `viz/cuts.ts` gives the chunks the server's optimizer gives for the same boundary costs and token counts (`analysis/chunker/tests/cuts_golden.rs`) |
+| The globe | `learn/globe.ts` | Draws a scene: the ball on a canvas, the marks in SVG over it. The reader turns it by dragging or with the arrow keys, and a mark on the far side comes round when it takes focus |
+| Where a tag goes | `viz/tags.ts` | Gives each dot's tag a place beside it where it covers no other tag and no other dot, and stands nearer its own dot than any other. A tag that had to stand further out gets a hairline to its dot |
+| A strip of bars | `learn/sumstrip.ts` | Draws the frames of `run cosine`: two vectors as rows of bars, their products, and the total as a line that grows across them |
+| A strip of sentences | `learn/cutstrip.ts`, `viz/cutlane.ts` | Draws the frames of `run cuts`: each sentence as a block as wide as its tokens, the cost of each boundary as a post between two blocks, and the chunks of greedy and of optimal chunking as two rows of bars. `viz/cutlane.ts` is where each block stands at a width, and `run solve` draws on the same lane |
+| A table being filled | `learn/solvetable.ts` | Draws the frames of `run solve`: the candidate chunks from one sentence as bars with their sums, the best of them, and the table's entries with the arcs that read the chunks from it. A press anywhere in it puts the focus on its one Tab stop |
+| Two texts, one above the other | `learn/viewtext.ts`, `viz/views.ts`, `viz/changes.ts`, `viz/charnames.ts` | Draws the frames of `run views`: the text as sent above the view the server read, every place they differ marked by its kind, and a word joined to its place in both. `viz/views.ts` lines the two texts up and walks a span from the view back to the text as sent, `viz/changes.ts` names the kind of each change, and `viz/charnames.ts` names the characters nobody sees |
+| One word, byte by byte | `learn/wordcard.ts`, `viz/cardlayout.ts` | The card of `run views`: one word as its characters, code points and bytes in the text as sent and in the view, with a wedge where the two differ |
+| A text on a ladder | `learn/ladder.ts`, `viz/ladder.ts`, `viz/units.ts` | Draws the frames of `run offsets`: the text one character to a cell, wrapped into lines, with a row of marks under it for each unit and a cursor with a counter for each. `viz/ladder.ts` is the arithmetic of cells, lines and rows, which `run tokens` draws on too, and `viz/units.ts` counts a text in UTF-8 bytes, UTF-16 units and code points |
+| A text split three ways | `learn/tokenrows.ts` | Draws the frames of `run tokens`: the text one character to a cell with the sentences, the words and a model's subwords as three rows of bars under it, each drawn in from left to right, and one word's subwords close up |
+| Events on a time axis | `learn/timeline.ts` | Draws `run stream` while its call runs and again as its frames: a row for every event the plan promises, empty until the event arrives, with a mark at the time it arrived, the deadline and the moment the call ended |
+| A notice and its ledger | `learn/ledger.ts` | Draws the frames of `run values`: the text with every mention underlined in its kind's hue and pattern, drawn from left to right in an SVG over the text, a column of rows that each travel from their mention to their place, and the document date as a stamp |
+| A query on a calendar | `learn/calendar.ts` | Draws the frames of `run filters`: the query with each filter underlined in its kind's mark and a chip hanging under it, and a calendar on which the days from today to the filter's first day fill in, month by month, with a running total. Each month's name and year stand over its days and its total at the right of them; from 560 px of stage a month is one row of its days, under that two (1 to 16, then 17 to the end), so a day's cell keeps 17 px and its number 9 px. A chip wider than the query box wraps inside it. The query and the calendar are one Tab stop and one slider each: the arrow keys (Up and Down as Left and Right) walk the filters, and a cursor over the days that starts on the filter's first day |
+| The layers of a document graph | `learn/score.ts`, `viz/scorestory.ts` | Draws the frames of `run graph`: the text, a ruler of its bytes and one lane per layer, each annotation at its share of the text's length so the lanes shrink with the page and stay lined up. From 700 px of page the lanes' labels stand in a column at the left, with a bent line from the layers a new lane was made from; under that each label stands above its lane. `viz/scorestory.ts` gives the lanes and their sub-rows, the links from an annotation to what it refers to, the reading lines, both tables and the frames. The lanes are one Tab stop: Left and Right walk a lane, Up and Down go to the lane above or below at the cursor's byte, Home and End to a lane's ends, Escape lets go |
+| The bytes of a document graph | `learn/tape.ts`, `viz/tapestory.ts` | Draws the frames of `run roundtrip`: the bytes sent as one strip cut into its parts, to scale, each layer as its header and its hatched body, a lens of sixteen bytes in hexadecimal joined to its place by a wedge, and the strip that came back with a cursor that compares the two. `viz/tapestory.ts` reads the parts with `walkGraph` (`graphwire.ts`), names every byte the lens shows (a length, a count, a tag, the text), flips the bit a change names and compares the bytes. The strip is one Tab stop whose arrow keys (Up and Down as Left and Right) walk its parts, named through `aria-activedescendant` |
+| A file the server wrote | `learn/filecard.ts`, `learn/runs/export.ts` | Draws the answer of `run export`: the file under its name with a button that saves it, a `tsv` or `csv` file as a table one row a line (`csv` read by RFC 4180) and any other as its text with the lines numbered, and the formats that the graph can be written to. `runs/export.ts` holds the file's name, its note, the two readers, and which formats fit the graph's layers |
+| A text passing through its steps | `learn/steptext.ts`, `viz/normtext.ts`, `viz/normplaces.ts` | Draws the frames of `run normalize`: one text, a character to a cell, that passes through a chain of normalization steps. `viz/normtext.ts` follows every character from view to view by the answer's edits, so a step moves the cells it keeps, turns over the ones it changes and lets go of the ones it deletes, and it lays the cells out in lines. A long text scrolls in its own sheet, which goes to the place the keys or a row of a table reach. `viz/normplaces.ts` gives the places the picture marks: the edits of a step, and the queries found, each carried to any other view |
+| A rail of views | `learn/steprail.ts`, `learn/tabkeys.ts` | The line over `run normalize` and `run pairs` with a stop for each view, and the way back to the text as sent. A stop is a tab that shows its view, and the arrow keys go along the rail. `learn/tabkeys.ts` is what the arrow keys do in any row of tabs |
+| Pairs of words | `learn/pairrows.ts` | Draws the frames of `run pairs`: the two words of a pair in boxes that stand apart, and slide together at the step that makes them the same bytes |
+| An index as a cat | `learn/catview.ts`, `viz/cat.ts` | Draws the size of an index in `run recall` as a cat made of squares, each a number of bytes. The squares the index has lost stay as a pale shape. `viz/cat.ts` makes a cat of any number of squares, in the order in which they are kept when the index shrinks: the grin, the eyes, the face, the head, the body, the tail |
+| The answers of a search | `learn/hitlist.ts`, `learn/placegrid.ts`, `learn/searchtabs.ts` | The rest of `run recall`: a tab for each search with its bytes and what it finds, its ten results as a list whose rows move from one order to the next, and its first hundred places as a grid with a mark where each wanted sentence stands |
+| A vector and one of its dimensions | `learn/quantview.ts`, `viz/rulermap.ts` | Draws the frames of `run quantize`: a vector as three strips, its float32 values, its int8 codes read back and its bits, and one dimension as a ruler with its calibration values, its range and a close-up of the steps around the value. The strips are one Tab stop and one slider: Left and Right, or Down and Up, go one dimension, Page Up and Page Down sixteen, Home and End to an end, and Escape goes back to the frame's own |
+| A page in layers | `learn/pageview.ts`, `viz/pagelayers.ts`, `viz/blocktree.ts` | Draws the frames of `run blocks`: a page of Markdown, a character to a cell, and a card around every block of it. The cards come off the page one level of the tree after another while the page rotates to the side, and each character goes with the innermost block it is in, so the marks of a list or a table stay on the card they belong to. The reader rotates the page with a slider or by dragging it. The cards are one Tab stop: Left and Right go through the blocks in the order of the text, Up goes to the block around one and Down into it, Home and End to the first and the last, and Escape lets go. The picture has at most 40 lines, so a longer page is drawn from its start. `viz/blocktree.ts` is the tree itself: the path to a block, the block that names it (a section's heading, an item's first paragraph) and the words for a kind and for a count of them |
+| Two rankings of the same passages | `learn/contextlist.ts`, `viz/context.ts` | Draws the frames of `run context`: the passages of a page as a list in the order of a ranking, each with its place, its cosine and, once the story has it, its context. `viz/context.ts` puts the page and its blocks together from the segments of `InspectDocumentWindow`, takes the passages out of it and writes the text that is sent for one in its context |
+| A text and the cards of its index | `learn/stemcards.ts`, `viz/stemstory.ts` | Draws the frames of `run stems`: a text whose stopwords go pale, its other words in a row where their endings fall off, a card for each stem with the words that have it, and a search that finds its card the same way. `viz/stemstory.ts` also says which words a search finds with stems and without, and which letters stay, go and come in on the way from a word to its stem (`partsOf`). The picture is one Tab stop: Left and Right walk the words of the text |
+| Words between their stems and their lemmas | `learn/lemmalanes.ts`, `viz/lemmastory.ts` | Draws the frames of `run lemmas`: the words of a text one on a row, their stems at the left, their lemmas at the right, and a line from each word to both. A stem or a lemma stands at the middle of its words, a row or more from the next one (`settle`). The picture is one Tab stop: Up and Down walk the words, Left goes to a word's stem and Right to its lemma |
+| A sentence and its tree | `learn/treepicture.ts`, `viz/deptree.ts`, `viz/deplayout.ts` | Draws the frames of `run parse`: the words of a sentence in a line with an arc from each head to its dependent and the relation on it, and then the same words hanging from the root. `viz/deptree.ts` is what a tree says of its sentence: the words under a word, how deep it hangs, how high its arc goes. `viz/deplayout.ts` says where the words, the labels and the arcs are in both pictures, from the widths the words have on the page: from left to right where the sentence fits in a row, and otherwise one word to a line. The picture is one Tab stop: two arrow keys walk the words, and the other two go to a word's head and to the first word under it |
+| Rows filled from a text | `learn/triplerows.ts`, `viz/triplestory.ts` | Draws the frames of `run triples`: a text, and under it a table with the columns who, did and what, whose phrases come out of the text. `viz/triplestory.ts` finds the rows in the trees. The picture is one Tab stop: Up and Down walk the rows |
+| Numbers on a dial | `learn/checkdial.ts`, `learn/dial.ts`, `viz/checkstory.ts` | Draws the frames of `run checks`: the digits of each number, what each counts as, and a dial whose hand they move one after another. A right number stops the hand at the place that has a badge. The picture is one Tab stop: Left and Right walk the digits in the order they are counted, Up and Down go from number to number |
+| A text and its PII | `learn/piitext.ts`, `viz/piistory.ts`, `viz/piinames.ts` | Draws the frames of `run pii`: a text in which each piece of PII lights up as it is read, a row for each kind with a bar as long as its points, and a scale for their sum. With a mask, each character turns into its star, or the words close up around the placeholders; the old and the new text lie on each other, so nothing below them moves. `viz/piinames.ts` has the kinds in words. The picture is one Tab stop: Left and Right walk the pieces, Up and Down the rows and the score |
+| Whose dollars a text means | `learn/moneypicture.ts`, `viz/moneystory.ts`, `viz/moneywhy.ts`, `viz/dollars.ts`, `viz/clipping.ts` | Draws the frames of `run money`: a text with its amounts of money marked, a coin for each country with a dollar, and a board with a row for each amount. The names in the text go to the coin of their country, which counts them, and the letter of the currency that is decided goes from its coin to the amounts. An amount that stays undecided has question marks, and what keeps it open is marked where the picture has it: the coin of another country, or the name of a news agency. `viz/moneywhy.ts` has a sentence for each reason that the answer gives, `viz/dollars.ts` has the names of the currencies and the countries that write `$` for their own money, and `viz/clipping.ts` cuts a long text down to a few words around each mark. The picture is one Tab stop: Left and Right walk the marks of the text, Up and Down the coins, the rates and the rows of the board |
+| A board of split flaps | `learn/flaps.ts`, `viz/drum.ts` | A row of cells whose letters fall over one after another until the new one is up, as on the board of a railway station. `viz/drum.ts` gives the letters that a cell passes on the way. The row has its new letters from the start, and the flaps that turn are copies |
+| Copies of one model | `learn/copies.ts` | What `run tiers` and `run trips` start from: the served names in `models`, why a block cannot run without them or without a GPU, the other models that the server has under more than one name, and the sentence that says what each copy runs on |
+| Vectors on pocket watches | `learn/watchrow.ts`, `learn/watch.ts`, `viz/tierstory.ts` | Draws the frames of `run tiers`: a watch for each copy and one for the second sentence. The minute hand goes to the angle of the vector, and the small hand turns 60 times as far, for an angle that is hard to see on the large dial. The picture is one Tab stop: Left and Right walk the watches |
+| Round trips as trains | `learn/trainlanes.ts`, `learn/train.ts`, `viz/tripstory.ts` | Draws the frames of `run trips`: a train for each copy that goes from the browser to the server and back in the time of its call, drawn slower than it was, then every round trip as a dot on one scale with the medians, and a row of squares for each other copy, filled for the rounds in which it was back before the first one. `viz/tripstory.ts` also has the median and the sign test, which says whether a tossed coin could win as often. The picture is one Tab stop: Left and Right walk the rounds, Up and Down the copies |
+| Words that move | `learn/wordmoves.ts` | What `run stems`, `run lemmas`, `run parse` and `run triples` move their words with: a word that goes from one place to another, and the letters it loses, which fall. Each word has its last place in the layout from the start, so a move that is stopped leaves the figure as it should be |
+| A list that changes its order | `learn/listmoves.ts` | What the lists of `run recall` and `run context` do when their order changes: a row that leaves fades out where it stands, one that stays moves to its new place, and a new one comes in once there is room for it |
+| A figure that is told | `learn/narrated.ts`, `viz/sentence.ts`, `learn/worded.ts` | What a figure with a sentence for each frame does around its picture: the sentence, the clock, the line that reads what is pointed at, and what stays chosen from frame to frame. `viz/sentence.ts` is a sentence as words and names, and `learn/worded.ts` sets the names as code. A figure whose sentences follow a control of its own, as those of `run recall` follow the number of candidates, names the ones it may say later (`later`), so that there is room for them, and has them said with `again` |
+| An analysis | `learn/analysis.ts`, `learn/cutdoc.ts`, `learn/viewdoc.ts`, `learn/normdoc.ts`, `learn/treedoc.ts`, `learn/piidoc.ts`, `learn/moneydoc.ts` | `analyzed` reads `AnalyzeDocumentProgressive` to its final event and gives the layers of its typed answer. `cutDoc` reads the sentences, token counts, boundary costs and chunks the two chunking blocks draw from. `normalizedOf` reads the text of every view and the edits between them. `parsesOf` reads the sentences of a text with the head and the relation of each word. `findingsOf`, `riskOf` and `editsOf` read the PII of a text, its score and the places that were rewritten. `docOf` reads its amounts of money, each with its currency, what decided it and what it comes to in another currency, and the names of countries that decided it |
+| Pointing with a mouse or a finger | `learn/pointing.ts` | `pointAt` reads a part of a picture while a mouse is over it and when a finger taps it, and `pointIn` does so for an area whose parts the caller tells apart. A tap is read at its click, so a finger that scrolls the page reads nothing. A mouse that has not moved says nothing: the page scrolled under it (`rests`, `stray`) |
+| A picture as one stop | `learn/picturewalk.ts` | `pictureWalk(root, under, step, read)` is for a picture what `rowWalk` is for a table: it reads the part a mouse is over, the part a finger taps and the part the keys walk to, and tells the caller which of the three it was. `under` gives the part that an event is on, and `step` gives where a key goes. The keys go on from the part last clicked or tapped. A part that was tapped stays read when the focus leaves, and one that the keys walked to does not |
+| A table as one stop | `learn/rowwalk.ts` | `rowWalk(box, rows, point)` reads the row a mouse is over, the row a finger taps and the row the keys walk to, and tells the caller which of the three it was. It takes the rows' own Tab stops away and lets ArrowDown, ArrowUp, Home and End on the table's scroll box walk them, each row walked to scrolling into view; Escape lets go. `walkKey` is where a key goes, and a key with Alt, Ctrl or Meta is left to the browser. A row of a new table that comes under the mouse when Run scrolls to its answer is not read until the mouse moves. For rows that change places from frame to frame there is `moved`: a mouse at rest goes on reading the row it was put on, wherever that is now. While a row is walked to, scrolling the page under a pointer that did not move changes nothing: a row that comes under the pointer is not pointed at, and a picture that goes from under it does not let go of the row |
+| The reading line in sight | `learn/readbar.ts` | `readIn(line, words, idle)` writes what a figure reads in its line, and `keepInSight(line, on)` is for a figure that writes the line itself. While the line is out of the window, its words are in a bar at the window's edge, on the side where the line is, or on the other side when the bar would cover what is pointed at |
+| One move | `learn/tween.ts` | Runs a move over its time and stops when the figure leaves the page |
+| The clock | `learn/clock.ts` | Play, Pause, Back, Step and the scrubber. `readingTimes` gives how long each frame of a story stays while playing: its figure's own time, or longer when its sentence needs it, at 260 ms for each word the sentence before it did not have. A first frame that is there at once has no move in its time |
+| The sample texts | `samples.ts` | `asset` loads a file of the workbench's sample texts, for the Analyze tab's picker and for a block that sends a whole book. It holds the page's one `fetch` outside the upload module ([demo.md](demo.md), The Connect bridge). `learn/sampletexts.ts` keeps the catalog and each text a block has loaded, and makes the choice among them |
+| A sample text to search | `learn/book.ts` | What `run recall` and `run quantize` start from: the sentences of a sample text, the ranges of int8 from some of them, and vectors in three forms from one run of the model. It asks for each once, sends as many texts in a call as the model takes, and tries again when every session of the model is in use. `run context`, which searches a page and not a sample text, takes its model and its vectors from here too |
+
+`demo/web/src/learn/runs/centroids.ts` puts these together and is the
+one to start from. What it does, a new figure does too:
+
+- **One step per frame.** A frame shows one thing happen: an average
+  forms, a centroid moves, one sentence lands. Most moves take one or two
+  seconds, and a row of digits that is counted up takes a little over
+  three. The picture then rests long enough to read the sentence.
+- **The sentence is part of the frame.** It is in an element with
+  `role="status"` above the picture, with room kept for its longest
+  form so the page does not jump.
+- **The picture never has a number the table lacks.** Under the figure
+  is a table with every number, and pointing at a row lights its mark
+  and the other way round.
+- **Colour is never alone.** A label's colour comes from the palette in
+  the stylesheet (`--hue-0` to `--hue-5`, with light and dark values,
+  chosen to stay apart for readers who do not see red and green
+  apart), and every coloured mark also has a name in the key, in the
+  table and in its text reading.
+- **The picture says only what is true.** A globe keeps three
+  directions of a model's hundreds. `run centroids` keeps the
+  directions its centroids lie in, so with up to three centroids every
+  dot is in the region of the centroid it is really nearest, and the
+  lesson says that distances between dots are not exact. `run kmeans`
+  keeps the directions its sentences spread most along, where regions
+  would not be exact, so it draws a line from each sentence to its
+  centroid and a pool of light under each centroid, and no borders.
+  `run nearest` puts the query at the top of the globe and each
+  sentence at its true angle from it, so how far a dot is from the top
+  is exact and so is every circle of one cosine. Which side a dot is on
+  is a summary of the other directions, and the lesson says so.
+- **Many small marks are one stop.** A picture with hundreds of marks,
+  such as the 256 bars of `run cosine`, is one stop for the Tab key.
+  The arrow keys, Home and End move a cursor over the marks, and a line
+  of text under the picture reads the mark under the cursor or the
+  pointer.
+- **A control that changes no picture changes no frame.** The
+  temperature and threshold sliders of `run centroids` change the table
+  and the colour of a dot, and leave the reader on the frame they were
+  on.
+- **Where a block cannot run, it has a picture.** Its `image` is the
+  finished frame, taken from the page itself in the light scheme.
+
 ### The context
 
 A recipe and a figure read the server through the context and nothing
@@ -427,18 +667,44 @@ which is how a page with no server behind it will show the same block.
 - Every mark a reader can point at has a text reading. A matrix cell
   reads "Text 1 and text 2: cosine 0.712". In a drawing, each mark is
   reached with Tab. A table is one stop, its scroll box, and a screen
-  reader walks its cells with its own table keys.
+  reader walks its cells with its own table keys. The arrow keys on
+  that box walk the table's rows (`learn/rowwalk.ts`): a row walked to
+  lights what pointing at it lights and reads in the reading line.
+- A tap reads what pointing with a mouse reads, and the reading stays
+  when the finger lifts. A picture gets both from `learn/pointing.ts`,
+  with its keys from `learn/picturewalk.ts`, and a table from
+  `learn/rowwalk.ts`. Where parts are narrower than a finger, a tap reads
+  one of those under it.
+- What is read is on the screen. A figure writes its reading line
+  through `learn/readbar.ts`, which shows the same words at the edge of
+  the window while the line is out of sight. The line keeps the room of
+  its tallest reading, so a row does not move from under the finger that
+  tapped it. The browser run points at and taps the figures and the
+  tables of every lesson at a phone's width and holds these two rules
+  (`demo/web/e2e/learn-taps.test.ts`); a new lesson is in it from the
+  day `manual/SUMMARY.md` lists it.
 - A block that throws while it is set up says so in its own place, and
   the blocks after it still come up. A recipe that throws while it
   builds its request fails that run, with no gRPC status because nothing
   was sent, and the Run button works again.
-- A figure that moves is played by the reader, with the shared clock
+- A figure that moves is played with the shared clock
   (`demo/web/src/learn/clock.ts`): Play, Pause, Back, Step and a
-  scrubber over its frames. It opens stopped on its first frame. With
-  `prefers-reduced-motion` it opens on its last frame, the finished
-  picture, and has no Play. The first figure that moves brings the
-  clock's browser check with it; until then its state is tested under
-  Node.
+  scrubber over its frames. A figure the page draws by itself opens
+  stopped on its first frame. A figure that answers the reader's own
+  Run press opens playing (`autoplay`), because the press asked for
+  it. A frame stays long enough to read its sentence: a figure gives
+  the clock one time for each frame from `readingTimes`, so a frame of
+  thirty new words is not gone in three seconds, and a frame that
+  repeats the sentence before it with other numbers does not wait. With
+  `prefers-reduced-motion` every figure opens on its last
+  frame, the finished picture, and has no Play. The clock's state is
+  tested under Node, and the browser run presses its buttons
+  (`demo/web/e2e/learn-centroids.test.ts`). On a narrow page
+  `manual.css` puts the clock right under the frame's sentence, above
+  the picture, which can be taller than the window: a reader who steps
+  has to see what each step says. Its buttons are one line there, and
+  the scrubber with the count of frames the next
+  (`demo/web/e2e/learn-taps.test.ts`).
 - Nothing scrolls the page sideways at a phone's width. A wide figure
   scrolls inside its own box (`turbo-scroll`).
 - A time on the page says who measured it. The run block's time is the
@@ -496,7 +762,7 @@ path relative to its own file. That keeps every link working on GitHub.
 
 | The link leads to | On the page it becomes |
 |---|---|
-| Another lesson, `../chunking/exact-cuts.md#the-cuts` | That lesson's address, such as `/learn/chunking/exact-cuts#the-cuts` |
+| Another lesson, `../chunking/exact-cuts.md#change-the-budget` | That lesson's address, such as `/learn/chunking/exact-cuts#change-the-budget` |
 | A heading of the same lesson, `#the-pieces` | The same |
 | Any other file of the repository, `../../docs/grpc.md` | A link to the file in the repository |
 | Another site, `https://...` | The same |
@@ -599,6 +865,7 @@ A lesson is public teaching material. Write it for someone who has
 never used TurboEmbed and may not know what an embedding is.
 
 - One idea per lesson, ten to twenty minutes.
+- A lesson reads like a person wrote it.
 - Open with the question the lesson answers or what the reader will be
   able to do, and put the first Run button on the first screen.
 - Start in the browser. The first thing the reader does is press Run
@@ -606,6 +873,10 @@ never used TurboEmbed and may not know what an embedding is.
   program come after it, for readers who need or want them.
 - Explain a term before you use it, in plain words. Say what an
   embedding is before the lesson shows a vector, a tensor or `FP32`.
+- Use the terms the industry uses, and never make up vocabulary, above
+  all near the top of a lesson. A name from the code is fine.
+- Don't put several new terms into one sentence, above all near the end
+  of a lesson.
 - Give instructions, not descriptions. Write "To generate embeddings,
   call `ModelInfer`." rather than "The server answers one method for
   embeddings.", and "Click **Run**." rather than "The same call, written
@@ -646,9 +917,11 @@ never used TurboEmbed and may not know what an embedding is.
 - End with two or three things to try, and links to the reference pages
   under `docs/`.
 - Sample texts are in the public domain or ours, and come from the list
-  under [Sample texts](#sample-texts) where one fits. A lesson that
-  needs a model with licence terms to accept says so before the step
-  that fetches it.
+  under [Sample texts](#sample-texts) where one fits. The one exception
+  is the news article in that list, which is under CC BY 2.5: its lesson
+  names the source, the date and the licence, and links both. A lesson
+  that needs a model with licence terms to accept says so before the
+  step that fetches it.
 
 ## Sample texts
 
@@ -664,6 +937,7 @@ the others where a lesson needs what they have.
 | *Don Quixote*, Miguel de Cervantes (1605) | Two readings of one scene: similarity, dialogue, chunking | [Spanish](https://www.gutenberg.org/ebooks/2000), the original; [English](https://www.gutenberg.org/ebooks/996), John Ormsby; [French](https://www.gutenberg.org/ebooks/16066), Louis Viardot |
 | *The Bremen Town Musicians*, Jacob and Wilhelm Grimm | A short whole story: chunking, centroids, normalization | [German](https://www.gutenberg.org/ebooks/77905), the original; [English](https://www.gutenberg.org/ebooks/5314), Margaret Hunt |
 | *Journey to the West*, Wu Cheng'en (16th century) | Text with no spaces: tokens, subwords, offsets | [Chinese](https://www.gutenberg.org/ebooks/23962), the original. Write the English yourself: the well-known translations are in copyright |
+| "Australia announces levy bill to offset cost of Queensland floods", Wikinews (27 January 2011) | A news report as it was printed: places, amounts of money and the day of publication | [English](https://en.wikinews.org/wiki/Australia_announces_levy_bill_to_offset_cost_of_Queensland_floods), under [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/), not in the public domain. Where a lesson shows it, name the title, Wikinews, the date and the licence, and link both |
 
 Choosing a passage:
 

@@ -242,6 +242,7 @@ test("a block's texts go with the reader to the tab that takes them further", as
     const beside = "Opened beside the lesson.";
     await block.locator("textarea").fill(beside);
     await watchClicks(page);
+    await link.evaluate((a) => a.addEventListener("auxclick", (e) => a.setAttribute("data-prevented", String(e.defaultPrevented))));
     const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ button: "middle" })]).catch(
       async (e: Error) => {
         // Twice now (issues #4941 and #5094) the click opened no tab, and
@@ -250,6 +251,7 @@ test("a block's texts go with the reader to the tab that takes them further", as
         throw new Error(`${e.message}\n${await whyNoTab(page, beside)}`);
       },
     );
+    assert.equal(await link.getAttribute("data-prevented"), "false", "the browser opens the tab");
     await tab.locator("#tab-embed:not([hidden]) #embed-texts").waitFor();
     assert.equal(await tab.locator("#embed-texts").inputValue(), beside);
     await tab.close();

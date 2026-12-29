@@ -468,7 +468,9 @@ pub(super) fn plan(cx: Option<&EmbedContext>, step_names: &[&str], who: &str) ->
     }
     let has_rule_entities = step_names.iter().copied().any(super::rule_entities::is_rule_entities_step);
     let rule_entities = step_names.iter().find(|n| RULE_ENTITIES.contains(n));
-    if !has_rule_entities && let (true, Some(rule)) = (has(HeadStep::Entities), rule_entities) {
+    // Beside the country step the place names have an instance of their own.
+    let default_taken = !has_rule_entities && !super::region::has_countries(step_names);
+    if default_taken && let (true, Some(rule)) = (has(HeadStep::Entities), rule_entities) {
         return Err(ambiguous_output(rule, HeadStep::Entities.name(), Entities::ID));
     }
     let cx = cx.expect("embed context resolved");

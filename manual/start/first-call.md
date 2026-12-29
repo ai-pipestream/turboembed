@@ -10,9 +10,10 @@ needs: task embed
 Would a search for a cat on a mat also find a kitten on a rug?
 Let's see how closely an embedding model connects those two ideas.
 
-An **embedding** is a list of numbers, also called a **vector**, that
-represents a piece of text. TurboEmbed gives you one vector per sentence
-in this example. The workbench compares the vectors for you.
+An **embedding** is a list of numbers that represents a piece of text.
+That list is also called a **vector**. TurboEmbed gives you one vector
+per sentence in this example. The workbench, TurboEmbed's page in your
+browser, compares the vectors for you.
 
 ## Compare two sentences
 
@@ -131,8 +132,8 @@ rpc ModelInfer(ModelInferRequest) returns (ModelInferResponse) {}
 The request names the model and puts both sentences in an array called
 `texts`. The protocol calls this array a **tensor**. Its shape is `[2]`
 because you're sending two sentences. The two long strings are the
-original sentences encoded in base64, the way protobuf represents bytes
-in the JSON input to `grpcurl`.
+original sentences, written in base64 so that the JSON you pass to
+`grpcurl` can carry bytes.
 
 ```sh
 grpcurl -plaintext -d '{"model_name": "potion-base-8M",

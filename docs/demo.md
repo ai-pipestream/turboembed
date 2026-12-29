@@ -1048,10 +1048,11 @@ with and without the flag.
 
 `scripts/e2e-web.sh` runs the page itself in a browser: it builds both
 binaries, starts the server on the CPU with `testdata/tiny-bert-bundle`
-at each tier and `testdata/tiny-modernbert-bundle`, starts the demo in
-front of it, and runs each file in `demo/web/e2e` under Node, one file
-at a time, with Playwright driving Chromium. Nothing is stubbed here
-either: every call the page makes goes through the demo to the server.
+at each tier, `testdata/tiny-modernbert-bundle` and the exchange rates of
+`examples/manual/ecb-rates.csv`, starts the demo in front of it, and
+runs each file in `demo/web/e2e` under Node, one file at a time, with
+Playwright driving Chromium. Nothing is stubbed here either: every call
+the page makes goes through the demo to the server.
 
 - Each tab at 1280 and 390 pixels wide, after the first thing a visitor
   does there (Embed, Run, Analyze, or the lists a tab reads when it
@@ -1254,15 +1255,17 @@ CI runs it both ways in the `proto` job (.github/workflows/ci.yml), after the
 steps that check the generated code and the bundle. On a pull request
 and in the merge queue it runs when `demo/`, `turbo-web/`, `server/`,
 the manual (`manual/`, `turbo-manual/`, `examples/manual/`), the two
-test bundles, the potion-base-8M recipe, `scripts/e2e-web.sh`,
+test bundles, the recipes of the lessons' models (potion-base-8M and
+potion-multilingual-128M), `scripts/e2e-web.sh`,
 `scripts/build-web.sh` or the workflow changed; the hourly run always
 runs it.
 
 ## Entity voting and relationships
 
 In Analyze, load a sample passage, Chapter I of *Pride and Prejudice*, or a full
-document. Add a text under `demo/static/samples/texts/` and an entry in
-`demo/static/samples/catalog.json` to include another sample in the build.
+document. Add a `.txt` or `.md` file under `demo/static/samples/texts/` and
+an entry in `demo/static/samples/catalog.json` to include another sample in
+the build.
 The passage starts at the catalog's `passage` text. An optional `chapter`
 gives its title and the last text to include.
 

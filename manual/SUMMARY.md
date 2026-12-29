@@ -3,39 +3,41 @@
 # Getting started
 
 - [Your first call](start/first-call.md)
-- [Views and offsets]()
+- [Loading models](start/loading-models.md)
+- [Views and offsets](start/views-and-offsets.md)
 
 # Text
 
-- [Tokens, sentences and subwords]()
-- [Stemming, lemmas and stopwords]()
-- [Normalization in depth]()
-- [Structure: blocks, tables and key-values]()
-- [Numbers, dates, money and quantities]()
+- [Tokens, sentences and subwords](text/tokens-sentences-subwords.md)
+- [Stemming, lemmas and stopwords](text/stems-lemmas-stopwords.md)
+- [Normalization in depth](text/normalization.md)
+- [Document structure](structure/blocks-and-tables.md)
+- [Numbers, dates, money and quantities](values/numbers-dates-money.md)
+- [The currency behind a dollar sign](values/currencies.md)
 
 # Vectors
 
-- [Embeddings and similarity]()
-- [Centroids]()
+- [Embeddings and similarity](vectors/embeddings-and-similarity.md)
+- [Centroids](vectors/centroids.md)
 - [Prompts, pooling and vector widths]()
-- [Quantization]()
-- [Precision tiers and GPU acceleration]()
+- [Quantization](vectors/quantization.md)
+- [Precision tiers and GPU acceleration](devices/precision-and-devices.md)
 
 # Chunking
 
-- [Chunking as an exact optimization]()
+- [Chunking as an exact optimization](chunking/exact-cuts.md)
 - [Single-pass chunk vectors]()
 - [Chunk levels and the document map]()
 
 # Understanding a document
 
 - [Named entities three ways]()
-- [Dependency parsing]()
+- [Dependency parsing](syntax/dependency-parsing.md)
 - [Relations and the entity graph]()
-- [PII: find, score, mask]()
+- [Find, score and mask PII](privacy/pii.md)
 - [Keywords and sparse terms]()
-- [The document graph]()
-- [Streaming analysis]()
+- [The document graph](graph/document-graph.md)
+- [Streaming analysis](document/streaming.md)
 
 # Search
 

@@ -142,6 +142,7 @@ itself.
 | `--sink-typed-view N` | The view the typed projection is in, 0 to 65535. Needs `--sink-typed-offsets`. | 0, the source view. |
 | `--sink-pii-output LIST` | What forwarded sink items about documents with PII findings carry: `none`, or a comma-separated list of `rewritten-text`, `full-text` and `detail`, within `--pii-output-allow`. Value forms are refused: values leave only through `InspectDocumentGraph` (docs/grpc-sink.md). Needs `--sink-endpoint`. | Findings only; every value withheld. |
 | `--pii-output-allow LIST` | The PII output options any request may ask for: `none`, or a comma-separated list of `rewritten-text`, `full-text`, `detail`, `token`, `ciphertext` and `clear` (docs/grpc-analysis.md). | The three text options, no value form. |
+| `--exchange-rates PATH` | The history of euro reference rates as the European Central Bank publishes it (`eurofxref-hist.csv`), for `turbo-numeric:converted-money` (docs/grpc-analysis.md, The country of a document and its money). Read once at start. | None: that step fails, and the others run. |
 | `--pii-policy PATH` | A named redaction policy, one binary `RedactionPolicy` message; repeat for more (docs/grpc-analysis.md). | None. |
 | `--pii-grant FINGERPRINT:FORMS:KINDS` | Grant the client certificate with that SHA-256 fingerprint the PII value forms in `FORMS` for the kinds in `KINDS`; repeat for more (docs/grpc-analysis.md, PII value release). | No value is released. |
 | `--pii-token-key ID:VERSION:PATH` | A key PII tokens are made under; repeat for more. `--pii-token-key-active ID:VERSION` picks the one tokens are issued under. Needs `--pii-grant`. | None. |
@@ -280,6 +281,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_ADMIN` | `--admin` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC` | `--search-snapshot-sync` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_VOCABULARY_DIR` | `--vocabulary-dir` |
+| `TURBO_KSERVE_EXCHANGE_RATES` | `--exchange-rates` |
 | `TURBO_KSERVE_SINK_ENDPOINT` | `--sink-endpoint` |
 | `TURBO_KSERVE_SINK_QUEUE_ITEMS` | `--sink-queue-items` |
 | `TURBO_KSERVE_SINK_QUEUE_BYTES` | `--sink-queue-bytes` |
@@ -671,6 +673,8 @@ a lone call may lose. Each call's wait, the delay
 included, is in `turbo_kserve_model_queue_wait_seconds`; the calls joined
 per batch are in `turbo_kserve_model_batch_requests` and the rows per
 forward pass in `turbo_kserve_batch_size` ([metrics.md](metrics.md)).
+
+### Deadlines
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
 `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `CreateIndex`, `Reindex`)

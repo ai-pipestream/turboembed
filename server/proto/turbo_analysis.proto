@@ -1557,6 +1557,63 @@ message AnalyzePipelineRequest
   // Loaded concept schemes and input occurrence families for the
   // turbo:concepts step. Required by that step and refused without it.
   optional ConceptLinkingOptions concepts = 22;
+
+  // What turbo-numeric:converted-money converts the amounts into.
+  // Required by that step and refused without it.
+  optional MoneyConversion money_conversion = 23;
+
+  // How turbo-numeric:document-money reads a sign of several currencies.
+  // Refused without that step. Unset takes the amounts of the document as
+  // the only evidence, in a text that names the country of their currency in
+  // two sentences and shows no other country with that sign.
+  optional MoneyCurrency money_currency = 24;
+}
+
+// The evidence turbo-numeric:document-money may read the currency of $50,
+// 50 dollars, or 50 with the sign of the pound or the yen by. It does not
+// change how the digits are read.
+message MoneyCurrency
+{
+  // The country the document is from, such as the one of its publisher, as
+  // an ISO 3166-1 alpha-2 code in capital letters ("AU", and "GB" for the
+  // United Kingdom). It decides the signs of its own currency and goes
+  // before the other amounts of the document. Empty when it is not known.
+  // Any other code is refused.
+  string home_country = 1;
+  // The weakest evidence that decides a currency. Unset is
+  // CURRENCY_SOURCE_DOCUMENT: written in the amount, given as home_country,
+  // or written elsewhere in the document, where the countries it names agree.
+  // CURRENCY_SOURCE_DATELINE and CURRENCY_SOURCE_VOTE let the text make a
+  // guess. The steps that find the countries of the text are added where the
+  // evidence reads them.
+  CurrencySource least_source = 2;
+}
+
+// The currency of the turbo-numeric:converted-money step. The rates are the
+// ones the server was started with (--exchange-rates).
+message MoneyConversion
+{
+  // The ISO 4217 code of the currency to convert into, in capital letters,
+  // such as "EUR".
+  string target_currency = 1;
+  // The date to convert at for a document that has no publication_date and
+  // no date in its text (turbo-numeric:document-date), as yyyy-MM-dd. Empty
+  // converts no amount of an undated document.
+  string date_for_undated = 2;
+  // Rounds each converted amount to the smallest unit of the currency, half
+  // to even: cents for USD, whole units for JPY.
+  bool round_to_minor_unit = 3;
+  // The weakest evidence of its currency an amount is converted with. Unset
+  // is that of money_currency, so a guess is converted only when the request
+  // asks for guesses. CURRENCY_SOURCE_DEFAULT converts every amount, $50 of
+  // a document that shows no currency as 50 US dollars. The amounts left out
+  // are counted in MoneyRatesAnnotation.left_out.
+  CurrencySource least_source = 4;
+  // The day the document was published, as yyyy-MM-dd, when the caller knows
+  // it. The amounts are converted at this day, whatever dates the text has.
+  // Empty takes the first full date in the text, which can be another day
+  // the text tells of.
+  string publication_date = 5;
 }
 
 // Configuration for the turbo:concepts ontology concept-tagging step.

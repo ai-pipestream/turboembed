@@ -8,8 +8,9 @@ mod layers;
 mod tests;
 mod words;
 
-use turbo_analysis::{Document, Ix, Layer, Span, Spans, View, ViewId};
+use turbo_analysis::{Annotator, Document, Ix, Key, Layer, Span, Spans, View, ViewId};
 use turbo_analysis_layers::{Categories, EmotionDimension, EmotionLayer, Incivility, Language, Regions, Tag};
+use turbo_geo::{DocumentCountryAnnotator, REGION_MARGIN};
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::offsets::Offsetter;
@@ -277,8 +278,12 @@ pub(crate) fn document_chips(doc: &Document) -> Vec<DocumentChipProto> {
         });
     }
 
+    // A step that says when no country won its vote has no chip then.
+    let voted =
+        doc.provenance(Key::<Regions>::DEFAULT.id()).is_some_and(|p| p.annotator == DocumentCountryAnnotator::ID);
     if let Some(regions) = doc.get::<Regions>()
         && !regions.country.is_empty()
+        && !(voted && regions.winner(REGION_MARGIN).ok().flatten().is_none())
     {
         chips.push(DocumentChipProto {
             layer: Regions::ID.to_owned(),

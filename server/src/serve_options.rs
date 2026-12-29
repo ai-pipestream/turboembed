@@ -107,6 +107,10 @@ pub struct Serve {
     /// reference fails start.
     #[cfg(feature = "full")]
     pub pii_policies: pii_policy::PolicyFiles,
+    /// The exchange rates `turbo-numeric:converted-money` converts with
+    /// (`--exchange-rates`); without them that step fails and names the flag.
+    #[cfg(feature = "full")]
+    pub exchange_rates: Option<std::sync::Arc<turbo_numeric::EcbRates>>,
     /// Optional OTLP trace export (`--otlp-endpoint` or `OTEL_EXPORTER_OTLP_*`); off when `None`.
     pub otlp: Option<otel::OtlpConfig>,
     /// The operator's analysis profiles (the config file's `profiles`,

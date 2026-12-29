@@ -15,11 +15,176 @@ name = "turbo_manual_examples"
 name = "embed"
 path = "../../manual/examples/embed.rs"
 
+[[example]]
+name = "nearest"
+path = "../../manual/examples/nearest.rs"
+
+[[example]]
+name = "cosine"
+path = "../../manual/examples/cosine.rs"
+
+[[example]]
+name = "blocks"
+path = "../../manual/examples/blocks.rs"
+
+[[example]]
+name = "context"
+path = "../../manual/examples/context.rs"
+
+[[example]]
+name = "centroids"
+path = "../../manual/examples/centroids.rs"
+
+[[example]]
+name = "kmeans"
+path = "../../manual/examples/kmeans.rs"
+
+[[example]]
+name = "recall"
+path = "../../manual/examples/recall.rs"
+
+[[example]]
+name = "quantize"
+path = "../../manual/examples/quantize.rs"
+
+[[example]]
+name = "cuts"
+path = "../../manual/examples/cuts.rs"
+
+[[example]]
+name = "solve"
+path = "../../manual/examples/solve.rs"
+
+[[example]]
+name = "views"
+path = "../../manual/examples/views.rs"
+
+[[example]]
+name = "offsets"
+path = "../../manual/examples/offsets.rs"
+
+[[example]]
+name = "normalize"
+path = "../../manual/examples/normalize.rs"
+
+[[example]]
+name = "pairs"
+path = "../../manual/examples/pairs.rs"
+
+[[example]]
+name = "stems"
+path = "../../manual/examples/stems.rs"
+
+[[example]]
+name = "lemmas"
+path = "../../manual/examples/lemmas.rs"
+
+[[example]]
+name = "parse"
+path = "../../manual/examples/parse.rs"
+
+[[example]]
+name = "triples"
+path = "../../manual/examples/triples.rs"
+
+[[example]]
+name = "checks"
+path = "../../manual/examples/checks.rs"
+
+[[example]]
+name = "pii"
+path = "../../manual/examples/pii.rs"
+
+[[example]]
+name = "tokens"
+path = "../../manual/examples/tokens.rs"
+
+[[example]]
+name = "stream"
+path = "../../manual/examples/stream.rs"
+
+[[example]]
+name = "values"
+path = "../../manual/examples/values.rs"
+
+[[example]]
+name = "filters"
+path = "../../manual/examples/filters.rs"
+
+[[example]]
+name = "graph"
+path = "../../manual/examples/graph.rs"
+
+[[example]]
+name = "roundtrip"
+path = "../../manual/examples/roundtrip.rs"
+
+[[example]]
+name = "export"
+path = "../../manual/examples/export.rs"
+
+[[example]]
+name = "models"
+path = "../../manual/examples/models.rs"
+
+[[example]]
+name = "money"
+path = "../../manual/examples/money.rs"
+
+[[example]]
+name = "tiers"
+path = "../../manual/examples/tiers.rs"
+
+[[example]]
+name = "trips"
+path = "../../manual/examples/trips.rs"
+
 [dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 # The generated gRPC stubs alone: no in-process inference.
 turbo-client = { path = "../../clients/rust", default-features = false, features = ["grpc"] }
+# The library's own optimizer: the solve example fills its table with it.
+turbo-chunker = { path = "../../analysis/chunker" }
+# The library's own dependency matcher, and the layers it reads: the
+# triples example finds its rows with it.
+turbo-matcher = { path = "../../analysis/matcher" }
+turbo-analysis = { path = "../../analysis/core" }
+turbo-analysis-layers = { path = "../../analysis/layers" }
 
 [dev-dependencies]
+# The test of a call that a busy server refuses pauses the clock.
+tokio = { version = "1", features = ["test-util"] }
+# The checks example's sums are held to the library's own check digits.
+turbo-pii = { path = "../../analysis/pii" }
+# The money example's server converts at the rates of the lesson's file.
+turbo-numeric = { path = "../../analysis/numeric" }
 turbo-kserve = { path = "../../server" }
 turbo-manual = { path = "../../turbo-manual" }
+# The library's own centroids, scoring and k-means trainer: the centroids
+# example's numbers are held to them, and the kmeans example trains with
+# the trainer. The views example walks a word from view to view with the
+# library's own `Alignment` from turbo-analysis.
+turbo-analysis-embed = { path = "../../analysis/embed" }
+# The tokens example's sentences, words and pieces are held to the
+# library's own steps, run here as the server runs them: the rule
+# sentence detector and the UAX 29 word tokenizer.
+turbo-sentdetect = { path = "../../analysis/sentdetect" }
+turbo-tokenize = { path = "../../analysis/tokenize" }
+# The languages the stems lesson counts: the library's own lists of the
+# ones with a stemmer and of the ones with stopwords.
+turbo-stem = { path = "../../analysis/stem" }
+turbo-stopword = { path = "../../analysis/stopword" }
+# The same lesson says which words a lemma model's edits can turn into
+# which: the library parses and applies them, as the server does.
+turbo = { path = "../../core", default-features = false }
+# The graph example's receipt names the graph by the SHA-256 of its
+# bytes: the workspace's own SHA-256, which turbo-analysis builds on.
+turbo-sha256 = { path = "../../analysis/sha256" }
+# The graph lesson's numbers are for one model: its tests check the
+# bundle they are given against the workspace's pins.
+turbo-pins = { path = "../../analysis/pins" }
+# The folders the tests write to, removed when a test is done with them.
+turbo-scratch = { path = "../../analysis/scratch" }
+# The models example's server gets the built-in catalog index and a
+# transport that fetches nothing, so no test can download a model.
+turbo-zoo = { path = "../../analysis/zoo", default-features = false }
