@@ -104,8 +104,12 @@ pub async fn stream(settings: &Settings, out: &mut impl Write) -> Result<(), Box
         events += 1;
         let at = ms();
         say(out, &format!("{}\n", line(at, event.sequence, event.event.as_ref())))?;
+        // A receipt is terminal. Read the final RPC status, including any deadline error.
+        if matches!(event.event, Some(Event::Receipt(_))) {
+            continue;
+        }
         if stop.is_some_and(|n| events >= u64::from(n)) {
-            // Dropping the stream cancels the call, and the server sees that.
+            // Dropping the stream tells the server we have stopped reading.
             drop(stream);
             say(out, &format!("\ncancelled after {}, at {at} ms\n", count(events, "event")))?;
             return Ok(());

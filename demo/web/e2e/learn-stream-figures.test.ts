@@ -140,13 +140,15 @@ async function onScreen(page: Page, l: Locator, what: string): Promise<void> {
 // ---------------------------------------------------------------------
 // Opening the page.
 
-test("the first Run button is on the first screen at 1280 by 800", { skip: !BUNDLES }, async () => {
-  await onLesson(MODELS, { width: 1280, height: 800 }, async (page, { whole }) => {
-    const at = await firstScreen(page, whole);
-    assert.equal(at.scrollY, 0);
-    assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+for (const [width, height] of [[1280, 800], [390, 844]] as const) {
+  test(`the first Run button is on the first screen at ${width} by ${height}`, { skip: !BUNDLES }, async () => {
+    await onLesson(MODELS, { width, height }, async (page, { whole }) => {
+      const at = await firstScreen(page, whole);
+      assert.equal(at.scrollY, 0);
+      assert.ok(at.top >= 0 && at.bottom + at.room <= at.high, `the first Run button runs from ${at.top} to ${at.bottom} px, with ${at.room} px for the devices' line, in a window ${at.high} px high`);
+    });
   });
-});
+}
 
 test("each block's Text menu lists the catalog's samples, the block's own first, and only the blocks that ask for one have a Cancel or a Deadline menu", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, { width: 1280, height: 900 }, async (_page, { whole, cancel, deadline }) => {
