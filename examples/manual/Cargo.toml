@@ -206,3 +206,7 @@ path = "../../manual/examples/pooled.rs"
 [[example]]
 name = "atlas"
 path = "../../manual/examples/atlas.rs"
+
+[[example]]
+name = "relations"
+path = "../../manual/examples/relations.rs"

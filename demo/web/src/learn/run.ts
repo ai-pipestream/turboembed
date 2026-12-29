@@ -242,6 +242,9 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   let lessonLines = 0;
   for (const p of why.length ? [] : recipe.picks(settings(), context(never))) {
     if (p.kind === "choice") {
+      // Even when there is no menu to draw, the command needs the only
+      // available value (a relation run needs both served model names).
+      if (p.options.length === 1) chosen[p.key] = [p.options[0].value];
       if (p.options.length < 2) continue;
       const select = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
       select.value = p.now ?? p.options[0].value;
