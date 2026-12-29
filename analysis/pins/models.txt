@@ -276,3 +276,4 @@ blobs/sha256/ccc8145d84973c2f5ca42f863aea2e20bc8b91fce64795de25e70a497348bcfb  b
 blobs/sha256/c63bfbc67d16b19664c6904fc64f5960acbad199f106222865ee03a1cea0c5c5  bundle  Snowflake/snowflake-arctic-embed-m-v1.5 (manual widths, e58a8f756156a1293d763f17e3aae643474e9b8a)
 blobs/sha256/fc644da8bc36b16ed6401cd122161a4eb55262a525d5a3cab310d21e69a110d2  bundle  sentence-transformers/all-MiniLM-L6-v2 (manual pooled, c9745ed1d9f207416be6d2e6f8de32d1f16199bf)
 blobs/sha256/2c4a4890772b52ce7aebe0e8b9406c1332781099543f1adf26ce3d09c9b5b696  bundle  opensearch-project/opensearch-neural-sparse-encoding-v1 (manual salience, 708f7e68f4aada15c2d59144a5187c521da6d8db)
+blobs/sha256/b3f2c6814ea2a434e2639c845c854c7836f7358326c22eefa8d6c67c0003e7de  bundle  deepset/roberta-base-squad2 (manual answers, adc3b06f79f797d1c575d5479d6f5efe54a9e3b4)
