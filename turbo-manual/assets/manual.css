@@ -13171,3 +13171,9 @@ figure[data-turbo-name="drift"] .turbo-status { overflow-wrap: anywhere; }
 .catalog-read table { width: 100%; table-layout: fixed; font-size: .9rem; }
 .catalog-read table :is(th,td) { white-space: normal; text-align: left; }
 .catalog-read tr > :first-child { width: 40%; }
+.training-lesson, figure[data-turbo-name="distill"] .turbo-status { overflow-wrap: anywhere; }
+.training-lesson table { width: 100%; font-size: .92rem; }
+.training-lesson :is(th, td) { text-align: left; white-space: normal; }
+.training-lesson tr.lit { background: var(--line); }
+.training-lesson tbody th { white-space: nowrap; }
+.training-lesson caption { text-align: left; font-weight: 700; }

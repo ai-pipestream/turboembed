@@ -48,5 +48,5 @@
 # Running it
 
 - [Bundles, the zoo and licences](models/bundles-zoo-licences.md)
-- [Training a static model]()
+- [Training a static model](models/train-static.md)
 - [Clients and integration]()

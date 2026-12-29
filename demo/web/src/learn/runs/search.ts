@@ -19,7 +19,7 @@ export function parts(score: number, contributions: Record<number, number> | und
   return [a, b];
 }
 
-export const freshIndex = () => "lesson-" + [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const freshName = () => "lesson-" + [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export const search = recipe<SearchRequest, SearchResponse>({
   method: TurboSearchService.method.search,
@@ -35,7 +35,7 @@ export const search = recipe<SearchRequest, SearchResponse>({
     ] },
     { kind: "lines", key: "text", label: "One document per line", values: settings.all("text") },
   ],
-  freshIndex,
+  freshName,
   request(settings, ctx) {
     const texts = settings.all("text");
     if (!texts.length || texts.length > 8 || texts.some((s) => !s.trim() || [...s].length > 240)) throw new Error("Give one to eight documents of up to 240 characters each.");
@@ -43,7 +43,7 @@ export const search = recipe<SearchRequest, SearchResponse>({
     if (terms.length < 2 || terms.length > 5 || terms.some((s) => !/^[a-z]+$/.test(s))) throw new Error("Use two to five English words, letters only.");
     const how = settings.one("fusion") ?? "score";
     if (how !== "score" && how !== "rank") throw new Error("Choose score or rank.");
-    const indexName = ctx.indexName ?? freshIndex();
+    const indexName = ctx.resourceName ?? freshName();
     const request = create(SearchRequestSchema, {
       indexName, topK: 5, queryAst: { clause: { case: "join", value: {
         fusion: how === "score" ? FusionStrategy.SCORE : FusionStrategy.RECIPROCAL_RANK, rrfK: 60,
