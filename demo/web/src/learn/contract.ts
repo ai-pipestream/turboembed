@@ -44,6 +44,8 @@ export interface Context {
   /** Aborted when the reader presses Stop or leaves the page. */
   signal: AbortSignal;
   source: Source;
+  /** A live recipe has taken control and may already have sent a request. */
+  started?: boolean;
   /** ModelInfer traffic for this live Run only. Other calls, such as metadata, are separate. */
   inference?: { attempts: number; retries: number; completed: number };
 }
