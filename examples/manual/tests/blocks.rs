@@ -77,6 +77,9 @@ mod answers;
 #[path = "../../../manual/examples/atlas.rs"]
 mod atlas;
 #[allow(dead_code)]
+#[path = "../../../manual/examples/drift.rs"]
+mod drift;
+#[allow(dead_code)]
 #[path = "../../../manual/examples/pooled.rs"]
 mod pooled;
 #[allow(dead_code)]
@@ -168,7 +171,7 @@ mod tiers;
 mod trips;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 40] = [
+const RUN: [&str; 41] = [
     "answers",
     "atlas",
     "blocks",
@@ -177,6 +180,7 @@ const RUN: [&str; 40] = [
     "context",
     "cosine",
     "cuts",
+    "drift",
     "embed",
     "export",
     "filters",
@@ -446,6 +450,7 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     );
     assert_eq!(salience::SETTINGS.map(str::to_owned).to_vec(), listed("salience"));
     assert_eq!(answers::SETTINGS.map(str::to_owned).to_vec(), listed("answers"));
+    assert_eq!(drift::SETTINGS.map(str::to_owned).to_vec(), listed("drift"));
     assert_eq!(search::SETTINGS.map(str::to_owned).to_vec(), listed("search"));
     assert_eq!(atlas::SETTINGS.map(str::to_owned).to_vec(), listed("atlas"), "`run atlas` in manual/blocks.md");
     assert_eq!(pooled::SETTINGS.map(str::to_owned).to_vec(), listed("pooled"), "`run pooled` in manual/blocks.md");

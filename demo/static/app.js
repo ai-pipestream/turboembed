@@ -374,6 +374,34 @@ var init_descriptors = __esm({
 });
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/scalar.js
+function scalarEquals(type, a2, b) {
+  if (a2 === b) {
+    return true;
+  }
+  if (type == ScalarType.BYTES) {
+    if (!(a2 instanceof Uint8Array) || !(b instanceof Uint8Array)) {
+      return false;
+    }
+    if (a2.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a2.length; i++) {
+      if (a2[i] !== b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+  switch (type) {
+    case ScalarType.UINT64:
+    case ScalarType.FIXED64:
+    case ScalarType.INT64:
+    case ScalarType.SFIXED64:
+    case ScalarType.SINT64:
+      return a2 == b;
+  }
+  return false;
+}
 function scalarZeroValue(type, longAsString) {
   switch (type) {
     case ScalarType.STRING:
@@ -5301,8 +5329,182 @@ var init_extensions = __esm({
 });
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/equals.js
+function equals(schema, a2, b, options2) {
+  if (a2.$typeName != schema.typeName || b.$typeName != schema.typeName) {
+    return false;
+  }
+  if (a2 === b) {
+    return true;
+  }
+  return reflectEquals(reflect(schema, a2), reflect(schema, b), options2);
+}
+function reflectEquals(a2, b, opts) {
+  if (a2.desc.typeName === "google.protobuf.Any" && (opts === null || opts === void 0 ? void 0 : opts.unpackAny) == true) {
+    return anyUnpackedEquals(a2.message, b.message, opts);
+  }
+  for (const f of a2.fields) {
+    if (!fieldEquals(f, a2, b, opts)) {
+      return false;
+    }
+  }
+  if ((opts === null || opts === void 0 ? void 0 : opts.unknown) == true && !unknownEquals(a2, b, opts.registry)) {
+    return false;
+  }
+  if ((opts === null || opts === void 0 ? void 0 : opts.extensions) == true && !extensionsEquals(a2, b, opts)) {
+    return false;
+  }
+  return true;
+}
+function fieldEquals(f, a2, b, opts) {
+  if (!a2.isSet(f) && !b.isSet(f)) {
+    return true;
+  }
+  if (!a2.isSet(f) || !b.isSet(f)) {
+    return false;
+  }
+  switch (f.fieldKind) {
+    case "scalar":
+      return scalarEquals(f.scalar, a2.get(f), b.get(f));
+    case "enum":
+      return a2.get(f) === b.get(f);
+    case "message":
+      return reflectEquals(a2.get(f), b.get(f), opts);
+    case "map": {
+      const mapA = a2.get(f);
+      const mapB = b.get(f);
+      const keys = [];
+      for (const k of mapA.keys()) {
+        if (!mapB.has(k)) {
+          return false;
+        }
+        keys.push(k);
+      }
+      for (const k of mapB.keys()) {
+        if (!mapA.has(k)) {
+          return false;
+        }
+      }
+      for (const key4 of keys) {
+        const va = mapA.get(key4);
+        const vb = mapB.get(key4);
+        if (va === vb) {
+          continue;
+        }
+        switch (f.mapKind) {
+          case "enum":
+            return false;
+          case "message":
+            if (!reflectEquals(va, vb, opts)) {
+              return false;
+            }
+            break;
+          case "scalar":
+            if (!scalarEquals(f.scalar, va, vb)) {
+              return false;
+            }
+            break;
+        }
+      }
+      break;
+    }
+    case "list": {
+      const listA = a2.get(f);
+      const listB = b.get(f);
+      if (listA.size != listB.size) {
+        return false;
+      }
+      for (let i = 0; i < listA.size; i++) {
+        const va = listA.get(i);
+        const vb = listB.get(i);
+        if (va === vb) {
+          continue;
+        }
+        switch (f.listKind) {
+          case "enum":
+            return false;
+          case "message":
+            if (!reflectEquals(va, vb, opts)) {
+              return false;
+            }
+            break;
+          case "scalar":
+            if (!scalarEquals(f.scalar, va, vb)) {
+              return false;
+            }
+            break;
+        }
+      }
+      break;
+    }
+  }
+  return true;
+}
+function anyUnpackedEquals(a2, b, opts) {
+  if (a2.typeUrl !== b.typeUrl) {
+    return false;
+  }
+  const unpackedA = anyUnpack(a2, opts.registry);
+  const unpackedB = anyUnpack(b, opts.registry);
+  if (unpackedA && unpackedB) {
+    const schema = opts.registry.getMessage(unpackedA.$typeName);
+    if (schema) {
+      return equals(schema, unpackedA, unpackedB, opts);
+    }
+  }
+  return scalarEquals(ScalarType.BYTES, a2.value, b.value);
+}
+function unknownEquals(a2, b, registry2) {
+  function getTrulyUnknown(msg, registry3) {
+    var _a;
+    const u = (_a = msg.getUnknown()) !== null && _a !== void 0 ? _a : [];
+    return registry3 ? u.filter((uf) => !registry3.getExtensionFor(msg.desc, uf.no)) : u;
+  }
+  const unknownA = getTrulyUnknown(a2, registry2);
+  const unknownB = getTrulyUnknown(b, registry2);
+  if (unknownA.length != unknownB.length) {
+    return false;
+  }
+  for (let i = 0; i < unknownA.length; i++) {
+    const a3 = unknownA[i];
+    const b2 = unknownB[i];
+    if (a3.no != b2.no) {
+      return false;
+    }
+    if (a3.wireType != b2.wireType) {
+      return false;
+    }
+    if (!scalarEquals(ScalarType.BYTES, a3.data, b2.data)) {
+      return false;
+    }
+  }
+  return true;
+}
+function extensionsEquals(a2, b, opts) {
+  function getSetExtensions(msg, registry2) {
+    var _a;
+    return ((_a = msg.getUnknown()) !== null && _a !== void 0 ? _a : []).map((uf) => registry2.getExtensionFor(msg.desc, uf.no)).filter((e) => e != void 0).filter((e, index, arr) => arr.indexOf(e) === index);
+  }
+  const extensionsA = getSetExtensions(a2, opts.registry);
+  const extensionsB = getSetExtensions(b, opts.registry);
+  if (extensionsA.length != extensionsB.length || extensionsA.some((e) => !extensionsB.includes(e))) {
+    return false;
+  }
+  for (const extension of extensionsA) {
+    const [containerA, field3] = createExtensionContainer(extension, getExtension(a2.message, extension));
+    const [containerB] = createExtensionContainer(extension, getExtension(b.message, extension));
+    if (!fieldEquals(field3, containerA, containerB, opts)) {
+      return false;
+    }
+  }
+  return true;
+}
 var init_equals = __esm({
   "demo/web/node_modules/@bufbuild/protobuf/dist/esm/equals.js"() {
+    init_scalar();
+    init_reflect();
+    init_descriptors();
+    init_wkt();
+    init_extensions();
   }
 });
 
@@ -7310,17 +7512,17 @@ function createLinkedAbortController(...signals) {
   }
   return controller;
 }
-function createDeadlineSignal(timeoutMs) {
+function createDeadlineSignal(timeoutMs2) {
   const controller = new AbortController();
   const listener = () => {
     controller.abort(new ConnectError("the operation timed out", Code.DeadlineExceeded));
   };
   let timeoutId;
-  if (timeoutMs !== void 0) {
-    if (timeoutMs <= 0)
+  if (timeoutMs2 !== void 0) {
+    if (timeoutMs2 <= 0)
       listener();
     else
-      timeoutId = setTimeout(listener, timeoutMs);
+      timeoutId = setTimeout(listener, timeoutMs2);
   }
   return {
     signal: controller.signal,
@@ -7664,10 +7866,10 @@ var init_version = __esm({
 });
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/request-header.js
-function requestHeader(methodKind, useBinaryFormat, timeoutMs, userProvidedHeaders, setUserAgent) {
+function requestHeader(methodKind, useBinaryFormat, timeoutMs2, userProvidedHeaders, setUserAgent) {
   const result2 = new Headers(userProvidedHeaders !== null && userProvidedHeaders !== void 0 ? userProvidedHeaders : {});
-  if (timeoutMs !== void 0) {
-    result2.set(headerTimeout, `${timeoutMs}`);
+  if (timeoutMs2 !== void 0) {
+    result2.set(headerTimeout, `${timeoutMs2}`);
   }
   result2.set(headerContentType, methodKind == "unary" ? useBinaryFormat ? contentTypeUnaryProto : contentTypeUnaryJson : useBinaryFormat ? contentTypeStreamProto : contentTypeStreamJson);
   result2.set(headerProtocolVersion, protocolVersion);
@@ -7894,20 +8096,20 @@ function createConnectTransport(options2) {
   assertFetchApi();
   const useBinaryFormat = (_a = options2.useBinaryFormat) !== null && _a !== void 0 ? _a : false;
   return {
-    async unary(method, signal, timeoutMs, header, message, contextValues) {
+    async unary(method, signal, timeoutMs2, header, message, contextValues) {
       const { serialize, parse: parse2 } = createClientMethodSerializers(method, useBinaryFormat, options2.jsonOptions, options2.binaryOptions);
-      timeoutMs = timeoutMs === void 0 ? options2.defaultTimeoutMs : timeoutMs <= 0 ? void 0 : timeoutMs;
+      timeoutMs2 = timeoutMs2 === void 0 ? options2.defaultTimeoutMs : timeoutMs2 <= 0 ? void 0 : timeoutMs2;
       return await runUnaryCall({
         interceptors: options2.interceptors,
         signal,
-        timeoutMs,
+        timeoutMs: timeoutMs2,
         req: {
           stream: false,
           service: method.parent,
           method,
           requestMethod: "POST",
           url: createMethodUrl(options2.baseUrl, method),
-          header: requestHeader(method.methodKind, useBinaryFormat, timeoutMs, header, false),
+          header: requestHeader(method.methodKind, useBinaryFormat, timeoutMs2, header, false),
           contextValues: contextValues !== null && contextValues !== void 0 ? contextValues : createContextValues(),
           message
         },
@@ -7938,7 +8140,7 @@ function createConnectTransport(options2) {
         }
       });
     },
-    async stream(method, signal, timeoutMs, header, input3, contextValues) {
+    async stream(method, signal, timeoutMs2, header, input3, contextValues) {
       const { serialize, parse: parse2 } = createClientMethodSerializers(method, useBinaryFormat, options2.jsonOptions, options2.binaryOptions);
       function parseResponseBody(body2, trailerTarget, header2, signal2) {
         return __asyncGenerator3(this, arguments, function* parseResponseBody_1() {
@@ -7986,10 +8188,10 @@ function createConnectTransport(options2) {
         }
         return encodeEnvelope(0, serialize(r.value));
       }
-      timeoutMs = timeoutMs === void 0 ? options2.defaultTimeoutMs : timeoutMs <= 0 ? void 0 : timeoutMs;
+      timeoutMs2 = timeoutMs2 === void 0 ? options2.defaultTimeoutMs : timeoutMs2 <= 0 ? void 0 : timeoutMs2;
       return await runStreamingCall({
         interceptors: options2.interceptors,
-        timeoutMs,
+        timeoutMs: timeoutMs2,
         signal,
         req: {
           stream: true,
@@ -7997,7 +8199,7 @@ function createConnectTransport(options2) {
           method,
           requestMethod: "POST",
           url: createMethodUrl(options2.baseUrl, method),
-          header: requestHeader(method.methodKind, useBinaryFormat, timeoutMs, header, false),
+          header: requestHeader(method.methodKind, useBinaryFormat, timeoutMs2, header, false),
           contextValues: contextValues !== null && contextValues !== void 0 ? contextValues : createContextValues(),
           message: input3
         },
@@ -8234,7 +8436,7 @@ var init_turbo_demo_pb = __esm({
 });
 
 // demo/web/src/gen/turbo_search_pb.ts
-var file_turbo_search, IndexDocumentRequestSchema, SearchRequestSchema, VectorStorageKind, DistanceMetric, TurboSearchService;
+var file_turbo_search, IndexDocumentRequestSchema, SearchRequestSchema, VocabularyDriftReportSchema, WatchCollectionRequestSchema, VectorStorageKind, DistanceMetric, TurboSearchService;
 var init_turbo_search_pb = __esm({
   "demo/web/src/gen/turbo_search_pb.ts"() {
     "use strict";
@@ -8242,6 +8444,8 @@ var init_turbo_search_pb = __esm({
     file_turbo_search = /* @__PURE__ */ fileDesc("ChJ0dXJib19zZWFyY2gucHJvdG8SD3R1cmJvLnNlYXJjaC52MSI9Cg1Nb2RlbElkZW50aXR5EgoKAmlkGAEgASgJEhAKCHJldmlzaW9uGAIgASgJEg4KBnNoYTI1NhgDIAEoCSKCAQoJU3BhY2VTcGVjEi0KBW1vZGVsGAEgASgLMh4udHVyYm8uc2VhcmNoLnYxLk1vZGVsSWRlbnRpdHkSCwoDZGltGAIgASgNEjkKDW5vcm1hbGl6YXRpb24YAyABKA4yIi50dXJiby5zZWFyY2gudjEuTm9ybWFsaXphdGlvbk1vZGUiqQIKCUluZGV4U3BlYxISCgppbmRleF9uYW1lGAEgASgJEikKBXNwYWNlGAIgASgLMhoudHVyYm8uc2VhcmNoLnYxLlNwYWNlU3BlYxIvCgZtZXRyaWMYAyABKA4yHy50dXJiby5zZWFyY2gudjEuRGlzdGFuY2VNZXRyaWMSMwoHc3RvcmFnZRgEIAEoDjIiLnR1cmJvLnNlYXJjaC52MS5WZWN0b3JTdG9yYWdlS2luZBISCgpxdWFudF9iaXRzGAUgASgNEhcKD3F1YW50X2NhbGlicmF0ZRgGIAEoCBIXCg9jb2xsZWN0aW9uX25hbWUYByABKAkSFAoMZW1iZWRfYnVuZGxlGAggASgJEhsKE2NodW5rX2J1ZGdldF90b2tlbnMYCSABKA0i7wIKDEluZGV4U3VtbWFyeRISCgppbmRleF9uYW1lGAEgASgJEikKBXNwYWNlGAIgASgLMhoudHVyYm8uc2VhcmNoLnYxLlNwYWNlU3BlYxIvCgZtZXRyaWMYAyABKA4yHy50dXJiby5zZWFyY2gudjEuRGlzdGFuY2VNZXRyaWMSMwoHc3RvcmFnZRgEIAEoDjIiLnR1cmJvLnNlYXJjaC52MS5WZWN0b3JTdG9yYWdlS2luZBISCgpxdWFudF9iaXRzGAUgASgNEg4KBnNlYWxlZBgGIAEoCBIWCg5kb2N1bWVudF9jb3VudBgHIAEoDRITCgtjaHVua19jb3VudBgIIAEoDRIXCg9kZW5zZV9yb3dfY291bnQYCSABKA0SGAoQc3BhcnNlX3Jvd19jb3VudBgKIAEoDRIdChV0b2tlbl9jYW5kaWRhdGVfY291bnQYCyABKA0SFwoPY29sbGVjdGlvbl9uYW1lGAwgASgJIkkKGFNlYXJjaFByb3ZpZGVyRGVzY3JpcHRvchIKCgJpZBgBIAEoCRIMCgRraW5kGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJIhwKGkxpc3RTZWFyY2hQcm92aWRlcnNSZXF1ZXN0IlsKG0xpc3RTZWFyY2hQcm92aWRlcnNSZXNwb25zZRI8Cglwcm92aWRlcnMYASADKAsyKS50dXJiby5zZWFyY2gudjEuU2VhcmNoUHJvdmlkZXJEZXNjcmlwdG9yIhQKEkxpc3RJbmRleGVzUmVxdWVzdCJFChNMaXN0SW5kZXhlc1Jlc3BvbnNlEi4KB2luZGV4ZXMYASADKAsyHS50dXJiby5zZWFyY2gudjEuSW5kZXhTdW1tYXJ5IlYKEkNyZWF0ZUluZGV4UmVxdWVzdBIoCgRzcGVjGAEgASgLMhoudHVyYm8uc2VhcmNoLnYxLkluZGV4U3BlYxIWCg5sb2FkX2Zyb21fcGF0aBgCIAEoCSJFChNDcmVhdGVJbmRleFJlc3BvbnNlEi4KB3N1bW1hcnkYASABKAsyHS50dXJiby5zZWFyY2gudjEuSW5kZXhTdW1tYXJ5IigKEkRlbGV0ZUluZGV4UmVxdWVzdBISCgppbmRleF9uYW1lGAEgASgJIhUKE0RlbGV0ZUluZGV4UmVzcG9uc2UifgoQU3BhcnNlRW50cnlQcm90bxIPCgd0ZXJtX2lkGAEgASgNEhEKCXRlcm1fdGV4dBgCIAEoCRIOCgZ3ZWlnaHQYAyABKAISEgoKc3Bhbl9zdGFydBgEIAEoDRIQCghzcGFuX2VuZBgFIAEoDRIQCghoYXNfc3BhbhgGIAEoCCJaChBUb2tlblZlY3RvcklucHV0Eg4KBnZhbHVlcxgBIAMoAhISCgpzcGFuX3N0YXJ0GAIgASgNEhAKCHNwYW5fZW5kGAMgASgNEhAKCGhhc19zcGFuGAQgASgIIlQKFFBhZ2VCb3VuZGluZ0JveFByb3RvEgwKBHBhZ2UYASABKA0SCgoCeDAYAiABKAISCgoCeTAYAyABKAISCgoCeDEYBCABKAISCgoCeTEYBSABKAIieAoOTGF5b3V0Qm94SW5wdXQSKAoEc3BhbhgBIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFuUHJvdG8SDAoEcGFnZRgCIAEoDRIKCgJ4MBgDIAEoAhIKCgJ5MBgEIAEoAhIKCgJ4MRgFIAEoAhIKCgJ5MRgGIAEoAiKLBAoKQ2h1bmtJbnB1dBIQCghjaHVua19pZBgBIAEoCRISCgpsZXZlbF9raW5kGAIgASgJEhIKCnNwYW5fc3RhcnQYAyABKA0SEAoIc3Bhbl9lbmQYBCABKA0SFAoMcGFyZW50X3N0YXJ0GAUgASgNEhIKCnBhcmVudF9lbmQYBiABKA0SEgoKaGFzX3BhcmVudBgHIAEoCBIUCgxkZW5zZV92ZWN0b3IYCCADKAISNwoMc3BhcnNlX3Rlcm1zGAkgAygLMiEudHVyYm8uc2VhcmNoLnYxLlNwYXJzZUVudHJ5UHJvdG8SOAoNdG9rZW5fdmVjdG9ycxgKIAMoCzIhLnR1cmJvLnNlYXJjaC52MS5Ub2tlblZlY3RvcklucHV0Ej8KCmF0dHJpYnV0ZXMYCyADKAsyKy50dXJiby5zZWFyY2gudjEuQ2h1bmtJbnB1dC5BdHRyaWJ1dGVzRW50cnkSEgoKcGFnZV9zdGFydBgMIAEoDRIQCghwYWdlX2VuZBgNIAEoDRIVCg1oYXNfcGFnZV9zcGFuGA4gASgIEjkKCnBhZ2VfYm94ZXMYDyADKAsyJS50dXJiby5zZWFyY2gudjEuUGFnZUJvdW5kaW5nQm94UHJvdG8aMQoPQXR0cmlidXRlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiuQIKFEluZGV4RG9jdW1lbnRSZXF1ZXN0EhIKCmluZGV4X25hbWUYASABKAkSDgoGZG9jX2lkGAIgASgJEgwKBHRleHQYAyABKAkSDQoFZ3JhcGgYBCABKAwSKwoGY2h1bmtzGAUgAygLMhsudHVyYm8uc2VhcmNoLnYxLkNodW5rSW5wdXQSSQoKYXR0cmlidXRlcxgGIAMoCzI1LnR1cmJvLnNlYXJjaC52MS5JbmRleERvY3VtZW50UmVxdWVzdC5BdHRyaWJ1dGVzRW50cnkSNQoMbGF5b3V0X2JveGVzGAcgAygLMh8udHVyYm8uc2VhcmNoLnYxLkxheW91dEJveElucHV0GjEKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIpYBChZJbmRleERvY3VtZW50c1Jlc3BvbnNlEhIKCmluZGV4X25hbWUYASABKAkSGQoRaW5kZXhlZF9kb2N1bWVudHMYAiABKA0SFgoOaW5kZXhlZF9jaHVua3MYAyABKA0SNQoFZHJpZnQYBCABKAsyJi50dXJiby5zZWFyY2gudjEuVm9jYWJ1bGFyeURyaWZ0UmVwb3J0InoKDlNlbWFudGljQ2xhdXNlEhQKDHF1ZXJ5X3ZlY3RvchgBIAMoAhIvCgtxdWVyeV9zcGFjZRgCIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFjZVNwZWMSEgoKcXVlcnlfdGV4dBgDIAEoCRINCgV0b3BfaxgEIAEoDSJYCgpUZXJtQ2xhdXNlEg0KBXRlcm1zGAEgAygJEiwKBG1vZGUYAiABKA4yHi50dXJiby5zZWFyY2gudjEuVGVybU1hdGNoTW9kZRINCgV0b3BfaxgDIAEoDSI6CgxQaHJhc2VDbGF1c2USDQoFdGVybXMYASADKAkSDAoEc2xvcBgCIAEoDRINCgV0b3BfaxgDIAEoDSJVCgxTcGFyc2VDbGF1c2USNgoLcXVlcnlfdGVybXMYASADKAsyIS50dXJiby5zZWFyY2gudjEuU3BhcnNlRW50cnlQcm90bxINCgV0b3BfaxgCIAEoDSJ0ChVMYXRlSW50ZXJhY3Rpb25DbGF1c2USGwoTcXVlcnlfdG9rZW5fdmVjdG9ycxgBIAMoAhIvCgtxdWVyeV9zcGFjZRgCIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFjZVNwZWMSDQoFdG9wX2sYAyABKA0ivwEKDEZpbHRlckNsYXVzZRIOCgZkb2NfaWQYASABKAkSEgoKbGV2ZWxfa2luZBgCIAEoCRJBCgphdHRyaWJ1dGVzGAMgAygLMi0udHVyYm8uc2VhcmNoLnYxLkZpbHRlckNsYXVzZS5BdHRyaWJ1dGVzRW50cnkSFQoNY29udGFpbnNfdGV4dBgEIAEoCRoxCg9BdHRyaWJ1dGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJHCgtCb29zdENsYXVzZRIpCgVjaGlsZBgBIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5RdWVyeU5vZGUSDQoFYm9vc3QYAiABKAIipQEKCkpvaW5DbGF1c2USKQoCb3AYASABKA4yHS50dXJiby5zZWFyY2gudjEuSm9pbk9wZXJhdG9yEi8KBmZ1c2lvbhgCIAEoDjIfLnR1cmJvLnNlYXJjaC52MS5GdXNpb25TdHJhdGVneRIsCghjaGlsZHJlbhgDIAMoCzIaLnR1cmJvLnNlYXJjaC52MS5RdWVyeU5vZGUSDQoFcnJmX2sYBCABKAIiqgMKCVF1ZXJ5Tm9kZRIzCghzZW1hbnRpYxgBIAEoCzIfLnR1cmJvLnNlYXJjaC52MS5TZW1hbnRpY0NsYXVzZUgAEisKBHRlcm0YAiABKAsyGy50dXJiby5zZWFyY2gudjEuVGVybUNsYXVzZUgAEi8KBnBocmFzZRgDIAEoCzIdLnR1cmJvLnNlYXJjaC52MS5QaHJhc2VDbGF1c2VIABIvCgZzcGFyc2UYBCABKAsyHS50dXJiby5zZWFyY2gudjEuU3BhcnNlQ2xhdXNlSAASQgoQbGF0ZV9pbnRlcmFjdGlvbhgFIAEoCzImLnR1cmJvLnNlYXJjaC52MS5MYXRlSW50ZXJhY3Rpb25DbGF1c2VIABIvCgZmaWx0ZXIYBiABKAsyHS50dXJiby5zZWFyY2gudjEuRmlsdGVyQ2xhdXNlSAASLQoFYm9vc3QYByABKAsyHC50dXJiby5zZWFyY2gudjEuQm9vc3RDbGF1c2VIABIrCgRqb2luGAggASgLMhsudHVyYm8uc2VhcmNoLnYxLkpvaW5DbGF1c2VIAEIICgZjbGF1c2UiQQoTUGFyZW50RXhwYW5zaW9uU3BlYxIPCgdlbmFibGVkGAEgASgIEhkKEW1heF9wYXJlbnRfdG9rZW5zGAIgASgNIpYCCg1TZWFyY2hSZXF1ZXN0EhIKCmluZGV4X25hbWUYASABKAkSFQoNbmF0dXJhbF9xdWVyeRgCIAEoCRItCglxdWVyeV9hc3QYAyABKAsyGi50dXJiby5zZWFyY2gudjEuUXVlcnlOb2RlEhQKDHF1ZXJ5X3ZlY3RvchgEIAMoAhIvCgtxdWVyeV9zcGFjZRgFIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFjZVNwZWMSDQoFdG9wX2sYBiABKA0SPgoQcGFyZW50X2V4cGFuc2lvbhgHIAEoCzIkLnR1cmJvLnNlYXJjaC52MS5QYXJlbnRFeHBhbnNpb25TcGVjEhUKDXJlcmFua19idW5kbGUYCCABKAkiJwoJU3BhblByb3RvEg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDSJlCgtNYXRjaGVkU3BhbhIOCgZzb3VyY2UYASABKAkSDQoFbGFiZWwYAiABKAkSKAoEc3BhbhgDIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFuUHJvdG8SDQoFc2NvcmUYBCABKAIi2AIKEENodW5rQXR0cmlidXRpb24SMwoNbWF0Y2hlZF9zcGFucxgBIAMoCzIcLnR1cmJvLnNlYXJjaC52MS5NYXRjaGVkU3BhbhJKCg1zaWduYWxfc2NvcmVzGAIgAygLMjMudHVyYm8uc2VhcmNoLnYxLkNodW5rQXR0cmlidXRpb24uU2lnbmFsU2NvcmVzRW50cnkSVAoSam9pbl9jb250cmlidXRpb25zGAMgAygLMjgudHVyYm8uc2VhcmNoLnYxLkNodW5rQXR0cmlidXRpb24uSm9pbkNvbnRyaWJ1dGlvbnNFbnRyeRozChFTaWduYWxTY29yZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAI6AjgBGjgKFkpvaW5Db250cmlidXRpb25zRW50cnkSCwoDa2V5GAEgASgNEg0KBXZhbHVlGAIgASgBOgI4ASKLBAoJU2VhcmNoSGl0EhAKCGNodW5rX2lkGAEgASgJEg4KBmRvY19pZBgCIAEoCRISCgpsZXZlbF9raW5kGAMgASgJEg0KBXNjb3JlGAQgASgCEi4KCmNodW5rX3NwYW4YBSABKAsyGi50dXJiby5zZWFyY2gudjEuU3BhblByb3RvEi8KC3BhcmVudF9zcGFuGAYgASgLMhoudHVyYm8uc2VhcmNoLnYxLlNwYW5Qcm90bxISCgpoYXNfcGFyZW50GAcgASgIEgwKBHRleHQYCCABKAkSEwoLcGFyZW50X3RleHQYCSABKAkSNgoLYXR0cmlidXRpb24YCiABKAsyIS50dXJiby5zZWFyY2gudjEuQ2h1bmtBdHRyaWJ1dGlvbhI+CgphdHRyaWJ1dGVzGAsgAygLMioudHVyYm8uc2VhcmNoLnYxLlNlYXJjaEhpdC5BdHRyaWJ1dGVzRW50cnkSEgoKcGFnZV9zdGFydBgMIAEoDRIQCghwYWdlX2VuZBgNIAEoDRIVCg1oYXNfcGFnZV9zcGFuGA4gASgIEjkKCnBhZ2VfYm94ZXMYDyADKAsyJS50dXJiby5zZWFyY2gudjEuUGFnZUJvdW5kaW5nQm94UHJvdG8aMQoPQXR0cmlidXRlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiWAoLSGVhdFNlZ21lbnQSKAoEc3BhbhgBIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFuUHJvdG8SDQoFc2NvcmUYAiABKAISEAoIY2h1bmtfaWQYAyABKAkiYQoMRG9jdW1lbnRIZWF0Eg4KBmRvY19pZBgBIAEoCRIRCgltYXhfc2NvcmUYAiABKAISLgoIc2VnbWVudHMYAyADKAsyHC50dXJiby5zZWFyY2gudjEuSGVhdFNlZ21lbnQiXwoURXh0cmFjdGVkRmlsdGVyUHJvdG8SDAoEa2luZBgBIAEoCRIPCgdzdW1tYXJ5GAIgASgJEigKBHNwYW4YAyABKAsyGi50dXJiby5zZWFyY2gudjEuU3BhblByb3RvIugBCg5TZWFyY2hSZXNwb25zZRIWCg5yZXNvbHZlZF9pbmRleBgBIAEoCRIoCgRoaXRzGAIgAygLMhoudHVyYm8uc2VhcmNoLnYxLlNlYXJjaEhpdBI0Cg1kb2N1bWVudF9oZWF0GAMgAygLMh0udHVyYm8uc2VhcmNoLnYxLkRvY3VtZW50SGVhdBIcChRhbmFseXplZF9xdWVyeV90ZXJtcxgEIAMoCRJAChFleHRyYWN0ZWRfZmlsdGVycxgFIAMoCzIlLnR1cmJvLnNlYXJjaC52MS5FeHRyYWN0ZWRGaWx0ZXJQcm90byI3ChNQZXJzaXN0SW5kZXhSZXF1ZXN0EhIKCmluZGV4X25hbWUYASABKAkSDAoEcGF0aBgCIAEoCSJBChRQZXJzaXN0SW5kZXhSZXNwb25zZRISCgppbmRleF9uYW1lGAEgASgJEhUKDWJ5dGVzX3dyaXR0ZW4YAiABKAQiJgoQU2VhbEluZGV4UmVxdWVzdBISCgppbmRleF9uYW1lGAEgASgJIkMKEVNlYWxJbmRleFJlc3BvbnNlEi4KB3N1bW1hcnkYASABKAsyHS50dXJiby5zZWFyY2gudjEuSW5kZXhTdW1tYXJ5ImsKDlJlaW5kZXhSZXF1ZXN0EhQKDHNvdXJjZV9pbmRleBgBIAEoCRIvCgt0YXJnZXRfc3BlYxgCIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5JbmRleFNwZWMSEgoKc3dhcF9hbGlhcxgDIAEoCSJYCg9SZWluZGV4UmVzcG9uc2USLgoHc3VtbWFyeRgBIAEoCzIdLnR1cmJvLnNlYXJjaC52MS5JbmRleFN1bW1hcnkSFQoNc3dhcHBlZF9hbGlhcxgCIAEoCSI0Cg9TZXRBbGlhc1JlcXVlc3QSDQoFYWxpYXMYASABKAkSEgoKaW5kZXhfbmFtZRgCIAEoCSISChBTZXRBbGlhc1Jlc3BvbnNlIiMKEkRlbGV0ZUFsaWFzUmVxdWVzdBINCgVhbGlhcxgBIAEoCSIVChNEZWxldGVBbGlhc1Jlc3BvbnNlIi8KCkFsaWFzRW50cnkSDQoFYWxpYXMYASABKAkSEgoKaW5kZXhfbmFtZRgCIAEoCSIUChJMaXN0QWxpYXNlc1JlcXVlc3QiQwoTTGlzdEFsaWFzZXNSZXNwb25zZRIsCgdhbGlhc2VzGAEgAygLMhsudHVyYm8uc2VhcmNoLnYxLkFsaWFzRW50cnkiPgoSVGVybUZyZXF1ZW5jeUVudHJ5EgwKBHRlcm0YASABKAkSGgoSZG9jdW1lbnRfZnJlcXVlbmN5GAIgASgEImQKFFNldENvbGxlY3Rpb25SZXF1ZXN0EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCRIWCg5iYXNlbGluZV90ZXJtcxgCIAMoCRIbChNvb3ZfYWxlcnRfdGhyZXNob2xkGAMgASgBIkwKFVNldENvbGxlY3Rpb25SZXNwb25zZRIzCgpjb2xsZWN0aW9uGAEgASgLMh8udHVyYm8uc2VhcmNoLnYxLkNvbGxlY3Rpb25JbmZvIi8KFEdldENvbGxlY3Rpb25SZXF1ZXN0EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCSJMChVHZXRDb2xsZWN0aW9uUmVzcG9uc2USMwoKY29sbGVjdGlvbhgBIAEoCzIfLnR1cmJvLnNlYXJjaC52MS5Db2xsZWN0aW9uSW5mbyIYChZMaXN0Q29sbGVjdGlvbnNSZXF1ZXN0Ik8KF0xpc3RDb2xsZWN0aW9uc1Jlc3BvbnNlEjQKC2NvbGxlY3Rpb25zGAEgAygLMh8udHVyYm8uc2VhcmNoLnYxLkNvbGxlY3Rpb25JbmZvIjIKF0RlbGV0ZUNvbGxlY3Rpb25SZXF1ZXN0EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCSIaChhEZWxldGVDb2xsZWN0aW9uUmVzcG9uc2UiwQEKDkNvbGxlY3Rpb25JbmZvEhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCRITCgt0b3RhbF91bml0cxgCIAEoBBITCgttZWFuX2xlbmd0aBgDIAEoARIXCg92b2NhYnVsYXJ5X3NpemUYBCABKAQSGwoTb292X2FsZXJ0X3RocmVzaG9sZBgFIAEoARI2Cgl0b3BfdGVybXMYBiADKAsyIy50dXJiby5zZWFyY2gudjEuVGVybUZyZXF1ZW5jeUVudHJ5IsABChVWb2NhYnVsYXJ5RHJpZnRSZXBvcnQSFwoPY29sbGVjdGlvbl9uYW1lGAEgASgJEhsKE3ZvY2FidWxhcnlfY292ZXJhZ2UYAiABKAESEQoJb292X3JhdGlvGAMgASgBEhEKCW5ld190ZXJtcxgEIAMoCRI2Cgl0b3BfdGVybXMYBSADKAsyIy50dXJiby5zZWFyY2gudjEuVGVybUZyZXF1ZW5jeUVudHJ5EhMKC3RvdGFsX3VuaXRzGAYgASgEIkgKFldhdGNoQ29sbGVjdGlvblJlcXVlc3QSFwoPY29sbGVjdGlvbl9uYW1lGAEgASgJEhUKDW1pbl9vb3ZfcmF0aW8YAiABKAEieAoPQ29sbGVjdGlvbkV2ZW50EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCRIUCgxzb3VyY2VfaW5kZXgYAiABKAkSNgoGcmVwb3J0GAMgASgLMiYudHVyYm8uc2VhcmNoLnYxLlZvY2FidWxhcnlEcmlmdFJlcG9ydCpaChFWZWN0b3JTdG9yYWdlS2luZBIgChxWRUNUT1JfU1RPUkFHRV9LSU5EX0ZMQVRfRjMyEAASIwofVkVDVE9SX1NUT1JBR0VfS0lORF9UVVJCT19RVUFOVBABKkUKDkRpc3RhbmNlTWV0cmljEhoKFkRJU1RBTkNFX01FVFJJQ19DT1NJTkUQABIXChNESVNUQU5DRV9NRVRSSUNfRE9UEAEqTQoRTm9ybWFsaXphdGlvbk1vZGUSGwoXTk9STUFMSVpBVElPTl9NT0RFX05PTkUQABIbChdOT1JNQUxJWkFUSU9OX01PREVfVU5JVBABKkEKDVRlcm1NYXRjaE1vZGUSFwoTVEVSTV9NQVRDSF9NT0RFX0FOWRAAEhcKE1RFUk1fTUFUQ0hfTU9ERV9BTEwQASo7CgxKb2luT3BlcmF0b3ISFAoQSk9JTl9PUEVSQVRPUl9PUhAAEhUKEUpPSU5fT1BFUkFUT1JfQU5EEAEqUAoORnVzaW9uU3RyYXRlZ3kSGQoVRlVTSU9OX1NUUkFURUdZX1NDT1JFEAASIwofRlVTSU9OX1NUUkFURUdZX1JFQ0lQUk9DQUxfUkFOSxABMtgMChJUdXJib1NlYXJjaFNlcnZpY2UScgoTTGlzdFNlYXJjaFByb3ZpZGVycxIrLnR1cmJvLnNlYXJjaC52MS5MaXN0U2VhcmNoUHJvdmlkZXJzUmVxdWVzdBosLnR1cmJvLnNlYXJjaC52MS5MaXN0U2VhcmNoUHJvdmlkZXJzUmVzcG9uc2UiABJaCgtMaXN0SW5kZXhlcxIjLnR1cmJvLnNlYXJjaC52MS5MaXN0SW5kZXhlc1JlcXVlc3QaJC50dXJiby5zZWFyY2gudjEuTGlzdEluZGV4ZXNSZXNwb25zZSIAEloKC0NyZWF0ZUluZGV4EiMudHVyYm8uc2VhcmNoLnYxLkNyZWF0ZUluZGV4UmVxdWVzdBokLnR1cmJvLnNlYXJjaC52MS5DcmVhdGVJbmRleFJlc3BvbnNlIgASWgoLRGVsZXRlSW5kZXgSIy50dXJiby5zZWFyY2gudjEuRGVsZXRlSW5kZXhSZXF1ZXN0GiQudHVyYm8uc2VhcmNoLnYxLkRlbGV0ZUluZGV4UmVzcG9uc2UiABJkCg5JbmRleERvY3VtZW50cxIlLnR1cmJvLnNlYXJjaC52MS5JbmRleERvY3VtZW50UmVxdWVzdBonLnR1cmJvLnNlYXJjaC52MS5JbmRleERvY3VtZW50c1Jlc3BvbnNlIgAoARJLCgZTZWFyY2gSHi50dXJiby5zZWFyY2gudjEuU2VhcmNoUmVxdWVzdBofLnR1cmJvLnNlYXJjaC52MS5TZWFyY2hSZXNwb25zZSIAEl0KDFBlcnNpc3RJbmRleBIkLnR1cmJvLnNlYXJjaC52MS5QZXJzaXN0SW5kZXhSZXF1ZXN0GiUudHVyYm8uc2VhcmNoLnYxLlBlcnNpc3RJbmRleFJlc3BvbnNlIgASVAoJU2VhbEluZGV4EiEudHVyYm8uc2VhcmNoLnYxLlNlYWxJbmRleFJlcXVlc3QaIi50dXJiby5zZWFyY2gudjEuU2VhbEluZGV4UmVzcG9uc2UiABJOCgdSZWluZGV4Eh8udHVyYm8uc2VhcmNoLnYxLlJlaW5kZXhSZXF1ZXN0GiAudHVyYm8uc2VhcmNoLnYxLlJlaW5kZXhSZXNwb25zZSIAElEKCFNldEFsaWFzEiAudHVyYm8uc2VhcmNoLnYxLlNldEFsaWFzUmVxdWVzdBohLnR1cmJvLnNlYXJjaC52MS5TZXRBbGlhc1Jlc3BvbnNlIgASWgoLRGVsZXRlQWxpYXMSIy50dXJiby5zZWFyY2gudjEuRGVsZXRlQWxpYXNSZXF1ZXN0GiQudHVyYm8uc2VhcmNoLnYxLkRlbGV0ZUFsaWFzUmVzcG9uc2UiABJaCgtMaXN0QWxpYXNlcxIjLnR1cmJvLnNlYXJjaC52MS5MaXN0QWxpYXNlc1JlcXVlc3QaJC50dXJiby5zZWFyY2gudjEuTGlzdEFsaWFzZXNSZXNwb25zZSIAEmAKDVNldENvbGxlY3Rpb24SJS50dXJiby5zZWFyY2gudjEuU2V0Q29sbGVjdGlvblJlcXVlc3QaJi50dXJiby5zZWFyY2gudjEuU2V0Q29sbGVjdGlvblJlc3BvbnNlIgASYAoNR2V0Q29sbGVjdGlvbhIlLnR1cmJvLnNlYXJjaC52MS5HZXRDb2xsZWN0aW9uUmVxdWVzdBomLnR1cmJvLnNlYXJjaC52MS5HZXRDb2xsZWN0aW9uUmVzcG9uc2UiABJmCg9MaXN0Q29sbGVjdGlvbnMSJy50dXJiby5zZWFyY2gudjEuTGlzdENvbGxlY3Rpb25zUmVxdWVzdBooLnR1cmJvLnNlYXJjaC52MS5MaXN0Q29sbGVjdGlvbnNSZXNwb25zZSIAEmkKEERlbGV0ZUNvbGxlY3Rpb24SKC50dXJiby5zZWFyY2gudjEuRGVsZXRlQ29sbGVjdGlvblJlcXVlc3QaKS50dXJiby5zZWFyY2gudjEuRGVsZXRlQ29sbGVjdGlvblJlc3BvbnNlIgASYAoPV2F0Y2hDb2xsZWN0aW9uEicudHVyYm8uc2VhcmNoLnYxLldhdGNoQ29sbGVjdGlvblJlcXVlc3QaIC50dXJiby5zZWFyY2gudjEuQ29sbGVjdGlvbkV2ZW50IgAwAWIGcHJvdG8z");
     IndexDocumentRequestSchema = /* @__PURE__ */ messageDesc(file_turbo_search, 18);
     SearchRequestSchema = /* @__PURE__ */ messageDesc(file_turbo_search, 30);
+    VocabularyDriftReportSchema = /* @__PURE__ */ messageDesc(file_turbo_search, 62);
+    WatchCollectionRequestSchema = /* @__PURE__ */ messageDesc(file_turbo_search, 63);
     VectorStorageKind = /* @__PURE__ */ ((VectorStorageKind2) => {
       VectorStorageKind2[VectorStorageKind2["FLAT_F32"] = 0] = "FLAT_F32";
       VectorStorageKind2[VectorStorageKind2["TURBO_QUANT"] = 1] = "TURBO_QUANT";
@@ -8290,12 +8494,13 @@ var init_turbo_training_pb = __esm({
 });
 
 // demo/web/src/gen/turbo_vocabulary_pb.ts
-var file_turbo_vocabulary, ImportDictionaryHeaderSchema, LearnVocabularyHeaderSchema, LearnVocabularyDocumentSchema, TurboVocabularyService;
+var file_turbo_vocabulary, VocabularyArtifactDescriptorSchema, ImportDictionaryHeaderSchema, LearnVocabularyHeaderSchema, LearnVocabularyDocumentSchema, TurboVocabularyService;
 var init_turbo_vocabulary_pb = __esm({
   "demo/web/src/gen/turbo_vocabulary_pb.ts"() {
     "use strict";
     init_codegenv2();
     file_turbo_vocabulary = /* @__PURE__ */ fileDesc("ChZ0dXJib192b2NhYnVsYXJ5LnByb3RvEhN0dXJiby52b2NhYnVsYXJ5LnYxIh4KHExpc3REaWN0aW9uYXJ5Rm9ybWF0c1JlcXVlc3QiZgoQRGljdGlvbmFyeUZvcm1hdBIRCglmb3JtYXRfaWQYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSEgoKaW1wb3J0YWJsZRgDIAEoCBIWCg5uZWVkc19sYW5ndWFnZRgEIAEoCCKfAQoLU3RvcmVMaW1pdHMSDQoFc3RvcmUYASABKAgSDQoFYWRtaW4YAiABKAgSIwobbWF4X2RpY3Rpb25hcnlfdXBsb2FkX2J5dGVzGAMgASgEEhcKD21heF9sZWFybl9ieXRlcxgEIAEoBBIWCg5tYXhfbmdyYW1fc2l6ZRgFIAEoDRIcChRkb3dubG9hZF9jaHVua19ieXRlcxgGIAEoDSKJAQodTGlzdERpY3Rpb25hcnlGb3JtYXRzUmVzcG9uc2USNgoHZm9ybWF0cxgBIAMoCzIlLnR1cmJvLnZvY2FidWxhcnkudjEuRGljdGlvbmFyeUZvcm1hdBIwCgZsaW1pdHMYAiABKAsyIC50dXJiby52b2NhYnVsYXJ5LnYxLlN0b3JlTGltaXRzIp4BChxEaWN0aW9uYXJ5QXJ0aWZhY3REZXNjcmlwdG9yEhMKC2FydGlmYWN0X2lkGAEgASgJEhEKCWZvcm1hdF9pZBgCIAEoCRIQCghsYW5ndWFnZRgDIAEoCRIMCgRuYW1lGAQgASgJEhMKC2VudHJ5X2NvdW50GAUgASgEEhEKCWJ5dGVfc2l6ZRgGIAEoBBIOCgZzaGEyNTYYByABKAki2QEKHFZvY2FidWxhcnlBcnRpZmFjdERlc2NyaXB0b3ISEwoLYXJ0aWZhY3RfaWQYASABKAkSEAoIbGFuZ3VhZ2UYAiABKAkSEQoJZG9jdW1lbnRzGAMgASgEEg4KBnRva2VucxgEIAEoBBISCgp0ZXJtX2NvdW50GAUgASgEEhMKC25ncmFtX2NvdW50GAYgASgEEhEKCWJ5dGVfc2l6ZRgHIAEoBBIOCgZzaGEyNTYYCCABKAkSIwobc2VlZF9kaWN0aW9uYXJ5X2FydGlmYWN0X2lkGAkgASgJIhkKF0xpc3REaWN0aW9uYXJpZXNSZXF1ZXN0ImMKGExpc3REaWN0aW9uYXJpZXNSZXNwb25zZRJHCgxkaWN0aW9uYXJpZXMYASADKAsyMS50dXJiby52b2NhYnVsYXJ5LnYxLkRpY3Rpb25hcnlBcnRpZmFjdERlc2NyaXB0b3IiGQoXTGlzdFZvY2FidWxhcmllc1JlcXVlc3QiYwoYTGlzdFZvY2FidWxhcmllc1Jlc3BvbnNlEkcKDHZvY2FidWxhcmllcxgBIAMoCzIxLnR1cmJvLnZvY2FidWxhcnkudjEuVm9jYWJ1bGFyeUFydGlmYWN0RGVzY3JpcHRvciI2Ch9EZWxldGVWb2NhYnVsYXJ5QXJ0aWZhY3RSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJIiIKIERlbGV0ZVZvY2FidWxhcnlBcnRpZmFjdFJlc3BvbnNlIoYBChZJbXBvcnREaWN0aW9uYXJ5SGVhZGVyEhEKCWZvcm1hdF9pZBgBIAEoCRIQCghsYW5ndWFnZRgCIAEoCRIMCgRuYW1lGAMgASgJEhEKCWJ5dGVfc2l6ZRgEIAEoBBIOCgZzaGEyNTYYBSABKAkSFgoOaGFzX2hlYWRlcl9yb3cYBiABKAgicgoXSW1wb3J0RGljdGlvbmFyeVJlcXVlc3QSPQoGaGVhZGVyGAEgASgLMisudHVyYm8udm9jYWJ1bGFyeS52MS5JbXBvcnREaWN0aW9uYXJ5SGVhZGVySAASDwoFY2h1bmsYAiABKAxIAEIHCgVmcmFtZSL+AQoVTGVhcm5Wb2NhYnVsYXJ5SGVhZGVyEhoKEm1pbl90ZXJtX2ZyZXF1ZW5jeRgBIAEoDRIRCgltYXhfdGVybXMYAiABKA0SEQoJbG93ZXJjYXNlGAMgASgIEhgKEGZpbHRlcl9zdG9wd29yZHMYBCABKAgSFgoOaW5jbHVkZV9uZ3JhbXMYBSABKAgSFgoObWluX25ncmFtX3NpemUYBiABKA0SFgoObWF4X25ncmFtX3NpemUYByABKA0SDwoHbWluX3BtaRgIIAEoARIeChZkaWN0aW9uYXJ5X2FydGlmYWN0X2lkGAkgASgJEhAKCGxhbmd1YWdlGAogASgJIicKF0xlYXJuVm9jYWJ1bGFyeURvY3VtZW50EgwKBHRleHQYASABKAkioQEKFkxlYXJuVm9jYWJ1bGFyeVJlcXVlc3QSPAoGaGVhZGVyGAEgASgLMioudHVyYm8udm9jYWJ1bGFyeS52MS5MZWFyblZvY2FidWxhcnlIZWFkZXJIABJACghkb2N1bWVudBgCIAEoCzIsLnR1cmJvLnZvY2FidWxhcnkudjEuTGVhcm5Wb2NhYnVsYXJ5RG9jdW1lbnRIAEIHCgVmcmFtZSIwChlEb3dubG9hZFZvY2FidWxhcnlSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJIsEDChdWb2NhYnVsYXJ5QXJ0aWZhY3RDaHVuaxJHCgpkaWN0aW9uYXJ5GAEgASgLMjEudHVyYm8udm9jYWJ1bGFyeS52MS5EaWN0aW9uYXJ5QXJ0aWZhY3REZXNjcmlwdG9ySAASRwoKdm9jYWJ1bGFyeRgCIAEoCzIxLnR1cmJvLnZvY2FidWxhcnkudjEuVm9jYWJ1bGFyeUFydGlmYWN0RGVzY3JpcHRvckgAEg4KBGRhdGEYAyABKAxIABJQCg9zdWdnZXN0X2xleGljb24YBCABKAsyNS50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RMZXhpY29uQXJ0aWZhY3REZXNjcmlwdG9ySAASVAoRY29ycHVzX3N0YXRpc3RpY3MYBSABKAsyNy50dXJiby52b2NhYnVsYXJ5LnYxLkNvcnB1c1N0YXRpc3RpY3NBcnRpZmFjdERlc2NyaXB0b3JIABJTChF2b3Jvbm9pX2NlbnRyb2lkcxgGIAEoCzI2LnR1cmJvLnZvY2FidWxhcnkudjEuVm9yb25vaUNlbnRyb2lkQXJ0aWZhY3REZXNjcmlwdG9ySABCBwoFZnJhbWUilQEKIFN1Z2dlc3RMZXhpY29uQXJ0aWZhY3REZXNjcmlwdG9yEhMKC2FydGlmYWN0X2lkGAEgASgJEhAKCGxhbmd1YWdlGAIgASgJEhMKC2VudHJ5X2NvdW50GAMgASgEEhIKCnN0ZW1fY291bnQYBCABKAQSEQoJYnl0ZV9zaXplGAUgASgEEg4KBnNoYTI1NhgGIAEoCSIcChpMaXN0U3VnZ2VzdExleGljb25zUmVxdWVzdCJmChtMaXN0U3VnZ2VzdExleGljb25zUmVzcG9uc2USRwoIbGV4aWNvbnMYASADKAsyNS50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RMZXhpY29uQXJ0aWZhY3REZXNjcmlwdG9yIm8KGUJ1aWxkU3VnZ2VzdExleGljb25IZWFkZXISEAoIbGFuZ3VhZ2UYASABKAkSFAoMdG9wX2tfcHJlZml4GAIgASgNEhIKCnRvcF9rX3N0ZW0YAyABKA0SFgoOY291bnRfZG9jX2ZyZXEYBCABKAgiQgoSU3VnZ2VzdE9ic2VydmF0aW9uEg8KB3N1cmZhY2UYASABKAkSDAoEc3RlbRgCIAEoCRINCgVjb3VudBgDIAEoBCLpAQoaQnVpbGRTdWdnZXN0TGV4aWNvblJlcXVlc3QSQAoGaGVhZGVyGAEgASgLMi4udHVyYm8udm9jYWJ1bGFyeS52MS5CdWlsZFN1Z2dlc3RMZXhpY29uSGVhZGVySAASPgoLb2JzZXJ2YXRpb24YAiABKAsyJy50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RPYnNlcnZhdGlvbkgAEkAKCGRvY3VtZW50GAMgASgLMiwudHVyYm8udm9jYWJ1bGFyeS52MS5MZWFyblZvY2FidWxhcnlEb2N1bWVudEgAQgcKBWZyYW1lIkoKFFN1Z2dlc3RQcmVmaXhSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJEg4KBnByZWZpeBgCIAEoCRINCgVsaW1pdBgDIAEoDSJFChVTdXJmYWNlQ29tcGxldGlvbkl0ZW0SDwoHc3VyZmFjZRgBIAEoCRIMCgRzdGVtGAIgASgJEg0KBWNvdW50GAMgASgEIlgKFVN1Z2dlc3RQcmVmaXhSZXNwb25zZRI/Cgtjb21wbGV0aW9ucxgBIAMoCzIqLnR1cmJvLnZvY2FidWxhcnkudjEuU3VyZmFjZUNvbXBsZXRpb25JdGVtIk0KGUxvb2t1cFN0ZW1TdXJmYWNlc1JlcXVlc3QSEwoLYXJ0aWZhY3RfaWQYASABKAkSDAoEc3RlbRgCIAEoCRINCgVsaW1pdBgDIAEoDSIxCg9TdGVtU3VyZmFjZUl0ZW0SDwoHc3VyZmFjZRgBIAEoCRINCgVjb3VudBgCIAEoBCJUChpMb29rdXBTdGVtU3VyZmFjZXNSZXNwb25zZRI2CghzdXJmYWNlcxgBIAMoCzIkLnR1cmJvLnZvY2FidWxhcnkudjEuU3RlbVN1cmZhY2VJdGVtIiwKDlNwZWxsY2hlY2tTcGFuEg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDSLcAQoWU3BlbGxjaGVja1F1ZXJ5UmVxdWVzdBIeChZ2b2NhYnVsYXJ5X2FydGlmYWN0X2lkGAEgASgJEg0KBXF1ZXJ5GAIgASgJEjoKB29mZnNldHMYAyABKA4yKS50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tPZmZzZXRNb2RlEjwKD3Byb3RlY3RlZF9zcGFucxgEIAMoCzIjLnR1cmJvLnZvY2FidWxhcnkudjEuU3BlbGxjaGVja1NwYW4SGQoRbWF4X2VkaXRfZGlzdGFuY2UYBSABKA0ihQEKElNwZWxsY2hlY2tFZGl0SXRlbRIxCgRzcGFuGAEgASgLMiMudHVyYm8udm9jYWJ1bGFyeS52MS5TcGVsbGNoZWNrU3BhbhIQCghvcmlnaW5hbBgCIAEoCRITCgtyZXBsYWNlbWVudBgDIAEoCRIVCg1lZGl0X2Rpc3RhbmNlGAQgASgNIs4BChdTcGVsbGNoZWNrUXVlcnlSZXNwb25zZRIXCg9jb3JyZWN0ZWRfcXVlcnkYASABKAkSEgoKZGlkX2NoYW5nZRgCIAEoCBISCgpjb25maWRlbmNlGAMgASgBEjoKB29mZnNldHMYBCABKA4yKS50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tPZmZzZXRNb2RlEjYKBWVkaXRzGAUgAygLMicudHVyYm8udm9jYWJ1bGFyeS52MS5TcGVsbGNoZWNrRWRpdEl0ZW0iSwoWQ29ycHVzU3RhdGlzdGljc0hlYWRlchIQCghsYW5ndWFnZRgBIAEoCRIRCglkb2NfY291bnQYAiABKAQSDAoEbmFtZRgDIAEoCSI6ChhDb3JwdXNUZXJtRnJlcXVlbmN5RW50cnkSDAoEdGVybRgBIAEoCRIQCghkb2NfZnJlcRgCIAEoBCJaChhDb3JwdXNUZXJtRnJlcXVlbmN5QmF0Y2gSPgoHZW50cmllcxgBIAMoCzItLnR1cmJvLnZvY2FidWxhcnkudjEuQ29ycHVzVGVybUZyZXF1ZW5jeUVudHJ5IqcBCh1JbXBvcnRDb3JwdXNTdGF0aXN0aWNzUmVxdWVzdBI9CgZoZWFkZXIYASABKAsyKy50dXJiby52b2NhYnVsYXJ5LnYxLkNvcnB1c1N0YXRpc3RpY3NIZWFkZXJIABI+CgViYXRjaBgCIAEoCzItLnR1cmJvLnZvY2FidWxhcnkudjEuQ29ycHVzVGVybUZyZXF1ZW5jeUJhdGNoSABCBwoFZnJhbWUiowEKIkNvcnB1c1N0YXRpc3RpY3NBcnRpZmFjdERlc2NyaXB0b3ISEwoLYXJ0aWZhY3RfaWQYASABKAkSEAoIbGFuZ3VhZ2UYAiABKAkSDAoEbmFtZRgDIAEoCRIRCglkb2NfY291bnQYBCABKAQSEgoKdGVybV9jb3VudBgFIAEoBBIRCglieXRlX3NpemUYBiABKAQSDgoGc2hhMjU2GAcgASgJIh0KG0xpc3RDb3JwdXNTdGF0aXN0aWNzUmVxdWVzdCJrChxMaXN0Q29ycHVzU3RhdGlzdGljc1Jlc3BvbnNlEksKCnN0YXRpc3RpY3MYASADKAsyNy50dXJiby52b2NhYnVsYXJ5LnYxLkNvcnB1c1N0YXRpc3RpY3NBcnRpZmFjdERlc2NyaXB0b3IizQEKG1RyYWluVm9yb25vaUNlbnRyb2lkc0hlYWRlchIQCghtb2RlbF9pZBgBIAEoCRIWCg5tb2RlbF9yZXZpc2lvbhgCIAEoCRIUCgxtb2RlbF9zaGEyNTYYAyABKAkSCwoDZGltGAQgASgNEhUKDW51bV9jZW50cm9pZHMYBSABKA0SEQoJbWF4X2l0ZXJzGAYgASgNEgwKBHNlZWQYByABKAQSFAoMdGFnX3NldF9uYW1lGAggASgJEhMKC3RlbXBlcmF0dXJlGAkgASgBIiQKElZvcm9ub2lTYW1wbGVCYXRjaBIOCgZ2YWx1ZXMYASADKAIipQEKHFRyYWluVm9yb25vaUNlbnRyb2lkc1JlcXVlc3QSQgoGaGVhZGVyGAEgASgLMjAudHVyYm8udm9jYWJ1bGFyeS52MS5UcmFpblZvcm9ub2lDZW50cm9pZHNIZWFkZXJIABI4CgViYXRjaBgCIAEoCzInLnR1cmJvLnZvY2FidWxhcnkudjEuVm9yb25vaVNhbXBsZUJhdGNoSABCBwoFZnJhbWUiggIKIVZvcm9ub2lDZW50cm9pZEFydGlmYWN0RGVzY3JpcHRvchITCgthcnRpZmFjdF9pZBgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIWCg5tb2RlbF9yZXZpc2lvbhgDIAEoCRIUCgxtb2RlbF9zaGEyNTYYBCABKAkSCwoDZGltGAUgASgNEhUKDW51bV9jZW50cm9pZHMYBiABKA0SFAoMc2FtcGxlX2NvdW50GAcgASgEEhMKC21lYW5fY29zaW5lGAggASgBEhEKCWJ5dGVfc2l6ZRgJIAEoBBIOCgZzaGEyNTYYCiABKAkSFgoOY2x1c3Rlcl9jb3VudHMYCyADKAQiHQobTGlzdFZvcm9ub2lDZW50cm9pZHNSZXF1ZXN0ImkKHExpc3RWb3Jvbm9pQ2VudHJvaWRzUmVzcG9uc2USSQoJY2VudHJvaWRzGAEgAygLMjYudHVyYm8udm9jYWJ1bGFyeS52MS5Wb3Jvbm9pQ2VudHJvaWRBcnRpZmFjdERlc2NyaXB0b3IqgAEKFFNwZWxsY2hlY2tPZmZzZXRNb2RlEh8KG1NQRUxMQ0hFQ0tfT0ZGU0VUX01PREVfVVRGOBAAEiAKHFNQRUxMQ0hFQ0tfT0ZGU0VUX01PREVfVVRGMTYQARIlCiFTUEVMTENIRUNLX09GRlNFVF9NT0RFX0NPREVfUE9JTlQQAjLbDwoWVHVyYm9Wb2NhYnVsYXJ5U2VydmljZRKAAQoVTGlzdERpY3Rpb25hcnlGb3JtYXRzEjEudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0RGljdGlvbmFyeUZvcm1hdHNSZXF1ZXN0GjIudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0RGljdGlvbmFyeUZvcm1hdHNSZXNwb25zZSIAEnEKEExpc3REaWN0aW9uYXJpZXMSLC50dXJiby52b2NhYnVsYXJ5LnYxLkxpc3REaWN0aW9uYXJpZXNSZXF1ZXN0Gi0udHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0RGljdGlvbmFyaWVzUmVzcG9uc2UiABJxChBMaXN0Vm9jYWJ1bGFyaWVzEiwudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0Vm9jYWJ1bGFyaWVzUmVxdWVzdBotLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdFZvY2FidWxhcmllc1Jlc3BvbnNlIgASiQEKGERlbGV0ZVZvY2FidWxhcnlBcnRpZmFjdBI0LnR1cmJvLnZvY2FidWxhcnkudjEuRGVsZXRlVm9jYWJ1bGFyeUFydGlmYWN0UmVxdWVzdBo1LnR1cmJvLnZvY2FidWxhcnkudjEuRGVsZXRlVm9jYWJ1bGFyeUFydGlmYWN0UmVzcG9uc2UiABJ3ChBJbXBvcnREaWN0aW9uYXJ5EiwudHVyYm8udm9jYWJ1bGFyeS52MS5JbXBvcnREaWN0aW9uYXJ5UmVxdWVzdBoxLnR1cmJvLnZvY2FidWxhcnkudjEuRGljdGlvbmFyeUFydGlmYWN0RGVzY3JpcHRvciIAKAESdQoPTGVhcm5Wb2NhYnVsYXJ5EisudHVyYm8udm9jYWJ1bGFyeS52MS5MZWFyblZvY2FidWxhcnlSZXF1ZXN0GjEudHVyYm8udm9jYWJ1bGFyeS52MS5Wb2NhYnVsYXJ5QXJ0aWZhY3REZXNjcmlwdG9yIgAoARJ2ChJEb3dubG9hZFZvY2FidWxhcnkSLi50dXJiby52b2NhYnVsYXJ5LnYxLkRvd25sb2FkVm9jYWJ1bGFyeVJlcXVlc3QaLC50dXJiby52b2NhYnVsYXJ5LnYxLlZvY2FidWxhcnlBcnRpZmFjdENodW5rIgAwARJ6ChNMaXN0U3VnZ2VzdExleGljb25zEi8udHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0U3VnZ2VzdExleGljb25zUmVxdWVzdBowLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdFN1Z2dlc3RMZXhpY29uc1Jlc3BvbnNlIgASgQEKE0J1aWxkU3VnZ2VzdExleGljb24SLy50dXJiby52b2NhYnVsYXJ5LnYxLkJ1aWxkU3VnZ2VzdExleGljb25SZXF1ZXN0GjUudHVyYm8udm9jYWJ1bGFyeS52MS5TdWdnZXN0TGV4aWNvbkFydGlmYWN0RGVzY3JpcHRvciIAKAESaAoNU3VnZ2VzdFByZWZpeBIpLnR1cmJvLnZvY2FidWxhcnkudjEuU3VnZ2VzdFByZWZpeFJlcXVlc3QaKi50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RQcmVmaXhSZXNwb25zZSIAEncKEkxvb2t1cFN0ZW1TdXJmYWNlcxIuLnR1cmJvLnZvY2FidWxhcnkudjEuTG9va3VwU3RlbVN1cmZhY2VzUmVxdWVzdBovLnR1cmJvLnZvY2FidWxhcnkudjEuTG9va3VwU3RlbVN1cmZhY2VzUmVzcG9uc2UiABJuCg9TcGVsbGNoZWNrUXVlcnkSKy50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tRdWVyeVJlcXVlc3QaLC50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tRdWVyeVJlc3BvbnNlIgASiQEKFkltcG9ydENvcnB1c1N0YXRpc3RpY3MSMi50dXJiby52b2NhYnVsYXJ5LnYxLkltcG9ydENvcnB1c1N0YXRpc3RpY3NSZXF1ZXN0GjcudHVyYm8udm9jYWJ1bGFyeS52MS5Db3JwdXNTdGF0aXN0aWNzQXJ0aWZhY3REZXNjcmlwdG9yIgAoARJ9ChRMaXN0Q29ycHVzU3RhdGlzdGljcxIwLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdENvcnB1c1N0YXRpc3RpY3NSZXF1ZXN0GjEudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0Q29ycHVzU3RhdGlzdGljc1Jlc3BvbnNlIgAShgEKFVRyYWluVm9yb25vaUNlbnRyb2lkcxIxLnR1cmJvLnZvY2FidWxhcnkudjEuVHJhaW5Wb3Jvbm9pQ2VudHJvaWRzUmVxdWVzdBo2LnR1cmJvLnZvY2FidWxhcnkudjEuVm9yb25vaUNlbnRyb2lkQXJ0aWZhY3REZXNjcmlwdG9yIgAoARJ9ChRMaXN0Vm9yb25vaUNlbnRyb2lkcxIwLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdFZvcm9ub2lDZW50cm9pZHNSZXF1ZXN0GjEudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0Vm9yb25vaUNlbnRyb2lkc1Jlc3BvbnNlIgBiBnByb3RvMw");
+    VocabularyArtifactDescriptorSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 5);
     ImportDictionaryHeaderSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 12);
     LearnVocabularyHeaderSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 14);
     LearnVocabularyDocumentSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 15);
@@ -12865,8 +13070,8 @@ async function embed(model5, query, passages) {
 }
 async function rerank(model5, query, passages) {
   const meta = await inference.modelMetadata({ name: model5 });
-  const limits2 = ["model_info.max_batch", "session_info.max_batch"].map((k) => parseInt(meta.properties[k] ?? "", 10)).filter((n3) => n3 > 0);
-  const batch = limits2.length ? Math.min(...limits2) : passages.length;
+  const limits3 = ["model_info.max_batch", "session_info.max_batch"].map((k) => parseInt(meta.properties[k] ?? "", 10)).filter((n3) => n3 > 0);
+  const batch = limits3.length ? Math.min(...limits3) : passages.length;
   const logits = [];
   for (let at7 = 0; at7 < passages.length; at7 += batch) {
     const part6 = passages.slice(at7, at7 + batch);
@@ -13072,8 +13277,8 @@ function renderCapabilities(c) {
     c.profiles.map((p) => [p.name, p.version, p.steps.join(" \u2192 "), p.layers.join(", "), p.requiredBundles.join(", ")])
   );
   const l = c.server;
-  const limits2 = l ? el("p", { class: "muted", text: `At most ${l.maxLoadedModels} served models and ${l.maxSessionsPerModel} sessions per model.` }) : "";
-  box6.replaceChildren(el("h3", { text: "Bundles" }), bundles2, limits2, el("h3", { text: "Analysis profiles" }), profiles2);
+  const limits3 = l ? el("p", { class: "muted", text: `At most ${l.maxLoadedModels} served models and ${l.maxSessionsPerModel} sessions per model.` }) : "";
+  box6.replaceChildren(el("h3", { text: "Bundles" }), bundles2, limits3, el("h3", { text: "Analysis profiles" }), profiles2);
 }
 function unloadButton(name) {
   return confirmed("Unload", `Unload ${name}?`, async () => {
@@ -22253,10 +22458,10 @@ function figure8(box6, doc2, start4, covered3, request, ctx) {
     if (typed2() === null) value.value = String(budget.max);
   });
   const gone = () => asking2?.abort();
-  new MutationObserver((_, watch5) => {
+  new MutationObserver((_, watch6) => {
     if (!root.isConnected || !box6.contains(root)) {
       gone();
-      watch5.disconnect();
+      watch6.disconnect();
     }
   }).observe(box6, { childList: true });
   addEventListener("pagehide", gone, { once: true });
@@ -33222,6 +33427,189 @@ var answers2 = recipe({
   }
 });
 
+// demo/web/src/learn/runs/drift.ts
+init_esm();
+init_dom();
+init_turbo_search_pb();
+init_turbo_vocabulary_pb();
+var limits2 = /* @__PURE__ */ new WeakMap();
+var timeoutMs = 15e3;
+var newName = () => freshIndex().replace(/^lesson-/, "drift-");
+function learned(text, count8) {
+  const terms = text.split("\n").slice(3).flatMap((line2) => {
+    const [word, kind] = line2.split("	");
+    return kind === "term" && /^[a-z]+$/.test(word) ? [word] : [];
+  });
+  if (!terms.length || BigInt(terms.length) !== count8) throw new Error("Incomplete vocabulary.");
+  return terms;
+}
+async function baseline(ctx, v) {
+  const { vocabulary: vocabulary2 } = ctx.clients;
+  const opts = { signal: ctx.signal, timeoutMs };
+  const list7 = await vocabulary2.listVocabularies({}, opts);
+  const same6 = (other) => equals(VocabularyArtifactDescriptorSchema, v, other);
+  if (!list7.vocabularies.some(same6)) throw new Error("The stored vocabulary is missing.");
+  const bytes4 = [];
+  let header = false;
+  for await (const { frame: frame2 } of vocabulary2.downloadVocabulary({ artifactId: v.artifactId }, opts)) {
+    if (!header && frame2.case === "vocabulary" && same6(frame2.value)) header = true;
+    else if (header && frame2.case === "data" && bytes4.length + frame2.value.length <= 65536) {
+      for (const b of frame2.value) bytes4.push(b);
+    } else throw new Error("Unexpected vocabulary frame.");
+  }
+  if (BigInt(bytes4.length) !== v.byteSize) throw new Error("Incomplete vocabulary download.");
+  return learned(new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes4)), v.termCount);
+}
+function timeline(box6, terms) {
+  const idle = "Point at a report or use the arrow keys to read it.";
+  const line2 = el("p", { class: "turbo-pointed", "aria-live": "polite", text: idle });
+  const log = el("tbody");
+  const head2 = el("thead", {}, el("tr", {}, ["Order", "Document", "Outside"].map((text) => el("th", { scope: "col", text }))));
+  const scroll2 = el(
+    "div",
+    { class: "turbo-scroll", tabindex: "0", role: "region", "aria-label": "Drift reports in arrival order" },
+    el("table", { class: "turbo-matrix" }, head2, log)
+  );
+  const rows6 = [];
+  const notes2 = [];
+  const title = terms.length ? "Baseline: " + terms.join(", ") : "One recorded report";
+  const panel = el("div", { class: "search-lesson drift-lesson" }, el("p", { text: title }), line2, scroll2);
+  box6.replaceChildren(panel);
+  rowWalk(scroll2, rows6, (i) => {
+    rows6.forEach((row3, k) => row3.classList.toggle("lit", i === k));
+    readIn(line2, i === null ? idle : notes2[i], idle);
+  });
+  return (event2, text) => {
+    const r = event2.report;
+    if (!r || !(r.oovRatio >= 0 && r.oovRatio <= 1)) throw new Error("Invalid drift report.");
+    const value = (100 * r.oovRatio).toFixed(1) + "%";
+    const terms2 = r.newTerms.join(", ") || "(none)";
+    const order = String(rows6.length + 1);
+    const bar5 = el("div", { class: "signals", "aria-hidden": "true" }, el("span", { style: `width:${100 * r.oovRatio}%` }));
+    const row3 = el("tr", {}, el("th", { scope: "row", text: order }), el("td", {}, text, bar5, "Outside terms: " + terms2), el("td", { text: value }));
+    notes2.push(`Report ${order}. ${value} outside. Terms: ${terms2}.`);
+    rows6.push(row3);
+    log.append(row3);
+  };
+}
+async function reports(ctx, request, texts3, add2) {
+  const close = new AbortController();
+  const signal = AbortSignal.any([ctx.signal, close.signal]);
+  const indexName = request.collectionName;
+  let opened;
+  const ready = new Promise((resolve) => {
+    opened = resolve;
+  });
+  const stream2 = ctx.clients.search.watchCollection(request, { signal, onHeader: opened, timeoutMs: 6e4 })[Symbol.asyncIterator]();
+  try {
+    for (const [i, text] of texts3.entries()) {
+      signal.throwIfAborted();
+      const pending = stream2.next();
+      void pending.catch(() => {
+      });
+      if (!i) await Promise.race([ready, pending.then(() => {
+        throw new Error("Watch ended or sent an unexpected report before indexing.");
+      })]);
+      signal.throwIfAborted();
+      const result2 = await ctx.put(TurboSearchService.method.indexDocuments, indexBody(indexName, [{ id: "doc-" + (i + 1), text }]), AbortSignal.timeout(timeoutMs)).catch((e) => {
+        ctx.unconfirmed?.(`Upload unconfirmed. Check Collections for ${indexName} after the server finishes.`);
+        throw e;
+      });
+      signal.throwIfAborted();
+      const event2 = await pending;
+      if (event2.done || event2.value.collectionName !== indexName || event2.value.sourceIndex !== indexName || !event2.value.report || result2.indexName !== indexName || result2.indexedDocuments !== 1 || !result2.drift || !equals(VocabularyDriftReportSchema, result2.drift, event2.value.report)) {
+        throw new Error("The report does not match the upload.");
+      }
+      add2(event2.value, text);
+    }
+  } finally {
+    close.abort();
+    await stream2.return?.().catch(() => {
+    });
+  }
+}
+async function watch4(box6, request, settings, ctx) {
+  const { signal, clients: { search: search3, vocabulary: vocabulary2 } } = ctx;
+  const indexName = request.collectionName;
+  const collectionName = indexName;
+  const bundle = ctx.served?.bundles.find((b) => b.task === "TASK_EMBED");
+  if (!ctx.put || !bundle?.model || !bundle.widths[0]) throw new Error("Load an embedding model and enable uploads.");
+  const { id, revision, sha256 } = bundle.model;
+  const [collections, existing] = await Promise.all([search3.listCollections({}, { signal, timeoutMs }), vocabulary2.listVocabularies({}, { signal, timeoutMs })]);
+  if (collections.collections.some((c) => c.collectionName === indexName)) throw new Error("Collection name already in use.");
+  signal.throwIfAborted();
+  const language = "en-x-" + indexName.slice(6).match(/.{8}/g).join("-");
+  const body2 = learnBody({ language, lowercase: true }, settings.all("seed"));
+  const v = await ctx.put(TurboVocabularyService.method.learnVocabulary, body2, AbortSignal.timeout(timeoutMs)).catch((e) => {
+    ctx.unconfirmed?.(`Check Vocabulary for the language tag ${language}.`);
+    throw e;
+  });
+  const { artifactId } = v;
+  if (!artifactId || v.language !== language || existing.vocabularies.some((a2) => a2.artifactId === artifactId)) throw new Error("Could not confirm a fresh vocabulary. Left it alone.");
+  let index = false;
+  let collection = false;
+  try {
+    const baselineTerms = await baseline(ctx, v);
+    signal.throwIfAborted();
+    const space3 = { model: { id, revision, sha256 }, dim: bundle.widths[0] };
+    await search3.createIndex({ spec: { indexName, collectionName, space: space3 } }, { timeoutMs }).catch((e) => {
+      ctx.unconfirmed?.(`Check Search for ${indexName}.`);
+      throw e;
+    });
+    index = true;
+    signal.throwIfAborted();
+    await search3.setCollection({ collectionName, baselineTerms, oovAlertThreshold: 0 }, { timeoutMs }).catch((e) => {
+      ctx.unconfirmed?.(`Check Collections for ${collectionName}.`);
+      throw e;
+    });
+    collection = true;
+    signal.throwIfAborted();
+    await reports(ctx, request, settings.all("text"), timeline(box6, baselineTerms));
+  } finally {
+    const errors = [];
+    if (index) await search3.deleteIndex({ indexName }, { timeoutMs }).catch(() => errors.push("index " + indexName));
+    if (collection) await search3.deleteCollection({ collectionName }, { timeoutMs }).catch(() => errors.push("collection " + collectionName));
+    await vocabulary2.deleteVocabularyArtifact({ artifactId }, { timeoutMs }).catch(() => errors.push("vocabulary " + artifactId));
+    if (errors.length) {
+      const message = "Could not confirm removal of " + errors.join(", ");
+      if (signal.aborted) ctx.unconfirmed?.(message);
+      throw new Error(message);
+    }
+  }
+  return signal.aborted ? "Stopped." : `Removed index and collection ${indexName} and vocabulary ${artifactId}.`;
+}
+var drift = recipe({
+  method: TurboSearchService.method.watchCollection,
+  lead: true,
+  freshIndex: newName,
+  async ready(_settings, ctx) {
+    if (ctx.source.kind !== "live" || limits2.has(ctx.clients)) return;
+    const { limits: l } = await ctx.clients.vocabulary.listDictionaryFormats({}, { signal: ctx.signal, timeoutMs });
+    limits2.set(ctx.clients, l?.admin && l.store ? "" : "Start an isolated server with --admin and --vocabulary-dir.");
+  },
+  off(_settings, ctx) {
+    if (ctx.source.kind !== "live") return "";
+    return ctx.forwarded ? limits2.get(ctx.clients) ?? "Could not check vocabulary permissions." : "This workbench did not list its writes.";
+  },
+  picks: (s2) => [
+    { kind: "lines", key: "seed", label: "Learn from", values: s2.all("seed") },
+    { kind: "lines", key: "text", label: "Index one line at a time", values: s2.all("text") }
+  ],
+  request(settings, ctx) {
+    for (const lines2 of [settings.all("seed"), settings.all("text")]) {
+      if (!lines2.length || lines2.length > 5 || lines2.some((s2) => !s2.trim() || !/^[A-Za-z ]{1,80}$/.test(s2))) throw new Error("Use one to five lines of up to 80 English letters and spaces in each box.");
+    }
+    return create(WatchCollectionRequestSchema, { collectionName: ctx.indexName ?? newName() });
+  },
+  watch: watch4,
+  async call() {
+    throw new Error("Use a live watch for the complete stream.");
+  },
+  draw(box6, event2) {
+    timeline(box6, [])(event2, "Recorded document");
+  }
+});
+
 // demo/web/src/learn/runs/pooled.ts
 init_dom();
 init_turbo_analysis_pb();
@@ -35402,7 +35790,7 @@ function layoutOf(width, rows6) {
     nameY: (r) => top + r * rowH + (narrow ? 13 : rowH / 2 + 4)
   };
 }
-function timeline(run6, reduced) {
+function timeline2(run6, reduced) {
   const svg = s("svg", { class: "tl-svg", tabindex: "0", role: "group", "aria-label": "The events of the call on a time axis, one row each. The arrow keys move from row to row and the line under the picture reads the row." });
   const wrap2 = el("div", { class: "tl-wrap" });
   wrap2.append(svg);
@@ -35884,7 +36272,7 @@ var stream = recipe({
       end: null
     };
     const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const view = timeline(run6, reduced);
+    const view = timeline2(run6, reduced);
     box6.replaceChildren(el("p", { class: "turbo-note tl-note", text: noteOf(run6.sent) }), view.root);
     const own4 = new AbortController();
     let stoppedAt = null;
@@ -36130,7 +36518,7 @@ var at6 = (turns2, radius) => `${n(Math.sin(turns2 * 2 * Math.PI) * radius)} ${n
 var slice = (turns2, radius) => turns2 > 0 ? `M0 0L0 ${-radius}A${radius} ${radius} 0 ${turns2 > 0.5 ? 1 : 0} 1 ${at6(turns2, radius)}Z` : "";
 var HOURS = ["XII", "I", "II", "III", "IIII", "V", "", "VII", "VIII", "IX", "X", "XI"];
 var made7 = 0;
-function watch4() {
+function watch5() {
   const id = `tw-silver-${++made7}`;
   const stop6 = (offset, tone) => s("stop", { offset, class: `tw-${tone}` });
   const silver = s("linearGradient", { id, x1: "0", y1: "0", x2: "1", y2: "1" }, stop6("0", "bright"), stop6("0.35", "mid"), stop6("0.55", "bright"), stop6("1", "dark"));
@@ -36200,7 +36588,7 @@ function watchRow(doc2) {
   const lines2 = doc2.texts.map((text, i) => el("p", { class: "tw-line" }, el("b", { class: "tw-no", text: String(i + 1) }), el("span", { dir: "auto" }, marked2(text, places[i]))));
   const card2 = el("div", { class: "tw-card" }, lines2);
   const all = watches.map(({ copy: copy2, second }, i) => {
-    const own4 = watch4();
+    const own4 = watch5();
     const { name, on, type } = doc2.copies[copy2];
     const read = el("b", { class: "tw-read" });
     const label = el("span", { class: "tw-label" }, read, el("code", { class: "tw-name", text: name }), el("span", { class: "tw-runs", text: second ? "sentence 2" : `${on}, ${type}` }));
@@ -36499,7 +36887,7 @@ function tokenRows(doc2, f, label) {
   let spotsOf = () => [];
   let cellW = ROWS_LOOK.cell;
   let glyphH = 0;
-  let baseline = 0;
+  let baseline2 = 0;
   let ringY = 0;
   const layout3 = () => {
     const width = Math.max(260, Math.floor(box6.clientWidth || 640));
@@ -36513,8 +36901,8 @@ function tokenRows(doc2, f, label) {
     const ls = linesByCells(drawnCols, breaks, per);
     const fs = size2 * ROWS_LOOK.type;
     glyphH = Math.round(fs * 1.16) + ROWS_LOOK.gap;
-    baseline = fs * 0.9;
-    ringY = baseline - fs * 0.22;
+    baseline2 = fs * 0.9;
+    ringY = baseline2 - fs * 0.22;
     const lanes = ls.map((line2) => 1 + Math.max(0, ...f.pieceCells.flatMap((p, k) => onLine(p[0], p[1], line2) ? [f.lanes[k]] : [])));
     const heights = ls.map((_, li) => glyphH + 3 * ROWS_LOOK.row + (lanes[li] - 1) * ROWS_LOOK.lane);
     const tops = [];
@@ -36577,7 +36965,7 @@ function tokenRows(doc2, f, label) {
           g.append(s("rect", { class: "tk-ch tk-hidden", x: n(xOf(i, li) + 2), y: n(top + 5), width: n(w * size2 - 4), height: n(glyphH - ROWS_LOOK.gap - 8), rx: 2 }));
           continue;
         }
-        before2 = s("text", { class: w === 2 ? "tk-ch wide" : "tk-ch", x: n(xOf(i, li) + w * size2 / 2), y: n(top + baseline), "font-size": n(fs) }, ch);
+        before2 = s("text", { class: w === 2 ? "tk-ch wide" : "tk-ch", x: n(xOf(i, li) + w * size2 / 2), y: n(top + baseline2), "font-size": n(fs) }, ch);
         g.append(before2);
       }
       const [a2, b] = [line2[0], lastOf(line2)];
@@ -39110,7 +39498,7 @@ var widths = recipe({
 });
 
 // demo/web/src/learn/registry.ts
-var RUNS = { answers: answers2, atlas, blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, salience, search: search2, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
+var RUNS = { answers: answers2, atlas, blocks: blocks2, centroids: centroids2, checks, context, cosine: cosine2, cuts, drift, embed: embed2, entities, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models: models9, money, nearest: nearest2, normalize: normalize2, offsets, pairs: pairs2, parse, pii, pooled, quantize, recall: recall3, relations, roundtrip, salience, search: search2, solve: solveRun, stems, stream, tiers, tokens, triples, trips: tripsRun, values, views, widths };
 var FIGURES = { "centroid-circle": circle };
 
 // demo/web/src/learn/boot.ts

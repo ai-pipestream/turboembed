@@ -43,7 +43,7 @@
 
 - [Index and search](retrieval/index-and-search.md)
 - [Reranking and extractive answers](retrieval/rerank-and-answers.md)
-- [Vocabulary and drift]()
+- [Vocabulary and drift](retrieval/vocabulary-and-drift.md)
 
 # Running it
 
