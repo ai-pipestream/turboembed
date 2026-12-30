@@ -252,6 +252,11 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
     let runs: Vec<&&str> = steps.iter().filter(|step| step.contains("bash scripts/e2e-web.sh")).collect();
     assert_eq!(runs.len(), 2, "ci.yml runs the browser tests with a demo and with the server's own workbench");
     assert!(pages.contains("page: [demo, workbench]"));
+    // Three parts, numbered as the script reads them, or a third of the
+    // test files would run nowhere.
+    assert!(pages.contains("shard: [1, 2, 3]"));
+    assert!(pages.contains("TURBO_E2E_SHARD: ${{ matrix.shard }}/3\n"));
+    assert!(read("scripts/e2e-web.sh").contains("SHARD=(--test-shard=\"$TURBO_E2E_SHARD\")"));
     assert!(pages.contains("fail-fast: false"));
     assert!(pages.contains("if: needs.proto.outputs.pages == 'true'"));
     assert!(runs[0].contains("if: matrix.page == 'demo'") && !runs[0].contains("TURBO_E2E_WORKBENCH="));
