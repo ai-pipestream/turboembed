@@ -13,12 +13,20 @@
 #include <string>
 #include <sycl/sycl.hpp>
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
 #include <level_zero/ze_api.h>
 
+static int threads() {
+    int n = 0;
+    DIR *d = opendir("/proc/self/task");
+    while (dirent *e = readdir(d)) n += e->d_name[0] != '.';
+    closedir(d);
+    return n;
+}
 static std::map<int, std::string> files() {
     std::map<int, std::string> out;
     DIR *d = opendir("/proc/self/fd");
@@ -53,17 +61,29 @@ int main(int argc, char **argv) {
     init_drivers(&n, nullptr, &desc);
     if (!victims) fprintf(stderr, "%u drivers\n", n);
     std::atomic<bool> stop{false};
-    std::vector<int> held;
     std::thread victim;
+    std::atomic<long> opened{0}, lost{0};
     if (victims) victim = std::thread([&] {
-        // takes every number that comes free, and keeps it
-        while (!stop && held.size() < 800) {
-            int fd = open("/dev/null", O_RDONLY);
-            if (fd >= 0) held.push_back(fd);
-            std::this_thread::yield();
+        // Holds the last 64 files it opened. The numbers a process frees
+        // are handed out lowest first, so a number the driver has closed is
+        // one of these a moment later.
+        char name[] = "/tmp/victimXXXXXX";
+        int keep = mkstemp(name);
+        struct stat mine, now;
+        fstat(keep, &mine);
+        std::vector<int> ring(64, -1);
+        for (size_t i = 0; !stop; i = (i + 1) % ring.size()) {
+            if (ring[i] >= 0) {
+                if (fstat(ring[i], &now) == 0 && now.st_ino == mine.st_ino && now.st_dev == mine.st_dev) close(ring[i]);
+                else lost++;
+            }
+            ring[i] = open(name, O_RDONLY);
+            opened++;
         }
+        unlink(name);
     });
     auto before = files();
+    if (!victims) fprintf(stderr, "threads before %d\n", threads());
     auto t0 = std::chrono::steady_clock::now();
     if (guard) {
         auto zes = (int (*)(unsigned))dlsym(ze, "zesInit");
@@ -77,7 +97,7 @@ int main(int argc, char **argv) {
     if (!victims) {
         int more = 0;
         for (auto &[fd, to] : files()) if (!before.count(fd)) { more++; fprintf(stderr, "  left open %d %s\n", fd, to.c_str()); }
-        fprintf(stderr, "left open by zesInit: %d\n", more);
+        fprintf(stderr, "left open by zesInit: %d, threads now %d\n", more, threads());
         before = files();
     }
     size_t platforms = sycl::platform::get_platforms().size();
@@ -85,9 +105,7 @@ int main(int argc, char **argv) {
     stop = true;
     if (victims) {
         victim.join();
-        int lost = 0;
-        for (int fd : held) if (fcntl(fd, F_GETFD) < 0) lost++;
-        printf("%s: %zu held, %d lost\n", argv[1], held.size(), lost);
+        printf("%s: %ld lost\n", argv[1], lost.load());
     } else {
         auto ms = [](auto a, auto b) { return (long)std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count(); };
         int more = 0;
