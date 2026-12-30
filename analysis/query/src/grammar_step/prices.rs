@@ -243,7 +243,7 @@ pub(super) fn separate_counts(text: &str) -> Option<String> {
             // A grouped number after a closing sign owns its first digits.
             // They cannot also be cents of the preceding amount.
             next_price(right)
-                || (terms::grouped_number(right) && terms::closes_amount(s))
+                || terms::count_after_price(s, right)
                 || (measurement_tail(after_number(right), false) && before_measure(text, amount.len()))
         });
         if prices {
@@ -446,16 +446,6 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
     Suffix::Ambiguous
 }
 
-/// Only a second parsed amount in the thousands supports grouping
-/// the first. Its following product count is outside the price span.
-fn paired_price(text: &str, first: Span, second: turbo_analysis_layers::MoneyMention<'_>) -> bool {
-    let Some(gap) = text.get(first.end as usize..second.span.start as usize) else { return false };
-    if turbo_grammar::engine::paragraph_break_in(gap) || second.coefficient.len() as i64 - i64::from(second.scale) < 4 {
-        return false;
-    }
-    ["", ",", "or", "and", "to"].iter().any(|w| gap.trim().eq_ignore_ascii_case(w))
-}
-
 /// "Table for 6" counts guests. "Tickets for 1 200€" names a price.
 fn counted_phrase(before_link: &str, link: &str, after: &str) -> bool {
     let Some((before_owner, owner)) = previous_word(before_link) else { return false };
@@ -498,7 +488,7 @@ pub(super) fn ambiguous_suffix(text: &str, span: Span) -> bool {
     // "laptop 1 200 $ 3 400 kg". The second group is a quantity.
     if let Some(rest) = text[span.start as usize..].strip_prefix(crate::extract::is_price_sign)
         && rest.starts_with(char::is_whitespace)
-        && same_paragraph(rest).is_some_and(terms::grouped_number)
+        && same_paragraph(rest).is_some_and(terms::following_count)
         && left.ends_with(digit)
     {
         let start = crate::extract::number_start(left, left.len());
@@ -522,12 +512,9 @@ pub(super) fn separate_tails(inner: &GrammarAnnotator, text: &str, money: Money)
         return Ok(money);
     }
     let mut out = Money::new(money.spans.view());
-    let mut prices = money.spans.iter().peekable();
-    while let Some((ix, span)) = prices.next() {
+    for (ix, span) in money.spans.iter() {
         let suffix = suffix_price(text, span);
-        if suffix == Suffix::Ambiguous
-            && !prices.peek().is_some_and(|&(next, _)| paired_price(text, span, money.get(next)))
-        {
+        if suffix == Suffix::Ambiguous {
             continue;
         }
         let slice = if suffix == Suffix::Separate {

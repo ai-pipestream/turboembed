@@ -29,6 +29,11 @@ pub(super) fn counted_by_word(mut tail: &str) -> bool {
                     | "reduced"
                     | "discounted"
                     | "dated"
+                    | "listed"
+                    | "delivered"
+                    | "flat"
+                    | "cancellable"
+                    | "cancelable"
             )
         });
         if !modifier {
@@ -82,6 +87,7 @@ fn ends_description(word: &str) -> bool {
         | "be" | "has" | "have" | "may" | "must" | "can" | "will" | "does" | "should"
         | "takes" | "starts" | "ends" | "arrives" | "ships" | "applies" | "requires" | "begins"
         | "includes" | "excludes" | "varies" | "depends" | "runs" | "adds" | "remains"
+        | "offers" | "discounts" | "thanks" | "renews" | "expires" | "payments" | "savings"
         | "charges" | "extras" | "surcharges" | "duties" | "expenses" | "rates" | "costs" | "fees" | "taxes")
 }
 
@@ -102,7 +108,7 @@ fn price_clause(word: &str) -> bool {
                     | "each" | "per" | "exactly" | "precisely" | "approximately" | "was" | "is" | "now"
                     | "salary" | "fee" | "fees" | "deposit" | "worth" | "value" | "spent" | "spend" | "charge"
                     | "charges" | "amount" | "payment" | "paying" | "sale" | "payable" | "discount" | "offer"
-                    | "apiece" | "negotiable" | "upfront"
+                    | "apiece" | "negotiable" | "upfront" | "obo" | "overall" | "altogether" | "combined"
                     | "precio" | "售价" | "im" | "vor")
         })
 }
@@ -114,11 +120,23 @@ pub(super) fn ends_case_price(mut tail: &str) -> bool {
     // A word that can describe a price can also modify a later noun,
     // as in "monthly rent arrears". Read to a real boundary. A
     // paragraph break or punctuation also ends the current phrase.
+    let mut financial = false;
     while let Some(after) = same_paragraph(tail) {
         let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-        if word.is_empty() || crate::lang_model::with_lowercase(word, case_boundary) {
+        if word.eq_ignore_ascii_case("included") || word.eq_ignore_ascii_case("excluded") {
             return true;
         }
+        if word.is_empty() || crate::lang_model::with_lowercase(word, case_boundary) {
+            return !financial;
+        }
+        if crate::lang_model::with_lowercase(word, |w| {
+            matches!(w, "bottle" | "bottles" | "cans" | "boxes" | "units" | "packs" | "pieces" | "cartons")
+        }) {
+            return true;
+        }
+        financial = crate::lang_model::with_lowercase(word, |w| {
+            matches!(w, "tax" | "taxes" | "discount" | "discounts" | "fees" | "fee" | "charge" | "charges")
+        });
         if !price_context(word) && !crate::lang_model::with_lowercase(word, case_term) {
             return false;
         }
@@ -127,7 +145,7 @@ pub(super) fn ends_case_price(mut tail: &str) -> bool {
             break;
         }
     }
-    true
+    !financial
 }
 
 #[rustfmt::skip]
@@ -153,14 +171,46 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let Some(after) = same_paragraph(tail) else { return false };
     let word = after.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     if word.eq_ignore_ascii_case("daily") {
-        return matches!(number, "365" | "366") && planner_before(left);
+        return matches!(number, "365" | "366") && planner_before(left) && count_ends(&after[word.len()..], true);
     }
     if !word.eq_ignore_ascii_case("in") || !after[word.len()..].starts_with(char::is_whitespace) {
         return false;
     }
     let Some(rest) = same_paragraph(&after[word.len()..]) else { return false };
     let noun = rest.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
-    noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory")
+    (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory"))
+        && count_ends(&rest[noun.len()..], false)
+}
+
+/// In "in stock market" and "daily payments" the next noun changes
+/// what the number describes. Stop at punctuation or a new clause.
+fn count_ends(tail: &str, daily: bool) -> bool {
+    let Some(after) = same_paragraph(tail) else { return true };
+    let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    word.is_empty()
+        || crate::lang_model::with_lowercase(word, |w| {
+            case_boundary(w)
+                || crate::lang_model::is_en_time_trigger(w)
+                || if daily {
+                    matches!(
+                        w,
+                        "entries" | "pages" | "sheets" | "slots" | "logs" | "prompts" | "notes" | "views" | "spreads"
+                    )
+                } else {
+                    matches!(
+                        w,
+                        "now"
+                            | "currently"
+                            | "available"
+                            | "remaining"
+                            | "left"
+                            | "online"
+                            | "today"
+                            | "locally"
+                            | "ready"
+                    )
+                }
+        })
 }
 
 /// A unit after a numeric count can precede a price. A lone
@@ -170,10 +220,19 @@ pub(super) fn price_lead(before: &str, word: &str) -> bool {
         if turbo_grammar::lang::english_measure(w) {
             return before.trim_end().ends_with(super::digit);
         }
-        (w == "off" && percentage(before))
-            || price_context(word)
-            || matches!(w, "salaries" | "refund" | "refunds" | "insurance" | "tuition")
+        (w == "off" && percentage(before)) || price_context(word) || price_subject(w)
     })
+}
+
+/// Price terms and quoted services can supply a price context.
+/// An unrelated second price cannot identify an unknown product.
+#[rustfmt::skip]
+fn price_subject(word: &str) -> bool {
+    matches!(word, "salaries" | "refund" | "refunds" | "insurance" | "tuition"
+        | "invoice" | "invoices" | "bill" | "bills" | "wage" | "wages" | "asking"
+        | "shipping" | "delivery" | "available" | "hotel" | "hotels" | "lodging"
+        | "accommodation" | "rental" | "rentals" | "fare" | "fares"
+        | "quote" | "quotes" | "estimate" | "estimates" | "payment" | "payments")
 }
 
 /// Look through the currency marker and the optional price comparison,
@@ -189,7 +248,9 @@ fn planner_before(left: &str) -> bool {
             return true;
         }
         if !turbo_grammar::lang::price_position(head)
-            && !["at", "more", "less", "no", "up", "to"].iter().any(|w| word.eq_ignore_ascii_case(w))
+            && !["at", "more", "less", "no", "up", "to", "for", "with", "from", "of", "around", "about"]
+                .iter()
+                .any(|w| word.eq_ignore_ascii_case(w))
         {
             break;
         }
@@ -198,15 +259,34 @@ fn planner_before(left: &str) -> bool {
     false
 }
 
-/// A sign glued to the amount closes it. With spaces on both sides,
-/// keep a grouped price or an explicit comparison on the left.
-pub(super) fn closes_amount(before: &str) -> bool {
+/// The price grammar can already attach a sign to the number on
+/// either side. Only force a boundary when the next group itself
+/// risks being split into a count and spurious cents.
+fn grouped_count(right: &str) -> bool {
+    let rest = right.trim_start_matches(super::digit);
+    let Some(space) = rest.chars().next() else { return false };
+    let field = &rest[space.len_utf8()..];
+    super::super::space_group(space, field) && super::measurement_group(&right[..right.len() - rest.len()], field)
+}
+
+pub(super) fn count_after_price(before: &str, right: &str) -> bool {
+    if !grouped_count(right) {
+        return false;
+    }
     let amount = before.trim_end();
-    if before.len() == amount.len() {
+    let start = crate::extract::number_start(amount, amount.len());
+    let head = &amount[..start];
+    if amount[start..].contains(super::super::grouping_space) {
         return true;
     }
-    let start = crate::extract::number_start(amount, amount.len());
-    amount[start..].contains(super::super::grouping_space) || turbo_grammar::lang::price_position(&amount[..start])
+    if !head.trim().is_empty() && turbo_grammar::lang::price_position(head) {
+        return true;
+    }
+    let owner = head.split_whitespace().next_back().unwrap_or_default();
+    !head.ends_with(['/', ':', '-'])
+        && !super::count_before(head)
+        && !crate::lang_model::is_en_time_trigger(owner)
+        && !amount[start..].parse::<u16>().is_ok_and(|n| (1900..=2100).contains(&n))
 }
 
 fn percentage(before: &str) -> bool {
@@ -217,8 +297,9 @@ fn percentage(before: &str) -> bool {
             && super::previous_word(rest).is_some_and(|(_, w)| w.eq_ignore_ascii_case("per")))
 }
 
-pub(super) fn grouped_number(right: &str) -> bool {
-    let rest = right.trim_start_matches(super::digit);
-    let Some(space) = rest.chars().next() else { return false };
-    super::super::space_group(space, &rest[space.len_utf8()..])
+pub(super) fn following_count(right: &str) -> bool {
+    if super::measurement_tail(super::after_number(right), false) {
+        return true;
+    }
+    grouped_count(right)
 }

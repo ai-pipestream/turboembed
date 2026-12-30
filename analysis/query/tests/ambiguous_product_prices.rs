@@ -7,7 +7,7 @@ fn no_hard_limit_for_two_ambiguous_numbers_after_an_unknown_product() {
     let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
     for product in [
         "laptop 1 200$",
-        "hotels 1 200€",
+        "earbuds 1 200€",
         "airpods 4 129$",
         "switch 2 449€",
         "ipad 10 349$",
@@ -55,6 +55,19 @@ fn explicit_prices_survive_the_product_ambiguity_check() {
         ("iphone 15 999$/month", "999$/month", "USD", 999.0, Some("mo"), "iphone 15"),
         ("iphone 15 999$ and 50 cents", "999$ and 50 cents", "USD", 999.5, None, "iphone 15"),
         ("ten per cent off 1 200€", "1 200€", "EUR", 1200.0, None, ""),
+        ("planner for $18 365 daily entries", "$18", "USD", 18.0, None, "planner 365 entries"),
+        ("planner for USD 18 365 daily", "USD 18", "USD", 18.0, None, "planner 365"),
+        ("planner for under $18 365 daily", "$18", "USD", 18.0, None, "planner 365"),
+        ("planner with $18 365 daily", "$18", "USD", 18.0, None, "planner 365"),
+        ("planner $18 365 daily payments", "$18 365", "USD", 18365.0, None, "planner payments"),
+        ("airpods 4 129$ and 1 000$ insurance", "1 000$", "USD", 1000.0, None, "airpods 4 129 insurance"),
+        ("switch 2 449€, 1 200€ bundle", "1 200€", "EUR", 1200.0, None, "switch 2 449 bundle"),
+        ("€12 500 in stock market", "€12 500", "EUR", 12500.0, None, "stock market"),
+        ("€12 500 in inventory valuations", "€12 500", "EUR", 12500.0, None, "inventory valuations"),
+        ("wine comes in cases of 12 300$ bottles", "300$", "USD", 300.0, None, "wine comes cases 12 bottles"),
+        ("in cases of 1 200$ discount", "1 200$", "USD", 1200.0, None, "cases discount"),
+        ("compensation in cases of 1 200$ fees", "1 200$", "USD", 1200.0, None, "compensation cases fees"),
+        ("compensation in cases of 1 200$ tax", "1 200$", "USD", 1200.0, None, "compensation cases tax"),
         ("10 percent off 1 200$", "1 200$", "USD", 1200.0, None, ""),
         ("ten percent off 1 200€", "1 200€", "EUR", 1200.0, None, ""),
         ("planner under $18 365 daily entries", "$18", "USD", 18.0, None, "planner 365 entries"),
@@ -112,7 +125,7 @@ fn explicit_prices_survive_the_product_ambiguity_check() {
 }
 
 #[test]
-fn paired_prices_use_the_parsed_value_of_the_second_price() {
+fn a_hotel_quote_keeps_both_prices_across_grouping_styles() {
     let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
     let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
     for sep in [",", " ", "\u{a0}", "\u{202f}", "\u{2009}", ""] {
@@ -158,5 +171,118 @@ fn a_grouped_count_cannot_supply_cents_to_the_preceding_price() {
         assert_eq!(plain.free_text, search, "{text}");
         assert_eq!(plan.filters.iter().map(|f| &text[f.value_span.range()]).collect::<Vec<_>>(), spans, "{text}");
         assert_eq!(plain.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>(), spans, "{text}");
+    }
+}
+
+#[test]
+fn signs_after_dates_clocks_and_models_can_open_grouped_rates() {
+    let date = turbo_query::Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for owner in ["12/25$", "12/25/2026$", "2024-10-12$", "3:15$", "2024 $", "2024 USD", "iphone 15$"] {
+        for tail in ["per day", "at 3pm"] {
+            let text = format!("{owner} 3 400 {tail}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let free = match owner {
+                "2024 $" | "2024 USD" => "2024",
+                "iphone 15$" => "iphone 15",
+                _ => "",
+            };
+            assert_eq!(plan.free_text, free, "{text}");
+            assert_eq!(plain.free_text, free, "{text}");
+            let i = usize::from(free.is_empty());
+            let n = 1 + i + usize::from(tail == "at 3pm");
+            assert_eq!(plan.filters.len(), n, "{text}");
+            assert_eq!(plain.filters.len(), n, "{text}");
+            let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[i].payload else {
+                panic!("{text}")
+            };
+            assert_eq!(
+                (raw.currency.as_str(), *amount_f64, raw.per_unit()),
+                ("USD", 3400.0, (tail == "per day").then_some("d")),
+                "{text}"
+            );
+            assert_eq!(plain.filters[i].kind, FilterKind::Money(raw.clone()), "{text}");
+            for (j, f) in plan.filters.iter().enumerate() {
+                assert_eq!(f.surface, plain.filters[j].surface, "{text}");
+                if j != i {
+                    let expected = if j > i {
+                        3600000
+                    } else if owner == "3:15$" {
+                        60000
+                    } else {
+                        86400000
+                    };
+                    let StructuredFilterPayload::Temporal(time) = &f.payload else { panic!("{text}") };
+                    assert_eq!(time.duration_ms, Some(expected), "{text}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn spaced_signs_leave_measurements_intact() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for owner in ["laptop 1 200", "laptop 800"] {
+        for sign in ["$", "€"] {
+            for count in ["3.4 kg", "3400 g", "3,400 g", "3 400 g", "16 GB", "512 GB"] {
+                for tail in ["", " at 3pm"] {
+                    let text = format!("{owner} {sign} {count}{tail}");
+                    let plan = query.analyze(&text).unwrap();
+                    let plain = profile.analyze(&text).unwrap();
+                    let priced = owner.ends_with("800");
+                    let free = if priced { "laptop" } else { owner };
+                    assert_eq!(plan.free_text, free, "{text}");
+                    assert_eq!(plain.free_text, free, "{text}");
+                    let index = usize::from(priced);
+                    assert_eq!(plan.filters.len(), index + 1 + usize::from(!tail.is_empty()), "{text}");
+                    assert_eq!(plain.filters.len(), plan.filters.len(), "{text}");
+                    assert_eq!(plan.filters[index].surface, count, "{text}");
+                    assert_eq!(plain.filters[index].surface, count, "{text}");
+                    if priced {
+                        assert!(
+                            matches!(plan.filters[0].payload, StructuredFilterPayload::Money { amount_f64: 800.0, .. }),
+                            "{text}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn financial_terms_support_grouped_prices() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    let check = |text: &str, price: &str, value: f64| {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[0].payload else { panic!("{text}") };
+        assert_eq!((&text[plan.filters[0].value_span.range()], *amount_f64), (price, value), "{text}");
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+    };
+    for head in ["invoice", "wages", "asking", "bill", "delivery", "shipping", "available", "hotels"] {
+        check(&format!("{head} 1 200$"), "1 200$", 1200.0);
+    }
+    for tail in [
+        "obo",
+        "flat",
+        "delivered",
+        "overall",
+        "altogether",
+        "combined",
+        "listed",
+        "firm offers",
+        "available discounts",
+        "firm thanks",
+        "refundable automatically renews",
+        "cancellable",
+    ] {
+        check(&format!("under €12 500 {tail}"), "€12 500", 12500.0);
     }
 }

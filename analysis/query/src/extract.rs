@@ -506,6 +506,14 @@ fn extract_entities(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter
                 let i = ix.get();
                 let entity_type = entities.kinds.label(entities.kind[i]);
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
+                // Two ambiguous price fields such as "1 200 $" are not
+                // a coordinate just because neither became a money filter.
+                if entity_type == "DEGREES_MIN_SEC_LAT_LON"
+                    && surface.chars().all(|c| c.is_whitespace() || crate::grammar_step::digit(c))
+                    && doc.source()[span.end as usize..].trim_start_matches([' ', '\t']).starts_with(is_price_sign)
+                {
+                    continue;
+                }
                 if entity_type.eq_ignore_ascii_case("location")
                     && existing.iter().any(|f| matches!(f.kind, FilterKind::Place(_)) && f.span.overlaps(span))
                 {
