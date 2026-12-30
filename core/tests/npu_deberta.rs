@@ -229,6 +229,27 @@ impl Loaded {
             std::slice::from_raw_parts(run.host as *const f32, rows * self.hidden).to_vec()
         }
     }
+
+    /// Prints the time of a run over `ids`, with one row read back, which
+    /// leaves little but the device's own time, and with every row.
+    fn time(&self, what: &str, ids: &[i32]) {
+        for rows in [1, ids.len()] {
+            let mut times: Vec<f64> = (0..WARMUP + RUNS)
+                .map(|_| {
+                    let start = Instant::now();
+                    self.rows(ids, rows);
+                    start.elapsed().as_secs_f64() * 1e3
+                })
+                .skip(WARMUP)
+                .collect();
+            times.sort_by(f64::total_cmp);
+            let (p50, p95) = (times[RUNS / 2], times[RUNS * 95 / 100]);
+            println!(
+                "{what}, {} tokens, {rows} rows read: p50 {p50:.2} ms, p95 {p95:.2} ms over {RUNS} runs",
+                ids.len()
+            );
+        }
+    }
 }
 
 impl Drop for Loaded {
@@ -258,34 +279,21 @@ fn a_static_deberta_export_keeps_its_rows_through_the_drivers_compiler() {
         }
     }
 
-    // A run is timed twice: with every row read back, and with one, which
-    // leaves little but the device's own time.
     let (longest, _) = export.cases.iter().max_by_key(|(ids, _)| ids.len()).unwrap();
-    for rows in [1, longest.len()] {
-        let mut times: Vec<f64> = (0..WARMUP + RUNS)
-            .map(|_| {
-                let start = Instant::now();
-                loaded.rows(longest, rows);
-                start.elapsed().as_secs_f64() * 1e3
-            })
-            .skip(WARMUP)
-            .collect();
-        times.sort_by(f64::total_cmp);
-        println!(
-            "{} tokens, {rows} rows read: p50 {:.2} ms, p95 {:.2} ms over {RUNS} runs",
-            longest.len(),
-            times[RUNS / 2],
-            times[RUNS * 95 / 100]
-        );
-    }
+    loaded.time("marked", longest);
     drop(loaded);
     assert!(outside.is_empty(), "cases {outside:?} are outside max {MAX_ABS} or cosine {MIN_COSINE}");
 
     let plain = unmarked(&export.xml);
     assert_ne!(plain, export.xml, "the export marks no layer");
     let (ids, _) = &export.cases[0];
-    let lowered = Loaded::new(&export, &plain).rows(ids, ids.len());
-    assert_ne!(lowered, computed[0], "the compiler ignored the marks: the rows are the same without them");
+    let lowered = Loaded::new(&export, &plain);
+    lowered.time("unmarked", longest);
+    assert_ne!(
+        lowered.rows(ids, ids.len()),
+        computed[0],
+        "the compiler ignored the marks: the rows are the same without them"
+    );
 }
 
 #[test]
