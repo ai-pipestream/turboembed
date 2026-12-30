@@ -23,6 +23,141 @@ pub use crate::lang_model::{QuerySpanDetector, default_span_detector};
 use crate::lang_model::{is_loc_preposition, is_non_place_word, is_place_connector, with_lowercase};
 pub use crate::time_annotator::QueryTimeAnnotator;
 
+/// "Books by Alice" names a writer, "hotels by Paris" a location.
+/// A hit may be the surname or part of a publisher's name. Look back
+/// through up to three short names, never across a location cue.
+fn in_credit(text: &str, starts: &[u32], ends: &[u32], i: usize, mut non_place: impl FnMut(usize) -> bool) -> bool {
+    const CREDITS: &[&str] = &[
+        "book",
+        "books",
+        "novel",
+        "novels",
+        "poem",
+        "poems",
+        "article",
+        "articles",
+        "paper",
+        "papers",
+        "song",
+        "songs",
+        "written",
+        "edited",
+        "published",
+        "authored",
+    ];
+    // The tokenizer keeps D.H together but splits D. H. into two tokens.
+    let initials =
+        |word: &str| word.split('.').all(|part| part.starts_with(char::is_uppercase) && part.chars().count() == 1);
+    let previous = |k: usize| {
+        let gap = text.get(ends[k] as usize..starts[k + 1] as usize)?;
+        let word = text.get(starts[k] as usize..ends[k] as usize)?;
+        // A period can finish a sequence of initials. "Alice. London" starts
+        // a new sentence and must keep its location.
+        let gap = if initials(word) { gap.strip_prefix('.').unwrap_or(gap) } else { gap };
+        let joined = word.starts_with(char::is_uppercase) && !word.eq_ignore_ascii_case("by") && gap.trim() == "&";
+        if gap.is_empty() || gap.contains(['\n', '\r']) || (!joined && !gap.chars().all(char::is_whitespace)) {
+            return None;
+        }
+        Some((word, joined))
+    };
+    // Count each name separately so an ampersand and a tokenized join
+    // leave the same room for the next publisher. Bound total work too.
+    let (mut joins, mut words) = (0, 1);
+    for at in (i.saturating_sub(21)..i).rev() {
+        let Some((word, ampersand)) = previous(at) else { break };
+        if word.eq_ignore_ascii_case("by") {
+            return at
+                .checked_sub(1)
+                .and_then(previous)
+                .is_some_and(|(cue, joined)| !joined && CREDITS.iter().any(|credit| cue.eq_ignore_ascii_case(credit)));
+        }
+        let conjunction = word.eq_ignore_ascii_case("and") || word.eq_ignore_ascii_case("or");
+        if conjunction || ampersand {
+            joins += 1;
+            if joins > 2 {
+                break;
+            }
+            words = 0;
+        }
+        if !conjunction {
+            words += 1;
+            if words > 6 {
+                break;
+            }
+        }
+        // Initials and name particles can themselves be stopwords.
+        if word.starts_with(char::is_uppercase)
+            && (initials(word) || with_lowercase(word, |w| matches!(w, "los" | "las" | "la" | "van" | "de")))
+        {
+            continue;
+        }
+        // Keep an article only at the start of a publisher's name.
+        if word.eq_ignore_ascii_case("the")
+            && at > 0
+            && previous(at - 1)
+                .is_some_and(|(w, joined)| joined || with_lowercase(w, |l| matches!(l, "by" | "and" | "or")))
+        {
+            continue;
+        }
+        if (conjunction || word.eq_ignore_ascii_case("of"))
+            && at > 0
+            && previous(at - 1).is_some_and(|(w, joined)| {
+                !joined && w.starts_with(char::is_uppercase) && !w.eq_ignore_ascii_case("by")
+            })
+        {
+            continue;
+        }
+        if !word.starts_with(char::is_uppercase)
+            || !word.chars().all(char::is_alphabetic)
+            || non_place(at)
+            || crate::lang_model::is_en_time_trigger(word)
+            || with_lowercase(word, |w| {
+                matches!(
+                    w,
+                    "above"
+                        | "aboard"
+                        | "across"
+                        | "against"
+                        | "along"
+                        | "alongside"
+                        | "amid"
+                        | "amidst"
+                        | "among"
+                        | "amongst"
+                        | "around"
+                        | "astride"
+                        | "atop"
+                        | "behind"
+                        | "below"
+                        | "beneath"
+                        | "beside"
+                        | "beyond"
+                        | "inside"
+                        | "nearby"
+                        | "off"
+                        | "onto"
+                        | "opposite"
+                        | "outside"
+                        | "past"
+                        | "round"
+                        | "surrounding"
+                        | "throughout"
+                        | "toward"
+                        | "towards"
+                        | "underneath"
+                        | "upon"
+                        | "via"
+                        | "within"
+                        | "without"
+                )
+            })
+        {
+            break;
+        }
+    }
+    false
+}
+
 /// Scans 1-to-4 token phrases against a [`Gazetteer`] and emits candidate
 /// `"location"` entities in `turbo:entities` for [`turbo_geo::GeocodeAnnotator`].
 pub struct GazetteerCandidateAnnotator<G> {
@@ -37,6 +172,7 @@ impl<G: Gazetteer> GazetteerCandidateAnnotator<G> {
         let min_lowercase_population = 50_000u64;
         let h = turbo_analysis::Fnv1a::new()
             .str(std::any::type_name::<G>())
+            .str("author-credits-v6")
             .u64(min_lowercase_population)
             .u64(gazetteer.fingerprint())
             .finish();
@@ -147,7 +283,11 @@ impl<G: Gazetteer> GazetteerCandidateAnnotator<G> {
                 if w == 1 && (fi & 8 == 0) && best.population() < self.min_lowercase_population {
                     continue;
                 }
-                if on_match(Span::new(starts[i], ends[j - 1]), IxRange::new(i as u32, j as u32), entries)? {
+                // Consume the entire match in a credit. Trying again
+                // at York in New York can lose sight of the byline.
+                if in_credit(text, starts, ends, i, |k| is_non_place_idx(flags, k))
+                    || on_match(Span::new(starts[i], ends[j - 1]), IxRange::new(i as u32, j as u32), entries)?
+                {
                     i = j;
                     matched = true;
                     break;

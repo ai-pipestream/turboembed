@@ -1,0 +1,10 @@
+model none (currency rules)
+device CPU
+request-response-sha256 af46597616fe06b224e22ebd6d2cf799f88228ee4cb69d71c3bd075260b8ab02 69dac3ccd6184c8b17b5f904aa2fbd58bd69a9f5c6b95072dbf46a90ff01e9fb 74a8fc8c746a7dd69d83650884929a054fd1525d59a3848f7a2078e1f0d7addb
+server 49a646e183102dcfefad347d91e992de7168bcfb
+block money
+text PERTH, Dec 24 (Reuters) - Shares of miner Orex rose 2 percent to A$14.20. Iron ore, the main export of Australia, rose to $118 a tonne.
+step turbo-numeric:converted-money
+target-currency USD
+home-country none
+publication-date 2026-12-24

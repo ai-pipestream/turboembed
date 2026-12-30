@@ -8,7 +8,19 @@
 /// `sqrt(a^2 + b^2)` without `hypot`, whose last bit can differ between
 /// C libraries.
 fn hyp(a: f64, b: f64) -> f64 {
-    (a * a + b * b).sqrt()
+    let square = a * a + b * b;
+    if square.is_normal() {
+        return square.sqrt();
+    }
+    // In a nearly rank-deficient projection both squares can underflow,
+    // leaving a zero divisor in a rotation. Scale only at the extremes
+    // so ordinary projections retain the same rounding.
+    let scale = a.abs().max(b.abs());
+    if scale == 0.0 {
+        return 0.0;
+    }
+    let (x, y) = (a / scale, b / scale);
+    scale * (x * x + y * y).sqrt()
 }
 
 /// Eigenvalues and eigenvectors (as columns, `v[row * n + col]`) of the
@@ -194,6 +206,23 @@ fn tql2(v: &mut [f64], d: &mut [f64], e: &mut [f64], n: usize) {
 #[cfg(test)]
 mod tests {
     use super::symmetric_eigen;
+
+    #[test]
+    fn repeated_rows_with_one_outlier_keep_a_finite_basis() {
+        // Centred rows proportional to (1, ..., 1, 1-n) give a rank-one
+        // Gram matrix. Tiny rotations in its null space still have a norm.
+        let n = 31;
+        let row = |i| if i == n - 1 { 1.0 - n as f64 } else { 1.0 };
+        let gram: Vec<_> = (0..n * n).map(|i| row(i / n) * row(i % n) * (1.0 / 12345.0)).collect();
+        let (values, v) = symmetric_eigen(&gram, n);
+        assert!(values.iter().chain(&v).all(|x| x.is_finite()));
+        let top = (0..n).max_by(|&a, &b| values[a].total_cmp(&values[b])).unwrap();
+        let norm = ((n * (n - 1)) as f64).sqrt();
+        assert!((values[top] - norm * norm / 12345.0).abs() < 1e-12);
+        for i in 0..n {
+            assert!((v[i * n + top].abs() - row(i).abs() / norm).abs() < 1e-12);
+        }
+    }
 
     #[test]
     fn eigenpairs_satisfy_a_v_equals_lambda_v_and_are_orthonormal() {

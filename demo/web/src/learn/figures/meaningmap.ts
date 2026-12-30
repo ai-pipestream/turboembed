@@ -17,6 +17,8 @@ const PAD = { l: 34, r: 16, t: 16, b: 34 };
 export type MapInput = {
   /** Every projected unit. */
   units: Unit[];
+  /** Numbered controls below a dense plot can carry its labels. */
+  indexed?: boolean;
   /** The finest level, in reading order. */
   chunks: Unit[];
   /** The share of the variance each axis carries. */
@@ -84,18 +86,25 @@ export function meaningMap(m: MapInput, link: Link): HTMLElement {
     const label = `${p.i + 1}${few && names.length ? ` · ${names.slice(0, 2).join(", ")}` : ""}`;
     const cos = near[p.i];
     const warm = cos === undefined ? 0 : share(cos, lo, hi);
+    // The lesson has at most 64 points. Keep a later target from covering
+    // another dot's centre. Coincident dots also have separate buttons.
+    const hit = m.indexed ? Math.min(18, ...placed.filter((q) => q.i !== p.i).map((q) => {
+      const [u, v] = at.get(q.i)!;
+      return Math.hypot(x - u, y - v) / 2;
+    })) : 18;
     const g = s(
       "g",
       { class: "dot", tabindex: 0, role: "button", "aria-label": `Chunk ${p.i + 1} of ${m.chunks.length}${names.length ? `: ${names.join(", ")}` : ""}${cos === undefined ? "" : `, cosine to the query ${cos.toFixed(3)}`}` },
       // A target larger than the mark.
-      s("circle", { cx: n(x), cy: n(y), r: 18, class: "hit" }),
+      s("circle", { cx: n(x), cy: n(y), r: n(hit), class: "hit" }),
       // The glow: wider and stronger the closer the chunk is to the query.
       cos === undefined ? null : s("circle", { cx: n(x), cy: n(y), r: n(r + 3 + 9 * warm), class: "glow", "fill-opacity": n(0.12 + 0.6 * warm) }),
-      s("circle", { cx: n(x), cy: n(y), r: n(r), class: "mark", style: `fill: ${ordered(p.i, m.chunks.length)}` }),
-      s("text", { x: n(x + (left ? -r - 5 : r + 5)), y: n(y + 4), class: "label", "text-anchor": left ? "end" : "start" }, label),
+      s("circle", { cx: n(x), cy: n(y), r: n(Math.min(r, Math.max(2, hit * 0.85))), class: "mark", style: `fill: ${ordered(p.i, m.chunks.length)}` }),
+      m.indexed && placed.length > 6 ? null : s("text", { x: n(x + (left ? -r - 5 : r + 5)), y: n(y + 4), class: "label", "text-anchor": left ? "end" : "start" }, label),
     );
     const point = (): void => link.chunk(p.i);
     g.addEventListener("mouseenter", point);
+    if (m.indexed) g.addEventListener("click", point);
     g.addEventListener("focus", point);
     g.addEventListener("mouseleave", () => link.chunk(null));
     g.addEventListener("blur", () => link.chunk(null));
@@ -122,7 +131,7 @@ export function meaningMap(m: MapInput, link: Link): HTMLElement {
     const c = m.chunks[f.chunk];
     const cos = m.toNext(f.chunk);
     const names = m.terms(f.chunk);
-    info.textContent = `Chunk ${f.chunk + 1} of ${m.chunks.length}, characters ${c.start} to ${c.end}${names.length ? `, told apart by ${names.join(", ")}` : ""}${cos === undefined ? "" : `, cosine to the next ${cos.toFixed(3)}`}${near[f.chunk] === undefined ? "" : `, cosine to the query ${near[f.chunk]!.toFixed(3)}`}: ${short(m.text.slice(c.start, c.end), 140)}`;
+    info.textContent = `Chunk ${f.chunk + 1} of ${m.chunks.length}, UTF-16 [${c.start}, ${c.end})${names.length ? `, told apart by ${names.join(", ")}` : ""}${cos === undefined ? "" : `, cosine to the next ${cos.toFixed(3)}`}${near[f.chunk] === undefined ? "" : `, cosine to the query ${near[f.chunk]!.toFixed(3)}`}: ${short(m.text.slice(c.start, c.end), 140)}`;
   });
   const others = m.units.length - m.chunks.length;
   const legend = el(

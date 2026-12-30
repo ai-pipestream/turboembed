@@ -339,7 +339,9 @@ what the server then finds out itself: every five seconds it looks for
 models whose last pass failed, and runs one short input of its own on
 each session of such a model, a package's encoder sessions included. A
 call that gave its session back before any pass counts the same: a device
-can fail as it takes a call's inputs.
+can fail as it takes a call's inputs. When the probe text exceeds an
+embedding session's capacity, the server runs one unmasked token on
+that session. This also lets a short session warm up during reload.
 
 - If every session passes, nothing more happens.
 - If one fails, the model is down. `ModelReady` and `ServerReady` are

@@ -91,8 +91,15 @@ fn base_embedding_progress_finishes_exactly_at_actual_rows() {
     for n in [1, 63 * batch + 1, 64 * batch, 64 * batch + 1] {
         let kept: Vec<_> = (0..n).collect();
         let mut events = Vec::new();
+        let polls = std::cell::Cell::new(0);
+        let check = || {
+            polls.set(polls.get() + 1);
+            Ok(())
+        };
         let rows =
-            embed_entries(&model.borrow(), &info, &base.manifest, &kept, h, &mut |done| events.push(done)).unwrap();
+            embed_entries(&model.borrow(), &info, &base.manifest, &kept, h, &check, &mut |done| events.push(done))
+                .unwrap();
+        assert_eq!(polls.get(), n.div_ceil(batch));
         assert_eq!(rows.len(), n * h);
         assert!(rows.iter().all(|x| x.is_finite()));
         let bytes: Vec<_> = rows.iter().flat_map(|x| x.to_le_bytes()).collect();

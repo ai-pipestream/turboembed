@@ -68,6 +68,16 @@ impl fmt::Display for SymbolError {
 
 impl std::error::Error for SymbolError {}
 
+/// Whether a Latin letter before a currency symbol makes it part of
+/// a longer mark, skipping combining marks. Both the numeric scanner
+/// and the query grammar use this rule for a bare dollar sign.
+pub fn letter_before_symbol(text: &str, index: usize) -> bool {
+    base_char_before(text, index).is_some_and(|c| {
+        c.is_ascii_alphabetic()
+            || (('\u{00C0}'..='\u{024F}').contains(&c) || ('\u{1E00}'..='\u{1EFF}').contains(&c)) && c.is_alphabetic()
+    })
+}
+
 impl Default for MoneyExtractor {
     fn default() -> MoneyExtractor {
         MoneyExtractor::new(NumberNotation::LatinUs)
@@ -284,16 +294,8 @@ impl MoneyExtractor {
     /// starting at `i` when `$` is in the symbol table.
     fn dollar_prefix_at(&self, text: &str, i: usize) -> Option<(usize, Currency)> {
         self.symbol('$')?;
-        let b = text.as_bytes();
-        for len in [3usize, 2] {
-            if let Some(slice) = b.get(i..i + len)
-                && slice.last() == Some(&b'$')
-                && let Some(currency) = dollar_prefix(slice)
-            {
-                return Some((i + len, currency));
-            }
-        }
-        None
+        let (len, currency) = dollar_prefix(&text[i..])?;
+        Some((i + len, currency))
     }
 
     /// Whether the character before byte `index` (combining marks skipped) is
@@ -302,11 +304,7 @@ impl MoneyExtractor {
         if self.opennlp_parity {
             base_char_before(text, index).is_some_and(|c| c.is_ascii_alphabetic())
         } else {
-            base_char_before(text, index).is_some_and(|c| {
-                c.is_ascii_alphabetic()
-                    || (('\u{00C0}'..='\u{024F}').contains(&c) || ('\u{1E00}'..='\u{1EFF}').contains(&c))
-                        && c.is_alphabetic()
-            })
+            letter_before_symbol(text, index)
         }
     }
 
@@ -385,6 +383,7 @@ fn skip_whitespace(text: &str, i: usize) -> usize {
 
 impl Annotator for MoneyExtractor {
     const ID: &'static str = "turbo-numeric:money";
+    const VERSION: &'static str = "1";
     type Reads = (View,);
     type Writes = (Money,);
 

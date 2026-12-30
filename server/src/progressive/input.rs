@@ -175,6 +175,8 @@ pub(super) fn build_pipeline(
             chunk_budget: req.chunk_budget.as_ref(),
             query: pinned.as_ref().and_then(|p| p.query.as_ref()).or(req.query.as_ref()),
             concepts: req.concepts.as_ref(),
+            conversion: req.money_conversion.as_ref(),
+            currency: req.money_currency.as_ref(),
             scope,
         },
     )

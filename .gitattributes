@@ -48,3 +48,7 @@ bundle/reference/held_out/** -text
 # Lines the date collector wrote, kept as written: a row with no free
 # text ends in its empty last field, a tab (analysis/query/eval/README.md).
 analysis/query/eval/golden.tsv -whitespace
+
+# A protobuf can contain line breaks even when it has no NUL byte.
+manual/recorded/**/*.pb binary
+manual/recorded/**/*.pb.gz binary

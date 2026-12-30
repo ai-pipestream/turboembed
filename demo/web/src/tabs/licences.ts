@@ -29,7 +29,7 @@ const NOTICES: Record<string, string> = {
   CLASS_SHARE_ALIKE: "Share-alike: you may use it, and what you share that is built from it carries the same licence. This project does not redistribute it.",
   CLASS_LGPL: "LGPL: you may use it; changes to it that you distribute are released under the LGPL.",
   CLASS_GPL: "GPL: software you distribute that includes it is released under the GPL.",
-  CLASS_LOCAL_ONLY: "Local only: restricted or non-commercial terms. It is fetched only from its publisher, stays on this machine, and no model trained on it is shipped. Not for commercial use.",
+  CLASS_LOCAL_ONLY: "Local only. Check the publisher's terms or the non-commercial licence. The catalog fetches the files from the publisher and keeps them on this machine.",
 };
 
 /** The SHA-256 of the terms text as the page shows it. */
@@ -80,14 +80,19 @@ export function termsBlock(e: CatalogEntry, t: LicenceTerms, w: Who, accepted: (
   return el("details", {}, el("summary", { text: `${t.licence} terms to accept` }), body);
 }
 
-/** Record the acceptance of `t` as shown on `e`'s page. */
-export async function accept(e: CatalogEntry, t: LicenceTerms): Promise<string> {
-  const r = await catalog.recordLicenceAcceptance({
+/** The fields of the `RecordLicenceAcceptance` that records `t` as shown on `e`'s page (the bridge adds the user). */
+export function acceptance(e: CatalogEntry, t: LicenceTerms): { licence: string; terms: string; artifactId: string; textSha256: string } {
+  return {
     licence: t.licence,
     terms: t.licence.startsWith("LicenseRef-") ? t.text : "",
     artifactId: e.id,
     textSha256: textSha256(t.text),
-  });
+  };
+}
+
+/** Record the acceptance of `t` as shown on `e`'s page. */
+export async function accept(e: CatalogEntry, t: LicenceTerms): Promise<string> {
+  const r = await catalog.recordLicenceAcceptance(acceptance(e, t));
   return `${r.user} accepted ${r.accepted?.licence ?? t.licence} at ${when(r.acceptedAt)}.`;
 }
 

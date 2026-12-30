@@ -140,6 +140,15 @@ fn requiring_the_recorded_policy_is_off_by_default_and_set_by_its_flag_or_variab
         let env = |k: &str| (k == ENV_PII_REQUIRE_RECORDED_POLICY).then(|| v.to_owned());
         assert_eq!(on(args_env(&grant, env).unwrap()), want, "{v}");
     }
+    // The teaching preset has no grants of its own. An explicit
+    // grant must still respect the deployment's policy requirement.
+    #[cfg(feature = "workbench")]
+    {
+        let env = |k: &str| (k == ENV_PII_REQUIRE_RECORDED_POLICY).then(|| "true".into());
+        let client =
+            "--workbench-server-tls-ca ca.pem --workbench-server-tls-cert cl.pem --workbench-server-tls-key cl.key";
+        assert!(on(args_env(&format!("--learn {grant} {client}"), env).unwrap()));
+    }
     // The flag wins over a variable that turns it off.
     let off = |k: &str| (k == ENV_PII_REQUIRE_RECORDED_POLICY).then(|| "0".to_owned());
     assert!(on(args_env(&format!("{grant} --pii-require-recorded-policy"), off).unwrap()));
