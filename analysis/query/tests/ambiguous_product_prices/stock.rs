@@ -72,6 +72,10 @@ fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
         "delivery insurance included",
         "insurance available",
         "credit at pickup",
+        "returns permitted",
+        "loan available",
+        "loan options available",
+        "loan payments accepted",
     ] {
         let text = format!("usb cable under $10 100 in stock {detail}");
         let control = format!("usb cable under $10 100 units in stock {detail}");
@@ -206,5 +210,40 @@ fn a_limit_does_not_by_itself_turn_inventory_financing_into_a_count() {
         assert_eq!(plain.filters[0].surface, "$10", "{text}");
         assert!(plan.free_text.contains("100 inventory"), "{text}");
         assert!(plain.free_text.contains("100 inventory"), "{text}");
+    }
+}
+
+#[test]
+fn store_terms_can_share_a_predicate_in_either_order() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (a, b, verb) in [
+        ("taxes", "fees", "included"),
+        ("all taxes", "delivery charges", "included"),
+        ("credit cards", "cash", "accepted"),
+        ("debit cards", "credit cards", "accepted"),
+        ("shipping", "insurance", "included"),
+        ("returns", "refunds", "permitted"),
+    ] {
+        for (first, second) in [(a, b), (b, a)] {
+            for join in ["and", "or"] {
+                for start in ["under $10 100 in stock", "usb cable under $10 100 in inventory"] {
+                    let text = format!("{start} {first} {join} {second} {verb}");
+                    let plan = query.analyze(&text).unwrap();
+                    let plain = profile.analyze(&text).unwrap();
+                    assert_eq!(&text[plan.filters[0].value_span.range()], "$10", "{text}");
+                    assert_eq!(plain.filters[0].surface, "$10", "{text}");
+                    assert!(plan.free_text.contains("100"), "{text}");
+                    assert!(plain.free_text.contains("100"), "{text}");
+                }
+            }
+        }
+    }
+    for text in ["€12 500 in inventory loans and grants available", "€12 500 in stock taxes and dividends included"]
+    {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        assert_eq!(plan.filters[0].surface, "€12 500", "{text}");
+        assert_eq!(plain.filters[0].surface, "€12 500", "{text}");
     }
 }

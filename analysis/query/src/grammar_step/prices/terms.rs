@@ -228,6 +228,7 @@ fn store_policy(mut tail: &str, listing: bool) -> bool {
             "final" if next.eq_ignore_ascii_case("sale") => Some(true),
             "pickup" | "shipping" | "delivery" | "payment" | "finance" | "financing"
                 if next.eq_ignore_ascii_case("options") => Some(true),
+            "loan" if listing && next.eq_ignore_ascii_case("options") => Some(true),
             "sale" if next.eq_ignore_ascii_case("ends") || next.eq_ignore_ascii_case("starts") => Some(true),
             "cash" | "credit" | "payment" | "card" if crate::lang_model::with_lowercase(next,
                 |n| matches!(n, "or" | "and" | "on" | "upon" | "preferred")) => Some(true),
@@ -243,17 +244,25 @@ fn store_policy(mut tail: &str, listing: bool) -> bool {
                 policy = true;
                 None
             }
-            "delivery" | "shipping" | "pickup" | "payment" | "payments" | "financing" | "insurance"
+            "delivery" | "shipping" | "pickup" | "payment" | "payments" | "financing" | "insurance" | "loan" | "loans"
             | "fee" | "fees" | "charge" | "charges" | "cost" | "costs" | "surcharge" | "surcharges" => {
                 terms = true;
                 policy |= listing;
+                None
+            }
+            // "Taxes and fees included" shares one predicate. Require
+            // another policy subject after the conjunction so a new
+            // clause cannot qualify the first one.
+            "and" | "or" if policy || terms => {
+                policy = false;
+                terms = false;
                 None
             }
             "extra" if !policy => None,
             // Accepting payments or applying fees is itself a retail cue.
             "accepted" | "apply" | "applies" => Some(policy || terms),
             "available" | "included" | "excluded" | "only" | "offered" | "optional"
-            | "welcome" | "allowed" | "required" | "waived" | "extra" | "preferred" => Some(policy),
+            | "welcome" | "allowed" | "permitted" | "required" | "waived" | "extra" | "preferred" => Some(policy),
             "is" | "are" | "not" | "may" | "might" | "will" | "can" | "sales" | "price" => None,
             // A financial compound owns its modifiers even if it ends
             // like a store policy, as in "stock market returns included".
