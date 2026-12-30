@@ -132,6 +132,8 @@ def find_stream(graph, layers):
 def unit_rows(hidden):
     """The rows and the width that `hidden` units take on the stream, no row longer than WIDTH."""
     width = next(width for width in range(min(hidden, WIDTH), 0, -1) if hidden % width == 0)
+    if width == 1 < hidden:
+        raise ValueError(f"{hidden} hidden units split into no rows of up to {WIDTH}")
     return hidden // width, width
 
 
