@@ -302,3 +302,34 @@ fn sentence_punctuation_preserves_the_cents_and_the_next_clock() {
         assert_eq!(profile.analyze(&text).unwrap().filters[0].kind, profile.analyze(duration).unwrap().filters[0].kind);
     }
 }
+
+#[test]
+fn only_a_prefix_price_can_absorb_a_mixed_number() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (pair, free) in [("1/16", "1 16 kg"), ("１/１６", "１ １６ kg"), ("١/٢", "١ ٢ kg"), ("2/３", "2 ３ kg")]
+    {
+        for price in ["$20", "A$20", "$A20"] {
+            let text = format!("{price} {pair} kg");
+            check_price(&text, price, 20.0, free);
+            assert_eq!(query.analyze(&text).unwrap().filters.len(), 1, "{text}");
+            assert_eq!(profile.analyze(&text).unwrap().filters.len(), 1, "{text}");
+        }
+    }
+    for (text, price, free) in [("20 USD 1/2 kg", "20 USD", "1 2 kg"), ("20 EUR 3/4 cm", "20 EUR", "3 4 cm")] {
+        check_price(text, price, 20.0, free);
+        assert_eq!(query.analyze(text).unwrap().filters.len(), 1, "{text}");
+        assert_eq!(profile.analyze(text).unwrap().filters.len(), 1, "{text}");
+    }
+    for tail in ["1/2 kg", "１/２ kg", "3/4 kg", "1/2 km", "1/2%"] {
+        let text = format!("20$ {tail}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters.len(), 2, "{text}");
+        assert_eq!(plain.filters.len(), 2, "{text}");
+        assert_eq!(plan.filters[1].surface, tail, "{text}");
+        assert_eq!(plain.filters[1].surface, tail, "{text}");
+        assert_eq!(plan.filters[1].payload, query.analyze(tail).unwrap().filters[0].payload, "{text}");
+        assert_eq!(plain.filters[1].kind, profile.analyze(tail).unwrap().filters[0].kind, "{text}");
+    }
+}

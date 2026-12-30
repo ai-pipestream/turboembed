@@ -72,16 +72,20 @@ pub(super) fn borrows_group(src: &str, price: Span, time: Span) -> bool {
 /// stays in free text. A decimal price cannot take a mixed fraction,
 /// so "$1,000.50 1/2 kg" keeps the weight. Durations are read separately.
 pub(super) fn ambiguous_measure(src: &str, span: Span, prices: &[super::QueryFilter]) -> bool {
-    let start = span.start as usize;
-    if !src[span.range()].trim_start_matches(|c: char| c.is_ascii_digit()).starts_with('/')
-        || !super::follows_priced_amount(src, start)
-    {
+    let measure = &src[span.range()];
+    if prices.is_empty() || !measure.trim_start_matches(crate::grammar_step::digit).starts_with('/') {
         return false;
     }
-    let end = src[..start].trim_end().len();
-    prices.iter().any(|p| {
-        p.span.end as usize == end
-            && p.surface.contains('$')
-            && matches!(&p.kind, super::FilterKind::Money(m) if m.scale <= 0)
-    })
+    let before = &src[..span.start as usize];
+    let end = before.trim_end().len();
+    // A trailing sign closes the price: "20$ 1/2 kg" has two amounts.
+    end < before.len()
+        && !turbo_grammar::engine::paragraph_break_in(&before[end..])
+        && prices.iter().any(|p| {
+            p.span.end as usize == end
+                && p.surface.contains('$')
+                && p.surface.ends_with(crate::grammar_step::digit)
+                && matches!(&p.kind, super::FilterKind::Money(m) if m.scale <= 0)
+        })
+        && written_amounts::starts_proper_fraction(measure)
 }

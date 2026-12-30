@@ -250,7 +250,9 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Op
     }
     // In "$5 3-5pm", "$5 7.4.2026" and "$5 3½ kg" the next
     // number continues past the apparent end of the clause.
-    if let Some(a) = ctx.after() {
+    if let Some(a) = ctx.after()
+        && (ctx.start..ctx.end).any(|i| ctx.is_punct(i, '$'))
+    {
         let continues = ctx.punct(a).is_some_and(|c| matches!(c, '.' | '/' | ':' | '~') || turbo_unicode::props::dash(c))
                 && ctx.joins_previous(a + 1)
                 // The period in "15 dollars 50. 3 seats left" ends a sentence.

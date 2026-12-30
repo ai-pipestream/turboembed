@@ -466,3 +466,19 @@ fn a_regional_prefix_can_take_explicit_hundredths_but_a_multiplier_cannot() {
         ("$A40bn and 2", &[("$A40bn", 40000000000.0)]),
     ]);
 }
+
+#[test]
+fn the_first_number_of_a_range_is_not_cents() {
+    let reader = GrammarAnnotator::english();
+    for (text, mark, value) in [
+        ("$5-$10 10-20", "$10", "10"),
+        ("50€-$60 and 10-20 dollars", "$60", "60"),
+        ("$60 and 10. 3 seats left", "$60 and 10", "60.1"),
+    ] {
+        let amounts = reader.find(text, ViewId::SOURCE).money;
+        let at = text.find(mark).unwrap();
+        let (i, span) = amounts.spans.iter().find(|(_, s)| s.start as usize == at).unwrap();
+        assert_eq!(&text[span.range()], mark, "{text}");
+        assert_eq!(amounts.amount(i).to_plain_string(), value, "{text}");
+    }
+}

@@ -110,11 +110,15 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// timestamps of `iso-timestamp-lowercase.txt` where it read one clock range.
 /// Parsing now builds 36 fewer exponent sign nodes per repeat in both
 /// grammars (#5122). A sign run only needs the suffixes glued to a numeral.
-/// The non-sign nodes and the selected mentions are unchanged.
+/// That change did not affect other nodes or the selected mentions.
 /// The four A$ prices per repeat add 17 en-units nodes for regional
-/// signs, currencies, amounts and multipliers (#5125).
+/// signs, currencies, amounts and multipliers (#5125). The range
+/// guard removes two false hundredths nodes per repeat. In
+/// `$10 10-20` and `$60 and 10-20 dollars` the selected prices now
+/// end at $10 and $60. The 10 that opens each range is no longer
+/// counted as cents (46725 - 2 * 7 = 46711).
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32459, 46725, 1372];
+const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32459, 46711, 1372];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]

@@ -348,6 +348,13 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
     Some(pair)
 }
 
+/// The unit grammar reads the folded digits, including mixed scripts
+/// on opposite sides of the slash. Compare the same two fields here.
+pub(in crate::extract) fn starts_proper_fraction(measure: &str) -> bool {
+    let folded = crate::grammar_step::ascii_digits(measure);
+    proper_fraction(folded.as_ref().map_or(measure, |(s, _)| s.as_str()), 0).is_some()
+}
+
 fn proper_fraction(src: &str, start: usize) -> Option<PricedFraction> {
     let bytes = src.as_bytes();
     let mut after = start;

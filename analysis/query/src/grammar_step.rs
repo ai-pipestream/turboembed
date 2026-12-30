@@ -214,7 +214,7 @@ pub(crate) fn space_group(c: char, tail: &str) -> bool {
 /// query it stands for. The grammar's lexer reads ASCII digits only.
 /// Also fold Swiss and Arabic separators between digits in a dollar
 /// price so that a word such as "minus" applies to the full amount.
-fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
+pub(crate) fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
     let twin = |c: char| if c.is_ascii() { None } else { turbo_unicode::java::digit(c) };
     let dollars = text.contains('$');
     if !text.chars().any(|c| twin(c).is_some() || dollars && price_separator(c).is_some()) {
