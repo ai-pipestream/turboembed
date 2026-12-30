@@ -6,7 +6,7 @@
 //! old event: `github.base_ref` still holds the deleted branch, so a step
 //! that reads `origin/$BASE_REF` fails with "unknown revision" and turns
 //! the required check red on a head with no fault of its own (first seen
-//! on the proto job's "whether the demo page's browser test runs"). The
+//! on the step that decides whether the page's browser tests run). The
 //! base's commit, `github.event.pull_request.base.sha`, is in the same
 //! event and outlives the branch, because the merge put it on main.
 

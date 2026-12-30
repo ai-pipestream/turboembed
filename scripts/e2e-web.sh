@@ -24,6 +24,9 @@
 # Include all-minilm-l6-v2 as in manual/chunking/single-pass-vectors.md.
 # With it the lessons are also run on those models and held to what they
 # say; without it that check is skipped.
+# TURBO_E2E_SHARD=2/3 runs the second of three parts of the test files, so
+# that CI can share them out over machines. Every file is in one part.
+# Unset, all of them run.
 # TURBO_MANUAL_MODELS_SERVER is the gRPC address of a running server that
 # has the models of manual/start/loading-models.md. Somebody has to agree
 # to the licences of some of them, which no test does, so the lessons
@@ -52,6 +55,14 @@ WORKBENCH="${TURBO_E2E_WORKBENCH:-}"
 if [[ -n "$WORKBENCH" && "$WORKBENCH" != 1 ]]; then
   echo "error: TURBO_E2E_WORKBENCH is 1 or unset, not '$WORKBENCH'" >&2
   exit 1
+fi
+SHARD=()
+if [[ -n "${TURBO_E2E_SHARD:-}" ]]; then
+  if [[ ! "$TURBO_E2E_SHARD" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+    echo "error: TURBO_E2E_SHARD is PART/PARTS such as 2/3 or unset, not '$TURBO_E2E_SHARD'" >&2
+    exit 1
+  fi
+  SHARD=(--test-shard="$TURBO_E2E_SHARD")
 fi
 
 cargo build --locked -p turbo-kserve -p turbo-kserve-demo
@@ -211,4 +222,4 @@ rm -rf "$OUT"
 TURBO_E2E_BIN="$DEBUG" TURBO_E2E_DEVICE="$DEVICE" TURBO_E2E_WORKBENCH="$WORKBENCH" \
   TURBO_E2E_INSTALL_URL="http://127.0.0.1:$INSTALL_DEMO_PORT" TURBO_E2E_INSTALL_INDEX="$WORK/install/index.json" \
   TURBO_E2E_LAYER_GRAPH="$WORK/layer-instances.graph" TURBO_E2E_RELATION_GRAPH="$WORK/entity-relations.graph" \
-  TURBO_E2E_URL="http://127.0.0.1:$DEMO_PORT" TURBO_E2E_SHOTS="$SHOTS" node --test --test-concurrency=1 "$OUT"/*.test.mjs
+  TURBO_E2E_URL="http://127.0.0.1:$DEMO_PORT" TURBO_E2E_SHOTS="$SHOTS" node --test --test-concurrency=1 ${SHARD[@]+"${SHARD[@]}"} "$OUT"/*.test.mjs

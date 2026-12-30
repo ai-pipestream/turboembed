@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 checker="$(dirname "$0")/check-ci-lanes.sh"
-lanes=(shortcuts lint proto bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
+lanes=(shortcuts lint proto pages bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
        backends-macos-retry java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda)
 # The two that run only when backends-macos never got a runner (#3104).
 second=(backends-macos-abandoned backends-macos-retry)
@@ -22,7 +22,7 @@ check() {
   local event=$1 lane=$2 result=$3 expected=$4 outputs=${5:-'{}'} also=${6:-.} actual fixture
   fixture=$(jq --arg lane "$lane" --arg result "$result" --argjson outputs "$outputs" '
     .[$lane].result = $result |
-    .changes.outputs = ({lanes:"[]", packages:"[]", ordinary:"false", features:"false", linux:"false", macos:"false", windows:"false"} + $outputs)
+    .changes.outputs = ({lanes:"[]", packages:"[]", ordinary:"false", features:"false", linux:"false", macos:"false", windows:"false", page:"false"} + $outputs)
   ' <<< "$baseline" | jq "$also")
   if bash "$checker" "$fixture" "$event" >/dev/null 2>&1; then actual=pass; else actual=fail; fi
   if [[ "$actual" != "$expected" ]]; then
@@ -37,7 +37,7 @@ for event in pull_request merge_group schedule workflow_dispatch; do
   check "$event" gate-tests cancelled fail
 done
 for lane in proto bench-throughput gate-tests; do check merge_group "$lane" skipped fail; done
-for lane in test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
+for lane in pages test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   check merge_group "$lane" skipped pass
 done
 for event in schedule workflow_dispatch; do
@@ -45,7 +45,7 @@ for event in schedule workflow_dispatch; do
     if [[ " ${second[*]} " == *" $lane "* ]]; then check "$event" "$lane" skipped pass; else check "$event" "$lane" skipped fail; fi
   done
 done
-for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
+for lane in proto pages bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   check pull_request "$lane" skipped pass
 done
 check pull_request test failure fail
@@ -57,6 +57,12 @@ check pull_request bench-throughput skipped fail '{"packages":"[\"turbo-bench\"]
 check pull_request proto skipped fail '{"lanes":"[\"proto\"]"}'
 check pull_request java-jni skipped fail '{"lanes":"[\"java\"]"}'
 check pull_request static-parity skipped fail '{"lanes":"[\"static\"]"}'
+# The page's browser tests are required where the change needs them.
+for event in pull_request merge_group; do
+  check "$event" pages skipped fail '{"page":"true"}'
+  check "$event" pages failure fail '{"page":"true"}'
+  check "$event" pages success pass '{"page":"true"}'
+done
 # Windows lanes are hourly only: a pull request or the queue never requires
 # them, even when the change selects Windows.
 for event in pull_request merge_group; do check "$event" windows-cuda skipped pass '{"windows":"true"}'; done
@@ -74,7 +80,7 @@ for flag in true false; do
 done
 for event in schedule workflow_dispatch; do check "$event" backends-macos skipped fail '{"macos":"true"}'; done
 for event in merge_group pull_request schedule workflow_dispatch; do
-  for os in linux macos windows; do
+  for os in linux macos windows page; do
     check "$event" lint success fail "$(jq -cn --arg os "$os" '{($os):null}')"
     check "$event" lint success fail "$(jq -cn --arg os "$os" '{($os):"invalid"}')"
   done
@@ -374,9 +380,9 @@ tree='-p turbo-bench -p turbo-pins --test tree'
 job_body lint | grep -F 'scripts/test-in-scratch.sh' | grep -F -- "$tree" >/dev/null
 job_body lint | grep -F 'rmdir "$TEST_SCRATCH"' >/dev/null
 
-# proto and backends-linux go to TURBO_CI_LINUX_FULL off pull requests, and
+# proto, pages and backends-linux go to TURBO_CI_LINUX_FULL off pull requests, and
 # that image's CUDA toolkit is the one backends-linux builds against.
-for job in proto backends-linux; do
+for job in proto pages backends-linux; do
   if [[ $(job_runner "$job") != "\${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX_FULL && fromJSON(vars.TURBO_CI_LINUX_FULL) || 'ubuntu-24.04' }}" ]]; then
     echo "$job must run on TURBO_CI_LINUX_FULL in the queue and the hourly run only; ci.yml has: $(job_runner "$job")" >&2
     exit 1

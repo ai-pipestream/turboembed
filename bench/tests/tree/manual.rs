@@ -174,8 +174,8 @@ fn a_run_block_without_its_program_fails() {
 /// What a lesson says is checked in a browser on the model the lesson
 /// names (`demo/web/e2e/learn*.test.ts`), and that check skips where no
 /// folder of real bundles is named. A skip nobody notices would pass for
-/// ever, so the workflow makes the bundles and names the folder in both
-/// browser runs, and a change to a lesson starts those runs.
+/// ever, so the workflow makes the bundles and names the folder in every
+/// browser run, and a change to a lesson starts those runs.
 #[test]
 fn the_browser_runs_check_the_lessons_on_their_real_models() {
     const VARIABLE: &str = "TURBO_E2E_LESSON_BUNDLES";
@@ -248,13 +248,17 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
     let workflow = read(".github/workflows/ci.yml");
     let steps: Vec<&str> = workflow.split("\n      - ").collect();
     let runs: Vec<&&str> = steps.iter().filter(|step| step.contains("bash scripts/e2e-web.sh")).collect();
-    assert_eq!(runs.len(), 2, "ci.yml runs the browser tests with a demo and with the server's own workbench");
-    for run in &runs {
-        assert!(
-            run.contains(&format!("{VARIABLE}=\"$PWD/.lessons/bundles\"")),
-            "a browser run names no bundles:\n{run}"
-        );
-    }
+    let [run] = runs[..] else { panic!("ci.yml starts the browser tests in {} steps, not in one", runs.len()) };
+    assert!(run.contains(&format!("{VARIABLE}=\"$PWD/.lessons/bundles\"")), "the browser run names no bundles:\n{run}");
+    // That step runs with a demo and with the server's own workbench, and each round's parts are all there.
+    let job = &workflow[workflow.find("\n  pages:\n").expect("the pages job")..];
+    let job = &job[..job.find(run).expect("the pages job starts the browser tests")];
+    assert!(job.contains("page: [demo, workbench]\n"), "a round of the browser tests is missing:\n{job}");
+    assert!(run.contains("TURBO_E2E_WORKBENCH: ${{ matrix.page == 'workbench' && '1' || '' }}\n"), "{run}");
+    let shards = job.split("shard: [").nth(1).and_then(|s| s.split(']').next()).expect("the parts of a round");
+    let shards: Vec<usize> = shards.split(',').map(|n| n.trim().parse().expect("a part's number")).collect();
+    assert_eq!(shards, (1..=shards.len()).collect::<Vec<_>>(), "a part of a round is missing");
+    assert!(run.contains(&format!("TURBO_E2E_SHARD: ${{{{ matrix.shard }}}}/{}\n", shards.len())), "{run}");
     // Every model a lesson's check starts is made before the runs, from its pinned recipe.
     let made = workflow.find("-p turbo-bundle -- make minishlab/").expect("ci.yml makes the lessons' bundles");
     assert!(
@@ -282,9 +286,10 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
         assert!(workspace().join(recipe).is_file(), "{name} has no recipe");
     }
     // A lesson, the renderer or a recipe that changes starts the browser run.
-    let trigger =
-        workflow.lines().find(|line| line.contains("grep -qE") && line.contains("scripts/(e2e-web|build-web)"));
-    let trigger = trigger.expect("the step that decides whether the browser tests run");
+    assert!(workflow.contains("run: scripts/page-tests-needed.sh "), "ci.yml asks whether the browser tests run");
+    let needed = read("scripts/page-tests-needed.sh");
+    let trigger = needed.lines().find(|line| line.starts_with("paths='"));
+    let trigger = trigger.expect("the paths that start the browser tests");
     // The run blocks' programs are run there too, so their crate starts it as well.
     for path in ["manual/", "turbo-manual/", "turbo-web/", "examples/manual/"] {
         assert!(

@@ -1287,16 +1287,18 @@ Two things still start a demo there, because only a demo can do them:
 the test that opens a page under a stopped server, and a second page
 with other settings on one server (`addDemo`).
 
-CI runs it both ways in the `proto` job (.github/workflows/ci.yml), after the
-steps that check the generated code and the bundle. On a pull request
+CI runs it both ways in the `pages` job (.github/workflows/ci.yml). Each
+way is shared out over three machines by test file, since both take over
+90 minutes on one: `TURBO_E2E_SHARD=2/3` runs the second of three parts.
+On a pull request
 and in the merge queue it runs when `demo/`, `turbo-web/`, `server/`,
 the manual (`manual/`, `turbo-manual/`, `examples/manual/`), the two
 test bundles, the recipes of the lessons' models (potion-base-8M and
 potion-multilingual-128M), `scripts/lesson-widths.sh` for
 snowflake-arctic-embed-m-v1.5, `scripts/lesson-pooled.sh` and the recipe for
 all-minilm-l6-v2, `scripts/e2e-web.sh`,
-`scripts/build-web.sh` or the workflow changed; the hourly run always
-runs it.
+`scripts/build-web.sh`, `scripts/page-tests-needed.sh` (which decides
+this) or the workflow changed; the hourly run always runs it.
 
 ## Entity voting and relationships
 

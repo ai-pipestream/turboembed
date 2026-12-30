@@ -46,8 +46,8 @@ if [[ $named != '[]' ]]; then
     fi
   done
 fi
-if ! jq -e '.changes.outputs | all([.linux, .macos, .windows][]; . == "true" or . == "false")' <<< "$results" >/dev/null; then
-  echo "Missing or invalid backend selection" >&2
+if ! jq -e '.changes.outputs | all([.linux, .macos, .windows, .page][]; . == "true" or . == "false")' <<< "$results" >/dev/null; then
+  echo "Missing or invalid backend or page selection" >&2
   exit 1
 fi
 case "$event" in
@@ -56,8 +56,9 @@ case "$event" in
     # backends-macos is an eval lane on the hourly run only: it never gates
     # the queue or a pull request.
     if [[ $(change_output linux) == true ]]; then required+=(backends-linux); fi
+    if [[ $(change_output page) == true ]]; then required+=(pages); fi
     ;;
-  schedule | workflow_dispatch) required+=(proto bench-throughput gate-tests test fuzz features java-jni parity static-parity
+  schedule | workflow_dispatch) required+=(proto pages bench-throughput gate-tests test fuzz features java-jni parity static-parity
                        windows-lint windows-test windows-fuzz windows-core backends-linux backends-macos windows-cuda) ;;
   pull_request)
     # A missing or malformed plan must fail even when all dependent jobs skip.
@@ -75,6 +76,7 @@ case "$event" in
     if selected packages turbo-fuzz; then required+=(fuzz); fi
     if selected packages turbo-bench; then required+=(bench-throughput); fi
     if selected lanes proto; then required+=(proto); fi
+    if [[ $(change_output page) == true ]]; then required+=(pages); fi
     if selected lanes java; then required+=(java-jni); fi
     if selected lanes static; then required+=(static-parity); fi
     if selected lanes backend-linux; then required+=(backends-linux); fi
