@@ -40,6 +40,7 @@ pub(super) fn base_vectors(
     model: &api::ModelRef<'_>,
     info: &turbo::turbo_model_info,
     texts: &[QualityText],
+    check: &dyn Fn() -> Result<()>,
 ) -> Result<Vec<Vec<f64>>> {
     let d = info.dim as usize;
     let session = model.session(info.max_batch, info.max_seq)?;
@@ -47,6 +48,7 @@ pub(super) fn base_vectors(
     let mut out = Vec::with_capacity(texts.len());
     let mut buf = vec![0f32; info.max_batch as usize * d];
     for chunk in texts.chunks(info.max_batch as usize) {
+        check()?;
         let t: Vec<&str> = chunk.iter().map(|q| q.text.as_str()).collect();
         session.texts(&t, &o, &mut buf[..t.len() * d])?;
         out.extend(buf[..t.len() * d].chunks_exact(d).map(|v| v.iter().map(|&x| x as f64).collect()));

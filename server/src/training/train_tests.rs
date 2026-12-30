@@ -125,12 +125,11 @@ fn a_vocabulary_that_breaks_the_format_is_refused() {
     }
 }
 
-/// What a training is prepared in: the tiny BERT loaded on the CPU as the
-/// teacher, and a vocabulary store, under `dir`.
-fn job(dir: &Path) -> Job {
+/// Tiny BERT on the CPU, with multiple batches of vocabulary entries.
+fn teacher_config() -> ModelConfig {
     let rt = Runtime::create().unwrap();
     let cpu = (0..16).find(|&i| rt.device_info(i).map(|d| d.kind == TURBO_DEVICE_CPU).unwrap_or(false)).expect("a CPU");
-    let teacher = ModelConfig {
+    ModelConfig {
         bundle: Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata").join(TEACHER).to_str().unwrap().into(),
         name: None,
         device: Device::Index(cpu),
@@ -138,8 +137,11 @@ fn job(dir: &Path) -> Job {
         max_batch: 0,
         max_seq: 0,
         sessions: 1,
-    };
-    let state = State::new(vec![TEACHER.into()], vec![teacher]);
+    }
+}
+
+fn job(dir: &Path) -> Job {
+    let state = State::new(vec![TEACHER.into()], vec![teacher_config()]);
     state.load().unwrap();
     Job {
         state: Arc::new(state),
@@ -246,4 +248,135 @@ fn a_stored_vocabulary_with_a_bad_row_after_good_ones_plans_nothing() {
     assert_eq!(e.metadata().get("turbo-field").unwrap(), "7", "vocabulary_artifact_id is field 7");
     assert!(e.message().contains("line 4: tf \"x\" is not a whole number"), "{e:?}");
     assert!(!job.dir.exists(), "planning starts no training");
+}
+
+/// Stop at the second poll, before the second batch of the tiny teacher.
+/// No embedding progress is due until batch 64. A check only after staging
+/// instead sees the complete table and the quality scores here.
+struct Held {
+    tx: super::Tx,
+    polls: std::cell::Cell<usize>,
+    paused: tokio::sync::mpsc::Sender<()>,
+    resume: std::sync::mpsc::Receiver<()>,
+}
+
+impl super::Watch for Held {
+    fn step(&self, state: &State, p: super::TrainStaticModelProgress) {
+        self.tx.step(state, p);
+    }
+
+    fn gone(&self) -> bool {
+        self.polls.set(self.polls.get() + 1);
+        if self.polls.get() == 2 {
+            self.paused.blocking_send(()).unwrap();
+            self.resume.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+        }
+        self.tx.is_closed()
+    }
+}
+
+async fn interrupt(dir: &Path, stop: impl AsyncFnOnce(crate::Server) -> Option<crate::Server>) {
+    use super::{TrainStage, Update};
+    use tokio::sync::mpsc;
+    let server = crate::Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![teacher_config()],
+        crate::config::DEFAULT_MAX_MESSAGE_BYTES,
+        crate::Serve::default(),
+    )
+    .await
+    .unwrap();
+    server.load().await.unwrap();
+    let job =
+        Job { state: server.state.clone(), dir: dir.join("training"), vocabulary: None, publishing: Arc::default() };
+    let plan = plan(&job, request("interrupted", &[]), None).unwrap();
+    let staging = super::staging(&job.dir, &plan.name);
+    let (tx, mut progress) = mpsc::channel(32);
+    let (paused, mut at_batch) = mpsc::channel(1);
+    let (resume, wait) = std::sync::mpsc::channel();
+    let worker = tokio::task::spawn_blocking(move || {
+        let held = Held { tx, polls: 0.into(), paused, resume: wait };
+        let result = super::run(&job, &plan, &staging, &held);
+        (result, held.polls.get())
+    });
+    at_batch.recv().await.expect("teacher stopped at batch boundary");
+    let first = progress.try_recv().unwrap().unwrap().update.unwrap();
+    assert!(matches!(first, Update::Progress(p) if p.stage == TrainStage::Kept as i32 && p.completed_items > 64));
+    assert!(progress.is_empty(), "a training step finished before cancellation");
+    let live = stop(server).await;
+    if let Some(server) = &live {
+        progress.close();
+        assert!(!server.state.is_stopping());
+    }
+    resume.send(()).unwrap();
+    let (result, polls) = worker.await.unwrap();
+    assert!(result.unwrap_err().message().contains("cancel"), "training was not cancelled");
+    assert_eq!(polls, 2, "the next batch ran");
+    if let Some(server) = live {
+        server.stop().await;
+    }
+    assert_eq!(std::fs::read_dir(dir.join("training")).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn disconnect_between_teacher_batches() {
+    let dir = scratch("disconnect");
+    interrupt(&dir, async |server| Some(server)).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sigterm_between_teacher_batches() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::signal::unix::{SignalKind, signal};
+    use tokio::time::{Duration, timeout};
+    const CHILD: &str = "TURBO_TEST_SIGTERM_DISTILL";
+    if let Some(dir) = std::env::var_os(CHILD) {
+        let mut term = signal(SignalKind::terminate()).unwrap();
+        interrupt(Path::new(&dir), async |server| {
+            println!("teacher paused");
+            timeout(Duration::from_secs(30), term.recv()).await.unwrap().unwrap();
+            assert!(server.stop_within(crate::STOP_GRACE).await);
+            None
+        })
+        .await;
+        return;
+    }
+    // Deliver the real signal only to an isolated test process. Start the
+    // grace clock after the first batch so loading speed cannot affect it.
+    let dir = scratch("sigterm");
+    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "training::train::tests::sigterm_between_teacher_batches", "--nocapture"])
+        .env(CHILD, dir.path())
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
+    loop {
+        let line = timeout(Duration::from_secs(60), out.next_line()).await.unwrap().unwrap().expect("teacher ready");
+        if line.contains("teacher paused") {
+            break;
+        }
+    }
+    let sent = std::process::Command::new("kill").args(["-TERM", &child.id().unwrap().to_string()]).status().unwrap();
+    assert!(sent.success());
+    assert!(timeout(crate::STOP_GRACE, child.wait()).await.expect("server exceeded grace").unwrap().success());
+    assert_eq!(std::fs::read_dir(dir.join("training")).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_full_progress_channel_releases_the_worker_on_shutdown() {
+    let dir = scratch("stalled");
+    let state = job(&dir).state;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    tx.send(1).await.unwrap();
+    let worker = {
+        let state = state.clone();
+        tokio::task::spawn_blocking(move || super::send_progress(&state, &tx, 2))
+    };
+    state.shutdown();
+    tokio::time::timeout(crate::STOP_GRACE, worker).await.unwrap().unwrap();
+    assert_eq!(rx.recv().await, Some(1));
+    assert_eq!(rx.recv().await, None);
 }
