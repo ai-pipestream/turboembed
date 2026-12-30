@@ -1,0 +1,9 @@
+model none (value rules)
+device CPU
+request-response-sha256 577197fe2a82ce17a2c59a6b2d6f30d5fe52de9a2bfa44f1b868a32b1e294b78 6b289a331518e1bc7a525d64afa2bb2ac78edd97316f45ef727c5d255dd6682d
+server 49a646e183102dcfefad347d91e992de7168bcfb
+block values
+text London, 2 October 1872. Mr. Phileas Fogg has bet £20,000 that he will go round the world and be back in 80 days.
+text He left tonight at 8.45 p.m. with one bag and 20,000 pounds in bank notes.
+text The steamer Mongolia, of 2,800 tons, has 138 hr for the 1,310 mi from Suez to Aden and is due at Bombay on 22 October.
+text A reward of £2,000 and 5% of the sum is offered for the thief who took £55,000 from the Bank of England.

@@ -43,6 +43,22 @@ pub enum Found<'a> {
     Recipe(&'a str, &'a str),
 }
 
+#[cfg(feature = "workbench")]
+impl Found<'_> {
+    /// The teaching preset admits no model on the strength of a
+    /// previous acceptance. Use the same terms as the startup resolver.
+    pub(crate) fn needs_no_acceptance(&self) -> Result<bool, String> {
+        match self {
+            Found::Bundle(a) => Ok(a.licences_to_accept(Policy::default()).is_empty()),
+            Found::Recipe(id, json) => {
+                let recipe = turbo_bundle::recipe::Recipe::parse(id, json.as_bytes())?;
+                let (_, needed, unrecorded) = recipe::terms(&recipe)?;
+                Ok(needed.is_empty() && unrecorded.is_none())
+            }
+        }
+    }
+}
+
 /// Resolves model ids to bundle directories.
 pub struct ById<'a> {
     pub catalog: &'a Catalog,

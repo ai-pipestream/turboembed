@@ -389,6 +389,21 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
   descending `max_score` then ascending `doc_id`, with each document's
   `HeatSegment`s sorted by ascending span start.
 
+### Reading the score of a join
+
+For a query consisting only of a `JoinClause` at the root of `query_ast`,
+without reranking, `SearchHit.attribution.join_contributions` records
+what each matching child added, keyed by its position starting at zero.
+A nested join or a boosted child gets one entry. Score fusion adds the
+child's score and reciprocal-rank fusion adds `1 / (k + rank)`, counting
+from rank one. Add in child order and round to float32 to compare with
+the hit score. An unmatched child has no entry. An empty map means
+the breakdown is unavailable, including on older servers.
+
+`signal_scores` sums the scores of matched spans by source. A term
+clause can give its whole score to each matching span. Those totals
+can exceed the hit score even before fusion.
+
 ## Aliases
 
 Aliases map logical names to concrete index names in the registry.

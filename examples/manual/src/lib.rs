@@ -6,6 +6,14 @@
 //! line of the block, so the command a lesson shows under a block sends
 //! what the block sends. `--server URL` names the server.
 
+pub mod book;
+pub mod checkdigits;
+pub mod copies;
+pub mod lines;
+pub mod pii;
+pub mod samples;
+pub mod trees;
+
 use std::error::Error;
 
 use turbo_client::proto::result::CapabilitiesRequest;
@@ -63,6 +71,17 @@ impl Settings {
     /// Every value of `key`, in order.
     pub fn all(&self, key: &str) -> Vec<&str> {
         self.pairs.iter().filter(|(k, _)| k == key).map(|(_, value)| value.as_str()).collect()
+    }
+
+    /// The value of `key` when it is a whole number of at least 1, or
+    /// none when the block does not give it. `what` says what the number
+    /// is, for the refusal.
+    pub fn whole(&self, key: &str, what: &str) -> Result<Option<u32>, String> {
+        let Some(value) = self.one(key) else { return Ok(None) };
+        match value.trim().parse::<u32>() {
+            Ok(n) if n >= 1 => Ok(Some(n)),
+            _ => Err(format!("--{key} `{value}` is not a whole number of at least 1: it is {what}")),
+        }
     }
 
     /// Refuses a setting that is not one of `keys`, the block's settings
@@ -132,9 +151,37 @@ pub async fn first_served(server: &str, task: &str) -> Result<String, Box<dyn Er
     Ok(model.ok_or_else(|| format!("the server at {server} serves no {task} model"))?.name)
 }
 
+/// Check the rows of a decoded embedding matrix before comparing angles.
+/// With a query first, the other rows are numbered from sentence 1.
+pub fn require_directions(numbers: &[f32], width: usize, query_first: bool) -> Result<(), String> {
+    if width == 0 {
+        return Err("the model returned no dimensions".into());
+    }
+    if let Some(i) = numbers.chunks(width).position(|row| row.iter().all(|x| *x == 0.0)) {
+        let which = match (query_first, i) {
+            (true, 0) => "the query".to_owned(),
+            (true, _) => format!("sentence {i}"),
+            _ => format!("sentence {}", i + 1),
+        };
+        return Err(format!(
+            "the model returned a zero vector for {which}. Its cosine is undefined. Edit that text or try another model."
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuse_a_zero_vector_before_comparing_directions() {
+        let rows = [1., 0., 0., -0., -1., 0.];
+        assert!(require_directions(&rows, 2, true).unwrap_err().contains("sentence 1"));
+        assert!(require_directions(&rows, 2, false).unwrap_err().contains("sentence 2"));
+        assert!(require_directions(&rows[2..], 2, true).unwrap_err().contains("the query"));
+        assert!(require_directions(&[1., 0., 0., 1.], 2, true).is_ok());
+    }
 
     fn parsed(args: &[&str]) -> Result<Settings, String> {
         Settings::parse(args.iter().map(|arg| (*arg).to_owned()))
@@ -189,6 +236,16 @@ mod tests {
         assert_eq!(parsed(&["--text", "a", "--modle", "m"]).unwrap().only(&block), Err(format!("--modle {said}")));
         assert_eq!(parsed(&["--texts", "a"]).unwrap().only(&block), Err(format!("--texts {said}")));
         assert_eq!(parsed(&["--Text", "a"]).unwrap().only(&block), Err(format!("--Text {said}")));
+    }
+
+    #[test]
+    fn a_whole_number_is_read_and_anything_else_is_refused_by_name() {
+        let s = parsed(&["--candidates", "40", "--calibrate", "0", "--stop-after", "two"]).unwrap();
+        assert_eq!(s.whole("candidates", "how many"), Ok(Some(40)));
+        assert_eq!(s.whole("deadline-ms", "how long"), Ok(None));
+        let said = "is not a whole number of at least 1: it is how many";
+        assert_eq!(s.whole("calibrate", "how many"), Err(format!("--calibrate `0` {said}")));
+        assert_eq!(s.whole("stop-after", "how many"), Err(format!("--stop-after `two` {said}")));
     }
 
     #[test]

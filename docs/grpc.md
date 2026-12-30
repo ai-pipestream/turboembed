@@ -102,6 +102,7 @@ itself.
 | `--admin-bearer-token-file PATH` | File holding an admin bearer token authorizing both read/inference and state-mutating admin RPCs (trimmed); repeat for multiple files. | Off. |
 | `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)), plus plain-text HTTP probes on `GET /livez` and `GET /readyz`. | Off. |
 | `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)), plus unauthenticated `GET /livez` and `GET /readyz` probes. | Off. |
+| `--learn` | Start the [local lessons](demo.md#the-learn-area) with Potion on CPU, admin writes, a private scratch folder and a workbench. All listeners must use loopback. Requires the workbench build and the HTTP catalog for the default model. | Off. |
 | `--workbench-listen ADDR:PORT` | Serve the workbench page on this address, a port of its own, in plain HTTP: the page and the Connect bridge of `turbo-kserve-demo`, run in this process and calling this server's gRPC listener as any client does ([demo.md](demo.md), In the server). On a loopback address it answers only when the request's Host header is `localhost` or a loopback address ([demo.md](demo.md), The gate). Not in a build without the `workbench` feature. | Off: no second port, no page. |
 | `--workbench-allow METHOD` | Also forward this method that changes the server from the workbench, `/<package>.<Service>/<Method>`; repeat for more. Needs `--workbench-listen`. | The reads only. |
 | `--workbench-token-file PATH` | File holding the bearer token every call to the workbench must carry (trimmed); required when the workbench listens off loopback and forwards a write. Needs `--workbench-listen`. | `TURBO_KSERVE_WORKBENCH_TOKEN`, else no token. |
@@ -142,6 +143,7 @@ itself.
 | `--sink-typed-view N` | The view the typed projection is in, 0 to 65535. Needs `--sink-typed-offsets`. | 0, the source view. |
 | `--sink-pii-output LIST` | What forwarded sink items about documents with PII findings carry: `none`, or a comma-separated list of `rewritten-text`, `full-text` and `detail`, within `--pii-output-allow`. Value forms are refused: values leave only through `InspectDocumentGraph` (docs/grpc-sink.md). Needs `--sink-endpoint`. | Findings only; every value withheld. |
 | `--pii-output-allow LIST` | The PII output options any request may ask for: `none`, or a comma-separated list of `rewritten-text`, `full-text`, `detail`, `token`, `ciphertext` and `clear` (docs/grpc-analysis.md). | The three text options, no value form. |
+| `--exchange-rates PATH` | The history of euro reference rates as the European Central Bank publishes it (`eurofxref-hist.csv`), for `turbo-numeric:converted-money` (docs/grpc-analysis.md, The country of a document and its money). Read once at start. | None: that step fails, and the others run. |
 | `--pii-policy PATH` | A named redaction policy, one binary `RedactionPolicy` message; repeat for more (docs/grpc-analysis.md). | None. |
 | `--pii-grant FINGERPRINT:FORMS:KINDS` | Grant the client certificate with that SHA-256 fingerprint the PII value forms in `FORMS` for the kinds in `KINDS`; repeat for more (docs/grpc-analysis.md, PII value release). | No value is released. |
 | `--pii-token-key ID:VERSION:PATH` | A key PII tokens are made under; repeat for more. `--pii-token-key-active ID:VERSION` picks the one tokens are issued under. Needs `--pii-grant`. | None. |
@@ -280,6 +282,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_ADMIN` | `--admin` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC` | `--search-snapshot-sync` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_VOCABULARY_DIR` | `--vocabulary-dir` |
+| `TURBO_KSERVE_EXCHANGE_RATES` | `--exchange-rates` |
 | `TURBO_KSERVE_SINK_ENDPOINT` | `--sink-endpoint` |
 | `TURBO_KSERVE_SINK_QUEUE_ITEMS` | `--sink-queue-items` |
 | `TURBO_KSERVE_SINK_QUEUE_BYTES` | `--sink-queue-bytes` |
@@ -671,6 +674,8 @@ a lone call may lose. Each call's wait, the delay
 included, is in `turbo_kserve_model_queue_wait_seconds`; the calls joined
 per batch are in `turbo_kserve_model_batch_requests` and the rows per
 forward pass in `turbo_kserve_batch_size` ([metrics.md](metrics.md)).
+
+### Deadlines
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
 `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `CreateIndex`, `Reindex`)

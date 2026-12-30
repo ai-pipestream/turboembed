@@ -1,0 +1,8 @@
+model none (text rules)
+device CPU
+request-response-sha256 307b1c1a5fde73381cb86e79a155747630d6cdd728756666cac8b7bad00a1009 6723dc18a9f4f4b3c5a58064c30c7cc236112d4ae37a0d86485ee7590230380d 6c01437e3787b33ab35ba8001686873733bfe4b4640e13d427227855010dd33a
+server 015f2ca6a06b42667be3da1f39640eb40eef2445
+block stems
+text Phileas Fogg bet that he could travel around the world in eighty days. No traveller had ever travelled so fast. In London people were betting on him, and every day the papers counted the days of his journey.
+query travels
+language en

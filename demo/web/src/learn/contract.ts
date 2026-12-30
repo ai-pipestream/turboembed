@@ -37,6 +37,8 @@ export type Source = { kind: "live" } | { kind: "recorded"; bytes(block: string)
 /** What a figure or a recipe may read. */
 export interface Context {
   clients: Clients;
+  /** Workbench bridge for client streams on a live page. */
+  put?: typeof import("../upload.js").put;
   /** What the server serves (`Capabilities`); null when it did not answer. */
   served: CapabilitiesResponse | null;
   /** The writes the bridge forwards (`Describe`); null when it did not say. */
@@ -44,6 +46,14 @@ export interface Context {
   /** Aborted when the reader presses Stop or leaves the page. */
   signal: AbortSignal;
   source: Source;
+  /** A live recipe has taken control and may already have sent a request. */
+  started?: boolean;
+  /** Generated for this block's next or most recent run, also shown in its call panel. */
+  resourceName?: string;
+  /** A state change the reader should check even after Stop or an edit. */
+  unconfirmed?: (message: string) => void;
+  /** ModelInfer traffic for this live Run only. Other calls, such as metadata, are separate. */
+  inference?: { attempts: number; retries: number; completed: number };
 }
 
 /** A `turbo figure NAME` block: draws into `box` from its settings. */
@@ -55,23 +65,51 @@ export type Figure = (box: HTMLElement, settings: Settings, ctx: Context) => voi
  * lines of text, which the reader may replace with theirs.
  */
 export type Pick =
-  | { kind: "choice"; key: string; label: string; options: { value: string; label: string }[] }
-  | { kind: "lines"; key: string; label: string; values: string[] };
+  /** `now` is the option chosen at first: the first one when it is left out. */
+  | { kind: "choice"; key: string; label: string; options: { value: string; label: string }[]; now?: string; onChoice?: (value: string) => void }
+  /** A box with a value on each line. With `whole` it is one text, sent just as it stands, for a recipe that reads the escapes of its lines. */
+  | { kind: "lines"; key: string; label: string; values: string[]; whole?: boolean; lessonSource?: boolean }
+  /** One line of the reader's own, such as a query or a date; an `optional` one may be left empty for a run. */
+  | { kind: "line"; key: string; label: string; value: string; optional?: boolean };
 
 /** A `turbo run NAME` block: one gRPC call and how its answer is drawn. */
 export interface Recipe<In extends Message = Message, Out extends Message = Message> {
   /** The method the block calls. */
   method: DescMethod;
+  /** Set to true to put Run before the inputs at every screen width. */
+  lead?: boolean;
   /** Why the block cannot run against this server, or "" when it can. */
   off(settings: Settings, ctx: Context): string;
   /** What the reader may change; a choice with one option is not shown. */
   picks(settings: Settings, ctx: Context): Pick[];
   /** The request the settings make: what is sent, and what "Show the call" lists. */
+  freshName?: () => string;
   request(settings: Settings, ctx: Context): In;
   /** The one call. */
   call(request: In, ctx: Context): Promise<Out>;
+  /** For a block that makes many calls: how many a successful run made. Its time is then theirs together, and not one round trip. */
+  calls?(request: In): number;
   /** Draws `answer` into `box`. */
   draw(box: HTMLElement, answer: Out, request: In, ctx: Context): void;
+  /**
+   * Loads what the block's choices and its request are made of when
+   * that is not in its settings, such as a sample text the block names:
+   * awaited once before the block is brought up, and again before each
+   * run and each look at the call, with the settings as they are then.
+   * A load that fails before a run is that run's failure, with nothing sent.
+   */
+  ready?(settings: Settings, ctx: Context): Promise<void>;
+  /**
+   * For a block whose lesson is the call itself as it runs: makes the
+   * live call, draws into `box` while its messages arrive, and resolves
+   * with one line for the block's status once the call is over, by its
+   * own end, by `ctx.signal` or by an end the block's settings ask
+   * for, which is why it is given them: a deadline or a cancel is no
+   * field of the request. It rejects when the call fails in a way the
+   * block does not show. Used in place of `call` and `draw`, which
+   * still serve a recorded answer.
+   */
+  watch?(box: HTMLElement, request: In, settings: Settings, ctx: Context): Promise<string>;
   /** Where the workbench takes the block further, for a block a tab can take. */
   tab?(settings: Settings, ctx: Context): Handover;
 }
@@ -96,6 +134,26 @@ export function recipe<In extends Message, Out extends Message>(r: Recipe<In, Ou
 /** A reader's box of text as a setting's values: one per line, blank lines left out. */
 export function linesOf(text: string): string[] {
   return text.split("\n").map((line) => line.trim()).filter(Boolean);
+}
+
+/**
+ * A reader's box as the lines of one text, just as they stand: joined by
+ * line breaks, with their escapes read, they are what is in the box. The
+ * spaces at the ends of a line belong to it, and a blank line, which no
+ * setting of a program can be, goes with the line before it as the
+ * escape of its line break.
+ */
+export function textLines(text: string): string[] {
+  const out: string[] = [];
+  let blank = "";
+  for (const line of text.split("\n")) {
+    if (line.trim()) {
+      out.push(blank + line);
+      blank = "";
+    } else if (out.length) out[out.length - 1] += `\\u{A}${line}`;
+    else blank += `${line}\\u{A}`;
+  }
+  return out;
 }
 
 /** `/<package>.<Service>/<Method>`, as the bridge and the server name a method. */

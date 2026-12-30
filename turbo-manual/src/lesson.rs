@@ -3,7 +3,7 @@
 use crate::block::{self, Context, Excerpt, Heading};
 use crate::header::{self, Need};
 use crate::links::{self, Options, Target};
-use crate::live::{LiveBlock, Registry};
+use crate::live::{BlockKind, LiveBlock, Registry};
 use crate::problem::Fault;
 
 /// A rendered lesson.
@@ -35,8 +35,9 @@ pub struct Lesson {
 /// manual folder. Every fault found is returned.
 pub(crate) fn render(path: &str, text: &str, registry: &Registry, options: &Options) -> Result<Lesson, Vec<Fault>> {
     let header = header::parse(text)?;
+    let options = &options.for_lesson(path);
     let context = Context { path, options, registry, lines_before: header.lines };
-    let (rendered, mut faults) = block::render(&text[header.body..], &context);
+    let (mut rendered, mut faults) = block::render(&text[header.body..], &context);
     let first = header.lines + 1;
     let titles: Vec<&Heading> = rendered.headings.iter().filter(|h| h.level == 1).collect();
     match titles.as_slice() {
@@ -59,6 +60,13 @@ pub(crate) fn render(path: &str, text: &str, registry: &Registry, options: &Opti
     if !faults.is_empty() {
         faults.sort_by_key(|fault| fault.line);
         return Err(faults);
+    }
+    // Let the blocks exercise inspect the very Markdown it was rendered from,
+    // including in an exported manual. Keep the source inert, even inside a fence.
+    if rendered.blocks.iter().any(|b| b.kind == BlockKind::Run && b.name == "blocks") {
+        rendered.html.push_str(r#"<template class="lesson-markdown">"#);
+        crate::problem::escape(text.trim_end_matches('\n'), &mut rendered.html);
+        rendered.html.push_str("</template>");
     }
     Ok(Lesson {
         path: path.to_owned(),
