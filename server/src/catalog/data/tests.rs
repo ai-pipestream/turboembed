@@ -211,25 +211,23 @@ fn a_record_deleted_while_held_on_windows_leaves_its_name_free() {
         let a = data.acceptances().unwrap();
         assert!(a.has(&bob, &r) && !a.has(&alice, &r));
         data.record(&alice, &r, &Shown::default()).unwrap();
-        // Try the pending name once, as under a pid that came round again.
-        // Rewinding the shared counter here could repeat a name in another test.
-        let mut first = true;
-        let removed = remove_by_rename_with(
-            &path,
-            |candidate| {
-                if std::mem::take(&mut first) {
-                    let err = create_new(&tombstone).unwrap_err();
-                    assert!(is_delete_pending(&err), "{err}");
-                    return Err(err);
-                }
-                create_new(candidate)
-            },
-            is_delete_pending,
-            |from, to| fs::rename(from, to),
-            |p| fs::remove_file(p),
-        );
-        assert!(removed.unwrap());
-        assert!(!first);
+        // The next reservation asks for the pending name itself, as under a
+        // pid that came round again: refused, not AlreadyExists, and passed over.
+        let mut asked = 0;
+        let create = |p: &Path| {
+            asked += 1;
+            if asked > 1 {
+                return create_new(p);
+            }
+            let e = create_new(&tombstone).unwrap_err();
+            assert!(is_delete_pending(&e), "the create meets the pending delete: {e}");
+            Err(e)
+        };
+        let rename = |from: &Path, to: &Path| fs::rename(from, to);
+        assert!(remove_by_rename_with(&path, create, is_delete_pending, rename, |p| fs::remove_file(p)).unwrap());
+        assert!(asked > 1, "the pending name was passed over");
+        assert!(record(&path, &key).unwrap().is_none());
+        // The name is free: a new record goes in, and its revoke works too.
         data.record(&alice, &r, &Shown::default()).unwrap();
         assert!(data.revoke(&alice, &r).unwrap());
         drop(held);

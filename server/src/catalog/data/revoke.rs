@@ -11,8 +11,6 @@ use turbo_zoo::ZooError;
 
 use super::{PENDING_TRIES, is_delete_pending, is_gone};
 
-static REVOKES: AtomicU64 = AtomicU64::new(0);
-
 /// How long a rename refused as a pending delete keeps trying the name it
 /// reserved before it gives that name up: a holder of the new file (a
 /// scanner) lets go within it, which a fresh name would not wait for.
@@ -56,11 +54,14 @@ pub(super) fn reserve(
     mut create: impl FnMut(&Path) -> std::io::Result<()>,
     pending: impl Fn(&std::io::Error) -> bool,
 ) -> Result<Option<PathBuf>, ZooError> {
+    // Counts up for the life of the process. Nothing outside can set it
+    // back, so no two reservations here ask for the same name.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let base = path.file_name().unwrap_or_default().to_owned();
     let mut refused = 1;
     loop {
         let mut name = base.clone();
-        name.push(format!(".revoked.{}.{}", std::process::id(), REVOKES.fetch_add(1, Ordering::Relaxed)));
+        name.push(format!(".revoked.{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         let gone = path.with_file_name(name);
         match create(&gone) {
             Ok(()) => return Ok(Some(gone)),
