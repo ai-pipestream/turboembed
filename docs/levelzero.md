@@ -160,6 +160,22 @@ sums in its own order and the few-token kernels in theirs. The backend's
 own kernels, forced with `linear=own`, keep a row's bits the same alone
 and among others.
 
+On Linux, starting oneDNN also starts the driver's Sysman half
+(`zesInit`), which SYCL calls on Xe2 GPUs and newer. Intel's driver
+closes its render node twice there, up to release 26.48 at least, and a
+file or a connection that another thread of the process opens between the
+two can get the same number and be closed with it. So the backend calls
+`zesInit` first, on a thread of its own whose `close` calls are held back
+until it is done and then made once per number
+(core/src/levelzero/sysman.rs). The driver does that work once per
+process, so nothing is left for SYCL's call. Holding the calls takes
+seccomp's user notification (Linux 5.0). Where a sandbox refuses it, SYCL
+starts Sysman unguarded and the log warns of the fault: a host then runs
+its first session before it opens connections. A sandbox that ends a
+process or a thread on a call it does not list has to list `seccomp`, or
+answer it with an error: for systemd's `SystemCallFilter=`, add `seccomp`
+to the list or set `SystemCallErrorNumber=EPERM`.
+
 ### Kernel choices
 
 A session reports one choice in `turbo_session_get_info`'s `choices`
