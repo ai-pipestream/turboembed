@@ -171,49 +171,80 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let Some(after) = same_paragraph(tail) else { return false };
     let word = after.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     if word.eq_ignore_ascii_case("daily") {
-        return matches!(number, "365" | "366") && planner_before(left) && !financial_noun(&after[word.len()..]);
+        return matches!(number, "365" | "366") && planner_before(left) && !financial_noun(&after[word.len()..], false);
     }
     if !word.eq_ignore_ascii_case("in") || !after[word.len()..].starts_with(char::is_whitespace) {
         return false;
     }
     let Some(rest) = same_paragraph(&after[word.len()..]) else { return false };
     let noun = rest.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
-    (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory")) && stock_count(&rest[noun.len()..])
+    (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory"))
+        && !financial_noun(&rest[noun.len()..], true)
 }
 
-/// A delivery or sale clause can mention money without changing the
-/// number in stock. "Free returns" is a store policy, "stock returns"
-/// on its own is financial.
-fn stock_count(tail: &str) -> bool {
-    let Some(after) = same_paragraph(tail) else { return true };
-    let mut words = after.split_whitespace();
-    let first = words.next().unwrap_or_default();
-    let next = words.next().unwrap_or_default();
-    let store = crate::lang_model::with_lowercase(first, |w| match w {
-        "free" | "no" | "pay" | "best" | "fast" | "pickup" | "delivery" | "shipping" => true,
-        "cash" => next.eq_ignore_ascii_case("only"),
-        "sale" => next.eq_ignore_ascii_case("ends") || next.eq_ignore_ascii_case("starts"),
-        "price" => next.eq_ignore_ascii_case("includes") || next.eq_ignore_ascii_case("excludes"),
-        _ => false,
-    });
-    store || !financial_noun(tail)
+/// Read the next word within a compound, without crossing punctuation
+/// or a paragraph. A hyphen can join "write-down" or "credit-card".
+fn next_word(tail: &str) -> (&str, &str) {
+    let Some(after) = same_paragraph(tail.strip_prefix(turbo_unicode::props::dash).unwrap_or(tail)) else {
+        return ("", "");
+    };
+    let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    (word, &after[word.len()..])
+}
+
+/// In a listing, "financing available" describes the offer, while
+/// "inventory financing costs" names an expense. Check the predicate
+/// before accepting a financial noun, even after a plural like "fees".
+#[rustfmt::skip]
+fn store_policy(word: &str, rest: &str) -> bool {
+    let (next, tail) = next_word(rest);
+    crate::lang_model::with_lowercase(word, |w| match w {
+        "free" | "no" | "easy" | "pay" | "best" | "hassle" | "accepted" | "available" => true,
+        "final" if next.eq_ignore_ascii_case("sale") => true,
+        "pickup" | "shipping" | "delivery" | "payment" | "financing" if next.eq_ignore_ascii_case("options") => true,
+        "sale" if next.eq_ignore_ascii_case("ends") || next.eq_ignore_ascii_case("starts") => true,
+        "cash" | "credit" | "payment" | "card" if crate::lang_model::with_lowercase(next,
+            |n| matches!(n, "or" | "and" | "on" | "upon" | "at" | "preferred")) => true,
+        "reserve" if crate::lang_model::with_lowercase(next, |n| matches!(n, "now" | "today" | "yours" | "online")) => true,
+        "price" if next.eq_ignore_ascii_case("includes") || next.eq_ignore_ascii_case("excludes") => true,
+        "returns" if next.eq_ignore_ascii_case("within") => true,
+        _ => {
+            let predicate = if crate::lang_model::with_lowercase(next, |n| matches!(n, "is" | "are" | "not")) {
+                next_word(tail).0
+            } else { next };
+            crate::lang_model::with_lowercase(predicate, |n| matches!(n, "only" | "accepted" | "available"
+                | "included" | "excluded" | "offered" | "welcome" | "allowed" | "required" | "waived" | "apply" | "applies" | "extra" | "optional"))
+        }
+    })
 }
 
 /// An availability note can end with a place or shipping details.
 /// Look for a financial phrase within the same clause, e.g. inventory
 /// carrying costs, stock dividends or daily loan payments.
 #[rustfmt::skip]
-fn financial_noun(mut tail: &str) -> bool {
+fn financial_noun(phrase: &str, stock: bool) -> bool {
+    let mut tail = phrase;
     let mut financial = false;
-    while let Some(after) = same_paragraph(tail) {
-        let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    loop {
+        let (word, rest) = next_word(tail);
         if word.is_empty() {
             break;
         }
+        // A qualifier on an asset or a loss describes that amount,
+        // even when it uses the same verb as a shop policy.
+        if stock && tail.len() == phrase.len() && crate::lang_model::with_lowercase(word, |w| matches!(w,
+            "option" | "options" | "bond" | "bonds" | "shares" | "dividend" | "dividends" | "holdings"
+            | "equities" | "securities" | "liabilities" | "loss" | "losses" | "gains" | "profits")) {
+            return true;
+        }
+        if stock && store_policy(word, rest) {
+            return false;
+        }
         let money = crate::lang_model::with_lowercase(word, |w| {
-            matches!(w, "cash" | "taxes" | "losses" | "loss" | "equities" | "securities" | "penalties")
-                || (w == "write" && after[word.len()..].strip_prefix(['-', ' '])
-                    .is_some_and(|s| s.get(..3).is_some_and(|w| w.eq_ignore_ascii_case("off"))))
+            matches!(w, "cash" | "taxes" | "losses" | "loss" | "equities" | "securities" | "penalties"
+                | "surplus" | "surpluses" | "liabilities" | "deficiencies")
+                || (w == "write" && crate::lang_model::with_lowercase(next_word(rest).0,
+                    |n| matches!(n, "off" | "offs" | "down" | "downs")))
                 || matches!(w.strip_suffix('s').unwrap_or(w),
                     "market" | "option" | "exchange" | "share" | "bond" | "trading" | "trade"
                     | "valuation" | "investment" | "gain" | "price" | "value" | "cost" | "tax"
@@ -222,8 +253,10 @@ fn financial_noun(mut tail: &str) -> bool {
                     | "purchase" | "dividend" | "holding" | "premium" | "penalty" | "allowance" | "repayment"
                     | "buyback" | "grant" | "split" | "portfolio" | "future" | "fund" | "compensation"
                     | "proceed" | "appreciation" | "depreciation" | "turnover" | "writeoff" | "shortfall"
-                    | "financing" | "adjustment" | "reserve" | "shrinkage" | "writedown" | "surplus"
-                    | "credit" | "debt" | "liability" | "expenditure" | "funding" | "outlay")
+                    | "financing" | "adjustment" | "reserve" | "shrinkage" | "writedown" | "deficit" | "shortage" | "impairment"
+                    | "credit" | "debt" | "liability" | "expenditure" | "funding" | "outlay" | "acquisition"
+                    | "damage" | "obsolescence" | "appraisal" | "revaluation" | "markup" | "markdown"
+                    | "disposal" | "reduction" | "increase" | "decrease" | "deficiency" | "overhead")
         });
         // "Budget" describes the pages in "daily budget pages".
         // Follow a compound until its head or a new clause, including
@@ -237,12 +270,7 @@ fn financial_noun(mut tail: &str) -> bool {
         if crate::lang_model::with_lowercase(word, ends_description) {
             break;
         }
-        tail = &after[word.len()..];
-        if let Some(next) = tail.strip_prefix(turbo_unicode::props::dash) {
-            tail = next;
-        } else if !tail.starts_with(char::is_whitespace) {
-            break;
-        }
+        tail = rest;
     }
     financial
 }

@@ -450,6 +450,32 @@ fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
         "cash only",
         "sale ends today",
         "discount available",
+        "cash only.",
+        "cash only, pickup today",
+        "credit cards accepted",
+        "store credit accepted",
+        "credit card only",
+        "credit cards are accepted",
+        "reserve now",
+        "financing available",
+        "financing is available",
+        "easy returns",
+        "returns accepted",
+        "no-interest financing",
+        "tax included",
+        "shipping fees waived",
+        "sales taxes included",
+        "delivery charges excluded",
+        "cash on delivery",
+        "cash or credit",
+        "returns welcome",
+        "final sale",
+        "sales tax applies",
+        "delivery charges apply",
+        "payment on delivery",
+        "financing options available",
+        "delivery options available",
+        "payment options",
     ] {
         let text = format!("usb cable under $10 100 in stock {detail}");
         let control = format!("usb cable under $10 100 units in stock {detail}");
@@ -469,15 +495,37 @@ fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
             assert_eq!(plain.filters[i].kind, other.filters[i].kind, "{text}");
         }
     }
-    for subject in ["inventory financing", "inventory adjustments", "stock returns", "inventory management costs"] {
+    for subject in [
+        "inventory financing",
+        "inventory adjustments",
+        "stock returns",
+        "inventory management costs",
+        "inventory shipping costs",
+        "inventory shipping expenses",
+        "inventory shipping charges",
+        "inventory shipping fees",
+        "inventory pickup fees",
+        "inventory delivery fees",
+        "inventory delivery costs",
+        "inventory delivery charges",
+        "inventory surplus",
+        "inventory liabilities",
+        "inventory write-downs",
+        "inventory write-offs",
+        "inventory write downs",
+        "inventory writeoffs",
+        "inventory financing costs",
+        "stock options available",
+        "inventory losses included",
+    ] {
         for tail in ["", " at 3pm"] {
             let text = format!("€12 500 in {subject}{tail}");
             let plan = query.analyze(&text).unwrap();
             let plain = profile.analyze(&text).unwrap();
             assert_eq!(plan.filters[0].surface, "€12 500", "{text}");
             assert_eq!(plain.filters[0].surface, "€12 500", "{text}");
-            assert_eq!(plan.free_text, subject, "{text}");
-            assert_eq!(plain.free_text, subject, "{text}");
+            assert_eq!(plan.free_text, subject.replace('-', " "), "{text}");
+            assert_eq!(plain.free_text, subject.replace('-', " "), "{text}");
         }
     }
 }
