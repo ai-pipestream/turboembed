@@ -1,0 +1,12 @@
+def retry(fn, attempts=3, delay=0.5):
+    last = None
+    for i in range(attempts):
+        try:
+            return fn()
+        except (TimeoutError, ConnectionError) as err:
+            last = err
+            time.sleep(delay * 2 ** i)
+    raise RuntimeError(f"gave up after {attempts} attempts") from last
+
+result = retry(lambda: client.get("https://api.example.com/v1/orders?id=88213"), attempts=5)
+print(result.status_code, result.json()["total"])

@@ -16,8 +16,19 @@
 //! same precision and layout, a swapped index still passes the later
 //! layout check.
 //! `interface` reads what those flags need, and nothing else, from the
-//! IR's xml: each Parameter layer's element type and rank, and each
-//! Result layer's port precision and rank.
+//! IR's xml: each Parameter layer's element type and rank, each Result
+//! layer's port precision and rank, and how many computing layers the
+//! exporter marked to stay out of F16.
+//!
+//! The compiler lowers F32 layers to F16. It keeps a layer the IR marks
+//! in F32, but only when the compile asks for accuracy mode, so an IR
+//! with such layers gets `--config EXECUTION_MODE_HINT="ACCURACY"` (the
+//! plugin's spelling of a config entry, intel_npu/src/compiler_adapter,
+//! serializeConfig). Without it the marks are ignored and the graph runs
+//! in F16 with no error (bundle/reference/deberta_stream.py,
+//! docs/npu.md). The mark has two spellings. A compiler before 8.3 looks
+//! only for `precise`, and `readable_marks` refuses an IR that such a
+//! compiler would lower in silence.
 
 /// One Parameter or Result of the IR: what the build flags say about it.
 #[derive(Debug, PartialEq, Eq)]
@@ -38,6 +49,53 @@ pub struct Interface {
     pub inputs: Vec<Port>,
     pub outputs: Vec<Port>,
     pub max_opset: u32,
+    /// Computing layers marked to stay out of F16. A constant can carry
+    /// the mark from weight compression, and that asks for nothing here,
+    /// as a mark on a Parameter or a Result asks for nothing.
+    pub precise_layers: usize,
+    /// How many of those carry the mark's older spelling.
+    pub legacy_marks: usize,
+}
+
+/// The runtime attribute that keeps a layer out of F16, as OpenVINO
+/// writes it from 2026.3.
+const PRECISE: &str = "DisablePrecisionConversion";
+/// The same mark as OpenVINO wrote it before.
+const LEGACY: &str = "precise";
+
+/// Whether the layer whose body lies between `from` and `until` carries
+/// the mark in its rt_info, in any spelling and in the older one.
+fn marks(xml: &str, from: usize, until: usize) -> (bool, bool) {
+    let (mut any, mut legacy) = (false, false);
+    let mut at = from;
+    while let Some((_, astart, aend)) = find_tag(xml, "attribute", at, until) {
+        match attr(&attributes(&xml[astart..aend]), "name") {
+            Some(PRECISE) => any = true,
+            Some(LEGACY) => (any, legacy) = (true, true),
+            _ => {}
+        }
+        at = aend;
+    }
+    (any, legacy)
+}
+
+/// Refuses an IR whose marks the device's compiler cannot read. Up to
+/// 8.2 the compiler looks only for the older spelling (npu_compiler,
+/// frontend/IE.cpp, extractPrecisionInfo), so it would lower a layer
+/// marked in the newer one alone to F16 and report nothing.
+pub fn readable_marks(io: &Interface, compiler: (u16, u16)) -> Result<(), String> {
+    if compiler < (8, 3) && io.legacy_marks < io.precise_layers {
+        return Err(format!(
+            "npu: the IR marks {} layers to stay in F32, {} of them only as DisablePrecisionConversion, which the \
+             device's compiler {}.{} does not read; update the NPU driver, or export the IR with both spellings \
+             of the mark",
+            io.precise_layers,
+            io.precise_layers - io.legacy_marks,
+            compiler.0,
+            compiler.1
+        ));
+    }
+    Ok(())
 }
 
 /// The ov element type names an IR's Parameter carries, as the compiler's
@@ -203,6 +261,13 @@ pub fn interface(xml: &[u8]) -> Result<Interface, String> {
             Some(r) => aend + r,
             None => xml.len(),
         };
+        // Only a computing layer's mark asks for anything: the compiler
+        // lowers no constant, input or output on its own account.
+        if !matches!(kind, "Const" | "Parameter" | "Result") {
+            let (any, legacy) = marks(xml, aend, body_end);
+            io.precise_layers += usize::from(any);
+            io.legacy_marks += usize::from(legacy);
+        }
         match kind {
             "Parameter" => {
                 let (_, dstart, dend) = find_tag(xml, "data", aend, body_end)
@@ -264,10 +329,14 @@ pub fn build_flags(io: &Interface) -> Result<String, String> {
     let layouts_in = group(&io.inputs, &|p| layout(p.rank).map(str::to_owned))?;
     let precisions_out = group(&io.outputs, &|p| Ok(p.precision.clone()))?;
     let layouts_out = group(&io.outputs, &|p| layout(p.rank).map(str::to_owned))?;
-    Ok(format!(
+    let mut flags = format!(
         "--inputs_precisions=\"{precisions_in}\" --inputs_layouts=\"{layouts_in}\" \
          --outputs_precisions=\"{precisions_out}\" --outputs_layouts=\"{layouts_out}\""
-    ))
+    );
+    if io.precise_layers > 0 {
+        flags.push_str(" --config EXECUTION_MODE_HINT=\"ACCURACY\"");
+    }
+    Ok(flags)
 }
 
 /// The NGRAPH_LITE buffer: the compiler's version, the block count (2),
@@ -355,6 +424,63 @@ mod tests {
             "--inputs_precisions=\"input_ids:I64 attention_mask:I64 token_type_ids:I64\" \
              --inputs_layouts=\"input_ids:NC attention_mask:NC token_type_ids:NC\" \
              --outputs_precisions=\"last_hidden_state:FP32\" --outputs_layouts=\"last_hidden_state:CHW\""
+        );
+    }
+
+    #[test]
+    fn marked_layers_ask_the_compiler_for_accuracy_mode() {
+        let plain = interface(XML.as_bytes()).unwrap();
+        assert_eq!(plain.precise_layers, 0);
+        assert!(!build_flags(&plain).unwrap().contains("--config"), "an unmarked IR compiles as it always did");
+        let mark =
+            r#"<rt_info><attribute name="DisablePrecisionConversion" version="0" value="dynamic:f16" /></rt_info>"#;
+        let norm = format!(
+            r#"<layer id="9" name="MVN_25" type="MVN" version="opset2">
+            <data eps="1e-07" across_channels="false" normalize_variance="true" />
+            {mark}
+        </layer>
+        <layer id="400""#
+        );
+        // A marked constant asks for nothing.
+        let constant = XML.replace(
+            "</output>\n        </layer>\n        <layer id=\"400\"",
+            &format!("</output>{mark}</layer><layer id=\"400\""),
+        );
+        assert_ne!(constant, XML);
+        assert_eq!(interface(constant.as_bytes()).unwrap().precise_layers, 0);
+        // Nor does a marked input or output: neither computes.
+        let boundary = XML.replace("</output>\n        </layer>", &format!("</output>{mark}</layer>"));
+        assert_eq!(boundary.matches("DisablePrecisionConversion").count(), 4, "three inputs and the constant");
+        let ends = XML.replace("</input>\n        </layer>", &format!("</input>{mark}</layer>"));
+        assert_ne!(ends, XML, "the Result is marked");
+        for xml in [boundary, ends] {
+            assert_eq!(interface(xml.as_bytes()).unwrap().precise_layers, 0);
+        }
+        let xml = XML.replace("<layer id=\"400\"", &norm);
+        let io = interface(xml.as_bytes()).unwrap();
+        assert_eq!((io.precise_layers, io.legacy_marks), (1, 0));
+        // A compiler before 8.3 looks only for the older spelling, so it
+        // would lower this layer in silence.
+        let refusal = readable_marks(&io, (8, 2)).unwrap_err();
+        assert!(refusal.contains("1 of them only as DisablePrecisionConversion"), "{refusal}");
+        assert!(refusal.contains("compiler 8.2"), "{refusal}");
+        readable_marks(&io, (8, 3)).unwrap();
+        readable_marks(&plain, (5, 9)).unwrap();
+        // Both spellings are one mark, and every compiler finds its own.
+        let older = r#"<rt_info><attribute name="precise" version="0" />"#;
+        let both = interface(xml.replace("<rt_info>", older).as_bytes()).unwrap();
+        assert_eq!((both.precise_layers, both.legacy_marks), (1, 1));
+        readable_marks(&both, (8, 1)).unwrap();
+        let alone = interface(xml.replace(mark, &format!("{older}</rt_info>")).as_bytes()).unwrap();
+        assert_eq!((alone.precise_layers, alone.legacy_marks), (1, 1));
+        assert_eq!(build_flags(&alone).unwrap(), build_flags(&io).unwrap());
+        assert_eq!((io.inputs.len(), io.outputs.len()), (3, 1), "the boundary is read as before");
+        assert_eq!(
+            build_flags(&io).unwrap(),
+            "--inputs_precisions=\"input_ids:I64 attention_mask:I64 token_type_ids:I64\" \
+             --inputs_layouts=\"input_ids:NC attention_mask:NC token_type_ids:NC\" \
+             --outputs_precisions=\"last_hidden_state:FP32\" --outputs_layouts=\"last_hidden_state:CHW\" \
+             --config EXECUTION_MODE_HINT=\"ACCURACY\""
         );
     }
 
