@@ -283,6 +283,15 @@ fn a_model_number_or_product_count_is_not_a_price_group() {
     let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
     for (text, amounts) in [
         ("laptop under $900 512 ssd", &[900.0][..]),
+        ("usb cable under $10 100 in stock", &[10.0]),
+        ("part 500 under $20 100 in stock", &[20.0]),
+        ("usb cable under $10 100 in inventory at 3pm", &[10.0]),
+        ("planner $18 365 daily", &[18.0]),
+        ("planner $18 366 daily at 3pm", &[18.0]),
+        ("under $12 500 daily", &[12500.0]),
+        ("under $12 500 in cash", &[12500.0]),
+        ("under $12 500.00 in stock", &[12500.0]),
+        ("under $12 500 in\n\nstock", &[12500.0]),
         ("$40 100 off", &[40.0]),
         ("lego $50 500 to 600 pieces", &[50.0]),
         ("€40 500-600 kg or 1 200 USD", &[40.0, 1200.0]),

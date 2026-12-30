@@ -142,3 +142,34 @@ fn case_term(word: &str) -> bool {
     matches!(word, "shipping" | "delivery" | "shipped" | "delivered" | "free" | "extra" | "not"
         | "wholesale" | "retail" | "stock" | "freight" | "expenses" | "extras" | "surcharges" | "duties" | "rates" | "available" | "worldwide" | "overseas")
 }
+
+/// An inventory count can start with a link that usually belongs
+/// to a price ("100 in stock", versus "in cash"). A year of daily
+/// entries in a planner is a count too. Keep decimal prices intact.
+pub(super) fn inventory_count(number: &str, tail: &str) -> bool {
+    if number.contains(['.', ',']) {
+        return false;
+    }
+    let Some(after) = same_paragraph(tail) else { return false };
+    let word = after.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    if word.eq_ignore_ascii_case("daily") {
+        return matches!(number, "365" | "366");
+    }
+    if !word.eq_ignore_ascii_case("in") || !after[word.len()..].starts_with(char::is_whitespace) {
+        return false;
+    }
+    let Some(rest) = same_paragraph(&after[word.len()..]) else { return false };
+    let noun = rest.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory")
+}
+
+/// A unit after a numeric count can precede a price. A lone
+/// letter in a model name ("galaxy s") provides no such evidence.
+pub(super) fn price_lead(before: &str, word: &str) -> bool {
+    crate::lang_model::with_lowercase(word, |w| {
+        if turbo_grammar::lang::english_measure(w) {
+            return before.trim_end().ends_with(super::digit);
+        }
+        price_context(word) || matches!(w, "salaries" | "refund" | "refunds" | "insurance" | "tuition")
+    })
+}

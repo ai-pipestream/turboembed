@@ -242,7 +242,7 @@ fn an_unlisted_product_description_does_not_multiply_a_price() {
 fn a_grouped_suffix_price_survives_unrelated_clauses() {
     let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
     let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
-    for owner in ["laptop", "hotels", "salaries", "refund", "insurance", "tuition"] {
+    for owner in ["salary", "fees", "salaries", "refund", "insurance", "tuition"] {
         for (price, currency) in [("1 200$", "USD"), ("1 200€", "EUR"), ("1 200£", "GBP")] {
             for suffix in ["", " at 3pm", " and €1 234"] {
                 let text = format!("{owner} {price}{suffix}");
@@ -404,16 +404,14 @@ fn another_paragraph_cannot_supply_a_price_or_its_sign() {
             let text = format!("laptop 1 200${gap}{second}");
             let plan = query.analyze(&text).unwrap();
             let plain = profile.analyze(&text).unwrap();
-            assert_eq!(plan.filters.len(), 2, "{text:?}: {:?}", plan.filters);
-            assert_eq!(plain.filters.len(), 2, "{text:?}");
-            for (i, price) in ["1 200$", second].into_iter().enumerate() {
-                assert_eq!(plan.filters[i].surface, price, "{text:?}");
-                assert_eq!(plain.filters[i].surface, price, "{text:?}");
-                assert_eq!(plan.filters[i].payload, query.analyze(price).unwrap().filters[0].payload);
-                assert_eq!(plain.filters[i].kind, profile.analyze(price).unwrap().filters[0].kind);
-            }
-            assert_eq!(plan.free_text, "laptop");
-            assert_eq!(plain.free_text, "laptop");
+            assert_eq!(plan.filters.len(), 1, "{text:?}: {:?}", plan.filters);
+            assert_eq!(plain.filters.len(), 1, "{text:?}");
+            assert_eq!(plan.filters[0].surface, second, "{text:?}");
+            assert_eq!(plain.filters[0].surface, second, "{text:?}");
+            assert_eq!(plan.filters[0].payload, query.analyze(second).unwrap().filters[0].payload);
+            assert_eq!(plain.filters[0].kind, profile.analyze(second).unwrap().filters[0].kind);
+            assert_eq!(plan.free_text, "laptop 1 200");
+            assert_eq!(plain.free_text, "laptop 1 200");
 
             let text = format!("iphone 15 999${gap}{second}");
             let plan = query.analyze(&text).unwrap();
