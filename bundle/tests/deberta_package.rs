@@ -5,45 +5,8 @@ use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUB
 use turbo::manifest::Format;
 use turbo_scratch::Scratch;
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
-
-fn synthetic_spm() -> Vec<u8> {
-    fn varint(bytes: &[u8], pos: &mut usize) -> usize {
-        let mut out = 0;
-        for shift in (0..64).step_by(7) {
-            let b = bytes[*pos];
-            *pos += 1;
-            out |= usize::from(b & 127) << shift;
-            if b < 128 {
-                return out;
-            }
-        }
-        panic!("varint");
-    }
-    let mut out = Vec::new();
-    for (name, kind) in [("<unk>", 2), ("<s>", 3), ("</s>", 3), ("▁", 1)] {
-        let mut piece = vec![10, name.len() as u8];
-        piece.extend_from_slice(name.as_bytes());
-        piece.extend_from_slice(&[24, kind]);
-        out.extend_from_slice(&[10, piece.len() as u8]);
-        out.extend(piece);
-    }
-    let bytes = fs::read(root().join("testdata/sentencepiece/t5.model")).unwrap();
-    let mut pos = 0;
-    while pos < bytes.len() {
-        let start = pos;
-        let key = varint(&bytes, &mut pos);
-        let len = varint(&bytes, &mut pos);
-        pos += len;
-        if key >> 3 == 3 {
-            out.extend_from_slice(&bytes[start..pos]);
-            return out;
-        }
-    }
-    panic!("normalizer missing");
-}
+mod gliner2_fixture;
+use gliner2_fixture::{Inputs, SOURCE, root, synthetic_spm};
 
 /// Whether `dir` can hold hard links. A filesystem that refuses them says so
 /// with `Unsupported` or `PermissionDenied`; any other error fails the test.
@@ -64,39 +27,15 @@ fn hard_links_in(dir: &Path) -> bool {
 fn gliner2_convert_and_verify_emit_sealed_core_bundle() {
     let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-bundle-gliner2-{}", std::process::id())));
     fs::create_dir_all(&dir).unwrap();
-    let spm_path = dir.join("spm.model");
-    fs::write(&spm_path, synthetic_spm()).unwrap();
-    let gc_path = dir.join("gliner2_config.json");
-    fs::write(
-        &gc_path,
-        serde_json::to_vec(&serde_json::json!({
-            "counting_layer": "count_lstm_v2",
-            "token_pooling": "first",
-            "max_width": 8
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let added_path = dir.join("added_tokens.json");
-    fs::write(
-        &added_path,
-        serde_json::to_vec(&serde_json::json!({
-            "[SEP_STRUCT]": 12,
-            "[SEP_TEXT]": 13,
-            "[P]": 14,
-            "[R]": 15
-        }))
-        .unwrap(),
-    )
-    .unwrap();
+    let from = Inputs::write(&dir);
     let pkg = dir.join("pkg");
     turbo_bundle::gliner2::convert_files(
-        &root().join("core/tests/fixtures/deberta/config.json"),
-        &gc_path,
-        &root().join("analysis/relation/tests/fixtures/gliner2/reduced.safetensors"),
-        &added_path,
-        &spm_path,
-        ("fixture/gliner2", &"1".repeat(40), "Apache-2.0"),
+        &from.encoder_config,
+        &from.gliner2_config,
+        &from.checkpoint,
+        &from.added_tokens,
+        &from.spm,
+        SOURCE,
         &pkg,
     )
     .unwrap();

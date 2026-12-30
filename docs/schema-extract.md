@@ -173,7 +173,8 @@ untrusted:
 ## On a device
 
 The encoder can also be a `FAMILY_DEBERTA_V2` core bundle on the device
-`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table:
+`EncoderOptions` names (cpu, cuda, levelzero, metal, and npu for a package
+`turbo-bundle npu-encoder` wrote), through the backend table:
 open it with `turbo_relation::encoder::DebertaEncoder::open` and
 pass it to `Gliner2Extractor::load_with`. Only the rows the heads read come back from the
 device, as one-token ranges of the range write: each word's first

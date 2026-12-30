@@ -1031,8 +1031,19 @@ $env:TURBO_TEST_NPU_DEBERTA = (Resolve-Path .\s256-stream).Path
 cargo test --release -p turbo --features npu --test npu_deberta -- --include-ignored --nocapture
 ```
 
-The test calls the backend and not a served model. `model_load` refuses
-a DeBERTa-v2 encoder on the NPU, so no package runs one there yet.
+The test calls the backend and not a served model. To serve the export,
+add it to the package it was made from:
+
+```sh
+turbo-bundle npu-encoder ./gliner ./s256-stream arl-npu ./gliner-npu
+```
+
+The command takes a GLiNER or a GLiNER2 package and only the last export
+of the chain above, whose receipt says that every case is inside the
+limits in F16. It refuses a GLiREL package. The IR becomes an artifact
+`openvino-arl-npu-s256` for that NPU generation, and `model_load` picks it
+for `device=npu` on such a device. See
+[On an Intel NPU](gliner.md#on-an-intel-npu).
 
 The probe compiles an IR that carries marks in accuracy mode and records
 `precise_layers` and `execution_mode` in its report. An IR without marks
