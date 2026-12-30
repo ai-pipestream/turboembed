@@ -269,6 +269,12 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo:source-items`: the seed of a `pipestream_document` writes one
+  entry per source item with text (its span, `self_ref`, `container_ref`,
+  label and furniture flag). The layer is in the `DocumentGraph` and in the
+  typed result as `SourceItemAnnotation` (typed annotation 105), so a
+  client finds the items a chunk covers by span overlap (#5239).
+
 - Open `index.html` in the unzipped manual to read the lessons and
   replay recorded answers offline. Build the same folder with
   `turbo-manual export --recorded out --base ./` (#4416).
