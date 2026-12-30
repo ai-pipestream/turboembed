@@ -8,9 +8,14 @@ import unittest
 import numpy as np
 import openvino as ov
 
+from bundle.reference.deberta_f16 import half_precision
 from bundle.reference.deberta_ir import digest, export, metrics
+from bundle.reference.deberta_kernels import rebuild_kernels
 from bundle.reference.deberta_probe import read_export, measure
+from bundle.reference.deberta_relative_shift import relative_shift
+from bundle.reference.deberta_rows import precise_layers
 from bundle.reference.deberta_stages import StagedEncoder, finite_mask, split_encoder
+from bundle.reference.deberta_stream import save_marked
 
 BUNDLE = Path(__file__).resolve().parents[2] / "testdata/tiny-deberta-bundle"
 
@@ -71,6 +76,21 @@ class DebertaIrTest(unittest.TestCase):
                 for receipt in receipts:
                     self.assertGreaterEqual(receipt["max_inference_ms"], 0)
 
+    def test_every_stage_keeps_its_marks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "s64"
+            export(BUNDLE, out, 64)
+            core = ov.Core()
+            graph, _ = read_export(core, out, digest(out / "cpu.json"), {})
+            # One layer of each encoder layer, and so of each stage.
+            names = [f"/encoder/layer.{layer}/attention/self/query_proj/MatMul" for layer in range(2)]
+            marked = save_marked(core, graph, names, Path(tmp) / "marked.xml")
+            for candidate in (marked, finite_mask(marked)):
+                self.assertEqual([precise_layers(stage) for stage in split_encoder(candidate, 1)],
+                                 [[name] for name in names])
+            # The split works on a copy.
+            self.assertEqual(sorted(precise_layers(marked)), names)
+
     def test_mask_survives_half_precision_and_preserves_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "s64"
@@ -90,6 +110,27 @@ class DebertaIrTest(unittest.TestCase):
                 encoder = StagedEncoder(parts, [{}, {}])
                 for feed, expected in cases:
                     output = encoder(feed)[0]
+                    self.assertTrue(np.isfinite(output).all())
+                    metrics(expected, output[0, :len(expected)])
+
+    def test_rebuilt_kernels_keep_the_exported_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "s64"
+            export(BUNDLE, out, 64)
+            core = ov.Core()
+            graph, cases = read_export(core, out, digest(out / "cpu.json"), {})
+            # The score scale is folded through the shifted projections, not through the exporter's gathers.
+            with self.assertRaisesRegex(ValueError, "position product"):
+                rebuild_kernels(graph)
+            rebuilt, layers = rebuild_kernels(relative_shift(graph, 64, heads=4, width=8, layers=2))
+            self.assertEqual(layers, 2)
+            kinds = [node.get_type_name() for node in rebuilt.get_ordered_ops()]
+            self.assertEqual([kinds.count(kind) for kind in ("Softmax", "Gelu", "Exp", "Sigmoid")], [0, 0, 2, 2])
+            # In F32, and with every layer rounded to F16 as the device rounds it.
+            for candidate in (rebuilt, half_precision(finite_mask(rebuilt))):
+                model = core.compile_model(candidate, "CPU", {"INFERENCE_PRECISION_HINT": "f32"})
+                for feed, expected in cases:
+                    output = model(feed)[0]
                     self.assertTrue(np.isfinite(output).all())
                     metrics(expected, output[0, :len(expected)])
 
