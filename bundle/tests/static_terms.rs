@@ -149,3 +149,30 @@ fn the_bases_licence_text_goes_with_the_static_model() {
     assert!(e.contains("relative path"), "{e}");
     fs::remove_dir_all(d).unwrap();
 }
+
+/// A cancellation at the boundary between the base and the learned
+/// vocabulary must not run even the first batch of added terms.
+#[test]
+fn cancel_before_the_learned_terms() {
+    let d = scratch("cancel-extra");
+    let base = root().join("testdata/tiny-bert-bundle");
+    let recipe = from_base::recipe(&base, &options(), &d.join("work")).unwrap();
+    let cancelled = std::cell::Cell::new(false);
+    let mut observe = |progress| {
+        assert!(!cancelled.get(), "another stage ran after cancellation");
+        if let Progress::Embedded { done, total } = progress {
+            cancelled.set(done + 1 == total);
+        }
+    };
+    let result = turbo_bundle::distill::stage_cancellable(
+        &recipe,
+        &base,
+        &d.join("bundle"),
+        &["neuroimaging".into()],
+        &mut observe,
+        None,
+        &|| cancelled.get(),
+    );
+    assert!(result.unwrap_err().contains("cancel"));
+    assert!(cancelled.get());
+}

@@ -9,8 +9,6 @@
 //! and index were never anyone else's to see.
 
 use std::collections::HashSet;
-use std::fs;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -69,13 +67,11 @@ struct Plan {
     storage: VectorStorageKind,
 }
 
-/// Removes what a job made unless it is kept: the static model, and
-/// always the staging directory. It runs when the job's steps return, and
-/// when they panic. The vocabulary and the index need no undoing: neither
+/// Removes the static model unless the job is kept. Runs on return and
+/// on panic. The vocabulary and the index need no undoing: neither
 /// is stored or published before the step that keeps the job.
 struct Undo<'a> {
     corpus: &'a Corpus,
-    staging: PathBuf,
     model: Option<String>,
 }
 
@@ -85,7 +81,6 @@ impl Drop for Undo<'_> {
         if let Some(name) = self.model.take() {
             let _ = remove_static(&c.job.state, &c.job.publishing, &c.job.dir, &name);
         }
-        let _ = fs::remove_dir_all(&self.staging);
     }
 }
 
@@ -93,13 +88,13 @@ impl Drop for Undo<'_> {
 struct Distilling<'a>(&'a Tx);
 
 impl Watch for Distilling<'_> {
-    fn step(&self, p: TrainStaticModelProgress) {
+    fn step(&self, state: &crate::state::State, p: TrainStaticModelProgress) {
         let p = StreamingTrainingProgress {
             stage: StreamingStage::DistillingModel as i32,
             distillation: Some(p),
             ..Default::default()
         };
-        let _ = self.0.blocking_send(Ok(update(Update::Progress(p))));
+        train::send_progress(state, self.0, Ok(update(Update::Progress(p))));
     }
 
     fn gone(&self) -> bool {
@@ -311,14 +306,14 @@ impl Corpus {
         let total = documents.len() as u64;
         send(progress(StreamingStage::Analyzing, total, total));
         let staging = train::staging(&self.job.dir, &plan.model.name);
-        let mut undo = Undo { corpus: self, staging, model: None };
+        let mut undo = Undo { corpus: self, model: None };
 
         let (v, tsv) = vocabulary::finish(&self.store, plan.seed.as_ref(), learner, &plan.header)?;
         let terms = plan.model.learned(v.artifact_id.clone(), v.sha256.clone(), &tsv, v.term_count, 2)?;
         send(progress(StreamingStage::LearningVocabulary, terms as u64, 0));
         gone().map_err(plain)?;
 
-        let trained = train::run(&self.job, &plan.model, &undo.staging, &Distilling(tx))?;
+        let trained = train::run(&self.job, &plan.model, &staging, &Distilling(tx))?;
         undo.model = Some(plan.model.name.clone());
         let model = trained.model.as_ref().ok_or_else(|| runtime("the static model has no description"))?;
 
