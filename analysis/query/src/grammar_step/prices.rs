@@ -5,6 +5,19 @@ use turbo_grammar::GrammarAnnotator;
 
 use super::{digit, mixed_numeral, price_separator};
 
+/// A price and a separate "500 kg" or "100%" can occur anywhere
+/// in a query, including one that also has a genuine grouped price.
+fn measurement_after(tail: &str) -> bool {
+    let unit = tail.trim_start();
+    let word = unit.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - unit.len()])
+        && (unit.starts_with(['%', '°'])
+            || !word.is_empty()
+                && !word.eq_ignore_ascii_case("per")
+                && !word.eq_ignore_ascii_case("a")
+                && super::WORDS[super::ENGLISH].is_unit(word))
+}
+
 /// The numeric cursor treats an ordinary space as a break. Let the
 /// grammar read the full price, but keep "500 kg" and "100%" separate.
 pub(crate) fn space_grouped_price(text: &str) -> bool {
@@ -24,7 +37,7 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
         if tail.starts_with(is_price_sign) || iso_code(word) {
             return true;
         }
-        if tail.starts_with(['%', '°']) || !word.is_empty() && super::WORDS[super::ENGLISH].is_unit(word) {
+        if measurement_after(after) {
             return false;
         }
         let before = left.trim_end_matches(digit).trim_end_matches(' ');
@@ -75,7 +88,8 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
                 tail.trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or_default(),
                 crate::extract::is_unit,
             );
-        if pair || first || length {
+        let measure = field.chars().count() == 3 && field.chars().all(digit) && measurement_after(tail);
+        if pair || first || length || measure {
             return Some(price.trim_end());
         }
     }

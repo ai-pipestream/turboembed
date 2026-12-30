@@ -327,16 +327,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 if m.kind == TimeKind::Duration
                     && surface.ends_with(char::is_alphabetic)
                     && !super::word_end(doc.source(), span.end as usize)
-                    && !doc.source()[span.end as usize..].starts_with(|c: char| {
-                        use turbo_tokenize_layers::WordType::{
-                            Hangul, Hiragana, Ideographic, Katakana, SoutheastAsian,
-                        };
-                        turbo_unicode::category::general_category(c).is_letter()
-                            && matches!(
-                                turbo_tokenize::uax29::word_type(c.encode_utf8(&mut [0; 4])),
-                                Some(Ideographic | Hiragana | Katakana | Hangul | SoutheastAsian)
-                            )
-                    })
+                    && !doc.source()[span.end as usize..].starts_with(super::unspaced_letter)
                 {
                     continue;
                 }

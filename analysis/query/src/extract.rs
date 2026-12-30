@@ -27,7 +27,7 @@ mod temporals;
 mod written_amounts;
 
 use currency::rejected_price;
-pub(crate) use currency::word_end;
+pub(crate) use currency::{unspaced_letter, word_end};
 pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::{

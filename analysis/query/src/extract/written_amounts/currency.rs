@@ -95,12 +95,13 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
         && token.starts_with('0')
         && token.parse::<u16>().is_ok_and(|n| n / 100 <= 23 && n % 100 <= 59);
     is_amount(src, start, end)
-        // "1200$" alone may be a year. Before a separate
-        // duration the money reader takes 1200 as the price.
+        // "1200$" alone may be a year. Before a separate count,
+        // date or clock the money reader takes 1200 as the price.
         && ((!is_year(token) && !hhmm)
             || src[end..].strip_prefix(is_price_sign).is_some_and(|after| {
                 let tail = after.trim_start();
-                super::is_space(&after[..after.len() - tail.len()]) && duration_after_price(src, src.len() - tail.len())
+                super::is_space(&after[..after.len() - tail.len()])
+                    && (tail.starts_with(digit) || tail.starts_with(super::is_vulgar) || duration_after_price(src, src.len() - tail.len()))
             }))
         && !before.ends_with(['/', ':'])
         // A leading minus can open a price. A date or range dash cannot.
@@ -164,7 +165,8 @@ fn duration_after_price(src: &str, start: usize) -> bool {
         if turbo_grammar::engine::paragraph_break_in(&unit[..unit.len() - tail.len()]) {
             return false;
         }
-        let word = tail.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        let word =
+            tail.split(|c: char| !c.is_alphabetic() || super::super::unspaced_letter(c)).next().unwrap_or_default();
         if word.is_empty() {
             return false;
         }
@@ -183,11 +185,18 @@ fn duration_after_price(src: &str, start: usize) -> bool {
 
 /// In "1200$ 3 1/2 hours" the sign closes 1200, while in "$ 3
 /// 1/2 hours" it prices 3. Only the first has a mixed duration.
-fn prices_mixed_count(src: &str, end: usize) -> bool {
-    let at = number_start(src, end);
+fn prices_mixed_count(src: &str, at: usize, end: usize) -> bool {
     let head = src[..at].trim_end();
     if head.len() < at
-        && head.strip_suffix(is_price_sign).is_some_and(|s| s.ends_with(digit))
+        && head.strip_suffix(is_price_sign).is_some_and(|s| {
+            let left = s.trim_end();
+            let from = number_start(left, left.len());
+            left.ends_with(digit)
+                && (s.len() == left.len()
+                    || !left[..from].ends_with(['/', ':', '-'])
+                    || crate::sign_before(left, from).is_some())
+                && !turbo_grammar::engine::paragraph_break_in(&s[left.len()..])
+        })
         && duration_after_price(src, at)
     {
         return false;
@@ -205,7 +214,17 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         || (src[end..].starts_with(char::is_whitespace)
             && (src[end..].trim_start().starts_with(super::is_vulgar)
                 || proper_fraction(src, src.len() - src[end..].trim_start().len()).is_some())
-            && prices_mixed_count(src, end))
+            && prices_mixed_count(src, number_start(src, end), end))
+        // Keep the last group of "1 234 € 3 hours" outside the
+        // time window even though the sign stands on its own.
+        || (src[end..].starts_with(char::is_whitespace)
+            && src[end..].trim_start().strip_prefix(is_price_sign).is_some_and(|rest| {
+                let tail = rest.trim_start();
+                super::is_space(&rest[..rest.len() - tail.len()])
+                    && !turbo_grammar::engine::paragraph_break_in(&src[end..src.len() - tail.len()])
+                    && plain_amount(src, start, end)
+                    && duration_after_price(src, src.len() - tail.len())
+            }))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))
@@ -417,7 +436,7 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
     if at == end {
         return None;
     }
-    let prefix = price_before_pair(src, at, end);
+    let prefix = prices_mixed_count(src, at, end);
     let suffix = suffix_sign.is_some() && plain_amount(src, at, end);
     if !(prefix || suffix) {
         return None;

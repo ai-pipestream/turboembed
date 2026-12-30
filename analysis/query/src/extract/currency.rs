@@ -3,6 +3,16 @@ use turbo_analysis::Span;
 
 use super::written_amounts;
 
+/// The tokenizer can start a new word here without a space.
+pub(crate) fn unspaced_letter(c: char) -> bool {
+    use turbo_tokenize_layers::WordType::{Hangul, Hiragana, Ideographic, Katakana, SoutheastAsian};
+    turbo_unicode::category::general_category(c).is_letter()
+        && matches!(
+            turbo_tokenize::uax29::word_type(c.encode_utf8(&mut [0; 4])),
+            Some(Ideographic | Hiragana | Katakana | Hangul | SoutheastAsian)
+        )
+}
+
 /// Footnote numbers can touch a complete word or price. A decimal
 /// digit, underscore, letter or combining mark continues an identifier.
 pub(crate) fn word_end(src: &str, end: usize) -> bool {

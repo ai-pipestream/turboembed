@@ -430,3 +430,32 @@ fn a_spaced_group_before_a_price_sign_leaves_the_mixed_duration_intact() {
         assert_eq!(simple.kind, profile.analyze(tail).unwrap().filters[0].kind, "{text}");
     }
 }
+
+#[test]
+fn a_separate_time_after_a_suffix_does_not_turn_its_price_into_a_year() {
+    let date = turbo_query::Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for tail in
+        ["1/2 hour ago", "3/4 hours ago", "3 1/2 hours会议", "2 hours会议", "12/25", "1/16", "3/4 at 3pm", "10:30"]
+    {
+        let text = format!("1200$ {tail}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        let control = query.analyze(tail).unwrap();
+        let other = profile.analyze(tail).unwrap();
+        assert_eq!(plan.filters.len(), 2, "{text}: {:?}", plan.filters);
+        assert_eq!(plain.filters.len(), 2, "{text}");
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[0].payload else { panic!("{text}") };
+        assert_eq!((&text[plan.filters[0].value_span.range()], *amount_f64), ("1200$", 1200.0), "{text}");
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+        assert_eq!(plain.filters[0].surface, "1200$");
+        assert_eq!(plan.free_text, control.free_text, "{text}");
+        assert_eq!(plain.free_text, other.free_text, "{text}");
+        assert_eq!(plan.filters[1].surface, control.filters[0].surface, "{text}");
+        assert_eq!(plain.filters[1].surface, other.filters[0].surface, "{text}");
+        assert_eq!(plan.filters[1].payload, control.filters[0].payload, "{text}");
+        assert_eq!(plain.filters[1].kind, other.filters[0].kind, "{text}");
+    }
+}

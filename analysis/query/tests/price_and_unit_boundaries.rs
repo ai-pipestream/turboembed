@@ -23,6 +23,10 @@ fn prices_before_a_slash_pair_keep_every_group_and_their_sign() {
         ("1 234£ 12/25 at 3pm", "1 234£", "GBP", 1234.0, "12/25 at 3pm", ""),
         ("-1 234.50$ 3 1/2 hours", "-1 234.50$", "USD", -1234.5, "3 1/2 hours", ""),
         ("$A1 234 3 1/2 hours", "$A1 234", "AUD", 1234.0, "3 1/2 hours", ""),
+        ("1 234 € 3 1/2 hours", "1 234 €", "EUR", 1234.0, "3 1/2 hours", ""),
+        ("1 234 $ 3 1/2 hours", "1 234 $", "USD", 1234.0, "3 1/2 hours", ""),
+        ("20$ 3 1/2 hours会议", "20$", "USD", 20.0, "3 1/2 hours", "会 议"),
+        ("1 234 € 3 hours", "1 234 €", "EUR", 1234.0, "3 hours", ""),
         ("1 234 USD 3 1/2 hours", "1 234 USD", "USD", 1234.0, "3 1/2 hours", ""),
         ("-1 234$ 3 1/2 hours", "-1 234$", "USD", -1234.0, "3 1/2 hours", ""),
         ("20 000€ 3 1/2 hours", "20 000€", "EUR", 20000.0, "3 1/2 hours", ""),
@@ -103,5 +107,47 @@ fn a_measure_or_percentage_cannot_supply_a_price_group() {
         assert_eq!((&text[amount.value_span.range()], *amount_f64), (price, value), "{text}");
         assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
         assert_eq!(plain.filters[0].surface, price, "{text}");
+    }
+}
+
+#[test]
+fn reading_another_filter_does_not_change_a_price_group() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (text, price, value) in [
+        ("16gb $40 100% off", "$40", 40.0),
+        ("16gb €40 500 kg", "€40", 40.0),
+        ("$40 100% off and €1 234", "$40", 40.0),
+        ("€40 500 kg and £1 234", "€40", 40.0),
+        ("$40 100% off, was 1 200 USD", "$40", 40.0),
+        ("€40 500 kg or 1 200 USD", "€40", 40.0),
+        ("minus $40 100% off", "minus $40", -40.0),
+        ("$40 100% off at 3pm", "$40", 40.0),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        let (f, raw, amount) = plan
+            .filters
+            .iter()
+            .find_map(|f| match &f.payload {
+                StructuredFilterPayload::Money { raw, amount_f64, .. } => Some((f, raw, *amount_f64)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{text}"));
+        assert_eq!((&text[f.value_span.range()], amount), (price, value), "{text}");
+        let other = plain.filters.iter().find(|f| matches!(f.kind, FilterKind::Money(_))).unwrap();
+        assert_eq!(other.kind, FilterKind::Money(raw.clone()), "{text}");
+        assert_eq!(other.surface, price, "{text}");
+        if let Some((last, expected)) = [("€1 234", 1234.0), ("£1 234", 1234.0), ("1 200 USD", 1200.0)]
+            .into_iter()
+            .find(|(end, _)| text.ends_with(end))
+        {
+            let second = plan.filters.last().unwrap();
+            let StructuredFilterPayload::Money { raw, amount_f64, .. } = &second.payload else { panic!("{text}") };
+            assert_eq!((&text[second.value_span.range()], *amount_f64), (last, expected), "{text}");
+            let second = plain.filters.last().unwrap();
+            assert_eq!(second.surface, last, "{text}");
+            assert_eq!(second.kind, FilterKind::Money(raw.clone()), "{text}");
+        }
     }
 }
