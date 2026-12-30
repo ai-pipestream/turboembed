@@ -17,6 +17,9 @@ fn count_before(head: &str) -> bool {
                 | "series"
                 | "generation"
                 | "iphone"
+                | "xbox"
+                | "ps"
+                | "tv"
                 | "windows"
                 | "pixel"
                 | "galaxy"
@@ -99,7 +102,46 @@ pub(super) fn measurement_group(field: &str) -> bool {
     if number.contains(['.', ',']) && after_part(tail).len() < tail.trim_start().len() {
         return false;
     }
-    measurement_tail(tail, true)
+    if measurement_tail(tail, true) {
+        return true;
+    }
+    // Any product descriptor can own the count ("512 nvme", "104 keys").
+    // Leave a leading zero, a currency name, a price qualifier or a
+    // link to the next clause with the grouped price.
+    tail.starts_with(char::is_whitespace)
+        && !field.starts_with(|c| turbo_unicode::java::digit(c) == Some(0))
+        && counted_by_word(tail)
+}
+
+fn counted_by_word(tail: &str) -> bool {
+    let after = tail.trim_start();
+    let word =
+        after.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
+    !word.is_empty()
+        && !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - after.len()])
+        && !crate::lang_model::is_en_time_trigger(word)
+        && !crate::lang_model::with_lowercase(word, |w| {
+            super::WORDS[super::ENGLISH].is_unit(w)
+                || matches!(
+                    w,
+                    "or" | "plus"
+                        | "including"
+                        | "excluding"
+                        | "at"
+                        | "for"
+                        | "from"
+                        | "to"
+                        | "by"
+                        | "cash"
+                        | "total"
+                        | "max"
+                        | "minimum"
+                        | "maximum"
+                        | "budget"
+                        | "price"
+                        | "per"
+                )
+        })
 }
 
 fn measurement_tail(tail: &str, grouped: bool) -> bool {
@@ -113,8 +155,8 @@ fn measurement_tail(tail: &str, grouped: bool) -> bool {
             })
             .map(|_| &start[2..])
     });
-    let unit =
-        other.map(str::trim_start).filter(|s| s.starts_with(digit)).map_or(start, |s| after_part(after_number(s)));
+    let endpoint = other.map(str::trim_start).filter(|s| s.starts_with(digit));
+    let unit = endpoint.map_or(start, |s| after_part(after_number(s)));
     let unit = unit.strip_prefix('+').map_or(unit, str::trim_start);
     let word =
         unit.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
@@ -128,36 +170,10 @@ fn measurement_tail(tail: &str, grouped: bool) -> bool {
     }
     !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - unit.len()])
         && (unit.starts_with(['%', '％', '‰', '°'])
+            || (endpoint.is_some() && counted_by_word(unit))
             || !word.is_empty()
                 && crate::lang_model::with_lowercase(word, |w| {
-                    matches!(
-                        w,
-                        "off"
-                            | "ssd"
-                            | "hdd"
-                            | "ram"
-                            | "count"
-                            | "thread"
-                            | "threads"
-                            | "level"
-                            | "pack"
-                            | "packs"
-                            | "pieces"
-                            | "piece"
-                            | "pcs"
-                            | "units"
-                            | "items"
-                            | "pages"
-                            | "seats"
-                            | "tickets"
-                            | "sheets"
-                            | "tablets"
-                            | "capsules"
-                            | "servings"
-                            | "bottles"
-                            | "pairs"
-                            | "percent"
-                    ) || turbo_grammar::lang::english_measure(w)
+                    matches!(w, "off" | "percent") || turbo_grammar::lang::english_measure(w)
                 }))
 }
 
@@ -354,31 +370,72 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
     None
 }
 
-/// In "gate 4 250€ fee" only 250€ is the price. Keep that part
-/// even when the price ends the query and the cursor reports nothing.
-fn borrows_count(text: &str, span: Span) -> bool {
+/// In "gate 4 250€ fee" only 250€ is the price. With no signal
+/// for either reading ("laptop 1 200€"), avoid a hard price filter.
+#[derive(Clone, Copy, PartialEq)]
+enum Suffix {
+    Keep,
+    Separate,
+    Ambiguous,
+}
+
+fn suffix_price(text: &str, span: Span) -> Suffix {
     let raw = &text[span.range()];
     let rest = raw.trim_start_matches(digit);
-    if rest.len() == raw.len() || !count_before(&text[..span.start as usize]) {
-        return false;
+    let head = &text[..span.start as usize];
+    if rest.len() == raw.len() || turbo_grammar::lang::price_position(head) {
+        return Suffix::Keep;
     }
-    let Some(mut tail) = rest.strip_prefix(' ').and_then(group_tail) else { return false };
+    let Some(mut tail) = rest.strip_prefix(' ').and_then(group_tail) else { return Suffix::Keep };
     while let Some(next) = tail.strip_prefix(' ').and_then(group_tail) {
         tail = next;
     }
     let mark = tail.trim_start();
-    mark.starts_with(crate::extract::is_price_sign)
-        || mark.split(|c: char| !c.is_alphabetic()).next().is_some_and(iso_code)
+    if !mark.starts_with(crate::extract::is_price_sign)
+        && !mark.split(|c: char| !c.is_alphabetic()).next().is_some_and(iso_code)
+    {
+        return Suffix::Keep;
+    }
+    if count_before(head) {
+        return Suffix::Separate;
+    }
+    let word = head.trim_end().rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    if word.is_empty()
+        || rest[1..].starts_with(|c| turbo_unicode::java::digit(c) == Some(0))
+        || crate::lang_model::with_lowercase(word, |w| matches!(w, "and" | "or" | "was" | "now" | "is" | "to" | "from"))
+    {
+        return Suffix::Keep;
+    }
+    Suffix::Ambiguous
+}
+
+/// A later clause can make the numeric cursor return just "200$"
+/// in "laptop 1 200$". It must respect the same ambiguity as the grammar.
+pub(super) fn ambiguous_suffix(text: &str, span: Span) -> bool {
+    let Some(left) = text[..span.start as usize].strip_suffix(' ') else { return false };
+    if !left.ends_with(digit) || !super::space_group(' ', &text[span.range()]) {
+        return false;
+    }
+    let start = left.trim_end_matches(digit).len();
+    suffix_price(text, Span::new(start as u32, span.end)) == Suffix::Ambiguous
 }
 
 /// Reparse only disjoint matches, never the whole query per price.
 pub(super) fn separate_tails(inner: &GrammarAnnotator, text: &str, money: Money) -> Result<Money, Error> {
-    if !money.spans.iter().any(|(_, span)| borrows_count(text, span) || price_prefix(text, span).is_some()) {
+    if !money
+        .spans
+        .iter()
+        .any(|(_, span)| suffix_price(text, span) != Suffix::Keep || price_prefix(text, span).is_some())
+    {
         return Ok(money);
     }
     let mut out = Money::new(money.spans.view());
     for (ix, span) in money.spans.iter() {
-        let slice = if borrows_count(text, span) {
+        let suffix = suffix_price(text, span);
+        if suffix == Suffix::Ambiguous {
+            continue;
+        }
+        let slice = if suffix == Suffix::Separate {
             let raw = &text[span.range()];
             let price = raw.trim_start_matches(digit).trim_start();
             Some((span.end - price.len() as u32, price))

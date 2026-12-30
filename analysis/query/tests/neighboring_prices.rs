@@ -156,3 +156,64 @@ fn the_price_and_measurement_each_keep_their_own_numeral() {
         assert!(!profile.analyze(text).unwrap().filters.iter().any(|f| matches!(f.kind, FilterKind::Money(_))));
     }
 }
+
+#[test]
+fn an_unlisted_product_description_does_not_multiply_a_price() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (base, price, amount, free) in [
+        ("laptop under $900 512 nvme", "$900", 900.0, "laptop 512 nvme"),
+        ("lego under $50 500 bricks", "$50", 50.0, "lego 500 bricks"),
+        ("keyboard $70 104 keys", "$70", 70.0, "keyboard 104 keys"),
+        ("monitor under $300 240 fps", "$300", 300.0, "monitor 240 fps"),
+        ("hotel under €90 300 rooms", "€90", 90.0, "hotel 300 rooms"),
+        ("headphones under $60 400 reviews", "$60", 60.0, "headphones 400 reviews"),
+        ("gift ideas under $25 100 best", "$25", 25.0, "gift ideas 100 best"),
+        ("under $5 000 budget", "$5 000", 5000.0, "budget"),
+        ("under €12 500 cash", "€12 500", 12500.0, "cash"),
+        ("budget 1 234€", "1 234€", 1234.0, "budget"),
+        ("ps 5 499€", "499€", 499.0, "ps 5"),
+        ("tv 55 499$", "499$", 499.0, "tv 55"),
+        ("xbox 360 199$", "199$", 199.0, "xbox 360"),
+        ("iphone 15 999$", "999$", 999.0, "iphone 15"),
+    ] {
+        for suffix in ["", " at 3pm", " and €1 234"] {
+            let text = format!("{base}{suffix}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let n = 1 + usize::from(!suffix.is_empty());
+            assert_eq!(plan.filters.len(), n, "{text}");
+            assert_eq!(plain.filters.len(), n, "{text}");
+            let f = &plan.filters[0];
+            let StructuredFilterPayload::Money { raw, amount_f64, .. } = &f.payload else { panic!("{text}") };
+            assert_eq!((&text[f.value_span.range()], *amount_f64), (price, amount), "{text}");
+            assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+            assert_eq!(plan.free_text, free, "{text}");
+            assert_eq!(plain.free_text, free, "{text}");
+        }
+    }
+}
+
+#[test]
+fn an_ambiguous_suffix_price_stays_available_for_text_search() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (base, free) in
+        [("laptop 1 200$", "laptop 1 200"), ("pack of 12 300$", "pack 12 300"), ("table for 6 250€", "table 6 250")]
+    {
+        for suffix in ["", " at 3pm", " and €1 234"] {
+            let text = format!("{base}{suffix}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let n = usize::from(!suffix.is_empty());
+            assert_eq!(plan.filters.len(), n, "{text}");
+            assert_eq!(plain.filters.len(), n, "{text}");
+            assert_eq!(plan.free_text, free, "{text}");
+            assert_eq!(plain.free_text, free, "{text}");
+            if n > 0 {
+                assert_eq!(plan.filters[0].payload, query.analyze(suffix).unwrap().filters[0].payload, "{text}");
+                assert_eq!(plain.filters[0].kind, profile.analyze(suffix).unwrap().filters[0].kind, "{text}");
+            }
+        }
+    }
+}

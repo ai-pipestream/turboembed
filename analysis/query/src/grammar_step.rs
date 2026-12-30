@@ -361,7 +361,7 @@ fn mixed_minor(tail: &str) -> bool {
 /// the grammar rejected. Never offer the remaining unsigned fragment.
 pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
     let raw = &src[span.range()];
-    if invalid_group(src, span) {
+    if invalid_group(src, span) || prices::ambiguous_suffix(src, span) {
         return true;
     }
     if !raw.contains('$') || !raw.ends_with(digit) {
