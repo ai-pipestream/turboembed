@@ -20,6 +20,7 @@ use crate::metrics::{Lane, Refusal};
 use crate::state::Loaded;
 
 mod held;
+mod own;
 #[cfg(feature = "full")]
 mod package;
 
@@ -103,6 +104,8 @@ struct PoolInner {
     next_ticket: u64,
     interactive_streak: u32,
     bulk_deferred_until: Option<Instant>,
+    /// The server's own pass waiting for a session.
+    own: Option<own::Waiting>,
 }
 
 impl PoolInner {
@@ -244,6 +247,7 @@ impl SessionPool {
                 next_ticket: 0,
                 interactive_streak: 0,
                 bulk_deferred_until: None,
+                own: None,
             }),
         }
     }
@@ -259,6 +263,9 @@ impl SessionPool {
 
     pub(super) fn release(&self, index: usize) {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if g.hand_to_own_pass(index) {
+            return;
+        }
         g.idle.push(index);
         g.wake_next(Instant::now());
     }

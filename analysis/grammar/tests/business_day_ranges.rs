@@ -543,9 +543,9 @@ fn count_connectors_and_shift_directions_share_the_same_decimal_guard() {
         ] {
             let text = format!("{prefix}1.5 {connector} {tail}");
             let rows = annotator.find(&text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
-            // As with fractional months, "until" and "till" can
+            // As with fractional months, "until", "till" and "til" can
             // independently introduce an upper bound on the move.
-            let upper = matches!(connector, "until" | "till");
+            let upper = matches!(connector, "until" | "till" | "til");
             let surface = if upper { format!("{connector} {tail}") } else { tail.to_owned() };
             let at = DateTime::parse(&format!("{date}T00:00")).map(DateTime::local_seconds);
             let (start, end) = if upper { (None, at) } else { (at, None) };

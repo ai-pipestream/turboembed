@@ -1,3 +1,4 @@
+use super::move_anchor::starts_at_move_anchor;
 use super::*;
 use turbo_analysis_layers::Date;
 
@@ -139,6 +140,13 @@ pub(in crate::lang) fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
 /// A day of an open month, `the 21st`, which is a time only after `on`.
 pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
     matches!(d, DateSpec::Cal { month: 0, day: 1.., weekday: 0, .. })
+}
+
+/// An open day with no clock, which takes no bound: `before the 21st`.
+/// With its hour it is a time, and `before 8pm on the 12th` and `hasta
+/// las 20 del 12` are bounded there.
+pub(in crate::lang) fn unclocked(point: &Point) -> bool {
+    open_day(point.date) && !matches!(point.time, TimeOfDay::Clock(_))
 }
 
 /// A range bound that names a date or a period: the point and the edge
@@ -313,6 +321,9 @@ pub(super) fn time_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
 }
 
 pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
+    if starts_at_move_anchor(c, a) {
+        return None;
+    }
     if let (Some(s), Some(e)) = (plain(c, a), plain(c, b)) {
         let now_to_shift = s.date == DateSpec::None
             && s.time == TimeOfDay::Now

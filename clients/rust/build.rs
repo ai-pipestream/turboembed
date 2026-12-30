@@ -1,7 +1,7 @@
 //! Compiles the `turbo-kserve` client protobufs with `protox` when the `grpc`
 //! feature is active, requiring no external `protoc` binary.
 
-const PROTOS: [&str; 13] = [
+const PROTOS: [&str; 14] = [
     "../../server/proto/open_inference_grpc.proto",
     "../../server/proto/turbo_typed_annotations.proto",
     "../../server/proto/turbo_search_projection.proto",
@@ -11,6 +11,7 @@ const PROTOS: [&str; 13] = [
     "../../server/proto/turbo_analysis.proto",
     "../../server/proto/turbo_search.proto",
     "../../server/proto/turbo_vocabulary.proto",
+    "../../server/proto/turbo_ontology.proto",
     "../../server/proto/turbo_training.proto",
     "../../server/proto/turbo_sink.proto",
     "../../server/proto/turbo_audit.proto",

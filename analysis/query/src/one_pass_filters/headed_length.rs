@@ -10,12 +10,13 @@ use turbo_analysis_layers::{Relation, TimeKind, TimeMention, Times};
 use turbo_grammar::engine::lexer::comparison_dash;
 use turbo_grammar::time::{ComparisonCue, length_head};
 
-use super::places::explicit_location;
-use super::{CUE_SEPARATORS, same_line_gap_char, source_word_spans};
+use super::places::{cue_start, explicit_location};
+use super::{CUE_SEPARATORS, prev_tokens, same_line_gap_char, source_word_spans};
 use crate::extract::{ES_TIMES, NL_TIMES};
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::move_head::is_mas;
+use crate::one_pass_temporal::{enrich_temporal, is_article_word};
 use crate::one_pass_types::QueryComparisonOp;
 
 /// The byte of `surface` its length starts at and what its head states,
@@ -119,6 +120,60 @@ pub(crate) fn restore_heads(doc: &Document, filters: &mut Vec<QueryFilter>) {
             t.start_inclusive = true;
             t.end_inclusive = m.modifier.relation == Relation::Until;
             filters.retain(|f| !(matches!(f.kind, FilterKind::Place(_)) && in_head(f)));
+        }
+    }
+}
+
+/// Give a length after an article its comparison, as the one-pass plan
+/// does. "After the 2000 mins" and "hasta las 14 semanas" would otherwise
+/// ask for an exact length. A cue that ends another value stays with it.
+pub(crate) fn add_article_heads(doc: &Document, filters: &mut [QueryFilter]) {
+    let src = doc.source();
+    let article_end = |f: &QueryFilter| {
+        src[..f.span.start as usize]
+            .trim_end_matches(same_line_gap_char)
+            .ends_with(['e', 'E', 's', 'S', 'a', 'A', 'l', 'L'])
+    };
+    let plain = |f: &QueryFilter| {
+        matches!(&f.kind, FilterKind::Temporal(t)
+            if t.kind == TimeKind::Duration && t.modifier.relation == Relation::None && article_end(f))
+    };
+    if !filters.iter().any(plain) {
+        return;
+    }
+    let toks = source_word_spans(doc);
+    for i in 0..filters.len() {
+        let f = &filters[i];
+        let FilterKind::Temporal(t) = &f.kind else { continue };
+        let article = prev_tokens(src, &toks, f.span.start).0;
+        if !plain(f) || !article.is_some_and(|(span, _)| is_article_word(src, span)) {
+            continue;
+        }
+        let free = cue_start(src, &toks, filters, f.span);
+        let Some((span, _, op, _)) = enrich_temporal(src, &toks[free..], f.span, t.clone(), None, false) else {
+            continue;
+        };
+        let relation = match op {
+            QueryComparisonOp::Gt => Relation::More,
+            QueryComparisonOp::Gte => Relation::Since,
+            QueryComparisonOp::Lt => Relation::Less,
+            QueryComparisonOp::Lte => Relation::Until,
+            _ => continue,
+        };
+        // A bound after the length (`the 2 weeks or more`) stays out of the
+        // profile, as it does with no article.
+        if span.start >= f.span.start
+            || filters.iter().any(|other| other.span.start < f.span.start && span.start < other.span.end)
+        {
+            continue;
+        }
+        let f = &mut filters[i];
+        f.span = span;
+        f.surface = src[span.range()].to_owned();
+        if let FilterKind::Temporal(t) = &mut f.kind {
+            t.modifier.relation = relation;
+            t.start_inclusive = op != QueryComparisonOp::Gt;
+            t.end_inclusive = op == QueryComparisonOp::Lte;
         }
     }
 }

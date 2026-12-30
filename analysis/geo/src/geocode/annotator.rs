@@ -6,9 +6,10 @@ use std::collections::HashSet;
 use turbo_analysis::{
     Annotator, Document, Error, Ix, Layer, Overlap, ProjectableLayer, Refs, Span, Spans, View, ViewId,
 };
-use turbo_analysis_layers::Entities;
+use turbo_analysis_layers::{Entities, ScoreError};
 use turbo_unicode::java::to_lowercase;
 
+use crate::country::{OnSpan, Reading, state_after};
 use crate::entry::GazetteerEntry;
 use crate::text::is_blank;
 
@@ -129,12 +130,35 @@ pub(crate) fn hash_location_types(seed: u64, location_types: &HashSet<String>) -
     hash.finish()
 }
 
+/// `hash` when neither option is set, so a stored configuration without them
+/// keeps its hash.
+pub(crate) fn hash_with_options(hash: u64, min_score: f64, country_names: bool) -> u64 {
+    if min_score <= 0.0 && !country_names {
+        return hash;
+    }
+    let mut hash = turbo_analysis::Fnv1a::with_seed(hash);
+    hash.u64(min_score.to_bits()).bool(country_names);
+    hash.finish()
+}
+
 /// Resolves location entities from `turbo:entities` into `turbo:locations`
 /// (`opennlp.tools.geo.GeocodeAnnotator`).
+///
+/// It takes every location entity for a place and does not look at the
+/// entity's score, unless [`with_min_score`](GeocodeAnnotator::with_min_score)
+/// says how sure one must be. Without that the names of
+/// [`NameAnnotator`](crate::NameAnnotator) it is given must have a score of
+/// [`PLACE_SCORE`](crate::PLACE_SCORE) or more, as with
+/// [`NamePolicy::Prose`](crate::NamePolicy::Prose) and no further call; with
+/// the doubtful ones among them, the family name of `Kevin Windsor` is
+/// resolved to the city in Canada. What another name finder is not sure of
+/// has to stay out too.
 pub struct GeocodeAnnotator<G> {
     geocoder: G,
     location_types: HashSet<String>,
     mention_policy: MentionPolicy,
+    min_score: f64,
+    country_names: bool,
 }
 
 impl<G: Geocoder> GeocodeAnnotator<G> {
@@ -143,7 +167,13 @@ impl<G: Geocoder> GeocodeAnnotator<G> {
     pub fn new(geocoder: G) -> GeocodeAnnotator<G> {
         let mut location_types = HashSet::new();
         location_types.insert(DEFAULT_LOCATION_TYPE.to_string());
-        GeocodeAnnotator { geocoder, location_types, mention_policy: MentionPolicy::All }
+        GeocodeAnnotator {
+            geocoder,
+            location_types,
+            mention_policy: MentionPolicy::All,
+            min_score: 0.0,
+            country_names: false,
+        }
     }
 
     /// Creates an annotator that resolves entities whose type label matches
@@ -156,6 +186,8 @@ impl<G: Geocoder> GeocodeAnnotator<G> {
             geocoder,
             location_types: normalize_location_types(location_types)?,
             mention_policy: MentionPolicy::All,
+            min_score: 0.0,
+            country_names: false,
         })
     }
 
@@ -163,6 +195,29 @@ impl<G: Geocoder> GeocodeAnnotator<G> {
     /// candidates cannot affect a spatial geocoder's context either.
     pub fn with_mention_policy(mut self, policy: MentionPolicy) -> Self {
         self.mention_policy = policy;
+        self
+    }
+
+    /// Leaves out the location entities with a score less than `min_score`,
+    /// a number from 0 to 1, before the geocoder sees them. An entity with a
+    /// score of 0 has none and stays ([`Entities::is_below`]). For the names
+    /// of [`NameAnnotator`](crate::NameAnnotator) and
+    /// [`CountryAnnotator`](crate::CountryAnnotator) that is
+    /// [`PLACE_SCORE`](crate::PLACE_SCORE).
+    pub fn with_min_score(mut self, min_score: f64) -> Result<Self, ScoreError> {
+        self.min_score = ScoreError::check(min_score)?;
+        Ok(self)
+    }
+
+    /// Leaves out a resolution of the name of a country or a region to a
+    /// place in another country. Several of these names are those of cities
+    /// elsewhere too: without this call `Florida` is one in Uruguay, and
+    /// `Armenia` one in Colombia. Names as [`find_countries`](crate::find_countries)
+    /// knows them, so a gazetteer's own record of the region stays. The same
+    /// goes for a city with a state or a region of another country behind it
+    /// (`Birmingham, Alabama`).
+    pub fn with_country_names(mut self) -> Self {
+        self.country_names = true;
         self
     }
 }
@@ -180,7 +235,7 @@ impl<G: Geocoder + Send + Sync + 'static> Annotator for GeocodeAnnotator<G> {
         let mut mentions = Vec::new();
         let mut lower_buf = String::new();
         for (ix, span) in entities.spans.iter() {
-            if span.is_empty() {
+            if span.is_empty() || entities.is_below(ix.get(), self.min_score) {
                 continue;
             }
             lower_buf.clear();
@@ -206,12 +261,26 @@ impl<G: Geocoder + Send + Sync + 'static> Annotator for GeocodeAnnotator<G> {
             .geocoder
             .resolve(view.text(), &mentions)
             .map_err(|e| Error::Annotator { annotator: Self::ID, detail: e.to_string() })?;
+        let reading = self.country_names.then(|| Reading::of(view.text()));
         for resolution in resolutions {
             if !allowed.contains(&resolution.mention()) {
                 return Err(Error::Annotator {
                     annotator: Self::ID,
                     detail: format!("geocoder returned a mention outside locationMentions: {:?}", resolution.mention()),
                 });
+            }
+            if let Some(reading) = &reading
+                && let Some(country) = resolution.entry().region_code()
+            {
+                let elsewhere = match reading.on(view.text(), resolution.mention()) {
+                    OnSpan::Country(of) | OnSpan::Town(of) => of != country,
+                    OnSpan::Doubt | OnSpan::None => {
+                        state_after(view.text(), resolution.mention(), Some(country)).is_some()
+                    }
+                };
+                if elsewhere {
+                    continue;
+                }
             }
             out.push(resolution);
         }
@@ -225,7 +294,8 @@ impl<G: Geocoder + Send + Sync + 'static> Annotator for GeocodeAnnotator<G> {
             MentionPolicy::ExcludeSingleAsciiLetters => 1,
         };
         let seed = turbo_analysis::Fnv1a::new().fold_u64(policy).fold_u64(self.geocoder.fingerprint()).finish();
-        hash_location_types(seed, &self.location_types)
+        let hash = hash_location_types(seed, &self.location_types);
+        hash_with_options(hash, self.min_score, self.country_names)
     }
 }
 

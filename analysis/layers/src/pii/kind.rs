@@ -149,7 +149,8 @@ pii_kinds! {
     /// A web address: an `http`, `https`, `ftp` or `ftps` URL, or a host
     /// starting `www.`.
     Url = 34, "url", 340;
-    /// A United States passport book or card number after a passport label.
+    /// A United States passport book or card number: a passport label that
+    /// names the country (`US passport no.`) is next to it.
     UsPassport = 35, "us-passport", 350;
     /// A United States driver's licence number after a licence label.
     UsDriversLicence = 36, "us-drivers-licence", 360;
@@ -160,8 +161,9 @@ pii_kinds! {
     /// A person's age in years, after `age` or `aged` or before `years
     /// old` or `y/o`: the number alone.
     Age = 39, "age", 390;
-    /// A United States street address (house number, street name and
-    /// suffix, unit) or post office box.
+    /// A street address (house number, street name and suffix, unit; or
+    /// `Lindenstraße 5`, `12 rue de la Paix`, `Calle Mayor 15`) or a post
+    /// office box.
     StreetAddress = 40, "street-address", 400;
     /// A calendar date naming a day or a month (`2026-07-14`, `July 14,
     /// 2026`, `14th July 2026`, `July 2026`): HIPAA counts every element of
@@ -179,6 +181,25 @@ pii_kinds! {
     /// A city or town of the bundled gazetteer, named before its state
     /// (`Springfield, IL`) or after a city label (`City: Phoenix`).
     City = 45, "city", 450;
+    /// A passport number next to a passport label that names no country.
+    PassportNumber = 46, "passport-number", 460;
+    /// A Polish PESEL: a birth date, a serial number and a check digit.
+    PlPesel = 47, "pl-pesel", 470;
+    /// A Swedish personnummer or samordningsnummer, Luhn checked.
+    SePersonnummer = 48, "se-personnummer", 480;
+    /// A Danish CPR number after a label: a birth date and four digits, which
+    /// have no check.
+    DkCpr = 49, "dk-cpr", 490;
+    /// A Norwegian fødselsnummer or D-number, double mod-11 checked.
+    NoFodselsnummer = 50, "no-fodselsnummer", 500;
+    /// A Finnish henkilötunnus, mod-31 checked.
+    FiHenkilotunnus = 51, "fi-henkilotunnus", 510;
+    /// A Dutch burgerservicenummer after a label, mod-11 checked.
+    NlBsn = 52, "nl-bsn", 520;
+    /// An Italian codice fiscale of a person, mod-26 checked.
+    ItCodiceFiscale = 53, "it-codice-fiscale", 530;
+    /// A Czech or Slovak rodné číslo, mod-11 checked.
+    CzRodneCislo = 54, "cz-rodne-cislo", 540;
 }
 
 /// The first codec kind code of a custom kind: code `CUSTOM_CODE_BASE + i`
@@ -187,7 +208,7 @@ pub const CUSTOM_CODE_BASE: u32 = 1 << 16;
 
 impl PiiKind {
     /// The largest built-in id; a [`PiiKinds`] bit set holds ids up to 127.
-    pub const MAX_BUILTIN_ID: u16 = 45;
+    pub const MAX_BUILTIN_ID: u16 = 54;
 
     /// Every built-in kind, in id order.
     pub fn builtins() -> impl Iterator<Item = PiiKind> {
@@ -285,6 +306,11 @@ impl PiiKinds {
 
     pub const fn union(self, other: PiiKinds) -> PiiKinds {
         PiiKinds(self.0 | other.0)
+    }
+
+    /// The kinds that are in both sets.
+    pub const fn intersection(self, other: PiiKinds) -> PiiKinds {
+        PiiKinds(self.0 & other.0)
     }
 
     /// The id bits: bit `id` is set for each member.

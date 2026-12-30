@@ -104,8 +104,12 @@ fn kernels_id() {
 /// OUT_DIR, where the backend includes them. The driver builds them for the
 /// device when a context first needs them.
 fn levelzero() {
-    const SOURCE: &str = "levelzero/encoder.cl";
-    println!("cargo:rerun-if-changed={SOURCE}");
+    compile_opencl_spirv("levelzero/encoder.cl", "levelzero_encoder.spv");
+    compile_opencl_spirv("levelzero/heads.cl", "levelzero_heads.spv");
+}
+
+fn compile_opencl_spirv(source: &str, output_name: &str) {
+    println!("cargo:rerun-if-changed={source}");
     println!("cargo:rerun-if-env-changed=TURBO_CLANG");
     let clang = env::var_os("TURBO_CLANG").unwrap_or_else(|| "clang".into());
     let shown = Path::new(&clang).display().to_string();
@@ -121,7 +125,7 @@ fn levelzero() {
     if let Some(major) = major.filter(|&m| m < 20) {
         fail(&format!("{needs}; {shown} is clang {major}, whose SPIR-V target takes no --spirv-ext"));
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("levelzero_encoder.spv");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join(output_name);
     let mut cmd = Command::new(&clang);
     // The kernels read a sub-group's operands with Intel's block reads.
     cmd.args(["-cl-std=CL3.0", "--target=spirv64", "-O2", "-mllvm", "--spirv-ext=+SPV_INTEL_subgroups"]);
@@ -130,7 +134,7 @@ fn levelzero() {
     if major.is_some() {
         cmd.arg("-fintegrated-objemitter");
     }
-    cmd.args(["-c", SOURCE]).arg("-o").arg(&out);
+    cmd.args(["-c", source]).arg("-o").arg(&out);
     let done = cmd.output().unwrap_or_else(|e| fail(&format!("{needs}; {shown} did not run: {e}")));
     let stderr = String::from_utf8_lossy(&done.stderr);
     if !done.status.success() {

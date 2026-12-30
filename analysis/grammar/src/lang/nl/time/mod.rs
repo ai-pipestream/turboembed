@@ -14,9 +14,11 @@
 mod clock;
 mod compose;
 mod date;
+mod declined;
 mod duration;
 mod impossible;
 mod lexicon;
+mod loose;
 mod range;
 mod set;
 
@@ -161,6 +163,8 @@ impl Grammar for DutchTimes {
                 range::RULES,
                 range::SIGNED_RULES,
                 range::COUNTED_RULES,
+                declined::RULES,
+                loose::RULES,
             ],
         );
         if !self.query {
@@ -178,6 +182,10 @@ impl Grammar for DutchTimes {
             ("moded_until_counted", until_counted),
             ("moded_until_counted_de", until_counted),
             ("moded_until_counted_het", until_counted),
+            ("moded_from_around", loose::FROM),
+            ("moded_from_about", loose::FROM),
+            ("moded_until_around", loose::UNTIL),
+            ("moded_until_about", loose::UNTIL),
         ];
         crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
@@ -434,8 +442,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
         // `30 minuten later`, but `later deze week`.
         "dt_later" => !matches!(after, Some("deze" | "dit" | "volgende" | "vandaag" | "morgen")),
         // `2018 of later`, a bound that ends the clause.
-        "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_and_higher" => {
+        "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_and_higher" | "moded_or_earlier" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+                && !crate::lang::en::time::range::cuts_longer_point(ctx, DPOINT)
         }
         // In `het jaar van vandaag tot vrijdag` the day starts a range.
         "period_the_unit_het" if after == Some("van") && ctx.joins_previous(ctx.end) => {
@@ -484,7 +493,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
 }
 
 /// Whether lexeme `i` opens the end of a `van` range: `tot`, `t/m`, `-`, `~`.
-pub(super) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
+pub(in crate::lang) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
     ctx.joins_previous(i)
         && (matches!(ctx.word(i), "tot" | "-" | "~" | "\u{2013}")
             || ctx.word(i) == "t" && i + 2 < ctx.lexed.len() && ctx.word(i + 1) == "/" && ctx.word(i + 2) == "m")

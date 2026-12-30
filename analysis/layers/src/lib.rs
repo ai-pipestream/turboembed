@@ -29,6 +29,7 @@ pub use calibrated::{Calibrated, CalibratedRow};
 pub use categories::{Categories, CategoryRow, CategoryScope};
 pub use concepts::{ConceptCandidatePath, ConceptInputSource, ConceptOccurrence, Concepts};
 pub use containment::{Containment, ContainmentChain, ContainmentError, PlaceAncestor, PlaceAncestorRef};
+pub use country_evidence::{CountryEvidence, CountryNames, CountryVote};
 pub use date::{DAY_SECONDS, Date, DateTime, write_year};
 pub use dec::Dec;
 pub use discourse::{Quotation, Quotations, QuoteKind};
@@ -45,6 +46,8 @@ pub use levels::{Level, Levels, Unit, VectorKind};
 pub use matches::Matches;
 pub use modality::{DeonticKind, EpistemicStatus, Modality, ModalityTag, Polarity as ModalityPolarity};
 pub use money::{CONVERTED_MONEY, Currency, Money, MoneyMention};
+pub use money_rates::{ConversionDate, MoneyRates};
+pub use money_sources::{CurrencySource, MoneySources, Undecided};
 pub use numbers::{DecimalRef, Multiplier, NumberMention, NumberNotation, Numbers, ScaleMarker};
 pub use ordinals::{OrdinalBase, OrdinalMention, Ordinals};
 pub use pii::{
@@ -58,13 +61,16 @@ pub use pii_plan::PiiPlan;
 pub use pii_risk::{
     PiiRisk, PiiRiskKind, PiiRiskLevel, PiiSeverity, PiiSeverityTable, PiiSuggestedRewrite, confidence_weight,
 };
+pub use place_names::{
+    COUNTRY_NAMES, NATIONALITY_TYPE, PLACE_NAMES, PLACE_SCORE, least_entity_score, least_type_score,
+};
 pub use quality::{
     GrammarCategory, GrammarCheckWork, GrammarChecker, GrammarDiagnostic, GrammarDiagnostics,
     MAX_DIAGNOSTIC_REPLACEMENTS, MAX_RULE_ID_BYTES, QualityFlags, QualityMetrics, QualityPredicate, SpanQuality,
     TextQuality, builtin_rule_id, lexical_quality_gate, lexical_quality_gate_on, quality_gate, quality_gate_on,
 };
 pub use quantities::{PERCENT, Quantities, QuantityMention};
-pub use regions::{InvalidRegionCode, MarginError, RegionCode, RegionVote, Regions, VoteError};
+pub use regions::{InvalidRegionCode, MarginError, RegionCode, RegionVote, Regions, ScoreError, VoteError};
 pub use rhetoric::{
     ClaimLinks, ClaimRelationKind, Discourse, DiscourseEdgeLabel, DiscourseRel, Edus, Nuclearity, SentenceClaimLinks,
 };
@@ -169,6 +175,7 @@ mod concepts_tests;
 mod containment;
 #[cfg(test)]
 mod core_tests;
+mod country_evidence;
 mod date;
 pub mod dec;
 mod discourse;
@@ -184,6 +191,8 @@ mod levels;
 mod matches;
 pub mod modality;
 mod money;
+mod money_rates;
+mod money_sources;
 mod numbers;
 mod ordinals;
 mod payload_hash;
@@ -192,6 +201,7 @@ mod pii_candidates;
 mod pii_edits;
 mod pii_plan;
 mod pii_risk;
+mod place_names;
 mod predicate;
 mod project;
 mod quality;

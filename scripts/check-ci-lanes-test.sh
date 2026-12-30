@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 checker="$(dirname "$0")/check-ci-lanes.sh"
-lanes=(shortcuts lint proto bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
+lanes=(shortcuts lint proto pages bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
        backends-macos-retry java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda)
 # The two that run only when backends-macos never got a runner (#3104).
 second=(backends-macos-abandoned backends-macos-retry)
@@ -17,6 +17,7 @@ if [[ "$needs" != "$listed" ]]; then
 fi
 baseline=$(printf '%s\n' "${lanes[@]}" | jq -Rn '[inputs | {key: ., value: {result:"success"}}] | from_entries')
 baseline=$(jq '.["backends-macos-abandoned"].result = "skipped" | .["backends-macos-retry"].result = "skipped"' <<< "$baseline")
+baseline=$(jq '.proto.outputs.pages = "true"' <<< "$baseline")
 cases=0
 check() {
   local event=$1 lane=$2 result=$3 expected=$4 outputs=${5:-'{}'} also=${6:-.} actual fixture
@@ -35,6 +36,15 @@ for event in pull_request merge_group schedule workflow_dispatch; do
   check "$event" lint success pass
   for lane in shortcuts changes lint; do check "$event" "$lane" skipped fail; done
   check "$event" gate-tests cancelled fail
+  for result in skipped failure cancelled; do check "$event" pages "$result" fail; done
+  check "$event" pages success fail '{}' 'del(.proto.outputs.pages)'
+  check "$event" pages success fail '{}' '.proto.outputs.pages = "maybe"'
+  check "$event" pages skipped fail '{}' '.proto.outputs.pages = false'
+  if [[ $event == pull_request || $event == merge_group ]]; then
+    check "$event" pages skipped pass '{}' '.proto.outputs.pages = "false"'
+  else
+    check "$event" pages skipped fail '{}' '.proto.outputs.pages = "false"'
+  fi
 done
 for lane in proto bench-throughput gate-tests; do check merge_group "$lane" skipped fail; done
 for lane in test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
@@ -48,6 +58,8 @@ done
 for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   check pull_request "$lane" skipped pass
 done
+check pull_request pages skipped pass '{}' '.proto = {result:"skipped"}'
+check pull_request pages skipped fail '{"lanes":"[\"proto\"]"}' '.proto = {result:"skipped"}'
 check pull_request test failure fail
 check pull_request gate-tests skipped fail '{"workflow":"true"}'
 check pull_request test skipped fail '{"ordinary":"true"}'
@@ -145,7 +157,7 @@ bash "$(dirname "$0")/ci-runner-abandoned-condition-test.sh" "$workflow" backend
 # cancellation. A run that is not cancelled reaches the checker whatever
 # its lanes concluded. A pull request run cancelled by a newer push does
 # not wait for a runner: GitHub ends its check as cancelled, which never
-# passes. Only the names and operators translated below are understood;
+# passes. A draft runs no lane and no check. Only the names and operators translated below are understood;
 # anything else in the condition fails here.
 condition=$(awk '$0 == "  check:" {f=1; next} f && /^  [^ ]/ {exit} f && /^    if: / {sub(/^    if: /, ""); print; exit}' "$workflow")
 condition=${condition#\"}
@@ -154,14 +166,17 @@ program=$(jq -enr --arg condition "$condition" --arg q "'" '
   {"always()": "true", "cancelled()": "$cancelled", "!cancelled()": "($cancelled | not)",
    "success()": "$success", "!success()": "($success | not)", "failure()": "$failure",
    "!failure()": "($failure | not)", "github.event_name": "$event",
+   "!github.event.pull_request.draft": "($draft | not)",
    "==": "==", "!=": "!=", "&&": "and", "||": "or", "(": "(", ")": ")"} as $words
-  | [$condition | scan("!?[a-z]+\\(\\)|github\\.event_name|\($q)[a-z_]+\($q)|==|!=|&&|\\|\\||[()]|[^ ()]+")]
+  | [$condition | scan("!?[a-z]+\\(\\)|github\\.event_name|!github\\.event\\.pull_request\\.draft|\($q)[a-z_]+\($q)|==|!=|&&|\\|\\||[()]|[^ ()]+")]
   | if length == 0 then error("check has no if: condition") else . end
   | map(if test("^\($q)[a-z_]+\($q)$") then .[1:-1] | tojson
         else $words[.] // error("unsupported token in check condition: \(.)") end)
   | join(" ")') || { echo "Unexpected check condition in $workflow: $condition" >&2; exit 1; }
 conditions=0
-for event in pull_request merge_group schedule workflow_dispatch; do
+for event in pull_request draft merge_group schedule workflow_dispatch; do
+  draft=false
+  if [[ $event == draft ]]; then event=pull_request draft=true; fi
   for workflow_cancelled in false true; do
     # success() and failure() as GitHub gives them to a job: no lane failed
     # and the run goes on, or some lane failed. A lane cancelled on its own
@@ -171,11 +186,11 @@ for event in pull_request merge_group schedule workflow_dispatch; do
       if [[ $lanes == passed && $workflow_cancelled == false ]]; then success=true; fi
       if [[ $lanes == failed ]]; then failure=true; fi
       expected=true
-      if [[ $workflow_cancelled == true && $event == pull_request ]]; then expected=false; fi
-      runs=$(jq -n --arg event "$event" --argjson cancelled "$workflow_cancelled" \
+      if [[ $workflow_cancelled == true && $event == pull_request || $draft == true ]]; then expected=false; fi
+      runs=$(jq -n --arg event "$event" --argjson cancelled "$workflow_cancelled" --argjson draft "$draft" \
         --argjson success "$success" --argjson failure "$failure" "$program")
       if [[ $runs != "$expected" ]]; then
-        echo "check condition for $event, lanes $lanes, workflow cancelled=$workflow_cancelled: expected $expected, got $runs" >&2
+        echo "check condition for $event (draft $draft), lanes $lanes, workflow cancelled=$workflow_cancelled: expected $expected, got $runs" >&2
         exit 1
       fi
       conditions=$((conditions + 1))
@@ -224,6 +239,36 @@ for job in windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   fi
 done
 
+# Only ready pull requests into main run these lanes. A draft runs no lane
+# and no check, and every pull request into develop runs only compile.yml:
+# the full suite runs on develop after the merge.
+pr_trigger=$(awk '$0 == "on:" {f=1; next} f && /^[^ #]/ {exit}
+  f && $0 == "  pull_request:" {p=1; next} p && /^    / {print; next} p {exit}' "$workflow")
+if [[ $pr_trigger != $'    branches: [main]\n    types: [opened, synchronize, reopened, ready_for_review]' ]]; then
+  echo "ci.yml must run on ready pull requests into main only; its pull_request trigger is: $pr_trigger" >&2
+  exit 1
+fi
+no_draft="github.event_name != 'pull_request' || !github.event.pull_request.draft"
+for job in changes shortcuts; do
+  if [[ $(job_if "$job") != "$no_draft" ]]; then
+    echo "$job must skip drafts; its condition in ci.yml is: $(job_if "$job")" >&2
+    exit 1
+  fi
+done
+workflows="$(dirname "$workflow")"
+[[ $(grep -Fx -c '    branches: [develop]' "$workflows/compile.yml") == 1 ]]
+! grep -E '^    if:' "$workflows/compile.yml" >/dev/null
+grep -Fx '        run: cargo check --locked --workspace --all-targets' "$workflows/compile.yml" >/dev/null
+# A newer full run on develop cancels the older one; main's hourly runs
+# never cancel each other.
+grep -Fx "  cancel-in-progress: \${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}" "$workflow" >/dev/null
+# and a develop run cancelled that way files no tracked issue.
+job_if report-main-hourly | grep -F "(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' && !cancelled())" >/dev/null
+# Each push to develop starts the full run, the same lanes as the hourly
+# run on main.
+grep -Fx '    branches: [develop]' "$workflows/develop.yml" >/dev/null
+grep -F 'gh workflow run ci.yml --repo "$REPO" --ref develop' "$workflows/develop.yml" >/dev/null
+
 # Only merge groups can request the reserved pool. An unset pool leaves
 # the queue on the general Linux runners, then hosted Ubuntu.
 job_runner() {
@@ -232,28 +277,32 @@ job_runner() {
 self_hosted="vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}"
 merge_pool="github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE)"
 pr_gate="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE)"
+# TURBO_CI_POOL, the one shared pool, comes first wherever it applies,
+# and never for a fork's pull request.
+pool="vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL)"
 # Only same-repository PRs can use the short-job pool. Setup has a
 # hosted fallback even when the hourly pool is configured.
 for job in changes shortcuts; do
-  if [[ $(job_runner "$job") != "\${{ $merge_pool || $pr_gate || 'ubuntu-24.04' }}" ]]; then
+  if [[ $(job_runner "$job") != "\${{ $pool || $merge_pool || $pr_gate || 'ubuntu-24.04' }}" ]]; then
     echo "$job must select the merge pool, same-repository PR gate pool or hosted Ubuntu" >&2
     exit 1
   fi
 done
-if [[ $(job_runner check) != "\${{ $merge_pool || $pr_gate || github.event_name != 'pull_request' && $self_hosted" ]]; then
+if [[ $(job_runner check) != "\${{ $pool || $merge_pool || $pr_gate || github.event_name != 'pull_request' && $self_hosted" ]]; then
   echo "check must select the merge, same-repository PR gate or hourly pool with a hosted fallback" >&2
   exit 1
 fi
 for job in lint bench-throughput gate-tests; do
-  if [[ $(job_runner "$job") != "\${{ $merge_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
+  if [[ $(job_runner "$job") != "\${{ $pool || $merge_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
     echo "$job must prefer TURBO_CI_MERGE only for merge groups; ci.yml has: $(job_runner "$job")" >&2
     exit 1
   fi
 done
 pr_pool="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR)"
-for job in test fuzz features; do
-  if [[ $(job_runner "$job") != "\${{ $pr_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
-    echo "$job must limit TURBO_CI_PR to same-repository PRs and TURBO_CI_LINUX to non-PR runs; ci.yml has: $(job_runner "$job")" >&2
+# java-jni, parity and static-parity need no Docker and follow the test lanes.
+for job in test fuzz features java-jni parity static-parity; do
+  if [[ $(job_runner "$job") != "\${{ $pool || $pr_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
+    echo "$job must limit TURBO_CI_POOL and TURBO_CI_PR to same-repository PRs and TURBO_CI_LINUX to non-PR runs; ci.yml has: $(job_runner "$job")" >&2
     exit 1
   fi
 done
@@ -269,6 +318,66 @@ for job in lint gate-tests; do
   job_body "$job" | grep -Fx '    needs: [changes, shortcuts]' >/dev/null
   if job_body "$job" | grep -E '^    if:.*(cancelled|failure|always)\(' >/dev/null; then
     echo "$job must require successful preflight" >&2
+    exit 1
+  fi
+done
+# Self-hosted job containers get no Docker socket.
+for job in java-jni parity static-parity; do
+  if job_body "$job" | grep -E 'docker' >/dev/null; then
+    echo "$job runs on self-hosted runners and must not use Docker" >&2
+    exit 1
+  fi
+done
+# With TURBO_CI_POOL any CI runner takes these jobs, and a runner image need
+# not carry Python: of the images the hosts run, only the one with the extra
+# build tools does (.github/runner/README.md). So a job the pool can take
+# gets its Python from uv, as lint and test do: `uv run --managed-python`
+# puts its own python3 on the PATH of what it runs, and an environment uv
+# made has its own under bin/. A bare `python3 scripts/pr-tests.py` ends on
+# such a runner with `python3: command not found`.
+commands() { # stdin: step or script lines; prints each command on one line, without comments
+  awk '/^[[:space:]]*#/ {next}
+    /\\$/ {sub(/\\$/, ""); held = held $0; next}
+    {print held $0; held = ""}
+    END {if (held != "") print held}'
+}
+runner_python() { # stdin: step or script lines; prints the commands that call the runner's own Python
+  commands | awk -v name=python 'index($0, "uv run ") {next}
+    { line = $0; sub(/^[[:space:]]*(- )?(run:)?[[:space:]]*/, "", line)
+      n = split(line, word, /[[:space:]]+/); hit = 0
+      for (i = 1; i <= n; i++) {
+        w = word[i]; gsub(/["\047]/, "", w)
+        if (w == name || w == name "3" || (i == 1 && w ~ /\.py$/)) hit = 1
+      }
+      if (hit) print }'
+}
+pool_jobs=$(awk '/^  [A-Za-z0-9_-]+:$/ {job = $1; sub(/:$/, "", job)} /^    runs-on: / && index($0, "vars.TURBO_CI_POOL") {print job}' "$workflow")
+if [[ $(wc -w <<< "$pool_jobs") -lt 12 ]]; then
+  echo "expected the twelve jobs of the shared pool in ci.yml, found: $pool_jobs" >&2
+  exit 1
+fi
+for job in $pool_jobs; do
+  body=$(job_body "$job")
+  bare=$(runner_python <<< "$body")
+  if [[ -n $bare ]]; then
+    echo "$job can run on any runner of the shared pool and must take its Python from uv, not from the runner image:" >&2
+    echo "$bare" >&2
+    exit 1
+  fi
+  # The shell scripts a step starts without uv, read the same way.
+  for script in $(commands <<< "$body" | awk 'index($0, "uv run ") {next} {print}' | grep -oE 'scripts/[A-Za-z0-9_./-]+\.sh' | sort -u); do
+    bare=$(runner_python < "$(dirname "$0")/../$script")
+    if [[ -n $bare ]]; then
+      echo "$job starts $script without uv, and the script calls the runner's own Python:" >&2
+      echo "$bare" >&2
+      exit 1
+    fi
+  done
+  # uv itself comes from the setup step, before the first step that calls it.
+  uv_at=$(awk '/^[[:space:]]*#/ {next} /(^|[[:space:]])uv (run|venv|pip) / {print NR; exit}' <<< "$body")
+  setup_at=$(grep -nF -- '- uses: astral-sh/setup-uv@' <<< "$body" | head -n 1 | cut -d: -f1 || true)
+  if [[ -n $uv_at && ( -z $setup_at || $setup_at -gt $uv_at ) ]]; then
+    echo "$job calls uv before a step that sets it up" >&2
     exit 1
   fi
 done

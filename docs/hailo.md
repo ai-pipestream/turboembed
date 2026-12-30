@@ -74,7 +74,8 @@ device.
   `fixed_batch` given, `fixed_batch` 1, with an F32 `word_embeddings`
   table in its `host_weights`. Anything else is refused, naming what.
   `VDevice::create_infer_model` reads the HEF from the bytes the core
-  hashed, and the model is configured once. Its two inputs, the word
+  hashed, and the model is configured when it loads, and again after a
+  run that failed (Sessions, below). Its two inputs, the word
   rows `[fixed_seq, hidden]` and the attention bias
   `[fixed_seq, heads * fixed_seq]` or, when the HEF takes one row for
   every query, `[heads * fixed_seq]`, and its output, the hidden states
@@ -82,37 +83,67 @@ device.
   quantization; a HEF whose streams are not these is
   `TURBO_E_BUNDLE_INVALID`, naming the stream. A HEF compiled for
   another architecture fails in HailoRT, as `TURBO_E_RUNTIME` with its
-  status. For GLiNER small v2.1, the DeBERTa encoder also takes
+  status. A GLiNER package's DeBERTa encoder also takes
   `input_layer3`. Each token's live flag fills
   `max(hidden, heads * fixed_seq)` lanes. Padding and interior masked
   tokens have flag zero. The NPU returns the final encoder states for the
-  prompt and word positions. The Pi runs GLiNER's projection, recurrent
+  prompt and word positions. The host runs GLiNER's projection, recurrent
   layer, span scoring and decoding.
 - **Sessions.** Frame slots, their bindings, and the session's copy of
   the rows are allocated when the session is made. For each frame,
   the embedding of each token is gathered from the table on the host and
   quantized as it is written into the frame, and the bias is 0 for a
   key the mask keeps and -100 for one it drops, the same for every head
-  and query. The frames go through `run_async` in a ring, so one
+  and query. Past the text's last kept token the frame repeats the row of
+  its first one. An 8-bit softmax can leave a dropped key a small share, so
+  a text's vector is the same whatever it is batched with only because the
+  rest of its frame is. The frames go through `run_async` in a ring, so one
   fills on the host while the other runs, and each frame's hidden states
   are dequantized, pooled (mean over the mask, the first token, or the
   last live one), cut to `output_dim`, and normalized on the host as the
   frame comes back. Model configuration and release, session creation and
   release, and runs on every configured model of one vdevice take turns
-  on the shared lock. Hailo-10H defaults to verified round-robin
-  scheduling with a burst of 32. Before opening the device, set
-  `TURBO_HAILO10H_SCHEDULER_BURST` to `32` for the default, `1` for
-  single frames or `direct` for activation and deactivation per run. Other values fail context creation.
+  on the shared lock.
+
+  Every pass through a HEF's contexts loads their weights, and HailoRT's
+  scheduler starts one as soon as a frame is queued. A run therefore has it
+  wait for the frames of a pass, up to 32
+  (`ConfiguredInferModel::set_scheduler_threshold`), and before its last
+  frame asks for one again, because nothing else starts a pass that is not
+  full. [Rows a run](#rows-a-run) has the times. While another model made
+  from the same HEF is loaded on the device, the runs of both start on
+  their first frame instead: beside a second configured model HailoRT does
+  not cancel the frames queued before a submission it refuses, and it would
+  wait for them for minutes. HailoRT 4 starts an idle device on one frame
+  whatever it was asked, unless `HAILO_DISABLE_IDLE_OPT=1` is in the
+  environment. When the backend finds a device there it sets that, unless
+  the caller has set the variable: with `0`, a run of a few rows on a
+  Hailo-8 takes two passes or more. HailoRT 5.1.1 and 5.5.0 need no such
+  setting.
+
+  Hailo-10H defaults to verified round-robin scheduling with a burst of 32.
+  Before opening the device, set `TURBO_HAILO10H_SCHEDULER_BURST` to `32`
+  for the default, `1` for single frames or `direct` for activation and
+  deactivation per run. Other values fail context creation.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
   this setting. All three Hailo-10H modes keep the device lock and verify outputs.
   To check mode changes on a 10H with TURBO_TEST_BUNDLE set, run
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
-  Hailo-10H encodes each input twice. Both callbacks must succeed.
+  Hailo-10H encodes each row twice. The two copies are to go in separate
+  passes: a pass loads the weights once for all its frames, so weights that
+  are loaded wrong can change both copies of a row alike. A run sends the
+  first copies of up to 32 rows and then their second ones. With 32 rows or
+  more no pass is long enough for both copies of one. With fewer the chip
+  waits for each half and starts on the first while the host fills the next
+  frame, which [Rows a run](#rows-a-run) has measured. It does not wait while
+  another model made from the same HEF is loaded, and both copies of a row can
+  then share a pass. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
-  mismatched or entirely zero frames with `TURBO_E_RUNTIME`. The request
-  fails and the session must be released. A session allocates space for
-  one extra frame on the host. Transfer counters include both copies.
+  mismatched or entirely zero frames with `TURBO_E_RUNTIME`. That fails
+  the run, as any failed frame does (below). A session keeps space on the
+  host for the first outputs of 32 rows, or of `max_batch` rows if that is
+  less. Transfer counters include both copies.
   This costs an additional inference and cannot detect identical errors
   in both copies. Accuracy relative to CPU depends on quantization.
   On Raspberry Pi 5 with HailoRT 5.1.1, direct MiniLM S128 batches
@@ -120,29 +151,93 @@ device.
   Verification is required because successful callbacks have returned
   inconsistent frames.
 
-  A frame that fails or times out on the device (10 s) fails the run with
-  `TURBO_E_RUNTIME`
-  and HailoRT's status, and the session then refuses every write and run
-  with `TURBO_E_INVALID_STATE`: the device may still own the frame's
-  memory. Session release takes the shared VDevice lock and detaches the
-  jobs without waiting for their frames. Each submission reserves its three
-  aligned host buffers until HailoRT's completion callback says it no longer
-  uses them: on success, on `HAILO_STREAM_ABORT` (the frame was canceled
-  after its channels stopped, as when a timed-out frame's model is
-  deactivated) and on `HAILO_STREAM_NOT_ACTIVATED` (the transfer was refused
+  A frame that fails on the device, that is not back after 10 s or that
+  HailoRT refuses fails its run with `TURBO_E_RUNTIME` and HailoRT's
+  status. It does not fail the runs after it: the session can be written
+  and run again at once, and so can every other session on the device.
+  HailoRT itself takes no more frames on a configured model once it has
+  refused one. So a run that fails releases the configured model, which
+  cancels the frames it still had in flight and those that waited for
+  the rest of their pass, and the next run or session configures the
+  model again. With up to 64 MiniLM frames in flight the release took at
+  most 132 ms on a Hailo-8 and 74 ms on a Hailo-10H, and configuring
+  again took 1 ms and 57 ms.
+
+  Each device has a thread for these releases, made when the device is
+  opened. A run that fails therefore needs no new one, and in a process
+  that can have no more threads a device does not open. No run starts on
+  a device before its last failed one is over. A run waits for that two
+  seconds at most and then fails and says so.
+
+  Models loaded from the same HEF share its streams in HailoRT, which
+  cancels frames only when the last of them is released. Before that a
+  release waits for its frames. So a failed run first releases the other
+  models of its HEF on the device. None of them has a frame in flight,
+  because runs take turns, and each is configured again when it is next
+  used. With `TURBO_HAILO10H_SCHEDULER_BURST=direct` models share
+  nothing, and the others stay configured. In that mode a Hailo-10H
+  gives back the room of a configured model only when the device is
+  closed, which is when its last context is released. It configured
+  MiniLM 26 times, BGE-small 15 times and BGE-base 5 times and then
+  refused, and each load and each failed run takes one of them.
+
+  A Hailo-8 can fall silent. HailoRT 4.23.0 asks it only once to stop a
+  model, and takes the model for stopped whether or not there is an
+  answer. Without one HailoRT waits for the frames that are out, 10 s for
+  each place in its queue and eleven minutes in all, and the chip keeps
+  the state of the failed run, for which the driver refuses the next
+  frames once the chip answers again. So after a failed run the backend
+  first asks the processor that stops models who it is
+  (`Device::core_identify`, 0.12 ms on a chip that answers). As long as
+  that gets no answer, HailoRT is to stop nothing. Every run, new session
+  and new model on the device asks once more and fails after the second
+  the question takes. The first one after the chip answers works, on
+  whichever model: the backend releases all of the device's models then,
+  because HailoRT may have closed the streams of one of them to run
+  another. On a Hailo-8 that a test kept silent, runs of 1 to 64 MiniLM
+  rows failed after 11 s, 10 of them for the frame, and later ones after
+  1 s. The first run after that was right, on the same model, on another
+  one, in a new session and on a model just loaded.
+
+  Some waits of up to eleven minutes are left. If the chip falls silent
+  between its answer and the end of the release, runs fail until HailoRT
+  has given the frames up, and the first one after that can fail too. If
+  HailoRT refuses a frame while the chip is silent, it stops the model by
+  itself, and the run takes that long. And the release of the last
+  context or model on a silent device waits for the frames the chip still
+  has. Sessions and the other models go at once.
+
+  HailoRT 4 starts up to two threads for each stream when it configures a
+  model, and never recovers the HEF if it cannot start one. So on a
+  Hailo-8 the backend first tries whether the process can have as many at
+  once. If it cannot, the run, the session or the load fails and says so,
+  and works again as soon as it can.
+
+  If the Hailo-8's driver has lost the device, later runs fail at once,
+  and only a new process can use the device again. A Hailo-10H is not
+  asked: HailoRT reaches it through its server on the device and waits
+  for that itself. On one that gave no more answers, runs took 10 to 50 s
+  to fail, and worked again as soon as it did.
+
+  Session release takes the shared VDevice lock and detaches the jobs
+  without waiting for their frames. Each submission reserves its three
+  aligned host buffers until HailoRT's completion callback says it no
+  longer uses them: on success, on `HAILO_STREAM_ABORT` (the frame was
+  canceled after its channels stopped, as when a failed run releases its
+  model) and on `HAILO_STREAM_NOT_ACTIVATED` (the transfer was refused
   before launch). The run still fails on such a frame. A late completion
-  releases the reservation even after the session and model close. A missing
-  callback, or one with any other status, leaves the buffers charged across
-  device reopen. A submission `run_async` refuses fails the run and the
-  session. On a Hailo-8, Hailo-8L or Hailo-8 A0 that HailoRT runs in this
-  process (the scan finds PCIe devices, and no multi-process service),
-  `HAILO_QUEUE_IS_FULL` returns the reservation immediately. Other errors
-  can leave the output queued, so the reservation stays charged unless a
-  completion releases it. Any other device (a Hailo-10H, a Hailo-15, or a
-  Hailo-8 behind the multi-process service) goes through HailoRT's server,
-  where a refusal can follow a partial transfer even when the queue is
-  full, so any refusal keeps its reservation unless a completion releases
-  it.
+  releases the reservation even after the session and model close, and
+  the next run gives a frame that is not back new memory. A missing
+  callback, or one with any other status, leaves the buffers charged
+  across device reopen. HailoRT calls no callback for a submission that
+  `run_async` refuses. On a Hailo-8, Hailo-8L or Hailo-8 A0 that HailoRT
+  runs in this process (the scan finds PCIe devices, and no
+  multi-process service), `HAILO_QUEUE_IS_FULL` returns the reservation
+  immediately. Other errors can leave the output queued, so the
+  reservation stays charged. Any other device (a Hailo-10H, a Hailo-15,
+  or a Hailo-8 behind the multi-process service) goes through HailoRT's
+  server, where a refusal can follow a partial transfer even when the
+  queue is full, so every refusal there keeps its reservation.
   The Linux image containing the Hailo callback
   stays mapped until process exit once a Hailo session initializes. This
   also keeps the callback's C++ destructor callable after logical runtime
@@ -165,22 +260,21 @@ device.
   MiniLM uses at most two 576 KiB frames. Scheduled burst 32 can use up
   to 64 such frames. These limits cover submitted
   buffers only; idle sessions and SDK allocations use additional memory.
-  A submission that would exceed either limit fails with `TURBO_E_RUNTIME`
-  before dispatch. Release the failed session and create a fresh one once
-  completions free enough space. If callbacks never confirm enough
-  completions, restart the process to clear the retained reservations.
-  Model release can still spend time in HailoRT shutdown.
+  A submission that would exceed either limit fails its run with
+  `TURBO_E_RUNTIME` before dispatch. Runs work again once completions
+  free enough space. If callbacks never confirm enough completions, and
+  for refused submissions they never do, restart the process to clear the
+  retained reservations.
   `TURBO_HAILO_FRAME_TIMEOUT_MS`, read when a session is made, sets the
   frame timeout to a whole number of ms from 0 to 600000 instead of 10 s;
   any other value refuses the session with `TURBO_E_INVALID_ARGUMENT`.
   `core/tests/hailo_release.rs` sets 0, so frames genuinely miss it on a
-  device that answers, and checks that the release then returns at once,
-  that the frame sets kept are freed once their frames come back, over
-  timeouts and recoveries repeated, that the model released straight
-  after such a session returns as soon as the device answers, and that
-  the device runs a new session. A token type other
-  than 0 is `TURBO_E_UNSUPPORTED_OPTION`, naming the row: the HEF
-  computes type 0 only.
+  device that answers. It checks that the same session, one made before
+  the failure and a new one then give the vectors they gave before, over
+  failures repeated, that no frame's memory is kept, and that the
+  release of such a session, and of its model straight after, returns at
+  once. A token type other than 0 is `TURBO_E_UNSUPPORTED_OPTION`,
+  naming the row: the HEF computes type 0 only.
 - **Late pooling and `cpu_threads`.** The session is made through
   `session_open`, and its vectors hold `max(max_batch, max_ranges)`
   rows. After `turbo_embed_write_ranges` the run sends every row as
@@ -198,8 +292,10 @@ device.
   downloaded; the vectors are `TURBO_PLACE_HOST`. `h2d_bytes` is each
   frame's rows and bias, `d2h_bytes` each frame's hidden states.
   `host_allocs` and `device_allocs` are 0: the backend allocates nothing
-  in a run. What HailoRT allocates inside `run_async` is its own and is
-  not counted.
+  in a run. The exception is the run after a failed one: its
+  `host_allocs` counts the configured model and the frames it makes
+  anew, and on a Hailo-8 the threads it tries for HailoRT. What HailoRT
+  allocates is its own and is not counted.
 
 ## Bundles
 
@@ -224,15 +320,16 @@ The MiniLM recipes are `bundle/recipes/all-minilm-l6-v2.json` and
 `bundle/recipes/bge-small-en-v1.5-hailo.json` and
 `bundle/recipes/bge-base-en-v1.5-hailo.json` add HEFs and calibration
 texts to the catalogued BGE recipes, so a BGE bundle made by name still
-needs no compiler image. Both BGE recipes use the same 218 texts for
-their Hailo-10H HEFs. BGE-small's first Hailo-10H HEF was 8-bit
-throughout, compiled by 5.4.0. On a Hailo-10H every pooled reference case
-reaches a cosine of 0.953 or more against the F32 reference, the 65
-held-out texts described below reach 0.958 or more against the CPU, and
-`hailortcli run2` runs it at 113 frames/s, the same on HailoRT 5.1.1 and
-5.5.0. Quantized on the short MiniLM texts alone, the compiler's emulator
-gave 0.68 on a 128-token passage. With BGE-base's 16-bit layers the
-held-out texts reach 0.975, at 91 frames/s.
+needs no compiler image. Both quantize the HEFs of all three chips on the
+same 218 texts. BGE-small's first Hailo-10H HEF was 8-bit throughout,
+compiled by 5.4.0. On a Hailo-10H every pooled reference case
+reaches a cosine of 0.953 or more against the F32 reference, 65 more
+texts (empty and one-word texts, sentences, BGE queries and 128-token
+passages) reach 0.958 or more against the CPU, and `hailortcli run2` runs
+it at 113 frames/s, the same on HailoRT 5.1.1 and 5.5.0. Quantized on the
+short MiniLM texts alone, the compiler's emulator gave 0.68 on a 128-token
+passage. With 16-bit residual adds and normalizations the 65 texts reach
+0.975, at 91 frames/s.
 
 That 8-bit HEF fails the token check: reference case 5, token 1, is at
 0.8906. The recipe's HEF is now compiled as MiniLM's is: Dataflow
@@ -288,48 +385,97 @@ does in a second is not measured.
 | MiniLM, 16-bit normalizations, the 203 texts (`f2065fcb`, manifest `71f9b578`) | minimum 0.964 | minimum 0.939 | 16 of 16 |
 
 The first row is the build BGE-small's recipe named before, with the
-fault of its first Hailo-8 build. BGE-base's HEFs for both chips are
-unchanged and fail the same check on case 0, the empty text: the Hailo-8L
-HEF (`f64ab0d9`) at 0.9224, 13 of 16, and the Hailo-8 HEF (`8f9da0c6`) at
-0.922.
+fault of its first Hailo-8 build.
+
+BGE-base's first HEFs for the two chips were 8-bit throughout, quantized
+on the 180 short texts with `"max"`, and both fail the check on case 0, the
+empty text. The recipe's are quantized on the 218 texts with
+`"outliers": "split"` (see
+[Loud feed-forward neurons](#loud-feed-forward-neurons)), at the default
+optimization. All four on that Compute Module 5, 2026-12-24, frames a
+second from `hailortcli run`, one frame at a time and with
+`--batch-size 32`:
+
+| BGE-base HEF, on a Hailo-8 | Pooled vectors | Token vectors | Conformance | `run` | batch 32 |
+|---|---|---|---|---|---|
+| for a Hailo-8, 8-bit (`8f9da0c6`) | fail, 0.922 on case 0 | fail, 0.922 on case 0 | 13 of 16 | 11.2 | 115 |
+| for a Hailo-8, the loud neurons split off (`6148d2f0`, manifest `1273fe58`) | minimum 0.948 | minimum 0.939 | 16 of 16 | 10.6 | 85 |
+| for a Hailo-8L, 8-bit (`f64ab0d9`) | fail, 0.922 on case 0 | fail, 0.922 on case 0 | 13 of 16 | 10.5 | 83 |
+| for a Hailo-8L, the loud neurons split off (`3be04c78`, manifest `0dfc58f3`) | minimum 0.948 | minimum 0.939 | 16 of 16 | 10.0 | 57 |
+
+How far the first HEFs were off on other texts the reference cases do not
+show. The mean and the lowest cosine between the Hailo-8's vector and the
+CPU's (F32), with BGE's first-token pooling; for either build the Hailo-8L
+HEF gives the same numbers as the Hailo-8 HEF:
+
+| Texts | 8-bit (`8f9da0c6`) | the loud neurons split off (`6148d2f0`) |
+|---|---|---|
+| 200 ArguAna documents, cut to 128 tokens | 0.790, 0.060 | 0.963, 0.857 |
+| 40 sentences and passages | 0.886, 0.610 | 0.969, 0.933 |
+| 99 texts of a few words | 0.933, 0.672 | 0.971, 0.833 |
+| those and 800 random words and strings of a few signs | 0.936, 0.672 | 0.972, 0.833 |
+
+One text takes the Hailo-8 about 94 ms, whatever its length. The chip has
+no memory of its own, so every pass through BGE-base's contexts brings all
+the weights over PCIe: about 85 ms whatever the pass carries, and about
+9 ms for each frame in it. The module's own CPU (four Cortex-A76 cores,
+F32) takes 43 ms for a text of 16 tokens, 153 ms for 64 tokens and 311 ms
+for 128. One text of up to about 35 tokens is therefore faster on the CPU,
+and longer texts and batches of 8 or more are faster on the chip: 32 texts
+of mixed length take under half a second there and 1.8 s on the CPU, and 32
+full rows take the CPU 10.3 s.
 
 `bundle/recipes/bge-small-en-v1.5-hailo-s256.json` is BGE-small for longer
-texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens and is 8-bit
-throughout. It is a recipe of its own because the loader takes the first
-artifact for the device's `target`, so a bundle runs one frame length. Its
-calibration texts
+texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens. It is a recipe
+of its own because the loader takes the first artifact for the device's
+`target`, so a bundle runs one frame length. Its calibration texts
 (`bundle/recipes/bge-small-en-v1.5.hailo10h-s256-calibration.jsonl`) are
 the 128-token HEF's and 30 passages of 36 MiniLM texts joined, so that
-every position is calibrated. On a Hailo-10H with HailoRT 5.1.1 (nDCG@10
-by `turbo-eval`, 1,406 queries, the CPU held to the same token limit):
+every position is calibrated. 5.4.0 compiled it at 8 bits throughout. That
+HEF fails the token check, so the recipe's is now compiled by 5.5.0 with
+`"outliers": "split"` (see
+[Loud feed-forward neurons](#loud-feed-forward-neurons)). On a Raspberry Pi 5
+with a Hailo-10H (HailoRT and firmware 5.5.0, 2026-12-23 and 24), at the
+default `compiler_optimization`:
+
+| Hailo-10H HEF, 256 tokens | Token vectors | Minimum pooled cosine | Conformance | `run2` | batch 32 |
+|---|---|---|---|---|---|
+| 5.4.0, 8-bit (`89709c6e`, manifest `7e2f3854`) | fail, 0.9183 on case 3 | 0.9649 | 15 of 16 | 58.8 | 148 |
+| 5.5.0, 16-bit normalizations (`2b753537`) | fail, 0.9294 on case 3 | 0.9686 | 15 of 16 | 76.5 | 189 |
+| 5.5.0, 16-bit adds and normalizations (`236baa5e`) | minimum 0.9541 | 0.9781 | 16 of 16 | 54.9 | 145 |
+| 5.5.0, the loud neurons split off (`f59f4245`, manifest `4765923e`) | minimum 0.9817 | 0.9890 | 16 of 16 | 71.3 | 183 |
+
+What the longer window is for, with the 8-bit HEFs of 5.4.0 on HailoRT
+5.1.1 (nDCG@10 by `turbo-eval`, 1,406 queries, chunks of at most 126 and 254
+tokens, the CPU held to the same limit):
 
 | HEF | worst reference case | `run2` frames/s | ArguAna, Hailo-10H | ArguAna, CPU F32 | embedding ArguAna |
 |---|---|---|---|---|---|
 | `hef-hailo10h-s128` | 0.953 | 113 | 0.519 | 0.538 | 100 s |
 | `hef-hailo10h-s256` | 0.965 | 59 | 0.593 | 0.609 | 168 s |
 
-The 128-token row is the 8-bit HEF of 5.4.0. The chunks were at most 126 and 254 tokens. The 256-token HEF costs about
-twice as much per frame, so short texts run faster on the 128-token one.
+The recipe's HEF of 5.5.0 (`f59f4245`) gives 0.597 with the longer window,
+and embeds the set in 142 s (HailoRT 5.5.0). A 256-token frame still takes
+longer than a 128-token one, so short texts run faster on the 128-token HEF.
 
-BGE-base's recipe lists
-`"a16": ["ew_add", "normalization"]`: `hef_compile.py --a16` keeps the
-residual adds and the normalizations at 16-bit activations and weights,
-and the report says `a16=ew_add,normalization`. The calibration texts are the
-MiniLM texts, 30 passages of six of them joined, and eight texts of one
-word or none: quantized on the short texts alone, BGE-base gave a cosine
-as low as 0.59 to the CPU's vectors on held-out sentences and 0.65 on
-128-token passages. With both, on a Hailo-10H, every reference case
-reaches a cosine of 0.933 or more against the F32 reference, 65
-held-out texts (empty and one-word texts, sentences, BGE queries and
-128-token passages) reach 0.944 or more against the CPU, and
-`hailortcli run2` runs the HEF at 57 frames/s. A 12-layer BERT feeds one attention bias to every layer, and the
+BGE-base's Hailo-10H HEF is compiled with `"outliers": "split"` (see
+[Loud feed-forward neurons](#loud-feed-forward-neurons)). The calibration
+texts are the MiniLM texts, 30 passages of six of them joined, and eight
+texts of one word or none: quantized on the short texts alone, BGE-base
+gave a cosine as low as 0.59 to the CPU's vectors on held-out sentences
+and 0.65 on 128-token passages.
+
+A 12-layer BERT feeds one attention bias to every layer, and the
 compiler's first partition can place that input's reshape after a layer
 that reads it (`Context-Partition topology error`). `hef_compile.py`
 then compiles once more with the layer-bucket context partition that
 `compile_deberta.py` uses, and the HEF's report lists the extra
-`context_switch_param` line. `bundle/recipes/dslim-bert-base-ner-hailo.json`
-is a second build of `dslim/bert-base-NER` with a Hailo-10H HEF made this
-way. Its upstream ONNX export ends in the token classifier (the recipe's `onnx-f32`, which no backend runs and which is declared `OUTPUT_HIDDEN_STATES` because the manifest has no logits value, gives those logits), so
+`context_switch_param` line. 5.4.0 needed that for the NER model below;
+5.5.0 with one row of bias compiles both 12-layer models at the first
+try.
+
+`bundle/recipes/dslim-bert-base-ner-hailo.json` is a second build of
+`dslim/bert-base-NER` with a Hailo-10H HEF. Its upstream ONNX export ends in the token classifier (the recipe's `onnx-f32`, which no backend runs and which is declared `OUTPUT_HIDDEN_STATES` because the manifest has no logits value, gives those logits), so
 `hef_compile.py` cuts the export at the classifier's input, the last
 layer's hidden states, and the report says `output=classifier_input`. The
 classifier runs on the host from `weights-f32`, as it does for every
@@ -339,19 +485,153 @@ another shape (a `Gemm`, the table as the `MatMul`'s first operand, a
 bias from a `Constant` node) is refused, so it cannot be compiled into
 the HEF as if the export were an encoder's. Its calibration texts are 180 sentences with names from
 the public-domain workbench samples
-(`bundle/recipes/dslim-bert-base-ner.hailo-calibration.jsonl`). The compiler is not the
-same for every chip: the Hailo-10H's is the 5.x line
-(`bundle/hailo/Dockerfile`, image `turbo-hailo-dfc`), the Hailo-8's and
-Hailo-8L's the 3.x line on Python 3.10 (`bundle/hailo/Dockerfile.hailo8`,
-image `turbo-hailo-dfc3`). Each runs the same `hef_compile.py`, with the
-artifact's `target` as the compiler's architecture. A HEF made by a 3.x
-compiler loads in HailoRT 4.x; 3.34.0 makes HEFs that HailoRT 4.23.0
-runs.
+(`bundle/recipes/dslim-bert-base-ner.hailo-calibration.jsonl`), and it is
+compiled with `"outliers": "split"` (see
+[Loud feed-forward neurons](#loud-feed-forward-neurons)). On two
+Raspberry Pi 5 boards with a Hailo-10H (HailoRT and firmware 5.5.0,
+2026-12-23 and 24) every HEF below gives the names the CPU gives on
+the texts of `a_device_finds_the_names_the_cpu_finds`
+(`analysis/namefind-dl/tests/device.rs`): plain sentences, letters
+outside ASCII, a combining mark, emoji, punctuation, texts without a name
+and one longer than a chunk of words. Only the last HEF, which the recipe
+names, passes the token check and the test's bound of 0.05 on the
+probabilities:
+
+| Hailo-10H HEF | Token vectors | Largest probability difference from the CPU, word decoding | piece decoding | `run2` | batch 32 |
+|---|---|---|---|---|---|
+| 5.4.0, full bias (`2d32ff41`, one board) | fail, 0.9116 on case 1 | 0.011 over 34 names | 0.12 over 38 names | 64.0 | 213 |
+| 5.5.0, one row (`dff694a2`, manifest `1ea7d7b4`) | fail, 0.9116 on case 1 | 0.011 over 34 names | 0.12 over 38 names | 63.6 | 227 |
+| 5.5.0, one row, the loud neurons split off (`097a9bff`, manifest `7cd21ac0`) | minimum 0.9716 | 0.0017 over 34 names | 0.016 over 38 names | 58.5 | 214 |
+
+The CPU gives each of these names 0.9 or more. Where it is less sure, the
+rounding shows more: in piece decoding "Zo" of "Zoë" has 0.51 on the CPU and
+0.60 on the device, and in word decoding a name in the middle of a
+broken-off sentence has 0.77 and 0.72. The names were the CPU's in every
+text tried.
+
+A call's time on one of those boards, and the memory of the process
+(`analysis/namefind-dl/examples/device_timing.rs`, 128 tokens, word decoding):
+
+| | Hailo-10H (`097a9bff`) | of that, CPU time of the host | CPU, F32, 4 threads |
+|---|---|---|---|
+| a sentence of 16 words | 35.7 ms | 0.8 ms | 82 ms |
+| 8 of them in one call | 129 ms | 7 ms | 476 ms |
+| 40 of them as one text | 258 ms | 32 ms | 4,652 ms |
+| peak resident memory | 600 MiB | | 799 MiB |
+
+A Hailo-10H encodes every row twice and compares the two answers, so one
+sentence takes two frames of 17.1 ms.
+
+The compiler is not the same for every chip. Every Hailo-10H recipe names
+Dataflow Compiler 5.5.0 (`bundle/hailo/Dockerfile`, image
+`turbo-hailo-dfc`), the Hailo-8's and Hailo-8L's 3.34.0 on Python 3.10
+(`bundle/hailo/Dockerfile.hailo8`, image `turbo-hailo-dfc3`), the newest
+of the 3.x line that Hailo's Model Zoo names for those chips (v2.20.0,
+October 2026). Each runs the same `hef_compile.py`, with the artifact's
+`target` as the compiler's architecture. A HEF made by a 3.x compiler
+loads in HailoRT 4.x; 3.34.0 makes HEFs that HailoRT 4.23.0 runs.
+
+5.5.0 cannot stand in for 3.34.0. It refuses `hailo8l` ("Please use
+Dataflow Compiler v3.x instead") and takes `hailo8` only with
+`allow_hailo8()` in the model script. It then quantizes the model and
+stops in the allocator with `allocator_param(automatic_reshapes):
+unexpected/unsupported HW arch 8`. MiniLM stops there with
+`automatic_reshapes` at its default and at `disabled`, and so does a
+network of two convolutions, which compiles for the Hailo-10H, with
+`automatic_resize_reshapes` at `disabled` as well (2026-12-23).
 
 A HEF is compiled for one architecture (`target`) and a fixed frame:
 `fixed_seq` tokens, one row. A case longer than `fixed_seq` is refused
 with `TURBO_E_CAPACITY`. The backend loads the HEF whose `target` is the
 device's `arch`.
+
+### Loud feed-forward neurons
+
+In each feed-forward block of a BERT encoder a few of the neurons between
+the two dense layers are far louder than the rest, on a few tokens only
+([CLS], [SEP], a full stop). The compiler gives an 8-bit tensor one range
+for all its channels, and an 8-bit table one step for all its weights, so
+those neurons set the rounding of all the others. In BGE-base's sixth block
+one neuron has a weight of 8.2, where the largest weight of the median
+neuron is 0.15. A newer compiler, more calibration texts and 16-bit residual
+adds and normalizations do not cure that: BGE-base's lowest token vector
+stays under the floor with all three.
+
+`"outliers": "split"` in a recipe (`hef_compile.py --outliers split`,
+`bundle/hailo/outliers.py`) takes the eight loudest neurons of each block, by
+their activation over the calibration texts, out of the block and gives them
+two small tables of their own at 16 bits, with the activation between them,
+whose output is added to the block's. Everything else they pass through is at
+16 bits too: the residual adds, the add of the word rows and the positions,
+and the normalizations. The adds of the attention bias stay at 8 bits: with
+`heads * seq` values a token they are the largest tensors of the graph. The
+encoder computes the same function: the script checks the changed graph
+against the export before it compiles it. The report says `outliers=split`.
+
+On Raspberry Pi 5 boards with a Hailo-10H (HailoRT and firmware 5.5.0,
+2026-12-23 and 24), at the default `compiler_optimization`; frames a second
+from `hailortcli run2`, one frame at a time and with `--batch-size 32`:
+
+| Hailo-10H HEF of BGE-base | Token vectors | Minimum pooled cosine | Conformance | `run2` | batch 32 |
+|---|---|---|---|---|---|
+| 5.4.0, 16-bit adds and normalizations (`df2382e7`) | fail, 0.9230 on case 1 | 0.9333 | 15 of 16 | 57.1 | 199 |
+| 5.5.0, the same with one row of bias (`05e81221`) | fail, 0.9230 on case 1 | 0.9333 | 15 of 16 | 57.2 | 202 |
+| 5.5.0, all feed-forward layers at 16 bits too (`a00576d1`) | minimum 0.9566 | 0.9713 | 16 of 16 | 18.4 | 25.7 |
+| 5.5.0, the loud neurons split off (`04880cb8`, manifest `f0144f00`) | minimum 0.9500 | 0.9594 | 16 of 16 | 58.7 | 214 |
+
+The mean cosine to the CPU's vectors at full precision, with first-token
+pooling, over texts that no recipe calibrates on:
+
+| Hailo-10H HEF | 40 sentences and passages | 99 texts of a few words | 200 ArguAna documents |
+|---|---|---|---|
+| BGE-base, 16-bit adds and normalizations (`05e81221`) | 0.9656 | 0.9575 | 0.9731 |
+| BGE-base, the loud neurons split off (`04880cb8`) | 0.9804 | 0.9764 | 0.9833 |
+| BERT-NER, 8-bit of 5.5.0 (`dff694a2`) | 0.9835 | 0.9696 | 0.9855 |
+| BERT-NER, the loud neurons split off (`097a9bff`) | 0.9979 | 0.9955 | 0.9982 |
+| BGE-small at 256 tokens, 8-bit of 5.4.0 (`89709c6e`) | 0.9780 | 0.9734 | 0.9806 |
+| BGE-small at 256 tokens, the loud neurons split off (`f59f4245`) | 0.9908 | 0.9914 | 0.9914 |
+
+On ArguAna (nDCG@10 by `turbo-eval`, 1,406 queries, chunks of at most 126
+tokens) BGE-base gave 0.531 before the split and 0.535 with it; the CPU at
+full precision gives 0.550. Lone punctuation is what it embeds worst: of 899
+words and short texts six are under 0.90 to the CPU's vector, "%" lowest at
+0.866. Before the split it was 18, and "?" lowest at 0.806.
+
+A softmax input whose range is long is the next largest error: in BGE-base's
+last three layers one step is 0.88, 1.37 and 0.79. Shifting each head's keys
+so that the queries' top scores lie closer together, which no softmax sees,
+brings the steps to 0.47, 0.26 and 0.18. Simulated rounding promised a gain
+from that; on the chip the token check failed at 0.9194, so the script does
+not do it.
+
+### Dropped keys of short texts
+
+A frame has `fixed_seq` keys whatever its text is, and the bias of -100
+drops the ones past the text. The compiler gives the scores after that bias
+one 8-bit range. It starts 6.24 (ln 512) under the lowest best score any
+query has in calibration, because a key that far under the best one has a
+share that rounds to 0. On the device a dropped key sits at that floor and
+not at -100. For a query whose best score is lower than any in calibration
+the floor is too near: each dropped key keeps a share, and one word in a
+window of 256 tokens leaves about 250 of them.
+
+BGE-small's first 256-token HEF of 5.5.0 (`c822829a`) passed every reference
+case and still did that. Of 800 random words and strings of a few signs,
+three got a vector far from the CPU's ("terre", "engined" and
+"municipalities", at cosines of 0.59 to 0.62), and of 99 other short texts two
+("login" and "C++", at 0.85 and 0.84). Every other one of the 800 was at 0.959
+or more.
+
+`hef_compile.py` therefore gives the compiler each calibration frame twice,
+the second time with the scores of the kept keys 3 lower (`SCORE_ROOM`; the
+report says `score_room=3.0`). A softmax gives the same shares when all its
+scores are lower by the same, so the encoder computes the same from both
+frames and no other range changes, and the floor of the scores is 3 lower.
+Over those 899 texts the best score fell at most 2.3 under the calibration's,
+in BGE-small at 256 tokens and in BGE-base and BERT-NER at 128. The
+256-token HEF built so (`f59f4245`) gives the five texts vectors at 0.990 to
+0.994. The lowest of the 899 is 0.947 (">`>:"), where the 8-bit HEF of 5.4.0
+has 0.886.
 
 ### MiniLM token accuracy on Hailo-10H
 
@@ -465,10 +745,14 @@ has manifest
 refused. That HEF is not usable: its minimum token cosine was 0.2063,
 110 of 181 tokens were under 0.93, and it was no faster (8.65 and
 8.71 ms at default optimization).
-BGE-small's 128-token Hailo-10H HEF is compiled with one row too. The
-Hailo-8 targets, BGE-base and BGE-small's 256-token recipe still compile
-the full bias. BGE-base with one row runs at the same 57 frames/s and
-gives the same vectors as with the full bias.
+Every 128-token Hailo-10H HEF is compiled with one row. A frame of more
+than 128 tokens takes the full bias: 5.5.0 finds no place for the one row
+there. BGE-base with one row runs at the same 57 frames/s and gives the
+same vectors as with the full bias. On a Hailo-8, MiniLM compiled by 3.34.0
+with one row (`ba0a4878`) gave the same vectors too, at 70.1 frames/s
+against 66.3 and 382 against 366 in batches of 32, so `hef_compile.py` now
+compiles 128-token Hailo-8 and Hailo-8L HEFs with one row. BGE-base's have
+it. MiniLM's and BGE-small's were compiled before and take the full bias.
 
 ### MiniLM throughput measurements
 
@@ -493,6 +777,86 @@ a74f0b5a, 2026-10-23):
 
 The two give the same cosines to the reference cases and to 60
 held-out texts (minimum 0.937, mean 0.972).
+
+### Rows a run
+
+A pass through a HEF's contexts loads the weights of each, whether one
+frame goes through or 32, so what a small run costs is mostly its number of
+passes. Left to itself, HailoRT's scheduler starts on the first frame a run
+queues. That frame goes alone, and the frames queued meanwhile load every
+context again. A run therefore says how many frames a pass has (see
+Sessions, above).
+
+The tables have the p50 of a run in ms, before that (`5a1dcc57c`) and after
+(`5d0a23fb2`), with 128 tokens a row where the column says nothing else. Each
+is the mean of two rounds on 2026-12-24.
+
+On a Compute Module 5 with a Hailo-8 (HailoRT and firmware 4.23.0), from
+`turbo-bench record --precision model --rows mixed` at batches of 1 to 64:
+
+| Rows a run | MiniLM | BGE-small | BGE-base |
+|---:|---:|---:|---:|
+| 1 | 14.1 / 14.1 | 29.8 / 29.8 | 93.6 / 93.6 |
+| 2 | 28.2 / 16.2 | 59.7 / 35.0 | 187.2 / 101.8 |
+| 4 | 38.1 / 20.2 | 74.4 / 45.3 | 210.1 / 118.4 |
+| 8 | 47.8 / 29.4 | 95.3 / 67.3 | 245.0 / 152.6 |
+| 16 | 66.1 / 48.7 | 138.6 / 111.7 | 315.8 / 225.5 |
+| 32 | 102.2 / 87.6 | 225.1 / 201.8 | 460.2 / 371.0 |
+| 64 | 189.9 / 170.8 | 423.8 / 398.9 | 832.9 / 744.3 |
+
+The rounds agree within 3%. BGE-base's HEF there is `6148d2f0`. How many rows
+the session was opened for makes no difference. With
+`HAILO_DISABLE_IDLE_OPT=0` in the environment the times are those before the
+change.
+
+On a Raspberry Pi 5 with a Hailo-10H (HailoRT and firmware 5.5.0), in a
+session opened for 64 rows, as the server opens one for these bundles, each
+run started with the chip under 68 °C:
+
+| Rows a run | MiniLM | BGE-small | BGE-base | BGE-small, 256 tokens |
+|---:|---:|---:|---:|---:|
+| 1 | 9.5 / 9.5 | 17.8 / 17.8 | 35.5 / 35.5 | 31.9 / 32.0 |
+| 2 | 14.9 / 11.7 | 24.0 / 21.7 | 48.0 / 44.5 | 46.0 / 44.0 |
+| 3 | 16.5 / 13.7 | 27.0 / 25.1 | 56.0 / 53.5 | 56.0 / 56.0 |
+| 4 | 17.5 / 15.7 | 30.0 / 28.4 | 65.0 / 62.4 | 66.2 / 67.8 |
+| 6 | 20.6 / 19.7 | 36.0 / 35.4 | 82.0 / 80.4 | 97.3 / 91.5 |
+| 8 | 23.8 / 23.7 | 42.5 / 42.2 | 99.5 / 98.2 | 118.1 / 115.4 |
+| 12 | 35.6 / 31.9 | 54.6 / 56.1 | 134.0 / 134.2 | 159.2 / 163.2 |
+| 16 | 42.0 / 39.9 | 75.7 / 70.2 | 168.6 / 170.5 | 200.5 / 210.7 |
+| 24 | 55.4 / 55.9 | 101.3 / 97.7 | 251.0 / 242.2 | 291.0 / 305.3 |
+| 32 | 73.4 / 73.1 | 133.7 / 134.2 | 319.2 / 319.4 | 373.8 / 374.0 |
+| 64 | 137.2 / 137.7 | 251.8 / 251.3 | 618.0 / 618.3 | 719.3 / 719.3 |
+
+The rounds agree within 2.2%, but for MiniLM at 2 to 8 rows before the change
+(4% to 13%), where the frames in the second pass depended on how fast the host
+queued them.
+
+Before the change a run also took longer where the session's queue had no
+room for all its frames, two a row. In a session opened for the run's own
+rows, as `turbo-bench record` opens it, 2 rows took 18.2, 35.0, 70.3 and
+61.9 ms with the four models, 8 rows 35.4, 60.7, 128.9 and 130.9 ms, and 32
+rows 80.4, 134.3, 334.0 and 385.9 ms. The times after the change are the same
+in either session, within 2%.
+
+The Hailo-10H encodes each row twice, in separate passes, so a run of up to
+32 rows takes two passes there, and a run of one row takes what it took. The
+first pass waits until the host has queued the first copy of every row.
+Before, the chip ran the first frame alone in that time, so a few sizes take
+longer now: 256 tokens 2% to 5% at 4, 12, 16 and 24 rows, where the host needs
+1.8 ms to queue a frame, BGE-small 3% at 12 rows and BGE-base 1% at 16.
+
+The frames of a pass come back close together, which shows where the next one
+starts. A program that queues frames in this order ran each of the four HEFs
+300 times at ten sizes from 1 to 31 rows. The first pass always held the first
+copy of every row and no second copy. With the copies of a row side by side,
+as before, and room for 64 frames in the queue, 92 to 100% of the rows after a
+run's first had both in one pass (100 runs of each size from 2 to 32 rows).
+
+HailoRT does not say when a pass starts, so a run cannot enforce that order
+without waiting for an output of the first pass before it queues a second
+copy. With that wait, runs of 2 to 31 rows took 8 to 15 ms longer with MiniLM,
+10 to 18 ms with BGE-small, 17 to 26 ms with BGE-base and 15 to 55 ms with
+256 tokens. A run does not wait.
 
 ### MiniLM on Hailo-8
 
@@ -522,19 +886,23 @@ boards, frames a second from `hailortcli run2` (one frame at a time) and
 The 16-bit residual adds that the Hailo-10H build needs cost the Hailo-8
 half its batch throughput and are not what moves the low token, so the
 recipe names the normalizations alone. `"max"` gives the same vectors
-and the frame time of the 8-bit build; its search took about three hours
-on a build machine busy with other work. Through the library on the
-Compute Module 5 (`turbo-bench record`, 32 rows of mixed length, the
-default-optimization build): 103.6 ms on the Hailo-8 against 225.1 ms on
-the CPU at exact precision. The recipe's build also passes
+and the single-frame time of the 8-bit build, at 8% fewer frames a second
+in batches of 32; its search took about three hours on a build machine
+busy with other work. Through the library on the
+Compute Module 5 (`turbo-bench record`, the median of 200 runs of 32 rows
+of mixed length): 102.2 and 102.3 ms in two passes on the Hailo-8, 103.7
+and 103.6 ms for the default-optimization build in the same session, and
+225.5 ms on the CPU at exact precision. The recipe's build also passes
 `hailo8_minilm`, the four long Chapter I passages against CPU Exact. The
 browser windows of the receipt were not run again on it. The Hailo-8
 compiler takes `--a16` from the image
-`turbo-hailo-dfc3@sha256:e8452af1...`, which is the 3.34.0 image of the
-8-bit builds with the current `hef_compile.py`. `conv` and `softmax` are
-not usable `a16` kinds: tried on BGE-base with both compilers, `softmax`
-matches no layer and the model script is refused, and 16-bit `conv`
-layers are refused as unsupported on the target. The measurements below
+`turbo-hailo-dfc3@sha256:e8452af1...`, the 3.34.0 image of the 8-bit
+builds with the first `hef_compile.py` that has the setting. `conv` and
+`softmax` are not usable `a16` kinds: tried on BGE-base with both
+compilers, `softmax` matches no layer and the model script is refused, and
+16 bits for every `conv` layer is refused as unsupported on the target.
+Both compilers do take the small 16-bit dense layers of
+[`--outliers split`](#loud-feed-forward-neurons). The measurements below
 are of the 8-bit builds on the original short-text calibration.
 
 On the Hailo-8 (26 TOPS, on a Raspberry Pi 5 and on a Compute Module 5,
@@ -556,202 +924,255 @@ The two give the same vectors to the last digit the conformance suite
 reports: the setting moves layers between the device's resources and
 changes no weight or quantization.
 
-### GLiNER small v2.1 encoder
+### Heat on the Hailo-10H
 
-Use packed GLiNER prompt and passage IDs in the calibration JSONL, one
-`{"ids": [...]}` per line. Use the checkpoint's encoder bundle as input.
-Run the export in the GLiNER reference environment and compile the result
-in the target's DFC environment.
+Under constant load a Hailo-10H lowers its own clock, and a frame then
+takes 10% longer. On a Raspberry Pi 5 with HailoRT and firmware 5.5.0
+(2026-12-23), calls of 32 full rows of BGE-small (`6adad7d8`), one after
+another:
+
+| Neural core clock | Chip temperature | p50 of a call |
+|---:|---|---|
+| 600 MHz | 63 to 80 °C | 133.3 to 134.5 ms (7 runs of 140 calls) |
+| 525 MHz | 75 to 82 °C | 147.4 to 147.7 ms (6 runs of 140 calls) |
+
+The clock went down after 165 s of load, at 79.4 °C, and back up at
+74.6 °C once the load ended. The frame rates on this page are from runs
+of about ten seconds, so a board that works all the time needs enough
+cooling on the accelerator to keep them. HailoRT logs the change as
+`throttling state is now`; the Pi's `vcgencmd get_throttled` does not
+show it. To compare two builds, start every run with the chip at the
+same temperature: the slower clock hits whichever run comes when the chip
+is hot.
+
+### GLiNER encoders
+
+A Hailo runs the encoder of a GLiNER package. The tokenizer, the token
+projection, the LSTM and the span heads run on the host. The package is the
+one [the converter writes](gliner.md), with a HEF beside the weights in its
+`encoder-bundle/`.
+
+A HEF takes windows of one length, 32 or 64 tokens with the label prompt.
+A session opened without `max_seq` packs its windows to that length. A
+sentence that does not fit into one is refused with `TURBO_E_CAPACITY`. The
+workbench control **Allow NER windows to split long sentences** sends
+`OpenSpanSchema.token_windows`, which cuts such a sentence into windows and
+keeps the document's offsets.
+
+These checkpoints have HEFs. Each encoder gives 768 values a token.
+
+| Checkpoint | Entity and separator ID | Blocks | Head width |
+|---|---|---:|---:|
+| `urchade/gliner_small-v2.1` | 128002, 128003 | 6 | 512 |
+| `gliner-community/gliner_small-v2.5` | 128001, 128002 | 6 | 768 |
+| `urchade/gliner_multi-v2.1` | 250103, 250104 | 12 | 512 |
+
+All three are local-only and accept-first (docs/licences.md): their HEFs,
+packages and fitted projections stay on the machine that made them and are
+never bundled.
+
+The states of 640 packed windows of *Alice in Wonderland* and the US
+Constitution beside the CPU's (F32), and the labeled spans on the last 64 of
+them, which no step had seen, at threshold 0.5. On a Raspberry Pi 5 with a
+Hailo-10H (Dataflow Compiler, HailoRT and firmware 5.5.0) and a Raspberry Pi
+Compute Module 5 with a Hailo-8 (Dataflow Compiler 3.34.0, HailoRT and
+firmware 4.23.0), 2026-12-25, at the default compiler optimization:
+
+| Encoder, window | Chip | HEF | Contexts | Frames a second | Token cosine: mean, lowest | Spans: on both, Hailo, CPU |
+|---|---|---|---:|---:|---|---|
+| small v2.5, 32 | Hailo-10H | `1b897800` | 12 | 91 | 0.994, 0.972 | 52, 54, 59 |
+| small v2.1, 64 | Hailo-10H | `ed809a50` | 12 | 88 | 0.993, 0.946 | 110, 113, 113 |
+| multilingual v2.1, 32 | Hailo-10H | `d0d20b08` | 25 | 51 | 0.983, 0.688 | 46, 51, 51 |
+| small v2.5, 32 | Hailo-8 | `4ca92e50` | 8 | 16.6; 107 in batches of 8 | 0.980, 0.880 | 52, 54, 59 |
+| small v2.1, 64 | Hailo-8 | `7b72d106` | 8 | 13.2; 72 in batches of 8 | 0.972, 0.858 | 102, 113, 113 |
+| multilingual v2.1, 32 | Hailo-8 | `08d2cec0` | 14 | 8.4; 52 in batches of 8 | 0.970, 0.646 | 47, 53, 51 |
+
+The spans are those of the fitted package (below). In the multilingual encoder
+68 of 18,850 tokens lie under 0.9 on the Hailo-10H and 118 on the Hailo-8. 59
+and 61 of those are commas. The HEFs before these, compiled without
+`--outliers split`, had a mean of 0.982 and a lowest of 0.948 (small v2.5) and
+0.901 and 0.243 (small v2.1) on a Hailo-10H, and 0.801 and 0.462 (small v2.1)
+on a Hailo-8. The package of v2.1 found 94 of the CPU's 113 spans on a
+Hailo-10H and 85 on a Hailo-8. The multilingual encoder had no HEF whose
+states were of use.
+
+A Hailo-8 has no memory of its own, so a pass loads all contexts from the
+host. One window of 32 tokens takes it 60 ms with small v2.5 and 119 ms with
+the multilingual encoder, more than the board's CPU needs, and eight windows
+in one run 75 and 154 ms. Give a session `max_batch` 8 there, and short texts
+to the CPU.
+
+Pack prompts and passages with the checkpoint's own package, one
+`{"ids": [...]}` per line. Run the export in the GLiNER reference environment
+and the compile in the target's Dataflow Compiler: 5.5.0 for a Hailo-10H,
+3.34.0 for a Hailo-8.
 
 ```sh
-python bundle/hailo/export_deberta.py "$bundle" calibration.jsonl encoder.onnx --seq 64 --frames frames.npz
-python bundle/hailo/compile_deberta.py encoder.onnx frames.npz hailo10h build
+python bundle/hailo/export_deberta.py "$bundle" calibration.jsonl encoder.onnx --seq 32 --frames frames.npz
+python bundle/hailo/compile_deberta.py encoder.onnx frames.npz hailo10h build --outliers split
 ```
 
-The export compares the lowered encoder to the original on each passage.
-The compiler checks the simplified ONNX and Hailo's floating-point graph
-against the saved reference states before quantization. Score the resulting
-HEF with the original GLiNER head on the target device. Compare labeled
-spans at the same threshold and window length. The workbench control
-**Allow NER windows to split long sentences** sends
-`OpenSpanSchema.token_windows` and preserves document offsets across windows.
+The export writes DeBERTa's relative attention with fixed shapes. It checks
+every passage: no token's state may be further from the original encoder's
+than 1e-4 of its length. The original runs at 64 bits for that, because at 32
+bits the multilingual encoder is itself further off. The compiler script makes
+the same check on the simplified graph and on Hailo's floating-point graph
+before it quantizes.
 
-Run only the capture step on the Pi. Copy the encoder HEF and two
-C-order NumPy arrays from the reference machine in the same frame order. Use
-little-endian float32 word rows `[frames, seq, hidden]` and a binary mask
-`[frames, seq]` (for example, uint8). Use the native HailoRT library and
-headers for the board. The Rust tool uses a C++17 adapter for HailoRT's
-InferModel API. It needs no Python interpreter, NumPy or Python bindings.
+An attention score is a sum, and what all keys of a query share changes no
+softmax. The compiler gives a tensor one range, and such a share would take
+it. The export leaves two of them out:
 
-With the board free, run these commands from the workspace root on the Pi.
+- What the keys have in common. In the last block of multilingual v2.1 the
+  scores ran from -11,166 to 8,678. Without it the best scores of all queries
+  lie within 21.1.
+- The relative score's part that is the same at every distance. Its
+  coefficients reach 4,857 in multilingual v2.1, where the others stay under
+  84.
+
+It also gives every head another basis for its queries and its keys. Their
+products, the scores, stay the same, and all channels of both become about
+equally loud. In the last block of multilingual v2.1 the queries reached 144
+and rounding them was a fifth of what tells the scores of a query apart. It is
+a hundredth now.
+
+`--outliers split` takes the eight loudest neurons of each block out of its
+feed-forward layers and gives them 16 bits
+([Loud feed-forward neurons](#loud-feed-forward-neurons)). In multilingual
+v2.1 the loudest is 23.7 times as loud as the ninth. A DeBERTa's states have
+loud channels as well. In small v2.5 one of the 768 reaches 65, where the
+median channel stays under 1.5, and every dense layer that reads the state
+reads all of them with one 8-bit step: seven in an attention, the first one in
+a feed-forward block. So `--outliers split` also turns the loud channels down
+in front of those layers, and their weights take the factor back. The model
+script `model.alls` beside the HEF names the layers. The compiler's own
+equalization is off for the states they read, because it made the step of
+those weights up to nine times coarser.
+
+A dense layer of an attention that would still lose more than a quarter of
+what it computes reads the state as it is, at 16 bits. In these three encoders
+that is one layer, the last keys of multilingual v2.1. Each of its keys stays
+within 10 but is what is left of a sum and a constant of up to 1,222. The
+compiler of the Hailo-8 has no format for such a constant and stops with an
+`AccelerasDecompositionError`. There the state's average comes off in front of
+the layer, and at most 2.4 is left of the constant.
+
+`--feed-forward-16`, for a Hailo-10H only, keeps every feed-forward layer of a
+six-block encoder at 16 bits instead. That was the way before the split, and
+it is slower and less exact.
+
+### Fitting a GLiNER package to its HEF
+
+The states of an 8-bit encoder differ a little from the ones the checkpoint's
+heads were trained on. Two scripts fit the token projection, the first layer
+after the encoder, to the states of one HEF. They change nothing else, and the
+CPU keeps the original weights.
+
+Capture the states on the board first. Copy the HEF and two C-order NumPy
+arrays from the reference machine, in the same frame order: little-endian
+float32 word rows `[frames, seq, hidden]` and a binary mask `[frames, seq]`
+(for example uint8). The Rust tool uses HailoRT's own library and needs no
+Python. With the board free, from the workspace root:
 
 ```sh
 cargo build --locked --release -p turbo-hailo-capture --features hailo
 target/release/turbo-hailo-capture model.hef rows.npy mask.npy chip.npy
 ```
 
-The tool checks each completion and requires two identical, finite
-outputs per frame. It refuses to overwrite either output file. Copy
-`chip.npy` and `chip.npy.json` back to the reference machine together.
-The receipt records the SHA-256 digests of the HEF and states file.
-Run the following fitting and packaging commands on that machine.
-
-The optional head calibration changes only the existing GLiNER token projection.
-Use CPU and physical Hailo encoder states captured from identical packed windows,
-in the same order. The positions JSON holds two arrays, word and prompt token
-positions, each indexed by frame. To reproduce the equal-weight calibration of
-the 64-position Hailo-10H encoder:
-
-```
-python bundle/hailo/calibrate_gliner_projection.py heads.safetensors chip.npy teacher.npy positions.json qualified-heads.safetensors --train-frames 512 --ridge 100 --prompt-weight 1
-```
-
-At threshold 0.5, Chapter I of *Pride and Prejudice* returned 47 spans on CPU
-with the `person` and `location` labels. The original head on the repaired HEF
-matched 36 of those, the equal-weight calibration matched 41, and setting
-`--prompt-weight 16` matched 39. On a separate 64-window evaluation using
-multiple label sets, the same three variants matched 71, 87 and 89 of 113 CPU
-spans. These counts measure agreement with CPU on the same input.
-
-Package the calibration with its HEF. Use the artifact name from the source
-encoder manifest. The packager verifies the source, preserves the checkpoint
-weights, and adds two tensors keyed by both the compiled encoder digest and the
-source head digest. Packaging rejects a fit whose recorded digests differ
-from the selected HEF or source heads. CPU reads the original weights. The workbench counts either
-execution of that checkpoint as one ensemble voter.
+It runs every frame twice, requires two identical and finite outputs, and
+overwrites no file. `chip.npy.json` records the SHA-256 digests of the HEF and
+of the states. Copy both files back to the reference machine and fit there.
+`teacher.npy` holds the CPU's states of the same frames, and `positions.json`
+two arrays, the word and the prompt token positions of each frame.
 
 ```sh
-python bundle/hailo/package_gliner_projection.py gliner-small hef-hailo10h-s64 qualified-heads.safetensors gliner-small-calibrated
+python bundle/hailo/calibrate_gliner_projection.py heads.safetensors chip.npy teacher.npy positions.json ridge.safetensors --train-frames 512 --ridge 100 --prompt-weight 1
+python bundle/hailo/refine_gliner_projection.py heads.safetensors ridge.safetensors chip.npy teacher.npy positions.json fitted.safetensors --train-end 512 --validation-end 576
+python bundle/hailo/package_gliner_projection.py gliner-small hef-hailo10h-s64 fitted.safetensors gliner-small-fitted
 ```
 
-For GLiNER small v2.1, offline refinement trains the projection against CPU
-span scores while keeping the recurrent and span heads frozen. The trial
-used 512 training windows, 64 for epoch selection and 64 for evaluation.
-All came from *Alice in Wonderland* and the US Constitution.
+The first fits the projection by least squares, the second trains it against
+the CPU's span scores with the LSTM and the heads frozen and keeps the epoch
+that agrees best with the CPU on frames 512 to 575. The numbers above are from
+the last 64 of 640 frames, all from *Alice in Wonderland* and the US
+Constitution. The third writes the package. It adds two tensors, keyed by the
+digests of the HEF and of the original heads, and refuses a fit made for
+others. `hef-hailo10h-s64` is the artifact's name in the encoder's manifest.
+The workbench counts the CPU's and the Hailo's execution of one checkpoint as
+one voter.
+
+Fit again whenever the HEF changes, and compare labeled spans on text the fit
+has not seen. A package is tested on the board with
 
 ```sh
-python bundle/hailo/refine_gliner_projection.py heads.safetensors qualified-heads.safetensors chip.npy teacher.npy positions.json refined-heads.safetensors --train-end 512 --validation-end 576
+GLINER_PACKAGE=<package> TURBO_TEST_DEVICE=hailo cargo test --release -p turbo-gliner \
+    --features turbo/hailo --test hailo -- --ignored --nocapture --test-threads=1
+GLINER_PACKAGE=<package> TURBO_TEST_DEVICE=hailo cargo test --release -p turbo-kserve \
+    --features hailo --test gliner_hailo_served -- --ignored --nocapture
 ```
 
-Both Hailo-8 boards reproduced 24 of the 47 CPU spans in Chapter I with
-the original projection, 32 after the equal-weight fit and 34 after
-refinement. The boards agreed on offsets, labels and scores for all 38
-spans they returned. On the evaluation windows, Hailo-8 recovered 85 of
-113 CPU spans after refinement, up from 75. The refined Hailo-10H model
-recovered 94 of 113. In Chapter I it returned 51 spans, including 41
-exact CPU matches. The equal-weight fit returned 46 with the same 41
-matches.
+The first one's results for these packages, ten short texts at threshold 0.5 and
+the medians of 50 runs of one window, with the board's own CPU at F32 beside
+it:
 
-For a 32-position Hailo-10H encoder, add `--feed-forward-16` to
-`compile_deberta.py`. It requests 16-bit weights and activations for
-the 12 feed-forward projections. The resulting HEF uses 15 contexts
-and returns 8-bit encoder states. On Chapter I the original projection
-produced 59 spans, including 54 of the 58 CPU spans at that window size.
-The equal-weight fit kept those 54 and produced 57 spans in total.
-The warm median for the fitted GLiNER step was 2.54 s on the device
-and 2.86 s on CPU. The 64-position 10H run took 1.70 s and 2.63 s,
-respectively. Window length changes the CPU predictions too. On the
-32-position validation set the original projection recovered 52 of 55
-CPU spans and the fitted projection recovered 48. On the separate test
-set they recovered 49 and 50 of 54 respectively.
+| Encoder, window | Chip | Token cosine: mean, lowest | Entities: on both, CPU alone, Hailo alone | Encoder ms: Hailo, CPU | Whole call ms: Hailo, CPU |
+|---|---|---|---|---|---|
+| small v2.5, 32 | Hailo-10H | 0.994, 0.985 | 30, 0, 0 | 21.0, 46.5 | 54.2, 80.9 |
+| small v2.1, 64 | Hailo-10H | 0.990, 0.964 | 32, 0, 2 | 23.9, 51.6 | 42.4, 70.7 |
+| multilingual v2.1, 32 | Hailo-10H | 0.983, 0.901 | 30, 1, 0 | 40.3, 93.1 | 52.0, 104.1 |
+| small v2.5, 32 | Hailo-8 | 0.979, 0.958 | 30, 0, 0 | 60.2, 45.5 | 84.0, 78.6 |
+| small v2.1, 64 | Hailo-8 | 0.973, 0.937 | 31, 1, 1 | 75.6, 50.4 | 85.7, 68.6 |
+| multilingual v2.1, 32 | Hailo-8 | 0.971, 0.900 | 29, 2, 0 | 118.6, 90.2 | 126.3, 101.7 |
 
-See [the Chapter I hardware results](receipts/gliner-hailo-chapter.json)
-for the tested source commit, binary and model digests, individual timings,
-peak server memory and ensemble comparisons. To repeat the comparison in the
-workbench, serve the same package once on CPU and once on Hailo at the same
-window length. Load Chapter I, enable sentence splitting, select the labels
-and threshold from the receipt, and run each model four times. For the
-ensemble, add multilingual v2.1 and small v2.5 as voters, require two votes,
-and select GLiNER2 for relations. Compare each directed edge by its subject
-span, relation label and object span after reopening the saved graph.
+### A chapter through three GLiNER encoders on a Hailo-10H
 
-The fit and the choice of prompt weight depend on
-the compiler output. Check exact labeled spans on held-out text and run the full
-workbench pipeline again when the HEF changes.
-
-### GLiNER small v2.5 and small v2.1 together on the 10H
-
-The two small checkpoints have different weights, prompt markers and span
-heads. Use each checkpoint's own package when packing calibration inputs.
-For v2.5, the entity and separator IDs are 128001 and 128002, and the head
-is 768 units wide. For v2.1, the IDs are 128002 and 128003, and the head is
-512 units wide. Both encoders produce 768 values per token.
-
-The v2.5 trial used a 32-position HEF compiled with `--feed-forward-16`.
-It paired physical 10H states with CPU states from the same packed inputs
-from *Alice in Wonderland* and the US Constitution. The projection fitter
-used 512 frames for training, 64 for selection and 64 for the test. It
-selected epoch three on validation span agreement and matched 52 of 59 CPU
-spans on the test frames.
-
-The packages and packed inputs are external artifacts. All four checkpoints
-are local-only and accept-first (docs/licences.md): their Hailo packages and
-the fitted projection stay local and are never bundled.
-
-Set `small21` to the installed small v2.1 package, `small25cpu` to the plain
-GLiNER small v2.5 conversion with no HEF or fitted projection, and
-`small25hailo` to the sealed six-block HEF with the fitted projection. The
-archived receipt names these as `d83135bb` on CPU and `daed2ef0` on 10H. The
-current plain-conversion recipe below writes `e4ebd6b4`; package identity is
-not a backend setting. Set `multi` to GLiNER multilingual v2.1 and `relations`
-to GLiNER2 base v1. Set `backend=hailo` for the small encoders and
-`backend=cpu` for the control. The recurrent layers and scoring heads run on
-CPU in both cases.
-
-Build the plain CPU control with the zoo checkpoint at its pinned revision:
-
-```sh
-turbo-bundle gliner-convert config.json gliner_config.json pytorch_model.bin spm.model \
-  gliner-community/gliner_small-v2.5 f227d3cd637bd4e6757ae143935316d062393341 \
-  Apache-2.0 "$small25cpu"
-turbo-bundle gliner-verify "$small25cpu"
-```
-
-Compare the small checkpoints with `execution.graph_models` in the
-[run data](receipts/gliner-small-v25-hailo10h-chapter.json) using the
-`model_sha256` for the selected backend. For the v2.5 fit,
-`small_v2_5.fit_files_sha256` identifies the corpus rows, packed frames,
-positions and CPU states. The capture records one device state digest.
+A session on the chip and one on the CPU take the same package, so one command
+serves both sides, with `backend` as `hailo` or `cpu`. GLiNER2 base v1 finds
+the relations on the CPU in both.
 
 ```sh
 turbo-kserve --listen 127.0.0.1:50051 \
-  --model "name=small21,bundle=$small21,device=$backend,sessions=1,max_batch=1,max_seq=32" \
-  --model "name=small25,bundle=$small25cpu,device=$backend,sessions=1,max_batch=1,max_seq=32" \
-  --model "name=multi,bundle=$multi,device=cpu,sessions=1,max_batch=1,max_seq=512" \
+  --model "name=small21,bundle=$small21,device=$backend,sessions=1,max_batch=8,max_seq=64" \
+  --model "name=small25,bundle=$small25,device=$backend,sessions=1,max_batch=8,max_seq=32" \
+  --model "name=multi,bundle=$multi,device=$backend,sessions=1,max_batch=8,max_seq=32" \
   --model "name=gliner2-cpu,bundle=$relations,device=cpu,sessions=1,max_batch=1,max_seq=128"
 ```
 
-For the 10H run, use `bundle=$small25hailo` for `small25` instead.
+`max_batch` 8 sends up to eight windows of a text in one run. The default is
+one window a run, which costs a Hailo-10H about half its speed on a long text.
 
-Load Chapter I of *Pride and Prejudice* in Analyze. Use `person, location`
-at 0.5 with token windows enabled. Pick small21 as the first voter, add
-small25 and set the minimum to two. Select gliner2-cpu and the relation
-labels `sibling of, spouse of, lives in` at 0.5. Run again with multi as
-the third voter. The Relationships tab displays the directed edges between
-consensus entities.
+Load Chapter I of *Pride and Prejudice* in Analyze, with `person, location` at
+0.5 and token windows on, and run each model. For the vote, take all three as
+voters with a minimum of two, and gliner2-cpu with `sibling of, spouse of,
+lives in` at 0.5, one sentence at a time. On a Raspberry Pi 5:
 
-| Configuration | CPU spans | 10H spans | Exact matches | Matching CPU edges | CPU time | 10H time |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Small v2.5 | 48 | 44 | 44 | n/a | 4.49 s | 4.20 s |
-| Small v2.1 | 58 | 57 | 54 | n/a | 3.12 s | 2.69 s |
-| Both small models, two votes | 40 | 37 | 36 | 4/4 | 10.46 s | 7.95 s |
-| Both small plus multilingual v2.1, two votes | 42 | 40 | 39 | 6/6 | 16.01 s | 12.10 s |
+| Configuration | CPU spans | Hailo-10H spans | On both | CPU time | Hailo-10H time |
+|---|---:|---:|---:|---:|---:|
+| small v2.1, 64 tokens | 47 | 47 | 44 | 1.94 s | 0.77 s |
+| small v2.5, 32 tokens | 48 | 46 | 45 | 3.50 s | 1.69 s |
+| multilingual v2.1, 32 tokens | 57 | 58 | 55 | 5.14 s | 1.13 s |
+| all three, two of three agree, with relations | 49 | 48 | 45 | 16.35 s | 7.94 s |
 
-Times are medians of three warm runs from Analyze to receipt of the
-inspected graph in the browser. Both small encoders were resident on the
-same device. Multilingual v2.1 and GLiNER2 used CPU. To verify the two
-saved graphs without a device, run `cargo test --locked -p turbo-kserve
---test offsets chapter_graphs`. The test imports and exports each graph,
-compares the bytes and checks both SHA-256 digests in `graph_round_trip`.
+Times are the medians of three warm runs, from Analyze to the inspected graph
+in the browser. With all three, the GLiNER calls end after 2.9 s on the
+Hailo-10H and after 10.8 s on the CPU. The rest is GLiNER2's, which is on the
+CPU either way. Both runs find five relations, and the CPU's alone
+*Mr. Bennet spouse of wife*.
 
-The relationship model made the same predictions on both backends,
-including a wrong `spouse of` edge from Jane to Lizzy. For the two small
-voters together, each of the four edges matched in predicate, direction
-and both original mention spans. The [run data](receipts/gliner-small-v25-hailo10h-chapter.json)
-include each latency, the differing spans, the predicted edges and the
-model digests. To inspect the two-voter graphs, download the [CPU graph](receipts/gliner-small-v25-hailo10h/cpu-chapter-i.graph)
-or [10H graph](receipts/gliner-small-v25-hailo10h/hailo-chapter-i.graph),
-open it in Analyze under Graph wire inspector, and select Relationships.
+The [run data](receipts/gliner-hailo-encoders.json) hold every time, the
+spans that differ, the edges, the digests of the packages, HEFs and programs,
+and the server's memory.
+
+Two receipts from before these encoders, on HailoRT 5.1.1 and 4.23.0, stay for
+their graphs and as a comparison:
+[small v2.1 on both chips](receipts/gliner-hailo-chapter.json) and
+[both small encoders together](receipts/gliner-small-v25-hailo10h-chapter.json).
+The second one's saved graphs, one from
+[the CPU](receipts/gliner-small-v25-hailo10h/cpu-chapter-i.graph) and one from
+[the Hailo-10H](receipts/gliner-small-v25-hailo10h/hailo-chapter-i.graph), open
+in Analyze under Graph wire inspector. `cargo test --locked -p turbo-kserve
+--test offsets chapter_graphs` imports and exports both without a device and
+compares the bytes.
 
 ## Device or CPU
 
@@ -961,8 +1382,8 @@ TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=hailo \
 # or device required.
 cargo test -p turbo --test hailo_frame_ownership -- --include-ignored
 
-# A session released after its frames missed their timeout (in a binary of
-# its own, since it sets TURBO_HAILO_FRAME_TIMEOUT_MS):
+# Sessions used again and released after frames missed their timeout (in a
+# binary of its own, since it sets TURBO_HAILO_FRAME_TIMEOUT_MS):
 TURBO_TEST_BUNDLE=<bundle-dir> \
     cargo test --release -p turbo --features hailo --test hailo_release -- --include-ignored --nocapture
 ```

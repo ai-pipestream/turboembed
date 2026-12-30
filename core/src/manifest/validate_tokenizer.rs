@@ -94,8 +94,23 @@ impl Manifest {
                 return Err(invalid(format!("manifest.json: tokenizer.{at}.id: over INT32_MAX")));
             }
         }
+        // Byte-level BPE may have none: upstream drops a byte the
+        // vocabulary lacks when the model names no unknown token
+        // (granite-embedding-97m-multilingual-r2's control bytes). Rows
+        // are filled with the pad token, or the unknown token when there
+        // is no pad, so it then needs a pad token.
         if !roles.contains(&SpecialRole::Unk) {
-            return Err(invalid("manifest.json: tokenizer.special_tokens: the tokenizer needs a SPECIAL_UNK token"));
+            if t.bpe.is_none() {
+                return Err(invalid(
+                    "manifest.json: tokenizer.special_tokens: the tokenizer needs a SPECIAL_UNK token unless it is bpe",
+                ));
+            }
+            if !roles.contains(&SpecialRole::Pad) {
+                return Err(invalid(
+                    "manifest.json: tokenizer.special_tokens: a bpe tokenizer with no SPECIAL_UNK token needs a \
+                     SPECIAL_PAD token to fill its rows",
+                ));
+            }
         }
         let texts = t.template.iter().filter(|s| *s == "$TEXT").count();
         if texts != 1 {

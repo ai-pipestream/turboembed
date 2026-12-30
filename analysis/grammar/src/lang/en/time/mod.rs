@@ -121,7 +121,7 @@ pub(crate) const TONIGHT: u8 = 1 << 5;
 /// Relation words that bound an extended timestamp, which
 /// [`crate::time::iso`] reads outside the chart: each phrase with the
 /// relation the chart's point rules and the query give it (#4730).
-/// `until`, `till` and `by` bound an instant as `before`, as
+/// `until`, `till`, `til` and `by` bound an instant as `before`, as
 /// [`range::b_before`] reads them before a point; `as late as` is the
 /// `until` bound an instant takes. A negation cue before a phrase
 /// leaves the timestamp unsigned.
@@ -137,6 +137,7 @@ pub(crate) static ISO_RELATIONS: &[(&[&str], turbo_analysis_layers::Relation)] =
     (&["since"], turbo_analysis_layers::Relation::Since),
     (&["until"], turbo_analysis_layers::Relation::Before),
     (&["till"], turbo_analysis_layers::Relation::Before),
+    (&["til"], turbo_analysis_layers::Relation::Before),
     (&["by"], turbo_analysis_layers::Relation::Before),
 ];
 
@@ -194,7 +195,8 @@ impl Grammar for EnglishTimes {
         if !self.query {
             return document;
         }
-        QUERY_RULES.get_or_init(|| document.iter().map(compose::query_rule).collect())
+        QUERY_RULES
+            .get_or_init(|| document.iter().map(|rule| range::loose_query_rule(compose::query_rule(rule))).collect())
     }
 
     fn dims(&self) -> u16 {
@@ -236,6 +238,7 @@ impl Grammar for EnglishTimes {
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time
             && keep(self.rules(), node, ctx)
+            && (!self.query || context::present_stands(self.rules(), node, ctx))
             && !date::cuts_impossible_spelled_day(ctx)
             && !(node.dim == RANGE && date::clipped_range(ctx, &node.value))
             && !(matches!(node.dim, DOM | DATE) && date::impossible_bare_day(ctx, &node.value))
@@ -253,8 +256,8 @@ impl Grammar for EnglishTimes {
 
 /// Words that make a bare `may` a month: `in May`, `since May`.
 const MONTH_CUES: &[&str] = &[
-    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "thru", "early",
-    "late", "mid", "next", "last",
+    "in", "of", "since", "until", "till", "til", "from", "to", "by", "before", "after", "during", "through", "thru",
+    "early", "late", "mid", "next", "last",
 ];
 
 /// Words after which `this may` is a month: the end of a clause.
@@ -417,6 +420,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // word and yields only to a phrase its own last word starts.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
             range::suffix_stands(ctx)
+        }
+        "moded_or_earlier" | "moded_or_before" | "moded_and_earlier" | "moded_and_before" => {
+            range::upper_suffix_stands(ctx)
         }
         // `at the end of 2000` is `the end of 2000` without its article.
         // An edge whose unit the next words go on naming stands down, as a

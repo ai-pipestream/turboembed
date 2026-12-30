@@ -26,6 +26,9 @@ fn open(title: &str, options: &Options, out: &mut String) {
     out.push_str(STYLE_NAME);
     out.push_str("\">\n</head>\n<body class=\"manual\">\n<header class=\"manual-top\"><a href=\"");
     escape(&options.base, out);
+    if options.page_suffix == "/index.html" {
+        out.push_str("index.html");
+    }
     out.push_str("\">");
     out.push_str(NAME);
     out.push_str("</a>");
@@ -121,6 +124,8 @@ fn about(lesson: &Lesson) -> String {
 /// The page of one lesson.
 pub fn lesson_page(manual: &Manual, lesson: &Lesson, options: &Options) -> String {
     let mut out = String::new();
+    let portable = options.base == "./";
+    let options = &options.for_lesson(&lesson.path);
     open(&format!("{} - {NAME}", lesson.title), options, &mut out);
     out.push_str("<div class=\"manual-layout\">\n<nav class=\"manual-nav\" aria-label=\"Lessons\">\n");
     index(manual, options, Some(lesson), false, &mut out);
@@ -150,7 +155,13 @@ pub fn lesson_page(manual: &Manual, lesson: &Lesson, options: &Options) -> Strin
     turn(at.and_then(|at| manual.lessons.get(at + 1)), "next", "Next:", &mut out);
     out.push_str("</nav>\n</main>\n</div>\n");
     if let Some(script) = &options.script {
-        out.push_str("<script type=\"module\" src=\"");
+        if portable {
+            out.push_str("<script data-lesson=\"");
+            escape(&lesson.slug, &mut out);
+            out.push_str("\" src=\"");
+        } else {
+            out.push_str("<script type=\"module\" src=\"");
+        }
         escape(script, &mut out);
         out.push_str("\"></script>\n");
     }

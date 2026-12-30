@@ -57,7 +57,7 @@ fn concurrent_sessions_score_identically_and_report_device_heads() {
         }
         "levelzero" => {
             assert!(matches!(model.lstm_device(), turbo::device::Device::LevelZero(_)));
-            assert_eq!(model.heads_device(), turbo::device::Device::Cpu);
+            assert!(matches!(model.heads_device(), turbo::device::Device::LevelZero(_)));
         }
         "metal" => {
             assert!(matches!(model.lstm_device(), turbo::device::Device::Metal(_)));

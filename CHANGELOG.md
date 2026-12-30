@@ -269,6 +269,38 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- Open `index.html` in the unzipped manual to read the lessons and
+  replay recorded answers offline. Build the same folder with
+  `turbo-manual export --recorded out --base ./` (#4416).
+
+- `turbo-manual record --text` records Views and offsets,
+  Normalization, two paragraphs with subwords and four stem searches
+  for offline readers (#4416).
+
+- `turbo-manual record --values` adds the ledger and calendar to the
+  offline exercises in the static manual (#4416).
+
+- `turbo-manual record --money` saves the six currency exercises.
+  `export --recorded` includes them alongside the nine CPU embedding
+  exercises in the offline book (#4416).
+
+- `turbo-manual record --embeddings` saves 9 Potion responses from
+  the CPU. With `export --recorded-embeddings`, readers can replay those
+  calls in the static manual without a running model server (#5167).
+
+- `turbo-kserve --learn` starts the local lesson workbench, serves
+  Potion on the CPU and keeps the catalog, vocabularies and training
+  runs in a private temporary folder (#5164).
+
+- The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
+  (words cut where the case changes), and ModernBERT with
+  `ACTIVATION_SILU` as its gate; a `bpe` tokenizer may have no
+  SPECIAL_UNK when it has a SPECIAL_PAD and its file names no unknown
+  token, a byte its vocabulary lacks then being dropped as upstream drops
+  it and `turbo_tokenizer_info.unk_id` being -1. The catalogue adds IBM's
+  `granite-embedding-small-english-r2` and
+  `granite-embedding-97m-multilingual-r2`, both downloaded only after
+  `--accept-terms` (#5031, docs/bundle.md, docs/zoo.md).
 - `turbo-bundle make` builds the BGE v1.5 bundles (small, base, large)
   with a second NPU graph, `openvino-embeddings-f16`, which starts at
   word embeddings gathered on the host. A load still takes the token-id
@@ -287,6 +319,17 @@ commit before them must be regenerated where a line says
   `--model id=potion-base-8M` now fetches that bundle instead of
   sealing the recipe from its upstream files (#4459, docs/zoo.md,
   docs/licences.md).
+- The zoo index lists the Spanish and Catalan word splitters,
+  `turbo-es-ancora-split-xlm-roberta-base-1` and
+  `turbo-ca-ancora-split-xlm-roberta-base-1`: one token split head each
+  over `FacebookAI/xlm-roberta-base`, trained on UD Spanish-AnCora and UD
+  Catalan-AnCora r2.16 (CC BY 4.0) and assembled with the encoder
+  (`KIND_HEAD`, `COMPONENT_TOKENIZER`, `CLASS_PERMISSIVE`), their files
+  published in this repository's releases. `WordSplitter::from_zoo_language`
+  opens them for `es` and `ca` with nothing to accept; they cut clitics
+  and contractions (`hacerse` into `hacer se`, `del` into `de el`). Test
+  accuracy 0.9982 (es) and 0.9987 (ca), level with the majority baseline
+  and ahead of it on words unseen in training (#1802, docs/licences.md).
 - `LoadBundleRequest.accept_licences` (field 15): the licences the
   person loading a bundle has read and accepts for that load; a refused
   load names each licence still to accept in `turbo-licence` metadata,
@@ -1029,9 +1072,394 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- The manual's lesson on centroids (`manual/vectors/centroids.md`), the
+  first with figures that move. `run centroids` averages labelled
+  example sentences into one centroid per label and labels new
+  sentences by the nearest, with a softmax temperature and a threshold
+  below which a sentence gets no label. `run kmeans` groups sentences
+  into clusters with the trainer's own arithmetic, plays any seed and
+  compares the seeds 1 to 50. `figure centroid-circle` shows why an
+  average is shorter than its vectors. Both run blocks play frame by
+  frame on a globe the reader turns, with every number in a table under
+  it, and each is a Rust program
+  (`manual/examples/centroids.rs`, `manual/examples/kmeans.rs`). A
+  figure that answers the reader's own Run press now opens playing;
+  with `prefers-reduced-motion` it still opens on the finished picture.
+  A run block with more than eight lines has Run above its boxes, and
+  the page scrolls to an answer drawn below the screen. The manual's
+  check no longer reports a link to a lesson that has a problem of its
+  own as leading nowhere.
+  The lesson's block in other languages runs on
+  potion-multilingual-128M, so the browser run now makes that bundle
+  too and holds every number the lesson states to the two models
+  (docs/manual.md, A figure that moves) (#4423).
+- The manual's lesson on embeddings and similarity
+  (`manual/vectors/embeddings-and-similarity.md`). `run nearest` ranks
+  sentences by their cosine to a query and plays it on a globe with the
+  query at the top: each sentence lands at its own angle from it, among
+  circles of equal cosine. `run cosine` adds one cosine up from its
+  products, as two strips of bars with the product in every dimension
+  and the total growing across them, in eight
+  parts and then largest first. Each is a Rust program
+  (`manual/examples/nearest.rs`, `manual/examples/cosine.rs`), and the
+  browser run holds every number the lesson states to potion-base-8M
+  and potion-multilingual-128M (#4422).
+- The manual's lesson on quantization
+  (`manual/vectors/quantization.md`). `run recall` searches *Alice's
+  Adventures in Wonderland* four times, by float32 vectors, by int8
+  codes, by bits, and by bits with the first results compared again by
+  float32, and counts how many of the ten sentences that float32 finds
+  the smaller vectors still find. The index is drawn as a cat of
+  squares, each 1,024 bytes, that keeps its head as int8 and its grin
+  as binary. `run quantize` follows one number of a vector to its int8
+  code and back on a ruler with its range, and shows all 256 as strips.
+  Both ask `ModelInfer` for `vectors`, `vectors_int8` and
+  `vectors_ubinary` together, from one run of the model. Each is a Rust
+  program (`manual/examples/recall.rs`, `manual/examples/quantize.rs`),
+  held to the server's rules for the codes and the bits, and the browser
+  run holds every number the lesson states to the model (#4434).
+- The manual's lesson on document structure
+  (`manual/structure/blocks-and-tables.md`). `run blocks` sends a page
+  of Markdown to the step `turbo-structure:blocks` and plays how the
+  page comes apart into its sections, tables, rows, lists and items,
+  each as a card in front of the block it is in, and in the end what one
+  line is part of. The reader rotates the page, and may put a page of
+  their own in its box. `run context` reads the blocks
+  back out of the saved graph with `InspectDocumentWindow` and ranks the
+  page's passages against a question twice, each by itself and each with
+  its headings, items and column names in front. Each is a Rust program
+  (`manual/examples/blocks.rs`, `manual/examples/context.rs`), and the
+  browser run holds every number the lesson states. The workbench has a
+  fifth sample text, the Markdown page `around_the_world.md`, and its
+  build takes `.md` files as well as `.txt` ones (#4431).
+- The manual's lesson on stemming, lemmas and stopwords
+  (`manual/text/stems-lemmas-stopwords.md`). `run stems` sends a text
+  and a search to `AnalyzeQuery` and plays how the words get to the
+  cards of an index: the stopwords go pale, the endings of the other
+  words fall off, the words with the same stem come together on one
+  card, and the search finds its card the same way. It takes the ten
+  languages that the server has both a stemmer and a list of stopwords
+  for, and the lesson runs it in English, French and Finnish.
+  `run lemmas` draws a line from each word of a text to the stem that
+  rules make of it and to the lemma that a model reads in its sentence.
+  Each is a Rust program (`manual/examples/stems.rs`,
+  `manual/examples/lemmas.rs`), and the browser run and the Rust tests
+  hold the numbers the lesson states, except the two times in its
+  table. The model of `run lemmas` has a licence to agree to, so its
+  numbers are tested only on a server that has it loaded
+  (`TURBO_MANUAL_MODELS_SERVER`) (#4421).
+- The manual's lesson on dependency parsing
+  (`manual/syntax/dependency-parsing.md`). `run parse` sends a text to
+  `AnalyzeDocumentProgressive` with the steps that end in
+  `turbo-tagger:dependencies` and plays how the arcs from each head to
+  its dependent come in and the sentence is lifted by its root into a
+  tree, with a box round its subject and one round its object, or round
+  the passive subject and the agent.
+  `run triples` makes a table of who did what from the trees of a story:
+  the verbs with a subject and an object of their own, the ones that
+  share the subject of another verb, and the passive ones, whose two
+  phrases change places. Each is a Rust program
+  (`manual/examples/parse.rs`, `manual/examples/triples.rs`), and the
+  second finds its rows with the library's `DependencyMatcher`. The
+  parser has a licence to agree to, so what the lesson says of it is
+  tested only on a server that has it loaded
+  (`TURBO_MANUAL_MODELS_SERVER`) (#4426).
+- The manual's lesson on the currency of a bare `$`
+  (`manual/values/currencies.md`). `run money` sends a text to
+  `AnalyzeDocumentProgressive` with `turbo-numeric:money`,
+  `turbo-numeric:document-money` or `turbo-numeric:converted-money` and
+  shows the currency of each amount of money in it, by the sign alone,
+  with the evidence of the text and of a home country, and converted at
+  the rate of the text's date. The picture sends the names in the text
+  to the coin of their country and the currency back to the amounts, and
+  an amount that stays undecided never looks like US dollars and says
+  why it is undecided. It is a Rust program too
+  (`manual/examples/money.rs`). The lesson reads a Wikinews report under
+  CC BY 2.5, which is a new sample text (`flood_levy.txt`), and comes
+  with a small file of exchange rates (`examples/manual/ecb-rates.csv`)
+  (#5091).
+- The manual's lesson on PII (`manual/privacy/pii.md`). `run checks`
+  sends a text to `AnalyzeDocumentProgressive` with `turbo-pii:pii` and
+  plays the sum behind the check digit of each card number, IBAN and
+  Spanish DNI in it on a dial. `run pii` marks what the server finds in
+  a text by how it knows it, adds the points of each kind up to the risk
+  score, and with a `mask` replaces what it found with stars or
+  placeholders and scores the new text. Each is a Rust program
+  (`manual/examples/checks.rs`, `manual/examples/pii.rs`). The tests hold
+  the lesson's numbers to the detector and to the table of its
+  evaluation in `docs/pii.md` (#4438).
+- The manual's lesson on precision tiers and GPU acceleration
+  (`manual/devices/precision-and-devices.md`). `run tiers` sends two
+  sentences to several served names of one model, which compute in
+  different types or on different devices, and shows on pocket watches
+  the angle between each copy's vector and the first one's, beside the
+  angle between the two sentences. `run trips` sends one sentence to each
+  name in 20 rounds, draws every round trip, and says whether a tossed
+  coin could have won as many rounds. Both work with any model that is
+  served under two names or more, and give the time of their calls
+  together with how many there were; the part of the lesson that needs a
+  GPU is off with the reason on a server without one. Each is a Rust
+  program (`manual/examples/tiers.rs`, `manual/examples/trips.rs`)
+  (#4429).
+- Git ignores `bundles/`, `upstream/` and `zoo/` in the repository's
+  root, the folders that the manual's commands make there. `turbo-bench`
+  refuses to measure in a checkout with files that git doesn't know, and
+  so refused one in which a reader had followed the first lesson (#4429).
+- The manual's lesson on chunking as an exact optimization
+  (`manual/chunking/exact-cuts.md`). `run cuts` sends a text to
+  `AnalyzeDocumentProgressive` and draws each sentence as a block as
+  wide as its tokens, the cost of every boundary between two sentences,
+  and two ways to split the text with what each costs: greedy chunking
+  and the server's own chunks. A slider moves the budget and the page
+  works both out again; a button asks the server for its chunks at that
+  budget. `run solve` plays how the chunks with the lowest total are
+  found by dynamic programming: a table of the lowest cost of splitting
+  the text from each sentence on, filled from the last sentence back and
+  read from the front. The page's calculation
+  (`demo/web/src/viz/cuts.ts`) and the library's optimizer are held to
+  one table of texts and costs
+  (`analysis/chunker/tests/cuts_golden.rs`). Each block is a Rust
+  program (`manual/examples/cuts.rs`, `manual/examples/solve.rs`), and
+  the browser run holds every number the lesson states to
+  potion-base-8M. A run block may now call a method that streams its
+  answer: it reads the stream to its end and draws the final message
+  (docs/manual.md, A run recipe). A block whose box shows more than
+  six rows of text has Run above it, and a long line counts as the
+  rows it wraps to, and on a narrow page a box grows to the text it
+  holds, up to twelve rows. A table under a figure is one Tab stop,
+  and the arrow keys on it walk its rows. The row walked to stays lit
+  when that scrolls the page under a mouse nobody moved
+  (`demo/web/src/learn/rowwalk.ts`) (#4424).
+- The manual's lesson on views and offsets
+  (`manual/start/views-and-offsets.md`). `run views` sends a text with
+  soft hyphens, no-break spaces, a ligature and full-width digits to
+  `AnalyzeDocumentProgressive` and shows it above the view the server
+  read, with every place the two differ marked by its kind, each word
+  joined to its place in the text as sent, and a card that shows one
+  word byte by byte in both. `run offsets` draws a text one character
+  to a cell with a row of UTF-8 bytes, a row of UTF-16 units and a row
+  of code points, and a cursor whose three counters run apart. Neither
+  needs a model. Each is a Rust program (`manual/examples/views.rs`,
+  `manual/examples/offsets.rs`), and the browser run holds every
+  number the lesson states (#4419).
+- The manual's lesson on tokens, sentences and subwords
+  (`manual/text/tokens-sentences-subwords.md`). `run tokens` splits one
+  text three ways in one call, into sentences, into words and into the
+  subwords a model reads, and draws them as three rows under the text,
+  each drawn in from left to right, with one word's subwords and their
+  ids close up. A second block splits two Japanese sentences with the
+  tokenizer of potion-multilingual-128M and then with that of
+  potion-base-8M, whose subwords cover all but seven of the words. It is a Rust program
+  (`manual/examples/tokens.rs`), held to the library's own sentence
+  detector, word tokenizer and subword tokenizer, and the browser run
+  holds every number the lesson states to the two models (#4420).
+- The manual's lesson on streaming analysis
+  (`manual/document/streaming.md`). `run stream` sends a whole
+  sample book to `AnalyzeDocumentProgressive` and draws every event of
+  the stream on a time axis the moment it arrives in the browser: the
+  plan, one event for each step, the finished document and the receipt.
+  A second block cancels the call after four events and a third gives
+  the call a deadline, and the reader can press Stop. It is a Rust program
+  (`manual/examples/stream.rs`). A run recipe may now load what its
+  request is made of (`ready`) and may draw its call while it runs
+  (`watch`) (docs/manual.md, A run recipe). While such a call runs the
+  page keeps the block's Stop button on the screen. The text on
+  deadlines in docs/grpc.md has a heading of its own, so the lesson
+  can link to it. The sample texts are
+  loaded by one module that the Analyze tab and the lessons share
+  (`demo/web/src/samples.ts`). A frame of any figure that plays now
+  stays as long as its sentence takes to read, counting the words the
+  sentence before it did not have (`readingTimes` in
+  `demo/web/src/learn/clock.ts`) (#4428).
+- The manual's lesson on text normalization
+  (`manual/text/normalization.md`). `run normalize` sends a telegram
+  and the queries of a search through the same normalization steps, and
+  plays the text from step to step, one character to a cell: what each
+  step edits, which queries it makes the search find, and where each of
+  them is in the text as it was sent. The reader changes the steps and
+  their order, or leaves the queries as typed. `run pairs` sends pairs
+  of words through a list of steps and shows after which one the two are
+  the same bytes, if ever. Neither needs a model. Each is a Rust program
+  (`manual/examples/normalize.rs`, `manual/examples/pairs.rs`), and the
+  browser run holds every number the lesson states. A block that reads
+  the escapes in its text now sends the text just as it stands in its
+  box, with the spaces at the ends of its lines and its blank lines
+  (docs/manual.md, A run recipe) (#4430).
+- The manual's lesson on numbers, dates, money and quantities
+  (`manual/values/numbers-dates-money.md`). `run values` sends a notice
+  of four lines through the six steps that find values and draws the
+  notice beside a ledger: every number, amount of money, quantity, date
+  and time the server found, each beside its value, with the day a
+  phrase such as `in 80 days` falls on worked out from the notice's own
+  date. `run filters` sends a search query and a day to `AnalyzeQuery`
+  and draws the filters it made on the query's words, and the days of
+  a filter on time counted on a calendar from that day. Each is a Rust
+  program (`manual/examples/values.rs`, `manual/examples/filters.rs`).
+  Neither block needs a model, so the browser run holds every number
+  the lesson states on every run. A run block may now have a box of
+  one line, such as a query or a date, which may be marked as one a
+  run may leave empty, and Enter in it runs the block
+  (docs/manual.md, A run recipe) (#4432).
+- The manual's lesson on the document graph
+  (`manual/graph/document-graph.md`). `run graph` sends six paragraphs
+  through the profile `default-v1` and draws the nine layers of the
+  answer, one lane a layer under one ruler of bytes, so that pointing
+  at a place name reads its tokens, its sentence, its chunk and the
+  chunk's vector; it keeps the graph's bytes for the two blocks
+  after it and offers them as a file. `run roundtrip` sends those bytes
+  to `RoundTripDocumentGraph`, with one bit flipped when the reader
+  asks, and draws the bytes sent beside the bytes that came back, or
+  the server's refusal. `run export` sends them to `FormatDocument` and
+  shows the file the server made in one of seven formats. Each is a
+  Rust program (`manual/examples/graph.rs`,
+  `manual/examples/roundtrip.rs`, `manual/examples/export.rs`); the
+  first writes the graph to a file and the other two read it. A block
+  may now keep what it received for a later block of the same page
+  (docs/manual.md, A block that saves for a later block) (#4427).
+- The manual's figures work under a finger. In every lesson a tap on a
+  mark of a picture or on a row of a table reads what pointing at it
+  with a mouse reads, and the reading stays when the finger lifts
+  (`demo/web/src/learn/pointing.ts`, `demo/web/src/learn/rowwalk.ts`).
+  While a figure's reading line is out of the window, its words are
+  shown at the window's edge (`demo/web/src/learn/readbar.ts`). The
+  browser run holds both for every lesson that `manual/SUMMARY.md`
+  lists (docs/manual.md, The rules every block keeps) (#4412).
+- The manual's lesson on loading models
+  (`manual/start/loading-models.md`), the second of "Getting started".
+  `run models` marks the places, dates and amounts of money that the
+  server finds in a sample with no model, and draws a card for each of
+  four models of the catalog: embeddings, part of speech, dependencies
+  and lemmas. A card says what the model does, its size, its licence
+  and what it asks, and has one button, which installs the model, loads
+  it and tries it on the sample. The files have a bar each, which fills
+  when the file has arrived and gets a tick when the server has checked
+  it. A model whose terms need an agreement opens them first: the
+  licence in plain words, its text in a box that scrolls, and the
+  button that records the agreement. The page sends only calls the
+  server was started to forward and lists each one in a table. On a
+  server without a catalog, without `--zoo` or without the forwarded
+  calls it says what is missing and switches the buttons off. The
+  lesson explains the three kinds of terms in plain words and gives the
+  command that starts a server with a catalog. Its Rust program
+  (`manual/examples/models.rs`) runs the same sample and changes
+  nothing. `run models` is the first run block that changes the server
+  (docs/manual.md, A block that changes the server).
+- `turbo.ontology.v1.TurboOntologyTrainerService`: vocabulary evidence
+  captured from analyzed documents, with PII left out unless a permission
+  reference allows its kind, and SKOS ontology revisions with concept
+  embeddings trained over it, by call or every N documents.
+  `--ontology-trainer-sink` serves `TurboSinkService.StreamDocuments` to
+  feed the evidence store, and `--ontology-trainer-dir` keeps the store,
+  the trained revisions and the automatic training settings across
+  restarts, with `TURBO_KSERVE_ONTOLOGY_TRAINER_*` variables
+  (docs/entity-graph.md, Vocabulary capture and ontology training)
+  (#4910).
+- PII: eight new kinds for the number a register gives a person, in the
+  `EuIdentity` pack: `pl-pesel`, `se-personnummer`, `dk-cpr`,
+  `no-fodselsnummer`, `fi-henkilotunnus`, `nl-bsn`, `it-codice-fiscale` and
+  `cz-rodne-cislo` (ids 47 to 54 in `PiiKindId`, `TURBO_PII_KIND_*` and Java
+  `TurboPiiKind`). All are critical and masked with their format kept. The
+  check digit has to fit (`dk-cpr` has none) and so does the birth date
+  (`nl-bsn` has none); `pl-pesel`, `dk-cpr` and `nl-bsn` need a word for the
+  number near it. In a text with several numbers each takes the word that
+  belongs to it, before it or after it
+  (`123456789 (passport), 44051401359 (PESEL)`), and digits after a word such
+  as `Serial` or `Batch` are none of these kinds unless they have their own
+  word too. The other kinds are found as before, but for a `phone` with no `+`
+  whose digits are those of such a number. In packs that have these kinds it
+  gives way, and stays in `turbo:pii-candidates` with the reason
+  `RulePrecedence`, whose comments in the C header, the proto and the Java
+  enum name this fourth use. The configuration hash of the `eu-identity` and
+  `all-structured` packs changes, and a caller's own kind with one of these
+  names has to be renamed (#5075).
+- `turbo_geo::find_countries` finds the names of countries, of their
+  first-level regions and of their people in running text (`Australia`,
+  `Queensland`, `Australian`), and not in `Bank of England`, `French fries`
+  or `Peru, Indiana`, nor in the name of a Peter Cuban (#5091). `Turkey`, `Chad`
+  and other names that are words or people need a sign of the country around
+  them. Each has a score measured on LitBank, MASC and WNUT 2017. The regions
+  are mostly in the language of their country (`Bayern`), with ten English
+  names (`Bavaria`, `Tuscany`).
+- `turbo_geo::CountryAnnotator` writes these as entities: `location` for a
+  country or a region, `nationality` for the word of a people. With `after` it
+  writes one layer of them and of another step's entities (#5091).
+- `GeocodeAnnotator`, `GeoEntityLinker` and `DocumentRegionAnnotator` have
+  `with_min_score`, which leaves out the location entities a name finder
+  doubts and refuses a score outside 0 to 1.
+  `DocumentRegionAnnotator::with_country_names` counts country names
+  before cities of the same name, and nationality words at 0.70, and
+  `GeocodeAnnotator::with_country_names` gives the name of a country or region
+  no coordinates in another country (`Florida` in Uruguay). Without these
+  calls the steps and their hashes are as before (#5091).
+- `turbo_geo::document_region_steps` adds the whole chain to an analyzer, from
+  the names in a document to its country and its money (docs/money.md)
+  (#5091). `DocumentCountryAnnotator` writes, beside the vote of
+  `DocumentRegionAnnotator`, how many names spoke for each country, in how many
+  sentences, how many doubtful ones it has beside them, the country of the
+  dateline, whether the
+  text has the credit of an international news agency, and whether its dateline is
+  one for readers abroad (`PERTH, Australia -`), as `turbo:country-evidence`.
+- `turbo_numeric::DocumentMoneyAnnotator` decides the currency of a bare `$`
+  and says how (`turbo:money-sources`) (#5091): by the amount, by the home
+  country the caller gives, or by the other amounts of the document (`A$50,000`
+  once and `$20,000` behind it) when the text names the country of that
+  currency in two sentences and shows no sign of another country with that sign.
+  `US$` says nothing of a bare `$`, and a text with the credit of Reuters, AP,
+  AFP, Bloomberg or Dow Jones, or with a dateline for readers abroad, decides
+  none. Each amount that stays undecided has the reason (`Undecided`). The
+  dateline and the countries that a text names are
+  guesses, used only when the caller asks. None of them changes how the digits
+  are read. `turbo_numeric::sentence` has a few rules for where a sentence ends,
+  for the steps of the country and the money. It is not the sentence step of the
+  pipeline, and it misses 6 ends in 100.
+- `turbo_numeric::DocumentMoneyConverter` converts amounts as of the date of
+  publication the caller gives, or that of the document, and keeps the rate
+  and its date (`turbo:money-rates`). It leaves out an amount whose currency is
+  a guess or the default, unless the caller asks for it. Each amount that is
+  not converted is counted, by the reason (#5091). A document graph with
+  `turbo:country-evidence`, `turbo:money-sources` or `turbo:money-rates` that an
+  unreleased build of this feature wrote is not read: these layers have more
+  fields now. Send its text again.
+- The server runs these steps for a document (#5091, #5083):
+  `turbo-geo:countries`, `turbo-geo:geocode`, `turbo-geo:document-country`,
+  `turbo-numeric:document-money` and `turbo-numeric:converted-money`. A
+  request names the last one it wants. A conversion reads the amounts of
+  `turbo-numeric:document-money` also when the request lists
+  `turbo-numeric:money`. `AnalyzePipelineRequest.money_currency`
+  has the home country of the document and the weakest evidence that decides
+  a currency, and `money_conversion` the target currency, the date of
+  publication, the date for an undated document, and the evidence an amount
+  needs to be converted.
+- The typed result has `EntityAnnotation.country_code`, `RegionVote.winner`,
+  `mentions` and `words`, `CountryEvidenceAnnotation`, what decided the
+  currency of an amount in `MoneyAnnotation`, the rate of a converted one, and
+  `MoneyRatesAnnotation` (#5091).
+- `--exchange-rates PATH` (`TURBO_KSERVE_EXCHANGE_RATES`) gives the server the
+  history of the European Central Bank's reference rates. Without it the
+  conversion fails with the layer error `LAYER_ERROR_KIND_UNCONFIGURED`, and
+  the other steps run (#5091).
+- `turbo_geo::is_country_code` says whether ISO 3166-1 assigns a code to a
+  country (#5091).
+- The search projection has no nationality word of the country step, as the
+  merged entities have none (#5091).
+- `ConsensusEntityMerger::without_type` leaves one type of an input out of the
+  merged entities, and `turbo_analysis_layers::least_type_score` gives the
+  least score of an entity in a typed result (#5091).
 
 ### Changed
 
+- `turbo-kserve`: `ModelReady`, `ServerReady`, `grpc.health.v1.Health` and
+  `/readyz` now also tell when a loaded model cannot run. After a call
+  whose forward pass failed or never started, the server makes a short pass
+  of its own within five seconds. While that fails, the model and the
+  server are not ready. The
+  server repeats its pass, less often on a device that is slow to fail,
+  and they are ready again once it succeeds. Before, these answers stayed
+  ready whatever the device did, so a deployment that acts on them now
+  also acts on a device that stopped answering (docs/kserve.md, A model
+  that is down) (#5022). In `turbo-analysis-embed`,
+  `SessionRuns::with_admitted_run` gives its closure a second argument,
+  which the closure tells how its forward pass ended.
 - TLS in the server, the demo and the zoo clients runs on the aws-lc-rs
   rustls provider; rustls 0.23.48 deprecated `ring`. `turbo-kserve`,
   `turbo-web` and `turbo-zoo-remote` build tonic with
@@ -1235,6 +1663,251 @@ In what a release holds:
 
 ### Fixed
 
+- PII: digits of the same length are told apart by layout, length and
+  label (docs/pii.md). A `phone` without `+` has to be grouped as a
+  numbering plan writes it or stand near a phone label, so the end of an
+  IBAN, a mistyped NHS number, an ISBN and a hardware address are no
+  phones; a `card` has to have a length its network issues, so an IMEI is
+  no card. An `imei` takes its label from its sentence
+  (`The IMEI of the phone is ...`), not only from the words right before
+  it. `call`, `contact`, `my number` and the words for a telephone and a
+  payment card in six other languages are labels too, and a labelled card
+  may have any length. On the external documents false phones go from 15 to
+  4 and false cards from 4 to 0, and both `imei` are found.
+- PII: `+44 (0)20 7946 0123` and `+49 (0)30 23125 123` are one `phone`
+  each. The mention used to end after `+44 (0)20 7946`, which left the
+  last digits in a masked text. The zero is part of the mention and not of
+  the normalized number.
+- PII: two phones written one after the other (`202 555 0143 202 555 0187`)
+  are two `phone` mentions, also when the first 13 to 19 digits pass Luhn
+  and used to be a `card`.
+- PII: ten digits grouped 3-3-4 that pass the NHS check are one kind when
+  the sentence says which: `My NHS number is 943 476 5919` is only
+  `uk-nhs` and `Call 333 123 4567` only `phone`. Both used to be both.
+- PII: version and section numbers (`version 1.2.3.4`, `section 3.4.5.6`)
+  are no `ipv4`, unless an IP label is near. On the external documents
+  false `ipv4` go from 3 to 0, and all 10 true ones are still found.
+- PII: digits right after `order`, `booking`, `invoice`, `ticket` or
+  `reference`, or the same word in six other languages, are no `phone` and
+  no `uk-nhs` (`Order 987 654 4321`), unless a phone label is near or
+  only a phone is written that way (`Order: 1-800-555-0199`).
+- PII: a `phone` with no phone word near it is also found in the usual
+  layouts of Australia (`1800 123 456`), Greece (`694 123 4567`,
+  `2310 123456`), India (`9876 543210`), Italy (`339 12 34 567`), Mexico
+  (`998 123 4567`) and Russia (`495 555 0123`), and ten or eleven digits with
+  no separator are one right after a phone word (`Call 2025550143`).
+  `Tel 9434765919` is therefore `phone` and no longer `uk-nhs`. No false
+  phone is added on the evaluation sets.
+- PII: `passport-number` takes its label in German, French, Spanish,
+  Italian, Portuguese and Dutch (`Meine Reisepassnummer ist ...`) and reads
+  the layouts of those countries, such as `C01X00T47`, `12AB34567` and
+  `YA1234567`. Before, only an English label and the layouts of the United
+  States, the United Kingdom and China were known.
+- PII: `street-address` also reads German, Dutch, French, Spanish, Catalan,
+  Portuguese and Italian addresses: `Lindenstraße 5`, `Hauptstr. 12`,
+  `12 rue de la Paix`, `Calle Mayor 15`, `Rua Augusta, 100`. Before, only
+  addresses with an English street word were found. An English name may also
+  stand before its number (`Baker Street 221B`).
+- PII: `us-passport` is reported only when the text next to the passport
+  label names the United States. Other labelled passport numbers get the
+  new kind `passport-number` (id 46 in `PiiKindId`, `TURBO_PII_KIND_*` and
+  Java `TurboPiiKind`), with the same severity and masking. A policy,
+  allow list or label rule kept for `us-passport` has to name
+  `passport-number` as well, and a caller's own kind called
+  `passport-number` has to be renamed.
+- PII: the words for a phone, a passport, a payment card and an address are
+  labels in Polish, Swedish, Danish, Norwegian, Finnish and Czech too, in
+  the forms a sentence uses (`Mój numer paszportu to 123456789`,
+  `Passnummeret mitt er ...`, `Číslo mého pasu je ...`). Eight digits after
+  a passport label are a `passport-number` unless they are a date (#5075).
+- PII: a `phone` may have eight or nine digits right after a word for a
+  phone (`Tlf. 22 55 01 23`, `Telefon: 601 555 012`, `Puh. 09 555 0123`).
+  Such a number used to be missed. Where it passes the check of an
+  `fr-siren` or `aba-routing` it stays that kind (#5075).
+- PII: the search for the label of a number takes time in step with the
+  text where thousands of numbers are joined into one word with `_`, `'` or an
+  accent. It grew with the square of such text before, 19 seconds for 80 kB of
+  `021000021'`. What it finds is unchanged (#5075).
+- PII: a mention found with the new labels, streets and numbers of persons can
+  overlap one that the rules found before, where a text had only the one
+  (`736028/5163 22 55 01 23 (Telefon)`, `Kortnummer, CPR: 2105 070761-4285`).
+  The replacers join the two. One with `refusing_overlaps` returns
+  `RewriteError::Overlap` for such a text (#5075).
+- PII: `street-address` finds Swedish, Danish, Norwegian and Finnish streets
+  by their ending (`Storgatan 5`, `Østergade 12`, `Karl Johans gate 22`,
+  `Hämeenkatu 12 A 4`), Polish ones after `ul.`, `al.` or `pl.` (`ul. Długa
+  7 m. 4`), and Czech ones with a postal code or a word for an address
+  (`Václavské náměstí 1, 110 00 Praha`) (#5075). A square written `pl.`
+  needs a sign of an address next to it (`przy pl. Zbawiciela 1`, `Adres
+  zamieszkania:`, a flat or a postal code), because `pl.` is "for example"
+  in Hungarian (`pl. Boeing 747`).
+- On a bundle without a token split head, the part-of-speech (`pos` and
+  `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
+  `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a
+  sentence with its commas and other punctuation, as their heads were
+  trained; they read the search tokens alone, which leave punctuation
+  out, and lists of verbs came out wrong. The layers are still on the
+  tokens, one row a token, and tags, lemmas and trees change. On UD
+  English EWT r2.18 test, over the words that are no punctuation, the
+  parser head of `turbo-en-ewt-deps-modernbert-base-lora16-1` goes from
+  UAS 0.9195 and LAS 0.8882 to 0.9399 and 0.9132, and the heads of
+  `turbo-en-ewt-syntax-modernbert-base-1` go from 0.9020 to 0.9219
+  (universal tags), 0.8944 to 0.9128 (`xpos`), 0.9073 to 0.9243
+  (morphology) and 0.9459 to 0.9501 (lemmas). These steps share one
+  encoder read. Beside an entity, span, relation, coreference or sentence
+  step, which read the tokens as before, the encoder reads the sentences
+  that hold punctuation a second time. `Words::project_dependencies` gives
+  a sentence whose root is a punctuation mark one root token instead of
+  several. A gap between two tokens gives eight marks at most, its first
+  four and its last four (`Words::MAX_GAP_MARKS`), on a bundle with a
+  split head too: each mark is a word a head reads, and the dot leaders
+  of a table of contents or a ruled line, 1,600 marks between two words,
+  cost the parser gigabytes.
+- The place-name step (`turbo-geo:names`, in `default-v1`) no longer takes
+  words, letters and first names for cities: `It was a nice day for
+  reading` gave Nice and Reading, and `20 C` gave Cordoba. A name needs a
+  capital and, in one word, three letters, and a common word or first name
+  needs evidence that it is a place (`in Reading`, `Reading, MA`); see
+  docs/grpc-analysis.md. Names are found before a possessive too (`Oslo's
+  harbour`). In
+  `turbo_geo`, `NameAnnotator::with_policy(NamePolicy::Prose)` and
+  `NameFinder::find_in_prose` do the same, and without them every match is
+  still given.
+- The place-name step no longer takes the place that starts the name of a
+  newspaper, a school, a company or a public body for a place by itself:
+  `The New York Times` gave New York and `Columbia University` gave
+  Columbia (#5074). `New York City` and `Marion County` keep theirs, and
+  the names of teams (`the Chicago Bulls`) still give the place. In a list
+  of fields, a table and before a line that starts a new sentence the place
+  stays, and so does one after `in` when another name follows (`In Detroit
+  Ford Motor Company announced`).
+- The place-name step takes a name right after a title or a first name for a
+  person's, there and wherever else the text has it without evidence of a
+  place: `Lady Warwick`, `Mr. Ogden` and `Jack Lawton` gave the cities of
+  those names, and so did every later `Warwick` (#5074). A place stays
+  after a word that only looks like a title or a first name (`1 Science Dr`
+  and then `Boston, MA`, `Park Lane London`, `Von Hamburg bis Bremen`, `the
+  Sydney Melbourne route`), and so does a city of 500,000 people or more
+  in the text around a title or a first name and its name (`Miss London
+  smiled. London is big.`, `The Hilton Berlin opened. Berlin grows.`). A
+  text that has both for the same city, at one mention or at two, gives it
+  to the person everywhere (`Mr. Jack Oslo came. Oslo left.`), but for
+  *Queen*, *King*, *Lord*, *Prince* and *Princess* before a first name.
+- With `NamePolicy::Prose`, `turbo_geo` gives each place name a score, how
+  often a name that a text uses like it is a place in LitBank, MASC and
+  WNUT 2017 (`NameMatch::score`, and the entity's score of `NameAnnotator`),
+  and `NameFinder::find_in_prose` no longer drops the doubtful ones: the
+  start of an organisation's name (0.19), a person's (0.01), and a word or a
+  first name with nothing that shows a place (0.22 and 0.15). A place has
+  `PLACE_SCORE` (0.80) or more (#5074). `NameAnnotator` still writes the
+  places alone: `GeocodeAnnotator` and `DocumentRegionAnnotator` take every
+  location entity at face value and do not look at its score, so they need
+  names of `PLACE_SCORE` or more. `NameAnnotator::with_both_readings` or
+  `NameAnnotator::with_min_score` asks for the doubtful ones.
+  `NameMatch` is no longer `Eq`, `Ord` and `Hash`.
+- Where a place's name is a part of an organisation's or a person's name,
+  the place-name step reports both (#5074): `Glasgow School of Art` as an
+  `organization` with the location Glasgow, `University of Leeds` with
+  Leeds, `Lord Halifax` as a `person` with Halifax. An organisation has
+  the score 0.77 and a person 0.57, the share of them that the labels of the
+  same texts have with the same words. The step is no name finder: it does
+  not see an organisation or a person without a place in the name.
+  `NameAnnotator` writes them with `with_both_readings`, or with
+  `with_kinds` and a `with_min_score` below theirs, and `NameMatch` has a
+  `kind`.
+- The server's place-name step (`turbo-geo:names`) writes the doubtful names
+  too, each with its score as the entity's `probability`, so `Boston Globe`
+  gives Boston with 0.19 (#5074). A caller that wants the places alone keeps
+  the entities of 0.80 or more. The server's own readers do that: the merge
+  of `turbo-namefind:rule-entities`, concepts, relations, coreference, the
+  search projection, the TSV and CSV formats and the ontology trainer. In
+  the crates, `turbo_analysis_layers::least_entity_score` is the least score
+  of a layer and `Entities::is_below` tests an entity;
+  `ConsensusEntityMerger::with_least_score` and
+  `ZeroShotRelationConfig::min_entity_score` take one, and
+  `relations_with` and `resolve_with` of `turbo-tagger` take it with the
+  entities. The entity lane of `DocumentHeatmap` leaves them out as well.
+  The demo's entity view does not draw a doubtful name, its Analyze view
+  does not mark or list one, and both tell how many there are.
+- The entity tag set `turbo-geo:names` of `NameAnnotator::with_both_readings`
+  and of the server's step has three kinds, `location`, `organization` and
+  `person`, where it had `location` alone (#5074). `Analyzer::run_spliced`
+  refuses to join layers with unequal tag sets, so a document analyzed by an
+  earlier version cannot be the old one of an edit: analyze it again.
+- The place-name step reads more forms that show a place, for the names
+  that are also words or first names: `the city of Denver`, `Denver
+  (Colorado)`, `the Phoenix police`, `Sofia is the capital of Bulgaria`,
+  `Welcome to Dallas`, `They landed at Houston`, and for a name that is no
+  common first name `He went to Shanghai` and `We visited Shanghai`
+  (#5072, #5074). `He visited Leo` and `He visited Castro` give none: Leo
+  is a first name, though the list of common names lacks it, and Castro a
+  family name.
+- A place in the possessive (`London's bridges`, with either apostrophe) has
+  the token it is in (#5074). The word tokenizer makes one token of
+  `London's`, and the place-name step gave `London` the tokens inside its
+  span, which are none. The typed result failed in `RoundTripTypedDocument`,
+  in a debug build of the server the request for it and `InspectDocumentGraph`
+  failed too, and `turbo-tagger:coref` wrote an error in place of its chains.
+  `New York's port` failed in every build after `turbo:normalize:whitespace`:
+  the entity had the token `New`, and an entity went back to the source view
+  only with the span of its tokens. The span is that of the name, as before,
+  and `project_layer` takes an entity that is a part of a token. The
+  coreference head keeps two names inside one token, such as the cities of
+  `Paris-Berlin` over the words of GLiNER, in chains of their own.
+- The place-name step finds places in a line without capitals (`i moved to
+  austin, texas last year`, `my sister lives in new york now`), where a
+  name of one word needs evidence of a place; `in nice weather` and
+  `skills in reading` still give none (#5074). A name made of ordinary
+  words, or that is a phrase of another language, needs evidence there too:
+  `i live in little rock` gives the city, and `sat down by the little rock`
+  and `vive en la paz` give none.
+- The dependency parser takes a sentence of any length, in the gRPC steps
+  and in the native API. Its time and memory grew with the cube of the
+  words: a sentence of 960 words took 2 GB, one of 2,400 stopped the
+  process, and a text without sentence breaks is one sentence. The tree
+  search now holds the scores once, with the same trees as before, and a
+  sentence of more than 640 words is parsed in pieces that end at a
+  punctuation mark where there is one; the roots of the later pieces hang
+  from the first one's root as `parataxis`. `parse_sequences` and
+  `parse_sequences_language` in `turbo::head::run` take the words' text
+  too.
+- Stems of French and Italian words written with an elided article or
+  pronoun (`l'éléphant`, `dell'università`), with either apostrophe, are
+  the stems of the words alone; they kept the elision, so a search for
+  `éléphant` did not find `l'éléphant`. The two languages use the
+  algorithms of Snowball 3.2.1, which also change about 70 of 43,000 other
+  French words (`française` now has the stem of `français`). An index
+  that holds French or Italian stems has to be built again. In both
+  languages `C'était`, `qu'il` and `c'è` are now stopwords, as two
+  stopwords joined by an apostrophe. Every other language keeps its stems
+  and stopwords.
+- docs/pii.md: the evaluation tables give what the tests measure. The
+  mixed set was described with 9 documents and 131 gold mentions and has
+  10 and 147, and the synthetic table counted 40 false mentions where the
+  test found 43. The tests now fail when a table or a count in the
+  document differs from the measurement.
+- hailo: a run of up to 32 rows takes one pass through the model's
+  contexts on a Hailo-8 and two on a Hailo-10H, which encodes each row
+  twice. It took two or more, because HailoRT's scheduler starts on the
+  first frame queued. On a Hailo-8 two rows now take 41% to 46% less time
+  and 32 rows 10% to 19% less. On a Hailo-10H, in a session opened for 64
+  rows as the server opens it, two rows take 4% to 22% less and other sizes
+  from 17% less to 5% more (256 tokens at 16 and 24 rows); in one opened for
+  two, two rows take 29% to 38% less. The two copies of a row on a Hailo-10H
+  now go in separate passes, where most shared one before. With HailoRT 4 the
+  backend sets `HAILO_DISABLE_IDLE_OPT=1` in the process's environment once it
+  finds a device, unless the caller set the variable. While two models made
+  from one HEF are loaded on a device, their runs start on the first frame
+  as before (docs/hailo.md, Rows a run) (#5000).
+- hailo: a frame that fails, times out or is refused on a Hailo device now
+  fails its own run and not the ones after it. Before, the session took no
+  more rows, and once HailoRT had refused a frame every new session of the
+  model failed too. `turbo-kserve` therefore answered 503 for that model
+  until it was restarted. A run that fails now releases the configured
+  model, which brings its frames back, and the next run configures it
+  again. While a Hailo-8 is silent each run on it and each load fails after
+  a second, and the first one after it answers again works (docs/hailo.md,
+  Sessions) (#5022, #5070).
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over
@@ -1311,6 +1984,11 @@ In what a release holds:
   session gauges count their core encoder sessions, and queue depth
   counts documents charged to the device during package work
   (docs/kserve.md, docs/grpc.md) (#2916).
+- A GLiNER package with a HEF opens on a Hailo without `max_seq`: the
+  session takes the HEF's window, and GLiNER packs its windows to that
+  length. The load was refused with `TURBO_E_UNSUPPORTED_OPTION` when the
+  package's own sequence was longer than the HEF's (docs/gliner.md)
+  (#2923).
 - `/metrics` reports `turbo_kserve_device_poisoned_package_sessions`:
   the loaded GLiNER and GLiNER2 core encoder sessions on each device
   whose run lock was poisoned by a run that panicked. Such a session
@@ -1438,6 +2116,9 @@ In what a release holds:
   from a path with no acceptance on record. A head whose `license_class`
   needs acceptance and that names no such licence is refused by name
   (docs/grpc-analysis.md, #4478).
+- The workbench says that the server is busy when a call finds every
+  session of a model in use (`UNAVAILABLE`, `TURBO_E_BUSY`). It said that
+  the server was not reachable (#4412).
 
 ### Breaking
 

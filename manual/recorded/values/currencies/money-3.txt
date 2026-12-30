@@ -1,0 +1,8 @@
+model none (currency rules)
+device CPU
+request-response-sha256 bf73b23aaae294e6750ae3f1e9ea591a64444ec8ef7dff235c06e1b43603785c 2dd354c06829345dfdfd507c1bb5a7e74aa568b3b3362fae6f61ce1bfe3b3693 4cd8688501871485d1df96dbd70793a10254200c3363f9f55653e67e477fadbe
+server 49a646e183102dcfefad347d91e992de7168bcfb
+block money
+sample flood_levy.txt
+step turbo-numeric:converted-money
+target-currency USD

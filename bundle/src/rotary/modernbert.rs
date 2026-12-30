@@ -16,8 +16,7 @@ const LOCAL: &str = "sliding_attention";
 
 pub(crate) fn architecture(c: &Config) -> Result<Fields> {
     c.must("model_type", "modernbert".into())?;
-    // `gelu` is transformers' GELUActivation, the erf form.
-    c.default_is("hidden_activation", "gelu".into())?;
+    let activation = activation(c)?;
     for key in ["norm_bias", "attention_bias", "mlp_bias"] {
         c.default_is(key, false.into())?;
     }
@@ -39,7 +38,7 @@ pub(crate) fn architecture(c: &Config) -> Result<Fields> {
     Ok(vec![
         ("/position_embedding", Some("POSITION_ROTARY".into())),
         ("/mlp", Some("MLP_GATED".into())),
-        ("/activation", Some("ACTIVATION_GELU_ERF".into())),
+        ("/activation", Some(activation.into())),
         ("/norm", Some("NORM_LAYER_NO_BIAS".into())),
         ("/hidden", Some(hidden)),
         ("/heads", Some(heads)),
@@ -55,6 +54,20 @@ pub(crate) fn architecture(c: &Config) -> Result<Fields> {
         ("/attention/window", Some(window)),
         ("/attention/global_every", Some(global_every.into())),
     ])
+}
+
+/// The gate's activation: `gelu`, upstream's default, is transformers'
+/// GELUActivation, the erf form (answerdotai's checkpoints); `silu` is
+/// x * sigmoid(x) (Granite Embedding R2 multilingual).
+fn activation(c: &Config) -> Result<&'static str> {
+    match c.get("hidden_activation") {
+        None => Ok("ACTIVATION_GELU_ERF"),
+        Some(v) if v == "gelu" => Ok("ACTIVATION_GELU_ERF"),
+        Some(v) if v == "silu" => Ok("ACTIVATION_SILU"),
+        Some(v) => {
+            Err(format!("upstream config.json: hidden_activation is {v}; only \"gelu\" or \"silu\" is supported"))
+        }
+    }
 }
 
 /// Layer l is global iff `l % n == 0`: `n` from `global_attn_every_n_layers`,

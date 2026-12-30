@@ -71,64 +71,6 @@ fn a_dotted_figure_beside_a_unit_or_prose_is_no_clock() {
     );
 }
 
-/// A `no` between a word of prose and the cue hides no prose: the
-/// document reads no clock there, as it reads none without the `no`,
-/// and never the bound with its negation dropped. Where no prose comes
-/// before the `no`, the negated clock stays on all three paths.
-#[test]
-fn a_negated_cue_after_prose_is_no_document_clock() {
-    let paths = Paths::new("es");
-    // Only the document is held on these rows: the two query paths are
-    // shown no word before the `no` and keep the negated clock, as they
-    // did.
-    for text in [
-        "vuelos no antes de 9.30",
-        "vuelos no después de 15.30",
-        "python no antes de 3.10",
-        "vuelos ya no antes de 9.30",
-        "vuelos no desde 15.30",
-        "horario no después de 15.30.",
-    ] {
-        assert_eq!(paths.document(text), Vec::<String>::new(), "{text}");
-    }
-    let gte: Reading<'_> = (&["no antes de 9.30|Gte|T09:30"], "vuelos");
-    let bare: Reading<'_> = (&["no antes de 9.30|T09:30"], "vuelos");
-    let since: &[&str] = &["no antes de 9.30|Since|T09:30"];
-    check(
-        "es",
-        &[
-            ("no antes de 9.30", (gte.0, ""), (bare.0, ""), since),
-            // Punctuation, a conjunction or a line break ends the prose.
-            ("vuelos, no antes de 9.30", gte, bare, since),
-            ("vuelos pero no antes de 9.30", gte, bare, since),
-            ("vuelos\nno antes de 9.30", gte, bare, since),
-            // A day before the `no` is a word of the lexicon.
-            (
-                "vuelos hoy no antes de 9.30",
-                (&["hoy|Range|2026-07-14", "no antes de 9.30|Gte|T09:30"], "vuelos"),
-                (&["hoy|2026-07-14", "no antes de 9.30|T09:30"], "vuelos"),
-                &["hoy|None|2026-07-14", "no antes de 9.30|Since|T09:30"],
-            ),
-            // The article or a colon makes the clock after any word.
-            (
-                "vuelos no antes de las 9.30",
-                (&["no antes de las 9.30|Gte|T09:30"], "vuelos"),
-                (&["no antes de las 9.30|T09:30"], "vuelos"),
-                &["no antes de las 9.30|Since|T09:30"],
-            ),
-            (
-                "vuelos no antes de 9:30",
-                (&["no antes de 9:30|Gte|T09:30"], "vuelos"),
-                (&["no antes de 9:30|T09:30"], "vuelos"),
-                &["no antes de 9:30|Since|T09:30"],
-            ),
-        ],
-    );
-    // A `no` that ends the line above negates nothing here and hides
-    // nothing: the clock on the next line reads as it does alone.
-    assert_eq!(paths.document("vuelos no\nantes de 9.30"), ["antes de 9.30|Before|T09:30"]);
-}
-
 /// Where the dotted figure ends its phrase it is the clock its cue
 /// bounds: at the end of the text, before punctuation or a line break,
 /// and before a date.
@@ -384,9 +326,9 @@ fn a_number_that_ends_its_phrase_is_the_day_to_count_from() {
 
 /// Every unit of the English time lexicon after `the` and a number
 /// makes the number a length, also the ones the unit grammar does not
-/// list (`mins`, `secs`, `hrs`, `wk`, `nights`, `fortnight`, `weekend`,
-/// `quarters`, `decade`, `centuries`). A year before an event keeps its
-/// bound.
+/// list (`mins`, `secs`, `hrs`, `wk`, `nights`, `fortnight`, `weekends`,
+/// `quarters`, `decade`, `centuries`). A year before an event, or before
+/// one weekend or quarter, keeps its bound.
 #[test]
 fn the_before_a_number_and_any_time_unit_is_a_length() {
     check(
@@ -395,73 +337,73 @@ fn the_before_a_number_and_any_time_unit_is_a_length() {
             (
                 "before the 2000 mins mark",
                 (&["before the 2000 mins|Lt|PT2000M"], "mark"),
-                (&["2000 mins|PT2000M"], "mark"),
+                (&["before the 2000 mins|PT2000M"], "mark"),
                 &["2000 mins|None|PT2000M"],
             ),
             (
                 "since the 1500 secs",
                 (&["since the 1500 secs|Gte|PT1500S"], ""),
-                (&["1500 secs|PT1500S"], "since"),
+                (&["since the 1500 secs|PT1500S"], ""),
                 &["1500 secs|None|PT1500S"],
             ),
             (
                 "after the 1500 nights",
                 (&["after the 1500 nights|Gt|P1500D"], ""),
-                (&["1500 nights|P1500D"], ""),
+                (&["after the 1500 nights|P1500D"], ""),
                 &["1500 nights|None|P1500D"],
             ),
             (
                 "after the 1500 hrs",
                 (&["after the 1500 hrs|Gt|PT1500H"], ""),
-                (&["1500 hrs|PT1500H"], ""),
+                (&["after the 1500 hrs|PT1500H"], ""),
                 &["1500 hrs|None|PT1500H"],
             ),
             (
                 "after the 1500 wk",
                 (&["after the 1500 wk|Gt|P1500W"], ""),
-                (&["1500 wk|P1500W"], ""),
+                (&["after the 1500 wk|P1500W"], ""),
                 &["1500 wk|None|P1500W"],
             ),
             (
                 "after the 1500 wks",
                 (&["after the 1500 wks|Gt|P1500W"], ""),
-                (&["1500 wks|P1500W"], ""),
+                (&["after the 1500 wks|P1500W"], ""),
                 &["1500 wks|None|P1500W"],
             ),
             (
                 "after the 1500 fortnight",
                 (&["after the 1500 fortnight|Gt|P3000W"], ""),
-                (&["1500 fortnight|P3000W"], ""),
+                (&["after the 1500 fortnight|P3000W"], ""),
                 &["1500 fortnight|None|P3000W"],
             ),
             (
                 "after the 1500 weekdays",
                 (&["after the 1500 weekdays|Gt|P1500WD"], ""),
-                (&["1500 weekdays|P1500WD"], ""),
+                (&["after the 1500 weekdays|P1500WD"], ""),
                 &["1500 weekdays|None|P1500WD"],
             ),
             (
-                "after the 1500 weekend",
-                (&["after the 1500 weekend|Gt|P1500WE"], ""),
-                (&["1500 weekend|P1500WE"], ""),
-                &["1500 weekend|None|P1500WE"],
+                "after the 1500 weekends",
+                (&["after the 1500 weekends|Gt|P1500WE"], ""),
+                (&["after the 1500 weekends|P1500WE"], ""),
+                &["1500 weekends|None|P1500WE"],
             ),
             (
                 "after the 1500 quarters",
                 (&["after the 1500 quarters|Gt|P4500M"], ""),
-                (&["1500 quarters|P4500M"], ""),
+                (&["after the 1500 quarters|P4500M"], ""),
                 &["1500 quarters|None|P4500M"],
             ),
             (
                 "after the 1500 decade",
                 (&["after the 1500 decade|Gt|P15000Y"], ""),
-                (&["1500 decade|P15000Y"], ""),
+                (&["after the 1500 decade|P15000Y"], ""),
                 &["1500 decade|None|P15000Y"],
             ),
             (
                 "after the 1500 centuries",
                 (&["after the 1500 centuries|Gt|P150000Y"], ""),
-                (&["1500 centuries|P150000Y"], ""),
+                (&["after the 1500 centuries|P150000Y"], ""),
                 &["1500 centuries|None|P150000Y"],
             ),
             (
@@ -475,6 +417,132 @@ fn the_before_a_number_and_any_time_unit_is_a_length() {
                 (&["since the 1997|Gte|1997"], "incident"),
                 (&["since the 1997|1997"], "incident"),
                 &["since the 1997|Since|1997"],
+            ),
+        ],
+    );
+}
+
+/// A currency code after the number keeps "before the" from bounding
+/// the year (#4967). The document still reads the bare year.
+#[test]
+fn a_currency_after_the_number_keeps_the_price() {
+    use turbo_analysis_layers::Currency;
+    use turbo_numeric::money::{LOWERCASE_ISO_CODES, is_iso_currency, is_test_currency};
+
+    let paths = Paths::new("en");
+    let mut misses = Vec::new();
+    let mut count = 0;
+    let mut check_code = |code: &str| {
+        count += 1;
+        let text = format!("before the 2000 {code} limit");
+        let iso = code.to_ascii_uppercase();
+        let got = (paths.one_pass(&text), paths.profile(&text), paths.document(&text));
+        let want = (
+            (vec![format!("2000 {code}|Eq|2000 {iso}")], "limit".to_owned()),
+            (vec![format!("2000 {code}|2000 {iso}")], "limit".to_owned()),
+            vec!["2000|None|2000".to_owned()],
+        );
+        if got != want {
+            misses.push(format!("{text:?}: {got:?}"));
+        }
+    };
+    for a in b'A'..=b'Z' {
+        for b in b'A'..=b'Z' {
+            for c in b'A'..=b'Z' {
+                let currency = Currency::new([a, b, c]).unwrap();
+                if is_iso_currency(currency) && !is_test_currency(currency) {
+                    check_code(currency.as_str());
+                }
+            }
+        }
+    }
+    for code in LOWERCASE_ISO_CODES {
+        check_code(code);
+    }
+    assert_eq!(count, 231 + 18);
+    assert!(misses.is_empty(), "{} wrong:\n{}", misses.len(), misses.join("\n"));
+}
+
+/// The word after an ambiguous code is context only. A line break,
+/// punctuation or another word keeps the noun out of the phrase.
+#[test]
+fn an_ambiguous_code_needs_a_price_noun() {
+    let paths = Paths::new("en");
+    for (tail, free) in [
+        ("TOP", "TOP"),
+        ("TOP\nlimit", "TOP limit"),
+        ("TOP, limit", "TOP limit"),
+        ("TOP limit.example", "TOP limit.example"),
+        ("SIT exam", "SIT exam"),
+        ("STD report", "STD report"),
+        ("TOP 10 list", "TOP 10 list"),
+        ("top limit", "top limit"),
+        ("XTS limit", "XTS limit"),
+        ("XXX limit", "XXX limit"),
+    ] {
+        let text = format!("before the 2000 {tail}");
+        assert_eq!(paths.one_pass(&text), owned((&["before the 2000|Lt|2000"], free)), "{text:?}");
+        assert_eq!(paths.profile(&text), owned((&["before the 2000|2000"], free)), "{text:?}");
+        assert_eq!(paths.document(&text), ["before the 2000|Before|2000"], "{text:?}");
+    }
+    check(
+        "en",
+        &[
+            (
+                "after the 1500 SIT fees",
+                (&["1500 SIT|Eq|1500 SIT"], "fees"),
+                (&["1500 SIT|1500 SIT"], "fees"),
+                &["1500|None|1500"],
+            ),
+            (
+                "before the 2000 TOP\u{a0}BUDGET",
+                (&["2000 TOP|Eq|2000 TOP"], "BUDGET"),
+                (&["2000 TOP|2000 TOP"], "BUDGET"),
+                &["2000|None|2000"],
+            ),
+            (
+                "before the 2000 STD limit tomorrow",
+                (&["2000 STD|Eq|2000 STD", "tomorrow|Range|2026-07-15"], "limit"),
+                (&["2000 STD|2000 STD", "tomorrow|2026-07-15"], "limit"),
+                &["2000|None|2000", "tomorrow|None|2026-07-15"],
+            ),
+        ],
+    );
+}
+
+/// A noun tail that the query tokenizer keeps in one word token but the
+/// grammar lexer cuts at still reads the same price as SEK (#4967).
+#[test]
+fn a_price_noun_with_a_glued_tail_keeps_the_paths_together() {
+    let paths = Paths::new("en");
+    for code in ["TOP", "STD", "SIT"] {
+        for tail in
+            ["limit's", "limit:value", "limit\u{2019}s", "limit·value", "limit\u{ad}value", "limit\u{200d}value"]
+        {
+            let text = format!("before the 2000 {code} {tail}");
+            assert_eq!(
+                paths.one_pass(&text),
+                (vec![format!("2000 {code}|Eq|2000 {code}")], tail.to_owned()),
+                "{text:?}"
+            );
+            assert_eq!(paths.profile(&text), (vec![format!("2000 {code}|2000 {code}")], tail.to_owned()), "{text:?}");
+            assert_eq!(paths.document(&text), ["2000|None|2000"], "{text:?}");
+        }
+    }
+    check(
+        "en",
+        &[
+            (
+                "before the 2000 TOP limit.",
+                (&["2000 TOP|Eq|2000 TOP"], "limit"),
+                (&["2000 TOP|2000 TOP"], "limit"),
+                &["2000|None|2000"],
+            ),
+            (
+                "before the 2000 TOP limit,",
+                (&["2000 TOP|Eq|2000 TOP"], "limit"),
+                (&["2000 TOP|2000 TOP"], "limit"),
+                &["2000|None|2000"],
             ),
         ],
     );

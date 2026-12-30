@@ -300,10 +300,14 @@ fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported:
     if recipe.manifest.get("classifier").is_some_and(|v| !v.is_null()) {
         expected_rows.push(("output", Some("classifier_input")));
     }
-    // A report from before the setting has no a16 row: one is needed only
-    // when the recipe names layers, and must be empty when it names none.
-    if arg("--a16").is_some() || fields.iter().any(|f| f.as_str().is_some_and(|f| f.starts_with("a16="))) {
-        expected_rows.push(("a16", Some(arg("--a16").unwrap_or(""))));
+    // A report from before one of these settings has no row for it: one is
+    // needed only when the recipe has the setting, and must give its default
+    // when the recipe does not.
+    for (key, flag, default) in [("a16", "--a16", ""), ("outliers", "--outliers", "keep")] {
+        let reported = fields.iter().any(|f| f.as_str().and_then(|f| f.split_once('=')).is_some_and(|(k, _)| k == key));
+        if arg(flag).is_some() || reported {
+            expected_rows.push((key, Some(arg(flag).unwrap_or(default))));
+        }
     }
     for (key, expected) in expected_rows {
         let mut values =

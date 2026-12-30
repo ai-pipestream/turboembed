@@ -23,8 +23,9 @@ __pycache__/
 /bindings/swift/.build/
 /bindings/swift/.build/
 /target-*/
-# HailoRT writes its log into the directory a program runs in.
-hailort.log
+# HailoRT writes its log into the directory a program runs in, and moves a
+# full one to hailort.1.log.
+hailort*.log
 # Hailo's Dataflow Compiler wheel, which may not be redistributed (bundle/hailo/Dockerfile).
 bundle/hailo/*.whl
 # Zig 0.16 unpacks a package's dependencies beside its build.zig.
@@ -34,6 +35,11 @@ zig-out/
 /.opennlp-models
 /.potion
 /.lessons
+# What the manual's commands make in the root: a model's files, its bundle and
+# the catalog's downloads (manual/start/). turbo-bench wants a clean checkout.
+/bundles/
+/upstream/
+/zoo/
 # The web toolchain (scripts/generate-web-stubs.sh).
 /demo/web/node_modules/
 # HotSpot crash dumps a failing JNI test leaves in the module directory.

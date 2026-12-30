@@ -3,13 +3,17 @@
 // clicked or focused to list everything annotated on it.
 
 import { el, table } from "../../dom.js";
-import { colourOf, found, leadOf, legend, painted, type Ann, type Seg } from "../../marks.js";
+import { colourOf, found, leadOf, legend, painted, unmarked, type Ann, type Seg } from "../../marks.js";
 
 // How many colours the stylesheet defines (--m0 to --m7).
 const COLOURS = 8;
 
+export function colourSlot(index: number): number {
+  return index % COLOURS;
+}
+
 function colour(index: number): string {
-  return `var(--m${index % COLOURS})`;
+  return `var(--m${colourSlot(index)})`;
 }
 
 function tip(anns: Ann[]): string {
@@ -17,7 +21,8 @@ function tip(anns: Ann[]): string {
 }
 
 /** What is annotated on one stretch, as the panel beside the text shows it. */
-function inspect(text: string, anns: Ann[]): HTMLElement[] {
+function inspect(text: string, anns: Ann[], labelsOnly: boolean): HTMLElement[] {
+  if (labelsOnly) return [el("p", {}, el("strong", { text }), " is marked ", anns.map((a) => a.label).join(", "), ".")];
   return [
     el("p", {}, el("span", { class: "quote", text })),
     table(["layer", "instance", "label", "score", "item"], anns.map((a) => [a.layer, a.instance, a.label, a.score ? a.score.toFixed(3) : "", String(a.item)])),
@@ -28,7 +33,7 @@ function inspect(text: string, anns: Ann[]): HTMLElement[] {
  * The text of `segs` under `filter` (layer keys; empty for all), its
  * legend, and a panel that lists the annotations of the mark picked.
  */
-export function annotated(segs: Seg[], filter: ReadonlySet<string>): HTMLElement {
+export function annotated(segs: Seg[], filter: ReadonlySet<string>, labelsOnly = false): HTMLElement {
   const any = leadOf(segs);
   const swatches = legend(segs, filter);
   const index = new Map(swatches.map((s) => [s.key, s.index]));
@@ -51,7 +56,7 @@ export function annotated(segs: Seg[], filter: ReadonlySet<string>): HTMLElement
       picked?.classList.remove("picked");
       picked = mark;
       mark.classList.add("picked");
-      panel.replaceChildren(...inspect(s.text, s.annotations));
+      panel.replaceChildren(...inspect(s.text, s.annotations, labelsOnly));
     };
     mark.addEventListener("click", show);
     mark.addEventListener("focus", show);
@@ -59,7 +64,7 @@ export function annotated(segs: Seg[], filter: ReadonlySet<string>): HTMLElement
   }
   const key = swatches.length
     ? el("div", { class: "legend" }, swatches.map((s) => el("span", { class: "swatch", style: `--mark: ${colour(s.index)}` }, el("i", {}), ` ${s.name} `, el("span", { class: "muted", text: String(s.items) }))))
-    : el("p", { class: "muted", text: "Nothing is marked: pick a layer above to mark it in the text." });
+    : el("p", { class: "muted", text: unmarked(segs, filter) });
   return el("div", { class: "annotated" }, key, text, panel);
 }
 

@@ -12,7 +12,7 @@ use crate::time::spec::{Clock, Meridiem, Part, Shown};
 use crate::value::Value;
 
 use super::super::{INT, NUMERAL};
-use super::spelled_hour::{b_bare_word, counted_word, counts_above_twelve};
+use super::spelled_hour::{b_bare_word, bare_count, counted_word, counts_above_twelve};
 use super::{
     AMBIG, AMPM, ART, BARE, CLOCK, DE, DIG, HOLIDAY, MONTH, OF_PART, PART, PARTD, SEASON, SPANISH_TIMES, after_article,
     counted_clock, counts_hours,
@@ -33,18 +33,12 @@ fn starts_count(c: &Ctx<'_>) -> bool {
     if bound >= c.lexed.len() || !matches!(c.word(next + 1), "la" | "las") {
         return false;
     }
-    let to = matches!(c.word(next), "a" | "hasta");
-    let range = c.start.checked_sub(2).is_some_and(|head| match c.word(head) {
-        "entre" => to || c.word(next) == "y",
-        "de" | "desde" => to,
-        _ => false,
-    });
-    // A query window shows `de las ocho a las catorce semanas` without its
-    // `de`.
-    ((range || to) && counts_above_twelve(c, bound))
-        || (range
-            && (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
-            && counted_after(c, bound, bound + 1))
+    // A query can omit the opening `de` of `de las ocho a las veinte semanas`.
+    let between = c.word(next) == "y" && c.start >= 2 && c.word(c.start - 2) == "entre";
+    (between || matches!(c.word(next), "a" | "hasta"))
+        && (counts_above_twelve(c, bound)
+            || (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
+                && counted_after(c, bound, bound + 1))
 }
 
 /// Whether a counted noun agreeing with the hour at `hour`, or a percent,
@@ -54,9 +48,13 @@ fn starts_count(c: &Ctx<'_>) -> bool {
 fn counted_after(c: &Ctx<'_>, hour: usize, next: usize) -> bool {
     use crate::time::comparison::horizontal_gaps;
 
+    // Check units directly after the number. After minutes they can
+    // finish a clock instead: "a las cinco y veinte minutos".
     let followed_by_noun = |noun| {
         noun < c.lexed.len()
-            && (super::counted_noun_at(c, hour, noun) || super::percent_at(c, noun))
+            && (super::counted_noun_at(c, hour, noun)
+                || super::percent_at(c, noun)
+                || (noun == next && bare_count(c, noun)))
             && horizontal_gaps(&Ctx { end: noun + 1, ..*c }, c.start)
     };
     if followed_by_noun(next) {
@@ -160,6 +158,28 @@ fn hour_24_follows(c: &Ctx<'_>) -> bool {
     matches!(c.word(a), "de" | "del" | "el" | "a" | ",") || !SPANISH_TIMES.lexicon().lookup(c.word(a)).is_empty()
 }
 
+/// Whether a weekday, a month, a holiday or a day word comes right before
+/// the cue of `a las 24h` (`el lunes a las 24h`, `2026-05-15 a las 24h`),
+/// and no half goes on past the unit (`24 horas y media`).
+fn date_precedes(c: &Ctx<'_>) -> bool {
+    let Some(day) = c.start.checked_sub(3) else { return false };
+    let year = c.word(day).len() == 4 && c.word(day).bytes().all(|b| b.is_ascii_digit());
+    let day = if year && day >= 2 && matches!(c.word(day - 1), "de" | "del") { day - 2 } else { day };
+    let names = |i: usize, dims: &[crate::engine::Dim]| {
+        SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| dims.contains(&e.dim))
+    };
+    // The last figure of a date in digits, or the day after a weekday:
+    // `2026-05-15`, `15/05/2026`, `el lunes 20`.
+    let figure = day >= 1
+        && c.lexeme(day).kind == Kind::Numeral
+        && (c.lexeme(day).glued && matches!(c.word(day - 1), "-" | "/") || names(day - 1, &[super::WEEKDAY]));
+    let half = |a: usize| c.word(a) == "y" && a + 1 < c.lexed.len() && matches!(c.word(a + 1), "media" | "cuarto");
+    !c.after().is_some_and(half)
+        && c.word(c.start - 2) == "a"
+        && crate::time::comparison::horizontal_gaps(c, day)
+        && (figure || names(day, &[super::WEEKDAY, MONTH, HOLIDAY, super::DAYWORD]))
+}
+
 /// Colon clocks. Exact `24:00` and `24:00:00` keep the upstream midnight
 /// reading (`T00:00`), which signed query bounds rely on (`> las 24:00`).
 /// Hour 24 with a minute or second past zero (`24:01`, `24:00:01`) is
@@ -248,7 +268,7 @@ pub(super) fn keep_hour_word(node: &Node, c: &Ctx<'_>) -> bool {
     if clock_of(c, &node.value).is_some_and(|k| k.hour == 24) {
         return false;
     }
-    !counts_hours(c) || de_calendar_period(c)
+    !counts_hours(c) || de_calendar_period(c) || super::compose::numbered_day_apart(c)
 }
 
 /// A whole hour from 0 to 23 said with `h`, `hora` or `horas` after `a la`
@@ -274,7 +294,7 @@ fn b_hour_word(v: &[Value], c: &Ctx<'_>, signed_spaced_h: bool) -> Option<Value>
         return None;
     }
     if h == 24 {
-        if !hour_24_follows(c) {
+        if !hour_24_follows(c) && !date_precedes(c) {
             return None;
         }
         return end_of_day(v, c);

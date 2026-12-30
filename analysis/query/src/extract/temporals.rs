@@ -98,9 +98,10 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span, length: bool) -> 
             if m.spans.iter().any(|(_, raw)| {
                 let s = doc.to_source(view, raw);
                 s.overlaps(span)
-                    && s.end.saturating_sub(s.start) > span_len
-                    && !(key.name == GRAMMAR_MONEY.name
-                        && super::written_amounts::ends_in_priced_fraction(doc.source(), s))
+                    && (s.end.saturating_sub(s.start) > span_len
+                        || (length && super::currency::borrows_group(doc.source(), s, span)))
+                    && !super::rejected_price(doc.source(), s, key.name == GRAMMAR_MONEY.name)
+                    && (key.name == GRAMMAR_MONEY.name || !super::currency::reuses_price_sign(doc, s, &[]))
             }) {
                 return true;
             }
@@ -181,8 +182,8 @@ fn digit_a_clock(surface: &str) -> bool {
 /// Words after which `<digits>a` is the a.m. clock, in English (`at 5a`,
 /// `from 7a`, `opens 7a`) and in Spanish (`a las 5a`, `desde las 7a`).
 const CLOCK_CUES: &[&str] = &[
-    "a", "after", "around", "at", "before", "by", "closes", "desde", "from", "hasta", "las", "opens", "since", "till",
-    "to", "until",
+    "a", "after", "around", "at", "before", "by", "closes", "desde", "from", "hasta", "las", "opens", "since", "til",
+    "till", "to", "until",
 ];
 
 /// Whether a clock cue stands right before `span` on the same line: a
@@ -322,6 +323,15 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 {
                     continue;
                 }
+                // "a day_1" begins an identifier. An ideograph or kana can
+                // start another word without a space, as in "2 hours会议".
+                if m.kind == TimeKind::Duration
+                    && surface.ends_with(char::is_alphabetic)
+                    && !super::word_end(doc.source(), span.end as usize)
+                    && !doc.source()[span.end as usize..].starts_with(super::unspaced_letter)
+                {
+                    continue;
+                }
                 // The 1200 of `max € 1200 min 60 m2` is a price.
                 if m.kind == TimeKind::Duration
                     && super::min_after_price(doc.source(), span, |at| money_starts_at(doc, at))
@@ -434,11 +444,11 @@ fn is_phrase(text: &str, phrase: &[&[&str]]) -> bool {
         && words.next().is_none()
 }
 
-/// `to date` or `till date` read alone: the reference day as an upper
+/// `to date`, `till date` or `til date` read alone: the reference day as an upper
 /// bound with no start said. `May to date` and `from May 5 to date` are
 /// one filter each, and keep theirs.
 fn bare_to_date(src: &str, filter: &QueryFilter) -> bool {
-    is_phrase(&src[filter.span.range()], &[&["to", "till"], &["date"]])
+    is_phrase(&src[filter.span.range()], &[&["to", "till", "til"], &["date"]])
 }
 
 /// `year to date` after another year of some kind: `last fiscal year to
@@ -525,7 +535,10 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     // The grammar gives a date shifted by weeks, months or years day grain.
     let day_point = m.grain == TimeGrain::Day && m.kind == TimeKind::DateRange && m.duration_ms.is_none();
     let after_day = m.modifier.relation == Relation::After && day_point;
-    let until_day = day_point && m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Whole;
+    // A day said loosely is taken in like the day itself (`until around July 20`).
+    let until_day = day_point
+        && m.modifier.relation == Relation::Until
+        && matches!(m.modifier.portion, Portion::Whole | Portion::Approx);
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
     // A whole day's last included instant precedes the next midnight.
     let end = m.end.map(|e| if until_day { point_end_from_grain(e, TimeGrain::Day) } else { night(e) });

@@ -34,6 +34,7 @@ pub mod import;
 pub mod index;
 pub mod licence;
 pub mod project;
+pub mod score;
 pub mod search;
 pub mod transfer;
 
@@ -61,6 +62,13 @@ pub use licence::{
 pub use project::{
     LOCK_FILE, LOCK_VERSION, LockMode, LockedArtifact, LockedRevision, Lockfile, PROJECT_FILE, PROJECT_VERSION,
     Project, ProjectPaths, SyncOptions, SyncedArtifact,
+};
+pub use score::{
+    ArtifactScoreReport, CardEvidence, CardQualityScore, CardScorePart, CatalogScoreReport, EVAL_RECEIPTS_WEIGHT,
+    HARDWARE_RECORDS_WEIGHT, HfCardOptions, HfEvalRow, HfHardwareRow, HfReceiptLink, HfRevisionNote,
+    LICENCE_AND_DATA_WEIGHT, METRICS_WEIGHT, OwnedCardEvidence, REVISION_NOTES_WEIGHT, SCORE_MARKER_END,
+    SCORE_MARKER_START, SCORE_MAX, ScorePartId, ScoreSource, render_hugging_face_card, render_score_section,
+    strip_rendered_score_section, upsert_score_section, upsert_score_section_with,
 };
 pub use search::{DEFAULT_SEARCH_LIMIT, FacetCount, SearchFacets, SearchQuery, SearchResults};
 pub use transfer::{Compression, Download};

@@ -968,6 +968,14 @@ magnitude) would round to infinity, so a model with one is refused at
 FASTEST with INVALID_ARGUMENT when the LSTM is made, checked on the host. The CPU form has no F16 weights, so FASTEST on the
 CPU is refused with UNSUPPORTED.
 
+On an RTX 4080 SUPER (`docs/receipts/bilstm-cuda-860/`) the BiLSTM-CRF
+tagger at MODEL runs 2.8 times as many words a second as one CPU thread at
+256 sentences a call and 2.0 times at 32, and is slower than it at one
+sentence. Sixteen threads of that machine's CPU are faster at 1 and 32
+sentences and level at 256. FASTEST is no faster than MODEL there. On UD
+English EWT r2.18's test split both tiers and the CPU get 94.90% of the
+words right.
+
 ## The MLM head for SPLADE
 
 `turbo::device::mlm::MlmHead` (`core/src/device/mlm.rs`) runs SPLADE's

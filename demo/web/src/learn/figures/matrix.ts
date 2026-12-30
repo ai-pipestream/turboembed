@@ -4,6 +4,7 @@
 // on a canvas (a long document has tens of thousands); the outlines and
 // the cross that follows the pointer are an SVG over it.
 
+import { onTap } from "../pointing.js";
 import { el } from "../../dom.js";
 import type { Link } from "../../viz/link.js";
 import { blocks, cosineAt, extent, labelled, mix, share } from "../../viz/matrix.js";
@@ -98,11 +99,13 @@ export function similarityMatrix(m: MatrixInput, link: Link): HTMLElement {
   };
   const plot = el("div", { class: "plot", tabindex: "0", role: "application", "aria-label": "Similarity matrix: the arrow keys move from cell to cell", style: `width: ${side}px` }, canvas);
   plot.append(over);
-  plot.addEventListener("mousemove", (e) => {
+  const point = (e: MouseEvent): void => {
     const box = plot.getBoundingClientRect();
     const to = (v: number, size: number): number => Math.min(n - 1, Math.max(0, Math.floor((v / size) * n)));
     show(to(e.clientY - box.top, box.height), to(e.clientX - box.left, box.width));
-  });
+  };
+  plot.addEventListener("mousemove", point);
+  onTap(plot, point);
   plot.addEventListener("mouseleave", leave);
   plot.addEventListener("blur", leave);
   plot.addEventListener("keydown", (e) => {

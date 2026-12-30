@@ -13,6 +13,12 @@ change_output() {
 # API and abandoned in needs.
 if jq -e '( .["backends-macos"].result | . == "cancelled" or . == "abandoned" )
           and .["backends-macos-abandoned"].result == "success"
+          and .["backends-macos-abandoned"].outputs.abandoned == "true"' <<< "$results" >/dev/null; then
+  echo "backends-macos: no hosted macOS runner took the first attempt, so nothing ran;" \
+    "the retry 40 minutes later ended $(jq -r '.["backends-macos-retry"].result' <<< "$results")"
+fi
+if jq -e '( .["backends-macos"].result | . == "cancelled" or . == "abandoned" )
+          and .["backends-macos-abandoned"].result == "success"
           and .["backends-macos-abandoned"].outputs.abandoned == "true"
           and .["backends-macos-retry"].result == "success"' <<< "$results" >/dev/null; then
   results=$(jq '.["backends-macos"].result = .["backends-macos-retry"].result' <<< "$results")
@@ -43,6 +49,20 @@ fi
 if ! jq -e '.changes.outputs | all([.linux, .macos, .windows][]; . == "true" or . == "false")' <<< "$results" >/dev/null; then
   echo "Missing or invalid backend selection" >&2
   exit 1
+fi
+# A selected browser matrix must complete on both servers. A skipped
+# proto job has no page decision, and is itself checked below.
+if [[ $(jq -r '.proto.result' <<< "$results") == success ]]; then
+  case $(jq -r '.proto.outputs.pages | select(type == "string")' <<< "$results") in
+    true) required+=(pages) ;;
+    false)
+      if [[ $event == schedule || $event == workflow_dispatch ]]; then
+        echo "A full run must select the browser tests" >&2
+        exit 1
+      fi
+      ;;
+    *) echo "Missing or invalid browser selection" >&2; exit 1 ;;
+  esac
 fi
 case "$event" in
   merge_group)

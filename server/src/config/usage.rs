@@ -58,7 +58,7 @@ a flag on the command line replaces its variable"
 #[cfg(feature = "workbench")]
 macro_rules! workbench {
     () => {
-        "[--workbench-listen ADDR:PORT [--workbench-allow METHOD ...] [--workbench-token-file PATH] [--workbench-user NAME] \
+        "[--learn] [--workbench-listen ADDR:PORT [--workbench-allow METHOD ...] [--workbench-token-file PATH] [--workbench-user NAME] \
 [--workbench-server-tls-ca PATH [--workbench-server-tls-cert PATH --workbench-server-tls-key PATH] [--workbench-server-tls-name NAME]] \
 [--workbench-manual-dir DIR]] "
     };
@@ -91,16 +91,17 @@ pub const USAGE: &str = concat!(
     models!(),
     "[--search-snapshot-sync true|false] [--vocabulary-dir PATH] ",
     catalog!(),
-    "[--training-dir PATH] [--sink-endpoint URI [--sink-queue-items N] [--sink-queue-bytes N] [--sink-documents] \
+    "[--training-dir PATH] [--ontology-trainer-sink] [--ontology-trainer-dir PATH] [--sink-endpoint URI [--sink-queue-items N] [--sink-queue-bytes N] [--sink-documents] \
 [--sink-search-projection [--sink-search-quality [--sink-search-quality-language TAG]]] \
 [--sink-typed-offsets utf8|utf16|code-point [--sink-typed-view N]] [--sink-pii-output LIST]] ",
     listeners!(),
     workbench!(),
-    "[--pii-policy PATH ...] ",
+    "[--pii-policy PATH ...] [--exchange-rates PATH] ",
     batching!(),
-    "TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, ",
+    "TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, TURBO_KSERVE_EXCHANGE_RATES, ",
     catalog_env!(),
-    "TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
+    "TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_ONTOLOGY_TRAINER_SINK, TURBO_KSERVE_ONTOLOGY_TRAINER_DIR, \
+TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
 TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_SEARCH_PROJECTION, TURBO_KSERVE_SINK_SEARCH_QUALITY, \
 TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
 TURBO_KSERVE_SINK_TYPED_VIEW, TURBO_KSERVE_SINK_PII_OUTPUT, ",

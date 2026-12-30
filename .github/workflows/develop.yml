@@ -1,0 +1,24 @@
+name: develop
+
+# Every push to develop runs all of ci.yml's lanes on it, the same lanes as
+# the hourly run on main: Linux, macOS and Windows. The run is started by
+# hand (workflow_dispatch), so ci.yml keeps one full-run path. A newer
+# push to develop cancels the run on the older commit, which it covers.
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  full-ci:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: start ci.yml on develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run ci.yml --repo "$REPO" --ref develop

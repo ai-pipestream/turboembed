@@ -35,8 +35,10 @@ pub(super) use {counted::RULES as COUNTED_RULES, signed::RULES as SIGNED_RULES};
 /// `18 nov-2014` is no range.
 fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (a, b) = (date_of(c, &v[0]), date_of(c, v.last()?));
-    if let (Some(DateSpec::Cal { year: YearRef::Any, day: 1.., .. }), Some(DateSpec::Cal { month: 0, day: 0, .. })) =
-        (a, b)
+    if let (
+        Some(DateSpec::Cal { year: YearRef::Any, day: 1.., .. }),
+        Some(DateSpec::Cal { month: 0, day: 0, weekday: 0, .. }),
+    ) = (a, b)
     {
         return None;
     }

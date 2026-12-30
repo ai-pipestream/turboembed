@@ -16,7 +16,7 @@ use super::duration::duration_of;
 use super::lexicon::rel;
 use super::{
     BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, HOL, MODED, PART, PARTD, RELW, SHIFT_LENGTH, TONIGHT, WEEKDAY,
-    clock_of, date_of, emit, emit_point, plain, r, term, tval,
+    clock_of, date_of, emit, emit_point, plain, r, range, term, tval,
 };
 
 /// A child's date when it names one day: `tomorrow`, `May 5`, `Friday`.
@@ -195,7 +195,6 @@ pub(crate) fn b_now(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 // Shifts.
-
 pub(crate) fn today() -> DateSpec {
     DateSpec::Rel { grain: TimeGrain::Day, n: 0 }
 }
@@ -220,7 +219,7 @@ pub(crate) fn moved_from_now(length: Duration, past: bool) -> Point {
 /// nor a move from now right after `for`, where a whole length reads a window.
 fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
     let TimeValue::Duration { length, modifier } = tval(c, value)? else { return None };
-    let point = (!super::range::fraction_opens_a_for_window(c, &length)).then(|| moved_from_now(length, past))?;
+    let point = (!range::fraction_opens_a_for_window(c, &length)).then(|| moved_from_now(length, past))?;
     if modifier.is_none() {
         return emit_point(c, point);
     }
@@ -456,11 +455,11 @@ pub(crate) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// (`half an hour`, `1 day and 3 hours`) moves nothing: the whole length
 /// keeps its own reading.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!super::range::moves_only_a_tail(v, c, true)).then(|| super::range::moved_after(v, c, super::range::TO_WORDS))?
+    (!range::moves_only_a_tail(v, c, true)).then(|| range::moved_after(v, c, range::TO_WORDS))?
 }
 
 fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!super::range::moves_only_a_tail(v, c, false)).then(|| super::range::moved_before(v, c, super::range::TO_WORDS))?
+    (!range::moves_only_a_tail(v, c, false)).then(|| range::moved_before(v, c, range::TO_WORDS))?
 }
 
 fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value> {
@@ -501,14 +500,15 @@ pub(crate) fn b_dt_weekday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// plain point; a query keeps `around` approx on the named grain.
 pub(super) fn query_rule(rule: &Rule) -> Rule {
     let build: crate::engine::Build = match rule.name {
+        _ if super::context::is_present_phrase(rule.name) => super::context::unqualified_present,
         "dt_date_around_clock" | "dt_date_around_bare" => b_date_around,
         "dt_dtp_around_clock" | "dt_dtp_around_bare" => b_dtp_around,
-        "moded_until" | "moded_till" => |v, c| super::range::noun_bound(v, c, super::range::b_until_period),
-        "moded_by" => |v, c| super::range::noun_bound(v, c, super::range::b_by_day),
-        "moded_through" | "moded_thru" | "moded_up_to" => super::range::b_through_period,
+        "moded_until" | "moded_till" | "moded_til" => |v, c| range::noun_bound(v, c, range::b_until_period),
+        "moded_by" => |v, c| range::noun_bound(v, c, range::b_by_day),
+        "moded_through" | "moded_thru" | "moded_up_to" => range::b_through_period,
         _ => return *rule,
     };
-    Rule { build, ..*rule }
+    Rule { build, weight: if rule.name == "moded_til" { 0 } else { rule.weight }, ..*rule }
 }
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
@@ -546,7 +546,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("dtp_day_am", DTP, &[node(DATE), word("am")], b_day_ampm),
     rr("dtp_day_pm", DTP, &[node(DATE), word("pm")], b_day_ampm),
     rr("dtp_weekday_part_week", DTP, &[node(WEEKDAY), node(PART), node(RELW), word("week")], b_weekday_part_week),
-    // The present.
+    // The present, and the shifts below from a day or a point.
     rr("dt_now", DT, &[word("now")], b_now),
     rr("dt_right_now", DT, &[word("right"), word("now")], b_now),
     rr("dt_at_the_moment", DT, &[word("at"), word("the"), word("moment")], b_now),
@@ -554,10 +554,10 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_at_present", DT, &[word("at"), word("present")], b_now),
     rr("dt_at_the_present_time", DT, &[word("at"), word("the"), word("present"), word("time")], b_now),
     rr("dt_at_this_time", DT, &[word("at"), word("this"), word("time")], b_now),
-    // Shifts.
     rr("dt_in", DT, &[word("in"), node(SHIFT_LENGTH)], b_in),
     rr("dt_later", DT, &[node(SHIFT_LENGTH), word("later")], b_later),
     rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("from"), word("now")], b_later),
+    rr("dt_from_right_now", DT, &[node(SHIFT_LENGTH), word("from"), word("right"), word("now")], b_later),
     rr("dt_ago", DT, &[node(SHIFT_LENGTH), word("ago")], b_ago),
     rr("dt_day_after_date", DT, &[word("the"), word("day"), word("after"), node(DPOINT)], |v, c| {
         adjacent_day(c, &v[0], true)

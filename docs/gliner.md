@@ -30,14 +30,14 @@ the backend table, on the device `EncoderOptions` names: cpu, cuda,
 levelzero or metal. One run a window, and only the rows the heads read
 come back: a one-token range at each `<<ENT>>` marker and each word's first
 subword, through the range write, unnormalized, as SaT reads its tokens. On
-CUDA the projection, prompt MLP, word-level BiLSTM, boundary MLPs, factored
-span scoring and threshold candidate compaction run on that GPU
+CUDA and Level Zero the projection, prompt MLP, word-level BiLSTM, boundary
+MLPs, factored span scoring and threshold candidate compaction run on that GPU
 (`turbo::device::gliner`, `Model::heads_device`), leaving only packing and
-greedy interval resolution on the host. On Level Zero and Metal the recurrent
-word-level BiLSTM runs on that GPU (`turbo::device::lstm`,
-`Model::lstm_device`), while linear projections, span scoring, packing and
-decoding stay on the host; the longest sequence is the session's, and
-`Model::execution` names where the encoder ran.
+greedy interval resolution on the host. On Metal the recurrent word-level
+BiLSTM runs on that GPU (`turbo::device::lstm`, `Model::lstm_device`), while
+linear projections, span scoring, packing and decoding stay on the host; the
+longest sequence is the session's, and `Model::execution` names where the
+encoder ran.
 `analysis/gliner/tests/device.rs` holds a device to the CPU encoder on
 `testdata/tiny-deberta-bundle` (every logit within 1e-4, and 1e-3 of its
 input's largest, the packed ids and decoded entities the same): on the Arc
@@ -198,7 +198,9 @@ On `real_checkpoint_short_documents_timing` (64 short documents, 20 timed
 batches, using device-side threshold compaction in `annotate_batch`), the
 RTX 4080 SUPER reaches 519.9 docs/s at 1 row/run (p50 123.2 ms) and 955.8
 docs/s at 8 rows/run (p50 66.9 ms), with largest logit difference 9.5e-5
-against the CPU package at both `model` and `exact`.
+against the CPU package at both `model` and `exact`. Corresponding Arc Pro B70
+Level Zero device-head parity and timing figures are in
+`docs/receipts/device-heads-2924/b70-levelzero.md`.
 
 Served gRPC parity, 50-run interleaved library and `AnalyzeDocumentProgressive`
 latency, `device=select` placement read-back, and config-reload warm passes at
@@ -277,13 +279,20 @@ use the checkpoint's ReLU and linear layers in evaluation mode. Dot products
 produce logits and stable sigmoid scores. Only valid spans up to `max_width`
 are scored. Every head layer is one packed product (`turbo::cpu::Matrix`) over
 all of its rows: the projection over prompt and word rows together, the LSTM
-input weights over all words for both directions, and out_project and label
-scoring over blocks of 128 spans, `[spans, 2*hidden]` in and
-`[spans, hidden] x [hidden, labels]` out. Only the LSTM recurrent step runs word
-by word, in one workspace per call. Flat decoding greedily removes all overlap; nested decoding permits
-containment but rejects crossing intervals and duplicate interval labels.
-Threshold comparison is strict `score > threshold`, matching the reference.
-Equal-score ordering is stable in start, width, then caller-label order.
+input weights and the boundary MLPs over all words, and label scoring over
+blocks of 128 spans, `[spans, hidden] x [hidden, labels]`. out_project's first
+layer reads a span's start and end rows side by side, `[2*hidden]`. It runs as
+two products over all words, one for a word as a start and one for it as an
+end, and a span adds its two rows: with spans of up to 12 words that is a
+twelfth of the product over every span. Where out_project is an MLP, its second
+layer runs over the spans, in the blocks the scoring takes. The projection, the
+MLPs and out_project split a product of at least 8 Mi multiply-adds over up to
+four threads, fewer when `TURBO_CPU_THREADS` says so. Only the LSTM recurrent
+step runs word by word, in one workspace per call. Flat decoding greedily
+removes all overlap; nested decoding permits containment but rejects crossing
+intervals and duplicate interval labels. Threshold comparison is strict
+`score > threshold`, matching the reference. Equal-score ordering is stable in
+start, width, then caller-label order.
 
 Hard limits precede expensive operations: 32 nonempty unique labels, 128 UTF-8
 bytes per label, 384 input tokens, 4096 bytes per token, encoder context length,
@@ -415,6 +424,8 @@ a single `--model` `bundle=` path
 across CPU, CUDA, Level Zero, Metal and Hailo when the package carries its
 sealed `encoder-bundle/` subdirectory
 ([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)).
+A Hailo takes a package whose encoder was compiled to a HEF, which so far
+is done for GLiNER packages only ([GLiNER encoders](hailo.md#gliner-encoders)).
 For accept-first GLiREL packages (`CC-BY-NC-SA-4.0`), the server checks the
 user's acceptance in the catalog or zoo home unless the operator accepts
 at startup or the caller accepts for that load
@@ -434,7 +445,7 @@ directories with a top-level `manifest.json`, which they do not have.
 | `device` | Required target: `cpu`, `cuda[:N]`, `levelzero[:N]`, `metal[:N]`, `hailo[:N]`, `select`, or a runtime device index. |
 | `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT` on CPU, CUDA, Level Zero and Metal; `PRECISION_FASTEST` (F16 linear projections with F32 sums) on CUDA and Level Zero for sealed packages carrying `encoder-bundle/`. Hailo takes `PRECISION_MODEL` (the HEF's I8) and refuses `PRECISION_EXACT` and `PRECISION_FASTEST`. CPU, Metal, and unsealed packages refuse `PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION`. |
 | `max_batch` | Rows one GLiNER run takes. `0` is one row, not the model's limit. GLiNER2 and GLiREL refuse a value over 1. `fixed_batch` is the frame the backend runs, not a second cap. |
-| `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports. `fixed_seq`, when set, lowers that sequence, and a `max_seq` over it is refused; give `max_seq` explicitly for such a package (see [Sessions and limits in the server](#sessions-and-limits-in-the-server)). |
+| `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports, which `fixed_seq` lowers when the artifact has one. A `max_seq` over it is refused (see [Sessions and limits in the server](#sessions-and-limits-in-the-server)). |
 | `sessions` | Required, at least 1. How many encoder sessions the package keeps. |
 
 When `encoder-bundle/` (or `encoder-seal.json`) is present:
@@ -470,17 +481,17 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 |---|---|---|---|---|
 | `cpu` | F32 | Host CPU | Host CPU | Host CPU |
 | `cuda` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | CUDA GPU | CUDA GPU (F32 or F16) | CUDA GPU (heads and threshold filter; interval decode on host) |
-| `levelzero` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
+| `levelzero` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Intel GPU (Level Zero) (heads and threshold filter; interval decode on host) |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
-| `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
+| `hailo` | I8 HEF | Hailo-8 or Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
 | `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
 
-The BiLSTM column is GLiNER's word-level layer. On `cuda`, GLiNER2's
-`count_lstm_v2` recurrent query generator and span heads also run on the
-CUDA GPU (`execution.parts` reports `cuda:N` for `encoder`, `recurrent` and
-`heads`), while on `levelzero`, `metal` and `hailo` GLiNER2's count layer
+The BiLSTM column is GLiNER's word-level layer. On `cuda` and `levelzero`,
+GLiNER2's `count_lstm_v2` recurrent query generator and span heads also run on
+that GPU (`execution.parts` reports `cuda:N` or `levelzero:N` for `encoder`,
+`recurrent` and `heads`), while on `metal` and `hailo` GLiNER2's count layer
 and heads stay on the host; a GLiNER2 run is one row. GLiREL's word BiLSTM
-and heads follow its own placement ([GLiREL relations](glirel-relations.md)),
+and heads also run on `cuda` and `levelzero` ([GLiREL relations](glirel-relations.md)),
 and a GLiREL run is also one row. An `npu` request is refused at load, so
 its BiLSTM and heads do not run.
 
@@ -515,9 +526,9 @@ cargo run --release -p turbo-kserve --features levelzero -- \
 cargo run --release -p turbo-kserve --features metal -- \
     --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=metal:0,sessions=1
 
-# Hailo-10H (requires a sealed Hailo HEF artifact in encoder-bundle/)
+# Hailo (requires a sealed HEF for the board's chip in encoder-bundle/)
 cargo run --release -p turbo-kserve --features hailo -- \
-    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=hailo:0,sessions=1,max_seq=128
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=hailo:0,sessions=1
 ```
 
 Send one `AnalyzeDocumentProgressive` request with `turbo:gliner` and inspect
@@ -644,10 +655,8 @@ a run, not the model's limit:
   longest sequence: the windows are packed to it, and it is the
   `context_limit` that `Capabilities` reports. 0 is that reported
   sequence. `fixed_seq`, when set, lowers the report to the smaller of
-  the package limit and `fixed_seq`. For such a package give `max_seq`
-  explicitly, at most `fixed_seq`: left at 0, the load can be refused
-  with `TURBO_E_UNSUPPORTED_OPTION` when the package's own sequence is
-  longer than `fixed_seq`.
+  the package limit and `fixed_seq`, so on a Hailo 0 packs the windows
+  to the HEF's frame.
 
 A `max_batch` over the model's `max_batch`, or a `max_seq` over the
 sequence the model reports, refuses the load with

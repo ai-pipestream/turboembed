@@ -154,6 +154,16 @@ impl HeadStep {
         matches!(self, HeadStep::Sentences | HeadStep::Coref)
     }
 
+    /// Whether the step's head reads the punctuation the tokens leave out
+    /// (`turbo_tagger::multi::HeadLayer::WITH_MARKS`): the heads trained on
+    /// a treebank's words.
+    pub(crate) const fn reads_marks(self) -> bool {
+        matches!(
+            self,
+            HeadStep::Pos | HeadStep::Xpos | HeadStep::Morphology | HeadStep::Lemmas | HeadStep::Dependencies
+        )
+    }
+
     /// The layer the step writes. The language-specific tag step writes
     /// the part-of-speech layer too, as its [`XPOS_INSTANCE`] instance.
     pub(crate) fn layer(self) -> &'static str {
@@ -421,6 +431,9 @@ pub(super) struct Plan {
     /// morphology, lemma and dependency steps then read its words and
     /// write the word-anchored layers (#4476).
     pub(super) words: bool,
+    /// The least score a default entity needs for the relation and the
+    /// coreference step.
+    pub(super) least_entity_score: f64,
 }
 
 fn ambiguous_output(a: &str, b: &str, layer: &str) -> Failure {
@@ -455,7 +468,9 @@ pub(super) fn plan(cx: Option<&EmbedContext>, step_names: &[&str], who: &str) ->
     }
     let has_rule_entities = step_names.iter().copied().any(super::rule_entities::is_rule_entities_step);
     let rule_entities = step_names.iter().find(|n| RULE_ENTITIES.contains(n));
-    if !has_rule_entities && let (true, Some(rule)) = (has(HeadStep::Entities), rule_entities) {
+    // Beside the country step the place names have an instance of their own.
+    let default_taken = !has_rule_entities && !super::region::has_countries(step_names);
+    if default_taken && let (true, Some(rule)) = (has(HeadStep::Entities), rule_entities) {
         return Err(ambiguous_output(rule, HeadStep::Entities.name(), Entities::ID));
     }
     let cx = cx.expect("embed context resolved");
@@ -463,7 +478,8 @@ pub(super) fn plan(cx: Option<&EmbedContext>, step_names: &[&str], who: &str) ->
     let entities = if has_rule_entities { super::rule_entities::TAGGER_ENTITIES_INSTANCE } else { "" };
     let spans =
         if has_rule_entities || has(HeadStep::Entities) || rule_entities.is_some() { SPANS_INSTANCE } else { "" };
-    Ok(Some(Plan { group, entities, spans, learned_sentences: has(HeadStep::Sentences), words: has(HeadStep::Words) }))
+    let (learned_sentences, words) = (has(HeadStep::Sentences), has(HeadStep::Words));
+    Ok(Some(Plan { group, entities, spans, learned_sentences, words, least_entity_score: 0.0 }))
 }
 
 /// Adds the head step `name` to `builder`, when it is one.

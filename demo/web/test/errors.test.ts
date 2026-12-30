@@ -36,6 +36,12 @@ test("a missing token, a server that is away and a slow call each read plainly",
   assert.equal(explain(refusal("", Code.Internal)).text, "The call failed (internal).");
 });
 
+test("a server whose sessions are all taken is busy, not away", () => {
+  const x = explain(refusal("TURBO_E_BUSY: all 2 sessions of the model are held", Code.Unavailable, { "turbo-code": "769" }));
+  assert.equal(x.text, "The server is busy with other calls. Try again in a moment.");
+  assert.equal(x.details, "unavailable, turbo-code 769: TURBO_E_BUSY: all 2 sessions of the model are held");
+});
+
 test("an error the page raised is its own message, with no details", () => {
   assert.deepEqual(explain(new Error("Enter at least one open-span label.")), { text: "Enter at least one open-span label.", details: "" });
 });
@@ -53,6 +59,26 @@ test("only a TURBO_E_ prefix is taken off a message", () => {
   assert.equal(unprefixed("TURBO_E_NOT_FOUND: no index demo"), "no index demo");
   assert.equal(unprefixed("note: TURBO_E_X: y"), "note: TURBO_E_X: y");
   assert.equal(unprefixed("TURBO_E_ bad: y"), "TURBO_E_ bad: y");
+});
+
+test("a TURBO_E_ prefix that names the request field is taken off with its field", () => {
+  const raw = "TURBO_E_INVALID_ARGUMENT field 19: chunk_budget.max_tokens 64 is over the 62 tokens one window of the model holds.";
+  assert.equal(unprefixed(raw), "chunk_budget.max_tokens 64 is over the 62 tokens one window of the model holds.");
+  assert.equal(unprefixed("TURBO_E_NOT_FOUND field 3: no index demo"), "no index demo");
+  // Anything else between the code and the colon stays, as do a field with no number and a code in lower case.
+  assert.equal(unprefixed("TURBO_E_X field: y"), "TURBO_E_X field: y");
+  assert.equal(unprefixed("TURBO_E_X field 1a: y"), "TURBO_E_X field 1a: y");
+  assert.equal(unprefixed("TURBO_E_X fields 1: y"), "TURBO_E_X fields 1: y");
+  assert.equal(unprefixed("TURBO_E_X field 1 more: y"), "TURBO_E_X field 1 more: y");
+  assert.equal(unprefixed("TURBO_E_x field 1: y"), "TURBO_E_x field 1: y");
+});
+
+test("a refusal whose message names its field reads as the server's sentence, with the protocol's words as details", () => {
+  const raw = "TURBO_E_INVALID_ARGUMENT field 19: chunk_budget.max_tokens 64 is over the 62 tokens one window of the model holds.";
+  const e = explain(refusal(raw, Code.InvalidArgument));
+  assert.equal(e.text, "Chunk_budget.max_tokens 64 is over the 62 tokens one window of the model holds.");
+  assert.ok(e.details.endsWith(`: ${raw}`), e.details);
+  assert.equal(declinedOver(refusal(raw, Code.InvalidArgument), "chunk_budget."), true);
 });
 
 test("a sentence starts with a capital, whatever the script, and ends once", () => {

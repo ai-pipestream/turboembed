@@ -42,7 +42,7 @@ const fn stream(m: Method) -> Method {
 }
 
 /// Every method the demo knows.
-pub const METHODS: [Method; 85] = [
+pub const METHODS: [Method; 90] = [
     read("/inference.GRPCInferenceService/ServerLive"),
     read("/inference.GRPCInferenceService/ServerReady"),
     read("/inference.GRPCInferenceService/ModelReady"),
@@ -126,6 +126,11 @@ pub const METHODS: [Method; 85] = [
     read("/turbo.vocabulary.v1.TurboVocabularyService/ListCorpusStatistics"),
     upload("/turbo.vocabulary.v1.TurboVocabularyService/TrainVoronoiCentroids"),
     read("/turbo.vocabulary.v1.TurboVocabularyService/ListVoronoiCentroids"),
+    write("/turbo.ontology.v1.TurboOntologyTrainerService/ConfigureOntologyEvidence"),
+    read("/turbo.ontology.v1.TurboOntologyTrainerService/GetVocabularyEvidenceStatus"),
+    write("/turbo.ontology.v1.TurboOntologyTrainerService/TrainOntology"),
+    read("/turbo.ontology.v1.TurboOntologyTrainerService/ListOntologyRevisions"),
+    read("/turbo.ontology.v1.TurboOntologyTrainerService/GetOntologyRevision"),
     upload("/turbo.search.v1.TurboSearchService/IndexDocuments"),
     upload("/turbo.sink.v1.TurboSinkService/StreamDocuments"),
 ];

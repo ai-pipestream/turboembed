@@ -116,18 +116,38 @@ type Tx = mpsc::Sender<Result<TrainStaticModelUpdate, Status>>;
 
 /// Where a training's steps go, and whether anyone still waits for them.
 pub(super) trait Watch {
-    fn step(&self, p: TrainStaticModelProgress);
+    fn step(&self, state: &State, p: TrainStaticModelProgress);
     fn gone(&self) -> bool;
 }
 
 impl Watch for Tx {
-    fn step(&self, p: TrainStaticModelProgress) {
-        let _ = self.blocking_send(Ok(update(p)));
+    fn step(&self, state: &State, p: TrainStaticModelProgress) {
+        send_progress(state, self, Ok(update(p)));
     }
 
     fn gone(&self) -> bool {
         self.is_closed()
     }
+}
+
+/// A slow client still gets each update in order. A full channel must
+/// not keep a blocking worker alive after the server starts to stop.
+pub(super) fn send_progress<T>(state: &State, tx: &mpsc::Sender<T>, value: T) {
+    let Err(mpsc::error::TrySendError::Full(value)) = tx.try_send(value) else { return };
+    let mut health = state.subscribe_health();
+    tokio::runtime::Handle::current().block_on(async {
+        let stopping = async {
+            while !state.is_stopping() {
+                if health.changed().await.is_err() {
+                    break;
+                }
+            }
+        };
+        tokio::select! {
+            _ = stopping => {},
+            _ = tx.send(value) => {},
+        }
+    });
 }
 
 /// A training adds at most [`MAX_TERMS`] learned terms.
@@ -288,14 +308,13 @@ pub(super) async fn start(
     let _ = tx.send(Ok(update(progress(TrainStage::Admitted)))).await;
     let staging = staging(&job.dir, &plan.name);
     tokio::spawn(async move {
-        let (t, s) = (tx.clone(), staging.clone());
+        let t = tx.clone();
         // A panic in the distillation is the stream's INTERNAL status, not
         // a stream that just ends.
-        let out = match tokio::task::spawn_blocking(move || run(&job, &plan, &s, &t)).await {
+        let out = match tokio::task::spawn_blocking(move || run(&job, &plan, &staging, &t)).await {
             Ok(out) => out,
             Err(e) => Err(plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the training's task failed: {e}")))),
         };
-        let _ = tokio::task::spawn_blocking(move || fs::remove_dir_all(staging)).await;
         // The slot is free once the staging is gone, before the last
         // message, so a client that has it can start the next training.
         drop(slot);
@@ -344,31 +363,38 @@ fn cpu(state: &State) -> Result<u32, Status> {
         .ok_or_else(|| runtime("the runtime lists no CPU"))
 }
 
-/// Distils, seals, moves and serves the model. The client going away is
-/// seen between steps: before the move, the training stops there.
+/// A blocking task can outlive the async task awaiting it during
+/// shutdown. Remove the staging files on the worker, also on unwind.
+struct Staging<'a>(&'a Path);
+
+impl Drop for Staging<'_> {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(self.0);
+    }
+}
+
+/// Distils, seals, moves and serves the model. Cancellation stops the
+/// next teacher batch, sealing or publication before it starts.
 pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Result<TrainedStaticModel, Status> {
-    let gone = || if tx.gone() { Err(runtime("the client cancelled the training")) } else { Ok(()) };
+    let _cleanup = Staging(staging);
+    let cancelled = || tx.gone() || job.state.is_stopping();
+    let check = || if cancelled() { Err(runtime("training cancelled")) } else { Ok(()) };
     let fail = |what: &'static str| move |e: String| runtime(format!("{what}: {e}"));
     let mut recipe =
         from_base::recipe(&plan.base, &plan.options, &staging.join("work")).map_err(fail("the static recipe"))?;
     let bundle = staging.join("bundle");
-    let observe = &mut |p| tx.step(step(p));
-    let staged = match plan.teacher_run {
-        TeacherRun::Loaded { require_accelerator } => distill::stage_with_teacher(
-            &recipe,
-            &plan.base,
-            &bundle,
-            &plan.terms,
-            observe,
-            plan.loaded_teacher.model.handle(),
-            require_accelerator,
-        ),
-        TeacherRun::Cpu => distill::stage_with(&recipe, &plan.base, &bundle, &plan.terms, observe),
-    }
-    .map_err(fail("distillation"))?;
-    gone()?;
+    let observe = &mut |p| tx.step(&job.state, step(p));
+    let teacher = match plan.teacher_run {
+        TeacherRun::Loaded { require_accelerator } => {
+            Some(distill::Teacher { model: plan.loaded_teacher.model.handle(), require_accelerator })
+        }
+        TeacherRun::Cpu => None,
+    };
+    let staged = distill::stage_cancellable(&recipe, &plan.base, &bundle, &plan.terms, observe, teacher, &cancelled)
+        .map_err(fail("distillation"))?;
+    check()?;
     distill::seal(&mut recipe, &bundle).map_err(fail("sealing"))?;
-    tx.step(progress(TrainStage::Sealed));
+    tx.step(&job.state, progress(TrainStage::Sealed));
     let config = ModelConfig {
         bundle: job.dir.join(&plan.name).to_string_lossy().into_owned(),
         name: Some(plan.name.clone()),
@@ -384,7 +410,7 @@ pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Res
     // removes a bundle that is loading.
     let model = {
         let _one = job.publishing.lock().unwrap_or_else(|e| e.into_inner());
-        gone()?;
+        check()?;
         if dest.exists() {
             return Err(plain(Failure::new(
                 TURBO_E_INVALID_STATE,
@@ -407,7 +433,7 @@ pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Res
         }
         published?
     };
-    tx.step(progress(TrainStage::Loaded));
+    tx.step(&job.state, progress(TrainStage::Loaded));
     Ok(TrainedStaticModel {
         model: Some(model),
         added_terms: staged.added,

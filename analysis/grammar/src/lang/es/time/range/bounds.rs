@@ -99,14 +99,22 @@ const NO_LESS_AFTER: &[Item] = &[
 ];
 #[rustfmt::skip]
 const LESS_AFTER: &[Item] = &[word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)];
-const NO_LESS_SINCE: &[Item] =
-    &[word("no"), Item::GluedDash, word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)];
+// Keep the joinings of a bare negated length when "desde" moves it.
+// The query negates "más de" outside the move, as for the spaced form.
+#[rustfmt::skip]
+const NO_LESS_SINCE: &[Item] = &[
+    word("no"), opt_separator(), Item::GluedDash, word("menos"), opt_separator(), Item::GluedDash, word("de"),
+    node(SHIFT_LENGTH), word("desde"), node(ADPOINT),
+];
 const MENOS_DE_ANTES: &[Item] =
     &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
 /// `no antes de los próximos 3 días`: from the stretch on, as the query
 /// negates `antes`; `no después de` runs until the stretch's end.
 const NO_ANTES_ART_COUNTED: &[Item] = &[word("no"), word("antes"), node(DE), node(ART), node(RANGE)];
 const NO_DESPUES_ART_COUNTED: &[Item] = &[word("no"), word("despues"), node(DE), node(ART), node(RANGE)];
+
+const NO_A_PARTIR: &[Item] = &[word("no"), word("a"), word("partir"), node(DE), node(ADPOINT)];
+const NO_MAS_TARDE_DE: &[Item] = &[word("no"), word("mas"), word("tarde"), node(DE), node(ADPOINT)];
 
 pub(super) static RULES: &[Rule] = &[
     rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], en::b_before),
@@ -168,7 +176,7 @@ pub(super) static RULES: &[Rule] = &[
     rr(
         "moded_more_since",
         MODED,
-        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
+        &[word("mas"), opt_separator(), Item::GluedDash, word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
         en::b_more_after,
     ),
     rr("moded_no_less_since", MODED, NO_LESS_SINCE, en::b_no_less_after),
@@ -205,6 +213,22 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_mas_tarde_que", MODED, &[word("mas"), word("tarde"), word("que"), node(ADPOINT)], en::b_after),
     rr("moded_desde", MODED, &[word("desde"), node(ADPOINT)], en::b_since),
     rr("moded_a_partir", MODED, &[word("a"), word("partir"), node(DE), node(ADPOINT)], en::b_since),
+    // The negated cues say in a document what the query reads in them.
+    rr("moded_no_desde", MODED, &[word("no"), word("desde"), node(ADPOINT)], en::b_negated_since),
+    rr("moded_no_a_partir", MODED, NO_A_PARTIR, en::b_negated_since),
+    rr("moded_no_hasta", MODED, &[word("no"), word("hasta"), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_mas_tarde_de", MODED, NO_MAS_TARDE_DE, en::b_negated_after),
+    rr("moded_no_posterior", MODED, &[word("no"), word("posterior"), node(DE), node(ADPOINT)], en::b_negated_after),
+    rr("moded_no_posterior_a", MODED, &[word("no"), word("posterior"), word("a"), node(ADPOINT)], en::b_negated_after),
+    rr(
+        "moded_no_posterior_al",
+        MODED,
+        &[word("no"), word("posterior"), word("al"), node(ADPOINT)],
+        en::b_negated_after,
+    ),
+    rr("moded_no_anterior", MODED, &[word("no"), word("anterior"), node(DE), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_anterior_a", MODED, &[word("no"), word("anterior"), word("a"), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_anterior_al", MODED, &[word("no"), word("anterior"), word("al"), node(ADPOINT)], en::b_negated_before),
     rr("moded_tan_pronto", MODED, &[word("tan"), word("pronto"), word("como"), node(ADPOINT)], en::b_since),
     rr(
         "moded_tan_temprano",

@@ -138,7 +138,7 @@ called "$t" "$env | test --locked --no-fail-fast -p turbo-tagger --features turb
 called "$t" "$env | test --locked --no-fail-fast -p turbo-sat --features turbo/cuda --test device"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-analysis-embed --features turbo/cuda --test heads_device --test sequence_device"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-postag --features turbo/cuda --test bilstm_device"
-called "$t" "$env | test --locked --no-fail-fast -p turbo-entity-linker --features turbo/cuda --test ontology_device --test concept_tagger"
+called "$t" "$env | test --locked --no-fail-fast -p turbo-entity-linker --features turbo/cuda --test ontology_device --test concept_tagger --test ontology_vocabulary_eval"
 not_called "$t" 'features levelzero'
 not_called "$t" 'turbo/levelzero'
 
@@ -153,12 +153,12 @@ called "$t" "${env}fastest | test --locked --no-fail-fast -p turbo --features le
 called "$t" "$env | test --locked --no-fail-fast -p turbo-kserve --features levelzero-onednn"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-schema-extract --features turbo/levelzero --test device"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-postag --features turbo/levelzero --test bilstm_device"
-called "$t" "$env | test --locked --no-fail-fast -p turbo-entity-linker --features turbo/levelzero --test ontology_device --test concept_tagger"
+called "$t" "$env | test --locked --no-fail-fast -p turbo-entity-linker --features turbo/levelzero --test ontology_device --test concept_tagger --test ontology_vocabulary_eval"
 not_called "$t" 'features cuda'
 not_called "$t" 'turbo/cuda'
 
 server='-p turbo-kserve --features cuda'
-last="require_cuda=1 require_levelzero= device=cuda precision= | test --locked --no-fail-fast -p turbo-entity-linker --features turbo/cuda --test ontology_device --test concept_tagger"
+last="require_cuda=1 require_levelzero= device=cuda precision= | test --locked --no-fail-fast -p turbo-entity-linker --features turbo/cuda --test ontology_device --test concept_tagger --test ontology_vocabulary_eval"
 
 # A failed command with the device to itself is a failure: it is not run
 # again, and the rest still run.

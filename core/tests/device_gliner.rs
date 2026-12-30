@@ -5,16 +5,16 @@
 
 use turbo::cpu::lstm as cpu_lstm;
 use turbo::device::Device;
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use turbo::device::gliner::Work;
 use turbo::device::gliner::{GlinerHead, GlinerWeights, LinearWeights, PromptWeights, SpanWeights};
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use turbo::head::sigmoid;
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use turbo::status::DEVICE_NOT_FOUND;
 use turbo::status::{INVALID_ARGUMENT, INVALID_SHAPE, UNSUPPORTED};
 
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 const PARITY_BOUND: f32 = 1e-4;
 
 struct Rng(u64);
@@ -46,7 +46,7 @@ impl OwnedLinear {
         LinearWeights { weight: &self.w, bias: &self.b, out_dim: self.out_dim, in_dim: self.in_dim }
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     fn apply_rows(&self, x: &[f32], rows: usize, relu: bool) -> Vec<f32> {
         let mut out = vec![0.0f32; rows * self.out_dim];
         for r in 0..rows {
@@ -168,7 +168,7 @@ impl Fixture {
         }
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     fn cpu_reference(
         &self,
         prompt_mlp: bool,
@@ -245,7 +245,7 @@ impl Fixture {
     }
 }
 
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 fn span_pairs(n_words: usize, max_width: usize) -> Vec<i32> {
     let mut out = Vec::new();
     for i in 0..n_words {
@@ -257,27 +257,29 @@ fn span_pairs(n_words: usize, max_width: usize) -> Vec<i32> {
     out
 }
 
-#[cfg(feature = "cuda")]
-fn cuda0_or_skip() -> Option<Device> {
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
+fn device_or_skip(dev: Device, backend: &str) -> Option<Device> {
     let fx = Fixture::make(8, 8, 12, 1);
-    match GlinerHead::new(Device::Cuda(0), &fx.weights(true, 0)) {
-        Ok(_) => Some(Device::Cuda(0)),
+    match GlinerHead::new(dev, &fx.weights(true, 0)) {
+        Ok(_) => Some(dev),
         Err(e) if e.code == DEVICE_NOT_FOUND => {
-            assert!(turbo_pins::device_skip_allowed("cuda"), "CUDA required: {}", e.message);
+            assert!(turbo_pins::device_skip_allowed(backend), "{backend} required: {}", e.message);
             None
         }
-        Err(e) => panic!("unexpected CUDA probe error: {e}"),
+        Err(e) => panic!("unexpected {backend} probe error: {e}"),
     }
 }
 
 #[test]
 fn unsupported_devices_and_invalid_weights_are_refused() {
     let mut fx = Fixture::make(12, 8, 16, 7);
-    for dev in [Device::Cpu, Device::LevelZero(0), Device::Metal(0)] {
+    for dev in [Device::Cpu, Device::Metal(0)] {
         assert_eq!(GlinerHead::new(dev, &fx.weights(true, 0)).err().unwrap().code, UNSUPPORTED);
     }
     #[cfg(not(feature = "cuda"))]
     assert_eq!(GlinerHead::new(Device::Cuda(0), &fx.weights(true, 0)).err().unwrap().code, UNSUPPORTED);
+    #[cfg(not(feature = "levelzero"))]
+    assert_eq!(GlinerHead::new(Device::LevelZero(0), &fx.weights(true, 0)).err().unwrap().code, UNSUPPORTED);
 
     fx.s0.w[3] = f32::NAN;
     assert_eq!(GlinerHead::new(Device::Cpu, &fx.weights(true, 0)).err().unwrap().code, INVALID_ARGUMENT);
@@ -287,10 +289,9 @@ fn unsupported_devices_and_invalid_weights_are_refused() {
     assert_eq!(GlinerHead::new(Device::Cpu, &odd).err().unwrap().code, INVALID_SHAPE);
 }
 
-#[cfg(feature = "cuda")]
-#[test]
-fn cuda_gliner_modes_edges_compaction_and_refusals_match_reference() {
-    let Some(dev) = cuda0_or_skip() else { return };
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
+fn check_gliner_modes_edges_compaction_and_refusals(dev: Device, missing: Device, backend: &str) {
+    let Some(dev) = device_or_skip(dev, backend) else { return };
     let mut work = Work::default();
     let mut worst_logit = 0.0f32;
     let mut worst_score = 0.0f32;
@@ -336,7 +337,7 @@ fn cuda_gliner_modes_edges_compaction_and_refusals_match_reference() {
 
     // Refusals: absent ordinal, bad shapes/spans/thresholds, and non-finite input states.
     let fx = Fixture::make(8, 8, 16, 42);
-    assert_eq!(GlinerHead::new(Device::Cuda(99), &fx.weights(true, 0)).err().unwrap().code, DEVICE_NOT_FOUND);
+    assert_eq!(GlinerHead::new(missing, &fx.weights(true, 0)).err().unwrap().code, DEVICE_NOT_FOUND);
     let head = GlinerHead::new(dev, &fx.weights(true, 0)).unwrap();
     let mut out_l = [0.0f32; 2];
     let mut out_s = [0.0f32; 2];
@@ -373,8 +374,20 @@ fn cuda_gliner_modes_edges_compaction_and_refusals_match_reference() {
 
 #[cfg(feature = "cuda")]
 #[test]
+fn cuda_gliner_modes_edges_compaction_and_refusals_match_reference() {
+    check_gliner_modes_edges_compaction_and_refusals(Device::Cuda(0), Device::Cuda(99), "cuda");
+}
+
+#[cfg(feature = "levelzero")]
+#[test]
+fn levelzero_gliner_modes_edges_compaction_and_refusals_match_reference() {
+    check_gliner_modes_edges_compaction_and_refusals(Device::LevelZero(0), Device::LevelZero(99), "levelzero");
+}
+
+#[cfg(feature = "cuda")]
+#[test]
 fn cuda_gliner_grid_stride_pair_tiles_match_cpu_across_all_warps() {
-    let Some(dev) = cuda0_or_skip() else { return };
+    let Some(dev) = device_or_skip(Device::Cuda(0), "cuda") else { return };
     let fx = Fixture::make(8, 8, 16, 701);
     let head = GlinerHead::new(dev, &fx.weights(true, 0)).unwrap();
     let (n_labels, n_words) = (2usize, 24usize);
@@ -415,7 +428,7 @@ fn cuda_gliner_grid_stride_pair_tiles_match_cpu_across_all_warps() {
 #[cfg(feature = "cuda")]
 #[test]
 fn cuda_gliner_rejects_dimension_overflows_with_invalid_shape() {
-    let Some(dev) = cuda0_or_skip() else { return };
+    let Some(dev) = device_or_skip(Device::Cuda(0), "cuda") else { return };
     let fx = Fixture::make(1, 8, 16, 709);
     let tok_head = GlinerHead::new(dev, &fx.weights(true, 2)).unwrap();
     let mut work = Work::default();

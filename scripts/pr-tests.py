@@ -31,6 +31,8 @@ import sys
 #                           read by analysis/tokenize/tests/wordbreak.rs
 #   analysis/hunspell/tests/snapshot-pairs.txt
 #                           read by the goldens-tool recipe tests
+#   analysis/coref/src/lexicon/first-names-en.txt
+#                           compiled into the place-name step of turbo-geo
 #   manual/                 embedded by the turbo-manual build script
 CROSS_CRATE_INPUTS = (
     ("server/proto/", ("turbo-client", "turbo-zoo-remote", "turbo-kserve-demo")),
@@ -52,6 +54,7 @@ CROSS_CRATE_INPUTS = (
     ("analysis/train-recipes/masc-references.txt", ("turbo-pins",)),
     ("analysis/normalize/tests/data/WordBreakTest-18.0.0.txt", ("turbo-tokenize",)),
     ("analysis/hunspell/tests/snapshot-pairs.txt", ("turbo-goldens-tool",)),
+    ("analysis/coref/src/lexicon/first-names-en.txt", ("turbo-geo",)),
     ("manual/", ("turbo-manual",)),
     ("manual/examples/", ("turbo-manual-examples",)),
 )
@@ -98,7 +101,7 @@ def select(paths, packages, root):
                  if path.startswith(prefix) for pkg in pkgs}
         selected.update(extra)
         if path in {"LICENSE", "NOTICE"} or path.startswith((
-                "examples/docling/clients/", "examples/docling/data/",
+                "examples/docling/clients/", "examples/docling/data/", "examples/manual/",
                 "server/", "demo/", "turbo-web/", "clients/python/", "docs/grpc-quickstart.md", ".github/actions/setup-buf/",
                 "scripts/package-proto-stubs.", "scripts/build-web.", "scripts/e2e-web.", "scripts/generate-web-stubs.")):
             lanes.add("proto")

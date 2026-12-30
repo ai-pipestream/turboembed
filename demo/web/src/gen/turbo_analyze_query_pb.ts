@@ -1061,4 +1061,3 @@ export enum QueryTermFormProto {
  */
 export const QueryTermFormProtoSchema: GenEnum<QueryTermFormProto> = /*@__PURE__*/
   enumDesc(file_turbo_analyze_query, 1);
-

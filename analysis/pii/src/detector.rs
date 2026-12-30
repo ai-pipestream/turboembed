@@ -8,7 +8,7 @@ use turbo_analysis_layers::{AllowScope, CustomKinds, Pii, PiiCandidates, PiiKind
 
 use crate::hits::{AllowDecision, Hits};
 use crate::lists::{AllowList, DenyList, ListError, Pattern};
-use crate::scan::{BUILTIN_VERSION, Extractor, Scanner};
+use crate::scan::{BUILTIN_VERSION, Extractor, Scanner, scan_last};
 use crate::window::WindowConfig;
 
 /// The detector id deny list hits name.
@@ -24,8 +24,8 @@ mod labels;
 pub enum Pack {
     /// Cards, IBANs and ABA routing numbers.
     Payment,
-    /// E-mail addresses, phone numbers and their extensions, and United
-    /// States street addresses.
+    /// E-mail addresses, phone numbers and their extensions, and street
+    /// addresses.
     Contact,
     /// IPv4, IPv6 and MAC addresses.
     Network,
@@ -164,7 +164,8 @@ impl Pack {
 /// candidates of all of them are ordered together, and ties keep the
 /// scanner order. By default, a candidate strictly nested inside a
 /// longer candidate is dropped; [`PiiDetector::keeping_nested`] keeps it
-/// for OpenNLP parity.
+/// for OpenNLP parity. A longer candidate that only the second pass over the
+/// text finds, such as a street in Danish, drops none of the first pass.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PiiDetector {
     pub(crate) scanners: Vec<Scanner>,
@@ -212,7 +213,10 @@ impl PiiDetector {
     }
 
     /// This detector, keeping mentions strictly nested inside a longer
-    /// mention as OpenNLP does.
+    /// mention as OpenNLP does. Without it one kind of nested mention is still
+    /// kept: a hit of the first rule pass, or a person's number, inside a card,
+    /// a passport number or a street that the second pass added
+    /// (`Kortnummer, CPR: 2105 070761-4285`).
     pub fn keeping_nested(mut self) -> PiiDetector {
         self.keep_nested = true;
         self
@@ -430,21 +434,35 @@ impl PiiDetector {
         assert!(out.kind.is_empty() && candidates.kind.is_empty(), "empty layers for a detection run");
         out.custom_kinds.clone_from(&self.custom_kinds);
         candidates.custom_kinds.clone_from(&self.custom_kinds);
-        let mut hits = Hits::default();
+        let mut hits = Hits::for_both_passes();
+        self.find(text, &self.custom_kinds, &mut hits);
+        self.resolve(text, hits, out, candidates);
+    }
+
+    /// Adds every candidate of the scanners and the deny lists to `hits`, and
+    /// settles their labels and the two passes ([`crate::hits`]). `kinds` holds
+    /// this detector's custom kinds.
+    pub(crate) fn find(&self, text: &str, kinds: &CustomKinds, hits: &mut Hits) {
+        let _words = crate::window::keep_long_words(text);
         for s in &self.scanners {
             hits.begin_detector(s.extractor().id(), s.version());
-            s.scan(text, &self.custom_kinds, &mut hits);
+            s.scan(text, kinds, hits);
         }
         if !self.deny_lists.is_empty() {
             hits.begin_detector(DENY_LIST_DETECTOR, BUILTIN_VERSION);
             for (i, d) in self.deny_lists.iter().enumerate() {
-                d.scan(text, i as u32, &mut hits);
+                d.scan(text, i as u32, hits);
             }
         }
-        hits.apply_label_policy(text, &self.window);
+        hits.apply_label_policy(0, text, &self.window);
         if let Some(min) = self.min_score {
             hits.apply_threshold(min);
         }
+        hits.settle_added();
+        scan_last(&self.scanners, text, &self.window, hits);
+    }
+
+    pub(crate) fn resolve(&self, text: &str, hits: Hits, out: &mut Pii, candidates: &mut PiiCandidates) {
         hits.resolve(
             self.keep_nested,
             |kind, start, end, normalized| self.allow_rule(kind, &text[start as usize..end as usize], normalized),

@@ -9,7 +9,7 @@
 
 use turbo_query::{DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
-use QueryComparisonOp::{Eq, Gt, Gte, Lt, Range};
+use QueryComparisonOp::{Gt, Gte, Lt, Range};
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -226,13 +226,6 @@ fn other_days_and_windows_keep_their_start() {
             one("3 hours from 5pm", Range, time("20:00:00"), time("21:00:00")),
             one("for 3 hours from today", Range, at("2026-07-14T00:00"), at("2026-07-14T03:00")),
             one("from today until friday", Range, at("2026-07-14T00:00"), at("2026-07-18T00:00")),
-            (
-                "3 hours from today to tomorrow",
-                vec![
-                    ("3 hours".to_owned(), Eq, None, None),
-                    ("from today to tomorrow".to_owned(), Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
-                ],
-            ),
             one("3 hours after tomorrow morning", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
             (
                 "hoy en 30 minutos",
@@ -243,4 +236,19 @@ fn other_days_and_windows_keep_their_start() {
             ),
         ],
     );
+}
+
+/// A day range after `from` would start at the move anchor (#4558),
+/// so the moved point (counted from now, as above) and tomorrow read
+/// on their own. Changed pin: this row once kept `from today to
+/// tomorrow` beside a bare `3 hours`.
+#[test]
+fn a_from_range_at_a_move_anchor_splits() {
+    let want = vec![
+        ("3 hours from today".to_owned(), Range, at("2026-07-14T18:20"), at("2026-07-14T19:20")),
+        ("tomorrow".to_owned(), Range, at("2026-07-15T00:00"), at("2026-07-16T00:00")),
+    ];
+    assert_eq!(rows(&analyzer("en"), "3 hours from today to tomorrow"), (want.clone(), String::new()));
+    // In the Spanish profile the English connector stays free text.
+    assert_eq!(rows(&analyzer("es"), "3 hours from today to tomorrow"), (want, "to".to_owned()));
 }

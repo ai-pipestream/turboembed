@@ -7,9 +7,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use turbo_zoo::{
-    Acceptances, Index, LicenceClass, Mirror, Policy, Sha256, Sha512, Sources, Transport, Url, UserId, Zoo,
-};
+use turbo_zoo::fetch::Mirror;
+use turbo_zoo::{Acceptances, Index, LicenceClass, Policy, Sha256, Sha512, Sources, Transport, Url, UserId, Zoo};
 
 const TEXT: &[u8] = b"hello hello hello\n";
 const OTHER: &[u8] = b"hello hello HELLO\n";

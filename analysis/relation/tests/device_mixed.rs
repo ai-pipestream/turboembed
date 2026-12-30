@@ -29,9 +29,13 @@ fn gliner2_specials() -> gliner2::prompt::Specials {
     gliner2::prompt::Specials { sep_struct: 30000, sep_text: 30001, p: 30002, r: 30003 }
 }
 
-fn cuda_linked() -> bool {
+fn linked(backend: &str) -> bool {
     let v = unsafe { std::ffi::CStr::from_ptr(turbo::turbo_version()) }.to_string_lossy();
-    v.split(' ').any(|w| w == "cuda")
+    v.split(' ').any(|w| w == backend)
+}
+
+fn cuda_linked() -> bool {
+    linked("cuda")
 }
 
 fn open_cuda_encoder() -> Option<DebertaEncoder> {
@@ -92,7 +96,11 @@ fn cpu_glirel_mixed_refusals_and_cpu_construction_hold() {
     let tok = turbo::sentencepiece::SentencePiece::parse(&spm()).unwrap();
 
     assert!(glirel::heads::Heads::load_on(&file, 32, (Device::Cpu, Precision::Fastest), Device::Cpu).is_err());
-    assert!(glirel::heads::Heads::load_on(&file, 32, (Device::Cpu, Precision::Model), Device::LevelZero(0)).is_err());
+    if !linked("levelzero") {
+        assert!(
+            glirel::heads::Heads::load_on(&file, 32, (Device::Cpu, Precision::Model), Device::LevelZero(0)).is_err()
+        );
+    }
     assert!(glirel::heads::Heads::load_on(&file, 32, (Device::Cpu, Precision::Model), Device::Metal(0)).is_err());
 
     if !cuda_linked() {

@@ -17,13 +17,25 @@ name: auto-queue
 # anything from the pull request. Its commits are fetched as git objects only,
 # to decide which verdicts and device runs still hold at the head.
 #
-# Queueing needs the TURBO_QUEUE_TOKEN secret, a token that may push to this
-# repository and edit its pull requests. GitHub starts no workflow for an event
-# made with a workflow's own token, so a pull request queued with GITHUB_TOKEN
-# would get no merge_group run and time out in the queue. Without the secret
-# every run reports what it would queue and queues nothing. The secret is
-# given to the queueing step alone, and the script uses it for the queueing
-# call alone.
+# Queueing needs TURBO_QUEUE_TOKEN, a token that may push to this repository
+# and edit its pull requests. GitHub starts no workflow for an event made with
+# a workflow's own token, so a pull request queued with GITHUB_TOKEN would get
+# no merge_group run and time out in the queue. Without the token every run
+# reports what it would queue and queues nothing. The token is given to the
+# queueing step alone, and the script uses it for the queueing call alone.
+#
+# The token belongs in the environment `merge-queue`, never in the repository's
+# own secrets: a workflow on any branch can read a repository secret, and an
+# environment that only `main` may use gives its secrets to no other branch.
+# The events below run on the default branch, so this job may use it. To set it
+# up, in this order:
+#   1. Settings, Environments, `merge-queue`. The first run of this workflow
+#      makes it, without a rule; create it if it is not there.
+#   2. Deployment branches and tags: "Selected branches and tags", with one
+#      branch rule, `main`.
+#   3. Environment secrets: TURBO_QUEUE_TOKEN, a fine-grained token for this
+#      repository alone, with read and write access to contents, merge queues
+#      and pull requests.
 on:
   workflow_run:
     workflows: [ci, approval-gate, Approval PR update]
@@ -60,6 +72,11 @@ jobs:
           github.event.workflow_run.head_sha || inputs.pr || 'sweep' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Holds the queue token for main alone (see above). The job deploys
+    # nothing, so it leaves no deployment record.
+    environment:
+      name: merge-queue
+      deployment: false
     steps:
       # Full history without file contents: the script reads which commits
       # are clean merges of main.

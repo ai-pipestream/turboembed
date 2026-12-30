@@ -28,12 +28,19 @@
 //! Gradle Wrapper and one version catalog (tree/java_build.rs). The light
 //! server build links only the crates it is listed with
 //! (tree/kserve_lite.rs). The lessons under manual/ render, and their
-//! links, live blocks and code excerpts hold (tree/manual.rs).
+//! links, live blocks and code excerpts hold (tree/manual.rs). Test builds
+//! carry no debug data unless one asks for it (tree/build_profile.rs). A CI
+//! step that fetches a tool ends by itself when its download stalls
+//! (tree/ci_tool_limits.rs).
 
+#[path = "tree/build_profile.rs"]
+mod build_profile;
 #[path = "tree/ci_base.rs"]
 mod ci_base;
 #[path = "tree/ci_shortcuts.rs"]
 mod ci_shortcuts;
+#[path = "tree/ci_tool_limits.rs"]
+mod ci_tool_limits;
 mod common;
 #[path = "tree/cut_reports.rs"]
 mod cut_reports;

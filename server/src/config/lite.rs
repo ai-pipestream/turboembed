@@ -4,7 +4,14 @@
 //! error at start, never a silent one.
 
 /// The full-only flags outside the `--sink-` and `--pii-` families.
-const FLAGS: [&str; 3] = ["--search-snapshot-sync", "--training-dir", "--vocabulary-dir"];
+const FLAGS: [&str; 6] = [
+    "--exchange-rates",
+    "--ontology-trainer-dir",
+    "--ontology-trainer-sink",
+    "--search-snapshot-sync",
+    "--training-dir",
+    "--vocabulary-dir",
+];
 
 /// Every known flag the light build accepts, each with an effect there.
 /// With the refused ones it covers `KNOWN_FLAGS` exactly, so a new flag
@@ -43,7 +50,10 @@ const KEPT_FLAGS: [&str; 29] = [
 ];
 
 /// The variables of the full-only flags.
-const VARIABLES: [&str; 31] = [
+const VARIABLES: [&str; 34] = [
+    "TURBO_KSERVE_EXCHANGE_RATES",
+    "TURBO_KSERVE_ONTOLOGY_TRAINER_DIR",
+    "TURBO_KSERVE_ONTOLOGY_TRAINER_SINK",
     "TURBO_KSERVE_PII_AUDIT_ENDPOINT",
     "TURBO_KSERVE_PII_AUDIT_TIMEOUT_MS",
     "TURBO_KSERVE_PII_ENCRYPTION_KEYS",
@@ -84,7 +94,8 @@ pub(crate) fn refusal(name: &str) -> String {
 
 /// Whether `flag` belongs to a service the light build does not serve:
 /// the sink, the PII release and redaction policies, the workbench,
-/// search snapshots, the vocabulary store and training.
+/// search snapshots, the vocabulary store, exchange rates, training and
+/// the ontology trainer.
 /// `--pii-output-allow` stays: it governs what ProjectChunks may answer.
 fn full_only(flag: &str) -> bool {
     let family = flag.starts_with("--sink-")
@@ -151,7 +162,7 @@ mod tests {
         }
         // The sink's ten, the release's eight, the workbench's nine,
         // --pii-policy and FLAGS.
-        assert_eq!(refused, 31);
+        assert_eq!(refused, 34);
     }
 
     /// The flags a known name is not refused for are the kept list, in

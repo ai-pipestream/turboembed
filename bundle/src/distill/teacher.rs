@@ -3,7 +3,7 @@ use std::path::Path;
 
 use turbo::{turbo_model, turbo_model_info};
 
-use super::{Progress, Recipe, Result, Staged, api, stage_impl};
+use super::{Progress, Recipe, Result, Staged, Teacher, stage_cancellable};
 
 /// Stage using the already loaded teacher, without re-opening its weights.
 /// When an accelerator is required, every teacher batch must report an
@@ -17,7 +17,8 @@ pub fn stage_with_teacher(
     teacher: &turbo_model,
     require_accelerator: Option<u32>,
 ) -> Result<Staged> {
-    stage_impl(recipe, base_dir, bundle, terms, observe, Some(api::ModelRef::new(teacher, require_accelerator)))
+    let loaded = Teacher { model: teacher, require_accelerator };
+    stage_cancellable(recipe, base_dir, bundle, terms, observe, Some(loaded), &|| false)
 }
 
 pub(super) fn verify_manifest(info: &turbo_model_info, expected: &str) -> Result<()> {

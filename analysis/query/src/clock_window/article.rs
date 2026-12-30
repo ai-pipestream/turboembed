@@ -139,3 +139,36 @@ pub(crate) fn approximate_after_day(text: &str, starts: &[u32], ends: &[u32], tr
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 1..i + 2)
         && cached_day_phrase_at(text, starts, ends, triggers, i - 2)
 }
+
+/// A day of the month in figures with a masculine ordinal ending, as the
+/// grammar reads it: `1º`, `1o`, `1er`, `1ro`, `2do`, `15º`.
+pub(super) fn ordinal_day(token: &str) -> bool {
+    let digits = token.bytes().take_while(u8::is_ascii_digit).count();
+    let ending: String = token[digits..].chars().flat_map(char::to_lowercase).collect();
+    plain_day(&token[..digits]) && matches!(ending.as_str(), "º" | "o" | "er" | "ro" | "do" | "to" | "mo" | "vo" | "no")
+}
+
+/// Whether the words from token `i` name the month, week or year of the day
+/// before them: `de mayo`, `del próximo mes`, `de la semana`, `de 2025`.
+pub(super) fn period_of_day(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let names = |k: usize| {
+        let token = token_at(text, starts, ends, k);
+        ["mes", "semana", "año"].iter().any(|w| crate::spanish_clock::folded_word_eq(token, w))
+            || with_lowercase(token, |w| crate::lang_model::is_es_month(w, false))
+            || token.len() == 4 && token.bytes().all(|b| b.is_ascii_digit())
+    };
+    (token_is(text, starts, ends, i, "de") || token_is(text, starts, ends, i, "del"))
+        && (i + 1..starts.len().min(i + 5))
+            .take_while(|&k| !["en", "a", "y", "con"].iter().any(|w| token_is(text, starts, ends, k, w)))
+            .any(names)
+}
+
+/// A day of the month in one or two digits (`15`, `01`), `primero` or
+/// `una`.
+pub(super) fn plain_day(token: &str) -> bool {
+    token.eq_ignore_ascii_case("primero")
+        || token.eq_ignore_ascii_case("una")
+        || token.len() <= 2
+            && token.bytes().all(|b| b.is_ascii_digit())
+            && token.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d))
+}

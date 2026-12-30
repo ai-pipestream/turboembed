@@ -1,13 +1,12 @@
-use turbo_zoo::{Format, Index, Kind, LicenceClass};
+use turbo_zoo::{Format, Index, Kind, LicenceClass, Policy};
 
 #[test]
-fn the_masc_aspect_head_is_pinned_experimental_and_local_only() {
+fn the_masc_aspect_head_is_pinned_and_experimental() {
     let index = Index::builtin();
     let artifact = index.get("turbo-en-masc-3.0.0-aspect-sentiment-1").unwrap();
     assert_eq!(artifact.kind, Kind::Model);
     assert_eq!(artifact.format, Format::Zip);
-    assert_eq!(artifact.class, LicenceClass::LocalOnly);
-    assert_eq!(artifact.trained_on.len(), 3);
+    assert_eq!(artifact.trained_on.len(), 2);
     assert!(artifact.attribution.as_ref().unwrap().contains("not the default extractor"));
     assert_eq!(artifact.files.len(), 1);
     let file = &artifact.files[0];
@@ -17,7 +16,7 @@ fn the_masc_aspect_head_is_pinned_experimental_and_local_only() {
 }
 
 #[test]
-fn modernbert_sentiment_heads_are_permissive_and_legacy_heads_are_local_only() {
+fn modernbert_sentiment_heads_are_pinned_and_permissive() {
     let index = Index::builtin();
     for (id, expected_size, expected_sha256) in [
         (
@@ -53,16 +52,39 @@ fn modernbert_sentiment_heads_are_permissive_and_legacy_heads_are_local_only() {
         assert_eq!(file.sha256.to_string(), expected_sha256, "{id}");
         assert!(file.url.to_string().contains("/models-sentiment-1732-1/"), "{id}");
     }
+}
 
-    for legacy_id in [
-        "turbo-en-goemotions-minilm-l6-v2-head-1",
-        "turbo-en-goemotions-bge-small-en-v1.5-head-1",
-        "turbo-en-civil-comments-minilm-l6-v2-head-1",
-        "turbo-en-civil-comments-minilm-l6-v2-context-head-1",
-        "turbo-en-civil-comments-bge-small-en-v1.5-head-1",
-        "turbo-en-civil-comments-bge-small-en-v1.5-context-head-1",
+/// The seven heads made over `all-MiniLM-L6-v2` and `bge-small-en-v1.5` are
+/// permissive by the maintainer's decision (docs/licences.md, "Heads made
+/// over MiniLM and BGE"): nothing to accept, and the attribution a user
+/// reads names what those encoders were trained on. The decision covers
+/// the heads, not the encoders or anything else trained on MS MARCO.
+#[test]
+fn heads_over_minilm_and_bge_are_permissive_and_name_their_encoders_training_data() {
+    let index = Index::builtin();
+    let shippable: Vec<&str> = index.shippable().map(|a| a.id.as_str()).collect();
+    for (id, encoder) in [
+        ("turbo-en-masc-3.0.0-aspect-sentiment-1", "sentence-transformers/all-MiniLM-L6-v2"),
+        ("turbo-en-goemotions-minilm-l6-v2-head-1", "sentence-transformers/all-MiniLM-L6-v2"),
+        ("turbo-en-civil-comments-minilm-l6-v2-head-1", "sentence-transformers/all-MiniLM-L6-v2"),
+        ("turbo-en-civil-comments-minilm-l6-v2-context-head-1", "sentence-transformers/all-MiniLM-L6-v2"),
+        ("turbo-en-goemotions-bge-small-en-v1.5-head-1", "BAAI/bge-small-en-v1.5"),
+        ("turbo-en-civil-comments-bge-small-en-v1.5-head-1", "BAAI/bge-small-en-v1.5"),
+        ("turbo-en-civil-comments-bge-small-en-v1.5-context-head-1", "BAAI/bge-small-en-v1.5"),
     ] {
-        let artifact = index.get(legacy_id).unwrap();
-        assert_eq!(artifact.class, LicenceClass::LocalOnly, "{legacy_id}");
+        let artifact = index.get(id).unwrap();
+        assert_eq!(artifact.class, LicenceClass::Permissive, "{id}");
+        assert!(artifact.licences_to_accept(Policy::default()).is_empty(), "{id}");
+        assert!(shippable.contains(&id), "{id}");
+        assert_eq!(artifact.trained_on[1].name, encoder, "{id}");
+        let shown = artifact.attribution.as_ref().unwrap();
+        assert!(shown.contains("MS MARCO, whose terms allow non-commercial research use only"), "{id}: {shown}");
+        let reddit = shown.contains("PolyAI's Reddit conversational pairs, whose text terms are unconfirmed");
+        assert_eq!(reddit, encoder.contains("MiniLM"), "{id}: {shown}");
+    }
+    for id in ["baai-bge-small-en-v1.5", "cross-encoder-ms-marco-minilm-l6-v2"] {
+        let artifact = index.get(id).unwrap();
+        assert_eq!(artifact.class, LicenceClass::LocalOnly, "{id}");
+        assert_eq!(artifact.licences_to_accept(Policy::default()).len(), 1, "{id}");
     }
 }

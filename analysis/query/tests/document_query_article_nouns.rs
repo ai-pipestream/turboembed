@@ -143,6 +143,11 @@ fn the_before_a_number_and_any_unit_keeps_the_quantity() {
         ("before the 2000\u{b0} mark", "2000", "2000\u{b0}"),
         ("before the 2000 degrees mark", "2000", "2000 degrees"),
         ("before the 2000 celsius mark", "2000", "2000 celsius"),
+        // Codes the money reader knows and the unit grammar does not list.
+        ("before the 2000 sek limit", "2000", "2000 sek"),
+        ("after the 1500 XCD fee", "1500", "1500 XCD"),
+        ("before the 2000 XAU cap", "2000", "2000 XAU"),
+        ("after the 2000 LVL bond", "2000", "2000 LVL"),
     ];
     let plain: Vec<[(&str, Relation); 1]> = rows.iter().map(|&(_, number, _)| [(number, Plain)]).collect();
     let readings: Vec<Row<'_>> =
@@ -166,11 +171,46 @@ fn the_before_a_number_and_a_time_unit_reads_a_length() {
         // The units the unit grammar does not list are lengths as well
         // (#4959).
         ("before the 2000 mins mark", &[("2000 mins", Plain)], &[("before the 2000 mins", Lt)]),
-        ("since the 1500 secs", &[("1500 secs", Plain)], &[("since the 1500 secs", Gte)]),
-        ("after the 1500 nights", &[("1500 nights", Plain)], &[("after the 1500 nights", Gt)]),
         ("after the 1500 hrs", &[("1500 hrs", Plain)], &[("after the 1500 hrs", Gt)]),
         ("since the 2000 fortnight", &[("2000 fortnight", Plain)], &[("since the 2000 fortnight", Gte)]),
-        ("before the 2000 weekend", &[("2000 weekend", Plain)], &[("before the 2000 weekend", Lt)]),
+        // Time units the time lexicon spells and the unit grammar does not.
+        ("before the 2000 mins", &[("2000 mins", Plain)], &[("before the 2000 mins", Lt)]),
+        ("since the 1500 secs", &[("1500 secs", Plain)], &[("since the 1500 secs", Gte)]),
+        ("before the 2000 hrs", &[("2000 hrs", Plain)], &[("before the 2000 hrs", Lt)]),
+        ("after the 1500 wks", &[("1500 wks", Plain)], &[("after the 1500 wks", Gt)]),
+        ("after the 1500 nights", &[("1500 nights", Plain)], &[("after the 1500 nights", Gt)]),
+        ("after the 1500 weekdays", &[("1500 weekdays", Plain)], &[("after the 1500 weekdays", Gt)]),
+        ("after the 2000 weekends", &[("2000 weekends", Plain)], &[("after the 2000 weekends", Gt)]),
+        ("before the 1500 quarters", &[("1500 quarters", Plain)], &[("before the 1500 quarters", Lt)]),
+        ("before the 1500 decades", &[("1500 decades", Plain)], &[("before the 1500 decades", Lt)]),
+    ]);
+}
+
+/// One weekend or quarter, or capitals with another common sense, after a
+/// year or a date is no unit: the date keeps its bound on both paths.
+#[test]
+fn the_before_a_date_and_a_noun_keeps_its_bound() {
+    use QueryComparisonOp::{Gte, Lt};
+    use Relation::{After, Before};
+    check(&[
+        ("after the 2016 quarter results", &[("after the 2016", After)], &[("after the 2016", Gte)]),
+        (
+            "before the 2000 weekend",
+            &[("before the 2000", Before), ("weekend", Relation::None)],
+            &[("before the 2000", Lt), ("weekend", QueryComparisonOp::Range)],
+        ),
+        (
+            "tickets before the 2025 weekend sale",
+            &[("before the 2025", Before), ("weekend", Relation::None)],
+            &[("before the 2025", Lt), ("weekend", QueryComparisonOp::Range)],
+        ),
+        ("after the 7/4 weekend", &[("after the 7/4", After), ("weekend", Relation::None)], &[("after the 7/4", Gte)]),
+        // Three capitals that are a word or a short form before they are a code.
+        ("since the 2020 TOP 10 list", &[("since the 2020", Relation::Since)], &[("since the 2020", Gte)]),
+        ("after the 2021 STD report", &[("after the 2021", After)], &[("after the 2021", Gte)]),
+        ("after the 2020 SIT exam", &[("after the 2020", After)], &[("after the 2020", Gte)]),
+        ("after the 2020 XTS paper", &[("after the 2020", After)], &[("after the 2020", Gte)]),
+        ("after the 2020 ron award", &[("after the 2020", After)], &[("after the 2020", Gte)]),
     ]);
 }
 

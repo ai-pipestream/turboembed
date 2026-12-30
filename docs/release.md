@@ -90,7 +90,7 @@ protos by the `proto` CI job. Its pins are exact, in
 `@connectrpc/connect` and `@connectrpc/connect-web` 2.2.0. The page
 itself is bundled into `demo/static/app.js` by `scripts/build-web.sh`
 with TypeScript 7.0.2 and esbuild 0.28.2, pinned the same way and
-checked by the same job. Playwright 1.63.0, pinned beside them, is a
+checked by the same job. Playwright 1.66.1, pinned beside them, is a
 development dependency of the page's browser run only
 (`scripts/e2e-web.sh`); nothing built or released links it.
 
@@ -460,8 +460,9 @@ does not change the container listener or require a health override.
 The image's health check runs `turbo-kserve health`, one
 `grpc.health.v1.Health/Check` against `TURBO_KSERVE_LISTEN`: healthy once
 every bundle is loaded, unhealthy while loading (after a 120 second
-start period) and while draining. Kubernetes asks the same service
-itself (adjust these ports when changing the listener):
+start period), while draining, and while a model's device does not answer
+([kserve.md](kserve.md), A model that is down). Kubernetes asks the same
+service itself (adjust these ports when changing the listener):
 
 ```yaml
 startupProbe:
@@ -482,6 +483,13 @@ listener answers. The readiness probe turns false when the server
 drains on SIGTERM, so
 the endpoint leaves the service before the requests in flight finish;
 `terminationGracePeriodSeconds` should cover the longest request.
+On a device that has stopped answering, the process ends only once the
+forward pass there has failed, and that pass can be the server's own,
+with no request open.
+The readiness probe is also false while a model is down, and true again
+once the model's device answers. These probes restart nothing for that:
+a server whose device does not come back stays out of the service until
+somebody looks at it, so alert on a readiness that stays false.
 
 Each build in `release.yml` runs its image with
 `testdata/tiny-bert-bundle` mounted and waits for it to turn healthy;

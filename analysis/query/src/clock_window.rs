@@ -19,7 +19,7 @@ mod iso_date;
 mod less_head;
 mod quarter;
 mod spelled_hour;
-mod tail;
+pub(crate) mod tail;
 mod year_pair;
 
 use crate::lang_model::{
@@ -37,7 +37,10 @@ pub(crate) use iso_date::{include_iso_year, splits_iso_list};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use quarter::{lone_t_quarter, quarter_opens, quarter_token};
 pub(crate) use spelled_hour::above_twelve;
-pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
+pub(crate) use tail::{
+    extend_clock_tail, finish_head, include_word_before_day_range, include_word_before_length, joined_bound,
+    slash_day_trigger,
+};
 pub(crate) use year_pair::spanish_year;
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
@@ -170,7 +173,7 @@ fn is_es_duration_unit(lower: &str) -> bool {
 }
 
 /// A weekday a moved day anchors to: `a partir del lunes`.
-fn is_es_weekday(lower: &str) -> bool {
+pub(crate) fn is_es_weekday(lower: &str) -> bool {
     matches!(
         compose_es_accents(lower).as_ref(),
         "domingo" | "jueves" | "lunes" | "martes" | "miércoles" | "miercoles" | "sábado" | "sabado" | "viernes"
@@ -396,6 +399,11 @@ pub(crate) fn spelled_day_after_clock(
     if day < 3 || !(is(day - 1, "del") || is(day - 1, "de")) {
         return false;
     }
+    // An ordinal in figures counts other things too (`del 2º piso`, `del 2º
+    // de bachillerato`): it is a day at the end of the text or before the
+    // month, week or year that holds it.
+    let ordinal = article::ordinal_day(token_at(text, starts, ends, day))
+        && (day + 1 == starts.len() || article::period_of_day(text, starts, ends, day + 1));
     // The tokenizer splits `6:30` into the hour and minute.
     let last = day - 2;
     let colon = &text[ends[last - 1] as usize..starts[last] as usize] == ":";
@@ -405,8 +413,8 @@ pub(crate) fn spelled_day_after_clock(
         || !(token_has_digit(text, starts, ends, hour) || token_is_spelled_hour(text, starts, ends, hour))
         || !horizontal_gaps(text, starts, ends, hour - 1..hour)
         || !(with_lowercase(token_at(text, starts, ends, day), is_es_day_number)
-            || is(day, "primero")
-            || is(day, "una"))
+            || article::plain_day(token_at(text, starts, ends, day))
+            || ordinal)
     {
         return false;
     }
@@ -544,9 +552,27 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
 #[path = "clock_window/tests.rs"]
 mod tests;
 
+/// The last token omits the period in `p. m.` and the closing parenthesis
+/// in `Monday (August 10)`. Give the grammar the same punctuation it sees
+/// in the document, leaving a parenthesis around the whole query outside.
+pub(crate) fn closing_punctuation(text: &str, lo: usize, hi: usize, spanish: bool) -> usize {
+    let tail = &text[hi..];
+    if tail.starts_with('.') && meridiem_ends_at(text, hi) {
+        return hi + 1;
+    }
+    if !spanish
+        && let Some(rest) = tail.trim_start_matches([' ', '\t']).strip_prefix(')')
+        && let Some((_, inside)) = text[lo..hi].rsplit_once('(')
+        && !inside.contains(')')
+    {
+        return text.len() - rest.len();
+    }
+    hi
+}
+
 /// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
 /// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
-pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
+fn meridiem_ends_at(text: &str, at: usize) -> bool {
     let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
     head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
 }

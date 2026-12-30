@@ -6,6 +6,7 @@ mod duration_value;
 
 use bounds::{BoundaryKind, anchors_nothing, apply_boundary, duration_suffix, names_bare_unit};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
+pub(crate) use duration_value::is_article_word;
 use turbo_analysis::Span;
 use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeGrain, TimeKind};
 
@@ -59,11 +60,12 @@ pub(crate) fn enrich_temporal(
         return Some((span, value_span, op, t));
     }
     let (span, op, t) = negate_temporal(src, toks, span, op, t, dutch);
+    let (span, op, t) = crate::temporal_negation::include_the_length(src, toks, span, op, t);
     Some((span, value_span, op, t))
 }
 
-/// Strip the anchor and the comparator head from a resolved shift.
-/// Only bounded shifts reach here, so bare durations retain their own spans.
+/// Strip the anchor and comparator head from a resolved shift (`right now` drops three tail words, `now` two);
+/// only bounded shifts reach here, so bare durations keep their own spans.
 fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let first = toks.partition_point(|t| t.end <= span.start);
     let end = toks.partition_point(|t| t.end <= span.end);
@@ -72,12 +74,14 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let word = |token: &Span| &src[token.start.max(span.start) as usize..token.end as usize];
     let (comparison, tail) = match words {
         [head, rest @ ..] if with_lowercase(word(head), crate::move_head::is_move_word) => (rest, 0),
+        [.., before_last, last] if with_lowercase(word(last), |w| w == "now") => {
+            (words, if with_lowercase(word(before_last), |w| w == "right") { 3 } else { 2 })
+        }
         [.., last] => (
             words,
             with_lowercase(word(last), |w| match w {
                 "ago" | "later" => Some(1),
                 _ if is_despues(w) => Some(1),
-                "now" => Some(2),
                 "ahora" => Some(4),
                 _ => None,
             })?,
@@ -184,7 +188,7 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
     if cue.eq_ignore_ascii_case("niet") {
         return crate::temporal_negation::dutch_gap(gap, phrase, separator_before_gap);
     }
-    if gap == "-" {
+    if comparison_dash_gap(gap) {
         if separator_before_gap {
             return false;
         }
@@ -193,11 +197,12 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
             .split(|c: char| !c.is_alphabetic() && !turbo_unicode::category::general_category(c).is_mark())
             .next()
             .unwrap_or_default();
-        return is_negatable_relation(word);
-    }
-    if comparison_dash_gap(gap) {
-        let head = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-        return !separator_before_gap && turbo_grammar::time::negated_less(cue, head);
+        return if gap == "-" {
+            is_negatable_relation(word)
+        } else {
+            turbo_grammar::time::negated_less(cue, word)
+                || (cue.eq_ignore_ascii_case("no") && with_lowercase(word, crate::move_head::is_mas))
+        };
     }
     gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }
@@ -543,6 +548,12 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
             | ("o", "posterior")
             | ("o" | "y", "después" | "despues" | "despue\u{0301}s") => Some(BoundaryKind::Since),
             ("or", "earlier") if matches!(time, TimeKind::Time | TimeKind::DateTime) => Some(BoundaryKind::Until),
+            // A range the grammar read whole takes the upper bound here.
+            ("or" | "and", "earlier" | "before") | ("o", "anterior" | "antes") | ("of", "eerder")
+                if time == TimeKind::DateRange =>
+            {
+                Some(BoundaryKind::Until)
+            }
             _ => None,
         })
     })?;

@@ -174,7 +174,11 @@ fn assemble_cmd(mut a: Args) -> Result<()> {
     let url_prefix = a.value("--url-prefix")?;
     let origin = a.value("--origin")?;
     let zoo_out = a.value("--zoo-out")?.map(PathBuf::from);
+    let card_out = a.value("--card-out")?.map(PathBuf::from);
     a.done()?;
+    if card_out.is_some() && zoo_id.is_none() {
+        return Err(Error("--zoo-id is required when --card-out is given".into()));
+    }
     let zoo_req = match zoo_id {
         Some(id) => {
             let terms =
@@ -219,6 +223,10 @@ fn assemble_cmd(mut a: Args) -> Result<()> {
             std::fs::write(&p, format!("{json}\n")).map_err(|e| Error(format!("{}: {e}", p.display())))?;
         } else {
             println!("{json}");
+        }
+        if let Some(p) = card_out {
+            let (_, card_md) = turbo_trainer_recipes::assemble_zoo::zoo_hugging_face_card(&assembled, &entry);
+            std::fs::write(&p, card_md).map_err(|e| Error(format!("{}: {e}", p.display())))?;
         }
     }
     Ok(())

@@ -39,7 +39,9 @@ variables are unset.
 On same-repository PRs, `TURBO_CI_PR_GATE` selects runners for `changes`,
 `shortcuts` and `check`. Use a separate pool for `TURBO_CI_PR` so test,
 fuzz and feature builds leave room for these short jobs. Each unset
-variable picks hosted Ubuntu. Fork PRs stay hosted. See the
+variable picks hosted Ubuntu. Fork PRs stay hosted. `TURBO_CI_POOL`, when
+set, names one shared pool that comes before all of these variables, so
+any free runner takes the next job. See the
 [runner setup](../.github/runner/README.md) for pool labels and the extra
 tools needed to self-host `proto` and `backends-linux`.
 

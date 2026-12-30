@@ -64,6 +64,9 @@ enum LayerErrorKind
   LAYER_ERROR_KIND_SOURCE = 14;
   LAYER_ERROR_KIND_LIMIT = 15;
   LAYER_ERROR_KIND_BUSY = 16;
+  // The step needs something the server was started without, such as the
+  // exchange rates of turbo-numeric:converted-money. TURBO_E_INVALID_STATE.
+  LAYER_ERROR_KIND_UNCONFIGURED = 17;
 }
 
 // A sanitized layer error: the kind, the turbo status a client routes
@@ -77,8 +80,8 @@ message LayerError
   int32 turbo_code = 2;
   // The layer instance the error names, when it names one.
   optional LayerInstanceRef layer = 3;
-  // The annotator's registered name, for ANNOTATOR, PANIC, LIMIT and
-  // BUSY.
+  // The annotator's registered name, for ANNOTATOR, PANIC, LIMIT, BUSY
+  // and UNCONFIGURED.
   string annotator = 4;
 }
 
@@ -754,6 +757,11 @@ message EntityAnnotation
   repeated EntityVote votes = 7;
   optional string iri = 8;
   optional string scheme = 9;
+  // The ISO 3166-1 alpha-2 code of the country an entity of
+  // turbo-geo:countries names: that of a country ("Australia"), a region
+  // ("Queensland") or a nationality word ("Australian"). Unset for a city,
+  // whose country is in the turbo:locations layer.
+  optional string country_code = 10;
 }
 
 message RelationAnnotation
@@ -851,6 +859,76 @@ message OrdinalAnnotation
   int64 offset = 2;
 }
 
+// What decided the currency of an amount with a sign of several currencies
+// ($50, 50 dollars), the strongest evidence first. The numbers are not in
+// this order.
+enum CurrencySource
+{
+  CURRENCY_SOURCE_UNSPECIFIED = 0;
+  // The amount says it: US$50, 50 AUD, 50 euros.
+  CURRENCY_SOURCE_WRITTEN = 1;
+  // The home country in the request.
+  CURRENCY_SOURCE_GIVEN = 3;
+  // The currency is written elsewhere in the document, and the countries it
+  // names agree: A$50 once and $20 behind it, in a text that names Australia
+  // in two sentences and shows no other country with a dollar.
+  CURRENCY_SOURCE_DOCUMENT = 2;
+  // The place in the dateline of the text. A guess: it is where a story was
+  // filed, and not whose money the story counts in.
+  CURRENCY_SOURCE_DATELINE = 4;
+  // The countries the text names. A guess, and a weaker one: a text names
+  // countries it is not from.
+  CURRENCY_SOURCE_VOTE = 5;
+  // None of these. The currency of $50 is not known. The field has USD, as
+  // turbo-numeric:money reads $, and a view must not show it as US dollars.
+  CURRENCY_SOURCE_DEFAULT = 6;
+}
+
+// Why nothing decides the currency of an amount (CURRENCY_SOURCE_DEFAULT).
+// Each such amount has one. Where more than one is true, what the amount itself
+// shows goes before what the text does.
+enum CurrencyUndecided
+{
+  CURRENCY_UNDECIDED_UNSPECIFIED = 0;
+  // The words of the amount say another money than the text or the request
+  // does, or one that is not read ($500 pesos, $20 euros), or can say a
+  // currency and do not for sure ($5 million US players).
+  CURRENCY_UNDECIDED_WORDS = 1;
+  // It is an amount again that the text has in another currency (C$50 million
+  // ($38 million), EUR 50 million ($65 million)), or the text has such a pair of
+  // two dollars, and so writes both its currency and the bare sign.
+  CURRENCY_UNDECIDED_SAID_TWICE = 2;
+  // The text has the credit of an international news agency
+  // (CountryEvidenceAnnotation.international_agency).
+  CURRENCY_UNDECIDED_AGENCY = 3;
+  // Its dateline is one for readers in another country
+  // (CountryEvidenceAnnotation.foreign_dateline).
+  CURRENCY_UNDECIDED_FOREIGN_DATELINE = 4;
+  // The home country in the request has no currency with this sign.
+  CURRENCY_UNDECIDED_HOME_COUNTRY = 5;
+  // No amount with this sign says its currency. EUR 5 says nothing of a $.
+  CURRENCY_UNDECIDED_NONE_WRITTEN = 6;
+  // Those that do say more than one. An amount in words (100 million Canadian
+  // dollars) counts, and has no annotation of its own. One that is not sure
+  // ($5 million US players) counts too.
+  CURRENCY_UNDECIDED_WRITTEN_DISAGREE = 7;
+  // They say US dollars only. A text that writes US$ has another $.
+  CURRENCY_UNDECIDED_ONLY_US_DOLLARS = 8;
+  // An amount with the bare sign comes before the first that says its
+  // currency.
+  CURRENCY_UNDECIDED_BARE_FIRST = 9;
+  // The text names, or has a sign of, another country whose currency has the
+  // sign. MoneyAnnotation.undecided_country has its code.
+  CURRENCY_UNDECIDED_OTHER_COUNTRY = 10;
+  // The text names the country of the written currency in less than two
+  // sentences, or another one as often.
+  CURRENCY_UNDECIDED_PLACES = 11;
+  // The text or the request can say a currency, by evidence weaker than
+  // MoneyCurrency.least_source. That evidence was not looked at, so a lower
+  // least_source can still leave the amount undecided, for another reason.
+  CURRENCY_UNDECIDED_LEAST_SOURCE = 12;
+}
+
 message MoneyAnnotation
 {
   string currency = 1;
@@ -858,6 +936,114 @@ message MoneyAnnotation
   string coefficient = 3;
   int32 scale = 4;
   string plain_amount = 5;
+  // For an amount of turbo-numeric:document-money, or one converted from
+  // it, what decided the currency. Unset for an amount of any other step.
+  optional CurrencySource currency_source = 6;
+  // For an amount of turbo-numeric:converted-money: the currency the text
+  // has it in, the rate it is converted at in target units for one source
+  // unit, and the day that rate was published (yyyy-MM-dd). The amount of
+  // the text is the one on the same span in the default turbo:money layer.
+  optional string source_currency = 7;
+  optional string rate = 8;
+  optional string rate_date = 9;
+  // Set with currency_source: how sure the currency is, from 0 to 1. For
+  // CURRENCY_SOURCE_VOTE the share of the country in the vote. The others
+  // have a fixed number each, which orders them and is not measured.
+  optional double currency_confidence = 10;
+  // For CURRENCY_SOURCE_VOTE how many names in the text spoke for the
+  // country.
+  optional uint32 currency_mentions = 11;
+  // For CURRENCY_SOURCE_DEFAULT why nothing decides the currency. Unset for
+  // the others.
+  optional CurrencyUndecided undecided = 12;
+  // For CURRENCY_UNDECIDED_OTHER_COUNTRY the other country the text names
+  // most, as an ISO 3166-1 alpha-2 code.
+  optional string undecided_country = 13;
+}
+
+// What turbo-numeric:converted-money did with a document
+// (turbo:money-rates).
+message MoneyRatesAnnotation
+{
+  // The currency the request asks for, as an ISO 4217 code.
+  string target_currency = 1;
+  // Where the date of the conversion is from: "publication" for
+  // MoneyConversion.publication_date, "document" for the one in the text,
+  // "request" for MoneyConversion.date_for_undated, and "none" when there
+  // is none of them and so no amount is converted.
+  string date_source = 2;
+  // That date (yyyy-MM-dd); unset for "none".
+  optional string date = 3;
+  // How many amounts are converted.
+  uint32 converted = 4;
+  // How many amounts have no rate at that date: a currency that is not in
+  // the table, or a day it does not reach.
+  uint32 without_rate = 5;
+  // How many amounts are not converted because the evidence of their
+  // currency is weaker than MoneyConversion.least_source.
+  uint32 left_out = 6;
+  // How many of the other amounts are not converted because there is no
+  // date: those with date_source "none". converted, without_rate, left_out
+  // and without_date add up to the amounts of the document.
+  uint32 without_date = 7;
+  // The least evidence the conversion took: MoneyConversion.least_source, or
+  // its default. left_out counts the amounts with a weaker one.
+  CurrencySource least_source = 8;
+  // The least evidence that could decide a currency:
+  // MoneyCurrency.least_source, or its default. For a stored graph it is that
+  // of the request that decided its currencies, and unset when its amounts
+  // came without what decided them.
+  optional CurrencySource least_deciding_source = 9;
+}
+
+// What the text of a document says of the country it is from, other than
+// the votes of the turbo:regions layer (turbo:country-evidence).
+message CountryEvidenceAnnotation
+{
+  // The country of the place in the dateline the text starts with
+  // ("SYDNEY, Jan 27 -"), as an ISO 3166-1 alpha-2 code. Unset without one.
+  optional string dateline_country = 1;
+  // Whether the text has the credit of a news agency that writes for papers
+  // of all countries (AFP, AP, Bloomberg, Dow Jones or Reuters): in the
+  // dateline ("PERTH, March 4 (Reuters) -"), in a byline, on a line of its own,
+  // in a line of copyright or in a sign-off ("(Reporting by Jane Doe; Editing
+  // by John Roe)"), among the first or, all but the dateline, the last twelve
+  // lines. Its bare $ is the US dollar in a story from any country, so the
+  // text of such a story decides no currency of one.
+  bool international_agency = 2;
+  // The countries the text names in any way, each once: all with a vote and
+  // all with another sign. A bare $ gets the currency written with another
+  // amount only when the country of that currency has sure names in two
+  // sentences or more, more of them than any other country has, and no other
+  // country with a dollar has a name here, sure or doubtful.
+  repeated CountryNameCounts names = 3;
+  // Whether the dateline gives the country with the place ("PERTH, Australia
+  // -"), which a paper does for readers in another country. The bare $ of such
+  // a text can be that of the readers, so the text decides no currency of one.
+  bool foreign_dateline = 4;
+}
+
+// How often a text names one country.
+message CountryNameCounts
+{
+  // An ISO 3166-1 alpha-2 code.
+  string country_code = 1;
+  // The names in the text that say it is about the country: those with a vote,
+  // and the place of the dateline.
+  uint32 sure = 2;
+  // The other signs of the country: the name of its currency, a part of a
+  // longer name ("U.S. Treasury"), a name that can be a person's, a short
+  // form ("NZ").
+  uint32 doubtful = 3;
+  // The names with a vote that mean something else here and are no sign of the
+  // country: a family name behind a first name ("Tony Windsor"), and a city
+  // that the country with the most names has too ("Victoria" in a text about
+  // Australia, for Canada). A row can have these only.
+  uint32 left_out = 4;
+  // How many sentences have one or more of the sure names. A dateline is a
+  // sentence, and so is a headline with an empty line behind it. One sentence
+  // can name one place twice ("Canberra, the Australian capital").
+  uint32 sentences = 5;
 }
 
 message QuantityAnnotation
@@ -931,6 +1117,15 @@ message RegionVote
 {
   string country_code = 1;
   double share = 2;
+  // Set for the votes of turbo-geo:document-country alone. A text names
+  // countries it is not from, so a winner is what the text is about, and a
+  // guess of where it is from. True for the country that leads the next one
+  // by 0.25 of all votes or more, and false on every vote when none does.
+  optional bool winner = 3;
+  // Set with winner: how many names in the text spoke for the country, and
+  // how many of them are different.
+  optional uint32 mentions = 4;
+  optional uint32 words = 5;
 }
 
 message LanguageAnnotation
@@ -1081,6 +1276,15 @@ enum PiiKindId
   PII_KIND_ID_STATE = 43;
   PII_KIND_ID_COUNTY = 44;
   PII_KIND_ID_CITY = 45;
+  PII_KIND_ID_PASSPORT_NUMBER = 46;
+  PII_KIND_ID_PL_PESEL = 47;
+  PII_KIND_ID_SE_PERSONNUMMER = 48;
+  PII_KIND_ID_DK_CPR = 49;
+  PII_KIND_ID_NO_FODSELSNUMMER = 50;
+  PII_KIND_ID_FI_HENKILOTUNNUS = 51;
+  PII_KIND_ID_NL_BSN = 52;
+  PII_KIND_ID_IT_CODICE_FISCALE = 53;
+  PII_KIND_ID_CZ_RODNE_CISLO = 54;
 }
 
 // How much the text supports a mention's kind: the same numbers as the C
@@ -1395,8 +1599,9 @@ enum PiiRejectReason
   PII_REJECT_REASON_LABEL_REQUIRED = 1;
   PII_REJECT_REASON_THRESHOLD = 2;
   // A candidate that yielded to the other side's reading of its span.
-  // Three uses share this reason: the third is told apart by its rule
-  // detector and missing score. The first two are both scored model
+  // Four uses share this reason: the third and the fourth are told apart
+  // from the others by their rule detector and missing score, and from
+  // each other by their kind. The first two are both scored model
   // candidates, and the answer does not always separate them: the
   // first overlapped a rule mention when it was decided, but that
   // mention can itself end allow-suppressed, leaving no overlapping
@@ -1410,7 +1615,10 @@ enum PiiRejectReason
   // rule found (an unscored rule row that no following state or
   // preceding city label anchors) that lies
   // inside a person span of the model: the city yields to that person
-  // candidate, which can itself end allow-suppressed.
+  // candidate, which can itself end allow-suppressed. Fourth, a phone
+  // whose digits are those of a person's number that a rule found, and a
+  // payment card, a passport number or a street of the second pass where
+  // the first has its own reading of that kind.
   PII_REJECT_REASON_RULE_PRECEDENCE = 3;
 }
 
@@ -2280,5 +2488,9 @@ message TypedAnnotation
     TokenArcAnnotation token_arc = 101;
     // turbo:concepts (#4578).
     ConceptTagAnnotation concept_tag = 102;
+    // turbo:money-rates (#5091).
+    MoneyRatesAnnotation money_rates = 103;
+    // turbo:country-evidence (#5091).
+    CountryEvidenceAnnotation country_evidence = 104;
   }
 }

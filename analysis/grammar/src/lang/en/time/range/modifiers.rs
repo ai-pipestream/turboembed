@@ -154,7 +154,7 @@ pub(super) fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value
     // A clipped day is still a whole part of it (`after late tomorrow`);
     // a clipped week, month or year stops at the reference.
     let clip = clip && !point.date.is_day();
-    if modifier.relation != Relation::None || clip || modifier.portion == Portion::Undefined || open_day(point.date) {
+    if modifier.relation != Relation::None || clip || modifier.portion == Portion::Undefined || unclocked(&point) {
         return None;
     }
     let portion = if relation == Relation::Approx { Portion::Whole } else { modifier.portion };
@@ -260,23 +260,6 @@ pub(in crate::lang) fn b_since_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> 
 
 pub(in crate::lang) fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Approx)
-}
-
-/// `before around 2pm`: a bound said loosely.
-pub(super) fn approx_bound(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !modifier.is_none() {
-        return None;
-    }
-    emit(c, TimeValue::Point { point, modifier: Modifier { relation, portion: Portion::Approx }, clip: false })
-}
-
-pub(in crate::lang) fn b_before_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    approx_bound(c, v.last()?, Relation::Before)
-}
-
-pub(in crate::lang) fn b_after_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    approx_bound(c, v.last()?, Relation::After)
 }
 
 /// A date with a bounded clock time: `today before 4pm`, `1/1/2015

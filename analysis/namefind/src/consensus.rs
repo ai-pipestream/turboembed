@@ -30,8 +30,8 @@ use std::sync::Arc;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::export::LayerRef;
 use turbo_analysis::{
-    Document, Error, Evidence, Evidenced as _, FilterRule, Ix, Key, KeyId, Layer, Producer, Provenance, Span, Spans,
-    Support,
+    Document, Error, Evidence, Evidenced as _, FilterRule, Fnv1a, Ix, Key, KeyId, Layer, Producer, Provenance, Span,
+    Spans, Support,
 };
 use turbo_analysis_layers::{Entities, Tokens};
 
@@ -147,11 +147,29 @@ fn overlaps(layers: &[&Entities], a: &Candidate<'_>, b: &Candidate<'_>) -> bool 
 /// `policy`, in text order: by first token, then longest first. Every
 /// layer must be in one view and made on the same tokens.
 pub fn consensus(layers: &[&Entities], policy: EntityMergePolicy) -> Result<Consensus, String> {
+    consensus_of(layers, &[], &[], policy)
+}
+
+/// As [`consensus`], without the entities whose score is less than their
+/// layer's place in `least` ([`Entities::is_below`]) and those of a type
+/// that `without` names for their layer. A layer after the end of a list
+/// keeps all.
+fn consensus_of(
+    layers: &[&Entities],
+    least: &[f64],
+    without: &[Vec<String>],
+    policy: EntityMergePolicy,
+) -> Result<Consensus, String> {
     let kinds = union_kinds(layers)?;
     let view = layers[0].spans.view();
     let mut candidates: Vec<Candidate<'_>> = Vec::new();
     for (l, layer) in layers.iter().enumerate() {
-        for e in 0..layer.spans.len() {
+        let least = least.get(l).copied().unwrap_or(0.0);
+        let without = without.get(l).map_or(&[][..], Vec::as_slice);
+        let takes = |&e: &usize| {
+            !layer.is_below(e, least) && !without.iter().any(|label| label == layer.kinds.label(layer.kind[e]))
+        };
+        for e in (0..layer.spans.len()).filter(takes) {
             let ix = Ix::new(e as u32);
             let r = layer.tokens[e];
             let t = layer.kind[e];
@@ -341,6 +359,12 @@ pub struct ConsensusEntityMerger {
     /// The tokens every input was made on.
     pub tokens: Key<Tokens>,
     pub policy: EntityMergePolicy,
+    /// The least score an entity of each input needs to take part, by the
+    /// input's place; an input after the end of the list needs none.
+    pub least_scores: Vec<f64>,
+    /// The types each input takes no part with, by the input's place; an
+    /// input after the end of the list takes part with all.
+    pub without_types: Vec<Vec<String>>,
 }
 
 impl ConsensusEntityMerger {
@@ -349,7 +373,40 @@ impl ConsensusEntityMerger {
     pub const VERSION: &'static str = "1";
 
     pub fn new(inputs: Vec<Key<Entities>>, output: Key<Entities>, policy: EntityMergePolicy) -> Self {
-        ConsensusEntityMerger { inputs, output, tokens: Key::DEFAULT, policy }
+        ConsensusEntityMerger {
+            inputs,
+            output,
+            tokens: Key::DEFAULT,
+            policy,
+            least_scores: Vec::new(),
+            without_types: Vec::new(),
+        }
+    }
+
+    /// Leaves the entities of `input` with a score below `least` out of
+    /// the merged layer and its votes, for a recognizer that reports what
+    /// it doubts with a low score. They stay in the input's own layer.
+    pub fn with_least_score(mut self, input: &Key<Entities>, least: f64) -> Self {
+        self.least_scores.resize(self.inputs.len(), 0.0);
+        for (key, at) in self.inputs.iter().zip(&mut self.least_scores) {
+            if key.id() == input.id() {
+                *at = least;
+            }
+        }
+        self
+    }
+
+    /// Leaves the entities of `input` with the type `label` out of the
+    /// merged layer and its votes, for a recognizer with a type the readers
+    /// of the merged layer do not take. They stay in the input's own layer.
+    pub fn without_type(mut self, input: &Key<Entities>, label: &str) -> Self {
+        self.without_types.resize(self.inputs.len(), Vec::new());
+        for (key, types) in self.inputs.iter().zip(&mut self.without_types) {
+            if key.id() == input.id() && !types.iter().any(|t| t == label) {
+                types.push(label.to_owned());
+            }
+        }
+        self
     }
 
     pub fn evidence(&self) -> Key<Evidence<Entities>> {
@@ -379,7 +436,7 @@ impl ConsensusEntityMerger {
             producers.push(Producer { annotator: p.annotator.to_owned(), model: p.model.clone() });
             ran_model.push(p.model.is_some());
         }
-        let merged = consensus(&layers, self.policy).map_err(fail)?;
+        let merged = consensus_of(&layers, &self.least_scores, &self.without_types, self.policy).map_err(fail)?;
         let view = merged.entities.spans.view();
         let mut ev = Evidence::<Entities>::default();
         ev.producers = Arc::new(producers);
@@ -456,7 +513,22 @@ impl Step for ConsensusEntityMerger {
             }
         };
         // Revision 2 checks byte-span overlap alongside token overlap.
-        (2u64 << 40) | policy
+        let config = (2u64 << 40) | policy;
+        let all_types = self.without_types.iter().all(Vec::is_empty);
+        if self.least_scores.iter().all(|&s| s == 0.0) && all_types {
+            return config;
+        }
+        let mut h = Fnv1a::new();
+        h.u64(config);
+        for s in &self.least_scores {
+            h.f64(*s);
+        }
+        for (input, types) in self.without_types.iter().enumerate() {
+            for label in types {
+                h.u64(input as u64).str(label);
+            }
+        }
+        h.finish()
     }
 
     fn compute(&self, docs: &[Document]) -> Box<dyn Any + Send> {

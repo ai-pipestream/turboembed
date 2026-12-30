@@ -239,8 +239,10 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
         let mut r: Value = serde_json::from_slice(&fs::read(tiny_recipe(&d)).unwrap()).unwrap();
         let arts = r["manifest"]["artifacts"].as_array_mut().unwrap();
         let hef = arts.iter_mut().find(|a| a["name"] == "hef-hailo10h-s128").unwrap();
-        // Exercise both optional switches independently of the recipe's defaults.
-        hef["produced_by"].as_object_mut().unwrap().remove("a16");
+        // Exercise the optional switches independently of the recipe's defaults.
+        for switch in ["a16", "outliers"] {
+            hef["produced_by"].as_object_mut().unwrap().remove(switch);
+        }
         edit(hef);
         let p = d.join("edited.json");
         fs::write(&p, serde_json::to_vec(&r).unwrap()).unwrap();
@@ -281,6 +283,15 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     .unwrap();
     let hef = c.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
     assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
+    // outliers "split" is passed on, last.
+    let c = write(&|a| {
+        a["produced_by"].as_object_mut().unwrap().remove("compiler_optimization");
+        a["produced_by"]["a16"] = json!(["ew_add", "normalization"]);
+        a["produced_by"]["outliers"] = json!("split");
+    })
+    .unwrap();
+    let hef = c.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
+    assert_eq!(hef.args[10..], ["--a16", "ew_add,normalization", "--outliers", "split"]);
     let refused = |edit: &dyn Fn(&mut Value), says: &str| {
         let e = write(edit).unwrap_err();
         assert!(e.contains(says), "{says}: {e}");
@@ -299,6 +310,8 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     refused(&|a| a["produced_by"]["a16"] = json!(["dense"]), "distinct layer kinds");
     refused(&|a| a["produced_by"]["a16"] = json!(["ew_add", "ew_add"]), "distinct layer kinds");
     refused(&|a| a["produced_by"]["a16"] = json!("ew_add"), "distinct layer kinds");
+    refused(&|a| a["produced_by"]["outliers"] = json!("keep"), "\"split\" or absent");
+    refused(&|a| a["produced_by"]["outliers"] = json!(true), "\"split\" or absent");
     fs::remove_dir_all(d).unwrap();
 }
 
@@ -343,8 +356,8 @@ fn the_calibration_pin_is_the_committed_lf_bytes() {
     assert_eq!(turbo::bundle::sha256_hex(&crlf), "9e6ac4eb099b4934d86adb2af92fdc3d5817b84ecd9d7bf1445d1b832d37d940");
 }
 
-/// The Hailo-8 compiler image whose `hef_compile.py` takes `--a16`: the
-/// 3.34.0 image of the 8-bit builds with the current script.
+/// The first Hailo-8 compiler image whose `hef_compile.py` takes `--a16`:
+/// the 3.34.0 image of the 8-bit builds with that script.
 const HAILO8_A16_IMAGE: &str =
     "turbo-hailo-dfc3@sha256:e8452af1b01f91d4d255b7bc98f1b5e87ece1a027c1788d14dc96facb054f43f";
 
@@ -379,6 +392,25 @@ fn bge_small_hailo_targets_use_the_long_calibration_and_16_bit_layers() {
         Some("turbo-hailo-dfc@sha256:967e37e49674b31cdeb946d7da43ae415a2fe28849b2ca257e4dce237e5715d1")
     );
     assert_eq!(hef10h.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
+}
+
+/// BGE-base's HEFs for the three chips are quantized on the same 218 texts,
+/// with the loudest feed-forward neurons of each block in layers of their
+/// own. Without that the empty text has a token at a cosine of 0.9224 on
+/// the Hailo-8, from the HEF for it and the one for a Hailo-8L (#938).
+#[test]
+fn bge_base_hailo_targets_use_the_long_calibration_and_split_the_loud_neurons() {
+    let dir = root().join("bundle/recipes");
+    let recipe = Recipe::load(&dir.join("bge-base-en-v1.5-hailo.json")).unwrap();
+    let conversions = convert::conversions(&recipe).unwrap();
+    for name in ["hef-hailo10h-s128", "hef-hailo8-s128", "hef-hailo8l-s128"] {
+        let hef = conversions.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(hef.inputs, ["calibration/hailo10h-texts.jsonl"], "{name}");
+        assert_eq!(hef.args[10..], ["--outliers", "split"], "{name}");
+    }
+    let [file] = &recipe.local[..] else { panic!("the recipe carries files no HEF is quantized on") };
+    assert_eq!(file.to, "calibration/hailo10h-texts.jsonl");
+    assert_eq!(file.sha256, "8ca5c0c80ee533af891ddeddca4f5db0c715a96318177f5cbf6a9b299dd1359f");
 }
 
 #[test]
@@ -475,4 +507,42 @@ fn the_static_bundle_names_its_distilled_from_teacher() {
     assert_eq!(from.manifest_sha256, teacher.manifest_sha256);
     let args = &bundle.manifest.artifacts[0].produced_by.as_ref().unwrap().args;
     assert_eq!(args[0], format!("base={}@{}", teacher.manifest.model.id, teacher.manifest_sha256));
+}
+
+/// Every HEF is compiled by the newest Dataflow Compiler that takes its
+/// chip: 5.5.0 for the Hailo-10H, and 3.34.0 for the Hailo-8 and Hailo-8L,
+/// which 5.5.0 does not place a model for. Two images hold each, and differ
+/// in the compile script: a recipe with `outliers`, or with a window over
+/// 128 tokens, which takes the full attention bias, needs the second's. A
+/// recipe that names another image names a HEF this tree's script and
+/// reports do not describe.
+#[test]
+fn every_hef_recipe_names_the_image_that_can_build_it() {
+    const HAILO10H_IMAGES: [&str; 2] = [
+        "turbo-hailo-dfc@sha256:967e37e49674b31cdeb946d7da43ae415a2fe28849b2ca257e4dce237e5715d1",
+        "turbo-hailo-dfc@sha256:bc8b5c1a2cec89c24769300e75dc7f6b87982d476ae655e4e345bfaa3c0dffcb",
+    ];
+    const HAILO8_IMAGES: [&str; 2] =
+        [HAILO8_A16_IMAGE, "turbo-hailo-dfc3@sha256:5e2421674a6ecb87222330adb3580aa100ec0bf5e566eca905ea03c1c2638998"];
+    let mut seen = [0, 0];
+    let mut entries: Vec<_> = fs::read_dir(root().join("bundle/recipes")).unwrap().map(|e| e.unwrap().path()).collect();
+    entries.sort();
+    for path in entries.iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
+        let recipe: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let Some(artifacts) = recipe["manifest"]["artifacts"].as_array() else { continue };
+        for artifact in artifacts.iter().filter(|a| a["format"] == "FORMAT_HEF") {
+            let hailo10h = match artifact["target"].as_str().unwrap() {
+                "hailo10h" => true,
+                "hailo8" | "hailo8l" => false,
+                other => panic!("{}: no image for {other}", path.display()),
+            };
+            let images = if hailo10h { HAILO10H_IMAGES } else { HAILO8_IMAGES };
+            let second =
+                artifact["fixed_seq"].as_u64().unwrap() > 128 || artifact["produced_by"]["outliers"] == "split";
+            let name = format!("{}: {}", path.display(), artifact["name"]);
+            assert_eq!(artifact["produced_by"]["container"], images[usize::from(second)], "{name}");
+            seen[usize::from(hailo10h)] += 1;
+        }
+    }
+    assert_eq!(seen, [7, 6], "the HEFs of the Hailo-8 and Hailo-8L, and of the Hailo-10H, in bundle/recipes");
 }

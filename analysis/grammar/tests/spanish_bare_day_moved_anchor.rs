@@ -208,6 +208,61 @@ fn a_day_with_its_article_is_the_anchor_before_any_word() {
     }
 }
 
+/// A word that is written like a unit but is here another Spanish word
+/// leaves the day with its article (#4974): the possessive `mi` before a
+/// word, the `in` of a Latin phrase, `ok` without its degree sign, `MI`
+/// in capitals, a chat `tb`, and `peso`, `marco` or `franco` in the
+/// singular after a day above the first.
+#[test]
+fn a_word_written_like_a_unit_leaves_the_day_with_its_article() {
+    for text in [
+        "llega 3 días después del 15 mi hermana",
+        "3 días después del 15 Mi hermana",
+        "3 días después del 15 MI",
+        "3 días después del 15 in situ",
+        "informe 3 días después del 15 in vitro",
+        "nos vemos 3 días después del 15 ok",
+        "nos vemos 3 días después del 15 tb",
+        "llega 3 días después del 15 Marco",
+        "3 días después del 15 marco legal",
+        "3 días después del 15 Franco sale",
+        "3 días después del 15 peso ideal",
+    ] {
+        check_both(text, &[("3 días después del 15", "2026-07-18")]);
+    }
+    check_both("3 días después del quince peso ideal", &[("3 días después del quince", "2026-07-18")]);
+}
+
+/// The amounts beside those words keep the number: a plural money word,
+/// the singular after the first, `mi` and `in` at the end of a phrase or
+/// before a word that goes on after a measure, `in` before the noun of a
+/// listing, `mi` before a line break, a degree sign and the capital
+/// scale letters of a number.
+#[test]
+fn an_amount_after_the_day_with_its_article_keeps_the_number() {
+    for text in [
+        "3 días después del 15 pesos",
+        "3 días después del 15 marcos",
+        "3 días después del 15 francos",
+        "3 días después del 1 peso",
+        "3 días después del 15 mi",
+        "3 días después del 15 mi.",
+        "3 días después del 15 mi por hora",
+        "3 días después del 15 mi de distancia",
+        "3 días después del 15 mi\nhermana",
+        "3 días después del 15 in",
+        "3 días después del 15 in de ancho",
+        "3 días después del 15 in acero",
+        "3 días después del 15 ºK",
+        "3 días después del 15 M€",
+        "3 días después del 15 MM",
+        "3 días después del 15 G",
+        "3 días después del 15 T",
+    ] {
+        check_both(text, &[("3 días después", "2026-07-17")]);
+    }
+}
+
 /// Where the number ends its phrase it is the day: before punctuation,
 /// a bracket, a line break, a second bound with its article, and `de`
 /// with a year or a period.

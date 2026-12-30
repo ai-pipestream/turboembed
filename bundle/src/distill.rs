@@ -103,16 +103,28 @@ pub fn stage_with(
     terms: &[String],
     observe: &mut dyn FnMut(Progress),
 ) -> Result<Staged> {
-    stage_impl(recipe, base_dir, bundle, terms, observe, None)
+    stage_cancellable(recipe, base_dir, bundle, terms, observe, None, &|| false)
 }
 
-fn stage_impl(
+/// An encoder the caller already loaded. With a required device, every
+/// batch must report an encode on that accelerator.
+pub struct Teacher<'a> {
+    pub model: &'a turbo::turbo_model,
+    pub require_accelerator: Option<u32>,
+}
+
+/// Like [`stage_with`], using the given teacher or opening the base on
+/// the CPU. Poll before each teacher batch and before reducing the table.
+/// An encode in progress finishes normally. On error the caller owns the
+/// partial staging directory, as with [`stage_with`].
+pub fn stage_cancellable(
     recipe: &Recipe,
     base_dir: &Path,
     bundle: &Path,
     terms: &[String],
     observe: &mut dyn FnMut(Progress),
-    teacher: Option<api::ModelRef<'_>>,
+    teacher: Option<Teacher<'_>>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Staged> {
     let spec = spec(recipe)?;
     let p = paths(recipe)?;
@@ -122,7 +134,7 @@ fn stage_impl(
     let base = Bundle::open(base_dir).map_err(|e| format!("base bundle: {}", e.message))?;
     let (rt, ctx, owned);
     let model = match teacher {
-        Some(model) => model,
+        Some(t) => api::ModelRef::new(t.model, t.require_accelerator),
         None => {
             rt = api::Runtime::create()?;
             ctx = rt.cpu()?;
@@ -177,17 +189,20 @@ fn stage_impl(
     let (n_added, total) = (added.entries.len(), vocab_size + added.entries.len());
     observe(Progress::Kept { kept: kept.len(), vocab_size, added: n_added, refused: added.refused.len() });
 
+    let check = || if cancelled() { Err("training cancelled".to_owned()) } else { Ok(()) };
     let n = kept.len() + n_added;
     let mut rows =
-        embed_entries(&model, &info, bm, &kept, h, &mut |done| observe(Progress::Embedded { done, total: n }))?;
-    rows.extend(extra::embed(&model, &info, bm, &added.pieces, h, |done| {
+        embed_entries(&model, &info, bm, &kept, h, &check, &mut |done| observe(Progress::Embedded { done, total: n }))?;
+    rows.extend(extra::embed(&model, &info, bm, &added.pieces, h, &check, |done| {
         observe(Progress::Embedded { done: kept.len() + done, total: n })
     })?);
 
     // PCA, then Zipf weights by rank: the kept entries in id order, then
     // the learned terms in theirs.
+    check()?;
     let (projected, explained) = pca(&rows, n, h, k);
     observe(Progress::Reduced { pca_dims: k, explained_variance: explained });
+    check()?;
     let zipf: f64 = (0..n).map(|r| 1.0 / (r as f64 + 2.0)).sum();
     let mut table = vec![0f32; total * k];
     let ids = kept.iter().copied().chain(vocab_size..total);
@@ -208,7 +223,7 @@ fn stage_impl(
         .as_u64()
         .ok_or("manifest.static_embedding.max_length: missing")? as u32;
     let median = median_chars(&vocab);
-    let base_vecs = base_vectors(&model, &info, &texts)?;
+    let base_vecs = base_vectors(&model, &info, &texts, &check)?;
     let static_vecs: Vec<Vec<f64>> = match n_added {
         0 => texts
             .iter()
@@ -304,6 +319,7 @@ fn embed_entries(
     bm: &Manifest,
     kept: &[usize],
     h: usize,
+    check: &dyn Fn() -> Result<()>,
     done: &mut dyn FnMut(usize),
 ) -> Result<Vec<f64>> {
     let id_of = |s: &str| bm.tokenizer.special_tokens.iter().find(|t| t.content == s).map(|t| t.id as i32);
@@ -320,6 +336,7 @@ fn embed_entries(
     let mut out = Vec::with_capacity(kept.len() * h);
     let mut vecs = vec![0f32; batch * h];
     for (c, chunk) in kept.chunks(batch).enumerate() {
+        check()?;
         let ids: Vec<i32> = chunk.iter().flat_map(|&id| template.iter().map(move |t| t.unwrap_or(id as i32))).collect();
         let mask = vec![1i32; ids.len()];
         let n = chunk.len();

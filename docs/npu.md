@@ -496,8 +496,8 @@ bound it here would be refused. The embeddings report must contain
 `cut=embeddings` and `cut_max_abs_diff`. The token-id report must
 contain neither.
 
-The rows are the Hailo calibration texts plus one synthetic row with a
-mask hole. The ONNX cut, before lowering, must be within 1e-4 of the
+The rows are the 180 texts of `all-minilm-l6-v2.calibration.jsonl` plus one
+synthetic row with a mask hole. The ONNX cut, before lowering, must be within 1e-4 of the
 export on a kept position. After `save_model` (`compress_to_fp16`,
 FP16 Results, SDPA lowered to opset 11 or below) the saved IR is
 compared the same way. `cut_max_abs_diff` is that second difference.

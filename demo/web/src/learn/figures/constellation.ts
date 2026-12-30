@@ -14,7 +14,7 @@ const W = 640;
 export const KINDS = 8;
 
 /** What the two entity figures draw from. */
-export type Seen = { entities: Entity[]; mentions: Mention[]; edges: Edge[]; pairs: { from: number; to: number; count: number }[]; slots: Map<string, number>; text: string; sentences: { start: number; end: number }[]; chunks: { start: number; end: number }[] };
+export type Seen = { listParallel?: boolean; entities: Entity[]; mentions: Mention[]; edges: Edge[]; pairs: { from: number; to: number; count: number }[]; slots: Map<string, number>; text: string; sentences: { start: number; end: number }[]; chunks: { start: number; end: number }[] };
 
 /**
  * The entities as a graph: a node per entity, sized by its mentions and
@@ -58,7 +58,7 @@ export function constellation(v: Seen, info: HTMLElement, light: (e: number | nu
       "g",
       { class: "edge" },
       s("path", { d: `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`, "marker-end": "url(#arrow)" }),
-      s("text", { x: n((x1 + 2 * cx + x2) / 4), y: n((y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": "middle" }, e.kind),
+      v.listParallel && totals.get(key)! > 1 ? null : s("text", { x: n((x1 + 2 * cx + x2) / 4), y: n((y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": "middle" }, e.kind),
       s("title", {}, `${v.entities[e.from].name} ${e.kind} ${v.entities[e.to].name}${e.score === undefined ? "" : `, score ${e.score.toFixed(3)}`}${e.support > 1 ? `, found ${e.support} times` : ""}`),
     );
     svg.append(g);
@@ -67,12 +67,15 @@ export function constellation(v: Seen, info: HTMLElement, light: (e: number | nu
   const nodes = v.entities.map((e, i) => {
     const [x, y] = at[i];
     const r = size(e);
+    // With parallel edges the arrowheads fan out. Put the upper name
+    // above its node to keep the incoming arrows visible.
+    const labelY = v.listParallel && y < H / 2 ? y - r - 6 : y + r + 13;
     const g = s(
       "g",
       { class: "node", tabindex: 0, role: "button", "aria-label": `${e.name}, ${e.kind}, ${count(e.mentions.length, "mention")}` },
       s("circle", { cx: n(x), cy: n(y), r: n(Math.max(r, 16)), class: "hit" }),
       s("circle", { cx: n(x), cy: n(y), r: n(r), class: "mark", style: `fill: var(--m${v.slots.get(e.kind) ?? KINDS - 1})` }),
-      s("text", { x: n(x), y: n(y + r + 13), class: "label", "text-anchor": "middle" }, short(e.name, 24)),
+      s("text", { x: n(x), y: n(labelY), class: "label", "text-anchor": "middle" }, short(e.name, 24)),
     );
     g.addEventListener("mouseenter", () => light(i));
     g.addEventListener("focus", () => light(i));

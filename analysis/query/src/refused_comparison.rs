@@ -116,6 +116,16 @@ fn refused_lengths(src: &str, toks: &[Span], lower: &[String]) -> Vec<RefusedLen
     let mut out = Vec::new();
     for length in 0..toks.len() {
         let Some(end) = length_end(lower, length) else { continue };
+        // A comma in "$1,234 ½ hour ago" belongs to the price.
+        // Do not use that amount as the integer part of the shift.
+        let token = toks[length];
+        let tail = &src[token.end as usize..];
+        if tail.starts_with(char::is_whitespace)
+            && tail.trim_start().starts_with(is_vulgar_fraction)
+            && crate::extract::is_currency_adjacent(src, token.start as usize, token.end as usize)
+        {
+            continue;
+        }
         let head = if length > 0 {
             let words: Vec<&str> = lower[length.saturating_sub(3)..length].iter().map(String::as_str).collect();
             head_len(&words).map_or(length, |n| length - n)

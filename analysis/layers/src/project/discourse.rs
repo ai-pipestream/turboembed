@@ -27,7 +27,7 @@ impl ProjectableLayer for Matches {
             rule: self.rule.clone(),
         };
         check_invariants(&out)?;
-        verify_token_ranges(doc, from, to, &out.spans, &out.tokens)?;
+        verify_token_ranges(doc, from, to, &out.spans, &out.tokens, true)?;
         Ok(out)
     }
 }
