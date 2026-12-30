@@ -429,3 +429,55 @@ fn a_price_limit_and_an_ordinal_date_give_the_sign_to_different_numbers() {
         }
     }
 }
+
+#[test]
+fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
+    let date = turbo_query::Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for detail in [
+        "free returns",
+        "free returns today",
+        "free returns within 30 days",
+        "free delivery and returns",
+        "free returns and delivery",
+        "no sales tax",
+        "no delivery fee",
+        "best price",
+        "price includes tax",
+        "pay cash",
+        "cash only",
+        "sale ends today",
+        "discount available",
+    ] {
+        let text = format!("usb cable under $10 100 in stock {detail}");
+        let control = format!("usb cable under $10 100 units in stock {detail}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        let base = query.analyze(&control).unwrap();
+        let other = profile.analyze(&control).unwrap();
+        assert_eq!(&text[plan.filters[0].value_span.range()], "$10", "{text}");
+        assert_eq!(plain.filters[0].surface, "$10", "{text}");
+        assert!(plan.free_text.starts_with("usb cable 100 stock"), "{text}");
+        assert_eq!(plan.free_text, base.free_text.replace(" units", ""), "{text}");
+        assert_eq!(plain.free_text, other.free_text.replace(" units", ""), "{text}");
+        assert_eq!(plan.filters.len(), base.filters.len(), "{text}");
+        assert_eq!(plain.filters.len(), other.filters.len(), "{text}");
+        for i in 0..plan.filters.len() {
+            assert_eq!(plan.filters[i].payload, base.filters[i].payload, "{text}");
+            assert_eq!(plain.filters[i].kind, other.filters[i].kind, "{text}");
+        }
+    }
+    for subject in ["inventory financing", "inventory adjustments", "stock returns", "inventory management costs"] {
+        for tail in ["", " at 3pm"] {
+            let text = format!("€12 500 in {subject}{tail}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            assert_eq!(plan.filters[0].surface, "€12 500", "{text}");
+            assert_eq!(plain.filters[0].surface, "€12 500", "{text}");
+            assert_eq!(plan.free_text, subject, "{text}");
+            assert_eq!(plain.free_text, subject, "{text}");
+        }
+    }
+}

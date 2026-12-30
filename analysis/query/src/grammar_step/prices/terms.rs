@@ -178,8 +178,25 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     }
     let Some(rest) = same_paragraph(&after[word.len()..]) else { return false };
     let noun = rest.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
-    (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory"))
-        && !financial_noun(&rest[noun.len()..])
+    (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory")) && stock_count(&rest[noun.len()..])
+}
+
+/// A delivery or sale clause can mention money without changing the
+/// number in stock. "Free returns" is a store policy, "stock returns"
+/// on its own is financial.
+fn stock_count(tail: &str) -> bool {
+    let Some(after) = same_paragraph(tail) else { return true };
+    let mut words = after.split_whitespace();
+    let first = words.next().unwrap_or_default();
+    let next = words.next().unwrap_or_default();
+    let store = crate::lang_model::with_lowercase(first, |w| match w {
+        "free" | "no" | "pay" | "best" | "fast" | "pickup" | "delivery" | "shipping" => true,
+        "cash" => next.eq_ignore_ascii_case("only"),
+        "sale" => next.eq_ignore_ascii_case("ends") || next.eq_ignore_ascii_case("starts"),
+        "price" => next.eq_ignore_ascii_case("includes") || next.eq_ignore_ascii_case("excludes"),
+        _ => false,
+    });
+    store || !financial_noun(tail)
 }
 
 /// An availability note can end with a place or shipping details.
@@ -204,14 +221,16 @@ fn financial_noun(mut tail: &str) -> bool {
                     | "fee" | "charge" | "rate" | "rent" | "interest" | "profit" | "return" | "budget"
                     | "purchase" | "dividend" | "holding" | "premium" | "penalty" | "allowance" | "repayment"
                     | "buyback" | "grant" | "split" | "portfolio" | "future" | "fund" | "compensation"
-                    | "proceed" | "appreciation" | "depreciation" | "turnover" | "writeoff" | "shortfall")
+                    | "proceed" | "appreciation" | "depreciation" | "turnover" | "writeoff" | "shortfall"
+                    | "financing" | "adjustment" | "reserve" | "shrinkage" | "writedown" | "surplus"
+                    | "credit" | "debt" | "liability" | "expenditure" | "funding" | "outlay")
         });
         // "Budget" describes the pages in "daily budget pages".
         // Follow a compound until its head or a new clause, including
         // hyphenated modifiers such as "credit-card".
         if crate::lang_model::with_lowercase(word, |w| matches!(w,
             "entry" | "entries" | "page" | "pages" | "sheet" | "sheets" | "prompt" | "prompts"
-            | "log" | "logs" | "tracker" | "trackers" | "templates" | "slots" | "worksheets")) {
+            | "log" | "logs" | "tracker" | "trackers" | "templates" | "slots" | "worksheets" | "reports")) {
             return false;
         }
         financial |= money;
