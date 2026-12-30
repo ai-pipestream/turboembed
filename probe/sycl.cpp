@@ -55,7 +55,7 @@ static bool keep_open() {
 int main(int argc, char **argv) {
     bool guard = !strcmp(argv[1], "guard"), victims = argc > 2;
     void *ze = dlopen("libze_loader.so.1", RTLD_NOW);
-    auto init_drivers = (ze_pfnInitDrivers_t)dlsym(ze, "zeInitDrivers");
+    auto init_drivers = (decltype(&zeInitDrivers))dlsym(ze, "zeInitDrivers");
     ze_init_driver_type_desc_t desc = {ZE_STRUCTURE_TYPE_INIT_DRIVER_TYPE_DESC, nullptr, ZE_INIT_DRIVER_TYPE_FLAG_GPU};
     uint32_t n = 0;
     init_drivers(&n, nullptr, &desc);
