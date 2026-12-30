@@ -296,7 +296,7 @@ commit before them must be regenerated where a line says
   an Intel NPU (`device=npu`). `turbo-bundle npu-encoder` adds the
   encoder's OpenVINO IR to a package, after checking the export's measured
   error and that it holds the package's own weights. A GLiREL package is
-  refused there (#2922, docs/gliner.md).
+  refused there (#5237, docs/gliner.md).
 
 - The bundle format takes `BPE_PATTERN_O200K`, GPT-OSS's Split pattern
   (words cut where the case changes), and ModernBERT with
