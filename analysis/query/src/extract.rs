@@ -370,11 +370,10 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
     filters
 }
 
-/// The unit grammar already reads `1/2 mm` and `1 1/2 meters` with the
-/// full amount and its SI conversion. When it refuses the fraction, e.g.
-/// `1/0 mm`, it can still start a new quantity at the denominator. Return
-/// the span including the missing numerator, without re-parsing the unit
-/// words or mistaking the slash in a speed symbol for an amount separator.
+/// The unit grammar converts `1/2 mm` and `1 1/2 meters` to SI. For a
+/// rejected fraction like `1/0 mm`, it may restart at the denominator.
+/// Restore the numerator without parsing the unit again or splitting
+/// a speed symbol at its slash.
 fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
     use crate::one_pass_filters::same_line_gap_char as gap;
     use turbo_unicode::java::is_digit;
@@ -421,9 +420,8 @@ fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
     }
 }
 
-/// The text after a `t/m` gap: leading whitespace with no paragraph
-/// break, as the time grammar reads the gaps around `/`. An empty gap
-/// joins too (`t/m`); a blank line does not.
+/// Skip whitespace around the slash in Dutch `t/m`. The time grammar
+/// allows an empty gap and rejects a paragraph break.
 fn tm_gap(s: &str) -> Option<&str> {
     let end = s.find(|c: char| !turbo_unicode::whitespace::is_whitespace(c as u32)).unwrap_or(s.len());
     let (gap, rest) = s.split_at(end);
