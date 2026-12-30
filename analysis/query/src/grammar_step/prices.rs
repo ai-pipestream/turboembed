@@ -430,12 +430,11 @@ fn separate_count(text: &str, span: Span) -> bool {
             if name == "case" {
                 return false;
             }
+            // Only explicit packaging verbs settle this before the
+            // amount. Both packages and compensation can be available.
             let packaging = previous_word(before_in).is_some_and(|(_, verb)| {
                 crate::lang_model::with_lowercase(verb, |w| {
-                    matches!(
-                        w,
-                        "sold" | "shipped" | "packed" | "packaged" | "supplied" | "delivered" | "available" | "comes"
-                    )
+                    matches!(w, "sold" | "shipped" | "packed" | "packaged" | "supplied" | "delivered")
                 })
             });
             return packaging || terms::ends_case_price(&text[span.end as usize..]);

@@ -110,21 +110,35 @@ fn price_clause(word: &str) -> bool {
 /// "In cases of 12 300 USD including tax" prices a package. A
 /// following event ("in cases of 1 200 USD tax fraud") instead
 /// describes a condition. A payment word can start either phrase.
-pub(super) fn ends_case_price(tail: &str) -> bool {
-    let after = same_paragraph(tail).unwrap_or_default();
-    let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    if word.is_empty()
-        || crate::lang_model::with_lowercase(word, ends_description)
-        || crate::lang_model::is_time_ctx(word, 0, word.len(), crate::lang_model::is_en_time_trigger(word))
-    {
-        return true;
+pub(super) fn ends_case_price(mut tail: &str) -> bool {
+    // A word that can describe a price can also modify a later noun,
+    // as in "monthly rent arrears". Read to a real boundary. A
+    // paragraph break or punctuation also ends the current phrase.
+    while let Some(after) = same_paragraph(tail) {
+        let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        if word.is_empty() || crate::lang_model::with_lowercase(word, case_boundary) {
+            return true;
+        }
+        if !price_context(word) && !crate::lang_model::with_lowercase(word, case_term) {
+            return false;
+        }
+        tail = &after[word.len()..];
+        if !tail.starts_with(char::is_whitespace) {
+            break;
+        }
     }
-    if !price_context(word)
-        && !crate::lang_model::with_lowercase(word, |w| matches!(w, "shipping" | "delivery" | "shipped" | "delivered"))
-    {
-        return false;
-    }
-    let rest = same_paragraph(&after[word.len()..]).unwrap_or_default();
-    let next = rest.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    next.is_empty() || price_context(next) || crate::lang_model::with_lowercase(next, ends_description)
+    true
+}
+
+#[rustfmt::skip]
+fn case_boundary(word: &str) -> bool {
+    matches!(word, "and" | "or" | "at" | "on" | "by" | "from" | "for" | "with" | "without"
+        | "before" | "after" | "during" | "until" | "since" | "through" | "within" | "via"
+        | "per" | "each" | "apiece" | "plus" | "including" | "excluding" | "included" | "excluded")
+}
+
+#[rustfmt::skip]
+fn case_term(word: &str) -> bool {
+    matches!(word, "shipping" | "delivery" | "shipped" | "delivered" | "free" | "extra" | "not"
+        | "wholesale" | "retail" | "stock" | "freight" | "expenses" | "extras" | "surcharges" | "duties" | "rates" | "available" | "worldwide" | "overseas")
 }

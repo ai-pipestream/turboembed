@@ -517,6 +517,11 @@ fn the_terms_after_a_case_price_leave_the_pack_size_in_search_text() {
             "with delivery",
             "delivery included",
             "cash only",
+            "business days only",
+            "wholesale",
+            "in stock",
+            "freight extra",
+            "shipping not included",
         ] {
             let text = format!("{subject} in cases of 12 300 USD {terms}");
             let control = text.replace("cases", "boxes");
@@ -537,6 +542,43 @@ fn the_terms_after_a_case_price_leave_the_pack_size_in_search_text() {
             );
             assert_eq!(plain.filters[0].surface, "300 USD", "{text}");
             assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+        }
+    }
+}
+
+#[test]
+fn conditions_and_packages_can_have_the_same_lead_in() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for lead in ["coverage available", "relief comes", "compensation", "aid available"] {
+        for event in [
+            "loss",
+            "cash loss",
+            "tax fraud",
+            "fee disputes",
+            "fees charged twice",
+            "taxes owed",
+            "charges made in error",
+            "expenses incurred",
+            "monthly rent arrears",
+            "business loss",
+            "total business loss",
+            "tax payment disputes",
+        ] {
+            for tail in ["", " at 3pm", " and €1 234"] {
+                let text = format!("{lead} in cases of 1 200 USD {event}{tail}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                let reference = text.replace("1 200", "1200");
+                let base = query.analyze(&reference).unwrap();
+                let other = profile.analyze(&reference).unwrap();
+                assert_eq!(plan.free_text, base.free_text, "{text}");
+                assert_eq!(plain.free_text, other.free_text, "{text}");
+                assert_eq!(&text[plan.filters[0].value_span.range()], "1 200 USD", "{text}");
+                assert_eq!(plain.filters[0].surface, "1 200 USD", "{text}");
+                assert_eq!(plan.filters[0].payload, base.filters[0].payload, "{text}");
+                assert_eq!(plain.filters[0].kind, other.filters[0].kind, "{text}");
+            }
         }
     }
 }
