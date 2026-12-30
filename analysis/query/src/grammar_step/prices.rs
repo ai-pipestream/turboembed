@@ -80,6 +80,18 @@ fn measurement_after(tail: &str) -> bool {
                 }))
 }
 
+/// Match a spaced sign followed by a slash pair even when the
+/// query contains no other grammar cue.
+pub(crate) fn slash_after_sign(tail: &str) -> bool {
+    let Some(rest) = tail.trim_start().strip_prefix(crate::extract::is_price_sign) else { return false };
+    let value = rest.trim_start();
+    let after = value.trim_start_matches(digit);
+    rest.len() > value.len()
+        && after.len() < value.len()
+        && after.strip_prefix('/').is_some_and(|s| s.starts_with(digit))
+        && !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - value.len()])
+}
+
 /// The numeric cursor treats an ordinary space as a break. Let the
 /// grammar read the full price, but keep "500 kg" and "100%" separate.
 pub(crate) fn space_grouped_price(text: &str) -> bool {
@@ -87,6 +99,12 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
     text.match_indices(' ').any(|(at, _)| {
         let left = &text[..at];
         let right = &text[at + 1..];
+        if left.ends_with(digit)
+            && slash_after_sign(right)
+            && turbo_grammar::lang::price_position(left.trim_end_matches(digit))
+        {
+            return true;
+        }
         if !left.ends_with(digit) || !super::space_group(' ', right) {
             return false;
         }

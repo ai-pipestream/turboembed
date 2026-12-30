@@ -140,7 +140,13 @@ fn price_before_pair(src: &str, at: usize, end: usize) -> bool {
     // The grammar also accepts an ordinary space between groups and
     // after a sign. The numeric scanner expects a narrow space.
     let head = src[..at].trim_end();
-    if price_prefix(src, head.len()).is_none() || turbo_grammar::engine::paragraph_break_in(&src[head.len()..at]) {
+    // In "20 USD 3 1/2 hours" the code already closes the first
+    // amount. Only an opening code can take the integer from the duration.
+    let iso = head.len() < at
+        && strip_code(head).is_some_and(|(before, capitals)| capitals && !before.trim_end().ends_with(digit));
+    if (!iso && price_prefix(src, head.len()).is_none())
+        || turbo_grammar::engine::paragraph_break_in(&src[head.len()..at])
+    {
         return false;
     }
     let value = src[at..end].replace(' ', "\u{202f}");
@@ -225,11 +231,8 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         || (src[end..].starts_with(char::is_whitespace)
             && count_after_sign(src, end)
             && (src[number_start(src, end)..end].contains(char::is_whitespace)
-                || src[end..].trim_start().strip_prefix(is_price_sign).is_some_and(|s| {
-                    let value = s.trim_start();
-                    let after = value.trim_start_matches(digit);
-                    after.len() < value.len() && after.strip_prefix('/').is_some_and(|s|s.starts_with(digit))
-                }))
+                || turbo_grammar::lang::price_position(&src[..start])
+                    && crate::grammar_step::slash_after_sign(&src[end..]))
             && plain_amount(src, start, end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())

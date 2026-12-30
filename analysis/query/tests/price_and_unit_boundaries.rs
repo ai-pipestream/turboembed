@@ -28,6 +28,14 @@ fn prices_before_a_slash_pair_keep_every_group_and_their_sign() {
         ("20$ 3 1/2 hours会议", "20$", "USD", 20.0, "3 1/2 hours", "会 议"),
         ("1 234 € 1/2 hour ago", "1 234 €", "EUR", 1234.0, "1/2 hour ago", ""),
         ("1 234 € 3/4 hours ago", "1 234 €", "EUR", 1234.0, "3/4 hours ago", ""),
+        ("under 20 € 12/25", "20 €", "EUR", 20.0, "12/25", ""),
+        ("under 20 € 12/25/2026", "20 €", "EUR", 20.0, "12/25/2026", ""),
+        ("under 20 € 1/2 hour ago", "20 €", "EUR", 20.0, "1/2 hour ago", ""),
+        ("under 20 € 1/2 kg", "20 €", "EUR", 20.0, "1/2 kg", ""),
+        ("under EUR 12 500 3/4 at 3pm", "EUR 12 500", "EUR", 12500.0, "3/4 at 3pm", ""),
+        ("under EUR 12 500 1/2 hours", "EUR 12 500", "EUR", 12500.0, "1/2 hours", ""),
+        ("under EUR 20 1/2 hours", "EUR 20", "EUR", 20.0, "1/2 hours", ""),
+        ("under EUR 12 500 1/2 per hour", "EUR 12 500 1/2 per hour", "EUR", 12500.5, "", ""),
         ("under 20 € 12/25 at 3pm", "20 €", "EUR", 20.0, "12/25 at 3pm", ""),
         ("under 20 EUR 12/25 at 3pm", "20 EUR", "EUR", 20.0, "12/25 at 3pm", ""),
         ("under 20 € 12/25/2026 at 3pm", "20 €", "EUR", 20.0, "12/25/2026 at 3pm", ""),
@@ -191,10 +199,25 @@ fn a_date_or_clock_before_a_price_keeps_its_last_number() {
     let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
     let profile =
         QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let text = "July 5 $ 3/4 at 3pm";
+    let plan = query.analyze(text).unwrap();
+    let plain = profile.analyze(text).unwrap();
+    assert_eq!(plan.filters[0].surface, "July 5");
+    assert_eq!(plain.filters[0].surface, "July 5");
+    assert_eq!(plan.filters[1].payload, query.analyze("$0.75").unwrap().filters[0].payload);
+    assert_eq!(plain.filters[1].kind, profile.analyze("$0.75").unwrap().filters[0].kind);
+    assert_eq!(plan.filters[2].surface, "3pm");
+    assert_eq!(plain.filters[2].surface, "3pm");
     for (when, price) in [
         ("July 4, 2026", "3 1/2 hours"),
         ("5 July 2026", "3 1/2 hours"),
         ("July 5", "3"),
+        ("July 5", "1/2 per hour"),
+        ("at 3", "1/2 per hour"),
+        ("in 2026", "1/2 per hour"),
+        ("on 12/25", "1/2 per hour"),
+        ("07/05/2026", "1/2 per hour"),
+        ("gate 4", "1/2 per hour"),
         ("December 25", "3"),
         ("Jan 1", "3"),
         ("today at 3", "3"),

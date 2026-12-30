@@ -128,6 +128,22 @@ pub fn english_measure(word: &str) -> bool {
     ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| matches!(e.dim, UWORD | TIMEW | TSCALE | DEG))
 }
 
+/// In "under 20 € 12/25" the mark closes 20. A numeral in a
+/// preceding phrase such as "July 5" provides no such evidence.
+pub fn price_position(before: &str) -> bool {
+    let head = before.trim_end();
+    head.is_empty()
+        || head.ends_with(['<', '>', '=', '≤', '≥', '(', ';'])
+        || head.split_whitespace().next_back().is_some_and(|word| {
+            [
+                "under", "over", "below", "above", "than", "between", "to", "least", "most", "max", "min", "price",
+                "pay", "cost", "budget", "priced", "minus", "negative",
+            ]
+            .iter()
+            .any(|w| word.eq_ignore_ascii_case(w))
+        })
+}
+
 pub(super) fn slash_pair_after(ctx: &Ctx<'_>, mark: usize) -> bool {
     let slash = mark + 2;
     slash + 1 < ctx.lexed.len()
@@ -149,7 +165,7 @@ pub(super) fn closes_price(ctx: &Ctx<'_>, mark: usize) -> bool {
             || ctx.punct(mark).is_some_and(is_currency_sign)
                 && (ctx.lexeme(mark).glued
                     || ctx.raw(mark - 1).contains(char::is_whitespace)
-                    || slash_pair_after(ctx, mark)))
+                    || slash_pair_after(ctx, mark) && price_position(&ctx.text[..ctx.lexeme(mark - 1).start as usize])))
 }
 
 /// The unit after a number may belong to a separate count or fraction

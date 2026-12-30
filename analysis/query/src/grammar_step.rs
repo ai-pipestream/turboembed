@@ -13,8 +13,8 @@ use turbo_grammar::{GRAMMAR, GrammarAnnotator, QuantityWords};
 use crate::lang_model::normalize_language_code;
 
 mod prices;
-pub(crate) use prices::space_grouped_price;
 use prices::{separate_tails, with_folded_dollars};
+pub(crate) use prices::{slash_after_sign, space_grouped_price};
 
 /// The unit grammars a profile can run, each with one parser pool shared
 /// by its steps and their skip checks.
