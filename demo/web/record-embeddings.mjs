@@ -64,12 +64,25 @@ try {
   const portable = command === "portable";
   const exporting = portable || command === "export";
   if (exporting) {
-    // Local files cannot fetch sibling recordings. Carry the checked
-    // bytes in a classic script and keep their request/response pins.
-    const files = portable ? Object.fromEntries(answers.map(({path, data}) =>
-      [path.split(sep).join("/"), data.toString("base64")])) : null;
+    // A file: page cannot fetch sibling files. Let the bundler load
+    // the verified binary assets directly into the classic script.
+    const inject = [];
+    if (portable) {
+      const imports = [], files = [];
+      for (const [i, {path, data}] of answers.entries()) {
+        await writeFile(join(scratch, i + ".bin"), data);
+        imports.push(`import file${i} from "./${i}.bin";`);
+        files.push(`[${JSON.stringify(path.split(sep).join("/"))}, file${i}]`);
+      }
+      const assets = join(scratch, "assets.mjs");
+      await writeFile(assets, imports.join("\n") + `\nexport const RECORDED_FILES = new Map([${files.join(",")}]);`);
+      inject.push(assets);
+    } else {
+      define.RECORDED_FILES = "null";
+    }
     await build({entryPoints: ["demo/web/src/learn/replay.ts"], outfile: join(target, "replay.js"),
-                 define: { ...define, RECORDED_FILES: JSON.stringify(files), RECORDED_PAIRS: JSON.stringify(answers.map((a) => a.pair)) },
+                 inject, loader: { ".bin": "binary" },
+                 define: { ...define, RECORDED_PAIRS: JSON.stringify(answers.map((a) => a.pair)) },
                  platform: "browser", target: "es2022", bundle: true, format: portable ? "iife" : "esm", minify: true});
   }
   if (command === "record" || exporting) {
