@@ -1,0 +1,106 @@
+//! Distinguish a second count from the terms of a grouped price.
+use super::super::{ENGLISH, WORDS};
+use super::same_paragraph;
+
+/// A qualifier can end a price ("shipping included") or introduce
+/// the thing being counted ("500 shipping boxes"). Follow consecutive
+/// modifiers to their noun, stopping at a clause or paragraph boundary.
+pub(super) fn counted_by_word(mut tail: &str) -> bool {
+    let mut qualified = false;
+    while let Some(after) = same_paragraph(tail) {
+        let word =
+            after.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
+        if word.is_empty() {
+            break;
+        }
+        let modifier = crate::lang_model::with_lowercase(word, |w| {
+            matches!(
+                w,
+                "shipping"
+                    | "delivery"
+                    | "available"
+                    | "refundable"
+                    | "nonrefundable"
+                    | "prepaid"
+                    | "guaranteed"
+                    | "firm"
+                    | "reduced"
+                    | "discounted"
+                    | "dated"
+            )
+        });
+        if !modifier {
+            if !qualified {
+                return !price_context(word);
+            }
+            // A compound such as "prepaid SIM cards" can put
+            // several words between the modifier and the plural.
+            // Stop at the first new clause, e.g. "delivery in 3 days".
+            if crate::lang_model::with_lowercase(word, ends_description) {
+                return false;
+            }
+            if crate::lang_model::with_lowercase(word, turbo_grammar::lang::english_measure) {
+                return true;
+            }
+            // The broad price triggers include adjectives such as
+            // "business" (days) and "budget" (price). They can also
+            // describe rooms, so only a clause boundary ends this scan.
+            if crate::lang_model::is_en_time_trigger(word) {
+                return false;
+            }
+            if crate::lang_model::with_lowercase(word, |w| {
+                w.ends_with('s') && !w.ends_with("ss") && !WORDS[ENGLISH].is_unit(w)
+            }) {
+                return true;
+            }
+        }
+        qualified = true;
+        tail = &after[word.len()..];
+        if !tail.starts_with(char::is_whitespace) {
+            break;
+        }
+    }
+    false
+}
+
+/// A later subject or verb can also end in s ("while supplies last",
+/// "delivery takes two days"). Neither supplies a count. Check these
+/// boundaries before looking for the end of a compound noun.
+#[rustfmt::skip]
+fn ends_description(word: &str) -> bool {
+    matches!(word,
+        "and" | "or" | "as" | "at" | "by" | "during" | "for" | "from" | "in" | "of" | "on" | "to" | "over"
+        | "after" | "before" | "between" | "past" | "since" | "through" | "under" | "with" | "per" | "plus"
+        | "including" | "excluding" | "included" | "excluded" | "is" | "was" | "are" | "were" | "only"
+        | "via" | "across" | "along" | "among" | "against" | "away" | "beyond" | "despite" | "except"
+        | "inside" | "into" | "near" | "off" | "onto" | "out" | "outside" | "throughout" | "toward"
+        | "towards" | "upon" | "versus" | "within" | "without" | "unless" | "until" | "when"
+        | "whenever" | "while" | "where" | "if" | "whether" | "although" | "but" | "because" | "so"
+        | "that" | "which" | "who" | "also" | "always" | "overseas" | "worldwide" | "not" | "never"
+        | "be" | "has" | "have" | "may" | "must" | "can" | "will" | "does" | "should"
+        | "takes" | "starts" | "ends" | "arrives" | "ships" | "applies" | "requires" | "begins"
+        | "includes" | "excludes" | "varies" | "depends" | "runs" | "adds" | "remains"
+        | "charges" | "extras" | "surcharges" | "duties" | "expenses" | "rates" | "costs" | "fees" | "taxes")
+}
+
+/// Right beside a numeral the grammar can read a currency adjective
+/// such as "US". Inside "prepaid US SIM cards" it modifies the product.
+fn price_context(word: &str) -> bool {
+    WORDS[ENGLISH].is_unit(word) || price_clause(word)
+}
+
+#[rustfmt::skip]
+fn price_clause(word: &str) -> bool {
+    crate::lang_model::is_time_ctx(word, 0, word.len(), crate::lang_model::is_en_time_trigger(word))
+        || crate::lang_model::with_lowercase(word, |w| {
+            matches!(w,
+                    "plus" | "including" | "excluding" | "inclusive" | "exclusive" | "included" | "excluded"
+                    | "with" | "without" | "tax" | "taxes" | "vat" | "net" | "gross" | "cash" | "total"
+                    | "budget" | "price" | "priced" | "cost" | "costs" | "paid" | "rent" | "just" | "only"
+                    | "each" | "per" | "exactly" | "precisely" | "approximately" | "was" | "is" | "now"
+                    | "salary" | "fee" | "fees" | "deposit" | "worth" | "value" | "spent" | "spend" | "charge"
+                    | "charges" | "amount" | "payment" | "paying" | "sale" | "payable" | "discount" | "offer"
+                    | "apiece" | "negotiable" | "upfront"
+                    | "precio" | "售价" | "im" | "vor")
+        })
+}

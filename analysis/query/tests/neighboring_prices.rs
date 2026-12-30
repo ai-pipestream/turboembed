@@ -190,11 +190,19 @@ fn an_unlisted_product_description_does_not_multiply_a_price() {
         ("booking for 2 500€", "2 500€", 2500.0, "booking"),
         ("in case of 1 200$ loss", "1 200$", 1200.0, "case loss"),
         ("in cases of 1 200$ loss", "1 200$", 1200.0, "cases loss"),
+        ("in cases of 1 200 USD cash loss", "1 200 USD", 1200.0, "cases cash loss"),
+        ("in cases of 1 200 USD tax fraud", "1 200 USD", 1200.0, "cases tax fraud"),
+        ("in cases of 1 200 USD fee disputes", "1 200 USD", 1200.0, "cases fee disputes"),
+        ("in cases of 1 200 USD price increases", "1 200 USD", 1200.0, "cases price increases"),
+        ("in cases of 1 200 USD budget overruns", "1 200 USD", 1200.0, "cases budget overruns"),
         ("cases of 12 300$", "300$", 300.0, "cases 12"),
         ("sold in cases of 12 300$", "300$", 300.0, "sold cases 12"),
         ("wine sold in cases of 12 300 USD delivered", "300 USD", 300.0, "wine sold cases 12 delivered"),
         ("soda sold in cases of 24 150 USD", "150 USD", 150.0, "soda sold cases 24"),
         ("hotel under €90 300 available double rooms", "€90", 90.0, "hotel 300 available double rooms"),
+        ("hotel under €90 300 available family rooms", "€90", 90.0, "hotel 300 available family rooms"),
+        ("hotel under €90 300 available business rooms", "€90", 90.0, "hotel 300 available business rooms"),
+        ("hotel under €90 300 available budget rooms", "€90", 90.0, "hotel 300 available budget rooms"),
         ("concert €80 200 refundable concert tickets", "€80", 80.0, "concert 200 refundable concert tickets"),
         ("under €90 300 available GB", "€90", 90.0, "300 available GB"),
         ("sold in cases of 12 300 USD", "300 USD", 300.0, "sold cases 12"),
@@ -535,6 +543,42 @@ fn a_shipping_condition_does_not_take_digits_from_the_price() {
                     assert_eq!(plan.filters[1].payload, query.analyze(tail).unwrap().filters[0].payload, "{text}");
                     assert_eq!(plain.filters[1].kind, profile.analyze(tail).unwrap().filters[0].kind, "{text}");
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_delivery_clause_or_loss_description_does_not_supply_a_count() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (words, free) in [
+        ("shipping via UPS", "shipping via UPS"),
+        ("delivery across state lines", "delivery across state lines"),
+        ("available while supplies last", "available supplies last"),
+        ("shipping extra outside city limits", "shipping extra outside city limits"),
+        ("shipping available worldwide except islands", "shipping available worldwide except islands"),
+        ("delivery usually takes two days", "delivery usually takes"),
+        ("shipping typically takes 2 weeks", "shipping typically takes"),
+        ("delivery takes 3 days", "delivery takes"),
+        ("shipping extras included", "shipping extras included"),
+        ("shipping surcharges included", "shipping surcharges included"),
+    ] {
+        for tail in ["", " at 3pm", " and €1 234"] {
+            let text = format!("under $12 500 {words}{tail}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let reference = format!("under $12500 {words}{tail}");
+            let base = query.analyze(&reference).unwrap();
+            let other = profile.analyze(&reference).unwrap();
+            assert_eq!(plan.free_text, free, "{text}");
+            assert_eq!(plain.free_text, free, "{text}");
+            assert_eq!(&text[plan.filters[0].value_span.range()], "$12 500", "{text}");
+            assert_eq!(plan.filters.len(), base.filters.len(), "{text}");
+            assert_eq!(plain.filters.len(), other.filters.len(), "{text}");
+            for i in 0..base.filters.len() {
+                assert_eq!(plan.filters[i].payload, base.filters[i].payload, "{text}");
+                assert_eq!(plain.filters[i].kind, other.filters[i].kind, "{text}");
             }
         }
     }

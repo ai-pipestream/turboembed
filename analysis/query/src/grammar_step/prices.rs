@@ -5,6 +5,9 @@ use turbo_grammar::GrammarAnnotator;
 
 use super::{digit, mixed_numeral, price_separator};
 
+mod terms;
+use terms::counted_by_word;
+
 /// An identifier or rank can own a number before a suffix price.
 /// A word such as "budget" or "pay" does not establish a separate count.
 fn count_before(head: &str) -> bool {
@@ -111,86 +114,6 @@ pub(super) fn measurement_group(field: &str) -> bool {
     tail.starts_with(char::is_whitespace)
         && !field.starts_with(|c| turbo_unicode::java::digit(c) == Some(0))
         && counted_by_word(tail)
-}
-
-/// A qualifier can end a price ("shipping included") or introduce
-/// the thing being counted ("500 shipping boxes"). Follow consecutive
-/// modifiers to their noun, stopping at a clause or paragraph boundary.
-fn counted_by_word(mut tail: &str) -> bool {
-    let mut qualified = false;
-    while let Some(after) = same_paragraph(tail) {
-        let word =
-            after.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
-        if word.is_empty() {
-            break;
-        }
-        let modifier = crate::lang_model::with_lowercase(word, |w| {
-            matches!(
-                w,
-                "shipping"
-                    | "delivery"
-                    | "available"
-                    | "refundable"
-                    | "nonrefundable"
-                    | "prepaid"
-                    | "guaranteed"
-                    | "firm"
-                    | "reduced"
-                    | "discounted"
-                    | "dated"
-            )
-        });
-        if !modifier {
-            if !qualified {
-                return !price_context(word);
-            }
-            // A compound such as "prepaid SIM cards" can put
-            // several words between the modifier and the plural.
-            // Stop at the first new clause, e.g. "delivery in 3 days".
-            if crate::lang_model::with_lowercase(word, turbo_grammar::lang::english_measure) {
-                return true;
-            }
-            if price_clause(word) {
-                return false;
-            }
-            if crate::lang_model::with_lowercase(word, |w| {
-                w.ends_with('s')
-                    && !w.ends_with("ss")
-                    && !matches!(w, "overseas" | "always")
-                    && !super::WORDS[super::ENGLISH].is_unit(w)
-            }) {
-                return true;
-            }
-        }
-        qualified = true;
-        tail = &after[word.len()..];
-        if !tail.starts_with(char::is_whitespace) {
-            break;
-        }
-    }
-    false
-}
-
-/// Right beside a numeral the grammar can read a currency adjective
-/// such as "US". Inside "prepaid US SIM cards" it modifies the product.
-fn price_context(word: &str) -> bool {
-    super::WORDS[super::ENGLISH].is_unit(word) || price_clause(word)
-}
-
-#[rustfmt::skip]
-fn price_clause(word: &str) -> bool {
-    crate::lang_model::is_time_ctx(word, 0, word.len(), crate::lang_model::is_en_time_trigger(word))
-        || crate::lang_model::with_lowercase(word, |w| {
-            matches!(w,
-                    "plus" | "including" | "excluding" | "inclusive" | "exclusive" | "included" | "excluded"
-                    | "with" | "without" | "tax" | "taxes" | "vat" | "net" | "gross" | "cash" | "total"
-                    | "budget" | "price" | "priced" | "cost" | "costs" | "paid" | "rent" | "just" | "only"
-                    | "each" | "per" | "exactly" | "precisely" | "approximately" | "was" | "is" | "now"
-                    | "salary" | "fee" | "fees" | "deposit" | "worth" | "value" | "spent" | "spend" | "charge"
-                    | "charges" | "amount" | "payment" | "paying" | "sale" | "payable" | "discount" | "offer"
-                    | "apiece" | "negotiable" | "upfront"
-                    | "precio" | "售价" | "im" | "vor")
-        })
 }
 
 fn measurement_tail(tail: &str, grouped: bool) -> bool {
@@ -516,9 +439,13 @@ fn separate_count(text: &str, span: Span) -> bool {
             }
             let after = same_paragraph(&text[span.end as usize..]).unwrap_or_default();
             let complement = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-            if name == "case" || (!complement.is_empty() && !price_context(complement)) {
-                return false;
-            }
+            // Payment words can also modify a loss or a dispute.
+            // Only a separate clause or a unit price ends the count.
+            let separate = complement.is_empty()
+                || crate::lang_model::with_lowercase(complement, |w| {
+                    matches!(w, "each" | "apiece" | "per" | "plus" | "at" | "and" | "or")
+                });
+            return name == "cases" && link.eq_ignore_ascii_case("of") && separate;
         }
         link.eq_ignore_ascii_case("of")
             && matches!(singular, "pack" | "set" | "group" | "box" | "case" | "bundle" | "lot" | "batch")
