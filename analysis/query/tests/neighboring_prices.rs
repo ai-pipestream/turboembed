@@ -181,6 +181,14 @@ fn an_unlisted_product_description_does_not_multiply_a_price() {
         ("set of 12 300$", "300$", 300.0, "set 12"),
         ("group of 6 250€", "250€", 250.0, "group 6"),
         ("table for 6 250€", "250€", 250.0, "table 6"),
+        ("lego $50 500 shipping boxes", "$50", 50.0, "lego 500 shipping boxes"),
+        ("hotel under €90 300 available rooms", "€90", 90.0, "hotel 300 available rooms"),
+        ("flights €80 200 refundable tickets", "€80", 80.0, "flights 200 refundable tickets"),
+        ("tickets for 1 200$", "1 200$", 1200.0, "tickets"),
+        ("ticket for 2 500$", "2 500$", 2500.0, "ticket"),
+        ("room for 1 200€", "1 200€", 1200.0, "room"),
+        ("booking for 2 500€", "2 500€", 2500.0, "booking"),
+        ("in case of 1 200$ loss", "1 200$", 1200.0, "case loss"),
     ] {
         for suffix in ["", " at 3pm", " and €1 234"] {
             let text = format!("{base}{suffix}");
@@ -200,22 +208,31 @@ fn an_unlisted_product_description_does_not_multiply_a_price() {
 }
 
 #[test]
-fn an_ambiguous_suffix_price_stays_available_for_text_search() {
+fn a_grouped_suffix_price_survives_unrelated_clauses() {
     let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
     let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
-    for (base, free) in [("laptop 1 200$", "laptop 1 200"), ("laptop 1 200€", "laptop 1 200")] {
-        for suffix in ["", " at 3pm", " and €1 234"] {
-            let text = format!("{base}{suffix}");
-            let plan = query.analyze(&text).unwrap();
-            let plain = profile.analyze(&text).unwrap();
-            let n = usize::from(!suffix.is_empty());
-            assert_eq!(plan.filters.len(), n, "{text}");
-            assert_eq!(plain.filters.len(), n, "{text}");
-            assert_eq!(plan.free_text, free, "{text}");
-            assert_eq!(plain.free_text, free, "{text}");
-            if n > 0 {
-                assert_eq!(plan.filters[0].payload, query.analyze(suffix).unwrap().filters[0].payload, "{text}");
-                assert_eq!(plain.filters[0].kind, profile.analyze(suffix).unwrap().filters[0].kind, "{text}");
+    for owner in ["laptop", "hotels", "salaries", "refund", "insurance", "tuition"] {
+        for (price, currency) in [("1 200$", "USD"), ("1 200€", "EUR"), ("1 200£", "GBP")] {
+            for suffix in ["", " at 3pm", " and €1 234"] {
+                let text = format!("{owner} {price}{suffix}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                let n = 1 + usize::from(!suffix.is_empty());
+                assert_eq!(plan.filters.len(), n, "{text}");
+                assert_eq!(plain.filters.len(), n, "{text}");
+                assert_eq!(plan.free_text, owner, "{text}");
+                assert_eq!(plain.free_text, owner, "{text}");
+                let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[0].payload else {
+                    panic!("{text}")
+                };
+                assert_eq!((raw.currency.as_str(), *amount_f64), (currency, 1200.0), "{text}");
+                assert_eq!(&text[plan.filters[0].value_span.range()], price);
+                assert_eq!(plain.filters[0].surface, price);
+                assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+                if n > 1 {
+                    assert_eq!(plan.filters[1].payload, query.analyze(suffix).unwrap().filters[0].payload, "{text}");
+                    assert_eq!(plain.filters[1].kind, profile.analyze(suffix).unwrap().filters[0].kind, "{text}");
+                }
             }
         }
     }
@@ -279,12 +296,27 @@ fn calendar_and_price_qualifiers_keep_the_complete_group() {
     for head in ["salary", "fee", "deposit", "worth", "value", "I spent"] {
         check(&format!("{head} 1 200$"), &[1200.0]);
     }
-    for tail in ["apiece", "negotiable", "upfront", "available", "shipping included"] {
+    for tail in [
+        "apiece",
+        "negotiable",
+        "upfront",
+        "available",
+        "shipping included",
+        "refundable",
+        "guaranteed",
+        "prepaid",
+        "firm",
+        "reduced",
+        "dated July 4 at 3pm",
+    ] {
         check(&format!("€12 500 {tail}"), &[12500.0]);
+        check(&format!("under $12 500.00 {tail}"), &[12500.0]);
     }
     check("laptop 1 200 USD", &[1200.0]);
     check("laptop 1 200.50$", &[1200.5]);
-    check("hotels 1 200€ or 3 400€", &[1200.0, 3400.0]);
+    for link in [" or ", " and ", ", ", " to "] {
+        check(&format!("hotels 1 200€{link}3 400€ per night"), &[1200.0, 3400.0]);
+    }
     check("€12 500 im Dezember", &[12500.0]);
     check("house 1 200 000$", &[1200000.0]);
     check("house 1 200 000 USD", &[1200000.0]);
@@ -341,14 +373,16 @@ fn another_paragraph_cannot_supply_a_price_or_its_sign() {
             let text = format!("laptop 1 200${gap}{second}");
             let plan = query.analyze(&text).unwrap();
             let plain = profile.analyze(&text).unwrap();
-            assert_eq!(plan.filters.len(), 1, "{text:?}: {:?}", plan.filters);
-            assert_eq!(plain.filters.len(), 1, "{text:?}");
-            assert_eq!(plan.filters[0].surface, second, "{text:?}");
-            assert_eq!(plain.filters[0].surface, second, "{text:?}");
-            assert_eq!(plan.filters[0].payload, query.analyze(second).unwrap().filters[0].payload);
-            assert_eq!(plain.filters[0].kind, profile.analyze(second).unwrap().filters[0].kind);
-            assert_eq!(plan.free_text, "laptop 1 200");
-            assert_eq!(plain.free_text, "laptop 1 200");
+            assert_eq!(plan.filters.len(), 2, "{text:?}: {:?}", plan.filters);
+            assert_eq!(plain.filters.len(), 2, "{text:?}");
+            for (i, price) in ["1 200$", second].into_iter().enumerate() {
+                assert_eq!(plan.filters[i].surface, price, "{text:?}");
+                assert_eq!(plain.filters[i].surface, price, "{text:?}");
+                assert_eq!(plan.filters[i].payload, query.analyze(price).unwrap().filters[0].payload);
+                assert_eq!(plain.filters[i].kind, profile.analyze(price).unwrap().filters[0].kind);
+            }
+            assert_eq!(plan.free_text, "laptop");
+            assert_eq!(plain.free_text, "laptop");
 
             let text = format!("iphone 15 999${gap}{second}");
             let plan = query.analyze(&text).unwrap();
@@ -410,8 +444,8 @@ fn a_count_phrase_cannot_start_in_the_previous_paragraph() {
     let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
     for (owner, link, amount, separate) in [
         ("table", "For", "1 200€", "200€"),
-        ("room", "for", "1 200€", "200€"),
-        ("booking", "for", "1 200€", "200€"),
+        ("room", "for", "1 200€", "1 200€"),
+        ("booking", "for", "1 200€", "1 200€"),
         ("table", "for", "6 250€", "250€"),
         ("boxes", "of", "12 300 USD", "300 USD"),
         ("batches", "of", "12 300 USD", "300 USD"),

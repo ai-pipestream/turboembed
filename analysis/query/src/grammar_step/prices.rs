@@ -113,18 +113,44 @@ pub(super) fn measurement_group(field: &str) -> bool {
         && counted_by_word(tail)
 }
 
-fn counted_by_word(tail: &str) -> bool {
-    let after = tail.trim_start();
-    let word =
-        after.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
-    !word.is_empty()
-        && !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - after.len()])
-        && !price_context(word)
+/// A qualifier can end a price ("shipping included") or introduce
+/// the thing being counted ("500 shipping boxes"). Follow consecutive
+/// modifiers to their noun, stopping at a clause or paragraph boundary.
+fn counted_by_word(mut tail: &str) -> bool {
+    while let Some(after) = same_paragraph(tail) {
+        let word =
+            after.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
+        if word.is_empty() {
+            break;
+        }
+        let modifier = crate::lang_model::with_lowercase(word, |w| {
+            matches!(
+                w,
+                "shipping"
+                    | "delivery"
+                    | "available"
+                    | "refundable"
+                    | "nonrefundable"
+                    | "prepaid"
+                    | "guaranteed"
+                    | "firm"
+                    | "reduced"
+                    | "discounted"
+                    | "dated"
+            )
+        });
+        if !modifier {
+            return !price_context(word);
+        }
+        tail = &after[word.len()..];
+        if !tail.starts_with(char::is_whitespace) {
+            break;
+        }
+    }
+    false
 }
 
-/// The same quantity, comparison and calendar cues can precede or
-/// follow a price. Recognize the adjoining clause before treating its
-/// first word as something the digits might count.
+/// A price can take a currency, a payment term or a link to the next clause.
 #[rustfmt::skip]
 fn price_context(word: &str) -> bool {
     crate::lang_model::is_time_ctx(word, 0, word.len(), crate::lang_model::is_en_time_trigger(word))
@@ -137,7 +163,7 @@ fn price_context(word: &str) -> bool {
                     | "each" | "per" | "exactly" | "precisely" | "approximately" | "was" | "is" | "now"
                     | "salary" | "fee" | "fees" | "deposit" | "worth" | "value" | "spent" | "spend" | "charge"
                     | "charges" | "amount" | "payment" | "paying" | "sale" | "payable" | "discount" | "offer"
-                    | "apiece" | "negotiable" | "upfront" | "available" | "shipping" | "delivery"
+                    | "apiece" | "negotiable" | "upfront"
                     | "precio" | "售价" | "im" | "vor")
         })
 }
@@ -210,8 +236,7 @@ fn same_paragraph(tail: &str) -> Option<&str> {
 }
 
 /// The next price can open with a sign or a code, or close with one
-/// after any number of groups. Use the same boundary when separating
-/// the amounts and when deciding whether to keep the first one.
+/// after any number of groups. Never borrow a sign from a later paragraph.
 fn next_price(tail: &str) -> bool {
     let Some(text) = same_paragraph(tail) else { return false };
     if text.starts_with(digit) {
@@ -417,95 +442,53 @@ fn previous_word(head: &str) -> Option<(&str, &str)> {
     Some((&trimmed[..trimmed.len() - word.len()], word))
 }
 
-/// In "gate 4 250€ fee" only 250€ is the price. With no signal
-/// for either reading ("laptop 1 200€"), avoid a hard price filter.
-#[derive(Clone, Copy, PartialEq)]
-enum Suffix {
-    Keep,
-    Separate,
-    Ambiguous,
-}
-
-fn suffix_price(text: &str, span: Span) -> Suffix {
+/// Keep the grammar's grouped amount unless the first number
+/// belongs to a model, a rank or a count. "Table for 6" counts
+/// guests, while "tickets for 1 200€" names the price of the tickets.
+fn separate_count(text: &str, span: Span) -> bool {
     let raw = &text[span.range()];
     let rest = raw.trim_start_matches(digit);
     let head = &text[..span.start as usize];
     if rest.len() == raw.len() || turbo_grammar::lang::price_position(head) {
-        return Suffix::Keep;
+        return false;
     }
-    let Some(mut tail) = rest.strip_prefix(' ').and_then(group_tail) else { return Suffix::Keep };
-    let repeated = tail.strip_prefix(' ').and_then(group_tail).is_some();
+    let Some(mut tail) = rest.strip_prefix(' ').and_then(group_tail) else { return false };
     while let Some(next) = tail.strip_prefix(' ').and_then(group_tail) {
         tail = next;
     }
-    let mark = tail.trim_start();
-    if !currency_mark(mark) {
-        return Suffix::Keep;
+    if !currency_mark(tail.trim_start()) {
+        return false;
     }
-    let Some((before_link, link)) = previous_word(head) else { return Suffix::Keep };
-    // Both gaps in "table for 6" must stay in the same paragraph.
-    let owner = previous_word(before_link).map_or("", |(_, word)| word);
-    let counted = crate::lang_model::with_lowercase(owner, |name| {
+    let Some((before_link, link)) = previous_word(head) else { return false };
+    if count_before(head) {
+        return true;
+    }
+    let Some((before_owner, owner)) = previous_word(before_link) else { return false };
+    crate::lang_model::with_lowercase(owner, |name| {
         let singular = match name {
             "boxes" | "batches" => &name[..name.len() - 2],
             _ => name.strip_suffix('s').unwrap_or(name),
         };
-        (link.eq_ignore_ascii_case("of")
-            && matches!(singular, "pack" | "set" | "group" | "box" | "case" | "bundle" | "lot" | "batch"))
-            || (link.eq_ignore_ascii_case("for") && matches!(singular, "table" | "room" | "booking" | "ticket"))
-    });
-    if count_before(head) || counted {
-        return Suffix::Separate;
-    }
-    let word = head.trim_end().rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    // Repeated thousands groups or consecutive marked prices supply
-    // their own evidence even without a comparison word.
-    let another_price = same_paragraph(&text[span.end as usize..]).is_some_and(|next| {
-        next_price(next)
-            || (next.get(..2).is_some_and(|link| link.eq_ignore_ascii_case("or"))
-                && next[2..].starts_with(char::is_whitespace)
-                && next_price(&next[2..]))
-    });
-    if word.is_empty()
-        || repeated
-        || rest[..rest.len() - tail.len()].contains(['.', ','])
-        || mark.starts_with(char::is_alphabetic)
-        || another_price
-        || rest[1..].starts_with(|c| turbo_unicode::java::digit(c) == Some(0))
-        || price_context(word)
-    {
-        return Suffix::Keep;
-    }
-    Suffix::Ambiguous
-}
-
-/// A later clause can make the numeric cursor return just "200$"
-/// in "laptop 1 200$". It must respect the same ambiguity as the grammar.
-pub(super) fn ambiguous_suffix(text: &str, span: Span) -> bool {
-    let Some(left) = text[..span.start as usize].strip_suffix(' ') else { return false };
-    if !left.ends_with(digit) || !super::space_group(' ', &text[span.range()]) {
-        return false;
-    }
-    let start = left.trim_end_matches(digit).len();
-    suffix_price(text, Span::new(start as u32, span.end)) == Suffix::Ambiguous
+        if link.eq_ignore_ascii_case("for") {
+            return singular == "table";
+        }
+        // "in case of loss" is a condition, "a case of 12" is a count.
+        if name == "case" && previous_word(before_owner).is_some_and(|(_, w)| w.eq_ignore_ascii_case("in")) {
+            return false;
+        }
+        link.eq_ignore_ascii_case("of")
+            && matches!(singular, "pack" | "set" | "group" | "box" | "case" | "bundle" | "lot" | "batch")
+    })
 }
 
 /// Reparse only disjoint matches, never the whole query per price.
 pub(super) fn separate_tails(inner: &GrammarAnnotator, text: &str, money: Money) -> Result<Money, Error> {
-    if !money
-        .spans
-        .iter()
-        .any(|(_, span)| suffix_price(text, span) != Suffix::Keep || price_prefix(text, span).is_some())
-    {
+    if !money.spans.iter().any(|(_, span)| separate_count(text, span) || price_prefix(text, span).is_some()) {
         return Ok(money);
     }
     let mut out = Money::new(money.spans.view());
     for (ix, span) in money.spans.iter() {
-        let suffix = suffix_price(text, span);
-        if suffix == Suffix::Ambiguous {
-            continue;
-        }
-        let slice = if suffix == Suffix::Separate {
+        let slice = if separate_count(text, span) {
             let raw = &text[span.range()];
             let price = raw.trim_start_matches(digit).trim_start();
             Some((span.end - price.len() as u32, price))
