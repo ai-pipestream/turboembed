@@ -1,0 +1,56 @@
+//! Test the same price boundaries for the amount and time readers.
+use turbo_analysis::Span;
+
+use super::written_amounts;
+
+/// Footnote numbers can touch a complete word or price. A decimal
+/// digit, underscore, letter or combining mark continues an identifier.
+pub(crate) fn word_end(src: &str, end: usize) -> bool {
+    turbo_numeric::scan::boundary_after(src, end)
+        || src[end..]
+            .starts_with(|c| turbo_unicode::category::general_category(c) == turbo_unicode::GeneralCategory::No)
+}
+
+/// An invalid price must not hide a year before it. Check the source
+/// edges here and when choosing between a price and a temporal filter.
+/// The grammar can stop at the sign in 7$A40. A numeric window can start
+/// at CDN in 型号CDN$40. The numeric reader allows a plain sign after a
+/// date (12/25$5), but a regional mark needs a word boundary.
+pub(super) fn rejected_price(src: &str, span: Span, grammar: bool) -> bool {
+    use turbo_numeric::scan::{boundary_after, boundary_before};
+    let raw = &src[span.range()];
+    // A separate reading of "50 cents" must not survive when the
+    // original price was folded and "cents_1" names an identifier.
+    if grammar && !word_end(src, span.end as usize) {
+        let word = raw.trim_start_matches(crate::grammar_step::digit).trim_start();
+        if word.eq_ignore_ascii_case("cent") || word.eq_ignore_ascii_case("cents") {
+            return true;
+        }
+    }
+    let inside_code = raw.split_once('$').is_some_and(|(left, right)| {
+        let letter = |c: char| c.is_ascii_alphabetic();
+        let (start, end) = (span.start as usize, span.end as usize);
+        if left.ends_with(letter) || right.starts_with(letter) || (grammar && right.is_empty()) {
+            let before = raw.trim_end_matches(char::is_alphabetic);
+            let unit = &raw[before.len()..];
+            let complete = grammar
+                && !unit.is_empty()
+                && (before.ends_with(|c: char| c.is_whitespace() || c == '/')
+                    || unit.eq_ignore_ascii_case("cent")
+                    || unit.eq_ignore_ascii_case("cents"));
+            let ends = if complete { word_end(src, end) } else { boundary_after(src, end) };
+            return !boundary_before(src, start) || !ends;
+        }
+        // A plain sign can touch a date or unspaced text, but the
+        // grammar must not restart at the dollar inside a longer mark.
+        if left.is_empty() && turbo_numeric::money::letter_before_symbol(src, start) {
+            return true;
+        }
+        // Keep the sign in "minus $40²". Superscripts and vulgar
+        // fractions are not decimal digits in the grammar.
+        grammar && !word_end(src, end)
+    });
+    inside_code
+        || crate::grammar_step::invalid_price(src, span)
+        || (grammar && written_amounts::ends_in_priced_fraction(src, span))
+}
