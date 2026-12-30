@@ -181,7 +181,7 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let detail = &rest[noun.len()..];
     let stock = noun.eq_ignore_ascii_case("stock");
     (stock || noun.eq_ignore_ascii_case("inventory"))
-        && (store_policy(detail, stock || price_limit(left)) || !financial_noun(detail))
+        && (store_policy(detail, stock || product_before(left)) || !financial_noun(detail))
 }
 
 /// Read the next word within a compound, without crossing punctuation
@@ -194,23 +194,29 @@ fn next_word(tail: &str) -> (&str, &str) {
     (word, &after[word.len()..])
 }
 
-/// A comparison can introduce a listing even without a product name.
-/// An arbitrary preceding word ("records show") is not a comparison.
-fn price_limit(left: &str) -> bool {
-    let prefix = left.trim_end_matches(super::digit);
-    let Some((before, mark)) = super::previous_word(prefix) else { return false };
-    let head = if super::iso_code(mark) || mark.contains(crate::extract::is_price_sign) { before } else { prefix };
-    super::previous_word(head)
-        .is_some_and(|(_, word)| turbo_grammar::lang::price_position(head) || word.eq_ignore_ascii_case("to"))
+/// "In inventory" can introduce an expense even after "up to" or
+/// "under". Require a recognizable product for the listing reading.
+/// Unknown subjects retain the amount in "inventory financing".
+#[rustfmt::skip]
+fn product_before(left: &str) -> bool {
+    let Some(word) = price_subject_before(left) else { return false };
+    crate::lang_model::with_lowercase(word, |w| {
+        matches!(w.strip_suffix('s').unwrap_or(w),
+            "product" | "item" | "unit" | "part" | "model" | "widget" | "cable" | "adapter" | "charger"
+            | "laptop" | "computer" | "monitor" | "phone" | "iphone" | "tablet" | "camera" | "printer"
+            | "tv" | "speaker" | "headphone" | "earbud" | "keyboard" | "mouse" | "drive" | "router"
+            | "book" | "planner" | "chair" | "desk" | "shirt" | "shoe" | "jacket" | "bag" | "bike" | "car")
+    })
 }
 
-/// "In stock" and explicit price limits support a listing reading.
+/// "In stock" and named products support a listing reading.
 /// Look for both a retail subject and its predicate in this clause.
 /// Modifiers such as "contactless" can precede "payments accepted".
 /// A financial noun like "losses" or "funds" cannot supply that subject.
 #[rustfmt::skip]
 fn store_policy(mut tail: &str, listing: bool) -> bool {
     let mut policy = false;
+    let mut terms = false;
     loop {
         let (word, rest) = next_word(tail);
         if word.is_empty() {
@@ -225,7 +231,7 @@ fn store_policy(mut tail: &str, listing: bool) -> bool {
             "sale" if next.eq_ignore_ascii_case("ends") || next.eq_ignore_ascii_case("starts") => Some(true),
             "cash" | "credit" | "payment" | "card" if crate::lang_model::with_lowercase(next,
                 |n| matches!(n, "or" | "and" | "on" | "upon" | "preferred")) => Some(true),
-            "cash" | "card" | "payment" if next.eq_ignore_ascii_case("at") && listing => Some(true),
+            "cash" | "card" | "credit" | "payment" if next.eq_ignore_ascii_case("at") && listing => Some(true),
             "interest" if next.eq_ignore_ascii_case("free") => Some(true),
             "reserve" if crate::lang_model::with_lowercase(next,
                 |n| matches!(n, "now" | "today" | "yours" | "online")) => Some(true),
@@ -237,14 +243,18 @@ fn store_policy(mut tail: &str, listing: bool) -> bool {
                 policy = true;
                 None
             }
-            "delivery" | "shipping" | "pickup" | "payment" | "payments" | "financing" => {
+            "delivery" | "shipping" | "pickup" | "payment" | "payments" | "financing" | "insurance"
+            | "fee" | "fees" | "charge" | "charges" | "cost" | "costs" | "surcharge" | "surcharges" => {
+                terms = true;
                 policy |= listing;
                 None
             }
-            "accepted" | "available" | "included" | "excluded" | "only" | "offered" | "optional"
-            | "welcome" | "allowed" | "required" | "waived" | "apply" | "applies" | "extra" | "preferred" => Some(policy),
-            "is" | "are" | "not" | "may" | "might" | "will" | "can" | "fee" | "fees" | "charge"
-            | "charges" | "cost" | "costs" | "sales" | "price" => None,
+            "extra" if !policy => None,
+            // Accepting payments or applying fees is itself a retail cue.
+            "accepted" | "apply" | "applies" => Some(policy || terms),
+            "available" | "included" | "excluded" | "only" | "offered" | "optional"
+            | "welcome" | "allowed" | "required" | "waived" | "extra" | "preferred" => Some(policy),
+            "is" | "are" | "not" | "may" | "might" | "will" | "can" | "sales" | "price" => None,
             // A financial compound owns its modifiers even if it ends
             // like a store policy, as in "stock market returns included".
             _ if ends_description(w) || financial_word(w, rest) => Some(false),
