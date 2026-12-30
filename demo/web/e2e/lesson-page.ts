@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
-import type { Browser, Locator, Page } from "playwright";
+import type { Browser, Locator, Page, Request } from "playwright";
 import { AnalyzePipelineRequestSchema, AnalyzeProgressiveEventSchema, type AnalyzePipelineRequest } from "../src/gen/turbo_analysis_pb.js";
 import type { TypedDocumentResult } from "../src/gen/turbo_typed_annotations_pb.js";
 
@@ -224,6 +224,40 @@ export function calls(page: Page, method: string): { count(): number; bodies: Ui
     if (r.method() === "POST" && r.url().endsWith(`/${method}`)) bodies.push(new Uint8Array(r.postDataBuffer() ?? new Uint8Array()));
   });
   return { count: () => bodies.length, bodies };
+}
+
+/** What the console says of a call refused because the server is busy. */
+export const BUSY_LOG = "console: Failed to load resource: the server responded with a status of 503 (Service Unavailable)";
+
+/**
+ * The bodies of the calls to `method` that the server took from now on,
+ * in order, and how many it refused as busy. A server refuses a call
+ * while every session of its model is in use. That can be its own short
+ * pass, after a call it refused for its text (docs/kserve.md, A model
+ * that is down), so a page with a server to itself meets it too. The
+ * page sends such a call again (`infer` in src/learn/book.ts): the next
+ * call has to be the refused one, unchanged.
+ */
+export function taken(page: Page, method: string): () => Promise<{ bodies: Uint8Array[]; busy: number }> {
+  const sent: Request[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith(`/${method}`)) sent.push(r);
+  });
+  return async () => {
+    const bodies: Uint8Array[] = [];
+    let busy = 0;
+    let refused: Uint8Array | null = null;
+    for (const r of sent) {
+      const body = new Uint8Array(r.postDataBuffer() ?? new Uint8Array());
+      if (refused) assert.deepEqual(body, refused, "a call refused as busy is sent again as it was");
+      const reply = await r.response();
+      refused = reply?.status() === 503 && (await reply.text()).includes("TURBO_E_BUSY") ? body : null;
+      if (refused) busy++;
+      else bodies.push(body);
+    }
+    assert.equal(refused, null, "the last call refused as busy is sent again");
+    return { bodies, busy };
+  };
 }
 
 /** The message a Connect call of one message carries: a streaming call's body has a 5-byte envelope in front of it, a unary call's none. */
