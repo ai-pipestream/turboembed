@@ -269,6 +269,12 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `AnalysisService` serves the pipeline step `turbo:clause-boundaries`
+  (also selected by its layer, `turbo:clause-cuts`). With it in `steps`
+  the chunker cuts a sentence longer than the chunk budget at clause
+  boundaries, then between tokens, instead of returning it as one
+  `over_budget` chunk. No profile runs it (#5241).
+
 - Open `index.html` in the unzipped manual to read the lessons and
   replay recorded answers offline. Build the same folder with
   `turbo-manual export --recorded out --base ./` (#4416).
