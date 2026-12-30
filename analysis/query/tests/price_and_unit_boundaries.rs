@@ -26,6 +26,11 @@ fn prices_before_a_slash_pair_keep_every_group_and_their_sign() {
         ("1 234 € 3 1/2 hours", "1 234 €", "EUR", 1234.0, "3 1/2 hours", ""),
         ("1 234 $ 3 1/2 hours", "1 234 $", "USD", 1234.0, "3 1/2 hours", ""),
         ("20$ 3 1/2 hours会议", "20$", "USD", 20.0, "3 1/2 hours", "会 议"),
+        ("1 234 € 1/2 hour ago", "1 234 €", "EUR", 1234.0, "1/2 hour ago", ""),
+        ("1 234 € 3/4 hours ago", "1 234 €", "EUR", 1234.0, "3/4 hours ago", ""),
+        ("1 234 € 12/25", "1 234 €", "EUR", 1234.0, "12/25", ""),
+        ("1 234 € 10:30", "1 234 €", "EUR", 1234.0, "10:30", ""),
+        ("1 234 € 3 1/2 kg", "1 234 €", "EUR", 1234.0, "3 1/2 kg", ""),
         ("1 234 € 3 hours", "1 234 €", "EUR", 1234.0, "3 hours", ""),
         ("1 234 USD 3 1/2 hours", "1 234 USD", "USD", 1234.0, "3 1/2 hours", ""),
         ("-1 234$ 3 1/2 hours", "-1 234$", "USD", -1234.0, "3 1/2 hours", ""),
@@ -115,6 +120,9 @@ fn reading_another_filter_does_not_change_a_price_group() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     for (text, price, value) in [
+        ("€40 500.50 kg and £1 234", "€40", 40.0),
+        ("$40 100.0% off and €1 234", "$40", 40.0),
+        ("16gb $40 100,0% off", "$40", 40.0),
         ("16gb $40 100% off", "$40", 40.0),
         ("16gb €40 500 kg", "€40", 40.0),
         ("$40 100% off and €1 234", "$40", 40.0),
@@ -149,5 +157,26 @@ fn reading_another_filter_does_not_change_a_price_group() {
             assert_eq!(second.surface, last, "{text}");
             assert_eq!(second.kind, FilterKind::Money(raw.clone()), "{text}");
         }
+    }
+}
+
+#[test]
+fn a_month_and_year_do_not_take_the_next_currency_sign() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for text in ["July 2026 $ 3 1/2 hours", "July 2026 $3 1/2 hours"] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        assert_eq!(plan.filters.len(), 3, "{text}: {:?}", plan.filters);
+        assert_eq!(plain.filters.len(), 3, "{text}");
+        assert_eq!(plan.filters[0].surface, "July 2026");
+        assert_eq!(plain.filters[0].surface, "July 2026");
+        assert_eq!(plan.filters[1].payload, query.analyze("$3").unwrap().filters[0].payload);
+        assert_eq!(plain.filters[1].kind, profile.analyze("$3").unwrap().filters[0].kind);
+        assert_eq!(plan.filters[2].payload, query.analyze("1/2 hours").unwrap().filters[0].payload);
+        assert_eq!(plain.filters[2].kind, profile.analyze("1/2 hours").unwrap().filters[0].kind);
+        assert!(plan.free_text.is_empty() && plain.free_text.is_empty());
     }
 }

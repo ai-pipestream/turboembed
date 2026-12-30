@@ -83,6 +83,17 @@ fn is_year(token: &str) -> bool {
     token.len() == 4 && is_whole(token) && token.parse::<u16>().is_ok_and(|n| (1000..3000).contains(&n))
 }
 
+/// A second count, date or clock after a trailing sign belongs
+/// outside the price. A paragraph break separates the phrases.
+fn count_after_sign(src: &str, end: usize) -> bool {
+    let Some(after) = src[end..].trim_start().strip_prefix(is_price_sign) else { return false };
+    let tail = after.trim_start();
+    let at = src.len() - tail.len();
+    after.len() != tail.len()
+        && !turbo_grammar::engine::paragraph_break_in(&src[end..at])
+        && (tail.starts_with(digit) || tail.starts_with(super::is_vulgar) || duration_after_price(src, at))
+}
+
 /// Whether the token at `start..end` is an amount a sign after it can
 /// price: an amount (`5`, `12.5`, `5,50`) that is no year and continues
 /// no date or clock (`1/2`, `10:30`). A sign after any other token
@@ -98,11 +109,7 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
         // "1200$" alone may be a year. Before a separate count,
         // date or clock the money reader takes 1200 as the price.
         && ((!is_year(token) && !hhmm)
-            || src[end..].strip_prefix(is_price_sign).is_some_and(|after| {
-                let tail = after.trim_start();
-                super::is_space(&after[..after.len() - tail.len()])
-                    && (tail.starts_with(digit) || tail.starts_with(super::is_vulgar) || duration_after_price(src, src.len() - tail.len()))
-            }))
+            || count_after_sign(src, end))
         && !before.ends_with(['/', ':'])
         // A leading minus can open a price. A date or range dash cannot.
         && (!before.ends_with('-') || turbo_numeric::scan::sign_boundary_before(src, start - 1))
@@ -191,7 +198,14 @@ fn prices_mixed_count(src: &str, at: usize, end: usize) -> bool {
         && head.strip_suffix(is_price_sign).is_some_and(|s| {
             let left = s.trim_end();
             let from = number_start(left, left.len());
+            let date = is_year(&left[from..])
+                && left[..from].split_whitespace().next_back().is_some_and(|word| {
+                    crate::lang_model::with_lowercase(word.trim_end_matches('.'), |w| {
+                        turbo_grammar::lang::month_and_year(w, &left[from..])
+                    })
+                });
             left.ends_with(digit)
+                && !date
                 && (s.len() == left.len()
                     || !left[..from].ends_with(['/', ':', '-'])
                     || crate::sign_before(left, from).is_some())
@@ -218,13 +232,8 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         // Keep the last group of "1 234 € 3 hours" outside the
         // time window even though the sign stands on its own.
         || (src[end..].starts_with(char::is_whitespace)
-            && src[end..].trim_start().strip_prefix(is_price_sign).is_some_and(|rest| {
-                let tail = rest.trim_start();
-                super::is_space(&rest[..rest.len() - tail.len()])
-                    && !turbo_grammar::engine::paragraph_break_in(&src[end..src.len() - tail.len()])
-                    && plain_amount(src, start, end)
-                    && duration_after_price(src, src.len() - tail.len())
-            }))
+            && count_after_sign(src, end)
+            && plain_amount(src, start, end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))

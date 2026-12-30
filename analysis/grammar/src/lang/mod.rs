@@ -86,6 +86,26 @@ pub fn is_thirty_first(tens: &str, unit: &str) -> bool {
     tens.eq_ignore_ascii_case("thirty") && unit.eq_ignore_ascii_case("first")
 }
 
+/// A year after a month belongs to that date. In "July 2026 $ 3"
+/// the separated sign can still open a price.
+pub fn month_and_year(month: &str, year: &str) -> bool {
+    year.len() == 4
+        && year.parse::<u16>().is_ok_and(|y| (1000..3000).contains(&y))
+        && month_entries(month).next().is_some()
+}
+
+fn month_entries(month: &str) -> impl Iterator<Item = u8> + '_ {
+    [
+        (&en::ENGLISH_TIMES as &dyn Grammar, en::time::MONTH),
+        (&es::SPANISH_TIMES, es::time::MONTH),
+        (&nl::DUTCH_TIMES, nl::time::MONTH),
+    ]
+    .into_iter()
+    .flat_map(move |(grammar, dim)| {
+        grammar.lexicon().lookup(month).iter().filter(move |entry| entry.dim == dim).map(|entry| entry.value as u8)
+    })
+}
+
 /// A day number the named month cannot hold in any year. Use the time
 /// lexicons' lowercase month spellings, including their abbreviations.
 /// February 29 without a year can still resolve to the next leap day.
@@ -96,19 +116,7 @@ pub fn impossible_month_day(month: &str, day: &str) -> bool {
         // reading (`through july 45 reports` counts reports, not days).
         return false;
     }
-    [
-        (&en::ENGLISH_TIMES as &dyn Grammar, en::time::MONTH),
-        (&es::SPANISH_TIMES, es::time::MONTH),
-        (&nl::DUTCH_TIMES, nl::time::MONTH),
-    ]
-    .iter()
-    .any(|(grammar, dim)| {
-        grammar
-            .lexicon()
-            .lookup(month)
-            .iter()
-            .any(|entry| entry.dim == *dim && turbo_analysis_layers::Date::new(2000, entry.value as u8, day).is_none())
-    })
+    month_entries(month).any(|m| turbo_analysis_layers::Date::new(2000, m, day).is_none())
 }
 
 /// Whether the match is a word joined by one sign to a day the month

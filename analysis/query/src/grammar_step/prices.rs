@@ -88,7 +88,10 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
                 tail.trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or_default(),
                 crate::extract::is_unit,
             );
-        let measure = field.chars().count() == 3 && field.chars().all(digit) && measurement_after(tail);
+        let amount = field.split_once(['.', ',']).map_or(field, |(whole, fraction)| {
+            if !fraction.is_empty() && fraction.chars().all(digit) { whole } else { field }
+        });
+        let measure = amount.chars().count() == 3 && amount.chars().all(digit) && measurement_after(tail);
         if pair || first || length || measure {
             return Some(price.trim_end());
         }
