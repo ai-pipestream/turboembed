@@ -137,6 +137,8 @@ class PullRequestTests(unittest.TestCase):
                 "fuzz bench-throughput proto java-jni static-parity").split()
         results = {name: {"result": "success"} for name in jobs}
         results["changes"]["outputs"] = outputs
+        results["proto"]["outputs"] = {"pages": "false"}
+        results["pages"] = {"result": "skipped"}
         checker = SELECTOR.with_name("check-ci-lanes.sh")
         subprocess.run([checker, json.dumps(results), "pull_request"], capture_output=True, check=True)
         self.assertIn("backend-linux", plan["lanes"])
@@ -184,6 +186,7 @@ class PullRequestTests(unittest.TestCase):
               "scripts/build-web.sh", "scripts/e2e-web.sh", "scripts/generate-web-stubs.sh"), [], ["proto"]),
             (("examples/docling/clients/java/DoclingClient.java", "examples/docling/clients/python/docling_client.py",
               "examples/docling/data/report.docling.json"), ["turbo-example-docling"], ["proto"]),
+            (("examples/manual/ecb-rates.csv", "examples/manual/src/lib.rs"), ["turbo-manual-examples"], ["proto"]),
             (("demo/src/lib.rs",), ["turbo-kserve-demo"], ["proto"]),
         ]
         for paths, packages, lanes in cases:
