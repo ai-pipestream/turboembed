@@ -180,3 +180,95 @@ fn a_month_and_year_do_not_take_the_next_currency_sign() {
         assert!(plan.free_text.is_empty() && plain.free_text.is_empty());
     }
 }
+
+#[test]
+fn a_date_or_clock_before_a_price_keeps_its_last_number() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for (when, price) in [
+        ("July 4, 2026", "3 1/2 hours"),
+        ("5 July 2026", "3 1/2 hours"),
+        ("July 5", "3"),
+        ("December 25", "3"),
+        ("Jan 1", "3"),
+        ("today at 3", "3"),
+        ("Jul. 2026", "3"),
+        ("in 2026", "3"),
+        ("in 2026", "3 1/2 hours"),
+        ("December 25", "3 1/2 kg"),
+    ] {
+        let text = format!("{when} $ {price}");
+        let control = format!("{when} ${price}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        let alone = query.analyze(&control).unwrap();
+        let other = profile.analyze(&control).unwrap();
+        assert_eq!(plan.free_text, alone.free_text, "{text}");
+        assert_eq!(plain.free_text, other.free_text, "{text}");
+        assert_eq!(
+            plan.filters.iter().map(|f| &f.payload).collect::<Vec<_>>(),
+            alone.filters.iter().map(|f| &f.payload).collect::<Vec<_>>(),
+            "{text}"
+        );
+        assert_eq!(
+            plain.filters.iter().map(|f| &f.kind).collect::<Vec<_>>(),
+            other.filters.iter().map(|f| &f.kind).collect::<Vec<_>>(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_model_number_or_product_count_is_not_a_price_group() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (text, amounts) in [
+        ("laptop under $900 512 ssd", &[900.0][..]),
+        ("lego under $50 500 pieces", &[50.0]),
+        ("vitamins $15 100 count", &[15.0]),
+        ("sheets under $40 400 thread count", &[40.0]),
+        ("tickets $45 200 level seats", &[45.0]),
+        ("under £30 100 pack", &[30.0]),
+        ("iphone 15 999$", &[]),
+        ("windows 11 120$", &[]),
+        ("top 10 500$", &[]),
+        ("size 10 120£", &[]),
+        ("model 3 500$ deposit", &[500.0]),
+        ("gate 4 250€ fee", &[250.0]),
+        ("lego $50 500 pieces and €1 234", &[50.0, 1234.0]),
+        ("under ¥12 500 and 50 cents", &[12500.0, 0.5]),
+        ("under €12 500 in cash at 3pm", &[12500.0]),
+        ("under £12 500 and up at 3pm", &[12500.0]),
+        ("under ¥12 500 of 50 cents", &[12500.0, 0.5]),
+        ("between $10 000 and $12 500", &[10000.0, 12500.0]),
+        ("16gb $40 100％ off", &[40.0]),
+        ("under €12 500 new at 3pm", &[12500.0]),
+        ("under €12 500 us at 3pm", &[12500.0]),
+        ("under €12 500 all at 3pm", &[12500.0]),
+        ("model 3 500$ deposit and €1 234", &[500.0, 1234.0]),
+        ("gate 4 250€ fee and £1 234", &[250.0, 1234.0]),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        let prices = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Money { amount_f64, .. } => Some(*amount_f64),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let simple = plain
+            .filters
+            .iter()
+            .filter_map(|f| match &f.kind {
+                FilterKind::Money(m) => Some(m.decimal_text.parse::<f64>().unwrap()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(prices, amounts, "{text}");
+        assert_eq!(simple, amounts, "{text}");
+    }
+}

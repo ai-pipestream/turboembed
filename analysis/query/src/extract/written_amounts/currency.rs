@@ -198,17 +198,8 @@ fn prices_mixed_count(src: &str, at: usize, end: usize) -> bool {
         && head.strip_suffix(is_price_sign).is_some_and(|s| {
             let left = s.trim_end();
             let from = number_start(left, left.len());
-            let date = is_year(&left[from..])
-                && left[..from].split_whitespace().next_back().is_some_and(|word| {
-                    crate::lang_model::with_lowercase(word.trim_end_matches('.'), |w| {
-                        turbo_grammar::lang::month_and_year(w, &left[from..])
-                    })
-                });
             left.ends_with(digit)
-                && !date
-                && (s.len() == left.len()
-                    || !left[..from].ends_with(['/', ':', '-'])
-                    || crate::sign_before(left, from).is_some())
+                && (s.len() == left.len() || left[from..].contains(char::is_whitespace))
                 && !turbo_grammar::engine::paragraph_break_in(&s[left.len()..])
         })
         && duration_after_price(src, at)
@@ -233,6 +224,7 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         // time window even though the sign stands on its own.
         || (src[end..].starts_with(char::is_whitespace)
             && count_after_sign(src, end)
+            && src[number_start(src,end)..end].contains(char::is_whitespace)
             && plain_amount(src, start, end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())

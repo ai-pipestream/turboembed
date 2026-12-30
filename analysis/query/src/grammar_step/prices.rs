@@ -5,17 +5,27 @@ use turbo_grammar::GrammarAnnotator;
 
 use super::{digit, mixed_numeral, price_separator};
 
-/// A price and a separate "500 kg" or "100%" can occur anywhere
-/// in a query, including one that also has a genuine grouped price.
+/// A content word next to a group can supply its own number, as in
+/// "laptop under $900 512 ssd" or "model 3 500$ deposit". A linking
+/// word in "between $10 000 and $12 500" leaves both groups intact.
+fn count_word(word: &str) -> bool {
+    use turbo_stopword::{StopwordLanguage, StopwordList};
+    !word.is_empty()
+        && !StopwordList::bundled(StopwordLanguage::English).contains(word)
+        && !["per", "minus", "negative", "under", "over", "between", "new", "us"]
+            .iter()
+            .any(|w| word.eq_ignore_ascii_case(w))
+}
+
+fn count_before(head: &str) -> bool {
+    count_word(head.trim_end().rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default())
+}
+
 fn measurement_after(tail: &str) -> bool {
     let unit = tail.trim_start();
     let word = unit.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - unit.len()])
-        && (unit.starts_with(['%', '°'])
-            || !word.is_empty()
-                && !word.eq_ignore_ascii_case("per")
-                && !word.eq_ignore_ascii_case("a")
-                && super::WORDS[super::ENGLISH].is_unit(word))
+        && (unit.starts_with(['%', '％', '°']) || count_word(word))
 }
 
 /// The numeric cursor treats an ordinary space as a break. Let the
@@ -35,7 +45,7 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
         let tail = after.trim_start_matches(' ');
         let word = tail.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
         if tail.starts_with(is_price_sign) || iso_code(word) {
-            return true;
+            return !count_before(left.trim_end_matches(digit));
         }
         if measurement_after(after) {
             return false;
@@ -115,15 +125,29 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
     None
 }
 
+/// The numeric cursor still has the price in "gate 4 250€ fee".
+/// Discard the competing grammar reading that would also take the gate.
+fn borrows_count(text: &str, span: Span) -> bool {
+    let raw = &text[span.range()];
+    let rest = raw.trim_start_matches(digit);
+    rest.len() < raw.len()
+        && rest.strip_prefix(' ').is_some_and(|s| super::space_group(' ', s))
+        && raw.ends_with(crate::extract::is_price_sign)
+        && count_before(&text[..span.start as usize])
+}
+
 /// Reparse only disjoint matches, never the whole query per price.
 pub(super) fn separate_tails(inner: &GrammarAnnotator, text: &str, money: Money) -> Result<Money, Error> {
     if !text.contains(crate::extract::is_price_sign)
-        || !money.spans.iter().any(|(_, span)| price_prefix(text, span).is_some())
+        || !money.spans.iter().any(|(_, span)| borrows_count(text, span) || price_prefix(text, span).is_some())
     {
         return Ok(money);
     }
     let mut out = Money::new(money.spans.view());
     for (ix, span) in money.spans.iter() {
+        if borrows_count(text, span) {
+            continue;
+        }
         if let Some(price) = price_prefix(text, span) {
             let (_, short) = inner.find_quantities_and_money(price, money.spans.view())?;
             if let Some((j, short_span)) = short.spans.iter().find(|(_, s)| s.start == 0) {

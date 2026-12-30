@@ -132,10 +132,7 @@ pub(super) fn closes_price(ctx: &Ctx<'_>, mark: usize) -> bool {
         && !ctx.lexeme(mark + 1).glued
         && (crate::unit::currency::code(ctx.word(mark)).is_some()
             || ctx.punct(mark).is_some_and(is_currency_sign)
-                && (ctx.lexeme(mark).glued
-                    || mark < 2
-                    || !crate::lang::month_and_year(ctx.word(mark - 2), ctx.raw(mark - 1))
-                        && (!ctx.lexeme(mark - 1).glued || !matches!(ctx.punct(mark - 2), Some('/' | ':' | '-')))))
+                && (ctx.lexeme(mark).glued || ctx.raw(mark - 1).contains(char::is_whitespace)))
 }
 
 /// The unit after a number may belong to a separate count or fraction
