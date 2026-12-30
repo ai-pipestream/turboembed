@@ -248,6 +248,22 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Op
     }) {
         return None;
     }
+    // In "$5 3-5pm", "$5 7.4.2026" and "$5 3½ kg" the next
+    // number continues past the apparent end of the clause.
+    if let Some(a) = ctx.after() {
+        let continues =
+            ctx.punct(a).is_some_and(|c| matches!(c, '.' | '/' | ':' | '~') || turbo_unicode::props::dash(c))
+                && ctx.joins_previous(a + 1)
+                && ctx.lexeme(a + 1).kind == Kind::Numeral;
+        let fraction = ENGLISH.lexicon().lookup(ctx.raw(a)).iter().any(|e| e.dim == crate::lang::en::VULGAR);
+        let half = ctx.word(a) == "and" && ctx.joins_previous(a + 1) && {
+            let next = a + 1 + usize::from(ctx.word(a + 1) == "a");
+            ctx.joins_previous(next) && matches!(ctx.word(next), "half" | "quarter")
+        };
+        if continues || fraction || half {
+            return None;
+        }
+    }
     let ends = match ctx.after() {
         None => true,
         Some(a) => match ctx.lexeme(a).kind {

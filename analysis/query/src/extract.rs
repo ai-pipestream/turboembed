@@ -29,7 +29,7 @@ pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::{
     follows_bare_priced_fraction, follows_priced_amount, include_fraction, is_currency_adjacent, is_number_word,
-    is_price_sign, min_after_price,
+    is_price_sign, is_vulgar, min_after_price,
 };
 
 #[cfg(test)]

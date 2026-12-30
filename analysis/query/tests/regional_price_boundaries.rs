@@ -194,3 +194,66 @@ fn the_grammar_does_not_restart_inside_a_code_or_drop_an_identifier_suffix() {
         );
     }
 }
+
+#[test]
+fn an_identifier_after_the_price_cannot_flip_its_sign_or_add_a_duration() {
+    for (price, amount) in [
+        ("minus $40", -40.0),
+        ("minus $A40", -40.0),
+        ("minus $A1'234", -1234.0),
+        ("minus $A1 234", -1234.0),
+        ("minus CDN$40 million", -40_000_000.0),
+    ] {
+        for (tail, free) in
+            [(" per hour_1", "per hour_1"), (" a day_1", "day_1"), ("/hour_1", "hour_1"), (" per hourX", "per hourX")]
+        {
+            check_price(&format!("{price}{tail}"), price, amount, free);
+        }
+    }
+    check_price("minus $40 and 50 cents_1", "minus $40", -40.0, "50 cents_1");
+    check_price("minus $40 million_1", "minus $40", -40.0, "million_1");
+    check_price("minus $40 and a quarter_1", "minus $40", -40.0, "quarter_1");
+}
+
+#[test]
+fn a_price_keeps_its_sign_and_leaves_the_whole_measurement_or_time() {
+    let date = turbo_query::Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for (price, amount, tail) in [
+        ("−$١١٬٢٣٤", -11234.0, "7.4.2026 at 3pm"),
+        ("−$١١٬٢٣٤", -11234.0, "7-4-2026 at 3pm"),
+        ("−$１１，２３４", -11234.0, "3 and a half hours ago"),
+        ("$１１，２３４", 11234.0, "3:15pm"),
+        ("$１１，２３４", 11234.0, "3/4/2026 at 3pm"),
+        ("$11’234", 11234.0, "3-5pm"),
+        ("$11’234", 11234.0, "6–8pm"),
+        ("$11’234", 11234.0, "6~8pm"),
+        ("$11’234", 11234.0, "3½ kg"),
+        ("minus $A5", -5.0, "½ hour ago"),
+        ("$A1'234", 1234.0, "1/2 hour"),
+    ] {
+        let text = format!("{price} {tail}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        let alone = query.analyze(tail).unwrap();
+        assert_eq!(alone.filters.len(), 1, "{tail}");
+        assert_eq!(plan.filters.len(), 2, "{text}");
+        assert_eq!(plain.filters.len(), 2, "{text}");
+        assert_eq!(plan.free_text, "", "{text}");
+        assert_eq!(plain.free_text, "", "{text}");
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[0].payload else { panic!("{text}") };
+        assert_eq!((plan.filters[0].surface.as_str(), *amount_f64), (price, amount), "{text}");
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+        assert_eq!(plain.filters[0].surface, price, "{text}");
+        assert_eq!(plan.filters[1].surface, tail, "{text}");
+        assert_eq!(plain.filters[1].surface, tail, "{text}");
+        assert_eq!(plan.filters[1].payload, alone.filters[0].payload, "{text}");
+        assert_eq!(plain.filters[1].kind, profile.analyze(tail).unwrap().filters[0].kind, "{text}");
+    }
+    // An unrecognized abbreviation must never make the trailing group into 234.5 hours.
+    check_price("$A1'234 1/2 hr", "$A1'234", 1234.0, "1 2 hr");
+    check_price("$１１，２３４ 3 cents", "$１１，２３４ 3 cents", 11234.03, "");
+    check_price("$１１，２３４ 3/4 per hour", "$１１，２３４ 3/4 per hour", 11234.75, "");
+}

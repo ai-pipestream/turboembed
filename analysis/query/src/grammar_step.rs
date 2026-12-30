@@ -13,7 +13,7 @@ use turbo_grammar::{GRAMMAR, GrammarAnnotator, QuantityWords};
 use crate::lang_model::normalize_language_code;
 
 mod prices;
-use prices::{separate_dates, with_folded_dollars};
+use prices::{separate_tails, with_folded_dollars};
 
 /// The unit grammars a profile can run, each with one parser pool shared
 /// by its steps and their skip checks.
@@ -519,14 +519,14 @@ impl Annotator for QueryGrammarAnnotator {
             let quantities = inner.find_quantities(view.text(), view.id())?;
             (Numbers::new(view.id()), quantities, Ordinals::new(view.id()), Money::new(view.id()))
         };
-        money = separate_dates(inner, view.text(), money)?;
+        money = separate_tails(inner, view.text(), money)?;
         // A quantity written with other decimal digits is read in the
         // query's ASCII twin and keeps its place in the query.
         if let Some((twin, origin)) = ascii_digits(view.text()) {
             let (amounts, folded) = inner.find_quantities_and_money(&twin, view.id())?;
             quantities = at_origin(&amounts, &origin);
             if full && twin.contains('$') {
-                let folded = separate_dates(inner, &twin, folded)?;
+                let folded = separate_tails(inner, &twin, folded)?;
                 money = with_folded_dollars(view.text(), money, &folded, &origin);
             }
         }

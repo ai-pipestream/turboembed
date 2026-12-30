@@ -139,7 +139,8 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
     let mut after = src.get(end..).unwrap_or_default().chars();
     prefix_amount(src, start, end)
         || (src[end..].starts_with(char::is_whitespace)
-            && proper_fraction(src, src.len() - src[end..].trim_start().len()).is_some()
+            && (src[end..].trim_start().starts_with(super::is_vulgar)
+                || proper_fraction(src, src.len() - src[end..].trim_start().len()).is_some())
             && price_before_pair(src, number_start(src, end), end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())

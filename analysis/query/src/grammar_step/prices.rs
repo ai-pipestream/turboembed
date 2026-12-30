@@ -5,31 +5,57 @@ use turbo_grammar::GrammarAnnotator;
 
 use super::{digit, mixed_numeral, price_separator};
 
-/// The grammar joins a proper fraction to a whole number. In a query,
-/// the slash pair after a dollar price can be a date or a separate
-/// quantity. Read the price alone so it keeps its sign and grouping.
-/// Only reparse disjoint matches, never the whole query per price.
-pub(super) fn separate_dates(inner: &GrammarAnnotator, text: &str, money: Money) -> Result<Money, Error> {
-    if !text.contains('/') || !text.contains('$') {
+/// The grammar can join a date to a price as a mixed number, or read
+/// the start of an identifier as a rate or cents. Keep the complete
+/// price, including a word such as "minus", in both cases.
+fn price_prefix(text: &str, span: Span) -> Option<&str> {
+    let raw = &text[span.range()];
+    if !raw.contains('$') {
+        return None;
+    }
+    let tail = &text[span.end as usize..];
+    // A price may absorb all of 3/4, or just the first field of
+    // 12/5, 3/4/2026 or 3:15 as cents. Never split a grouped numeral.
+    if let Some((price, field)) = raw.rsplit_once(char::is_whitespace)
+        && price.trim_end().ends_with(digit)
+    {
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        let pair = field.split_once('/').is_some_and(|(a, b)| digits(a) && digits(b));
+        let first = field.len() <= 2
+            && digits(field)
+            && tail.strip_prefix(['/', ':']).is_some_and(|rest| rest.starts_with(digit));
+        let length = field.strip_prefix(crate::extract::is_vulgar) == Some("")
+            && crate::lang_model::with_lowercase(
+                tail.trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or_default(),
+                crate::extract::is_unit,
+            );
+        if pair || first || length {
+            return Some(price.trim_end());
+        }
+    }
+    // Cut off only a separate final word. A price inside a code
+    // ($A40_1 or $40k_1) must still fail the boundary check.
+    if !turbo_numeric::scan::boundary_after(text, span.end as usize) {
+        let before = raw.trim_end_matches(char::is_alphabetic);
+        if before.len() < raw.len() && before.ends_with(|c: char| c.is_whitespace() || c == '/') {
+            return Some(before.trim_end_matches(['/', ' ']));
+        }
+    }
+    None
+}
+
+/// Reparse only disjoint matches, never the whole query per price.
+pub(super) fn separate_tails(inner: &GrammarAnnotator, text: &str, money: Money) -> Result<Money, Error> {
+    if !text.contains('$') || !money.spans.iter().any(|(_, span)| price_prefix(text, span).is_some()) {
         return Ok(money);
     }
     let mut out = Money::new(money.spans.view());
     for (ix, span) in money.spans.iter() {
-        let raw = &text[span.range()];
-        if let Some((left, denominator)) = raw.rsplit_once('/')
-            && !denominator.is_empty()
-            && denominator.bytes().all(|b| b.is_ascii_digit())
-            && let Some((price, numerator)) = left.rsplit_once(char::is_whitespace)
-            && !numerator.is_empty()
-            && numerator.bytes().all(|b| b.is_ascii_digit())
-            && price.contains('$')
-            && price.trim_end().ends_with(digit)
-        {
-            let price = price.trim_end();
+        if let Some(price) = price_prefix(text, span) {
             let (_, short) = inner.find_quantities_and_money(price, money.spans.view())?;
-            if let Some((j, _)) = short.spans.iter().find(|(_, s)| s.start == 0 && s.end as usize == price.len()) {
+            if let Some((j, short_span)) = short.spans.iter().find(|(_, s)| s.start == 0) {
                 let mut m = short.get(j);
-                m.span = Span::new(span.start, span.start + price.len() as u32);
+                m.span = Span::new(span.start, span.start + short_span.end);
                 out.push_with_per(m, short.per(j).unwrap_or_default());
                 continue;
             }
