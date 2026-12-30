@@ -17,6 +17,7 @@ mod round3;
 mod round4;
 mod round5;
 mod round6;
+mod source_items;
 mod wire_enc;
 
 use turbo_analysis::{Key, Span};
