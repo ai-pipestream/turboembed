@@ -9,25 +9,44 @@ use crate::status::{RUNTIME, UNSUPPORTED};
 
 impl Context {
     /// oneDNN for the linear layers, opened on this context the first
-    /// time; None where it cannot open, which the log says once.
+    /// time; None where it cannot open, which the log says once. On Linux
+    /// the driver's Sysman half starts first, for SYCL not to start it
+    /// (levelzero/sysman.rs).
     #[cfg(feature = "levelzero-onednn")]
     pub fn dnnl(&self) -> Option<&crate::levelzero::onednn::Dnnl> {
         self.dnnl
-            .get_or_init(|| match crate::levelzero::onednn::Dnnl::open(self.device, self.handle, profiling()) {
-                Ok(d) => {
-                    let v = d.version();
-                    self.say(LOG_DEBUG, &format!("levelzero device {}: {v} can run the linear layers", self.ordinal));
-                    Some(d)
-                }
-                Err(e) => {
+            .get_or_init(|| {
+                #[cfg(target_os = "linux")]
+                if let Err(e) = crate::levelzero::sysman::start() {
                     self.say(
                         LOG_WARNING,
                         &format!(
-                            "levelzero device {}: oneDNN not used, the backend's own kernels run the linear layers: {}",
-                            self.ordinal, e.message
+                            "levelzero device {}: as SYCL starts, the driver may close a file another thread opens at \
+                             that moment: its closes could not be held back: {e}",
+                            self.ordinal
                         ),
                     );
-                    None
+                }
+                match crate::levelzero::onednn::Dnnl::open(self.device, self.handle, profiling()) {
+                    Ok(d) => {
+                        let v = d.version();
+                        self.say(
+                            LOG_DEBUG,
+                            &format!("levelzero device {}: {v} can run the linear layers", self.ordinal),
+                        );
+                        Some(d)
+                    }
+                    Err(e) => {
+                        self.say(
+                            LOG_WARNING,
+                            &format!(
+                                "levelzero device {}: oneDNN not used, the backend's own kernels run the linear \
+                                 layers: {}",
+                                self.ordinal, e.message
+                            ),
+                        );
+                        None
+                    }
                 }
             })
             .as_ref()
