@@ -11,7 +11,8 @@ from openvino import opset8 as ops
 from .deberta_f16 import half_precision
 from .deberta_rows import digest, frame, precise_layers
 from .deberta_stages import finite_mask
-from .deberta_stream import LEGACY, MARK, export, find_stream, lift_stream, mark_layers, marked_layers, save_marked
+from .deberta_stream import (LEGACY, MARK, export, find_stream, lift_stream, mark_layers, marked_layers, save_marked,
+                             unit_rows)
 
 SEQ, HIDDEN = 4, 8
 F32 = {"INFERENCE_PRECISION_HINT": "f32"}
@@ -83,7 +84,7 @@ class StreamTest(unittest.TestCase):
                 stream = [node for node in graph.get_ordered_ops() if node.friendly_name in set(names)]
                 self.assertEqual(len(stream), len(names))
                 for node in stream:
-                    self.assertEqual(list(node.output(0).shape), [1, SEQ, HIDDEN, 1], node.friendly_name)
+                    self.assertEqual(list(node.output(0).shape), [1, SEQ, *unit_rows(HIDDEN)], node.friendly_name)
                     # The stream is F32 at every step, constants included.
                     self.assertEqual(node.output(0).element_type, ov.Type.f32, node.friendly_name)
                     for value in node.input_values():
@@ -91,7 +92,7 @@ class StreamTest(unittest.TestCase):
                         producer = value.get_node()
                         if producer.get_type_name() != "Constant" and producer.friendly_name not in names:
                             # The stream is entered once, and never left and entered again.
-                            self.assertEqual(producer.get_type_name(), "Unsqueeze")
+                            self.assertEqual(producer.get_type_name(), "Reshape")
                             self.assertNotIn(producer.input_value(0).get_node().friendly_name, names)
                     for port in node.output(0).get_target_inputs():
                         if port.get_node().friendly_name not in names:
@@ -108,6 +109,15 @@ class StreamTest(unittest.TestCase):
                     # One F16 step: the two MVN versions may differ in the last F32 bit.
                     np.testing.assert_allclose(candidate.astype(np.float32), original.astype(np.float32),
                                                rtol=2.0 ** -10, atol=1e-6)
+
+    def test_no_stream_layer_ends_in_an_axis_of_one(self):
+        # The driver's compiler adds F32 values one by one over such an axis.
+        self.assertEqual([unit_rows(hidden) for hidden in (768, 1024, 384, 100, 8)],
+                         [(3, 256), (4, 256), (2, 192), (1, 100), (1, 8)])
+        graph, names = lift_stream(encoder(), 1)
+        for node in graph.get_ordered_ops():
+            if node.friendly_name in names:
+                self.assertEqual(node.output(0).shape[-1], HIDDEN, node.friendly_name)
 
     def test_an_unexpected_stream_is_refused(self):
         for damage in ("axis", "eps", "gain", "mask", "residual", "half"):

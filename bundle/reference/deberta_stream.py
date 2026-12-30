@@ -12,9 +12,11 @@ it that:
 
 * the layer norms, their gain and bias, the residual adds with the bias
   of the branch they close, and the embedding mask move to rank 4,
-  [1, seq, hidden, 1], so the opset2 MVN
-  the compiler imports directly can normalise the hidden axis, and no
-  reshape sits between two stream layers (an unmarked reshape is F16),
+  [1, seq, hidden / 256, 256], so the opset2 MVN the compiler imports
+  directly can normalise the hidden units, and no reshape sits between
+  two stream layers (an unmarked reshape is F16). The compiler in the
+  Windows driver adds F32 values fast only along the last axis, so a
+  last axis of 1 costs more than the rest of the encoder (docs/npu.md),
 * each of those layers carries the mark that keeps it out of F16, in
   both spellings OpenVINO has had for it. A compiler before 8.3 looks
   only for the older one, `precise`, and OpenVINO from 2026.3 writes
@@ -48,6 +50,9 @@ MARK = {"name": "DisablePrecisionConversion", "version": "0", "value": "dynamic:
 # The same mark as OpenVINO wrote it before 2026.3. Later versions read it
 # and never write it.
 LEGACY = {"name": "precise", "version": "0"}
+# The longest last axis of the stream. Of the layouts of 768 units that were
+# timed on the NPU, three rows of 256 took the least for an F32 addition.
+WIDTH = 256
 
 
 def _is_constant(value):
@@ -124,16 +129,23 @@ def find_stream(graph, layers):
     return stream
 
 
+def unit_rows(hidden):
+    """The rows and the width that `hidden` units take on the stream, no row longer than WIDTH."""
+    width = next(width for width in range(min(hidden, WIDTH), 0, -1) if hidden % width == 0)
+    return hidden // width, width
+
+
 def lift_stream(source, layers):
     """A copy of `source` with its residual stream at rank 4, and the stream layers' names."""
     if source.is_dynamic():
         raise ValueError("expected a static encoder")
     graph = source.clone()
     stream = find_stream(graph, layers)
+    hidden = stream[0].output(0).shape[2]
+    units = {hidden: unit_rows(hidden), 1: (1, 1)}
     names = [node.friendly_name for node in stream]
     inside = set(names)
     taken = {node.friendly_name for node in graph.get_ordered_ops()}
-    last = ops.constant(np.array([3], dtype=np.int64))
     # Consumers that leave the stream, noted before any edge moves.
     leaving = {node.friendly_name: [port for port in node.output(0).get_target_inputs()
                                     if port.get_node().friendly_name not in inside] for node in stream}
@@ -147,6 +159,14 @@ def lift_stream(source, layers):
         node.set_friendly_name(name)
         return node
 
+    def rank4(shape, layer):
+        if not shape or shape[-1] not in units:
+            raise ValueError(f"{layer} takes {list(shape)}, which is not one value per hidden unit or per token")
+        return tuple(shape[:-1]) + units[shape[-1]]
+
+    def reshaped(value, shape):
+        return ops.reshape(value, ops.constant(np.array(shape, dtype=np.int64)), False)
+
     lifted = {}
     for node in stream:
         for port in node.inputs():
@@ -158,18 +178,19 @@ def lift_stream(source, layers):
                 if value.element_type == ov.Type.f32:
                     name = producer.friendly_name
                     if name not in lifted:
-                        constant = ops.constant(producer.data.reshape(tuple(producer.data.shape) + (1,)))
+                        constant = ops.constant(producer.data.reshape(rank4(producer.data.shape, node.friendly_name)))
                         lifted[name] = named(constant, name + "/rank4")
                     port.replace_source_output(lifted[name].output(0))
                 continue
-            entry = named(ops.unsqueeze(value, last), f"{node.friendly_name}/rank4_{port.get_index()}")
+            entry = named(reshaped(value, rank4(list(value.shape), node.friendly_name)),
+                          f"{node.friendly_name}/rank4_{port.get_index()}")
             port.replace_source_output(entry.output(0))
     values = {node.friendly_name: node.output(0) for node in stream}
     for node in stream:
         if node.get_type_name() != "MVN":
             continue
-        # Over [1, seq, hidden, 1] the opset2 MVN normalises each position's
-        # hidden axis, the layout the compiler itself gives a rank-3 MVN.
+        # Over [1, seq, rows, width] the opset2 MVN normalises each position's
+        # hidden units together.
         norm = opset2.mvn(node.input_value(0), across_channels=False, normalize_variance=True,
                           eps=float(node.get_attributes()["eps"]))
         norm.set_friendly_name(node.friendly_name)
@@ -179,8 +200,7 @@ def lift_stream(source, layers):
     for name, ports in leaving.items():
         if not ports:
             continue
-        back = named(ops.reshape(values[name], ops.constant(np.array(shapes[name], dtype=np.int64)), False),
-                     name + "/rank3")
+        back = named(reshaped(values[name], shapes[name]), name + "/rank3")
         for port in ports:
             port.replace_source_output(back.output(0))
     graph.validate_nodes_and_infer_types()
