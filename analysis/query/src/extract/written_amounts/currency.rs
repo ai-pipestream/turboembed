@@ -95,12 +95,12 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
         && token.starts_with('0')
         && token.parse::<u16>().is_ok_and(|n| n / 100 <= 23 && n % 100 <= 59);
     is_amount(src, start, end)
-        // "1200$" alone may be a year. Before a separate mixed
+        // "1200$" alone may be a year. Before a separate
         // duration the money reader takes 1200 as the price.
         && ((!is_year(token) && !hhmm)
             || src[end..].strip_prefix(is_price_sign).is_some_and(|after| {
                 let tail = after.trim_start();
-                super::is_space(&after[..after.len() - tail.len()]) && mixed_length(src, src.len() - tail.len())
+                super::is_space(&after[..after.len() - tail.len()]) && duration_after_price(src, src.len() - tail.len())
             }))
         && !before.ends_with(['/', ':'])
         // A leading minus can open a price. A date or range dash cannot.
@@ -139,29 +139,46 @@ fn price_before_pair(src: &str, at: usize, end: usize) -> bool {
     is_amount(&value, 0, value.len())
 }
 
-/// A mixed length needs the integer and the fraction, as in
-/// "3 1/2 hours" or "3½ hours". A date like "3/4 at 3pm" has no unit.
-fn mixed_length(src: &str, start: usize) -> bool {
+/// A duration can start with "3", "3.5", "3½", "3 1/2" or a
+/// written count. Require the unit so "3/4 at 3pm" stays a date.
+fn duration_after_price(src: &str, start: usize) -> bool {
     let rest = &src[start..];
-    let after = rest.trim_start_matches(digit);
+    let mut after = rest.trim_start_matches(digit);
+    if let Some(decimal) = after.strip_prefix(['.', ',']).filter(|s| s.starts_with(digit)) {
+        after = decimal.trim_start_matches(digit);
+    }
     let part = after.trim_start();
-    if after.len() == rest.len() || turbo_grammar::engine::paragraph_break_in(&after[..after.len() - part.len()]) {
+    if turbo_grammar::engine::paragraph_break_in(&after[..after.len() - part.len()]) {
         return false;
     }
-    let unit = if let Some(after_glyph) = part.strip_prefix(super::is_vulgar) {
+    let mut unit = if let Some(after_glyph) = part.strip_prefix(super::is_vulgar) {
         after_glyph
-    } else if part.len() < after.len()
-        && let Some(pair) = proper_fraction(src, src.len() - part.len())
-    {
+    } else if let Some(pair) = proper_fraction(src, src.len() - part.len()) {
         &src[pair.end..]
     } else {
-        return false;
+        after
     };
-    let tail = unit.trim_start();
-    let word = tail.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    !word.is_empty()
-        && !turbo_grammar::engine::paragraph_break_in(&unit[..unit.len() - tail.len()])
-        && crate::lang_model::with_lowercase(word, super::is_unit_start)
+    // Only look through the words of a short count, e.g. "and a quarter".
+    for _ in 0..5 {
+        let tail = unit.trim_start();
+        if turbo_grammar::engine::paragraph_break_in(&unit[..unit.len() - tail.len()]) {
+            return false;
+        }
+        let word = tail.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        if word.is_empty() {
+            return false;
+        }
+        if crate::lang_model::with_lowercase(word, super::is_unit_start) {
+            return tail.len() < rest.len();
+        }
+        if !crate::lang_model::with_lowercase(word, |w| {
+            matches!(w, "and" | "a" | "an" | "half" | "quarter" | "quarters") || super::is_number_word(w)
+        }) {
+            return false;
+        }
+        unit = &tail[word.len()..];
+    }
+    false
 }
 
 /// In "1200$ 3 1/2 hours" the sign closes 1200, while in "$ 3
@@ -169,7 +186,9 @@ fn mixed_length(src: &str, start: usize) -> bool {
 fn prices_mixed_count(src: &str, end: usize) -> bool {
     let at = number_start(src, end);
     let head = src[..at].trim_end();
-    if head.len() < at && head.strip_suffix(is_price_sign).is_some_and(|s| s.ends_with(digit)) && mixed_length(src, at)
+    if head.len() < at
+        && head.strip_suffix(is_price_sign).is_some_and(|s| s.ends_with(digit))
+        && duration_after_price(src, at)
     {
         return false;
     }

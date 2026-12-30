@@ -25,7 +25,16 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     // "20 USD 3½ kg" and "20$ 1/2 g" have a price and a measurement.
-    if closes_price(ctx, ctx.start) && measurement_follows(ctx) {
+    // In "1 234$ 12/25", neither 12 nor 12/25 starts a new price.
+    let slash = ctx.start + 2;
+    if closes_price(ctx, ctx.start)
+        && (measurement_follows(ctx)
+            || slash + 1 < ctx.lexed.len()
+                && ctx.is_punct(slash, '/')
+                && ctx.lexeme(slash).glued
+                && ctx.lexeme(slash + 1).glued
+                && ctx.lexeme(slash + 1).kind == Kind::Numeral)
+    {
         return None;
     }
     // A unit right after its own count closes that amount: `10 USD

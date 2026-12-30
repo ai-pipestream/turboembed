@@ -6,20 +6,49 @@ use turbo_grammar::GrammarAnnotator;
 use super::{digit, mixed_numeral, price_separator};
 
 /// The numeric cursor treats an ordinary space as a break. Let the
-/// grammar read a group beside a price sign before the cursor can
-/// take only the first or last group of "€1 200" or "1 200€".
+/// grammar read the full price, but keep "500 kg" and "100%" separate.
 pub(crate) fn space_grouped_price(text: &str) -> bool {
-    text.contains(' ')
-        && text.match_indices(crate::extract::is_price_sign).any(|(i, sign)| {
-            let before = &text[..i];
-            let after = text[i + sign.len()..].trim_start_matches(' ');
-            let group = after.trim_start_matches(digit);
-            if group.len() < after.len() && group.strip_prefix(' ').is_some_and(|s| super::space_group(' ', s)) {
-                return true;
-            }
-            let left = before.trim_end_matches(digit);
-            left.strip_suffix(' ').is_some_and(|n| n.ends_with(digit)) && super::space_group(' ', &before[left.len()..])
-        })
+    use crate::extract::is_price_sign;
+    text.match_indices(' ').any(|(at, _)| {
+        let left = &text[..at];
+        let right = &text[at + 1..];
+        if !left.ends_with(digit) || !super::space_group(' ', right) {
+            return false;
+        }
+        let mut after = right.trim_start_matches(digit);
+        if let Some(dec) = after.strip_prefix(['.', ',']).filter(|s| s.starts_with(digit)) {
+            after = dec.trim_start_matches(digit);
+        }
+        let tail = after.trim_start_matches(' ');
+        let word = tail.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        if tail.starts_with(is_price_sign) || iso_code(word) {
+            return true;
+        }
+        if tail.starts_with(['%', '°']) || !word.is_empty() && super::WORDS[super::ENGLISH].is_unit(word) {
+            return false;
+        }
+        let before = left.trim_end_matches(digit).trim_end_matches(' ');
+        if before.ends_with(is_price_sign) {
+            return true;
+        }
+        // A reversed dollar mark can precede a second, independent
+        // count ("tickets $US100 200"). A following mixed duration
+        // gives that count a separate start after the group.
+        if let Some((i, _)) = before.char_indices().rev().take(4).find(|&(_, c)| c == '$')
+            && turbo_numeric::money::dollar_prefix(&text[i..]).is_some_and(|(size, _)| i + size == before.len())
+        {
+            let rest = tail.trim_start_matches(digit);
+            return rest.len() < tail.len()
+                && (rest.starts_with(char::is_whitespace) || rest.starts_with(crate::extract::is_vulgar));
+        }
+        false
+    })
+}
+
+fn iso_code(word: &str) -> bool {
+    let Ok(bytes) = <[u8; 3]>::try_from(word.as_bytes()) else { return false };
+    bytes.iter().all(u8::is_ascii_uppercase)
+        && turbo_analysis_layers::Currency::new(bytes).is_some_and(turbo_numeric::money::is_iso_currency)
 }
 
 /// The grammar can join a date to a price as a mixed number, or read

@@ -18,6 +18,12 @@ fn prices_before_a_slash_pair_keep_every_group_and_their_sign() {
         ("$1 200 3 1/2 hours", "$1 200", "USD", 1200.0, "3 1/2 hours", ""),
         ("$1 200 3/4 per hour", "$1 200 3/4 per hour", "USD", 1200.75, "", ""),
         ("€1 200 3/4 per hour", "€1 200 3/4 per hour", "EUR", 1200.75, "", ""),
+        ("-1 234$ 12/25", "-1 234$", "USD", -1234.0, "12/25", ""),
+        ("1 234$ 1/16", "1 234$", "USD", 1234.0, "1/16", ""),
+        ("1 234£ 12/25 at 3pm", "1 234£", "GBP", 1234.0, "12/25 at 3pm", ""),
+        ("-1 234.50$ 3 1/2 hours", "-1 234.50$", "USD", -1234.5, "3 1/2 hours", ""),
+        ("$A1 234 3 1/2 hours", "$A1 234", "AUD", 1234.0, "3 1/2 hours", ""),
+        ("1 234 USD 3 1/2 hours", "1 234 USD", "USD", 1234.0, "3 1/2 hours", ""),
         ("-1 234$ 3 1/2 hours", "-1 234$", "USD", -1234.0, "3 1/2 hours", ""),
         ("20 000€ 3 1/2 hours", "20 000€", "EUR", 20000.0, "3 1/2 hours", ""),
         ("1 234£ 3 1/2 hours", "1 234£", "GBP", 1234.0, "3 1/2 hours", ""),
@@ -74,5 +80,28 @@ fn a_duration_can_end_where_unspaced_text_starts() {
     for text in ["2 hours_1", "2 hours1", "2 hoursX", "2 hours\u{301}"] {
         assert!(query.analyze(text).unwrap().filters.is_empty(), "{text}");
         assert!(profile.analyze(text).unwrap().filters.is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn a_measure_or_percentage_cannot_supply_a_price_group() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for (text, price, value) in [
+        ("$40 100% off", "$40", 40.0),
+        ("€40 500 kg", "€40", 40.0),
+        ("−$40 500 mg", "−$40", -40.0),
+        ("-$40 500 mg", "-$40", -40.0),
+        ("−$40 500", "−$40 500", -40500.0),
+        ("−$40 500 3/4 at 3pm", "−$40 500", -40500.0),
+        ("−$40 500 3/4 per hour", "−$40 500 3/4 per hour", -40500.75),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        let amount = &plan.filters[0];
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &amount.payload else { panic!("{text}") };
+        assert_eq!((&text[amount.value_span.range()], *amount_f64), (price, value), "{text}");
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+        assert_eq!(plain.filters[0].surface, price, "{text}");
     }
 }
