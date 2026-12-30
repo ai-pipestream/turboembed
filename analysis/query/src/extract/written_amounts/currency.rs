@@ -117,7 +117,7 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
 
 /// Find the price just before a slash pair, including the groups
 /// and decimal marks that the grammar reads in its ASCII copy.
-fn number_start(src: &str, end: usize) -> usize {
+pub(crate) fn number_start(src: &str, end: usize) -> usize {
     let mut at = end;
     for (i, c) in src[..end].char_indices().rev() {
         if digit(c)
@@ -143,7 +143,11 @@ fn price_before_pair(src: &str, at: usize, end: usize) -> bool {
     // In "20 USD 3 1/2 hours" the code already closes the first
     // amount. Only an opening code can take the integer from the duration.
     let iso = head.len() < at
-        && strip_code(head).is_some_and(|(before, capitals)| capitals && !before.trim_end().ends_with(digit));
+        && strip_code(head).is_some_and(|(before, capitals)| {
+            capitals
+                && !before.trim_end().ends_with(digit)
+                && turbo_grammar::lang::english_currency_prefix(&head[before.len()..])
+        });
     if (!iso && price_prefix(src, head.len()).is_none())
         || turbo_grammar::engine::paragraph_break_in(&src[head.len()..at])
     {
@@ -231,7 +235,7 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         || (src[end..].starts_with(char::is_whitespace)
             && count_after_sign(src, end)
             && (src[number_start(src, end)..end].contains(char::is_whitespace)
-                || turbo_grammar::lang::price_position(&src[..start])
+                || turbo_grammar::lang::price_position(&src[..number_start(src, end)])
                     && crate::grammar_step::slash_after_sign(&src[end..]))
             && plain_amount(src, start, end))
         || (after.next().is_some_and(is_price_sign)

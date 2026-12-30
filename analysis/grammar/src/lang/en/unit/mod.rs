@@ -128,16 +128,34 @@ pub fn english_measure(word: &str) -> bool {
     ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| matches!(e.dim, UWORD | TIMEW | TSCALE | DEG))
 }
 
+/// An ISO code that the English grammar permits before a numeral.
+/// Words such as ALL and TRY can follow an amount but cannot open it.
+pub fn english_currency_prefix(raw: &str) -> bool {
+    raw.len() == 3
+        && raw.bytes().all(|b| b.is_ascii_uppercase())
+        && ENGLISH_UNITS
+            .lexicon()
+            .lookup(&raw.to_ascii_lowercase())
+            .iter()
+            .any(|e| e.dim == CODE && e.flags & PREFIX != 0)
+}
+
 /// In "under 20 € 12/25" the mark closes 20. A numeral in a
 /// preceding phrase such as "July 5" provides no such evidence.
 pub fn price_position(before: &str) -> bool {
     let head = before.trim_end();
+    let head = head.strip_suffix(['-', '−', '+']).unwrap_or(head).trim_end();
     head.is_empty()
         || head.ends_with(['<', '>', '=', '≤', '≥', '(', ';'])
         || head.split_whitespace().next_back().is_some_and(|word| {
+            if word.eq_ignore_ascii_case("and") || word.eq_ignore_ascii_case("to") {
+                let prior = head[..head.len() - word.len()].trim_end();
+                return prior.ends_with(is_currency_sign)
+                    || prior.split_whitespace().next_back().is_some_and(|w| crate::unit::currency::code(w).is_some());
+            }
             [
-                "under", "over", "below", "above", "than", "between", "to", "least", "most", "max", "min", "price",
-                "pay", "cost", "budget", "priced", "minus", "negative",
+                "under", "over", "below", "above", "than", "between", "least", "most", "max", "min", "price", "pay",
+                "cost", "budget", "priced", "minus", "negative",
             ]
             .iter()
             .any(|w| word.eq_ignore_ascii_case(w))

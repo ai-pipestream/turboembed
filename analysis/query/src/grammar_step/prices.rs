@@ -101,7 +101,7 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
         let right = &text[at + 1..];
         if left.ends_with(digit)
             && slash_after_sign(right)
-            && turbo_grammar::lang::price_position(left.trim_end_matches(digit))
+            && turbo_grammar::lang::price_position(&left[..crate::extract::number_start(left, at)])
         {
             return true;
         }
@@ -121,7 +121,12 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
             return false;
         }
         let before = left.trim_end_matches(digit).trim_end_matches(' ');
-        if before.ends_with(is_price_sign) || before.rsplit(|c: char| !c.is_alphabetic()).next().is_some_and(iso_code) {
+        if before.ends_with(is_price_sign)
+            || before
+                .rsplit(|c: char| !c.is_alphabetic())
+                .next()
+                .is_some_and(turbo_grammar::lang::english_currency_prefix)
+        {
             return true;
         }
         // A reversed dollar mark can precede a second, independent
@@ -149,7 +154,9 @@ fn iso_code(word: &str) -> bool {
 /// price, including a word such as "minus", in both cases.
 fn price_prefix(text: &str, span: Span) -> Option<&str> {
     let raw = &text[span.range()];
-    if !raw.contains(crate::extract::is_price_sign) && !raw.split_whitespace().next().is_some_and(iso_code) {
+    if !raw.contains(crate::extract::is_price_sign)
+        && !raw.split_whitespace().next().is_some_and(turbo_grammar::lang::english_currency_prefix)
+    {
         return None;
     }
     let tail = &text[span.end as usize..];

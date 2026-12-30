@@ -32,7 +32,7 @@ pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::{
     follows_bare_priced_fraction, follows_priced_amount, include_fraction, is_currency_adjacent, is_number_word,
-    is_price_sign, is_vulgar, min_after_price,
+    is_price_sign, is_vulgar, min_after_price, number_start,
 };
 
 #[cfg(test)]
@@ -227,6 +227,9 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
                 if rejected_price(doc.source(), span, key.name == GRAMMAR_MONEY.name)
+                    || (key.name != GRAMMAR_MONEY.name
+                        && crate::grammar_step::slash_after_sign(&doc.source()[span.start as usize..])
+                        && currency::reuses_price_sign(doc, span))
                     || existing.iter().any(|f| f.span.overlaps(span))
                 {
                     continue;

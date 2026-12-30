@@ -28,6 +28,12 @@ fn prices_before_a_slash_pair_keep_every_group_and_their_sign() {
         ("20$ 3 1/2 hours会议", "20$", "USD", 20.0, "3 1/2 hours", "会 议"),
         ("1 234 € 1/2 hour ago", "1 234 €", "EUR", 1234.0, "1/2 hour ago", ""),
         ("1 234 € 3/4 hours ago", "1 234 €", "EUR", 1234.0, "3/4 hours ago", ""),
+        ("under 20.50 € 12/25", "20.50 €", "EUR", 20.5, "12/25", ""),
+        ("under 20,50 € 12/25", "20,50 €", "EUR", 20.5, "12/25", ""),
+        ("under 1,200 € 12/25", "1,200 €", "EUR", 1200.0, "12/25", ""),
+        ("under 20.50 € 1/2 kg", "20.50 €", "EUR", 20.5, "1/2 kg", ""),
+        ("under -20 € 12/25 at 3pm", "-20 €", "EUR", -20.0, "12/25 at 3pm", ""),
+        ("−20 € 12/25", "−20 €", "EUR", -20.0, "12/25", ""),
         ("under 20 € 12/25", "20 €", "EUR", 20.0, "12/25", ""),
         ("under 20 € 12/25/2026", "20 €", "EUR", 20.0, "12/25/2026", ""),
         ("under 20 € 1/2 hour ago", "20 €", "EUR", 20.0, "1/2 hour ago", ""),
@@ -218,6 +224,7 @@ fn a_date_or_clock_before_a_price_keeps_its_last_number() {
         ("on 12/25", "1/2 per hour"),
         ("07/05/2026", "1/2 per hour"),
         ("gate 4", "1/2 per hour"),
+        ("from 2025 to 2026", "1/2 per hour"),
         ("December 25", "3"),
         ("Jan 1", "3"),
         ("today at 3", "3"),
@@ -279,6 +286,7 @@ fn a_model_number_or_product_count_is_not_a_price_group() {
         ("under €12 500 tomorrow at 3pm", &[12500.0]),
         ("under $12 500.00 July 4 at 3pm", &[12500.0]),
         ("between $10 000 and $12 500 today", &[10000.0, 12500.0]),
+        ("between 10 € and 20 € 12/25 at 3pm", &[10.0, 20.0]),
         ("price 1 234 €", &[1234.0]),
         ("price 1 234 EUR at 3pm", &[1234.0]),
         ("pay 1 234 EUR at 3pm", &[1234.0]),
@@ -318,5 +326,19 @@ fn a_model_number_or_product_count_is_not_a_price_group() {
             .collect::<Vec<_>>();
         assert_eq!(prices, amounts, "{text}");
         assert_eq!(simple, amounts, "{text}");
+    }
+}
+
+#[test]
+fn ambiguous_currency_words_cannot_open_a_price() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for text in ["WATCH ALL 3 1/2 HOURS OF FOOTAGE", "TRY 3 1/2 HOURS OF SLEEP"] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        assert_eq!(plan.filters.len(), 1, "{text}: {:?}", plan.filters);
+        assert_eq!(plain.filters.len(), 1, "{text}");
+        assert_eq!(plan.filters[0].payload, query.analyze("3 1/2 hours").unwrap().filters[0].payload);
+        assert_eq!(plain.filters[0].kind, profile.analyze("3 1/2 hours").unwrap().filters[0].kind);
     }
 }
