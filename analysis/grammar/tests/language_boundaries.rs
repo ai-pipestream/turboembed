@@ -468,16 +468,28 @@ fn a_regional_prefix_can_take_explicit_hundredths_but_a_multiplier_cannot() {
 }
 
 #[test]
-fn the_first_number_of_a_range_is_not_cents() {
+fn the_start_of_a_range_date_or_fraction_is_not_cents() {
     let reader = GrammarAnnotator::english();
     for (text, mark, value) in [
         ("$5-$10 10-20", "$10", "10"),
         ("50€-$60 and 10-20 dollars", "$60", "60"),
+        ("$20 1/２ kg", "$20", "20"),
+        ("20 USD 1/٢ kg", "20 USD", "20"),
+        ("20$ 1/२ kg", "20$", "20"),
+        ("$20 2-３pm", "$20", "20"),
+        ("$20 3:４５pm", "$20", "20"),
+        ("$20 3.４.2026", "$20", "20"),
+        ("20$ 1/2 g", "20$", "20"),
+        ("20$ 1/2 l", "20$", "20"),
+        ("20$ 1/2 m", "20$", "20"),
+        ("20€ 1/2 kg", "20€", "20"),
+        ("20$ 1/2%", "20$", "20"),
+        ("15 dollars 50. 3 seats left", "15 dollars 50", "15.5"),
         ("$60 and 10. 3 seats left", "$60 and 10", "60.1"),
     ] {
         let amounts = reader.find(text, ViewId::SOURCE).money;
         let at = text.find(mark).unwrap();
-        let (i, span) = amounts.spans.iter().find(|(_, s)| s.start as usize == at).unwrap();
+        let (i, span) = amounts.spans.iter().find(|(_, s)| s.start as usize == at).unwrap_or_else(|| panic!("{text}"));
         assert_eq!(&text[span.range()], mark, "{text}");
         assert_eq!(amounts.amount(i).to_plain_string(), value, "{text}");
     }

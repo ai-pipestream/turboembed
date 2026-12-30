@@ -322,6 +322,10 @@ fn only_a_prefix_price_can_absorb_a_mixed_number() {
         ("20 USD", "3½ kg"),
         ("20 CAD", "3½ kg"),
         ("20$", "1/2 kg"),
+        ("20$", "1/2 g"),
+        ("20€", "1/2 kg"),
+        ("20$", "1/2 l"),
+        ("20$", "1/2 m"),
         ("20$", "１/２ kg"),
         ("20$", "3/4 kg"),
         ("20$", "1/2 km"),
@@ -338,4 +342,9 @@ fn only_a_prefix_price_can_absorb_a_mixed_number() {
         assert_eq!(plan.filters[1].payload, query.analyze(tail).unwrap().filters[0].payload, "{text}");
         assert_eq!(plain.filters[1].kind, profile.analyze(tail).unwrap().filters[0].kind, "{text}");
     }
+}
+
+#[test]
+fn a_range_with_mixed_digits_cannot_supply_cents() {
+    check_price("$20 2-３pm", "$20", 20.0, "2 ３pm");
 }

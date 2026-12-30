@@ -24,11 +24,22 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if half_of_what_follows(ctx) {
         return None;
     }
-    // A code between a price and a measurement closes the price.
-    // In "20 USD 3½ kg" it must not open a second amount at USD.
+    // In "20 USD 3½ kg" and "20$ 1/2 g", the code or trailing
+    // sign closes the price. It cannot take the measurement's count.
     if ctx.before().is_some_and(|i| ctx.lexeme(i).kind == Kind::Numeral)
-        && code(ctx.word(ctx.start)).is_some()
-        && ctx.after().is_some_and(|i| ENGLISH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim == UWORD))
+        && (code(ctx.word(ctx.start)).is_some()
+            || ctx.lexeme(ctx.start).glued && ctx.punct(ctx.start).is_some_and(is_currency_sign))
+        && ctx.joins_previous(ctx.start)
+        && ctx.after().is_some_and(|i| {
+            ctx.joins_previous(i)
+                && (ctx.is_punct(i, '%')
+                    || ENGLISH.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim == crate::lang::en::PCT_WORD)
+                    || ENGLISH_UNITS
+                        .lexicon()
+                        .lookup(ctx.word(i))
+                        .iter()
+                        .any(|e| matches!(e.dim, UWORD | TIMEW | TSCALE | DEG)))
+        })
     {
         return None;
     }
@@ -263,7 +274,9 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Op
                 && ctx.joins_previous(a + 1)
                 // The period in "15 dollars 50. 3 seats left" ends a sentence.
                 && (!ctx.is_punct(a, '.') || ctx.lexeme(a + 1).glued)
-                && ctx.lexeme(a + 1).kind == Kind::Numeral;
+                // The lexer treats non-ASCII decimal digits as punctuation.
+                && (ctx.lexeme(a + 1).kind == Kind::Numeral
+                    || ctx.punct(a + 1).is_some_and(|c| general_category(c) == GeneralCategory::Nd));
         let fraction = ENGLISH.lexicon().lookup(ctx.raw(a)).iter().any(|e| e.dim == crate::lang::en::VULGAR);
         let half = ctx.word(a) == "and" && ctx.joins_previous(a + 1) && {
             let next = a + 1 + usize::from(ctx.word(a + 1) == "a");
