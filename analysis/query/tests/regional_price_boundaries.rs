@@ -413,10 +413,11 @@ fn a_spaced_group_before_a_price_sign_leaves_the_mixed_duration_intact() {
     let query = OnePassQueryAnalyzer::builder().build().unwrap();
     let profile = QueryAnalysisProfile::builder().build().unwrap();
     let tail = "3 1/2 hours";
-    for head in ["1 234$", "20 000$"] {
+    for (head, amount) in [("1 234$", 1234.0), ("20 000$", 20000.0)] {
         let text = format!("{head} {tail}");
         let plan = query.analyze(&text).unwrap();
         let plain = profile.analyze(&text).unwrap();
+        check_price(&text, head, amount, "");
         let time = plan.filters.last().unwrap();
         let simple = plain.filters.last().unwrap();
         assert_eq!(time.surface, tail, "{text}");

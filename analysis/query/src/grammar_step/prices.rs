@@ -5,12 +5,29 @@ use turbo_grammar::GrammarAnnotator;
 
 use super::{digit, mixed_numeral, price_separator};
 
+/// The numeric cursor treats an ordinary space as a break. Let the
+/// grammar read a group beside a price sign before the cursor can
+/// take only the first or last group of "€1 200" or "1 200€".
+pub(crate) fn space_grouped_price(text: &str) -> bool {
+    text.contains(' ')
+        && text.match_indices(crate::extract::is_price_sign).any(|(i, sign)| {
+            let before = &text[..i];
+            let after = text[i + sign.len()..].trim_start_matches(' ');
+            let group = after.trim_start_matches(digit);
+            if group.len() < after.len() && group.strip_prefix(' ').is_some_and(|s| super::space_group(' ', s)) {
+                return true;
+            }
+            let left = before.trim_end_matches(digit);
+            left.strip_suffix(' ').is_some_and(|n| n.ends_with(digit)) && super::space_group(' ', &before[left.len()..])
+        })
+}
+
 /// The grammar can join a date to a price as a mixed number, or read
 /// the start of an identifier as a rate or cents. Keep the complete
 /// price, including a word such as "minus", in both cases.
 fn price_prefix(text: &str, span: Span) -> Option<&str> {
     let raw = &text[span.range()];
-    if !raw.contains('$') {
+    if !raw.contains(crate::extract::is_price_sign) {
         return None;
     }
     let tail = &text[span.end as usize..];
@@ -54,7 +71,9 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
 
 /// Reparse only disjoint matches, never the whole query per price.
 pub(super) fn separate_tails(inner: &GrammarAnnotator, text: &str, money: Money) -> Result<Money, Error> {
-    if !text.contains('$') || !money.spans.iter().any(|(_, span)| price_prefix(text, span).is_some()) {
+    if !text.contains(crate::extract::is_price_sign)
+        || !money.spans.iter().any(|(_, span)| price_prefix(text, span).is_some())
+    {
         return Ok(money);
     }
     let mut out = Money::new(money.spans.view());

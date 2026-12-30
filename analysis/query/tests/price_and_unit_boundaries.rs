@@ -1,0 +1,78 @@
+//! A grouped price and the duration or date next to it keep their own spans.
+use turbo_query::{Date, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, StructuredFilterPayload};
+
+#[test]
+fn prices_before_a_slash_pair_keep_every_group_and_their_sign() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for (text, price, code, value, time, free) in [
+        ("under €1 200 3/4 at 3pm", "€1 200", "EUR", 1200.0, "3/4 at 3pm", ""),
+        ("minus £1 200 1/2", "minus £1 200", "GBP", -1200.0, "", "1 2"),
+        ("minus €12 500 12/25", "minus €12 500", "EUR", -12500.0, "12/25", ""),
+        ("₹1 200 5/6 at 3pm", "₹1 200", "INR", 1200.0, "5/6 at 3pm", ""),
+        ("¥1 200 3/4 at 3pm", "¥1 200", "JPY", 1200.0, "3/4 at 3pm", ""),
+        ("€ 1 200 3/4 at 3pm", "€ 1 200", "EUR", 1200.0, "3/4 at 3pm", ""),
+        ("$1 200 12/25", "$1 200", "USD", 1200.0, "12/25", ""),
+        ("$1 200 3 1/2 hours", "$1 200", "USD", 1200.0, "3 1/2 hours", ""),
+        ("$1 200 3/4 per hour", "$1 200 3/4 per hour", "USD", 1200.75, "", ""),
+        ("€1 200 3/4 per hour", "€1 200 3/4 per hour", "EUR", 1200.75, "", ""),
+        ("-1 234$ 3 1/2 hours", "-1 234$", "USD", -1234.0, "3 1/2 hours", ""),
+        ("20 000€ 3 1/2 hours", "20 000€", "EUR", 20000.0, "3 1/2 hours", ""),
+        ("1 234£ 3 1/2 hours", "1 234£", "GBP", 1234.0, "3 1/2 hours", ""),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        let n = 1 + usize::from(!time.is_empty());
+        assert_eq!(plan.filters.len(), n, "{text}: {:?}", plan.filters);
+        assert_eq!(plain.filters.len(), n, "{text}");
+        let price_filter = &plan.filters[0];
+        if text.starts_with("under ") {
+            assert_eq!(price_filter.comparison, turbo_query::QueryComparisonOp::Lt);
+        }
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &price_filter.payload else { panic!("{text}") };
+        assert_eq!(
+            (&text[price_filter.value_span.range()], raw.currency.as_str(), *amount_f64),
+            (price, code, value),
+            "{text}"
+        );
+        assert_eq!(raw.per_unit(), price.ends_with("per hour").then_some("h"), "{text}");
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+        assert_eq!(plain.filters[0].surface, price, "{text}");
+        assert_eq!(plan.free_text, free, "{text}");
+        assert_eq!(plain.free_text, free, "{text}");
+        if !time.is_empty() {
+            assert_eq!(plan.filters[1].surface, time, "{text}");
+            assert_eq!(plain.filters[1].surface, time, "{text}");
+            assert_eq!(plan.filters[1].payload, query.analyze(time).unwrap().filters[0].payload, "{text}");
+            assert_eq!(plain.filters[1].kind, profile.analyze(time).unwrap().filters[0].kind, "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_duration_can_end_where_unspaced_text_starts() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (text, time) in [
+        ("hotel 3 nights东京", "3 nights"),
+        ("3 nights东京 under $200", "3 nights"),
+        ("2 hours会议", "2 hours"),
+        ("30 minutes後", "30 minutes"),
+        ("10 minutesごと", "10 minutes"),
+        ("a week的假期", "a week"),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        let duration = plan.filters.iter().find(|f| f.surface == time).unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(&text[duration.value_span.range()], time, "{text}");
+        assert_eq!(duration.payload, query.analyze(time).unwrap().filters[0].payload, "{text}");
+        let other = plain.filters.iter().find(|f| f.surface == time).unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(other.kind, profile.analyze(time).unwrap().filters[0].kind, "{text}");
+    }
+    for text in ["2 hours_1", "2 hours1", "2 hoursX", "2 hours\u{301}"] {
+        assert!(query.analyze(text).unwrap().filters.is_empty(), "{text}");
+        assert!(profile.analyze(text).unwrap().filters.is_empty(), "{text}");
+    }
+}

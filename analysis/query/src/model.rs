@@ -483,6 +483,9 @@ fn menos_can_sign(text: &str, starts: &[u32], ends: &[u32], idx: usize) -> bool 
 }
 
 pub(crate) fn has_grammar_trigger(text: &str, tokens: &turbo_analysis_layers::Tokens) -> bool {
+    if crate::grammar_step::space_grouped_price(text) {
+        return true;
+    }
     if text.as_bytes().contains(&b'/')
         && text.match_indices('/').any(|(i, _)| {
             text[i + 1..].chars().next().is_some_and(char::is_alphabetic)

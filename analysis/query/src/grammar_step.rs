@@ -13,6 +13,7 @@ use turbo_grammar::{GRAMMAR, GrammarAnnotator, QuantityWords};
 use crate::lang_model::normalize_language_code;
 
 mod prices;
+pub(crate) use prices::space_grouped_price;
 use prices::{separate_tails, with_folded_dollars};
 
 /// The unit grammars a profile can run, each with one parser pool shared
