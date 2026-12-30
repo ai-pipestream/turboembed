@@ -17,17 +17,17 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod currency;
 mod day_pairs;
 mod halved_money;
 mod impossible_months;
-mod price;
 mod refused_counts;
 mod refused_shifts;
 mod temporals;
 mod written_amounts;
 
-use price::rejected_price;
-pub(crate) use price::word_end;
+use currency::rejected_price;
+pub(crate) use currency::word_end;
 pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::{

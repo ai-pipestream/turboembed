@@ -54,3 +54,16 @@ pub(super) fn rejected_price(src: &str, span: Span, grammar: bool) -> bool {
         || crate::grammar_step::invalid_price(src, span)
         || (grammar && written_amounts::ends_in_priced_fraction(src, span))
 }
+
+/// A duration cannot borrow the last group of a price as its
+/// integer part ("$A1'234 1/2 hr"), even if its span is longer.
+pub(super) fn borrows_group(src: &str, price: Span, time: Span) -> bool {
+    if price.start >= time.start || price.end >= time.end || price.end <= time.start {
+        return false;
+    }
+    let tail = &src[price.end as usize..];
+    tail.starts_with(char::is_whitespace)
+        && src[price.range()].contains('$')
+        && src[time.start as usize..price.end as usize].chars().all(crate::grammar_step::digit)
+        && super::follows_priced_amount(src, src.len() - tail.trim_start().len())
+}

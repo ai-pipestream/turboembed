@@ -98,14 +98,8 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span, length: bool) -> 
             if m.spans.iter().any(|(_, raw)| {
                 let s = doc.to_source(view, raw);
                 s.overlaps(span)
-                    // A duration cannot borrow the last group of a
-                    // price as its integer part ("$A1'234 1/2 hr").
                     && (s.end.saturating_sub(s.start) > span_len
-                        || (length && s.start < span.start && s.end < span.end
-                            && doc.source()[s.range()].contains('$')
-                            && doc.source()[span.start as usize..s.end as usize].chars().all(crate::grammar_step::digit)
-                            && super::follows_priced_amount(doc.source(), doc.source().len() -
-                                doc.source()[s.end as usize..].trim_start().len())))
+                        || (length && super::currency::borrows_group(doc.source(), s, span)))
                     && !super::rejected_price(doc.source(), s, key.name == GRAMMAR_MONEY.name)
             }) {
                 return true;
@@ -328,8 +322,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 {
                     continue;
                 }
-                // The word in "a day_1" or "a quarter_1" starts
-                // an identifier, not a duration after a price.
+                // "a day_1" begins an identifier.
                 if m.kind == TimeKind::Duration
                     && surface.ends_with(char::is_alphabetic)
                     && !super::word_end(doc.source(), span.end as usize)
