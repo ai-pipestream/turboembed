@@ -215,7 +215,11 @@ pub(super) fn amount_ending_at(src: &str, toks: &[Span], unit: usize, end: usize
                 halves: bare_halves(word(p)),
             });
         }
-        let Some(numerator) = p.checked_sub(1).filter(|&n| is_whole(word(n)) && gap(n, p) == "/") else {
+        // A time window can start on the ASCII denominator of "５/6 hours".
+        // Include the numerator when deciding whether that window cuts a fraction.
+        let Some(numerator) =
+            p.checked_sub(1).filter(|&n| gap(n, p) == "/" && word(n).chars().all(crate::grammar_step::digit))
+        else {
             return Some(plain);
         };
         let whole = whole_before(numerator).filter(|&w| !priced(w));

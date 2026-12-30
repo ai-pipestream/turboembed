@@ -90,6 +90,13 @@ fn refused_fractions_do_not_leave_denominator_filters() {
         "1/0 GB",
         "1/0 MB/s",
         "1/0 hours",
+        "１/０ hours",
+        "١/٠ minutes",
+        "５/６ hours",
+        "１/２ hours",
+        "٣ ١/٢ hours",
+        "５/6 hours",
+        "٥/6 minutes",
         "1/0 years old",
     ] {
         let plan = planner.analyze(query).unwrap();
@@ -112,6 +119,8 @@ fn other_filters_keep_their_own_spans() {
         ("1/2/2026 mm", &["1/2/2026"]),
         ("1/2", &["1/2"]),
         ("1/2 hour ago", &["1/2 hour ago"]),
+        ("１/２ km and 5 minutes", &["１/２ km", "5 minutes"]),
+        ("１/０ hours and ４ kg", &["４ kg"]),
         ("1/2%", &["1/2%"]),
         ("1/2 M", &["1/2"]),
         ("2 m2 / 3 mm", &["2 m2", "3 mm"]),

@@ -283,7 +283,7 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                         .strip_suffix('/')
                     && before
                         .trim_end_matches(crate::one_pass_filters::same_line_gap_char)
-                        .ends_with(|c: char| c.is_ascii_digit())
+                        .ends_with(crate::grammar_step::digit)
                 {
                     continue;
                 }
