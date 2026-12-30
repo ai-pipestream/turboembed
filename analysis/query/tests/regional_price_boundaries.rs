@@ -320,6 +320,8 @@ fn only_a_prefix_price_can_absorb_a_mixed_number() {
         ("20 USD", "1/2 kg"),
         ("20 EUR", "3/4 cm"),
         ("20 USD", "3½ kg"),
+        ("20 USD", "3 1/2 kg"),
+        ("20$", "3 1/2 kg"),
         ("20 CAD", "3½ kg"),
         ("20$", "1/2 kg"),
         ("20$", "1/2 g"),

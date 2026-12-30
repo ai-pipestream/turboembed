@@ -122,6 +122,33 @@ pub(crate) fn measure_unit_word(word: &str) -> bool {
             || lexicon::MONEY.iter().any(|w| w.word == word))
 }
 
+/// A code or trailing sign between two numbers can close the first
+/// price. A sign glued to the next number in "12/25$40 day pass"
+/// opens the price instead. The caller has a count after the mark.
+pub(super) fn closes_price(ctx: &Ctx<'_>, mark: usize) -> bool {
+    mark > 0
+        && ctx.lexeme(mark - 1).kind == Kind::Numeral
+        && ctx.joins_previous(mark)
+        && !ctx.lexeme(mark + 1).glued
+        && (crate::unit::currency::code(ctx.word(mark)).is_some()
+            || ctx.lexeme(mark).glued && ctx.punct(mark).is_some_and(is_currency_sign))
+}
+
+/// The unit after a number may belong to a separate count or fraction
+/// next to a price. A rate instead has a link, as in "$40 1/2 per hour".
+pub(super) fn measurement_follows(ctx: &Ctx<'_>) -> bool {
+    ctx.after().is_some_and(|i| {
+        ctx.joins_previous(i)
+            && (ctx.is_punct(i, '%')
+                || ENGLISH.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim == super::PCT_WORD)
+                || ENGLISH_UNITS
+                    .lexicon()
+                    .lookup(ctx.word(i))
+                    .iter()
+                    .any(|e| matches!(e.dim, UWORD | TIMEW | TSCALE | DEG)))
+    })
+}
+
 /// Whether a word or sign right after a number names a unit there, as
 /// this grammar reads it: a unit of measure (one that is only lowercase
 /// when written so), a money word or sign other than one read only after
@@ -362,7 +389,7 @@ impl EnglishUnits {
 
     /// Whether lexeme `i` is money that may come before an amount: `$`,
     /// `USD`.
-    fn money_sign(&self, ctx: &Ctx<'_>, i: usize) -> bool {
+    pub(super) fn money_sign(&self, ctx: &Ctx<'_>, i: usize) -> bool {
         self.flags(ctx, i, CURW).is_some_and(|f| f & PREFIX != 0)
             || self.flags(ctx, i, CODE).is_some_and(|f| f & PREFIX != 0)
     }

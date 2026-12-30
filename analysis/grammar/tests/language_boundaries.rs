@@ -500,3 +500,33 @@ fn the_start_of_a_range_date_or_fraction_is_not_cents() {
         assert_eq!(amounts.amount(i).to_plain_string(), value, "{text}");
     }
 }
+
+#[test]
+fn a_price_after_a_date_leaves_the_next_fraction_with_its_unit() {
+    let reader = GrammarAnnotator::english();
+    for prefix in ["12/25", ""] {
+        for tail in ["½ hour ago", "1/2 hour ago", "1/2%", "½% off", "1/2 percent off", "½ kg"] {
+            let text = format!("{prefix}$40 {tail}");
+            let money = reader.find(&text, ViewId::SOURCE).money;
+            let (i, span) = money.spans.iter().next().unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(&text[span.range()], "$40", "{text}");
+            assert_eq!(money.amount(i).to_plain_string(), "40", "{text}");
+            assert_eq!(money.per(i), None, "{text}");
+        }
+    }
+    let text = "12/25$40 1/2 per hour";
+    let money = reader.find(text, ViewId::SOURCE).money;
+    let (i, span) = money.spans.iter().next().unwrap();
+    assert_eq!(&text[span.range()], "$40 1/2 per hour");
+    assert_eq!(money.amount(i).to_plain_string(), "40.5");
+    assert_eq!(money.per(i), Some("h"));
+}
+
+#[test]
+fn a_mixed_measurement_after_a_closed_price_keeps_its_integer() {
+    check_en_units(&[
+        ("20 USD 3 1/2 kg", &[("20 USD", 20.0), ("3 1/2 kg", 3.5)]),
+        ("20$ 3 1/2 kg", &[("20$", 20.0), ("3 1/2 kg", 3.5)]),
+        ("20€ 3 1/2 kg", &[("20€", 20.0), ("3 1/2 kg", 3.5)]),
+    ]);
+}

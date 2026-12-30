@@ -31,16 +31,17 @@ pub(super) fn b_half(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// In "$40 ½ centimeter" the integer belongs to the price. Leave
 /// both the price and the separate fractional measurement intact.
 pub(super) fn b_mixed_digits(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    use crate::lang::en::unit::{ENGLISH_UNITS, UWORD};
-    let dollar = |i: usize| {
-        ctx.is_punct(i, '$')
+    use crate::lang::en::unit::{ENGLISH_UNITS, closes_price, measurement_follows};
+    let price = |i: usize| {
+        ENGLISH_UNITS.money_sign(ctx, i) && !closes_price(ctx, i)
             || (i > 0
                 && ctx.is_punct(i - 1, '$')
                 && turbo_numeric::money::dollar_prefix(&ctx.text[ctx.lexeme(i - 1).start as usize..]).is_some())
     };
-    if ctx.before().is_some_and(dollar)
+    if ctx.before().is_some_and(price)
+        && ctx.joins_previous(ctx.start)
         && !ctx.lexeme(ctx.start + 1).glued
-        && ctx.after().is_some_and(|i| ENGLISH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim == UWORD))
+        && measurement_follows(ctx)
     {
         return None;
     }

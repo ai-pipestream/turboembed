@@ -3,7 +3,7 @@ use super::*;
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use crate::engine::Grammar;
-use crate::lang::en::unit::ENGLISH_UNITS;
+use crate::lang::en::unit::{ENGLISH_UNITS, closes_price, measurement_follows};
 use crate::lang::en::{DOZEN, ENGLISH};
 use crate::lang::unit_pack::money_and_half;
 
@@ -24,26 +24,8 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if half_of_what_follows(ctx) {
         return None;
     }
-    // In "20 USD 3½ kg" and "20$ 1/2 g", the code or trailing
-    // sign closes the price. A sign glued to the next number in
-    // "12/25$40 day pass" opens the price instead.
-    if ctx.before().is_some_and(|i| ctx.lexeme(i).kind == Kind::Numeral)
-        && (code(ctx.word(ctx.start)).is_some()
-            || ctx.lexeme(ctx.start).glued
-                && !ctx.lexeme(ctx.start + 1).glued
-                && ctx.punct(ctx.start).is_some_and(is_currency_sign))
-        && ctx.joins_previous(ctx.start)
-        && ctx.after().is_some_and(|i| {
-            ctx.joins_previous(i)
-                && (ctx.is_punct(i, '%')
-                    || ENGLISH.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim == crate::lang::en::PCT_WORD)
-                    || ENGLISH_UNITS
-                        .lexicon()
-                        .lookup(ctx.word(i))
-                        .iter()
-                        .any(|e| matches!(e.dim, UWORD | TIMEW | TSCALE | DEG)))
-        })
-    {
+    // "20 USD 3½ kg" and "20$ 1/2 g" have a price and a measurement.
+    if closes_price(ctx, ctx.start) && measurement_follows(ctx) {
         return None;
     }
     // A unit right after its own count closes that amount: `10 USD
