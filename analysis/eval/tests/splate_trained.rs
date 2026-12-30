@@ -69,10 +69,13 @@ fn subset_with_distractors(set: &mut LoadedSet, max_docs: usize, max_queries: us
 /// A set run whole: every document and every scored query.
 const WHOLE: (usize, usize) = (usize::MAX, usize::MAX);
 
-/// The record file and the sets it holds, each with its document and
-/// query caps: the archived subsets of docs/splate.md 5.1 and 5.2, or,
-/// with `TURBO_SPLATE913_SIZE=full`, the recorded sets whole (5.4).
-fn plan(size: Option<&str>) -> (&'static str, Vec<(&'static str, (usize, usize))>) {
+/// A record file and the sets it holds, each with its document and
+/// query caps.
+type Plan = (&'static str, Vec<(&'static str, (usize, usize))>);
+
+/// The archived subsets of docs/splate.md 5.1 and 5.2, or, with
+/// `TURBO_SPLATE913_SIZE=full`, the recorded sets whole (5.4).
+fn plan(size: Option<&str>) -> Plan {
     match size {
         Some("full") => {
             ("splate-trained-913-full.json", vec![("scifact", WHOLE), ("nfcorpus", WHOLE), ("arguana", WHOLE)])
