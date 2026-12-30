@@ -3,7 +3,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HIT, clearest, hueName, nearestSpot, rgbOf, ringPoints } from "../src/learn/globe.js";
+import { HIT, clearest, hueName, nearestSpot, ringPoints } from "../src/learn/globe.js";
+import { rgbOf } from "../src/learn/globe-surface.js";
 import { HUES } from "../src/viz/scene.js";
 
 test("a colour written as #rrggbb or #rgb reads as numbers, anything else as mid grey", () => {

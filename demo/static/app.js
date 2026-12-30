@@ -17655,7 +17655,7 @@ function placeTags(dots, bounds, taken = []) {
   });
 }
 
-// demo/web/src/learn/globe.ts
+// demo/web/src/learn/globe-surface.ts
 var SIZE2 = 420;
 var C2 = SIZE2 / 2;
 var R2 = 160;
@@ -17668,6 +17668,176 @@ function rgbOf(text) {
   if (short3) return [0, 1, 2].map((i) => parseInt(short3[1][i] + short3[1][i], 16));
   return [128, 128, 128];
 }
+function projectPoint(view, p) {
+  const v = rotate(view, p);
+  return { x: C2 + R2 * v[0], y: C2 - R2 * v[1], z: v[2] };
+}
+function territories(wash, view, w, c) {
+  const ctx = wash.getContext("2d");
+  if (!ctx) return;
+  const image = ctx.createImageData(WASH, WASH);
+  const sites = w.sites.map((site) => ({ at: rotate(view, site.at), rgb: site.hue < 0 ? c.none : c.hues[site.hue % HUES] }));
+  const cos = new Array(sites.length);
+  const alpha = 255 * w.opacity;
+  const [reach2, front] = [w.spread * 3.6, 0.42];
+  const pool = w.pool ?? 0;
+  for (let j = 0; j < WASH; j++) {
+    const y = 1 - (j + 0.5) / WASH * 2;
+    for (let i = 0; i < WASH; i++) {
+      const x = (i + 0.5) / WASH * 2 - 1;
+      const r22 = x * x + y * y;
+      if (r22 > 1) continue;
+      const z = Math.sqrt(1 - r22);
+      let [top, second] = [-2, -2];
+      for (let k = 0; k < sites.length; k++) {
+        const at8 = sites[k].at;
+        const v = x * at8[0] + y * at8[1] + z * at8[2];
+        cos[k] = v;
+        if (v > top) [top, second] = [v, top];
+        else if (v > second) second = v;
+      }
+      let [r, g, b, sum3] = [0, 0, 0, 0];
+      for (let k = 0; k < sites.length; k++) {
+        const share5 = Math.exp(w.sharp * (cos[k] - top));
+        sum3 += share5;
+        r += share5 * sites[k].rgb[0];
+        g += share5 * sites[k].rgb[1];
+        b += share5 * sites[k].rgb[2];
+      }
+      const seam = sites.length > 1 && !pool ? Math.max(0, 1 - (top - second) / 0.014) : 0;
+      const pale = c.dark ? 30 : 255;
+      const at7 = (j * WASH + i) * 4;
+      image.data[at7] = r / sum3 * (1 - seam * 0.6) + pale * seam * 0.6;
+      image.data[at7 + 1] = g / sum3 * (1 - seam * 0.6) + pale * seam * 0.6;
+      image.data[at7 + 2] = b / sum3 * (1 - seam * 0.6) + pale * seam * 0.6;
+      const far = Math.acos(Math.min(1, top));
+      const lit = pool ? Math.exp(-(far * far) / (pool * pool)) : 1;
+      image.data[at7 + 3] = lit * (w.spread >= 1 ? alpha : alpha * Math.min(1, Math.max(0, (reach2 - far) / front)));
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+}
+function globeSurface(root, canvas, redraw) {
+  const wash = document.createElement("canvas");
+  wash.width = wash.height = WASH;
+  let palette = null;
+  const colours = () => {
+    if (palette) return palette;
+    const css = getComputedStyle(root);
+    const read = (name) => rgbOf(css.getPropertyValue(name));
+    const page2 = read("--page");
+    const made8 = {
+      hues: Array.from({ length: HUES }, (_, i) => read(`--hue-${i}`)),
+      none: read("--hue-none"),
+      ink: read("--ink"),
+      panel: read("--panel"),
+      dark: page2[0] + page2[1] + page2[2] < 384
+    };
+    if (root.isConnected) palette = made8;
+    return made8;
+  };
+  const scheme = matchMedia("(prefers-color-scheme: dark)");
+  const recolour = () => {
+    palette = null;
+    if (root.isConnected) redraw();
+  };
+  let fitted = false;
+  new ResizeObserver(() => {
+    const side = Math.round(root.clientWidth * Math.min(2, devicePixelRatio || 1));
+    if (!side) {
+      scheme.removeEventListener("change", recolour);
+      fitted = false;
+      palette = null;
+      return;
+    }
+    if (fitted && canvas.width === side) return;
+    if (!fitted) scheme.addEventListener("change", recolour);
+    fitted = true;
+    canvas.width = canvas.height = side;
+    redraw();
+  }).observe(root);
+  return (view, layer3) => {
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !canvas.width) return;
+    const c = colours();
+    const rgba = (rgb, a2) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a2})`;
+    const unit4 = canvas.width / SIZE2;
+    ctx.setTransform(unit4, 0, 0, unit4, 0, 0);
+    ctx.clearRect(0, 0, SIZE2, SIZE2);
+    ctx.save();
+    ctx.translate(C2, C2 + R2 + 18);
+    ctx.scale(1, 0.1);
+    const shade3 = ctx.createRadialGradient(0, 0, 0, 0, 0, R2 * 0.95);
+    shade3.addColorStop(0, `rgba(0, 0, 0, ${c.dark ? 0.5 : 0.22})`);
+    shade3.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = shade3;
+    ctx.beginPath();
+    ctx.arc(0, 0, R2 * 0.95, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    const glow = ctx.createRadialGradient(C2, C2, R2 - 2, C2, C2, R2 + 16);
+    glow.addColorStop(0, rgba(c.hues[4], c.dark ? 0.32 : 0.3));
+    glow.addColorStop(1, rgba(c.hues[4], 0));
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(C2, C2, R2 + 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(C2, C2, R2, 0, Math.PI * 2);
+    ctx.clip();
+    const sky = 0.08;
+    ctx.fillStyle = rgba([0, 1, 2].map((i) => Math.round(c.panel[i] * (1 - sky) + c.hues[4][i] * sky)), 1);
+    ctx.fillRect(C2 - R2, C2 - R2, 2 * R2, 2 * R2);
+    if (layer3.opacity > 4e-3 && layer3.sites.length) {
+      territories(wash, view, layer3, c);
+      ctx.globalAlpha = c.dark ? 0.62 : 0.5;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(wash, C2 - R2, C2 - R2, 2 * R2, 2 * R2);
+      ctx.globalAlpha = 1;
+    }
+    ctx.strokeStyle = rgba(c.ink, c.dark ? 0.13 : 0.1);
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    const line2 = (at7) => {
+      let down2 = false;
+      for (let i = 0; i <= 72; i++) {
+        const p = projectPoint(view, at7(i / 72 * Math.PI * 2));
+        if (p.z < 0) down2 = false;
+        else if (down2) ctx.lineTo(p.x, p.y);
+        else {
+          ctx.moveTo(p.x, p.y);
+          down2 = true;
+        }
+      }
+    };
+    for (let lat = -60; lat <= 60; lat += 30) {
+      const [h, w] = [Math.sin(lat * Math.PI / 180), Math.cos(lat * Math.PI / 180)];
+      line2((t) => [w * Math.cos(t), h, w * Math.sin(t)]);
+    }
+    for (let lon = 0; lon < 180; lon += 30) {
+      const [cx, sx] = [Math.cos(lon * Math.PI / 180), Math.sin(lon * Math.PI / 180)];
+      line2((t) => [Math.cos(t) * cx, Math.sin(t), Math.cos(t) * sx]);
+    }
+    ctx.stroke();
+    const light = ctx.createRadialGradient(C2 - R2 * 0.42, C2 - R2 * 0.46, R2 * 0.04, C2 - R2 * 0.1, C2 - R2 * 0.1, R2 * 1.12);
+    light.addColorStop(0, `rgba(255, 255, 255, ${c.dark ? 0.26 : 0.7})`);
+    light.addColorStop(0.32, `rgba(255, 255, 255, ${c.dark ? 0.05 : 0.14})`);
+    light.addColorStop(0.72, "rgba(0, 0, 0, 0)");
+    light.addColorStop(1, `rgba(0, 0, 0, ${c.dark ? 0.5 : 0.2})`);
+    ctx.fillStyle = light;
+    ctx.fillRect(C2 - R2, C2 - R2, 2 * R2, 2 * R2);
+    ctx.restore();
+    ctx.strokeStyle = rgba(c.ink, c.dark ? 0.35 : 0.28);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(C2, C2, R2, 0, Math.PI * 2);
+    ctx.stroke();
+  };
+}
+
+// demo/web/src/learn/globe.ts
 function hueName(hue2) {
   return hue2 < 0 ? "var(--hue-none)" : `var(--hue-${hue2 % HUES})`;
 }
@@ -17730,8 +17900,6 @@ function globe(label, reduced) {
   const names4 = s("g", { class: "names", "aria-hidden": "true" });
   const svg = s("svg", { viewBox: `0 0 ${SIZE2} ${SIZE2}`, class: "turbo-globe-marks", role: "group", "aria-label": `${label}: its marks` }, rings, links, spokes, origin, pins, dots, names4);
   const root = el("div", { class: "turbo-globe", tabindex: "0", role: "group", "aria-label": `${label}. Drag it, or press the arrow keys, to turn it.` }, canvas, svg);
-  const wash = document.createElement("canvas");
-  wash.width = wash.height = WASH;
   let stage2 = EMPTY2;
   let view = facing([0, 0, 1], [0, 1, 0]);
   let under = null;
@@ -17744,27 +17912,7 @@ function globe(label, reduced) {
   const pinNodes = /* @__PURE__ */ new Map();
   const linkNodes = /* @__PURE__ */ new Map();
   const ringNodes = /* @__PURE__ */ new Map();
-  let palette = null;
-  const colours = () => {
-    if (palette) return palette;
-    const css = getComputedStyle(root);
-    const read = (name) => rgbOf(css.getPropertyValue(name));
-    const page2 = read("--page");
-    const made8 = {
-      hues: Array.from({ length: HUES }, (_, i) => read(`--hue-${i}`)),
-      none: read("--hue-none"),
-      ink: read("--ink"),
-      panel: read("--panel"),
-      line: read("--line"),
-      dark: page2[0] + page2[1] + page2[2] < 384
-    };
-    if (root.isConnected) palette = made8;
-    return made8;
-  };
-  const project2 = (p) => {
-    const v = rotate(view, p);
-    return { x: C2 + R2 * v[0], y: C2 - R2 * v[1], z: v[2] };
-  };
+  const project2 = (p) => projectPoint(view, p);
   const point2 = (id) => {
     pointed = id;
     for (const [key4, node] of dotNodes) node.g.classList.toggle("lit", key4 === id);
@@ -18021,147 +18169,11 @@ function globe(label, reduced) {
     }
     return [out[0], out[1]];
   };
-  const territories = (w, c) => {
-    const ctx = wash.getContext("2d");
-    if (!ctx) return;
-    const image = ctx.createImageData(WASH, WASH);
-    const sites = w.sites.map((site) => ({ at: rotate(view, site.at), rgb: site.hue < 0 ? c.none : c.hues[site.hue % HUES] }));
-    const cos = new Array(sites.length);
-    const alpha = 255 * w.opacity;
-    const [reach2, front] = [w.spread * 3.6, 0.42];
-    const pool = w.pool ?? 0;
-    for (let j = 0; j < WASH; j++) {
-      const y = 1 - (j + 0.5) / WASH * 2;
-      for (let i = 0; i < WASH; i++) {
-        const x = (i + 0.5) / WASH * 2 - 1;
-        const r22 = x * x + y * y;
-        if (r22 > 1) continue;
-        const z = Math.sqrt(1 - r22);
-        let [top, second] = [-2, -2];
-        for (let k = 0; k < sites.length; k++) {
-          const at8 = sites[k].at;
-          const v = x * at8[0] + y * at8[1] + z * at8[2];
-          cos[k] = v;
-          if (v > top) [top, second] = [v, top];
-          else if (v > second) second = v;
-        }
-        let [r, g, b, sum3] = [0, 0, 0, 0];
-        for (let k = 0; k < sites.length; k++) {
-          const share5 = Math.exp(w.sharp * (cos[k] - top));
-          sum3 += share5;
-          r += share5 * sites[k].rgb[0];
-          g += share5 * sites[k].rgb[1];
-          b += share5 * sites[k].rgb[2];
-        }
-        const seam = sites.length > 1 && !pool ? Math.max(0, 1 - (top - second) / 0.014) : 0;
-        const pale = c.dark ? 30 : 255;
-        const at7 = (j * WASH + i) * 4;
-        image.data[at7] = r / sum3 * (1 - seam * 0.6) + pale * seam * 0.6;
-        image.data[at7 + 1] = g / sum3 * (1 - seam * 0.6) + pale * seam * 0.6;
-        image.data[at7 + 2] = b / sum3 * (1 - seam * 0.6) + pale * seam * 0.6;
-        const far = Math.acos(Math.min(1, top));
-        const lit = pool ? Math.exp(-(far * far) / (pool * pool)) : 1;
-        image.data[at7 + 3] = lit * (w.spread >= 1 ? alpha : alpha * Math.min(1, Math.max(0, (reach2 - far) / front)));
-      }
-    }
-    ctx.putImageData(image, 0, 0);
-  };
-  const ball = () => {
-    const ctx = canvas.getContext("2d");
-    if (!ctx || !canvas.width) return;
-    const c = colours();
-    const rgba = (rgb, a2) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a2})`;
-    const unit4 = canvas.width / SIZE2;
-    ctx.setTransform(unit4, 0, 0, unit4, 0, 0);
-    ctx.clearRect(0, 0, SIZE2, SIZE2);
-    ctx.save();
-    ctx.translate(C2, C2 + R2 + 18);
-    ctx.scale(1, 0.1);
-    const shade3 = ctx.createRadialGradient(0, 0, 0, 0, 0, R2 * 0.95);
-    shade3.addColorStop(0, `rgba(0, 0, 0, ${c.dark ? 0.5 : 0.22})`);
-    shade3.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = shade3;
-    ctx.beginPath();
-    ctx.arc(0, 0, R2 * 0.95, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    const glow = ctx.createRadialGradient(C2, C2, R2 - 2, C2, C2, R2 + 16);
-    glow.addColorStop(0, rgba(c.hues[4], c.dark ? 0.32 : 0.3));
-    glow.addColorStop(1, rgba(c.hues[4], 0));
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(C2, C2, R2 + 16, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(C2, C2, R2, 0, Math.PI * 2);
-    ctx.clip();
-    const sky = 0.08;
-    ctx.fillStyle = rgba([0, 1, 2].map((i) => Math.round(c.panel[i] * (1 - sky) + c.hues[4][i] * sky)), 1);
-    ctx.fillRect(C2 - R2, C2 - R2, 2 * R2, 2 * R2);
-    if (stage2.wash.opacity > 4e-3 && stage2.wash.sites.length) {
-      territories(stage2.wash, c);
-      ctx.globalAlpha = c.dark ? 0.62 : 0.5;
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(wash, C2 - R2, C2 - R2, 2 * R2, 2 * R2);
-      ctx.globalAlpha = 1;
-    }
-    ctx.strokeStyle = rgba(c.ink, c.dark ? 0.13 : 0.1);
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    const line2 = (at7) => {
-      let down2 = false;
-      for (let i = 0; i <= 72; i++) {
-        const p = project2(at7(i / 72 * Math.PI * 2));
-        if (p.z < 0) down2 = false;
-        else if (down2) ctx.lineTo(p.x, p.y);
-        else {
-          ctx.moveTo(p.x, p.y);
-          down2 = true;
-        }
-      }
-    };
-    for (let lat = -60; lat <= 60; lat += 30) {
-      const [h, w] = [Math.sin(lat * Math.PI / 180), Math.cos(lat * Math.PI / 180)];
-      line2((t) => [w * Math.cos(t), h, w * Math.sin(t)]);
-    }
-    for (let lon = 0; lon < 180; lon += 30) {
-      const [cx, sx] = [Math.cos(lon * Math.PI / 180), Math.sin(lon * Math.PI / 180)];
-      line2((t) => [Math.cos(t) * cx, Math.sin(t), Math.cos(t) * sx]);
-    }
-    ctx.stroke();
-    const light = ctx.createRadialGradient(C2 - R2 * 0.42, C2 - R2 * 0.46, R2 * 0.04, C2 - R2 * 0.1, C2 - R2 * 0.1, R2 * 1.12);
-    light.addColorStop(0, `rgba(255, 255, 255, ${c.dark ? 0.26 : 0.7})`);
-    light.addColorStop(0.32, `rgba(255, 255, 255, ${c.dark ? 0.05 : 0.14})`);
-    light.addColorStop(0.72, "rgba(0, 0, 0, 0)");
-    light.addColorStop(1, `rgba(0, 0, 0, ${c.dark ? 0.5 : 0.2})`);
-    ctx.fillStyle = light;
-    ctx.fillRect(C2 - R2, C2 - R2, 2 * R2, 2 * R2);
-    ctx.restore();
-    ctx.strokeStyle = rgba(c.ink, c.dark ? 0.35 : 0.28);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(C2, C2, R2, 0, Math.PI * 2);
-    ctx.stroke();
-  };
-  const render7 = () => {
-    ball();
+  const paint = globeSurface(root, canvas, render7);
+  function render7() {
+    paint(view, stage2.wash);
     marks2();
-  };
-  let fitted = false;
-  const fit = () => {
-    const side = Math.round(root.clientWidth * Math.min(2, devicePixelRatio || 1));
-    if (!side || fitted && canvas.width === side) return;
-    fitted = true;
-    canvas.width = canvas.height = side;
-    render7();
-  };
-  new ResizeObserver(fit).observe(root);
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    palette = null;
-    render7();
-  });
+  }
   let drag = null;
   const spin = (dx, dy) => {
     view = qmul(turn([0, 1, 0], dx), qmul(turn([1, 0, 0], dy), view));
