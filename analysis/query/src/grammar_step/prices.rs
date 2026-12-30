@@ -407,6 +407,16 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
     None
 }
 
+/// Keep the gap when looking back for a price or a count phrase.
+fn previous_word(head: &str) -> Option<(&str, &str)> {
+    let trimmed = head.trim_end();
+    if turbo_grammar::engine::paragraph_break_in(&head[trimmed.len()..]) {
+        return None;
+    }
+    let word = trimmed.split_whitespace().next_back()?;
+    Some((&trimmed[..trimmed.len() - word.len()], word))
+}
+
 /// In "gate 4 250€ fee" only 250€ is the price. With no signal
 /// for either reading ("laptop 1 200€"), avoid a hard price filter.
 #[derive(Clone, Copy, PartialEq)]
@@ -420,10 +430,7 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
     let raw = &text[span.range()];
     let rest = raw.trim_start_matches(digit);
     let head = &text[..span.start as usize];
-    if rest.len() == raw.len()
-        || turbo_grammar::engine::paragraph_break_in(&head[head.trim_end().len()..])
-        || turbo_grammar::lang::price_position(head)
-    {
+    if rest.len() == raw.len() || turbo_grammar::lang::price_position(head) {
         return Suffix::Keep;
     }
     let Some(mut tail) = rest.strip_prefix(' ').and_then(group_tail) else { return Suffix::Keep };
@@ -435,9 +442,9 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
     if !currency_mark(mark) {
         return Suffix::Keep;
     }
-    let mut words = head.split_whitespace().rev();
-    let link = words.next().unwrap_or_default();
-    let owner = words.next().unwrap_or_default();
+    let Some((before_link, link)) = previous_word(head) else { return Suffix::Keep };
+    // Both gaps in "table for 6" must stay in the same paragraph.
+    let owner = previous_word(before_link).map_or("", |(_, word)| word);
     let counted = crate::lang_model::with_lowercase(owner, |name| {
         let singular = match name {
             "boxes" | "batches" => &name[..name.len() - 2],

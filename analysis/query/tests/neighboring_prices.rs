@@ -403,3 +403,42 @@ fn singular_and_plural_containers_leave_the_count_in_text() {
         }
     }
 }
+
+#[test]
+fn a_count_phrase_cannot_start_in_the_previous_paragraph() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (owner, link, amount, separate) in [
+        ("table", "For", "1 200€", "200€"),
+        ("room", "for", "1 200€", "200€"),
+        ("booking", "for", "1 200€", "200€"),
+        ("table", "for", "6 250€", "250€"),
+        ("boxes", "of", "12 300 USD", "300 USD"),
+        ("batches", "of", "12 300 USD", "300 USD"),
+    ] {
+        for gap in ["\n\n", "\r\n\r\n", "\n \n", "\u{2029}"] {
+            let reference = format!("{amount} at 3pm");
+            let base = query.analyze(&reference).unwrap();
+            let other = profile.analyze(&reference).unwrap();
+            for text in [format!("{owner}{gap}{link} {reference}"), format!("{owner} {link}{gap}{reference}")] {
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                assert_eq!(plan.free_text, owner, "{text:?}");
+                assert_eq!(plain.free_text, owner, "{text:?}");
+                assert_eq!(plan.filters.len(), 2, "{text:?}");
+                assert_eq!(plain.filters.len(), 2, "{text:?}");
+                for (i, surface) in [amount, "3pm"].into_iter().enumerate() {
+                    assert_eq!(plan.filters[i].surface, surface, "{text:?}");
+                    assert_eq!(plain.filters[i].surface, surface, "{text:?}");
+                    assert_eq!(plan.filters[i].payload, base.filters[i].payload, "{text:?}");
+                    assert_eq!(plain.filters[i].kind, other.filters[i].kind, "{text:?}");
+                }
+            }
+        }
+        for gap in [" ", "\n", "\r\n", "\t", "\u{a0}"] {
+            let text = format!("{owner}{gap}{link} {amount} at 3pm");
+            assert_eq!(query.analyze(&text).unwrap().filters[0].surface, separate, "{text:?}");
+            assert_eq!(profile.analyze(&text).unwrap().filters[0].surface, separate, "{text:?}");
+        }
+    }
+}
