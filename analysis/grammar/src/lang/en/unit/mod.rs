@@ -211,16 +211,24 @@ pub(super) fn closes_price(ctx: &Ctx<'_>, mark: usize) -> bool {
 /// The unit after a number may belong to a separate count or fraction
 /// next to a price. A rate instead has a link, as in "$40 1/2 per hour".
 pub(super) fn measurement_follows(ctx: &Ctx<'_>) -> bool {
-    use turbo_unicode::Script::*;
-    let Some(mut i) = ctx.after().filter(|&i| ctx.joins_previous(i)) else { return false };
-    // Even the shorter reading of "€ 500" in "20 € 500 1/2 hours"
-    // must see the unit after the whole mixed count.
-    if ctx.lexeme(i).kind == Kind::Numeral && slash_pair_after(ctx, i - 1) {
-        i += 3;
-        if !ctx.joins_previous(i) {
-            return false;
-        }
+    let Some(i) = ctx.after().filter(|&i| ctx.joins_previous(i)) else { return false };
+    if measurement_at(ctx, i) {
+        return true;
     }
+    // The chart already has the fractional part of "500 1/2 hours",
+    // "500½ hours" or "500 and a half hours". Even the shorter reading
+    // of "€ 500" in "20 € 500½ hours" must see that unit.
+    let part = i + usize::from(ctx.word(i) == "and");
+    ctx.joins_previous(part)
+        && ctx.nodes_at(part, super::NUM).any(|n| {
+            super::rules::proper_fraction(&n.value)
+                && ctx.joins_previous(n.end as usize)
+                && measurement_at(ctx, n.end as usize)
+        })
+}
+
+fn measurement_at(ctx: &Ctx<'_>, i: usize) -> bool {
+    use turbo_unicode::Script::*;
     // An English unit can end where an unspaced script starts ("kg会议").
     let word = ctx
         .word(i)
