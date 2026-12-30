@@ -12,6 +12,9 @@ use turbo_grammar::{GRAMMAR, GrammarAnnotator, QuantityWords};
 
 use crate::lang_model::normalize_language_code;
 
+mod prices;
+use prices::{separate_dates, with_folded_dollars};
+
 /// The unit grammars a profile can run, each with one parser pool shared
 /// by its steps and their skip checks.
 static GRAMMARS: [LazyLock<GrammarAnnotator>; 5] = [
@@ -185,7 +188,7 @@ fn ambiguous_storage(surface: &str) -> bool {
     )
 }
 
-fn price_separator(c: char) -> Option<char> {
+pub(crate) fn price_separator(c: char) -> Option<char> {
     match c {
         '\'' | '’' | '\u{66c}' | '，' => Some(','),
         '\u{66b}' | '．' => Some('.'),
@@ -193,7 +196,7 @@ fn price_separator(c: char) -> Option<char> {
     }
 }
 
-fn digit(c: char) -> bool {
+pub(crate) fn digit(c: char) -> bool {
     turbo_unicode::java::digit(c).is_some()
 }
 
@@ -201,7 +204,7 @@ fn grouping_space(c: char) -> bool {
     matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}')
 }
 
-fn space_group(c: char, tail: &str) -> bool {
+pub(crate) fn space_group(c: char, tail: &str) -> bool {
     grouping_space(c) && tail.chars().take(4).take_while(|&c| digit(c)).count() == 3
 }
 
@@ -436,42 +439,6 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
         && (price_separator(mark).is_some() || mixed_numeral(&src[span.start as usize..src.len() - after.len()]))
 }
 
-/// Merge dollar amounts written with non-ASCII digits in source order.
-/// Keep the entire price, including a negation, cents or a rate unit.
-/// As in the scanner, a single numeral uses one digit block.
-fn with_folded_dollars(text: &str, original: Money, folded: &Money, origin: &[u32]) -> Money {
-    let mut out = Money::new(original.spans.view());
-    let mut unchanged = original.spans.iter().peekable();
-    let copy = |out: &mut Money, ix| {
-        out.push_with_per(original.get(ix), original.per(ix).unwrap_or_default());
-    };
-    for (ix, sp) in folded.spans.iter() {
-        let per = folded.per(ix).unwrap_or_default();
-        let span = Span::new(origin[sp.start as usize], origin[sp.end as usize]);
-        let raw = &text[span.range()];
-        if !raw.contains('$') || !raw.chars().any(|c| (!c.is_ascii() && digit(c)) || price_separator(c).is_some()) {
-            continue;
-        }
-        // Discard partial readings even if the complete numeral is
-        // invalid. Otherwise $A1,２00 can leave a price of one dollar.
-        while let Some((j, prior)) = unchanged.next_if(|(_, s)| s.start < span.end) {
-            if prior.end <= span.start {
-                copy(&mut out, j);
-            }
-        }
-        if mixed_numeral(raw) {
-            continue;
-        }
-        let mut m = folded.get(ix);
-        m.span = span;
-        out.push_with_per(m, per);
-    }
-    for (ix, _) in unchanged {
-        copy(&mut out, ix);
-    }
-    out
-}
-
 /// The oldest age a query's `age N` or `aged N` states. Past it the
 /// number is something else (`age 2024 report`) and keeps its own reading.
 const OLDEST_AGE: f64 = 150.0;
@@ -552,12 +519,14 @@ impl Annotator for QueryGrammarAnnotator {
             let quantities = inner.find_quantities(view.text(), view.id())?;
             (Numbers::new(view.id()), quantities, Ordinals::new(view.id()), Money::new(view.id()))
         };
+        money = separate_dates(inner, view.text(), money)?;
         // A quantity written with other decimal digits is read in the
         // query's ASCII twin and keeps its place in the query.
         if let Some((twin, origin)) = ascii_digits(view.text()) {
             let (amounts, folded) = inner.find_quantities_and_money(&twin, view.id())?;
             quantities = at_origin(&amounts, &origin);
             if full && twin.contains('$') {
+                let folded = separate_dates(inner, &twin, folded)?;
                 money = with_folded_dollars(view.text(), money, &folded, &origin);
             }
         }

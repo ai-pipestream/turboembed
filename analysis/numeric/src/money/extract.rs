@@ -68,6 +68,16 @@ impl fmt::Display for SymbolError {
 
 impl std::error::Error for SymbolError {}
 
+/// Whether a Latin letter before a currency symbol makes it part of
+/// a longer mark, skipping combining marks. Both the numeric scanner
+/// and the query grammar use this rule for a bare dollar sign.
+pub fn letter_before_symbol(text: &str, index: usize) -> bool {
+    base_char_before(text, index).is_some_and(|c| {
+        c.is_ascii_alphabetic()
+            || (('\u{00C0}'..='\u{024F}').contains(&c) || ('\u{1E00}'..='\u{1EFF}').contains(&c)) && c.is_alphabetic()
+    })
+}
+
 impl Default for MoneyExtractor {
     fn default() -> MoneyExtractor {
         MoneyExtractor::new(NumberNotation::LatinUs)
@@ -294,11 +304,7 @@ impl MoneyExtractor {
         if self.opennlp_parity {
             base_char_before(text, index).is_some_and(|c| c.is_ascii_alphabetic())
         } else {
-            base_char_before(text, index).is_some_and(|c| {
-                c.is_ascii_alphabetic()
-                    || (('\u{00C0}'..='\u{024F}').contains(&c) || ('\u{1E00}'..='\u{1EFF}').contains(&c))
-                        && c.is_alphabetic()
-            })
+            letter_before_symbol(text, index)
         }
     }
 

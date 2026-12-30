@@ -86,3 +86,111 @@ fn a_count_after_a_multiplier_is_not_cents() {
         check_price(&format!("tickets {price} and 2"), price, amount, "tickets 2");
     }
 }
+
+#[test]
+fn a_grouped_price_leaves_the_following_date_and_clock_intact() {
+    use turbo_query::{Date, DateTime};
+    let date = Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for (price, currency, amount) in [
+        ("$11'234", "USD", 11234.0),
+        ("$11,234", "USD", 11234.0),
+        ("$1’234", "USD", 1234.0),
+        ("$１２３４５", "USD", 12345.0),
+        ("$A1'234", "AUD", 1234.0),
+        ("A$1'234", "AUD", 1234.0),
+        ("$A١٬٢٣٤", "AUD", 1234.0),
+        ("$A11 234", "AUD", 11234.0),
+        ("$A11\u{202f}234", "AUD", 11234.0),
+        ("$ 11234", "USD", 11234.0),
+        ("minus $1'234", "USD", -1234.0),
+    ] {
+        for (when, local) in [
+            ("3/4 at 3pm", "2027-03-04T15:00:00"),
+            ("5/6 at 3pm", "2027-05-06T15:00:00"),
+            ("12/25", "2026-12-25T00:00:00"),
+        ] {
+            let text = format!("{price} {when}");
+            // With no grammar cue the numeric cursor keeps a separate
+            // count after the price, as it does in "tickets $US100 200".
+            let (price, amount, free) =
+                if price == "$A11 234" && when == "12/25" { ("$A11", 11.0, "234") } else { (price, amount, "") };
+
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            assert_eq!(plan.filters.len(), 2, "{text}: {:?}", plan.filters);
+            assert_eq!(plain.filters.len(), 2, "{text}");
+            assert_eq!(plan.free_text, free, "{text}");
+            assert_eq!(plain.free_text, free, "{text}");
+            let [money, time] = &plan.filters[..] else { unreachable!() };
+            let StructuredFilterPayload::Money { raw, amount_f64, .. } = &money.payload else { panic!("{text}") };
+            assert_eq!(
+                (&text[money.value_span.range()], raw.currency.as_str(), *amount_f64),
+                (price, currency, amount),
+                "{text}"
+            );
+            assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+            assert_eq!(plain.filters[0].surface, price, "{text}");
+            let StructuredFilterPayload::Temporal(t) = &time.payload else { panic!("{text}") };
+            assert_eq!(t.start_epoch_seconds, Some(DateTime::parse(local).unwrap().local_seconds()), "{text}");
+            assert_eq!(time.surface, when, "{text}");
+            assert_eq!(plain.filters[1].surface, when, "{text}");
+            assert!(
+                matches!(&plain.filters[1].kind, FilterKind::Temporal(other) if other.start_epoch_seconds == t.start_epoch_seconds),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn plain_dollars_keep_the_unit_cents_and_sign_next_to_other_text() {
+    let date = turbo_query::Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for (text, price, amount, unit, count) in [
+        ("12/25$40 a day", "$40 a day", 40.0, Some("d"), 2),
+        ("售价$40 per hour", "$40 per hour", 40.0, Some("h"), 1),
+        ("7$40 and 50 cents", "$40 and 50 cents", 40.5, None, 1),
+        ("_$40 and a quarter", "$40 and a quarter", 40.25, None, 1),
+        ("minus $40²", "minus $40", -40.0, None, 1),
+        ("minus $40₂", "minus $40", -40.0, None, 1),
+        ("minus $40①", "minus $40", -40.0, None, 1),
+        ("minus $40.50½", "minus $40.50", -40.5, None, 1),
+        ("minus $40.50⅓", "minus $40.50", -40.5, None, 1),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        assert_eq!(plan.filters.len(), count, "{text}: {:?}", plan.filters);
+        assert_eq!(plain.filters.len(), count, "{text}");
+        let money = &plan.filters[count - 1];
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &money.payload else { panic!("{text}") };
+        assert_eq!((&text[money.value_span.range()], *amount_f64, raw.per_unit()), (price, amount, unit), "{text}");
+        assert_eq!(plain.filters[count - 1].surface, price, "{text}");
+        assert_eq!(plain.filters[count - 1].kind, FilterKind::Money(raw.clone()), "{text}");
+    }
+}
+
+#[test]
+fn the_grammar_does_not_restart_inside_a_code_or_drop_an_identifier_suffix() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    for text in ["É$40 per hour", "E\u{301}$40 per hour", "型号CDN$40 per hour", "minus $40_1", "7$A40"] {
+        assert!(
+            query
+                .analyze(text)
+                .unwrap()
+                .filters
+                .iter()
+                .all(|f| !matches!(f.payload, StructuredFilterPayload::Money { .. })),
+            "{text}"
+        );
+        assert!(
+            profile.analyze(text).unwrap().filters.iter().all(|f| !matches!(f.kind, FilterKind::Money(_))),
+            "{text}"
+        );
+    }
+}

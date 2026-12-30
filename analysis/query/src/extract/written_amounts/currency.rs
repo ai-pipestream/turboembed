@@ -3,6 +3,7 @@ use turbo_analysis_layers::Currency;
 use turbo_numeric::money::{is_iso_currency, is_test_currency};
 
 use super::is_whole;
+use crate::grammar_step::{digit, price_separator, space_group};
 use crate::model::QueryFilter;
 
 /// Whether `c` is a sign the query's money reader reads as a price (`$`,
@@ -98,6 +99,38 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
         && !src.get(..start).unwrap_or_default().ends_with(['/', ':', '-'])
 }
 
+/// Find the price just before a slash pair, including the groups
+/// and decimal marks that the grammar reads in its ASCII copy.
+fn number_start(src: &str, end: usize) -> usize {
+    let mut at = end;
+    for (i, c) in src[..end].char_indices().rev() {
+        if digit(c)
+            || matches!(c, '.' | ',')
+            || price_separator(c).is_some()
+            || (space_group(c, &src[at..end]) && src[..i].ends_with(digit))
+        {
+            at = i;
+        } else {
+            break;
+        }
+    }
+    at
+}
+
+fn price_before_pair(src: &str, at: usize, end: usize) -> bool {
+    if prefix_amount(src, at, end) {
+        return true;
+    }
+    // The grammar also accepts an ordinary space between groups and
+    // after a sign. The numeric scanner expects a narrow space.
+    let head = src[..at].trim_end();
+    if price_prefix(src, head.len()).is_none() || turbo_grammar::engine::paragraph_break_in(&src[head.len()..at]) {
+        return false;
+    }
+    let value = src[at..end].replace(' ', "\u{202f}");
+    is_amount(&value, 0, value.len())
+}
+
 /// Whether a price sign stands immediately before `start` or
 /// immediately after `end` in `src`. Each side prices only a plain
 /// amount of its own, and a sign after `end` prices nothing when a
@@ -105,6 +138,9 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
 pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool {
     let mut after = src.get(end..).unwrap_or_default().chars();
     prefix_amount(src, start, end)
+        || (src[end..].starts_with(char::is_whitespace)
+            && proper_fraction(src, src.len() - src[end..].trim_start().len()).is_some()
+            && price_before_pair(src, number_start(src, end), end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))
@@ -286,6 +322,7 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
             start = numerator;
         }
     }
+    let pair = proper_fraction(src, start)?;
     let mut at = start;
     while let Some(c) = src.get(..at).unwrap_or_default().chars().next_back().filter(|c| c.is_whitespace()) {
         at -= c.len_utf8();
@@ -298,18 +335,16 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
         at -= sign.len_utf8();
     }
     let end = at;
-    while src.as_bytes().get(at.wrapping_sub(1)).is_some_and(|b| b.is_ascii_digit() || matches!(b, b'.' | b',')) {
-        at -= 1;
-    }
+    let at = number_start(src, end);
     if at == end {
         return None;
     }
-    let prefix = prefix_amount(src, at, end);
+    let prefix = price_before_pair(src, at, end);
     let suffix = suffix_sign.is_some() && plain_amount(src, at, end);
     if !(prefix || suffix) {
         return None;
     }
-    proper_fraction(src, start)
+    Some(pair)
 }
 
 fn proper_fraction(src: &str, start: usize) -> Option<PricedFraction> {

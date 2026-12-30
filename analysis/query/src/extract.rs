@@ -222,8 +222,21 @@ fn rejected_price(src: &str, span: Span, grammar: bool) -> bool {
     use turbo_numeric::scan::{boundary_after, boundary_before};
     let inside_code = src[span.range()].split_once('$').is_some_and(|(left, right)| {
         let letter = |c: char| c.is_ascii_alphabetic();
-        (grammar || left.ends_with(letter) || right.starts_with(letter))
-            && (!boundary_after(src, span.end as usize) || !boundary_before(src, span.start as usize))
+        let (start, end) = (span.start as usize, span.end as usize);
+        if left.ends_with(letter) || right.starts_with(letter) || (grammar && right.is_empty()) {
+            return !boundary_before(src, start) || !boundary_after(src, end);
+        }
+        // A plain sign can touch a date or unspaced text, but the
+        // grammar must not restart at the dollar inside a longer mark.
+        if left.is_empty() && turbo_numeric::money::letter_before_symbol(src, start) {
+            return true;
+        }
+        // Keep the sign in "minus $40²". Superscripts and vulgar
+        // fractions are not decimal digits in the grammar.
+        grammar
+            && !boundary_after(src, end)
+            && !src[end..]
+                .starts_with(|c| turbo_unicode::category::general_category(c) == turbo_unicode::GeneralCategory::No)
     });
     inside_code
         || crate::grammar_step::invalid_price(src, span)
