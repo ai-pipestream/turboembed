@@ -229,8 +229,23 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Op
     }
     let (major, n) = (qty(&v[0]), num(&v[1]));
     let sign = |i: usize| ctx.punct(i).is_some_and(is_currency_sign);
-    // `5 $10` is 5 and $10, not 5.10.
-    if (ctx.start + 2..ctx.end).any(|i| ctx.lexeme(i).kind == Kind::Numeral && ctx.lexeme(i).glued && sign(i - 1)) {
+    // A multiplier or scale ends its own amount: `$40k and 2` is 40,000 and 2.
+    if ctx.nodes_at(ctx.start, MONEY).filter(|node| node.value == v[0]).any(|node| {
+        let last = node.end as usize - 1;
+        ctx.lexeme(last).kind == Kind::Word
+            && ENGLISH_UNITS.lexicon().lookup(ctx.word(last)).iter().any(|e| matches!(e.dim, MULT | SCALE))
+    }) {
+        return None;
+    }
+    // `5 $10` is 5 and $10, not 5.10. A prefix letter such as `A` is no count.
+    let counts = |p: usize| {
+        ctx.lexeme(p).kind == Kind::Numeral
+            || (ctx.lexeme(p).kind == Kind::Word
+                && ENGLISH.lexicon().lookup(ctx.word(p)).iter().any(|e| e.dim.0 <= DOZEN.0))
+    };
+    if (ctx.start + 1..ctx.end)
+        .any(|i| i >= 2 && ctx.lexeme(i).kind == Kind::Numeral && ctx.lexeme(i).glued && sign(i - 1) && counts(i - 2))
+    {
         return None;
     }
     let ends = match ctx.after() {

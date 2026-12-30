@@ -402,7 +402,9 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
                 {
                     return true;
                 }
-                if let Some(frac) = src[end..].strip_prefix(['.', ',']) {
+                if let Some(frac) = src[end..].strip_prefix(['.', ','])
+                    && frac.starts_with(digit)
+                {
                     end = src.len() - frac.trim_start_matches(digit).len();
                 }
                 if let Some(power) = src[end..].strip_prefix(['e', 'E']) {
@@ -413,6 +415,18 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
                 }
                 if mixed_numeral(&src[span.start as usize..end]) {
                     return true;
+                }
+                // A second decimal, group or exponent mark starts a malformed
+                // continuation that a shorter cursor prefix must not bypass.
+                if let Some(mark) = src[end..].chars().next()
+                    && (matches!(mark, ',' | '.' | 'e' | 'E') || price_separator(mark).is_some())
+                {
+                    let rest = &src[end + mark.len_utf8()..];
+                    let digits =
+                        if matches!(mark, 'e' | 'E') { rest.strip_prefix(['+', '-']).unwrap_or(rest) } else { rest };
+                    if digits.starts_with(digit) {
+                        return true;
+                    }
                 }
             }
         }

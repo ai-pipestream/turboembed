@@ -449,3 +449,21 @@ fn a_count_after_a_regional_dollar_price_does_not_invent_cents() {
         ("$A1 and 23", &[("$A1 and 23", 1.23)]),
     ]);
 }
+
+#[test]
+fn hundredths_after_and_keep_counts_and_multipliers_apart() {
+    check_en_units(&[
+        ("A$1 and 23", &[("A$1 and 23", 1.23)]),
+        ("US$1 and 23", &[("US$1 and 23", 1.23)]),
+        ("CDN$1 and 23", &[("CDN$1 and 23", 1.23)]),
+        ("-A$0 and 50", &[("-A$0 and 50", -0.5)]),
+        ("-CDN$0 and 50", &[("-CDN$0 and 50", -0.5)]),
+        ("$A1 and 23", &[("$A1 and 23", 1.23)]),
+        ("CDN$ 1 and 23", &[("CDN$ 1 and 23", 1.23)]),
+        ("tickets $A40k and 2", &[("$A40k", 40_000.0)]),
+        ("tickets $A40M and 2", &[("$A40M", 40_000_000.0)]),
+        ("tickets $A40bn and 2", &[("$A40bn", 40_000_000_000.0)]),
+        ("tickets A$40k and 2", &[("A$40k", 40_000.0)]),
+        ("5 $10 and 20", &[("$10", 10.0)]),
+    ]);
+}

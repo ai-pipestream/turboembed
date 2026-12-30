@@ -13,6 +13,22 @@ pub(crate) fn is_price_sign(c: char) -> bool {
     turbo_numeric::money::DEFAULT_SYMBOLS.iter().any(|&(sign, _)| sign == c)
 }
 
+/// Whether a price sign or a reversed dollar mark (`$A`, `$US`) ends right at `at`.
+fn price_prefix_before(src: &str, at: usize) -> bool {
+    src.get(..at).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign) || reversed_dollar_before(src, at)
+}
+
+fn reversed_dollar_before(src: &str, at: usize) -> bool {
+    let Some(head) = src.get(..at).map(str::as_bytes) else { return false };
+    let letters = head.iter().rev().take_while(|b| b.is_ascii_uppercase()).count();
+    if !(1..=2).contains(&letters) || head.len() <= letters || head[head.len() - letters - 1] != b'$' {
+        return false;
+    }
+    let dollar_at = head.len() - letters - 1;
+    turbo_numeric::scan::boundary_before(src, dollar_at)
+        && turbo_numeric::money::dollar_prefix(&src[dollar_at..]).is_some_and(|(len, _)| dollar_at + len == at)
+}
+
 /// Whether the token at `start..end` is exactly one amount as the money
 /// reader's own scan reads it ([`turbo_numeric::scan::parse`]) in either
 /// notation: plain, decimal or grouped digits (`5`, `12.5`, `5,50`,
@@ -42,7 +58,7 @@ fn prefix_amount(src: &str, start: usize, end: usize) -> bool {
     // Keep the existing dollar price outside the time window in
     // `$10-12 ½ hour ago`. Other signs keep the full temporal range.
     // Neither case should split a year-month or a three-field date.
-    if !src[..start].ends_with('$') || is_year(&src[start..end]) {
+    if !(src[..start].ends_with('$') || reversed_dollar_before(src, start)) || is_year(&src[start..end]) {
         return false;
     }
     let rest = right.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -77,7 +93,7 @@ fn plain_amount(src: &str, start: usize, end: usize) -> bool {
 /// digit right behind it opens the next amount (`7/4/2026€20`, `3pm€5`).
 pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool {
     let mut after = src.get(end..).unwrap_or_default().chars();
-    (src.get(..start).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign) && prefix_amount(src, start, end))
+    (price_prefix_before(src, start) && prefix_amount(src, start, end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))
@@ -277,8 +293,7 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
     if at == end {
         return None;
     }
-    let prefix =
-        src.get(..at).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign) && prefix_amount(src, at, end);
+    let prefix = price_prefix_before(src, at) && prefix_amount(src, at, end);
     let suffix = suffix_sign.is_some() && plain_amount(src, at, end);
     if !(prefix || suffix) {
         return None;
@@ -373,6 +388,20 @@ mod tests {
     use turbo_analysis::Span;
 
     use super::{ends_in_priced_fraction, follows_bare_priced_fraction, follows_priced_amount};
+
+    #[test]
+    fn reversed_price_prefixes_need_a_boundary_and_a_known_mark() {
+        for (src, at, want) in [
+            ("$A5", 2, true),
+            ("$US5", 3, true),
+            ("$5", 1, true),
+            ("x$A5", 3, false),
+            ("$QQ5", 3, false),
+            ("USD5", 3, false),
+        ] {
+            assert_eq!(super::price_prefix_before(src, at), want, "{src}");
+        }
+    }
 
     #[test]
     fn dollar_ranges_leave_dates_whole() {
