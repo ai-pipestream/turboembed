@@ -331,6 +331,19 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
     if turbo_grammar::engine::paragraph_break_in(&src[at..start]) {
         return None;
     }
+    // In "20 USD 1/2 kg" the code closes a price. Its following
+    // fraction has a unit and cannot be a calendar date.
+    if let Some((before, true)) = strip_code(&src[..at]) {
+        let value = before.trim_end();
+        let from = number_start(src, value.len());
+        if from < value.len()
+            && is_amount(value, from, value.len())
+            && !turbo_grammar::engine::paragraph_break_in(&before[value.len()..])
+            && pair.has_unit(src)
+        {
+            return Some(pair);
+        }
+    }
     let suffix_sign = src.get(..at).and_then(|s| s.chars().next_back()).filter(|&c| is_price_sign(c));
     if let Some(sign) = suffix_sign {
         at -= sign.len_utf8();

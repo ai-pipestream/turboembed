@@ -24,6 +24,14 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if half_of_what_follows(ctx) {
         return None;
     }
+    // A code between a price and a measurement closes the price.
+    // In "20 USD 3½ kg" it must not open a second amount at USD.
+    if ctx.before().is_some_and(|i| ctx.lexeme(i).kind == Kind::Numeral)
+        && code(ctx.word(ctx.start)).is_some()
+        && ctx.after().is_some_and(|i| ENGLISH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim == UWORD))
+    {
+        return None;
+    }
     // A unit right after its own count closes that amount: `10 USD
     // minus 5 USD` is no `USD minus 5`, as in Spanish subtraction.
     let counts = |p: usize| {
@@ -250,9 +258,7 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Op
     }
     // In "$5 3-5pm", "$5 7.4.2026" and "$5 3½ kg" the next
     // number continues past the apparent end of the clause.
-    if let Some(a) = ctx.after()
-        && (ctx.start..ctx.end).any(|i| ctx.is_punct(i, '$'))
-    {
+    if let Some(a) = ctx.after() {
         let continues = ctx.punct(a).is_some_and(|c| matches!(c, '.' | '/' | ':' | '~') || turbo_unicode::props::dash(c))
                 && ctx.joins_previous(a + 1)
                 // The period in "15 dollars 50. 3 seats left" ends a sentence.

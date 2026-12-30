@@ -316,13 +316,19 @@ fn only_a_prefix_price_can_absorb_a_mixed_number() {
             assert_eq!(profile.analyze(&text).unwrap().filters.len(), 1, "{text}");
         }
     }
-    for (text, price, free) in [("20 USD 1/2 kg", "20 USD", "1 2 kg"), ("20 EUR 3/4 cm", "20 EUR", "3 4 cm")] {
-        check_price(text, price, 20.0, free);
-        assert_eq!(query.analyze(text).unwrap().filters.len(), 1, "{text}");
-        assert_eq!(profile.analyze(text).unwrap().filters.len(), 1, "{text}");
-    }
-    for tail in ["1/2 kg", "１/２ kg", "3/4 kg", "1/2 km", "1/2%"] {
-        let text = format!("20$ {tail}");
+    for (price, tail) in [
+        ("20 USD", "1/2 kg"),
+        ("20 EUR", "3/4 cm"),
+        ("20 USD", "3½ kg"),
+        ("20 CAD", "3½ kg"),
+        ("20$", "1/2 kg"),
+        ("20$", "１/２ kg"),
+        ("20$", "3/4 kg"),
+        ("20$", "1/2 km"),
+        ("20$", "1/2%"),
+    ] {
+        let text = format!("{price} {tail}");
+        check_price(&text, price, 20.0, "");
         let plan = query.analyze(&text).unwrap();
         let plain = profile.analyze(&text).unwrap();
         assert_eq!(plan.filters.len(), 2, "{text}");
