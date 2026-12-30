@@ -224,7 +224,12 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         // time window even though the sign stands on its own.
         || (src[end..].starts_with(char::is_whitespace)
             && count_after_sign(src, end)
-            && src[number_start(src,end)..end].contains(char::is_whitespace)
+            && (src[number_start(src, end)..end].contains(char::is_whitespace)
+                || src[end..].trim_start().strip_prefix(is_price_sign).is_some_and(|s| {
+                    let value = s.trim_start();
+                    let after = value.trim_start_matches(digit);
+                    after.len() < value.len() && after.strip_prefix('/').is_some_and(|s|s.starts_with(digit))
+                }))
             && plain_amount(src, start, end))
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())

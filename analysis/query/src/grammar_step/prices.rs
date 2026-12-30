@@ -5,27 +5,79 @@ use turbo_grammar::GrammarAnnotator;
 
 use super::{digit, mixed_numeral, price_separator};
 
-/// A content word next to a group can supply its own number, as in
-/// "laptop under $900 512 ssd" or "model 3 500$ deposit". A linking
-/// word in "between $10 000 and $12 500" leaves both groups intact.
-fn count_word(word: &str) -> bool {
-    use turbo_stopword::{StopwordLanguage, StopwordList};
-    !word.is_empty()
-        && !StopwordList::bundled(StopwordLanguage::English).contains(word)
-        && !["per", "minus", "negative", "under", "over", "between", "new", "us"]
-            .iter()
-            .any(|w| word.eq_ignore_ascii_case(w))
-}
-
+/// An identifier or rank can own a number before a suffix price.
+/// A word such as "budget" or "pay" does not establish a separate count.
 fn count_before(head: &str) -> bool {
-    count_word(head.trim_end().rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default())
+    let word = head.trim_end().rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    crate::lang_model::with_lowercase(word, |w| {
+        matches!(
+            w,
+            "model"
+                | "version"
+                | "series"
+                | "generation"
+                | "iphone"
+                | "windows"
+                | "pixel"
+                | "galaxy"
+                | "top"
+                | "size"
+                | "gate"
+                | "level"
+                | "row"
+                | "seat"
+                | "room"
+                | "flight"
+                | "route"
+                | "section"
+                | "item"
+                | "number"
+                | "page"
+                | "chapter"
+                | "part"
+                | "lot"
+                | "rank"
+        )
+    })
 }
 
+/// Require a count or a unit. The grammar's broader trigger word list
+/// also includes currency names and links such as "and" and "in".
 fn measurement_after(tail: &str) -> bool {
     let unit = tail.trim_start();
     let word = unit.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - unit.len()])
-        && (unit.starts_with(['%', '％', '°']) || count_word(word))
+        && (unit.starts_with(['%', '％', '°'])
+            || !word.is_empty()
+                && crate::lang_model::with_lowercase(word, |w| {
+                    matches!(
+                        w,
+                        "ssd"
+                            | "hdd"
+                            | "ram"
+                            | "count"
+                            | "thread"
+                            | "threads"
+                            | "level"
+                            | "pack"
+                            | "packs"
+                            | "pieces"
+                            | "piece"
+                            | "pcs"
+                            | "units"
+                            | "items"
+                            | "pages"
+                            | "seats"
+                            | "tickets"
+                            | "sheets"
+                            | "tablets"
+                            | "capsules"
+                            | "servings"
+                            | "bottles"
+                            | "pairs"
+                            | "percent"
+                    ) || turbo_grammar::lang::english_measure(w)
+                }))
 }
 
 /// The numeric cursor treats an ordinary space as a break. Let the
@@ -51,7 +103,7 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
             return false;
         }
         let before = left.trim_end_matches(digit).trim_end_matches(' ');
-        if before.ends_with(is_price_sign) {
+        if before.ends_with(is_price_sign) || before.rsplit(|c: char| !c.is_alphabetic()).next().is_some_and(iso_code) {
             return true;
         }
         // A reversed dollar mark can precede a second, independent
@@ -79,7 +131,7 @@ fn iso_code(word: &str) -> bool {
 /// price, including a word such as "minus", in both cases.
 fn price_prefix(text: &str, span: Span) -> Option<&str> {
     let raw = &text[span.range()];
-    if !raw.contains(crate::extract::is_price_sign) {
+    if !raw.contains(crate::extract::is_price_sign) && !raw.split_whitespace().next().is_some_and(iso_code) {
         return None;
     }
     let tail = &text[span.end as usize..];
@@ -132,15 +184,14 @@ fn borrows_count(text: &str, span: Span) -> bool {
     let rest = raw.trim_start_matches(digit);
     rest.len() < raw.len()
         && rest.strip_prefix(' ').is_some_and(|s| super::space_group(' ', s))
-        && raw.ends_with(crate::extract::is_price_sign)
+        && (raw.ends_with(crate::extract::is_price_sign)
+            || raw.rsplit(char::is_whitespace).next().is_some_and(iso_code))
         && count_before(&text[..span.start as usize])
 }
 
 /// Reparse only disjoint matches, never the whole query per price.
 pub(super) fn separate_tails(inner: &GrammarAnnotator, text: &str, money: Money) -> Result<Money, Error> {
-    if !text.contains(crate::extract::is_price_sign)
-        || !money.spans.iter().any(|(_, span)| borrows_count(text, span) || price_prefix(text, span).is_some())
-    {
+    if !money.spans.iter().any(|(_, span)| borrows_count(text, span) || price_prefix(text, span).is_some()) {
         return Ok(money);
     }
     let mut out = Money::new(money.spans.view());

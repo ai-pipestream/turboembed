@@ -26,14 +26,8 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     }
     // "20 USD 3½ kg" and "20$ 1/2 g" have a price and a measurement.
     // In "1 234$ 12/25", neither 12 nor 12/25 starts a new price.
-    let slash = ctx.start + 2;
     if closes_price(ctx, ctx.start)
-        && (measurement_follows(ctx)
-            || slash + 1 < ctx.lexed.len()
-                && ctx.is_punct(slash, '/')
-                && ctx.lexeme(slash).glued
-                && ctx.lexeme(slash + 1).glued
-                && ctx.lexeme(slash + 1).kind == Kind::Numeral)
+        && (measurement_follows(ctx) || crate::lang::en::unit::slash_pair_after(ctx, ctx.start))
     {
         return None;
     }

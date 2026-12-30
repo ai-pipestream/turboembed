@@ -122,6 +122,21 @@ pub(crate) fn measure_unit_word(word: &str) -> bool {
             || lexicon::MONEY.iter().any(|w| w.word == word))
 }
 
+/// A unit that can take a count, excluding words that only link
+/// amounts or qualify currencies. The caller supplies a lowercase word.
+pub fn english_measure(word: &str) -> bool {
+    ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| matches!(e.dim, UWORD | TIMEW | TSCALE | DEG))
+}
+
+pub(super) fn slash_pair_after(ctx: &Ctx<'_>, mark: usize) -> bool {
+    let slash = mark + 2;
+    slash + 1 < ctx.lexed.len()
+        && ctx.is_punct(slash, '/')
+        && ctx.lexeme(slash).glued
+        && ctx.lexeme(slash + 1).glued
+        && ctx.lexeme(slash + 1).kind == Kind::Numeral
+}
+
 /// A code or trailing sign between two numbers can close the first
 /// price. A sign glued to the next number in "12/25$40 day pass"
 /// opens the price instead. The caller has a count after the mark.
@@ -132,7 +147,9 @@ pub(super) fn closes_price(ctx: &Ctx<'_>, mark: usize) -> bool {
         && !ctx.lexeme(mark + 1).glued
         && (crate::unit::currency::code(ctx.word(mark)).is_some()
             || ctx.punct(mark).is_some_and(is_currency_sign)
-                && (ctx.lexeme(mark).glued || ctx.raw(mark - 1).contains(char::is_whitespace)))
+                && (ctx.lexeme(mark).glued
+                    || ctx.raw(mark - 1).contains(char::is_whitespace)
+                    || slash_pair_after(ctx, mark)))
 }
 
 /// The unit after a number may belong to a separate count or fraction
