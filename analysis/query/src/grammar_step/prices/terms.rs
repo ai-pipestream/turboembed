@@ -179,8 +179,9 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let Some(rest) = same_paragraph(&after[word.len()..]) else { return false };
     let noun = rest.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     let detail = &rest[noun.len()..];
-    (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory"))
-        && (store_policy(left, detail) || !financial_noun(detail))
+    let stock = noun.eq_ignore_ascii_case("stock");
+    (stock || noun.eq_ignore_ascii_case("inventory"))
+        && (store_policy(detail, stock || price_limit(left)) || !financial_noun(detail))
 }
 
 /// Read the next word within a compound, without crossing punctuation
@@ -193,54 +194,88 @@ fn next_word(tail: &str) -> (&str, &str) {
     (word, &after[word.len()..])
 }
 
-/// Only read a store policy at the start of the availability note.
-/// "Shipping costs included" describes delivery. In "management costs
-/// included" the same ending qualifies a financial amount. Never restart
-/// a policy match in the middle of the latter phrase.
+/// A comparison can introduce a listing even without a product name.
+/// An arbitrary preceding word ("records show") is not a comparison.
+fn price_limit(left: &str) -> bool {
+    let prefix = left.trim_end_matches(super::digit);
+    let Some((before, mark)) = super::previous_word(prefix) else { return false };
+    let head = if super::iso_code(mark) || mark.contains(crate::extract::is_price_sign) { before } else { prefix };
+    super::previous_word(head)
+        .is_some_and(|(_, word)| turbo_grammar::lang::price_position(head) || word.eq_ignore_ascii_case("to"))
+}
+
+/// "In stock" and explicit price limits support a listing reading.
+/// Look for both a retail subject and its predicate in this clause.
+/// Modifiers such as "contactless" can precede "payments accepted".
+/// A financial noun like "losses" or "funds" cannot supply that subject.
 #[rustfmt::skip]
-fn store_policy(left: &str, mut tail: &str) -> bool {
-    // A listing can say "cable under $10 100 in stock shipping costs
-    // included". Without an item, "€12 500 in inventory shipping costs
-    // included" still names an expense. A qualifier alone cannot split it.
-    let mut expense = false;
+fn store_policy(mut tail: &str, listing: bool) -> bool {
+    let mut policy = false;
     loop {
         let (word, rest) = next_word(tail);
+        if word.is_empty() {
+            return false;
+        }
         let (next, _) = next_word(rest);
         let decision = crate::lang_model::with_lowercase(word, |w| match w {
-            "free" | "no" | "easy" | "pay" | "best" | "hassle" | "accepted" => Some(true),
+            "free" | "no" | "easy" | "pay" | "best" | "hassle" => Some(true),
             "final" if next.eq_ignore_ascii_case("sale") => Some(true),
             "pickup" | "shipping" | "delivery" | "payment" | "finance" | "financing"
                 if next.eq_ignore_ascii_case("options") => Some(true),
             "sale" if next.eq_ignore_ascii_case("ends") || next.eq_ignore_ascii_case("starts") => Some(true),
             "cash" | "credit" | "payment" | "card" if crate::lang_model::with_lowercase(next,
-                |n| matches!(n, "or" | "and" | "on" | "upon" | "at" | "preferred")) => Some(true),
+                |n| matches!(n, "or" | "and" | "on" | "upon" | "preferred")) => Some(true),
+            "cash" | "card" | "payment" if next.eq_ignore_ascii_case("at") && listing => Some(true),
+            "interest" if next.eq_ignore_ascii_case("free") => Some(true),
             "reserve" if crate::lang_model::with_lowercase(next,
                 |n| matches!(n, "now" | "today" | "yours" | "online")) => Some(true),
             "price" if next.eq_ignore_ascii_case("includes") || next.eq_ignore_ascii_case("excludes") => Some(true),
+            "prices" if next.eq_ignore_ascii_case("include") || next.eq_ignore_ascii_case("exclude") => Some(true),
             "returns" if next.eq_ignore_ascii_case("within") => Some(true),
-            // Read modifiers only as part of a policy, e.g. "shipping
-            // fees are included" or "store credit cards accepted".
-            "shipping" | "delivery" | "pickup" | "store" | "credit" | "debit" | "card" | "cards" | "cash"
-            | "returns" | "return" | "refund" | "refunds" | "tax" | "taxes" | "vat"
-            | "is" | "are" | "not" | "fast" | "express" | "standard" | "local" | "online" | "same" | "day"
-            | "all" | "major" | "most" | "also" | "now" => None,
-            "sales" if next.eq_ignore_ascii_case("tax") || next.eq_ignore_ascii_case("taxes") => None,
-            "sales" | "price" | "payment" | "payments" | "financing" | "fee" | "fees" | "charge" | "charges"
-            | "cost" | "costs" => {
-                expense = true;
+            "credit" | "debit" | "card" | "cards" | "cash" | "returns" | "return" | "refund" | "refunds"
+            | "tax" | "taxes" | "vat" => {
+                policy = true;
                 None
             }
-            "included" | "excluded" | "only" | "offered" | "optional" | "available" => {
-                Some(!expense || price_subject_before(left).is_some())
+            "delivery" | "shipping" | "pickup" | "payment" | "payments" | "financing" => {
+                policy |= listing;
+                None
             }
-            "welcome" | "allowed" | "required" | "waived" | "apply" | "applies" | "extra" => Some(true),
-            _ => Some(false),
+            "accepted" | "available" | "included" | "excluded" | "only" | "offered" | "optional"
+            | "welcome" | "allowed" | "required" | "waived" | "apply" | "applies" | "extra" | "preferred" => Some(policy),
+            "is" | "are" | "not" | "may" | "might" | "will" | "can" | "fee" | "fees" | "charge"
+            | "charges" | "cost" | "costs" | "sales" | "price" => None,
+            // A financial compound owns its modifiers even if it ends
+            // like a store policy, as in "stock market returns included".
+            _ if ends_description(w) || financial_word(w, rest) => Some(false),
+            _ => None,
         });
         if let Some(result) = decision {
             return result;
         }
         tail = rest;
     }
+}
+
+#[rustfmt::skip]
+fn financial_word(w: &str, rest: &str) -> bool {
+    matches!(w, "cash" | "taxes" | "losses" | "loss" | "equities" | "securities" | "penalties"
+        | "surplus" | "surpluses" | "liabilities" | "deficiencies")
+        || (w == "write" && crate::lang_model::with_lowercase(next_word(rest).0,
+            |n| matches!(n, "off" | "offs" | "down" | "downs")))
+        || matches!(w.strip_suffix('s').unwrap_or(w),
+            "market" | "option" | "exchange" | "share" | "bond" | "trading" | "trade"
+            | "valuation" | "investment" | "gain" | "price" | "value" | "cost" | "tax"
+            | "payment" | "expense" | "wage" | "income" | "revenue" | "sale" | "earning"
+            | "fee" | "charge" | "rate" | "rent" | "interest" | "profit" | "return" | "budget"
+            | "purchase" | "dividend" | "holding" | "premium" | "penalty" | "allowance" | "repayment"
+            | "buyback" | "grant" | "split" | "portfolio" | "future" | "fund" | "compensation"
+            | "proceed" | "appreciation" | "depreciation" | "turnover" | "writeoff" | "shortfall"
+            | "financing" | "adjustment" | "reserve" | "shrinkage" | "writedown" | "deficit" | "shortage" | "impairment"
+            | "credit" | "debt" | "liability" | "expenditure" | "funding" | "outlay" | "acquisition"
+            | "damage" | "obsolescence" | "appraisal" | "revaluation" | "markup" | "markdown"
+            | "disposal" | "reduction" | "increase" | "decrease" | "deficiency" | "overhead"
+            | "loan" | "insurance" | "asset" | "balance" | "provision" | "margin" | "yield")
 }
 
 /// An availability note can end with a place or shipping details.
@@ -254,24 +289,7 @@ fn financial_noun(mut tail: &str) -> bool {
         if word.is_empty() {
             break;
         }
-        let money = crate::lang_model::with_lowercase(word, |w| {
-            matches!(w, "cash" | "taxes" | "losses" | "loss" | "equities" | "securities" | "penalties"
-                | "surplus" | "surpluses" | "liabilities" | "deficiencies")
-                || (w == "write" && crate::lang_model::with_lowercase(next_word(rest).0,
-                    |n| matches!(n, "off" | "offs" | "down" | "downs")))
-                || matches!(w.strip_suffix('s').unwrap_or(w),
-                    "market" | "option" | "exchange" | "share" | "bond" | "trading" | "trade"
-                    | "valuation" | "investment" | "gain" | "price" | "value" | "cost" | "tax"
-                    | "payment" | "expense" | "wage" | "income" | "revenue" | "sale" | "earning"
-                    | "fee" | "charge" | "rate" | "rent" | "interest" | "profit" | "return" | "budget"
-                    | "purchase" | "dividend" | "holding" | "premium" | "penalty" | "allowance" | "repayment"
-                    | "buyback" | "grant" | "split" | "portfolio" | "future" | "fund" | "compensation"
-                    | "proceed" | "appreciation" | "depreciation" | "turnover" | "writeoff" | "shortfall"
-                    | "financing" | "adjustment" | "reserve" | "shrinkage" | "writedown" | "deficit" | "shortage" | "impairment"
-                    | "credit" | "debt" | "liability" | "expenditure" | "funding" | "outlay" | "acquisition"
-                    | "damage" | "obsolescence" | "appraisal" | "revaluation" | "markup" | "markdown"
-                    | "disposal" | "reduction" | "increase" | "decrease" | "deficiency" | "overhead")
-        });
+        let money = crate::lang_model::with_lowercase(word, |w| financial_word(w, rest));
         // "Budget" describes the pages in "daily budget pages".
         // Follow a compound until its head or a new clause, including
         // hyphenated modifiers such as "credit-card".

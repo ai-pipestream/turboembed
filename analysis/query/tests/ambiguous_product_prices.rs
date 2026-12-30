@@ -479,6 +479,18 @@ fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
         "shipping costs included",
         "shipping costs are extra",
         "major credit cards accepted",
+        "contactless payments accepted",
+        "digital payments accepted",
+        "all payment methods accepted",
+        "Visa credit cards accepted",
+        "monthly payments available",
+        "interest-free financing available",
+        "flexible payment options",
+        "state sales tax included",
+        "cash at pickup",
+        "payment at pickup",
+        "shipping fees may apply",
+        "prices include tax",
     ] {
         let text = format!("usb cable under $10 100 in stock {detail}");
         let control = format!("usb cable under $10 100 units in stock {detail}");
@@ -533,6 +545,13 @@ fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
         "inventory financing costs included",
         "inventory shipping costs included",
         "stock sales included",
+        "inventory financing required",
+        "inventory financing charges waived",
+        "stock market returns included",
+        "inventory credit losses included",
+        "stock option payments included",
+        "inventory loans",
+        "inventory insurance",
     ] {
         for tail in ["", " at 3pm"] {
             let text = format!("€12 500 in {subject}{tail}");
@@ -542,6 +561,38 @@ fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
             assert_eq!(plain.filters[0].surface, "€12 500", "{text}");
             assert_eq!(plan.free_text, subject.replace('-', " "), "{text}");
             assert_eq!(plain.free_text, subject.replace('-', " "), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_price_limit_can_stand_alone_and_a_reporting_verb_is_not_a_product() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for start in ["under", "usb cable under", "usb cable"] {
+        for detail in ["financing available", "shipping costs included", "shipping fees included"] {
+            let text = format!("{start} $10 100 in stock {detail}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            assert_eq!(&text[plan.filters[0].value_span.range()], "$10", "{text}");
+            assert_eq!(plain.filters[0].surface, "$10", "{text}");
+            assert!(plan.free_text.contains("100 stock"), "{text}");
+            assert!(plain.free_text.contains("100 stock"), "{text}");
+        }
+    }
+    for lead in ["records show", "report lists", "we paid", "we spent"] {
+        for subject in
+            ["inventory shipping costs", "inventory financing costs", "inventory delivery fees", "stock sales"]
+        {
+            let text = format!("{lead} €12 500 in {subject} included at 3pm");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            assert_eq!(plan.filters[0].surface, "€12 500", "{text}");
+            assert_eq!(plain.filters[0].surface, "€12 500", "{text}");
+            assert_eq!(plan.filters[1].surface, "3pm", "{text}");
+            assert_eq!(plain.filters[1].surface, "3pm", "{text}");
+            assert!(!plan.free_text.contains("500"), "{text}");
+            assert!(!plain.free_text.contains("500"), "{text}");
         }
     }
 }
