@@ -232,15 +232,10 @@ fn store_policy(mut tail: &str, listing: bool) -> bool {
             "sale" if next.eq_ignore_ascii_case("ends") || next.eq_ignore_ascii_case("starts") => Some(true),
             "cash" | "credit" | "payment" | "card" if crate::lang_model::with_lowercase(next,
                 |n| matches!(n, "on" | "upon" | "preferred")) => Some(true),
-            "cash" | "credit" if listing && (next.eq_ignore_ascii_case("and") || next.eq_ignore_ascii_case("or")) => {
-                let other = next_word(next_word(rest).1).0;
-                if crate::lang_model::with_lowercase(other, |n| matches!(n, "cash" | "credit" | "debit" | "card" | "cards")) {
-                    Some(true)
-                } else {
-                    policy = true;
-                    None
-                }
-            }
+            // A listing can name payment methods without a verb, as
+            // in "cash or bank transfer". The second name is open-ended.
+            "cash" | "credit" | "payment" | "card" | "cards" if listing
+                && (next.eq_ignore_ascii_case("and") || next.eq_ignore_ascii_case("or")) => Some(true),
             "cash" | "card" | "credit" | "payment" if next.eq_ignore_ascii_case("at") && listing => Some(true),
             "interest" if next.eq_ignore_ascii_case("free") => Some(true),
             "reserve" if crate::lang_model::with_lowercase(next,
@@ -259,15 +254,10 @@ fn store_policy(mut tail: &str, listing: bool) -> bool {
                 policy |= listing;
                 None
             }
-            // "Taxes and fees included" shares one predicate. Require
-            // another policy subject after the conjunction so a new
-            // clause cannot qualify the first one. Outside a listing,
-            // keep "inventory loans and credit" financial in either order.
-            "and" | "or" if listing && (policy || terms) => {
-                policy = false;
-                terms = false;
-                None
-            }
+            // A predicate can apply to a list of terms. Preserve the
+            // subject until that predicate or a financial noun. Outside
+            // a listing the conjunction ends the scan as usual.
+            "and" | "or" if listing && (policy || terms) => None,
             "extra" if !policy => None,
             // Accepting payments or applying fees is itself a retail cue.
             "accepted" | "apply" | "applies" => Some(policy || terms),

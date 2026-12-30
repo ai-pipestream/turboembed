@@ -76,6 +76,13 @@ fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
         "loan available",
         "loan options available",
         "loan payments accepted",
+        "cash or check",
+        "cash or bank transfer",
+        "bank transfer or cash",
+        "cash or money order",
+        "cash or online payment",
+        "cash or wire transfer",
+        "credit or debit cards",
     ] {
         let text = format!("usb cable under $10 100 in stock {detail}");
         let control = format!("usb cable under $10 100 units in stock {detail}");
@@ -221,6 +228,11 @@ fn store_terms_can_share_a_predicate_in_either_order() {
         ("taxes", "fees", "included"),
         ("all taxes", "delivery charges", "included"),
         ("credit cards", "cash", "accepted"),
+        ("credit cards", "checks", "accepted"),
+        ("cash", "bank transfer", "accepted"),
+        ("cash", "cheque", "accepted"),
+        ("cash", "money orders", "accepted"),
+        ("cash", "PayPal", "accepted"),
         ("debit cards", "credit cards", "accepted"),
         ("shipping", "insurance", "included"),
         ("returns", "refunds", "permitted"),
