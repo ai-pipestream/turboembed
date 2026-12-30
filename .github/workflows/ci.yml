@@ -60,11 +60,11 @@ env:
 # check on same-repository PRs. Without it these jobs use hosted Ubuntu.
 # PR tests, fuzz and features use hosted Ubuntu unless
 # TURBO_CI_PR selects a pool for same-repository pull requests.
-# proto and backends-linux need Java, Python,
+# proto, pages and backends-linux need Java, Python,
 # a browser's libraries, the CUDA toolkit and clang 20: in the queue and the
 # hourly run they go to the runners named by TURBO_CI_LINUX_FULL, set once
 # those hosts run the image that carries them (.github/runner/README.md).
-# Pull request proto and backends-linux, and fork pull requests, stay
+# Pull request proto, pages and backends-linux, and fork pull requests, stay
 # hosted. java-jni, parity and static-parity follow the test lanes' pools.
 # TURBO_CI_POOL, when set, names one shared pool ahead of all of the
 # above for changes, shortcuts, lint, bench-throughput, gate-tests, check,
@@ -242,6 +242,8 @@ jobs:
   # the demo page in a browser (issue #2149).
   proto:
     needs: changes
+    outputs:
+      pages: ${{ steps.page.outputs.run }}
     if: github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'proto')
     runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX_FULL && fromJSON(vars.TURBO_CI_LINUX_FULL) || 'ubuntu-24.04' }}
     # Every cargo step of the job sees the same value, so the stamp costs
@@ -387,8 +389,8 @@ jobs:
             cargo test --locked -p turbo-kserve --test grpc_quickstart_doc
       # The demo page itself in a browser against the real server (issue
       # #2149, docs/demo.md): layout at two widths, the tab keys and the
-      # catalog filter. It reuses this job's Node and its build of
-      # turbo-kserve, and runs only when what it serves or tests changed: on
+      # catalog filter. Run the offline replay and both page jobs only
+      # when what they serve or test changed: on
       # a pull request against its base, in the merge queue against the main
       # the group is stacked on. The hourly run always runs it. The base is
       # named by its commit, as the other jobs name it: the branch of a
@@ -410,24 +412,26 @@ jobs:
           esac
           if grep -qE '^(demo/|turbo-web/|turbo-manual/|manual/|examples/manual/|server/|testdata/tiny-(bert|modernbert)-bundle/|bundle/recipes/potion/potion-base-8M\.json$|bundle/recipes/potion/potion-multilingual-128M\.json$|scripts/lesson-widths\.sh$|scripts/lesson-pooled\.sh$|bundle/recipes/all-minilm-l6-v2\.json$|scripts/(e2e-web|build-web)\.sh$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       # The browser build belongs to the Playwright version the lock file
       # pins, so that version is the cache key. Only the headless shell is
       # fetched: the test never opens a window.
       - name: the pinned Playwright's version
         id: playwright
-        if: steps.page.outputs.run
+        if: steps.page.outputs.run == 'true'
         run: echo "version=$(node -p 'require("./demo/web/node_modules/playwright/package.json").version')" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
-        if: steps.page.outputs.run
+        if: steps.page.outputs.run == 'true'
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: headless Chromium for the pinned Playwright
-        if: steps.page.outputs.run
+        if: steps.page.outputs.run == 'true'
         run: demo/web/node_modules/.bin/playwright install chromium-headless-shell
       - name: replay the recorded CPU exercises offline
-        if: steps.page.outputs.run
+        if: steps.page.outputs.run == 'true'
         run: |
           cargo run --locked -q -p turbo-manual -- record --embeddings --check
           cargo run --locked -q -p turbo-manual -- record --money --check
@@ -436,11 +440,49 @@ jobs:
           cargo run --locked -q -p turbo-manual -- export --recorded "$RUNNER_TEMP/recorded" --base /book/
           node demo/web/record/check.mjs "$RUNNER_TEMP/recorded"
       - uses: actions/upload-artifact@v4
-        if: steps.page.outputs.run && github.event_name == 'pull_request'
+        if: steps.page.outputs.run == 'true' && github.event_name == 'pull_request'
         with:
           name: manual-${{ github.sha }}
           path: ${{ runner.temp }}/recorded
           if-no-files-found: error
+
+  # A round can take an hour. Give each server its own runner, with
+  # the same commit and model pins. The offline replay stays in proto.
+  pages:
+    needs: proto
+    if: needs.proto.outputs.pages == 'true'
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX_FULL && fromJSON(vars.TURBO_CI_LINUX_FULL) || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        page: [demo, workbench]
+    env:
+      TURBO_KSERVE_BUILD_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        timeout-minutes: 10
+        with:
+          node-version: "24.16.0"
+      - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: pages-${{ matrix.page }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: install the pinned browser tools
+        run: npm ci --prefix demo/web --ignore-scripts --no-audit --no-fund
+      - name: the pinned Playwright's version
+        id: playwright
+        run: echo "version=$(node -p 'require("./demo/web/node_modules/playwright/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: headless Chromium for the pinned Playwright
+        run: demo/web/node_modules/.bin/playwright install chromium-headless-shell
       # The lessons of the manual are written about real models, so the
       # browser run checks what a lesson says on the model the lesson
       # names (demo/web/e2e/learn*.test.ts, docs/manual.md). Each model is
@@ -450,7 +492,6 @@ jobs:
       # where no folder of bundles is named, so both steps below name it
       # (bench/tests/tree/manual.rs).
       - uses: actions/cache@v4
-        if: steps.page.outputs.run
         with:
           path: .lessons/upstream
           key: lesson-bundles-${{ hashFiles('bundle/recipes/potion/potion-base-8M.json') }}-${{ hashFiles('bundle/recipes/potion/potion-multilingual-128M.json') }}-${{ hashFiles('scripts/lesson-widths.sh') }}-${{ hashFiles('scripts/lesson-pooled.sh') }}-${{ hashFiles('bundle/recipes/all-minilm-l6-v2.json') }}
@@ -458,20 +499,16 @@ jobs:
       # block in other languages (manual/vectors/centroids.md): about
       # 530 MB from its publisher on a cold cache.
       - name: the lessons' bundles, from their pinned files
-        if: steps.page.outputs.run
         run: |
           cargo run -q --locked -p turbo-bundle -- make minishlab/potion-base-8M .lessons/upstream/potion-base-8M .lessons/bundles/potion-base-8M
           cargo run -q --locked -p turbo-bundle -- make minishlab/potion-multilingual-128M .lessons/upstream/potion-multilingual-128M .lessons/bundles/potion-multilingual-128M
           bash scripts/lesson-pooled.sh .lessons/upstream/all-minilm-l6-v2 .lessons/bundles/all-minilm-l6-v2
           bash scripts/lesson-widths.sh .lessons/upstream/snowflake-arctic-embed-m-v1.5 .lessons/bundles/snowflake-arctic-embed-m-v1.5
       - name: the demo page in a browser against turbo-kserve
-        if: steps.page.outputs.run
+        if: matrix.page == 'demo'
         run: TURBO_E2E_LESSON_BUNDLES="$PWD/.lessons/bundles" bash scripts/e2e-web.sh
-      # The same tests with the page served by the server itself
-      # (--workbench-listen): the binaries are built, so this adds the
-      # tests' own two to three minutes.
       - name: the same page served by turbo-kserve's own workbench
-        if: steps.page.outputs.run
+        if: matrix.page == 'workbench'
         run: TURBO_E2E_LESSON_BUNDLES="$PWD/.lessons/bundles" TURBO_E2E_WORKBENCH=1 bash scripts/e2e-web.sh
 
   # turbo-bench's throughput CLI across Cargo profile settings. A job of
@@ -1150,7 +1187,7 @@ jobs:
   check:
     # A draft runs no lane, so its check does not run either.
     if: "(!cancelled() || github.event_name != 'pull_request') && !github.event.pull_request.draft"
-    needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
+    needs: [shortcuts, lint, proto, pages, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
     # Without TURBO_CI_POOL, keep the final result off the runners that
     # build PR test suites.
     runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}

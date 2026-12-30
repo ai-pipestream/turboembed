@@ -36,7 +36,7 @@
 # Needs Node, npm and a headless Chromium that the pinned Playwright can
 # launch: after `npm ci --prefix demo/web`,
 # `demo/web/node_modules/.bin/playwright install chromium-headless-shell`
-# fetches one. The `proto` job of .github/workflows/ci.yml runs this.
+# fetches one. The `pages` matrix of .github/workflows/ci.yml runs this.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

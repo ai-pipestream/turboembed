@@ -1287,8 +1287,10 @@ Two things still start a demo there, because only a demo can do them:
 the test that opens a page under a stopped server, and a second page
 with other settings on one server (`addDemo`).
 
-CI runs it both ways in the `proto` job (.github/workflows/ci.yml), after the
-steps that check the generated code and the bundle. On a pull request
+CI runs both ways in parallel in the `pages` matrix (.github/workflows/ci.yml).
+After `proto` checks the generated code, bundle and offline replay, the demo
+and workbench each run the full suite on a separate runner. Both must pass.
+On a pull request
 and in the merge queue it runs when `demo/`, `turbo-web/`, `server/`,
 the manual (`manual/`, `turbo-manual/`, `examples/manual/`), the two
 test bundles, the recipes of the lessons' models (potion-base-8M and

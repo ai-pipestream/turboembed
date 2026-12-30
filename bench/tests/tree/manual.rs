@@ -246,9 +246,16 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
     }
 
     let workflow = read(".github/workflows/ci.yml");
-    let steps: Vec<&str> = workflow.split("\n      - ").collect();
+    let pages = workflow.split_once("\n  pages:\n").expect("a separate browser job").1;
+    let pages = pages.split("\n\n").next().unwrap();
+    let steps: Vec<&str> = pages.split("\n      - ").collect();
     let runs: Vec<&&str> = steps.iter().filter(|step| step.contains("bash scripts/e2e-web.sh")).collect();
     assert_eq!(runs.len(), 2, "ci.yml runs the browser tests with a demo and with the server's own workbench");
+    assert!(pages.contains("page: [demo, workbench]"));
+    assert!(pages.contains("fail-fast: false"));
+    assert!(pages.contains("if: needs.proto.outputs.pages == 'true'"));
+    assert!(runs[0].contains("if: matrix.page == 'demo'") && !runs[0].contains("TURBO_E2E_WORKBENCH="));
+    assert!(runs[1].contains("if: matrix.page == 'workbench'") && runs[1].contains("TURBO_E2E_WORKBENCH=1"));
     for run in &runs {
         assert!(
             run.contains(&format!("{VARIABLE}=\"$PWD/.lessons/bundles\"")),
