@@ -182,3 +182,43 @@ fn a_distance_between_large_cities_is_local_to_the_pair() {
     let spans: Vec<_> = found.iter().map(|m| (m.span.range(), m.kind, m.score)).collect();
     assert_eq!(spans, [(8..14, NameKind::Location, 0.94), (19..25, NameKind::Location, 0.94)]);
 }
+
+/// Distance evidence does not depend on side order, already-settled cities
+/// or nested names, and needs a number before `km`.
+#[test]
+fn a_distance_pair_is_symmetric_and_reads_english_numerals() {
+    check(&[
+        (
+            "In Santiago it rained. Santiago and Valencia are far apart.",
+            &[("Santiago", 0.94), ("Santiago", 0.94), ("Valencia", 0.94)],
+        ),
+        (
+            "Santiago and Valencia are far apart. Later we met in Santiago.",
+            &[("Santiago", 0.94), ("Valencia", 0.94), ("Santiago", 0.94)],
+        ),
+        (
+            "She moved to Dallas. Dallas and Austin are 200 miles apart.",
+            &[("Dallas", 0.94), ("Dallas", 0.94), ("Austin", 0.94)],
+        ),
+        ("New York and Valencia are far apart.", &[("New York", 0.90), ("Valencia", 0.94)]),
+        ("Valencia and New York are far apart.", &[("Valencia", 0.94), ("New York", 0.90)]),
+        ("Buenos Aires and Valencia are far apart.", &[("Buenos Aires", 0.90), ("Valencia", 0.94)]),
+        ("Rio de Janeiro and Salvador are far apart.", &[("Rio de Janeiro", 0.90), ("Salvador", 0.94)]),
+        ("Valencia and Santiago lie 8,000 kilometres apart.", &[("Valencia", 0.94), ("Santiago", 0.94)]),
+        ("Houston and Denver are 1,030 miles apart.", &[("Houston", 0.94), ("Denver", 0.94)]),
+        ("Dallas and Houston are 239.5 miles apart.", &[("Dallas", 0.94), ("Houston", 0.94)]),
+        ("Valencia and Dallas are 1 mile apart.", &[("Valencia", 0.94), ("Dallas", 0.94)]),
+        ("Geography\n\nSantiago and Valencia are far apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+        ("\"Hello.\" Santiago and Valencia are far apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+        ("(See map.) Santiago and Valencia are far apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+        ("\u{201c}Hello.\u{201d} Santiago and Valencia are far apart.", &[("Santiago", 0.94), ("Valencia", 0.94)]),
+        ("Mr. New York and Valencia are far apart.", &[("New York", 0.90), ("Valencia", 0.15)]),
+        ("Denver and Dallas are km apart.", &[("Denver", 0.22), ("Dallas", 0.22)]),
+        ("Denver and Dallas lie km apart.", &[("Denver", 0.22), ("Dallas", 0.22)]),
+        ("Santiago and Valencia are 1,20 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 12,3456 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Santiago and Valencia are 1.2.3 km apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Geography\nSantiago and Valencia are far apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+        ("Geography; Santiago and Valencia are far apart.", &[("Santiago", 0.22), ("Valencia", 0.15)]),
+    ]);
+}
