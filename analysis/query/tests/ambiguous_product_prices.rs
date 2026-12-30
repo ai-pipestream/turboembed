@@ -54,6 +54,19 @@ fn explicit_prices_survive_the_product_ambiguity_check() {
         ("laptop 1 200$ and fifty cents", "1 200$ and fifty cents", "USD", 1200.5, None, "laptop"),
         ("iphone 15 999$/month", "999$/month", "USD", 999.0, Some("mo"), "iphone 15"),
         ("iphone 15 999$ and 50 cents", "999$ and 50 cents", "USD", 999.5, None, "iphone 15"),
+        ("ten per cent off 1 200€", "1 200€", "EUR", 1200.0, None, ""),
+        ("10 percent off 1 200$", "1 200$", "USD", 1200.0, None, ""),
+        ("ten percent off 1 200€", "1 200€", "EUR", 1200.0, None, ""),
+        ("planner under $18 365 daily entries", "$18", "USD", 18.0, None, "planner 365 entries"),
+        ("calendar below €18 365 daily", "€18", "EUR", 18.0, None, "calendar 365"),
+        ("diary under $18 366 daily", "$18", "USD", 18.0, None, "diary 366"),
+        ("planner USD 18 365 daily", "USD 18", "USD", 18.0, None, "planner 365"),
+        ("planner EUR 18 365 daily", "EUR 18", "EUR", 18.0, None, "planner 365"),
+        ("planner A$18 365 daily", "A$18", "AUD", 18.0, None, "planner 365"),
+        ("planner US$18 365 daily", "US$18", "USD", 18.0, None, "planner 365"),
+        ("office 365 100$ and $15 100 users", "$15", "USD", 15.0, None, "office 365 100 100 users"),
+        ("office 365 100$ and $15 365 days", "$15", "USD", 15.0, None, "office 365 100"),
+        ("airpods 4 129$ and $20 100 in stock", "$20", "USD", 20.0, None, "airpods 4 129 100 stock"),
         ("10% off 1 200$", "1 200$", "USD", 1200.0, None, ""),
         ("10% off 1 200€", "1 200€", "EUR", 1200.0, None, ""),
         ("laptop 2024 299$", "299$", "USD", 299.0, None, "laptop"),
@@ -88,12 +101,62 @@ fn explicit_prices_survive_the_product_ambiguity_check() {
             assert_eq!(price.surface, span, "{text}");
             assert_eq!(plan.free_text, search, "{text}");
             assert_eq!(plain.free_text, search, "{text}");
-            for token in ["10%", "2024", "2026", "3pm"] {
+            for token in ["10%", "ten per cent", "10 percent", "ten percent", "2024", "2026", "3pm"] {
                 if text.contains(token) && !text.contains("daily") {
                     assert!(plan.filters.iter().any(|f| f.surface == token), "{text}");
                     assert!(plain.filters.iter().any(|f| f.surface == token), "{text}");
                 }
             }
         }
+    }
+}
+
+#[test]
+fn paired_prices_use_the_parsed_value_of_the_second_price() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for sep in [",", " ", "\u{a0}", "\u{202f}", "\u{2009}", ""] {
+        for second in [format!("€3{sep}400"), format!("3{sep}400€")] {
+            for tail in ["", " at 3pm"] {
+                let text = format!("hotels 1 200€ and {second}{tail}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                assert_eq!(plan.free_text, "hotels", "{text}");
+                assert_eq!(plain.free_text, "hotels", "{text}");
+                for (i, (span, value)) in [("1 200€", 1200.0), (second.as_str(), 3400.0)].into_iter().enumerate() {
+                    let f = &plan.filters[i];
+                    let StructuredFilterPayload::Money { raw, amount_f64, .. } = &f.payload else { panic!("{text}") };
+                    assert_eq!(
+                        (&text[f.value_span.range()], raw.currency.as_str(), *amount_f64),
+                        (span, "EUR", value),
+                        "{text}"
+                    );
+                    assert_eq!(plain.filters[i].surface, span, "{text}");
+                    assert_eq!(plain.filters[i].kind, FilterKind::Money(raw.clone()), "{text}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_grouped_count_cannot_supply_cents_to_the_preceding_price() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (text, spans, search) in [
+        ("laptop 1 200$ 3 400 USDx", &[][..], "laptop 1 200 3 400 USDx"),
+        ("office 365 100$ 1 200 widgets", &[], "office 365 100 1 200 widgets"),
+        ("laptop 1 200$ 3 400 kg", &["3 400 kg"], "laptop 1 200"),
+        ("laptop under 1 200 $ 3 400 kg", &["1 200 $", "3 400 kg"], "laptop"),
+        ("laptop 1 200 $ 3 400 kg", &["3 400 kg"], "laptop 1 200"),
+        ("laptop under 1 200$ 3 400 kg", &["1 200$", "3 400 kg"], "laptop"),
+        ("laptop under 1 200$ 3400 kg", &["1 200$", "3400 kg"], "laptop"),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        assert_eq!(plan.free_text, search, "{text}");
+        assert_eq!(plain.free_text, search, "{text}");
+        assert_eq!(plan.filters.iter().map(|f| &text[f.value_span.range()]).collect::<Vec<_>>(), spans, "{text}");
+        assert_eq!(plain.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>(), spans, "{text}");
     }
 }

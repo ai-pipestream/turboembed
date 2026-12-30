@@ -212,6 +212,7 @@ fn next_price(tail: &str) -> bool {
 pub(super) fn separate_counts(text: &str) -> Option<String> {
     use crate::extract::is_price_sign;
     let mut separated = None;
+    let mut after_price = None;
     for (at, gap) in text.match_indices(char::is_whitespace) {
         let left = &text[..at];
         let right = &text[at + gap.len()..];
@@ -219,10 +220,12 @@ pub(super) fn separate_counts(text: &str) -> Option<String> {
             continue;
         }
         let measure = gap == " " && left.ends_with(digit) && measurement_group(left, right) && {
-            let mark = left[..crate::extract::number_start(left, at)].trim_end();
-            mark.ends_with(is_price_sign)
-                || reversed_dollar(text, mark)
-                || mark.split_whitespace().next_back().is_some_and(turbo_grammar::lang::english_currency_prefix)
+            let start = crate::extract::number_start(left, at);
+            let mark = left[..start].trim_end();
+            after_price != Some(start)
+                && (mark.ends_with(is_price_sign)
+                    || reversed_dollar(text, mark)
+                    || mark.split_whitespace().next_back().is_some_and(turbo_grammar::lang::english_currency_prefix))
         };
         let left = left.trim_end();
         if turbo_grammar::engine::paragraph_break_in(&text[left.len()..at + gap.len()]) {
@@ -237,8 +240,15 @@ pub(super) fn separate_counts(text: &str) -> Option<String> {
             if !amount.ends_with(digit) || turbo_grammar::engine::paragraph_break_in(&s[amount.len()..]) {
                 return false;
             }
-            next_price(right) || (measurement_tail(after_number(right), false) && before_measure(text, amount.len()))
+            // A grouped number after a closing sign owns its first digits.
+            // They cannot also be cents of the preceding amount.
+            next_price(right)
+                || (terms::grouped_number(right) && terms::closes_amount(s))
+                || (measurement_tail(after_number(right), false) && before_measure(text, amount.len()))
         });
+        if prices {
+            after_price = Some(at + gap.len());
+        }
         if measure || prices {
             let separator = &";   "[..gap.len()];
             separated.get_or_insert_with(|| text.to_owned()).replace_range(at..at + gap.len(), separator);
@@ -430,31 +440,20 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
         || mark.chars().nth(1).is_some()
         || rest[1..].starts_with(|c| turbo_unicode::java::digit(c) == Some(0))
         || terms::price_lead(before_link, word)
-        || paired_price(after)
     {
         return Suffix::Keep;
     }
     Suffix::Ambiguous
 }
 
-fn paired_price(after: &str) -> bool {
-    let Some(next) = same_paragraph(after) else { return false };
-    let link = next.split_whitespace().next().unwrap_or_default();
-    let tail = if let Some(tail) = next.strip_prefix(',') {
-        tail
-    } else if ["or", "and", "to"].iter().any(|w| link.eq_ignore_ascii_case(w)) {
-        &next[link.len()..]
-    } else {
-        next
-    };
-    // A second amount in the thousands supports the same grouping
-    // in the first. A smaller charge such as "and $15 tax" does not.
-    if !next_price(tail) {
+/// Only a second parsed amount in the thousands supports grouping
+/// the first. Its following product count is outside the price span.
+fn paired_price(text: &str, first: Span, second: turbo_analysis_layers::MoneyMention<'_>) -> bool {
+    let Some(gap) = text.get(first.end as usize..second.span.start as usize) else { return false };
+    if turbo_grammar::engine::paragraph_break_in(gap) || second.coefficient.len() as i64 - i64::from(second.scale) < 4 {
         return false;
     }
-    let number = tail.trim_start_matches(|c| !digit(c));
-    number.chars().take_while(|&c| digit(c)).take(4).count() == 4
-        || after_number(number).strip_prefix(' ').and_then(group_tail).is_some()
+    ["", ",", "or", "and", "to"].iter().any(|w| gap.trim().eq_ignore_ascii_case(w))
 }
 
 /// "Table for 6" counts guests. "Tickets for 1 200€" names a price.
@@ -495,6 +494,17 @@ fn counted_phrase(before_link: &str, link: &str, after: &str) -> bool {
 /// in "laptop 1 200$". It must respect the same ambiguity as the grammar.
 pub(super) fn ambiguous_suffix(text: &str, span: Span) -> bool {
     let Some(left) = text[..span.start as usize].strip_suffix(' ') else { return false };
+    // The cursor can also borrow the closing sign alone as in
+    // "laptop 1 200 $ 3 400 kg". The second group is a quantity.
+    if let Some(rest) = text[span.start as usize..].strip_prefix(crate::extract::is_price_sign)
+        && rest.starts_with(char::is_whitespace)
+        && same_paragraph(rest).is_some_and(terms::grouped_number)
+        && left.ends_with(digit)
+    {
+        let start = crate::extract::number_start(left, left.len());
+        let end = text.len() - rest.len();
+        return suffix_price(text, Span::new(start as u32, end as u32)) == Suffix::Ambiguous;
+    }
     if !left.ends_with(digit) || !super::space_group(' ', &text[span.range()]) {
         return false;
     }
@@ -512,9 +522,12 @@ pub(super) fn separate_tails(inner: &GrammarAnnotator, text: &str, money: Money)
         return Ok(money);
     }
     let mut out = Money::new(money.spans.view());
-    for (ix, span) in money.spans.iter() {
+    let mut prices = money.spans.iter().peekable();
+    while let Some((ix, span)) = prices.next() {
         let suffix = suffix_price(text, span);
-        if suffix == Suffix::Ambiguous {
+        if suffix == Suffix::Ambiguous
+            && !prices.peek().is_some_and(|&(next, _)| paired_price(text, span, money.get(next)))
+        {
             continue;
         }
         let slice = if suffix == Suffix::Separate {

@@ -153,14 +153,7 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let Some(after) = same_paragraph(tail) else { return false };
     let word = after.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     if word.eq_ignore_ascii_case("daily") {
-        let prefix = left.trim_end_matches(super::digit).trim_end();
-        let item = prefix.trim_end_matches(|c: char| !c.is_alphabetic() && !c.is_whitespace());
-        return matches!(number, "365" | "366")
-            && super::previous_word(item).is_some_and(|(_, w)| {
-                crate::lang_model::with_lowercase(w, |w| {
-                    matches!(w, "planner" | "planners" | "calendar" | "calendars" | "diary" | "diaries")
-                })
-            });
+        return matches!(number, "365" | "366") && planner_before(left);
     }
     if !word.eq_ignore_ascii_case("in") || !after[word.len()..].starts_with(char::is_whitespace) {
         return false;
@@ -177,8 +170,55 @@ pub(super) fn price_lead(before: &str, word: &str) -> bool {
         if turbo_grammar::lang::english_measure(w) {
             return before.trim_end().ends_with(super::digit);
         }
-        (w == "off" && before.trim_end().ends_with('%'))
+        (w == "off" && percentage(before))
             || price_context(word)
             || matches!(w, "salaries" | "refund" | "refunds" | "insurance" | "tuition")
     })
+}
+
+/// Look through the currency marker and the optional price comparison,
+/// stopping at the nearest noun in this paragraph.
+fn planner_before(left: &str) -> bool {
+    let prefix = left.trim_end_matches(super::digit);
+    let Some((before, mark)) = super::previous_word(prefix) else { return false };
+    let mut head = if super::iso_code(mark) || mark.contains(crate::extract::is_price_sign) { before } else { prefix };
+    while let Some((rest, word)) = super::previous_word(head) {
+        if crate::lang_model::with_lowercase(word, |w| {
+            matches!(w, "planner" | "planners" | "calendar" | "calendars" | "diary" | "diaries")
+        }) {
+            return true;
+        }
+        if !turbo_grammar::lang::price_position(head)
+            && !["at", "more", "less", "no", "up", "to"].iter().any(|w| word.eq_ignore_ascii_case(w))
+        {
+            break;
+        }
+        head = rest;
+    }
+    false
+}
+
+/// A sign glued to the amount closes it. With spaces on both sides,
+/// keep a grouped price or an explicit comparison on the left.
+pub(super) fn closes_amount(before: &str) -> bool {
+    let amount = before.trim_end();
+    if before.len() == amount.len() {
+        return true;
+    }
+    let start = crate::extract::number_start(amount, amount.len());
+    amount[start..].contains(super::super::grouping_space) || turbo_grammar::lang::price_position(&amount[..start])
+}
+
+fn percentage(before: &str) -> bool {
+    let Some((rest, name)) = super::previous_word(before) else { return false };
+    name.ends_with(['%', '％'])
+        || name.eq_ignore_ascii_case("percent")
+        || (name.eq_ignore_ascii_case("cent")
+            && super::previous_word(rest).is_some_and(|(_, w)| w.eq_ignore_ascii_case("per")))
+}
+
+pub(super) fn grouped_number(right: &str) -> bool {
+    let rest = right.trim_start_matches(super::digit);
+    let Some(space) = rest.chars().next() else { return false };
+    super::super::space_group(space, &rest[space.len_utf8()..])
 }
