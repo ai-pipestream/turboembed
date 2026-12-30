@@ -270,7 +270,9 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                     continue;
                 }
                 let q = quantities.get(ix);
-                if joins_a_tm_range(doc.source(), span, q.unit) {
+                if joins_a_tm_range(doc.source(), span, q.unit)
+                    || currency::ambiguous_measure(doc.source(), span, money)
+                {
                     continue;
                 }
                 // The cursor can start at the denominator of `5/6 hours`.

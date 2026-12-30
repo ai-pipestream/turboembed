@@ -214,6 +214,9 @@ fn an_identifier_after_the_price_cannot_flip_its_sign_or_add_a_duration() {
             check_price(&format!("{price}{tail}"), price, amount, free);
         }
     }
+    check_price("minus $A1'234 and fifty cents_1", "minus $A1'234", -1234.0, "fifty cents_1");
+    check_price("minus $11’234 and two cents_1", "minus $11’234", -11234.0, "two cents_1");
+    check_price("minus $40 and 5.5 cents_1", "minus $40", -40.0, "5.5 cents_1");
     check_price("minus $40 and 50cents_1", "minus $40", -40.0, "50cents_1");
     check_price("minus $A40 50cents_1", "minus $A40", -40.0, "50cents_1");
     check_price("minus $11’234 and 50 cents_1", "minus $11’234", -11234.0, "50 cents_1");
@@ -240,7 +243,7 @@ fn a_price_keeps_its_sign_and_leaves_the_whole_measurement_or_time() {
         ("$11’234", 11234.0, "6~8pm"),
         ("$11’234", 11234.0, "3½ kg"),
         ("minus $40", -40.0, "½ centimeter"),
-        ("minus $A40", -40.0, "1/2 kilometer"),
+        ("minus $A40", -40.0, "½ kilometer"),
         ("minus $11,234", -11234.0, "½ hour ago"),
         ("minus $A5", -5.0, "½ hour ago"),
         ("$A1'234", 1234.0, "1/2 hour"),
@@ -263,6 +266,10 @@ fn a_price_keeps_its_sign_and_leaves_the_whole_measurement_or_time() {
         assert_eq!(plan.filters[1].payload, alone.filters[0].payload, "{text}");
         assert_eq!(plain.filters[1].kind, profile.analyze(tail).unwrap().filters[0].kind, "{text}");
     }
+    // In contrast to a glyph, a slash pair after a whole price is
+    // ambiguous. Preserve the sign and leave the entire tail free.
+    check_price("minus $A40 1/2 kilometer", "minus $A40", -40.0, "1 2 kilometer");
+    check_price("$20 1/16 kg", "$20", 20.0, "1 16 kg");
     // An unrecognized abbreviation must never make the trailing group into 234.5 hours.
     check_price("$A1'234 1/2 hr", "$A1'234", 1234.0, "1 2 hr");
     check_price("$１１，２３４ 3 cents", "$１１，２３４ 3 cents", 11234.03, "");

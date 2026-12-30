@@ -22,7 +22,7 @@ pub(super) fn rejected_price(src: &str, span: Span, grammar: bool) -> bool {
     // A separate reading of "50 cents" must not survive when the
     // original price was folded and "cents_1" names an identifier.
     if grammar && !word_end(src, span.end as usize) {
-        let word = raw.trim_start_matches(crate::grammar_step::digit).trim_start();
+        let word = &raw[raw.trim_end_matches(char::is_alphabetic).len()..];
         if word.eq_ignore_ascii_case("cent") || word.eq_ignore_ascii_case("cents") {
             return true;
         }
@@ -66,4 +66,22 @@ pub(super) fn borrows_group(src: &str, price: Span, time: Span) -> bool {
         && src[price.range()].contains('$')
         && src[time.start as usize..price.end as usize].chars().all(crate::grammar_step::digit)
         && super::follows_priced_amount(src, src.len() - tail.trim_start().len())
+}
+
+/// A slash fraction with a physical unit after a whole dollar price
+/// stays in free text. A decimal price cannot take a mixed fraction,
+/// so "$1,000.50 1/2 kg" keeps the weight. Durations are read separately.
+pub(super) fn ambiguous_measure(src: &str, span: Span, prices: &[super::QueryFilter]) -> bool {
+    let start = span.start as usize;
+    if !src[span.range()].trim_start_matches(|c: char| c.is_ascii_digit()).starts_with('/')
+        || !super::follows_priced_amount(src, start)
+    {
+        return false;
+    }
+    let end = src[..start].trim_end().len();
+    prices.iter().any(|p| {
+        p.span.end as usize == end
+            && p.surface.contains('$')
+            && matches!(&p.kind, super::FilterKind::Money(m) if m.scale <= 0)
+    })
 }
