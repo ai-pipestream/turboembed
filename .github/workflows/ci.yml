@@ -450,8 +450,10 @@ jobs:
           path: ${{ runner.temp }}/portable
           if-no-files-found: error
 
-  # A round can take an hour. Give each server its own runner, with
-  # the same commit and model pins. The offline replay stays in proto.
+  # A round of all the test files takes about 45 minutes. Each server's
+  # round is dealt over three runners, with the same commit and model pins:
+  # TURBO_E2E_SHARD gives every file to one of the three parts. The offline
+  # replay stays in proto.
   pages:
     needs: proto
     if: needs.proto.outputs.pages == 'true'
@@ -460,8 +462,10 @@ jobs:
       fail-fast: false
       matrix:
         page: [demo, workbench]
+        shard: [1, 2, 3]
     env:
       TURBO_KSERVE_BUILD_COMMIT: ${{ github.sha }}
+      TURBO_E2E_SHARD: ${{ matrix.shard }}/3
     steps:
       - uses: actions/checkout@v7
         with:
