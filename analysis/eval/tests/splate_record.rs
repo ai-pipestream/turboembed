@@ -10,6 +10,11 @@
 //! `build` and the bundle digests, which name the writer run's own
 //! invocation, compile settings and opened bundles; those are
 //! checked for presence and form instead of value.
+//!
+//! The full-size record (docs/splate.md 5.4) goes through the same
+//! checks, and is held to the original's settings: the same config,
+//! checkpoints and adapter fit on the sets both hold, the potion bundle
+//! the original opened, and pins for the three bundles made again.
 use serde_json::Value;
 use turbo::manifest::Model;
 use turbo::sparse::SparseOptions;
@@ -19,6 +24,9 @@ use turbo_eval::splate::{TrainedConfig, TrainedProvenance};
 
 const DOC: &str = include_str!("../../../docs/splate.md");
 const RECORD: &str = include_str!("../records/splate-trained-913/splate-trained-913.json");
+/// The full-size run of docs/splate.md 5.4: every recorded set whole.
+const FULL: &str = include_str!("../records/splate-trained-913/splate-trained-913-full.json");
+const PINS: &str = include_str!("../../pins/models.txt");
 
 fn cells(line: &str) -> Vec<&str> {
     line.trim_matches('|').split('|').map(str::trim).collect()
@@ -34,12 +42,14 @@ fn arms(table: &Value) -> Vec<Vec<f64>> {
         .collect()
 }
 
-#[test]
-fn trained_summary_cells_match_the_original_record() {
-    let record: Value = serde_json::from_str(RECORD).unwrap();
+/// Each set's summary table under `{title} `{set}`` matches the
+/// record's tables: nDCG@10 / Recall@100 per depth and search p50 at
+/// C=100.
+fn summary_cells_match(record: &str, title: &str) {
+    let record: Value = serde_json::from_str(record).unwrap();
     for set in record["sets"].as_array().unwrap() {
         let name = set["set"].as_str().unwrap();
-        let heading = format!("Trained run on `{name}`");
+        let heading = format!("{title} `{name}`");
         let section = DOC.split_once(&heading).unwrap().1.split("### ").next().unwrap();
         let summaries: Vec<_> =
             section.lines().filter(|s| s.starts_with("| Arm ") && !s.starts_with("| Arm |")).collect();
@@ -54,7 +64,7 @@ fn trained_summary_cells_match_the_original_record() {
                 assert_eq!(metrics, [row[5], row[4]], "{name}, arm {}, depth {depth}", arm + 1);
                 if depth == 3 {
                     let ms: f64 = summary[5].trim_end_matches(" ms").parse().unwrap();
-                    assert!((ms - row[9] / 1000.0).abs() <= 0.005, "search latency rounding");
+                    assert!((ms - row[9] / 1000.0).abs() <= 0.005, "{name}: search latency rounding");
                 }
             }
         }
@@ -62,9 +72,20 @@ fn trained_summary_cells_match_the_original_record() {
 }
 
 #[test]
-fn decision_discloses_each_arm_two_quality_win() {
-    let record: Value = serde_json::from_str(RECORD).unwrap();
-    let decision = DOC.split_once("### 5.3").unwrap().1;
+fn trained_summary_cells_match_the_original_record() {
+    summary_cells_match(RECORD, "Trained run on");
+}
+
+#[test]
+fn full_size_summary_cells_match_the_full_record() {
+    summary_cells_match(FULL, "Full-size run on");
+}
+
+/// One line per set and metric where Arm 2 beats Arm 3 at some depth,
+/// naming those depths, in the form the decision text must state.
+fn arm_two_wins(record: &str) -> Vec<String> {
+    let record: Value = serde_json::from_str(record).unwrap();
+    let mut lines = Vec::new();
     for set in record["sets"].as_array().unwrap() {
         let name = set["set"].as_str().unwrap();
         for (metric, column) in [("nDCG@10", 5), ("Recall@100", 4)] {
@@ -79,11 +100,26 @@ fn decision_discloses_each_arm_two_quality_win() {
                 .map(|table| format!("C={}", table["c"]))
                 .collect();
             if !winning_depths.is_empty() {
-                let disclosure = format!("`{name}` {metric}: Arm 2 leads at {}.", winning_depths.join(", "));
-                assert!(decision.contains(&disclosure), "missing receipt evidence: {disclosure}");
+                lines.push(format!("- `{name}` {metric}: Arm 2 leads at {}.", winning_depths.join(", ")));
             }
         }
     }
+    lines
+}
+
+#[test]
+fn decision_discloses_each_arm_two_quality_win() {
+    let decision = DOC.split_once("### 5.3").unwrap().1.split_once("### 5.4").unwrap().0;
+    for disclosure in arm_two_wins(RECORD) {
+        assert!(decision.contains(&disclosure), "missing receipt evidence: {disclosure}");
+    }
+}
+
+#[test]
+fn the_full_size_section_lists_exactly_the_arm_two_wins() {
+    let section = DOC.split_once("#### 5.4.4").unwrap().1;
+    let stated: Vec<_> = section.lines().filter(|l| l.contains(": Arm 2 leads at ")).collect();
+    assert_eq!(stated, arm_two_wins(FULL));
 }
 
 const SPARSE: &str = include_str!("../../../bundle/recipes/opensearch-neural-sparse-encoding-v1.json");
@@ -168,9 +204,10 @@ fn covers(archived: &Value, written: &Value, new: &[&str], at: &str) {
     }
 }
 
-#[test]
-fn the_writer_reproduces_every_archived_field_but_run_build_and_digests() {
-    let archived: Value = serde_json::from_str(RECORD).unwrap();
+/// The writer, given an archived record's own numbers, writes every
+/// field it holds but `run`, `build` and the bundle digests.
+fn writer_reproduces(record: &str, rounds: usize) {
+    let archived: Value = serde_json::from_str(record).unwrap();
     let pinned = bundles();
     let mut sets = Vec::new();
     for set in archived["sets"].as_array().unwrap() {
@@ -195,7 +232,7 @@ fn the_writer_reproduces_every_archived_field_but_run_build_and_digests() {
     let query_cut = SparseOptions { top_k: 24, floor: 0.05 };
     let run = ReceiptRun {
         device: "cpu",
-        rounds: 3,
+        rounds,
         cross_encoder_threads: 4,
         encoder: &encoder,
         doc_cut: &doc_cut,
@@ -208,6 +245,16 @@ fn the_writer_reproduces_every_archived_field_but_run_build_and_digests() {
     assert_eq!(config["max_query_tokens"], 64);
     assert_eq!(config["doc_cut"]["floor"], 0.05);
     assert_eq!(config["query_cut"]["top_k"], 24);
+}
+
+#[test]
+fn the_writer_reproduces_every_archived_field_but_run_build_and_digests() {
+    writer_reproduces(RECORD, 3);
+}
+
+#[test]
+fn the_writer_reproduces_the_full_record_too() {
+    writer_reproduces(FULL, 1);
 }
 
 #[test]
@@ -260,4 +307,81 @@ fn opened_bundle_provenance_has_the_actual_manifest_digest() {
     assert_eq!(pinned.manifest_sha256, bundle.manifest_sha256);
     assert_eq!(pinned.commit, bundle.manifest.model.source.commit);
     assert_ne!(pinned.commit, bundle.manifest.model.revision);
+}
+
+/// Depth by arm by receipt column for one set of a record.
+fn depths(set: &Value) -> Vec<Vec<Vec<f64>>> {
+    set["tables"].as_array().unwrap().iter().map(arms).collect()
+}
+
+/// `n` with a comma between each group of three digits, as the docs
+/// write counts.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    out
+}
+
+#[test]
+fn the_full_record_reruns_the_original_settings_on_every_set_whole() {
+    let (original, full): (Value, Value) = (serde_json::from_str(RECORD).unwrap(), serde_json::from_str(FULL).unwrap());
+    let section = DOC.split_once("### 5.4").unwrap().1;
+    assert_eq!(full["config"], original["config"]);
+    assert_eq!((full["rounds"].as_u64(), full["device"].as_str()), (Some(1), Some("cpu")));
+    assert!(section.contains("one round, CPU device"));
+    let names: Vec<_> = full["sets"].as_array().unwrap().iter().map(|s| s["set"].as_str().unwrap()).collect();
+    assert_eq!(names, ["scifact", "nfcorpus", "arguana"]);
+    let first = &original["sets"][0];
+    for set in full["sets"].as_array().unwrap() {
+        let name = set["set"].as_str().unwrap();
+        let (docs, queries) = (set["docs"].as_u64().unwrap(), set["queries"].as_u64().unwrap());
+        let stated = format!("`{name}` ({} docs, {} queries)", grouped(docs), grouped(queries));
+        assert!(section.contains(&stated), "5.4 lacks {stated}");
+        for k in ["sparse", "colbert", "static", "cross_encoder", "token_dim", "static_dim", "vocab", "fit_docs"] {
+            assert_eq!(set[k], first[k], "{name}: {k}");
+        }
+        assert_eq!(set["bundles"], full["sets"][0]["bundles"], "{name}: one bundle set for the whole run");
+        let Some(old) = original["sets"].as_array().unwrap().iter().find(|s| s["set"] == set["set"]) else {
+            continue;
+        };
+        // The rebuilt bundles fit the adapter exactly as the recorded ones did.
+        for k in ["fit_mse", "fit_tokens", "fit_terms", "fit_misaligned_docs"] {
+            assert_eq!(set[k], old[k], "{name}: {k}");
+        }
+        assert!(docs >= old["docs"].as_u64().unwrap() && queries > old["queries"].as_u64().unwrap(), "{name}");
+    }
+    let (new, old) = (&full["sets"][0]["bundles"], &first["bundles"]);
+    assert_eq!(new["static"], old["static"], "the potion bundle is the recorded one");
+    for slot in ["sparse", "colbert", "cross_encoder"] {
+        let digest = new[slot].as_str().unwrap();
+        assert_ne!(new[slot], old[slot], "{slot} was rebuilt");
+        assert!(PINS.contains(&format!("blobs/sha256/{digest}")), "{slot} {digest} is not pinned");
+        assert!(section.contains(&format!("`{}`", &digest[..8])), "5.4 does not name the {slot} bundle {digest}");
+    }
+}
+
+#[test]
+fn the_full_size_claims_hold_on_every_set() {
+    let full: Value = serde_json::from_str(FULL).unwrap();
+    let mut widest = 0.0f64;
+    for set in full["sets"].as_array().unwrap() {
+        let name = set["set"].as_str().unwrap();
+        let depths = depths(set);
+        // Receipt columns: C, R@1, R@5, R@10, R@100, nDCG@10, ...
+        let c10 = &depths[0];
+        assert!((0..4).filter(|&a| a != 2).all(|a| c10[2][5] > c10[a][5]), "{name}: Arm 3 leads nDCG@10 at C=10");
+        for rows in &depths {
+            assert!(rows[2][4] > rows[1][4], "{name} C={}: Arm 3 beats Arm 2 on Recall@100", rows[0][0]);
+            assert!(rows[3][5] < rows[0][5] && rows[3][4] < rows[0][4], "{name} C={}: Arm 4 trails BM25", rows[0][0]);
+            widest = widest.max(rows[1][5] - rows[2][5]);
+        }
+    }
+    let stated = format!("by at most {widest:.4}");
+    assert!(DOC.split_once("#### 5.4.4").unwrap().1.contains(&stated), "5.4.4 lacks `{stated}`");
 }

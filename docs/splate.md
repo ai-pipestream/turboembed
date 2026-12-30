@@ -184,7 +184,7 @@ cargo test --locked -p turbo-eval --test splate
 
 ## 5. Checkpoint-Derived Run and Decision
 
-**ColBERT protocol:** Arms 3 and 4 now encode with the upstream ColBERT token protocol (`analysis/eval/src/splate/colbert.rs`). Queries are `[CLS] [unused0] pieces [SEP]` padded with `[MASK]` tokens to 32 rows under attention mask 0 (the checkpoint's `attend_to_mask_tokens: false`, recorded in the receipt's `colbert_protocol`; the core computes mask-0 columns a range names, attending only to live tokens, so the `[MASK]` rows' vectors enter MaxSim without being attended to); documents are `[CLS] [unused1] pieces [SEP]` capped at 180 rows, with punctuation piece rows dropped before MaxSim and every kept row projected and L2-normalized. The earlier archived run used generic lexical token vectors without markers, MASK expansion or punctuation filtering and is superseded by the record below. Remaining limitations are stated at the end of this section: only two sets at the receipt's subsets, a ridge-distilled adapter rather than a jointly trained SPLATE model, and local-only checkpoints, so no shippable default follows yet.
+**ColBERT protocol:** Arms 3 and 4 now encode with the upstream ColBERT token protocol (`analysis/eval/src/splate/colbert.rs`). Queries are `[CLS] [unused0] pieces [SEP]` padded with `[MASK]` tokens to 32 rows under attention mask 0 (the checkpoint's `attend_to_mask_tokens: false`, recorded in the receipt's `colbert_protocol`; the core computes mask-0 columns a range names, attending only to live tokens, so the `[MASK]` rows' vectors enter MaxSim without being attended to); documents are `[CLS] [unused1] pieces [SEP]` capped at 180 rows, with punctuation piece rows dropped before MaxSim and every kept row projected and L2-normalized. The earlier archived run used generic lexical token vectors without markers, MASK expansion or punctuation filtering and is superseded by the record below. Remaining limitations are stated at the end of this section: the record below holds two sets at the receipt's subsets (5.4 runs every recorded set whole), the adapter is ridge-distilled rather than a jointly trained SPLATE model, and the checkpoints are local-only, so no shippable default follows yet.
 
 The archived run uses the same `scifact` subset (1,500 docs, 100 queries) and full `nfcorpus` corpus (3,633 docs, 100 queries), shortlist depths $C \in \{10, 25, 50, 100\}$, 3 interleaved rounds, CPU device. Checkpoint pins (zoo index, `docs/licences.md`; both local-only by their MS MARCO training data, fetched after acceptance, never shipped):
 
@@ -239,10 +239,10 @@ is tracked separately. Second, both teacher checkpoints in this
 record are local-only (MS MARCO training data), so the adopted
 architecture has no shippable default checkpoint yet; selecting or
 training permissively licensed sparse and ColBERT checkpoints is
-the remaining blocker, after which the remaining recorded sets run
-at full size under the adopted shape. Those two items remain open;
-the architecture question does not. The numbers behind
-the decision:
+the remaining blocker, tracked separately. The full-size run of
+every recorded set (5.4) leaves this decision unchanged. Those two
+items remain open; the architecture question does not. The numbers
+behind the decision:
 
 - `scifact` nDCG@10: Arm 2 leads at C=25, C=50, C=100.
 - `nfcorpus` Recall@100: Arm 2 leads at C=100.
@@ -250,3 +250,45 @@ the decision:
 Arm 3 leads `scifact` nDCG@10 only at C=10 (0.7565 versus 0.7331); Arm 2 leads at the other depths (0.7568/0.7715/0.7649 versus 0.7339/0.7336/0.7328). On `nfcorpus` Arm 3 leads nDCG@10 at every depth (0.3446/0.3461/0.3464/0.3412 versus 0.2954/0.3176/0.3323/0.3379), while Arm 2 wins Recall@100 at C=100 (0.2250 versus 0.2195). Arm 3's C=100 search p50 is 1.30/1.22 ms versus Arm 2's 1658.24/1787.57 ms, and total query latency including encoding is about 381/57 ms versus about 1.66/1.79 s. Its indexes occupy about 121/285 MiB, converted from 123560.8/291642.0 KiB. Query encoding must also be included when choosing a latency budget.
 
 The ridge-distilled Arm 4 trails BM25 on `nfcorpus` at every depth and trails Arm 3 on both sets. Those results do not reject the paper's jointly trained SPLATE architecture. The ColBERT protocol and direct checkpoint/bundle/run provenance are now in place.
+
+### 5.4 Full-size run on every recorded set
+
+The record `analysis/eval/records/splate-trained-913/splate-trained-913-full.json` runs every recorded BEIR set whole: `scifact` (5,183 docs, 300 queries), `nfcorpus` (3,633 docs, 323 queries) and `arguana` (8,674 docs, 1,406 queries), each with every document and every test query that has relevance judgments, at shortlist depths $C \in \{10, 25, 50, 100\}$, one round, CPU device. The checkpoints are the four pinned above at the same source commits, and the encoder, cut, fit and ColBERT protocol settings in the record's `config` equal those of `splate-trained-913.json`. The `potion-base-8M` bundle is the recorded one (manifest `246591f8`). The sparse, ColBERT and cross-encoder bundles were made again from the same recipes, because the reference images pinned for them are no longer available, so their manifest digests differ from the 5.1 and 5.2 record: `92416a72`, `84312a59` and `1222c8b2`, pinned in `analysis/pins/models.txt`. On `scifact` and `nfcorpus` the adapter fit is the same as in that record (fit MSE 0.001903 and 0.001521 over 69,273 and 69,474 tokens of the same 400 documents); on `arguana` it is 0.001117 over 59,426 tokens.
+
+Reproduction: the command in section 5 with `TURBO_SPLATE913_SIZE=full` and `TURBO_SPLATE913_ROUNDS=1` added. The run took about five hours on CPU on a shared host under heavy CI load the whole time, so only the quality columns compare with 5.1 and 5.2; the timings are shared-host observations. The 5.1 and 5.2 figures are over 100 queries, so they differ from these even on `nfcorpus`, whose corpus both records hold whole.
+
+#### 5.4.1 Full-size run on `scifact` (nDCG@10 / Recall@100 / Search p50)
+
+| Arm | C=10 | C=25 | C=50 | C=100 | Search p50 at C=100 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Arm 1: BM25 only | 0.5772 / 0.8042 | 0.5772 / 0.8042 | 0.5772 / 0.8042 | 0.5772 / 0.8042 | 0.27 ms |
+| Arm 2: Static dense + Cross-encoder | 0.5811 / 0.6584 | 0.6235 / 0.7417 | 0.6561 / 0.8064 | 0.6763 / 0.8640 | 1901.24 ms |
+| Arm 3: Learned sparse + ColBERT MaxSim | 0.6704 / 0.7971 | 0.6629 / 0.8590 | 0.6548 / 0.8970 | 0.6493 / 0.9203 | 2.22 ms |
+| Arm 4: SPLATE adapter + ColBERT MaxSim | 0.1356 / 0.1383 | 0.1629 / 0.1811 | 0.2218 / 0.2519 | 0.2634 / 0.3142 | 3.81 ms |
+
+#### 5.4.2 Full-size run on `nfcorpus` (nDCG@10 / Recall@100 / Search p50)
+
+| Arm | C=10 | C=25 | C=50 | C=100 | Search p50 at C=100 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Arm 1: BM25 only | 0.2704 / 0.2053 | 0.2704 / 0.2053 | 0.2704 / 0.2053 | 0.2704 / 0.2053 | 0.04 ms |
+| Arm 2: Static dense + Cross-encoder | 0.2654 / 0.1082 | 0.2963 / 0.1519 | 0.3094 / 0.1871 | 0.3219 / 0.2383 | 1313.83 ms |
+| Arm 3: Learned sparse + ColBERT MaxSim | 0.3336 / 0.1591 | 0.3308 / 0.1963 | 0.3312 / 0.2318 | 0.3298 / 0.2708 | 1.16 ms |
+| Arm 4: SPLATE adapter + ColBERT MaxSim | 0.0571 / 0.0198 | 0.0873 / 0.0369 | 0.1196 / 0.0663 | 0.1674 / 0.1119 | 2.01 ms |
+
+#### 5.4.3 Full-size run on `arguana` (nDCG@10 / Recall@100 / Search p50)
+
+| Arm | C=10 | C=25 | C=50 | C=100 | Search p50 at C=100 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Arm 1: BM25 only | 0.4388 / 0.9358 | 0.4388 / 0.9358 | 0.4388 / 0.9358 | 0.4388 / 0.9358 | 7.16 ms |
+| Arm 2: Static dense + Cross-encoder | 0.4590 / 0.6674 | 0.4847 / 0.8230 | 0.4891 / 0.8915 | 0.4869 / 0.9286 | 1090.55 ms |
+| Arm 3: Learned sparse + ColBERT MaxSim | 0.4958 / 0.7666 | 0.4838 / 0.8815 | 0.4742 / 0.9272 | 0.4665 / 0.9507 | 1.55 ms |
+| Arm 4: SPLATE adapter + ColBERT MaxSim | 0.0719 / 0.0914 | 0.1091 / 0.1570 | 0.1432 / 0.2184 | 0.1817 / 0.2948 | 3.23 ms |
+
+#### 5.4.4 What the full-size run changes
+
+Nothing in the 5.3 decision. Arm 3 leads nDCG@10 at C=10 on all three sets (0.6704/0.3336/0.4958 against Arm 2's 0.5811/0.2654/0.4590 and BM25's 0.5772/0.2704/0.4388), and it beats Arm 2 on Recall@100 at every depth on every set. Arm 2 leads nDCG@10 only at deeper shortlists, by at most 0.0270:
+
+- `scifact` nDCG@10: Arm 2 leads at C=50, C=100.
+- `arguana` nDCG@10: Arm 2 leads at C=25, C=50, C=100.
+
+Those are 0.6561/0.6763 against 0.6548/0.6493 on `scifact` and 0.4847/0.4891/0.4869 against 0.4838/0.4742/0.4665 on `arguana`. On `nfcorpus` Arm 3 leads nDCG@10 at every depth, as in 5.2. Where Arm 2 leads, its search p50 is 0.28 to 1.90 s on this host, spent reranking 25 to 100 candidates with the cross-encoder, against 0.85 to 2.22 ms for Arm 3. Query encoding is still Arm 3's latency: 122.8, 50.8 and 126.3 ms p50 on the three sets, against 56, 38 and 88 us for Arm 2's static encoder. Arm 4 trails BM25 on nDCG@10 and Recall@100 at every depth on all three sets (at best 0.2634, 0.1674 and 0.1817 nDCG@10), so full size does not change its rejection either. Choosing a release default for the adopted shape is separate work.
