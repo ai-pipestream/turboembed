@@ -91,7 +91,14 @@ fn after_part(tail: &str) -> &str {
 
 /// Require a count or a unit. The grammar's broader trigger word list
 /// also includes currency names and links such as "and" and "in".
-fn measurement_after(tail: &str) -> bool {
+pub(super) fn measurement_group(field: &str) -> bool {
+    let Some(tail) = group_tail(field) else { return false };
+    // "500.5 kg" is a count. In "€1 234.50 ½ kg" a decimal
+    // cannot also take a mixed fraction, so 234.50 belongs to €1.
+    let number = &field[..field.len() - tail.len()];
+    if number.contains(['.', ',']) && after_part(tail).len() < tail.trim_start().len() {
+        return false;
+    }
     measurement_tail(tail, true)
 }
 
@@ -189,9 +196,10 @@ pub(super) fn separate_counts(text: &str) -> Option<String> {
         if !right.starts_with(digit) {
             continue;
         }
-        let measure = left.ends_with(digit) && group_tail(right).is_some_and(measurement_after) && {
+        let measure = left.ends_with(digit) && measurement_group(right) && {
             let mark = left[..crate::extract::number_start(left, at)].trim_end();
             mark.ends_with(is_price_sign)
+                || reversed_dollar(text, mark)
                 || mark.split_whitespace().next_back().is_some_and(turbo_grammar::lang::english_currency_prefix)
         };
         let prices = left.strip_suffix(is_price_sign).is_some_and(|s| {
@@ -257,7 +265,7 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
         if tail.starts_with(is_price_sign) || iso_code(word) {
             return true;
         }
-        if measurement_after(after) {
+        if measurement_group(right) {
             return false;
         }
         let before = left.trim_end_matches(digit).trim_end_matches(' ');
@@ -272,14 +280,21 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
         // A reversed dollar mark can precede a second, independent
         // count ("tickets $US100 200"). A following mixed duration
         // gives that count a separate start after the group.
-        if let Some((i, _)) = before.char_indices().rev().take(4).find(|&(_, c)| c == '$')
-            && turbo_numeric::money::dollar_prefix(&text[i..]).is_some_and(|(size, _)| i + size == before.len())
-        {
+        if reversed_dollar(text, before) {
+            if right[..right.len() - after.len()].contains(['.', ',']) {
+                return true;
+            }
             let rest = tail.trim_start_matches(digit);
             return rest.len() < tail.len()
                 && (rest.starts_with(char::is_whitespace) || rest.starts_with(crate::extract::is_vulgar));
         }
         false
+    })
+}
+
+fn reversed_dollar(text: &str, before: &str) -> bool {
+    before.char_indices().rev().take(4).find(|&(_, c)| c == '$').is_some_and(|(i, _)| {
+        turbo_numeric::money::dollar_prefix(&text[i..]).is_some_and(|(size, _)| i + size == before.len())
     })
 }
 
@@ -315,7 +330,7 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
                 tail.trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or_default(),
                 crate::extract::is_unit,
             );
-        let measure = group_tail(field) == Some("") && measurement_after(tail);
+        let measure = group_tail(field) == Some("") && measurement_group(&text[span.end as usize - field.len()..]);
         if pair || first || length || measure {
             return Some(price.trim_end());
         }

@@ -394,7 +394,9 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
             // the last. The scanner can end at the very first space.
             while let Some(space) = src[end..].chars().next() {
                 let group = &src[end + space.len_utf8()..];
-                if !space_group(space, group) {
+                // An independent measurement can use a different digit
+                // block from the price. Validate each numeral separately.
+                if !space_group(space, group) || (space == ' ' && prices::measurement_group(group)) {
                     break;
                 }
                 end = src.len() - group.trim_start_matches(digit).len();

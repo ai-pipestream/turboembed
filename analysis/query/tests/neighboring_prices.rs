@@ -100,3 +100,59 @@ fn each_grouped_price_uses_its_own_currency_sign() {
         assert_eq!(plain.free_text, free);
     }
 }
+
+#[test]
+fn the_price_and_measurement_each_keep_their_own_numeral() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (price, currency, amount, count) in [
+        ("€1 234.50", "EUR", 1234.5, "1/2 kg"),
+        ("€1 234,50", "EUR", 1234.5, "½ kg"),
+        ("$A1 234.50", "AUD", 1234.5, "1/2 kg"),
+        ("€40", "EUR", 40.0, "500.5 kg"),
+        ("minus $A11", "AUD", -11.0, "234½ kg"),
+        ("minus $A11", "AUD", -11.0, "234 1/16 kg"),
+        ("$A11", "AUD", 11.0, "234 kg"),
+        ("$US11", "USD", 11.0, "234 kg"),
+        ("$１２０", "USD", 120.0, "500 mg"),
+        ("$120", "USD", 120.0, "５００ mg"),
+        ("$١٢٠", "USD", 120.0, "500 mg"),
+        ("$120", "USD", 120.0, "٥٠٠ mg"),
+        ("minus $40", "USD", -40.0, "５００ mg"),
+        ("US$40", "USD", 40.0, "５００ mg"),
+        ("$A１１", "AUD", 11.0, "234 kg"),
+        ("$A11", "AUD", 11.0, "２３４ kg"),
+    ] {
+        for suffix in ["", " at 3pm"] {
+            let text = format!("{price} {count}{suffix}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let n = 2 + usize::from(!suffix.is_empty());
+            assert_eq!(plan.filters.len(), n, "{text}: {:?}", plan.filters);
+            assert_eq!(plain.filters.len(), n, "{text}");
+            let f = &plan.filters[0];
+            let StructuredFilterPayload::Money { raw, amount_f64, .. } = &f.payload else { panic!("{text}") };
+            assert_eq!(
+                (&text[f.value_span.range()], raw.currency.as_str(), *amount_f64),
+                (price, currency, amount),
+                "{text}"
+            );
+            assert_eq!(plain.filters[0].surface, price);
+            assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()));
+            assert_eq!(plan.filters[1].payload, query.analyze(count).unwrap().filters[0].payload, "{text}");
+            assert_eq!(plain.filters[1].kind, profile.analyze(count).unwrap().filters[0].kind, "{text}");
+            assert!(plan.free_text.is_empty() && plain.free_text.is_empty(), "{text}");
+        }
+    }
+    for text in ["$１２0 500 mg", "$１２０ 500"] {
+        assert!(
+            !query
+                .analyze(text)
+                .unwrap()
+                .filters
+                .iter()
+                .any(|f| matches!(f.payload, StructuredFilterPayload::Money { .. }))
+        );
+        assert!(!profile.analyze(text).unwrap().filters.iter().any(|f| matches!(f.kind, FilterKind::Money(_))));
+    }
+}
