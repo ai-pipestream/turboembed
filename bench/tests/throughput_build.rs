@@ -116,9 +116,11 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// guard removes two false hundredths nodes per repeat. In
 /// `$10 10-20` and `$60 and 10-20 dollars` the selected prices now
 /// end at $10 and $60. The 10 that opens each range is no longer
-/// counted as cents (46725 - 2 * 7 = 46711).
+/// counted as cents. The percent guard removes one more per repeat:
+/// the $50 at the end of near-multi-character-symbols.txt took
+/// the 5 from near-percent.txt as cents (46725 - 3 * 7 = 46704).
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32459, 46711, 1372];
+const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32459, 46704, 1372];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]

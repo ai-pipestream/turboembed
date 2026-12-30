@@ -348,3 +348,23 @@ fn only_a_prefix_price_can_absorb_a_mixed_number() {
 fn a_range_with_mixed_digits_cannot_supply_cents() {
     check_price("$20 2-３pm", "$20", 20.0, "2 ３pm");
 }
+
+#[test]
+fn a_percentage_stays_separate_when_the_query_uses_the_grammar() {
+    let query = OnePassQueryAnalyzer::builder().build().unwrap();
+    let profile = QueryAnalysisProfile::builder().build().unwrap();
+    let pct = query.analyze("15%").unwrap();
+    let plain_pct = profile.analyze("15%").unwrap();
+    for price in ["20$", "$20", "20 USD"] {
+        let text = format!("16gb {price} 15% off");
+        check_price(&text, price, 20.0, "");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters.len(), 3, "{text}");
+        assert_eq!(plain.filters.len(), 3, "{text}");
+        assert_eq!(plan.filters[2].surface, "15%", "{text}");
+        assert_eq!(plain.filters[2].surface, "15%", "{text}");
+        assert_eq!(plan.filters[2].payload, pct.filters[0].payload, "{text}");
+        assert_eq!(plain.filters[2].kind, plain_pct.filters[0].kind, "{text}");
+    }
+}

@@ -25,10 +25,13 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     // In "20 USD 3½ kg" and "20$ 1/2 g", the code or trailing
-    // sign closes the price. It cannot take the measurement's count.
+    // sign closes the price. A sign glued to the next number in
+    // "12/25$40 day pass" opens the price instead.
     if ctx.before().is_some_and(|i| ctx.lexeme(i).kind == Kind::Numeral)
         && (code(ctx.word(ctx.start)).is_some()
-            || ctx.lexeme(ctx.start).glued && ctx.punct(ctx.start).is_some_and(is_currency_sign))
+            || ctx.lexeme(ctx.start).glued
+                && !ctx.lexeme(ctx.start + 1).glued
+                && ctx.punct(ctx.start).is_some_and(is_currency_sign))
         && ctx.joins_previous(ctx.start)
         && ctx.after().is_some_and(|i| {
             ctx.joins_previous(i)
@@ -289,7 +292,7 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Op
     let ends = match ctx.after() {
         None => true,
         Some(a) => match ctx.lexeme(a).kind {
-            Kind::Punct => !sign(a),
+            Kind::Punct => !sign(a) && !ctx.is_punct(a, '%'),
             Kind::Word => matches!(ctx.word(a), "and" | "or" | "but" | "more" | "less" | "extra" | "each"),
             Kind::Numeral => false,
         },
