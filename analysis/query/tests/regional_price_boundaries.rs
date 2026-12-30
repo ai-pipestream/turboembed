@@ -247,6 +247,17 @@ fn a_price_keeps_its_sign_and_leaves_the_whole_measurement_or_time() {
         ("minus $11,234", -11234.0, "½ hour ago"),
         ("minus $A5", -5.0, "½ hour ago"),
         ("$A1'234", 1234.0, "1/2 hour"),
+        ("20$", 20.0, "3 1/2 hours ago"),
+        ("20€", 20.0, "3 1/2 hours ago"),
+        ("20£", 20.0, "3 ½ hours ago"),
+        ("20.50$", 20.5, "3 ½ hours ago"),
+        ("20,000$", 20000.0, "3 1/2 hours"),
+        ("-20$", -20.0, "3 1/2 hours ago"),
+        ("２０$", 20.0, "3 1/2 hours ago"),
+        ("20$", 20.0, "3 1/2 hours"),
+        ("20 USD", 20.0, "3 1/2 hours ago"),
+        ("$20", 20.0, "3 1/2 hours ago"),
+        ("$ 3", 3.0, "1/2 hours ago"),
     ] {
         let text = format!("{price} {tail}");
         let plan = query.analyze(&text).unwrap();

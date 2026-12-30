@@ -90,13 +90,16 @@ fn is_year(token: &str) -> bool {
 /// has alone.
 fn plain_amount(src: &str, start: usize, end: usize) -> bool {
     let token = src.get(start..end).unwrap_or_default();
+    let before = src.get(..start).unwrap_or_default();
     let hhmm = token.len() == 4
         && token.starts_with('0')
         && token.parse::<u16>().is_ok_and(|n| n / 100 <= 23 && n % 100 <= 59);
     is_amount(src, start, end)
         && !is_year(token)
         && !hhmm
-        && !src.get(..start).unwrap_or_default().ends_with(['/', ':', '-'])
+        && !before.ends_with(['/', ':'])
+        // A leading minus can open a price. A date or range dash cannot.
+        && (!before.ends_with('-') || turbo_numeric::scan::sign_boundary_before(src, start - 1))
 }
 
 /// Find the price just before a slash pair, including the groups
@@ -125,6 +128,15 @@ fn price_before_pair(src: &str, at: usize, end: usize) -> bool {
     // after a sign. The numeric scanner expects a narrow space.
     let head = src[..at].trim_end();
     if price_prefix(src, head.len()).is_none() || turbo_grammar::engine::paragraph_break_in(&src[head.len()..at]) {
+        return false;
+    }
+    // In "20$ 3 1/2 hours" the sign already prices 20. The 3
+    // starts the duration, unlike the 3 in "$ 3 1/2 hours".
+    if head.len() < at
+        && let Some(left) = head.strip_suffix(is_price_sign)
+        && left.ends_with(digit)
+        && plain_amount(left, number_start(left, left.len()), left.len())
+    {
         return false;
     }
     let value = src[at..end].replace(' ', "\u{202f}");
