@@ -114,6 +114,8 @@ class StreamTest(unittest.TestCase):
         # The driver's compiler adds F32 values one by one over such an axis.
         self.assertEqual([unit_rows(hidden) for hidden in (768, 1024, 384, 100, 8)],
                          [(3, 256), (4, 256), (2, 192), (1, 100), (1, 8)])
+        with self.assertRaisesRegex(ValueError, "257 hidden units"):
+            unit_rows(257)
         graph, names = lift_stream(encoder(), 1)
         for node in graph.get_ordered_ops():
             if node.friendly_name in names:

@@ -49,8 +49,8 @@ from .deberta_rows import differences, digest, precise_layers, validate_ports, w
 
 # x * sigmoid(LEAD x + CUBE x^3 + FIFTH x^5), a least-squares fit to the exact GELU.
 LEAD, CUBE, FIFTH = 1.59501577, 7.40112924e-02, -7.03033618e-04
-# The polynomial turns over near |x| = 10.5, and the encoder drives units well past
-# that. Its even part is held from |x| = BOUND on, where the exact GELU is x or 0
+# The polynomial turns over at |x| = 8.35 and crosses zero at 11.1, and the encoder
+# drives units well past both. Its even part is held from |x| = BOUND on, where the exact GELU is x or 0
 # to well below one F16 step.
 BOUND = 8.0
 # The largest exp is e^SHIFT, about 55, and a weight flushes at e^(SHIFT - 13.7) of it.
