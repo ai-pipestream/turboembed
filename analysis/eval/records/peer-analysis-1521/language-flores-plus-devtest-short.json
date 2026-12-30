@@ -1,0 +1,1442 @@
+{
+  "version": 1,
+  "gold_file": "flores-plus-devtest-73-short.tsv",
+  "gold_sha256": "d6a8d861aea469a1320872150787a7ce02f47e314947507d3764bded7409e5c7",
+  "texts": 73876,
+  "languages": [
+    "afr",
+    "arb",
+    "aze",
+    "bel",
+    "ben",
+    "bos",
+    "bul",
+    "cat",
+    "ces",
+    "cym",
+    "dan",
+    "deu",
+    "ell",
+    "eng",
+    "epo",
+    "est",
+    "eus",
+    "fas",
+    "fin",
+    "fra",
+    "gle",
+    "guj",
+    "heb",
+    "hin",
+    "hrv",
+    "hun",
+    "hye",
+    "ind",
+    "isl",
+    "ita",
+    "jpn",
+    "kat",
+    "kaz",
+    "kor",
+    "lav",
+    "lit",
+    "lug",
+    "mar",
+    "mkd",
+    "mon",
+    "mri",
+    "msa",
+    "nld",
+    "nno",
+    "nob",
+    "pan",
+    "pol",
+    "por",
+    "ron",
+    "rus",
+    "slk",
+    "slv",
+    "sna",
+    "som",
+    "sot",
+    "spa",
+    "sqi",
+    "srp",
+    "swa",
+    "swe",
+    "tam",
+    "tel",
+    "tha",
+    "tsn",
+    "tso",
+    "tur",
+    "ukr",
+    "urd",
+    "vie",
+    "xho",
+    "yor",
+    "zho",
+    "zul"
+  ],
+  "resamples": 1000,
+  "seed": 42,
+  "conditioning": [
+    "language: accuracy over texts, paired bootstrap resampling texts",
+    "script fallback: closed label set of the gold file; dominant script group by letter count; a tied, shared or unknown script predicts und"
+  ],
+  "systems": [
+    {
+      "system": "lingua-2.2.0",
+      "language": {
+        "correct": 67050,
+        "selected": 73876,
+        "target": 73876,
+        "score": 90.76019275542802,
+        "low": 90.55846959770426,
+        "high": 90.98222020683306
+      },
+      "per_language": [
+        {
+          "code": "afr",
+          "correct": 825,
+          "total": 1012,
+          "score": 81.52173913043478
+        },
+        {
+          "code": "arb",
+          "correct": 1010,
+          "total": 1012,
+          "score": 99.80237154150197
+        },
+        {
+          "code": "aze",
+          "correct": 950,
+          "total": 1012,
+          "score": 93.87351778656127
+        },
+        {
+          "code": "bel",
+          "correct": 1004,
+          "total": 1012,
+          "score": 99.2094861660079
+        },
+        {
+          "code": "ben",
+          "correct": 1011,
+          "total": 1012,
+          "score": 99.90118577075098
+        },
+        {
+          "code": "bos",
+          "correct": 349,
+          "total": 1012,
+          "score": 34.48616600790514
+        },
+        {
+          "code": "bul",
+          "correct": 944,
+          "total": 1012,
+          "score": 93.28063241106719
+        },
+        {
+          "code": "cat",
+          "correct": 841,
+          "total": 1012,
+          "score": 83.10276679841897
+        },
+        {
+          "code": "ces",
+          "correct": 947,
+          "total": 1012,
+          "score": 93.57707509881423
+        },
+        {
+          "code": "cym",
+          "correct": 989,
+          "total": 1012,
+          "score": 97.72727272727273
+        },
+        {
+          "code": "dan",
+          "correct": 805,
+          "total": 1012,
+          "score": 79.54545454545455
+        },
+        {
+          "code": "deu",
+          "correct": 947,
+          "total": 1012,
+          "score": 93.57707509881423
+        },
+        {
+          "code": "ell",
+          "correct": 1007,
+          "total": 1012,
+          "score": 99.50592885375494
+        },
+        {
+          "code": "eng",
+          "correct": 928,
+          "total": 1012,
+          "score": 91.699604743083
+        },
+        {
+          "code": "epo",
+          "correct": 923,
+          "total": 1012,
+          "score": 91.20553359683794
+        },
+        {
+          "code": "est",
+          "correct": 956,
+          "total": 1012,
+          "score": 94.46640316205534
+        },
+        {
+          "code": "eus",
+          "correct": 957,
+          "total": 1012,
+          "score": 94.56521739130434
+        },
+        {
+          "code": "fas",
+          "correct": 977,
+          "total": 1012,
+          "score": 96.54150197628458
+        },
+        {
+          "code": "fin",
+          "correct": 988,
+          "total": 1012,
+          "score": 97.62845849802372
+        },
+        {
+          "code": "fra",
+          "correct": 925,
+          "total": 1012,
+          "score": 91.40316205533597
+        },
+        {
+          "code": "gle",
+          "correct": 965,
+          "total": 1012,
+          "score": 95.35573122529644
+        },
+        {
+          "code": "guj",
+          "correct": 1012,
+          "total": 1012,
+          "score": 100.0
+        },
+        {
+          "code": "heb",
+          "correct": 1011,
+          "total": 1012,
+          "score": 99.90118577075098
+        },
+        {
+          "code": "hin",
+          "correct": 844,
+          "total": 1012,
+          "score": 83.39920948616601
+        },
+        {
+          "code": "hrv",
+          "correct": 740,
+          "total": 1012,
+          "score": 73.12252964426878
+        },
+        {
+          "code": "hun",
+          "correct": 972,
+          "total": 1012,
+          "score": 96.04743083003953
+        },
+        {
+          "code": "hye",
+          "correct": 1012,
+          "total": 1012,
+          "score": 100.0
+        },
+        {
+          "code": "ind",
+          "correct": 687,
+          "total": 1012,
+          "score": 67.88537549407114
+        },
+        {
+          "code": "isl",
+          "correct": 985,
+          "total": 1012,
+          "score": 97.33201581027669
+        },
+        {
+          "code": "ita",
+          "correct": 908,
+          "total": 1012,
+          "score": 89.72332015810277
+        },
+        {
+          "code": "jpn",
+          "correct": 1008,
+          "total": 1012,
+          "score": 99.60474308300395
+        },
+        {
+          "code": "kat",
+          "correct": 1010,
+          "total": 1012,
+          "score": 99.80237154150197
+        },
+        {
+          "code": "kaz",
+          "correct": 993,
+          "total": 1012,
+          "score": 98.12252964426878
+        },
+        {
+          "code": "kor",
+          "correct": 1004,
+          "total": 1012,
+          "score": 99.2094861660079
+        },
+        {
+          "code": "lav",
+          "correct": 980,
+          "total": 1012,
+          "score": 96.83794466403162
+        },
+        {
+          "code": "lit",
+          "correct": 990,
+          "total": 1012,
+          "score": 97.82608695652173
+        },
+        {
+          "code": "lug",
+          "correct": 930,
+          "total": 1012,
+          "score": 91.89723320158103
+        },
+        {
+          "code": "mar",
+          "correct": 826,
+          "total": 1012,
+          "score": 81.6205533596838
+        },
+        {
+          "code": "mkd",
+          "correct": 919,
+          "total": 1012,
+          "score": 90.81027667984189
+        },
+        {
+          "code": "mon",
+          "correct": 1003,
+          "total": 1012,
+          "score": 99.11067193675889
+        },
+        {
+          "code": "mri",
+          "correct": 948,
+          "total": 1012,
+          "score": 93.67588932806323
+        },
+        {
+          "code": "msa",
+          "correct": 814,
+          "total": 1012,
+          "score": 80.43478260869566
+        },
+        {
+          "code": "nld",
+          "correct": 872,
+          "total": 1012,
+          "score": 86.16600790513834
+        },
+        {
+          "code": "nno",
+          "correct": 733,
+          "total": 1012,
+          "score": 72.43083003952569
+        },
+        {
+          "code": "nob",
+          "correct": 689,
+          "total": 1012,
+          "score": 68.08300395256917
+        },
+        {
+          "code": "pan",
+          "correct": 1009,
+          "total": 1012,
+          "score": 99.70355731225297
+        },
+        {
+          "code": "pol",
+          "correct": 980,
+          "total": 1012,
+          "score": 96.83794466403162
+        },
+        {
+          "code": "por",
+          "correct": 865,
+          "total": 1012,
+          "score": 85.47430830039525
+        },
+        {
+          "code": "ron",
+          "correct": 902,
+          "total": 1012,
+          "score": 89.1304347826087
+        },
+        {
+          "code": "rus",
+          "correct": 973,
+          "total": 1012,
+          "score": 96.14624505928853
+        },
+        {
+          "code": "slk",
+          "correct": 924,
+          "total": 1012,
+          "score": 91.30434782608695
+        },
+        {
+          "code": "slv",
+          "correct": 867,
+          "total": 1012,
+          "score": 85.67193675889328
+        },
+        {
+          "code": "sna",
+          "correct": 969,
+          "total": 1012,
+          "score": 95.75098814229248
+        },
+        {
+          "code": "som",
+          "correct": 975,
+          "total": 1012,
+          "score": 96.34387351778656
+        },
+        {
+          "code": "sot",
+          "correct": 788,
+          "total": 1012,
+          "score": 77.86561264822134
+        },
+        {
+          "code": "spa",
+          "correct": 874,
+          "total": 1012,
+          "score": 86.36363636363636
+        },
+        {
+          "code": "sqi",
+          "correct": 984,
+          "total": 1012,
+          "score": 97.23320158102767
+        },
+        {
+          "code": "srp",
+          "correct": 920,
+          "total": 1012,
+          "score": 90.9090909090909
+        },
+        {
+          "code": "swa",
+          "correct": 936,
+          "total": 1012,
+          "score": 92.4901185770751
+        },
+        {
+          "code": "swe",
+          "correct": 920,
+          "total": 1012,
+          "score": 90.9090909090909
+        },
+        {
+          "code": "tam",
+          "correct": 1009,
+          "total": 1012,
+          "score": 99.70355731225297
+        },
+        {
+          "code": "tel",
+          "correct": 1001,
+          "total": 1012,
+          "score": 98.91304347826087
+        },
+        {
+          "code": "tha",
+          "correct": 1005,
+          "total": 1012,
+          "score": 99.30830039525692
+        },
+        {
+          "code": "tsn",
+          "correct": 722,
+          "total": 1012,
+          "score": 71.34387351778656
+        },
+        {
+          "code": "tso",
+          "correct": 849,
+          "total": 1012,
+          "score": 83.89328063241106
+        },
+        {
+          "code": "tur",
+          "correct": 948,
+          "total": 1012,
+          "score": 93.67588932806323
+        },
+        {
+          "code": "ukr",
+          "correct": 938,
+          "total": 1012,
+          "score": 92.68774703557312
+        },
+        {
+          "code": "urd",
+          "correct": 976,
+          "total": 1012,
+          "score": 96.44268774703558
+        },
+        {
+          "code": "vie",
+          "correct": 962,
+          "total": 1012,
+          "score": 95.0592885375494
+        },
+        {
+          "code": "xho",
+          "correct": 826,
+          "total": 1012,
+          "score": 81.6205533596838
+        },
+        {
+          "code": "yor",
+          "correct": 877,
+          "total": 1012,
+          "score": 86.6600790513834
+        },
+        {
+          "code": "zho",
+          "correct": 1011,
+          "total": 1012,
+          "score": 99.90118577075098
+        },
+        {
+          "code": "zul",
+          "correct": 902,
+          "total": 1012,
+          "score": 89.1304347826087
+        }
+      ]
+    },
+    {
+      "system": "glotlid-3",
+      "language": {
+        "correct": 67706,
+        "selected": 73876,
+        "target": 73876,
+        "score": 91.64816719909037,
+        "low": 91.4435337592723,
+        "high": 91.84586333856734
+      },
+      "per_language": [
+        {
+          "code": "afr",
+          "correct": 922,
+          "total": 1012,
+          "score": 91.10671936758894
+        },
+        {
+          "code": "arb",
+          "correct": 791,
+          "total": 1012,
+          "score": 78.16205533596838
+        },
+        {
+          "code": "aze",
+          "correct": 981,
+          "total": 1012,
+          "score": 96.93675889328063
+        },
+        {
+          "code": "bel",
+          "correct": 1002,
+          "total": 1012,
+          "score": 99.01185770750988
+        },
+        {
+          "code": "ben",
+          "correct": 1002,
+          "total": 1012,
+          "score": 99.01185770750988
+        },
+        {
+          "code": "bos",
+          "correct": 180,
+          "total": 1012,
+          "score": 17.786561264822133
+        },
+        {
+          "code": "bul",
+          "correct": 968,
+          "total": 1012,
+          "score": 95.65217391304348
+        },
+        {
+          "code": "cat",
+          "correct": 941,
+          "total": 1012,
+          "score": 92.98418972332016
+        },
+        {
+          "code": "ces",
+          "correct": 960,
+          "total": 1012,
+          "score": 94.86166007905139
+        },
+        {
+          "code": "cym",
+          "correct": 986,
+          "total": 1012,
+          "score": 97.43083003952569
+        },
+        {
+          "code": "dan",
+          "correct": 883,
+          "total": 1012,
+          "score": 87.25296442687747
+        },
+        {
+          "code": "deu",
+          "correct": 975,
+          "total": 1012,
+          "score": 96.34387351778656
+        },
+        {
+          "code": "ell",
+          "correct": 1010,
+          "total": 1012,
+          "score": 99.80237154150197
+        },
+        {
+          "code": "eng",
+          "correct": 982,
+          "total": 1012,
+          "score": 97.03557312252964
+        },
+        {
+          "code": "epo",
+          "correct": 993,
+          "total": 1012,
+          "score": 98.12252964426878
+        },
+        {
+          "code": "est",
+          "correct": 997,
+          "total": 1012,
+          "score": 98.51778656126483
+        },
+        {
+          "code": "eus",
+          "correct": 982,
+          "total": 1012,
+          "score": 97.03557312252964
+        },
+        {
+          "code": "fas",
+          "correct": 1000,
+          "total": 1012,
+          "score": 98.81422924901186
+        },
+        {
+          "code": "fin",
+          "correct": 1006,
+          "total": 1012,
+          "score": 99.40711462450592
+        },
+        {
+          "code": "fra",
+          "correct": 933,
+          "total": 1012,
+          "score": 92.19367588932806
+        },
+        {
+          "code": "gle",
+          "correct": 960,
+          "total": 1012,
+          "score": 94.86166007905139
+        },
+        {
+          "code": "guj",
+          "correct": 1007,
+          "total": 1012,
+          "score": 99.50592885375494
+        },
+        {
+          "code": "heb",
+          "correct": 1011,
+          "total": 1012,
+          "score": 99.90118577075098
+        },
+        {
+          "code": "hin",
+          "correct": 975,
+          "total": 1012,
+          "score": 96.34387351778656
+        },
+        {
+          "code": "hrv",
+          "correct": 884,
+          "total": 1012,
+          "score": 87.35177865612648
+        },
+        {
+          "code": "hun",
+          "correct": 998,
+          "total": 1012,
+          "score": 98.61660079051383
+        },
+        {
+          "code": "hye",
+          "correct": 967,
+          "total": 1012,
+          "score": 95.55335968379447
+        },
+        {
+          "code": "ind",
+          "correct": 982,
+          "total": 1012,
+          "score": 97.03557312252964
+        },
+        {
+          "code": "isl",
+          "correct": 927,
+          "total": 1012,
+          "score": 91.60079051383399
+        },
+        {
+          "code": "ita",
+          "correct": 962,
+          "total": 1012,
+          "score": 95.0592885375494
+        },
+        {
+          "code": "jpn",
+          "correct": 998,
+          "total": 1012,
+          "score": 98.61660079051383
+        },
+        {
+          "code": "kat",
+          "correct": 1005,
+          "total": 1012,
+          "score": 99.30830039525692
+        },
+        {
+          "code": "kaz",
+          "correct": 979,
+          "total": 1012,
+          "score": 96.73913043478261
+        },
+        {
+          "code": "kor",
+          "correct": 998,
+          "total": 1012,
+          "score": 98.61660079051383
+        },
+        {
+          "code": "lav",
+          "correct": 996,
+          "total": 1012,
+          "score": 98.41897233201581
+        },
+        {
+          "code": "lit",
+          "correct": 998,
+          "total": 1012,
+          "score": 98.61660079051383
+        },
+        {
+          "code": "lug",
+          "correct": 903,
+          "total": 1012,
+          "score": 89.2292490118577
+        },
+        {
+          "code": "mar",
+          "correct": 933,
+          "total": 1012,
+          "score": 92.19367588932806
+        },
+        {
+          "code": "mkd",
+          "correct": 947,
+          "total": 1012,
+          "score": 93.57707509881423
+        },
+        {
+          "code": "mon",
+          "correct": 986,
+          "total": 1012,
+          "score": 97.43083003952569
+        },
+        {
+          "code": "mri",
+          "correct": 906,
+          "total": 1012,
+          "score": 89.52569169960475
+        },
+        {
+          "code": "msa",
+          "correct": 462,
+          "total": 1012,
+          "score": 45.65217391304348
+        },
+        {
+          "code": "nld",
+          "correct": 958,
+          "total": 1012,
+          "score": 94.66403162055336
+        },
+        {
+          "code": "nno",
+          "correct": 735,
+          "total": 1012,
+          "score": 72.62845849802372
+        },
+        {
+          "code": "nob",
+          "correct": 859,
+          "total": 1012,
+          "score": 84.88142292490119
+        },
+        {
+          "code": "pan",
+          "correct": 1006,
+          "total": 1012,
+          "score": 99.40711462450592
+        },
+        {
+          "code": "pol",
+          "correct": 1000,
+          "total": 1012,
+          "score": 98.81422924901186
+        },
+        {
+          "code": "por",
+          "correct": 981,
+          "total": 1012,
+          "score": 96.93675889328063
+        },
+        {
+          "code": "ron",
+          "correct": 933,
+          "total": 1012,
+          "score": 92.19367588932806
+        },
+        {
+          "code": "rus",
+          "correct": 1007,
+          "total": 1012,
+          "score": 99.50592885375494
+        },
+        {
+          "code": "slk",
+          "correct": 976,
+          "total": 1012,
+          "score": 96.44268774703558
+        },
+        {
+          "code": "slv",
+          "correct": 974,
+          "total": 1012,
+          "score": 96.24505928853755
+        },
+        {
+          "code": "sna",
+          "correct": 990,
+          "total": 1012,
+          "score": 97.82608695652173
+        },
+        {
+          "code": "som",
+          "correct": 976,
+          "total": 1012,
+          "score": 96.44268774703558
+        },
+        {
+          "code": "sot",
+          "correct": 475,
+          "total": 1012,
+          "score": 46.93675889328063
+        },
+        {
+          "code": "spa",
+          "correct": 938,
+          "total": 1012,
+          "score": 92.68774703557312
+        },
+        {
+          "code": "sqi",
+          "correct": 908,
+          "total": 1012,
+          "score": 89.72332015810277
+        },
+        {
+          "code": "srp",
+          "correct": 961,
+          "total": 1012,
+          "score": 94.96047430830039
+        },
+        {
+          "code": "swa",
+          "correct": 595,
+          "total": 1012,
+          "score": 58.794466403162055
+        },
+        {
+          "code": "swe",
+          "correct": 964,
+          "total": 1012,
+          "score": 95.25691699604744
+        },
+        {
+          "code": "tam",
+          "correct": 1010,
+          "total": 1012,
+          "score": 99.80237154150197
+        },
+        {
+          "code": "tel",
+          "correct": 998,
+          "total": 1012,
+          "score": 98.61660079051383
+        },
+        {
+          "code": "tha",
+          "correct": 1010,
+          "total": 1012,
+          "score": 99.80237154150197
+        },
+        {
+          "code": "tsn",
+          "correct": 717,
+          "total": 1012,
+          "score": 70.8498023715415
+        },
+        {
+          "code": "tso",
+          "correct": 874,
+          "total": 1012,
+          "score": 86.36363636363636
+        },
+        {
+          "code": "tur",
+          "correct": 986,
+          "total": 1012,
+          "score": 97.43083003952569
+        },
+        {
+          "code": "ukr",
+          "correct": 1005,
+          "total": 1012,
+          "score": 99.30830039525692
+        },
+        {
+          "code": "urd",
+          "correct": 962,
+          "total": 1012,
+          "score": 95.0592885375494
+        },
+        {
+          "code": "vie",
+          "correct": 1003,
+          "total": 1012,
+          "score": 99.11067193675889
+        },
+        {
+          "code": "xho",
+          "correct": 923,
+          "total": 1012,
+          "score": 91.20553359683794
+        },
+        {
+          "code": "yor",
+          "correct": 922,
+          "total": 1012,
+          "score": 91.10671936758894
+        },
+        {
+          "code": "zho",
+          "correct": 947,
+          "total": 1012,
+          "score": 93.57707509881423
+        },
+        {
+          "code": "zul",
+          "correct": 835,
+          "total": 1012,
+          "score": 82.5098814229249
+        }
+      ]
+    },
+    {
+      "system": "turbo-script-fallback",
+      "language": {
+        "correct": 11055,
+        "selected": 73876,
+        "target": 73876,
+        "score": 14.964264443120905,
+        "low": 14.712423520493802,
+        "high": 15.209743353727868
+      },
+      "per_language": [
+        {
+          "code": "afr",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "arb",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "aze",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "bel",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "ben",
+          "correct": 1011,
+          "total": 1012,
+          "score": 99.90118577075098
+        },
+        {
+          "code": "bos",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "bul",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "cat",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "ces",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "cym",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "dan",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "deu",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "ell",
+          "correct": 1006,
+          "total": 1012,
+          "score": 99.40711462450592
+        },
+        {
+          "code": "eng",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "epo",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "est",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "eus",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "fas",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "fin",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "fra",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "gle",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "guj",
+          "correct": 1012,
+          "total": 1012,
+          "score": 100.0
+        },
+        {
+          "code": "heb",
+          "correct": 1011,
+          "total": 1012,
+          "score": 99.90118577075098
+        },
+        {
+          "code": "hin",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "hrv",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "hun",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "hye",
+          "correct": 1012,
+          "total": 1012,
+          "score": 100.0
+        },
+        {
+          "code": "ind",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "isl",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "ita",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "jpn",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "kat",
+          "correct": 1010,
+          "total": 1012,
+          "score": 99.80237154150197
+        },
+        {
+          "code": "kaz",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "kor",
+          "correct": 986,
+          "total": 1012,
+          "score": 97.43083003952569
+        },
+        {
+          "code": "lav",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "lit",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "lug",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "mar",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "mkd",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "mon",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "mri",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "msa",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "nld",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "nno",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "nob",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "pan",
+          "correct": 1008,
+          "total": 1012,
+          "score": 99.60474308300395
+        },
+        {
+          "code": "pol",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "por",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "ron",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "rus",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "slk",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "slv",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "sna",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "som",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "sot",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "spa",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "sqi",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "srp",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "swa",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "swe",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "tam",
+          "correct": 1008,
+          "total": 1012,
+          "score": 99.60474308300395
+        },
+        {
+          "code": "tel",
+          "correct": 990,
+          "total": 1012,
+          "score": 97.82608695652173
+        },
+        {
+          "code": "tha",
+          "correct": 1001,
+          "total": 1012,
+          "score": 98.91304347826087
+        },
+        {
+          "code": "tsn",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "tso",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "tur",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "ukr",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "urd",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "vie",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "xho",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "yor",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "zho",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        },
+        {
+          "code": "zul",
+          "correct": 0,
+          "total": 1012,
+          "score": 0.0
+        }
+      ]
+    }
+  ]
+}
