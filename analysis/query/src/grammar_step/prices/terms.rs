@@ -179,29 +179,55 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let Some(rest) = same_paragraph(&after[word.len()..]) else { return false };
     let noun = rest.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory"))
-        && !financial_noun(&rest[noun.len()..])
+        && inventory_status(&rest[noun.len()..])
 }
 
-/// Keep the inventory or planner count through additional descriptions.
-/// A financial noun instead completes a phrase such as "stock market",
-/// "inventory valuations" or "daily cash payments".
+/// "In stock" ends a count before punctuation, a location, an
+/// availability qualifier or a new clause. In "stock dividends" and
+/// "inventory carrying costs", stock and inventory modify a noun.
 #[rustfmt::skip]
-fn financial_noun(tail: &str) -> bool {
-    let Some(after) = same_paragraph(tail) else { return false };
+fn inventory_status(tail: &str) -> bool {
+    let Some(after) = same_paragraph(tail) else { return true };
     let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    crate::lang_model::with_lowercase(word, |w| {
-        let noun = match w {
-            "losses" => "loss",
-            "taxes" => "tax",
-            "loss" => w,
-            _ => w.strip_suffix('s').unwrap_or(w),
-        };
-        matches!(noun,
-        "market" | "option" | "exchange" | "share" | "bond" | "trading" | "trade"
-        | "valuation" | "investment" | "loss" | "gain" | "price" | "value" | "cost" | "tax"
-        | "payment" | "expense" | "cash" | "wage" | "income" | "revenue" | "sale" | "earning"
-        | "fee" | "charge" | "rate" | "rent" | "interest" | "profit" | "return" | "budget")
+    word.is_empty() || crate::lang_model::with_lowercase(word, |w| {
+        (ends_description(w) && !financial_noun(after))
+            || crate::lang_model::is_en_time_trigger(w)
+            || matches!(w, "now" | "right" | "currently" | "available" | "remaining" | "left"
+                | "online" | "today" | "locally" | "ready" | "nearby" | "free" | "shipping"
+                | "delivery" | "nationwide" | "worldwide" | "only" | "immediately")
     })
+}
+
+/// A planner may contain a year's daily entries, but daily payments
+/// refer to money. Check the head noun through financial modifiers.
+#[rustfmt::skip]
+fn financial_noun(mut tail: &str) -> bool {
+    while let Some(after) = same_paragraph(tail) {
+        let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        if word.is_empty() {
+            break;
+        }
+        let financial = crate::lang_model::with_lowercase(word, |w| {
+            matches!(w, "cash" | "taxes" | "losses" | "loss")
+                || matches!(w.strip_suffix('s').unwrap_or(w),
+                    "market" | "option" | "exchange" | "share" | "bond" | "trading" | "trade"
+                    | "valuation" | "investment" | "gain" | "price" | "value" | "cost" | "tax"
+                    | "payment" | "expense" | "wage" | "income" | "revenue" | "sale" | "earning"
+                    | "fee" | "charge" | "rate" | "rent" | "interest" | "profit" | "return" | "budget"
+                    | "purchase" | "dividend" | "holding" | "premium" | "penalty" | "allowance" | "repayment")
+        });
+        if financial {
+            return true;
+        }
+        if crate::lang_model::with_lowercase(word, |w| ends_description(w) || (w.ends_with('s') && !w.ends_with("ss"))) {
+            break;
+        }
+        tail = &after[word.len()..];
+        if !tail.starts_with(char::is_whitespace) {
+            break;
+        }
+    }
+    false
 }
 
 /// A unit after a numeric count can precede a price. A lone
@@ -274,8 +300,24 @@ pub(super) fn count_after_price(before: &str, right: &str) -> bool {
     if !head.trim().is_empty() && turbo_grammar::lang::price_position(head) {
         return true;
     }
-    let owner = head.split_whitespace().next_back().unwrap_or_default();
-    !head.ends_with(['/', ':', '-']) && !super::count_before(head) && !crate::lang_model::is_en_time_trigger(owner)
+    can_close_price(head)
+}
+
+/// Use the same ownership check for money, quantities and durations.
+/// A four-digit amount on its own is not evidence of a calendar date.
+pub(super) fn can_close_price(head: &str) -> bool {
+    let mut words = head.split_whitespace().rev();
+    let owner = words.next().unwrap_or_default().trim_end_matches([':', '.', ',']);
+    // The day and optional comma in "July 4, 2026" can intervene.
+    if owner.parse::<u8>().is_ok_and(|n| (1..=31).contains(&n))
+        && words.next().is_some_and(|w| crate::lang_model::is_en_time_trigger(w.trim_end_matches('.')))
+    {
+        return false;
+    }
+    !head.ends_with(['/', ':', '-'])
+        && !super::count_before(head)
+        && !crate::lang_model::is_en_time_trigger(owner)
+        && !["on", "in", "at", "from", "to"].iter().any(|w| owner.eq_ignore_ascii_case(w))
 }
 
 fn percentage(before: &str) -> bool {

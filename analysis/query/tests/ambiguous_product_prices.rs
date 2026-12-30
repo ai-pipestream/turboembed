@@ -304,6 +304,15 @@ fn locations_and_descriptions_preserve_inventory_and_planner_counts() {
         ("planner $18 365 daily dated pages", 18.0, "planner 365 dated pages"),
         ("planner $18 365 daily writing prompts", 18.0, "planner 365 writing prompts"),
         ("planner $18 365 daily cash payments", 18365.0, "planner cash payments"),
+        ("planner $18 365 daily card payments", 18365.0, "planner card payments"),
+        ("planner $18 365 daily loan payments", 18365.0, "planner loan payments"),
+        ("planner $18 365 daily business loan payments", 18365.0, "planner business loan payments"),
+        ("€12 500 in inventory carrying costs", 12500.0, "inventory carrying costs"),
+        ("€12 500 in inventory holding costs", 12500.0, "inventory holding costs"),
+        ("€12 500 in inventory write-offs", 12500.0, "inventory write offs"),
+        ("€12 500 in stock dividends", 12500.0, "stock dividends"),
+        ("€12 500 in stock holdings", 12500.0, "stock holdings"),
+        ("€12 500 in stock purchases", 12500.0, "stock purchases"),
         ("€12 500 in stock options", 12500.0, "stock options"),
     ] {
         let plan = query.analyze(text).unwrap();
@@ -345,16 +354,21 @@ fn an_adjacent_group_keeps_its_own_currency_or_duration() {
         }
     }
     for (unit, ms) in [("seconds", 1000_i64), ("minutes", 60000), ("hours", 3600000), ("days", 86400000)] {
-        let text = format!("project 800 $ 3 400 {unit}");
-        let plan = query.analyze(&text).unwrap();
-        let plain = profile.analyze(&text).unwrap();
-        assert_eq!(plan.free_text, "project");
-        assert_eq!(plain.free_text, "project");
-        assert_eq!(plan.filters[0].surface, "800 $");
-        assert_eq!(plan.filters[1].surface, format!("3 400 {unit}"));
-        let StructuredFilterPayload::Temporal(time) = &plan.filters[1].payload else { panic!("{text}") };
-        assert_eq!(time.duration_ms, Some(3400 * ms), "{text}");
-        assert_eq!(plain.filters[1].surface, plan.filters[1].surface);
+        for amount in [800, 999, 1000, 1200, 1999, 2000, 2024, 2999, 3000] {
+            for tail in ["", " at 3pm"] {
+                let text = format!("project {amount} $ 3 400 {unit}{tail}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                assert_eq!(plan.free_text, "project", "{text}");
+                assert_eq!(plain.free_text, "project", "{text}");
+                assert_eq!(plan.filters[0].surface, format!("{amount} $"), "{text}");
+                assert_eq!(plan.filters[1].surface, format!("3 400 {unit}"), "{text}");
+                let StructuredFilterPayload::Temporal(time) = &plan.filters[1].payload else { panic!("{text}") };
+                assert_eq!(time.duration_ms, Some(3400 * ms), "{text}");
+                assert_eq!(plain.filters[1].surface, plan.filters[1].surface);
+                assert_eq!(plain.filters[1].kind, FilterKind::Temporal(time.clone()), "{text}");
+            }
+        }
     }
     for price in ["1999$", "2000€", "2024$"] {
         let text = format!("laptop {price} 3 400 g");

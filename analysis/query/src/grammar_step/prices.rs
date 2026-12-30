@@ -158,13 +158,7 @@ pub(crate) fn before_measure(text: &str, end: usize) -> bool {
     if turbo_grammar::lang::price_position(before) {
         return true;
     }
-    let word = before.trim_end().trim_end_matches(':').split_whitespace().next_back().unwrap_or_default();
-    if count_before(before)
-        || crate::lang_model::is_en_time_trigger(word)
-        || ["on", "in", "at", "from", "to"].iter().any(|w| word.eq_ignore_ascii_case(w))
-        || before.ends_with(['/', ':', '-'])
-        || left[from..].parse::<u16>().is_ok_and(|n| (1000..3000).contains(&n))
-    {
+    if !terms::can_close_price(before) {
         return false;
     }
     let Some(rest) = text[end..].trim_start().strip_prefix(crate::extract::is_price_sign) else { return false };
