@@ -396,7 +396,7 @@ pub(crate) fn invalid_price(src: &str, span: Span) -> bool {
                 let group = &src[end + space.len_utf8()..];
                 // An independent measurement can use a different digit
                 // block from the price. Validate each numeral separately.
-                if !space_group(space, group) || (space == ' ' && prices::measurement_group(group)) {
+                if !space_group(space, group) || (space == ' ' && prices::measurement_group(&src[..end], group)) {
                     break;
                 }
                 end = src.len() - group.trim_start_matches(digit).len();

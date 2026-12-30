@@ -97,7 +97,7 @@ fn after_part(tail: &str) -> &str {
 
 /// Require a count or a unit. The grammar's broader trigger word list
 /// also includes currency names and links such as "and" and "in".
-pub(super) fn measurement_group(field: &str) -> bool {
+pub(super) fn measurement_group(left: &str, field: &str) -> bool {
     let Some(tail) = group_tail(field) else { return false };
     // "500.5 kg" is a count. In "€1 234.50 ½ kg" a decimal
     // cannot also take a mixed fraction, so 234.50 belongs to €1.
@@ -113,7 +113,7 @@ pub(super) fn measurement_group(field: &str) -> bool {
     // link to the next clause with the grouped price.
     tail.starts_with(char::is_whitespace)
         && !field.starts_with(|c| turbo_unicode::java::digit(c) == Some(0))
-        && (terms::inventory_count(number, tail) || counted_by_word(tail))
+        && (terms::inventory_count(left, number, tail) || counted_by_word(tail))
 }
 
 fn measurement_tail(tail: &str, grouped: bool) -> bool {
@@ -218,7 +218,7 @@ pub(super) fn separate_counts(text: &str) -> Option<String> {
         if !right.starts_with(digit) {
             continue;
         }
-        let measure = gap == " " && left.ends_with(digit) && measurement_group(right) && {
+        let measure = gap == " " && left.ends_with(digit) && measurement_group(left, right) && {
             let mark = left[..crate::extract::number_start(left, at)].trim_end();
             mark.ends_with(is_price_sign)
                 || reversed_dollar(text, mark)
@@ -291,7 +291,7 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
         if tail.starts_with(is_price_sign) || iso_code(word) {
             return true;
         }
-        if measurement_group(right) {
+        if measurement_group(left, right) {
             return false;
         }
         let before = left.trim_end_matches(digit).trim_end_matches(' ');
@@ -356,7 +356,8 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
                 tail.trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or_default(),
                 crate::extract::is_unit,
             );
-        let measure = group_tail(field) == Some("") && measurement_group(&text[span.end as usize - field.len()..]);
+        let measure = group_tail(field) == Some("")
+            && measurement_group(&text[..span.start as usize + price.len()], &text[span.end as usize - field.len()..]);
         if pair || first || length || measure {
             return Some(price.trim_end());
         }
@@ -425,7 +426,8 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
     if word.is_empty()
         || repeated
         || rest[..rest.len() - tail.len()].contains(['.', ','])
-        || mark.starts_with(char::is_alphabetic)
+        // A rate or a minor unit belongs to the matched price itself.
+        || mark.chars().nth(1).is_some()
         || rest[1..].starts_with(|c| turbo_unicode::java::digit(c) == Some(0))
         || terms::price_lead(before_link, word)
         || paired_price(after)
@@ -437,14 +439,22 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
 
 fn paired_price(after: &str) -> bool {
     let Some(next) = same_paragraph(after) else { return false };
-    if let Some(tail) = next.strip_prefix(',') {
-        return next_price(tail);
-    }
     let link = next.split_whitespace().next().unwrap_or_default();
-    if ["or", "and", "to"].iter().any(|w| link.eq_ignore_ascii_case(w)) {
-        return next_price(&next[link.len()..]);
+    let tail = if let Some(tail) = next.strip_prefix(',') {
+        tail
+    } else if ["or", "and", "to"].iter().any(|w| link.eq_ignore_ascii_case(w)) {
+        &next[link.len()..]
+    } else {
+        next
+    };
+    // A second amount in the thousands supports the same grouping
+    // in the first. A smaller charge such as "and $15 tax" does not.
+    if !next_price(tail) {
+        return false;
     }
-    next_price(next)
+    let number = tail.trim_start_matches(|c| !digit(c));
+    number.chars().take_while(|&c| digit(c)).take(4).count() == 4
+        || after_number(number).strip_prefix(' ').and_then(group_tail).is_some()
 }
 
 /// "Table for 6" counts guests. "Tickets for 1 200€" names a price.
@@ -489,7 +499,7 @@ pub(super) fn ambiguous_suffix(text: &str, span: Span) -> bool {
         return false;
     }
     let start = left.trim_end_matches(digit).len();
-    suffix_price(text, Span::new(start as u32, span.end)) == Suffix::Ambiguous
+    left[start..].chars().count() <= 3 && suffix_price(text, Span::new(start as u32, span.end)) == Suffix::Ambiguous
 }
 
 /// Reparse only disjoint matches, never the whole query per price.

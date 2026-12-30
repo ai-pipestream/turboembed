@@ -146,14 +146,21 @@ fn case_term(word: &str) -> bool {
 /// An inventory count can start with a link that usually belongs
 /// to a price ("100 in stock", versus "in cash"). A year of daily
 /// entries in a planner is a count too. Keep decimal prices intact.
-pub(super) fn inventory_count(number: &str, tail: &str) -> bool {
+pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     if number.contains(['.', ',']) {
         return false;
     }
     let Some(after) = same_paragraph(tail) else { return false };
     let word = after.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     if word.eq_ignore_ascii_case("daily") {
-        return matches!(number, "365" | "366");
+        let prefix = left.trim_end_matches(super::digit).trim_end();
+        let item = prefix.trim_end_matches(|c: char| !c.is_alphabetic() && !c.is_whitespace());
+        return matches!(number, "365" | "366")
+            && super::previous_word(item).is_some_and(|(_, w)| {
+                crate::lang_model::with_lowercase(w, |w| {
+                    matches!(w, "planner" | "planners" | "calendar" | "calendars" | "diary" | "diaries")
+                })
+            });
     }
     if !word.eq_ignore_ascii_case("in") || !after[word.len()..].starts_with(char::is_whitespace) {
         return false;
@@ -170,6 +177,8 @@ pub(super) fn price_lead(before: &str, word: &str) -> bool {
         if turbo_grammar::lang::english_measure(w) {
             return before.trim_end().ends_with(super::digit);
         }
-        price_context(word) || matches!(w, "salaries" | "refund" | "refunds" | "insurance" | "tuition")
+        (w == "off" && before.trim_end().ends_with('%'))
+            || price_context(word)
+            || matches!(w, "salaries" | "refund" | "refunds" | "insurance" | "tuition")
     })
 }
