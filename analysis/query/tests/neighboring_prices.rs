@@ -189,6 +189,10 @@ fn an_unlisted_product_description_does_not_multiply_a_price() {
         ("room for 1 200€", "1 200€", 1200.0, "room"),
         ("booking for 2 500€", "2 500€", 2500.0, "booking"),
         ("in case of 1 200$ loss", "1 200$", 1200.0, "case loss"),
+        ("in cases of 1 200$ loss", "1 200$", 1200.0, "cases loss"),
+        ("cases of 12 300$", "300$", 300.0, "cases 12"),
+        ("hotel €90 300 available rooms", "€90", 90.0, "hotel 300 available rooms"),
+        ("flights €80 200 available refundable tickets", "€80", 80.0, "flights 200 available refundable tickets"),
     ] {
         for suffix in ["", " at 3pm", " and €1 234"] {
             let text = format!("{base}{suffix}");
@@ -473,6 +477,49 @@ fn a_count_phrase_cannot_start_in_the_previous_paragraph() {
             let text = format!("{owner}{gap}{link} {amount} at 3pm");
             assert_eq!(query.analyze(&text).unwrap().filters[0].surface, separate, "{text:?}");
             assert_eq!(profile.analyze(&text).unwrap().filters[0].surface, separate, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_shipping_condition_does_not_take_digits_from_the_price() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for terms in [
+        "shipping included",
+        "shipping not included",
+        "delivery not included",
+        "shipping worldwide",
+        "shipping overseas",
+        "shipping extra",
+        "delivery extra",
+        "available immediately",
+        "shipping charges",
+    ] {
+        for price in ["$12 500", "$12 500.00"] {
+            for tail in ["", " at 3pm", " and €1 234"] {
+                let text = format!("under {price} {terms}{tail}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                let n = 1 + usize::from(!tail.is_empty());
+                assert_eq!(plan.filters.len(), n, "{text}");
+                assert_eq!(plain.filters.len(), n, "{text}");
+                assert_eq!(plan.free_text, terms, "{text}");
+                assert_eq!(plain.free_text, terms, "{text}");
+                let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[0].payload else {
+                    panic!("{text}")
+                };
+                assert_eq!(
+                    (&text[plan.filters[0].value_span.range()], raw.currency.as_str(), *amount_f64),
+                    (price, "USD", 12500.0),
+                    "{text}"
+                );
+                assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+                if n > 1 {
+                    assert_eq!(plan.filters[1].payload, query.analyze(tail).unwrap().filters[0].payload, "{text}");
+                    assert_eq!(plain.filters[1].kind, profile.analyze(tail).unwrap().filters[0].kind, "{text}");
+                }
+            }
         }
     }
 }

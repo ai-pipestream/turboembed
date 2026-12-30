@@ -117,6 +117,7 @@ pub(super) fn measurement_group(field: &str) -> bool {
 /// the thing being counted ("500 shipping boxes"). Follow consecutive
 /// modifiers to their noun, stopping at a clause or paragraph boundary.
 fn counted_by_word(mut tail: &str) -> bool {
+    let mut qualified = false;
     while let Some(after) = same_paragraph(tail) {
         let word =
             after.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
@@ -140,8 +141,21 @@ fn counted_by_word(mut tail: &str) -> bool {
             )
         });
         if !modifier {
-            return !price_context(word);
+            if !qualified {
+                return !price_context(word);
+            }
+            // Once a price term has started, look for evidence of
+            // a count. "Shipping not included" and "shipping extra"
+            // qualify the price. "Shipping boxes" counts the boxes.
+            return crate::lang_model::with_lowercase(word, |w| {
+                turbo_grammar::lang::english_measure(w)
+                    || (w.ends_with('s')
+                        && !w.ends_with("ss")
+                        && !matches!(w, "overseas" | "always")
+                        && !price_context(word))
+            });
         }
+        qualified = true;
         tail = &after[word.len()..];
         if !tail.starts_with(char::is_whitespace) {
             break;
@@ -473,7 +487,7 @@ fn separate_count(text: &str, span: Span) -> bool {
             return singular == "table";
         }
         // "in case of loss" is a condition, "a case of 12" is a count.
-        if name == "case" && previous_word(before_owner).is_some_and(|(_, w)| w.eq_ignore_ascii_case("in")) {
+        if singular == "case" && previous_word(before_owner).is_some_and(|(_, w)| w.eq_ignore_ascii_case("in")) {
             return false;
         }
         link.eq_ignore_ascii_case("of")
