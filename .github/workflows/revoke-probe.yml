@@ -27,22 +27,19 @@ jobs:
         with:
           key: windows-lint
           save-if: false
-      - name: the two tests side by side, 2000 times
+      - name: the reservation test in a loop beside the Windows test, 300 times
         shell: bash
         run: |
+          printf '%s\n' '' '#[test]' 'fn probe_loop() {' '    let end = std::time::Instant::now() + std::time::Duration::from_secs(2);' '    let mut n = 0;' '    while std::time::Instant::now() < end {' '        a_reservation_passes_over_a_name_pending_its_delete_but_not_a_lasting_denial();' '        n += 1;' '    }' '    println!("loops {n}");' '}' >> server/src/catalog/data/tests.rs
           cargo test -p turbo-kserve --lib --no-run --message-format=json | jq -r 'select(.executable != null and .target.kind == ["lib"]) | .executable' | tr -d '\r' | tail -1 > exe
-          EXE="$(cygpath -u "$(cat exe)")"; echo "$EXE"
+          EXE="$(cygpath -u "$(cat exe)")"
           cd server
-          red=0
-          for i in $(seq 2000); do
-            "$EXE" --test-threads 2 a_reservation_passes_over_a_name a_record_deleted_while_held_on_windows > ../out.txt 2>&1 || { red=$((red + 1)); [ $red -le 3 ] && grep -E "FAILED|panicked|left:|right:" ../out.txt; }
+          red=0; twice=0
+          for i in $(seq 300); do
+            if ! "$EXE" --nocapture --test-threads 2 probe_loop a_record_deleted_while_held_on_windows > ../out.txt 2>&1; then
+              red=$((red + 1)); grep -q "each try is a new name" ../out.txt && twice=$((twice + 1))
+              [ $red -le 3 ] && cat ../out.txt
+            fi
           done
-          tail -4 ../out.txt
-          echo "RESULT ${{ matrix.side }}: $red of 2000 runs failed"
-      - name: the catalog data tests and clippy
-        if: matrix.side == 'after'
-        shell: bash
-        run: |
-          cargo test -p turbo-kserve --lib catalog::data
-          cargo test -p turbo-kserve --test catalog_data
-          cargo clippy -p turbo-kserve --all-targets -- -D warnings
+          tail -6 ../out.txt
+          echo "RESULT ${{ matrix.side }}: $red of 300 runs failed, $twice of them on a name given twice"
