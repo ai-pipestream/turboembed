@@ -14,6 +14,7 @@ mod layers_core;
 mod layers_domain;
 mod layers_entities;
 mod layers_evidence;
+mod layers_money;
 mod layers_pii;
 mod layers_pii_edits;
 mod layers_quality;

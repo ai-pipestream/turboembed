@@ -19,7 +19,7 @@ use crate::record::Record;
 use crate::store::Entry;
 
 pub use self::annotator::{DEFAULT_LOCATION_TYPE, GeocodeAnnotator, Locations};
-pub(crate) use self::annotator::{hash_location_types, normalize_location_types};
+pub(crate) use self::annotator::{hash_location_types, hash_with_options, normalize_location_types};
 
 /// Admission before geocoding. This is a candidate filter, not a place-name
 /// classifier. Population separation scores do not measure mention validity.

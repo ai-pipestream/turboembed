@@ -3,13 +3,25 @@ use super::*;
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use crate::engine::Grammar;
-use crate::lang::en::unit::ENGLISH_UNITS;
+use crate::lang::en::unit::{ENGLISH_UNITS, closes_price, measurement_follows};
 use crate::lang::en::{DOZEN, ENGLISH};
 use crate::lang::unit_pack::money_and_half;
 
 // Quantities.
 
 pub(super) fn b_amount_unit(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // "July 5, 2026 $ 3/4" has a date followed by a price.
+    // Do not take the sign from the fraction to price the year.
+    let mark = ctx.end - 1;
+    if ctx.punct(mark).is_some_and(is_currency_sign)
+        && !ctx.lexeme(mark).glued
+        && ctx.after().is_some_and(|i| ctx.lexeme(i).kind == Kind::Numeral && ctx.joins_previous(i))
+        && (crate::lang::en::unit::slash_pair_after(ctx, mark)
+            || (ctx.start + 1 < mark && ctx.is_punct(ctx.start + 1, '/')))
+        && !closes_price(ctx, mark)
+    {
+        return None;
+    }
     // The count of prefix money is spent there: `$5 and a half liter`
     // is no 5.5 liters.
     if crate::lang::half_count_is_prefix_money(ctx) {
@@ -22,6 +34,13 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     // A half the number took in before a unit of its own is that
     // unit's: `$5 and a half dollars` is $5 and a half dollars.
     if half_of_what_follows(ctx) {
+        return None;
+    }
+    // "20 USD 3½ kg" and "20$ 1/2 g" have a price and a measurement.
+    // In "1 234$ 12/25", neither 12 nor 12/25 starts a new price.
+    if closes_price(ctx, ctx.start)
+        && (measurement_follows(ctx) || crate::lang::en::unit::slash_pair_after(ctx, ctx.start))
+    {
         return None;
     }
     // A unit right after its own count closes that amount: `10 USD
@@ -202,14 +221,24 @@ const HOUR_WORDS: &[&str] = &[
 /// `15 dollars 50`, `c $ 100 and fifty`: a bare count of hundredths ends
 /// the sentence or a clause, or comes before `more`, `less`, `extra` or
 /// `each`, so `15 dollars 3 times` is no 15.03.
-pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Option<Value> {
     // Hundredths after money a negation word opens do not read the
     // amount back unsigned, as in [`b_major_minor`]: `minus $5 and
     // 50` keeps the signed `minus $5`.
-    if ctx
-        .before()
-        .is_some_and(|p| matches!(ctx.word(p), "minus" | "negative") && crate::lang::en::rules::neg_word_opens(ctx, p))
-    {
+    // Zero has no numeric sign. A match can therefore include the
+    // negation itself, as in "minus $A0 2". Only named cents may join it.
+    let negated = |p| matches!(ctx.word(p), "minus" | "negative") && crate::lang::en::rules::neg_word_opens(ctx, p);
+    if ctx.before().is_some_and(negated) || negated(ctx.start) || matches!(ctx.punct(ctx.start), Some('-' | '−')) {
+        return None;
+    }
+    // In "$A40k two" and "CDN$ 1 23" the last count is separate.
+    // An explicit "and" joins hundredths. Named cents have their own rule.
+    let regional = |i| turbo_numeric::money::dollar_prefix(&ctx.text[ctx.lexeme(i).start as usize..]).is_some();
+    if !joined && regional(ctx.start) {
+        return None;
+    }
+    // Do not restart at the dollar sign inside "CDN$40".
+    if ctx.is_punct(ctx.start, '$') && ctx.lexeme(ctx.start).glued && ctx.before().is_some_and(regional) {
         return None;
     }
     // A dozen count ends in its dozen word and counts items, never
@@ -219,14 +248,48 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     }
     let (major, n) = (qty(&v[0]), num(&v[1]));
     let sign = |i: usize| ctx.punct(i).is_some_and(is_currency_sign);
-    // `5 $10` is 5 and $10, not 5.10.
-    if (ctx.start + 2..ctx.end).any(|i| ctx.lexeme(i).kind == Kind::Numeral && ctx.lexeme(i).glued && sign(i - 1)) {
+    // "$A40k and 2" ends the price at the multiplier. Only look at
+    // the end of the major amount: "two hundred dollars and 23" can
+    // still name cents, and the count of hundredths can be several words.
+    if joined
+        && let Some(and) = (ctx.start + 1..ctx.end).rfind(|&i| ctx.word(i) == "and")
+        && ENGLISH_UNITS.lexicon().lookup(ctx.word(and - 1)).iter().any(|e| matches!(e.dim, MULT | SCALE))
+    {
         return None;
+    }
+    // `5 $10` is 5 and $10, not 5.10. In `A$1 and 23` the sign
+    // belongs to the opening regional mark, not to a second amount.
+    if (ctx.start + 2..ctx.end).any(|i| {
+        ctx.lexeme(i).kind == Kind::Numeral
+            && ctx.lexeme(i).glued
+            && sign(i - 1)
+            && !(i == ctx.start + 2 && regional(ctx.start))
+    }) {
+        return None;
+    }
+    // In "$5 3-5pm", "$5 7.4.2026" and "$5 3½ kg" the next
+    // number continues past the apparent end of the clause.
+    if let Some(a) = ctx.after() {
+        let continues = ctx.punct(a).is_some_and(|c| matches!(c, '.' | '/' | ':' | '~') || turbo_unicode::props::dash(c))
+                && ctx.joins_previous(a + 1)
+                // The period in "15 dollars 50. 3 seats left" ends a sentence.
+                && (!ctx.is_punct(a, '.') || ctx.lexeme(a + 1).glued)
+                // The lexer treats non-ASCII decimal digits as punctuation.
+                && (ctx.lexeme(a + 1).kind == Kind::Numeral
+                    || ctx.punct(a + 1).is_some_and(|c| general_category(c) == GeneralCategory::Nd));
+        let fraction = ENGLISH.lexicon().lookup(ctx.raw(a)).iter().any(|e| e.dim == crate::lang::en::VULGAR);
+        let half = ctx.word(a) == "and" && ctx.joins_previous(a + 1) && {
+            let next = a + 1 + usize::from(ctx.word(a + 1) == "a");
+            ctx.joins_previous(next) && matches!(ctx.word(next), "half" | "quarter")
+        };
+        if continues || fraction || half {
+            return None;
+        }
     }
     let ends = match ctx.after() {
         None => true,
         Some(a) => match ctx.lexeme(a).kind {
-            Kind::Punct => !sign(a),
+            Kind::Punct => !sign(a) && !ctx.is_punct(a, '%'),
             Kind::Word => matches!(ctx.word(a), "and" | "or" | "but" | "more" | "less" | "extra" | "each"),
             Kind::Numeral => false,
         },

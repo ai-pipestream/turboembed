@@ -17,6 +17,7 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod currency;
 mod day_pairs;
 mod halved_money;
 mod impossible_months;
@@ -31,11 +32,13 @@ mod refused_shifts;
 mod temporals;
 mod written_amounts;
 
+use currency::rejected_price;
+pub(crate) use currency::{unspaced_letter, word_end};
 pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::{
     follows_bare_priced_fraction, follows_priced_amount, include_fraction, is_currency_adjacent, is_number_word,
-    is_price_sign, min_after_price,
+    is_price_sign, is_vulgar, min_after_price, number_start,
 };
 
 #[cfg(test)]
@@ -257,12 +260,20 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             let view = money.spans.view();
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
-                if (key.name == GRAMMAR_MONEY.name && written_amounts::ends_in_priced_fraction(doc.source(), span))
+                if rejected_price(doc.source(), span, key.name == GRAMMAR_MONEY.name)
+                    || (key.name != GRAMMAR_MONEY.name && currency::reuses_price_sign(doc, span, existing))
                     || existing.iter().any(|f| f.span.overlaps(span))
                 {
                     continue;
                 }
                 let m = money.get(ix);
+                let (span, surface) = if key.name == GRAMMAR_MONEY.name
+                    && let Some(full) = currency::with_currency_word(doc.source(), span, m.currency, &candidates)
+                {
+                    (full, doc.source()[full.range()].to_owned())
+                } else {
+                    (span, surface)
+                };
                 let decimal_text = money.amount(ix).to_plain_string();
                 candidates.push((
                     priority,
@@ -301,7 +312,9 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                     continue;
                 }
                 let q = quantities.get(ix);
-                if joins_a_tm_range(doc.source(), span, q.unit) {
+                if joins_a_tm_range(doc.source(), span, q.unit)
+                    || currency::ambiguous_measure(doc.source(), span, money)
+                {
                     continue;
                 }
                 // The cursor can start at the denominator of `5/6 hours`.
@@ -312,7 +325,7 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                         .strip_suffix('/')
                     && before
                         .trim_end_matches(crate::one_pass_filters::same_line_gap_char)
-                        .ends_with(|c: char| c.is_ascii_digit())
+                        .ends_with(crate::grammar_step::digit)
                 {
                     continue;
                 }
@@ -527,6 +540,14 @@ fn extract_entities(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter
                 let i = ix.get();
                 let entity_type = entities.kinds.label(entities.kind[i]);
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
+                // Two ambiguous price fields such as "1 200 $" are not
+                // a coordinate just because neither became a money filter.
+                if entity_type == "DEGREES_MIN_SEC_LAT_LON"
+                    && surface.chars().all(|c| c.is_whitespace() || crate::grammar_step::digit(c))
+                    && doc.source()[span.end as usize..].trim_start_matches([' ', '\t']).starts_with(is_price_sign)
+                {
+                    continue;
+                }
                 if entity_type.eq_ignore_ascii_case("location")
                     && existing.iter().any(|f| matches!(f.kind, FilterKind::Place(_)) && f.span.overlaps(span))
                 {

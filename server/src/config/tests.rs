@@ -532,3 +532,37 @@ fn bearer_token_files_load_and_validate() {
     assert!(args(&format!("{base} --bearer-token-file {}", dir.join("missing.tok").display())).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(feature = "workbench")]
+#[test]
+fn learn_starts_a_local_cpu_workbench() {
+    let a = args("--learn").unwrap();
+    assert_eq!(a.listen.to_string(), "127.0.0.1:8081");
+    assert_eq!(a.workbench.unwrap().listen.to_string(), "127.0.0.1:8080");
+    assert!(a.admin && !a.accept_terms);
+    assert_eq!(a.by_id.len(), 2);
+    assert_eq!(a.by_id[0].id, "minishlab-potion-base-8m");
+    assert_eq!(a.models[0].device, Device::parse("cpu").unwrap());
+    let root = PathBuf::from(a.catalog_dir.unwrap());
+    let root = root.parent().unwrap();
+    assert!(PathBuf::from(a.training_dir.unwrap()).starts_with(root));
+    assert!(PathBuf::from(a.vocabulary_dir.unwrap()).starts_with(root));
+}
+
+#[cfg(feature = "workbench")]
+#[test]
+fn learn_uses_explicit_flags_and_refuses_other_interfaces() {
+    let a = args("--listen=[::1]:0 --learn --workbench-listen 127.0.0.1:0 --model bundle=local,device=cpu,sessions=1")
+        .unwrap();
+    assert_eq!(a.listen.to_string(), "[::1]:0");
+    assert_eq!(a.workbench.unwrap().listen.port(), 0);
+    assert_eq!(a.models.len(), 1);
+    assert!(a.by_id.is_empty());
+    for flag in ["listen", "workbench-listen", "metrics-listen", "http-listen"] {
+        let why = args(&format!("--learn --{flag} 0.0.0.0:9001")).unwrap_err();
+        assert!(why.contains("loopback"), "{why}");
+    }
+    assert!(args("--learn --accept-terms").unwrap_err().contains("accept-terms"));
+    assert!(args("--learn --learn").is_err());
+    assert!(args("--learn=yes").is_err());
+}

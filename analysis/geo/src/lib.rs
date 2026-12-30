@@ -17,6 +17,11 @@
 //!   match keys written as one mapped automaton image
 //!   (`InMemoryGazetteer::name_image` and the like), read in place, and
 //!   [`NameAnnotator`] writes them as location entities.
+//! - [`CountryAnnotator`] writes the names of countries and their regions
+//!   and the nationality words of a text, which the gazetteers of cities do
+//!   not have, and [`DocumentRegionAnnotator`] votes for the country a
+//!   document is about. [`document_region_steps`] is the whole chain, from
+//!   the words of a document to its money in the currency of that country.
 //! - [`PlaceProfiles`] compares places by the cosine of their standardized
 //!   numeric measurements from a table the caller supplies; it needs no
 //!   gazetteer (`profiles` module documentation).
@@ -96,9 +101,14 @@
     rustdoc::invalid_html_tags
 )]
 
+mod agency;
 mod bundled;
 mod checksum;
 mod containment;
+mod country;
+mod dateline;
+mod document_country;
+mod document_region;
 mod entry;
 mod error;
 pub mod export;
@@ -117,6 +127,7 @@ mod profiles;
 mod ranking;
 mod record;
 mod region;
+mod sentences;
 mod snapshot;
 mod store;
 mod suppression;
@@ -130,6 +141,12 @@ pub use containment::{
     Containment, ContainmentChain, ContainmentError, ContainmentSpine, ContainmentSpineBuilder, HierarchyAnnotator,
     HierarchyError, MAX_CONTAINMENT_DEPTH, PlaceAncestor, PlaceAncestorRef, PlaceHierarchy,
 };
+pub use country::{
+    CountryAnnotator, CountryMention, CountryWord, NATIONALITY_TYPE, NATIONALITY_WEIGHT, country_of_entity,
+    find_countries,
+};
+pub use document_country::DocumentCountryAnnotator;
+pub use document_region::{PLACES, REGION_MARGIN, document_region_steps, document_region_steps_with};
 pub use entry::{
     ATTRIBUTE_KEY_FIPS, ATTRIBUTE_KEY_GEOID, ATTRIBUTE_KEY_GEONAMES, ATTRIBUTE_KEY_WHOSONFIRST, ATTRIBUTE_KEY_WIKIDATA,
     ATTRIBUTE_KEY_ZCTA, AttributeValue, EntryError, EntryParts, FEATURE_CLASS_ADMIN, FEATURE_CLASS_CITY,
@@ -156,10 +173,10 @@ pub use names::{
 pub use overlay::{EmptyOverlay, OverlayGazetteer};
 pub use overture::{OVERTURE_SOURCE, OvertureGazetteer};
 pub use profiles::{Neighbor, Place, PlaceProfiles, ProfileError, Similarity};
-pub use region::{DocumentRegionAnnotator, english_country};
+pub use region::{DocumentRegionAnnotator, english_country, is_country_code};
 pub use snapshot::{SnapshotError, SnapshotKind};
 pub use store::{Attribute, CapacityError, Entry};
 pub use suppression::{Suppression, SuppressionError};
-pub use turbo_analysis_layers::{MarginError, RegionVote, Regions, VoteError};
+pub use turbo_analysis_layers::{MarginError, RegionVote, Regions, ScoreError, VoteError};
 pub use us_states::US_STATES;
 pub use user::UserGazetteer;

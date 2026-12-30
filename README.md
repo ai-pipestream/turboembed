@@ -437,6 +437,8 @@ CARGO_TARGET_DIR=target/core cargo test -p turbo
 These builds carry no debug data, which would make each test program
 about ten times larger. To step through one in a debugger, set
 `CARGO_PROFILE_DEV_DEBUG=2` for that build.
+They optimize the core (`turbo`) alone, whose CPU kernels are about ten
+times slower otherwise, and keep its debug assertions and overflow checks.
 
 ## Releases
 

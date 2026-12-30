@@ -71,7 +71,9 @@ impl AnalysisService for Analysis {
     type AnalyzeDocumentProgressiveStream = progressive::ProgressiveStream;
 
     async fn capabilities(&self, _: Request<CapabilitiesRequest>) -> Reply<CapabilitiesResponse> {
-        crate::capabilities::rpc_listing(&self.state).await.map(Response::new).map_err(plain)
+        let mut listing = crate::capabilities::rpc_listing(&self.state).await.map_err(plain)?;
+        listing.pii_rewritten_text_allowed = Some(self.pii_policy.rewritten_text);
+        Ok(Response::new(listing))
     }
 
     async fn load_bundle(&self, req: Request<LoadBundleRequest>) -> Reply<LoadBundleResponse> {

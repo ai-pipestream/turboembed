@@ -1,0 +1,9 @@
+model none (text rules)
+device CPU
+request-response-sha256 d174b4baf72a596a4d0d84e3ff9e9372184935c09e1664dde934e029194b33be 9ab6321f6f1161ef77b20fe8e4aca38a8bad5a8b4c3b9366c6a20c8648514205 8a2d6d557e58aacaf878e348829d82fe976959e2cde18e6436eeaab098093740
+server 015f2ca6a06b42667be3da1f39640eb40eef2445
+block stems
+text juna junan junaa junassa junasta junaan junalla junalta junat
+text junien junia junissa junista juniin junilla
+query juna
+language fi

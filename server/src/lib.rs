@@ -230,6 +230,7 @@ impl Server {
                 pii_policy::NamedPolicies::from_files(&serve.pii_policies, &resolver)?,
                 resolver.shared(),
             )
+            .with_exchange_rates(serve.exchange_rates)
             .with_vocabulary(store.clone())
             .with_concept_schemes(concept_schemes::ConceptSchemes::from_specs(serve.concept_schemes)?);
         let state = Arc::new(state);

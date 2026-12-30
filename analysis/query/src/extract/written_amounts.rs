@@ -20,10 +20,10 @@ mod filters;
 use turbo_analysis::Span;
 use turbo_grammar::engine::paragraph_break_in;
 
-pub(super) use self::currency::drop_cut_priced_ranges;
+pub(super) use self::currency::{drop_cut_priced_ranges, starts_proper_fraction};
 pub(crate) use self::currency::{
     ends_in_priced_fraction, follows_bare_priced_fraction, follows_priced_amount, is_currency_adjacent, is_price_sign,
-    min_after_price,
+    min_after_price, number_start,
 };
 use self::filters::is_unit_start;
 pub(super) use self::filters::{
@@ -107,7 +107,7 @@ fn halves_of_a_slash_fraction() {
 }
 
 /// `¼`, `½`, `¾` and `⅐` to `⅞`.
-pub(super) fn is_vulgar(c: char) -> bool {
+pub(crate) fn is_vulgar(c: char) -> bool {
     matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}')
 }
 
@@ -215,7 +215,11 @@ pub(super) fn amount_ending_at(src: &str, toks: &[Span], unit: usize, end: usize
                 halves: bare_halves(word(p)),
             });
         }
-        let Some(numerator) = p.checked_sub(1).filter(|&n| is_whole(word(n)) && gap(n, p) == "/") else {
+        // A time window can start on the ASCII denominator of "５/6 hours".
+        // Include the numerator when deciding whether that window cuts a fraction.
+        let Some(numerator) =
+            p.checked_sub(1).filter(|&n| gap(n, p) == "/" && word(n).chars().all(crate::grammar_step::digit))
+        else {
             return Some(plain);
         };
         let whole = whole_before(numerator).filter(|&w| !priced(w));

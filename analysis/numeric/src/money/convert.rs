@@ -126,6 +126,11 @@ impl<R: FxRates + Send + Sync + 'static> Annotator for MoneyConverter<R> {
     fn config_hash(&self) -> u64 {
         config_hash(self.target, Some(self.as_of), self.minor_unit_rounding)
     }
+
+    // The published configuration key predates rate snapshots and omits them.
+    fn is_cacheable(&self) -> bool {
+        false
+    }
 }
 
 /// Reads `turbo:money` and `turbo:document-date` and writes, under
@@ -198,5 +203,10 @@ impl<R: FxRates + Send + Sync + 'static> Annotator for DatedMoneyConverter<R> {
     /// FNV-1a over the target code and rounding flag, with no date.
     fn config_hash(&self) -> u64 {
         config_hash(self.target, None, self.minor_unit_rounding)
+    }
+
+    // The published configuration key predates rate snapshots and omits them.
+    fn is_cacheable(&self) -> bool {
+        false
     }
 }

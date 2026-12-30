@@ -168,6 +168,8 @@ async fn each_named_profile_runs_from_single_request_and_produces_exact_listed_l
             query: None,
             pipestream_document: Vec::new(),
             concepts: None,
+            money_conversion: None,
+            money_currency: None,
         };
         let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
         let mut events = Vec::new();
@@ -239,6 +241,8 @@ fn profile_req(doc_id: &str, text: &str, profile: &str, model: &str, steps: Vec<
         query: None,
         pipestream_document: Vec::new(),
         concepts: None,
+        money_conversion: None,
+        money_currency: None,
     }
 }
 

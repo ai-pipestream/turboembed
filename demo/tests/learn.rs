@@ -46,20 +46,25 @@ async fn the_index_lists_the_lessons_in_summary_order() {
     let index = get(&d, "/learn/").await;
     assert_eq!((index.status, index.kind.as_str()), (200, HTML));
     let at = |what: &str| index.text.find(what).unwrap_or_else(|| panic!("{what}: {}", index.text));
-    // The parts and the lessons, in the order of manual/SUMMARY.md.
+    // The parts and the lessons, in the order of manual/SUMMARY.md. A
+    // lesson that is planned is listed and is no link.
     let summary = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../manual/SUMMARY.md")).unwrap();
     let mut last = 0;
-    let mut parts = 0;
+    let (mut parts, mut lessons) = (0, 0);
     for line in summary.lines().skip(1) {
-        let Some(part) = line.strip_prefix("# ") else { continue };
-        let here = at(&format!("<h2>{part}</h2>"));
-        assert!(here > last, "{part} is out of order");
-        (last, parts) = (here, parts + 1);
+        let entry = line.strip_prefix("- [").and_then(|l| l.strip_suffix(')')).and_then(|l| l.split_once("]("));
+        let shown = match (line.strip_prefix("# "), entry) {
+            (Some(part), _) => format!("<h2>{part}</h2>"),
+            (None, Some((title, ""))) => format!("<li class=\"planned\">{title} "),
+            (None, Some((title, file))) => format!("<a href=\"/learn/{}\">{title}</a>", file.trim_end_matches(".md")),
+            (None, None) => continue,
+        };
+        let here = at(&shown);
+        assert!(here > last, "{shown} is out of order");
+        last = here;
+        if entry.is_some() { lessons += 1 } else { parts += 1 }
     }
-    assert!(parts >= 2, "{summary}");
-    assert!(at("<a href=\"/learn/start/first-call\">Your first call</a>") < at("Views and offsets"));
-    // A lesson that is planned is listed and is no link.
-    assert!(index.text.contains("<li class=\"planned\">Views and offsets"), "{}", index.text);
+    assert!(parts >= 2 && lessons >= 2, "{summary}");
     // The way back to the workbench, and no script.
     assert!(index.text.contains("<a class=\"manual-workbench\" href=\"/\">Workbench</a>"));
     assert!(!index.text.contains("<script"), "{}", index.text);
@@ -75,16 +80,16 @@ async fn a_lesson_reads_with_no_script_run_and_no_server() {
     assert_eq!((lesson.status, lesson.kind.as_str()), (200, HTML));
     let text = &lesson.text;
     assert!(text.contains("<h1 id=\"your-first-call\">Your first call</h1>"), "{text}");
-    let exercise = text.find("id=\"compare-two-sentences\"").expect("browser exercise");
+    let exercise = text.find("<figure class=\"turbo-block\"").expect("browser exercise");
+    let scores = text.find("id=\"read-the-scores\"").expect("how to read the scores");
     let setup = text.find("id=\"start-a-local-workbench\"").expect("local setup");
     let rpc = text.find("grpcurl -plaintext").expect("optional command line example");
-    assert!(exercise < setup && setup < rpc);
+    assert!(exercise < scores && scores < setup && setup < rpc);
     assert!(text.contains("href=\"#start-a-local-workbench\""));
     assert!(text.contains("--workbench-listen 127.0.0.1:8080"));
     assert!(text.contains("data-need-kind=\"task\" data-need-name=\"embed\""), "what the lesson needs");
     // The live block is a figure that already says what it would run.
-    let block = text.find("<figure class=\"turbo-block\"").expect("the run block");
-    let block = &text[block..block + text[block..].find("</figure>").unwrap()];
+    let block = &text[exercise..exercise + text[exercise..].find("</figure>").unwrap()];
     assert!(block.contains("data-turbo-kind=\"run\"") && block.contains("data-turbo-name=\"embed\""), "{block}");
     assert!(block.contains("turbo-fallback") && block.contains("The cat sat on the mat."), "{block}");
     // All of that is in the page as served. The one script it names is

@@ -299,8 +299,13 @@ impl Entities {
 
     /// Whether entity `i` has a score and it is less than `least`. A score
     /// of 0 is what a recognizer without scores writes, so it is never less.
+    ///
+    /// A nationality word of the country-name step is never less either,
+    /// since its score is no doubt about a place. In a layer of that step's
+    /// own kinds ([`COUNTRY_NAMES`](crate::COUNTRY_NAMES)) the bound is for
+    /// the locations only.
     pub fn is_below(&self, i: usize, least: f64) -> bool {
-        self.score[i] > 0.0 && self.score[i] < least
+        self.score[i] > 0.0 && self.score[i] < least && crate::place_names::has_bound(self, i)
     }
 
     /// Concept IRI carried by entity `i`'s label, when present.
