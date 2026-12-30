@@ -49,7 +49,11 @@ pub(super) fn rejected_price(src: &str, span: Span, grammar: bool) -> bool {
                 && (before.ends_with(|c: char| c.is_whitespace() || c == '/')
                     || unit.eq_ignore_ascii_case("cent")
                     || unit.eq_ignore_ascii_case("cents"));
-            let ends = if complete { word_end(src, end) } else { boundary_after(src, end) };
+            let ends = if complete {
+                word_end(src, end)
+            } else {
+                boundary_after(src, end) || (right.is_empty() && src[end..].starts_with(unspaced_letter))
+            };
             return !boundary_before(src, start) || !ends;
         }
         // A plain sign can touch a date or unspaced text, but the
@@ -124,4 +128,33 @@ pub(super) fn ambiguous_measure(src: &str, span: Span, prices: &[super::QueryFil
                 && matches!(&p.kind, super::FilterKind::Money(m) if m.scale <= 0)
         })
         && written_amounts::starts_proper_fraction(measure)
+}
+
+/// In "$1 200 dollars" the cursor sees "200 dollars". Attach its
+/// currency word to the complete grouped price before ranking spans.
+pub(super) fn with_currency_word(
+    src: &str,
+    span: Span,
+    currency: turbo_analysis_layers::Currency,
+    candidates: &[(u8, super::QueryFilter)],
+) -> Option<Span> {
+    let raw = &src[span.range()];
+    if !raw.ends_with(crate::grammar_step::digit) || !raw.contains(super::is_price_sign) || !raw.contains(' ') {
+        return None;
+    }
+    candidates.iter().find_map(|(_, f)| {
+        let super::FilterKind::Money(other) = &f.kind else { return None };
+        if other.currency != currency
+            || other.per.is_some()
+            || !(span.start < f.span.start && f.span.start < span.end && span.end < f.span.end)
+        {
+            return None;
+        }
+        let group = &src[f.span.start as usize..span.end as usize];
+        let word = &src[span.end as usize..f.span.end as usize];
+        (src[..f.span.start as usize].ends_with(' ')
+            && crate::grammar_step::space_group(' ', group)
+            && word.trim_start().chars().all(char::is_alphabetic))
+        .then(|| Span::new(span.start, f.span.end))
+    })
 }

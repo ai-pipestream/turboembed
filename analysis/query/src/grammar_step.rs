@@ -13,7 +13,7 @@ use turbo_grammar::{GRAMMAR, GrammarAnnotator, QuantityWords};
 use crate::lang_model::normalize_language_code;
 
 mod prices;
-pub(crate) use prices::space_grouped_price;
+pub(crate) use prices::{before_measure, space_grouped_price};
 use prices::{separate_tails, with_folded_dollars};
 
 /// The unit grammars a profile can run, each with one parser pool shared
@@ -513,17 +513,23 @@ impl Annotator for QueryGrammarAnnotator {
 
     fn annotate(&self, (view, tokens): Refs<'_, Self>) -> Result<Self::Writes, Error> {
         let inner = &*GRAMMARS[self.grammar];
-        let full = crate::model::has_grammar_trigger(view.text(), tokens);
+        let separated = if self.grammar == ENGLISH { prices::separate_counts(view.text()) } else { None };
+        let full = separated.is_some() || crate::model::has_grammar_trigger(view.text(), tokens);
+        let text = separated.as_deref().unwrap_or(view.text());
         let (numbers, mut quantities, ordinals, mut money) = if full {
-            inner.annotate((view,))?
+            let (numbers, mut amounts, ordinals, mut prices) = inner.annotate((view,))?;
+            if separated.is_some() {
+                (amounts, prices) = inner.find_quantities_and_money(text, view.id())?;
+            }
+            (numbers, amounts, ordinals, prices)
         } else {
-            let quantities = inner.find_quantities(view.text(), view.id())?;
+            let quantities = inner.find_quantities(text, view.id())?;
             (Numbers::new(view.id()), quantities, Ordinals::new(view.id()), Money::new(view.id()))
         };
         money = separate_tails(inner, view.text(), money)?;
         // A quantity written with other decimal digits is read in the
         // query's ASCII twin and keeps its place in the query.
-        if let Some((twin, origin)) = ascii_digits(view.text()) {
+        if let Some((twin, origin)) = ascii_digits(text) {
             let (amounts, folded) = inner.find_quantities_and_money(&twin, view.id())?;
             quantities = at_origin(&amounts, &origin);
             if full && twin.contains('$') {

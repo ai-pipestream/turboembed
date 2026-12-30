@@ -55,22 +55,72 @@ fn group_tail(text: &str) -> Option<&str> {
     super::space_group(' ', text).then(|| after_number(text))
 }
 
+/// A measurement can end in a fractional count, including the upper
+/// bound of a range. Do not treat a calendar date as a fraction.
+fn after_part(tail: &str) -> &str {
+    let start = tail.trim_start();
+    if let Some(rest) = start.strip_prefix(crate::extract::is_vulgar) {
+        return rest.trim_start();
+    }
+    let num = start.trim_start_matches(digit);
+    if num.len() < start.len()
+        && let Some(den) = num.strip_prefix('/')
+    {
+        let rest = den.trim_start_matches(digit);
+        if rest.len() < den.len() && !rest.starts_with('/') {
+            return rest.trim_start();
+        }
+    }
+    if start.get(..3).is_some_and(|s| s.eq_ignore_ascii_case("and")) && start[3..].starts_with(char::is_whitespace) {
+        let mut part = start[3..].trim_start();
+        for _ in 0..3 {
+            let word = part.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+            if crate::lang_model::with_lowercase(word, |w| matches!(w, "half" | "quarter" | "quarters")) {
+                return part[word.len()..].trim_start();
+            }
+            if word.is_empty()
+                || !crate::lang_model::with_lowercase(word, |w| w == "a" || crate::extract::is_number_word(w))
+            {
+                break;
+            }
+            part = part[word.len()..].trim_start();
+        }
+    }
+    start
+}
+
 /// Require a count or a unit. The grammar's broader trigger word list
 /// also includes currency names and links such as "and" and "in".
 fn measurement_after(tail: &str) -> bool {
-    let start = tail.trim_start();
+    measurement_tail(tail, true)
+}
+
+fn measurement_tail(tail: &str, grouped: bool) -> bool {
+    let start = after_part(tail);
     let other = start.strip_prefix(turbo_unicode::props::dash).or_else(|| {
         start
             .get(..2)
-            .filter(|s| s.eq_ignore_ascii_case("to") && start[2..].starts_with(char::is_whitespace))
+            .filter(|s| {
+                (s.eq_ignore_ascii_case("to") || s.eq_ignore_ascii_case("or"))
+                    && start[2..].starts_with(char::is_whitespace)
+            })
             .map(|_| &start[2..])
     });
     let unit =
-        other.map(str::trim_start).filter(|s| s.starts_with(digit)).map_or(start, |s| after_number(s).trim_start());
+        other.map(str::trim_start).filter(|s| s.starts_with(digit)).map_or(start, |s| after_part(after_number(s)));
+    let unit = unit.strip_prefix('+').map_or(unit, str::trim_start);
     let word =
         unit.split(|c: char| !c.is_alphabetic() || crate::extract::unspaced_letter(c)).next().unwrap_or_default();
+    // A separate fractional duration in "EUR 12 500 1/2 hours"
+    // follows the complete grouped price, as in the time reader.
+    if grouped
+        && start.len() < tail.trim_start().len()
+        && crate::lang_model::with_lowercase(word, crate::extract::is_unit)
+    {
+        return false;
+    }
     !turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - unit.len()])
-        && (unit.starts_with(['%', '％', '°'])
+        && (unit.starts_with(['%', '％', '‰', '°'])
             || !word.is_empty()
                 && crate::lang_model::with_lowercase(word, |w| {
                     matches!(
@@ -102,6 +152,65 @@ fn measurement_after(tail: &str) -> bool {
                             | "percent"
                     ) || turbo_grammar::lang::english_measure(w)
                 }))
+}
+
+/// A separate unit in "hotels 20 € 3 hours" gives the sign a
+/// preceding price. A date, clock or identifier can own that number.
+pub(crate) fn before_measure(text: &str, end: usize) -> bool {
+    let left = &text[..end];
+    let from = crate::extract::number_start(left, end);
+    let before = &left[..from];
+    if turbo_grammar::lang::price_position(before) {
+        return true;
+    }
+    let word = before.trim_end().trim_end_matches(':').split_whitespace().next_back().unwrap_or_default();
+    if count_before(before)
+        || crate::lang_model::is_en_time_trigger(word)
+        || ["on", "in", "at", "from", "to"].iter().any(|w| word.eq_ignore_ascii_case(w))
+        || before.ends_with(['/', ':', '-'])
+        || left[from..].parse::<u16>().is_ok_and(|n| (1000..3000).contains(&n))
+    {
+        return false;
+    }
+    let Some(rest) = text[end..].trim_start().strip_prefix(crate::extract::is_price_sign) else { return false };
+    let number = rest.trim_start();
+    number.len() < rest.len() && number.starts_with(digit) && measurement_tail(after_number(number), false)
+}
+
+/// Prevent the lexer from grouping a price with the next measurement
+/// or using one trailing sign twice. Replace only the separating ASCII
+/// space, keeping all offsets in the original query.
+pub(super) fn separate_counts(text: &str) -> Option<String> {
+    use crate::extract::is_price_sign;
+    let mut separated = None;
+    for (at, _) in text.match_indices(' ') {
+        let left = &text[..at];
+        let right = &text[at + 1..];
+        if !right.starts_with(digit) {
+            continue;
+        }
+        let measure = left.ends_with(digit) && group_tail(right).is_some_and(measurement_after) && {
+            let mark = left[..crate::extract::number_start(left, at)].trim_end();
+            mark.ends_with(is_price_sign)
+                || mark.split_whitespace().next_back().is_some_and(turbo_grammar::lang::english_currency_prefix)
+        };
+        let prices = left.strip_suffix(is_price_sign).is_some_and(|s| {
+            let amount = s.trim_end();
+            if !amount.ends_with(digit) || turbo_grammar::engine::paragraph_break_in(&s[amount.len()..]) {
+                return false;
+            }
+            let mut rest = after_number(right);
+            while let Some(next) = rest.strip_prefix(' ').and_then(group_tail) {
+                rest = next;
+            }
+            rest.trim_start().starts_with(is_price_sign)
+                || (measurement_tail(after_number(right), false) && before_measure(text, amount.len()))
+        });
+        if measure || prices {
+            separated.get_or_insert_with(|| text.to_owned()).replace_range(at..at + 1, ";");
+        }
+    }
+    separated
 }
 
 /// Match a spaced sign followed by a slash pair even when the

@@ -1,0 +1,102 @@
+//! A query price must leave a neighboring amount to its own reader.
+use turbo_query::{Date, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, StructuredFilterPayload};
+
+#[test]
+fn adding_a_price_preserves_the_standalone_measurement() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    // A shared unit or an unsupported comparison can leave part of the
+    // count free. Never use it to multiply the preceding price by 1000.
+    for count in [
+        "500 1/2 kg",
+        "500½ kg",
+        "500 ½ kg",
+        "500 and a half kg",
+        "500 or 600 kg",
+        "500+ kg",
+        "500-600½ kg",
+        "500‰",
+        "500 to 600 kg",
+    ] {
+        for suffix in ["", " at 3pm", " or 1 200 USD"] {
+            let rest = format!("{count}{suffix}");
+            let text = format!("€40 {rest}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let base = query.analyze(&rest).unwrap();
+            let other = profile.analyze(&rest).unwrap();
+            assert_eq!(plan.filters[0].surface, "€40", "{text}");
+            assert_eq!(plain.filters[0].surface, "€40", "{text}");
+            assert_eq!(plan.filters[0].payload, query.analyze("€40").unwrap().filters[0].payload);
+            assert_eq!(plain.filters[0].kind, profile.analyze("€40").unwrap().filters[0].kind);
+            assert_eq!(plan.free_text, base.free_text, "{text}");
+            assert_eq!(plain.free_text, other.free_text, "{text}");
+            assert_eq!(
+                plan.filters[1..].iter().map(|f| &f.payload).collect::<Vec<_>>(),
+                base.filters.iter().map(|f| &f.payload).collect::<Vec<_>>(),
+                "{text}"
+            );
+            assert_eq!(
+                plain.filters[1..].iter().map(|f| &f.kind).collect::<Vec<_>>(),
+                other.filters.iter().map(|f| &f.kind).collect::<Vec<_>>(),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_duration_after_a_detached_sign_leaves_the_price_with_its_subject() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for subject in ["hotels", "rent", "price:"] {
+        for duration in ["3 hours", "3 1/2 hours", "500½ hours", "500 kg"] {
+            let text = format!("{subject} 20 € {duration}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            assert_eq!(plan.filters.len(), 2, "{text}");
+            assert_eq!(plain.filters.len(), 2, "{text}");
+            assert_eq!(plan.filters[0].surface, "20 €");
+            assert_eq!(plain.filters[0].surface, "20 €");
+            assert_eq!(plan.filters[1].payload, query.analyze(duration).unwrap().filters[0].payload, "{text}");
+            assert_eq!(plain.filters[1].kind, profile.analyze(duration).unwrap().filters[0].kind, "{text}");
+            assert_eq!(plan.free_text, subject.trim_end_matches(':'));
+            assert_eq!(plain.free_text, plan.free_text);
+        }
+    }
+}
+
+#[test]
+fn each_grouped_price_uses_its_own_currency_sign() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    type Prices<'a> = &'a [(&'a str, &'a str, f64)];
+    for (text, prices, free) in [
+        ("iphone 15 999$会议", &[("999$", "USD", 999.0)] as Prices<'_>, "iphone 15 会 议"),
+        ("$1 200 dollars", &[("$1 200 dollars", "USD", 1200.0)], ""),
+        ("€1 200 euros", &[("€1 200 euros", "EUR", 1200.0)], ""),
+        ("1 200€ 3 400€", &[("1 200€", "EUR", 1200.0), ("3 400€", "EUR", 3400.0)], ""),
+        ("1 200$ 3 400€", &[("1 200$", "USD", 1200.0), ("3 400€", "EUR", 3400.0)], ""),
+        ("20€ 40€", &[("20€", "EUR", 20.0), ("40€", "EUR", 40.0)], ""),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        assert_eq!(plan.filters.len(), prices.len(), "{text}");
+        assert_eq!(plain.filters.len(), prices.len(), "{text}");
+        for (i, &(surface, currency, amount)) in prices.iter().enumerate() {
+            let f = &plan.filters[i];
+            let StructuredFilterPayload::Money { raw, amount_f64, .. } = &f.payload else { panic!("{text}") };
+            assert_eq!(
+                (&text[f.value_span.range()], raw.currency.as_str(), *amount_f64),
+                (surface, currency, amount),
+                "{text}"
+            );
+            assert_eq!(plain.filters[i].surface, surface);
+            assert_eq!(plain.filters[i].kind, FilterKind::Money(raw.clone()));
+        }
+        assert_eq!(plan.free_text, free);
+        assert_eq!(plain.free_text, free);
+    }
+}

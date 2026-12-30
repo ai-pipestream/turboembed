@@ -233,6 +233,13 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
                     continue;
                 }
                 let m = money.get(ix);
+                let (span, surface) = if key.name == GRAMMAR_MONEY.name
+                    && let Some(full) = currency::with_currency_word(doc.source(), span, m.currency, &candidates)
+                {
+                    (full, doc.source()[full.range()].to_owned())
+                } else {
+                    (span, surface)
+                };
                 let decimal_text = money.amount(ix).to_plain_string();
                 candidates.push((
                     priority,
