@@ -17,7 +17,7 @@ from . import onnx_to_openvino_ir as ir
 from .deberta_probe import read_export
 from .deberta_rows import differences, digest, validate_ports, within_cpu_limits
 
-# The encoders and the frame lengths whose exports have been run on the device: hidden units, heads, layers.
+# The sealed encoders (hidden units, heads, layers) and their frame lengths. What each does on the device is in docs/npu.md.
 ENCODERS = {
     "urchade/gliner_small-v2.1": (768, 12, 6),
     "fastino/gliner2-base-v1": (768, 12, 12),

@@ -963,26 +963,51 @@ limits, on the sealed export and on the marked one.
 
 #### Other encoders and 512 tokens
 
-The same steps export GLiNER2 base v1 and frames of 512 tokens. A third
-session on that machine ran the sealed cases of both, batch 1, with the
-timing of the tables above. GLiNER2 has twelve layers and ran without
-the calibration step. The 512-token export of GLiNER small v2.1 was
-calibrated on the frames of 256.
+The same steps export GLiNER2 base v1, GLiREL large v0 and frames of 512
+tokens. A third session on that machine ran their sealed cases, batch 1,
+with the timing of the tables above. All three exports have the
+calibration step, on the frames of 256 tokens that GLiNER small uses.
 
 | Export | Where | p50 ms | p95 ms | Cases inside the limits | Worst row | Lowest cosine |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| GLiNER2 base, 256 | CPU, F32, OpenVINO | 88.4 | 90.7 | 10 of 10 | | |
-| GLiNER2 base, 256 | NPU, plugin's compiler | 67.7 | 69.2 | 10 of 10 | 0.01428 | 0.99999916 |
-| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 76.6 | 77.7 | 10 of 10 | | |
-| GLiNER small, 512 | CPU, F32, OpenVINO | 105.1 | 108.6 | 10 of 10 | | |
-| GLiNER small, 512 | NPU, plugin's compiler | 100.1 | 102.0 | 10 of 10 | 0.0239 | 0.99999822 |
+| GLiNER2 base, 256 | CPU, F32, OpenVINO | 88.4 | 90.7 | 10 of 10 | 0.00778 | 0.99999995 |
+| GLiNER2 base, 256 | NPU, plugin's compiler | 67.9 | 70.7 | 10 of 10 | 0.01404 | 0.99999917 |
+| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 77.1 | 78.5 | 10 of 10 | | |
+| GLiNER small, 512 | CPU, F32, OpenVINO | 105.1 | 108.6 | 10 of 10 | 0.00782 | 0.99999995 |
+| GLiNER small, 512 | NPU, plugin's compiler | 100.1 | 102.0 | 10 of 10 | 0.02386 | 0.99999822 |
 | GLiNER small, 512 | NPU, the library with the driver's compiler | 112.5 | 114.3 | 10 of 10 | | |
+| GLiREL large, 256 | CPU, F32, OpenVINO | 289.6 | 296.9 | 5 of 5 | 0.00665 | 0.99999997 |
+| GLiREL large, 256 | NPU, plugin's compiler | 193.8 | 195.2 | **4 of 5** | 0.07541 | 0.99997589 |
+| GLiREL large, 256 | NPU, the library with the driver's compiler | 220.4 | 224.6 | **4 of 5** | 0.07541 | 0.99997589 |
 
-GLiNER2 gains as much as GLiNER small does. A frame of 512 tokens gains
-nothing: attention costs four times as much as at 256, so one frame of
-512 takes the NPU longer than two of 256, which take about 70 ms. Its
-worst row is also close to the limit. Neither export has been run on
-texts other than its sealed cases.
+GLiNER2 gains what GLiNER small does. Without the calibration step it
+also keeps all ten cases (worst row 0.01428, 67.7 ms). A frame of 512
+tokens gains nothing: attention costs four times what it does at 256, so
+one frame of 512 takes the NPU longer than two of 256, which take about
+70 ms. Its worst row is also close to the limit.
+
+**GLiREL is faster on the NPU and outside the limits.** Its one text
+that fills the frame has a row at 0.0754. `deberta_stream` refuses to
+write the export for that reason, and the row was measured on a copy
+written without that check. The cause is the model and not one layer.
+Followed through the layers, the error of that row grows about a
+hundredfold between layers 9 and 16, while the median row's stays level.
+Rounding only the query projections to F16 already puts it outside, and
+so does rounding only the keys or only the scores. The emulation shows
+how often this happens, on the 72 calibration frames (10,525 rows), each
+export against itself in F32:
+
+| Export | Median row | 99% of rows below | Worst row | Rows outside | Frames outside |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GLiNER2 base, no calibration | 0.0037 | 0.0156 | 0.0312 | 1 | 1 |
+| GLiREL large, no calibration | 0.0044 | 0.0156 | 0.1953 | 9 | 8 |
+| GLiREL large, calibrated | 0.0039 | 0.0156 | 0.2109 | 9 | 7 |
+
+So the typical GLiREL row is as good as GLiNER2's, about one row in a
+thousand is outside, and the calibration does not change that, even on
+the frames it was fitted to. One frame in ten would miss the limits,
+whatever the sealed cases say. What such a row does to the relations
+GLiREL returns has not been measured.
 
 #### The library and the driver's compiler
 
