@@ -171,15 +171,16 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let Some(after) = same_paragraph(tail) else { return false };
     let word = after.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     if word.eq_ignore_ascii_case("daily") {
-        return matches!(number, "365" | "366") && planner_before(left) && !financial_noun(&after[word.len()..], false);
+        return matches!(number, "365" | "366") && planner_before(left) && !financial_noun(&after[word.len()..]);
     }
     if !word.eq_ignore_ascii_case("in") || !after[word.len()..].starts_with(char::is_whitespace) {
         return false;
     }
     let Some(rest) = same_paragraph(&after[word.len()..]) else { return false };
     let noun = rest.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    let detail = &rest[noun.len()..];
     (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory"))
-        && !financial_noun(&rest[noun.len()..], true)
+        && (store_policy(left, detail) || !financial_noun(detail))
 }
 
 /// Read the next word within a compound, without crossing punctuation
@@ -192,53 +193,66 @@ fn next_word(tail: &str) -> (&str, &str) {
     (word, &after[word.len()..])
 }
 
-/// In a listing, "financing available" describes the offer, while
-/// "inventory financing costs" names an expense. Check the predicate
-/// before accepting a financial noun, even after a plural like "fees".
+/// Only read a store policy at the start of the availability note.
+/// "Shipping costs included" describes delivery. In "management costs
+/// included" the same ending qualifies a financial amount. Never restart
+/// a policy match in the middle of the latter phrase.
 #[rustfmt::skip]
-fn store_policy(word: &str, rest: &str) -> bool {
-    let (next, tail) = next_word(rest);
-    crate::lang_model::with_lowercase(word, |w| match w {
-        "free" | "no" | "easy" | "pay" | "best" | "hassle" | "accepted" | "available" => true,
-        "final" if next.eq_ignore_ascii_case("sale") => true,
-        "pickup" | "shipping" | "delivery" | "payment" | "financing" if next.eq_ignore_ascii_case("options") => true,
-        "sale" if next.eq_ignore_ascii_case("ends") || next.eq_ignore_ascii_case("starts") => true,
-        "cash" | "credit" | "payment" | "card" if crate::lang_model::with_lowercase(next,
-            |n| matches!(n, "or" | "and" | "on" | "upon" | "at" | "preferred")) => true,
-        "reserve" if crate::lang_model::with_lowercase(next, |n| matches!(n, "now" | "today" | "yours" | "online")) => true,
-        "price" if next.eq_ignore_ascii_case("includes") || next.eq_ignore_ascii_case("excludes") => true,
-        "returns" if next.eq_ignore_ascii_case("within") => true,
-        _ => {
-            let predicate = if crate::lang_model::with_lowercase(next, |n| matches!(n, "is" | "are" | "not")) {
-                next_word(tail).0
-            } else { next };
-            crate::lang_model::with_lowercase(predicate, |n| matches!(n, "only" | "accepted" | "available"
-                | "included" | "excluded" | "offered" | "welcome" | "allowed" | "required" | "waived" | "apply" | "applies" | "extra" | "optional"))
+fn store_policy(left: &str, mut tail: &str) -> bool {
+    // A listing can say "cable under $10 100 in stock shipping costs
+    // included". Without an item, "€12 500 in inventory shipping costs
+    // included" still names an expense. A qualifier alone cannot split it.
+    let mut expense = false;
+    loop {
+        let (word, rest) = next_word(tail);
+        let (next, _) = next_word(rest);
+        let decision = crate::lang_model::with_lowercase(word, |w| match w {
+            "free" | "no" | "easy" | "pay" | "best" | "hassle" | "accepted" => Some(true),
+            "final" if next.eq_ignore_ascii_case("sale") => Some(true),
+            "pickup" | "shipping" | "delivery" | "payment" | "finance" | "financing"
+                if next.eq_ignore_ascii_case("options") => Some(true),
+            "sale" if next.eq_ignore_ascii_case("ends") || next.eq_ignore_ascii_case("starts") => Some(true),
+            "cash" | "credit" | "payment" | "card" if crate::lang_model::with_lowercase(next,
+                |n| matches!(n, "or" | "and" | "on" | "upon" | "at" | "preferred")) => Some(true),
+            "reserve" if crate::lang_model::with_lowercase(next,
+                |n| matches!(n, "now" | "today" | "yours" | "online")) => Some(true),
+            "price" if next.eq_ignore_ascii_case("includes") || next.eq_ignore_ascii_case("excludes") => Some(true),
+            "returns" if next.eq_ignore_ascii_case("within") => Some(true),
+            // Read modifiers only as part of a policy, e.g. "shipping
+            // fees are included" or "store credit cards accepted".
+            "shipping" | "delivery" | "pickup" | "store" | "credit" | "debit" | "card" | "cards" | "cash"
+            | "returns" | "return" | "refund" | "refunds" | "tax" | "taxes" | "vat"
+            | "is" | "are" | "not" | "fast" | "express" | "standard" | "local" | "online" | "same" | "day"
+            | "all" | "major" | "most" | "also" | "now" => None,
+            "sales" if next.eq_ignore_ascii_case("tax") || next.eq_ignore_ascii_case("taxes") => None,
+            "sales" | "price" | "payment" | "payments" | "financing" | "fee" | "fees" | "charge" | "charges"
+            | "cost" | "costs" => {
+                expense = true;
+                None
+            }
+            "included" | "excluded" | "only" | "offered" | "optional" | "available" => {
+                Some(!expense || price_subject_before(left).is_some())
+            }
+            "welcome" | "allowed" | "required" | "waived" | "apply" | "applies" | "extra" => Some(true),
+            _ => Some(false),
+        });
+        if let Some(result) = decision {
+            return result;
         }
-    })
+        tail = rest;
+    }
 }
 
 /// An availability note can end with a place or shipping details.
 /// Look for a financial phrase within the same clause, e.g. inventory
 /// carrying costs, stock dividends or daily loan payments.
 #[rustfmt::skip]
-fn financial_noun(phrase: &str, stock: bool) -> bool {
-    let mut tail = phrase;
+fn financial_noun(mut tail: &str) -> bool {
     let mut financial = false;
     loop {
         let (word, rest) = next_word(tail);
         if word.is_empty() {
             break;
-        }
-        // A qualifier on an asset or a loss describes that amount,
-        // even when it uses the same verb as a shop policy.
-        if stock && tail.len() == phrase.len() && crate::lang_model::with_lowercase(word, |w| matches!(w,
-            "option" | "options" | "bond" | "bonds" | "shares" | "dividend" | "dividends" | "holdings"
-            | "equities" | "securities" | "liabilities" | "loss" | "losses" | "gains" | "profits")) {
-            return true;
-        }
-        if stock && store_policy(word, rest) {
-            return false;
         }
         let money = crate::lang_model::with_lowercase(word, |w| {
             matches!(w, "cash" | "taxes" | "losses" | "loss" | "equities" | "securities" | "penalties"
@@ -300,26 +314,29 @@ fn price_subject(word: &str) -> bool {
 
 /// Look through the currency marker and the optional price comparison,
 /// stopping at the nearest noun in this paragraph.
-fn planner_before(left: &str) -> bool {
+fn price_subject_before(left: &str) -> Option<&str> {
     let prefix = left.trim_end_matches(super::digit);
-    let Some((before, mark)) = super::previous_word(prefix) else { return false };
+    let (before, mark) = super::previous_word(prefix)?;
     let mut head = if super::iso_code(mark) || mark.contains(crate::extract::is_price_sign) { before } else { prefix };
     while let Some((rest, word)) = super::previous_word(head) {
-        if crate::lang_model::with_lowercase(word, |w| {
-            matches!(w, "planner" | "planners" | "calendar" | "calendars" | "diary" | "diaries")
-        }) {
-            return true;
-        }
         if !turbo_grammar::lang::price_position(head)
             && !["at", "more", "less", "no", "up", "to", "for", "with", "from", "of", "around", "about"]
                 .iter()
                 .any(|w| word.eq_ignore_ascii_case(w))
         {
-            break;
+            return Some(word);
         }
         head = rest;
     }
-    false
+    None
+}
+
+fn planner_before(left: &str) -> bool {
+    price_subject_before(left).is_some_and(|word| {
+        crate::lang_model::with_lowercase(word, |w| {
+            matches!(w, "planner" | "planners" | "calendar" | "calendars" | "diary" | "diaries")
+        })
+    })
 }
 
 /// The price grammar can already attach a sign to the number on

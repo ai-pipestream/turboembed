@@ -476,6 +476,9 @@ fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
         "financing options available",
         "delivery options available",
         "payment options",
+        "shipping costs included",
+        "shipping costs are extra",
+        "major credit cards accepted",
     ] {
         let text = format!("usb cable under $10 100 in stock {detail}");
         let control = format!("usb cable under $10 100 units in stock {detail}");
@@ -517,6 +520,19 @@ fn store_policies_do_not_turn_the_stock_count_into_part_of_the_price() {
         "inventory financing costs",
         "stock options available",
         "inventory losses included",
+        "stock market losses included",
+        "inventory valuation losses included",
+        "inventory write-offs included",
+        "inventory management costs included",
+        "inventory adjustments included",
+        "stock grants available",
+        "stock index funds available",
+        "stock trading fees included",
+        "inventory holding costs included",
+        "stock market gains available",
+        "inventory financing costs included",
+        "inventory shipping costs included",
+        "stock sales included",
     ] {
         for tail in ["", " at 3pm"] {
             let text = format!("€12 500 in {subject}{tail}");
