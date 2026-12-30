@@ -251,9 +251,10 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>, joined: bool) -> Op
     // In "$5 3-5pm", "$5 7.4.2026" and "$5 3½ kg" the next
     // number continues past the apparent end of the clause.
     if let Some(a) = ctx.after() {
-        let continues =
-            ctx.punct(a).is_some_and(|c| matches!(c, '.' | '/' | ':' | '~') || turbo_unicode::props::dash(c))
+        let continues = ctx.punct(a).is_some_and(|c| matches!(c, '.' | '/' | ':' | '~') || turbo_unicode::props::dash(c))
                 && ctx.joins_previous(a + 1)
+                // The period in "15 dollars 50. 3 seats left" ends a sentence.
+                && (!ctx.is_punct(a, '.') || ctx.lexeme(a + 1).glued)
                 && ctx.lexeme(a + 1).kind == Kind::Numeral;
         let fraction = ENGLISH.lexicon().lookup(ctx.raw(a)).iter().any(|e| e.dim == crate::lang::en::VULGAR);
         let half = ctx.word(a) == "and" && ctx.joins_previous(a + 1) && {

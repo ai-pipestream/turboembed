@@ -35,8 +35,16 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
     }
     // Cut off only a separate final word. A price inside a code
     // ($A40_1 or $40k_1) must still fail the boundary check.
-    if !turbo_numeric::scan::boundary_after(text, span.end as usize) {
+    if !crate::extract::word_end(text, span.end as usize) {
         let before = raw.trim_end_matches(char::is_alphabetic);
+        let unit = &raw[before.len()..];
+        if unit.eq_ignore_ascii_case("cents") || unit.eq_ignore_ascii_case("cent") {
+            let count = before.trim_end();
+            let price = count.trim_end_matches(digit);
+            if price.len() < count.len() && price.ends_with(char::is_whitespace) {
+                return Some(price.trim_end());
+            }
+        }
         if before.len() < raw.len() && before.ends_with(|c: char| c.is_whitespace() || c == '/') {
             return Some(before.trim_end_matches(['/', ' ']));
         }

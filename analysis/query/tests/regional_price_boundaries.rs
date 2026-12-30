@@ -156,6 +156,10 @@ fn plain_dollars_keep_the_unit_cents_and_sign_next_to_other_text() {
         ("售价$40 per hour", "$40 per hour", 40.0, Some("h"), 1),
         ("7$40 and 50 cents", "$40 and 50 cents", 40.5, None, 1),
         ("_$40 and a quarter", "$40 and a quarter", 40.25, None, 1),
+        ("minus $40 per hour①", "minus $40 per hour", -40.0, Some("h"), 1),
+        ("minus $A40 a day²", "minus $A40 a day", -40.0, Some("d"), 1),
+        ("minus $40 and 50 cents①", "minus $40 and 50 cents", -40.5, None, 1),
+        ("minus $A40 and 50cents①", "minus $A40 and 50cents", -40.5, None, 1),
         ("minus $40²", "minus $40", -40.0, None, 1),
         ("minus $40₂", "minus $40", -40.0, None, 1),
         ("minus $40①", "minus $40", -40.0, None, 1),
@@ -210,6 +214,10 @@ fn an_identifier_after_the_price_cannot_flip_its_sign_or_add_a_duration() {
             check_price(&format!("{price}{tail}"), price, amount, free);
         }
     }
+    check_price("minus $40 and 50cents_1", "minus $40", -40.0, "50cents_1");
+    check_price("minus $A40 50cents_1", "minus $A40", -40.0, "50cents_1");
+    check_price("minus $11’234 and 50 cents_1", "minus $11’234", -11234.0, "50 cents_1");
+    check_price("minus $１１，２３４ and 50 cents_1", "minus $１１，２３４", -11234.0, "50 cents_1");
     check_price("minus $40 and 50 cents_1", "minus $40", -40.0, "50 cents_1");
     check_price("minus $40 million_1", "minus $40", -40.0, "million_1");
     check_price("minus $40 and a quarter_1", "minus $40", -40.0, "quarter_1");
@@ -231,6 +239,9 @@ fn a_price_keeps_its_sign_and_leaves_the_whole_measurement_or_time() {
         ("$11’234", 11234.0, "6–8pm"),
         ("$11’234", 11234.0, "6~8pm"),
         ("$11’234", 11234.0, "3½ kg"),
+        ("minus $40", -40.0, "½ centimeter"),
+        ("minus $A40", -40.0, "1/2 kilometer"),
+        ("minus $11,234", -11234.0, "½ hour ago"),
         ("minus $A5", -5.0, "½ hour ago"),
         ("$A1'234", 1234.0, "1/2 hour"),
     ] {
@@ -256,4 +267,31 @@ fn a_price_keeps_its_sign_and_leaves_the_whole_measurement_or_time() {
     check_price("$A1'234 1/2 hr", "$A1'234", 1234.0, "1 2 hr");
     check_price("$１１，２３４ 3 cents", "$１１，２３４ 3 cents", 11234.03, "");
     check_price("$１１，２３４ 3/4 per hour", "$１１，２３４ 3/4 per hour", 11234.75, "");
+}
+
+#[test]
+fn sentence_punctuation_preserves_the_cents_and_the_next_clock() {
+    let date = turbo_query::Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for (price, value) in [("15 dollars and 50", 15.5), ("$5 and 25", 5.25), ("$A1 and 23", 1.23)] {
+        let text = format!("{price}. 3pm");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        let [money, clock] = &plan.filters[..] else { panic!("{text}") };
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &money.payload else { panic!("{text}") };
+        assert_eq!((money.surface.as_str(), *amount_f64), (price, value), "{text}");
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+        assert_eq!(clock.surface, "3pm", "{text}");
+        assert_eq!(plain.filters[1].surface, "3pm", "{text}");
+    }
+    for duration in ["a day", "3 weeks", "2 hours"] {
+        let text = format!("{duration}①");
+        assert_eq!(
+            query.analyze(&text).unwrap().filters[0].payload,
+            query.analyze(duration).unwrap().filters[0].payload
+        );
+        assert_eq!(profile.analyze(&text).unwrap().filters[0].kind, profile.analyze(duration).unwrap().filters[0].kind);
+    }
 }

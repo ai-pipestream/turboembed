@@ -332,7 +332,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 // an identifier, not a duration after a price.
                 if m.kind == TimeKind::Duration
                     && surface.ends_with(char::is_alphabetic)
-                    && !turbo_numeric::scan::boundary_after(doc.source(), span.end as usize)
+                    && !super::word_end(doc.source(), span.end as usize)
                 {
                     continue;
                 }
