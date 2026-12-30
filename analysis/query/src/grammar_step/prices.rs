@@ -135,6 +135,9 @@ fn price_context(word: &str) -> bool {
                     | "with" | "without" | "tax" | "taxes" | "vat" | "net" | "gross" | "cash" | "total"
                     | "budget" | "price" | "priced" | "cost" | "costs" | "paid" | "rent" | "just" | "only"
                     | "each" | "per" | "exactly" | "precisely" | "approximately" | "was" | "is" | "now"
+                    | "salary" | "fee" | "fees" | "deposit" | "worth" | "value" | "spent" | "spend" | "charge"
+                    | "charges" | "amount" | "payment" | "paying" | "sale" | "payable" | "discount" | "offer"
+                    | "apiece" | "negotiable" | "upfront" | "available" | "shipping" | "delivery"
                     | "precio" | "售价" | "im" | "vor")
         })
 }
@@ -195,6 +198,35 @@ pub(crate) fn before_measure(text: &str, end: usize) -> bool {
     number.len() < rest.len() && number.starts_with(digit) && measurement_tail(after_number(number), false)
 }
 
+fn currency_mark(text: &str) -> bool {
+    text.starts_with(crate::extract::is_price_sign)
+        || text.split(|c: char| !c.is_alphabetic()).next().is_some_and(iso_code)
+}
+
+/// The next price can open with a sign or a code, or close with one
+/// after any number of groups. Use the same boundary when separating
+/// the amounts and when deciding whether to keep the first one.
+fn next_price(tail: &str) -> bool {
+    let text = tail.trim_start();
+    if turbo_grammar::engine::paragraph_break_in(&tail[..tail.len() - text.len()]) {
+        return false;
+    }
+    if text.starts_with(digit) {
+        let mut rest = after_number(text);
+        while let Some(next) = rest.strip_prefix(' ').and_then(group_tail) {
+            rest = next;
+        }
+        return currency_mark(rest.trim_start());
+    }
+    if let Some((size, _)) = turbo_numeric::money::dollar_prefix(text) {
+        return text[size..].trim_start().starts_with(digit);
+    }
+    if let Some(rest) = text.strip_prefix(crate::extract::is_price_sign) {
+        return rest.trim_start().starts_with(digit);
+    }
+    text.get(..3).is_some_and(turbo_grammar::lang::english_currency_prefix) && text[3..].trim_start().starts_with(digit)
+}
+
 /// Prevent the lexer from grouping a price with the next measurement
 /// or using one trailing sign twice. Replace only the separating ASCII
 /// space, keeping all offsets in the original query.
@@ -213,17 +245,16 @@ pub(super) fn separate_counts(text: &str) -> Option<String> {
                 || reversed_dollar(text, mark)
                 || mark.split_whitespace().next_back().is_some_and(turbo_grammar::lang::english_currency_prefix)
         };
-        let prices = left.strip_suffix(is_price_sign).is_some_and(|s| {
+        let closing = left.strip_suffix(is_price_sign).or_else(|| {
+            let (before, code) = left.split_at_checked(left.len().checked_sub(3)?)?;
+            iso_code(code).then_some(before)
+        });
+        let prices = closing.is_some_and(|s| {
             let amount = s.trim_end();
             if !amount.ends_with(digit) || turbo_grammar::engine::paragraph_break_in(&s[amount.len()..]) {
                 return false;
             }
-            let mut rest = after_number(right);
-            while let Some(next) = rest.strip_prefix(' ').and_then(group_tail) {
-                rest = next;
-            }
-            rest.trim_start().starts_with(is_price_sign)
-                || (measurement_tail(after_number(right), false) && before_measure(text, amount.len()))
+            next_price(right) || (measurement_tail(after_number(right), false) && before_measure(text, amount.len()))
         });
         if measure || prices {
             separated.get_or_insert_with(|| text.to_owned()).replace_range(at..at + 1, ";");
@@ -387,31 +418,33 @@ fn suffix_price(text: &str, span: Span) -> Suffix {
         tail = next;
     }
     let mark = tail.trim_start();
-    if !mark.starts_with(crate::extract::is_price_sign)
-        && !mark.split(|c: char| !c.is_alphabetic()).next().is_some_and(iso_code)
-    {
+    if !currency_mark(mark) {
         return Suffix::Keep;
     }
     let mut words = head.split_whitespace().rev();
     let link = words.next().unwrap_or_default();
     let owner = words.next().unwrap_or_default();
-    if count_before(head)
-        || (link.eq_ignore_ascii_case("of") && owner.eq_ignore_ascii_case("pack"))
-        || (link.eq_ignore_ascii_case("for") && owner.eq_ignore_ascii_case("table"))
-    {
+    let counted = crate::lang_model::with_lowercase(owner, |name| {
+        let singular = name.strip_suffix('s').unwrap_or(name);
+        (link.eq_ignore_ascii_case("of")
+            && matches!(singular, "pack" | "set" | "group" | "box" | "case" | "bundle" | "lot" | "batch"))
+            || (link.eq_ignore_ascii_case("for") && matches!(singular, "table" | "room" | "booking" | "ticket"))
+    });
+    if count_before(head) || counted {
         return Suffix::Separate;
     }
     let word = head.trim_end().rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     // Repeated thousands groups or consecutive marked prices supply
     // their own evidence even without a comparison word.
     let next = text[span.end as usize..].trim_start();
-    let another_price = next.starts_with(digit)
-        && after_number(next)
-            .strip_prefix(' ')
-            .and_then(group_tail)
-            .is_some_and(|s| s.trim_start().starts_with(crate::extract::is_price_sign));
+    let another_price = next_price(next)
+        || next
+            .split_once(char::is_whitespace)
+            .is_some_and(|(link, price)| link.eq_ignore_ascii_case("or") && next_price(price));
     if word.is_empty()
         || repeated
+        || rest[..rest.len() - tail.len()].contains(['.', ','])
+        || mark.starts_with(char::is_alphabetic)
         || another_price
         || rest[1..].starts_with(|c| turbo_unicode::java::digit(c) == Some(0))
         || price_context(word)

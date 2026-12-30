@@ -177,6 +177,9 @@ fn an_unlisted_product_description_does_not_multiply_a_price() {
         ("xbox 360 199$", "199$", 199.0, "xbox 360"),
         ("iphone 15 999$", "999$", 999.0, "iphone 15"),
         ("pack of 12 300$", "300$", 300.0, "pack 12"),
+        ("packs of 12 300$", "300$", 300.0, "packs 12"),
+        ("set of 12 300$", "300$", 300.0, "set 12"),
+        ("group of 6 250€", "250€", 250.0, "group 6"),
         ("table for 6 250€", "250€", 250.0, "table 6"),
     ] {
         for suffix in ["", " at 3pm", " and €1 234"] {
@@ -273,10 +276,58 @@ fn calendar_and_price_qualifiers_keep_the_complete_group() {
     for head in ["paid", "rent", "for", "just", "only", "about", "around", "price of the", "售价", "precio", "vor"] {
         check(&format!("{head} 1 200€"), &[1200.0]);
     }
+    for head in ["salary", "fee", "deposit", "worth", "value", "I spent"] {
+        check(&format!("{head} 1 200$"), &[1200.0]);
+    }
+    for tail in ["apiece", "negotiable", "upfront", "available", "shipping included"] {
+        check(&format!("€12 500 {tail}"), &[12500.0]);
+    }
+    check("laptop 1 200 USD", &[1200.0]);
+    check("laptop 1 200.50$", &[1200.5]);
+    check("hotels 1 200€ or 3 400€", &[1200.0, 3400.0]);
     check("€12 500 im Dezember", &[12500.0]);
     check("house 1 200 000$", &[1200000.0]);
     check("house 1 200 000 USD", &[1200000.0]);
     check("1 200 EUR 3 400 EUR", &[1200.0, 3400.0]);
     check("1 200 USD 3 400 USD", &[1200.0, 3400.0]);
     check("hotels 1 200€ 3 400€ per night", &[1200.0, 3400.0]);
+}
+
+#[test]
+fn consecutive_prices_keep_their_own_signs_codes_and_groups() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for (head, first, code, amount) in [
+        ("hotels 1 200€", "1 200€", "EUR", 1200.0),
+        ("hotels 1 200 EUR", "1 200 EUR", "EUR", 1200.0),
+        ("hotels 1 200 USD", "1 200 USD", "USD", 1200.0),
+        ("table for 6 250€", "250€", "EUR", 250.0),
+        ("xbox 360 199$", "199$", "USD", 199.0),
+    ] {
+        for (second, currency, value) in [
+            ("3 400€", "EUR", 3400.0),
+            ("3400€", "EUR", 3400.0),
+            ("€3 400", "EUR", 3400.0),
+            ("3 400 EUR", "EUR", 3400.0),
+            ("3 400 USD", "USD", 3400.0),
+            ("3400 USD", "USD", 3400.0),
+            ("USD 3 400", "USD", 3400.0),
+            ("$A3 400", "AUD", 3400.0),
+            ("3 400 000 USD", "USD", 3400000.0),
+            ("3 400$", "USD", 3400.0),
+        ] {
+            for tail in ["", " at 3pm", " per night"] {
+                let text = format!("{head} {second}{tail}");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                for (i, expected) in [(first, code, amount), (second, currency, value)].into_iter().enumerate() {
+                    let f = &plan.filters[i];
+                    let StructuredFilterPayload::Money { raw, amount_f64, .. } = &f.payload else { panic!("{text}") };
+                    assert_eq!((&text[f.value_span.range()], raw.currency.as_str(), *amount_f64), expected, "{text}");
+                    assert_eq!(plain.filters[i].surface, expected.0, "{text}");
+                    assert_eq!(plain.filters[i].kind, FilterKind::Money(raw.clone()), "{text}");
+                }
+            }
+        }
+    }
 }
