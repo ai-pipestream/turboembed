@@ -76,11 +76,26 @@ fn closes_once<T: Send>(f: impl FnOnce() -> T + Send) -> Result<T, String> {
     })
 }
 
+/// The signals the kernel raises on a thread for its own fault, which stay
+/// with whoever handles them.
+const FAULTS: [i32; 6] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGFPE, libc::SIGILL, libc::SIGTRAP, libc::SIGSYS];
+
 /// From here on every close(2) of the calling thread waits for an answer
-/// from who reads the returned listener. The rest of the process is not
-/// touched.
+/// from who reads the returned listener, and the thread takes no signals:
+/// one whose handler does not repeat the call it interrupts (no
+/// SA_RESTART) would end that wait, and the close would not be answered.
+/// The rest of the process is not touched.
 fn hold_closes() -> Result<OwnedFd, String> {
     let failed = |what: &str| format!("{what}: {}", std::io::Error::last_os_error());
+    let rc = unsafe {
+        let mut signals: libc::sigset_t = std::mem::zeroed();
+        libc::sigfillset(&mut signals);
+        FAULTS.iter().for_each(|&signal| _ = libc::sigdelset(&mut signals, signal));
+        libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut())
+    };
+    if rc != 0 {
+        return Err(format!("pthread_sigmask: {}", std::io::Error::from_raw_os_error(rc)));
+    }
     let nr = std::mem::offset_of!(libc::seccomp_data, nr) as u32;
     let load = (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16;
     let equal = (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16;
@@ -118,8 +133,8 @@ fn held_closes(listener: &OwnedFd) -> Vec<i32> {
         let mut call: libc::seccomp_notif = unsafe { std::mem::zeroed() };
         if unsafe { libc::ioctl(listener.as_raw_fd(), libc::SECCOMP_IOCTL_NOTIF_RECV, &mut call) } != 0 {
             match std::io::Error::last_os_error().raw_os_error() {
-                // A signal here, or one there, after which the close is
-                // made again.
+                // A signal here, or a stop there, after which the kernel
+                // makes the close again.
                 Some(libc::EINTR | libc::ENOENT) => continue,
                 _ => return closed,
             }
@@ -128,11 +143,10 @@ fn held_closes(listener: &OwnedFd) -> Vec<i32> {
         if fd != DONE && !closed.contains(&fd) {
             closed.push(fd);
         }
-        // A close that a signal has interrupted takes no answer: it is
-        // made again too.
+        // Not sent where a stop has interrupted the close: it comes again.
         let mut answer = libc::seccomp_notif_resp { id: call.id, val: 0, error: 0, flags: 0 };
-        let sent = unsafe { libc::ioctl(listener.as_raw_fd(), libc::SECCOMP_IOCTL_NOTIF_SEND, &mut answer) };
-        if fd == DONE && sent == 0 {
+        unsafe { libc::ioctl(listener.as_raw_fd(), libc::SECCOMP_IOCTL_NOTIF_SEND, &mut answer) };
+        if fd == DONE {
             return closed;
         }
     }
@@ -229,5 +243,47 @@ mod tests {
         assert_eq!(open_on(&file), [mine]);
         assert_eq!(unsafe { libc::close(mine) }, 0);
         assert!(open_on(&file).is_empty());
+    }
+
+    /// What is closed at the end is each number once, in the order of the
+    /// first closes: one closed twice there would be the driver's fault
+    /// over again. The numbers are no files', and none is really closed.
+    #[test]
+    fn each_number_is_recorded_once() {
+        let (tx, rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            tx.send(hold_closes().unwrap()).unwrap();
+            [900_001, 900_002, 900_001, 900_003, 900_002, DONE].map(|fd| unsafe { libc::close(fd) })
+        });
+        assert_eq!(held_closes(&rx.recv().unwrap()), [900_001, 900_002, 900_003]);
+        assert_eq!(thread.join().unwrap(), [0; 6], "each close is told it succeeded");
+    }
+
+    /// A signal to the thread while its last close waits, with a handler
+    /// that does not repeat the call it interrupts, does not end that wait:
+    /// the caller waits for this close, and would do so for good.
+    #[test]
+    fn a_signal_does_not_end_a_held_close() {
+        extern "C" fn nothing(_: i32) {}
+        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+        action.sa_sigaction = nothing as *const () as usize;
+        assert_eq!(unsafe { libc::sigaction(libc::SIGUSR1, &action, std::ptr::null_mut()) }, 0);
+
+        let (tx, rx) = mpsc::channel();
+        let (closed, wait_closed) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            tx.send((hold_closes().unwrap(), unsafe { libc::gettid() })).unwrap();
+            closed.send(unsafe { libc::close(DONE) }).unwrap();
+        });
+        let (listener, tid) = rx.recv().unwrap();
+        // Readable once the close waits.
+        let mut poll = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        assert_eq!(unsafe { libc::poll(&mut poll, 1, 10_000) }, 1);
+        assert_eq!(unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), tid, libc::SIGUSR1) }, 0);
+        let ended = wait_closed.recv_timeout(std::time::Duration::from_millis(200));
+        assert_eq!(ended, Err(mpsc::RecvTimeoutError::Timeout), "the signal ended the close");
+        assert!(held_closes(&listener).is_empty());
+        assert_eq!(wait_closed.recv(), Ok(0));
+        thread.join().unwrap();
     }
 }

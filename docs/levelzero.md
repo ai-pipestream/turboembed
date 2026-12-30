@@ -171,7 +171,10 @@ until it is done and then made once per number
 process, so nothing is left for SYCL's call. Holding the calls takes
 seccomp's user notification (Linux 5.0). Where a sandbox refuses it, SYCL
 starts Sysman unguarded and the log warns of the fault: a host then runs
-its first session before it opens connections.
+its first session before it opens connections. A sandbox that ends a
+process or a thread on a call it does not list has to list `seccomp`, or
+answer it with an error: for systemd's `SystemCallFilter=`, add `seccomp`
+to the list or set `SystemCallErrorNumber=EPERM`.
 
 ### Kernel choices
 

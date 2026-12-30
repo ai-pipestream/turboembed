@@ -26,14 +26,17 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use common::*;
 use turbo::*;
 
-/// Closes of a number that was not open.
+/// Closes of a number that was not open, and closes that found the filter of
+/// levelzero/sysman.rs with no one to answer: those of a thread the driver
+/// left behind in it.
 static STRAY: AtomicU32 = AtomicU32::new(0);
 
 /// libc's close, counting the strays. A negative number is no file's.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn close(fd: c_int) -> c_int {
     let rc = unsafe { libc::syscall(libc::SYS_close, fd) } as c_int;
-    if rc != 0 && fd >= 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EBADF) {
+    let failed = if rc != 0 { std::io::Error::last_os_error().raw_os_error() } else { None };
+    if fd >= 0 && matches!(failed, Some(libc::EBADF | libc::ENOSYS)) {
         STRAY.fetch_add(1, Relaxed);
     }
     rc
@@ -64,5 +67,5 @@ fn the_first_model_closes_no_number_twice() {
     session.write_tokens(&tokens.batch(), None).unwrap();
     session.run().unwrap();
     drop((session, model));
-    assert_eq!(STRAY.load(Relaxed), 0, "closes of a number that was not open");
+    assert_eq!(STRAY.load(Relaxed), 0, "closes of a number that was not open, or that no one answered");
 }
