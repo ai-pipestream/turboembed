@@ -286,3 +286,83 @@ fn financial_terms_support_grouped_prices() {
         check(&format!("under €12 500 {tail}"), "€12 500", 12500.0);
     }
 }
+
+#[test]
+fn locations_and_descriptions_preserve_inventory_and_planner_counts() {
+    let date = turbo_query::Date::new(2026, 7, 14).unwrap();
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
+    for (text, amount, free) in [
+        ("usb cable under $10 100 in stock in Boston", 10.0, "usb cable 100 stock"),
+        ("usb cable under $10 100 in inventory in Boston", 10.0, "usb cable 100 inventory"),
+        ("usb cable under $10 100 in stock near me", 10.0, "usb cable 100 stock near"),
+        ("usb cable under $10 100 in stock right now", 10.0, "usb cable 100 stock"),
+        ("usb cable under $10 100 in stock free shipping", 10.0, "usb cable 100 stock free shipping"),
+        ("planner $18 365 daily journal entries", 18.0, "planner 365 journal entries"),
+        ("planner $18 365 daily calendar pages", 18.0, "planner 365 calendar pages"),
+        ("planner $18 365 daily dated pages", 18.0, "planner 365 dated pages"),
+        ("planner $18 365 daily writing prompts", 18.0, "planner 365 writing prompts"),
+        ("planner $18 365 daily cash payments", 18365.0, "planner cash payments"),
+        ("€12 500 in stock options", 12500.0, "stock options"),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let plain = profile.analyze(text).unwrap();
+        let StructuredFilterPayload::Money { raw, amount_f64, .. } = &plan.filters[0].payload else { panic!("{text}") };
+        assert_eq!(*amount_f64, amount, "{text}");
+        assert_eq!(plain.filters[0].kind, FilterKind::Money(raw.clone()), "{text}");
+        assert_eq!(plan.free_text, free, "{text}");
+        assert_eq!(plain.free_text, free, "{text}");
+        if text.ends_with("Boston") || text.ends_with("right now") {
+            assert_eq!(plan.filters.len(), 2, "{text}");
+            assert_eq!(plain.filters.len(), 2, "{text}");
+            assert!(text.ends_with(&plan.filters[1].surface), "{text}");
+            assert_eq!(
+                plain.filters[1].surface,
+                if text.ends_with("Boston") { "Boston" } else { "right now" },
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_adjacent_group_keeps_its_own_currency_or_duration() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for sep in [" ", "\u{a0}", "\u{202f}", "\u{2009}", ",", ""] {
+        for mark in ["€", " USD"] {
+            for (owner, link) in [("hotels", " "), ("prices", " and "), ("budgets", " or "), ("deposits", " to ")] {
+                let second = format!("3{sep}400{mark}");
+                let text = format!("{owner} 1 200€{link}{second} at 3pm");
+                let plan = query.analyze(&text).unwrap();
+                let plain = profile.analyze(&text).unwrap();
+                for (i, span) in ["1 200€", second.as_str(), "3pm"].into_iter().enumerate() {
+                    assert_eq!(plan.filters[i].surface, span, "{text}");
+                    assert_eq!(plain.filters[i].surface, span, "{text}");
+                }
+            }
+        }
+    }
+    for (unit, ms) in [("seconds", 1000_i64), ("minutes", 60000), ("hours", 3600000), ("days", 86400000)] {
+        let text = format!("project 800 $ 3 400 {unit}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.free_text, "project");
+        assert_eq!(plain.free_text, "project");
+        assert_eq!(plan.filters[0].surface, "800 $");
+        assert_eq!(plan.filters[1].surface, format!("3 400 {unit}"));
+        let StructuredFilterPayload::Temporal(time) = &plan.filters[1].payload else { panic!("{text}") };
+        assert_eq!(time.duration_ms, Some(3400 * ms), "{text}");
+        assert_eq!(plain.filters[1].surface, plan.filters[1].surface);
+    }
+    for price in ["1999$", "2000€", "2024$"] {
+        let text = format!("laptop {price} 3 400 g");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters[0].surface, price);
+        assert_eq!(plain.filters[0].surface, price);
+        assert_eq!(plan.filters[1].surface, "3 400 g");
+        assert_eq!(plain.filters[1].surface, "3 400 g");
+    }
+}

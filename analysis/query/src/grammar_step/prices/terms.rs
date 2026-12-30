@@ -171,7 +171,7 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let Some(after) = same_paragraph(tail) else { return false };
     let word = after.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     if word.eq_ignore_ascii_case("daily") {
-        return matches!(number, "365" | "366") && planner_before(left) && count_ends(&after[word.len()..], true);
+        return matches!(number, "365" | "366") && planner_before(left) && !financial_noun(&after[word.len()..]);
     }
     if !word.eq_ignore_ascii_case("in") || !after[word.len()..].starts_with(char::is_whitespace) {
         return false;
@@ -179,38 +179,29 @@ pub(super) fn inventory_count(left: &str, number: &str, tail: &str) -> bool {
     let Some(rest) = same_paragraph(&after[word.len()..]) else { return false };
     let noun = rest.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
     (noun.eq_ignore_ascii_case("stock") || noun.eq_ignore_ascii_case("inventory"))
-        && count_ends(&rest[noun.len()..], false)
+        && !financial_noun(&rest[noun.len()..])
 }
 
-/// In "in stock market" and "daily payments" the next noun changes
-/// what the number describes. Stop at punctuation or a new clause.
-fn count_ends(tail: &str, daily: bool) -> bool {
-    let Some(after) = same_paragraph(tail) else { return true };
+/// Keep the inventory or planner count through additional descriptions.
+/// A financial noun instead completes a phrase such as "stock market",
+/// "inventory valuations" or "daily cash payments".
+#[rustfmt::skip]
+fn financial_noun(tail: &str) -> bool {
+    let Some(after) = same_paragraph(tail) else { return false };
     let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    word.is_empty()
-        || crate::lang_model::with_lowercase(word, |w| {
-            case_boundary(w)
-                || crate::lang_model::is_en_time_trigger(w)
-                || if daily {
-                    matches!(
-                        w,
-                        "entries" | "pages" | "sheets" | "slots" | "logs" | "prompts" | "notes" | "views" | "spreads"
-                    )
-                } else {
-                    matches!(
-                        w,
-                        "now"
-                            | "currently"
-                            | "available"
-                            | "remaining"
-                            | "left"
-                            | "online"
-                            | "today"
-                            | "locally"
-                            | "ready"
-                    )
-                }
-        })
+    crate::lang_model::with_lowercase(word, |w| {
+        let noun = match w {
+            "losses" => "loss",
+            "taxes" => "tax",
+            "loss" => w,
+            _ => w.strip_suffix('s').unwrap_or(w),
+        };
+        matches!(noun,
+        "market" | "option" | "exchange" | "share" | "bond" | "trading" | "trade"
+        | "valuation" | "investment" | "loss" | "gain" | "price" | "value" | "cost" | "tax"
+        | "payment" | "expense" | "cash" | "wage" | "income" | "revenue" | "sale" | "earning"
+        | "fee" | "charge" | "rate" | "rent" | "interest" | "profit" | "return" | "budget")
+    })
 }
 
 /// A unit after a numeric count can precede a price. A lone
@@ -228,7 +219,8 @@ pub(super) fn price_lead(before: &str, word: &str) -> bool {
 /// An unrelated second price cannot identify an unknown product.
 #[rustfmt::skip]
 fn price_subject(word: &str) -> bool {
-    matches!(word, "salaries" | "refund" | "refunds" | "insurance" | "tuition"
+    matches!(word, "prices" | "budgets" | "deposits" | "amounts" | "values" | "discounts" | "offers"
+        | "salaries" | "refund" | "refunds" | "insurance" | "tuition"
         | "invoice" | "invoices" | "bill" | "bills" | "wage" | "wages" | "asking"
         | "shipping" | "delivery" | "available" | "hotel" | "hotels" | "lodging"
         | "accommodation" | "rental" | "rentals" | "fare" | "fares"
@@ -283,10 +275,7 @@ pub(super) fn count_after_price(before: &str, right: &str) -> bool {
         return true;
     }
     let owner = head.split_whitespace().next_back().unwrap_or_default();
-    !head.ends_with(['/', ':', '-'])
-        && !super::count_before(head)
-        && !crate::lang_model::is_en_time_trigger(owner)
-        && !amount[start..].parse::<u16>().is_ok_and(|n| (1900..=2100).contains(&n))
+    !head.ends_with(['/', ':', '-']) && !super::count_before(head) && !crate::lang_model::is_en_time_trigger(owner)
 }
 
 fn percentage(before: &str) -> bool {

@@ -169,7 +169,7 @@ pub(crate) fn before_measure(text: &str, end: usize) -> bool {
     }
     let Some(rest) = text[end..].trim_start().strip_prefix(crate::extract::is_price_sign) else { return false };
     let number = rest.trim_start();
-    number.len() < rest.len() && number.starts_with(digit) && measurement_tail(after_number(number), false)
+    number.len() < rest.len() && number.starts_with(digit) && terms::following_count(number)
 }
 
 fn currency_mark(text: &str) -> bool {
@@ -189,8 +189,12 @@ fn next_price(tail: &str) -> bool {
     let Some(text) = same_paragraph(tail) else { return false };
     if text.starts_with(digit) {
         let mut rest = after_number(text);
-        while let Some(next) = rest.strip_prefix(' ').and_then(group_tail) {
-            rest = next;
+        while let Some(space) = rest.chars().next() {
+            let next = &rest[space.len_utf8()..];
+            if !super::space_group(space, next) {
+                break;
+            }
+            rest = after_number(next);
         }
         return same_paragraph(rest).is_some_and(currency_mark);
     }
