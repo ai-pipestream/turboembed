@@ -719,7 +719,8 @@ model of one layer, over every F16 input:
   which follows the exact function within 3e-5, folds `a` into the
   dense layer before it and `1 / a` into the one after, and holds the
   even part of the polynomial from `|x| = 8`, because the polynomial
-  turns over near 10.5 and the encoder drives units well past that.
+  turns over at 8.35, crosses zero at 11.1, and the encoder drives
+  units well past both.
 * A scalar constant is rounded to F16 like any other value. The score
   scale `1 / sqrt(3 * 64)` becomes 3.5e-4 too small, on every score
   alike. The exporter scales the key projection so that the layer that
@@ -864,7 +865,7 @@ Two of them had a p95 near 45 ms, with the same p50.
 | calibrated, stream | NPU, the library with the driver's compiler | 39.6 | 47.0 | 3.1 | 10 of 10 | 0.01435 | 0.99999930 |
 
 The CPU rows are OpenVINO's, and not the library's own CPU encoder,
-which was not timed there. A request alone is therefore answered 1.27
+which was not timed there. A request alone is therefore answered 1.28
 times as fast as on that CPU with the plugin's compiler, and 1.12 times
 as fast with the driver's. The worst row and the lowest cosine of the
 two compilers agree to every digit shown. The driver's takes 5 ms more:
@@ -959,6 +960,54 @@ requests waiting, the CPU alone does more than the NPU alone; the NPU's
 gain is one request at a time, and the CPU it leaves free. The GPU has
 to compute in F32: in F16 it puts 9 of the 10 sealed cases outside the
 limits, on the sealed export and on the marked one.
+
+#### Other encoders and 512 tokens
+
+The same steps export GLiNER2 base v1, GLiREL large v0 and frames of 512
+tokens. A third session on that machine ran their sealed cases, batch 1,
+with the timing of the tables above. All three exports have the
+calibration step, on the frames of 256 tokens that GLiNER small uses.
+
+| Export | Where | p50 ms | p95 ms | Cases inside the limits | Worst row | Lowest cosine |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| GLiNER2 base, 256 | CPU, F32, OpenVINO | 88.4 | 90.7 | 10 of 10 | 0.00778 | 0.99999995 |
+| GLiNER2 base, 256 | NPU, plugin's compiler | 67.9 | 70.7 | 10 of 10 | 0.01404 | 0.99999917 |
+| GLiNER2 base, 256 | NPU, the library with the driver's compiler | 77.1 | 78.5 | 10 of 10 | | |
+| GLiNER small, 512 | CPU, F32, OpenVINO | 105.1 | 108.6 | 10 of 10 | 0.00782 | 0.99999995 |
+| GLiNER small, 512 | NPU, plugin's compiler | 100.1 | 102.0 | 10 of 10 | 0.02386 | 0.99999822 |
+| GLiNER small, 512 | NPU, the library with the driver's compiler | 112.5 | 114.3 | 10 of 10 | | |
+| GLiREL large, 256 | CPU, F32, OpenVINO | 289.6 | 296.9 | 5 of 5 | 0.00665 | 0.99999997 |
+| GLiREL large, 256 | NPU, plugin's compiler | 193.8 | 195.2 | **4 of 5** | 0.07541 | 0.99997589 |
+| GLiREL large, 256 | NPU, the library with the driver's compiler | 220.4 | 224.6 | **4 of 5** | 0.07541 | 0.99997589 |
+
+GLiNER2 gains what GLiNER small does. Without the calibration step it
+also keeps all ten cases (worst row 0.01428, 67.7 ms). A frame of 512
+tokens gains nothing: attention costs four times what it does at 256, so
+one frame of 512 takes the NPU longer than two of 256, which take about
+70 ms. Its worst row is also close to the limit.
+
+**GLiREL is faster on the NPU and outside the limits.** Its one text
+that fills the frame has a row at 0.0754. `deberta_stream` refuses to
+write the export for that reason, and the row was measured on a copy
+written without that check. The cause is the model and not one layer.
+Followed through the layers, the error of that row grows about a
+hundredfold between layers 9 and 16, while the median row's stays level.
+Rounding only the query projections to F16 already puts it outside, and
+so does rounding only the keys or only the scores. The emulation shows
+how often this happens, on the 72 calibration frames (10,525 rows), each
+export against itself in F32:
+
+| Export | Median row | 99% of rows below | Worst row | Rows outside | Frames outside |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GLiNER2 base, no calibration | 0.0037 | 0.0156 | 0.0312 | 1 | 1 |
+| GLiREL large, no calibration | 0.0044 | 0.0156 | 0.1953 | 9 | 8 |
+| GLiREL large, calibrated | 0.0039 | 0.0156 | 0.2109 | 9 | 7 |
+
+So the typical GLiREL row is as good as GLiNER2's, about one row in a
+thousand is outside, and the calibration does not change that, even on
+the frames it was fitted to. One frame in ten would miss the limits,
+whatever the sealed cases say. What such a row does to the relations
+GLiREL returns has not been measured.
 
 #### The library and the driver's compiler
 

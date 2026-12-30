@@ -1,4 +1,4 @@
-"""Export a static relative-shift IR from a sealed GLiNER small v2.1 S256 export.
+"""Export a static relative-shift IR from a sealed GLiNER, GLiNER2 or GLiREL encoder export.
 
 python -m bundle.reference.deberta_relative_shift SOURCE OUT --cpu-sha256 SHA256
 The new CPU receipt identifies the parent export. NPU serving requires separate qualification.
@@ -16,6 +16,22 @@ from openvino import opset8 as ops
 from . import onnx_to_openvino_ir as ir
 from .deberta_probe import read_export
 from .deberta_rows import differences, digest, validate_ports, within_cpu_limits
+
+# The sealed encoders (hidden units, heads, layers) and their frame lengths. What each does on the device is in docs/npu.md.
+ENCODERS = {
+    "urchade/gliner_small-v2.1": (768, 12, 6),
+    "fastino/gliner2-base-v1": (768, 12, 12),
+    "jackboyla/glirel-large-v0": (1024, 16, 24),
+}
+LENGTHS = (256, 512)
+
+
+def encoder(receipt):
+    """The frame length, hidden units, heads and layers of the sealed encoder a CPU receipt names."""
+    model, seq = receipt["model"], receipt["fixed_seq"]
+    if model not in ENCODERS or seq not in LENGTHS:
+        raise ValueError(f"expected a sealed encoder of {list(ENCODERS)} at {LENGTHS} tokens, not {model} at {seq}")
+    return seq, *ENCODERS[model]
 
 
 def _shift_projection(gather, projection_name, seq, heads, width):
@@ -84,10 +100,9 @@ def export(source, out, cpu_sha256):
     core = ov.Core()
     receipt = {}
     parent, cases = read_export(core, source, cpu_sha256, receipt)
-    if receipt["model"] != "urchade/gliner_small-v2.1" or receipt["fixed_seq"] != 256:
-        raise ValueError("expected a sealed GLiNER small v2.1 S256 encoder")
-    validate_ports(parent, 768, 256)
-    graph = relative_shift(parent, 256, heads=12, width=64, layers=6)
+    seq, hidden, heads, layers = encoder(receipt)
+    validate_ports(parent, hidden, seq)
+    graph = relative_shift(parent, seq, heads=heads, width=hidden // heads, layers=layers)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         saved = Path(tmp) / "ir"
         saved.mkdir()
@@ -96,7 +111,7 @@ def export(source, out, cpu_sha256):
         highest = ir.refuse_above(xml, ir.DEFAULT_MAX_OPSET)
         ir.refuse_output_precision(xml, ir.OUTPUT_PRECISION)
         loaded = core.read_model(str(xml))
-        validate_ports(loaded, 768, 256)
+        validate_ports(loaded, hidden, seq)
         cpu = core.compile_model(loaded, "CPU", ir.CHECK_COMPILE)
         checks = []
         for inputs, expected in cases:

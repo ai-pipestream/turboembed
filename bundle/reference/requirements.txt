@@ -1,5 +1,6 @@
 sentence-transformers==6.1.0
 transformers==5.17.0
+tokenizers==0.23.3
 torch==2.14.0+cpu
 safetensors==0.8.0
 numpy==2.5.3
