@@ -210,22 +210,24 @@ fn a_date_or_clock_before_a_price_keeps_its_last_number() {
     let profile =
         QueryAnalysisProfile::builder().with_default_language("en").with_reference_date(date).build().unwrap();
     for when in ["July 5", "July 5, 2026", "4 July 2026", "in 2026", "from 2025 to 2026", "on 12/25"] {
-        let text = format!("{when} $ 3/4 at 3pm");
-        let base = format!("{when} $ 0.75 at 3pm");
-        let plan = query.analyze(&text).unwrap();
-        let plain = profile.analyze(&text).unwrap();
-        let control = query.analyze(&base).unwrap();
-        let other = profile.analyze(&base).unwrap();
-        assert_eq!(
-            plan.filters.iter().map(|f| &f.payload).collect::<Vec<_>>(),
-            control.filters.iter().map(|f| &f.payload).collect::<Vec<_>>(),
-            "{text}"
-        );
-        assert_eq!(
-            plain.filters.iter().map(|f| &f.kind).collect::<Vec<_>>(),
-            other.filters.iter().map(|f| &f.kind).collect::<Vec<_>>(),
-            "{text}"
-        );
+        for suffix in ["", " at 3pm", " and 16gb", " and €1 234"] {
+            let text = format!("{when} $ 3/4{suffix}");
+            let base = format!("{when} $ 0.75{suffix}");
+            let plan = query.analyze(&text).unwrap();
+            let plain = profile.analyze(&text).unwrap();
+            let control = query.analyze(&base).unwrap();
+            let other = profile.analyze(&base).unwrap();
+            assert_eq!(
+                plan.filters.iter().map(|f| &f.payload).collect::<Vec<_>>(),
+                control.filters.iter().map(|f| &f.payload).collect::<Vec<_>>(),
+                "{text}"
+            );
+            assert_eq!(
+                plain.filters.iter().map(|f| &f.kind).collect::<Vec<_>>(),
+                other.filters.iter().map(|f| &f.kind).collect::<Vec<_>>(),
+                "{text}"
+            );
+        }
     }
     for (when, price) in [
         ("July 4, 2026", "3 1/2 hours"),
@@ -395,5 +397,40 @@ fn a_later_clause_cannot_move_or_change_the_first_price() {
                 assert_eq!(plain.free_text, "iphone 15", "{text}");
             }
         }
+    }
+}
+
+#[test]
+fn a_model_number_stays_out_of_the_price_with_cents_or_a_rate() {
+    let query = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    let profile = QueryAnalysisProfile::builder().with_default_language("en").build().unwrap();
+    for price in ["999$ per month", "999$/month", "999 $ per month", "999 USD per month", "999$ and 50 cents"] {
+        let text = format!("iphone 15 {price}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters[0].payload, query.analyze(price).unwrap().filters[0].payload, "{text}");
+        assert_eq!(plain.filters[0].kind, profile.analyze(price).unwrap().filters[0].kind, "{text}");
+        assert_eq!(plan.filters[0].surface, price);
+        assert_eq!(plain.filters[0].surface, price);
+        assert_eq!(plan.free_text, "iphone 15");
+        assert_eq!(plain.free_text, "iphone 15");
+    }
+    for (prefix, price, unit) in [
+        ("iphone 15 ", "999 $", "64 GB"),
+        ("iphone 15 ", "999 $", "512 GB"),
+        ("", "20 €", "10 kg"),
+        ("", "20 €", "500 kg"),
+    ] {
+        let text = format!("{prefix}{price} {unit}");
+        let plan = query.analyze(&text).unwrap();
+        let plain = profile.analyze(&text).unwrap();
+        assert_eq!(plan.filters.len(), 2, "{text}: {:?}", plan.filters);
+        assert_eq!(plain.filters.len(), 2, "{text}");
+        assert_eq!(plan.filters[0].surface, price);
+        assert_eq!(plain.filters[0].surface, price);
+        assert_eq!(plan.filters[1].payload, query.analyze(unit).unwrap().filters[0].payload, "{text}");
+        assert_eq!(plain.filters[1].kind, profile.analyze(unit).unwrap().filters[0].kind, "{text}");
+        assert_eq!(plan.free_text, prefix.trim_end());
+        assert_eq!(plain.free_text, prefix.trim_end());
     }
 }

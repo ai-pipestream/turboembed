@@ -106,7 +106,7 @@ fn measurement_after(tail: &str) -> bool {
 
 /// Match a spaced sign followed by a slash pair even when the
 /// query contains no other grammar cue.
-pub(crate) fn slash_after_sign(tail: &str) -> bool {
+fn slash_after_sign(tail: &str) -> bool {
     let Some(rest) = tail.trim_start().strip_prefix(crate::extract::is_price_sign) else { return false };
     let value = rest.trim_start();
     let after = value.trim_start_matches(digit);
@@ -123,6 +123,9 @@ pub(crate) fn space_grouped_price(text: &str) -> bool {
     text.match_indices(' ').any(|(at, _)| {
         let left = &text[..at];
         let right = &text[at + 1..];
+        if right.starts_with(is_price_sign) && slash_after_sign(right) {
+            return true;
+        }
         if left.ends_with(digit)
             && right
                 .trim_start()
@@ -228,11 +231,16 @@ fn price_prefix(text: &str, span: Span) -> Option<&str> {
 fn borrows_count(text: &str, span: Span) -> bool {
     let raw = &text[span.range()];
     let rest = raw.trim_start_matches(digit);
-    rest.len() < raw.len()
-        && rest.strip_prefix(' ').is_some_and(|s| super::space_group(' ', s))
-        && (raw.ends_with(crate::extract::is_price_sign)
-            || raw.rsplit(char::is_whitespace).next().is_some_and(iso_code))
-        && count_before(&text[..span.start as usize])
+    if rest.len() == raw.len() || !count_before(&text[..span.start as usize]) {
+        return false;
+    }
+    let Some(mut tail) = rest.strip_prefix(' ').and_then(group_tail) else { return false };
+    while let Some(next) = tail.strip_prefix(' ').and_then(group_tail) {
+        tail = next;
+    }
+    let mark = tail.trim_start();
+    mark.starts_with(crate::extract::is_price_sign)
+        || mark.split(|c: char| !c.is_alphabetic()).next().is_some_and(iso_code)
 }
 
 /// Reparse only disjoint matches, never the whole query per price.

@@ -227,9 +227,7 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
                 if rejected_price(doc.source(), span, key.name == GRAMMAR_MONEY.name)
-                    || (key.name != GRAMMAR_MONEY.name
-                        && crate::grammar_step::slash_after_sign(&doc.source()[span.start as usize..])
-                        && currency::reuses_price_sign(doc, span, existing))
+                    || (key.name != GRAMMAR_MONEY.name && currency::reuses_price_sign(doc, span, existing))
                     || existing.iter().any(|f| f.span.overlaps(span))
                 {
                     continue;
